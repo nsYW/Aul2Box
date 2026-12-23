@@ -957,3 +957,191 @@ end
 
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
+
+@ベジェ軌道
+--information:Aul2Box 視覚マルチベジェ軌道エディタ (93マルチベジェ軌道互換・@ベジェ速度の軌道槽へ送信)
+--label:Aul2Box\曲線パス
+--require:2003500
+--track@bg_slot:軌道番号,1,16,1,1
+--track@bg_npts:制御点数,2,6,4,1
+--track@bg_size:枠サイズ,80,600,220,2
+--value@bg_pts:制御点,{-110,110,-36,110,36,-110,110,-110,110,-110,110,-110}
+--check@bg_hide:出力非表示,1
+--color@bg_col:曲線色,0x38bdf8
+--color@bg_bg:背景色,0x111827
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
+
+local function safe_num(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_num(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local slot = math_floor(safe_num(bg_slot, 1, 16, 1))
+local npts = math_floor(safe_num(bg_npts, 2, 6, 4))
+local sz   = safe_num(bg_size, 80.0, 600.0, 220.0)
+local hsz  = sz * 0.5
+local hide = (safe_num(bg_hide, 0, 1, 1) >= 0.5)
+
+if raw_type(bg_pts) ~= "table" then
+    bg_pts = { -hsz, hsz, -hsz * 0.33, hsz, hsz * 0.33, -hsz, hsz, -hsz }
+end
+if raw_type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "bg_pts", npts, "line")
+end
+
+-- Extract normalized graph coordinates: x in [0,1] left->right, y in [-0.5,1.5] bottom(0)->top(1)
+local norm_x, norm_y = {}, {}
+for i = 1, npts do
+    local bx = safe_num(bg_pts[(i - 1) * 2 + 1], -sz * 2.0, sz * 2.0, -hsz + (i - 1) * (sz / math_max(1, npts - 1)))
+    local by = safe_num(bg_pts[(i - 1) * 2 + 2], -sz * 2.0, sz * 2.0, hsz - (i - 1) * (sz / math_max(1, npts - 1)))
+    norm_x[i] = math_max(0.0, math_min(1.0, (bx + hsz) / sz))
+    norm_y[i] = math_max(-0.75, math_min(1.75, (hsz - by) / sz))
+end
+norm_x[1], norm_y[1] = 0.0, 0.0
+norm_x[npts], norm_y[npts] = 1.0, 1.0
+
+local function eval_graph_xy(t)
+    if npts == 4 then
+        local mt = 1.0 - t
+        local mt2, t2 = mt * mt, t * t
+        local a, b, c, d = mt2 * mt, 3.0 * mt2 * t, 3.0 * mt * t2, t2 * t
+        return a * norm_x[1] + b * norm_x[2] + c * norm_x[3] + d * norm_x[4],
+               a * norm_y[1] + b * norm_y[2] + c * norm_y[3] + d * norm_y[4]
+    elseif npts == 3 then
+        local mt = 1.0 - t
+        return mt * mt * norm_x[1] + 2.0 * mt * t * norm_x[2] + t * t * norm_x[3],
+               mt * mt * norm_y[1] + 2.0 * mt * t * norm_y[2] + t * t * norm_y[3]
+    elseif npts == 2 then
+        return t, t
+    else
+        local segs = npts - 1
+        local su = t * segs
+        local si = math_min(segs - 1, math_floor(su))
+        local lt = su - si
+        local i1, i2 = si + 1, si + 2
+        local i0, i3 = math_max(1, i1 - 1), math_min(npts, i2 + 1)
+        local c1x = norm_x[i1] + (norm_x[i2] - norm_x[i0]) / 6.0
+        local c1y = norm_y[i1] + (norm_y[i2] - norm_y[i0]) / 6.0
+        local c2x = norm_x[i2] - (norm_x[i3] - norm_x[i1]) / 6.0
+        local c2y = norm_y[i2] - (norm_y[i3] - norm_y[i1]) / 6.0
+        local mt = 1.0 - lt
+        local mt2, t2 = mt * mt, lt * lt
+        local a, b, c, d = mt2 * mt, 3.0 * mt2 * lt, 3.0 * mt * t2, t2 * lt
+        return a * norm_x[i1] + b * c1x + c * c2x + d * norm_x[i2],
+               a * norm_y[i1] + b * c1y + c * c2y + d * norm_y[i2]
+    end
+end
+
+-- Build 257-entry x->y LUT and publish to _G._AUL2_BUS.bezier_slots[slot]
+local lut = {}
+local xs, ys = {}, {}
+local M = 256
+for k = 0, M do
+    xs[k], ys[k] = eval_graph_xy(k / M)
+end
+for k = 0, M do
+    local tx = k / M
+    local best_y = tx
+    local found = false
+    for j = 0, M - 1 do
+        local x0, x1 = xs[j], xs[j + 1]
+        if (x0 <= tx and tx <= x1) or (x1 <= tx and tx <= x0) then
+            local dx = x1 - x0
+            local f = (dx > 1e-6 or dx < -1e-6) and ((tx - x0) / dx) or 0.0
+            best_y = ys[j] + (ys[j + 1] - ys[j]) * f
+            found = true
+            break
+        end
+    end
+    if not found then best_y = (tx <= 0.5) and 0.0 or 1.0 end
+    lut[k] = best_y
+end
+lut[0] = 0.0
+lut[M] = 1.0
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.bezier_slots = _G._AUL2_BUS.bezier_slots or {}
+_G._AUL2_BUS.bezier_slots[slot] = { lut = lut, n = M }
+
+local is_saving = false
+if raw_type(obj.getinfo) == "function" then
+    local ok_sv, sv = pcall(obj.getinfo, "saving")
+    if ok_sv and sv then is_saving = true end
+end
+if hide and is_saving then
+    obj.clearbuffer("object", 1, 1)
+    return
+end
+
+local cr, cg, cb = hex_rgb01(bg_col)
+local br, bg, bb = hex_rgb01(bg_bg)
+local verts, vn = {}, 0
+local function push_rect(x0, y0, x1, y1, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y0, 0.0, pr, pg, pb, a }
+    verts[vn + 3] = { x1, y1, 0.0, pr, pg, pb, a }
+    verts[vn + 4] = { x0, y1, 0.0, pr, pg, pb, a }
+    vn = vn + 4
+end
+local function push_line(ax, ay, bx, by, hw_l, r, g, b, a)
+    local dx, dy = bx - ax, by - ay
+    local l = math_sqrt(dx * dx + dy * dy)
+    if l < 1e-4 then return end
+    local nx, ny = -dy * (hw_l / l), dx * (hw_l / l)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { ax - nx, ay - ny, 0.0, pr, pg, pb, a }
+    verts[vn + 2] = { bx - nx, by - ny, 0.0, pr, pg, pb, a }
+    verts[vn + 3] = { bx + nx, by + ny, 0.0, pr, pg, pb, a }
+    verts[vn + 4] = { ax + nx, ay + ny, 0.0, pr, pg, pb, a }
+    vn = vn + 4
+end
+
+-- Graph background & 4x4 grid
+push_rect(-hsz, -hsz, hsz, hsz, br, bg, bb, 0.88)
+for g = 0, 4 do
+    local p = -hsz + (g * 0.25) * sz
+    local ga = (g == 0 or g == 4) and 0.55 or 0.22
+    push_line(-hsz, p, hsz, p, 0.8, 0.7, 0.78, 0.88, ga)
+    push_line(p, -hsz, p, hsz, 0.8, 0.7, 0.78, 0.88, ga)
+end
+push_line(-hsz, hsz, hsz, -hsz, 0.8, 0.55, 0.62, 0.72, 0.35)
+
+-- Handle guide lines for 4-pt cubic
+if npts == 4 then
+    push_line(-hsz, hsz, -hsz + norm_x[2] * sz, hsz - norm_y[2] * sz, 1.2, 0.98, 0.75, 0.25, 0.75)
+    push_line( hsz, -hsz, -hsz + norm_x[3] * sz, hsz - norm_y[3] * sz, 1.2, 0.98, 0.75, 0.25, 0.75)
+end
+
+-- Bezier easing curve
+local lx, ly = -hsz, hsz
+for k = 1, 64 do
+    local tx = k / 64.0
+    local ty = lut[math_floor(tx * M + 0.5)] or tx
+    local nx, ny = -hsz + tx * sz, hsz - ty * sz
+    push_line(lx, ly, nx, ny, 2.2, cr, cg, cb, 0.98)
+    lx, ly = nx, ny
+end
+
+-- Live playhead dot
+local tot_t = math_max(1e-4, safe_num(obj.totaltime, 1e-4, 1e6, 1.0))
+local pt = math_max(0.0, math_min(1.0, safe_num(obj.time, 0.0, tot_t, 0.0) / tot_t))
+local py_v = lut[math_floor(pt * M + 0.5)] or pt
+local px_d, py_d = -hsz + pt * sz, hsz - py_v * sz
+push_rect(px_d - 5.0, py_d - 5.0, px_d + 5.0, py_d + 5.0, 1.0, 0.35, 0.55, 1.0)
+
+if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end

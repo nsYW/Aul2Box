@@ -4,7 +4,7 @@
 
 > 面向 **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 线性 HDR)** 的统一重写脚本库、零拷贝 GPU 渲染引擎与 9 大原生 `.aux2` 插件套件。
 
-全部原生二进制严格基于官方 `aviutl2_sdk` C ABI 构建（**零二进制 Hook、零内存补丁、静态 `/MT` 运行库、仅依赖 Windows 系统 DLL**，`RequiredVersion() == 2003500`），提供硬件级实时渲染、性能分析与覆盖 AviUtl2 全部五大脚本类别的 **129 个精炼 `@` 子脚本**，天然免疫宿主每周高频更新并具备完整的运行时与 D3D11 状态隔离。
+全部原生二进制严格基于官方 `aviutl2_sdk` C ABI 构建（**零二进制 Hook、零内存补丁、静态 `/MT` 运行库、仅依赖 Windows 系统 DLL**，`RequiredVersion() == 2003500`），提供硬件级实时渲染、性能分析与覆盖 AviUtl2 全部五大脚本类别的 **200 个精炼 `@` 子脚本**（全套件 **272** 个可选 Script2 项目），天然免疫宿主每周高频更新并具备完整的运行时与 D3D11 状态隔离。
 
 ---
 
@@ -14,7 +14,7 @@
 
 1. **`Script/aul2box.lua`（`local B = require("aul2box")`）** — 统一 18 分区 LuaJIT 2.1 核心库，整合 NaN 安全数学与位运算、3D 向量/四元数/双四元数/自动微分对偶数、3D 射影几何代数 `R_{3,0,1}` 马达 (`B.pga`)、Oklab/Oklch/JzAzBz/CIEDE2000 与 AgX / Khronos PBR Neutral 色调映射、3D `.cube` LUT、Wang 双反射 Bishop RMF (`B.bishop_frame`)、5 点 Gauss-Legendre 等弧长有理 NURBS (`B.nurbs`)、Bertolazzi-Frego 欧拉螺线 (`B.clothoid`)、AE 级 2×2 矩阵指数解析弹簧 (`B.spring`)、60+ 解析缓动、Philox/PCG32/IGN/R2/OpenSimplex2S/旋度/Worley 噪波、2D MLS-MPM 四材质连续体 (`B.mpm`)、PDE/拓扑封装、35 个高层 GPU 着色器管线、零 GC 内存池与性能分析库 (`B.opt`)，以及 **6 个跨图层与创作扩展模块**（`B.bus`、`B.caps`/`B.has_plugin`、`B.harmony`、`B.utf8`、`B.time`、`B.poly`）。
 2. **`Script/aul2box_core.mod2`** — 统一 x64 C++20/AVX2 原生脚本模块（**183** 个导出函数，经 `obj.module("aul2box_core")` / `B.core()` 惰性绑定），**零链接** Lua DLL 符号，在 LuaJIT 2.1 与 `--script:lua` (Lua 5.1) 双 VM 下完全一致运行。
-3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**10** 个 `--hidemenu` 分节、**53** 个内嵌着色器；全套件 **49** 份 Script2 文件共含 **196** 个内嵌 HLSL 5.0 着色器，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
+3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**10** 个 `--hidemenu` 分节、**53** 个内嵌着色器；全套件 **49** 份 Script2 文件共含 **268** 个内嵌 HLSL 5.0 着色器，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
 
 ---
 
@@ -61,20 +61,19 @@
 
 ---
 
-## 全量重写 Script2 生态（48 份用户脚本 + 4 语种 `.aul2`）
+## 全量重写 Script2 生态（48 份用户脚本 / 272 个可选项 + 20 份 `.aul2` 语言包）
 
-全部脚本严格满足 AviUtl2 至多 1 级子目录规范（`Script/<子目录>/*.{anm2,obj2,tra2,cam2,scn2}`）、UTF-8 无 BOM，全量通过真实 `luaJIT.dll` 与 `fxc.exe /WX /Ges /O3` 校验：
+全部脚本严格满足 AviUtl2 至多 1 级子目录规范（`Script/<子目录>/*.{anm2,obj2,tra2,cam2,scn2}`）、UTF-8 无 BOM，全量通过真实 `luaJIT.dll` 与 `fxc.exe /WX /Ges /O3` 校验（49 份 Script2 文件共内嵌 **268** 个 HLSL 5.0 着色器）：
 
-- **`Script/[Aul2Box_Pack]/` — 26 个 `@Aul2Box_*` 套件 / 129 个聚焦 `@Section` 子脚本**，覆盖 AviUtl2 全部 **5** 大脚本类别（**16** `.anm2`、**7** `.obj2`、**1** `.tra2`、**1** `.cam2`、**1** `.scn2`），核心亮点包括：
-  - **12 节可堆叠 `rikky` 风格粒子管线（`@Aul2Box_Particle.anm2`）**：由 `@粒子本体`（勾选 `待機合成`）起手，自由叠加任意修饰器（`@発生パス`、`@寿命と表裏`、`@回転と向`、`@風と乱流`、`@集結と引力`、`@衝突バウンド`、`@変色と音`、`@軌跡と線`），最后由 `@粒子出力` 统一渲染；另含独立 `@粒子化崩解` 与 `@格子粒子`。
-  - **零拷贝 GPU 亮度图 → 8 形状解析网点镂空（`@Aul2Box_Mask.anm2`）**：`@輝度マップ保存` 将任意图层亮度/Alpha/RGB 存入 `cache:aul2_luma_1..16`（0 次 CPU 回读），供下游 8 形状 `fwidth` 抗锯齿 `@ハーフトーン抜` 与 `@図形マスク` 直接在显存采样。
-  - **极简单脚本木偶变形（`@Aul2Box_Lens.anm2` → `@パペット`）**：2–12 个交互控制钉，自动/手动基准布局，原生/GPU MLS 变形开箱即用。
-  - **纯净防黑边随机条带变形（`@Aul2Box_Stylize.anm2` → `@ランダム帯`）**：内置自动镜像防黑边保护与多种条带波形。
-  - **跨图层取色与 Oklab 再着色总线（`@Aul2Box_PixelCloud.anm2` → `@色取得`）**：1–8 锚点取色与 K-Means++ Oklab 色板提取，跨图层驱动下游着色与粒子变色。
+- **`Script/[Aul2Box_Pack]/` — 26 个 `@Aul2Box_*` 套件 / 200 个聚焦 `@Section` 子脚本**，覆盖 AviUtl2 全部 **5** 大脚本类别（**16** `.anm2` / **147** 节、**7** `.obj2` / **39** 节、**1** `.scn2` / **6** 节、**1** `.cam2` / **4** 节、**1** `.tra2` / **4** 节），完整覆盖 **1,277 项经典 AviUtl1 审计脚本工作流**，核心亮点包括：
+  - **16 节可堆叠 `rikky` 风格粒子管线（`@Aul2Box_Particle.anm2`）**：由 `@粒子本体`（勾选 `待機合成`）起手，自由叠加 12 种修饰器（`@発生パス`、`@寿命と表裏`、`@回転と向`、`@風と乱流`、`@集結と引力`、`@衝突バウンド`、`@変色と音`、`@軌跡と線`、`@粒子分裂`、`@粒子素材`、`@粒子衛星`、`@粒子時間場`），最后由 `@粒子出力` 统一渲染；另含独立 `@粒子化崩解` 与 `@格子粒子`。
+  - **零拷贝 GPU 亮度图 → 8 形状解析网点镂空与多边形遮罩（`@Aul2Box_Mask.anm2`）**：`@輝度マップ保存` 将任意图层亮度/Alpha/RGB 存入 `cache:aul2_luma_1..16`（0 次 CPU 回读），供下游 8 形状 `fwidth` 抗锯齿 `@ハーフトーン抜`、`@図形マスク` 与 `@多角モザ抜` 直接在显存采样；另含 `@特殊クリップ`、`@多角部分効果`、`@筆跡マスク`、`@背景差分抜` 与 `@滑らか縁取`。
+  - **画素 3D 展开、程序化光学耀斑与多灯 3D 光源总线（`@Aul2Box_PixelCloud.anm2` / `@Aul2Box_Light.anm2`）**：`@画素3D展開`（HSLAUVWR 驱动 6 形状变形、光照与连线）、`@光学フレア`（100% 程序化多镜片 HDR 耀斑）、共享 3D 光源总线（`@3D光源` → `@3D材質光`），以及轨道速度自动模糊与 3D 摄像机景深（`@自動ブラー`、`@深度ボケ`）。
+  - **全套逐字 TA、可视化贝塞尔轨道与程序化 UI/图元生成**：10 节文字特效套件（`@Aul2Box_Text.anm2` 含 `@TA拡張演出`/`@TA空間場`/`@TA自由配置`/`@TA着色`/`@切抜枠文字`/`@文字統合`）+ 日语打字转换（`@打鍵変換`）、可视化多段贝塞尔曲线编辑器（`@ベジェ軌道` → `@ベジェ速度`）、单脚本木偶钉（`@パペット`）、防黑边随机条带（`@ランダム帯`）、跨层取色总线（`@色取得`）以及 19 节程序化图形/UI/时间轴/精灵字体套件（`@Aul2Box_GFX.obj2`）。
 - **`Script/[Aul2Box_FX]/` — 10 个旗舰 HDR / GPU / 物理脚本**（`FX_RadianceGI`、`FX_Relight25D`、`FX_CinematicPost`、`FX_FluidSim2D`、`FX_TurbulenceWarp`、`FX_XPBD_Physics`、`FX_AudioMIR`、`FX_PBR_3D`、`FX_Particles100K`、`FX_SDF_Raymarch`）。
 - **`Script/[ExEdit_Plus]/` — 5 个经典扩展编辑补全套件**（`@ExEdit_Plus.{anm2,obj2,cam2,scn2,tra2}`，共 **55** 个经典子脚本）。
 - **7 个原生 `.aux2` 插件伴生脚本**（`ColorIO_ACES`、`CompKit_ProFX`、`Mesh3D_HardwarePBR`、`ParticleFX_GPU`、`PerfOpt_ProfilerHUD`、`SmartFX_NeuralFX`、`TextVec_Motion`）。
-- **4 语种差分 `.aul2` 语言包**（`Default` 日语基准、`简体中文`、`English`、`한국어`）：精炼日语短标签基底，切换界面语言时自动同步本地化菜单、控件、停靠窗与悬浮提示。
+- **20 份 4 语种差分 `.aul2` 语言包（4 语种 × 5 包）**（`Default` 日语基准、`简体中文`、`English`、`한국어`）：精炼日语短标签基底，切换界面语言时自动同步本地化菜单、控件、停靠窗与悬浮提示。
 
 ---
 
@@ -84,8 +83,8 @@
 
 | 发行包名称 | 包含核心组件 | 适用人群 |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**（**推荐**） | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 全部 48 份用户脚本（26 `[Aul2Box_Pack]` / 129 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` + 7 伴生脚本）+ 4 语种 `.aul2` + `perfopt_cli.py` + 文档 | 绝大多数用户的首选，一步到位，全总线联动开箱即用 |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` + 统一核心库（`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`）+ 26 `[Aul2Box_Pack]`（129 `@`）+ 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` + 对应 `.aul2` | 只需要全套脚本与核心图形引擎的轻量剪辑用户 |
+| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**（**推荐**） | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 全部 48 份用户脚本（26 `[Aul2Box_Pack]` / 200 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` / 55 `@` + 7 伴生脚本 = 272 项）+ 20 份 `.aul2` + `perfopt_cli.py` + 文档 | 绝大多数用户的首选，一步到位，全总线联动开箱即用 |
+| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` + 统一核心库（`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`）+ 26 `[Aul2Box_Pack]`（200 `@`）+ 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]`（55 `@`）+ 对应 `.aul2` | 只需要全套脚本与核心图形引擎的轻量剪辑用户 |
 | **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | 全部 9 个 `.aux2` 引擎 + 统一核心库 + 7 个原生插件伴生脚本 + 对应 `.aul2` | 专注使用原生 3D/AI/光流/调色/音频/矢量引擎且希望保持脚本菜单精简的进阶用户 |
 | **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 对应 `.aul2` | 仅需零 Hook 高速滤镜、实时性能监控面板与离线脚本审计工具的用户 |
 
@@ -116,7 +115,8 @@ python Tools\perfopt_cli.py audit-binaries "Plugin"
 
 ## 完整文档导航
 
-- [用户使用说明书（简体中文）](Docs/zh-CN/USER_MANUAL.md) — 运行环境、拖放安装、9 大 `.aux2` 插件详解、零拷贝共享总线实战、全部 48 份用户脚本（含 26 `@Aul2Box_*` / 129 `@` 子脚本）完整索引与排错指南。
+- [用户使用说明书（简体中文）](Docs/zh-CN/USER_MANUAL.md) — 运行环境、拖放安装、9 大 `.aux2` 插件详解、零拷贝共享总线实战、全部 48 份用户脚本 / 272 个可选项（含 26 `@Aul2Box_*` / 200 `@` 子脚本）完整索引与排错指南。
+- [经典 AviUtl1 效果迁移速查表（简体中文）](Docs/zh-CN/CLASSIC_MIGRATION_GUIDE.md) — 覆盖全部 1,277 项经典 AviUtl1 脚本工作流、按 13 大视觉类别与经典作者包整理的「旧效果 → Aul2Box 新子脚本」极速定位指南。
 - [扩展函数库完整参考手册（简体中文）](Docs/zh-CN/API_REFERENCE.md) — `aul2box.lua` 全 18 分区（含 `B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly`）、`aul2box_core.mod2` 全部 183 导出、`@Aul2Box_Shader.anm2` 全部 53 着色器、9 插件 70 导出与 `aul2box_bus.hpp` 开发参考。
 - [脚本编写与性能优化实战指南（简体中文）](Docs/zh-CN/SCRIPT_AUTHORING_GUIDE.md) — AviUtl2 Script2 头部指令速查、实机验证避坑指南、日语短标签 + 4 语种 `.aul2` 规范、可堆叠 `@` 管线范式及 6 份经 `luaJIT.dll` 与 `fxc.exe` 实测通过的实战模板。
 - [GitHub 仓库 (`nsYW/Aul2Box`)](https://github.com/nsYW/Aul2Box) — 源码仓库、[Releases 安装包下载](https://github.com/nsYW/Aul2Box/releases) 与 [Issues 问题反馈](https://github.com/nsYW/Aul2Box/issues)。

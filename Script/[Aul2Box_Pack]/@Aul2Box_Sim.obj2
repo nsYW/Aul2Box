@@ -1,5 +1,5 @@
 @10万粒子
---information:Aul2Box 10万粒子 (AVX2粒子＋Curl乱流＋Lorenz/Aizawa/Thomas/Halvorsen吸引子)
+--information:Aul2Box 10万粒子 (AVX2粒子＋Curl乱流＋Lorenz/Aizawa/Thomas/Halvorsen吸引子＋3D雨)
 --label:Aul2Box\物理生成
 --require:2003500
 --track@canvas_w:出力幅,256,3840,1280,8
@@ -7,7 +7,7 @@
 --trackgroup@canvas_w,canvas_h:出力寸法
 --track@p_count:粒子数,100,50000,8000,100
 --select@p_emitter:発生形状=0,点発生=0,箱発生=1,球面発生=2,輪発生=3
---select@p_attractor:力場種別=0,乱流重力=0,ローレン=1,アイザワ=2,トーマス=3,ハルボ=4
+--select@p_attractor:力場種別=0,乱流重力=0,ローレン=1,アイザワ=2,トーマス=3,ハルボ=4,雨3D=5
 --track@p_emit_rad:発生半径,0,600,140,1
 --track@p_curl_str:乱流強度,0,400,85,1
 --track@p_curl_freq:乱流周波,0.001,0.1,0.015,0.001
@@ -119,7 +119,7 @@ local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. 
 
 local cnt = math_floor(safe_clamp(p_count, 100, 200000, 8000))
 local emi = math_floor(safe_clamp(p_emitter, 0, 3, 0))
-local att = math_floor(safe_clamp(p_attractor, 0, 4, 0))
+local att = math_floor(safe_clamp(p_attractor, 0, 5, 0))
 local erad = safe_clamp(p_emit_rad, 0, 600, 140)
 local cstr = safe_clamp(p_curl_str, 0, 400, 85)
 local cfrq = safe_clamp(p_curl_freq, 0.001, 0.1, 0.015)
@@ -128,6 +128,74 @@ local life = safe_clamp(p_life, 0.5, 30, 12)
 local psz  = safe_clamp(p_size, 1, 40, 4.5)
 local pspd = safe_clamp(p_speed, 0, 400, 40)
 local sd   = math_floor(safe_clamp(p_seed, 1, 999999, 1337))
+
+if att == 5 then
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local n_rain = math_min(cnt, 2400)
+    local focal = math_max(w, h) * 0.95
+    local vol_z = math_max(320.0, erad * 6.5)
+    local vol_x, vol_y = w * 1.45, h * 1.45
+    local fall_base = math_max(240.0, pspd * 12.0 + math_abs(grav) * 0.85)
+    local wind_x = cstr * 1.85 + math_sin(t * 1.4) * cstr * 0.45
+    local verts = {}
+    local c0r, c0g, c0b = eval_colorlist(p_cols, 0.0, 0xd8f3ff)
+    local c2r, c2g, c2b = eval_colorlist(p_cols, 1.0, 0x38bdf8)
+    for i = 1, n_rain do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 61, 83, 19, 47)
+        local pz = 80.0 + u2 * vol_z
+        local depth_n = (pz - 80.0) / vol_z
+        local fog = math.exp(-depth_n * 2.15)
+        local spd_i = fall_base * (0.72 + 0.58 * u3)
+        local px3 = (((u0 * vol_x + t * wind_x * (0.6 + 0.6 * u3)) % vol_x) + vol_x) % vol_x - vol_x * 0.5
+        local py3 = ((u1 * vol_y + t * spd_i) % vol_y) - vol_y * 0.5
+        local s = focal / pz
+        local sx0, sy0 = px3 * s, py3 * s
+        local slen = math_max(6.0, (spd_i * 0.028 + psz * 3.8) * s)
+        local slx = (wind_x / math_max(spd_i, 80.0)) * slen
+        local sw = math_max(0.55, psz * 0.16 * s)
+        local a = G.clamp((0.22 + 0.72 * fog) * (0.65 + 0.35 * u3), 0.04, 0.92)
+        local rr = c0r * fog + c2r * (1.0 - fog)
+        local gg = c0g * fog + c2g * (1.0 - fog)
+        local bb = c0b * fog + c2b * (1.0 - fog)
+        local dx, dy = slx, slen
+        local dl = math_sqrt(dx * dx + dy * dy)
+        local nx, ny = (-dy / dl) * sw, (dx / dl) * sw
+        local ta = a * 0.12
+        local v0 = { sx0 - nx, sy0 - ny, 0, rr * ta, gg * ta, bb * ta, ta }
+        local v1 = { sx0 + nx, sy0 + ny, 0, rr * ta, gg * ta, bb * ta, ta }
+        local v2 = { sx0 + dx + nx, sy0 + dy + ny, 0, rr * a, gg * a, bb * a, a }
+        local v3 = { sx0 + dx - nx, sy0 + dy - ny, 0, rr * a, gg * a, bb * a, a }
+        verts[#verts + 1] = v0; verts[#verts + 1] = v1; verts[#verts + 1] = v2
+        verts[#verts + 1] = v0; verts[#verts + 1] = v2; verts[#verts + 1] = v3
+        if py3 > vol_y * 0.44 and i % 4 == 0 then
+            local sp_u = (py3 - vol_y * 0.44) / (vol_y * 0.06)
+            local rx = (4.0 + sp_u * 26.0 * (psz * 0.25)) * s
+            local ry = rx * 0.34
+            local sa = (1.0 - sp_u) * a * 0.65
+            if sa > 0.03 then
+                local gy = (vol_y * 0.45) * s
+                for seg = 0, 7 do
+                    local a0, a1 = (seg / 8) * TWO_PI, ((seg + 1) / 8) * TWO_PI
+                    local x_a, y_a = sx0 + math_cos(a0) * rx, gy + math_sin(a0) * ry
+                    local x_b, y_b = sx0 + math_cos(a1) * rx, gy + math_sin(a1) * ry
+                    local r_w = math_max(0.6, sw * 0.9)
+                    verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    verts[#verts + 1] = { x_b, y_b - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    verts[#verts + 1] = { x_a, y_a + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                end
+            end
+        end
+    end
+    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.25, intensity = 0.85 }) end
+    return
+end
 
 local nat = G.native()
 local shapes = { [0] = "point", [1] = "box", [2] = "sphere", [3] = "ring" }
@@ -227,9 +295,14 @@ obj.setoption("drawtarget", "framebuffer")
 if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.25, intensity = 0.9 }) end
 
 @連結と群衆
---information:Aul2Box 連結と群衆 (空間ハッシュPlexus接続ネットワーク＋3D Boids群衆シミュレーション)
+--information:Aul2Box 連結と群衆 (空間ハッシュPlexus・3D Boids群衆・正多面体格子線)
 --label:Aul2Box\物理生成
 --require:2003500
+--select@pl_mode:配置種別=0,群衆網=0,正多面体格子線=1
+--group@grp_pl_s:多面体設定,true
+--hide@grp_pl_s:pl_mode~=1
+--select@pl_solid:立体種=0,正四面体=0,正六面体=1,正八面体=2,正十二面=3,正二十面=4
+--group:共通設定,true
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
@@ -317,6 +390,128 @@ local spd_v = safe_clamp(pl_speed, 0, 400, 90)
 local lw_v  = safe_clamp(pl_line_w, 0.5, 12, 2.0)
 local sd = math_floor(safe_clamp(pl_seed, 1, 999999, 2026))
 local hw, hh, hd = w * 0.46, h * 0.46, math_min(w, h) * 0.25
+
+if math_floor(safe_clamp(pl_mode, 0, 1, 0)) == 1 then
+    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local solid = math_floor(safe_clamp(pl_solid, 0, 4, 0))
+    local shells = math_max(1, math_min(5, math_floor(max_links * 0.35 + 1.0)))
+    local base_r = math_max(40.0, rad * 1.95)
+    local raw_v, edges
+    if solid == 0 then
+        raw_v = { {1,1,1},{1,-1,-1},{-1,1,-1},{-1,-1,1} }
+        edges = { {1,2},{1,3},{1,4},{2,3},{2,4},{3,4} }
+    elseif solid == 1 then
+        raw_v = { {-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1}, {-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1} }
+        edges = { {1,2},{2,3},{3,4},{4,1}, {5,6},{6,7},{7,8},{8,5}, {1,5},{2,6},{3,7},{4,8} }
+    elseif solid == 2 then
+        raw_v = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} }
+        edges = { {1,3},{1,4},{1,5},{1,6}, {2,3},{2,4},{2,5},{2,6}, {3,5},{5,4},{4,6},{6,3} }
+    elseif solid == 3 then
+        local phi = (1.0 + math_sqrt(5.0)) * 0.5
+        local ip = 1.0 / phi
+        raw_v = {
+            {1,1,1},{1,1,-1},{1,-1,1},{1,-1,-1},{-1,1,1},{-1,1,-1},{-1,-1,1},{-1,-1,-1},
+            {0,ip,phi},{0,-ip,phi},{0,ip,-phi},{0,-ip,-phi},
+            {ip,phi,0},{-ip,phi,0},{ip,-phi,0},{-ip,-phi,0},
+            {phi,0,ip},{phi,0,-ip},{-phi,0,ip},{-phi,0,-ip}
+        }
+        edges = {}
+        local thr2 = (2.0 / phi) * (2.0 / phi) + 0.08
+        for i = 1, #raw_v do
+            for j = i + 1, #raw_v do
+                local dx, dy, dz = raw_v[i][1] - raw_v[j][1], raw_v[i][2] - raw_v[j][2], raw_v[i][3] - raw_v[j][3]
+                if dx*dx + dy*dy + dz*dz <= thr2 then edges[#edges + 1] = { i, j } end
+            end
+        end
+    else
+        local phi = (1.0 + math_sqrt(5.0)) * 0.5
+        raw_v = {
+            {-1,phi,0},{1,phi,0},{-1,-phi,0},{1,-phi,0},
+            {0,-1,phi},{0,1,phi},{0,-1,-phi},{0,1,-phi},
+            {phi,0,-1},{phi,0,1},{-phi,0,-1},{-phi,0,1}
+        }
+        edges = {}
+        local thr2 = 4.0 + 0.08
+        for i = 1, #raw_v do
+            for j = i + 1, #raw_v do
+                local dx, dy, dz = raw_v[i][1] - raw_v[j][1], raw_v[i][2] - raw_v[j][2], raw_v[i][3] - raw_v[j][3]
+                if dx*dx + dy*dy + dz*dz <= thr2 then edges[#edges + 1] = { i, j } end
+            end
+        end
+    end
+    for i = 1, #raw_v do
+        local v = raw_v[i]
+        local inv = 1.0 / math_sqrt(v[1]*v[1] + v[2]*v[2] + v[3]*v[3])
+        v[1], v[2], v[3] = v[1]*inv, v[2]*inv, v[3]*inv
+    end
+
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local verts = {}
+    local focal = math_max(w, h) * 1.15
+    local cam_z = focal * 1.18
+    local half_w, node_r = lw_v * 0.5, math_max(2.4, lw_v * 1.55)
+    local function push_seg(x0, y0, x1, y1, r, g, b, a, hw_l)
+        local dx, dy = x1 - x0, y1 - y0
+        local l = math_sqrt(dx*dx + dy*dy)
+        if l < 0.2 then return end
+        local nx, ny = (-dy/l)*hw_l, (dx/l)*hw_l
+        local pr, pg, pb = r*a, g*a, b*a
+        local v0, v1 = { x0-nx, y0-ny, 0, pr, pg, pb, a }, { x0+nx, y0+ny, 0, pr, pg, pb, a }
+        local v2, v3 = { x1+nx, y1+ny, 0, pr, pg, pb, a }, { x1-nx, y1-ny, 0, pr, pg, pb, a }
+        verts[#verts+1] = v0; verts[#verts+1] = v1; verts[#verts+1] = v2
+        verts[#verts+1] = v0; verts[#verts+1] = v2; verts[#verts+1] = v3
+    end
+
+    local prev_pts = nil
+    for sh = 1, shells do
+        local su = (shells > 1) and ((sh - 1) / (shells - 1)) or 0.5
+        local dir_s = (sh % 2 == 1) and 1.0 or -1.0
+        local spin_r = t_sim * (spd_v * 0.0085) * dir_s * (1.0 + su * 0.35)
+        local q_rot = G.Quat.from_euler(spin_r * 0.72 + su * 0.45, spin_r, spin_r * 0.38)
+        local breath = 1.0 + 0.08 * math_sin(t_sim * (1.4 + ali_v * 0.5) + sh * 1.1) * math_min(sep_v, 2.5)
+        local rr = base_r * (0.42 + 0.58 * (sh / shells)) * breath
+        local cr, cg, cb = eval_colorlist(pl_cols, su, 0x38bdf8)
+        local cur_pts = {}
+        for i = 1, #raw_v do
+            local v = raw_v[i]
+            local rx, ry, rz = q_rot:rotate_vec(v[1] * rr, v[2] * rr, v[3] * rr)
+            local sc = focal / math_max(cam_z + rz, 120.0)
+            local df = G.clamp(1.0 - (rz / math_max(base_r * 2.4, 80.0)) * 0.45, 0.25, 1.0)
+            cur_pts[i] = { rx * sc, ry * sc, rz, df }
+        end
+        for ei = 1, #edges do
+            local p0, p1 = cur_pts[edges[ei][1]], cur_pts[edges[ei][2]]
+            local df = 0.5 * (p0[4] + p1[4])
+            push_seg(p0[1], p0[2], p1[1], p1[2], cr * (0.85 + 0.45 * df), cg * (0.85 + 0.45 * df), cb * (0.85 + 0.45 * df), 0.90 * df, half_w * (0.7 + 0.4 * df))
+        end
+        if prev_pts and coh_v > 0.1 then
+            for i = 1, #raw_v do
+                local p0, p1 = prev_pts[i], cur_pts[i]
+                local df = 0.5 * (p0[4] + p1[4])
+                push_seg(p0[1], p0[2], p1[1], p1[2], cr, cg, cb, 0.42 * df * math_min(coh_v, 1.5), half_w * 0.65)
+            end
+        end
+        for i = 1, #cur_pts do
+            local p0 = cur_pts[i]
+            local na = 0.95 * p0[4]
+            local nr_s = node_r * (0.75 + 0.4 * p0[4])
+            local pr, pg, pb = cr * 1.25 * na, cg * 1.25 * na, cb * 1.25 * na
+            verts[#verts+1] = { p0[1], p0[2]-nr_s, 0, pr, pg, pb, na }
+            verts[#verts+1] = { p0[1]+nr_s, p0[2], 0, pr, pg, pb, na }
+            verts[#verts+1] = { p0[1], p0[2]+nr_s, 0, pr, pg, pb, na }
+            verts[#verts+1] = { p0[1], p0[2]-nr_s, 0, pr, pg, pb, na }
+            verts[#verts+1] = { p0[1], p0[2]+nr_s, 0, pr, pg, pb, na }
+            verts[#verts+1] = { p0[1]-nr_s, p0[2], 0, pr, pg, pb, na }
+        end
+        prev_pts = cur_pts
+    end
+    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
+    return
+end
 
 local grid = G.SpatialHashGrid and G.SpatialHashGrid.new(rad, true) or nil
 if not grid then

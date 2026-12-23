@@ -1,8 +1,8 @@
 @螺旋カメラ
---information:Aul2Box 螺旋カメラ (3D PGAモーター螺旋補間ScLERP・滑らか周回軌道・VMDカメラ読込)
+--information:Aul2Box 螺旋カメラ (3D PGA螺旋補間・周回軌道・VMD読込・首振り操作・レイヤ追従)
 --label:Aul2Box\カメラ
 --require:2003500
---select@cam_mode:動作種=0,PGA螺旋=0,周回軌道=1,VMD読込=2
+--select@cam_mode:動作種=0,PGA螺旋=0,周回軌道=1,VMD読込=2,首振り=3,レイヤ追従=4
 
 --group@grp_pga:螺旋設定,true
 --hide@grp_pga:cam_mode~=0
@@ -40,9 +40,30 @@
 --track@vmd_scale:座標倍率,1,200,40,0.5
 --check@vmd_add_mode:相対加算,0
 
+--group@grp_handy:首振り設定,true
+--hide@grp_handy:cam_mode~=3
+--track@hc_pan:水平角,-3600,3600,0,0.2
+--track@hc_tilt:垂直角,-1800,1800,0,0.2
+--track@hc_roll:軸回転,-3600,3600,0,0.2
+--track@hc_dist:距離補正,-5000,5000,0,1
+--track@hc_fov:画角変化,-60,60,0,0.2
+
+--group@grp_track:追従設定,true
+--hide@grp_track:cam_mode~=4
+--track@tr_layer:対象層,1,100,1,1
+--track@tr_hz:追従Hz,0,20,4.5,0.1
+--track@tr_zeta:追従減衰,0.1,2.5,0.9,0.02
+--track@tr_fol:本体連動,0,100,0,1
+--track@tr_ox:補正X,-5000,5000,0,1
+--track@tr_oy:補正Y,-5000,5000,0,1
+--track@tr_oz:補正Z,-5000,5000,0,1
+--trackgroup@tr_ox,tr_oy,tr_oz:目標補正
+--track@tr_wt:適用率,0,100,100,0.5
+
 local math_abs   = math.abs
 local math_atan  = math.atan
 local math_cos   = math.cos
+local math_exp   = math.exp
 local math_floor = math.floor
 local math_max   = math.max
 local math_pi    = math.pi
@@ -50,6 +71,7 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local math_tan   = math.tan
 local DEG2RAD    = math_pi / 180.0
+local TWO_PI     = math_pi * 2.0
 
 local function load_aul2box()
     local ok, m = pcall(require, "aul2box")
@@ -81,6 +103,26 @@ end
 
 local function vec3_cross(ax, ay, az, bx, by, bz)
     return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local function rodrigues(vx, vy, vz, kx, ky, kz, ang_rad)
+    local c, s = math_cos(ang_rad), math_sin(ang_rad)
+    local d = kx * vx + ky * vy + kz * vz
+    local crx, cry, crz = vec3_cross(kx, ky, kz, vx, vy, vz)
+    local omc = 1.0 - c
+    return vx * c + crx * s + kx * d * omc,
+           vy * c + cry * s + ky * d * omc,
+           vz * c + crz * s + kz * d * omc
+end
+
+local function safe_layer_gv(lyr_idx, prop, def)
+    if type(obj.getvalue) == "function" then
+        local ok, v = pcall(obj.getvalue, "layer" .. tostring(lyr_idx) .. "." .. prop)
+        if ok and type(v) == "number" and v == v and v >= -1e7 and v <= 1e7 then
+            return v
+        end
+    end
+    return def
 end
 
 local function quat_from_basis(rx, ry, rz, ux, uy, uz, fx, fy, fz)
@@ -132,7 +174,7 @@ local ux, uy, uz = vec3_norm(ux0, uy0, uz0, 0.0, -1.0, 0.0)
 local rx, ry, rz = vec3_norm(vec3_cross(ux, uy, uz, fx, fy, fz))
 ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
 
-local mode = math_floor(clamp(cam_mode, 0, 2, 0))
+local mode = math_floor(clamp(cam_mode, 0, 4, 0))
 local t_now = clamp(obj.time, 0.0, 1e6, 0.0)
 local total_t = clamp(obj.totaltime, 1e-4, 1e6, 1.0)
 local fps = clamp(obj.framerate, 1.0, 1000.0, 60.0)
@@ -242,7 +284,7 @@ elseif mode == 1 then
     cam.ux, cam.uy, cam.uz = nux, nuy, nuz
     obj.setoption("camera_param", cam)
 
-else
+elseif mode == 2 then
     local fpath = (type(vmd_file) == "string") and vmd_file or ""
     if fpath == "" then return end
     local nat = B and B.core and B.core() or nil
@@ -302,6 +344,94 @@ else
     end
     local sh = clamp(obj.screen_h, 1.0, 16384.0, 1080.0)
     cam.d = sh / (2.0 * math_tan(vfov * (math_pi / 360.0)))
+    obj.setoption("camera_param", cam)
+
+elseif mode == 3 then
+    -- Camera-local pan / tilt / roll handycam mode (Rodrigues rotation around eye)
+    local pan_rad  = clamp(hc_pan,  -3600.0, 3600.0, 0.0) * DEG2RAD
+    local tilt_rad = clamp(hc_tilt, -1800.0, 1800.0, 0.0) * DEG2RAD
+    local roll_deg = clamp(hc_roll, -3600.0, 3600.0, 0.0)
+    local dist_add = clamp(hc_dist, -5000.0, 5000.0, 0.0)
+    local fov_add  = clamp(hc_fov,  -60.0,   60.0,   0.0)
+
+    local f1x, f1y, f1z = rodrigues(fx, fy, fz, ux, uy, uz, pan_rad)
+    local r1x, r1y, r1z = rodrigues(rx, ry, rz, ux, uy, uz, pan_rad)
+    f1x, f1y, f1z = vec3_norm(f1x, f1y, f1z, fx, fy, fz)
+    r1x, r1y, r1z = vec3_norm(r1x, r1y, r1z, rx, ry, rz)
+
+    local nfx, nfy, nfz = rodrigues(f1x, f1y, f1z, r1x, r1y, r1z, tilt_rad)
+    local nux, nuy, nuz = rodrigues(ux,  uy,  uz,  r1x, r1y, r1z, tilt_rad)
+    nfx, nfy, nfz = vec3_norm(nfx, nfy, nfz, f1x, f1y, f1z)
+    nux, nuy, nuz = vec3_norm(nux, nuy, nuz, ux,  uy,  uz)
+
+    local new_dist = math_max(1.0, look_dist + dist_add)
+    cam.x,  cam.y,  cam.z  = cx, cy, cz
+    cam.tx = cx + nfx * new_dist
+    cam.ty = cy + nfy * new_dist
+    cam.tz = cz + nfz * new_dist
+    cam.ux, cam.uy, cam.uz = nux, nuy, nuz
+    cam.rz = rz0 + roll_deg
+
+    if math_abs(fov_add) > 1e-4 then
+        local sh = clamp(obj.screen_h, 1.0, 16384.0, 1080.0)
+        local cur_fov = math_atan(sh / (2.0 * d0)) * (360.0 / math_pi)
+        local new_fov = clamp(cur_fov + fov_add, 2.0, 140.0)
+        cam.d = sh / (2.0 * math_tan(new_fov * (math_pi / 360.0)))
+    end
+    obj.setoption("camera_param", cam)
+
+else
+    -- Target-layer smooth tracking lock
+    local lyr  = math_floor(clamp(tr_layer, 1, 100, 1) + 0.5)
+    local hz   = clamp(tr_hz, 0.0, 20.0, 4.5)
+    local zeta = clamp(tr_zeta, 0.1, 2.5, 0.9)
+    local fol  = clamp(tr_fol, 0.0, 100.0, 0.0) * 0.01
+    local ox   = clamp(tr_ox, -5000.0, 5000.0, 0.0)
+    local oy   = clamp(tr_oy, -5000.0, 5000.0, 0.0)
+    local oz   = clamp(tr_oz, -5000.0, 5000.0, 0.0)
+    local wgt  = clamp(tr_wt, 0.0, 100.0, 100.0) * 0.01
+
+    local gx = safe_layer_gv(lyr, "x", tx) + ox
+    local gy = safe_layer_gv(lyr, "y", ty) + oy
+    local gz = safe_layer_gv(lyr, "z", tz) + oz
+
+    local sx, sy, sz = gx, gy, gz
+    if hz > 1e-3 then
+        _G._AU2_CAM_TRK = _G._AU2_CAM_TRK or {}
+        local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+        local fr = math_floor(clamp(obj.frame, 0, 1e7, 0))
+        local st = _G._AU2_CAM_TRK[key]
+        if not st or fr == 0 or fr < st.frame or (fr - st.frame) > 120 then
+            st = { frame = fr, x = gx, vx = 0.0, y = gy, vy = 0.0, z = gz, vz = 0.0 }
+            _G._AU2_CAM_TRK[key] = st
+        elseif fr > st.frame then
+            local dt = math_max(1, fr - st.frame) / fps
+            if B and B.spring and type(B.spring.step) == "function" then
+                st.x, st.vx = B.spring.step(st.x, st.vx, gx, dt, hz, zeta, 0.0)
+                st.y, st.vy = B.spring.step(st.y, st.vy, gy, dt, hz, zeta, 0.0)
+                st.z, st.vz = B.spring.step(st.z, st.vz, gz, dt, hz, zeta, 0.0)
+            else
+                local a = 1.0 - math_exp(-hz * TWO_PI * dt)
+                st.x = st.x + (gx - st.x) * a
+                st.y = st.y + (gy - st.y) * a
+                st.z = st.z + (gz - st.z) * a
+            end
+            st.frame = fr
+        end
+        sx, sy, sz = st.x, st.y, st.z
+    end
+
+    local ntx = tx + (sx - tx) * wgt
+    local nty = ty + (sy - ty) * wgt
+    local ntz = tz + (sz - tz) * wgt
+    cam.tx, cam.ty, cam.tz = ntx, nty, ntz
+    cam.x = cx + (ntx - tx) * fol
+    cam.y = cy + (nty - ty) * fol
+    cam.z = cz + (ntz - tz) * fol
+    local nfx, nfy, nfz = vec3_norm(cam.tx - cam.x, cam.ty - cam.y, cam.tz - cam.z, fx, fy, fz)
+    local rrx, rry, rrz = vec3_norm(vec3_cross(ux, uy, uz, nfx, nfy, nfz))
+    local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
+    cam.ux, cam.uy, cam.uz = nux, nuy, nuz
     obj.setoption("camera_param", cam)
 end
 

@@ -1,8 +1,8 @@
 @解析補間
---information:Aul2Box 解析補間 (41種Penner/向心Catmull-Rom/TCB/Euler螺旋クロソイド/Wangハッシュ離散・滑らか乱数)
+--information:Aul2Box 解析補間 (41種Penner/向心Catmull-Rom/TCB/Euler螺旋クロソイド/離散・滑・閾値乱数)
 --label:Aul2Box\イージング
 --speed:0,0
---param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5,0
+--param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6,0
 --param:種番号,12
 --param:係数A,0.25
 --param:係数B,0.10
@@ -177,6 +177,36 @@ elseif mode == 4 then
     if k >= steps then return ed end
     if k <= 0 and ratio <= 0.0 then return st end
     return st + (ed - st) * wang_hash01(index * 1024 + k, idx_seed, link_i)
+elseif mode == 6 then
+    local link_i = safe_num(obj.getpoint("link"), 0)
+    if ratio <= 0.0 then return st end
+    if ratio >= 1.0 then return ed end
+    local steps
+    if p1 > 1.0 then
+        steps = math_floor(p1 + 0.5)
+    elseif p1 > 0.0 then
+        steps = math_floor(p1 * 64.0 + 0.5)
+    else
+        steps = 16
+    end
+    if steps < 1 then steps = 1 elseif steps > 4096 then steps = 4096 end
+    local thresh = (p2 > 1.0) and (p2 * 0.01) or p2
+    if thresh < 0.0 then thresh = 0.0 elseif thresh > 1.0 then thresh = 1.0 end
+    local k = math_floor(ratio * steps)
+    if k >= steps then return ed end
+    if p3 >= 0.5 then
+        local h = wang_hash01(index * 1024 + k, idx_seed, link_i)
+        return (h > thresh) and ed or st
+    end
+    local min_j = k - 256
+    if min_j < 0 then min_j = 0 end
+    for j = k, min_j, -1 do
+        if wang_hash01(index * 1024 + j, idx_seed, link_i) > thresh then
+            local v = wang_hash01(index * 1024 + j, idx_seed + 137, link_i)
+            return st + (ed - st) * v
+        end
+    end
+    return st
 else
     local link_i = safe_num(obj.getpoint("link"), 0)
     local freq = (p3 > 0.5) and p3 or 6.0
@@ -196,13 +226,14 @@ else
 end
 
 @物理バネ
---information:Aul2Box 物理バネ (AE 2x2行列指数2次バネ物理 C1終端閉包)
+--information:Aul2Box 物理バネ (AE 2x2行列指数2次バネ物理 C1終端閉包・ぽよよん超過弾み)
 --label:Aul2Box\イージング
 --speed:0,0
 --param:周波数,2.00
 --param:減衰比,0.65
 --param:応答度,0.00
 --param:全区間/check,0
+--param:弾み型/select/行列バネ=0/ぽよよん=1,0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -221,7 +252,12 @@ local function load_aul2box()
 end
 
 local B = load_aul2box()
-local math_modf = math.modf
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_max   = math.max
+local math_modf  = math.modf
+local math_pi    = math.pi
+local math_sin   = math.sin
 
 local function safe_num(v, def)
     if B then return B.safe_num(v, def) end
@@ -229,7 +265,7 @@ local function safe_num(v, def)
     return v
 end
 
-local p_freq, p_zeta, p_resp, span_all = obj.getpoint("param")
+local p_freq, p_zeta, p_resp, span_all, p_btype = obj.getpoint("param")
 local freq = safe_num(tonumber(p_freq), 2.00)
 if freq < 0.05 then freq = 0.05 elseif freq > 100.0 then freq = 100.0 end
 local zeta = safe_num(tonumber(p_zeta), 0.65)
@@ -237,6 +273,7 @@ if zeta < 0.0 then zeta = 0.0 elseif zeta > 20.0 then zeta = 20.0 end
 local resp = safe_num(tonumber(p_resp), 0.00)
 if resp < -10.0 then resp = -10.0 elseif resp > 10.0 then resp = 10.0 end
 span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+local btype = math_floor(safe_num(tonumber(p_btype), 0))
 
 local num = safe_num(obj.getpoint("num"), 2)
 if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
@@ -261,14 +298,26 @@ else
     ed = safe_num(obj.getpoint(index + 1), st)
 end
 
+if btype == 1 then
+    if ratio <= 0.0 then return st end
+    if ratio >= 1.0 then return ed end
+    local cycles = math_max(1.0, math_floor(freq + 0.5))
+    local amp = 0.55 * (0.65 / math_max(zeta, 0.15)) * (1.0 + resp * 0.2)
+    if amp < 0.05 then amp = 0.05 elseif amp > 2.5 then amp = 2.5 end
+    local rise = 1.0 - math_exp(-ratio * (4.0 + cycles * 1.8)) * (1.0 - ratio)
+    local decay = 1.0 / (1.0 + ratio * (1.2 + zeta * 3.5))
+    local wob = math_sin(ratio * cycles * 2.0 * math_pi) * (1.0 - ratio) * decay * amp
+    return st + (ed - st) * (rise + wob)
+end
+
 local e = (B and B.spring) and B.spring.unit_step(ratio, freq, zeta, resp, true) or ratio
 return st + (ed - st) * e
 
 @ベジェ速度
---information:Aul2Box ベジェ速度 (AE速度影響度グラフ・3次ベジェ Newton-Raphson 1e-15)
+--information:Aul2Box ベジェ速度 (AE速度影響度・3次ベジェ Newton-Raphson 1e-15・視覚軌道槽連動)
 --label:Aul2Box\イージング
 --speed:0,0
---param:方式/select/AE速度=0/3次曲線=1,0
+--param:方式/select/AE速度=0/3次曲線=1/軌道槽=2,0
 --param:出影響,0.33
 --param:出速度,0.00
 --param:入影響,0.33
@@ -330,6 +379,22 @@ else
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
     st = safe_num(obj.getpoint(index), 0.0)
     ed = safe_num(obj.getpoint(index + 1), st)
+end
+
+if mode == 2 then
+    local bs = _G._AUL2_BUS and _G._AUL2_BUS.bezier_slots
+    local sid = math_floor(safe_num(p1, 1.0) + 0.5)
+    if sid < 1 then sid = 1 elseif sid > 16 then sid = 16 end
+    local rec = bs and bs[sid]
+    if type(rec) == "table" and type(rec.lut) == "table" and (rec.n or 0) >= 2 then
+        local pos = ratio * rec.n
+        local k0 = math_floor(pos)
+        if k0 < 0 then k0 = 0 elseif k0 >= rec.n then k0 = rec.n - 1 end
+        local f = pos - k0
+        local y0 = safe_num(rec.lut[k0], ratio)
+        local y1 = safe_num(rec.lut[k0 + 1], y0)
+        return st + (ed - st) * (y0 + (y1 - y0) * f)
+    end
 end
 
 if B and B.spring then

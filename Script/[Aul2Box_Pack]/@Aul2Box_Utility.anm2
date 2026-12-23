@@ -337,10 +337,10 @@ if math_abs(sx - 1.0) > 1e-4 or math_abs(sy - 1.0) > 1e-4 or math_abs(piv_x) > 1
 end
 
 @画像入出力
---information:Aul2Box WIC単一/連番画像読込・安全PNG書き出し
+--information:Aul2Box WIC単一/連番画像読込・安全PNG/BMP書き出し
 --label:Aul2Box\便利機能
 --require:2003500
---select@io_op:動作=0,画像読込=0,連番読込=1,PNG保存=2
+--select@io_op:動作=0,画像読込=0,連番読込=1,PNG保存=2,BMP保存=3
 --file@io_file:画像選択
 --string@io_dir:フォルダ,
 --select@io_ext:拡張子=0,すべて=0,.png=1,.jpg=2,.bmp=3,.tif=4
@@ -348,13 +348,15 @@ end
 --track@io_off:開始番号,0,100000,0,1
 --select@io_loop:ループ=0,周回=0,往復=1,停止=2
 --track@io_maxd:最大解像,64,8192,4096,16
---group@grp_save:PNG保存,false
---hide@grp_save:io_op~=2
+--group@grp_save:画像保存,false
+--hide@grp_save:io_op<2
 --string@io_out:保存パス,
 --check@io_en:保存有効,0
 --select@io_smod:保存方式=0,指定F=0,連番保存=1,現在F=2
 --track@io_tgtf:対象F,0,100000,0,1
 --track@io_nonce:再保存番号,0,999,0,1
+--select@io_bpp:BMP色深度=0,24bitRGB=0,32bitRGBA=1
+--hide@io_bpp:io_op~=3
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -403,13 +405,79 @@ local function sanitize_local_path(raw_path, require_ext)
     return norm
 end
 
-local op  = math_floor(safe_clamp(io_op, 0, 2, 0) + 0.5)
+local op  = math_floor(safe_clamp(io_op, 0, 3, 0) + 0.5)
 local nat = B and B.core() or nil
 
-if op == 2 then
+local function u16_le(v)
+    local n = math_floor(v) % 65536
+    if n < 0 then n = n + 65536 end
+    return string.char(n % 256, math_floor(n / 256) % 256)
+end
+
+local function u32_le(v)
+    local n = math_floor(v) % 4294967296
+    if n < 0 then n = n + 4294967296 end
+    local b0 = n % 256
+    local b1 = math_floor(n / 256) % 256
+    local b2 = math_floor(n / 65536) % 256
+    local b3 = math_floor(n / 16777216) % 256
+    return string.char(b0, b1, b2, b3)
+end
+
+local function save_bmp_rgba(data, pw, ph, out_path, is_32bpp)
+    if raw_type(io) ~= "table" or raw_type(io.open) ~= "function" then return false end
+    local ok_ffi, ffi = pcall(require, "ffi")
+    if not ok_ffi or not ffi then return false end
+    local bpp = is_32bpp and 32 or 24
+    local row_stride = is_32bpp and (pw * 4) or (math_floor((pw * 3 + 3) / 4) * 4)
+    local img_size = row_stride * ph
+    local file_size = 54 + img_size
+    local hdr = "BM"
+        .. u32_le(file_size) .. u16_le(0) .. u16_le(0) .. u32_le(54)
+        .. u32_le(40) .. u32_le(pw) .. u32_le(ph)
+        .. u16_le(1) .. u16_le(bpp) .. u32_le(0) .. u32_le(img_size)
+        .. u32_le(2835) .. u32_le(2835) .. u32_le(0) .. u32_le(0)
+    local fh = io.open(out_path, "wb")
+    if not fh then return false end
+    local ok_w = pcall(function()
+        fh:write(hdr)
+        local src = ffi.cast("const uint8_t*", data)
+        local row_buf = ffi.new("uint8_t[?]", row_stride)
+        for y = ph - 1, 0, -1 do
+            local srow = y * pw * 4
+            if is_32bpp then
+                for x = 0, pw - 1 do
+                    local si = srow + x * 4
+                    local di = x * 4
+                    row_buf[di]     = src[si + 2]
+                    row_buf[di + 1] = src[si + 1]
+                    row_buf[di + 2] = src[si]
+                    row_buf[di + 3] = src[si + 3]
+                end
+            else
+                for x = 0, pw - 1 do
+                    local si = srow + x * 4
+                    local di = x * 3
+                    row_buf[di]     = src[si + 2]
+                    row_buf[di + 1] = src[si + 1]
+                    row_buf[di + 2] = src[si]
+                end
+                for p = pw * 3, row_stride - 1 do row_buf[p] = 0 end
+            end
+            fh:write(ffi.string(row_buf, row_stride))
+        end
+    end)
+    fh:close()
+    return ok_w
+end
+
+if op == 2 or op == 3 then
     if io_en == 0 then return end
-    local safe_p = sanitize_local_path(io_out, ".png")
-    if not safe_p or not (nat and raw_type(nat.save_png) == "function") then return end
+    local is_bmp = (op == 3)
+    local req_ext = is_bmp and ".bmp" or ".png"
+    local safe_p = sanitize_local_path(io_out, req_ext)
+    if not safe_p then return end
+    if (not is_bmp) and not (nat and raw_type(nat.save_png) == "function") then return end
     local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
     local smode = math_floor(safe_clamp(io_smod, 0, 2, 0) + 0.5)
     local tgt_f = math_floor(safe_clamp(io_tgtf, 0, 100000, 0) + 0.5)
@@ -417,7 +485,10 @@ if op == 2 then
     local out_path = safe_p
     local should_save = false
     if smode == 0 then should_save = (cur_f == tgt_f)
-    elseif smode == 1 then out_path = safe_p:gsub("%.[Pp][Nn][Gg]$", str_format("_%05d.png", cur_f)); should_save = true
+    elseif smode == 1 then
+        if is_bmp then out_path = safe_p:gsub("%.[Bb][Mm][Pp]$", str_format("_%05d.bmp", cur_f))
+        else out_path = safe_p:gsub("%.[Pp][Nn][Gg]$", str_format("_%05d.png", cur_f)) end
+        should_save = true
     else should_save = true end
     if not should_save then return end
     _G._AU2_PNG_SAVED = _G._AU2_PNG_SAVED or {}
@@ -425,7 +496,13 @@ if op == 2 then
     if _G._AU2_PNG_SAVED[dedup_key] then return end
     local data, pw, ph = obj.getpixeldata("object", "rgba")
     if data and pw and ph and pw >= 1 and ph >= 1 and pw <= 8192 and ph <= 8192 then
-        local ok_s, saved = pcall(nat.save_png, data, pw, ph, out_path)
+        local ok_s, saved
+        if is_bmp then
+            local is_32 = (math_floor(safe_clamp(io_bpp, 0, 1, 0) + 0.5) == 1)
+            ok_s, saved = pcall(save_bmp_rgba, data, pw, ph, out_path, is_32)
+        else
+            ok_s, saved = pcall(nat.save_png, data, pw, ph, out_path)
+        end
         if ok_s and saved then _G._AU2_PNG_SAVED[dedup_key] = true end
     end
     return
@@ -684,3 +761,842 @@ for ci = 1, #label do
     end
 end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+
+@スロット切替
+--information:Aul2Box フォルダ画像動画スロット回転・10種シームレス遷移・乱数クリップ切替
+--label:Aul2Box\便利機能
+--require:2003500
+--select@sl_mode:方式=0,スロット=0,シームレス=1,乱数切替=2
+--string@sl_dir:フォルダ,
+--select@sl_ext:拡張子=0,すべて=0,画像のみ=1,動画のみ=2
+--track@sl_prog:進行度,0,100,50,0.1
+--track@sl_spins:中間枚数,1,60,12,1
+--select@sl_dirm:方向=0,下=0,上=1,右=2,左=3,ランダム=4
+--track@sl_vblur:速度暈し,0,100,45,0.5
+--track@sl_over:超過戻し,0,100,25,0.5
+--track@sl_bz1:曲線P1,0,100,20,1
+--track@sl_bz2:曲線P2,0,100,85,1
+--color@sl_fcol:枠色,0x1e293b
+--track@sl_fw:枠幅,0,64,6,0.5
+--track@sl_dur:切替秒,0.1,30,1.5,0.05
+--track@sl_fade:遷移秒,0.02,10,0.35,0.01
+--select@sl_fx:遷移効果=0,ディゾルブ=0,ぼかし=1,方向暈=2,放射暈=3,輝度反転=4,発光=5,輝度ワイプ=6,輪郭=7,色ずれ=8,加算=9
+--track@sl_spd:動画速度,10,400,100,1
+--check@sl_fit:自動収め,1
+--track@sl_seed:シード,1,9999,101,1
+
+--[[pixelshader@ps_utl_slot_fx:
+Texture2D texA   : register(t0);
+Texture2D texB   : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float opMode;
+    float fxId;
+    float blendT;
+    float dirX;
+    float dirY;
+    float blurAmt;
+    float frameW;
+    float fColR;
+    float fColG;
+    float fColB;
+    float tintShiftA;
+    float tintShiftB;
+    float pad0;
+    float pad1;
+};
+
+float safe_sf(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 samp_clean(Texture2D t, float2 uv, float hueShift) {
+    float4 c = t.SampleLevel(smp, saturate(uv), 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? clamp(c.rgb / a, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (abs(hueShift) > 1e-3f && a > 1e-5f) {
+        float ch = cos(hueShift), sh = sin(hueShift);
+        float3 k = float3(0.57735f, 0.57735f, 0.57735f);
+        rgb = max(rgb * ch + cross(k, rgb) * sh + k * dot(k, rgb) * (1.0f - ch), 0.0f);
+    }
+    return float4(rgb * a, a);
+}
+
+float4 sample_reel(float2 uv, float shift, float2 dir, float hueA, float hueB) {
+    float2 p = uv - dir * shift;
+    float2 q = p + dir;
+    float2 r = p - dir;
+    bool inP = (p.x >= 0.0f && p.x <= 1.0f && p.y >= 0.0f && p.y <= 1.0f);
+    bool inQ = (q.x >= 0.0f && q.x <= 1.0f && q.y >= 0.0f && q.y <= 1.0f);
+    float4 res = samp_clean(texB, inQ ? q : r, hueB);
+    if (inP) {
+        res = samp_clean(texA, p, hueA);
+    }
+    return res;
+}
+
+float4 ps_utl_slot_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_sf(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_sf(height, 1.0f, 8192.0f), 1.0f);
+    float2 invS = float2(1.0f / W, 1.0f / H);
+    float t = safe_sf(blendT, 0.0f, 1.0f);
+    float blurP = safe_sf(blurAmt, 0.0f, 180.0f);
+    float hA = safe_sf(tintShiftA, -6.3f, 6.3f);
+    float hB = safe_sf(tintShiftB, -6.3f, 6.3f);
+    float2 dir = float2(safe_sf(dirX, -1.0f, 1.0f), safe_sf(dirY, -1.0f, 1.0f));
+    float dL = sqrt(max(dot(dir, dir), 0.0f));
+    dir = (dL > 1e-4f) ? (dir / dL) : float2(0.0f, 1.0f);
+
+    float4 outC = float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    if (opMode < 0.5f) {
+        float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float2 stepUv = dir * (blurP * invS);
+        [unroll]
+        for (uint k = 0u; k < 7u; ++k) {
+            float o = ((float)k / 6.0f) - 0.5f;
+            acc += sample_reel(uv + stepUv * o, t, dir, hA, hB);
+        }
+        outC = acc / 7.0f;
+    } else {
+        int fx = clamp((int)floor(safe_sf(fxId, 0.0f, 9.0f) + 0.5f), 0, 9);
+        float bell = sin(t * 3.14159265f);
+        float4 a0 = samp_clean(texA, uv, hA);
+        float4 b0 = samp_clean(texB, uv, hB);
+
+        if (fx == 0) {
+            outC = lerp(a0, b0, t);
+        } else if (fx == 1) {
+            float r = max(blurP * bell * 0.45f, 0.5f);
+            float4 sa = float4(0, 0, 0, 0), sb = float4(0, 0, 0, 0);
+            [unroll]
+            for (uint bi = 0u; bi < 8u; ++bi) {
+                float ang = (float)bi * (6.2831853f / 8.0f);
+                float2 off = float2(cos(ang), sin(ang)) * r * invS;
+                sa += samp_clean(texA, uv + off, hA);
+                sb += samp_clean(texB, uv + off, hB);
+            }
+            outC = lerp(sa * 0.125f, sb * 0.125f, t);
+        } else if (fx == 2) {
+            float2 stepUv = dir * (blurP * bell * invS);
+            float4 sa = float4(0, 0, 0, 0), sb = float4(0, 0, 0, 0);
+            [unroll]
+            for (uint di = 0u; di < 7u; ++di) {
+                float o = ((float)di / 6.0f) - 0.5f;
+                sa += samp_clean(texA, uv + stepUv * o, hA);
+                sb += samp_clean(texB, uv + stepUv * o, hB);
+            }
+            outC = lerp(sa, sb, t) / 7.0f;
+        } else if (fx == 3) {
+            float2 dv = uv - 0.5f;
+            float str = clamp(blurP * 0.0045f * bell, 0.0f, 0.35f);
+            float4 sa = float4(0, 0, 0, 0), sb = float4(0, 0, 0, 0);
+            [unroll]
+            for (uint ri = 0u; ri < 7u; ++ri) {
+                float sc = 1.0f - str * ((float)ri / 6.0f);
+                sa += samp_clean(texA, dv * sc + 0.5f, hA);
+                sb += samp_clean(texB, dv * sc + 0.5f, hB);
+            }
+            outC = lerp(sa, sb, t) / 7.0f;
+        } else if (fx == 4) {
+            float4 m = lerp(a0, b0, t);
+            float ma = saturate(m.a);
+            float3 rgb = (ma > 1e-5f) ? (m.rgb / ma) : float3(0, 0, 0);
+            rgb = lerp(rgb, abs(1.0f - rgb), bell * 0.85f);
+            outC = float4(rgb * ma, ma);
+        } else if (fx == 5) {
+            float4 m = lerp(a0, b0, t);
+            float ma = saturate(m.a);
+            float3 rgb = (ma > 1e-5f) ? (m.rgb / ma) : float3(0, 0, 0);
+            rgb = rgb + float3(1.0f, 0.96f, 0.90f) * (bell * bell * 1.45f);
+            outC = float4(clamp(rgb, 0.0f, 65000.0f) * ma, ma);
+        } else if (fx == 6) {
+            float lumA = (a0.a > 1e-5f) ? dot(a0.rgb / a0.a, float3(0.2126f, 0.7152f, 0.0722f)) : 0.0f;
+            float wMask = smoothstep(t - 0.14f, t + 0.14f, 1.0f - lumA);
+            outC = lerp(b0, a0, wMask);
+        } else if (fx == 7) {
+            float4 gx = samp_clean(texA, uv + float2(invS.x * 2.0f, 0.0f), hA) - samp_clean(texA, uv - float2(invS.x * 2.0f, 0.0f), hA);
+            float4 gy = samp_clean(texA, uv + float2(0.0f, invS.y * 2.0f), hA) - samp_clean(texA, uv - float2(0.0f, invS.y * 2.0f), hA);
+            float ed = saturate(length(gx.rgb) + length(gy.rgb));
+            float4 m = lerp(a0, b0, t);
+            float ma = saturate(max(m.a, ed * bell));
+            float3 rgb = (ma > 1e-5f) ? (m.rgb / ma) : float3(0, 0, 0);
+            rgb += float3(0.75f, 0.92f, 1.0f) * ed * bell * 1.6f;
+            outC = float4(clamp(rgb, 0.0f, 65000.0f) * ma, ma);
+        } else if (fx == 8) {
+            float2 ca = dir * (max(blurP * 0.35f, 14.0f) * bell * invS);
+            float4 mR = lerp(samp_clean(texA, uv + ca, hA), samp_clean(texB, uv + ca, hB), t);
+            float4 mG = lerp(a0, b0, t);
+            float4 mB = lerp(samp_clean(texA, uv - ca, hA), samp_clean(texB, uv - ca, hB), t);
+            float oa = saturate(max(mG.a, max(mR.a, mB.a)));
+            float3 rgb = float3(
+                (mR.a > 1e-5f) ? (mR.r / mR.a) : 0.0f,
+                (mG.a > 1e-5f) ? (mG.g / mG.a) : 0.0f,
+                (mB.a > 1e-5f) ? (mB.b / mB.a) : 0.0f
+            );
+            outC = float4(clamp(rgb, 0.0f, 65000.0f) * oa, oa);
+        } else {
+            float oa = saturate(a0.a * (1.0f - t) + b0.a * t + bell * 0.35f * min(a0.a, b0.a));
+            float3 pre = a0.rgb * (1.0f - t * 0.7f) + b0.rgb * (t * 1.15f) + min(a0.rgb, b0.rgb) * (bell * 0.4f);
+            outC = (oa > 1e-5f) ? float4(clamp(pre / oa, 0.0f, 65000.0f) * oa, oa) : float4(0, 0, 0, 0);
+        }
+    }
+
+    float fw = safe_sf(frameW, 0.0f, 128.0f);
+    if (fw > 0.25f) {
+        float edgeD = min(min(pos.x, W - pos.x), min(pos.y, H - pos.y));
+        float fMask = 1.0f - smoothstep(fw - 0.75f, fw + 0.75f, edgeD);
+        float3 fc = float3(safe_sf(fColR, 0.0f, 2.0f), safe_sf(fColG, 0.0f, 2.0f), safe_sf(fColB, 0.0f, 2.0f));
+        float oa = saturate(max(outC.a, fMask));
+        float3 baseRgb = (outC.a > 1e-5f) ? clamp(outC.rgb / outC.a, 0.0f, 65000.0f) : float3(0, 0, 0);
+        float3 finRgb = lerp(baseRgb, fc, fMask);
+        outC = float4(clamp(finRgb, 0.0f, 65000.0f) * oa, oa);
+    }
+
+    float fa = ((asuint(outC.a) & 0x7F800000u) != 0x7F800000u) ? saturate(outC.a) : 0.0f;
+    if (fa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(outC.rgb / fa, 0.0f, 65000.0f) * fa, fa);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sin   = math.sin
+local math_pi    = math.pi
+local str_lower  = string.lower
+local str_upper  = string.upper
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local RESERVED_DEV = {
+    CON = true, PRN = true, AUX = true, NUL = true,
+    COM1 = true, COM2 = true, COM3 = true, COM4 = true, COM5 = true, COM6 = true, COM7 = true, COM8 = true, COM9 = true,
+    LPT1 = true, LPT2 = true, LPT3 = true, LPT4 = true, LPT5 = true, LPT6 = true, LPT7 = true, LPT8 = true, LPT9 = true
+}
+
+local function sanitize_path(raw_path)
+    if raw_type(raw_path) ~= "string" then return nil end
+    local p = raw_path:gsub("^%s+", ""):gsub("%s+$", "")
+    if p == "" or #p > 260 or p:find("[%z\1-\31]") then return nil end
+    if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
+    local norm = p:gsub("/", "\\")
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    local base = norm:match("([^\\]+)$") or norm
+    local stem = str_upper((base:match("^([^%.]+)") or base))
+    if RESERVED_DEV[stem] then return nil end
+    return norm
+end
+
+local IMG_EXT = { [".png"] = true, [".jpg"] = true, [".jpeg"] = true, [".bmp"] = true, [".tif"] = true, [".tiff"] = true, [".webp"] = true }
+local VID_EXT = { [".mp4"] = true, [".mov"] = true, [".avi"] = true, [".mkv"] = true, [".wmv"] = true, [".webm"] = true }
+
+local function file_kind(path)
+    local ext = str_lower(path:match("(%.[^%.\\]+)$") or "")
+    if IMG_EXT[ext] then return "img" end
+    if VID_EXT[ext] then return "vid" end
+    return nil
+end
+
+local function cubic_bezier_1d(t, p1, p2)
+    local u = 1.0 - t
+    return 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+local nat    = B and B.core() or nil
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local mode   = math_floor(safe_clamp(sl_mode, 0, 2, 0) + 0.5)
+local ext_m  = math_floor(safe_clamp(sl_ext, 0, 2, 0) + 0.5)
+local prog   = safe_clamp(sl_prog, 0.0, 100.0, 50.0) * 0.01
+local spins  = math_floor(safe_clamp(sl_spins, 1, 60, 12) + 0.5)
+local dirm   = math_floor(safe_clamp(sl_dirm, 0, 4, 0) + 0.5)
+local vblur  = safe_clamp(sl_vblur, 0.0, 100.0, 45.0)
+local over_a = safe_clamp(sl_over, 0.0, 100.0, 25.0) * 0.01
+local bz1    = safe_clamp(sl_bz1, 0.0, 100.0, 20.0) * 0.01
+local bz2    = safe_clamp(sl_bz2, 0.0, 100.0, 85.0) * 0.01
+local fr, fg, fb = hex_rgb01(sl_fcol)
+local fw     = safe_clamp(sl_fw, 0.0, 64.0, 6.0)
+local dur_s  = safe_clamp(sl_dur, 0.1, 30.0, 1.5)
+local fade_s = math_min(dur_s * 0.9, safe_clamp(sl_fade, 0.02, 10.0, 0.35))
+local fx_id  = math_floor(safe_clamp(sl_fx, 0, 9, 0) + 0.5)
+local vspd   = safe_clamp(sl_spd, 10.0, 400.0, 100.0) * 0.01
+local sd     = math_floor(safe_clamp(sl_seed, 1, 9999, 101) + 0.5)
+local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+
+local files = {}
+local dir_p = sanitize_path(sl_dir)
+if dir_p and nat and raw_type(nat.dir_list) == "function" then
+    _G._AU2_SLOT_DIRS = _G._AU2_SLOT_DIRS or {}
+    local ckey = dir_p .. "|" .. tostring(ext_m)
+    local cached = _G._AU2_SLOT_DIRS[ckey]
+    if not cached then
+        local ok_d, raw_list = pcall(nat.dir_list, dir_p, "")
+        local filt = {}
+        if ok_d and raw_type(raw_list) == "table" then
+            for i = 1, #raw_list do
+                local fp = sanitize_path(raw_list[i])
+                if fp then
+                    local fk = file_kind(fp)
+                    if fk and (ext_m == 0 or (ext_m == 1 and fk == "img") or (ext_m == 2 and fk == "vid")) then
+                        filt[#filt + 1] = { path = fp, kind = fk }
+                    end
+                end
+            end
+        end
+        cached = filt
+        _G._AU2_SLOT_DIRS[ckey] = cached
+    end
+    files = cached
+end
+
+local nf = #files
+obj.copybuffer("cache:aul2_slot_orig", "object")
+
+local function load_item_into(cache_name, idx1, clip_t)
+    if nf <= 0 then
+        obj.copybuffer(cache_name, "cache:aul2_slot_orig")
+        return false
+    end
+    local ii = ((idx1 - 1) % nf) + 1
+    if ii < 1 then ii = ii + nf end
+    local item = files[ii]
+    local ok_ld = false
+    if item.kind == "img" then
+        if nat and raw_type(nat.load_image_wic) == "function" then
+            local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, item.path)
+            if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
+                local dw = (sl_fit ~= 0) and w or math_max(1, math_min(8192, math_floor(sw)))
+                local dh = (sl_fit ~= 0) and h or math_max(1, math_min(8192, math_floor(sh)))
+                obj.setoption("drawtarget", "tempbuffer", dw, dh)
+                obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+                local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+                if dst and pw == dw and ph == dh then
+                    local ok_l, ok_px = pcall(nat.load_image_wic, item.path, dst, dw, dh)
+                    if ok_l and ok_px then
+                        obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
+                        obj.copybuffer(cache_name, "tempbuffer")
+                        ok_ld = true
+                    end
+                end
+                obj.setoption("drawtarget", "framebuffer")
+            end
+        end
+        if not ok_ld and raw_type(obj.load) == "function" then
+            if pcall(obj.load, "image", item.path) then
+                obj.copybuffer(cache_name, "object")
+                ok_ld = true
+            end
+        end
+    elseif item.kind == "vid" and raw_type(obj.load) == "function" then
+        local ok_dur, vdur = pcall(obj.load, "movie", item.path)
+        local d = (ok_dur and raw_type(vdur) == "number" and vdur > 0.01) and vdur or 10.0
+        local tp = (clip_t % d + d) % d
+        if pcall(obj.load, "movie", item.path, tp) then
+            obj.copybuffer(cache_name, "object")
+            ok_ld = true
+        end
+    end
+    if not ok_ld then obj.copybuffer(cache_name, "cache:aul2_slot_orig") end
+    return ok_ld
+end
+
+local dx, dy = 0.0, 1.0
+local dm = dirm
+if dm == 4 then dm = math_floor(hash01(math_floor(t_now / math_max(dur_s, 0.1)), 7, sd) * 4.0) % 4 end
+if dm == 0 then dx, dy = 0.0, 1.0
+elseif dm == 1 then dx, dy = 0.0, -1.0
+elseif dm == 2 then dx, dy = 1.0, 0.0
+else dx, dy = -1.0, 0.0 end
+
+if mode == 0 then
+    local eps = 0.004
+    local bz_now = cubic_bezier_1d(prog, bz1, bz2)
+    local bz_nxt = cubic_bezier_1d(math_min(1.0, prog + eps), bz1, bz2)
+    local vel = math_abs((bz_nxt - bz_now) / eps)
+    local settle = (prog > 0.72) and (math_sin((prog - 0.72) / 0.28 * math_pi * 2.0) * (1.0 - prog) * over_a * 0.45) or 0.0
+    local pos_reel = bz_now * spins + settle
+    local idx_a = math_floor(pos_reel)
+    local frac_r = pos_reel - idx_a
+    local loaded_a = load_item_into("cache:aul2_slot_a", idx_a + 1, t_now * vspd)
+    local loaded_b = load_item_into("cache:aul2_slot_b", idx_a + 2, t_now * vspd)
+    local hue_a = loaded_a and 0.0 or ((idx_a * 0.75) % 6.2831853)
+    local hue_b = loaded_b and 0.0 or (((idx_a + 1) * 0.75) % 6.2831853)
+    obj.copybuffer("object", "cache:aul2_slot_orig")
+    if has_ps then
+        local b_px = math_min(160.0, vel * spins * vblur * 0.14)
+        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
+            w, h, 0.0, 0.0, frac_r, dx, dy, b_px, fw, fr, fg, fb, hue_a, hue_b, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+elseif mode == 1 then
+    local seg = math_floor(t_now / dur_s)
+    local local_t = t_now - seg * dur_s
+    local blend = 0.0
+    if local_t > (dur_s - fade_s) then
+        blend = safe_clamp((local_t - (dur_s - fade_s)) / math_max(fade_s, 1e-4), 0.0, 1.0, 0.0)
+        blend = blend * blend * (3.0 - 2.0 * blend)
+    end
+    local loaded_a = load_item_into("cache:aul2_slot_a", seg + 1, local_t * vspd)
+    local loaded_b = load_item_into("cache:aul2_slot_b", seg + 2, math_max(0.0, local_t - (dur_s - fade_s)) * vspd)
+    local hue_a = loaded_a and 0.0 or ((seg * 0.9) % 6.2831853)
+    local hue_b = loaded_b and 0.0 or (((seg + 1) * 0.9) % 6.2831853)
+    obj.copybuffer("object", "cache:aul2_slot_orig")
+    if has_ps then
+        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
+            w, h, 1.0, fx_id, blend, dx, dy, vblur * 0.85, fw, fr, fg, fb, hue_a, hue_b, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+else
+    local seg = math_floor(t_now / dur_s)
+    local local_t = t_now - seg * dur_s
+    local pool_n = math_max(nf, 8)
+    local pick = math_floor(hash01(seg + 1, 19, sd) * pool_n) + 1
+    local t_off = hash01(seg + 1, 31, sd) * 8.0
+    local loaded_a = load_item_into("cache:aul2_slot_a", pick, (t_off + local_t) * vspd)
+    local hue_a = loaded_a and 0.0 or ((pick * 0.85) % 6.2831853)
+    obj.copybuffer("object", "cache:aul2_slot_orig")
+    if has_ps then
+        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_a" }, {
+            w, h, 1.0, 0.0, 0.0, dx, dy, 0.0, fw, fr, fg, fb, hue_a, hue_a, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+end
+
+@4対3端埋め
+--information:Aul2Box 4対3・縦動画の16対9ピラーボックス GPUぼかし鏡像グラデ端埋め
+--label:Aul2Box\便利機能
+--require:2003500
+--select@pb_ratio:元比率=0,4対3=0,9対16=1,1対1=2,自由幅=3
+--track@pb_cw:自由幅率,10,95,75,0.5
+--select@pb_fill:端埋種別=0,拡大暈し=0,鏡像暈し=1,端延長=2,グラデ暈=3
+--track@pb_scale:端拡大率,100,500,145,1
+--track@pb_blur:ぼかし幅,0,120,24,0.5
+--track@pb_bright:明るさ,0,200,65,0.5
+--track@pb_shift:ずらし,-300,300,0,1
+--track@pb_seam:境界柔度,0,64,4,0.5
+--color@pb_gcol:暗色調,0x0f172a
+--check@pb_vert:上下端埋,0
+
+--[[pixelshader@ps_utl_pb_prep:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float cMin;
+    float cMax;
+    float fillMode;
+    float bgScale;
+    float shiftPx;
+    float isVert;
+};
+
+float safe_pb(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_pb_prep(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_pb(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_pb(height, 1.0f, 8192.0f), 1.0f);
+    float lo = safe_pb(cMin, 0.02f, 0.48f);
+    float hi = safe_pb(cMax, 0.52f, 0.98f);
+    float sc = max(safe_pb(bgScale, 1.0f, 6.0f), 1.0f);
+    float sh = safe_pb(shiftPx, -400.0f, 400.0f);
+    int fm = clamp((int)floor(safe_pb(fillMode, 0.0f, 3.0f) + 0.5f), 0, 3);
+    float span = max(hi - lo, 0.05f);
+
+    float2 suv = uv;
+    if (isVert > 0.5f) {
+        if (fm == 0 || fm == 3) {
+            float cy = (uv.y - 0.5f) / sc + 0.5f;
+            suv.y = clamp(lo + cy * span + sh / H, lo + 0.002f, hi - 0.002f);
+            suv.x = saturate((uv.x - 0.5f) / sc + 0.5f);
+        } else if (fm == 1) {
+            float y = uv.y;
+            if (y < lo) y = lo + (lo - y);
+            else if (y > hi) y = hi - (y - hi);
+            suv.y = clamp(y + sh / H, lo + 0.002f, hi - 0.002f);
+        } else {
+            suv.y = clamp(uv.y, lo + 0.004f, hi - 0.004f);
+        }
+    } else {
+        if (fm == 0 || fm == 3) {
+            float cx = (uv.x - 0.5f) / sc + 0.5f;
+            suv.x = clamp(lo + cx * span + sh / W, lo + 0.002f, hi - 0.002f);
+            suv.y = saturate((uv.y - 0.5f) / sc + 0.5f);
+        } else if (fm == 1) {
+            float x = uv.x;
+            if (x < lo) x = lo + (lo - x);
+            else if (x > hi) x = hi - (x - hi);
+            suv.x = clamp(x + sh / W, lo + 0.002f, hi - 0.002f);
+        } else {
+            suv.x = clamp(uv.x, lo + 0.004f, hi - 0.004f);
+        }
+    }
+
+    float4 c = src.SampleLevel(smp, saturate(suv), 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb / a, 0.0f, 65000.0f) * a, a);
+}
+]]
+
+--[[pixelshader@ps_utl_pb_blur:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float dirX;
+    float dirY;
+    float radiusPx;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_pbb(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_pb_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float rad = safe_pbb(radiusPx, 0.0f, 150.0f);
+    if (rad <= 0.25f) return src.SampleLevel(smp, uv, 0.0f);
+    float2 stepUv = float2(safe_pbb(dirX, -1.0f, 1.0f) * safe_pbb(invW, 0.0f, 1.0f),
+                           safe_pbb(dirY, -1.0f, 1.0f) * safe_pbb(invH, 0.0f, 1.0f)) * (rad / 7.0f);
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [unroll]
+    for (uint i = 0u; i < 15u; ++i) {
+        float o = (float)i - 7.0f;
+        float w = exp(-(o * o) / 18.0f);
+        float4 s = src.SampleLevel(smp, saturate(uv + stepUv * o), 0.0f);
+        float sa = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+        float3 srgb = (sa > 1e-5f) ? clamp(s.rgb / sa, 0.0f, 65000.0f) : float3(0, 0, 0);
+        acc += float4(srgb * sa, sa) * w;
+        wSum += w;
+    }
+    acc /= max(wSum, 1e-5f);
+    float oa = saturate(acc.a);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(acc.rgb / oa, 0.0f, 65000.0f) * oa, oa);
+}
+]]
+
+--[[pixelshader@ps_utl_pb_comp:
+Texture2D origTex : register(t0);
+Texture2D bgTex   : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float cMin;
+    float cMax;
+    float brightMul;
+    float seamPx;
+    float fillMode;
+    float isVert;
+    float gColR;
+    float gColG;
+    float gColB;
+    float pad0;
+};
+
+float safe_pbc(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_pb_comp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_pbc(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_pbc(height, 1.0f, 8192.0f), 1.0f);
+    float lo = safe_pbc(cMin, 0.02f, 0.48f);
+    float hi = safe_pbc(cMax, 0.52f, 0.98f);
+    float br = safe_pbc(brightMul, 0.0f, 3.0f);
+    float sm = safe_pbc(seamPx, 0.0f, 128.0f);
+    float3 gc = float3(safe_pbc(gColR, 0.0f, 2.0f), safe_pbc(gColG, 0.0f, 2.0f), safe_pbc(gColB, 0.0f, 2.0f));
+
+    float4 fg = origTex.SampleLevel(smp, uv, 0.0f);
+    float4 bg = bgTex.SampleLevel(smp, uv, 0.0f);
+    float fga = ((asuint(fg.a) & 0x7F800000u) != 0x7F800000u) ? saturate(fg.a) : 0.0f;
+    float bga = ((asuint(bg.a) & 0x7F800000u) != 0x7F800000u) ? saturate(bg.a) : 0.0f;
+    float3 fgRgb = (fga > 1e-5f) ? clamp(fg.rgb / fga, 0.0f, 65000.0f) : float3(0, 0, 0);
+    float3 bgRgb = (bga > 1e-5f) ? clamp(bg.rgb / bga, 0.0f, 65000.0f) : float3(0, 0, 0);
+
+    float coord = (isVert > 0.5f) ? uv.y : uv.x;
+    float axisLen = (isVert > 0.5f) ? H : W;
+    float softU = max(sm, 0.75f) / axisLen;
+    float inCenter = smoothstep(lo - softU, lo + softU, coord) * (1.0f - smoothstep(hi - softU, hi + softU, coord));
+
+    float edgeDist = (coord < lo) ? ((lo - coord) / max(lo, 1e-4f)) : ((coord > hi) ? ((coord - hi) / max(1.0f - hi, 1e-4f)) : 0.0f);
+    bgRgb *= br;
+    if (fillMode > 2.5f) {
+        bgRgb = lerp(bgRgb, gc, saturate(0.25f + edgeDist * 0.65f));
+    } else {
+        bgRgb = lerp(bgRgb, bgRgb * (1.0f - 0.22f * edgeDist) + gc * (0.12f * edgeDist), 0.5f);
+    }
+
+    float fgW = inCenter * fga;
+    float oa = saturate(max(fgW, bga));
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outPre = fgRgb * fgW + bgRgb * bga * (1.0f - fgW);
+    return float4(clamp(outPre / oa, 0.0f, 65000.0f) * oa, oa);
+}
+]]
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+if raw_type(obj.pixelshader) ~= "function" then return end
+
+local rmode  = math_floor(safe_clamp(pb_ratio, 0, 3, 0) + 0.5)
+local cw_pct = safe_clamp(pb_cw, 10.0, 95.0, 75.0) * 0.01
+local fmode  = math_floor(safe_clamp(pb_fill, 0, 3, 0) + 0.5)
+local bscale = safe_clamp(pb_scale, 100.0, 500.0, 145.0) * 0.01
+local blur_r = safe_clamp(pb_blur, 0.0, 120.0, 24.0)
+local bright = safe_clamp(pb_bright, 0.0, 200.0, 65.0) * 0.01
+local shift  = safe_clamp(pb_shift, -300.0, 300.0, 0.0)
+local seam   = safe_clamp(pb_seam, 0.0, 64.0, 4.0)
+local gr, gg, gb = hex_rgb01(pb_gcol)
+local is_v   = (pb_vert ~= 0) and 1.0 or 0.0
+
+local frac_c = cw_pct
+if rmode == 0 then
+    frac_c = (is_v > 0.5) and math_min(0.95, (w / math_max(h, 1.0)) * 0.75) or math_min(0.95, (h * (4.0 / 3.0)) / math_max(w, 1.0))
+elseif rmode == 1 then
+    frac_c = (is_v > 0.5) and math_min(0.95, (w * (16.0 / 9.0)) / math_max(h, 1.0)) or math_min(0.95, (h * (9.0 / 16.0)) / math_max(w, 1.0))
+elseif rmode == 2 then
+    frac_c = (is_v > 0.5) and math_min(0.95, w / math_max(h, 1.0)) or math_min(0.95, h / math_max(w, 1.0))
+end
+frac_c = math_max(0.08, math_min(0.96, frac_c))
+local c_min = (1.0 - frac_c) * 0.5
+local c_max = 1.0 - c_min
+
+obj.copybuffer("cache:aul2_pb_orig", "object")
+obj.clearbuffer("cache:aul2_pb_tmp1", w, h, 0x000000)
+obj.pixelshader("ps_utl_pb_prep", "cache:aul2_pb_tmp1", "cache:aul2_pb_orig", {
+    w, h, c_min, c_max, fmode, bscale, shift, is_v
+}, "copy", "clamp")
+
+if blur_r > 0.25 then
+    obj.clearbuffer("cache:aul2_pb_tmp2", w, h, 0x000000)
+    obj.pixelshader("ps_utl_pb_blur", "cache:aul2_pb_tmp2", "cache:aul2_pb_tmp1", {
+        1.0 / w, 1.0 / h, 1.0, 0.0, blur_r, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+    obj.pixelshader("ps_utl_pb_blur", "cache:aul2_pb_tmp1", "cache:aul2_pb_tmp2", {
+        1.0 / w, 1.0 / h, 0.0, 1.0, blur_r, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_pb_tmp1" }, {
+    w, h, c_min, c_max, bright, seam, fmode, is_v, gr, gg, gb, 0.0
+}, "copy", "clamp")
+
+@可変動画
+--information:Aul2Box 速度積分による可変速度・逆再生・往復ループ動画＆連番画像再生
+--label:Aul2Box\便利機能
+--require:2003500
+--select@vm_src:素材種別=0,動画ファイル=0,連番画像=1
+--file@vm_file:素材指定
+--track@vm_start:開始位置,0,60000,0,0.5
+--track@vm_speed:再生速度,-1000,1000,100,0.5
+--track@vm_accel:加速度,-100,100,0,0.1
+--track@vm_step:コマ落秒,0,5,0,0.01
+--select@vm_loop:ループ=0,ループ=0,往復=1,停止=2
+--check@vm_alpha:透過読込,0
+--track@vm_seqfps:連番FPS,1,120,30,0.5
+--track@vm_seqcnt:連番枚数,1,100000,100,1
+--check@vm_intg:速度積分,1
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_ceil  = math.ceil
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local str_format = string.format
+local str_upper  = string.upper
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local RESERVED_DEV = {
+    CON = true, PRN = true, AUX = true, NUL = true,
+    COM1 = true, COM2 = true, COM3 = true, COM4 = true, COM5 = true, COM6 = true, COM7 = true, COM8 = true, COM9 = true,
+    LPT1 = true, LPT2 = true, LPT3 = true, LPT4 = true, LPT5 = true, LPT6 = true, LPT7 = true, LPT8 = true, LPT9 = true
+}
+
+local function sanitize_path(raw_path)
+    if raw_type(raw_path) ~= "string" then return nil end
+    local p = raw_path:gsub("^%s+", ""):gsub("%s+$", "")
+    if p == "" or #p > 260 or p:find("[%z\1-\31]") then return nil end
+    if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
+    local norm = p:gsub("/", "\\")
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    local base = norm:match("([^\\]+)$") or norm
+    local stem = str_upper((base:match("^([^%.]+)") or base))
+    if RESERVED_DEV[stem] then return nil end
+    return norm
+end
+
+local fpath = sanitize_path(vm_file)
+if not fpath then return end
+
+local src_m  = math_floor(safe_clamp(vm_src, 0, 1, 0) + 0.5)
+local start0 = safe_clamp(vm_start, 0.0, 60000.0, 0.0)
+local spd0   = safe_clamp(vm_speed, -1000.0, 1000.0, 100.0) * 0.01
+local acc    = safe_clamp(vm_accel, -100.0, 100.0, 0.0) * 0.01
+local step_s = safe_clamp(vm_step, 0.0, 5.0, 0.0)
+local lmode  = math_floor(safe_clamp(vm_loop, 0, 2, 0) + 0.5)
+local alpha_f = (vm_alpha ~= 0) and 1 or 0
+local seq_fps = safe_clamp(vm_seqfps, 1.0, 120.0, 30.0)
+local seq_cnt = math_floor(safe_clamp(vm_seqcnt, 1, 100000, 100) + 0.5)
+local do_intg = (vm_intg ~= 0)
+
+local fps = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
+local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+local cur_t = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
+
+local pos_sec = start0
+if do_intg and raw_type(obj.getvalue) == "function" and cur_f > 0 then
+    local stride = (cur_f > 1800) and math_ceil(cur_f / 1800) or 1
+    local dt = stride / fps
+    local accum = 0.0
+    for fi = 0, cur_f - 1, stride do
+        local ts = (fi + stride * 0.5) / fps
+        local ok_v, sv = pcall(obj.getvalue, "vm_speed", ts)
+        local v_eff = (ok_v and raw_type(sv) == "number" and sv >= -1000.0 and sv <= 1000.0) and (sv * 0.01) or spd0
+        local rem = math_min(stride, cur_f - fi) / fps
+        accum = accum + v_eff * rem
+    end
+    pos_sec = start0 + accum + 0.5 * acc * cur_t * cur_t
+else
+    pos_sec = start0 + spd0 * cur_t + 0.5 * acc * cur_t * cur_t
+end
+
+if step_s > 1e-4 then
+    pos_sec = math_floor(pos_sec / step_s) * step_s
+end
+
+local function wrap_range(val, span, mode)
+    if span <= 1e-5 then return 0.0 end
+    if mode == 0 then
+        local m = val % span
+        if m < 0.0 then m = m + span end
+        return m
+    elseif mode == 1 then
+        local period = span * 2.0
+        local m = val % period
+        if m < 0.0 then m = m + period end
+        return (m <= span) and m or (period - m)
+    else
+        return math_max(0.0, math_min(span, val))
+    end
+end
+
+if src_m == 0 then
+    if raw_type(obj.load) ~= "function" then return end
+    local ok_d, dur = pcall(obj.load, "movie", fpath)
+    local d = (ok_d and raw_type(dur) == "number" and dur > 1e-4 and dur < 1e7) and dur or 3600.0
+    local t_play = wrap_range(pos_sec, d, lmode)
+    pcall(obj.load, "movie", fpath, t_play, alpha_f)
+else
+    local prefix, digits, ext = fpath:match("^(.-)(%d+)(%.[^%.\\]+)$")
+    if not prefix or not digits or not ext then
+        if raw_type(obj.load) == "function" then pcall(obj.load, "image", fpath) end
+        return
+    end
+    local base_num = tonumber(digits) or 0
+    local dig_len = #digits
+    local raw_idx = math_floor(pos_sec * seq_fps + 0.0001)
+    local idx0 = math_floor(wrap_range(raw_idx, math_max(1, seq_cnt - 1), lmode) + 0.5)
+    local fmt = "%0" .. tostring(dig_len) .. "d"
+    local seq_path = prefix .. str_format(fmt, base_num + idx0) .. ext
+    local loaded = false
+    local nat = B and B.core() or nil
+    if nat and raw_type(nat.load_image_wic) == "function" then
+        local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, seq_path)
+        if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
+            local dw = math_max(1, math_min(8192, math_floor(sw)))
+            local dh = math_max(1, math_min(8192, math_floor(sh)))
+            obj.setoption("drawtarget", "tempbuffer", dw, dh)
+            obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+            local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+            if dst and pw == dw and ph == dh then
+                local ok_l, ok_px = pcall(nat.load_image_wic, seq_path, dst, dw, dh)
+                if ok_l and ok_px then
+                    obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
+                    obj.copybuffer("object", "tempbuffer")
+                    loaded = true
+                end
+            end
+            obj.setoption("drawtarget", "framebuffer")
+        end
+    end
+    if not loaded and raw_type(obj.load) == "function" then
+        pcall(obj.load, "image", seq_path)
+    end
+end

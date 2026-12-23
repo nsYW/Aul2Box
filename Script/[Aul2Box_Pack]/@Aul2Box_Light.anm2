@@ -203,7 +203,7 @@ else
 end
 
 @プラズマ弧
---information:Aul2Box プラズマ弧 (Saber風 SDF輪郭プラズマ・電撃アーク)
+--information:Aul2Box プラズマ弧 (SDF輪郭プラズマ・電撃アーク)
 --label:Aul2Box\光とGI
 --require:2003500
 --track@sb_core_w:コア幅,0.5,32,3.5,0.2
@@ -556,3 +556,972 @@ else
         plane_y      = safe_clamp(ssr_my, 0.0, 100.0, 65.0) * 0.01,
     })
 end
+
+@光学フレア
+--information:Aul2Box 光とGI: 100%プロシージャルHDR光学レンズフレア (星芒・横条線・多角アイリス・虹輪・ゆらめき) v4.0
+--label:Aul2Box\光とGI
+--require:2003500
+--select@of_mode:種別=0,複合シネマ=0,アナモ横光=1,太陽放出=2,プリズム環=3,ベース送信=4,発光コア=5,アイリス群=6,条線単体=7,虹輪単体=8,星芒単体=9,ゆらめき=10
+--track@of_slot:バス槽,1,8,1,1
+--track@of_sx:光源X,-2000,2000,-180,1
+--track@of_sy:光源Y,-2000,2000,-110,1
+--trackgroup@of_sx,of_sy:光源位置
+--track@of_px:軸心X,-2000,2000,0,1
+--track@of_py:軸心Y,-2000,2000,0,1
+--trackgroup@of_px,of_py:光学軸心
+--check@of_anc:アンカー,1
+--track@of_int:強度,0,6,1.4,0.02
+--track@of_scale:規模,10,400,100,1
+--color@of_col:主光色,0xffe4be
+--select@of_blend:合成法=0,加算合成=0,通常重畳=1,単体出力=2
+--check@of_agx:AgX調,1
+--group@grp_of_det:光学詳細,true
+--track@of_star:星芒強,0,3,1.0,0.02
+--track@of_rays:星本数,2,16,6,1
+--track@of_strk:条線強,0,3,0.9,0.02
+--track@of_sang:条線角,-180,180,0,0.5
+--track@of_ghost:ゴースト,0,3,0.85,0.02
+--select@of_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--track@of_chroma:色収差,0,2,0.55,0.02
+--track@of_halo:虹輪強,0,3,0.7,0.02
+--track@of_shim:ゆらめき,0,3,0.45,0.02
+--track@of_spd:ゆら速,-5,5,1.0,0.05
+--track@of_seed:シード,0,9999,1,1
+--[[pixelshader@ps_optical_lens_flare:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float modeId;
+    float srcU;
+    float srcV;
+    float pivU;
+    float pivV;
+    float intensity;
+    float scaleVal;
+    float colR;
+    float colG;
+    float colB;
+    float blendMode;
+    float useAgx;
+    float starGain;
+    float numRays;
+    float streakGain;
+    float streakAng;
+    float ghostGain;
+    float blades;
+    float chromaAmt;
+    float haloGain;
+    float shimmerGain;
+    float timePhase;
+    float seedVal;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash1_fl(float n, float sd) {
+    return frac(sin(n * 127.1f + sd * 311.7f) * 43758.5453f);
+}
+
+float3 spectrum_rgb(float t) {
+    float3 c = 0.5f + 0.5f * cos(6.2831853f * (saturate(t) + float3(0.0f, 0.33f, 0.67f)));
+    return saturate(c);
+}
+
+float3 tm_agx_fl(float3 c) {
+    float3 x = max(c, 0.0f);
+    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+// Procedural N-gon aperture SDF (zero PNG!)
+float aperture_sdf(float2 p, float rad, float nBlades, float rot) {
+    float r = length(p);
+    if (nBlades < 3.0f) {
+        return r - rad;
+    }
+    float th = ((abs(p.x) + abs(p.y) > 1e-6f) ? atan2(p.y, p.x) : 0.0f) - rot;
+    float sec = 6.2831853f / nBlades;
+    float a = fmod(th + 6.2831853f * 4.0f, sec) - 0.5f * sec;
+    float polyD = r * cos(a) / max(cos(0.5f * sec), 0.15f);
+    return polyD - rad;
+}
+
+float eval_iris_shape(float2 p, float rad, float nBlades, float rot, float soft) {
+    float sd = aperture_sdf(p, rad, nBlades, rot);
+    float fill = 1.0f - smoothstep(-soft, soft, sd);
+    float rim = exp(-abs(sd) / max(rad * 0.14f, 0.002f)) * 0.55f;
+    return saturate(fill * 0.58f + rim * fill);
+}
+
+float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float aspect = W / H;
+    float2 asV = float2(aspect, 1.0f);
+    float2 p = (uv - float2(srcU, srcV)) * asV;
+    float2 axis = (float2(pivU, pivV) - float2(srcU, srcV)) * asV;
+    float sc = max(scaleVal, 0.05f);
+    float r = length(p) / sc;
+    float ang = (abs(p.x) + abs(p.y) > 1e-6f) ? atan2(p.y, p.x) : 0.0f;
+
+    uint m = (uint)clamp(round(modeId), 0.0f, 10.0f);
+    float3 baseCol = float3(colR, colG, colB);
+    float3 flare = float3(0.0f, 0.0f, 0.0f);
+
+    bool doCore   = (m <= 5u);
+    bool doStar   = (m <= 3u || m == 9u);
+    bool doStreak = (m <= 3u || m == 7u);
+    bool doGhosts = (m <= 3u || m == 6u);
+    bool doHalo   = (m <= 3u || m == 8u);
+    bool doShim   = (m <= 3u || m == 10u);
+
+    float mCoreW = (m == 1u) ? 0.85f : ((m == 2u) ? 1.45f : 1.0f);
+    float mStrkW = (m == 1u) ? 1.85f : ((m == 2u) ? 0.45f : ((m == 3u) ? 0.50f : 1.0f));
+    float mHaloW = (m == 3u) ? 1.85f : ((m == 1u) ? 0.45f : 1.0f);
+    float mGhstW = (m == 3u) ? 1.35f : 1.0f;
+    float mShimW = (m == 2u) ? 1.65f : 1.0f;
+
+    // 1. Dual-exponent HDR Core + Soft Halo
+    if (doCore) {
+        float coreHot = exp(-(r * r) / 0.0022f) * 2.2f;
+        float coreMid = pow(max(1.0f / (1.0f + r * r * 36.0f), 0.0f), 1.45f) * 1.15f;
+        float haloWide = 1.0f / (1.0f + r * r * 6.5f) * 0.24f;
+        flare += (float3(1.0f, 0.99f, 0.96f) * coreHot + baseCol * (coreMid + haloWide)) * mCoreW;
+    }
+
+    // 2. Diffraction Star Spikes
+    if (doStar && starGain > 1e-4f) {
+        float nR = max(floor(numRays + 0.5f), 2.0f);
+        float aRot = ang - streakAng;
+        float spikeWave = abs(cos(aRot * nR * 0.5f));
+        float needle = pow(max(spikeWave, 0.0f), 26.0f) / (1.0f + r * 7.5f);
+        float needleSub = pow(max(abs(cos((aRot + 3.14159265f / nR) * nR * 0.5f)), 0.0f), 34.0f) * 0.45f / (1.0f + r * 12.0f);
+        float3 spTint = lerp(baseCol, spectrum_rgb(r * 1.8f + aRot * 0.16f), saturate(chromaAmt * 0.35f));
+        flare += spTint * (needle + needleSub) * starGain * 1.35f;
+    }
+
+    // 3. Anamorphic Horizontal / Angled Streak
+    if (doStreak && streakGain > 1e-4f) {
+        float ca = cos(streakAng), sa = sin(streakAng);
+        float2 rp = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca) / sc;
+        float sCore = exp(-abs(rp.y) * 58.0f) / (1.0f + rp.x * rp.x * 2.2f);
+        float sWide = exp(-abs(rp.y) * 16.0f) / (1.0f + rp.x * rp.x * 0.85f) * 0.42f;
+        float3 anamoCol = lerp(float3(0.28f, 0.62f, 1.35f), baseCol, (m == 1u) ? 0.32f : 0.62f);
+        flare += (anamoCol * (sCore + sWide) + float3(1.0f, 1.0f, 1.0f) * sCore * 0.35f) * streakGain * mStrkW;
+    }
+
+    // 4. Shimmering Animated Polar Solar Corona
+    if (doShim && shimmerGain > 1e-4f) {
+        float w1 = sin(ang * 11.0f + timePhase * 1.7f + seedVal);
+        float w2 = sin(ang * 23.0f - timePhase * 2.3f + seedVal * 1.9f);
+        float w3 = sin(ang * 37.0f + timePhase * 3.1f - seedVal * 0.7f);
+        float rayN = saturate(0.5f + 0.25f * w1 + 0.15f * w2 + 0.10f * w3);
+        float corona = pow(max(rayN, 0.0f), 2.4f) * exp(-r * 4.2f) * smoothstep(0.015f, 0.09f, r);
+        flare += baseCol * corona * shimmerGain * mShimW * 0.95f;
+    }
+
+    // 5. Rainbow Spectral Halo Ring
+    if (doHalo && haloGain > 1e-4f) {
+        float ringR = 0.38f;
+        float ringW = 0.055f + 0.025f * chromaAmt;
+        float dRing = (r - ringR) / max(ringW, 0.01f);
+        float ringEnv = exp(-dRing * dRing * 2.8f);
+        float specT = saturate(0.5f + dRing * 0.42f);
+        float3 rainbow = lerp(baseCol, spectrum_rgb(specT), saturate(0.35f + chromaAmt * 0.65f));
+        float arcFade = 0.72f + 0.28f * cos(ang * 2.0f - streakAng * 2.0f);
+        flare += rainbow * ringEnv * arcFade * haloGain * mHaloW * 0.48f;
+    }
+
+    // 6. Chromatic Optical Ghost Chain (10 procedural aperture SDF elements along optical axis)
+    if (doGhosts && ghostGain > 1e-4f) {
+        float axisAng = (abs(axis.x) + abs(axis.y) > 1e-5f) ? atan2(axis.y, axis.x) : 0.0f;
+        static const float G_POS[10]  = { 0.35f, 0.68f, 1.15f, 1.48f, 1.78f, 2.15f, 2.52f, -0.38f, -0.82f, 2.95f };
+        static const float G_RAD[10]  = { 0.055f, 0.095f, 0.042f, 0.135f, 0.072f, 0.165f, 0.088f, 0.065f, 0.115f, 0.210f };
+        static const float G_GAIN[10] = { 0.22f, 0.16f, 0.28f, 0.12f, 0.20f, 0.11f, 0.18f, 0.15f, 0.10f, 0.09f };
+        [unroll]
+        for (int gi = 0; gi < 10; ++gi) {
+            float fg = (float)gi;
+            float jP = (hash1_fl(fg + 1.0f, seedVal) - 0.5f) * 0.12f;
+            float jR = 0.80f + 0.45f * hash1_fl(fg + 19.0f, seedVal);
+            float tAxis = G_POS[gi] + jP;
+            float gRad = G_RAD[gi] * jR * sc;
+            float2 gCtr = float2(srcU, srcV) * asV + axis * tAxis;
+            float2 gp = uv * asV - gCtr;
+            float soft = max(gRad * 0.12f, 0.003f);
+            float disp = chromaAmt * 0.065f * tAxis;
+            float2 dispVec = axis * disp * 0.15f;
+            float gR = eval_iris_shape(gp + dispVec, gRad, blades, axisAng + fg * 0.21f, soft);
+            float gG = eval_iris_shape(gp,           gRad, blades, axisAng + fg * 0.21f, soft);
+            float gB = eval_iris_shape(gp - dispVec, gRad, blades, axisAng + fg * 0.21f, soft);
+            float3 gTint = lerp(baseCol, spectrum_rgb(hash1_fl(fg + 41.0f, seedVal)), 0.48f);
+            flare += float3(gR, gG, gB) * gTint * G_GAIN[gi] * ghostGain * mGhstW;
+        }
+    }
+
+    flare *= max(intensity, 0.0f);
+    if (useAgx > 0.5f) {
+        flare = tm_agx_fl(flare);
+    }
+
+    uint bm = (uint)clamp(round(blendMode), 0.0f, 2.0f);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    float fa = saturate(max(flare.r, max(flare.g, flare.b)));
+
+    if (bm == 2u) {
+        float3 preF = clamp(flare, 0.0f, 65000.0f);
+        return float4(safe_f(preF.r, 0.0f, 65000.0f), safe_f(preF.g, 0.0f, 65000.0f), safe_f(preF.b, 0.0f, 65000.0f), safe_f(fa, 0.0f, 1.0f));
+    }
+    if (bm == 1u) {
+        float3 bRgb = (oa > 1e-5f) ? max(orig.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float3 scr = 1.0f - (1.0f - saturate(bRgb)) * (1.0f - saturate(flare));
+        float outA = saturate(max(oa, fa));
+        float3 preS = scr * outA;
+        return float4(safe_f(preS.r, 0.0f, 65000.0f), safe_f(preS.g, 0.0f, 65000.0f), safe_f(preS.b, 0.0f, 65000.0f), outA);
+    }
+    // Additive HDR blend
+    float3 outPre = max(orig.rgb, 0.0f) + flare;
+    float outA = saturate(max(oa, fa));
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mode = safe_int(of_mode, 0, 10, 0)
+local slot = safe_int(of_slot, 1, 8, 1)
+if of_anc and of_anc ~= 0 and mode <= 4 and type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "of_sx,of_sy", 0, "small", "color", 0xfacc15)
+    pcall(obj.setanchor, "of_px,of_py", 0, "small", "color", 0x38bdf8)
+end
+
+local sx = safe_num(of_sx, -4000.0, 4000.0, -180.0)
+local sy = safe_num(of_sy, -4000.0, 4000.0, -110.0)
+local px = safe_num(of_px, -4000.0, 4000.0, 0.0)
+local py = safe_num(of_py, -4000.0, 4000.0, 0.0)
+local cr, cg, cb = hex_to_rgb(of_col)
+local inten = safe_num(of_int, 0.0, 6.0, 1.4)
+local sc_v = safe_num(of_scale, 10.0, 400.0, 100.0) * 0.01
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.flare = _G._AUL2_BUS.flare or {}
+if mode == 4 then
+    _G._AUL2_BUS.flare[slot] = {
+        sx = sx, sy = sy, px = px, py = py,
+        r = cr, g = cg, b = cb, inten = inten, sc = sc_v,
+        frame = safe_int(obj.frame, 0, 1e7, 0)
+    }
+elseif mode >= 5 then
+    local b = _G._AUL2_BUS.flare[slot]
+    if type(b) == "table" then
+        sx = safe_num(b.sx, -4000.0, 4000.0, sx)
+        sy = safe_num(b.sy, -4000.0, 4000.0, sy)
+        px = safe_num(b.px, -4000.0, 4000.0, px)
+        py = safe_num(b.py, -4000.0, 4000.0, py)
+    end
+end
+
+local t_ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(of_spd, -10.0, 10.0, 1.0)
+obj.pixelshader("ps_optical_lens_flare", "object", "object", {
+    w, h, mode,
+    0.5 + sx / w, 0.5 + sy / h, 0.5 + px / w, 0.5 + py / h,
+    inten, sc_v, cr, cg, cb,
+    safe_int(of_blend, 0, 2, 0),
+    (of_agx and of_agx ~= 0) and 1.0 or 0.0,
+    safe_num(of_star, 0.0, 3.0, 1.0),
+    safe_int(of_rays, 2, 16, 6),
+    safe_num(of_strk, 0.0, 3.0, 0.9),
+    safe_num(of_sang, -360.0, 360.0, 0.0) * DEG2RAD,
+    safe_num(of_ghost, 0.0, 3.0, 0.85),
+    safe_int(of_blades, 0, 8, 6),
+    safe_num(of_chroma, 0.0, 2.0, 0.55),
+    safe_num(of_halo, 0.0, 3.0, 0.7),
+    safe_num(of_shim, 0.0, 3.0, 0.45),
+    t_ph,
+    safe_int(of_seed, 0, 9999, 1), 0.0, 0.0, 0.0
+}, "copy", "clamp")
+
+@3D光源
+--information:Aul2Box 光とGI: 共有バス(_G._AUL2_BUS.lights3d) 3D多灯光源配信 (点・平行・体積スポット円錐可視化) v4.0
+--label:Aul2Box\光とGI
+--require:2003500
+--select@l3_kind:光源種=0,点光源=0,平行光=1,スポット=2
+--track@l3_slot:光源番号,1,8,1,1
+--track@l3_int:強度,0,800,140,1
+--color@l3_col:光源色,0xfff2e0
+--track@l3_rad:開始半径,0,3000,120,2
+--track@l3_fall:減衰距離,10,8000,1400,5
+--track@l3_yaw:方位角,-180,180,0,0.5
+--track@l3_pitch:仰角,-90,90,-25,0.5
+--track@l3_cone:開き角,5,120,38,0.5
+--track@l3_soft:境界柔度,0,100,40,0.5
+--check@l3_vis:光束表示,1
+--check@l3_hide_src:元画非表,0
+--track@l3_vlen:光束長,10,200,100,1
+--track@l3_vdust:空気粒,0,100,25,0.5
+--[[pixelshader@ps_light3d_cone_vis:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float kind;
+    float intensity;
+    float colR;
+    float colG;
+    float colB;
+    float dir2x;
+    float dir2y;
+    float coneRad;
+    float softness;
+    float beamLen;
+    float dustAmt;
+    float hideSrc;
+    float timeSec;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash12_l3(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031f);
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float vnoise_l3(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(hash12_l3(i), hash12_l3(i + float2(1.0f, 0.0f)), u.x),
+                lerp(hash12_l3(i + float2(0.0f, 1.0f)), hash12_l3(i + float2(1.0f, 1.0f)), u.x), u.y);
+}
+
+float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+
+    uint k = (uint)clamp(round(kind), 0.0f, 2.0f);
+    float3 lCol = float3(colR, colG, colB);
+    float vol = 0.0f;
+
+    if (k == 2u) {
+        // Volumetric 3D spotlight cone projected from apex near top/center along (dir2x, dir2y)
+        float2 d = float2(dir2x, dir2y);
+        float dLen = length(d);
+        float2 ax = (dLen > 1e-4f) ? (d / dLen) : float2(0.0f, 1.0f);
+        float2 perp = float2(-ax.y, ax.x);
+        float2 origin = -ax * 0.36f;
+        float2 q = p - origin;
+        float along = dot(q, ax);
+        float across = abs(dot(q, perp));
+        if (along > 0.0f) {
+            float maxL = max(beamLen * 0.85f, 0.08f);
+            float tanHalf = tan(clamp(coneRad * 0.5f, 0.04f, 1.35f));
+            float coneR = 0.025f + along * tanHalf;
+            float edgeSoft = max(coneR * (0.12f + softness * 0.72f), 0.01f);
+            float radialM = 1.0f - smoothstep(max(coneR - edgeSoft, 0.0f), coneR + edgeSoft * 0.35f, across);
+            float axialM = smoothstep(0.0f, 0.04f, along) * pow(max(1.0f - saturate(along / maxL), 0.0f), 1.65f);
+            float invSq = 1.0f / (1.0f + along * along * 9.0f);
+            float dust = 1.0f;
+            if (dustAmt > 1e-4f) {
+                float n1 = vnoise_l3(float2(across * 9.0f, along * 5.0f - timeSec * 0.5f));
+                float n2 = vnoise_l3(float2(across * 18.0f + 7.3f, along * 11.0f - timeSec * 0.9f));
+                dust = lerp(1.0f, 0.55f + 0.90f * (n1 * 0.65f + n2 * 0.35f), saturate(dustAmt));
+            }
+            vol = radialM * axialM * (0.45f + 0.85f * invSq) * dust;
+            // Bright emitter bulb at apex
+            float bulb = exp(-dot(q, q) * 260.0f) * 1.4f;
+            vol += bulb;
+        }
+    } else if (k == 1u) {
+        // Directional parallel beam curtain
+        float2 d = float2(dir2x, dir2y);
+        float dLen = length(d);
+        float2 ax = (dLen > 1e-4f) ? (d / dLen) : float2(0.0f, 1.0f);
+        float2 perp = float2(-ax.y, ax.x);
+        float along = dot(p, ax) + 0.5f;
+        float across = dot(p, perp);
+        float rays = 0.55f + 0.45f * sin(across * 28.0f + timeSec * 0.8f);
+        float band = exp(-across * across * 3.5f) * smoothstep(0.0f, 0.25f, along) * (1.0f - smoothstep(0.55f, 1.0f, along));
+        vol = band * lerp(1.0f, rays, 0.35f + dustAmt * 0.5f) * 0.65f;
+    } else {
+        // Radiant 3D point light orb with soft atmospheric halo
+        float r = length(p) / max(beamLen * 0.65f, 0.1f);
+        float core = exp(-r * r * 64.0f) * 1.6f;
+        float halo = 1.0f / (1.0f + r * r * 14.0f) * 0.55f;
+        vol = core + halo;
+    }
+
+    float3 lightRgb = lCol * vol * max(intensity, 0.0f);
+    float la = saturate(max(lightRgb.r, max(lightRgb.g, lightRgb.b)));
+    if (hideSrc > 0.5f) {
+        return float4(safe_f(lightRgb.r, 0.0f, 65000.0f), safe_f(lightRgb.g, 0.0f, 65000.0f), safe_f(lightRgb.b, 0.0f, 65000.0f), la);
+    }
+    float3 outPre = max(orig.rgb, 0.0f) + lightRgb;
+    float outA = saturate(max(oa, la));
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_cos   = math.cos
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+-- Rotate local vector by AviUtl Z->X->Y Euler rotation
+local function rot_euler(vx, vy, vz, rx_d, ry_d, rz_d)
+    local rx, ry, rz = rx_d * DEG2RAD, ry_d * DEG2RAD, rz_d * DEG2RAD
+    local cz, sz = math_cos(rz), math_sin(rz)
+    local x1, y1, z1 = vx * cz - vy * sz, vx * sz + vy * cz, vz
+    local cx, sx = math_cos(rx), math_sin(rx)
+    local x2, y2, z2 = x1, y1 * cx - z1 * sx, y1 * sx + z1 * cx
+    local cy, sy = math_cos(ry), math_sin(ry)
+    return x2 * cy + z2 * sy, y2, -x2 * sy + z2 * cy
+end
+
+local kind = safe_int(l3_kind, 0, 2, 0)
+local slot = safe_int(l3_slot, 1, 8, 1)
+local inten = safe_num(l3_int, 0.0, 800.0, 140.0) * 0.01
+local cr, cg, cb = hex_to_rgb(l3_col)
+local rad = safe_num(l3_rad, 0.0, 3000.0, 120.0)
+local fall = safe_num(l3_fall, 10.0, 8000.0, 1400.0)
+local yaw_r = safe_num(l3_yaw, -360.0, 360.0, 0.0) * DEG2RAD
+local pit_r = safe_num(l3_pitch, -90.0, 90.0, -25.0) * DEG2RAD
+local cone_d = safe_num(l3_cone, 5.0, 120.0, 38.0)
+local soft_v = safe_num(l3_soft, 0.0, 100.0, 40.0) * 0.01
+
+local wx = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0)
+local wy = safe_num(obj.y, -1e6, 1e6, 0.0) + safe_num(obj.oy, -1e6, 1e6, 0.0)
+local wz = safe_num(obj.z, -1e6, 1e6, 0.0) + safe_num(obj.oz, -1e6, 1e6, 0.0)
+
+local ldx = math_sin(yaw_r) * math_cos(pit_r)
+local ldy = -math_sin(pit_r)
+local ldz = math_cos(yaw_r) * math_cos(pit_r)
+local dx, dy, dz = rot_euler(ldx, ldy, ldz,
+    safe_num(obj.rx, -1e5, 1e5, 0.0),
+    safe_num(obj.ry, -1e5, 1e5, 0.0),
+    safe_num(obj.rz, -1e5, 1e5, 0.0))
+local dlen = math_sqrt(dx * dx + dy * dy + dz * dz)
+if dlen > 1e-6 then dx, dy, dz = dx / dlen, dy / dlen, dz / dlen else dx, dy, dz = 0.0, 0.0, 1.0 end
+
+local cur_f = safe_int(obj.frame, 0, 1e7, 0)
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+local bus_l = _G._AUL2_BUS.lights3d
+if type(bus_l) ~= "table" then
+    bus_l = { frame = cur_f, slots = {} }
+    _G._AUL2_BUS.lights3d = bus_l
+elseif type(bus_l.slots) ~= "table" then
+    bus_l.slots = {}
+end
+bus_l.frame = cur_f
+bus_l.slots[slot] = {
+    kind = kind,
+    x = wx, y = wy, z = wz,
+    dx = dx, dy = dy, dz = dz,
+    r = cr, g = cg, b = cb,
+    intensity = inten,
+    radius = rad,
+    falloff = fall,
+    cone_deg = cone_d,
+    softness = soft_v,
+    frame = cur_f,
+    layer = safe_int(obj.layer, 0, 10000, 0)
+}
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local hide_s = (l3_hide_src and l3_hide_src ~= 0)
+if l3_vis and l3_vis ~= 0 then
+    obj.pixelshader("ps_light3d_cone_vis", "object", "object", {
+        w, h, kind, inten,
+        cr, cg, cb, ldx,
+        ldy, cone_d * DEG2RAD, soft_v, safe_num(l3_vlen, 10.0, 200.0, 100.0) * 0.01,
+        safe_num(l3_vdust, 0.0, 100.0, 25.0) * 0.01, hide_s and 1.0 or 0.0,
+        safe_num(obj.time, 0.0, 1e6, 0.0), 0.0
+    }, "copy", "clamp")
+elseif hide_s then
+    obj.alpha = 0.0
+end
+
+@3D材質光
+--information:Aul2Box 光とGI: 共有3D光源バス連動 Blinn-Phong/GGX鏡面照明・3D硝子屈折・シャドウ着色 v4.0
+--label:Aul2Box\光とGI
+--require:2003500
+--select@m3_mode:質感種=0,Blinn光=0,GGX物理=1,硝子屈折=2,法線確認=3
+--track@m3_mix:適用率,0,100,100,0.5
+--track@m3_bump:法線強,0,16,3.5,0.1
+--track@m3_diff:拡散光,0,200,100,1
+--track@m3_spec:鏡面光,0,400,110,1
+--track@m3_shin:光沢鋭,1,256,36,1
+--track@m3_metal:金属度,0,100,25,0.5
+--track@m3_rough:粗さ,5,100,28,0.5
+--track@m3_amb:環境光,0,100,22,0.5
+--color@m3_shcol:影着色,0x162238
+--track@m3_shamt:影色強,0,100,35,0.5
+--check@m3_agx:AgX調,1
+--group@grp_glass:硝子設定,true
+--hide@grp_glass:m3_mode~=2
+--track@m3_ior:屈折率,0,100,32,0.5
+--track@m3_disp:分光差,0,100,20,0.5
+--color@m3_gtint:硝子色,0xd8f0ff
+--group@grp_fb:予備光源,false
+--track@m3_flx:予備X,-2000,2000,260,2
+--track@m3_fly:予備Y,-2000,2000,-220,2
+--track@m3_flz:予備Z,-2000,2000,-420,2
+--track@m3_flint:予備強,0,500,150,1
+--color@m3_flcol:予備色,0xfff2e0
+--[[pixelshader@ps_material3d_lit:
+Texture2D src   : register(t0);
+Texture2D bgTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float matMode;
+    float mixAmt;
+    float bumpStrength;
+    float diffGain;
+    float specGain;
+    float shininess;
+    float metallic;
+    float roughness;
+    float ambGain;
+    float shadowAmt;
+    float shR; float shG; float shB; float useAgx;
+    float iorAmt; float dispAmt; float hasBg; float numLights;
+    float gtR; float gtG; float gtB; float pad0;
+    float objPosX; float objPosY; float objPosZ; float pad1;
+    float camPosX; float camPosY; float camPosZ; float pad2;
+    float rx0; float rx1; float rx2; float pad3;
+    float ry0; float ry1; float ry2; float pad4;
+    float rz0; float rz1; float rz2; float pad5;
+    float4 lPosKind[8];
+    float4 lDirCone[8];
+    float4 lColInt[8];
+    float4 lAtten[8];
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float3 tm_aces_m3(float3 x) {
+    x = max(x, 0.0f) * 0.72f;
+    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+float sample_h_m3(float2 u) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? saturate(c.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    return (dot(st, float3(0.2126f, 0.7152f, 0.0722f)) * 0.65f + a * 0.35f) * a;
+}
+
+float4 ps_material3d_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invS = float2(1.0f / W, 1.0f / H);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 srgbAlbedo = saturate(orig.rgb / max(oa, 1e-5f));
+    float3 albedo = srgb_to_lin(srgbAlbedo);
+
+    // Compute local tangent-space normal via Scharr heightfield gradient
+    float hL = sample_h_m3(uv + float2(-1.5f,  0.0f) * invS);
+    float hR = sample_h_m3(uv + float2( 1.5f,  0.0f) * invS);
+    float hU = sample_h_m3(uv + float2( 0.0f, -1.5f) * invS);
+    float hD = sample_h_m3(uv + float2( 0.0f,  1.5f) * invS);
+    float gx = (hR - hL) * bumpStrength;
+    float gy = (hD - hU) * bumpStrength;
+    // AviUtl camera looks along +Z so surface front normal points toward -Z
+    float3 nLoc = normalize(float3(-gx, -gy, -1.0f));
+
+    // Transform local position and normal to 3D world space using object rotation matrix
+    float3 locP = float3((uv.x - 0.5f) * W, (uv.y - 0.5f) * H, 0.0f);
+    float3 R0 = float3(rx0, rx1, rx2);
+    float3 R1 = float3(ry0, ry1, ry2);
+    float3 R2 = float3(rz0, rz1, rz2);
+    float3 worldP = float3(objPosX, objPosY, objPosZ) + float3(dot(R0, locP), dot(R1, locP), dot(R2, locP));
+    float3 N = normalize(float3(dot(R0, nLoc), dot(R1, nLoc), dot(R2, nLoc)));
+    float3 V = normalize(float3(camPosX, camPosY, camPosZ) - worldP);
+    if (dot(N, V) < 0.0f) N = -N;
+
+    uint mm = (uint)clamp(round(matMode), 0.0f, 3.0f);
+    if (mm == 3u) {
+        float3 dbg = saturate(N * 0.5f + 0.5f) * oa;
+        return float4(safe_f(dbg.r, 0.0f, 65000.0f), safe_f(dbg.g, 0.0f, 65000.0f), safe_f(dbg.b, 0.0f, 65000.0f), oa);
+    }
+
+    float rgh = clamp(roughness, 0.05f, 1.0f);
+    float met = saturate(metallic);
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, met);
+    float a2 = rgh * rgh * rgh * rgh;
+    float kG = (rgh + 1.0f) * (rgh + 1.0f) * 0.125f;
+    float NoV = max(dot(N, V), 1e-4f);
+
+    float3 diffAcc = float3(0.0f, 0.0f, 0.0f);
+    float3 specAcc = float3(0.0f, 0.0f, 0.0f);
+    float litEnergy = 0.0f;
+
+    uint nL = min((uint)clamp(round(numLights), 0.0f, 8.0f), 8u);
+    [loop]
+    for (uint li = 0u; li < nL; ++li) {
+        float4 pk = lPosKind[li];
+        float4 dc = lDirCone[li];
+        float4 ci = lColInt[li];
+        float4 at = lAtten[li];
+        float lk = pk.w;
+        float3 lCol = ci.rgb * max(ci.w, 0.0f);
+
+        float3 L = float3(0.0f, 0.0f, -1.0f);
+        float atten = 1.0f;
+        if (lk > 0.5f && lk < 1.5f) {
+            // Directional light
+            L = normalize(-dc.xyz);
+        } else {
+            float3 toL = pk.xyz - worldP;
+            float dist = length(toL);
+            L = (dist > 1e-4f) ? (toL / dist) : float3(0.0f, 0.0f, -1.0f);
+            float dEff = max(dist - at.x, 0.0f);
+            float fallW = max(at.y, 1.0f);
+            float rNorm = saturate(dEff / fallW);
+            atten = (1.0f - rNorm) * (1.0f - rNorm) / (1.0f + (dEff / max(fallW * 0.5f, 1.0f)) * (dEff / max(fallW * 0.5f, 1.0f)));
+            if (lk > 1.5f) {
+                // Spotlight cone attenuation
+                float cosAng = dot(-L, normalize(dc.xyz));
+                float cosOuter = dc.w;
+                float cosInner = lerp(cosOuter, 1.0f, clamp(at.z, 0.02f, 0.98f));
+                atten *= smoothstep(cosOuter, max(cosInner, cosOuter + 1e-4f), cosAng);
+            }
+        }
+
+        float NoL = max(dot(N, L), 0.0f);
+        if (NoL > 1e-4f && atten > 1e-5f) {
+            float3 Hvec = normalize(L + V);
+            float NoH = max(dot(N, Hvec), 0.0f);
+            float VoH = max(dot(V, Hvec), 0.0f);
+            float3 radL = lCol * atten;
+            litEnergy += NoL * atten * max(ci.w, 0.0f);
+
+            if (mm == 0u) {
+                // Blinn-Phong specular lighting
+                diffAcc += albedo * radL * NoL * diffGain;
+                float bp = pow(max(NoH, 0.0f), max(shininess, 1.0f));
+                specAcc += radL * bp * specGain;
+            } else {
+                // Cook-Torrance GGX microfacet BRDF
+                float denom = NoH * NoH * (a2 - 1.0f) + 1.0f;
+                float D = a2 / max(3.14159265f * denom * denom, 1e-5f);
+                float G = (NoL / (NoL * (1.0f - kG) + kG)) * (NoV / (NoV * (1.0f - kG) + kG));
+                float3 F = F0 + (1.0f - F0) * pow(max(1.0f - VoH, 0.0f), 5.0f);
+                float3 specTerm = (D * G * F) / max(4.0f * NoL * NoV, 1e-4f);
+                float3 kD = (1.0f - F) * (1.0f - met);
+                diffAcc += (kD * albedo / 3.14159265f) * radL * NoL * 3.14159265f * diffGain;
+                specAcc += specTerm * radL * NoL * specGain;
+            }
+        }
+    }
+
+    float3 shTintLin = srgb_to_lin(float3(shR, shG, shB));
+    float shadowFactor = 1.0f - smoothstep(0.0f, 0.65f, litEnergy);
+    float3 ambient = lerp(albedo * ambGain, lerp(albedo, shTintLin, saturate(shadowAmt)) * (ambGain + 0.18f * saturate(shadowAmt)), shadowFactor);
+    float3 litLin = ambient + diffAcc + specAcc;
+
+    if (mm == 2u) {
+        // 3D Glass Refraction + multi-light Fresnel reflections
+        float2 refOff = float2(N.x, N.y) * iorAmt * 0.14f;
+        float2 dispV = refOff * dispAmt * 0.35f;
+        float3 bgCol = srgbAlbedo;
+        if (hasBg > 0.5f) {
+            float rB = bgTex.SampleLevel(smp, saturate(uv + refOff + dispV), 0.0f).r;
+            float gB = bgTex.SampleLevel(smp, saturate(uv + refOff), 0.0f).g;
+            float bB = bgTex.SampleLevel(smp, saturate(uv + refOff - dispV), 0.0f).b;
+            bgCol = float3(rB, gB, bB);
+        } else {
+            float rB = src.SampleLevel(smp, saturate(uv + refOff + dispV), 0.0f).r;
+            float gB = src.SampleLevel(smp, saturate(uv + refOff), 0.0f).g;
+            float bB = src.SampleLevel(smp, saturate(uv + refOff - dispV), 0.0f).b;
+            bgCol = float3(rB, gB, bB);
+        }
+        float fres = 0.06f + 0.94f * pow(max(1.0f - NoV, 0.0f), 4.0f);
+        float3 glassTint = srgb_to_lin(float3(gtR, gtG, gtB));
+        float3 refrLin = srgb_to_lin(saturate(bgCol)) * glassTint;
+        litLin = lerp(refrLin, refrLin * 0.45f + shTintLin * 0.35f, fres * 0.55f) + specAcc * (1.25f + fres);
+    }
+
+    float3 outSrgb = (useAgx > 0.5f) ? lin_to_srgb(tm_aces_m3(litLin)) : lin_to_srgb(saturate(litLin));
+    float3 finalRgb = lerp(srgbAlbedo, outSrgb, saturate(mixAmt)) * oa;
+    return float4(safe_f(finalRgb.r, 0.0f, 65000.0f), safe_f(finalRgb.g, 0.0f, 65000.0f), safe_f(finalRgb.b, 0.0f, 65000.0f), oa);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_cos   = math.cos
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+-- Build Z->X->Y rotation matrix rows (matches AviUtl 3D Euler order)
+local function build_rot_mat(rx_d, ry_d, rz_d)
+    local rx, ry, rz = rx_d * DEG2RAD, ry_d * DEG2RAD, rz_d * DEG2RAD
+    local cx, sx = math_cos(rx), math_sin(rx)
+    local cy, sy = math_cos(ry), math_sin(ry)
+    local cz, sz = math_cos(rz), math_sin(rz)
+    local r00 = cy * cz + sy * sx * sz
+    local r01 = -cy * sz + sy * sx * cz
+    local r02 = sy * cx
+    local r10 = cx * sz
+    local r11 = cx * cz
+    local r12 = -sx
+    local r20 = -sy * cz + cy * sx * sz
+    local r21 = sy * sz + cy * sx * cz
+    local r22 = cy * cx
+    return r00, r01, r02, r10, r11, r12, r20, r21, r22
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mode = safe_int(m3_mode, 0, 3, 0)
+local mix_v = safe_num(m3_mix, 0.0, 100.0, 100.0) * 0.01
+if mix_v <= 1e-4 then return end
+
+local camX, camY, camZ = 0.0, 0.0, -1024.0
+if type(obj.getoption) == "function" then
+    local ok_c, cam = pcall(obj.getoption, "camera_param")
+    if ok_c and type(cam) == "table" then
+        camX = safe_num(cam.x, -1e7, 1e7, 0.0)
+        camY = safe_num(cam.y, -1e7, 1e7, 0.0)
+        camZ = safe_num(cam.z, -1e7, 1e7, -1024.0)
+    end
+end
+
+local objX = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0)
+local objY = safe_num(obj.y, -1e6, 1e6, 0.0) + safe_num(obj.oy, -1e6, 1e6, 0.0)
+local objZ = safe_num(obj.z, -1e6, 1e6, 0.0) + safe_num(obj.oz, -1e6, 1e6, 0.0)
+local r00, r01, r02, r10, r11, r12, r20, r21, r22 = build_rot_mat(
+    safe_num(obj.rx, -1e5, 1e5, 0.0),
+    safe_num(obj.ry, -1e5, 1e5, 0.0),
+    safe_num(obj.rz, -1e5, 1e5, 0.0)
+)
+
+-- Gather active lights from _G._AUL2_BUS.lights3d (current frame first, fallback to standalone light if empty)
+local cur_f = safe_int(obj.frame, 0, 1e7, 0)
+local lights = {}
+local bus = _G._AUL2_BUS
+if type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.slots) == "table" then
+    for s = 1, 8 do
+        local lt = bus.lights3d.slots[s]
+        if type(lt) == "table" and safe_int(lt.frame, -1, 1e7, -1) == cur_f then
+            lights[#lights + 1] = lt
+        end
+    end
+end
+if #lights == 0 then
+    local fr, fg, fb = hex_to_rgb(m3_flcol)
+    lights[1] = {
+        kind = 0,
+        x = objX + safe_num(m3_flx, -4000.0, 4000.0, 260.0),
+        y = objY + safe_num(m3_fly, -4000.0, 4000.0, -220.0),
+        z = objZ + safe_num(m3_flz, -4000.0, 4000.0, -420.0),
+        dx = 0.0, dy = 0.0, dz = 1.0,
+        r = fr, g = fg, b = fb,
+        intensity = safe_num(m3_flint, 0.0, 500.0, 150.0) * 0.01,
+        radius = 120.0, falloff = 2200.0, cone_deg = 45.0, softness = 0.4
+    }
+end
+
+local bg_tex = "object"
+local has_bg = 0.0
+if mode == 2 and type(obj.copybuffer) == "function" then
+    local ok_fb, res_fb = pcall(obj.copybuffer, "cache:aul2_m3_bg", "framebuffer")
+    if ok_fb and res_fb ~= false then
+        bg_tex = "cache:aul2_m3_bg"
+        has_bg = 1.0
+    end
+end
+
+local shr, shg, shb = hex_to_rgb(m3_shcol)
+local gtr, gtg, gtb = hex_to_rgb(m3_gtint)
+local cb = {
+    w, h, mode, mix_v,
+    safe_num(m3_bump, 0.0, 16.0, 3.5),
+    safe_num(m3_diff, 0.0, 200.0, 100.0) * 0.01,
+    safe_num(m3_spec, 0.0, 400.0, 110.0) * 0.01,
+    safe_num(m3_shin, 1.0, 256.0, 36.0),
+    safe_num(m3_metal, 0.0, 100.0, 25.0) * 0.01,
+    safe_num(m3_rough, 5.0, 100.0, 28.0) * 0.01,
+    safe_num(m3_amb, 0.0, 100.0, 22.0) * 0.01,
+    safe_num(m3_shamt, 0.0, 100.0, 35.0) * 0.01,
+    shr, shg, shb, (m3_agx and m3_agx ~= 0) and 1.0 or 0.0,
+    safe_num(m3_ior, 0.0, 100.0, 32.0) * 0.01,
+    safe_num(m3_disp, 0.0, 100.0, 20.0) * 0.01,
+    has_bg, #lights,
+    gtr, gtg, gtb, 0.0,
+    objX, objY, objZ, 0.0,
+    camX, camY, camZ, 0.0,
+    r00, r01, r02, 0.0,
+    r10, r11, r12, 0.0,
+    r20, r21, r22, 0.0
+}
+
+-- Pack 8 lights: lPosKind[8], lDirCone[8], lColInt[8], lAtten[8]
+for i = 1, 8 do
+    local lt = lights[i]
+    if lt then
+        cb[#cb + 1] = safe_num(lt.x, -1e6, 1e6, 0.0)
+        cb[#cb + 1] = safe_num(lt.y, -1e6, 1e6, 0.0)
+        cb[#cb + 1] = safe_num(lt.z, -1e6, 1e6, -400.0)
+        cb[#cb + 1] = safe_int(lt.kind, 0, 2, 0)
+    else
+        cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0
+    end
+end
+for i = 1, 8 do
+    local lt = lights[i]
+    if lt then
+        local ldx = safe_num(lt.dx, -10.0, 10.0, 0.0)
+        local ldy = safe_num(lt.dy, -10.0, 10.0, 0.0)
+        local ldz = safe_num(lt.dz, -10.0, 10.0, 1.0)
+        local dl = math_sqrt(ldx*ldx + ldy*ldy + ldz*ldz)
+        if dl > 1e-6 then ldx, ldy, ldz = ldx/dl, ldy/dl, ldz/dl else ldx, ldy, ldz = 0.0, 0.0, 1.0 end
+        cb[#cb + 1] = ldx
+        cb[#cb + 1] = ldy
+        cb[#cb + 1] = ldz
+        cb[#cb + 1] = math_cos(safe_num(lt.cone_deg, 5.0, 170.0, 45.0) * 0.5 * DEG2RAD)
+    else
+        cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 1.0; cb[#cb + 1] = 0.7
+    end
+end
+for i = 1, 8 do
+    local lt = lights[i]
+    if lt then
+        cb[#cb + 1] = safe_num(lt.r, 0.0, 10.0, 1.0)
+        cb[#cb + 1] = safe_num(lt.g, 0.0, 10.0, 1.0)
+        cb[#cb + 1] = safe_num(lt.b, 0.0, 10.0, 1.0)
+        cb[#cb + 1] = safe_num(lt.intensity, 0.0, 20.0, 1.0)
+    else
+        cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0
+    end
+end
+for i = 1, 8 do
+    local lt = lights[i]
+    if lt then
+        cb[#cb + 1] = safe_num(lt.radius, 0.0, 5000.0, 120.0)
+        cb[#cb + 1] = safe_num(lt.falloff, 10.0, 10000.0, 1400.0)
+        cb[#cb + 1] = safe_num(lt.softness, 0.0, 1.0, 0.4)
+        cb[#cb + 1] = 1.0
+    else
+        cb[#cb + 1] = 0.0; cb[#cb + 1] = 1000.0; cb[#cb + 1] = 0.4; cb[#cb + 1] = 0.0
+    end
+end
+
+obj.pixelshader("ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")

@@ -1,5 +1,5 @@
 @音リアクト
---information:Aul2Box 音リアクト (84帯域CQT/12音高/ビート/3帯域＋二階バネ＋HDR発光＆7帯域色収差)
+--information:Aul2Box 音リアクト (84帯域CQT/12音高/ビート/3帯域＋二階バネ＋XY伸縮＋方向ブラー・HDR発光・色収差)
 --label:Aul2Box\音連動
 --require:2003500
 --select@band_mode:解析種別=0,CQT音高=0,12音階=1,ビート検=2,3帯域=3
@@ -26,12 +26,17 @@
 --check@use_log:対数圧縮,1
 --group:変調出力,true
 --track@drv_scale:拡大変調,-100,300,28,0.5
+--track@drv_sx:横伸縮,-100,300,0,0.5
+--track@drv_sy:縦伸縮,-100,300,0,0.5
+--trackgroup@drv_sx,drv_sy:XY伸縮
 --track@drv_ox:X変調,-500,500,0,1
 --track@drv_oy:Y変調,-500,500,-24,1
 --track@drv_oz:Z変調,-500,500,0,1
 --trackgroup@drv_ox,drv_oy,drv_oz:位置変調
 --track@drv_rz:回転変調,-180,180,0,0.5
 --track@drv_alpha:透明変調,-100,100,0,0.5
+--track@drv_dblur:方向暈し,0,200,0,0.5
+--track@drv_dang:暈し角度,-360,360,0,0.5
 --track@drv_glow:発光強度,0,4,0.85,0.05
 --track@drv_ca:色収差,0,4,0.6,0.05
 --color@drv_tint:発光色,0x38bdf8
@@ -48,6 +53,10 @@ cbuffer constant0 : register(b0) {
     float tintR;
     float tintG;
     float tintB;
+    float dblurAmt;
+    float dblurCos;
+    float dblurSin;
+    float pad0;
 };
 
 float san_ar(float x, float lo, float hi) {
@@ -55,8 +64,8 @@ float san_ar(float x, float lo, float hi) {
 }
 
 float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float e = clamp(energy, 0.0f, 3.0f);
-    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    float e = clamp(san_ar(energy, 0.0f, 3.0f), 0.0f, 3.0f);
+    float2 invSize = float2(1.0f / max(san_ar(width, 1.0f, 16384.0f), 1.0f), 1.0f / max(san_ar(height, 1.0f, 16384.0f), 1.0f));
     float2 fromCenter = uv - 0.5f;
     float rDist = length(fromCenter);
 
@@ -70,10 +79,34 @@ float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
         float3(0.95f, 0.04f, 0.02f)
     };
     static const float3 W7_NORM = float3(3.37f, 3.20f, 3.07f);
+    static const float DB_W[11] = {
+        0.040f, 0.065f, 0.095f, 0.120f, 0.135f, 0.150f, 0.135f, 0.120f, 0.095f, 0.065f, 0.040f
+    };
 
     float4 base = src.SampleLevel(smp, uv, 0.0f);
     float3 dispRgb = max(base.rgb, 0.0f);
     float outA = saturate(san_ar(base.a, 0.0f, 1.0f));
+
+    float dbPx = san_ar(dblurAmt, 0.0f, 400.0f) * e;
+    if (dbPx > 0.25f) {
+        float2 dirStep = float2(san_ar(dblurCos, -1.0f, 1.0f), san_ar(dblurSin, -1.0f, 1.0f)) * (dbPx * 0.2f) * invSize;
+        float3 accB = float3(0.0f, 0.0f, 0.0f);
+        float accBA = 0.0f;
+        float wSum = 0.0f;
+        [unroll]
+        for (int ib = 0; ib < 11; ++ib) {
+            float off = (float)(ib - 5);
+            float2 buv = saturate(uv + dirStep * off);
+            float4 bs = src.SampleLevel(smp, buv, 0.0f);
+            float bw = DB_W[ib];
+            accB += max(bs.rgb, 0.0f) * bw;
+            accBA += saturate(san_ar(bs.a, 0.0f, 1.0f)) * bw;
+            wSum += bw;
+        }
+        float invW = 1.0f / max(wSum, 1e-5f);
+        dispRgb = accB * invW;
+        outA = saturate(accBA * invW);
+    }
 
     if (caAmt * e > 0.002f) {
         float caScale = caAmt * e * 0.018f * (0.25f + rDist * 1.4f);
@@ -82,12 +115,13 @@ float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
         [unroll]
         for (int i = 0; i < 7; ++i) {
             float t = ((float)i / 6.0f) * 2.0f - 1.0f;
-            float2 suv = uv - fromCenter * (t * caScale);
+            float2 suv = saturate(uv - fromCenter * (t * caScale));
             float4 s = src.SampleLevel(smp, suv, 0.0f);
             acc += max(s.rgb, 0.0f) * W7[i];
             accA += saturate(s.a);
         }
-        dispRgb = acc / W7_NORM;
+        float3 caRgb = acc / W7_NORM;
+        dispRgb = (dbPx > 0.25f) ? lerp(dispRgb, caRgb, 0.55f) : caRgb;
         outA = saturate(max(outA, accA * (1.0f / 7.0f)));
     }
 
@@ -102,8 +136,8 @@ float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
         };
         [unroll]
         for (int k = 0; k < 8; ++k) {
-            float2 suv1 = uv + RING[k] * radPx * 0.5f * invSize;
-            float2 suv2 = uv + RING[k] * radPx * invSize;
+            float2 suv1 = saturate(uv + RING[k] * radPx * 0.5f * invSize);
+            float2 suv2 = saturate(uv + RING[k] * radPx * invSize);
             glowSum += max(src.SampleLevel(smp, suv1, 0.0f).rgb, 0.0f) * 0.09f;
             glowSum += max(src.SampleLevel(smp, suv2, 0.0f).rgb, 0.0f) * 0.05f;
         }
@@ -165,11 +199,15 @@ local df     = safe_clamp(dyn_f, 0.5, 20.0, 4.5)
 local dz     = safe_clamp(dyn_z, 0.1, 2.0, 0.62)
 local dr     = safe_clamp(dyn_r, -2.0, 3.0, 0.8)
 local d_sc   = safe_clamp(drv_scale, -100.0, 300.0, 28.0)
+local d_sx   = safe_clamp(drv_sx, -100.0, 300.0, 0.0)
+local d_sy   = safe_clamp(drv_sy, -100.0, 300.0, 0.0)
 local d_ox   = safe_clamp(drv_ox, -500.0, 500.0, 0.0)
 local d_oy   = safe_clamp(drv_oy, -500.0, 500.0, -24.0)
 local d_oz   = safe_clamp(drv_oz, -500.0, 500.0, 0.0)
 local d_rz   = safe_clamp(drv_rz, -180.0, 180.0, 0.0)
 local d_al   = safe_clamp(drv_alpha, -100.0, 100.0, 0.0)
+local d_bl   = safe_clamp(drv_dblur, 0.0, 200.0, 0.0)
+local d_bang = safe_clamp(drv_dang, -360.0, 360.0, 0.0) * (math.pi / 180.0)
 local d_gl   = safe_clamp(drv_glow, 0.0, 4.0, 0.85)
 local d_ca   = safe_clamp(drv_ca, 0.0, 4.0, 0.6)
 
@@ -296,8 +334,10 @@ end
 
 energy = G.clamp(energy, 0.0, 3.0)
 local sc_mul = math_max(0.01, 1.0 + energy * (d_sc * 0.01))
-obj.sx = (obj.sx or 1.0) * sc_mul
-obj.sy = (obj.sy or 1.0) * sc_mul
+local sx_mul = math_max(0.01, 1.0 + energy * (d_sx * 0.01))
+local sy_mul = math_max(0.01, 1.0 + energy * (d_sy * 0.01))
+obj.sx = (obj.sx or 1.0) * sc_mul * sx_mul
+obj.sy = (obj.sy or 1.0) * sc_mul * sy_mul
 obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + energy * d_ox
 obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + energy * d_oy
 obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0) + energy * d_oz
@@ -305,9 +345,11 @@ obj.rz = (obj.rz or 0.0) + energy * d_rz
 if d_al ~= 0.0 then obj.alpha = G.saturate((obj.alpha or 1.0) + energy * (d_al * 0.01)) end
 
 local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
-if w > 0 and h > 0 and energy > 0.002 and (d_gl > 0.005 or d_ca > 0.005) and type(obj.pixelshader) == "function" then
+if w > 0 and h > 0 and energy > 0.002 and (d_gl > 0.005 or d_ca > 0.005 or d_bl > 0.05) and type(obj.pixelshader) == "function" then
     local tR, tG, tB = G.hex_to_rgb(math_floor(safe_clamp(drv_tint, 0, 16777215, 0x38bdf8)))
-    obj.pixelshader("ps_audio_reactive_fx", "object", "object", { w, h, energy, d_gl, d_ca, tR, tG, tB }, "copy", "clamp")
+    obj.pixelshader("ps_audio_reactive_fx", "object", "object", {
+        w, h, energy, d_gl, d_ca, tR, tG, tB, d_bl, math.cos(d_bang), math.sin(d_bang), 0.0
+    }, "copy", "clamp")
 end
 
 @音声バス
@@ -457,3 +499,243 @@ end
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
 _G._AUL2_BUS.audio[ch] = st.bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, energy = 0, frame = frame }
+
+@画像波形
+--information:Aul2Box 画像波形 (自レイヤー画像UV切出し 2DブロックVU/3D立体棒/3D円筒ロール音声スペクトラム)
+--label:Aul2Box\音連動
+--require:2003500
+--select@iw_mode:表示様式=0,2Dブロック=0,3D立体棒=1,3D円筒巻=2
+--group@grp_iw0:2D設定,true
+--hide@grp_iw0:iw_mode~=0
+--select@iw_dir:方向=0,下から上=0,上から下=1,右から左=2,左から右=3
+--group:波形分割,true
+--track@iw_wdiv:横分割,2,64,20,1
+--track@iw_hdiv:縦分割,1,48,12,1
+--track@iw_gain:音量倍率,0.1,10,2.2,0.05
+--track@iw_decay:平滑減衰,0.05,0.98,0.72,0.01
+--track@iw_gapx:横隙間,0,80,14,0.5
+--track@iw_gapy:縦隙間,0,80,14,0.5
+--trackgroup@iw_gapx,iw_gapy:隙間比率
+--check@iw_mirror:鏡像対称,0
+--check@iw_dim:暗部残し,1
+--group@grp_iw3:3D設定,true
+--hide@grp_iw3:iw_mode==0
+--track@iw_depth:奥行半径,10,1200,140,2
+--track@iw_pitch:俯角,-85,85,20,0.5
+--track@iw_yaw:旋回角,-360,360,24,0.5
+--track@iw_spin:自動回転,-180,180,18,0.5
+
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_log   = math.log
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local table_sort = table.sort
+local TWO_PI     = 2.0 * math_pi
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local w = math_floor(safe_clamp(obj.w, 0, 16384, 0))
+local h = math_floor(safe_clamp(obj.h, 0, 16384, 0))
+if w <= 1 or h <= 1 then return end
+
+local mode  = math_floor(safe_clamp(iw_mode, 0, 2, 0))
+local dir   = math_floor(safe_clamp(iw_dir, 0, 3, 0))
+local wdiv  = math_floor(safe_clamp(iw_wdiv, 2, 64, 20))
+local hdiv  = math_floor(safe_clamp(iw_hdiv, 1, 48, 12))
+local gain  = safe_clamp(iw_gain, 0.1, 10.0, 2.2)
+local decay = safe_clamp(iw_decay, 0.05, 0.98, 0.72)
+local gx    = safe_clamp(iw_gapx, 0.0, 80.0, 14.0) * 0.01
+local gy    = safe_clamp(iw_gapy, 0.0, 80.0, 14.0) * 0.01
+local depth = safe_clamp(iw_depth, 10.0, 1200.0, 140.0)
+local pitch = safe_clamp(iw_pitch, -85.0, 85.0, 20.0) * DEG2RAD
+local yaw   = safe_clamp(iw_yaw, -360.0, 360.0, 24.0) * DEG2RAD
+local spin  = safe_clamp(iw_spin, -180.0, 180.0, 18.0) * DEG2RAD
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local t     = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+
+local n_bins = (mode == 0 and dir >= 2) and hdiv or wdiv
+if n_bins < 2 then n_bins = 2 end
+
+local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", math_max(64, n_bins * 4))
+local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 4
+
+_G._AU2_IMG_WAVE = _G._AU2_IMG_WAVE or {}
+local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+local st = _G._AU2_IMG_WAVE[key]
+if not st or frame < st.last_frame or frame == 0 or st.n ~= n_bins then
+    st = { last_frame = -1, n = n_bins, levels = {} }
+    for i = 1, n_bins do st.levels[i] = 0.0 end
+    _G._AU2_IMG_WAVE[key] = st
+end
+
+if frame ~= st.last_frame then
+    local ns = has_spec and #spec_buf or 0
+    for i = 1, n_bins do
+        local u = (i - 1) / math_max(n_bins - 1, 1)
+        local u_m = (iw_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+        local raw = 0.0
+        if has_spec and ns > 0 then
+            local fpos = (u_m * u_m * 0.72 + u_m * 0.28) * (ns - 1) + 1.0
+            local i0 = math_max(1, math_min(ns, math_floor(fpos)))
+            local i1 = math_min(ns, i0 + 1)
+            local fr = fpos - i0
+            raw = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0028
+        else
+            raw = 0.35 + 0.32 * math_sin(t * 3.8 + u_m * 7.2) + 0.18 * math_cos(t * 6.1 - u_m * 11.5)
+        end
+        local lv = math_log(1.0 + math_max(0.0, raw) * gain * 5.0) / math_log(6.0)
+        if lv < 0.0 then lv = 0.0 elseif lv > 1.0 then lv = 1.0 end
+        local cur = st.levels[i] or 0.0
+        st.levels[i] = (lv > cur) and (cur * 0.3 + lv * 0.7) or (cur * decay + lv * (1.0 - decay))
+    end
+    st.last_frame = frame
+end
+
+local hw, hh = w * 0.5, h * 0.5
+local out_w, out_h = w, h
+if mode >= 1 then
+    local pad = math_floor(math_min(math_max(w, h) * 0.55, 640))
+    out_w = math_min(4096, w + pad)
+    out_h = math_min(4096, h + pad)
+end
+obj.setoption("drawtarget", "tempbuffer", out_w, out_h)
+obj.clearbuffer("tempbuffer", out_w, out_h, 0x000000)
+
+if mode == 0 then
+    local lit_q, dim_q, ln, dn = {}, {}, 0, 0
+    local cw, ch = w / wdiv, h / hdiv
+    local pw, ph = cw * (1.0 - gx) * 0.5, ch * (1.0 - gy) * 0.5
+    if pw < 0.5 then pw = 0.5 end
+    if ph < 0.5 then ph = 0.5 end
+    for ix = 0, wdiv - 1 do
+        local cx = -hw + (ix + 0.5) * cw
+        local u0, u1 = (ix + gx * 0.5) * cw, (ix + 1.0 - gx * 0.5) * cw
+        for iy = 0, hdiv - 1 do
+            local cy = -hh + (iy + 0.5) * ch
+            local v0, v1 = (iy + gy * 0.5) * ch, (iy + 1.0 - gy * 0.5) * ch
+            local lit
+            if dir == 0 then
+                local lv = st.levels[ix + 1] or 0.0
+                lit = ((hdiv - 1 - iy) + 0.5) / hdiv <= lv
+            elseif dir == 1 then
+                local lv = st.levels[ix + 1] or 0.0
+                lit = (iy + 0.5) / hdiv <= lv
+            elseif dir == 2 then
+                local lv = st.levels[iy + 1] or 0.0
+                lit = ((wdiv - 1 - ix) + 0.5) / wdiv <= lv
+            else
+                local lv = st.levels[iy + 1] or 0.0
+                lit = (ix + 0.5) / wdiv <= lv
+            end
+            local q = { cx - pw, cy - ph, 0, cx + pw, cy - ph, 0, cx + pw, cy + ph, 0, cx - pw, cy + ph, 0, u0, v0, u1, v0, u1, v1, u0, v1 }
+            if lit then
+                ln = ln + 1; lit_q[ln] = q
+            elseif iw_dim ~= 0 then
+                dn = dn + 1; dim_q[dn] = q
+            end
+        end
+    end
+    if dn > 0 then obj.drawpoly(dim_q, 0.16) end
+    if ln > 0 then obj.drawpoly(lit_q, 1.0) end
+else
+    local ay = yaw + t * spin
+    local cp, sp = math_cos(pitch), math_sin(pitch)
+    local cy_a, sy_a = math_cos(ay), math_sin(ay)
+    local focal = math_max(out_w, out_h) * 1.35
+    local cam_z = focal * 1.15
+    local function proj3(x, y, z)
+        local x1 = x * cy_a - z * sy_a
+        local z1 = x * sy_a + z * cy_a
+        local y2 = y * cp - z1 * sp
+        local z2 = y * sp + z1 * cp
+        local d = math_max(cam_z + z2, 90.0)
+        local sc = focal / d
+        return x1 * sc, y2 * sc, z2
+    end
+
+    local faces, fn = {}, 0
+    local function push_face(ax, ay0, az, bx, by0, bz, cx, cy0, cz, dx, dy0, dz, u0, v0, u1, v1, u2, v2, u3, v3, alpha)
+        local px0, py0, pz0 = proj3(ax, ay0, az)
+        local px1, py1, pz1 = proj3(bx, by0, bz)
+        local px2, py2, pz2 = proj3(cx, cy0, cz)
+        local px3, py3, pz3 = proj3(dx, dy0, dz)
+        fn = fn + 1
+        faces[fn] = {
+            z = 0.25 * (pz0 + pz1 + pz2 + pz3),
+            a = alpha,
+            q = { px0, py0, 0, px1, py1, 0, px2, py2, 0, px3, py3, 0, u0, v0, u1, v1, u2, v2, u3, v3 }
+        }
+    end
+
+    if mode == 1 then
+        local cw = w / wdiv
+        local pw = cw * (1.0 - gx) * 0.5
+        if pw < 0.5 then pw = 0.5 end
+        local hz = depth * 0.5
+        for ix = 0, wdiv - 1 do
+            local lv = math_max(0.03, st.levels[ix + 1] or 0.0)
+            local cx = -hw + (ix + 0.5) * cw
+            local x0, x1 = cx - pw, cx + pw
+            local y1 = hh
+            local y0 = hh - h * lv
+            local u0, u1 = (ix + gx * 0.5) * cw, (ix + 1.0 - gx * 0.5) * cw
+            local v0, v1 = h * (1.0 - lv), h
+            push_face(x0, y0, -hz, x1, y0, -hz, x1, y1, -hz, x0, y1, -hz, u0, v0, u1, v0, u1, v1, u0, v1, 1.0)
+            push_face(x1, y0,  hz, x0, y0,  hz, x0, y1,  hz, x1, y1,  hz, u1, v0, u0, v0, u0, v1, u1, v1, 0.72)
+            push_face(x0, y0,  hz, x0, y0, -hz, x0, y1, -hz, x0, y1,  hz, u0, v0, u0, v0, u0, v1, u0, v1, 0.80)
+            push_face(x1, y0, -hz, x1, y0,  hz, x1, y1,  hz, x1, y1, -hz, u1, v0, u1, v0, u1, v1, u1, v1, 0.80)
+            push_face(x0, y0,  hz, x1, y0,  hz, x1, y0, -hz, x0, y0, -hz, u0, v0, u1, v0, u1, v0, u0, v0, 0.92)
+        end
+    else
+        local rad = math_max(24.0, (w / TWO_PI) * (depth / 140.0))
+        local da = TWO_PI / wdiv
+        local ch = h / hdiv
+        local gap_a = da * gx * 0.5
+        local gap_y = ch * gy * 0.5
+        for ix = 0, wdiv - 1 do
+            local lv = st.levels[ix + 1] or 0.0
+            local a0 = ix * da + gap_a
+            local a1 = (ix + 1) * da - gap_a
+            local ca0, sa0 = math_cos(a0), math_sin(a0)
+            local ca1, sa1 = math_cos(a1), math_sin(a1)
+            local u0, u1 = (ix + gx * 0.5) * (w / wdiv), (ix + 1.0 - gx * 0.5) * (w / wdiv)
+            for iy = 0, hdiv - 1 do
+                local lit = ((hdiv - 1 - iy) + 0.5) / hdiv <= lv
+                if lit or iw_dim ~= 0 then
+                    local y0 = -hh + iy * ch + gap_y
+                    local y1 = -hh + (iy + 1) * ch - gap_y
+                    local v0 = iy * ch + gap_y
+                    local v1 = (iy + 1) * ch - gap_y
+                    local rr = rad * (lit and (1.0 + lv * 0.14) or 1.0)
+                    push_face(ca0 * rr, y0, sa0 * rr, ca1 * rr, y0, sa1 * rr, ca1 * rr, y1, sa1 * rr, ca0 * rr, y1, sa0 * rr,
+                              u0, v0, u1, v0, u1, v1, u0, v1, lit and 1.0 or 0.16)
+                end
+            end
+        end
+    end
+
+    table_sort(faces, function(a, b) return a.z > b.z end)
+    local batch_q, bn, cur_a = {}, 0, nil
+    for i = 1, fn do
+        local f = faces[i]
+        if cur_a ~= nil and math_abs(f.a - cur_a) > 0.01 and bn > 0 then
+            obj.drawpoly(batch_q, cur_a)
+            batch_q, bn = {}, 0
+        end
+        cur_a = f.a
+        bn = bn + 1; batch_q[bn] = f.q
+    end
+    if bn > 0 then obj.drawpoly(batch_q, cur_a or 1.0) end
+end
+
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
