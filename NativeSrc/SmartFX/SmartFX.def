@@ -1,0 +1,11 @@
+EXPORTS
+    RequiredVersion
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    SmartFX_GetLastDepthSRV
+    SmartFX_GetLastNormalSRV
+    SmartFX_GetLastMatteSRV

@@ -1,0 +1,1185 @@
+@10万粒子
+--information:Aul2Box 10万粒子 (AVX2粒子＋Curl乱流＋Lorenz/Aizawa/Thomas/Halvorsen吸引子)
+--label:Aul2Box\物理生成
+--require:2003500
+--track@canvas_w:出力幅,256,3840,1280,8
+--track@canvas_h:出力高,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--track@p_count:粒子数,100,50000,8000,100
+--select@p_emitter:発生形状=0,点発生=0,箱発生=1,球面発生=2,輪発生=3
+--select@p_attractor:力場種別=0,乱流重力=0,ローレン=1,アイザワ=2,トーマス=3,ハルボ=4
+--track@p_emit_rad:発生半径,0,600,140,1
+--track@p_curl_str:乱流強度,0,400,85,1
+--track@p_curl_freq:乱流周波,0.001,0.1,0.015,0.001
+--track@p_gravity:重力,-1000,1000,0,5
+--track@p_life:寿命,0.5,30,12,0.5
+--track@p_size:粒子寸法,1,40,4.5,0.5
+--track@p_speed:初速,0,400,40,1
+--colorlist@p_cols:開始色|中間色|終了色,0x38bdf8|0xa855f7|0xf43f5e,6,position
+--check@p_sort:深度整列,1
+--check@p_glow:発光暈し,1
+--track@p_seed:乱数種,1,9999,1337,1
+
+--[[pixelshader@ps_particle_tint:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float c0r, c0g, c0b, pad0;
+    float c1r, c1g, c1b, pad1;
+    float c2r, c2g, c2b, pad2;
+    float boost, pad3, pad4, pad5;
+};
+
+float san_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_particle_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 s = src.Load(int3(ip, 0));
+    float a = san_f(s.a, 0.0f, 1.0f);
+    if (a < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rawRgb = max(s.rgb / a, 0.0f);
+    float lum = saturate(dot(rawRgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    float3 c0 = float3(c0r, c0g, c0b);
+    float3 c1 = float3(c1r, c1g, c1b);
+    float3 c2 = float3(c2r, c2g, c2b);
+    float3 grad = (lum < 0.5f) ? lerp(c0, c1, lum * 2.0f) : lerp(c1, c2, (lum - 0.5f) * 2.0f);
+    float3 outRgb = lerp(rawRgb, grad * (0.4f + lum * 1.4f), 0.75f) * max(boost, 0.1f);
+    float outA = saturate(max(a * saturate(lum * 3.0f), lum));
+    outRgb = float3(san_f(outRgb.x, 0.0f, 65000.0f), san_f(outRgb.y, 0.0f, 65000.0f), san_f(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * outA, outA);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
+
+local math_abs, math_cos, math_floor, math_max, math_min, math_sin, math_sqrt = math.abs, math.cos, math.floor, math.max, math.min, math.sin, math.sqrt
+local TWO_PI = 2.0 * math.pi
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local function eval_colorlist(clist, u, def_hex)
+    u = G.saturate(u)
+    if type(clist) ~= "table" or #clist == 0 then return G.hex_to_rgb(def_hex or 0x38bdf8) end
+    local n = #clist
+    if n == 1 then return G.hex_to_rgb(clist[1].col or def_hex or 0x38bdf8) end
+    local stops = {}
+    for i = 1, n do
+        local item = clist[i]
+        stops[i] = { pos = (item and item.pos) or ((i - 1) / math_max(n - 1, 1)), col = (item and item.col) or def_hex or 0xffffff }
+    end
+    table.sort(stops, function(a, b) return a.pos < b.pos end)
+    if u <= stops[1].pos then return G.hex_to_rgb(stops[1].col) end
+    if u >= stops[n].pos then return G.hex_to_rgb(stops[n].col) end
+    for i = 1, n - 1 do
+        local a, b = stops[i], stops[i + 1]
+        if u >= a.pos and u <= b.pos then
+            local f = (b.pos > a.pos + 1e-6) and ((u - a.pos) / (b.pos - a.pos)) or 0.0
+            local r1, g1, b1 = G.hex_to_rgb(a.col)
+            local r2, g2, b2 = G.hex_to_rgb(b.col)
+            return G.lerp_oklab(r1, g1, b1, r2, g2, b2, f)
+        end
+    end
+    return G.hex_to_rgb(stops[n].col)
+end
+
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = safe_clamp(obj.framerate, 1, 1000, 60)
+local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+
+local cnt = math_floor(safe_clamp(p_count, 100, 200000, 8000))
+local emi = math_floor(safe_clamp(p_emitter, 0, 3, 0))
+local att = math_floor(safe_clamp(p_attractor, 0, 4, 0))
+local erad = safe_clamp(p_emit_rad, 0, 600, 140)
+local cstr = safe_clamp(p_curl_str, 0, 400, 85)
+local cfrq = safe_clamp(p_curl_freq, 0.001, 0.1, 0.015)
+local grav = safe_clamp(p_gravity, -1000, 1000, 0)
+local life = safe_clamp(p_life, 0.5, 30, 12)
+local psz  = safe_clamp(p_size, 1, 40, 4.5)
+local pspd = safe_clamp(p_speed, 0, 400, 40)
+local sd   = math_floor(safe_clamp(p_seed, 1, 999999, 1337))
+
+local nat = G.native()
+local shapes = { [0] = "point", [1] = "box", [2] = "sphere", [3] = "ring" }
+local attr_names = { [1] = "lorenz", [2] = "aizawa", [3] = "thomas", [4] = "halvorsen" }
+
+if nat and type(nat.particle_create) == "function" and type(nat.particle_render_rgba) == "function" then
+    _G._AU2_PARTICLES = _G._AU2_PARTICLES or {}
+    local sig = tostring(cnt) .. "_" .. tostring(emi) .. "_" .. tostring(att) .. "_" .. tostring(sd) .. "_" .. tostring(math_floor(erad)) .. "_" .. tostring(math_floor(cstr)) .. "_" .. tostring(math_floor(grav))
+    local entry = _G._AU2_PARTICLES[inst_key]
+    local valid = (type(entry) == "table" and entry.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+    if not valid or entry.sig ~= sig or frame == 0 then
+        if type(entry) == "table" and entry.h and type(nat.destroy) == "function" then pcall(nat.destroy, entry.h) end
+        local ps_new = nat.particle_create(cnt, sd)
+        nat.particle_emit(ps_new, cnt, shapes[emi] or "sphere", 0, 0, 0, erad, pspd, life)
+        if cstr > 0.01 then nat.particle_add_field(ps_new, "curl", cfrq, cstr, 1.0, 100.0, 5.0) end
+        if math_abs(grav) > 0.1 then nat.particle_add_field(ps_new, "gravity", 0.0, grav, 0.0, 0.0, 0.0) end
+        if att >= 1 and attr_names[att] then nat.particle_add_field(ps_new, attr_names[att], 0.025, math_max(cstr, 45.0), 1.0, 100.0, 5.0) end
+        local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, ps_new)) or nil
+        entry = { h = ps_new, gc = gc, sig = sig }
+        _G._AU2_PARTICLES[inst_key] = entry
+    end
+    nat.particle_step_frame(entry.h, frame, fps, 2)
+    if p_sort ~= 0 then nat.particle_sort_depth(entry.h, 0.0, 0.0, -600.0, 0.0, 0.0, 1.0, true) end
+    local c0r, c0g, c0b = eval_colorlist(p_cols, 0.0, 0x38bdf8)
+    local c1r, c1g, c1b = eval_colorlist(p_cols, 0.5, 0xa855f7)
+    local c2r, c2g, c2b = eval_colorlist(p_cols, 1.0, 0xf43f5e)
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+    if pdata then
+        nat.particle_render_rgba(entry.h, pdata, pw, ph, 0.0, 0.0, -600.0, 0.0, 0.0, 0.0, 45.0, math_max(0.5, psz * 0.45), 0, G.rgb_to_hex(c0r, c0g, c0b), G.rgb_to_hex(c2r, c2g, c2b))
+        obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+    end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    obj.pixelshader("ps_particle_tint", "object", "object", { c0r, c0g, c0b, 0.0, c1r, c1g, c1b, 0.0, c2r, c2g, c2b, 0.0, 1.15 + psz * 0.05, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.2, intensity = 0.95 }) end
+    return
+end
+
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+local n_lua = math_min(cnt, 1600)
+local sim_steps = math_min(math_floor(t * 24.0), 48)
+local ga, pts = 2.39996322972865332, {}
+for i = 1, n_lua do
+    local u0, u1, u2, u3 = G.philox4x32(i, sd, 11, 23, 17, 31)
+    local px, py, pz = 0.0, 0.0, 0.0
+    if emi == 1 then px, py, pz = (u0 - 0.5)*2*erad, (u1 - 0.5)*2*erad, (u2 - 0.5)*2*erad
+    elseif emi == 2 then
+        local zz = 1.0 - (2.0*(i - 1) + 1.0)/n_lua
+        local rr = math_sqrt(math_max(0.0, 1.0 - zz*zz))
+        local phi = ga * (i - 1)
+        px, py, pz = rr*math_cos(phi)*erad, zz*erad, rr*math_sin(phi)*erad
+    elseif emi == 3 then
+        local phi = u0 * TWO_PI
+        px, py, pz = math_cos(phi)*erad, math_sin(phi)*erad, (u1 - 0.5)*erad*0.15
+    end
+    local vx, vy, vz, sub_dt = (u0 - 0.5)*pspd, (u1 - 0.5)*pspd, (u2 - 0.5)*pspd, 0.025
+    for _ = 1, sim_steps do
+        if att == 1 then
+            local sx, sy, sz = px*0.08, py*0.08, pz*0.08 + 25.0
+            vx, vy, vz = 10*(sy-sx)*4, (sx*(28-sz)-sy)*4, (sx*sy - 2.6667*sz)*4
+        elseif att == 2 then
+            local sx, sy, sz = px*0.015, py*0.015, pz*0.015
+            vx, vy, vz = ((sz-0.7)*sx - 3.5*sy)*60, (3.5*sx + (sz-0.7)*sy)*60, (0.6 + 0.95*sz - (sz*sz*sz)/3 - (sx*sx+sy*sy)*(1+0.25*sz))*60
+        elseif att == 3 then
+            local sx, sy, sz = px*0.02, py*0.02, pz*0.02
+            vx, vy, vz = (math_sin(sy)-0.208186*sx)*85, (math_sin(sz)-0.208186*sy)*85, (math_sin(sx)-0.208186*sz)*85
+        elseif att == 4 then
+            local sx, sy, sz = px*0.03, py*0.03, pz*0.03
+            vx, vy, vz = (-1.4*sx - 4*sy - 4*sz - sy*sy)*12, (-1.4*sy - 4*sz - 4*sx - sz*sz)*12, (-1.4*sz - 4*sx - 4*sy - sx*sx)*12
+        else
+            local cx, cy, cz = G.curl_3d(px*cfrq, py*cfrq, pz*cfrq + t*0.15, sd)
+            vx, vy, vz = vx + cx*cstr*sub_dt, vy + (cy*cstr + grav)*sub_dt, vz + cz*cstr*sub_dt
+        end
+        px, py, pz = px + vx*sub_dt, py + vy*sub_dt, pz + vz*sub_dt
+    end
+    pts[i] = { x = px, y = py, z = pz, u = u3 }
+end
+if p_sort ~= 0 then table.sort(pts, function(a, b) return a.z > b.z end) end
+local verts, life_fade = {}, G.saturate(1.0 - (t / math_max(life, 0.5)) * 0.35)
+for i = 1, n_lua do
+    local pt = pts[i]
+    local cr, cg, cb = eval_colorlist(p_cols, pt.u, 0x38bdf8)
+    local sz, a = psz * (0.65 + pt.u * 0.7), 0.88 * life_fade
+    verts[#verts+1] = { pt.x-sz, pt.y-sz, pt.z, cr*a, cg*a, cb*a, a }
+    verts[#verts+1] = { pt.x+sz, pt.y-sz, pt.z, cr*a, cg*a, cb*a, a }
+    verts[#verts+1] = { pt.x+sz, pt.y+sz, pt.z, cr*a, cg*a, cb*a, a }
+    verts[#verts+1] = { pt.x-sz, pt.y-sz, pt.z, cr*a, cg*a, cb*a, a }
+    verts[#verts+1] = { pt.x+sz, pt.y+sz, pt.z, cr*a, cg*a, cb*a, a }
+    verts[#verts+1] = { pt.x-sz, pt.y+sz, pt.z, cr*a, cg*a, cb*a, a }
+end
+if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.25, intensity = 0.9 }) end
+
+@連結と群衆
+--information:Aul2Box 連結と群衆 (空間ハッシュPlexus接続ネットワーク＋3D Boids群衆シミュレーション)
+--label:Aul2Box\物理生成
+--require:2003500
+--track@canvas_w:出力幅,256,3840,1280,8
+--track@canvas_h:出力高,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--track@pl_count:ノード数,20,2000,180,1
+--track@pl_radius:接続半径,10,400,130,1
+--track@pl_max_links:最大接続,1,16,5,1
+--track@pl_sep:分離力,0,5,1.6,0.05
+--track@pl_ali:整列力,0,5,1.2,0.05
+--track@pl_coh:結合力,0,5,0.9,0.05
+--track@pl_speed:群衆速度,0,400,90,1
+--track@pl_line_w:線太さ,0.5,12,2.0,0.1
+--colorlist@pl_cols:色1|色2,0x38bdf8|0xf472b6,5,position
+--check@pl_glow:発光暈し,1
+--track@pl_seed:乱数種,1,9999,2026,1
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
+
+local math_cos, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.cos, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local TWO_PI = 2.0 * math_pi
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local function eval_colorlist(clist, u, def_hex)
+    u = G.saturate(u)
+    if type(clist) ~= "table" or #clist == 0 then return G.hex_to_rgb(def_hex or 0x38bdf8) end
+    local n = #clist
+    if n == 1 then return G.hex_to_rgb(clist[1].col or def_hex or 0x38bdf8) end
+    local stops = {}
+    for i = 1, n do local it = clist[i]; stops[i] = { pos = (it and it.pos) or ((i-1)/math_max(n-1, 1)), col = (it and it.col) or def_hex or 0xffffff } end
+    table.sort(stops, function(a, b) return a.pos < b.pos end)
+    if u <= stops[1].pos then return G.hex_to_rgb(stops[1].col) end
+    if u >= stops[n].pos then return G.hex_to_rgb(stops[n].col) end
+    for i = 1, n - 1 do
+        local a, b = stops[i], stops[i+1]
+        if u >= a.pos and u <= b.pos then
+            local f = (b.pos > a.pos + 1e-6) and ((u - a.pos)/(b.pos - a.pos)) or 0.0
+            local r1,g1,b1 = G.hex_to_rgb(a.col); local r2,g2,b2 = G.hex_to_rgb(b.col)
+            return G.lerp_oklab(r1,g1,b1, r2,g2,b2, f)
+        end
+    end
+    return G.hex_to_rgb(stops[n].col)
+end
+
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = safe_clamp(obj.framerate, 1, 1000, 60)
+local dt = 1.0 / fps
+
+local n_nodes = math_floor(safe_clamp(pl_count, 20, 2000, 180))
+local rad = safe_clamp(pl_radius, 10.0, 2000.0, 130.0)
+local rad2 = rad * rad
+local max_links = math_floor(safe_clamp(pl_max_links, 1, 16, 5))
+local sep_v = safe_clamp(pl_sep, 0, 5, 1.6)
+local ali_v = safe_clamp(pl_ali, 0, 5, 1.2)
+local coh_v = safe_clamp(pl_coh, 0, 5, 0.9)
+local spd_v = safe_clamp(pl_speed, 0, 400, 90)
+local lw_v  = safe_clamp(pl_line_w, 0.5, 12, 2.0)
+local sd = math_floor(safe_clamp(pl_seed, 1, 999999, 2026))
+local hw, hh, hd = w * 0.46, h * 0.46, math_min(w, h) * 0.25
+
+local grid = G.SpatialHashGrid and G.SpatialHashGrid.new(rad, true) or nil
+if not grid then
+    local inv_c = 1.0 / rad
+    grid = {
+        buckets = {},
+        clear = function(self) self.buckets = {} end,
+        insert = function(self, id, x, y, z)
+            local k = ((math_floor(x*inv_c)+1024)*2048 + (math_floor(y*inv_c)+1024))*2048 + (math_floor((z or 0)*inv_c)+1024)
+            local b = self.buckets[k]; if not b then b = {}; self.buckets[k] = b end; b[#b+1] = id
+        end,
+        query_radius = function(self, x, y, r, cb, z)
+            local x0, x1 = math_floor((x-r)*inv_c), math_floor((x+r)*inv_c)
+            local y0, y1 = math_floor((y-r)*inv_c), math_floor((y+r)*inv_c)
+            local z0, z1 = math_floor(((z or 0)-r)*inv_c), math_floor(((z or 0)+r)*inv_c)
+            for cz = z0, z1 do for cy = y0, y1 do for cx = x0, x1 do
+                local b = self.buckets[((cx+1024)*2048+(cy+1024))*2048+(cz+1024)]
+                if b then for bi = 1, #b do cb(b[bi]) end end
+            end end end
+        end
+    }
+end
+
+_G._AU2_BOIDS = _G._AU2_BOIDS or {}
+local bkey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1) .. "_" .. tostring(n_nodes) .. "_" .. tostring(sd)
+local st = _G._AU2_BOIDS[bkey]
+if not st or frame < st.frame or frame == 0 then
+    local px, py, pz, vx, vy, vz, cu = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, n_nodes do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 5, 9, 101, 202)
+        px[i], py[i], pz[i] = (u0-0.5)*2*hw, (u1-0.5)*2*hh, (u2-0.5)*2*hd
+        local ang, elev, sp = u3*TWO_PI, (u0-0.5)*math_pi*0.5, math_max(spd_v, 20.0)*(0.6 + 0.6*u1)
+        vx[i], vy[i], vz[i], cu[i] = math_cos(ang)*math_cos(elev)*sp, math_sin(ang)*math_cos(elev)*sp, math_sin(elev)*sp, u3
+    end
+    st = { frame = 0, px = px, py = py, pz = pz, vx = vx, vy = vy, vz = vz, cu = cu }
+    _G._AU2_BOIDS[bkey] = st
+end
+
+local catchup = math_floor(safe_clamp(frame - st.frame, 0, 90, 0))
+local sep_r2 = (rad * 0.42) * (rad * 0.42)
+local max_sp, min_sp = math_max(spd_v * 1.4, 25.0), math_max(spd_v * 0.35, 8.0)
+local b_px, b_py, b_pz, b_vx, b_vy, b_vz
+local q_i, q_x, q_y, q_z, q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb
+local function boid_cb(j)
+    if j == q_i or q_nb >= 16 then return end
+    local dx, dy, dz = q_x - b_px[j], q_y - b_py[j], q_z - b_pz[j]
+    local d2 = dx*dx + dy*dy + dz*dz
+    if d2 < rad2 and d2 > 1e-4 then
+        if d2 < sep_r2 then
+            local inv = 1.0 / d2
+            q_sx = q_sx + dx*inv; q_sy = q_sy + dy*inv; q_sz = q_sz + dz*inv
+        end
+        q_alx = q_alx + b_vx[j]; q_aly = q_aly + b_vy[j]; q_alz = q_alz + b_vz[j]
+        q_cx = q_cx + b_px[j]; q_cy = q_cy + b_py[j]; q_cz = q_cz + b_pz[j]
+        q_nb = q_nb + 1
+    end
+end
+
+for _ = 1, catchup do
+    grid:clear()
+    b_px, b_py, b_pz, b_vx, b_vy, b_vz = st.px, st.py, st.pz, st.vx, st.vy, st.vz
+    for i = 1, n_nodes do grid:insert(i, b_px[i], b_py[i], b_pz[i]) end
+    local ax, ay, az = {}, {}, {}
+    for i = 1, n_nodes do
+        q_i, q_x, q_y, q_z = i, b_px[i], b_py[i], b_pz[i]
+        q_sx, q_sy, q_sz, q_alx, q_aly, q_alz, q_cx, q_cy, q_cz, q_nb = 0,0,0, 0,0,0, 0,0,0, 0
+        grid:query_radius(q_x, q_y, rad, boid_cb, q_z)
+        local fx, fy, fz = 0, 0, 0
+        if q_nb > 0 then
+            local inv_n = 1.0 / q_nb
+            fx = q_sx*sep_v*80 + (q_alx*inv_n - b_vx[i])*ali_v*1.5 + (q_cx*inv_n - q_x)*coh_v*0.9
+            fy = q_sy*sep_v*80 + (q_aly*inv_n - b_vy[i])*ali_v*1.5 + (q_cy*inv_n - q_y)*coh_v*0.9
+            fz = q_sz*sep_v*80 + (q_alz*inv_n - b_vz[i])*ali_v*1.5 + (q_cz*inv_n - q_z)*coh_v*0.9
+        end
+        if q_x > hw then fx = fx - (q_x-hw)*4 elseif q_x < -hw then fx = fx - (q_x+hw)*4 end
+        if q_y > hh then fy = fy - (q_y-hh)*4 elseif q_y < -hh then fy = fy - (q_y+hh)*4 end
+        if q_z > hd then fz = fz - (q_z-hd)*4 elseif q_z < -hd then fz = fz - (q_z+hd)*4 end
+        ax[i], ay[i], az[i] = fx, fy, fz
+    end
+    for i = 1, n_nodes do
+        local nvx, nvy, nvz = b_vx[i]+ax[i]*dt, b_vy[i]+ay[i]*dt, b_vz[i]+az[i]*dt
+        local sp = math_sqrt(nvx*nvx + nvy*nvy + nvz*nvz)
+        if sp > max_sp then local s = max_sp/sp; nvx,nvy,nvz = nvx*s,nvy*s,nvz*s
+        elseif sp < min_sp and sp > 1e-5 then local s = min_sp/sp; nvx,nvy,nvz = nvx*s,nvy*s,nvz*s end
+        b_vx[i], b_vy[i], b_vz[i] = nvx, nvy, nvz
+        b_px[i], b_py[i], b_pz[i] = b_px[i]+nvx*dt, b_py[i]+nvy*dt, b_pz[i]+nvz*dt
+    end
+    st.frame = st.frame + 1
+end
+
+grid:clear()
+local px, py, pz, cu = st.px, st.py, st.pz, st.cu
+for i = 1, n_nodes do grid:insert(i, px[i], py[i], pz[i]) end
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+
+local verts, MAX_VERTS = {}, 65532
+local half_w, node_r = lw_v * 0.5, math_max(2.2, lw_v * 1.45)
+local l_i, l_x0, l_y0, l_z0, l_r0, l_g0, l_b0, l_links
+local function link_cb(j)
+    if j <= l_i or l_links >= max_links or #verts + 6 > MAX_VERTS then return end
+    local x1, y1, z1 = px[j], py[j], pz[j]
+    local dx, dy, dz = x1 - l_x0, y1 - l_y0, z1 - l_z0
+    local d2 = dx*dx + dy*dy + dz*dz
+    if d2 < rad2 and d2 > 1e-4 then
+        local fade = 1.0 - math_sqrt(d2) / rad
+        local a, len2 = fade * fade * 0.85, math_sqrt(dx*dx + dy*dy)
+        if len2 > 1e-4 then
+            local nx, ny = (-dy/len2)*half_w, (dx/len2)*half_w
+            local r1, g1, b1 = eval_colorlist(pl_cols, cu[j], 0xf472b6)
+            local v0a, v0b = { l_x0-nx, l_y0-ny, l_z0, l_r0*a, l_g0*a, l_b0*a, a }, { l_x0+nx, l_y0+ny, l_z0, l_r0*a, l_g0*a, l_b0*a, a }
+            local v1a, v1b = { x1-nx, y1-ny, z1, r1*a, g1*a, b1*a, a }, { x1+nx, y1+ny, z1, r1*a, g1*a, b1*a, a }
+            verts[#verts+1] = v0a; verts[#verts+1] = v0b; verts[#verts+1] = v1b
+            verts[#verts+1] = v0a; verts[#verts+1] = v1b; verts[#verts+1] = v1a
+        end
+        l_links = l_links + 1
+    end
+end
+for i = 1, n_nodes do
+    l_i, l_x0, l_y0, l_z0, l_links = i, px[i], py[i], pz[i], 0
+    l_r0, l_g0, l_b0 = eval_colorlist(pl_cols, cu[i], 0x38bdf8)
+    grid:query_radius(l_x0, l_y0, rad, link_cb, l_z0)
+    if #verts + 6 <= MAX_VERTS then
+        local na = 0.95
+        verts[#verts+1] = { l_x0, l_y0-node_r, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+        verts[#verts+1] = { l_x0+node_r, l_y0, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+        verts[#verts+1] = { l_x0, l_y0+node_r, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+        verts[#verts+1] = { l_x0, l_y0-node_r, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+        verts[#verts+1] = { l_x0, l_y0+node_r, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+        verts[#verts+1] = { l_x0-node_r, l_y0, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
+    end
+end
+if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
+
+@流体と波紋
+--information:Aul2Box 流体と波紋 (2D MacCormack流体煙霧/干渉波紋/虹彩シャボン玉/3D雪・雨/集中線)
+--label:Aul2Box\物理生成
+--require:2003500
+--select@fx_kind:演出種別=0,流体煙霧=0,干渉波紋=1,虹彩泡玉=2,3D雪=3,3D雨=4,集中線=5
+--track@canvas_w:出力幅,256,3840,1280,8
+--track@canvas_h:出力高,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--group@grp_fl:流体設定,true
+--hide@grp_fl:fx_kind~=0
+--track@fl_res:格子解像,64,256,160,8
+--track@fl_visc:粘性,0,0.05,0.0005,0.0001
+--track@fl_vort:渦度,0,80,22,0.5
+--track@fl_buoy:浮力,-200,400,95,2
+--track@fl_ex:発生X,-1000,1000,0,1
+--track@fl_ey:発生Y,-1000,1000,140,1
+--trackgroup@fl_ex,fl_ey:発生位置
+--color@fl_dye:主インク,0x38bdf8
+--color@fl_dye2:副インク,0xf43f5e
+--track@fl_speed:速度倍率,0.1,4,1.2,0.05
+--track@fl_rad:ノズル径,0.01,0.25,0.06,0.005
+--check@fl_use_gpu:GPU優先,1
+--group@grp_wx:波紋設定,true
+--hide@grp_wx:fx_kind==0
+--track@wx_count:発生個数,10,800,110,1
+--track@wx_speed:動作速度,0,400,100,1
+--track@wx_size:寸法線幅,2,200,42,0.5
+--track@wx_irid:薄膜密度,100,1200,480,5
+--color@wx_col:気象色,0xdcf4ff
+--track@wx_seed:乱数種,1,9999,777,1
+
+--[[pixelshader@ps_speed_ripple:
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float time;
+    float density;
+    float sizeParam;
+    float speed;
+    float seed;
+    float colR;
+    float colG;
+    float colB;
+    float countParam;
+};
+
+float hash1u(uint n) {
+    n = (n ^ 61u) ^ (n >> 16u);
+    n *= 9u;
+    n ^= (n >> 4u);
+    n *= 0x27d4eb2du;
+    n ^= (n >> 15u);
+    return (float)(n & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+float san_sr(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_speed_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * 2.0f;
+    float3 baseCol = float3(colR, colG, colB);
+
+    if (mode < 0.5f) {
+        float rad = length(p);
+        float ang = (abs(p.x) + abs(p.y) > 1e-7f) ? atan2(p.y, p.x) : 0.0f;
+        float nRays = clamp(density * 0.25f, 24.0f, 360.0f);
+        float tStep = floor(time * max(speed * 0.18f, 1.0f));
+        uint sd = (uint)max(seed, 1.0f);
+        float sectorF = (ang + 3.14159265f) * (nRays / 6.28318530718f);
+        uint idx = (uint)max(floor(sectorF), 0.0f);
+        float fLocal = frac(sectorF) - 0.5f;
+
+        float h0 = hash1u(idx * 1973u + (uint)tStep * 9277u + sd * 31u);
+        float h1 = hash1u(idx * 4129u + (uint)tStep * 1361u + sd * 17u);
+        float innerR = lerp(0.32f, 0.78f, h0);
+        float lineW = clamp(sizeParam * 0.008f, 0.03f, 0.45f) * (0.4f + 0.9f * h1);
+        float taper = saturate((rad - innerR) / max(1.15f - innerR, 0.1f));
+        float halfW = lineW * taper;
+        float lineMask = (1.0f - smoothstep(halfW * 0.65f, halfW + 0.03f, abs(fLocal))) * smoothstep(innerR, innerR + 0.08f, rad);
+        float a = saturate(lineMask * step(0.28f, h0));
+        float3 outRgb = baseCol * (1.0f + 0.45f * taper);
+        outRgb = float3(san_sr(outRgb.x, 0.0f, 65000.0f), san_sr(outRgb.y, 0.0f, 65000.0f), san_sr(outRgb.z, 0.0f, 65000.0f));
+        return float4(outRgb * a, a);
+    }
+
+    uint numSrc = clamp((uint)max(countParam * 0.15f, 3.0f), 3u, 18u);
+    uint sd = (uint)max(seed, 1.0f);
+    float ringAccum = 0.0f;
+    float waveSpeed = max(speed * 0.006f, 0.05f);
+    float ringWidth = clamp(sizeParam * 0.0012f, 0.006f, 0.12f);
+
+    [loop]
+    for (uint i = 0u; i < numSrc; ++i) {
+        float rx = (hash1u(i * 3571u + sd * 13u) - 0.5f) * 1.55f * aspect;
+        float ry = (hash1u(i * 7919u + sd * 29u) - 0.5f) * 1.55f;
+        float period = 1.4f + hash1u(i * 1237u + sd * 53u) * 2.2f;
+        float phase = frac((time * waveSpeed + hash1u(i * 997u + sd * 7u) * period) / period);
+        float targetR = phase * 1.15f;
+        float dist = length(p - float2(rx, ry));
+        float fade = (1.0f - phase) * (1.0f - phase);
+        float d1 = abs(dist - targetR);
+        float d2 = abs(dist - max(targetR - ringWidth * 2.6f, 0.0f));
+        float r1 = exp(-(d1 * d1) / max(ringWidth * ringWidth, 1e-5f));
+        float r2 = exp(-(d2 * d2) / max(ringWidth * ringWidth * 1.8f, 1e-5f)) * 0.45f;
+        ringAccum += (r1 + r2) * fade;
+    }
+
+    float intensity = saturate(ringAccum * 0.95f);
+    float3 outRgb = baseCol * (0.85f + 0.95f * ringAccum);
+    outRgb = float3(san_sr(outRgb.x, 0.0f, 65000.0f), san_sr(outRgb.y, 0.0f, 65000.0f), san_sr(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * intensity, intensity);
+}
+]]
+
+--[[pixelshader@ps_soap_bubble:
+cbuffer constant0 : register(b0) {
+    float filmNm;
+    float time;
+    float baseR;
+    float baseG;
+    float baseB;
+    float seed;
+    float pad0;
+    float pad1;
+};
+
+static const float PI_B = 3.14159265359f;
+static const float3x3 XYZ2RGB = float3x3(
+     3.2404542f, -1.5371385f, -0.4985314f,
+    -0.9692660f,  1.8760108f,  0.0415560f,
+     0.0556434f, -0.2040259f,  1.0572252f
+);
+
+float3 airy_sens(float opdNm, float3 shiftRad) {
+    float phase = 6.28318530718f * opdNm * 1.0e-9f;
+    float3 val = float3(5.4856e-13f, 4.4201e-13f, 5.2481e-13f);
+    float3 pos = float3(1.6810e+06f, 1.7953e+06f, 2.2084e+06f);
+    float3 var = float3(4.3278e+09f, 9.3046e+09f, 6.6121e+09f);
+    float3 xyz = val * sqrt(6.28318530718f * var) * cos(pos * phase + shiftRad) * exp(-(phase * phase) * var);
+    xyz.x += 9.7470e-14f * sqrt(6.28318530718f * 4.5282e+09f) * cos(2.2399e+06f * phase + shiftRad.x) * exp(-4.5282e+09f * phase * phase);
+    xyz /= 1.0685e-7f;
+    return mul(XYZ2RGB, xyz);
+}
+
+float san_b(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_soap_bubble(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 p = uv * 2.0f - 1.0f;
+    float r2 = dot(p, p);
+    float r = sqrt(max(r2, 1e-6f));
+    float mask = 1.0f - smoothstep(0.92f, 1.0f, r);
+    if (mask <= 1e-4f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float nz = sqrt(max(1.0f - min(r2, 0.9999f), 1e-4f));
+    float3 Nraw = float3(p.x, p.y, nz);
+    float3 N = Nraw / max(length(Nraw), 1e-5f);
+    float3 V = float3(0.0f, 0.0f, 1.0f);
+    float cosT = saturate(dot(N, V));
+
+    float swirl = sin(p.x * 3.8f + time * 1.3f + seed) * cos(p.y * 3.5f - time * 1.1f + seed * 0.7f);
+    float thick = clamp(filmNm * (0.72f + 0.38f * swirl + 0.22f * p.y), 120.0f, 1400.0f);
+
+    float ior = 1.333f;
+    float sin2 = (1.0f / (ior * ior)) * max(1.0f - cosT * cosT, 0.0f);
+    float cos2 = sqrt(max(1.0f - sin2, 1e-4f));
+    float opd = 2.0f * ior * thick * cos2;
+    float3 irid = saturate(0.45f + 0.55f * airy_sens(opd, float3(PI_B, PI_B, PI_B)));
+
+    float fres = 0.06f + 0.94f * pow(max(1.0f - cosT, 0.0f), 3.2f);
+    float3 L1 = normalize(float3(-0.55f, -0.65f, 0.85f));
+    float3 L2 = normalize(float3( 0.65f,  0.45f, 0.75f));
+    float3 H1 = normalize(L1 + V);
+    float3 H2 = normalize(L2 + V);
+    float spec1 = pow(max(dot(N, H1), 0.0f), 64.0f) * 2.2f;
+    float spec2 = pow(max(dot(N, H2), 0.0f), 28.0f) * 0.65f;
+
+    float3 col = (irid * float3(baseR, baseG, baseB) * 1.35f) * (0.28f + 1.15f * fres) + float3(1.0f, 1.0f, 1.0f) * (spec1 + spec2);
+    float alpha = saturate((0.14f + 0.82f * fres + saturate(spec1) * 0.85f) * mask);
+
+    col = float3(san_b(col.x, 0.0f, 65000.0f), san_b(col.y, 0.0f, 65000.0f), san_b(col.z, 0.0f, 65000.0f));
+    return float4(col * alpha, alpha);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
+
+local math_cos, math_floor, math_max, math_min, math_sin = math.cos, math.floor, math.max, math.min, math.sin
+local TWO_PI = 2.0 * math.pi
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local kind = math_floor(safe_clamp(fx_kind, 0, 5, 0))
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = safe_clamp(obj.framerate, 1, 1000, 60)
+local dt = 1.0 / fps
+local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+
+if kind == 0 then
+    pcall(obj.setanchor, "fl_ex,fl_ey", 0)
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+
+    local fspd = safe_clamp(fl_speed, 0.1, 4.0, 1.2)
+    local fvis = safe_clamp(fl_visc, 0.0, 0.05, 0.0005)
+    local fvrt = safe_clamp(fl_vort, 0.0, 80.0, 22.0)
+    local fbuo = safe_clamp(fl_buoy, -200.0, 400.0, 95.0)
+    local frad = safe_clamp(fl_rad, 0.01, 0.25, 0.06)
+    local su = G.clamp(0.5 + safe_clamp(fl_ex, -1000, 1000, 0) / math_max(w, 1), 0.05, 0.95)
+    local sv = G.clamp(0.5 + safe_clamp(fl_ey, -1000, 1000, 140) / math_max(h, 1), 0.05, 0.95)
+    local fx, fy = math_sin(t * 2.4 * fspd) * 90.0 * fspd, -fbuo * fspd
+    local r1, g1, b1 = G.hex_to_rgb(math_floor(safe_clamp(fl_dye, 0, 16777215, 0x38bdf8)))
+    local r2, g2, b2 = G.hex_to_rgb(math_floor(safe_clamp(fl_dye2, 0, 16777215, 0xf43f5e)))
+    local dr, dg, db = G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5 + 0.5 * math_sin(t * 1.3 * fspd))
+    local dye_hex = G.rgb_to_hex(dr, dg, db)
+
+    if fl_use_gpu ~= 0 and G.has_gpu_native() then
+        local ok_gpu = G.gpu_dispatch("fluid_step", {
+            sim_id = obj.effect_id or 1, dt = dt * fspd, viscosity = fvis, vorticity = fvrt,
+            dye_dissipation = 0.992, pressure_iters = 18, splat_u = su, splat_v = sv,
+            splat_fx = fx, splat_fy = fy, splat_radius = frad, dye_color = dye_hex,
+            dye_boost = 2.2, blend = 1.0, reset = (frame == 0), use_obstacle = false,
+        })
+        if ok_gpu then return end
+    end
+
+    local nat = G.core()
+    if nat and type(nat.fluid_create) == "function" then
+        _G._AU2_FLUID = _G._AU2_FLUID or {}
+        local gw = math_floor(safe_clamp(fl_res, 64, 256, 160))
+        local gh = math_max(32, math_floor(gw * (h / math_max(w, 1))))
+        local sig = tostring(gw) .. "_" .. tostring(gh) .. "_" .. tostring(math_floor(fvis * 100000)) .. "_" .. tostring(math_floor(fvrt * 10))
+        local entry = _G._AU2_FLUID[inst_key]
+        local valid = (type(entry) == "table" and entry.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+        if not valid or entry.sig ~= sig or frame == 0 then
+            if type(entry) == "table" and entry.h and type(nat.destroy) == "function" then pcall(nat.destroy, entry.h) end
+            local fh = nat.fluid_create(gw, gh, fvis, fvrt, 0.992)
+            local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, fh)) or nil
+            entry = { h = fh, gc = gc, sig = sig }
+            _G._AU2_FLUID[inst_key] = entry
+        end
+        nat.fluid_inject(entry.h, su * gw, sv * gh, fx * 0.28, fy * 0.28, dr * 2.2, dg * 2.2, db * 2.2, frad * gw)
+        nat.fluid_step_frame(entry.h, frame, fps / math_max(fspd, 0.1))
+        local pdata, pw, ph = obj.getpixeldata("object", "rgba")
+        if pdata then nat.fluid_export_rgba(entry.h, pdata, pw, ph, 0); obj.putpixeldata("object", pdata, pw, ph, "rgba") end
+        return
+    end
+
+    local vel_a, vel_b, dye_a, dye_b, div_c, pr_a, pr_b = "cache:su_fl_va", "cache:su_fl_vb", "cache:su_fl_da", "cache:su_fl_db", "cache:su_fl_div", "cache:su_fl_pa", "cache:su_fl_pb"
+    obj.clearbuffer(vel_a, w, h, 0); obj.clearbuffer(vel_b, w, h, 0)
+    obj.clearbuffer(dye_a, w, h, 0); obj.clearbuffer(dye_b, w, h, 0)
+    obj.clearbuffer(div_c, w, h, 0); obj.clearbuffer(pr_a, w, h, 0); obj.clearbuffer(pr_b, w, h, 0)
+    G.curl_turbulence_warp(vel_a, "object", { w = w, h = h, scale = 1.6, time = t * fspd, octaves = 3, output_mode = 1 })
+    for step = 1, 3 do
+        G.fluid_gpu_step({
+            w = w, h = h, vel_a = vel_a, vel_b = vel_b, dye_a = dye_a, dye_b = dye_b,
+            div = div_c, pr_a = pr_a, pr_b = pr_b, obs = "object", dt = 2.0 * fspd,
+            maccormack = true, use_obstacle = false, vorticity = fvrt, vel_dissipation = 0.985,
+            dye_dissipation = 0.992, pressure_iters = 12, splat_active = (step == 1),
+            splat_u = su, splat_v = sv, splat_radius = frad, splat_fx = fx * 0.5, splat_fy = fy * 0.5,
+            dye_color = dye_hex, dye_boost = 2.4,
+        })
+    end
+    obj.copybuffer("object", dye_a)
+    return
+end
+
+local wr, wg, wb = G.hex_to_rgb(math_floor(safe_clamp(wx_col, 0, 16777215, 0xdcf4ff)))
+local sd = math_floor(safe_clamp(wx_seed, 1, 99999, 777))
+local cnt = math_floor(safe_clamp(wx_count, 10, 800, 110))
+local spd = safe_clamp(wx_speed, 0, 400, 100)
+local sz  = safe_clamp(wx_size, 2, 200, 42)
+local irid = safe_clamp(wx_irid, 100, 1200, 480)
+
+if kind == 1 or kind == 5 then
+    obj.clearbuffer("object", w, h, 0x000000)
+    if type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_speed_ripple", "object", nil, {
+            w, h, (kind == 5) and 0.0 or 1.0, t, irid, sz, spd, sd, wr, wg, wb, cnt
+        }, "copy", "clamp")
+    end
+    return
+elseif kind == 2 then
+    local b_tex, sp_sz = "cache:su_bubble_sprite", 128
+    obj.clearbuffer(b_tex, sp_sz, sp_sz, 0x000000)
+    if type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_soap_bubble", b_tex, nil, { irid, t, wr, wg, wb, sd * 0.13, 0.0, 0.0 }, "copy", "clamp")
+    end
+    obj.copybuffer("object", b_tex)
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local n_bub, quads = math_max(6, math_min(260, cnt)), {}
+    for i = 1, n_bub do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 71, 89, 13, 37)
+        local depth = 0.4 + 0.9 * u2
+        local rad = sz * depth * (0.45 + 0.75 * u3)
+        local rise = t * spd * (0.5 + 0.7 * depth)
+        local bx = (u0 - 0.5)*(w + rad*2) + math_sin(t*(1.2 + u1*1.5) + u3*TWO_PI)*(24*depth)
+        local by = ((u1*(h + rad*4) - rise) % (h + rad*4)) - (h*0.5 + rad*2)
+        local wob = 1.0 + 0.06 * math_sin(t * 3.4 + i)
+        local rx, ry = rad * wob, rad / wob
+        quads[#quads + 1] = { bx-rx, by-ry, 0, bx+rx, by-ry, 0, bx+rx, by+ry, 0, bx-rx, by+ry, 0, 0, 0, sp_sz, 0, sp_sz, sp_sz, 0, sp_sz }
+    end
+    if #quads > 0 then obj.setoption("blend", "alpha_add2"); obj.drawpoly(quads); obj.setoption("blend", "none") end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    return
+end
+
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+local verts = {}
+for i = 1, cnt do
+    local u0, u1, u2, u3 = G.philox4x32(i, sd, 41, 59, 7, 29)
+    local depth = 0.25 + 1.25 * u2
+    local fall_spd = math_max(spd, 10.0) * (kind == 4 and 6.5 or 1.4) * depth
+    local y_span, x_span = h + 160.0, w + 160.0
+    local py = ((u1 * y_span + t * fall_spd) % y_span) - y_span * 0.5
+    local drift_x = (kind == 3) and (math_sin(t*(1.1+u3*1.4) + u0*TWO_PI)*45*depth + t*spd*0.18*depth) or (t*spd*0.85*depth)
+    local px = (((u0 * x_span + drift_x) % x_span) + x_span) % x_span - x_span * 0.5
+    local pz = (1.0 - depth) * 280.0
+    if kind == 3 then
+        local rad = math_max(1.5, sz * 0.22 * depth * (0.6 + 0.6 * u3))
+        local a = G.clamp(0.35 + 0.55 * depth, 0.2, 0.92)
+        for s = 0, 5 do
+            local a0, a1 = (s/6)*TWO_PI, ((s+1)/6)*TWO_PI
+            verts[#verts+1] = { px, py, pz, wr*a, wg*a, wb*a, a }
+            verts[#verts+1] = { px+math_cos(a0)*rad, py+math_sin(a0)*rad, pz, wr*a*0.45, wg*a*0.45, wb*a*0.45, a*0.35 }
+            verts[#verts+1] = { px+math_cos(a1)*rad, py+math_sin(a1)*rad, pz, wr*a*0.45, wg*a*0.45, wb*a*0.45, a*0.35 }
+        end
+    else
+        local slen, sw = math_max(12.0, sz * 1.35 * depth * (0.7 + 0.6 * u3)), math_max(0.7, sz * 0.045 * depth)
+        local dx, dy = 0.14 * slen, slen
+        local a = G.clamp(0.25 + 0.5 * depth, 0.18, 0.8)
+        local v0, v1 = { px-sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }, { px+sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }
+        local v2, v3 = { px+dx+sw, py+dy, pz, wr*a, wg*a, wb*a, a }, { px+dx-sw, py+dy, pz, wr*a, wg*a, wb*a, a }
+        verts[#verts+1] = v0; verts[#verts+1] = v1; verts[#verts+1] = v2
+        verts[#verts+1] = v0; verts[#verts+1] = v2; verts[#verts+1] = v3
+    end
+end
+if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+@連続体MPM
+--information:Aul2Box 連続体MPM (2D MLS-MPM液体・ゼリー・雪・砂＋統一XPBD剛体・布・軟体・破砕)
+--label:Aul2Box\物理生成
+--require:2003500
+--select@phy_kind:物理種別=0,液体=0,ゼリー=1,塑性雪=2,顆粒砂=3,剛体落下=4,布クロス=5,軟体弾性=6,破砕剛体=7
+--track@canvas_w:出力幅,256,3840,1280,8
+--track@canvas_h:出力高,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--color@col1:材質色1,0x38bdf8
+--color@col2:材質色2,0xf472b6
+--track@sim_seed:乱数種,1,9999,2026,1
+--group@grp_mpm:MPM設定,true
+--hide@grp_mpm:phy_kind>3
+--track@mpm_res:格子解像,32,192,96,8
+--track@mpm_count:最大粒子,500,32000,6000,500
+--track@mpm_grav:MPM重力,-30,30,9.8,0.2
+--track@mpm_young:ヤング率,100,200000,14000,100
+--track@mpm_fric:摩擦角,10,65,35,1
+--track@mpm_rad:粒子半径,1,12,3.0,0.2
+--group@grp_xp:XPBD設定,true
+--hide@grp_xp:phy_kind<=3
+--track@xp_grav:物理重力,-2000,3000,980,10
+--track@xp_wind:風力,-600,600,160,5
+--track@xp_stiff:剛性,1,100,82,1
+--track@xp_rest:反発係数,0,1,0.55,0.02
+--track@xp_floor:床面Y,-1000,1000,240,5
+--track@xp_count:個数分割,4,48,16,1
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
+
+local math_abs, math_cos, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt, math_tan = math.abs, math.cos, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt, math.tan
+local TWO_PI = 2.0 * math_pi
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local kind = math_floor(safe_clamp(phy_kind, 0, 7, 0))
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = safe_clamp(obj.framerate, 1, 1000, 60)
+local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local r1, g1, b1 = G.hex_to_rgb(math_floor(safe_clamp(col1, 0, 16777215, 0x38bdf8)))
+local r2, g2, b2 = G.hex_to_rgb(math_floor(safe_clamp(col2, 0, 16777215, 0xf472b6)))
+local sd = math_floor(safe_clamp(sim_seed, 1, 99999, 2026))
+local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+
+if kind <= 3 then
+    local mat_id = kind
+    local gres = math_floor(safe_clamp(mpm_res, 32, 192, 96))
+    local max_p = math_floor(safe_clamp(mpm_count, 500, 32000, 6000))
+    local gy_val = safe_clamp(mpm_grav, -30.0, 30.0, 9.8)
+    local young_val = safe_clamp(mpm_young, 100.0, 200000.0, 14000.0)
+    local fric_val = safe_clamp(mpm_fric, 10.0, 65.0, 35.0)
+    local draw_r = safe_clamp(mpm_rad, 1.0, 12.0, 3.0)
+    local nat = G.core()
+    if G.mpm and G.mpm.available() then
+        _G._AU2_MPM = _G._AU2_MPM or {}
+        local sig = tostring(mat_id) .. "_" .. tostring(gres) .. "_" .. tostring(max_p) .. "_" .. tostring(math_floor(young_val)) .. "_" .. tostring(sd)
+        local ent = _G._AU2_MPM[inst_key]
+        local valid = (type(ent) == "table" and ent.h ~= nil) and (not nat or type(nat.is_valid) ~= "function" or nat.is_valid(ent.h))
+        if not valid or ent.sig ~= sig or frame == 0 then
+            if type(ent) == "table" and ent.h and nat and type(nat.destroy) == "function" then pcall(nat.destroy, ent.h) end
+            local mh = G.mpm.create(gres, max_p)
+            if mh then
+                local sp = math_max(0.004, math_min(0.02, 0.35 / math_sqrt(max_p)))
+                if mat_id == 0 then
+                    G.mpm.add_rect(mh, 0.12, 0.15, 0.42, 0.65, 0, r1, g1, b1,  0.35, 0.0, sp)
+                    G.mpm.add_rect(mh, 0.58, 0.25, 0.86, 0.68, 0, r2, g2, b2, -0.35, 0.0, sp)
+                elseif mat_id == 1 then
+                    G.mpm.add_rect(mh, 0.18, 0.25, 0.42, 0.55, 1, r1, g1, b1,  1.2, -0.2, sp)
+                    G.mpm.add_rect(mh, 0.58, 0.25, 0.82, 0.55, 1, r2, g2, b2, -1.2, -0.2, sp)
+                elseif mat_id == 2 then
+                    G.mpm.add_rect(mh, 0.16, 0.30, 0.38, 0.56, 2, r1, g1, b1,  2.2, 0.0, sp)
+                    G.mpm.add_rect(mh, 0.62, 0.30, 0.84, 0.56, 2, r2, g2, b2, -2.2, 0.0, sp)
+                else
+                    G.mpm.add_rect(mh, 0.26, 0.12, 0.50, 0.46, 3, r1, g1, b1, 0.0, 0.2, sp)
+                    G.mpm.add_rect(mh, 0.50, 0.12, 0.74, 0.46, 3, r2, g2, b2, 0.0, 0.2, sp)
+                end
+                local gc = (nat and type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, mh)) or nil
+                ent = { h = mh, gc = gc, sig = sig }
+                _G._AU2_MPM[inst_key] = ent
+            end
+        end
+        if ent and ent.h then
+            G.mpm.step(ent.h, frame, 10, 0.0, gy_val, young_val, 0.22, 0.025, 0.0075, fric_val)
+            obj.setoption("drawtarget", "tempbuffer", w, h)
+            obj.clearbuffer("tempbuffer", w, h, 0x000000)
+            local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+            if pdata then G.mpm.render(ent.h, pdata, pw, ph, draw_r); obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba") end
+            obj.copybuffer("object", "tempbuffer")
+            obj.setoption("drawtarget", "framebuffer")
+            return
+        end
+    end
+
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local n_fb, verts, floor_y, g_px, tan_f = math_min(max_p, 900), {}, h * 0.42, gy_val * 48.0, math_tan(fric_val * math_pi / 180.0)
+    for i = 1, n_fb do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 19, 41, 73, 97)
+        local side = (i <= n_fb * 0.5) and -1.0 or 1.0
+        local x0, y0 = side * w * (0.12 + 0.16 * u0), -h * (0.05 + 0.25 * u1)
+        local px, py
+        if mat_id == 0 then
+            local fy = y0 + 0.5 * g_px * t * t
+            if fy > floor_y then
+                local over = fy - floor_y
+                px, py = x0 - side * over * (0.85 + 0.4 * u2), floor_y - math_abs(math_sin(over * 0.025 + u3 * TWO_PI)) * (14.0 + 18.0 * u2)
+            else px, py = x0 - side * 40.0 * t, fy end
+        elseif mat_id == 1 then
+            local omega = 5.5 + math_sqrt(young_val) * 0.03
+            local env = math_exp(-0.55 * t)
+            px = x0 * (1.0 + 0.22 * math_sin(omega * 2.0 * t) * env) - side * math_min(t * 75.0, w * 0.1)
+            py = floor_y - (floor_y - y0) * (0.35 + 0.65 * math_abs(math_cos(omega * t)) * env)
+        elseif mat_id == 2 then
+            local hit, post = math_min(t, 0.55), math_max(0.0, t - 0.55)
+            px = x0 * (1.0 - hit * 0.8) + (u2 - 0.5) * 140.0 * post
+            py = math_min(floor_y, y0 + 0.5 * g_px * post * post + (u3 - 0.5) * 90.0 * post)
+        else
+            local fy = y0 + 0.5 * g_px * t * t
+            if fy > floor_y then
+                local spread = (u0 - 0.5) * w * 0.45 * math_min(t * 0.9, 1.0)
+                px, py = spread, floor_y - math_max(0.0, (w * 0.28 - math_abs(spread)) * tan_f * 0.42) * u1
+            else px, py = x0 * 0.45, fy end
+        end
+        px, py = G.clamp(px, -w * 0.48, w * 0.48), G.clamp(py, -h * 0.48, h * 0.48)
+        local cr, cg, cb = G.lerp_oklab(r1, g1, b1, r2, g2, b2, (side < 0) and (u3 * 0.35) or (0.65 + u3 * 0.35))
+        local r = draw_r * (0.75 + 0.5 * u2)
+        verts[#verts+1] = { px-r, py-r, 0, cr, cg, cb, 0.92 }; verts[#verts+1] = { px+r, py-r, 0, cr, cg, cb, 0.92 }; verts[#verts+1] = { px+r, py+r, 0, cr, cg, cb, 0.92 }
+        verts[#verts+1] = { px-r, py-r, 0, cr, cg, cb, 0.92 }; verts[#verts+1] = { px+r, py+r, 0, cr, cg, cb, 0.92 }; verts[#verts+1] = { px-r, py+r, 0, cr, cg, cb, 0.92 }
+    end
+    if #verts >= 3 then obj.drawpoly(verts, 3) end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    return
+end
+
+local xp_submode = kind - 4
+local grav = safe_clamp(xp_grav, -2000, 3000, 980)
+local wind = safe_clamp(xp_wind, -600, 600, 160)
+local stiff = safe_clamp(xp_stiff, 1, 100, 82)
+local rest = safe_clamp(xp_rest, 0, 1, 0.55)
+local flr = safe_clamp(xp_floor, -1000, 1000, 240)
+local cnt = math_floor(safe_clamp(xp_count, 4, 48, 16))
+local comp = (1.0 - G.clamp(stiff * 0.01, 0.01, 1.0)) * 0.008
+local nat = G.native()
+local verts = {}
+
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+
+if xp_submode == 0 then
+    local world = nil
+    if nat and type(nat.xpbd_create) == "function" and type(nat.xpbd_add_rigid) == "function" then
+        _G._AU2_XPBD_RB = _G._AU2_XPBD_RB or {}
+        local sig = "rb_" .. tostring(cnt) .. "_" .. tostring(sd) .. "_" .. tostring(math_floor(flr)) .. "_" .. tostring(math_floor(grav)) .. "_" .. tostring(math_floor(wind))
+        local ent = _G._AU2_XPBD_RB[inst_key]
+        local valid = (type(ent) == "table" and ent.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(ent.h))
+        if not valid or ent.sig ~= sig or frame == 0 then
+            if type(ent) == "table" and ent.h and type(nat.destroy) == "function" then pcall(nat.destroy, ent.h) end
+            local wh, radii = nat.xpbd_create(wind * 0.25, grav, 0.0, flr, true), {}
+            for i = 1, cnt do
+                local u0, u1, u2, u3 = G.philox4x32(i, sd, 3, 7, 19, 43)
+                local rad = 16.0 + u2 * 26.0; radii[i] = rad
+                nat.xpbd_add_rigid(wh, (u0-0.5)*w*0.65, -h*0.42+u1*h*0.35, 0, (u3-0.5)*140, (u1-0.5)*40, 0, rad*rad*0.01, rad, rest)
+            end
+            local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, wh)) or nil
+            ent = { h = wh, gc = gc, sig = sig, radii = radii }
+            _G._AU2_XPBD_RB[inst_key] = ent
+        end
+        nat.xpbd_step_frame(ent.h, frame, fps, 6); world = ent
+    end
+    for i = 1, cnt do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 3, 7, 19, 43)
+        local px, py, pz, ang, rad = 0.0, 0.0, 0.0, 0.0, 16.0 + u2 * 26.0
+        if world then
+            local rb = nat.xpbd_get_rigid(world.h, i - 1)
+            if type(rb) == "table" and #rb >= 10 then px, py, pz, ang, rad = rb[1], rb[2], rb[3], 2*math.atan2(rb[9], rb[10]), world.radii[i] or rad end
+        else
+            px = (u0-0.5)*w*0.65 + (u3-0.5)*110*t + 0.5*wind*0.25*t*t
+            py = -h*0.42 + u1*h*0.35 + 0.5*grav*t*t
+            if py + rad > flr then local over = (py+rad)-flr; py = flr - rad - math_abs(math_sin(over*0.04))*over*rest*0.5 end
+            ang = (u3-0.5)*4*t
+        end
+        local cr, cg, cb = G.lerp_oklab(r1, g1, b1, r2, g2, b2, u0)
+        for s = 0, 11 do
+            local a0, a1 = ang + (s/12)*TWO_PI, ang + ((s+1)/12)*TWO_PI
+            local sh = 0.65 + 0.35*math_cos(a0 + 0.7)
+            verts[#verts+1] = { px, py, pz, cr*1.15, cg*1.15, cb*1.15, 0.96 }
+            verts[#verts+1] = { px+math_cos(a0)*rad, py+math_sin(a0)*rad, pz, cr*sh, cg*sh, cb*sh, 0.96 }
+            verts[#verts+1] = { px+math_cos(a1)*rad, py+math_sin(a1)*rad, pz, cr*sh, cg*sh, cb*sh, 0.96 }
+        end
+    end
+elseif xp_submode == 1 or xp_submode == 2 then
+    local nx, ny, cw, ch = math_max(4, math_min(24, cnt)), math_max(4, math_min(20, math_floor(cnt*0.75))), w*0.55, h*0.5
+    local cloth_pos = nil
+    if nat and type(nat.xpbd_create) == "function" then
+        _G._AU2_XPBD_MESH = _G._AU2_XPBD_MESH or {}
+        local sig = "m" .. tostring(xp_submode) .. "_" .. tostring(nx) .. "_" .. tostring(ny) .. "_" .. tostring(math_floor(stiff)) .. "_" .. tostring(math_floor(flr))
+        local ent = _G._AU2_XPBD_MESH[inst_key]
+        local valid = (type(ent) == "table" and ent.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(ent.h))
+        if not valid or ent.sig ~= sig or frame == 0 then
+            if type(ent) == "table" and ent.h and type(nat.destroy) == "function" then pcall(nat.destroy, ent.h) end
+            local wh = nat.xpbd_create(wind*0.4, grav*0.55, wind*0.25, flr, true)
+            if xp_submode == 1 and type(nat.xpbd_add_cloth) == "function" then
+                nat.xpbd_add_cloth(wh, nx, ny, cw, ch, comp, comp*3.0)
+            elseif type(nat.xpbd_add_softbody) == "function" then
+                local v2, tris, dx, dy = {}, {}, cw/(nx-1), ch/(ny-1)
+                for iy = 0, ny-1 do for ix = 0, nx-1 do v2[#v2+1] = ix*dx-cw*0.5; v2[#v2+1] = iy*dy-ch*0.65 end end
+                for iy = 0, ny-2 do for ix = 0, nx-2 do
+                    local a = iy*nx+ix; tris[#tris+1]=a; tris[#tris+1]=a+1; tris[#tris+1]=a+nx+1; tris[#tris+1]=a; tris[#tris+1]=a+nx+1; tris[#tris+1]=a+nx
+                end end
+                nat.xpbd_add_softbody(wh, v2, tris, math_max(comp, 1e-4))
+            end
+            local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, wh)) or nil
+            ent = { h = wh, gc = gc, sig = sig }
+            _G._AU2_XPBD_MESH[inst_key] = ent
+        end
+        nat.xpbd_step_frame(ent.h, frame, fps, 6)
+        cloth_pos = nat.xpbd_get_cloth_verts(ent.h)
+    end
+    local function get_pt(ix, iy)
+        local u, v = ix/(nx-1), iy/(ny-1)
+        if cloth_pos and #cloth_pos >= (iy*nx + ix + 1)*3 then
+            local b = (iy*nx + ix)*3
+            return cloth_pos[b+1], cloth_pos[b+2] - ((xp_submode == 1) and (ch*0.5) or 0.0), cloth_pos[b+3], u, v
+        end
+        local nval = G.simplex2s_2d(u*2.8 - t*2.0, v*2.8, sd)
+        local pin = (xp_submode == 1) and v or 1.0
+        local sag = (xp_submode == 2) and (math_sin(t*5.0 + u*3.14)*24.0) or (pin*pin*wind*0.08)
+        return (u-0.5)*cw + sag*0.25, (v-0.5)*ch + sag, nval*wind*0.3*pin, u, v
+    end
+    for iy = 0, ny-2 do for ix = 0, nx-2 do
+        local ax,ay,az,au,av = get_pt(ix,iy); local bx,by,bz = get_pt(ix+1,iy); local cx,cy,cz = get_pt(ix,iy+1); local dx,dy,dz = get_pt(ix+1,iy+1)
+        local cr, cg, cb = G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5*(au+av))
+        local nxv, nyv, nzv = (by-ay)*(dz-az)-(bz-az)*(dy-ay), (bz-az)*(dx-ax)-(bx-ax)*(dz-az), (bx-ax)*(dy-ay)-(by-ay)*(dx-ax)
+        local nl = math_sqrt(nxv*nxv + nyv*nyv + nzv*nzv)
+        local sh = (nl > 1e-4) and (0.45 + 0.55*math_abs((nxv*0.3-nyv*0.4+nzv*0.86)/nl)) or 0.8
+        local sr, sg, sb = cr*sh, cg*sh, cb*sh
+        verts[#verts+1]={ax,ay,az,sr,sg,sb,0.95}; verts[#verts+1]={bx,by,bz,sr,sg,sb,0.95}; verts[#verts+1]={dx,dy,dz,sr,sg,sb,0.95}
+        verts[#verts+1]={ax,ay,az,sr,sg,sb,0.95}; verts[#verts+1]={dx,dy,dz,sr,sg,sb,0.95}; verts[#verts+1]={cx,cy,cz,sr,sg,sb,0.95}
+    end end
+else
+    local bw, bh = w*0.52, h*0.52
+    local h_w, h_h, sites, rng = bw*0.5, bh*0.5, {}, G.pcg32_new(sd, 7)
+    for i = 1, cnt do sites[i] = { (G.pcg32_float(rng)-0.5)*bw, (G.pcg32_float(rng)-0.5)*bh } end
+    local function clip_poly(poly, mx, my, nx, ny)
+        local out, n = {}, #poly
+        if n < 3 then return out end
+        local prev = poly[n]; local prev_d = (prev[1]-mx)*nx + (prev[2]-my)*ny
+        for i = 1, n do
+            local cur = poly[i]; local cur_d = (cur[1]-mx)*nx + (cur[2]-my)*ny
+            if cur_d <= 0 then
+                if prev_d > 0 then local f = prev_d/math_max(prev_d-cur_d, 1e-9); out[#out+1] = { prev[1]+(cur[1]-prev[1])*f, prev[2]+(cur[2]-prev[2])*f } end
+                out[#out+1] = cur
+            elseif prev_d <= 0 then
+                local f = prev_d/math_max(prev_d-cur_d, 1e-9); out[#out+1] = { prev[1]+(cur[1]-prev[1])*f, prev[2]+(cur[2]-prev[2])*f }
+            end
+            prev, prev_d = cur, cur_d
+        end
+        return out
+    end
+    local world, nat_cnt = nil, 0
+    if nat and type(nat.xpbd_create) == "function" and type(nat.xpbd_fracture_voronoi) == "function" then
+        _G._AU2_XPBD_VF = _G._AU2_XPBD_VF or {}
+        local sig = "vf_" .. tostring(cnt) .. "_" .. tostring(sd) .. "_" .. tostring(math_floor(flr))
+        local ent = _G._AU2_XPBD_VF[inst_key]
+        local valid = (type(ent) == "table" and ent.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(ent.h))
+        if not valid or ent.sig ~= sig or frame == 0 then
+            if type(ent) == "table" and ent.h and type(nat.destroy) == "function" then pcall(nat.destroy, ent.h) end
+            local wh = nat.xpbd_create(wind*0.2, grav, 0, flr, true)
+            local scnt = nat.xpbd_fracture_voronoi(wh, bw, bh, cnt, 0, 0, 320, sd)
+            local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, wh)) or nil
+            ent = { h = wh, gc = gc, sig = sig, count = scnt }
+            _G._AU2_XPBD_VF[inst_key] = ent
+        end
+        nat.xpbd_step_frame(ent.h, frame, fps, 6); world, nat_cnt = ent.h, ent.count or 0
+    end
+    local shard_idx = 0
+    for i = 1, cnt do
+        local poly = { { -h_w,-h_h }, { h_w,-h_h }, { h_w,h_h }, { -h_w,h_h } }
+        for j = 1, cnt do
+            if i ~= j then
+                poly = clip_poly(poly, 0.5*(sites[i][1]+sites[j][1]), 0.5*(sites[i][2]+sites[j][2]), sites[j][1]-sites[i][1], sites[j][2]-sites[i][2])
+                if #poly < 3 then break end
+            end
+        end
+        if #poly >= 3 then
+            shard_idx = shard_idx + 1
+            local cx, cy = 0.0, 0.0
+            for k = 1, #poly do cx = cx + poly[k][1]; cy = cy + poly[k][2] end
+            cx, cy = cx/#poly, cy/#poly
+            local px, py, pz, q = cx, cy, 0.0, G.quat(1, 0, 0, 0)
+            if world and shard_idx <= nat_cnt then
+                local rb = nat.xpbd_get_rigid(world, shard_idx - 1)
+                if type(rb) == "table" and #rb >= 10 then px, py, pz, q = rb[1], rb[2], rb[3], G.quat(rb[10], rb[7], rb[8], rb[9]):normalize() end
+            else
+                local dist = math_sqrt(cx*cx + cy*cy + 36.0)
+                local imp = 320.0 / (1.0 + dist*0.008)
+                px = cx + (cx/dist)*imp*t
+                py = cy + ((cy/dist)*imp - imp*0.2)*t + 0.5*grav*t*t
+                if py > flr then py = flr - math_abs(py-flr)*rest*0.4 end
+                q = G.Quat.from_axis_angle(0.15, 0.25, 1.0, ((cx >= 0) and 1 or -1)*imp*0.01*t)
+            end
+            local cr, cg, cb = G.lerp_oklab(r1, g1, b1, r2, g2, b2, (i-1)/math_max(cnt-1, 1))
+            local p0x, p0y, p0z = q:rotate_vec(poly[1][1]-cx, poly[1][2]-cy, 0.0)
+            p0x, p0y, p0z = p0x+px, p0y+py, p0z+pz
+            for k = 2, #poly - 1 do
+                local p1x, p1y, p1z = q:rotate_vec(poly[k][1]-cx, poly[k][2]-cy, 0.0)
+                local p2x, p2y, p2z = q:rotate_vec(poly[k+1][1]-cx, poly[k+1][2]-cy, 0.0)
+                verts[#verts+1] = { p0x, p0y, p0z, cr, cg, cb, 0.96 }
+                verts[#verts+1] = { p1x+px, p1y+py, p1z+pz, cr*0.85, cg*0.85, cb*0.85, 0.96 }
+                verts[#verts+1] = { p2x+px, p2y+py, p2z+pz, cr*0.85, cg*0.85, cb*0.85, 0.96 }
+            end
+        end
+    end
+end
+if #verts >= 3 then obj.drawpoly(verts, 3) end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")

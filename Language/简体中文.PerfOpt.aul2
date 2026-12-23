@@ -1,0 +1,200 @@
+; PerfOpt Performance Suite — Simplified Chinese Localization & Tooltips
+; UTF-8 without BOM, LF
+[Language]
+Information=性能优化与分析工具 简体中文语言包 v1.0 (PerfOpt.aux2 + 6 款 GPU 高速滤镜 + 性能监控面板 + ProfilerHUD)
+SubLanguage=English,Default
+
+[PerfOpt.aux2]
+PerfOpt.aux2=性能优化核心扩展
+PerfOpt Performance Suite=性能优化套件
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt 零钩子官方 SDK 性能加速器、GPU 高速滤镜套件与实时性能分析枢纽 v1.0.0
+PerfOpt Audit Timeline=时间轴性能检查
+PerfOpt Performance Monitor=实时性能监控面板
+PerfOpt Fast Blur=高速模糊
+PerfOpt Fast Glow=高速辉光
+PerfOpt Fast Outline & Shadow=高速描边与投影
+PerfOpt Fast Resize & Anime4K=高速缩放与锐化
+PerfOpt Fast Oklab Chroma Key=高速色度抠像
+PerfOpt Fast Noise & Grain=高速噪波与颗粒
+
+[PerfOpt Performance Monitor]
+PerfOpt Performance Monitor=实时性能监控面板
+Audit Timeline=审计时间轴瓶颈
+Purge VRAM Pool=清理显存缓存池
+Reset Stats=重置统计数据
+
+[PerfOpt Fast Blur]
+PerfOpt Fast Blur=高速模糊
+Radius=模糊半径
+Aspect=纵横比
+Quality=质量模式
+Auto (LDS Gauss / Kawase)=自动 (LDS 高斯 / Kawase 金字塔)
+Exact LDS Gaussian=精确 LDS 共享显存高斯
+Dual-Kawase Ultra=双滤波 Kawase 极速金字塔
+Keep Alpha=保留原始 Alpha 通道
+
+[Tips.PerfOpt Fast Blur]
+effect.name=PerfOpt.aux2 零拷贝预编译 DXBC 计算着色器高速模糊滤镜。\n基于 16x16 组共享内存可分离线性光高斯与 Dual-Kawase 多级金字塔，在超大模糊半径下依然保持极高实时帧率。
+Radius=模糊扩散半径 (像素，0～500)。自动模式下小半径采用精确 LDS 高斯，大半径无缝切换为 Dual-Kawase 金字塔。
+Aspect=水平与垂直模糊方向纵横比 (-1 偏重垂直，0 等向圆形，+1 偏重水平)。
+Quality=选择计算路径：自动智能切换、精确 LDS 共享显存高斯，或超高速 Dual-Kawase 金字塔。
+Keep Alpha=开启后仅对 RGB 颜色执行模糊，同时严格保持原始 Alpha 透明轮廓不被羽化扩散。
+
+[PerfOpt Fast Glow]
+PerfOpt Fast Glow=高速辉光
+Threshold=高光阈值
+Soft Knee=柔膝过渡
+Intensity=辉光强度
+Radius=扩散半径
+Blend Mode=混合模式
+Linear HDR Additive=线性 HDR 加法叠加
+Soft Screen=柔和滤色 (Screen)
+Glow Only=仅输出辉光层
+Tint=辉光染色
+Anamorphic=变形宽银幕拉伸
+
+[Tips.PerfOpt Fast Glow]
+effect.name=PerfOpt.aux2 零拷贝 HDR 高速辉光滤镜。\n内置 Karis 防闪烁萤火虫抑制、软拐点提取与多级 HDR 金字塔辉光，兼顾电影级质感与实时性能。
+Threshold=触发辉光提取的线性亮度阈值，高于该值的高光区域才产生泛光。
+Soft Knee=亮度阈值附近的平滑过渡拐点宽度，避免高光边缘出现生硬断层。
+Intensity=叠加到原画面的 HDR 辉光亮度倍率。
+Radius=辉光金字塔向四周扩散的空间半径 (像素)。
+Blend Mode=选择辉光与原画面的合成方式：线性 HDR 加法、柔和滤色，或仅输出辉光分量。
+Tint=乘算到辉光光晕上的染色色调。
+Anamorphic=变形宽银幕光晕方向拉伸 (-1 纵向拉丝，0 圆形均匀，+1 横向宽银幕拉丝)。
+
+[PerfOpt Fast Outline & Shadow]
+PerfOpt Fast Outline & Shadow=高速描边与投影
+Outline Width=描边宽度
+Outline Color=描边颜色
+Outline Alpha=描边不透明度
+Shadow Offset X=投影偏移 X
+Shadow Offset Y=投影偏移 Y
+Shadow Blur=投影羽化模糊
+Shadow Color=投影颜色
+Shadow Alpha=投影不透明度
+Alpha Threshold=轮廓 Alpha 阈值
+
+[Tips.PerfOpt Fast Outline & Shadow]
+effect.name=PerfOpt.aux2 基于 JFA+1 跳洪精确欧氏距离场的 O(log N) 高速抗锯齿描边与柔和投影滤镜。\n即使设置数百像素超宽描边也能保持平滑圆润无锯齿且开销恒定。
+Outline Width=沿图层轮廓向外扩展的精确欧氏距离描边宽度 (像素，最高 500px)。
+Outline Color=描边填充颜色。
+Outline Alpha=描边层的不透明度 (0～1)。
+Shadow Offset X=投影相对主体的水平像素偏移 X。
+Shadow Offset Y=投影相对主体的垂直像素偏移 Y。
+Shadow Blur=基于距离场解析生成的投影边缘羽化柔和宽度 (像素)。
+Shadow Color=投影颜色。
+Shadow Alpha=投影不透明度 (0～1)。
+Alpha Threshold=用于生成距离场种子边界的源图像 Alpha 判定阈值 (0.01～0.99)。
+
+[PerfOpt Fast Resize & Anime4K]
+PerfOpt Fast Resize & Anime4K=高速缩放与锐化
+Scale=缩放倍率
+Filter Mode=重采样模式
+Lanczos-3 (Anti-Ring)=Lanczos-3 (抑制振铃)
+Catmull-Rom=Catmull-Rom 双三次
+Bilinear + Anime4K=双线性 + Anime4K 增强
+Anime4K Strength=Anime4K 锐化强度
+Line Thin=动漫线稿收细
+Anti-Ring=振铃伪影抑制
+
+[Tips.PerfOpt Fast Resize & Anime4K]
+effect.name=PerfOpt.aux2 高速 GPU 重采样与 Anime4K-v4 Restore-S 自适应线条锐化滤镜。\n集成抗振铃 Lanczos-3 / Catmull-Rom 缩放与动漫线稿清晰度恢复。
+Scale=图像内容缩放倍率 (0.1～4.0)。设为 1.0 可作为纯原分辨率 Anime4K 清晰度修复滤镜使用。
+Filter Mode=选择重采样核心：抗振铃 Lanczos-3、平滑 Catmull-Rom 或轻量双线性叠加 Anime4K。
+Anime4K Strength=Anime4K-v4 梯度感知锐化与模糊边缘恢复强度 (0 为仅重采样)。
+Line Thin=收细因低分辨率或有损压缩导致的粗重发虚黑线。
+Anti-Ring=局部极值钳位抗振铃强度，消除锐化后边缘产生的亮暗白边伪影。
+
+[PerfOpt Fast Oklab Chroma Key]
+PerfOpt Fast Oklab Chroma Key=高速色度抠像
+Key Color=抠像背景色
+Tolerance=色差容限
+Softness=边缘柔和度
+Despill=保明度溢色抑制
+Edge Feather=边缘羽化
+Choke=轮廓收缩 / 扩张
+View Matte=预览黑白遮罩
+
+[Tips.PerfOpt Fast Oklab Chroma Key]
+effect.name=PerfOpt.aux2 感知均匀 Oklab 色彩空间高速色度键抠像滤镜。\n在 Oklab 感知色度平面精确分离绿幕/蓝幕，并内置保持原始明度的边缘溢色消除 (Despill)。
+Key Color=需要抠除的纯色幕布目标颜色 (默认纯绿 #00FF00)。
+Tolerance=Oklab 色度空间中的背景色容差半径，增大可清除光线不均的幕布残留。
+Softness=前景与背景之间的半透明过渡带宽度，保留发丝与运动模糊细节。
+Despill=消除前景边缘沾染的绿/蓝幕反光溢色，同时严格维持原始 Oklab 明度不发灰。
+Edge Feather=对抠像 Alpha 遮罩边缘进行平滑羽化的像素半径。
+Choke=收缩 (正值) 或扩张 (负值) 抠像遮罩边界，快速清除边缘杂色细边。
+View Matte=切换为灰度 Alpha 遮罩预览视图，便于精细检查背景残留噪点与半透明区域。
+
+[PerfOpt Fast Noise & Grain]
+PerfOpt Fast Noise & Grain=高速噪波与颗粒
+Mode=噪波模式
+HDR Film Grain (PCG+IGN)=HDR 摄影胶片颗粒 (PCG+IGN)
+OpenSimplex2S fBm Overlay=OpenSimplex2S 分形叠加
+OpenSimplex2S fBm Replace=OpenSimplex2S 分形替换生成
+Worley Cellular=Worley 细胞晶格噪波
+Strength=强度
+Scale=空间尺度
+Octaves=分形倍频层数
+Speed=动画演化速率
+Chroma=色彩颗粒占比
+Seed=随机种子
+
+[Tips.PerfOpt Fast Noise & Grain]
+effect.name=PerfOpt.aux2 零拷贝高速程序化噪波与摄影级 HDR 胶片颗粒滤镜。\n支持 PCG+IGN 蓝噪波胶片颗粒、OpenSimplex2S 多倍频分形与 Worley 细胞纹理。
+Mode=选择生成模式：摄影级 HDR 胶片颗粒、OpenSimplex2S 分形叠加、分形纯纹理替换或 Worley 细胞图案。
+Strength=胶片颗粒振幅或程序化噪波的混合强度。
+Scale=OpenSimplex2S 与 Worley 噪波的空间特征尺度 (像素)。
+Octaves=分形噪波叠加的倍频层数 (1～6)，层数越多细节越细腻丰富。
+Speed=噪波随帧演化的时间速度 (0 为静止固定纹理)。
+Chroma=胶片颗粒的彩色色度噪点比例 (0 为纯黑白亮度颗粒，1 为全彩色颗粒)。
+Seed=确定性随机种子，相同种子在任意时间轴位置输出完全一致。
+
+[PerfOpt_ProfilerHUD]
+PerfOpt_ProfilerHUD=PerfOpt 实时性能分析 HUD 与基准测试
+表示モード=显示模式
+リアルタイム性能HUD=实时性能遥测 HUD
+LuaJIT Trace/NYI監査オーバーレイ=LuaJIT 追踪 / NYI 审计浮层
+GPU高速ブラー/グロー/輪郭ベンチマーク切替=GPU 高速模糊 / 辉光 / 描边基准对比
+HUDスケール(%)=HUD 缩放 (%)
+背景不透明度(%)=背景不透明度 (%)
+表示位置X=显示位置 X
+表示位置Y=显示位置 Y
+出力時は自動非表示=导出渲染时自动隐藏
+LuaJIT Trace/NYI監査を有効化=启用 LuaJIT 追踪 / NYI 审计
+getpixeldata/putpixel回帰検出=检测 getpixeldata/putpixel 显存回读
+GPU高速ベンチマーク設定=GPU 高速基准测试设置
+ベンチマーク処理=基准测试算子
+高速ガウシアンブラー (Blur)=高速高斯模糊 (Blur)
+高速HDRグロー (Glow)=高速 HDR 辉光 (Glow)
+高速輪郭・影 (Outline)=高速描边与投影 (Outline)
+処理半径(px)=处理半径 (px)
+強度=效果强度
+グロー/輪郭色=辉光 / 描边颜色
+PerfOptゼロコピーGPU経路を優先=优先使用 PerfOpt 零拷贝 GPU 路径
+HUDフォント=HUD 等宽字体
+
+[Tips.PerfOpt_ProfilerHUD]
+effect.name=PerfOpt 画面内实时性能分析 HUD、LuaJIT Trace/NYI 透视审计与零拷贝 GPU 基准测试滤镜。\n实时监测帧耗时 (EMA/P95/Max)、Lua GC 抖动、DXGI 显存占用与 CPU 像素回读瓶颈。
+表示モード=切换三种视图：实时性能遥测 HUD、LuaJIT Trace/NYI 编译器中断透视浮层，或原生 GPU 与 HLSL 基准对比模式。
+HUDスケール(%)=调整画面内性能监控面板与文字的缩放百分比 (40%～200%)。
+背景不透明度(%)=HUD 半透明暗色卡片背景的不透明度 (0% 为仅显示文字)。
+表示位置X=HUD 面板相对画布中心的水平偏移坐标 X (像素)。
+表示位置Y=HUD 面板相对画布中心的垂直偏移坐标 Y (像素)。
+出力時は自動非表示=开启后在视频导出渲染期间自动隐藏性能 HUD，避免误将监控界面写入成片。
+LuaJIT Trace/NYI監査を有効化=实时捕获 LuaJIT JIT 编译中断 (Abort) 与 C 函数拼接 (Stitch)，帮助定位拖慢脚本的热点代码行。
+getpixeldata/putpixel回帰検出=自动监测其他脚本是否调用了会引发 GPU-CPU 管线停滞的 getpixeldata/putpixeldata 回读操作。
+ベンチマーク処理=在基准模式中选择测试算子：高速高斯模糊、高速 HDR 辉光或高速描边投影。
+処理半径(px)=基准测试模式下模糊、辉光或描边的像素半径。
+強度=基准测试模式下辉光或描边的叠加强度。
+グロー/輪郭色=基准测试模式下辉光染色或描边的颜色。
+PerfOptゼロコピーGPU経路を優先=开启时调用 PerfOpt.aux2 原生计算着色器，关闭时切回内置 HLSL Ping-Pong 以直观对比帧耗时加速比。
+HUDフォント=用于绘制性能 HUD 遥测文本的字体 (推荐使用 Consolas 等宽字体以保证数值列对齐)。
+
+[Effect]
+PerfOpt=性能优化
+PerfOpt\プロファイラ・最適化=性能优化\性能分析与监控
+
+[Menu]
+PerfOpt Audit Timeline=时间轴性能检查
+PerfOpt Performance Monitor=实时性能监控面板

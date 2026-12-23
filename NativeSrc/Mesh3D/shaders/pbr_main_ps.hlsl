@@ -1,0 +1,398 @@
+// Mesh3D.aux2 - AAA Physically-Based Pixel Shader (ps_5_0)
+// Features:
+//  - 5 PBR Texture Maps: t0=Albedo, t1=Tangent Normal, t2=Metallic-Roughness-AO, t3=Emissive, t4=2048^2 Shadow Map
+//  - 16-Tap Vogel Disk PCF Shadowing with Temporal IGN rotation & normal-offset slope bias
+//  - Cook-Torrance Anisotropic GGX + Heitz Height-Correlated Smith Visibility
+//  - Turquin (2019) + Fdez-Aguera (2019) Multi-Scattering GGX Direct & IBL Energy Conservation
+//  - Burley (Disney) Diffuse + Dual-Lobe Clearcoat + Belcour-Barla (SIGGRAPH 2017) Thin-Film Iridescence
+//  - L2 Spherical Harmonics Studio IBL + Analytical Studio Softbox Specular IBL
+//  - Up to 4 Dynamic Directional / Point / Spot Lights
+//  - Troy Sobotka AgX / AgX Punchy / Khronos PBR Neutral (2024) / ACES Filmic / Linear HDR
+//  - Premultiplied Alpha HDR Output + Temporal IGN Dither + IEEE-754 Sanitizer + MRT Linear Depth
+
+#include "mesh3d_common.hlsli"
+#include "../../PublicSDK/aul2_frontier_common.hlsli"
+
+Texture2D<float4>        g_tex_albedo   : register(t0);
+Texture2D<float4>        g_tex_normal   : register(t1);
+Texture2D<float4>        g_tex_mr       : register(t2);
+Texture2D<float4>        g_tex_emissive : register(t3);
+Texture2D<float>         g_tex_shadow   : register(t4);
+
+SamplerState             g_samp_pbr     : register(s0);
+SamplerComparisonState   g_samp_shadow  : register(s1);
+
+float3 eval_sensitivity(float opd, float shift) {
+    float phase = S3D_TWO_PI * opd * 1.0e-9;
+    float3 val  = float3(5.4856e-13, 4.4201e-13, 5.2481e-13);
+    float3 pos  = float3(1.6810e+06, 1.7953e+06, 2.2084e+06);
+    float3 var  = float3(4.3278e+09, 9.3046e+09, 6.6121e+09);
+
+    float3 xyz = val * sqrt(S3D_TWO_PI * var) * cos(pos * phase + shift) * exp(-var * phase * phase);
+    xyz.x += 9.7470e-14 * sqrt(S3D_TWO_PI * 4.5282e+09) * cos(2.2399e+06 * phase + shift) * exp(-4.5282e+09 * phase * phase);
+    return xyz / 1.0685e-7;
+}
+
+float3 fresnel_iridescence_belcour_barla(float cos_theta1, float dinc_nm, float ior_film, float3 f0_base) {
+    float eta2 = clamp(ior_film, 1.05, 2.5);
+    float sin_t2_sq = (1.0 - cos_theta1 * cos_theta1) / (eta2 * eta2);
+    float cos_theta2 = sqrt(max(1.0 - sin_t2_sq, 0.001));
+
+    float opd = 2.0 * eta2 * dinc_nm * cos_theta2;
+
+    float r0_12 = (1.0 - eta2) / (1.0 + eta2);
+    float R12_0 = r0_12 * r0_12;
+    float R12   = R12_0 + (1.0 - R12_0) * pow(saturate(1.0 - cos_theta1), 5.0);
+    float T121  = max(1.0 - R12, 0.0);
+
+    float3 R23 = au2_fresnel_schlick(cos_theta2, f0_base);
+
+    float phi21 = S3D_PI;
+    float3 r123 = clamp(sqrt(max(R12 * R23, 0.0)), 0.0, 0.999);
+    float3 r123_sq = r123 * r123;
+
+    float3 I = R12 + (T121 * T121 * R23) / max(1.0 - r123_sq, 1e-4);
+    float3 Cm = (T121 * T121) * R23 / max(1.0 - r123_sq, 1e-4);
+
+    static const float3x3 kXyzToLinearSrgb = float3x3(
+         3.2404542, -1.5371385, -0.4985314,
+        -0.9692660,  1.8760108,  0.0415560,
+         0.0556434, -0.2040259,  1.0572252
+    );
+
+    float3 s1 = eval_sensitivity(opd, phi21);
+    float3 s2 = eval_sensitivity(2.0 * opd, 2.0 * phi21);
+
+    float3 rgb1 = mul(kXyzToLinearSrgb, s1);
+    float3 rgb2 = mul(kXyzToLinearSrgb, s2);
+
+    I += 2.0 * Cm * (r123 * rgb1 + r123_sq * rgb2);
+    return saturate(I);
+}
+
+float D_GGX_Aniso(float NdotH, float TdotH, float BdotH, float at, float ab) {
+    float3 v = float3(ab * TdotH, at * BdotH, at * ab * NdotH);
+    float v2 = dot(v, v);
+    float w2 = (at * ab) / max(v2, 1e-7);
+    return at * ab * w2 * w2 * S3D_INV_PI;
+}
+
+float V_SmithGGXCorrelated_Aniso(float at, float ab, float TdotV, float BdotV, float TdotL, float BdotL, float NdotV, float NdotL) {
+    float lambda_v = NdotL * length(float3(at * TdotV, ab * BdotV, NdotV));
+    float lambda_l = NdotV * length(float3(at * TdotL, ab * BdotL, NdotL));
+    return 0.5 / max(lambda_v + lambda_l, 1e-6);
+}
+
+float D_GGX_Iso(float NdotH, float a) {
+    float a2 = a * a;
+    float d = (NdotH * a2 - NdotH) * NdotH + 1.0;
+    return a2 / max(S3D_PI * d * d, 1e-7);
+}
+
+float V_Kelemen(float LdotH) {
+    return 0.25 / max(LdotH * LdotH, 1e-4);
+}
+
+float Fd_Burley(float NdotV, float NdotL, float LdotH, float roughness) {
+    float f90 = 0.5 + 2.0 * roughness * LdotH * LdotH;
+    float light_scatter = 1.0 + (f90 - 1.0) * pow(saturate(1.0 - NdotL), 5.0);
+    float view_scatter  = 1.0 + (f90 - 1.0) * pow(saturate(1.0 - NdotV), 5.0);
+    return light_scatter * view_scatter * S3D_INV_PI;
+}
+
+float3 eval_sh_l2(float3 n) {
+    float x = n.x;
+    float y = n.y;
+    float z = n.z;
+    float3 irrad =
+        g_sh_coeff[0].rgb * 0.282095 +
+        g_sh_coeff[1].rgb * (0.488603 * y) +
+        g_sh_coeff[2].rgb * (0.488603 * z) +
+        g_sh_coeff[3].rgb * (0.488603 * x) +
+        g_sh_coeff[4].rgb * (1.092548 * x * y) +
+        g_sh_coeff[5].rgb * (1.092548 * y * z) +
+        g_sh_coeff[6].rgb * (0.315392 * (3.0 * z * z - 1.0)) +
+        g_sh_coeff[7].rgb * (1.092548 * x * z) +
+        g_sh_coeff[8].rgb * (0.546274 * (x * x - y * y));
+    return max(irrad, 0.0);
+}
+
+float3 eval_studio_specular_env(float3 R, float roughness) {
+    float s = g_ibl_params.y;
+    float c = g_ibl_params.z;
+    float3 d = float3(R.x * c - R.z * s, R.y, R.x * s + R.z * c);
+
+    float up = saturate(d.y * 0.5 + 0.5);
+    float3 floor_col   = float3(0.06, 0.065, 0.08);
+    float3 horizon_col = float3(0.26, 0.29, 0.34);
+    float3 sky_col     = float3(0.16, 0.24, 0.38);
+    float3 env = lerp(floor_col, horizon_col, smoothstep(0.0, 0.48, up));
+    env = lerp(env, sky_col, smoothstep(0.48, 1.0, up));
+
+    float sharp = lerp(36.0, 2.0, roughness * roughness);
+    float3 sb1_dir = normalize(float3( 0.65, 0.62,  0.44));
+    float3 sb2_dir = normalize(float3(-0.72, 0.38, -0.58));
+    float3 sb3_dir = normalize(float3( 0.05, 0.96, -0.27));
+
+    float lobe1 = pow(saturate(dot(d, sb1_dir)), sharp);
+    float lobe2 = pow(saturate(dot(d, sb2_dir)), sharp * 0.75);
+    float lobe3 = pow(saturate(dot(d, sb3_dir)), sharp * 0.50);
+
+    float energy_scale = lerp(1.0, 0.35, roughness);
+    env += float3(1.65, 1.52, 1.38) * lobe1 * energy_scale;
+    env += float3(0.42, 0.78, 1.35) * lobe2 * energy_scale;
+    env += float3(0.85, 0.90, 1.05) * lobe3 * energy_scale;
+
+    return env;
+}
+
+float sample_shadow_vogel_pcf(float4 light_clip_pos, float NdotL, float2 screen_pos, uint frame_idx) {
+    if (g_shadow_params.x < 0.5 || g_obj_flags.z == 0u) {
+        return 1.0;
+    }
+    if (abs(light_clip_pos.w) < 1e-6) {
+        return 1.0;
+    }
+    float3 proj = light_clip_pos.xyz / light_clip_pos.w;
+    float2 uv   = float2(proj.x * 0.5 + 0.5, -proj.y * 0.5 + 0.5);
+
+    if (uv.x <= 0.001 || uv.x >= 0.999 || uv.y <= 0.001 || uv.y >= 0.999 || proj.z <= 0.0 || proj.z >= 1.0) {
+        return 1.0;
+    }
+
+    float slope_bias = g_shadow_params.y * (1.0 + 2.5 * (1.0 - saturate(NdotL)));
+    float cmp_depth  = saturate(proj.z - slope_bias);
+    float filter_rad = 2.25 * g_shadow_params.z;
+
+    float rot = au2_ign_temporal(screen_pos, frame_idx) * S3D_TWO_PI;
+    float golden_angle = 2.399963229728653;
+
+    float lit_sum = 0.0;
+    [unroll]
+    for (uint i = 0u; i < 16u; ++i) {
+        float r     = sqrt((float(i) + 0.5) / 16.0);
+        float theta = float(i) * golden_angle + rot;
+        float2 off  = float2(cos(theta), sin(theta)) * (r * filter_rad);
+        lit_sum += g_tex_shadow.SampleCmpLevelZero(g_samp_shadow, uv + off, cmp_depth);
+    }
+    return lit_sum * (1.0 / 16.0);
+}
+
+// ACES Filmic (Narkowicz fitted curve) -> display-referred sRGB
+float3 tonemap_aces(float3 x) {
+    x = max(x, 0.0) * 0.6;
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return au2f_linear_to_srgb(saturate((x * (a * x + b)) / max(x * (c * x + d) + e, 1e-6)));
+}
+
+float3 apply_tonemap(float3 hdr_rgb, uint mode) {
+    if (mode == 1u) return au2_tonemap_agx_srgb(hdr_rgb, false);
+    if (mode == 2u) return au2_tonemap_agx_srgb(hdr_rgb, true);
+    if (mode == 3u) return au2_tonemap_pbr_neutral_srgb(hdr_rgb);
+    if (mode == 4u) return tonemap_aces(hdr_rgb);
+    return max(hdr_rgb, 0.0);
+}
+
+PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
+    PixelOutMRT pout;
+
+    float4 albedo_sample = g_tex_albedo.Sample(g_samp_pbr, pin.uv);
+    float3 albedo_lin = (g_mat_flags.x != 0u) ? s3d_srgb_to_linear(albedo_sample.rgb) : float3(1.0, 1.0, 1.0);
+    float  alpha      = g_base_color.a * ((g_mat_flags.x != 0u) ? albedo_sample.a : 1.0) * pin.color.a;
+
+    if (g_emissive_alpha.w > 0.001 && alpha < g_emissive_alpha.w) {
+        discard;
+    }
+
+    float3 base_albedo = albedo_lin * g_base_color.rgb * s3d_srgb_to_linear(pin.color.rgb);
+
+    float4 mr_sample = g_tex_mr.Sample(g_samp_pbr, pin.uv);
+    float ao        = (g_mat_flags.z != 0u) ? saturate(mr_sample.r) : 1.0;
+    float roughness = clamp(g_pbr_factors.y * ((g_mat_flags.z != 0u) ? mr_sample.g : 1.0), 0.045, 1.0);
+    float metallic  = saturate(g_pbr_factors.x * ((g_mat_flags.z != 0u) ? mr_sample.b : 1.0));
+
+    float3 emissive_tex = (g_mat_flags.w != 0u) ? s3d_srgb_to_linear(g_tex_emissive.Sample(g_samp_pbr, pin.uv).rgb) : float3(1.0, 1.0, 1.0);
+    float3 emissive = g_emissive_alpha.rgb * emissive_tex;
+
+    float3 N_geom = normalize(pin.world_normal);
+    if (!is_front_face) {
+        N_geom = -N_geom;
+    }
+    float3 T = normalize(pin.world_tangent.xyz - N_geom * dot(pin.world_tangent.xyz, N_geom));
+    float3 B = cross(N_geom, T) * pin.world_tangent.w;
+
+    float3 N = N_geom;
+    if (g_mat_flags.y != 0u && g_pbr_factors.w > 1e-4) {
+        float3 n_ts = g_tex_normal.Sample(g_samp_pbr, pin.uv).xyz * 2.0 - 1.0;
+        n_ts.xy *= g_pbr_factors.w;
+        float nz_sq = max(1.0 - dot(n_ts.xy, n_ts.xy), 0.01);
+        n_ts.z = sqrt(nz_sq);
+        N = normalize(T * n_ts.x + B * n_ts.y + N_geom * n_ts.z);
+        // Re-orthogonalize T and B to perturbed normal for anisotropic GGX
+        T = normalize(T - N * dot(T, N));
+        B = cross(N, T) * pin.world_tangent.w;
+    }
+
+    float3 V = normalize(g_camera_pos.xyz - pin.world_pos);
+    float  NdotV = max(dot(N, V), 1e-4);
+    float  TdotV = dot(T, V);
+    float  BdotV = dot(B, V);
+
+    float a_iso = roughness * roughness;
+    float aniso = clamp(g_pbr_factors.z, -0.95, 0.95);
+    float at    = max(a_iso * (1.0 + aniso), 0.002);
+    float ab    = max(a_iso * (1.0 - aniso), 0.002);
+
+    float3 f0_dielectric = float3(0.04, 0.04, 0.04);
+    float3 f0            = lerp(f0_dielectric, base_albedo, metallic);
+    float3 diff_albedo   = base_albedo * (1.0 - metallic);
+
+    float clearcoat       = saturate(g_coat_irid.x);
+    float coat_rough      = clamp(g_coat_irid.y, 0.045, 1.0);
+    float coat_a          = coat_rough * coat_rough;
+    float irid_weight     = saturate(g_coat_irid.z);
+    float irid_thick_nm   = clamp(g_coat_irid.w, 100.0, 1200.0);
+    float irid_ior        = clamp(g_wire_color.w, 1.05, 2.5);
+
+    uint frame_idx = (uint)max(g_render_params.y, 0.0);
+
+    float2 dfg   = au2_env_brdf_approx(roughness, NdotV);
+    float  ess   = clamp(dfg.x + dfg.y, 0.05, 1.0);
+    float3 multi_scatter = 1.0 + f0 * (1.0 / ess - 1.0);
+
+    float3 Lo = float3(0.0, 0.0, 0.0);
+    uint light_n = min(g_light_count.x, S3D_MAX_LIGHTS);
+
+    for (uint li = 0u; li < light_n; ++li) {
+        S3DLight Lgt = g_lights[li];
+        uint ltype = (uint)(Lgt.pos_or_dir_type.w + 0.5);
+        if (ltype == 0u) {
+            continue;
+        }
+
+        float3 L = float3(0.0, 1.0, 0.0);
+        float  atten = 1.0;
+
+        if (ltype == 1u) {
+            L = normalize(Lgt.pos_or_dir_type.xyz);
+        } else {
+            float3 to_light = Lgt.pos_or_dir_type.xyz - pin.world_pos;
+            float  dist_sq  = max(dot(to_light, to_light), 1e-4);
+            float  dist     = sqrt(dist_sq);
+            L = to_light / dist;
+
+            float range = max(Lgt.color_range.w, 0.1);
+            float ratio = dist / range;
+            float r2    = ratio * ratio;
+            float win   = saturate(1.0 - r2 * r2);
+            atten = (win * win) / (dist_sq + 0.25);
+
+            if (ltype == 3u) {
+                float3 spot_fwd = normalize(Lgt.spot_dir_inner.xyz);
+                float  cos_ang  = dot(-L, spot_fwd);
+                float  cos_in   = Lgt.spot_dir_inner.w;
+                float  cos_out  = Lgt.spot_outer_flags.x;
+                float  cone     = saturate((cos_ang - cos_out) / max(cos_in - cos_out, 1e-4));
+                atten *= cone * cone;
+            }
+        }
+
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0) {
+            continue;
+        }
+
+        float shadow = 1.0;
+        if (Lgt.spot_outer_flags.y > 0.5) {
+            float4 shadow_coord = pin.light_pos;
+            if (g_shadow_params.w > 0.0) {
+                float3 offset_wp = pin.world_pos + N_geom * (g_shadow_params.w * (1.0 - saturate(dot(N_geom, L))));
+                shadow_coord = mul(g_light_view_proj, float4(offset_wp, 1.0));
+            }
+            shadow = sample_shadow_vogel_pcf(shadow_coord, NdotL, pin.clip_pos.xy, frame_idx);
+        }
+
+        float3 H     = normalize(V + L);
+        float  NdotH = max(dot(N, H), 0.0);
+        float  LdotH = max(dot(L, H), 0.0);
+        float  TdotH = dot(T, H);
+        float  BdotH = dot(B, H);
+        float  TdotL = dot(T, L);
+        float  BdotL = dot(B, L);
+
+        // Base Fresnel blended with Belcour-Barla Thin-Film Iridescence
+        float3 F_base = au2_fresnel_schlick(LdotH, f0);
+        if (irid_weight > 0.001) {
+            float3 F_irid = fresnel_iridescence_belcour_barla(LdotH, irid_thick_nm, irid_ior, f0);
+            F_base = lerp(F_base, F_irid, irid_weight);
+        }
+
+        // Anisotropic GGX + Heitz Height-Correlated Smith V + Turquin Multi-Scattering
+        float  D_spec = D_GGX_Aniso(NdotH, TdotH, BdotH, at, ab);
+        float  V_spec = V_SmithGGXCorrelated_Aniso(at, ab, TdotV, BdotV, TdotL, BdotL, NdotV, NdotL);
+        float3 Fr     = (D_spec * V_spec) * F_base * multi_scatter;
+
+        float  fd = Fd_Burley(NdotV, NdotL, LdotH, roughness);
+        float3 Fd = diff_albedo * fd * (1.0 - F_base);
+
+        float3 brdf = Fd + Fr;
+
+        if (clearcoat > 0.001) {
+            float  Dc = D_GGX_Iso(NdotH, coat_a);
+            float  Vc = V_Kelemen(LdotH);
+            float  Fc = au2_fresnel_schlick(LdotH, float3(0.04, 0.04, 0.04)).x * clearcoat;
+            brdf = brdf * (1.0 - Fc) + float3(Dc * Vc * Fc, Dc * Vc * Fc, Dc * Vc * Fc);
+        }
+
+        Lo += brdf * Lgt.color_range.rgb * (NdotL * atten * shadow);
+    }
+
+    float ibl_str = max(g_ibl_params.x, 0.0);
+    if (ibl_str > 1e-4) {
+        float3 f0_ibl = f0;
+        if (irid_weight > 0.001) {
+            float3 F_irid_v = fresnel_iridescence_belcour_barla(NdotV, irid_thick_nm, irid_ior, f0);
+            f0_ibl = lerp(f0, F_irid_v, irid_weight * (1.0 - 0.5 * roughness));
+        }
+
+        float3 irrad    = eval_sh_l2(N);
+        float3 R        = reflect(-V, N);
+        float3 env_spec = eval_studio_specular_env(R, roughness);
+
+        // Turquin (2019) + Fdez-Aguera (2019) Multi-Scattering GGX IBL energy conservation
+        float3 spec_ibl, diff_ibl, ibl_ms_unused;
+        au2_multiscatter_ibl(f0_ibl, diff_albedo, roughness, NdotV, env_spec, irrad,
+                             spec_ibl, diff_ibl, ibl_ms_unused);
+
+        float3 ibl_total = (diff_ibl + spec_ibl) * ao;
+
+        if (clearcoat > 0.001) {
+            float  NdotV_g  = max(dot(N_geom, V), 1e-4);
+            float2 coat_dfg = au2_env_brdf_approx(coat_rough, NdotV_g);
+            float  Fc_v     = saturate((0.04 * coat_dfg.x + coat_dfg.y) * clearcoat);
+            float3 env_coat = eval_studio_specular_env(reflect(-V, N_geom), coat_rough);
+            ibl_total = ibl_total * (1.0 - Fc_v) + env_coat * Fc_v * ao;
+        }
+
+        Lo += ibl_total * ibl_str;
+    }
+
+    Lo += emissive;
+
+    float3 hdr_rgb = Lo * max(g_camera_pos.w, 0.0);
+    uint tm_mode = (uint)(g_ibl_params.w + 0.5);
+    float3 final_rgb = apply_tonemap(hdr_rgb, tm_mode);
+    if (tm_mode != 0u) {
+        float dither = au2_tri_pdf(au2_ign_temporal(pin.clip_pos.xy, frame_idx)) * (1.0 / 255.0);
+        final_rgb = saturate(final_rgb + dither);
+    }
+
+    float4 premul = float4(final_rgb * alpha, alpha);
+    pout.color        = s3d_sanitize_hdr_color(premul);
+    pout.linear_depth = s3d_sanitize_depth(pin.view_depth_p.x);
+    return pout;
+}

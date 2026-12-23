@@ -1,0 +1,530 @@
+@解析補間
+--information:Aul2Box 解析補間 (41種Penner/向心Catmull-Rom/TCB/Euler螺旋クロソイド/Wangハッシュ離散・滑らか乱数)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5,0
+--param:種番号,12
+--param:係数A,0.25
+--param:係数B,0.10
+--param:係数C,0.25
+--param:戻り量,1.00
+--param:全区間/check,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_modf  = math.modf
+
+local function safe_num(v, def)
+    if B then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local function wang_hash01(k, seed, link_idx)
+    if B then
+        return B.rand01(math_floor(seed), math_floor(k), math_floor(link_idx))
+    end
+    local s = math.sin(k * 12.9898 + seed * 78.233 + link_idx * 37.719) * 43758.5453123
+    return s - math_floor(s)
+end
+
+local function get_control_points(index, num)
+    local x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3
+    if index > 0 or obj.getpoint("accelerate") then
+        x0, y0, z0 = obj.getpoint(index - 1, 0, 3)
+    else
+        x0, y0, z0 = obj.getpoint(0, 0, 3)
+        x1, y1, z1 = obj.getpoint(1, 0, 3)
+        x2, y2, z2 = obj.getpoint(2, 0, 3)
+        x0 = safe_num(x0, 0.0) + (safe_num(x0, 0.0) - safe_num(x1, 0.0) * 2.0 + safe_num(x2, 0.0)) * 0.5
+        y0 = safe_num(y0, 0.0) + (safe_num(y0, 0.0) - safe_num(y1, 0.0) * 2.0 + safe_num(y2, 0.0)) * 0.5
+        z0 = safe_num(z0, 0.0) + (safe_num(z0, 0.0) - safe_num(z1, 0.0) * 2.0 + safe_num(z2, 0.0)) * 0.5
+    end
+    if index < num - 2 or obj.getpoint("decelerate") then
+        x3, y3, z3 = obj.getpoint(index + 2, 0, 3)
+    else
+        x3, y3, z3 = obj.getpoint(num - 1, 0, 3)
+        x2, y2, z2 = obj.getpoint(num - 2, 0, 3)
+        x1, y1, z1 = obj.getpoint(num - 3, 0, 3)
+        x3 = safe_num(x3, 0.0) + (safe_num(x3, 0.0) - safe_num(x2, 0.0) * 2.0 + safe_num(x1, 0.0)) * 0.5
+        y3 = safe_num(y3, 0.0) + (safe_num(y3, 0.0) - safe_num(y2, 0.0) * 2.0 + safe_num(y1, 0.0)) * 0.5
+        z3 = safe_num(z3, 0.0) + (safe_num(z3, 0.0) - safe_num(z2, 0.0) * 2.0 + safe_num(z1, 0.0)) * 0.5
+    end
+    x1, y1, z1 = obj.getpoint(index, 0, 3)
+    x2, y2, z2 = obj.getpoint(index + 1, 0, 3)
+
+    local _, n_link = obj.getpoint("link")
+    n_link = safe_num(n_link, 1)
+    x0, x1, x2, x3 = safe_num(x0, 0.0), safe_num(x1, 0.0), safe_num(x2, 0.0), safe_num(x3, 0.0)
+    if n_link < 3 then
+        z0, z1, z2, z3 = 0.0, 0.0, 0.0, 0.0
+        if n_link < 2 then
+            y0, y1, y2, y3 = 0.0, 0.0, 0.0, 0.0
+        else
+            y0, y1, y2, y3 = safe_num(y0, 0.0), safe_num(y1, 0.0), safe_num(y2, 0.0), safe_num(y3, 0.0)
+        end
+    else
+        y0, y1, y2, y3 = safe_num(y0, 0.0), safe_num(y1, 0.0), safe_num(y2, 0.0), safe_num(y3, 0.0)
+        z0, z1, z2, z3 = safe_num(z0, 0.0), safe_num(z1, 0.0), safe_num(z2, 0.0), safe_num(z3, 0.0)
+    end
+    return x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3
+end
+
+local function eval_centripetal_cr(index, ratio, num)
+    local x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3 = get_control_points(index, num)
+    if B and B.centripetal_catmull_rom then
+        local rx = B.centripetal_catmull_rom(ratio, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, 0.5)
+        return rx
+    end
+    return x1 + (x2 - x1) * ratio
+end
+
+local function eval_tcb(index, ratio, num, T, C, Bs)
+    local x0, _, _, x1, _, _, x2, _, _, x3 = get_control_points(index, num)
+    local dx01, dx12, dx23 = x1 - x0, x2 - x1, x3 - x2
+    local m1 = 0.5 * (1.0 - T) * ((1.0 + Bs) * (1.0 + C) * dx01 + (1.0 - Bs) * (1.0 - C) * dx12)
+    local m2 = 0.5 * (1.0 - T) * ((1.0 + Bs) * (1.0 - C) * dx12 + (1.0 - Bs) * (1.0 + C) * dx23)
+    local a = m1 + m2 - 2.0 * dx12
+    local b = 3.0 * dx12 - 2.0 * m1 - m2
+    return ((a * ratio + b) * ratio + m1) * ratio + x1
+end
+
+local mode, idx_seed, p1, p2, p3, p4, span_all = obj.getpoint("param")
+mode     = math_floor(safe_num(tonumber(mode), 0))
+idx_seed = safe_num(tonumber(idx_seed), 12)
+p1       = safe_num(tonumber(p1), 0.25)
+p2       = safe_num(tonumber(p2), 0.10)
+p3       = safe_num(tonumber(p3), 0.25)
+p4       = safe_num(tonumber(p4), 1.00)
+span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+
+local num = safe_num(obj.getpoint("num"), 2)
+if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+
+local tc_idx = obj.getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, ratio, st, ed
+if span_all then
+    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
+    if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+    index = 0
+    st = safe_num(obj.getpoint(0), 0.0)
+    ed = safe_num(obj.getpoint(num - 1), st)
+else
+    index, ratio = math_modf(tc_idx)
+    if index < 0 then index = 0; ratio = 0.0
+    elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+    st = safe_num(obj.getpoint(index), 0.0)
+    ed = safe_num(obj.getpoint(index + 1), st)
+end
+
+if mode == 0 then
+    local idx = math_floor(idx_seed + 0.5)
+    if idx < 1 then idx = 1 elseif idx > 41 then idx = 41 end
+    local back_s = (p4 > 0.0) and (1.70158 * p4) or 1.70158
+    local e = B and B.ease(idx, ratio, 0.0, 1.0, 1.0, back_s) or ratio
+    return st + (ed - st) * e
+elseif mode == 1 then
+    if num <= 2 then return st + (ed - st) * ratio end
+    local r_idx, r_frac = math_modf(tc_idx)
+    if r_idx < 0 then r_idx = 0; r_frac = 0.0
+    elseif r_idx > num - 2 then r_idx = num - 2; r_frac = 1.0 end
+    return eval_centripetal_cr(r_idx, r_frac, num)
+elseif mode == 2 then
+    if num <= 2 then return st + (ed - st) * ratio end
+    local r_idx, r_frac = math_modf(tc_idx)
+    if r_idx < 0 then r_idx = 0; r_frac = 0.0
+    elseif r_idx > num - 2 then r_idx = num - 2; r_frac = 1.0 end
+    local T  = math_abs(p1) <= 2.0 and p1 or 0.0
+    local C  = math_abs(p2) <= 2.0 and p2 or 0.0
+    local Bs = math_abs(p3) <= 2.0 and p3 or 0.0
+    return eval_tcb(r_idx, r_frac, num, T, C, Bs)
+elseif mode == 3 then
+    if B and B.clothoid then
+        local th0 = B.clamp(p1, -1.25, 1.25)
+        local th1 = B.clamp(p2, -1.25, 1.25)
+        local seg = B.clothoid.fit_g1(0.0, 0.0, th0, 1.0, 1.0, th1)
+        local _, cy = B.clothoid.eval(seg, ratio * seg.L)
+        return st + (ed - st) * cy
+    end
+    return st + (ed - st) * ratio
+elseif mode == 4 then
+    local link_i = safe_num(obj.getpoint("link"), 0)
+    local steps = math_floor(p1 > 1.0 and p1 or 8.0)
+    if steps < 1 then steps = 1 elseif steps > 4096 then steps = 4096 end
+    local k = math_floor(ratio * steps)
+    if k >= steps then return ed end
+    if k <= 0 and ratio <= 0.0 then return st end
+    return st + (ed - st) * wang_hash01(index * 1024 + k, idx_seed, link_i)
+else
+    local link_i = safe_num(obj.getpoint("link"), 0)
+    local freq = (p3 > 0.5) and p3 or 6.0
+    if freq > 256.0 then freq = 256.0 end
+    local amp = (p2 > 0.0) and p2 or 0.5
+    if amp > 10.0 then amp = 10.0 end
+    local pos = ratio * freq
+    local k0 = math_floor(pos)
+    local f = pos - k0
+    local s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0)
+    local v0 = (k0 <= 0) and 0.0 or (wang_hash01(index * 1024 + k0, idx_seed, link_i) * 2.0 - 1.0)
+    local v1 = (k0 + 1 >= freq) and 0.0 or (wang_hash01(index * 1024 + k0 + 1, idx_seed, link_i) * 2.0 - 1.0)
+    local env = 4.0 * ratio * (1.0 - ratio)
+    local span = math_abs(ed - st)
+    if span < 1e-6 then span = 100.0 end
+    return st + (ed - st) * ratio + (v0 + (v1 - v0) * s) * env * amp * span
+end
+
+@物理バネ
+--information:Aul2Box 物理バネ (AE 2x2行列指数2次バネ物理 C1終端閉包)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:周波数,2.00
+--param:減衰比,0.65
+--param:応答度,0.00
+--param:全区間/check,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local math_modf = math.modf
+
+local function safe_num(v, def)
+    if B then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local p_freq, p_zeta, p_resp, span_all = obj.getpoint("param")
+local freq = safe_num(tonumber(p_freq), 2.00)
+if freq < 0.05 then freq = 0.05 elseif freq > 100.0 then freq = 100.0 end
+local zeta = safe_num(tonumber(p_zeta), 0.65)
+if zeta < 0.0 then zeta = 0.0 elseif zeta > 20.0 then zeta = 20.0 end
+local resp = safe_num(tonumber(p_resp), 0.00)
+if resp < -10.0 then resp = -10.0 elseif resp > 10.0 then resp = 10.0 end
+span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+
+local num = safe_num(obj.getpoint("num"), 2)
+if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+
+local tc_idx = obj.getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, ratio, st, ed
+if span_all then
+    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
+    if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+    st = safe_num(obj.getpoint(0), 0.0)
+    ed = safe_num(obj.getpoint(num - 1), st)
+else
+    index, ratio = math_modf(tc_idx)
+    if index < 0 then index = 0; ratio = 0.0
+    elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+    st = safe_num(obj.getpoint(index), 0.0)
+    ed = safe_num(obj.getpoint(index + 1), st)
+end
+
+local e = (B and B.spring) and B.spring.unit_step(ratio, freq, zeta, resp, true) or ratio
+return st + (ed - st) * e
+
+@ベジェ速度
+--information:Aul2Box ベジェ速度 (AE速度影響度グラフ・3次ベジェ Newton-Raphson 1e-15)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:方式/select/AE速度=0/3次曲線=1,0
+--param:出影響,0.33
+--param:出速度,0.00
+--param:入影響,0.33
+--param:入速度,1.00
+--param:全区間/check,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local math_floor = math.floor
+local math_modf  = math.modf
+
+local function safe_num(v, def)
+    if B then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local mode, p1, p2, p3, p4, span_all = obj.getpoint("param")
+mode = math_floor(safe_num(tonumber(mode), 0))
+p1   = safe_num(tonumber(p1), 0.33)
+p2   = safe_num(tonumber(p2), 0.00)
+p3   = safe_num(tonumber(p3), 0.33)
+p4   = safe_num(tonumber(p4), 1.00)
+span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+
+local num = safe_num(obj.getpoint("num"), 2)
+if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+
+local tc_idx = obj.getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, ratio, st, ed
+if span_all then
+    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
+    if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+    st = safe_num(obj.getpoint(0), 0.0)
+    ed = safe_num(obj.getpoint(num - 1), st)
+else
+    index, ratio = math_modf(tc_idx)
+    if index < 0 then index = 0; ratio = 0.0
+    elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+    st = safe_num(obj.getpoint(index), 0.0)
+    ed = safe_num(obj.getpoint(index + 1), st)
+end
+
+if B and B.spring then
+    if mode == 0 then
+        local out_inf = (p1 > 1.0) and (p1 * 0.01) or p1
+        local in_inf  = (p3 > 1.0) and (p3 * 0.01) or p3
+        if out_inf < 0.01 then out_inf = 0.01 elseif out_inf > 1.0 then out_inf = 1.0 end
+        if in_inf < 0.01 then in_inf = 0.01 elseif in_inf > 1.0 then in_inf = 1.0 end
+        local x1, y1, x2, y2 = B.spring.ae_influence_to_bezier(in_inf, p4, out_inf, p2, 1.0, 1.0)
+        local e = B.spring.bezier_eval_vel(ratio, x1, y1, x2, y2)
+        return st + (ed - st) * e
+    else
+        local e = B.spring.bezier_eval_vel(ratio, p1, p2, p3, p4)
+        return st + (ed - st) * e
+    end
+end
+return st + (ed - st) * ratio
+
+@間引と音連動
+--information:Aul2Box 間引と音連動 (カクカクステップ間引き Posterize・音声バス連動 Audio-Link)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:動作種/select/コマ落=0/音連動=1,0
+--param:コマ数,8
+--param:丸め/select/切捨て=0/四捨五=1/切上げ=2,0
+--param:補間番,0
+--param:音声枠,1
+--param:帯域/select/実効値=0/ピーク=1/低音=2/中音=3/高音=4/ビート=5,0
+--param:閾値,0.05
+--param:平滑化,0.25
+--param:ゲイン,1.50
+--param:全区間/check,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local math_abs   = math.abs
+local math_ceil  = math.ceil
+local math_floor = math.floor
+local math_modf  = math.modf
+local math_sqrt  = math.sqrt
+
+local function safe_num(v, def)
+    if B then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local mode, p_steps, p_round, p_ease, p_ch, p_band, p_thresh, p_smooth, p_gain, span_all = obj.getpoint("param")
+mode     = math_floor(safe_num(tonumber(mode), 0))
+p_steps  = safe_num(tonumber(p_steps), 8)
+p_round  = math_floor(safe_num(tonumber(p_round), 0))
+p_ease   = safe_num(tonumber(p_ease), 0)
+p_ch     = math_floor(safe_num(tonumber(p_ch), 1) + 0.5)
+p_band   = math_floor(safe_num(tonumber(p_band), 0))
+p_thresh = safe_num(tonumber(p_thresh), 0.05)
+p_smooth = safe_num(tonumber(p_smooth), 0.25)
+p_gain   = safe_num(tonumber(p_gain), 1.50)
+span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+
+local num = safe_num(obj.getpoint("num"), 2)
+if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+
+local tc_idx = obj.getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+
+local index, ratio, st, ed
+if span_all then
+    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
+    if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+    st = safe_num(obj.getpoint(0), 0.0)
+    ed = safe_num(obj.getpoint(num - 1), st)
+else
+    index, ratio = math_modf(tc_idx)
+    if index < 0 then index = 0; ratio = 0.0
+    elseif index > num - 2 then index = num - 2; ratio = 1.0 end
+    st = safe_num(obj.getpoint(index), 0.0)
+    ed = safe_num(obj.getpoint(index + 1), st)
+end
+
+if mode == 0 then
+    if ratio <= 0.0 then return st end
+    if ratio >= 1.0 then return ed end
+    local steps
+    if p_steps >= 2.0 then
+        steps = math_floor(p_steps + 0.5)
+    elseif p_steps > 0.01 then
+        steps = math_floor(1.0 / p_steps + 0.5)
+    else
+        steps = 8
+    end
+    if steps < 2 then steps = 2 elseif steps > 4096 then steps = 4096 end
+
+    local q
+    if p_round >= 2 then
+        q = math_ceil(ratio * steps) / steps
+    elseif p_round == 1 then
+        q = math_floor(ratio * steps + 0.5) / steps
+    else
+        q = math_floor(ratio * steps) / steps
+    end
+    if q < 0.0 then q = 0.0 elseif q > 1.0 then q = 1.0 end
+
+    if p_ease >= 1.0 and B and B.ease then
+        local e_idx = math_floor(p_ease + 0.5)
+        if e_idx < 1 then e_idx = 1 elseif e_idx > 41 then e_idx = 41 end
+        q = B.ease(e_idx, q, 0.0, 1.0, 1.0, 1.70158)
+    end
+    return st + (ed - st) * q
+else
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
+    local ch = p_ch
+    if ch < 1 or ch > 16 then ch = 1 end
+    local band = p_band
+    if band < 0 then band = 0 elseif band > 5 then band = 5 end
+    local thresh = p_thresh
+    if thresh < 0.0 then thresh = 0.0 elseif thresh > 0.95 then thresh = 0.95 end
+    local smooth_a = p_smooth
+    if smooth_a < 0.0 then smooth_a = 0.0 elseif smooth_a > 0.98 then smooth_a = 0.98 end
+    local gain = (p_gain > 0.01) and p_gain or 1.0
+    if gain > 20.0 then gain = 20.0 end
+
+    local ad = _G._AUL2_BUS.audio[ch] or _G._AUL2_BUS.audio[1]
+    local raw_e = nil
+    if type(ad) == "table" then
+        if band == 1 then raw_e = safe_num(ad.peak, 0.0)
+        elseif band == 2 then raw_e = safe_num(ad.bass, 0.0)
+        elseif band == 3 then raw_e = safe_num(ad.mid, 0.0)
+        elseif band == 4 then raw_e = safe_num(ad.treble, 0.0)
+        elseif band == 5 then raw_e = safe_num(ad.beat, 0.0)
+        else raw_e = safe_num(ad.rms, 0.0) end
+    elseif obj and type(obj.getaudio) == "function" then
+        local ok_p, n_pcm, _, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 512)
+        if ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
+            local np = #pcm_buf
+            local s2, pk = 0.0, 0.0
+            for i = 1, np do
+                local v = safe_num(pcm_buf[i], 0.0) / 32768.0
+                local av = math_abs(v)
+                if av > pk then pk = av end
+                s2 = s2 + v * v
+            end
+            local rms_v = math_sqrt(s2 / (np > 0 and np or 1)) * 2.5
+            raw_e = (band == 1) and pk or rms_v
+        else
+            local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 256)
+            if ok_s and type(spec_buf) == "table" and (n_spec or 0) > 0 then
+                local ns = #spec_buf
+                local i0, i1 = 1, ns
+                if band == 2 then i1 = math_floor(ns * 0.25)
+                elseif band == 3 then i0 = math_floor(ns * 0.25) + 1; i1 = math_floor(ns * 0.65)
+                elseif band == 4 then i0 = math_floor(ns * 0.65) + 1 end
+                if i0 < 1 then i0 = 1 end
+                if i1 < i0 then i1 = i0 end
+                if i1 > ns then i1 = ns end
+                local acc, pk = 0.0, 0.0
+                for i = i0, i1 do
+                    local sv = safe_num(spec_buf[i], 0.0) * 0.0025
+                    acc = acc + sv
+                    if sv > pk then pk = sv end
+                end
+                raw_e = (band == 1) and pk or (acc / (i1 - i0 + 1))
+            end
+        end
+    end
+
+    raw_e = safe_num(raw_e, 0.0)
+    local env = (raw_e - thresh) * gain
+    if not (env >= 0.0) then env = 0.0 elseif env > 1.0 then env = 1.0 end
+
+    if smooth_a > 0.001 then
+        _G._AU2_TRA_AUDIO = _G._AU2_TRA_AUDIO or {}
+        local link_i = safe_num(obj.getpoint("link"), 0)
+        local tkey = tostring(ch) .. ":" .. tostring(band) .. ":" .. tostring(link_i)
+        local prev = safe_num(_G._AU2_TRA_AUDIO[tkey], env)
+        env = prev * smooth_a + env * (1.0 - smooth_a)
+        _G._AU2_TRA_AUDIO[tkey] = env
+    end
+    return st + (ed - st) * env
+end

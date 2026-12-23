@@ -1,0 +1,927 @@
+@3D配列
+--information:Aul2Box 3D配列 (黄金角球面/緯経球面/多角軌道/多角柱UV/3D格子)
+--label:Aul2Box\3D配置
+--require:2003500
+--select@layout:配列種別=0,黄金球面=0,緯経球面=1,多角軌道=2,多角柱UV=3,3D格子=4
+--group@grp_fibo:黄金設定,true
+--hide@grp_fibo:layout~=0
+--track@fb_count:配置数,1,300,36,1
+--track@fb_rad:球半径,0,3000,260,1
+--track@fb_spin:黄金位相,-360,360,0,0.5
+--group@grp_latlon:緯経設定,true
+--hide@grp_latlon:layout~=1
+--track@ll_rings:緯度環,2,32,6,1
+--track@ll_segs:経度分割,3,48,12,1
+--track@ll_rad:緯経半径,0,3000,260,1
+--track@ll_lat_rng:緯度範囲,10,180,150,1
+--group@grp_poly:多角設定,true
+--hide@grp_poly:layout~=2
+--track@po_count:多角個数,3,200,12,1
+--track@po_rad:軌道半径,0,3000,260,1
+--track@po_arc:展開角,10,720,360,0.5
+--track@po_phase:回転位相,-3600,3600,0,0.5
+--check@po_tangent:接線整列,1
+--group@grp_prism:角柱設定,true
+--hide@grp_prism:layout~=3
+--track@pr_sides:角数,3,64,8,1
+--track@pr_disp:表示面数,0,64,0,1
+--track@pr_cuts:輪切り数,1,32,1,1
+--track@pr_rad_adj:半径調整,-2000,2000,0,1
+--track@pr_gap:輪切隙間,-500,500,0,0.5
+--track@pr_twist:輪切捻り,-720,720,0,0.5
+--track@pr_rot:回転角度,-3600,3600,0,0.5
+--check@pr_horiz:横配置,0
+--group@grp_grid:格子設定,true
+--hide@grp_grid:layout~=4
+--track@gr_nx:X個数,1,24,4,1
+--track@gr_ny:Y個数,1,24,3,1
+--track@gr_nz:Z個数,1,24,3,1
+--trackgroup@gr_nx,gr_ny,gr_nz:格子数
+--track@gr_sx:X間隔,0,1000,140,1
+--track@gr_sy:Y間隔,0,1000,140,1
+--track@gr_sz:Z間隔,0,1000,140,1
+--trackgroup@gr_sx,gr_sy,gr_sz:格子間隔
+--group:姿勢と色,true
+--check@align_normal:法線整列,1
+--track@rot_x:全体RX,-3600,3600,0,0.5
+--track@rot_y:全体RY,-3600,3600,0,0.5
+--track@rot_z:全体RZ,-3600,3600,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:全体回転
+--track@inc_rx:増分RX,-360,360,0,0.5
+--track@inc_ry:増分RY,-360,360,0,0.5
+--track@inc_rz:増分RZ,-360,360,0,0.5
+--trackgroup@inc_rx,inc_ry,inc_rz:増分回転
+--track@stagger:時差遅延,0,100,0,0.5
+--track@anim_prog:展開進行,0,100,100,0.5
+--track@scale_falloff:距離縮小,0,100,0,0.5
+--track@depth_fog:深度霧,0,4000,0,10
+--check@use_oklab_grad:色グラデ,0
+--color@col_start:始点色,0x38bdf8
+--color@col_end:終点色,0xf472b6
+--track@col_mix:色合成,0,100,60,0.5
+
+--[[pixelshader@sp3d_oklab_tint_arr:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float tintR;
+    float tintG;
+    float tintB;
+    float mixAmt;
+};
+
+float4 sp3d_oklab_tint_arr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(max(c.rgb / a, 0.0f), 0.0f, 65000.0f);
+    float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    float3 tinted = float3(tintR, tintG, tintB) * (0.35f + 0.85f * lum);
+    float3 outRgb = clamp(lerp(rgb, tinted, saturate(mixAmt)), -65000.0f, 65000.0f);
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_asin  = math.asin
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
+local RAD2DEG    = 180.0 / math_pi
+local GOLDEN_ANGLE = math_pi * (3.0 - math_sqrt(5.0))
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_num(v, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    return x
+end
+local function safe_clamp(v, lo, hi, def)
+    local x = safe_num(v, def)
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function smoothstep01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if x >= 1.0 then return 1.0 end
+    return x * x * (3.0 - 2.0 * x)
+end
+local function vec3_norm(x, y, z)
+    local l2 = x * x + y * y + z * z
+    if l2 <= 1e-24 then return 0.0, 0.0, -1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+local function quat_mul(w1, x1, y1, z1, w2, x2, y2, z2)
+    return w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+           w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+           w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+           w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx * DEG2RAD * 0.5, ry * DEG2RAD * 0.5, rz * DEG2RAD * 0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_to_euler_deg(w, x, y, z)
+    if B and raw_type(B.quat_to_euler_zyx_deg) == "function" then return B.quat_to_euler_zyx_deg(w, x, y, z) end
+    local n2 = w * w + x * x + y * y + z * z
+    if n2 > 1e-30 then local inv = 1.0 / math_sqrt(n2); w, x, y, z = w*inv, x*inv, y*inv, z*inv end
+    local sinp = 2.0 * (w * y - z * x)
+    local ry = (sinp >= 1.0) and (math_pi * 0.5) or ((sinp <= -1.0) and (-math_pi * 0.5) or math_asin(sinp))
+    return math_atan2(2.0*(w*x + y*z), 1.0 - 2.0*(x*x + y*y)) * RAD2DEG,
+           ry * RAD2DEG,
+           math_atan2(2.0*(w*z + x*y), 1.0 - 2.0*(y*y + z*z)) * RAD2DEG
+end
+local function quat_shortest_arc(ax, ay, az, bx, by, bz)
+    if B and raw_type(B.quat_shortest_arc) == "function" then return B.quat_shortest_arc(ax, ay, az, bx, by, bz) end
+    ax, ay, az = vec3_norm(ax, ay, az); bx, by, bz = vec3_norm(bx, by, bz)
+    local d = ax*bx + ay*by + az*bz
+    if d < -0.999999 then
+        local ox, oy, oz = (math_abs(ax) < 0.9) and 0.0 or -az, (math_abs(ax) < 0.9) and az or 0.0, (math_abs(ax) < 0.9) and -ay or ax
+        ox, oy, oz = vec3_norm(ox, oy, oz)
+        return 0.0, ox, oy, oz
+    end
+    local cx, cy, cz = ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx
+    local qw = 1.0 + d
+    local inv = 1.0 / math_sqrt(qw*qw + cx*cx + cy*cy + cz*cz)
+    return qw*inv, cx*inv, cy*inv, cz*inv
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function oklab_lerp_rgb(r1, g1, b1, r2, g2, b2, t)
+    if B and raw_type(B.oklab_lerp) == "function" then return B.oklab_lerp(r1, g1, b1, r2, g2, b2, t) end
+    return r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local cur_layout = math_floor(safe_clamp(layout, 0, 4, 0))
+local q_glob_w, q_glob_x, q_glob_y, q_glob_z = quat_from_euler_deg(
+    safe_clamp(rot_x, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_y, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
+)
+
+if cur_layout == 3 then
+    local sides = math_floor(safe_clamp(pr_sides, 3, 64, 8))
+    local disp = math_floor(safe_clamp(pr_disp, 0, 64, 0))
+    if not (disp >= 1 and disp <= sides) then disp = sides end
+    local cuts = math_floor(safe_clamp(pr_cuts, 1, 32, 1))
+    local rad_adj = safe_clamp(pr_rad_adj, -2000.0, 2000.0, 0.0)
+    local gap = safe_clamp(pr_gap, -500.0, 500.0, 0.0)
+    local twist = safe_clamp(pr_twist, -720.0, 720.0, 0.0)
+    local rot_shift = safe_clamp(pr_rot, -3600.0, 3600.0, 0.0)
+    local is_horiz = (pr_horiz ~= 0)
+    local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+    local base_w = (is_horiz and h or w) / sides
+    local base_h = (is_horiz and w or h) / cuts
+    local hw_strip, hh_strip = base_w * 0.5, base_h * 0.5
+    local r_geom = base_w * math_tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
+    local half_total_h = (is_horiz and w or h) * 0.5 + (cuts - 1) * gap * 0.5
+    local verts, vn, du, dv = {}, 0, 1.0 / sides, 1.0 / cuts
+    for ci = 0, cuts - 1 do
+        local cy = -half_total_h + base_h * (0.5 + ci) + gap * ci
+        local y0, y1 = cy - hh_strip, cy + hh_strip
+        local spin_c = twist * (ci - (cuts - 1) * 0.5)
+        local v0, v1 = ci * dv, (ci + 1) * dv
+        for si = 0, disp - 1 do
+            local rad = (rot_shift + spin_c + (si + 0.5) * (360.0 / sides) * prog) * DEG2RAD
+            local sY, cY = math_sin(rad), math_cos(rad)
+            local cx, cz, tx, tz = -r_geom * sY, -r_geom * cY, hw_strip * cY, -hw_strip * sY
+            local u0, u1 = si * du, (si + 1) * du
+            local p = {
+                { cx - tx, y0, cz - tz, u0, v0 }, { cx + tx, y0, cz + tz, u1, v0 },
+                { cx + tx, y1, cz + tz, u1, v1 }, { cx - tx, y1, cz - tz, u0, v1 }
+            }
+            for k = 1, 4 do
+                local vx, vy, vz = p[k][1], p[k][2], p[k][3]
+                if is_horiz then vx, vy = vy, -vx end
+                vx, vy, vz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, vx, vy, vz)
+                vn = vn + 1; verts[vn] = { vx, vy, vz, p[k][4], p[k][5] }
+            end
+        end
+    end
+    if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+    return
+end
+
+local inst, n_inst = {}, 0
+local function push_inst(x, y, z, nx, ny, nz, u_norm)
+    n_inst = n_inst + 1; inst[n_inst] = { x, y, z, nx, ny, nz, u_norm }
+end
+
+if cur_layout == 0 then
+    local cnt = math_floor(safe_clamp(fb_count, 1, 300, 36))
+    local rad = safe_clamp(fb_rad, 0.0, 3000.0, 260.0)
+    local spin = safe_clamp(fb_spin, -360.0, 360.0, 0.0) * DEG2RAD
+    for i = 0, cnt - 1 do
+        local ny = 1.0 - (2.0 * i + 1.0) / cnt
+        local r = math_sqrt(math_max(0.0, 1.0 - ny * ny))
+        local th = GOLDEN_ANGLE * i + spin
+        local nx, nz = math_cos(th) * r, math_sin(th) * r
+        push_inst(nx * rad, ny * rad, nz * rad, nx, ny, nz, (cnt > 1) and (i / (cnt - 1)) or 0.0)
+    end
+elseif cur_layout == 1 then
+    local rings = math_floor(safe_clamp(ll_rings, 2, 32, 6))
+    local segs = math_floor(safe_clamp(ll_segs, 3, 48, 12))
+    local rad = safe_clamp(ll_rad, 0.0, 3000.0, 260.0)
+    local lat_half = safe_clamp(ll_lat_rng, 10.0, 180.0, 150.0) * 0.5 * DEG2RAD
+    local total, idx = rings * segs, 0
+    for ri = 0, rings - 1 do
+        local lat = -lat_half + (2.0 * lat_half) * (ri / (rings - 1))
+        local cl, sl = math_cos(lat), math_sin(lat)
+        for si = 0, segs - 1 do
+            local lon = (si / segs) * TWO_PI
+            local nx, ny, nz = cl * math_cos(lon), sl, cl * math_sin(lon)
+            push_inst(nx * rad, ny * rad, nz * rad, nx, ny, nz, (total > 1) and (idx / (total - 1)) or 0.0)
+            idx = idx + 1
+        end
+    end
+elseif cur_layout == 2 then
+    local cnt = math_floor(safe_clamp(po_count, 3, 200, 12))
+    local rad = safe_clamp(po_rad, 0.0, 3000.0, 260.0)
+    local arc = safe_clamp(po_arc, 10.0, 720.0, 360.0) * DEG2RAD
+    local phase = safe_clamp(po_phase, -3600.0, 3600.0, 0.0) * DEG2RAD
+    local use_tan = (po_tangent ~= 0)
+    local denom = (math_abs(arc - TWO_PI) < 1e-3) and cnt or math_max(1, cnt - 1)
+    for i = 0, cnt - 1 do
+        local ang = phase + (i / denom) * arc
+        local ca, sa = math_cos(ang), math_sin(ang)
+        push_inst(ca * rad, 0.0, sa * rad, use_tan and -sa or ca, 0.0, use_tan and ca or sa, (cnt > 1) and (i / (cnt - 1)) or 0.0)
+    end
+else
+    local nx = math_floor(safe_clamp(gr_nx, 1, 24, 4))
+    local ny = math_floor(safe_clamp(gr_ny, 1, 24, 3))
+    local nz = math_floor(safe_clamp(gr_nz, 1, 24, 3))
+    local sx, sy, sz = safe_clamp(gr_sx, 0.0, 1000.0, 140.0), safe_clamp(gr_sy, 0.0, 1000.0, 140.0), safe_clamp(gr_sz, 0.0, 1000.0, 140.0)
+    local total, idx = nx * ny * nz, 0
+    for iz = 0, nz - 1 do
+        local pz = (iz - (nz - 1) * 0.5) * sz
+        for iy = 0, ny - 1 do
+            local py = (iy - (ny - 1) * 0.5) * sy
+            for ix = 0, nx - 1 do
+                local px = (ix - (nx - 1) * 0.5) * sx
+                local l = math_sqrt(px * px + py * py + pz * pz)
+                local dnx, dny, dnz = 0.0, 0.0, -1.0
+                if l > 1e-4 then dnx, dny, dnz = px / l, py / l, pz / l end
+                push_inst(px, py, pz, dnx, dny, dnz, (total > 1) and (idx / (total - 1)) or 0.0)
+                idx = idx + 1
+            end
+        end
+    end
+end
+
+if n_inst <= 0 then return end
+local do_align = (align_normal ~= 0)
+local irx, iry, irz = safe_clamp(inc_rx, -360.0, 360.0, 0.0), safe_clamp(inc_ry, -360.0, 360.0, 0.0), safe_clamp(inc_rz, -360.0, 360.0, 0.0)
+local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
+local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+local falloff = safe_clamp(scale_falloff, 0.0, 100.0, 0.0) * 0.01
+local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
+local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
+local cmix = safe_clamp(col_mix, 0.0, 100.0, 60.0) * 0.01
+local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
+local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
+if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
+
+local draw_list = {}
+for i = 1, n_inst do
+    local it = inst[i]
+    local u = it[7]
+    local local_p = (stag > 1e-4) and smoothstep01((prog - u * stag) / math_max(1.0 - stag, 1e-4)) or smoothstep01(prog)
+    if local_p > 1e-4 then
+        local px, py, pz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, it[1] * local_p, it[2] * local_p, it[3] * local_p)
+        local qw, qx, qy, qz = q_glob_w, q_glob_x, q_glob_y, q_glob_z
+        if do_align then
+            local aw, ax, ay, az = quat_shortest_arc(0.0, 0.0, -1.0, it[4], it[5], it[6])
+            qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, aw, ax, ay, az)
+        end
+        if math_abs(irx) > 1e-4 or math_abs(iry) > 1e-4 or math_abs(irz) > 1e-4 then
+            local iw, ix, iy, iz = quat_from_euler_deg(irx * (i - 1), iry * (i - 1), irz * (i - 1))
+            qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, iw, ix, iy, iz)
+        end
+        local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
+        local dist = math_sqrt(px * px + py * py + pz * pz)
+        local zoom = local_p * (1.0 - falloff * math_min(1.0, dist / 1500.0))
+        local alpha = (fog_d > 1.0 and pz > 0.0) and (local_p * math_max(0.0, 1.0 - pz / fog_d)) or local_p
+        if zoom > 1e-3 and alpha > 1e-3 then
+            draw_list[#draw_list + 1] = { px, py, pz, zoom, alpha, erx, ery, erz, u }
+        end
+    end
+end
+table.sort(draw_list, function(a, b) return (a[3] or 0.0) > (b[3] or 0.0) end)
+for i = 1, #draw_list do
+    local d = draw_list[i]
+    if do_grad then
+        local tr, tg, tb = oklab_lerp_rgb(cs_r, cs_g, cs_b, ce_r, ce_g, ce_b, d[9])
+        obj.pixelshader("sp3d_oklab_tint_arr", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
+    end
+    obj.draw(d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8])
+end
+
+@3D螺旋軌道
+--information:Aul2Box 3D螺旋軌道 (PGAモーターScLERP＋Bishop RMFスプライン＋等弧長螺旋)
+--label:Aul2Box\3D配置
+--require:2003500
+--select@orb_mode:軌道種別=0,PGA螺旋=0,RMF曲線=1,等弧螺旋=2
+--track@count:配置数,2,300,24,1
+--group@grp_pga:PGA設定,true
+--hide@grp_pga:orb_mode~=0
+--track@pg_tx:終端X,-2000,2000,320,1
+--track@pg_ty:終端Y,-2000,2000,-120,1
+--track@pg_tz:終端Z,-2000,2000,240,1
+--trackgroup@pg_tx,pg_ty,pg_tz:終端移動
+--track@pg_rx:終端RX,-1080,1080,0,1
+--track@pg_ry:終端RY,-1080,1080,360,1
+--track@pg_rz:終端RZ,-1080,1080,90,1
+--trackgroup@pg_rx,pg_ry,pg_rz:終端回転
+--track@pg_axis_off:軸ずれ,-1000,1000,140,1
+--group@grp_sp:曲線設定,true
+--hide@grp_sp:orb_mode~=1
+--track@sp_pnum:制御点数,2,12,4,1
+--value@sp_pts:制御点,{-320,60,0,-120,-140,120,120,140,-120,320,-60,0}
+--track@sp_slide:軌道移動,-200,200,0,0.1
+--check@sp_loop:閉軌道,0
+--check@sp_anchor:アンカー,1
+--group@grp_hl:螺旋設定,true
+--hide@grp_hl:orb_mode~=2
+--track@hl_rad:螺旋半径,0,3000,220,1
+--track@hl_turns:回転数,0.25,20,3.0,0.05
+--track@hl_pitch:総高さ,-3000,3000,480,1
+--track@hl_taper:終端倍率,0,300,100,1
+--group:姿勢と色,true
+--check@align_normal:法線整列,1
+--track@rot_x:全体RX,-3600,3600,0,0.5
+--track@rot_y:全体RY,-3600,3600,0,0.5
+--track@rot_z:全体RZ,-3600,3600,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:全体回転
+--track@stagger:時差遅延,0,100,0,0.5
+--track@anim_prog:展開進行,0,100,100,0.5
+--track@depth_fog:深度霧,0,4000,0,10
+--check@use_oklab_grad:色グラデ,0
+--color@col_start:始点色,0x38bdf8
+--color@col_end:終点色,0xf472b6
+--track@col_mix:色合成,0,100,60,0.5
+
+--[[pixelshader@sp3d_oklab_tint_hel:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float tintR;
+    float tintG;
+    float tintB;
+    float mixAmt;
+};
+
+float4 sp3d_oklab_tint_hel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(max(c.rgb / a, 0.0f), 0.0f, 65000.0f);
+    float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    float3 tinted = float3(tintR, tintG, tintB) * (0.35f + 0.85f * lum);
+    float3 outRgb = clamp(lerp(rgb, tinted, saturate(mixAmt)), -65000.0f, 65000.0f);
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_asin  = math.asin
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
+local RAD2DEG    = 180.0 / math_pi
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_num(v, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    return x
+end
+local function safe_clamp(v, lo, hi, def)
+    local x = safe_num(v, def)
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function smoothstep01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if x >= 1.0 then return 1.0 end
+    return x * x * (3.0 - 2.0 * x)
+end
+local function vec3_norm(x, y, z)
+    local l2 = x * x + y * y + z * z
+    if l2 <= 1e-24 then return 0.0, 0.0, -1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+local function quat_mul(w1, x1, y1, z1, w2, x2, y2, z2)
+    return w1*w2 - x1*x2 - y1*y2 - z1*z2, w1*x2 + x1*w2 + y1*z2 - z1*y2,
+           w1*y2 - x1*z2 + y1*w2 + z1*x2, w1*z2 + x1*y2 - y1*x2 + z1*w2
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_to_euler_deg(w, x, y, z)
+    if B and raw_type(B.quat_to_euler_zyx_deg) == "function" then return B.quat_to_euler_zyx_deg(w, x, y, z) end
+    local n2 = w*w + x*x + y*y + z*z
+    if n2 > 1e-30 then local inv = 1.0/math_sqrt(n2); w, x, y, z = w*inv, x*inv, y*inv, z*inv end
+    local sinp = 2.0 * (w * y - z * x)
+    local ry = (sinp >= 1.0) and (math_pi*0.5) or ((sinp <= -1.0) and (-math_pi*0.5) or math_asin(sinp))
+    return math_atan2(2.0*(w*x + y*z), 1.0 - 2.0*(x*x + y*y))*RAD2DEG, ry*RAD2DEG, math_atan2(2.0*(w*z + x*y), 1.0 - 2.0*(y*y + z*z))*RAD2DEG
+end
+local function quat_from_basis(rx, ry, rz, ux, uy, uz, fx, fy, fz)
+    local m00, m01, m02, m10, m11, m12, m20, m21, m22 = rx, ux, fx, ry, uy, fy, rz, uz, fz
+    local tr = m00 + m11 + m22
+    local qw, qx, qy, qz
+    if tr > 0.0 then
+        local s = math_sqrt(tr + 1.0) * 2.0
+        qw = 0.25*s; qx = (m21-m12)/s; qy = (m02-m20)/s; qz = (m10-m01)/s
+    elseif m00 > m11 and m00 > m22 then
+        local s = math_sqrt(math_max(1e-12, 1.0 + m00 - m11 - m22)) * 2.0
+        qw = (m21-m12)/s; qx = 0.25*s; qy = (m01+m10)/s; qz = (m02+m20)/s
+    elseif m11 > m22 then
+        local s = math_sqrt(math_max(1e-12, 1.0 + m11 - m00 - m22)) * 2.0
+        qw = (m02-m20)/s; qx = (m01+m10)/s; qy = 0.25*s; qz = (m12+m21)/s
+    else
+        local s = math_sqrt(math_max(1e-12, 1.0 + m22 - m00 - m11)) * 2.0
+        qw = (m10-m01)/s; qx = (m02+m20)/s; qy = (m12+m21)/s; qz = 0.25*s
+    end
+    local inv = 1.0 / math_sqrt(math_max(1e-24, qw*qw + qx*qx + qy*qy + qz*qz))
+    return qw*inv, qx*inv, qy*inv, qz*inv
+end
+local function quat_shortest_arc(ax, ay, az, bx, by, bz)
+    if B and raw_type(B.quat_shortest_arc) == "function" then return B.quat_shortest_arc(ax, ay, az, bx, by, bz) end
+    ax, ay, az = vec3_norm(ax, ay, az); bx, by, bz = vec3_norm(bx, by, bz)
+    local d = ax*bx + ay*by + az*bz
+    if d < -0.999999 then
+        local ox, oy, oz = (math_abs(ax) < 0.9) and 0.0 or -az, (math_abs(ax) < 0.9) and az or 0.0, (math_abs(ax) < 0.9) and -ay or ax
+        ox, oy, oz = vec3_norm(ox, oy, oz)
+        return 0.0, ox, oy, oz
+    end
+    local cx, cy, cz = ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx
+    local qw = 1.0 + d
+    local inv = 1.0 / math_sqrt(qw*qw + cx*cx + cy*cy + cz*cz)
+    return qw*inv, cx*inv, cy*inv, cz*inv
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function oklab_lerp_rgb(r1, g1, b1, r2, g2, b2, t)
+    if B and raw_type(B.oklab_lerp) == "function" then return B.oklab_lerp(r1, g1, b1, r2, g2, b2, t) end
+    return r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(orb_mode, 0, 2, 0))
+local cnt = math_floor(safe_clamp(count, 2, 300, 24))
+local q_glob_w, q_glob_x, q_glob_y, q_glob_z = quat_from_euler_deg(
+    safe_clamp(rot_x, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_y, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
+)
+
+local inst, n_inst = {}, 0
+local function push_inst(x, y, z, nx, ny, nz, u_norm, qw, qx, qy, qz)
+    n_inst = n_inst + 1; inst[n_inst] = { x, y, z, nx, ny, nz, u_norm, qw, qx, qy, qz }
+end
+
+if mode == 0 then
+    local tx1 = safe_clamp(pg_tx, -2000.0, 2000.0, 320.0)
+    local ty1 = safe_clamp(pg_ty, -2000.0, 2000.0, -120.0)
+    local tz1 = safe_clamp(pg_tz, -2000.0, 2000.0, 240.0)
+    local rx1 = safe_clamp(pg_rx, -1080.0, 1080.0, 0.0)
+    local ry1 = safe_clamp(pg_ry, -1080.0, 1080.0, 360.0)
+    local rz1 = safe_clamp(pg_rz, -1080.0, 1080.0, 90.0)
+    local aoff = safe_clamp(pg_axis_off, -1000.0, 1000.0, 140.0)
+    if B and B.pga then
+        local m0 = B.pga.from_trs(-tx1 * 0.5 + aoff, -ty1 * 0.5, -tz1 * 0.5, 0.0, 0.0, 0.0)
+        local m1 = B.pga.from_trs( tx1 * 0.5 + aoff,  ty1 * 0.5,  tz1 * 0.5, rx1, ry1, rz1)
+        for i = 0, cnt - 1 do
+            local u = (cnt > 1) and (i / (cnt - 1)) or 0.0
+            local mi = B.pga.sclerp(m0, m1, u)
+            local qw, qx, qy, qz = mi:to_quat_trans()
+            local px, py, pz = mi:transform_point(-aoff, 0.0, 0.0)
+            local nx, ny, nz = mi:transform_dir(0.0, 0.0, -1.0)
+            push_inst(px, py, pz, nx, ny, nz, u, qw, qx, qy, qz)
+        end
+    else
+        for i = 0, cnt - 1 do
+            local u = (cnt > 1) and (i / (cnt - 1)) or 0.0
+            local qw, qx, qy, qz = quat_from_euler_deg(rx1 * u, ry1 * u, rz1 * u)
+            push_inst(tx1 * (u - 0.5), ty1 * (u - 0.5), tz1 * (u - 0.5), 0.0, 0.0, -1.0, u, qw, qx, qy, qz)
+        end
+    end
+elseif mode == 1 then
+    local pn = math_floor(safe_clamp(sp_pnum, 2, 12, 4))
+    local is_loop = (sp_loop ~= 0)
+    if sp_anchor ~= 0 and raw_type(obj.setanchor) == "function" then
+        local got = obj.setanchor("sp_pts", pn, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8)
+        if raw_type(got) == "number" and got == got and got >= 2 then pn = math_min(12, math_floor(got)) end
+    end
+    local cx, cy, cz = {}, {}, {}
+    for i = 1, pn do
+        local base = (i - 1) * 3
+        cx[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 1], ((i - 1) / math_max(1, pn - 1) - 0.5) * 640.0)) or ((i - 1) / math_max(1, pn - 1) - 0.5) * 640.0
+        cy[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 2], 0.0)) or 0.0
+        cz[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 3], 0.0)) or 0.0
+    end
+    local segs = is_loop and pn or (pn - 1)
+    local function getp(k)
+        if is_loop then local ii = ((k - 1) % pn) + 1; return cx[ii], cy[ii], cz[ii] end
+        if k < 1 then return 2.0*cx[1]-cx[2], 2.0*cy[1]-cy[2], 2.0*cz[1]-cz[2]
+        elseif k > pn then return 2.0*cx[pn]-cx[pn-1], 2.0*cy[pn]-cy[pn-1], 2.0*cz[pn]-cz[pn-1] end
+        return cx[k], cy[k], cz[k]
+    end
+    local function eval_sp(u)
+        if is_loop then u = u - math_floor(u) else u = math_max(0.0, math_min(1.0, u)) end
+        local s = u * segs
+        local i = math_max(0, math_min(segs - 1, math_floor(s)))
+        local f = math_max(0.0, math_min(1.0, s - i))
+        local x0, y0, z0 = getp(i); local x1, y1, z1 = getp(i + 1)
+        local x2, y2, z2 = getp(i + 2); local x3, y3, z3 = getp(i + 3)
+        if B and raw_type(B.centripetal_catmull_rom) == "function" then
+            return B.centripetal_catmull_rom(f, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, 0.5)
+        end
+        local m1x, m1y, m1z = (x2-x0)*0.5, (y2-y0)*0.5, (z2-z0)*0.5
+        local m2x, m2y, m2z = (x3-x1)*0.5, (y3-y1)*0.5, (z3-z1)*0.5
+        local dx, dy, dz = x2-x1, y2-y1, z2-z1
+        return (((m1x+m2x-2*dx)*f + (3*dx-2*m1x-m2x))*f + m1x)*f + x1,
+               (((m1y+m2y-2*dy)*f + (3*dy-2*m1y-m2y))*f + m1y)*f + y1,
+               (((m1z+m2z-2*dz)*f + (3*dz-2*m1z-m2z))*f + m1z)*f + z1
+    end
+    local slide = safe_clamp(sp_slide, -200.0, 200.0, 0.0) * 0.01
+    local sampled = {}
+    for i = 0, cnt - 1 do
+        local u = (cnt > 1) and (i / (cnt - 1)) or 0.0
+        local px, py, pz = eval_sp(u + slide)
+        sampled[i + 1] = { px, py, pz, u }
+    end
+    local frames = (B and raw_type(B.bishop_frame) == "function") and B.bishop_frame(sampled, is_loop) or nil
+    for i = 1, cnt do
+        local pt = sampled[i]
+        local f = frames and frames[i]
+        if f then
+            local qw, qx, qy, qz = quat_from_basis(f.r[1], f.r[2], f.r[3], f.s[1], f.s[2], f.s[3], f.t[1], f.t[2], f.t[3])
+            push_inst(pt[1], pt[2], pt[3], f.t[1], f.t[2], f.t[3], pt[4], qw, qx, qy, qz)
+        else
+            local us = pt[4] + slide
+            local ax, ay, az = eval_sp(us - 0.002); local bx, by, bz = eval_sp(us + 0.002)
+            local tx, ty, tz = vec3_norm(bx - ax, by - ay, bz - az)
+            push_inst(pt[1], pt[2], pt[3], tx, ty, tz, pt[4])
+        end
+    end
+else
+    local r0 = safe_clamp(hl_rad, 0.0, 3000.0, 220.0)
+    local r1 = r0 * (safe_clamp(hl_taper, 0.0, 300.0, 100.0) * 0.01)
+    local turns = safe_clamp(hl_turns, 0.25, 20.0, 3.0)
+    local pitch = safe_clamp(hl_pitch, -3000.0, 3000.0, 480.0)
+    local bins, lut, acc = 64, { [0] = 0.0 }, 0.0
+    local w_ang, dr = turns * TWO_PI, r1 - r0
+    for k = 1, bins do
+        local rm = r0 + dr * ((k - 0.5) / bins)
+        acc = acc + math_sqrt(dr * dr + (rm * w_ang) * (rm * w_ang) + pitch * pitch) / bins
+        lut[k] = acc
+    end
+    for i = 0, cnt - 1 do
+        local sn = (cnt > 1) and (i / (cnt - 1)) or 0.0
+        local u = sn
+        if acc > 1e-6 then
+            local tgt, lo, hi = sn * acc, 0, bins
+            while lo + 1 < hi do
+                local mid = math_floor((lo + hi) * 0.5)
+                if lut[mid] <= tgt then lo = mid else hi = mid end
+            end
+            local span = lut[hi] - lut[lo]
+            u = (lo + ((span > 1e-12) and ((tgt - lut[lo]) / span) or 0.0)) / bins
+        end
+        local rad = r0 + dr * u
+        local ang = u * w_ang
+        local ca, sa = math_cos(ang), math_sin(ang)
+        push_inst(ca * rad, (u - 0.5) * pitch, sa * rad, ca, 0.0, sa, sn)
+    end
+end
+
+local do_align = (align_normal ~= 0)
+local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
+local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
+local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
+local cmix = safe_clamp(col_mix, 0.0, 100.0, 60.0) * 0.01
+local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
+local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
+if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
+
+local draw_list = {}
+for i = 1, n_inst do
+    local it = inst[i]
+    local u = it[7]
+    local local_p = (stag > 1e-4) and smoothstep01((prog - u * stag) / math_max(1.0 - stag, 1e-4)) or smoothstep01(prog)
+    if local_p > 1e-4 then
+        local px, py, pz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, it[1] * local_p, it[2] * local_p, it[3] * local_p)
+        local qw, qx, qy, qz = q_glob_w, q_glob_x, q_glob_y, q_glob_z
+        if do_align then
+            if it[8] ~= nil then
+                qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, it[8], it[9], it[10], it[11])
+            else
+                local aw, ax, ay, az = quat_shortest_arc(0.0, 0.0, -1.0, it[4], it[5], it[6])
+                qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, aw, ax, ay, az)
+            end
+        end
+        local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
+        local alpha = (fog_d > 1.0 and pz > 0.0) and (local_p * math_max(0.0, 1.0 - pz / fog_d)) or local_p
+        if alpha > 1e-3 then draw_list[#draw_list + 1] = { px, py, pz, local_p, alpha, erx, ery, erz, u } end
+    end
+end
+table.sort(draw_list, function(a, b) return (a[3] or 0.0) > (b[3] or 0.0) end)
+for i = 1, #draw_list do
+    local d = draw_list[i]
+    if do_grad then
+        local tr, tg, tb = oklab_lerp_rgb(cs_r, cs_g, cs_b, ce_r, ce_g, ce_b, d[9])
+        obj.pixelshader("sp3d_oklab_tint_hel", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
+    end
+    obj.draw(d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8])
+end
+
+@3D貼付立体
+--information:Aul2Box 3D貼付立体 (レイヤー貼付 立方体/球体/円柱/円錐/トーラス/360度全天球)
+--label:Aul2Box\3D配置
+--require:2003500
+--select@pm_shape:立体形状=0,立方体=0,球体=1,円柱=2,円錐=3,トーラス=4,全天球=5
+--track@pm_size:基本寸法,10,6000,240,1
+--track@pm_height:高さ倍率,10,400,100,0.5
+--track@pm_segs:周分割,6,72,28,1
+--track@pm_rings:縦分割,4,48,18,1
+--track@pm_u_rep:横反復,0.25,8,1,0.05
+--track@pm_v_rep:縦反復,0.25,8,1,0.05
+--check@pm_double:両面描画,0
+--track@anim_prog:展開進行,0,100,100,0.5
+--track@rot_x:全体RX,-3600,3600,0,0.5
+--track@rot_y:全体RY,-3600,3600,0,0.5
+--track@rot_z:全体RZ,-3600,3600,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:全体回転
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function smoothstep01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if x >= 1.0 then return 1.0 end
+    return x * x * (3.0 - 2.0 * x)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local shp   = math_floor(safe_clamp(pm_shape, 0, 5, 0))
+local psize = safe_clamp(pm_size, 10.0, 6000.0, 240.0)
+local hmul  = safe_clamp(pm_height, 10.0, 400.0, 100.0) * 0.01
+local segs  = math_floor(safe_clamp(pm_segs, 6, 72, 28))
+local rings = math_floor(safe_clamp(pm_rings, 4, 48, 18))
+local u_rep = safe_clamp(pm_u_rep, 0.25, 8.0, 1.0)
+local v_rep = safe_clamp(pm_v_rep, 0.25, 8.0, 1.0)
+local prog  = smoothstep01(safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01)
+if prog <= 1e-4 then return end
+
+local qw, qx, qy, qz = quat_from_euler_deg(
+    safe_clamp(rot_x, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_y, -3600.0, 3600.0, 0.0),
+    safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
+)
+local rad = psize * prog
+local verts, vn = {}, 0
+
+local function emit_quad(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, x3, y3, z3, u3, v3, inv_wind)
+    local rx0, ry0, rz0 = quat_rot(qw, qx, qy, qz, x0, y0, z0)
+    local rx1, ry1, rz1 = quat_rot(qw, qx, qy, qz, x1, y1, z1)
+    local rx2, ry2, rz2 = quat_rot(qw, qx, qy, qz, x2, y2, z2)
+    local rx3, ry3, rz3 = quat_rot(qw, qx, qy, qz, x3, y3, z3)
+    if inv_wind then
+        vn = vn + 1; verts[vn] = { rx3, ry3, rz3, u3, v3 }
+        vn = vn + 1; verts[vn] = { rx2, ry2, rz2, u2, v2 }
+        vn = vn + 1; verts[vn] = { rx1, ry1, rz1, u1, v1 }
+        vn = vn + 1; verts[vn] = { rx0, ry0, rz0, u0, v0 }
+    else
+        vn = vn + 1; verts[vn] = { rx0, ry0, rz0, u0, v0 }
+        vn = vn + 1; verts[vn] = { rx1, ry1, rz1, u1, v1 }
+        vn = vn + 1; verts[vn] = { rx2, ry2, rz2, u2, v2 }
+        vn = vn + 1; verts[vn] = { rx3, ry3, rz3, u3, v3 }
+    end
+end
+
+local function tile_uv(a, b, rep)
+    local sa, sb = a * rep, b * rep
+    local base = math_floor(sa + 1e-6)
+    return math_max(0.0, sa - base), math_min(1.0, sb - base)
+end
+
+if shp == 0 then
+    local sx, sy, sz = rad * 0.5, rad * 0.5 * hmul, rad * 0.5
+    local u1, v1 = math_min(1.0, u_rep), math_min(1.0, v_rep)
+    local faces = {
+        { { -sx, -sy, -sz }, {  sx, -sy, -sz }, {  sx,  sy, -sz }, { -sx,  sy, -sz } },
+        { {  sx, -sy,  sz }, { -sx, -sy,  sz }, { -sx,  sy,  sz }, {  sx,  sy,  sz } },
+        { {  sx, -sy, -sz }, {  sx, -sy,  sz }, {  sx,  sy,  sz }, {  sx,  sy, -sz } },
+        { { -sx, -sy,  sz }, { -sx, -sy, -sz }, { -sx,  sy, -sz }, { -sx,  sy,  sz } },
+        { { -sx, -sy,  sz }, {  sx, -sy,  sz }, {  sx, -sy, -sz }, { -sx, -sy, -sz } },
+        { { -sx,  sy, -sz }, {  sx,  sy, -sz }, {  sx,  sy,  sz }, { -sx,  sy,  sz } },
+    }
+    for fi = 1, 6 do
+        local f = faces[fi]
+        emit_quad(f[1][1], f[1][2], f[1][3], 0.0, 0.0, f[2][1], f[2][2], f[2][3], u1, 0.0,
+                  f[3][1], f[3][2], f[3][3], u1, v1, f[4][1], f[4][2], f[4][3], 0.0, v1, false)
+        if pm_double ~= 0 then
+            emit_quad(f[1][1], f[1][2], f[1][3], 0.0, 0.0, f[2][1], f[2][2], f[2][3], u1, 0.0,
+                      f[3][1], f[3][2], f[3][3], u1, v1, f[4][1], f[4][2], f[4][3], 0.0, v1, true)
+        end
+    end
+elseif shp == 1 or shp == 5 then
+    local R = (shp == 5) and math_max(rad * 4.0, 1400.0) or rad
+    local Ry = (shp == 5) and R or (R * hmul)
+    local inv_w = (shp == 5)
+    for ri = 0, rings - 1 do
+        local v_a, v_b = ri / rings, (ri + 1) / rings
+        local phi0, phi1 = (v_a - 0.5) * math_pi, (v_b - 0.5) * math_pi
+        local c0, s0, c1, s1 = math_cos(phi0), math_sin(phi0), math_cos(phi1), math_sin(phi1)
+        local tv0, tv1 = tile_uv(v_a, v_b, v_rep)
+        for si = 0, segs - 1 do
+            local u_a, u_b = si / segs, (si + 1) / segs
+            local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
+            local ct0, st0, ct1, st1 = math_cos(th0), math_sin(th0), math_cos(th1), math_sin(th1)
+            local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
+            if inv_w then tu0, tu1 = 1.0 - tu0, 1.0 - tu1 end
+            emit_quad(R*c0*ct0, Ry*s0, R*c0*st0, tu0, tv0, R*c0*ct1, Ry*s0, R*c0*st1, tu1, tv0,
+                      R*c1*ct1, Ry*s1, R*c1*st1, tu1, tv1, R*c1*ct0, Ry*s1, R*c1*st0, tu0, tv1, inv_w)
+        end
+    end
+elseif shp == 2 then
+    local R, hh_c = rad * 0.65, rad * hmul
+    for si = 0, segs - 1 do
+        local u_a, u_b = si / segs, (si + 1) / segs
+        local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
+        local x0, z0, x1, z1 = R * math_cos(th0), R * math_sin(th0), R * math_cos(th1), R * math_sin(th1)
+        local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
+        local tv1 = math_min(1.0, v_rep)
+        emit_quad(x0, -hh_c, z0, tu0, 0.0, x1, -hh_c, z1, tu1, 0.0, x1, hh_c, z1, tu1, tv1, x0, hh_c, z0, tu0, tv1, false)
+        local cu0, cv0, cu1, cv1 = 0.5 + 0.5*math_cos(th0), 0.5 + 0.5*math_sin(th0), 0.5 + 0.5*math_cos(th1), 0.5 + 0.5*math_sin(th1)
+        emit_quad(0.0, -hh_c, 0.0, 0.5, 0.5, x1, -hh_c, z1, cu1, cv1, x0, -hh_c, z0, cu0, cv0, 0.0, -hh_c, 0.0, 0.5, 0.5, false)
+        emit_quad(0.0,  hh_c, 0.0, 0.5, 0.5, x0,  hh_c, z0, cu0, cv0, x1,  hh_c, z1, cu1, cv1, 0.0,  hh_c, 0.0, 0.5, 0.5, false)
+    end
+elseif shp == 3 then
+    local R, hh_c = rad * 0.72, rad * hmul
+    for si = 0, segs - 1 do
+        local u_a, u_b = si / segs, (si + 1) / segs
+        local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
+        local x0, z0, x1, z1 = R * math_cos(th0), R * math_sin(th0), R * math_cos(th1), R * math_sin(th1)
+        local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
+        local tum, tv1 = 0.5 * (tu0 + tu1), math_min(1.0, v_rep)
+        emit_quad(0.0, -hh_c, 0.0, tum, 0.0, 0.0, -hh_c, 0.0, tum, 0.0, x1, hh_c, z1, tu1, tv1, x0, hh_c, z0, tu0, tv1, false)
+        local cu0, cv0, cu1, cv1 = 0.5 + 0.5*math_cos(th0), 0.5 + 0.5*math_sin(th0), 0.5 + 0.5*math_cos(th1), 0.5 + 0.5*math_sin(th1)
+        emit_quad(0.0, hh_c, 0.0, 0.5, 0.5, x0, hh_c, z0, cu0, cv0, x1, hh_c, z1, cu1, cv1, 0.0, hh_c, 0.0, 0.5, 0.5, false)
+    end
+else
+    local R_maj, r_min = rad * 0.78, math_max(8.0, rad * 0.28 * hmul)
+    for ri = 0, rings - 1 do
+        local v_a, v_b = ri / rings, (ri + 1) / rings
+        local ph0, ph1 = v_a * TWO_PI, v_b * TWO_PI
+        local cp0, sp0, cp1, sp1 = math_cos(ph0), math_sin(ph0), math_cos(ph1), math_sin(ph1)
+        local tv0, tv1 = tile_uv(v_a, v_b, v_rep)
+        for si = 0, segs - 1 do
+            local u_a, u_b = si / segs, (si + 1) / segs
+            local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
+            local ct0, st0, ct1, st1 = math_cos(th0), math_sin(th0), math_cos(th1), math_sin(th1)
+            local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
+            local rr0, rr1 = R_maj + r_min * cp0, R_maj + r_min * cp1
+            emit_quad(rr0*ct0, r_min*sp0, rr0*st0, tu0, tv0, rr0*ct1, r_min*sp0, rr0*st1, tu1, tv0,
+                      rr1*ct1, r_min*sp1, rr1*st1, tu1, tv1, rr1*ct0, r_min*sp1, rr1*st0, tu0, tv1, false)
+        end
+    end
+end
+if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+
+@追従目標点
+--information:Aul2Box 追従目標点 (現在レイヤーの3D座標をカメラ自動追従バスへ公開)
+--label:Aul2Box\3D配置
+--require:2003500
+--track@cam_target_slot:目標枠,1,16,1,1
+--track@off_x:補正X,-5000,5000,0,1
+--track@off_y:補正Y,-5000,5000,0,1
+--track@off_z:補正Z,-5000,5000,0,1
+--trackgroup@off_x,off_y,off_z:目標補正
+--check@pub_on:公開有効,1
+
+local function safe_num(v, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    return x
+end
+local function safe_clamp(v, lo, hi, def)
+    local x = safe_num(v, def)
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+if pub_on ~= 0 then
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.cam_targets = _G._AUL2_BUS.cam_targets or {}
+    local slot = math.floor(safe_clamp(cam_target_slot, 1, 16, 1))
+    _G._AUL2_BUS.cam_targets[slot] = {
+        x = safe_num(obj.x, 0.0) + safe_num(obj.ox, 0.0) + safe_clamp(off_x, -5000.0, 5000.0, 0.0),
+        y = safe_num(obj.y, 0.0) + safe_num(obj.oy, 0.0) + safe_clamp(off_y, -5000.0, 5000.0, 0.0),
+        z = safe_num(obj.z, 0.0) + safe_num(obj.oz, 0.0) + safe_clamp(off_z, -5000.0, 5000.0, 0.0),
+        rx = safe_num(obj.rx, 0.0),
+        ry = safe_num(obj.ry, 0.0),
+        rz = safe_num(obj.rz, 0.0),
+        frame = math.floor(safe_clamp(obj.frame, 0, 1e7, 0))
+    }
+end

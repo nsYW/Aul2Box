@@ -1,0 +1,2199 @@
+@シネマ調色
+--information:Aul2Box Color: Oklab/AgX/Khronos PBR Neutral シネマ調色 v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--track@exposure_ev:露出EV,-5,5,0,0.05
+--track@contrast:対比,0.1,3,1,0.01
+--track@oklab_sat:彩度,0,2.5,1,0.01
+--track@oklab_hue:色相,-180,180,0,0.5
+--track@temp_k:色温度,-1,1,0,0.02
+--track@tint:色被り,-1,1,0,0.02
+--select@tonemap:トーン=1,なし=0,AgX=1,AgX強=2,PBR中立=3,ACES=4,Reinh=5
+--color@lift_col:暗部色,0x808080
+--color@gamma_col:中間色,0x808080
+--color@gain_col:明部色,0xffffff
+--[[pixelshader@color_grade_oklab_agx:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float exposureEV;
+    float contrast;
+    float okSat;
+    float okHueRad;
+    float tempShift;
+    float tintShift;
+    float tmMode;
+    float pad0;
+    float liftR; float liftG; float liftB; float pad1;
+    float gamR;  float gamG;  float gamB;  float pad2;
+    float gainR; float gainG; float gainB; float pad3;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float3 tm_agx(float3 cLin, float punchy) {
+    static const float3x3 INSET = float3x3(
+        0.8566271533f, 0.0951212405f, 0.0482516061f,
+        0.1373189729f, 0.7612419906f, 0.1014390365f,
+        0.1118982130f, 0.0767994186f, 0.8113023684f
+    );
+    static const float3x3 OUTSET = float3x3(
+         1.1968790051f, -0.0980208811f, -0.0990297441f,
+        -0.0528968518f,  1.1519031299f, -0.0989611768f,
+        -0.0529716355f, -0.0980434501f,  1.1510736726f
+    );
+    float3 v = mul(INSET, max(cLin, 0.0f));
+    v = clamp(log2(max(v, 1e-10f)), -12.473931188f, 4.026068812f);
+    v = (v + 12.473931188f) * (1.0f / 16.5f);
+    float3 v2 = v * v;
+    float3 v4 = v2 * v2;
+    v = 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v + 0.4298f * v2 + 0.1191f * v - 0.00232f;
+    if (punchy > 0.001f) {
+        float luma = dot(v, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 p = pow(max(v, 1e-6f), 1.35f);
+        p = luma + (p - luma) * 1.4f;
+        v = lerp(v, p, saturate(punchy));
+    }
+    return saturate(mul(OUTSET, v));
+}
+
+float3 tm_pbr_neutral(float3 color) {
+    float x = min(color.r, min(color.g, color.b));
+    float offset = (x < 0.08f) ? (x - 6.25f * x * x) : 0.04f;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < 0.76f) {
+        return saturate(color);
+    }
+    const float d = 0.24f;
+    float newPeak = 1.0f - (d * d) / (peak + d - 0.76f);
+    color *= (newPeak / max(peak, 1e-6f));
+    float g = 1.0f - 1.0f / (0.15f * (peak - newPeak) + 1.0f);
+    return saturate(lerp(color, float3(newPeak, newPeak, newPeak), g));
+}
+
+float3 tm_aces(float3 x) {
+    x = max(x, 0.0f) * 0.6f;
+    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+float3 tm_reinhard_jodie(float3 v) {
+    v = max(v, 0.0f);
+    float l = dot(v, float3(0.2126f, 0.7152f, 0.0722f));
+    float3 tv = v / (1.0f + v);
+    return saturate(lerp(v / (1.0f + l), tv, tv));
+}
+
+float4 color_grade_oklab_agx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = srgb_to_lin(max(c.rgb / max(oa, 1e-5f), 0.0f));
+
+    rgb *= exp2(clamp(exposureEV, -10.0f, 10.0f));
+    float3 wb = max(float3(1.0f + tempShift * 0.28f, 1.0f + tintShift * 0.22f, 1.0f - tempShift * 0.28f), 0.05f);
+    rgb *= wb;
+
+    float3 liftOff = (float3(liftR, liftG, liftB) - 0.5019608f) * 0.5f;
+    float3 gamPow  = exp2((0.5019608f - float3(gamR, gamG, gamB)) * 2.0f);
+    float3 gainMul = max(float3(gainR, gainG, gainB), 0.001f);
+    rgb = max(rgb * gainMul + liftOff, 0.0f);
+    rgb = pow(max(rgb, 1e-6f), clamp(gamPow, 0.2f, 5.0f));
+
+    if (abs(okSat - 1.0f) > 1e-4f || abs(okHueRad) > 1e-4f) {
+        float3 lab = lin_to_oklab(rgb);
+        float ch = cos(okHueRad);
+        float sh = sin(okHueRad);
+        float aNew = (lab.y * ch - lab.z * sh) * max(okSat, 0.0f);
+        float bNew = (lab.y * sh + lab.z * ch) * max(okSat, 0.0f);
+        rgb = max(oklab_to_lin(float3(lab.x, aNew, bNew)), 0.0f);
+    }
+
+    if (abs(contrast - 1.0f) > 1e-4f) {
+        rgb = 0.18f * pow(max(rgb / 0.18f, 1e-6f), max(contrast, 0.05f));
+    }
+
+    float3 outRgb = rgb;
+    if (tmMode < 0.5f) {
+        outRgb = lin_to_srgb(rgb);
+    } else if (tmMode < 1.5f) {
+        outRgb = tm_agx(rgb, 0.0f);
+    } else if (tmMode < 2.5f) {
+        outRgb = tm_agx(rgb, 0.65f);
+    } else if (tmMode < 3.5f) {
+        outRgb = lin_to_srgb(tm_pbr_neutral(rgb));
+    } else if (tmMode < 4.5f) {
+        outRgb = lin_to_srgb(tm_aces(rgb));
+    } else {
+        outRgb = lin_to_srgb(tm_reinhard_jodie(rgb));
+    }
+
+    float3 pre = outRgb * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local lr, lg, lb = hex_to_rgb(lift_col)
+local gr, gg, gb = hex_to_rgb(gamma_col)
+local nr, ng, nb = hex_to_rgb(gain_col)
+obj.pixelshader("color_grade_oklab_agx", "object", "object", {
+    safe_num(exposure_ev, -10.0, 10.0, 0.0),
+    safe_num(contrast, 0.05, 5.0, 1.0),
+    safe_num(oklab_sat, 0.0, 4.0, 1.0),
+    safe_num(oklab_hue, -360.0, 360.0, 0.0) * DEG2RAD,
+    safe_num(temp_k, -2.0, 2.0, 0.0),
+    safe_num(tint, -2.0, 2.0, 0.0),
+    math_floor(safe_num(tonemap, 0.0, 5.0, 1.0) + 0.5),
+    0.0,
+    lr, lg, lb, 0.0,
+    gr, gg, gb, 0.0,
+    nr, ng, nb, 0.0
+}, "copy", "dot")
+
+@グラデ地図
+--information:Aul2Box Color: 多点Oklabグラデマップ & 2D空間グラデーション v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@g_mode:方式=0,輝度地図=0,線形空間=1,放射空間=2,円錐空間=3,四隅補間=4,虹色空間=5
+--group@grp_map:地図設定,true
+--hide@grp_map:g_mode~=0
+--colorlist@grad_cols:配色1|配色2|配色3,0x101830|0xd05040|0xfff2d0,8,position
+--select@grad_space:色空間=0,Oklab=0,Oklch=1,リニア=2
+--track@grad_shift:位相,-2,2,0,0.01
+--track@grad_repeat:反復,0.25,10,1,0.05
+--track@grad_mix:適用率,0,100,100,0.5
+--group@grp_sp:空間設定,true
+--hide@grp_sp:g_mode==0
+--track@gr2_angle:角度,-360,360,0,0.5
+--track@gr2_cx:中心X,-2000,2000,0,0.5
+--track@gr2_cy:中心Y,-2000,2000,0,0.5
+--trackgroup@gr2_cx,gr2_cy:Grad2Center
+--track@gr2_scale:倍率,10,400,100,0.5
+--track@gr2_count:色数,2,4,3,1
+--color@gr2_c0:色1,0x1a2a6c
+--color@gr2_c1:色2,0xb21f1f
+--color@gr2_c2:色3,0xfdbb2d
+--color@gr2_c3:色4,0x43cea2
+--select@gr2_blend:合成=0,通常=0,乗算=1,画面=2,重畳=3,軟光=4
+--track@gr2_opacity:不透明,0,100,100,0.5
+--check@gr2_keep_alpha:α保持,1
+--check@gr2_anchor:アンカー,0
+--[[pixelshader@gradmap_oklab:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float numStops;
+    float gradSpace;
+    float gradShift;
+    float gradRepeat;
+    float gradMix;
+    float pad0;
+    float pad1;
+    float pad2;
+    float s0r; float s0g; float s0b; float s0p;
+    float s1r; float s1g; float s1b; float s1p;
+    float s2r; float s2g; float s2b; float s2p;
+    float s3r; float s3g; float s3b; float s3p;
+    float s4r; float s4g; float s4b; float s4p;
+    float s5r; float s5g; float s5b; float s5p;
+    float s6r; float s6g; float s6b; float s6p;
+    float s7r; float s7g; float s7b; float s7p;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float3 lerp_color_space(float3 cA, float3 cB, float t, float sp) {
+    float3 linA = srgb_to_lin(cA);
+    float3 linB = srgb_to_lin(cB);
+    if (sp > 1.5f) {
+        return saturate(lin_to_srgb(lerp(linA, linB, t)));
+    }
+    float3 labA = lin_to_oklab(linA);
+    float3 labB = lin_to_oklab(linB);
+    if (sp < 0.5f) {
+        return saturate(lin_to_srgb(oklab_to_lin(lerp(labA, labB, t))));
+    }
+    float c1 = length(labA.yz);
+    float c2 = length(labB.yz);
+    float h1 = (abs(labA.y) + abs(labA.z) > 1e-7f) ? atan2(labA.z, labA.y) : 0.0f;
+    float h2 = (abs(labB.y) + abs(labB.z) > 1e-7f) ? atan2(labB.z, labB.y) : 0.0f;
+    float dh = h2 - h1;
+    if (dh > 3.14159265f) dh -= 6.28318530f;
+    if (dh < -3.14159265f) dh += 6.28318530f;
+    float h = h1 + dh * t;
+    float ch = lerp(c1, c2, t);
+    float L = lerp(labA.x, labB.x, t);
+    return saturate(lin_to_srgb(oklab_to_lin(float3(L, ch * cos(h), ch * sin(h)))));
+}
+
+float4 gradmap_oklab(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 orig = max(c.rgb / max(oa, 1e-5f), 0.0f);
+    float luma = saturate(dot(srgb_to_lin(orig), float3(0.2126f, 0.7152f, 0.0722f)));
+    float t = luma * max(gradRepeat, 0.01f) + gradShift;
+    t = (abs(gradRepeat - 1.0f) > 1e-3f || abs(gradShift) > 1e-3f) ? frac(t) : saturate(t);
+
+    float4 stops[8] = {
+        float4(s0r, s0g, s0b, s0p), float4(s1r, s1g, s1b, s1p),
+        float4(s2r, s2g, s2b, s2p), float4(s3r, s3g, s3b, s3p),
+        float4(s4r, s4g, s4b, s4p), float4(s5r, s5g, s5b, s5p),
+        float4(s6r, s6g, s6b, s6p), float4(s7r, s7g, s7b, s7p)
+    };
+    uint N = clamp((uint)numStops, 1u, 8u);
+    float3 mapped = stops[0].rgb;
+    if (N >= 2u) {
+        if (t <= stops[0].w) {
+            mapped = stops[0].rgb;
+        } else if (t >= stops[N - 1u].w) {
+            mapped = stops[N - 1u].rgb;
+        } else {
+            [loop]
+            for (uint i = 0u; i + 1u < N; ++i) {
+                float p0 = stops[i].w;
+                float p1 = stops[i + 1u].w;
+                if (t >= p0 && t <= p1) {
+                    float f = (t - p0) / max(p1 - p0, 1e-5f);
+                    mapped = lerp_color_space(stops[i].rgb, stops[i + 1u].rgb, saturate(f), gradSpace);
+                    break;
+                }
+            }
+        }
+    }
+
+    float3 outRgb = lerp(orig, mapped, saturate(gradMix)) * oa;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@spatial_grad_oklab:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float gradType;
+    float angleRad;
+    float centerU;
+    float centerV;
+    float scaleInv;
+    float numColors;
+    float blendMode;
+    float opacity;
+    float keepAlpha;
+    float pad0;
+    float c0R; float c0G; float c0B; float pad1;
+    float c1R; float c1G; float c1B; float pad2;
+    float c2R; float c2G; float c2B; float pad3;
+    float c3R; float c3G; float c3B; float pad4;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float3 eval_multi_oklab(float t, float3 l0, float3 l1, float3 l2, float3 l3, uint cnt) {
+    t = saturate(t);
+    if (cnt <= 2u) {
+        return lerp(l0, l1, t);
+    } else if (cnt == 3u) {
+        return (t < 0.5f) ? lerp(l0, l1, t * 2.0f) : lerp(l1, l2, (t - 0.5f) * 2.0f);
+    } else {
+        float u = t * 3.0f;
+        if (u < 1.0f) return lerp(l0, l1, u);
+        if (u < 2.0f) return lerp(l1, l2, u - 1.0f);
+        return lerp(l2, l3, u - 2.0f);
+    }
+}
+
+float3 blend_grad(float3 bg, float3 fg, uint bm) {
+    if (bm == 0u) return fg;
+    if (bm == 1u) return bg * fg;
+    if (bm == 2u) return 1.0f - (1.0f - bg) * (1.0f - fg);
+    if (bm == 3u) return (bg < 0.5f) ? (2.0f * bg * fg) : (1.0f - 2.0f * (1.0f - bg) * (1.0f - fg));
+    float3 d = (bg <= 0.25f) ? (((16.0f * bg - 12.0f) * bg + 4.0f) * bg) : sqrt(max(bg, 0.0f));
+    return (fg <= 0.5f) ? (bg - (1.0f - 2.0f * fg) * bg * (1.0f - bg)) : (bg + (2.0f * fg - 1.0f) * (d - bg));
+}
+
+float4 spatial_grad_oklab(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 srcC = src.Load(int3(ip, 0));
+    float oa = safe_f(srcC.a, 0.0f, 1.0f);
+    float3 bgRgb = (oa > 1e-5f) ? max(srcC.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    float aspect = width / max(height, 1.0f);
+    float2 d = (uv - float2(centerU, centerV)) * scaleInv;
+    float ca = cos(angleRad);
+    float sa = sin(angleRad);
+    float2 rd = float2(d.x * ca + d.y * sa, -d.x * sa + d.y * ca);
+
+    float3 lab0 = lin_to_oklab(srgb_to_lin(float3(c0R, c0G, c0B)));
+    float3 lab1 = lin_to_oklab(srgb_to_lin(float3(c1R, c1G, c1B)));
+    float3 lab2 = lin_to_oklab(srgb_to_lin(float3(c2R, c2G, c2B)));
+    float3 lab3 = lin_to_oklab(srgb_to_lin(float3(c3R, c3G, c3B)));
+    uint cnt = clamp((uint)round(numColors), 2u, 4u);
+    uint gt = (uint)clamp(round(gradType), 0.0f, 4.0f);
+
+    float3 outLab = lab0;
+    if (gt == 0u) {
+        outLab = eval_multi_oklab(rd.x + 0.5f, lab0, lab1, lab2, lab3, cnt);
+    } else if (gt == 1u) {
+        float2 da = float2(d.x * aspect, d.y);
+        float r = length(da) * 2.0f;
+        outLab = eval_multi_oklab(r, lab0, lab1, lab2, lab3, cnt);
+    } else if (gt == 2u) {
+        float2 da = float2(d.x * aspect, d.y);
+        float ang = ((abs(da.x) + abs(da.y) > 1e-7f) ? atan2(da.y, da.x) : 0.0f) - angleRad;
+        float t = frac((ang + 6.2831853f * 4.0f) / 6.2831853f);
+        outLab = eval_multi_oklab(t, lab0, lab1, lab2, lab3, cnt);
+    } else if (gt == 3u) {
+        float2 q = saturate(rd + 0.5f);
+        float3 topL = lerp(lab0, lab1, q.x);
+        float3 botL = lerp(lab2, lab3, q.x);
+        outLab = lerp(topL, botL, q.y);
+    } else {
+        float hue = (rd.x + 0.5f) * 6.2831853f;
+        outLab = float3(0.72f, 0.16f * cos(hue), 0.16f * sin(hue));
+    }
+
+    float3 gradRgb = saturate(lin_to_srgb(oklab_to_lin(outLab)));
+    uint bm = (uint)clamp(round(blendMode), 0.0f, 4.0f);
+    float op = saturate(opacity);
+    float outA = (keepAlpha > 0.5f) ? oa : saturate(max(oa, op));
+    if (outA < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 comp = (oa > 1e-5f) ? lerp(bgRgb, blend_grad(bgRgb, gradRgb, bm), op) : gradRgb;
+    float3 pre = comp * outA;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local table_sort = table.sort
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function cmp_stop(a, b) return a.p < b.p end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local gm = safe_int(g_mode, 0, 5, 0)
+if gm == 0 then
+    local raw_list = (type(grad_cols) == "table" and #grad_cols > 0) and grad_cols or {
+        { col = 0x101830, pos = 0.0 },
+        { col = 0xd05040, pos = 0.5 },
+        { col = 0xfff2d0, pos = 1.0 }
+    }
+    local n_raw = math_min(#raw_list, 8)
+    local stops = {}
+    for i = 1, n_raw do
+        local item = raw_list[i]
+        local col_v = (type(item) == "table") and (item.col or 0xffffff) or tonumber(item) or 0xffffff
+        local pos_v = (type(item) == "table" and item.pos ~= nil) and tonumber(item.pos)
+                      or ((n_raw > 1) and ((i - 1) / (n_raw - 1)) or 0.0)
+        local r, g, b = hex_to_rgb(col_v)
+        stops[i] = { r = r, g = g, b = b, p = safe_num(pos_v, 0.0, 1.0, 0.0) }
+    end
+    table_sort(stops, cmp_stop)
+    local cb = {
+        n_raw,
+        safe_int(grad_space, 0, 2, 0),
+        safe_num(grad_shift, -10.0, 10.0, 0.0),
+        safe_num(grad_repeat, 0.05, 32.0, 1.0),
+        safe_num(grad_mix, 0.0, 100.0, 100.0) * 0.01,
+        0.0, 0.0, 0.0
+    }
+    for i = 1, 8 do
+        local st = stops[i] or stops[n_raw]
+        cb[#cb + 1] = st.r
+        cb[#cb + 1] = st.g
+        cb[#cb + 1] = st.b
+        cb[#cb + 1] = st.p
+    end
+    obj.pixelshader("gradmap_oklab", "object", "object", cb, "copy", "dot")
+else
+    if gr2_anchor and gr2_anchor ~= 0 and type(obj.setanchor) == "function" then
+        obj.setanchor("gr2_cx,gr2_cy", 0, "small")
+    end
+    local gtype = gm - 1
+    local gang = safe_num(gr2_angle, -3600.0, 3600.0, 0.0) * DEG2RAD
+    local gcx = safe_num(gr2_cx, -4000.0, 4000.0, 0.0)
+    local gcy = safe_num(gr2_cy, -4000.0, 4000.0, 0.0)
+    local gsc = safe_num(gr2_scale, 5.0, 1000.0, 100.0) * 0.01
+    local gcnt = safe_int(gr2_count, 2, 4, 3)
+    local gbl = safe_int(gr2_blend, 0, 4, 0)
+    local gop = safe_num(gr2_opacity, 0.0, 100.0, 100.0) * 0.01
+    local gka = (gr2_keep_alpha and gr2_keep_alpha ~= 0) and 1.0 or 0.0
+    local r0, g0, b0 = hex_to_rgb(gr2_c0)
+    local r1, g1, b1 = hex_to_rgb(gr2_c1)
+    local r2, g2, b2 = hex_to_rgb(gr2_c2)
+    local r3, g3, b3 = hex_to_rgb(gr2_c3)
+    obj.pixelshader("spatial_grad_oklab", "object", "object", {
+        w, h, gtype, gang,
+        0.5 + gcx / w, 0.5 + gcy / h, 1.0 / math_max(gsc, 0.05), gcnt,
+        gbl, gop, gka, 0.0,
+        r0, g0, b0, 0.0,
+        r1, g1, b1, 0.0,
+        r2, g2, b2, 0.0,
+        r3, g3, b3, 0.0
+    }, "copy", "dot")
+end
+
+@3DLUT
+--information:Aul2Box Color: 3D .cube 四面体LUT & Wasserstein色彩転写 v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@lut_submode:種類=1,Cube=0,映画青橙=1,Kodak=2,ネオン=3,参考転写=4
+--file@lut_file:LUT
+--hide@lut_file:lut_submode~=0
+--file@lut_ref_img:参考画像
+--hide@lut_ref_img:lut_submode~=4
+--track@lut_strength:強度,0,100,85,0.5
+--[[pixelshader@lut3d_tetra_local:
+Texture2D src    : register(t0);
+Texture2D lutTex : register(t1);
+
+cbuffer constant0 : register(b0) {
+    float lutSize;
+    float strength;
+    float fallbackPreset;
+    float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 fetch_lut(int3 idx, int N) {
+    int3 ci = clamp(idx, int3(0, 0, 0), int3(N - 1, N - 1, N - 1));
+    int2 tc = int2(ci.x + ci.z * N, ci.y);
+    float4 s = lutTex.Load(int3(tc, 0));
+    return (s.a > 1e-5f) ? max(s.rgb / max(s.a, 1e-5f), 0.0f) : max(s.rgb, 0.0f);
+}
+
+float3 eval_builtin_look(float3 c, float p) {
+    float luma = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    if (p < 1.5f) {
+        // Teal & Orange
+        float3 sh = float3(0.05f, 0.24f, 0.34f);
+        float3 hi = float3(1.04f, 0.76f, 0.48f);
+        float3 grade = lerp(sh, hi, smoothstep(0.08f, 0.92f, luma));
+        return saturate(lerp(c, c * 0.55f + grade * 0.55f, 0.65f));
+    } else if (p < 2.5f) {
+        // Kodak 2383 Print Look
+        float3 s = c * c * (3.0f - 2.0f * c);
+        float3 warm = float3(s.r * 1.05f + 0.01f, s.g * 0.99f, s.b * 0.91f + 0.02f * (1.0f - luma));
+        return saturate(warm);
+    } else {
+        // Cyberpunk Neon
+        float3 sh = float3(0.10f, 0.05f, 0.28f);
+        float3 hi = float3(1.05f, 0.25f, 0.85f);
+        float3 cy = float3(0.12f, 0.95f, 1.02f);
+        float3 m = lerp(sh, lerp(cy, hi, saturate(c.r - c.b + 0.5f)), smoothstep(0.05f, 0.95f, luma));
+        return saturate(lerp(c, m, 0.65f));
+    }
+}
+
+float4 lut3d_tetra_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 orig = src.Load(int3(ip, 0));
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 c = saturate(orig.rgb / max(oa, 1e-5f));
+    float3 res = c;
+    if (fallbackPreset > 0.5f) {
+        res = eval_builtin_look(c, fallbackPreset);
+    } else {
+        int N = clamp((int)lutSize, 2, 65);
+        float3 coord = c * (float)(N - 1);
+        int3 i0 = min(int3(floor(coord)), int3(N - 2, N - 2, N - 2));
+        float3 f = saturate(coord - float3(i0));
+
+        float3 c000 = fetch_lut(i0, N);
+        float3 c111 = fetch_lut(i0 + int3(1, 1, 1), N);
+        if (f.r >= f.g) {
+            if (f.g >= f.b) {
+                res = (1.0f - f.r) * c000 + (f.r - f.g) * fetch_lut(i0 + int3(1, 0, 0), N)
+                    + (f.g - f.b) * fetch_lut(i0 + int3(1, 1, 0), N) + f.b * c111;
+            } else if (f.r >= f.b) {
+                res = (1.0f - f.r) * c000 + (f.r - f.b) * fetch_lut(i0 + int3(1, 0, 0), N)
+                    + (f.b - f.g) * fetch_lut(i0 + int3(1, 0, 1), N) + f.g * c111;
+            } else {
+                res = (1.0f - f.b) * c000 + (f.b - f.r) * fetch_lut(i0 + int3(0, 0, 1), N)
+                    + (f.r - f.g) * fetch_lut(i0 + int3(1, 0, 1), N) + f.g * c111;
+            }
+        } else {
+            if (f.b >= f.g) {
+                res = (1.0f - f.b) * c000 + (f.b - f.g) * fetch_lut(i0 + int3(0, 0, 1), N)
+                    + (f.g - f.r) * fetch_lut(i0 + int3(0, 1, 1), N) + f.r * c111;
+            } else if (f.b >= f.r) {
+                res = (1.0f - f.g) * c000 + (f.g - f.b) * fetch_lut(i0 + int3(0, 1, 0), N)
+                    + (f.b - f.r) * fetch_lut(i0 + int3(0, 1, 1), N) + f.r * c111;
+            } else {
+                res = (1.0f - f.g) * c000 + (f.g - f.r) * fetch_lut(i0 + int3(0, 1, 0), N)
+                    + (f.r - f.b) * fetch_lut(i0 + int3(1, 1, 0), N) + f.b * c111;
+            }
+        }
+    }
+    float3 outRgb = lerp(c, max(res, 0.0f), saturate(strength)) * oa;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
+}
+]]
+
+local math_floor = math.floor
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str = safe_num(lut_strength, 0.0, 100.0, 85.0) * 0.01
+if str <= 1e-4 then return end
+
+local sub = math_floor(safe_num(lut_submode, 0.0, 4.0, 1.0) + 0.5)
+local B = safe_require("aul2box")
+local nat = B and type(B.core) == "function" and B.core() or nil
+local applied = false
+
+if sub == 4 and type(lut_ref_img) == "string" and lut_ref_img ~= ""
+   and nat and type(nat.color_transfer_wasserstein) == "function"
+   and type(nat.lut3d_export_strip) == "function" then
+    obj.copybuffer("cache:aul2_ot_src", "object")
+    local sdata, sw, sh = obj.getpixeldata("cache:aul2_ot_src", "rgba")
+    if obj.load("image", lut_ref_img) then
+        local rdata, rw, rh = obj.getpixeldata("object", "rgba")
+        obj.copybuffer("object", "cache:aul2_ot_src")
+        if sdata and rdata then
+            local ok_ot, lut_h = pcall(nat.color_transfer_wasserstein, sdata, sw, sh, rdata, rw, rh, 20)
+            if ok_ot and lut_h then
+                local N = 33
+                obj.clearbuffer("tempbuffer", N * N, N, 0x000000)
+                local st_data, st_w, st_h = obj.getpixeldata("tempbuffer", "rgba")
+                if st_data and pcall(nat.lut3d_export_strip, lut_h, st_data, st_w, st_h) then
+                    obj.putpixeldata("tempbuffer", st_data, st_w, st_h, "rgba")
+                    obj.copybuffer("cache:aul2_lut3d", "tempbuffer")
+                    obj.pixelshader("lut3d_tetra_local", "object", { "object", "cache:aul2_lut3d" }, {
+                        N, str, 0.0, 0.0
+                    }, "copy", "dot")
+                    applied = true
+                end
+                if type(nat.destroy) == "function" then pcall(nat.destroy, lut_h) end
+            end
+        end
+    else
+        obj.copybuffer("object", "cache:aul2_ot_src")
+    end
+end
+
+if not applied and sub == 0 and type(lut_file) == "string" and lut_file ~= ""
+   and nat and type(nat.lut3d_load_cube) == "function" and type(nat.lut3d_apply_rgba) == "function" then
+    local ok_l, lut_h = pcall(nat.lut3d_load_cube, lut_file, false)
+    if ok_l and lut_h then
+        local data, pw, ph = obj.getpixeldata("object", "rgba")
+        if data and pcall(nat.lut3d_apply_rgba, lut_h, data, pw, ph, str) then
+            obj.putpixeldata("object", data, pw, ph, "rgba")
+            applied = true
+        end
+        if type(nat.destroy) == "function" then pcall(nat.destroy, lut_h) end
+    end
+end
+
+if not applied and B and type(B.upload_lut3d_cache) == "function" then
+    local lut_obj = nil
+    if sub == 0 and type(lut_file) == "string" and lut_file ~= "" and type(B.parse_cube_lut) == "function" then
+        lut_obj = B.parse_cube_lut(lut_file)
+    elseif sub >= 1 and sub <= 3 and type(B.make_procedural_lut) == "function" then
+        lut_obj = B.make_procedural_lut(17, sub)
+    elseif type(B.make_procedural_lut) == "function" then
+        lut_obj = B.make_procedural_lut(17, 1)
+    end
+    if lut_obj then
+        local ok_up, lut_n = B.upload_lut3d_cache(lut_obj, "cache:aul2_lut3d")
+        if ok_up then
+            obj.pixelshader("lut3d_tetra_local", "object", { "object", "cache:aul2_lut3d" }, {
+                lut_n, str, 0.0, 0.0
+            }, "copy", "dot")
+            applied = true
+        end
+    end
+end
+
+if not applied then
+    local preset_id = (sub >= 1 and sub <= 3) and sub or 1
+    obj.pixelshader("lut3d_tetra_local", "object", { "object", "object" }, {
+        17.0, str, preset_id, 0.0
+    }, "copy", "dot")
+end
+
+@減色と形態
+--information:Aul2Box Color: Oklab減色・K-Means++ & モルフォロジー・適応二値化 v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@qm_mode:処理=0,減色=0,膨張=1,収縮=2,開処理=3,閉処理=4,輪郭勾配=5,白帽抽出=6,黒帽抽出=7,適応二値=8
+--group@grp_q:減色設定,true
+--hide@grp_q:qm_mode~=0
+--select@quant_algo:方式=0,GPU減色=0,Wu減色=1,KMeans=2
+--track@quant_levels:階調数,2,64,8,1
+--track@quant_dither:ディザ,0,100,25,0.5
+--group@grp_m:形態設定,true
+--hide@grp_m:qm_mode==0
+--select@mp_shape:形状=0,矩形=0,十字=1,楕円=2
+--track@mp_rx:半径X,0,48,3,1
+--track@mp_ry:半径Y,0,48,3,1
+--track@mp_adapt_c:補正C,-50,50,4,0.5
+--track@mp_mix:適用率,0,100,100,0.5
+--check@mp_use_native:高速演算,1
+--[[pixelshader@quant_oklab_gpu:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float levels;
+    float ditherAmt;
+    float frameSeed;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float4 quant_oklab_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
+    float3 lab = lin_to_oklab(srgb_to_lin(rgb));
+
+    float n = max(levels - 1.0f, 1.0f);
+    float ign = frac(52.9829189f * frac(dot(pos.xy + frac(frameSeed * 0.015625f) * 5.588238f, float2(0.06711056f, 0.00583715f))));
+    float d = (ign - 0.5f) * saturate(ditherAmt);
+
+    float Lq = floor(saturate(lab.x) * n + 0.5f + d) / n;
+    float abStep = max(n * 0.75f, 1.0f);
+    float aq = floor((lab.y * 2.5f + 0.5f) * abStep + 0.5f + d) / abStep;
+    float bq = floor((lab.z * 2.5f + 0.5f) * abStep + 0.5f + d) / abStep;
+    float3 qLab = float3(saturate(Lq), (aq - 0.5f) * 0.4f, (bq - 0.5f) * 0.4f);
+
+    float3 outRgb = saturate(lin_to_srgb(oklab_to_lin(qLab))) * oa;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@morph_adapt_gpu:
+Texture2D texA : register(t0);
+Texture2D texB : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float passOp;
+    float shape;
+    float rx;
+    float ry;
+    float adaptC;
+    float mixAmt;
+    float pad0;
+    float pad1;
+    float pad2;
+    float pad3;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 morph_adapt_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float2 invS = 1.0f / float2((float)W, (float)H);
+    uint op = (uint)clamp(round(passOp), 0.0f, 4.0f);
+
+    if (op == 4u) {
+        float4 a = texA.Load(int3(ip, 0));
+        float4 b = texB.Load(int3(ip, 0));
+        float4 m = lerp(b, a, saturate(mixAmt));
+        return float4(safe_f(m.r, 0.0f, 65000.0f), safe_f(m.g, 0.0f, 65000.0f), safe_f(m.b, 0.0f, 65000.0f), safe_f(m.a, 0.0f, 1.0f));
+    }
+
+    if (op == 2u) {
+        float4 a = texA.Load(int3(ip, 0));
+        float4 b = texB.Load(int3(ip, 0));
+        float oa = safe_f(b.a, 0.0f, 1.0f);
+        float3 ra = (a.a > 1e-5f) ? max(a.rgb / max(a.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float3 rb = (oa > 1e-5f) ? max(b.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float3 diff = max(ra - rb, 0.0f) * oa;
+        return float4(safe_f(diff.r, 0.0f, 65000.0f), safe_f(diff.g, 0.0f, 65000.0f), safe_f(diff.b, 0.0f, 65000.0f), oa);
+    }
+
+    float4 orig = texA.Load(int3(ip, 0));
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    int radX = clamp((int)round(rx), 0, 8);
+    int radY = clamp((int)round(ry), 0, 8);
+    float strideX = (radX > 0) ? max(rx / (float)radX, 1.0f) : 1.0f;
+    float strideY = (radY > 0) ? max(ry / (float)radY, 1.0f) : 1.0f;
+    uint sh = (uint)clamp(round(shape), 0.0f, 2.0f);
+
+    if (op == 3u) {
+        if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float3 origRgb = max(orig.rgb / max(oa, 1e-5f), 0.0f);
+        float curLum = dot(origRgb, float3(0.2126f, 0.7152f, 0.0722f));
+        int kX = max(radX, 1);
+        int kY = max(radY, 1);
+        float lumAcc = 0.0f;
+        float wAcc = 0.0f;
+        [loop]
+        for (int dy = -kY; dy <= kY; ++dy) {
+            [loop]
+            for (int dx = -kX; dx <= kX; ++dx) {
+                float2 off = float2((float)dx * strideX, (float)dy * strideY);
+                float4 sc = texA.SampleLevel(smp, uv + off * invS, 0.0f);
+                float sa = safe_f(sc.a, 0.0f, 1.0f);
+                if (sa > 1e-5f) {
+                    float3 sr = max(sc.rgb / max(sa, 1e-5f), 0.0f);
+                    lumAcc += dot(sr, float3(0.2126f, 0.7152f, 0.0722f)) * sa;
+                    wAcc += sa;
+                }
+            }
+        }
+        float meanL = (wAcc > 1e-5f) ? (lumAcc / wAcc) : curLum;
+        float th = meanL - adaptC * 0.01f;
+        float bin = smoothstep(th - 0.015f, th + 0.015f, curLum);
+        float3 res = lerp(origRgb, float3(bin, bin, bin), saturate(mixAmt)) * oa;
+        return float4(safe_f(res.r, 0.0f, 65000.0f), safe_f(res.g, 0.0f, 65000.0f), safe_f(res.b, 0.0f, 65000.0f), oa);
+    }
+
+    bool isDilate = (op == 0u);
+    float4 best = orig;
+    [loop]
+    for (int j = -radY; j <= radY; ++j) {
+        [loop]
+        for (int i = -radX; i <= radX; ++i) {
+            bool keep = true;
+            if (sh == 1u) {
+                keep = (i == 0 || j == 0);
+            } else if (sh == 2u && radX > 0 && radY > 0) {
+                float nx = (float)i / (float)radX;
+                float ny = (float)j / (float)radY;
+                keep = (nx * nx + ny * ny <= 1.02f);
+            }
+            if (keep) {
+                float2 suv = uv + float2((float)i * strideX, (float)j * strideY) * invS;
+                float4 s = texA.SampleLevel(smp, suv, 0.0f);
+                best = isDilate ? max(best, s) : min(best, s);
+            }
+        }
+    }
+    float4 outC = lerp(orig, best, saturate(mixAmt));
+    return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_max   = math.max
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local B = safe_require("aul2box")
+local nat = B and type(B.core) == "function" and B.core() or nil
+local qm = safe_int(qm_mode, 0, 8, 0)
+
+if qm == 0 then
+    local lv = safe_int(quant_levels, 2, 64, 8)
+    local algo = safe_int(quant_algo, 0, 2, 0)
+    local done_nat = false
+    if (algo == 1 or algo == 2) and nat and type(nat.kmeans_oklab) == "function" then
+        local data, pw, ph = obj.getpixeldata("object", "rgba")
+        if data and pcall(nat.kmeans_oklab, data, pw, ph, lv, (algo == 1) and 12 or 20) then
+            obj.putpixeldata("object", data, pw, ph, "rgba")
+            done_nat = true
+        end
+    end
+    if not done_nat then
+        obj.pixelshader("quant_oklab_gpu", "object", "object", {
+            lv, safe_num(quant_dither, 0.0, 100.0, 25.0) * 0.01, safe_num(obj.frame, 0.0, 1e6, 0.0), 0.0
+        }, "copy", "dot")
+    end
+else
+    local mop = qm - 1
+    local msh = safe_int(mp_shape, 0, 2, 0)
+    local mrx = safe_int(mp_rx, 0, 48, 3)
+    local mry = safe_int(mp_ry, 0, 48, 3)
+    local mad = safe_num(mp_adapt_c, -50.0, 50.0, 4.0)
+    local mmix = safe_num(mp_mix, 0.0, 100.0, 100.0) * 0.01
+    if mmix <= 1e-4 then return end
+
+    local done_nat = false
+    local need_blend = (mmix < 0.999)
+    if need_blend then
+        obj.copybuffer("cache:aul2_mp_orig", "object")
+    end
+    if mop <= 6 and mp_use_native and mp_use_native ~= 0 and nat and type(nat.morph_2d) == "function" then
+        local data, pw, ph = obj.getpixeldata("object", "rgba")
+        if data and pw and ph and pw > 0 and ph > 0 then
+            if pcall(nat.morph_2d, data, pw, ph, mrx, mry, mop, msh) then
+                obj.putpixeldata("object", data, pw, ph, "rgba")
+                done_nat = true
+            end
+        end
+    end
+    if not done_nat then
+        if mop == 7 then
+            obj.pixelshader("morph_adapt_gpu", "object", { "object", "object" }, {
+                w, h, 3.0, msh, math_max(mrx, 1), math_max(mry, 1), mad, mmix, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            need_blend = false
+        elseif mop == 0 or mop == 1 then
+            obj.pixelshader("morph_adapt_gpu", "object", { "object", "object" }, {
+                w, h, mop, msh, mrx, mry, 0.0, mmix, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            need_blend = false
+        elseif mop == 2 then
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_tmp", { "object", "object" }, {
+                w, h, 1.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_tmp", "object" }, {
+                w, h, 0.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        elseif mop == 3 then
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_tmp", { "object", "object" }, {
+                w, h, 0.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_tmp", "object" }, {
+                w, h, 1.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        elseif mop == 4 then
+            obj.copybuffer("cache:aul2_mp_dil", "object")
+            obj.copybuffer("cache:aul2_mp_ero", "object")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_dil", { "object", "object" }, {
+                w, h, 0.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_ero", { "object", "object" }, {
+                w, h, 1.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_dil", "cache:aul2_mp_ero" }, {
+                w, h, 2.0, msh, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        elseif mop == 5 then
+            obj.copybuffer("cache:aul2_mp_src", "object")
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_tmp", { "cache:aul2_mp_src", "cache:aul2_mp_src" }, {
+                w, h, 1.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_tmp", "cache:aul2_mp_src" }, {
+                w, h, 0.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_src", "cache:aul2_mp_tmp" }, {
+                w, h, 2.0, msh, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        else
+            obj.copybuffer("cache:aul2_mp_src", "object")
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "cache:aul2_mp_tmp", { "cache:aul2_mp_src", "cache:aul2_mp_src" }, {
+                w, h, 0.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_tmp", "cache:aul2_mp_src" }, {
+                w, h, 1.0, msh, mrx, mry, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+            obj.copybuffer("cache:aul2_mp_tmp", "object")
+            obj.pixelshader("morph_adapt_gpu", "object", { "cache:aul2_mp_tmp", "cache:aul2_mp_src" }, {
+                w, h, 2.0, msh, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+    end
+    if need_blend then
+        obj.pixelshader("morph_adapt_gpu", "object", { "object", "cache:aul2_mp_orig" }, {
+            w, h, 4.0, 0.0, 0.0, 0.0, 0.0, mmix, 0.0, 0.0, 0.0, 0.0
+        }, "copy", "dot")
+    end
+end
+
+@ディザ二値
+--information:Aul2Box Color: STBN/IGN/R2/Bayer/Ostromoukhov ディザ二値化 v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@dith_algo:方式=0,IGN=0,R2乱数=1,Bayer=2,誤差拡散=3,大津自動=4,固定閾値=5,STBN=6
+--track@dith_thresh:閾値,0,100,50,0.5
+--color@dith_col_dark:暗部色,0x000000
+--color@dith_col_light:明部色,0xffffff
+--track@dith_bits:階調数,1,16,1,1
+--[[pixelshader@dither_binarize_gpu:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float algo;
+    float thresh;
+    float bits;
+    float frameSeed;
+    float darkR; float darkG; float darkB; float pad0;
+    float lightR; float lightG; float lightB; float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float bayer8x8(uint x, uint y) {
+    uint rx = x & 7u;
+    uint ry = y & 7u;
+    uint m = rx ^ ry;
+    uint v = 0u;
+    v |= ((m & 1u) << 5u) | ((ry & 1u) << 4u);
+    v |= ((m & 2u) << 2u) | ((ry & 2u) << 1u);
+    v |= ((m & 4u) >> 1u) | ((ry & 4u) >> 2u);
+    return ((float)v + 0.5f) * (1.0f / 64.0f);
+}
+
+float4 dither_binarize_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = saturate(c.rgb / max(oa, 1e-5f));
+    float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+
+    uint ux = (uint)max(ip.x, 0);
+    uint uy = (uint)max(ip.y, 0);
+    float n = 0.5f;
+    if (algo < 0.5f) {
+        float2 p = pos.xy + frac(frameSeed * 0.015625f) * 5.588238f;
+        n = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
+    } else if (algo < 1.5f) {
+        n = frac(0.5f + 0.7548776662f * (float)ux + 0.5698402909f * (float)uy);
+    } else if (algo < 2.5f) {
+        n = bayer8x8(ux, uy);
+    } else {
+        n = thresh;
+    }
+
+    float3 outRgb = rgb;
+    if (bits <= 1.5f) {
+        float tAdj = (algo > 4.5f) ? thresh : clamp(n + (thresh - 0.5f), 0.0f, 1.0f);
+        float bitVal = (luma >= tAdj) ? 1.0f : 0.0f;
+        outRgb = lerp(float3(darkR, darkG, darkB), float3(lightR, lightG, lightB), bitVal);
+    } else {
+        float steps = max(bits, 1.0f);
+        float dOff = (algo > 4.5f) ? 0.0f : (n - 0.5f);
+        outRgb = saturate(floor(rgb * steps + 0.5f + dOff) / steps);
+    }
+    float3 pre = outRgb * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local B = safe_require("aul2box")
+local algo = safe_int(dith_algo, 0, 6, 0)
+local lv = safe_int(dith_bits, 1, 16, 1)
+local th = safe_num(dith_thresh, 0.0, 100.0, 50.0)
+local done_nat = false
+
+if algo == 6 and B and type(B.dither_stbn) == "function" then
+    B.dither_stbn("object", "object", {
+        w = w, h = h,
+        bits = safe_int(lv + 1, 2, 12, 2),
+        strength = safe_num(th * 0.02, 0.0, 2.0, 1.0),
+        frame = safe_num(obj.frame, 0.0, 1e6, 0.0),
+        mode = 0
+    })
+    done_nat = true
+elseif algo == 3 then
+    local nat = B and type(B.core) == "function" and B.core() or nil
+    if nat and type(nat.dither_ostromoukhov) == "function" then
+        local data, pw, ph = obj.getpixeldata("object", "rgba")
+        if data and pcall(nat.dither_ostromoukhov, data, pw, ph, math_max(lv + 1, 2)) then
+            obj.putpixeldata("object", data, pw, ph, "rgba")
+            done_nat = true
+        end
+    end
+end
+
+if not done_nat then
+    local dr, dg, db = hex_to_rgb(dith_col_dark)
+    local lr, lg, lb = hex_to_rgb(dith_col_light)
+    local gpu_algo = (algo == 3) and 0 or ((algo == 4 or algo == 6) and 5 or algo)
+    obj.pixelshader("dither_binarize_gpu", "object", "object", {
+        gpu_algo, th * 0.01, lv, safe_num(obj.frame, 0.0, 1e6, 0.0),
+        dr, dg, db, 0.0,
+        lr, lg, lb, 0.0
+    }, "copy", "dot")
+end
+
+@印刷網点
+--information:Aul2Box Color: CMYK/特色印刷網点ハーフトーン (背景透過・α型抜き対応) v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@ht_mode:方式=0,CMYK=0,単色網=1,線網=2,RGB網=3,特色網=4
+--track@ht_freq:線数,4,200,48,0.5
+--track@ht_angle:角度,-180,180,15,0.5
+--track@ht_contrast:対比,0.2,3,1.15,0.02
+--select@ht_shape:形状=0,円=0,菱形=1,四角=2,線=3,十字=4
+--select@ht_bg_mode:背景=0,用紙色=0,透過=1,α型抜=2
+--check@ht_stagger:千鳥配列,0
+--track@ht_plate_shift:版ずれ,0,40,0,0.2
+--color@ht_paper_col:用紙色,0xf8f4ec
+--color@ht_ink_col:インク色,0x0d0d10
+--check@ht_invert:反転,0
+--[[pixelshader@halftone_analytic:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float htMode;
+    float freq;
+    float angleRad;
+    float contrast;
+    float paperR;
+    float paperG;
+    float paperB;
+    float dotShape;
+    float bgMode;
+    float stagger;
+    float plateShiftPx;
+    float inkR;
+    float inkG;
+    float inkB;
+    float invertFlag;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float halftone_cell_dist(float2 f, float shapeIdx) {
+    if (shapeIdx < 0.5f) {
+        return length(f);
+    } else if (shapeIdx < 1.5f) {
+        return (abs(f.x) + abs(f.y)) * 0.70710678f;
+    } else if (shapeIdx < 2.5f) {
+        return max(abs(f.x), abs(f.y)) * 1.12837917f;
+    } else if (shapeIdx < 3.5f) {
+        return abs(f.y) * 1.25f;
+    } else {
+        float arm1 = max(abs(f.x) * 0.85f, abs(f.y) * 2.15f);
+        float arm2 = max(abs(f.y) * 0.85f, abs(f.x) * 2.15f);
+        return min(arm1, arm2);
+    }
+}
+
+float halftone_pattern(float2 p, float ang, float cellFreq, float ink, float aa, float shapeIdx, float useStagger) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) * cellFreq;
+    if (useStagger > 0.5f) {
+        float row = floor(rp.y);
+        rp.x += frac(row * 0.5f);
+    }
+    float2 f = frac(rp) - 0.5f;
+    float dist = halftone_cell_dist(f, shapeIdx);
+    float rad = (shapeIdx > 2.5f && shapeIdx < 3.5f) ? (saturate(ink) * 0.625f) : sqrt(saturate(ink) * 0.5f);
+    return 1.0f - smoothstep(rad - aa, rad + aa, dist);
+}
+
+float halftone_line(float2 p, float ang, float cellFreq, float ink, float aa) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float v = (p.x * ca - p.y * sa) * cellFreq;
+    float dist = abs(frac(v) - 0.5f);
+    float halfW = saturate(ink) * 0.5f;
+    return 1.0f - smoothstep(halfW - aa, halfW + aa, dist);
+}
+
+float4 halftone_analytic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 origRgb = saturate(c.rgb / max(oa, 1e-5f));
+    float3 rgb = saturate((origRgb - 0.5f) * max(contrast, 0.1f) + 0.5f);
+    if (invertFlag > 0.5f) {
+        rgb = 1.0f - rgb;
+    }
+
+    float minDim = max(min(width, height), 1.0f);
+    float2 pNorm = (pos.xy - 0.5f * float2(width, height)) / minDim;
+    float cellFreq = max(freq, 2.0f);
+    float aa = clamp(cellFreq * 1.15f / minDim, 0.008f, 0.35f);
+    float3 paper = float3(paperR, paperG, paperB);
+    float3 inkCol = float3(inkR, inkG, inkB);
+    float shiftNorm = plateShiftPx / minDim;
+    float3 outRgb = paper;
+    float dotCov = 1.0f;
+
+    if (htMode < 0.5f || htMode > 3.5f) {
+        float k = 1.0f - max(rgb.r, max(rgb.g, rgb.b));
+        float invK = 1.0f / max(1.0f - k, 1e-4f);
+        float cy = saturate((1.0f - rgb.r - k) * invK);
+        float mg = saturate((1.0f - rgb.g - k) * invK);
+        float yl = saturate((1.0f - rgb.b - k) * invK);
+
+        float2 pC = pNorm + float2(cos(angleRad + 0.2617994f), sin(angleRad + 0.2617994f)) * shiftNorm;
+        float2 pM = pNorm + float2(cos(angleRad + 2.3561945f), sin(angleRad + 2.3561945f)) * shiftNorm;
+        float2 pY = pNorm + float2(cos(angleRad + 4.4505896f), sin(angleRad + 4.4505896f)) * shiftNorm;
+        float2 pK = pNorm;
+
+        float dC = halftone_pattern(pC, angleRad + 0.2617994f, cellFreq, cy, aa, dotShape, stagger);
+        float dM = halftone_pattern(pM, angleRad + 1.3089969f, cellFreq, mg, aa, dotShape, stagger);
+        float dY = halftone_pattern(pY, angleRad + 0.0000000f, cellFreq, yl, aa, dotShape, stagger);
+        float dK = halftone_pattern(pK, angleRad + 0.7853982f, cellFreq, k,  aa, dotShape, stagger);
+
+        if (htMode > 3.5f) {
+            float3 spotC = float3(0.06f, 0.74f, 0.94f);
+            float3 spotM = float3(0.95f, 0.14f, 0.56f);
+            float3 spotY = float3(0.98f, 0.85f, 0.08f);
+            float3 col = paper;
+            col = lerp(col, col * (1.0f - float3(0.90f, 0.14f, 0.04f)), dC);
+            col = lerp(col, col * (1.0f - float3(0.06f, 0.88f, 0.16f)), dM);
+            col = lerp(col, col * (1.0f - float3(0.02f, 0.08f, 0.90f)), dY);
+            col = lerp(col, inkCol, dK * 0.92f);
+            dotCov = saturate(max(max(dC, dM), max(dY, dK)));
+            float3 pureSpot = (spotC * dC + spotM * dM + spotY * dY + inkCol * dK) / max(dC + dM + dY + dK, 1e-4f);
+            outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? saturate(pureSpot) : saturate(col);
+        } else {
+            float3 col = paper;
+            col *= (1.0f - dC * float3(0.92f, 0.12f, 0.02f));
+            col *= (1.0f - dM * float3(0.06f, 0.90f, 0.14f));
+            col *= (1.0f - dY * float3(0.02f, 0.06f, 0.92f));
+            col *= (1.0f - dK * 0.94f);
+            dotCov = saturate(max(max(dC, dM), max(dY, dK)));
+            outRgb = saturate(col);
+        }
+    } else if (htMode < 1.5f) {
+        float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float d = halftone_pattern(pNorm, angleRad, cellFreq, ink, aa, dotShape, stagger);
+        dotCov = d;
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
+    } else if (htMode < 2.5f) {
+        float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float d = halftone_line(pNorm, angleRad, cellFreq, ink, aa);
+        dotCov = d;
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
+    } else {
+        float2 pR = pNorm + float2(cos(angleRad), sin(angleRad)) * shiftNorm;
+        float2 pB = pNorm - float2(cos(angleRad), sin(angleRad)) * shiftNorm;
+        float dR = halftone_pattern(pR, angleRad + 0.2617994f, cellFreq, rgb.r, aa, dotShape, stagger);
+        float dG = halftone_pattern(pNorm, angleRad + 1.3089969f, cellFreq, rgb.g, aa, dotShape, stagger);
+        float dB = halftone_pattern(pB, angleRad + 0.7853982f, cellFreq, rgb.b, aa, dotShape, stagger);
+        dotCov = saturate(max(dR, max(dG, dB)));
+        outRgb = float3(dR, dG, dB);
+    }
+
+    float outA = oa;
+    if (bgMode > 0.5f && bgMode < 1.5f) {
+        outA = oa * dotCov;
+    } else if (bgMode >= 1.5f) {
+        outA = oa * dotCov;
+        outRgb = origRgb;
+    }
+
+    float3 pre = outRgb * outA;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local pr, pg, pb = hex_to_rgb(ht_paper_col)
+local ir, ig, ib = hex_to_rgb(ht_ink_col)
+obj.pixelshader("halftone_analytic", "object", "object", {
+    w, h,
+    safe_int(ht_mode, 0, 4, 0),
+    safe_num(ht_freq, 4.0, 200.0, 48.0),
+    safe_num(ht_angle, -360.0, 360.0, 15.0) * DEG2RAD,
+    safe_num(ht_contrast, 0.2, 3.0, 1.15),
+    pr, pg, pb,
+    safe_int(ht_shape, 0, 4, 0),
+    safe_int(ht_bg_mode, 0, 2, 0),
+    (ht_stagger and ht_stagger ~= 0) and 1.0 or 0.0,
+    safe_num(ht_plate_shift, 0.0, 40.0, 0.0),
+    ir, ig, ib,
+    (ht_invert and ht_invert ~= 0) and 1.0 or 0.0,
+    0.0, 0.0, 0.0
+}, "copy", "dot")
+
+@ハレーション
+--information:Aul2Box Color: デュアル層物理フィルムハレーション v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--track@hal_thresh:閾値,0,4,0.72,0.02
+--track@hal_knee:ソフト膝,0.05,1.5,0.45,0.02
+--track@hal_int:強度,0,4,0.65,0.02
+--track@hal_r_in:近距離,0.5,32,3.0,0.2
+--track@hal_r_out:広域拡散,1,64,14.0,0.5
+--track@hal_tail:拡散比,0,1,0.55,0.02
+--track@hal_red:赤反射,0,2,1.0,0.02
+--track@hal_green:緑透過,0,1,0.34,0.02
+--check@hal_srgb:リニア光,1
+--[[pixelshader@halation_local_ps:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float thresh;
+    float knee;
+    float intensity;
+    float rIn;
+    float rOut;
+    float tailMix;
+    float redW;
+    float greenW;
+    float srgbIo;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float3 extract_hi(float2 u, float th, float kn, float lin) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) st = srgb_to_lin(st);
+    st *= a;
+    float br = max(st.r, max(st.g, st.b));
+    float k = max(th * kn, 1e-4f);
+    float soft = clamp(br - th + k, 0.0f, 2.0f * k);
+    soft = (soft * soft) / (4.0f * k + 1e-5f);
+    float contrib = max(soft, br - th) / max(br, 1e-5f);
+    return st * saturate(contrib);
+}
+
+float4 halation_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    float3 base = (oa > 1e-5f) ? max(orig.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (srgbIo > 0.5f) base = srgb_to_lin(base);
+
+    static const int TAPS = 16;
+    static const float GOLDEN = 2.39996323f;
+    float3 accIn = float3(0.0f, 0.0f, 0.0f);
+    float3 accOut = float3(0.0f, 0.0f, 0.0f);
+    [unroll]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float rf = sqrt(fi / (float)TAPS);
+        float th = fi * GOLDEN;
+        float2 dir = float2(cos(th), sin(th)) * rf;
+        accIn += extract_hi(uv + dir * rIn * invS, thresh, knee, srgbIo);
+        accOut += extract_hi(uv + dir * rOut * invS, thresh, knee, srgbIo);
+    }
+    float3 hal = lerp(accIn, accOut, saturate(tailMix)) * (1.0f / (float)TAPS);
+    float3 tint = float3(max(redW, 0.0f), max(greenW, 0.0f), 0.03f);
+    float3 glow = hal * tint * max(intensity, 0.0f);
+
+    float3 comp = base * oa + glow;
+    float ga = saturate(max(glow.r, max(glow.g, glow.b)));
+    float outA = saturate(max(oa, ga));
+    float3 straight = (outA > 1e-5f) ? (comp / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    if (srgbIo > 0.5f) straight = lin_to_srgb(straight);
+    float3 pre = straight * outA;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
+}
+]]
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local th = safe_num(hal_thresh, 0.0, 4.0, 0.72)
+local kn = safe_num(hal_knee, 0.05, 1.5, 0.45)
+local hi = safe_num(hal_int, 0.0, 4.0, 0.65)
+local ri = safe_num(hal_r_in, 0.5, 32.0, 3.0)
+local ro = safe_num(hal_r_out, 1.0, 64.0, 14.0)
+local tm = safe_num(hal_tail, 0.0, 1.0, 0.55)
+local rw = safe_num(hal_red, 0.0, 2.0, 1.0)
+local gw = safe_num(hal_green, 0.0, 1.0, 0.34)
+local lin = (hal_srgb and hal_srgb ~= 0)
+
+local B = safe_require("aul2box")
+if B and type(B.film_halation) == "function" then
+    local ok = pcall(B.film_halation, "object", "object", {
+        w = w, h = h,
+        threshold = th, soft_knee = kn, intensity = hi,
+        inner_radius = ri, outer_radius = ro, tail_mix = tm,
+        red_weight = rw, green_weight = gw, blue_weight = 0.03,
+        srgb_io = lin
+    })
+    if ok then return end
+end
+
+obj.pixelshader("halation_local_ps", "object", "object", {
+    w, h, th, kn, hi, ri, ro, tm, rw, gw, lin and 1.0 or 0.0, 0.0
+}, "copy", "clamp")
+
+@定番色調
+--information:Aul2Box Color: 定番カラープリセット10種 + 高度色調 + カラーバス連動 v3.0
+--label:Aul2Box\色調補正
+--require:2003500
+--select@cp_preset:種別=0,銀残し=0,金属=1,黄金=2,三色調=3,パステル=4,セピア=5,反転=6,単色=7,S字曲線=8,ネオン=9,暗部復元=10,RGB混合=11,特定色残=12,熱分布A=13,熱分布B=14
+--track@cp_strength:強度,0,100,100,0.5
+--track@cp_param1:調整1,-100,100,0,0.5
+--track@cp_param2:調整2,-100,100,0,0.5
+--track@cp_param3:調整3,-100,100,0,0.5
+--color@cp_col_dark:暗部色,0x141e38
+--color@cp_col_mid:中間色,0xd86048
+--color@cp_col_light:明部色,0xfff0cc
+--check@cp_use_bus:バス連動,0
+--track@cp_bus_ch:バスCH,1,8,1,1
+--track@cp_bus_mix:バス強度,0,100,50,0.5
+--[[pixelshader@color_presets_gpu:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float presetId;
+    float strength;
+    float p1;
+    float p2;
+    float useBus;
+    float busMix;
+    float darkR; float darkG; float darkB; float pad0;
+    float midR;  float midG;  float midB;  float pad1;
+    float lightR; float lightG; float lightB; float pad2;
+    float busR;  float busG;  float busB;  float pad3;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float3 load_rgb_at(int2 p, int W, int H) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    float4 s = src.Load(int3(cp, 0));
+    float sa = safe_f(s.a, 0.0f, 1.0f);
+    return (sa > 1e-5f) ? saturate(s.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+}
+
+float4 color_presets_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = saturate(c.rgb / max(oa, 1e-5f));
+    float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    uint pid = (uint)clamp(round(presetId), 0.0f, 9.0f);
+    float3 res = rgb;
+
+    if (pid == 0u) {
+        float3 g = float3(luma, luma, luma);
+        float3 ov = (rgb < 0.5f) ? (2.0f * rgb * g) : (1.0f - 2.0f * (1.0f - rgb) * (1.0f - g));
+        float sat = saturate(0.42f + p2 * 0.4f);
+        float3 desat = lerp(g, ov, sat);
+        float con = clamp(1.18f + p1 * 0.6f, 0.4f, 2.5f);
+        res = saturate((desat - 0.5f) * con + 0.5f);
+    } else if (pid == 1u) {
+        float freqM = 2.0f + p2 * 1.2f;
+        float m = abs(sin(luma * 3.14159265f * freqM + 0.35f));
+        m = pow(max(m, 1e-5f), clamp(0.85f - p1 * 0.4f, 0.25f, 2.2f));
+        float3 steel = lerp(float3(0.08f, 0.11f, 0.15f), float3(0.92f, 0.96f, 1.00f), m);
+        float spec = pow(max(m, 1e-5f), 6.0f) * 0.35f;
+        res = saturate(lerp(steel, steel * (0.65f + 0.55f * rgb), 0.28f) + spec);
+    } else if (pid == 2u) {
+        float freqG = 1.85f + p2 * 1.1f;
+        float m = abs(sin(luma * 3.14159265f * freqG + 0.25f));
+        m = pow(max(m, 1e-5f), clamp(0.82f - p1 * 0.35f, 0.25f, 2.2f));
+        float3 g0 = float3(0.14f, 0.08f, 0.01f);
+        float3 g1 = float3(0.76f, 0.53f, 0.10f);
+        float3 g2 = float3(1.00f, 0.87f, 0.42f);
+        float3 g3 = float3(1.00f, 0.98f, 0.84f);
+        float3 gold = (m < 0.45f) ? lerp(g0, g1, m / 0.45f)
+                    : ((m < 0.82f) ? lerp(g1, g2, (m - 0.45f) / 0.37f)
+                                   : lerp(g2, g3, (m - 0.82f) / 0.18f));
+        res = saturate(gold);
+    } else if (pid == 3u) {
+        float t = saturate((luma - 0.5f) * (1.0f + p1 * 0.6f) + 0.5f);
+        float midP = clamp(0.5f + p2 * 0.35f, 0.1f, 0.9f);
+        float3 ld = lin_to_oklab(srgb_to_lin(float3(darkR, darkG, darkB)));
+        float3 lm = lin_to_oklab(srgb_to_lin(float3(midR, midG, midB)));
+        float3 ll = lin_to_oklab(srgb_to_lin(float3(lightR, lightG, lightB)));
+        float3 lab = (t < midP) ? lerp(ld, lm, t / midP) : lerp(lm, ll, (t - midP) / (1.0f - midP));
+        res = saturate(lin_to_srgb(oklab_to_lin(lab)));
+    } else if (pid == 4u) {
+        float3 lab = lin_to_oklab(srgb_to_lin(rgb));
+        lab.x = lerp(lab.x, 0.84f + p1 * 0.10f, 0.48f);
+        lab.yz *= clamp(0.68f + p2 * 0.35f, 0.1f, 1.4f);
+        res = saturate(lin_to_srgb(oklab_to_lin(lab)));
+    } else if (pid == 5u) {
+        float3 sep = float3(
+            dot(rgb, float3(0.393f, 0.769f, 0.189f)),
+            dot(rgb, float3(0.349f, 0.686f, 0.168f)),
+            dot(rgb, float3(0.272f, 0.534f, 0.131f))
+        );
+        float con = clamp(1.05f + p1 * 0.5f, 0.4f, 2.2f);
+        sep = (sep - 0.5f) * con + 0.5f + float3(0.03f, 0.01f, -0.02f) * (1.0f + p2);
+        res = saturate(sep);
+    } else if (pid == 6u) {
+        float3 invRgb = 1.0f - rgb;
+        float3 lab = lin_to_oklab(srgb_to_lin(rgb));
+        float3 invL = saturate(lin_to_srgb(oklab_to_lin(float3(1.0f - lab.x, lab.y, lab.z))));
+        res = lerp(invRgb, invL, saturate(p2));
+        res = saturate((res - 0.5f) * clamp(1.0f + p1 * 0.5f, 0.3f, 2.2f) + 0.5f);
+    } else if (pid == 7u) {
+        float3 labSrc = lin_to_oklab(srgb_to_lin(rgb));
+        float3 labMid = lin_to_oklab(srgb_to_lin(float3(midR, midG, midB)));
+        float sat = clamp(1.0f + p2 * 0.8f, 0.0f, 2.0f);
+        float L = saturate((labSrc.x - 0.5f) * clamp(1.0f + p1 * 0.6f, 0.3f, 2.4f) + 0.5f);
+        float chEnv = sin(L * 3.14159265f);
+        res = saturate(lin_to_srgb(oklab_to_lin(float3(L, labMid.y * sat * chEnv, labMid.z * sat * chEnv))));
+    } else if (pid == 8u) {
+        float gam = exp2(-p2 * 1.4f);
+        float3 g = pow(max(rgb, 1e-6f), gam);
+        float3 s = g * g * (3.0f - 2.0f * g);
+        float sAmt = clamp(0.65f + p1 * 0.85f, -0.8f, 1.5f);
+        res = saturate(lerp(g, s, sAmt));
+    } else {
+        float3 cL = load_rgb_at(ip + int2(-1, 0), W, H);
+        float3 cR = load_rgb_at(ip + int2( 1, 0), W, H);
+        float3 cU = load_rgb_at(ip + int2(0, -1), W, H);
+        float3 cD = load_rgb_at(ip + int2(0,  1), W, H);
+        float3 gx = cR - cL;
+        float3 gy = cD - cU;
+        float edge = saturate(sqrt(dot(gx, gx) + dot(gy, gy)) * clamp(2.6f + p1 * 2.0f, 0.4f, 8.0f));
+        float3 tint = lerp(float3(midR, midG, midB), float3(lightR, lightG, lightB), edge);
+        float3 baseDark = rgb * clamp(0.18f + p2 * 0.25f, 0.0f, 0.8f);
+        res = saturate(baseDark + (rgb * 0.65f + tint * 0.85f) * edge * 1.8f);
+    }
+
+    float3 outRgb = lerp(rgb, res, saturate(strength));
+    if (useBus > 0.5f) {
+        float3 labO = lin_to_oklab(srgb_to_lin(outRgb));
+        float3 labB = lin_to_oklab(srgb_to_lin(float3(busR, busG, busB)));
+        float env = sin(saturate(labO.x) * 3.14159265f);
+        float3 tinted = saturate(lin_to_srgb(oklab_to_lin(float3(labO.x, lerp(labO.y, labB.y * env, saturate(busMix)), lerp(labO.z, labB.z * env, saturate(busMix))))));
+        outRgb = lerp(outRgb, tinted, saturate(busMix));
+    }
+
+    float3 pre = outRgb * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@adv_color_ops:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float op;
+    float p1;
+    float p2;
+    float p3;
+    float refR;
+    float refG;
+    float refB;
+    float strength;
+    float useBus;
+    float busMix;
+    float busR;
+    float busG;
+    float busB;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+float3 turbo_colormap(float x) {
+    float4 kR = float4(0.13572138f, 4.61539260f, -42.66032258f, 132.13108234f);
+    float4 kG = float4(0.09140261f, 2.19418839f,   4.84296658f, -14.18503333f);
+    float4 kB = float4(0.10667330f, 12.64194608f, -60.58204836f, 110.36276771f);
+    float2 zR = float2(-152.94239396f, 59.28637943f);
+    float2 zG = float2(   4.27729857f,  2.82956604f);
+    float2 zB = float2( -89.90310912f, 27.34824973f);
+    x = saturate(x);
+    float4 v4 = float4(1.0f, x, x * x, x * x * x);
+    float2 v2 = v4.zw * v4.z;
+    return saturate(float3(dot(v4, kR) + dot(v2, zR), dot(v4, kG) + dot(v2, zG), dot(v4, kB) + dot(v2, zB)));
+}
+
+float3 viridis_colormap(float t) {
+    t = saturate(t);
+    float3 c0 = float3(0.2777273272f, 0.0054073445f, 0.3340998053f);
+    float3 c1 = float3(0.1050930431f, 1.4046135298f, 1.3845901625f);
+    float3 c2 = float3(-0.3308618287f, 0.2148475594f, 0.0950951630f);
+    float3 c3 = float3(-4.6342304989f, -5.7991009733f, -19.3324409562f);
+    float3 c4 = float3(6.2282699363f, 14.1799333668f, 56.6905526006f);
+    float3 c5 = float3(4.7763849976f, -13.7451453777f, -65.3530326333f);
+    float3 c6 = float3(-5.4354558559f, 4.6458526121f, 26.3124352495f);
+    return saturate(c0 + t * (c1 + t * (c2 + t * (c3 + t * (c4 + t * (c5 + t * c6))))));
+}
+
+float4 adv_color_ops(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
+    float3 res = rgb;
+
+    if (op < 0.5f) {
+        float shAmt = p1 * 0.01f;
+        float hiAmt = p2 * 0.01f;
+        float satBoost = 1.0f + p3 * 0.01f;
+        float3 lin = srgb_to_lin(rgb);
+        float luma = dot(lin, float3(0.2126f, 0.7152f, 0.0722f));
+        float shMask = (1.0f - saturate(luma)) * (1.0f - saturate(luma));
+        float hiMask = saturate(luma) * saturate(luma);
+        lin *= exp2(shAmt * shMask * 1.5f - hiAmt * hiMask * 1.5f);
+        float lNew = dot(lin, float3(0.2126f, 0.7152f, 0.0722f));
+        lin = max(lerp(float3(lNew, lNew, lNew), lin, max(satBoost, 0.0f)), 0.0f);
+        res = lin_to_srgb(lin);
+    } else if (op < 1.5f) {
+        res = max(float3(rgb.r * (1.0f + p1 * 0.01f), rgb.g * (1.0f + p2 * 0.01f), rgb.b * (1.0f + p3 * 0.01f)), 0.0f);
+    } else if (op < 2.5f) {
+        float3 labC = lin_to_oklab(srgb_to_lin(rgb));
+        float3 labR = lin_to_oklab(srgb_to_lin(float3(refR, refG, refB)));
+        float dCh = length(labC.yz - labR.yz);
+        float tol = max(abs(p1) * 0.004f + 0.06f, 0.02f);
+        float soft = max(abs(p2) * 0.003f + 0.03f, 0.01f);
+        float keep = 1.0f - smoothstep(tol, tol + soft, dCh);
+        float gray = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float bgSat = saturate(1.0f - saturate((p3 + 100.0f) * 0.005f));
+        res = lerp(lerp(float3(gray, gray, gray), rgb, bgSat), rgb, keep);
+    } else if (op < 3.5f) {
+        float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float t = saturate(luma * (1.0f + p2 * 0.01f) + p3 * 0.005f);
+        res = turbo_colormap(t);
+    } else {
+        float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float t = saturate(luma * (1.0f + p2 * 0.01f) + p3 * 0.005f);
+        res = viridis_colormap(t);
+    }
+
+    float3 outRgb = lerp(rgb, res, saturate(strength));
+    if (useBus > 0.5f) {
+        float3 labO = lin_to_oklab(srgb_to_lin(saturate(outRgb)));
+        float3 labB = lin_to_oklab(srgb_to_lin(float3(busR, busG, busB)));
+        float env = sin(saturate(labO.x) * 3.14159265f);
+        float3 tinted = saturate(lin_to_srgb(oklab_to_lin(float3(labO.x, lerp(labO.y, labB.y * env, saturate(busMix)), lerp(labO.z, labB.z * env, saturate(busMix))))));
+        outRgb = lerp(outRgb, tinted, saturate(busMix));
+    }
+
+    float3 pre = outRgb * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function read_color_bus(ch)
+    local bus = _G._AUL2_BUS
+    if type(bus) ~= "table" or type(bus.colors) ~= "table" then
+        return false, 1.0, 1.0, 1.0
+    end
+    local entry = bus.colors[ch]
+    if entry == nil then
+        return false, 1.0, 1.0, 1.0
+    end
+    if type(entry) == "number" then
+        local r, g, b = hex_to_rgb(entry)
+        return true, r, g, b
+    end
+    if type(entry) == "table" then
+        if entry.col ~= nil then
+            local r, g, b = hex_to_rgb(entry.col)
+            return true, r, g, b
+        end
+        local r = tonumber(entry.r or entry[1])
+        local g = tonumber(entry.g or entry[2])
+        local b = tonumber(entry.b or entry[3])
+        if r and g and b and r == r and g == g and b == b then
+            if r > 1.001 or g > 1.001 or b > 1.001 then
+                r, g, b = r / 255.0, g / 255.0, b / 255.0
+            end
+            return true, safe_num(r, 0.0, 1.0, 1.0), safe_num(g, 0.0, 1.0, 1.0), safe_num(b, 0.0, 1.0, 1.0)
+        end
+    end
+    return false, 1.0, 1.0, 1.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local pid = safe_int(cp_preset, 0, 14, 0)
+local pstr = safe_num(cp_strength, 0.0, 100.0, 100.0) * 0.01
+local dr, dg, db = hex_to_rgb(cp_col_dark)
+local mr, mg, mb = hex_to_rgb(cp_col_mid)
+local lr, lg, lb = hex_to_rgb(cp_col_light)
+
+local use_bus = 0.0
+local bmix = safe_num(cp_bus_mix, 0.0, 100.0, 50.0) * 0.01
+local br, bg, bb = mr, mg, mb
+if cp_use_bus and cp_use_bus ~= 0 then
+    local ch = safe_int(cp_bus_ch, 1, 8, 1)
+    local ok_bus, cr, cg, cb_v = read_color_bus(ch)
+    if ok_bus then
+        use_bus = 1.0
+        br, bg, bb = cr, cg, cb_v
+    end
+end
+
+if pid <= 9 then
+    local pp1 = safe_num(cp_param1, -100.0, 100.0, 0.0) * 0.01
+    local pp2 = safe_num(cp_param2, -100.0, 100.0, 0.0) * 0.01
+    obj.pixelshader("color_presets_gpu", "object", "object", {
+        w, h, pid, pstr, pp1, pp2, use_bus, bmix,
+        dr, dg, db, 0.0,
+        mr, mg, mb, 0.0,
+        lr, lg, lb, 0.0,
+        br, bg, bb, 0.0
+    }, "copy", "dot")
+else
+    obj.pixelshader("adv_color_ops", "object", "object", {
+        pid - 10,
+        safe_num(cp_param1, -100.0, 100.0, 0.0),
+        safe_num(cp_param2, -100.0, 100.0, 0.0),
+        safe_num(cp_param3, -100.0, 100.0, 0.0),
+        mr, mg, mb, pstr,
+        use_bus, bmix, br, bg,
+        bb, 0.0, 0.0, 0.0
+    }, "copy", "dot")
+end

@@ -1,0 +1,330 @@
+--label:TextVec\Vector & MTSDF Motion
+--require:2003500
+--information:TextVec Native SVG/Lottie Vector Animator + DirectWrite Variable Fonts / COLR Emoji & Exact Analytical 4-Channel MTSDF Typography + Shape Layer (Zero-Copy 4xMSAA HDR + HLSL Fallback) v1.0
+--select@vec_mode:エンジンモード=0,SVG & Lottie ベクターアニメーション=0,DirectWrite 可変フォント & MTSDF タイポグラフィ=1,モーショングラフィックス シェイプレイヤー=2
+--track@canvas_w:キャンバス幅,128,4096,1280,8
+--track@canvas_h:キャンバス高,128,4096,720,8
+--trackgroup@canvas_w,canvas_h:CanvasSize
+--group@grp_svg:SVG & Lottie 設定,true
+--hide@grp_svg:vec_mode~=0
+--file@vec_file:ベクターファイル (.svg / .json)
+--select@svg_preset:内蔵プリセット (ファイル未指定時)=0,スターバッジ (グラデーション)=0,オービットリング (Trim動作)=1,コンパスエンブレム (破線)=2
+--track@svg_trim_s:svg::トリム開始 (%),0,100,0,0.1
+--track@svg_trim_e:svg::トリム終了 (%),0,100,100,0.1
+--track@svg_trim_o:svg::トリムオフセット (%),-100,100,0,0.1
+--track@svg_sw_scale:線幅スケール,0,10,1,0.02
+--track@svg_dash_l:svg::破線長,0,200,0,0.5
+--track@svg_dash_g:svg::破線間隔,0,200,0,0.5
+--track@svg_dash_o:svg::破線オフセット,-1000,1000,0,1
+--track@svg_poff:svg::パスオフセット,-50,50,0,0.1
+--track@svg_wamp:svg::ウィグル振幅,0,50,0,0.1
+--track@svg_wfreq:svg::ウィグル周波数,0.1,20,3,0.1
+--track@svg_speed:再生速度,-5,5,1,0.02
+--select@svg_loop:ループモード=0,ループ=0,ピンポン=1,クランプ=2,手動時間=3
+--track@svg_man_t:手動時間 (秒),0,600,0,0.01
+--track@svg_scale:svg::拡大率,0.05,20,1,0.01
+--track@svg_rot:svg::回転角度,-3600,3600,0,0.5
+--track@svg_hdr:svg::HDR発光ブースト,0.1,16,1,0.05
+--group@grp_txt:DirectWrite & MTSDF タイポグラフィ設定,true
+--hide@grp_txt:vec_mode~=1
+--text@txt_body:テキスト,AviUtl2 TextVec\nMTSDF Typography
+--string@txt_font:フォント名,Segoe UI
+--select@txt_align:行揃え=1,左揃え=0,中央揃え=1,右揃え=2
+--track@txt_weight:ウェイト (wght),100,900,400,10
+--track@txt_wdth:字幅軸 (wdth),50,200,100,1
+--track@txt_slant:傾斜 (slnt),-20,20,0,0.5
+--track@txt_track:字間トラッキング,-50,200,0,0.5
+--track@txt_lspace:行間倍率,0.5,3,1.2,0.05
+--track@txt_size:フォントサイズ,12,512,72,1
+--track@txt_zoom:MTSDF ズーム (%),10,1000,100,1
+--track@txt_rot:テキスト回転,-360,360,0,0.5
+--color@txt_fill:文字カラー,0xffffff
+--track@txt_hdr:txt::HDR発光ブースト,0.1,16,1.1,0.05
+--track@txt_out_w:縁取り幅,0,32,2.5,0.1
+--color@txt_out_c1:縁取り色1 (上),0x182438
+--color@txt_out_c2:縁取り色2 (下),0x38ccff
+--track@txt_bevel:ベベル強度,0,1,0.25,0.02
+--track@txt_glow_r:グロー半径,0,32,4.5,0.1
+--track@txt_glow_i:グロー強度,0,8,0.85,0.05
+--color@txt_glow_c:グロー色,0x44aaff
+--track@txt_sh_op:ドロップシャドウ不透明度,0,1,0.55,0.02
+--track@txt_sh_blur:シャドウぼかし,0,32,6,0.2
+--track@txt_sh_dx:シャドウX,-100,100,6,0.5
+--track@txt_sh_dy:シャドウY,-100,100,8,0.5
+--color@txt_sh_c:シャドウ色,0x000000
+--group@grp_shp:パラメトリック シェイプレイヤー設定,true
+--hide@grp_shp:vec_mode~=2
+--select@shp_type:シェイプ種別=1,角丸矩形=0,スター=1,多角形=2,リング/ドーナツ=3,ギア/バースト=4
+--track@shp_w:図形幅,16,2048,340,1
+--track@shp_h:図形高,16,2048,340,1
+--track@shp_rad:角丸半径,0,512,36,1
+--track@shp_pts:頂点数,3,32,5,1
+--track@shp_inner:内側比率,0.1,0.95,0.45,0.01
+--track@shp_trim_s:shp::トリム開始 (%),0,100,0,0.1
+--track@shp_trim_e:shp::トリム終了 (%),0,100,100,0.1
+--track@shp_trim_o:shp::トリムオフセット (%),-100,100,0,0.1
+--track@shp_dash_l:shp::破線長,0,200,0,0.5
+--track@shp_dash_g:shp::破線間隔,0,200,0,0.5
+--track@shp_dash_o:shp::破線オフセット,-1000,1000,0,1
+--track@shp_poff:shp::パスオフセット,-50,50,0,0.1
+--track@shp_wamp:shp::ウィグル振幅,0,50,0,0.1
+--track@shp_wfreq:shp::ウィグル周波数,0.5,20,4,0.1
+--track@shp_wspd:ウィグル速度,-10,10,1.5,0.05
+--select@shp_fill_m:塗りつぶし=1,単色=0,線形グラデーション=1,放射グラデーション=2,塗りなし=3
+--color@shp_fc1:塗りカラー1,0x2ea6ff
+--color@shp_fc2:塗りカラー2,0xf23d9e
+--track@shp_gang:グラデーション角度,-360,360,45,1
+--track@shp_fop:塗り不透明度,0,1,0.85,0.01
+--track@shp_str_w:ストローク幅,0,100,12,0.5
+--color@shp_str_c:ストローク色,0xfff5d1
+--track@shp_str_hdr:ストロークHDR発光,0.1,16,2,0.05
+--select@shp_cap:線端キャップ=1,バット=0,ラウンド=1,スクエア=2
+--select@shp_join:角ジョイン=1,マイター=0,ラウンド=1,ベベル=2
+--track@shp_scale:shp::拡大率,0.05,20,1,0.01
+--track@shp_rot:shp::回転角度,-3600,3600,0,0.5
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local math_max = math.max
+local math_min = math.min
+local math_floor = math.floor
+
+local w = math_max(128, math_min(4096, math_floor((canvas_w or 1280) + 0.5)))
+local h = math_max(128, math_min(4096, math_floor((canvas_h or 720) + 0.5)))
+local t = obj.time or 0.0
+
+-- Allocate transparent FP16 object canvas cleanly
+obj.clearbuffer("object", w, h)
+
+local mod = nil
+if type(obj.module) == "function" then
+    local ok_m, res_m = pcall(obj.module, "TextVec")
+    if ok_m and type(res_m) == "table" then
+        mod = res_m
+    end
+end
+
+local dispatched = false
+if mod and type(obj.effect) == "function" then
+    local tok = nil
+    if vec_mode == 0 and type(mod.prepare_svg_lottie) == "function" then
+        local te = svg_trim_e or 100.0
+        local req = {
+            width           = w,
+            height          = h,
+            time            = t,
+            file_path       = (type(vec_file) == "string") and vec_file or "",
+            preset          = svg_preset or 0,
+            trim_start      = svg_trim_s or 0.0,
+            trim_end        = te,
+            has_trim_end    = true,
+            trim_end_zero   = (te <= 0.0001),
+            trim_offset     = svg_trim_o or 0.0,
+            stroke_scale    = svg_sw_scale or 1.0,
+            dash_len        = svg_dash_l or 0.0,
+            dash_gap        = svg_dash_g or 0.0,
+            dash_offset     = svg_dash_o or 0.0,
+            path_offset     = svg_poff or 0.0,
+            wiggle_amp      = svg_wamp or 0.0,
+            wiggle_freq     = svg_wfreq or 3.0,
+            speed           = svg_speed or 1.0,
+            loop_mode       = svg_loop or 0,
+            manual_time     = svg_man_t or 0.0,
+            use_manual_time = ((svg_loop or 0) == 3),
+            scale           = svg_scale or 1.0,
+            rotate          = svg_rot or 0.0,
+            hdr_boost       = svg_hdr or 1.0,
+        }
+        local ok_p, res_p = pcall(mod.prepare_svg_lottie, req)
+        if ok_p and type(res_p) == "number" and res_p > 0 then
+            tok = res_p
+        end
+    elseif vec_mode == 1 and type(mod.prepare_mtsdf_text) == "function" then
+        local req = {
+            width          = w,
+            height         = h,
+            text           = (type(txt_body) == "string") and txt_body or "",
+            font           = (type(txt_font) == "string" and txt_font ~= "") and txt_font or "Segoe UI",
+            align          = txt_align or 1,
+            weight         = txt_weight or 400.0,
+            width_axis     = txt_wdth or 100.0,
+            slant          = txt_slant or 0.0,
+            tracking       = txt_track or 0.0,
+            line_spacing   = txt_lspace or 1.2,
+            font_size      = txt_size or 72.0,
+            zoom           = (txt_zoom or 100.0) * 0.01,
+            rotate         = txt_rot or 0.0,
+            fill_hex       = txt_fill or 0xffffff,
+            hdr_boost      = txt_hdr or 1.1,
+            outline_width  = txt_out_w or 2.5,
+            outline_hex1   = txt_out_c1 or 0x182438,
+            outline_hex2   = txt_out_c2 or 0x38ccff,
+            bevel          = txt_bevel or 0.25,
+            glow_radius    = txt_glow_r or 4.5,
+            glow_intensity = txt_glow_i or 0.85,
+            glow_hex       = txt_glow_c or 0x44aaff,
+            shadow_opacity = txt_sh_op or 0.55,
+            shadow_blur    = txt_sh_blur or 6.0,
+            shadow_dx      = txt_sh_dx or 6.0,
+            shadow_dy      = txt_sh_dy or 8.0,
+            shadow_hex     = txt_sh_c or 0x000000,
+        }
+        local ok_t, res_t = pcall(mod.prepare_mtsdf_text, req)
+        if ok_t and type(res_t) == "number" and res_t > 0 then
+            tok = res_t
+        end
+    elseif vec_mode == 2 and type(mod.prepare_shape) == "function" then
+        local te = shp_trim_e or 100.0
+        local req = {
+            width         = w,
+            height        = h,
+            time          = t,
+            shape_type    = shp_type or 1,
+            size_w        = shp_w or 340.0,
+            size_h        = shp_h or 340.0,
+            corner_radius = shp_rad or 36.0,
+            points        = math_floor((shp_pts or 5) + 0.5),
+            inner_ratio   = shp_inner or 0.45,
+            trim_start    = shp_trim_s or 0.0,
+            trim_end      = te,
+            has_trim_end  = true,
+            trim_end_zero = (te <= 0.0001),
+            trim_offset   = shp_trim_o or 0.0,
+            dash_len      = shp_dash_l or 0.0,
+            dash_gap      = shp_dash_g or 0.0,
+            dash_offset   = shp_dash_o or 0.0,
+            path_offset   = shp_poff or 0.0,
+            wiggle_amp    = shp_wamp or 0.0,
+            wiggle_freq   = shp_wfreq or 4.0,
+            wiggle_speed  = shp_wspd or 1.5,
+            fill_mode     = shp_fill_m or 1,
+            fill_hex1     = shp_fc1 or 0x2ea6ff,
+            fill_hex2     = shp_fc2 or 0xf23d9e,
+            grad_angle    = shp_gang or 45.0,
+            fill_opacity  = shp_fop or 0.85,
+            stroke_width  = shp_str_w or 12.0,
+            stroke_hex    = shp_str_c or 0xfff5d1,
+            stroke_hdr    = shp_str_hdr or 2.0,
+            line_cap      = shp_cap or 1,
+            line_join     = shp_join or 1,
+            scale         = shp_scale or 1.0,
+            rotate        = shp_rot or 0.0,
+        }
+        local ok_s, res_s = pcall(mod.prepare_shape, req)
+        if ok_s and type(res_s) == "number" and res_s > 0 then
+            tok = res_s
+        end
+    end
+
+    if tok and tok > 0 then
+        local ok_e = pcall(obj.effect, "TextVec::Dispatch", "token", tok, "token_str", tostring(tok))
+        if ok_e then
+            dispatched = true
+        end
+    end
+end
+
+-- Clean Inline HLSL SDF Fallback when TextVec.aux2 is absent
+if not dispatched and type(obj.pixelshader) == "function" then
+    local function hex_rgb(c)
+        local n = math_floor(c or 0)
+        local r = (math_floor(n / 65536) % 256) / 255.0
+        local g = (math_floor(n / 256) % 256) / 255.0
+        local b = (n % 256) / 255.0
+        return r, g, b
+    end
+
+    local c1r, c1g, c1b = hex_rgb(shp_fc1 or 0x2ea6ff)
+    local c2r, c2g, c2b = hex_rgb(shp_fc2 or 0xf23d9e)
+    local rot_deg = (vec_mode == 0) and (svg_rot or 0.0) or ((vec_mode == 1) and (txt_rot or 0.0) or (shp_rot or 0.0))
+    local te = (vec_mode == 0) and (svg_trim_e or 100.0) or ((vec_mode == 2) and (shp_trim_e or 100.0) or 100.0)
+    local hdr = (vec_mode == 0) and (svg_hdr or 1.0) or ((vec_mode == 1) and (txt_hdr or 1.1) or (shp_str_hdr or 1.5))
+
+    if vec_mode == 1 then
+        c1r, c1g, c1b = hex_rgb(txt_fill or 0xffffff)
+        c2r, c2g, c2b = hex_rgb(txt_glow_c or 0x44aaff)
+    end
+
+    obj.pixelshader(
+        "svec_fallback",
+        "object",
+        {},
+        {
+            vec_mode or 0, t, w / math_max(h, 1), te,
+            c1r, c1g, c1b, c2r,
+            c2g, c2b, rot_deg * 0.0174532925, hdr
+        },
+        "copy",
+        "clamp"
+    )
+end
+
+--[[pixelshader@svec_fallback:
+cbuffer constant0 : register(b0) {
+    float mode;
+    float time_sec;
+    float aspect;
+    float trim_end;
+    float col1_r;
+    float col1_g;
+    float col1_b;
+    float col2_r;
+    float col2_g;
+    float col2_b;
+    float rot_rad;
+    float hdr_boost;
+};
+
+float svf_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float svf_sd_star5(float2 p, float r, float rf) {
+    const float2 k1 = float2(0.80901699f, -0.58778525f);
+    const float2 k2 = float2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0f * max(dot(k1, p), 0.0f) * k1;
+    p -= 2.0f * max(dot(k2, p), 0.0f) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    float2 ba = rf * float2(-k1.y, k1.x) - float2(0.0f, 1.0f);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0f, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+
+float4 svec_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 p = float2((uv.x - 0.5f) * max(aspect, 0.5f), uv.y - 0.5f);
+    float cs = cos(rot_rad);
+    float sn = sin(rot_rad);
+    float2 rp = float2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+
+    float d = 0.0f;
+    if (mode < 0.5f) {
+        d = svf_sd_star5(rp, 0.32f, 0.45f);
+    } else if (mode < 1.5f) {
+        float2 q = abs(rp) - float2(0.32f, 0.14f);
+        d = length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - 0.04f;
+    } else {
+        float ring = abs(length(rp) - 0.28f) - 0.055f;
+        d = ring;
+    }
+
+    float ang01 = frac(((abs(rp.x) + abs(rp.y) > 1e-7f) ? atan2(rp.y, rp.x) : 0.0f) / 6.2831853f + 0.5f);
+    float trim_mask = (ang01 <= saturate(trim_end * 0.01f)) ? 1.0f : 0.0f;
+    float aa = max(fwidth(d), 0.002f);
+    float cov = saturate(0.5f - d / aa) * trim_mask;
+    float edge = saturate(1.0f - abs(d) / (aa * 3.5f)) * trim_mask;
+
+    float3 c1 = float3(col1_r, col1_g, col1_b);
+    float3 c2 = float3(col2_r, col2_g, col2_b);
+    float3 fill_rgb = lerp(c1, c2, saturate(uv.x * 0.7f + uv.y * 0.3f));
+    float3 rgb = (fill_rgb * cov + float3(1.0f, 0.96f, 0.85f) * edge * 1.4f) * max(hdr_boost, 0.1f);
+    float a = saturate(max(cov, edge));
+    return float4(
+        svf_safe(rgb.r, 0.0f, 65000.0f),
+        svf_safe(rgb.g, 0.0f, 65000.0f),
+        svf_safe(rgb.b, 0.0f, 65000.0f),
+        svf_safe(a, 0.0f, 1.0f)
+    );
+}
+
+]]

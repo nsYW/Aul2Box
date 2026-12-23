@@ -1,0 +1,899 @@
+@立体文字
+--information:Aul2Box 立体文字 (3D PBR押出＋3ch MSDFベクトル＋ネオン線画)
+--label:Aul2Box\文字図形
+--require:2003500
+--text@content:テキスト,Aul2Box 3D
+--font@font_name:フォント,Meiryo
+--select@render_mode:描画方式=0,3D押出=0,MSDF字=1,線画発光=2
+--track@canvas_w:画幅,256,3840,1280,8
+--track@canvas_h:高さ,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--track@font_size:文字寸法,16,512,140,1
+--track@char_space:字間,-100,200,10,0.5
+--check@font_bold:太字,1
+--group:回転と光,true
+--track@rot_x:X回転,-360,360,-14,0.5
+--track@rot_y:Y回転,-360,360,22,0.5
+--track@rot_z:Z回転,-360,360,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:回転角
+--track@light_azim:光方位,-180,180,40,1
+--track@light_elev:光仰角,-45,89,36,1
+--trackgroup@light_azim,light_elev:光源方向
+--color@front_col:前面色,0xe8eef8
+--color@side_col:側面色,0x38bdf8
+--group@grp_v0:押出質感,true
+--hide@grp_v0:render_mode~=0
+--track@extrude_depth:押出厚み,1,200,28,0.5
+--track@bevel_size:面取幅,0,30,4.5,0.2
+--track@pbr_rough:粗さ,0.045,1,0.22,0.005
+--track@pbr_metal:金属度,0,1,0.82,0.01
+--track@pbr_irid:虹彩強度,0,1,0.45,0.01
+--track@pbr_film_nm:薄膜厚,100,1200,460,5
+--track@pbr_exposure:露出,-3,3,0.15,0.05
+--check@pbr_agx:AgX調,1
+--group@grp_v1:MSDF設定,true
+--hide@grp_v1:render_mode~=1
+--track@msdf_range:距離幅,2,24,6,0.5
+--track@msdf_weight:太さ補正,-0.4,0.4,0.0,0.005
+--track@msdf_outline:縁取幅,0,24,3.5,0.2
+--track@msdf_soft:滑らかさ,0.2,4,1.0,0.05
+--track@msdf_glow:外周発光,0,3,0.75,0.05
+--group@grp_v2:線画設定,true
+--hide@grp_v2:render_mode~=2
+--track@wf_depth:線画厚み,0,200,26,0.5
+--track@wf_line_w:線太さ,0.5,12,2.2,0.1
+--track@wf_neon:発光強度,0,4,1.6,0.05
+--check@wf_show_edges:内部辺,0
+--check@wf_hdr_bloom:発光暈し,1
+
+--[[pixelshader@ps_msdf_render:
+Texture2D msdfTex : register(t0);
+SamplerState smp  : register(s0);
+cbuffer constant0 : register(b0) {
+    float texW;
+    float texH;
+    float pxRange;
+    float weightBias;
+    float outlinePx;
+    float softness;
+    float glowAmt;
+    float pad0;
+    float fillR, fillG, fillB, pad1;
+    float outR,  outG,  outB,  pad2;
+};
+
+float median3(float a, float b, float c) {
+    return max(min(a, b), min(max(a, b), c));
+}
+
+float san_m(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_msdf_render(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 unitRange = float2(pxRange / max(texW, 1.0f), pxRange / max(texH, 1.0f));
+    float2 screenTexSize = float2(1.0f, 1.0f) / max(fwidth(uv), float2(1e-5f, 1e-5f));
+    float screenPxRange = max(0.5f * dot(unitRange, screenTexSize), 1.0f);
+
+    float3 msd = msdfTex.SampleLevel(smp, uv, 0.0f).rgb;
+    float sd = median3(msd.r, msd.g, msd.b) - (0.5f - weightBias);
+    float screenPxDist = screenPxRange * sd;
+
+    float aa = max(softness * 0.55f, 0.1f);
+    float fillA = saturate(smoothstep(-aa, aa, screenPxDist));
+
+    float outW = max(outlinePx, 0.0f);
+    float outA = (outW > 0.05f) ? saturate(smoothstep(-outW - aa, -outW + aa, screenPxDist) * (1.0f - fillA)) : 0.0f;
+
+    float glowD = max(-screenPxDist - outW, 0.0f);
+    float glowW = (glowAmt > 0.01f) ? (exp(-glowD / max(pxRange * 1.4f, 2.0f)) * glowAmt * 0.65f) : 0.0f;
+
+    float3 fCol = float3(fillR, fillG, fillB);
+    float3 oCol = float3(outR, outG, outB);
+    float3 rgb = fCol * fillA + oCol * outA + oCol * glowW * (1.0f - fillA * 0.7f);
+    float totalA = saturate(max(max(fillA, outA), saturate(glowW * 0.6f)));
+    rgb = float3(san_m(rgb.x, 0.0f, 65000.0f), san_m(rgb.y, 0.0f, 65000.0f), san_m(rgb.z, 0.0f, 65000.0f));
+    return float4(rgb, totalA);
+}
+]]
+
+--[[pixelshader@ps_neon_outline:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float lineW;
+    float neonInt;
+    float colR, colG, colB, pad0;
+    float coreR, coreG, coreB, pad1;
+};
+
+float san_n(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_neon_outline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    int r = clamp((int)round(lineW), 1, 6);
+
+    float aTL = src.Load(int3(clamp(ip + int2(-r, -r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aTC = src.Load(int3(clamp(ip + int2( 0, -r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aTR = src.Load(int3(clamp(ip + int2( r, -r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aML = src.Load(int3(clamp(ip + int2(-r,  0), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aMR = src.Load(int3(clamp(ip + int2( r,  0), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aBL = src.Load(int3(clamp(ip + int2(-r,  r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aBC = src.Load(int3(clamp(ip + int2( 0,  r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+    float aBR = src.Load(int3(clamp(ip + int2( r,  r), int2(0, 0), int2(W - 1, H - 1)), 0)).a;
+
+    float gx = (3.0f * (aTR - aTL) + 10.0f * (aMR - aML) + 3.0f * (aBR - aBL)) * (1.0f / 16.0f);
+    float gy = (3.0f * (aBL - aTL) + 10.0f * (aBC - aTC) + 3.0f * (aBR - aTR)) * (1.0f / 16.0f);
+    float edge = saturate(length(float2(gx, gy)) * 1.85f);
+
+    float3 outRgb = lerp(float3(colR, colG, colB), float3(coreR, coreG, coreB), edge * edge) * edge * max(neonInt, 0.1f);
+    outRgb = float3(san_n(outRgb.x, 0.0f, 65000.0f), san_n(outRgb.y, 0.0f, 65000.0f), san_n(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb, saturate(edge));
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text3D: aul2box.lua が見つかりません") end
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local rmode = math_floor(safe_clamp(render_mode, 0, 2, 0))
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local fsz = safe_clamp(font_size, 8, 1024, 140)
+local csp = safe_clamp(char_space, -100, 200, 10)
+local rx_v = safe_clamp(rot_x, -360, 360, -14)
+local ry_v = safe_clamp(rot_y, -360, 360, 22)
+local rz_v = safe_clamp(rot_z, -360, 360, 0)
+local laz = safe_clamp(light_azim, -180, 180, 40)
+local lel = safe_clamp(light_elev, -45, 89, 36)
+local fcol_i = math_floor(safe_clamp(front_col, 0, 16777215, 0xe8eef8))
+local scol_i = math_floor(safe_clamp(side_col, 0, 16777215, 0x38bdf8))
+local txt = (type(content) == "string" and content ~= "") and content or "Aul2Box 3D"
+local fname = (type(font_name) == "string" and font_name ~= "") and font_name or "Meiryo"
+local is_bold = (font_bold ~= 0)
+
+local function utf8_chars(s)
+    local out = {}
+    local i, len = 1, #s
+    while i <= len do
+        local b = s:byte(i)
+        local n, cp = 1, b
+        if b < 0x80 then
+            n, cp = 1, b
+        elseif b < 0xE0 and i + 1 <= len then
+            n = 2; cp = (b - 0xC0) * 64 + (s:byte(i + 1) - 0x80)
+        elseif b < 0xF0 and i + 2 <= len then
+            n = 3; cp = ((b - 0xE0) * 64 + (s:byte(i + 1) - 0x80)) * 64 + (s:byte(i + 2) - 0x80)
+        elseif i + 3 <= len then
+            n = 4; cp = (((b - 0xF0) * 64 + (s:byte(i + 1) - 0x80)) * 64 + (s:byte(i + 2) - 0x80)) * 64 + (s:byte(i + 3) - 0x80)
+        end
+        out[#out + 1] = { cp = cp, ch = s:sub(i, i + n - 1) }
+        i = i + n
+    end
+    return out
+end
+
+local nat = G.core()
+local fR, fG, fB = G.hex_to_rgb(fcol_i)
+local sR, sG, sB = G.hex_to_rgb(scol_i)
+local chars = utf8_chars(txt)
+local q_rot = G.Quat.from_euler(rx_v * DEG2RAD, ry_v * DEG2RAD, rz_v * DEG2RAD)
+
+local function extract_glyph_mesh_2d(ch_item, em_px)
+    if ch_item.cp == 32 or ch_item.cp == 0x3000 or ch_item.cp == 10 or ch_item.cp == 13 then
+        return { advance = em_px * 0.42, rings = {}, pts = {}, tris = {}, newline = (ch_item.cp == 10) }
+    end
+    if nat and type(nat.glyph_extract) == "function" then
+        local ok_g, g = pcall(nat.glyph_extract, ch_item.ch, fname, math_floor(em_px), is_bold, false)
+        if ok_g and type(g) == "table" and (g.num_contours or 0) > 0 then
+            local rings = {}
+            if type(g.contours) == "table" then
+                for ci = 1, #g.contours do
+                    local ring, c = {}, g.contours[ci]
+                    if type(c) == "table" then
+                        for k = 1, #c, 2 do
+                            ring[#ring + 1] = c[k] or 0.0
+                            ring[#ring + 1] = -(c[k + 1] or 0.0)
+                        end
+                    end
+                    if #ring >= 6 then rings[#rings + 1] = ring end
+                end
+            end
+            local t_verts = {}
+            if type(g.vertices) == "table" then
+                for k = 1, #g.vertices, 2 do
+                    t_verts[#t_verts + 1] = g.vertices[k]
+                    t_verts[#t_verts + 1] = -(g.vertices[k + 1] or 0.0)
+                end
+            end
+            return { advance = math_max(g.width or (em_px * 0.65), em_px * 0.25), rings = rings, pts = t_verts, tris = g.indices or {}, newline = false }
+        end
+    end
+    if nat and type(nat.font_outline) == "function" then
+        local ok_o, all_pts, tris = pcall(nat.font_outline, fname, ch_item.cp, em_px, 0.4)
+        if ok_o and type(all_pts) == "table" and #all_pts >= 6 and type(tris) == "table" and #tris >= 3 then
+            local min_x, max_x = 1e9, -1e9
+            for k = 1, #all_pts, 2 do
+                local x = all_pts[k]
+                if x < min_x then min_x = x end
+                if x > max_x then max_x = x end
+            end
+            return { advance = math_max((max_x - min_x) + em_px * 0.14, em_px * 0.45), rings = { all_pts }, pts = all_pts, tris = tris, newline = false }
+        end
+    end
+    return nil
+end
+
+if rmode == 0 then
+    local ext_d = safe_clamp(extrude_depth, 1, 200, 28)
+    local bev_s = safe_clamp(bevel_size, 0, 30, 4.5)
+    local rough = safe_clamp(pbr_rough, 0.045, 1.0, 0.22)
+    local metal = safe_clamp(pbr_metal, 0.0, 1.0, 0.82)
+    local irid  = safe_clamp(pbr_irid, 0.0, 1.0, 0.45)
+    local fnm   = safe_clamp(pbr_film_nm, 100, 1200, 460)
+    local expv  = safe_clamp(pbr_exposure, -3, 3, 0.15)
+
+    local glyphs, any_vector, lines_w, line_idx = {}, false, { 0.0 }, 1
+    for i = 1, #chars do
+        local gm = extract_glyph_mesh_2d(chars[i], fsz)
+        if gm then
+            if gm.newline then
+                line_idx = line_idx + 1; lines_w[line_idx] = 0.0
+            else
+                if #gm.tris >= 3 then any_vector = true end
+                gm.line = line_idx; gm.x_off = lines_w[line_idx]
+                lines_w[line_idx] = lines_w[line_idx] + gm.advance + csp
+            end
+            glyphs[#glyphs + 1] = gm
+        end
+    end
+
+    if any_vector and nat and type(nat.pbr_scene_create) == "function"
+       and type(nat.pbr_add_mesh) == "function" and type(nat.pbr_render) == "function" then
+        local sc = nat.pbr_scene_create(w, h)
+        if sc and sc >= 0 then
+            local _gc_sc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, sc)) or nil
+            local ok_pbr = pcall(function()
+                local max_lw = 1.0
+                for li = 1, #lines_w do if lines_w[li] > max_lw then max_lw = lines_w[li] end end
+                local norm_scale = 3.2 / math_max(max_lw, fsz * 2.2)
+                local depth_u = ext_d * norm_scale
+                local bev_u = math_min(bev_s * norm_scale, depth_u * 0.42)
+                local hz = depth_u * 0.5
+                local line_h = fsz * 1.25
+                local front_v, front_i, side_v, side_i = {}, {}, {}, {}
+
+                local function push_v(arr, x, y, z)
+                    local rx, ry, rz = q_rot:rotate_vec(x, y, z)
+                    local id = math_floor(#arr / 3)
+                    arr[#arr + 1] = rx; arr[#arr + 1] = ry; arr[#arr + 1] = rz
+                    return id
+                end
+
+                for _, gm in ipairs(glyphs) do
+                    if not gm.newline and #gm.pts >= 6 and #gm.tris >= 3 then
+                        local lw = lines_w[gm.line] or max_lw
+                        local ox = gm.x_off - lw * 0.5
+                        local oy = (gm.line - 0.5 - #lines_w * 0.5) * line_h
+                        local n2 = math_floor(#gm.pts / 2)
+                        local f_base = math_floor(#front_v / 3)
+                        for k = 0, n2 - 1 do
+                            push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), hz)
+                        end
+                        local b_base = math_floor(#front_v / 3)
+                        for k = 0, n2 - 1 do
+                            push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), -hz)
+                        end
+                        for ti = 1, #gm.tris, 3 do
+                            local a, b, c = gm.tris[ti], gm.tris[ti + 1], gm.tris[ti + 2]
+                            if a and b and c and a >= 0 and b >= 0 and c >= 0 and a < n2 and b < n2 and c < n2 then
+                                front_i[#front_i + 1] = f_base + a; front_i[#front_i + 1] = f_base + c; front_i[#front_i + 1] = f_base + b
+                                front_i[#front_i + 1] = b_base + a; front_i[#front_i + 1] = b_base + b; front_i[#front_i + 1] = b_base + c
+                            end
+                        end
+                        for _, ring in ipairs(gm.rings) do
+                            local rn = math_floor(#ring / 2)
+                            if rn >= 3 then
+                                local r_cx, r_cy = 0.0, 0.0
+                                for k = 0, rn - 1 do r_cx = r_cx + ring[2 * k + 1]; r_cy = r_cy + ring[2 * k + 2] end
+                                r_cx, r_cy = r_cx / rn, r_cy / rn
+                                local r0_base = math_floor(#side_v / 3)
+                                local z_rings = { hz, hz - bev_u, -hz + bev_u, -hz }
+                                for ri = 1, 4 do
+                                    local inset = (ri == 1 or ri == 4) and 0.0 or bev_u
+                                    for k = 0, rn - 1 do
+                                        local px = (ring[2 * k + 1] + ox) * norm_scale
+                                        local py = -((ring[2 * k + 2] + oy) * norm_scale)
+                                        if inset > 1e-5 then
+                                            local dx = (ring[2 * k + 1] - r_cx) * norm_scale
+                                            local dy = -(ring[2 * k + 2] - r_cy) * norm_scale
+                                            local dl = math_sqrt(dx * dx + dy * dy)
+                                            if dl > 1e-5 then
+                                                px = px + (dx / dl) * inset * 0.45
+                                                py = py + (dy / dl) * inset * 0.45
+                                            end
+                                        end
+                                        push_v(side_v, px, py, z_rings[ri])
+                                    end
+                                end
+                                for ri = 0, 2 do
+                                    local s0, s1 = r0_base + ri * rn, r0_base + (ri + 1) * rn
+                                    for k = 0, rn - 1 do
+                                        local kn = (k + 1) % rn
+                                        side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s0 + kn
+                                        side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s1 + kn
+                                        side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k
+                                        side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + kn; side_i[#side_i + 1] = s1 + k
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                nat.pbr_set_camera(sc, 0.0, 0.0, 4.4, 0.0, 0.0, 0.0, 40.0, 0.1, 100.0)
+                local ka, ke = laz * DEG2RAD, lel * DEG2RAD
+                nat.pbr_add_light(sc, 0, math_cos(ke) * math_cos(ka) * 5.0, math_sin(ke) * 5.0, math_cos(ke) * math_sin(ka) * 5.0, 3.8, 3.65, 3.45, 16.0, false)
+                nat.pbr_add_light(sc, 1, -2.5, -1.2, 3.0, sR * 1.8, sG * 1.8, sB * 1.8, 14.0, false)
+                if #front_v >= 9 and #front_i >= 3 then
+                    local mi_f = nat.pbr_add_mesh(sc, front_v, front_i)
+                    nat.pbr_set_material(sc, mi_f, fR, fG, fB, metal, rough, 0.15, 0.25, 0.0, irid, fnm, 0.0)
+                end
+                if #side_v >= 9 and #side_i >= 3 then
+                    local mi_s = nat.pbr_add_mesh(sc, side_v, side_i)
+                    nat.pbr_set_material(sc, mi_s, sR, sG, sB, math_min(1.0, metal + 0.1), rough, 0.35, 0.3, 0.0, irid, fnm, 0.0)
+                end
+                obj.clearbuffer("object", w, h, 0x000000)
+                local pdata, pw, ph = obj.getpixeldata("object", "rgba")
+                if pdata then
+                    nat.pbr_render(sc, pdata, pw, ph, (pbr_agx ~= 0) and 0 or 3, expv, 0.35)
+                    obj.putpixeldata("object", pdata, pw, ph, "rgba")
+                end
+            end)
+            if type(nat.destroy) == "function" then pcall(nat.destroy, sc) end
+            _gc_sc = nil
+            if ok_pbr then return end
+        end
+    end
+
+    obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
+    obj.load("text", txt)
+    local tw, th = obj.w or 0, obj.h or 0
+    if tw > 0 and th > 0 then
+        local ka, ke = laz * DEG2RAD, lel * DEG2RAD
+        G.relight_25d("object", "object", {
+            w = tw, h = th, normal_strength = 4.5, use_sdf = true, bevel_width = math_max(bev_s * 2.5, 4.0), bevel_height = 0.72,
+            light_type = 1, light_x = math_cos(ke) * math_cos(ka), light_y = -math_sin(ke), light_z = math_max(0.25, math_cos(ke) * math_sin(ka) + 0.8),
+            light_color = 0xfff4e6, light_intensity = 3.2, metallic = metal, roughness = rough, clearcoat = 0.3,
+            irid_weight = irid, irid_thickness_nm = fnm, exposure = 2.0 ^ expv, use_agx = (pbr_agx ~= 0),
+        })
+        obj.rx = (obj.rx or 0.0) + rx_v
+        obj.ry = (obj.ry or 0.0) + ry_v
+        obj.rz = (obj.rz or 0.0) + rz_v
+    end
+    return
+end
+
+if rmode == 1 then
+    local m_rng = safe_clamp(msdf_range, 2, 24, 6)
+    local m_wgt = safe_clamp(msdf_weight, -0.4, 0.4, 0.0)
+    local m_out = safe_clamp(msdf_outline, 0, 24, 3.5)
+    local m_sft = safe_clamp(msdf_soft, 0.2, 4.0, 1.0)
+    local m_glw = safe_clamp(msdf_glow, 0, 3.0, 0.75)
+
+    if nat and type(nat.font_msdf_generate) == "function" then
+        local tile_sz = 96
+        local step_x = fsz * 0.78 + csp
+        local total_w = math_max(1, #chars) * step_x
+        local start_x = -total_w * 0.5 + step_x * 0.5
+        local rendered_any = false
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.clearbuffer("tempbuffer", w, h, 0x000000)
+        local msdf_src, msdf_out = "cache:su_msdf_src", "cache:su_msdf_out"
+        local quad_sz = math_max(32, math_floor(fsz * 1.15))
+        for i = 1, #chars do
+            local ch = chars[i]
+            if ch.cp ~= 32 and ch.cp ~= 0x3000 and ch.cp ~= 10 and ch.cp ~= 13 then
+                obj.clearbuffer(msdf_src, tile_sz, tile_sz, 0x000000)
+                local pdata, pw, ph = obj.getpixeldata(msdf_src, "rgba")
+                local ok_m = false
+                if pdata then
+                    local ok_call, res = pcall(nat.font_msdf_generate, fname, ch.cp, pdata, pw, ph, m_rng)
+                    if ok_call and res then obj.putpixeldata(msdf_src, pdata, pw, ph, "rgba"); ok_m = true end
+                end
+                if ok_m then
+                    obj.clearbuffer(msdf_out, quad_sz, quad_sz, 0x000000)
+                    obj.pixelshader("ps_msdf_render", msdf_out, msdf_src, {
+                        tile_sz, tile_sz, m_rng, m_wgt, m_out, m_sft, m_glw, 0.0,
+                        fR, fG, fB, 0.0, sR, sG, sB, 0.0
+                    }, "copy", "clamp")
+                    obj.copybuffer("object", msdf_out)
+                    obj.draw(start_x + (i - 1) * step_x, 0, 0, 1.0, 1.0, rx_v, ry_v, rz_v)
+                    rendered_any = true
+                end
+            end
+        end
+        if rendered_any then
+            obj.copybuffer("object", "tempbuffer")
+            obj.setoption("drawtarget", "framebuffer")
+            return
+        end
+        obj.setoption("drawtarget", "framebuffer")
+    end
+
+    obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
+    obj.load("text", txt)
+    local tw, th = obj.w or 0, obj.h or 0
+    if tw > 0 and th > 0 then
+        local pad = math_floor(m_out + 32)
+        obj.setoption("drawtarget", "tempbuffer", tw + pad * 2, th + pad * 2)
+        obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2, 0x000000)
+        obj.draw()
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+        G.jfa_sdf("object", "object", {
+            w = tw + pad * 2, h = th + pad * 2, mode = 1,
+            outline_width = m_out, outline_color = scol_i,
+            glow_radius = m_rng * 4.0, glow_intensity = m_glw, glow_color = scol_i
+        })
+        obj.rx = (obj.rx or 0.0) + rx_v
+        obj.ry = (obj.ry or 0.0) + ry_v
+        obj.rz = (obj.rz or 0.0) + rz_v
+    end
+    return
+end
+
+local w_dep = safe_clamp(wf_depth, 0, 200, 26)
+local w_lw  = safe_clamp(wf_line_w, 0.5, 12, 2.2)
+local w_neo = safe_clamp(wf_neon, 0, 4, 1.6)
+local glyphs, any_contour, lines_w, line_idx = {}, false, { 0.0 }, 1
+for i = 1, #chars do
+    local gm = extract_glyph_mesh_2d(chars[i], fsz)
+    if gm then
+        if gm.newline then
+            line_idx = line_idx + 1; lines_w[line_idx] = 0.0
+        else
+            if #gm.rings > 0 then any_contour = true end
+            gm.line = line_idx; gm.x_off = lines_w[line_idx]
+            lines_w[line_idx] = lines_w[line_idx] + gm.advance + csp
+        end
+        glyphs[#glyphs + 1] = gm
+    end
+end
+
+if any_contour then
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local verts = {}
+    local half_lw, hz, line_h, boost = w_lw * 0.5, w_dep * 0.5, fsz * 1.25, math_max(w_neo, 0.1)
+    local function add_seg_3d(x0, y0, z0, x1, y1, z1, r, g, b, a)
+        local ax, ay, az = q_rot:rotate_vec(x0, y0, z0)
+        local bx, by, bz = q_rot:rotate_vec(x1, y1, z1)
+        local dx, dy = bx - ax, by - ay
+        local dl = math_sqrt(dx * dx + dy * dy)
+        if dl < 1e-4 then return end
+        local nx, ny = (-dy / dl) * half_lw, (dx / dl) * half_lw
+        local cr, cg, cb = r * boost * a, g * boost * a, b * boost * a
+        local v0 = { ax - nx, ay - ny, az, cr, cg, cb, a }
+        local v1 = { ax + nx, ay + ny, az, cr, cg, cb, a }
+        local v2 = { bx + nx, by + ny, bz, cr, cg, cb, a }
+        local v3 = { bx - nx, by - ny, bz, cr, cg, cb, a }
+        verts[#verts + 1] = v0; verts[#verts + 1] = v1; verts[#verts + 1] = v2
+        verts[#verts + 1] = v0; verts[#verts + 1] = v2; verts[#verts + 1] = v3
+    end
+    for _, gm in ipairs(glyphs) do
+        if not gm.newline then
+            local lw = lines_w[gm.line] or fsz
+            local ox = gm.x_off - lw * 0.5
+            local oy = (gm.line - 0.5 - #lines_w * 0.5) * line_h
+            for _, ring in ipairs(gm.rings) do
+                local rn = math_floor(#ring / 2)
+                for k = 0, rn - 1 do
+                    local kn = (k + 1) % rn
+                    local x0, y0 = ring[2 * k + 1] + ox, ring[2 * k + 2] + oy
+                    local x1, y1 = ring[2 * kn + 1] + ox, ring[2 * kn + 2] + oy
+                    add_seg_3d(x0, y0, -hz, x1, y1, -hz, fR, fG, fB, 0.95)
+                    if w_dep > 0.5 then
+                        add_seg_3d(x0, y0, hz, x1, y1, hz, sR, sG, sB, 0.72)
+                        if (k % 3) == 0 then add_seg_3d(x0, y0, -hz, x0, y0, hz, sR, sG, sB, 0.45) end
+                    end
+                end
+            end
+            if wf_show_edges ~= 0 and #gm.pts >= 6 and #gm.tris >= 3 then
+                local n2 = math_floor(#gm.pts / 2)
+                for ti = 1, #gm.tris, 3 do
+                    local a, b, c = gm.tris[ti], gm.tris[ti + 1], gm.tris[ti + 2]
+                    if a and b and c and a >= 0 and b >= 0 and c >= 0 and a < n2 and b < n2 and c < n2 then
+                        local ax, ay = gm.pts[2 * a + 1] + ox, gm.pts[2 * a + 2] + oy
+                        local bx, by = gm.pts[2 * b + 1] + ox, gm.pts[2 * b + 2] + oy
+                        local cx, cy = gm.pts[2 * c + 1] + ox, gm.pts[2 * c + 2] + oy
+                        add_seg_3d(ax, ay, -hz, bx, by, -hz, sR, sG, sB, 0.35)
+                        add_seg_3d(bx, by, -hz, cx, cy, -hz, sR, sG, sB, 0.35)
+                        add_seg_3d(cx, cy, -hz, ax, ay, -hz, sR, sG, sB, 0.35)
+                    end
+                end
+            end
+        end
+    end
+    if #verts >= 3 then
+        obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none")
+    end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if wf_hdr_bloom ~= 0 then
+        G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.2, intensity = 0.95 })
+    end
+    return
+end
+
+obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
+obj.load("text", txt)
+local tw, th = obj.w or 0, obj.h or 0
+if tw > 0 and th > 0 then
+    local pad = 32
+    obj.setoption("drawtarget", "tempbuffer", tw + pad * 2, th + pad * 2)
+    obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2, 0x000000)
+    obj.draw()
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    obj.pixelshader("ps_neon_outline", "object", "object", {
+        tw + pad * 2, th + pad * 2, w_lw, w_neo, sR, sG, sB, 0.0, fR, fG, fB, 0.0
+    }, "copy", "clamp")
+    if wf_hdr_bloom ~= 0 then
+        G.dual_kawase_bloom("object", "object", { w = tw + pad * 2, h = th + pad * 2, levels = 4, radius = 1.3, threshold = 0.2, intensity = 0.95 })
+    end
+    obj.rx = (obj.rx or 0.0) + rx_v
+    obj.ry = (obj.ry or 0.0) + ry_v
+    obj.rz = (obj.rz or 0.0) + rz_v
+end
+
+@ネオン面取字
+--information:Aul2Box ネオン面取字 (解析C2 SDFベベル＋鏡面光沢＋ネオン輪郭)
+--label:Aul2Box\文字図形
+--require:2003500
+--text@content:テキスト,Aul2Box Neon
+--font@font_name:フォント,Meiryo
+--track@font_size:文字寸法,16,512,140,1
+--track@char_space:字間,-100,200,10,0.5
+--check@font_bold:太字,1
+--color@front_col:前面色,0xe8eef8
+--color@side_col:ネオン色,0x38bdf8
+--select@sb_profile:断面形状=2,面取り=0,円弧丸=1,滑らかC2=2
+--track@sb_bevel_w:面取幅,1,64,14,0.5
+--track@sb_slope:立体勾配,0,5,1.4,0.05
+--track@sb_neon_w:ネオン幅,0,32,3.5,0.2
+--track@sb_neon_off:輪郭位置,-16,32,2.5,0.2
+--track@sb_neon_int:ネオン強,0,6,1.8,0.05
+--track@sb_spec_pow:光沢鋭さ,4,128,36,1
+--track@light_azim:光方位,-180,180,40,1
+--track@light_elev:光仰角,-45,89,36,1
+--trackgroup@light_azim,light_elev:光源方向
+--track@rot_x:X回転,-360,360,0,0.5
+--track@rot_y:Y回転,-360,360,0,0.5
+--track@rot_z:Z回転,-360,360,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:回転角
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text3D: aul2box.lua が見つかりません") end
+
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local txt = (type(content) == "string" and content ~= "") and content or "Aul2Box Neon"
+local fname = (type(font_name) == "string" and font_name ~= "") and font_name or "Meiryo"
+local fsz = safe_clamp(font_size, 8, 1024, 140)
+local csp = safe_clamp(char_space, -100, 200, 10)
+local is_bold = (font_bold ~= 0)
+local fcol_i = math_floor(safe_clamp(front_col, 0, 16777215, 0xe8eef8))
+local scol_i = math_floor(safe_clamp(side_col, 0, 16777215, 0x38bdf8))
+local prof = math_floor(safe_clamp(sb_profile, 0, 2, 2))
+local bw = safe_clamp(sb_bevel_w, 1, 64, 14)
+local sl = safe_clamp(sb_slope, 0, 5, 1.4)
+local nw = safe_clamp(sb_neon_w, 0, 32, 3.5)
+local noff = safe_clamp(sb_neon_off, -16, 32, 2.5)
+local nint = safe_clamp(sb_neon_int, 0, 6, 1.8)
+local spow = safe_clamp(sb_spec_pow, 4, 128, 36)
+local laz = safe_clamp(light_azim, -180, 180, 40)
+local lel = safe_clamp(light_elev, -45, 89, 36)
+
+obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
+obj.load("text", txt)
+local tw, th = obj.w or 0, obj.h or 0
+if tw > 0 and th > 0 then
+    local pad = math_floor(safe_clamp(math_max(bw, nw + math_abs(noff)) + 28, 24, 160, 48))
+    local cw, ch = tw + pad * 2, th + pad * 2
+    obj.setoption("drawtarget", "tempbuffer", cw, ch)
+    obj.clearbuffer("tempbuffer", cw, ch, 0x000000)
+    obj.draw()
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    G.sdf_bevel_neon("object", "object", {
+        w = cw, h = ch,
+        bevel_width    = bw,
+        bevel_slope    = sl,
+        profile        = prof,
+        neon_width     = nw,
+        neon_offset    = noff,
+        neon_intensity = nint,
+        neon_color     = scol_i,
+        light_color    = 0xfff6ea,
+        light_azim_deg = laz,
+        light_elev_deg = lel,
+        spec_power     = spow,
+    })
+    obj.rx = (obj.rx or 0.0) + safe_clamp(rot_x, -360, 360, 0)
+    obj.ry = (obj.ry or 0.0) + safe_clamp(rot_y, -360, 360, 0)
+    obj.rz = (obj.rz or 0.0) + safe_clamp(rot_z, -360, 360, 0)
+end
+
+@パス文字
+--information:Aul2Box パス文字 (円弧/円周/正弦波/ベジェ曲線テキスト配置)
+--label:Aul2Box\文字図形
+--require:2003500
+--text@content:テキスト,Aul2Box Path Text
+--font@font_name:フォント,Meiryo
+--select@path_mode:パス形状=0,円弧=0,円周=1,正弦波=2,ベジェ=3
+--track@canvas_w:画幅,256,3840,1280,8
+--track@canvas_h:高さ,256,2160,720,8
+--trackgroup@canvas_w,canvas_h:出力寸法
+--track@font_size:文字寸法,12,256,72,1
+--track@char_space:字間,-50,200,8,0.5
+--check@font_bold:太字,1
+--color@front_col:文字色,0xf8fafc
+--color@side_col:縁取色,0x38bdf8
+--track@path_rad:半径振幅,20,1500,260,1
+--track@path_arc:展開角,10,720,180,0.5
+--track@path_off:位置移動,-200,200,0,0.5
+--track@path_freq:波数,0.2,8,1.5,0.05
+--check@align_tan:接線整列,1
+--check@flip_side:内側反転,0
+--track@glow_amt:発光強度,0,3,0,0.05
+--value@ctrl_pts:制御点,{-360,80,-120,-160,120,160,360,-80}
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = 2.0 * math_pi
+local DEG2RAD    = math_pi / 180.0
+local RAD2DEG    = 180.0 / math_pi
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local txt = (type(content) == "string" and content ~= "") and content or "Aul2Box Path Text"
+local fname = (type(font_name) == "string" and font_name ~= "") and font_name or "Meiryo"
+local pmode = math_floor(safe_clamp(path_mode, 0, 3, 0))
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
+local fsz = safe_clamp(font_size, 12, 256, 72)
+local csp = safe_clamp(char_space, -50, 200, 8)
+local is_bold = (font_bold ~= 0)
+local fcol_i = math_floor(safe_clamp(front_col, 0, 16777215, 0xf8fafc))
+local scol_i = math_floor(safe_clamp(side_col, 0, 16777215, 0x38bdf8))
+local rad = safe_clamp(path_rad, 20, 1500, 260)
+local arc_deg = safe_clamp(path_arc, 10, 720, 180)
+local slide = safe_clamp(path_off, -200, 200, 0) * 0.01
+local freq = safe_clamp(path_freq, 0.2, 8.0, 1.5)
+local do_align = (align_tan ~= 0)
+local flip = (flip_side ~= 0) and -1.0 or 1.0
+local glow_v = safe_clamp(glow_amt, 0.0, 3.0, 0.0)
+
+local chars = {}
+do
+    local i, len = 1, #txt
+    while i <= len do
+        local b = txt:byte(i)
+        local n = 1
+        if b >= 0xF0 then n = 4 elseif b >= 0xE0 then n = 3 elseif b >= 0xC0 then n = 2 end
+        local ch = txt:sub(i, i + n - 1)
+        if ch ~= "\r" and ch ~= "\n" then chars[#chars + 1] = ch end
+        i = i + n
+    end
+end
+local n_ch = #chars
+if n_ch == 0 then
+    obj.clearbuffer("object", w, h, 0x000000)
+    return
+end
+
+local bx0, by0, bx1, by1, bx2, by2, bx3, by3 = -360, 80, -120, -160, 120, 160, 360, -80
+if pmode == 3 then
+    if type(obj.setanchor) == "function" then
+        pcall(obj.setanchor, "ctrl_pts", 4, "line", "color", 0x38bdf8)
+    end
+    if type(ctrl_pts) == "table" then
+        bx0 = safe_clamp(ctrl_pts[1], -4000, 4000, bx0); by0 = safe_clamp(ctrl_pts[2], -4000, 4000, by0)
+        bx1 = safe_clamp(ctrl_pts[3], -4000, 4000, bx1); by1 = safe_clamp(ctrl_pts[4], -4000, 4000, by1)
+        bx2 = safe_clamp(ctrl_pts[5], -4000, 4000, bx2); by2 = safe_clamp(ctrl_pts[6], -4000, 4000, by2)
+        bx3 = safe_clamp(ctrl_pts[7], -4000, 4000, bx3); by3 = safe_clamp(ctrl_pts[8], -4000, 4000, by3)
+    end
+end
+
+local function eval_path(u)
+    if pmode == 0 or pmode == 1 then
+        local span = (pmode == 1) and TWO_PI or (arc_deg * DEG2RAD)
+        local ang = (u - 0.5) * span * flip - math_pi * 0.5
+        local px = math_cos(ang) * rad
+        local py = math_sin(ang) * rad + ((pmode == 0) and (rad * 0.45 * flip) or 0.0)
+        local tx = -math_sin(ang) * flip
+        local ty =  math_cos(ang) * flip
+        return px, py, tx, ty
+    elseif pmode == 2 then
+        local span_w = math_max(rad * 2.6, 120.0)
+        local px = (u - 0.5) * span_w
+        local ph = u * freq * TWO_PI
+        local py = math_sin(ph) * rad * 0.45 * flip
+        local tx = span_w
+        local ty = math_cos(ph) * freq * TWO_PI * rad * 0.45 * flip
+        return px, py, tx, ty
+    else
+        local t = math_max(0.0, math.min(1.0, u))
+        local om = 1.0 - t
+        local om2, t2 = om * om, t * t
+        local px = om2 * om * bx0 + 3.0 * om2 * t * bx1 + 3.0 * om * t2 * bx2 + t2 * t * bx3
+        local py = om2 * om * by0 + 3.0 * om2 * t * by1 + 3.0 * om * t2 * by2 + t2 * t * by3
+        local tx = 3.0 * om2 * (bx1 - bx0) + 6.0 * om * t * (bx2 - bx1) + 3.0 * t2 * (bx3 - bx2)
+        local ty = 3.0 * om2 * (by1 - by0) + 6.0 * om * t * (by2 - by1) + 3.0 * t2 * (by3 - by2)
+        return px, py, tx, ty
+    end
+end
+
+-- Build uniform arc-length lookup table for smooth kerning along curve
+local lut_n = 64
+local lut = { [0] = 0.0 }
+local total_len = 0.0
+local lx, ly = eval_path(0.0)
+for k = 1, lut_n do
+    local nx, ny = eval_path(k / lut_n)
+    total_len = total_len + math_sqrt((nx - lx) * (nx - lx) + (ny - ly) * (ny - ly))
+    lut[k] = total_len
+    lx, ly = nx, ny
+end
+
+local function s_to_u(sn)
+    if total_len <= 1e-6 then return sn end
+    if pmode == 1 then sn = sn - math_floor(sn) end
+    local tgt = math_max(0.0, math.min(1.0, sn)) * total_len
+    local lo, hi = 0, lut_n
+    while lo + 1 < hi do
+        local mid = math_floor((lo + hi) * 0.5)
+        if lut[mid] <= tgt then lo = mid else hi = mid end
+    end
+    local span = lut[hi] - lut[lo]
+    local fr = (span > 1e-9) and ((tgt - lut[lo]) / span) or 0.0
+    return (lo + fr) / lut_n
+end
+
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+
+local step_adv = (fsz * 0.68 + csp) / math_max(total_len, 1.0)
+local total_u = math_max(0, n_ch - 1) * step_adv
+local start_s = (pmode == 1) and slide or (0.5 - total_u * 0.5 + slide)
+
+for i = 1, n_ch do
+    local ch = chars[i]
+    if ch ~= " " and ch ~= "　" then
+        local sn = start_s + (i - 1) * step_adv
+        if pmode == 1 or (sn >= -0.05 and sn <= 1.05) then
+            local u = s_to_u(sn)
+            local px, py, tx, ty = eval_path(u)
+            local rz = do_align and (math_atan2(ty, tx) * RAD2DEG) or 0.0
+            obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, 0)
+            obj.load("text", ch)
+            obj.draw(px, py, 0.0, 1.0, 1.0, 0.0, 0.0, rz)
+        end
+    end
+end
+
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+if glow_v > 0.01 and G and type(G.dual_kawase_bloom) == "function" then
+    G.dual_kawase_bloom("object", "object", {
+        w = w, h = h, levels = 4, radius = 1.35, threshold = 0.25, intensity = glow_v
+    })
+end

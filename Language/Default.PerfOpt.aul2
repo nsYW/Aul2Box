@@ -1,0 +1,199 @@
+; PerfOpt Performance Suite — Japanese Default Overlay & Tooltips
+; UTF-8 without BOM, LF
+[Language]
+Information=PerfOpt ゼロフック高速化＆プロファイラスイート 日本語ローカライズ＆ツールチップ v1.0 (PerfOpt.aux2 + 6種高速GPUフィルタ + モニターパネル + ProfilerHUD)
+
+[PerfOpt.aux2]
+PerfOpt.aux2=PerfOpt ゼロフック高速化＆プロファイラハブ
+PerfOpt Performance Suite=PerfOpt パフォーマンススイート
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt ゼロフック公式SDK高速化エンジン・GPU高速フィルタ＆リアルタイムプロファイラ v1.0.0
+PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査
+PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター
+PerfOpt Fast Blur=PerfOpt 高速GPUブラー
+PerfOpt Fast Glow=PerfOpt 高速HDRグロー
+PerfOpt Fast Outline & Shadow=PerfOpt 高速縁取り・シャドウ
+PerfOpt Fast Resize & Anime4K=PerfOpt 高速リサイズ＆Anime4K
+PerfOpt Fast Oklab Chroma Key=PerfOpt 高速Oklabクロマキー
+PerfOpt Fast Noise & Grain=PerfOpt 高速ノイズ＆フィルムグレイン
+
+[PerfOpt Performance Monitor]
+PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター
+Audit Timeline=タイムライン監査
+Purge VRAM Pool=VRAMプール解放
+Reset Stats=統計をリセット
+
+[PerfOpt Fast Blur]
+PerfOpt Fast Blur=PerfOpt 高速GPUブラー
+Radius=半径
+Aspect=縦横比
+Quality=品質モード
+Auto (LDS Gauss / Kawase)=自動 (LDSガウス / Kawase)
+Exact LDS Gaussian=精密LDSガウシアン
+Dual-Kawase Ultra=デュアルKawase超高速
+Keep Alpha=アルファを維持
+
+[Tips.PerfOpt Fast Blur]
+effect.name=PerfOpt.aux2 によるゼロコピー・事前コンパイル済みDXBC計算シェーダ高速ブラー。\n16x16共有メモリ分離ガウシアンとデュアルKawaseピラミッドにより、大半径でも極めて高速に処理します。
+Radius=ブラーの広がり半径 (px, 0〜500) です。自動モードでは小半径にLDSガウス、大半径にKawaseを自動切替します。
+Aspect=縦横のブラー比率 (-1で縦方向、0で等方、+1で横方向強調) を調整します。
+Quality=演算経路を選択します (自動切替 / 精密LDSガウス / 超高速デュアルKawase)。
+Keep Alpha=元のアルファチャンネル輪郭を保持したままRGBのみをぼかします。
+
+[PerfOpt Fast Glow]
+PerfOpt Fast Glow=PerfOpt 高速HDRグロー
+Threshold=しきい値
+Soft Knee=ソフトニー
+Intensity=強度
+Radius=半径
+Blend Mode=合成モード
+Linear HDR Additive=リニアHDR加算
+Soft Screen=ソフトスクリーン
+Glow Only=グロー成分のみ
+Tint=ティント色
+Anamorphic=アナモルフィック
+
+[Tips.PerfOpt Fast Glow]
+effect.name=PerfOpt.aux2 のゼロコピー高速HDRグローフィルタ。\nKaris平均によるちらつき抑制・ソフトニー抽出・HDRピラミッドブルームで高品質かつ超高速に発光させます。
+Threshold=グロー抽出を開始するリニア輝度しきい値です。
+Soft Knee=しきい値付近の滑らかな遷移幅 (ソフトニー) を調整し、不自然な段差を防ぎます。
+Intensity=合成されるHDRグローの明るさ倍率です。
+Radius=グローの広がり半径 (px) を指定します。
+Blend Mode=合成方式を選択します (リニアHDR加算 / ソフトスクリーン / グローのみ)。
+Tint=抽出されたグロー光に乗算するティントカラーです。
+Anamorphic=アナモルフィック光条の引き伸ばし方向 (-1で縦、0で円形、+1で横方向の映画的光条) を指定します。
+
+[PerfOpt Fast Outline & Shadow]
+PerfOpt Fast Outline & Shadow=PerfOpt 高速縁取り・シャドウ
+Outline Width=縁取り幅
+Outline Color=縁取り色
+Outline Alpha=縁取り不透明度
+Shadow Offset X=シャドウX
+Shadow Offset Y=シャドウY
+Shadow Blur=シャドウぼかし
+Shadow Color=シャドウ色
+Shadow Alpha=シャドウ不透明度
+Alpha Threshold=アルファしきい値
+
+[Tips.PerfOpt Fast Outline & Shadow]
+effect.name=JFA+1 厳密ユークリッド距離場を用いた O(log N) 高速アンチエイリアス縁取り＆ドロップシャドウ。\n極太の縁取りでもギザつきなく一定コストで滑らかに描画します。
+Outline Width=輪郭から外側へ広げる正確な縁取り幅 (px, 最大500) です。
+Outline Color=縁取りの塗りつぶし色です。
+Outline Alpha=縁取りの不透明度 (0〜1) です。
+Shadow Offset X=ドロップシャドウの水平オフセットX (px) です。
+Shadow Offset Y=ドロップシャドウの垂直オフセットY (px) です。
+Shadow Blur=距離場から解析的に生成されるシャドウのぼかし幅 (px) です。
+Shadow Color=ドロップシャドウの色です。
+Shadow Alpha=ドロップシャドウの不透明度 (0〜1) です。
+Alpha Threshold=距離場の境界シードを判定する元画像のアルファしきい値 (0.01〜0.99) です。
+
+[PerfOpt Fast Resize & Anime4K]
+PerfOpt Fast Resize & Anime4K=PerfOpt 高速リサイズ＆Anime4K
+Scale=拡大率
+Filter Mode=補間フィルタ
+Lanczos-3 (Anti-Ring)=Lanczos-3 (リンギング抑制)
+Catmull-Rom=Catmull-Rom バイキュービック
+Bilinear + Anime4K=バイリニア + Anime4K
+Anime4K Strength=Anime4K 復元強度
+Line Thin=線画細線化
+Anti-Ring=アンチリンギング
+
+[Tips.PerfOpt Fast Resize & Anime4K]
+effect.name=PerfOpt.aux2 の高速GPUリサイズ＆Anime4K-v4適応型鮮鋭化フィルタ。\nアンチリンギング付きLanczos-3/Catmull-Rom補間とアニメ線画復元を1パスで実行します。
+Scale=画像の拡大縮小倍率 (0.1〜4.0) です。1.0にすると等倍のままAnime4K鮮鋭化のみ適用できます。
+Filter Mode=リサンプリング補間方式 (Lanczos-3 / Catmull-Rom / バイリニア+Anime4K) を選択します。
+Anime4K Strength=Anime4K-v4 勾配適応シャープネス・線画復元の強度 (0でリサイズのみ) です。
+Line Thin=低解像度や圧縮で太く滲んだアニメ主線をシャープに引き締める強度です。
+Anti-Ring=シャープ化によるエッジ周囲の白黒リンギング偽輪郭を抑える強度です。
+
+[PerfOpt Fast Oklab Chroma Key]
+PerfOpt Fast Oklab Chroma Key=PerfOpt 高速Oklabクロマキー
+Key Color=キーカラー
+Tolerance=許容範囲
+Softness=エッジの柔らかさ
+Despill=デスピル (色かぶり除去)
+Edge Feather=エッジフェザー
+Choke=エッジチョーク
+View Matte=マット表示
+
+[Tips.PerfOpt Fast Oklab Chroma Key]
+effect.name=知覚均等なOklab色空間によるPerfOpt.aux2高速クロマキーフィルタ。\nグリーンバック等を精密に抜き出し、輝度を保ったままエッジの緑かぶり(スピル)を除去します。
+Key Color=透過させる背景幕のキーカラー (初期値はグリーン #00FF00) を指定します。
+Tolerance=Oklab色度空間での許容距離です。照明ムラのある背景を消す際に上げます。
+Softness=前景と背景の境界遷移幅です。髪の毛や半透明エッジを自然に残します。
+Despill=前景エッジに回り込んだ背景色の色かぶりを、元の明度を維持したまま除去します。
+Edge Feather=抜き出したマット境界を滑らかにぼかすフェザー幅 (px) です。
+Choke=マット輪郭を内側へ収縮 (正値) または外側へ拡張 (負値) して縁の残りを整えます。
+View Matte=アルファマットを白黒グレースケールで表示し、抜き残しや境界を精密に確認できます。
+
+[PerfOpt Fast Noise & Grain]
+PerfOpt Fast Noise & Grain=PerfOpt 高速ノイズ＆フィルムグレイン
+Mode=モード
+HDR Film Grain (PCG+IGN)=HDRフィルムグレイン (PCG+IGN)
+OpenSimplex2S fBm Overlay=OpenSimplex2S fBm オーバーレイ
+OpenSimplex2S fBm Replace=OpenSimplex2S fBm 置換生成
+Worley Cellular=Worley セルラーノイズ
+Strength=強度
+Scale=スケール
+Octaves=オクターブ数
+Speed=変化速度
+Chroma=色ノイズ比
+Seed=シード値
+
+[Tips.PerfOpt Fast Noise & Grain]
+effect.name=PerfOpt.aux2 のゼロコピー高速プロシージャルノイズ＆HDRフィルムグレインフィルタ。\nPCG+IGN写真フィルム粒子・OpenSimplex2S fBm・Worleyセルラーを生成します。
+Mode=ノイズ方式 (HDRフィルムグレイン / OpenSimplex2S重ね掛け・置換 / Worleyセルラー) を選択します。
+Strength=グレインやプロシージャルノイズの適用強度です。
+Scale=OpenSimplex2S や Worley パターンの空間スケール (px) です。
+Octaves=フラクタルfBmの重ね合わせオクターブ数 (1〜6) です。
+Speed=フレームに応じた時間変化の速度です (0で静止)。
+Chroma=グレインの色ノイズ比率 (0でモノクロ輝度粒子、1でフルカラー粒子) です。
+Seed=決定論的乱数シード値です。同じ値ならシークしても同一結果が得られます。
+
+[PerfOpt_ProfilerHUD]
+PerfOpt_ProfilerHUD=PerfOpt リアルタイム性能HUD＆ベンチマーク
+表示モード=表示モード
+リアルタイム性能HUD=リアルタイム性能HUD
+LuaJIT Trace/NYI監査オーバーレイ=LuaJIT Trace/NYI監査オーバーレイ
+GPU高速ブラー/グロー/輪郭ベンチマーク切替=GPU高速ブラー/グロー/輪郭ベンチマーク切替
+HUDスケール(%)=HUDスケール (%)
+背景不透明度(%)=背景不透明度 (%)
+表示位置X=表示位置X
+表示位置Y=表示位置Y
+出力時は自動非表示=出力時は自動非表示
+LuaJIT Trace/NYI監査を有効化=LuaJIT Trace/NYI監査を有効化
+getpixeldata/putpixel回帰検出=getpixeldata/putpixel回帰検出
+GPU高速ベンチマーク設定=GPU高速ベンチマーク設定
+ベンチマーク処理=ベンチマーク処理
+高速ガウシアンブラー (Blur)=高速ガウシアンブラー (Blur)
+高速HDRグロー (Glow)=高速HDRグロー (Glow)
+高速輪郭・影 (Outline)=高速輪郭・影 (Outline)
+処理半径(px)=処理半径 (px)
+強度=強度
+グロー/輪郭色=グロー・輪郭色
+PerfOptゼロコピーGPU経路を優先=PerfOptゼロコピーGPU経路を優先
+HUDフォント=HUDフォント
+
+[Tips.PerfOpt_ProfilerHUD]
+effect.name=キャンバス上に直接重ねるリアルタイム性能プロファイラHUD・LuaJIT Trace/NYI監査・ゼロコピーGPUベンチマーク。\nフレーム時間(EMA/P95/Max)・Lua GC・DXGI VRAM・CPUリードバック停滞を可視化します。
+表示モード=リアルタイム性能HUD・LuaJIT Trace/NYI監査オーバーレイ・GPU高速ベンチマーク切替の3モードを選択します。
+HUDスケール(%)=キャンバス上のHUDパネルと文字の表示倍率 (40〜200%) を調整します。
+背景不透明度(%)=HUD背景パネルの不透明度 (0%で文字のみ表示) を指定します。
+表示位置X=キャンバス中央からのHUD水平表示位置X (px) です。
+表示位置Y=キャンバス中央からのHUD垂直表示位置Y (px) です。
+出力時は自動非表示=動画出力・エンコード中は自動的にHUDを非表示にし、完成映像への映り込みを防ぎます。
+LuaJIT Trace/NYI監査を有効化=LuaJITのトレース中断(Abort)やC関数ステッチをリアルタイム記録し、スクリプト遅延箇所を特定します。
+getpixeldata/putpixel回帰検出=GPUパイプライン停滞の原因となる getpixeldata / putpixeldata のCPUリードバック発生を検出します。
+ベンチマーク処理=ベンチマークモードで実行する処理 (高速ブラー / 高速HDRグロー / 高速輪郭・影) を選択します。
+処理半径(px)=ベンチマーク処理のブラー・グロー・輪郭半径 (px) です。
+強度=ベンチマーク処理のグローまたは輪郭の強度です。
+グロー/輪郭色=ベンチマーク処理で使用するグロー・輪郭カラーです。
+PerfOptゼロコピーGPU経路を優先=オンでPerfOpt.aux2ネイティブ計算シェーダ経路、オフで内蔵HLSL経路へ切替えて処理時間を比較できます。
+HUDフォント=HUDの数値表示に使用するフォント名 (桁揃えのためConsolas等の等幅フォント推奨) です。
+
+[Effect]
+PerfOpt=PerfOpt
+PerfOpt\プロファイラ・最適化=PerfOpt\プロファイラ・最適化
+
+[Menu]
+PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査
+PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター

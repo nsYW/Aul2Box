@@ -1,0 +1,200 @@
+; PerfOpt Performance Suite — Korean Localization & Tooltips
+; UTF-8 without BOM, LF
+[Language]
+Information=PerfOpt 제로훅 고속화·프로파일러 스위트 한국어 언어팩 v1.0 (PerfOpt.aux2 + 6종 고속 GPU 필터 + 모니터 패널 + ProfilerHUD)
+SubLanguage=English,Default
+
+[PerfOpt.aux2]
+PerfOpt.aux2=PerfOpt 제로훅 고속화·프로파일러 허브
+PerfOpt Performance Suite=PerfOpt 퍼포먼스 스위트
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt 제로훅 공식 SDK 고속화 엔진·GPU 고속 필터·실시간 프로파일러 허브 v1.0.0
+PerfOpt Audit Timeline=PerfOpt 타임라인 부하 감사
+PerfOpt Performance Monitor=PerfOpt 성능 모니터
+PerfOpt Fast Blur=PerfOpt 고속 GPU 블러
+PerfOpt Fast Glow=PerfOpt 고속 HDR 글로우
+PerfOpt Fast Outline & Shadow=PerfOpt 고속 외곽선·그림자
+PerfOpt Fast Resize & Anime4K=PerfOpt 고속 리사이즈·Anime4K
+PerfOpt Fast Oklab Chroma Key=PerfOpt 고속 Oklab 크로마키
+PerfOpt Fast Noise & Grain=PerfOpt 고속 노이즈·필름 그레인
+
+[PerfOpt Performance Monitor]
+PerfOpt Performance Monitor=PerfOpt 성능 모니터
+Audit Timeline=타임라인 감사
+Purge VRAM Pool=VRAM 풀 해제
+Reset Stats=통계 초기화
+
+[PerfOpt Fast Blur]
+PerfOpt Fast Blur=PerfOpt 고속 GPU 블러
+Radius=반경
+Aspect=종횡비
+Quality=품질 모드
+Auto (LDS Gauss / Kawase)=자동 (LDS 가우스 / Kawase)
+Exact LDS Gaussian=정밀 LDS 가우시안
+Dual-Kawase Ultra=듀얼 Kawase 초고속
+Keep Alpha=알파 유지
+
+[Tips.PerfOpt Fast Blur]
+effect.name=PerfOpt.aux2 제로카피 사전 컴파일 DXBC 컴퓨트 셰이더 고속 블러입니다.\n16x16 공유 메모리 분리 가우시안과 듀얼 Kawase 피라미드로 큰 반경도 매우 빠르게 처리합니다.
+Radius=블러 확산 반경 (px, 0~500)입니다. 자동 모드에서는 작은 반경에 LDS 가우스, 큰 반경에 Kawase를 자동 전환합니다.
+Aspect=가로/세로 블러 비율 (-1 세로 강조, 0 등방성, +1 가로 강조)을 조절합니다.
+Quality=연산 경로를 선택합니다 (자동 전환 / 정밀 LDS 가우스 / 초고속 듀얼 Kawase).
+Keep Alpha=원본 알파 채널 윤곽을 유지한 채 RGB 색상만 흐리게 처리합니다.
+
+[PerfOpt Fast Glow]
+PerfOpt Fast Glow=PerfOpt 고속 HDR 글로우
+Threshold=임계값
+Soft Knee=소프트 니
+Intensity=강도
+Radius=반경
+Blend Mode=합성 모드
+Linear HDR Additive=리니어 HDR 가산
+Soft Screen=소프트 스크린
+Glow Only=글로우만 출력
+Tint=틴트 색상
+Anamorphic=아나모픽
+
+[Tips.PerfOpt Fast Glow]
+effect.name=PerfOpt.aux2 제로카피 고속 HDR 글로우 필터입니다.\nKaris 평균 깜빡임 억제, 소프트 니 추출, 다단계 HDR 피라미드 블룸으로 고품질 고속 발광을 구현합니다.
+Threshold=글로우 추출을 시작할 리니어 휘도 임계값입니다.
+Soft Knee=임계값 부근의 부드러운 전환 폭(소프트 니)을 조절해 부자연스러운 경계를 방지합니다.
+Intensity=합성되는 HDR 글로우의 밝기 배율입니다.
+Radius=글로우 피라미드의 확산 반경 (px)입니다.
+Blend Mode=합성 방식을 선택합니다 (리니어 HDR 가산 / 소프트 스크린 / 글로우만 출력).
+Tint=추출된 글로우 빛에 곱해지는 틴트 색상입니다.
+Anamorphic=아나모픽 광선 신장 방향 (-1 세로, 0 원형, +1 가로 시네마 광선)을 지정합니다.
+
+[PerfOpt Fast Outline & Shadow]
+PerfOpt Fast Outline & Shadow=PerfOpt 고속 외곽선·그림자
+Outline Width=외곽선 두께
+Outline Color=외곽선 색상
+Outline Alpha=외곽선 불투명도
+Shadow Offset X=그림자 X
+Shadow Offset Y=그림자 Y
+Shadow Blur=그림자 흐림
+Shadow Color=그림자 색상
+Shadow Alpha=그림자 불투명도
+Alpha Threshold=알파 임계값
+
+[Tips.PerfOpt Fast Outline & Shadow]
+effect.name=JFA+1 정밀 유클리드 거리장 기반 O(log N) 고속 안티앨리어싱 외곽선 및 드롭 섀도우입니다.\n아주 두꺼운 외곽선도 계단 현상 없이 일정한 비용으로 매끄럽게 렌더링합니다.
+Outline Width=윤곽에서 바깥쪽으로 확장할 정밀 외곽선 두께 (px, 최대 500)입니다.
+Outline Color=외곽선 채우기 색상입니다.
+Outline Alpha=외곽선의 불투명도 (0~1)입니다.
+Shadow Offset X=드롭 섀도우의 가로 오프셋 X (px)입니다.
+Shadow Offset Y=드롭 섀도우의 세로 오프셋 Y (px)입니다.
+Shadow Blur=거리장에서 해석적으로 생성되는 그림자 흐림 폭 (px)입니다.
+Shadow Color=드롭 섀도우 색상입니다.
+Shadow Alpha=드롭 섀도우 불투명도 (0~1)입니다.
+Alpha Threshold=거리장 경계 시드를 판정할 원본 이미지의 알파 임계값 (0.01~0.99)입니다.
+
+[PerfOpt Fast Resize & Anime4K]
+PerfOpt Fast Resize & Anime4K=PerfOpt 고속 리사이즈·Anime4K
+Scale=배율
+Filter Mode=보간 필터
+Lanczos-3 (Anti-Ring)=Lanczos-3 (링잉 억제)
+Catmull-Rom=Catmull-Rom 바이큐빅
+Bilinear + Anime4K=바이리니어 + Anime4K
+Anime4K Strength=Anime4K 복원 강도
+Line Thin=선화 세선화
+Anti-Ring=안티 링잉
+
+[Tips.PerfOpt Fast Resize & Anime4K]
+effect.name=PerfOpt.aux2 고속 GPU 리사이즈 및 Anime4K-v4 적응형 선명화 필터입니다.\n링잉 억제 Lanczos-3/Catmull-Rom 보간과 애니메이션 선화 복원을 단일 패스로 실행합니다.
+Scale=이미지 확대/축소 배율 (0.1~4.0)입니다. 1.0으로 두면 원본 해상도 그대로 Anime4K 선명화만 적용합니다.
+Filter Mode=리샘플링 보간 방식을 선택합니다 (링잉 억제 Lanczos-3 / Catmull-Rom / 바이리니어+Anime4K).
+Anime4K Strength=Anime4K-v4 기울기 적응 샤프닝·선화 복원 강도 (0이면 리사이즈만 수행)입니다.
+Line Thin=저해상도나 압축으로 두꺼워진 애니메이션 주선을 날카롭게 조이는 강도입니다.
+Anti-Ring=샤프닝으로 생기는 가장자리 흑백 링잉 위윤곽을 억제하는 강도입니다.
+
+[PerfOpt Fast Oklab Chroma Key]
+PerfOpt Fast Oklab Chroma Key=PerfOpt 고속 Oklab 크로마키
+Key Color=키 색상
+Tolerance=허용 범위
+Softness=경계 부드러움
+Despill=데스필 (색 번짐 제거)
+Edge Feather=경계 페더
+Choke=경계 초크
+View Matte=매트 보기
+
+[Tips.PerfOpt Fast Oklab Chroma Key]
+effect.name=지각 균일 Oklab 색공간 기반 PerfOpt.aux2 고속 크로마키 필터입니다.\n그린/블루 스크린을 정밀하게 제거하며 밝기를 유지한 채 가장자리 색 번짐(스필)을 억제합니다.
+Key Color=투명 처리할 배경 키 색상 (기본값 크로마 그린 #00FF00)입니다.
+Tolerance=Oklab 색도 공간의 허용 거리입니다. 조명이 고르지 않은 배경을 지울 때 올립니다.
+Softness=전경과 배경의 경계 전환 폭입니다. 머리카락이나 반투명 경계를 자연스럽게 살립니다.
+Despill=전경 경계에 번진 배경 반사광을 원래 명도를 유지한 채 제거합니다.
+Edge Feather=추출된 매트 경계를 부드럽게 흐리는 페더 반경 (px)입니다.
+Choke=매트 윤곽을 안쪽으로 수축(양수)하거나 바깥쪽으로 확장(음수)해 테두리 잔여물을 정리합니다.
+View Matte=알파 매트를 흑백 그레이스케일로 표시해 잔여 노이즈와 경계를 정밀 확인합니다.
+
+[PerfOpt Fast Noise & Grain]
+PerfOpt Fast Noise & Grain=PerfOpt 고속 노이즈·필름 그레인
+Mode=모드
+HDR Film Grain (PCG+IGN)=HDR 필름 그레인 (PCG+IGN)
+OpenSimplex2S fBm Overlay=OpenSimplex2S fBm 오버레이
+OpenSimplex2S fBm Replace=OpenSimplex2S fBm 치환 생성
+Worley Cellular=Worley 셀룰러 노이즈
+Strength=강도
+Scale=스케일
+Octaves=옥타브 수
+Speed=변화 속도
+Chroma=색 노이즈 비율
+Seed=시드 값
+
+[Tips.PerfOpt Fast Noise & Grain]
+effect.name=PerfOpt.aux2 제로카피 고속 프로시저럴 노이즈 및 HDR 필름 그레인 필터입니다.\nPCG+IGN 사진 필름 입자, OpenSimplex2S fBm, Worley 셀룰러 패턴을 생성합니다.
+Mode=노이즈 방식을 선택합니다 (HDR 필름 그레인 / OpenSimplex2S 오버레이·치환 / Worley 셀룰러).
+Strength=그레인 또는 프로시저럴 노이즈의 적용 강도입니다.
+Scale=OpenSimplex2S 및 Worley 패턴의 공간 스케일 (px)입니다.
+Octaves=프랙탈 fBm 중첩 옥타브 수 (1~6)로 세밀한 디테일 밀도를 제어합니다.
+Speed=프레임에 따른 시간 변화 속도입니다 (0이면 정지).
+Chroma=그레인의 색 노이즈 비율 (0 흑백 휘도 입자, 1 풀컬러 입자)입니다.
+Seed=결정론적 난수 시드 값입니다. 같은 값이면 탐색해도 동일한 결과가 유지됩니다.
+
+[PerfOpt_ProfilerHUD]
+PerfOpt_ProfilerHUD=PerfOpt 실시간 성능 HUD·벤치마크
+表示モード=표시 모드
+リアルタイム性能HUD=실시간 성능 HUD
+LuaJIT Trace/NYI監査オーバーレイ=LuaJIT Trace/NYI 감사 오버레이
+GPU高速ブラー/グロー/輪郭ベンチマーク切替=GPU 고속 블러/글로우/외곽선 벤치마크
+HUDスケール(%)=HUD 배율 (%)
+背景不透明度(%)=배경 불투명도 (%)
+表示位置X=표시 위치 X
+表示位置Y=표시 위치 Y
+出力時は自動非表示=내보내기 시 자동 숨김
+LuaJIT Trace/NYI監査を有効化=LuaJIT Trace/NYI 감사 활성화
+getpixeldata/putpixel回帰検出=getpixeldata/putpixel 리드백 검출
+GPU高速ベンチマーク設定=GPU 고속 벤치마크 설정
+ベンチマーク処理=벤치마크 항목
+高速ガウシアンブラー (Blur)=고속 가우시안 블러 (Blur)
+高速HDRグロー (Glow)=고속 HDR 글로우 (Glow)
+高速輪郭・影 (Outline)=고속 외곽선·그림자 (Outline)
+処理半径(px)=처리 반경 (px)
+強度=강도
+グロー/輪郭色=글로우/외곽선 색상
+PerfOptゼロコピーGPU経路を優先=PerfOpt 제로카피 GPU 경로 우선
+HUDフォント=HUD 글꼴
+
+[Tips.PerfOpt_ProfilerHUD]
+effect.name=캔버스 위에 직접 표시하는 실시간 성능 프로파일러 HUD, LuaJIT Trace/NYI 감사, 제로카피 GPU 벤치마크입니다.\n프레임 시간(EMA/P95/Max), Lua GC, DXGI VRAM, CPU 리드백 병목을 시각화합니다.
+表示モード=실시간 성능 HUD, LuaJIT Trace/NYI 감사 오버레이, GPU 고속 벤치마크 3가지 모드를 전환합니다.
+HUDスケール(%)=캔버스 위 HUD 패널과 텍스트의 표시 배율 (40~200%)을 조절합니다.
+背景不透明度(%)=HUD 배경 카드의 불투명도 (0%이면 텍스트만 표시)를 지정합니다.
+表示位置X=캔버스 중앙 기준 HUD 가로 위치 오프셋 X (px)입니다.
+表示位置Y=캔버스 중앙 기준 HUD 세로 위치 오프셋 Y (px)입니다.
+出力時は自動非表示=동영상 출력·인코딩 시 자동으로 HUD를 숨겨 최종 영상에 표시되지 않게 합니다.
+LuaJIT Trace/NYI監査を有効化=LuaJIT 트레이스 중단(Abort)과 C 함수 스티치를 실시간 기록해 스크립트 병목 지점을 특정합니다.
+getpixeldata/putpixel回帰検出=GPU 파이프라인 정체를 유발하는 getpixeldata/putpixeldata CPU 리드백 발생을 감지합니다.
+ベンチマーク処理=벤치마크 모드에서 실행할 항목 (고속 블러 / 고속 HDR 글로우 / 고속 외곽선·그림자)을 선택합니다.
+処理半径(px)=벤치마크 처리의 블러·글로우·외곽선 반경 (px)입니다.
+強度=벤치마크 처리의 글로우 또는 외곽선 강도입니다.
+グロー/輪郭色=벤치마크 처리에 사용할 글로우·외곽선 색상입니다.
+PerfOptゼロコピーGPU経路を優先=켜면 PerfOpt.aux2 네이티브 컴퓨트 셰이더 경로, 끄면 내장 HLSL 경로로 전환해 처리 시간을 비교합니다.
+HUDフォント=HUD 수치 표시에 사용할 글꼴 이름입니다 (열 정렬을 위해 Consolas 등 고정폭 글꼴 권장).
+
+[Effect]
+PerfOpt=PerfOpt
+PerfOpt\プロファイラ・最適化=PerfOpt\프로파일러·최적화
+
+[Menu]
+PerfOpt Audit Timeline=PerfOpt 타임라인 부하 감사
+PerfOpt Performance Monitor=PerfOpt 성능 모니터

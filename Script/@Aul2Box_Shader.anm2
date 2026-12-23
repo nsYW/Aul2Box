@@ -1,0 +1,5241 @@
+@SDF_JFA
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - Jump Flooding Algorithm Exact 2D Signed Distance Field
+
+--[[pixelshader@jfa_seed:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float alphaThresh;
+    float pad0;
+};
+
+float4 jfa_seed(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float aC = src.Load(int3(ip, 0)).a;
+    bool inside = (aC >= alphaThresh);
+
+    int2 pL = int2(max(0, ip.x - 1), ip.y);
+    int2 pR = int2(min(W - 1, ip.x + 1), ip.y);
+    int2 pU = int2(ip.x, max(0, ip.y - 1));
+    int2 pD = int2(ip.x, min(H - 1, ip.y + 1));
+    int2 pTL = int2(pL.x, pU.y);
+    int2 pTR = int2(pR.x, pU.y);
+    int2 pBL = int2(pL.x, pD.y);
+    int2 pBR = int2(pR.x, pD.y);
+
+    float aL = src.Load(int3(pL, 0)).a;
+    float aR = src.Load(int3(pR, 0)).a;
+    float aU = src.Load(int3(pU, 0)).a;
+    float aD = src.Load(int3(pD, 0)).a;
+    float aTL = src.Load(int3(pTL, 0)).a;
+    float aTR = src.Load(int3(pTR, 0)).a;
+    float aBL = src.Load(int3(pBL, 0)).a;
+    float aBR = src.Load(int3(pBR, 0)).a;
+
+    bool isEdge = ((aL >= alphaThresh) != inside) ||
+                  ((aR >= alphaThresh) != inside) ||
+                  ((aU >= alphaThresh) != inside) ||
+                  ((aD >= alphaThresh) != inside) ||
+                  ((aTL >= alphaThresh) != inside) ||
+                  ((aTR >= alphaThresh) != inside) ||
+                  ((aBL >= alphaThresh) != inside) ||
+                  ((aBR >= alphaThresh) != inside);
+
+    float2 subOff = float2(0.0f, 0.0f);
+    if (isEdge) {
+        float gx = (3.0f * (aTR - aTL) + 10.0f * (aR - aL) + 3.0f * (aBR - aBL)) * (1.0f / 32.0f);
+        float gy = (3.0f * (aBL - aTL) + 10.0f * (aD - aU) + 3.0f * (aBR - aTR)) * (1.0f / 32.0f);
+        float glen = length(float2(gx, gy));
+        if (glen > 1e-4f) {
+            float dSub = clamp((alphaThresh - aC) / glen, -0.5f, 0.5f);
+            subOff = (float2(gx, gy) / glen) * dSub;
+        }
+    }
+
+    float flag = (inside ? 0.6666667f : 0.0f) + (isEdge ? 0.3333333f : 0.0f);
+    subOff = ((asuint(subOff.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(subOff.y) & 0x7F800000u) != 0x7F800000u) ? clamp(subOff, -1.0f, 1.0f) : float2(0.0f, 0.0f);
+    return float4(subOff.x, subOff.y, flag, 1.0f);
+}
+
+]]
+
+--[[pixelshader@jfa_step:
+Texture2D prevJfa : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float stepPx;
+    float pad0;
+};
+
+float4 jfa_step(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    int st = max(1, (int)stepPx);
+
+    float4 c0 = prevJfa.Load(int3(ip, 0));
+    bool selfInside = (c0.b > 0.5f);
+    bool found = false;
+    float bestD2 = 1.0e20f;
+    float2 bestVec = float2(0.0f, 0.0f);
+
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy) {
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx) {
+            int2 np = ip + int2(dx * st, dy * st);
+            if (np.x >= 0 && np.y >= 0 && np.x < W && np.y < H) {
+                float4 cn = prevJfa.Load(int3(np, 0));
+                bool nSeed = (cn.b > 0.16f && cn.b < 0.5f) || (cn.b > 0.83f);
+                if (nSeed) {
+                    float2 cand = cn.rg + float2((float)(dx * st), (float)(dy * st));
+                    float d2 = dot(cand, cand);
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestVec = cand;
+                        found = true;
+                    }
+                }
+            }
+        }
+    }
+
+    bestVec = ((asuint(bestVec.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(bestVec.y) & 0x7F800000u) != 0x7F800000u) ? clamp(bestVec, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
+    float flag = (selfInside ? 0.6666667f : 0.0f) + (found ? 0.3333333f : 0.0f);
+    return float4(bestVec.x, bestVec.y, flag, 1.0f);
+}
+
+]]
+
+--[[pixelshader@jfa_sdf:
+Texture2D jfaTex : register(t0);
+Texture2D origTex : register(t1);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float outlineW;
+    float glowRadius;
+    float glowIntensity;
+    float bevelRadius;
+    float contourFreq;
+    float outR;
+    float outG;
+    float outB;
+    float glowR;
+    float glowG;
+    float glowB;
+    float outerOnly;
+    float pad0;
+};
+
+float sgfx_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 sgfx_san(float4 c) {
+    return float4(
+        sgfx_safe(c.r, 0.0f, 65000.0f),
+        sgfx_safe(c.g, 0.0f, 65000.0f),
+        sgfx_safe(c.b, 0.0f, 65000.0f),
+        sgfx_safe(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 jfa_sdf(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float4 jf = jfaTex.Load(int3(ip, 0));
+    float4 orig = origTex.Load(int3(ip, 0));
+    bool inside = (jf.b > 0.5f);
+    bool hasSeed = (jf.b > 0.16f && jf.b < 0.5f) || (jf.b > 0.83f);
+
+    float maxDim = length(float2(width, height));
+    float dist = hasSeed ? length(jf.rg) : maxDim;
+    float signedDist = inside ? -dist : dist;
+
+    float2 grad = float2(0.0f, 0.0f);
+    if (hasSeed && dist > 1e-4f) {
+        grad = (inside ? 1.0f : -1.0f) * (jf.rg / dist);
+    }
+
+    if (mode < 0.5f) {
+        float sd = ((asuint(signedDist) & 0x7F800000u) != 0x7F800000u) ? clamp(signedDist, -65000.0f, 65000.0f) : 0.0f;
+        return float4(sd, clamp(grad.x, -1.0f, 1.0f), clamp(grad.y, -1.0f, 1.0f), saturate(orig.a));
+    }
+
+    if (mode > 1.5f) {
+        float br = max(bevelRadius, 1.0f);
+        float bh = saturate(-signedDist / br);
+        bh = bh * bh * (3.0f - 2.0f * bh);
+        return float4(bh, grad.x * 0.5f + 0.5f, grad.y * 0.5f + 0.5f, saturate(orig.a));
+    }
+
+    // Mode 1: Crisp AA Outline + HDR Glow + Contour Rings composited with orig
+    float ow = max(outlineW, 0.0f);
+    float outMask = (ow > 0.01f) ? (1.0f - smoothstep(ow - 0.75f, ow + 0.75f, max(signedDist, 0.0f))) : 0.0f;
+    if (outerOnly > 0.5f) {
+        outMask *= saturate(1.0f - orig.a);
+    }
+    float gr = max(glowRadius, 1.0f);
+    float glowDist = max(signedDist - ow, 0.0f);
+    float glowFalloff = exp(-glowDist / gr) * glowIntensity;
+    if (contourFreq > 0.001f) {
+        float rings = 0.5f + 0.5f * cos(signedDist * contourFreq);
+        glowFalloff *= lerp(0.4f, 1.4f, rings * rings);
+    }
+
+    float3 outCol = float3(outR, outG, outB);
+    float3 glowCol = float3(glowR, glowG, glowB);
+    float3 fxRgb = outCol * outMask + glowCol * glowFalloff;
+    float fxA = saturate(max(outMask, saturate(glowFalloff * 0.5f)));
+
+    // Source-over: orig over outline+glow
+    float3 compRgb = orig.rgb + fxRgb * (1.0f - saturate(orig.a));
+    float compA = saturate(orig.a + fxA * (1.0f - saturate(orig.a)));
+    // Add glow bloom energy even over edges
+    compRgb += glowCol * glowFalloff * 0.35f * (1.0f - saturate(orig.a) * 0.5f);
+    return sgfx_san(float4(compRgb, compA));
+}
+
+]]
+
+@RadianceCascades
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - Sannikov 2024 2D Radiance Cascades Global Illumination
+
+--[[pixelshader@rc_prepare:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float emissiveThresh;
+    float emissiveBoost;
+    float occluderThresh;
+    float saturation;
+    float tintR;
+    float tintG;
+    float tintB;
+    float srgbInput;
+};
+
+float3 srgb_to_lin(float3 c) {
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float4 rc_prepare(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 s = src.Load(int3(ip, 0));
+    float a = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? max(s.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (srgbInput > 0.5f) {
+        rgb = srgb_to_lin(rgb);
+    }
+    float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    float knee = max(emissiveThresh * 0.35f, 0.05f);
+    float soft = saturate((luma - emissiveThresh + knee) / max(2.0f * knee, 1e-4f));
+    float emitWeight = smoothstep(0.0f, 1.0f, soft) * step(1e-4f, luma);
+    if (emissiveThresh <= 0.001f) {
+        emitWeight = 1.0f;
+    }
+
+    float3 satRgb = lerp(float3(luma, luma, luma), rgb, max(saturation, 0.0f));
+    float3 emitRgb = max(satRgb, 0.0f) * float3(tintR, tintG, tintB) * emitWeight * max(emissiveBoost, 0.0f);
+
+    float op = smoothstep(occluderThresh * 0.5f, max(occluderThresh, 1e-3f), a);
+    float3 preRgb = emitRgb * op;
+    float3 outRgb = float3(
+        ((asuint(preRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(preRgb.x, 0.0f, 65000.0f),
+        ((asuint(preRgb.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(preRgb.y, 0.0f, 65000.0f),
+        ((asuint(preRgb.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(preRgb.z, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, saturate(op));
+}
+
+]]
+
+--[[pixelshader@rc_cascade:
+Texture2D sceneRad  : register(t0);
+Texture2D sceneSDF  : register(t1);
+Texture2D upperCasc : register(t2);
+SamplerState smp    : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float cascadeIdx;
+    float numCascades;
+    float baseSpacing;
+    float baseInterval;
+    float maxSteps;
+    float useSDF;
+    float skyR;
+    float skyG;
+    float skyB;
+    float rayBias;
+};
+
+float4 sgfx_rc_trace(float2 origin, float2 dir, float distMax, float2 invSize, uint stepBudget) {
+    float t = max(rayBias, 0.0f);
+    [loop]
+    for (uint s = 0u; s < stepBudget; ++s) {
+        if (t >= distMax) {
+            break;
+        }
+        float2 p = origin + dir * t;
+        if (p.x < 0.0f || p.y < 0.0f || p.x >= width || p.y >= height) {
+            return float4(0.0f, 0.0f, 0.0f, 1.0f);
+        }
+        float2 suv = (p + 0.5f) * invSize;
+        if (useSDF > 0.5f) {
+            float d = sceneSDF.SampleLevel(smp, suv, 0.0f).r;
+            if (d <= 0.75f) {
+                float4 hit = sceneRad.SampleLevel(smp, suv, 0.0f);
+                float op = saturate(hit.a);
+                if (op > 0.02f) {
+                    return float4(max(hit.rgb, 0.0f), 1.0f - op);
+                }
+                t += 1.25f;
+            } else {
+                t += min(max(d * 0.92f, 1.0f), distMax - t);
+            }
+        } else {
+            float4 hit = sceneRad.SampleLevel(smp, suv, 0.0f);
+            float op = saturate(hit.a);
+            if (op > 0.02f) {
+                return float4(max(hit.rgb, 0.0f), 1.0f - op);
+            }
+            float marchStep = max(distMax / max((float)stepBudget, 1.0f), 1.0f);
+            t += marchStep;
+        }
+    }
+    return float4(0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+float4 sgfx_san_rc(float4 c) {
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 1.0f;
+    float r = ((asuint(c.r) & 0x7F800000u) != 0x7F800000u) ? clamp(c.r, 0.0f, 65000.0f) : 0.0f;
+    float g = ((asuint(c.g) & 0x7F800000u) != 0x7F800000u) ? clamp(c.g, 0.0f, 65000.0f) : 0.0f;
+    float b = ((asuint(c.b) & 0x7F800000u) != 0x7F800000u) ? clamp(c.b, 0.0f, 65000.0f) : 0.0f;
+    return float4(r, g, b, a);
+}
+
+float4 rc_cascade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint W = max(1u, (uint)width);
+    uint H = max(1u, (uint)height);
+    uint2 pix = min(uint2(pos.xy), uint2(W - 1u, H - 1u));
+
+    uint ci = min((uint)max(cascadeIdx, 0.0f), 6u);
+    uint nCasc = max(1u, min((uint)numCascades, 7u));
+    uint angSide = 1u << (ci + 1u); // 2, 4, 8, 16, 32, 64
+
+    uint2 probeCoord = pix / angSide;
+    uint2 rayLocal   = pix % angSide;
+    uint  rayIdx     = rayLocal.y * angSide + rayLocal.x;
+    uint  numRays    = angSide * angSide;
+
+    float spacing = max(baseSpacing, 1.0f) * (float)(1u << ci);
+    float2 probePos = (float2(probeCoord) + 0.5f) * spacing;
+
+    float p4i   = (float)(1u << (ci * 2u));
+    float p4ip1 = (float)(1u << ((ci + 1u) * 2u));
+    float tMin  = (ci == 0u) ? 0.0f : (baseInterval * (p4i - 1.0f) * (1.0f / 3.0f));
+    float tMax  = baseInterval * (p4ip1 - 1.0f) * (1.0f / 3.0f);
+
+    float angle = ((float)rayIdx + 0.5f) * (6.28318530718f / (float)numRays);
+    float2 dir = float2(cos(angle), sin(angle));
+    float2 invSize = float2(1.0f / (float)W, 1.0f / (float)H);
+    uint stepBudget = max(4u, min((uint)maxSteps, 64u));
+
+    if (ci + 1u >= nCasc) {
+        float4 res = sgfx_rc_trace(probePos + dir * tMin, dir, max(tMax - tMin, 1.0f), invSize, stepBudget);
+        float3 sky = float3(skyR, skyG, skyB) * (0.65f + 0.35f * (-dir.y));
+        res.rgb += res.a * max(sky, 0.0f);
+        return sgfx_san_rc(res);
+    }
+
+    // Exact 4-parent Bilinear Fix merge (zero light leaking through thin occluders)
+    float2 parentF = (float2(probeCoord) - 0.5f) * 0.5f;
+    int2 baseP = int2(floor(parentF));
+    float2 fracW = saturate(parentF - float2(baseP));
+
+    uint uSide = angSide << 1u;
+    uint uGridW = max(1u, W / uSide);
+    uint uGridH = max(1u, H / uSide);
+
+    float4 accum = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    [unroll]
+    for (int py = 0; py < 2; ++py) {
+        [unroll]
+        for (int px = 0; px < 2; ++px) {
+            float bw = ((px == 0) ? (1.0f - fracW.x) : fracW.x)
+                     * ((py == 0) ? (1.0f - fracW.y) : fracW.y);
+            int2 pCoord = clamp(baseP + int2(px, py), int2(0, 0), int2((int)uGridW - 1, (int)uGridH - 1));
+            float2 pPos = (float2(pCoord) + 0.5f) * (spacing * 2.0f);
+
+            float2 startPt = probePos + dir * tMin;
+            float2 endPt   = pPos + dir * tMax;
+            float2 seg     = endPt - startPt;
+            float segLen   = length(seg);
+            float2 segDir  = (segLen > 1e-4f) ? (seg / segLen) : dir;
+            float4 nearR   = sgfx_rc_trace(startPt, segDir, segLen, invSize, stepBudget);
+
+            float4 farR = float4(0.0f, 0.0f, 0.0f, 0.0f);
+            [unroll]
+            for (uint sub = 0u; sub < 4u; ++sub) {
+                uint uRay = rayIdx * 4u + sub;
+                uint2 uLoc = uint2(uRay % uSide, uRay / uSide);
+                uint2 uTex = min(uint2(pCoord) * uSide + uLoc, uint2(W - 1u, H - 1u));
+                farR += upperCasc.Load(int3(int2(uTex), 0));
+            }
+            farR *= 0.25f;
+            accum += float4(nearR.rgb + nearR.a * farR.rgb, nearR.a * farR.a) * bw;
+        }
+    }
+    return sgfx_san_rc(accum);
+}
+
+]]
+
+--[[pixelshader@rc_resolve:
+Texture2D cascade0 : register(t0);
+Texture2D origSrc  : register(t1);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float baseSpacing;
+    float giStrength;
+    float exposure;
+    float compositeMode;
+    float useAgX;
+    float srgbOutput;
+    float ambientR;
+    float ambientG;
+    float ambientB;
+    float pad0;
+};
+
+float3 sgfx_srgb_to_lin(float3 c) {
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 sgfx_lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float3 sgfx_agx_resolve(float3 colorLin) {
+    static const float3x3 AGX_IN = float3x3(
+        0.8566271533f, 0.0951212405f, 0.0482516061f,
+        0.1373189729f, 0.7612419906f, 0.1014390365f,
+        0.1118982130f, 0.0767994186f, 0.8113023684f
+    );
+    static const float3x3 AGX_OUT = float3x3(
+         1.1968790051f, -0.0980208811f, -0.0990297441f,
+        -0.0528968518f,  1.1519031299f, -0.0989611768f,
+        -0.0529716355f, -0.0980434501f,  1.1510736726f
+    );
+    float3 v = mul(AGX_IN, max(colorLin, 0.0f));
+    v = clamp(log2(max(v, 1e-10f)), -12.473931188f, 4.026068812f);
+    v = (v + 12.473931188f) * (1.0f / 16.5f);
+    float3 v2 = v * v;
+    float3 v4 = v2 * v2;
+    v = 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v + 0.4298f * v2 + 0.1191f * v - 0.00232f;
+    return saturate(mul(AGX_OUT, v));
+}
+
+float3 gather_probe0(int2 pCoord, uint gridW, uint gridH, uint W, uint H) {
+    int2 pc = clamp(pCoord, int2(0, 0), int2((int)gridW - 1, (int)gridH - 1));
+    uint2 basePx = uint2(pc) * 2u;
+    float3 sum = float3(0.0f, 0.0f, 0.0f);
+    sum += cascade0.Load(int3(int2(min(basePx + uint2(0u, 0u), uint2(W - 1u, H - 1u))), 0)).rgb;
+    sum += cascade0.Load(int3(int2(min(basePx + uint2(1u, 0u), uint2(W - 1u, H - 1u))), 0)).rgb;
+    sum += cascade0.Load(int3(int2(min(basePx + uint2(0u, 1u), uint2(W - 1u, H - 1u))), 0)).rgb;
+    sum += cascade0.Load(int3(int2(min(basePx + uint2(1u, 1u), uint2(W - 1u, H - 1u))), 0)).rgb;
+    return sum * 0.25f;
+}
+
+float4 rc_resolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint W = max(1u, (uint)width);
+    uint H = max(1u, (uint)height);
+    uint gridW = max(1u, W / 2u);
+    uint gridH = max(1u, H / 2u);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2((int)W - 1, (int)H - 1));
+
+    float sp = max(baseSpacing, 1.0f);
+    float2 pf = (pos.xy / sp) - 0.5f;
+    int2 p0 = int2(floor(pf));
+    float2 fw = saturate(pf - float2(p0));
+
+    float3 c00 = gather_probe0(p0 + int2(0, 0), gridW, gridH, W, H);
+    float3 c10 = gather_probe0(p0 + int2(1, 0), gridW, gridH, W, H);
+    float3 c01 = gather_probe0(p0 + int2(0, 1), gridW, gridH, W, H);
+    float3 c11 = gather_probe0(p0 + int2(1, 1), gridW, gridH, W, H);
+    float3 gi = lerp(lerp(c00, c10, fw.x), lerp(c01, c11, fw.x), fw.y);
+    gi = max(gi, 0.0f) * max(giStrength, 0.0f) + max(float3(ambientR, ambientG, ambientB), 0.0f);
+
+    float4 orig = origSrc.Load(int3(ip, 0));
+    float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
+    float3 origLin = (oa > 1e-5f) ? sgfx_srgb_to_lin(max(orig.rgb / oa, 0.0f)) : float3(0.0f, 0.0f, 0.0f);
+
+    float3 colLin = float3(0.0f, 0.0f, 0.0f);
+    float outA = 1.0f;
+    if (compositeMode < 0.5f) {
+        // 0: Additive HDR GI over original premultiplied image
+        colLin = origLin * oa + gi;
+        outA = saturate(max(oa, saturate(dot(gi, float3(0.3333f, 0.3333f, 0.3333f)) * 2.0f)));
+        if (outA > 1e-4f) {
+            colLin /= outA;
+        }
+    } else if (compositeMode < 1.5f) {
+        // 1: Albedo-modulated GI bounce + original emission
+        colLin = origLin * (oa * (0.35f + gi)) + gi * (1.0f - oa * 0.65f);
+        outA = 1.0f;
+    } else if (compositeMode < 2.5f) {
+        // 2: Pure Radiance / Irradiance Field
+        colLin = gi;
+        outA = 1.0f;
+    } else {
+        // 3: Soft Additive Glow over Full Canvas
+        colLin = origLin * oa + gi;
+        outA = 1.0f;
+    }
+
+    colLin *= max(exposure, 0.0f);
+    float3 finalRgb = colLin;
+    if (useAgX > 0.5f) {
+        finalRgb = sgfx_agx_resolve(colLin);
+    } else if (srgbOutput > 0.5f) {
+        finalRgb = sgfx_lin_to_srgb(colLin);
+    }
+
+    finalRgb = (((asuint(finalRgb.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(finalRgb.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(finalRgb.z) & 0x7F800000u) != 0x7F800000u))
+               ? clamp(finalRgb, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(finalRgb * outA, saturate(outA));
+}
+
+]]
+
+@LightingPBR
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - 2.5D Auto-Normal, Aniso GGX + Turquin + Charlie + Belcour-Barla Iridescence, God Rays, Caustics, SSR, GTAO
+--[[pixelshader@relight_pbr:
+Texture2D albedoTex : register(t0);
+Texture2D normalTex : register(t1);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float lightX;
+    float lightY;
+    float lightZ;
+    float lightR;
+    float lightG;
+    float lightB;
+    float lightIntensity;
+    float lightType;
+    float metallic;
+    float roughness;
+    float anisotropy;
+    float anisoAngle;
+    float clearcoat;
+    float clearcoatRough;
+    float sheen;
+    float sheenRough;
+    float iridWeight;
+    float iridThicknessNm;
+    float iridIOR;
+    float envStrength;
+    float skyR;
+    float skyG;
+    float skyB;
+    float groundR;
+    float groundG;
+    float groundB;
+    float rimStrength;
+    float exposure;
+    float useAgX;
+    float srgbIO;
+};
+
+static const float AUL2_PI = 3.14159265359f;
+static const float3x3 SGFX_XYZ_TO_REC709 = float3x3(
+     3.2404542f, -1.5371385f, -0.4985314f,
+    -0.9692660f,  1.8760108f,  0.0415560f,
+     0.0556434f, -0.2040259f,  1.0572252f
+);
+
+float3 pbr_srgb_to_lin(float3 c) {
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 pbr_lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float3 pbr_agx(float3 colorLin) {
+    static const float3x3 AGX_IN = float3x3(
+        0.8566271533f, 0.0951212405f, 0.0482516061f,
+        0.1373189729f, 0.7612419906f, 0.1014390365f,
+        0.1118982130f, 0.0767994186f, 0.8113023684f
+    );
+    static const float3x3 AGX_OUT = float3x3(
+         1.1968790051f, -0.0980208811f, -0.0990297441f,
+        -0.0528968518f,  1.1519031299f, -0.0989611768f,
+        -0.0529716355f, -0.0980434501f,  1.1510736726f
+    );
+    float3 v = mul(AGX_IN, max(colorLin, 0.0f));
+    v = clamp(log2(max(v, 1e-10f)), -12.473931188f, 4.026068812f);
+    v = (v + 12.473931188f) * (1.0f / 16.5f);
+    float3 v2 = v * v;
+    float3 v4 = v2 * v2;
+    v = 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v + 0.4298f * v2 + 0.1191f * v - 0.00232f;
+    return saturate(mul(AGX_OUT, v));
+}
+
+// Belcour & Barla (SIGGRAPH 2017) Fourier XYZ Airy Thin-Film Iridescence
+float3 eval_sensitivity(float opdNm, float3 shiftRad) {
+    float phase = 6.28318530718f * opdNm * 1.0e-9f;
+    float3 val = float3(5.4856e-13f, 4.4201e-13f, 5.2481e-13f);
+    float3 pos = float3(1.6810e+06f, 1.7953e+06f, 2.2084e+06f);
+    float3 var = float3(4.3278e+09f, 9.3046e+09f, 6.6121e+09f);
+    float3 xyz = val * sqrt(6.28318530718f * var) * cos(pos * phase + shiftRad) * exp(-(phase * phase) * var);
+    xyz.x += 9.7470e-14f * sqrt(6.28318530718f * 4.5282e+09f) * cos(2.2399e+06f * phase + shiftRad.x) * exp(-4.5282e+09f * phase * phase);
+    xyz /= 1.0685e-7f;
+    return mul(SGFX_XYZ_TO_REC709, xyz);
+}
+
+float3 eval_iridescence(float cosTheta1, float filmThickNm, float filmIOR, float3 baseF0) {
+    float ior = max(filmIOR, 1.01f);
+    float sin2 = (1.0f / (ior * ior)) * max(1.0f - cosTheta1 * cosTheta1, 0.0f);
+    float cos2Sq = 1.0f - sin2;
+    if (cos2Sq <= 0.0f) {
+        return float3(1.0f, 1.0f, 1.0f);
+    }
+    float cos2 = sqrt(cos2Sq);
+    float r0 = (ior - 1.0f) / (ior + 1.0f);
+    r0 *= r0;
+    float R12 = r0 + (1.0f - r0) * pow(max(1.0f - cosTheta1, 0.0f), 5.0f);
+    float T121 = 1.0f - R12;
+    float3 R23 = baseF0 + (1.0f - baseF0) * pow(max(1.0f - cos2, 0.0f), 5.0f);
+    float opd = 2.0f * ior * max(filmThickNm, 10.0f) * cos2;
+    float3 phi = float3(AUL2_PI, AUL2_PI, AUL2_PI);
+
+    float3 R123 = clamp(R12 * R23, 1e-5f, 0.9999f);
+    float3 r123 = sqrt(R123);
+    float3 Rs = (T121 * T121 * R23) / (1.0f - R123);
+    float3 I = R12 + Rs;
+    float3 Cm = Rs - T121;
+    [unroll]
+    for (int m = 1; m <= 2; ++m) {
+        Cm *= r123;
+        I += Cm * (2.0f * eval_sensitivity((float)m * opd, (float)m * phi));
+    }
+    return saturate(I);
+}
+
+// Estevez & Kulla (SIGGRAPH 2017) Charlie Cloth Sheen
+float charlie_L(float x, float r) {
+    float t = (1.0f - r) * (1.0f - r);
+    float a = lerp(21.5473f, 25.3245f, t);
+    float b = lerp(3.82987f, 3.32435f, t);
+    float c = lerp(0.19823f, 0.16801f, t);
+    float d = lerp(-1.97760f, -1.27393f, t);
+    float e = lerp(-4.32054f, -4.85967f, t);
+    return a / (1.0f + b * pow(max(x, 1e-4f), c)) + d * x + e;
+}
+
+float charlie_lambda(float mu, float r) {
+    return (mu < 0.5f) ? exp(charlie_L(mu, r)) : exp(2.0f * charlie_L(0.5f, r) - charlie_L(1.0f - mu, r));
+}
+
+float4 relight_pbr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float4 alb = albedoTex.Load(int3(ip, 0));
+    float oa = isfinite(alb.a) ? saturate(alb.a) : 0.0f;
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 baseCol = max(alb.rgb / oa, 0.0f);
+    if (srgbIO > 0.5f) {
+        baseCol = pbr_srgb_to_lin(baseCol);
+    }
+
+    float4 nt = normalTex.Load(int3(ip, 0));
+    float2 nxy = nt.rg * 2.0f - 1.0f;
+    float nz = sqrt(max(1.0f - dot(nxy, nxy), 1e-4f));
+    float3 N = normalize(float3(nxy.x, nxy.y, nz));
+    float h = nt.b;
+
+    // Anisotropic tangent frame rotated by anisoAngle
+    float ca = cos(anisoAngle);
+    float sa = sin(anisoAngle);
+    float3 tRef = float3(ca, sa, 0.0f);
+    float3 T = normalize(tRef - N * dot(tRef, N));
+    float3 B = normalize(cross(N, T));
+
+    float aspect = width / max(height, 1.0f);
+    float3 surfPos = float3((uv.x - 0.5f) * 2.0f * aspect, (uv.y - 0.5f) * 2.0f, h * 0.2f);
+    float3 V = normalize(float3(0.0f, 0.0f, 2.5f) - surfPos);
+
+    float3 L = float3(0.0f, 0.0f, 1.0f);
+    float atten = 1.0f;
+    if (lightType < 0.5f) {
+        float3 toL = float3(lightX, lightY, max(lightZ, 0.05f)) - surfPos;
+        float d2 = max(dot(toL, toL), 0.04f);
+        L = toL * rsqrt(d2);
+        atten = 1.0f / (1.0f + 0.35f * d2);
+    } else {
+        L = normalize(float3(lightX, lightY, max(lightZ, 0.05f)));
+    }
+
+    float3 Half = normalize(V + L);
+    float NoV = max(dot(N, V), 1e-4f);
+    float NoL = max(dot(N, L), 0.0f);
+    float NoH = max(dot(N, Half), 0.0f);
+    float VoH = max(dot(V, Half), 0.0f);
+    float ToH = dot(T, Half);
+    float BoH = dot(B, Half);
+    float ToV = dot(T, V);
+    float BoV = dot(B, V);
+    float ToL = dot(T, L);
+    float BoL = dot(B, L);
+
+    float met = saturate(metallic);
+    float rPer = clamp(roughness, 0.045f, 1.0f);
+    float alpha = rPer * rPer;
+    float an = clamp(anisotropy, -0.95f, 0.95f);
+    float ax = max(1e-3f, alpha * (1.0f + an));
+    float ay = max(1e-3f, alpha * (1.0f - an));
+
+    // Anisotropic GGX NDF + Heitz (2014) Height-Correlated Smith Visibility
+    float denomD = (ToH * ToH) / (ax * ax) + (BoH * BoH) / (ay * ay) + NoH * NoH;
+    float D = 1.0f / max(AUL2_PI * ax * ay * denomD * denomD, 1e-6f);
+    float lV = NoL * sqrt(ax * ax * ToV * ToV + ay * ay * BoV * BoV + NoV * NoV);
+    float lL = NoV * sqrt(ax * ax * ToL * ToL + ay * ay * BoL * BoL + NoL * NoL);
+    float Vis = 0.5f / max(lV + lL, 1e-5f);
+
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), baseCol, met);
+    float3 F = F0 + (1.0f - F0) * pow(max(1.0f - VoH, 0.0f), 5.0f);
+    if (iridWeight > 0.001f) {
+        float3 Firid = eval_iridescence(VoH, iridThicknessNm, iridIOR, F0);
+        F = lerp(F, Firid, saturate(iridWeight));
+    }
+
+    // Turquin (2019) Multi-Scattering Energy Compensation via analytical Ess fit
+    float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    float4 c1 = float4( 1.0f,  0.0425f,  1.04f, -0.04f);
+    float4 rr = rPer * c0 + c1;
+    float a004 = min(rr.x * rr.x, exp2(-9.28f * NoV)) * rr.x + rr.y;
+    float2 dfg = float2(-1.04f, 1.04f) * a004 + rr.zw;
+    float Ess = max(dfg.x + dfg.y, 0.05f);
+    float3 multiScatter = 1.0f + F0 * ((1.0f - Ess) / Ess);
+
+    float3 spec = (D * Vis) * F * multiScatter;
+
+    // Burley Diffuse
+    float fd90 = 0.5f + 2.0f * rPer * VoH * VoH;
+    float fdL = 1.0f + (fd90 - 1.0f) * pow(max(1.0f - NoL, 0.0f), 5.0f);
+    float fdV = 1.0f + (fd90 - 1.0f) * pow(max(1.0f - NoV, 0.0f), 5.0f);
+    float3 diffCol = baseCol * (1.0f - met);
+    float3 diff = (diffCol / AUL2_PI) * fdL * fdV;
+
+    float3 brdf = diff + spec;
+
+    // Charlie Cloth Sheen
+    if (sheen > 0.001f) {
+        float sr = clamp(sheenRough, 0.08f, 1.0f);
+        float invA = 1.0f / (sr * sr);
+        float sin2H = max(1.0f - NoH * NoH, 1e-5f);
+        float dSh = (2.0f + invA) * pow(sin2H, 0.5f * invA) / (2.0f * AUL2_PI);
+        float vSh = 1.0f / max(4.0f * NoV * NoL * (1.0f + charlie_lambda(NoV, sr) + charlie_lambda(NoL, sr)), 1e-4f);
+        brdf += saturate(sheen) * (baseCol * 0.5f + 0.5f) * (dSh * vSh);
+    }
+
+    // Clearcoat Top Layer
+    if (clearcoat > 0.001f) {
+        float ccR = clamp(clearcoatRough, 0.045f, 1.0f);
+        float ccA = ccR * ccR;
+        float ccA2 = ccA * ccA;
+        float ccDen = NoH * NoH * (ccA2 - 1.0f) + 1.0f;
+        float ccD = ccA2 / max(AUL2_PI * ccDen * ccDen, 1e-6f);
+        float ccV = 0.25f / max(VoH * VoH, 0.05f);
+        float ccF = 0.04f + 0.96f * pow(max(1.0f - VoH, 0.0f), 5.0f);
+        float ccW = saturate(clearcoat);
+        brdf = brdf * (1.0f - ccW * ccF) + float3(1.0f, 1.0f, 1.0f) * (ccW * ccD * ccV * ccF);
+    }
+
+    float3 lightCol = max(float3(lightR, lightG, lightB), 0.0f) * max(lightIntensity, 0.0f) * atten;
+    float3 direct = brdf * lightCol * NoL;
+
+    // Procedural Sky/Ground Hemisphere IBL + Specular Reflection
+    float3 skyCol = max(float3(skyR, skyG, skyB), 0.0f);
+    float3 gndCol = max(float3(groundR, groundG, groundB), 0.0f);
+    float3 Rdir = reflect(-V, N);
+    float3 envDiff = lerp(gndCol, skyCol, N.y * 0.5f + 0.5f);
+    float3 envSpec = lerp(gndCol, skyCol, saturate(Rdir.y * 0.5f + 0.5f));
+    float3 Fenv = F0 + (max(float3(1.0f - rPer, 1.0f - rPer, 1.0f - rPer), F0) - F0) * pow(max(1.0f - NoV, 0.0f), 5.0f);
+    if (iridWeight > 0.001f) {
+        Fenv = lerp(Fenv, eval_iridescence(NoV, iridThicknessNm, iridIOR, F0), saturate(iridWeight));
+    }
+    float3 ambient = (diffCol * envDiff + envSpec * (Fenv * dfg.x + dfg.y) * multiScatter) * max(envStrength, 0.0f);
+
+    // Grazing Rim Light
+    float rim = pow(max(1.0f - NoV, 0.0f), 3.0f) * max(rimStrength, 0.0f);
+    float3 colorLin = (direct + ambient + lightCol * rim * 0.25f) * max(exposure, 0.0f);
+
+    float3 outRgb = colorLin;
+    if (useAgX > 0.5f) {
+        outRgb = pbr_agx(colorLin);
+    } else if (srgbIO > 0.5f) {
+        outRgb = pbr_lin_to_srgb(colorLin);
+    }
+
+    outRgb = (isfinite(outRgb.x) && isfinite(outRgb.y) && isfinite(outRgb.z))
+             ? clamp(outRgb, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(outRgb * oa, oa);
+}
+]]
+
+--[[pixelshader@auto_normal:
+Texture2D src    : register(t0);
+Texture2D sdfTex : register(t1);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float strength;
+    float bevelWidth;
+    float bevelHeight;
+    float useSDF;
+    float heightMode;
+    float radiusPx;
+};
+
+float sample_h(int2 p, int W, int H) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(cp, 0));
+    float a = saturate(c.a);
+    float3 rgb = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float h = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)) * a;
+    if (heightMode > 0.5f && heightMode < 1.5f) {
+        h = a;
+    } else if (heightMode >= 1.5f) {
+        h = max(rgb.r, max(rgb.g, rgb.b)) * a;
+    }
+    if (useSDF > 0.5f) {
+        float sd = sdfTex.Load(int3(cp, 0)).r;
+        float bw = max(bevelWidth, 1.0f);
+        float bv = saturate(-sd / bw);
+        bv = sqrt(max(1.0f - (1.0f - bv) * (1.0f - bv), 0.0f));
+        h = lerp(h, bv, saturate(bevelHeight));
+    }
+    return saturate(h);
+}
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 auto_normal(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    int r = max(1, min((int)radiusPx, 4));
+
+    float hTL = sample_h(ip + int2(-r, -r), W, H);
+    float hTC = sample_h(ip + int2( 0, -r), W, H);
+    float hTR = sample_h(ip + int2( r, -r), W, H);
+    float hML = sample_h(ip + int2(-r,  0), W, H);
+    float hMC = sample_h(ip,                W, H);
+    float hMR = sample_h(ip + int2( r,  0), W, H);
+    float hBL = sample_h(ip + int2(-r,  r), W, H);
+    float hBC = sample_h(ip + int2( 0,  r), W, H);
+    float hBR = sample_h(ip + int2( r,  r), W, H);
+
+    // Scharr 3x3 rotationally symmetric derivative
+    float gx = (3.0f * (hTR - hTL) + 10.0f * (hMR - hML) + 3.0f * (hBR - hBL)) * (1.0f / 32.0f);
+    float gy = (3.0f * (hBL - hTL) + 10.0f * (hBC - hTC) + 3.0f * (hBR - hTR)) * (1.0f / 32.0f);
+
+    float3 n = normalize(float3(-gx * strength, -gy * strength, 1.0f));
+    float origA = saturate(src.Load(int3(ip, 0)).a);
+    return au2_safe_rgba(float4(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, saturate(hMC), origA));
+}
+
+]]
+
+--[[pixelshader@god_rays:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float lightU;
+    float lightV;
+    float density;
+    float weight;
+    float decay;
+    float exposure;
+    float numSamples;
+    float hgG;
+    float tintR;
+    float tintG;
+    float tintB;
+    float thresh;
+    float blendMode;
+    float frameSeed;
+};
+
+float ign_ray(float2 p, float f) {
+    p += frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float4 god_rays(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    uint N = max(4u, min((uint)numSamples, 64u));
+    float2 lightPos = float2(lightU, lightV);
+    float2 delta = (uv - lightPos) * (density / (float)N);
+
+    float jitter = ign_ray(pos.xy, frameSeed);
+    float2 curUv = uv - delta * jitter;
+    float illumDecay = 1.0f;
+    float3 accum = float3(0.0f, 0.0f, 0.0f);
+
+    [loop]
+    for (uint i = 0u; i < N; ++i) {
+        curUv -= delta;
+        if (curUv.x >= 0.0f && curUv.y >= 0.0f && curUv.x <= 1.0f && curUv.y <= 1.0f) {
+            float4 s = src.SampleLevel(smp, curUv, 0.0f);
+            float luma = dot(s.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+            float m = smoothstep(thresh, thresh + 0.25f, luma);
+            accum += max(s.rgb, 0.0f) * m * (illumDecay * weight);
+        }
+        illumDecay *= clamp(decay, 0.5f, 0.999f);
+    }
+
+    // Henyey-Greenstein angular forward-scattering phase
+    float aspect = width / max(height, 1.0f);
+    float2 dv = (uv - lightPos) * float2(aspect, 1.0f);
+    float cosTheta = 1.0f / sqrt(1.0f + dot(dv, dv) * 4.0f);
+    float g = clamp(hgG, -0.85f, 0.85f);
+    float phase = (1.0f - g * g) / max(pow(max(1.0f + g * g - 2.0f * g * cosTheta, 1e-4f), 1.5f), 1e-4f);
+
+    float3 rays = accum * exposure * (0.35f + 0.65f * phase) * max(float3(tintR, tintG, tintB), 0.0f);
+    rays = (((asuint(rays.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(rays.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(rays.z) & 0x7F800000u) != 0x7F800000u)) ? clamp(rays, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    if (blendMode > 0.5f) {
+        float ra = saturate(max(rays.r, max(rays.g, rays.b)));
+        return float4(rays, ra);
+    }
+    float3 outRgb = clamp(max(base.rgb, 0.0f) + rays, 0.0f, 65000.0f);
+    float outA = saturate(max(base.a, saturate(dot(rays, float3(0.3333f, 0.3333f, 0.3333f)))));
+    return float4(outRgb, outA);
+}
+
+]]
+
+--[[pixelshader@caustics:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float time;
+    float scale;
+    float depth;
+    float intensity;
+    float dispersion;
+    float speed;
+    float octaves;
+    float blendMode;
+    float colR;
+    float colG;
+    float colB;
+    float pad0;
+};
+
+float wave_height(float2 p, float t, uint oct) {
+    float h = 0.0f;
+    float amp = 0.5f;
+    float freq = 1.0f;
+    float2x2 rot = float2x2(0.8f, -0.6f, 0.6f, 0.8f);
+    [loop]
+    for (uint i = 0u; i < oct; ++i) {
+        float ph1 = dot(p * freq, float2(1.13f, 0.77f)) + t * (1.2f + 0.35f * (float)i);
+        float ph2 = dot(p * freq, float2(-0.81f, 1.19f)) - t * (0.95f + 0.25f * (float)i);
+        h += amp * (sin(ph1) * cos(ph2) + 0.5f * cos(ph1 - ph2));
+        p = mul(rot, p);
+        freq *= 1.62f;
+        amp *= 0.52f;
+    }
+    return h;
+}
+
+float2 refract_hit(float2 p, float t, uint oct, float ior, float dFloor) {
+    float eps = 0.025f;
+    float hx = (wave_height(p + float2(eps, 0.0f), t, oct) - wave_height(p - float2(eps, 0.0f), t, oct)) / (2.0f * eps);
+    float hy = (wave_height(p + float2(0.0f, eps), t, oct) - wave_height(p - float2(0.0f, eps), t, oct)) / (2.0f * eps);
+    float3 N = normalize(float3(-hx * 0.45f, -hy * 0.45f, 1.0f));
+    float3 R = refract(float3(0.0f, 0.0f, -1.0f), N, 1.0f / max(ior, 1.01f));
+    float tz = dFloor / max(-R.z, 0.1f);
+    return p + R.xy * tz;
+}
+
+float caustic_band(float2 p, float t, uint oct, float ior, float dFloor) {
+    float e = 0.04f;
+    float2 h0 = refract_hit(p, t, oct, ior, dFloor);
+    float2 hx = refract_hit(p + float2(e, 0.0f), t, oct, ior, dFloor) - h0;
+    float2 hy = refract_hit(p + float2(0.0f, e), t, oct, ior, dFloor) - h0;
+    float area = abs(hx.x * hy.y - hx.y * hy.x) / (e * e);
+    float conv = 1.0f / max(area, 0.12f);
+    return pow(saturate((conv - 0.55f) * 0.35f), 1.6f) * 2.5f;
+}
+
+float4 caustics(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 base = src.Load(int3(ip, 0));
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * max(scale, 0.25f) * 4.0f;
+    float t = time * speed;
+    uint oct = max(1u, min((uint)octaves, 6u));
+    float dFloor = max(depth, 0.1f);
+    float disp = clamp(dispersion, 0.0f, 0.35f);
+
+    float cR = caustic_band(p, t, oct, 1.333f - disp * 0.08f, dFloor);
+    float cG = caustic_band(p, t, oct, 1.333f,               dFloor);
+    float cB = caustic_band(p, t, oct, 1.333f + disp * 0.09f, dFloor);
+
+    float3 caus = float3(cR, cG, cB) * float3(colR, colG, colB) * max(intensity, 0.0f);
+    caus = (((asuint(caus.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(caus.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(caus.z) & 0x7F800000u) != 0x7F800000u)) ? clamp(caus, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    if (blendMode > 1.5f) {
+        return float4(caus, 1.0f);
+    }
+    if (blendMode > 0.5f) {
+        // Modulate inside layer alpha
+        float oa = saturate(base.a);
+        return float4(clamp(max(base.rgb, 0.0f) + caus * oa, 0.0f, 65000.0f), oa);
+    }
+    float outA = saturate(max(base.a, saturate(dot(caus, float3(0.3333f, 0.3333f, 0.3333f)))));
+    return float4(clamp(max(base.rgb, 0.0f) + caus, 0.0f, 65000.0f), outA);
+}
+
+]]
+
+--[[pixelshader@ssr_2d:
+Texture2D colorTex  : register(t0);
+Texture2D normalTex : register(t1);
+SamplerState smp    : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float maxDistPx;
+    float steps;
+    float thickness;
+    float roughness;
+    float fresnelF0;
+    float strength;
+    float heightScale;
+    float planeMode;
+    float planeY;
+    float pad0;
+};
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 ssr_2d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = colorTex.SampleLevel(smp, uv, 0.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+
+    if (planeMode > 0.5f) {
+        // Planar Mirror Reflection below planeY (normalized 0..1)
+        if (uv.y < planeY) {
+            return au2_safe_rgba(float4(clamp(max(base.rgb, 0.0f), 0.0f, 65000.0f), saturate(base.a)));
+        }
+        float distY = uv.y - planeY;
+        float2 rUv = float2(uv.x, planeY - distY);
+        if (rUv.y < 0.0f || rUv.y > 1.0f) {
+            return au2_safe_rgba(float4(clamp(max(base.rgb, 0.0f), 0.0f, 65000.0f), saturate(base.a)));
+        }
+        float coneR = max(roughness, 0.0f) * distY * 45.0f;
+        float4 refl = colorTex.SampleLevel(smp, rUv, 0.0f) * 0.4f;
+        refl += colorTex.SampleLevel(smp, rUv + float2( coneR,  coneR * 0.5f) * invSize, 0.0f) * 0.15f;
+        refl += colorTex.SampleLevel(smp, rUv + float2(-coneR,  coneR * 0.5f) * invSize, 0.0f) * 0.15f;
+        refl += colorTex.SampleLevel(smp, rUv + float2( coneR, -coneR * 0.5f) * invSize, 0.0f) * 0.15f;
+        refl += colorTex.SampleLevel(smp, rUv + float2(-coneR, -coneR * 0.5f) * invSize, 0.0f) * 0.15f;
+
+        float fade = exp(-distY * 3.5f) * smoothstep(0.0f, 0.05f, rUv.y);
+        float fres = fresnelF0 + (1.0f - fresnelF0) * pow(saturate(1.0f - distY * 1.5f), 4.0f);
+        float w = saturate(fade * fres * strength);
+        float3 outRgb = clamp(max(base.rgb, 0.0f) + max(refl.rgb, 0.0f) * w, 0.0f, 65000.0f);
+        float outA = saturate(max(base.a, refl.a * w));
+        return au2_safe_rgba(float4(outRgb, outA));
+    }
+
+    // 2.5D Screen-Space Heightfield Reflection Raymarch
+    float oa = saturate(base.a);
+    if (oa < 1e-5f) {
+        return au2_safe_rgba(float4(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+    float4 nt = normalTex.SampleLevel(smp, uv, 0.0f);
+    float2 nxy = nt.rg * 2.0f - 1.0f;
+    float3 N = normalize(float3(nxy.x, nxy.y, sqrt(max(1.0f - dot(nxy, nxy), 1e-4f))));
+    float3 V = float3(0.0f, 0.0f, 1.0f);
+    float3 R = reflect(-V, N);
+    float h0 = nt.b * heightScale;
+
+    uint Nsteps = max(4u, min((uint)steps, 48u));
+    float stepPx = max(maxDistPx, 4.0f) / (float)Nsteps;
+    float2 rDir2 = R.xy;
+    float rLen2 = length(rDir2);
+    if (rLen2 < 1e-4f) {
+        return au2_safe_rgba(float4(clamp(max(base.rgb, 0.0f), 0.0f, 65000.0f), oa));
+    }
+    float2 stepUv = (rDir2 / rLen2) * stepPx * invSize;
+    float dz = (R.z / max(rLen2, 0.15f)) * (stepPx * 0.005f);
+
+    float2 curUv = uv + stepUv * 1.5f;
+    float curZ = h0 + dz * 1.5f;
+    bool hit = false;
+    float2 hitUv = uv;
+    float hitT = 0.0f;
+
+    [loop]
+    for (uint i = 0u; i < Nsteps; ++i) {
+        if (curUv.x < 0.0f || curUv.y < 0.0f || curUv.x > 1.0f || curUv.y > 1.0f) {
+            break;
+        }
+        float sh = normalTex.SampleLevel(smp, curUv, 0.0f).b * heightScale;
+        float diff = sh - curZ;
+        if (diff > 0.0f && diff < max(thickness, 0.05f)) {
+            // 3-step binary refinement
+            float2 loUv = curUv - stepUv;
+            float2 hiUv = curUv;
+            float loZ = curZ - dz;
+            float hiZ = curZ;
+            [unroll]
+            for (int b = 0; b < 3; ++b) {
+                float2 midUv = 0.5f * (loUv + hiUv);
+                float midZ = 0.5f * (loZ + hiZ);
+                float mh = normalTex.SampleLevel(smp, midUv, 0.0f).b * heightScale;
+                if (mh > midZ) {
+                    hiUv = midUv; hiZ = midZ;
+                } else {
+                    loUv = midUv; loZ = midZ;
+                }
+            }
+            hitUv = 0.5f * (loUv + hiUv);
+            hitT = ((float)i + 1.0f) / (float)Nsteps;
+            hit = true;
+            break;
+        }
+        curUv += stepUv;
+        curZ += dz;
+    }
+
+    float3 reflCol = float3(0.0f, 0.0f, 0.0f);
+    if (hit) {
+        float blurPx = roughness * hitT * 14.0f;
+        float4 rc = colorTex.SampleLevel(smp, hitUv, 0.0f) * 0.4f;
+        rc += colorTex.SampleLevel(smp, hitUv + float2( blurPx,  blurPx) * invSize, 0.0f) * 0.15f;
+        rc += colorTex.SampleLevel(smp, hitUv + float2(-blurPx,  blurPx) * invSize, 0.0f) * 0.15f;
+        rc += colorTex.SampleLevel(smp, hitUv + float2( blurPx, -blurPx) * invSize, 0.0f) * 0.15f;
+        rc += colorTex.SampleLevel(smp, hitUv + float2(-blurPx, -blurPx) * invSize, 0.0f) * 0.15f;
+        float edge = smoothstep(0.0f, 0.08f, min(min(hitUv.x, 1.0f - hitUv.x), min(hitUv.y, 1.0f - hitUv.y)));
+        float NoV = saturate(dot(N, V));
+        float fres = fresnelF0 + (1.0f - fresnelF0) * pow(1.0f - NoV, 5.0f);
+        reflCol = max(rc.rgb, 0.0f) * (edge * fres * (1.0f - hitT * 0.5f) * strength);
+    }
+
+    float3 finalRgb = clamp(max(base.rgb, 0.0f) + reflCol * oa, 0.0f, 65000.0f);
+    return au2_safe_rgba(float4(finalRgb, oa));
+}
+
+]]
+
+--[[pixelshader@gtao_25d:
+Texture2D colorTex  : register(t0);
+Texture2D normalTex : register(t1);
+SamplerState smp    : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radiusPx;
+    float slices;
+    float stepsPerSlice;
+    float heightScale;
+    float power;
+    float multiBounce;
+    float outputMode;
+    float frameSeed;
+    float pad0;
+    float pad1;
+};
+
+float gtao_ign(float2 p, float f) {
+    p += frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 gtao_25d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = colorTex.SampleLevel(smp, uv, 0.0f);
+    float oa = saturate(base.a);
+    if (oa < 1e-5f) {
+        return au2_safe_rgba(float4(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+
+    float4 nt = normalTex.SampleLevel(smp, uv, 0.0f);
+    float2 nxy = nt.rg * 2.0f - 1.0f;
+    float3 N = normalize(float3(nxy.x, nxy.y, sqrt(max(1.0f - dot(nxy, nxy), 1e-4f))));
+    float h0 = nt.b * heightScale;
+
+    uint nSlices = max(1u, min((uint)slices, 8u));
+    uint nSteps  = max(2u, min((uint)stepsPerSlice, 12u));
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    float rotNoise = gtao_ign(pos.xy, frameSeed) * 3.14159265f;
+    float stepNoise = gtao_ign(pos.yx + 17.3f, frameSeed);
+
+    float visSum = 0.0f;
+    [loop]
+    for (uint s = 0u; s < nSlices; ++s) {
+        float phi = rotNoise + ((float)s / (float)nSlices) * 3.14159265f;
+        float2 omega = float2(cos(phi), sin(phi));
+
+        float3 projN = N - float3(-omega.y, omega.x, 0.0f) * dot(N, float3(-omega.y, omega.x, 0.0f));
+        float projLen = max(length(projN), 1e-4f);
+        float cosN = clamp(projN.z / projLen, -1.0f, 1.0f);
+        float sgnN = (dot(projN.xy, omega) >= 0.0f) ? 1.0f : -1.0f;
+        float thetaN = sgnN * acos(cosN);
+
+        float maxCos1 = -1.0f;
+        float maxCos2 = -1.0f;
+
+        [loop]
+        for (uint k = 0u; k < nSteps; ++k) {
+            float fracR = ((float)k + 0.25f + 0.75f * stepNoise) / (float)nSteps;
+            float dist = max(radiusPx, 2.0f) * fracR * fracR;
+            float2 off = omega * dist * invSize;
+            float falloff = saturate(1.0f - (dist / max(radiusPx, 2.0f)));
+
+            float h1 = normalTex.SampleLevel(smp, uv + off, 0.0f).b * heightScale;
+            float dh1 = (h1 - h0) * 60.0f;
+            float c1 = dh1 * rsqrt(dist * dist + dh1 * dh1 + 1e-4f);
+            maxCos1 = max(maxCos1, lerp(-1.0f, c1, falloff));
+
+            float h2 = normalTex.SampleLevel(smp, uv - off, 0.0f).b * heightScale;
+            float dh2 = (h2 - h0) * 60.0f;
+            float c2 = dh2 * rsqrt(dist * dist + dh2 * dh2 + 1e-4f);
+            maxCos2 = max(maxCos2, lerp(-1.0f, c2, falloff));
+        }
+
+        // Exact Jimenez (SIGGRAPH 2016) closed-form cosine horizon integral
+        float hAng1 = thetaN + max(-acos(clamp(maxCos2, -1.0f, 1.0f)) - thetaN, -1.5707963f);
+        float hAng2 = thetaN + min( acos(clamp(maxCos1, -1.0f, 1.0f)) - thetaN,  1.5707963f);
+
+        float int1 = -cos(2.0f * hAng1 - thetaN) + cos(thetaN) + 2.0f * hAng1 * sin(thetaN);
+        float int2 = -cos(2.0f * hAng2 - thetaN) + cos(thetaN) + 2.0f * hAng2 * sin(thetaN);
+        visSum += projLen * 0.25f * (int1 + int2);
+    }
+
+    float ao = saturate(visSum / (float)nSlices);
+    ao = pow(max(ao, 1e-4f), max(power, 0.1f));
+
+    if (outputMode > 0.5f) {
+        return au2_safe_rgba(float4(ao * oa, ao * oa, ao * oa, oa));
+    }
+
+    float3 alb = max(base.rgb / oa, 0.0f);
+    // Multi-bounce albedo AO compensation (Jimenez 2016)
+    float3 mbAo = lerp(float3(ao, ao, ao), (alb * ao) / max(1.0f - (1.0f - saturate(alb)) * ao, 0.05f), saturate(multiBounce));
+    float3 outRgb = clamp(base.rgb * mbAo, 0.0f, 65000.0f);
+    return au2_safe_rgba(float4(outRgb, oa));
+}
+
+]]
+
+@NoiseTurbulence
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - OpenSimplex2S+Derivatives, Perlin-Worley/IQ Voronoi, Bridson SDF Curl, Gabor/Phasor, Blue-Noise Dither
+--[[pixelshader@curl_warp:
+Texture2D src    : register(t0);
+Texture2D sdfTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scale;
+    float time;
+    float seed;
+    float strengthPx;
+    float octaves;
+    float warpLevels;
+    float useSDF;
+    float sdfRampPx;
+    float advectSteps;
+    float outputMode;
+};
+
+uint cw_hash(int2 p, uint sd) {
+    uint h = (asuint(p.x) * 0x27d4eb2du ^ asuint(p.y) * 0x165667b1u ^ sd) * 0x85ebca6bu;
+    h ^= h >> 16u;
+    return h;
+}
+
+float2 cw_grad(int2 p, uint sd, float ph) {
+    uint h = cw_hash(p, sd);
+    float a = (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f) + ph;
+    return float2(cos(a), sin(a));
+}
+
+float3 cw_simplex(float2 p, uint sd, float ph) {
+    const float SKEW = 0.366025403784439f;
+    const float UNSKEW = 0.211324865405187f;
+    const float R2 = 0.666666666666667f;
+    float2 sp = p + (p.x + p.y) * SKEW;
+    int2 i0 = int2(floor(sp));
+    float2 f = sp - float2(i0);
+    float2 d0 = p - (float2(i0) - (float)(i0.x + i0.y) * UNSKEW);
+    int2 o1 = (f.x > f.y) ? int2(1, 0) : int2(0, 1);
+    int2 o3 = (f.x > f.y) ? int2(0, 1) : int2(1, 0);
+    int2 offs[4] = { int2(0, 0), o1, int2(1, 1), o3 };
+    float val = 0.0f;
+    float2 drv = float2(0.0f, 0.0f);
+    [unroll]
+    for (int k = 0; k < 4; ++k) {
+        int2 cell = i0 + offs[k];
+        float2 dk = d0 - float2(offs[k]) + (float)(offs[k].x + offs[k].y) * UNSKEW;
+        float a = R2 - dot(dk, dk);
+        if (a > 0.0f) {
+            float2 g = cw_grad(cell, sd, ph);
+            float gd = dot(g, dk);
+            float a2 = a * a;
+            val += a2 * a2 * gd;
+            drv += (a2 * a) * (a * g - 8.0f * gd * dk);
+        }
+    }
+    return float3(val, drv.x, drv.y) * 18.2419619f;
+}
+
+// Bridson (SIGGRAPH 2007) C2 smooth ramp alpha(r) = 15/8 r - 10/8 r^3 + 3/8 r^5
+float2 bridson_ramp_and_deriv(float r) {
+    if (abs(r) >= 1.0f) {
+        return float2(sign(r), 0.0f);
+    }
+    float r2 = r * r;
+    float val = r * (1.875f + r2 * (-1.25f + 0.375f * r2));
+    float drv = 1.875f + r2 * (-3.75f + 1.875f * r2);
+    return float2(val, drv);
+}
+
+float2 eval_curl(float2 uv, float aspect, uint oct, uint sd) {
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * max(scale, 0.05f) * 4.0f;
+    float psi = 0.0f;
+    float2 gradPsi = float2(0.0f, 0.0f);
+    float amp = 1.0f;
+    float freq = 1.0f;
+
+    [loop]
+    for (uint i = 0u; i < oct; ++i) {
+        float3 n = cw_simplex(p * freq, sd + i * 71u, time * (0.7f + 0.2f * (float)i));
+        psi += amp * n.x;
+        gradPsi += amp * freq * n.yz;
+        freq *= 2.0f;
+        amp *= 0.5f;
+    }
+
+    // Optional multi-level IQ Domain Warping of potential
+    if (warpLevels > 1.5f) {
+        float3 w2 = cw_simplex(p + gradPsi * 0.35f, sd + 997u, time * 0.5f);
+        psi = 0.5f * psi + 0.5f * w2.x;
+        gradPsi = 0.5f * gradPsi + 0.5f * w2.yz;
+    }
+
+    // Optional Bridson SDF Obstacle Boundary Modulation (keeps flow divergence-free!)
+    if (useSDF > 0.5f) {
+        float4 sdInfo = sdfTex.SampleLevel(smp, uv, 0.0f);
+        float d0 = max(sdfRampPx, 2.0f);
+        float r = sdInfo.r / d0;
+        float2 ar = bridson_ramp_and_deriv(r);
+        float2 gradD = sdInfo.gb * (1.0f / d0);
+        // grad(alpha(d/d0) * psi) = alpha * gradPsi + alpha' * gradD * psi
+        gradPsi = ar.x * gradPsi + (ar.y * psi) * gradD;
+    }
+
+    // 2D Divergence-Free Curl: (dPsi/dy, -dPsi/dx)
+    return float2(gradPsi.y, -gradPsi.x);
+}
+
+float4 curl_warp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    uint oct = max(1u, min((uint)octaves, 6u));
+    uint sd = (uint)max(seed, 0.0f) + 7717u;
+    uint steps = max(1u, min((uint)advectSteps, 6u));
+
+    if (outputMode > 0.5f) {
+        float2 v = eval_curl(uv, aspect, oct, sd);
+        float mag = saturate(length(v) * 0.35f);
+        return float4(v.x * 0.5f + 0.5f, v.y * 0.5f + 0.5f, mag, 1.0f);
+    }
+
+    float2 curUv = uv;
+    float dt = (strengthPx / (float)steps);
+    [loop]
+    for (uint s = 0u; s < steps; ++s) {
+        float2 v1 = eval_curl(curUv, aspect, oct, sd);
+        float2 midUv = curUv - v1 * (0.5f * dt) * invSize;
+        float2 v2 = eval_curl(midUv, aspect, oct, sd);
+        curUv -= v2 * dt * invSize;
+    }
+
+    float4 col = src.SampleLevel(smp, curUv, 0.0f);
+    float oa = isfinite(col.a) ? saturate(col.a) : 0.0f;
+    float3 rgb = (isfinite(col.r) && isfinite(col.g) && isfinite(col.b))
+                 ? clamp(max(col.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, oa);
+}
+]]
+
+--[[pixelshader@perlin_worley:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scale;
+    float time;
+    float seed;
+    float mode;
+    float octaves;
+    float jitter;
+    float smoothK;
+    float edgeWidth;
+    float blendAmt;
+    float pad0;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+};
+
+float2 hash22(int2 p, uint sd) {
+    uint hx = (asuint(p.x) * 0x27d4eb2du ^ asuint(p.y) * 0x165667b1u ^ sd) * 0x85ebca6bu;
+    hx ^= hx >> 16u;
+    uint hy = (asuint(p.y) * 0x9e3779b9u ^ asuint(p.x) * 0xc2b2ae35u ^ (sd + 17u)) * 0x27d4eb2du;
+    hy ^= hy >> 16u;
+    return float2((float)(hx & 0xFFFFu), (float)(hy & 0xFFFFu)) * (1.0f / 65535.0f);
+}
+
+float smin3(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0f) / max(k, 1e-4f);
+    return min(a, b) - h * h * h * k * (1.0f / 6.0f);
+}
+
+// Returns (F1, F2, exactIQEdgeDist, smoothF1)
+float4 worley_iq_2pass(float2 p, float t, float jit, float sk, uint sd) {
+    int2 n = int2(floor(p));
+    float2 f = frac(p);
+
+    int2 mrCell = int2(0, 0);
+    float2 mr = float2(0.0f, 0.0f);
+    float md = 8.0f;
+    float md2 = 8.0f;
+    float smd = 8.0f;
+
+    [unroll]
+    for (int j = -1; j <= 1; ++j) {
+        [unroll]
+        for (int i = -1; i <= 1; ++i) {
+            int2 g = int2(i, j);
+            float2 rnd = hash22(n + g, sd);
+            float2 o = 0.5f + 0.5f * jit * sin(t + 6.2831853f * rnd);
+            float2 r = float2(g) + o - f;
+            float d = dot(r, r);
+            float ds = sqrt(max(d, 0.0f));
+            smd = (i == -1 && j == -1) ? ds : smin3(smd, ds, max(sk, 1e-4f));
+            if (d < md) {
+                md2 = md;
+                md = d;
+                mr = r;
+                mrCell = g;
+            } else if (d < md2) {
+                md2 = d;
+            }
+        }
+    }
+
+    // Pass 2: Exact IQ Voronoi perpendicular bisector distance to cell border
+    float edgeD = 8.0f;
+    [unroll]
+    for (int j2 = -1; j2 <= 1; ++j2) {
+        [unroll]
+        for (int i2 = -1; i2 <= 1; ++i2) {
+            int2 g = mrCell + int2(i2, j2);
+            float2 rnd = hash22(n + g, sd);
+            float2 o = 0.5f + 0.5f * jit * sin(t + 6.2831853f * rnd);
+            float2 r = float2(g) + o - f;
+            float2 diff = r - mr;
+            if (dot(diff, diff) > 1e-5f) {
+                edgeD = min(edgeD, dot(0.5f * (mr + r), normalize(diff)));
+            }
+        }
+    }
+    return float4(sqrt(max(md, 0.0f)), sqrt(max(md2, 0.0f)), max(edgeD, 0.0f), saturate(smd));
+}
+
+float val_noise(float2 p, uint sd) {
+    int2 i = int2(floor(p));
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash22(i + int2(0, 0), sd).x;
+    float b = hash22(i + int2(1, 0), sd).x;
+    float c = hash22(i + int2(0, 1), sd).x;
+    float d = hash22(i + int2(1, 1), sd).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 perlin_worley(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 orig = src.Load(int3(ip, 0));
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * max(scale, 0.1f) * 4.0f;
+    uint sd = (uint)max(seed, 0.0f) + 4201u;
+    uint oct = max(1u, min((uint)octaves, 5u));
+    float jit = saturate(jitter);
+
+    float v = 0.0f;
+    if (mode < 0.5f) {
+        // 0: Nubis Volumetric Cloud Perlin-Worley
+        float pf = 0.0f;
+        float wf = 0.0f;
+        float amp = 0.5f;
+        float freq = 1.0f;
+        float norm = 0.0f;
+        [loop]
+        for (uint k = 0u; k < oct; ++k) {
+            pf += amp * val_noise(p * freq * 2.0f + time * 0.2f, sd + k * 31u);
+            float w1 = worley_iq_2pass(p * freq, time, jit, 0.05f, sd + k * 53u).x;
+            wf += amp * (1.0f - saturate(w1));
+            norm += amp;
+            freq *= 2.0f;
+            amp *= 0.5f;
+        }
+        pf /= max(norm, 1e-4f);
+        wf /= max(norm, 1e-4f);
+        float lo = -(1.0f - wf);
+        v = saturate((pf - lo) / max(1.0f - lo, 1e-4f));
+    } else if (mode < 1.5f) {
+        // 1: Smooth-Min Worley F1
+        v = 1.0f - worley_iq_2pass(p, time, jit, max(smoothK, 0.01f), sd).w;
+    } else if (mode < 2.5f) {
+        // 2: Exact IQ Voronoi Cell-Edge Distance
+        float ed = worley_iq_2pass(p, time, jit, 0.01f, sd).z;
+        v = 1.0f - smoothstep(0.0f, max(edgeWidth, 0.01f), ed);
+    } else {
+        // 3: Cellular F2 - F1
+        float4 w = worley_iq_2pass(p, time, jit, 0.01f, sd);
+        v = saturate((w.y - w.x) * 2.0f);
+    }
+
+    float3 col = lerp(float3(col1R, col1G, col1B), float3(col2R, col2G, col2B), saturate(v));
+    float ba = saturate(blendAmt);
+    float oa = saturate(orig.a);
+    float3 outRgb = lerp(max(orig.rgb, 0.0f), col, ba);
+    float outA = lerp(oa, 1.0f, ba);
+    return au2_safe_rgba(float4(clamp(outRgb, 0.0f, 65000.0f), saturate(outA)));
+}
+
+]]
+
+--[[pixelshader@gabor_phasor:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scale;
+    float freq;
+    float angleRad;
+    float bandwidth;
+    float time;
+    float seed;
+    float mode;
+    float profile;
+    float contrast;
+    float blendAmt;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+    float pad0;
+    float pad1;
+};
+
+float3 gp_hash3(int2 cell, uint k, uint sd) {
+    uint h1 = (asuint(cell.x) * 0x27d4eb2du ^ asuint(cell.y) * 0x165667b1u ^ (k * 0x9e3779b9u) ^ sd) * 0x85ebca6bu;
+    h1 ^= h1 >> 16u;
+    uint h2 = (h1 * 0xc2b2ae35u + 0x27d4eb2du);
+    h2 ^= h2 >> 16u;
+    uint h3 = (h2 * 0x165667b1u + 0x9e3779b9u);
+    h3 ^= h3 >> 16u;
+    return float3((float)(h1 & 0xFFFFu), (float)(h2 & 0xFFFFu), (float)(h3 & 0xFFFFu)) * (1.0f / 65535.0f);
+}
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 gabor_phasor(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 orig = src.Load(int3(ip, 0));
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * max(scale, 0.1f) * 6.0f;
+    uint sd = (uint)max(seed, 0.0f) + 5503u;
+
+    int2 cell0 = int2(floor(p));
+    float2 f0 = frac(p);
+    float bw = max(bandwidth, 0.25f);
+    float f0Freq = max(freq, 0.25f);
+
+    float gaborSum = 0.0f;
+    float2 phasorSum = float2(0.0f, 0.0f);
+
+    [unroll]
+    for (int cy = -1; cy <= 1; ++cy) {
+        [unroll]
+        for (int cx = -1; cx <= 1; ++cx) {
+            int2 cell = cell0 + int2(cx, cy);
+            [unroll]
+            for (uint k = 0u; k < 4u; ++k) {
+                float3 rnd = gp_hash3(cell, k, sd);
+                float2 d = float2((float)cx, (float)cy) + rnd.xy - f0;
+                float r2 = dot(d, d);
+                float env = exp(-3.14159265f * bw * bw * r2);
+                float ang = angleRad + (rnd.z - 0.5f) * 0.35f;
+                float2 wDir = float2(cos(ang), sin(ang));
+                float ph = 6.28318530718f * f0Freq * dot(wDir, d) + rnd.z * 6.28318530718f + time * 1.5f;
+                gaborSum += env * cos(ph);
+                phasorSum += env * float2(cos(ph), sin(ph));
+            }
+        }
+    }
+
+    float v = 0.5f;
+    if (mode < 0.5f) {
+        // 0: Lagae (2009) Anisotropic Gabor Noise
+        v = saturate(0.5f + gaborSum * 0.28f * max(contrast, 0.1f));
+    } else {
+        // 1: Tricard (2019) Zero-Washout Phasor Noise
+        float ph = (abs(phasorSum.x) + abs(phasorSum.y) > 1e-7f) ? atan2(phasorSum.y, phasorSum.x) : 0.0f;
+        if (profile < 0.5f) {
+            v = 0.5f + 0.5f * sin(ph);
+        } else if (profile < 1.5f) {
+            v = frac(ph * (1.0f / 6.28318530718f) + 0.5f);
+        } else if (profile < 2.5f) {
+            v = smoothstep(-0.15f, 0.15f, sin(ph));
+        } else {
+            float s = abs(sin(ph));
+            v = pow(max(1.0f - s, 0.0f), 2.5f);
+        }
+        v = saturate((v - 0.5f) * max(contrast, 0.1f) + 0.5f);
+    }
+
+    float3 col = lerp(float3(col1R, col1G, col1B), float3(col2R, col2G, col2B), v);
+    float ba = saturate(blendAmt);
+    float oa = saturate(orig.a);
+    float3 outRgb = lerp(max(orig.rgb, 0.0f), col, ba);
+    float outA = lerp(oa, 1.0f, ba);
+    return au2_safe_rgba(float4(clamp(outRgb, 0.0f, 65000.0f), saturate(outA)));
+}
+
+]]
+
+--[[pixelshader@simplex2s_fbm:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scale;
+    float time;
+    float seed;
+    float octaves;
+    float lacunarity;
+    float gain;
+    float warpStrength;
+    float mode;
+    float blendAmt;
+    float contrast;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+    float pad0;
+    float pad1;
+};
+
+uint hash2u(int2 p, uint sd) {
+    uint x = asuint(p.x) * 0x27d4eb2du ^ sd;
+    uint y = asuint(p.y) * 0x165667b1u ^ (sd * 0x9e3779b9u);
+    uint h = (x ^ (y * 0x85ebca6bu)) * 0xc2b2ae35u;
+    h ^= h >> 16u;
+    return h;
+}
+
+float2 grad2(int2 p, uint sd, float tPhase) {
+    uint h = hash2u(p, sd);
+    float ang = (float)(h & 0xFFFFu) * (6.28318530718f / 65536.0f) + tPhase;
+    return float2(cos(ang), sin(ang));
+}
+
+// OpenSimplex2S 2D (A2* lattice, R^2 = 2/3) with exact analytical derivatives (val, dx, dy)
+float3 os2s_2d_deriv(float2 p, uint sd, float tPhase) {
+    const float SKEW   = 0.366025403784439f; // (sqrt(3)-1)/2
+    const float UNSKEW = 0.211324865405187f; // (3-sqrt(3))/6
+    const float R2     = 0.666666666666667f;
+
+    float s = (p.x + p.y) * SKEW;
+    float2 sp = p + s;
+    int2 i0 = int2(floor(sp));
+    float2 f = sp - float2(i0);
+
+    float2 d0 = p - (float2(i0) - (float)(i0.x + i0.y) * UNSKEW);
+
+    // 4-vertex expanded OpenSimplex2S neighborhood (eliminates standard simplex pinching)
+    int2 o1 = (f.x > f.y) ? int2(1, 0) : int2(0, 1);
+    int2 o2 = int2(1, 1);
+    int2 o3 = (f.x > f.y) ? int2(0, 1) : int2(1, 0);
+
+    float val = 0.0f;
+    float2 deriv = float2(0.0f, 0.0f);
+
+    int2 offs[4] = { int2(0, 0), o1, o2, o3 };
+    [unroll]
+    for (int k = 0; k < 4; ++k) {
+        int2 cell = i0 + offs[k];
+        float2 dk = d0 - float2(offs[k]) + (float)(offs[k].x + offs[k].y) * UNSKEW;
+        float a = R2 - dot(dk, dk);
+        if (a > 0.0f) {
+            float2 g = grad2(cell, sd, tPhase);
+            float gd = dot(g, dk);
+            float a2 = a * a;
+            float a3 = a2 * a;
+            float a4 = a2 * a2;
+            val += a4 * gd;
+            deriv += a3 * (a * g - 8.0f * gd * dk);
+        }
+    }
+    const float NORM = 18.24196194486065f;
+    return float3(val, deriv.x, deriv.y) * NORM;
+}
+
+float4 simplex2s_fbm(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 orig = src.Load(int3(ip, 0));
+    float aspect = width / max(height, 1.0f);
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f) * max(scale, 0.05f) * 4.0f;
+    uint sd = (uint)max(seed, 0.0f) + 1337u;
+    uint oct = max(1u, min((uint)octaves, 8u));
+    float lac = max(lacunarity, 1.05f);
+    float gn = clamp(gain, 0.1f, 0.95f);
+
+    float sum = 0.0f;
+    float amp = 0.5f;
+    float ampSum = 0.0f;
+    float2 dSum = float2(0.0f, 0.0f);
+    float weight = 1.0f;
+
+    [loop]
+    for (uint i = 0u; i < oct; ++i) {
+        float3 n = os2s_2d_deriv(p, sd + i * 97u, time * (0.6f + 0.15f * (float)i));
+        if (mode < 0.5f) {
+            // 0: Standard OpenSimplex2S fBm
+            sum += amp * (n.x * 0.5f + 0.5f);
+            ampSum += amp;
+            p = p * lac + warpStrength * 0.15f * n.yz;
+            amp *= gn;
+        } else if (mode < 1.5f) {
+            // 1: Ridged Multifractal
+            float sig = 1.0f - abs(n.x);
+            sig = sig * sig * weight;
+            weight = saturate(sig * 2.0f);
+            sum += sig * amp;
+            ampSum += amp;
+            p = p * lac;
+            amp *= gn;
+        } else if (mode < 2.5f) {
+            // 2: Billow
+            sum += abs(n.x) * amp;
+            ampSum += amp;
+            p = p * lac;
+            amp *= gn;
+        } else if (mode < 3.5f) {
+            // 3: de Carpentier Swiss Erosion Turbulence
+            float att = 1.0f / (1.0f + dot(dSum, dSum));
+            sum += amp * (1.0f - abs(n.x)) * att;
+            dSum += amp * n.yz * (-sign(n.x));
+            ampSum += amp;
+            p = p * lac + warpStrength * 0.35f * dSum;
+            amp *= gn;
+        } else {
+            // 4: de Carpentier Jordan Folded Turbulence
+            float fold = 1.0f - abs(n.x);
+            float f2 = fold * fold;
+            sum += amp * f2;
+            dSum += amp * n.yz;
+            ampSum += amp;
+            p = p * lac + warpStrength * 0.25f * dSum;
+            amp *= gn * (1.0f - saturate(length(dSum) * 0.35f));
+        }
+    }
+
+    float v = sum / max(ampSum, 1e-4f);
+    v = saturate((v - 0.5f) * max(contrast, 0.1f) + 0.5f);
+    float3 col = lerp(float3(col1R, col1G, col1B), float3(col2R, col2G, col2B), v);
+    col = (((asuint(col.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.z) & 0x7F800000u) != 0x7F800000u)) ? clamp(col, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    float ba = saturate(blendAmt);
+    float oa = saturate(orig.a);
+    float3 outRgb = lerp(max(orig.rgb, 0.0f), col * max(oa, 1.0f - (1.0f - ba)), ba);
+    float outA = lerp(oa, 1.0f, ba * (1.0f - oa));
+    return float4(clamp(outRgb, 0.0f, 65000.0f), saturate(outA));
+}
+
+]]
+
+--[[pixelshader@dither_bluenoise:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float bits;
+    float mode;
+    float strength;
+    float frameIdx;
+    float monochrome;
+    float pad0;
+};
+
+float bayer8(uint2 p) {
+    uint x = p.x & 7u;
+    uint y = p.y & 7u;
+    uint m = 0u;
+    uint v = x ^ y;
+    m |= ((v & 1u) << 5u) | ((y & 1u) << 4u);
+    m |= ((v & 2u) << 2u) | ((y & 2u) << 1u);
+    m |= ((v & 4u) >> 1u) | ((y & 4u) >> 2u);
+    return ((float)m + 0.5f) * (1.0f / 64.0f);
+}
+
+float ign_d(float2 p, float f) {
+    p += frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float r2_d(float2 p, float f) {
+    float2 a = float2(0.7548776662466927f, 0.5698402909980532f);
+    return frac(dot(p + frac(f * 0.03125f) * 19.0f, a));
+}
+
+float4 dither_bluenoise(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = max(c.rgb / oa, 0.0f);
+
+    float n0 = 0.5f;
+    float n1 = 0.5f;
+    float n2 = 0.5f;
+    if (mode < 0.5f) {
+        // 0: Jimenez IGN (TPDF)
+        n0 = ign_d(pos.xy, frameIdx);
+        n1 = ign_d(pos.xy + float2(31.0f, 17.0f), frameIdx);
+        n2 = ign_d(pos.xy + float2(11.0f, 47.0f), frameIdx);
+    } else if (mode < 1.5f) {
+        // 1: Martin Roberts R2 Quasirandom
+        n0 = r2_d(pos.xy, frameIdx);
+        n1 = r2_d(pos.xy + float2(23.0f, 7.0f), frameIdx);
+        n2 = r2_d(pos.xy + float2(13.0f, 29.0f), frameIdx);
+    } else {
+        // 2: Exact 8x8 Bayer Ordered Matrix
+        n0 = bayer8(uint2(pos.xy));
+        n1 = bayer8(uint2(pos.xy) + uint2(3u, 5u));
+        n2 = bayer8(uint2(pos.xy) + uint2(5u, 2u));
+    }
+
+    // Triangular PDF remap [-1, 1]
+    float3 rnd = (monochrome > 0.5f) ? float3(n0, n0, n0) : float3(n0, n1, n2);
+    float3 tpdf = rnd * 2.0f - 1.0f;
+    tpdf = sign(tpdf) * (1.0f - sqrt(max(1.0f - abs(tpdf), 0.0f)));
+
+    float levels = max(pow(2.0f, clamp(bits, 1.0f, 12.0f)) - 1.0f, 1.0f);
+    float3 dithered = floor(rgb * levels + 0.5f + tpdf * strength) / levels;
+    dithered = clamp(max(dithered, 0.0f), 0.0f, 65000.0f);
+    return float4(dithered * oa, oa);
+}
+
+]]
+
+@DeformWarp
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - MLS Rigid/Similarity, Conformal/Lens+EWA/Lanczos-3/Catmull-Rom, POM, Page Curl, Flow Advect
+--[[pixelshader@mls_rigid:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float numPins;
+    float mode;
+    float alphaPow;
+    float filterMode;
+    float pad0;
+    float pad1;
+    // Rest pins p0..p7 (normalized 0..1)
+    float p0x; float p0y; float p1x; float p1y;
+    float p2x; float p2y; float p3x; float p3y;
+    float p4x; float p4y; float p5x; float p5y;
+    float p6x; float p6y; float p7x; float p7y;
+    // Deformed target pins q0..q7 (normalized 0..1)
+    float q0x; float q0y; float q1x; float q1y;
+    float q2x; float q2y; float q3x; float q3y;
+    float q4x; float q4y; float q5x; float q5y;
+    float q6x; float q6y; float q7x; float q7y;
+};
+
+// 5-Tap Hardware-Bilinear Catmull-Rom Bicubic Sampler
+float4 sample_catmull_rom(float2 uv, float2 texSize) {
+    float2 pos = uv * texSize;
+    float2 tc1 = floor(pos - 0.5f) + 0.5f;
+    float2 f = pos - tc1;
+    float2 f2 = f * f;
+    float2 f3 = f2 * f;
+
+    float2 w0 = f2 - 0.5f * (f3 + f);
+    float2 w1 = 1.5f * f3 - 2.5f * f2 + 1.0f;
+    float2 w3 = 0.5f * (f3 - f2);
+    float2 w2 = 1.0f - w0 - w1 - w3;
+
+    float2 w12 = w1 + w2;
+    float2 invS = 1.0f / max(texSize, float2(1.0f, 1.0f));
+    float2 t0 = (tc1 - 1.0f) * invS;
+    float2 t3 = (tc1 + 2.0f) * invS;
+    float2 t12 = (tc1 + w2 / max(w12, float2(1e-5f, 1e-5f))) * invS;
+
+    float4 res = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    res += src.SampleLevel(smp, float2(t12.x, t0.y),  0.0f) * (w12.x * w0.y);
+    res += src.SampleLevel(smp, float2(t0.x,  t12.y), 0.0f) * (w0.x  * w12.y);
+    res += src.SampleLevel(smp, float2(t12.x, t12.y), 0.0f) * (w12.x * w12.y);
+    res += src.SampleLevel(smp, float2(t3.x,  t12.y), 0.0f) * (w3.x  * w12.y);
+    res += src.SampleLevel(smp, float2(t12.x, t3.y),  0.0f) * (w12.x * w3.y);
+    return res;
+}
+
+float4 mls_rigid(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint N = min((uint)max(numPins, 0.0f), 8u);
+    if (N < 2u) {
+        return src.SampleLevel(smp, uv, 0.0f);
+    }
+
+    float aspect = width / max(height, 1.0f);
+    float2 asV = float2(aspect, 1.0f);
+
+    // Inverse warp: swap q (deformed) -> p (rest) so each output pixel maps to source UV
+    float2 Q[8] = {
+        float2(q0x, q0y) * asV, float2(q1x, q1y) * asV, float2(q2x, q2y) * asV, float2(q3x, q3y) * asV,
+        float2(q4x, q4y) * asV, float2(q5x, q5y) * asV, float2(q6x, q6y) * asV, float2(q7x, q7y) * asV
+    };
+    float2 P[8] = {
+        float2(p0x, p0y) * asV, float2(p1x, p1y) * asV, float2(p2x, p2y) * asV, float2(p3x, p3y) * asV,
+        float2(p4x, p4y) * asV, float2(p5x, p5y) * asV, float2(p6x, p6y) * asV, float2(p7x, p7y) * asV
+    };
+
+    float2 v = uv * asV;
+    float w[8];
+    float wSum = 0.0f;
+    float2 qStar = float2(0.0f, 0.0f);
+    float2 pStar = float2(0.0f, 0.0f);
+    float ap = clamp(alphaPow, 0.5f, 3.0f);
+
+    [loop]
+    for (uint i = 0u; i < N; ++i) {
+        float2 d = Q[i] - v;
+        float d2 = dot(d, d) + 1e-5f;
+        float wi = pow(d2, -ap);
+        w[i] = wi;
+        wSum += wi;
+        qStar += wi * Q[i];
+        pStar += wi * P[i];
+    }
+    float invW = 1.0f / max(wSum, 1e-8f);
+    qStar *= invW;
+    pStar *= invW;
+
+    float2 vHat = v - qStar;
+    float2 vPerp = float2(-vHat.y, vHat.x);
+    float2 mapped = pStar;
+
+    if (mode > 1.5f && N >= 3u) {
+        // Schaefer (2006) MLS Affine: 2x2 closed-form inverse
+        float a00 = 0.0f, a01 = 0.0f, a11 = 0.0f;
+        float b00 = 0.0f, b01 = 0.0f, b10 = 0.0f, b11 = 0.0f;
+        [loop]
+        for (uint j = 0u; j < N; ++j) {
+            float2 qh = Q[j] - qStar;
+            float2 ph = P[j] - pStar;
+            float wj = w[j];
+            a00 += wj * qh.x * qh.x;
+            a01 += wj * qh.x * qh.y;
+            a11 += wj * qh.y * qh.y;
+            b00 += wj * qh.x * ph.x;
+            b01 += wj * qh.x * ph.y;
+            b10 += wj * qh.y * ph.x;
+            b11 += wj * qh.y * ph.y;
+        }
+        float det = a00 * a11 - a01 * a01;
+        if (abs(det) > 1e-8f) {
+            float invDet = 1.0f / det;
+            float2 tmp = float2(a11 * vHat.x - a01 * vHat.y, -a01 * vHat.x + a00 * vHat.y) * invDet;
+            mapped = float2(tmp.x * b00 + tmp.y * b10, tmp.x * b01 + tmp.y * b11) + pStar;
+        } else {
+            mapped = vHat + pStar;
+        }
+    } else {
+        // Schaefer (2006) Exact Closed-Form MLS Rigid (mode=0) & Similarity (mode=1)
+        float mu = 0.0f;
+        float muS = 0.0f;
+        float muR = 0.0f;
+        [loop]
+        for (uint j = 0u; j < N; ++j) {
+            float2 qh = Q[j] - qStar;
+            float2 ph = P[j] - pStar;
+            float2 qhPerp = float2(-qh.y, qh.x);
+            float wj = w[j];
+            mu  += wj * dot(qh, qh);
+            muS += wj * dot(qh, ph);
+            muR += wj * dot(qhPerp, ph);
+        }
+        float2 fv = muS * vHat + muR * vPerp;
+        if (mode < 0.5f) {
+            // Rigid: preserve exact unit rotation length
+            float normR = sqrt(muS * muS + muR * muR + 1e-8f);
+            mapped = fv / normR + pStar;
+        } else {
+            // Similarity
+            mapped = fv / max(mu, 1e-8f) + pStar;
+        }
+    }
+
+    float2 srcUv = mapped / asV;
+    float4 col = (filterMode > 0.5f) ? sample_catmull_rom(srcUv, float2(width, height))
+                                     : src.SampleLevel(smp, srcUv, 0.0f);
+    float oa = isfinite(col.a) ? saturate(col.a) : 0.0f;
+    float3 rgb = (isfinite(col.r) && isfinite(col.g) && isfinite(col.b))
+                 ? clamp(max(col.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, oa);
+}
+]]
+
+--[[pixelshader@conformal_lens:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float p0;
+    float p1;
+    float p2;
+    float p3;
+    float p4;
+    float p5;
+    float centerU;
+    float centerV;
+    float zoom;
+    float filterMode;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float2 cmul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float2 cdiv(float2 a, float2 b) { return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-7f); }
+float2 clog(float2 z) { return float2(0.5f * log(max(dot(z, z), 1e-10f)), ((abs(z.x) + abs(z.y) > 1e-7f) ? atan2(z.y, z.x) : 0.0f)); }
+float2 cexp(float2 z) { return exp(clamp(z.x, -12.0f, 12.0f)) * float2(cos(z.y), sin(z.y)); }
+
+float lanczos3_w(float x) {
+    x = abs(x);
+    if (x < 1e-5f) return 1.0f;
+    if (x >= 3.0f) return 0.0f;
+    float px = 3.14159265f * x;
+    return (sin(px) / px) * (sin(px * (1.0f / 3.0f)) / (px * (1.0f / 3.0f)));
+}
+
+float4 sample_cr5(float2 uv, float2 sz) {
+    float2 pos = uv * sz;
+    float2 tc1 = floor(pos - 0.5f) + 0.5f;
+    float2 f = pos - tc1;
+    float2 f2 = f * f;
+    float2 f3 = f2 * f;
+    float2 w0 = f2 - 0.5f * (f3 + f);
+    float2 w1 = 1.5f * f3 - 2.5f * f2 + 1.0f;
+    float2 w3 = 0.5f * (f3 - f2);
+    float2 w2 = 1.0f - w0 - w1 - w3;
+    float2 w12 = w1 + w2;
+    float2 invS = 1.0f / max(sz, float2(1.0f, 1.0f));
+    float2 t0 = (tc1 - 1.0f) * invS;
+    float2 t3 = (tc1 + 2.0f) * invS;
+    float2 t12 = (tc1 + w2 / max(w12, float2(1e-5f, 1e-5f))) * invS;
+    float4 c = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    c += src.SampleLevel(smp, float2(t12.x, t0.y),  0.0f) * (w12.x * w0.y);
+    c += src.SampleLevel(smp, float2(t0.x,  t12.y), 0.0f) * (w0.x  * w12.y);
+    c += src.SampleLevel(smp, float2(t12.x, t12.y), 0.0f) * (w12.x * w12.y);
+    c += src.SampleLevel(smp, float2(t3.x,  t12.y), 0.0f) * (w3.x  * w12.y);
+    c += src.SampleLevel(smp, float2(t12.x, t3.y),  0.0f) * (w12.x * w3.y);
+    return c;
+}
+
+float4 sample_lanczos3(float2 uv, float2 sz) {
+    float2 p = uv * sz - 0.5f;
+    int2 i0 = int2(floor(p));
+    float2 f = p - float2(i0);
+    float2 invS = 1.0f / max(sz, float2(1.0f, 1.0f));
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [unroll]
+    for (int j = -2; j <= 3; ++j) {
+        float wy = lanczos3_w((float)j - f.y);
+        [unroll]
+        for (int i = -2; i <= 3; ++i) {
+            float w = lanczos3_w((float)i - f.x) * wy;
+            float2 suv = (float2(i0 + int2(i, j)) + 0.5f) * invS;
+            acc += src.SampleLevel(smp, suv, 0.0f) * w;
+            wSum += w;
+        }
+    }
+    return acc / max(wSum, 1e-5f);
+}
+
+float4 sample_ewa(float2 uv, float2 du, float2 dv, float2 sz) {
+    float2 jx = du * sz;
+    float2 jy = dv * sz;
+    float vxx = jx.x * jx.x + jy.x * jy.x + 1.0f;
+    float vxy = jx.x * jx.y + jy.x * jy.y;
+    float vyy = jx.y * jx.y + jy.y * jy.y + 1.0f;
+    float det = max(vxx * vyy - vxy * vxy, 1e-4f);
+    float A = vyy / det;
+    float B = -2.0f * vxy / det;
+    float C = vxx / det;
+    float2 invS = 1.0f / max(sz, float2(1.0f, 1.0f));
+    float2 cPx = uv * sz - 0.5f;
+    int2 base = int2(round(cPx));
+
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [unroll]
+    for (int j = -2; j <= 2; ++j) {
+        [unroll]
+        for (int i = -2; i <= 2; ++i) {
+            float2 d = float2(base + int2(i, j)) - cPx;
+            float q = A * d.x * d.x + B * d.x * d.y + C * d.y * d.y;
+            float w = exp(-2.0f * min(q, 16.0f));
+            acc += src.SampleLevel(smp, (float2(base + int2(i, j)) + 0.5f) * invS, 0.0f) * w;
+            wSum += w;
+        }
+    }
+    return acc / max(wSum, 1e-5f);
+}
+
+float4 conformal_lens(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 ctr = float2(centerU, centerV);
+    float2 z = (uv - ctr) * float2(aspect, 1.0f) * (2.0f / max(zoom, 0.05f));
+    float2 outZ = z;
+
+    if (mode < 0.5f) {
+        // 0: Brown-Conrady physical radial/tangential lens distortion (p0=k1, p1=k2, p2=k3, p3=p1t, p4=p2t)
+        float r2 = dot(z, z);
+        float r4 = r2 * r2;
+        float radial = 1.0f + p0 * r2 + p1 * r4 + p2 * r4 * r2;
+        float2 tang = float2(2.0f * p3 * z.x * z.y + p4 * (r2 + 2.0f * z.x * z.x),
+                             p3 * (r2 + 2.0f * z.y * z.y) + 2.0f * p4 * z.x * z.y);
+        outZ = z * radial + tang;
+    } else if (mode < 1.5f) {
+        // 1: Kannala-Brandt Equidistant Fisheye (p0=k1, p1=k2, p2=k3, p3=k4, p4=fovScale)
+        float r = length(z);
+        float th = atan(r * max(p4, 0.2f));
+        float th2 = th * th;
+        float thD = th * (1.0f + p0 * th2 + p1 * th2 * th2 + p2 * th2 * th2 * th2 + p3 * th2 * th2 * th2 * th2);
+        outZ = (r > 1e-5f) ? (z * (thD / (r * max(p4, 0.2f)))) : z;
+    } else if (mode < 2.5f) {
+        // 2: Mobius Conformal Transform f(z) = (a*z + b) / (c*z + d)
+        float2 a = float2(p0, p1);
+        float2 b = float2(p2, p3);
+        float2 c = float2(p4, p5);
+        float2 d = float2(1.0f, 0.0f);
+        outZ = cdiv(cmul(a, z) + b, cmul(c, z) + d);
+    } else {
+        // 3: Escher Droste Infinite Zoom Spiral (p0=r1, p1=r2, p2=twists, p3=zoomPhase, p4=rotAngle)
+        float r1 = clamp(p0, 0.05f, 0.9f);
+        float r2 = max(p1, r1 + 0.1f);
+        float logRatio = log(r2 / r1);
+        float2 lg = clog(z / r1);
+        float2 alpha = float2(logRatio, 6.28318530718f * p2) / 6.28318530718f;
+        // Complex Droste spiral mapping
+        float2 w = cmul(lg, float2(alpha.y, alpha.x)) + float2(p3 * logRatio, p4);
+        w.x = fmod(w.x, logRatio);
+        if (w.x < 0.0f) w.x += logRatio;
+        outZ = cexp(w) * r1;
+    }
+
+    float2 srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+    // Compute screen-space Jacobian BEFORE branching (required by strict HLSL /WX)
+    float2 du = ddx(srcUv);
+    float2 dv = ddy(srcUv);
+    float2 sz = float2(width, height);
+
+    float4 col = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (filterMode < 0.5f) {
+        col = src.SampleLevel(smp, srcUv, 0.0f);
+    } else if (filterMode < 1.5f) {
+        col = sample_cr5(srcUv, sz);
+    } else if (filterMode < 2.5f) {
+        col = sample_lanczos3(srcUv, sz);
+    } else {
+        col = sample_ewa(srcUv, du, dv, sz);
+    }
+
+    float oa = ((asuint(col.a) & 0x7F800000u) != 0x7F800000u) ? saturate(col.a) : 0.0f;
+    float3 rgb = (((asuint(col.r) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.g) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.b) & 0x7F800000u) != 0x7F800000u))
+                 ? clamp(max(col.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, oa);
+}
+
+]]
+
+--[[pixelshader@pom_displace:
+Texture2D albedoTex : register(t0);
+Texture2D heightTex : register(t1);
+SamplerState smp    : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float viewX;
+    float viewY;
+    float heightScale;
+    float steps;
+    float shadowEnable;
+    float lightX;
+    float lightY;
+    float lightZ;
+    float shadowStrength;
+    float useLumaHeight;
+};
+
+float sample_pom_h(float2 uv) {
+    float4 c = heightTex.SampleLevel(smp, uv, 0.0f);
+    if (useLumaHeight > 0.5f) {
+        return saturate(dot(c.rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    }
+    return saturate(c.b);
+}
+
+float4 pom_displace(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint N = max(4u, min((uint)steps, 48u));
+    float2 viewDir = float2(viewX, viewY);
+    float layerDepth = 1.0f / (float)N;
+    float2 deltaUv = (viewDir * heightScale) / (float)N;
+
+    float curLayer = 0.0f;
+    float2 curUv = uv;
+    float curH = 1.0f - sample_pom_h(curUv);
+
+    [loop]
+    for (uint i = 0u; i < N; ++i) {
+        if (curLayer >= curH) {
+            break;
+        }
+        curUv -= deltaUv;
+        curLayer += layerDepth;
+        curH = 1.0f - sample_pom_h(curUv);
+    }
+
+    // 5-step binary refinement for crisp silhouettes
+    float2 loUv = curUv + deltaUv;
+    float2 hiUv = curUv;
+    float loD = curLayer - layerDepth;
+    float hiD = curLayer;
+    [unroll]
+    for (int b = 0; b < 5; ++b) {
+        float2 midUv = 0.5f * (loUv + hiUv);
+        float midD = 0.5f * (loD + hiD);
+        float mh = 1.0f - sample_pom_h(midUv);
+        if (midD >= mh) {
+            hiUv = midUv; hiD = midD;
+        } else {
+            loUv = midUv; loD = midD;
+        }
+    }
+    float2 finalUv = 0.5f * (loUv + hiUv);
+    float finalD = 0.5f * (loD + hiD);
+
+    float4 col = albedoTex.SampleLevel(smp, finalUv, 0.0f);
+    float oa = ((asuint(col.a) & 0x7F800000u) != 0x7F800000u) ? saturate(col.a) : 0.0f;
+
+    float shFactor = 1.0f;
+    if (shadowEnable > 0.5f && oa > 1e-4f) {
+        float3 L = normalize(float3(lightX, lightY, max(lightZ, 0.1f)));
+        float2 lStep = (L.xy / max(L.z, 0.15f)) * heightScale * 0.125f;
+        float shMax = 0.0f;
+        float curZ = finalD;
+        float2 sUv = finalUv;
+        [unroll]
+        for (int k = 1; k <= 8; ++k) {
+            sUv += lStep;
+            curZ -= 0.125f;
+            if (curZ <= 0.0f) break;
+            float sh = 1.0f - sample_pom_h(sUv);
+            float diff = curZ - sh;
+            if (diff > 0.0f) {
+                shMax = max(shMax, diff * (1.0f - (float)k * 0.1f));
+            }
+        }
+        shFactor = saturate(1.0f - shMax * shadowStrength * 4.0f);
+    }
+
+    float3 rgb = clamp(max(col.rgb, 0.0f) * shFactor, 0.0f, 65000.0f);
+    return float4(rgb, oa);
+}
+
+]]
+
+--[[pixelshader@page_curl:
+Texture2D frontTex : register(t0);
+Texture2D backTex  : register(t1);
+SamplerState smp   : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float progress;
+    float angleRad;
+    float radiusPx;
+    float backTint;
+    float shadowStr;
+    float specStr;
+    float useBackTex;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float4 page_curl(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    const float PI = 3.14159265359f;
+    float aspect = width / max(height, 1.0f);
+    float2 dir = float2(cos(angleRad), sin(angleRad));
+    float R = max(radiusPx, 4.0f) / max(height, 1.0f);
+
+    float2 p = (uv - 0.5f) * float2(aspect, 1.0f);
+    float maxSpan = abs(dir.x) * aspect * 0.5f + abs(dir.y) * 0.5f;
+    float axisPos = lerp(maxSpan + R * 1.5f, -maxSpan - R * 1.5f, saturate(progress));
+
+    float d = dot(p, dir) - axisPos;
+
+    if (d > R) {
+        // Past the curled cylinder: completely revealed (transparent)
+        return au2_safe_rgba(float4(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+
+    if (d > 0.0f) {
+        // On the cylinder curl: check back side (top arc) first, then front arc
+        float theta = asin(clamp(d / R, 0.0f, 1.0f));
+        float arcFront = theta * R;
+        float arcBack = (PI - theta) * R;
+
+        float2 pBack = p + dir * (arcBack - d);
+        float2 uvBack = pBack / float2(aspect, 1.0f) + 0.5f;
+        if (uvBack.x >= 0.0f && uvBack.y >= 0.0f && uvBack.x <= 1.0f && uvBack.y <= 1.0f) {
+            float4 bc = (useBackTex > 0.5f) ? backTex.SampleLevel(smp, uvBack, 0.0f)
+                                            : frontTex.SampleLevel(smp, uvBack, 0.0f);
+            float shade = 0.55f + 0.45f * sin(theta);
+            float spec = pow(saturate(sin(theta)), 12.0f) * specStr;
+            float3 tint = lerp(float3(1.0f, 1.0f, 1.0f), float3(0.85f, 0.87f, 0.92f), saturate(backTint));
+            float3 rgb = max(bc.rgb, 0.0f) * tint * shade + float3(spec, spec, spec) * saturate(bc.a);
+            return au2_safe_rgba(float4(clamp(rgb, 0.0f, 65000.0f), saturate(bc.a)));
+        }
+
+        float2 pFront = p + dir * (arcFront - d);
+        float2 uvFront = pFront / float2(aspect, 1.0f) + 0.5f;
+        float4 fc = frontTex.SampleLevel(smp, uvFront, 0.0f);
+        float shadeF = 0.65f + 0.35f * cos(theta);
+        return au2_safe_rgba(float4(clamp(max(fc.rgb, 0.0f) * shadeF, 0.0f, 65000.0f), saturate(fc.a)));
+    }
+
+    // Flat region behind cylinder (d <= 0): check if rolled back page overlaps here
+    float arcFlatBack = PI * R - d;
+    float2 pOver = p + dir * (arcFlatBack - d);
+    float2 uvOver = pOver / float2(aspect, 1.0f) + 0.5f;
+    if (uvOver.x >= 0.0f && uvOver.y >= 0.0f && uvOver.x <= 1.0f && uvOver.y <= 1.0f) {
+        float4 bc = (useBackTex > 0.5f) ? backTex.SampleLevel(smp, uvOver, 0.0f)
+                                        : frontTex.SampleLevel(smp, uvOver, 0.0f);
+        float3 tint = lerp(float3(1.0f, 1.0f, 1.0f), float3(0.82f, 0.85f, 0.9f), saturate(backTint));
+        float sh = 1.0f - shadowStr * 0.35f * exp(d / max(R * 1.5f, 1e-4f));
+        return au2_safe_rgba(float4(clamp(max(bc.rgb, 0.0f) * tint * sh, 0.0f, 65000.0f), saturate(bc.a)));
+    }
+
+    // Uncurled front sheet with cast shadow from approaching fold cylinder
+    float4 fc = frontTex.SampleLevel(smp, uv, 0.0f);
+    float castSh = 1.0f - saturate(shadowStr) * 0.65f * exp(d / max(R * 1.2f, 1e-4f));
+    return au2_safe_rgba(float4(clamp(max(fc.rgb, 0.0f) * castSh, 0.0f, 65000.0f), saturate(fc.a)));
+}
+
+]]
+
+--[[pixelshader@flow_advect:
+Texture2D src     : register(t0);
+Texture2D flowTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float strength;
+    float steps;
+    float centerU;
+    float centerV;
+    float brushRadius;
+    float brushAngle;
+    float shutterBlur;
+    float useFlowTex;
+    float frameSeed;
+};
+
+float au2_safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+float4 au2_safe_rgba(float4 c) {
+    return float4(
+        au2_safe_f(c.r, 0.0f, 65000.0f),
+        au2_safe_f(c.g, 0.0f, 65000.0f),
+        au2_safe_f(c.b, 0.0f, 65000.0f),
+        au2_safe_f(c.a, 0.0f, 1.0f)
+    );
+}
+
+float2 get_vel(float2 uv, float aspect) {
+    float2 res = float2(0.0f, 0.0f);
+    if (useFlowTex > 0.5f) {
+        float4 f = flowTex.SampleLevel(smp, uv, 0.0f);
+        res = (f.rg * 2.0f - 1.0f) * strength;
+    } else {
+        float2 d = (uv - float2(centerU, centerV)) * float2(aspect, 1.0f);
+        float r = length(d);
+        float br = max(brushRadius, 0.02f);
+        float falloff = smoothstep(br, 0.0f, r);
+        falloff = falloff * falloff;
+        float2 tang = float2(-d.y, d.x) / max(r, 1e-4f);
+        float2 rad  = d / max(r, 1e-4f);
+        float2 push = float2(cos(brushAngle), sin(brushAngle));
+        if (mode > 0.5f && mode < 1.5f) {
+            res = (tang * sin(brushAngle) + rad * cos(brushAngle) + push * 0.35f) * falloff * strength;
+        } else {
+            res = push * falloff * strength;
+        }
+    }
+    return res;
+}
+
+float fa_ign(float2 p, float f) {
+    p += frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float4 flow_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    uint N = max(1u, min((uint)steps, 16u));
+
+    if (mode > 1.5f) {
+        // Mode 2: IGN-jittered optical-flow shutter motion blur
+        float2 v = get_vel(uv, aspect) * shutterBlur * invSize;
+        float jit = fa_ign(pos.xy, frameSeed) - 0.5f;
+        float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        [loop]
+        for (uint i = 0u; i < N; ++i) {
+            float t = (((float)i + 0.5f + jit) / (float)N) - 0.5f;
+            acc += src.SampleLevel(smp, uv + v * t, 0.0f);
+        }
+        acc /= (float)N;
+        float oa = ((asuint(acc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(acc.a) : 0.0f;
+        return au2_safe_rgba(float4(acc.rgb, oa));
+    }
+
+    // Mode 0/1: RK2 Semi-Lagrangian Vector/Liquify Advection
+    float2 cur = uv;
+    float dt = 1.0f / (float)N;
+    [loop]
+    for (uint s = 0u; s < N; ++s) {
+        float2 v1 = get_vel(cur, aspect) * invSize;
+        float2 v2 = get_vel(cur - 0.5f * dt * v1, aspect) * invSize;
+        cur -= dt * v2;
+    }
+
+    float4 col = src.SampleLevel(smp, cur, 0.0f);
+    float oa = ((asuint(col.a) & 0x7F800000u) != 0x7F800000u) ? saturate(col.a) : 0.0f;
+    float3 rgb = (((asuint(col.r) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.g) & 0x7F800000u) != 0x7F800000u) && ((asuint(col.b) & 0x7F800000u) != 0x7F800000u))
+                 ? clamp(max(col.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return au2_safe_rgba(float4(rgb, oa));
+}
+
+]]
+
+@CinematicPost
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - Dual-Kawase Bloom, Kyprianidis 8-Sector Aniso Kuwahara, 7-Band Cauchy CA, AgX/PBR-Neutral/Oklab, Tetrahedral 3D LUT
+--[[pixelshader@kawase_down:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float isPrefilter;
+    float threshold;
+    float softKnee;
+    float clampMax;
+    float pad0;
+};
+
+float3 karis_prefilter(float3 c, float th, float knee, float cMax) {
+    c = clamp(max(c, 0.0f), 0.0f, max(cMax, 1.0f));
+    float br = max(c.r, max(c.g, c.b));
+    float k = max(th * knee, 1e-4f);
+    float soft = clamp(br - th + k, 0.0f, 2.0f * k);
+    soft = (soft * soft) / (4.0f * k + 1e-5f);
+    float contrib = max(soft, br - th) / max(br, 1e-5f);
+    return c * saturate(contrib);
+}
+
+float karis_w(float3 c) {
+    return 1.0f / (1.0f + dot(max(c, 0.0f), float3(0.2126f, 0.7152f, 0.0722f)));
+}
+
+float4 kawase_down(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    float4 cC  = src.SampleLevel(smp, uv, 0.0f);
+    float4 cTL = src.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f);
+    float4 cTR = src.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f);
+    float4 cBL = src.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f);
+    float4 cBR = src.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f);
+
+    if (isPrefilter > 0.5f) {
+        float3 pC  = karis_prefilter(cC.rgb,  threshold, softKnee, clampMax);
+        float3 pTL = karis_prefilter(cTL.rgb, threshold, softKnee, clampMax);
+        float3 pTR = karis_prefilter(cTR.rgb, threshold, softKnee, clampMax);
+        float3 pBL = karis_prefilter(cBL.rgb, threshold, softKnee, clampMax);
+        float3 pBR = karis_prefilter(cBR.rgb, threshold, softKnee, clampMax);
+
+        // Karis (2014) anti-firefly inverse-luminance weighted average
+        float wC  = 4.0f * karis_w(pC);
+        float wTL = karis_w(pTL);
+        float wTR = karis_w(pTR);
+        float wBL = karis_w(pBL);
+        float wBR = karis_w(pBR);
+        float3 avg = (pC * wC + pTL * wTL + pTR * wTR + pBL * wBL + pBR * wBR)
+                   / max(wC + wTL + wTR + wBL + wBR, 1e-5f);
+        avg = (isfinite(avg.x) && isfinite(avg.y) && isfinite(avg.z)) ? clamp(avg, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+        return float4(avg, 1.0f);
+    }
+
+    float4 sum = (cC * 4.0f + cTL + cTR + cBL + cBR) * 0.125f;
+    float3 rgb = (isfinite(sum.r) && isfinite(sum.g) && isfinite(sum.b))
+                 ? clamp(max(sum.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, saturate(sum.a));
+}
+]]
+--[[pixelshader@kuwahara_aniso:
+Texture2D src       : register(t0);
+Texture2D tensorTex : register(t1);
+SamplerState smp    : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radius;
+    float sharpness;
+    float alphaEcc;
+    float qPower;
+    float pad0;
+    float pad1;
+};
+
+float4 kuwahara_aniso(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float2 invSize = float2(1.0f / (float)W, 1.0f / (float)H);
+
+    float4 orig = src.Load(int3(ip, 0));
+    float oa = isfinite(orig.a) ? saturate(orig.a) : 0.0f;
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    float4 t = tensorTex.Load(int3(ip, 0));
+    float Kxx = t.x, Kyy = t.y, Kxy = t.z;
+    float disc = sqrt(max((Kxx - Kyy) * (Kxx - Kyy) + 4.0f * Kxy * Kxy, 0.0f));
+    float lam1 = 0.5f * (Kxx + Kyy + disc);
+    float lam2 = 0.5f * (Kxx + Kyy - disc);
+    float phi = (abs(Kxy) + abs(Kxx - Kyy) > 1e-7f) ? (0.5f * atan2(2.0f * Kxy, Kxx - Kyy)) : 0.0f;
+    float A = (lam1 + lam2 > 1e-6f) ? ((lam1 - lam2) / (lam1 + lam2)) : 0.0f;
+
+    float rad = clamp(radius, 1.0f, 8.0f);
+    float ecc = max(alphaEcc, 0.25f);
+    float aAxis = rad * clamp((ecc + A) / ecc, 0.5f, 2.0f);
+    float bAxis = rad * clamp(ecc / (ecc + A), 0.35f, 1.0f);
+
+    float cp = cos(phi);
+    float sp = sin(phi);
+    float2x2 SR = float2x2(cp / aAxis, sp / aAxis, -sp / bAxis, cp / bAxis);
+
+    int maxX = (int)ceil(sqrt(aAxis * aAxis * cp * cp + bAxis * bAxis * sp * sp));
+    int maxY = (int)ceil(sqrt(aAxis * aAxis * sp * sp + bAxis * bAxis * cp * cp));
+    maxX = clamp(maxX, 1, 8);
+    maxY = clamp(maxY, 1, 8);
+
+    // Exact Kyprianidis (GPU Pro 2, 2011) 8-Sector Symmetric Polynomial Weights
+    float zeta = 2.0f / max(rad, 1.0f);
+    float eta = (zeta + 0.92387953f) / (0.38268343f * 0.38268343f);
+
+    float4 m[8];
+    float3 s[8];
+    [unroll]
+    for (int k = 0; k < 8; ++k) {
+        m[k] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        s[k] = float3(0.0f, 0.0f, 0.0f);
+    }
+
+    [loop]
+    for (int j = -maxY; j <= maxY; ++j) {
+        [loop]
+        for (int i = -maxX; i <= maxX; ++i) {
+            float2 v = mul(SR, float2((float)i, (float)j));
+            if (dot(v, v) <= 0.25f) {
+                float4 sc = src.SampleLevel(smp, uv + float2((float)i, (float)j) * invSize, 0.0f);
+                float3 c = (sc.a > 1e-5f) ? max(sc.rgb / sc.a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+                float3 c2 = c * c;
+
+                float w[8];
+                float vxx = zeta - eta * v.x * v.x;
+                float vyy = zeta - eta * v.y * v.y;
+                float z = 0.0f;
+                z = max(0.0f,  v.y + vxx); w[0] = z * z;
+                z = max(0.0f, -v.x + vyy); w[2] = z * z;
+                z = max(0.0f, -v.y + vxx); w[4] = z * z;
+                z = max(0.0f,  v.x + vyy); w[6] = z * z;
+
+                float2 u = float2(v.x - v.y, v.x + v.y) * 0.70710678f;
+                float uxx = zeta - eta * u.x * u.x;
+                float uyy = zeta - eta * u.y * u.y;
+                z = max(0.0f,  u.y + uxx); w[1] = z * z;
+                z = max(0.0f, -u.x + uyy); w[3] = z * z;
+                z = max(0.0f, -u.y + uxx); w[5] = z * z;
+                z = max(0.0f,  u.x + uyy); w[7] = z * z;
+
+                float g = exp(-3.125f * dot(v, v));
+                [unroll]
+                for (int sec = 0; sec < 8; ++sec) {
+                    float wk = w[sec] * g;
+                    m[sec] += float4(c * wk, wk);
+                    s[sec] += c2 * wk;
+                }
+            }
+        }
+    }
+
+    float4 outAcc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float qHalf = 0.5f * max(qPower, 1.0f);
+    float shMul = max(sharpness, 0.1f) * 100.0f;
+    [unroll]
+    for (int k2 = 0; k2 < 8; ++k2) {
+        float wTot = max(m[k2].w, 1e-6f);
+        float3 mean = m[k2].rgb / wTot;
+        float3 var = max(s[k2] / wTot - mean * mean, 0.0f);
+        float sigma2 = var.r + var.g + var.b;
+        float wt = 1.0f / (1.0f + pow(max(shMul * sigma2, 0.0f), qHalf));
+        outAcc += float4(mean * wt, wt);
+    }
+
+    float3 finalRgb = outAcc.rgb / max(outAcc.w, 1e-5f);
+    finalRgb = (isfinite(finalRgb.x) && isfinite(finalRgb.y) && isfinite(finalRgb.z))
+               ? clamp(max(finalRgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(finalRgb * oa, oa);
+}
+]]
+--[[pixelshader@tonemap_color:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float mode;
+    float exposureEV;
+    float punchySat;
+    float outLinear;
+    float srgbInput;
+    float okLightness;
+    float okChroma;
+    float okHueRad;
+    float tempShift;
+    float tintShift;
+    float contrast;
+    float vignette;
+};
+
+float3 tm_srgb_to_lin(float3 c) {
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 tm_lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float cbrt_safe(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+// Exact Bjorn Ottosson Oklab Forward & Inverse
+float3 lin_to_oklab(float3 c) {
+    float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+    float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+    float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+    float l_ = cbrt_safe(l);
+    float m_ = cbrt_safe(m);
+    float s_ = cbrt_safe(s);
+    return float3(
+        0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_,
+        1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_,
+        0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    );
+}
+
+float3 oklab_to_lin(float3 lab) {
+    float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
+    float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
+    float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return float3(
+         4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+        -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+        -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    );
+}
+
+// Exact Troy Sobotka AgX + Wrensch 6th-order Sigmoid
+float3 tm_agx(float3 cLin, float punchy, float retLin) {
+    static const float3x3 INSET = float3x3(
+        0.8566271533f, 0.0951212405f, 0.0482516061f,
+        0.1373189729f, 0.7612419906f, 0.1014390365f,
+        0.1118982130f, 0.0767994186f, 0.8113023684f
+    );
+    static const float3x3 OUTSET = float3x3(
+         1.1968790051f, -0.0980208811f, -0.0990297441f,
+        -0.0528968518f,  1.1519031299f, -0.0989611768f,
+        -0.0529716355f, -0.0980434501f,  1.1510736726f
+    );
+    float3 v = mul(INSET, max(cLin, 0.0f));
+    v = clamp(log2(max(v, 1e-10f)), -12.473931188f, 4.026068812f);
+    v = (v + 12.473931188f) * (1.0f / 16.5f);
+    float3 v2 = v * v;
+    float3 v4 = v2 * v2;
+    v = 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v + 0.4298f * v2 + 0.1191f * v - 0.00232f;
+    if (punchy > 0.001f) {
+        float luma = dot(v, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 p = pow(max(v, 1e-6f), 1.35f);
+        p = luma + (p - luma) * 1.4f;
+        v = lerp(v, p, saturate(punchy));
+    }
+    v = saturate(mul(OUTSET, v));
+    return (retLin > 0.5f) ? pow(max(v, 1e-6f), 2.2f) : v;
+}
+
+// Khronos PBR Neutral
+float3 tm_pbr_neutral(float3 color) {
+    float x = min(color.r, min(color.g, color.b));
+    float offset = (x < 0.08f) ? (x - 6.25f * x * x) : 0.04f;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < 0.76f) {
+        return saturate(color);
+    }
+    const float d = 0.24f;
+    float newPeak = 1.0f - (d * d) / (peak + d - 0.76f);
+    color *= (newPeak / max(peak, 1e-6f));
+    float g = 1.0f - 1.0f / (0.15f * (peak - newPeak) + 1.0f);
+    return saturate(lerp(color, float3(newPeak, newPeak, newPeak), g));
+}
+
+// ACES Filmic (Narkowicz)
+float3 tm_aces(float3 x) {
+    x = max(x, 0.0f) * 0.6f;
+    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+// Reinhard-Jodie Luminance-Preserving
+float3 tm_reinhard_jodie(float3 v) {
+    v = max(v, 0.0f);
+    float l = dot(v, float3(0.2126f, 0.7152f, 0.0722f));
+    float3 tv = v / (1.0f + v);
+    return saturate(lerp(v / (1.0f + l), tv, tv));
+}
+
+float4 tonemap_color(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = src.Load(int3(ip, 0));
+    float oa = isfinite(c.a) ? saturate(c.a) : 0.0f;
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = max(c.rgb / oa, 0.0f);
+    if (srgbInput > 0.5f) {
+        rgb = tm_srgb_to_lin(rgb);
+    }
+
+    // Exposure & White Balance (Temp / Tint)
+    rgb *= exp2(clamp(exposureEV, -10.0f, 10.0f));
+    float3 wb = float3(1.0f + tempShift * 0.25f, 1.0f + tintShift * 0.2f, 1.0f - tempShift * 0.25f);
+    rgb = max(rgb * max(wb, 0.05f), 0.0f);
+
+    // Oklab / Oklch Perceptual Grading
+    if (abs(okLightness) > 1e-4f || abs(okChroma - 1.0f) > 1e-4f || abs(okHueRad) > 1e-4f) {
+        float3 lab = lin_to_oklab(rgb);
+        lab.x = max(lab.x + okLightness, 0.0f);
+        float ch = cos(okHueRad);
+        float sh = sin(okHueRad);
+        float aNew = (lab.y * ch - lab.z * sh) * max(okChroma, 0.0f);
+        float bNew = (lab.y * sh + lab.z * ch) * max(okChroma, 0.0f);
+        rgb = max(oklab_to_lin(float3(lab.x, aNew, bNew)), 0.0f);
+    }
+
+    // Contrast around 18% middle gray
+    if (abs(contrast - 1.0f) > 1e-4f) {
+        rgb = 0.18f * pow(max(rgb / 0.18f, 1e-6f), max(contrast, 0.05f));
+    }
+
+    // Vignette
+    if (vignette > 1e-4f) {
+        float2 d = (uv - 0.5f) * 2.0f;
+        float vig = saturate(1.0f - dot(d, d) * 0.35f * vignette);
+        rgb *= vig * vig;
+    }
+
+    float3 outRgb = rgb;
+    if (mode < 0.5f) {
+        outRgb = tm_agx(rgb, punchySat, outLinear);
+    } else if (mode < 1.5f) {
+        float3 pn = tm_pbr_neutral(rgb);
+        outRgb = (outLinear > 0.5f) ? pn : tm_lin_to_srgb(pn);
+    } else if (mode < 2.5f) {
+        float3 ac = tm_aces(rgb);
+        outRgb = (outLinear > 0.5f) ? ac : tm_lin_to_srgb(ac);
+    } else if (mode < 3.5f) {
+        float3 rj = tm_reinhard_jodie(rgb);
+        outRgb = (outLinear > 0.5f) ? rj : tm_lin_to_srgb(rj);
+    } else {
+        outRgb = (outLinear > 0.5f) ? rgb : tm_lin_to_srgb(rgb);
+    }
+
+    outRgb = (isfinite(outRgb.x) && isfinite(outRgb.y) && isfinite(outRgb.z))
+             ? clamp(max(outRgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(outRgb * oa, oa);
+}
+]]
+
+--[[pixelshader@kawase_up:
+Texture2D lowMip   : register(t0);
+Texture2D highTex  : register(t1);
+SamplerState smp   : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float weight;
+    float isFinalComposite;
+    float origGain;
+    float tintR;
+    float tintG;
+    float tintB;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float4 kawase_up(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    // Dual-Filter Kawase 8-tap Tent Upsample
+    float3 s = float3(0.0f, 0.0f, 0.0f);
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f, -hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f,  hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s *= (1.0f / 12.0f);
+
+    float4 hi = highTex.SampleLevel(smp, uv, 0.0f);
+    float3 bloom = max(s, 0.0f) * max(weight, 0.0f) * float3(tintR, tintG, tintB);
+    float3 outRgb = max(hi.rgb, 0.0f) * origGain + bloom;
+    outRgb = (((asuint(outRgb.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(outRgb.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(outRgb.z) & 0x7F800000u) != 0x7F800000u))
+             ? clamp(outRgb, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    if (isFinalComposite > 0.5f) {
+        float ba = saturate(max(bloom.r, max(bloom.g, bloom.b)));
+        float outA = saturate(max(hi.a, ba));
+        return float4(outRgb, outA);
+    }
+    return float4(outRgb, 1.0f);
+}
+
+]]
+
+--[[pixelshader@kuwahara_tensor:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float sigmaRho;
+    float pad0;
+};
+
+float3 load_rgb(int2 p, int W, int H) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(cp, 0));
+    float a = saturate(c.a);
+    return (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+}
+
+float4 kuwahara_tensor(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float sig = max(sigmaRho, 0.75f);
+    float inv2s2 = 0.5f / (sig * sig);
+
+    float3 tensor = float3(0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+
+    [unroll]
+    for (int dy = -2; dy <= 2; ++dy) {
+        [unroll]
+        for (int dx = -2; dx <= 2; ++dx) {
+            int2 q = ip + int2(dx, dy);
+            float3 cTL = load_rgb(q + int2(-1, -1), W, H);
+            float3 cTC = load_rgb(q + int2( 0, -1), W, H);
+            float3 cTR = load_rgb(q + int2( 1, -1), W, H);
+            float3 cML = load_rgb(q + int2(-1,  0), W, H);
+            float3 cMR = load_rgb(q + int2( 1,  0), W, H);
+            float3 cBL = load_rgb(q + int2(-1,  1), W, H);
+            float3 cBC = load_rgb(q + int2( 0,  1), W, H);
+            float3 cBR = load_rgb(q + int2( 1,  1), W, H);
+
+            float3 gx = (3.0f * (cTR - cTL) + 10.0f * (cMR - cML) + 3.0f * (cBR - cBL)) * (1.0f / 32.0f);
+            float3 gy = (3.0f * (cBL - cTL) + 10.0f * (cBC - cTC) + 3.0f * (cBR - cTR)) * (1.0f / 32.0f);
+
+            float w = exp(-(float)(dx * dx + dy * dy) * inv2s2);
+            tensor += float3(dot(gx, gx), dot(gy, gy), dot(gx, gy)) * w;
+            wSum += w;
+        }
+    }
+    tensor /= max(wSum, 1e-5f);
+    tensor = (((asuint(tensor.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(tensor.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(tensor.z) & 0x7F800000u) != 0x7F800000u))
+             ? clamp(tensor, -65000.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float origA = saturate(src.Load(int3(ip, 0)).a);
+    return float4(tensor.x, tensor.y, tensor.z, origA);
+}
+
+]]
+
+--[[pixelshader@spectral_ca:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float strength;
+    float centerU;
+    float centerV;
+    float radialPow;
+    float tangential;
+    float falloff;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 spectral_ca(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    // 7-Band White-Balanced Cauchy Spectral Dispersion (sum of weights == (1,1,1))
+    static const float3 W7[7] = {
+        float3(0.450f, 0.000f, 0.000f), // 650 nm Deep Red
+        float3(0.350f, 0.120f, 0.000f), // 610 nm Orange-Red
+        float3(0.180f, 0.280f, 0.000f), // 575 nm Yellow
+        float3(0.020f, 0.360f, 0.040f), // 535 nm Green
+        float3(0.000f, 0.200f, 0.220f), // 495 nm Cyan
+        float3(0.000f, 0.040f, 0.420f), // 465 nm Blue
+        float3(0.000f, 0.000f, 0.320f)  // 435 nm Violet
+    };
+    // Cauchy relative 1/lambda^2 offsets centered at green (535 nm)
+    static const float C7[7] = {
+        -0.46f, -0.32f, -0.17f, 0.0f, 0.21f, 0.44f, 0.72f
+    };
+
+    float2 ctr = float2(centerU, centerV);
+    float2 d = uv - ctr;
+    float r = length(d);
+    float2 dir = (r > 1e-5f) ? (d / r) : float2(0.0f, 0.0f);
+    float2 tang = float2(-dir.y, dir.x);
+    float scaleR = pow(max(r, 1e-5f), max(radialPow, 0.5f)) * strength * 0.02f;
+    float2 shiftVec = dir * scaleR + tang * (tangential * scaleR * 0.5f);
+
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float aAcc = 0.0f;
+    [unroll]
+    for (int i = 0; i < 7; ++i) {
+        float2 suv = uv + shiftVec * C7[i];
+        float4 s = src.SampleLevel(smp, suv, 0.0f);
+        rgbAcc += max(s.rgb, 0.0f) * W7[i];
+        aAcc += saturate(s.a) * (1.0f / 7.0f);
+    }
+
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float f = saturate(falloff);
+    float3 outRgb = lerp(max(base.rgb, 0.0f), rgbAcc, f);
+    float outA = safe_f(lerp(base.a, max(base.a, aAcc), f), 0.0f, 1.0f);
+    return float4(
+        safe_f(outRgb.r, 0.0f, 65000.0f),
+        safe_f(outRgb.g, 0.0f, 65000.0f),
+        safe_f(outRgb.b, 0.0f, 65000.0f),
+        outA
+    );
+}
+]]
+
+--[[pixelshader@lut3d_tetra:
+Texture2D src    : register(t0);
+Texture2D lutTex : register(t1);
+
+cbuffer constant0 : register(b0) {
+    float lutSize;
+    float strength;
+    float layoutMode;
+    float pad0;
+};
+
+float3 fetch_lut(int3 idx, int N, float layout) {
+    int3 ci = clamp(idx, int3(0, 0, 0), int3(N - 1, N - 1, N - 1));
+    int2 tc = (layout < 0.5f) ? int2(ci.x + ci.z * N, ci.y)
+                              : int2(ci.x, ci.y + ci.z * N);
+    float4 s = lutTex.Load(int3(tc, 0));
+    return (s.a > 1e-5f) ? max(s.rgb / s.a, 0.0f) : max(s.rgb, 0.0f);
+}
+
+float4 lut3d_tetra(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 orig = src.Load(int3(ip, 0));
+    float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 c = saturate(orig.rgb / oa);
+    int N = max(2, min((int)lutSize, 65));
+    float scale = (float)(N - 1);
+    float3 coord = c * scale;
+    int3 i0 = min(int3(floor(coord)), int3(N - 2, N - 2, N - 2));
+    float3 f = saturate(coord - float3(i0));
+
+    // Exact 6-Case Tetrahedral 3D LUT Interpolation (only 4 lattice fetches!)
+    float3 c000 = fetch_lut(i0, N, layoutMode);
+    float3 c111 = fetch_lut(i0 + int3(1, 1, 1), N, layoutMode);
+    float3 res = c000;
+
+    if (f.r >= f.g) {
+        if (f.g >= f.b) {
+            // Case 1: r >= g >= b
+            float3 c100 = fetch_lut(i0 + int3(1, 0, 0), N, layoutMode);
+            float3 c110 = fetch_lut(i0 + int3(1, 1, 0), N, layoutMode);
+            res = (1.0f - f.r) * c000 + (f.r - f.g) * c100 + (f.g - f.b) * c110 + f.b * c111;
+        } else if (f.r >= f.b) {
+            // Case 2: r >= b > g
+            float3 c100 = fetch_lut(i0 + int3(1, 0, 0), N, layoutMode);
+            float3 c101 = fetch_lut(i0 + int3(1, 0, 1), N, layoutMode);
+            res = (1.0f - f.r) * c000 + (f.r - f.b) * c100 + (f.b - f.g) * c101 + f.g * c111;
+        } else {
+            // Case 3: b > r >= g
+            float3 c001 = fetch_lut(i0 + int3(0, 0, 1), N, layoutMode);
+            float3 c101 = fetch_lut(i0 + int3(1, 0, 1), N, layoutMode);
+            res = (1.0f - f.b) * c000 + (f.b - f.r) * c001 + (f.r - f.g) * c101 + f.g * c111;
+        }
+    } else {
+        if (f.b >= f.g) {
+            // Case 4: b >= g > r
+            float3 c001 = fetch_lut(i0 + int3(0, 0, 1), N, layoutMode);
+            float3 c011 = fetch_lut(i0 + int3(0, 1, 1), N, layoutMode);
+            res = (1.0f - f.b) * c000 + (f.b - f.g) * c001 + (f.g - f.r) * c011 + f.r * c111;
+        } else if (f.b >= f.r) {
+            // Case 5: g > b >= r
+            float3 c010 = fetch_lut(i0 + int3(0, 1, 0), N, layoutMode);
+            float3 c011 = fetch_lut(i0 + int3(0, 1, 1), N, layoutMode);
+            res = (1.0f - f.g) * c000 + (f.g - f.b) * c010 + (f.b - f.r) * c011 + f.r * c111;
+        } else {
+            // Case 6: g > r > b
+            float3 c010 = fetch_lut(i0 + int3(0, 1, 0), N, layoutMode);
+            float3 c110 = fetch_lut(i0 + int3(1, 1, 0), N, layoutMode);
+            res = (1.0f - f.g) * c000 + (f.g - f.r) * c010 + (f.r - f.b) * c110 + f.b * c111;
+        }
+    }
+
+    float3 outRgb = lerp(c, max(res, 0.0f), saturate(strength));
+    outRgb = (((asuint(outRgb.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(outRgb.y) & 0x7F800000u) != 0x7F800000u) && ((asuint(outRgb.z) & 0x7F800000u) != 0x7F800000u))
+             ? clamp(outRgb, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(outRgb * oa, oa);
+}
+
+]]
+
+@FluidReaction
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - MacCormack/BFECC Navier-Stokes Fluid & Gray-Scott Reaction-Diffusion
+--[[pixelshader@fluid_advect:
+Texture2D velTex : register(t0);
+Texture2D qtyTex : register(t1);
+Texture2D obsTex : register(t2);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float dt;
+    float dissipation;
+    float useMacCormack;
+    float useObstacle;
+    float splatU;
+    float splatV;
+    float splatRadius;
+    float splatVal0;
+    float splatVal1;
+    float splatVal2;
+    float splatVal3;
+    float splatActive;
+    float isVelocity;
+    float pad0;
+};
+
+float4 fluid_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float2 invSize = float2(1.0f / (float)W, 1.0f / (float)H);
+
+    if (useObstacle > 0.5f) {
+        float oa = obsTex.Load(int3(ip, 0)).a;
+        if (oa > 0.5f) {
+            return (isVelocity > 0.5f) ? float4(0.0f, 0.0f, 0.0f, 1.0f)
+                                       : float4(0.0f, 0.0f, 0.0f, 0.0f);
+        }
+    }
+
+    float2 vel = velTex.Load(int3(ip, 0)).rg;
+    float2 backUv = uv - vel * dt * invSize;
+    float4 phiHat = qtyTex.SampleLevel(smp, backUv, 0.0f);
+    float4 adv = phiHat;
+
+    if (useMacCormack > 0.5f) {
+        // Modified MacCormack / BFECC with exact Selle (2008) min/max stencil limiter
+        float2 fwdVel = velTex.SampleLevel(smp, backUv, 0.0f).rg;
+        float2 revUv = backUv + fwdVel * dt * invSize;
+        float4 phiRev = qtyTex.SampleLevel(smp, revUv, 0.0f);
+        float4 phiOrig = qtyTex.Load(int3(ip, 0));
+        float4 corrected = phiHat + 0.5f * (phiOrig - phiRev);
+
+        float2 pSrc = backUv * float2(width, height) - 0.5f;
+        int2 i0 = clamp(int2(floor(pSrc)), int2(0, 0), int2(W - 2, H - 2));
+        float4 s00 = qtyTex.Load(int3(i0 + int2(0, 0), 0));
+        float4 s10 = qtyTex.Load(int3(i0 + int2(1, 0), 0));
+        float4 s01 = qtyTex.Load(int3(i0 + int2(0, 1), 0));
+        float4 s11 = qtyTex.Load(int3(i0 + int2(1, 1), 0));
+        float4 sMin = min(min(s00, s10), min(s01, s11));
+        float4 sMax = max(max(s00, s10), max(s01, s11));
+        adv = clamp(corrected, sMin, sMax);
+    }
+
+    float diss = clamp(dissipation, 0.0f, 1.0f);
+    adv *= diss;
+
+    if (splatActive > 0.5f) {
+        float aspect = width / max(height, 1.0f);
+        float2 d = (uv - float2(splatU, splatV)) * float2(aspect, 1.0f);
+        float r = max(splatRadius, 0.005f);
+        float g = exp(-dot(d, d) / (r * r));
+        adv += float4(splatVal0, splatVal1, splatVal2, splatVal3) * g;
+    }
+
+    if (isVelocity > 0.5f) {
+        float2 v = (isfinite(adv.r) && isfinite(adv.g)) ? clamp(adv.rg, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
+        return float4(v.x, v.y, 0.0f, 1.0f);
+    }
+    float oa = isfinite(adv.a) ? saturate(adv.a) : 0.0f;
+    float3 rgb = (isfinite(adv.r) && isfinite(adv.g) && isfinite(adv.b))
+                 ? clamp(max(adv.rgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, oa);
+}
+]]
+--[[pixelshader@gray_scott:
+Texture2D stateTex : register(t0);
+Texture2D maskTex  : register(t1);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float dt;
+    float feed;
+    float kill;
+    float diffU;
+    float diffV;
+    float seedU;
+    float seedV;
+    float seedRadius;
+    float seedActive;
+    float useMask;
+    float vizMode;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+    float pad0;
+};
+
+float2 load_uv(int2 p, uint uW, uint uH) {
+    uint cx = (uint)(p.x + (int)uW) % uW;
+    uint cy = (uint)(p.y + (int)uH) % uH;
+    return stateTex.Load(int3(int2(cx, cy), 0)).rg;
+}
+
+float4 gray_scott(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    uint uW = (uint)W;
+    uint uH = (uint)H;
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    if (vizMode > 0.5f) {
+        // Stylized relief shading of Gray-Scott V chemical concentration
+        float vC = stateTex.Load(int3(ip, 0)).g;
+        float vL = load_uv(ip + int2(-1, 0), uW, uH).y;
+        float vR = load_uv(ip + int2( 1, 0), uW, uH).y;
+        float vU = load_uv(ip + int2( 0,-1), uW, uH).y;
+        float vD = load_uv(ip + int2( 0, 1), uW, uH).y;
+        float3 N = normalize(float3((vL - vR) * 4.5f, (vU - vD) * 4.5f, 1.0f));
+        float3 L = normalize(float3(0.5f, -0.6f, 0.8f));
+        float diff = saturate(dot(N, L));
+        float spec = pow(saturate(dot(N, normalize(L + float3(0.0f, 0.0f, 1.0f)))), 24.0f);
+        float t = smoothstep(0.08f, 0.42f, vC);
+        float3 col = lerp(float3(col1R, col1G, col1B), float3(col2R, col2G, col2B), t);
+        col = col * (0.45f + 0.65f * diff) + float3(0.6f, 0.6f, 0.6f) * spec * t;
+        float oa = (useMask > 0.5f) ? saturate(maskTex.Load(int3(ip, 0)).a) : 1.0f;
+        oa = ((asuint(oa) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(oa);
+        float3 outCol = col * oa;
+        return float4(
+            ((asuint(outCol.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outCol.r, 0.0f, 65000.0f),
+            ((asuint(outCol.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outCol.g, 0.0f, 65000.0f),
+            ((asuint(outCol.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outCol.b, 0.0f, 65000.0f),
+            oa
+        );
+    }
+
+    // 9-point isotropic Laplacian Gray-Scott PDE step
+    uint2 uip = uint2((uint)ip.x, (uint)ip.y);
+    uint xm = (uip.x + uW - 1u) % uW;
+    uint xp = (uip.x + 1u) % uW;
+    uint ym = (uip.y + uH - 1u) % uH;
+    uint yp = (uip.y + 1u) % uH;
+
+    float2 c  = stateTex.Load(int3(int2(uip.x, uip.y), 0)).rg;
+    float2 nL = stateTex.Load(int3(int2(xm, uip.y), 0)).rg;
+    float2 nR = stateTex.Load(int3(int2(xp, uip.y), 0)).rg;
+    float2 nU = stateTex.Load(int3(int2(uip.x, ym), 0)).rg;
+    float2 nD = stateTex.Load(int3(int2(uip.x, yp), 0)).rg;
+    float2 nTL = stateTex.Load(int3(int2(xm, ym), 0)).rg;
+    float2 nTR = stateTex.Load(int3(int2(xp, ym), 0)).rg;
+    float2 nBL = stateTex.Load(int3(int2(xm, yp), 0)).rg;
+    float2 nBR = stateTex.Load(int3(int2(xp, yp), 0)).rg;
+
+    float2 lap = (nL + nR + nU + nD) * 0.2f + (nTL + nTR + nBL + nBR) * 0.05f - c;
+
+    float fLocal = feed;
+    float kLocal = kill;
+    if (useMask > 0.5f) {
+        float4 m = maskTex.Load(int3(ip, 0));
+        float lum = dot(m.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        fLocal += (lum - 0.5f) * 0.015f;
+    }
+
+    float u = saturate(c.x);
+    float v = saturate(c.y);
+    float uvv = u * v * v;
+    float stepDt = clamp(dt, 0.05f, 1.2f);
+    float uNext = saturate(u + (diffU * lap.x - uvv + fLocal * (1.0f - u)) * stepDt);
+    float vNext = saturate(v + (diffV * lap.y + uvv - (fLocal + kLocal) * v) * stepDt);
+
+    if (seedActive > 0.5f) {
+        float aspect = width / max(height, 1.0f);
+        float2 d = (uv - float2(seedU, seedV)) * float2(aspect, 1.0f);
+        if (length(d) < max(seedRadius, 0.01f)) {
+            uNext = 0.5f;
+            vNext = 0.25f;
+        }
+    }
+
+    return float4(uNext, vNext, 0.0f, 1.0f);
+}
+]]
+
+--[[pixelshader@fluid_vorticity:
+Texture2D velTex : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float dt;
+    float curlStrength;
+};
+
+float calc_curl(int2 p, int W, int H) {
+    float vR = velTex.Load(int3(clamp(p + int2( 1,  0), int2(0, 0), int2(W - 1, H - 1)), 0)).g;
+    float vL = velTex.Load(int3(clamp(p + int2(-1,  0), int2(0, 0), int2(W - 1, H - 1)), 0)).g;
+    float uD = velTex.Load(int3(clamp(p + int2( 0,  1), int2(0, 0), int2(W - 1, H - 1)), 0)).r;
+    float uU = velTex.Load(int3(clamp(p + int2( 0, -1), int2(0, 0), int2(W - 1, H - 1)), 0)).r;
+    return 0.5f * ((vR - vL) - (uD - uU));
+}
+
+float4 fluid_vorticity(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float2 vel = velTex.Load(int3(ip, 0)).rg;
+    float cC = calc_curl(ip, W, H);
+    float cL = abs(calc_curl(ip + int2(-1,  0), W, H));
+    float cR = abs(calc_curl(ip + int2( 1,  0), W, H));
+    float cU = abs(calc_curl(ip + int2( 0, -1), W, H));
+    float cD = abs(calc_curl(ip + int2( 0,  1), W, H));
+
+    // Fedkiw (SIGGRAPH 2001) Vorticity Confinement
+    float2 grad = 0.5f * float2(cR - cL, cD - cU);
+    float2 N = grad / (length(grad) + 1e-5f);
+    float2 force = curlStrength * float2(N.y * cC, -N.x * cC);
+    vel += force * dt;
+    vel = (((asuint(vel.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(vel.y) & 0x7F800000u) != 0x7F800000u)) ? clamp(vel, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
+    return float4(vel.x, vel.y, cC, 1.0f);
+}
+
+]]
+
+--[[pixelshader@fluid_divergence:
+Texture2D velTex : register(t0);
+Texture2D obsTex : register(t1);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float useObstacle;
+    float pad0;
+};
+
+float2 load_vel(int2 p, int W, int H, float2 vC) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+        return -vC;
+    }
+    return velTex.Load(int3(cp, 0)).rg;
+}
+
+float4 fluid_divergence(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float2 vC = velTex.Load(int3(ip, 0)).rg;
+    float2 vL = load_vel(ip + int2(-1,  0), W, H, vC);
+    float2 vR = load_vel(ip + int2( 1,  0), W, H, vC);
+    float2 vU = load_vel(ip + int2( 0, -1), W, H, vC);
+    float2 vD = load_vel(ip + int2( 0,  1), W, H, vC);
+
+    float div = 0.5f * ((vR.x - vL.x) + (vD.y - vU.y));
+    div = ((asuint(div) & 0x7F800000u) != 0x7F800000u) ? clamp(div, -65000.0f, 65000.0f) : 0.0f;
+    return float4(div, 0.0f, 0.0f, 1.0f);
+}
+
+]]
+
+--[[pixelshader@fluid_jacobi:
+Texture2D presTex : register(t0);
+Texture2D divTex  : register(t1);
+Texture2D obsTex  : register(t2);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float omega;
+    float useObstacle;
+};
+
+float load_p(int2 p, int W, int H, float pC) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+        return pC;
+    }
+    return presTex.Load(int3(cp, 0)).r;
+}
+
+float4 fluid_jacobi(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    float pC = presTex.Load(int3(ip, 0)).r;
+    float pL = load_p(ip + int2(-1,  0), W, H, pC);
+    float pR = load_p(ip + int2( 1,  0), W, H, pC);
+    float pU = load_p(ip + int2( 0, -1), W, H, pC);
+    float pD = load_p(ip + int2( 0,  1), W, H, pC);
+    float div = divTex.Load(int3(ip, 0)).r;
+
+    float pJ = 0.25f * (pL + pR + pU + pD - div);
+    float pNew = lerp(pC, pJ, clamp(omega, 0.5f, 1.5f));
+    pNew = ((asuint(pNew) & 0x7F800000u) != 0x7F800000u) ? clamp(pNew, -65000.0f, 65000.0f) : 0.0f;
+    return float4(pNew, 0.0f, 0.0f, 1.0f);
+}
+
+]]
+
+--[[pixelshader@fluid_project:
+Texture2D velTex  : register(t0);
+Texture2D presTex : register(t1);
+Texture2D obsTex  : register(t2);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float useObstacle;
+    float pad0;
+};
+
+float load_pr(int2 p, int W, int H, float pC) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+        return pC;
+    }
+    return presTex.Load(int3(cp, 0)).r;
+}
+
+float4 fluid_project(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    if (useObstacle > 0.5f && obsTex.Load(int3(ip, 0)).a > 0.5f) {
+        return float4(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    float2 vel = velTex.Load(int3(ip, 0)).rg;
+    float pC = presTex.Load(int3(ip, 0)).r;
+    float pL = load_pr(ip + int2(-1,  0), W, H, pC);
+    float pR = load_pr(ip + int2( 1,  0), W, H, pC);
+    float pU = load_pr(ip + int2( 0, -1), W, H, pC);
+    float pD = load_pr(ip + int2( 0,  1), W, H, pC);
+
+    vel -= 0.5f * float2(pR - pL, pD - pU);
+    vel = (((asuint(vel.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(vel.y) & 0x7F800000u) != 0x7F800000u)) ? clamp(vel, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
+    return float4(vel.x, vel.y, 0.0f, 1.0f);
+}
+
+]]
+
+@SDF_Raymarch3D
+--hidemenu
+--information:GfxCore GPU Shader Stdlib - 3D SDF Raymarching CSG + Aaltonen Soft Shadows + Belcour-Barla Iridescence + Fresnel Glass + AgX
+--[[pixelshader@raymarch_csg:
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float time;
+    float scenePreset;
+    float camPosX;
+    float camPosY;
+    float camPosZ;
+    float camTgtX;
+    float camTgtY;
+    float camTgtZ;
+    float fovDeg;
+    float blendK;
+    float twistAmt;
+    float repeatSpan;
+    float metallic;
+    float roughness;
+    float iridWeight;
+    float iridThickNm;
+    float glassIOR;
+    float glowStrength;
+    float lightAzim;
+    float lightElev;
+    float exposure;
+    float useAgX;
+    float bgTransparent;
+    float baseR;
+    float baseG;
+    float baseB;
+    float accentR;
+    float accentG;
+    float accentB;
+    float pad0;
+};
+
+static const float RM_PI = 3.14159265359f;
+static const float3x3 RM_XYZ_TO_709 = float3x3(
+     3.2404542f, -1.5371385f, -0.4985314f,
+    -0.9692660f,  1.8760108f,  0.0415560f,
+     0.0556434f, -0.2040259f,  1.0572252f
+);
+
+float smin3(float a, float b, float k) {
+    float kk = max(k, 1e-4f);
+    float h = max(kk - abs(a - b), 0.0f) / kk;
+    return min(a, b) - h * h * h * kk * (1.0f / 6.0f);
+}
+
+float smax3(float a, float b, float k) {
+    return -smin3(-a, -b, k);
+}
+
+float sdSphere(float3 p, float r) { return length(p) - r; }
+
+float sdRoundBox(float3 p, float3 b, float r) {
+    float3 q = abs(p) - b;
+    return length(max(q, 0.0f)) + min(max(q.x, max(q.y, q.z)), 0.0f) - r;
+}
+
+float sdTorus(float3 p, float2 t) {
+    float2 q = float2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
+}
+
+float sdCapsule(float3 p, float3 a, float3 b, float r) {
+    float3 pa = p - a;
+    float3 ba = b - a;
+    float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6f));
+    return length(pa - ba * h) - r;
+}
+
+float sdOctahedron(float3 p, float s) {
+    p = abs(p);
+    return (p.x + p.y + p.z - s) * 0.57735027f;
+}
+
+float3 twistY(float3 p, float k) {
+    float c = cos(k * p.y);
+    float s = sin(k * p.y);
+    return float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+}
+
+float2x2 rot2(float a) {
+    float c = cos(a), s = sin(a);
+    return float2x2(c, -s, s, c);
+}
+
+// Returns (signedDist, materialId: 0=main, 1=accent/glass, 2=floor)
+float2 map_scene(float3 p) {
+    float k = max(blendK, 0.02f);
+    float3 pt = (abs(twistAmt) > 1e-4f) ? twistY(p, twistAmt) : p;
+    float2 outRes = float2(1e5f, 0.0f);
+
+    if (scenePreset < 0.5f) {
+        // 0: Iridescent Smooth-CSG Metaballs + Torus + Rounded Core
+        float3 pr = pt;
+        pr.xz = mul(rot2(time * 0.55f), pr.xz);
+        pr.xy = mul(rot2(time * 0.35f), pr.xy);
+        float dTor = sdTorus(pr, float2(1.05f, 0.28f));
+        float dBox = sdRoundBox(pr, float3(0.42f, 0.42f, 0.42f), 0.12f);
+        float3 o1 = float3(sin(time * 1.1f) * 1.1f, cos(time * 0.9f) * 0.65f, cos(time * 1.3f) * 0.85f);
+        float3 o2 = float3(-cos(time * 0.8f) * 1.0f, sin(time * 1.2f) * 0.7f, sin(time * 0.7f) * 0.9f);
+        float dS1 = sdSphere(pt - o1, 0.42f);
+        float dS2 = sdSphere(pt - o2, 0.38f);
+        float dMain = smin3(smin3(dTor, dBox, k), smin3(dS1, dS2, k), k);
+        outRes = float2(dMain, 0.0f);
+        if (bgTransparent <= 0.5f) {
+            float dFloor = p.y + 1.55f;
+            if (dFloor < dMain) outRes = float2(dFloor, 2.0f);
+        }
+    } else if (scenePreset < 1.5f) {
+        // 1: Crystal Glass Octahedron-Prism + Orbiting Glowing Core
+        float3 pr = pt;
+        pr.xz = mul(rot2(time * 0.45f), pr.xz);
+        pr.yz = mul(rot2(time * 0.3f), pr.yz);
+        float dGlass = smin3(sdOctahedron(pr, 1.35f), sdSphere(pr, 0.92f), k * 0.6f);
+        float dCut = sdSphere(pr, 0.52f);
+        dGlass = smax3(dGlass, -dCut, 0.12f);
+        float dCore = sdSphere(p - float3(0.0f, sin(time * 1.6f) * 0.2f, 0.0f), 0.34f);
+        outRes = (dCore < dGlass) ? float2(dCore, 1.0f) : float2(dGlass, 0.0f);
+        if (bgTransparent <= 0.5f) {
+            float dFloor = p.y + 1.55f;
+            if (dFloor < outRes.x) outRes = float2(dFloor, 2.0f);
+        }
+    } else if (scenePreset < 2.5f) {
+        // 2: Domain-Repeated Sculptural Gyroid Lattice
+        float rep = max(repeatSpan, 1.8f);
+        float3 q = pt;
+        q.z += time * 0.8f;
+        float3 repP = q - rep * clamp(round(q / rep), -3.0f, 3.0f);
+        float gScale = 2.6f;
+        float gy = abs(dot(sin(repP * gScale), cos(repP.yzx * gScale))) / gScale - 0.11f;
+        float env = sdSphere(p, 1.65f);
+        float dLat = smax3(gy, env, 0.08f);
+        float dRing = sdTorus(pt.xzy, float2(1.45f, 0.14f));
+        outRes = (dRing < dLat) ? float2(dRing, 1.0f) : float2(dLat, 0.0f);
+    } else {
+        // 3: Twisted Capsule-Ring Kinetic Monolith
+        float3 pr = pt;
+        pr.xz = mul(rot2(time * 0.4f), pr.xz);
+        float dCap1 = sdCapsule(pr, float3(0.0f, -1.1f, 0.0f), float3(0.0f, 1.1f, 0.0f), 0.34f);
+        float dCap2 = sdCapsule(pr, float3(-1.1f, 0.0f, 0.0f), float3(1.1f, 0.0f, 0.0f), 0.28f);
+        float dRing = sdTorus(pr.xzy, float2(1.05f, 0.18f));
+        float dMono = smin3(smin3(dCap1, dCap2, k), dRing, k);
+        outRes = float2(dMono, 0.0f);
+        if (bgTransparent <= 0.5f) {
+            float dFloor = p.y + 1.55f;
+            if (dFloor < dMono) outRes = float2(dFloor, 2.0f);
+        }
+    }
+    return outRes;
+}
+
+// IQ 4-Tap Tetrahedral Analytical Normal
+float3 calc_normal(float3 p) {
+    const float e = 0.0012f;
+    const float2 k = float2(1.0f, -1.0f);
+    return normalize(
+        k.xyy * map_scene(p + k.xyy * e).x +
+        k.yyx * map_scene(p + k.yyx * e).x +
+        k.yxy * map_scene(p + k.yxy * e).x +
+        k.xxx * map_scene(p + k.xxx * e).x
+    );
+}
+
+// Aaltonen (2018) Triangulated Soft Shadows (zero grazing banding)
+float calc_soft_shadow(float3 ro, float3 rd, float tMin, float tMax, float kPen) {
+    float res = 1.0f;
+    float t = tMin;
+    float ph = 1e10f;
+    [loop]
+    for (uint i = 0u; i < 36u; ++i) {
+        float h = map_scene(ro + rd * t).x;
+        if (h < 0.0008f) return 0.0f;
+        float y = (h * h) / max(2.0f * ph, 1e-6f);
+        float d = sqrt(max(h * h - y * y, 0.0f));
+        res = min(res, kPen * d / max(0.0001f, t - y));
+        ph = h;
+        t += clamp(h, 0.02f, 0.35f);
+        if (t > tMax || res < 0.005f) break;
+    }
+    return saturate(res);
+}
+
+// 5-Tap Multi-Scale Ambient Occlusion
+float calc_ao(float3 p, float3 n) {
+    float occ = 0.0f;
+    float sca = 1.0f;
+    [unroll]
+    for (int i = 0; i < 5; ++i) {
+        float h = 0.025f + 0.13f * (float)i;
+        float d = map_scene(p + h * n).x;
+        occ += (h - d) * sca;
+        sca *= 0.72f;
+    }
+    return saturate(1.0f - 2.6f * occ);
+}
+
+float3 rm_eval_sens(float opdNm, float3 shift) {
+    float phase = 6.28318530718f * opdNm * 1.0e-9f;
+    float3 val = float3(5.4856e-13f, 4.4201e-13f, 5.2481e-13f);
+    float3 pos = float3(1.6810e+06f, 1.7953e+06f, 2.2084e+06f);
+    float3 var = float3(4.3278e+09f, 9.3046e+09f, 6.6121e+09f);
+    float3 xyz = val * sqrt(6.28318530718f * var) * cos(pos * phase + shift) * exp(-(phase * phase) * var);
+    xyz /= 1.0685e-7f;
+    return mul(RM_XYZ_TO_709, xyz);
+}
+
+float3 rm_iridescence(float cosTh1, float thickNm, float ior, float3 F0) {
+    float sin2 = (1.0f / max(ior * ior, 1.02f)) * max(1.0f - cosTh1 * cosTh1, 0.0f);
+    float cos2Sq = 1.0f - sin2;
+    if (cos2Sq <= 0.0f) return float3(1.0f, 1.0f, 1.0f);
+    float cos2 = sqrt(cos2Sq);
+    float r0 = (ior - 1.0f) / (ior + 1.0f);
+    r0 *= r0;
+    float R12 = r0 + (1.0f - r0) * pow(max(1.0f - cosTh1, 0.0f), 5.0f);
+    float T121 = 1.0f - R12;
+    float3 R23 = F0 + (1.0f - F0) * pow(max(1.0f - cos2, 0.0f), 5.0f);
+    float opd = 2.0f * ior * max(thickNm, 20.0f) * cos2;
+    float3 R123 = clamp(R12 * R23, 1e-5f, 0.9999f);
+    float3 r123 = sqrt(R123);
+    float3 Rs = (T121 * T121 * R23) / (1.0f - R123);
+    float3 I = R12 + Rs;
+    float3 Cm = (Rs - T121) * r123;
+    I += Cm * (2.0f * rm_eval_sens(opd, float3(RM_PI, RM_PI, RM_PI)));
+    Cm *= r123;
+    I += Cm * (2.0f * rm_eval_sens(2.0f * opd, float3(2.0f * RM_PI, 2.0f * RM_PI, 2.0f * RM_PI)));
+    return saturate(I);
+}
+
+float3 rm_agx(float3 cLin) {
+    static const float3x3 INSET = float3x3(
+        0.8566271533f, 0.0951212405f, 0.0482516061f,
+        0.1373189729f, 0.7612419906f, 0.1014390365f,
+        0.1118982130f, 0.0767994186f, 0.8113023684f
+    );
+    static const float3x3 OUTSET = float3x3(
+         1.1968790051f, -0.0980208811f, -0.0990297441f,
+        -0.0528968518f,  1.1519031299f, -0.0989611768f,
+        -0.0529716355f, -0.0980434501f,  1.1510736726f
+    );
+    float3 v = mul(INSET, max(cLin, 0.0f));
+    v = clamp(log2(max(v, 1e-10f)), -12.473931188f, 4.026068812f);
+    v = (v + 12.473931188f) * (1.0f / 16.5f);
+    float3 v2 = v * v;
+    float3 v4 = v2 * v2;
+    v = 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v + 0.4298f * v2 + 0.1191f * v - 0.00232f;
+    return saturate(mul(OUTSET, v));
+}
+
+float3 rm_sky(float3 rd) {
+    float t = saturate(rd.y * 0.5f + 0.5f);
+    float3 horizon = float3(0.06f, 0.09f, 0.15f);
+    float3 zenith  = float3(0.015f, 0.025f, 0.06f);
+    float3 ground  = float3(0.02f, 0.02f, 0.03f);
+    return (rd.y >= 0.0f) ? lerp(horizon, zenith, pow(t, 0.7f)) : lerp(horizon, ground, saturate(-rd.y * 2.0f));
+}
+
+float4 raymarch_csg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float aspect = width / max(height, 1.0f);
+    float2 ndc = (uv * 2.0f - 1.0f) * float2(aspect, -1.0f);
+
+    float3 ro = float3(camPosX, camPosY, camPosZ);
+    float3 ta = float3(camTgtX, camTgtY, camTgtZ);
+    float3 lookDir = ta - ro;
+    float3 cw = (dot(lookDir, lookDir) > 1e-8f) ? normalize(lookDir) : float3(0.0f, 0.0f, -1.0f);
+    float3 upRef = (abs(cw.y) > 0.99f) ? float3(0.0f, 0.0f, 1.0f) : float3(0.0f, 1.0f, 0.0f);
+    float3 cu = normalize(cross(cw, upRef));
+    float3 cv = cross(cu, cw);
+    float fl = 1.0f / tan(clamp(fovDeg, 15.0f, 120.0f) * 0.5f * (RM_PI / 180.0f));
+    float3 rd = normalize(ndc.x * cu + ndc.y * cv + fl * cw);
+
+    float t = 0.0f;
+    float matId = -1.0f;
+    float glowAcc = 0.0f;
+    bool hit = false;
+
+    [loop]
+    for (uint i = 0u; i < 96u; ++i) {
+        float3 p = ro + rd * t;
+        float2 res = map_scene(p);
+        glowAcc += exp(-max(res.x, 0.0f) * 7.5f) * 0.022f;
+        if (res.x < 0.0012f) {
+            matId = res.y;
+            hit = true;
+            break;
+        }
+        t += res.x * 0.92f;
+        if (t > 24.0f) break;
+    }
+
+    float3 L = normalize(float3(cos(lightAzim) * cos(lightElev), sin(lightElev), sin(lightAzim) * cos(lightElev)));
+    float3 accentCol = max(float3(accentR, accentG, accentB), 0.0f);
+    float3 baseCol = max(float3(baseR, baseG, baseB), 0.0f);
+    float3 colLin = rm_sky(rd);
+    float outA = (bgTransparent > 0.5f) ? 0.0f : 1.0f;
+
+    if (hit) {
+        float3 p = ro + rd * t;
+        float3 N = calc_normal(p);
+        float3 V = -rd;
+        float3 H = normalize(V + L);
+        float NoV = max(dot(N, V), 1e-4f);
+        float NoL = max(dot(N, L), 0.0f);
+        float NoH = max(dot(N, H), 0.0f);
+        float VoH = max(dot(V, H), 0.0f);
+
+        float ao = calc_ao(p, N);
+        float sh = calc_soft_shadow(p + N * 0.004f, L, 0.02f, 12.0f, 14.0f);
+
+        float3 alb = baseCol;
+        float met = saturate(metallic);
+        float rgh = clamp(roughness, 0.05f, 1.0f);
+        if (matId > 1.5f) {
+            // Subtle architectural floor grid
+            float2 g = abs(frac(p.xz * 0.75f - 0.5f) - 0.5f) / 0.04f;
+            float lineM = 1.0f - saturate(min(g.x, g.y));
+            alb = lerp(float3(0.08f, 0.09f, 0.11f), accentCol * 0.55f, lineM * 0.4f);
+            met = 0.15f;
+            rgh = 0.42f;
+        } else if (matId > 0.5f) {
+            alb = accentCol * 2.4f;
+            met = 0.1f;
+            rgh = 0.18f;
+        }
+
+        // GGX PBR + Belcour-Barla Iridescence
+        float a = rgh * rgh;
+        float a2 = a * a;
+        float dDen = NoH * NoH * (a2 - 1.0f) + 1.0f;
+        float D = a2 / max(RM_PI * dDen * dDen, 1e-6f);
+        float Vis = 0.5f / max(NoL * sqrt(NoV * NoV * (1.0f - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0f - a2) + a2), 1e-5f);
+        float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), alb, met);
+        float3 F = F0 + (1.0f - F0) * pow(max(1.0f - VoH, 0.0f), 5.0f);
+        if (iridWeight > 0.001f && matId < 0.5f) {
+            F = lerp(F, rm_iridescence(VoH, iridThickNm, 1.38f, F0), saturate(iridWeight));
+        }
+
+        float3 spec = (D * Vis) * F;
+        float3 diff = alb * (1.0f - met) / RM_PI;
+        float3 direct = (diff + spec) * float3(2.8f, 2.65f, 2.5f) * NoL * sh;
+
+        float3 R = reflect(rd, N);
+        float3 envSpec = rm_sky(R) * (F0 + (1.0f - F0) * pow(1.0f - NoV, 5.0f)) * 1.4f;
+        float3 envDiff = alb * (1.0f - met) * lerp(float3(0.05f, 0.06f, 0.08f), float3(0.22f, 0.28f, 0.38f), N.y * 0.5f + 0.5f);
+        colLin = direct + (envDiff + envSpec) * ao;
+
+        // Fresnel Glass Refraction in preset 1
+        if (scenePreset >= 0.5f && scenePreset < 1.5f && matId < 0.5f) {
+            float ior = max(glassIOR, 1.05f);
+            float3 refrR = refract(rd, N, 1.0f / (ior - 0.04f));
+            float3 refrG = refract(rd, N, 1.0f / ior);
+            float3 refrB = refract(rd, N, 1.0f / (ior + 0.04f));
+            float3 glassTint = float3(rm_sky(refrR).r, rm_sky(refrG).g, rm_sky(refrB).b) * 2.2f + accentCol * 0.45f;
+            float fres = 0.04f + 0.96f * pow(1.0f - NoV, 5.0f);
+            colLin = lerp(glassTint * ao, colLin * 1.6f, fres);
+        }
+
+        if (matId > 0.5f && matId < 1.5f) {
+            colLin += accentCol * 2.2f;
+        }
+        float fog = exp(-0.0045f * t * t);
+        if (bgTransparent <= 0.5f) {
+            colLin = lerp(rm_sky(rd), colLin, fog);
+        }
+        outA = 1.0f;
+    }
+
+    // Volumetric Halo Glow
+    float3 glowRgb = accentCol * glowAcc * max(glowStrength, 0.0f);
+    colLin = (bgTransparent > 0.5f && !hit) ? glowRgb : (colLin + glowRgb);
+    if (bgTransparent > 0.5f && !hit) {
+        outA = saturate(max(glowRgb.r, max(glowRgb.g, glowRgb.b)));
+    }
+
+    colLin *= max(exposure, 0.0f);
+    float3 finalRgb = (useAgX > 0.5f) ? rm_agx(colLin)
+                                      : pow(max(colLin / (1.0f + colLin), 1e-6f), 1.0f / 2.2f);
+    finalRgb = (isfinite(finalRgb.x) && isfinite(finalRgb.y) && isfinite(finalRgb.z))
+               ? clamp(max(finalRgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(finalRgb * outA, saturate(outA));
+}
+]]
+@FrontierGeom
+--information:Aul2Box Frontier Geometry & Conformal HLSL 5.0 Shader Library
+--hidemenu
+--require:2003500
+--[[pixelshader@sdf_analytic_shapes:
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float time;
+    float shapeType;
+    float p0;
+    float p1;
+    float p2;
+    float p3;
+    float smoothK;
+    float bevelW;
+    float neonW;
+    float mode;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+    float pad0;
+    float pad1;
+};
+
+float3 fg_fin3(float3 v) {
+    float x = ((asuint(v.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.x;
+    float y = ((asuint(v.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.y;
+    float z = ((asuint(v.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.z;
+    return clamp(float3(x, y, z), 0.0f, 65000.0f);
+}
+
+float fg_cbrt(float x) {
+    return (x >= 0.0f) ? pow(max(x, 1e-12f), 1.0f / 3.0f) : -pow(max(-x, 1e-12f), 1.0f / 3.0f);
+}
+
+float3 sdg_smin_quad(float3 a, float3 b, float k) {
+    if (k <= 1e-6f) return (a.x < b.x) ? a : b;
+    float u = saturate(0.5f + 0.5f * (b.x - a.x) / k);
+    float d = lerp(b.x, a.x, u) - k * u * (1.0f - u);
+    float2 g = u * a.yz + (1.0f - u) * b.yz;
+    return float3(d, g);
+}
+
+float3 sdg_smin_cubic(float3 a, float3 b, float k) {
+    if (k <= 1e-6f) return (a.x < b.x) ? a : b;
+    float hh = max(k - abs(a.x - b.x), 0.0f) / k;
+    float d = min(a.x, b.x) - (k / 6.0f) * hh * hh * hh;
+    float wa = (a.x < b.x) ? (1.0f - 0.5f * hh * hh) : (0.5f * hh * hh);
+    float2 g = wa * a.yz + (1.0f - wa) * b.yz;
+    return float3(d, g);
+}
+
+float3 sdg_capsule(float2 p, float2 a, float2 b, float r) {
+    float2 pa = p - a;
+    float2 ba = b - a;
+    float hh = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-12f));
+    float2 q = pa - ba * hh;
+    float l = length(q);
+    float2 g = (l > 1e-6f) ? (q / l) : float2(0.0f, 1.0f);
+    return float3(l - r, g);
+}
+
+float3 sdg_oriented_box(float2 p, float2 a, float2 b, float th) {
+    float2 e = b - a;
+    float L = max(length(e), 1e-6f);
+    float2 u = e / L;
+    float2 v = float2(-u.y, u.x);
+    float2 pc = p - 0.5f * (a + b);
+    float2 ql = float2(dot(pc, u), dot(pc, v));
+    float2 sgn = float2(ql.x < 0.0f ? -1.0f : 1.0f, ql.y < 0.0f ? -1.0f : 1.0f);
+    float2 ww = abs(ql) - 0.5f * float2(L, th);
+    float g = max(ww.x, ww.y);
+    float2 mm = max(ww, 0.0f);
+    float ml = length(mm);
+    float d = ml + min(g, 0.0f);
+    float2 gl = (g > 0.0f) ? (mm / max(ml, 1e-6f)) : ((ww.x > ww.y) ? float2(1.0f, 0.0f) : float2(0.0f, 1.0f));
+    gl *= sgn;
+    float2 gr = gl.x * u + gl.y * v;
+    return float3(d, gr);
+}
+
+float3 sdg_arc(float2 p, float halfAng, float ra, float rb) {
+    float2 sc = float2(sin(halfAng), cos(halfAng));
+    float sx = (p.x < 0.0f) ? -1.0f : 1.0f;
+    float2 q = float2(abs(p.x), p.y);
+    if (sc.y * q.x > sc.x * q.y) {
+        float2 k = q - sc * ra;
+        float l = length(k);
+        float2 gr = (l > 1e-6f) ? float2(sx * k.x, k.y) / l : float2(sx * sc.x, sc.y);
+        return float3(l - rb, gr);
+    }
+    float l = length(q);
+    float sr = (l >= ra) ? 1.0f : -1.0f;
+    float2 gr = (l > 1e-6f) ? (sr * float2(sx * q.x, q.y) / l) : float2(0.0f, 1.0f);
+    return float3(abs(l - ra) - rb, gr);
+}
+
+float3 sdg_star(float2 p, float r, float nPts, float sharp) {
+    float n = clamp(floor(nPts + 0.5f), 3.0f, 16.0f);
+    float m = clamp(sharp, 2.0f, n);
+    float an = 3.14159265f / n;
+    float en = 3.14159265f / m;
+    float2 acs = float2(cos(an), sin(an));
+    float2 ecs = float2(cos(en), sin(en));
+    float pl = length(p);
+    if (pl < 1e-6f) {
+        return float3(-r * acs.y / max(ecs.y, 1e-5f), 0.0f, 1.0f);
+    }
+    float theta = atan2(p.x, p.y);
+    float twoAn = 2.0f * an;
+    float kSec = floor(theta / twoAn);
+    float bn = theta - twoAn * kSec - an;
+    float sy = (bn < 0.0f) ? -1.0f : 1.0f;
+    float2 q = pl * float2(cos(bn), abs(sin(bn))) - r * acs;
+    q += ecs * clamp(-dot(q, ecs), 0.0f, r * acs.y / max(ecs.y, 1e-5f));
+    float ql = length(q);
+    float qsx = (q.x < 0.0f) ? -1.0f : 1.0f;
+    float2 nloc = (ql > 1e-6f) ? (qsx * q / ql) : float2(1.0f, 0.0f);
+    nloc.y *= sy;
+    float rotA = (2.0f * kSec + 1.0f) * an;
+    float cr = cos(rotA), sr = sin(rotA);
+    float2 gRot = float2(nloc.x * sr + nloc.y * cr, nloc.x * cr - nloc.y * sr);
+    return float3(ql * qsx, gRot);
+}
+
+float3 sdg_bezier(float2 p, float2 A, float2 B, float2 C) {
+    float2 a = B - A;
+    float2 b = A - 2.0f * B + C;
+    float2 c = 2.0f * a;
+    float2 d = A - p;
+    float bb = dot(b, b);
+    float ref2 = max(max(dot(a, a), dot(C - A, C - A)), 1e-12f);
+    float2 qos;
+    float tStar = 0.0f;
+    if (bb <= 1e-7f * ref2) {
+        float2 ac = C - A;
+        tStar = saturate(dot(p - A, ac) / max(dot(ac, ac), 1e-12f));
+        qos = A + ac * tStar - p;
+    } else {
+        float kk = 1.0f / bb;
+        float kx = kk * dot(a, b);
+        float ky = kk * (2.0f * dot(a, a) + dot(d, b)) / 3.0f;
+        float kz = kk * dot(d, a);
+        float pp = ky - kx * kx;
+        float qq = kx * (2.0f * kx * kx - 3.0f * ky) + kz;
+        float hh = qq * qq + 4.0f * pp * pp * pp;
+        if (hh >= 0.0f) {
+            float sh = sqrt(hh);
+            float2 xx = (float2(sh, -sh) - qq) * 0.5f;
+            tStar = saturate(fg_cbrt(xx.x) + fg_cbrt(xx.y) - kx);
+            qos = d + (c + b * tStar) * tStar;
+        } else {
+            float z = sqrt(max(-pp, 1e-12f));
+            float v = acos(clamp(qq / (2.0f * pp * z), -1.0f, 1.0f)) / 3.0f;
+            float mm = cos(v);
+            float nn = 1.73205081f * sin(v);
+            float3 tt = saturate(float3(mm + mm, -nn - mm, nn - mm) * z - kx);
+            float2 q1 = d + (c + b * tt.x) * tt.x;
+            float2 q2 = d + (c + b * tt.y) * tt.y;
+            float2 q3 = d + (c + b * tt.z) * tt.z;
+            float d1 = dot(q1, q1), d2 = dot(q2, q2), d3 = dot(q3, q3);
+            if (d1 <= d2 && d1 <= d3) { qos = q1; tStar = tt.x; }
+            else if (d2 <= d3) { qos = q2; tStar = tt.y; }
+            else { qos = q3; tStar = tt.z; }
+        }
+    }
+    float dist = length(qos);
+    float2 tanV = c + 2.0f * b * tStar;
+    float tLen = max(length(tanV), 1e-6f);
+    float2 g = (dist > 1e-5f) ? (-qos / dist) : float2(-tanV.y / tLen, tanV.x / tLen);
+    return float3(dist, g);
+}
+
+float4 sdf_analytic_shapes(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float minD = min(dims.x, dims.y);
+    float2 p = (uv * dims - 0.5f * dims) / (0.5f * minD);
+    float pxSize = 2.0f / minD;
+
+    float3 res;
+    if (shapeType < 0.5f) {
+        float3 s1 = sdg_star(p, max(p0, 0.1f), max(p1, 3.0f), max(p2, 2.0f));
+        float3 s2 = sdg_capsule(p, float2(-0.5f, -0.25f), float2(0.5f, 0.25f), max(p3, 0.08f));
+        res = (mode < 0.5f) ? sdg_smin_cubic(s1, s2, max(smoothK, 0.0f)) : sdg_smin_quad(s1, s2, max(smoothK, 0.0f));
+    } else if (shapeType < 1.5f) {
+        float2 A = float2(-0.65f, -0.35f);
+        float2 B = float2(sin(time) * 0.45f, 0.55f);
+        float2 C = float2(0.65f, -0.35f);
+        res = sdg_bezier(p, A, B, C);
+        res.x -= max(p0, 0.05f);
+    } else if (shapeType < 2.5f) {
+        res = sdg_oriented_box(p, float2(-0.55f, -0.2f), float2(0.55f, 0.2f), max(p0, 0.25f));
+    } else {
+        res = sdg_arc(p, clamp(p1, 0.2f, 3.0f), max(p0, 0.45f), max(p2, 0.08f));
+    }
+
+    float d = res.x;
+    float2 g = res.yz;
+    float gLen = length(g);
+    g = (gLen > 1e-6f) ? (g / gLen) : float2(0.0f, 1.0f);
+
+    float bw = max(bevelW * pxSize, 1e-4f);
+    float u = saturate(-d / bw);
+    float hp = 30.0f * u * u * (1.0f - u) * (1.0f - u);
+    float3 N = normalize(float3(g * hp * 1.2f, 1.0f));
+    float3 L = normalize(float3(0.55f, -0.55f, 0.85f));
+    float ndl = saturate(dot(N, L));
+    float3 H = normalize(L + float3(0.0f, 0.0f, 1.0f));
+    float spec = pow(saturate(dot(N, H)), 32.0f);
+
+    float fillA = smoothstep(pxSize, -pxSize, d);
+    float nw = max(neonW * pxSize, pxSize);
+    float neonRing = smoothstep(pxSize, -pxSize, abs(d) - nw * 0.5f);
+    float neonHalo = exp(-abs(d) / max(nw * 3.0f, 0.01f)) * 0.65f;
+
+    float3 baseCol = float3(col1R, col1G, col1B) * (0.28f + 0.72f * ndl) + spec * 0.55f;
+    float3 neonCol = float3(col2R, col2G, col2B) * (neonRing * 1.4f + neonHalo);
+    float3 outRgb = fg_fin3(baseCol * fillA + neonCol);
+    float outA = saturate(max(fillA, max(neonRing, neonHalo * 0.7f)));
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@sdf_bevel_neon:
+Texture2D srcTex : register(t0);
+Texture2D sdfTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float bevelW;
+    float bevelSlope;
+    float profile;
+    float neonW;
+    float neonOff;
+    float neonInt;
+    float lAzim;
+    float lElev;
+    float cR;
+    float cG;
+    float cB;
+    float lR;
+    float lG;
+    float lB;
+    float specPow;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float3 sbn_fin3(float3 v) {
+    float x = ((asuint(v.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.x;
+    float y = ((asuint(v.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.y;
+    float z = ((asuint(v.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.z;
+    return clamp(float3(x, y, z), 0.0f, 65000.0f);
+}
+
+float4 sdf_bevel_neon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 src = srcTex.Load(int3(ip, 0));
+    float4 sd4 = sdfTex.Load(int3(ip, 0));
+    float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+    float d  = ((asuint(sd4.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : sd4.x;
+    float2 g = float2(
+        ((asuint(sd4.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : sd4.y,
+        ((asuint(sd4.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : sd4.z
+    );
+    float gLen = length(g);
+    g = (gLen > 1e-5f) ? (g / gLen) : float2(0.0f, 0.0f);
+
+    float bw = max(bevelW, 0.5f);
+    float u = saturate(-d / bw);
+    float hp = 0.0f;
+    if (profile < 0.5f) {
+        // Chamfer
+        hp = (u > 0.0f && u < 1.0f) ? 1.0f : 0.0f;
+    } else if (profile < 1.5f) {
+        // Circular Round
+        float hu = sqrt(max(1.0f - (1.0f - u) * (1.0f - u), 1e-6f));
+        hp = (1.0f - u) / max(hu, 0.02f);
+    } else {
+        // Smooth C2 Ogee
+        hp = 30.0f * u * u * (1.0f - u) * (1.0f - u);
+    }
+    float3 N = normalize(float3(g * (bevelSlope * hp), 1.0f));
+    float ce = cos(lElev);
+    float3 L = normalize(float3(cos(lAzim) * ce, -sin(lAzim) * ce, max(sin(lElev), 0.1f)));
+    float3 H = normalize(L + float3(0.0f, 0.0f, 1.0f));
+
+    float ndl = saturate(dot(N, L));
+    float sp  = pow(saturate(dot(N, H)), clamp(specPow, 4.0f, 256.0f));
+    float3 baseStraight = (oa > 1e-5f) ? max(src.rgb / oa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 lit = baseStraight * (0.35f + 0.75f * ndl) + float3(lR, lG, lB) * (sp * 0.7f * saturate(bevelSlope));
+
+    // Zero-artifact analytical multi-ring neon outline
+    float aa = 0.85f;
+    float halfW = max(neonW * 0.5f, 0.0f);
+    float ringDist = abs(d - neonOff) - halfW;
+    float ringA = (neonW > 0.05f) ? smoothstep(aa, -aa, ringDist) : 0.0f;
+    float halo = (neonW > 0.05f && neonInt > 1e-4f) ? (exp(-max(ringDist, 0.0f) / max(neonW * 2.4f, 2.0f)) * 0.45f) : 0.0f;
+    float3 neonRgb = float3(cR, cG, cB) * (neonInt * (ringA + halo));
+
+    float3 outRgb = sbn_fin3(lit * oa + neonRgb * (1.0f - oa * 0.35f));
+    float outA = saturate(max(oa, max(ringA, halo * 0.75f)));
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@conformal_mobius_droste:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float mode;
+    float r1;
+    float r2;
+    float branches;
+    float twists;
+    float zoom;
+    float rotRad;
+    float shiftX;
+    float shiftY;
+    float time;
+};
+
+float2 cmul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float2 cdiv(float2 a, float2 b) {
+    float d = max(dot(b, b), 1e-8f);
+    return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d;
+}
+
+float4 conformal_mobius_droste(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float aspect = dims.x / dims.y;
+    float zm = max(zoom, 0.05f);
+    float2 z = (uv - 0.5f) * float2(aspect, 1.0f) * (2.0f / zm);
+    float cr = cos(rotRad), sr = sin(rotRad);
+    z = float2(z.x * cr - z.y * sr, z.x * sr + z.y * cr);
+    float2 dz_dx = float2(cr, sr) * (2.0f * aspect / (zm * dims.x));
+    float2 dz_dy = float2(-sr, cr) * (2.0f / (zm * dims.y));
+
+    float2 wMap;
+    float2 fPrime;
+    if (mode < 0.5f) {
+        // Droste Spiral Conformal Map with analytic SampleGrad AA (zero atan2 branch seam!)
+        float rr1 = clamp(r1, 0.05f, 0.95f);
+        float rr2 = max(r2, rr1 + 0.08f);
+        float L = log(rr2 / rr1);
+        float p1 = max(floor(branches + 0.5f), 1.0f);
+        float p2 = twists;
+        float2 alpha = float2(p1, -p2 * L / 6.2831853f);
+        float r2z = max(dot(z, z), 1e-8f);
+        float2 logZ = float2(0.5f * log(r2z), atan2(z.y, z.x));
+        float2 ww = cmul(alpha, logZ) + float2(time * L * 0.25f, 0.0f);
+        float u = ww.x - L * floor(ww.x / L);
+        float rad = rr1 * exp(u);
+        wMap = rad * float2(cos(ww.y), sin(ww.y));
+        fPrime = cmul(wMap, cdiv(alpha, (r2z > 1e-8f) ? z : float2(1e-4f, 0.0f)));
+    } else {
+        // Unit Disk Mobius Automorphism f(z) = e^(i*time) * (z - a) / (1 - conj(a)*z)
+        float2 a = float2(shiftX, shiftY);
+        float aLen = length(a);
+        if (aLen > 0.92f) a *= (0.92f / aLen);
+        float2 rotT = float2(cos(time), sin(time));
+        float2 num = z - a;
+        float2 den = float2(1.0f, 0.0f) - cmul(float2(a.x, -a.y), z);
+        wMap = cmul(rotT, cdiv(num, den));
+        float2 den2 = cmul(den, den);
+        fPrime = cmul(rotT, cdiv(float2(1.0f - dot(a, a), 0.0f), den2));
+    }
+
+    float2 dstUv = wMap * float2(0.5f / aspect, 0.5f) + 0.5f;
+    float2 ddxUv = cmul(fPrime, dz_dx) * float2(0.5f / aspect, 0.5f);
+    float2 ddyUv = cmul(fPrime, dz_dy) * float2(0.5f / aspect, 0.5f);
+    float ddxLen = length(ddxUv); if (ddxLen > 0.5f) ddxUv *= (0.5f / ddxLen);
+    float ddyLen = length(ddyUv); if (ddyLen > 0.5f) ddyUv *= (0.5f / ddyLen);
+
+    float4 col = srcTex.SampleGrad(smp, dstUv, ddxUv, ddyUv);
+    float aOut = ((asuint(col.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(col.a);
+    float3 rgb = float3(
+        ((asuint(col.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.r, 0.0f, 65000.0f),
+        ((asuint(col.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.g, 0.0f, 65000.0f),
+        ((asuint(col.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.b, 0.0f, 65000.0f)
+    );
+    return float4(rgb, aOut);
+}
+]]
+--[[pixelshader@conformal_poincare_tile:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float pN;
+    float qN;
+    float zoom;
+    float rotRad;
+    float panX;
+    float panY;
+    float edgeW;
+    float parityTint;
+    float pad0;
+    float pad1;
+};
+
+float4 conformal_poincare_tile(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float aspect = dims.x / dims.y;
+    float zm = max(zoom, 0.1f);
+    float2 z = (uv - 0.5f) * float2(aspect, 1.0f) * (2.0f / zm);
+    float cr = cos(rotRad), sr = sin(rotRad);
+    z = float2(z.x * cr - z.y * sr, z.x * sr + z.y * cr);
+
+    float r = length(z);
+    float diskMask = smoothstep(0.998f, 0.985f, r);
+    if (r >= 0.998f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    // Optional hyperbolic pan automorphism inside unit disk
+    float2 pan = float2(panX, panY);
+    float pLen = length(pan);
+    if (pLen > 0.85f) pan *= (0.85f / pLen);
+    if (pLen > 1e-5f) {
+        float2 num = z - pan;
+        float2 den = float2(1.0f - pan.x * z.x - pan.y * z.y, pan.y * z.x - pan.x * z.y);
+        float d2 = max(dot(den, den), 1e-8f);
+        z = float2(num.x * den.x + num.y * den.y, num.y * den.x - num.x * den.y) / d2;
+    }
+
+    float p = clamp(floor(pN + 0.5f), 3.0f, 12.0f);
+    float q = clamp(floor(qN + 0.5f), 3.0f, 12.0f);
+    // Guarantee hyperbolic condition 1/p + 1/q < 1/2
+    if (1.0f / p + 1.0f / q >= 0.495f) q = ceil(2.0f * p / max(p - 2.0f, 1.0f)) + 1.0f;
+
+    float cp = sin(3.14159265f / p);
+    float cq = cos(3.14159265f / q);
+    float disc = sqrt(max(cq * cq - cp * cp, 1e-5f));
+    float c = cq / disc;
+    float R = cp / disc;
+    float R2 = R * R;
+
+    float wedge = 3.14159265f / p;
+    float twoWedge = 2.0f * wedge;
+    float jac = 1.0f;
+    float parity = 0.0f;
+
+    [loop]
+    for (int iter = 0; iter < 24; ++iter) {
+        float ang = atan2(z.y, z.x);
+        float sec = floor((ang + wedge) / twoWedge);
+        float aRel = ang - sec * twoWedge;
+        float rl = length(z);
+        z = rl * float2(cos(aRel), abs(sin(aRel)));
+        if (aRel < 0.0f) parity = 1.0f - parity;
+
+        float2 dz = z - float2(c, 0.0f);
+        float d2 = dot(dz, dz);
+        if (d2 < R2) {
+            float k = R2 / max(d2, 1e-8f);
+            z = float2(c, 0.0f) + dz * k;
+            jac *= k;
+            parity = 1.0f - parity;
+        } else {
+            break;
+        }
+    }
+
+    float pxSz = 2.0f / (zm * dims.y);
+    float aa = pxSz * clamp(jac, 1.0f, 64.0f);
+    float2 tileUv = saturate(z * 1.15f + 0.5f);
+    float2 grad = float2(aa * 0.5f, aa * 0.5f);
+    float4 col = srcTex.SampleGrad(smp, tileUv, float2(grad.x, 0.0f), float2(0.0f, grad.y));
+    float oa = ((asuint(col.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(col.a);
+    float3 rgb = float3(
+        ((asuint(col.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.r, 0.0f, 65000.0f),
+        ((asuint(col.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.g, 0.0f, 65000.0f),
+        ((asuint(col.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(col.b, 0.0f, 65000.0f)
+    );
+    rgb *= (1.0f - parity * clamp(parityTint, 0.0f, 0.5f));
+    float dArc = abs(length(z - float2(c, 0.0f)) - R);
+    float edgeMask = (edgeW > 1e-4f) ? smoothstep(edgeW + aa, max(edgeW - aa, 0.0f), dArc) : 0.0f;
+    rgb = lerp(rgb, float3(0.95f, 0.98f, 1.0f) * oa, edgeMask * 0.55f);
+    return float4(rgb * diskMask, oa * diskMask);
+}
+]]
+@FrontierVFX
+--information:Aul2Box Frontier VFX, Post-Process & Cinema HLSL 5.0 Shader Library
+--hidemenu
+--require:2003500
+--[[pixelshader@bloom_karis_down:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float texelX;
+    float texelY;
+    float useKaris;
+    float thresh;
+    float softKnee;
+    float clampMax;
+    float pad0;
+    float pad1;
+};
+
+float3 bkd_fin3(float3 v, float cap) {
+    float x = ((asuint(v.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.x;
+    float y = ((asuint(v.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.y;
+    float z = ((asuint(v.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : v.z;
+    return clamp(max(float3(x, y, z), 0.0f), 0.0f, cap);
+}
+
+float3 bkd_thresh(float3 c, float th, float kn) {
+    float br = max(c.r, max(c.g, c.b));
+    float knee = max(th * kn, 1e-4f);
+    float soft = clamp(br - th + knee, 0.0f, 2.0f * knee);
+    soft = (soft * soft) / (4.0f * knee + 1e-5f);
+    return c * (max(soft, br - th) / max(br, 1e-5f));
+}
+
+float4 bloom_karis_down(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 t = float2(texelX, texelY);
+    float cap = max(clampMax, 1.0f);
+    float3 a = bkd_fin3(srcTex.Sample(smp, uv + float2(-2.0f*t.x,  2.0f*t.y)).rgb, cap);
+    float3 b = bkd_fin3(srcTex.Sample(smp, uv + float2( 0.0f,      2.0f*t.y)).rgb, cap);
+    float3 c = bkd_fin3(srcTex.Sample(smp, uv + float2( 2.0f*t.x,  2.0f*t.y)).rgb, cap);
+    float3 d = bkd_fin3(srcTex.Sample(smp, uv + float2(-2.0f*t.x,  0.0f    )).rgb, cap);
+    float3 e = bkd_fin3(srcTex.Sample(smp, uv                               ).rgb, cap);
+    float3 f = bkd_fin3(srcTex.Sample(smp, uv + float2( 2.0f*t.x,  0.0f    )).rgb, cap);
+    float3 g = bkd_fin3(srcTex.Sample(smp, uv + float2(-2.0f*t.x, -2.0f*t.y)).rgb, cap);
+    float3 h = bkd_fin3(srcTex.Sample(smp, uv + float2( 0.0f,     -2.0f*t.y)).rgb, cap);
+    float3 i = bkd_fin3(srcTex.Sample(smp, uv + float2( 2.0f*t.x, -2.0f*t.y)).rgb, cap);
+    float3 j = bkd_fin3(srcTex.Sample(smp, uv + float2(-t.x,       t.y     )).rgb, cap);
+    float3 k = bkd_fin3(srcTex.Sample(smp, uv + float2( t.x,       t.y     )).rgb, cap);
+    float3 l = bkd_fin3(srcTex.Sample(smp, uv + float2(-t.x,      -t.y     )).rgb, cap);
+    float3 m = bkd_fin3(srcTex.Sample(smp, uv + float2( t.x,      -t.y     )).rgb, cap);
+
+    if (useKaris > 0.5f) {
+        a = bkd_thresh(a, thresh, softKnee); b = bkd_thresh(b, thresh, softKnee); c = bkd_thresh(c, thresh, softKnee);
+        d = bkd_thresh(d, thresh, softKnee); e = bkd_thresh(e, thresh, softKnee); f = bkd_thresh(f, thresh, softKnee);
+        g = bkd_thresh(g, thresh, softKnee); h = bkd_thresh(h, thresh, softKnee); i = bkd_thresh(i, thresh, softKnee);
+        j = bkd_thresh(j, thresh, softKnee); k = bkd_thresh(k, thresh, softKnee); l = bkd_thresh(l, thresh, softKnee);
+        m = bkd_thresh(m, thresh, softKnee);
+
+        float3 g0 = (j + k + l + m) * 0.25f;
+        float3 g1 = (a + b + d + e) * 0.25f;
+        float3 g2 = (b + c + e + f) * 0.25f;
+        float3 g3 = (d + e + g + h) * 0.25f;
+        float3 g4 = (e + f + h + i) * 0.25f;
+        float3 lumaW = float3(0.2126f, 0.7152f, 0.0722f);
+        float w0 = 0.500f / (1.0f + dot(g0, lumaW));
+        float w1 = 0.125f / (1.0f + dot(g1, lumaW));
+        float w2 = 0.125f / (1.0f + dot(g2, lumaW));
+        float w3 = 0.125f / (1.0f + dot(g3, lumaW));
+        float w4 = 0.125f / (1.0f + dot(g4, lumaW));
+        float invW = 1.0f / max(w0 + w1 + w2 + w3 + w4, 1e-5f);
+        float3 res = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) * invW;
+        return float4(bkd_fin3(res, cap), 1.0f);
+    }
+    float3 lin = e * 0.125f + (a + c + g + i) * 0.03125f + (b + d + f + h) * 0.0625f + (j + k + l + m) * 0.125f;
+    return float4(bkd_fin3(lin, cap), 1.0f);
+}
+]]
+--[[pixelshader@bloom_tent_up:
+Texture2D lowMip  : register(t0);
+Texture2D highTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float texelX;
+    float texelY;
+    float weight;
+    float isFinal;
+    float origGain;
+    float tintR;
+    float tintG;
+    float tintB;
+};
+
+float4 bloom_tent_up(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 r = float2(texelX, texelY);
+    float3 up = lowMip.Sample(smp, uv + float2(-r.x,  r.y)).rgb
+              + lowMip.Sample(smp, uv + float2( 0.0f, r.y)).rgb * 2.0f
+              + lowMip.Sample(smp, uv + float2( r.x,  r.y)).rgb
+              + lowMip.Sample(smp, uv + float2(-r.x,  0.0f)).rgb * 2.0f
+              + lowMip.Sample(smp, uv                      ).rgb * 4.0f
+              + lowMip.Sample(smp, uv + float2( r.x,  0.0f)).rgb * 2.0f
+              + lowMip.Sample(smp, uv + float2(-r.x, -r.y)).rgb
+              + lowMip.Sample(smp, uv + float2( 0.0f,-r.y)).rgb * 2.0f
+              + lowMip.Sample(smp, uv + float2( r.x, -r.y)).rgb;
+    float3 bloom = max(up * 0.0625f, 0.0f) * max(weight, 0.0f);
+    float4 hi = highTex.Sample(smp, uv);
+    float oa = ((asuint(hi.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(hi.a);
+    float3 hiRgb = max(hi.rgb, 0.0f);
+    float3 outRgb;
+    float outA;
+    if (isFinal > 0.5f) {
+        float3 tinted = bloom * float3(tintR, tintG, tintB);
+        outRgb = hiRgb * origGain + tinted;
+        float blLum = dot(tinted, float3(0.2126f, 0.7152f, 0.0722f));
+        outA = saturate(oa + saturate(blLum));
+    } else {
+        outRgb = hiRgb + bloom;
+        outA = 1.0f;
+    }
+    outRgb = float3(
+        ((asuint(outRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.x, 0.0f, 65000.0f),
+        ((asuint(outRgb.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.y, 0.0f, 65000.0f),
+        ((asuint(outRgb.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.z, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@cas_sharpen:
+Texture2D srcTex : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float sharpness;
+    float hdrMode;
+};
+
+float3 cas_load(int2 p, int2 lim) {
+    p = clamp(p, int2(0, 0), lim);
+    float4 c = srcTex.Load(int3(p, 0));
+    float a = ((asuint(c.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(c.a);
+    float3 straight = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    straight = float3(
+        ((asuint(straight.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : straight.x,
+        ((asuint(straight.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : straight.y,
+        ((asuint(straight.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : straight.z
+    );
+    return (hdrMode > 0.5f) ? (straight / (1.0f + straight)) : saturate(straight);
+}
+
+float4 cas_sharpen(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    int2 lim = max(int2((int)w - 1, (int)h - 1), int2(0, 0));
+    float4 orig = srcTex.Load(int3(clamp(ip, int2(0, 0), lim), 0));
+    float oa = ((asuint(orig.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(orig.a);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 a = cas_load(ip + int2(-1, -1), lim);
+    float3 b = cas_load(ip + int2( 0, -1), lim);
+    float3 c = cas_load(ip + int2( 1, -1), lim);
+    float3 d = cas_load(ip + int2(-1,  0), lim);
+    float3 e = cas_load(ip,                lim);
+    float3 f = cas_load(ip + int2( 1,  0), lim);
+    float3 g = cas_load(ip + int2(-1,  1), lim);
+    float3 hh= cas_load(ip + int2( 0,  1), lim);
+    float3 ii= cas_load(ip + int2( 1,  1), lim);
+
+    float3 mn = min(min(min(d, e), min(f, b)), hh);
+    mn += min(mn, min(min(a, c), min(g, ii)));
+    float3 mx = max(max(max(d, e), max(f, b)), hh);
+    mx += max(mx, max(max(a, c), max(g, ii)));
+
+    float3 amp = sqrt(saturate(min(mn, 2.0f - mx) / max(mx, 1e-5f)));
+    float peak = -1.0f / lerp(8.0f, 5.0f, saturate(sharpness));
+    float3 ww = amp * peak;
+    float3 outC = saturate(((b + d + f + hh) * ww + e) / (1.0f + 4.0f * ww));
+    if (hdrMode > 0.5f) {
+        outC = clamp(outC, 0.0f, 0.9998f);
+        outC = outC / max(1.0f - outC, 2e-4f);
+    }
+    return float4(clamp(outC, 0.0f, 65000.0f) * oa, oa);
+}
+]]
+--[[pixelshader@film_halation:
+Texture2D origTex : register(t0);
+Texture2D mip1Tex : register(t1);
+Texture2D mip2Tex : register(t2);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float intensity;
+    float tailMix;
+    float wR;
+    float wG;
+    float wB;
+    float srgbIO;
+};
+
+float3 fh_s2l(float3 c) { return (c <= 0.04045f) ? (c / 12.92f) : pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f); }
+float3 fh_l2s(float3 c) { c = max(c, 0.0f); return (c <= 0.0031308f) ? (c * 12.92f) : (1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f); }
+
+float4 film_halation(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 src = origTex.Sample(smp, uv);
+    float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+    float3 base = (oa > 1e-5f) ? max(src.rgb / oa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 lin = (srgbIO > 0.5f) ? fh_s2l(base) : base;
+
+    float3 m1 = max(mip1Tex.Sample(smp, uv).rgb, 0.0f);
+    float3 m2 = max(mip2Tex.Sample(smp, uv).rgb, 0.0f);
+    if (srgbIO > 0.5f) { m1 = fh_s2l(m1); m2 = fh_s2l(m2); }
+
+    float3 wInner = float3(max(wR, 0.0f), max(wG, 0.0f), max(wB, 0.0f));
+    float3 wOuter = float3(max(wR, 0.0f), max(wG * 0.35f, 0.0f), 0.0f);
+    float3 hal = (m1 * wInner + m2 * wOuter * max(tailMix, 0.0f)) * max(intensity, 0.0f);
+
+    float3 outLin = lin + hal;
+    float3 outC = (srgbIO > 0.5f) ? fh_l2s(outLin) : outLin;
+    outC = float3(
+        ((asuint(outC.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outC.x, 0.0f, 65000.0f),
+        ((asuint(outC.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outC.y, 0.0f, 65000.0f),
+        ((asuint(outC.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outC.z, 0.0f, 65000.0f)
+    );
+    float halLum = dot(hal, float3(0.2126f, 0.7152f, 0.0722f));
+    float outA = saturate(oa + saturate(halLum * 0.65f));
+    return float4(outC * oa + ((srgbIO > 0.5f) ? fh_l2s(hal) : hal) * (1.0f - oa), outA);
+}
+]]
+--[[pixelshader@bokeh_catseye:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float radius;
+    float catseye;
+    float barrelRatio;
+    float hiBoost;
+    float locaShift;
+    float frameIdx;
+};
+
+float bc_ign(float2 px, float fr) {
+    float f = floor(fr - 64.0f * floor(fr / 64.0f));
+    float2 p = px + 5.588238f * f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float4 bokeh_catseye(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float2 invD = 1.0f / dims;
+    float aspect = dims.x / dims.y;
+    float rad = clamp(radius, 0.5f, 96.0f);
+    float2 fieldV = (uv - 0.5f) * float2(aspect, 1.0f);
+    float bRat = clamp(barrelRatio, 0.5f, 2.0f);
+    float catR2 = rad * bRat;
+    float2 catOff = fieldV * (clamp(catseye, 0.0f, 2.0f) * rad);
+    float maxOff = rad + catR2 - 0.25f * rad;
+    float offL = length(catOff);
+    if (offL > maxOff && offL > 1e-5f) catOff *= (maxOff / offL);
+
+    float ang0 = bc_ign(pos.xy, frameIdx) * 6.2831853f;
+    static const int TAPS = 32;
+    float3 accR = 0.0f;
+    float  accA = 0.0f;
+    float  wSum = 0.0f;
+    float  loca = clamp(locaShift, -0.35f, 0.35f);
+
+    [loop]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = ((float)i + 0.5f) / (float)TAPS;
+        float rr = sqrt(fi) * rad;
+        float th = (float)i * 2.39996323f + ang0;
+        float2 offPx = float2(cos(th), sin(th)) * rr;
+        float catMask = (catseye > 1e-4f) ? (1.0f - smoothstep(catR2 - 0.75f, catR2 + 0.75f, length(offPx - catOff))) : 1.0f;
+        if (catMask > 1e-4f) {
+            float4 sG = srcTex.SampleLevel(smp, uv + offPx * invD, 0.0f);
+            float4 sR = (abs(loca) > 1e-4f) ? srcTex.SampleLevel(smp, uv + offPx * (1.0f + loca) * invD, 0.0f) : sG;
+            float4 sB = (abs(loca) > 1e-4f) ? srcTex.SampleLevel(smp, uv + offPx * (1.0f - loca) * invD, 0.0f) : sG;
+            float3 rgb = max(float3(sR.r, sG.g, sB.b), 0.0f);
+            float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+            float wt = catMask * (1.0f + max(hiBoost, 0.0f) * max(lum - 0.65f, 0.0f) * 3.0f);
+            accR += rgb * wt;
+            accA += saturate(sG.a) * wt;
+            wSum += wt;
+        }
+    }
+    float invW = 1.0f / max(wSum, 1e-5f);
+    float3 outRgb = accR * invW;
+    float outA = saturate(accA * invW);
+    outRgb = float3(
+        ((asuint(outRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.x, 0.0f, 65000.0f),
+        ((asuint(outRgb.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.y, 0.0f, 65000.0f),
+        ((asuint(outRgb.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.z, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@dither_stbn:
+Texture2D srcTex : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float bits;
+    float strength;
+    float frameIdx;
+    float mode;
+    float pad0;
+    float pad1;
+};
+
+float ds_ign(float2 px, float fr) {
+    float f = floor(fr - 64.0f * floor(fr / 64.0f));
+    float2 p = px + 5.588238f * f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float ds_tri(float u) {
+    float o = u * 2.0f - 1.0f;
+    float s = (o >= 0.0f) ? 1.0f : -1.0f;
+    return s * (1.0f - sqrt(max(1.0f - abs(o), 0.0f)));
+}
+
+float4 dither_stbn(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 c = srcTex.Load(int3(ip, 0));
+    float oa = ((asuint(c.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(c.a);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 straight = max(c.rgb / oa, 0.0f);
+
+    float u0 = ds_ign(pos.xy, frameIdx);
+    float3 d;
+    if (mode < 0.5f) {
+        // Temporal IGN + Roberts R2 triangular-PDF dither
+        float u1 = frac(u0 + 0.75487767f);
+        float u2 = frac(u0 + 0.56984029f);
+        d = float3(ds_tri(u0), ds_tri(u1), ds_tri(u2));
+    } else {
+        float tri = ds_tri(u0);
+        d = float3(tri, tri, tri);
+    }
+    float levels = max(exp2(clamp(bits, 2.0f, 12.0f)) - 1.0f, 1.0f);
+    float3 q = floor(saturate(straight) * levels + 0.5f + d * clamp(strength, 0.0f, 2.0f)) / levels;
+    return float4(saturate(q) * oa, oa);
+}
+]]
+--[[pixelshader@laplacian_reduce:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float stepX;
+    float stepY;
+    float pad0;
+    float pad1;
+};
+
+float4 laplacian_reduce(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dir = float2(stepX, stepY);
+    // Exact 3-bilinear-tap Burt-Adelson [1,4,6,4,1]/16 separable kernel
+    float4 c = srcTex.Sample(smp, uv) * 0.375f
+             + srcTex.Sample(smp, uv - dir * 1.2f) * 0.3125f
+             + srcTex.Sample(smp, uv + dir * 1.2f) * 0.3125f;
+    return float4(
+        ((asuint(c.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(c.r, -65000.0f, 65000.0f),
+        ((asuint(c.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(c.g, -65000.0f, 65000.0f),
+        ((asuint(c.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(c.b, -65000.0f, 65000.0f),
+        ((asuint(c.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(c.a)
+    );
+}
+]]
+--[[pixelshader@laplacian_expand_blend:
+Texture2D gaCur  : register(t0);
+Texture2D gbCur  : register(t1);
+Texture2D gaLow  : register(t2);
+Texture2D gbLow  : register(t3);
+Texture2D accLow : register(t4);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float split;
+    float feather;
+    float dirX;
+    float dirY;
+    float maskMode;
+    float isBase;
+};
+
+float4 laplacian_expand_blend(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 a0 = gaCur.Sample(smp, uv);
+    float4 b0 = gbCur.Sample(smp, uv);
+    float m;
+    if (maskMode < 0.5f) {
+        // Directional split mask
+        float proj = dot(uv - 0.5f, float2(dirX, dirY)) + 0.5f;
+        float fw = max(feather, 0.002f);
+        m = smoothstep(split - fw, split + fw, proj);
+    } else if (maskMode < 1.5f) {
+        // Radial mask
+        float rad = length((uv - 0.5f) * float2(w / max(h, 1.0f), 1.0f)) / 0.9f;
+        float fw = max(feather, 0.002f);
+        m = smoothstep(split - fw, split + fw, rad);
+    } else {
+        // Alpha mask from A
+        m = saturate(a0.a * split * 2.0f);
+    }
+
+    float4 outC;
+    if (isBase > 0.5f) {
+        outC = lerp(a0, b0, m);
+    } else {
+        float4 aL = gaLow.Sample(smp, uv);
+        float4 bL = gbLow.Sample(smp, uv);
+        float4 lapA = a0 - aL;
+        float4 lapB = b0 - bL;
+        float4 prev = accLow.Sample(smp, uv);
+        outC = prev + lerp(lapA, lapB, m);
+    }
+    return float4(
+        ((asuint(outC.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.r, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.g, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.b, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(outC.a)
+    );
+}
+]]
+--[[pixelshader@saber_plasma_sdf:
+Texture2D srcTex : register(t0);
+Texture2D sdfTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float time;
+    float coreW;
+    float glowSpread;
+    float intensity;
+    float flickerAmp;
+    float noiseScale;
+    float noiseAmp;
+    float compMode;
+    float cR;
+    float cG;
+    float cB;
+    float gR;
+    float gG;
+    float gB;
+};
+
+float sp_hash(float2 p) {
+    return frac(sin(dot(p, float2(127.1f, 311.7f))) * 43758.5453f);
+}
+
+float sp_noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0f - 2.0f * f);
+    float a = sp_hash(i);
+    float b = sp_hash(i + float2(1.0f, 0.0f));
+    float c = sp_hash(i + float2(0.0f, 1.0f));
+    float d = sp_hash(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float sp_fbm(float2 p) {
+    float v = 0.0f, a = 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        v += a * sp_noise(p);
+        p = float2(p.x * 1.62f - p.y * 1.24f, p.x * 1.24f + p.y * 1.62f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float4 saber_plasma_sdf(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 src = srcTex.Load(int3(ip, 0));
+    float4 sd4 = sdfTex.Load(int3(ip, 0));
+    float dRaw = ((asuint(sd4.x) & 0x7F800000u) == 0x7F800000u) ? 999.0f : sd4.x;
+
+    float2 p = pos.xy * max(noiseScale, 0.002f);
+    float n1 = sp_fbm(p + float2(time * 2.4f, -time * 1.9f));
+    float n2 = sp_fbm(p * 2.2f - float2(time * 3.8f, time * 2.7f));
+    float arcWarp = (n1 - 0.5f) * noiseAmp + (n2 - 0.5f) * (noiseAmp * 0.45f);
+    float d = abs(dRaw + arcWarp);
+
+    float flick = 1.0f + clamp(flickerAmp, 0.0f, 1.0f) * (sp_noise(float2(time * 18.0f, n1 * 4.0f)) * 2.0f - 1.0f);
+    float cw = max(coreW, 0.5f);
+    float gs = max(glowSpread, 1.0f);
+
+    float core = exp(-(d * d) / max(cw * cw * 0.65f, 0.25f));
+    float midGlow = exp(-d / max(gs * 0.35f, 1.0f));
+    float farGlow = 1.0f / (1.0f + (d / gs) * (d / gs) * 3.5f);
+
+    // Blackbody-inspired hot white-cyan core transitioning into outer plasma halo
+    float3 plasma = (float3(cR, cG, cB) * (core * 2.2f)
+                   + float3(gR, gG, gB) * (midGlow * 1.15f + farGlow * 0.55f * (0.65f + 0.7f * n2))) * (max(intensity, 0.0f) * flick);
+    float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+    float3 outRgb = (compMode < 0.5f) ? (max(src.rgb, 0.0f) + plasma) : plasma;
+    float pLum = dot(plasma, float3(0.2126f, 0.7152f, 0.0722f));
+    float outA = (compMode < 0.5f) ? saturate(max(oa, saturate(pLum))) : saturate(pLum);
+
+    outRgb = float3(
+        ((asuint(outRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.x, 0.0f, 65000.0f),
+        ((asuint(outRgb.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.y, 0.0f, 65000.0f),
+        ((asuint(outRgb.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.z, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@shadow_area_cone:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float angleRad;
+    float lengthPx;
+    float softness;
+    float opacity;
+    float falloff;
+    float shadowOnly;
+    float sR;
+    float sG;
+    float sB;
+    float frameIdx;
+};
+
+float sac_ign(float2 px, float fr) {
+    float f = floor(fr - 64.0f * floor(fr / 64.0f));
+    float2 p = px + 5.588238f * f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float4 shadow_area_cone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float2 invD = 1.0f / dims;
+    float4 src = srcTex.Sample(smp, uv);
+    float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+
+    float2 dir = float2(-cos(angleRad), -sin(angleRad));
+    float2 perp = float2(-dir.y, dir.x);
+    float lenP = clamp(lengthPx, 1.0f, 600.0f);
+    float soft = clamp(softness, 0.01f, 2.0f);
+    float j0 = sac_ign(pos.xy, frameIdx);
+
+    static const int STEPS = 28;
+    float shAcc = 0.0f;
+    float wSum = 0.0f;
+    [loop]
+    for (int i = 0; i < STEPS; ++i) {
+        float t = ((float)i + j0) / (float)STEPS;
+        float dist = t * lenP;
+        float coneHalf = dist * soft * 0.45f;
+        // 3-tap stratified cross-cone probe simulating finite-aperture area light penumbra
+        float lateral = (frac(j0 * 7.13f + (float)i * 0.75487767f) * 2.0f - 1.0f) * coneHalf;
+        float2 p0 = uv + (dir * dist + perp * lateral) * invD;
+        float2 p1 = uv + (dir * dist + perp * (lateral + coneHalf * 0.6f)) * invD;
+        float2 p2 = uv + (dir * dist + perp * (lateral - coneHalf * 0.6f)) * invD;
+        float aSample = (saturate(srcTex.SampleLevel(smp, p0, 0.0f).a)
+                       + saturate(srcTex.SampleLevel(smp, p1, 0.0f).a) * 0.7f
+                       + saturate(srcTex.SampleLevel(smp, p2, 0.0f).a) * 0.7f) * (1.0f / 2.4f);
+        float att = pow(max(1.0f - t, 0.0f), max(falloff, 0.1f));
+        shAcc += aSample * att;
+        wSum += att;
+    }
+    float shMask = saturate((shAcc / max(wSum, 1e-5f)) * 2.2f) * saturate(opacity);
+    float3 shCol = float3(sR, sG, sB) * shMask;
+    if (shadowOnly > 0.5f) {
+        return float4(shCol, shMask);
+    }
+    float3 outRgb = max(src.rgb, 0.0f) + shCol * (1.0f - oa);
+    float outA = saturate(oa + shMask * (1.0f - oa));
+    return float4(clamp(outRgb, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@sapphire_glint:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float thresh;
+    float intensity;
+    float rayLen;
+    float rays;
+    float angleRad;
+    float chroma;
+    float tR;
+    float tG;
+    float tB;
+    float pad0;
+};
+
+float3 sg_extract(float3 c, float th) {
+    c = max(c, 0.0f);
+    float lum = max(c.r, max(c.g, c.b));
+    float ex = max(lum - th, 0.0f);
+    return c * (ex / max(lum, 1e-5f));
+}
+
+float4 sapphire_glint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float2 invD = 1.0f / dims;
+    float4 src = srcTex.Sample(smp, uv);
+    float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+
+    int nRays = (int)clamp(floor(rays + 0.5f), 2.0f, 12.0f);
+    float rLen = clamp(rayLen, 2.0f, 320.0f);
+    float ch = clamp(chroma, 0.0f, 2.0f);
+    float3 glint = 0.0f;
+
+    [loop]
+    for (int r = 0; r < nRays; ++r) {
+        float ang = angleRad + ((float)r * 3.14159265f) / (float)nRays;
+        float2 dir = float2(cos(ang), sin(ang)) * invD;
+        for (int s = 1; s <= 12; ++s) {
+            float t = (float)s / 12.0f;
+            float dist = t * t * rLen;
+            float decay = exp(-t * 2.6f) * (1.0f - t * 0.65f);
+            float3 sp = sg_extract(srcTex.SampleLevel(smp, uv + dir * dist, 0.0f).rgb, thresh)
+                      + sg_extract(srcTex.SampleLevel(smp, uv - dir * dist, 0.0f).rgb, thresh);
+            // Diffraction spectral fringe along ray distance
+            float phase = t * 6.2831853f * ch;
+            float3 specTint = lerp(float3(1.0f, 1.0f, 1.0f),
+                float3(0.55f + 0.45f * cos(phase), 0.55f + 0.45f * cos(phase - 2.094f), 0.55f + 0.45f * cos(phase - 4.188f)),
+                saturate(ch));
+            glint += sp * (decay * specTint);
+        }
+    }
+    glint *= (max(intensity, 0.0f) / (float)nRays * 0.24f) * float3(tR, tG, tB);
+    float3 outRgb = max(src.rgb, 0.0f) + glint;
+    float gLum = dot(glint, float3(0.2126f, 0.7152f, 0.0722f));
+    float outA = saturate(oa + saturate(gLum));
+    outRgb = float3(
+        ((asuint(outRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.x, 0.0f, 65000.0f),
+        ((asuint(outRgb.y) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.y, 0.0f, 65000.0f),
+        ((asuint(outRgb.z) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(outRgb.z, 0.0f, 65000.0f)
+    );
+    return float4(outRgb, outA);
+}
+]]
+--[[pixelshader@inertial_shake_blur:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float dx;
+    float dy;
+    float rotRad;
+    float zoom;
+    float velX;
+    float velY;
+    float velRot;
+    float shutter;
+    float wrapMode;
+    float frameIdx;
+};
+
+float isb_ign(float2 px, float fr) {
+    float f = floor(fr - 64.0f * floor(fr / 64.0f));
+    float2 p = px + 5.588238f * f;
+    return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
+}
+
+float2 isb_wrap(float2 u, float wm) {
+    if (wm < 0.5f) return saturate(u); // clamp
+    if (wm < 1.5f) {
+        // Mirror / reflect wrap (eliminates black borders cleanly!)
+        float2 p = u - 2.0f * floor(u * 0.5f);
+        return (p > 1.0f) ? (2.0f - p) : p;
+    }
+    return frac(u); // tile
+}
+
+float4 inertial_shake_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float2 invD = 1.0f / dims;
+    float zm = max(zoom, 0.1f);
+    float sh = clamp(shutter, 0.0f, 2.0f);
+    float jit = isb_ign(pos.xy, frameIdx) - 0.5f;
+
+    float vMag = abs(velX) + abs(velY) + abs(velRot) * dims.y * 0.5f;
+    int taps = (sh > 0.01f && vMag > 0.25f) ? 10 : 1;
+    float4 acc = 0.0f;
+
+    [loop]
+    for (int i = 0; i < taps; ++i) {
+        float t = (taps > 1) ? (((float)i + 0.5f + jit) / (float)taps - 0.5f) * sh : 0.0f;
+        float curRot = rotRad + velRot * t;
+        float cr = cos(curRot), sr = sin(curRot);
+        float2 pPx = (uv - 0.5f) * dims / zm;
+        float2 rPx = float2(pPx.x * cr - pPx.y * sr, pPx.x * sr + pPx.y * cr);
+        float2 sUv = (rPx + float2(dx + velX * t, dy + velY * t)) * invD + 0.5f;
+        sUv = isb_wrap(sUv, wrapMode);
+        acc += srcTex.SampleLevel(smp, sUv, 0.0f);
+    }
+    float4 outC = acc / (float)taps;
+    return float4(
+        ((asuint(outC.r) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.r, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.g) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.g, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.b) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(max(outC.b, 0.0f), 0.0f, 65000.0f),
+        ((asuint(outC.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(outC.a)
+    );
+}
+]]
+--[[pixelshader@ntsc_vhs_yiq:
+Texture2D srcTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float w;
+    float h;
+    float time;
+    float chromaBlur;
+    float crosstalk;
+    float headSwitch;
+    float trackNoise;
+    float scanlines;
+};
+
+float vhs_hash(float2 p) {
+    return frac(sin(dot(p, float2(12.9898f, 78.233f))) * 43758.5453f);
+}
+
+float3 rgb_to_yiq(float3 c) {
+    return float3(
+        dot(c, float3(0.299f,  0.587f,  0.114f)),
+        dot(c, float3(0.5959f, -0.2746f, -0.3213f)),
+        dot(c, float3(0.2115f, -0.5227f,  0.3112f))
+    );
+}
+
+float3 yiq_to_rgb(float3 yiq) {
+    return float3(
+        yiq.x + 0.956f * yiq.y + 0.619f * yiq.z,
+        yiq.x - 0.272f * yiq.y - 0.647f * yiq.z,
+        yiq.x - 1.106f * yiq.y + 1.703f * yiq.z
+    );
+}
+
+float4 ntsc_vhs_yiq(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(w, h), 1.0f);
+    float invW = 1.0f / dims.x;
+    float lineY = floor(uv.y * dims.y);
+    float tQuant = floor(time * 29.97f);
+
+    // Head-switching distortion near bottom of VHS frame + horizontal sync jitter
+    float hsZone = smoothstep(0.91f, 0.99f, uv.y);
+    float hsShift = hsZone * headSwitch * 0.035f * (vhs_hash(float2(lineY, tQuant)) * 2.0f - 0.6f);
+    float lineJit = (vhs_hash(float2(lineY * 0.5f, tQuant + 17.0f)) - 0.5f) * headSwitch * 0.0028f;
+    float2 baseUv = float2(saturate(uv.x + hsShift + lineJit), uv.y);
+
+    float4 center = srcTex.Sample(smp, baseUv);
+    float oa = ((asuint(center.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(center.a);
+    float3 cRgb = (oa > 1e-5f) ? max(center.rgb / oa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 yiqC = rgb_to_yiq(cRgb);
+
+    // Band-limited horizontal YIQ chroma low-pass filter (I: ~1.3 MHz, Q: ~0.4 MHz)
+    float cb = clamp(chromaBlur, 0.0f, 24.0f);
+    float accI = 0.0f, accQ = 0.0f, wSum = 0.0f;
+    for (int k = -4; k <= 4; ++k) {
+        float fk = (float)k;
+        float wt = exp(-0.18f * fk * fk);
+        float2 sUv = float2(saturate(baseUv.x + fk * cb * 0.35f * invW), baseUv.y);
+        float4 s = srcTex.SampleLevel(smp, sUv, 0.0f);
+        float sa = saturate(s.a);
+        float3 sy = rgb_to_yiq((sa > 1e-5f) ? max(s.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f));
+        accI += sy.y * wt;
+        accQ += sy.z * wt;
+        wSum += wt;
+    }
+    float subCarrier = sin(pos.x * 1.5707963f + lineY * 3.14159265f + tQuant * 1.1f);
+    float Y = yiqC.x + crosstalk * 0.08f * subCarrier * (accI / max(wSum, 1e-5f));
+    float I = (accI / max(wSum, 1e-5f)) + crosstalk * 0.05f * subCarrier * (yiqC.x - 0.5f);
+    float Q = accQ / max(wSum, 1e-5f);
+
+    // Tracking static noise bursts & soft CRT scanline darkening
+    float trackBand = smoothstep(0.04f, 0.0f, abs(frac(uv.y - time * 0.17f) - 0.5f));
+    float snow = (vhs_hash(float2(pos.x * 0.35f, lineY + tQuant * 3.0f)) > (0.985f - trackNoise * 0.06f * (0.25f + trackBand))) ? (trackNoise * 0.75f) : 0.0f;
+    float grain = (vhs_hash(float2(pos.x, lineY + tQuant)) - 0.5f) * trackNoise * 0.14f;
+    Y = saturate(Y + snow + grain);
+
+    float3 outRgb = saturate(yiq_to_rgb(float3(Y, I, Q)));
+    float scan = 1.0f - clamp(scanlines, 0.0f, 1.0f) * (0.5f - 0.5f * cos(uv.y * dims.y * 3.14159265f));
+    outRgb *= scan;
+    return float4(outRgb * oa, oa);
+}
+]]

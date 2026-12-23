@@ -1,0 +1,253 @@
+#include "common_colorio.hpp"
+#include "command_queue.hpp"
+#include "gpu_engine.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+
+namespace scio {
+
+namespace {
+
+float arg_f(SCRIPT_MODULE_PARAM* p, int idx, float def) noexcept {
+    if (!p || !p->get_param_num || !p->get_param_double || idx >= p->get_param_num()) return def;
+    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
+        PARAM_TYPE t = p->get_param_type(idx);
+        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
+    }
+    return safe_finite_f(p->get_param_double(idx), def);
+}
+
+int arg_i(SCRIPT_MODULE_PARAM* p, int idx, int def) noexcept {
+    if (!p || !p->get_param_num || !p->get_param_int || idx >= p->get_param_num()) return def;
+    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
+        PARAM_TYPE t = p->get_param_type(idx);
+        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
+    }
+    return p->get_param_int(idx);
+}
+
+bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
+    if (!p || !p->get_param_num || idx >= p->get_param_num()) return def;
+    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
+        PARAM_TYPE t = p->get_param_type(idx);
+        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
+        if (t == PARAM_TYPE::BOOLEAN && p->get_param_boolean) return p->get_param_boolean(idx);
+    }
+    if (p->get_param_int) return p->get_param_int(idx) != 0;
+    return def;
+}
+
+void push_enqueued(SCRIPT_MODULE_PARAM* p, const ColorGpuCommand& cmd) {
+    if (!g_cmd_queue) {
+        if (p && p->set_error) p->set_error("ColorIO: plugin not initialized");
+        return;
+    }
+    int32_t tok = g_cmd_queue->enqueue(cmd);
+    if (p && p->push_result_int) {
+        p->push_result_int(tok);
+    }
+}
+
+void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    ColorGpuCommand cmd{};
+    cmd.op                 = ColorOp::AcesLogGrade;
+    cmd.aces.idt_mode      = clamp_i(arg_i(p, 0,  0), 0, 9);
+    cmd.aces.odt_mode      = clamp_i(arg_i(p, 1,  2), 0, 6);
+    cmd.aces.exposure_ev   = clamp_f(arg_f(p, 2,  0.0f), -12.0f, 12.0f);
+    cmd.aces.temperature   = clamp_f(arg_f(p, 3,  0.0f),  -1.0f,  1.0f);
+    cmd.aces.tint          = clamp_f(arg_f(p, 4,  0.0f),  -1.0f,  1.0f);
+    cmd.aces.contrast      = clamp_f(arg_f(p, 5,  1.0f),   0.05f, 4.0f);
+    cmd.aces.shadow_bal    = clamp_f(arg_f(p, 6,  0.0f),  -4.0f,  4.0f);
+    cmd.aces.midtone_bal   = clamp_f(arg_f(p, 7,  0.0f),  -4.0f,  4.0f);
+    cmd.aces.highlight_bal = clamp_f(arg_f(p, 8,  0.0f),  -4.0f,  4.0f);
+    cmd.aces.saturation    = clamp_f(arg_f(p, 9,  1.0f),   0.0f,  4.0f);
+
+    cmd.aces.lift_r        = clamp_f(arg_f(p, 10, 0.0f), -1.0f, 1.0f);
+    cmd.aces.lift_g        = clamp_f(arg_f(p, 11, 0.0f), -1.0f, 1.0f);
+    cmd.aces.lift_b        = clamp_f(arg_f(p, 12, 0.0f), -1.0f, 1.0f);
+    cmd.aces.lift_master   = clamp_f(arg_f(p, 13, 0.0f), -1.0f, 1.0f);
+
+    cmd.aces.gamma_r       = clamp_f(arg_f(p, 14, 1.0f), 0.1f, 5.0f);
+    cmd.aces.gamma_g       = clamp_f(arg_f(p, 15, 1.0f), 0.1f, 5.0f);
+    cmd.aces.gamma_b       = clamp_f(arg_f(p, 16, 1.0f), 0.1f, 5.0f);
+    cmd.aces.gamma_master  = clamp_f(arg_f(p, 17, 1.0f), 0.1f, 5.0f);
+
+    cmd.aces.gain_r        = clamp_f(arg_f(p, 18, 1.0f), 0.0f, 8.0f);
+    cmd.aces.gain_g        = clamp_f(arg_f(p, 19, 1.0f), 0.0f, 8.0f);
+    cmd.aces.gain_b        = clamp_f(arg_f(p, 20, 1.0f), 0.0f, 8.0f);
+    cmd.aces.gain_master   = clamp_f(arg_f(p, 21, 1.0f), 0.0f, 8.0f);
+
+    for (int i = 0; i < 6; ++i) {
+        cmd.aces.hvh[i] = clamp_f(arg_f(p, 22 + i, 0.0f), -180.0f, 180.0f);
+        cmd.aces.hvs[i] = clamp_f(arg_f(p, 28 + i, 0.0f),   -1.0f,   2.0f);
+    }
+    cmd.aces.sat_shadow    = clamp_f(arg_f(p, 34, 0.0f), -1.0f, 2.0f);
+    cmd.aces.sat_highlight = clamp_f(arg_f(p, 35, 0.0f), -1.0f, 2.0f);
+    cmd.aces.mix           = clamp_f(arg_f(p, 36, 1.0f),  0.0f, 1.0f);
+
+    push_enqueued(p, cmd);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_prepare_scopes(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    ColorGpuCommand cmd{};
+    cmd.op                      = ColorOp::GpuScopes;
+    cmd.scopes.use_oklab_vector = arg_b(p, 0, false);
+    cmd.scopes.is_linear_in     = arg_b(p, 1, false);
+    cmd.scopes.hdr_ceiling      = clamp_f(arg_f(p, 2, 1.25f), 1.0f, 16.0f);
+    cmd.scopes.stride           = clamp_i(arg_i(p, 3, 1), 1, 8);
+    cmd.scopes.display_mode     = clamp_i(arg_i(p, 4, -1), -1, 4);
+
+    push_enqueued(p, cmd);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p || !p->push_result_table_int) return;
+
+    const DWORD ver = g_host_ver.load(std::memory_order_relaxed);
+    const int pool_kb = g_gpu_engine ? static_cast<int>(g_gpu_engine->pool_used_bytes() / 1024ULL) : 0;
+    const auto bus = aul2box_bus::probe_capabilities();
+
+    static LPCSTR kKeys[] = {
+        "api_version",
+        "host_version",
+        "shader_count",
+        "idt_count",
+        "odt_count",
+        "pool_kb",
+        "has_hidemenu",
+        "has_exr_rle",
+        "has_hdr_rgbe",
+        "has_pfm",
+        "has_opt_bus",
+        "has_shared_depth",
+        "has_shared_flow",
+        "zero_copy_hdr"
+    };
+    int vals[] = {
+        static_cast<int>(kApiVersion),
+        static_cast<int>(ver),
+        static_cast<int>(ColorGpuEngine::kShaderCount),
+        10,
+        7,
+        pool_kb,
+        (ver >= kVerHideMenu) ? 1 : 0,
+        1,
+        1,
+        1,
+        bus.has_opt_memory_bus ? 1 : 0,
+        (bus.has_3d_depth || bus.has_ai_depth) ? 1 : 0,
+        bus.has_comp_flow ? 1 : 0,
+        1
+    };
+    p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    SCIO_MOD_CATCH(p)
+}
+
+// 4. clear_cache() -> bool (empties VRAM pool & arms ClearState()+Flush())
+void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (g_cmd_queue) g_cmd_queue->clear();
+    if (g_gpu_engine) g_gpu_engine->request_purge();
+    if (p && p->push_result_boolean) p->push_result_boolean(true);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_get_last_scope_stats(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p || !p->push_result_table_double) return;
+    ScopeSnapshot s = g_gpu_engine ? g_gpu_engine->latest_scopes() : ScopeSnapshot{};
+
+    int wf_nz = 0, pr_nz = 0, pg_nz = 0, pb_nz = 0, vec_nz = 0, cie_nz = 0;
+    for (uint32_t v : s.waveform)    if (v > 0u) ++wf_nz;
+    for (uint32_t v : s.parade_r)    if (v > 0u) ++pr_nz;
+    for (uint32_t v : s.parade_g)    if (v > 0u) ++pg_nz;
+    for (uint32_t v : s.parade_b)    if (v > 0u) ++pb_nz;
+    for (uint32_t v : s.vectorscope) if (v > 0u) ++vec_nz;
+    for (uint32_t v : s.cie1931)     if (v > 0u) ++cie_nz;
+
+    static LPCSTR kKeys[] = {
+        "valid",
+        "total_pixels",
+        "hdr_over100_pixels",
+        "clip_zero_pixels",
+        "non_finite_pixels",
+        "max_luma",
+        "max_r",
+        "max_g",
+        "max_b",
+        "mean_luma",
+        "waveform_nonzero",
+        "parade_r_nonzero",
+        "parade_g_nonzero",
+        "parade_b_nonzero",
+        "vector_nonzero",
+        "cie_nonzero"
+    };
+    double vals[] = {
+        s.valid ? 1.0 : 0.0,
+        static_cast<double>(s.total_pixels),
+        static_cast<double>(s.hdr_over100_pixels),
+        static_cast<double>(s.clip_zero_pixels),
+        static_cast<double>(s.non_finite_pixels),
+        static_cast<double>(s.max_luma),
+        static_cast<double>(s.max_r),
+        static_cast<double>(s.max_g),
+        static_cast<double>(s.max_b),
+        s.mean_luma,
+        static_cast<double>(wf_nz),
+        static_cast<double>(pr_nz),
+        static_cast<double>(pg_nz),
+        static_cast<double>(pb_nz),
+        static_cast<double>(vec_nz),
+        static_cast<double>(cie_nz)
+    };
+    p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_get_project_prefs(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    if (!p || !p->push_result_table_int) return;
+    ProjectColorPrefs pr = get_project_prefs();
+    static LPCSTR kKeys[] = {
+        "default_idt",
+        "default_odt",
+        "scope_mode",
+        "scope_vector_oklab",
+        "exr_compression",
+        "exr_half_float"
+    };
+    int vals[] = {
+        pr.default_idt,
+        pr.default_odt,
+        pr.scope_mode,
+        pr.scope_vector_oklab ? 1 : 0,
+        pr.exr_compression,
+        pr.exr_half_float ? 1 : 0
+    };
+    p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    SCIO_MOD_CATCH(p)
+}
+
+SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
+    { L"prepare_aces_grade",   &mod_prepare_aces_grade },
+    { L"prepare_scopes",       &mod_prepare_scopes },
+    { L"get_capabilities",     &mod_get_capabilities },
+    { L"clear_cache",          &mod_clear_cache },
+    { L"get_last_scope_stats", &mod_get_last_scope_stats },
+    { L"get_project_prefs",    &mod_get_project_prefs },
+    { nullptr,                 nullptr }
+};
+
+}
+
+SCRIPT_MODULE_TABLE g_scio_mod_table = {
+    L"ColorIO ACES 2.0 / Log Grading, GPU Video Scopes & Native HDR I/O Module v1.0.0",
+    g_scio_mod_functions
+};
+
+}

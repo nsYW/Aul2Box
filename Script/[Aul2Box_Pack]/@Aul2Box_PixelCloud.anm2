@@ -1,0 +1,1407 @@
+@色取得
+--information:Aul2Box 画面取色・Oklabパレット抽出・クロスレイヤ色バス連携(GetColor)
+--label:Aul2Box\取色点群
+--require:2003500
+--select@gc_role:動作=1,送信のみ=0,送信と表示=1,受信再着色=2
+--track@gc_ch:バス番号,1,16,1,1
+--track@gc_pts_n:取色点数,1,8,4,1
+--track@gc_pal_k:抽出色数,2,8,5,1
+--value@gc_pts:取色座標,{-160,-80,160,-80,-160,80,160,80,0,-120,0,120,-220,0,220,0}
+--select@gc_recolor:着色方式=2,平均色=0,最近傍置換=1,階調マップ=2,二色調=3
+--track@gc_mix:適用率,0,100,85,0.5
+--track@gc_lpow:輝度曲線,0.25,4.0,1.0,0.02
+--track@gc_swh:帯の高さ,16,160,44,2
+
+--[[pixelshader@ps_pc_recolor_bus:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float p0r, p0g, p0b, p1r;
+    float p1g, p1b, p2r, p2g;
+    float p2b, p3r, p3g, p3b;
+    float p4r, p4g, p4b, p5r;
+    float p5g, p5b, p6r, p6g;
+    float p6b, p7r, p7g, p7b;
+    float avgR, avgG, avgB, recMode;
+    float mixAmt, lumPow, palCount, pad0;
+};
+
+float san_r(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 get_pal(int idx) {
+    if (idx <= 0) return float3(p0r, p0g, p0b);
+    if (idx == 1) return float3(p1r, p1g, p1b);
+    if (idx == 2) return float3(p2r, p2g, p2b);
+    if (idx == 3) return float3(p3r, p3g, p3b);
+    if (idx == 4) return float3(p4r, p4g, p4b);
+    if (idx == 5) return float3(p5r, p5g, p5b);
+    if (idx == 6) return float3(p6r, p6g, p6b);
+    return float3(p7r, p7g, p7b);
+}
+
+float4 ps_pc_recolor_bus(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = san_r(c.a, 0.0f, 1.0f);
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = max(c.rgb / a, 0.0f);
+    float lum = pow(max(saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f))), 1e-5f), max(lumPow, 0.1f));
+    int cnt = clamp((int)floor(palCount + 0.5f), 1, 8);
+    float3 mapped = rgb;
+
+    if (recMode < 0.5f) {
+        mapped = float3(avgR, avgG, avgB) * (0.25f + 1.15f * lum);
+    } else if (recMode < 1.5f) {
+        float bestD = 1e9f;
+        float3 bestC = get_pal(0);
+        [loop]
+        for (int i = 0; i < cnt; ++i) {
+            float3 pc = get_pal(i);
+            float3 d = rgb - pc;
+            float d2 = dot(d, d);
+            if (d2 < bestD) { bestD = d2; bestC = pc; }
+        }
+        mapped = bestC;
+    } else if (recMode < 2.5f) {
+        float t = saturate(lum) * (float)max(cnt - 1, 1);
+        int i0 = clamp((int)floor(t), 0, cnt - 1);
+        int i1 = min(i0 + 1, cnt - 1);
+        mapped = lerp(get_pal(i0), get_pal(i1), frac(t));
+    } else {
+        mapped = lerp(get_pal(cnt - 1), get_pal(0), saturate(lum));
+    }
+
+    float3 outRgb = lerp(rgb, mapped, saturate(mixAmt));
+    outRgb = float3(san_r(outRgb.x, 0.0f, 65000.0f), san_r(outRgb.y, 0.0f, 65000.0f), san_r(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local tbl_sort   = table.sort
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    local old = package.path
+    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old then
+        package.path = old .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+        if ok and raw_type(mod) == "table" then return mod end
+    end
+    if obj and raw_type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and raw_type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function rgb_to_hex(r, g, b)
+    return math_floor(sat01(r) * 255.0 + 0.5) * 65536
+         + math_floor(sat01(g) * 255.0 + 0.5) * 256
+         + math_floor(sat01(b) * 255.0 + 0.5)
+end
+
+local function get_rgba_ptr(buf_name)
+    if raw_type(obj.getpixeldata) ~= "function" then return nil, nil, 0, 0 end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" or pw <= 0 or ph <= 0 then
+        return nil, nil, 0, 0
+    end
+    local ptr = nil
+    if ffi then
+        local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
+        if ok_c and p ~= nil then ptr = p end
+    end
+    return data, ptr, pw, ph
+end
+
+local function sample_pixel_rgba(ptr, pw, ph, px, py)
+    local ix = math_max(0, math_min(pw - 1, math_floor(px)))
+    local iy = math_max(0, math_min(ph - 1, math_floor(py)))
+    if ptr ~= nil then
+        local o = (iy * pw + ix) * 4
+        return ptr[o] / 255.0, ptr[o + 1] / 255.0, ptr[o + 2] / 255.0, ptr[o + 3] / 255.0
+    end
+    if raw_type(obj.getpixel) == "function" then
+        local ok, r, g, b, a = pcall(obj.getpixel, ix, iy, "rgb")
+        if ok and raw_type(r) == "number" and raw_type(g) == "number" and raw_type(b) == "number" then
+            local af = raw_type(a) == "number" and (a > 1.0 and (a / 255.0) or a) or 1.0
+            return sat01(r / 255.0), sat01(g / 255.0), sat01(b / 255.0), sat01(af)
+        end
+    end
+    local u = ix / math_max(pw - 1, 1)
+    local v = iy / math_max(ph - 1, 1)
+    return 0.25 + 0.65 * u, 0.35 + 0.55 * v, 0.75 - 0.4 * u, 1.0
+end
+
+local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, z, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, z, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y1, z, pr, pg, pb, a }
+    verts[vn + 3] = { x2, y2, z, pr, pg, pb, a }
+    verts[vn + 4] = { x3, y3, z, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function sort_desc_weight(a, b) return a.weight > b.weight end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local frame  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local nat    = B and B.core() or nil
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.colors = _G._AUL2_BUS.colors or {}
+
+local role    = math_floor(safe_clamp(gc_role, 0, 2, 1))
+local ch      = math_floor(safe_clamp(gc_ch, 1, 16, 1))
+local n_pts   = math_floor(safe_clamp(gc_pts_n, 1, 8, 4))
+local pal_k   = math_floor(safe_clamp(gc_pal_k, 2, 8, 5))
+local rec_m   = math_floor(safe_clamp(gc_recolor, 0, 3, 2))
+local rec_mix = safe_clamp(gc_mix, 0.0, 100.0, 85.0) * 0.01
+local lum_pow = safe_clamp(gc_lpow, 0.25, 4.0, 1.0)
+local sw_h    = math_floor(safe_clamp(gc_swh, 16, 160, 44))
+local hw, hh  = w * 0.5, h * 0.5
+
+if role == 2 then
+    local bus = _G._AUL2_BUS.colors[ch]
+    if raw_type(bus) ~= "table" then return end
+    local pal = bus.palette
+    if raw_type(pal) ~= "table" or #pal == 0 then pal = bus.colors end
+    if raw_type(pal) ~= "table" or #pal == 0 then return end
+    local avg = bus.avg or pal[1]
+    local k_use = math_min(8, #pal)
+    local cbuf = {}
+    for i = 1, 8 do
+        local entry = pal[math_min(i, k_use)]
+        local base = (i - 1) * 3
+        cbuf[base + 1] = safe_clamp(entry and entry.r, 0.0, 1.0, 0.5)
+        cbuf[base + 2] = safe_clamp(entry and entry.g, 0.0, 1.0, 0.5)
+        cbuf[base + 3] = safe_clamp(entry and entry.b, 0.0, 1.0, 0.5)
+    end
+    cbuf[25] = safe_clamp(avg.r, 0.0, 1.0, 0.5)
+    cbuf[26] = safe_clamp(avg.g, 0.0, 1.0, 0.5)
+    cbuf[27] = safe_clamp(avg.b, 0.0, 1.0, 0.5)
+    cbuf[28] = rec_m
+    cbuf[29] = rec_mix
+    cbuf[30] = lum_pow
+    cbuf[31] = k_use
+    cbuf[32] = 0.0
+    if has_ps then
+        obj.pixelshader("ps_pc_recolor_bus", "object", "object", cbuf, "copy", "clamp")
+    end
+    return
+end
+
+if raw_type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "gc_pts", n_pts, "small", "color", 0x38bdf8)
+end
+
+local data, ptr, pw, ph = get_rgba_ptr("object")
+if pw <= 0 or ph <= 0 then pw, ph = w, h end
+
+local colors = {}
+local hex_list = {}
+for i = 1, n_pts do
+    local ax = (raw_type(gc_pts) == "table" and safe_clamp(tonumber(gc_pts[(i - 1) * 2 + 1]), -hw, hw, 0.0)) or 0.0
+    local ay = (raw_type(gc_pts) == "table" and safe_clamp(tonumber(gc_pts[(i - 1) * 2 + 2]), -hh, hh, 0.0)) or 0.0
+    local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, (ax + hw) * (pw / math_max(w, 1)), (ay + hh) * (ph / math_max(h, 1)))
+    local hx = rgb_to_hex(r, g, b)
+    colors[i] = { r = r, g = g, b = b, a = a, hex = hx, x = ax, y = ay }
+    hex_list[i] = hx
+end
+
+local ar, ag, ab, acnt = 0.0, 0.0, 0.0, 0.0
+for gy = 0, 15 do
+    local py = (gy + 0.5) * (ph / 16.0)
+    for gx = 0, 15 do
+        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, (gx + 0.5) * (pw / 16.0), py)
+        if a > 0.04 then ar = ar + r * a; ag = ag + g * a; ab = ab + b * a; acnt = acnt + a end
+    end
+end
+if acnt > 1e-4 then ar, ag, ab = ar / acnt, ag / acnt, ab / acnt
+else ar, ag, ab = colors[1].r, colors[1].g, colors[1].b end
+local avg_hex = rgb_to_hex(ar, ag, ab)
+local avg_lum = sat01(0.2126 * ar + 0.7152 * ag + 0.0722 * ab)
+
+local palette = {}
+local used_native_km = false
+if data and nat and raw_type(nat.kmeans_oklab) == "function" then
+    local ok_km, pal_rgb, counts = pcall(nat.kmeans_oklab, data, pw, ph, pal_k, 16, false)
+    if ok_km and raw_type(pal_rgb) == "table" and #pal_rgb >= 3 then
+        local k_got = math_min(pal_k, math_floor(#pal_rgb / 3))
+        local total_c = 0
+        for k = 1, k_got do total_c = total_c + ((raw_type(counts) == "table" and tonumber(counts[k])) or 1) end
+        total_c = math_max(total_c, 1)
+        for k = 1, k_got do
+            local pr = sat01((tonumber(pal_rgb[(k - 1) * 3 + 1]) or 0) / 255.0)
+            local pg = sat01((tonumber(pal_rgb[(k - 1) * 3 + 2]) or 0) / 255.0)
+            local pb = sat01((tonumber(pal_rgb[(k - 1) * 3 + 3]) or 0) / 255.0)
+            local wt = ((raw_type(counts) == "table" and tonumber(counts[k])) or 1) / total_c
+            palette[k] = { r = pr, g = pg, b = pb, hex = rgb_to_hex(pr, pg, pb), weight = wt }
+        end
+        tbl_sort(palette, sort_desc_weight)
+        used_native_km = true
+    end
+end
+
+if not used_native_km then
+    local pool, pn = {}, 0
+    for gy = 0, 11 do
+        local py = (gy + 0.5) * (ph / 12.0)
+        for gx = 0, 11 do
+            local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, (gx + 0.5) * (pw / 12.0), py)
+            if a > 0.05 then pn = pn + 1; pool[pn] = { r = r, g = g, b = b } end
+        end
+    end
+    if pn == 0 then
+        for k = 1, pal_k do
+            local c = colors[math_min(k, #colors)]
+            palette[k] = { r = c.r, g = c.g, b = c.b, hex = c.hex, weight = 1.0 / pal_k }
+        end
+    else
+        palette[1] = { r = pool[1].r, g = pool[1].g, b = pool[1].b, hex = rgb_to_hex(pool[1].r, pool[1].g, pool[1].b), weight = 1.0 / pal_k }
+        for k = 2, pal_k do
+            local best_i, best_d = 1, -1.0
+            for i = 1, pn do
+                local md = 1e9
+                for j = 1, k - 1 do
+                    local dr, dg, db = pool[i].r - palette[j].r, pool[i].g - palette[j].g, pool[i].b - palette[j].b
+                    local d2 = dr * dr + dg * dg + db * db
+                    if d2 < md then md = d2 end
+                end
+                if md > best_d then best_d = md; best_i = i end
+            end
+            local c = pool[best_i]
+            palette[k] = { r = c.r, g = c.g, b = c.b, hex = rgb_to_hex(c.r, c.g, c.b), weight = 1.0 / pal_k }
+        end
+    end
+end
+
+local pal_hex = {}
+for i = 1, #palette do pal_hex[i] = palette[i].hex end
+
+_G._AUL2_BUS.colors[ch] = {
+    colors = colors, avg = { r = ar, g = ag, b = ab, hex = avg_hex },
+    palette = palette, lum = avg_lum, hex = pal_hex, anchor_hex = hex_list,
+    frame = frame, layer = obj.layer or 0
+}
+
+if role == 1 then
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    obj.draw(0, 0, 0, 1.0, 1.0)
+    local verts, vn = {}, 0
+    local bar_y1 = hh - 8.0
+    local bar_y0 = bar_y1 - sw_h
+    local pad_x = 12.0
+    local total_w = math_max(32.0, w - pad_x * 2.0)
+    local sw_w = total_w / (#palette + 1)
+    vn = push_quad_col(verts, vn,
+        -hw + pad_x - 3.0, bar_y0 - 3.0, hw - pad_x + 3.0, bar_y0 - 3.0,
+         hw - pad_x + 3.0, bar_y1 + 3.0, -hw + pad_x - 3.0, bar_y1 + 3.0,
+        0.0, 0.06, 0.08, 0.12, 0.85)
+    local sx0 = -hw + pad_x
+    vn = push_quad_col(verts, vn,
+        sx0 + 2.0, bar_y0 + 2.0, sx0 + sw_w - 2.0, bar_y0 + 2.0,
+        sx0 + sw_w - 2.0, bar_y1 - 2.0, sx0 + 2.0, bar_y1 - 2.0,
+        0.0, ar, ag, ab, 1.0)
+    for k = 1, #palette do
+        local p = palette[k]
+        local x0 = -hw + pad_x + k * sw_w
+        vn = push_quad_col(verts, vn,
+            x0 + 2.0, bar_y0 + 2.0, x0 + sw_w - 2.0, bar_y0 + 2.0,
+            x0 + sw_w - 2.0, bar_y1 - 2.0, x0 + 2.0, bar_y1 - 2.0,
+            0.0, p.r, p.g, p.b, 1.0)
+    end
+    for i = 1, n_pts do
+        local c = colors[i]
+        vn = push_quad_col(verts, vn, c.x - 10, c.y - 10, c.x + 10, c.y - 10, c.x + 10, c.y + 10, c.x - 10, c.y + 10, 0.0, 0.96, 0.98, 1.0, 0.92)
+        vn = push_quad_col(verts, vn, c.x - 6, c.y - 6, c.x + 6, c.y - 6, c.x + 6, c.y + 6, c.x - 6, c.y + 6, 0.0, c.r, c.g, c.b, 1.0)
+    end
+    if vn >= 4 then obj.drawpoly(verts, 4) end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+end
+
+@点群変形
+--information:Aul2Box 点群最適輸送モーフィング (MorphDots / Sinkhorn・3D Hilbert)
+--label:Aul2Box\取色点群
+--require:2003500
+--track@md_prog:進行度,0,100,50,0.2
+--select@md_target:変形先=1,登録点群=0,球面=1,トーラス=2,螺旋銀河=3,グリッド=4,ハート=5
+--track@md_ch:登録番号,1,16,1,1
+--check@md_save:点群登録,0
+--select@md_solver:輸送解法=0,自動=0,最適輸送=1,空間曲線=2
+--track@md_count:ドット数,16,900,240,4
+--track@md_sz:点サイズ,1,36,6.5,0.2
+--select@md_shape:点形状=0,発光円=0,くっきり円=1,四角=2,ダイヤ=3
+--track@md_rad:目標半径,40,1200,260,2
+--track@md_zarch:Zアーチ,0,1000,180,2
+--track@md_noise:乱流幅,0,600,65,1
+--track@md_roty:Y回転,-360,360,25,0.5
+--track@md_pad:余白,0,800,180,8
+--track@md_seed:シード,1,9999,1024,1
+
+local raw_type   = _G.type
+local math_ceil  = math.ceil
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local tbl_sort   = table.sort
+local TWO_PI     = 2.0 * math_pi
+local DEG2RAD    = math_pi / 180.0
+local GOLDEN_ANG = 2.39996322972865332
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function smoothstep01(x)
+    local t = sat01(x)
+    return t * t * (3.0 - 2.0 * t)
+end
+
+local function oklab_lerp(r1, g1, b1, r2, g2, b2, u)
+    u = sat01(u)
+    if B and raw_type(B.oklab_lerp) == "function" then return B.oklab_lerp(r1, g1, b1, r2, g2, b2, u) end
+    return r1 + (r2 - r1) * u, g1 + (g2 - g1) * u, b1 + (b2 - b1) * u
+end
+
+local function hash01(i, salt, sd)
+    if B and raw_type(B.rand01) == "function" then return B.rand01(sd + salt * 7919, i, salt) end
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function quat_from_euler(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx) == "function" then return B.quat_from_euler_zyx(rx, ry, rz) end
+    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
+    local cx, sx = math_cos(hx), math_sin(hx)
+    local cy, sy = math_cos(hy), math_sin(hy)
+    local cz, sz = math_cos(hz), math_sin(hz)
+    return cx * cy * cz - sx * sy * sz, cx * sy * sz + sx * cy * cz,
+           cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz
+end
+
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function get_rgba_ptr(buf_name)
+    if raw_type(obj.getpixeldata) ~= "function" then return nil, nil, 0, 0 end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" or pw <= 0 or ph <= 0 then
+        return nil, nil, 0, 0
+    end
+    local ptr = nil
+    if ffi then
+        local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
+        if ok_c and p ~= nil then ptr = p end
+    end
+    return data, ptr, pw, ph
+end
+
+local function sample_pixel_rgba(ptr, pw, ph, px, py)
+    local ix = math_max(0, math_min(pw - 1, math_floor(px)))
+    local iy = math_max(0, math_min(ph - 1, math_floor(py)))
+    if ptr ~= nil then
+        local o = (iy * pw + ix) * 4
+        return ptr[o] / 255.0, ptr[o + 1] / 255.0, ptr[o + 2] / 255.0, ptr[o + 3] / 255.0
+    end
+    local u = ix / math_max(pw - 1, 1)
+    local v = iy / math_max(ph - 1, 1)
+    return 0.25 + 0.65 * u, 0.35 + 0.55 * v, 0.75 - 0.4 * u, 1.0
+end
+
+local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, z, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, z, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y1, z, pr, pg, pb, a }
+    verts[vn + 3] = { x2, y2, z, pr, pg, pb, a }
+    verts[vn + 4] = { x3, y3, z, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function sort_desc_z(a, b) return a.z > b.z end
+local function sort_asc_key(a, b) return a.k < b.k end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local nat = B and B.core() or nil
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.buffers = _G._AUL2_BUS.buffers or {}
+
+local prog   = smoothstep01(safe_clamp(md_prog, 0.0, 100.0, 50.0) * 0.01)
+local tgt_m  = math_floor(safe_clamp(md_target, 0, 5, 1))
+local ch     = math_floor(safe_clamp(md_ch, 1, 16, 1))
+local save_t = (safe_clamp(md_save, 0, 1, 0) >= 0.5)
+local solver = math_floor(safe_clamp(md_solver, 0, 2, 0))
+local max_n  = math_floor(safe_clamp(md_count, 16, 900, 240))
+local dot_sz = safe_clamp(md_sz, 1.0, 36.0, 6.5)
+local dshape = math_floor(safe_clamp(md_shape, 0, 3, 0))
+local t_rad  = safe_clamp(md_rad, 40.0, 1200.0, 260.0)
+local z_arch = safe_clamp(md_zarch, 0.0, 1000.0, 180.0)
+local n_amp  = safe_clamp(md_noise, 0.0, 600.0, 65.0)
+local rot_y  = safe_clamp(md_roty, -720.0, 720.0, 25.0) * DEG2RAD
+local pad_px = math_floor(safe_clamp(md_pad, 0, 800, 180))
+local sd     = math_floor(safe_clamp(md_seed, 1, 999999, 1024))
+
+local _, ptr, pw, ph = get_rgba_ptr("object")
+if pw <= 0 or ph <= 0 then pw, ph = w, h end
+
+local step = math_max(2, math_ceil(math_sqrt((w * h) / max_n)))
+local src_pts, sn = {}, 0
+local hw, hh = w * 0.5, h * 0.5
+
+for py = math_floor(step * 0.5), h - 1, step do
+    local sy = py * (ph / math_max(h, 1))
+    for px = math_floor(step * 0.5), w - 1, step do
+        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, px * (pw / math_max(w, 1)), sy)
+        if a > 0.08 and sn < max_n then
+            sn = sn + 1
+            src_pts[sn] = { x = px - hw, y = py - hh, z = 0.0, r = r, g = g, b = b, a = a }
+        end
+    end
+end
+
+if sn == 0 then
+    local g_side = math_max(4, math_min(16, math_floor(math_sqrt(max_n))))
+    for gy = 0, g_side - 1 do
+        for gx = 0, g_side - 1 do
+            sn = sn + 1
+            src_pts[sn] = {
+                x = ((gx + 0.5) / g_side - 0.5) * w * 0.7,
+                y = ((gy + 0.5) / g_side - 0.5) * h * 0.7,
+                z = 0.0, r = 0.35, g = 0.78, b = 0.98, a = 1.0
+            }
+        end
+    end
+end
+
+local bus_key = "morph_cloud_" .. tostring(ch)
+if save_t then _G._AUL2_BUS.buffers[bus_key] = src_pts end
+
+local tgt_pts = {}
+local saved = (tgt_m == 0) and _G._AUL2_BUS.buffers[bus_key] or nil
+if raw_type(saved) == "table" and #saved > 0 then
+    local m = #saved
+    for i = 1, sn do
+        local sp = saved[((i - 1) % m) + 1]
+        tgt_pts[i] = { x = sp.x, y = sp.y, z = sp.z, r = sp.r, g = sp.g, b = sp.b, a = sp.a }
+    end
+else
+    local g_cols = math_max(2, math_ceil(math_sqrt(sn)))
+    local g_rows = math_max(2, math_ceil(sn / g_cols))
+    for i = 1, sn do
+        local u = (i - 1) / math_max(sn - 1, 1)
+        local tx, ty, tz = 0.0, 0.0, 0.0
+        if tgt_m == 2 then
+            local a1, a2 = u * TWO_PI * 7.0, u * TWO_PI
+            local rr = t_rad * 0.78 + t_rad * 0.28 * math_cos(a1)
+            tx, ty, tz = rr * math_cos(a2), rr * math_sin(a2), t_rad * 0.28 * math_sin(a1)
+        elseif tgt_m == 3 then
+            local arm = (i % 3) * (TWO_PI / 3.0)
+            local rad = math_sqrt(u) * t_rad
+            local ang = arm + u * TWO_PI * 2.8
+            tx, ty, tz = math_cos(ang) * rad, math_sin(ang) * rad * 0.72, (hash01(i, 5, sd) - 0.5) * t_rad * 0.25 * (1.0 - u)
+        elseif tgt_m == 4 then
+            tx = (((i - 1) % g_cols + 0.5) / g_cols - 0.5) * t_rad * 2.0
+            ty = ((math_floor((i - 1) / g_cols) + 0.5) / g_rows - 0.5) * t_rad * 2.0
+        elseif tgt_m == 5 then
+            local th = u * TWO_PI
+            local fill = 0.35 + 0.65 * math_sqrt(hash01(i, 7, sd))
+            tx = 16.0 * (math_sin(th) ^ 3) * (t_rad / 17.0) * fill
+            ty = -(13.0 * math_cos(th) - 5.0 * math_cos(2.0 * th) - 2.0 * math_cos(3.0 * th) - math_cos(4.0 * th)) * (t_rad / 17.0) * fill
+            tz = (hash01(i, 8, sd) - 0.5) * t_rad * 0.3
+        else
+            local ny = 1.0 - (2.0 * (i - 1) + 1.0) / sn
+            local rr = math_sqrt(math_max(0.0, 1.0 - ny * ny))
+            local th = GOLDEN_ANG * (i - 1)
+            tx, ty, tz = rr * math_cos(th) * t_rad, ny * t_rad, rr * math_sin(th) * t_rad
+        end
+        tgt_pts[i] = { x = tx, y = ty, z = tz, r = src_pts[i].r, g = src_pts[i].g, b = src_pts[i].b, a = src_pts[i].a }
+    end
+end
+
+local mapped = {}
+local did_ot = false
+local use_sinkhorn = (solver == 1 or (solver == 0 and sn <= 200)) and sn <= 256
+if use_sinkhorn and nat and raw_type(nat.ot_sinkhorn) == "function" then
+    local pa, pb = {}, {}
+    for i = 1, sn do
+        pa[(i - 1) * 2 + 1], pa[(i - 1) * 2 + 2] = src_pts[i].x, src_pts[i].y
+        pb[(i - 1) * 2 + 1], pb[(i - 1) * 2 + 2] = tgt_pts[i].x, tgt_pts[i].y
+    end
+    local ok_s, P = pcall(nat.ot_sinkhorn, pa, pb, 0.04, 40)
+    if ok_s and raw_type(P) == "table" and #P >= sn * sn then
+        for i = 1, sn do
+            local ro = (i - 1) * sn
+            local ws, bx, by, bz, br, bg, bb, ba = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+            for j = 1, sn do
+                local pij = P[ro + j] or 0.0
+                if pij > 1e-12 then
+                    local tp = tgt_pts[j]
+                    ws = ws + pij
+                    bx = bx + pij * tp.x; by = by + pij * tp.y; bz = bz + pij * tp.z
+                    br = br + pij * tp.r; bg = bg + pij * tp.g; bb = bb + pij * tp.b; ba = ba + pij * tp.a
+                end
+            end
+            if ws > 1e-12 then
+                local inv = 1.0 / ws
+                mapped[i] = { x = bx * inv, y = by * inv, z = bz * inv, r = br * inv, g = bg * inv, b = bb * inv, a = ba * inv }
+            else
+                mapped[i] = tgt_pts[i]
+            end
+        end
+        did_ot = true
+    end
+end
+
+if not did_ot and nat and raw_type(nat.morph_hilbert_match) == "function" then
+    local pa3, pb3 = {}, {}
+    for i = 1, sn do
+        local b = (i - 1) * 3
+        pa3[b + 1], pa3[b + 2], pa3[b + 3] = src_pts[i].x, src_pts[i].y, src_pts[i].z
+        pb3[b + 1], pb3[b + 2], pb3[b + 3] = tgt_pts[i].x, tgt_pts[i].y, tgt_pts[i].z
+    end
+    local ok_h, perm = pcall(nat.morph_hilbert_match, pa3, pb3)
+    if ok_h and raw_type(perm) == "table" and #perm >= sn then
+        for i = 1, sn do
+            local j = math_max(1, math_min(sn, (tonumber(perm[i]) or (i - 1)) + 1))
+            mapped[i] = tgt_pts[j]
+        end
+        did_ot = true
+    end
+end
+
+if not did_ot then
+    local sa, sb = {}, {}
+    for i = 1, sn do
+        local ax, ay, az = src_pts[i].x, src_pts[i].y, src_pts[i].z
+        local bx, by, bz = tgt_pts[i].x, tgt_pts[i].y, tgt_pts[i].z
+        local ka = (B and raw_type(B.morton3d) == "function")
+            and B.morton3d(math_floor(sat01(ax / 1000.0 + 0.5) * 1023), math_floor(sat01(ay / 1000.0 + 0.5) * 1023), math_floor(sat01(az / 1000.0 + 0.5) * 1023))
+            or (math_floor(ay * 0.1) * 10000 + ax)
+        local kb = (B and raw_type(B.morton3d) == "function")
+            and B.morton3d(math_floor(sat01(bx / 1000.0 + 0.5) * 1023), math_floor(sat01(by / 1000.0 + 0.5) * 1023), math_floor(sat01(bz / 1000.0 + 0.5) * 1023))
+            or (math_floor(by * 0.1) * 10000 + bx)
+        sa[i] = { k = ka, idx = i }
+        sb[i] = { k = kb, idx = i }
+    end
+    tbl_sort(sa, sort_asc_key)
+    tbl_sort(sb, sort_asc_key)
+    for r = 1, sn do mapped[sa[r].idx] = tgt_pts[sb[r].idx] end
+end
+
+local arch = math_sin(prog * math_pi)
+local qw, qx, qy, qz = quat_from_euler(0.0, rot_y * prog, 0.0)
+local dots = {}
+for i = 1, sn do
+    local a, b = src_pts[i], mapped[i] or tgt_pts[i]
+    local mx = a.x + (b.x - a.x) * prog
+    local my = a.y + (b.y - a.y) * prog
+    local mz = a.z + (b.z - a.z) * prog + (hash01(i, 11, sd) - 0.5) * 2.0 * z_arch * arch
+    if n_amp > 0.5 and arch > 1e-4 then
+        local cx, cy, cz = 0.0, 0.0, 0.0
+        if B and raw_type(B.curl_3d) == "function" then
+            cx, cy, cz = B.curl_3d(mx * 0.008, my * 0.008, mz * 0.008 + prog * 2.0, sd)
+        else
+            cx, cy, cz = math_sin(my * 0.02 + prog * 4.0), math_cos(mx * 0.02 - prog * 4.0), math_sin((mx + my) * 0.015)
+        end
+        mx, my, mz = mx + cx * n_amp * arch, my + cy * n_amp * arch, mz + cz * n_amp * arch
+    end
+    local rx, ry, rz = quat_rot(qw, qx, qy, qz, mx, my, mz)
+    local cr, cg, cb = oklab_lerp(a.r, a.g, a.b, b.r, b.g, b.b, prog)
+    dots[i] = { x = rx, y = ry, z = rz, r = cr, g = cg, b = cb, a = a.a + (b.a - a.a) * prog }
+end
+tbl_sort(dots, sort_desc_z)
+
+local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
+local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
+obj.setoption("drawtarget", "tempbuffer", tw, th)
+obj.clearbuffer("tempbuffer", tw, th)
+
+local verts, vn = {}, 0
+local persp = 1100.0
+for i = 1, sn do
+    local d = dots[i]
+    local psc = persp / math_max(120.0, persp + d.z)
+    local sx, sy = d.x * psc, d.y * psc
+    local rad = math_max(0.8, dot_sz * psc)
+    local a = sat01(d.a * math_min(1.2, psc))
+    if dshape == 2 then
+        vn = push_quad_col(verts, vn, sx - rad, sy - rad, sx + rad, sy - rad, sx + rad, sy + rad, sx - rad, sy + rad, 0.0, d.r, d.g, d.b, a)
+    elseif dshape == 3 then
+        vn = push_quad_col(verts, vn, sx, sy - rad * 1.25, sx + rad * 1.25, sy, sx, sy + rad * 1.25, sx - rad * 1.25, sy, 0.0, d.r, d.g, d.b, a)
+    else
+        local segs = (dshape == 0) and 8 or 10
+        local oa = (dshape == 0) and (a * 0.18) or (a * 0.92)
+        local crc, cgc, cbc = d.r * a, d.g * a, d.b * a
+        local cro, cgo, cbo = d.r * oa, d.g * oa, d.b * oa
+        for s = 0, segs - 1 do
+            local a0, a1 = (s / segs) * TWO_PI, ((s + 1) / segs) * TWO_PI
+            verts[vn + 1] = { sx, sy, 0.0, crc, cgc, cbc, a }
+            verts[vn + 2] = { sx + math_cos(a0) * rad, sy + math_sin(a0) * rad, 0.0, cro, cgo, cbo, oa }
+            verts[vn + 3] = { sx + math_cos(a1) * rad, sy + math_sin(a1) * rad, 0.0, cro, cgo, cbo, oa }
+            vn = vn + 3
+        end
+    end
+end
+
+if vn >= 3 then
+    local vnum = (dshape == 2 or dshape == 3) and 4 or 3
+    if dshape == 0 then obj.setoption("blend", "alpha_add2") end
+    obj.drawpoly(verts, vnum)
+    obj.setoption("blend", "none")
+end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+@3D点群
+--information:Aul2Box 3D頂点点群・ワイヤーフレーム・星座リンク (GEN-VERTEX)
+--label:Aul2Box\取色点群
+--require:2003500
+--select@gv_style:描画形式=0,線と点=0,線のみ=1,点のみ=2,星座線=3
+--track@gv_step:間隔,6,96,24,1
+--track@gv_zsc:輝度Z起伏,-600,600,140,2
+--track@gv_noise:3Dノイズ,0,400,35,1
+--track@gv_twist:ねじれ,-360,360,0,1
+--track@gv_rx:回転X,-180,180,24,0.5
+--track@gv_ry:回転Y,-180,180,-18,0.5
+--track@gv_rz:回転Z,-180,180,0,0.5
+--trackgroup@gv_rx,gv_ry,gv_rz:回転XYZ
+--track@gv_lw:線の太さ,0.4,10,1.6,0.1
+--track@gv_dr:点サイズ,0.5,16,3.2,0.1
+--track@gv_lr:連結距離,16,300,72,1
+--track@gv_fog:深度霞,0,3000,1200,10
+--track@gv_pad:余白,0,800,160,8
+--track@gv_seed:シード,1,9999,303,1
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_ceil  = math.ceil
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function quat_from_euler(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx) == "function" then return B.quat_from_euler_zyx(rx, ry, rz) end
+    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
+    local cx, sx = math_cos(hx), math_sin(hx)
+    local cy, sy = math_cos(hy), math_sin(hy)
+    local cz, sz = math_cos(hz), math_sin(hz)
+    return cx * cy * cz - sx * sy * sz, cx * sy * sz + sx * cy * cz,
+           cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz
+end
+
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function get_rgba_ptr(buf_name)
+    if raw_type(obj.getpixeldata) ~= "function" then return nil, nil, 0, 0 end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" or pw <= 0 or ph <= 0 then
+        return nil, nil, 0, 0
+    end
+    local ptr = nil
+    if ffi then
+        local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
+        if ok_c and p ~= nil then ptr = p end
+    end
+    return data, ptr, pw, ph
+end
+
+local function sample_pixel_rgba(ptr, pw, ph, px, py)
+    local ix = math_max(0, math_min(pw - 1, math_floor(px)))
+    local iy = math_max(0, math_min(ph - 1, math_floor(py)))
+    if ptr ~= nil then
+        local o = (iy * pw + ix) * 4
+        return ptr[o] / 255.0, ptr[o + 1] / 255.0, ptr[o + 2] / 255.0, ptr[o + 3] / 255.0
+    end
+    local u = ix / math_max(pw - 1, 1)
+    local v = iy / math_max(ph - 1, 1)
+    return 0.25 + 0.65 * u, 0.35 + 0.55 * v, 0.75 - 0.4 * u, 1.0
+end
+
+local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, z, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, z, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y1, z, pr, pg, pb, a }
+    verts[vn + 3] = { x2, y2, z, pr, pg, pb, a }
+    verts[vn + 4] = { x3, y3, z, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function push_line_quad(verts, vn, ax, ay, az, bx, by, bz, half_w, r, g, b, a)
+    local dx, dy = bx - ax, by - ay
+    local len = math_sqrt(dx * dx + dy * dy)
+    if len < 1e-4 then return vn end
+    local nx, ny = -dy * (half_w / len), dx * (half_w / len)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { ax - nx, ay - ny, az, pr, pg, pb, a }
+    verts[vn + 2] = { bx - nx, by - ny, bz, pr, pg, pb, a }
+    verts[vn + 3] = { bx + nx, by + ny, bz, pr, pg, pb, a }
+    verts[vn + 4] = { ax + nx, ay + ny, az, pr, pg, pb, a }
+    return vn + 4
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local style   = math_floor(safe_clamp(gv_style, 0, 3, 0))
+local req_st  = math_floor(safe_clamp(gv_step, 6, 96, 24))
+local z_scale = safe_clamp(gv_zsc, -600.0, 600.0, 140.0)
+local n_amp   = safe_clamp(gv_noise, 0.0, 400.0, 35.0)
+local twist_r = safe_clamp(gv_twist, -720.0, 720.0, 0.0) * DEG2RAD
+local rx_r    = safe_clamp(gv_rx, -360.0, 360.0, 24.0) * DEG2RAD
+local ry_r    = safe_clamp(gv_ry, -360.0, 360.0, -18.0) * DEG2RAD
+local rz_r    = safe_clamp(gv_rz, -360.0, 360.0, 0.0) * DEG2RAD
+local line_w  = safe_clamp(gv_lw, 0.3, 12.0, 1.6) * 0.5
+local dot_r   = safe_clamp(gv_dr, 0.4, 20.0, 3.2)
+local link_r  = safe_clamp(gv_lr, 12.0, 360.0, 72.0)
+local fog_d   = safe_clamp(gv_fog, 0.0, 4000.0, 1200.0)
+local pad_px  = math_floor(safe_clamp(gv_pad, 0, 800, 160))
+local sd      = math_floor(safe_clamp(gv_seed, 1, 999999, 303))
+
+local _, ptr, pw, ph = get_rgba_ptr("object")
+if pw <= 0 or ph <= 0 then pw, ph = w, h end
+
+local step = math_max(req_st, math_max(6, math_ceil(math_sqrt((w * h) / 1400.0))))
+local cols = math_max(2, math_floor((w - 1) / step) + 1)
+local rows = math_max(2, math_floor((h - 1) / step) + 1)
+local hw, hh = w * 0.5, h * 0.5
+local qw, qx, qy, qz = quat_from_euler(rx_r, ry_r, rz_r)
+local persp = 1100.0
+
+local grid, active, an = {}, {}, 0
+for gy = 0, rows - 1 do
+    local py = math_min(h - 1, gy * step)
+    local sy = py * (ph / math_max(h, 1))
+    for gx = 0, cols - 1 do
+        local px = math_min(w - 1, gx * step)
+        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, px * (pw / math_max(w, 1)), sy)
+        if a > 0.08 then
+            local lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            local vx, vy, vz = px - hw, py - hh, (lum - 0.5) * z_scale
+            if n_amp > 0.1 then
+                local nx, ny, nz
+                if B and raw_type(B.curl_3d) == "function" then
+                    nx, ny, nz = B.curl_3d(vx * 0.01, vy * 0.01, vz * 0.01, sd)
+                else
+                    nx, ny, nz = math_sin(vy * 0.03 + sd), math_cos(vx * 0.03 + sd), math_sin((vx - vy) * 0.025)
+                end
+                vx, vy, vz = vx + nx * n_amp, vy + ny * n_amp, vz + nz * n_amp
+            end
+            if math_abs(twist_r) > 1e-4 then
+                local tw_a = (vy / math_max(h, 1.0)) * twist_r
+                local ct, st_v = math_cos(tw_a), math_sin(tw_a)
+                vx, vz = vx * ct - vz * st_v, vx * st_v + vz * ct
+            end
+            local rx, ry, rz = quat_rot(qw, qx, qy, qz, vx, vy, vz)
+            local psc = persp / math_max(120.0, persp + rz)
+            local fog_f = (fog_d > 1.0 and rz > 0.0) and sat01(1.0 - rz / fog_d) or 1.0
+            local node = { x = rx * psc, y = ry * psc, z = rz, wx = rx, wy = ry, wz = rz, psc = psc, r = r, g = g, b = b, a = sat01(a * fog_f) }
+            grid[gy * cols + gx + 1] = node
+            an = an + 1
+            active[an] = node
+        end
+    end
+end
+
+local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
+local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
+obj.setoption("drawtarget", "tempbuffer", tw, th)
+obj.clearbuffer("tempbuffer", tw, th)
+
+local lverts, ln = {}, 0
+if style == 0 or style == 1 then
+    for gy = 0, rows - 1 do
+        for gx = 0, cols - 1 do
+            local n0 = grid[gy * cols + gx + 1]
+            if n0 then
+                if gx + 1 < cols then
+                    local n1 = grid[gy * cols + (gx + 1) + 1]
+                    if n1 then
+                        ln = push_line_quad(lverts, ln, n0.x, n0.y, 0.0, n1.x, n1.y, 0.0, line_w * n0.psc,
+                            (n0.r + n1.r) * 0.5, (n0.g + n1.g) * 0.5, (n0.b + n1.b) * 0.5, math_min(n0.a, n1.a) * 0.72)
+                    end
+                end
+                if gy + 1 < rows then
+                    local n2 = grid[(gy + 1) * cols + gx + 1]
+                    if n2 then
+                        ln = push_line_quad(lverts, ln, n0.x, n0.y, 0.0, n2.x, n2.y, 0.0, line_w * n0.psc,
+                            (n0.r + n2.r) * 0.5, (n0.g + n2.g) * 0.5, (n0.b + n2.b) * 0.5, math_min(n0.a, n2.a) * 0.72)
+                    end
+                end
+            end
+        end
+    end
+elseif style == 3 then
+    local n_lim = math_min(an, 360)
+    local r2_max = link_r * link_r
+    for i = 1, n_lim do
+        local a = active[i]
+        local links = 0
+        for j = i + 1, n_lim do
+            local b = active[j]
+            local dx, dy, dz = a.wx - b.wx, a.wy - b.wy, a.wz - b.wz
+            local d2 = dx * dx + dy * dy + dz * dz
+            if d2 > 1e-4 and d2 <= r2_max then
+                local f = 1.0 - math_sqrt(d2) / link_r
+                ln = push_line_quad(lverts, ln, a.x, a.y, 0.0, b.x, b.y, 0.0, line_w * a.psc,
+                    (a.r + b.r) * 0.5, (a.g + b.g) * 0.5, (a.b + b.b) * 0.5, math_min(a.a, b.a) * f * 0.75)
+                links = links + 1
+                if links >= 4 then break end
+            end
+        end
+    end
+end
+
+if style == 0 or style == 2 or style == 3 then
+    for i = 1, an do
+        local nd = active[i]
+        local rr = math_max(0.7, dot_r * nd.psc)
+        ln = push_quad_col(lverts, ln, nd.x - rr, nd.y - rr, nd.x + rr, nd.y - rr, nd.x + rr, nd.y + rr, nd.x - rr, nd.y + rr, 0.0, nd.r, nd.g, nd.b, nd.a)
+    end
+end
+
+if ln >= 4 then obj.drawpoly(lverts, 4) end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+@ドット立体
+--information:Aul2Box GPUドットマトリクス・3D立方体ボクセル化
+--label:Aul2Box\取色点群
+--require:2003500
+--select@dv_sub:種別=0,ドット絵=0,3D立体=1
+--select@dv_shape:ドット形=0,円形=0,四角=1,ダイヤ=2,六角=3,LED配列=4
+--track@dv_cell:セル幅,3,80,14,1
+--track@dv_fill:充填率,15,100,82,0.5
+--track@dv_lum:輝度連動,0,100,35,1
+--check@dv_bgtr:背景透過,1
+--color@dv_bgcol:背景色,0x0b101b
+--track@dv_vh:押出高さ,4,400,110,2
+--track@dv_rx:立体角X,-80,80,32,0.5
+--track@dv_ry:立体角Y,-180,180,-28,0.5
+--trackgroup@dv_rx,dv_ry:立体角XY
+--track@dv_light:陰影強度,0,2,1.15,0.02
+--track@dv_pad:余白,0,600,120,8
+
+--[[pixelshader@ps_pc_dot_matrix:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float cellPx;
+    float shapeMode;
+    float fillRatio;
+    float lumScale;
+    float bgTransparent;
+    float pad0;
+    float bgR;
+    float bgG;
+    float bgB;
+    float pad1;
+    float pad2;
+    float pad3;
+    float pad4;
+    float pad5;
+};
+
+float san_d(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_pc_dot_matrix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(width, height), float2(1.0f, 1.0f));
+    float cell = clamp(cellPx, 2.0f, 256.0f);
+    float2 p = pos.xy;
+
+    float2 cellIdx = floor(p / cell);
+    float2 local = frac(p / cell) - 0.5f;
+
+    if (shapeMode > 2.5f && shapeMode < 3.5f) {
+        uint ry = (uint)max(floor(cellIdx.y), 0.0f);
+        float shift = ((ry & 1u) != 0u) ? 0.5f : 0.0f;
+        float2 ps = float2(p.x + shift * cell, p.y);
+        cellIdx = floor(ps / cell);
+        local = frac(ps / cell) - 0.5f;
+        float2 centerPx = (cellIdx + 0.5f) * cell - float2(shift * cell, 0.0f);
+        float4 c = src.SampleLevel(smp, clamp(centerPx / dims, 0.0f, 1.0f), 0.0f);
+        float a = san_d(c.a, 0.0f, 1.0f);
+        float3 rgb = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float lum = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+        float rad = 0.5f * saturate(fillRatio) * lerp(1.0f, 0.35f + 0.85f * lum, saturate(lumScale));
+        float aa = max(1.0f / cell, 0.02f);
+        float mask = (1.0f - smoothstep(rad - aa, rad + aa, length(local))) * a;
+        if (bgTransparent > 0.5f) {
+            rgb = float3(san_d(rgb.x, 0.0f, 65000.0f), san_d(rgb.y, 0.0f, 65000.0f), san_d(rgb.z, 0.0f, 65000.0f));
+            return float4(rgb * mask, mask);
+        }
+        float3 outRgb = lerp(float3(bgR, bgG, bgB), rgb, mask);
+        outRgb = float3(san_d(outRgb.x, 0.0f, 65000.0f), san_d(outRgb.y, 0.0f, 65000.0f), san_d(outRgb.z, 0.0f, 65000.0f));
+        return float4(outRgb, 1.0f);
+    }
+
+    float4 c = src.SampleLevel(smp, clamp(((cellIdx + 0.5f) * cell) / dims, 0.0f, 1.0f), 0.0f);
+    float a = san_d(c.a, 0.0f, 1.0f);
+    float3 rgb = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float lum = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    float rad = 0.5f * saturate(fillRatio) * lerp(1.0f, 0.3f + 0.9f * lum, saturate(lumScale));
+    float aa = max(1.0f / cell, 0.02f);
+
+    float mask = 0.0f;
+    float3 dotCol = rgb;
+    if (shapeMode < 0.5f) {
+        mask = 1.0f - smoothstep(rad - aa, rad + aa, length(local));
+    } else if (shapeMode < 1.5f) {
+        mask = 1.0f - smoothstep(rad - aa, rad + aa, max(abs(local.x), abs(local.y)));
+    } else if (shapeMode < 2.5f) {
+        mask = 1.0f - smoothstep(rad * 1.35f - aa, rad * 1.35f + aa, abs(local.x) + abs(local.y));
+    } else {
+        float sub = (local.x + 0.5f) * 3.0f;
+        float yMask = 1.0f - smoothstep(rad - aa, rad + aa, abs(local.y));
+        float xMask = 1.0f - smoothstep(0.36f - aa, 0.44f + aa, abs(frac(sub) - 0.5f));
+        mask = xMask * yMask;
+        float3 chMask = (sub < 1.0f) ? float3(1.0f, 0.05f, 0.05f) : ((sub < 2.0f) ? float3(0.05f, 1.0f, 0.05f) : float3(0.05f, 0.05f, 1.0f));
+        dotCol = rgb * chMask * 1.65f;
+    }
+
+    float m = mask * a;
+    if (bgTransparent > 0.5f) {
+        dotCol = float3(san_d(dotCol.x, 0.0f, 65000.0f), san_d(dotCol.y, 0.0f, 65000.0f), san_d(dotCol.z, 0.0f, 65000.0f));
+        return float4(dotCol * m, m);
+    }
+    float3 outRgb = lerp(float3(bgR, bgG, bgB), dotCol, m);
+    outRgb = float3(san_d(outRgb.x, 0.0f, 65000.0f), san_d(outRgb.y, 0.0f, 65000.0f), san_d(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb, 1.0f);
+}
+]]
+
+local raw_type   = _G.type
+local math_ceil  = math.ceil
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local tbl_sort   = table.sort
+local DEG2RAD    = math_pi / 180.0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local function quat_from_euler(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx) == "function" then return B.quat_from_euler_zyx(rx, ry, rz) end
+    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
+    local cx, sx = math_cos(hx), math_sin(hx)
+    local cy, sy = math_cos(hy), math_sin(hy)
+    local cz, sz = math_cos(hz), math_sin(hz)
+    return cx * cy * cz - sx * sy * sz, cx * sy * sz + sx * cy * cz,
+           cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz
+end
+
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function get_rgba_ptr(buf_name)
+    if raw_type(obj.getpixeldata) ~= "function" then return nil, nil, 0, 0 end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" or pw <= 0 or ph <= 0 then
+        return nil, nil, 0, 0
+    end
+    local ptr = nil
+    if ffi then
+        local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
+        if ok_c and p ~= nil then ptr = p end
+    end
+    return data, ptr, pw, ph
+end
+
+local function sample_pixel_rgba(ptr, pw, ph, px, py)
+    local ix = math_max(0, math_min(pw - 1, math_floor(px)))
+    local iy = math_max(0, math_min(ph - 1, math_floor(py)))
+    if ptr ~= nil then
+        local o = (iy * pw + ix) * 4
+        return ptr[o] / 255.0, ptr[o + 1] / 255.0, ptr[o + 2] / 255.0, ptr[o + 3] / 255.0
+    end
+    local u = ix / math_max(pw - 1, 1)
+    local v = iy / math_max(ph - 1, 1)
+    return 0.25 + 0.65 * u, 0.35 + 0.55 * v, 0.75 - 0.4 * u, 1.0
+end
+
+local function push_quad_col(verts, vn, x0, y0, x1, y1, x2, y2, x3, y3, z, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, z, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y1, z, pr, pg, pb, a }
+    verts[vn + 3] = { x2, y2, z, pr, pg, pb, a }
+    verts[vn + 4] = { x3, y3, z, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function sort_desc_z(a, b) return a.z > b.z end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local sub_m  = math_floor(safe_clamp(dv_sub, 0, 1, 0))
+local cell   = math_floor(safe_clamp(dv_cell, 3, 80, 14))
+
+if sub_m == 0 then
+    local shape  = math_floor(safe_clamp(dv_shape, 0, 4, 0))
+    local fill   = safe_clamp(dv_fill, 15.0, 100.0, 82.0) * 0.01
+    local lum_sc = safe_clamp(dv_lum, 0.0, 100.0, 35.0) * 0.01
+    local bg_tr  = (safe_clamp(dv_bgtr, 0, 1, 1) >= 0.5) and 1.0 or 0.0
+    local bgr, bgg, bgb = hex_rgb01(dv_bgcol)
+    if has_ps then
+        obj.pixelshader("ps_pc_dot_matrix", "object", "object", {
+            w, h, cell, shape, fill, lum_sc, bg_tr, 0.0,
+            bgr, bgg, bgb, 0.0, 0.0, 0.0, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+    return
+end
+
+local vox_h  = safe_clamp(dv_vh, 4.0, 400.0, 110.0)
+local rx_r   = safe_clamp(dv_rx, -80.0, 80.0, 32.0) * DEG2RAD
+local ry_r   = safe_clamp(dv_ry, -180.0, 180.0, -28.0) * DEG2RAD
+local l_int  = safe_clamp(dv_light, 0.0, 2.0, 1.15)
+local pad_px = math_floor(safe_clamp(dv_pad, 0, 600, 120))
+
+local _, ptr, pw, ph = get_rgba_ptr("object")
+if pw <= 0 or ph <= 0 then pw, ph = w, h end
+
+local step = math_max(cell, math_max(6, math_ceil(math_sqrt((w * h) / 1000.0))))
+local cols = math_max(1, math_floor((w + step - 1) / step))
+local rows = math_max(1, math_floor((h + step - 1) / step))
+local hw, hh = w * 0.5, h * 0.5
+local qw, qx, qy, qz = quat_from_euler(rx_r, ry_r, 0.0)
+local persp = 1150.0
+local hs = step * 0.46
+
+local cubes, cn = {}, 0
+for gy = 0, rows - 1 do
+    local py = math_min(h - 1, math_floor((gy + 0.5) * step))
+    local sy = py * (ph / math_max(h, 1))
+    for gx = 0, cols - 1 do
+        local px = math_min(w - 1, math_floor((gx + 0.5) * step))
+        local r, g, b, a = sample_pixel_rgba(ptr, pw, ph, px * (pw / math_max(w, 1)), sy)
+        if a > 0.08 then
+            local ext = 4.0 + (0.2126 * r + 0.7152 * g + 0.0722 * b) * vox_h
+            local cx, cy = px - hw, py - hh
+            local _, _, cz_rot = quat_rot(qw, qx, qy, qz, cx, cy, -ext * 0.5)
+            cn = cn + 1
+            cubes[cn] = { cx = cx, cy = cy, ext = ext, z = cz_rot, r = r, g = g, b = b, a = a }
+        end
+    end
+end
+tbl_sort(cubes, sort_desc_z)
+
+local faces = {
+    { 1, 2, 3, 4,  0,  0, -1 }, { 5, 8, 7, 6,  0,  0,  1 },
+    { 1, 5, 6, 2,  0, -1,  0 }, { 4, 3, 7, 8,  0,  1,  0 },
+    { 2, 6, 7, 3,  1,  0,  0 }, { 1, 4, 8, 5, -1,  0,  0 }
+}
+local lx, ly, lz = -0.45, -0.58, -0.68
+local verts, vn = {}, 0
+
+for i = 1, cn do
+    local c = cubes[i]
+    local zf, zb = -c.ext, 0.0
+    local cx, cy = c.cx, c.cy
+    local p = {
+        { cx - hs, cy - hs, zf }, { cx + hs, cy - hs, zf }, { cx + hs, cy + hs, zf }, { cx - hs, cy + hs, zf },
+        { cx - hs, cy - hs, zb }, { cx + hs, cy - hs, zb }, { cx + hs, cy + hs, zb }, { cx - hs, cy + hs, zb }
+    }
+    local sx, sy = {}, {}
+    for k = 1, 8 do
+        local rx, ry, rz = quat_rot(qw, qx, qy, qz, p[k][1], p[k][2], p[k][3])
+        local psc = persp / math_max(120.0, persp + rz)
+        sx[k], sy[k] = rx * psc, ry * psc
+    end
+    for f = 1, 6 do
+        local fc = faces[f]
+        local nx, ny, nz = quat_rot(qw, qx, qy, qz, fc[5], fc[6], fc[7])
+        if nz < 0.05 then
+            local shade = 0.28 + 0.78 * math_max(0.0, nx * lx + ny * ly + nz * lz) * l_int
+            vn = push_quad_col(verts, vn,
+                sx[fc[1]], sy[fc[1]], sx[fc[2]], sy[fc[2]],
+                sx[fc[3]], sy[fc[3]], sx[fc[4]], sy[fc[4]],
+                0.0, sat01(c.r * shade), sat01(c.g * shade), sat01(c.b * shade), c.a)
+        end
+    end
+end
+
+local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
+local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
+obj.setoption("drawtarget", "tempbuffer", tw, th)
+obj.clearbuffer("tempbuffer", tw, th)
+if vn >= 4 then obj.drawpoly(verts, 4) end
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+@モザイク画
+--information:Aul2Box プロシージャル・タイルモザイクアート (MosaicArt)
+--label:Aul2Box\取色点群
+--require:2003500
+--select@ma_tile:模様種別=5,リング=0,ダイヤ=1,ブロック=2,枠タイル=3,クロス=4,自動混合=5
+--track@ma_size:タイル幅,4,128,20,1
+--track@ma_gap:目地幅,0,40,8,0.5
+--track@ma_bevel:立体感,0,1,0.45,0.02
+--track@ma_quant:階調数,0,16,0,1
+--track@ma_orig:原画混合,0,100,18,0.5
+--color@ma_grout:目地色,0x111827
+
+--[[pixelshader@ps_pc_mosaic_art:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float tilePx;
+    float tileMode;
+    float gapRatio;
+    float bevelAmt;
+    float quantLevels;
+    float origMix;
+    float groutR;
+    float groutG;
+    float groutB;
+    float pad0;
+    float pad1;
+    float pad2;
+    float pad3;
+    float pad4;
+};
+
+float san_m(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_pc_mosaic_art(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(width, height), float2(1.0f, 1.0f));
+    float ts = clamp(tilePx, 4.0f, 256.0f);
+    float2 cellIdx = floor(pos.xy / ts);
+    float2 lc = frac(pos.xy / ts) - 0.5f;
+
+    float4 c = src.SampleLevel(smp, clamp(((cellIdx + 0.5f) * ts) / dims, 0.0f, 1.0f), 0.0f);
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float a = san_m(c.a, 0.0f, 1.0f);
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 rgb = max(c.rgb / a, 0.0f);
+    float3 origRgb = (orig.a > 1e-5f) ? max(orig.rgb / max(orig.a, 1e-5f), 0.0f) : rgb;
+    if (quantLevels >= 2.0f) {
+        float q = max(floor(quantLevels + 0.5f) - 1.0f, 1.0f);
+        rgb = floor(saturate(rgb) * q + 0.5f) / q;
+    }
+
+    float lum = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    float gap = clamp(gapRatio, 0.0f, 0.45f) * 0.5f;
+    float aa = max(1.0f / ts, 0.015f);
+    float tileMask = 1.0f - smoothstep(0.5f - gap - aa, 0.5f - gap + aa, max(abs(lc.x), abs(lc.y)));
+
+    int pat = (int)floor(tileMode + 0.5f);
+    if (pat >= 5) pat = clamp((int)floor(lum * 5.0f), 0, 4);
+
+    float motif = 1.0f;
+    if (pat == 0) {
+        float ring = abs(length(lc) - (0.18f + 0.18f * lum));
+        motif = 0.72f + 0.42f * (1.0f - smoothstep(0.06f, 0.14f, ring));
+    } else if (pat == 1) {
+        float facet = (lc.x + lc.y > 0.0f) ? 0.88f : 1.14f;
+        motif = lerp(0.8f, 1.18f, 1.0f - smoothstep(0.25f, 0.48f, abs(lc.x) + abs(lc.y))) * facet;
+    } else if (pat == 2) {
+        float barX = abs(lc.x) < (0.14f + 0.22f * lum) ? 1.0f : 0.0f;
+        float barY = abs(lc.y) < (0.14f + 0.22f * (1.0f - lum)) ? 1.0f : 0.0f;
+        motif = 0.74f + 0.38f * max(barX, barY);
+    } else if (pat == 3) {
+        float inner = max(abs(lc.x), abs(lc.y));
+        motif = (inner > 0.22f && inner < 0.36f) ? 1.18f : 0.86f;
+    } else {
+        float crossM = 1.0f - smoothstep(0.08f, 0.16f, min(abs(lc.x - lc.y), abs(lc.x + lc.y)));
+        motif = 0.76f + 0.38f * crossM;
+    }
+
+    float bev = 1.0f + bevelAmt * ((-lc.x - lc.y) * 0.85f);
+    float3 tileCol = lerp(rgb * motif * bev, origRgb, saturate(origMix));
+    float3 outRgb = lerp(float3(groutR, groutG, groutB), tileCol, tileMask);
+    outRgb = float3(san_m(outRgb.x, 0.0f, 65000.0f), san_m(outRgb.y, 0.0f, 65000.0f), san_m(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_floor = math.floor
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+if raw_type(obj.pixelshader) == "function" then
+    local gr, gg, gb = hex_rgb01(ma_grout)
+    obj.pixelshader("ps_pc_mosaic_art", "object", "object", {
+        w, h, safe_clamp(ma_size, 4.0, 128.0, 20.0), math_floor(safe_clamp(ma_tile, 0, 5, 5)),
+        safe_clamp(ma_gap, 0.0, 40.0, 8.0) * 0.01, safe_clamp(ma_bevel, 0.0, 1.0, 0.45),
+        math_floor(safe_clamp(ma_quant, 0, 16, 0)), safe_clamp(ma_orig, 0.0, 100.0, 18.0) * 0.01,
+        gr, gg, gb, 0.0, 0.0, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end

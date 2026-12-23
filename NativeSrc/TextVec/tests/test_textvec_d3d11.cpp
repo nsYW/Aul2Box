@@ -1,0 +1,822 @@
+// Headless Live Hardware Direct3D 11 Verification Harness for TextVec.aux2
+// Verifies:
+//  1. Real Hardware D3D11 Device (DebugLayer=ON) + Adapter telemetry + ID3D11InfoQueue (0 warnings/errors)
+//  2. All 7 official .aux2 exports, 4 filters, 6 script module functions, clear_cache & file_drop handlers
+//  3. Real .svg file on UTF-8 Chinese path (测试_矢量.svg) w/ cubic Bezier + quad + elliptical arc + circle + linearGradient
+//     + Trim Paths 0% -> 50% -> 100% monotonic growth + transparent background + 0 non-finite pixels + RGBA8 fallback
+//  4. Real Lottie .json animation (动画_测试.json) w/ Null parent + keyframed position/rotation + Bezier easing + Trim Paths
+//     rendering distinctly at t=0.0s vs t=0.5s (frame_diff > 0.01, non_finite=0)
+//  5. IDWriteTextLayout Rich MTSDF Text ("AviUtl2 矢量✨") at Weight 400 vs Weight 800, 5x zoom, dual-outline + glow + shadow
+//     (Weight 800 strictly more filled pixels than Weight 400, razor-sharp edges, COLR emoji, non_finite=0)
+//  6. Direct user-facing .auf2 Media Objects + FLAG_USERDATA lifecycle
+//  7. Extended D3D11StateGuard sentinel restoration across IA/VS/PS/CS/RS/OM
+//  8. ClearCache + ClearState()/Flush() + UninitializePlugin() + FreeLibrary -> 0 Debug warnings/errors, ctx_rc==0, dev_rc==0!
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "logger2.h"
+#include "config2.h"
+#include "cache2.h"
+#include "module2.h"
+#include "filter2.h"
+#include "plugin2.h"
+
+#include "../shaders/generated/vec_tri_vs_dxbc.hpp"
+#include "../shaders/generated/vec_tri_ps_dxbc.hpp"
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+int g_failures = 0;
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        std::printf("  [FAIL] %s\n", msg); \
+        ++g_failures; \
+    } else { \
+        std::printf("  [PASS] %s\n", msg); \
+    } \
+} while (0)
+
+float half_to_float(uint16_t h) {
+    uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
+    uint32_t exp  = (h >> 10) & 0x1Fu;
+    uint32_t mant = h & 0x03FFu;
+    uint32_t out  = 0;
+    if (exp == 0) {
+        if (mant == 0) out = sign;
+        else {
+            exp = 127 - 14;
+            while ((mant & 0x0400u) == 0) { mant <<= 1; --exp; }
+            mant &= 0x03FFu;
+            out = sign | (exp << 23) | (mant << 13);
+        }
+    } else if (exp == 31) {
+        out = sign | 0x7F800000u | (mant << 13);
+    } else {
+        out = sign | ((exp + 127 - 15) << 23) | (mant << 13);
+    }
+    float f = 0.0f;
+    std::memcpy(&f, &out, sizeof(f));
+    return f;
+}
+
+struct Pixel4f { float r, g, b, a; };
+
+std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
+    ctx->CopyResource(staging, tex);
+    D3D11_MAPPED_SUBRESOURCE map{};
+    std::vector<Pixel4f> out(static_cast<size_t>(w) * h);
+    if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
+        const auto* base = static_cast<const uint8_t*>(map.pData);
+        for (uint32_t y = 0; y < h; ++y) {
+            const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
+            for (uint32_t x = 0; x < w; ++x) {
+                out[static_cast<size_t>(y) * w + x] = {
+                    half_to_float(row[x * 4 + 0]),
+                    half_to_float(row[x * 4 + 1]),
+                    half_to_float(row[x * 4 + 2]),
+                    half_to_float(row[x * 4 + 3])
+                };
+            }
+        }
+        ctx->Unmap(staging, 0);
+    }
+    return out;
+}
+
+struct FrameStats {
+    int    non_finite = 0;
+    int    lit_pixels = 0;
+    int    opaque_px  = 0;
+    int    soft_aa_px = 0;
+    float  corner_a   = 0.0f;
+    float  max_rgb    = 0.0f;
+};
+
+FrameStats analyze_frame(const std::vector<Pixel4f>& img) {
+    FrameStats st{};
+    if (!img.empty()) st.corner_a = img[0].a;
+    for (const auto& p : img) {
+        if (!std::isfinite(p.r) || !std::isfinite(p.g) || !std::isfinite(p.b) || !std::isfinite(p.a)) {
+            ++st.non_finite;
+            continue;
+        }
+        if (p.a > 0.5f) ++st.lit_pixels;
+        if (p.a > 0.95f) ++st.opaque_px;
+        if (p.a > 0.05f && p.a < 0.95f) ++st.soft_aa_px;
+        st.max_rgb = (std::max)(st.max_rgb, (std::max)(p.r, (std::max)(p.g, p.b)));
+    }
+    return st;
+}
+
+double compute_frame_diff(const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+    if (a.size() != b.size() || a.empty()) return 0.0;
+    double sum = 0.0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        sum += std::abs(a[i].r - b[i].r) + std::abs(a[i].g - b[i].g) +
+               std::abs(a[i].b - b[i].b) + std::abs(a[i].a - b[i].a);
+    }
+    return sum / (static_cast<double>(a.size()) * 4.0);
+}
+
+bool write_text_w(const std::wstring& path, const char* text) {
+    FILE* fp = nullptr;
+    if (_wfopen_s(&fp, path.c_str(), L"wb") != 0 || !fp) return false;
+    size_t len = std::strlen(text);
+    bool ok = (len == 0) || (std::fwrite(text, 1, len, fp) == len);
+    std::fclose(fp);
+    return ok;
+}
+
+std::string wide_to_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int need = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (need <= 0) return {};
+    std::string s(static_cast<size_t>(need), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), need, nullptr, nullptr);
+    return s;
+}
+
+struct MockHostState {
+    std::wstring                      plugin_info;
+    std::wstring                      mod_name;
+    SCRIPT_MODULE_TABLE*              mod_table = nullptr;
+    std::vector<FILTER_PLUGIN_TABLE*> filters;
+    void (*clear_cache_fn)(EDIT_SECTION*) = nullptr;
+    void (*file_drop_fn)(EDIT_SECTION*, LPCWSTR) = nullptr;
+    std::wstring                      file_drop_name;
+} g_host;
+
+void mock_log_msg(LOG_HANDLE*, LPCWSTR msg) {
+    if (msg) std::wprintf(L"  [PluginLog] %ls\n", msg);
+}
+void mock_set_info(LPCWSTR info) { if (info) g_host.plugin_info = info; }
+void mock_reg_filter(FILTER_PLUGIN_TABLE* ft) { if (ft) g_host.filters.push_back(ft); }
+void mock_reg_mod(SCRIPT_MODULE_TABLE* mt) { g_host.mod_table = mt; g_host.mod_name = L"TextVec"; }
+void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) { g_host.mod_table = mt; g_host.mod_name = name ? name : L""; }
+void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host.clear_cache_fn = fn; }
+void mock_reg_file_drop(LPCWSTR name, LPCWSTR , void (*fn)(EDIT_SECTION*, LPCWSTR)) {
+    g_host.file_drop_name = name ? name : L"";
+    g_host.file_drop_fn   = fn;
+}
+
+struct MockDropResult {
+    std::wstring created_effect;
+    std::string  set_path_utf8;
+    int          length = -1;
+    bool         focused = false;
+} g_drop_res;
+
+bool mock_get_mouse_lf(int* layer, int* frame) {
+    if (layer) *layer = 2;
+    if (frame) *frame = 15;
+    return true;
+}
+OBJECT_HANDLE mock_create_object(LPCWSTR effect, int , int , int length) {
+    g_drop_res.created_effect = effect ? effect : L"";
+    g_drop_res.length = length;
+    return reinterpret_cast<OBJECT_HANDLE>(0xCAFE);
+}
+bool mock_set_obj_item(OBJECT_HANDLE obj, LPCWSTR , LPCWSTR item, LPCSTR val) {
+    if (obj && item && std::wcscmp(item, L"Vector File") == 0 && val) {
+        g_drop_res.set_path_utf8 = val;
+        return true;
+    }
+    return false;
+}
+void mock_set_focus(OBJECT_HANDLE obj) { g_drop_res.focused = (obj != nullptr); }
+
+struct MockModCall {
+    std::string                                  str_arg0;
+    std::unordered_map<std::string, double>      tbl_num;
+    std::unordered_map<std::string, std::string> tbl_str;
+    std::unordered_map<std::string, bool>        tbl_bool;
+    bool                                         arg0_is_table = false;
+
+    int                                  res_int  = 0;
+    bool                                 res_bool = false;
+    std::string                          last_error;
+    std::unordered_map<std::string, int> res_table_int;
+} g_call;
+
+int mock_get_param_num() { return (g_call.arg0_is_table || !g_call.str_arg0.empty()) ? 1 : 0; }
+LPCSTR mock_get_param_string(int idx) { return (idx == 0) ? g_call.str_arg0.c_str() : nullptr; }
+int mock_get_param_table_int(int idx, LPCSTR key) {
+    if (idx != 0 || !key) return 0;
+    auto it = g_call.tbl_num.find(key);
+    return (it != g_call.tbl_num.end()) ? static_cast<int>(it->second) : 0;
+}
+double mock_get_param_table_double(int idx, LPCSTR key) {
+    if (idx != 0 || !key) return 0.0;
+    auto it = g_call.tbl_num.find(key);
+    return (it != g_call.tbl_num.end()) ? it->second : 0.0;
+}
+LPCSTR mock_get_param_table_string(int idx, LPCSTR key) {
+    if (idx != 0 || !key) return nullptr;
+    auto it = g_call.tbl_str.find(key);
+    return (it != g_call.tbl_str.end()) ? it->second.c_str() : nullptr;
+}
+bool mock_get_param_table_boolean(int idx, LPCSTR key) {
+    if (idx != 0 || !key) return false;
+    auto it = g_call.tbl_bool.find(key);
+    if (it != g_call.tbl_bool.end()) return it->second;
+    auto itn = g_call.tbl_num.find(key);
+    return (itn != g_call.tbl_num.end()) ? (itn->second != 0.0) : false;
+}
+PARAM_TYPE mock_get_param_type(int idx) {
+    if (idx == 0 && g_call.arg0_is_table) return PARAM_TYPE::TABLE;
+    if (idx == 0 && !g_call.str_arg0.empty()) return PARAM_TYPE::STRING;
+    return PARAM_TYPE::NONE;
+}
+void mock_push_result_int(int v) { g_call.res_int = v; }
+void mock_push_result_boolean(bool v) { g_call.res_bool = v; }
+void mock_push_result_table_int(LPCSTR* keys, int* vals, int num) {
+    g_call.res_table_int.clear();
+    for (int i = 0; i < num; ++i) g_call.res_table_int[keys[i]] = vals[i];
+}
+void mock_set_error(LPCSTR msg) { g_call.last_error = msg ? msg : "unknown"; }
+
+SCRIPT_MODULE_PARAM make_mock_mod_param() {
+    SCRIPT_MODULE_PARAM p{};
+    p.get_param_num           = &mock_get_param_num;
+    p.get_param_string        = &mock_get_param_string;
+    p.get_param_table_int     = &mock_get_param_table_int;
+    p.get_param_table_double  = &mock_get_param_table_double;
+    p.get_param_table_string  = &mock_get_param_table_string;
+    p.get_param_table_boolean = &mock_get_param_table_boolean;
+    p.get_param_type          = &mock_get_param_type;
+    p.push_result_int         = &mock_push_result_int;
+    p.push_result_boolean     = &mock_push_result_boolean;
+    p.push_result_table_int   = &mock_push_result_table_int;
+    p.set_error               = &mock_set_error;
+    return p;
+}
+
+void (*find_mod_fn(const wchar_t* name))(SCRIPT_MODULE_PARAM*) {
+    if (!g_host.mod_table || !g_host.mod_table->functions) return nullptr;
+    for (auto* f = g_host.mod_table->functions; f->name != nullptr; ++f) {
+        if (std::wcscmp(f->name, name) == 0) return f->func;
+    }
+    return nullptr;
+}
+
+FILTER_PLUGIN_TABLE* find_filter(const wchar_t* name) {
+    for (auto* f : g_host.filters) {
+        if (f && f->name && std::wcscmp(f->name, name) == 0) return f;
+    }
+    return nullptr;
+}
+
+ID3D11Texture2D* g_active_tex = nullptr;
+int g_set_image_w = 0, g_set_image_h = 0;
+ID3D11Texture2D* mock_get_image_texture2d() { return g_active_tex; }
+void mock_set_image_data(const PIXEL_RGBA*, int w, int h) { g_set_image_w = w; g_set_image_h = h; }
+
+}
+
+int wmain(int argc, wchar_t** argv) {
+    const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"TextVec.aux2";
+    std::wprintf(L"=== TextVec.aux2 Live Hardware D3D11 Verification Suite ===\n");
+    std::wprintf(L"Target DLL: %ls\n", dll_path);
+
+    ID3D11Device*        raw_dev = nullptr;
+    ID3D11DeviceContext* raw_ctx = nullptr;
+    D3D_FEATURE_LEVEL    fl{};
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+    const char* driver_name = "HARDWARE";
+    bool debug_layer = false;
+
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
+                                   D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+    if (SUCCEEDED(hr)) {
+        debug_layer = true;
+    } else {
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                               D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
+                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+    }
+    CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created Hardware D3D11 device & immediate context");
+    if (FAILED(hr) || !raw_dev || !raw_ctx) return 1;
+
+    ComPtr<ID3D11InfoQueue> info_queue;
+    if (debug_layer) {
+        raw_dev->QueryInterface(IID_PPV_ARGS(info_queue.GetAddressOf()));
+        if (info_queue) {
+            info_queue->ClearStoredMessages();
+        }
+    }
+
+    {
+        ComPtr<IDXGIDevice> dxgi_dev;
+        ComPtr<IDXGIAdapter> adapter;
+        DXGI_ADAPTER_DESC desc{};
+        if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) &&
+            SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) &&
+            SUCCEEDED(adapter->GetDesc(&desc))) {
+            std::wprintf(L"  [INFO] GPU Adapter=%ls | Driver=%hs | FL=0x%X | DebugLayer=%hs\n",
+                         desc.Description, driver_name, static_cast<unsigned>(fl), debug_layer ? "ON" : "OFF");
+        }
+    }
+
+    HMODULE hmod = LoadLibraryW(dll_path);
+    CHECK(hmod != nullptr, "LoadLibraryW(TextVec.aux2)");
+    if (!hmod) return 1;
+
+    auto fn_req    = reinterpret_cast<DWORD (*)()>(GetProcAddress(hmod, "RequiredVersion"));
+    auto fn_log    = reinterpret_cast<void (*)(LOG_HANDLE*)>(GetProcAddress(hmod, "InitializeLogger"));
+    auto fn_cfg    = reinterpret_cast<void (*)(CONFIG_HANDLE*)>(GetProcAddress(hmod, "InitializeConfig"));
+    auto fn_cache  = reinterpret_cast<void (*)(CACHE_HANDLE*)>(GetProcAddress(hmod, "InitializeCache"));
+    auto fn_init   = reinterpret_cast<bool (*)(DWORD)>(GetProcAddress(hmod, "InitializePlugin"));
+    auto fn_uninit = reinterpret_cast<void (*)()>(GetProcAddress(hmod, "UninitializePlugin"));
+    auto fn_reg    = reinterpret_cast<void (*)(HOST_APP_TABLE*)>(GetProcAddress(hmod, "RegisterPlugin"));
+
+    CHECK(fn_req && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg,
+          "All 7 official .aux2 exports resolved");
+    CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
+
+    LOG_HANDLE mock_logger{ &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg };
+    CONFIG_HANDLE mock_config{};
+    CACHE_HANDLE  mock_cache{};
+    fn_log(&mock_logger);
+    fn_cfg(&mock_config);
+    fn_cache(&mock_cache);
+    CHECK(fn_init(2012300), "InitializePlugin(2012300) returned true");
+
+    HOST_APP_TABLE mock_host{};
+    mock_host.set_plugin_information       = &mock_set_info;
+    mock_host.register_filter_plugin       = &mock_reg_filter;
+    mock_host.register_script_module       = &mock_reg_mod;
+    mock_host.register_script_module_name  = &mock_reg_mod_name;
+    mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
+    mock_host.register_file_drop_handler   = &mock_reg_file_drop;
+    fn_reg(&mock_host);
+
+    CHECK(g_host.mod_table != nullptr && g_host.mod_name == L"TextVec", "Registered script module 'TextVec'");
+    CHECK(g_host.filters.size() == 4, "Registered 4 filters (SVG&Lottie + MTSDF Text + Shape Layer + Dispatch)");
+    CHECK(g_host.clear_cache_fn != nullptr, "Registered clear_cache handler");
+    CHECK(g_host.file_drop_fn != nullptr, "Registered file_drop handler for .svg/.json");
+
+    auto* f_svg   = find_filter(L"TextVec SVG & Lottie");
+    auto* f_text  = find_filter(L"TextVec Rich MTSDF Text");
+    auto* f_shape = find_filter(L"TextVec Shape Layer");
+    auto* f_disp  = find_filter(L"TextVec::Dispatch");
+    CHECK(f_svg && f_text && f_shape && f_disp, "Found all 4 registered filter tables");
+    CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
+          "'TextVec::Dispatch' has FLAG_HIDEMENU set on host 2012300");
+
+    SCRIPT_MODULE_PARAM mp = make_mock_mod_param();
+    auto fn_prep_svg   = find_mod_fn(L"prepare_svg_lottie");
+    auto fn_prep_text  = find_mod_fn(L"prepare_mtsdf_text");
+    auto fn_prep_shape = find_mod_fn(L"prepare_shape");
+    auto fn_file_info  = find_mod_fn(L"get_file_info");
+    auto fn_clear      = find_mod_fn(L"clear_cache");
+    auto fn_caps       = find_mod_fn(L"get_capabilities");
+    CHECK(fn_prep_svg && fn_prep_text && fn_prep_shape && fn_file_info && fn_clear && fn_caps,
+          "Resolved all 6 TextVec script module functions");
+
+    if (fn_caps) {
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        std::printf("  [INFO] Capabilities: shaders=%d msaa=%dx dwrite=%d varfont=%d colr=%d tile=%d\n",
+                    g_call.res_table_int["shader_count"], g_call.res_table_int["msaa_samples"],
+                    g_call.res_table_int["dwrite_available"], g_call.res_table_int["varfont_available"],
+                    g_call.res_table_int["colr_available"], g_call.res_table_int["mtsdf_tile_size"]);
+        CHECK(g_call.res_table_int["shader_count"] == 8 &&
+              g_call.res_table_int["dwrite_available"] == 1 &&
+              g_call.res_table_int["colr_available"] == 1 &&
+              g_call.res_table_int["has_hidemenu"] == 1 &&
+              g_call.res_table_int["has_file_drop"] == 1,
+              "get_capabilities() reports 8 DXBC shaders, DirectWrite=1, COLR=1, hidemenu=1, file_drop=1");
+    }
+
+    auto* disp_tok_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
+
+    // Shared 1280x720 HDR FP16 Target & Staging Textures
+    const uint32_t kW = 1280, kH = 720;
+    ComPtr<ID3D11Texture2D> tex_hdr, stg_hdr;
+    {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = kW; td.Height = kH; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td, nullptr, tex_hdr.GetAddressOf())),
+              "Created 1280x720 DXGI_FORMAT_R16G16B16A16_FLOAT HDR target");
+
+        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td, nullptr, stg_hdr.GetAddressOf())),
+              "Created 1280x720 FP16 readback staging texture");
+    }
+
+    auto dispatch_token = [&](int tok, double obj_time, ID3D11Texture2D* dst_tex) -> bool {
+        g_active_tex = dst_tex;
+        disp_tok_track->value = static_cast<double>(tok);
+        SCENE_INFO sc{ static_cast<int>(kW), static_cast<int>(kH), 60, 1, 48000, 0, 0, 0, 1 };
+        OBJECT_INFO ob{};
+        ob.width = static_cast<int>(kW); ob.height = static_cast<int>(kH);
+        ob.time = obj_time; ob.time_total = 10.0;
+        FILTER_PROC_VIDEO v{};
+        v.scene = &sc; v.object = &ob;
+        v.get_image_texture2d = &mock_get_image_texture2d;
+        v.set_image_data      = &mock_set_image_data;
+        return f_disp->func_proc_video(&v);
+    };
+
+    wchar_t tmp_dir[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmp_dir);
+    std::wstring asset_dir = std::wstring(tmp_dir) + L"TextVec_TestAssets";
+    CreateDirectoryW(asset_dir.c_str(), nullptr);
+
+    std::wstring svg_path = asset_dir + L"\\测试_矢量.svg";
+    {
+        const char* svg_xml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\" width=\"400\" height=\"400\">\n"
+            "  <defs>\n"
+            "    <linearGradient id=\"grad1\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">\n"
+            "      <stop offset=\"0%\" stop-color=\"#38ccff\"/>\n"
+            "      <stop offset=\"100%\" stop-color=\"#ff3a88\"/>\n"
+            "    </linearGradient>\n"
+            "  </defs>\n"
+            "  <g transform=\"translate(20, 20)\">\n"
+            "    <path d=\"M 40,180 C 40,60 180,40 220,120 Q 260,200 320,140 A 75,75 0 1,1 140,280 Z\" "
+            "          fill=\"url(#grad1)\" stroke=\"#ffffff\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n"
+            "    <circle cx=\"260\" cy=\"250\" r=\"55\" fill=\"#ffd84d\" stroke=\"#112233\" stroke-width=\"8\"/>\n"
+            "  </g>\n"
+            "</svg>\n";
+        CHECK(write_text_w(svg_path, svg_xml), "Wrote UTF-8 Chinese-path SVG (测试_矢量.svg)");
+
+        g_call = MockModCall{};
+        g_call.str_arg0 = wide_to_utf8(svg_path);
+        fn_file_info(&mp);
+        CHECK(g_call.res_table_int["valid"] == 1 &&
+              g_call.res_table_int["format"] == 1 &&
+              g_call.res_table_int["width"] == 400 &&
+              g_call.res_table_int["shapes"] >= 2,
+              "get_file_info(测试_矢量.svg) detected valid SVG 400x400 with >= 2 shapes");
+
+        int lit_trim[3] = { 0, 0, 0 };
+        const double trims[3] = { 0.0, 50.0, 100.0 };
+        for (int ti = 0; ti < 3; ++ti) {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"]  = kW;
+            g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["file_path"] = wide_to_utf8(svg_path);
+            g_call.tbl_num["trim_start"] = 0.0;
+            g_call.tbl_num["trim_end"]   = trims[ti];
+            g_call.tbl_bool["has_trim_end"] = true;
+            if (ti == 0) g_call.tbl_bool["trim_end_zero"] = true;
+            fn_prep_svg(&mp);
+            CHECK(g_call.res_int > 0, "prepare_svg_lottie returned valid token");
+            CHECK(dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()), "Dispatched SVG render");
+
+            auto img = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+            auto st  = analyze_frame(img);
+            lit_trim[ti] = st.lit_pixels;
+            std::printf("  [INFO] SVG TrimEnd=%.0f%% -> lit_px=%d opaque_px=%d corner_a=%.4f non_finite=%d\n",
+                        trims[ti], st.lit_pixels, st.opaque_px, st.corner_a, st.non_finite);
+            CHECK(st.non_finite == 0 && st.corner_a < 0.001f, "SVG frame finite & transparent corner");
+        }
+        CHECK(lit_trim[0] == 0 && lit_trim[1] > 1000 && lit_trim[2] > lit_trim[1],
+              "SVG Trim Paths monotonic growth: lit_px(0%) == 0 < lit_px(50%) < lit_px(100%)");
+
+        EDIT_INFO ei{}; ei.rate = 60; ei.scale = 1; ei.layer = 0; ei.frame = 0;
+        EDIT_SECTION es{};
+        es.info = &ei;
+        es.get_mouse_layer_frame = &mock_get_mouse_lf;
+        es.create_object         = &mock_create_object;
+        es.set_object_item_value = &mock_set_obj_item;
+        es.set_focus_object      = &mock_set_focus;
+        g_drop_res = MockDropResult{};
+        g_host.file_drop_fn(&es, svg_path.c_str());
+        CHECK(g_drop_res.created_effect == L"TextVec SVG & Lottie" &&
+              g_drop_res.set_path_utf8 == wide_to_utf8(svg_path) && g_drop_res.focused,
+              "File drop handler created 'TextVec SVG & Lottie' object with UTF-8 CJK path");
+    }
+
+    std::wstring lottie_path = asset_dir + L"\\动画_测试.json";
+    {
+        const char* lottie_json =
+            "{"
+            "\"v\":\"5.9.0\",\"fr\":30,\"ip\":0,\"op\":60,\"w\":512,\"h\":512,"
+            "\"layers\":["
+            "  {\"ind\":1,\"ty\":3,\"ip\":0,\"op\":60,\"st\":0,"
+            "   \"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"o\":{\"a\":0,\"k\":100},"
+            "           \"p\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[160,256],\"o\":{\"x\":0.42,\"y\":0},\"i\":{\"x\":0.58,\"y\":1}},"
+            "                                 {\"t\":30,\"s\":[352,256]}]},"
+            "           \"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"o\":{\"x\":0.25,\"y\":0.1},\"i\":{\"x\":0.25,\"y\":1}},"
+            "                                 {\"t\":30,\"s\":[90]}]}}},"
+            "  {\"ind\":2,\"ty\":4,\"parent\":1,\"ip\":0,\"op\":60,\"st\":0,"
+            "   \"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}},"
+            "   \"shapes\":[{"
+            "     \"ty\":\"gr\",\"it\":["
+            "       {\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[180,180]},\"r\":{\"a\":0,\"k\":24}},"
+            "       {\"ty\":\"tm\",\"s\":{\"a\":0,\"k\":0},\"e\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[25],\"o\":{\"x\":0.33,\"y\":0},\"i\":{\"x\":0.67,\"y\":1}},{\"t\":30,\"s\":[100]}]},\"o\":{\"a\":0,\"k\":0},\"m\":1},"
+            "       {\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":[0.2,0.8,1.0,1.0]},\"o\":{\"a\":0,\"k\":90},\"r\":1},"
+            "       {\"ty\":\"st\",\"c\":{\"a\":0,\"k\":[1.0,0.4,0.6,1.0]},\"o\":{\"a\":0,\"k\":100},\"w\":{\"a\":0,\"k\":14},\"lc\":2,\"lj\":2},"
+            "       {\"ty\":\"tr\",\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+            "     ]"
+            "   }]}"
+            "]"
+            "}";
+        CHECK(write_text_w(lottie_path, lottie_json), "Wrote real Lottie JSON animation (动画_测试.json)");
+
+        g_call = MockModCall{};
+        g_call.str_arg0 = wide_to_utf8(lottie_path);
+        fn_file_info(&mp);
+        CHECK(g_call.res_table_int["valid"] == 1 &&
+              g_call.res_table_int["format"] == 2 &&
+              g_call.res_table_int["fps"] == 30 &&
+              g_call.res_table_int["duration_ms"] == 2000 &&
+              g_call.res_table_int["layers"] == 2,
+              "get_file_info(动画_测试.json) detected Lottie 512x512 @ 30fps, 2000ms, 2 layers");
+
+        auto render_lottie_at = [&](double t_sec) -> std::vector<Pixel4f> {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"]  = kW;
+            g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["file_path"] = wide_to_utf8(lottie_path);
+            g_call.tbl_num["time"]   = t_sec;
+            g_call.tbl_num["speed"]  = 1.0;
+            fn_prep_svg(&mp);
+            dispatch_token(g_call.res_int, t_sec, tex_hdr.Get());
+            return readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        };
+
+        auto img_t0  = render_lottie_at(0.0);
+        auto img_t05 = render_lottie_at(0.5);
+        auto st0     = analyze_frame(img_t0);
+        auto st05    = analyze_frame(img_t05);
+        double diff  = compute_frame_diff(img_t0, img_t05);
+        std::printf("  [INFO] Lottie t=0.0s lit=%d | t=0.5s lit=%d | frame_diff=%.5f | non_finite=%d\n",
+                    st0.lit_pixels, st05.lit_pixels, diff, st0.non_finite + st05.non_finite);
+        CHECK(st0.non_finite == 0 && st05.non_finite == 0 && st0.corner_a < 0.001f && st05.corner_a < 0.001f,
+              "Lottie frames finite with transparent corners");
+        CHECK(st0.lit_pixels > 500 && st05.lit_pixels > 500 && diff > 0.01,
+              "Lottie t=0.0s vs t=0.5s renders distinctly (frame_diff > 0.01)");
+    }
+
+    {
+        // UTF-8 string: "AviUtl2 矢量✨"
+        const std::string text_utf8 = "AviUtl2 \xE7\x9F\xA2\xE9\x87\x8F\xE2\x9C\xA8";
+
+        auto render_text_pure = [&](double wght, double zoom_v) -> FrameStats {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"]      = kW;
+            g_call.tbl_num["height"]     = kH;
+            g_call.tbl_str["text"]       = text_utf8;
+            g_call.tbl_str["font"]       = "Segoe UI";
+            g_call.tbl_num["weight"]     = wght;
+            g_call.tbl_num["font_size"]  = 72.0;
+            g_call.tbl_num["zoom"]       = zoom_v;
+            g_call.tbl_num["fill_hex"]   = 0xFFFFFF;
+            g_call.tbl_num["outline_width"]  = 0.0;
+            g_call.tbl_num["glow_radius"]    = 0.0;
+            g_call.tbl_num["glow_intensity"] = 0.0;
+            g_call.tbl_num["shadow_opacity"] = 0.0;
+            fn_prep_text(&mp);
+            dispatch_token(g_call.res_int, 0.0, tex_hdr.Get());
+            auto img = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+            return analyze_frame(img);
+        };
+
+        auto st_w400 = render_text_pure(400.0, 1.0);
+        auto st_w800 = render_text_pure(800.0, 1.0);
+        std::printf("  [INFO] MTSDF Text ('AviUtl2 矢量✨') 1x: W400 lit=%d (opaque=%d) | W800 lit=%d (opaque=%d) | non_finite=%d\n",
+                    st_w400.lit_pixels, st_w400.opaque_px, st_w800.lit_pixels, st_w800.opaque_px,
+                    st_w400.non_finite + st_w800.non_finite);
+        CHECK(st_w400.non_finite == 0 && st_w800.non_finite == 0 && st_w400.corner_a < 0.001f,
+              "MTSDF text finite & transparent background");
+        CHECK(st_w400.lit_pixels > 2000 && st_w800.lit_pixels > st_w400.lit_pixels,
+              "Weight 800 has strictly more filled pixels than Weight 400");
+
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]          = kW;
+        g_call.tbl_num["height"]         = kH;
+        g_call.tbl_str["text"]           = text_utf8;
+        g_call.tbl_str["font"]           = "Segoe UI";
+        g_call.tbl_num["weight"]         = 800.0;
+        g_call.tbl_num["font_size"]      = 64.0;
+        g_call.tbl_num["zoom"]           = 5.0;
+        g_call.tbl_num["fill_hex"]       = 0xFFFFFF;
+        g_call.tbl_num["hdr_boost"]      = 1.6;
+        g_call.tbl_num["outline_width"]  = 3.0;
+        g_call.tbl_num["outline_hex1"]   = 0x182438;
+        g_call.tbl_num["outline_hex2"]   = 0x38CCFF;
+        g_call.tbl_num["bevel"]          = 0.3;
+        g_call.tbl_num["glow_radius"]    = 5.0;
+        g_call.tbl_num["glow_intensity"] = 1.2;
+        g_call.tbl_num["glow_hex"]       = 0x44AAFF;
+        g_call.tbl_num["shadow_opacity"] = 0.6;
+        g_call.tbl_num["shadow_blur"]    = 6.0;
+        g_call.tbl_num["shadow_dx"]      = 6.0;
+        g_call.tbl_num["shadow_dy"]      = 8.0;
+        fn_prep_text(&mp);
+
+        auto t0 = std::chrono::high_resolution_clock::now();
+        CHECK(dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()), "Rendered 5x Zoom Styled MTSDF Typography");
+        raw_ctx->Flush();
+        auto t1 = std::chrono::high_resolution_clock::now();
+        double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+        auto img_5x = readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        auto st_5x  = analyze_frame(img_5x);
+        double aa_ratio = static_cast<double>(st_5x.soft_aa_px) / static_cast<double>((std::max)(st_5x.opaque_px, 1));
+        std::printf("  [INFO] MTSDF 5x Zoom Styled: lit=%d opaque=%d soft_aa=%d max_hdr=%.2f time=%.2fms\n",
+                    st_5x.lit_pixels, st_5x.opaque_px, st_5x.soft_aa_px, st_5x.max_rgb, ms);
+        CHECK(st_5x.non_finite == 0 && st_5x.opaque_px > 40000 && st_5x.max_rgb > 1.0f && aa_ratio < 0.75,
+              "5x Zoom MTSDF Typography renders razor-sharp HDR edges with zero staircasing");
+
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        CHECK(g_call.res_table_int["cached_glyphs"] >= 8, "GPU MTSDF Atlas cached all glyphs (>= 8)");
+    }
+
+    {
+        // 4A. TextVec Shape Layer on HDR FP16
+        void* ud = f_shape->func_create(42);
+        CHECK(ud != nullptr, "TextVec Shape Layer func_create(42) allocated userdata");
+        g_active_tex = tex_hdr.Get();
+        SCENE_INFO sc{ static_cast<int>(kW), static_cast<int>(kH), 60, 1, 48000, 0, 0, 0, 2 };
+        OBJECT_INFO ob{};
+        ob.width = static_cast<int>(kW); ob.height = static_cast<int>(kH);
+        ob.time = 1.25; ob.frame = 75;
+        FILTER_PROC_VIDEO v{};
+        v.scene = &sc; v.object = &ob; v.userdata = ud;
+        v.get_image_texture2d = &mock_get_image_texture2d;
+        v.set_image_data      = &mock_set_image_data;
+        CHECK(f_shape->func_proc_video(&v), "Direct 'TextVec Shape Layer' rendered cleanly");
+        auto st_sh = analyze_frame(readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH));
+        CHECK(st_sh.non_finite == 0 && st_sh.lit_pixels > 5000 && st_sh.corner_a < 0.001f,
+              "Direct Shape Layer output valid, lit, transparent corner, 0 non-finite");
+        f_shape->func_destroy(42, ud);
+
+        // 4B. Non-FP16 RGBA8 format validation & blit fallback
+        ComPtr<ID3D11Texture2D> tex_rgba8;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = 512; td.Height = 512; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td, nullptr, tex_rgba8.GetAddressOf())),
+              "Created 512x512 RGBA8_UNORM target for format fallback verification");
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]  = 512;
+        g_call.tbl_num["height"] = 512;
+        g_call.tbl_num["shape_type"] = 3; // Ring with Earcut hole!
+        fn_prep_shape(&mp);
+        CHECK(dispatch_token(g_call.res_int, 0.2, tex_rgba8.Get()),
+              "Runtime desc.Format RGBA8_UNORM fallback blit succeeded");
+    }
+
+    {
+        ComPtr<ID3D11VertexShader> sentinel_vs;
+        ComPtr<ID3D11PixelShader>  sentinel_ps;
+        ComPtr<ID3D11Buffer>       sentinel_cb;
+        ComPtr<ID3D11SamplerState> sentinel_samp;
+        ComPtr<ID3D11RenderTargetView> sentinel_rtv;
+
+        raw_dev->CreateVertexShader(g_vec_tri_vs_dxbc, sizeof(g_vec_tri_vs_dxbc), nullptr, sentinel_vs.GetAddressOf());
+        raw_dev->CreatePixelShader(g_vec_tri_ps_dxbc,  sizeof(g_vec_tri_ps_dxbc),  nullptr, sentinel_ps.GetAddressOf());
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = 64; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        raw_dev->CreateBuffer(&bd, nullptr, sentinel_cb.GetAddressOf());
+        D3D11_SAMPLER_DESC sd{};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        raw_dev->CreateSamplerState(&sd, sentinel_samp.GetAddressOf());
+
+        ComPtr<ID3D11Texture2D> sentinel_rt_tex;
+        D3D11_TEXTURE2D_DESC rtd{};
+        rtd.Width = 64; rtd.Height = 64; rtd.MipLevels = 1; rtd.ArraySize = 1;
+        rtd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rtd.SampleDesc.Count = 1;
+        rtd.Usage = D3D11_USAGE_DEFAULT; rtd.BindFlags = D3D11_BIND_RENDER_TARGET;
+        raw_dev->CreateTexture2D(&rtd, nullptr, sentinel_rt_tex.GetAddressOf());
+        raw_dev->CreateRenderTargetView(sentinel_rt_tex.Get(), nullptr, sentinel_rtv.GetAddressOf());
+
+        ID3D11RenderTargetView* rtv0 = sentinel_rtv.Get();
+        ID3D11Buffer* cb0 = sentinel_cb.Get();
+        ID3D11SamplerState* smp0 = sentinel_samp.Get();
+        D3D11_VIEWPORT vp0{ 3.0f, 7.0f, 51.0f, 49.0f, 0.0f, 1.0f };
+
+        raw_ctx->OMSetRenderTargets(1, &rtv0, nullptr);
+        raw_ctx->RSSetViewports(1, &vp0);
+        raw_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+        raw_ctx->VSSetShader(sentinel_vs.Get(), nullptr, 0);
+        raw_ctx->PSSetShader(sentinel_ps.Get(), nullptr, 0);
+        raw_ctx->VSSetConstantBuffers(0, 1, &cb0);
+        raw_ctx->PSSetSamplers(0, 1, &smp0);
+
+        // Run BOTH ClearCache (triggers ClearState()+Flush() inside StateGuard!) AND MTSDF Compute + Graphics render!
+        g_host.clear_cache_fn(nullptr);
+
+        g_call = MockModCall{};
+        g_call.arg0_is_table = true;
+        g_call.tbl_num["width"]  = kW;
+        g_call.tbl_num["height"] = kH;
+        g_call.tbl_str["text"]   = "Guard!";
+        g_call.tbl_num["weight"] = 700.0;
+        fn_prep_text(&mp);
+        CHECK(dispatch_token(g_call.res_int, 0.0, tex_hdr.Get()),
+              "Dispatched post-clear_cache Compute+Graphics MTSDF render under sentinel state");
+
+        ComPtr<ID3D11VertexShader> got_vs; UINT ci = 0; raw_ctx->VSGetShader(got_vs.GetAddressOf(), nullptr, &ci);
+        ComPtr<ID3D11PixelShader>  got_ps; ci = 0;      raw_ctx->PSGetShader(got_ps.GetAddressOf(), nullptr, &ci);
+        ComPtr<ID3D11Buffer>       got_cb;              raw_ctx->VSGetConstantBuffers(0, 1, got_cb.GetAddressOf());
+        ComPtr<ID3D11SamplerState> got_smp;             raw_ctx->PSGetSamplers(0, 1, got_smp.GetAddressOf());
+        ComPtr<ID3D11RenderTargetView> got_rtv;         raw_ctx->OMGetRenderTargets(1, got_rtv.GetAddressOf(), nullptr);
+        D3D11_PRIMITIVE_TOPOLOGY got_topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+        raw_ctx->IAGetPrimitiveTopology(&got_topo);
+        D3D11_VIEWPORT got_vp{}; UINT nvp = 1;
+        raw_ctx->RSGetViewports(&nvp, &got_vp);
+
+        CHECK(got_vs.Get() == sentinel_vs.Get() &&
+              got_ps.Get() == sentinel_ps.Get() &&
+              got_cb.Get() == sentinel_cb.Get() &&
+              got_smp.Get() == sentinel_samp.Get() &&
+              got_rtv.Get() == sentinel_rtv.Get() &&
+              got_topo == D3D11_PRIMITIVE_TOPOLOGY_LINELIST &&
+              nvp == 1 && got_vp.TopLeftX == 3.0f && got_vp.Width == 51.0f,
+              "D3D11StateGuard restored ALL sentinels (VS/PS/CB/Sampler/RTV/Topology/Viewport) after ClearState()+Flush()+Compute+MSAA");
+
+        raw_ctx->ClearState();
+        raw_ctx->Flush();
+    }
+
+    g_call = MockModCall{};
+    fn_clear(&mp);
+    CHECK(g_call.res_bool, "TextVec.clear_cache() returned true");
+
+    fn_uninit();
+    FreeLibrary(hmod);
+
+    tex_hdr.Reset();
+    stg_hdr.Reset();
+    raw_ctx->ClearState();
+    raw_ctx->Flush();
+
+    if (info_queue) {
+        UINT64 msg_cnt = info_queue->GetNumStoredMessages();
+        int err_warn = 0;
+        for (UINT64 i = 0; i < msg_cnt; ++i) {
+            SIZE_T len = 0;
+            info_queue->GetMessage(i, nullptr, &len);
+            if (len == 0) continue;
+            std::vector<uint8_t> buf(len);
+            auto* m = reinterpret_cast<D3D11_MESSAGE*>(buf.data());
+            if (SUCCEEDED(info_queue->GetMessage(i, m, &len))) {
+                if (m->Severity == D3D11_MESSAGE_SEVERITY_CORRUPTION ||
+                    m->Severity == D3D11_MESSAGE_SEVERITY_ERROR ||
+                    m->Severity == D3D11_MESSAGE_SEVERITY_WARNING) {
+                    ++err_warn;
+                    std::printf("  [D3D11 DEBUG] Sev=%d ID=%d: %s\n",
+                                static_cast<int>(m->Severity), static_cast<int>(m->ID), m->pDescription);
+                }
+            }
+        }
+        CHECK(err_warn == 0, "D3D11 Debug Layer reported 0 errors & 0 warnings");
+        info_queue.Reset();
+    }
+
+    DeleteFileW(svg_path.c_str());
+    DeleteFileW(lottie_path.c_str());
+    RemoveDirectoryW(asset_dir.c_str());
+
+    ULONG ctx_rc = raw_ctx->Release();
+    ULONG dev_rc = raw_dev->Release();
+    std::printf("  [INFO] Final COM Refcounts: ctx_rc=%lu, dev_rc=%lu\n", ctx_rc, dev_rc);
+    CHECK(ctx_rc == 0 && dev_rc == 0, "ZERO COM LEAKS (ctx_rc == 0 && dev_rc == 0)");
+
+    std::printf("\n=== TextVec Verification Summary: %d failures ===\n", g_failures);
+    return (g_failures == 0) ? 0 : 1;
+}

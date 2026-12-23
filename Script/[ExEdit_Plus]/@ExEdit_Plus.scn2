@@ -1,0 +1,464 @@
+@発光
+--label:ExEdit_Plus
+--track0:明るさ,0,100,33
+local t = obj.getvalue("scenechange") * 2.0
+if t > 1.0 then
+	t = 2.0 - t
+	obj.load("framebuffer")
+end
+local t2 = t * t
+local t4 = t2 * t2
+local l = math.sqrt(obj.w * obj.w + obj.h * obj.h) * 0.25
+obj.effect("色調補正", "明るさ", 100 + obj.track0 * t4)
+obj.effect("発光", "強さ", 50 * t4, "拡散", l, "しきい値", 0, "サイズ固定", 1)
+obj.draw()
+
+@レンズブラー
+--label:ExEdit_Plus
+local t = obj.getvalue("scenechange") * 2.0
+if t > 1.0 then
+	t = 2.0 - t
+	obj.load("framebuffer")
+end
+local l = math.sqrt(obj.w * obj.w + obj.h * obj.h) * 0.25
+obj.effect("レンズブラー", "範囲", l * t * t)
+obj.draw()
+
+@ドア
+--label:ExEdit_Plus
+--check0:手前に開く,0
+local t = obj.getvalue("scenechange")
+local w = obj.w * 0.5
+local h = obj.h * 0.5
+local r = math.pi * t * 0.5
+if obj.check0 == false then
+	r = -r * 1.5
+end
+local x = math.cos(r) * w
+local z = math.sin(r) * w
+local w2 = w + w
+local h2 = h + h
+obj.drawpoly(-w, -h, 0, -w + x, -h, -z, -w + x, h, -z, -w, h, 0, 0, 0, w, 0, w, h2, 0, h2)
+obj.drawpoly(w - x, -h, -z, w, -h, 0, w, h, 0, w - x, h, -z, w, 0, w2, 0, w2, h2, w, h2)
+
+@起き上がる
+--label:ExEdit_Plus
+--track0:勢い,0,8,2
+local math_pi = math.pi
+local math_sin = math.sin
+local math_cos = math.cos
+obj.copybuffer("tmp", "frm")
+obj.draw()
+obj.load("tempbuffer")
+local t = 1.0 - obj.getvalue("scenechange")
+if t >= 0.0 then
+	local n = obj.track0 * 2.0 + 1.0
+	if n <= 1.0 then
+		t = t * t
+	elseif t > 1.0 - 1.0 / n then
+		t = 1.0 - (1.0 - t) * n
+	else
+		t = t * n / (n - 1.0)
+		t = math_sin((t - 1.0) * (n - 1.0) * math_pi) * t * 0.4 / (1.0 + (1.0 - t) * 3.0)
+	end
+	local rad = t * (math_pi * 0.5)
+	local h2 = obj.h * 0.5
+	obj.rx = obj.rx - 90.0 * t
+	obj.oy = obj.oy + h2 * (1.0 - math_cos(rad))
+	obj.oz = obj.oz + h2 * math_sin(rad)
+end
+obj.draw()
+
+@リール回転(シーン)
+--label:ExEdit_Plus
+--track0:回転数,-50,50,0,1
+--track1:ブラー,0,200,100
+--check0:横回転,0
+local math_abs = math.abs
+local math_floor = math.floor
+obj.setoption("antialias", 0)
+local t = -math.cos(math.pi * obj.getvalue("scenechange"))
+local b = 1.0 - math_abs(t)
+local tf = obj.totalframe
+if tf <= 0 then tf = 1 end
+b = 2.0 * b * b * obj.track1 * 0.01 / tf
+if t < 0.0 then
+	local tp = t + 1.0
+	t = tp * tp - 1.0
+else
+	local tm = 1.0 - t
+	t = 1.0 - tm * tm
+end
+local vx = obj.track0
+if vx == 0 then
+	vx = obj.totaltime * 2.0
+	if obj.check0 then vx = -vx end
+end
+local turns = math_floor(math_abs(vx) + 0.5)
+t = t * turns
+b = b * turns
+vx = (vx < 0) and -1 or 1
+local vy
+if obj.check0 then
+	vy = 0
+else
+	vy = vx
+	vx = 0
+end
+local x = t - math_floor(t)
+if t >= 0.0 then
+	obj.load("framebuffer")
+	local ow, oh = obj.w, obj.h
+	obj.draw(vx * x * ow, vy * x * oh, 0)
+	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
+elseif t + 1.0 >= 0.0 then
+	obj.copybuffer("tmp", "frm")
+	local ow, oh = obj.w, obj.h
+	obj.draw(vx * x * ow, vy * x * oh, 0)
+	obj.load("tempbuffer")
+	ow, oh = obj.w, obj.h
+	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
+else
+	local ow, oh = obj.w, obj.h
+	obj.draw(vx * x * ow, vy * x * oh, 0)
+	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
+end
+if obj.check0 then
+	obj.effect("ぼかし", "縦横比", 100, "範囲", math.min(2000, math.max(0, (b == b and b or 0) * obj.screen_w)))
+else
+	obj.effect("ぼかし", "縦横比", -100, "範囲", math.min(2000, math.max(0, (b == b and b or 0) * obj.screen_h)))
+end
+
+@図形ワイプ
+--label:ExEdit_Plus
+--track0:サイズ,8,400,40,1
+--track1:方向,-360,360,-45
+--dialog:図形名/fig,fig="円";拡大率,zoom=150;角度,angle=0;回転速度,rot=0;ディレイ時間,delay=100;
+local math_abs = math.abs
+local math_ceil = math.ceil
+local time = obj.getvalue("scenechange")
+local zm = zoom * 0.01
+local size = obj.track0
+if not (size == size) or size == math.huge or size == -math.huge then size = 40 end
+if size < 5 then size = 5 elseif size > 2000 then size = 2000 end
+local sw_s = math.max(1, obj.screen_w or 1920)
+local sh_s = math.max(1, obj.screen_h or 1080)
+local w = math_ceil(sw_s / size)
+local h = math_ceil(sh_s / size)
+-- Cap total grid draws <= 4096 cells to prevent UI/render hang at small sizes on 1080p/4K
+local max_cells = 4096
+if (2 * w + 1) * (2 * h + 1) > max_cells then
+	local scale_up = math.sqrt(((2 * w + 1) * (2 * h + 1)) / max_cells)
+	size = math_ceil(size * scale_up)
+	w = math_ceil(sw_s / size)
+	h = math_ceil(sh_s / size)
+end
+obj.copybuffer("tmp", "obj")
+obj.load("figure", fig, 0xffffff, size)
+obj.setoption("drawtarget", "tempbuffer")
+obj.setoption("blend", "alpha_sub")
+local rad = math.pi * obj.track1 / 180.0
+local a = math.sin(rad)
+local b = -math.cos(rad)
+local l
+if math_abs(a) > math_abs(b) then
+	l = math_abs((w + math_abs(h * b / a)) * 0.5 / a)
+else
+	l = math_abs((h + math_abs(w * a / b)) * 0.5 / b)
+end
+local inv_l = (l > 1e-12) and (1.0 / l) or 0.0
+local d_scale = delay * 0.01
+local t_base = time + (time * 2.0 - 1.0) * d_scale
+local a_step = a * inv_l * d_scale
+local b_step = b * inv_l * d_scale
+for y = -h, h do
+	local py = y * size
+	local t_row = t_base + b_step * y
+	for x = -w, w do
+		local t = t_row + a_step * x
+		if t < 0.0 then
+			t = 0.0
+		elseif t > 1.0 then
+			t = 1.0
+		end
+		if t > 0.0 then
+			obj.draw(x * size, py, 0, t * zm, 1, 0, 0, angle + rot * t)
+		end
+	end
+end
+obj.load("tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+obj.setoption("blend", 0)
+obj.draw()
+
+@図形で隠す
+--label:ExEdit_Plus
+--track0:方向,-360,360,240
+--track1:拡大率,1,400,100
+--dialog:色/col,color=nil;図形名/fig,fig="円";角度,angle=0;回転速度,rot=0;数,num=100;拡大率,zoom=100;エッジ角度,edge_r=-45;エッジ幅,edge_w=50;エッジ高さ,edge_h=1.2;
+local ok_mlib, mlib = pcall(require, "aul2box")
+local math_pi = math.pi
+local math_sin = math.sin
+local math_cos = math.cos
+local math_floor = math.floor
+local dx = { -0.30, 0.30, 0.33, -0.33 }
+local dy = { -0.33, 0.33, -0.30, 0.30 }
+local ds = { 0, 2, 1, 3 }
+local n_cnt = (num < 4) and 4 or num
+local zm = zoom
+if obj.track1 > 0 then
+	zm = zm * obj.track1 * 0.01
+end
+zm = zm * 0.01
+local ang = angle or 0
+local rot_v = rot or 0
+local time = 2.0 * obj.getvalue("scenechange") - 1.0
+local l = obj.totaltime * 2.0
+local r = math_pi * obj.track0 / 180.0
+local sw, sh = obj.screen_w, obj.screen_h
+local v = math.sqrt(sw * sw + sh * sh)
+local vx = v * math_sin(r)
+local vy = -v * math_cos(r)
+if time < 0.0 then
+	obj.draw()
+end
+local base_c = color or 0xffffff
+obj.load("figure", fig, base_c, v * 0.25)
+obj.effect("凸エッジ", "幅", v * edge_w / 400.0, "角度", edge_r, "高さ", edge_h)
+local inv_n = 1.0 / n_cnt
+local use_rnd_col = (color == nil)
+local seed_base = (obj.id or obj.layer or 1) * 97 + 13
+local function r01(i, ch)
+	if ok_mlib and mlib.rand01 then
+		return mlib.rand01(seed_base, i, ch)
+	end
+	return obj.rand(0, 10000, i, ch) * 0.0001
+end
+for i = 0, n_cnt do
+	if use_rnd_col then
+		local c = r01(i, 0) - 0.5
+		if c < 0.0 then
+			c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * -c) * 255)
+		else
+			c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * c) * 255) * 65536
+		end
+		obj.effect("単色化", "色", c)
+	end
+	local p = i * inv_n
+	p = p * p
+	local s = 1.5 + p * l
+	local x, y, o, z
+	if i + 4 > n_cnt then
+		local k = n_cnt - i + 1
+		z = 3.0 * p
+		x = dx[k] * sw
+		y = dy[k] * sh
+		o = 0.0
+		s = s + ds[k]
+	else
+		z = 0.2 + 1.8 * p * p
+		x = (r01(i, 1000) - 0.5) * sw
+		y = (r01(i, 2000) - 0.5) * sh
+		o = r01(i, 3000) - 0.5
+	end
+	local dt = time + o
+	obj.draw(x + vx * s * dt, y + vy * s * dt, 0, z * zm, 1, 0, 0, ang + rot_v * dt)
+end
+
+@図形で隠す(放射)
+--label:ExEdit_Plus
+--track0:拡大率,1,400,100
+--dialog:色/col,color=nil;図形名/fig,fig="円";角度,angle=0;回転速度,rot=0;数,num=100;速度,speed=100;エッジ角度,edge_r=-45;エッジ幅,edge_w=50;エッジ高さ,edge_h=1.2;
+local ok_mlib, mlib = pcall(require, "aul2box")
+local math_pi = math.pi
+local math_sin = math.sin
+local math_cos = math.cos
+local math_floor = math.floor
+local TWO_PI = math_pi * 2.0
+local time = obj.getvalue("scenechange")
+local l = obj.totaltime
+local sw, sh = obj.screen_w, obj.screen_h
+local v = math.sqrt(sw * sw + sh * sh)
+if time < 0.5 then
+	obj.draw()
+end
+local base_c = color or 0xffffff
+local s = speed * l * 0.01
+if s < 1.0 then s = 1.0 end
+local n_cnt = num * l
+if n_cnt < 1 then n_cnt = 1 end
+local inv_n = 1.0 / n_cnt
+local zm = obj.track0 * 0.01
+local ang = angle or 0
+local rot_v = rot or 0
+local use_rnd_col = (color == nil)
+local seed_base = (obj.id or obj.layer or 1) * 101 + 29
+local function r01(i, ch)
+	if ok_mlib and mlib.rand01 then
+		return mlib.rand01(seed_base, i, ch)
+	end
+	return obj.rand(0, 10000, i, ch) * 0.0001
+end
+obj.load("figure", fig, base_c, v * 0.25)
+obj.effect("凸エッジ", "幅", v * edge_w / 400.0, "角度", edge_r, "高さ", edge_h)
+local ts1 = time * (s + 1.0)
+for i = 0, n_cnt do
+	local p = 1.0 - i * inv_n
+	local t = ts1 - p * s
+	if t > 0.0 and t < 1.0 then
+		if use_rnd_col then
+			local c = r01(i, 0) - 0.5
+			if c < 0.0 then
+				c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * -c) * 255)
+			else
+				c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * c) * 255) * 65536
+			end
+			obj.effect("単色化", "色", c)
+		end
+		local z = 0.4 + 1.1 * math_sin(p * math_pi)
+		local r = r01(i, 4000) * TWO_PI
+		local vt = v * t
+		obj.draw(vt * math_sin(r), -vt * math_cos(r), 0, z * zm, 1, 0, 0, ang + rot_v * t)
+	end
+end
+
+@砕け散る(シーン)
+--label:ExEdit_Plus
+--track0:サイズ,0,200,50
+--dialog:中心X,ax=0;中心Y,ay=0;中心Z,az=0;速度,speed=100;重力,grav=100;時間差,delay=100;距離影響,impact=100;ランダム回転,spin=100;ランダム方向,diff=100;再生速度,step=1.0;
+local ok_mlib, mlib = pcall(require, "aul2box")
+local math_floor = math.floor
+local math_sqrt = math.sqrt
+local math_sin = math.sin
+local math_cos = math.cos
+local tm = step * 1.6 * obj.getvalue("scenechange")
+local sz = obj.track0 * obj.h / 480.0
+local gv = grav * (obj.h / 480.0) * 6.0
+local dl = delay * 0.002
+local imp = impact * 0.1
+local spn = math_floor(spin * 10) * 0.01
+local df = diff / 80.0
+if sz < 10 then sz = 10 end
+local xl, yl = obj.w, obj.h
+local xl_h, yl_h = xl * 0.5, yl * 0.5
+local sp = speed * 0.01 * math_sqrt(imp > 0 and imp or 0)
+local w = math_floor(xl / sz)
+local h = math_floor(yl / sz)
+local l = math_sqrt(xl * xl + yl * yl)
+if w < 2 then w = 2 elseif w > xl then w = xl end
+if h < 2 then h = 2 elseif h > yl then h = yl end
+local inv_w = xl / w
+local inv_h = yl / h
+local inv_l = (l > 1e-12) and (1.0 / l) or 0.0
+local inv_l2_imp = inv_l * inv_l * imp
+local pw = inv_w / 2.3
+local ph = inv_h / 2.3
+local seed_base = (obj.id or obj.layer or 1) * 137 + 53
+local function rsigned(a, b, ch)
+	if ok_mlib and mlib.rand01 then
+		return mlib.rand01(seed_base + ch * 1013, a, b) * 2.0 - 1.0
+	end
+	return obj.rand(-10000, 10000, a, b + ch * 1000) * 0.0001
+end
+
+local stride = w + 1
+local gu = {}
+local gv_y = {}
+for y = 0, h do
+	local by = y * inv_h
+	local is_yedge = (y == 0 or y == h)
+	local row = y * stride
+	for x = 0, w do
+		local idx = row + x
+		gu[idx] = (x == 0 or x == w) and (x * inv_w) or (x * inv_w + rsigned(x, y, 0) * pw)
+		gv_y[idx] = is_yedge and by or (by + rsigned(x, y, 1) * ph)
+	end
+end
+
+local last_aa = -1
+for y = 0, h - 1 do
+	local r0 = y * stride
+	local r1 = r0 + stride
+	for x = 0, w - 1 do
+		local i0, i1, i2, i3 = r0 + x, r0 + x + 1, r1 + x + 1, r1 + x
+		local u0, u1, u2, u3 = gu[i0], gu[i1], gu[i2], gu[i3]
+		local v0, v1, v2, v3 = gv_y[i0], gv_y[i1], gv_y[i2], gv_y[i3]
+		local gx = (u0 + u1 + u2 + u3) * 0.25
+		local gy = (v0 + v1 + v2 + v3) * 0.25
+		local cx = gx - xl_h
+		local cy = gy - yl_h
+		local vx = cx - ax
+		local vy = cy - ay
+		local vz = -az
+		local d2 = vx * vx + vy * vy + vz * vz
+		local dist = math_sqrt(d2)
+		local t = tm - dist * inv_l * dl
+		if t <= 0.0 then
+			if last_aa ~= 0 then
+				obj.setoption("antialias", 0)
+				last_aa = 0
+			end
+			obj.drawpoly(u0 - xl_h, v0 - yl_h, 0, u1 - xl_h, v1 - yl_h, 0, u2 - xl_h, v2 - yl_h, 0, u3 - xl_h, v3 - yl_h, 0, u0, v0, u1, v1, u2, v2, u3, v3)
+		else
+			if last_aa ~= 1 then
+				obj.setoption("antialias", 1)
+				last_aa = 1
+			end
+			local rx = t * rsigned(x, y, 2) * spn
+			local ry = t * rsigned(x, y, 3) * spn
+			local rz = t * rsigned(x, y, 4) * spn
+			local sx, cx_r = math_sin(rx), math_cos(rx)
+			local sy, cy_r = math_sin(ry), math_cos(ry)
+			local sz_r, cz_r = math_sin(rz), math_cos(rz)
+			local m00 = cy_r * cz_r
+			local m01 = -cy_r * sz_r
+			local m10 = cx_r * sz_r + sx * cz_r * sy
+			local m11 = cx_r * cz_r - sx * sz_r * sy
+			local m20 = sx * sz_r - cx_r * cz_r * sy
+			local m21 = sx * cz_r + cx_r * sz_r * sy
+
+			local att = 1.0 / (1.0 + d2 * inv_l2_imp)
+			local ts = t * sp
+			local s_df = sz * df
+			local ox = cx + ts * (vx * att + rsigned(x, y, 5) * s_df)
+			local oy = cy + ts * (vy * att + rsigned(x, y, 6) * s_df) + t * t * gv
+			local oz = ts * (vz * att + rsigned(x, y, 7) * s_df)
+
+			local dx0, dy0 = u0 - gx, v0 - gy
+			local dx1, dy1 = u1 - gx, v1 - gy
+			local dx2, dy2 = u2 - gx, v2 - gy
+			local dx3, dy3 = u3 - gx, v3 - gy
+			obj.drawpoly(
+				m00 * dx0 + m01 * dy0 + ox, m10 * dx0 + m11 * dy0 + oy, m20 * dx0 + m21 * dy0 + oz,
+				m00 * dx1 + m01 * dy1 + ox, m10 * dx1 + m11 * dy1 + oy, m20 * dx1 + m21 * dy1 + oz,
+				m00 * dx2 + m01 * dy2 + ox, m10 * dx2 + m11 * dy2 + oy, m20 * dx2 + m21 * dy2 + oz,
+				m00 * dx3 + m01 * dy3 + ox, m10 * dx3 + m11 * dy3 + oy, m20 * dx3 + m21 * dy3 + oz,
+				u0, v0, u1, v1, u2, v2, u3, v3
+			)
+		end
+	end
+end
+
+@ページめくり
+--label:ExEdit_Plus
+--track0:陰影,0,100,50
+--track1:奥行き,0,200,100
+local t = obj.getvalue("scenechange")
+local w = obj.w * 0.5
+local h = obj.h * 0.5
+local w2, h2 = w + w, h + h
+obj.copybuffer("tmp", "frm")
+obj.drawpoly(0, -h, 0, w, -h, 0, w, h, 0, 0, h, 0, w, 0, w2, 0, w2, h2, w, h2)
+local ang = math.pi * t
+local c = math.cos(ang)
+local z = math.sin(ang) * w * obj.track1 * 0.01
+local x = c * w
+local l = 100.0 - obj.track0 * (1.0 - math.abs(c))
+if t < 0.5 then
+	obj.effect("色調補正", "輝度", l, "彩度", l)
+	obj.drawpoly(-x, -h, -z, 0, -h, 0, 0, h, 0, -x, h, -z, 0, 0, w, 0, w, h2, 0, h2)
+else
+	obj.load("tempbuffer")
+	obj.effect("色調補正", "輝度", l, "彩度", l)
+	obj.drawpoly(-x, -h, -z, 0, -h, 0, 0, h, 0, -x, h, -z, w2, 0, w, 0, w, h2, w2, h2)
+end

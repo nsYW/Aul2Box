@@ -1,0 +1,200 @@
+; PerfOpt Performance Suite — English Localization & Tooltips
+; UTF-8 without BOM, LF
+[Language]
+Information=PerfOpt Zero-Hook Performance & Profiler Suite English Localization Pack v1.0 (PerfOpt.aux2 + 6 Fast GPU Filters + Performance Monitor + ProfilerHUD)
+SubLanguage=Default
+
+[PerfOpt.aux2]
+PerfOpt.aux2=PerfOpt Zero-Hook Performance & Profiler Hub
+PerfOpt Performance Suite=PerfOpt Performance Suite
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0
+PerfOpt Audit Timeline=PerfOpt Audit Timeline
+PerfOpt Performance Monitor=PerfOpt Performance Monitor
+PerfOpt Fast Blur=PerfOpt Fast Blur
+PerfOpt Fast Glow=PerfOpt Fast Glow
+PerfOpt Fast Outline & Shadow=PerfOpt Fast Outline & Shadow
+PerfOpt Fast Resize & Anime4K=PerfOpt Fast Resize & Anime4K
+PerfOpt Fast Oklab Chroma Key=PerfOpt Fast Oklab Chroma Key
+PerfOpt Fast Noise & Grain=PerfOpt Fast Noise & Grain
+
+[PerfOpt Performance Monitor]
+PerfOpt Performance Monitor=PerfOpt Performance Monitor
+Audit Timeline=Audit Timeline
+Purge VRAM Pool=Purge VRAM Pool
+Reset Stats=Reset Stats
+
+[PerfOpt Fast Blur]
+PerfOpt Fast Blur=PerfOpt Fast Blur
+Radius=Radius
+Aspect=Aspect
+Quality=Quality
+Auto (LDS Gauss / Kawase)=Auto (LDS Gauss / Kawase)
+Exact LDS Gaussian=Exact LDS Gaussian
+Dual-Kawase Ultra=Dual-Kawase Ultra
+Keep Alpha=Keep Alpha
+
+[Tips.PerfOpt Fast Blur]
+effect.name=Zero-copy precompiled DXBC compute-shader fast blur in PerfOpt.aux2.\nCombines 16x16 groupshared LDS linear-light separable Gaussian and Dual-Kawase pyramids for ultra-fast blurring at any radius.
+Radius=Blur spread radius in pixels (0 to 500). Auto mode uses exact LDS Gaussian for small radii and Dual-Kawase for large radii.
+Aspect=Horizontal vs. vertical blur aspect ratio (-1 vertical bias, 0 isotropic, +1 horizontal bias).
+Quality=Select compute path: Auto adaptive switching, Exact LDS Gaussian, or ultra-fast Dual-Kawase pyramid.
+Keep Alpha=Preserves the original alpha channel silhouette while blurring only RGB color.
+
+[PerfOpt Fast Glow]
+PerfOpt Fast Glow=PerfOpt Fast Glow
+Threshold=Threshold
+Soft Knee=Soft Knee
+Intensity=Intensity
+Radius=Radius
+Blend Mode=Blend Mode
+Linear HDR Additive=Linear HDR Additive
+Soft Screen=Soft Screen
+Glow Only=Glow Only
+Tint=Tint
+Anamorphic=Anamorphic
+
+[Tips.PerfOpt Fast Glow]
+effect.name=Zero-copy HDR fast glow filter in PerfOpt.aux2.\nFeatures Karis anti-firefly averaging, soft-knee highlight extraction, and multi-level HDR pyramid bloom.
+Threshold=Linear luminance threshold above which highlights contribute to the bloom halo.
+Soft Knee=Soft transition knee width around the luminance threshold to avoid harsh bloom cutoffs.
+Intensity=Brightness multiplier for the composited HDR bloom halo.
+Radius=Spatial spread radius of the multi-mip glow pyramid in pixels.
+Blend Mode=Compositing mode: Linear HDR Additive, Soft Screen, or Glow Only.
+Tint=Color tint multiplied onto the extracted bloom halo.
+Anamorphic=Anamorphic bloom stretch bias (-1 vertical streak, 0 circular, +1 horizontal cinema streak).
+
+[PerfOpt Fast Outline & Shadow]
+PerfOpt Fast Outline & Shadow=PerfOpt Fast Outline & Shadow
+Outline Width=Outline Width
+Outline Color=Outline Color
+Outline Alpha=Outline Alpha
+Shadow Offset X=Shadow Offset X
+Shadow Offset Y=Shadow Offset Y
+Shadow Blur=Shadow Blur
+Shadow Color=Shadow Color
+Shadow Alpha=Shadow Alpha
+Alpha Threshold=Alpha Threshold
+
+[Tips.PerfOpt Fast Outline & Shadow]
+effect.name=O(log N) exact Euclidean anti-aliased outline and soft drop shadow powered by JFA+1 Jump Flooding SDF in PerfOpt.aux2.\nStays razor-smooth and fast even at extreme outline widths.
+Outline Width=Exact Euclidean outline width expanded outward from the silhouette in pixels (up to 500 px).
+Outline Color=Outline fill color.
+Outline Alpha=Outline opacity (0 to 1).
+Shadow Offset X=Horizontal drop shadow offset in pixels.
+Shadow Offset Y=Vertical drop shadow offset in pixels.
+Shadow Blur=Analytical SDF shadow edge softness/blur radius in pixels.
+Shadow Color=Drop shadow color.
+Shadow Alpha=Drop shadow opacity (0 to 1).
+Alpha Threshold=Source alpha cutoff threshold used to seed the JFA distance field boundary.
+
+[PerfOpt Fast Resize & Anime4K]
+PerfOpt Fast Resize & Anime4K=PerfOpt Fast Resize & Anime4K
+Scale=Scale
+Filter Mode=Filter Mode
+Lanczos-3 (Anti-Ring)=Lanczos-3 (Anti-Ring)
+Catmull-Rom=Catmull-Rom
+Bilinear + Anime4K=Bilinear + Anime4K
+Anime4K Strength=Anime4K Strength
+Line Thin=Line Thin
+Anti-Ring=Anti-Ring
+
+[Tips.PerfOpt Fast Resize & Anime4K]
+effect.name=Fast GPU resampler and Anime4K-v4 Restore-S adaptive sharpen filter in PerfOpt.aux2.\nCombines anti-ringing Lanczos-3 / Catmull-Rom scaling with crisp anime line restoration.
+Scale=Image scaling factor (0.1 to 4.0). Set to 1.0 for native-resolution Anime4K sharpening.
+Filter Mode=Select resampling kernel: Anti-Ringing Lanczos-3, Catmull-Rom bicubic, or Bilinear + Anime4K.
+Anime4K Strength=Anime4K-v4 gradient-guided sharpening and deblurring strength (0 disables Anime4K).
+Line Thin=Dark-line thinning strength to tighten bloated or blurry anime ink lines.
+Anti-Ring=Local neighborhood clamping strength to suppress bright/dark ringing halos along sharp edges.
+
+[PerfOpt Fast Oklab Chroma Key]
+PerfOpt Fast Oklab Chroma Key=PerfOpt Fast Oklab Chroma Key
+Key Color=Key Color
+Tolerance=Tolerance
+Softness=Softness
+Despill=Despill
+Edge Feather=Edge Feather
+Choke=Choke
+View Matte=View Matte
+
+[Tips.PerfOpt Fast Oklab Chroma Key]
+effect.name=Perceptually uniform Oklab GPU chroma keyer in PerfOpt.aux2.\nSeparates green/blue screens cleanly in Oklab chromaticity space with luminance-preserving edge despill.
+Key Color=Target backdrop color to key out (default chroma green #00FF00).
+Tolerance=Chromaticity distance tolerance in Oklab space; increase to clear unevenly lit screen areas.
+Softness=Transition feather band between background and foreground for natural hair and motion blur.
+Despill=Luminance-preserving spill suppression that removes green/blue bounce light on foreground edges.
+Edge Feather=Post-key edge feathering radius in pixels.
+Choke=Shrinks (positive) or expands (negative) the matte boundary to eliminate thin fringing.
+View Matte=Displays the grayscale alpha matte for precise inspection of residual screen noise and edges.
+
+[PerfOpt Fast Noise & Grain]
+PerfOpt Fast Noise & Grain=PerfOpt Fast Noise & Grain
+Mode=Mode
+HDR Film Grain (PCG+IGN)=HDR Film Grain (PCG+IGN)
+OpenSimplex2S fBm Overlay=OpenSimplex2S fBm Overlay
+OpenSimplex2S fBm Replace=OpenSimplex2S fBm Replace
+Worley Cellular=Worley Cellular
+Strength=Strength
+Scale=Scale
+Octaves=Octaves
+Speed=Speed
+Chroma=Chroma
+Seed=Seed
+
+[Tips.PerfOpt Fast Noise & Grain]
+effect.name=Zero-copy GPU procedural noise and photographic HDR film grain filter in PerfOpt.aux2.\nSupports PCG+IGN film grain, OpenSimplex2S fBm, and Worley cellular patterns.
+Mode=Select generator mode: HDR Film Grain, OpenSimplex2S fBm Overlay, fBm Replace, or Worley Cellular.
+Strength=Film grain amplitude or procedural noise blend strength.
+Scale=Spatial feature scale in pixels for OpenSimplex2S and Worley modes.
+Octaves=Number of fractal fBm octaves (1 to 6) controlling fine detail richness.
+Speed=Temporal animation speed across frames (0 freezes the pattern).
+Chroma=Chromatic grain color mix (0 = monochrome luma grain, 1 = full RGB color grain).
+Seed=Deterministic PRNG seed for repeatable output across timeline scrubbing.
+
+[PerfOpt_ProfilerHUD]
+PerfOpt_ProfilerHUD=PerfOpt Live Profiler HUD & Benchmark
+表示モード=Display Mode
+リアルタイム性能HUD=Real-Time Performance HUD
+LuaJIT Trace/NYI監査オーバーレイ=LuaJIT Trace / NYI Audit Overlay
+GPU高速ブラー/グロー/輪郭ベンチマーク切替=GPU Fast Blur / Glow / Outline Benchmark
+HUDスケール(%)=HUD Scale (%)
+背景不透明度(%)=Panel Opacity (%)
+表示位置X=HUD Position X
+表示位置Y=HUD Position Y
+出力時は自動非表示=Auto-Hide on Export
+LuaJIT Trace/NYI監査を有効化=Enable LuaJIT Trace / NYI Audit
+getpixeldata/putpixel回帰検出=Detect getpixeldata / putpixel Readbacks
+GPU高速ベンチマーク設定=GPU Fast Benchmark Settings
+ベンチマーク処理=Benchmark Operation
+高速ガウシアンブラー (Blur)=Fast Gaussian Blur
+高速HDRグロー (Glow)=Fast HDR Glow
+高速輪郭・影 (Outline)=Fast Outline & Shadow
+処理半径(px)=Process Radius (px)
+強度=Intensity
+グロー/輪郭色=Glow / Outline Color
+PerfOptゼロコピーGPU経路を優先=Prefer PerfOpt Zero-Copy GPU Path
+HUDフォント=HUD Font
+
+[Tips.PerfOpt_ProfilerHUD]
+effect.name=On-canvas real-time performance profiler HUD, LuaJIT Trace/NYI X-Ray auditor, and zero-copy GPU benchmark.\nTracks frame times (EMA/P95/Max), Lua GC churn, DXGI VRAM usage, and CPU readback stalls.
+表示モード=Switch between Real-Time Performance HUD, LuaJIT Trace/NYI compiler abort X-Ray, and Native GPU vs. HLSL benchmark mode.
+HUDスケール(%)=Scales the on-canvas HUD panel and text size (40% to 200%).
+背景不透明度(%)=Opacity of the translucent dark HUD backdrop card (0% shows text only).
+表示位置X=Horizontal HUD panel offset from canvas center in pixels.
+表示位置Y=Vertical HUD panel offset from canvas center in pixels.
+出力時は自動非表示=Automatically hides the HUD overlay during video export so profiling text never renders into final output.
+LuaJIT Trace/NYI監査を有効化=Hooks LuaJIT profiling callbacks to record trace aborts and C-stitches so script bottlenecks can be pinpointed.
+getpixeldata/putpixel回帰検出=Detects expensive CPU-GPU pipeline stalls caused by legacy getpixeldata/putpixeldata calls in active scripts.
+ベンチマーク処理=Select benchmark workload in Mode 2: Fast Blur, Fast HDR Glow, or Fast Outline.
+処理半径(px)=Blur, glow, or outline radius in pixels used during benchmark mode.
+強度=Glow or outline intensity multiplier in benchmark mode.
+グロー/輪郭色=Tint or outline color used during benchmark mode.
+PerfOptゼロコピーGPU経路を優先=Uses PerfOpt.aux2 native compute shaders when enabled; disable to compare against inline HLSL ping-pong latency.
+HUDフォント=Font family used to render HUD telemetry text (monospace fonts such as Consolas keep columns aligned).
+
+[Effect]
+PerfOpt=PerfOpt
+PerfOpt\プロファイラ・最適化=PerfOpt\Profiler & Optimization
+
+[Menu]
+PerfOpt Audit Timeline=PerfOpt Audit Timeline
+PerfOpt Performance Monitor=PerfOpt Performance Monitor

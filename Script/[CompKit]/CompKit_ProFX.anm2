@@ -1,0 +1,277 @@
+--information:CompKit ProFX Unified Bridge (GPU Optical Flow RSMB / Retime / Datamosh / SVGF Denoise / IBK Keyer / Optical Flares / Z-Defocus) v1.0
+--label:CompKit
+--require:2003500
+--select@comp_mode:VFX Mode=0,RSMB Motion Blur=0,Flow Retime & Datamosh=1,SVGF Temporal Denoise=2,IBK Pro Chroma Keyer=3,Optical Flares (HDR)=4,Z-Defocus (Shared Depth)=5,Planar Stabilizer=6
+--group@grp_rsmb:RSMB Motion Blur Settings,true
+--hide@grp_rsmb:comp_mode~=0
+--track@rsmb_shutter:Shutter Angle,0,720,180,1
+--track@rsmb_samples:Samples,2,24,12,1
+--track@rsmb_sens:Sensitivity,0,4,1,0.01
+--track@rsmb_maxpx:Max Blur (px),1,192,64,1
+--track@rsmb_center:Center Weight,0.1,4,1,0.05
+--select@rsmb_viz:rsmb::Output View=0,Final Motion Blur=0,Motion Vectors (HSV)=1,Occlusion Confidence=2
+--group@grp_retime:Flow Retime & Datamosh Settings,true
+--hide@grp_retime:comp_mode~=1
+--select@rt_mode:Sub Mode=0,Optical Flow Retime=0,Datamosh Advection=1
+--track@rt_blend:Blend T,0,1,0.5,0.005
+--track@rt_advect:Advect Scale,0,6,1.2,0.02
+--track@rt_refresh:Mosh Refresh,0,1,0.04,0.005
+--track@rt_block:Macroblock Size,1,32,1,1
+--track@rt_thresh:Motion Threshold,0,8,0.25,0.05
+--check@rt_reset:Reset Datamosh,false
+--group@grp_svgf:SVGF Temporal Denoise & Deflicker,true
+--hide@grp_svgf:comp_mode~=2
+--track@svgf_temp:Temporal Strength,0,1,0.85,0.01
+--track@svgf_clamp:Ghost Clamp Sigma,0.5,4,1.75,0.05
+--track@svgf_spat:Spatial A-Trous,0,1,0.75,0.01
+--track@svgf_sluma:Edge Luma Sigma,0.1,20,3.5,0.05
+--track@svgf_schrm:Edge Chroma Sigma,0.02,2,0.18,0.01
+--track@svgf_deflick:Deflicker,0,1,0.35,0.01
+--track@svgf_passes:Wavelet Passes,0,3,3,1
+--track@svgf_maxh:Max History,2,32,16,1
+--group@grp_ibk:IBK Pro Chroma Keyer & Light-Wrap,true
+--hide@grp_ibk:comp_mode~=3
+--select@ibk_screen:Screen Type=0,Green Screen=0,Blue Screen=1,Custom Color=2
+--color@ibk_col:Custom Screen,0x0ce60c
+--track@ibk_bal:Screen Balance,0,1,0.5,0.01
+--track@ibk_gain:Screen Gain,0.25,4,1.25,0.01
+--track@ibk_cblk:Clip Black,0,0.95,0.1,0.005
+--track@ibk_cwht:Clip White,0.05,1,0.88,0.005
+--track@ibk_soft:Edge Softness,0,8,1,0.05
+--track@ibk_despill:Despill (Oklab),0,1,0.9,0.01
+--track@ibk_choke:Edge Choke,-6,6,0,0.05
+--track@ibk_wrap:Light-Wrap,0,2,0.25,0.01
+--track@ibk_wrad:Wrap Radius,1,16,6,0.5
+--color@ibk_wcol:Wrap Color,0xe6f2ff
+--select@ibk_view:ibk::Output View=0,Final Composite=0,Alpha Matte=1,Status Map=2,Despilled RGB=3
+--group@grp_flare:Optical Flares (HDR) Settings,true
+--hide@grp_flare:comp_mode~=4
+--track@fl_lx:Light X (%),-150,150,25,0.5
+--track@fl_ly:Light Y (%),-150,150,-20,0.5
+--trackgroup@fl_lx,fl_ly:FlareLightPos
+--track@fl_int:Intensity,0,12,1.25,0.02
+--track@fl_scale:Optical Scale,0.1,4,1,0.02
+--track@fl_disp:Chromatic Disp,0,1,0.45,0.01
+--track@fl_anamo:Anamorphic Streak,0,4,0.85,0.02
+--track@fl_star:Iris Starburst,0,4,0.9,0.02
+--track@fl_blades:Aperture Blades,4,12,6,1
+--track@fl_rot:fl::Iris Rotation,-180,180,0,1
+--track@fl_ghost:Aperture Ghosts,0,4,1,0.02
+--track@fl_hoop:Chromatic Hoop,0,4,0.65,0.02
+--track@fl_dirt:Sensor Lens Dirt,0,3,0.55,0.02
+--color@fl_tint:Light Tint,0xffe6c8
+--check@fl_only:Flare Only,false
+--group@grp_zdef:Z-Defocus (Shared Depth) Settings,true
+--hide@grp_zdef:comp_mode~=5
+--select@zd_src:Depth Source=0,Auto (Mesh3D/SmartFX/Radial)=0,Mesh3D Shared Depth=1,SmartFX Shared Depth=2,Luminance Depth=3,Radial Focus Depth=4
+--check@zd_inv:Invert Depth,false
+--track@zd_focal:Focal Depth,0,1,0.25,0.005
+--track@zd_apert:Aperture,0.1,8,2,0.02
+--track@zd_maxcoc:Max CoC (px),1,48,18,0.5
+--track@zd_blades:Iris Blades,0,12,6,1
+--track@zd_rot:zd::Iris Rotation,-180,180,0,1
+--track@zd_hboost:Bokeh Boost,0,4,0.85,0.05
+--track@zd_dscale:3D Depth Pivot,0.5,50,5,0.1
+--select@zd_viz:zd::Output View=0,Final Z-Defocus=0,Depth Map=1,Signed CoC Heatmap=2
+--group@grp_stab:Planar Stabilizer Settings,true
+--hide@grp_stab:comp_mode~=6
+--track@st_str:Smooth Strength,0,1,0.85,0.01
+--track@st_cut:Min Cutoff (Hz),0.05,8,0.45,0.02
+--track@st_beta:Pan Speed Beta,0,2,0.05,0.005
+--check@st_rot:Stabilize Rotation,true
+--check@st_scale:Stabilize Scale,false
+--check@st_zoom:Auto Edge Zoom,true
+--track@st_maxz:Max Auto Zoom,1,2,1.25,0.01
+--select@st_border:Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
+--check@st_reset:Reset Trajectory,false
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local ok_mod, sc = pcall(obj.module, "CompKit")
+local has_native = (ok_mod and type(sc) == "table" and type(sc.prepare_rsmb) == "function")
+
+if has_native then
+    local tok = 0
+    if comp_mode == 0 then
+        tok = sc.prepare_rsmb({
+            shutter_angle = rsmb_shutter,
+            samples       = rsmb_samples,
+            sensitivity   = rsmb_sens,
+            max_blur_px   = rsmb_maxpx,
+            center_weight = rsmb_center,
+            viz_mode      = rsmb_viz,
+        })
+    elseif comp_mode == 1 then
+        tok = sc.prepare_retime_mosh({
+            mode          = rt_mode,
+            blend_t       = rt_blend,
+            advect_scale  = rt_advect,
+            refresh_rate  = rt_refresh,
+            block_size    = rt_block,
+            motion_thresh = rt_thresh,
+            reset_mosh    = rt_reset,
+        })
+    elseif comp_mode == 2 then
+        tok = sc.prepare_svgf({
+            temporal_strength = svgf_temp,
+            clamp_sigma       = svgf_clamp,
+            spatial_strength  = svgf_spat,
+            sigma_luma        = svgf_sluma,
+            sigma_chroma      = svgf_schrm,
+            deflicker         = svgf_deflick,
+            atrous_passes     = svgf_passes,
+            max_history       = svgf_maxh,
+        })
+    elseif comp_mode == 3 then
+        tok = sc.prepare_ibk_key({
+            screen_type    = ibk_screen,
+            screen_hex     = ibk_col,
+            screen_balance = ibk_bal,
+            screen_gain    = ibk_gain,
+            clip_black     = ibk_cblk,
+            clip_white     = ibk_cwht,
+            edge_softness  = ibk_soft,
+            despill        = ibk_despill,
+            choke          = ibk_choke,
+            light_wrap     = ibk_wrap,
+            wrap_radius    = ibk_wrad,
+            wrap_hex       = ibk_wcol,
+            view_mode      = ibk_view,
+        })
+    elseif comp_mode == 4 then
+        tok = sc.prepare_optical_flares({
+            light_x     = fl_lx * 0.01,
+            light_y     = fl_ly * 0.01,
+            intensity   = fl_int,
+            scale       = fl_scale,
+            chroma_disp = fl_disp,
+            anamorphic  = fl_anamo,
+            starburst   = fl_star,
+            blades      = fl_blades,
+            blade_rot   = fl_rot,
+            ghost_str   = fl_ghost,
+            hoop_str    = fl_hoop,
+            dirt_str    = fl_dirt,
+            tint_hex    = fl_tint,
+            flare_only  = fl_only,
+        })
+    elseif comp_mode == 5 then
+        tok = sc.prepare_z_defocus({
+            depth_source    = zd_src,
+            invert_depth    = zd_inv,
+            focal_depth     = zd_focal,
+            aperture        = zd_apert,
+            max_coc         = zd_maxcoc,
+            blades          = zd_blades,
+            blade_rot       = zd_rot,
+            highlight_boost = zd_hboost,
+            depth_scale     = zd_dscale,
+            viz_mode        = zd_viz,
+        })
+    elseif comp_mode == 6 and type(sc.prepare_stabilizer) == "function" then
+        tok = sc.prepare_stabilizer({
+            strength      = st_str,
+            min_cutoff    = st_cut,
+            beta          = st_beta,
+            stab_rotation = st_rot,
+            stab_scale    = st_scale,
+            auto_zoom     = st_zoom,
+            max_zoom      = st_maxz,
+            border_mode   = st_border,
+            reset_track   = st_reset,
+        })
+    end
+
+    if type(tok) == "number" and tok > 0 then
+        obj.effect("CompKit::Dispatch", "token", tok)
+        return
+    end
+end
+
+if comp_mode == 3 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 3, ibk_screen, ibk_gain, ibk_cblk, ibk_cwht, ibk_despill, 0, 0 }, "copy", "clamp")
+elseif comp_mode == 4 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 4, fl_lx * 0.01, fl_ly * 0.01, fl_int, fl_scale, fl_anamo, 0, 0 }, "copy", "clamp")
+elseif comp_mode == 5 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 5, zd_focal, zd_apert, zd_maxcoc, 0, 0, 0, 0 }, "copy", "clamp")
+end
+
+--[[pixelshader@scomp_fallback_ps:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float p_mode;
+    float p_a;
+    float p_b;
+    float p_c;
+    float p_d;
+    float p_e;
+    float p_f;
+    float p_g;
+};
+
+float4 safe_hdr(float4 v) {
+    bool4 ok = (asuint(v) & 0x7F800000u) != 0x7F800000u;
+    v = ok ? v : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    v.rgb = clamp(v.rgb, 0.0f, 65000.0f);
+    v.a = saturate(v.a);
+    return v;
+}
+
+float4 scomp_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = safe_hdr(src.Sample(smp, uv));
+
+    // Inline fallback for IBK Keyer (comp_mode == 3)
+    if (p_mode > 2.5f && p_mode < 3.5f) {
+        float a_in = max(c.a, 1e-5f);
+        float3 rgb = (c.a > 1e-5f) ? (c.rgb / a_in) : float3(0.0f, 0.0f, 0.0f);
+        float sec = (p_a > 0.5f) ? max(rgb.r, rgb.g) : max(rgb.r, rgb.b);
+        float pri = (p_a > 0.5f) ? rgb.b : rgb.g;
+        float exc = max(pri - sec, 0.0f) / max(pri + sec, 0.12f);
+        float raw_a = saturate(1.0f - exc * max(p_b, 0.25f) * 1.45f);
+        float cb = clamp(p_c, 0.0f, 0.95f);
+        float cw = clamp(p_d, cb + 0.01f, 1.0f);
+        float m = saturate((raw_a - cb) / max(cw - cb, 1e-4f)) * c.a;
+        if (p_a < 0.5f) {
+            rgb.g = max(rgb.g - max(rgb.g - sec, 0.0f) * saturate(p_e), 0.0f);
+        } else {
+            rgb.b = max(rgb.b - max(rgb.b - sec, 0.0f) * saturate(p_e), 0.0f);
+        }
+        return safe_hdr(float4(rgb * m, m));
+    }
+
+    // Inline fallback for Optical Flares (comp_mode == 4)
+    if (p_mode > 3.5f && p_mode < 4.5f) {
+        float2 lpos = float2(0.5f + p_a, 0.5f + p_b);
+        float2 d = uv - lpos;
+        float r = length(d) / max(p_d, 0.1f);
+        float glow = (1.0f / (1.0f + r * r * 180.0f)) * 2.4f + exp(-r * 6.0f) * 0.8f;
+        float streak = exp(-abs(d.y) * 65.0f) * exp(-abs(d.x) * 2.2f) * max(p_e, 0.0f);
+        float3 tint = float3(1.0f, 0.90f, 0.78f);
+        float3 fl = tint * (glow + streak) * max(p_c, 0.0f);
+        return safe_hdr(float4(c.rgb + fl, saturate(c.a + saturate(dot(fl, float3(0.2126f, 0.7152f, 0.0722f)) * 0.35f))));
+    }
+
+    // Inline fallback for Z-Defocus (comp_mode == 5): lightweight 9-tap radial bokeh
+    if (p_mode > 4.5f && p_mode < 5.5f) {
+        float depth = saturate(length(uv - 0.5f) * 1.4142f);
+        float coc = abs(depth - p_a) * max(p_b, 0.1f) * clamp(p_c, 1.0f, 24.0f) * 0.002f;
+        float4 acc = c;
+        float2 dirs[8] = {
+            float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f),
+            float2(0.707f, 0.707f), float2(-0.707f, 0.707f), float2(0.707f, -0.707f), float2(-0.707f, -0.707f)
+        };
+        [unroll]
+        for (uint k = 0u; k < 8u; ++k) {
+            acc += safe_hdr(src.Sample(smp, uv + dirs[k] * coc));
+        }
+        return safe_hdr(acc * (1.0f / 9.0f));
+    }
+
+    return c;
+}
+
+]]

@@ -1,0 +1,9 @@
+EXPORTS
+    RequiredVersion
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    Mesh3D_GetLastDepthSRV

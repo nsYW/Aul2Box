@@ -1,0 +1,279 @@
+#include "common_mesh3d.hpp"
+#include "scene_types.hpp"
+#include "gpu_renderer.hpp"
+
+// Script Module Bridge ("Mesh3D")
+// STRICT SAFETY INVARIANT:
+//   ZERO ID3D11Device / ID3D11DeviceContext calls anywhere in this file!
+//   Every function strictly runs CPU-side validation, CPU mesh preloading, or enqueues
+//   a RenderRequest into RenderCommandQueue and returns a generational 31-bit integer token.
+
+namespace mesh3d {
+
+namespace {
+
+bool is_param_table(SCRIPT_MODULE_PARAM* p, int idx) noexcept {
+    if (!p || !p->get_param_num || idx >= p->get_param_num()) return false;
+    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
+        return p->get_param_type(idx) == PARAM_TYPE::TABLE;
+    }
+    return true;
+}
+
+bool has_table_str(SCRIPT_MODULE_PARAM* p, int idx, const char* key, std::string& out) {
+    if (!p || !p->get_param_table_string) return false;
+    LPCSTR s = p->get_param_table_string(idx, key);
+    if (!s || s[0] == '\0') return false;
+    out = s;
+    return true;
+}
+
+float tbl_f_pos(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
+    if (!p || !p->get_param_table_double) return def;
+    double v = p->get_param_table_double(idx, key);
+    if (!std::isfinite(v) || v == 0.0) return def;
+    return static_cast<float>(v);
+}
+
+float tbl_f_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
+    if (!p || !p->get_param_table_double) return def;
+    double v = p->get_param_table_double(idx, key);
+    return std::isfinite(v) ? static_cast<float>(v) : def;
+}
+
+int tbl_i_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
+    if (!p || !p->get_param_table_int) return def;
+    return p->get_param_table_int(idx, key);
+}
+
+bool tbl_b_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool def) noexcept {
+    if (!p) return def;
+    if (p->get_param_table_boolean) {
+        return p->get_param_table_boolean(idx, key);
+    }
+    if (p->get_param_table_int) {
+        return p->get_param_table_int(idx, key) != 0;
+    }
+    return def;
+}
+
+void unpack_hex_rgb(int hex, float rgb[3]) noexcept {
+    rgb[0] = static_cast<float>((hex >> 16) & 0xFF) / 255.0f;
+    rgb[1] = static_cast<float>((hex >>  8) & 0xFF) / 255.0f;
+    rgb[2] = static_cast<float>( hex        & 0xFF) / 255.0f;
+}
+
+void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (!g_cmd_queue) {
+        if (p && p->set_error) p->set_error("Mesh3D: plugin not initialized");
+        return;
+    }
+
+    RenderRequest req{};
+    if (is_param_table(p, 0)) {
+        int w = tbl_i_any(p, 0, "width", 0);
+        int h = tbl_i_any(p, 0, "height", 0);
+        if (w > 0) req.width  = clamp_i(w, 64, static_cast<int>(kMaxCanvasDim));
+        if (h > 0) req.height = clamp_i(h, 64, static_cast<int>(kMaxCanvasDim));
+
+        int mt = tbl_i_any(p, 0, "model_type", 0);
+        req.model_type = static_cast<ProceduralMeshType>(clamp_i(mt, 0, 5));
+
+        std::string mpath;
+        if (has_table_str(p, 0, "model_path", mpath)) {
+            req.model_path = utf8_to_wide(mpath);
+            req.model_type = ProceduralMeshType::External;
+        }
+
+        int no_norm = tbl_i_any(p, 0, "no_normalize", 0);
+        req.auto_normalize = (no_norm == 0);
+        req.ground_plane   = tbl_b_opt(p, 0, "ground_plane", true);
+        float gy = tbl_f_any(p, 0, "ground_y", -1.35f);
+        if (gy != 0.0f) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
+
+        req.shading_mode = clamp_i(tbl_i_any(p, 0, "shading_mode", 0), 0, 5);
+
+        req.tx    = clamp_f(tbl_f_any(p, 0, "tx", 0.0f), -100.0f, 100.0f);
+        req.ty    = clamp_f(tbl_f_any(p, 0, "ty", 0.0f), -100.0f, 100.0f);
+        req.tz    = clamp_f(tbl_f_any(p, 0, "tz", 0.0f), -100.0f, 100.0f);
+        req.rx    = clamp_f(tbl_f_any(p, 0, "rx", 0.0f), -3600.0f, 3600.0f);
+        req.ry    = clamp_f(tbl_f_any(p, 0, "ry", 0.0f), -3600.0f, 3600.0f);
+        req.rz    = clamp_f(tbl_f_any(p, 0, "rz", 0.0f), -3600.0f, 3600.0f);
+        req.scale = clamp_f(tbl_f_pos(p, 0, "scale", 1.0f), 0.01f, 50.0f);
+
+        req.anim_time = tbl_f_any(p, 0, "anim_time", 0.0f);
+        req.anim_clip = (std::max)(0, tbl_i_any(p, 0, "anim_clip", 0));
+        req.dq_twist  = clamp_f(tbl_f_any(p, 0, "dq_twist", 0.0f), -360.0f, 360.0f);
+
+        req.sync_au2_camera = tbl_b_opt(p, 0, "sync_camera", false);
+        req.au2_cam_scale   = clamp_f(tbl_f_pos(p, 0, "cam_scale", 256.0f), 16.0f, 4096.0f);
+        req.cam_yaw_deg     = tbl_f_any(p, 0, "cam_yaw", 25.0f);
+        req.cam_pitch_deg   = clamp_f(tbl_f_any(p, 0, "cam_pitch", 18.0f), -88.0f, 88.0f);
+        req.cam_dist        = clamp_f(tbl_f_pos(p, 0, "cam_dist", 4.2f), 0.25f, 100.0f);
+        req.cam_fov_deg     = clamp_f(tbl_f_pos(p, 0, "cam_fov", 45.0f), 10.0f, 130.0f);
+        if (tbl_b_opt(p, 0, "use_explicit_cam", false)) {
+            req.use_explicit_cam = true;
+            req.cam_pos[0]    = tbl_f_any(p, 0, "cam_x", 0.0f);
+            req.cam_pos[1]    = tbl_f_any(p, 0, "cam_y", 1.2f);
+            req.cam_pos[2]    = tbl_f_any(p, 0, "cam_z", 4.2f);
+            req.cam_target[0] = tbl_f_any(p, 0, "target_x", 0.0f);
+            req.cam_target[1] = tbl_f_any(p, 0, "target_y", 0.0f);
+            req.cam_target[2] = tbl_f_any(p, 0, "target_z", 0.0f);
+            req.cam_roll_deg  = tbl_f_any(p, 0, "cam_roll", 0.0f);
+        }
+
+        req.override_material = (req.model_type != ProceduralMeshType::External) || tbl_b_opt(p, 0, "override_material", false);
+        int ahex = tbl_i_any(p, 0, "albedo_hex", -1);
+        if (ahex > 0) {
+            unpack_hex_rgb(ahex, req.albedo_rgb);
+        } else {
+            float ar = tbl_f_any(p, 0, "albedo_r", 0.0f);
+            float ag = tbl_f_any(p, 0, "albedo_g", 0.0f);
+            float ab = tbl_f_any(p, 0, "albedo_b", 0.0f);
+            if (ar > 0.0f || ag > 0.0f || ab > 0.0f) {
+                req.albedo_rgb[0] = clamp_f(ar, 0.0f, 1.0f);
+                req.albedo_rgb[1] = clamp_f(ag, 0.0f, 1.0f);
+                req.albedo_rgb[2] = clamp_f(ab, 0.0f, 1.0f);
+            }
+        }
+        req.opacity             = clamp_f(tbl_f_pos(p, 0, "opacity", 1.0f), 0.0f, 1.0f);
+        req.metallic            = clamp_f(tbl_f_any(p, 0, "metallic", 0.85f), 0.0f, 1.0f);
+        req.roughness           = clamp_f(tbl_f_pos(p, 0, "roughness", 0.22f), 0.045f, 1.0f);
+        req.anisotropy          = clamp_f(tbl_f_any(p, 0, "anisotropy", 0.0f), -0.95f, 0.95f);
+        req.clearcoat           = clamp_f(tbl_f_any(p, 0, "clearcoat", 0.0f), 0.0f, 1.0f);
+        req.clearcoat_roughness = clamp_f(tbl_f_pos(p, 0, "clearcoat_roughness", 0.12f), 0.045f, 1.0f);
+        req.iridescence         = clamp_f(tbl_f_any(p, 0, "iridescence", 0.0f), 0.0f, 1.0f);
+        req.film_thickness_nm   = clamp_f(tbl_f_pos(p, 0, "film_nm", 480.0f), 100.0f, 1200.0f);
+        req.iridescence_ior     = clamp_f(tbl_f_pos(p, 0, "iridescence_ior", 1.30f), 1.05f, 2.5f);
+        req.normal_strength     = clamp_f(tbl_f_pos(p, 0, "normal_strength", 1.0f), 0.0f, 3.0f);
+        req.emissive_boost      = clamp_f(tbl_f_pos(p, 0, "emissive_boost", 1.0f), 0.0f, 16.0f);
+
+        req.key_azim_deg   = tbl_f_any(p, 0, "key_azim", 42.0f);
+        req.key_elev_deg   = clamp_f(tbl_f_pos(p, 0, "key_elev", 42.0f), -45.0f, 89.0f);
+        req.key_intensity  = clamp_f(tbl_f_pos(p, 0, "key_intensity", 3.8f), 0.0f, 32.0f);
+        int khex = tbl_i_any(p, 0, "key_hex", 0);
+        if (khex > 0) unpack_hex_rgb(khex, req.key_rgb);
+
+        req.rim_intensity  = clamp_f(tbl_f_any(p, 0, "rim_intensity", 0.0f), 0.0f, 32.0f);
+        int rhex = tbl_i_any(p, 0, "rim_hex", 0);
+        if (rhex > 0) unpack_hex_rgb(rhex, req.rim_rgb);
+
+        req.spot_enable    = tbl_b_opt(p, 0, "spot_enable", false);
+        req.spot_intensity = clamp_f(tbl_f_pos(p, 0, "spot_intensity", 4.0f), 0.0f, 32.0f);
+        req.ibl_intensity  = clamp_f(tbl_f_pos(p, 0, "ibl_intensity", 0.85f), 0.0f, 16.0f);
+        req.ibl_rot_deg    = tbl_f_any(p, 0, "ibl_rot", 0.0f);
+
+        req.cast_shadows   = tbl_b_opt(p, 0, "cast_shadows", true);
+        req.shadow_bias    = clamp_f(tbl_f_pos(p, 0, "shadow_bias", 0.0015f), 0.0001f, 0.05f);
+        req.tonemap_mode   = clamp_i(tbl_i_any(p, 0, "tonemap", 2), 0, 4);
+        req.exposure_ev    = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
+    }
+
+    int32_t tok = g_cmd_queue->enqueue(std::move(req));
+    if (p && p->push_result_int) p->push_result_int(tok);
+    S3D_MOD_CATCH(p)
+}
+
+void mod_preload_mesh(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    bool ok = false;
+    if (g_gpu_renderer && p && p->get_param_num && p->get_param_num() >= 1 && p->get_param_string) {
+        LPCSTR path_utf8 = p->get_param_string(0);
+        if (path_utf8 && path_utf8[0] != '\0') {
+            ok = g_gpu_renderer->preload_model_cpu(utf8_to_wide(path_utf8));
+        }
+    }
+    if (p && p->push_result_boolean) p->push_result_boolean(ok);
+    S3D_MOD_CATCH(p)
+}
+
+void mod_get_mesh_info(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (!p || !p->push_result_table_int) return;
+    MeshInfoSummary info{};
+    if (g_gpu_renderer && p->get_param_num && p->get_param_num() >= 1 && p->get_param_string) {
+        LPCSTR path_utf8 = p->get_param_string(0);
+        if (path_utf8 && path_utf8[0] != '\0') {
+            info = g_gpu_renderer->get_mesh_info_cpu(utf8_to_wide(path_utf8));
+        }
+    }
+    static LPCSTR kKeys[] = {
+        "vertices", "indices", "triangles", "submeshes",
+        "materials", "textures", "bones", "animations", "valid"
+    };
+    int vals[] = {
+        info.vertices, info.indices, info.triangles, info.submeshes,
+        info.materials, info.textures, info.bones, info.animations, info.valid
+    };
+    p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    S3D_MOD_CATCH(p)
+}
+
+void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (g_cmd_queue) g_cmd_queue->clear();
+    if (g_gpu_renderer) g_gpu_renderer->clear_cache();
+    if (p && p->push_result_boolean) p->push_result_boolean(true);
+    S3D_MOD_CATCH(p)
+}
+
+void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
+    S3D_MOD_TRY
+    if (!p || !p->push_result_table_int) return;
+
+    DWORD host_v = g_host_version.load(std::memory_order_relaxed);
+    int vram_kb  = g_gpu_renderer ? static_cast<int>(g_gpu_renderer->vram_used_bytes() / 1024ULL) : 0;
+    int models   = g_gpu_renderer ? g_gpu_renderer->cached_model_count() : 0;
+    int msaa     = g_gpu_renderer ? g_gpu_renderer->msaa_sample_count() : 4;
+    int pending  = g_cmd_queue    ? g_cmd_queue->pending_count() : 0;
+
+    static LPCSTR kKeys[] = {
+        "api_version",
+        "host_version",
+        "shader_count",
+        "msaa_samples",
+        "shadow_map_size",
+        "max_bones",
+        "cached_models",
+        "vram_used_kb",
+        "queue_pending",
+        "has_hidemenu",
+        "has_depth_export",
+        "hardware_pbr"
+    };
+    int vals[] = {
+        static_cast<int>(kApiVersion),
+        static_cast<int>(host_v),
+        static_cast<int>(kShaderCount),
+        msaa,
+        static_cast<int>(kShadowMapSize),
+        static_cast<int>(kMaxBones),
+        models,
+        vram_kb,
+        pending,
+        (host_v >= kVerHideMenu) ? 1 : 0,
+        1,
+        1
+    };
+    p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
+    S3D_MOD_CATCH(p)
+}
+
+SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
+    { L"prepare_render",   &mod_prepare_render },
+    { L"preload_mesh",     &mod_preload_mesh },
+    { L"get_mesh_info",    &mod_get_mesh_info },
+    { L"clear_cache",      &mod_clear_cache },
+    { L"get_capabilities", &mod_get_capabilities },
+    { nullptr,             nullptr }
+};
+
+}
+
+SCRIPT_MODULE_TABLE g_s3d_mod_table = {
+    L"Mesh3D True Hardware DirectX 11 4xMSAA PBR 3D Engine v1.0.0",
+    g_s3d_mod_functions
+};
+
+}

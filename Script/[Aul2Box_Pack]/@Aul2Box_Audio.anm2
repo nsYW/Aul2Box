@@ -1,0 +1,459 @@
+@音リアクト
+--information:Aul2Box 音リアクト (84帯域CQT/12音高/ビート/3帯域＋二階バネ＋HDR発光＆7帯域色収差)
+--label:Aul2Box\音連動
+--require:2003500
+--select@band_mode:解析種別=0,CQT音高=0,12音階=1,ビート検=2,3帯域=3
+--group@grp_ar0:CQT設定,true
+--hide@grp_ar0:band_mode~=0
+--track@cqt_note:対象音高,0,83,24,1
+--track@cqt_span:半音幅,1,24,6,1
+--group@grp_ar1:音階設定,true
+--hide@grp_ar1:band_mode~=1
+--select@chroma_pc:対象音名=0,C音=0,C#音=1,D音=2,D#音=3,E音=4,F音=5,F#音=6,G音=7,G#音=8,A音=9,A#音=10,B音=11,全音最大=12
+--group@grp_ar2:ビート設定,true
+--hide@grp_ar2:band_mode~=2
+--track@beat_decay:減衰速度,1,20,7.5,0.2
+--check@beat_bpm_sync:BPM補助,1
+--group@grp_ar3:帯域設定,true
+--hide@grp_ar3:band_mode~=3
+--select@env_band:対象帯域=0,低音域=0,中音域=1,高音域=2,全帯域=3
+--group:応答動力学,true
+--track@sens:感度,0.1,10,2.2,0.05
+--track@thresh:しきい値,0,1,0.08,0.01
+--track@dyn_f:バネ周波,0.5,20,4.5,0.1
+--track@dyn_z:減衰比,0.1,2.0,0.62,0.02
+--track@dyn_r:応答係数,-2,3,0.8,0.05
+--check@use_log:対数圧縮,1
+--group:変調出力,true
+--track@drv_scale:拡大変調,-100,300,28,0.5
+--track@drv_ox:X変調,-500,500,0,1
+--track@drv_oy:Y変調,-500,500,-24,1
+--track@drv_oz:Z変調,-500,500,0,1
+--trackgroup@drv_ox,drv_oy,drv_oz:位置変調
+--track@drv_rz:回転変調,-180,180,0,0.5
+--track@drv_alpha:透明変調,-100,100,0,0.5
+--track@drv_glow:発光強度,0,4,0.85,0.05
+--track@drv_ca:色収差,0,4,0.6,0.05
+--color@drv_tint:発光色,0x38bdf8
+
+--[[pixelshader@ps_audio_reactive_fx:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float energy;
+    float glowAmt;
+    float caAmt;
+    float tintR;
+    float tintG;
+    float tintB;
+};
+
+float san_ar(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float e = clamp(energy, 0.0f, 3.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    float2 fromCenter = uv - 0.5f;
+    float rDist = length(fromCenter);
+
+    static const float3 W7[7] = {
+        float3(0.32f, 0.02f, 0.92f),
+        float3(0.05f, 0.25f, 1.00f),
+        float3(0.02f, 0.72f, 0.85f),
+        float3(0.18f, 1.00f, 0.22f),
+        float3(0.85f, 0.82f, 0.04f),
+        float3(1.00f, 0.35f, 0.02f),
+        float3(0.95f, 0.04f, 0.02f)
+    };
+    static const float3 W7_NORM = float3(3.37f, 3.20f, 3.07f);
+
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float3 dispRgb = max(base.rgb, 0.0f);
+    float outA = saturate(san_ar(base.a, 0.0f, 1.0f));
+
+    if (caAmt * e > 0.002f) {
+        float caScale = caAmt * e * 0.018f * (0.25f + rDist * 1.4f);
+        float3 acc = float3(0.0f, 0.0f, 0.0f);
+        float accA = 0.0f;
+        [unroll]
+        for (int i = 0; i < 7; ++i) {
+            float t = ((float)i / 6.0f) * 2.0f - 1.0f;
+            float2 suv = uv - fromCenter * (t * caScale);
+            float4 s = src.SampleLevel(smp, suv, 0.0f);
+            acc += max(s.rgb, 0.0f) * W7[i];
+            accA += saturate(s.a);
+        }
+        dispRgb = acc / W7_NORM;
+        outA = saturate(max(outA, accA * (1.0f / 7.0f)));
+    }
+
+    float3 glowSum = float3(0.0f, 0.0f, 0.0f);
+    if (glowAmt * e > 0.002f) {
+        float radPx = (4.0f + 14.0f * saturate(e)) * glowAmt;
+        static const float2 RING[8] = {
+            float2( 1.000f,  0.000f), float2(-1.000f,  0.000f),
+            float2( 0.000f,  1.000f), float2( 0.000f, -1.000f),
+            float2( 0.707f,  0.707f), float2(-0.707f,  0.707f),
+            float2( 0.707f, -0.707f), float2(-0.707f, -0.707f)
+        };
+        [unroll]
+        for (int k = 0; k < 8; ++k) {
+            float2 suv1 = uv + RING[k] * radPx * 0.5f * invSize;
+            float2 suv2 = uv + RING[k] * radPx * invSize;
+            glowSum += max(src.SampleLevel(smp, suv1, 0.0f).rgb, 0.0f) * 0.09f;
+            glowSum += max(src.SampleLevel(smp, suv2, 0.0f).rgb, 0.0f) * 0.05f;
+        }
+        float3 tint = float3(tintR, tintG, tintB);
+        float3 bloom = glowSum * lerp(float3(1.0f, 1.0f, 1.0f), tint * 1.4f, 0.55f) * glowAmt * e;
+        dispRgb = dispRgb + bloom + dispRgb * tint * (0.28f * glowAmt * e);
+        outA = saturate(max(outA, saturate(dot(bloom, float3(0.3333f, 0.3333f, 0.3333f)))));
+    }
+
+    dispRgb = float3(san_ar(dispRgb.x, 0.0f, 65000.0f), san_ar(dispRgb.y, 0.0f, 65000.0f), san_ar(dispRgb.z, 0.0f, 65000.0f));
+    return float4(dispRgb, outA);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Audio: aul2box.lua が見つかりません") end
+
+local math_abs, math_exp, math_floor, math_log, math_max, math_min, math_sqrt = math.abs, math.exp, math.floor, math.log, math.max, math.min, math.sqrt
+local TWO_PI = 2.0 * math.pi
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local bmode  = math_floor(safe_clamp(band_mode, 0, 3, 0))
+local cnote  = safe_clamp(cqt_note, 0, 83, 24)
+local cspan  = safe_clamp(cqt_span, 1, 24, 6)
+local cpc    = math_floor(safe_clamp(chroma_pc, 0, 12, 0))
+local bdec   = safe_clamp(beat_decay, 1.0, 20.0, 7.5)
+local eband  = math_floor(safe_clamp(env_band, 0, 3, 0))
+local sv     = safe_clamp(sens, 0.1, 10.0, 2.2)
+local thv    = safe_clamp(thresh, 0.0, 1.0, 0.08)
+local df     = safe_clamp(dyn_f, 0.5, 20.0, 4.5)
+local dz     = safe_clamp(dyn_z, 0.1, 2.0, 0.62)
+local dr     = safe_clamp(dyn_r, -2.0, 3.0, 0.8)
+local d_sc   = safe_clamp(drv_scale, -100.0, 300.0, 28.0)
+local d_ox   = safe_clamp(drv_ox, -500.0, 500.0, 0.0)
+local d_oy   = safe_clamp(drv_oy, -500.0, 500.0, -24.0)
+local d_oz   = safe_clamp(drv_oz, -500.0, 500.0, 0.0)
+local d_rz   = safe_clamp(drv_rz, -180.0, 180.0, 0.0)
+local d_al   = safe_clamp(drv_alpha, -100.0, 100.0, 0.0)
+local d_gl   = safe_clamp(drv_glow, 0.0, 4.0, 0.85)
+local d_ca   = safe_clamp(drv_ca, 0.0, 4.0, 0.6)
+
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
+local dt = 1.0 / fps
+
+_G._AU2_AUDIO_REACT = _G._AU2_AUDIO_REACT or {}
+local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+local st = _G._AU2_AUDIO_REACT[key]
+if not st then
+    st = { last_frame = -1, mir_h = nil, dyn = G.dynamics2_new(df, dz, dr, 0.0), prev_bins = {}, onset_env = 0.0, last_val = 0.0 }
+    _G._AU2_AUDIO_REACT[key] = st
+end
+if frame < st.last_frame or frame == 0 then
+    st.dyn = G.dynamics2_new(df, dz, dr, 0.0)
+    st.prev_bins, st.onset_env = {}, 0.0
+end
+
+local energy = st.last_val
+if frame ~= st.last_frame then
+    st.last_frame = frame
+    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
+    local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+    local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
+    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+
+    local bins84, chroma12, nat_res, used_native = {}, {}, nil, false
+    for c = 1, 12 do chroma12[c] = 0.0 end
+    local nat = G.native()
+    if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
+        if not st.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then st.mir_h = hnd end end
+        if st.mir_h then
+            local ok_q, b84, ch12 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
+            if ok_q and type(b84) == "table" and #b84 >= 84 then
+                bins84 = b84
+                if type(ch12) == "table" and #ch12 >= 12 then chroma12 = ch12 end
+                used_native = true
+            end
+            if type(nat.audio_analyze) == "function" then
+                local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
+                if ok_a and type(res) == "table" then nat_res = res end
+            end
+        end
+    end
+
+    local pcm_rms = 0.0
+    if has_pcm then
+        local np, s2 = #pcm_buf, 0.0
+        for i = 1, np do local v = (pcm_buf[i] or 0.0) / 32768.0; s2 = s2 + v * v end
+        pcm_rms = math_sqrt(s2 / math_max(np, 1))
+    end
+
+    if not used_native then
+        local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
+        for k = 0, 83 do
+            local mag = 0.0
+            if has_spec and ns > 0 then
+                local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
+                local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
+                local i1 = math_min(ns, i0 + 1)
+                local fr = fbin - math_floor(fbin)
+                mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
+            elseif has_pcm then mag = pcm_rms * 1.4 end
+            bins84[k + 1] = mag
+            local pc = (k % 12) + 1
+            chroma12[pc] = chroma12[pc] + mag * (1.0 / 7.0)
+        end
+    else
+        for c = 1, 12 do chroma12[c] = (chroma12[c] or 0.0) * (1.0 / 7.0) end
+    end
+
+    local b_lo, b_mid, b_hi, flux_all = 0.0, 0.0, 0.0, 0.0
+    for i = 1, 84 do
+        local bi = math_max(0.0, bins84[i] or 0.0)
+        if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
+        local lv = math_log(1.0 + bi * 12.0)
+        local pv = st.prev_bins[i] or 0.0
+        if lv > pv then flux_all = flux_all + (lv - pv) end
+        st.prev_bins[i] = lv
+    end
+    local onset_all = flux_all / 18.0
+    if nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if beat_bpm_sync ~= 0 then
+        local ok_b, tempo, beat = pcall(obj.getinfo, "bpm")
+        if ok_b and type(tempo) == "number" and tempo > 0 and type(beat) == "number" then
+            onset_all = math_max(onset_all, math_max(0.0, 1.0 - (beat % 1.0) * 4.0) * 0.45)
+        end
+    end
+    st.onset_env = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+
+    local scale_k = used_native and 5.0 or 1.8
+    local raw_val = 0.0
+    if bmode == 0 then
+        local ctr, hw = math_max(1, math_min(84, math_floor(cnote) + 1)), math_max(0, math_floor(cspan * 0.5))
+        local lo, hi, acc = math_max(1, ctr - hw), math_min(84, ctr + hw), 0.0
+        for i = lo, hi do acc = acc + (bins84[i] or 0.0) end
+        raw_val = (acc / math_max(hi - lo + 1, 1)) * (used_native and 5.5 or 1.8)
+    elseif bmode == 1 then
+        if cpc >= 12 then
+            for c = 1, 12 do raw_val = math_max(raw_val, chroma12[c] or 0.0) end
+        else
+            raw_val = chroma12[math_max(1, math_min(12, cpc + 1))] or 0.0
+        end
+        raw_val = raw_val * (used_native and 5.5 or 1.8)
+    elseif bmode == 2 then
+        raw_val = st.onset_env
+    else
+        if eband == 0 then raw_val = (b_lo / 24.0) * scale_k
+        elseif eband == 1 then raw_val = (b_mid / 36.0) * scale_k
+        elseif eband == 2 then raw_val = (b_hi / 24.0) * scale_k
+        else raw_val = (nat_res and nat_res.env) and (nat_res.env * 3.5) or (pcm_rms * 3.2) end
+    end
+
+    raw_val = (use_log ~= 0) and (math_log(1.0 + math_max(0.0, raw_val) * sv * 3.0) / math_log(4.0)) or (math_max(0.0, raw_val) * sv)
+    raw_val = math_max(0.0, raw_val - thv)
+    st.dyn.w = TWO_PI * math_max(df, 0.2)
+    st.dyn.zeta = math_max(dz, 0.05)
+    st.dyn.k3 = (dr * st.dyn.zeta) / st.dyn.w
+    energy = math_max(0.0, G.dynamics2_step(st.dyn, raw_val, dt))
+    st.last_val = energy
+end
+
+energy = G.clamp(energy, 0.0, 3.0)
+local sc_mul = math_max(0.01, 1.0 + energy * (d_sc * 0.01))
+obj.sx = (obj.sx or 1.0) * sc_mul
+obj.sy = (obj.sy or 1.0) * sc_mul
+obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + energy * d_ox
+obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + energy * d_oy
+obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0) + energy * d_oz
+obj.rz = (obj.rz or 0.0) + energy * d_rz
+if d_al ~= 0.0 then obj.alpha = G.saturate((obj.alpha or 1.0) + energy * (d_al * 0.01)) end
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if w > 0 and h > 0 and energy > 0.002 and (d_gl > 0.005 or d_ca > 0.005) and type(obj.pixelshader) == "function" then
+    local tR, tG, tB = G.hex_to_rgb(math_floor(safe_clamp(drv_tint, 0, 16777215, 0x38bdf8)))
+    obj.pixelshader("ps_audio_reactive_fx", "object", "object", { w, h, energy, d_gl, d_ca, tR, tG, tB }, "copy", "clamp")
+end
+
+@音声バス
+--information:Aul2Box 音声バス (音声データ取得・MIR 6指標を _G._AUL2_BUS.audio へ公開)
+--label:Aul2Box\音連動
+--require:2003500
+--track@bus_ch:配信CH,1,16,1,1
+--track@sens:感度,0.1,10,2.0,0.05
+--track@beat_decay:ビート減衰,1,20,7.5,0.2
+--check@beat_bpm_sync:BPM補助,1
+--check@pub_on:配信有効,1
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+local math_abs, math_exp, math_floor, math_log, math_max, math_min, math_sqrt = math.abs, math.exp, math.floor, math.log, math.max, math.min, math.sqrt
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+if pub_on == 0 then return end
+
+local ch = math_floor(safe_clamp(bus_ch, 1, 16, 1))
+local sv = safe_clamp(sens, 0.1, 10.0, 2.0)
+local bdec = safe_clamp(beat_decay, 1.0, 20.0, 7.5)
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
+local dt = 1.0 / fps
+
+_G._AU2_AUDIO_BUS_ST = _G._AU2_AUDIO_BUS_ST or {}
+local key = tostring(ch) .. ":" .. tostring(obj.effect_id or 1)
+local st = _G._AU2_AUDIO_BUS_ST[key]
+if not st or frame < st.last_frame or frame == 0 then
+    st = { last_frame = -1, mir_h = st and st.mir_h or nil, prev_bins = {}, onset_env = 0.0, bus_data = nil }
+    _G._AU2_AUDIO_BUS_ST[key] = st
+end
+
+if frame ~= st.last_frame then
+    st.last_frame = frame
+    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
+    local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+    local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
+    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+
+    local bins84, nat_res, used_native = {}, nil, false
+    local nat = G and G.native and G.native() or nil
+    if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
+        if not st.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then st.mir_h = hnd end end
+        if st.mir_h then
+            local ok_q, b84 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
+            if ok_q and type(b84) == "table" and #b84 >= 84 then bins84 = b84; used_native = true end
+            if type(nat.audio_analyze) == "function" then
+                local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
+                if ok_a and type(res) == "table" then nat_res = res end
+            end
+        end
+    end
+
+    local pcm_rms, pcm_peak = 0.0, 0.0
+    if has_pcm then
+        local np, s2 = #pcm_buf, 0.0
+        for i = 1, np do
+            local v = (pcm_buf[i] or 0.0) / 32768.0
+            local av = math_abs(v)
+            if av > pcm_peak then pcm_peak = av end
+            s2 = s2 + v * v
+        end
+        pcm_rms = math_sqrt(s2 / math_max(np, 1))
+    end
+
+    if not used_native then
+        local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
+        for k = 0, 83 do
+            local mag = 0.0
+            if has_spec and ns > 0 then
+                local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
+                local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
+                local i1 = math_min(ns, i0 + 1)
+                local fr = fbin - math_floor(fbin)
+                mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
+            elseif has_pcm then mag = pcm_rms * 1.4 end
+            bins84[k + 1] = mag
+        end
+    end
+
+    local b_lo, b_mid, b_hi, flux_all = 0.0, 0.0, 0.0, 0.0
+    for i = 1, 84 do
+        local bi = math_max(0.0, bins84[i] or 0.0)
+        if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
+        local lv = math_log(1.0 + bi * 12.0)
+        local pv = st.prev_bins[i] or 0.0
+        if lv > pv then flux_all = flux_all + (lv - pv) end
+        st.prev_bins[i] = lv
+    end
+    local onset_all = flux_all / 18.0
+    if nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if beat_bpm_sync ~= 0 then
+        local ok_b, tempo, beat = pcall(obj.getinfo, "bpm")
+        if ok_b and type(tempo) == "number" and tempo > 0 and type(beat) == "number" then
+            onset_all = math_max(onset_all, math_max(0.0, 1.0 - (beat % 1.0) * 4.0) * 0.45)
+        end
+    end
+    st.onset_env = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+
+    local sk = used_native and 5.0 or 1.8
+    local m_bass, m_mid, m_treble = (b_lo / 24.0) * sk, (b_mid / 36.0) * sk, (b_hi / 24.0) * sk
+    local m_rms = (nat_res and nat_res.env) and (nat_res.env * 3.5) or (pcm_rms * 3.2)
+    local m_peak = math_max(pcm_peak, m_rms)
+    local function cl(v, hi) return math_max(0.0, math_min(hi, v)) end
+    st.bus_data = {
+        rms    = cl(m_rms * sv, 4.0),
+        peak   = cl(m_peak * sv, 4.0),
+        bass   = cl(m_bass * sv, 4.0),
+        mid    = cl(m_mid * sv, 4.0),
+        treble = cl(m_treble * sv, 4.0),
+        beat   = cl(st.onset_env * sv, 4.0),
+        energy = cl(m_rms * sv, 3.0),
+        frame  = frame
+    }
+end
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
+_G._AUL2_BUS.audio[ch] = st.bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, energy = 0, frame = frame }

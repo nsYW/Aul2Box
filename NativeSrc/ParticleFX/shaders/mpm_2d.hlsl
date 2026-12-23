@@ -1,0 +1,635 @@
+// ParticleFX.aux2 - GPU SM5.0 2D MLS-MPM Continuum Physics Engine
+// Unified 4-Material Continuum Solver:
+//   0 = Liquid / Ink      (Weakly-compressible Tait EOS + Newtonian viscosity)
+//   1 = Elastic Jelly     (Fixed-Corotated hyperelasticity via 9-FLOP closed-form 2x2 polar decomp)
+//   2 = Snow / Clay       (Branchless ~22-op signed 2x2 SVD + singular-value plasticity + exp hardening)
+//   3 = Granular Sand     (Klar et al. SIGGRAPH 2016 2D Drucker-Prager log-strain cone + Hencky stress)
+// Strict fxc /WX /Ges /O3 compliant; overflow-safe fixed-point InterlockedAdd P2G on 128x128 grid.
+
+#include "vol_common.hlsli"
+
+static const uint  MPM_GRID_RES  = 128u;
+static const float MPM_GRID_F    = 128.0f;
+static const float MPM_DX        = 1.0f / 128.0f;
+static const float MPM_INV_DX    = 128.0f;
+static const uint  MPM_SPLAT_RES = 256u;
+static const float MPM_SPLAT_F   = 256.0f;
+
+static const float MPM_SCALE_M   = 65536.0f;  // UQ16.16 (overflow-safe up to 65k particles/node)
+static const float MPM_INV_M     = 1.0f / 65536.0f;
+static const float MPM_SCALE_MV  = 16384.0f;  // SQ17.14 (overflow-safe up to 2000 extreme impacts/node)
+static const float MPM_INV_MV    = 1.0f / 16384.0f;
+static const float MPM_SPLAT_SC  = 4096.0f;
+static const float MPM_INV_SPLAT = 1.0f / 4096.0f;
+
+struct MpmParticle {
+    float2 pos;
+    float2 vel;
+    float4 F;        // row-major 2x2: (F00, F01, F10, F11)
+    float4 C;        // row-major 2x2: (C00, C01, C10, C11)
+    float  Jp;
+    float  mass;
+    uint   mat_id;
+    float  col_seed;
+};
+
+cbuffer CBMpm2D : register(b0) {
+    uint  particle_count;
+    uint  material_id;
+    uint  emitter_shape;
+    uint  seed;
+
+    uint  step_index;
+    uint  width;
+    uint  height;
+    uint  tonemap_mode;
+
+    float dt_sub;
+    float gravity_x;
+    float gravity_y;
+    float young_e;
+
+    float poisson_nu;
+    float viscosity;
+    float friction_sin;
+    float hardening;
+
+    float theta_c;
+    float theta_s;
+    float particle_radius;
+    float hdr_intensity;
+
+    float4 col_a_comp;   // rgb=col_a (linear), w=composite_src (0/1)
+    float4 col_b_obs;    // rgb=col_b (linear), w=use_obstacle (0/1)
+    float4 misc_params;  // x=vortex_strength, y=sim_time, z=wall_friction, w=src_has_alpha
+};
+
+// Exact closed-form 2x2 Polar Decomposition F = R * S (9 FLOPs + 1 rsqrt)
+// Returns float2(cr, sr) where R = [cr, -sr; sr, cr]
+float2 mpm_polar_decomp_2x2(float2x2 F, out float2x2 S) {
+    float x = F[0][0] + F[1][1];
+    float y = F[1][0] - F[0][1];
+    float d2 = x * x + y * y;
+    float inv_d = (d2 > 1e-20f) ? rsqrt(d2) : 0.0f;
+    float cr = (d2 > 1e-20f) ? (x * inv_d) : 1.0f;
+    float sr = (d2 > 1e-20f) ? (y * inv_d) : 0.0f;
+    S = float2x2(
+         cr * F[0][0] + sr * F[1][0],  cr * F[0][1] + sr * F[1][1],
+        -sr * F[0][0] + cr * F[1][0], -sr * F[0][1] + cr * F[1][1]
+    );
+    return float2(cr, sr);
+}
+
+// Branchless ~22-op signed 2x2 SVD: F = U * diag(sig) * V^T, det(U)=det(V)=+1
+void mpm_svd_2x2(float2x2 F, out float2x2 U, out float2 sig, out float2x2 V) {
+    float2x2 S;
+    float2 Rcs = mpm_polar_decomp_2x2(F, S);
+
+    float m  = 0.5f * (S[0][0] + S[1][1]);
+    float h  = 0.5f * (S[0][0] - S[1][1]);
+    float g  = S[0][1];
+    float t2 = h * h + g * g;
+    float t  = sqrt(max(t2, 0.0f));
+    sig = float2(m + t, m - t);
+
+    float cv = 1.0f;
+    float sv = 0.0f;
+    if (t > 1e-10f) {
+        float inv_2t = 0.5f / t;
+        float pos_c  = sqrt(max((t + abs(h)) * inv_2t, 1e-12f));
+        float other  = g * inv_2t / pos_c;
+        bool  h_ge0  = (h >= 0.0f);
+        float sgn_g  = (g >= 0.0f) ? 1.0f : -1.0f;
+        cv = h_ge0 ? pos_c : (other * sgn_g);
+        sv = h_ge0 ? other : (pos_c * sgn_g);
+    }
+
+    float cu = Rcs.x * cv - Rcs.y * sv;
+    float su = Rcs.y * cv + Rcs.x * sv;
+
+    U = float2x2(cu, -su, su, cu);
+    V = float2x2(cv, -sv, sv, cv);
+}
+
+float2x2 mpm_unpack_m2(float4 v) {
+    return float2x2(v.x, v.y, v.z, v.w);
+}
+
+float4 mpm_pack_m2(float2x2 m) {
+    return float4(m[0][0], m[0][1], m[1][0], m[1][1]);
+}
+
+float mpm_det2(float2x2 m) {
+    return m[0][0] * m[1][1] - m[0][1] * m[1][0];
+}
+
+// Quadratic B-spline weights for f in [0.5, 1.5]
+void mpm_bspline_weights(float2 fx, out float2 w0, out float2 w1, out float2 w2) {
+    float2 t0 = 1.5f - fx;
+    float2 t1 = fx - 1.0f;
+    float2 t2 = fx - 0.5f;
+    w0 = 0.5f * t0 * t0;
+    w1 = 0.75f - t1 * t1;
+    w2 = 0.5f * t2 * t2;
+}
+
+// =========================================================================
+// Kernel 1: Deterministic Philox4x32 Initialization (cs_mpm_init)
+// =========================================================================
+Texture2D<float4>               g_src_tex    : register(t0);
+SamplerState                    g_samp_lin   : register(s0);
+RWStructuredBuffer<MpmParticle> g_pt_rw      : register(u0);
+RWByteAddressBuffer             g_grid_rw    : register(u1);
+RWStructuredBuffer<float2>      g_gvel_rw    : register(u2);
+RWByteAddressBuffer             g_splat_rw   : register(u3);
+
+[numthreads(64, 1, 1)]
+void cs_mpm_init(uint3 dtid : SV_DispatchThreadID) {
+    uint idx = dtid.x;
+    if (idx >= particle_count) return;
+
+    float4 rnd0 = sv_philox_u01(uint4(idx, seed, 0x114514u, emitter_shape), uint2(0x9E3779B9u, 0x85EBCA6Bu));
+    float4 rnd1 = sv_philox_u01(uint4(idx, seed ^ 0xA5A5A5A5u, 0x1919810u, material_id), uint2(0xC2B2AE35u, 0x27D4EB2Du));
+
+    MpmParticle p;
+    p.pos      = float2(0.5f, 0.5f);
+    p.vel      = float2(0.0f, 0.0f);
+    p.F        = float4(1.0f, 0.0f, 0.0f, 1.0f);
+    p.C        = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    p.Jp       = 1.0f;
+    p.mass     = 1.0f;
+    p.mat_id   = min(material_id, 3u);
+    p.col_seed = rnd1.x;
+
+    if (emitter_shape == 0u) {
+        // Elevated continuum block drop
+        p.pos = float2(0.32f + rnd0.x * 0.36f, 0.22f + rnd0.y * 0.34f);
+        p.vel = float2((rnd0.z - 0.5f) * 0.12f, 0.08f);
+    } else if (emitter_shape == 1u) {
+        // Twin colliding continuum blocks
+        bool left = (idx & 1u) == 0u;
+        float bx = left ? (0.16f + rnd0.x * 0.22f) : (0.62f + rnd0.x * 0.22f);
+        float by = 0.30f + rnd0.y * 0.30f;
+        p.pos = float2(bx, by);
+        p.vel = float2(left ? 0.55f : -0.55f, (rnd0.z - 0.5f) * 0.08f);
+        p.col_seed = left ? (0.15f + rnd1.x * 0.30f) : (0.55f + rnd1.x * 0.35f);
+    } else if (emitter_shape == 2u) {
+        // Fountain / central jet burst
+        float ang = rnd0.x * SV_TWO_PI;
+        float rad = sqrt(rnd0.y) * 0.14f;
+        p.pos = float2(0.50f + cos(ang) * rad, 0.62f + sin(ang) * rad);
+        p.vel = float2(cos(ang) * (0.25f + 0.35f * rnd0.z), -0.65f - 0.35f * rnd0.w);
+    } else {
+        // Layer-alpha materialize (samples input canvas alpha, falls back to disk if transparent)
+        float2 uv = float2(0.10f + rnd0.x * 0.80f, 0.10f + rnd0.y * 0.80f);
+        if (misc_params.w > 0.5f) {
+            [unroll]
+            for (uint t = 0u; t < 4u; ++t) {
+                float4 s = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv, 0.0f));
+                if (s.a > 0.15f) break;
+                float4 rt = sv_philox_u01(uint4(idx, seed + t * 13u, t + 7u, 0x33u), uint2(0x45D9F3Bu, 0x119DE1F3u));
+                uv = float2(0.10f + rt.x * 0.80f, 0.10f + rt.y * 0.80f);
+            }
+        }
+        p.pos = clamp(uv, float2(0.06f, 0.06f), float2(0.94f, 0.94f));
+        p.vel = float2((rnd0.z - 0.5f) * 0.10f, (rnd0.w - 0.5f) * 0.10f);
+    }
+
+    g_pt_rw[idx] = p;
+}
+
+// =========================================================================
+// Kernel 2: Particle-to-Grid (cs_mpm_p2g) — All 4 Continuum Materials
+// =========================================================================
+void mpm_p2g_atomic_add(uint node_idx, float2 mv, float mass) {
+    uint base = node_idx * 12u;
+    int  ix = (int)round(clamp(mv.x, -64.0f, 64.0f) * MPM_SCALE_MV);
+    int  iy = (int)round(clamp(mv.y, -64.0f, 64.0f) * MPM_SCALE_MV);
+    uint im = (uint)round(clamp(mass, 0.0f, 16.0f) * MPM_SCALE_M);
+    uint du;
+    g_grid_rw.InterlockedAdd(base + 0u, (uint)ix, du);
+    g_grid_rw.InterlockedAdd(base + 4u, (uint)iy, du);
+    g_grid_rw.InterlockedAdd(base + 8u, im,       du);
+}
+
+[numthreads(64, 1, 1)]
+void cs_mpm_p2g(uint3 dtid : SV_DispatchThreadID) {
+    uint idx = dtid.x;
+    if (idx >= particle_count) return;
+
+    MpmParticle p = g_pt_rw[idx];
+
+    // Sanitize state defensively
+    if (!all(sv_isfinite2(p.pos)) || !all(sv_isfinite2(p.vel)) || !all(sv_isfinite4(p.F)) || !all(sv_isfinite4(p.C)) || !sv_isfinite1(p.Jp)) {
+        p.pos = float2(0.5f, 0.5f);
+        p.vel = float2(0.0f, 0.0f);
+        p.F   = float4(1.0f, 0.0f, 0.0f, 1.0f);
+        p.C   = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        p.Jp  = 1.0f;
+    }
+
+    float2x2 F = mpm_unpack_m2(p.F);
+    float2x2 C = mpm_unpack_m2(p.C);
+    float    Jp = clamp(p.Jp, 0.1f, 20.0f);
+    uint     mat = min(p.mat_id, 3u);
+
+    float E  = max(young_e, 0.5f);
+    float nu = clamp(poisson_nu, 0.05f, 0.45f);
+    float mu0     = E / (2.0f * (1.0f + nu));
+    float lambda0 = (E * nu) / ((1.0f + nu) * (1.0f - 2.0f * nu));
+
+    float2x2 tau = float2x2(0.0f, 0.0f, 0.0f, 0.0f);
+
+    if (mat == 0u) {
+        // 0: Liquid / Ink — Weakly-compressible Tait EOS + Newtonian shear viscosity
+        float trC = C[0][0] + C[1][1];
+        Jp = clamp((1.0f + dt_sub * trC) * Jp, 0.65f, 1.40f);
+        float sJ = sqrt(Jp);
+        F = float2x2(sJ, 0.0f, 0.0f, sJ);
+
+        float K_bulk = E * 0.85f;
+        float inv_J  = 1.0f / max(Jp, 0.65f);
+        float inv_J3 = inv_J * inv_J * inv_J;
+        float inv_J7 = inv_J3 * inv_J3 * inv_J;
+        float press  = K_bulk * (1.0f - inv_J7);
+        // Clamp pressure for rock-solid explicit stability
+        press = clamp(press, -K_bulk * 2.5f, K_bulk * 2.5f);
+
+        float eta = clamp(viscosity, 0.0f, 2.0f) * 0.08f;
+        float2x2 symC = float2x2(
+            2.0f * C[0][0],       C[0][1] + C[1][0],
+            C[0][1] + C[1][0],    2.0f * C[1][1]
+        );
+        tau = float2x2(press, 0.0f, 0.0f, press) + symC * eta;
+    } else if (mat == 1u) {
+        // 1: Elastic Jelly / Rubber — Fixed-Corotated hyperelasticity (9-FLOP polar decomp)
+        float2x2 S_unused;
+        float2 Rcs = mpm_polar_decomp_2x2(F, S_unused);
+        float2x2 R = float2x2(Rcs.x, -Rcs.y, Rcs.y, Rcs.x);
+        float J = clamp(mpm_det2(F), 0.25f, 4.0f);
+        float2x2 Ft = transpose(F);
+        float2x2 F_minus_R = F - R;
+        float2x2 term_mu = mul(F_minus_R, Ft) * (2.0f * mu0);
+        float term_lam = lambda0 * (J - 1.0f) * J;
+        tau = term_mu + float2x2(term_lam, 0.0f, 0.0f, term_lam);
+    } else if (mat == 2u) {
+        // 2: Snow / Clay — Branchless 2x2 SVD + singular-value plasticity + exponential hardening
+        float2x2 U, V;
+        float2 sig;
+        mpm_svd_2x2(F, U, sig, V);
+
+        float lo_s = max(1.0f - clamp(theta_c, 0.002f, 0.25f), 0.5f);
+        float hi_s = 1.0f + clamp(theta_s, 0.002f, 0.35f);
+        float2 sig_clamped = clamp(sig, float2(lo_s, lo_s), float2(hi_s, hi_s));
+
+        float old_det = max(abs(sig.x * sig.y), 1e-4f);
+        float new_det = max(abs(sig_clamped.x * sig_clamped.y), 1e-4f);
+        Jp = clamp(Jp * (old_det / new_det), 0.15f, 12.0f);
+
+        float2x2 Vt = transpose(V);
+        float2x2 SigM = float2x2(sig_clamped.x, 0.0f, 0.0f, sig_clamped.y);
+        F = mul(mul(U, SigM), Vt);
+
+        float hard = exp(clamp(hardening * (1.0f - Jp), -2.5f, 2.5f));
+        float mu  = mu0 * hard;
+        float lam = lambda0 * hard;
+
+        float2x2 R  = mul(U, Vt);
+        float2x2 Ft = transpose(F);
+        float Je = clamp(sig_clamped.x * sig_clamped.y, 0.25f, 4.0f);
+        float2x2 term_mu = mul(F - R, Ft) * (2.0f * mu);
+        float term_lam = lam * (Je - 1.0f) * Je;
+        tau = term_mu + float2x2(term_lam, 0.0f, 0.0f, term_lam);
+    } else {
+        // 3: 2D Drucker-Prager Granular Sand (Klar et al. SIGGRAPH 2016)
+        float2x2 U, V;
+        float2 sig;
+        mpm_svd_2x2(F, U, sig, V);
+
+        float2 eps = log(max(abs(sig), float2(1e-3f, 1e-3f)));
+        float  ev  = eps.x + eps.y;
+        float2 eps_hat = eps - float2(0.5f * ev, 0.5f * ev);
+        float  norm_hat = abs(eps.x - eps.y) * 0.70710678f;
+
+        float s_phi = clamp(friction_sin, 0.05f, 0.90f);
+        float alpha_dp = 0.81649658f * (2.0f * s_phi / max(3.0f - s_phi, 0.5f));
+        float d_gamma  = norm_hat + ((lambda0 + mu0) / max(mu0, 1e-4f)) * ev * alpha_dp;
+
+        float2 H_log = eps;
+        if (ev >= 0.0f) {
+            // Tension / apex projection (sand cannot resist tensile stretch)
+            H_log = float2(0.0f, 0.0f);
+        } else if (d_gamma > 0.0f && norm_hat > 1e-6f) {
+            // Yield cone return mapping
+            H_log = eps - (d_gamma / norm_hat) * eps_hat;
+        }
+        H_log = clamp(H_log, float2(-1.5f, -1.5f), float2(0.5f, 0.5f));
+
+        float2 sig_new = exp(H_log);
+        float2x2 Vt = transpose(V);
+        F = mul(mul(U, float2x2(sig_new.x, 0.0f, 0.0f, sig_new.y)), Vt);
+
+        // Exact Hencky Kirchhoff stress (zero 1/sig singularity!)
+        float trH = H_log.x + H_log.y;
+        float t1 = 2.0f * mu0 * H_log.x + lambda0 * trH;
+        float t2 = 2.0f * mu0 * H_log.y + lambda0 * trH;
+        tau = mul(mul(U, float2x2(t1, 0.0f, 0.0f, t2)), transpose(U));
+    }
+
+    // Write back updated plastic F and Jp
+    p.F  = mpm_pack_m2(F);
+    p.Jp = Jp;
+    g_pt_rw[idx] = p;
+
+    // Combined MLS-MPM Stress + Affine Momentum Matrix: Q = -4 * dt * inv_dx^2 * V0 * tau + m * C
+    float stress_k = -4.0f * dt_sub * (MPM_INV_DX * MPM_INV_DX);
+    float2x2 Q = tau * stress_k + C * p.mass;
+
+    float2 gp   = clamp(p.pos, float2(3.0f * MPM_DX, 3.0f * MPM_DX), float2(1.0f - 3.0f * MPM_DX, 1.0f - 3.0f * MPM_DX)) * MPM_INV_DX;
+    int2   base = int2(floor(gp - 0.5f));
+    float2 fx   = gp - float2(base);
+
+    float2 w[3];
+    mpm_bspline_weights(fx, w[0], w[1], w[2]);
+
+    [unroll]
+    for (int gy = 0; gy < 3; ++gy) {
+        int ny = clamp(base.y + gy, 0, (int)MPM_GRID_RES - 1);
+        [unroll]
+        for (int gx = 0; gx < 3; ++gx) {
+            int nx = clamp(base.x + gx, 0, (int)MPM_GRID_RES - 1);
+            float  weight = w[gx].x * w[gy].y;
+            float2 dpos   = (float2((float)gx, (float)gy) - fx) * MPM_DX;
+            float2 mv     = (p.mass * p.vel + mul(Q, dpos)) * weight;
+            uint   nidx   = (uint)ny * MPM_GRID_RES + (uint)nx;
+            mpm_p2g_atomic_add(nidx, mv, weight * p.mass);
+        }
+    }
+}
+
+// =========================================================================
+// Kernel 3: Eulerian Grid Normalization, Forces & Collisions (cs_mpm_grid)
+// =========================================================================
+[numthreads(64, 1, 1)]
+void cs_mpm_grid(uint3 dtid : SV_DispatchThreadID) {
+    uint nidx = dtid.x;
+    if (nidx >= MPM_GRID_RES * MPM_GRID_RES) return;
+
+    uint base = nidx * 12u;
+    int  ix = asint(g_grid_rw.Load(base + 0u));
+    int  iy = asint(g_grid_rw.Load(base + 4u));
+    uint im = g_grid_rw.Load(base + 8u);
+
+    float mass = (float)im * MPM_INV_M;
+    float2 vel = float2(0.0f, 0.0f);
+
+    if (mass > 1e-6f) {
+        vel = float2((float)ix, (float)iy) * (MPM_INV_MV / mass);
+
+        uint gx = nidx & (MPM_GRID_RES - 1u);
+        uint gy = nidx >> 7u;
+        float2 uv = (float2((float)gx, (float)gy) + 0.5f) * MPM_DX;
+
+        // External gravity + optional gentle vortex swirl
+        vel += float2(gravity_x, gravity_y) * dt_sub;
+        if (abs(misc_params.x) > 1e-4f) {
+            float2 rel = uv - float2(0.5f, 0.5f);
+            float  r2  = dot(rel, rel) + 0.04f;
+            vel += float2(-rel.y, rel.x) * (misc_params.x / r2) * dt_sub;
+        }
+
+        // Optional canvas-layer alpha obstacle collision (slip/friction)
+        if (col_b_obs.w > 0.5f) {
+            float a_obs = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv, 0.0f)).a;
+            if (a_obs > 0.5f) {
+                float a_l = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv + float2(-MPM_DX, 0.0f), 0.0f)).a;
+                float a_r = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv + float2( MPM_DX, 0.0f), 0.0f)).a;
+                float a_u = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv + float2(0.0f, -MPM_DX), 0.0f)).a;
+                float a_d = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_lin, uv + float2(0.0f,  MPM_DX), 0.0f)).a;
+                float2 nrm = float2(a_l - a_r, a_u - a_d);
+                float nlen = length(nrm);
+                if (nlen > 1e-4f) {
+                    nrm /= nlen;
+                    float vn = dot(vel, nrm);
+                    if (vn < 0.0f) {
+                        float2 vt = vel - vn * nrm;
+                        float vt_len = length(vt);
+                        float mu_f = clamp(misc_params.z, 0.0f, 1.0f);
+                        float scale_t = max(0.0f, 1.0f + mu_f * vn / max(vt_len, 1e-5f));
+                        vel = vt * scale_t;
+                    }
+                } else {
+                    vel *= 0.2f;
+                }
+            }
+        }
+
+        // Boundary wall collisions (3-cell safe padding)
+        const uint pad = 3u;
+        float wall_fric = clamp(misc_params.z, 0.0f, 1.0f);
+        if (gx < pad && vel.x < 0.0f) { vel.x = 0.0f; vel.y *= (1.0f - wall_fric * 0.5f); }
+        if (gx > MPM_GRID_RES - 1u - pad && vel.x > 0.0f) { vel.x = 0.0f; vel.y *= (1.0f - wall_fric * 0.5f); }
+        if (gy < pad && vel.y < 0.0f) { vel.y = 0.0f; vel.x *= (1.0f - wall_fric * 0.5f); }
+        if (gy > MPM_GRID_RES - 1u - pad && vel.y > 0.0f) { vel.y = 0.0f; vel.x *= (1.0f - wall_fric * 0.5f); }
+
+        // Strict CFL velocity clamp: no particle ever travels > 0.45 grid cells per substep
+        float max_v = 0.45f * MPM_DX / max(dt_sub, 1e-5f);
+        float spd2  = dot(vel, vel);
+        if (spd2 > max_v * max_v) {
+            vel *= max_v * rsqrt(spd2);
+        }
+    }
+
+    g_gvel_rw[nidx] = sv_isfinite2(vel) ? vel : float2(0.0f, 0.0f);
+}
+
+// =========================================================================
+// Kernel 4: Grid-to-Particle Advection & Deformation Update (cs_mpm_g2p)
+// =========================================================================
+[numthreads(64, 1, 1)]
+void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
+    uint idx = dtid.x;
+    if (idx >= particle_count) return;
+
+    MpmParticle p = g_pt_rw[idx];
+    float2 gp   = clamp(p.pos, float2(3.0f * MPM_DX, 3.0f * MPM_DX), float2(1.0f - 3.0f * MPM_DX, 1.0f - 3.0f * MPM_DX)) * MPM_INV_DX;
+    int2   base = int2(floor(gp - 0.5f));
+    float2 fx   = gp - float2(base);
+
+    float2 w[3];
+    mpm_bspline_weights(fx, w[0], w[1], w[2]);
+
+    float2 new_v = float2(0.0f, 0.0f);
+    float2x2 new_C = float2x2(0.0f, 0.0f, 0.0f, 0.0f);
+    float inv_d = 4.0f * MPM_INV_DX * MPM_INV_DX;
+
+    [unroll]
+    for (int gy = 0; gy < 3; ++gy) {
+        int ny = clamp(base.y + gy, 0, (int)MPM_GRID_RES - 1);
+        [unroll]
+        for (int gx = 0; gx < 3; ++gx) {
+            int nx = clamp(base.x + gx, 0, (int)MPM_GRID_RES - 1);
+            float  weight = w[gx].x * w[gy].y;
+            float2 dpos   = (float2((float)gx, (float)gy) - fx) * MPM_DX;
+            float2 gv     = g_gvel_rw[(uint)ny * MPM_GRID_RES + (uint)nx];
+            new_v += weight * gv;
+            float2 wv = (weight * inv_d) * gv;
+            new_C[0][0] += wv.x * dpos.x;
+            new_C[0][1] += wv.x * dpos.y;
+            new_C[1][0] += wv.y * dpos.x;
+            new_C[1][1] += wv.y * dpos.y;
+        }
+    }
+
+    float2 new_pos = p.pos + dt_sub * new_v;
+    new_pos = clamp(new_pos, float2(3.01f * MPM_DX, 3.01f * MPM_DX), float2(1.0f - 3.01f * MPM_DX, 1.0f - 3.01f * MPM_DX));
+
+    float2x2 F_old = mpm_unpack_m2(p.F);
+    float2x2 I_dtC = float2x2(
+        1.0f + dt_sub * new_C[0][0],        dt_sub * new_C[0][1],
+               dt_sub * new_C[1][0], 1.0f + dt_sub * new_C[1][1]
+    );
+    float2x2 F_new = mul(I_dtC, F_old);
+
+    float det_f = mpm_det2(F_new);
+    if (!sv_isfinite1(det_f) || det_f < 0.1f || det_f > 10.0f ||
+        !all(sv_isfinite4(mpm_pack_m2(F_new))) || !all(sv_isfinite4(mpm_pack_m2(new_C)))) {
+        F_new = float2x2(1.0f, 0.0f, 0.0f, 1.0f);
+        new_C = float2x2(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    p.pos = sv_isfinite2(new_pos) ? new_pos : float2(0.5f, 0.5f);
+    p.vel = sv_isfinite2(new_v)   ? new_v   : float2(0.0f, 0.0f);
+    p.F   = mpm_pack_m2(F_new);
+    p.C   = mpm_pack_m2(new_C);
+    g_pt_rw[idx] = p;
+}
+
+// =========================================================================
+// Kernel 5: Continuum Particle Splat to 256x256 Density+Color Field
+// =========================================================================
+[numthreads(64, 1, 1)]
+void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
+    uint idx = dtid.x;
+    if (idx >= particle_count) return;
+
+    MpmParticle p = g_pt_rw[idx];
+    if (!all(sv_isfinite2(p.pos))) return;
+
+    float speed = length(p.vel);
+    float foam  = saturate(speed * 1.15f);
+    float3 col_a = max(col_a_comp.rgb, 0.0f);
+    float3 col_b = max(col_b_obs.rgb,  0.0f);
+    float  t_col = saturate(p.col_seed * 0.65f + foam * 0.35f);
+    float3 pcol  = sv_lerp_oklab(col_a, col_b, t_col);
+
+    // Subtle material visual distinction: liquid bright crest, snow sparkle, sand grain
+    if (p.mat_id == 0u) {
+        pcol = lerp(pcol, float3(1.15f, 1.22f, 1.30f), foam * 0.38f);
+    } else if (p.mat_id == 2u) {
+        pcol = lerp(pcol, float3(1.10f, 1.14f, 1.20f), 0.35f + 0.25f * p.col_seed);
+    } else if (p.mat_id == 3u) {
+        pcol *= (0.78f + 0.44f * p.col_seed);
+    }
+
+    float2 sp = saturate(p.pos) * (MPM_SPLAT_F - 1.0f);
+    int2   ic = int2(floor(sp));
+    float2 fr = sp - float2(ic);
+
+    // 3x3 smooth kernel splat (4 uint32s/texel: R, G, B, Density)
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy) {
+        int sy = ic.y + dy;
+        if (sy < 0 || sy >= (int)MPM_SPLAT_RES) continue;
+        float wy = max(1.0f - abs((float)dy - fr.y) * 0.85f, 0.0f);
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx) {
+            int sx = ic.x + dx;
+            if (sx < 0 || sx >= (int)MPM_SPLAT_RES) continue;
+            float wx = max(1.0f - abs((float)dx - fr.x) * 0.85f, 0.0f);
+            float w  = wx * wy * clamp(particle_radius, 0.35f, 3.0f);
+            if (w <= 1e-4f) continue;
+
+            uint off = ((uint)sy * MPM_SPLAT_RES + (uint)sx) * 16u;
+            uint ur = (uint)round(clamp(pcol.r * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
+            uint ug = (uint)round(clamp(pcol.g * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
+            uint ub = (uint)round(clamp(pcol.b * w, 0.0f, 16.0f) * MPM_SPLAT_SC);
+            uint ud = (uint)round(clamp(w,          0.0f, 16.0f) * MPM_SPLAT_SC);
+            uint dummy;
+            g_splat_rw.InterlockedAdd(off +  0u, ur, dummy);
+            g_splat_rw.InterlockedAdd(off +  4u, ug, dummy);
+            g_splat_rw.InterlockedAdd(off +  8u, ub, dummy);
+            g_splat_rw.InterlockedAdd(off + 12u, ud, dummy);
+        }
+    }
+}
+
+// =========================================================================
+// Kernel 6: Shaded HDR Continuum Surface Resolve (cs_mpm_resolve)
+// =========================================================================
+ByteAddressBuffer   g_splat_ro : register(t1);
+RWTexture2D<float4> g_dst_tex  : register(u4);
+
+float4 mpm_load_splat(int2 c) {
+    c = clamp(c, int2(0, 0), int2((int)MPM_SPLAT_RES - 1, (int)MPM_SPLAT_RES - 1));
+    uint off = ((uint)c.y * MPM_SPLAT_RES + (uint)c.x) * 16u;
+    uint4 raw = g_splat_ro.Load4(off);
+    return float4(raw) * MPM_INV_SPLAT;
+}
+
+float4 mpm_sample_splat_bilerp(float2 uv) {
+    float2 p  = saturate(uv) * (MPM_SPLAT_F - 1.0f);
+    int2   i0 = int2(floor(p));
+    float2 f  = p - float2(i0);
+    float4 c00 = mpm_load_splat(i0);
+    float4 c10 = mpm_load_splat(i0 + int2(1, 0));
+    float4 c01 = mpm_load_splat(i0 + int2(0, 1));
+    float4 c11 = mpm_load_splat(i0 + int2(1, 1));
+    return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
+}
+
+[numthreads(8, 8, 1)]
+void cs_mpm_resolve(uint3 dtid : SV_DispatchThreadID) {
+    if (dtid.x >= width || dtid.y >= height) return;
+
+    float2 uv = (float2(dtid.xy) + 0.5f) / max(float2((float)width, (float)height), float2(1.0f, 1.0f));
+    float4 field = mpm_sample_splat_bilerp(uv);
+    float  dens  = field.w;
+
+    float  alpha_mpm = saturate(1.0f - exp(-dens * 1.45f));
+    float3 base_rgb  = (dens > 1e-4f) ? (field.rgb / dens) : float3(0.0f, 0.0f, 0.0f);
+
+    // Derive continuous height-field normal for material-aware Multi-Scattering GGX shading
+    float du = 1.0f / MPM_SPLAT_F;
+    float dL = mpm_sample_splat_bilerp(uv - float2(du, 0.0f)).w;
+    float dR = mpm_sample_splat_bilerp(uv + float2(du, 0.0f)).w;
+    float dU = mpm_sample_splat_bilerp(uv - float2(0.0f, du)).w;
+    float dD = mpm_sample_splat_bilerp(uv + float2(0.0f, du)).w;
+    float3 N = normalize(float3((dL - dR) * 1.35f, (dU - dD) * 1.35f, 1.0f));
+    float3 V = float3(0.0f, 0.0f, 1.0f);
+    float3 L = normalize(float3(-0.45f, -0.60f, 0.66f));
+
+    uint  mat = min(material_id, 3u);
+    float rough = (mat == 0u) ? 0.14f : ((mat == 1u) ? 0.24f : ((mat == 2u) ? 0.62f : 0.78f));
+    float3 F0   = (mat == 0u) ? float3(0.04f, 0.04f, 0.04f) : float3(0.03f, 0.03f, 0.03f);
+    float NdotV = max(dot(N, V), 1e-4f);
+
+    float3 ibl_spec, ibl_diff, direct_ms;
+    au2_multiscatter_ibl(F0, base_rgb, rough, NdotV,
+                         float3(0.65f, 0.75f, 0.90f), float3(0.50f, 0.54f, 0.62f),
+                         ibl_spec, ibl_diff, direct_ms);
+    float3 direct = au2_eval_ms_ggx_direct(N, V, L, base_rgb, F0, rough, direct_ms) * (2.6f * AU2F_PI);
+    float3 shaded = (ibl_diff + ibl_spec + direct) * clamp(hdr_intensity, 0.05f, 16.0f);
+    float3 mpm_premul = shaded * alpha_mpm;
+
+    float3 out_rgb = mpm_premul;
+    float  out_a   = alpha_mpm;
+    if (col_a_comp.w > 0.5f) {
+        float4 src = au2_sanitize_hdr_color(g_src_tex.Load(int3(dtid.xy, 0)));
+        out_rgb = mpm_premul + src.rgb * (1.0f - alpha_mpm);
+        out_a   = saturate(alpha_mpm + src.a * (1.0f - alpha_mpm));
+    }
+
+    out_rgb = sv_agx_tonemap_premul(out_rgb, out_a, tonemap_mode);
+    g_dst_tex[dtid.xy] = au2_sanitize_hdr_color(float4(out_rgb, out_a));
+}

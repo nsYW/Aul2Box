@@ -1,0 +1,9 @@
+EXPORTS
+    RequiredVersion
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    GfxCore_GetStbnSRV

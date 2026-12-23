@@ -1,0 +1,361 @@
+--label:SmartFX\NeuralFX
+--information:SmartFX Zero-Cloud On-Device GPU AI Visual FX Hub (Anime4K-v4 CNN SuperRes / Monocular Depth & 3D Relight / Smart Matting / Joint NLM Denoise + Optional ONNX/DirectML)
+--require:2003500
+--select@ai_mode:AI モード=0,Anime4K-v4 CNN 超解像・線画復元=0,単眼深度 & 3D再ライティング・フォグ=1,スマート前景マッティング (Guided Filter)=2,エッジ保持 Joint NLM ノイズ除去=3
+--check@use_aux2:SmartFX.aux2 ゼロコピーGPU優先,true
+--file@onnx_model:任意 ONNX モデル (.onnx)
+--group@grp_a4k:Anime4K-v4 CNN 設定,true
+--hide@grp_a4k:ai_mode~=0
+--track@a4k_strength:復元強度,0,3,1.0,0.05
+--track@a4k_thin:線画細線化,0,1.5,0.35,0.02
+--track@a4k_deblur:デブラーゲイン,0,2,0.75,0.05
+--track@a4k_antiring:アンチリンギング,0,1,0.80,0.02
+--track@a4k_passes:CNN反復パス,1,2,1,1
+--group@grp_depth:単眼深度 & 3D再ライティング設定,true
+--hide@grp_depth:ai_mode~=1
+--select@dep_out:dep::出力モード=0,3D再ライティング+フォグ=0,深度マップ [0..1]=1,法線マップ (Tangent)=2,深度フォグのみ=3
+--track@dep_scale:深度スケール,0.1,4,1.0,0.05
+--track@dep_norm:法線強度,0,12,3.0,0.1
+--track@dep_lx:光源X,-2.5,2.5,0.40,0.02
+--track@dep_ly:光源Y,-2.5,2.5,-0.35,0.02
+--track@dep_lz:光源Z,0.1,4,1.10,0.02
+--trackgroup@dep_lx,dep_ly,dep_lz:光源XYZ
+--color@dep_lcol:光源カラー,0xfff2dc
+--track@dep_lint:光源強度,0,6,1.60,0.05
+--track@dep_rim:リムライト,0,3,0.45,0.02
+--track@dep_amb:環境光フロア,0,1.5,0.35,0.02
+--track@dep_fog:フォグ密度,0,2,0.25,0.02
+--color@dep_fcol:フォグカラー,0x6e8eb8
+--group@grp_matte:スマート前景マッティング設定,true
+--hide@grp_matte:ai_mode~=2
+--select@mat_out:mat::出力モード=0,前景切り抜き RGBA=0,アルファマット表示=1,ポートレート背景ボケ=2
+--track@mat_sens:分離感度,0.1,4,1.0,0.05
+--track@mat_thresh:しきい値,0.02,0.95,0.38,0.01
+--track@mat_soft:境界ソフトネス,0.01,0.8,0.18,0.01
+--track@mat_rad:Guided Filter半径,1,6,4,1
+--track@mat_refine:エッジ補正,0,1,0.85,0.02
+--track@mat_center:中央被写体バイアス,0,1,0.25,0.02
+--track@mat_decon:背景色汚染除去,0,1,0.65,0.02
+--group@grp_den:Joint NLM ノイズ除去設定,true
+--hide@grp_den:ai_mode~=3
+--track@den_strength:ノイズ除去強度,0,3,0.75,0.02
+--track@den_luma:輝度シグマ,0.01,1,0.12,0.01
+--track@den_chroma:色差シグマ,0.01,1.5,0.22,0.01
+--track@den_radius:探索半径(px),1,3,3,1
+--track@den_detail:ディテール保持,0,1,0.25,0.02
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local raw_type = type
+local pcall    = pcall
+local math_max = math.max
+local math_floor = math.floor
+
+local w, h = obj.w or 0, obj.h or 0
+if w <= 0 or h <= 0 then return end
+
+local function hex_to_rgb(hex)
+    local n = tonumber(hex) or 0xffffff
+    if n < 0 then n = 0 end
+    local r = math_floor(n / 65536) % 256
+    local g = math_floor(n / 256) % 256
+    local b = math_floor(n) % 256
+    return r / 255.0, g / 255.0, b / 255.0
+end
+
+local function probe_smartfx()
+    if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
+        local ok, mod = pcall(obj.module, "SmartFX")
+        if ok and mod then return mod end
+    end
+    return nil
+end
+
+local lR, lG, lB = hex_to_rgb(dep_lcol)
+local fR, fG, fB = hex_to_rgb(dep_fcol)
+local model_str  = (raw_type(onnx_model) == "string") and onnx_model or ""
+
+if use_aux2 and raw_type(obj.effect) == "function" then
+    local mod = probe_smartfx()
+    if mod then
+        local tok = nil
+        if ai_mode == 0 and raw_type(mod.prepare_anime4k) == "function" then
+            local ok_p, t = pcall(mod.prepare_anime4k, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, math_floor(a4k_passes + 0.5), model_str)
+            if ok_p then tok = t end
+        elseif ai_mode == 1 and raw_type(mod.prepare_depth_relight) == "function" then
+            local ok_p, t = pcall(mod.prepare_depth_relight,
+                math_floor(dep_out + 0.5), dep_scale, dep_norm,
+                dep_lx, dep_ly, dep_lz, lR, lG, lB,
+                dep_lint, dep_rim, dep_amb, dep_fog, fR, fG, fB, model_str)
+            if ok_p then tok = t end
+        elseif ai_mode == 2 and raw_type(mod.prepare_matting) == "function" then
+            local ok_p, t = pcall(mod.prepare_matting,
+                math_floor(mat_out + 0.5), mat_sens, mat_thresh, mat_soft,
+                math_floor(mat_rad + 0.5), mat_refine, mat_center, mat_decon, model_str)
+            if ok_p then tok = t end
+        elseif ai_mode == 3 and raw_type(mod.prepare_denoise) == "function" then
+            local ok_p, t = pcall(mod.prepare_denoise,
+                den_strength, den_luma, den_chroma, math_floor(den_radius + 0.5), den_detail, model_str)
+            if ok_p then tok = t end
+        end
+
+        if raw_type(tok) == "number" and tok > 0 then
+            local ok_e = pcall(obj.effect, "SmartFX::Dispatch", "token", tok)
+            if ok_e then return end
+        end
+    end
+end
+
+local invW = 1.0 / math_max(w, 1)
+local invH = 1.0 / math_max(h, 1)
+
+if ai_mode == 0 then
+    obj.pixelshader("smartfx_fb_anime4k", "object", "object", {
+        invW, invH, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, 0.0, 0.0
+    }, "copy", "clamp")
+elseif ai_mode == 1 then
+    obj.pixelshader("smartfx_fb_depth_relight", "object", "object", {
+        invW, invH, dep_out, dep_scale, dep_norm,
+        dep_lx, dep_ly, dep_lz, lR, lG, lB, dep_lint,
+        dep_rim, dep_amb, dep_fog, fR, fG, fB, 0.0, 0.0
+    }, "copy", "clamp")
+elseif ai_mode == 2 then
+    obj.pixelshader("smartfx_fb_matting", "object", "object", {
+        invW, invH, mat_out, mat_sens, mat_thresh, mat_soft, mat_center, 0.0
+    }, "copy", "clamp")
+else
+    obj.pixelshader("smartfx_fb_denoise", "object", "object", {
+        invW, invH, den_strength, den_luma, 0.0, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+--[[pixelshader@smartfx_fb_anime4k:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float strength;
+    float lineThin;
+    float deblur;
+    float antiRing;
+    float pad0;
+    float pad1;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float sai_lum(float3 rgb) {
+    return dot(max(rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float4 smartfx_fb_anime4k(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 px = float2(invW, invH);
+    float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float4 ct = sai_san4(src.SampleLevel(smp, uv + float2(0.0f, -px.y), 0.0f));
+    float4 cb = sai_san4(src.SampleLevel(smp, uv + float2(0.0f,  px.y), 0.0f));
+    float4 cl = sai_san4(src.SampleLevel(smp, uv + float2(-px.x, 0.0f), 0.0f));
+    float4 cr = sai_san4(src.SampleLevel(smp, uv + float2( px.x, 0.0f), 0.0f));
+
+    float3 avg4 = (ct.rgb + cb.rgb + cl.rgb + cr.rgb) * 0.25f;
+    float  yc   = sai_lum(cc.rgb);
+    float  gx   = sai_lum(cr.rgb) - sai_lum(cl.rgb);
+    float  gy   = sai_lum(cb.rgb) - sai_lum(ct.rgb);
+    float  gmag = sqrt(gx * gx + gy * gy + 1e-6f);
+    float  lap  = yc - sai_lum(avg4);
+    float  gate = smoothstep(0.01f, 0.10f, gmag + abs(lap));
+
+    float  dy   = (lap * (0.85f + 0.65f * max(deblur, 0.0f)) + (lap / (abs(lap) + 0.05f)) * gmag * 0.45f * max(deblur, 0.0f)) * max(strength, 0.0f) * gate;
+    float3 rgb  = max(cc.rgb + float3(dy, dy, dy), 0.0f);
+
+    float3 nmin = min(cc.rgb, min(min(ct.rgb, cb.rgb), min(cl.rgb, cr.rgb)));
+    float3 nmax = max(cc.rgb, max(max(ct.rgb, cb.rgb), max(cl.rgb, cr.rgb)));
+    float  dark = saturate((sai_lum(avg4) - yc) * 4.0f) * gate;
+    rgb = lerp(rgb, min(rgb, nmin), saturate(lineThin * 0.5f * dark));
+    rgb = lerp(rgb, clamp(rgb, nmin, nmax), saturate(antiRing));
+    return sai_san4(float4(rgb, cc.a));
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_depth_relight:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float outMode;
+    float depthScale;
+    float normStr;
+    float lx;
+    float ly;
+    float lz;
+    float lr;
+    float lg;
+    float lb;
+    float lint;
+    float rimStr;
+    float ambFloor;
+    float fogDens;
+    float fogR;
+    float fogG;
+    float fogB;
+    float pad0;
+    float pad1;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float est_depth(float2 uv) {
+    float4 c = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float y  = dot(c.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float sat = (mx > 1e-4f) ? saturate((mx - mn) / (mx + 0.05f)) : 0.0f;
+    float persp = lerp(saturate(uv.y * 0.75f + 0.125f), saturate(1.0f - length((uv - 0.5f) * 1.15f)), 0.35f);
+    float d = saturate((0.45f * saturate(y / (1.0f + y * 0.5f)) + 0.30f * sat + 0.35f * persp) * (0.2f + 0.8f * c.a));
+    return saturate((d - 0.5f) * max(depthScale, 0.05f) + 0.5f);
+}
+
+float4 smartfx_fb_depth_relight(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 px = float2(invW, invH) * 2.0f;
+    float4 c  = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float  dc = est_depth(uv);
+    float  dl = est_depth(uv - float2(px.x, 0.0f));
+    float  dr = est_depth(uv + float2(px.x, 0.0f));
+    float  dt = est_depth(uv - float2(0.0f, px.y));
+    float  db = est_depth(uv + float2(0.0f, px.y));
+
+    float3 N = normalize(float3((dl - dr) * normStr * 2.0f, (dt - db) * normStr * 2.0f, 1.0f));
+
+    if (outMode > 0.5f && outMode < 1.5f) return float4(dc, dc, dc, 1.0f);
+    if (outMode >= 1.5f && outMode < 2.5f) return float4(saturate(N * 0.5f + 0.5f), 1.0f);
+
+    float3 sp = float3(uv.x * 2.0f - 1.0f, uv.y * 2.0f - 1.0f, dc * 0.75f);
+    float3 lp = float3(lx, ly, max(lz, 0.05f));
+    float3 L  = normalize(lp - sp);
+    float3 V  = float3(0.0f, 0.0f, 1.0f);
+    float3 H  = normalize(L + V);
+
+    float3 lit = c.rgb;
+    if (outMode < 0.5f) {
+        float diff = saturate((dot(N, L) + 0.25f) / 1.25f);
+        float spec = pow(max(saturate(dot(N, H)), 0.0f), 24.0f) * 0.30f;
+        float rim  = pow(max(1.0f - saturate(dot(N, V)), 0.0f), 2.5f) * (0.35f + 0.65f * dc) * max(rimStr, 0.0f);
+        float3 lc  = float3(lr, lg, lb);
+        lit = c.rgb * (max(ambFloor, 0.0f) + 0.15f * dc + diff * lc * max(lint, 0.0f)) + (spec * lc * max(lint, 0.0f) + lc * rim * 0.5f) * c.a;
+    }
+
+    float far_d = 1.0f - dc;
+    float ft = 1.0f - exp(-max(fogDens, 0.0f) * far_d * far_d * 2.4f);
+    float3 res = lerp(lit, float3(fogR, fogG, fogB) * c.a, saturate(ft));
+    return sai_san4(float4(res, c.a));
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_matting:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float outMode;
+    float sens;
+    float thresh;
+    float soft;
+    float centerPrior;
+    float pad0;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float4 smartfx_fb_matting(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float3 bg = (
+        sai_san4(src.SampleLevel(smp, float2(0.02f, 0.02f), 0.0f)).rgb +
+        sai_san4(src.SampleLevel(smp, float2(0.98f, 0.02f), 0.0f)).rgb +
+        sai_san4(src.SampleLevel(smp, float2(0.02f, 0.98f), 0.0f)).rgb +
+        sai_san4(src.SampleLevel(smp, float2(0.98f, 0.98f), 0.0f)).rgb
+    ) * 0.25f;
+
+    float dist = length(c.rgb - bg) * max(sens, 0.05f);
+    float2 p = (uv - 0.5f) * 2.0f;
+    float score = saturate(dist * 1.15f + exp(-dot(p, p) * 1.15f) * saturate(centerPrior) * 0.22f);
+    float s = max(soft, 0.01f);
+    float lo = clamp(thresh - s, 0.0f, 0.99f);
+    float hi = clamp(thresh + s, lo + 0.01f, 1.0f);
+    float a = smoothstep(lo, hi, score) * c.a;
+
+    if (outMode > 0.5f && outMode < 1.5f) return float4(a, a, a, 1.0f);
+    if (outMode >= 1.5f) {
+        float2 stepUv = float2(invW, invH) * 4.0f;
+        float3 bsum = (
+            sai_san4(src.SampleLevel(smp, uv + float2( stepUv.x, 0.0f), 0.0f)).rgb +
+            sai_san4(src.SampleLevel(smp, uv + float2(-stepUv.x, 0.0f), 0.0f)).rgb +
+            sai_san4(src.SampleLevel(smp, uv + float2(0.0f,  stepUv.y), 0.0f)).rgb +
+            sai_san4(src.SampleLevel(smp, uv + float2(0.0f, -stepUv.y), 0.0f)).rgb
+        ) * 0.25f;
+        return sai_san4(float4(lerp(bsum, c.rgb, a), c.a));
+    }
+    return sai_san4(float4(c.rgb * a, a));
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_denoise:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float strength;
+    float sigLuma;
+    float pad0;
+    float pad1;
+    float pad2;
+    float pad3;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float4 smartfx_fb_denoise(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float2 px = float2(invW, invH);
+    float  sr = max(sigLuma * (0.4f + 0.85f * max(strength, 0.0f)), 0.01f);
+    float  inv2r = 0.5f / (sr * sr);
+
+    float3 acc = float3(0.0f, 0.0f, 0.0f);
+    float  wsum = 0.0f;
+    [unroll]
+    for (int dy = -2; dy <= 2; ++dy) {
+        [unroll]
+        for (int dx = -2; dx <= 2; ++dx) {
+            float4 s = sai_san4(src.SampleLevel(smp, uv + float2((float)dx, (float)dy) * px, 0.0f));
+            float3 d = s.rgb - cc.rgb;
+            float  w = exp(-dot(d, d) * inv2r - (float)(dx * dx + dy * dy) * 0.12f);
+            acc  += s.rgb * w;
+            wsum += w;
+        }
+    }
+    float3 den = (wsum > 1e-6f) ? (acc / wsum) : cc.rgb;
+    float3 outRgb = lerp(cc.rgb, den, saturate(strength));
+    return sai_san4(float4(outRgb, cc.a));
+}
+
+]]

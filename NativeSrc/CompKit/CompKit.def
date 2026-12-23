@@ -1,0 +1,10 @@
+EXPORTS
+    RequiredVersion
+    GetCommonPluginTable
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    CompKit_GetLastFlowSRV

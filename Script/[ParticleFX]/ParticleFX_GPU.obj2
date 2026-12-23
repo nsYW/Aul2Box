@@ -1,0 +1,396 @@
+--label:ParticleFX\GPU Volumetric & 1M Particles
+--require:2003500
+--information:ParticleFX GPU 1M-Particle Engine & 3D Volumetric Clouds / Fire / Smoke / God-Ray Fog (Zero-Copy HDR ParticleFX.aux2 + HLSL Fallback) v1.0
+--select@vol_mode:エンジンモード=0,GPU 100万粒子 (Curl+吸引子+Instanced HDR)=0,3D ボリュメトリック雲 (Nubis Perlin-Worley)=1,3D ボリュメトリック炎・爆発・煙 (Blackbody)=2,ボリュメトリック霧・スポット光ゴッドレイ=3
+--track@canvas_w:キャンバス幅,128,3840,1280,8
+--track@canvas_h:キャンバス高,128,2160,720,8
+--trackgroup@canvas_w,canvas_h:CanvasSize
+--group@grp_pt:GPU 100万粒子設定,true
+--hide@grp_pt:vol_mode~=0
+--track@pt_count:粒子数,256,1000000,65536,256
+--select@pt_emitter:発生形状=2,ポイント爆発=0,3Dボックス=1,フィボナッチ球=2,トーラスリング=3,画像アルファ=4
+--select@pt_attractor:ストレンジ吸引子=1,なし (Curl+重力)=0,Lorenz吸引子=1,Aizawa吸引子=2,Thomas吸引子=3,Halvorsen吸引子=4
+--track@pt_attr_force:吸引子強度,0,10,1.2,0.05
+--track@pt_curl_str:3D Curl乱流強度,0,20,1.8,0.05
+--track@pt_curl_freq:Curl周波数,0.05,8,0.75,0.01
+--track@pt_gravity:重力,-25,25,0,0.1
+--track@pt_vortex:放射渦,-20,20,0.4,0.1
+--track@pt_drag:空気抵抗,0,5,0.35,0.01
+--select@pt_shape:スプライト形状=0,HDR発光オーブ=0,シネマボケ円=1,速度ストレッチ軌跡=2,4点スパークル=3
+--select@pt_blend:合成モード=0,加算HDRグロー(超高速)=0,深度Bitonicソート透過=1
+--track@pt_size:粒子サイズ,0.005,0.5,0.045,0.001
+--track@pt_hdr:HDR発光ブースト,0.1,16,2.4,0.05
+--color@pt_col_a:開始カラー,0x38ccff
+--color@pt_col_b:終了カラー,0xff3a88
+--track@pt_cam_yaw:カメラYaw,-360,360,0,0.5
+--track@pt_cam_pitch:カメラPitch,-85,85,12,0.5
+--track@pt_orbit_spd:オービット速度(deg/s),-180,180,18,0.5
+--track@pt_cam_dist:カメラ距離,1,40,6.2,0.1
+--track@pt_emit_rad:発生半径,0.05,16,1.6,0.05
+--track@pt_init_spd:初速,0,20,0.65,0.05
+--track@pt_life:寿命(秒),0.3,60,6,0.1
+--track@pt_seed:シード,1,99999,1337,1
+--check@pt_floor_en:床バウンス有効,false
+--track@pt_floor_y:床面Y,-10,10,-2,0.05
+--track@pt_restit:反発係数,0,1,0.65,0.01
+--group@grp_clouds:3D ボリュメトリック雲設定,true
+--hide@grp_clouds:vol_mode~=1
+--track@cl_coverage:雲被覆率,0,1,0.55,0.01
+--track@cl_density:雲密度,0,5,1.35,0.05
+--track@cl_sun_azim:太陽方位角,-180,180,35,0.5
+--track@cl_sun_elev:太陽仰角,-5,88,26,0.5
+--track@cl_sun_int:太陽HDR強度,0,16,3.4,0.05
+--track@cl_silver:シルバーライニング,0,2,0.75,0.02
+--track@cl_wind:風速,-10,10,1,0.05
+--track@cl_alt_bot:雲底高度,120,4000,450,10
+--track@cl_alt_thick:雲層厚み,150,4000,900,10
+--track@cl_steps:レイマーチ回数,16,96,48,1
+--color@cl_sun_col:太陽光色,0xffe6bd
+--color@cl_sky_col:空色,0x2258c8
+--track@cl_ev:露出(EV),-6,6,0,0.05
+--group@grp_fire:3D ボリュメトリック炎・煙設定,true
+--hide@grp_fire:vol_mode~=2
+--select@fs_submode:現象タイプ=0,ボリュメトリック炎=0,爆発ファイアボール=1,黒煙上昇プルーム=2
+--track@fs_temp:黒体温度(K),1200,5500,3600,25
+--track@fs_curl:Curl乱流歪み,0,5,1.25,0.05
+--track@fs_density:光学密度,0,6,1.65,0.05
+--track@fs_emit:HDR黒体発光,0,16,3.2,0.05
+--track@fs_rise:上昇速度,-5,10,1.35,0.05
+--track@fs_scale:プルーム規模,0.25,3,1,0.02
+--track@fs_extinct:黒煙自己遮蔽,0,6,1.35,0.05
+--track@fs_steps:炎レイマーチ回数,16,64,40,1
+--group@grp_fog:ボリュメトリック霧・ゴッドレイ設定,true
+--hide@grp_fog:vol_mode~=3
+--track@fg_density:霧密度,0,4,0.35,0.02
+--track@fg_godrays:ゴッドレイ強度,0,8,1.6,0.05
+--track@fg_lx:光源X,-2,2,0,0.02
+--track@fg_ly:光源Y,-2,2,0.65,0.02
+--track@fg_turb:霧ゆらぎ,0,2,0.45,0.02
+--color@fg_col:霧・光芒カラー,0xffe0a8
+--track@fg_steps:霧レイマーチ回数,16,64,32,1
+--check@fg_ext_depth:SmartFX/Mesh3D深度連携,true
+--select@tonemap_mode:トーンマップ=0,Linear HDR (そのまま)=0,AgX Default=1,AgX Punchy=2
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local math_max = math.max
+local math_floor = math.floor
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280) + 0.5)
+local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720) + 0.5)
+pt_count = math_floor(safe_clamp(pt_count, 64, 1000000, 65536) + 0.5)
+cl_steps = math_floor(safe_clamp(cl_steps, 4, 128, 32) + 0.5)
+fs_steps = math_floor(safe_clamp(fs_steps, 4, 128, 40) + 0.5)
+fg_steps = math_floor(safe_clamp(fg_steps, 4, 128, 32) + 0.5)
+local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local sim_id = (obj.effect_id and obj.effect_id ~= 0) and obj.effect_id or ((obj.layer or 1) * 1000 + (obj.index or 0) + 1)
+
+obj.clearbuffer("object", w, h)
+
+local mod = nil
+if type(obj.module) == "function" then
+    local ok_m, res_m = pcall(obj.module, "ParticleFX")
+    if ok_m and type(res_m) == "table" then
+        mod = res_m
+    end
+end
+
+local dispatched = false
+if mod and type(obj.effect) == "function" then
+    local tok = nil
+    if vol_mode == 0 and type(mod.prepare_particles) == "function" then
+        local ok_p, res_p = pcall(
+            mod.prepare_particles,
+            sim_id,
+            math_floor(pt_count + 0.5),
+            pt_emitter,
+            pt_attractor,
+            pt_curl_str,
+            pt_curl_freq,
+            pt_attr_force,
+            pt_gravity,
+            pt_vortex,
+            pt_drag,
+            pt_shape,
+            pt_blend,
+            pt_size,
+            pt_hdr,
+            pt_col_a,
+            pt_col_b,
+            pt_cam_yaw,
+            pt_cam_pitch,
+            pt_orbit_spd,
+            pt_cam_dist,
+            pt_emit_rad,
+            pt_init_spd,
+            pt_life,
+            math_floor(pt_seed + 0.5),
+            pt_floor_en and 1 or 0,
+            pt_floor_y,
+            pt_restit,
+            0,
+            w,
+            h,
+            (obj.frame == 0) and 1 or 0
+        )
+        if ok_p and type(res_p) == "number" and res_p > 0 then
+            tok = res_p
+        end
+    elseif vol_mode == 1 and type(mod.prepare_clouds) == "function" then
+        local ok_c, res_c = pcall(
+            mod.prepare_clouds,
+            cl_coverage,
+            cl_density,
+            cl_sun_azim,
+            cl_sun_elev,
+            cl_sun_int,
+            cl_silver,
+            cl_wind,
+            cl_alt_bot,
+            cl_alt_bot + cl_alt_thick,
+            math_floor(cl_steps + 0.5),
+            tonemap_mode,
+            cl_ev,
+            0,
+            cl_sun_col,
+            cl_sky_col,
+            0.0,
+            w,
+            h
+        )
+        if ok_c and type(res_c) == "number" and res_c > 0 then
+            tok = res_c
+        end
+    elseif vol_mode == 2 and type(mod.prepare_fire_smoke) == "function" then
+        local ok_f, res_f = pcall(
+            mod.prepare_fire_smoke,
+            fs_submode,
+            fs_temp,
+            fs_curl,
+            fs_density,
+            fs_emit,
+            fs_rise,
+            fs_scale,
+            fs_extinct,
+            math_floor(fs_steps + 0.5),
+            tonemap_mode,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0,
+            0,
+            w,
+            h
+        )
+        if ok_f and type(res_f) == "number" and res_f > 0 then
+            tok = res_f
+        end
+    elseif vol_mode == 3 and type(mod.prepare_fire_smoke) == "function" then
+        local ok_g, res_g = pcall(
+            mod.prepare_fire_smoke,
+            3,
+            3200.0,
+            fg_turb,
+            fg_density,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            math_floor(fg_steps + 0.5),
+            tonemap_mode,
+            0,
+            0.0,
+            fg_lx,
+            fg_ly,
+            fg_godrays,
+            fg_col,
+            fg_ext_depth and 1 or 0,
+            w,
+            h
+        )
+        if ok_g and type(res_g) == "number" and res_g > 0 then
+            tok = res_g
+        end
+    end
+
+    if tok and tok > 0 then
+        local ok_e = pcall(obj.effect, "ParticleFX::Dispatch", "token", tok, "token_str", tostring(tok))
+        if ok_e then
+            dispatched = true
+        end
+    end
+end
+
+if not dispatched and type(obj.pixelshader) == "function" then
+    local function hex_rgb(c)
+        local n = math_floor(c or 0)
+        local r = (math_floor(n / 65536) % 256) / 255.0
+        local g = (math_floor(n / 256) % 256) / 255.0
+        local b = (n % 256) / 255.0
+        return r, g, b
+    end
+
+    local ar, ag, ab = 0.22, 0.80, 1.0
+    local br, bg, bb = 1.0, 0.23, 0.53
+    local p0, p1, p2, p3 = 1.0, 1.0, 1.0, 0.5
+
+    if vol_mode == 0 then
+        ar, ag, ab = hex_rgb(pt_col_a)
+        br, bg, bb = hex_rgb(pt_col_b)
+        p0, p1, p2, p3 = pt_hdr, pt_size, pt_curl_str, pt_orbit_spd
+    elseif vol_mode == 1 then
+        ar, ag, ab = hex_rgb(cl_sun_col)
+        br, bg, bb = hex_rgb(cl_sky_col)
+        p0, p1, p2, p3 = cl_coverage, cl_density, cl_wind, cl_silver
+    elseif vol_mode == 2 then
+        p0, p1, p2, p3 = fs_emit, fs_curl, fs_rise, fs_density
+    else
+        ar, ag, ab = hex_rgb(fg_col)
+        p0, p1, p2, p3 = fg_density, fg_godrays, fg_lx, fg_ly
+    end
+
+    obj.pixelshader(
+        "svfx_fallback",
+        "object",
+        {},
+        {
+            vol_mode, t, p0, p1,
+            p2, p3, ar, ag,
+            ab, br, bg, bb,
+            w / math_max(h, 1), tonemap_mode, 0.0, 0.0
+        },
+        "copy",
+        "clamp"
+    )
+end
+
+--[[pixelshader@svfx_fallback:
+cbuffer constant0 : register(b0) {
+    float mode;
+    float time_sec;
+    float p0;
+    float p1;
+    float p2;
+    float p3;
+    float colAr;
+    float colAg;
+    float colAb;
+    float colBr;
+    float colBg;
+    float colBb;
+    float aspect;
+    float tonemap;
+    float pad0;
+    float pad1;
+};
+
+float sv_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float sv_hash21(float2 p) {
+    p = frac(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return frac(p.x * p.y);
+}
+
+float sv_noise2(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = sv_hash21(i);
+    float b = sv_hash21(i + float2(1.0f, 0.0f));
+    float c = sv_hash21(i + float2(0.0f, 1.0f));
+    float d = sv_hash21(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float sv_fbm2(float2 p) {
+    float v = 0.0f;
+    float a = 0.5f;
+    [loop]
+    for (uint k = 0u; k < 4u; ++k) {
+        v += a * sv_noise2(p);
+        p = p * 2.07f + float2(1.7f, 9.2f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float3 sv_agx_fb(float3 c) {
+    c = max(c, 0.0f);
+    return c / (1.0f + c * 0.85f);
+}
+
+float4 svfx_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 q = float2((uv.x - 0.5f) * max(aspect, 0.5f), 0.5f - uv.y);
+    float3 colA = float3(colAr, colAg, colAb);
+    float3 colB = float3(colBr, colBg, colBb);
+    float3 rgb = float3(0.0f, 0.0f, 0.0f);
+    float a = 1.0f;
+
+    if (mode < 0.5f) {
+        // Mode 0 fallback: procedural HDR glowing orbital nebula particles
+        float3 acc = float3(0.0f, 0.0f, 0.0f);
+        [loop]
+        for (uint i = 0u; i < 24u; ++i) {
+            float fi = (float)i;
+            float ang = fi * 2.399963f + time_sec * (0.4f + 0.03f * fi);
+            float rad = 0.08f + 0.36f * frac(fi * 0.371f);
+            float2 pt = float2(cos(ang), sin(ang) * 0.72f) * rad;
+            float d2 = dot(q - pt, q - pt);
+            float g = exp(-d2 * 420.0f) * max(p0, 0.5f);
+            float3 c = lerp(colA, colB, frac(fi * 0.19f));
+            acc += c * g;
+        }
+        rgb = acc;
+        a = saturate(max(acc.r, max(acc.g, acc.b)));
+    } else if (mode < 1.5f) {
+        // Mode 1 fallback: procedural volumetric sky + sunlit clouds
+        float sky_t = saturate(uv.y);
+        float3 sky = lerp(colB, colB * 1.4f + float3(0.25f, 0.28f, 0.35f), sky_t);
+        float2 cuv = float2(q.x * 3.2f + time_sec * p2 * 0.15f, q.y * 4.5f);
+        float n = sv_fbm2(cuv + float2(sv_fbm2(cuv * 1.6f), 0.0f) * 0.45f);
+        float cloud = smoothstep(1.0f - saturate(p0), 1.0f, n) * saturate(p1 * 0.65f);
+        float lit = 0.45f + 0.75f * saturate(1.0f - uv.y + p3 * 0.25f);
+        rgb = lerp(sky, colA * lit + float3(0.35f, 0.38f, 0.42f), saturate(cloud));
+        a = 1.0f;
+    } else if (mode < 2.5f) {
+        // Mode 2 fallback: rising blackbody fire & smoke plume
+        float2 fuv = float2(q.x * 4.5f, q.y * 3.5f - time_sec * max(p2, 0.2f));
+        float turb = sv_fbm2(fuv * 1.8f) - 0.5f;
+        float h = saturate(uv.y);
+        float r = abs(q.x + turb * 0.18f * max(p1, 0.2f)) / max(0.08f + h * 0.24f, 0.05f);
+        float mask = saturate(1.0f - r * r) * smoothstep(0.05f, 0.25f, h) * smoothstep(1.0f, 0.45f, h);
+        float heat = saturate(mask * (0.65f + 0.7f * sv_fbm2(fuv * 3.0f)));
+        float3 flame = lerp(float3(0.95f, 0.18f, 0.02f), float3(1.0f, 0.92f, 0.65f), heat) * max(p0, 0.5f);
+        rgb = flame * heat;
+        a = saturate(mask * 1.35f);
+    } else {
+        // Mode 3 fallback: volumetric spotlight cone & god-ray fog
+        float2 lpos = float2(p2 * 0.5f * max(aspect, 0.5f), p3 * 0.5f);
+        float2 d = q - lpos;
+        float dist = max(length(d), 0.02f);
+        float ray = exp(-dist * 2.2f) * (0.65f + 0.35f * sv_fbm2(float2(((abs(d.x) + abs(d.y) > 1e-7f) ? atan2(d.y, d.x) : 0.0f) * 4.0f, dist * 3.0f - time_sec * 0.2f)));
+        rgb = colA * ray * max(p1, 0.2f) + colA * max(p0, 0.0f) * 0.18f;
+        a = saturate(ray + p0 * 0.25f);
+    }
+
+    if (tonemap > 0.5f) {
+        rgb = sv_agx_fb(rgb);
+    }
+    return float4(
+        sv_safe(rgb.r, 0.0f, 65000.0f),
+        sv_safe(rgb.g, 0.0f, 65000.0f),
+        sv_safe(rgb.b, 0.0f, 65000.0f),
+        sv_safe(a, 0.0f, 1.0f)
+    );
+}
+
+]]

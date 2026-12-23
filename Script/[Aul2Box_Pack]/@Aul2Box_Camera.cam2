@@ -1,0 +1,755 @@
+@螺旋カメラ
+--information:Aul2Box 螺旋カメラ (3D PGAモーター螺旋補間ScLERP・滑らか周回軌道・VMDカメラ読込)
+--label:Aul2Box\カメラ
+--require:2003500
+--select@cam_mode:動作種=0,PGA螺旋=0,周回軌道=1,VMD読込=2
+
+--group@grp_pga:螺旋設定,true
+--hide@grp_pga:cam_mode~=0
+--track@pg_prog:進行度,0,100,50,0.1
+--select@pg_ease:カーブ=2,直線=0,滑らか=1,3次緩急=2,5次緩急=3,正弦=4,指数出=5
+--track@pg_dx:移動X,-5000,5000,320,1
+--track@pg_dy:移動Y,-5000,5000,-120,1
+--track@pg_dz:移動Z,-5000,5000,-240,1
+--trackgroup@pg_dx,pg_dy,pg_dz:終端移動
+--track@pg_rx:回転X,-360,360,0,0.5
+--track@pg_ry:回転Y,-720,720,45,0.5
+--track@pg_rz:回転Z,-360,360,0,0.5
+--trackgroup@pg_rx,pg_ry,pg_rz:終端回転
+--track@pg_fov_shift:画角差,-60,60,0,0.2
+--check@pg_auto_time:時間連動,0
+
+--group@grp_orb:周回設定,true
+--hide@grp_orb:cam_mode~=1
+--track@orb_yaw:方位角,-3600,3600,0,0.5
+--track@orb_pitch:仰角,-89,89,15,0.2
+--track@orb_dist:距離率,10,500,100,0.5
+--track@orb_speed:周回速,-360,360,24,0.5
+--track@orb_tx:目標X,-5000,5000,0,1
+--track@orb_ty:目標Y,-5000,5000,0,1
+--track@orb_tz:目標Z,-5000,5000,0,1
+--trackgroup@orb_tx,orb_ty,orb_tz:目標ズレ
+--track@orb_spring_hz:バネ周,0,12,0,0.1
+--track@orb_zeta:減衰比,0.1,2.0,0.85,0.02
+
+--group@grp_vmd:VMD設定,true
+--hide@grp_vmd:cam_mode~=2
+--file@vmd_file:VMD指定
+--track@vmd_fps:基準FPS,15,120,30,0.5
+--track@vmd_offset:開始ズレ,-10000,10000,0,1
+--track@vmd_scale:座標倍率,1,200,40,0.5
+--check@vmd_add_mode:相対加算,0
+
+local math_abs   = math.abs
+local math_atan  = math.atan
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local DEG2RAD    = math_pi / 180.0
+
+local function load_aul2box()
+    local ok, m = pcall(require, "aul2box")
+    if ok and m then return m end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, m = pcall(require, "aul2box")
+    package.path = old_path
+    return (ok and m) or nil
+end
+
+local B = load_aul2box()
+
+local function clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
+    if not (x >= lo) then return lo end
+    if not (x <= hi) then return hi end
+    return x
+end
+
+local function vec3_norm(x, y, z, dx, dy, dz)
+    local l2 = x * x + y * y + z * z
+    if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+
+local function vec3_cross(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local function quat_from_basis(rx, ry, rz, ux, uy, uz, fx, fy, fz)
+    local m00, m01, m02 = rx, ux, fx
+    local m10, m11, m12 = ry, uy, fy
+    local m20, m21, m22 = rz, uz, fz
+    local tr = m00 + m11 + m22
+    local qw, qx, qy, qz
+    if tr > 0.0 then
+        local s = math_sqrt(tr + 1.0) * 2.0
+        qw = 0.25 * s; qx = (m21 - m12) / s; qy = (m02 - m20) / s; qz = (m10 - m01) / s
+    elseif m00 > m11 and m00 > m22 then
+        local s = math_sqrt(math_max(1e-12, 1.0 + m00 - m11 - m22)) * 2.0
+        qw = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s
+    elseif m11 > m22 then
+        local s = math_sqrt(math_max(1e-12, 1.0 + m11 - m00 - m22)) * 2.0
+        qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s
+    else
+        local s = math_sqrt(math_max(1e-12, 1.0 + m22 - m00 - m11)) * 2.0
+        qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s
+    end
+    local inv = 1.0 / math_sqrt(math_max(1e-24, qw*qw + qx*qx + qy*qy + qz*qz))
+    return qw * inv, qx * inv, qy * inv, qz * inv
+end
+
+local cam = obj.getoption("camera_param")
+if type(cam) ~= "table" then return end
+
+local cx = clamp(cam.x, -1e7, 1e7, 0.0)
+local cy = clamp(cam.y, -1e7, 1e7, 0.0)
+local cz = clamp(cam.z, -1e7, 1e7, -1024.0)
+local tx = clamp(cam.tx, -1e7, 1e7, 0.0)
+local ty = clamp(cam.ty, -1e7, 1e7, 0.0)
+local tz = clamp(cam.tz, -1e7, 1e7, 0.0)
+local ux0 = clamp(cam.ux, -1e4, 1e4, 0.0)
+local uy0 = clamp(cam.uy, -1e4, 1e4, -1.0)
+local uz0 = clamp(cam.uz, -1e4, 1e4, 0.0)
+local rz0 = clamp(cam.rz, -1e5, 1e5, 0.0)
+local d0  = clamp(cam.d, 1.0, 1e6, 1024.0)
+
+local fdx, fdy, fdz = tx - cx, ty - cy, tz - cz
+local look_dist = math_sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+if not (look_dist > 1e-6) then
+    fdx, fdy, fdz = 0.0, 0.0, 1.0
+    look_dist = 1024.0
+end
+local fx, fy, fz = vec3_norm(fdx, fdy, fdz, 0.0, 0.0, 1.0)
+local ux, uy, uz = vec3_norm(ux0, uy0, uz0, 0.0, -1.0, 0.0)
+local rx, ry, rz = vec3_norm(vec3_cross(ux, uy, uz, fx, fy, fz))
+ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
+
+local mode = math_floor(clamp(cam_mode, 0, 2, 0))
+local t_now = clamp(obj.time, 0.0, 1e6, 0.0)
+local total_t = clamp(obj.totaltime, 1e-4, 1e6, 1.0)
+local fps = clamp(obj.framerate, 1.0, 1000.0, 60.0)
+
+if mode == 0 then
+    local raw_u = (pg_auto_time ~= 0) and (t_now / total_t) or (clamp(pg_prog, 0.0, 100.0, 50.0) * 0.01)
+    raw_u = clamp(raw_u, 0.0, 1.0, 0.0)
+    local ez = math_floor(clamp(pg_ease, 0, 5, 2))
+    local u = raw_u
+    if ez == 1 then
+        u = raw_u * raw_u * (3.0 - 2.0 * raw_u)
+    elseif ez == 2 then
+        u = (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(raw_u) or (raw_u < 0.5 and 4*raw_u^3 or 1 - (-2*raw_u+2)^3/2)
+    elseif ez == 3 then
+        u = (B and B.ease_in_out_quint) and B.ease_in_out_quint(raw_u) or raw_u
+    elseif ez == 4 then
+        u = 0.5 - 0.5 * math_cos(math_pi * raw_u)
+    elseif ez == 5 then
+        u = (raw_u >= 1.0) and 1.0 or (1.0 - 2.0 ^ (-10.0 * raw_u))
+    end
+
+    local dpx = clamp(pg_dx, -5000.0, 5000.0, 0.0)
+    local dpy = clamp(pg_dy, -5000.0, 5000.0, 0.0)
+    local dpz = clamp(pg_dz, -5000.0, 5000.0, 0.0)
+    local drx = clamp(pg_rx, -360.0, 360.0, 0.0)
+    local dry = clamp(pg_ry, -720.0, 720.0, 0.0)
+    local drz = clamp(pg_rz, -360.0, 360.0, 0.0)
+
+    if B and B.pga then
+        local qw0, qx0, qy0, qz0 = quat_from_basis(rx, ry, rz, ux, uy, uz, fx, fy, fz)
+        local m0 = B.pga.from_trs(cx, cy, cz, qx0, qy0, qz0, qw0)
+        local dqw, dqx, dqy, dqz = B.quat_from_euler_zyx_deg(drx, dry, drz)
+        local qw1, qx1, qy1, qz1 = B.quat_mul(dqw, dqx, dqy, dqz, qw0, qx0, qy0, qz0)
+        local m1 = B.pga.from_trs(cx + dpx, cy + dpy, cz + dpz, qx1, qy1, qz1, qw1)
+        local mi = B.pga.sclerp(m0, m1, u)
+        local nx, ny, nz = mi:transform_point(0.0, 0.0, 0.0)
+        local nfx, nfy, nfz = mi:transform_dir(0.0, 0.0, 1.0)
+        local nux, nuy, nuz = mi:transform_dir(0.0, 1.0, 0.0)
+        cam.x, cam.y, cam.z = nx, ny, nz
+        cam.tx = nx + nfx * look_dist
+        cam.ty = ny + nfy * look_dist
+        cam.tz = nz + nfz * look_dist
+        cam.ux, cam.uy, cam.uz = vec3_norm(nux, nuy, nuz, ux, uy, uz)
+        cam.rz = rz0 + drz * u
+    else
+        cam.x = cx + dpx * u
+        cam.y = cy + dpy * u
+        cam.z = cz + dpz * u
+        cam.tx = tx + dpx * u
+        cam.ty = ty + dpy * u
+        cam.tz = tz + dpz * u
+        cam.rz = rz0 + drz * u
+    end
+
+    local fov_shift = clamp(pg_fov_shift, -60.0, 60.0, 0.0) * u
+    if math_abs(fov_shift) > 1e-4 then
+        local sh = clamp(obj.screen_h, 1.0, 16384.0, 1080.0)
+        local cur_fov = math_atan(sh / (2.0 * d0)) * (360.0 / math_pi)
+        local new_fov = clamp(cur_fov + fov_shift, 2.0, 140.0)
+        cam.d = sh / (2.0 * math_tan(new_fov * (math_pi / 360.0)))
+    end
+    obj.setoption("camera_param", cam)
+
+elseif mode == 1 then
+    local yaw_deg   = clamp(orb_yaw, -3600.0, 3600.0, 0.0) + clamp(orb_speed, -360.0, 360.0, 24.0) * t_now
+    local pitch_deg = clamp(orb_pitch, -89.0, 89.0, 15.0)
+    local dist_mul  = clamp(orb_dist, 10.0, 500.0, 100.0) * 0.01
+    local otx = tx + clamp(orb_tx, -5000.0, 5000.0, 0.0)
+    local oty = ty + clamp(orb_ty, -5000.0, 5000.0, 0.0)
+    local otz = tz + clamp(orb_tz, -5000.0, 5000.0, 0.0)
+
+    local spr_hz = clamp(orb_spring_hz, 0.0, 12.0, 0.0)
+    local spr_z  = clamp(orb_zeta, 0.1, 2.0, 0.85)
+    if spr_hz > 1e-3 and B and B.spring and type(B.spring.step) == "function" then
+        _G._AU2_CAM_ORB = _G._AU2_CAM_ORB or {}
+        local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+        local st = _G._AU2_CAM_ORB[key]
+        local fr = math_floor(clamp(obj.frame, 0, 1e7, 0))
+        if not st or fr == 0 or fr < st.frame or (fr - st.frame) > 120 then
+            st = { frame = fr, y = yaw_deg, vy = 0.0, p = pitch_deg, vp = 0.0, d = dist_mul, vd = 0.0 }
+            _G._AU2_CAM_ORB[key] = st
+        else
+            local dt = math_max(1, fr - st.frame) / fps
+            st.y, st.vy = B.spring.step(st.y, st.vy, yaw_deg, dt, spr_hz, spr_z, 0.0)
+            st.p, st.vp = B.spring.step(st.p, st.vp, pitch_deg, dt, spr_hz, spr_z, 0.0)
+            st.d, st.vd = B.spring.step(st.d, st.vd, dist_mul, dt, spr_hz, spr_z, 0.0)
+            st.frame = fr
+        end
+        yaw_deg, pitch_deg, dist_mul = st.y, clamp(st.p, -89.0, 89.0, pitch_deg), clamp(st.d, 0.1, 10.0, dist_mul)
+    end
+
+    local dist = look_dist * dist_mul
+    local yr = yaw_deg * DEG2RAD
+    local pr = pitch_deg * DEG2RAD
+    local cp, sp = math_cos(pr), math_sin(pr)
+    local cyw, syw = math_cos(yr), math_sin(yr)
+
+    local ox = dist * cp * syw
+    local oy = -dist * sp
+    local oz = -dist * cp * cyw
+
+    cam.tx, cam.ty, cam.tz = otx, oty, otz
+    cam.x, cam.y, cam.z = otx + ox, oty + oy, otz + oz
+    local nfx, nfy, nfz = vec3_norm(-ox, -oy, -oz, 0.0, 0.0, 1.0)
+    local rrx, rry, rrz = vec3_norm(vec3_cross(0.0, -1.0, 0.0, nfx, nfy, nfz))
+    local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
+    cam.ux, cam.uy, cam.uz = nux, nuy, nuz
+    obj.setoption("camera_param", cam)
+
+else
+    local fpath = (type(vmd_file) == "string") and vmd_file or ""
+    if fpath == "" then return end
+    local nat = B and B.core and B.core() or nil
+    if not nat or type(nat.vmd_load) ~= "function" or type(nat.vmd_get_camera) ~= "function" then
+        return
+    end
+    _G._AU2_VMD_CAM = _G._AU2_VMD_CAM or {}
+    local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+    local ent = _G._AU2_VMD_CAM[key]
+    if not ent or ent.path ~= fpath then
+        if ent and ent.h and type(nat.vmd_free) == "function" then
+            pcall(nat.vmd_free, ent.h)
+        end
+        local ok_l, hnd = pcall(nat.vmd_load, fpath)
+        if not ok_l or not hnd then return end
+        local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, hnd)) or nil
+        ent = { path = fpath, h = hnd, gc = gc }
+        _G._AU2_VMD_CAM[key] = ent
+    end
+
+    local vfps = clamp(vmd_fps, 15.0, 120.0, 30.0)
+    local voff = clamp(vmd_offset, -10000.0, 10000.0, 0.0)
+    local vsc  = clamp(vmd_scale, 1.0, 200.0, 40.0)
+    local vframe = math_max(0.0, t_now * vfps + voff)
+
+    local ok_g, vc = pcall(nat.vmd_get_camera, ent.h, vframe)
+    if not ok_g or type(vc) ~= "table" then return end
+
+    local vtx = clamp(tonumber(vc.x), -1e6, 1e6, 0.0) * vsc
+    local vty = -clamp(tonumber(vc.y), -1e6, 1e6, 0.0) * vsc
+    local vtz = clamp(tonumber(vc.z), -1e6, 1e6, 0.0) * vsc
+    local vdist = math_abs(clamp(tonumber(vc.dist) or tonumber(vc.distance), -1e5, 1e5, 45.0)) * vsc
+    local vrx = clamp(tonumber(vc.rx), -1e4, 1e4, 0.0)
+    local vry = clamp(tonumber(vc.ry), -1e4, 1e4, 0.0)
+    local vrz = clamp(tonumber(vc.rz), -1e4, 1e4, 0.0)
+    local vfov = clamp(tonumber(vc.fov) or tonumber(vc.view_angle), 2.0, 140.0, 30.0)
+
+    local cx_r, sx_r = math_cos(vrx), math_sin(vrx)
+    local cy_r, sy_r = math_cos(vry), math_sin(vry)
+    local dx = vdist * cx_r * sy_r
+    local dy = vdist * sx_r
+    local dz = -vdist * cx_r * cy_r
+
+    if vmd_add_mode ~= 0 then
+        cam.tx = tx + vtx
+        cam.ty = ty + vty
+        cam.tz = tz + vtz
+        cam.x  = cam.tx + dx
+        cam.y  = cam.ty + dy
+        cam.z  = cam.tz + dz
+        cam.rz = rz0 + vrz / DEG2RAD
+    else
+        cam.tx, cam.ty, cam.tz = vtx, vty, vtz
+        cam.x, cam.y, cam.z = vtx + dx, vty + dy, vtz + dz
+        cam.ux, cam.uy, cam.uz = 0.0, -1.0, 0.0
+        cam.rz = vrz / DEG2RAD
+    end
+    local sh = clamp(obj.screen_h, 1.0, 16384.0, 1080.0)
+    cam.d = sh / (2.0 * math_tan(vfov * (math_pi / 360.0)))
+    obj.setoption("camera_param", cam)
+end
+
+@カメラ揺れ
+--information:Aul2Box カメラ揺れ (多周波減衰慣性3Dシェイク・手持ち呼吸ドリフト＆スマホ撮影揺れ)
+--label:Aul2Box\カメラ
+--require:2003500
+--select@shk_mode:揺れ種=0,慣性振動=0,手持撮影=1
+
+--group@grp_in:慣性設定,true
+--hide@grp_in:shk_mode~=0
+--track@sh_amp_xy:XY振幅,0,1000,28,0.5
+--track@sh_amp_z:Z振幅,0,1000,14,0.5
+--track@sh_amp_rot:回転幅,0,45,2.2,0.05
+--track@sh_freq:基本周,0.2,30,4.2,0.1
+--track@sh_octaves:層数,1,5,3,1
+--track@sh_decay:減衰率,0,10,0,0.05
+--track@sh_couple:目標連動,0,100,65,1
+--track@sh_seed:乱数種,0,9999,101,1
+
+--group@grp_ph:手持設定,true
+--hide@grp_ph:shk_mode~=1
+--track@cph_drift:呼吸揺れ,0,300,18,0.5
+--track@cph_jitter:微振動,0,100,4.5,0.2
+--track@cph_dutch:傾き角,-45,45,3.5,0.1
+--track@cph_breath_hz:呼吸周,0.05,4,0.42,0.02
+--track@cph_seed:手持種,1,9999,314,1
+
+local math_cos   = math.cos
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = math_pi * 2.0
+
+local function load_aul2box()
+    local ok, m = pcall(require, "aul2box")
+    if ok and m then return m end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, m = pcall(require, "aul2box")
+    package.path = old_path
+    return (ok and m) or nil
+end
+
+local B = load_aul2box()
+
+local function clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
+    if not (x >= lo) then return lo end
+    if not (x <= hi) then return hi end
+    return x
+end
+
+local function vec3_norm(x, y, z, dx, dy, dz)
+    local l2 = x * x + y * y + z * z
+    if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+
+local function vec3_cross(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local cam = obj.getoption("camera_param")
+if type(cam) ~= "table" then return end
+
+local cx = clamp(cam.x, -1e7, 1e7, 0.0)
+local cy = clamp(cam.y, -1e7, 1e7, 0.0)
+local cz = clamp(cam.z, -1e7, 1e7, -1024.0)
+local tx = clamp(cam.tx, -1e7, 1e7, 0.0)
+local ty = clamp(cam.ty, -1e7, 1e7, 0.0)
+local tz = clamp(cam.tz, -1e7, 1e7, 0.0)
+local ux0 = clamp(cam.ux, -1e4, 1e4, 0.0)
+local uy0 = clamp(cam.uy, -1e4, 1e4, -1.0)
+local uz0 = clamp(cam.uz, -1e4, 1e4, 0.0)
+local rz0 = clamp(cam.rz, -1e5, 1e5, 0.0)
+
+local fx, fy, fz = vec3_norm(tx - cx, ty - cy, tz - cz, 0.0, 0.0, 1.0)
+local ux, uy, uz = vec3_norm(ux0, uy0, uz0, 0.0, -1.0, 0.0)
+local rx, ry, rz = vec3_norm(vec3_cross(ux, uy, uz, fx, fy, fz))
+ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
+
+local t_now = clamp(obj.time, 0.0, 1e6, 0.0)
+local mode = math_floor(clamp(shk_mode, 0, 1, 0))
+
+if mode == 0 then
+    local amp_xy = clamp(sh_amp_xy, 0.0, 1000.0, 28.0)
+    local amp_z  = clamp(sh_amp_z,  0.0, 1000.0, 14.0)
+    local amp_r  = clamp(sh_amp_rot, 0.0, 45.0, 2.2)
+    local f0     = clamp(sh_freq, 0.2, 30.0, 4.2)
+    local oct    = math_floor(clamp(sh_octaves, 1, 5, 3))
+    local dec    = clamp(sh_decay, 0.0, 10.0, 0.0)
+    local couple = clamp(sh_couple, 0.0, 100.0, 65.0) * 0.01
+    local sd     = math_floor(clamp(sh_seed, 0, 99999, 101))
+
+    local env = math_exp(-dec * t_now)
+    local sx, sy, sz, sr = 0.0, 0.0, 0.0, 0.0
+    local wsum, gain, freq = 0.0, 1.0, f0
+    for k = 1, oct do
+        local p0 = (B and B.hash11) and B.hash11(sd * 29 + k * 7.13) or ((k * 0.37) % 1.0)
+        local p1 = (B and B.hash11) and B.hash11(sd * 47 + k * 13.71) or ((k * 0.61) % 1.0)
+        local p2 = (B and B.hash11) and B.hash11(sd * 71 + k * 19.37) or ((k * 0.83) % 1.0)
+        local p3 = (B and B.hash11) and B.hash11(sd * 97 + k * 23.11) or ((k * 0.19) % 1.0)
+        sx = sx + gain * math_sin(TWO_PI * freq * (1.00 + 0.07 * k) * t_now + p0 * TWO_PI)
+        sy = sy + gain * math_sin(TWO_PI * freq * (0.97 - 0.05 * k) * t_now + p1 * TWO_PI)
+        sz = sz + gain * math_sin(TWO_PI * freq * (0.78 + 0.08 * k) * t_now + p2 * TWO_PI)
+        sr = sr + gain * math_sin(TWO_PI * freq * (0.85 + 0.06 * k) * t_now + p3 * TWO_PI)
+        wsum = wsum + gain
+        gain = gain * 0.52
+        freq = freq * 1.91
+    end
+    local norm = (wsum > 1e-6) and (env / wsum) or 0.0
+    local ox = sx * amp_xy * norm
+    local oy = sy * amp_xy * norm
+    local oz = sz * amp_z  * norm
+    local orz = sr * amp_r * norm
+
+    local wx = rx * ox + ux * oy + fx * oz
+    local wy = ry * ox + uy * oy + fy * oz
+    local wz = rz * ox + uz * oy + fz * oz
+
+    cam.x = cx + wx
+    cam.y = cy + wy
+    cam.z = cz + wz
+    cam.tx = tx + wx * couple
+    cam.ty = ty + wy * couple
+    cam.tz = tz + wz * couple
+    cam.rz = rz0 + orz
+    obj.setoption("camera_param", cam)
+else
+    local drift = clamp(cph_drift, 0.0, 300.0, 18.0)
+    local jitt  = clamp(cph_jitter, 0.0, 100.0, 4.5)
+    local dutch = clamp(cph_dutch, -45.0, 45.0, 3.5)
+    local bhz   = clamp(cph_breath_hz, 0.05, 4.0, 0.42)
+    local sd    = math_floor(clamp(cph_seed, 1, 99999, 314))
+
+    local ph1 = ((sd * 0.6180339887) % 1.0) * TWO_PI
+    local ph2 = ((sd * 0.3819660113) % 1.0) * TWO_PI
+    local ph3 = ((sd * 0.7548776662) % 1.0) * TWO_PI
+    local w_b = TWO_PI * bhz * t_now
+
+    local dx_l = drift * (0.65 * math_sin(w_b * 0.73 + ph1) + 0.35 * math_sin(w_b * 1.49 + ph2))
+               + jitt * (0.6 * math_sin(w_b * 6.7 + ph3) + 0.4 * math_sin(w_b * 11.3 + ph1))
+    local dy_l = drift * (0.70 * math_sin(w_b * 1.00 + ph2) + 0.30 * math_cos(w_b * 0.41 + ph3))
+               + jitt * (0.6 * math_cos(w_b * 7.9 + ph2) + 0.4 * math_sin(w_b * 13.1 + ph3))
+    local dz_l = drift * 0.45 * math_sin(w_b * 0.52 + ph3) + jitt * 0.35 * math_sin(w_b * 5.3 + ph1)
+    local roll = dutch * (0.55 + 0.45 * math_sin(w_b * 0.61 + ph1))
+               + (jitt * 0.08) * math_sin(w_b * 8.4 + ph2)
+
+    local wx = rx * dx_l + ux * dy_l + fx * dz_l
+    local wy = ry * dx_l + uy * dy_l + fy * dz_l
+    local wz = rz * dx_l + uz * dy_l + fz * dz_l
+
+    cam.x = cx + wx
+    cam.y = cy + wy
+    cam.z = cz + wz
+    cam.tx = tx + wx * 0.72
+    cam.ty = ty + wy * 0.72
+    cam.tz = tz + wz * 0.72
+    cam.ux, cam.uy, cam.uz = ux, uy, uz
+    cam.rz = rz0 + roll
+    obj.setoption("camera_param", cam)
+end
+
+@平行カメラ
+--information:Aul2Box 平行カメラ (超狭角FOV平行投影 Orthographic・等角アイソメトリック)
+--label:Aul2Box\カメラ
+--require:2003500
+--track@ort_fov:狭角FOV,0.1,15,1.0,0.05
+--track@ort_zoom:拡大率,10,1000,100,0.5
+--track@ort_yaw:水平角,-360,360,0,0.5
+--track@ort_pitch:俯角,-89,89,0,0.5
+--check@ort_iso:等角投影,0
+
+local math_abs   = math.abs
+local math_asin  = math.asin
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_max   = math.max
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local DEG2RAD    = math_pi / 180.0
+
+local function clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
+    if not (x >= lo) then return lo end
+    if not (x <= hi) then return hi end
+    return x
+end
+
+local function vec3_norm(x, y, z, dx, dy, dz)
+    local l2 = x * x + y * y + z * z
+    if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+
+local function vec3_cross(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local cam = obj.getoption("camera_param")
+if type(cam) ~= "table" then return end
+
+local cx = clamp(cam.x, -1e7, 1e7, 0.0)
+local cy = clamp(cam.y, -1e7, 1e7, 0.0)
+local cz = clamp(cam.z, -1e7, 1e7, -1024.0)
+local tx = clamp(cam.tx, -1e7, 1e7, 0.0)
+local ty = clamp(cam.ty, -1e7, 1e7, 0.0)
+local tz = clamp(cam.tz, -1e7, 1e7, 0.0)
+local d0 = clamp(cam.d, 1.0, 1e6, 1024.0)
+
+local fdx, fdy, fdz = tx - cx, ty - cy, tz - cz
+local look_dist = math_sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+if not (look_dist > 1e-6) then
+    fdx, fdy, fdz = 0.0, 0.0, 1.0
+    look_dist = 1024.0
+end
+local fx, fy, fz = vec3_norm(fdx, fdy, fdz, 0.0, 0.0, 1.0)
+
+local fov_deg   = clamp(ort_fov, 0.1, 15.0, 1.0)
+local zoom_mul  = clamp(ort_zoom, 10.0, 1000.0, 100.0) * 0.01
+local yaw_off   = clamp(ort_yaw, -360.0, 360.0, 0.0)
+local pitch_off = clamp(ort_pitch, -89.0, 89.0, 0.0)
+local sh        = clamp(obj.screen_h, 1.0, 16384.0, 1080.0)
+
+local tan_half = math_tan(fov_deg * (math_pi / 360.0))
+local d_new    = clamp((sh * 0.5) / math_max(tan_half, 1e-5), 10.0, 2e6, 61879.0)
+local dist_new = clamp(look_dist * (d_new / math_max(d0, 1.0)) / math_max(zoom_mul, 0.05), 10.0, 5e6, d_new)
+
+local dir_x, dir_y, dir_z
+if ort_iso ~= 0 then
+    local yr = (45.0 + yaw_off) * DEG2RAD
+    local pr = clamp(35.264389682754654 + pitch_off, -89.0, 89.0, 35.264389682754654) * DEG2RAD
+    local cp, sp = math_cos(pr), math_sin(pr)
+    dir_x = cp * math_sin(yr)
+    dir_y = -sp
+    dir_z = -cp * math_cos(yr)
+elseif math_abs(yaw_off) > 1e-4 or math_abs(pitch_off) > 1e-4 then
+    local base_pitch = math_asin(clamp(-fy, -1.0, 1.0, 0.0))
+    local base_yaw = math_atan2(-fx, fz)
+    local yr = base_yaw + yaw_off * DEG2RAD
+    local pr = clamp(base_pitch / DEG2RAD + pitch_off, -89.0, 89.0, 0.0) * DEG2RAD
+    local cp, sp = math_cos(pr), math_sin(pr)
+    dir_x = cp * math_sin(yr)
+    dir_y = -sp
+    dir_z = -cp * math_cos(yr)
+else
+    dir_x, dir_y, dir_z = -fx, -fy, -fz
+end
+dir_x, dir_y, dir_z = vec3_norm(dir_x, dir_y, dir_z, 0.0, 0.0, -1.0)
+
+cam.tx, cam.ty, cam.tz = tx, ty, tz
+cam.x = tx + dir_x * dist_new
+cam.y = ty + dir_y * dist_new
+cam.z = tz + dir_z * dist_new
+cam.d = d_new
+local nfx, nfy, nfz = vec3_norm(-dir_x, -dir_y, -dir_z, 0.0, 0.0, 1.0)
+local rrx, rry, rrz = vec3_norm(vec3_cross(0.0, -1.0, 0.0, nfx, nfy, nfz))
+local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
+cam.ux, cam.uy, cam.uz = nux, nuy, nuz
+obj.setoption("camera_param", cam)
+
+@自動追従
+--information:Aul2Box 自動追従 (クロスレイヤー目標点自動追従・カメラ状態バス保存/読込相対補正)
+--label:Aul2Box\カメラ
+--require:2003500
+--select@act_mode:動作種=0,目標追従=0,状態保存=1,読込補正=2
+
+--group@grp_atg:追従設定,true
+--hide@grp_atg:act_mode~=0
+--track@atg_slot:目標枠,1,16,1,1
+--track@atg_hz:バネ周,0.1,20,3.5,0.1
+--track@atg_zeta:減衰比,0.1,2.5,0.9,0.02
+--track@atg_follow_cam:本体連動,0,100,0,1
+--track@atg_off_x:補正X,-5000,5000,0,1
+--track@atg_off_y:補正Y,-5000,5000,0,1
+--track@atg_off_z:補正Z,-5000,5000,0,1
+--trackgroup@atg_off_x,atg_off_y,atg_off_z:目標補正
+--track@atg_weight:適用率,0,100,100,0.5
+
+--group@grp_bus:保存設定,true
+--hide@grp_bus:act_mode==0
+--track@cph_slot:保存枠,1,16,1,1
+--track@cph_off_x:加算X,-5000,5000,0,1
+--track@cph_off_y:加算Y,-5000,5000,0,1
+--track@cph_off_z:加算Z,-5000,5000,0,1
+--trackgroup@cph_off_x,cph_off_y,cph_off_z:相対加算
+
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_max   = math.max
+local math_pi    = math.pi
+local math_sqrt  = math.sqrt
+local TWO_PI     = math_pi * 2.0
+
+local function load_aul2box()
+    local ok, m = pcall(require, "aul2box")
+    if ok and m then return m end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, m = pcall(require, "aul2box")
+    package.path = old_path
+    return (ok and m) or nil
+end
+
+local B = load_aul2box()
+
+local function clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
+    if not (x >= lo) then return lo end
+    if not (x <= hi) then return hi end
+    return x
+end
+
+local function vec3_norm(x, y, z, dx, dy, dz)
+    local l2 = x * x + y * y + z * z
+    if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+
+local function vec3_cross(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local cam = obj.getoption("camera_param")
+if type(cam) ~= "table" then return end
+
+local cx = clamp(cam.x, -1e7, 1e7, 0.0)
+local cy = clamp(cam.y, -1e7, 1e7, 0.0)
+local cz = clamp(cam.z, -1e7, 1e7, -1024.0)
+local tx = clamp(cam.tx, -1e7, 1e7, 0.0)
+local ty = clamp(cam.ty, -1e7, 1e7, 0.0)
+local tz = clamp(cam.tz, -1e7, 1e7, 0.0)
+local ux0 = clamp(cam.ux, -1e4, 1e4, 0.0)
+local uy0 = clamp(cam.uy, -1e4, 1e4, -1.0)
+local uz0 = clamp(cam.uz, -1e4, 1e4, 0.0)
+local rz0 = clamp(cam.rz, -1e5, 1e5, 0.0)
+local d0  = clamp(cam.d, 1.0, 1e6, 1024.0)
+
+local fx, fy, fz = vec3_norm(tx - cx, ty - cy, tz - cz, 0.0, 0.0, 1.0)
+local ux, uy, uz = vec3_norm(ux0, uy0, uz0, 0.0, -1.0, 0.0)
+local rx, ry, rz = vec3_norm(vec3_cross(ux, uy, uz, fx, fy, fz))
+ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
+
+local fps  = clamp(obj.framerate, 1.0, 1000.0, 60.0)
+local mode = math_floor(clamp(act_mode, 0, 2, 0))
+
+if mode == 0 then
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.cam_targets = _G._AUL2_BUS.cam_targets or {}
+    local slot = math_floor(clamp(atg_slot, 1, 16, 1))
+    local hz   = clamp(atg_hz, 0.1, 20.0, 3.5)
+    local zeta = clamp(atg_zeta, 0.1, 2.5, 0.9)
+    local fol  = clamp(atg_follow_cam, 0.0, 100.0, 0.0) * 0.01
+    local ox   = clamp(atg_off_x, -5000.0, 5000.0, 0.0)
+    local oy   = clamp(atg_off_y, -5000.0, 5000.0, 0.0)
+    local oz   = clamp(atg_off_z, -5000.0, 5000.0, 0.0)
+    local wgt  = clamp(atg_weight, 0.0, 100.0, 100.0) * 0.01
+
+    local tgt = _G._AUL2_BUS.cam_targets[slot]
+    local gx = ((type(tgt) == "table") and clamp(tgt.x, -1e6, 1e6, tx) or tx) + ox
+    local gy = ((type(tgt) == "table") and clamp(tgt.y, -1e6, 1e6, ty) or ty) + oy
+    local gz = ((type(tgt) == "table") and clamp(tgt.z, -1e6, 1e6, tz) or tz) + oz
+
+    _G._AU2_CAM_ATGT = _G._AU2_CAM_ATGT or {}
+    local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+    local fr = math_floor(clamp(obj.frame, 0, 1e7, 0))
+    local st = _G._AU2_CAM_ATGT[key]
+    if not st or fr == 0 or fr < st.frame or (fr - st.frame) > 120 then
+        st = { frame = fr, x = gx, vx = 0.0, y = gy, vy = 0.0, z = gz, vz = 0.0 }
+        _G._AU2_CAM_ATGT[key] = st
+    elseif fr > st.frame then
+        local dt = math_max(1, fr - st.frame) / fps
+        if B and B.spring and type(B.spring.step) == "function" then
+            st.x, st.vx = B.spring.step(st.x, st.vx, gx, dt, hz, zeta, 0.0)
+            st.y, st.vy = B.spring.step(st.y, st.vy, gy, dt, hz, zeta, 0.0)
+            st.z, st.vz = B.spring.step(st.z, st.vz, gz, dt, hz, zeta, 0.0)
+        else
+            local a = 1.0 - math_exp(-hz * TWO_PI * dt)
+            st.x = st.x + (gx - st.x) * a
+            st.y = st.y + (gy - st.y) * a
+            st.z = st.z + (gz - st.z) * a
+        end
+        st.frame = fr
+    end
+
+    local ntx = tx + (st.x - tx) * wgt
+    local nty = ty + (st.y - ty) * wgt
+    local ntz = tz + (st.z - tz) * wgt
+    cam.tx, cam.ty, cam.tz = ntx, nty, ntz
+    cam.x, cam.y, cam.z = cx + (ntx - tx) * fol, cy + (nty - ty) * fol, cz + (ntz - tz) * fol
+    local nfx, nfy, nfz = vec3_norm(cam.tx - cam.x, cam.ty - cam.y, cam.tz - cam.z, fx, fy, fz)
+    local rrx, rry, rrz = vec3_norm(vec3_cross(ux, uy, uz, nfx, nfy, nfz))
+    local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
+    cam.ux, cam.uy, cam.uz = nux, nuy, nuz
+    obj.setoption("camera_param", cam)
+
+elseif mode == 1 then
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.cam_saved = _G._AUL2_BUS.cam_saved or {}
+    local slot = math_floor(clamp(cph_slot, 1, 16, 1))
+    _G._AUL2_BUS.cam_saved[slot] = {
+        x = cx, y = cy, z = cz,
+        tx = tx, ty = ty, tz = tz,
+        ux = ux, uy = uy, uz = uz,
+        rz = rz0, d = d0,
+        frame = math_floor(clamp(obj.frame, 0, 1e7, 0))
+    }
+
+else
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    _G._AUL2_BUS.cam_saved = _G._AUL2_BUS.cam_saved or {}
+    local slot = math_floor(clamp(cph_slot, 1, 16, 1))
+    local ox   = clamp(cph_off_x, -5000.0, 5000.0, 0.0)
+    local oy   = clamp(cph_off_y, -5000.0, 5000.0, 0.0)
+    local oz   = clamp(cph_off_z, -5000.0, 5000.0, 0.0)
+
+    local bx, by, bz = cx, cy, cz
+    local btx, bty, btz = tx, ty, tz
+    local bux, buy, buz = ux, uy, uz
+    local brz, bd = rz0, d0
+    local sv = _G._AUL2_BUS.cam_saved[slot]
+    if type(sv) == "table" then
+        bx  = clamp(sv.x, -1e7, 1e7, cx)
+        by  = clamp(sv.y, -1e7, 1e7, cy)
+        bz  = clamp(sv.z, -1e7, 1e7, cz)
+        btx = clamp(sv.tx, -1e7, 1e7, tx)
+        bty = clamp(sv.ty, -1e7, 1e7, ty)
+        btz = clamp(sv.tz, -1e7, 1e7, tz)
+        bux, buy, buz = vec3_norm(sv.ux or ux, sv.uy or uy, sv.uz or uz, ux, uy, uz)
+        brz = clamp(sv.rz, -1e5, 1e5, rz0)
+        bd  = clamp(sv.d, 1.0, 1e6, d0)
+    end
+    cam.x, cam.y, cam.z = bx + ox, by + oy, bz + oz
+    cam.tx, cam.ty, cam.tz = btx + ox, bty + oy, btz + oz
+    cam.ux, cam.uy, cam.uz = bux, buy, buz
+    cam.rz = brz
+    cam.d  = bd
+    obj.setoption("camera_param", cam)
+end

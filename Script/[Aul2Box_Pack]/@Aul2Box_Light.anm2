@@ -1,0 +1,558 @@
+@2D間接光
+--information:Aul2Box 2D間接光 (Radiance Cascades GI ＋ 2.5Dホライズン環境遮蔽GTAO)
+--label:Aul2Box\光とGI
+--require:2003500
+--select@gi_kind:照明種別=0,間接照明=0,環境遮蔽=1
+--group@grp_rc:間接光設定,true
+--hide@grp_rc:gi_kind~=0
+--track@rc_cascades:段数,3,6,5,1
+--track@rc_range:探索距離,1,16,4,0.5
+--track@rc_intensity:GI強度,0,8,1.4,0.02
+--track@rc_exposure:露出,0.1,4,1.0,0.02
+--track@rc_ambient:環境光,0,2,0.06,0.01
+--track@rc_sun_boost:発光倍率,0,16,2.5,0.05
+--track@rc_thresh:発光閾値,0,2,0.12,0.01
+--color@rc_amb_col:環境光色,0x0c1424
+--select@rc_comp:合成方式=0,HDR加算=0,乗算反射=1,放射照度=2,全面発光=3
+--check@rc_use_aux2:GPU優先,1
+--check@rc_agx:AgX調,1
+--group@grp_ao:遮蔽設定,true
+--hide@grp_ao:gi_kind~=1
+--track@ao_radius:探索半径,4,64,26,1
+--track@ao_intensity:遮蔽強度,0.2,4,1.45,0.05
+--track@ao_dirs:方向数,2,8,4,1
+--track@ao_mb:色滲み,0,1,0.55,0.02
+--track@ao_hscale:高さ係数,0.2,4,1.2,0.05
+--check@ao_debug:単体表示,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if w <= 0 or h <= 0 then return end
+
+local kind = math.floor(safe_clamp(gi_kind, 0, 1, 0))
+if kind == 0 then
+    local opts = {
+        w = w, h = h,
+        num_cascades     = math.floor(safe_clamp(rc_cascades, 3, 6, 5)),
+        base_spacing     = 2.0,
+        base_interval    = safe_clamp(rc_range, 1.0, 16.0, 4.0),
+        max_steps        = 24,
+        use_sdf          = true,
+        gi_strength      = safe_clamp(rc_intensity, 0.0, 8.0, 1.4),
+        emissive_boost   = safe_clamp(rc_sun_boost, 0.0, 16.0, 2.5),
+        emissive_thresh  = safe_clamp(rc_thresh, 0.0, 2.0, 0.12),
+        occluder_thresh  = 0.20,
+        saturation       = 1.15,
+        tint             = 0xffffff,
+        sky_color        = math.floor(safe_clamp(rc_amb_col, 0, 16777215, 0x0c1424)),
+        sky_strength     = safe_clamp(rc_ambient, 0.0, 2.0, 0.06),
+        ambient_color    = math.floor(safe_clamp(rc_amb_col, 0, 16777215, 0x0c1424)),
+        ambient_strength = safe_clamp(rc_ambient, 0.0, 2.0, 0.06),
+        composite_mode   = math.floor(safe_clamp(rc_comp, 0, 3, 0)),
+        exposure         = safe_clamp(rc_exposure, 0.1, 4.0, 1.0),
+        use_agx          = (rc_agx ~= 0),
+        srgb_input       = true,
+        srgb_output      = true,
+    }
+    if rc_use_aux2 ~= 0 and G.has_gpu_native() then
+        local ok_g = G.gpu_dispatch("radiance_cascades", opts)
+        if ok_g then return end
+    end
+    G.radiance_cascades_2d("object", "object", opts)
+else
+    G.gtao_25d("object", "object", nil, {
+        w = w, h = h,
+        radius       = safe_clamp(ao_radius, 4, 64, 26),
+        slices       = math.floor(safe_clamp(ao_dirs, 2, 8, 4)),
+        steps        = 6,
+        height_scale = safe_clamp(ao_hscale, 0.2, 4.0, 1.2),
+        power        = safe_clamp(ao_intensity, 0.2, 4.0, 1.45),
+        multi_bounce = safe_clamp(ao_mb, 0.0, 1.0, 0.55),
+        output_mode  = (ao_debug ~= 0) and 1 or 0,
+        frame_seed   = math.floor(safe_clamp(obj.frame, 0, 1e7, 0)),
+    })
+end
+
+@体積光線
+--information:Aul2Box 体積光線 (体積ゴッドレイ光芒 ＋ 水面波動コースティクス)
+--label:Aul2Box\光とGI
+--require:2003500
+--select@ray_kind:光線種別=0,体積光芒=0,水面光紋=1
+--group@grp_gr:光芒設定,true
+--hide@grp_gr:ray_kind~=0
+--track@gr_lx:光源X,-2000,2000,0,1
+--track@gr_ly:光源Y,-2000,2000,-180,1
+--trackgroup@gr_lx,gr_ly:光源位置
+--track@gr_len:光芒長,0.1,2.5,1.0,0.02
+--track@gr_density:光芒密度,0.1,2.0,0.9,0.02
+--track@gr_decay:減衰率,0.7,0.995,0.955,0.002
+--track@gr_weight:重み,0.01,0.4,0.09,0.005
+--track@gr_exposure:露出,0,4,1.2,0.02
+--track@gr_hg:散乱方向,-0.85,0.85,0.55,0.02
+--track@gr_thresh:輝度閾値,0,2,0.22,0.01
+--color@gr_tint:光芒色,0xffe4b8
+--group@grp_ca:光紋設定,true
+--hide@grp_ca:ray_kind~=1
+--track@ca_scale:波動規模,0.25,8,1.6,0.05
+--track@ca_speed:波動速度,-5,5,1.0,0.05
+--track@ca_disp:分光分散,0,0.35,0.16,0.01
+--track@ca_refract:屈折強度,0,4,1.1,0.02
+--track@ca_depth:水深減衰,0.2,4,1.25,0.05
+--color@ca_col:光紋色,0x7ce8ff
+--select@ca_blend:合成方式=0,全面加算=0,不透明内=1,単体出力=2
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if w <= 0 or h <= 0 then return end
+
+local kind = math.floor(safe_clamp(ray_kind, 0, 1, 0))
+if kind == 0 then
+    pcall(obj.setanchor, "gr_lx,gr_ly", 0)
+    local lx = safe_clamp(gr_lx, -2000.0, 2000.0, 0.0)
+    local ly = safe_clamp(gr_ly, -2000.0, 2000.0, -180.0)
+    G.god_rays("object", "object", {
+        w = w, h = h,
+        light_u    = 0.5 + lx / math.max(w, 1),
+        light_v    = 0.5 + ly / math.max(h, 1),
+        density    = safe_clamp(gr_density, 0.1, 2.0, 0.9) * safe_clamp(gr_len, 0.1, 2.5, 1.0),
+        weight     = safe_clamp(gr_weight, 0.01, 0.4, 0.09),
+        decay      = safe_clamp(gr_decay, 0.7, 0.995, 0.955),
+        exposure   = safe_clamp(gr_exposure, 0.0, 4.0, 1.2),
+        samples    = 36,
+        hg_g       = safe_clamp(gr_hg, -0.85, 0.85, 0.55),
+        tint       = math.floor(safe_clamp(gr_tint, 0, 16777215, 0xffe4b8)),
+        thresh     = safe_clamp(gr_thresh, 0.0, 2.0, 0.22),
+        blend_mode = 0,
+        frame_seed = math.floor(safe_clamp(obj.frame, 0, 1e7, 0)),
+    })
+else
+    G.caustics("object", "object", {
+        w = w, h = h,
+        time       = safe_clamp(obj.time, 0.0, 1e6, 0.0),
+        scale      = safe_clamp(ca_scale, 0.25, 8.0, 1.6),
+        depth      = safe_clamp(ca_depth, 0.2, 4.0, 1.25),
+        intensity  = safe_clamp(ca_refract, 0.0, 4.0, 1.1),
+        dispersion = safe_clamp(ca_disp, 0.0, 0.35, 0.16),
+        speed      = safe_clamp(ca_speed, -5.0, 5.0, 1.0),
+        octaves    = 4,
+        blend_mode = math.floor(safe_clamp(ca_blend, 0, 2, 0)),
+        color      = math.floor(safe_clamp(ca_col, 0, 16777215, 0x7ce8ff)),
+    })
+end
+
+@プラズマ弧
+--information:Aul2Box プラズマ弧 (Saber風 SDF輪郭プラズマ・電撃アーク)
+--label:Aul2Box\光とGI
+--require:2003500
+--track@sb_core_w:コア幅,0.5,32,3.5,0.2
+--track@sb_glow_r:拡散幅,2,160,32,0.5
+--track@sb_int:発光強度,0,8,2.2,0.05
+--track@sb_flicker:明滅量,0,1,0.35,0.02
+--track@sb_nscale:乱流周波,0.005,0.15,0.035,0.002
+--track@sb_namp:歪み幅,0,48,12,0.5
+--color@sb_core_col:コア色,0xe0f8ff
+--color@sb_glow_col:外周色,0x2288ff
+--select@sb_comp:合成方式=0,元画加算=0,単体出力=1
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if w <= 0 or h <= 0 then return end
+
+G.saber_plasma_sdf("object", "object", {
+    w = w, h = h,
+    time           = safe_clamp(obj.time, 0.0, 1e6, 0.0),
+    core_width     = safe_clamp(sb_core_w, 0.5, 32.0, 3.5),
+    glow_spread    = safe_clamp(sb_glow_r, 2.0, 160.0, 32.0),
+    intensity      = safe_clamp(sb_int, 0.0, 8.0, 2.2),
+    flicker_amp    = safe_clamp(sb_flicker, 0.0, 1.0, 0.35),
+    noise_scale    = safe_clamp(sb_nscale, 0.005, 0.15, 0.035),
+    noise_amp      = safe_clamp(sb_namp, 0.0, 48.0, 12.0),
+    core_color     = math.floor(safe_clamp(sb_core_col, 0, 16777215, 0xe0f8ff)),
+    glow_color     = math.floor(safe_clamp(sb_glow_col, 0, 16777215, 0x2288ff)),
+    composite_mode = math.floor(safe_clamp(sb_comp, 0, 1, 0)),
+})
+
+@光フレア
+--information:Aul2Box 光フレア (横長アナモルフィックフレア＋2.5D PBR再照明＋鏡面SSR)
+--label:Aul2Box\光とGI
+--require:2003500
+--select@fl_kind:光学種別=0,横長閃光=0,PBR照明=1,平面鏡面=2,空間反射=3
+--group@grp_af:閃光設定,true
+--hide@grp_af:fl_kind~=0
+--track@af_int:閃光強度,0,4,0.85,0.02
+--track@af_thresh:輝度閾値,0,2,0.22,0.01
+--track@af_len:条線長さ,0.1,2.5,1.0,0.02
+--color@af_tint:閃光色,0xffe4b8
+--group@grp_pbr:PBR設定,true
+--hide@grp_pbr:fl_kind~=1
+--track@pbr_lx:光源X,-2000,2000,240,1
+--track@pbr_ly:光源Y,-2000,2000,-180,1
+--track@pbr_lz:光源Z,10,2000,450,5
+--trackgroup@pbr_lx,pbr_ly,pbr_lz:光源座標
+--color@pbr_lcol:光源色,0xfff2e2
+--track@pbr_lint:光源強度,0,12,3.2,0.05
+--track@pbr_hscale:法線強度,0,16,4.5,0.1
+--track@pbr_metal:金属度,0,1,0.35,0.01
+--track@pbr_rough:粗さ,0.045,1,0.26,0.005
+--track@pbr_aniso:異方性,-0.95,0.95,0.0,0.01
+--track@pbr_coat:表面光沢,0,1,0.25,0.01
+--track@pbr_irid_w:虹彩強度,0,1,0.45,0.01
+--track@pbr_irid_nm:薄膜厚,100,1200,440,5
+--check@pbr_sdf_bevel:面取法線,1
+--select@pbr_tm:色調補正=0,AgX調=0,標準出力=1
+--group@grp_ssr:反射設定,true
+--hide@grp_ssr:fl_kind<2
+--track@ssr_my:鏡面位置,0,100,65,0.2
+--track@ssr_angle:傾き角,-45,45,0,0.2
+--track@ssr_opacity:反射濃さ,0,2,0.85,0.02
+--track@ssr_rough:距離暈し,0,1,0.22,0.01
+--track@ssr_f0:反射率F0,0.02,1,0.12,0.01
+--track@ssr_ripple:波紋振幅,0,40,6,0.2
+--track@ssr_rip_spd:波紋速度,-10,10,2.0,0.1
+
+--[[pixelshader@ps_anamorphic_flare:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float intensity;
+    float thresh;
+    float streakLen;
+    float tintR;
+    float tintG;
+    float tintB;
+};
+
+float san_af(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_anamorphic_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    float span = clamp(streakLen, 0.1f, 3.0f) * width * 0.16f;
+    float3 streak = float3(0.0f, 0.0f, 0.0f);
+    float wsum = 0.0f;
+
+    [unroll]
+    for (int k = -12; k <= 12; ++k) {
+        float fk = (float)k / 12.0f;
+        float offX = fk * span * invSize.x;
+        float2 suv = float2(uv.x + offX, uv.y);
+        float w = exp(-abs(fk) * 2.8f);
+        if (suv.x >= 0.0f && suv.x <= 1.0f) {
+            float4 s = src.SampleLevel(smp, suv, 0.0f);
+            float lum = dot(max(s.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+            float hi = smoothstep(thresh, thresh + 0.35f, lum);
+            float3 coat = lerp(float3(0.45f, 0.78f, 1.35f), float3(tintR, tintG, tintB), 0.55f);
+            streak += max(s.rgb, 0.0f) * hi * coat * w;
+        }
+        wsum += w;
+    }
+    streak = (streak / max(wsum, 1e-4f)) * max(intensity, 0.0f) * 2.2f;
+
+    float2 ghostUv = 1.0f - uv;
+    float4 gs = src.SampleLevel(smp, ghostUv, 0.0f);
+    float glum = dot(max(gs.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+    float gmask = smoothstep(thresh + 0.2f, thresh + 0.65f, glum) * saturate(1.0f - length(uv - 0.5f) * 1.4f);
+    float3 ghost = max(gs.rgb, 0.0f) * gmask * float3(tintR, tintG * 0.9f, tintB * 1.15f) * max(intensity, 0.0f) * 0.22f;
+
+    float3 addRgb = streak + ghost;
+    float3 outRgb = max(base.rgb, 0.0f) + addRgb;
+    float outA = saturate(max(base.a, saturate(dot(addRgb, float3(0.3333f, 0.3333f, 0.3333f)))));
+    outRgb = float3(san_af(outRgb.x, 0.0f, 65000.0f), san_af(outRgb.y, 0.0f, 65000.0f), san_af(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb, outA);
+}
+]]
+
+--[[pixelshader@ps_planar_mirror_ripple:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mirrorY;
+    float angleRad;
+    float opacity;
+    float roughness;
+    float fresnelF0;
+    float rippleAmp;
+    float rippleSpeed;
+    float time;
+    float pad0;
+    float pad1;
+};
+
+float san_mr(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_planar_mirror_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float aspect = width / max(height, 1.0f);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+
+    float ca = cos(angleRad);
+    float sa = sin(angleRad);
+    float2 Np = float2(-sa, ca);
+    float2 p = float2((uv.x - 0.5f) * aspect, uv.y - mirrorY);
+    float signedD = dot(p, Np);
+
+    if (signedD <= 0.0f) {
+        float3 bRgb = float3(san_mr(base.r, 0.0f, 65000.0f), san_mr(base.g, 0.0f, 65000.0f), san_mr(base.b, 0.0f, 65000.0f));
+        return float4(bRgb, saturate(san_mr(base.a, 0.0f, 1.0f)));
+    }
+
+    float2 refP = p - 2.0f * signedD * Np;
+    float2 rUv = float2(refP.x / max(aspect, 1e-4f) + 0.5f, refP.y + mirrorY);
+
+    float t = time * rippleSpeed;
+    float distFactor = saturate(signedD * 3.5f);
+    float wave1 = sin(uv.y * 90.0f / (signedD + 0.08f) * 0.14f + t * 2.4f + sin(uv.x * 18.0f + t));
+    float wave2 = cos(uv.x * 34.0f - t * 1.9f + signedD * 42.0f);
+    float2 ripOff = float2((wave1 * 0.7f + wave2 * 0.3f) * rippleAmp * distFactor * invSize.x,
+                           (wave2 * 0.35f) * rippleAmp * distFactor * invSize.y);
+    rUv += ripOff;
+
+    float4 refl = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (rUv.x >= 0.0f && rUv.x <= 1.0f && rUv.y >= 0.0f && rUv.y <= 1.0f) {
+        float conePx = max(roughness, 0.0f) * signedD * 72.0f;
+        static const float2 K[8] = {
+            float2( 1.000f,  0.000f), float2(-1.000f,  0.000f),
+            float2( 0.000f,  1.000f), float2( 0.000f, -1.000f),
+            float2( 0.707f,  0.707f), float2(-0.707f,  0.707f),
+            float2( 0.707f, -0.707f), float2(-0.707f, -0.707f)
+        };
+        refl = src.SampleLevel(smp, rUv, 0.0f) * 0.28f;
+        [unroll]
+        for (int i = 0; i < 8; ++i) {
+            float2 suv = clamp(rUv + K[i] * conePx * invSize, float2(0.0f, 0.0f), float2(1.0f, 1.0f));
+            refl += src.SampleLevel(smp, suv, 0.0f) * 0.09f;
+        }
+    }
+
+    float edgeFade = smoothstep(0.0f, 0.05f, rUv.y) * smoothstep(0.0f, 0.05f, 1.0f - rUv.y) * exp(-signedD * 2.4f);
+    float cosView = saturate(signedD * 1.8f);
+    float fres = fresnelF0 + (1.0f - fresnelF0) * pow(max(1.0f - cosView, 0.0f), 4.0f);
+    float w = saturate(edgeFade * fres * max(opacity, 0.0f));
+
+    float ba = saturate(san_mr(base.a, 0.0f, 1.0f));
+    float3 bRgb = max(base.rgb, 0.0f);
+    float3 rRgb = max(refl.rgb, 0.0f) * w;
+    float rA = saturate(refl.a) * w;
+
+    float3 compRgb = bRgb + rRgb * (1.0f - ba * 0.65f);
+    float compA = saturate(ba + rA * (1.0f - ba));
+    compRgb = float3(san_mr(compRgb.x, 0.0f, 65000.0f), san_mr(compRgb.y, 0.0f, 65000.0f), san_mr(compRgb.z, 0.0f, 65000.0f));
+    return float4(compRgb, compA);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
+if w <= 0 or h <= 0 then return end
+local DEG2RAD = math.pi / 180.0
+local kind = math.floor(safe_clamp(fl_kind, 0, 3, 0))
+
+if kind == 0 then
+    local tR, tG, tB = G.hex_to_rgb(math.floor(safe_clamp(af_tint, 0, 16777215, 0xffe4b8)))
+    if type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_anamorphic_flare", "object", "object", {
+            w, h,
+            safe_clamp(af_int, 0.0, 4.0, 0.85),
+            safe_clamp(af_thresh, 0.0, 2.0, 0.22),
+            safe_clamp(af_len, 0.1, 2.5, 1.0),
+            tR, tG, tB
+        }, "copy", "clamp")
+    end
+elseif kind == 1 then
+    pcall(obj.setanchor, "pbr_lx,pbr_ly", 0)
+    local aspect = w / math.max(h, 1)
+    local lx_norm = (safe_clamp(pbr_lx, -2000.0, 2000.0, 240.0) / math.max(w * 0.5, 1.0)) * aspect
+    local ly_norm = (safe_clamp(pbr_ly, -2000.0, 2000.0, -180.0) / math.max(h * 0.5, 1.0))
+    local lz_norm = math.max(safe_clamp(pbr_lz, 10.0, 2000.0, 450.0) / 300.0, 0.1)
+    G.relight_25d("object", "object", {
+        w = w, h = h,
+        normal_strength   = safe_clamp(pbr_hscale, 0.0, 16.0, 4.5),
+        height_mode       = 0,
+        use_sdf           = (pbr_sdf_bevel ~= 0),
+        bevel_width       = 14.0,
+        bevel_height      = 0.65,
+        light_type        = 0,
+        light_x           = lx_norm,
+        light_y           = ly_norm,
+        light_z           = lz_norm,
+        light_color       = math.floor(safe_clamp(pbr_lcol, 0, 16777215, 0xfff2e2)),
+        light_intensity   = safe_clamp(pbr_lint, 0.0, 12.0, 3.2),
+        metallic          = safe_clamp(pbr_metal, 0.0, 1.0, 0.35),
+        roughness         = safe_clamp(pbr_rough, 0.045, 1.0, 0.26),
+        anisotropy        = safe_clamp(pbr_aniso, -0.95, 0.95, 0.0),
+        aniso_angle_deg   = 0.0,
+        clearcoat         = safe_clamp(pbr_coat, 0.0, 1.0, 0.25),
+        clearcoat_rough   = 0.12,
+        sheen             = 0.0,
+        irid_weight       = safe_clamp(pbr_irid_w, 0.0, 1.0, 0.45),
+        irid_thickness_nm = safe_clamp(pbr_irid_nm, 100.0, 1200.0, 440.0),
+        irid_ior          = 1.38,
+        env_strength      = 0.35,
+        sky_color         = 0x74a8f0,
+        ground_color      = 0x241c18,
+        rim_strength      = 0.32,
+        exposure          = 1.0,
+        use_agx           = (math.floor(safe_clamp(pbr_tm, 0, 1, 0)) == 0),
+        srgb_io           = true,
+    })
+elseif kind == 2 then
+    if type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_planar_mirror_ripple", "object", "object", {
+            w, h,
+            safe_clamp(ssr_my, 0.0, 100.0, 65.0) * 0.01,
+            safe_clamp(ssr_angle, -45.0, 45.0, 0.0) * DEG2RAD,
+            safe_clamp(ssr_opacity, 0.0, 2.0, 0.85),
+            safe_clamp(ssr_rough, 0.0, 1.0, 0.22),
+            safe_clamp(ssr_f0, 0.02, 1.0, 0.12),
+            safe_clamp(ssr_ripple, 0.0, 40.0, 6.0),
+            safe_clamp(ssr_rip_spd, -10.0, 10.0, 2.0),
+            safe_clamp(obj.time, 0.0, 1e6, 0.0),
+            0.0, 0.0
+        }, "copy", "clamp")
+    end
+else
+    G.ssr_2d("object", "object", nil, {
+        w = w, h = h,
+        max_dist     = 160.0,
+        steps        = 28,
+        thickness    = 0.18,
+        roughness    = safe_clamp(ssr_rough, 0.0, 1.0, 0.22),
+        fresnel_f0   = safe_clamp(ssr_f0, 0.02, 1.0, 0.12),
+        strength     = safe_clamp(ssr_opacity, 0.0, 2.0, 0.85),
+        height_scale = 1.0,
+        plane_mode   = false,
+        plane_y      = safe_clamp(ssr_my, 0.0, 100.0, 65.0) * 0.01,
+    })
+end

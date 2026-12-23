@@ -1,0 +1,1343 @@
+@TA定番演出
+--information:Aul2Box TA定番演出 (25種ワンクリックTA＋二階バネ自在補間＋打鍵演出)
+--label:Aul2Box\文字演出
+--require:2003500
+--select@preset:演出種別=0,弾み登場=0,滑幕登場=1,落下弾み=2,飛散収束=3,螺旋登場=4,タイプ風=5,変換出現=6,文字化解=7,文字入替=8,波揺れ=9,円弧配置=10,乱数配置=11,切抜枠=12,蛍光線=13,歌詞掃引=14,縦ロール=15,自動背景=16,3D反転=17,バネ連鎖=18,ズーム暈=19,回転停止=20,字間収束=21,吊紐揺れ=22,3D空間波=23,横ロール=24,自在補間=25,打鍵演出=26
+--track@progress:進行度,0,100,100,0.1
+--track@char_delay:文字遅延,0,2,0.04,0.005
+--select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
+--check@use_time_prog:時間進行,1
+--track@auto_dur:完了時間,0.1,10,0.85,0.05
+--track@p6_amp:動作幅,0,1000,140,1
+--track@p6_speed:速度倍率,0.1,10,1.0,0.05
+--track@p6_pad:枠余白,0,200,16,0.5
+--color@p6_col1:強調色A,0xfacc15
+--color@p6_col2:強調色B,0xec4899
+--track@p6_alpha_bg:背景濃さ,0,100,85,1
+--check@p6_reverse:退場反転,0
+--group:バネ動力学,false
+--track@dyn_f:バネ周波,0.2,12,2.4,0.05
+--track@dyn_z:減衰比,0.05,2.5,0.55,0.01
+--track@dyn_r:応答係数,-3,3,0.4,0.05
+--track@ta_seed:乱数種,1,9999,100,1
+--group@grp_cust:自在設定,true
+--hide@grp_cust:preset~=25
+--track@m0_ox:初期X,-2000,2000,0,1
+--track@m0_oy:初期Y,-2000,2000,64,1
+--track@m0_oz:初期Z,-2000,2000,0,1
+--trackgroup@m0_ox,m0_oy,m0_oz:初期位置
+--track@m0_scale:初期倍率,0,400,55,0.5
+--track@m0_rx:初期RX,-720,720,0,0.5
+--track@m0_ry:初期RY,-720,720,0,0.5
+--track@m0_rz:初期RZ,-720,720,-24,0.5
+--trackgroup@m0_rx,m0_ry,m0_rz:初期回転
+--check@m0_fade:透明連動,1
+--select@m0_ease:補間式=0,二階バネ=0,直線=1,二乗入=2,二乗出=3,二乗両=4,二乗逆=5,三乗入=6,三乗出=7,三乗両=8,三乗逆=9,四乗入=10,四乗出=11,四乗両=12,四乗逆=13,五乗入=14,五乗出=15,五乗両=16,五乗逆=17,正弦入=18,正弦出=19,正弦両=20,正弦逆=21,指数入=22,指数出=23,指数両=24,指数逆=25,円弧入=26,円弧出=27,円弧両=28,円弧逆=29,弾性入=30,弾性出=31,弾性両=32,弾性逆=33,戻し入=34,戻し出=35,戻し両=36,戻し逆=37,跳ね入=38,跳ね出=39,跳ね両=40,跳ね逆=41
+--group@grp_type:打鍵設定,true
+--hide@grp_type:preset~=26
+--select@m1_cursor:カーソル=0,下線型=0,縦棒型=1,四角型=2,非表示=3
+--track@m1_blink:点滅周波,0,12,2.5,0.1
+--track@m1_pop:出現拡大,100,250,128,1
+
+--[[pixelshader@ps_ta_preset_fx:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float fxMode;
+    float prog;
+    float dirFlag;
+    float colR;
+    float colG;
+    float colB;
+    float bgR;
+    float bgG;
+    float bgB;
+    float param0;
+};
+
+float san_tp(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_ta_preset_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float4 s = src.SampleLevel(smp, uv, 0.0f);
+    float sa = san_tp(s.a, 0.0f, 1.0f);
+    float3 sRgb = (sa > 1e-5f) ? clamp(max(s.rgb / sa, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float p = saturate(prog);
+    float3 cA = float3(san_tp(colR, 0.0f, 10.0f), san_tp(colG, 0.0f, 10.0f), san_tp(colB, 0.0f, 10.0f));
+    float3 cB = float3(san_tp(bgR, 0.0f, 10.0f), san_tp(bgG, 0.0f, 10.0f), san_tp(bgB, 0.0f, 10.0f));
+
+    if (fxMode < 0.5f) {
+        float coord = (dirFlag > 0.5f) ? (1.0f - uv.y) : uv.x;
+        float soft = max(param0, 0.005f);
+        float m = 1.0f - smoothstep(p - soft, p + soft, coord);
+        float oa = sa * m;
+        return float4(sRgb * oa, oa);
+    } else if (fxMode < 1.5f) {
+        float soft = max(param0, 0.01f);
+        float sw = 1.0f - smoothstep(p - soft, p + soft, uv.x);
+        float3 tinted = lerp(sRgb, lerp(sRgb * cA * 1.25f, cA, 0.65f), sw);
+        float edge = 4.0f * sw * (1.0f - sw);
+        tinted += cB * edge * 0.45f;
+        tinted = float3(san_tp(tinted.x, 0.0f, 65000.0f), san_tp(tinted.y, 0.0f, 65000.0f), san_tp(tinted.z, 0.0f, 65000.0f));
+        return float4(tinted * sa, sa);
+    } else if (fxMode < 2.5f) {
+        float stripY = smoothstep(0.54f, 0.60f, uv.y) * (1.0f - smoothstep(0.88f, 0.94f, uv.y));
+        float stripX = 1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x);
+        float bgA = stripY * stripX * saturate(param0);
+        float3 bgPre = cA * bgA;
+        float3 fgPre = sRgb * sa;
+        float outA = saturate(sa + bgA * (1.0f - sa));
+        float3 outPre = fgPre + bgPre * (1.0f - sa);
+        outPre = float3(san_tp(outPre.x, 0.0f, 65000.0f), san_tp(outPre.y, 0.0f, 65000.0f), san_tp(outPre.z, 0.0f, 65000.0f));
+        return float4(outPre, outA);
+    } else if (fxMode < 3.5f) {
+        float blurAmt = saturate(p) * max(param0, 0.05f) * 0.14f;
+        float2 d = uv - 0.5f;
+        float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        [unroll]
+        for (int i = 0; i < 8; ++i) {
+            float k = ((float)i / 7.0f - 0.5f) * blurAmt;
+            acc += src.SampleLevel(smp, saturate(uv - d * k), 0.0f);
+        }
+        float4 res = acc * 0.125f;
+        float oa = san_tp(res.a, 0.0f, 1.0f);
+        float3 rgb = float3(san_tp(res.r, 0.0f, 65000.0f), san_tp(res.g, 0.0f, 65000.0f), san_tp(res.b, 0.0f, 65000.0f));
+        return float4(rgb, oa);
+    } else {
+        float2 px = uv * float2(W, H);
+        float bpx = max(2.0f, min(W, H) * 0.04f);
+        float edgeD = min(min(px.x, W - px.x), min(px.y, H - px.y));
+        float isBorder = 1.0f - smoothstep(bpx - 1.0f, bpx + 1.0f, edgeD);
+        float wipe = (dirFlag > 0.5f) ? 1.0f : (1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x));
+        float boxA = saturate(param0) * wipe;
+        float3 boxCol = lerp(cA, cB, isBorder);
+        float outA = saturate(sa + boxA * (1.0f - sa));
+        float3 outPre = sRgb * sa + boxCol * boxA * (1.0f - sa);
+        outPre = float3(san_tp(outPre.x, 0.0f, 65000.0f), san_tp(outPre.y, 0.0f, 65000.0f), san_tp(outPre.z, 0.0f, 65000.0f));
+        return float4(outPre, outA);
+    }
+}
+]]
+
+--[[pixelshader@ps_ta_preset_glitch:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scrambleAmt;
+    float cycleId;
+    float charsetMode;
+    float rgbSplitPx;
+    float charSeed;
+    float pad0;
+};
+
+uint hash_pg(uint x) {
+    x = (x ^ 61u) ^ (x >> 16u);
+    x *= 9u;
+    x ^= (x >> 4u);
+    x *= 0x27d4eb2du;
+    x ^= (x >> 15u);
+    return x;
+}
+
+float san_pg(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_ta_preset_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float amt = saturate(scrambleAmt);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    uint cyc = (uint)max(cycleId, 0.0f);
+    uint csd = (uint)max(charSeed, 1.0f);
+
+    uint band = (uint)clamp(floor(uv.y * 8.0f), 0.0f, 7.0f);
+    float bh = (float)(hash_pg(band * 131u + cyc * 977u + csd * 17u) & 0xFFFFu) * (1.0f / 65535.0f);
+    float tear = (bh - 0.5f) * amt * 0.24f;
+    float2 gUv = float2(uv.x + tear, uv.y);
+
+    float shift = rgbSplitPx * amt * invSize.x;
+    float4 cR = src.SampleLevel(smp, gUv + float2( shift, 0.0f), 0.0f);
+    float4 cG = src.SampleLevel(smp, gUv,                        0.0f);
+    float4 cB = src.SampleLevel(smp, gUv - float2( shift, 0.0f), 0.0f);
+    float origA = saturate(max(cG.a, max(cR.a, cB.a) * 0.7f));
+    float3 origRgb = float3(
+        (cR.a > 1e-4f) ? (cR.r / cR.a) : 0.0f,
+        (cG.a > 1e-4f) ? (cG.g / cG.a) : 0.0f,
+        (cB.a > 1e-4f) ? (cB.b / cB.a) : 0.0f
+    );
+
+    float gridN = (charsetMode > 1.5f && charsetMode < 2.5f) ? 7.0f : ((charsetMode > 2.5f && charsetMode < 3.5f) ? 4.0f : 5.0f);
+    float2 padUv = (uv - 0.12f) / 0.76f;
+    float inBox = step(0.0f, padUv.x) * step(padUv.x, 1.0f) * step(0.0f, padUv.y) * step(padUv.y, 1.0f);
+    uint gx = (uint)clamp(floor(padUv.x * gridN), 0.0f, gridN - 1.0f);
+    uint gy = (uint)clamp(floor(padUv.y * (gridN + 2.0f)), 0.0f, gridN + 1.0f);
+    float2 cellF = frac(float2(padUv.x * gridN, padUv.y * (gridN + 2.0f)));
+    float cellMask = step(0.14f, cellF.x) * step(cellF.x, 0.86f) * step(0.14f, cellF.y) * step(cellF.y, 0.86f);
+
+    uint cellH = hash_pg(gx * 37u + gy * 101u + cyc * 4099u + csd * 73u + (uint)charsetMode * 911u);
+    float bitOn = 0.0f;
+    if (charsetMode > 2.5f && charsetMode < 3.5f) {
+        uint isOne = hash_pg(cyc * 211u + csd * 53u) & 1u;
+        bool stroke = (isOne == 1u) ? (gx == 2u) : (gx == 0u || gx == 3u || gy == 0u || gy == 5u);
+        bitOn = stroke ? 1.0f : 0.0f;
+    } else if (charsetMode > 0.5f && charsetMode < 1.5f) {
+        bitOn = ((cellH & 7u) < 4u && (gy == 0u || gy == 3u || gx == 4u || (gx + gy) == 5u)) ? 1.0f : ((cellH & 15u) < 5u ? 1.0f : 0.0f);
+    } else {
+        float thresh = (charsetMode > 1.5f && charsetMode < 2.5f) ? 0.42f : 0.48f;
+        bitOn = (((float)(cellH & 255u) * (1.0f / 255.0f)) > thresh) ? 1.0f : 0.0f;
+    }
+
+    float synthA = inBox * cellMask * bitOn;
+    float3 synthCol = (origA > 0.05f) ? origRgb : float3(0.85f, 0.96f, 1.0f);
+    float blendW = smoothstep(0.12f, 0.72f, amt);
+    float3 outRgb = lerp(origRgb, synthCol * (1.15f + 0.35f * amt), blendW);
+    float outA = saturate(lerp(origA, max(synthA, origA * 0.25f), blendW));
+    outRgb = float3(san_pg(outRgb.x, 0.0f, 65000.0f), san_pg(outRgb.y, 0.0f, 65000.0f), san_pg(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * outA, outA);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+local EASE = G.easing
+
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_exp   = math.exp
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = 2.0 * math_pi
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function safe_rgb(col, def_hex)
+    local c = math_floor(safe_clamp(col, 0, 16777215, def_hex or 0x38bdf8))
+    return G.hex_to_rgb(c)
+end
+
+local function eval_pole_zero(u, f_hz, z_damp, r_resp)
+    if u <= 0.0 then return 0.0 end
+    local w0 = TWO_PI * math_max(f_hz, 0.05)
+    local z  = math_max(z_damp, 0.01)
+    local rv = r_resp or 0.0
+    local zw = z * w0
+    if math_abs(z - 1.0) < 1e-5 then
+        local e = math_exp(-w0 * u)
+        return 1.0 - e * (1.0 + (1.0 - rv) * w0 * u)
+    elseif z < 1.0 then
+        local sq = math_sqrt(1.0 - z * z)
+        local wd = w0 * sq
+        local e  = math_exp(-zw * u)
+        local k  = (z * (1.0 - rv)) / sq
+        return 1.0 - e * (math_cos(wd * u) + k * math_sin(wd * u))
+    else
+        local g = w0 * math_sqrt(z * z - 1.0)
+        local p1 = -zw + g
+        local p2 = -zw - g
+        local rz = rv * zw
+        local inv_dp = 1.0 / (p2 - p1)
+        return 1.0 - ((p2 + rz) * math_exp(p1 * u) - (p1 + rz) * math_exp(p2 * u)) * inv_dp
+    end
+end
+
+local function get_order_rank(ci, total_n, ord, seed_v)
+    if total_n <= 1 then return 0 end
+    if ord == 1 then
+        return (total_n - 1) - ci
+    elseif ord == 2 then
+        local mid = (total_n - 1) * 0.5
+        return math_abs(ci - mid) * 2.0
+    elseif ord == 3 then
+        local u0 = G.philox4x32(ci + 1, seed_v, 19, 37, 5, 11)
+        return u0 * (total_n - 1)
+    end
+    return ci
+end
+
+local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local totalt = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 1.0), 0.01)
+local sd = math_floor(safe_clamp(ta_seed, 1, 99999, 100))
+
+obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+
+local p_id = math_floor(safe_clamp(preset, 0, 26, 0))
+local prog = safe_clamp(progress, 0.0, 100.0, 100.0)
+local cdel = safe_clamp(char_delay, 0.0, 2.0, 0.04)
+local cord = math_floor(safe_clamp(char_order, 0, 3, 0))
+local adur = safe_clamp(auto_dur, 0.05, 10.0, 0.85)
+local amp  = safe_clamp(p6_amp, 0.0, 1000.0, 140.0)
+local spd  = safe_clamp(p6_speed, 0.1, 10.0, 1.0)
+local pad  = safe_clamp(p6_pad, 0.0, 200.0, 16.0)
+local bg_a = safe_clamp(p6_alpha_bg, 0.0, 100.0, 85.0) * 0.01
+local rev  = (p6_reverse ~= 0)
+local df   = safe_clamp(dyn_f, 0.2, 12.0, 2.4)
+local dz   = safe_clamp(dyn_z, 0.05, 2.5, 0.55)
+local dr   = safe_clamp(dyn_r, -3.0, 3.0, 0.4)
+local c1r, c1g, c1b = safe_rgb(p6_col1, 0xfacc15)
+local c2r, c2g, c2b = safe_rgb(p6_col2, 0xec4899)
+local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
+local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
+
+local rank = get_order_rank(idx, num, cord, sd)
+local delay_t = rank * cdel
+
+local local_t, local_u
+if use_time_prog ~= 0 then
+    local dur = math_max(adur / spd, 0.05)
+    local_t = t * spd - delay_t
+    local_u = G.saturate(local_t / dur)
+else
+    local p01 = G.saturate(prog * 0.01)
+    local total_span = 1.0 + math_max(num - 1, 0) * cdel
+    local_t = p01 * total_span - delay_t
+    local_u = G.saturate(local_t)
+end
+
+local u = local_u
+local lt = local_t
+if rev then
+    if use_time_prog ~= 0 then
+        local rem = (totalt - t) * spd - delay_t
+        local dur = math_max(adur / spd, 0.05)
+        u = G.saturate(rem / dur)
+        lt = rem
+    else
+        u = 1.0 - u
+    end
+end
+
+local u_global = (use_time_prog ~= 0)
+    and G.saturate((t * spd) / math_max(adur + math_max(num - 1, 0) * cdel, 0.05))
+    or G.saturate(prog * 0.01)
+if rev then u_global = 1.0 - u_global end
+
+local u_norm = (num > 1) and (idx / (num - 1)) or 0.5
+local r0, r1, r2, r3 = G.philox4x32(idx + 1, sd, p_id + 13, 41, 7, 19)
+
+if p_id == 25 then
+    local ez = math_floor(safe_clamp(m0_ease, 0, 41, 0))
+    local e_val
+    if ez == 0 then
+        if u <= 0.0 then
+            e_val = 0.0
+        elseif u >= 1.0 and (rev or use_time_prog == 0) then
+            e_val = 1.0
+        else
+            local sim_u = (use_time_prog ~= 0 and not rev) and math_max(0.0, lt / math_max(adur / spd, 0.05)) or u
+            e_val = eval_pole_zero(sim_u, df, dz, dr)
+        end
+    elseif EASE and type(EASE[ez]) == "function" then
+        e_val = EASE[ez](u, 0.0, 1.0, 1.0)
+    else
+        e_val = u * u * (3.0 - 2.0 * u)
+    end
+    local inv = 1.0 - e_val
+    obj.ox = obj.ox + safe_clamp(m0_ox, -2000.0, 2000.0, 0.0) * inv
+    obj.oy = obj.oy + safe_clamp(m0_oy, -2000.0, 2000.0, 64.0) * inv
+    obj.oz = obj.oz + safe_clamp(m0_oz, -2000.0, 2000.0, 0.0) * inv
+    local sc = math_max(G.lerp(safe_clamp(m0_scale, 0.0, 400.0, 55.0) * 0.01, 1.0, e_val), 0.0)
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.rx = (obj.rx or 0.0) + safe_clamp(m0_rx, -720.0, 720.0, 0.0) * inv
+    obj.ry = (obj.ry or 0.0) + safe_clamp(m0_ry, -720.0, 720.0, 0.0) * inv
+    obj.rz = (obj.rz or 0.0) + safe_clamp(m0_rz, -720.0, 720.0, -24.0) * inv
+    if m0_fade ~= 0 then
+        obj.alpha = (obj.alpha or 1.0) * G.saturate(e_val)
+    end
+    return
+elseif p_id == 26 then
+    local cur_sh = math_floor(safe_clamp(m1_cursor, 0, 3, 0))
+    local blink = safe_clamp(m1_blink, 0.0, 12.0, 2.5)
+    local pop_v = safe_clamp(m1_pop, 100.0, 250.0, 128.0)
+    local exact_pos = u_global * num
+    local revealed_cnt = math_floor(exact_pos)
+    local active_idx = math_min(num - 1, revealed_cnt)
+    if idx > revealed_cnt then
+        obj.alpha = 0.0
+        return
+    end
+    local char_age = math_max(0.0, exact_pos - idx)
+    local pop_e = eval_pole_zero(math_min(char_age * 0.45, 2.0), df * 1.3, dz, dr)
+    local pop_sc = G.lerp(pop_v * 0.01, 1.0, G.clamp(pop_e, 0.0, 1.35))
+    if idx == revealed_cnt and u_global < 1.0 then
+        obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, exact_pos - revealed_cnt)
+    end
+    obj.sx = (obj.sx or 1.0) * math_max(pop_sc, 0.01)
+    obj.sy = (obj.sy or 1.0) * math_max(pop_sc, 0.01)
+    if cur_sh ~= 3 and idx == active_idx and ow > 0 and oh > 0 then
+        local blink_on = (blink <= 0.01) or (math_sin(t * blink * TWO_PI) >= 0.0)
+        if blink_on then
+            local cw, ch = math_max(ow, 12), math_max(oh, 16)
+            obj.effect()
+            obj.draw()
+            local x0, y0, x1, y1
+            if cur_sh == 0 then
+                x0 = cw * 0.55; x1 = cw * 0.55 + math_max(ch * 0.48, 12)
+                y0 = ch * 0.34; y1 = ch * 0.48
+            elseif cur_sh == 1 then
+                x0 = cw * 0.56; x1 = cw * 0.56 + math_max(ch * 0.1, 3.5)
+                y0 = -ch * 0.46; y1 = ch * 0.46
+            else
+                x0 = cw * 0.55; x1 = cw * 0.55 + math_max(ch * 0.52, 14)
+                y0 = -ch * 0.44; y1 = ch * 0.44
+            end
+            obj.drawpoly({
+                { x0, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y1, 0, c1r, c1g, c1b, 0.95 },
+                { x0, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y1, 0, c1r, c1g, c1b, 0.95 }, { x0, y1, 0, c1r, c1g, c1b, 0.95 },
+            }, 3)
+        end
+    end
+    return
+end
+
+if p_id == 0 then
+    local e = eval_pole_zero(u, df * 1.15 * spd, math_min(dz, 0.42), 0.75)
+    local squash = 1.0 + math_sin(u * math_pi * 2.5) * (1.0 - u) * 0.28
+    local sc = math_max(0.0, e)
+    obj.sx = (obj.sx or 1.0) * sc * squash
+    obj.sy = (obj.sy or 1.0) * sc / math_max(squash, 0.35)
+    obj.oy = obj.oy + (1.0 - e) * amp * 0.35
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.18, u)
+elseif p_id == 1 then
+    local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+    local dist = math_max(amp * 0.5, oh * 0.8 + 12.0)
+    obj.oy = obj.oy + (1.0 - e) * dist * 0.35
+    if has_ps then
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 0.0, e, 1.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.04
+        }, "copy", "clamp")
+    else
+        obj.alpha = (obj.alpha or 1.0) * e
+    end
+elseif p_id == 2 then
+    local b_val
+    if u < 0.52 then
+        local p = u / 0.52; b_val = p * p
+    elseif u < 0.78 then
+        local p = (u - 0.52) / 0.26; b_val = 1.0 - 0.24 * math_sin(p * math_pi)
+    elseif u < 0.92 then
+        local p = (u - 0.78) / 0.14; b_val = 1.0 - 0.08 * math_sin(p * math_pi)
+    else
+        local p = (u - 0.92) / 0.08; b_val = 1.0 - 0.02 * math_sin(p * math_pi)
+    end
+    obj.oy = obj.oy - (1.0 - b_val) * amp * 1.6
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.15, u)
+elseif p_id == 3 then
+    local e = G.smootherstep(0.0, 1.0, u)
+    local inv = 1.0 - e
+    local ang = r0 * TWO_PI
+    local dist = amp * (0.55 + 0.95 * r1)
+    obj.ox = obj.ox + math_cos(ang) * dist * inv
+    obj.oy = obj.oy + math_sin(ang) * dist * inv
+    obj.oz = obj.oz + (r2 - 0.5) * amp * 1.6 * inv
+    obj.rz = (obj.rz or 0.0) + (r3 - 0.5) * 360.0 * inv
+    local sc = G.lerp(0.25 + 0.75 * r1, 1.0, e)
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.3, u)
+elseif p_id == 4 then
+    local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+    local inv = 1.0 - e
+    local ang = inv * TWO_PI * 1.5 + u_norm * TWO_PI + r0 * 0.5
+    local rad = amp * 1.25 * inv
+    obj.ox = obj.ox + math_cos(ang) * rad
+    obj.oy = obj.oy + math_sin(ang) * rad
+    obj.rz = (obj.rz or 0.0) + inv * 360.0
+    local sc = math_max(0.01, G.lerp(0.15, 1.0, e))
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, u)
+elseif p_id == 5 then
+    local exact_pos = u_global * num
+    local rev_cnt = math_floor(exact_pos)
+    if num > 1 and idx > rev_cnt then
+        obj.alpha = 0.0
+        return
+    end
+    if num <= 1 and has_ps then
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 0.0, u_global, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.005
+        }, "copy", "clamp")
+    end
+    if (math_sin(t * 2.8 * spd * TWO_PI) >= 0.0) and ((num == 1) or (idx == math_min(num - 1, rev_cnt))) and ow > 0 and oh > 0 then
+        obj.effect()
+        obj.draw()
+        local cx0 = (num == 1) and ((u_global - 0.5) * ow + 4.0) or (ow * 0.54)
+        local cx1 = cx0 + math_max(oh * 0.14, 4.0)
+        local cy0, cy1 = -oh * 0.45, oh * 0.45
+        obj.drawpoly({
+            { cx0, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy1, 0, c1r, c1g, c1b, 0.95 },
+            { cx0, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy1, 0, c1r, c1g, c1b, 0.95 }, { cx0, cy1, 0, c1r, c1g, c1b, 0.95 },
+        }, 3)
+    end
+elseif p_id == 6 then
+    if u <= 1e-4 then obj.alpha = 0.0; return end
+    if u < 0.999 and has_ps then
+        local cyc = math_floor(u * 10.0 * spd)
+        local amt = (1.0 - G.smoothstep(0.65, 1.0, u)) * 0.95
+        obj.pixelshader("ps_ta_preset_glitch", "object", "object", {
+            ow, oh, amt, cyc, 1.0, 2.0, sd + idx * 17, 0.0
+        }, "copy", "clip")
+        if u < 0.85 and ow > 0 and oh > 0 then
+            obj.effect(); obj.draw()
+            local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
+            obj.drawpoly({
+                { ux0, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy1, 0, c1r, c1g, c1b, 0.9 },
+                { ux0, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy1, 0, c1r, c1g, c1b, 0.9 }, { ux0, uy1, 0, c1r, c1g, c1b, 0.9 },
+            }, 3)
+        end
+    end
+elseif p_id == 7 then
+    if u <= 1e-4 then obj.alpha = 0.0; return end
+    if u < 0.999 and has_ps then
+        local cyc = math_floor(u * 18.0 * spd)
+        local amt = 1.0 - G.smoothstep(0.45, 1.0, u)
+        obj.pixelshader("ps_ta_preset_glitch", "object", "object", {
+            ow, oh, amt, cyc, 2.0, 5.5, sd + idx * 53, 0.0
+        }, "copy", "clip")
+    end
+elseif p_id == 8 then
+    local e = G.smootherstep(0.0, 1.0, u_global)
+    local pair_dir = (num == 1 or (idx % 2) == 0) and 1.0 or -1.0
+    local swap_w = math_max(amp * 0.45, ow * 0.85)
+    local arc = math_sin(e * math_pi)
+    obj.ox = obj.ox + pair_dir * swap_w * arc
+    obj.oy = obj.oy - pair_dir * swap_w * 0.45 * arc
+    obj.rz = (obj.rz or 0.0) + pair_dir * 18.0 * arc
+elseif p_id == 9 then
+    local ph = u_norm * TWO_PI * 1.5 + t * 3.0 * spd
+    local env = (use_time_prog ~= 0) and 1.0 or G.saturate(prog * 0.01)
+    obj.oy = obj.oy + math_sin(ph) * amp * 0.35 * env
+    obj.rz = (obj.rz or 0.0) + math_cos(ph) * 14.0 * env
+elseif p_id == 10 then
+    local env = (use_time_prog ~= 0) and 1.0 or G.saturate(prog * 0.01)
+    local rad = math_max(amp * 1.6, 80.0)
+    local ang = (u_norm - 0.5) * math_pi * 0.95 - math_pi * 0.5 + math_sin(t * spd) * 0.08
+    obj.ox = obj.ox + (math_cos(ang) * rad - obj.ox) * env
+    obj.oy = obj.oy + ((math_sin(ang) + 1.0) * rad - obj.oy) * env
+    obj.rz = (obj.rz or 0.0) + ((ang + math_pi * 0.5) * (180.0 / math_pi)) * env
+elseif p_id == 11 then
+    local env = (use_time_prog ~= 0) and 1.0 or G.saturate(prog * 0.01)
+    local q0, q1, q2, q3 = G.philox4x32(idx + 1, sd, 91, 17, 23, 5)
+    obj.ox = obj.ox + (q0 - 0.5) * amp * 1.4 * env
+    obj.oy = obj.oy + (q1 - 0.5) * amp * 1.1 * env
+    obj.rz = (obj.rz or 0.0) + (q2 - 0.5) * 56.0 * env
+    local sc = math_max(0.25, 1.0 + (q3 - 0.5) * 0.75 * env)
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+elseif p_id == 12 then
+    local e = eval_pole_zero(u, df * 1.2, 0.55, 0.4)
+    obj.rz = (obj.rz or 0.0) + (r0 - 0.5) * 24.0
+    local sc = math_max(0.05, G.lerp(0.6, 0.85 + 0.35 * r1, e))
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.oy = obj.oy + (r2 - 0.5) * math_min(amp * 0.16, 22.0)
+    if has_ps then
+        local ep = math_floor(math_max(4, math_min(100, pad)))
+        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        ow, oh = obj.w or ow, obj.h or oh
+        local br, bg, bb = G.lerp_oklab(c1r, c1g, c1b, c2r, c2g, c2b, r3)
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 4.0, e, 1.0, br, bg, bb, 0.08, 0.08, 0.1, bg_a
+        }, "copy", "clamp")
+    end
+elseif p_id == 13 then
+    local wipe_u = (num > 1) and u or u_global
+    if has_ps then
+        local ep = math_floor(math_max(2, math_min(60, pad * 0.6)))
+        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        ow, oh = obj.w or ow, obj.h or oh
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 2.0, wipe_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+        }, "copy", "clamp")
+    end
+elseif p_id == 14 then
+    local sweep_u = (num > 1) and u or u_global
+    if has_ps then
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 1.0, sweep_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.06
+        }, "copy", "clamp")
+    end
+elseif p_id == 15 then
+    local scroll_u = (use_time_prog ~= 0) and (t / totalt) or (prog * 0.01)
+    if rev then scroll_u = 1.0 - scroll_u end
+    local span_h = math_max(amp * 5.0, (obj.screen_h or 1080) + oh + 120.0)
+    obj.oy = obj.oy + (0.5 - scroll_u) * span_h * spd
+elseif p_id == 16 then
+    local e = eval_pole_zero(u, df, dz, dr)
+    if has_ps then
+        local ep = math_floor(math_max(4, math_min(160, pad)))
+        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        ow, oh = obj.w or ow, obj.h or oh
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 4.0, G.saturate(e), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+        }, "copy", "clamp")
+    end
+elseif p_id == 17 then
+    local e = eval_pole_zero(u, df * 1.05 * spd, dz, dr)
+    local inv = 1.0 - e
+    obj.ry = (obj.ry or 0.0) + 180.0 * inv
+    obj.rx = (obj.rx or 0.0) + 35.0 * inv
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, u)
+elseif p_id == 18 then
+    local sim_u = (use_time_prog ~= 0 and not rev) and math_max(0.0, lt / math_max(adur / spd, 0.05)) or u
+    local e = eval_pole_zero(sim_u, df * 1.45 * spd, math_min(dz, 0.28), 0.9)
+    local inv = 1.0 - e
+    obj.oy = obj.oy + amp * 0.95 * inv
+    obj.rz = (obj.rz or 0.0) - 32.0 * inv
+    local sc = math_max(0.01, G.lerp(0.35, 1.0, e))
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.14, u)
+elseif p_id == 19 then
+    local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+    local inv = 1.0 - e
+    local sc = math_max(0.05, G.lerp(1.0 + amp * 0.008, 1.0, e))
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.alpha = (obj.alpha or 1.0) * e
+    if has_ps and inv > 0.01 then
+        obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+            ow, oh, 3.0, inv, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, math_min(1.0, amp / 200.0)
+        }, "copy", "clamp")
+    end
+elseif p_id == 20 then
+    local e = 1.0 - (1.0 - u) ^ 4
+    local inv = 1.0 - e
+    obj.rz = (obj.rz or 0.0) + 540.0 * inv
+    local sc = math_max(0.01, G.lerp(0.2, 1.0, e))
+    obj.sx = (obj.sx or 1.0) * sc
+    obj.sy = (obj.sy or 1.0) * sc
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.2, u)
+elseif p_id == 21 then
+    local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+    obj.ox = obj.ox + ((u_norm - 0.5) * 2.0) * amp * 1.8 * (1.0 - e)
+    obj.alpha = (obj.alpha or 1.0) * e
+elseif p_id == 22 then
+    local damp = math_exp(-t * 0.45)
+    local swing = math_sin(t * 2.6 * spd + r0 * TWO_PI) * (0.25 + 0.75 * damp) * 22.0
+    local drop = (1.0 - eval_pole_zero(u, df * 0.9, 0.48, 0.5)) * amp * 1.4
+    obj.oy = obj.oy - drop
+    obj.rz = (obj.rz or 0.0) + swing
+    obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.15, u)
+elseif p_id == 23 then
+    local env = (use_time_prog ~= 0) and 1.0 or G.saturate(prog * 0.01)
+    local ph = u_norm * TWO_PI * 1.25 + t * 2.2 * spd
+    local oz_v = math_sin(ph) * amp * 1.1 * env
+    obj.oz = obj.oz + oz_v
+    obj.oy = obj.oy + math_cos(ph * 0.8) * amp * 0.35 * env
+    obj.ry = (obj.ry or 0.0) + math_cos(ph) * 32.0 * env
+    obj.alpha = (obj.alpha or 1.0) * G.clamp(1.0 - math_max(0.0, oz_v) / math_max(amp * 2.2, 120.0), 0.25, 1.0)
+else
+    local su = (use_time_prog ~= 0) and (t / totalt) or (prog * 0.01)
+    if rev then su = 1.0 - su end
+    local span_w = math_max(amp * 6.0, (obj.screen_w or 1920) + ow + 160.0)
+    local row_dir = (num == 1 or (idx % 2) == 0) and 1.0 or -1.0
+    obj.ox = obj.ox + (0.5 - su) * span_w * spd * row_dir
+end
+
+@文字グリッチ
+--information:Aul2Box 文字グリッチ・暗号復号・文字化け・変換風
+--label:Aul2Box\文字演出
+--require:2003500
+--select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2
+--select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
+--track@progress:進行度,0,100,100,0.1
+--check@use_time_prog:時間進行,1
+--track@auto_dur:完了時間,0.1,10,0.85,0.05
+--track@char_delay:文字遅延,0,2,0.04,0.005
+--select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
+--track@cycles:入替回数,1,40,12,1
+--track@wave_w:収束幅,5,100,32,1
+--track@rgb_split:色収差,0,30,4.5,0.5
+--track@jitter:揺れ幅,0,60,8,0.5
+--color@line_col:下線色,0x38bdf8
+--track@ta_seed:乱数種,1,9999,100,1
+
+--[[pixelshader@ps_text_glitch_shuffle:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float scrambleAmt;
+    float cycleId;
+    float charsetMode;
+    float rgbSplitPx;
+    float charSeed;
+    float pad0;
+};
+
+uint hash_g(uint x) {
+    x = (x ^ 61u) ^ (x >> 16u);
+    x *= 9u;
+    x ^= (x >> 4u);
+    x *= 0x27d4eb2du;
+    x ^= (x >> 15u);
+    return x;
+}
+
+float san_g(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_text_glitch_shuffle(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float amt = saturate(scrambleAmt);
+    float2 invSize = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    uint cyc = (uint)max(cycleId, 0.0f);
+    uint csd = (uint)max(charSeed, 1.0f);
+
+    uint band = (uint)clamp(floor(uv.y * 8.0f), 0.0f, 7.0f);
+    float bh = (float)(hash_g(band * 131u + cyc * 977u + csd * 17u) & 0xFFFFu) * (1.0f / 65535.0f);
+    float tear = (bh - 0.5f) * amt * 0.24f;
+    float2 gUv = float2(uv.x + tear, uv.y);
+
+    float shift = rgbSplitPx * amt * invSize.x;
+    float4 cR = src.SampleLevel(smp, gUv + float2( shift, 0.0f), 0.0f);
+    float4 cG = src.SampleLevel(smp, gUv,                        0.0f);
+    float4 cB = src.SampleLevel(smp, gUv - float2( shift, 0.0f), 0.0f);
+    float origA = saturate(max(cG.a, max(cR.a, cB.a) * 0.7f));
+    float3 origRgb = float3(
+        (cR.a > 1e-4f) ? (cR.r / cR.a) : 0.0f,
+        (cG.a > 1e-4f) ? (cG.g / cG.a) : 0.0f,
+        (cB.a > 1e-4f) ? (cB.b / cB.a) : 0.0f
+    );
+
+    float gridN = (charsetMode > 1.5f && charsetMode < 2.5f) ? 7.0f : ((charsetMode > 2.5f && charsetMode < 3.5f) ? 4.0f : 5.0f);
+    float2 padUv = (uv - 0.12f) / 0.76f;
+    float inBox = step(0.0f, padUv.x) * step(padUv.x, 1.0f) * step(0.0f, padUv.y) * step(padUv.y, 1.0f);
+    uint gx = (uint)clamp(floor(padUv.x * gridN), 0.0f, gridN - 1.0f);
+    uint gy = (uint)clamp(floor(padUv.y * (gridN + 2.0f)), 0.0f, gridN + 1.0f);
+    float2 cellF = frac(float2(padUv.x * gridN, padUv.y * (gridN + 2.0f)));
+    float cellMask = step(0.14f, cellF.x) * step(cellF.x, 0.86f) * step(0.14f, cellF.y) * step(cellF.y, 0.86f);
+
+    uint cellH = hash_g(gx * 37u + gy * 101u + cyc * 4099u + csd * 73u + (uint)charsetMode * 911u);
+    float bitOn = 0.0f;
+    if (charsetMode > 2.5f && charsetMode < 3.5f) {
+        uint isOne = hash_g(cyc * 211u + csd * 53u) & 1u;
+        bool stroke = (isOne == 1u) ? (gx == 2u) : (gx == 0u || gx == 3u || gy == 0u || gy == 5u);
+        bitOn = stroke ? 1.0f : 0.0f;
+    } else if (charsetMode > 0.5f && charsetMode < 1.5f) {
+        bitOn = ((cellH & 7u) < 4u && (gy == 0u || gy == 3u || gx == 4u || (gx + gy) == 5u)) ? 1.0f : ((cellH & 15u) < 5u ? 1.0f : 0.0f);
+    } else {
+        float thresh = (charsetMode > 1.5f && charsetMode < 2.5f) ? 0.42f : 0.48f;
+        bitOn = (((float)(cellH & 255u) * (1.0f / 255.0f)) > thresh) ? 1.0f : 0.0f;
+    }
+
+    float synthA = inBox * cellMask * bitOn;
+    float3 synthCol = (origA > 0.05f) ? origRgb : float3(0.85f, 0.96f, 1.0f);
+    float blendW = smoothstep(0.12f, 0.72f, amt);
+    float3 outRgb = lerp(origRgb, synthCol * (1.15f + 0.35f * amt), blendW);
+    float outA = saturate(lerp(origA, max(synthA, origA * 0.25f), blendW));
+    outRgb = float3(san_g(outRgb.x, 0.0f, 65000.0f), san_g(outRgb.y, 0.0f, 65000.0f), san_g(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * outA, outA);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local sd = math_floor(safe_clamp(ta_seed, 1, 99999, 100))
+local mode = math_floor(safe_clamp(gl_mode, 0, 2, 0))
+local cset = math_floor(safe_clamp(charset, 0, 4, 0))
+local prog = safe_clamp(progress, 0.0, 100.0, 100.0)
+local adur = safe_clamp(auto_dur, 0.1, 10.0, 0.85)
+local cdel = safe_clamp(char_delay, 0.0, 2.0, 0.04)
+local cord = math_floor(safe_clamp(char_order, 0, 3, 0))
+local cyc_n = safe_clamp(cycles, 1.0, 40.0, 12.0)
+local ww = math_max(safe_clamp(wave_w, 5.0, 100.0, 32.0) * 0.01, 0.05)
+local rgbs = safe_clamp(rgb_split, 0.0, 30.0, 4.5)
+local jitt = safe_clamp(jitter, 0.0, 60.0, 8.0)
+
+local rank = idx
+if num > 1 then
+    if cord == 1 then rank = (num - 1) - idx
+    elseif cord == 2 then rank = math_abs(idx - (num - 1) * 0.5) * 2.0
+    elseif cord == 3 then rank = G.philox4x32(idx + 1, sd, 19, 37, 5, 11) * (num - 1) end
+end
+
+local u_char
+if use_time_prog ~= 0 then
+    u_char = (t - rank * cdel) / math_max(adur, 0.1)
+else
+    local p01 = G.saturate(prog * 0.01)
+    local c_pos = rank / math_max(num, 1)
+    u_char = (p01 * (1.0 + ww) - c_pos) / ww
+end
+
+if u_char <= 0.0 then
+    obj.alpha = 0.0
+    return
+end
+
+if u_char < 1.0 then
+    local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+    local scramble_amt = (mode == 1) and (1.0 - G.smoothstep(0.42, 1.0, u_char)) or (1.0 - G.smoothstep(0.55, 1.0, u_char))
+    local cyc_id = math_floor(u_char * math_max(cyc_n, 1.0))
+    local use_set = (mode == 2) and 1.0 or ((mode == 1) and 2.0 or cset)
+    if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_text_glitch_shuffle", "object", "object", {
+            ow, oh, scramble_amt, cyc_id, use_set, rgbs, sd + idx * 31, 0.0
+        }, "copy", "clip")
+    end
+    local u0, u1 = G.philox4x32(idx + 1, cyc_id, sd, 7, 13, 29)
+    obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + (u0 - 0.5) * jitt * scramble_amt
+    obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + (u1 - 0.5) * jitt * 0.75 * scramble_amt
+    if mode == 2 and u_char < 0.85 and ow > 0 and oh > 0 then
+        local lr, lg, lb = G.hex_to_rgb(math_floor(safe_clamp(line_col, 0, 16777215, 0x38bdf8)))
+        obj.effect()
+        obj.draw()
+        local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
+        obj.drawpoly({
+            { ux0, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy1, 0, lr, lg, lb, 0.9 },
+            { ux0, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy1, 0, lr, lg, lb, 0.9 }, { ux0, uy1, 0, lr, lg, lb, 0.9 },
+        }, 3)
+    end
+end
+
+@文字ビート
+--information:Aul2Box 文字ビート連動 (CQT音高解析＋二階バネ弾性＋発光フラッシュ)
+--label:Aul2Box\文字演出
+--require:2003500
+--select@m5_band:反応帯域=0,超低音=0,キック=1,中音域=2,高音域=3,音階別=4
+--track@m5_amp:反応振幅,0,500,72,1
+--track@m5_thresh:しきい値,0,1,0.1,0.01
+--track@m5_scale_r:拡大率,0,200,32,1
+--color@m5_flash_col:発光色,0x38bdf8
+--track@m5_flash_str:発光強度,0,3,1.2,0.05
+--track@dyn_f:バネ周波,0.2,12,2.4,0.05
+--track@dyn_z:減衰比,0.05,2.5,0.55,0.01
+--track@dyn_r:応答係数,-3,3,0.4,0.05
+
+--[[pixelshader@ps_text_beat_flash:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float flashR;
+    float flashG;
+    float flashB;
+    float strength;
+};
+
+float san_bf(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_text_beat_flash(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int2 ip = int2(pos.xy);
+    float4 s = src.Load(int3(ip, 0));
+    float a = san_bf(s.a, 0.0f, 1.0f);
+    if (a < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb = max(s.rgb / a, 0.0f);
+    float k = saturate(strength);
+    float3 fCol = float3(flashR, flashG, flashB);
+    float3 outRgb = lerp(rgb, fCol * (1.0f + max(strength, 0.0f) * 0.75f), k * 0.85f) + fCol * max(strength - 0.5f, 0.0f) * 0.5f;
+    outRgb = float3(san_bf(outRgb.x, 0.0f, 65000.0f), san_bf(outRgb.y, 0.0f, 65000.0f), san_bf(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
+local TWO_PI     = 2.0 * math.pi
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local band = math_floor(safe_clamp(m5_band, 0, 4, 0))
+local amp = safe_clamp(m5_amp, 0.0, 500.0, 72.0)
+local thresh = safe_clamp(m5_thresh, 0.0, 1.0, 0.1)
+local sc_r = safe_clamp(m5_scale_r, 0.0, 200.0, 32.0)
+local fstr = safe_clamp(m5_flash_str, 0.0, 3.0, 1.2)
+local df = safe_clamp(dyn_f, 0.2, 12.0, 2.4)
+local dz = safe_clamp(dyn_z, 0.05, 2.5, 0.55)
+local dr = safe_clamp(dyn_r, -3.0, 3.0, 0.4)
+
+local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
+local dt = 1.0 / fps
+local cur_frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+
+_G._AU2_TA_AUDIO = _G._AU2_TA_AUDIO or {}
+local akey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+local ast = _G._AU2_TA_AUDIO[akey]
+
+if not ast or ast.frame ~= cur_frame then
+    if not ast then
+        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil }
+        _G._AU2_TA_AUDIO[akey] = ast
+    end
+    if cur_frame < ast.frame or cur_frame == 0 then
+        ast.dyn = G.dynamics2_new(df, dz, dr, 0.0)
+    end
+    ast.frame = cur_frame
+
+    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 512)
+    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+
+    local used_nat = false
+    local nat = G.native()
+    if nat and ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 256
+       and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
+        if not ast.mir_h then
+            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+            if ok_c and hnd then ast.mir_h = hnd end
+        end
+        if ast.mir_h then
+            local ok_q, b84 = pcall(nat.audio_cqt, ast.mir_h, pcm_buf, sr)
+            if ok_q and type(b84) == "table" and #b84 >= 84 then
+                ast.bins84 = b84
+                used_nat = true
+            end
+            if type(nat.audio_analyze) == "function" then
+                local ok_an, res = pcall(nat.audio_analyze, ast.mir_h, pcm_buf, sr, dt)
+                if ok_an and type(res) == "table" then
+                    ast.sub  = (res.sub or 0.0) * 6.0
+                    ast.kick = math_max((res.kick or 0.0) * 6.0, (res.onset or 0.0) * 0.95)
+                    ast.mid  = (res.mid or 0.0) * 8.0
+                    ast.high = (res.rms or 0.0) * 3.0
+                end
+            end
+        end
+    end
+
+    if not used_nat then
+        local s_sum, k_sum, m_sum, h_sum = 0.0, 0.0, 0.0, 0.0
+        if ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16 then
+            local ns = #spec_buf
+            for i = 1, 84 do
+                local bi = math_max(1, math_min(ns, math_floor((i / 84.0) * (i / 84.0) * ns) + 1))
+                ast.bins84[i] = (spec_buf[bi] or 0.0) * 0.0025
+            end
+            for i = 1, 12 do s_sum = s_sum + (ast.bins84[i] or 0.0) end
+            for i = 13, 32 do k_sum = k_sum + (ast.bins84[i] or 0.0) end
+            for i = 33, 64 do m_sum = m_sum + (ast.bins84[i] or 0.0) end
+            for i = 65, 84 do h_sum = h_sum + (ast.bins84[i] or 0.0) end
+            ast.sub  = s_sum / 12.0
+            ast.kick = k_sum / 20.0
+            ast.mid  = m_sum / 32.0
+            ast.high = h_sum / 20.0
+        elseif ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
+            local rms = 0.0
+            for i = 1, #pcm_buf do
+                local v = (pcm_buf[i] or 0.0) / 32768.0
+                rms = rms + v * v
+            end
+            rms = math_sqrt(rms / math_max(#pcm_buf, 1)) * 2.5
+            ast.sub, ast.kick, ast.mid, ast.high = rms, rms, rms, rms
+            for i = 1, 84 do ast.bins84[i] = rms end
+        else
+            ast.sub, ast.kick, ast.mid, ast.high = 0.0, 0.0, 0.0, 0.0
+            for i = 1, 84 do ast.bins84[i] = 0.0 end
+        end
+    end
+
+    local raw_e = ast.sub
+    if band == 1 then raw_e = ast.kick
+    elseif band == 2 then raw_e = ast.mid
+    elseif band == 3 then raw_e = ast.high
+    elseif band == 4 then
+        local pk = 0.0
+        for i = 1, 84 do pk = math_max(pk, ast.bins84[i] or 0.0) end
+        raw_e = pk
+    end
+    raw_e = math_max(0.0, raw_e - thresh)
+    ast.dyn.w = TWO_PI * math_max(df, 0.2)
+    ast.dyn.zeta = math_max(dz, 0.05)
+    ast.dyn.k3 = (dr * ast.dyn.zeta) / ast.dyn.w
+    ast.smooth_e = math_max(0.0, G.dynamics2_step(ast.dyn, raw_e, dt))
+end
+
+local char_e = ast.smooth_e or 0.0
+if band == 4 then
+    local bin_i = math_max(1, math_min(84, math_floor((idx / math_max(num, 1)) * 83.0) + 1))
+    local b_val = math_max(0.0, (ast.bins84[bin_i] or 0.0) * 5.0 - thresh)
+    char_e = 0.45 * char_e + 0.55 * b_val
+end
+char_e = G.clamp(char_e, 0.0, 2.5)
+
+obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) - char_e * amp
+local sc_b = 1.0 + char_e * (sc_r * 0.01)
+obj.sx = (obj.sx or 1.0) * sc_b
+obj.sy = (obj.sy or 1.0) * sc_b
+
+if fstr > 0.01 and char_e > 0.01 then
+    local fr, fg, fb = G.hex_to_rgb(math_floor(safe_clamp(m5_flash_col, 0, 16777215, 0x38bdf8)))
+    local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+    if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
+        obj.pixelshader("ps_text_beat_flash", "object", "object", {
+            fr, fg, fb, char_e * fstr
+        }, "copy", "clamp")
+    end
+end
+
+@文字組版
+--information:Aul2Box 文字組版 (カラオケ掃引/エンドロール/自動背景枠/波・円・螺旋/字間整列)
+--label:Aul2Box\文字演出
+--require:2003500
+--select@ly_mode:組版種別=0,歌詞掃引=0,縦ロール=1,背景枠=2,蛍光線=3,波配置=4,円形配置=5,3D螺旋=6,扇形配置=7,字間整列=8
+--track@progress:進行度,0,100,100,0.1
+--check@use_time_prog:時間進行,1
+--track@auto_dur:完了時間,0.1,10,1.2,0.05
+--track@char_delay:文字遅延,0,2,0.04,0.005
+--track@radius:半径振幅,0,1500,220,1
+--track@freq:波数巻数,0.1,12,1.5,0.05
+--track@speed:動作速度,-10,10,1.5,0.05
+--track@pitch_y:螺旋高,0,600,120,1
+--check@align_tan:接線追従,1
+--check@billboard:正面追従,0
+--track@track_x:文字間隔,-200,400,14,0.5
+--track@line_y:行間移動,-200,400,0,0.5
+--track@chars_line:行文字数,1,80,16,1
+--track@jitter:位置揺れ,0,100,8,0.5
+--track@pad:枠余白,0,200,16,0.5
+--color@col1:主色,0xfacc15
+--color@col2:副色,0xec4899
+--track@bg_alpha:背景濃さ,0,100,85,1
+--check@rev_dir:反転進行,0
+--track@ta_seed:乱数種,1,9999,100,1
+
+--[[pixelshader@ps_text_layout_fx:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float fxMode;
+    float prog;
+    float dirFlag;
+    float colR;
+    float colG;
+    float colB;
+    float bgR;
+    float bgG;
+    float bgB;
+    float param0;
+};
+
+float san_tl(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_text_layout_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float4 s = src.SampleLevel(smp, uv, 0.0f);
+    float sa = san_tl(s.a, 0.0f, 1.0f);
+    float3 sRgb = (sa > 1e-5f) ? clamp(max(s.rgb / sa, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float p = saturate(prog);
+    float3 cA = float3(san_tl(colR, 0.0f, 10.0f), san_tl(colG, 0.0f, 10.0f), san_tl(colB, 0.0f, 10.0f));
+    float3 cB = float3(san_tl(bgR, 0.0f, 10.0f), san_tl(bgG, 0.0f, 10.0f), san_tl(bgB, 0.0f, 10.0f));
+
+    if (fxMode < 0.5f) {
+        float soft = max(param0, 0.01f);
+        float sw = 1.0f - smoothstep(p - soft, p + soft, uv.x);
+        float3 tinted = lerp(sRgb, lerp(sRgb * cA * 1.25f, cA, 0.65f), sw);
+        float edge = 4.0f * sw * (1.0f - sw);
+        tinted += cB * edge * 0.45f;
+        tinted = float3(san_tl(tinted.x, 0.0f, 65000.0f), san_tl(tinted.y, 0.0f, 65000.0f), san_tl(tinted.z, 0.0f, 65000.0f));
+        return float4(tinted * sa, sa);
+    } else if (fxMode < 1.5f) {
+        float stripY = smoothstep(0.54f, 0.60f, uv.y) * (1.0f - smoothstep(0.88f, 0.94f, uv.y));
+        float stripX = 1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x);
+        float bgA = stripY * stripX * saturate(param0);
+        float outA = saturate(sa + bgA * (1.0f - sa));
+        float3 outPre = sRgb * sa + cA * bgA * (1.0f - sa);
+        outPre = float3(san_tl(outPre.x, 0.0f, 65000.0f), san_tl(outPre.y, 0.0f, 65000.0f), san_tl(outPre.z, 0.0f, 65000.0f));
+        return float4(outPre, outA);
+    } else {
+        float2 px = uv * float2(W, H);
+        float bpx = max(2.0f, min(W, H) * 0.04f);
+        float edgeD = min(min(px.x, W - px.x), min(px.y, H - px.y));
+        float isBorder = 1.0f - smoothstep(bpx - 1.0f, bpx + 1.0f, edgeD);
+        float wipe = (dirFlag > 0.5f) ? 1.0f : (1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x));
+        float boxA = saturate(param0) * wipe;
+        float3 boxCol = lerp(cA, cB, isBorder);
+        float outA = saturate(sa + boxA * (1.0f - sa));
+        float3 outPre = sRgb * sa + boxCol * boxA * (1.0f - sa);
+        outPre = float3(san_tl(outPre.x, 0.0f, 65000.0f), san_tl(outPre.y, 0.0f, 65000.0f), san_tl(outPre.z, 0.0f, 65000.0f));
+        return float4(outPre, outA);
+    }
+}
+]]
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local TWO_PI     = 2.0 * math_pi
+
+local function safe_clamp(x, lo, hi, def)
+    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local totalt = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 1.0), 0.01)
+local sd = math_floor(safe_clamp(ta_seed, 1, 99999, 100))
+
+obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+
+local mode = math_floor(safe_clamp(ly_mode, 0, 8, 0))
+local prog = safe_clamp(progress, 0.0, 100.0, 100.0)
+local adur = safe_clamp(auto_dur, 0.05, 10.0, 1.2)
+local cdel = safe_clamp(char_delay, 0.0, 2.0, 0.04)
+local rad  = safe_clamp(radius, 0.0, 1500.0, 220.0)
+local fq   = safe_clamp(freq, 0.1, 12.0, 1.5)
+local spd  = safe_clamp(speed, -10.0, 10.0, 1.5)
+local py_h = safe_clamp(pitch_y, 0.0, 600.0, 120.0)
+local tx_k = safe_clamp(track_x, -200.0, 400.0, 14.0)
+local ly_k = safe_clamp(line_y, -200.0, 400.0, 0.0)
+local cpl  = math_max(1, math_floor(safe_clamp(chars_line, 1, 80, 16)))
+local jitt = safe_clamp(jitter, 0.0, 100.0, 8.0)
+local epad = safe_clamp(pad, 0.0, 200.0, 16.0)
+local bg_a = safe_clamp(bg_alpha, 0.0, 100.0, 85.0) * 0.01
+local rev  = (rev_dir ~= 0)
+local c1r, c1g, c1b = G.hex_to_rgb(math_floor(safe_clamp(col1, 0, 16777215, 0xfacc15)))
+local c2r, c2g, c2b = G.hex_to_rgb(math_floor(safe_clamp(col2, 0, 16777215, 0xec4899)))
+local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
+local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
+
+local u_local
+if use_time_prog ~= 0 then
+    u_local = G.saturate((t - idx * cdel) / math_max(adur, 0.05))
+else
+    local total_span = 1.0 + math_max(num - 1, 0) * cdel
+    u_local = G.saturate(G.saturate(prog * 0.01) * total_span - idx * cdel)
+end
+local u_global = (use_time_prog ~= 0)
+    and G.saturate(t / math_max(adur + math_max(num - 1, 0) * cdel, 0.05))
+    or G.saturate(prog * 0.01)
+if rev then
+    u_local = 1.0 - u_local
+    u_global = 1.0 - u_global
+end
+
+if mode == 0 then
+    if has_ps then
+        local sw_u = (num > 1) and u_local or u_global
+        obj.pixelshader("ps_text_layout_fx", "object", "object", {
+            ow, oh, 0.0, sw_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.06
+        }, "copy", "clamp")
+    end
+elseif mode == 1 then
+    local su = (use_time_prog ~= 0) and (t / totalt) or (prog * 0.01)
+    if rev then su = 1.0 - su end
+    local span_h = math_max(rad * 4.0, (obj.screen_h or 1080) + oh + 120.0)
+    obj.oy = obj.oy + (0.5 - su) * span_h * math_max(0.1, math.abs(spd))
+elseif mode == 2 then
+    if has_ps then
+        local ep = math_floor(math_max(4, math_min(160, epad)))
+        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        ow, oh = obj.w or ow, obj.h or oh
+        obj.pixelshader("ps_text_layout_fx", "object", "object", {
+            ow, oh, 2.0, G.smootherstep(0.0, 1.0, u_local), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+        }, "copy", "clamp")
+    end
+elseif mode == 3 then
+    if has_ps then
+        local ep = math_floor(math_max(2, math_min(60, epad * 0.6)))
+        obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+        ow, oh = obj.w or ow, obj.h or oh
+        local wu = (num > 1) and u_local or u_global
+        obj.pixelshader("ps_text_layout_fx", "object", "object", {
+            ow, oh, 1.0, wu, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+        }, "copy", "clamp")
+    end
+elseif mode >= 4 and mode <= 7 then
+    local u_norm = (num > 1) and (idx / (num - 1)) or 0.5
+    local phase = t * spd
+    local env = (use_time_prog ~= 0) and 1.0 or G.smootherstep(0.0, 1.0, G.saturate(prog * 0.01))
+    local tx, ty, tz = 0.0, 0.0, 0.0
+    local ry, rz = 0.0, 0.0
+    if mode == 4 then
+        local ang = u_norm * fq * TWO_PI + phase
+        ty = math_sin(ang) * rad * 0.5
+        if align_tan ~= 0 then rz = math_atan2(math_cos(ang) * fq * 0.35, 1.0) * (180.0 / math_pi) end
+    elseif mode == 5 then
+        local ang = (idx / num) * TWO_PI * fq + phase - math_pi * 0.5
+        tx = math_cos(ang) * rad - obj.ox
+        ty = math_sin(ang) * rad - obj.oy
+        if align_tan ~= 0 then rz = (ang + math_pi * 0.5) * (180.0 / math_pi) end
+    elseif mode == 6 then
+        local ang = u_norm * TWO_PI * fq + phase
+        tx = math_cos(ang) * rad - obj.ox
+        ty = (u_norm - 0.5) * py_h * fq - obj.oy
+        tz = math_sin(ang) * rad
+        if align_tan ~= 0 then ry = -(ang * (180.0 / math_pi)) - 90.0 end
+    else
+        local span = math_min(fq * 0.85, 1.9) * math_pi
+        local ang = (u_norm - 0.5) * span + math_sin(phase) * 0.15 - math_pi * 0.5
+        tx = math_cos(ang) * rad - obj.ox
+        ty = (math_sin(ang) + 1.0) * rad - obj.oy
+        if align_tan ~= 0 then rz = (ang + math_pi * 0.5) * (180.0 / math_pi) end
+    end
+    obj.ox = obj.ox + tx * env
+    obj.oy = obj.oy + ty * env
+    obj.oz = obj.oz + tz * env
+    obj.ry = (obj.ry or 0.0) + ry * env
+    obj.rz = (obj.rz or 0.0) + rz * env
+    if billboard ~= 0 then obj.setoption("billboard", 3) end
+else
+    local col_i = idx % cpl
+    local row_i = math_floor(idx / cpl)
+    local total_rows = math_max(1, math_floor((num - 1) / cpl) + 1)
+    local col_center = (math_min(cpl, num) - 1) * 0.5
+    local row_center = (total_rows - 1) * 0.5
+    local e_u = G.smootherstep(0.0, 1.0, u_local)
+    local u0, u1 = G.philox4x32(idx + 1, sd, 61, 83, 23, 41)
+    obj.ox = obj.ox + (col_i - col_center) * tx_k * e_u + (u0 - 0.5) * 2.0 * jitt * e_u
+    obj.oy = obj.oy + (row_i - row_center) * ly_k * e_u + (u1 - 0.5) * 2.0 * jitt * e_u
+end

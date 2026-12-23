@@ -1,0 +1,764 @@
+@3Dモデル
+--information:Aul2Box 3Dモデル (OBJ/PMD読込・Loop細分割・8x8タイルPBRラスタライザ)
+--label:Aul2Box\3D図形
+--require:2003500
+--select@fmt_mode:形式種別=0,OBJ読込=0,PMD読込=1
+--file@model_file:モデル
+--track@model_scale:倍率,0.01,100,1.0,0.01
+--check@auto_norm:正規化,1
+--group:質感設定,true
+--color@mat_albedo:基本色,0xd8e2f0
+--track@mat_metallic:金属度,0,1,0.25,0.01
+--track@mat_rough:粗さ,0.05,1,0.32,0.01
+--track@mat_aniso:異方性,-0.95,0.95,0,0.01
+--track@mat_clearcoat:表面光沢,0,1,0.15,0.01
+--track@mat_irid:虹彩強度,0,1,0,0.01
+--track@mat_film_nm:薄膜厚,50,1500,420,5
+--track@mat_emit:発光量,0,5,0,0.05
+--color@mat_emit_col:発光色,0x38bdf8
+--track@subdiv_lvl:細分割,0,3,0,1
+--check@wireframe:線画表示,0
+--group:描画設定,true
+--track@res_w:出力幅,64,2048,512,8
+--track@res_h:出力高,64,2048,512,8
+--trackgroup@res_w,res_h:出力寸法
+--track@cam_dist:距離,1.2,20,4.2,0.05
+--track@cam_fov:視野角,15,120,42,0.5
+--track@light_az:光方位,-180,180,38,0.5
+--track@light_el:光仰角,-89,89,48,0.5
+--track@light_int:光源強度,0,20,4.5,0.1
+--color@light_col:光源色,0xfff6ea
+--check@cast_shadow:影有効,1
+--track@ibl_int:環境光,0,5,0.85,0.05
+--select@tonemap:色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--track@exposure:露出,-4,4,0,0.05
+--check@bg_trans:背景透過,1
+--track@rot_x:X回転,-3600,3600,15,0.5
+--track@rot_y:Y回転,-3600,3600,0,0.5
+--track@rot_z:Z回転,-3600,3600,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:回転角
+--track@auto_spin:自動回転,-720,720,30,1
+
+--[[pixelshader@m3d_emit_model:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float emitAmt;
+    float emitR;
+    float emitG;
+    float emitB;
+    float keyBg;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float san_m1(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 m3d_emit_model(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = san_m1(c.a, 0.0f, 1.0f);
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(max(c.rgb / a, 0.0f), 0.0f, 65000.0f);
+    float3 outRgb = rgb + float3(emitR, emitG, emitB) * max(emitAmt, 0.0f);
+    outRgb = float3(san_m1(outRgb.x, 0.0f, 65000.0f), san_m1(outRgb.y, 0.0f, 65000.0f), san_m1(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function srgb_to_lin(c) return (c <= 0.04045) and (c / 12.92) or (((c + 0.055) / 1.055) ^ 2.4) end
+local function lin_to_srgb(c)
+    if c <= 0.0 then return 0.0 elseif c >= 1.0 then return 1.0 end
+    return (c <= 0.0031308) and (12.92 * c) or (1.055 * (c ^ (1.0 / 2.4)) - 0.055)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+
+local function make_icosa(rad)
+    local t = (1.0 + math_sqrt(5.0)) * 0.5
+    local raw_v = { -1,t,0, 1,t,0, -1,-t,0, 1,-t,0, 0,-1,t, 0,1,t, 0,-1,-t, 0,1,-t, t,0,-1, t,0,1, -t,0,-1, -t,0,1 }
+    local idx = {
+        0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11, 1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8,
+        3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9, 4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1
+    }
+    local verts = {}
+    for i = 1, #raw_v, 3 do
+        local x, y, z = raw_v[i], raw_v[i+1], raw_v[i+2]
+        local sc = rad / math_sqrt(x*x + y*y + z*z)
+        verts[i], verts[i+1], verts[i+2] = x*sc, y*sc, z*sc
+    end
+    return verts, idx
+end
+
+local function normalize_mesh(verts, vn, scale_v, do_norm)
+    if do_norm then
+        local minx, miny, minz, maxx, maxy, maxz = 1e30, 1e30, 1e30, -1e30, -1e30, -1e30
+        for i = 1, vn, 3 do
+            local x, y, z = verts[i], verts[i+1], verts[i+2]
+            if x < minx then minx = x end; if x > maxx then maxx = x end
+            if y < miny then miny = y end; if y > maxy then maxy = y end
+            if z < minz then minz = z end; if z > maxz then maxz = z end
+        end
+        local cx, cy, cz = 0.5*(minx+maxx), 0.5*(miny+maxy), 0.5*(minz+maxz)
+        local ext = math_max(maxx-minx, math_max(maxy-miny, maxz-minz))
+        local sc = ((ext > 1e-6) and (2.2 / ext) or 1.0) * scale_v
+        for i = 1, vn, 3 do
+            verts[i], verts[i+1], verts[i+2] = (verts[i]-cx)*sc, (verts[i+1]-cy)*sc, (verts[i+2]-cz)*sc
+        end
+    else
+        for i = 1, vn do verts[i] = verts[i] * scale_v end
+    end
+end
+
+local function load_obj_mesh(path, scale_v, do_norm)
+    if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil end
+    local f = io.open(path, "rb")
+    if not f then return nil, nil end
+    local verts, idx, vn, in_c = {}, {}, 0, 0
+    for line in f:lines() do
+        local b1 = line:byte(1)
+        if b1 == 118 and line:byte(2) == 32 then
+            local x, y, z = line:match("^v%s+([%-%d%.eE%+]+)%s+([%-%d%.eE%+]+)%s+([%-%d%.eE%+]+)")
+            if x then verts[vn+1] = tonumber(x) or 0.0; verts[vn+2] = tonumber(y) or 0.0; verts[vn+3] = tonumber(z) or 0.0; vn = vn + 3 end
+        elseif b1 == 102 and line:byte(2) == 32 then
+            local fv, fn, nv = {}, 0, math_floor(vn / 3)
+            for tok in line:sub(3):gmatch("%S+") do
+                local vi = tonumber(tok:match("^([%-]?%d+)"))
+                if vi then
+                    if vi < 0 then vi = nv + 1 + vi end
+                    if vi >= 1 and vi <= nv then fn = fn + 1; fv[fn] = vi - 1 end
+                end
+            end
+            for k = 2, fn - 1 do
+                idx[in_c+1] = fv[1]; idx[in_c+2] = fv[k]; idx[in_c+3] = fv[k+1]; in_c = in_c + 3
+            end
+        end
+    end
+    f:close()
+    if vn < 9 or in_c < 3 then return nil, nil end
+    normalize_mesh(verts, vn, scale_v, do_norm)
+    return verts, idx
+end
+
+local function read_u16le(s, pos)
+    local b1, b2 = string.byte(s, pos, pos + 1)
+    return b2 and (b1 + b2 * 256) or nil
+end
+local function read_u32le(s, pos)
+    local b1, b2, b3, b4 = string.byte(s, pos, pos + 3)
+    return b4 and (b1 + b2 * 256 + b3 * 65536 + b4 * 16777216) or nil
+end
+local function read_f32le(s, pos)
+    local b1, b2, b3, b4 = string.byte(s, pos, pos + 3)
+    if not b4 then return 0.0 end
+    local sign = (b4 >= 128) and -1.0 or 1.0
+    local exp = (b4 % 128) * 2 + math_floor(b3 / 128)
+    local mant = ((b3 % 128) * 65536 + b2 * 256 + b1) / 8388608.0
+    if exp == 255 then return 0.0 end
+    if exp == 0 then return sign * mant * (2.0 ^ -126) end
+    return sign * (1.0 + mant) * (2.0 ^ (exp - 127))
+end
+
+local function load_pmd_mesh(path, scale_v, do_norm)
+    if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil end
+    local f = io.open(path, "rb")
+    if not f then return nil, nil end
+    local raw = f:read(32 * 1024 * 1024)
+    f:close()
+    if not raw or #raw < 287 or raw:sub(1, 3) ~= "Pmd" then return nil, nil end
+    local nv = read_u32le(raw, 284)
+    if not nv or nv < 3 or nv > 200000 or 287 + nv * 38 + 4 > #raw then return nil, nil end
+    local verts, p = {}, 288
+    for i = 1, nv do
+        local b = (i - 1) * 3
+        verts[b+1] = read_f32le(raw, p); verts[b+2] = read_f32le(raw, p+4); verts[b+3] = read_f32le(raw, p+8)
+        p = p + 38
+    end
+    local v_end = 287 + nv * 38
+    local ni = read_u32le(raw, v_end + 1)
+    if not ni or ni < 3 or ni > 600000 or v_end + 4 + ni * 2 > #raw then return nil, nil end
+    local idx, in_c, ip = {}, 0, v_end + 5
+    for _ = 1, ni do
+        local f0 = read_u16le(raw, ip); ip = ip + 2
+        if f0 and f0 < nv then in_c = in_c + 1; idx[in_c] = f0 end
+    end
+    in_c = math_floor(in_c / 3) * 3
+    if in_c < 3 then return nil, nil end
+    while #idx > in_c do idx[#idx] = nil end
+    normalize_mesh(verts, nv * 3, scale_v, do_norm)
+    return verts, idx
+end
+
+local fmt = math_floor(safe_clamp(fmt_mode, 0, 1, 0))
+local msc = safe_clamp(model_scale, 0.01, 100.0, 1.0)
+local verts, idx
+if fmt == 0 then
+    verts, idx = load_obj_mesh(model_file, msc, (auto_norm ~= 0))
+else
+    verts, idx = load_pmd_mesh(model_file, msc, (auto_norm ~= 0))
+end
+if not verts or not idx then verts, idx = make_icosa(1.15) end
+
+local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
+local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
+if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+    local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
+    if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
+        verts, idx = nv_arr, ni_arr
+    end
+end
+
+local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
+for i = 1, #verts, 3 do
+    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
+end
+
+local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local ar, ag, ab = unpack_rgb01(mat_albedo)
+local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
+local er, eg, eb = unpack_rgb01(mat_emit_col)
+local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
+local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
+local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
+local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
+local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
+local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
+
+if wireframe == 0 and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+    local rendered, sc, sc_gc = false, nil, nil
+    local ok_run = pcall(function()
+        sc = sgfx.pbr_scene_create(out_w, out_h)
+        if not sc or sc < 0 then return end
+        if raw_type(sgfx.wrap_handle) == "function" then local ok_w, ud = pcall(sgfx.wrap_handle, sc); if ok_w then sc_gc = ud end end
+        sgfx.pbr_set_camera(sc, 0.0, 0.0, c_dist, 0.0, 0.0, 0.0, c_fov, 0.1, 100.0)
+        sgfx.pbr_add_light(sc, 0, lx, ly, lz, srgb_to_lin(lr_s)*l_int, srgb_to_lin(lg_s)*l_int, srgb_to_lin(lb_s)*l_int, 10.0, (cast_shadow ~= 0))
+        sgfx.pbr_add_light(sc, 0, -lx, -ly*0.4+0.3, -lz, 0.35*ibl_v, 0.45*ibl_v, 0.65*ibl_v, 10.0, false)
+        sgfx.pbr_set_ibl_sh(sc, { 0.22*ibl_v,0.25*ibl_v,0.30*ibl_v, 0.09*ibl_v,0.11*ibl_v,0.15*ibl_v, 0.04*ibl_v,0.04*ibl_v,0.05*ibl_v, 0.03*ibl_v,0.03*ibl_v,0.03*ibl_v, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0 })
+        local mid = sgfx.pbr_add_mesh(sc, verts, idx)
+        sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
+            safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+            safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+            safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+        obj.clearbuffer("object", out_w, out_h)
+        local dst, rw, rh = obj.getpixeldata("object")
+        if dst and rw == out_w and rh == out_h then
+            local tm_sel = math_floor(safe_clamp(tonemap, 0, 3, 0))
+            local tm_mode, punchy = 0, 0.0
+            if tm_sel == 1 then tm_mode, punchy = 0, 1.0 elseif tm_sel == 2 then tm_mode = 1 elseif tm_sel == 3 then tm_mode = 2 end
+            sgfx.pbr_render(sc, dst, rw, rh, tm_mode, safe_clamp(exposure, -4, 4, 0.0), punchy, (bg_trans ~= 0) and 0.0 or 1.0)
+            obj.putpixeldata("object", dst, rw, rh)
+            rendered = true
+        end
+    end)
+    if sc and raw_type(sgfx.destroy) == "function" then pcall(sgfx.destroy, sc) end
+    sc_gc = nil
+    if ok_run and rendered then
+        if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
+            obj.pixelshader("m3d_emit_model", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+        end
+        return
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
+local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
+local function project_pt(x, y, z)
+    local dz = math_max(0.05, c_dist - z)
+    local s = focal / dz
+    return x * s, -y * s, -z * 100.0
+end
+
+if wireframe ~= 0 then
+    local line_w, seen, wverts, wn = math_max(1.0, out_w * 0.0028), {}, {}, 0
+    local wr, wg, wb = math_min(1.0, ar*0.85 + er*emit_v), math_min(1.0, ag*0.85 + eg*emit_v), math_min(1.0, ab*0.85 + eb*emit_v)
+    local function add_edge(i0, i1)
+        if i0 > i1 then i0, i1 = i1, i0 end
+        local key = i0 * 1048576 + i1
+        if seen[key] then return end
+        seen[key] = true
+        local b0, b1 = i0 * 3, i1 * 3
+        local x0, y0, z0 = project_pt(verts[b0+1], verts[b0+2], verts[b0+3])
+        local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
+        local dx, dy = x1 - x0, y1 - y0
+        local l = math_sqrt(dx*dx + dy*dy)
+        if l < 1e-3 then return end
+        local nx, ny = (-dy/l)*line_w, (dx/l)*line_w
+        wn = wn + 1; wverts[wn] = { x0+nx, y0+ny, z0, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1+nx, y1+ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1-nx, y1-ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x0-nx, y0-ny, z0, wr, wg, wb, 1.0 }
+    end
+    for i = 1, #idx, 3 do add_edge(idx[i], idx[i+1]); add_edge(idx[i+1], idx[i+2]); add_edge(idx[i+2], idx[i]) end
+    if wn >= 4 then obj.drawpoly(wverts, 4, 1.0) end
+    return
+end
+
+local tris, tn = {}, 0
+for i = 1, #idx, 3 do
+    local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
+    local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+    local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+    local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+    local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+    local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+    local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+    if nl > 1e-8 then
+        nx, ny, nz = nx/nl, ny/nl, nz/nl
+        local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+        local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
+        local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
+        vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
+        if nx*vx_c + ny*vy_c + nz*vz_c > -0.1 then
+            local ndl = math_max(0.0, nx*lx + ny*ly + nz*lz)
+            local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+            local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+            local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+            local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+            local rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+            local rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+            local rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+            local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+            local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+            local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+            tn = tn + 1; tris[tn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
+        end
+    end
+end
+table.sort(tris, function(a, b) return a[1] < b[1] end)
+local tverts, tvn = {}, 0
+for i = 1, tn do
+    local tr = tris[i]
+    tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
+end
+if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+
+@基本3D立体
+--information:Aul2Box 基本3D立体 (球体/直方体/トーラス/正多面体・PBRラスタライザ)
+--label:Aul2Box\3D図形
+--require:2003500
+--select@prim_kind:形状種別=0,球体=0,直方体=1,トーラス=2,正四面体=3,正六面体=4,正八面体=5,正十二面=6,正二十面=7
+--track@prim_rad:半径,0.1,5.0,1.15,0.05
+--track@prim_segs:経度分割,8,64,32,1
+--track@prim_rings:緯度分割,6,48,20,1
+--group@grp_box:直方設定,true
+--hide@grp_box:prim_kind~=1
+--track@cb_sx:幅X,0.1,5.0,1.5,0.05
+--track@cb_sy:高さY,0.1,5.0,1.5,0.05
+--track@cb_sz:奥行Z,0.1,5.0,1.5,0.05
+--trackgroup@cb_sx,cb_sy,cb_sz:直方寸法
+--group@grp_tor:円環設定,true
+--hide@grp_tor:prim_kind~=2
+--track@tr_minor:断面半径,0.05,2.5,0.36,0.02
+--group:質感設定,true
+--color@mat_albedo:基本色,0xd8e2f0
+--track@mat_metallic:金属度,0,1,0.25,0.01
+--track@mat_rough:粗さ,0.05,1,0.32,0.01
+--track@mat_aniso:異方性,-0.95,0.95,0,0.01
+--track@mat_clearcoat:表面光沢,0,1,0.15,0.01
+--track@mat_irid:虹彩強度,0,1,0,0.01
+--track@mat_film_nm:薄膜厚,50,1500,420,5
+--track@mat_emit:発光量,0,5,0,0.05
+--color@mat_emit_col:発光色,0x38bdf8
+--track@subdiv_lvl:細分割,0,3,0,1
+--check@wireframe:線画表示,0
+--group:描画設定,true
+--track@res_w:出力幅,64,2048,512,8
+--track@res_h:出力高,64,2048,512,8
+--trackgroup@res_w,res_h:出力寸法
+--track@cam_dist:距離,1.2,20,4.2,0.05
+--track@cam_fov:視野角,15,120,42,0.5
+--track@light_az:光方位,-180,180,38,0.5
+--track@light_el:光仰角,-89,89,48,0.5
+--track@light_int:光源強度,0,20,4.5,0.1
+--color@light_col:光源色,0xfff6ea
+--check@cast_shadow:影有効,1
+--track@ibl_int:環境光,0,5,0.85,0.05
+--select@tonemap:色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--track@exposure:露出,-4,4,0,0.05
+--check@bg_trans:背景透過,1
+--track@rot_x:X回転,-3600,3600,15,0.5
+--track@rot_y:Y回転,-3600,3600,0,0.5
+--track@rot_z:Z回転,-3600,3600,0,0.5
+--trackgroup@rot_x,rot_y,rot_z:回転角
+--track@auto_spin:自動回転,-720,720,30,1
+
+--[[pixelshader@m3d_emit_prim:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float emitAmt;
+    float emitR;
+    float emitG;
+    float emitB;
+    float keyBg;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float san_m2(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 m3d_emit_prim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = san_m2(c.a, 0.0f, 1.0f);
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(max(c.rgb / a, 0.0f), 0.0f, 65000.0f);
+    float3 outRgb = rgb + float3(emitR, emitG, emitB) * max(emitAmt, 0.0f);
+    outRgb = float3(san_m2(outRgb.x, 0.0f, 65000.0f), san_m2(outRgb.y, 0.0f, 65000.0f), san_m2(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function srgb_to_lin(c) return (c <= 0.04045) and (c / 12.92) or (((c + 0.055) / 1.055) ^ 2.4) end
+local function lin_to_srgb(c)
+    if c <= 0.0 then return 0.0 elseif c >= 1.0 then return 1.0 end
+    return (c <= 0.0031308) and (12.92 * c) or (1.055 * (c ^ (1.0 / 2.4)) - 0.055)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+
+local function make_box(sx, sy, sz)
+    local hx, hy, hz = sx*0.5, sy*0.5, sz*0.5
+    return { -hx,-hy,hz, hx,-hy,hz, hx,hy,hz, -hx,hy,hz, -hx,-hy,-hz, hx,-hy,-hz, hx,hy,-hz, -hx,hy,-hz },
+           { 0,1,2, 0,2,3, 5,4,7, 5,7,6, 4,0,3, 4,3,7, 1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0 }
+end
+
+local function make_sphere(rad, segs, rings)
+    local verts, idx, vn, in_c = {}, {}, 0, 0
+    for r = 0, rings do
+        local phi = (r / rings) * math_pi
+        local sp, cp = math_sin(phi), math_cos(phi)
+        for s = 0, segs do
+            local th = (s / segs) * TWO_PI
+            verts[vn+1] = rad*sp*math_cos(th); verts[vn+2] = rad*cp; verts[vn+3] = rad*sp*math_sin(th)
+            vn = vn + 3
+        end
+    end
+    local stride = segs + 1
+    for r = 0, rings - 1 do
+        for s = 0, segs - 1 do
+            local a, b = r*stride + s, (r+1)*stride + s
+            idx[in_c+1] = a; idx[in_c+2] = b; idx[in_c+3] = a+1
+            idx[in_c+4] = a+1; idx[in_c+5] = b; idx[in_c+6] = b+1
+            in_c = in_c + 6
+        end
+    end
+    return verts, idx
+end
+
+local function make_torus(R, r, segs, rings)
+    local verts, idx, vn, in_c = {}, {}, 0, 0
+    for i = 0, segs do
+        local u = (i / segs) * TWO_PI
+        local cu, su = math_cos(u), math_sin(u)
+        for j = 0, rings do
+            local v = (j / rings) * TWO_PI
+            local rr = R + r * math_cos(v)
+            verts[vn+1] = rr*cu; verts[vn+2] = r*math_sin(v); verts[vn+3] = rr*su
+            vn = vn + 3
+        end
+    end
+    local stride = rings + 1
+    for i = 0, segs - 1 do
+        for j = 0, rings - 1 do
+            local a, b = i*stride + j, (i+1)*stride + j
+            idx[in_c+1] = a; idx[in_c+2] = b; idx[in_c+3] = a+1
+            idx[in_c+4] = a+1; idx[in_c+5] = b; idx[in_c+6] = b+1
+            in_c = in_c + 6
+        end
+    end
+    return verts, idx
+end
+
+local function make_platonic(kind, rad)
+    local raw_v, idx
+    if kind == 0 then
+        raw_v = { 1,1,1, 1,-1,-1, -1,1,-1, -1,-1,1 }
+        idx = { 0,2,1, 0,1,3, 0,3,2, 1,2,3 }
+    elseif kind == 1 then
+        return make_box(rad*1.1547, rad*1.1547, rad*1.1547)
+    elseif kind == 2 then
+        raw_v = { 1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1 }
+        idx = { 0,2,4, 4,2,1, 1,2,5, 5,2,0, 4,3,0, 1,3,4, 5,3,1, 0,3,5 }
+    elseif kind == 3 then
+        local phi = (1.0 + math_sqrt(5.0)) * 0.5
+        local ip = 1.0 / phi
+        raw_v = { 1,1,1, 1,1,-1, 1,-1,1, 1,-1,-1, -1,1,1, -1,1,-1, -1,-1,1, -1,-1,-1, 0,ip,phi, 0,-ip,phi, 0,ip,-phi, 0,-ip,-phi, ip,phi,0, -ip,phi,0, ip,-phi,0, -ip,-phi,0, phi,0,ip, phi,0,-ip, -phi,0,ip, -phi,0,-ip }
+        local pent = { {0,8,9,2,16},{0,16,17,1,12},{0,12,13,4,8},{1,17,3,11,10},{1,10,5,13,12},{2,9,6,15,14},{2,14,3,17,16},{3,14,15,7,11},{4,13,5,19,18},{4,18,6,9,8},{5,10,11,7,19},{6,18,19,7,15} }
+        idx = {}
+        local ni = 0
+        for f = 1, 12 do
+            local p = pent[f]
+            for k = 2, 4 do idx[ni+1]=p[1]; idx[ni+2]=p[k]; idx[ni+3]=p[k+1]; ni = ni + 3 end
+        end
+    else
+        local t = (1.0 + math_sqrt(5.0)) * 0.5
+        raw_v = { -1,t,0, 1,t,0, -1,-t,0, 1,-t,0, 0,-1,t, 0,1,t, 0,-1,-t, 0,1,-t, t,0,-1, t,0,1, -t,0,-1, -t,0,1 }
+        idx = { 0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11, 1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8, 3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9, 4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1 }
+    end
+    local verts = {}
+    for i = 1, #raw_v, 3 do
+        local x, y, z = raw_v[i], raw_v[i+1], raw_v[i+2]
+        local l = math_sqrt(x*x + y*y + z*z)
+        local sc = (l > 1e-9) and (rad / l) or 1.0
+        verts[i], verts[i+1], verts[i+2] = x*sc, y*sc, z*sc
+    end
+    return verts, idx
+end
+
+local pk = math_floor(safe_clamp(prim_kind, 0, 7, 0))
+local rad = safe_clamp(prim_rad, 0.1, 5.0, 1.15)
+local segs = math_floor(safe_clamp(prim_segs, 8, 64, 32))
+local rings = math_floor(safe_clamp(prim_rings, 6, 48, 20))
+local verts, idx
+if pk == 0 then
+    verts, idx = make_sphere(rad, segs, rings)
+elseif pk == 1 then
+    verts, idx = make_box(safe_clamp(cb_sx, 0.1, 5.0, 1.5), safe_clamp(cb_sy, 0.1, 5.0, 1.5), safe_clamp(cb_sz, 0.1, 5.0, 1.5))
+elseif pk == 2 then
+    verts, idx = make_torus(rad, safe_clamp(tr_minor, 0.05, 2.5, 0.36), segs, rings)
+else
+    verts, idx = make_platonic(pk - 3, rad)
+end
+
+local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
+local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
+if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+    local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
+    if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
+        verts, idx = nv_arr, ni_arr
+    end
+end
+
+local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
+for i = 1, #verts, 3 do
+    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
+end
+
+local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local ar, ag, ab = unpack_rgb01(mat_albedo)
+local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
+local er, eg, eb = unpack_rgb01(mat_emit_col)
+local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
+local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
+local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
+local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
+local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
+local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
+
+if wireframe == 0 and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+    local rendered, sc, sc_gc = false, nil, nil
+    local ok_run = pcall(function()
+        sc = sgfx.pbr_scene_create(out_w, out_h)
+        if not sc or sc < 0 then return end
+        if raw_type(sgfx.wrap_handle) == "function" then local ok_w, ud = pcall(sgfx.wrap_handle, sc); if ok_w then sc_gc = ud end end
+        sgfx.pbr_set_camera(sc, 0.0, 0.0, c_dist, 0.0, 0.0, 0.0, c_fov, 0.1, 100.0)
+        sgfx.pbr_add_light(sc, 0, lx, ly, lz, srgb_to_lin(lr_s)*l_int, srgb_to_lin(lg_s)*l_int, srgb_to_lin(lb_s)*l_int, 10.0, (cast_shadow ~= 0))
+        sgfx.pbr_add_light(sc, 0, -lx, -ly*0.4+0.3, -lz, 0.35*ibl_v, 0.45*ibl_v, 0.65*ibl_v, 10.0, false)
+        sgfx.pbr_set_ibl_sh(sc, { 0.22*ibl_v,0.25*ibl_v,0.30*ibl_v, 0.09*ibl_v,0.11*ibl_v,0.15*ibl_v, 0.04*ibl_v,0.04*ibl_v,0.05*ibl_v, 0.03*ibl_v,0.03*ibl_v,0.03*ibl_v, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0 })
+        local mid = sgfx.pbr_add_mesh(sc, verts, idx)
+        sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
+            safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+            safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+            safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+        obj.clearbuffer("object", out_w, out_h)
+        local dst, rw, rh = obj.getpixeldata("object")
+        if dst and rw == out_w and rh == out_h then
+            local tm_sel = math_floor(safe_clamp(tonemap, 0, 3, 0))
+            local tm_mode, punchy = 0, 0.0
+            if tm_sel == 1 then tm_mode, punchy = 0, 1.0 elseif tm_sel == 2 then tm_mode = 1 elseif tm_sel == 3 then tm_mode = 2 end
+            sgfx.pbr_render(sc, dst, rw, rh, tm_mode, safe_clamp(exposure, -4, 4, 0.0), punchy, (bg_trans ~= 0) and 0.0 or 1.0)
+            obj.putpixeldata("object", dst, rw, rh)
+            rendered = true
+        end
+    end)
+    if sc and raw_type(sgfx.destroy) == "function" then pcall(sgfx.destroy, sc) end
+    sc_gc = nil
+    if ok_run and rendered then
+        if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
+            obj.pixelshader("m3d_emit_prim", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+        end
+        return
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
+local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
+local function project_pt(x, y, z)
+    local dz = math_max(0.05, c_dist - z)
+    local s = focal / dz
+    return x * s, -y * s, -z * 100.0
+end
+
+if wireframe ~= 0 then
+    local line_w, seen, wverts, wn = math_max(1.0, out_w * 0.0028), {}, {}, 0
+    local wr, wg, wb = math_min(1.0, ar*0.85 + er*emit_v), math_min(1.0, ag*0.85 + eg*emit_v), math_min(1.0, ab*0.85 + eb*emit_v)
+    local function add_edge(i0, i1)
+        if i0 > i1 then i0, i1 = i1, i0 end
+        local key = i0 * 1048576 + i1
+        if seen[key] then return end
+        seen[key] = true
+        local b0, b1 = i0 * 3, i1 * 3
+        local x0, y0, z0 = project_pt(verts[b0+1], verts[b0+2], verts[b0+3])
+        local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
+        local dx, dy = x1 - x0, y1 - y0
+        local l = math_sqrt(dx*dx + dy*dy)
+        if l < 1e-3 then return end
+        local nx, ny = (-dy/l)*line_w, (dx/l)*line_w
+        wn = wn + 1; wverts[wn] = { x0+nx, y0+ny, z0, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1+nx, y1+ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1-nx, y1-ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x0-nx, y0-ny, z0, wr, wg, wb, 1.0 }
+    end
+    for i = 1, #idx, 3 do add_edge(idx[i], idx[i+1]); add_edge(idx[i+1], idx[i+2]); add_edge(idx[i+2], idx[i]) end
+    if wn >= 4 then obj.drawpoly(wverts, 4, 1.0) end
+    return
+end
+
+local tris, tn = {}, 0
+for i = 1, #idx, 3 do
+    local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
+    local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+    local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+    local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+    local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+    local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+    local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+    if nl > 1e-8 then
+        nx, ny, nz = nx/nl, ny/nl, nz/nl
+        local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+        local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
+        local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
+        vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
+        if nx*vx_c + ny*vy_c + nz*vz_c > -0.1 then
+            local ndl = math_max(0.0, nx*lx + ny*ly + nz*lz)
+            local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+            local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+            local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+            local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+            local rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+            local rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+            local rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+            local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+            local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+            local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+            tn = tn + 1; tris[tn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
+        end
+    end
+end
+table.sort(tris, function(a, b) return a[1] < b[1] end)
+local tverts, tvn = {}, 0
+for i = 1, tn do
+    local tr = tris[i]
+    tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
+end
+if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end

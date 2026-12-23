@@ -1,0 +1,732 @@
+# Aul2Box v2.0.0 API リファレンス（LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK）
+
+> [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | **日本語** | [한국어](../ko/API_REFERENCE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
+>
+> **Aul2Box v2.0.0（`_Aul2Box_AviUtl2`）** が提供する 4 大開発者インターフェースの完全リファレンスです。すべての関数名・引数・戻り値・シェーダーレイアウト・C ABI シンボルは実ソースおよびバイナリから直接検証済みです。
+> 1. **`Script\aul2box.lua`**（`local B = require("aul2box")`）：18 セクション・232 トップレベルシンボル（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 含む）
+> 2. **`Script\aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **183** 関数
+> 3. **`Script\@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **10 節 / 53 本の HLSL 5.0 シェーダー**および `cbuffer constant0` 逐 float レイアウト
+> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **70** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc\PublicSDK\aul2box_bus.hpp`** C++ 共有 VRAM バス SDK
+
+---
+
+## 目次
+
+- [Section 1 — `local B = require("aul2box")` LuaJIT 2.1 統一コアライブラリ](#section-1--local-b--requireaul2box-luajit-21-統一コアライブラリ)
+  - [1.1 安全なロード定型・バージョン定数・遅延ネイティブ接続](#11-安全なロード定型バージョン定数遅延ネイティブ接続)
+  - [1.2 NaN 安全スカラー数学・補間・32-bit ビット演算](#12-nan-安全スカラー数学補間32-bit-ビット演算)
+  - [1.3 3D ベクトル・四元数・双四元数・自動微分デュアル数](#13-3d-ベクトル四元数双四元数自動微分デュアル数)
+  - [1.4 色彩科学・物理シェーディング・トーンマップ・3D LUT](#14-色彩科学物理シェーディングトーンマップ3d-lut)
+  - [1.5 ハッシュ・カウンタ型 PRNG・低食い違い列・プロシージャルノイズ](#15-ハッシュカウンタ型-prng低食い違い列プロシージャルノイズ)
+  - [1.6 60+ 解析イージング・スプライン・IK・フィルタ](#16-60-解析イージングスプラインikフィルタ)
+  - [1.7 先進幾何・モーション制御・連続体物理（`B.pga` / `B.bishop_frame` / `B.nurbs` / `B.clothoid` / `B.spring` / `B.mpm`）](#17-先進幾何モーション制御連続体物理bpga--bbishop_frame--bnurbs--bclothoid--bspring--bmpm)
+  - [1.8 高水準 GPU シェーダーパイプライン（`@Aul2Box_Shader` ラッパー）](#18-高水準-gpu-シェーダーパイプラインaul2box_shader-ラッパー)
+  - [1.9 ゼロ GC 最適化・メモリプール・プロファイラ（`B.opt`）](#19-ゼロ-gc-最適化メモリプールプロファイラbopt)
+  - [1.10 クロスレイヤー通信バス（`B.bus`）とネイティブ能力検出（`B.caps` / `B.has_plugin`）](#110-クロスレイヤー通信バスbbusとネイティブ能力検出bcaps--bhas_plugin)
+  - [1.11 配色調和（`B.harmony`）・UTF-8 CJK（`B.utf8`）・時間制御（`B.time`）・厳密 2D 多角形（`B.poly`）](#111-配色調和bharmonyutf-8-cjkbutf8時間制御btime厳密-2d-多角形bpoly)
+- [Section 2 — `obj.module("aul2box_core")` 全 183 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-183-c20avx2-ネイティブ関数)
+- [Section 3 — `@Aul2Box_Shader.anm2` 全 53 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-53-hlsl-50-シェーダー仕様)
+- [Section 4 — 9 `.aux2` Lua ブリッジ（全 70 関数）と `aul2box_bus.hpp` C++ SDK](#section-4--9-aux2-lua-ブリッジ全-70-関数と-aul2box_bushpp-c-sdk)
+
+---
+
+## Section 1 — `local B = require("aul2box")` LuaJIT 2.1 統一コアライブラリ
+
+### 1.1 安全なロード定型・バージョン定数・遅延ネイティブ接続
+
+AviUtl2 では第 1 階層サブフォルダ（例：`Script\[MyPack]\`）のスクリプト実行時に `package.path` が現在フォルダ基準になるため、以下のフォールバック付きローダーを推奨します。
+
+```lua
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+local B = load_aul2box()
+```
+
+#### 環境定数と能力フラグ
+
+| シンボル | 型 | 内容 |
+|---|---|---|
+| `B._VERSION` / `B._NAME` / `B._TARGET` | `string` | `"2.0.0-au2"` / `"aul2box"` / `"AviUtl2"` |
+| `B._HAS_JIT` / `_HAS_FFI` / `_HAS_BIT` | `boolean` | LuaJIT 2.1、`ffi`、`bit` の利用可否 |
+| `B._HAS_TABLE_NEW` / `_HAS_TABLE_CLEAR` / `_HAS_STRING_BUFFER` | `boolean` | `table.new`、`table.clear`、`string.buffer` の利用可否 |
+| `B._HAS_JIT_UTIL` / `_HAS_JIT_PROFILE` | `boolean` | `jit.util`、`jit.profile` の利用可否 |
+| `B.raw_type(v)` | `function` | 元の `type` へのキャッシュ参照（JIT インライン最適化向き） |
+
+#### 遅延ネイティブモジュール橋渡し
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.core()` / `B.native()` | `table \| nil` | `obj.module("aul2box_core")` を初回のみ遅延バインドしキャッシュ（`B.native` は別名） |
+| `B.gpu_native()` | `table \| nil` | `obj.module("GfxCore_GPU")` を遅延バインド |
+| `B.audio_native()` | `table \| nil` | `obj.module("AudioKit_Bridge")` を遅延バインド |
+| `B.reset_core_probe()` | `nil` | `aul2box_core` / `GfxCore_GPU` / `AudioKit_Bridge` / `B.caps` の検出キャッシュをリセット |
+| `B.soundregister(path, layer, frame, length)` | `boolean \| nil` | `AudioKit_Bridge.soundregister` 経由でタイムラインへ Undo 対応の音声オブジェクトを安全追加 |
+| `B.has_core()` / `B.has_native()` | `boolean` | `aul2box_core.mod2` の有無 |
+| `B.has_gpu_native()` / `B.has_audio_native()` | `boolean` | `GfxCore.aux2` / `AudioKit.aux2` の有無 |
+| `B.has_shader()` | `boolean` | 宿主の `obj.pixelshader` 対応可否 |
+
+---
+
+### 1.2 NaN 安全スカラー数学・補間・32-bit ビット演算
+
+> **NaN 安全設計**：LuaJIT の `math.min` / `math.max` や通常の `<`/`>` 比較は `NaN` を素通しします。`aul2box.lua` は全面的に IEEE-754 **否定比較**（`not (x >= lo)` 等）を採用し、すべての `NaN` / `±Inf` / `nil` を安全な有限値へ収束させます。
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.min(a, b, ...)` / `B.min_safe(a, b, ...)` | `number` | NaN を無視する最小値（2 引数高速パス＋可変長） |
+| `B.max(a, b, ...)` / `B.max_safe(a, b, ...)` | `number` | NaN を無視する最大値 |
+| `B.clamp(x, lo, hi)` / `B.clamp_safe(x, lo, hi)` | `number` | NaN 安全クランプ `[lo, hi]`（`x` が NaN のとき `lo`、逆転時は自動入替） |
+| `B.saturate(x)` / `B.saturate_safe(x)` | `number` | NaN 安全 `[0.0, 1.0]` クランプ |
+| `B.is_finite(x)` | `boolean` | 数値かつ非 `NaN` / 非 `±Inf` なら `true` |
+| `B.safe_num(x, default)` | `number` | 有限なら `x`、それ以外は `default or 0.0` |
+| `B.fast_div(a, b, default)` | `number` | ゼロ除算および非有限結果を保護した除算 |
+| `B.in_bounds(x, y, w, h)` / `B.in_bounds1(x, y, w, h)` | `boolean` | 0 始まり `0 <= x < w` / 1 始まり `1 <= x <= w` の範囲判定（NaN は `false`） |
+| `B.lerp(a, b, t)` | `number` | 線形補間（`t` が NaN なら `a`） |
+| `B.smoothstep(edge0, edge1, x)` | `number` | 3 次エルミート $3t^2 - 2t^3$（1 引数呼び出し対応） |
+| `B.smootherstep(edge0, edge1, x)` | `number` | Perlin 5 次 $C^2$ 滑らかステップ $6t^5 - 15t^4 + 10t^3$ |
+| `B.cbrt(x)` | `number` | 負数対応の立方根（Oklab 変換に使用） |
+| `B.fma_horner(x, c0, c1, ...)` | `number` | Horner 多項式評価（可変長または係数テーブル） |
+| `B.band` / `B.bor` / `B.bxor` / `B.bnot` | `integer` | 32-bit ビット演算（`bit.*` 優先、非 LuaJIT 時は純 Lua フォールバック） |
+| `B.lshift` / `B.rshift` / `B.arshift` / `B.tobit` / `B.shift(a, n)` | `integer` | 論理左/右シフト、算術右シフト、32-bit 符号付き変換、符号付き双方向シフト |
+
+---
+
+### 1.3 3D ベクトル・四元数・双四元数・自動微分デュアル数
+
+#### アロケーションゼロの多値スカラー演算（ホットループ向け）
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.vec3_add` / `vec3_sub(ax,ay,az, bx,by,bz)` | `x, y, z` | 3D ベクトル加減算 |
+| `B.vec3_scale(ax,ay,az, s)` / `vec3_dot(a..., b...)` | `x, y, z` / `number` | スカラー倍 / 内積 |
+| `B.vec3_cross(ax,ay,az, bx,by,bz)` | `x, y, z` | 外積 |
+| `B.vec3_len_sq` / `vec3_len` / `vec3_normalize(ax,ay,az)` | `number` / `nx,ny,nz` | ノルム二乗 / 長さ / ゼロ安全正規化 |
+| `B.vec3_lerp(a..., b..., t)` / `vec3_reflect(i..., n...)` | `x, y, z` | 線形補間 / 鏡面反射 $I - 2(I\cdot N)N$ |
+| `B.quat_identity()` / `quat_normalize` / `quat_conj` / `quat_mul` | `w, x, y, z` | 単位・正規化・共役・Hamilton 積 |
+| `B.quat_from_euler_zyx(rx, ry, rz)` / `_rad` / `_deg` | `w, x, y, z` | ZYX オイラー角 → 四元数（`_deg` は AviUtl2 `rx/ry/rz` 準拠） |
+| `B.quat_to_euler_zyx(w, x, y, z)` / `_rad` / `_deg` | `rx, ry, rz` | 四元数 → ZYX オイラー角（ジンバルロック保護） |
+| `B.quat_from_axis_angle(ax, ay, az, rad)` / `quat_rotate(w,qx,qy,qz, vx,vy,vz)` | `w,x,y,z` / `rx,ry,rz` | 軸角構築 / ベクトル回転 |
+| `B.quat_slerp(q1..., q2..., t)` / `quat_shortest_arc(a..., b...)` | `w, x, y, z` | 最短経路 SLERP / 2 ベクトル間最短回転弧 |
+| `B.rodrigues_rotate(vx,vy,vz, nx,ny,nz, rad)` | `rx, ry, rz` | Rodrigues 軸角回転 |
+
+#### オブジェクト指向ラッパー：`B.Quat`・`B.DualQuat`・`B.Dual`
+
+- **`B.quat(w, x, y, z)` / `B.Quat`**：`Quat.from_axis_angle`、`Quat.from_euler`、`Quat.slerp`、演算子 `*`、`:norm()`、`:normalize()`、`:conj()`、`:rotate_vec(vx,vy,vz)`、`:log()`、`:exp()`。
+- **`B.dual_quat(qr, qd)` / `B.DualQuat`**：`DualQuat.from_rt(qr, tx, ty, tz)`、`DualQuat.blend(dqs, weights)`、`DualQuat.sclerp(a, b, t)`、`:normalize()`、`:translation()`、`:transform_point(px, py, pz)`。
+- **`B.dual(v, d)` / `B.Dual`**（前進モード自動微分 $v + d\varepsilon$）：`+`, `-`, 単項 `-`, `*`, `/`, `^` 演算子と `Dual.sin` / `cos` / `tan` / `exp` / `log` / `sqrt` / `abs` / `smoothstep`。
+
+---
+
+### 1.4 色彩科学・物理シェーディング・トーンマップ・3D LUT
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.srgb_to_linear(r[, g, b])` / `B.linear_to_srgb(r[, g, b])` | `1 or 3 numbers` | IEC 61966-2-1 sRGB ↔ リニア変換（スカラー・RGB 両対応） |
+| `B.linear_rgb_to_oklab` / `B.oklab_to_linear_rgb` | `L,a,b` / `lr,lg,lb` | リニア Rec.709 ↔ Oklab |
+| `B.rgb_to_oklab` / `B.oklab_to_rgb` | `L,a,b` / `r,g,b` | sRGB `[0,1]` ↔ Oklab |
+| `B.rgb_to_oklch` / `B.oklch_to_rgb` | `L,C,h_rad` / `r,g,b` | sRGB `[0,1]` ↔ Oklch（`h` はラジアン） |
+| `B.oklab_lerp` / `B.lerp_oklab(r1,g1,b1, r2,g2,b2, t)` | `r, g, b` | Oklab 知覚均等色補間 |
+| `B.oklab_delta_e(r1,g1,b1, r2,g2,b2)` | `number` | Oklab 色差 $\Delta E$ |
+| `B.rgb_to_jzazbz(r,g,b[, ref_nits=203])` / `B.jzazbz_to_rgb(...)` | `Jz,az,bz` / `r,g,b` | HDR 知覚均等色空間 JzAzBz |
+| `B.ciede2000(L1,a1,b1, L2,a2,b2)` | `number` | 厳密 CIE $\Delta E_{00}$ 色差 |
+| `B.blackbody_rgb(kelvin)` | `r, g, b` | 黒体放射色温度（1000 K – 40000 K） |
+| `B.ggx_brdf(nx,ny,nz, vx,vy,vz, lx,ly,lz, rough, metallic, f0r,f0g,f0b)` | `r, g, b` | 等方性 GGX Cook-Torrance PBR 評価 |
+| `B.aces_filmic(r, g, b)` | `r, g, b` | Narkowicz ACES Filmic トーンマップ |
+| `B.tonemap_agx(r, g, b[, punchy])` | `r, g, b` | AgX シネマトーンマップ（`punchy=true` で高コントラスト） |
+| `B.tonemap_pbr_neutral(r, g, b)` | `r, g, b` | 公式 **Khronos PBR Neutral (2024-05)** トーンマップ |
+| `B.hex_to_rgb(col)` / `B.rgb_to_hex(r, g, b)` | `r,g,b [0,1]` / `0xRRGGBB` | 24-bit 整数色 ↔ 正規化 `[0,1]` RGB |
+| `B.rgb_from_int(col)` / `B.rgb_to_int(r, g, b)` | `r,g,b [0,255]` / `0xRRGGBB` | 24-bit 整数色 ↔ 8-bit 整数分量 |
+| `B.parse_cube_lut(filepath)` | `lut_tbl \| nil` | Adobe `.cube` 3D LUT パーサ（`{ size = N, data = {...} }`） |
+| `B.make_procedural_lut(size, preset)` | `lut_tbl` | 3D LUT プロシージャル生成（`"teal_orange"`, `"kodak2383"`, `"cyberpunk"` 等） |
+| `B.upload_lut3d_cache(lut, cache_name)` | `ok, N` | `(N*N) × N` 2D ストリップとして `cache:...` へ GPU アップロード |
+| `B.apply_lut3d(target, src, lut_cache, opts)` | `boolean` | `lut3d_tetra@CinematicPost@Aul2Box_Shader` 四面体補間実行 |
+
+---
+
+### 1.5 ハッシュ・カウンタ型 PRNG・低食い違い列・プロシージャルノイズ
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.hash_u32(x)` / `B.hash2(x, y[, seed])` / `B.hash3(x, y, z[, seed])` | `uint32` | ステートレス 32-bit アバランシェハッシュ |
+| `B.rand01(seed, id, frame)` | `[0, 1)` | タイムライン往復で完全に決定論的なステートレス乱数 |
+| `B.philox4x32(c0, c1, c2, c3, k0, k1)` | `r0,r1,r2,r3` | カウンタ型 Philox4×32-10 乱数 |
+| `B.pcg32_new(seed, seq)` / `pcg32_next(st)` / `pcg32_float(st)` | `state` / `u32` / `[0,1)` | PCG32 ストリーム乱数 |
+| `B.ign(x, y[, frame])` / `B.r2_seq(n)` | `[0,1)` / `u, v` | Interleaved Gradient Noise / Roberts 2D 黄金プラスチック低食い違い $R_2$ 列 |
+| `B.simplex2` / `simplex2_grad` / `simplex3` / `simplex3_grad` | `val[, dx,dy[,dz]]` | 2D / 3D Simplex ノイズ＆解析勾配 |
+| `B.simplex2s_2d(x,y[,seed])` / `simplex2s_3d(x,y,z[,seed])` | `val, dx, dy[, dz]` | OpenSimplex2S（`aul2box_core` 検出時は AVX2 委譲） |
+| `B.curl2` / `B.curl3` / `B.curl_2d` / `B.curl_3d` | `vx, vy[, vz]` | 無発散 2D / 3D Curl 乱流場 |
+| `B.fbm2` / `B.fbm3` / `B.ridged2` / `B.ridged3` / `B.domain_warp2` | `number` | fBm・Ridged 多重フラクタル・2 階ドメインワープ |
+| `B.worley2(x, y[, jitter])` | `f1, f2` | 2D Worley セル距離ノイズ |
+
+---
+
+### 1.6 60+ 解析イージング・スプライン・IK・フィルタ
+
+| シグネチャ / テーブル | 戻り値 | 説明 |
+|---|---|---|
+| `B.ease(id, t, b, c, d[, s, a, p, table_mode])` | `number` | 統一イージング入口（`id`: 名前または `1..41`、`table_mode`: `"detarame"` 既定 / `"original"`） |
+| `B.easing` | `table` | 41 種 Penner イージング ＋ 7 種物理バネ（`spring`, `outSpring`, `inSpring`, `inOutSpring`, `critSpring`, `secondOrder`, `poleZero`） |
+| `B.ft_detarame` / `B.ft_original` | `table[1..41]` | コミュニティ標準番号順テーブル 2 種 |
+| `B.centripetal_catmull_rom(t, p0x..p3z[, alpha=0.5])` / `B.catmull_rom_eval(p0..p3, u[, alpha])` | `x, y, z` | 向心 Catmull-Rom 3D スプライン（尖点・自己交差なし） |
+| `B.bezier3_eval` / `B.bezier3_deriv` / `B.bezier3_arc_length` / `B.bezier3_invert_arc_length` | `number` | 3 次ベジェ評価・導関数・5 点 Gauss-Legendre 弧長積分＆等弧長逆算 |
+| `B.arc_length_integrate(speed_fn, u0, u1)` / `B.arc_length_table(curve_fn, segs)` / `B.arc_length_eval(tbl, s_norm)` | `number` / `tbl` / `x,y,z` | 任意曲線の 5 点 GL 弧長テーブル構築＆等弧長サンプリング |
+| `B.one_euro_new(f_min, beta, d_cutoff, x0)` / `B.one_euro_step(st, x, dt)` | `state` / `number` | Casiez 2012 適応ローパス One-Euro フィルタ |
+| `B.fabrik_solve(joints, target[, iters, tol, pole])` | `joints_out` | 3D FABRIK 逆運動学（`aul2box_core.fabrik_solve` 自動委譲） |
+
+---
+
+### 1.7 先進幾何・モーション制御・連続体物理（`B.pga` / `B.bishop_frame` / `B.nurbs` / `B.clothoid` / `B.spring` / `B.mpm`）
+
+#### A. 3D 射影幾何代数 $R_{3,0,1}$ モーター（`B.pga`）
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.pga.new(s, e23, e31, e12, e01, e02, e03, e0123)` / `B.pga.identity()` | `Motor` | 8 成分剛体モーター構築（`m1 * m2` 演算子対応） |
+| `B.pga.from_trs(tx,ty,tz, a,b,c[, d])` / `B.pga.from_axis_angle_trans(ax,ay,az, rad, tx,ty,tz)` | `Motor` | 平行移動＋回転（7 引数クォータニオン / 6 引数オイラー角度 / 3 引数並進のみ） |
+| `B.pga.mul(m1, m2)` / `rev(m)` / `dual(m)` / `norm(m)` / `normalize(m)` | `Motor` | 幾何積・逆転・双対・Study 厳密正規化 |
+| `B.pga.to_quat_trans(m)` / `to_mat4(m)` / `to_array(m)` / `from_array(a)` | 各種 | 四元数＆並進・16 要素行優先行列・8 要素配列への相互変換 |
+| `B.pga.transform_point(m, px,py,pz)` / `transform_dir(m, vx,vy,vz)` | `x, y, z` | 18-FLOP サンドイッチ積点変換 / 方向ベクトル回転 |
+| `B.pga.exp(w1,w2,w3, v1,v2,v3)` / `log(m)` / `sclerp(m0, m1, t)` / `karcher_mean(motors, weights)` | `Motor` / `bivec` | 特異点ゼロ解析 exp/log・双不変螺旋補間 ScLERP・$SE(3)$ リーマン平均 |
+
+#### B. Bishop RMF・有理 NURBS・Clothoid・AE 物理バネ・汎用幾何
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.rmf_double_reflection(...)` / `B.bishop_frame(pts[, closed, init_up])` / `B.rmf_frames(pts[, init_up])` | `frames[1..N]` | Wang (2008) 双反射 $O(h^4)$ 無捻りフレーム（閉曲線ホロノミー補償付、各要素 `{t, r, s}`） |
+| `B.nurbs.new(pts, weights, knots, degree)` / `:eval(u)` / `:deriv1(u)` / `:deriv2(u)` / `:build_arclen(segs)` / `lut:arc_to_u(s)` | `NurbsCurve` 等 | 有理 B スプラインと 5 点 GL 等弧長反演（精度 $10^{-8} L$） |
+| `B.clothoid.fresnel_cs(x)` / `fit_g1(x0,y0,th0, x1,y1,th1)` / `eval(seg, s)` | `C,S` / `seg` / `x,y,th,k` | Bertolazzi-Frego $G^1$ オイラー螺旋 |
+| `B.spring.step(y,v,target,dt,freq,zeta,r[,tv])` / `B.spring.unit_step(u,freq,zeta,r[,smooth_end])` | `y,v` / `number` | 任意 $dt>0$ で無条件安定な 2×2 行列指数 2 次バネ |
+| `B.dynamics2_new` / `B.dynamics2_step`（別名 `B.spring.pole_zero_step`） / `B.spring_eval` | `state` / `y,v` | ストリーム 2 次力学フィルタ / 角周波数バネ |
+| `B.cubic_bezier_solve_x` / `B.spring.bezier_eval_vel`（別名 `B.cubic_bezier`） / `B.cubic_bezier_ease` / `B.spring.ae_influence_to_bezier(in_inf,in_spd,out_inf,out_spd,dur,dv)` | `u` / `y,dy` / `x1..y2` | Newton-Raphson ベジェ速度評価＆AE キーフレーム影響度変換 |
+| `B.taubin_smooth` / `B.conformal.mobius_from_3pts` / `B.sdf.smin_cubic` / `B.sdf.bezier` / `B.fibonacci_sphere` | 各種 | 無収縮平滑・メビウス 3 点決定・滑らか SDF・黄金角球面 |
+| `B.solve_homography_dlt` / `B.homography_apply` / `B.SpatialHashGrid.new` / `B.morton3d` / `B.clip_polygon_halfplane` / `B.polygon_moments` / `B.earcut` | 各種 | DLT 透視変換・空間ハッシュ・30-bit Morton・多角形慣性モーメント・Earcut 三角分割 |
+| `B.is_prime` / `B.prime_nth` / `B.prime_count` / `B.primes_upto` | 各種 | 決定論 Miller-Rabin 素数判定＆Wheel-30 篩 |
+
+#### C. 2D MLS-MPM 4 材質連続体（`B.mpm`）と PDE・トポロジーラッパー
+
+| シグネチャ / 定数 | 戻り値 | 説明 |
+|---|---|---|
+| `B.mpm.MAT_LIQUID` / `MAT_JELLY` / `MAT_SNOW` / `MAT_SAND` | `0 / 1 / 2 / 3` | 液体 / ゼリー / 雪 / 砂 の 4 材質定数 |
+| `B.mpm.available()` / `create(grid_res, max_p)` / `clear(h)` / `destroy(h)` / `info(h)` | 各種 | ライフサイクル管理（`grid_res ∈ [16,256]`、`max_p ∈ [64,200000]`） |
+| `B.mpm.add_rect(h, x0,y0,x1,y1, mat, r,g,b, vx,vy, spacing)` / `add_image(h, data, w,h, mat, stride, vx,vy)` | `int` | 矩形または RGBA 画像から粒子生成（0..255 色を直接渡す場合は `B.core().mpm_add_rect` を使用） |
+| `B.mpm.step(h, target_frame, substeps, gx,gy, young, nu, theta_c, theta_s, fric_deg)` / `render(h, dst, w,h, radius)` | `boolean` | 決定論スナップショット付きステップ＆RGBA ソフトラスタライズ |
+| `B.geodesic_heat` / `B.helmholtz_decompose` / `B.poisson_blend` / `B.winding_2d` / `B.orient2d` / `B.incircle` / `B.persistence_filter` | 各種 | Crane 熱測地距離・Helmholtz 分解・DCT-II Screened Poisson・Jacobson 巻数・Shewchuk 厳密述語・0 次持続ホモロジー |
+
+---
+
+### 1.8 高水準 GPU シェーダーパイプライン（`@Aul2Box_Shader` ラッパー）
+
+- **`B.gpu_dispatch(op, params)`** → `ok, backend`（`"native_gpu"` / `"hlsl"` / `"unsupported_op"`）：`GfxCore.aux2` 導入済みかつ `target == "object" and src == "object"` なら `GfxCore::Dispatch` でゼロコピー実行し、未導入時は `@Aul2Box_Shader.anm2` へ自動フォールバック（対応 `op`：`"jfa_sdf"`, `"radiance_cascades"`, `"kawase_bloom"`, `"kuwahara"`, `"fluid_step"`, `"agx_tonemap"`, `"lut3d"`）。
+- **35 個の高水準ワンコール GPU パイプライン**：
+  - **SDF・GI**：`B.jfa_sdf`, `B.radiance_cascades_2d`, `B.sdf_bevel_neon`, `B.saber_plasma_sdf`, `B.shadow_area_cone`
+  - **後期・光学**：`B.dual_kawase_bloom`, `B.jimenez_bloom`, `B.cas_sharpen`, `B.film_halation`, `B.bokeh_catseye`, `B.sapphire_glint`, `B.inertial_shake_blur`, `B.ntsc_vhs_yiq`, `B.anisotropic_kuwahara`, `B.spectral_dispersion`, `B.agx_tonemap`, `B.dither_stbn`, `B.dither_bluenoise`, `B.laplacian_blend`
+  - **2.5D 照明・3D SDF**：`B.auto_normal`, `B.relight_25d`, `B.god_rays`, `B.caustics`, `B.ssr_2d`, `B.gtao_25d`, `B.raymarch_3d`
+  - **ノイズ・変形・流体**：`B.noise_gen`, `B.curl_turbulence_warp`, `B.mls_deform`, `B.conformal_lens`, `B.conformal_mobius_droste`, `B.conformal_poincare_tile`, `B.pom_displace`, `B.page_curl`, `B.flow_advect`, `B.fluid_gpu_step`, `B.gray_scott_step`
+
+---
+
+### 1.9 ゼロ GC 最適化・メモリプール・プロファイラ（`B.opt`）
+
+| 機能グループ | 主な関数・クラス | 説明 |
+|---|---|---|
+| **ランタイム・JIT・VRAM** | `B.opt.native()` / `has_native()` / `reset_native_probe()` / `is_saving()` / `cache_gen()` / `vram_info()` / `jit_tune(profile)` / `info()` | `PerfOpt.aux2` 連携、書き出し判定、キャッシュ世代番号、DXGI VRAM 状態、JIT プロファイル（`"balanced"` / `"throughput"` / `"loop_heavy"` / `"default"`） |
+| **ゼロ GC コンテナ＆プール** | `B.opt.table_new` / `table_clear` / `strbuf_new` / `math_fast`（`lut1d` 付） / `FrameArena.new` / `Pool.{f32,f64,i32,u32,table,clear_all}` / `SoAVec3.new` / `poly_batch(max_quads)` | 毎フレーム GC 割り当てゼロの FFI 配列プール・構造体配列・バッチ `drawpoly` 提出器（`:begin` / `:quad` / `:sprite` / `:sort_back_to_front` / `:flush`） |
+| **キャッシュ・PingPong・高速路** | `B.opt.memo_hash(...)` / `memo`（別名 `lru`） / `memo_stats` / `memo_invalidate` / `frame_cache.{get,set,get_or_compute,clear}` / `shader_pack.{cb,pack4,pack8,pack12,pack16}` / `PingPong(a,b)` / `gpu_fast(op, params)` | FNV-1a ゼロ文字列ハッシュ、LRU、単一フレームキャッシュ、定数バッファ再利用、多パス PingPong、`PerfOpt::Dispatch` 経由高速フィルタ（`"blur"`, `"glow"`, `"outline"`, `"resize"`, `"anime4k"`, `"chromakey"`, `"noise"`, `"stats"`） |
+| **計測・Trace/読戻し監査** | `B.opt.now_us()` / `set_clock` / `profile_begin` / `profile_end` / `profile` / `profile_report` / `profile_reset` / `trace_audit.{start,stop,report}` / `readback_audit_{start,stop,report,reset}` | QPC マイクロ秒計測（`PerfOpt` ドックへ自動送信）、LuaJIT Trace Abort/NYI 捕捉、`getpixeldata`/`putpixeldata` 読戻しストール統計 |
+
+---
+
+### 1.10 クロスレイヤー通信バス（`B.bus`）とネイティブ能力検出（`B.caps` / `B.has_plugin`）
+
+#### A. クロスレイヤー通信バス（`B.bus` — 内部ストレージ `_G._AUL2_BUS`）
+
+スロット上限を厳格管理し、別レイヤーや縦積みエフェクト間での状態漏れ・メモリ膨張を防止します（通常バス上限 **64** スロット、輝度マスク上限 **16** スロット、パーティクルパイプ上限 **256** エントリ＋旧フレーム自動回収）。
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.bus.raw()` | `table` | 基盤 `_G._AUL2_BUS` テーブルを取得（未初期化なら自動生成） |
+| `B.bus.set_color(ch, data)` / `B.bus.get_color(ch)` | `data \| nil` | 色取得・パレット共有バス（`ch`: 文字列または `1..64`、`data == nil` で削除） |
+| `B.bus.set_target(slot, x, y, z, frame)` / `B.bus.get_target(slot)` | `entry \| nil` | カメラ自動追従・移動軌跡ターゲット座標バス（`x` にテーブル直接渡し、または全 `nil` で削除。通常は `{x, y, z, frame}` をインプレース更新しゼロ GC） |
+| `B.bus.set_audio(ch, data)` / `B.bus.get_audio(ch)` | `data \| nil` | `@音声バス` が公開する MIR 6 指標等を共有 |
+| `B.bus.set_buffer(slot, meta)` / `B.bus.get_buffer(slot)` | `meta \| nil` | `@共有バッファ` 用のレイヤー間バッファメタデータ共有 |
+| `B.bus.luma_cache_name(slot)` | `string` | `slot` を `1..16` にクランプし、ゼロコピー GPU キャッシュ名 **`"cache:aul2_luma_<slot>"`** を返す |
+| `B.bus.set_luma(slot, meta)` / `B.bus.get_luma(slot)` | `meta \| nil` | `cache:aul2_luma_1..16` に対応する幅・高さ・フレーム・抽出元メタデータを記録・参照 |
+| `B.bus.set_bone(slot, data)` / `B.bus.get_bone(slot)` | `data \| nil` | `@ボーンIK` 用の 2D/3D ボーンチェーン共有バス |
+| `B.bus.set_group(slot, data)` / `B.bus.get_group(slot)` | `data \| nil` | `@疑似グループ` 用の親変換バス |
+| `B.bus.particle_pipe(obj_id, frame, reset)` | `pipe_state` | `@Aul2Box_Particle.anm2` の積載パイプライン状態 `{ id, frame, particles, count }` を取得・再利用（`reset=true` または非ゼロ数値で `table.clear` 初期化、256 エントリ超過時は旧フレームを自動パージ） |
+
+#### B. ネイティブプラグイン能力プローブ（`B.caps` / `B.has_plugin`）
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.caps([refresh=false])` | `table` | 全 10 ネイティブモジュールの導入状況をキャッシュ付きテーブル `{ core, gfx, perfopt, audio, mesh3d, smartfx, particlefx, compkit, colorio, textvec }`（各 `boolean`）で返す。`refresh=true` で再スキャン |
+| `B.has_plugin(name)` | `boolean` | 短縮キー（例：`"compkit"`, `"audio"`, `"core"`）または実 `obj.module` 名（例：`"CompKit"`, `"AudioKit_Bridge"`, `"GfxCore_GPU"`, `"aul2box_core"`、さらに任意サードパーティモジュール名）の存在を即座に判定 |
+
+---
+
+### 1.11 配色調和（`B.harmony`）・UTF-8 CJK（`B.utf8`）・時間制御（`B.time`）・厳密 2D 多角形（`B.poly`）
+
+#### A. Oklch 知覚配色調和 ＆ WCAG 2.1 コントラスト（`B.harmony`）
+
+入力色 `hex` は `0xRRGGBB` 数値・`"#RRGGBB"` 文字列・`{r,g,b}` のいずれも受付可能。色相回転後は sRGB ガモット境界を 12 回二分探索して彩度を安全にクランプした `0xRRGGBB` を返します。
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.harmony.complement(hex)` | `hex` | Oklch 補色（`+180°`） |
+| `B.harmony.triad(hex)` | `c0, c1, c2` | トライアド 3 色配色（`0°`, `+120°`, `+240°`） |
+| `B.harmony.analogous(hex[, deg=30])` | `c_neg, c0, c_pos` | 類似色 3 色配色（`-deg`, `0°`, `+deg`） |
+| `B.harmony.split_complement(hex[, deg=30])` | `c0, c1, c2` | スプリット補色（`0°`, `180-deg`, `180+deg`） |
+| `B.harmony.tetrad(hex)` | `c0, c1, c2, c3` | テトラード 4 色配色（`0°`, `90°`, `180°`, `270°`） |
+| `B.harmony.relative_luminance(hex)` | `number [0,1]` | WCAG 2.1 リニア相対輝度 $0.2126R + 0.7152G + 0.0722B$ |
+| `B.harmony.contrast_ratio(c1, c2)` | `number [1,21]` | WCAG 2.1 コントラスト比 $(L_1+0.05)/(L_2+0.05)$ |
+| `B.harmony.best_text_color(bg_hex[, light=0xffffff, dark=0x000000])` | `best_hex, ratio` | 背景色に対して高い視認性を持つ文字色とコントラスト比を自動選択 |
+
+#### B. LuaJIT 2.1 UTF-8 安全 CJK 文字列ツールキット（`B.utf8`）
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.utf8.codepoint(s[, byte_pos=1])` | `cp \| nil, next_pos` | バイト位置（負数可）から 1 文字分の Unicode コードポイントと次バイト位置をデコード（過長符号化・サロゲートを拒否し不正バイトは `0xFFFD`） |
+| `B.utf8.len(s)` | `integer` | UTF-8 文字数（バイト数ではなくコードポイント数） |
+| `B.utf8.char(...)` | `string` | 1 個以上の Unicode コードポイントから UTF-8 文字列を生成（不正値は空文字で安全無視） |
+| `B.utf8.chars(s)` | `string[]` | 1 文字ずつの UTF-8 文字列配列に分割（`table.new` で事前確保） |
+| `B.utf8.sub(s, i[, j=-1])` | `string` | 文字単位のスライス（負インデックス対応、マルチバイト文字を絶対に切断しない） |
+| `B.utf8.is_cjk(cp_or_str)` | `boolean` | 漢字（CJK 統合漢字・拡張 A・SIP/TIP）・ひらがな・カタカナ・CJK 記号・全角記号の判定 |
+
+#### C. タイムライン＆スタッガー補助（`B.time`）
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.time.progress(frame, total[, in_f=0, out_f=total])` | `number [0,1]` | イン／アウト点付き正規化進行度（`out_f < 0` は末尾からの相対フレーム `total + out_f`） |
+| `B.time.stagger(t, idx, num[, overlap=0.5])` | `number [0,1]` | 0 始まりインデックス `idx`（`0..num-1`）用の重ね率 `overlap` 付きスタッガー進行度 |
+| `B.time.loop(t[, period=1.0])` | `number [0, period)` | 周期ループ折り返し |
+| `B.time.pingpong(t[, period=1.0])` | `number [0, period]` | 往復ピンポン折り返し |
+| `B.time.posterize(t[, steps=1.0])` | `number` | 時間ステップ量子化 `floor(t * steps) / steps` |
+
+#### D. 厳密 2D 多角形幾何（`B.poly`）
+
+頂点列は `{{x,y}, ...}`・`{{x=..., y=...}, ...}`・フラット `{x1,y1, ...}` の 3 形式すべてに対応し、Shewchuk 厳密述語 `B.orient2d` を基盤として数値誤差による退化を防止します。
+
+| シグネチャ | 戻り値 | 説明 |
+|---|---|---|
+| `B.poly.area(pts)` | `number` | 符号付き面積（反時計回り `> 0`、マルチポリゴン配列の合算にも対応） |
+| `B.poly.is_ccw(pts)` | `boolean` | 反時計回りなら `true` |
+| `B.poly.clip_convex(subject, clip)` | `ring` | 凸多角形 `clip` による厳密 Sutherland-Hodgman クリッピング |
+| `B.poly.boolean_op(polyA, polyB, op)` | `ring[]` | 任意単純凹多角形同士の厳密ブール演算（`op`: `"union"`, `"intersect"`/`"intersection"`, `"diff"`/`"difference"`/`"subtract"`）。辺分割＋巻数分類＋最小時計回り選択により複数リングを面積降順で返却 |
+| `B.poly.offset(pts, dist[, miter_limit=2.0])` | `ring` | 外側拡大（`dist > 0`）／内側収縮（`dist < 0`）多角形オフセット（`miter_limit` 超過角は厳密ベベル処理、反転潰れ時は空表 `{}`） |
+
+---
+
+## Section 2 — `obj.module("aul2box_core")` 全 183 C++20/AVX2 ネイティブ関数
+
+`Script\aul2box_core.mod2` は Lua DLL シンボルへのリンクが一切ない公式 `module2.h` x64 モジュール（`RequiredVersion() == 2003500`、LuaJIT 2.1 / Lua 5.1 両対応）です。`local core = obj.module("aul2box_core")` または `B.core()` で取得します。
+
+### ハンドル管理とピクセル規約
+- すべての生成系 API は **53-bit ソルト付き世代管理 `double` ハンドル** を返します（偽造・解放済みハンドル渡しでは安全に `set_error` となりクラッシュしません）。
+- 明示解放：`core.destroy(h)`（または `phys2d_destroy` / `vmd_free`）。GC 自動解放：`local guard = core.wrap_handle(h)`。
+- ピクセルデータ：`obj.getpixeldata("object", "rgba")` が返す `PIXEL_RGBA` ユーザデータ（`w * h * 4` バイト）を受け取ります。
+
+### 2.1 診断・SIMD 制御・ハンドル管理（9 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 1 | `info` | `()` | `table { version, host_ver, avx2_hw, fma3_hw, avx512_hw, avx2_active, threads, ram_used, ram_budget, live_handles }` |
+| 2 | `stats` | `()` | `info()` と同等のリアルタイムメモリ・ハンドル統計 |
+| 3 | `set_force_sse2` | `(force=false)` | `bool avx2_active`；SSE2 強制フォールバック切替 |
+| 4 | `set_ram_budget` | `(mb=512)` | `bool`；RAM 予算上限設定（`64..2048 MB`） |
+| 5 | `purge_cache` | `(kind=0)` | `double freed_bytes`；指定種別（`0`=全種別）キャッシュ解放 |
+| 6 | `destroy` | `(h)` | `bool`；任意型の世代ハンドルを安全解放 |
+| 7 | `is_valid` | `(h)` | `bool`；ハンドル有効性確認 |
+| 8 | `handle_count` | `()` | `int`；現在の生存ハンドル総数 |
+| 9 | `wrap_handle` | `(h)` | `__gc` 付きプロキシ（GC 時に自動 `destroy`） |
+
+### 2.2 3D PBR タイルラスタライザ・幾何・BVH（19 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 10 | `pbr_scene_create` | `(w=512, h=512, bg_r=0.02, bg_g=0.025, bg_b=0.035, bg_a=0.0)` | `handle`；8×8 タイル Z バッファ PBR シーン（`1..4096`） |
+| 11 | `pbr_set_camera` | `(h, px,py,pz, tx,ty,tz, fov_deg=45, z_near=0.1, z_far=100)` | `bool`；透視カメラ設定 |
+| 12 | `pbr_add_light` | `(h, kind=0, x,y,z, r,g,b, radius=10, cast_shadow=true, dx,dy,dz, inner_deg=25, outer_deg=45)` | `int light_idx`；光源追加（最大 16：`0`=平行 / `1`=点 / `2`=スポット） |
+| 13 | `pbr_set_ibl_sh` | `(h, coeffs27)` | `bool`；L2 球面調和 IBL 設定（27 要素） |
+| 14 | `pbr_bake_sh_from_env` | `(env_rgba, w, h)` | `double[27]`；正距円筒環境マップから L2 SH ベイク |
+| 15 | `pbr_add_primitive` | `(h, kind="sphere", p0=1.0, p1=0.35, segs=24, rings=16, tx=0, ty=0, tz=0)` | `int mesh_idx`；基本立体追加（`"sphere"`, `"cube"`, `"torus"`, `"plane"` 等） |
+| 16 | `pbr_add_mesh` | `(h, verts_xyz, indices)` | `int mesh_idx`；頂点＆三角インデックス配列追加 |
+| 17 | `pbr_load_obj` | `(h, path_or_text, is_text=false)` | `int mesh_idx`；Wavefront `.obj` 読込 |
+| 18 | `pbr_set_material` | `(h, mesh_idx, r,g,b, metallic=0, rough=0.4, aniso=0, clearcoat=0, sheen=0, irid=0, film_nm=400, bump=0)` | `bool`；異方性 GGX / クリアコート / ベルベット / 薄膜干渉材質 |
+| 19 | `pbr_skin_dq` | `(verts_xyz, bone_idx, bone_wts, bone_dqs)` | `double[]`；双四元数スキニング（DQS） |
+| 20 | `pbr_render` | `(h, dst_rgba, w, h_px, tonemap=0, exposure=0, punchy=0[, bg_alpha_ovr])` | `bool`；RGBA 描画（`tonemap`: `0`=AgX / `1`=PBR Neutral / `2`=ACES / `3`=sRGB） |
+| 21 | `geom_earcut` | `(pts_xy)` | `int[]`；Mapbox Earcut 2D 三角分割 |
+| 22 | `geom_extrude_bevel` | `(poly_xy, depth=0.5, bevel=0.05)` | `double[] verts, int[] indices`；2D 輪郭面取り 3D 押出 |
+| 23 | `geom_subdivide_loop` | `(verts_xyz, indices, levels=1)` | `double[] verts, int[] indices`；Loop 細分割（`1..4`） |
+| 24 | `geom_marching_squares` | `(field, w, h, iso=0.5)` | `double[] segs`；2D 等値線線分抽出 |
+| 25 | `geom_poisson_disk` | `(w=100, h=100, r=10, seed=42, max_pts=20000)` | `double[] pts_xy`；Bridson 泊松ディスク分布 |
+| 26 | `geom_fibonacci_sphere` | `(n=128)` | `double[] pts_xyz`；単位球面 Fibonacci 点群（最大 200,000） |
+| 27 | `bvh_build` | `(verts_xyz, indices)` | `handle`；SAH BVH 構築 |
+| 28 | `bvh_raycast` | `(h, ox,oy,oz, dx,dy,dz, tmax=1e6)` | `hit, t, tri_idx, u, v, nx, ny, nz`；BVH レイ交差 |
+
+### 2.3 AVX2 粒子・2D MacCormack 流体・統一 XPBD 物理（28 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 29 | `particle_create` | `(capacity=100000, seed=1337)` | `handle`；決定論 AVX2 SoA 粒子システム |
+| 30 | `particle_emit` | `(h, count=1000, shape="sphere", cx,cy,cz, radius=50, speed=20, life=5)` | `int emitted`；粒子発生 |
+| 31 | `particle_add_field` | `(h, kind="curl", p0=0.02, p1=50, p2=1, p3=100, p4=5)` | `int field_count`；力場追加（`"curl"`, `"gravity"`, `"vortex"`, `"lorenz"`, `"aizawa"`, `"thomas"`, `"halvorsen"` 等） |
+| 32 | `particle_clear_fields` | `(h)` | `bool`；力場全消去 |
+| 33 | `particle_set_sdf_collider` | `(h, edt_handle, restitution=0.5, friction=0.2)` | `bool`；`edt_exact` 距離場を衝突体設定 |
+| 34 | `particle_step_frame` | `(h, target_frame, fps=60, substeps=1)` | `int cur_frame`；決定論ステップ（周期スナップショット対応） |
+| 35 | `particle_boids_step` | `(h, r_sep=15, r_nbr=35, dt=1/60)` | `bool`；空間ハッシュ Boids 群衆 1 ステップ |
+| 36 | `particle_sph_step` | `(h, h_rad=16, rho0=1, stiff=50, dt=1/60)` | `bool`；SPH 流体 1 ステップ |
+| 37 | `particle_sort_depth` | `(h, cam_x,cam_y,cam_z, fwd_x,fwd_y,fwd_z, back_to_front=true)` | `int alive`；カメラ深度ソート |
+| 38 | `particle_build_ribbons` | `(h, max_ribbons=32, width=4.0)` | `double[] verts`；軌跡履歴から Bishop 3D リボン生成 |
+| 39 | `particle_get_stats` | `(h)` | `table`；生存数・容量・現在フレーム等の 7 項目 |
+| 40 | `particle_state_hash` | `(h)` | `string`；64-bit 決定論状態ハッシュ |
+| 41 | `particle_render_rgba` | `(h, dst_rgba, w, h_px, cam_xyz, tgt_xyz, fov=45, size_scale=1, blend=0, col_a=-1, col_b=-1)` | `bool`；RGBA ソフト描画（`blend`: `0`=加算 / `1`=通常） |
+| 42 | `fluid_create` | `(gw=128, gh=128, visc=0.0002, vort=12, dissip=0.998)` | `handle`；2D MacCormack ナビエ・ストークス流体（`16..1024`） |
+| 43 | `fluid_inject` | `(h, x, y, vx, vy, dr, dg, db, radius=8)` | `bool`；速度＆HDR 染料注入 |
+| 44 | `fluid_set_obstacle` | `(h, cx, cy, r=10)` | `bool`；円形障害物設定 |
+| 45 | `fluid_step_frame` | `(h, target_frame, fps=60)` | `int cur_frame`；決定論ステップ |
+| 46 | `fluid_export_rgba` | `(h, dst_rgba, w, h_px, mode=0)` | `bool`；画像出力（`0`=染料 / `1`=速度 / `2`=渦度） |
+| 47 | `fluid_get_stats` | `(h)` | `table stats, string hash` |
+| 48 | `xpbd_create` | `(gx=0, gy=980, gz=0, floor_y=500, has_floor=true)` | `handle`；統一 XPBD 物理ワールド |
+| 49 | `xpbd_add_rigid` | `(h, px,py,pz, vx,vy,vz, mass=1, radius=10, restitution=0.4)` | `int rigid_id`；球形剛体追加 |
+| 50 | `xpbd_add_cloth` | `(h, nx=10, ny=10, width=200, height=200, compliance=1e-6, bend_comp=1e-3)` | `int base_idx, int vert_count`；矩形布メッシュ追加 |
+| 51 | `xpbd_add_softbody` | `(h, verts_xyz, tets_idx, compliance=1e-4)` | `int base_idx`；四面体ソフトボディ追加 |
+| 52 | `xpbd_fracture_voronoi` | `(h, width=400, height=400, num_sites=24, imp_x=0, imp_y=0, force=300, seed=101)` | `int spawned`；Voronoi 破砕片生成 |
+| 53 | `xpbd_step_frame` | `(h, target_frame, fps=60, substeps=6)` | `int cur_frame`；決定論ステップ（`substeps ∈ [1,16]`） |
+| 54 | `xpbd_get_rigid` | `(h, rigid_id)` | `double[10]`；剛体位置・四元数・速度 |
+| 55 | `xpbd_get_cloth_verts` | `(h)` | `double[]`；全布/軟体 3D 頂点 |
+| 56 | `xpbd_state_hash` | `(h)` | `string`；状態ハッシュ |
+
+### 2.4 色彩科学・トーンマップ・3D LUT・Wasserstein 色彩転写（20 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 57 | `srgb_to_linear` | `(r, g, b)` | `lr, lg, lb` |
+| 58 | `linear_to_srgb` | `(lr, lg, lb)` | `r, g, b` |
+| 59 | `rgb_to_oklab` | `(r, g, b)` | `L, a, b` |
+| 60 | `oklab_to_rgb` | `(L, a, b)` | `r, g, b` |
+| 61 | `rgb_to_oklch` | `(r, g, b)` | `L, C, h` |
+| 62 | `oklch_to_rgb` | `(L, C, h)` | `r, g, b` |
+| 63 | `rgb_to_jzazbz` | `(lr, lg, lb, ref_nits=203)` | `Jz, az, bz` |
+| 64 | `jzazbz_to_rgb` | `(Jz, az, bz, ref_nits=203)` | `lr, lg, lb` |
+| 65 | `ciede2000` | `(L1,a1,b1, L2,a2,b2)` | `double deltaE` |
+| 66 | `tonemap_agx` | `(r, g, b, exposure=0, punchy=false)` | `r, g, b` |
+| 67 | `tonemap_pbr_neutral` | `(r, g, b)` | `r, g, b` |
+| 68 | `tonemap_aces` | `(r, g, b)` | `r, g, b` |
+| 69 | `tonemap_rgba_batch` | `(rgba, w, h, exposure=0, punchy=0)` | `bool`；AVX2 インプレース AgX トーンマップ |
+| 70 | `lut3d_load_cube` | `(path_or_text, is_text=false)` | `handle`；`.cube` 3D LUT（`size ∈ [2,65]`） |
+| 71 | `lut3d_create_identity` | `(size=33)` | `handle`；恒等 3D LUT |
+| 72 | `lut3d_eval` | `(h, r, g, b)` | `or, og, ob`；単点四面体補間 |
+| 73 | `lut3d_apply_rgba` | `(h, rgba, w, h_px, strength=1.0)` | `bool`；AVX2 四面体 3D LUT 適用 |
+| 74 | `lut3d_export_strip` | `(h, dst_rgba, w, h_px)` | `bool`；`(N*N) × N` 2D ストリップ書き出し |
+| 75 | `lut3d_fill_strip` | `(dst_rgba, pw, ph, N, table_rgb)` | `bool`；`N^3*3` 配列からストリップ生成 |
+| 76 | `color_transfer_wasserstein` | `(src_rgba, sw, sh, ref_rgba, rw, rh, iters=20)` | `handle`；Sliced Wasserstein 最適輸送 3D LUT 生成 |
+
+### 2.5 DIS 光流・変形・EWA リサンプル・厳密 EDT・ディザ（13 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 77 | `flow_dis_compute` | `(prev_rgba, curr_rgba, w, h, levels=4)` | `handle`；多階層 DIS 2D 光流 |
+| 78 | `flow_sample` | `(h, x, y)` | `vx, vy`；双線形光流サンプル |
+| 79 | `flow_stats` | `(h)` | `mean_u, mean_v` |
+| 80 | `flow_warp_rgba` | `(h, src_rgba, dst_rgba, w, h_px, scale=1.0)` | `bool`；光流ワープ |
+| 81 | `mls_deform_points` | `(pts_xy, p_src_xy, q_dst_xy, mode=0, alpha=1.0)` | `double[]`；Schaefer MLS（`0`=剛体 / `1`=相似 / `2`=アフィン） |
+| 82 | `mls_warp_rgba` | `(src_rgba, dst_rgba, w, h, p_xy, q_xy, mode=0, alpha=1.0)` | `bool`；MLS 画像ワープ |
+| 83 | `arap_create` | `(verts_xy, tris_idx, pin_indices)` | `handle`；2D ARAP Cholesky 事前分解 |
+| 84 | `arap_solve` | `(h, target_xy, iters=6)` | `double[] verts_xy`（`iters ∈ [1,20]`） |
+| 85 | `ewa_warp_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, H9)` | `bool`；ホモグラフィ EWA 抗エリアシング変換 |
+| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh)` | `bool`；分離 Lanczos-3 拡大縮小 |
+| 87 | `edt_exact` | `(src_rgba, w, h, alpha_thresh=128)` | `handle`；Felzenszwalb-Huttenlocher $O(N)$ 厳密 EDT |
+| 88 | `sdf_sample` | `(h, x, y)` | `dist, nx, ny`；符号付き距離＆外向き単位法線 |
+| 89 | `dither_ostromoukhov` | `(rgba, w, h, levels=2)` | `bool`；Ostromoukhov 誤差拡散（`levels ∈ [2,64]`） |
+
+### 2.6 ノイズ・乱流・Biot-Savart 渦糸・PRNG（19 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 90–92 | `simplex2s_2d` / `simplex2s_3d` / `simplex2s_4d` | `(x,y[,z[,w]], seed=0)` | 値＋解析勾配 |
+| 93–94 | `simplex2s_2d_batch` / `simplex2s_3d_batch` | `(xs, ys[, zs], seed=0)` | AVX2 一括評価（最大 200,000 点） |
+| 95–97 | `curl_noise_2d` / `curl_noise_3d` / `curl_noise_3d_batch` | 2D: `(x,y,seed=0[,edt_h,d0=20])`; 3D: `(x,y,z,seed=0,freq=1)` | 無発散 Curl 乱流（2D は Bridson SDF 境界迂回対応、3D バッチは AVX2） |
+| 98–99 | `perlin_worley` / `worley_smin` | `(x, y[, k=0.1], seed=0)` | Nubis 雲ノイズ / 滑らか Worley（`smin_f1, edge_d, cell_id`） |
+| 100–101 | `gabor_noise` / `phasor_noise` | `(x, y, freq=2, ang=0, bw=1, seed=0)` | 異方性帯域 Gabor / Phasor 縞ノイズ |
+| 102–103 | `turb_swiss` / `turb_jordan` | `(x, y, oct=5, lac=2, gain=0.5, p, seed=0)` | Swiss 侵食 / Jordan 折畳乱流（`val, dx, dy`） |
+| 104 | `vortex_biot_savart` | `(x, y, z, filaments_arr)` | `vx, vy, vz`；3D 渦糸誘導速度 |
+| 105–108 | `prng_philox` / `prng_pcg32` / `ign` / `r2_seq` | 各種 | Philox4×32-10 / PCG32 / IGN / Roberts $R_2$ |
+
+### 2.7 曲線・フレーム・フィルタ・IK・最適輸送・空間曲線・線形代数（24 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 109 | `cubic_bezier` | `(t, x1=0.25, y1=0.1, x2=0.25, y2=1.0)` | `y, dy_dt` |
+| 110–111 | `spline_create` / `spline_eval_arclen` | `(pts_xyz, kind=0, T=0, C=0, B=0)` / `(h, s_norm)` | 等弧長 3D スプライン（Catmull-Rom / TCB） |
+| 112 | `rmf_bishop_frames` | `(pts_xyz, up_x=0, up_y=1, up_z=0)` | `double[]`（各点 9 要素 `{T,R,S}`） |
+| 113–116 | `dynamics2_create` / `dynamics2_step` / `one_euro_create` / `one_euro_step` | 各生成・ステップ引数 | 2 次力学フィルタ / One-Euro 適応フィルタ |
+| 117 | `fabrik_solve` | `(joints_xyz, tx,ty,tz, iters=12, tol=1e-5)` | `double[]`；3D FABRIK IK |
+| 118–119 | `ot_sinkhorn` / `morph_hilbert_match` | `(pts_a, pts_b[, eps, iters])` | 2D Sinkhorn 最適輸送（最大 256 点）/ 3D Hilbert 大規模点群対応 |
+| 120–121 | `morton3d_encode` / `hilbert3d_encode` | `(x, y, z)` | 30-bit 空間充填曲線コード（各軸 `0..1023`） |
+| 122–125 | `quat_slerp` / `quat_squad` / `dual_quat_sclerp` / `dual_num_eval` | 四元数は `(x,y,z,w)` 順 | SLERP・SQUAD・双四元数 ScLERP・デュアル数微分 |
+| 126–129 | `svd3x3` / `eigen_sym3x3` / `homography_dlt` / `kabsch_align` | 行列/点群配列 | 3×3 SVD・対称固有値・DLT ホモグラフィ・Kabsch/Umeyama 位置合わせ |
+| 130–132 | `kalman_create` / `kalman_update` / `savgol_filter` | `(q, r)` / `(h, meas, dt)` / `(arr, win=7, deg=2, deriv=0)` | 1D カルマンフィルタ / Savitzky-Golay 平滑・微分 |
+
+### 2.8 音声 FFT・MIR（4 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 133 | `audio_fft` | `(pcm_arr, win_kind=0)` | `double[] mag, double[] phase`（`0`=Hann / `1`=Hamming / `2`=Blackman） |
+| 134 | `audio_mir_create` | `(sample_rate=48000)` | `handle`；MIR 解析コンテキスト |
+| 135 | `audio_cqt` | `(h, pcm_arr[, sr])` | `double[84] cqt_bins, double[12] chroma` |
+| 136 | `audio_analyze` | `(h, pcm_arr[, sr, dt=1/60])` | `table`（3 帯域・スペクトルフラックス・オンセット・RMS・重心等 9 キー） |
+
+### 2.9 フォント輪郭・MSDF・グラフ配置（5 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 137 | `font_outline` | `(font="Arial", codepoint=65, em=100, tol=0.35)` | `double[] pts, int[] tris, int contours` |
+| 138 | `font_msdf_generate` | `(font="Arial", codepoint=65, dst_rgba, w=64, h=64, px_range=4)` | `bool`（最大 512×512） |
+| 139–141 | `layout_circle_pack` / `layout_lloyd_voronoi` / `layout_graph_fr` | 幅・高さ・点列・反復数 | 円充填 / Lloyd Voronoi 緩和 / Fruchterman-Reingold 力指向配置 |
+
+### 2.10 字形・2D 剛体・モルフォロジー・VMD・システム WIC/IO（24 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 142–143 | `glyph_extract` / `earcut_triangulate` | `(text_or_cp, font, em, bold, italic, flatness)` / `(pts_xy[, holes])` | 字形輪郭＋三角化 / 穴開き Earcut |
+| 144–149 | `phys2d_create` / `phys2d_add_body` / `phys2d_add_plane` / `phys2d_step` / `phys2d_get_bodies` / `phys2d_destroy` | 2D 剛体生成・境界・ステップ・取得・解放 | 最大 1024 剛体・64 半空間境界の決定論 2D 剛体エンジン |
+| 150–154 | `pixel_sort` / `resize_into` / `morph_2d` / `puppet_deform` / `extrude_3d` | RGBA 画像処理群 | 8 鍵高速ピクセル整列・5 補間リサイズ・7 種モルフォロジー・MLS パペット・3D 立体押出 |
+| 155–157 | `vmd_load` / `vmd_get_camera` / `vmd_free` | `(path_utf8)` / `(h, frame=0, scale=30)` / `(h)` | MMD `.vmd` カメラ読込＆補間（UNC 拒否・境界検査済） |
+| 158–163 | `dir_list` / `save_png` / `load_image_wic` / `prime_sieve` / `clipboard_get` / `clipboard_set` | ローカル I/O・素数・クリップボード | UNC 拒否付きディレクトリ列挙・WIC PNG 保存/画像読込・最大 500 万素数篩・UTF-8 クリップボード |
+| 164–165 | `ccl_label` / `kmeans_oklab` | `(rgba, w, h, ...)` | 4/8 近傍連結成分ラベリング / Oklab K-Means++ パレット抽出 |
+
+### 2.11 2D MLS-MPM・3D PGA・Shewchuk 述語・巻数・PDE（18 関数）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 166–172 | `mpm_create` / `mpm_clear` / `mpm_add_rect` / `mpm_add_image` / `mpm_step` / `mpm_render` / `mpm_info` | 2D MLS-MPM 全操作 | 8×8 Morton 疎ブロック AVX2 4 材質連続体（周期スナップショット付） |
+| 173–175 | `svd2x2` / `pga_sclerp` / `pga_batch_transform` | 2×2 無分岐符号付き SVD / PGA ScLERP / AVX2 一括点群変換（最大 100 万点） | 高精度線形代数＆剛体変換 |
+| 176–179 | `orient2d` / `incircle` / `winding_2d` / `winding_3d` | 幾何座標＆メッシュ | Shewchuk 適応 FMA 厳密述語 / Jacobson 2D 巻数 / Van Oosterom-Strackee 3D 立体角巻数 |
+| 180–183 | `persistence_filter_2d` / `geodesic_heat_2d` / `helmholtz_decompose_2d` / `poisson_blend_2d` | 2D 画像/場処理 | 0 次持続ホモロジー・Crane 熱測地距離・Helmholtz 分解・厳密 2D DCT-II Screened Poisson |
+
+---
+
+## Section 3 — `@Aul2Box_Shader.anm2` 全 53 HLSL 5.0 シェーダー仕様
+
+`Script\@Aul2Box_Shader.anm2` は **10 個の `--hidemenu` セクション・53 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
+
+**クロススクリプト呼び出し構文**：
+```lua
+obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend, sampler)
+-- constants[k + 1] (Lua 1-based) -> cbuffer constant0 内の [k] (0-based float)
+```
+
+### 3.1 `@SDF_JFA`（3 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 (`[0..N-1]`) |
+|---:|---|---|---|
+| 1 | `jfa_seed@SDF_JFA@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] alphaThresh`, `[3] pad0` |
+| 2 | `jfa_step@SDF_JFA@Aul2Box_Shader` | `t0`: `prevJfa` / なし | `[0] width`, `[1] height`, `[2] stepPx`, `[3] pad0` |
+| 3 | `jfa_sdf@SDF_JFA@Aul2Box_Shader` | `t0`: `jfaTex`, `t1`: `origTex` / なし | `[0] width`, `[1] height`, `[2] mode`, `[3] outlineW`, `[4] glowRadius`, `[5] glowIntensity`, `[6] bevelRadius`, `[7] contourFreq`, `[8] outR`, `[9] outG`, `[10] outB`, `[11] glowR`, `[12] glowG`, `[13] glowB`, `[14] outerOnly`, `[15] pad0` |
+
+### 3.2 `@RadianceCascades`（3 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 4 | `rc_prepare@RadianceCascades@Aul2Box_Shader` | `t0`: `src` / なし | `[0] emissiveThresh`, `[1] emissiveBoost`, `[2] occluderThresh`, `[3] saturation`, `[4] tintR`, `[5] tintG`, `[6] tintB`, `[7] srgbInput` |
+| 5 | `rc_cascade@RadianceCascades@Aul2Box_Shader` | `t0`: `sceneRad`, `t1`: `sceneSDF`, `t2`: `upperCasc` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] cascadeIdx`, `[3] numCascades`, `[4] baseSpacing`, `[5] baseInterval`, `[6] maxSteps`, `[7] useSDF`, `[8] skyR`, `[9] skyG`, `[10] skyB`, `[11] rayBias` |
+| 6 | `rc_resolve@RadianceCascades@Aul2Box_Shader` | `t0`: `cascade0`, `t1`: `origSrc` / なし | `[0] width`, `[1] height`, `[2] baseSpacing`, `[3] giStrength`, `[4] exposure`, `[5] compositeMode`, `[6] useAgX`, `[7] srgbOutput`, `[8] ambientR`, `[9] ambientG`, `[10] ambientB`, `[11] pad0` |
+
+### 3.3 `@LightingPBR`（6 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 7 | `relight_pbr@LightingPBR@Aul2Box_Shader` | `t0`: `albedoTex`, `t1`: `normalTex` / なし | `[0] width`, `[1] height`, `[2] lightX`, `[3] lightY`, `[4] lightZ`, `[5] lightR`, `[6] lightG`, `[7] lightB`, `[8] lightIntensity`, `[9] lightType`, `[10] metallic`, `[11] roughness`, `[12] anisotropy`, `[13] anisoAngle`, `[14] clearcoat`, `[15] clearcoatRough`, `[16] sheen`, `[17] sheenRough`, `[18] iridWeight`, `[19] iridThicknessNm`, `[20] iridIOR`, `[21] envStrength`, `[22] skyR`, `[23] skyG`, `[24] skyB`, `[25] groundR`, `[26] groundG`, `[27] groundB`, `[28] rimStrength`, `[29] exposure`, `[30] useAgX`, `[31] srgbIO` |
+| 8 | `auto_normal@LightingPBR@Aul2Box_Shader` | `t0`: `src`, `t1`: `sdfTex` / なし | `[0] width`, `[1] height`, `[2] strength`, `[3] bevelWidth`, `[4] bevelHeight`, `[5] useSDF`, `[6] heightMode`, `[7] radiusPx` |
+| 9 | `god_rays@LightingPBR@Aul2Box_Shader` | `t0`: `src` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] lightU`, `[3] lightV`, `[4] density`, `[5] weight`, `[6] decay`, `[7] exposure`, `[8] numSamples`, `[9] hgG`, `[10] tintR`, `[11] tintG`, `[12] tintB`, `[13] thresh`, `[14] blendMode`, `[15] frameSeed` |
+| 10 | `caustics@LightingPBR@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] time`, `[3] scale`, `[4] depth`, `[5] intensity`, `[6] dispersion`, `[7] speed`, `[8] octaves`, `[9] blendMode`, `[10] colR`, `[11] colG`, `[12] colB`, `[13] pad0` |
+| 11 | `ssr_2d@LightingPBR@Aul2Box_Shader` | `t0`: `colorTex`, `t1`: `normalTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] maxDistPx`, `[3] steps`, `[4] thickness`, `[5] roughness`, `[6] fresnelF0`, `[7] strength`, `[8] heightScale`, `[9] planeMode`, `[10] planeY`, `[11] pad0` |
+| 12 | `gtao_25d@LightingPBR@Aul2Box_Shader` | `t0`: `colorTex`, `t1`: `normalTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] radiusPx`, `[3] slices`, `[4] stepsPerSlice`, `[5] heightScale`, `[6] power`, `[7] multiBounce`, `[8] outputMode`, `[9] frameSeed`, `[10] pad0`, `[11] pad1` |
+
+### 3.4 `@NoiseTurbulence`（5 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 13 | `curl_warp@NoiseTurbulence@Aul2Box_Shader` | `t0`: `src`, `t1`: `sdfTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] scale`, `[3] time`, `[4] seed`, `[5] strengthPx`, `[6] octaves`, `[7] warpLevels`, `[8] useSDF`, `[9] sdfRampPx`, `[10] advectSteps`, `[11] outputMode` |
+| 14 | `perlin_worley@NoiseTurbulence@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] scale`, `[3] time`, `[4] seed`, `[5] mode`, `[6] octaves`, `[7] jitter`, `[8] smoothK`, `[9] edgeWidth`, `[10] blendAmt`, `[11] pad0`, `[12..14] col1RGB`, `[15..17] col2RGB` |
+| 15 | `gabor_phasor@NoiseTurbulence@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] scale`, `[3] freq`, `[4] angleRad`, `[5] bandwidth`, `[6] time`, `[7] seed`, `[8] mode`, `[9] profile`, `[10] contrast`, `[11] blendAmt`, `[12..14] col1RGB`, `[15..17] col2RGB`, `[18] pad0`, `[19] pad1` |
+| 16 | `simplex2s_fbm@NoiseTurbulence@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] scale`, `[3] time`, `[4] seed`, `[5] octaves`, `[6] lacunarity`, `[7] gain`, `[8] warpStrength`, `[9] mode`, `[10] blendAmt`, `[11] contrast`, `[12..14] col1RGB`, `[15..17] col2RGB`, `[18] pad0`, `[19] pad1` |
+| 17 | `dither_bluenoise@NoiseTurbulence@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] bits`, `[3] mode`, `[4] strength`, `[5] frameIdx`, `[6] monochrome`, `[7] pad0` |
+
+### 3.5 `@DeformWarp`（5 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 18 | `mls_rigid@DeformWarp@Aul2Box_Shader` | `t0`: `src` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] numPins`, `[3] mode`, `[4] alphaPow`, `[5] filterMode`, `[6] pad0`, `[7] pad1`, `[8..23] p0x,p0y..p7x,p7y`, `[24..39] q0x,q0y..q7x,q7y` |
+| 19 | `conformal_lens@DeformWarp@Aul2Box_Shader` | `t0`: `src` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] mode`, `[3..8] p0..p5`, `[9] centerU`, `[10] centerV`, `[11] zoom`, `[12] filterMode`, `[13..15] pad0..pad2` |
+| 20 | `pom_displace@DeformWarp@Aul2Box_Shader` | `t0`: `albedoTex`, `t1`: `heightTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] viewX`, `[3] viewY`, `[4] heightScale`, `[5] steps`, `[6] shadowEnable`, `[7..9] lightXYZ`, `[10] shadowStrength`, `[11] useLumaHeight` |
+| 21 | `page_curl@DeformWarp@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9..11] pad0..pad2` |
+| 22 | `flow_advect@DeformWarp@Aul2Box_Shader` | `t0`: `src`, `t1`: `flowTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] mode`, `[3] strength`, `[4] steps`, `[5] centerU`, `[6] centerV`, `[7] brushRadius`, `[8] brushAngle`, `[9] shutterBlur`, `[10] useFlowTex`, `[11] frameSeed` |
+
+### 3.6 `@CinematicPost`（7 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 23 | `kawase_down@CinematicPost@Aul2Box_Shader` | `t0`: `src` / `s0`: `smp` | `[0] invW`, `[1] invH`, `[2] offset`, `[3] isPrefilter`, `[4] threshold`, `[5] softKnee`, `[6] clampMax`, `[7] pad0` |
+| 24 | `kuwahara_aniso@CinematicPost@Aul2Box_Shader` | `t0`: `src`, `t1`: `tensorTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] radius`, `[3] sharpness`, `[4] alphaEcc`, `[5] qPower`, `[6] pad0`, `[7] pad1` |
+| 25 | `tonemap_color@CinematicPost@Aul2Box_Shader` | `t0`: `src` / なし | `[0] mode`, `[1] exposureEV`, `[2] punchySat`, `[3] outLinear`, `[4] srgbInput`, `[5] okLightness`, `[6] okChroma`, `[7] okHueRad`, `[8] tempShift`, `[9] tintShift`, `[10] contrast`, `[11] vignette` |
+| 26 | `kawase_up@CinematicPost@Aul2Box_Shader` | `t0`: `lowMip`, `t1`: `highTex` / `s0`: `smp` | `[0] invW`, `[1] invH`, `[2] offset`, `[3] weight`, `[4] isFinalComposite`, `[5] origGain`, `[6..8] tintRGB`, `[9..11] pad0..pad2` |
+| 27 | `kuwahara_tensor@CinematicPost@Aul2Box_Shader` | `t0`: `src` / なし | `[0] width`, `[1] height`, `[2] sigmaRho`, `[3] pad0` |
+| 28 | `spectral_ca@CinematicPost@Aul2Box_Shader` | `t0`: `src` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] strength`, `[3] centerU`, `[4] centerV`, `[5] radialPow`, `[6] tangential`, `[7] falloff` |
+| 29 | `lut3d_tetra@CinematicPost@Aul2Box_Shader` | `t0`: `src`, `t1`: `lutTex` / なし | `[0] lutSize`, `[1] strength`, `[2] layoutMode`, `[3] pad0` |
+
+### 3.7 `@FluidReaction`（6 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 30 | `fluid_advect@FluidReaction@Aul2Box_Shader` | `t0`: `velTex`, `t1`: `qtyTex`, `t2`: `obsTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] dt`, `[3] dissipation`, `[4] useMacCormack`, `[5] useObstacle`, `[6] splatU`, `[7] splatV`, `[8] splatRadius`, `[9..12] splatVal0..3`, `[13] splatActive`, `[14] isVelocity`, `[15] pad0` |
+| 31 | `gray_scott@FluidReaction@Aul2Box_Shader` | `t0`: `stateTex`, `t1`: `maskTex` / なし | `[0] width`, `[1] height`, `[2] dt`, `[3] feed`, `[4] kill`, `[5] diffU`, `[6] diffV`, `[7] seedU`, `[8] seedV`, `[9] seedRadius`, `[10] seedActive`, `[11] useMask`, `[12] vizMode`, `[13..15] col1RGB`, `[16..18] col2RGB`, `[19] pad0` |
+| 32 | `fluid_vorticity@FluidReaction@Aul2Box_Shader` | `t0`: `velTex` / なし | `[0] width`, `[1] height`, `[2] dt`, `[3] curlStrength` |
+| 33 | `fluid_divergence@FluidReaction@Aul2Box_Shader` | `t0`: `velTex`, `t1`: `obsTex` / なし | `[0] width`, `[1] height`, `[2] useObstacle`, `[3] pad0` |
+| 34 | `fluid_jacobi@FluidReaction@Aul2Box_Shader` | `t0`: `presTex`, `t1`: `divTex`, `t2`: `obsTex` / なし | `[0] width`, `[1] height`, `[2] omega`, `[3] useObstacle` |
+| 35 | `fluid_project@FluidReaction@Aul2Box_Shader` | `t0`: `velTex`, `t1`: `presTex`, `t2`: `obsTex` / なし | `[0] width`, `[1] height`, `[2] useObstacle`, `[3] pad0` |
+
+### 3.8 `@SDF_Raymarch3D`（1 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 36 | `raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader` | なし / なし | `[0] width`, `[1] height`, `[2] time`, `[3] scenePreset`, `[4..6] camPosXYZ`, `[7..9] camTgtXYZ`, `[10] fovDeg`, `[11] blendK`, `[12] twistAmt`, `[13] repeatSpan`, `[14] metallic`, `[15] roughness`, `[16] iridWeight`, `[17] iridThickNm`, `[18] glassIOR`, `[19] glowStrength`, `[20] lightAzim`, `[21] lightElev`, `[22] exposure`, `[23] useAgX`, `[24] bgTransparent`, `[25..27] baseRGB`, `[28..30] accentRGB`, `[31] pad0` |
+
+### 3.9 `@FrontierGeom`（4 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 37 | `sdf_analytic_shapes@FrontierGeom@Aul2Box_Shader` | なし / なし | `[0] w`, `[1] h`, `[2] time`, `[3] shapeType`, `[4..7] p0..p3`, `[8] smoothK`, `[9] bevelW`, `[10] neonW`, `[11] mode`, `[12..14] col1RGB`, `[15..17] col2RGB`, `[18] pad0`, `[19] pad1` |
+| 38 | `sdf_bevel_neon@FrontierGeom@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `sdfTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] bevelW`, `[3] bevelSlope`, `[4] profile`, `[5] neonW`, `[6] neonOff`, `[7] neonInt`, `[8] lAzim`, `[9] lElev`, `[10..12] cRGB`, `[13..15] lRGB`, `[16] specPow`, `[17..19] pad0..pad2` |
+| 39 | `conformal_mobius_droste@FrontierGeom@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] mode`, `[3] r1`, `[4] r2`, `[5] branches`, `[6] twists`, `[7] zoom`, `[8] rotRad`, `[9] shiftX`, `[10] shiftY`, `[11] time` |
+| 40 | `conformal_poincare_tile@FrontierGeom@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] pN`, `[3] qN`, `[4] zoom`, `[5] rotRad`, `[6] panX`, `[7] panY`, `[8] edgeW`, `[9] parityTint`, `[10] pad0`, `[11] pad1` |
+
+### 3.10 `@FrontierVFX`（13 本）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 41 | `bloom_karis_down@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] texelX`, `[1] texelY`, `[2] useKaris`, `[3] thresh`, `[4] softKnee`, `[5] clampMax`, `[6] pad0`, `[7] pad1` |
+| 42 | `bloom_tent_up@FrontierVFX@Aul2Box_Shader` | `t0`: `lowMip`, `t1`: `highTex` / `s0`: `smp` | `[0] texelX`, `[1] texelY`, `[2] weight`, `[3] isFinal`, `[4] origGain`, `[5..7] tintRGB` |
+| 43 | `cas_sharpen@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / なし | `[0] w`, `[1] h`, `[2] sharpness`, `[3] hdrMode` |
+| 44 | `film_halation@FrontierVFX@Aul2Box_Shader` | `t0`: `origTex`, `t1`: `mip1Tex`, `t2`: `mip2Tex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] intensity`, `[3] tailMix`, `[4..6] wRGB`, `[7] srgbIO` |
+| 45 | `bokeh_catseye@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius`, `[3] catseye`, `[4] barrelRatio`, `[5] hiBoost`, `[6] locaShift`, `[7] frameIdx` |
+| 46 | `dither_stbn@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / なし | `[0] w`, `[1] h`, `[2] bits`, `[3] strength`, `[4] frameIdx`, `[5] mode`, `[6] pad0`, `[7] pad1` |
+| 47 | `laplacian_reduce@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] stepX`, `[1] stepY`, `[2] pad0`, `[3] pad1` |
+| 48 | `laplacian_expand_blend@FrontierVFX@Aul2Box_Shader` | `t0`: `gaCur`, `t1`: `gbCur`, `t2`: `gaLow`, `t3`: `gbLow`, `t4`: `accLow` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] split`, `[3] feather`, `[4] dirX`, `[5] dirY`, `[6] maskMode`, `[7] isBase` |
+| 49 | `saber_plasma_sdf@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `sdfTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] coreW`, `[4] glowSpread`, `[5] intensity`, `[6] flickerAmp`, `[7] noiseScale`, `[8] noiseAmp`, `[9] compMode`, `[10..12] cRGB`, `[13..15] gRGB` |
+| 50 | `shadow_area_cone@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] angleRad`, `[3] lengthPx`, `[4] softness`, `[5] opacity`, `[6] falloff`, `[7] shadowOnly`, `[8..10] sRGB`, `[11] frameIdx` |
+| 51 | `sapphire_glint@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] thresh`, `[3] intensity`, `[4] rayLen`, `[5] rays`, `[6] angleRad`, `[7] chroma`, `[8..10] tRGB`, `[11] pad0` |
+| 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
+| 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
+
+---
+
+## Section 4 — 9 `.aux2` Lua ブリッジ（全 70 関数）と `aul2box_bus.hpp` C++ SDK
+
+### 4.1 ゼロコピー 2 段ディスパッチ定型（`::Dispatch`）
+
+`AudioKit.aux2` を除く 8 つの GPU `.aux2` プラグインは、`obj.getpixeldata` による GPU→CPU 読戻しを発生させずに D3D11 FP16 テクスチャを直接処理します。
+
+```lua
+local mod = obj.module("CompKit")
+if mod then
+    local tok = mod.prepare_rsmb({ shutter_angle = 180, samples = 12, sensitivity = 1.0, max_blur_px = 64 })
+    if tok and tok > 0 then
+        obj.effect("CompKit::Dispatch", "token", tok)
+    end
+end
+```
+
+### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 70 関数）
+
+#### 1. `obj.module("PerfOpt")`（16 関数・`PerfOpt::Dispatch`）
+| 関数 | 概要 |
+|---|---|
+| `qpc_us()` | 単調高精度 QPC マイクロ秒時刻 |
+| `record_metric(name, us, gc_kb, draws, readbacks)` / `record_alert(severity, text)` | パフォーマンスドックへ計測値・警告を送信 |
+| `get_metrics()` | `fps_est, last_us, ema_us, p95_us, max_us, vram_used_mb, vram_budget_mb, ram_mb, pool_kb, evictions, cache_gen, total_draws, total_readbacks, alert_count, pressure_level, shader_count` |
+| `prepare_fast_blur(radius, aspect, quality, keep_alpha)` | LDS 分離ガウシアン / Dual-Kawase |
+| `prepare_fast_glow(threshold, soft_knee, intensity, radius, blend_mode, tint_r,g,b, anamorphic)` | Karis 抗点滅 HDR グロー |
+| `prepare_fast_outline(ol_w, ol_r,g,b,a, sh_x,sh_y,sh_blur, sh_r,g,b,a, alpha_thresh)` | JFA+1 $O(\log N)$ 縁取り＆影 |
+| `prepare_anime4k(scale, filter_mode, strength, line_thin, anti_ring, cas_hdr)` / `prepare_cas(strength, hdr_mode, scale)` | Anime4K-v4 / Lanczos-3 / FidelityFX CAS |
+| `prepare_oklab_key(r,g,b, tol, soft, despill, feather, choke, view_matte)` | Oklab クロマキー |
+| `prepare_noise_grain(mode, strength, scale, octaves, speed, chroma, seed)` | OpenSimplex2S fBm / HDR フィルムグレイン |
+| `prepare_stats(alpha_thresh)` / `get_last_stats()` / `get_last_histogram()` | 1.2 KB GPU 輝度・BBox・256 ビンヒストグラム計算 |
+| `purge_caches()` / `get_capabilities()` | VRAM プール解放＆協調通知 / 能力テーブル |
+
+#### 2. `obj.module("CompKit")`（11 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
+`prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
+
+#### 3. `obj.module("GfxCore_GPU")`（10 関数・`GfxCore::Dispatch`）
+`prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`。
+
+#### 4. `obj.module("ParticleFX")`（6 関数・`ParticleFX::Dispatch`）
+`prepare_particles`（最大 1,048,576 粒子）, `prepare_clouds`, `prepare_fire_smoke`（炎/爆発/煙/深度霧）, `prepare_mpm_2d`（GPU 2D MLS-MPM 4 材質）, `clear_cache`, `get_capabilities`。
+
+#### 5. `obj.module("AudioKit_Bridge")`（4 関数・`::Dispatch` なし）
+`soundregister(path_utf8[, layer, frame, length])`, `analyze_wav_beats(path_utf8[, fps=60])`（`.bpm`, `.phase_sec`, `.beat_frames`, `.onset_frames` 等）, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `get_capabilities`。
+
+#### 6. `obj.module("Mesh3D")`（5 関数・`Mesh3D::Dispatch`）
+`prepare_render(opts_tbl)`（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`＋5 形状・4×MSAA PBR・カメラ同期）, `preload_mesh(path_utf8)`, `get_mesh_info(path_utf8)`, `clear_cache`, `get_capabilities`。
+
+#### 7. `obj.module("TextVec")`（6 関数・`TextVec::Dispatch`）
+`prepare_svg_lottie(opts_tbl)`, `prepare_mtsdf_text(opts_tbl)`, `prepare_shape(opts_tbl)`, `get_file_info(path_utf8)`, `clear_cache`, `get_capabilities`。
+
+#### 8. `obj.module("SmartFX")`（6 関数・`SmartFX::Dispatch`）
+`prepare_anime4k(..., [onnx_path])`, `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`, `prepare_denoise(..., [onnx_path])`, `clear_cache`, `get_capabilities`。
+
+#### 9. `obj.module("ColorIO")`（6 関数・`ColorIO::Dispatch`）
+`prepare_aces_grade(...)`（37 引数：10 Log IDT × 7 ODT・Bradford WB・LGG・6 扇区カーブ）, `prepare_scopes(use_oklab_vec, is_linear, hdr_ceil, stride, display_mode)`, `get_last_scope_stats()`, `get_project_prefs()`, `clear_cache`, `get_capabilities`。
+
+---
+
+### 4.3 `NativeSrc\PublicSDK\aul2box_bus.hpp` C++ 共有 VRAM バス SDK
+
+`aul2box_bus.hpp`（`kBusSdkVersion = 10200u`）は **Header-Only・C++17/20・外部依存ゼロ・ハードリンクゼロ** の公開 SDK です。`GetModuleHandleW` + `GetProcAddress` のみを用い **`LoadLibraryW` を一切呼ばない** ため、AviUtl2 の `.au2pkg` ホットアンインストールを阻害しません。
+
+| 供給モジュール | C-ABI シンボル | RAII 取得関数（`aul2box_bus::`） | DXGI 形式・用途 |
+|---|---|---|---|
+| `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` 時空間ブルーノイズ |
+| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` | `acquire_3d_depth_srv(dev)` | `Texture2D` `R32_FLOAT` 3D 線形深度 |
+| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` | `acquire_ai_depth_srv(dev)` / `acquire_best_depth_srv(dev, prefer_3d)` | `Texture2D` `R32_FLOAT` 単眼深度 |
+| `SmartFX.aux2` | `SmartFX_GetLastNormalSRV` | `acquire_normal_srv(dev)` | `Texture2D` `R16G16B16A16_FLOAT` 法線 |
+| `SmartFX.aux2` | `SmartFX_GetLastMatteSRV` | `acquire_matte_srv(dev)` | `Texture2D` `R16_FLOAT` / `R32_FLOAT` 前景マット |
+| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` 光流ベクトル |
+| `PerfOpt.aux2` | `PerfOpt_RegisterMemoryConsumer` / `UnregisterMemoryConsumer` / `ReportMetrics` | `ScopedMemoryConsumer` / `report_metrics(...)` | 協調 VRAM 回収（`kPressureOk=0`, `Warn=1`, `Crit=2`）＆計測報告 |
+
+> **所有権とアンバインド契約（Bus SDK v1.1+）**：各 `*_GetLast*SRV` は供給側ミューテックス内で `AddRef()` した所有ポインタを返し、`acquire_*_srv(dev)` が `ScopedSrvRef::attach` で受領・同一 `ID3D11Device` 検証・スコープ終了時 `Release()` を自動化します。`func_proc_video` 終了前には必ず `ID3D11DeviceContext` の SRV スロットを `nullptr` でアンバインドしてください。
+
+```cpp
+#include "aul2box_bus.hpp"
+
+static aul2box_bus::ScopedMemoryConsumer* g_consumer = nullptr;
+
+static uint64_t on_pressure(int level, void* ud) {
+    auto* eng = static_cast<MyGpuEngine*>(ud);
+    if (!eng) return 0ULL;
+    return (level >= aul2box_bus::kPressureCrit) ? eng->purge_all() : eng->evict_lru();
+}
+
+void init_bus(MyGpuEngine* eng) {
+    if (!g_consumer) g_consumer = new aul2box_bus::ScopedMemoryConsumer();
+    g_consumer->register_now("MyPlugin", &on_pressure, eng);
+}
+
+void uninit_bus() { // 必ず UninitializePlugin 内で明示解除する（DllMain の静的デストラクタ任せ禁止）
+    if (g_consumer) { g_consumer->unregister(); delete g_consumer; g_consumer = nullptr; }
+}
+
+void render_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    auto depth = aul2box_bus::acquire_best_depth_srv(dev, /*prefer_3d=*/true);
+    auto stbn  = aul2box_bus::acquire_stbn_srv(dev);
+    ID3D11ShaderResourceView* srvs[2] = { depth.get(), stbn.get() };
+    ctx->CSSetShaderResources(1, 2, srvs);
+    // ... Compute Shader 実行 ...
+    ID3D11ShaderResourceView* nulls[2] = { nullptr, nullptr };
+    ctx->CSSetShaderResources(1, 2, nulls);
+    aul2box_bus::report_metrics("MyPlugin.Render", 320.0, 0.0, 1, 0);
+}
+```

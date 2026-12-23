@@ -1,0 +1,34 @@
+# MSVC & Native Build Artifacts
+build_obj/
+*.obj
+*.exp
+*.lib
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.lastbuildstate
+.vs/
+x64/
+Debug/
+Release/
+
+# Compiled Binaries & AviUtl2 Packages (distributed via GitHub Releases)
+*.exe
+*.aux2
+*.mod2
+*.au2pkg.zip
+
+# Python & Tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs, Temporary & OS Files
+*.log
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db

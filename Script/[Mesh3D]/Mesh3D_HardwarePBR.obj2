@@ -1,0 +1,121 @@
+--label:Mesh3D
+--require:2003500
+--information:Mesh3D Hardware DirectX 11 4xMSAA PBR 3D Engine Bridge (glTF/GLB/OBJ/PMD/PMX + 2048px PCF Shadows)
+--group:Model & Canvas,true
+--track@canvas_w:Width,64,4096,1280,8
+--track@canvas_h:Height,64,4096,720,8
+--select@model_type:Model Source=0,PBR Sphere=0,Rounded Cube=1,PBR Torus (DQ Skinned)=2,Platonic Icosahedron=3,3D Beveled Grid=4,External File (.glb/.gltf/.obj/.pmx)=5
+--file@model_file:3D Model File
+--check@ground_plane:Ground Plane,true
+--select@shading_mode:Shading Mode=0,Hardware 4xMSAA PBR=0,HDR Wireframe=1,World Normals=2,Linear Depth=3,UV Checker=4,Shadow Mask=5
+--group:Transform & Animation,true
+--track@tx:Model X,-20,20,0,0.01
+--track@ty:Model Y,-20,20,0,0.01
+--track@tz:Model Z,-20,20,0,0.01
+--track@rx:Rot X,-360,360,0,0.5
+--track@ry:Rot Y,-360,360,0,0.5
+--track@rz:Rot Z,-360,360,0,0.5
+--track@scale:Scale,0.05,20,1,0.01
+--track@auto_spin:Auto Spin (deg/s),-180,180,20,0.5
+--track@anim_speed:Anim Speed,0,4,1,0.05
+--track@dq_twist:DQ Skin Twist,-180,180,0,1
+--group:Camera & AviUtl2 Sync,true
+--check@sync_camera:Sync AviUtl2 Camera,true
+--track@cam_scale:Camera Scale (px/u),16,2048,256,1
+--track@cam_yaw:Orbit Yaw,-360,360,25,0.5
+--track@cam_pitch:Orbit Pitch,-85,85,18,0.5
+--track@cam_dist:Camera Dist,0.5,50,4.2,0.05
+--track@cam_fov:FOV (deg),10,120,45,0.5
+--group:PBR Material,true
+--color@albedo_col:Base Albedo,0xd8e0f0
+--check@override_mat:Override Material,false
+--track@metallic:Metallic,0,1,0.85,0.01
+--track@roughness:Roughness,0.045,1,0.22,0.005
+--track@anisotropy:Anisotropy,-0.95,0.95,0.25,0.01
+--track@clearcoat:Clearcoat,0,1,0.3,0.01
+--track@coat_rough:Clearcoat Rough,0.045,1,0.12,0.01
+--track@iridescence:Iridescence,0,1,0.45,0.01
+--track@film_nm:Film Thickness (nm),100,1200,480,5
+--track@normal_str:Normal Strength,0,3,1,0.02
+--track@emissive_boost:Emissive Boost,0,16,1,0.05
+--group:Lighting, Shadows & Tonemap,true
+--track@key_azim:Key Azimuth,-180,180,42,0.5
+--track@key_elev:Key Elevation,-45,89,42,0.5
+--track@key_int:Key Intensity,0,20,3.8,0.05
+--color@key_col:Key Color,0xfff4e4
+--track@rim_int:Rim Intensity,0,20,1.6,0.05
+--color@rim_col:Rim Color,0x44aaff
+--track@ibl_int:IBL Studio,0,8,0.85,0.02
+--check@cast_shadows:PCF Soft Shadows,true
+--select@tonemap:Tonemap=2,Linear HDR=0,Troy Sobotka AgX=1,AgX Punchy=2,Khronos PBR Neutral=3,ACES Filmic=4
+--track@exposure_ev:Exposure (EV),-6,6,0,0.05
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local w = math.max(64, math.min(4096, math.floor(canvas_w)))
+local h = math.max(64, math.min(4096, math.floor(canvas_h)))
+
+local ok_mod, s3d = pcall(obj.module, "Mesh3D")
+if not ok_mod or type(s3d) ~= "table" or type(s3d.prepare_render) ~= "function" then
+    obj.setfont("Segoe UI", 26, 0, 0xFFE080)
+    obj.load("text", "[Mesh3D] Plugin\\Mesh3D\\Mesh3D.aux2 is not installed or failed to load.\nPlace Mesh3D.aux2 in AviUtl2 Plugin\\Mesh3D\\ and restart AviUtl2.")
+    return
+end
+
+-- Allocate transparent FP16 object canvas at requested resolution
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+local has_file = (type(model_file) == "string" and model_file ~= "")
+local use_external = (model_type == 5 and has_file)
+
+local req = {
+    width               = w,
+    height              = h,
+    model_type          = use_external and 5 or ((model_type == 5) and 0 or model_type),
+    model_path          = use_external and model_file or "",
+    ground_plane        = ground_plane,
+    shading_mode        = shading_mode,
+    tx                  = tx,
+    ty                  = ty,
+    tz                  = tz,
+    rx                  = rx,
+    ry                  = ry + auto_spin * obj.time,
+    rz                  = rz,
+    scale               = scale,
+    anim_time           = obj.time * anim_speed,
+    dq_twist            = dq_twist,
+    sync_camera         = sync_camera,
+    cam_scale           = cam_scale,
+    cam_yaw             = cam_yaw,
+    cam_pitch           = cam_pitch,
+    cam_dist            = cam_dist,
+    cam_fov             = cam_fov,
+    override_material   = (not use_external) or override_mat,
+    albedo_hex          = albedo_col,
+    metallic            = metallic,
+    roughness           = roughness,
+    anisotropy          = anisotropy,
+    clearcoat           = clearcoat,
+    clearcoat_roughness = coat_rough,
+    iridescence         = iridescence,
+    film_nm             = film_nm,
+    normal_strength     = normal_str,
+    emissive_boost      = emissive_boost,
+    key_azim            = key_azim,
+    key_elev            = key_elev,
+    key_intensity       = key_int,
+    key_hex             = key_col,
+    rim_intensity       = rim_int,
+    rim_hex             = rim_col,
+    ibl_intensity       = ibl_int,
+    cast_shadows        = cast_shadows,
+    tonemap             = tonemap,
+    exposure_ev         = exposure_ev,
+}
+
+local tok = s3d.prepare_render(req)
+if type(tok) == "number" and tok > 0 then
+    obj.effect("Mesh3D::Dispatch", "token", tok)
+end

@@ -1,0 +1,80 @@
+--label:Aul2Box_FX\Lighting
+--require:2003500
+--information:GfxCore 2D Radiance Cascades Real-Time Global Illumination (Sannikov 2024 + JFA SDF + AgX)
+--select@backend:Engine=0,Auto (GPU Hub -> HLSL)=0,Tier-1 HLSL Zero-Readback=1
+--track@num_cascades:Cascades,2,6,5,1
+--track@gi_strength:GI Intensity,0,8,1.35,0.01
+--track@emissive_boost:Emission Boost,0,16,2.5,0.05
+--track@emissive_thresh:Emissive Threshold,0,4,0.12,0.01
+--track@occluder_thresh:Occluder Alpha,0.01,1,0.20,0.01
+--group:Cascade Geometry,false
+--track@base_spacing:Probe Spacing (px),1,8,2,0.5
+--track@base_interval:Interval Base (px),1,16,4,0.5
+--track@max_steps:Ray Steps,8,48,24,1
+--check@use_sdf:JFA SDF Ray Acceleration,true
+--group:Color & Atmosphere,true
+--track@saturation:Emission Saturation,0,2.5,1.15,0.01
+--color@tint_col:Emission Tint,0xffffff
+--color@sky_col:Sky Color,0x081020
+--track@sky_strength:Sky Strength,0,4,0.08,0.01
+--color@amb_col:Ambient Color,0x0a101c
+--track@amb_strength:Ambient Floor,0,2,0.04,0.01
+--group:Composite & Output,true
+--select@comp_mode:Composite=0,Additive HDR GI=0,Albedo GI Bounce=1,Pure Irradiance Field=2,Full Canvas Glow=3
+--track@exposure:Exposure,0.1,4,1.0,0.01
+--check@use_agx:AgX Filmic Tonemap,true
+--check@pre_bloom:Soft Kawase Pre-Glow,false
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    error("GfxCore: failed to load aul2box.lua: " .. tostring(mod))
+end
+
+local G = load_aul2box()
+local w, h = obj.w, obj.h
+if w <= 0 or h <= 0 then return end
+
+if pre_bloom then
+    G.dual_kawase_bloom("object", "object", {
+        w = w, h = h, levels = 3, radius = 1.2, threshold = emissive_thresh, intensity = 0.45
+    })
+end
+
+local opts = {
+    w = w, h = h,
+    num_cascades     = num_cascades,
+    base_spacing     = base_spacing,
+    base_interval    = base_interval,
+    max_steps        = max_steps,
+    use_sdf          = use_sdf,
+    gi_strength      = gi_strength,
+    emissive_boost   = emissive_boost,
+    emissive_thresh  = emissive_thresh,
+    occluder_thresh  = occluder_thresh,
+    saturation       = saturation,
+    tint             = tint_col,
+    sky_color        = sky_col,
+    sky_strength     = sky_strength,
+    ambient_color    = amb_col,
+    ambient_strength = amb_strength,
+    composite_mode   = comp_mode,
+    exposure         = exposure,
+    use_agx          = use_agx,
+    srgb_input       = true,
+    srgb_output      = true,
+}
+
+if backend == 0 and G.has_gpu_native() then
+    G.gpu_dispatch("radiance_cascades", opts)
+else
+    G.radiance_cascades_2d("object", "object", opts)
+end

@@ -1,0 +1,243 @@
+--label:Aul2Box_FX\Simulation
+--require:2003500
+--information:GfxCore 100K AVX2 SoA Particles + Strange Attractors + Boids + JFA SDF Layer Collision + Bishop RMF 3D Ribbons
+--track@canvas_w:Width,256,3840,1280,8
+--track@canvas_h:Height,256,2160,720,8
+--track@p_count:Particle Count,200,100000,12000,200
+--select@field_kind:Force Field=0,3D Curl Turbulence=0,Lorenz Strange Attractor=1,Aizawa Attractor=2,Thomas Attractor=3,Halvorsen Attractor=4,Biot-Savart Vortex=5,Boids Flocking=6,SPH Liquid=7
+--select@emit_shape:Emitter Shape=0,Sphere=0,Box=1,Ring=2,Point Burst=3
+--group:Simulation Dynamics,true
+--track@emit_rad:Emitter Radius,5,400,120,2
+--track@init_speed:Initial Speed,0,300,35,1
+--track@field_scale:Field Scale,0.002,0.1,0.015,0.001
+--track@field_str:Field Strength,0,400,85,1
+--track@substeps:Substeps,1,6,2,1
+--track@seed:Seed,1,9999,1337,1
+--group:SDF Layer Collision & RMF Ribbons,true
+--track@sdf_layer:Collider Layer (0:Off),0,64,0,1
+--track@restitution:SDF Bounce,0,1,0.65,0.02
+--check@show_ribbons:Bishop RMF 3D Ribbons,true
+--track@ribbon_cnt:Ribbon Count,0,64,24,1
+--track@ribbon_w:Ribbon Width,1,24,4.5,0.5
+--group:Visual Style & HDR Glow,true
+--color@col_a:Primary Color,0x44ccff
+--color@col_b:Secondary Color,0xff55aa
+--track@cam_orbit:Camera Orbit (deg/s),-120,120,14,1
+--check@en_glow:HDR Kawase Glow,true
+--track@glow_int:Glow Intensity,0,3,0.95,0.05
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    error("GfxCore: failed to load aul2box.lua: " .. tostring(mod))
+end
+
+local G = load_aul2box()
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local w = math.floor(safe_clamp(canvas_w, 128, 8192, 1280))
+local h = math.floor(safe_clamp(canvas_h, 128, 8192, 720))
+p_count = math.floor(safe_clamp(p_count, 100, 200000, 12000))
+substeps = math.floor(safe_clamp(substeps, 1, 16, 2))
+ribbon_cnt = math.floor(safe_clamp(ribbon_cnt, 0, 128, 0))
+seed = math.floor(safe_clamp(seed, 0, 1000000, 1))
+sdf_layer = math.floor(safe_clamp(sdf_layer, 0, 100, 0))
+local frame = math.max(0, math.floor(safe_clamp(obj.frame, 0, 10000000, 0)))
+local fps = safe_clamp(obj.framerate, 1, 1000, 60)
+local t = safe_clamp(obj.time, 0, 1e6, 0)
+
+local shapes = { [0] = "sphere", [1] = "box", [2] = "ring", [3] = "point" }
+local fields = { [0] = "curl", [1] = "lorenz", [2] = "aizawa", [3] = "thomas", [4] = "halvorsen", [5] = "vortex" }
+
+local nat = G.native()
+if nat and type(nat.particle_create) == "function" and type(nat.particle_render_rgba) == "function" then
+    _G._AU2_PARTICLES = _G._AU2_PARTICLES or {}
+    local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+    local sig = string.format("%d_%d_%d_%.1f_%.1f_%.4f_%.1f_%d_%d_%.2f",
+        math.floor(p_count), field_kind, emit_shape, emit_rad, init_speed,
+        field_scale, field_str, math.floor(seed), math.floor(sdf_layer), restitution)
+    local entry = _G._AU2_PARTICLES[inst_key]
+    local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+    if not valid or entry.sig ~= sig or frame == 0 then
+        if entry and type(nat.destroy) == "function" then
+            if entry.h then pcall(nat.destroy, entry.h) end
+            if entry.sdf_h then pcall(nat.destroy, entry.sdf_h) end
+        end
+        local new_ps = nat.particle_create(math.floor(p_count), math.floor(seed))
+        nat.particle_emit(new_ps, math.floor(p_count), shapes[emit_shape] or "sphere", 0, 0, 0, emit_rad, init_speed, 20.0)
+        if field_kind <= 5 then
+            nat.particle_add_field(new_ps, fields[field_kind] or "curl", field_scale, field_str, 1.0, 100.0, 5.0)
+        end
+        local new_sdf = nil
+        -- Optional JFA/EDT Layer SDF Collision
+        if sdf_layer >= 1 and type(nat.edt_exact) == "function" and type(nat.particle_set_sdf_collider) == "function" then
+            if obj.load("layer", math.floor(sdf_layer)) then
+                local ldata, lw, lh = obj.getpixeldata("object", "rgba")
+                if ldata then
+                    local ok_e, sdf_h = pcall(nat.edt_exact, ldata, lw, lh, 128)
+                    if ok_e and sdf_h then
+                        new_sdf = sdf_h
+                        pcall(nat.particle_set_sdf_collider, new_ps, sdf_h, restitution, 0.15)
+                    end
+                end
+            end
+        end
+        local gc_ps, gc_sdf = nil, nil
+        if type(nat.wrap_handle) == "function" then
+            if new_ps then
+                local ok_w, ud = pcall(nat.wrap_handle, new_ps)
+                if ok_w then gc_ps = ud end
+            end
+            if new_sdf then
+                local ok_w, ud = pcall(nat.wrap_handle, new_sdf)
+                if ok_w then gc_sdf = ud end
+            end
+        end
+        entry = { h = new_ps, sdf_h = new_sdf, gc = gc_ps, gc_sdf = gc_sdf, sig = sig }
+        _G._AU2_PARTICLES[inst_key] = entry
+    end
+    local ps = entry.h
+
+    if field_kind == 6 and type(nat.particle_boids_step) == "function" then
+        nat.particle_boids_step(ps, 18.0, 42.0, 1.0 / fps)
+    elseif field_kind == 7 and type(nat.particle_sph_step) == "function" then
+        nat.particle_sph_step(ps, 20.0, 1.0, 60.0, 1.0 / fps)
+    else
+        nat.particle_step_frame(ps, frame, fps, math.floor(substeps))
+    end
+
+    local ang = t * cam_orbit * (math.pi / 180.0)
+    local cam_x, cam_y, cam_z = math.sin(ang) * 500.0, 0.0, -math.cos(ang) * 500.0
+    nat.particle_sort_depth(ps, cam_x, cam_y, cam_z, -math.sin(ang), 0.0, math.cos(ang), true)
+
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+    if pdata then
+        nat.particle_render_rgba(ps, pdata, pw, ph, cam_x, cam_y, cam_z, 0.0, 0.0, 0.0, 45.0, 1.4, 0, col_a, col_b)
+        obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+    end
+
+    -- Overlay Bishop RMF 3D Light Ribbons in batched drawpoly
+    if show_ribbons and ribbon_cnt > 0 and type(nat.particle_build_ribbons) == "function" then
+        local rverts = nat.particle_build_ribbons(ps, math.floor(ribbon_cnt), ribbon_w)
+        if type(rverts) == "table" and #rverts >= 9 then
+            local rA, gA, bA = G.hex_to_rgb(col_a)
+            local rB, gB, bB = G.hex_to_rgb(col_b)
+            local tris = {}
+            local ntri = math.floor(#rverts / 3)
+            for i = 0, ntri - 1 do
+                local f = i / math.max(ntri, 1)
+                local rr = rA + (rB - rA) * f
+                local gg = gA + (gB - gA) * f
+                local bb = bA + (bB - bA) * f
+                tris[#tris + 1] = { rverts[3 * i + 1], rverts[3 * i + 2], rverts[3 * i + 3], rr * 0.75, gg * 0.75, bb * 0.75, 0.75 }
+            end
+            obj.setoption("blend", "add")
+            obj.drawpoly(tris, 3)
+            obj.setoption("blend", "none")
+        end
+    end
+
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if en_glow and glow_int > 0.01 then
+        G.dual_kawase_bloom("object", "object", {
+            w = w, h = h, levels = 4, radius = 1.4, threshold = 0.25, intensity = glow_int
+        })
+    end
+    return
+end
+
+-- Pure-LuaJIT Deterministic Fallback (Strange Attractor + Curl + Bishop RMF 3D Ribbons via drawpoly)
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+
+local n_lua = math.min(math.max(0, math.floor(p_count)), 1200)
+local rA, gA, bA = G.hex_to_rgb(col_a)
+local rB, gB, bB = G.hex_to_rgb(col_b)
+local ang = t * cam_orbit * (math.pi / 180.0)
+local ca, sa = math.cos(ang), math.sin(ang)
+
+local function step_pt(x, y, z, dt_s)
+    if field_kind == 1 then
+        local sx, sy, sz = x * 0.1, y * 0.1, z * 0.1 + 25.0
+        local dx = 10.0 * (sy - sx)
+        local dy = sx * (28.0 - sz) - sy
+        local dz = sx * sy - (8.0 / 3.0) * sz
+        return x + dx * dt_s * 5.0, y + dy * dt_s * 5.0, z + dz * dt_s * 5.0
+    else
+        local vx, vy, vz = G.curl_3d(x * field_scale, y * field_scale, z * field_scale + t * 0.2, seed)
+        return x + vx * field_str * dt_s, y + vy * field_str * dt_s, z + vz * field_str * dt_s
+    end
+end
+
+local verts = {}
+local sim_steps = math.floor(safe_clamp(t * 20.0, 0, 40, 0))
+local r_lim = show_ribbons and math.floor(safe_clamp(ribbon_cnt, 0, 24, 0)) or 0
+
+for i = 1, n_lua do
+    local u0, u1, u2, u3 = G.philox4x32(i, seed, 0, 0, 17, 31)
+    local phi = u0 * 6.2831853
+    local cth = u1 * 2.0 - 1.0
+    local sth = math.sqrt(math.max(0.0, 1.0 - cth * cth))
+    local rr = emit_rad * (u2 ^ (1.0 / 3.0))
+    local px, py, pz = rr * sth * math.cos(phi), rr * cth, rr * sth * math.sin(phi)
+    local trail = (i <= r_lim) and {} or nil
+    for s = 1, sim_steps do
+        px, py, pz = step_pt(px, py, pz, 0.03)
+        if trail and s > sim_steps - 14 then
+            trail[#trail + 1] = { px * ca - pz * sa, py, px * sa + pz * ca }
+        end
+    end
+    local rx = px * ca - pz * sa
+    local rz = px * sa + pz * ca
+    local cr, cg, cb = G.lerp_oklab(rA, gA, bA, rB, gB, bB, u3)
+    local sz = 2.0 + u3 * 2.5
+    verts[#verts + 1] = { rx,      py - sz, rz, cr, cg, cb, 0.9 }
+    verts[#verts + 1] = { rx - sz, py + sz, rz, cr, cg, cb, 0.9 }
+    verts[#verts + 1] = { rx + sz, py + sz, rz, cr, cg, cb, 0.9 }
+
+    -- Emit Bishop Double-Reflection RMF 3D Ribbon for hero trails
+    if trail and #trail >= 3 then
+        local frames = G.rmf_frames(trail, { 0, 1, 0 })
+        for k = 1, #trail - 1 do
+            local p0, p1 = trail[k], trail[k + 1]
+            local n0, n1 = frames[k].r, frames[k + 1].r
+            local w0 = ribbon_w * (k / #trail)
+            local w1 = ribbon_w * ((k + 1) / #trail)
+            local a = 0.65 * (k / #trail)
+            local v0a = { p0[1] - n0[1] * w0, p0[2] - n0[2] * w0, p0[3] - n0[3] * w0, cr * a, cg * a, cb * a, a }
+            local v0b = { p0[1] + n0[1] * w0, p0[2] + n0[2] * w0, p0[3] + n0[3] * w0, cr * a, cg * a, cb * a, a }
+            local v1a = { p1[1] - n1[1] * w1, p1[2] - n1[2] * w1, p1[3] - n1[3] * w1, cr * a, cg * a, cb * a, a }
+            local v1b = { p1[1] + n1[1] * w1, p1[2] + n1[2] * w1, p1[3] + n1[3] * w1, cr * a, cg * a, cb * a, a }
+            verts[#verts + 1] = v0a; verts[#verts + 1] = v0b; verts[#verts + 1] = v1a
+            verts[#verts + 1] = v0b; verts[#verts + 1] = v1b; verts[#verts + 1] = v1a
+        end
+    end
+end
+
+if #verts >= 3 then
+    obj.setoption("blend", "add")
+    obj.drawpoly(verts, 3)
+    obj.setoption("blend", "none")
+end
+
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+if en_glow and glow_int > 0.01 then
+    G.dual_kawase_bloom("object", "object", {
+        w = w, h = h, levels = 4, radius = 1.4, threshold = 0.25, intensity = glow_int
+    })
+end

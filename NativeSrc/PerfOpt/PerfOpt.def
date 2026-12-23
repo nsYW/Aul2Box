@@ -1,0 +1,12 @@
+EXPORTS
+    RequiredVersion
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin
+    GetCommonPluginTable
+    PerfOpt_RegisterMemoryConsumer
+    PerfOpt_UnregisterMemoryConsumer
+    PerfOpt_ReportMetrics

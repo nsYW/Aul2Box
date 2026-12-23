@@ -1,0 +1,469 @@
+--label:PerfOpt\プロファイラ・最適化
+--information:PerfOpt On-Canvas Live Performance Profiler HUD, LuaJIT Trace/NYI X-Ray & Zero-Copy GPU Benchmark v1.0
+--require:2003500
+--select@hud_mode:表示モード=0,リアルタイム性能HUD=0,LuaJIT Trace/NYI監査オーバーレイ=1,GPU高速ブラー/グロー/輪郭ベンチマーク切替=2
+--track@hud_scale:HUDスケール(%),40,200,100,1
+--track@hud_opacity:背景不透明度(%),0,100,84,1
+--track@hud_pos_x:表示位置X,-1920,1920,-320,1
+--track@hud_pos_y:表示位置Y,-1080,1080,-180,1
+--trackgroup@hud_pos_x,hud_pos_y:HUD位置
+--check@hide_on_export:出力時は自動非表示,true
+--check@enable_trace_audit:LuaJIT Trace/NYI監査を有効化,true
+--check@detect_readbacks:getpixeldata/putpixel回帰検出,true
+--group@grp_bench:GPU高速ベンチマーク設定,true
+--hide@grp_bench:hud_mode~=2
+--select@bench_op:ベンチマーク処理=0,高速ガウシアンブラー (Blur)=0,高速HDRグロー (Glow)=1,高速輪郭・影 (Outline)=2
+--track@bench_radius:処理半径(px),1,64,12,0.5
+--track@bench_intensity:強度,0,3,1.2,0.05
+--color@bench_color:グロー/輪郭色,0x44ccff
+--check@bench_use_perfopt:PerfOptゼロコピーGPU経路を優先,true
+--font@hud_font:HUDフォント,Consolas
+
+local function load_aul2box_opt()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod and mod.opt then return mod.opt end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod and mod.opt then return mod.opt end
+    end
+    error("PerfOpt_ProfilerHUD: failed to load aul2box.lua: " .. tostring(mod))
+end
+
+local opt = load_aul2box_opt()
+local math_floor = math.floor
+local str_format = string.format
+local tbl_concat = table.concat
+
+local w, h = obj.w, obj.h
+if not (w > 0 and h > 0) then return end
+
+local is_saving = opt.is_saving()
+if is_saving and hide_on_export and hud_mode ~= 2 then
+    return
+end
+
+if enable_trace_audit and not is_saving then
+    opt.trace_audit_start(false)
+else
+    opt.trace_audit_stop()
+end
+
+if detect_readbacks and not is_saving then
+    opt.readback_audit_start()
+else
+    opt.readback_audit_stop()
+end
+
+local _pp = opt.shader_pack.pingpong("cache:aul2_hud_pp0", "cache:aul2_hud_pp1")
+local bench_backend = "none"
+local bench_label   = "OFF"
+
+if hud_mode == 2 then
+    opt.profile_begin("PerfOpt_Bench")
+    local used_native = false
+    local cR, cG, cB = opt.hex_to_rgb(bench_color)
+
+    if bench_op == 0 then
+        bench_label = "Fast Blur"
+        if bench_use_perfopt then
+            local ok_n, tag = opt.gpu_fast("blur", { radius = bench_radius })
+            if ok_n then used_native = true; bench_backend = tag end
+        end
+        if not used_native then
+            bench_backend = "HLSL Ping-Pong"
+            local invW, invH = 1.0 / w, 1.0 / h
+            local sigma = opt.clamp(bench_radius * 0.45, 0.5, 48.0)
+            _pp:begin("object")
+            _pp:pixelshader("sopt_bench_blur", opt.shader_pack.pack4(invW, 0.0, sigma, 0.0), "copy", "clamp")
+            _pp:finish_into("sopt_bench_blur", "object", opt.shader_pack.pack4(0.0, invH, sigma, 0.0), "copy", "clamp")
+        end
+    elseif bench_op == 1 then
+        bench_label = "Fast Glow"
+        if bench_use_perfopt then
+            local ok_n, tag = opt.gpu_fast("glow", {
+                radius = bench_radius, intensity = bench_intensity, color = bench_color, threshold = 0.55
+            })
+            if ok_n then used_native = true; bench_backend = tag end
+        end
+        if not used_native then
+            bench_backend = "HLSL Ping-Pong"
+            local invW, invH = 1.0 / w, 1.0 / h
+            local sigma = opt.clamp(bench_radius * 0.55, 1.0, 48.0)
+            obj.copybuffer("cache:aul2_hud_glow_src", "object")
+            _pp:begin("object")
+            _pp:pixelshader("sopt_bench_blur", opt.shader_pack.pack4(invW, 0.0, sigma, 0.0), "copy", "clamp")
+            _pp:pixelshader("sopt_bench_blur", opt.shader_pack.pack4(0.0, invH, sigma, 0.0), "copy", "clamp")
+            obj.pixelshader(
+                "sopt_bench_glow",
+                "object",
+                { "cache:aul2_hud_glow_src", _pp.current },
+                opt.shader_pack.pack8(0.45, bench_intensity, cR, cG, cB, 0.0, 0.0, 0.0),
+                "copy",
+                "clamp"
+            )
+        end
+    else
+        bench_label = "Fast Outline"
+        if bench_use_perfopt then
+            local ok_n, tag = opt.gpu_fast("outline", {
+                width = bench_radius, intensity = bench_intensity, color = bench_color
+            })
+            if ok_n then used_native = true; bench_backend = tag end
+        end
+        if not used_native then
+            bench_backend = "HLSL Ping-Pong"
+            local invW, invH = 1.0 / w, 1.0 / h
+            _pp:begin("object")
+            _pp:pixelshader(
+                "sopt_bench_outline",
+                opt.shader_pack.pack8(invW, invH, bench_radius, bench_intensity, cR, cG, cB, 0.0),
+                "copy",
+                "clamp"
+            )
+            _pp:finish("object")
+        end
+    end
+    opt.profile_end("PerfOpt_Bench")
+
+    if is_saving and hide_on_export then
+        return
+    end
+end
+
+opt.profile_begin("PerfOpt_HUD")
+
+local info = opt.info()
+local rb   = opt.readback_audit_report()
+local tr   = opt.trace_audit_report()
+local vr   = opt.vram_info()
+local gc_kb = collectgarbage("count")
+
+local script_ms = 0.0
+if type(obj.getinfo) == "function" then
+    local ok_st, st = pcall(obj.getinfo, "script_time")
+    if ok_st and type(st) == "number" then script_ms = st end
+end
+
+local bench_rec = (hud_mode == 2) and opt.profile_report("PerfOpt_Bench") or nil
+local hud_rec   = opt.profile_report("PerfOpt_HUD")
+local active_rec = bench_rec or hud_rec
+
+local live_ms = active_rec and active_rec.last_ms or script_ms
+local ema_ms  = active_rec and active_rec.ema_ms  or script_ms
+local p95_ms  = active_rec and active_rec.p95_ms  or script_ms
+local max_ms  = active_rec and active_rec.max_ms  or script_ms
+local gc_d_kb = active_rec and active_rec.ema_gc_kb or 0.0
+
+local has_readback_warn = (rb.total_readbacks > 0) or (rb.total_perpixel_cs > 0)
+local has_gc_warn       = (gc_d_kb > 128.0)
+local alert_level = 0.0
+if has_readback_warn or has_gc_warn or (ema_ms > 33.33) then
+    alert_level = 2.0
+elseif (tr.abort_count > 0) or (ema_ms > 16.67) or (gc_d_kb > 32.0) then
+    alert_level = 1.0
+end
+
+local accR, accG, accB = 0.16, 0.85, 0.58
+local text_accent_col  = 0x6ef5c2
+if alert_level > 1.5 then
+    accR, accG, accB = 0.96, 0.23, 0.27
+    text_accent_col  = 0xff5a5f
+elseif alert_level > 0.5 then
+    accR, accG, accB = 0.96, 0.72, 0.18 -- Amber caution
+    text_accent_col  = 0xffc857
+end
+
+local lines = {}
+local nL = 0
+local function push(s) nL = nL + 1; lines[nL] = s end
+
+local mode_tag = (hud_mode == 0 and "PERF HUD")
+              or (hud_mode == 1 and "TRACE X-RAY")
+              or ("GPU BENCH: " .. bench_label)
+push(str_format("PerfOpt v%s | %s", info.version, mode_tag))
+push(str_format("VM: %s | JIT:%s [%s] | Native:%s",
+    info.is_luajit and "LuaJIT 2.1" or "Lua 5.1",
+    info.jit_on and "ON" or "OFF",
+    info.jit_profile,
+    info.has_native and "OK" or "LUA"))
+
+if hud_mode == 0 or hud_mode == 2 then
+    push(str_format("Frame: %6.2f ms | EMA: %6.2f ms | P95: %6.2f ms | Max: %6.2f ms",
+        live_ms, ema_ms, p95_ms, max_ms))
+    push(str_format("Lua GC: %7.1f KB (%+.1f KB/f) | Traces: OK=%d Abort=%d Stitch=%d",
+        gc_kb, gc_d_kb, tr.compiled_traces, tr.abort_count, tr.stitch_count))
+    if vr.available then
+        push(str_format("VRAM: %.0f / %.0f MB (Pool %.0f MB) | RAM WS: %.0f MB",
+            vr.vram_used_mb, vr.vram_budget_mb, vr.pool_mb, vr.ram_ws_mb))
+    else
+        push(str_format("VRAM/RAM: Install PerfOpt.aux2 for DXGI telemetry | Canvas: %dx%d", w, h))
+    end
+    if hud_mode == 2 then
+        push(str_format("Bench Path: [%s] | Radius: %.1fpx | Intensity: %.2f",
+            bench_backend, bench_radius, bench_intensity))
+    end
+    if has_readback_warn or has_gc_warn then
+        local warn_tag = has_readback_warn
+            and str_format("ALERT: CPU READBACK/PIXEL STALL (rb=%d px=%d %.2fms)!",
+                rb.total_readbacks, rb.total_perpixel_cs, rb.total_stall_ms)
+            or str_format("ALERT: HIGH LUA GC CHURN (+%.1f KB/frame -> use opt.arena)!", gc_d_kb)
+        push(warn_tag)
+    else
+        push(str_format("Status: HEALTHY | Readbacks: %d | TablePool:%s FFI:%s",
+            rb.total_readbacks,
+            info.has_table_new and "ON" or "OFF",
+            info.has_ffi and "ON" or "OFF"))
+    end
+else
+    push(str_format("Compiled: %d | Hard Aborts: %d | C-Stitches: %d | Flushes: %d",
+        tr.compiled_traces, tr.abort_count, tr.stitch_count, tr.flush_count))
+    if not tr.available then
+        push("Trace X-Ray requires LuaJIT 2.1 (current VM is Lua 5.1 fallback).")
+    elseif #tr.events == 0 then
+        push("No trace aborts or stitches recorded yet. Scrub or play timeline.")
+    else
+        local max_show = opt.min(#tr.events, 6)
+        for i = 1, max_show do
+            local ev = tr.events[i]
+            local tag = (ev.kind == "abort") and "[ABORT]" or "[STITCH]"
+            local short_src = ev.source:match("([^\\/]+)$") or ev.source
+            push(str_format("%s %s:%d (x%d) %s",
+                tag, short_src, ev.line, ev.count, ev.reason))
+        end
+    end
+    if has_readback_warn then
+        push(str_format("ALERT: CPU READBACK DETECTED (get/putpixeldata=%d, %.2fms)!",
+            rb.total_readbacks, rb.total_stall_ms))
+    end
+end
+
+local hud_text = tbl_concat(lines, "\n")
+
+local scale = opt.clamp(hud_scale * 0.01, 0.4, 2.0)
+local opacity = opt.clamp(hud_opacity * 0.01, 0.0, 1.0)
+local font_sz = math_floor(18 * scale + 0.5)
+local pad_x   = math_floor(16 * scale + 0.5)
+local pad_y   = math_floor(14 * scale + 0.5)
+
+obj.copybuffer("cache:aul2_hud_orig", "object")
+
+local text_col = (alert_level > 1.5) and 0xffd6d6 or 0xf2f6ff
+obj.setfont(hud_font, font_sz, 1, text_col, 0x080c14)
+local tw, th = obj.load("text.layout", hud_text)
+tw = opt.max(type(tw) == "number" and tw or 360, 260)
+th = opt.max(type(th) == "number" and th or 110, 64)
+local panel_w = math_floor(tw + pad_x * 2)
+local panel_h = math_floor(th + pad_y * 2)
+
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.setoption("blend", "none")
+obj.draw(0, 0, 0, 1.0, 1.0)
+
+if opacity > 0.01 then
+    obj.clearbuffer("object", panel_w, panel_h)
+    obj.pixelshader(
+        "sopt_hud_panel",
+        "object",
+        {},
+        opt.shader_pack.pack8(panel_w, panel_h, opacity, alert_level, accR, accG, accB, 0.0),
+        "copy",
+        "clamp"
+    )
+    obj.draw(hud_pos_x, hud_pos_y, 0, 1.0, 1.0)
+end
+
+-- Draw crisp monospace HUD text (accent warning header when alert_level == 2)
+obj.setfont(hud_font, font_sz, 1, (alert_level > 1.5) and text_accent_col or text_col, 0x060a10)
+obj.load("text", hud_text)
+obj.draw(hud_pos_x, hud_pos_y, 0, 1.0, 1.0)
+
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+opt.profile_end("PerfOpt_HUD")
+
+--[[pixelshader@sopt_bench_blur:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float dirX;
+    float dirY;
+    float sigma;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 sopt_bench_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float s = max(sigma, 0.5f);
+    float inv2s2 = 0.5f / (s * s);
+    float2 stepUv = float2(dirX, dirY);
+    float4 acc = src.SampleLevel(smp, uv, 0.0f);
+    float wSum = 1.0f;
+
+    [unroll]
+    for (uint i = 1u; i <= 16u; ++i) {
+        float fi = (float)i;
+        float tap = fi * max(s * 0.18f, 1.0f);
+        float w = exp(-tap * tap * inv2s2);
+        float2 off = stepUv * tap;
+        acc += (src.SampleLevel(smp, uv + off, 0.0f) + src.SampleLevel(smp, uv - off, 0.0f)) * w;
+        wSum += 2.0f * w;
+    }
+
+    float4 res = acc / max(wSum, 1e-5f);
+    return float4(
+        safe_f(res.r, 0.0f, 65000.0f),
+        safe_f(res.g, 0.0f, 65000.0f),
+        safe_f(res.b, 0.0f, 65000.0f),
+        safe_f(res.a, 0.0f, 1.0f)
+    );
+}
+
+]]
+
+--[[pixelshader@sopt_bench_glow:
+Texture2D origTex : register(t0);
+Texture2D blurTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float threshold;
+    float intensity;
+    float tintR;
+    float tintG;
+    float tintB;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 sopt_bench_glow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = origTex.SampleLevel(smp, uv, 0.0f);
+    float4 bl   = blurTex.SampleLevel(smp, uv, 0.0f);
+    float luma = dot(max(bl.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+    float gate = saturate((luma - threshold) / max(1.0f - threshold, 0.1f));
+    float3 glow = max(bl.rgb, 0.0f) * gate * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
+    float3 rgb = max(base.rgb, 0.0f) + glow;
+    float ga = saturate(max(glow.r, max(glow.g, glow.b)));
+    float a = saturate(max(base.a, ga));
+    return float4(
+        safe_f(rgb.r, 0.0f, 65000.0f),
+        safe_f(rgb.g, 0.0f, 65000.0f),
+        safe_f(rgb.b, 0.0f, 65000.0f),
+        safe_f(a, 0.0f, 1.0f)
+    );
+}
+
+]]
+
+--[[pixelshader@sopt_bench_outline:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float radius;
+    float intensity;
+    float colR;
+    float colG;
+    float colB;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 sopt_bench_outline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float r = max(radius, 0.5f);
+    float maxA = base.a;
+
+    [unroll]
+    for (uint i = 0u; i < 16u; ++i) {
+        float ang = ((float)i) * 0.39269908f;
+        float2 d = float2(cos(ang), sin(ang)) * float2(invW, invH) * r;
+        maxA = max(maxA, src.SampleLevel(smp, uv + d, 0.0f).a);
+        maxA = max(maxA, src.SampleLevel(smp, uv + d * 0.5f, 0.0f).a);
+    }
+
+    float edgeA = saturate((maxA - base.a) * saturate(intensity));
+    float3 edgePre = float3(colR, colG, colB) * edgeA;
+    float3 outRgb = max(base.rgb, 0.0f) + edgePre * (1.0f - saturate(base.a));
+    float outA = saturate(base.a + edgeA * (1.0f - saturate(base.a)));
+    return float4(
+        safe_f(outRgb.r, 0.0f, 65000.0f),
+        safe_f(outRgb.g, 0.0f, 65000.0f),
+        safe_f(outRgb.b, 0.0f, 65000.0f),
+        safe_f(outA, 0.0f, 1.0f)
+    );
+}
+
+]]
+
+--[[pixelshader@sopt_hud_panel:
+cbuffer constant0 : register(b0) {
+    float panelW;
+    float panelH;
+    float opacity;
+    float alertLevel;
+    float accentR;
+    float accentG;
+    float accentB;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float sd_round_box(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0f) + length(max(q, 0.0f)) - r;
+}
+
+float4 sopt_hud_panel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 sz = max(float2(panelW, panelH), float2(32.0f, 32.0f));
+    float2 px = uv * sz;
+    float2 halfSz = sz * 0.5f;
+    float d = sd_round_box(px - halfSz, halfSz - 1.5f, 10.0f);
+    float mask = saturate(0.5f - d);
+
+    float3 bgTop = (alertLevel > 1.5f) ? float3(0.18f, 0.04f, 0.05f)
+                 : ((alertLevel > 0.5f) ? float3(0.14f, 0.10f, 0.03f) : float3(0.05f, 0.07f, 0.11f));
+    float3 bgBot = float3(0.03f, 0.04f, 0.07f);
+    float3 col = lerp(bgTop, bgBot, saturate(uv.y));
+
+    // Top 4px status accent bar
+    float bar = saturate((4.5f - px.y));
+    float3 accent = float3(accentR, accentG, accentB);
+    col = lerp(col, accent, bar * 0.92f);
+
+    // Subtle 1px inner border
+    float border = saturate(1.5f - abs(d + 0.5f));
+    col = lerp(col, accent * 0.85f + 0.15f, border * 0.55f);
+
+    float a = safe_f(mask * saturate(opacity), 0.0f, 1.0f);
+    float3 pre = col * a;
+    return float4(
+        safe_f(pre.r, 0.0f, 1.0f),
+        safe_f(pre.g, 0.0f, 1.0f),
+        safe_f(pre.b, 0.0f, 1.0f),
+        a
+    );
+}
+
+]]

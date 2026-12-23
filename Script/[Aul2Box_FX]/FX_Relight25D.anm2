@@ -1,0 +1,118 @@
+--label:Aul2Box_FX\Lighting
+--require:2003500
+--information:GfxCore 2.5D Auto-Normal PBR Relighting + Aniso GGX + Belcour-Barla Iridescence + God Rays + Caustics + SSR + GTAO
+--group:Auto-Normal & Bevel,true
+--track@norm_str:Normal Strength,0,16,4.0,0.1
+--select@height_mode:Height Source=0,Luminance=0,Alpha Mask=1,Max RGB=2
+--check@use_bevel:JFA SDF Bevel Normal,true
+--track@bevel_w:Bevel Width (px),1,64,14,0.5
+--track@bevel_h:Bevel Blend,0,1,0.65,0.02
+--group:PBR Light & Material,true
+--select@light_type:Light Type=0,Point Light=0,Directional=1
+--track@light_x:Light X,-3,3,0.45,0.02
+--track@light_y:Light Y,-3,3,-0.45,0.02
+--track@light_z:Light Z,0.1,5,1.25,0.02
+--color@light_col:Light Color,0xfff2e2
+--track@light_int:Light Intensity,0,12,3.0,0.05
+--track@metallic:Metallic,0,1,0.35,0.01
+--track@roughness:Roughness,0.045,1,0.26,0.005
+--track@anisotropy:Anisotropy,-0.95,0.95,0.0,0.01
+--track@aniso_ang:Aniso Angle,-180,180,0,1
+--track@clearcoat:Clearcoat,0,1,0.25,0.01
+--track@sheen:Charlie Sheen,0,1,0.0,0.01
+--track@irid_w:Thin-Film Iridescence,0,1,0.45,0.01
+--track@irid_nm:Film Thickness (nm),100,1200,440,5
+--track@env_str:IBL Env Strength,0,2,0.35,0.02
+--color@sky_col:Sky IBL,0x74a8f0
+--color@gnd_col:Ground IBL,0x241c18
+--track@rim_str:Grazing Rim,0,3,0.35,0.02
+--track@exposure:Exposure,0.1,4,1.05,0.02
+--check@use_agx:AgX Tonemap,true
+--group:Optional Volumetric / Optical FX,false
+--check@en_gtao:Enable 2.5D GTAO,false
+--track@gtao_rad:GTAO Radius (px),4,64,22,1
+--check@en_ssr:Enable SSR Reflection,false
+--check@ssr_planar:Planar Mirror Mode,false
+--track@ssr_str:SSR Strength,0,2,0.75,0.02
+--check@en_godrays:Enable Volumetric God Rays,false
+--track@gr_density:God Rays Density,0.1,2,0.85,0.02
+--track@gr_exp:God Rays Exposure,0,3,0.9,0.02
+--check@en_caustics:Enable Water Caustics,false
+--track@caus_int:Caustics Intensity,0,3,0.7,0.02
+--track@caus_disp:Caustics Dispersion,0,0.35,0.16,0.01
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    error("GfxCore: failed to load aul2box.lua: " .. tostring(mod))
+end
+
+local G = load_aul2box()
+local w, h = obj.w, obj.h
+if w <= 0 or h <= 0 then return end
+
+local norm_c = G.relight_25d("object", "object", {
+    w = w, h = h,
+    normal_strength   = norm_str,
+    height_mode       = height_mode,
+    use_sdf           = use_bevel,
+    bevel_width       = bevel_w,
+    bevel_height      = bevel_h,
+    light_type        = light_type,
+    light_x           = light_x,
+    light_y           = light_y,
+    light_z           = light_z,
+    light_color       = light_col,
+    light_intensity   = light_int,
+    metallic          = metallic,
+    roughness         = roughness,
+    anisotropy        = anisotropy,
+    aniso_angle_deg   = aniso_ang,
+    clearcoat         = clearcoat,
+    sheen             = sheen,
+    irid_weight       = irid_w,
+    irid_thickness_nm = irid_nm,
+    env_strength      = env_str,
+    sky_color         = sky_col,
+    ground_color      = gnd_col,
+    rim_strength      = rim_str,
+    exposure          = exposure,
+    use_agx           = use_agx,
+})
+
+if en_gtao then
+    G.gtao_25d("object", "object", norm_c, {
+        w = w, h = h, radius = gtao_rad, slices = 4, steps = 6, power = 1.35, multi_bounce = 0.5
+    })
+end
+
+if en_ssr then
+    G.ssr_2d("object", "object", norm_c, {
+        w = w, h = h, strength = ssr_str, roughness = roughness,
+        plane_mode = ssr_planar, plane_y = 0.65
+    })
+end
+
+if en_caustics then
+    G.caustics("object", "object", {
+        w = w, h = h, time = obj.time, intensity = caus_int,
+        dispersion = caus_disp, blend_mode = 1, color = light_col
+    })
+end
+
+if en_godrays then
+    local lu = 0.5 + light_x * 0.25
+    local lv = 0.5 + light_y * 0.25
+    G.god_rays("object", "object", {
+        w = w, h = h, light_u = lu, light_v = lv,
+        density = gr_density, exposure = gr_exp, tint = light_col
+    })
+end

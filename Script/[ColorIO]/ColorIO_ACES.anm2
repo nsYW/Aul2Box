@@ -1,0 +1,366 @@
+--label:ColorIO\Color
+--require:2003500
+--information:ColorIO ACES 2.0 / Cinema Camera Log IDT (10 Curves) + Bradford WB + 3-Way LGG + 6-Sector Hue/Sat Curves + 7 Cinema ODTs (ColorIO.aux2 Zero-Copy GPU + Inline HLSL Fallback)
+--check@use_aux2:ColorIO.aux2 Zero-Copy GPU,true
+--group:1. IDT & ODT Color Pipeline,true
+--select@idt_mode:Input IDT=0,Linear / Bypass=0,sRGB (IEC 61966-2-1)=1,Sony S-Log3 / S-Gamut3.Cine=2,Canon C-Log3 / Cinema Gamut=3,Panasonic V-Log / V-Gamut=4,ARRI LogC4 / Wide Gamut 4=5,Apple Log / Rec.2020=6,RED Log3G10 / REDWideGamut=7,Rec.2100 PQ (ST.2084)=8,Rec.2100 HLG=9
+--select@odt_mode:Output ODT=2,Linear HDR (Pass-through)=0,ACES 2.0 Perceptual=1,Troy Sobotka AgX=2,AgX Punchy=3,Khronos PBR Neutral=4,Rec.2100 PQ (ST.2084)=5,sRGB Clamp=6
+--track@mix_amt:Mix,0,1,1.0,0.01
+--group:2. Primary Grading & Tone,true
+--track@exp_ev:Exposure (EV),-8,8,0.0,0.02
+--track@temp_v:Temperature,-1,1,0.0,0.01
+--track@tint_v:Tint,-1,1,0.0,0.01
+--track@ctr_v:Contrast,0.2,3,1.0,0.01
+--track@sh_bal:Shadows,-2,2,0.0,0.01
+--track@mid_bal:Midtones,-2,2,0.0,0.01
+--track@hi_bal:Highlights,-2,2,0.0,0.01
+--track@sat_v:Saturation,0,3,1.0,0.01
+--group:3. 3-Way Lift / Gamma / Gain,false
+--track@lift_r:Lift::R,-0.5,0.5,0.0,0.005
+--track@lift_g:Lift::G,-0.5,0.5,0.0,0.005
+--track@lift_b:Lift::B,-0.5,0.5,0.0,0.005
+--trackgroup@lift_r,lift_g,lift_b:Lift RGB
+--track@gam_r:Gamma::R,0.2,3,1.0,0.01
+--track@gam_g:Gamma::G,0.2,3,1.0,0.01
+--track@gam_b:Gamma::B,0.2,3,1.0,0.01
+--trackgroup@gam_r,gam_g,gam_b:Gamma RGB
+--track@gain_r:Gain::R,0,4,1.0,0.01
+--track@gain_g:Gain::G,0,4,1.0,0.01
+--track@gain_b:Gain::B,0,4,1.0,0.01
+--trackgroup@gain_r,gain_g,gain_b:Gain RGB
+--group:4. 6-Sector Hue & Sat-vs-Lum Curves,false
+--track@hvh_r:HueVsHue::Red (deg),-60,60,0.0,0.5
+--track@hvh_y:HueVsHue::Yellow (deg),-60,60,0.0,0.5
+--track@hvh_g:HueVsHue::Green (deg),-60,60,0.0,0.5
+--track@hvh_c:HueVsHue::Cyan (deg),-60,60,0.0,0.5
+--track@hvh_b:HueVsHue::Blue (deg),-60,60,0.0,0.5
+--track@hvh_m:HueVsHue::Magenta (deg),-60,60,0.0,0.5
+--track@hvs_r:HueVsSat::Red,-1,1,0.0,0.01
+--track@hvs_y:HueVsSat::Yellow,-1,1,0.0,0.01
+--track@hvs_g:HueVsSat::Green,-1,1,0.0,0.01
+--track@hvs_c:HueVsSat::Cyan,-1,1,0.0,0.01
+--track@hvs_b:HueVsSat::Blue,-1,1,0.0,0.01
+--track@hvs_m:HueVsSat::Magenta,-1,1,0.0,0.01
+--track@svl_sh:SatVsLum::Shadow Roll-off,-1,1,0.0,0.01
+--track@svl_hi:SatVsLum::Highlight Roll-off,-1,1,0.0,0.01
+--group:5. Live GPU Scopes Tap,false
+--check@send_scopes:Send Frame to Video Scopes Window,false
+--select@scope_vec:Vectorscope Space=0,Rec.709 Cb/Cr=0,Oklab a/b=1
+
+local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local raw_type = type
+local pcall    = pcall
+local w, h = obj.w or 0, obj.h or 0
+if w <= 0 or h <= 0 then return end
+
+local function probe_colorio()
+    if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
+        local ok, mod = pcall(obj.module, "ColorIO")
+        if ok and mod then return mod end
+    end
+    return nil
+end
+
+local mod = use_aux2 and probe_colorio() or nil
+local dispatched = false
+
+if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grade) == "function" then
+    local ok_p, tok = pcall(
+        mod.prepare_aces_grade,
+        idt_mode, odt_mode, exp_ev, temp_v, tint_v, ctr_v,
+        sh_bal, mid_bal, hi_bal, sat_v,
+        lift_r, lift_g, lift_b, 0.0,
+        gam_r, gam_g, gam_b, 1.0,
+        gain_r, gain_g, gain_b, 1.0,
+        hvh_r, hvh_y, hvh_g, hvh_c, hvh_b, hvh_m,
+        hvs_r, hvs_y, hvs_g, hvs_c, hvs_b, hvs_m,
+        svl_sh, svl_hi, mix_amt
+    )
+    if ok_p and raw_type(tok) == "number" and tok > 0 then
+        local ok_e = pcall(obj.effect, "ColorIO::Dispatch", "token", tok)
+        if ok_e then
+            dispatched = true
+        end
+    end
+end
+
+if not dispatched then
+    obj.pixelshader("colorio_aces_fb", "object", "object", {
+        idt_mode, odt_mode, exp_ev, temp_v, tint_v, ctr_v,
+        sh_bal, mid_bal, hi_bal, sat_v,
+        lift_r, lift_g, lift_b,
+        gam_r, gam_g, gam_b,
+        gain_r, gain_g, gain_b,
+        hvh_r, hvh_y, hvh_g, hvh_c, hvh_b, hvh_m,
+        hvs_r, hvs_y, hvs_g, hvs_c, hvs_b, hvs_m,
+        svl_sh, svl_hi, mix_amt, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+if send_scopes and mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_scopes) == "function" then
+    local ok_s, stok = pcall(mod.prepare_scopes, scope_vec ~= 0, odt_mode == 0, 1.25, 1, -1)
+    if ok_s and raw_type(stok) == "number" and stok > 0 then
+        pcall(obj.effect, "ColorIO::Dispatch", "token", stok)
+    end
+end
+
+--[[pixelshader@colorio_aces_fb:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float idtMode;
+    float odtMode;
+    float expEv;
+    float tempV;
+    float tintV;
+    float ctrV;
+    float shBal;
+    float midBal;
+    float hiBal;
+    float satV;
+    float liftR;
+    float liftG;
+    float liftB;
+    float gamR;
+    float gamG;
+    float gamB;
+    float gainR;
+    float gainG;
+    float gainB;
+    float hvhR;
+    float hvhY;
+    float hvhG;
+    float hvhC;
+    float hvhB;
+    float hvhM;
+    float hvsR;
+    float hvsY;
+    float hvsG;
+    float hvsC;
+    float hvsB;
+    float hvsM;
+    float svlSh;
+    float svlHi;
+    float mixAmt;
+    float pad0;
+    float pad1;
+};
+
+static const float SC_PI = 3.14159265358979323846f;
+
+float4 sc_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float sc_luma(float3 rgb) {
+    return dot(max(rgb, 0.0f), float3(0.2126390f, 0.7151687f, 0.0721923f));
+}
+
+float idt_srgb(float x) {
+    x = max(x, 0.0f);
+    return (x <= 0.04045f) ? (x / 12.92f) : pow((x + 0.055f) / 1.055f, 2.4f);
+}
+float idt_slog3(float x) {
+    float cv = x * 1023.0f;
+    return (cv >= 171.2102946929f)
+        ? (pow(10.0f, (cv - 420.0f) / 261.5f) * 0.19f - 0.01f)
+        : ((cv - 95.0f) * 0.01125f / 76.2102946929f);
+}
+float idt_clog3(float x) {
+    if (x < 0.09746547f) return -(pow(10.0f, (0.12783901f - x) / 0.36726845f) - 1.0f) / 14.98325f;
+    if (x <= 0.15277891f) return (x - 0.12512219f) / 1.9754798f;
+    return (pow(10.0f, (x - 0.12240537f) / 0.36726845f) - 1.0f) / 14.98325f;
+}
+float idt_vlog(float x) {
+    return (x < 0.181f) ? ((x - 0.125f) / 5.6f) : (pow(10.0f, (x - 0.598206f) / 0.241514f) - 0.00873f);
+}
+float idt_logc4(float x) {
+    if (x >= 0.0f) {
+        float p = 14.0f * ((x - 0.092864125f) / 0.907135875f) + 6.0f;
+        return (exp2(clamp(p, -20.0f, 24.0f)) - 64.0f) / 2231.826309f;
+    }
+    return x * 0.11359721f - 0.01805700f;
+}
+float idt_applelog(float x) {
+    if (x >= 0.20855606f) return exp2(clamp((x - 0.69336945f) / 0.08550479f, -20.0f, 16.0f)) - 0.00964052f;
+    if (x >= 0.0f) return sqrt(x / 47.28711236f) - 0.05641088f;
+    return -0.05641088f;
+}
+float idt_redlog3g10(float x) {
+    if (x < 0.0f) return (x / 15.1927f) - 0.01f;
+    return ((pow(10.0f, clamp(x / 0.224282f, -10.0f, 8.0f)) - 1.0f) / 155.975327f) - 0.01f;
+}
+float idt_pq(float x) {
+    float xp = pow(saturate(x), 1.0f / 78.84375f);
+    return pow(max(xp - 0.8359375f, 0.0f) / max(18.8515625f - 18.6875f * xp, 1e-6f), 1.0f / 0.1593017578125f) * 100.0f;
+}
+float idt_hlg(float x) {
+    x = max(x, 0.0f);
+    return (x <= 0.5f) ? (x * x / 3.0f) : ((exp(clamp((x - 0.55991073f) / 0.17883277f, -20.0f, 12.0f)) + 0.28466892f) / 12.0f);
+}
+
+float3 apply_idt_fb(float3 rgb, uint mode) {
+    if (mode == 1u) return float3(idt_srgb(rgb.r), idt_srgb(rgb.g), idt_srgb(rgb.b));
+    if (mode == 2u) {
+        float3 l = float3(idt_slog3(rgb.r), idt_slog3(rgb.g), idt_slog3(rgb.b));
+        return max(mul(float3x3(1.6269474f,-0.5401385f,-0.0868089f,-0.1785155f,1.4179409f,-0.2394254f,-0.0444361f,-0.1959200f,1.2403561f), l), 0.0f);
+    }
+    if (mode == 3u) {
+        float3 l = float3(idt_clog3(rgb.r), idt_clog3(rgb.g), idt_clog3(rgb.b));
+        return max(mul(float3x3(1.9238613f,-0.7987607f,-0.1251006f,-0.2043108f,1.4958985f,-0.2915877f,-0.0236850f,-0.4201270f,1.4438120f), l), 0.0f);
+    }
+    if (mode == 4u) {
+        float3 l = float3(idt_vlog(rgb.r), idt_vlog(rgb.g), idt_vlog(rgb.b));
+        return max(mul(float3x3(1.8065759f,-0.6956973f,-0.1108786f,-0.1700903f,1.3059552f,-0.1358649f,-0.0252058f,-0.1544683f,1.1796741f), l), 0.0f);
+    }
+    if (mode == 5u) {
+        float3 l = float3(idt_logc4(rgb.r), idt_logc4(rgb.g), idt_logc4(rgb.b));
+        return max(mul(float3x3(1.8931234f,-0.7808815f,-0.1122419f,-0.2057004f,1.3402575f,-0.1345571f,-0.0127057f,-0.1521849f,1.1648906f), l), 0.0f);
+    }
+    if (mode == 6u) {
+        float3 l = float3(idt_applelog(rgb.r), idt_applelog(rgb.g), idt_applelog(rgb.b));
+        return max(mul(float3x3(1.6604910f,-0.5876411f,-0.0728499f,-0.1245505f,1.1328999f,-0.0083494f,-0.0181508f,-0.1005789f,1.1187297f), l), 0.0f);
+    }
+    if (mode == 7u) {
+        float3 l = float3(idt_redlog3g10(rgb.r), idt_redlog3g10(rgb.g), idt_redlog3g10(rgb.b));
+        return max(mul(float3x3(1.9819760f,-0.9004318f,-0.0815442f,-0.1781432f,1.5004684f,-0.3223252f,-0.1017960f,-0.5352635f,1.6370594f), l), 0.0f);
+    }
+    if (mode == 8u) {
+        float3 l = float3(idt_pq(rgb.r), idt_pq(rgb.g), idt_pq(rgb.b));
+        return max(mul(float3x3(1.6604910f,-0.5876411f,-0.0728499f,-0.1245505f,1.1328999f,-0.0083494f,-0.0181508f,-0.1005789f,1.1187297f), l), 0.0f);
+    }
+    if (mode == 9u) {
+        float3 l = float3(idt_hlg(rgb.r), idt_hlg(rgb.g), idt_hlg(rgb.b));
+        return max(mul(float3x3(1.6604910f,-0.5876411f,-0.0728499f,-0.1245505f,1.1328999f,-0.0083494f,-0.0181508f,-0.1005789f,1.1187297f), l), 0.0f);
+    }
+    return max(rgb, 0.0f);
+}
+
+float hue_w(float h6, float center) {
+    float d = abs(h6 - center);
+    d = min(d, 6.0f - d);
+    return (d < 1.0f) ? (0.5f * (1.0f + cos(SC_PI * d))) : 0.0f;
+}
+
+float3 apply_odt_fb(float3 rgb, uint mode) {
+    rgb = max(rgb, 0.0f);
+    if (mode == 1u) {
+        float l = sc_luma(rgb);
+        rgb = lerp(rgb, float3(l, l, l), saturate((l - 1.2f) / (l + 3.5f)) * 0.22f);
+        float3 v = mul(float3x3(0.59719f,0.35458f,0.04823f,0.07600f,0.90834f,0.01566f,0.02840f,0.13383f,0.83777f), rgb);
+        v = (v * (v + 0.0245786f) - 0.000090537f) / max(v * (0.983729f * v + 0.4329510f) + 0.238081f, 1e-6f);
+        return saturate(mul(float3x3(1.60475f,-0.53108f,-0.07367f,-0.10208f,1.10813f,-0.00605f,-0.00327f,-0.07276f,1.07602f), v));
+    }
+    if (mode == 2u || mode == 3u) {
+        float3 val = mul(float3x3(0.8424791f,0.0784336f,0.0792237f,0.0423282f,0.8784686f,0.0791661f,0.0423757f,0.0784336f,0.8791430f), rgb);
+        val = (clamp(log2(max(val, 1e-10f)), -12.47393f, 4.026069f) + 12.47393f) / 16.5f;
+        float3 x2 = val * val;
+        float3 x4 = x2 * x2;
+        val = 15.5f*x4*x2 - 40.14f*x4*val + 31.96f*x4 - 6.868f*x2*val + 0.4298f*x2 + 0.1191f*val - 0.00232f;
+        if (mode == 3u) {
+            float l = sc_luma(val);
+            val = pow(max(val, 0.0f), float3(1.35f, 1.35f, 1.35f));
+            val = max(l + 1.35f * (val - l), 0.0f);
+        }
+        val = mul(float3x3(1.1968790f,-0.0980209f,-0.0990297f,-0.0528969f,1.1519031f,-0.0989612f,-0.0529716f,-0.0980435f,1.1510737f), val);
+        return saturate(pow(max(val, 0.0f), float3(2.2f, 2.2f, 2.2f)));
+    }
+    if (mode == 4u) {
+        float x = min(rgb.r, min(rgb.g, rgb.b));
+        float off = (x < 0.08f) ? (x - 6.25f * x * x) : 0.04f;
+        rgb -= off;
+        float pk = max(rgb.r, max(rgb.g, rgb.b));
+        if (pk < 0.76f) return saturate(rgb);
+        float np = 1.0f - 0.0576f / (pk - 0.52f);
+        rgb *= np / max(pk, 1e-6f);
+        return saturate(lerp(rgb, float3(np, np, np), 1.0f - 1.0f / (0.15f * (pk - np) + 1.0f)));
+    }
+    if (mode == 5u) {
+        float3 r2 = max(mul(float3x3(0.6274039f,0.3292830f,0.0433131f,0.0690973f,0.9195404f,0.0113623f,0.0163914f,0.0880133f,0.8955953f), rgb), 0.0f);
+        float3 y = pow(saturate(r2 * 0.01f), float3(0.159301758f, 0.159301758f, 0.159301758f));
+        return saturate(pow((0.8359375f + 18.8515625f * y) / (1.0f + 18.6875f * y), float3(78.84375f, 78.84375f, 78.84375f)));
+    }
+    if (mode == 6u) {
+        float3 s = saturate(rgb);
+        return float3(
+            (s.r <= 0.0031308f) ? (s.r * 12.92f) : (1.055f * pow(s.r, 1.0f / 2.4f) - 0.055f),
+            (s.g <= 0.0031308f) ? (s.g * 12.92f) : (1.055f * pow(s.g, 1.0f / 2.4f) - 0.055f),
+            (s.b <= 0.0031308f) ? (s.b * 12.92f) : (1.055f * pow(s.b, 1.0f / 2.4f) - 0.055f)
+        );
+    }
+    return rgb;
+}
+
+float4 colorio_aces_fb(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 px = sc_san4(src.SampleLevel(smp, uv, 0.0f));
+    float a = px.a;
+    float3 orig = (a > 1e-5f) ? (px.rgb / a) : float3(0.0f, 0.0f, 0.0f);
+
+    uint idt = (uint)max(idtMode + 0.5f, 0.0f);
+    uint odt = (uint)max(odtMode + 0.5f, 0.0f);
+    float3 c = apply_idt_fb(orig, idt);
+
+    if (abs(expEv) > 1e-5f) c *= exp2(clamp(expEv, -12.0f, 12.0f));
+
+    if (abs(tempV) > 1e-5f || abs(tintV) > 1e-5f) {
+        float xs = clamp(0.3127f - tempV * 0.065f, 0.21f, 0.44f);
+        float ys = clamp(0.3290f - tempV * 0.042f - tintV * 0.045f, 0.22f, 0.44f);
+        static const float3x3 R2X = float3x3(0.4123908f,0.3575843f,0.1804808f,0.2126390f,0.7151687f,0.0721923f,0.0193308f,0.1191948f,0.9505322f);
+        static const float3x3 X2R = float3x3(3.2409699f,-1.5373832f,-0.4986108f,-0.9692436f,1.8759675f,0.0415551f,0.0556301f,-0.2039770f,1.0569715f);
+        static const float3x3 X2B = float3x3(0.8951f,0.2664f,-0.1614f,-0.7502f,1.7135f,0.0367f,0.0389f,-0.0685f,1.0296f);
+        static const float3x3 B2X = float3x3(0.9869929f,-0.1470543f,0.1599627f,0.4323053f,0.5183603f,0.0492912f,-0.0085287f,0.0400428f,0.9684867f);
+        float3 lr = mul(X2B, float3(0.3127f / 0.3290f, 1.0f, 0.3583f / 0.3290f));
+        float3 ls = max(mul(X2B, float3(xs / ys, 1.0f, (1.0f - xs - ys) / ys)), 1e-4f);
+        c = max(mul(X2R, mul(B2X, mul(X2B, mul(R2X, c)) * (lr / ls))), 0.0f);
+    }
+
+    float3 liftV = float3(liftR, liftG, liftB);
+    float3 gainV = max(float3(gainR, gainG, gainB), 0.0f);
+    float3 gamV  = clamp(float3(gamR, gamG, gamB), 0.05f, 8.0f);
+    c = max(c * gainV + liftV * (1.0f - saturate(c)), 0.0f);
+    c = pow(max(c, 0.0f), 1.0f / gamV);
+
+    float y0 = sc_luma(c);
+    float wsh = 1.0f - smoothstep(0.0f, 0.35f, y0);
+    float whi = smoothstep(0.35f, 1.50f, y0);
+    float wmd = max(1.0f - wsh - whi, 0.0f);
+    c *= exp2(clamp(shBal * wsh + midBal * wmd + hiBal * whi, -6.0f, 6.0f));
+    if (abs(ctrV - 1.0f) > 1e-5f) {
+        float ct = clamp(ctrV, 0.05f, 4.0f);
+        c = 0.18f * pow(max(c / 0.18f, 0.0f), float3(ct, ct, ct));
+    }
+
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float dl = mx - mn;
+    float hdeg = 0.0f;
+    float hsm = 1.0f;
+    if (dl > 1e-5f) {
+        float h6 = (mx == c.r) ? ((c.g - c.b) / dl) : ((mx == c.g) ? ((c.b - c.r) / dl + 2.0f) : ((c.r - c.g) / dl + 4.0f));
+        if (h6 < 0.0f) h6 += 6.0f;
+        float cg = smoothstep(0.0f, 0.03f, dl / max(mx, 1e-4f));
+        float wR = hue_w(h6, 0.0f), wY = hue_w(h6, 1.0f), wG = hue_w(h6, 2.0f);
+        float wC = hue_w(h6, 3.0f), wB = hue_w(h6, 4.0f), wM = hue_w(h6, 5.0f);
+        hdeg = (wR*hvhR + wY*hvhY + wG*hvhG + wC*hvhC + wB*hvhB + wM*hvhM) * cg;
+        hsm  = max(1.0f + (wR*hvsR + wY*hvsY + wG*hvsG + wC*hvsC + wB*hvsB + wM*hvsM) * cg, 0.0f);
+    }
+    if (abs(hdeg) > 1e-4f) {
+        float ang = hdeg * (SC_PI / 180.0f);
+        float3 k = float3(0.57735027f, 0.57735027f, 0.57735027f);
+        c = max(c * cos(ang) + cross(k, c) * sin(ang) + k * dot(k, c) * (1.0f - cos(ang)), 0.0f);
+    }
+    float totalSat = max(satV * hsm * max(1.0f + svlSh * wsh + svlHi * whi, 0.0f), 0.0f);
+    if (abs(totalSat - 1.0f) > 1e-4f) {
+        float ym = sc_luma(c);
+        c = max(lerp(float3(ym, ym, ym), c, totalSat), 0.0f);
+    }
+
+    c = apply_odt_fb(c, odt);
+    float m = saturate(mixAmt);
+    if (m < 0.9999f) c = lerp(orig, c, m);
+    return sc_san4(float4(c * a, a));
+}
+
+]]

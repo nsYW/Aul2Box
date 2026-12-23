@@ -1,0 +1,402 @@
+@2D剛体
+--information:Aul2Box 2D剛体物理レイヤ接続 (動的/静的/キネマティック 5形状決定論物理)
+--label:Aul2Box\粒子
+--require:2003500
+--track@p2_world_id:物理場ID,1,16,1,1
+--select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2
+--select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4
+--check@p2_auto:自動寸法,1
+--track@p2_scale_pct:判定倍率,10,300,100,1
+--group@grp_custom:手動寸法,true
+--hide@grp_custom:p2_auto~=0
+--track@p2_cw:判定幅,4,4096,120,1
+--track@p2_ch:判定高,4,4096,120,1
+--trackgroup@p2_cw,p2_ch:手動WH
+--group@grp_dyn:物理設定,true
+--track@p2_mass:質量,0.05,500,1.0,0.05
+--track@p2_rest:反発係数,0,1,0.55,0.02
+--track@p2_fric:摩擦係数,0,2,0.45,0.02
+--track@p2_vx:初速X,-4000,4000,0,5
+--track@p2_vy:初速Y,-4000,4000,0,5
+--trackgroup@p2_vx,p2_vy:初速XY
+--track@p2_angvel:角速度,-1440,1440,0,2
+--track@p2_gscale:重力倍率,-5,5,1.0,0.05
+--track@p2_start_off:開始遅延,0,10000,0,1
+--check@p2_apply_pos:位置反映,1
+--check@p2_apply_rot:回転反映,1
+--check@p2_debug:枠を表示,0
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local tbl_sort   = table.sort
+local tbl_concat = table.concat
+local TWO_PI     = 2.0 * math_pi
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    local old = package.path
+    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old then
+        package.path = old .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+        if ok and raw_type(mod) == "table" then return mod end
+    end
+    if obj and raw_type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and raw_type(mod) == "table" then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function safe_gv(name, t_sec, fallback)
+    if raw_type(obj.getvalue) == "function" then
+        local ok, v = pcall(obj.getvalue, name, t_sec)
+        if ok and raw_type(v) == "number" and v >= -1e300 and v <= 1e300 then return v end
+    end
+    return fallback
+end
+
+local function push_line_quad(verts, vn, ax, ay, bx, by, half_w, r, g, b, a)
+    local dx, dy = bx - ax, by - ay
+    local len = math_sqrt(dx * dx + dy * dy)
+    if len < 1e-4 then return vn end
+    local nx = -dy * (half_w / len)
+    local ny =  dx * (half_w / len)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { ax - nx, ay - ny, 0.0, pr, pg, pb, a }
+    verts[vn + 2] = { bx - nx, by - ny, 0.0, pr, pg, pb, a }
+    verts[vn + 3] = { bx + nx, by + ny, 0.0, pr, pg, pb, a }
+    verts[vn + 4] = { ax + nx, ay + ny, 0.0, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function destroy_phys_handle(nat, sim)
+    if not nat or raw_type(sim) ~= "table" or sim.h == nil then return end
+    if raw_type(nat.phys2d_destroy) == "function" then
+        pcall(nat.phys2d_destroy, sim.h)
+    elseif raw_type(nat.destroy) == "function" then
+        pcall(nat.destroy, sim.h)
+    end
+    sim.h = nil
+    sim.gc = nil
+end
+
+local function wrap_guard(nat, hnd)
+    if nat and hnd ~= nil and raw_type(nat.wrap_handle) == "function" then
+        local ok, ud = pcall(nat.wrap_handle, hnd)
+        if ok then return ud end
+    end
+    return nil
+end
+
+local function sort_ids(a, b) return a < b end
+
+local function local_step_world(world, target_frame, fps)
+    if raw_type(world.step_fn) == "function" then
+        return world.step_fn(world, target_frame, fps)
+    end
+    local cfg = world.cfg
+    local specs = world.specs
+    local ids = {}
+    local n_ids = 0
+    for id, sp in pairs(specs) do
+        if raw_type(sp) == "table" then n_ids = n_ids + 1; ids[n_ids] = id end
+    end
+    if n_ids == 0 then return {} end
+    tbl_sort(ids, sort_ids)
+
+    local sig_parts = { cfg.sig or "" }
+    for i = 1, n_ids do sig_parts[i + 1] = specs[ids[i]].sig or "" end
+    local full_sig = tbl_concat(sig_parts, "|")
+
+    if world.last_frame == target_frame and world.last_sig == full_sig and raw_type(world.last_states) == "table" then
+        return world.last_states
+    end
+
+    local nat = B and B.core() or nil
+    if nat and raw_type(nat.phys2d_create) == "function"
+       and raw_type(nat.phys2d_add_body) == "function"
+       and raw_type(nat.phys2d_add_plane) == "function"
+       and raw_type(nat.phys2d_step) == "function"
+       and raw_type(nat.phys2d_get_bodies) == "function" then
+        local sim = world.sim
+        local valid = (raw_type(sim) == "table" and sim.h ~= nil)
+                      and (raw_type(nat.is_valid) ~= "function" or nat.is_valid(sim.h))
+        if not valid or sim.sig ~= full_sig then
+            destroy_phys_handle(nat, sim)
+            local ok_c, wh = pcall(nat.phys2d_create, cfg.scale)
+            if ok_c and wh then
+                if cfg.floor_on then pcall(nat.phys2d_add_plane, wh, "PY", cfg.floor_y, cfg.wall_fric, cfg.wall_rest) end
+                if cfg.ceil_on  then pcall(nat.phys2d_add_plane, wh, "MY", cfg.ceil_y,  cfg.wall_fric, cfg.wall_rest) end
+                if cfg.left_on  then pcall(nat.phys2d_add_plane, wh, "MX", cfg.left_x,  cfg.wall_fric, cfg.wall_rest) end
+                if cfg.right_on then pcall(nat.phys2d_add_plane, wh, "PX", cfg.right_x, cfg.wall_fric, cfg.wall_rest) end
+                for p = 1, #cfg.planes do
+                    local pl = cfg.planes[p]
+                    pcall(nat.phys2d_add_plane, wh, pl.nx, pl.ny, pl.dist_px, cfg.wall_fric, cfg.wall_rest)
+                end
+                for i = 1, n_ids do
+                    local sp = specs[ids[i]]
+                    pcall(nat.phys2d_add_body, wh,
+                        sp.id, sp.body_type, sp.shape,
+                        sp.px, sp.py, sp.sx, sp.sy, sp.angle,
+                        sp.vx, sp.vy, sp.angvel,
+                        sp.mass, sp.friction, sp.restitution,
+                        sp.gx, sp.gy)
+                end
+                sim = { h = wh, gc = wrap_guard(nat, wh), sig = full_sig }
+                world.sim = sim
+            end
+        end
+
+        if world.sim and world.sim.h then
+            pcall(nat.phys2d_step, world.sim.h, target_frame, fps, cfg.substeps)
+            local ok_g, arr, cnt = pcall(nat.phys2d_get_bodies, world.sim.h)
+            if ok_g and raw_type(arr) == "table" then
+                local n_got = math_min(tonumber(cnt) or math_floor(#arr / 7), math_floor(#arr / 7))
+                local states = {}
+                for i = 1, n_got do
+                    local b = (i - 1) * 7
+                    local bid = math_floor((arr[b + 1] or 0) + 0.5)
+                    states[bid] = {
+                        x = arr[b + 2] or 0.0, y = arr[b + 3] or 0.0,
+                        angle = arr[b + 4] or 0.0,
+                        vx = arr[b + 5] or 0.0, vy = arr[b + 6] or 0.0,
+                        angvel = arr[b + 7] or 0.0
+                    }
+                end
+                world.last_states = states
+                world.last_frame = target_frame
+                world.last_sig = full_sig
+                return states
+            end
+        end
+    end
+
+    local bodies = {}
+    for i = 1, n_ids do
+        local sp = specs[ids[i]]
+        bodies[i] = {
+            id = sp.id, btype = sp.body_type, shape = sp.shape,
+            x = sp.px, y = sp.py, angle = sp.angle,
+            vx = sp.vx, vy = sp.vy, angvel = sp.angvel,
+            r = math_min(sp.sx, sp.sy) * 0.5,
+            rest = sp.restitution, fric = sp.friction,
+            gx = sp.gx * cfg.scale, gy = sp.gy * cfg.scale
+        }
+    end
+    local steps = math_min(target_frame, 1800)
+    local sub = math_max(1, math_min(6, cfg.substeps))
+    local dt = (1.0 / math_max(1.0, fps)) / sub
+    for _ = 1, steps do
+        for _ = 1, sub do
+            for i = 1, n_ids do
+                local b = bodies[i]
+                if b.btype == 1 then
+                    b.vx = (b.vx + b.gx * dt) * 0.9995
+                    b.vy = (b.vy + b.gy * dt) * 0.9995
+                    b.x = b.x + b.vx * dt
+                    b.y = b.y + b.vy * dt
+                    b.angle = b.angle + b.angvel * dt
+                    if cfg.floor_on and b.y + b.r > cfg.floor_y then
+                        b.y = cfg.floor_y - b.r
+                        if b.vy > 0.0 then
+                            b.vy = -b.vy * b.rest * cfg.wall_rest
+                            b.vx = b.vx * math_max(0.0, 1.0 - math_min(b.fric, cfg.wall_fric) * 0.15)
+                        end
+                    end
+                    if cfg.ceil_on and b.y - b.r < cfg.ceil_y then
+                        b.y = cfg.ceil_y + b.r
+                        if b.vy < 0.0 then b.vy = -b.vy * b.rest * cfg.wall_rest end
+                    end
+                    if cfg.left_on and b.x - b.r < cfg.left_x then
+                        b.x = cfg.left_x + b.r
+                        if b.vx < 0.0 then b.vx = -b.vx * b.rest * cfg.wall_rest end
+                    end
+                    if cfg.right_on and b.x + b.r > cfg.right_x then
+                        b.x = cfg.right_x - b.r
+                        if b.vx > 0.0 then b.vx = -b.vx * b.rest * cfg.wall_rest end
+                    end
+                end
+            end
+        end
+    end
+    local states = {}
+    for i = 1, n_ids do
+        local b = bodies[i]
+        states[b.id] = { x = b.x, y = b.y, angle = b.angle, vx = b.vx, vy = b.vy, angvel = b.angvel }
+    end
+    world.last_states = states
+    world.last_frame = target_frame
+    world.last_sig = full_sig
+    return states
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local wid        = math_floor(safe_clamp(p2_world_id, 1, 16, 1))
+local btype_ui   = math_floor(safe_clamp(p2_btype, 0, 2, 0))
+local shape_ui   = math_floor(safe_clamp(p2_shape, 0, 4, 0))
+local auto_sz    = (safe_clamp(p2_auto, 0, 1, 1) >= 0.5)
+local sz_mult    = safe_clamp(p2_scale_pct, 10.0, 300.0, 100.0) * 0.01
+local custom_w   = safe_clamp(p2_cw, 4.0, 4096.0, 120.0)
+local custom_h   = safe_clamp(p2_ch, 4.0, 4096.0, 120.0)
+local mass       = safe_clamp(p2_mass, 0.05, 500.0, 1.0)
+local rest       = safe_clamp(p2_rest, 0.0, 1.0, 0.55)
+local fric       = safe_clamp(p2_fric, 0.0, 2.0, 0.45)
+local ivx        = safe_clamp(p2_vx, -4000.0, 4000.0, 0.0)
+local ivy        = safe_clamp(p2_vy, -4000.0, 4000.0, 0.0)
+local iangvel    = safe_clamp(p2_angvel, -1440.0, 1440.0, 0.0)
+local gscale     = safe_clamp(p2_gscale, -5.0, 5.0, 1.0)
+local start_off  = math_floor(safe_clamp(p2_start_off, 0, 100000, 0))
+local apply_pos  = (safe_clamp(p2_apply_pos, 0, 1, 1) >= 0.5)
+local apply_rot  = (safe_clamp(p2_apply_rot, 0, 1, 1) >= 0.5)
+local show_dbg   = (safe_clamp(p2_debug, 0, 1, 0) >= 0.5)
+
+local fps        = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
+local frame      = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local layer_id   = math_floor(safe_clamp(obj.layer, 1, 10000, 1))
+local obj_idx    = math_floor(safe_clamp(obj.index, 0, 999, 0))
+local body_id    = layer_id * 1000 + obj_idx + 1
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.phys2d = _G._AUL2_BUS.phys2d or {}
+local world = _G._AUL2_BUS.phys2d[wid]
+if raw_type(world) ~= "table" then
+    local sw = safe_clamp(obj.screen_w, 256, 8192, 1280)
+    local sh = safe_clamp(obj.screen_h, 256, 8192, 720)
+    world = {
+        cfg = {
+            world_id = wid, scale = 100.0, gx = 0.0, gy = 9.8,
+            substeps = 6, start_frame = 0,
+            wall_fric = 0.5, wall_rest = 0.6,
+            floor_on = true,  floor_y = sh * 0.45,
+            ceil_on  = false, ceil_y  = -sh * 0.48,
+            left_on  = true,  left_x  = -sw * 0.48,
+            right_on = true,  right_x =  sw * 0.48,
+            planes = {},
+            sig = "default_" .. tostring(sw) .. "x" .. tostring(sh)
+        },
+        specs = {},
+        sim = nil,
+        last_states = {}
+    }
+    _G._AUL2_BUS.phys2d[wid] = world
+end
+
+local cfg = world.cfg
+local eff_start = (cfg.start_frame or 0) + start_off
+local start_t = eff_start / fps
+local cur_x  = safe_clamp(obj.x, -1e5, 1e5, 0.0)
+local cur_y  = safe_clamp(obj.y, -1e5, 1e5, 0.0)
+local cur_rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
+local cur_zm = safe_clamp(obj.zoom, 0.05, 100.0, 1.0)
+
+local init_x, init_y, init_rz
+if btype_ui == 2 then
+    init_x  = cur_x + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
+    init_y  = cur_y + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
+    init_rz = cur_rz
+else
+    init_x  = safe_gv("x", start_t, cur_x)
+    init_y  = safe_gv("y", start_t, cur_y)
+    init_rz = safe_gv("rz", start_t, cur_rz)
+end
+
+local sx = safe_clamp((auto_sz and (w * cur_zm) or custom_w) * sz_mult, 2.0, 8192.0, 64.0)
+local sy = safe_clamp((auto_sz and (h * cur_zm) or custom_h) * sz_mult, 2.0, 8192.0, 64.0)
+
+local nat_btype = (btype_ui == 0) and 1 or 2
+local nat_shape = shape_ui + 1
+local gx = (cfg.gx or 0.0) * gscale
+local gy = (cfg.gy or 9.8) * gscale
+
+local b_sig = string.format("%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.1f;m=%.2f,%.2f,%.2f;g=%.2f,%.2f",
+    body_id, nat_btype, nat_shape,
+    init_x, init_y, sx, sy, init_rz,
+    ivx, ivy, iangvel, mass, fric, rest, gx, gy)
+
+world.specs[body_id] = {
+    id = body_id,
+    body_type = nat_btype,
+    shape = nat_shape,
+    px = init_x, py = init_y,
+    sx = sx, sy = sy,
+    angle = init_rz,
+    vx = ivx, vy = ivy, angvel = iangvel,
+    mass = mass, friction = fric, restitution = rest,
+    gx = gx, gy = gy,
+    sig = b_sig
+}
+
+local target_f = math_max(0, frame - eff_start)
+local states = local_step_world(world, target_f, fps)
+local st = states[body_id]
+
+if btype_ui == 0 and st then
+    if apply_pos then
+        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (st.x - cur_x)
+        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (st.y - cur_y)
+    end
+    if apply_rot then
+        obj.rz = cur_rz + (st.angle - init_rz)
+    end
+end
+
+if show_dbg then
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    obj.draw(0, 0, 0, 1.0, 1.0)
+    local verts = {}
+    local vn = 0
+    local hw = (sx / math_max(cur_zm, 0.05)) * 0.5
+    local hh = (sy / math_max(cur_zm, 0.05)) * 0.5
+    local lw = 1.5
+    local cr, cg, cb = (btype_ui == 0) and 0.98 or 0.22, (btype_ui == 0) and 0.45 or 0.74, (btype_ui == 0) and 0.09 or 0.97
+    if nat_shape == 2 then
+        local segs = 20
+        for s = 0, segs - 1 do
+            local a0 = (s / segs) * TWO_PI
+            local a1 = ((s + 1) / segs) * TWO_PI
+            vn = push_line_quad(verts, vn, math_cos(a0) * hw, math_sin(a0) * hw, math_cos(a1) * hw, math_sin(a1) * hw, lw, cr, cg, cb, 0.95)
+        end
+    elseif nat_shape == 5 then
+        local lv = { { 0.0, -4.0 * hh / 3.0 }, { hw, 2.0 * hh / 3.0 }, { -hw, 2.0 * hh / 3.0 } }
+        for k = 1, 3 do
+            local p0, p1 = lv[k], lv[(k % 3) + 1]
+            vn = push_line_quad(verts, vn, p0[1], p0[2], p1[1], p1[2], lw, cr, cg, cb, 0.95)
+        end
+    else
+        vn = push_line_quad(verts, vn, -hw, -hh,  hw, -hh, lw, cr, cg, cb, 0.95)
+        vn = push_line_quad(verts, vn,  hw, -hh,  hw,  hh, lw, cr, cg, cb, 0.95)
+        vn = push_line_quad(verts, vn,  hw,  hh, -hw,  hh, lw, cr, cg, cb, 0.95)
+        vn = push_line_quad(verts, vn, -hw,  hh, -hw, -hh, lw, cr, cg, cb, 0.95)
+    end
+    if vn >= 4 then obj.drawpoly(verts, 4) end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+end

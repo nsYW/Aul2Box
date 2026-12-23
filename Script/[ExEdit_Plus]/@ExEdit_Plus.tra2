@@ -1,0 +1,107 @@
+@補間移動
+--label:ExEdit_Plus
+--speed:0,0
+local math_modf = math.modf
+local math_sqrt = math.sqrt
+local index, ratio = math_modf(obj.getpoint("index"))
+local num = obj.getpoint("num")
+
+local x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3
+if index > 0 or obj.getpoint("accelerate") then
+	x0, y0, z0 = obj.getpoint(index - 1, 0, 3)
+else
+	x0, y0, z0 = obj.getpoint(0, 0, 3)
+	x1, y1, z1 = obj.getpoint(1, 0, 3)
+	x2, y2, z2 = obj.getpoint(2, 0, 3)
+	x0 = x0 + (x0 - x1 * 2 + x2) * 0.5
+	y0 = (y0 or 0) + ((y0 or 0) - (y1 or 0) * 2 + (y2 or 0)) * 0.5
+	z0 = (z0 or 0) + ((z0 or 0) - (z1 or 0) * 2 + (z2 or 0)) * 0.5
+end
+if index < num - 2 or obj.getpoint("decelerate") then
+	x3, y3, z3 = obj.getpoint(index + 2, 0, 3)
+else
+	x3, y3, z3 = obj.getpoint(num - 1, 0, 3)
+	x2, y2, z2 = obj.getpoint(num - 2, 0, 3)
+	x1, y1, z1 = obj.getpoint(num - 3, 0, 3)
+	x3 = x3 + (x3 - x2 * 2 + x1) * 0.5
+	y3 = (y3 or 0) + ((y3 or 0) - (y2 or 0) * 2 + (y1 or 0)) * 0.5
+	z3 = (z3 or 0) + ((z3 or 0) - (z2 or 0) * 2 + (z1 or 0)) * 0.5
+end
+x1, y1, z1 = obj.getpoint(index, 0, 3)
+x2, y2, z2 = obj.getpoint(index + 1, 0, 3)
+
+local _, n = obj.getpoint("link")
+if n < 3 then
+	z0, z1, z2, z3 = 0, 0, 0, 0
+	if n < 2 then
+		y0, y1, y2, y3 = 0, 0, 0, 0
+	else
+		y0, y1, y2, y3 = y0 or 0, y1 or 0, y2 or 0, y3 or 0
+	end
+else
+	y0, y1, y2, y3 = y0 or 0, y1 or 0, y2 or 0, y3 or 0
+	z0, z1, z2, z3 = z0 or 0, z1 or 0, z2 or 0, z3 or 0
+end
+
+-- Centripetal Catmull-Rom (alpha = 0.5, cusp-free) in Hermite + Horner cubic form
+local dx01, dy01, dz01 = x1 - x0, y1 - y0, z1 - z0
+local dx12, dy12, dz12 = x2 - x1, y2 - y1, z2 - z1
+local dx23, dy23, dz23 = x3 - x2, y3 - y2, z3 - z2
+
+local d12 = dx12 * dx12 + dy12 * dy12 + dz12 * dz12
+if d12 <= 1e-24 then
+	return x1
+end
+local dt12 = math_sqrt(math_sqrt(d12))
+
+local d01 = dx01 * dx01 + dy01 * dy01 + dz01 * dz01
+local m1
+if d01 <= 1e-24 then
+	m1 = 0
+else
+	local dt01 = math_sqrt(math_sqrt(d01))
+	m1 = ((dt12 * dt12 / dt01) * dx01 + dt01 * dx12) / (dt01 + dt12)
+end
+
+local d23 = dx23 * dx23 + dy23 * dy23 + dz23 * dz23
+local m2
+if d23 <= 1e-24 then
+	m2 = 0
+else
+	local dt23 = math_sqrt(math_sqrt(d23))
+	m2 = (dt23 * dx12 + (dt12 * dt12 / dt23) * dx23) / (dt12 + dt23)
+end
+
+local a = m1 + m2 - 2 * dx12
+local b = 3 * dx12 - 2 * m1 - m2
+return ((a * ratio + b) * ratio + m1) * ratio + x1
+
+@回転
+--label:ExEdit_Plus
+--param:100
+local math_sqrt = math.sqrt
+local math_atan2 = math.atan2
+local math_sin = math.sin
+local math_cos = math.cos
+local index = obj.getpoint("index")
+local i = obj.getpoint("link")
+local num = obj.getpoint("param")
+local ang_off = math.pi * index * num * 0.02
+if i == 0 then
+	local cx = obj.getpoint(1, 0)
+	local x = obj.getpoint(0, 0) - cx
+	local y = obj.getpoint(0, 1) - obj.getpoint(1, 1)
+	local l = math_sqrt(x * x + y * y)
+	if l <= 1e-12 then return cx end
+	local r = math_atan2(x, -y) + ang_off
+	return cx + l * math_sin(r)
+elseif i == 1 then
+	local cy = obj.getpoint(1, 0)
+	local x = obj.getpoint(0, -1) - obj.getpoint(1, -1)
+	local y = obj.getpoint(0, 0) - cy
+	local l = math_sqrt(x * x + y * y)
+	if l <= 1e-12 then return cy end
+	local r = math_atan2(x, -y) + ang_off
+	return cy - l * math_cos(r)
+end
+return obj.getpoint("default")

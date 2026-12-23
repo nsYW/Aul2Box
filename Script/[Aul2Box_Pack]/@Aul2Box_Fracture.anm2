@@ -1,0 +1,1337 @@
+@ガラス破砕
+--information:Aul2Box ガラス破砕 (Voronoi径向物理破砕 ＋ ひび割れガラス屈折)
+--label:Aul2Box\破壊分割
+--require:2003500
+--select@gl_mode:破砕種別=0,放射破砕=0,亀裂屈折=1
+--track@sh_prog:進行度,0,100,35,0.1
+--track@sh_seed:乱数種,0,9999,1,1
+--group@grp_sh:放射設定,true
+--hide@grp_sh:gl_mode~=0
+--track@sh_count:破片数,4,120,36,1
+--track@sh_ix:衝撃X,-2000,2000,0,1
+--track@sh_iy:衝撃Y,-2000,2000,0,1
+--trackgroup@sh_ix,sh_iy:衝撃位置
+--track@sh_radial:集中度,0,100,65,1
+--track@sh_blast:飛散初速,0,2000,420,1
+--track@sh_grav:重力,-2000,2000,680,1
+--track@sh_spin:回転力,0,1000,260,1
+--track@sh_depth:奥行飛散,0,2000,320,1
+--check@sh_anchor:衝撃点,1
+--check@sh_fade:末端消滅,0
+--group@grp_cr:亀裂設定,true
+--hide@grp_cr:gl_mode~=1
+--track@gl_count:ひび密度,2,60,14,0.5
+--track@gl_refract:屈折強度,0,100,28,0.5
+--track@gl_edge:亀裂光沢,0,300,140,1
+--color@gl_tint:ガラス色,0xc8ecff
+--track@gl_tint_amt:色調混合,0,100,18,0.5
+
+--[[pixelshader@fbm_cracked_glass:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float density;
+    float refractAmt;
+    float edgeBoost;
+    float prog;
+    float tintR;
+    float tintG;
+    float tintB;
+    float tintMix;
+    float seedVal;
+    float pad0;
+};
+
+float2 hash22_gl(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.171f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float4 fbm_cracked_glass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invSize = float2(1.0f / W, 1.0f / H);
+    float minDim = min(W, H);
+    float cellPx = max(minDim / max(density, 1.0f), 8.0f);
+
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
+    if (oa <= 1e-5f || prog <= 1e-4f) return orig;
+
+    float2 centered = (uv - 0.5f) * float2(W / minDim, H / minDim);
+    float rDist = length(centered);
+    float maxR = length(float2(W, H) * (0.5f / minDim)) + 0.15f;
+    float activeR = saturate(prog) * maxR;
+    float fracMask = 1.0f - smoothstep(activeR - 0.10f, activeR + 0.04f, rDist);
+    if (fracMask <= 1e-4f) return orig;
+
+    float2 p = pos.xy / cellPx;
+    float2 ip = floor(p);
+    float2 fp = frac(p);
+
+    float d1 = 1e6f;
+    float d2 = 1e6f;
+    float2 bestId = float2(0.0f, 0.0f);
+    float2 bestVec = float2(0.0f, 0.0f);
+    float2 secVec = float2(0.0f, 0.0f);
+
+    [unroll]
+    for (int gy = -1; gy <= 1; ++gy) {
+        [unroll]
+        for (int gx = -1; gx <= 1; ++gx) {
+            float2 nb = float2((float)gx, (float)gy);
+            float2 cid = ip + nb;
+            float2 h = hash22_gl(cid, seedVal);
+            float2 feat = nb + 0.12f + 0.76f * h;
+            float2 diff = feat - fp;
+            float dist = length(diff);
+            if (dist < d1) {
+                d2 = d1; secVec = bestVec;
+                d1 = dist; bestVec = diff; bestId = cid;
+            } else if (dist < d2) {
+                d2 = dist; secVec = diff;
+            }
+        }
+    }
+
+    float2 bisRaw = secVec - bestVec;
+    float bisLen = length(bisRaw);
+    float2 bisDir = (bisLen > 1e-5f) ? (bisRaw / bisLen) : float2(1.0f, 0.0f);
+    float edgeDistPx = dot(0.5f * (bestVec + secVec), bisDir) * cellPx;
+
+    float2 shardRnd = hash22_gl(bestId, seedVal + 53.0f) * 2.0f - 1.0f;
+    float3 Nraw = float3(shardRnd.x * 0.48f, shardRnd.y * 0.48f, 1.0f);
+    float3 N = Nraw / max(length(Nraw), 1e-5f);
+    float2 refrOff = N.xy * (refractAmt * 1.15f * fracMask) * invSize;
+
+    float4 sR = src.SampleLevel(smp, saturate(uv + refrOff * 1.08f), 0.0f);
+    float4 sG = src.SampleLevel(smp, saturate(uv + refrOff), 0.0f);
+    float4 sB = src.SampleLevel(smp, saturate(uv + refrOff * 0.92f), 0.0f);
+    float aR = ((asuint(sR.a) & 0x7F800000u) != 0x7F800000u) ? saturate(sR.a) : 0.0f;
+    float aG = ((asuint(sG.a) & 0x7F800000u) != 0x7F800000u) ? saturate(sG.a) : 0.0f;
+    float aB = ((asuint(sB.a) & 0x7F800000u) != 0x7F800000u) ? saturate(sB.a) : 0.0f;
+    float3 refrRgb = float3(
+        (aR > 1e-5f) ? (sR.r / aR) : 0.0f,
+        (aG > 1e-5f) ? (sG.g / aG) : 0.0f,
+        (aB > 1e-5f) ? (sB.b / aB) : 0.0f
+    );
+    float3 origRgb = clamp(orig.rgb / oa, -65000.0f, 65000.0f);
+    float3 glassRgb = lerp(origRgb, clamp(refrRgb, -65000.0f, 65000.0f), fracMask);
+
+    float NoV = saturate(N.z);
+    float fresnel = 0.04f + 0.96f * pow(max(1.0f - NoV, 0.0f), 4.0f);
+    float crackCore = 1.0f - smoothstep(0.35f, 2.2f, edgeDistPx);
+    float crackBevel = (1.0f - smoothstep(1.5f, 6.0f, edgeDistPx)) * 0.35f;
+    float3 tintCol = float3(tintR, tintG, tintB);
+
+    glassRgb = lerp(glassRgb, glassRgb * tintCol + tintCol * 0.15f, saturate(tintMix) * fracMask);
+    glassRgb += tintCol * (fresnel * 0.55f + (crackCore + crackBevel) * edgeBoost) * fracMask;
+    glassRgb = clamp(glassRgb, -65000.0f, 65000.0f);
+    return float4(glassRgb * oa, oa);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536)
+    local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+
+local function clip_halfplane(poly, ax, ay, bx, by)
+    if B and raw_type(B.clip_polygon_halfplane) == "function" then
+        return B.clip_polygon_halfplane(poly, ax, ay, bx, by)
+    end
+    local n = #poly
+    if n < 3 then return {} end
+    local ex, ey = bx - ax, by - ay
+    local out, out_n = {}, 0
+    local px, py = poly[n][1], poly[n][2]
+    local dp = ex * (py - ay) - ey * (px - ax)
+    for i = 1, n do
+        local qx, qy = poly[i][1], poly[i][2]
+        local dq = ex * (qy - ay) - ey * (qx - ax)
+        if dq >= 0.0 then
+            if dp < 0.0 then
+                local t = dp / (dp - dq)
+                out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+            end
+            out_n = out_n + 1; out[out_n] = { qx, qy }
+        elseif dp >= 0.0 then
+            local t = dp / (dp - dq)
+            out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+        end
+        px, py, dp = qx, qy, dq
+    end
+    return out
+end
+
+local function poly_moments(poly)
+    if B and raw_type(B.polygon_moments) == "function" then return B.polygon_moments(poly) end
+    local n = #poly
+    if n < 3 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local a2, cx6, cy6, i12 = 0.0, 0.0, 0.0, 0.0
+    local x0, y0 = poly[n][1], poly[n][2]
+    for i = 1, n do
+        local x1, y1 = poly[i][1], poly[i][2]
+        local cr = x0 * y1 - x1 * y0
+        a2 = a2 + cr; cx6 = cx6 + (x0 + x1) * cr; cy6 = cy6 + (y0 + y1) * cr
+        i12 = i12 + cr * (x0 * x0 + x0 * x1 + x1 * x1 + y0 * y0 + y0 * y1 + y1 * y1)
+        x0, y0 = x1, y1
+    end
+    local area = math_abs(a2 * 0.5)
+    if area < 1e-12 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local cx, cy = cx6 / (3.0 * a2), cy6 / (3.0 * a2)
+    return area, cx, cy, math_max(1e-6, math_abs(i12 / 12.0) - area * (cx * cx + cy * cy)), a2 * 0.5
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(gl_mode, 0, 1, 0))
+local prog = safe_clamp(sh_prog, 0.0, 100.0, 35.0) * 0.01
+local sd = math_floor(safe_clamp(sh_seed, 0, 99999, 1))
+
+if mode == 1 then
+    if raw_type(obj.pixelshader) ~= "function" then return end
+    local tr, tg, tb = unpack_rgb01(gl_tint)
+    obj.pixelshader("fbm_cracked_glass", "object", "object", {
+        w, h,
+        safe_clamp(gl_count, 2.0, 60.0, 14.0),
+        safe_clamp(gl_refract, 0.0, 100.0, 28.0),
+        safe_clamp(gl_edge, 0.0, 300.0, 140.0) * 0.01,
+        prog, tr, tg, tb,
+        safe_clamp(gl_tint_amt, 0.0, 100.0, 18.0) * 0.01,
+        sd, 0.0
+    }, "copy", "clamp")
+    return
+end
+
+if sh_anchor ~= 0 and raw_type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "sh_ix,sh_iy", 0)
+end
+if prog <= 1e-5 then return end
+
+local n_sites = math_floor(safe_clamp(sh_count, 4, 120, 36))
+local ix = safe_clamp(sh_ix, -2000.0, 2000.0, 0.0)
+local iy = safe_clamp(sh_iy, -2000.0, 2000.0, 0.0)
+local radial_bias = safe_clamp(sh_radial, 0.0, 100.0, 65.0) * 0.01
+local blast = safe_clamp(sh_blast, 0.0, 2000.0, 420.0)
+local grav = safe_clamp(sh_grav, -2000.0, 2000.0, 680.0)
+local spin_spd = safe_clamp(sh_spin, 0.0, 1000.0, 260.0) * DEG2RAD
+local z_depth = safe_clamp(sh_depth, 0.0, 2000.0, 320.0)
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local maxR = math_sqrt(w * w + h * h) * 0.72
+
+local sx, sy = {}, {}
+for i = 1, n_sites do
+    local u1, u2 = hash01(i, 1, sd), hash01(i, 2, sd)
+    local ux, uy = (u1 - 0.5) * w * 0.96, (u2 - 0.5) * h * 0.96
+    local ang = (i - 0.5 + (u1 - 0.5) * 0.65) * (2.0 * math_pi / n_sites) * 2.6180339887
+    local r_rad = (u2 * u2) * maxR
+    local rx = math_max(-hw * 0.98, math_min(hw * 0.98, ix + math_cos(ang) * r_rad))
+    local ry = math_max(-hh * 0.98, math_min(hh * 0.98, iy + math_sin(ang) * r_rad))
+    sx[i] = ux + (rx - ux) * radial_bias
+    sy[i] = uy + (ry - uy) * radial_bias
+end
+
+local avg_area = (w * h) / n_sites
+local steps = 12
+local dt = (prog * 1.5) / steps
+local drag = 0.25
+local verts, vn = {}, 0
+
+for i = 1, n_sites do
+    local six, siy = sx[i], sy[i]
+    local poly = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } }
+    for j = 1, n_sites do
+        if j ~= i then
+            local dx, dy = sx[j] - six, sy[j] - siy
+            if dx * dx + dy * dy > 1e-6 then
+                local mx, my = 0.5 * (six + sx[j]), 0.5 * (siy + sy[j])
+                poly = clip_halfplane(poly, mx, my, mx - dy, my + dx)
+                if #poly < 3 then break end
+            end
+        end
+    end
+    if #poly >= 3 then
+        local area, cx, cy, inertia = poly_moments(poly)
+        if area > 1.0 then
+            local mass_ratio = math_max(0.25, math_min(4.0, area / math_max(avg_area, 1.0)))
+            local inv_sqrt_m = 1.0 / math_sqrt(mass_ratio)
+            local inv_i = math_max(0.3, math_min(3.0, math_sqrt(avg_area * avg_area / math_max(inertia, 1.0))))
+            local rdx, rdy = cx - ix, cy - iy
+            local dist = math_sqrt(rdx * rdx + rdy * rdy) + 1e-3
+            local falloff = 1.0 / (0.35 + dist / math_max(maxR * 0.55, 1.0))
+            local jitter_v = 0.65 + 0.70 * hash01(i, 3, sd)
+            local vx = (rdx / dist) * blast * falloff * inv_sqrt_m * jitter_v
+            local vy = (rdy / dist) * blast * falloff * inv_sqrt_m * jitter_v
+            local vz = (hash01(i, 4, sd) * 2.0 - 0.75) * z_depth * falloff * inv_sqrt_m
+            local wx = (hash01(i, 5, sd) * 2.0 - 1.0) * spin_spd * inv_i
+            local wy = (hash01(i, 6, sd) * 2.0 - 1.0) * spin_spd * inv_i
+            local wz = (hash01(i, 7, sd) * 2.0 - 1.0) * spin_spd * inv_i
+
+            local px, py, pz = cx, cy, 0.0
+            local qw, qx, qy, qz = 1.0, 0.0, 0.0, 0.0
+            for _ = 1, steps do
+                local ax, ay, az = -drag * vx, grav - drag * vy, -drag * vz
+                vx = vx + 0.5 * ax * dt; vy = vy + 0.5 * ay * dt; vz = vz + 0.5 * az * dt
+                px = px + vx * dt; py = py + vy * dt; pz = pz + vz * dt
+                ax, ay, az = -drag * vx, grav - drag * vy, -drag * vz
+                vx = vx + 0.5 * ax * dt; vy = vy + 0.5 * ay * dt; vz = vz + 0.5 * az * dt
+                local dqw = 0.5 * (-wx * qx - wy * qy - wz * qz)
+                local dqx = 0.5 * ( wx * qw + wy * qz - wz * qy)
+                local dqy = 0.5 * (-wx * qz + wy * qw + wz * qx)
+                local dqz = 0.5 * ( wx * qy - wy * qx + wz * qw)
+                qw, qx, qy, qz = qw + dqw * dt, qx + dqx * dt, qy + dqy * dt, qz + dqz * dt
+                local qlen = math_sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+                if qlen > 1e-12 then
+                    local iq = 1.0 / qlen
+                    qw, qx, qy, qz = qw * iq, qx * iq, qy * iq, qz * iq
+                end
+            end
+
+            local tx0, ty0, tz0 = quat_rotate_vec(qw, qx, qy, qz, poly[1][1] - cx, poly[1][2] - cy, 0.0)
+            local p0x, p0y, p0z = px + tx0, py + ty0, pz + tz0
+            local u0, v0 = (poly[1][1] + hw) * invW, (poly[1][2] + hh) * invH
+            for k = 2, #poly - 1 do
+                local lx1, ly1 = poly[k][1], poly[k][2]
+                local lx2, ly2 = poly[k + 1][1], poly[k + 1][2]
+                local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+                vn = vn + 1; verts[vn] = { p0x, p0y, p0z, u0, v0 }
+                vn = vn + 1; verts[vn] = { px + tx1, py + ty1, pz + tz1, (lx1 + hw) * invW, (ly1 + hh) * invH }
+                vn = vn + 1; verts[vn] = { px + tx2, py + ty2, pz + tz2, (lx2 + hw) * invW, (ly2 + hh) * invH }
+            end
+        end
+    end
+end
+if vn >= 3 then
+    obj.drawpoly(verts, 3, (sh_fade ~= 0) and (1.0 - prog * prog) or 1.0)
+end
+
+@斬撃カット
+--information:Aul2Box 斬撃カット (一刀両断フラッシュ＋多角度平行・放射・乱角スライサー)
+--label:Aul2Box\破壊分割
+--require:2003500
+--select@cut_mode:切断種別=0,一刀斬撃=0,平行分割=1,放射分割=2,乱角分割=3
+--track@sw_prog:進行度,0,100,45,0.1
+--track@sw_cuts:分割本数,1,64,1,1
+--track@sw_ang:基準角度,-180,180,-28,0.5
+--track@sw_slide:ズレ量,0,1500,220,1
+--track@sw_seed:乱数種,0,9999,1,1
+--group@grp_sw:斬撃設定,true
+--hide@grp_sw:cut_mode~=0
+--track@sw_pause:溜め時間,0,60,22,0.5
+--track@sw_grav:落下重力,0,2000,480,1
+--track@sw_flash:閃光強度,0,3,1.8,0.05
+--color@sw_col:閃光色,0x7dd3fc
+--group@grp_sl:分割設定,true
+--hide@grp_sl:cut_mode==0
+--track@sl_spread:拡散隙間,0,400,24,0.5
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536)
+    local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+
+local function clip_halfplane(poly, ax, ay, bx, by)
+    if B and raw_type(B.clip_polygon_halfplane) == "function" then
+        return B.clip_polygon_halfplane(poly, ax, ay, bx, by)
+    end
+    local n = #poly
+    if n < 3 then return {} end
+    local ex, ey = bx - ax, by - ay
+    local out, out_n = {}, 0
+    local px, py = poly[n][1], poly[n][2]
+    local dp = ex * (py - ay) - ey * (px - ax)
+    for i = 1, n do
+        local qx, qy = poly[i][1], poly[i][2]
+        local dq = ex * (qy - ay) - ey * (qx - ax)
+        if dq >= 0.0 then
+            if dp < 0.0 then
+                local t = dp / (dp - dq)
+                out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+            end
+            out_n = out_n + 1; out[out_n] = { qx, qy }
+        elseif dp >= 0.0 then
+            local t = dp / (dp - dq)
+            out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+        end
+        px, py, dp = qx, qy, dq
+    end
+    return out
+end
+
+local function poly_moments(poly)
+    if B and raw_type(B.polygon_moments) == "function" then return B.polygon_moments(poly) end
+    local n = #poly
+    if n < 3 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local a2, cx6, cy6 = 0.0, 0.0, 0.0
+    local x0, y0 = poly[n][1], poly[n][2]
+    for i = 1, n do
+        local x1, y1 = poly[i][1], poly[i][2]
+        local cr = x0 * y1 - x1 * y0
+        a2 = a2 + cr; cx6 = cx6 + (x0 + x1) * cr; cy6 = cy6 + (y0 + y1) * cr
+        x0, y0 = x1, y1
+    end
+    local area = math_abs(a2 * 0.5)
+    if area < 1e-12 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    return area, cx6 / (3.0 * a2), cy6 / (3.0 * a2), 1.0, a2 * 0.5
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(cut_mode, 0, 3, 0))
+local prog = safe_clamp(sw_prog, 0.0, 100.0, 45.0) * 0.01
+local base_ang = safe_clamp(sw_ang, -180.0, 180.0, -28.0) * DEG2RAD
+local slide_amt = safe_clamp(sw_slide, 0.0, 1500.0, 220.0)
+local sd = math_floor(safe_clamp(sw_seed, 0, 99999, 1))
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+
+if mode == 0 then
+    if prog <= 1e-5 then return end
+    local n_cuts = math_floor(safe_clamp(sw_cuts, 1, 8, 1))
+    local pause_frac = safe_clamp(sw_pause, 0.0, 60.0, 22.0) * 0.01
+    local grav = safe_clamp(sw_grav, 0.0, 2000.0, 480.0)
+    local flash_str = safe_clamp(sw_flash, 0.0, 3.0, 1.8)
+    local fr, fg, fb = unpack_rgb01(sw_col)
+    local maxR = math_sqrt(hw * hw + hh * hh)
+    local flash_end = 0.14
+    local move_start = math_min(0.85, flash_end + pause_frac)
+    local move_u = (prog > move_start) and ((prog - move_start) / math_max(1.0 - move_start, 0.05)) or 0.0
+    local move_e = move_u * move_u
+
+    local cut_ax, cut_ay, cut_tx, cut_ty = {}, {}, {}, {}
+    local polys = { { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } } }
+    for c = 1, n_cuts do
+        local ang = base_ang
+        local ax, ay = 0.0, 0.0
+        if c > 1 then
+            ang = base_ang + (hash01(c, 31, sd) - 0.5) * 1.4
+            local off_d = (hash01(c, 37, sd) - 0.5) * maxR * 0.9
+            ax, ay = -math_sin(ang) * off_d, math_cos(ang) * off_d
+        end
+        local tx, ty = math_cos(ang), math_sin(ang)
+        cut_ax[c], cut_ay[c], cut_tx[c], cut_ty[c] = ax, ay, tx, ty
+        local next_polys, nn = {}, 0
+        for pi = 1, #polys do
+            local pa = clip_halfplane(polys[pi], ax, ay, ax + tx, ay + ty)
+            local pb = clip_halfplane(polys[pi], ax, ay, ax - tx, ay - ty)
+            if #pa >= 3 then nn = nn + 1; next_polys[nn] = pa end
+            if #pb >= 3 then nn = nn + 1; next_polys[nn] = pb end
+            if nn >= 96 then break end
+        end
+        polys = next_polys
+    end
+
+    local t0x, t0y = cut_tx[1], cut_ty[1]
+    local n0x, n0y = -t0y, t0x
+    local vib_amp = (prog > flash_end * 0.5 and prog <= move_start) and (2.5 * (1.0 - (prog - flash_end * 0.5) / math_max(move_start, 0.1))) or 0.0
+    local verts, vn = {}, 0
+    for pi = 1, #polys do
+        local poly = polys[pi]
+        local area, cx, cy = poly_moments(poly)
+        if area > 1.0 then
+            local sgn = ((cx - cut_ax[1]) * n0x + (cy - cut_ay[1]) * n0y >= 0.0) and 1.0 or -1.0
+            local jitter = (n_cuts > 1) and (0.65 + 0.7 * hash01(pi, 41, sd)) or 1.0
+            local shear = slide_amt * move_e * sgn * jitter
+            local gap_sep = 16.0 * move_u * sgn
+            local drop_y = (sgn > 0.0 and 0.65 or 0.25) * grav * move_e * (0.7 + 0.6 * hash01(pi, 43, sd))
+            local vib_x = (hash01(pi, 47, sd) - 0.5) * 2.0 * vib_amp * math_sin(prog * 140.0)
+            local vib_y = (hash01(pi, 53, sd) - 0.5) * 2.0 * vib_amp * math_cos(prog * 140.0)
+            local ox = t0x * shear + n0x * gap_sep + vib_x
+            local oy = t0y * shear + n0y * gap_sep + drop_y + vib_y
+            local rot_a = sgn * move_e * (0.12 + 0.18 * hash01(pi, 59, sd))
+            local ca, sa = math_cos(rot_a), math_sin(rot_a)
+            local x0, y0 = poly[1][1], poly[1][2]
+            local rx0 = cx + (x0 - cx) * ca - (y0 - cy) * sa + ox
+            local ry0 = cy + (x0 - cx) * sa + (y0 - cy) * ca + oy
+            local u0, v0 = (x0 + hw) * invW, (y0 + hh) * invH
+            for k = 2, #poly - 1 do
+                local x1, y1 = poly[k][1], poly[k][2]
+                local x2, y2 = poly[k + 1][1], poly[k + 1][2]
+                vn = vn + 1; verts[vn] = { rx0, ry0, 0.0, u0, v0 }
+                vn = vn + 1; verts[vn] = { cx + (x1 - cx) * ca - (y1 - cy) * sa + ox, cy + (x1 - cx) * sa + (y1 - cy) * ca + oy, 0.0, (x1 + hw) * invW, (y1 + hh) * invH }
+                vn = vn + 1; verts[vn] = { cx + (x2 - cx) * ca - (y2 - cy) * sa + ox, cy + (x2 - cx) * sa + (y2 - cy) * ca + oy, 0.0, (x2 + hw) * invW, (y2 + hh) * invH }
+            end
+        end
+    end
+    if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+    if flash_str > 0.01 and prog < move_start + 0.25 then
+        local sweep = math_min(1.0, prog / math_max(flash_end, 0.02))
+        local decay = (prog <= flash_end) and 1.0 or math_max(0.0, 1.0 - (prog - flash_end) / math_max(move_start + 0.25 - flash_end, 0.05))
+        local fa = math_min(1.0, decay * flash_str * 0.75)
+        if fa > 0.01 then
+            local gverts, gn, beam_len = {}, 0, maxR * 1.25
+            for c = 1, n_cuts do
+                local ax, ay, tx, ty = cut_ax[c], cut_ay[c], cut_tx[c], cut_ty[c]
+                local nx, ny = -ty, tx
+                local s0, s1 = -beam_len, -beam_len + 2.0 * beam_len * sweep
+                local half_w = (4.0 + 18.0 * decay * flash_str) * (c == 1 and 1.0 or 0.7)
+                local p0x, p0y, p1x, p1y = ax + tx * s0, ay + ty * s0, ax + tx * s1, ay + ty * s1
+                local a0x, a0y, b0x, b0y = p0x + nx * half_w, p0y + ny * half_w, p0x - nx * half_w, p0y - ny * half_w
+                local a1x, a1y, b1x, b1y = p1x + nx * half_w, p1y + ny * half_w, p1x - nx * half_w, p1y - ny * half_w
+                local pr, pg, pb = fr * fa, fg * fa, fb * fa
+                gn = gn + 1; gverts[gn] = { a0x, a0y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { a1x, a1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b1x, b1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { a0x, a0y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b1x, b1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b0x, b0y, -1.0, pr, pg, pb, fa * 0.55 }
+                local cw = half_w * 0.28
+                gn = gn + 1; gverts[gn] = { p0x + nx * cw, p0y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x + nx * cw, p1y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x - nx * cw, p1y - ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p0x + nx * cw, p0y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x - nx * cw, p1y - ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p0x - nx * cw, p0y - ny * cw, -2.0, fa, fa, fa, fa }
+            end
+            obj.setoption("blend", "add"); obj.drawpoly(gverts, 3); obj.setoption("blend", "none")
+        end
+    end
+    return
+end
+
+local cnt = math_floor(safe_clamp(sw_cuts, 2, 64, 10))
+local slide = slide_amt * prog
+local spread = safe_clamp(sl_spread, 0.0, 400.0, 24.0) * prog
+local base_poly = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } }
+local pieces, p_off_x, p_off_y = {}, {}, {}
+
+if mode == 1 then
+    local tx, ty = math_cos(base_ang), math_sin(base_ang)
+    local nx, ny = -ty, tx
+    local ext = math_abs(nx * hw) + math_abs(ny * hh)
+    local step = (2.0 * ext) / cnt
+    for k = 0, cnt - 1 do
+        local d0 = -ext + k * step
+        local p = clip_halfplane(base_poly, d0 * nx, d0 * ny, d0 * nx + tx, d0 * ny + ty)
+        p = clip_halfplane(p, (d0 + step) * nx, (d0 + step) * ny, (d0 + step) * nx - tx, (d0 + step) * ny - ty)
+        if #p >= 3 then
+            local idx = #pieces + 1; pieces[idx] = p
+            local sgn = (k % 2 == 0) and 1.0 or -1.0
+            local ck = k - (cnt - 1) * 0.5
+            p_off_x[idx] = tx * slide * sgn + nx * spread * ck
+            p_off_y[idx] = ty * slide * sgn + ny * spread * ck
+        end
+    end
+elseif mode == 2 then
+    local dtheta = (2.0 * math_pi) / cnt
+    for k = 0, cnt - 1 do
+        local a0, a1 = base_ang + k * dtheta, base_ang + (k + 1) * dtheta
+        local p = clip_halfplane(base_poly, 0.0, 0.0, math_cos(a0), math_sin(a0))
+        p = clip_halfplane(p, 0.0, 0.0, -math_cos(a1), -math_sin(a1))
+        if #p >= 3 then
+            local idx = #pieces + 1; pieces[idx] = p
+            local mid = 0.5 * (a0 + a1)
+            local rx, ry = math_cos(mid), math_sin(mid)
+            p_off_x[idx] = rx * spread - ry * slide * 0.35
+            p_off_y[idx] = ry * spread + rx * slide * 0.35
+        end
+    end
+else
+    local polys = { base_poly }
+    local cuts = math_min(cnt, 24)
+    local maxR = math_sqrt(hw * hw + hh * hh)
+    for c = 1, cuts do
+        local ca = base_ang + (hash01(c, 11, sd) - 0.5) * math_pi
+        local tx, ty = math_cos(ca), math_sin(ca)
+        local dist = (hash01(c, 12, sd) * 1.4 - 0.7) * maxR
+        local ax, ay = -ty * dist, tx * dist
+        local next_polys, nn = {}, 0
+        for pi = 1, #polys do
+            local pa = clip_halfplane(polys[pi], ax, ay, ax + tx, ay + ty)
+            local pb = clip_halfplane(polys[pi], ax, ay, ax - tx, ay - ty)
+            if #pa >= 3 then nn = nn + 1; next_polys[nn] = pa end
+            if #pb >= 3 then nn = nn + 1; next_polys[nn] = pb end
+            if nn >= 180 then break end
+        end
+        polys = next_polys
+    end
+    for pi = 1, #polys do
+        local area, cx, cy = poly_moments(polys[pi])
+        if area > 1.0 then
+            local idx = #pieces + 1; pieces[idx] = polys[pi]
+            local l = math_sqrt(cx * cx + cy * cy) + 1e-3
+            local sa = hash01(pi, 19, sd) * 2.0 * math_pi
+            p_off_x[idx] = (cx / l) * spread + math_cos(sa) * slide * (0.3 + 0.7 * hash01(pi, 23, sd))
+            p_off_y[idx] = (cy / l) * spread + math_sin(sa) * slide * (0.3 + 0.7 * hash01(pi, 29, sd))
+        end
+    end
+end
+
+local verts, vn = {}, 0
+for i = 1, #pieces do
+    local p, ox, oy = pieces[i], p_off_x[i], p_off_y[i]
+    local x0, y0 = p[1][1], p[1][2]
+    local u0, v0 = (x0 + hw) * invW, (y0 + hh) * invH
+    for k = 2, #p - 1 do
+        local x1, y1, x2, y2 = p[k][1], p[k][2], p[k + 1][1], p[k + 1][2]
+        vn = vn + 1; verts[vn] = { x0 + ox, y0 + oy, 0.0, u0, v0 }
+        vn = vn + 1; verts[vn] = { x1 + ox, y1 + oy, 0.0, (x1 + hw) * invW, (y1 + hh) * invH }
+        vn = vn + 1; verts[vn] = { x2 + ox, y2 + oy, 0.0, (x2 + hw) * invW, (y2 + hh) * invH }
+    end
+end
+if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+
+@ジグソー
+--information:Aul2Box ジグソー破砕 (噛合タブ付きパズルピース飛散・組立て)
+--label:Aul2Box\破壊分割
+--require:2003500
+--track@jg_prog:進行度,0,100,40,0.1
+--track@jg_cols:横ピース,2,16,5,1
+--track@jg_rows:縦ピース,2,16,4,1
+--trackgroup@jg_cols,jg_rows:分割数
+--track@jg_tab:タブ径,0,45,24,0.5
+--track@jg_spread:飛散距離,0,1500,320,1
+--track@jg_depth:奥行飛散,0,1500,260,1
+--track@jg_rot:回転角度,0,720,180,1
+--track@jg_stagger:時差飛散,0,80,35,0.5
+--check@jg_assemble:逆再生,0
+--track@jg_seed:乱数種,0,9999,1,1
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local raw_p = safe_clamp(jg_prog, 0.0, 100.0, 40.0) * 0.01
+local prog = (jg_assemble ~= 0) and (1.0 - raw_p) or raw_p
+if prog <= 1e-5 then return end
+
+local cols = math_floor(safe_clamp(jg_cols, 2, 16, 5))
+local rows = math_floor(safe_clamp(jg_rows, 2, 16, 4))
+local tab_ratio = safe_clamp(jg_tab, 0.0, 45.0, 24.0) * 0.01
+local spread = safe_clamp(jg_spread, 0.0, 1500.0, 320.0)
+local z_depth = safe_clamp(jg_depth, 0.0, 1500.0, 260.0)
+local rot_deg = safe_clamp(jg_rot, 0.0, 720.0, 180.0)
+local stagger = safe_clamp(jg_stagger, 0.0, 80.0, 35.0) * 0.01
+local sd = math_floor(safe_clamp(jg_seed, 0, 99999, 1))
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local cw, ch = w / cols, h / rows
+local tab_h = math_min(cw, ch) * tab_ratio
+
+local JIG_TAB_U = { 0.0, 0.34, 0.42, 0.37, 0.42, 0.50, 0.58, 0.63, 0.58, 0.66, 1.0 }
+local JIG_TAB_V = { 0.0, 0.00, 0.08, 0.42, 0.84, 1.00, 0.84, 0.42, 0.08, 0.00, 0.0 }
+local function append_jigsaw_edge(coords, cn, x0, y0, x1, y1, tab_sgn)
+    local dx, dy = x1 - x0, y1 - y0
+    if tab_sgn == 0 or tab_h <= 1e-4 then
+        cn = cn + 1; coords[cn] = x0; cn = cn + 1; coords[cn] = y0; return cn
+    end
+    local len = math_sqrt(dx * dx + dy * dy)
+    if len <= 1e-5 then return cn end
+    local nx, ny = (-dy / len) * tab_sgn * tab_h, (dx / len) * tab_sgn * tab_h
+    for k = 1, 10 do
+        local u, v = JIG_TAB_U[k], JIG_TAB_V[k]
+        cn = cn + 1; coords[cn] = x0 + dx * u + nx * v
+        cn = cn + 1; coords[cn] = y0 + dy * u + ny * v
+    end
+    return cn
+end
+
+local v_tab, h_tab = {}, {}
+for r = 0, rows - 1 do
+    for c = 1, cols - 1 do v_tab[r * cols + c] = (hash01(r * 31 + c, 71, sd) >= 0.5) and 1 or -1 end
+end
+for r = 1, rows - 1 do
+    for c = 0, cols - 1 do h_tab[r * cols + c] = (hash01(r * 37 + c, 79, sd) >= 0.5) and 1 or -1 end
+end
+
+local verts, vn = {}, 0
+local use_earcut = (B and raw_type(B.earcut) == "function")
+local span = math_max(1.0 - stagger, 0.05)
+
+for r = 0, rows - 1 do
+    local y0, y1 = -hh + r * ch, -hh + (r + 1) * ch
+    for c = 0, cols - 1 do
+        local x0, x1 = -hw + c * cw, -hw + (c + 1) * cw
+        local cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        local pid = r * cols + c + 1
+        local u = math_max(0.0, math_min(1.0, (prog - hash01(pid, 83, sd) * stagger) / span))
+        local ue = u * u * (3.0 - 2.0 * u)
+
+        local coords, cn = {}, 0
+        cn = append_jigsaw_edge(coords, cn, x0, y0, x1, y0, (r > 0) and (-h_tab[r * cols + c]) or 0)
+        cn = append_jigsaw_edge(coords, cn, x1, y0, x1, y1, (c < cols - 1) and (v_tab[r * cols + (c + 1)]) or 0)
+        cn = append_jigsaw_edge(coords, cn, x1, y1, x0, y1, (r < rows - 1) and (h_tab[(r + 1) * cols + c]) or 0)
+        cn = append_jigsaw_edge(coords, cn, x0, y1, x0, y0, (c > 0) and (-v_tab[r * cols + c]) or 0)
+
+        local dist = math_sqrt(cx * cx + cy * cy) + 1e-3
+        local tx = ((cx / dist) * 0.7 + (hash01(pid, 89, sd) - 0.5) * 0.9) * spread * ue
+        local ty = ((cy / dist) * 0.7 + (hash01(pid, 97, sd) - 0.5) * 0.9) * spread * ue
+        local tz = (hash01(pid, 101, sd) * 2.0 - 0.8) * z_depth * ue
+
+        local hax = (hash01(pid, 103, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local hay = (hash01(pid, 107, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local haz = (hash01(pid, 109, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local cxr, sxr, cyr, syr, czr, szr = math_cos(hax), math_sin(hax), math_cos(hay), math_sin(hay), math_cos(haz), math_sin(haz)
+        local qw = cxr * cyr * czr - sxr * syr * szr
+        local qx = cxr * syr * szr + sxr * cyr * czr
+        local qy = cxr * syr * czr - sxr * cyr * szr
+        local qz = cxr * cyr * szr + sxr * syr * czr
+        local px, py, pz = cx + tx, cy + ty, tz
+
+        if use_earcut then
+            local tris = B.earcut(coords, nil, 2)
+            for k = 1, #tris, 3 do
+                local i0, i1, i2 = tris[k], tris[k + 1], tris[k + 2]
+                if i0 and i1 and i2 then
+                    local lx0, ly0 = coords[(i0 - 1) * 2 + 1], coords[(i0 - 1) * 2 + 2]
+                    local lx1, ly1 = coords[(i1 - 1) * 2 + 1], coords[(i1 - 1) * 2 + 2]
+                    local lx2, ly2 = coords[(i2 - 1) * 2 + 1], coords[(i2 - 1) * 2 + 2]
+                    local tx0, ty0, tz0 = quat_rotate_vec(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+                    local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                    local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+                    vn = vn + 1; verts[vn] = { px + tx0, py + ty0, pz + tz0, math_max(0.0, math_min(1.0, (lx0 + hw) * invW)), math_max(0.0, math_min(1.0, (ly0 + hh) * invH)) }
+                    vn = vn + 1; verts[vn] = { px + tx1, py + ty1, pz + tz1, math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH)) }
+                    vn = vn + 1; verts[vn] = { px + tx2, py + ty2, pz + tz2, math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH)) }
+                end
+            end
+        else
+            local npts = math_floor(cn * 0.5)
+            local uc, vc = (cx + hw) * invW, (cy + hh) * invH
+            for k = 1, npts do
+                local kn = (k < npts) and (k + 1) or 1
+                local lx1, ly1 = coords[(k - 1) * 2 + 1], coords[(k - 1) * 2 + 2]
+                local lx2, ly2 = coords[(kn - 1) * 2 + 1], coords[(kn - 1) * 2 + 2]
+                local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+                vn = vn + 1; verts[vn] = { px, py, pz, uc, vc }
+                vn = vn + 1; verts[vn] = { px + tx1, py + ty1, pz + tz1, math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH)) }
+                vn = vn + 1; verts[vn] = { px + tx2, py + ty2, pz + tz2, math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH)) }
+            end
+        end
+    end
+end
+if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+
+@ドミノ倒壊
+--information:Aul2Box ドミノ倒壊 (横・縦ドミノ連鎖倒れ＋格子タイル崩落)
+--label:Aul2Box\破壊分割
+--require:2003500
+--track@dm_prog:進行度,0,100,45,0.1
+--select@dm_style:崩落様式=0,横ドミノ=0,縦ドミノ=1,下から崩=2,上から崩=3,中央波崩=4
+--track@dm_cols:横分割,1,32,10,1
+--track@dm_rows:縦分割,1,32,6,1
+--trackgroup@dm_cols,dm_rows:分割数
+--track@dm_stagger:連鎖遅延,5,90,55,0.5
+--track@dm_pitch:倒れ角度,15,360,95,1
+--track@dm_grav:落下重力,0,2000,640,1
+--track@dm_depth:奥行飛出,-1000,1000,180,1
+--track@dm_seed:乱数種,0,9999,1,1
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local prog = safe_clamp(dm_prog, 0.0, 100.0, 45.0) * 0.01
+if prog <= 1e-5 then return end
+
+local style = math_floor(safe_clamp(dm_style, 0, 4, 0))
+local cols = math_floor(safe_clamp(dm_cols, 1, 32, 10))
+local rows = math_floor(safe_clamp(dm_rows, 1, 32, 6))
+if style == 0 then rows = 1 elseif style == 1 then cols = 1 end
+
+local stagger = safe_clamp(dm_stagger, 5.0, 90.0, 55.0) * 0.01
+local max_pitch = safe_clamp(dm_pitch, 15.0, 360.0, 95.0) * DEG2RAD
+local grav = safe_clamp(dm_grav, 0.0, 2000.0, 640.0)
+local z_push = safe_clamp(dm_depth, -1000.0, 1000.0, 180.0)
+local sd = math_floor(safe_clamp(dm_seed, 0, 99999, 1))
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local cw, ch = w / cols, h / rows
+local span = math_max(1.0 - stagger, 0.05)
+local verts, vn = {}, 0
+
+for r = 0, rows - 1 do
+    local y0, y1 = -hh + r * ch, -hh + (r + 1) * ch
+    local v0, v1 = (y0 + hh) * invH, (y1 + hh) * invH
+    for c = 0, cols - 1 do
+        local x0, x1 = -hw + c * cw, -hw + (c + 1) * cw
+        local u0, u1 = (x0 + hw) * invW, (x1 + hw) * invW
+        local tid = r * cols + c + 1
+        local jit = (hash01(tid, 127, sd) - 0.5) * 0.12
+        local ord
+        if style == 0 then
+            ord = (cols > 1) and (c / (cols - 1)) or 0.0
+        elseif style == 1 then
+            ord = (rows > 1) and (r / (rows - 1)) or 0.0
+        elseif style == 2 then
+            ord = ((rows > 1) and ((rows - 1 - r) / (rows - 1)) or 0.0) * 0.8 + ((cols > 1) and (c / (cols - 1)) or 0.0) * 0.2 + jit
+        elseif style == 3 then
+            ord = ((rows > 1) and (r / (rows - 1)) or 0.0) * 0.8 + ((cols > 1) and (c / (cols - 1)) or 0.0) * 0.2 + jit
+        else
+            local nx = (cols > 1) and (c / (cols - 1) - 0.5) or 0.0
+            local ny = (rows > 1) and (r / (rows - 1) - 0.5) or 0.0
+            ord = math_min(1.0, math_sqrt(nx * nx + ny * ny) * 1.42) + jit
+        end
+        ord = math_max(0.0, math_min(1.0, ord))
+        local lu = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+        local lu2 = lu * lu
+
+        local piv_x, piv_y = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        local ax, ay, az, off_x, off_y, off_z = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        if style == 0 then
+            piv_x = x1; ay = max_pitch * lu2; off_y = grav * 0.18 * lu2 * lu; off_z = z_push * 0.35 * lu2
+        elseif style == 1 then
+            piv_y = y1; ax = -max_pitch * lu2; off_y = grav * 0.22 * lu2 * lu; off_z = z_push * 0.35 * lu2
+        else
+            ax = max_pitch * lu2 * (0.7 + 0.6 * hash01(tid, 131, sd))
+            ay = (hash01(tid, 137, sd) - 0.5) * max_pitch * 0.9 * lu2
+            az = (hash01(tid, 139, sd) - 0.5) * max_pitch * 0.6 * lu2
+            off_x = (hash01(tid, 149, sd) - 0.5) * 90.0 * lu2
+            off_y = grav * lu2 * (0.75 + 0.5 * hash01(tid, 151, sd))
+            off_z = z_push * lu * (0.6 + 0.8 * hash01(tid, 157, sd))
+        end
+
+        local hax, hay, haz = ax * 0.5, ay * 0.5, az * 0.5
+        local cxr, sxr, cyr, syr, czr, szr = math_cos(hax), math_sin(hax), math_cos(hay), math_sin(hay), math_cos(haz), math_sin(haz)
+        local qw = cxr * cyr * czr - sxr * syr * szr
+        local qx = cxr * syr * szr + sxr * cyr * czr
+        local qy = cxr * syr * czr - sxr * cyr * szr
+        local qz = cxr * cyr * szr + sxr * syr * czr
+
+        local p0x, p0y, p0z = quat_rotate_vec(qw, qx, qy, qz, x0 - piv_x, y0 - piv_y, 0.0)
+        local p1x, p1y, p1z = quat_rotate_vec(qw, qx, qy, qz, x1 - piv_x, y0 - piv_y, 0.0)
+        local p2x, p2y, p2z = quat_rotate_vec(qw, qx, qy, qz, x1 - piv_x, y1 - piv_y, 0.0)
+        local p3x, p3y, p3z = quat_rotate_vec(qw, qx, qy, qz, x0 - piv_x, y1 - piv_y, 0.0)
+        local bx, by = piv_x + off_x, piv_y + off_y
+        local v_tl = { bx + p0x, by + p0y, off_z + p0z, u0, v0 }
+        local v_tr = { bx + p1x, by + p1y, off_z + p1z, u1, v0 }
+        local v_br = { bx + p2x, by + p2y, off_z + p2z, u1, v1 }
+        local v_bl = { bx + p3x, by + p3y, off_z + p3z, u0, v1 }
+        vn = vn + 1; verts[vn] = v_tl; vn = vn + 1; verts[vn] = v_tr; vn = vn + 1; verts[vn] = v_br
+        vn = vn + 1; verts[vn] = v_tl; vn = vn + 1; verts[vn] = v_br; vn = vn + 1; verts[vn] = v_bl
+    end
+end
+if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+
+@燃焼と溶解
+--information:Aul2Box 燃焼と溶解 (黒体放射HDR燃焼＋流体ドリップ溶解＋連通領域自動分割)
+--label:Aul2Box\破壊分割
+--require:2003500
+--select@bm_mode:破壊種別=0,黒体燃焼=0,流体溶解=1,連通分割=2
+--track@bm_prog:進行度,0,100,45,0.1
+--track@bm_seed:乱数種,0,9999,1,1
+--group@grp_bn:燃焼設定,true
+--hide@grp_bn:bm_mode~=0
+--track@bn_scale:炎の細かさ,10,400,85,1
+--track@bn_warp:揺らぎ量,0,100,55,0.5
+--track@bn_width:炎帯幅,1,50,14,0.2
+--track@bn_temp:黒体温度,1200,8000,3400,10
+--track@bn_hdr:発光強度,0.5,8.0,2.4,0.05
+--track@bn_ang:燃焼方向,-180,180,-90,0.5
+--group@grp_ml:溶解設定,true
+--hide@grp_ml:bm_mode~=1
+--track@ml_scale:垂れ周期,4,200,36,0.5
+--track@ml_turb:乱流歪み,0,100,45,0.5
+--track@ml_ang:重力方向,-180,180,90,0.5
+--track@ml_visc:粘性滑ら,1,100,35,0.5
+--track@ml_pad:領域拡張,0,400,64,1
+--group@grp_ccl:連通設定,true
+--hide@grp_ccl:bm_mode~=2
+--track@ccl_ath:透明閾値,1,255,16,1
+--select@ccl_conn:連結性=8,4近傍=4,8近傍=8
+--track@ccl_spread:拡散距離,0,1000,120,1
+--track@ccl_rot:乱数回転,-360,360,45,0.5
+--track@ccl_target:対象番号,0,100,0,1
+
+--[[pixelshader@fbm_burn_blackbody:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float prog;
+    float noiseScale;
+    float warpAmt;
+    float flameWidth;
+    float maxTempK;
+    float hdrBoost;
+    float dirX;
+    float dirY;
+    float seedVal;
+    float pad0;
+};
+
+float2 hash22_bn(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.139f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float simplex2_bn(float2 v, float sd) {
+    const float4 C = float4(0.211324865405187f, 0.366025403784439f, -0.577350269189626f, 0.024390243902439f);
+    float2 i = floor(v + dot(v, C.yy));
+    float2 x0 = v - i + dot(i, C.xx);
+    float2 i1 = (x0.x > x0.y) ? float2(1.0f, 0.0f) : float2(0.0f, 1.0f);
+    float4 x12 = x0.xyxy + C.xxzz;
+    x12.xy -= i1;
+    float2 g0 = hash22_bn(i, sd) * 2.0f - 1.0f;
+    float2 g1 = hash22_bn(i + i1, sd) * 2.0f - 1.0f;
+    float2 g2 = hash22_bn(i + float2(1.0f, 1.0f), sd) * 2.0f - 1.0f;
+    float3 m = max(0.5f - float3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0f);
+    m = m * m;
+    m = m * m;
+    float3 x = float3(dot(g0, x0), dot(g1, x12.xy), dot(g2, x12.zw));
+    return clamp(42.0f * dot(m, x), -1.0f, 1.0f);
+}
+
+float fbm_bn(float2 p, float sd) {
+    float v = 0.0f;
+    float amp = 0.5f;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i) {
+        v += amp * simplex2_bn(p, sd + (float)i * 17.0f);
+        p = p * 2.04f + float2(11.3f, 7.9f);
+        amp *= 0.5f;
+    }
+    return v * 0.5f + 0.5f;
+}
+
+float3 blackbody_rgb(float tempK) {
+    float t = clamp(tempK, 800.0f, 12000.0f) * 0.01f;
+    float r = 1.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+    if (t <= 66.0f) {
+        r = 1.0f;
+        g = saturate((99.4708025861f * log(max(t, 1.0f)) - 161.1195681661f) / 255.0f);
+        b = (t <= 19.0f) ? 0.0f : saturate((138.5177312231f * log(max(t - 10.0f, 1.0f)) - 305.0447927307f) / 255.0f);
+    } else {
+        r = saturate((329.698727446f * pow(max(t - 60.0f, 1e-4f), -0.1332047592f)) / 255.0f);
+        g = saturate((288.1221695283f * pow(max(t - 60.0f, 1e-4f), -0.0755148492f)) / 255.0f);
+        b = 1.0f;
+    }
+    float heatNorm = saturate((tempK - 1000.0f) / 4000.0f);
+    return float3(r, g, b) * (0.35f + 1.65f * heatNorm * heatNorm);
+}
+
+float4 fbm_burn_blackbody(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (prog <= 1e-4f) return orig;
+    if (prog >= 0.9999f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 origRgb = clamp(max(orig.rgb / oa, 0.0f), 0.0f, 65000.0f);
+    float sc = max(noiseScale, 8.0f);
+    float2 np = pos.xy / sc;
+
+    float wAmt = saturate(warpAmt) * 1.85f;
+    float2 q = float2(fbm_bn(np, seedVal), fbm_bn(np + float2(5.2f, 1.3f), seedVal + 31.0f));
+    float nVal = fbm_bn(np + (q - 0.5f) * wAmt, seedVal + 67.0f);
+
+    float2 rel = uv - 0.5f;
+    float sweep = saturate(dot(rel, float2(dirX, dirY)) + 0.5f);
+    float burnField = lerp(sweep, nVal, 0.48f);
+
+    float fw = max(flameWidth * 0.01f, 0.01f);
+    float front = prog * (1.0f + fw * 2.2f) - fw;
+    float dist = burnField - front;
+
+    float charMask = 1.0f - smoothstep(0.0f, fw * 1.45f, dist);
+    float3 charredRgb = origRgb * lerp(1.0f, 0.14f, charMask * 0.85f);
+
+    float flameBand = smoothstep(-fw * 0.25f, fw * 0.30f, dist) * (1.0f - smoothstep(fw * 0.30f, fw * 1.10f, dist));
+    float emberCore = smoothstep(-fw * 0.12f, fw * 0.18f, dist) * (1.0f - smoothstep(fw * 0.18f, fw * 0.60f, dist));
+    float alphaKeep = smoothstep(-fw * 0.15f, fw * 0.22f, dist);
+
+    float localTemp = lerp(1100.0f, max(maxTempK, 1200.0f), saturate(emberCore * 0.85f + q.x * 0.35f));
+    float3 bbCol = blackbody_rgb(localTemp) * max(hdrBoost, 0.1f);
+
+    float3 outRgb = charredRgb + bbCol * (flameBand * 0.75f + emberCore * 1.25f);
+    float outA = oa * saturate(max(alphaKeep, flameBand * 0.85f));
+    outRgb = clamp(outRgb, 0.0f, 65000.0f);
+    return float4(outRgb * outA, outA);
+}
+]]
+
+--[[pixelshader@fbm_melt_advect:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float prog;
+    float dripScale;
+    float turbAmt;
+    float dirX;
+    float dirY;
+    float viscosity;
+    float seedVal;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float hash21_ml(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.127f) * 0.1031f);
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float vnoise_ml(float2 p, float sd) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash21_ml(i, sd);
+    float b = hash21_ml(i + float2(1.0f, 0.0f), sd);
+    float c = hash21_ml(i + float2(0.0f, 1.0f), sd);
+    float d = hash21_ml(i + float2(1.0f, 1.0f), sd);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float fbm_ml(float2 p, float sd) {
+    float v = 0.0f;
+    float a = 0.5f;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i) {
+        v += a * vnoise_ml(p, sd + (float)i * 19.0f);
+        p = p * 2.02f + float2(13.1f, 5.7f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float4 fbm_melt_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invSize = float2(1.0f / W, 1.0f / H);
+    if (prog <= 1e-4f) return src.SampleLevel(smp, uv, 0.0f);
+
+    float2 flowDir = float2(dirX, dirY);
+    float2 perpDir = float2(-dirY, dirX);
+    float sc = max(dripScale, 4.0f);
+    float visc = saturate(viscosity * 0.01f);
+    float turb = saturate(turbAmt * 0.01f);
+
+    float uPerp = dot(pos.xy, perpDir) / sc;
+    float uFlow = dot(pos.xy, flowDir) / (sc * (2.5f + visc * 3.0f));
+
+    float nCol = fbm_ml(float2(uPerp, seedVal * 0.17f), seedVal);
+    float nCol2 = fbm_ml(float2(uPerp * 2.3f + 4.1f, uFlow * 0.65f), seedVal + 13.0f);
+    float nWarp = fbm_ml(float2(uPerp * 1.4f + nCol * 1.6f, uFlow * 1.2f), seedVal + 29.0f);
+
+    float finger = pow(max(nCol * 0.65f + nCol2 * 0.35f, 0.0f), lerp(1.8f, 0.85f, visc));
+    float maxDrop = max(W, H) * 0.65f * prog;
+    float dripLen = maxDrop * (0.18f + 1.45f * finger);
+    float lateral = (nWarp - 0.5f) * turb * sc * (0.6f + 1.2f * prog);
+
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [unroll]
+    for (uint k = 0u; k < 3u; ++k) {
+        float fracK = 0.72f + (float)k * 0.14f;
+        float2 srcPx = pos.xy - flowDir * (dripLen * fracK) + perpDir * lateral;
+        float2 suv = srcPx * invSize;
+        float inB = (suv.x >= 0.0f && suv.x <= 1.0f && suv.y >= 0.0f && suv.y <= 1.0f) ? 1.0f : 0.0f;
+        float4 tap = src.SampleLevel(smp, saturate(suv), 0.0f) * inB;
+        float wt = (k == 1u) ? 0.5f : 0.25f;
+        acc += tap * wt;
+        wSum += wt;
+    }
+    float4 melted = acc / max(wSum, 1e-5f);
+    float ma = ((asuint(melted.a) & 0x7F800000u) != 0x7F800000u) ? saturate(melted.a) : 0.0f;
+    if (ma <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 mRgb = clamp(max(melted.rgb / ma, 0.0f), 0.0f, 65000.0f);
+    float sheen = pow(max(nCol2, 0.0f), 5.0f) * prog * 0.28f * (1.0f - visc * 0.5f);
+    mRgb = clamp(mRgb + float3(sheen, sheen, sheen), 0.0f, 65000.0f);
+    return float4(mRgb * ma, ma);
+}
+]]
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(bm_mode, 0, 2, 0))
+local prog = safe_clamp(bm_prog, 0.0, 100.0, 45.0) * 0.01
+local sd = math_floor(safe_clamp(bm_seed, 0, 99999, 1))
+local has_ps = (raw_type(obj.pixelshader) == "function")
+
+if mode == 0 then
+    if not has_ps then return end
+    local ang = safe_clamp(bn_ang, -180.0, 180.0, -90.0) * DEG2RAD
+    obj.pixelshader("fbm_burn_blackbody", "object", "object", {
+        w, h, prog,
+        safe_clamp(bn_scale, 10.0, 400.0, 85.0),
+        safe_clamp(bn_warp, 0.0, 100.0, 55.0) * 0.01,
+        safe_clamp(bn_width, 1.0, 50.0, 14.0),
+        safe_clamp(bn_temp, 1200.0, 8000.0, 3400.0),
+        safe_clamp(bn_hdr, 0.5, 8.0, 2.4),
+        math_cos(ang), math_sin(ang), sd, 0.0
+    }, "copy", "clamp")
+elseif mode == 1 then
+    if not has_ps then return end
+    local pad = math_floor(safe_clamp(ml_pad, 0, 400, 64))
+    if pad > 0 then
+        obj.effect("領域拡張", "左", pad, "上", pad, "右", pad, "下", pad)
+        w, h = obj.getpixel()
+    end
+    local ang = safe_clamp(ml_ang, -180.0, 180.0, 90.0) * DEG2RAD
+    obj.pixelshader("fbm_melt_advect", "object", "object", {
+        w, h, prog,
+        safe_clamp(ml_scale, 4.0, 200.0, 36.0),
+        safe_clamp(ml_turb, 0.0, 100.0, 45.0),
+        math_cos(ang), math_sin(ang),
+        safe_clamp(ml_visc, 1.0, 100.0, 35.0),
+        sd, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+else
+    local sc_mod = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
+    if not sc_mod or raw_type(sc_mod.ccl_label) ~= "function" then return end
+    local d, pw, ph = obj.getpixeldata("object")
+    if not d or pw <= 0 or ph <= 0 then return end
+    local ath = math_floor(safe_clamp(ccl_ath, 1, 255, 16))
+    local conn = (math_floor(safe_clamp(ccl_conn, 4, 8, 8)) >= 8) and 8 or 4
+    local ok, res = pcall(sc_mod.ccl_label, d, pw, ph, ath, conn)
+    if not ok or not res then return end
+    local cnt, boxes, labels = res.num_labels, res.bboxes, res.labels
+    if raw_type(cnt) ~= "number" or cnt <= 0 or raw_type(boxes) ~= "table" or raw_type(labels) ~= "table" then return end
+    local ok_ffi, ffi = pcall(require, "ffi")
+    if not ok_ffi or not ffi then return end
+    local src_u32 = ffi.cast("const uint32_t*", d)
+    local spread = safe_clamp(ccl_spread, 0.0, 1000.0, 120.0) * prog
+    local rot_max = safe_clamp(ccl_rot, -360.0, 360.0, 45.0) * prog
+    local tgt = math_floor(safe_clamp(ccl_target, 0, 100, 0))
+    local hw, hh = pw * 0.5, ph * 0.5
+
+    local i_start, i_end = 1, cnt
+    if tgt > 0 then
+        if tgt > cnt then obj.clearbuffer("object", 1, 1); return end
+        i_start, i_end = tgt, tgt
+    end
+    local drew_any = false
+    for ci = i_start, i_end do
+        local base = (ci - 1) * 4
+        local x0, y0, x1, y1 = boxes[base + 1] or 0, boxes[base + 2] or 0, boxes[base + 3] or -1, boxes[base + 4] or -1
+        local bw, bh = x1 - x0 + 1, y1 - y0 + 1
+        if bw > 0 and bh > 0 and x0 >= 0 and y0 >= 0 and x1 < pw and y1 < ph then
+            obj.setoption("drawtarget", "tempbuffer", bw, bh)
+            local td = obj.getpixeldata("tempbuffer")
+            if td then
+                local dst_u32 = ffi.cast("uint32_t*", td)
+                for ly = 0, bh - 1 do
+                    local sy_off, dy_off = (y0 + ly) * pw, ly * bw
+                    for lx = 0, bw - 1 do
+                        local sx = x0 + lx
+                        dst_u32[dy_off + lx] = (labels[sy_off + sx + 1] == ci) and src_u32[sy_off + sx] or 0
+                    end
+                end
+                obj.putpixeldata("tempbuffer", td, bw, bh)
+                obj.copybuffer("object", "tempbuffer")
+                obj.setoption("drawtarget", "framebuffer")
+                local cx, cy = x0 + bw * 0.5 - hw, y0 + bh * 0.5 - hh
+                local l = math_sqrt(cx * cx + cy * cy)
+                local dx, dy
+                if l > 1e-3 then
+                    dx, dy = (cx / l) * spread, (cy / l) * spread
+                else
+                    local ra = hash01(ci, 7, sd) * 2.0 * math_pi
+                    dx, dy = math_cos(ra) * spread, math_sin(ra) * spread
+                end
+                obj.draw(cx + dx, cy + dy, 0.0, 1.0, 1.0, 0.0, 0.0, (hash01(ci, 13, sd) * 2.0 - 1.0) * rot_max)
+                drew_any = true
+            end
+        end
+    end
+    if not drew_any then obj.setoption("drawtarget", "framebuffer") end
+end

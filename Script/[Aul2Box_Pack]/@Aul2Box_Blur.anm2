@@ -1,0 +1,1913 @@
+@抗閃光発光
+--information:Aul2Box Blur: Jimenez 13-Tap 抗点滅ブルーム & Dual-Kawase Karis HDR発光 v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--select@bl_mode:方式=0,13点発光=0,Kawase=1
+--track@strength:強度,0,200,100,0.5
+--track@jb_thresh:閾値,0,4,0.8,0.02
+--track@jb_knee:ソフト膝,0.05,1.5,0.5,0.02
+--track@jb_radius:拡散半径,0.25,8,1.25,0.05
+--track@jb_levels:段数,1,6,5,1
+--track@jb_scatter:散乱,0.1,1.4,0.72,0.02
+--color@jb_tint:着色,0xffffff
+--check@jb_add_only:発光のみ,0
+--check@linear_light:リニア光,1
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@kawase_down_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float isPrefilter;
+    float threshold;
+    float softKnee;
+    float useKaris;
+    float linearLight;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 prefilter_c(float4 s, float th, float knee, float lin) {
+    float a = saturate(s.a);
+    float3 rgb = (a > 1e-5f) ? max(s.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) rgb = srgb_to_lin(rgb);
+    rgb = clamp(rgb * a, 0.0f, 32.0f);
+    float br = max(rgb.r, max(rgb.g, rgb.b));
+    float k = max(th * knee, 1e-4f);
+    float soft = clamp(br - th + k, 0.0f, 2.0f * k);
+    soft = (soft * soft) / (4.0f * k + 1e-5f);
+    float contrib = max(soft, br - th) / max(br, 1e-5f);
+    return rgb * saturate(contrib);
+}
+
+float karis_w(float3 c) {
+    return 1.0f / (1.0f + dot(max(c, 0.0f), float3(0.2126f, 0.7152f, 0.0722f)));
+}
+
+float4 kawase_down_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    float4 cC  = src.SampleLevel(smp, uv, 0.0f);
+    float4 cTL = src.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f);
+    float4 cTR = src.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f);
+    float4 cBL = src.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f);
+    float4 cBR = src.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f);
+
+    if (isPrefilter > 0.5f) {
+        float3 pC  = prefilter_c(cC,  threshold, softKnee, linearLight);
+        float3 pTL = prefilter_c(cTL, threshold, softKnee, linearLight);
+        float3 pTR = prefilter_c(cTR, threshold, softKnee, linearLight);
+        float3 pBL = prefilter_c(cBL, threshold, softKnee, linearLight);
+        float3 pBR = prefilter_c(cBR, threshold, softKnee, linearLight);
+        float3 avg = float3(0.0f, 0.0f, 0.0f);
+        if (useKaris > 0.5f) {
+            float wC  = 4.0f * karis_w(pC);
+            float wTL = karis_w(pTL);
+            float wTR = karis_w(pTR);
+            float wBL = karis_w(pBL);
+            float wBR = karis_w(pBR);
+            avg = (pC * wC + pTL * wTL + pTR * wTR + pBL * wBL + pBR * wBR)
+                / max(wC + wTL + wTR + wBL + wBR, 1e-5f);
+        } else {
+            avg = (pC * 4.0f + pTL + pTR + pBL + pBR) * 0.125f;
+        }
+        return float4(safe_f(avg.r, 0.0f, 65000.0f), safe_f(avg.g, 0.0f, 65000.0f), safe_f(avg.b, 0.0f, 65000.0f), 1.0f);
+    }
+
+    float4 sum = (cC * 4.0f + cTL + cTR + cBL + cBR) * 0.125f;
+    return float4(safe_f(sum.r, 0.0f, 65000.0f), safe_f(sum.g, 0.0f, 65000.0f), safe_f(sum.b, 0.0f, 65000.0f), safe_f(sum.a, 0.0f, 1.0f));
+}
+]]
+--[[pixelshader@kawase_up_hdr:
+Texture2D lowMip  : register(t0);
+Texture2D highTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float offset;
+    float weight;
+    float isFinal;
+    float addOnly;
+    float tintR;
+    float tintG;
+    float tintB;
+    float linearLight;
+    float pad0;
+    float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 kawase_up_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 hp = float2(invW, invH) * max(offset, 0.5f);
+    float3 s = float3(0.0f, 0.0f, 0.0f);
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x * 2.0f, 0.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f, -hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(0.0f,  hp.y * 2.0f), 0.0f).rgb;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x, -hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2(-hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s += lowMip.SampleLevel(smp, uv + float2( hp.x,  hp.y), 0.0f).rgb * 2.0f;
+    s *= (1.0f / 12.0f);
+
+    float4 hi = highTex.SampleLevel(smp, uv, 0.0f);
+    float3 bloom = max(s, 0.0f) * max(weight, 0.0f) * float3(tintR, tintG, tintB);
+
+    if (isFinal > 0.5f) {
+        float oa = saturate(hi.a);
+        float3 baseRgb = (oa > 1e-5f) ? max(hi.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) baseRgb = srgb_to_lin(baseRgb);
+        float3 comp = (addOnly > 0.5f) ? bloom : (baseRgb * oa + bloom);
+        float ba = saturate(max(bloom.r, max(bloom.g, bloom.b)));
+        float outA = (addOnly > 0.5f) ? ba : saturate(max(oa, ba));
+        float3 straight = (outA > 1e-5f) ? (comp / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) straight = lin_to_srgb(straight);
+        float3 outPre = straight * outA;
+        return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), safe_f(outA, 0.0f, 1.0f));
+    }
+
+    float3 outRgb = max(hi.rgb, 0.0f) + bloom;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), 1.0f);
+}
+]]
+--[[pixelshader@mix_orig_b0:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b0(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
+local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+local levels    = safe_int(jb_levels, 1, 6, 5)
+local rad       = safe_num(jb_radius, 0.25, 8.0, 1.25)
+local th        = safe_num(jb_thresh, 0.0, 4.0, 0.8)
+local kn        = safe_num(jb_knee, 0.05, 1.5, 0.5)
+local scat      = safe_num(jb_scatter, 0.1, 1.4, 0.72)
+local add_only  = (jb_add_only and jb_add_only ~= 0)
+
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
+
+local done = false
+if safe_int(bl_mode, 0, 1, 0) == 0 then
+    local B = safe_require("aul2box")
+    if B and type(B.jimenez_bloom) == "function" then
+        local ok = pcall(B.jimenez_bloom, "object", "object", {
+            w = w, h = h, levels = levels, radius = rad, threshold = th,
+            soft_knee = kn, scatter = scat, intensity = str_scale,
+            orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff
+        })
+        if ok then done = true end
+    end
+end
+
+if not done then
+    local tR, tG, tB = hex_to_rgb(jb_tint)
+    local orig_c = "cache:aul2_bl_orig"
+    obj.copybuffer(orig_c, "object")
+    local mips = {}
+    local prev = orig_c
+    for i = 1, levels do
+        local cname = "cache:aul2_bl_m" .. tostring(i)
+        mips[i] = cname
+        obj.copybuffer(cname, prev)
+        obj.pixelshader("kawase_down_hdr", cname, prev, {
+            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), (i == 1) and 1.0 or 0.0, th, kn, 1.0, lin_flag
+        }, "copy", "clamp")
+        prev = cname
+    end
+    for i = levels, 2, -1 do
+        local hi = mips[i - 1]
+        local tmp = "cache:aul2_bl_tmp"
+        obj.copybuffer(tmp, hi)
+        obj.pixelshader("kawase_up_hdr", hi, { mips[i], tmp }, {
+            1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), scat, 0.0, 0.0, 1.0, 1.0, 1.0, lin_flag, 0.0, 0.0
+        }, "copy", "clamp")
+    end
+    obj.pixelshader("kawase_up_hdr", "object", { mips[1], orig_c }, {
+        1.0 / w, 1.0 / h, rad, str_scale, 1.0, add_only and 1.0 or 0.0, tR, tG, tB, lin_flag, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@CAS鮮鋭化
+--information:Aul2Box Blur: AMD FidelityFX CAS 適応コントラスト鮮鋭化 v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--track@cas_sharp:強度,0,100,75,0.5
+--check@cas_hdr:HDR保護,1
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@cas_sharpen_local:
+Texture2D src : register(t0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float sharpness;
+    float hdrMode;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 load_c(int2 p, int W, int H, float hdr) {
+    int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(cp, 0));
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    return (hdr > 0.5f) ? (st / (1.0f + st)) : saturate(st);
+}
+
+float4 cas_sharpen_local(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 orig = src.Load(int3(ip, 0));
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float3 a = load_c(ip + int2(-1, -1), W, H, hdrMode);
+    float3 b = load_c(ip + int2( 0, -1), W, H, hdrMode);
+    float3 c = load_c(ip + int2( 1, -1), W, H, hdrMode);
+    float3 d = load_c(ip + int2(-1,  0), W, H, hdrMode);
+    float3 e = load_c(ip,                W, H, hdrMode);
+    float3 f = load_c(ip + int2( 1,  0), W, H, hdrMode);
+    float3 g = load_c(ip + int2(-1,  1), W, H, hdrMode);
+    float3 h = load_c(ip + int2( 0,  1), W, H, hdrMode);
+    float3 i = load_c(ip + int2( 1,  1), W, H, hdrMode);
+
+    float3 mn = min(min(min(d, e), min(f, b)), h);
+    float3 mn2 = min(mn, min(min(a, c), min(g, i)));
+    mn += mn2;
+    float3 mx = max(max(max(d, e), max(f, b)), h);
+    float3 mx2 = max(mx, max(max(a, c), max(g, i)));
+    mx += mx2;
+
+    float3 rcpM = 1.0f / max(mx, float3(1e-4f, 1e-4f, 1e-4f));
+    float3 amp = saturate(min(mn, 2.0f - mx) * rcpM);
+    amp = sqrt(max(amp, 0.0f));
+    float peak = -1.0f / lerp(8.0f, 5.0f, saturate(sharpness));
+    float3 w = amp * peak;
+    float3 rcpW = 1.0f / max(1.0f + 4.0f * w, float3(1e-4f, 1e-4f, 1e-4f));
+    float3 outC = saturate(((b + d + f + h) * w + e) * rcpW);
+    if (hdrMode > 0.5f) {
+        outC = outC / max(1.0f - outC, float3(1e-4f, 1e-4f, 1e-4f));
+    }
+    float3 pre = outC * oa;
+    return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@mix_orig_b1:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b1(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local sh = safe_num(cas_sharp, 0.0, 100.0, 75.0) * 0.01
+local hdr = (cas_hdr and cas_hdr ~= 0)
+local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b1_orig", "object") end
+
+local done = false
+local B = safe_require("aul2box")
+if B and type(B.cas_sharpen) == "function" then
+    local ok = pcall(B.cas_sharpen, "object", "object", { w = w, h = h, sharpness = sh, hdr_mode = hdr })
+    if ok then done = true end
+end
+if not done then
+    obj.pixelshader("cas_sharpen_local", "object", "object", { w, h, sh, hdr and 1.0 or 0.0 }, "copy", "dot")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@光条星芒
+--information:Aul2Box Blur: 多光条回折スターグリント (分光色収差フリンジ) v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--track@gl_thresh:閾値,0,4,0.78,0.02
+--track@gl_int:強度,0,8,1.5,0.05
+--track@gl_len:長さ,4,300,72,1
+--track@gl_rays:本数,2,12,6,1
+--track@gl_angle:角度,-180,180,15,0.5
+--track@gl_chroma:色収差,0,2,0.45,0.02
+--color@gl_tint:着色,0xffffff
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@glint_local_ps:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float thresh;
+    float intensity;
+    float rayLen;
+    float numRays;
+    float angleRad;
+    float chroma;
+    float tintR;
+    float tintG;
+    float tintB;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 extract_hi_gl(float2 u, float th) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) * a : float3(0.0f, 0.0f, 0.0f);
+    float br = max(st.r, max(st.g, st.b));
+    return st * saturate((br - th) / max(br, 1e-4f));
+}
+
+float4 glint_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_f(orig.a, 0.0f, 1.0f);
+    uint rays = clamp((uint)round(max(numRays, 2.0f)), 2u, 12u);
+    uint halfR = max(1u, rays >> 1u);
+    float3 acc = float3(0.0f, 0.0f, 0.0f);
+
+    [loop]
+    for (uint r = 0u; r < halfR; ++r) {
+        float ang = angleRad + ((float)r * 3.14159265f) / (float)halfR;
+        float2 dir = float2(cos(ang), sin(ang)) * invS;
+        [unroll]
+        for (int s = 1; s <= 10; ++s) {
+            float t = (float)s * 0.1f;
+            float dist = t * rayLen;
+            float w = pow(max(1.0f - t, 1e-4f), 2.2f);
+            float3 dispCol = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f + 0.5f * cos(t * 6.283f), 1.0f + 0.5f * cos(t * 6.283f - 2.094f), 1.0f + 0.5f * cos(t * 6.283f + 2.094f)), saturate(chroma * 0.5f));
+            acc += (extract_hi_gl(uv + dir * dist, thresh) + extract_hi_gl(uv - dir * dist, thresh)) * w * dispCol;
+        }
+    }
+    float3 glow = (acc / max((float)halfR * 5.0f, 1.0f)) * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
+    float ga = saturate(max(glow.r, max(glow.g, glow.b)));
+    float outA = saturate(max(oa, ga));
+    float3 outPre = orig.rgb + glow;
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@mix_orig_b2:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local th = safe_num(gl_thresh, 0.0, 4.0, 0.78)
+local gi = safe_num(gl_int, 0.0, 8.0, 1.5)
+local gl = safe_num(gl_len, 4.0, 300.0, 72.0)
+local gr = safe_int(gl_rays, 2, 12, 6)
+local ga = safe_num(gl_angle, -360.0, 360.0, 15.0)
+local gc = safe_num(gl_chroma, 0.0, 2.0, 0.45)
+local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b2_orig", "object") end
+
+local done = false
+local B = safe_require("aul2box")
+if B and type(B.sapphire_glint) == "function" then
+    local ok = pcall(B.sapphire_glint, "object", "object", {
+        w = w, h = h, threshold = th, intensity = gi, ray_len = gl,
+        rays = gr, angle_deg = ga, chroma = gc, tint = gl_tint or 0xffffff
+    })
+    if ok then done = true end
+end
+if not done then
+    local tr, tg, tb = hex_to_rgb(gl_tint)
+    obj.pixelshader("glint_local_ps", "object", "object", {
+        w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@レンズボケ
+--information:Aul2Box Blur: 多角形絞りボケ・リニア光ガウシアン・チルトシフトDOF v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--select@bk_mode:種類=0,多角ボケ=0,ガウス=1,チルト=2
+--track@strength:強度,0,200,100,0.5
+--check@linear_light:リニア光,1
+--track@mix_orig:元合成,0,100,0,0.5
+--group@grp_bk:ボケ設定,true
+--hide@grp_bk:bk_mode~=0
+--select@bokeh_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--track@bokeh_radius:ボケ幅,1,120,16,0.5
+--track@bokeh_rot:回転角,-180,180,0,0.5
+--track@bokeh_boost:玉強調,0,5,1.5,0.05
+--group@grp_gs:ガウス,true
+--hide@grp_gs:bk_mode~=1
+--track@gauss_rx:水平σX,0,200,12,0.2
+--track@gauss_ry:垂直σY,0,200,12,0.2
+--select@gauss_quality:品質=1,高速=0,標準=1,高品質=2
+--group@grp_ts:チルト,true
+--hide@grp_ts:bk_mode~=2
+--track@dof_y:ピントY,-100,100,0,0.5
+--track@dof_angle:傾き,-90,90,0,0.5
+--track@dof_band:合焦幅,1,100,22,0.5
+--track@dof_max_coc:最大ボケ,1,80,18,0.5
+--track@dof_boost:DOF強,0,4,1.2,0.05
+--[[pixelshader@polygon_bokeh_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radius;
+    float blades;
+    float rotRad;
+    float hiBoost;
+    float linearLight;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float2 polygon_map(float2 disk, float nBlades, float rot) {
+    if (nBlades < 3.0f) return disk;
+    float r = length(disk);
+    if (r < 1e-5f) return disk;
+    float th = atan2(disk.y, disk.x) - rot;
+    float sector = 6.2831853f / nBlades;
+    float a = fmod(th + 6.2831853f * 4.0f, sector) - 0.5f * sector;
+    float polyR = cos(0.5f * sector) / max(cos(a), 0.1f);
+    return disk * polyR;
+}
+
+float4 polygon_bokeh_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = max(radius, 0.5f);
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float aAcc = 0.0f;
+    float wSum = 0.0f;
+
+    static const int TAPS = 64;
+    static const float GOLDEN = 2.39996323f;
+    [loop]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float r = sqrt(fi / (float)TAPS);
+        float th = fi * GOLDEN + rotRad;
+        float2 disk = float2(cos(th), sin(th)) * r;
+        float2 pOff = polygon_map(disk, blades, rotRad) * rad * invS;
+
+        float4 s = src.SampleLevel(smp, uv + pOff, 0.0f);
+        float sa = saturate(s.a);
+        float3 st = (sa > 1e-5f) ? max(s.rgb / max(sa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) st = srgb_to_lin(st);
+        float luma = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
+        float bw = 1.0f + hiBoost * pow(max(luma, 0.0f), 3.0f) * 8.0f;
+        rgbAcc += st * sa * bw;
+        wSum += bw;
+        aAcc += sa;
+    }
+
+    float3 outPre = rgbAcc / max(wSum, 1e-5f);
+    float outA = safe_f(aAcc / (float)TAPS, 0.0f, 1.0f);
+    if (linearLight > 0.5f) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb(outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        outPre = st * outA;
+    }
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@gauss_sep_1d:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float dirX;
+    float dirY;
+    float sigma;
+    float linearPhase;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 sample_lin(float2 uv, float toLin) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    if (toLin > 0.5f) {
+        float a = saturate(c.a);
+        float3 rgb = (a > 1e-5f) ? srgb_to_lin(c.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        return float4(rgb * a, a);
+    }
+    return c;
+}
+
+float4 gauss_sep_1d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float doIn  = (linearPhase > 0.5f && linearPhase < 1.5f) || (linearPhase > 2.5f) ? 1.0f : 0.0f;
+    float doOut = (linearPhase > 1.5f) ? 1.0f : 0.0f;
+    float sig = max(sigma, 0.001f);
+    if (sig < 0.15f) {
+        float4 c0 = sample_lin(uv, doIn);
+        if (doOut > 0.5f) {
+            float a = saturate(c0.a);
+            float3 rgb = (a > 1e-5f) ? lin_to_srgb(c0.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+            c0 = float4(rgb * a, a);
+        }
+        return float4(safe_f(c0.r, 0.0f, 65000.0f), safe_f(c0.g, 0.0f, 65000.0f), safe_f(c0.b, 0.0f, 65000.0f), safe_f(c0.a, 0.0f, 1.0f));
+    }
+
+    int rad = min((int)ceil(sig * 2.5f), 48);
+    float inv2s2 = 0.5f / (sig * sig);
+    float2 stepUv = float2(dirX, dirY);
+    float4 acc = sample_lin(uv, doIn);
+    float wSum = 1.0f;
+    [loop]
+    for (int i = 1; i <= rad; ++i) {
+        float fi = (float)i;
+        float w = exp(-fi * fi * inv2s2);
+        float2 off = stepUv * fi;
+        acc += (sample_lin(uv + off, doIn) + sample_lin(uv - off, doIn)) * w;
+        wSum += 2.0f * w;
+    }
+    float4 res = acc / max(wSum, 1e-5f);
+    float a = safe_f(res.a, 0.0f, 1.0f);
+    float3 rgb = res.rgb;
+    if (doOut > 0.5f) {
+        float3 st = (a > 1e-5f) ? lin_to_srgb(rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        rgb = st * a;
+    }
+    return float4(safe_f(rgb.r, 0.0f, 65000.0f), safe_f(rgb.g, 0.0f, 65000.0f), safe_f(rgb.b, 0.0f, 65000.0f), a);
+}
+]]
+--[[pixelshader@tiltshift_dof_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float focusY;
+    float angleRad;
+    float bandW;
+    float maxCoc;
+    float bokehBoost;
+    float linearLight;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 tiltshift_dof_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float2 p = uv - float2(0.5f, focusY);
+    float distPlane = abs(p.x * sin(angleRad) + p.y * cos(angleRad));
+    float halfBand = max(bandW * 0.5f, 0.005f);
+    float cocNorm = smoothstep(halfBand * 0.5f, halfBand * 0.5f + 0.35f, distPlane);
+    float cocPx = cocNorm * max(maxCoc, 0.0f);
+    if (cocPx < 0.35f) return src.SampleLevel(smp, uv, 0.0f);
+
+    static const int TAPS = 48;
+    static const float GOLDEN = 2.39996323f;
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float aAcc = 0.0f;
+    float wSum = 0.0f;
+    [loop]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float r = sqrt(fi / (float)TAPS) * cocPx;
+        float th = fi * GOLDEN;
+        float4 s = src.SampleLevel(smp, uv + float2(cos(th), sin(th)) * r * invS, 0.0f);
+        float sa = saturate(s.a);
+        float3 st = (sa > 1e-5f) ? max(s.rgb / max(sa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        if (linearLight > 0.5f) st = srgb_to_lin(st);
+        float luma = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
+        float bw = 1.0f + bokehBoost * pow(max(luma, 0.0f), 3.0f) * 6.0f;
+        rgbAcc += st * sa * bw;
+        wSum += bw;
+        aAcc += sa;
+    }
+
+    float3 outPre = rgbAcc / max(wSum, 1e-5f);
+    float outA = safe_f(aAcc / (float)TAPS, 0.0f, 1.0f);
+    if (linearLight > 0.5f) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb(outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        outPre = st * outA;
+    }
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@mix_orig_b3:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b3(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
+local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
+
+local bm = safe_int(bk_mode, 0, 2, 0)
+if bm == 0 then
+    obj.pixelshader("polygon_bokeh_hdr", "object", "object", {
+        w, h,
+        safe_num(bokeh_radius, 1.0, 120.0, 16.0) * str_scale,
+        safe_int(bokeh_blades, 0, 9, 6),
+        safe_num(bokeh_rot, -360.0, 360.0, 0.0) * DEG2RAD,
+        safe_num(bokeh_boost, 0.0, 5.0, 1.5),
+        lin_flag, 0.0
+    }, "copy", "clamp")
+elseif bm == 1 then
+    local rx = safe_num(gauss_rx, 0.0, 200.0, 12.0) * str_scale
+    local ry = safe_num(gauss_ry, 0.0, 200.0, 12.0) * str_scale
+    if rx > 0.05 or ry > 0.05 then
+        local q = safe_int(gauss_quality, 0, 2, 1)
+        local iters = (q == 0) and 1 or ((q == 1) and 2 or 3)
+        local sub_x = rx / math_sqrt(iters)
+        local sub_y = ry / math_sqrt(iters)
+        for it = 1, iters do
+            local phase_h = (lin_flag > 0.5 and it == 1) and 1.0 or 0.0
+            local phase_v = (lin_flag > 0.5 and it == iters) and 2.0 or 0.0
+            obj.pixelshader("gauss_sep_1d", "object", "object", { 1.0 / w, 0.0, sub_x, phase_h }, "copy", "clamp")
+            obj.pixelshader("gauss_sep_1d", "object", "object", { 0.0, 1.0 / h, sub_y, phase_v }, "copy", "clamp")
+        end
+    end
+else
+    obj.pixelshader("tiltshift_dof_hdr", "object", "object", {
+        w, h,
+        0.5 + safe_num(dof_y, -100.0, 100.0, 0.0) * 0.005,
+        safe_num(dof_angle, -90.0, 90.0, 0.0) * DEG2RAD,
+        safe_num(dof_band, 1.0, 100.0, 22.0) * 0.01,
+        safe_num(dof_max_coc, 1.0, 80.0, 18.0) * str_scale,
+        safe_num(dof_boost, 0.0, 4.0, 1.2),
+        lin_flag
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@動感ブラー
+--information:Aul2Box Blur: 回転・放射・方向・渦巻・ハードブラースミア・片側コメットブラー v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--select@mb_mode:種類=0,回転=0,放射=1,方向=2,渦巻=3,硬回転=4,硬放射=5,硬方向=6,片側流=7
+--track@strength:強度,0,200,100,0.5
+--track@blur_angle:角度量,-360,360,25,0.5
+--track@blur_samples:サンプル,8,64,24,1
+--check@linear_light:リニア光,1
+--track@mix_orig:元合成,0,100,0,0.5
+--group@grp_ctr:中心設定,true
+--hide@grp_ctr:mb_mode==2
+--hide@grp_ctr:mb_mode==6
+--hide@grp_ctr:mb_mode==7
+--track@blur_cx:中心X,-2000,2000,0,0.5
+--track@blur_cy:中心Y,-2000,2000,0,0.5
+--trackgroup@blur_cx,blur_cy:MotBlurCenter
+--check@blur_anchor:アンカー,1
+--group@grp_soft:通常設定,true
+--hide@grp_soft:mb_mode>3
+--track@blur_hard:中心保護,0,100,20,0.5
+--group@grp_hb:硬ブラー,true
+--hide@grp_hb:mb_mode<4
+--hide@grp_hb:mb_mode>6
+--track@hb_power:硬さ指数,1,16,6,0.2
+--check@hb_max_mode:最大保持,0
+--group@grp_os:片側設定,true
+--hide@grp_os:mb_mode~=7
+--track@os_len:尾長さ,0,400,48,0.5
+--track@os_falloff:減衰率,0.1,6,1.8,0.05
+--check@os_keep_head:先頭保持,1
+--[[pixelshader@motion_blur_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float subMode;
+    float amount;
+    float centerU;
+    float centerV;
+    float protect;
+    float samples;
+    float linearLight;
+    float frameSeed;
+    float pad0;
+    float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float ign_hash(float2 p, float f) {
+    float2 q = p + frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(dot(q, float2(0.06711056f, 0.00583715f))));
+}
+
+float4 sample_space(float2 uv, float lin) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    if (lin > 0.5f) {
+        float a = saturate(c.a);
+        float3 st = (a > 1e-5f) ? srgb_to_lin(c.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        return float4(st * a, a);
+    }
+    return c;
+}
+
+float4 motion_blur_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int N = clamp((int)samples, 4, 64);
+    float aspect = width / max(height, 1.0f);
+    float2 ctr = float2(centerU, centerV);
+    float2 d = (uv - ctr) * float2(aspect, 1.0f);
+    float r = length(d);
+    float jitter = ign_hash(pos.xy, frameSeed) - 0.5f;
+    float invN = 1.0f / (float)N;
+    float mask = smoothstep(0.0f, max(protect * 0.6f, 0.001f), r);
+
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+
+    [loop]
+    for (int i = 0; i < N; ++i) {
+        float t = (((float)i + 0.5f + jitter) * invN) - 0.5f;
+        float2 suv = uv;
+        float wt = 1.0f;
+        if (subMode < 0.5f) {
+            float ang = t * amount * lerp(1.0f, mask, protect);
+            float ca = cos(ang), sa = sin(ang);
+            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + ctr;
+        } else if (subMode < 1.5f) {
+            float sc = 1.0f + t * amount * lerp(1.0f, mask, protect);
+            suv = (uv - ctr) * max(sc, 0.05f) + ctr;
+            wt = 1.0f - abs(t) * protect;
+        } else if (subMode < 2.5f) {
+            float2 dir = float2(centerU, centerV);
+            suv = uv + dir * (t * amount) / float2(max(width, 1.0f), max(height, 1.0f));
+            wt = 1.0f - abs(t) * protect;
+        } else {
+            float falloff = exp(-r * (1.2f + protect * 2.5f));
+            float ang = (0.5f + t) * amount * falloff;
+            float ca = cos(ang), sa = sin(ang);
+            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + ctr;
+            wt = 1.0f - abs(t) * 0.4f;
+        }
+        acc += sample_space(suv, linearLight) * wt;
+        wSum += wt;
+    }
+
+    float4 res = acc / max(wSum, 1e-5f);
+    float a = safe_f(res.a, 0.0f, 1.0f);
+    float3 rgb = res.rgb;
+    if (linearLight > 0.5f) {
+        float3 st = (a > 1e-5f) ? lin_to_srgb(rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        rgb = st * a;
+    }
+    return float4(safe_f(rgb.r, 0.0f, 65000.0f), safe_f(rgb.g, 0.0f, 65000.0f), safe_f(rgb.b, 0.0f, 65000.0f), a);
+}
+]]
+--[[pixelshader@hard_blur_smear_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float hbType;
+    float amount;
+    float powerExp;
+    float centerU;
+    float centerV;
+    float samples;
+    float maxMode;
+    float linearLight;
+    float frameSeed;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float ign_hb(float2 p, float f) {
+    float2 q = p + frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(dot(q, float2(0.06711056f, 0.00583715f))));
+}
+
+float4 sample_hb(float2 uv, float lin) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) st = srgb_to_lin(st);
+    return float4(st * a, a);
+}
+
+float4 hard_blur_smear_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int N = clamp((int)round(samples), 4, 64);
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float aspect = W / H;
+    float2 ctr = float2(centerU, centerV);
+    float2 d = (uv - ctr) * float2(aspect, 1.0f);
+    float jitter = ign_hb(pos.xy, frameSeed) - 0.5f;
+    float invN = 1.0f / (float)N;
+    float pwr = clamp(powerExp, 1.0f, 16.0f);
+    uint ht = (uint)clamp(round(hbType), 0.0f, 2.0f);
+
+    float4 maxCol = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 accRgb = float3(0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    float aAcc = 0.0f;
+    float aMax = 0.0f;
+
+    [loop]
+    for (int i = 0; i < N; ++i) {
+        float t = (((float)i + 0.5f + jitter) * invN) - 0.5f;
+        float2 suv = uv;
+        if (ht == 0u) {
+            float ang = t * amount;
+            float ca = cos(ang), sa = sin(ang);
+            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + ctr;
+        } else if (ht == 1u) {
+            float sc = 1.0f + t * amount;
+            suv = (uv - ctr) * max(sc, 0.05f) + ctr;
+        } else {
+            suv = uv + float2(centerU, centerV) * (t * amount) / float2(W, H);
+        }
+        float4 s = sample_hb(suv, linearLight);
+        maxCol = max(maxCol, s);
+        float lum = dot(max(s.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f)) + s.a * 0.25f;
+        float pw = pow(max(lum + 0.02f, 1e-4f), pwr);
+        accRgb += s.rgb * pw;
+        wSum += pw;
+        aAcc += s.a * pw;
+        aMax = max(aMax, s.a);
+    }
+
+    float3 outPre = (maxMode > 0.5f) ? maxCol.rgb : (accRgb / max(wSum, 1e-5f));
+    float outA = (maxMode > 0.5f) ? maxCol.a : lerp(aAcc / max(wSum, 1e-5f), aMax, saturate((pwr - 1.0f) / 15.0f));
+    outA = safe_f(outA, 0.0f, 1.0f);
+    if (linearLight > 0.5f) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb(outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        outPre = st * outA;
+    }
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@onesided_blur_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float dirX;
+    float dirY;
+    float lenPx;
+    float falloff;
+    float samples;
+    float keepHead;
+    float linearLight;
+    float frameSeed;
+    float pad0;
+    float pad1;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float ign_os(float2 p, float f) {
+    float2 q = p + frac(f * 0.015625f) * 5.588238f;
+    return frac(52.9829189f * frac(dot(q, float2(0.06711056f, 0.00583715f))));
+}
+
+float4 sample_os(float2 uv, float lin) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (a > 1e-5f) ? max(c.rgb / max(a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) st = srgb_to_lin(st);
+    return float4(st * a, a);
+}
+
+float4 onesided_blur_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 head = sample_os(uv, linearLight);
+    if (lenPx <= 0.1f) {
+        float a0 = safe_f(head.a, 0.0f, 1.0f);
+        float3 r0 = head.rgb;
+        if (linearLight > 0.5f) {
+            r0 = ((a0 > 1e-5f) ? lin_to_srgb(r0 / max(a0, 1e-5f)) : float3(0.0f, 0.0f, 0.0f)) * a0;
+        }
+        return float4(safe_f(r0.r, 0.0f, 65000.0f), safe_f(r0.g, 0.0f, 65000.0f), safe_f(r0.b, 0.0f, 65000.0f), a0);
+    }
+
+    int N = clamp((int)round(samples), 4, 64);
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float2 stepDir = float2(dirX, dirY) * lenPx * invS;
+    float jitter = ign_os(pos.xy, frameSeed);
+    float invN = 1.0f / (float)N;
+    float fo = clamp(falloff, 0.1f, 6.0f);
+
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [loop]
+    for (int i = 0; i < N; ++i) {
+        float t = saturate(((float)i + jitter) * invN);
+        float wt = pow(max(1.0f - t, 1e-5f), fo);
+        acc += sample_os(uv - stepDir * t, linearLight) * wt;
+        wSum += wt;
+    }
+
+    float4 smeared = acc / max(wSum, 1e-5f);
+    float4 res = smeared;
+    if (keepHead > 0.5f) {
+        float ha = safe_f(head.a, 0.0f, 1.0f);
+        res.rgb = head.rgb + smeared.rgb * (1.0f - ha * 0.65f);
+        res.a = saturate(max(ha, smeared.a));
+    }
+
+    float outA = safe_f(res.a, 0.0f, 1.0f);
+    float3 outPre = res.rgb;
+    if (linearLight > 0.5f) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb(outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        outPre = st * outA;
+    }
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
+--[[pixelshader@mix_orig_b4:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b4(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_sin   = math.sin
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
+local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+local smps      = safe_int(blur_samples, 8, 64, 24)
+local ang_v     = safe_num(blur_angle, -360.0, 360.0, 25.0)
+local mm        = safe_int(mb_mode, 0, 7, 0)
+
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
+
+if blur_anchor and blur_anchor ~= 0 and mm ~= 2 and mm ~= 6 and mm ~= 7 and type(obj.setanchor) == "function" then
+    obj.setanchor("blur_cx,blur_cy", 0, "small")
+end
+
+local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
+local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
+local fr = safe_num(obj.frame, 0.0, 1e6, 0.0)
+
+if mm <= 3 then
+    local amt = ang_v * str_scale
+    if mm == 0 or mm == 3 then
+        amt = amt * DEG2RAD
+    elseif mm == 1 then
+        amt = amt * 0.01
+    else
+        local rad = ang_v * DEG2RAD
+        cu = math_cos(rad)
+        cv = math_sin(rad)
+        amt = math_max(smps * 1.5, 16.0) * str_scale
+    end
+    obj.pixelshader("motion_blur_hdr", "object", "object", {
+        w, h, mm, amt, cu, cv, safe_num(blur_hard, 0.0, 100.0, 20.0) * 0.01, smps,
+        lin_flag, fr, 0.0, 0.0
+    }, "copy", "clamp")
+elseif mm <= 6 then
+    local hbt = mm - 4
+    local amt = ang_v * str_scale
+    if hbt == 0 then
+        amt = amt * DEG2RAD
+    elseif hbt == 1 then
+        amt = amt * 0.01
+    else
+        local rad = ang_v * DEG2RAD
+        cu = math_cos(rad)
+        cv = math_sin(rad)
+        amt = math_max(smps * 1.5, 24.0) * str_scale
+    end
+    obj.pixelshader("hard_blur_smear_hdr", "object", "object", {
+        w, h, hbt, amt, safe_num(hb_power, 1.0, 16.0, 6.0), cu, cv, smps,
+        (hb_max_mode and hb_max_mode ~= 0) and 1.0 or 0.0, lin_flag, fr, 0.0
+    }, "copy", "clamp")
+else
+    local rad = ang_v * DEG2RAD
+    obj.pixelshader("onesided_blur_hdr", "object", "object", {
+        w, h, math_cos(rad), math_sin(rad),
+        safe_num(os_len, 0.0, 400.0, 48.0) * str_scale,
+        safe_num(os_falloff, 0.1, 6.0, 1.8),
+        smps,
+        (os_keep_head and os_keep_head ~= 0) and 1.0 or 0.0,
+        lin_flag, fr, 0.0, 0.0
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@エッジ保持
+--information:Aul2Box Blur: 双辺フィルタ・導引フィルタ・中値・ランダム散乱ブラー v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--select@ep_mode:種類=0,双辺=0,導引=1,中値=2,乱数散乱=3
+--track@strength:強度,0,200,100,0.5
+--track@ep_radius:半径,1,48,6,0.5
+--check@linear_light:リニア光,1
+--track@mix_orig:元合成,0,100,0,0.5
+--group@grp_ep:保辺設定,true
+--hide@grp_ep:ep_mode==3
+--track@ep_sigma_color:色空間σ,0.01,1,0.18,0.01
+--group@grp_rn:散乱設定,true
+--hide@grp_rn:ep_mode~=3
+--select@rand_type:散乱種=0,方向=0,回転=1,放射=2
+--track@rand_spread:散乱幅,0,300,24,0.5
+--track@rand_samples:回数,4,48,16,1
+--track@rand_seed:シード,0,9999,1,1
+--[[pixelshader@ep_bilateral_gpu:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radius;
+    float sigmaColor;
+    float algoMode;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ep_bilateral_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float2 invS = 1.0f / float2((float)W, (float)H);
+    float4 c0 = src.Load(int3(ip, 0));
+    float a0 = saturate(c0.a);
+    float3 rgb0 = (a0 > 1e-5f) ? (c0.rgb / max(a0, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+
+    if (algoMode < 0.5f) {
+        float3 vals[9];
+        float lums[9];
+        int idx = 0;
+        [unroll]
+        for (int dy = -1; dy <= 1; ++dy) {
+            [unroll]
+            for (int dx = -1; dx <= 1; ++dx) {
+                int2 q = clamp(ip + int2(dx, dy), int2(0, 0), int2(W - 1, H - 1));
+                float4 cs = src.Load(int3(q, 0));
+                float sa = saturate(cs.a);
+                float3 sr = (sa > 1e-5f) ? (cs.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+                vals[idx] = sr;
+                lums[idx] = dot(sr, float3(0.2126f, 0.7152f, 0.0722f));
+                idx++;
+            }
+        }
+        [unroll]
+        for (int a = 0; a < 5; ++a) {
+            for (int b = a + 1; b < 9; ++b) {
+                if (lums[b] < lums[a]) {
+                    float tl = lums[a]; lums[a] = lums[b]; lums[b] = tl;
+                    float3 tv = vals[a]; vals[a] = vals[b]; vals[b] = tv;
+                }
+            }
+        }
+        float3 med = vals[4] * a0;
+        return float4(safe_f(med.r, 0.0f, 65000.0f), safe_f(med.g, 0.0f, 65000.0f), safe_f(med.b, 0.0f, 65000.0f), a0);
+    }
+
+    int rad = clamp((int)round(radius), 1, 8);
+    float stride = max(radius / (float)rad, 1.0f);
+    float sigS = max(radius * 0.65f, 0.5f);
+    float sigC = max(sigmaColor, 0.005f);
+    float inv2sS = 0.5f / (sigS * sigS);
+    float inv2sC = 0.5f / (sigC * sigC);
+
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float wSum = 0.0f;
+    [loop]
+    for (int j = -rad; j <= rad; ++j) {
+        [loop]
+        for (int i = -rad; i <= rad; ++i) {
+            float2 off = float2((float)i, (float)j) * stride;
+            float4 s = src.SampleLevel(smp, uv + off * invS, 0.0f);
+            float sa = saturate(s.a);
+            float3 sr = (sa > 1e-5f) ? (s.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+            float3 diff = sr - rgb0;
+            float w = exp(-dot(off, off) * inv2sS - dot(diff, diff) * inv2sC) * max(sa, 1e-4f);
+            rgbAcc += sr * w;
+            wSum += w;
+        }
+    }
+    float3 outRgb = (rgbAcc / max(wSum, 1e-5f)) * a0;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), a0);
+}
+]]
+--[[pixelshader@ep_guided_pass:
+Texture2D src    : register(t0);
+Texture2D guide  : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radius;
+    float eps;
+    float passId;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ep_guided_pass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    int rad = clamp((int)round(min(radius, 8.0f)), 1, 8);
+    float stride = max(radius / (float)rad, 1.0f);
+    float count = 0.0f;
+
+    if (passId < 0.5f) {
+        float meanI = 0.0f;
+        float meanII = 0.0f;
+        [loop]
+        for (int j = -rad; j <= rad; ++j) {
+            [loop]
+            for (int i = -rad; i <= rad; ++i) {
+                float4 s = src.SampleLevel(smp, uv + float2((float)i, (float)j) * stride * invS, 0.0f);
+                float sa = saturate(s.a);
+                float3 st = (sa > 1e-5f) ? (s.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+                float l = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
+                meanI += l;
+                meanII += l * l;
+                count += 1.0f;
+            }
+        }
+        meanI /= max(count, 1.0f);
+        meanII /= max(count, 1.0f);
+        float varI = max(meanII - meanI * meanI, 0.0f);
+        float aCoeff = varI / (varI + max(eps, 1e-5f));
+        float bCoeff = (1.0f - aCoeff) * meanI;
+        return float4(safe_f(aCoeff, 0.0f, 1.0f), safe_f(bCoeff, -65000.0f, 65000.0f), safe_f(meanI, 0.0f, 65000.0f), 1.0f);
+    }
+
+    float aMean = 0.0f;
+    float3 meanC = float3(0.0f, 0.0f, 0.0f);
+    [loop]
+    for (int j = -rad; j <= rad; ++j) {
+        [loop]
+        for (int i = -rad; i <= rad; ++i) {
+            float2 suv = uv + float2((float)i, (float)j) * stride * invS;
+            float4 ab = guide.SampleLevel(smp, suv, 0.0f);
+            float4 sc = src.SampleLevel(smp, suv, 0.0f);
+            float sa = saturate(sc.a);
+            float3 st = (sa > 1e-5f) ? (sc.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+            aMean += ab.x;
+            meanC += st;
+            count += 1.0f;
+        }
+    }
+    aMean /= max(count, 1.0f);
+    meanC /= max(count, 1.0f);
+
+    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float oa = saturate(orig.a);
+    float3 st0 = (oa > 1e-5f) ? (orig.rgb / max(oa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    float3 outRgb = lerp(meanC, st0, saturate(aMean)) * oa;
+    return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@wang_random_blur:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float randType;
+    float seedVal;
+    float spread;
+    float samples;
+    float linearLight;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+uint wang_hash(uint s) {
+    s = (s ^ 61u) ^ (s >> 16u);
+    s *= 9u;
+    s = s ^ (s >> 4u);
+    s *= 0x27d4eb2du;
+    s = s ^ (s >> 15u);
+    return s;
+}
+
+float u01(uint h) { return (float)(h & 0x00FFFFFFu) * (1.0f / 16777216.0f); }
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 wang_random_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int N = clamp((int)samples, 4, 48);
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float aspect = width / max(height, 1.0f);
+    uint px = (uint)max(pos.x, 0.0f);
+    uint py = (uint)max(pos.y, 0.0f);
+    uint baseSeed = wang_hash(px * 1973u + py * 9277u + (uint)max(seedVal, 0.0f) * 26699u + 1u);
+
+    float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    [loop]
+    for (int i = 0; i < N; ++i) {
+        uint h1 = wang_hash(baseSeed + (uint)i * 747796405u);
+        uint h2 = wang_hash(h1 + 2891336453u);
+        float r1 = u01(h1);
+        float r2 = u01(h2);
+        float2 suv = uv;
+        if (randType < 0.5f) {
+            float ang = r1 * 6.2831853f;
+            suv = uv + float2(cos(ang), sin(ang)) * (sqrt(r2) * spread) * invS;
+        } else if (randType < 1.5f) {
+            float2 d = (uv - 0.5f) * float2(aspect, 1.0f);
+            float ang = (r1 - 0.5f) * spread * 0.01745329f * (0.5f + 0.5f * r2);
+            float ca = cos(ang), sa = sin(ang);
+            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + 0.5f;
+        } else {
+            float sc = 1.0f + (r1 - 0.5f) * (spread * 0.01f) * (0.5f + 0.5f * r2);
+            suv = (uv - 0.5f) * max(sc, 0.1f) + 0.5f;
+        }
+        float4 c = src.SampleLevel(smp, suv, 0.0f);
+        if (linearLight > 0.5f) {
+            float ca = saturate(c.a);
+            float3 st = (ca > 1e-5f) ? srgb_to_lin(c.rgb / max(ca, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+            c = float4(st * ca, ca);
+        }
+        acc += c;
+    }
+    float4 res = acc / (float)N;
+    float a = safe_f(res.a, 0.0f, 1.0f);
+    float3 rgb = res.rgb;
+    if (linearLight > 0.5f) {
+        float3 st = (a > 1e-5f) ? lin_to_srgb(rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        rgb = st * a;
+    }
+    return float4(safe_f(rgb.r, 0.0f, 65000.0f), safe_f(rgb.g, 0.0f, 65000.0f), safe_f(rgb.b, 0.0f, 65000.0f), a);
+}
+]]
+--[[pixelshader@mix_orig_b5:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local math_max   = math.max
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
+local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
+
+local em = safe_int(ep_mode, 0, 3, 0)
+local rad = math_max(safe_num(ep_radius, 1.0, 48.0, 6.0) * str_scale, 0.5)
+local sig_c = safe_num(ep_sigma_color, 0.01, 1.0, 0.18)
+
+if em == 0 then
+    obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 1.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+elseif em == 1 then
+    local ab_cache = "cache:aul2_ep_ab"
+    obj.copybuffer(ab_cache, "object")
+    local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
+    obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+elseif em == 2 then
+    obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+else
+    obj.pixelshader("wang_random_blur", "object", "object", {
+        w, h,
+        safe_int(rand_type, 0, 2, 0),
+        safe_int(rand_seed, 0, 9999, 1),
+        safe_num(rand_spread, 0.0, 300.0, 24.0) * str_scale,
+        safe_int(rand_samples, 4, 48, 16),
+        lin_flag, 0.0
+    }, "copy", "clamp")
+end
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b5", "object", { "object", "cache:aul2_b5_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end
+
+@畳み込み核
+--information:Aul2Box Blur: カスタム3x3・5x5畳み込みカーネルプリセット8種 v3.0
+--label:Aul2Box\ぼかし
+--require:2003500
+--select@kb_preset:種類=0,鮮鋭3x3=0,輪郭3x3=1,浮彫3x3=2,平滑5x5=3,高域5x5=4,強調5x5=5,一次微分=6,二次微分=7
+--track@kb_strength:強度,0,400,100,1
+--track@kb_radius:半径,0.5,8,1.0,0.1
+--track@kb_angle:角度,-180,180,0,0.5
+--track@kb_bias:オフセ,-1,1,0,0.02
+--check@kb_abs:絶対値,0
+--check@linear_light:リニア光,1
+--track@mix_orig:元合成,0,100,0,0.5
+--[[pixelshader@custom_kernel_hdr:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float presetId;
+    float strength;
+    float radiusPx;
+    float angleRad;
+    float bias;
+    float absMode;
+    float linearLight;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float3 sample_st_kb(float2 uv, float lin, out float outA) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    outA = safe_f(c.a, 0.0f, 1.0f);
+    float3 st = (outA > 1e-5f) ? max(c.rgb / max(outA, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    if (lin > 0.5f) st = srgb_to_lin(st);
+    return st;
+}
+
+float4 custom_kernel_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = max(radiusPx, 0.5f);
+    float oa = 0.0f;
+    float3 c0 = sample_st_kb(uv, linearLight, oa);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    uint pid = (uint)clamp(round(presetId), 0.0f, 7.0f);
+    float str = max(strength, 0.0f);
+    float2 ax = float2(cos(angleRad), sin(angleRad)) * rad * invS;
+    float2 ay = float2(-sin(angleRad), cos(angleRad)) * rad * invS;
+    float3 res = c0;
+
+    if (pid == 0u) {
+        float aD = 0.0f;
+        float3 nSum = sample_st_kb(uv + float2(-rad, 0.0f) * invS, linearLight, aD)
+                    + sample_st_kb(uv + float2( rad, 0.0f) * invS, linearLight, aD)
+                    + sample_st_kb(uv + float2(0.0f, -rad) * invS, linearLight, aD)
+                    + sample_st_kb(uv + float2(0.0f,  rad) * invS, linearLight, aD);
+        res = c0 + (4.0f * c0 - nSum) * (str * 0.5f);
+    } else if (pid == 1u) {
+        float3 nSum = float3(0.0f, 0.0f, 0.0f);
+        [unroll]
+        for (int dy = -1; dy <= 1; ++dy) {
+            [unroll]
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx != 0 || dy != 0) {
+                    float aD = 0.0f;
+                    nSum += sample_st_kb(uv + float2((float)dx, (float)dy) * rad * invS, linearLight, aD);
+                }
+            }
+        }
+        res = (8.0f * c0 - nSum) * str;
+    } else if (pid == 2u) {
+        float aD = 0.0f;
+        float3 fwd = sample_st_kb(uv + ax, linearLight, aD) + 0.5f * sample_st_kb(uv + ax + ay, linearLight, aD) + 0.5f * sample_st_kb(uv + ax - ay, linearLight, aD);
+        float3 bwd = sample_st_kb(uv - ax, linearLight, aD) + 0.5f * sample_st_kb(uv - ax + ay, linearLight, aD) + 0.5f * sample_st_kb(uv - ax - ay, linearLight, aD);
+        res = float3(0.5f, 0.5f, 0.5f) + (fwd - bwd) * (0.5f * str);
+    } else if (pid == 3u) {
+        float3 acc = float3(0.0f, 0.0f, 0.0f);
+        [unroll]
+        for (int dy = -2; dy <= 2; ++dy) {
+            [unroll]
+            for (int dx = -2; dx <= 2; ++dx) {
+                float aD = 0.0f;
+                acc += sample_st_kb(uv + float2((float)dx, (float)dy) * rad * invS, linearLight, aD);
+            }
+        }
+        res = lerp(c0, acc * (1.0f / 25.0f), saturate(str));
+    } else if (pid == 4u || pid == 5u) {
+        static const float W5[5] = { 1.0f, 4.0f, 6.0f, 4.0f, 1.0f };
+        float3 gAcc = float3(0.0f, 0.0f, 0.0f);
+        [unroll]
+        for (int dy = -2; dy <= 2; ++dy) {
+            float wy = W5[dy + 2];
+            [unroll]
+            for (int dx = -2; dx <= 2; ++dx) {
+                float aD = 0.0f;
+                gAcc += sample_st_kb(uv + float2((float)dx, (float)dy) * rad * invS, linearLight, aD) * (wy * W5[dx + 2]);
+            }
+        }
+        float3 hp = c0 - gAcc * (1.0f / 256.0f);
+        res = (pid == 4u) ? (float3(0.5f, 0.5f, 0.5f) + hp * str) : (c0 + hp * str);
+    } else if (pid == 6u) {
+        float aD = 0.0f;
+        float3 p1 = sample_st_kb(uv + ax - ay, linearLight, aD) + 2.0f * sample_st_kb(uv + ax, linearLight, aD) + sample_st_kb(uv + ax + ay, linearLight, aD);
+        float3 m1 = sample_st_kb(uv - ax - ay, linearLight, aD) + 2.0f * sample_st_kb(uv - ax, linearLight, aD) + sample_st_kb(uv - ax + ay, linearLight, aD);
+        res = (p1 - m1) * (0.25f * str);
+    } else {
+        float aD = 0.0f;
+        res = (sample_st_kb(uv + ax, linearLight, aD) - 2.0f * c0 + sample_st_kb(uv - ax, linearLight, aD)) * str;
+    }
+
+    if (absMode > 0.5f) res = abs(res);
+    res = max(res + bias, 0.0f);
+    if (linearLight > 0.5f) res = lin_to_srgb(res);
+    float3 outPre = res * oa;
+    return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), oa);
+}
+]]
+--[[pixelshader@mix_orig_b6:
+Texture2D procTex : register(t0);
+Texture2D origTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float mixOrig;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 mix_orig_b6(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = lerp(procTex.SampleLevel(smp, uv, 0.0f), origTex.SampleLevel(smp, uv, 0.0f), saturate(mixOrig));
+    return float4(safe_f(c.r, -65000.0f, 65000.0f), safe_f(c.g, -65000.0f, 65000.0f), safe_f(c.b, -65000.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+}
+]]
+
+local math_floor = math.floor
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local lin_flag = (linear_light and linear_light ~= 0) and 1.0 or 0.0
+local mix_v    = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v > 0.001 then obj.copybuffer("cache:aul2_b6_orig", "object") end
+
+obj.pixelshader("custom_kernel_hdr", "object", "object", {
+    w, h,
+    safe_int(kb_preset, 0, 7, 0),
+    safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01,
+    safe_num(kb_radius, 0.5, 8.0, 1.0),
+    safe_num(kb_angle, -360.0, 360.0, 0.0) * DEG2RAD,
+    safe_num(kb_bias, -1.0, 1.0, 0.0),
+    (kb_abs and kb_abs ~= 0) and 1.0 or 0.0,
+    lin_flag, 0.0, 0.0, 0.0
+}, "copy", "clamp")
+
+if mix_v > 0.001 then
+    obj.pixelshader("mix_orig_b6", "object", { "object", "cache:aul2_b6_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+end

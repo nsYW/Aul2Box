@@ -1,0 +1,467 @@
+#include "common_mesh3d.hpp"
+#include "scene_types.hpp"
+#include "gpu_renderer.hpp"
+
+// Native AviUtl2 .auf2 Filters hosted inside Mesh3D.aux2:
+//  1. "Mesh3D PBR Model" (User-facing Media Object: FLAG_VIDEO | FLAG_INPUT | FLAG_USERDATA)
+//     - Full Hardware D3D11 4xMSAA PBR + 2048^2 Shadow Map + glTF/GLB/OBJ/PMD/PMX + Live AviUtl2 Camera & Group Sync + ANCHOR_HANDLE 3D Gizmos
+//  2. "Mesh3D::Dispatch" (Hidden Zero-Copy Script Bridge: FLAG_VIDEO | FLAG_FILTER | FLAG_HIDEMENU gated >= 2011000)
+
+namespace mesh3d {
+
+using namespace DirectX;
+
+namespace {
+
+constexpr DWORD kVerGroupMatrix = 2011000;
+constexpr DWORD kVerCameraSync  = 2011500;
+constexpr float kDegToRad       = 3.14159265358979323846f / 180.0f;
+constexpr float kRadToDeg       = 180.0f / 3.14159265358979323846f;
+
+struct Mesh3DInstanceData {
+    int64_t effect_id     = 0;
+    int     frames_drawn  = 0;
+};
+
+struct GizmoAnchorData {
+    float model_px[3] = { 0.0f, 0.0f, 0.0f };
+    float light_px[3] = { 120.0f, -145.0f, -110.0f };
+    int   version     = 1;
+};
+
+void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest& req) noexcept {
+    if (!video) return;
+    const DWORD ver = g_host_version.load(std::memory_order_relaxed);
+    const float inv_scale = 1.0f / clamp_f(req.au2_cam_scale, 16.0f, 4096.0f);
+
+    if (ver >= kVerGroupMatrix && video->get_group_matrix) {
+        XMMATRIX au2_grp = XMMatrixIdentity();
+        if (video->get_group_matrix(&au2_grp)) {
+            XMMATRIX S = XMMatrixScaling(1.0f, -1.0f, -1.0f);
+            XMMATRIX converted = S * au2_grp * S;
+            XMFLOAT4X4 m{};
+            XMStoreFloat4x4(&m, converted);
+            m._41 *= inv_scale;
+            m._42 *= inv_scale;
+            m._43 *= inv_scale;
+            req.group_matrix     = m;
+            req.has_group_matrix = true;
+        }
+    }
+
+    if (!req.sync_au2_camera) return;
+    if (ver < kVerCameraSync || !video->get_camera_mode || !video->get_camera_control_object || !video->edit) return;
+
+    CAMERA_MODE cm = video->get_camera_mode();
+    if (cm == CAMERA_MODE::OFF) return;
+
+    OBJECT_HANDLE cam_obj = video->get_camera_control_object();
+    if (!cam_obj || !video->edit->get_object_track_value) return;
+
+    double scene_frame = 0.0;
+    if (video->object) {
+        scene_frame = static_cast<double>(video->object->frame_s + video->object->frame);
+    }
+
+    auto read_cam_track = [&](LPCWSTR item, double fallback) -> double {
+        double v = fallback;
+        if (video->edit->get_object_track_value(cam_obj, L"カメラ制御", item, scene_frame, &v) && std::isfinite(v)) {
+            return v;
+        }
+        return fallback;
+    };
+
+    double cx   = read_cam_track(L"X",     0.0);
+    double cy   = read_cam_track(L"Y",     0.0);
+    double cz   = read_cam_track(L"Z",    -1024.0);
+    double tx   = read_cam_track(L"目標X", 0.0);
+    double ty   = read_cam_track(L"目標Y", 0.0);
+    double tz   = read_cam_track(L"目標Z", 0.0);
+    double roll = read_cam_track(L"傾き",  0.0);
+    double fov  = read_cam_track(L"視野角", static_cast<double>(req.cam_fov_deg));
+
+    req.cam_pos[0]       = static_cast<float>( cx) * inv_scale;
+    req.cam_pos[1]       = static_cast<float>(-cy) * inv_scale;
+    req.cam_pos[2]       = static_cast<float>(-cz) * inv_scale;
+    req.cam_target[0]    = static_cast<float>( tx) * inv_scale;
+    req.cam_target[1]    = static_cast<float>(-ty) * inv_scale;
+    req.cam_target[2]    = static_cast<float>(-tz) * inv_scale;
+    req.cam_roll_deg     = static_cast<float>(roll);
+    if (fov >= 10.0 && fov <= 130.0) {
+        req.cam_fov_deg = static_cast<float>(fov);
+    }
+    req.use_explicit_cam = true;
+}
+
+FILTER_ITEM_SELECT::ITEM g_model_src_opts[] = {
+    { L"PBR Sphere",                          0 },
+    { L"Rounded Cube",                        1 },
+    { L"PBR Torus (DQ Skinned)",              2 },
+    { L"Platonic Icosahedron",                3 },
+    { L"3D Beveled Grid",                     4 },
+    { L"External File (.glb/.gltf/.obj/.pmx)",5 },
+    { nullptr,                                0 }
+};
+
+FILTER_ITEM_SELECT::ITEM g_shading_opts[] = {
+    { L"Hardware 4xMSAA PBR",  0 },
+    { L"HDR Wireframe",        1 },
+    { L"World Normals Debug",  2 },
+    { L"Linear Depth Debug",   3 },
+    { L"UV Checker Debug",     4 },
+    { L"Shadow Map Mask",      5 },
+    { nullptr,                 0 }
+};
+
+FILTER_ITEM_SELECT::ITEM g_tonemap_opts[] = {
+    { L"Linear HDR (Off)",    0 },
+    { L"Troy Sobotka AgX",    1 },
+    { L"AgX Punchy",          2 },
+    { L"Khronos PBR Neutral", 3 },
+    { L"ACES Filmic",         4 },
+    { nullptr,                0 }
+};
+
+FILTER_ITEM_GROUP  g_grp_model    = { L"Model & Canvas", true };
+FILTER_ITEM_TRACK  g_m3d_w        = { L"Width",           1280.0, 64.0,  4096.0, 8.0 };
+FILTER_ITEM_TRACK  g_m3d_h        = { L"Height",          720.0,  64.0,  4096.0, 8.0 };
+FILTER_ITEM_SELECT g_m3d_src      = { L"Model Source",    0,      g_model_src_opts };
+FILTER_ITEM_FILE   g_m3d_file     = { L"Model File",      L"",    L"3D Models (*.glb;*.gltf;*.obj;*.pmd;*.pmx)\0*.glb;*.gltf;*.obj;*.pmd;*.pmx\0All Files (*.*)\0*.*\0" };
+FILTER_ITEM_CHECK  g_m3d_norm     = { L"Auto Normalize",  true };
+FILTER_ITEM_CHECK  g_m3d_ground   = { L"Ground Plane",    true };
+FILTER_ITEM_SELECT g_m3d_shading  = { L"Shading Mode",    0,      g_shading_opts };
+
+FILTER_ITEM_GROUP  g_grp_xform    = { L"Transform & Animation", true };
+FILTER_ITEM_TRACK  g_m3d_tx       = { L"Model X",         0.0,   -20.0,  20.0,   0.01 };
+FILTER_ITEM_TRACK  g_m3d_ty       = { L"Model Y",         0.0,   -20.0,  20.0,   0.01 };
+FILTER_ITEM_TRACK  g_m3d_tz       = { L"Model Z",         0.0,   -20.0,  20.0,   0.01 };
+FILTER_ITEM_TRACK  g_m3d_rx       = { L"Rot X",           0.0,   -360.0, 360.0,  0.5  };
+FILTER_ITEM_TRACK  g_m3d_ry       = { L"Rot Y",           0.0,   -360.0, 360.0,  0.5  };
+FILTER_ITEM_TRACK  g_m3d_rz       = { L"Rot Z",           0.0,   -360.0, 360.0,  0.5  };
+FILTER_ITEM_TRACK  g_m3d_scale    = { L"Scale",           1.0,    0.05,  20.0,   0.01 };
+FILTER_ITEM_TRACK  g_m3d_anim_t   = { L"Anim Time (s)",   0.0,    0.0,   3600.0, 0.01 };
+FILTER_ITEM_CHECK  g_m3d_sync_t   = { L"Sync Object Time",true };
+FILTER_ITEM_TRACK  g_m3d_dq_twist = { L"DQ Skin Twist",   0.0,   -180.0, 180.0,  1.0  };
+
+FILTER_ITEM_GROUP  g_grp_cam      = { L"Camera & AviUtl2 Sync", true };
+FILTER_ITEM_CHECK  g_m3d_sync_cam = { L"Sync AviUtl2 Camera", true };
+FILTER_ITEM_TRACK  g_m3d_cam_sc   = { L"Camera Scale (px/u)", 256.0, 16.0, 2048.0, 1.0 };
+FILTER_ITEM_TRACK  g_m3d_yaw      = { L"Orbit Yaw",       25.0,  -360.0, 360.0,  0.5  };
+FILTER_ITEM_TRACK  g_m3d_pitch    = { L"Orbit Pitch",     18.0,  -85.0,  85.0,   0.5  };
+FILTER_ITEM_TRACK  g_m3d_dist     = { L"Camera Dist",     4.2,    0.5,   50.0,   0.05 };
+FILTER_ITEM_TRACK  g_m3d_fov      = { L"FOV (deg)",       45.0,   10.0,  120.0,  0.5  };
+
+FILTER_ITEM_GROUP  g_grp_mat      = { L"PBR Material", true };
+FILTER_ITEM_COLOR  g_m3d_albedo   = { L"Base Albedo",     0xD8E0F0 };
+FILTER_ITEM_CHECK  g_m3d_ovr_mat  = { L"Override Material", false };
+FILTER_ITEM_TRACK  g_m3d_metal    = { L"Metallic",        0.85,   0.0,   1.0,    0.01 };
+FILTER_ITEM_TRACK  g_m3d_rough    = { L"Roughness",       0.22,   0.045, 1.0,    0.005 };
+FILTER_ITEM_TRACK  g_m3d_aniso    = { L"Anisotropy",      0.25,  -0.95,  0.95,   0.01 };
+FILTER_ITEM_TRACK  g_m3d_coat     = { L"Clearcoat",       0.30,   0.0,   1.0,    0.01 };
+FILTER_ITEM_TRACK  g_m3d_coat_r   = { L"Clearcoat Rough", 0.12,   0.045, 1.0,    0.01 };
+FILTER_ITEM_TRACK  g_m3d_irid     = { L"Iridescence",     0.45,   0.0,   1.0,    0.01 };
+FILTER_ITEM_TRACK  g_m3d_film_nm  = { L"Film Thickness",  480.0,  100.0, 1200.0, 5.0  };
+FILTER_ITEM_TRACK  g_m3d_nrm_str  = { L"Normal Strength", 1.0,    0.0,   3.0,    0.02 };
+FILTER_ITEM_TRACK  g_m3d_emiss    = { L"Emissive Boost",  1.0,    0.0,   16.0,   0.05 };
+
+FILTER_ITEM_GROUP  g_grp_light    = { L"Lighting, Shadows & Tonemap", true };
+FILTER_ITEM_TRACK  g_m3d_k_azim   = { L"Key Azimuth",     42.0,  -180.0, 180.0,  0.5  };
+FILTER_ITEM_TRACK  g_m3d_k_elev   = { L"Key Elevation",   42.0,  -45.0,  89.0,   0.5  };
+FILTER_ITEM_TRACK  g_m3d_k_int    = { L"Key Intensity",   3.8,    0.0,   20.0,   0.05 };
+FILTER_ITEM_COLOR  g_m3d_k_col    = { L"Key Color",       0xFFF4E4 };
+FILTER_ITEM_TRACK  g_m3d_r_int    = { L"Rim Intensity",   1.6,    0.0,   20.0,   0.05 };
+FILTER_ITEM_COLOR  g_m3d_r_col    = { L"Rim Color",       0x44AAFF };
+FILTER_ITEM_TRACK  g_m3d_ibl_int  = { L"IBL Studio",      0.85,   0.0,   8.0,    0.02 };
+FILTER_ITEM_CHECK  g_m3d_shadow   = { L"PCF Soft Shadows",true };
+FILTER_ITEM_TRACK  g_m3d_sh_bias  = { L"Shadow Bias",     0.0015, 0.0001,0.02,   0.0001 };
+FILTER_ITEM_SELECT g_m3d_tonemap  = { L"Tonemap",         2,      g_tonemap_opts };
+FILTER_ITEM_TRACK  g_m3d_ev       = { L"Exposure (EV)",   0.0,   -6.0,   6.0,    0.05 };
+FILTER_ITEM_GROUP  g_grp_end      = { L"",                true };
+
+FILTER_ITEM_DATA<GizmoAnchorData> g_m3d_gizmo_data = { L"Mesh3DGizmo" };
+
+void* g_pbr_model_items[] = {
+    &g_grp_model,
+    &g_m3d_w, &g_m3d_h, &g_m3d_src, &g_m3d_file, &g_m3d_norm, &g_m3d_ground, &g_m3d_shading,
+    &g_grp_xform,
+    &g_m3d_tx, &g_m3d_ty, &g_m3d_tz, &g_m3d_rx, &g_m3d_ry, &g_m3d_rz, &g_m3d_scale,
+    &g_m3d_anim_t, &g_m3d_sync_t, &g_m3d_dq_twist,
+    &g_grp_cam,
+    &g_m3d_sync_cam, &g_m3d_cam_sc, &g_m3d_yaw, &g_m3d_pitch, &g_m3d_dist, &g_m3d_fov,
+    &g_grp_mat,
+    &g_m3d_albedo, &g_m3d_ovr_mat, &g_m3d_metal, &g_m3d_rough, &g_m3d_aniso,
+    &g_m3d_coat, &g_m3d_coat_r, &g_m3d_irid, &g_m3d_film_nm, &g_m3d_nrm_str, &g_m3d_emiss,
+    &g_grp_light,
+    &g_m3d_k_azim, &g_m3d_k_elev, &g_m3d_k_int, &g_m3d_k_col, &g_m3d_r_int, &g_m3d_r_col,
+    &g_m3d_ibl_int, &g_m3d_shadow, &g_m3d_sh_bias, &g_m3d_tonemap, &g_m3d_ev,
+    &g_grp_end,
+    &g_m3d_gizmo_data,
+    nullptr
+};
+
+void* proc_create_pbr_model(int64_t effect_id) {
+    try {
+        auto* inst = new Mesh3DInstanceData();
+        inst->effect_id = effect_id;
+        return inst;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void proc_destroy_pbr_model(int64_t , void* userdata) {
+    delete static_cast<Mesh3DInstanceData*>(userdata);
+}
+
+// Interactive 3D Gizmo Drag Callback (UI thread, plugin mutex held by AviUtl2)
+void on_pbr_gizmo_drag(ANCHOR_SECTION* anchor) {
+    if (!anchor) return;
+    const float cam_sc = clamp_f(safe_finite_f(g_m3d_cam_sc.value, 256.0f), 16.0f, 2048.0f);
+
+    if (anchor->index == 0) {
+        float nx = clamp_f( anchor->x / cam_sc, -20.0f, 20.0f);
+        float ny = clamp_f(-anchor->y / cam_sc, -20.0f, 20.0f);
+        float nz = clamp_f(-anchor->z / cam_sc, -20.0f, 20.0f);
+        if (g_m3d_gizmo_data.value) {
+            g_m3d_gizmo_data.value->model_px[0] = anchor->x;
+            g_m3d_gizmo_data.value->model_px[1] = anchor->y;
+            g_m3d_gizmo_data.value->model_px[2] = anchor->z;
+        }
+        if (anchor->set_filter_item_track_value) {
+            anchor->set_filter_item_track_value(&g_m3d_tx, 0, nx);
+            anchor->set_filter_item_track_value(&g_m3d_ty, 0, ny);
+            anchor->set_filter_item_track_value(&g_m3d_tz, 0, nz);
+        }
+    } else if (anchor->index == 1) {
+        float ox = safe_finite_f(g_m3d_tx.value, 0.0f) * cam_sc;
+        float oy = -safe_finite_f(g_m3d_ty.value, 0.0f) * cam_sc;
+        float oz = -safe_finite_f(g_m3d_tz.value, 0.0f) * cam_sc;
+
+        float dx =  (anchor->x - ox);
+        float dy = -(anchor->y - oy);
+        float dz = -(anchor->z - oz);
+        float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (len > 1e-3f) {
+            dx /= len; dy /= len; dz /= len;
+            float elev = clamp_f(std::asin(clamp_f(dy, -1.0f, 1.0f)) * kRadToDeg, -45.0f, 89.0f);
+            float azim = std::atan2(dz, dx) * kRadToDeg;
+            if (g_m3d_gizmo_data.value) {
+                g_m3d_gizmo_data.value->light_px[0] = anchor->x;
+                g_m3d_gizmo_data.value->light_px[1] = anchor->y;
+                g_m3d_gizmo_data.value->light_px[2] = anchor->z;
+            }
+            if (anchor->set_filter_item_track_value) {
+                anchor->set_filter_item_track_value(&g_m3d_k_azim, 0, azim);
+                anchor->set_filter_item_track_value(&g_m3d_k_elev, 0, elev);
+            }
+        }
+    }
+}
+
+void publish_pbr_3d_gizmos(FILTER_PROC_VIDEO* video, const RenderRequest& req) noexcept {
+    const DWORD ver = g_host_version.load(std::memory_order_relaxed);
+    if (ver < kVerAnchorHandle || !video || !video->anchor || !video->anchor->set_anchor_move_point) {
+        return;
+    }
+
+    const float cam_sc = clamp_f(req.au2_cam_scale, 16.0f, 2048.0f);
+    const float ox =  req.tx * cam_sc;
+    const float oy = -req.ty * cam_sc;
+    const float oz = -req.tz * cam_sc;
+
+    const float ka = req.key_azim_deg * kDegToRad;
+    const float ke = req.key_elev_deg * kDegToRad;
+    const float arm = 220.0f;
+    const float lx = ox + std::cos(ke) * std::cos(ka) * arm;
+    const float ly = oy - std::sin(ke) * arm;
+    const float lz = oz - std::cos(ke) * std::sin(ka) * arm;
+
+    if (g_m3d_gizmo_data.value) {
+        g_m3d_gizmo_data.value->model_px[0] = ox;
+        g_m3d_gizmo_data.value->model_px[1] = oy;
+        g_m3d_gizmo_data.value->model_px[2] = oz;
+        g_m3d_gizmo_data.value->light_px[0] = lx;
+        g_m3d_gizmo_data.value->light_px[1] = ly;
+        g_m3d_gizmo_data.value->light_px[2] = lz;
+    }
+
+    video->anchor->set_anchor_move_point(0, ox, oy, oz, 0, &on_pbr_gizmo_drag);
+    video->anchor->set_anchor_move_point(1, lx, ly, lz, ANCHOR_HANDLE::FLAG_SMALL_POINT, &on_pbr_gizmo_drag);
+    if (video->anchor->set_anchor_line_color) {
+        video->anchor->set_anchor_line_color(ox, oy, oz, lx, ly, lz, 0, PIXEL_RGBA::FROM_CODE(0xFFD866));
+    }
+}
+
+bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
+    S3D_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
+
+    int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_m3d_w.value, 1280.0))), 64, static_cast<int>(kMaxCanvasDim));
+    int h = clamp_i(static_cast<int>(std::llround(safe_finite(g_m3d_h.value, 720.0))),  64, static_cast<int>(kMaxCanvasDim));
+
+    if (video->set_image_data) {
+        video->set_image_data(nullptr, w, h);
+    }
+
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return false;
+
+    RenderRequest req{};
+    req.width  = w;
+    req.height = h;
+
+    int src_idx = clamp_i(g_m3d_src.value, 0, 5);
+    req.model_type = static_cast<ProceduralMeshType>(src_idx);
+    if (g_m3d_file.value && g_m3d_file.value[0] != L'\0') {
+        req.model_path = g_m3d_file.value;
+    }
+    req.auto_normalize = g_m3d_norm.value;
+    req.ground_plane   = g_m3d_ground.value;
+    req.shading_mode   = clamp_i(g_m3d_shading.value, 0, 5);
+
+    req.tx    = safe_finite_f(g_m3d_tx.value, 0.0f);
+    req.ty    = safe_finite_f(g_m3d_ty.value, 0.0f);
+    req.tz    = safe_finite_f(g_m3d_tz.value, 0.0f);
+    req.rx    = safe_finite_f(g_m3d_rx.value, 0.0f);
+    req.ry    = safe_finite_f(g_m3d_ry.value, 0.0f);
+    req.rz    = safe_finite_f(g_m3d_rz.value, 0.0f);
+    req.scale = safe_finite_f(g_m3d_scale.value, 1.0f);
+
+    double base_t = safe_finite(g_m3d_anim_t.value, 0.0);
+    if (g_m3d_sync_t.value && video->object) {
+        base_t += safe_finite(video->object->time, 0.0);
+    }
+    req.anim_time = static_cast<float>(base_t);
+    req.dq_twist  = safe_finite_f(g_m3d_dq_twist.value, 0.0f);
+
+    req.sync_au2_camera = g_m3d_sync_cam.value;
+    req.au2_cam_scale   = safe_finite_f(g_m3d_cam_sc.value, 256.0f);
+    req.cam_yaw_deg     = safe_finite_f(g_m3d_yaw.value, 25.0f);
+    req.cam_pitch_deg   = safe_finite_f(g_m3d_pitch.value, 18.0f);
+    req.cam_dist        = safe_finite_f(g_m3d_dist.value, 4.2f);
+    req.cam_fov_deg     = safe_finite_f(g_m3d_fov.value, 45.0f);
+
+    req.override_material   = (req.model_type != ProceduralMeshType::External) || g_m3d_ovr_mat.value;
+    req.albedo_rgb[0]       = static_cast<float>(g_m3d_albedo.value.r) / 255.0f;
+    req.albedo_rgb[1]       = static_cast<float>(g_m3d_albedo.value.g) / 255.0f;
+    req.albedo_rgb[2]       = static_cast<float>(g_m3d_albedo.value.b) / 255.0f;
+    req.metallic            = safe_finite_f(g_m3d_metal.value, 0.85f);
+    req.roughness           = safe_finite_f(g_m3d_rough.value, 0.22f);
+    req.anisotropy          = safe_finite_f(g_m3d_aniso.value, 0.25f);
+    req.clearcoat           = safe_finite_f(g_m3d_coat.value, 0.30f);
+    req.clearcoat_roughness = safe_finite_f(g_m3d_coat_r.value, 0.12f);
+    req.iridescence         = safe_finite_f(g_m3d_irid.value, 0.45f);
+    req.film_thickness_nm   = safe_finite_f(g_m3d_film_nm.value, 480.0f);
+    req.normal_strength     = safe_finite_f(g_m3d_nrm_str.value, 1.0f);
+    req.emissive_boost      = safe_finite_f(g_m3d_emiss.value, 1.0f);
+
+    req.key_azim_deg   = safe_finite_f(g_m3d_k_azim.value, 42.0f);
+    req.key_elev_deg   = safe_finite_f(g_m3d_k_elev.value, 42.0f);
+    req.key_intensity  = safe_finite_f(g_m3d_k_int.value, 3.8f);
+    req.key_rgb[0]     = static_cast<float>(g_m3d_k_col.value.r) / 255.0f;
+    req.key_rgb[1]     = static_cast<float>(g_m3d_k_col.value.g) / 255.0f;
+    req.key_rgb[2]     = static_cast<float>(g_m3d_k_col.value.b) / 255.0f;
+    req.rim_intensity  = safe_finite_f(g_m3d_r_int.value, 1.6f);
+    req.rim_rgb[0]     = static_cast<float>(g_m3d_r_col.value.r) / 255.0f;
+    req.rim_rgb[1]     = static_cast<float>(g_m3d_r_col.value.g) / 255.0f;
+    req.rim_rgb[2]     = static_cast<float>(g_m3d_r_col.value.b) / 255.0f;
+    req.ibl_intensity  = safe_finite_f(g_m3d_ibl_int.value, 0.85f);
+    req.cast_shadows   = g_m3d_shadow.value;
+    req.shadow_bias    = safe_finite_f(g_m3d_sh_bias.value, 0.0015f);
+    req.tonemap_mode   = clamp_i(g_m3d_tonemap.value, 0, 4);
+    req.exposure_ev    = safe_finite_f(g_m3d_ev.value, 0.0f);
+    req.frame_index    = (video->object) ? video->object->frame : 0;
+
+    apply_aviutl2_camera_and_group_sync(video, req);
+
+    bool ok = g_gpu_renderer->render(tex, req);
+
+    if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
+        static_cast<Mesh3DInstanceData*>(video->userdata)->frames_drawn++;
+    }
+    publish_pbr_3d_gizmos(video, req);
+
+    return ok;
+    S3D_FILTER_CATCH(false)
+}
+
+FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.0 };
+FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
+void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
+
+int32_t parse_dispatch_token() noexcept {
+    if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
+        wchar_t* endp = nullptr;
+        long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
+        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+            return static_cast<int32_t>(parsed);
+        }
+    }
+    double v = safe_finite(g_disp_token.value, 0.0);
+    if (v >= 1.0 && v <= 2147483647.0) {
+        return static_cast<int32_t>(std::llround(v));
+    }
+    return 0;
+}
+
+bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
+    S3D_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_renderer) {
+        return true;
+    }
+
+    int32_t tok = parse_dispatch_token();
+    if (tok <= 0) return true;
+
+    RenderRequest req{};
+    if (!g_cmd_queue->consume(tok, req)) return true;
+
+    if (req.width > 0 && req.height > 0 && video->set_image_data &&
+        (!video->object || !video->object->is_filter_object())) {
+        int cur_w = video->object ? video->object->width  : 0;
+        int cur_h = video->object ? video->object->height : 0;
+        if (cur_w != req.width || cur_h != req.height) {
+            video->set_image_data(nullptr, req.width, req.height);
+        }
+    }
+
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    if (video->object) {
+        req.frame_index = video->object->frame;
+    }
+    apply_aviutl2_camera_and_group_sync(video, req);
+
+    g_gpu_renderer->render(tex, req);
+    return true;
+    S3D_FILTER_CATCH(true)
+}
+
+}
+
+FILTER_PLUGIN_TABLE g_filter_pbr_model = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA OR'd in RegisterPlugin if host >= 2005600
+    L"Mesh3D PBR Model",
+    L"Mesh3D",
+    L"Mesh3D True Hardware D3D11 4xMSAA PBR 3D Renderer (glTF/GLB/OBJ/PMD/PMX + Shadows + Gizmos) v1.0.0",
+    g_pbr_model_items,
+    &proc_video_pbr_model,
+    nullptr,
+    &proc_create_pbr_model,
+    &proc_destroy_pbr_model
+};
+
+FILTER_PLUGIN_TABLE g_filter_dispatch = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
+    L"Mesh3D::Dispatch",
+    L"Mesh3D",
+    L"Mesh3D Zero-Copy Hardware PBR Script Bridge v1.0.0",
+    g_disp_items,
+    &proc_video_dispatch,
+    nullptr,
+    nullptr,
+    nullptr
+};
+
+}

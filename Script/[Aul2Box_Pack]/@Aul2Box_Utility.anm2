@@ -1,0 +1,686 @@
+@ドット拡大
+--information:Aul2Box 整数ピクセル拡大(最近傍)・ピクセルグリッド表示
+--label:Aul2Box\便利機能
+--require:2003500
+--track@px_sc:拡大倍率,1,32,4,1
+--check@px_grid:格子表示,0
+--track@px_ga:格子濃さ,0,100,35,1
+--track@px_gw:格子線幅,0.5,4,1.0,0.1
+--color@px_gcol:格子色,0x000000
+--check@px_nat:高速処理,1
+
+--[[pixelshader@ps_utl_pxscale:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float dstW;
+    float dstH;
+    float scaleF;
+    float showGrid;
+    float gridAlpha;
+    float gridW;
+    float gridR;
+    float gridG;
+    float gridB;
+    float srcW;
+    float srcH;
+    float pad0;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_pxscale(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float sw = max(safe_f(srcW, 1.0f, 8192.0f), 1.0f);
+    float sh = max(safe_f(srcH, 1.0f, 8192.0f), 1.0f);
+    float sc = max(safe_f(scaleF, 1.0f, 64.0f), 1.0f);
+
+    float2 snapUv = (floor(uv * float2(sw, sh)) + 0.5f) / float2(sw, sh);
+    float4 c = src.SampleLevel(smp, saturate(snapUv), 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? clamp(c.rgb / a, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    if (showGrid > 0.5f && sc >= 2.0f && a > 1e-5f) {
+        float gw = max(safe_f(gridW, 0.25f, 8.0f), 0.25f);
+        float ga = safe_f(gridAlpha, 0.0f, 1.0f);
+        float fx = frac(pos.x / sc) * sc;
+        float fy = frac(pos.y / sc) * sc;
+        float distEdge = min(min(fx, sc - fx), min(fy, sc - fy));
+        float lineM = (1.0f - smoothstep(gw * 0.5f - 0.35f, gw * 0.5f + 0.35f, distEdge)) * ga;
+        float3 gCol = float3(safe_f(gridR, 0.0f, 2.0f), safe_f(gridG, 0.0f, 2.0f), safe_f(gridB, 0.0f, 2.0f));
+        rgb = lerp(rgb, gCol, lineM);
+    }
+
+    return float4(clamp(rgb, 0.0f, 65000.0f) * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+local sc = math_floor(safe_clamp(px_sc, 1, 32, 4) + 0.5)
+local dw = math_min(8192, w * sc)
+local dh = math_min(8192, h * sc)
+local eff_sc = math_max(1.0, math_min(dw / w, dh / h))
+dw = math_max(1, math_min(8192, math_floor(w * eff_sc + 0.5)))
+dh = math_max(1, math_min(8192, math_floor(h * eff_sc + 0.5)))
+
+local show_grid = (px_grid ~= 0) and 1.0 or 0.0
+local gr, gg, gb = hex_rgb01(px_gcol)
+local grid_a = safe_clamp(px_ga, 0.0, 100.0, 35.0) * 0.01
+local grid_w = safe_clamp(px_gw, 0.5, 4.0, 1.0)
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local nat    = B and B.core() or nil
+
+local resized_native = false
+if px_nat ~= 0 and nat and raw_type(nat.resize_into) == "function" then
+    local src_data, sw, sh = obj.getpixeldata("object", "rgba")
+    if src_data and sw == w and sh == h then
+        obj.setoption("drawtarget", "tempbuffer", dw, dh)
+        obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+        local dst_data, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+        if dst_data and pw == dw and ph == dh then
+            local ok_r, res_r = pcall(nat.resize_into, src_data, sw, sh, dst_data, dw, dh, 0)
+            if ok_r and res_r then
+                obj.putpixeldata("tempbuffer", dst_data, dw, dh, "rgba")
+                obj.copybuffer("object", "tempbuffer")
+                resized_native = true
+            end
+        end
+        obj.setoption("drawtarget", "framebuffer")
+    end
+end
+
+if not resized_native then
+    obj.copybuffer("cache:aul2_px_src", "object")
+    obj.clearbuffer("object", dw, dh, 0x000000)
+    if has_ps then
+        obj.pixelshader("ps_utl_pxscale", "object", "cache:aul2_px_src", {
+            dw, dh, eff_sc, show_grid, grid_a, grid_w, gr, gg, gb, w, h, 0.0
+        }, "copy", "dot")
+    end
+elseif show_grid > 0.5 and has_ps then
+    obj.pixelshader("ps_utl_pxscale", "object", "object", {
+        dw, dh, eff_sc, 1.0, grid_a, grid_w, gr, gg, gb, dw, dh, 0.0
+    }, "copy", "dot")
+end
+
+@画面フィット
+--information:Aul2Box 自動画面フィット・9方向整列・整数倍率スナップ
+--label:Aul2Box\便利機能
+--require:2003500
+--select@ft_mode:収め方=0,全体収め=0,全面カバー=1,縦横伸縮=2,余白収め=3,幅に合せ=4,高さ合せ=5
+--select@ft_align:整列位置=0,中央=0,左上=1,上中央=2,右上=3,左中央=4,右中央=5,左下=6,下中央=7,右下=8
+--track@ft_mx:左右余白,-1000,1000,0,1
+--track@ft_my:上下余白,-1000,1000,0,1
+--trackgroup@ft_mx,ft_my:余白XY
+--check@ft_snap:整数倍率,0
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+local sw = safe_clamp(obj.screen_w, 1.0, 8192.0, w)
+local sh = safe_clamp(obj.screen_h, 1.0, 8192.0, h)
+local fit_m   = math_floor(safe_clamp(ft_mode, 0, 5, 0) + 0.5)
+local align_m = math_floor(safe_clamp(ft_align, 0, 8, 0) + 0.5)
+local mx = safe_clamp(ft_mx, -1000.0, 1000.0, 0.0)
+local my = safe_clamp(ft_my, -1000.0, 1000.0, 0.0)
+
+local avail_w = math_max(1.0, sw - mx * 2.0)
+local avail_h = math_max(1.0, sh - my * 2.0)
+local rx, ry = avail_w / w, avail_h / h
+
+local sx, sy
+if fit_m == 0 or fit_m == 3 then local s = math_min(rx, ry); sx, sy = s, s
+elseif fit_m == 1 then local s = math_max(rx, ry); sx, sy = s, s
+elseif fit_m == 2 then sx, sy = rx, ry
+elseif fit_m == 4 then sx, sy = rx, rx
+else sx, sy = ry, ry end
+
+if ft_snap ~= 0 then
+    if sx >= 1.0 then sx = math_floor(sx) end
+    if sy >= 1.0 then sy = math_floor(sy) end
+end
+
+local tw, th = w * sx, h * sy
+local ax, ay = 0.0, 0.0
+if align_m == 1 or align_m == 4 or align_m == 6 then ax = -avail_w * 0.5 + tw * 0.5
+elseif align_m == 3 or align_m == 5 or align_m == 8 then ax = avail_w * 0.5 - tw * 0.5 end
+if align_m == 1 or align_m == 2 or align_m == 3 then ay = -avail_h * 0.5 + th * 0.5
+elseif align_m == 6 or align_m == 7 or align_m == 8 then ay = avail_h * 0.5 - th * 0.5 end
+
+local htw, hth = tw * 0.5, th * 0.5
+obj.drawpoly({
+    { ax - htw, ay - hth, 0.0, 0.0, 0.0 },
+    { ax + htw, ay - hth, 0.0, 1.0, 0.0 },
+    { ax + htw, ay + hth, 0.0, 1.0, 1.0 },
+    { ax - htw, ay + hth, 0.0, 0.0, 1.0 }
+}, 4, 1.0)
+
+@XY微調整
+--information:Aul2Box 独立XYスケール・ピボット・クロップ・反転・精密座標回転調整
+--label:Aul2Box\便利機能
+--require:2003500
+--track@xy_sx:拡大X,0,1000,100,0.5
+--track@xy_sy:拡大Y,0,1000,100,0.5
+--trackgroup@xy_sx,xy_sy:拡大XY
+--check@xy_lock:縦横比固定,0
+--track@xy_px:中心X,-100,100,0,0.5
+--track@xy_py:中心Y,-100,100,0,0.5
+--trackgroup@xy_px,xy_py:中心XY
+--track@xy_cl:切抜左,-500,2000,0,1
+--track@xy_cr:切抜右,-500,2000,0,1
+--track@xy_ct:切抜上,-500,2000,0,1
+--track@xy_cb:切抜下,-500,2000,0,1
+--check@xy_fh:左右反転,0
+--check@xy_fv:上下反転,0
+--select@xy_op:適用方式=0,加算=0,上書き=1
+--track@xy_dx:位置X,-4000,4000,0,0.5
+--track@xy_dy:位置Y,-4000,4000,0,0.5
+--track@xy_dz:位置Z,-4000,4000,0,0.5
+--trackgroup@xy_dx,xy_dy,xy_dz:位置XYZ
+--track@xy_rx:回転X,-3600,3600,0,0.5
+--track@xy_ry:回転Y,-3600,3600,0,0.5
+--track@xy_rz:回転Z,-3600,3600,0,0.5
+--trackgroup@xy_rx,xy_ry,xy_rz:回転XYZ
+
+--[[pixelshader@ps_utl_cropflip:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float srcW;
+    float srcH;
+    float cropL;
+    float cropR;
+    float cropT;
+    float cropB;
+    float flipH;
+    float flipV;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_cropflip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_f(srcW, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_f(srcH, 1.0f, 8192.0f), 1.0f);
+    float cl = safe_f(cropL, -2000.0f, 4000.0f);
+    float cr = safe_f(cropR, -2000.0f, 4000.0f);
+    float ct = safe_f(cropT, -2000.0f, 4000.0f);
+    float cb = safe_f(cropB, -2000.0f, 4000.0f);
+
+    float2 suv = uv;
+    if (flipH > 0.5f) suv.x = 1.0f - suv.x;
+    if (flipV > 0.5f) suv.y = 1.0f - suv.y;
+
+    float dstW = max(W - cl - cr, 1.0f);
+    float dstH = max(H - ct - cb, 1.0f);
+    float srcX = cl + suv.x * dstW;
+    float srcY = ct + suv.y * dstH;
+    if (srcX < 0.0f || srcX > W || srcY < 0.0f || srcY > H) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float4 c = src.SampleLevel(smp, float2(srcX / W, srcY / H), 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb / a, 0.0f, 65000.0f) * a, a);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local sx = safe_clamp(xy_sx, 0.0, 1000.0, 100.0) * 0.01
+local sy = (xy_lock ~= 0) and sx or (safe_clamp(xy_sy, 0.0, 1000.0, 100.0) * 0.01)
+local piv_x = safe_clamp(xy_px, -100.0, 100.0, 0.0) * 0.01
+local piv_y = safe_clamp(xy_py, -100.0, 100.0, 0.0) * 0.01
+local cl = safe_clamp(xy_cl, -500.0, 2000.0, 0.0)
+local cr = safe_clamp(xy_cr, -500.0, 2000.0, 0.0)
+local ct = safe_clamp(xy_ct, -500.0, 2000.0, 0.0)
+local cb = safe_clamp(xy_cb, -500.0, 2000.0, 0.0)
+local fh = (xy_fh ~= 0) and 1.0 or 0.0
+local fv = (xy_fv ~= 0) and 1.0 or 0.0
+
+local has_crop = (math_abs(cl) > 1e-3 or math_abs(cr) > 1e-3 or math_abs(ct) > 1e-3 or math_abs(cb) > 1e-3)
+local dw = math_max(1, math_min(8192, math_floor(w - cl - cr + 0.5)))
+local dh = math_max(1, math_min(8192, math_floor(h - ct - cb + 0.5)))
+
+if (has_crop or fh > 0.5 or fv > 0.5) and has_ps then
+    obj.copybuffer("cache:aul2_crop_src", "object")
+    obj.clearbuffer("object", dw, dh, 0x000000)
+    obj.pixelshader("ps_utl_cropflip", "object", "cache:aul2_crop_src", { w, h, cl, cr, ct, cb, fh, fv }, "copy", "clamp")
+    w, h = dw, dh
+end
+
+local adj_op = math_floor(safe_clamp(xy_op, 0, 1, 0) + 0.5)
+local dx, dy, dz = safe_clamp(xy_dx, -4000, 4000, 0), safe_clamp(xy_dy, -4000, 4000, 0), safe_clamp(xy_dz, -4000, 4000, 0)
+local rx, ry, rz = safe_clamp(xy_rx, -3600, 3600, 0), safe_clamp(xy_ry, -3600, 3600, 0), safe_clamp(xy_rz, -3600, 3600, 0)
+
+if adj_op == 0 then
+    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + dx
+    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + dy
+    obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + dz
+    obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + rx
+    obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + ry
+    obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + rz
+else
+    obj.ox, obj.oy, obj.oz = dx, dy, dz
+    obj.rx, obj.ry, obj.rz = rx, ry, rz
+end
+
+if sx <= 1e-4 or sy <= 1e-4 then obj.alpha = 0.0; return end
+
+if math_abs(sx - 1.0) > 1e-4 or math_abs(sy - 1.0) > 1e-4 or math_abs(piv_x) > 1e-4 or math_abs(piv_y) > 1e-4 then
+    local hw, hh = w * 0.5, h * 0.5
+    local px, py = piv_x * hw, piv_y * hh
+    local x0, x1 = px + (-hw - px) * sx, px + (hw - px) * sx
+    local y0, y1 = py + (-hh - py) * sy, py + (hh - py) * sy
+    local u0, u1 = (fh > 0.5 and not has_ps) and 1.0 or 0.0, (fh > 0.5 and not has_ps) and 0.0 or 1.0
+    local v0, v1 = (fv > 0.5 and not has_ps) and 1.0 or 0.0, (fv > 0.5 and not has_ps) and 0.0 or 1.0
+    obj.drawpoly({ { x0, y0, 0, u0, v0 }, { x1, y0, 0, u1, v0 }, { x1, y1, 0, u1, v1 }, { x0, y1, 0, u0, v1 } }, 4, 1.0)
+end
+
+@画像入出力
+--information:Aul2Box WIC単一/連番画像読込・安全PNG書き出し
+--label:Aul2Box\便利機能
+--require:2003500
+--select@io_op:動作=0,画像読込=0,連番読込=1,PNG保存=2
+--file@io_file:画像選択
+--string@io_dir:フォルダ,
+--select@io_ext:拡張子=0,すべて=0,.png=1,.jpg=2,.bmp=3,.tif=4
+--track@io_fps:再生FPS,0.1,120,30,0.5
+--track@io_off:開始番号,0,100000,0,1
+--select@io_loop:ループ=0,周回=0,往復=1,停止=2
+--track@io_maxd:最大解像,64,8192,4096,16
+--group@grp_save:PNG保存,false
+--hide@grp_save:io_op~=2
+--string@io_out:保存パス,
+--check@io_en:保存有効,0
+--select@io_smod:保存方式=0,指定F=0,連番保存=1,現在F=2
+--track@io_tgtf:対象F,0,100000,0,1
+--track@io_nonce:再保存番号,0,999,0,1
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local str_format = string.format
+local str_lower  = string.lower
+local str_upper  = string.upper
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local RESERVED_DEV = {
+    CON = true, PRN = true, AUX = true, NUL = true,
+    COM1 = true, COM2 = true, COM3 = true, COM4 = true, COM5 = true, COM6 = true, COM7 = true, COM8 = true, COM9 = true,
+    LPT1 = true, LPT2 = true, LPT3 = true, LPT4 = true, LPT5 = true, LPT6 = true, LPT7 = true, LPT8 = true, LPT9 = true
+}
+
+local function sanitize_local_path(raw_path, require_ext)
+    if raw_type(raw_path) ~= "string" then return nil end
+    local p = raw_path:gsub("^%s+", ""):gsub("%s+$", "")
+    if p == "" or #p > 260 then return nil end
+    if p:find("[%z\1-\31]") then return nil end
+    if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
+    local norm = p:gsub("/", "\\")
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    local base = norm:match("([^\\]+)$") or norm
+    local stem = str_upper((base:match("^([^%.]+)") or base))
+    if RESERVED_DEV[stem] then return nil end
+    if require_ext then
+        local req = str_lower(require_ext)
+        if str_lower(norm):sub(-#req) ~= req then return nil end
+    end
+    return norm
+end
+
+local op  = math_floor(safe_clamp(io_op, 0, 2, 0) + 0.5)
+local nat = B and B.core() or nil
+
+if op == 2 then
+    if io_en == 0 then return end
+    local safe_p = sanitize_local_path(io_out, ".png")
+    if not safe_p or not (nat and raw_type(nat.save_png) == "function") then return end
+    local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+    local smode = math_floor(safe_clamp(io_smod, 0, 2, 0) + 0.5)
+    local tgt_f = math_floor(safe_clamp(io_tgtf, 0, 100000, 0) + 0.5)
+    local nonce = math_floor(safe_clamp(io_nonce, 0, 999, 0) + 0.5)
+    local out_path = safe_p
+    local should_save = false
+    if smode == 0 then should_save = (cur_f == tgt_f)
+    elseif smode == 1 then out_path = safe_p:gsub("%.[Pp][Nn][Gg]$", str_format("_%05d.png", cur_f)); should_save = true
+    else should_save = true end
+    if not should_save then return end
+    _G._AU2_PNG_SAVED = _G._AU2_PNG_SAVED or {}
+    local dedup_key = tostring(obj.effect_id or obj.layer or 0) .. "|" .. out_path .. "|" .. tostring(nonce) .. "|" .. tostring(smode == 1 and cur_f or tgt_f)
+    if _G._AU2_PNG_SAVED[dedup_key] then return end
+    local data, pw, ph = obj.getpixeldata("object", "rgba")
+    if data and pw and ph and pw >= 1 and ph >= 1 and pw <= 8192 and ph <= 8192 then
+        local ok_s, saved = pcall(nat.save_png, data, pw, ph, out_path)
+        if ok_s and saved then _G._AU2_PNG_SAVED[dedup_key] = true end
+    end
+    return
+end
+
+local max_dim = math_floor(safe_clamp(io_maxd, 64, 8192, 4096) + 0.5)
+local target_path = nil
+
+if op == 0 then
+    target_path = sanitize_local_path(io_file, nil)
+else
+    local dir_p = sanitize_local_path(io_dir, nil)
+    if dir_p then
+        local ext_map = { [0] = "", [1] = ".png", [2] = ".jpg", [3] = ".bmp", [4] = ".tif" }
+        local ext_s = ext_map[math_floor(safe_clamp(io_ext, 0, 4, 0) + 0.5)] or ""
+        _G._AU2_DIR_CACHE = _G._AU2_DIR_CACHE or {}
+        local ckey = dir_p .. "|" .. ext_s
+        local entry = _G._AU2_DIR_CACHE[ckey]
+        if not entry then
+            local list = {}
+            if nat and raw_type(nat.dir_list) == "function" then
+                local ok_d, res = pcall(nat.dir_list, dir_p, ext_s)
+                if ok_d and raw_type(res) == "table" then list = res end
+            end
+            entry = { files = list }
+            _G._AU2_DIR_CACHE[ckey] = entry
+        end
+        local files = entry.files
+        local nf = #files
+        if nf > 0 then
+            local raw_idx = math_floor(safe_clamp(obj.time, 0.0, 1e6, 0.0) * safe_clamp(io_fps, 0.1, 120.0, 30.0) + 0.0001)
+                            + math_floor(safe_clamp(io_off, 0, 100000, 0) + 0.5)
+            local lmode = math_floor(safe_clamp(io_loop, 0, 2, 0) + 0.5)
+            local idx0
+            if lmode == 0 then
+                idx0 = raw_idx % nf
+                if idx0 < 0 then idx0 = idx0 + nf end
+            elseif lmode == 1 then
+                local span = math_max(1, nf * 2 - 2)
+                local m = raw_idx % span
+                if m < 0 then m = m + span end
+                idx0 = (m < nf) and m or (span - m)
+            else
+                idx0 = math_max(0, math_min(nf - 1, raw_idx))
+            end
+            target_path = sanitize_local_path(files[idx0 + 1], nil)
+        end
+    end
+end
+
+if target_path then
+    local loaded = false
+    if nat and raw_type(nat.load_image_wic) == "function" then
+        local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, target_path)
+        if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
+            local dw, dh = math_floor(sw), math_floor(sh)
+            if dw > max_dim or dh > max_dim then
+                local s = max_dim / math_max(dw, dh)
+                dw, dh = math_max(1, math_floor(dw * s + 0.5)), math_max(1, math_floor(dh * s + 0.5))
+            end
+            dw, dh = math_max(1, math_min(8192, dw)), math_max(1, math_min(8192, dh))
+            obj.setoption("drawtarget", "tempbuffer", dw, dh)
+            obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+            local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+            if dst and pw == dw and ph == dh then
+                local ok_l, ok_px = pcall(nat.load_image_wic, target_path, dst, dw, dh)
+                if ok_l and ok_px then
+                    obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
+                    obj.copybuffer("object", "tempbuffer")
+                    loaded = true
+                end
+            end
+            obj.setoption("drawtarget", "framebuffer")
+        end
+    end
+    if not loaded and raw_type(obj.load) == "function" then
+        pcall(obj.load, "image", target_path)
+    end
+end
+
+@間引と素数
+--information:Aul2Box ストロボ間引きホールド・素数篩バッジ表示 (prime_sieve)
+--label:Aul2Box\便利機能
+--require:2003500
+--select@sp_sub:機能=0,ストロボ間引=0,素数表示=1
+--track@sp_step:更新間隔,1,120,4,1
+--track@sp_ghost:残像混合,0,100,0,1
+--track@sp_lim:素数上限,10,200000,10000,10
+--track@sp_idx:開始番目,1,20000,1,1
+--track@sp_rate:進行速度,0,60,2,0.5
+--track@sp_sz:文字サイズ,4,48,16,1
+--color@sp_col:表示色,0x38bdf8
+--check@sp_keep:元画重畳,1
+
+--[[pixelshader@ps_utl_strobe:
+Texture2D curTex  : register(t0);
+Texture2D holdTex : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float ghostMix;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_utl_strobe(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float g = safe_f(ghostMix, 0.0f, 1.0f);
+    float4 c0 = curTex.SampleLevel(smp, uv, 0.0f);
+    float4 c1 = holdTex.SampleLevel(smp, uv, 0.0f);
+    float a0 = ((asuint(c0.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c0.a) : 0.0f;
+    float a1 = ((asuint(c1.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c1.a) : 0.0f;
+    float3 r0 = (a0 > 1e-5f) ? clamp(c0.rgb / a0, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 r1 = (a1 > 1e-5f) ? clamp(c1.rgb / a1, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 pre = lerp(r0 * a0, r1 * a1, g);
+    float outA = saturate(lerp(a0, a1, g));
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(pre / outA, 0.0f, 65000.0f) * outA, outA);
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local str_byte   = string.byte
+local str_format = string.format
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and raw_type(mod) == "table" then return mod end
+    return nil
+end
+
+local B = load_aul2box()
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local DIGITS_5X7 = {
+    [32] = { 0, 0, 0, 0, 0, 0, 0 }, [35] = { 10, 31, 10, 10, 31, 10, 0 },
+    [45] = { 0, 0, 0, 31, 0, 0, 0 }, [48] = { 14, 17, 19, 21, 25, 17, 14 },
+    [49] = { 4, 12, 4, 4, 4, 4, 14 }, [50] = { 14, 17, 1, 6, 8, 16, 31 },
+    [51] = { 31, 2, 4, 6, 1, 17, 14 }, [52] = { 2, 6, 10, 18, 31, 2, 2 },
+    [53] = { 31, 16, 30, 1, 1, 17, 14 }, [54] = { 6, 8, 16, 30, 17, 17, 14 },
+    [55] = { 31, 1, 2, 4, 8, 8, 8 }, [56] = { 14, 17, 17, 14, 17, 17, 14 },
+    [57] = { 14, 17, 17, 15, 1, 2, 12 }, [58] = { 0, 12, 12, 0, 12, 12, 0 },
+    [80] = { 30, 17, 17, 30, 16, 16, 16 }
+}
+local BIT5 = { 16, 8, 4, 2, 1 }
+
+local function sieve_lua_fallback(limit)
+    if B and raw_type(B.primes_upto) == "function" then return B.primes_upto(limit) end
+    local n = math_max(2, math_min(200000, math_floor(limit)))
+    local comp, out, on = {}, { 2 }, 1
+    local lim = math_floor(math.sqrt(n))
+    for i = 3, lim, 2 do
+        if not comp[i] then
+            for j = i * i, n, i * 2 do comp[j] = true end
+        end
+    end
+    for i = 3, n, 2 do if not comp[i] then on = on + 1; out[on] = i end end
+    return out
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local nat    = B and B.core() or nil
+local sub5   = math_floor(safe_clamp(sp_sub, 0, 1, 0) + 0.5)
+local step_n = math_floor(safe_clamp(sp_step, 1, 120, 4) + 0.5)
+
+if sub5 == 0 then
+    local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+    local ghost = safe_clamp(sp_ghost, 0.0, 100.0, 0.0) * 0.01
+    local slot_id = tostring(obj.effect_id or obj.layer or 0)
+    local cname = "cache:aul2_hold_" .. slot_id
+    _G._AU2_HOLD_META = _G._AU2_HOLD_META or {}
+    local meta = _G._AU2_HOLD_META[slot_id]
+    local q_frame = math_floor(cur_f / step_n) * step_n
+    if not meta or meta.q ~= q_frame or meta.w ~= w or meta.h ~= h then
+        obj.copybuffer(cname, "object")
+        _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h }
+    else
+        if ghost > 1e-3 and has_ps then
+            obj.pixelshader("ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+        else
+            obj.copybuffer("object", cname)
+        end
+    end
+    return
+end
+
+local limit = math_floor(safe_clamp(sp_lim, 10, 200000, 10000) + 0.5)
+_G._AU2_PRIME_CACHE = _G._AU2_PRIME_CACHE or {}
+local primes = _G._AU2_PRIME_CACHE[limit]
+if not primes then
+    if nat and raw_type(nat.prime_sieve) == "function" then
+        local ok_p, res = pcall(nat.prime_sieve, limit)
+        if ok_p and raw_type(res) == "table" and #res > 0 then primes = res end
+    end
+    if not primes then primes = sieve_lua_fallback(limit) end
+    _G._AU2_PRIME_CACHE[limit] = primes
+end
+
+local np = #primes
+if np <= 0 then return end
+local k = ((math_floor(safe_clamp(sp_idx, 1, 20000, 1) + 0.5) - 1
+           + math_floor(math_abs(safe_clamp(obj.time, -1e6, 1e6, 0.0)) * safe_clamp(sp_rate, 0.0, 60.0, 2.0) + 0.0001)) % np) + 1
+local pval = primes[k] or 2
+
+if sp_keep ~= 0 then obj.draw() end
+
+local label = str_format("P#%d:%d", k, pval)
+local dot_p = safe_clamp(sp_sz, 4.0, 48.0, 16.0)
+local dot_r = dot_p * 0.40
+local char_w = dot_p * 6.0
+local sx0 = -(#label * char_w - dot_p) * 0.5
+local sy0 = -(dot_p * 7.0) * 0.5
+local cr, cg, cb = hex_rgb01(sp_col)
+
+local verts, vn = {}, 0
+for ci = 1, #label do
+    local glyph = DIGITS_5X7[str_byte(label, ci)] or DIGITS_5X7[32]
+    local cx0 = sx0 + (ci - 1) * char_w
+    for row = 1, 7 do
+        local bits = glyph[row]
+        local py = sy0 + (row - 0.5) * dot_p
+        for col = 1, 5 do
+            if (math_floor(bits / BIT5[col]) % 2) == 1 then
+                local px = cx0 + (col - 0.5) * dot_p
+                verts[vn + 1] = { px - dot_r, py - dot_r, 0.0, cr, cg, cb, 1.0 }
+                verts[vn + 2] = { px + dot_r, py - dot_r, 0.0, cr, cg, cb, 1.0 }
+                verts[vn + 3] = { px + dot_r, py + dot_r, 0.0, cr, cg, cb, 1.0 }
+                verts[vn + 4] = { px - dot_r, py + dot_r, 0.0, cr, cg, cb, 1.0 }
+                vn = vn + 4
+            end
+        end
+    end
+end
+if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end

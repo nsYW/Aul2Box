@@ -1,0 +1,175 @@
+--label:Aul2Box_FX\3D
+--require:2003500
+--information:GfxCore True Z-Buffered 3D PBR + AgX + Shadow + Normal + Dual-Quat Skinning Renderer (aul2box_core.mod2)
+--track@canvas_w:Width,128,2048,640,8
+--track@canvas_h:Height,128,2048,640,8
+--select@model_kind:Mesh=0,PBR Sphere=0,PBR Torus=1,PBR Cube=2,DQ-Skinned Twist Torus=3,Custom .obj File=4
+--file@obj_file:OBJ Model File
+--group:Camera & Motion,true
+--track@cam_yaw:Orbit Yaw,-360,360,30,0.5
+--track@cam_pitch:Orbit Pitch,-80,80,18,0.5
+--track@cam_dist:Camera Dist,1.5,20,4.2,0.05
+--track@cam_fov:FOV (deg),15,110,45,0.5
+--track@auto_spin:Auto Spin (deg/s),-180,180,25,0.5
+--track@dq_twist:DQ Skin Twist,0,180,45,1
+--group:PBR Material (Turquin + Belcour-Barla + Charlie),true
+--color@albedo_col:Base Albedo,0xd0d8e8
+--track@metallic:Metallic,0,1,0.85,0.01
+--track@roughness:Roughness,0.045,1,0.22,0.005
+--track@anisotropy:Anisotropy,-0.95,0.95,0.35,0.01
+--track@clearcoat:Clearcoat,0,1,0.3,0.01
+--track@sheen:Charlie Sheen,0,1,0.0,0.01
+--track@iridescence:Iridescence,0,1,0.65,0.01
+--track@film_nm:Film Thickness (nm),100,1200,460,5
+--track@bump_str:Normal Bump,0,3,0.25,0.02
+--group:Lighting & Tone Mapping,true
+--track@key_azim:Key Light Azim,-180,180,42,1
+--track@key_elev:Key Light Elev,-45,89,38,1
+--track@key_int:Key Intensity,0,12,3.6,0.05
+--color@key_col:Key Color,0xfff2e0
+--track@rim_int:Rim Intensity,0,10,1.8,0.05
+--color@rim_col:Rim Color,0x44aaff
+--check@cast_shadow:PCF Soft Shadows,true
+--select@tonemap:Tonemap=0,Troy Sobotka AgX=0,Khronos PBR Neutral=1,ACES Filmic=2,Linear sRGB=3
+--track@exposure_ev:Exposure (EV),-4,4,0.2,0.05
+--track@agx_punchy:AgX Punchy,0,1,0.35,0.01
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    error("GfxCore: failed to load aul2box.lua: " .. tostring(mod))
+end
+
+local G = load_aul2box()
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local w = math.floor(safe_clamp(canvas_w, 64, 8192, 1280))
+local h = math.floor(safe_clamp(canvas_h, 64, 8192, 720))
+obj.setoption("drawtarget", "tempbuffer", w, h)
+obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")
+
+local rad = math.pi / 180.0
+local yaw = (cam_yaw + auto_spin * obj.time) * rad
+local pit = cam_pitch * rad
+local cx = cam_dist * math.cos(pit) * math.sin(yaw)
+local cy = cam_dist * math.sin(pit)
+local cz = cam_dist * math.cos(pit) * math.cos(yaw)
+
+local nat = G.native()
+if nat and type(nat.pbr_scene_create) == "function" and type(nat.pbr_render) == "function" then
+    local sc = nil
+    local gc_guard = nil
+    local ok_pbr = pcall(function()
+        sc = nat.pbr_scene_create(w, h)
+        if not sc or sc < 0 then return end
+        if type(nat.wrap_handle) == "function" then
+            local ok_w, ud = pcall(nat.wrap_handle, sc)
+            if ok_w then gc_guard = ud end
+        end
+        nat.pbr_set_camera(sc, cx, cy, cz, 0.0, 0.0, 0.0, cam_fov, 0.1, 100.0)
+
+        local kR, kG, kB = G.hex_to_rgb(key_col)
+        local ka, ke = key_azim * rad, key_elev * rad
+        nat.pbr_add_light(sc, 0,
+            math.cos(ke) * math.cos(ka) * 5.0, math.sin(ke) * 5.0, math.cos(ke) * math.sin(ka) * 5.0,
+            kR * key_int, kG * key_int, kB * key_int, 12.0, cast_shadow)
+
+        if rim_int > 0.01 then
+            local rR, rG, rB = G.hex_to_rgb(rim_col)
+            nat.pbr_add_light(sc, 1, -cx * 0.8, 2.2, -cz * 0.8,
+                rR * rim_int, rG * rim_int, rB * rim_int, 16.0, false)
+        end
+
+        local mi = 0
+        if model_kind == 4 and obj_file and obj_file ~= "" and type(nat.pbr_load_obj) == "function" then
+            local ok_l, res_mi = pcall(nat.pbr_load_obj, sc, obj_file, false)
+            if ok_l and res_mi then
+                mi = res_mi
+            else
+                mi = nat.pbr_add_primitive(sc, "torus", 1.1, 0.38, 36, 20, 0, 0, 0)
+            end
+        elseif model_kind == 3 and type(nat.pbr_skin_dq) == "function" and type(nat.pbr_add_mesh) == "function" then
+            local nu, nv = 32, 16
+            local verts, bidx, bwts, indices = {}, {}, {}, {}
+            for iu = 0, nu - 1 do
+                local u = (iu / nu) * (2.0 * math.pi)
+                local cu, su = math.cos(u), math.sin(u)
+                for iv = 0, nv - 1 do
+                    local v = (iv / nv) * (2.0 * math.pi)
+                    local r = 1.05 + 0.34 * math.cos(v)
+                    local x, y, z = r * cu, 0.34 * math.sin(v), r * su
+                    verts[#verts + 1] = x; verts[#verts + 1] = y; verts[#verts + 1] = z
+                    local w1 = 0.5 + 0.5 * math.sin(u)
+                    local w0 = 1.0 - w1
+                    bidx[#bidx + 1] = 0; bidx[#bidx + 1] = 1; bidx[#bidx + 1] = 0; bidx[#bidx + 1] = 0
+                    bwts[#bwts + 1] = w0; bwts[#bwts + 1] = w1; bwts[#bwts + 1] = 0; bwts[#bwts + 1] = 0
+                    local a = iu * nv + iv
+                    local b = ((iu + 1) % nu) * nv + iv
+                    local c = ((iu + 1) % nu) * nv + ((iv + 1) % nv)
+                    local d = iu * nv + ((iv + 1) % nv)
+                    indices[#indices + 1] = a; indices[#indices + 1] = b; indices[#indices + 1] = c
+                    indices[#indices + 1] = a; indices[#indices + 1] = c; indices[#indices + 1] = d
+                end
+            end
+            local tw = dq_twist * rad * math.sin(obj.time * 1.6)
+            local q0 = G.Quat.from_axis_angle(0, 1, 0, -tw)
+            local q1 = G.Quat.from_axis_angle(1, 0, 0,  tw)
+            local dq0 = G.DualQuat.from_rt(q0, 0.0,  0.12 * math.sin(obj.time * 2.0), 0.0)
+            local dq1 = G.DualQuat.from_rt(q1, 0.0, -0.12 * math.sin(obj.time * 2.0), 0.0)
+            local bdqs = {
+                dq0.r.x, dq0.r.y, dq0.r.z, dq0.r.w, dq0.d.x, dq0.d.y, dq0.d.z, dq0.d.w,
+                dq1.r.x, dq1.r.y, dq1.r.z, dq1.r.w, dq1.d.x, dq1.d.y, dq1.d.z, dq1.d.w,
+            }
+            local skinned = nat.pbr_skin_dq(verts, bidx, bwts, bdqs)
+            mi = nat.pbr_add_mesh(sc, skinned, indices)
+        elseif model_kind == 1 then
+            mi = nat.pbr_add_primitive(sc, "torus", 1.1, 0.38, 36, 20, 0, 0, 0)
+        elseif model_kind == 2 then
+            mi = nat.pbr_add_primitive(sc, "cube", 1.35, 0.0, 1, 1, 0, 0, 0)
+        else
+            mi = nat.pbr_add_primitive(sc, "sphere", 1.25, 0.0, 36, 24, 0, 0, 0)
+        end
+
+        local aR, aG, aB = G.hex_to_rgb(albedo_col)
+        nat.pbr_set_material(sc, mi, aR, aG, aB, metallic, roughness, anisotropy, clearcoat, sheen, iridescence, film_nm, bump_str)
+        local floor_id = nat.pbr_add_primitive(sc, "plane", 8.0, 0.0, 8, 8, 0.0, -1.55, 0.0)
+        nat.pbr_set_material(sc, floor_id, 0.14, 0.15, 0.18, 0.1, 0.45, 0.0, 0.1, 0.0, 0.0, 400.0, 0.0)
+
+        local pdata, pw, ph = obj.getpixeldata("object", "rgba")
+        if pdata then
+            nat.pbr_render(sc, pdata, pw, ph, tonemap, exposure_ev, agx_punchy, 0.0)
+            obj.putpixeldata("object", pdata, pw, ph, "rgba")
+        end
+    end)
+    if sc and type(nat.destroy) == "function" then
+        pcall(nat.destroy, sc)
+    end
+    gc_guard = nil
+    if ok_pbr then return end
+end
+
+G.raymarch_3d("object", {
+    w = w, h = h, time = obj.time,
+    preset = (model_kind == 2) and 3 or 0,
+    cam_x = cx, cam_y = cy, cam_z = cz,
+    fov = cam_fov,
+    blend_k = 0.25, twist = dq_twist * 0.01,
+    metallic = metallic, roughness = roughness,
+    irid_weight = iridescence, irid_thick_nm = film_nm,
+    glow = 0.25, light_azim_deg = key_azim, light_elev_deg = key_elev,
+    exposure = 2.0 ^ exposure_ev, use_agx = (tonemap == 0),
+    base_color = albedo_col, accent_color = rim_col,
+})

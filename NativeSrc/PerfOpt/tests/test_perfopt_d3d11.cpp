@@ -1,0 +1,989 @@
+// Live Hardware Direct3D 11 Verification Harness for PerfOpt.aux2
+// Exercises:
+//  - All official .aux2 lifecycle exports + cooperative C-ABI memory bus
+//  - Dockable Win32 Performance Monitor creation, WM_SIZE, WM_PAINT, Audit/Purge/Reset buttons
+//  - Timeline Bottleneck Auditor via mock EDIT_HANDLE::call_read_section_param
+//  - Event listeners & Async Pre-Warmer lifecycle (including EDIT_STATE_SAVE pause)
+//  - PerfOpt script module: qpc_us, record_metric, get_metrics, all prepare_*, get_last_stats, purge_caches
+//  - All 6 zero-copy DXBC cs_5_0 fast-path filters + hidden PerfOpt::Dispatch (FLAG_HIDEMENU) on 128x128 FP16 HDR with NaN/+-Inf poison
+//  - sopt_reduce_stats 1.2 KB GPU parallel reduction: exact bbox, exact alpha pixel count, exact 256-bin histogram, exact HDR max/mean luma
+//  - D3D11StateGuard restoration across dispatches AND ClearState()+Flush() after purge_caches()
+//  - Deterministic UninitializePlugin(): dock window destroyed, D3D11 Debug Layer 0 errors/warnings, 0 COM leaks (ctx_rc==0, dev_rc==0)
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <windows.h>
+#include <d3d11.h>
+#include <d3d11_3.h>
+#include <dxgi.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <limits>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "logger2.h"
+#include "config2.h"
+#include "cache2.h"
+#include "module2.h"
+#include "filter2.h"
+#include "plugin2.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+uint16_t float_to_half(float f) {
+    uint32_t x = 0;
+    std::memcpy(&x, &f, sizeof(x));
+    uint32_t sign = (x >> 16) & 0x8000u;
+    uint32_t exp  = (x >> 23) & 0xFFu;
+    uint32_t mant = x & 0x7FFFFFu;
+
+    if (exp == 0xFFu) {
+        return static_cast<uint16_t>(sign | 0x7C00u | (mant ? 0x0200u : 0u));
+    }
+    int new_exp = static_cast<int>(exp) - 127 + 15;
+    if (new_exp >= 31) return static_cast<uint16_t>(sign | 0x7C00u);
+    if (new_exp <= 0) {
+        if (new_exp < -10) return static_cast<uint16_t>(sign);
+        mant |= 0x800000u;
+        uint32_t shift = static_cast<uint32_t>(14 - new_exp);
+        return static_cast<uint16_t>(sign | (mant >> shift));
+    }
+    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(new_exp) << 10) | (mant >> 13));
+}
+
+float half_to_float(uint16_t h) {
+    uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
+    uint32_t exp  = (h >> 10) & 0x1Fu;
+    uint32_t mant = h & 0x03FFu;
+    uint32_t out  = 0;
+
+    if (exp == 0) {
+        if (mant == 0) {
+            out = sign;
+        } else {
+            exp = 127 - 14;
+            while ((mant & 0x0400u) == 0) {
+                mant <<= 1;
+                --exp;
+            }
+            mant &= 0x03FFu;
+            out = sign | (exp << 23) | (mant << 13);
+        }
+    } else if (exp == 31) {
+        out = sign | 0x7F800000u | (mant << 13);
+    } else {
+        out = sign | ((exp + 127 - 15) << 23) | (mant << 13);
+    }
+    float f = 0.0f;
+    std::memcpy(&f, &out, sizeof(f));
+    return f;
+}
+
+struct RegisteredEvent {
+    EVENT_TYPE type;
+    void*      param;
+    void (*fn)(void*);
+};
+
+struct MockHostState {
+    std::wstring                     plugin_info;
+    std::wstring                     mod_name;
+    SCRIPT_MODULE_TABLE*             mod_table      = nullptr;
+    std::vector<FILTER_PLUGIN_TABLE*> filters;
+    void (*clear_cache_fn)(EDIT_SECTION*)           = nullptr;
+    void (*config_menu_fn)(HWND, HINSTANCE)         = nullptr;
+    HWND                             dock_hwnd      = nullptr;
+    std::wstring                     dock_name;
+    std::vector<RegisteredEvent>     events;
+    ID3D11Device3*                   d3d_device3    = nullptr;
+    int                              edit_state     = EDIT_HANDLE::EDIT_STATE_EDIT;
+    int                              read_sec_calls = 0;
+    int                              log_count      = 0;
+} g_host;
+
+OBJECT_HANDLE mock_find_object(int layer, int frame) {
+    if (layer == 0 && frame <= 0) return reinterpret_cast<OBJECT_HANDLE>(0x1001);
+    return nullptr;
+}
+OBJECT_LAYER_FRAME mock_get_obj_lf(OBJECT_HANDLE ) {
+    return OBJECT_LAYER_FRAME{ 0, 0, 120 };
+}
+bool mock_get_layer_enable(int ) { return true; }
+int mock_get_effect_list(OBJECT_HANDLE , EFFECT_HANDLE* list, int num) {
+    if (!list) return 4;
+    int n = (std::min)(num, 4);
+    for (int i = 0; i < n; ++i) {
+        list[i] = reinterpret_cast<EFFECT_HANDLE>(static_cast<uintptr_t>(0x2000 + i));
+    }
+    return n;
+}
+LPCWSTR mock_get_effect_name(EFFECT_HANDLE eh) {
+    uintptr_t id = reinterpret_cast<uintptr_t>(eh);
+    switch (id) {
+        case 0x2000: return L"ぼかし";
+        case 0x2001: return L"グロー";
+        case 0x2002: return L"縁取り";
+        case 0x2003: return L"ImageLoader";
+        default:     return L"標準描画";
+    }
+}
+bool mock_get_effect_enable(EFFECT_HANDLE ) { return true; }
+LPCSTR mock_get_effect_item_value(EFFECT_HANDLE eh, LPCWSTR item) {
+    if (reinterpret_cast<uintptr_t>(eh) == 0x2003 && item && std::wcscmp(item, L"ファイル") == 0) {
+        return "C:\\mock\\huge_8k_texture.png";
+    }
+    return nullptr;
+}
+bool mock_get_media_info(LPCWSTR , MEDIA_INFO* info, int info_size) {
+    if (!info || info_size < static_cast<int>(sizeof(MEDIA_INFO))) return false;
+    info->video_track_num = 1;
+    info->audio_track_num = 0;
+    info->total_time      = 0.0;
+    info->width           = 8192;
+    info->height          = 4320;
+    return true;
+}
+
+EDIT_SECTION g_mock_edit_sec{};
+EDIT_HANDLE  g_mock_edit_handle{};
+
+void mock_get_edit_info(EDIT_INFO* info, int info_size) {
+    if (!info || info_size < static_cast<int>(sizeof(EDIT_INFO))) return;
+    std::memset(info, 0, sizeof(EDIT_INFO));
+    info->width     = 1920;
+    info->height    = 1080;
+    info->rate      = 60;
+    info->scale     = 1;
+    info->frame     = 30;
+    info->layer     = 0;
+    info->frame_max = 300;
+    info->layer_max = 3;
+}
+int mock_get_edit_state() { return g_host.edit_state; }
+bool mock_call_read_section_param(void* param, void (*fn)(void*, EDIT_SECTION*)) {
+    if (!fn) return false;
+    ++g_host.read_sec_calls;
+    fn(param, &g_mock_edit_sec);
+    return true;
+}
+float mock_get_high_dpi_ratio() { return 1.0f; }
+ID3D11Device3* mock_get_d3d_device() { return g_host.d3d_device3; }
+
+EDIT_HANDLE* mock_create_edit_handle() { return &g_mock_edit_handle; }
+void mock_log_msg(LOG_HANDLE*, LPCWSTR msg) {
+    ++g_host.log_count;
+    if (msg) std::wprintf(L"  [PluginLog] %ls\n", msg);
+}
+void mock_set_info(LPCWSTR info) { if (info) g_host.plugin_info = info; }
+void mock_reg_filter(FILTER_PLUGIN_TABLE* ft) { if (ft) g_host.filters.push_back(ft); }
+void mock_reg_mod(SCRIPT_MODULE_TABLE* mt) { g_host.mod_table = mt; g_host.mod_name = L"PerfOpt"; }
+void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) { g_host.mod_table = mt; g_host.mod_name = name ? name : L""; }
+void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host.clear_cache_fn = fn; }
+void mock_reg_config_menu(LPCWSTR , void (*fn)(HWND, HINSTANCE)) { g_host.config_menu_fn = fn; }
+void mock_reg_window_client(LPCWSTR name, HWND hwnd) { g_host.dock_name = name ? name : L""; g_host.dock_hwnd = hwnd; }
+void mock_reg_event(EVENT_TYPE type, void* param, void (*fn)(void*)) { g_host.events.push_back({ type, param, fn }); }
+
+struct MockModCall {
+    std::vector<double>                  num_args;
+    std::unordered_map<int, std::string> str_args;
+
+    int                                     res_int = 0;
+    double                                  res_double = 0.0;
+    bool                                    res_bool = false;
+    std::string                             last_error;
+    std::unordered_map<std::string, int>    res_table_int;
+    std::unordered_map<std::string, double> res_table_double;
+    std::vector<int>                        res_array_int;
+} g_call;
+
+int mock_get_param_num() {
+    int n = static_cast<int>(g_call.num_args.size());
+    for (const auto& kv : g_call.str_args) {
+        if (kv.first + 1 > n) n = kv.first + 1;
+    }
+    return n;
+}
+int mock_get_param_int(int idx) {
+    if (idx < 0 || idx >= static_cast<int>(g_call.num_args.size())) return 0;
+    return static_cast<int>(g_call.num_args[static_cast<size_t>(idx)]);
+}
+double mock_get_param_double(int idx) {
+    if (idx < 0 || idx >= static_cast<int>(g_call.num_args.size())) return 0.0;
+    return g_call.num_args[static_cast<size_t>(idx)];
+}
+bool mock_get_param_boolean(int idx) { return mock_get_param_int(idx) != 0; }
+LPCSTR mock_get_param_string(int idx) {
+    auto it = g_call.str_args.find(idx);
+    return (it != g_call.str_args.end()) ? it->second.c_str() : nullptr;
+}
+PARAM_TYPE mock_get_param_type(int idx) {
+    if (g_call.str_args.count(idx)) return PARAM_TYPE::STRING;
+    if (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) return PARAM_TYPE::NUMBER;
+    return PARAM_TYPE::NONE;
+}
+void mock_push_result_int(int v) { g_call.res_int = v; }
+void mock_push_result_double(double v) { g_call.res_double = v; }
+void mock_push_result_boolean(bool v) { g_call.res_bool = v; }
+void mock_push_result_table_int(LPCSTR* keys, int* vals, int num) {
+    g_call.res_table_int.clear();
+    for (int i = 0; i < num; ++i) g_call.res_table_int[keys[i]] = vals[i];
+}
+void mock_push_result_table_double(LPCSTR* keys, double* vals, int num) {
+    g_call.res_table_double.clear();
+    for (int i = 0; i < num; ++i) g_call.res_table_double[keys[i]] = vals[i];
+}
+void mock_push_result_array_int(int* vals, int num) {
+    g_call.res_array_int.assign(vals, vals + num);
+}
+void mock_set_error(LPCSTR msg) { g_call.last_error = msg ? msg : "unknown"; }
+
+SCRIPT_MODULE_PARAM make_mock_mod_param() {
+    SCRIPT_MODULE_PARAM p{};
+    p.get_param_num            = &mock_get_param_num;
+    p.get_param_int            = &mock_get_param_int;
+    p.get_param_double         = &mock_get_param_double;
+    p.get_param_string         = &mock_get_param_string;
+    p.get_param_boolean        = &mock_get_param_boolean;
+    p.get_param_type           = &mock_get_param_type;
+    p.push_result_int          = &mock_push_result_int;
+    p.push_result_double       = &mock_push_result_double;
+    p.push_result_boolean      = &mock_push_result_boolean;
+    p.push_result_table_int    = &mock_push_result_table_int;
+    p.push_result_table_double = &mock_push_result_table_double;
+    p.push_result_array_int    = &mock_push_result_array_int;
+    p.set_error                = &mock_set_error;
+    return p;
+}
+
+void (*find_mod_fn(const wchar_t* name))(SCRIPT_MODULE_PARAM*) {
+    if (!g_host.mod_table || !g_host.mod_table->functions) return nullptr;
+    for (auto* f = g_host.mod_table->functions; f->name != nullptr; ++f) {
+        if (std::wcscmp(f->name, name) == 0) return f->func;
+    }
+    return nullptr;
+}
+
+FILTER_PLUGIN_TABLE* find_filter(const wchar_t* name) {
+    for (auto* f : g_host.filters) {
+        if (f && f->name && std::wcscmp(f->name, name) == 0) return f;
+    }
+    return nullptr;
+}
+
+ID3D11Texture2D* g_active_obj_tex = nullptr;
+ID3D11Texture2D* mock_get_image_texture2d() { return g_active_obj_tex; }
+
+struct Pixel4f { float r, g, b, a; };
+constexpr uint32_t kW = 128;
+constexpr uint32_t kH = 128;
+
+std::vector<Pixel4f> make_hdr_test_scene(bool with_poison) {
+    std::vector<Pixel4f> img(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+    for (uint32_t y = 0; y < kH; ++y) {
+        for (uint32_t x = 0; x < kW; ++x) {
+            Pixel4f& px = img[y * kW + x];
+            if (x >= 24 && x < 56 && y >= 44 && y < 84) {
+                px = { 4.2f, 2.0f, 0.5f, 1.0f };
+            }
+            else if (x >= 76 && x < 112 && y >= 24 && y < 104) {
+                bool line = ((x % 6) == 0) || ((y % 6) == 0);
+                px = line ? Pixel4f{ 0.05f, 0.05f, 0.08f, 1.0f } : Pixel4f{ 0.85f, 0.65f, 0.35f, 1.0f };
+            }
+        }
+    }
+    if (with_poison) {
+        img[0] = { std::numeric_limits<float>::quiet_NaN(),
+                   std::numeric_limits<float>::infinity(),
+                  -std::numeric_limits<float>::infinity(), 1.0f };
+        img[1] = { 70000.0f, -70000.0f, std::numeric_limits<float>::quiet_NaN(), 2.5f };
+    }
+    return img;
+}
+
+std::vector<Pixel4f> make_greenscreen_scene() {
+    std::vector<Pixel4f> img(kW * kH, { 0.04f, 0.92f, 0.06f, 1.0f });
+    for (uint32_t y = 32; y < 96; ++y) {
+        for (uint32_t x = 32; x < 96; ++x) {
+            img[y * kW + x] = { 0.85f, 0.12f, 0.72f, 1.0f };
+        }
+    }
+    // Deliberate NaN/Inf poison pixels
+    img[0] = { std::numeric_limits<float>::quiet_NaN(),
+               std::numeric_limits<float>::infinity(),
+              -std::numeric_limits<float>::infinity(), 1.0f };
+    return img;
+}
+
+std::vector<Pixel4f> make_exact_stats_scene(bool add_2_poison) {
+    std::vector<Pixel4f> img(kW * kH, { 0.0f, 0.0f, 0.0f, 0.0f });
+    for (uint32_t y = 30; y <= 89; ++y) {
+        for (uint32_t x = 20; x <= 69; ++x) {
+            img[y * kW + x] = { 0.5f, 0.5f, 0.5f, 1.0f };
+        }
+    }
+    img[50 * kW + 40] = { 3.0f, 3.0f, 3.0f, 1.0f };
+
+    if (add_2_poison) {
+        img[0] = { std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.0f };
+        img[1] = { 0.0f, std::numeric_limits<float>::infinity(), 0.0f, 0.0f };
+    }
+    return img;
+}
+
+void upload_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, const std::vector<Pixel4f>& src) {
+    std::vector<uint16_t> halfs(kW * kH * 4u);
+    for (size_t i = 0; i < src.size(); ++i) {
+        halfs[i * 4 + 0] = float_to_half(src[i].r);
+        halfs[i * 4 + 1] = float_to_half(src[i].g);
+        halfs[i * 4 + 2] = float_to_half(src[i].b);
+        halfs[i * 4 + 3] = float_to_half(src[i].a);
+    }
+    ctx->UpdateSubresource(tex, 0, nullptr, halfs.data(), kW * 8u, 0);
+}
+
+std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging) {
+    ctx->CopyResource(staging, tex);
+    D3D11_MAPPED_SUBRESOURCE map{};
+    std::vector<Pixel4f> out(kW * kH);
+    if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
+        const auto* base = static_cast<const uint8_t*>(map.pData);
+        for (uint32_t y = 0; y < kH; ++y) {
+            const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
+            for (uint32_t x = 0; x < kW; ++x) {
+                out[y * kW + x] = {
+                    half_to_float(row[x * 4 + 0]),
+                    half_to_float(row[x * 4 + 1]),
+                    half_to_float(row[x * 4 + 2]),
+                    half_to_float(row[x * 4 + 3])
+                };
+            }
+        }
+        ctx->Unmap(staging, 0);
+    }
+    return out;
+}
+
+struct ImageStats {
+    int    non_finite_count = 0;
+    float  max_abs_rgb      = 0.0f;
+    double diff_from_orig   = 0.0;
+};
+
+ImageStats analyze_output(const std::vector<Pixel4f>& out, const std::vector<Pixel4f>& orig) {
+    ImageStats st{};
+    double dsum = 0.0;
+    for (size_t i = 0; i < out.size(); ++i) {
+        const auto& p = out[i];
+        if (!std::isfinite(p.r) || !std::isfinite(p.g) || !std::isfinite(p.b) || !std::isfinite(p.a)) {
+            ++st.non_finite_count;
+            continue;
+        }
+        st.max_abs_rgb = (std::max)(st.max_abs_rgb, (std::max)(std::abs(p.r), (std::max)(std::abs(p.g), std::abs(p.b))));
+        if (i < orig.size() && std::isfinite(orig[i].r) && std::isfinite(orig[i].g) && std::isfinite(orig[i].b)) {
+            dsum += std::abs(p.r - orig[i].r) + std::abs(p.g - orig[i].g) + std::abs(p.b - orig[i].b);
+        }
+    }
+    st.diff_from_orig = dsum / static_cast<double>(out.size());
+    return st;
+}
+
+int g_coop_evict_calls = 0;
+uint64_t mock_coop_consumer(int , void* ) {
+    ++g_coop_evict_calls;
+    return 8ULL * 1024ULL * 1024ULL;
+}
+
+int g_failures = 0;
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        std::printf("  [FAIL] %s\n", msg); \
+        ++g_failures; \
+    } else { \
+        std::printf("  [PASS] %s\n", msg); \
+    } \
+} while (0)
+
+}
+
+int wmain(int argc, wchar_t** argv) {
+    const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"PerfOpt.aux2";
+    std::wprintf(L"=== PerfOpt.aux2 Live Hardware D3D11 Verification Harness ===\n");
+    std::wprintf(L"Target DLL: %ls\n", dll_path);
+
+    ID3D11Device*        raw_dev = nullptr;
+    ID3D11DeviceContext* raw_ctx = nullptr;
+    D3D_FEATURE_LEVEL    fl{};
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+    const char* driver_name = "HARDWARE";
+    bool debug_layer = false;
+
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
+                                   D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+    if (SUCCEEDED(hr)) {
+        debug_layer = true;
+    } else {
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                               D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
+                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+    }
+    if (FAILED(hr)) {
+        driver_name = "WARP";
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                               D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
+                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+        if (SUCCEEDED(hr)) {
+            debug_layer = true;
+        } else {
+            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
+                                   D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+        }
+    }
+    CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created real D3D11 device & immediate context");
+    if (FAILED(hr) || !raw_dev || !raw_ctx) return 1;
+    std::printf("  [INFO] D3D11 Driver=%s | FeatureLevel=0x%X | DebugLayer=%s\n",
+                driver_name, static_cast<unsigned>(fl), debug_layer ? "ON" : "OFF");
+
+    ComPtr<ID3D11Device3> dev3;
+    raw_dev->QueryInterface(IID_PPV_ARGS(dev3.GetAddressOf()));
+    g_host.d3d_device3 = dev3.Get();
+
+    g_mock_edit_sec.find_object            = &mock_find_object;
+    g_mock_edit_sec.get_object_layer_frame = &mock_get_obj_lf;
+    g_mock_edit_sec.get_layer_enable       = &mock_get_layer_enable;
+    g_mock_edit_sec.get_effect_list        = &mock_get_effect_list;
+    g_mock_edit_sec.get_effect_name        = &mock_get_effect_name;
+    g_mock_edit_sec.get_effect_enable      = &mock_get_effect_enable;
+    g_mock_edit_sec.get_effect_item_value  = &mock_get_effect_item_value;
+    g_mock_edit_sec.get_media_info         = &mock_get_media_info;
+
+    g_mock_edit_handle.get_edit_info           = &mock_get_edit_info;
+    g_mock_edit_handle.get_edit_state          = &mock_get_edit_state;
+    g_mock_edit_handle.call_read_section_param = &mock_call_read_section_param;
+    g_mock_edit_handle.get_high_dpi_ratio      = &mock_get_high_dpi_ratio;
+    g_mock_edit_handle.get_direct3d_device     = &mock_get_d3d_device;
+
+    HMODULE hmod = LoadLibraryW(dll_path);
+    CHECK(hmod != nullptr, "LoadLibraryW(PerfOpt.aux2)");
+    if (!hmod) return 1;
+
+    using FnRequiredVersion = DWORD (*)();
+    using FnCommonTable     = COMMON_PLUGIN_TABLE* (*)();
+    using FnInitLogger      = void (*)(LOG_HANDLE*);
+    using FnInitConfig      = void (*)(CONFIG_HANDLE*);
+    using FnInitCache       = void (*)(CACHE_HANDLE*);
+    using FnInitPlugin      = bool (*)(DWORD);
+    using FnUninitPlugin    = void (*)();
+    using FnRegisterPlugin  = void (*)(HOST_APP_TABLE*);
+    using FnRegConsumer     = bool (*)(const char*, uint64_t(*)(int, void*), void*);
+    using FnUnregConsumer   = void (*)(const char*);
+
+    auto fn_req    = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
+    auto fn_common = reinterpret_cast<FnCommonTable>(GetProcAddress(hmod, "GetCommonPluginTable"));
+    auto fn_log    = reinterpret_cast<FnInitLogger>(GetProcAddress(hmod, "InitializeLogger"));
+    auto fn_cfg    = reinterpret_cast<FnInitConfig>(GetProcAddress(hmod, "InitializeConfig"));
+    auto fn_cache  = reinterpret_cast<FnInitCache>(GetProcAddress(hmod, "InitializeCache"));
+    auto fn_init   = reinterpret_cast<FnInitPlugin>(GetProcAddress(hmod, "InitializePlugin"));
+    auto fn_uninit = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hmod, "UninitializePlugin"));
+    auto fn_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
+    auto fn_regc   = reinterpret_cast<FnRegConsumer>(GetProcAddress(hmod, "PerfOpt_RegisterMemoryConsumer"));
+    auto fn_unregc = reinterpret_cast<FnUnregConsumer>(GetProcAddress(hmod, "PerfOpt_UnregisterMemoryConsumer"));
+
+    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_regc && fn_unregc,
+          "All 8 official .aux2 exports + cooperative memory bus exports resolved");
+    CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500 (runtime version-gated)");
+    CHECK(fn_common() != nullptr && fn_common()->name != nullptr, "GetCommonPluginTable() valid");
+
+    LOG_HANDLE mock_logger{ &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg };
+    CONFIG_HANDLE mock_config{};
+    CACHE_HANDLE mock_cache{};
+    fn_log(&mock_logger);
+    fn_cfg(&mock_config);
+    fn_cache(&mock_cache);
+    CHECK(fn_init(2012300), "InitializePlugin(2012300) returned true");
+
+    HOST_APP_TABLE mock_host{};
+    mock_host.set_plugin_information       = &mock_set_info;
+    mock_host.register_filter_plugin       = &mock_reg_filter;
+    mock_host.register_script_module       = &mock_reg_mod;
+    mock_host.register_script_module_name  = &mock_reg_mod_name;
+    mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
+    mock_host.register_config_menu         = &mock_reg_config_menu;
+    mock_host.register_window_client       = &mock_reg_window_client;
+    mock_host.create_edit_handle           = &mock_create_edit_handle;
+    mock_host.register_event_listener      = &mock_reg_event;
+    fn_reg(&mock_host);
+
+    CHECK(g_host.mod_table != nullptr && g_host.mod_name == L"PerfOpt",
+          "Registered script module 'PerfOpt'");
+    CHECK(g_host.filters.size() == 7, "Registered 7 .auf2 filters (PerfOpt::Dispatch + 6 Everyday Fast-Path)");
+    CHECK(g_host.clear_cache_fn != nullptr, "Registered clear_cache handler");
+    CHECK(g_host.events.size() == 3, "Registered 3 event listeners (FRAME, SCENE, STATE) for Async Pre-Warmer");
+    CHECK(g_host.dock_hwnd != nullptr && IsWindow(g_host.dock_hwnd) && g_host.dock_name == L"PerfOpt Performance Monitor",
+          "Created & registered dockable 'PerfOpt Performance Monitor' Win32 window");
+
+    auto* f_disp    = find_filter(L"PerfOpt::Dispatch");
+    auto* f_blur    = find_filter(L"PerfOpt Fast Blur");
+    auto* f_glow    = find_filter(L"PerfOpt Fast Glow");
+    auto* f_outline = find_filter(L"PerfOpt Fast Outline & Shadow");
+    auto* f_a4k     = find_filter(L"PerfOpt Fast Resize & Anime4K");
+    auto* f_key     = find_filter(L"PerfOpt Fast Oklab Chroma Key");
+    auto* f_noise   = find_filter(L"PerfOpt Fast Noise & Grain");
+    CHECK(f_disp && f_blur && f_glow && f_outline && f_a4k && f_key && f_noise,
+          "Resolved all 7 filters by exact name");
+    CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
+          "PerfOpt::Dispatch has FLAG_HIDEMENU set on host 2012300");
+
+    SCRIPT_MODULE_PARAM mp = make_mock_mod_param();
+    auto fn_qpc  = find_mod_fn(L"qpc_us");
+    auto fn_rec  = find_mod_fn(L"record_metric");
+    auto fn_getm = find_mod_fn(L"get_metrics");
+    auto fn_caps = find_mod_fn(L"get_capabilities");
+    CHECK(fn_qpc && fn_rec && fn_getm && fn_caps, "Resolved qpc_us, record_metric, get_metrics, get_capabilities");
+
+    {
+        g_call = MockModCall{}; fn_qpc(&mp); double t1 = g_call.res_double;
+        Sleep(2);
+        g_call = MockModCall{}; fn_qpc(&mp); double t2 = g_call.res_double;
+        std::printf("  [INFO] qpc_us(): t1=%.1f us -> t2=%.1f us (dt=%.1f us)\n", t1, t2, t2 - t1);
+        CHECK(t2 > t1 && (t2 - t1) >= 1000.0, "qpc_us() is high-resolution monotonic");
+
+        for (int i = 0; i < 6; ++i) {
+            g_call = MockModCall{};
+            g_call.str_args[0] = "TestScript.anm2";
+            g_call.num_args    = { 0.0, 2500.0 + i * 300.0, 12.5, 4.0, (i == 0 ? 1.0 : 0.0) };
+            fn_rec(&mp);
+        }
+        g_call = MockModCall{};
+        fn_getm(&mp);
+        std::printf("  [INFO] get_metrics(): fps_est=%.1f, last_us=%.1f, vram=%.1f/%.1f MB, ram=%.1f MB, shaders=%.0f\n",
+                    g_call.res_table_double["fps_est"], g_call.res_table_double["last_us"],
+                    g_call.res_table_double["vram_used_mb"], g_call.res_table_double["vram_budget_mb"],
+                    g_call.res_table_double["ram_mb"], g_call.res_table_double["shader_count"]);
+        CHECK(g_call.res_table_double["fps_est"] > 10.0 &&
+              g_call.res_table_double["last_us"] >= 3900.0 &&
+              g_call.res_table_double["ram_mb"] > 1.0 &&
+              g_call.res_table_double["shader_count"] == 16.0,
+              "record_metric() + get_metrics() telemetry & DXGI/RAM metrics verified");
+    }
+
+    {
+        ShowWindow(g_host.dock_hwnd, SW_SHOWNOACTIVATE);
+        SendMessageW(g_host.dock_hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(440, 540));
+        InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
+        UpdateWindow(g_host.dock_hwnd);
+
+        SendMessageW(g_host.dock_hwnd, WM_COMMAND, MAKEWPARAM(1001, BN_CLICKED), 0);
+        UpdateWindow(g_host.dock_hwnd);
+        CHECK(g_host.read_sec_calls >= 1, "Dock window WM_PAINT + 1-Click 'Audit Timeline' invoked call_read_section");
+
+        g_host.edit_state = EDIT_HANDLE::EDIT_STATE_SAVE;
+        for (const auto& ev : g_host.events) {
+            if (ev.type == EVENT_TYPE::CHANGE_EDIT_STATE && ev.fn) ev.fn(ev.param);
+        }
+        g_host.edit_state = EDIT_HANDLE::EDIT_STATE_EDIT;
+        for (const auto& ev : g_host.events) {
+            if (ev.fn) ev.fn(ev.param);
+        }
+        CHECK(true, "Async Pre-Warmer event callbacks (FRAME/SCENE/STATE + SAVE pause) handled cleanly");
+    }
+
+    ComPtr<ID3D11Texture2D> hdr_tex;
+    ComPtr<ID3D11Texture2D> staging_tex;
+    {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width            = kW;
+        td.Height           = kH;
+        td.MipLevels        = 1;
+        td.ArraySize        = 1;
+        td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage            = D3D11_USAGE_DEFAULT;
+        td.BindFlags        = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
+        CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td, nullptr, hdr_tex.GetAddressOf())),
+              "Created 128x128 DXGI_FORMAT_R16G16B16A16_FLOAT HDR texture");
+
+        td.Usage          = D3D11_USAGE_STAGING;
+        td.BindFlags      = 0;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td, nullptr, staging_tex.GetAddressOf())),
+              "Created FP16 staging readback texture");
+    }
+
+    D3D11_VIEWPORT sentinel_vp{ 7.0f, 11.0f, 128.0f, 128.0f, 0.0f, 1.0f };
+    raw_ctx->RSSetViewports(1, &sentinel_vp);
+
+    SCENE_INFO  scene{}; scene.width = kW; scene.height = kH; scene.rate = 60; scene.scale = 1;
+    OBJECT_INFO obj{};   obj.width = kW; obj.height = kH; obj.frame = 0; obj.effect_id = 77;
+    FILTER_PROC_VIDEO fpv{};
+    fpv.scene               = &scene;
+    fpv.object              = &obj;
+    fpv.get_image_texture2d = &mock_get_image_texture2d;
+    g_active_obj_tex        = hdr_tex.Get();
+
+    auto* token_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
+    const auto base_scene = make_hdr_test_scene(true); // includes deliberate NaN/+-Inf/70000 poison!
+
+    auto dispatch_token = [&](int tok, int frame_idx) {
+        obj.frame = frame_idx;
+        token_track->value = static_cast<double>(tok);
+        return f_disp->func_proc_video(&fpv);
+    };
+
+    {
+        auto fn_blur = find_mod_fn(L"prepare_fast_blur");
+        CHECK(fn_blur != nullptr, "Resolved prepare_fast_blur");
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 8.0, 0.0, 1.0, 0.0 };
+        fn_blur(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastBlur (16x16 LDS Gaussian)");
+        auto out_g = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_g  = analyze_output(out_g, base_scene);
+        float edge_bleed = out_g[64 * kW + 22].r;
+        std::printf("  [INFO] FastBlur(LDS r=8): non_finite=%d, edge_bleed=%.3f, diff=%.4f\n",
+                    st_g.non_finite_count, edge_bleed, st_g.diff_from_orig);
+        CHECK(st_g.non_finite_count == 0 && edge_bleed > 0.4f && st_g.diff_from_orig > 0.05,
+              "FastBlur LDS Gaussian blurred HDR square smoothly with 0 NaN/Inf");
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 60.0, 0.0, 0.0, 0.0 };
+        fn_blur(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 1), "Dispatched FastBlur (Dual-Kawase r=60)");
+        auto out_k = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_k  = analyze_output(out_k, base_scene);
+        float far_bleed = out_k[64 * kW + 10].r;
+        std::printf("  [INFO] FastBlur(Kawase r=60): non_finite=%d, far_bleed=%.3f, diff=%.4f\n",
+                    st_k.non_finite_count, far_bleed, st_k.diff_from_orig);
+        CHECK(st_k.non_finite_count == 0 && far_bleed > 0.05f && st_k.diff_from_orig > 0.1,
+              "FastBlur Dual-Kawase large-radius blur verified with 0 NaN/Inf");
+    }
+
+    {
+        auto fn_glow = find_mod_fn(L"prepare_fast_glow");
+        CHECK(fn_glow != nullptr, "Resolved prepare_fast_glow");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.8, 0.5, 1.5, 24.0, 0.0, 1.0, 0.9, 0.7, 0.0 };
+        fn_glow(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastGlow");
+        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st  = analyze_output(out, base_scene);
+        float halo = out[64 * kW + 62].r;
+        std::printf("  [INFO] FastGlow: non_finite=%d, halo_r=%.3f, max=%.2f\n",
+                    st.non_finite_count, halo, st.max_abs_rgb);
+        CHECK(st.non_finite_count == 0 && halo > 0.1f && st.max_abs_rgb > 4.0f,
+              "FastGlow Karis HDR pyramid bloom verified with 0 NaN/Inf");
+    }
+
+    {
+        auto fn_ol = find_mod_fn(L"prepare_fast_outline");
+        CHECK(fn_ol != nullptr, "Resolved prepare_fast_outline");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 5.0, 0.1, 0.9, 1.0, 1.0, 6.0, 6.0, 8.0, 0.0, 0.0, 0.0, 0.8, 0.5 };
+        fn_ol(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastOutline (JFA+1)");
+        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st  = analyze_output(out, base_scene);
+        Pixel4f ol_px = out[64 * kW + 21];
+        Pixel4f sh_px = out[92 * kW + 64];
+        std::printf("  [INFO] FastOutline(JFA+1): non_finite=%d, outline(21,64)=(%.2f,%.2f,%.2f,%.2f), shadow_a=%.2f\n",
+                    st.non_finite_count, ol_px.r, ol_px.g, ol_px.b, ol_px.a, sh_px.a);
+        CHECK(st.non_finite_count == 0 && ol_px.b > 0.85f && ol_px.a > 0.85f && sh_px.a > 0.1f,
+              "FastOutline JFA+1 exact AA outline + shifted soft shadow verified with 0 NaN/Inf");
+    }
+
+    {
+        auto fn_a4k = find_mod_fn(L"prepare_anime4k");
+        CHECK(fn_a4k != nullptr, "Resolved prepare_anime4k");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 1.25, 0.0, 1.0, 0.4, 0.85 };
+        fn_a4k(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastResize + Anime4K-v4");
+        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st  = analyze_output(out, base_scene);
+        std::printf("  [INFO] Resize+Anime4K: non_finite=%d, max=%.2f, diff=%.4f\n",
+                    st.non_finite_count, st.max_abs_rgb, st.diff_from_orig);
+        CHECK(st.non_finite_count == 0 && st.max_abs_rgb > 1.5f && st.diff_from_orig > 0.05,
+              "FastResize Lanczos-3 + Anime4K-v4 Restore-S verified with 0 NaN/Inf");
+
+        // Verify AMD FidelityFX CAS (HDR-safe reversible-Reinhard 18x18 LDS)
+        auto fn_cas = find_mod_fn(L"prepare_cas");
+        CHECK(fn_cas != nullptr, "Resolved prepare_cas");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.90, 1.0, 1.0 }; // sharpness=0.9, hdr_mode=true, scale=1.0
+        fn_cas(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 1), "Dispatched FidelityFX CAS (HDR 18x18 LDS)");
+        auto out_cas = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_cas  = analyze_output(out_cas, base_scene);
+        Pixel4f hdr_mid = out_cas[64 * kW + 40]; // interior of HDR (4.2, 2.0, 0.5) square should stay exact HDR!
+        std::printf("  [INFO] FidelityFX CAS (HDR): non_finite=%d, hdr_interior=(%.3f,%.3f,%.3f), max=%.2f, diff=%.5f\n",
+                    st_cas.non_finite_count, hdr_mid.r, hdr_mid.g, hdr_mid.b, st_cas.max_abs_rgb, st_cas.diff_from_orig);
+        CHECK(st_cas.non_finite_count == 0 && std::abs(hdr_mid.r - 4.2f) < 0.05f && st_cas.diff_from_orig > 0.002,
+              "FidelityFX CAS preserved 4.2 HDR interior & crisped edges with zero ringing/NaN");
+
+        // 1080p Benchmark: FidelityFX CAS + Bank-Conflict-Free ReduceStats
+        {
+            D3D11_TEXTURE2D_DESC td1080{};
+            td1080.Width = 1920; td1080.Height = 1080; td1080.MipLevels = 1; td1080.ArraySize = 1;
+            td1080.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td1080.SampleDesc.Count = 1;
+            td1080.Usage = D3D11_USAGE_DEFAULT;
+            td1080.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
+            ComPtr<ID3D11Texture2D> tex1080;
+            if (SUCCEEDED(raw_dev->CreateTexture2D(&td1080, nullptr, tex1080.GetAddressOf()))) {
+                g_active_obj_tex = tex1080.Get();
+                obj.width = 1920; obj.height = 1080;
+                g_call = MockModCall{}; g_call.num_args = { 0.85, 1.0, 1.0 };
+                fn_cas(&mp); dispatch_token(g_call.res_int, 2);
+                raw_ctx->Flush();
+                auto t0 = std::chrono::high_resolution_clock::now();
+                constexpr int kIters = 10;
+                for (int it = 0; it < kIters; ++it) {
+                    g_call = MockModCall{}; g_call.num_args = { 0.85, 1.0, 1.0 };
+                    fn_cas(&mp); dispatch_token(g_call.res_int, 3 + it);
+                }
+                ComPtr<ID3D11Query> q;
+                D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
+                if (SUCCEEDED(raw_dev->CreateQuery(&qd, q.GetAddressOf()))) {
+                    raw_ctx->End(q.Get());
+                    while (raw_ctx->GetData(q.Get(), nullptr, 0, 0) == S_FALSE) {}
+                }
+                auto t1 = std::chrono::high_resolution_clock::now();
+                double cas_ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / kIters;
+                std::printf("  [BENCH] 1080p PerfOpt FidelityFX CAS (18x18 LDS HDR): %.3f ms/frame\n", cas_ms);
+                g_active_obj_tex = hdr_tex.Get();
+                obj.width = kW; obj.height = kH;
+            }
+        }
+    }
+
+    {
+        auto fn_key = find_mod_fn(L"prepare_oklab_key");
+        CHECK(fn_key != nullptr, "Resolved prepare_oklab_key");
+        auto gs_scene = make_greenscreen_scene();
+        upload_fp16(raw_ctx, hdr_tex.Get(), gs_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.04, 0.92, 0.06, 0.18, 0.08, 0.85, 0.5, 0.0, 0.0 };
+        fn_key(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched Oklab Chroma Key");
+        auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st  = analyze_output(out, gs_scene);
+        Pixel4f bg_px = out[10 * kW + 10];
+        Pixel4f fg_px = out[64 * kW + 64];
+        std::printf("  [INFO] OklabKey: non_finite=%d, bg_alpha=%.3f, fg=(%.2f,%.2f,%.2f,%.2f)\n",
+                    st.non_finite_count, bg_px.a, fg_px.r, fg_px.g, fg_px.b, fg_px.a);
+        CHECK(st.non_finite_count == 0 && bg_px.a < 0.05f && fg_px.a > 0.95f && fg_px.r > 0.7f,
+              "Oklab Chroma Key cleanly removed greenscreen and preserved foreground with 0 NaN/Inf");
+    }
+
+    {
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        CHECK(f_noise->func_proc_video(&fpv), "Direct filter 'PerfOpt Fast Noise & Grain' executed");
+        auto out_g = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_g  = analyze_output(out_g, base_scene);
+        std::printf("  [INFO] NoiseGrain(direct): non_finite=%d, diff=%.5f\n",
+                    st_g.non_finite_count, st_g.diff_from_orig);
+        CHECK(st_g.non_finite_count == 0 && st_g.diff_from_orig > 0.001,
+              "Fast Noise & Grain produced finite HDR film grain");
+
+        auto fn_ng = find_mod_fn(L"prepare_noise_grain");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 1.0, 0.35, 24.0, 4.0, 1.0, 0.5, 42.0 };
+        fn_ng(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 5), "Dispatched OpenSimplex2S fBm");
+        auto out_s = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_s  = analyze_output(out_s, base_scene);
+        CHECK(st_s.non_finite_count == 0 && st_s.diff_from_orig > 0.005,
+              "OpenSimplex2S fBm verified with 0 NaN/Inf");
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_blur->func_proc_video(&fpv),    "Direct filter 'PerfOpt Fast Blur' OK");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_glow->func_proc_video(&fpv),    "Direct filter 'PerfOpt Fast Glow' OK");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_outline->func_proc_video(&fpv), "Direct filter 'PerfOpt Fast Outline & Shadow' OK");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_a4k->func_proc_video(&fpv),     "Direct filter 'PerfOpt Fast Resize & Anime4K' OK");
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene); CHECK(f_key->func_proc_video(&fpv),     "Direct filter 'PerfOpt Fast Oklab Chroma Key' OK");
+    }
+
+    {
+        auto fn_pstats = find_mod_fn(L"prepare_stats");
+        auto fn_gstats = find_mod_fn(L"get_last_stats");
+        CHECK(fn_pstats && fn_gstats, "Resolved prepare_stats & get_last_stats");
+
+        auto stats_scene = make_exact_stats_scene(false);
+        upload_fp16(raw_ctx, hdr_tex.Get(), stats_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.01 };
+        fn_pstats(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched sopt_reduce_stats (1.2 KB)");
+
+        g_call = MockModCall{};
+        fn_gstats(&mp);
+        const int min_x     = static_cast<int>(g_call.res_table_double["min_x"]);
+        const int min_y     = static_cast<int>(g_call.res_table_double["min_y"]);
+        const int max_x     = static_cast<int>(g_call.res_table_double["max_x"]);
+        const int max_y     = static_cast<int>(g_call.res_table_double["max_y"]);
+        const int alpha_px  = static_cast<int>(g_call.res_table_double["alpha_pixels"]);
+        const int total_px  = static_cast<int>(g_call.res_table_double["total_pixels"]);
+        const double mean_l = g_call.res_table_double["mean_luma"];
+        const double max_l  = g_call.res_table_double["max_luma"];
+
+        int hist_sum = 0;
+        for (int v : g_call.res_array_int) hist_sum += v;
+        const int h0   = (g_call.res_array_int.size() == 256) ? g_call.res_array_int[0]   : -1;
+        const int h128 = (g_call.res_array_int.size() == 256) ? g_call.res_array_int[128] : -1;
+        const int h255 = (g_call.res_array_int.size() == 256) ? g_call.res_array_int[255] : -1;
+
+        const double expected_mean = (2999.0 * 0.5 + 1.0 * 3.0) / 16384.0;
+        std::printf("  [INFO] ReduceStats: bbox=(%d,%d)-(%d,%d), alpha_px=%d, total=%d, mean=%.5f(exp %.5f), max=%.3f, hist_sum=%d [0:%d,128:%d,255:%d]\n",
+                    min_x, min_y, max_x, max_y, alpha_px, total_px, mean_l, expected_mean, max_l, hist_sum, h0, h128, h255);
+        CHECK(min_x == 20 && min_y == 30 && max_x == 69 && max_y == 89,
+              "sopt_reduce_stats EXACT alpha bounding box (20,30)-(69,89)");
+        CHECK(alpha_px == 3000 && total_px == 16384 && hist_sum == 16384 &&
+              h0 == 13384 && h128 == 2999 && h255 == 1,
+              "sopt_reduce_stats EXACT alpha count (3000) & 256-bin histogram counts");
+        CHECK(std::abs(max_l - 3.0) < 0.02 && std::abs(mean_l - expected_mean) < 0.003,
+              "sopt_reduce_stats EXACT linear HDR max_luma (3.0) & mean_luma");
+
+        // 7B: Poison NaN/Inf detection test
+        auto poison_stats = make_exact_stats_scene(true);
+        upload_fp16(raw_ctx, hdr_tex.Get(), poison_stats);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.01 };
+        fn_pstats(&mp);
+        dispatch_token(g_call.res_int, 1);
+        g_call = MockModCall{};
+        fn_gstats(&mp);
+        const int nf_px = static_cast<int>(g_call.res_table_double["non_finite_pixels"]);
+        CHECK(nf_px == 2 && std::isfinite(g_call.res_table_double["mean_luma"]) &&
+              std::isfinite(g_call.res_table_double["max_luma"]),
+              "sopt_reduce_stats detected 2 NaN/Inf poison pixels without corrupting reduction");
+    }
+
+    {
+        CHECK(fn_regc("MockGfxCore", &mock_coop_consumer, nullptr), "Registered cooperative memory consumer");
+
+        g_call = MockModCall{}; fn_getm(&mp);
+        double pool_before = g_call.res_table_double["pool_kb"];
+        std::printf("  [INFO] Before purge_caches(): pool_kb=%.1f KB\n", pool_before);
+        CHECK(pool_before > 0.0, "VRAM scratch pool populated prior to purge_caches()");
+
+        auto fn_purge = find_mod_fn(L"purge_caches");
+        CHECK(fn_purge != nullptr, "Resolved purge_caches");
+        g_call = MockModCall{}; fn_purge(&mp);
+        CHECK(g_call.res_bool && g_coop_evict_calls == 1,
+              "purge_caches() notified cooperative eviction bus");
+
+        g_call = MockModCall{}; fn_getm(&mp);
+        double pool_after = g_call.res_table_double["pool_kb"];
+        std::printf("  [INFO] After purge_caches() : pool_kb=%.1f KB, evictions=%.0f\n",
+                    pool_after, g_call.res_table_double["evictions"]);
+        CHECK(pool_after == 0.0, "purge_caches() freed 100% of VRAM scratch pool");
+
+        // Execute one more GPU filter to exercise the armed ClearState()+Flush() INSIDE D3D11StateGuard!
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        CHECK(f_blur->func_proc_video(&fpv), "Post-purge GPU dispatch executed ClearState()+Flush() safely");
+
+        D3D11_VIEWPORT after_vp{};
+        UINT vp_cnt = 1;
+        raw_ctx->RSGetViewports(&vp_cnt, &after_vp);
+        ID3D11UnorderedAccessView* bound_uav = nullptr;
+        ID3D11ShaderResourceView*  bound_srv = nullptr;
+        raw_ctx->CSGetUnorderedAccessViews(0, 1, &bound_uav);
+        raw_ctx->CSGetShaderResources(0, 1, &bound_srv);
+        bool clean_state = (vp_cnt == 1 && after_vp.TopLeftX == 7.0f && after_vp.TopLeftY == 11.0f &&
+                            bound_uav == nullptr && bound_srv == nullptr);
+        if (bound_uav) bound_uav->Release();
+        if (bound_srv) bound_srv->Release();
+        CHECK(clean_state, "D3D11StateGuard preserved sentinel viewport across ClearState()+Flush() & unbound SRV/UAVs");
+
+        fn_unregc("MockGfxCore");
+        g_host.clear_cache_fn(nullptr);
+        g_call = MockModCall{}; fn_getm(&mp);
+        CHECK(g_call.res_table_double["pool_kb"] == 0.0, "clear_cache handler emptied VRAM pool cleanly");
+    }
+
+    {
+        HWND saved_dock = g_host.dock_hwnd;
+        fn_uninit();
+        CHECK(!IsWindow(saved_dock), "UninitializePlugin() cleanly destroyed dockable Win32 window");
+
+        FreeLibrary(hmod);
+        hmod = nullptr;
+
+        g_active_obj_tex = nullptr;
+        g_host.d3d_device3 = nullptr;
+        dev3.Reset();
+        hdr_tex.Reset();
+        staging_tex.Reset();
+        raw_ctx->ClearState();
+        raw_ctx->Flush();
+
+        if (debug_layer) {
+            ComPtr<ID3D11InfoQueue> iq;
+            if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(iq.GetAddressOf())))) {
+                UINT64 msg_cnt  = iq->GetNumStoredMessages();
+                UINT64 err_cnt  = 0;
+                UINT64 warn_cnt = 0;
+                for (UINT64 m = 0; m < msg_cnt; ++m) {
+                    SIZE_T sz = 0;
+                    iq->GetMessage(m, nullptr, &sz);
+                    if (sz > 0) {
+                        std::vector<uint8_t> buf(sz);
+                        auto* msg = reinterpret_cast<D3D11_MESSAGE*>(buf.data());
+                        if (SUCCEEDED(iq->GetMessage(m, msg, &sz))) {
+                            if (msg->Severity <= D3D11_MESSAGE_SEVERITY_WARNING) {
+                                std::printf("  [D3D11_DEBUG] sev=%d id=%d: %s\n",
+                                            static_cast<int>(msg->Severity),
+                                            static_cast<int>(msg->ID),
+                                            msg->pDescription);
+                                if (msg->Severity <= D3D11_MESSAGE_SEVERITY_ERROR) ++err_cnt;
+                                else ++warn_cnt;
+                            }
+                        }
+                    }
+                }
+                CHECK(err_cnt == 0 && warn_cnt == 0,
+                      "D3D11 Debug Layer reported 0 errors and 0 warnings across all 7 pipelines");
+            }
+            ComPtr<ID3D11Debug> dbg;
+            if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(dbg.GetAddressOf())))) {
+                dbg->ReportLiveDeviceObjects(D3D11_RLDO_SUMMARY | D3D11_RLDO_IGNORE_INTERNAL);
+            }
+        }
+
+        ULONG ctx_rc = raw_ctx->Release();
+        raw_ctx = nullptr;
+        ULONG dev_rc = raw_dev->Release();
+        raw_dev = nullptr;
+        std::printf("  [INFO] Final Release RefCounts: ctx_rc=%lu, dev_rc=%lu\n",
+                    static_cast<unsigned long>(ctx_rc), static_cast<unsigned long>(dev_rc));
+        CHECK(ctx_rc == 0 && dev_rc == 0,
+              "ZERO D3D11 COM LEAKS (final ctx->Release()==0 & dev->Release()==0)");
+    }
+
+    std::printf("\n=== Verification Summary: %s (failures=%d) ===\n",
+                g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

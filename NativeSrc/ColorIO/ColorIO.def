@@ -1,0 +1,9 @@
+EXPORTS
+    RequiredVersion
+    GetCommonPluginTable
+    InitializeLogger
+    InitializeConfig
+    InitializeCache
+    InitializePlugin
+    UninitializePlugin
+    RegisterPlugin

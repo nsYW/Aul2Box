@@ -1,0 +1,139 @@
+@手ぶれ
+--label:ExEdit_Plus
+--track0:振幅,0,100,10
+--track1:角度,0,180,0.1,0.01
+--track2:間隔,0,100,50
+local ok_mlib, mlib = pcall(require, "aul2box")
+local math_floor = math.floor
+local cam = obj.getoption("camera_param")
+local amp = obj.track0
+local ang = obj.track1
+local interval = obj.track2
+local seed_base = (obj.id or obj.layer or 1) * 131 + 17
+
+local function hash_signed(ch, k)
+	if ok_mlib and mlib.rand01 then
+		return mlib.rand01(seed_base + ch * 1009, k, 73) * 2.0 - 1.0
+	end
+	return obj.rand(-10000, 10000, ch, k) * 0.0001
+end
+
+local function cr1d(t, p0, p1, p2, p3)
+	local m1 = (p2 - p0) * 0.5
+	local m2 = (p3 - p1) * 0.5
+	local d = p2 - p1
+	local a = m1 + m2 - 2 * d
+	local b = 3 * d - 2 * m1 - m2
+	return ((a * t + b) * t + m1) * t + p1
+end
+
+if interval == 0 then
+	local fr = obj.frame
+	cam.tx = cam.tx + hash_signed(0, fr) * amp
+	cam.ty = cam.ty + hash_signed(1, fr) * amp
+	cam.tz = cam.tz + hash_signed(2, fr) * amp
+	cam.rz = cam.rz + hash_signed(3, fr) * ang
+else
+	local t = obj.time * 100 / interval
+	local p = math_floor(t)
+	t = t - p
+	local x0, x1, x2, x3 = hash_signed(0, p) * amp, hash_signed(0, p + 1) * amp, hash_signed(0, p + 2) * amp, hash_signed(0, p + 3) * amp
+	local y0, y1, y2, y3 = hash_signed(1, p) * amp, hash_signed(1, p + 1) * amp, hash_signed(1, p + 2) * amp, hash_signed(1, p + 3) * amp
+	local z0, z1, z2, z3 = hash_signed(2, p) * amp, hash_signed(2, p + 1) * amp, hash_signed(2, p + 2) * amp, hash_signed(2, p + 3) * amp
+	local r0, r1, r2, r3 = hash_signed(3, p) * ang, hash_signed(3, p + 1) * ang, hash_signed(3, p + 2) * ang, hash_signed(3, p + 3) * ang
+	local x, y, z
+	if ok_mlib and mlib.centripetal_catmull_rom then
+		x, y, z = mlib.centripetal_catmull_rom(t, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, 0.5)
+	else
+		x, y, z = cr1d(t, x0, x1, x2, x3), cr1d(t, y0, y1, y2, y3), cr1d(t, z0, z1, z2, z3)
+	end
+	cam.tx = cam.tx + x
+	cam.ty = cam.ty + y
+	cam.tz = cam.tz + z
+	cam.rz = cam.rz + cr1d(t, r0, r1, r2, r3)
+end
+obj.setoption("camera_param", cam)
+
+@目標中心回転
+--label:ExEdit_Plus
+--track0:水平回転,-3600,3600,0,0.01
+--track1:垂直回転,-3600,3600,0,0.01
+local ok_mlib, mlib = pcall(require, "aul2box")
+local math_sqrt = math.sqrt
+local math_sin = math.sin
+local math_cos = math.cos
+local DEG2RAD = math.pi / 180.0
+
+local function rot_axis(vx, vy, vz, ax, ay, az, rad)
+	if ok_mlib and mlib.rodrigues_rotate then
+		return mlib.rodrigues_rotate(vx, vy, vz, ax, ay, az, rad)
+	end
+	local l2 = ax * ax + ay * ay + az * az
+	if l2 <= 1e-30 then return vx, vy, vz end
+	local inv = 1.0 / math_sqrt(l2)
+	ax, ay, az = ax * inv, ay * inv, az * inv
+	local c = math_cos(rad)
+	local s = math_sin(rad)
+	local omc_dot = (1.0 - c) * (ax * vx + ay * vy + az * vz)
+	return
+		vx * c + (ay * vz - az * vy) * s + ax * omc_dot,
+		vy * c + (az * vx - ax * vz) * s + ay * omc_dot,
+		vz * c + (ax * vy - ay * vx) * s + az * omc_dot
+end
+
+local cam = obj.getoption("camera_param")
+local x = cam.x - cam.tx
+local y = cam.y - cam.ty
+local z = cam.z - cam.tz
+
+local ux, uy, uz = cam.ux, cam.uy, cam.uz
+local ul2 = ux * ux + uy * uy + uz * uz
+if ul2 <= 1e-30 then return end
+local inv_ul = 1.0 / math_sqrt(ul2)
+ux, uy, uz = ux * inv_ul, uy * inv_ul, uz * inv_ul
+
+local x2, y2, z2 = rot_axis(x, y, z, ux, uy, uz, obj.track0 * DEG2RAD)
+
+local l2 = x2 * x2 + y2 * y2 + z2 * z2
+if l2 <= 1e-30 then return end
+local inv_l = 1.0 / math_sqrt(l2)
+local fx, fy, fz = x2 * inv_l, y2 * inv_l, z2 * inv_l
+local rx = fy * uz - fz * uy
+local ry = fz * ux - fx * uz
+local rz = fx * uy - fy * ux
+local rl2 = rx * rx + ry * ry + rz * rz
+if rl2 <= 1e-30 then return end
+
+local vrad = obj.track1 * DEG2RAD
+local nx, ny, nz = rot_axis(x2, y2, z2, rx, ry, rz, vrad)
+cam.x = cam.tx + nx
+cam.y = cam.ty + ny
+cam.z = cam.tz + nz
+cam.ux, cam.uy, cam.uz = rot_axis(ux, uy, uz, rx, ry, rz, vrad)
+obj.setoption("camera_param", cam)
+
+@目標サイズ固定視野角
+--label:ExEdit_Plus
+--track0:増減値,-120,120,0,0.01
+local math_sqrt = math.sqrt
+local math_atan = math.atan
+local math_tan = math.tan
+local cam = obj.getoption("camera_param")
+local x = cam.tx - cam.x
+local y = cam.ty - cam.y
+local z = cam.tz - cam.z
+local d = cam.d
+local l = math_sqrt(x * x + y * y + z * z)
+if l <= 1e-12 or d <= 1e-12 then return end
+local inv_l = 1.0 / l
+x, y, z = x * inv_l, y * inv_l, z * inv_l
+local r = l / d
+local p = math_atan(obj.screen_h / (d * 2.0)) * (360.0 / math.pi) + obj.track0
+if p < 1.0 then p = 1.0 elseif p > 120.0 then p = 120.0 end
+d = obj.screen_h / (math_tan(p * (math.pi / 360.0)) * 2.0)
+l = r * d
+cam.x = cam.tx - l * x
+cam.y = cam.ty - l * y
+cam.z = cam.tz - l * z
+cam.d = d
+obj.setoption("camera_param", cam)
