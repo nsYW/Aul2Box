@@ -3,18 +3,19 @@
 #include "gpu_comp_engine.hpp"
 
 // Native AviUtl2 .auf2 Filters hosted inside CompKit.aux2:
-//  Part A (M5 Temporal Multi-Frame GPU Optical Flow Suite):
-//   1. CompKit RSMB Motion Blur             (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
-//   2. CompKit Flow Retime & Datamosh       (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
-//   3. CompKit Temporal Denoise & Deflicker (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
-//   4. CompKit Planar Stabilizer            (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
-//  Part B (M6 Pro Compositing Suite):
-//   5. CompKit IBK Pro Chroma Keyer         (FLAG_VIDEO | FLAG_FILTER)
-//   6. CompKit Bezier Roto Mask             (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA + ANCHOR_HANDLE + FILTER_ITEM_DATA)
-//   7. CompKit Optical Flares               (FLAG_VIDEO | FLAG_FILTER + ANCHOR_HANDLE)
-//   8. CompKit Z-Defocus                    (FLAG_VIDEO | FLAG_FILTER + Dynamic Mesh3D/SmartFX Depth Interop)
+//  Part A (Temporal Multi-Frame GPU Optical Flow Suite):
+//   1. CompKit RSMB Motion Blur             (McGuire 2012 TileMax + Multi-Scale NeighborMax)
+//   2. CompKit Flow Retime & Datamosh       (True Bidirectional Optical-Flow Synthesis + Datamosh)
+//   3. CompKit Temporal Denoise & Deflicker (SVGF + Zero-Stall Async Deflicker)
+//   4. CompKit Planar Stabilizer            (Zero-Stall Async 6-DOF Affine/Homography + One-Euro)
+//  Part B (Pro Compositing Suite):
+//   5. CompKit IBK Pro Chroma Keyer         (Auto Clean-Plate + Edge-Extend + True Separable Gaussian BG Light-Wrap)
+//   6. CompKit Bezier Roto Mask             (8 Multi-Spline Boolean Ops + Per-Edge Feather + Planar Track Link)
+//   7. CompKit 4-Point Planar Tracker       (GPU Pyramid LK + 8-DOF Homography IRLS + ANCHOR_HANDLE 4-Corner Pin)
+//   8. CompKit Optical Flares               (Physically-Based HDR Optical Flares + ANCHOR_HANDLE)
+//   9. CompKit Z-Defocus                    (Multi-Layer Depth-Peel Bokeh + Tile CoC Dilation + Cat's-Eye Vignetting)
 //  Part C (Zero-Copy Script Bridge):
-//   9. CompKit::Dispatch                    (FLAG_VIDEO | FLAG_FILTER | FLAG_HIDEMENU gated >= 2011000)
+//  10. CompKit::Dispatch                    (FLAG_HIDEMENU gated >= 2011000)
 
 namespace scomp {
 
@@ -71,6 +72,9 @@ double derive_fps(FILTER_PROC_VIDEO* video) noexcept {
     return 60.0;
 }
 
+// ============================================================================
+// 1. CompKit RSMB Motion Blur (McGuire 2012 TileMax + NeighborMax)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_rsmb_viz_opts[] = {
     { L"Final Motion Blur",       0 },
     { L"Motion Vectors (HSV)",    1 },
@@ -111,10 +115,13 @@ bool proc_video_rsmb(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 2. CompKit Flow Retime & Datamosh (True Bidirectional Optical-Flow Synthesis)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_retime_mode_opts[] = {
-    { L"Optical Flow Retime",        0 },
-    { L"Datamosh Velocity Advect",   1 },
-    { nullptr,                       0 }
+    { L"Optical Flow Retime (Bidir)", 0 },
+    { L"Datamosh Velocity Advect",    1 },
+    { nullptr,                        0 }
 };
 
 FILTER_ITEM_SELECT g_rt_mode    = { L"Mode",              0,    g_retime_mode_opts };
@@ -152,6 +159,9 @@ bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 3. CompKit Temporal Denoise & Deflicker (SVGF)
+// ============================================================================
 FILTER_ITEM_TRACK g_svgf_temp   = { L"Temporal Strength", 0.85, 0.0,  1.0,  0.01 };
 FILTER_ITEM_TRACK g_svgf_clamp  = { L"Ghost Clamp Sigma", 1.75, 0.5,  4.0,  0.05 };
 FILTER_ITEM_TRACK g_svgf_spat   = { L"Spatial A-Trous",   0.75, 0.0,  1.0,  0.01 };
@@ -189,6 +199,9 @@ bool proc_video_svgf(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 4. CompKit Planar Stabilizer (Zero-Stall Async 6-DOF Affine/Homography)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_stab_border_opts[] = {
     { L"Clamp Edge",        0 },
     { L"Mirror Reflect",    1 },
@@ -196,19 +209,20 @@ FILTER_ITEM_SELECT::ITEM g_stab_border_opts[] = {
     { nullptr,              0 }
 };
 
-FILTER_ITEM_TRACK  g_stab_str    = { L"Smooth Strength", 0.85, 0.0,  1.0,  0.01  };
-FILTER_ITEM_TRACK  g_stab_cutoff = { L"Min Cutoff (Hz)", 0.45, 0.05, 8.0,  0.02  };
-FILTER_ITEM_TRACK  g_stab_beta   = { L"Pan Speed Beta",  0.05, 0.0,  2.0,  0.005 };
-FILTER_ITEM_CHECK  g_stab_rot    = { L"Stabilize Rotation", true                 };
-FILTER_ITEM_CHECK  g_stab_scale  = { L"Stabilize Scale",    false                };
-FILTER_ITEM_CHECK  g_stab_zoom   = { L"Auto Edge Zoom",     true                 };
-FILTER_ITEM_TRACK  g_stab_maxz   = { L"Max Auto Zoom",   1.25, 1.0,  2.0,  0.01  };
-FILTER_ITEM_SELECT g_stab_border = { L"Border Mode",     0,    g_stab_border_opts };
-FILTER_ITEM_CHECK  g_stab_reset  = { L"Reset Trajectory", false                   };
+FILTER_ITEM_TRACK  g_stab_str    = { L"Smooth Strength",       0.85, 0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_stab_cutoff = { L"Min Cutoff (Hz)",       0.45, 0.05, 8.0,  0.02  };
+FILTER_ITEM_TRACK  g_stab_beta   = { L"Pan Speed Beta",        0.05, 0.0,  2.0,  0.005 };
+FILTER_ITEM_CHECK  g_stab_rot    = { L"Stabilize Rotation",    true                    };
+FILTER_ITEM_CHECK  g_stab_scale  = { L"Stabilize Scale",       false                   };
+FILTER_ITEM_CHECK  g_stab_shear  = { L"Stabilize Shear (6DOF)",true                    };
+FILTER_ITEM_CHECK  g_stab_zoom   = { L"Auto Edge Zoom",        true                    };
+FILTER_ITEM_TRACK  g_stab_maxz   = { L"Max Auto Zoom",         1.25, 1.0,  2.0,  0.01  };
+FILTER_ITEM_SELECT g_stab_border = { L"Border Mode",           0,    g_stab_border_opts};
+FILTER_ITEM_CHECK  g_stab_reset  = { L"Reset Trajectory",      false                   };
 
 void* g_stab_items[] = {
     &g_stab_str, &g_stab_cutoff, &g_stab_beta, &g_stab_rot,
-    &g_stab_scale, &g_stab_zoom, &g_stab_maxz, &g_stab_border, &g_stab_reset, nullptr
+    &g_stab_scale, &g_stab_shear, &g_stab_zoom, &g_stab_maxz, &g_stab_border, &g_stab_reset, nullptr
 };
 
 bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
@@ -224,6 +238,7 @@ bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     cmd.stab.beta          = safe_finite_f(g_stab_beta.value, 0.05f);
     cmd.stab.stab_rotation = g_stab_rot.value;
     cmd.stab.stab_scale    = g_stab_scale.value;
+    cmd.stab.stab_shear    = g_stab_shear.value;
     cmd.stab.auto_zoom     = g_stab_zoom.value;
     cmd.stab.max_zoom      = safe_finite_f(g_stab_maxz.value, 1.25f);
     cmd.stab.border_mode   = clamp_i(g_stab_border.value, 0, 2);
@@ -235,6 +250,9 @@ bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 5. CompKit IBK Pro Chroma Keyer (Clean-Plate + Edge-Extend + Gaussian Light-Wrap)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_ibk_screen_opts[] = {
     { L"Green Screen",  0 },
     { L"Blue Screen",   1 },
@@ -247,27 +265,31 @@ FILTER_ITEM_SELECT::ITEM g_ibk_view_opts[] = {
     { L"Alpha Matte",      1 },
     { L"Status Map",       2 },
     { L"Despilled RGB",    3 },
+    { L"Auto Clean Plate", 4 },
     { nullptr,             0 }
 };
 
-FILTER_ITEM_SELECT g_ibk_screen  = { L"Screen Type",    0,      g_ibk_screen_opts };
-FILTER_ITEM_COLOR  g_ibk_color   = { L"Custom Screen",  0x0CE60C                  };
-FILTER_ITEM_TRACK  g_ibk_bal     = { L"Screen Balance", 0.50,   0.0,  1.0,  0.01  };
-FILTER_ITEM_TRACK  g_ibk_gain    = { L"Screen Gain",    1.25,   0.25, 4.0,  0.01  };
-FILTER_ITEM_TRACK  g_ibk_cblk    = { L"Clip Black",     0.10,   0.0,  0.95, 0.005 };
-FILTER_ITEM_TRACK  g_ibk_cwht    = { L"Clip White",     0.88,   0.05, 1.0,  0.005 };
-FILTER_ITEM_TRACK  g_ibk_soft    = { L"Edge Softness",  1.00,   0.0,  8.0,  0.05  };
-FILTER_ITEM_TRACK  g_ibk_despill = { L"Despill (Oklab)",0.90,   0.0,  1.0,  0.01  };
-FILTER_ITEM_TRACK  g_ibk_choke   = { L"Edge Choke",     0.00,  -6.0,  6.0,  0.05  };
-FILTER_ITEM_TRACK  g_ibk_wrap    = { L"Light-Wrap",     0.25,   0.0,  2.0,  0.01  };
-FILTER_ITEM_TRACK  g_ibk_wrad    = { L"Wrap Radius",    6.0,    1.0,  16.0, 0.5   };
-FILTER_ITEM_COLOR  g_ibk_wcol    = { L"Wrap Color",     0xE6F2FF                  };
-FILTER_ITEM_SELECT g_ibk_view    = { L"Output View",    0,      g_ibk_view_opts   };
+FILTER_ITEM_SELECT g_ibk_screen  = { L"Screen Type",      0,      g_ibk_screen_opts };
+FILTER_ITEM_COLOR  g_ibk_color   = { L"Custom Screen",    0x0CE60C                  };
+FILTER_ITEM_TRACK  g_ibk_bal     = { L"Screen Balance",   0.50,   0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_gain    = { L"Screen Gain",      1.25,   0.25, 4.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_cplate  = { L"Clean Plate Auto", 0.85,   0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_cblk    = { L"Clip Black",       0.10,   0.0,  0.95, 0.005 };
+FILTER_ITEM_TRACK  g_ibk_cwht    = { L"Clip White",       0.88,   0.05, 1.0,  0.005 };
+FILTER_ITEM_TRACK  g_ibk_soft    = { L"Edge Softness",    1.00,   0.0,  8.0,  0.05  };
+FILTER_ITEM_TRACK  g_ibk_despill = { L"Despill (Oklab)",  0.90,   0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_eext    = { L"Edge Extend",      0.55,   0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_choke   = { L"Edge Choke",       0.00,  -6.0,  6.0,  0.05  };
+FILTER_ITEM_TRACK  g_ibk_wrap    = { L"Light-Wrap",       0.25,   0.0,  2.0,  0.01  };
+FILTER_ITEM_TRACK  g_ibk_wrad    = { L"Wrap Radius",      6.0,    1.0,  32.0, 0.5   };
+FILTER_ITEM_COLOR  g_ibk_wcol    = { L"Wrap Color",       0xE6F2FF                  };
+FILTER_ITEM_CHECK  g_ibk_capbg   = { L"Capture BG Plate", false                     };
+FILTER_ITEM_SELECT g_ibk_view    = { L"Output View",      0,      g_ibk_view_opts   };
 
 void* g_ibk_items[] = {
-    &g_ibk_screen, &g_ibk_color, &g_ibk_bal, &g_ibk_gain,
-    &g_ibk_cblk, &g_ibk_cwht, &g_ibk_soft, &g_ibk_despill,
-    &g_ibk_choke, &g_ibk_wrap, &g_ibk_wrad, &g_ibk_wcol, &g_ibk_view, nullptr
+    &g_ibk_screen, &g_ibk_color, &g_ibk_bal, &g_ibk_gain, &g_ibk_cplate,
+    &g_ibk_cblk, &g_ibk_cwht, &g_ibk_soft, &g_ibk_despill, &g_ibk_eext,
+    &g_ibk_choke, &g_ibk_wrap, &g_ibk_wrad, &g_ibk_wcol, &g_ibk_capbg, &g_ibk_view, nullptr
 };
 
 bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
@@ -284,17 +306,20 @@ bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
     cmd.ibk.screen_b       = static_cast<float>(g_ibk_color.value.b) / 255.0f;
     cmd.ibk.screen_balance = safe_finite_f(g_ibk_bal.value, 0.50f);
     cmd.ibk.screen_gain    = safe_finite_f(g_ibk_gain.value, 1.25f);
+    cmd.ibk.clean_plate    = safe_finite_f(g_ibk_cplate.value, 0.85f);
     cmd.ibk.clip_black     = safe_finite_f(g_ibk_cblk.value, 0.10f);
     cmd.ibk.clip_white     = safe_finite_f(g_ibk_cwht.value, 0.88f);
     cmd.ibk.edge_softness  = safe_finite_f(g_ibk_soft.value, 1.0f);
     cmd.ibk.despill        = safe_finite_f(g_ibk_despill.value, 0.90f);
+    cmd.ibk.edge_extend    = safe_finite_f(g_ibk_eext.value, 0.55f);
     cmd.ibk.choke          = safe_finite_f(g_ibk_choke.value, 0.0f);
     cmd.ibk.light_wrap     = safe_finite_f(g_ibk_wrap.value, 0.25f);
     cmd.ibk.wrap_radius    = safe_finite_f(g_ibk_wrad.value, 6.0f);
     cmd.ibk.wrap_r         = static_cast<float>(g_ibk_wcol.value.r) / 255.0f;
     cmd.ibk.wrap_g         = static_cast<float>(g_ibk_wcol.value.g) / 255.0f;
     cmd.ibk.wrap_b         = static_cast<float>(g_ibk_wcol.value.b) / 255.0f;
-    cmd.ibk.view_mode      = clamp_i(g_ibk_view.value, 0, 3);
+    cmd.ibk.capture_bg     = g_ibk_capbg.value;
+    cmd.ibk.view_mode      = clamp_i(g_ibk_view.value, 0, 4);
 
     const int frame = video->object ? video->object->frame : 0;
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 5ULL), frame, derive_fps(video), cmd);
@@ -302,6 +327,9 @@ bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 6. CompKit Bezier Roto Mask (Multi-Spline up to 8 Shapes + Boolean Ops + Planar Track Link)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_roto_view_opts[] = {
     { L"Apply Mask",              0 },
     { L"Mask Alpha Only",         1 },
@@ -309,11 +337,22 @@ FILTER_ITEM_SELECT::ITEM g_roto_view_opts[] = {
     { nullptr,                    0 }
 };
 
+FILTER_ITEM_SELECT::ITEM g_roto_op_opts[] = {
+    { L"Add (Union)",     0 },
+    { L"Subtract (Hole)", 1 },
+    { L"Intersect",       2 },
+    { nullptr,            0 }
+};
+
+FILTER_ITEM_TRACK  g_roto_shape_i = { L"Active Shape",    1.0,   1.0,   8.0,   1.0  };
+FILTER_ITEM_CHECK  g_roto_sh_on   = { L"Shape Enabled",   true                      };
+FILTER_ITEM_SELECT g_roto_sh_op   = { L"Shape Op",        0,     g_roto_op_opts     };
 FILTER_ITEM_TRACK  g_roto_nodes   = { L"Node Count",      4.0,   4.0,   8.0,   1.0  };
 FILTER_ITEM_TRACK  g_roto_fin     = { L"Feather Inner",   4.0,   0.0,   256.0, 0.5  };
 FILTER_ITEM_TRACK  g_roto_fout    = { L"Feather Outer",   6.0,   0.0,   256.0, 0.5  };
 FILTER_ITEM_TRACK  g_roto_expand  = { L"Expansion (px)",  0.0,  -256.0, 256.0, 0.5  };
 FILTER_ITEM_CHECK  g_roto_invert  = { L"Invert Mask",     false                     };
+FILTER_ITEM_CHECK  g_roto_linkpt  = { L"Link Planar Track", false                   };
 FILTER_ITEM_CHECK  g_roto_tang    = { L"Show Tangents",   true                      };
 FILTER_ITEM_SELECT g_roto_view    = { L"Output View",     0,     g_roto_view_opts   };
 FILTER_ITEM_DATA<BezierRotoData> g_roto_data = { L"CompKitBezierRoto" };
@@ -330,8 +369,9 @@ void on_roto_reset_btn(EDIT_SECTION* , OBJECT_HANDLE , LPCWSTR , LPCWSTR ) {
 FILTER_ITEM_BUTTON g_roto_reset_btn = { L"Reset Bezier Polygon", &on_roto_reset_btn };
 
 void* g_roto_items[] = {
+    &g_roto_shape_i, &g_roto_sh_on, &g_roto_sh_op,
     &g_roto_nodes, &g_roto_fin, &g_roto_fout, &g_roto_expand,
-    &g_roto_invert, &g_roto_tang, &g_roto_view, &g_roto_reset_btn,
+    &g_roto_invert, &g_roto_linkpt, &g_roto_tang, &g_roto_view, &g_roto_reset_btn,
     &g_roto_data, nullptr
 };
 
@@ -342,24 +382,26 @@ void on_roto_anchor_drag(ANCHOR_SECTION* anchor) {
         if (!d.initialized) {
             init_default_bezier_polygon(d, clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_nodes.value, 4.0))), 4, 8));
         }
+        const int sidx = clamp_i(d.active_shape, 0, BezierRotoData::kMaxShapes - 1);
+        RotoShape& sh  = d.shapes[sidx];
         const float fw = static_cast<float>((std::max)(d.last_w, 1));
         const float fh = static_cast<float>((std::max)(d.last_h, 1));
-        const int   n  = clamp_i(d.node_count, 4, 8);
+        const int   n  = clamp_i(sh.node_count, 3, 8);
 
         const float nx = clamp_f(anchor->x / fw, -1.5f, 1.5f);
         const float ny = clamp_f(anchor->y / fh, -1.5f, 1.5f);
 
         if (anchor->index >= 0 && anchor->index < n) {
-            d.nodes[anchor->index].x = nx;
-            d.nodes[anchor->index].y = ny;
+            sh.nodes[anchor->index].x = nx;
+            sh.nodes[anchor->index].y = ny;
         } else if (anchor->index >= 100 && anchor->index < 100 + n) {
             int i = anchor->index - 100;
-            d.nodes[i].in_dx = clamp_f(nx - d.nodes[i].x, -1.0f, 1.0f);
-            d.nodes[i].in_dy = clamp_f(ny - d.nodes[i].y, -1.0f, 1.0f);
+            sh.nodes[i].in_dx = clamp_f(nx - sh.nodes[i].x, -1.0f, 1.0f);
+            sh.nodes[i].in_dy = clamp_f(ny - sh.nodes[i].y, -1.0f, 1.0f);
         } else if (anchor->index >= 200 && anchor->index < 200 + n) {
             int i = anchor->index - 200;
-            d.nodes[i].out_dx = clamp_f(nx - d.nodes[i].x, -1.0f, 1.0f);
-            d.nodes[i].out_dy = clamp_f(ny - d.nodes[i].y, -1.0f, 1.0f);
+            sh.nodes[i].out_dx = clamp_f(nx - sh.nodes[i].x, -1.0f, 1.0f);
+            sh.nodes[i].out_dy = clamp_f(ny - sh.nodes[i].y, -1.0f, 1.0f);
         }
     } catch (...) {
     }
@@ -371,59 +413,70 @@ void publish_bezier_roto_anchors(FILTER_PROC_VIDEO* video, const BezierRotoData&
         return;
     }
 
-    const float fw = static_cast<float>((std::max)(w, 1));
-    const float fh = static_cast<float>((std::max)(h, 1));
-    const int   n  = clamp_i(d.node_count, 4, 8);
+    const float fw   = static_cast<float>((std::max)(w, 1));
+    const float fh   = static_cast<float>((std::max)(h, 1));
+    const int   sidx = clamp_i(d.active_shape, 0, BezierRotoData::kMaxShapes - 1);
 
-    const PIXEL_RGBA col_curve = PIXEL_RGBA::FROM_CODE(0x30F0FF);
-    const PIXEL_RGBA col_tang  = PIXEL_RGBA::FROM_CODE(0xFFB84D);
+    const PIXEL_RGBA col_active   = PIXEL_RGBA::FROM_CODE(0x30F0FF);
+    const PIXEL_RGBA col_inactive = PIXEL_RGBA::FROM_CODE(0x6688AA);
+    const PIXEL_RGBA col_tang     = PIXEL_RGBA::FROM_CODE(0xFFB84D);
 
     if (video->anchor->set_anchor_line_color) {
         constexpr int kSteps = 8;
-        for (int i = 0; i < n; ++i) {
-            const BezierNode& a = d.nodes[i];
-            const BezierNode& b = d.nodes[(i + 1) % n];
+        for (int s = 0; s < BezierRotoData::kMaxShapes; ++s) {
+            const RotoShape& sh = d.shapes[s];
+            if (!sh.enabled || sh.node_count < 3) continue;
+            const int n = clamp_i(sh.node_count, 3, 8);
+            const PIXEL_RGBA line_col = (s == sidx) ? col_active : col_inactive;
+            for (int i = 0; i < n; ++i) {
+                const BezierNode& a = sh.nodes[i];
+                const BezierNode& b = sh.nodes[(i + 1) % n];
 
-            const float p0x = a.x * fw,               p0y = a.y * fh;
-            const float p1x = (a.x + a.out_dx) * fw,  p1y = (a.y + a.out_dy) * fh;
-            const float p2x = (b.x + b.in_dx)  * fw,  p2y = (b.y + b.in_dy)  * fh;
-            const float p3x = b.x * fw,               p3y = b.y * fh;
+                const float p0x = a.x * fw,               p0y = a.y * fh;
+                const float p1x = (a.x + a.out_dx) * fw,  p1y = (a.y + a.out_dy) * fh;
+                const float p2x = (b.x + b.in_dx)  * fw,  p2y = (b.y + b.in_dy)  * fh;
+                const float p3x = b.x * fw,               p3y = b.y * fh;
 
-            float prev_x = p0x;
-            float prev_y = p0y;
-            for (int k = 1; k <= kSteps; ++k) {
-                const float t  = static_cast<float>(k) / static_cast<float>(kSteps);
-                const float u  = 1.0f - t;
-                const float u2 = u * u;
-                const float t2 = t * t;
-                const float cx = u2 * u * p0x + 3.0f * u2 * t * p1x + 3.0f * u * t2 * p2x + t2 * t * p3x;
-                const float cy = u2 * u * p0y + 3.0f * u2 * t * p1y + 3.0f * u * t2 * p2y + t2 * t * p3y;
-                video->anchor->set_anchor_line_color(prev_x, prev_y, 0.0f, cx, cy, 0.0f, 0, col_curve);
-                prev_x = cx;
-                prev_y = cy;
+                float prev_x = p0x;
+                float prev_y = p0y;
+                for (int k = 1; k <= kSteps; ++k) {
+                    const float t  = static_cast<float>(k) / static_cast<float>(kSteps);
+                    const float u  = 1.0f - t;
+                    const float u2 = u * u;
+                    const float t2 = t * t;
+                    const float cx = u2 * u * p0x + 3.0f * u2 * t * p1x + 3.0f * u * t2 * p2x + t2 * t * p3x;
+                    const float cy = u2 * u * p0y + 3.0f * u2 * t * p1y + 3.0f * u * t2 * p2y + t2 * t * p3y;
+                    video->anchor->set_anchor_line_color(prev_x, prev_y, 0.0f, cx, cy, 0.0f, 0, line_col);
+                    prev_x = cx;
+                    prev_y = cy;
+                }
             }
         }
     }
 
-    for (int i = 0; i < n; ++i) {
-        const BezierNode& a = d.nodes[i];
-        const float px = a.x * fw;
-        const float py = a.y * fh;
+    const RotoShape& ash = d.shapes[sidx];
+    if (ash.enabled && ash.node_count >= 3) {
+        const int n = clamp_i(ash.node_count, 3, 8);
+        for (int i = 0; i < n; ++i) {
+            const BezierNode& a = ash.nodes[i];
+            const float px = a.x * fw;
+            const float py = a.y * fh;
 
-        video->anchor->set_anchor_move_point(i, px, py, 0.0f, 0, &on_roto_anchor_drag);
+            video->anchor->set_anchor_move_point(i, px, py, 0.0f, 0, &on_roto_anchor_drag);
 
-        if (g_roto_tang.value) {
-            const float ix = (a.x + a.in_dx)  * fw;
-            const float iy = (a.y + a.in_dy)  * fh;
-            const float ox = (a.x + a.out_dx) * fw;
-            const float oy = (a.y + a.out_dy) * fh;
+            if (g_roto_tang.value) {
+                const float ix = (a.x + a.in_dx)  * fw;
+                const float iy = (a.y + a.in_dy)  * fh;
+                const float ox = (a.x + a.out_dx) * fw;
+                const float oy = (a.y + a.out_dy) * fh;
 
-            if (video->anchor->set_anchor_line_color) {
-                video->anchor->set_anchor_line_color(px, py, 0.0f, ix, iy, 0.0f, 0, col_tang);
-                video->anchor->set_anchor_line_color(px, py, 0.0f, ox, oy, 0.0f, 0, col_tang);
+                if (video->anchor->set_anchor_line_color) {
+                    video->anchor->set_anchor_line_color(px, py, 0.0f, ix, iy, 0.0f, 0, col_tang);
+                    video->anchor->set_anchor_line_color(px, py, 0.0f, ox, oy, 0.0f, 0, col_tang);
+                }
+                video->anchor->set_anchor_move_point(100 + i, ix, iy, 0.0f, ANCHOR_HANDLE::FLAG_SMALL_POINT, &on_roto_anchor_drag);
+                video->anchor->set_anchor_move_point(200 + i, ox, oy, 0.0f, ANCHOR_HANDLE::FLAG_SMALL_POINT, &on_roto_anchor_drag);
             }
-            video->anchor->set_anchor_move_point(100 + i, ix, iy, 0.0f, ANCHOR_HANDLE::FLAG_SMALL_POINT, &on_roto_anchor_drag);
-            video->anchor->set_anchor_move_point(200 + i, ox, oy, 0.0f, ANCHOR_HANDLE::FLAG_SMALL_POINT, &on_roto_anchor_drag);
         }
     }
 }
@@ -439,21 +492,33 @@ bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
 
     BezierRotoData* d = g_roto_data.value ? g_roto_data.value : &g_roto_data.default_value;
     const int req_n = clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_nodes.value, 4.0))), 4, 8);
-    if (!d->initialized || d->node_count != req_n) {
+    if (!d->initialized) {
         init_default_bezier_polygon(*d, req_n);
     }
-    d->last_w = static_cast<int>(td.Width);
-    d->last_h = static_cast<int>(td.Height);
+
+    const int sidx = clamp_i(static_cast<int>(std::llround(safe_finite(g_roto_shape_i.value, 1.0))) - 1, 0, BezierRotoData::kMaxShapes - 1);
+    d->active_shape = sidx;
+    RotoShape& ash  = d->shapes[sidx];
+    if (g_roto_sh_on.value && ash.node_count < 3) {
+        init_default_roto_shape(ash, req_n, (sidx > 0) ? 0.08f * static_cast<float>(sidx) : 0.0f, 0.0f, 0.22f, g_roto_sh_op.value);
+    } else if (ash.node_count != req_n && sidx == 0 && !ash.enabled) {
+        init_default_roto_shape(ash, req_n);
+    }
+    ash.enabled = g_roto_sh_on.value ? 1 : 0;
+    ash.bool_op = clamp_i(g_roto_sh_op.value, 0, 2);
+    d->last_w   = static_cast<int>(td.Width);
+    d->last_h   = static_cast<int>(td.Height);
 
     CompGpuCommand cmd{};
-    cmd.op                 = CompOp::BezierRoto;
-    cmd.roto.seg_count     = req_n;
-    cmd.roto.feather_inner = safe_finite_f(g_roto_fin.value, 4.0f);
-    cmd.roto.feather_outer = safe_finite_f(g_roto_fout.value, 6.0f);
-    cmd.roto.expansion     = safe_finite_f(g_roto_expand.value, 0.0f);
-    cmd.roto.invert        = g_roto_invert.value;
-    cmd.roto.view_mode     = clamp_i(g_roto_view.value, 0, 2);
-    cmd.roto.shape         = *d;
+    cmd.op                     = CompOp::BezierRoto;
+    cmd.roto.seg_count         = req_n;
+    cmd.roto.feather_inner     = safe_finite_f(g_roto_fin.value, 4.0f);
+    cmd.roto.feather_outer     = safe_finite_f(g_roto_fout.value, 6.0f);
+    cmd.roto.expansion         = safe_finite_f(g_roto_expand.value, 0.0f);
+    cmd.roto.invert            = g_roto_invert.value;
+    cmd.roto.link_planar_track = g_roto_linkpt.value;
+    cmd.roto.view_mode         = clamp_i(g_roto_view.value, 0, 2);
+    cmd.roto.shape             = *d;
 
     const int frame = video->object ? video->object->frame : 0;
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 6ULL), frame, derive_fps(video), cmd);
@@ -463,6 +528,95 @@ bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 7. CompKit 4-Point Planar Tracker (GPU Pyramid LK + 8-DOF Homography IRLS)
+// ============================================================================
+FILTER_ITEM_SELECT::ITEM g_pt_mode_opts[] = {
+    { L"CornerPin Perspective Warp", 0 },
+    { L"Stabilize Tracked Plane",    1 },
+    { L"Tracked Quad Overlay",       2 },
+    { nullptr,                       0 }
+};
+
+FILTER_ITEM_SELECT g_pt_mode   = { L"Output Mode",    2,     g_pt_mode_opts     };
+FILTER_ITEM_SELECT g_pt_border = { L"Border Mode",    0,     g_stab_border_opts };
+FILTER_ITEM_CHECK  g_pt_reset  = { L"Reset Tracking", false                     };
+FILTER_ITEM_DATA<PlanarTrackData> g_pt_data = { L"CompKitPlanarQuad" };
+
+void on_planar_reset_btn(EDIT_SECTION* , OBJECT_HANDLE , LPCWSTR , LPCWSTR ) {
+    try {
+        if (g_pt_data.value) init_default_planar_quad(*g_pt_data.value);
+    } catch (...) {
+    }
+}
+FILTER_ITEM_BUTTON g_pt_reset_btn = { L"Reset 4-Point Quad", &on_planar_reset_btn };
+
+void* g_pt_items[] = {
+    &g_pt_mode, &g_pt_border, &g_pt_reset, &g_pt_reset_btn, &g_pt_data, nullptr
+};
+
+void on_planar_anchor_drag(ANCHOR_SECTION* anchor) {
+    try {
+        if (!anchor || !g_pt_data.value) return;
+        PlanarTrackData& q = *g_pt_data.value;
+        if (!q.initialized) init_default_planar_quad(q);
+        if (anchor->index >= 0 && anchor->index < 4) {
+            const float fw = static_cast<float>((std::max)(q.last_w, 1));
+            const float fh = static_cast<float>((std::max)(q.last_h, 1));
+            q.corners[anchor->index][0] = clamp_f(anchor->x / fw, -1.5f, 1.5f);
+            q.corners[anchor->index][1] = clamp_f(anchor->y / fh, -1.5f, 1.5f);
+        }
+    } catch (...) {
+    }
+}
+
+bool proc_video_planar_track(FILTER_PROC_VIDEO* video) {
+    SCOMP_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    D3D11_TEXTURE2D_DESC td{};
+    tex->GetDesc(&td);
+
+    PlanarTrackData* q = g_pt_data.value ? g_pt_data.value : &g_pt_data.default_value;
+    if (!q->initialized) init_default_planar_quad(*q);
+    q->last_w = static_cast<int>(td.Width);
+    q->last_h = static_cast<int>(td.Height);
+
+    CompGpuCommand cmd{};
+    cmd.op                 = CompOp::PlanarTrack;
+    cmd.planar.output_mode = clamp_i(g_pt_mode.value, 0, 2);
+    cmd.planar.border_mode = clamp_i(g_pt_border.value, 0, 2);
+    cmd.planar.reset_track = g_pt_reset.value;
+    cmd.planar.quad        = *q;
+
+    const int frame = video->object ? video->object->frame : 0;
+    g_gpu_engine->execute_command(tex, derive_instance_key(video, 9ULL), frame, derive_fps(video), cmd);
+
+    const DWORD ver = g_host_version.load(std::memory_order_relaxed);
+    if (ver >= kVerAnchorHandle && video->anchor && video->anchor->set_anchor_move_point) {
+        const float fw = static_cast<float>((std::max)(td.Width, 1u));
+        const float fh = static_cast<float>((std::max)(td.Height, 1u));
+        const PIXEL_RGBA col_q = PIXEL_RGBA::FROM_CODE(0x30F0FF);
+        for (int i = 0; i < 4; ++i) {
+            const float ax = q->corners[i][0] * fw;
+            const float ay = q->corners[i][1] * fh;
+            const float bx = q->corners[(i + 1) & 3][0] * fw;
+            const float by = q->corners[(i + 1) & 3][1] * fh;
+            video->anchor->set_anchor_move_point(i, ax, ay, 0.0f, 0, &on_planar_anchor_drag);
+            if (video->anchor->set_anchor_line_color) {
+                video->anchor->set_anchor_line_color(ax, ay, 0.0f, bx, by, 0.0f, 0, col_q);
+            }
+        }
+    }
+    return true;
+    SCOMP_FILTER_CATCH(true)
+}
+
+// ============================================================================
+// 8. CompKit Optical Flares
+// ============================================================================
 FILTER_ITEM_TRACK g_flare_lx    = { L"Light X (%)",       25.0,  -150.0, 150.0, 0.5  };
 FILTER_ITEM_TRACK g_flare_ly    = { L"Light Y (%)",      -20.0,  -150.0, 150.0, 0.5  };
 FILTER_ITEM_TRACK g_flare_int   = { L"Intensity",         1.25,   0.0,   12.0,  0.02 };
@@ -553,6 +707,9 @@ bool proc_video_optical_flares(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 9. CompKit Z-Defocus (Multi-Layer Depth-Peel Bokeh + Cat's-Eye Optical Vignetting)
+// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_zdef_src_opts[] = {
     { L"Auto (Mesh3D / SmartFX / Radial)", 0 },
     { L"Mesh3D Shared Depth",             1 },
@@ -569,20 +726,23 @@ FILTER_ITEM_SELECT::ITEM g_zdef_viz_opts[] = {
     { nullptr,               0 }
 };
 
-FILTER_ITEM_SELECT g_zdef_src    = { L"Depth Source",    0,     g_zdef_src_opts };
-FILTER_ITEM_CHECK  g_zdef_inv    = { L"Invert Depth",    false                  };
-FILTER_ITEM_TRACK  g_zdef_focal  = { L"Focal Depth",     0.25,  0.0,  1.0,  0.005 };
-FILTER_ITEM_TRACK  g_zdef_apert  = { L"Aperture",        2.00,  0.1,  8.0,  0.02  };
-FILTER_ITEM_TRACK  g_zdef_maxcoc = { L"Max CoC (px)",    18.0,  1.0,  48.0, 0.5   };
-FILTER_ITEM_TRACK  g_zdef_blades = { L"Iris Blades",     6.0,   0.0,  12.0, 1.0   };
-FILTER_ITEM_TRACK  g_zdef_rot    = { L"Iris Rotation",   0.0,  -180.0,180.0,1.0   };
-FILTER_ITEM_TRACK  g_zdef_hboost = { L"Bokeh Boost",     0.85,  0.0,  4.0,  0.05  };
-FILTER_ITEM_TRACK  g_zdef_dscale = { L"3D Depth Pivot",  5.0,   0.5,  50.0, 0.1   };
-FILTER_ITEM_SELECT g_zdef_viz    = { L"Output View",     0,     g_zdef_viz_opts   };
+FILTER_ITEM_SELECT g_zdef_src    = { L"Depth Source",       0,     g_zdef_src_opts };
+FILTER_ITEM_CHECK  g_zdef_inv    = { L"Invert Depth",       false                  };
+FILTER_ITEM_TRACK  g_zdef_focal  = { L"Focal Depth",        0.25,  0.0,  1.0,  0.005 };
+FILTER_ITEM_TRACK  g_zdef_apert  = { L"Aperture",           2.00,  0.1,  8.0,  0.02  };
+FILTER_ITEM_TRACK  g_zdef_maxcoc = { L"Max CoC (px)",       18.0,  1.0,  48.0, 0.5   };
+FILTER_ITEM_TRACK  g_zdef_blades = { L"Iris Blades",        6.0,   0.0,  12.0, 1.0   };
+FILTER_ITEM_TRACK  g_zdef_rot    = { L"Iris Rotation",      0.0,  -180.0,180.0,1.0   };
+FILTER_ITEM_TRACK  g_zdef_hboost = { L"Bokeh Boost",        0.85,  0.0,  4.0,  0.05  };
+FILTER_ITEM_TRACK  g_zdef_cat    = { L"Cat's-Eye Vignette", 0.00,  0.0,  2.5,  0.02  };
+FILTER_ITEM_TRACK  g_zdef_barrel = { L"Lens Barrel Ratio",  1.05,  0.75, 1.60, 0.01  };
+FILTER_ITEM_TRACK  g_zdef_dscale = { L"3D Depth Pivot",     5.0,   0.5,  50.0, 0.1   };
+FILTER_ITEM_SELECT g_zdef_viz    = { L"Output View",        0,     g_zdef_viz_opts   };
 
 void* g_zdef_items[] = {
     &g_zdef_src, &g_zdef_inv, &g_zdef_focal, &g_zdef_apert, &g_zdef_maxcoc,
-    &g_zdef_blades, &g_zdef_rot, &g_zdef_hboost, &g_zdef_dscale, &g_zdef_viz, nullptr
+    &g_zdef_blades, &g_zdef_rot, &g_zdef_hboost, &g_zdef_cat, &g_zdef_barrel,
+    &g_zdef_dscale, &g_zdef_viz, nullptr
 };
 
 bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
@@ -592,17 +752,19 @@ bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
     if (!tex) return true;
 
     CompGpuCommand cmd{};
-    cmd.op                       = CompOp::ZDefocus;
-    cmd.zdefocus.depth_source    = clamp_i(g_zdef_src.value, 0, 4);
-    cmd.zdefocus.invert_depth    = g_zdef_inv.value;
-    cmd.zdefocus.focal_depth     = safe_finite_f(g_zdef_focal.value, 0.25f);
-    cmd.zdefocus.aperture        = safe_finite_f(g_zdef_apert.value, 2.0f);
-    cmd.zdefocus.max_coc         = safe_finite_f(g_zdef_maxcoc.value, 18.0f);
-    cmd.zdefocus.blades          = static_cast<int>(std::llround(safe_finite(g_zdef_blades.value, 6.0)));
-    cmd.zdefocus.blade_rot       = safe_finite_f(g_zdef_rot.value, 0.0f);
-    cmd.zdefocus.highlight_boost = safe_finite_f(g_zdef_hboost.value, 0.85f);
-    cmd.zdefocus.depth_scale     = safe_finite_f(g_zdef_dscale.value, 5.0f);
-    cmd.zdefocus.viz_mode        = clamp_i(g_zdef_viz.value, 0, 2);
+    cmd.op                        = CompOp::ZDefocus;
+    cmd.zdefocus.depth_source     = clamp_i(g_zdef_src.value, 0, 4);
+    cmd.zdefocus.invert_depth     = g_zdef_inv.value;
+    cmd.zdefocus.focal_depth      = safe_finite_f(g_zdef_focal.value, 0.25f);
+    cmd.zdefocus.aperture         = safe_finite_f(g_zdef_apert.value, 2.0f);
+    cmd.zdefocus.max_coc          = safe_finite_f(g_zdef_maxcoc.value, 18.0f);
+    cmd.zdefocus.blades           = static_cast<int>(std::llround(safe_finite(g_zdef_blades.value, 6.0)));
+    cmd.zdefocus.blade_rot        = safe_finite_f(g_zdef_rot.value, 0.0f);
+    cmd.zdefocus.highlight_boost  = safe_finite_f(g_zdef_hboost.value, 0.85f);
+    cmd.zdefocus.catseye_strength = safe_finite_f(g_zdef_cat.value, 0.0f);
+    cmd.zdefocus.barrel_ratio     = safe_finite_f(g_zdef_barrel.value, 1.05f);
+    cmd.zdefocus.depth_scale      = safe_finite_f(g_zdef_dscale.value, 5.0f);
+    cmd.zdefocus.viz_mode         = clamp_i(g_zdef_viz.value, 0, 2);
 
     const int frame = video->object ? video->object->frame : 0;
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 8ULL), frame, derive_fps(video), cmd);
@@ -610,6 +772,9 @@ bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
+// ============================================================================
+// 10. CompKit::Dispatch (Hidden Script Bridge)
+// ============================================================================
 FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.0 };
 FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
 void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
@@ -648,13 +813,13 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-}
+} // namespace
 
 FILTER_PLUGIN_TABLE g_filter_rsmb = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_USERDATA OR'd in RegisterPlugin if host >= 2005600
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit RSMB Motion Blur",
     L"CompKit",
-    L"CompKit GPU Pyramidal Optical-Flow Bidirectional RSMB Motion Blur v1.0.0",
+    L"CompKit McGuire 2012 Multi-Scale TileMax + NeighborMax Optical-Flow RSMB Motion Blur v2.0.0",
     g_rsmb_items,
     &proc_video_rsmb,
     nullptr,
@@ -666,7 +831,7 @@ FILTER_PLUGIN_TABLE g_filter_retime_mosh = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Flow Retime & Datamosh",
     L"CompKit",
-    L"CompKit Optical-Flow Frame Interpolation & Velocity-Advection Datamosh v1.0.0",
+    L"CompKit True Bidirectional Optical-Flow Occlusion-Aware Retime & Velocity Datamosh v2.0.0",
     g_retime_items,
     &proc_video_retime_mosh,
     nullptr,
@@ -678,7 +843,7 @@ FILTER_PLUGIN_TABLE g_filter_svgf = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Temporal Denoise & Deflicker",
     L"CompKit",
-    L"CompKit Motion-Compensated SVGF Temporal Denoise & Exposure Deflicker v1.0.0",
+    L"CompKit Motion-Compensated SVGF Temporal Denoise & Zero-Stall Async Deflicker v2.0.0",
     g_svgf_items,
     &proc_video_svgf,
     nullptr,
@@ -690,7 +855,7 @@ FILTER_PLUGIN_TABLE g_filter_stabilizer = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Planar Stabilizer",
     L"CompKit",
-    L"CompKit GPU Optical-Flow IRLS Similarity + One-Euro Catmull-Rom Stabilizer v1.0.0",
+    L"CompKit Zero-Stall Triple-Buffered Async 6-DOF Affine/Homography + One-Euro Stabilizer v2.0.0",
     g_stab_items,
     &proc_video_stabilizer,
     nullptr,
@@ -702,19 +867,33 @@ FILTER_PLUGIN_TABLE g_filter_ibk = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit IBK Pro Chroma Keyer",
     L"CompKit",
-    L"CompKit IBK Dual-Matte Chroma Keyer w/ Oklab Despill & Background Light-Wrap v1.0.0",
+    L"CompKit Auto Clean-Plate IBK Keyer w/ Oklab Despill, Edge-Extend & Separable Gaussian Light-Wrap v2.0.0",
     g_ibk_items,
     &proc_video_ibk,
-    nullptr, nullptr, nullptr
+    nullptr,
+    &proc_create_instance,
+    &proc_destroy_instance
 };
 
 FILTER_PLUGIN_TABLE g_filter_bezier_roto = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Bezier Roto Mask",
     L"CompKit",
-    L"CompKit Interactive ANCHOR_HANDLE Cubic Bezier Roto Mask w/ Exact SDF Feathering v1.0.0",
+    L"CompKit 8-Shape Multi-Spline Cubic Bezier Roto w/ Boolean Ops, Per-Edge Feather & Planar Track Link v2.0.0",
     g_roto_items,
     &proc_video_bezier_roto,
+    nullptr,
+    &proc_create_instance,
+    &proc_destroy_instance
+};
+
+FILTER_PLUGIN_TABLE g_filter_planar_track = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"CompKit 4-Point Planar Tracker",
+    L"CompKit",
+    L"CompKit GPU Pyramid LK + Cauchy IRLS 8-DOF Homography 4-Point Perspective Planar Tracker v2.0.0",
+    g_pt_items,
+    &proc_video_planar_track,
     nullptr,
     &proc_create_instance,
     &proc_destroy_instance
@@ -724,7 +903,7 @@ FILTER_PLUGIN_TABLE g_filter_optical_flares = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Optical Flares",
     L"CompKit",
-    L"CompKit Physically-Based Multi-Element HDR Optical Flares w/ Lens Dirt v1.0.0",
+    L"CompKit Physically-Based Multi-Element HDR Optical Flares w/ Lens Dirt v2.0.0",
     g_flare_items,
     &proc_video_optical_flares,
     nullptr, nullptr, nullptr
@@ -734,20 +913,20 @@ FILTER_PLUGIN_TABLE g_filter_z_defocus = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Z-Defocus",
     L"CompKit",
-    L"CompKit Depth-Driven Polygonal CoC Z-Defocus (Auto Mesh3D/SmartFX Depth Interop) v1.0.0",
+    L"CompKit Multi-Layer Depth-Peel Polygonal CoC Z-Defocus w/ Tile Dilation & Cat's-Eye Vignetting v2.0.0",
     g_zdef_items,
     &proc_video_z_defocus,
     nullptr, nullptr, nullptr
 };
 
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit::Dispatch",
     L"CompKit",
-    L"CompKit Zero-Copy HDR Temporal & Compositing Script Bridge v1.0.0",
+    L"CompKit Zero-Copy HDR Temporal & Compositing Script Bridge v2.0.0",
     g_disp_items,
     &proc_video_dispatch,
     nullptr, nullptr, nullptr
 };
 
-}
+} // namespace scomp

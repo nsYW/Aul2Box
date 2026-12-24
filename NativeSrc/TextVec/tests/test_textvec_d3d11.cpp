@@ -318,7 +318,20 @@ int wmain(int argc, wchar_t** argv) {
                                D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
                                D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
     }
-    CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created Hardware D3D11 device & immediate context");
+    if (FAILED(hr)) {
+        driver_name = "WARP";
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                               D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
+                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+        if (SUCCEEDED(hr)) {
+            debug_layer = true;
+        } else {
+            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
+                                   D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
+        }
+    }
+    CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created D3D11 device & immediate context (Hardware or WARP)");
     if (FAILED(hr) || !raw_dev || !raw_ctx) return 1;
 
     ComPtr<ID3D11InfoQueue> info_queue;
@@ -407,9 +420,11 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_int["shader_count"] == 8 &&
               g_call.res_table_int["dwrite_available"] == 1 &&
               g_call.res_table_int["colr_available"] == 1 &&
+              g_call.res_table_int["atlas_size"] == 2048 &&
+              g_call.res_table_int["atlas_slots"] == 1024 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["has_file_drop"] == 1,
-              "get_capabilities() reports 8 DXBC shaders, DirectWrite=1, COLR=1, hidemenu=1, file_drop=1");
+              "get_capabilities() reports 8 DXBC shaders, DirectWrite=1, COLR=1, 2048x2048 LRU atlas (1024 slots), hidemenu=1, file_drop=1");
     }
 
     auto* disp_tok_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
@@ -660,6 +675,258 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_int["cached_glyphs"] >= 8, "GPU MTSDF Atlas cached all glyphs (>= 8)");
     }
 
+    // =========================================================================
+    // [V2-A] SVG 1.1/2 Mastery (<style>, <use>, <clipPath>, <mask>, <text>) + Static Geometry Cache
+    // =========================================================================
+    {
+        auto render_inline_svg = [&](const std::string& xml) -> std::vector<Pixel4f> {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"]  = kW;
+            g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["svg_text"] = xml;
+            fn_prep_svg(&mp);
+            dispatch_token(g_call.res_int, 0.0, tex_hdr.Get());
+            return readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        };
+
+        const std::string svg_unclipped =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\">"
+            "<style>.box { fill: #38ccff; } #accent { fill: #ff4488; }</style>"
+            "<rect class=\"box\" x=\"40\" y=\"40\" width=\"320\" height=\"320\"/>"
+            "</svg>";
+
+        const std::string svg_v2_full =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\">"
+            "<style>"
+            "  .box { fill: #38ccff; }"
+            "  #dot { fill: #ffd84d; }"
+            "  text { fill: #ffffff; }"
+            "</style>"
+            "<defs>"
+            "  <circle id=\"dot\" cx=\"0\" cy=\"0\" r=\"36\"/>"
+            "  <clipPath id=\"halfClip\"><rect x=\"40\" y=\"40\" width=\"160\" height=\"320\"/></clipPath>"
+            "  <mask id=\"lumMask\"><rect x=\"0\" y=\"0\" width=\"400\" height=\"400\" fill=\"#808080\"/></mask>"
+            "</defs>"
+            "<rect class=\"box\" x=\"40\" y=\"40\" width=\"320\" height=\"320\" clip-path=\"url(#halfClip)\"/>"
+            "<g mask=\"url(#lumMask)\"><use href=\"#dot\" x=\"300\" y=\"120\"/></g>"
+            "<text x=\"200\" y=\"330\" font-size=\"48\" text-anchor=\"middle\">SVG2</text>"
+            "</svg>";
+
+        auto img_full = render_inline_svg(svg_unclipped);
+        auto st_full  = analyze_frame(img_full);
+
+        g_call = MockModCall{}; fn_caps(&mp);
+        int tess_before = g_call.res_table_int["svg_tess_count"];
+        int hits_before = g_call.res_table_int["svg_cache_hits"];
+
+        auto img_v2_1 = render_inline_svg(svg_v2_full);
+        auto img_v2_2 = render_inline_svg(svg_v2_full);
+        auto img_v2_3 = render_inline_svg(svg_v2_full);
+        auto st_v2    = analyze_frame(img_v2_1);
+
+        g_call = MockModCall{}; fn_caps(&mp);
+        int tess_after = g_call.res_table_int["svg_tess_count"];
+        int hits_after = g_call.res_table_int["svg_cache_hits"];
+
+        std::printf("  [INFO] SVG2 (<style>/<use>/<clipPath>/<mask>/<text>): unclipped_lit=%d clipped_lit=%d tess_delta=%d cache_hits_delta=%d\n",
+                    st_full.lit_pixels, st_v2.lit_pixels, tess_after - tess_before, hits_after - hits_before);
+        CHECK(st_v2.non_finite == 0 && st_v2.lit_pixels > 50000 && st_v2.lit_pixels < static_cast<int>(st_full.lit_pixels * 0.72),
+              "SVG2 <clipPath> + <mask> + <style> + <use> + <text> renders accurately with stencil clip & luma mask");
+        CHECK((tess_after - tess_before) == 1 && (hits_after - hits_before) >= 2,
+              "Static SVG hash-keyed geometry + immutable VB/IB cache: 1 tessellation, >= 2 cache hits across 3 identical frames");
+    }
+
+    // =========================================================================
+    // [V2-B] Lottie Engine Upgrade (Precomp ty=0, Track Mattes tt=1..2, Vector Mask, Repeater rp, Gradient gf/gs)
+    // =========================================================================
+    std::wstring lottie_v2_path = asset_dir + L"\\lottie_v2_adv.json";
+    std::wstring lottie_v2_inv_path = asset_dir + L"\\lottie_v2_inv.json";
+    {
+        auto make_adv_lottie = [](int tt_mode) -> std::string {
+            return std::string(
+                "{"
+                "\"v\":\"5.9.0\",\"fr\":30,\"ip\":0,\"op\":60,\"w\":512,\"h\":512,"
+                "\"assets\":[{"
+                "  \"id\":\"comp_sub\",\"w\":512,\"h\":512,"
+                "  \"layers\":[{"
+                "    \"ind\":10,\"ty\":4,\"ip\":0,\"op\":60,\"st\":0,"
+                "    \"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[256,256]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}},"
+                "    \"shapes\":[{\"ty\":\"gr\",\"it\":["
+                "      {\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[-120,0]},\"s\":{\"a\":0,\"k\":[80,180]},\"r\":{\"a\":0,\"k\":10}},"
+                "      {\"ty\":\"rp\",\"c\":{\"a\":0,\"k\":4},\"o\":{\"a\":0,\"k\":0},\"m\":1,"
+                "       \"tr\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[80,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"so\":{\"a\":0,\"k\":100},\"eo\":{\"a\":0,\"k\":80}}},"
+                "      {\"ty\":\"gf\",\"t\":1,\"s\":{\"a\":0,\"k\":[-160,-90]},\"e\":{\"a\":0,\"k\":[160,90]},\"o\":{\"a\":0,\"k\":100},"
+                "       \"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,0.2,0.8,1.0,1,1.0,0.3,0.6]}}},"
+                "      {\"ty\":\"gs\",\"t\":2,\"s\":{\"a\":0,\"k\":[0,0]},\"e\":{\"a\":0,\"k\":[140,0]},\"o\":{\"a\":0,\"k\":100},\"w\":{\"a\":0,\"k\":6},"
+                "       \"g\":{\"p\":2,\"k\":{\"a\":0,\"k\":[0,1,1,1,1,0.4,0.8,1]}}},"
+                "      {\"ty\":\"tr\",\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+                "    ]}]"
+                "  }]"
+                "}],"
+                "\"layers\":["
+                "  {\"ind\":1,\"ty\":4,\"td\":1,\"ip\":0,\"op\":60,\"st\":0,"
+                "   \"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[256,256]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}},"
+                "   \"shapes\":[{\"ty\":\"gr\",\"it\":["
+                "     {\"ty\":\"el\",\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[260,260]}},"
+                "     {\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":[1,1,1,1]},\"o\":{\"a\":0,\"k\":100}},"
+                "     {\"ty\":\"tr\",\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+                "   ]}]},"
+                "  {\"ind\":2,\"ty\":0,\"refId\":\"comp_sub\",\"w\":512,\"h\":512,\"tt\":") + std::to_string(tt_mode) +
+                ",\"ip\":0,\"op\":60,\"st\":0,"
+                "   \"masksProperties\":[{\"mode\":\"s\",\"inv\":false,\"o\":{\"a\":0,\"k\":100},"
+                "     \"pt\":{\"a\":0,\"k\":{\"c\":true,\"v\":[[220,220],[292,220],[292,292],[220,292]],\"i\":[[0,0],[0,0],[0,0],[0,0]],\"o\":[[0,0],[0,0],[0,0],[0,0]]}}}],"
+                "   \"ks\":{\"a\":{\"a\":0,\"k\":[0,0]},\"p\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}}"
+                "]"
+                "}";
+        };
+        write_text_w(lottie_v2_path,     make_adv_lottie(1).c_str());
+        write_text_w(lottie_v2_inv_path, make_adv_lottie(2).c_str());
+
+        auto render_lfile = [&](const std::wstring& path) -> std::vector<Pixel4f> {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"] = kW; g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["file_path"] = wide_to_utf8(path);
+            fn_prep_svg(&mp);
+            dispatch_token(g_call.res_int, 0.2, tex_hdr.Get());
+            return readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        };
+        auto img_tt1 = render_lfile(lottie_v2_path);
+        auto img_tt2 = render_lfile(lottie_v2_inv_path);
+        auto st_tt1  = analyze_frame(img_tt1);
+        auto st_tt2  = analyze_frame(img_tt2);
+        double mdiff = compute_frame_diff(img_tt1, img_tt2);
+        std::printf("  [INFO] Lottie v2 (Precomp+Repeater+Gradient+Mask+TrackMatte): tt1_lit=%d tt2_lit=%d diff=%.5f non_finite=%d\n",
+                    st_tt1.lit_pixels, st_tt2.lit_pixels, mdiff, st_tt1.non_finite + st_tt2.non_finite);
+        CHECK(st_tt1.non_finite == 0 && st_tt2.non_finite == 0 && st_tt1.lit_pixels > 5000 && st_tt2.lit_pixels > 5000 && mdiff > 0.01,
+              "Lottie v2 Precomp + Track Matte (tt=1 vs tt=2) + Vector Mask + Repeater + Linear/Radial Gradients verified");
+    }
+
+    // =========================================================================
+    // [V2-C] DirectWrite Vertical CJK, Word-Wrap, Per-Character Animator & 560-Glyph LRU 2048 Atlas
+    // =========================================================================
+    {
+        auto measure_lit_bbox = [&](const std::vector<Pixel4f>& img, int& out_w, int& out_h) {
+            int min_x = static_cast<int>(kW), max_x = -1, min_y = static_cast<int>(kH), max_y = -1;
+            for (uint32_t y = 0; y < kH; ++y) {
+                for (uint32_t x = 0; x < kW; ++x) {
+                    if (img[static_cast<size_t>(y) * kW + x].a > 0.25f) {
+                        min_x = (std::min)(min_x, static_cast<int>(x));
+                        max_x = (std::max)(max_x, static_cast<int>(x));
+                        min_y = (std::min)(min_y, static_cast<int>(y));
+                        max_y = (std::max)(max_y, static_cast<int>(y));
+                    }
+                }
+            }
+            out_w = (max_x >= min_x) ? (max_x - min_x + 1) : 0;
+            out_h = (max_y >= min_y) ? (max_y - min_y + 1) : 0;
+        };
+
+        // 1. Vertical CJK ("縦書き日本語表示") vs Horizontal
+        const std::string cjk_utf8 = "\xE7\xB8\xA6\xE6\x9B\xB8\xE3\x81\x8D\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE8\xA1\xA8\xE7\xA4\xBA";
+        auto render_dir = [&](bool vert) -> std::vector<Pixel4f> {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"] = kW; g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["text"] = cjk_utf8;
+            g_call.tbl_str["font"] = "Yu Gothic UI";
+            g_call.tbl_num["font_size"] = 56.0;
+            g_call.tbl_bool["vertical"] = vert;
+            g_call.tbl_num["outline_width"] = 0.0;
+            g_call.tbl_num["shadow_opacity"] = 0.0;
+            fn_prep_text(&mp);
+            dispatch_token(g_call.res_int, 0.0, tex_hdr.Get());
+            return readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        };
+        auto img_h = render_dir(false);
+        auto img_v = render_dir(true);
+        int hw = 0, hh = 0, vw = 0, vh = 0;
+        measure_lit_bbox(img_h, hw, hh);
+        measure_lit_bbox(img_v, vw, vh);
+        std::printf("  [INFO] CJK Layout: Horizontal bbox=%dx%d | Vertical(Tategaki) bbox=%dx%d\n", hw, hh, vw, vh);
+        CHECK(hw > hh * 2 && vh > vw * 2, "DirectWrite Vertical CJK (Tategaki) lays out tall column vs wide horizontal row");
+
+        // 2. Word-Wrap + Per-Character Range Animator
+        auto render_anim = [&](double prog) -> std::vector<Pixel4f> {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"] = kW; g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["text"] = "AviUtl2 Studio WordWrap PerChar Animator";
+            g_call.tbl_str["font"] = "Segoe UI";
+            g_call.tbl_num["font_size"] = 48.0;
+            g_call.tbl_bool["word_wrap"] = true;
+            g_call.tbl_num["box_width"] = 360.0;
+            g_call.tbl_bool["has_anim_progress"] = true;
+            g_call.tbl_num["anim_progress"] = prog;
+            g_call.tbl_num["anim_stagger"] = 0.5;
+            g_call.tbl_num["anim_offset_y"] = 90.0;
+            g_call.tbl_bool["has_anim_scale"] = true;
+            g_call.tbl_num["anim_scale"] = 0.5;
+            g_call.tbl_num["anim_rotate"] = 25.0;
+            g_call.tbl_bool["has_anim_alpha"] = true;
+            g_call.tbl_num["anim_alpha"] = 0.2;
+            fn_prep_text(&mp);
+            dispatch_token(g_call.res_int, 0.0, tex_hdr.Get());
+            return readback_fp16(raw_ctx, tex_hdr.Get(), stg_hdr.Get(), kW, kH);
+        };
+        auto img_a0 = render_anim(0.0);
+        auto img_a1 = render_anim(1.0);
+        auto st_a0 = analyze_frame(img_a0);
+        auto st_a1 = analyze_frame(img_a1);
+        double adiff = compute_frame_diff(img_a0, img_a1);
+        std::printf("  [INFO] WordWrap + Per-Char Animator: prog0_lit=%d prog1_lit=%d diff=%.5f\n",
+                    st_a0.lit_pixels, st_a1.lit_pixels, adiff);
+        CHECK(st_a0.non_finite == 0 && st_a1.non_finite == 0 && st_a1.lit_pixels > 5000 && adiff > 0.005,
+              "Word-Wrap + Per-Character Animator (offset/scale/rotate/alpha) renders cleanly & distinctly");
+
+        // 3. 560 Unique CJK Glyphs Zero-Thrashing 2048^2 LRU MTSDF Atlas Verification
+        g_call = MockModCall{};
+        fn_clear(&mp);
+
+        std::string cjk_560;
+        cjk_560.reserve(560 * 4);
+        for (uint32_t cp = 0x4E00u; cp < 0x4E00u + 560u; ++cp) {
+            if (((cp - 0x4E00u) % 28u) == 0u && cp > 0x4E00u) cjk_560.push_back('\n');
+            cjk_560.push_back(static_cast<char>(0xE0u | ((cp >> 12) & 0x0Fu)));
+            cjk_560.push_back(static_cast<char>(0x80u | ((cp >>  6) & 0x3Fu)));
+            cjk_560.push_back(static_cast<char>(0x80u | ( cp        & 0x3Fu)));
+        }
+
+        g_call = MockModCall{}; fn_caps(&mp);
+        int evicts_0 = g_call.res_table_int["atlas_evictions"];
+
+        auto render_560 = [&]() {
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_num["width"] = kW; g_call.tbl_num["height"] = kH;
+            g_call.tbl_str["text"] = cjk_560;
+            g_call.tbl_str["font"] = "Yu Gothic UI";
+            g_call.tbl_num["font_size"] = 24.0;
+            g_call.tbl_num["outline_width"] = 1.5;
+            g_call.tbl_num["glow_radius"] = 3.0;
+            g_call.tbl_num["glow_intensity"] = 0.8;
+            g_call.tbl_num["shadow_opacity"] = 0.5;
+            fn_prep_text(&mp);
+            dispatch_token(g_call.res_int, 0.0, tex_hdr.Get());
+        };
+        render_560();
+        g_call = MockModCall{}; fn_caps(&mp);
+        int glyphs_1 = g_call.res_table_int["cached_glyphs"];
+        int bakes_1  = g_call.res_table_int["atlas_bakes"];
+        int evicts_1 = g_call.res_table_int["atlas_evictions"];
+
+        render_560();
+        g_call = MockModCall{}; fn_caps(&mp);
+        int bakes_2  = g_call.res_table_int["atlas_bakes"];
+        int evicts_2 = g_call.res_table_int["atlas_evictions"];
+
+        std::printf("  [INFO] 560-Glyph CJK LRU 2048^2 Atlas: cached=%d bakes_f1=%d bakes_f2=%d evictions_delta=%d\n",
+                    glyphs_1, bakes_1, bakes_2, evicts_2 - evicts_0);
+        CHECK(glyphs_1 >= 512 && (evicts_1 - evicts_0) == 0 && bakes_2 == bakes_1,
+              "560+ CJK glyphs fit cleanly in 2048^2 LRU MTSDF Atlas with ZERO evictions and ZERO frame-2 re-bakes");
+    }
+
     {
         // 4A. TextVec Shape Layer on HDR FP16
         void* ud = f_shape->func_create(42);
@@ -810,6 +1077,8 @@ int wmain(int argc, wchar_t** argv) {
 
     DeleteFileW(svg_path.c_str());
     DeleteFileW(lottie_path.c_str());
+    DeleteFileW(lottie_v2_path.c_str());
+    DeleteFileW(lottie_v2_inv_path.c_str());
     RemoveDirectoryW(asset_dir.c_str());
 
     ULONG ctx_rc = raw_ctx->Release();

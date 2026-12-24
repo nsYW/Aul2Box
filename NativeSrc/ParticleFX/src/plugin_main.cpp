@@ -1,6 +1,7 @@
 #include "common_volfx.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace volfx {
 
@@ -12,14 +13,35 @@ HMODULE            g_dll_module = nullptr;
 
 // Explicit heap singletons: NEVER destroyed in DllMain or static destructors!
 // Deterministically constructed in InitializePlugin() and torn down in UninitializePlugin().
-CommandQueue* g_cmd_queue  = nullptr;
-VolGpuEngine* g_gpu_engine = nullptr;
+CommandQueue*                      g_cmd_queue    = nullptr;
+VolGpuEngine*                      g_gpu_engine   = nullptr;
+aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 extern SCRIPT_MODULE_TABLE g_volfx_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_particles;
+extern FILTER_PLUGIN_TABLE g_filter_layer_dissolve;
 extern FILTER_PLUGIN_TABLE g_filter_clouds;
 extern FILTER_PLUGIN_TABLE g_filter_fire_smoke;
+extern FILTER_PLUGIN_TABLE g_filter_mpm_2d;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
+
+static uint64_t on_cooperative_evict(int pressure_level, void* ) {
+    try {
+        if (!g_gpu_engine) return 0ULL;
+        return g_gpu_engine->evict_for_pressure(pressure_level);
+    } catch (...) {
+        return 0ULL;
+    }
+}
+
+void ensure_bus_registered() noexcept {
+    try {
+        if (g_bus_consumer && !g_bus_consumer->is_registered()) {
+            g_bus_consumer->register_now("ParticleFX", &on_cooperative_evict, nullptr);
+        }
+    } catch (...) {
+    }
+}
 
 static void on_clear_cache(EDIT_SECTION* ) {
     try {
@@ -66,7 +88,11 @@ extern "C" bool InitializePlugin(DWORD version) {
         if (!volfx::g_gpu_engine) {
             volfx::g_gpu_engine = new volfx::VolGpuEngine();
         }
-        volfx::log_info(L"ParticleFX GPU 1M-Particle & 3D Volumetric Engine v1.0.0 initialized");
+        if (!volfx::g_bus_consumer) {
+            volfx::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        }
+        volfx::ensure_bus_registered();
+        volfx::log_info(L"ParticleFX GPU 1M-Particle, Radix Sort, Depth Collision, Bilateral Clouds & 256^2 RGB MLS-MPM Engine v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -75,6 +101,11 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (volfx::g_bus_consumer) {
+            volfx::g_bus_consumer->unregister();
+            delete volfx::g_bus_consumer;
+            volfx::g_bus_consumer = nullptr;
+        }
         if (volfx::g_cmd_queue) {
             volfx::g_cmd_queue->clear();
             delete volfx::g_cmd_queue;
@@ -93,27 +124,31 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
     try {
         if (!host) return;
 
-        if (!volfx::g_cmd_queue)  volfx::g_cmd_queue  = new volfx::CommandQueue();
-        if (!volfx::g_gpu_engine) volfx::g_gpu_engine = new volfx::VolGpuEngine();
+        if (!volfx::g_cmd_queue)    volfx::g_cmd_queue    = new volfx::CommandQueue();
+        if (!volfx::g_gpu_engine)   volfx::g_gpu_engine   = new volfx::VolGpuEngine();
+        if (!volfx::g_bus_consumer) volfx::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        volfx::ensure_bus_registered();
 
         const DWORD ver = volfx::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"ParticleFX GPU 1M-Particle & 3D Volumetric Raymarch Engine v1.0.0");
+            host->set_plugin_information(L"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0");
         }
 
-        // 2. Register Script Module "ParticleFX" (gated >= 2004500 for register_script_module_name)
+        // Register Script Module "ParticleFX" (gated >= 2004500 for register_script_module_name)
         if (ver >= volfx::kVerScriptModuleName && host->register_script_module_name) {
             host->register_script_module_name(&volfx::g_volfx_mod_table, L"ParticleFX");
         } else if (host->register_script_module) {
             host->register_script_module(&volfx::g_volfx_mod_table);
         }
 
-        // 3. Gate FLAG_USERDATA strictly on host >= v2.00 beta56 (2005600) and FLAG_HIDEMENU on host >= 2011000
+        // Gate FLAG_USERDATA strictly on host >= v2.00 beta56 (2005600) and FLAG_HIDEMENU on host >= 2011000
         const DWORD ud_flag = (ver >= volfx::kVerUserDataSafe) ? FILTER_PLUGIN_TABLE::FLAG_USERDATA : 0u;
-        volfx::g_filter_particles.flag  = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT  | ud_flag;
-        volfx::g_filter_clouds.flag     = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT  | ud_flag;
-        volfx::g_filter_fire_smoke.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER | ud_flag;
+        volfx::g_filter_particles.flag      = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT  | ud_flag;
+        volfx::g_filter_layer_dissolve.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER | ud_flag;
+        volfx::g_filter_clouds.flag         = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT  | ud_flag;
+        volfx::g_filter_fire_smoke.flag     = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER | ud_flag;
+        volfx::g_filter_mpm_2d.flag         = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER | ud_flag;
 
         volfx::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= volfx::kVerHideMenu) {
@@ -122,8 +157,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (host->register_filter_plugin) {
             host->register_filter_plugin(&volfx::g_filter_particles);
+            host->register_filter_plugin(&volfx::g_filter_layer_dissolve);
             host->register_filter_plugin(&volfx::g_filter_clouds);
             host->register_filter_plugin(&volfx::g_filter_fire_smoke);
+            host->register_filter_plugin(&volfx::g_filter_mpm_2d);
             host->register_filter_plugin(&volfx::g_filter_dispatch);
         }
 
@@ -131,8 +168,16 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_clear_cache_handler(&volfx::on_clear_cache);
         }
 
-        volfx::log_info(L"ParticleFX: Registered ParticleFX module, 3 volumetric/particle filters, and ParticleFX::Dispatch");
+        volfx::log_info(L"ParticleFX: Registered ParticleFX module, 5 native GPU filters, and ParticleFX::Dispatch");
     } catch (...) {
         volfx::log_error(L"ParticleFX: RegisterPlugin threw an unexpected exception");
+    }
+}
+
+extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
+    try {
+        return volfx::g_gpu_engine ? volfx::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
     }
 }

@@ -7,3 +7,4 @@ EXPORTS
     UninitializePlugin
     RegisterPlugin
     GfxCore_GetStbnSRV
+    Aul2Box_GetAovMeta

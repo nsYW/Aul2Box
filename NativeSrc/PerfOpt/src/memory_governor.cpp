@@ -14,21 +14,35 @@ MemoryGovernor::MemoryGovernor() {
 
 void MemoryGovernor::bind_d3d_device(ID3D11Device* dev) {
     if (!dev) return;
+
+    ComPtr<IDXGIDevice3> dxgi_dev3;
+    dev->QueryInterface(IID_PPV_ARGS(dxgi_dev3.GetAddressOf()));
+
     ComPtr<IDXGIDevice> dxgi_dev;
     if (FAILED(dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) || !dxgi_dev) {
+        if (dxgi_dev3) {
+            std::lock_guard<std::mutex> lk(m_mtx);
+            m_dxgi_dev3            = std::move(dxgi_dev3);
+            m_snap.dxgi_trim_ready = true;
+        }
         return;
     }
+
     ComPtr<IDXGIAdapter> adapter;
-    if (FAILED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) || !adapter) {
-        return;
-    }
     ComPtr<IDXGIAdapter3> adapter3;
-    if (FAILED(adapter->QueryInterface(IID_PPV_ARGS(adapter3.GetAddressOf()))) || !adapter3) {
-        return;
+    if (SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) && adapter) {
+        adapter->QueryInterface(IID_PPV_ARGS(adapter3.GetAddressOf()));
     }
+
     std::lock_guard<std::mutex> lk(m_mtx);
-    m_adapter3    = std::move(adapter3);
-    m_dxgi_probed = true;
+    if (adapter3) {
+        m_adapter3    = std::move(adapter3);
+        m_dxgi_probed = true;
+    }
+    if (dxgi_dev3) {
+        m_dxgi_dev3            = std::move(dxgi_dev3);
+        m_snap.dxgi_trim_ready = true;
+    }
 }
 
 void MemoryGovernor::ensure_dxgi_adapter_locked() {
@@ -54,6 +68,27 @@ void MemoryGovernor::ensure_dxgi_adapter_locked() {
             m_adapter3 = std::move(adapter3);
         }
     }
+}
+
+bool MemoryGovernor::trim_dxgi_driver() noexcept {
+    ComPtr<IDXGIDevice3> dev3;
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        dev3 = m_dxgi_dev3;
+    }
+    if (!dev3) return false;
+
+    try {
+        dev3->Trim();
+    } catch (...) {
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        ++m_snap.dxgi_trims;
+    }
+    return true;
 }
 
 MemorySnapshot MemoryGovernor::poll(bool force) {
@@ -119,9 +154,10 @@ MemorySnapshot MemoryGovernor::poll(bool force) {
     }
 
     if (trigger_trim_level > 0) {
+        // Coordinated purge invokes all registered consumer eviction callbacks AND IDXGIDevice3::Trim()!
         uint64_t freed = perform_coordinated_purge(trigger_trim_level);
         std::lock_guard<std::mutex> lk(m_mtx);
-        if (freed > 0) {
+        if (freed > 0 && trigger_trim_level == 1) {
             ++m_snap.evictions;
             if (freed >= kMeaningfulTrimMin) {
                 ++m_snap.meaningful_trims;
@@ -152,10 +188,12 @@ void MemoryGovernor::shutdown() {
     HMODULE mod_to_free = nullptr;
     {
         std::lock_guard<std::mutex> lk(m_mtx);
+        m_dxgi_dev3.Reset();
         m_adapter3.Reset();
-        mod_to_free   = m_dxgi_mod;
-        m_dxgi_mod    = nullptr;
-        m_dxgi_probed = false;
+        m_snap.dxgi_trim_ready = false;
+        mod_to_free            = m_dxgi_mod;
+        m_dxgi_mod             = nullptr;
+        m_dxgi_probed          = false;
     }
     if (mod_to_free) {
         FreeLibrary(mod_to_free);

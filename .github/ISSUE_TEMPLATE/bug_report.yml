@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a bug, crash, visual glitch, or AviUtl2 compatibility issue in Aul2Box
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue in **Aul2Box**. Please fill in the environment fields below so we can reproduce and fix it quickly.
+
+  - type: input
+    id: aviutl2-version
+    attributes:
+      label: AviUtl2 Version
+      description: Found in `aviutl2.txt` or Help -> Version Info.
+      placeholder: "e.g. 2.1.23"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: aul2box-tier
+    attributes:
+      label: Aul2Box Version & Distribution Tier
+      options:
+        - Aul2Box Complete (.au2pkg.zip)
+        - Aul2Box Core (.au2pkg.zip)
+        - Aul2Box Studio (.au2pkg.zip)
+        - Aul2Box PerfOpt (.au2pkg.zip)
+        - Built from source (CMake / build_all.ps1)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - Script2 ([Aul2Box_Pack] / [Aul2Box_FX] / [ExEdit_Plus] / aul2box.lua)
+        - aul2box_core.mod2
+        - GfxCore.aux2
+        - PerfOpt.aux2
+        - AudioKit.aux2
+        - Mesh3D.aux2
+        - SmartFX.aux2
+        - ParticleFX.aux2
+        - CompKit.aux2
+        - ColorIO.aux2
+        - TextVec.aux2
+        - Localization (.aul2)
+        - Build / Installer / Tools
+    validations:
+      required: true
+
+  - type: input
+    id: gpu-os
+    attributes:
+      label: OS, CPU & GPU Driver
+      placeholder: "e.g. Windows 11 24H2, Ryzen 9 7950X, NVIDIA RTX 4080 (Driver 572.xx)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal timeline setup, script/filter name, and parameter values.
+      placeholder: |
+        1. Create a 1920x1080 60fps scene
+        2. Add a text/figure object and attach ...
+        3. Adjust trackbar ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what happened (black frame, NaN artifact, error dialog, crash, etc.).
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant AviUtl2 Log Output
+      description: Paste any `[WARN]` / `[ERROR]` lines from `ProgramData\aviutl2\Log\` (or portable `data\Log\`).
+      render: text

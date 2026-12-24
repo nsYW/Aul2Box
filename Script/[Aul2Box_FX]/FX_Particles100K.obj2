@@ -61,18 +61,36 @@ local shapes = { [0] = "sphere", [1] = "box", [2] = "ring", [3] = "point" }
 local fields = { [0] = "curl", [1] = "lorenz", [2] = "aizawa", [3] = "thomas", [4] = "halvorsen", [5] = "vortex" }
 
 local nat = G.native()
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 if nat and type(nat.particle_create) == "function" and type(nat.particle_render_rgba) == "function" then
     _G._AU2_PARTICLES = _G._AU2_PARTICLES or {}
-    local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+    _G._AU2_PARTICLES_SEQ = (_G._AU2_PARTICLES_SEQ or 0) + 1
+    local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
     local sig = string.format("%d_%d_%d_%.1f_%.1f_%.4f_%.1f_%d_%d_%.2f",
         math.floor(p_count), field_kind, emit_shape, emit_rad, init_speed,
         field_scale, field_str, math.floor(seed), math.floor(sdf_layer), restitution)
     local entry = _G._AU2_PARTICLES[inst_key]
     local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-    if not valid or entry.sig ~= sig or frame == 0 then
+    if not valid or entry.sig ~= sig or (frame == 0 and not is_ref) then
         if entry and type(nat.destroy) == "function" then
             if entry.h then pcall(nat.destroy, entry.h) end
             if entry.sdf_h then pcall(nat.destroy, entry.sdf_h) end
+        end
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_PARTICLES) do
+            if k ~= inst_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 16 and oldest_k then
+            local ev = _G._AU2_PARTICLES[oldest_k]
+            if type(ev) == "table" and type(nat.destroy) == "function" then
+                if ev.h then pcall(nat.destroy, ev.h) end
+                if ev.sdf_h then pcall(nat.destroy, ev.sdf_h) end
+            end
+            _G._AU2_PARTICLES[oldest_k] = nil
         end
         local new_ps = nat.particle_create(math.floor(p_count), math.floor(seed))
         nat.particle_emit(new_ps, math.floor(p_count), shapes[emit_shape] or "sphere", 0, 0, 0, emit_rad, init_speed, 20.0)
@@ -104,8 +122,10 @@ if nat and type(nat.particle_create) == "function" and type(nat.particle_render_
                 if ok_w then gc_sdf = ud end
             end
         end
-        entry = { h = new_ps, sdf_h = new_sdf, gc = gc_ps, gc_sdf = gc_sdf, sig = sig }
+        entry = { h = new_ps, sdf_h = new_sdf, gc = gc_ps, gc_sdf = gc_sdf, sig = sig, seq = _G._AU2_PARTICLES_SEQ }
         _G._AU2_PARTICLES[inst_key] = entry
+    else
+        entry.seq = _G._AU2_PARTICLES_SEQ
     end
     local ps = entry.h
 

@@ -1,12 +1,14 @@
 --label:Mesh3D
 --require:2003500
---information:Mesh3D Hardware DirectX 11 4xMSAA PBR 3D Engine Bridge (glTF/GLB/OBJ/PMD/PMX + 2048px PCF Shadows)
+--information:Mesh3D Hardware DirectX 11 4xMSAA Linear FP16 PBR + HDRI IBL + PCSS + Shadow Catcher + XeGTAO + 512-Bone/VMD Bridge
 --group:Model & Canvas,true
 --track@canvas_w:Width,64,4096,1280,8
 --track@canvas_h:Height,64,4096,720,8
 --select@model_type:Model Source=0,PBR Sphere=0,Rounded Cube=1,PBR Torus (DQ Skinned)=2,Platonic Icosahedron=3,3D Beveled Grid=4,External File (.glb/.gltf/.obj/.pmx)=5
 --file@model_file:3D Model File
---check@ground_plane:Ground Plane,true
+--file@motion_file:VMD Motion File
+--file@hdri_file:HDRI Map (.hdr/.exr)
+--select@ground_mode:Ground Mode=1,Off=0,Solid PBR Floor=1,Shadow Catcher (Alpha)=2
 --select@shading_mode:Shading Mode=0,Hardware 4xMSAA PBR=0,HDR Wireframe=1,World Normals=2,Linear Depth=3,UV Checker=4,Shadow Mask=5
 --group:Transform & Animation,true
 --track@tx:Model X,-20,20,0,0.01
@@ -19,6 +21,7 @@
 --track@auto_spin:Auto Spin (deg/s),-180,180,20,0.5
 --track@anim_speed:Anim Speed,0,4,1,0.05
 --track@dq_twist:DQ Skin Twist,-180,180,0,1
+--track@morph_weight:Morph Weight,0,1,0,0.01
 --group:Camera & AviUtl2 Sync,true
 --check@sync_camera:Sync AviUtl2 Camera,true
 --track@cam_scale:Camera Scale (px/u),16,2048,256,1
@@ -38,15 +41,18 @@
 --track@film_nm:Film Thickness (nm),100,1200,480,5
 --track@normal_str:Normal Strength,0,3,1,0.02
 --track@emissive_boost:Emissive Boost,0,16,1,0.05
---group:Lighting, Shadows & Tonemap,true
+--group:Lighting / IBL / PCSS / XeGTAO,true
 --track@key_azim:Key Azimuth,-180,180,42,0.5
 --track@key_elev:Key Elevation,-45,89,42,0.5
 --track@key_int:Key Intensity,0,20,3.8,0.05
 --color@key_col:Key Color,0xfff4e4
 --track@rim_int:Rim Intensity,0,20,1.6,0.05
 --color@rim_col:Rim Color,0x44aaff
---track@ibl_int:IBL Studio,0,8,0.85,0.02
---check@cast_shadows:PCF Soft Shadows,true
+--track@ibl_int:IBL Intensity,0,8,0.85,0.02
+--track@ibl_rot:IBL Rotation,-180,180,0,1
+--check@cast_shadows:PCSS Soft Shadows,true
+--track@shadow_soft:Shadow Softness,0.002,0.06,0.015,0.001
+--track@ao_strength:XeGTAO Strength,0,2,0.65,0.02
 --select@tonemap:Tonemap=2,Linear HDR=0,Troy Sobotka AgX=1,AgX Punchy=2,Khronos PBR Neutral=3,ACES Filmic=4
 --track@exposure_ev:Exposure (EV),-6,6,0,0.05
 
@@ -69,13 +75,18 @@ obj.setoption("drawtarget", "framebuffer")
 
 local has_file = (type(model_file) == "string" and model_file ~= "")
 local use_external = (model_type == 5 and has_file)
+local has_vmd  = (type(motion_file) == "string" and motion_file ~= "")
+local has_hdri = (type(hdri_file) == "string" and hdri_file ~= "")
 
 local req = {
     width               = w,
     height              = h,
     model_type          = use_external and 5 or ((model_type == 5) and 0 or model_type),
     model_path          = use_external and model_file or "",
-    ground_plane        = ground_plane,
+    motion_path         = has_vmd and motion_file or "",
+    hdri_path           = has_hdri and hdri_file or "",
+    ground_plane        = (ground_mode == 1),
+    shadow_catcher      = (ground_mode == 2),
     shading_mode        = shading_mode,
     tx                  = tx,
     ty                  = ty,
@@ -86,6 +97,7 @@ local req = {
     scale               = scale,
     anim_time           = obj.time * anim_speed,
     dq_twist            = dq_twist,
+    morph_weight        = morph_weight,
     sync_camera         = sync_camera,
     cam_scale           = cam_scale,
     cam_yaw             = cam_yaw,
@@ -110,7 +122,10 @@ local req = {
     rim_intensity       = rim_int,
     rim_hex             = rim_col,
     ibl_intensity       = ibl_int,
+    ibl_rot             = ibl_rot,
     cast_shadows        = cast_shadows,
+    shadow_softness     = shadow_soft,
+    ao_strength         = ao_strength,
     tonemap             = tonemap,
     exposure_ev         = exposure_ev,
 }

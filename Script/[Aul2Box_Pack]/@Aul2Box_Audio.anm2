@@ -214,33 +214,91 @@ local d_ca   = safe_clamp(drv_ca, 0.0, 4.0, 0.6)
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
 local dt = 1.0 / fps
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
+local function eval_bpm_pulse(scene_t)
+    if type(obj.getinfo) ~= "function" then return 0.0 end
+    local ok_bl, bl = pcall(obj.getinfo, "bpm_list")
+    if ok_bl and type(bl) == "table" and #bl > 0 then
+        local cur_b = bl[1]
+        for bi = 1, #bl do
+            local item = bl[bi]
+            if type(item) == "table" and type(item.start) == "number" and item.start <= scene_t + 1e-6 then
+                cur_b = item
+            end
+        end
+        if type(cur_b) == "table" and type(cur_b.tempo) == "number" and cur_b.tempo > 0 then
+            local off = (type(cur_b.offset) == "number") and cur_b.offset or (cur_b.start or 0.0)
+            local bpos = (scene_t - off) * (cur_b.tempo / 60.0)
+            local bph = bpos - math_floor(bpos)
+            return math_max(0.0, 1.0 - bph * 4.0)
+        end
+    end
+    local ok_b, tempo, _, boff = pcall(obj.getinfo, "bpm")
+    if ok_b and type(tempo) == "number" and tempo > 0 then
+        local bpos = (scene_t - (type(boff) == "number" and boff or 0.0)) * (tempo / 60.0)
+        local bph = bpos - math_floor(bpos)
+        return math_max(0.0, 1.0 - bph * 4.0)
+    end
+    return 0.0
+end
+
+local nat = G.native()
 _G._AU2_AUDIO_REACT = _G._AU2_AUDIO_REACT or {}
-local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AU2_AUDIO_REACT_SEQ = (_G._AU2_AUDIO_REACT_SEQ or 0) + 1
+local key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 local st = _G._AU2_AUDIO_REACT[key]
 if not st then
-    st = { last_frame = -1, mir_h = nil, dyn = G.dynamics2_new(df, dz, dr, 0.0), prev_bins = {}, onset_env = 0.0, last_val = 0.0 }
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_AUDIO_REACT) do
+        n_live = n_live + 1
+        local s = (type(v) == "table" and v.seq) or 0
+        if s < oldest_seq then oldest_seq = s; oldest_k = k end
+    end
+    if n_live >= 32 and oldest_k then
+        local ev = _G._AU2_AUDIO_REACT[oldest_k]
+        if type(ev) == "table" and ev.mir_h and nat and type(nat.destroy) == "function" then
+            pcall(nat.destroy, ev.mir_h)
+        end
+        _G._AU2_AUDIO_REACT[oldest_k] = nil
+    end
+    st = { last_frame = -1, mir_h = nil, mir_gc = nil, mir_sr = 0, dyn = G.dynamics2_new(df, dz, dr, 0.0), prev_bins = {}, onset_env = 0.0, last_val = 0.0, seq = _G._AU2_AUDIO_REACT_SEQ }
     _G._AU2_AUDIO_REACT[key] = st
+else
+    st.seq = _G._AU2_AUDIO_REACT_SEQ
 end
-if frame < st.last_frame or frame == 0 then
-    st.dyn = G.dynamics2_new(df, dz, dr, 0.0)
-    st.prev_bins, st.onset_env = {}, 0.0
+local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+if is_seek then
+    st.onset_env = 0.0
 end
 
 local energy = st.last_val
 if frame ~= st.last_frame then
-    st.last_frame = frame
+    if not is_ref then st.last_frame = frame end
     local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
     local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
     local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
     local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
     local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+    local sr_sig = math_floor(sr + 0.5)
 
     local bins84, chroma12, nat_res, used_native = {}, {}, nil, false
     for c = 1, 12 do chroma12[c] = 0.0 end
-    local nat = G.native()
     if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        if not st.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then st.mir_h = hnd end end
+        local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
+        if not valid_h then
+            if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
+            st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+            if ok_c and hnd then
+                st.mir_h = hnd
+                st.mir_sr = sr_sig
+                if type(nat.wrap_handle) == "function" then
+                    local ok_w, ud = pcall(nat.wrap_handle, hnd)
+                    if ok_w then st.mir_gc = ud end
+                end
+            end
+        end
         if st.mir_h then
             local ok_q, b84, ch12 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
             if ok_q and type(b84) == "table" and #b84 >= 84 then
@@ -286,19 +344,23 @@ if frame ~= st.last_frame then
         local bi = math_max(0.0, bins84[i] or 0.0)
         if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
         local lv = math_log(1.0 + bi * 12.0)
-        local pv = st.prev_bins[i] or 0.0
-        if lv > pv then flux_all = flux_all + (lv - pv) end
-        st.prev_bins[i] = lv
+        if not is_seek then
+            local pv = st.prev_bins[i] or lv
+            if lv > pv then flux_all = flux_all + (lv - pv) end
+        end
+        if not is_ref then st.prev_bins[i] = lv end
     end
     local onset_all = flux_all / 18.0
-    if nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if not is_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
     if beat_bpm_sync ~= 0 then
-        local ok_b, tempo, beat = pcall(obj.getinfo, "bpm")
-        if ok_b and type(tempo) == "number" and tempo > 0 and type(beat) == "number" then
-            onset_all = math_max(onset_all, math_max(0.0, 1.0 - (beat % 1.0) * 4.0) * 0.45)
+        local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + frame) * dt)) or safe_clamp(obj.time, 0.0, 1e6, frame * dt)
+        local bp = eval_bpm_pulse(scene_t)
+        if bp > 0.0 then
+            onset_all = math_max(onset_all, bp * 0.65)
         end
     end
-    st.onset_env = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    local next_onset = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    if not is_ref then st.onset_env = next_onset end
 
     local scale_k = used_native and 5.0 or 1.8
     local raw_val = 0.0
@@ -315,7 +377,7 @@ if frame ~= st.last_frame then
         end
         raw_val = raw_val * (used_native and 5.5 or 1.8)
     elseif bmode == 2 then
-        raw_val = st.onset_env
+        raw_val = next_onset
     else
         if eband == 0 then raw_val = (b_lo / 24.0) * scale_k
         elseif eband == 1 then raw_val = (b_mid / 36.0) * scale_k
@@ -325,11 +387,18 @@ if frame ~= st.last_frame then
 
     raw_val = (use_log ~= 0) and (math_log(1.0 + math_max(0.0, raw_val) * sv * 3.0) / math_log(4.0)) or (math_max(0.0, raw_val) * sv)
     raw_val = math_max(0.0, raw_val - thv)
-    st.dyn.w = TWO_PI * math_max(df, 0.2)
-    st.dyn.zeta = math_max(dz, 0.05)
-    st.dyn.k3 = (dr * st.dyn.zeta) / st.dyn.w
-    energy = math_max(0.0, G.dynamics2_step(st.dyn, raw_val, dt))
-    st.last_val = energy
+    if is_seek then
+        st.dyn = G.dynamics2_new(df, dz, dr, raw_val)
+        energy = raw_val
+    elseif is_ref then
+        energy = raw_val
+    else
+        st.dyn.w = TWO_PI * math_max(df, 0.2)
+        st.dyn.zeta = math_max(dz, 0.05)
+        st.dyn.k3 = (dr * st.dyn.zeta) / st.dyn.w
+        energy = math_max(0.0, G.dynamics2_step(st.dyn, raw_val, dt))
+    end
+    if not is_ref then st.last_val = energy end
 end
 
 energy = G.clamp(energy, 0.0, 3.0)
@@ -356,6 +425,7 @@ end
 --information:Aul2Box 音声バス (音声データ取得・MIR 6指標を _G._AUL2_BUS.audio へ公開)
 --label:Aul2Box\音連動
 --require:2003500
+--filter
 --track@bus_ch:配信CH,1,16,1,1
 --track@sens:感度,0.1,10,2.0,0.05
 --track@beat_decay:ビート減衰,1,20,7.5,0.2
@@ -402,27 +472,90 @@ local bdec = safe_clamp(beat_decay, 1.0, 20.0, 7.5)
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
 local dt = 1.0 / fps
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
-_G._AU2_AUDIO_BUS_ST = _G._AU2_AUDIO_BUS_ST or {}
-local key = tostring(ch) .. ":" .. tostring(obj.effect_id or 1)
-local st = _G._AU2_AUDIO_BUS_ST[key]
-if not st or frame < st.last_frame or frame == 0 then
-    st = { last_frame = -1, mir_h = st and st.mir_h or nil, prev_bins = {}, onset_env = 0.0, bus_data = nil }
-    _G._AU2_AUDIO_BUS_ST[key] = st
+local function eval_bpm_pulse(scene_t)
+    if type(obj.getinfo) ~= "function" then return 0.0 end
+    local ok_bl, bl = pcall(obj.getinfo, "bpm_list")
+    if ok_bl and type(bl) == "table" and #bl > 0 then
+        local cur_b = bl[1]
+        for bi = 1, #bl do
+            local item = bl[bi]
+            if type(item) == "table" and type(item.start) == "number" and item.start <= scene_t + 1e-6 then
+                cur_b = item
+            end
+        end
+        if type(cur_b) == "table" and type(cur_b.tempo) == "number" and cur_b.tempo > 0 then
+            local off = (type(cur_b.offset) == "number") and cur_b.offset or (cur_b.start or 0.0)
+            local bpos = (scene_t - off) * (cur_b.tempo / 60.0)
+            local bph = bpos - math_floor(bpos)
+            return math_max(0.0, 1.0 - bph * 4.0)
+        end
+    end
+    local ok_b, tempo, _, boff = pcall(obj.getinfo, "bpm")
+    if ok_b and type(tempo) == "number" and tempo > 0 then
+        local bpos = (scene_t - (type(boff) == "number" and boff or 0.0)) * (tempo / 60.0)
+        local bph = bpos - math_floor(bpos)
+        return math_max(0.0, 1.0 - bph * 4.0)
+    end
+    return 0.0
 end
 
+local nat = G and G.native and G.native() or nil
+_G._AU2_AUDIO_BUS_ST = _G._AU2_AUDIO_BUS_ST or {}
+_G._AU2_AUDIO_BUS_SEQ = (_G._AU2_AUDIO_BUS_SEQ or 0) + 1
+local key = tostring(obj.scene_id or 0) .. ":" .. tostring(ch) .. ":" .. tostring(obj.effect_id or 1)
+local st = _G._AU2_AUDIO_BUS_ST[key]
+if not st then
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_AUDIO_BUS_ST) do
+        n_live = n_live + 1
+        local s = (type(v) == "table" and v.seq) or 0
+        if s < oldest_seq then oldest_seq = s; oldest_k = k end
+    end
+    if n_live >= 32 and oldest_k then
+        local ev = _G._AU2_AUDIO_BUS_ST[oldest_k]
+        if type(ev) == "table" and ev.mir_h and nat and type(nat.destroy) == "function" then
+            pcall(nat.destroy, ev.mir_h)
+        end
+        _G._AU2_AUDIO_BUS_ST[oldest_k] = nil
+    end
+    st = { last_frame = -1, mir_h = nil, mir_gc = nil, mir_sr = 0, prev_bins = {}, onset_env = 0.0, bus_data = nil, seq = _G._AU2_AUDIO_BUS_SEQ }
+    _G._AU2_AUDIO_BUS_ST[key] = st
+else
+    st.seq = _G._AU2_AUDIO_BUS_SEQ
+end
+local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+if is_seek then
+    st.onset_env = 0.0
+end
+
+local out_bus_data = st.bus_data
 if frame ~= st.last_frame then
-    st.last_frame = frame
+    if not is_ref then st.last_frame = frame end
     local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
     local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
     local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
     local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
     local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+    local sr_sig = math_floor(sr + 0.5)
 
     local bins84, nat_res, used_native = {}, nil, false
-    local nat = G and G.native and G.native() or nil
     if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        if not st.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then st.mir_h = hnd end end
+        local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
+        if not valid_h then
+            if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
+            st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+            if ok_c and hnd then
+                st.mir_h = hnd
+                st.mir_sr = sr_sig
+                if type(nat.wrap_handle) == "function" then
+                    local ok_w, ud = pcall(nat.wrap_handle, hnd)
+                    if ok_w then st.mir_gc = ud end
+                end
+            end
+        end
         if st.mir_h then
             local ok_q, b84 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
             if ok_q and type(b84) == "table" and #b84 >= 84 then bins84 = b84; used_native = true end
@@ -465,40 +598,47 @@ if frame ~= st.last_frame then
         local bi = math_max(0.0, bins84[i] or 0.0)
         if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
         local lv = math_log(1.0 + bi * 12.0)
-        local pv = st.prev_bins[i] or 0.0
-        if lv > pv then flux_all = flux_all + (lv - pv) end
-        st.prev_bins[i] = lv
+        if not is_seek then
+            local pv = st.prev_bins[i] or lv
+            if lv > pv then flux_all = flux_all + (lv - pv) end
+        end
+        if not is_ref then st.prev_bins[i] = lv end
     end
     local onset_all = flux_all / 18.0
-    if nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if not is_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    local bpm_pulse = 0.0
     if beat_bpm_sync ~= 0 then
-        local ok_b, tempo, beat = pcall(obj.getinfo, "bpm")
-        if ok_b and type(tempo) == "number" and tempo > 0 and type(beat) == "number" then
-            onset_all = math_max(onset_all, math_max(0.0, 1.0 - (beat % 1.0) * 4.0) * 0.45)
+        local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + frame) * dt)) or safe_clamp(obj.time, 0.0, 1e6, frame * dt)
+        bpm_pulse = eval_bpm_pulse(scene_t)
+        if bpm_pulse > 0.0 then
+            onset_all = math_max(onset_all, bpm_pulse * 0.65)
         end
     end
-    st.onset_env = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    local next_onset = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    if not is_ref then st.onset_env = next_onset end
 
     local sk = used_native and 5.0 or 1.8
     local m_bass, m_mid, m_treble = (b_lo / 24.0) * sk, (b_mid / 36.0) * sk, (b_hi / 24.0) * sk
     local m_rms = (nat_res and nat_res.env) and (nat_res.env * 3.5) or (pcm_rms * 3.2)
     local m_peak = math_max(pcm_peak, m_rms)
     local function cl(v, hi) return math_max(0.0, math_min(hi, v)) end
-    st.bus_data = {
-        rms    = cl(m_rms * sv, 4.0),
-        peak   = cl(m_peak * sv, 4.0),
-        bass   = cl(m_bass * sv, 4.0),
-        mid    = cl(m_mid * sv, 4.0),
-        treble = cl(m_treble * sv, 4.0),
-        beat   = cl(st.onset_env * sv, 4.0),
-        energy = cl(m_rms * sv, 3.0),
-        frame  = frame
+    out_bus_data = {
+        rms       = cl(m_rms * sv, 4.0),
+        peak      = cl(m_peak * sv, 4.0),
+        bass      = cl(m_bass * sv, 4.0),
+        mid       = cl(m_mid * sv, 4.0),
+        treble    = cl(m_treble * sv, 4.0),
+        beat      = cl(next_onset * sv, 4.0),
+        bpm_pulse = cl(bpm_pulse, 1.0),
+        energy    = cl(m_rms * sv, 3.0),
+        frame     = frame
     }
+    if not is_ref then st.bus_data = out_bus_data end
 end
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
-_G._AUL2_BUS.audio[ch] = st.bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, energy = 0, frame = frame }
+_G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, bpm_pulse = 0, energy = 0, frame = frame }
 
 @画像波形
 --information:Aul2Box 画像波形 (自レイヤー画像UV切出し 2DブロックVU/3D立体棒/3D円筒ロール音声スペクトラム)
@@ -568,17 +708,33 @@ if n_bins < 2 then n_bins = 2 end
 local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", math_max(64, n_bins * 4))
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 4
 
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 _G._AU2_IMG_WAVE = _G._AU2_IMG_WAVE or {}
-local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AU2_IMG_WAVE_SEQ = (_G._AU2_IMG_WAVE_SEQ or 0) + 1
+local key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 local st = _G._AU2_IMG_WAVE[key]
-if not st or frame < st.last_frame or frame == 0 or st.n ~= n_bins then
-    st = { last_frame = -1, n = n_bins, levels = {} }
+if not st or st.n ~= n_bins then
+    if not st then
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_IMG_WAVE) do
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+        if n_live >= 32 and oldest_k then _G._AU2_IMG_WAVE[oldest_k] = nil end
+    end
+    st = { last_frame = -1, n = n_bins, levels = {}, seq = _G._AU2_IMG_WAVE_SEQ }
     for i = 1, n_bins do st.levels[i] = 0.0 end
     _G._AU2_IMG_WAVE[key] = st
+else
+    st.seq = _G._AU2_IMG_WAVE_SEQ
 end
+local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
 
+local levels_use = st.levels
 if frame ~= st.last_frame then
     local ns = has_spec and #spec_buf or 0
+    if is_ref then levels_use = {} end
     for i = 1, n_bins do
         local u = (i - 1) / math_max(n_bins - 1, 1)
         local u_m = (iw_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
@@ -594,10 +750,14 @@ if frame ~= st.last_frame then
         end
         local lv = math_log(1.0 + math_max(0.0, raw) * gain * 5.0) / math_log(6.0)
         if lv < 0.0 then lv = 0.0 elseif lv > 1.0 then lv = 1.0 end
-        local cur = st.levels[i] or 0.0
-        st.levels[i] = (lv > cur) and (cur * 0.3 + lv * 0.7) or (cur * decay + lv * (1.0 - decay))
+        if is_seek or is_ref then
+            levels_use[i] = lv
+        else
+            local cur = st.levels[i] or 0.0
+            levels_use[i] = (lv > cur) and (cur * 0.3 + lv * 0.7) or (cur * decay + lv * (1.0 - decay))
+        end
     end
-    st.last_frame = frame
+    if not is_ref then st.last_frame = frame end
 end
 
 local hw, hh = w * 0.5, h * 0.5
@@ -624,16 +784,16 @@ if mode == 0 then
             local v0, v1 = (iy + gy * 0.5) * ch, (iy + 1.0 - gy * 0.5) * ch
             local lit
             if dir == 0 then
-                local lv = st.levels[ix + 1] or 0.0
+                local lv = levels_use[ix + 1] or 0.0
                 lit = ((hdiv - 1 - iy) + 0.5) / hdiv <= lv
             elseif dir == 1 then
-                local lv = st.levels[ix + 1] or 0.0
+                local lv = levels_use[ix + 1] or 0.0
                 lit = (iy + 0.5) / hdiv <= lv
             elseif dir == 2 then
-                local lv = st.levels[iy + 1] or 0.0
+                local lv = levels_use[iy + 1] or 0.0
                 lit = ((wdiv - 1 - ix) + 0.5) / wdiv <= lv
             else
-                local lv = st.levels[iy + 1] or 0.0
+                local lv = levels_use[iy + 1] or 0.0
                 lit = (ix + 0.5) / wdiv <= lv
             end
             local q = { cx - pw, cy - ph, 0, cx + pw, cy - ph, 0, cx + pw, cy + ph, 0, cx - pw, cy + ph, 0, u0, v0, u1, v0, u1, v1, u0, v1 }
@@ -682,7 +842,7 @@ else
         if pw < 0.5 then pw = 0.5 end
         local hz = depth * 0.5
         for ix = 0, wdiv - 1 do
-            local lv = math_max(0.03, st.levels[ix + 1] or 0.0)
+            local lv = math_max(0.03, levels_use[ix + 1] or 0.0)
             local cx = -hw + (ix + 0.5) * cw
             local x0, x1 = cx - pw, cx + pw
             local y1 = hh
@@ -702,7 +862,7 @@ else
         local gap_a = da * gx * 0.5
         local gap_y = ch * gy * 0.5
         for ix = 0, wdiv - 1 do
-            local lv = st.levels[ix + 1] or 0.0
+            local lv = levels_use[ix + 1] or 0.0
             local a0 = ix * da + gap_a
             local a1 = (ix + 1) * da - gap_a
             local ca0, sa0 = math_cos(a0), math_sin(a0)
@@ -737,5 +897,6 @@ else
     if bn > 0 then obj.drawpoly(batch_q, cur_a or 1.0) end
 end
 
+obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")

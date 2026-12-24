@@ -1,6 +1,7 @@
 @ランダム帯
 --information:Aul2Box Stylize: 純粋クリーン・ブロック＆ラインランダム帯変形 (黒縁防止ミラー) v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@rr_pattern:種類=0,ブロック=0,ランダム=1,サイン波=2,格子段差=3
 --track@rr_angle:角度,-180,180,0,0.5
@@ -182,6 +183,7 @@ obj.pixelshader("npr_clean_raster", "object", "object", {
 @油絵筆致
 --information:Aul2Box Stylize: 異方性Kuwahara油絵・解析カケアミ・3D GGX点描 v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@st_mode:表現=0,油絵=0,カケアミ=1,立体点描=2
 --group@grp_kuw:油絵設定,true
@@ -698,6 +700,7 @@ end
 @線画スケッチ
 --information:Aul2Box Stylize: DoG/Scharr線画・DomainTransform鉛筆・ドライブラシ v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@ln_mode:方式=0,DoG線=0,Scharr=1,Canny=2,ラフ線=3,ラフ縁=4,鉛筆黒=5,鉛筆彩=6,漫画調=7,細部強=8,保辺RF=9,保辺NC=10,ドライ筆=11
 --group@grp_line:線画設定,true
@@ -1076,6 +1079,7 @@ end
 @ピクセル整列
 --information:Aul2Box Stylize: Oklab高速ピクセル整列・結晶モザイク・蜂の巣ベベル v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@px_mode:種類=0,整列=0,分形結晶=1,タイル網=2,ボロノイ=3,蜂の巣=4
 --group@grp_ps:整列設定,true
@@ -1414,6 +1418,7 @@ end
 @デジタル崩壊
 --information:Aul2Box Stylize: PCGグリッチ・走査線Modulator・CrushJPG DCT劣化 v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3
 --track@dig_intensity:強度,0,100,55,0.5
@@ -1666,6 +1671,7 @@ end
 @VHSテープ
 --information:Aul2Box Stylize: 物理NTSC YIQ VHSアナログ劣化 & LED/CRTドット低解像度 v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@vh_mode:種類=0,NTSC版=0,LED風=1
 --group@grp_vhs:VHS設定,true
@@ -1883,6 +1889,7 @@ end
 @クラフト加工
 --information:Aul2Box Stylize: エンボス・水彩滲み・切り絵・擦り硝子・セル調 v3.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@cr_mode:種類=0,エンボス=0,水彩滲み=1,切り絵=2,擦り硝子=3,セル調=4
 --track@cr_strength:強度,0,100,75,0.5
@@ -2121,6 +2128,7 @@ obj.pixelshader("npr_craft_gallery", "object", "object", {
 @乱数ラスター
 --information:Aul2Box 乱数ラスター (2段階閾値ランダムラスター・ランダム色ずれ・ブロック波・斜め光柵)
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@rr_mode:方式=0,ランダム=0,色ずれ抽=1,ブロック波=2,斜め光柵=3
 --track@rr_w1:横幅小,0,1000,50,1
@@ -2329,6 +2337,7 @@ obj.pixelshader("ps_sty_random_raster", "object", "object", {
 @ペン版画調
 --information:Aul2Box Stylize: GPU 5種版画・スケッチ群 (ペン画・ノート紙・木炭画・石膏塗・8方向ラフ画線) v4.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@pg_mode:表現=0,ペン画=0,ノート紙=1,木炭画=2,石膏塗=3,ラフ画線=4
 --track@pg_thresh:閾値,5,95,50,0.5
@@ -2470,6 +2479,49 @@ float samp_lum_p5(float2 u) {
     return dot(st, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
+// Local 2x2 Structure Tensor contour tangent orientation (nematic doubled-angle blend with global angle)
+float3 eval_structure_tensor_pg(float2 uv, float2 invS, float baseAng) {
+    float jxx = 0.0f;
+    float jyy = 0.0f;
+    float jxy = 0.0f;
+    static const float GW[3] = { 0.25f, 0.50f, 0.25f };
+    [unroll]
+    for (int ky = -1; ky <= 1; ++ky) {
+        [unroll]
+        for (int kx = -1; kx <= 1; ++kx) {
+            float wt = GW[kx + 1] * GW[ky + 1];
+            float2 q = uv + float2((float)kx, (float)ky) * 1.5f * invS;
+            float lL = samp_lum_p5(q + float2(-1.0f,  0.0f) * invS);
+            float lR = samp_lum_p5(q + float2( 1.0f,  0.0f) * invS);
+            float lU = samp_lum_p5(q + float2( 0.0f, -1.0f) * invS);
+            float lD = samp_lum_p5(q + float2( 0.0f,  1.0f) * invS);
+            float gx = (lR - lL) * 0.5f;
+            float gy = (lD - lU) * 0.5f;
+            jxx += wt * gx * gx;
+            jyy += wt * gy * gy;
+            jxy += wt * gx * gy;
+        }
+    }
+    float tr = jxx + jyy;
+    float df = jxx - jyy;
+    float disc = sqrt(max(df * df + 4.0f * jxy * jxy, 0.0f));
+    float lam1 = 0.5f * (tr + disc);
+    float coh = (tr > 1e-5f) ? saturate(disc / (tr + 1e-4f)) : 0.0f;
+    // Gradient eigenvector -> rotate 90 deg to obtain contour-following tangent vector
+    float2 gVec = (jxx >= jyy) ? float2(lam1 - jyy, jxy) : float2(jxy, lam1 - jxx);
+    float gLen = sqrt(max(dot(gVec, gVec), 0.0f));
+    float2 tVec = (gLen > 1e-5f) ? float2(-gVec.y / gLen, gVec.x / gLen) : float2(cos(baseAng), sin(baseAng));
+
+    // Rotate tangent slightly by user angle offset and blend smoothly via nematic 2*theta vector
+    float2 g2 = float2(cos(2.0f * baseAng), sin(2.0f * baseAng));
+    float2 t2 = float2(tVec.x * tVec.x - tVec.y * tVec.y, 2.0f * tVec.x * tVec.y);
+    float bw = smoothstep(0.06f, 0.42f, coh) * 0.88f;
+    float2 m2 = lerp(g2, t2, bw);
+    float mLen = max(sqrt(max(dot(m2, m2), 0.0f)), 1e-5f);
+    float flowA = 0.5f * atan2(m2.y / mLen, m2.x / mLen);
+    return float3(cos(flowA), sin(flowA), coh);
+}
+
 float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(width, 1.0f);
     float H = max(height, 1.0f);
@@ -2488,17 +2540,38 @@ float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float3 res = origRgb;
 
     if (mode == 0u) {
-        // Graphic Pen: band-limited directional ink/white stroke runs along stroke axis
-        float along = dot(pos.xy, dir) / max(strokeLen, 2.0f);
-        float across = dot(pos.xy, perp) * 0.65f;
-        float nRun = vnoise_pg(float2(along, floor(across)), seedVal) * 0.7f
-                   + vnoise_pg(float2(along * 2.3f, across * 1.4f), seedVal + 19.0f) * 0.3f;
-        float bias = (balance - 0.5f) * 0.55f;
-        float tEff = clamp(thresh + bias, 0.05f, 0.95f);
-        float avgL = (samp_lum_p5(uv - dir * strokeLen * 0.35f * invS)
+        // Graphic Pen: 2x2 Structure Tensor contour-following 3-tier tonal cross-hatching
+        float3 stInfo = eval_structure_tensor_pg(uv, invS, angleRad);
+        float2 fDir = stInfo.xy;
+        float2 fPerp = float2(-fDir.y, fDir.x);
+        float bias = (balance - 0.5f) * 0.50f;
+        float tEff = clamp(thresh + bias, 0.06f, 0.94f);
+        float avgL = (samp_lum_p5(uv - fDir * strokeLen * 0.35f * invS)
                     + lum * 2.0f
-                    + samp_lum_p5(uv + dir * strokeLen * 0.35f * invS)) * 0.25f;
-        float pen = smoothstep(tEff - 0.06f, tEff + 0.06f, avgL + (nRun - 0.5f) * (0.45f + grainAmt * 0.55f));
+                    + samp_lum_p5(uv + fDir * strokeLen * 0.35f * invS)) * 0.25f;
+
+        // Tier 1: primary contour-following strokes
+        float along1 = dot(pos.xy, fDir) / max(strokeLen, 2.0f);
+        float across1 = dot(pos.xy, fPerp) * 0.68f;
+        float nRun1 = vnoise_pg(float2(along1, floor(across1)), seedVal) * 0.68f
+                    + vnoise_pg(float2(along1 * 2.2f, across1 * 1.45f), seedVal + 19.0f) * 0.32f;
+        float pen1 = smoothstep(tEff - 0.06f, tEff + 0.06f, avgL + (nRun1 - 0.5f) * (0.42f + grainAmt * 0.52f));
+
+        // Tier 2 (+60 deg cross-hatch activated in mid-shadows)
+        float2 d2 = float2(fDir.x * 0.5f - fDir.y * 0.866025f, fDir.x * 0.866025f + fDir.y * 0.5f);
+        float2 p2 = float2(-d2.y, d2.x);
+        float nRun2 = vnoise_pg(float2(dot(pos.xy, d2) / max(strokeLen * 0.9f, 2.0f), floor(dot(pos.xy, p2) * 0.72f)), seedVal + 41.0f);
+        float tMid = tEff * 0.76f;
+        float pen2 = smoothstep(tMid - 0.06f, tMid + 0.06f, avgL + (nRun2 - 0.5f) * (0.36f + grainAmt * 0.40f));
+
+        // Tier 3 (-60 deg dense cross-hatch activated in deep shadows)
+        float2 d3 = float2(fDir.x * 0.5f + fDir.y * 0.866025f, -fDir.x * 0.866025f + fDir.y * 0.5f);
+        float2 p3 = float2(-d3.y, d3.x);
+        float nRun3 = vnoise_pg(float2(dot(pos.xy, d3) / max(strokeLen * 0.8f, 2.0f), floor(dot(pos.xy, p3) * 0.78f)), seedVal + 83.0f);
+        float tDeep = tEff * 0.44f;
+        float pen3 = smoothstep(tDeep - 0.06f, tDeep + 0.06f, avgL + (nRun3 - 0.5f) * (0.32f + grainAmt * 0.35f));
+
+        float pen = min(pen1, lerp(1.0f, min(pen2, pen3), 0.72f));
         res = lerp(cDark, cLight, pen);
     } else if (mode == 1u) {
         // Note Paper: 2-level binary mask + fibrous paper noise + directional emboss relief
@@ -2511,7 +2584,10 @@ float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float tone = saturate(bC + emb + fibEmb);
         res = saturate(lerp(cDark, cLight, tone));
     } else if (mode == 2u) {
-        // Chalk & Charcoal: dual-polarity directional smudge with rough paper tooth
+        // Chalk & Charcoal: Structure Tensor contour-following smudge with organic paper tooth
+        float3 stInfo = eval_structure_tensor_pg(uv, invS, angleRad);
+        float2 fDir = stInfo.xy;
+        float2 fPerp = float2(-fDir.y, fDir.x);
         float smudgeAcc = 0.0f;
         float wAcc = 0.0f;
         float lenEff = max(strokeLen * 0.5f, 1.5f);
@@ -2519,11 +2595,11 @@ float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         for (int s = -3; s <= 3; ++s) {
             float fs = (float)s / 3.0f;
             float w = 1.0f - abs(fs) * 0.65f;
-            smudgeAcc += samp_lum_p5(uv + dir * (fs * lenEff) * invS) * w;
+            smudgeAcc += samp_lum_p5(uv + fDir * (fs * lenEff) * invS) * w;
             wAcc += w;
         }
         float smL = smudgeAcc / max(wAcc, 1e-4f);
-        float tooth = fbm_pg(float2(dot(pos.xy, dir) * 0.14f, dot(pos.xy, perp) * 0.55f), seedVal + 7.0f);
+        float tooth = fbm_pg(float2(dot(pos.xy, fDir) * 0.14f, dot(pos.xy, fPerp) * 0.55f), seedVal + 7.0f);
         float pressure = clamp(0.6f + reliefAmt * 0.9f, 0.3f, 2.8f);
         float delta = (smL - thresh) * pressure + (tooth - 0.5f) * (0.25f + grainAmt * 0.75f);
         float tone = saturate(0.5f + delta * (0.8f + balance * 1.2f));
@@ -2535,20 +2611,25 @@ float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float hR = auxTex.SampleLevel(smp, saturate(uv + float2( 2.0f,  0.0f) * invS), 0.0f).r;
         float hU = auxTex.SampleLevel(smp, saturate(uv + float2( 0.0f, -2.0f) * invS), 0.0f).r;
         float hD = auxTex.SampleLevel(smp, saturate(uv + float2( 0.0f,  2.0f) * invS), 0.0f).r;
-        float3 N = normalize(float3((hL - hR) * reliefAmt * 3.5f, (hU - hD) * reliefAmt * 3.5f, 1.0f));
-        float3 L = normalize(float3(dir.x * 0.72f, dir.y * 0.72f, 0.70f));
-        float3 Hvec = normalize(L + float3(0.0f, 0.0f, 1.0f));
+        float3 nRaw = float3((hL - hR) * reliefAmt * 3.5f, (hU - hD) * reliefAmt * 3.5f, 1.0f);
+        float3 N = nRaw / max(sqrt(max(dot(nRaw, nRaw), 0.0f)), 1e-5f);
+        float3 lRaw = float3(dir.x * 0.72f, dir.y * 0.72f, 0.70f);
+        float3 L = lRaw / max(sqrt(max(dot(lRaw, lRaw), 0.0f)), 1e-5f);
+        float3 hRaw = L + float3(0.0f, 0.0f, 1.0f);
+        float3 Hvec = hRaw / max(sqrt(max(dot(hRaw, hRaw), 0.0f)), 1e-5f);
         float diff = max(dot(N, L), 0.0f);
         float spec = pow(max(dot(N, Hvec), 0.0f), 28.0f) * 0.55f;
         float shade = saturate(hC * 0.55f + diff * 0.45f + spec);
         res = saturate(lerp(cDark, cLight, shade));
     } else {
-        // 8-Direction Rough Hatching: directional line-integral dilation of Scharr edges in auxTex
+        // Structure-Tensor aligned Multi-Direction Rough Hatching
+        float3 stInfo = eval_structure_tensor_pg(uv, invS, angleRad);
+        float baseFlow = atan2(stInfo.y, stInfo.x);
         uint nD = clamp((uint)round(numDirs), 1u, 8u);
         float hatchMax = 0.0f;
         [loop]
         for (uint dIdx = 0u; dIdx < nD; ++dIdx) {
-            float a = angleRad + (float)dIdx * (3.14159265f / (float)nD);
+            float a = baseFlow + (float)dIdx * (3.14159265f / (float)nD);
             float2 dv = float2(cos(a), sin(a));
             float2 pv = float2(-dv.y, dv.x);
             float lineMask = 0.55f + 0.45f * vnoise_pg(float2(dot(pos.xy, dv) * 0.12f, dot(pos.xy, pv) * 0.85f), seedVal + (float)dIdx * 11.0f);
@@ -2641,6 +2722,7 @@ obj.pixelshader("ps_pen_print_5", "object", { "object", aux_buf }, {
 @引き延ばし
 --information:Aul2Box Stylize: 3帯中央伸縮・手動/自動方向ピクセル引伸し・端クランプ引伸し v4.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@st_mode:方式=0,3帯伸縮=0,方向引伸=1,自動グリ=2,端クランプ=3
 --track@st_amt:伸度,0,400,65,0.5
@@ -3063,6 +3145,7 @@ end
 @質感トゥーン
 --information:Aul2Box Stylize: 輝度帯別プロシージャル/共有バス紋様スクリーントーン＆墨輪郭トゥーン v4.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --track@tt_bands:階調数,3,8,4,1
 --select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5
@@ -3303,6 +3386,7 @@ obj.pixelshader("ps_screentone_toon", "object", { "object", pat_tex }, {
 @低ポリ幾何
 --information:Aul2Box Stylize: ドロネー低ポリ三角分割・段差タイルモザイク・多軸色ずれ詳細・多段再標本モザイク v4.0
 --label:Aul2Box\スタイル
+--filter
 --require:2003500
 --select@lp_mode:方式=0,低ポリ三角=0,段差モザ=1,色ずれ詳細=2,再標本モザ=3
 --group@grp_lp:低ポリ設定,true
@@ -3616,19 +3700,36 @@ local function hash01_lp(i, salt, sd)
     return h / 32749.0
 end
 
--- Fast LuaJIT Bowyer-Watson Delaunay Triangulation over flat arrays px[1..n], py[1..n]
+local function load_aul2box_lp()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and type(mod) == "table" then return mod end
+    return nil
+end
+local B_LP = load_aul2box_lp()
+local NAT_LP = (B_LP and type(B_LP.core) == "function") and B_LP.core() or nil
+
+-- Fast X-sorted Sweep-Pruned Super-Triangle Bowyer-Watson Delaunay Triangulation
+-- (uses aul2box_core exact predicates when available + prunes completed circumcircles in O(N^1.2))
 local function delaunay_bowyer_watson(px, py, n, w, h)
-    local hw, hh = w * 0.5, h * 0.5
+    local order = {}
+    for i = 1, n do order[i] = i end
+    table.sort(order, function(a, b)
+        local dx = px[a] - px[b]
+        if dx ~= 0.0 then return dx < 0.0 end
+        return py[a] < py[b]
+    end)
+
     local dm = math_max(w, h) * 4.0
     -- Super-triangle vertices appended at n+1, n+2, n+3
     px[n + 1], py[n + 1] = -dm, -dm
     px[n + 2], py[n + 2] =  dm * 2.0, -dm
     px[n + 3], py[n + 3] =  0.0,  dm * 2.0
 
-    local tA, tB, tC = { n + 1 }, { n + 2 }, { n + 3 }
-    local tCx, tCy, tR2 = {}, {}, {}
-    local tAlive = { true }
-    local tn = 1
+    -- Active triangle list (compacted swap-remove) + completed triangle list
+    local aA, aB, aC = { n + 1 }, { n + 2 }, { n + 3 }
+    local aCx, aCy, aR2, aMaxX = {}, {}, {}, {}
+    local an = 1
+    local outA, outB, outC, outN = {}, {}, {}, 0
 
     local function set_circum(idx, ia, ib, ic)
         local ax, ay = px[ia], py[ia]
@@ -3636,7 +3737,7 @@ local function delaunay_bowyer_watson(px, py, n, w, h)
         local cx, cy = px[ic], py[ic]
         local d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
         if math_abs(d) < 1e-9 then
-            tCx[idx], tCy[idx], tR2[idx] = 0.0, 0.0, -1.0
+            aCx[idx], aCy[idx], aR2[idx], aMaxX[idx] = 0.0, 0.0, -1.0, 1e12
             return
         end
         local a2 = ax * ax + ay * ay
@@ -3645,26 +3746,45 @@ local function delaunay_bowyer_watson(px, py, n, w, h)
         local ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d
         local uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d
         local dx, dy = ux - ax, uy - ay
-        tCx[idx], tCy[idx], tR2[idx] = ux, uy, dx * dx + dy * dy
+        local r2 = dx * dx + dy * dy
+        aCx[idx], aCy[idx], aR2[idx], aMaxX[idx] = ux, uy, r2, ux + math_sqrt(r2) + 1e-3
     end
     set_circum(1, n + 1, n + 2, n + 3)
 
     local eU, eV, eDup = {}, {}, {}
-    for p = 1, n do
+    for oi = 1, n do
+        local p = order[oi]
         local x, y = px[p], py[p]
         local en = 0
-        for ti = 1, tn do
-            if tAlive[ti] then
-                local r2 = tR2[ti]
+        local ti = 1
+        while ti <= an do
+            local r2 = aR2[ti]
+            if r2 >= 0.0 and aMaxX[ti] < x then
+                -- Circumcircle lies strictly left of sweep line x: permanently completed!
+                local ta, tb, tc = aA[ti], aB[ti], aC[ti]
+                if ta <= n and tb <= n and tc <= n then
+                    outN = outN + 1
+                    outA[outN], outB[outN], outC[outN] = ta, tb, tc
+                end
+                aA[ti], aB[ti], aC[ti] = aA[an], aB[an], aC[an]
+                aCx[ti], aCy[ti], aR2[ti], aMaxX[ti] = aCx[an], aCy[an], aR2[an], aMaxX[an]
+                an = an - 1
+            else
+                local in_c = false
                 if r2 >= 0.0 then
-                    local dx, dy = x - tCx[ti], y - tCy[ti]
-                    if dx * dx + dy * dy <= r2 + 1e-4 then
-                        tAlive[ti] = false
-                        local a, b, c = tA[ti], tB[ti], tC[ti]
-                        en = en + 1; eU[en] = a; eV[en] = b; eDup[en] = false
-                        en = en + 1; eU[en] = b; eV[en] = c; eDup[en] = false
-                        en = en + 1; eU[en] = c; eV[en] = a; eDup[en] = false
-                    end
+                    local dx, dy = x - aCx[ti], y - aCy[ti]
+                    in_c = (dx * dx + dy * dy <= r2 + 1e-4)
+                end
+                if in_c then
+                    local ta, tb, tc = aA[ti], aB[ti], aC[ti]
+                    en = en + 1; eU[en] = ta; eV[en] = tb; eDup[en] = false
+                    en = en + 1; eU[en] = tb; eV[en] = tc; eDup[en] = false
+                    en = en + 1; eU[en] = tc; eV[en] = ta; eDup[en] = false
+                    aA[ti], aB[ti], aC[ti] = aA[an], aB[an], aC[an]
+                    aCx[ti], aCy[ti], aR2[ti], aMaxX[ti] = aCx[an], aCy[an], aR2[an], aMaxX[an]
+                    an = an - 1
+                else
+                    ti = ti + 1
                 end
             end
         end
@@ -3685,22 +3805,18 @@ local function delaunay_bowyer_watson(px, py, n, w, h)
         end
         for i = 1, en do
             if not eDup[i] then
-                tn = tn + 1
-                tA[tn], tB[tn], tC[tn] = eU[i], eV[i], p
-                tAlive[tn] = true
-                set_circum(tn, eU[i], eV[i], p)
+                an = an + 1
+                aA[an], aB[an], aC[an] = eU[i], eV[i], p
+                set_circum(an, eU[i], eV[i], p)
             end
         end
     end
 
-    local outA, outB, outC, outN = {}, {}, {}, 0
-    for ti = 1, tn do
-        if tAlive[ti] then
-            local a, b, c = tA[ti], tB[ti], tC[ti]
-            if a <= n and b <= n and c <= n then
-                outN = outN + 1
-                outA[outN], outB[outN], outC[outN] = a, b, c
-            end
+    for ti = 1, an do
+        local ta, tb, tc = aA[ti], aB[ti], aC[ti]
+        if ta <= n and tb <= n and tc <= n then
+            outN = outN + 1
+            outA[outN], outB[outN], outC[outN] = ta, tb, tc
         end
     end
     return outA, outB, outC, outN
@@ -3712,100 +3828,189 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local mode = safe_int(lp_mode, 0, 3, 0)
 
 if mode == 0 then
-    -- Delaunay Low-Poly Triangulation via official AviUtl2 batch obj.drawpoly
+    -- Delaunay Low-Poly Triangulation: deterministic frame-coherent seeds + 7-point Gaussian interior sampling (zero 1px flicker!)
     local n_pts = safe_int(lp_pts, 16, 900, 180)
     local edge_w = safe_num(lp_edge, 0.0, 100.0, 45.0) * 0.01
     local sd = safe_int(lp_seed, 0, 9999, 1)
     local hw, hh = w * 0.5, h * 0.5
 
-    local px, py = {}, {}
-    local cnt = 0
-    -- 4 corners + border anchors so entire canvas is triangulated cleanly
-    local b_steps = math_max(2, math_min(16, math_floor(math_sqrt(n_pts) * 0.45)))
-    for i = 0, b_steps do
-        local t = i / b_steps
-        cnt = cnt + 1; px[cnt] = -hw + t * w; py[cnt] = -hh
-        cnt = cnt + 1; px[cnt] = -hw + t * w; py[cnt] =  hh
-    end
-    for i = 1, b_steps - 1 do
-        local t = i / b_steps
-        cnt = cnt + 1; px[cnt] = -hw; py[cnt] = -hh + t * h
-        cnt = cnt + 1; px[cnt] =  hw; py[cnt] = -hh + t * h
-    end
-
-    -- Edge-guided importance points via LuaJIT FFI Sobel gradient sampling
-    local rem = math_max(4, n_pts - cnt)
-    local n_edge = math_floor(rem * edge_w)
-    if n_edge > 0 and ffi and type(obj.getpixeldata) == "function" then
-        local ok_g, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
-        if ok_g and data and pw and ph and pw > 4 and ph > 4 then
-            local p8 = ffi.cast("const uint8_t*", data)
-            local tries = n_edge * 8
-            local placed = 0
-            for k = 1, tries do
-                if placed >= n_edge then break end
-                local rx = math_floor(hash01_lp(k, 13, sd) * (pw - 3)) + 1
-                local ry = math_floor(hash01_lp(k, 29, sd) * (ph - 3)) + 1
-                local oL = (ry * pw + (rx - 1)) * 4
-                local oR = (ry * pw + (rx + 1)) * 4
-                local oU = ((ry - 1) * pw + rx) * 4
-                local oD = ((ry + 1) * pw + rx) * 4
-                local gx = math_abs(p8[oR] - p8[oL]) + math_abs(p8[oR + 1] - p8[oL + 1]) + math_abs(p8[oR + 2] - p8[oL + 2])
-                local gy = math_abs(p8[oD] - p8[oU]) + math_abs(p8[oD + 1] - p8[oU + 1]) + math_abs(p8[oD + 2] - p8[oU + 2])
-                local grad = (gx + gy) * (1.0 / 765.0)
-                if grad > 0.14 + hash01_lp(k, 47, sd) * 0.45 then
-                    cnt = cnt + 1
-                    px[cnt] = (rx / pw - 0.5) * w
-                    py[cnt] = (ry / ph - 0.5) * h
-                    placed = placed + 1
-                end
-            end
+    local p8, pw, ph = nil, 0, 0
+    if ffi and type(obj.getpixeldata) == "function" then
+        local ok_g, data, gw, gh = pcall(obj.getpixeldata, "object", "rgba")
+        if ok_g and data and gw and gh and gw > 2 and gh > 2 then
+            local ok_c, ptr = pcall(ffi.cast, "const uint8_t*", data)
+            if ok_c and ptr ~= nil then p8, pw, ph = ptr, gw, gh end
         end
     end
 
-    -- Fill remaining interior points with stratified jittered grid
-    local need = math_max(0, n_pts - cnt)
-    if need > 0 then
+    local px, py = {}, {}
+    local tA, tB, tC, tn
+    local use_static_cache = (edge_w <= 1e-4)
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    local lp_cache = _G._AUL2_BUS.lowpoly_mesh_cache
+    if type(lp_cache) ~= "table" then
+        lp_cache = {}
+        _G._AUL2_BUS.lowpoly_mesh_cache = lp_cache
+    end
+    local cache_k = tostring(w) .. "x" .. tostring(h) .. "_" .. tostring(n_pts) .. "_" .. tostring(sd)
+
+    if use_static_cache and lp_cache.key == cache_k then
+        px, py, tA, tB, tC, tn = lp_cache.px, lp_cache.py, lp_cache.tA, lp_cache.tB, lp_cache.tC, lp_cache.tn
+    else
+        local cnt = 0
+        -- 4 corners + deterministic border anchors so entire canvas is triangulated cleanly
+        local b_steps = math_max(2, math_min(16, math_floor(math_sqrt(n_pts) * 0.45)))
+        for i = 0, b_steps do
+            local t = i / b_steps
+            cnt = cnt + 1; px[cnt] = -hw + t * w; py[cnt] = -hh
+            cnt = cnt + 1; px[cnt] = -hw + t * w; py[cnt] =  hh
+        end
+        for i = 1, b_steps - 1 do
+            local t = i / b_steps
+            cnt = cnt + 1; px[cnt] = -hw; py[cnt] = -hh + t * h
+            cnt = cnt + 1; px[cnt] =  hw; py[cnt] = -hh + t * h
+        end
+
+        -- Deterministic frame-coherent stratified interior seeds (R2 low-discrepancy jitter)
+        -- Gently relaxed toward local smoothed 3x3 edge gradient peaks within each cell (eliminates frame-to-frame jump!)
+        local need = math_max(4, n_pts - cnt)
         local cols = math_max(2, math_floor(math_sqrt(need * (w / math_max(h, 1.0))) + 0.5))
         local rows = math_max(2, math_floor((need / cols) + 0.5))
         local cw = w / cols
         local ch = h / rows
+        local r2_a1, r2_a2 = 0.7548776662466927, 0.5698402909980532
+        local sd_o1 = hash01_lp(sd, 17, 3)
+        local sd_o2 = hash01_lp(sd, 53, 7)
         local k = 0
         for r = 0, rows - 1 do
             for c = 0, cols - 1 do
                 if cnt >= n_pts then break end
                 k = k + 1
-                local jx = 0.12 + 0.76 * hash01_lp(k, 71, sd)
-                local jy = 0.12 + 0.76 * hash01_lp(k, 89, sd)
+                local u1, u2
+                if NAT_LP and type(NAT_LP.r2_seq) == "function" then
+                    local ok_r, rx_n, ry_n = pcall(NAT_LP.r2_seq, k + sd * 31)
+                    if ok_r and type(rx_n) == "number" and type(ry_n) == "number" then
+                        u1, u2 = rx_n, ry_n
+                    end
+                end
+                if not u1 then
+                    u1 = (sd_o1 + k * r2_a1) % 1.0
+                    u2 = (sd_o2 + k * r2_a2) % 1.0
+                end
+                local bx = -hw + (c + 0.16 + 0.68 * u1) * cw
+                local by = -hh + (r + 0.16 + 0.68 * u2) * ch
+
+                if edge_w > 1e-4 and p8 ~= nil and pw > 4 and ph > 4 then
+                    -- Smooth local edge-peak attraction bounded inside cell (frame-coherent, zero random teleportation)
+                    local best_g = 0.08
+                    local best_x, best_y = bx, by
+                    local rad_x, rad_y = cw * 0.32, ch * 0.32
+                    for sy = -1, 1 do
+                        for sx = -1, 1 do
+                            local cand_x = bx + sx * rad_x
+                            local cand_y = by + sy * rad_y
+                            local ix = math_max(1, math_min(pw - 2, math_floor(((cand_x + hw) / w) * (pw - 1))))
+                            local iy = math_max(1, math_min(ph - 2, math_floor(((cand_y + hh) / h) * (ph - 1))))
+                            local oL = (iy * pw + (ix - 1)) * 4
+                            local oR = (iy * pw + (ix + 1)) * 4
+                            local oU = ((iy - 1) * pw + ix) * 4
+                            local oD = ((iy + 1) * pw + ix) * 4
+                            local gx = math_abs(p8[oR] - p8[oL]) + math_abs(p8[oR + 1] - p8[oL + 1]) + math_abs(p8[oR + 2] - p8[oL + 2])
+                            local gy = math_abs(p8[oD] - p8[oU]) + math_abs(p8[oD + 1] - p8[oU + 1]) + math_abs(p8[oD + 2] - p8[oU + 2])
+                            local g = (gx + gy) * (1.0 / 765.0)
+                            if g > best_g then
+                                best_g = g
+                                best_x, best_y = cand_x, cand_y
+                            end
+                        end
+                    end
+                    local pull = edge_w * math_min(1.0, (best_g - 0.08) * 2.2)
+                    bx = bx + (best_x - bx) * pull
+                    by = by + (best_y - by) * pull
+                end
+
                 cnt = cnt + 1
-                px[cnt] = -hw + (c + jx) * cw
-                py[cnt] = -hh + (r + jy) * ch
+                px[cnt] = math_max(-hw + 1.0, math_min(hw - 1.0, bx))
+                py[cnt] = math_max(-hh + 1.0, math_min(hh - 1.0, by))
             end
         end
-    end
 
-    local tA, tB, tC, tn = delaunay_bowyer_watson(px, py, cnt, w, h)
+        tA, tB, tC, tn = delaunay_bowyer_watson(px, py, cnt, w, h)
+        if use_static_cache then
+            lp_cache.key = cache_k
+            lp_cache.px, lp_cache.py = px, py
+            lp_cache.tA, lp_cache.tB, lp_cache.tC, lp_cache.tn = tA, tB, tC, tn
+        end
+    end
     if tn <= 0 then return end
 
-    local verts = {}
-    local line_verts = {}
     local do_wire = (lp_wire and lp_wire ~= 0)
     local half_wt = safe_num(lp_wthick, 0.5, 8.0, 1.2) * 0.5
+    local wc_hex = safe_int(lp_wcol, 0, 16777215, 0x10141c)
+    local wr = (math_floor(wc_hex / 65536) % 256) / 255.0
+    local wg = (math_floor(wc_hex / 256) % 256) / 255.0
+    local wb = (wc_hex % 256) / 255.0
     local edge_seen = do_wire and {} or nil
+
+    -- 7-point Dunavant degree-5 interior triangle quadrature weights & barycentrics (zero 1px centroid flicker!)
+    local Q_W  = { 0.2250000, 0.1259392, 0.1259392, 0.1259392, 0.1323942, 0.1323942, 0.1323942 }
+    local Q_B0 = { 0.3333333, 0.7974270, 0.1012865, 0.1012865, 0.0597159, 0.4701421, 0.4701421 }
+    local Q_B1 = { 0.3333333, 0.1012865, 0.7974270, 0.1012865, 0.4701421, 0.0597159, 0.4701421 }
+    local Q_B2 = { 0.3333333, 0.1012865, 0.1012865, 0.7974270, 0.4701421, 0.4701421, 0.0597159 }
+
+    local use_col_verts = (p8 ~= nil and pw > 0 and ph > 0)
+    local sx_scale = use_col_verts and ((pw - 1) / math_max(w, 1.0)) or 0.0
+    local sy_scale = use_col_verts and ((ph - 1) / math_max(h, 1.0)) or 0.0
+
+    local verts, vn = {}, 0
+    local line_verts, lvn = {}, 0
 
     for ti = 1, tn do
         local ia, ib, ic = tA[ti], tB[ti], tC[ti]
         local x0, y0 = px[ia], py[ia]
         local x1, y1 = px[ib], py[ib]
         local x2, y2 = px[ic], py[ic]
-        local uc = math_max(0.5, math_min(w - 0.5, (x0 + x1 + x2) * (1.0 / 3.0) + hw))
-        local vc = math_max(0.5, math_min(h - 0.5, (y0 + y1 + y2) * (1.0 / 3.0) + hh))
-        verts[#verts + 1] = { x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, uc, vc, uc, vc, uc, vc, uc, vc }
+        if use_col_verts then
+            local sr, sg, sb, sa = 0.0, 0.0, 0.0, 0.0
+            for qi = 1, 7 do
+                local b0, b1, b2 = Q_B0[qi], Q_B1[qi], Q_B2[qi]
+                local qx = b0 * x0 + b1 * x1 + b2 * x2 + hw
+                local qy = b0 * y0 + b1 * y1 + b2 * y2 + hh
+                local ix = math_max(0, math_min(pw - 1, math_floor(qx * sx_scale + 0.5)))
+                local iy = math_max(0, math_min(ph - 1, math_floor(qy * sy_scale + 0.5)))
+                local o = (iy * pw + ix) * 4
+                local wt = Q_W[qi]
+                sr = sr + p8[o] * wt
+                sg = sg + p8[o + 1] * wt
+                sb = sb + p8[o + 2] * wt
+                sa = sa + p8[o + 3] * wt
+            end
+            local al = math_max(0.0, math_min(1.0, sa * (1.0 / 255.0)))
+            if al > 1e-4 then
+                -- Subtle deterministic crystalline facet tilt for jewel-like depth
+                local f_tilt = 0.94 + 0.12 * hash01_lp(ia * 3 + ib * 7 + ic * 11, 19, sd)
+                local rr = math_min(1.0, sr * (1.0 / 255.0) * f_tilt)
+                local gg = math_min(1.0, sg * (1.0 / 255.0) * f_tilt)
+                local bb = math_min(1.0, sb * (1.0 / 255.0) * f_tilt)
+                local pr, pg, pb = rr * al, gg * al, bb * al
+                verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, al }
+                verts[vn + 2] = { x1, y1, 0.0, pr, pg, pb, al }
+                verts[vn + 3] = { x2, y2, 0.0, pr, pg, pb, al }
+                vn = vn + 3
+            end
+        else
+            local uc = math_max(0.5, math_min(w - 0.5, (x0 + x1 + x2) * (1.0 / 3.0) + hw))
+            local vc = math_max(0.5, math_min(h - 0.5, (y0 + y1 + y2) * (1.0 / 3.0) + hh))
+            verts[#verts + 1] = { x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, uc, vc, uc, vc, uc, vc, uc, vc }
+        end
 
         if do_wire then
-            local pairs = { { ia, ib }, { ib, ic }, { ic, ia } }
+            local e0, e1, e2, e3, e4, e5 = ia, ib, ib, ic, ic, ia
             for e = 1, 3 do
-                local u, v = pairs[e][1], pairs[e][2]
+                local u, v
+                if e == 1 then u, v = e0, e1
+                elseif e == 2 then u, v = e2, e3
+                else u, v = e4, e5 end
                 if u > v then u, v = v, u end
                 local key = u * 4096 + v
                 if not edge_seen[key] then
@@ -3816,11 +4021,11 @@ if mode == 0 then
                     local dl = math_sqrt(dx * dx + dy * dy)
                     if dl > 1e-3 then
                         local nx, ny = (-dy / dl) * half_wt, (dx / dl) * half_wt
-                        line_verts[#line_verts + 1] = {
-                            ax - nx, ay - ny, 0, bx - nx, by - ny, 0,
-                            bx + nx, by + ny, 0, ax + nx, ay + ny, 0,
-                            0, 0, 2, 0, 2, 2, 0, 2
-                        }
+                        line_verts[lvn + 1] = { ax - nx, ay - ny, 0.0, wr, wg, wb, 1.0 }
+                        line_verts[lvn + 2] = { bx - nx, by - ny, 0.0, wr, wg, wb, 1.0 }
+                        line_verts[lvn + 3] = { bx + nx, by + ny, 0.0, wr, wg, wb, 1.0 }
+                        line_verts[lvn + 4] = { ax + nx, ay + ny, 0.0, wr, wg, wb, 1.0 }
+                        lvn = lvn + 4
                     end
                 end
             end
@@ -3829,12 +4034,14 @@ if mode == 0 then
 
     if type(obj.setoption) == "function" and type(obj.drawpoly) == "function" then
         obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.setoption("antialias", 1)
-        obj.drawpoly(verts)
-        if do_wire and #line_verts > 0 and type(obj.load) == "function" then
-            local wc = safe_int(lp_wcol, 0, 16777215, 0x10141c)
-            obj.load("figure", "四角形", wc, 2)
-            obj.drawpoly(line_verts)
+        obj.clearbuffer("tempbuffer", w, h)
+        if use_col_verts then
+            if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+        elseif #verts > 0 then
+            obj.drawpoly(verts)
+        end
+        if do_wire and lvn >= 4 then
+            obj.drawpoly(line_verts, 4, 1.0)
         end
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")

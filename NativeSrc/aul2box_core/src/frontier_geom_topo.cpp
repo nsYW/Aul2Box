@@ -234,6 +234,15 @@ static double incircle(double ax, double ay, double bx, double by,
 }
 #pragma float_control(pop)
 
+double shewchuk_orient2d(double ax, double ay, double bx, double by, double cx, double cy) noexcept {
+    return shewchuk::orient2d(ax, ay, bx, by, cx, cy);
+}
+
+double shewchuk_incircle(double ax, double ay, double bx, double by,
+                         double cx, double cy, double dx, double dy) noexcept {
+    return shewchuk::incircle(ax, ay, bx, by, cx, cy, dx, dy);
+}
+
 // ============================================================================
 // 2. 3D Projective Geometric Algebra (R_{3,0,1}) Motor Algebra & ScLERP
 // ============================================================================
@@ -1324,6 +1333,34 @@ static void dct2d_exec(std::vector<float>& grid, int w, int h,
     });
 }
 
+}
+
+void fft2d_arbitrary_inplace(float* re, float* im, int w, int h, bool inverse) {
+    if (!re || !im || w <= 0 || h <= 0) return;
+    BluesteinPlan px, py;
+    px.init(w);
+    py.init(h);
+    g_pool.parallel_for(h, 8, [&](int y0, int y1) {
+        std::vector<float> ar, ai;
+        for (int y = y0; y < y1; ++y) {
+            px.execute(re + static_cast<size_t>(y) * w,
+                       im + static_cast<size_t>(y) * w, inverse, ar, ai);
+        }
+    });
+    g_pool.parallel_for(w, 8, [&](int x0, int x1) {
+        std::vector<float> cr(static_cast<size_t>(h)), ci(static_cast<size_t>(h)), ar, ai;
+        for (int x = x0; x < x1; ++x) {
+            for (int y = 0; y < h; ++y) {
+                cr[static_cast<size_t>(y)] = re[static_cast<size_t>(y) * w + x];
+                ci[static_cast<size_t>(y)] = im[static_cast<size_t>(y) * w + x];
+            }
+            py.execute(cr.data(), ci.data(), inverse, ar, ai);
+            for (int y = 0; y < h; ++y) {
+                re[static_cast<size_t>(y) * w + x] = cr[static_cast<size_t>(y)];
+                im[static_cast<size_t>(y) * w + x] = ci[static_cast<size_t>(y)];
+            }
+        }
+    });
 }
 
 void mod_poisson_blend_2d(SCRIPT_MODULE_PARAM* p) {

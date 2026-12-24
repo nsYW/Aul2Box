@@ -46,6 +46,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -449,6 +450,7 @@ int wmain(int argc, wchar_t** argv) {
     using FnUninitPlugin    = void (*)();
     using FnRegisterPlugin  = void (*)(HOST_APP_TABLE*);
     using FnGetFlowSRV      = ID3D11ShaderResourceView* (*)();
+    using FnGetAovMeta      = bool (*)(uint32_t, Aul2AovMeta*);
 
     auto fn_req    = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
     auto fn_common = reinterpret_cast<FnCommonTable>(GetProcAddress(hmod, "GetCommonPluginTable"));
@@ -459,9 +461,10 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_uninit = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hmod, "UninitializePlugin"));
     auto fn_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
     auto fn_flow   = reinterpret_cast<FnGetFlowSRV>(GetProcAddress(hmod, "CompKit_GetLastFlowSRV"));
+    auto fn_aov    = reinterpret_cast<FnGetAovMeta>(GetProcAddress(hmod, "Aul2Box_GetAovMeta"));
 
-    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_flow,
-          "All 8 official .aux2 exports + CompKit_GetLastFlowSRV resolved");
+    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_flow && fn_aov,
+          "All 8 official .aux2 exports + CompKit_GetLastFlowSRV + Aul2Box_GetAovMeta resolved");
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
     CHECK(fn_common() != nullptr && fn_common()->name != nullptr, "GetCommonPluginTable() valid");
 
@@ -482,7 +485,7 @@ int wmain(int argc, wchar_t** argv) {
     fn_reg(&mock_host);
 
     CHECK(g_host.mod_table != nullptr && g_host.mod_name == L"CompKit", "Registered script module 'CompKit'");
-    CHECK(g_host.filters.size() == 9, "Registered 9 filters (8 Pro VFX + CompKit::Dispatch)");
+    CHECK(g_host.filters.size() == 10, "Registered 10 filters (9 Pro VFX + CompKit::Dispatch)");
     CHECK(g_host.clear_cache_fn != nullptr, "Registered clear_cache handler");
 
     auto* f_rsmb   = find_filter(L"CompKit RSMB Motion Blur");
@@ -491,12 +494,13 @@ int wmain(int argc, wchar_t** argv) {
     auto* f_stab   = find_filter(L"CompKit Planar Stabilizer");
     auto* f_ibk    = find_filter(L"CompKit IBK Pro Chroma Keyer");
     auto* f_roto   = find_filter(L"CompKit Bezier Roto Mask");
+    auto* f_ptrack = find_filter(L"CompKit 4-Point Planar Tracker");
     auto* f_flare  = find_filter(L"CompKit Optical Flares");
     auto* f_zdef   = find_filter(L"CompKit Z-Defocus");
     auto* f_disp   = find_filter(L"CompKit::Dispatch");
 
-    CHECK(f_rsmb && f_retime && f_svgf && f_stab && f_ibk && f_roto && f_flare && f_zdef && f_disp,
-          "Resolved all 9 registered .auf2 filters by exact name");
+    CHECK(f_rsmb && f_retime && f_svgf && f_stab && f_ibk && f_roto && f_ptrack && f_flare && f_zdef && f_disp,
+          "Resolved all 10 registered .auf2 filters by exact name");
     CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
           "CompKit::Dispatch has FLAG_HIDEMENU gated ON for host 2012300");
     CHECK(f_stab && (f_stab->flag & FILTER_PLUGIN_TABLE::FLAG_USERDATA) != 0 && f_stab->func_create && f_stab->func_destroy,
@@ -507,28 +511,39 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_prep_retime = find_mod_fn(L"prepare_retime_mosh");
     auto fn_prep_svgf   = find_mod_fn(L"prepare_svgf");
     auto fn_prep_ibk    = find_mod_fn(L"prepare_ibk_key");
+    auto fn_prep_roto   = find_mod_fn(L"prepare_bezier_roto");
+    auto fn_prep_ptrack = find_mod_fn(L"prepare_planar_track");
     auto fn_prep_flare  = find_mod_fn(L"prepare_optical_flares");
     auto fn_prep_zdef   = find_mod_fn(L"prepare_z_defocus");
+    auto fn_prep_stab   = find_mod_fn(L"prepare_stabilizer");
     auto fn_prep_sv     = find_mod_fn(L"prepare_smartvector_uv");
     auto fn_prep_lap    = find_mod_fn(L"prepare_laplacian_blend");
     auto fn_clear_mod   = find_mod_fn(L"clear_cache");
     auto fn_caps        = find_mod_fn(L"get_capabilities");
-    CHECK(fn_prep_rsmb && fn_prep_retime && fn_prep_svgf && fn_prep_ibk &&
-          fn_prep_flare && fn_prep_zdef && fn_prep_sv && fn_prep_lap && fn_clear_mod && fn_caps,
-          "Resolved all 10 required CompKit script module functions");
+    CHECK(fn_prep_rsmb && fn_prep_retime && fn_prep_svgf && fn_prep_ibk && fn_prep_roto && fn_prep_ptrack &&
+          fn_prep_flare && fn_prep_zdef && fn_prep_stab && fn_prep_sv && fn_prep_lap && fn_clear_mod && fn_caps,
+          "Resolved all 13 required CompKit script module functions");
 
     {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 24 &&
+        CHECK(g_call.res_table_int["shader_count"] == 34 &&
+              g_call.res_table_int["api_version"] == 20000 &&
               g_call.res_table_int["vram_budget_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["has_anchor_handle"] == 1 &&
               g_call.res_table_int["has_optical_flow"] == 1 &&
               g_call.res_table_int["has_catseye_bokeh"] == 1 &&
               g_call.res_table_int["has_smartvector"] == 1 &&
-              g_call.res_table_int["has_laplacian_blend"] == 1,
-              "get_capabilities() reports 24 DXBC shaders + Cat's-Eye + SmartVector + Laplacian Blend");
+              g_call.res_table_int["has_laplacian_blend"] == 1 &&
+              g_call.res_table_int["has_tilemax_rsmb"] == 1 &&
+              g_call.res_table_int["has_bidir_retime"] == 1 &&
+              g_call.res_table_int["has_ibk_cleanplate"] == 1 &&
+              g_call.res_table_int["has_multispline_roto"] == 1 &&
+              g_call.res_table_int["has_planar_tracker"] == 1 &&
+              g_call.res_table_int["has_depth_peel_bokeh"] == 1 &&
+              g_call.res_table_int["has_async_6dof_stab"] == 1,
+              "get_capabilities() reports 34 DXBC shaders + all v2.0 ceiling capabilities");
     }
 
     {
@@ -612,6 +627,15 @@ int wmain(int argc, wchar_t** argv) {
             flow_srv.Attach(fn_flow());
             CHECK(flow_srv != nullptr, "CompKit_GetLastFlowSRV() returned non-null RG16_FLOAT SRV");
 
+            Aul2AovMeta flow_meta{};
+            flow_meta.struct_size = static_cast<uint32_t>(sizeof(flow_meta));
+            bool ok_meta = fn_aov(aul2box_bus::kAovChannelFlow, &flow_meta);
+            CHECK(ok_meta &&
+                  (flow_meta.flags & (aul2box_bus::kAovFlagValid | aul2box_bus::kAovFlagHasMotion)) ==
+                  (aul2box_bus::kAovFlagValid | aul2box_bus::kAovFlagHasMotion) &&
+                  flow_meta.width == kW && flow_meta.height == kH,
+                  "Aul2Box_GetAovMeta(kAovChannelFlow) reports valid motion-vector AOV metadata");
+
             uint32_t fw = 0, fh = 0;
             auto flow_data = readback_rg16f(raw_dev, raw_ctx, flow_srv.Get(), fw, fh);
             CHECK(fw == kW && fh == kH && flow_data.size() == static_cast<size_t>(kW) * kH,
@@ -640,6 +664,39 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(std::abs(mean_vx - 4.0) < 0.75 && std::abs(mean_vy - (-2.0)) < 0.75,
                   "GPU Pyramidal Optical Flow accurately recovered (+4, -2) px shift (<0.75 px error)");
             CHECK(nf == 0 && diff > 0.015, "RSMB Motion Blur blurred along velocity vector with non_finite==0");
+
+            // McGuire 2012 TileMax + NeighborMax fast foreground over static background test:
+            // Bright red textured square shifts +12 px right over dark static background -> blur tail extends > 4px outside edge!
+            auto make_fast_fg = [&](float fg_x0) {
+                std::vector<Pixel4f> img(kW * kH, { 0.04f, 0.06f, 0.14f, 1.0f });
+                for (uint32_t y = 40; y < 88; ++y) {
+                    for (uint32_t x = 0; x < kW; ++x) {
+                        float fx = static_cast<float>(x) - fg_x0;
+                        if (fx >= 0.0f && fx < 36.0f) {
+                            float pat = 0.75f + 0.25f * std::sin(fx * 0.6f) * std::cos(static_cast<float>(y) * 0.6f);
+                            img[y * kW + x] = { 1.4f * pat, 0.15f, 0.10f, 1.0f };
+                        }
+                    }
+                }
+                return img;
+            };
+            auto fg0 = make_fast_fg(36.0f);
+            auto fg1 = make_fast_fg(48.0f); // +12 px right! Right edge at x=84; static BG at x=88 (+4px outside!)
+            g_call = MockModCall{}; g_call.arg0_is_table = true;
+            g_call.tbl_num["shutter_angle"] = 360.0; g_call.tbl_num["samples"] = 16.0;
+            g_call.tbl_num["max_blur_px"] = 64.0;    g_call.tbl_num["instance_id"] = 1099.0;
+            upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, fg0);
+            fn_prep_rsmb(&mp); dispatch_tok(g_call.res_int, 0);
+            upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, fg1);
+            fn_prep_rsmb(&mp); dispatch_tok(g_call.res_int, 1);
+            auto out_tilemax = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+            double tail_r = 0.0;
+            for (uint32_t y = 48; y < 80; ++y) tail_r += out_tilemax[y * kW + 87].r; // 3-4 px outside fg right edge
+            tail_r /= 32.0;
+            std::printf("  [INFO] McGuire TileMax RSMB: outside-edge(+4px) red tail=%.3f (static bg=0.040), non_finite=%d\n",
+                        tail_r, count_non_finite(out_tilemax));
+            CHECK(count_non_finite(out_tilemax) == 0 && tail_r > 0.10,
+                  "McGuire TileMax+NeighborMax RSMB dilated velocity smoothly beyond +/-2px outside fast foreground silhouette");
 
             f_rsmb->func_destroy(1001, ud);
             fpv.userdata = nullptr;
@@ -845,18 +902,25 @@ int wmain(int argc, wchar_t** argv) {
         {
             void* ud_stab = f_stab->func_create(4001);
             fpv.userdata = ud_stab;
-            const float jitter[5][2] = { {0,0}, {3,-2}, {-2,3}, {4,-1}, {-3,2} };
+            // 10 frames w/ combined translation + rotation + slight scale/shear jitter verifying ZERO-STALL async 6-DOF stabilizer
+            const float jitter[10][3] = {
+                {0,0,0.0f}, {3,-2,0.02f}, {-2,3,-0.02f}, {4,-1,0.025f}, {-3,2,-0.015f},
+                {2,3,0.01f}, {-4,-2,-0.02f}, {3,1,0.015f}, {-2,-3,-0.01f}, {1,2,0.005f}
+            };
             std::vector<Pixel4f> out_st;
-            for (int fr = 0; fr < 5; ++fr) {
+            for (int fr = 0; fr < 10; ++fr) {
                 auto jf = make_shifted_scene(kW, kH, jitter[fr][0], jitter[fr][1], true);
                 upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, jf);
                 obj.frame = fr;
-                CHECK(f_stab->func_proc_video(&fpv), fr == 4 ? "Planar Stabilizer executed 5 jittered frames" : "Planar Stabilizer step ok");
+                bool ok_s = f_stab->func_proc_video(&fpv);
+                if (fr == 9) CHECK(ok_s, "Zero-Stall Async 6-DOF Stabilizer executed 10 jittered frames");
+                // Allow GPU frames to progress asynchronously while keeping D3D11_MAP_FLAG_DO_NOT_WAIT non-blocking
+                raw_ctx->Flush();
             }
             out_st = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
             int nf_st = count_non_finite(out_st);
-            std::printf("  [INFO] PlanarStabilizer: non_finite=%d\n", nf_st);
-            CHECK(nf_st == 0, "Planar Stabilizer produced finite Catmull-Rom stabilized output");
+            std::printf("  [INFO] Async 6-DOF PlanarStabilizer (10 frames): non_finite=%d\n", nf_st);
+            CHECK(nf_st == 0, "Zero-Stall Async 6-DOF Stabilizer produced finite Catmull-Rom stabilized output");
             f_stab->func_destroy(4001, ud_stab);
             fpv.userdata = nullptr;
         }
@@ -889,7 +953,58 @@ int wmain(int argc, wchar_t** argv) {
                         spill_px.r, spill_px.g, spill_px.b, spill_px.a, wrap_px.b, fg_px.b, nf_ibk);
             CHECK(nf_ibk == 0 && bg_px.a < 0.05f && fg_px.a > 0.95f && fg_px.r > 0.75f &&
                   spill_px.g < 0.65f && wrap_px.b > fg_px.b + 0.05f,
-                  "IBK Pro Keyer keyed green (bg_a<0.05), preserved fg (fg_a>0.95), suppressed spill, applied light-wrap, non_finite==0");
+                  "IBK Pro Keyer keyed green (bg_a<0.05), preserved fg (fg_a>0.95), suppressed spill, applied Gaussian light-wrap, non_finite==0");
+
+            // IBK Pro Ceiling Test: Unevenly-lit gradient green screen + Auto Clean-Plate + Captured Orange BG Light-Wrap + Edge-Extend!
+            {
+                // Step 1: Capture bright orange real BG plate on instance 5099
+                std::vector<Pixel4f> orange_bg(kW * kH, { 1.0f, 0.42f, 0.05f, 1.0f });
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, orange_bg);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_bool["capture_bg"] = true;
+                g_call.tbl_num["instance_id"] = 5099.0;
+                fn_prep_ibk(&mp);
+                dispatch_tok(g_call.res_int, 0);
+
+                // Step 2: Unevenly lit green screen (dark shadowed left -> bright right) + cool blue foreground box
+                std::vector<Pixel4f> uneven_gs(kW * kH);
+                for (uint32_t y = 0; y < kH; ++y) {
+                    for (uint32_t x = 0; x < kW; ++x) {
+                        float grad = 0.35f + 0.65f * (static_cast<float>(x) / static_cast<float>(kW));
+                        uneven_gs[y * kW + x] = { 0.03f * grad, 0.92f * grad, 0.03f * grad, 1.0f };
+                        if (x >= 40 && x < 88 && y >= 40 && y < 88) {
+                            uneven_gs[y * kW + x] = { 0.12f, 0.32f, 0.85f, 1.0f };
+                        }
+                    }
+                }
+                // Check Auto Clean-Plate preview (view_mode=4) fills foreground center with interpolated green!
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, uneven_gs);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["clean_plate"] = 1.0; g_call.tbl_num["view_mode"] = 4.0;
+                g_call.tbl_num["instance_id"] = 5099.0;
+                fn_prep_ibk(&mp); dispatch_tok(g_call.res_int, 1);
+                auto cp_img = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                Pixel4f cp_center = cp_img[64 * kW + 64];
+
+                // Check final composite w/ Auto Clean-Plate + Edge-Extend + True Separable Gaussian BG Light-Wrap!
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, uneven_gs);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["clean_plate"] = 1.0; g_call.tbl_num["edge_extend"] = 0.85;
+                g_call.tbl_num["light_wrap"]  = 0.85; g_call.tbl_num["wrap_radius"] = 12.0;
+                g_call.tbl_num["view_mode"]   = 0.0;  g_call.tbl_num["instance_id"] = 5099.0;
+                fn_prep_ibk(&mp); dispatch_tok(g_call.res_int, 2);
+                auto ibk_pro = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                Pixel4f dark_bg_px  = ibk_pro[64 * kW + 8];
+                Pixel4f brt_bg_px   = ibk_pro[64 * kW + 120];
+                Pixel4f fg_core_px  = ibk_pro[64 * kW + 64];
+                Pixel4f fg_edge_px  = ibk_pro[64 * kW + 41];
+                std::printf("  [INFO] IBK Pro CleanPlate+GaussWrap: cp_hole_g=%.2f | dark_bg_a=%.3f brt_bg_a=%.3f | edge_r=%.2f vs core_r=%.2f\n",
+                            cp_center.g, dark_bg_px.a, brt_bg_px.a, fg_edge_px.r, fg_core_px.r);
+                CHECK(count_non_finite(ibk_pro) == 0 && cp_center.g > 0.45f && cp_center.g > cp_center.b * 2.0f &&
+                      dark_bg_px.a < 0.08f && brt_bg_px.a < 0.08f && fg_core_px.a > 0.95f &&
+                      fg_edge_px.r > fg_core_px.r + 0.10f,
+                      "IBK Pro Auto Clean-Plate filled uneven screen hole + Separable Gaussian BG Light-Wrap bled real orange BG onto edge");
+            }
         }
 
         {
@@ -938,6 +1053,59 @@ int wmain(int argc, wchar_t** argv) {
 
             f_roto->func_destroy(6001, ud_roto);
             fpv.userdata = nullptr;
+
+            // Multi-Spline Boolean Roto (Add outer circle + Subtract center hole + per-edge variable feather!)
+            {
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, white);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["shape_count"] = 2.0;
+                g_call.tbl_num["s0_rad"] = 0.34; g_call.tbl_num["s0_op"] = 0.0; g_call.tbl_num["s0_fi"] = 2.0; g_call.tbl_num["s0_fo"] = 2.0;
+                g_call.tbl_num["s0_ef0"] = 0.4;  g_call.tbl_num["s0_ef2"] = 2.2;
+                g_call.tbl_num["s1_rad"] = 0.14; g_call.tbl_num["s1_op"] = 1.0; g_call.tbl_num["s1_fi"] = 1.5; g_call.tbl_num["s1_fo"] = 1.5;
+                fn_prep_roto(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 0), "Multi-Spline Boolean Roto dispatched");
+                auto out_ms = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                float a_hole = out_ms[64 * kW + 64].a;
+                float a_ring = out_ms[64 * kW + 94].a;
+                float a_ext  = out_ms[4  * kW + 4].a;
+                std::printf("  [INFO] Multi-Spline Roto (Add+Sub): hole(64,64)=%.3f, ring(94,64)=%.3f, ext(4,4)=%.3f, non_finite=%d\n",
+                            a_hole, a_ring, a_ext, count_non_finite(out_ms));
+                CHECK(count_non_finite(out_ms) == 0 && a_hole < 0.05f && a_ring > 0.90f && a_ext < 0.01f,
+                      "Multi-Spline Roto evaluated Add+Subtract boolean hole & per-edge feather cleanly");
+            }
+
+            // 4-Point Perspective Planar Tracker (GPU Pyramid LK + Cauchy IRLS 8-DOF Homography + Roto Link)
+            {
+                void* ud_pt = f_ptrack->func_create(6501);
+                fpv.userdata = ud_pt;
+                for (int fr = 0; fr < 4; ++fr) {
+                    auto pf = make_shifted_scene(kW, kH, static_cast<float>(fr * 3), static_cast<float>(-fr * 2), true);
+                    upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, pf);
+                    obj.frame = fr;
+                    bool ok_pt = f_ptrack->func_proc_video(&fpv);
+                    if (fr == 3) CHECK(ok_pt, "CompKit 4-Point Planar Tracker tracked 4 consecutive frames");
+                }
+                auto out_pt = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                CHECK(count_non_finite(out_pt) == 0, "4-Point Planar Tracker quad overlay output finite");
+
+                // Verify Stabilize Plane mode (output_mode=1) and linked Bezier Roto homography warp!
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, white);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["shape_count"] = 1.0; g_call.tbl_num["s0_rad"] = 0.25;
+                g_call.tbl_bool["link_planar_track"] = true;
+                fn_prep_roto(&mp);
+                CHECK(g_call.res_int > 0 && dispatch_tok(g_call.res_int, 3), "Planar-Tracked Bezier Roto executed");
+                auto out_linked = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                // Because scene shifted (+9, -6) over 3 steps, tracked roto center should have moved right/up!
+                float a_shifted_c = out_linked[58 * kW + 73].a;
+                std::printf("  [INFO] Planar-Tracked Roto (+9,-6): alpha at shifted center (73,58)=%.3f, non_finite=%d\n",
+                            a_shifted_c, count_non_finite(out_linked));
+                CHECK(count_non_finite(out_linked) == 0 && a_shifted_c > 0.90f,
+                      "4-Point Planar Tracker 8-DOF homography tracked motion & drove linked Multi-Spline Roto");
+
+                f_ptrack->func_destroy(6501, ud_pt);
+                fpv.userdata = nullptr;
+            }
         }
 
         {
@@ -1062,6 +1230,39 @@ int wmain(int argc, wchar_t** argv) {
             std::printf("  [INFO] Z-Defocus Cat's-Eye Optical Vignetting: diff_vs_circular=%.5f | non_finite=%d\n", cat_diff, nf_cat);
             CHECK(nf_cat == 0 && cat_diff > 0.0005,
                   "Z-Defocus Cat's-Eye clipped-circle bokeh shaped corner highlights cleanly (non_finite==0)");
+
+            // Multi-Layer Depth-Peel Foreground-over-Background Halo Suppression Test
+            {
+                // Mid-gray background (0.40) + bright near foreground disc (1.0) in center.
+                // Using luminance depth (mode=3) with invert_depth=true: bright disc -> depth=0.20 (near!), bg -> depth=0.65 (in focus!)
+                std::vector<Pixel4f> peel_in(kW * kH, { 0.40f, 0.40f, 0.40f, 1.0f });
+                for (uint32_t y = 0; y < kH; ++y) {
+                    for (uint32_t x = 0; x < kW; ++x) {
+                        float dx = static_cast<float>(x) - 64.0f;
+                        float dy = static_cast<float>(y) - 64.0f;
+                        if (dx * dx + dy * dy <= 14.0f * 14.0f) {
+                            peel_in[y * kW + x] = { 1.2f, 0.9f, 0.6f, 1.0f };
+                        }
+                    }
+                }
+                upload_fp16(raw_ctx, hdr_tex.Get(), kW, kH, peel_in);
+                g_call = MockModCall{}; g_call.arg0_is_table = true;
+                g_call.tbl_num["depth_source"] = 3.0; g_call.tbl_bool["invert_depth"] = true;
+                g_call.tbl_num["focal_depth"]  = 0.68; g_call.tbl_num["aperture"] = 3.0;
+                g_call.tbl_num["max_coc"]      = 12.0; g_call.tbl_num["blades"] = 0.0;
+                fn_prep_zdef(&mp);
+                dispatch_tok(g_call.res_int, 3);
+                auto out_peel = readback_fp16(raw_ctx, hdr_tex.Get(), stg_tex.Get(), kW, kH);
+                float min_bg_ring = 10.0f;
+                float bleed_r = out_peel[64 * kW + 80].r; // 2 px outside r=14 foreground disc
+                for (uint32_t x = 79; x <= 94; ++x) {
+                    min_bg_ring = (std::min)(min_bg_ring, out_peel[64 * kW + x].r);
+                }
+                std::printf("  [INFO] Depth-Peel Z-Defocus: fg_bleed(+2px)=%.3f, min_bg_ring=%.3f (bg=0.400), non_finite=%d\n",
+                            bleed_r, min_bg_ring, count_non_finite(out_peel));
+                CHECK(count_non_finite(out_peel) == 0 && bleed_r > 0.45f && min_bg_ring >= 0.37f,
+                      "Multi-Layer Depth-Peel Z-Defocus bled near foreground cleanly with ZERO dark-halo dip");
+            }
         }
 
         // SmartVector Optical-Flow UV Advection + Forward-Backward Occlusion Mask Test

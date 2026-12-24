@@ -1,5 +1,4 @@
 #include "gpu_engine.hpp"
-#include "d3d11_state_guard.hpp"
 #include "scope_window.hpp"
 
 #include "../shaders/generated/aces_log_grade_dxbc.hpp"
@@ -9,6 +8,7 @@
 namespace scio {
 
 using Microsoft::WRL::ComPtr;
+using aul2box_bus::D3D11StateGuard;
 
 namespace {
 
@@ -31,13 +31,18 @@ struct alignas(16) CBAcesLogGrade {
     float    lift[4];
     float    gamma[4];
     float    gain[4];
+    float    offset[4];
 
     float    hvh0[4];
     float    hvh1[4];
     float    hvs0[4];
-    float    hvs1[4];
+    float    hvs1[4];       // [2]=mix, [3]=peak_nits
+
+    float    lut_dmin[4];   // [0..2]=domain_min, [3]=lut_strength
+    float    lut_dmax[4];   // [0..2]=domain_max, [3]=(float)lut_size
+    uint32_t lut_flags[4];  // [0]=lut_enabled, [1]=lut_space
 };
-static_assert(sizeof(CBAcesLogGrade) == 160 && sizeof(CBAcesLogGrade) % 16 == 0);
+static_assert(sizeof(CBAcesLogGrade) == 224 && sizeof(CBAcesLogGrade) % 16 == 0);
 
 struct alignas(16) CBScopes {
     uint32_t width;
@@ -60,6 +65,29 @@ float bits_to_finite_float(uint32_t bits) noexcept {
     return std::isfinite(f) ? f : 0.0f;
 }
 
+double qpc_now_us() noexcept {
+    static LARGE_INTEGER freq = []() {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return f;
+    }();
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return (freq.QuadPart > 0) ? (static_cast<double>(now.QuadPart) * 1.0e6 / static_cast<double>(freq.QuadPart)) : 0.0;
+}
+
+} // namespace
+
+bool ColorGpuEngine::stat_file_w(LPCWSTR path, FileStamp& out) noexcept {
+    out = FileStamp{};
+    if (!path || path[0] == L'\0') return false;
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) return false;
+    out.mtime = (static_cast<uint64_t>(fad.ftLastWriteTime.dwHighDateTime) << 32u) |
+                 static_cast<uint64_t>(fad.ftLastWriteTime.dwLowDateTime);
+    out.size  = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32u) |
+                 static_cast<uint64_t>(fad.nFileSizeLow);
+    return true;
 }
 
 ScopeSnapshot ColorGpuEngine::latest_scopes() const {
@@ -67,9 +95,38 @@ ScopeSnapshot ColorGpuEngine::latest_scopes() const {
     return m_last_scopes;
 }
 
+ID3D11ShaderResourceView* ColorGpuEngine::get_last_lut_srv() const noexcept {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (ID3D11ShaderResourceView* p = m_lut3d.srv.Get()) {
+        p->AddRef();
+        return p;
+    }
+    return nullptr;
+}
+
+bool ColorGpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept {
+    if (!out_meta || out_meta->struct_size < sizeof(Aul2AovMeta)) return false;
+    if (channel_id != aul2box_bus::kAovChannelLut3D) return false;
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (!m_lut3d.srv || m_lut3d.size_3d < 2u) return false;
+    out_meta->frame_id    = m_last_frame_id;
+    out_meta->width       = m_lut3d.size_3d;
+    out_meta->height      = m_lut3d.size_3d;
+    out_meta->flags       = aul2box_bus::kAovFlagValid | aul2box_bus::kAovFlagHasLut3D;
+    out_meta->depth_near  = 0.0f;
+    out_meta->depth_far   = static_cast<float>(m_lut3d.size_3d);
+    out_meta->gpu_time_ms = m_last_gpu_ms;
+    return true;
+}
+
 uint64_t ColorGpuEngine::pool_used_bytes() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    return m_vram_used_bytes;
+    return m_vram_used_bytes + m_lut3d.bytes;
+}
+
+double ColorGpuEngine::last_gpu_ms() const noexcept {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_last_gpu_ms;
 }
 
 uint64_t ColorGpuEngine::clear_pool_locked() {
@@ -83,6 +140,10 @@ uint64_t ColorGpuEngine::clear_pool_locked() {
         } else {
             ++it;
         }
+    }
+    if (m_lut3d.bytes > 0) {
+        freed += m_lut3d.bytes;
+        m_lut3d = CachedLut3D{};
     }
     if (freed > 0) {
         m_pending_flush.store(true, std::memory_order_release);
@@ -118,12 +179,23 @@ uint64_t ColorGpuEngine::trim_cold_lru(uint64_t min_idle_ms) {
 }
 
 void ColorGpuEngine::release_device_resources_locked() {
+    m_gpu_timer.reset();
     m_pool.clear();
     m_vram_used_bytes = 0;
 
+    m_lut3d = CachedLut3D{};
+    m_fallback_lut_srv.Reset();
+    m_fallback_lut_tex.Reset();
+
+    for (uint32_t i = 0; i < kScopeRingSlots; ++i) {
+        m_scope_ring[i].staging.Reset();
+        m_scope_ring[i].pending = false;
+    }
+    m_scope_write_idx = 0;
+    m_scope_read_idx  = 0;
+
     m_scopes_uav.Reset();
     m_scopes_buf.Reset();
-    m_scopes_staging.Reset();
 
     m_cs_aces_grade.Reset();
     m_cs_scopes_clear.Reset();
@@ -192,17 +264,108 @@ bool ColorGpuEngine::ensure_device_locked(ID3D11Device* dev) {
         return false;
     }
 
+    // Triple-buffered non-blocking async staging ring for GPU Scopes (0 pipeline stalls)
     D3D11_BUFFER_DESC stg{};
     stg.ByteWidth      = kScopeBufBytes;
     stg.Usage          = D3D11_USAGE_STAGING;
     stg.BindFlags      = 0u;
     stg.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    if (FAILED(dev->CreateBuffer(&stg, nullptr, m_scopes_staging.GetAddressOf()))) {
-        release_device_resources_locked();
+    for (uint32_t i = 0; i < kScopeRingSlots; ++i) {
+        if (FAILED(dev->CreateBuffer(&stg, nullptr, m_scope_ring[i].staging.GetAddressOf()))) {
+            release_device_resources_locked();
+            return false;
+        }
+        m_scope_ring[i].pending = false;
+    }
+
+    // 2x2x2 identity fallback Texture3D so t1 is always validly bound
+    {
+        uint16_t id_lut[2 * 2 * 2 * 4]{};
+        const uint16_t h0 = float_to_half_safe(0.0f);
+        const uint16_t h1 = float_to_half_safe(1.0f);
+        for (int b = 0; b < 2; ++b) {
+            for (int g = 0; g < 2; ++g) {
+                for (int r = 0; r < 2; ++r) {
+                    const int idx = (b * 4 + g * 2 + r) * 4;
+                    id_lut[idx + 0] = r ? h1 : h0;
+                    id_lut[idx + 1] = g ? h1 : h0;
+                    id_lut[idx + 2] = b ? h1 : h0;
+                    id_lut[idx + 3] = h1;
+                }
+            }
+        }
+        D3D11_TEXTURE3D_DESC td3{};
+        td3.Width     = 2u;
+        td3.Height    = 2u;
+        td3.Depth     = 2u;
+        td3.MipLevels = 1u;
+        td3.Format    = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td3.Usage     = D3D11_USAGE_IMMUTABLE;
+        td3.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init{};
+        init.pSysMem          = id_lut;
+        init.SysMemPitch      = 2u * 8u;
+        init.SysMemSlicePitch = 2u * 2u * 8u;
+        if (FAILED(dev->CreateTexture3D(&td3, &init, m_fallback_lut_tex.GetAddressOf())) ||
+            FAILED(dev->CreateShaderResourceView(m_fallback_lut_tex.Get(), nullptr, m_fallback_lut_srv.GetAddressOf()))) {
+            release_device_resources_locked();
+            return false;
+        }
+    }
+
+    m_gpu_timer.init(dev);
+    m_device_ready = true;
+    return true;
+}
+
+bool ColorGpuEngine::ensure_lut3d_locked(ID3D11Device* dev, const std::wstring& path) {
+    if (!dev || path.empty()) return false;
+    FileStamp st{};
+    if (!stat_file_w(path.c_str(), st)) return false;
+
+    if (m_lut3d.srv && m_lut3d.path == path && m_lut3d.stamp == st) {
+        return true;
+    }
+
+    CubeLutData parsed;
+    if (!load_cube_lut_file(path.c_str(), parsed) || !parsed.valid || parsed.size_3d < 2u) {
         return false;
     }
 
-    m_device_ready = true;
+    const uint32_t n = parsed.size_3d;
+    D3D11_TEXTURE3D_DESC td3{};
+    td3.Width     = n;
+    td3.Height    = n;
+    td3.Depth     = n;
+    td3.MipLevels = 1u;
+    td3.Format    = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td3.Usage     = D3D11_USAGE_IMMUTABLE;
+    td3.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA init{};
+    init.pSysMem          = parsed.rgba16f.data();
+    init.SysMemPitch      = n * 8u;
+    init.SysMemSlicePitch = n * n * 8u;
+
+    ComPtr<ID3D11Texture3D> tex3d;
+    ComPtr<ID3D11ShaderResourceView> srv3d;
+    if (FAILED(dev->CreateTexture3D(&td3, &init, tex3d.GetAddressOf())) ||
+        FAILED(dev->CreateShaderResourceView(tex3d.Get(), nullptr, srv3d.GetAddressOf()))) {
+        return false;
+    }
+
+    m_lut3d.path          = path;
+    m_lut3d.stamp         = st;
+    m_lut3d.size_3d       = n;
+    m_lut3d.domain_min[0] = parsed.domain_min[0];
+    m_lut3d.domain_min[1] = parsed.domain_min[1];
+    m_lut3d.domain_min[2] = parsed.domain_min[2];
+    m_lut3d.domain_max[0] = parsed.domain_max[0];
+    m_lut3d.domain_max[1] = parsed.domain_max[1];
+    m_lut3d.domain_max[2] = parsed.domain_max[2];
+    m_lut3d.bytes         = static_cast<uint64_t>(n) * n * n * 8ULL;
+    m_lut3d.tex           = std::move(tex3d);
+    m_lut3d.srv           = std::move(srv3d);
     return true;
 }
 
@@ -283,6 +446,7 @@ bool ColorGpuEngine::update_cb_locked(ID3D11DeviceContext* ctx, const void* data
 }
 
 bool ColorGpuEngine::run_aces_grade_locked(
+    ID3D11Device* dev,
     ID3D11DeviceContext* ctx,
     D3D11StateGuard& guard,
     ID3D11ShaderResourceView* src_srv,
@@ -290,11 +454,17 @@ bool ColorGpuEngine::run_aces_grade_locked(
     uint32_t w, uint32_t h,
     const AcesGradeParams& p) {
 
+    const bool want_lut = (!p.lut_path.empty() && p.lut_strength > 1e-4f);
+    bool lut_ready = false;
+    if (want_lut) {
+        lut_ready = ensure_lut3d_locked(dev, p.lut_path);
+    }
+
     CBAcesLogGrade cb{};
     cb.width         = w;
     cb.height        = h;
     cb.idt_mode      = static_cast<uint32_t>(clamp_i(p.idt_mode, 0, 9));
-    cb.odt_mode      = static_cast<uint32_t>(clamp_i(p.odt_mode, 0, 6));
+    cb.odt_mode      = static_cast<uint32_t>(clamp_i(p.odt_mode, 0, static_cast<int>(kMaxOdtMode)));
 
     cb.exposure_ev   = clamp_f(p.exposure_ev,   -12.0f, 12.0f);
     cb.temperature   = clamp_f(p.temperature,    -1.0f,  1.0f);
@@ -306,20 +476,25 @@ bool ColorGpuEngine::run_aces_grade_locked(
     cb.highlight_bal = clamp_f(p.highlight_bal,  -4.0f,  4.0f);
     cb.saturation    = clamp_f(p.saturation,      0.0f,  4.0f);
 
-    cb.lift[0]  = clamp_f(p.lift_r,      -1.0f, 1.0f);
-    cb.lift[1]  = clamp_f(p.lift_g,      -1.0f, 1.0f);
-    cb.lift[2]  = clamp_f(p.lift_b,      -1.0f, 1.0f);
-    cb.lift[3]  = clamp_f(p.lift_master, -1.0f, 1.0f);
+    cb.lift[0]    = clamp_f(p.lift_r,        -1.0f, 1.0f);
+    cb.lift[1]    = clamp_f(p.lift_g,        -1.0f, 1.0f);
+    cb.lift[2]    = clamp_f(p.lift_b,        -1.0f, 1.0f);
+    cb.lift[3]    = clamp_f(p.lift_master,   -1.0f, 1.0f);
 
-    cb.gamma[0] = clamp_f(p.gamma_r,      0.1f, 5.0f);
-    cb.gamma[1] = clamp_f(p.gamma_g,      0.1f, 5.0f);
-    cb.gamma[2] = clamp_f(p.gamma_b,      0.1f, 5.0f);
-    cb.gamma[3] = clamp_f(p.gamma_master, 0.1f, 5.0f);
+    cb.gamma[0]   = clamp_f(p.gamma_r,        0.1f, 5.0f);
+    cb.gamma[1]   = clamp_f(p.gamma_g,        0.1f, 5.0f);
+    cb.gamma[2]   = clamp_f(p.gamma_b,        0.1f, 5.0f);
+    cb.gamma[3]   = clamp_f(p.gamma_master,   0.1f, 5.0f);
 
-    cb.gain[0]  = clamp_f(p.gain_r,       0.0f, 8.0f);
-    cb.gain[1]  = clamp_f(p.gain_g,       0.0f, 8.0f);
-    cb.gain[2]  = clamp_f(p.gain_b,       0.0f, 8.0f);
-    cb.gain[3]  = clamp_f(p.gain_master,  0.0f, 8.0f);
+    cb.gain[0]    = clamp_f(p.gain_r,         0.0f, 8.0f);
+    cb.gain[1]    = clamp_f(p.gain_g,         0.0f, 8.0f);
+    cb.gain[2]    = clamp_f(p.gain_b,         0.0f, 8.0f);
+    cb.gain[3]    = clamp_f(p.gain_master,    0.0f, 8.0f);
+
+    cb.offset[0]  = clamp_f(p.offset_r,      -1.0f, 1.0f);
+    cb.offset[1]  = clamp_f(p.offset_g,      -1.0f, 1.0f);
+    cb.offset[2]  = clamp_f(p.offset_b,      -1.0f, 1.0f);
+    cb.offset[3]  = clamp_f(p.offset_master, -1.0f, 1.0f);
 
     cb.hvh0[0]  = clamp_f(p.hvh[0], -180.0f, 180.0f);
     cb.hvh0[1]  = clamp_f(p.hvh[1], -180.0f, 180.0f);
@@ -337,22 +512,115 @@ bool ColorGpuEngine::run_aces_grade_locked(
     cb.hvs1[0]  = clamp_f(p.hvs[4], -1.0f, 2.0f);
     cb.hvs1[1]  = clamp_f(p.hvs[5], -1.0f, 2.0f);
     cb.hvs1[2]  = clamp_f(p.mix,     0.0f, 1.0f);
-    cb.hvs1[3]  = 0.0f;
+    cb.hvs1[3]  = clamp_f(p.peak_nits, 100.0f, 10000.0f);
+
+    if (lut_ready && m_lut3d.srv) {
+        cb.lut_dmin[0]  = m_lut3d.domain_min[0];
+        cb.lut_dmin[1]  = m_lut3d.domain_min[1];
+        cb.lut_dmin[2]  = m_lut3d.domain_min[2];
+        cb.lut_dmin[3]  = clamp_f(p.lut_strength, 0.0f, 1.0f);
+        cb.lut_dmax[0]  = m_lut3d.domain_max[0];
+        cb.lut_dmax[1]  = m_lut3d.domain_max[1];
+        cb.lut_dmax[2]  = m_lut3d.domain_max[2];
+        cb.lut_dmax[3]  = static_cast<float>(m_lut3d.size_3d);
+        cb.lut_flags[0] = 1u;
+        cb.lut_flags[1] = (p.lut_space != 0) ? 1u : 0u;
+    } else {
+        cb.lut_dmin[0] = cb.lut_dmin[1] = cb.lut_dmin[2] = 0.0f;
+        cb.lut_dmin[3] = 0.0f;
+        cb.lut_dmax[0] = cb.lut_dmax[1] = cb.lut_dmax[2] = 1.0f;
+        cb.lut_dmax[3] = 2.0f;
+        cb.lut_flags[0] = 0u;
+        cb.lut_flags[1] = 0u;
+    }
 
     if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
     ID3D11Buffer* cbs[1] = { m_cb.Get() };
-    ID3D11ShaderResourceView*  srvs[1] = { src_srv };
+    ID3D11ShaderResourceView* srvs[2] = {
+        src_srv,
+        (lut_ready && m_lut3d.srv) ? m_lut3d.srv.Get() : m_fallback_lut_srv.Get()
+    };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
 
     ctx->CSSetShader(m_cs_aces_grade.Get(), nullptr, 0);
     ctx->CSSetConstantBuffers(0, 1, cbs);
-    ctx->CSSetShaderResources(0, 1, srvs);
+    ctx->CSSetShaderResources(0, 2, srvs);
     ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
 
     ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
     guard.unbind_compute_io();
     return true;
+}
+
+void ColorGpuEngine::reap_scope_ring_locked(ID3D11DeviceContext* ctx) {
+    if (!ctx) return;
+    bool updated = false;
+    for (uint32_t step = 0; step < kScopeRingSlots; ++step) {
+        ScopeRingSlot& slot = m_scope_ring[m_scope_read_idx];
+        if (!slot.pending || !slot.staging) break;
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        const HRESULT hr = ctx->Map(slot.staging.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
+            break; // Oldest slot still running on GPU — zero stall!
+        }
+        if (FAILED(hr)) {
+            slot.pending = false;
+            m_scope_read_idx = (m_scope_read_idx + 1u) % kScopeRingSlots;
+            continue;
+        }
+
+        const auto* raw = static_cast<const uint32_t*>(mapped.pData);
+        ScopeSnapshot snap{};
+        snap.valid            = true;
+        snap.use_oklab_vector = slot.use_oklab_vector;
+        snap.hdr_ceiling      = slot.hdr_ceiling;
+        snap.src_width        = slot.src_width;
+        snap.src_height       = slot.src_height;
+        snap.frame_seq        = m_scope_seq.fetch_add(1u, std::memory_order_relaxed) + 1u;
+
+        std::memcpy(snap.waveform.data(),    raw + kScopeOffWaveform, snap.waveform.size()    * sizeof(uint32_t));
+        std::memcpy(snap.parade_r.data(),    raw + kScopeOffParadeR,  snap.parade_r.size()    * sizeof(uint32_t));
+        std::memcpy(snap.parade_g.data(),    raw + kScopeOffParadeG,  snap.parade_g.size()    * sizeof(uint32_t));
+        std::memcpy(snap.parade_b.data(),    raw + kScopeOffParadeB,  snap.parade_b.size()    * sizeof(uint32_t));
+        std::memcpy(snap.vectorscope.data(), raw + kScopeOffVector,   snap.vectorscope.size() * sizeof(uint32_t));
+        std::memcpy(snap.cie1931.data(),     raw + kScopeOffCie1931,  snap.cie1931.size()     * sizeof(uint32_t));
+        std::memcpy(snap.hist_r.data(),      raw + kScopeOffHistR,    snap.hist_r.size()      * sizeof(uint32_t));
+        std::memcpy(snap.hist_g.data(),      raw + kScopeOffHistG,    snap.hist_g.size()      * sizeof(uint32_t));
+        std::memcpy(snap.hist_b.data(),      raw + kScopeOffHistB,    snap.hist_b.size()      * sizeof(uint32_t));
+        std::memcpy(snap.hist_y.data(),      raw + kScopeOffHistY,    snap.hist_y.size()      * sizeof(uint32_t));
+
+        const uint32_t* meta    = raw + kScopeOffMeta;
+        snap.total_pixels       = meta[0];
+        snap.hdr_over100_pixels = meta[1];
+        snap.clip_zero_pixels   = meta[2];
+        snap.non_finite_pixels  = meta[3];
+        snap.max_luma           = bits_to_finite_float(meta[4]);
+        snap.max_r              = bits_to_finite_float(meta[5]);
+        snap.max_g              = bits_to_finite_float(meta[6]);
+        snap.max_b              = bits_to_finite_float(meta[7]);
+
+        const uint64_t luma_fp64 = (static_cast<uint64_t>(meta[9]) << 32) | static_cast<uint64_t>(meta[8]);
+        snap.mean_luma = (snap.total_pixels > 0u)
+            ? (static_cast<double>(luma_fp64) / (256.0 * static_cast<double>(snap.total_pixels)))
+            : 0.0;
+
+        ctx->Unmap(slot.staging.Get(), 0);
+
+        {
+            std::lock_guard<std::mutex> slk(m_scope_mtx);
+            m_last_scopes = snap;
+        }
+        updated = true;
+
+        slot.pending = false;
+        m_scope_read_idx = (m_scope_read_idx + 1u) % kScopeRingSlots;
+    }
+
+    if (updated && g_scope_window) {
+        g_scope_window->request_repaint();
+    }
 }
 
 bool ColorGpuEngine::run_gpu_scopes_locked(
@@ -361,6 +629,9 @@ bool ColorGpuEngine::run_gpu_scopes_locked(
     ID3D11ShaderResourceView* src_srv,
     uint32_t w, uint32_t h,
     const ScopesParams& p) {
+
+    // 1. Non-blocking reap of any completed staging ring slots from previous frames
+    reap_scope_ring_locked(ctx);
 
     const uint32_t stride = static_cast<uint32_t>(clamp_i(p.stride, 1, 8));
     const float hdr_ceil  = clamp_f(p.hdr_ceiling, 1.0f, 16.0f);
@@ -396,67 +667,31 @@ bool ColorGpuEngine::run_gpu_scopes_locked(
 
     guard.unbind_compute_io();
 
-    // Compact 116 KB GPU -> CPU readback (~280x smaller than 4K FP16 RGBA!)
-    ctx->CopyResource(m_scopes_staging.Get(), m_scopes_buf.Get());
-
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(ctx->Map(m_scopes_staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
-        return false;
+    // 2. Enqueue async GPU -> staging copy into next free ring slot (never blocks!)
+    ScopeRingSlot& wslot = m_scope_ring[m_scope_write_idx];
+    if (!wslot.pending && wslot.staging) {
+        ctx->CopyResource(wslot.staging.Get(), m_scopes_buf.Get());
+        wslot.use_oklab_vector = p.use_oklab_vector;
+        wslot.hdr_ceiling      = hdr_ceil;
+        wslot.src_width        = w;
+        wslot.src_height       = h;
+        wslot.pending          = true;
+        m_scope_write_idx      = (m_scope_write_idx + 1u) % kScopeRingSlots;
     }
 
-    const auto* raw = static_cast<const uint32_t*>(mapped.pData);
-    ScopeSnapshot snap{};
-    snap.valid              = true;
-    snap.use_oklab_vector   = p.use_oklab_vector;
-    snap.hdr_ceiling        = hdr_ceil;
-    snap.src_width          = w;
-    snap.src_height         = h;
-    snap.frame_seq          = m_scope_seq.fetch_add(1u, std::memory_order_relaxed) + 1u;
-
-    std::memcpy(snap.waveform.data(),    raw + kScopeOffWaveform, snap.waveform.size()    * sizeof(uint32_t));
-    std::memcpy(snap.parade_r.data(),    raw + kScopeOffParadeR,  snap.parade_r.size()    * sizeof(uint32_t));
-    std::memcpy(snap.parade_g.data(),    raw + kScopeOffParadeG,  snap.parade_g.size()    * sizeof(uint32_t));
-    std::memcpy(snap.parade_b.data(),    raw + kScopeOffParadeB,  snap.parade_b.size()    * sizeof(uint32_t));
-    std::memcpy(snap.vectorscope.data(), raw + kScopeOffVector,   snap.vectorscope.size() * sizeof(uint32_t));
-    std::memcpy(snap.cie1931.data(),     raw + kScopeOffCie1931,  snap.cie1931.size()     * sizeof(uint32_t));
-    std::memcpy(snap.hist_r.data(),      raw + kScopeOffHistR,    snap.hist_r.size()      * sizeof(uint32_t));
-    std::memcpy(snap.hist_g.data(),      raw + kScopeOffHistG,    snap.hist_g.size()      * sizeof(uint32_t));
-    std::memcpy(snap.hist_b.data(),      raw + kScopeOffHistB,    snap.hist_b.size()      * sizeof(uint32_t));
-    std::memcpy(snap.hist_y.data(),      raw + kScopeOffHistY,    snap.hist_y.size()      * sizeof(uint32_t));
-
-    const uint32_t* meta    = raw + kScopeOffMeta;
-    snap.total_pixels       = meta[0];
-    snap.hdr_over100_pixels = meta[1];
-    snap.clip_zero_pixels   = meta[2];
-    snap.non_finite_pixels  = meta[3];
-    snap.max_luma           = bits_to_finite_float(meta[4]);
-    snap.max_r              = bits_to_finite_float(meta[5]);
-    snap.max_g              = bits_to_finite_float(meta[6]);
-    snap.max_b              = bits_to_finite_float(meta[7]);
-
-    const uint64_t luma_fp64 = (static_cast<uint64_t>(meta[9]) << 32) | static_cast<uint64_t>(meta[8]);
-    snap.mean_luma = (snap.total_pixels > 0u)
-        ? (static_cast<double>(luma_fp64) / (256.0 * static_cast<double>(snap.total_pixels)))
-        : 0.0;
-
-    ctx->Unmap(m_scopes_staging.Get(), 0);
-
-    {
-        std::lock_guard<std::mutex> slk(m_scope_mtx);
-        m_last_scopes = snap;
+    if (g_scope_window && p.display_mode >= 0 && p.display_mode <= 4) {
+        g_scope_window->set_mode(p.display_mode);
     }
 
-    if (g_scope_window) {
-        if (p.display_mode >= 0 && p.display_mode <= 4) {
-            g_scope_window->set_mode(p.display_mode);
-        }
-        g_scope_window->request_repaint();
-    }
+    // 3. Opportunistic non-blocking reap (D3D11_MAP_FLAG_DO_NOT_WAIT -> zero pipeline stall!)
+    reap_scope_ring_locked(ctx);
     return true;
 }
 
-bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int , const ColorGpuCommand& cmd) {
+bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const ColorGpuCommand& cmd) {
     if (!obj_tex || cmd.op == ColorOp::None) return false;
+
+    const double cpu_t0 = qpc_now_us();
 
     D3D11_TEXTURE2D_DESC desc{};
     obj_tex->GetDesc(&desc);
@@ -484,69 +719,86 @@ bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int , const Color
     dev->GetImmediateContext(ctx.GetAddressOf());
     if (!ctx) return false;
 
-    std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    if (!ensure_device_locked(dev.Get())) {
-        return false;
-    }
+    bool ok = false;
+    int draws = 0;
+    double gpu_ms = 0.0;
+    double vram_kb = 0.0;
 
-    D3D11StateGuard state_guard(ctx.Get());
+    {
+        std::lock_guard<std::mutex> lk(m_gpu_mtx);
+        if (!ensure_device_locked(dev.Get())) {
+            return false;
+        }
 
-    if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
-        state_guard.flush_vram_reclaim();
-    }
+        D3D11StateGuard state_guard(ctx.Get());
 
-    if (cmd.op == ColorOp::GpuScopes) {
-        ComPtr<ID3D11ShaderResourceView> direct_srv;
-        ScopedTex src_copy;
-        ID3D11ShaderResourceView* srv = nullptr;
-        if ((desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 && desc.SampleDesc.Count == 1) {
-            if (SUCCEEDED(dev->CreateShaderResourceView(obj_tex, nullptr, direct_srv.GetAddressOf()))) {
-                srv = direct_srv.Get();
+        if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
+            state_guard.flush_vram_reclaim();
+        }
+
+        m_last_frame_id = static_cast<uint64_t>((frame >= 0) ? frame : 0);
+
+        {
+            aul2box_bus::ScopedGpuTimer gpu_zone(m_gpu_timer, dev.Get(), ctx.Get());
+
+            if (cmd.op == ColorOp::GpuScopes) {
+                ComPtr<ID3D11ShaderResourceView> direct_srv;
+                ScopedTex src_copy;
+                ID3D11ShaderResourceView* srv = nullptr;
+                if ((desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 && desc.SampleDesc.Count == 1) {
+                    if (SUCCEEDED(dev->CreateShaderResourceView(obj_tex, nullptr, direct_srv.GetAddressOf()))) {
+                        srv = direct_srv.Get();
+                    }
+                }
+                if (!srv) {
+                    src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+                    if (!src_copy) return false;
+                    ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+                    srv = src_copy->srv.Get();
+                }
+                ok = run_gpu_scopes_locked(ctx.Get(), state_guard, srv, desc.Width, desc.Height, cmd.scopes);
+                draws = 2;
+            } else if (cmd.op == ColorOp::AcesLogGrade) {
+                ScopedTex src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+                if (!src_copy) return false;
+                ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+
+                ComPtr<ID3D11UnorderedAccessView> direct_uav;
+                ScopedTex fallback_dst;
+                ID3D11UnorderedAccessView* dst_uav = nullptr;
+
+                if ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0 &&
+                    desc.SampleDesc.Count == 1) {
+                    if (SUCCEEDED(dev->CreateUnorderedAccessView(obj_tex, nullptr, direct_uav.GetAddressOf()))) {
+                        dst_uav = direct_uav.Get();
+                    }
+                }
+                if (!dst_uav) {
+                    fallback_dst = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+                    if (!fallback_dst) return false;
+                    dst_uav = fallback_dst->uav.Get();
+                }
+
+                ok = run_aces_grade_locked(
+                    dev.Get(), ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    desc.Width, desc.Height, cmd.aces);
+                draws = 1;
+
+                if (ok && fallback_dst) {
+                    state_guard.unbind_compute_io();
+                    ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_dst->tex.Get(), 0, nullptr);
+                }
             }
         }
-        if (!srv) {
-            src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
-            if (!src_copy) return false;
-            ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-            srv = src_copy->srv.Get();
-        }
-        return run_gpu_scopes_locked(ctx.Get(), state_guard, srv, desc.Width, desc.Height, cmd.scopes);
+
+        gpu_ms = m_gpu_timer.last_ms();
+        m_last_gpu_ms = gpu_ms;
+        vram_kb = static_cast<double>(m_vram_used_bytes + m_lut3d.bytes) / 1024.0;
     }
 
-    if (cmd.op == ColorOp::AcesLogGrade) {
-        // Snapshot input texture so SRV never aliases UAV
-        ScopedTex src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
-        if (!src_copy) return false;
-        ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-
-        ComPtr<ID3D11UnorderedAccessView> direct_uav;
-        ScopedTex fallback_dst;
-        ID3D11UnorderedAccessView* dst_uav = nullptr;
-
-        if ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0 &&
-            desc.SampleDesc.Count == 1) {
-            if (SUCCEEDED(dev->CreateUnorderedAccessView(obj_tex, nullptr, direct_uav.GetAddressOf()))) {
-                dst_uav = direct_uav.Get();
-            }
-        }
-        if (!dst_uav) {
-            fallback_dst = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
-            if (!fallback_dst) return false;
-            dst_uav = fallback_dst->uav.Get();
-        }
-
-        const bool ok = run_aces_grade_locked(
-            ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-            desc.Width, desc.Height, cmd.aces);
-
-        if (ok && fallback_dst) {
-            state_guard.unbind_compute_io();
-            ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_dst->tex.Get(), 0, nullptr);
-        }
-        return ok;
-    }
-
-    return false;
+    const double cpu_us = (std::max)(0.0, qpc_now_us() - cpu_t0);
+    aul2box_bus::report_gpu_metrics("ColorIO", cpu_us, gpu_ms, vram_kb, draws, 0);
+    return ok;
 }
 
-}
+} // namespace scio

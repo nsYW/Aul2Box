@@ -1,12 +1,13 @@
 ; PerfOpt Performance Suite — Japanese Default Overlay & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=PerfOpt ゼロフック高速化＆プロファイラスイート 日本語ローカライズ＆ツールチップ v1.0 (PerfOpt.aux2 + 6種高速GPUフィルタ + モニターパネル + ProfilerHUD)
+Information=PerfOpt ゼロフック高速化＆プロファイラスイート 日本語ローカライズ＆ツールチップ v2.0 (PerfOpt.aux2 + 6種高速GPUフィルタ + モニターパネル + ProfilerHUD)
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt ゼロフック高速化＆プロファイラハブ
 PerfOpt Performance Suite=PerfOpt パフォーマンススイート
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt ゼロフック公式SDK高速化エンジン・GPU高速フィルタ＆リアルタイムプロファイラ v1.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt ゼロフック公式SDK高速化エンジン・ハードウェアGPUプロファイラ＆協調VRAM管理 v2.0.0
 PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査
 PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター
 PerfOpt Fast Blur=PerfOpt 高速GPUブラー
@@ -93,6 +94,7 @@ Filter Mode=補間フィルタ
 Lanczos-3 (Anti-Ring)=Lanczos-3 (リンギング抑制)
 Catmull-Rom=Catmull-Rom バイキュービック
 Bilinear + Anime4K=バイリニア + Anime4K
+FidelityFX CAS (HDR)=FidelityFX CAS
 Anime4K Strength=Anime4K 復元強度
 Line Thin=線画細線化
 Anti-Ring=アンチリンギング
@@ -100,7 +102,7 @@ Anti-Ring=アンチリンギング
 [Tips.PerfOpt Fast Resize & Anime4K]
 effect.name=PerfOpt.aux2 の高速GPUリサイズ＆Anime4K-v4適応型鮮鋭化フィルタ。\nアンチリンギング付きLanczos-3/Catmull-Rom補間とアニメ線画復元を1パスで実行します。
 Scale=画像の拡大縮小倍率 (0.1〜4.0) です。1.0にすると等倍のままAnime4K鮮鋭化のみ適用できます。
-Filter Mode=リサンプリング補間方式 (Lanczos-3 / Catmull-Rom / バイリニア+Anime4K) を選択します。
+Filter Mode=リサンプリング補間方式 (Lanczos-3 / Catmull-Rom / バイリニア+Anime4K / FidelityFX CAS) を選択します。
 Anime4K Strength=Anime4K-v4 勾配適応シャープネス・線画復元の強度 (0でリサイズのみ) です。
 Line Thin=低解像度や圧縮で太く滲んだアニメ主線をシャープに引き締める強度です。
 Anti-Ring=シャープ化によるエッジ周囲の白黒リンギング偽輪郭を抑える強度です。
@@ -159,6 +161,7 @@ HUDスケール(%)=HUDスケール (%)
 背景不透明度(%)=背景不透明度 (%)
 表示位置X=表示位置X
 表示位置Y=表示位置Y
+HUD位置=HUD位置
 出力時は自動非表示=出力時は自動非表示
 LuaJIT Trace/NYI監査を有効化=LuaJIT Trace/NYI監査を有効化
 getpixeldata/putpixel回帰検出=getpixeldata/putpixel回帰検出
@@ -180,6 +183,7 @@ HUDスケール(%)=キャンバス上のHUDパネルと文字の表示倍率 (40
 背景不透明度(%)=HUD背景パネルの不透明度 (0%で文字のみ表示) を指定します。
 表示位置X=キャンバス中央からのHUD水平表示位置X (px) です。
 表示位置Y=キャンバス中央からのHUD垂直表示位置Y (px) です。
+HUD位置=HUDの画面内表示位置 (X/Y) をまとめて調整します。
 出力時は自動非表示=動画出力・エンコード中は自動的にHUDを非表示にし、完成映像への映り込みを防ぎます。
 LuaJIT Trace/NYI監査を有効化=LuaJITのトレース中断(Abort)やC関数ステッチをリアルタイム記録し、スクリプト遅延箇所を特定します。
 getpixeldata/putpixel回帰検出=GPUパイプライン停滞の原因となる getpixeldata / putpixeldata のCPUリードバック発生を検出します。

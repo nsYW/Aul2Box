@@ -122,10 +122,14 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
         q.floor_enabled   = tbl_i(p, 0, "floor_enabled", 0) != 0;
         q.floor_y         = tbl_f(p, 0, "floor_y", q.floor_y);
         q.restitution     = clamp_f(tbl_f(p, 0, "restitution", q.restitution), 0.0f, 1.0f);
-        q.use_obstacle    = tbl_i(p, 0, "use_obstacle", 0) != 0;
-        q.width           = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
-        q.height          = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
-        q.reset           = tbl_i(p, 0, "reset", 0) != 0;
+        q.use_obstacle        = tbl_i(p, 0, "use_obstacle", 0) != 0;
+        q.use_depth_collision = tbl_i(p, 0, "use_depth_collision", 1) != 0;
+        float dt_th           = tbl_f(p, 0, "depth_thickness", 0.0f);
+        if (dt_th > 0.0f) q.depth_thickness = clamp_f(dt_th, 0.15f, 4.0f);
+        q.clear_bg            = tbl_i(p, 0, "clear_bg", 1) != 0;
+        q.width               = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
+        q.height              = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
+        q.reset               = tbl_i(p, 0, "reset", 0) != 0;
     } else {
         q.sim_id          = static_cast<int64_t>(arg_i(p, 0, 1));
         q.particle_count  = static_cast<uint32_t>(clamp_i(arg_i(p, 1, static_cast<int>(q.particle_count)), static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
@@ -157,9 +161,11 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
         q.floor_y         = arg_f(p, 25, q.floor_y);
         q.restitution     = clamp_f(arg_f(p, 26, q.restitution), 0.0f, 1.0f);
         q.use_obstacle    = arg_b(p, 27, q.use_obstacle);
-        q.width           = clamp_i(arg_i(p, 28, 0), 0, 4096);
-        q.height          = clamp_i(arg_i(p, 29, 0), 0, 4096);
-        q.reset           = arg_b(p, 30, false);
+        q.width               = clamp_i(arg_i(p, 28, 0), 0, 4096);
+        q.height              = clamp_i(arg_i(p, 29, 0), 0, 4096);
+        q.reset               = arg_b(p, 30, false);
+        q.use_depth_collision = arg_b(p, 31, true);
+        q.clear_bg            = arg_b(p, 32, true);
     }
 
     push_enqueued(p, cmd);
@@ -347,7 +353,9 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
         m.tonemap_mode    = clamp_i(tbl_i(p, 0, "tonemap_mode", m.tonemap_mode), 0, 3);
         m.composite_src   = tbl_i(p, 0, "composite_src", 0) != 0;
         m.use_obstacle    = tbl_i(p, 0, "use_obstacle", 0) != 0;
-        m.substeps        = clamp_i(tbl_i(p, 0, "substeps", 0), 0, 32);
+        m.substeps        = clamp_i(tbl_i(p, 0, "substeps", 0), 0, 48);
+        int gr            = tbl_i(p, 0, "grid_res", 256);
+        m.grid_res        = (gr > 0 && gr <= 160) ? 128u : 256u;
         m.reset           = tbl_i(p, 0, "reset", 0) != 0;
         m.width           = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
         m.height          = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
@@ -370,10 +378,12 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
         m.tonemap_mode    = clamp_i(arg_i(p, 13, m.tonemap_mode), 0, 3);
         m.composite_src   = arg_b(p, 14, m.composite_src);
         m.use_obstacle    = arg_b(p, 15, m.use_obstacle);
-        m.substeps        = clamp_i(arg_i(p, 16, 0), 0, 32);
+        m.substeps        = clamp_i(arg_i(p, 16, 0), 0, 48);
         m.reset           = arg_b(p, 17, false);
         m.width           = clamp_i(arg_i(p, 18, 0), 0, 4096);
         m.height          = clamp_i(arg_i(p, 19, 0), 0, 4096);
+        int gr            = arg_i(p, 20, 256);
+        m.grid_res        = (gr > 0 && gr <= 160) ? 128u : 256u;
     }
 
     push_enqueued(p, cmd);
@@ -411,7 +421,12 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "queue_pending",
         "zero_copy_hdr",
         "external_depth_linked",
-        "has_mpm_2d"
+        "has_mpm_2d",
+        "has_radix_sort",
+        "has_layer_rgb_emit",
+        "has_depth_collision",
+        "mpm_max_grid_res",
+        "has_half_res_clouds"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -426,6 +441,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         pending,
         1,
         ext_depth,
+        1,
+        1,
+        1,
+        1,
+        256,
         1
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));

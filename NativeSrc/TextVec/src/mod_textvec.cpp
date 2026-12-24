@@ -70,9 +70,12 @@ void mod_prepare_svg_lottie(SCRIPT_MODULE_PARAM* p) {
         req.object_time = static_cast<double>(tbl_f_any(p, 0, "time", 0.0f));
 
         auto& sl = req.svg_lottie;
-        std::string fpath;
+        std::string fpath, inline_svg;
         if (has_table_str(p, 0, "file_path", fpath)) {
             sl.file_path = utf8_to_wide(fpath);
+        }
+        if (has_table_str(p, 0, "svg_text", inline_svg)) {
+            sl.svg_text = std::move(inline_svg);
         }
         sl.preset            = clamp_i(tbl_i_any(p, 0, "preset", 0), 0, 2);
         sl.mods.trim_start   = clamp_f(tbl_f_any(p, 0, "trim_start", 0.0f), 0.0f, 100.0f);
@@ -130,6 +133,10 @@ void mod_prepare_mtsdf_text(SCRIPT_MODULE_PARAM* p) {
         if (has_table_str(p, 0, "font", s_fnt)) tx.font_family = utf8_to_wide(s_fnt);
 
         tx.align        = clamp_i(tbl_i_any(p, 0, "align", 1), 0, 2);
+        tx.vertical     = tbl_b_opt(p, 0, "vertical", false);
+        tx.word_wrap    = tbl_b_opt(p, 0, "word_wrap", false);
+        tx.box_width    = clamp_f(tbl_f_any(p, 0, "box_width", 0.0f), 0.0f, 8192.0f);
+        tx.box_height   = clamp_f(tbl_f_any(p, 0, "box_height", 0.0f), 0.0f, 8192.0f);
         tx.weight       = clamp_f(tbl_f_pos(p, 0, "weight", 400.0f), 100.0f, 900.0f);
         tx.width_axis   = clamp_f(tbl_f_pos(p, 0, "width_axis", 100.0f), 50.0f, 200.0f);
         tx.slant        = clamp_f(tbl_f_any(p, 0, "slant", 0.0f), -20.0f, 20.0f);
@@ -140,6 +147,22 @@ void mod_prepare_mtsdf_text(SCRIPT_MODULE_PARAM* p) {
         tx.pos_x        = tbl_f_any(p, 0, "pos_x", 0.0f);
         tx.pos_y        = tbl_f_any(p, 0, "pos_y", 0.0f);
         tx.rotate_deg   = tbl_f_any(p, 0, "rotate", 0.0f);
+
+        if (tbl_b_opt(p, 0, "has_anim_progress", false)) {
+            tx.anim_progress = clamp_f(tbl_f_any(p, 0, "anim_progress", 1.0f), 0.0f, 1.0f);
+        } else {
+            tx.anim_progress = clamp_f(tbl_f_pos(p, 0, "anim_progress", 1.0f), 0.0f, 1.0f);
+        }
+        tx.anim_stagger    = clamp_f(tbl_f_any(p, 0, "anim_stagger", 0.0f), 0.0f, 1.0f);
+        tx.anim_offset_x   = tbl_f_any(p, 0, "anim_offset_x", 0.0f);
+        tx.anim_offset_y   = tbl_f_any(p, 0, "anim_offset_y", 0.0f);
+        tx.anim_scale      = tbl_b_opt(p, 0, "has_anim_scale", false)
+            ? clamp_f(tbl_f_any(p, 0, "anim_scale", 1.0f), 0.0f, 10.0f)
+            : clamp_f(tbl_f_pos(p, 0, "anim_scale", 1.0f), 0.0f, 10.0f);
+        tx.anim_rotate_deg = tbl_f_any(p, 0, "anim_rotate", 0.0f);
+        tx.anim_alpha      = tbl_b_opt(p, 0, "has_anim_alpha", false)
+            ? clamp_f(tbl_f_any(p, 0, "anim_alpha", 1.0f), 0.0f, 1.0f)
+            : clamp_f(tbl_f_pos(p, 0, "anim_alpha", 1.0f), 0.0f, 1.0f);
 
         int fh = tbl_i_any(p, 0, "fill_hex", 0);
         if (fh > 0) unpack_hex_rgb(fh, tx.fill_rgb);
@@ -273,9 +296,14 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     int msaa     = g_gpu_renderer ? g_gpu_renderer->msaa_sample_count() : 4;
     int glyphs   = g_gpu_renderer ? g_gpu_renderer->cached_glyph_count() : 0;
     int files    = g_gpu_renderer ? g_gpu_renderer->cached_file_count() : 0;
-    int dw_ok    = (g_gpu_renderer && g_gpu_renderer->dwrite_available())  ? 1 : 0;
-    int vf_ok    = (g_gpu_renderer && g_gpu_renderer->varfont_available()) ? 1 : 0;
-    int colr_ok  = (g_gpu_renderer && g_gpu_renderer->colr_available())    ? 1 : 0;
+    int dw_ok     = (g_gpu_renderer && g_gpu_renderer->dwrite_available())  ? 1 : 0;
+    int vf_ok     = (g_gpu_renderer && g_gpu_renderer->varfont_available()) ? 1 : 0;
+    int colr_ok   = (g_gpu_renderer && g_gpu_renderer->colr_available())    ? 1 : 0;
+    int colrv1_ok = (g_gpu_renderer && g_gpu_renderer->colrv1_available())  ? 1 : 0;
+    int bakes     = g_gpu_renderer ? g_gpu_renderer->atlas_bake_count()     : 0;
+    int evicts    = g_gpu_renderer ? g_gpu_renderer->atlas_evict_count()    : 0;
+    int svg_tess  = g_gpu_renderer ? g_gpu_renderer->svg_tess_count()       : 0;
+    int svg_hits  = g_gpu_renderer ? g_gpu_renderer->svg_cache_hits()       : 0;
 
     static LPCSTR kKeys[] = {
         "api_version",
@@ -285,12 +313,19 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "dwrite_available",
         "varfont_available",
         "colr_available",
+        "colrv1_available",
         "mtsdf_tile_size",
+        "atlas_size",
+        "atlas_slots",
         "has_hidemenu",
         "has_file_drop",
         "vram_used_kb",
         "cached_glyphs",
-        "cached_files"
+        "cached_files",
+        "atlas_bakes",
+        "atlas_evictions",
+        "svg_tess_count",
+        "svg_cache_hits"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -300,12 +335,19 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         dw_ok,
         vf_ok,
         colr_ok,
+        colrv1_ok,
         static_cast<int>(kMtsdfTileSize),
+        static_cast<int>(kMtsdfAtlasSize),
+        static_cast<int>((kMtsdfAtlasSize / kMtsdfTileSize) * (kMtsdfAtlasSize / kMtsdfTileSize)),
         (host_v >= kVerHideMenu) ? 1 : 0,
         (host_v >= kVerFileDrop) ? 1 : 0,
         vram_kb,
         glyphs,
-        files
+        files,
+        bakes,
+        evicts,
+        svg_tess,
+        svg_hits
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SVEC_MOD_CATCH(p)

@@ -1,12 +1,13 @@
 ; GfxCore Flagship Engine — English Localization & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=GfxCore Flagship Engine English Localization Pack v1.0 (10 Flagship Scripts + GfxCore.aux2 + Full Tooltips)
+Information=GfxCore Flagship Engine English Localization Pack v2.0 (10 Flagship Scripts + GfxCore.aux2 + Full Tooltips)
 SubLanguage=Default
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore Zero-Copy HDR GPU Hub
-GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore Zero-Copy HDR GPU Hub v1.0.0
+GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore Zero-Copy HDR GPU Hub v2.0.0
 GfxCore HDR Radiance GI=GfxCore HDR Radiance GI
 GfxCore HDR Cinematic Post=GfxCore HDR Cinematic Post
 
@@ -37,6 +38,16 @@ GfxCore HDR Cinematic Post=GfxCore HDR Cinematic Post
 Bloom Intensity=Bloom Intensity
 Bloom Threshold=Bloom Threshold
 Bloom Radius=Bloom Radius
+Halation Strength=Halation
+Halation Threshold=Halation Thresh
+Halation Radius=Halation Radius
+Halation Tint=Halation Tint
+Film Stock=Film Stock
+Off (Digital Clean)=Off (Clean)
+Kodak 2383 Cinema Print=Kodak 2383
+Fuji 3513 Cinema Print=Fuji 3513
+Classic 35mm Neutral=Classic 35mm
+Gate Weave=Gate Weave
 Dispersion=Cauchy Dispersion
 Exposure (EV)=Exposure (EV)
 Contrast=Contrast
@@ -47,21 +58,28 @@ Tonemap=Tonemap
 Linear HDR (Off)=Linear HDR (Off)
 AgX Default=AgX Default
 AgX Punchy=AgX Punchy
+Khronos PBR Neutral=PBR Neutral
 LUT Slot=3D LUT Slot
 LUT Strength=LUT Strength
 
 [Tips.GfxCore HDR Cinematic Post]
-effect.name=Native zero-copy D3D11 Cinematic HDR Post filter in GfxCore.aux2.\nCombines Dual-Kawase HDR Bloom, Cauchy spectral dispersion, AgX filmic tonemapping, and tetrahedral 3D LUT grading in one GPU pass.
+effect.name=Native zero-copy D3D11 cinematic HDR post filter in GfxCore.aux2.\nCombines dual-Kawase bloom, film halation, cinema film stocks, gate weave, Cauchy dispersion, AgX/PBR tonemapping, and tetrahedral 3D LUT in one pipeline.
 Bloom Intensity=Intensity of the Dual-Kawase HDR bloom halo.
 Bloom Threshold=Luminance threshold for bloom extraction.
 Bloom Radius=Spatial spread radius of the multi-mip Kawase bloom.
+Halation Strength=Red-orange film halation glow intensity from emulsion backscatter (0 to 2.0).
+Halation Threshold=Luminance threshold above which film halation triggers (0 to 16.0).
+Halation Radius=Spatial spread radius multiplier for film halation (0.25 to 4.0).
+Halation Tint=Tint color multiplied onto the film halation glow (default warm orange-red).
+Film Stock=Select 35mm print film stock emulation (Kodak 2383, Fuji 3513, or Classic 35mm).
+Gate Weave=Subtle mechanical film projector gate weave instability amount (0 to 1.0).
 Dispersion=Radial Cauchy chromatic dispersion amount simulating cinema lenses.
 Exposure (EV)=Scene-linear exposure adjustment in photographic stops (EV).
 Contrast=Mid-gray pivoted contrast multiplier (1.0 is neutral).
 Saturation=Global color saturation multiplier.
 Vignette=Natural lens corner darkening falloff strength.
 Film Grain=Subtle organic film grain amplitude.
-Tonemap=Select HDR display transform: Linear Bypass, AgX Default, or AgX Punchy.
+Tonemap=Select HDR tonemapping operator (Linear, AgX Default, AgX Punchy, or Khronos PBR Neutral).
 LUT Slot=Active GPU 3D LUT slot index (0 to 15) uploaded to GfxCore.aux2.
 LUT Strength=Blend factor for tetrahedral 3D LUT color grading.
 
@@ -117,7 +135,7 @@ Ambient Color=Base ambient fill color for deeply shadowed regions.
 Ambient Floor=Minimum ambient illumination floor.
 Composite=Output compositing mode: Additive HDR GI, Albedo GI Bounce, Pure Irradiance debug view, or Full Canvas Glow.
 Exposure=Linear exposure multiplier prior to tonemapping.
-AgX Filmic Tonemap=Applies Troy Sobotka AgX tonemapping to keep bright colored lights rich without harsh hue skew.
+AgX Filmic Tonemap=Applies AgX tonemapping to keep bright colored lights rich without harsh hue skew.
 Soft Kawase Pre-Glow=Applies a subtle Kawase pre-blur before GI tracing to soften thin high-frequency emitters.
 
 [FX_Relight25D]
@@ -180,7 +198,7 @@ Light Y=Normalized vertical light position Y.
 Light Z=Light elevation height Z above the canvas plane.
 Light Color=Color of the primary PBR light source.
 Light Intensity=Radiant intensity of the primary light source.
-Metallic=PBR metallic factor (0 = dielectric, 1 = conductor with tinted specular).
+Metallic=PBR metallic factor (0: dielectric, 1: conductor with tinted specular).
 Roughness=GGX microfacet roughness controlling specular highlight sharpness.
 Anisotropy=Anisotropic specular stretch (-0.95 to 0.95) for brushed metal or vinyl.
 Aniso Angle=Rotation angle of the brushed anisotropy tangent direction.
@@ -227,7 +245,7 @@ Radial Power=Radial Power
 Tangential Twist=Tangential Twist
 4. Tonemap & Oklab / Oklch Grade=4. Tonemap & Oklab / Oklch Grade
 Tonemapper=Tonemapper
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX Standard
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES Filmic
 Reinhard-Jodie=Reinhard-Jodie
@@ -374,7 +392,7 @@ Field Strength=Field Strength
 Substeps=Substeps
 Seed=Seed
 SDF Layer Collision & RMF Ribbons=SDF Layer Collision & RMF Ribbons
-Collider Layer (0:Off)=Collider Layer (0=Off)
+Collider Layer (0:Off)=Collider Layer (0:Off)
 SDF Bounce=SDF Bounce
 Bishop RMF 3D Ribbons=Bishop RMF 3D Ribbons
 Ribbon Count=Ribbon Count
@@ -449,7 +467,7 @@ Explosion Force=Radial outward explosion impulse strength.
 Voronoi Seed=Deterministic random seed controlling the Voronoi fracture pattern.
 Mesh Columns=Horizontal mesh subdivision columns for Cloth and Soft Body modes.
 Mesh Rows=Vertical mesh subdivision rows for Cloth and Soft Body modes.
-Stretch Compliance=XPBD stretch constraint compliance (0 = inextensible, higher = elastic).
+Stretch Compliance=XPBD stretch constraint compliance (0: inextensible, higher: elastic).
 Bend Compliance=XPBD bending compliance controlling fabric or jelly stiffness.
 Wind Turbulence=Dynamic turbulent wind force driving cloth waves and soft-body motion.
 
@@ -490,7 +508,7 @@ Rim Intensity=Rim Intensity
 Rim Color=Rim Color
 PCF Soft Shadows=PCF Soft Shadows
 Tonemap=Tonemap
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX Standard
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES Filmic
 Linear sRGB=Linear sRGB
@@ -510,7 +528,7 @@ FOV (deg)=Vertical perspective field of view in degrees.
 Auto Spin (deg/s)=Automatic camera orbit rotation speed (deg/s).
 DQ Skin Twist=Volume-preserving Dual-Quaternion skinning twist angle for the DQ torus.
 Base Albedo=Base material albedo color.
-Metallic=Metallic workflow factor (0 = dielectric, 1 = metal).
+Metallic=Metallic workflow factor (0: dielectric, 1: metal).
 Roughness=Microfacet roughness with Turquin energy-conserving multi-scattering.
 Anisotropy=Anisotropic brushed specular stretch factor.
 Clearcoat=Glossy clearcoat top-layer strength.

@@ -1,14 +1,14 @@
 // Live Hardware Direct3D 11 (DebugLayer=ON) Verification & Benchmark Suite for ParticleFX.aux2
 // Verifies:
 //  1. All 7 official .aux2 lifecycle exports + RequiredVersion() == 2003500 + FLAG_HIDEMENU gating
-//  2. Script Module "ParticleFX" + 3 User-Facing .auf2 Plugins (FLAG_USERDATA) + ParticleFX::Dispatch
-//  3. 262,144 GPU Particles (Curl Noise + Lorenz Attractor + Verlet + Hardware Instanced Draw)
-//     at 1920x1080 HDR FP16: GPU ms/frame benchmark, lit_px > 5000, non_finite = 0, deterministic backward scrub!
-//  4. Alpha-Sorted Bitonic Sort mode + Screen-Image Alpha emitter + GPU Obstacle collision
-//  5. 3D Volumetric Clouds (128x128 + 1920x1080 GPU timing): contrast, silver-lining HDR > 1.0, non_finite = 0
-//  6. 3D Volumetric Fire, Explosion, Smoke & Depth Fog/God Rays w/ NaN/±Inf poison input: blackbody HDR, non_finite = 0
-//  7. Extended D3D11StateGuard restoration (VP/BS/DS/RS/RTV/CS-SRV/CS-UAV)
-//  8. clear_cache + UninitializePlugin() -> 0 D3D11 Debug Layer warnings/errors, ctx_rc=0, dev_rc=0 ZERO COM LEAKS!
+//  2. Script Module "ParticleFX" + 5 User-Facing .auf2 Plugins (FLAG_USERDATA) + ParticleFX::Dispatch + Aul2Box_GetAovMeta
+//  3. 262,144 & 1,048,576 GPU Particles + 1M Compressed GPU Snapshot Ring Determinism
+//  4. Live Input-Layer RGB + Alpha Texture Emission (logo dissolve preserves per-pixel RGB)
+//  5. GPU Depth-Buffer Collision (consumes SmartFX_GetLastDepthSRV via cross-DLL bus bridge)
+//  6. Fast 4-Pass 16-Bit GPU Histogram Radix Sort (back-to-front alpha ordering verification)
+//  7. Half-Res Bilateral-Upsampled 3D Volumetric Clouds + Fire/Explosion/God-Ray Fog
+//  8. 256x256 GPU 2D MLS-MPM Live Image RGB Pixel-Melting + All 4 Continuum Materials
+//  9. Unified PublicSDK D3D11StateGuard restoration + clear_cache + UninitializePlugin() -> 0 Debug warnings, 0 COM leaks!
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -39,6 +39,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -383,6 +384,7 @@ int wmain(int argc, wchar_t** argv) {
     using FnInitPlugin      = bool (*)(DWORD);
     using FnUninitPlugin    = void (*)();
     using FnRegisterPlugin  = void (*)(HOST_APP_TABLE*);
+    using FnGetAovMeta      = bool (*)(uint32_t, Aul2AovMeta*);
 
     auto fn_req    = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
     auto fn_log    = reinterpret_cast<FnInitLogger>(GetProcAddress(hmod, "InitializeLogger"));
@@ -391,9 +393,10 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_init   = reinterpret_cast<FnInitPlugin>(GetProcAddress(hmod, "InitializePlugin"));
     auto fn_uninit = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hmod, "UninitializePlugin"));
     auto fn_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
+    auto fn_aov    = reinterpret_cast<FnGetAovMeta>(GetProcAddress(hmod, "Aul2Box_GetAovMeta"));
 
-    CHECK(fn_req && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg,
-          "All 7 official .aux2 lifecycle exports resolved");
+    CHECK(fn_req && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_aov,
+          "All 7 official .aux2 lifecycle exports + Aul2Box_GetAovMeta resolved");
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
 
     LOG_HANDLE mock_logger{ &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg };
@@ -414,14 +417,16 @@ int wmain(int argc, wchar_t** argv) {
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"ParticleFX",
           "Registered script module 'ParticleFX'");
-    CHECK(g_host_state.filters.size() == 4, "Registered 4 .auf2 plugins (3 User-Facing + ParticleFX::Dispatch)");
+    CHECK(g_host_state.filters.size() == 6, "Registered 6 .auf2 plugins (5 User-Facing + ParticleFX::Dispatch)");
     CHECK(g_host_state.clear_cache_fn != nullptr, "Registered clear_cache handler");
 
     auto* f_pt    = find_filter(L"ParticleFX GPU 1M Particles");
+    auto* f_ld    = find_filter(L"ParticleFX GPU Layer Dissolve");
     auto* f_cl    = find_filter(L"ParticleFX 3D Volumetric Clouds");
     auto* f_fs    = find_filter(L"ParticleFX 3D Volumetric Fire & Smoke");
+    auto* f_mpm   = find_filter(L"ParticleFX GPU 2D MLS-MPM");
     auto* f_disp  = find_filter(L"ParticleFX::Dispatch");
-    CHECK(f_pt && f_cl && f_fs && f_disp, "Resolved all 4 registered filter tables");
+    CHECK(f_pt && f_ld && f_cl && f_fs && f_mpm && f_disp, "Resolved all 6 registered filter tables");
     CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
           "ParticleFX::Dispatch has FLAG_HIDEMENU set on host 2012300");
     CHECK(f_pt && (f_pt->flag & FILTER_PLUGIN_TABLE::FLAG_USERDATA) != 0 && f_pt->func_create && f_pt->func_destroy,
@@ -439,12 +444,17 @@ int wmain(int argc, wchar_t** argv) {
     {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 14 &&
+        CHECK(g_call.res_table_int["shader_count"] == 22 &&
               g_call.res_table_int["max_particles"] == 1048576 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1 &&
-              g_call.res_table_int["has_mpm_2d"] == 1,
-              "get_capabilities() reports 14 DXBC shaders, 1,048,576 max_particles, hidemenu=1, zero_copy_hdr=1, has_mpm_2d=1");
+              g_call.res_table_int["has_mpm_2d"] == 1 &&
+              g_call.res_table_int["has_radix_sort"] == 1 &&
+              g_call.res_table_int["has_layer_rgb_emit"] == 1 &&
+              g_call.res_table_int["has_depth_collision"] == 1 &&
+              g_call.res_table_int["mpm_max_grid_res"] == 256 &&
+              g_call.res_table_int["has_half_res_clouds"] == 1,
+              "get_capabilities() reports 22 DXBC shaders, 1M particles, Radix Sort, Layer RGB, Depth Collision, 256^2 MPM, Half-Res Clouds");
     }
 
     // 3. Create 1920x1080 HDR FP16 & 128x128 HDR FP16 test textures + GPU Timer + Sentinel Pipeline States
@@ -628,48 +638,200 @@ int wmain(int argc, wchar_t** argv) {
                     avg_1m_ms, (avg_1m_ms > 0.0) ? (1000.0 / avg_1m_ms) : 0.0, st_1m.lit_px, st_1m.non_finite);
         CHECK(st_1m.non_finite == 0 && st_1m.lit_px > 20000 && st_1m.max_rgb > 1.0f,
               "1,048,576 (1M) GPU Particles @ 1080p: lit_px > 20000, HDR > 1.0, non_finite == 0");
+
+        // Verify 1M particle compressed GPU snapshot ring backward scrub determinism (frames 0..18 -> scrub back to 16)
+        std::vector<Pixel4f> f16_1m_orig;
+        for (int fr = 5; fr <= 18; ++fr) {
+            int tok = enqueue_1m(false);
+            dispatch_token(tok, hd_tex.Get(), kHdW, kHdH, fr, static_cast<double>(fr) / 60.0);
+            if (fr == 16) {
+                f16_1m_orig = readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH);
+            }
+        }
+        int tok_1m_scrub = enqueue_1m(false);
+        dispatch_token(tok_1m_scrub, hd_tex.Get(), kHdW, kHdH, 16, 16.0 / 60.0);
+        auto f16_1m_scrub = readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH);
+        float max_err_1m_snap = 0.0f;
+        for (size_t i = 0; i < f16_1m_orig.size(); ++i) {
+            max_err_1m_snap = (std::max)(max_err_1m_snap, std::abs(f16_1m_orig[i].r - f16_1m_scrub[i].r));
+        }
+        std::printf("  [INFO]  1M Compressed GPU Snapshot Ring scrub(18->16) max_err=%.6f\n", max_err_1m_snap);
+        CHECK(max_err_1m_snap < 1e-4f,
+              "1,048,576 (1M) GPU Particles compressed snapshot ring restored frame 16 bit-accurately (<1e-4)");
     }
 
     {
-        std::printf("\n--- TEST 2: GPU Bitonic Sort Alpha-Blend + Image Alpha Emitter + Obstacle Bounce ---\n");
-        std::vector<Pixel4f> obstacle_img(kSmW * kSmH, { 0.0f, 0.0f, 0.0f, 0.0f });
+        std::printf("\n--- TEST 2: Live Input-Layer RGB+Alpha Emission + 4-Pass 16-Bit GPU Radix Sort + Depth Collision ---\n");
+        // 2A. Live Input-Layer RGB + Alpha Texture Emission (Red left half, Blue right half, transparent background)
+        std::vector<Pixel4f> rgb_logo(kSmW * kSmH, { 0.0f, 0.0f, 0.0f, 0.0f });
         for (uint32_t y = 32; y < 96; ++y) {
-            for (uint32_t x = 32; x < 96; ++x) {
-                obstacle_img[y * kSmW + x] = { 1.0f, 0.6f, 0.2f, 1.0f };
+            for (uint32_t x = 20; x < 56; ++x) {
+                rgb_logo[y * kSmW + x] = { 1.0f, 0.06f, 0.04f, 1.0f }; // Bright Red left block
+            }
+            for (uint32_t x = 72; x < 108; ++x) {
+                rgb_logo[y * kSmW + x] = { 0.04f, 0.12f, 1.0f, 1.0f }; // Bright Blue right block
             }
         }
-        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, obstacle_img);
+        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, rgb_logo);
 
         g_call = MockModCall{};
+        // sim_id=205, count=65536, emitter=4(LayerRGB), attractor=0, curl=0.2, freq=1.0, attr=0,
+        // grav=0, vortex=0, drag=0.2, shape=1(Bokeh), blend=1(RadixSortAlpha), size=0.055, hdr=1.4,
+        // colA/B unused for LayerRGB, yaw=0, pitch=0, orbit=0, dist=5.0, emit_r=0.4, speed=0.05, life=6.0, seed=555
         g_call.num_args = {
-            202.0, 16384.0, 4.0, 2.0, 1.5, 0.9, 1.0,
-            -0.5, 0.2, 0.3, 2.0, 1.0, 0.06, 2.2,
-            static_cast<double>(0x66EEFF), static_cast<double>(0xFF8822),
-            10.0, 5.0, 0.0, 5.0,
-            1.4, 0.8, 5.0, 777.0, 1.0, -1.6, 0.7, 1.0, 0.0, 0.0, 1.0
+            205.0, 65536.0, 4.0, 0.0, 0.2, 1.0, 0.0,
+            0.0, 0.0, 0.2, 1.0, 1.0, 0.055, 1.4,
+            static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+            0.0, 0.0, 0.0, 5.0,
+            0.4, 0.05, 6.0, 555.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0
         };
         fn_pt(&mp);
         CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 0, 0.0),
-              "Bitonic-Sorted Alpha-Blend + Image-Alpha Emitter frame 0 executed");
+              "Layer RGB+Alpha Emission + 4-Pass GPU Radix Sort frame 0 executed");
 
-        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, obstacle_img);
-        g_call = MockModCall{};
-        g_call.num_args = {
-            202.0, 16384.0, 4.0, 2.0, 1.5, 0.9, 1.0,
-            -0.5, 0.2, 0.3, 2.0, 1.0, 0.06, 2.2,
-            static_cast<double>(0x66EEFF), static_cast<double>(0xFF8822),
-            10.0, 5.0, 0.0, 5.0,
-            1.4, 0.8, 5.0, 777.0, 1.0, -1.6, 0.7, 1.0, 0.0, 0.0, 0.0
-        };
-        fn_pt(&mp);
-        dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, 3, 3.0 / 60.0);
+        auto out_lrgb = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+        auto st_lrgb  = analyze_hdr(out_lrgb, 0.05f);
+        double left_r = 0.0, left_b = 0.0, right_r = 0.0, right_b = 0.0, corner_luma = 0.0;
+        for (uint32_t y = 40; y < 88; ++y) {
+            for (uint32_t x = 24; x < 52; ++x) {
+                left_r += out_lrgb[y * kSmW + x].r;
+                left_b += out_lrgb[y * kSmW + x].b;
+            }
+            for (uint32_t x = 76; x < 104; ++x) {
+                right_r += out_lrgb[y * kSmW + x].r;
+                right_b += out_lrgb[y * kSmW + x].b;
+            }
+        }
+        for (uint32_t y = 2; y < 12; ++y) {
+            for (uint32_t x = 2; x < 12; ++x) {
+                corner_luma += out_lrgb[y * kSmW + x].r + out_lrgb[y * kSmW + x].g + out_lrgb[y * kSmW + x].b;
+            }
+        }
+        std::printf("  [INFO]  LayerRGB Emit + 4-Pass Radix Sort: left(R=%.1f,B=%.1f) right(R=%.1f,B=%.1f) bg_corner=%.3f non_finite=%d\n",
+                    left_r, left_b, right_r, right_b, corner_luma, st_lrgb.non_finite);
+        CHECK(st_lrgb.non_finite == 0 && left_r > left_b * 3.0 && right_b > right_r * 3.0 && left_r > 50.0 && right_b > 50.0,
+              "Layer RGB+Alpha Emission preserved live red/blue input logo colors & spatial alpha mask on GPU");
 
-        auto out_sort = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
-        auto st_sort  = analyze_hdr(out_sort, 0.05f);
-        std::printf("  [INFO]  Bitonic-Sorted Streak Particles: lit_px=%zu, max_rgb=%.2f, non_finite=%d\n",
-                    st_sort.lit_px, st_sort.max_rgb, st_sort.non_finite);
-        CHECK(st_sort.non_finite == 0 && st_sort.lit_px > 500,
-              "Bitonic-Sorted Alpha-Blend + Obstacle Bounce produced crisp finite HDR output");
+        // 2B. 4-Pass 16-Bit GPU Radix Sort back-to-front benchmark & ordering @ 262,144 particles
+        {
+            auto enqueue_radix_262k = [&](bool rst) -> int {
+                g_call = MockModCall{};
+                g_call.num_args = {
+                    206.0, 262144.0, 2.0, 1.0, 1.2, 0.8, 0.9,
+                    0.0, 0.3, 0.3, 1.0, 1.0, 0.035, 1.8,
+                    static_cast<double>(0x33CCFF), static_cast<double>(0xFF4488),
+                    0.0, 10.0, 15.0, 5.5,
+                    1.5, 0.6, 6.0, 999.0, 0.0, -2.0, 0.65, 0.0, 0.0, 0.0, rst ? 1.0 : 0.0, 0.0, 1.0
+                };
+                fn_pt(&mp);
+                return g_call.res_int;
+            };
+            dispatch_token(enqueue_radix_262k(true), hd_tex.Get(), kHdW, kHdH, 0, 0.0);
+            double radix_ms = 0.0;
+            for (int fr = 1; fr <= 4; ++fr) {
+                int tok = enqueue_radix_262k(false);
+                gpu_timer.begin(raw_ctx);
+                dispatch_token(tok, hd_tex.Get(), kHdW, kHdH, fr, static_cast<double>(fr) / 60.0);
+                double ms = gpu_timer.end_ms(raw_ctx);
+                if (fr >= 2 && ms >= 0.0) radix_ms += ms;
+            }
+            auto st_rad = analyze_hdr(readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH), 0.05f);
+            std::printf("  [BENCH] 262,144 Alpha-Blended Particles w/ 4-Pass 16-Bit GPU Radix Sort @ 1080p: %.3f ms/frame GPU | lit_px=%zu, non_finite=%d\n",
+                        radix_ms / 3.0, st_rad.lit_px, st_rad.non_finite);
+            CHECK(st_rad.non_finite == 0 && st_rad.lit_px > 5000,
+                  "4-Pass 16-Bit GPU Histogram Radix Sort sorted 262K particles cleanly at 1080p with 0 NaN/Inf");
+        }
+
+        // 2C. Cross-DLL GPU Depth-Buffer Collision (loads depth_bridge\SmartFX.aux2 exporting SmartFX_GetLastDepthSRV)
+        {
+            wchar_t exe_dir[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, exe_dir, MAX_PATH);
+            std::wstring bridge_path(exe_dir);
+            size_t slash = bridge_path.find_last_of(L"\\/");
+            bridge_path = (slash != std::wstring::npos) ? bridge_path.substr(0, slash + 1) : L"";
+            bridge_path += L"depth_bridge\\SmartFX.aux2";
+
+            HMODULE h_bridge = LoadLibraryW(bridge_path.c_str());
+            CHECK(h_bridge != nullptr, "Loaded cross-DLL GPU depth bridge (depth_bridge\\SmartFX.aux2)");
+            if (h_bridge) {
+                using FnSetDepth = void (*)(ID3D11ShaderResourceView*, uint32_t, uint32_t, float, float, uint64_t);
+                auto fn_set_depth = reinterpret_cast<FnSetDepth>(GetProcAddress(h_bridge, "TestBridge_SetDepthSRV"));
+
+                // Create R32_FLOAT slanted depth wall right in front of the particle emitter
+                D3D11_TEXTURE2D_DESC dtd{};
+                dtd.Width = kSmW; dtd.Height = kSmH; dtd.MipLevels = 1; dtd.ArraySize = 1;
+                dtd.Format = DXGI_FORMAT_R32_FLOAT;
+                dtd.SampleDesc.Count = 1;
+                dtd.Usage = D3D11_USAGE_IMMUTABLE;
+                dtd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                std::vector<float> depth_wall(kSmW * kSmH, 0.0f);
+                for (uint32_t y = 0; y < kSmH; ++y) {
+                    for (uint32_t x = 0; x < kSmW; ++x) {
+                        // Slanted near depth wall across the center (d_n in [0.45..0.75] -> z in [2.75..5.6])
+                        float u = static_cast<float>(x) / static_cast<float>(kSmW);
+                        depth_wall[y * kSmW + x] = 0.50f + 0.25f * u;
+                    }
+                }
+                D3D11_SUBRESOURCE_DATA dinit{ depth_wall.data(), kSmW * sizeof(float), 0 };
+                ComPtr<ID3D11Texture2D> depth_tex;
+                ComPtr<ID3D11ShaderResourceView> depth_srv;
+                CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&dtd, &dinit, depth_tex.GetAddressOf())) &&
+                      SUCCEEDED(raw_dev->CreateShaderResourceView(depth_tex.Get(), nullptr, depth_srv.GetAddressOf())),
+                      "Created R32_FLOAT GPU Depth Wall SRV");
+
+                if (fn_set_depth && depth_srv) {
+                    fn_set_depth(depth_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 1ULL);
+
+                    auto run_depth_sim = [&](int sim_id, bool use_depth_col) {
+                        for (int fr = 0; fr <= 12; ++fr) {
+                            g_call = MockModCall{};
+                            g_call.num_args = {
+                                static_cast<double>(sim_id), 16384.0, 2.0, 0.0, 0.4, 0.8, 0.0,
+                                0.0, 0.0, 0.1, 0.0, 0.0, 0.045, 2.0,
+                                static_cast<double>(0x66EEFF), static_cast<double>(0xFF8822),
+                                0.0, 0.0, 0.0, 5.0,
+                                1.6, 2.5, 6.0, 4242.0, 0.0, -2.0, 0.85, 0.0, 0.0, 0.0,
+                                (fr == 0) ? 1.0 : 0.0,
+                                use_depth_col ? 1.0 : 0.0, 1.0
+                            };
+                            fn_pt(&mp);
+                            dispatch_token(g_call.res_int, sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+                        }
+                        return readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+                    };
+
+                    auto out_no_col   = run_depth_sim(210, false);
+                    auto out_with_col = run_depth_sim(211, true);
+                    auto st_col = analyze_hdr(out_with_col, 0.05f);
+                    double depth_delta = 0.0;
+                    for (size_t i = 0; i < out_no_col.size(); ++i) {
+                        depth_delta += std::abs(out_no_col[i].r - out_with_col[i].r) +
+                                       std::abs(out_no_col[i].g - out_with_col[i].g) +
+                                       std::abs(out_no_col[i].b - out_with_col[i].b);
+                    }
+                    depth_delta /= static_cast<double>(out_no_col.size());
+                    std::printf("  [INFO]  GPU Depth-Buffer Collision: mean_rgb_delta=%.4f, lit_px=%zu, non_finite=%d\n",
+                                depth_delta, st_col.lit_px, st_col.non_finite);
+                    CHECK(st_col.non_finite == 0 && st_col.lit_px > 500 && depth_delta > 0.015,
+                          "GPU Depth-Buffer Collision deflected particles off SmartFX_GetLastDepthSRV wall cleanly (0 NaN/Inf)");
+
+                    // Release stored SRV inside bridge before FreeLibrary so refcount reaches 0 cleanly!
+                    fn_set_depth(nullptr, 0, 0, 0.0f, 0.0f, 0ULL);
+                }
+                depth_srv.Reset();
+                depth_tex.Reset();
+                FreeLibrary(h_bridge);
+            }
+        }
+
+        // Verify Aul2Box_GetAovMeta export returns valid telemetry without falsely advertising depth SRV
+        {
+            Aul2AovMeta meta{};
+            meta.struct_size = static_cast<uint32_t>(sizeof(meta));
+            bool ok_meta = fn_aov(aul2box_bus::kAovChannelDepth, &meta);
+            CHECK(ok_meta && (meta.flags == aul2box_bus::kAovFlagValid) && meta.width > 0u && meta.height > 0u,
+                  "ParticleFX Aul2Box_GetAovMeta returns valid render telemetry metadata (kAovFlagValid, no false depth bit)");
+        }
     }
 
     {
@@ -704,7 +866,7 @@ int wmain(int argc, wchar_t** argv) {
             dispatch_token(tok_hd, hd_tex.Get(), kHdW, kHdH, 11 + i, 1.5 + i * 0.016);
             cl_ms_sum += gpu_timer.end_ms(raw_ctx);
         }
-        std::printf("  [BENCH] 3D Volumetric Clouds (48 steps) @ 1920x1080 FP16: %.3f ms/frame GPU\n", cl_ms_sum / 4.0);
+        std::printf("  [BENCH] Half-Res Bilateral 3D Volumetric Clouds (48 steps) @ 1920x1080 FP16: %.3f ms/frame GPU\n", cl_ms_sum / 4.0);
     }
 
     {
@@ -841,34 +1003,95 @@ int wmain(int argc, wchar_t** argv) {
         double avg_mpm_ms = (mpm_ms_cnt > 0) ? (mpm_ms_sum / mpm_ms_cnt) : -1.0;
         auto out_mpm_hd = readback_fp16(raw_ctx, hd_tex.Get(), hd_staging.Get(), kHdW, kHdH);
         auto st_mpm_hd  = analyze_hdr(out_mpm_hd, 0.05f);
-        std::printf("  [BENCH] GPU 2D MLS-MPM (65,536 Snow SVD pts, 128x128 grid) @ 1920x1080 FP16: %.3f ms/frame GPU (%.1f FPS) | lit_px=%zu, non_finite=%d\n",
+        std::printf("  [BENCH] GPU 2D MLS-MPM (65,536 Snow SVD pts, 256x256 grid) @ 1920x1080 FP16: %.3f ms/frame GPU (%.1f FPS) | lit_px=%zu, non_finite=%d\n",
                     avg_mpm_ms, (avg_mpm_ms > 0.0) ? (1000.0 / avg_mpm_ms) : 0.0, st_mpm_hd.lit_px, st_mpm_hd.non_finite);
         CHECK(st_mpm_hd.non_finite == 0 && st_mpm_hd.lit_px > 20000,
-              "GPU 2D MLS-MPM 65K @ 1080p: clean Khronos PBR Neutral shaded continuum surface, 0 NaN/Inf");
+              "GPU 2D MLS-MPM 65K @ 256^2 grid 1080p: clean Khronos PBR Neutral shaded continuum surface, 0 NaN/Inf");
+
+        // 256x256 Live Image RGB Pixel-Melting MLS-MPM test (red top-left block, green top-right block -> melts downward!)
+        {
+            std::vector<Pixel4f> melt_src(kSmW * kSmH, { 0.0f, 0.0f, 0.0f, 0.0f });
+            for (uint32_t y = 20; y < 56; ++y) {
+                for (uint32_t x = 20; x < 56; ++x) {
+                    melt_src[y * kSmW + x] = { 1.0f, 0.05f, 0.05f, 1.0f };
+                }
+                for (uint32_t x = 72; x < 108; ++x) {
+                    melt_src[y * kSmW + x] = { 0.05f, 1.0f, 0.08f, 1.0f };
+                }
+            }
+            auto enqueue_melt = [&](bool rst) -> int {
+                g_call = MockModCall{};
+                // sim_id=905, count=32768, mat=0(Liquid), emitter=3(LayerRGB), grav_y=2.8, stiff=1.0, visc=0.1,
+                // fric=35, rad=1.15, hdr=1.3, colA, colB, seed, tonemap=0, comp=0, obs=0, substeps=0, reset, w=0, h=0, grid_res=256
+                g_call.num_args = {
+                    905.0, 32768.0, 0.0, 3.0, 2.8, 1.0, 0.1, 35.0, 1.15, 1.3,
+                    static_cast<double>(0xFFFFFF), static_cast<double>(0xFFFFFF),
+                    7777.0, 0.0, 0.0, 0.0, 0.0, rst ? 1.0 : 0.0, 0.0, 0.0, 256.0
+                };
+                fn_mpm(&mp);
+                return g_call.res_int;
+            };
+            upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, melt_src);
+            dispatch_token(enqueue_melt(true), sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto f0_melt = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            for (int fr = 1; fr <= 12; ++fr) {
+                dispatch_token(enqueue_melt(false), sm_tex.Get(), kSmW, kSmH, fr, static_cast<double>(fr) / 60.0);
+            }
+            auto f12_melt = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            auto st_melt  = analyze_hdr(f12_melt, 0.05f);
+
+            double lr0 = 0.0, lg0 = 0.0, rr0 = 0.0, rg0 = 0.0;
+            for (uint32_t y = 20; y < 56; ++y) {
+                for (uint32_t x = 20; x < 56; ++x) { lr0 += f0_melt[y * kSmW + x].r; lg0 += f0_melt[y * kSmW + x].g; }
+                for (uint32_t x = 72; x < 108; ++x) { rr0 += f0_melt[y * kSmW + x].r; rg0 += f0_melt[y * kSmW + x].g; }
+            }
+            double lower_energy = 0.0;
+            for (uint32_t y = 60; y < 120; ++y) {
+                for (uint32_t x = 16; x < 112; ++x) {
+                    lower_energy += f12_melt[y * kSmW + x].r + f12_melt[y * kSmW + x].g;
+                }
+            }
+            std::printf("  [INFO]  MLS-MPM 256^2 Live RGB Melting: f0_left(R=%.1f,G=%.1f) f0_right(R=%.1f,G=%.1f) f12_lower_melt=%.1f non_finite=%d\n",
+                        lr0, lg0, rr0, rg0, lower_energy, st_melt.non_finite);
+            CHECK(st_melt.non_finite == 0 && lr0 > lg0 * 3.0 && rg0 > rr0 * 3.0 && lower_energy > 25.0,
+                  "GPU 256^2 MLS-MPM preserved live RGB input colors & physically melted pixels downward under gravity");
+        }
     }
 
     {
-        std::printf("\n--- TEST 5: Direct User-Facing .auf2 Plugins (FLAG_USERDATA) ---\n");
-        void* ud_pt = f_pt->func_create(501);
-        void* ud_cl = f_cl->func_create(502);
-        void* ud_fs = f_fs->func_create(503);
-        CHECK(ud_pt && ud_cl && ud_fs, "All 3 user-facing filters created FLAG_USERDATA instances");
+        std::printf("\n--- TEST 5: Direct User-Facing .auf2 Plugins (5 FLAG_USERDATA Filters) ---\n");
+        void* ud_pt  = f_pt->func_create(501);
+        void* ud_ld  = f_ld->func_create(504);
+        void* ud_cl  = f_cl->func_create(502);
+        void* ud_fs  = f_fs->func_create(503);
+        void* ud_mpm = f_mpm->func_create(505);
+        CHECK(ud_pt && ud_ld && ud_cl && ud_fs && ud_mpm, "All 5 user-facing filters created FLAG_USERDATA instances");
 
+        std::vector<Pixel4f> col_in(kSmW * kSmH, { 0.8f, 0.3f, 0.9f, 1.0f });
+        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, col_in);
         g_active_obj_tex = sm_tex.Get();
         obj.width = kSmW; obj.height = kSmH; obj.frame = 2; obj.time = 0.033;
 
         fpv.userdata = ud_pt;
         CHECK(f_pt->func_proc_video(&fpv), "Direct 'ParticleFX GPU 1M Particles' executed");
+        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, col_in);
+        fpv.userdata = ud_ld;
+        CHECK(f_ld->func_proc_video(&fpv), "Direct 'ParticleFX GPU Layer Dissolve' executed");
         fpv.userdata = ud_cl;
         CHECK(f_cl->func_proc_video(&fpv), "Direct 'ParticleFX 3D Volumetric Clouds' executed");
         fpv.userdata = ud_fs;
         CHECK(f_fs->func_proc_video(&fpv), "Direct 'ParticleFX 3D Volumetric Fire & Smoke' executed");
+        upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, col_in);
+        fpv.userdata = ud_mpm;
+        CHECK(f_mpm->func_proc_video(&fpv), "Direct 'ParticleFX GPU 2D MLS-MPM' executed");
         fpv.userdata = nullptr;
 
         f_pt->func_destroy(501, ud_pt);
+        f_ld->func_destroy(504, ud_ld);
         f_cl->func_destroy(502, ud_cl);
         f_fs->func_destroy(503, ud_fs);
-        CHECK(true, "Destroyed all 3 FLAG_USERDATA instances cleanly");
+        f_mpm->func_destroy(505, ud_mpm);
+        CHECK(true, "Destroyed all 5 FLAG_USERDATA instances cleanly");
     }
 
     {

@@ -14,7 +14,6 @@ static inline __m256 sanitize_vec8(__m256 x) noexcept {
     const __m256 ax        = _mm256_andnot_ps(sign_mask, x);
     const __m256 floor_v   = _mm256_set1_ps(1.0e-24f);
     const __m256 max_fin   = _mm256_set1_ps(1.0e30f);
-    // Ordered compare: NaN fails both comparisons, Inf fails ax < max_fin, subnormals fail ax >= floor_v
     const __m256 ge_floor  = _mm256_cmp_ps(ax, floor_v, _CMP_GE_OQ);
     const __m256 lt_inf    = _mm256_cmp_ps(ax, max_fin, _CMP_LT_OQ);
     const __m256 valid     = _mm256_and_ps(ge_floor, lt_inf);
@@ -154,6 +153,103 @@ void apply_hann_window(const float* src, const float* win, float* dst_re, float*
         if (!std::isfinite(x) || std::fabs(x) < 1.0e-24f) x = 0.0f;
         dst_re[i] = x * win[i];
         dst_im[i] = 0.0f;
+    }
+}
+
+void complex_mac(float* acc_re, float* acc_im,
+                 const float* x_re, const float* x_im,
+                 const float* h_re, const float* h_im, int count) noexcept {
+    int i = 0;
+    for (; i + 8 <= count; i += 8) {
+        __m256 ar = _mm256_loadu_ps(acc_re + i);
+        __m256 ai = _mm256_loadu_ps(acc_im + i);
+        __m256 xr = _mm256_loadu_ps(x_re + i);
+        __m256 xi = _mm256_loadu_ps(x_im + i);
+        __m256 hr = _mm256_loadu_ps(h_re + i);
+        __m256 hi = _mm256_loadu_ps(h_im + i);
+
+        // acc_re += xr * hr - xi * hi
+        ar = _mm256_fmadd_ps(xr, hr, ar);
+        ar = _mm256_fnmadd_ps(xi, hi, ar);
+        // acc_im += xr * hi + xi * hr
+        ai = _mm256_fmadd_ps(xr, hi, ai);
+        ai = _mm256_fmadd_ps(xi, hr, ai);
+
+        _mm256_storeu_ps(acc_re + i, ar);
+        _mm256_storeu_ps(acc_im + i, ai);
+    }
+    for (; i < count; ++i) {
+        const float xr = x_re[i], xi = x_im[i];
+        const float hr = h_re[i], hi = h_im[i];
+        acc_re[i] += xr * hr - xi * hi;
+        acc_im[i] += xr * hi + xi * hr;
+    }
+}
+
+float dot_product(const float* a, const float* b, int count) noexcept {
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 16 <= count; i += 16) {
+        acc0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i),     _mm256_loadu_ps(b + i),     acc0);
+        acc1 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 8), _mm256_loadu_ps(b + i + 8), acc1);
+    }
+    for (; i + 8 <= count; i += 8) {
+        acc0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc0);
+    }
+    acc0 = _mm256_add_ps(acc0, acc1);
+    alignas(32) float tmp[8];
+    _mm256_store_ps(tmp, acc0);
+    float total = ((tmp[0] + tmp[1]) + (tmp[2] + tmp[3])) + ((tmp[4] + tmp[5]) + (tmp[6] + tmp[7]));
+    for (; i < count; ++i) {
+        total += a[i] * b[i];
+    }
+    return total;
+}
+
+// 4x Oversampled ITU-R BS.1770-4 Annex 2 48-tap (12 taps/phase) Polyphase FIR True-Peak Block Detector
+void true_peak_4x_fir12_block(const float* padded_src, int n,
+                              const float* p1, const float* p2, const float* p3,
+                              float* out_peaks) noexcept {
+    const __m256 sign_mask = _mm256_set1_ps(-0.0f);
+    __m256 c1[12], c2[12], c3[12];
+    for (int k = 0; k < 12; ++k) {
+        c1[k] = _mm256_set1_ps(p1[k]);
+        c2[k] = _mm256_set1_ps(p2[k]);
+        c3[k] = _mm256_set1_ps(p3[k]);
+    }
+
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        __m256 pk = _mm256_andnot_ps(sign_mask, _mm256_loadu_ps(padded_src + i + 5));
+        __m256 y1 = _mm256_setzero_ps();
+        __m256 y2 = _mm256_setzero_ps();
+        __m256 y3 = _mm256_setzero_ps();
+        for (int k = 0; k < 12; ++k) {
+            __m256 x = _mm256_loadu_ps(padded_src + i + k);
+            y1 = _mm256_fmadd_ps(x, c1[k], y1);
+            y2 = _mm256_fmadd_ps(x, c2[k], y2);
+            y3 = _mm256_fmadd_ps(x, c3[k], y3);
+        }
+        pk = _mm256_max_ps(pk, _mm256_andnot_ps(sign_mask, y1));
+        pk = _mm256_max_ps(pk, _mm256_andnot_ps(sign_mask, y2));
+        pk = _mm256_max_ps(pk, _mm256_andnot_ps(sign_mask, y3));
+        _mm256_storeu_ps(out_peaks + i, pk);
+    }
+    for (; i < n; ++i) {
+        const float* s = padded_src + i;
+        float pk = std::fabs(s[5]);
+        float y1 = 0.0f, y2 = 0.0f, y3 = 0.0f;
+        for (int k = 0; k < 12; ++k) {
+            const float x = s[k];
+            y1 += x * p1[k];
+            y2 += x * p2[k];
+            y3 += x * p3[k];
+        }
+        pk = std::max(pk, std::fabs(y1));
+        pk = std::max(pk, std::fabs(y2));
+        pk = std::max(pk, std::fabs(y3));
+        out_peaks[i] = pk;
     }
 }
 

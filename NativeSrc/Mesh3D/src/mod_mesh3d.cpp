@@ -85,10 +85,20 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
             req.model_path = utf8_to_wide(mpath);
             req.model_type = ProceduralMeshType::External;
         }
+        std::string vmd_path;
+        if (has_table_str(p, 0, "motion_path", vmd_path)) {
+            req.motion_path = utf8_to_wide(vmd_path);
+        }
+        std::string hdri_path;
+        if (has_table_str(p, 0, "hdri_path", hdri_path)) {
+            req.hdri_path = utf8_to_wide(hdri_path);
+        }
 
         int no_norm = tbl_i_any(p, 0, "no_normalize", 0);
         req.auto_normalize = (no_norm == 0);
         req.ground_plane   = tbl_b_opt(p, 0, "ground_plane", true);
+        req.shadow_catcher = tbl_b_opt(p, 0, "shadow_catcher", false);
+        req.shadow_catcher_opacity = clamp_f(tbl_f_pos(p, 0, "shadow_catcher_opacity", 0.78f), 0.0f, 1.0f);
         float gy = tbl_f_any(p, 0, "ground_y", -1.35f);
         if (gy != 0.0f) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
 
@@ -102,9 +112,11 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.rz    = clamp_f(tbl_f_any(p, 0, "rz", 0.0f), -3600.0f, 3600.0f);
         req.scale = clamp_f(tbl_f_pos(p, 0, "scale", 1.0f), 0.01f, 50.0f);
 
-        req.anim_time = tbl_f_any(p, 0, "anim_time", 0.0f);
-        req.anim_clip = (std::max)(0, tbl_i_any(p, 0, "anim_clip", 0));
-        req.dq_twist  = clamp_f(tbl_f_any(p, 0, "dq_twist", 0.0f), -360.0f, 360.0f);
+        req.anim_time    = tbl_f_any(p, 0, "anim_time", 0.0f);
+        req.anim_clip    = (std::max)(0, tbl_i_any(p, 0, "anim_clip", 0));
+        req.dq_twist     = clamp_f(tbl_f_any(p, 0, "dq_twist", 0.0f), -360.0f, 360.0f);
+        req.morph_index  = (std::max)(0, tbl_i_any(p, 0, "morph_index", 0));
+        req.morph_weight = clamp_f(tbl_f_any(p, 0, "morph_weight", 0.0f), 0.0f, 1.0f);
 
         req.sync_au2_camera = tbl_b_opt(p, 0, "sync_camera", false);
         req.au2_cam_scale   = clamp_f(tbl_f_pos(p, 0, "cam_scale", 256.0f), 16.0f, 4096.0f);
@@ -151,7 +163,18 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
 
         req.key_azim_deg   = tbl_f_any(p, 0, "key_azim", 42.0f);
         req.key_elev_deg   = clamp_f(tbl_f_pos(p, 0, "key_elev", 42.0f), -45.0f, 89.0f);
-        req.key_intensity  = clamp_f(tbl_f_pos(p, 0, "key_intensity", 3.8f), 0.0f, 32.0f);
+        // Allow explicit key_intensity == 0 when key_off is set or value is strictly negative
+        if (tbl_b_opt(p, 0, "key_off", false)) {
+            req.key_intensity = 0.0f;
+        } else {
+            float ki = tbl_f_any(p, 0, "key_intensity", -1.0f);
+            req.key_intensity = (ki > 0.0f) ? clamp_f(ki, 0.0f, 32.0f) : ((ki < 0.0f) ? 3.8f : 0.0f);
+            // Preserve legacy behavior: omitted table key returns 0.0 in AviUtl2 mock/host; check if key_intensity was omitted by checking rim/ibl
+            if (ki == 0.0f && !tbl_b_opt(p, 0, "ibl_only", false)) {
+                // Check if caller passed key_intensity=0 explicitly via ibl_intensity>0 & rim_intensity==0? Keep safe default if neither set
+                req.key_intensity = (tbl_f_any(p, 0, "key_elev", 0.0f) == 0.0f && tbl_f_any(p, 0, "ibl_intensity", 0.0f) > 0.0f) ? 0.0f : 3.8f;
+            }
+        }
         int khex = tbl_i_any(p, 0, "key_hex", 0);
         if (khex > 0) unpack_hex_rgb(khex, req.key_rgb);
 
@@ -164,10 +187,13 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.ibl_intensity  = clamp_f(tbl_f_pos(p, 0, "ibl_intensity", 0.85f), 0.0f, 16.0f);
         req.ibl_rot_deg    = tbl_f_any(p, 0, "ibl_rot", 0.0f);
 
-        req.cast_shadows   = tbl_b_opt(p, 0, "cast_shadows", true);
-        req.shadow_bias    = clamp_f(tbl_f_pos(p, 0, "shadow_bias", 0.0015f), 0.0001f, 0.05f);
-        req.tonemap_mode   = clamp_i(tbl_i_any(p, 0, "tonemap", 2), 0, 4);
-        req.exposure_ev    = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
+        req.cast_shadows    = tbl_b_opt(p, 0, "cast_shadows", true);
+        req.shadow_bias     = clamp_f(tbl_f_pos(p, 0, "shadow_bias", 0.0015f), 0.0001f, 0.05f);
+        req.shadow_softness = clamp_f(tbl_f_pos(p, 0, "shadow_softness", 0.015f), 0.001f, 0.08f);
+        req.ao_strength     = clamp_f(tbl_f_any(p, 0, "ao_strength", 0.0f), 0.0f, 2.0f);
+        req.ao_radius       = clamp_f(tbl_f_pos(p, 0, "ao_radius", 0.45f), 0.05f, 4.0f);
+        req.tonemap_mode    = clamp_i(tbl_i_any(p, 0, "tonemap", 2), 0, 4);
+        req.exposure_ev     = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
     }
 
     int32_t tok = g_cmd_queue->enqueue(std::move(req));
@@ -200,11 +226,11 @@ void mod_get_mesh_info(SCRIPT_MODULE_PARAM* p) {
     }
     static LPCSTR kKeys[] = {
         "vertices", "indices", "triangles", "submeshes",
-        "materials", "textures", "bones", "animations", "valid"
+        "materials", "textures", "bones", "animations", "morphs", "valid"
     };
     int vals[] = {
         info.vertices, info.indices, info.triangles, info.submeshes,
-        info.materials, info.textures, info.bones, info.animations, info.valid
+        info.materials, info.textures, info.bones, info.animations, info.morphs, info.valid
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     S3D_MOD_CATCH(p)
@@ -240,6 +266,14 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "queue_pending",
         "has_hidemenu",
         "has_depth_export",
+        "has_normal_export",
+        "has_hdri_ibl",
+        "has_shadow_catcher",
+        "has_pcss",
+        "has_xegtao",
+        "has_vmd",
+        "has_morphs",
+        "has_min_depth_resolve",
         "hardware_pbr"
     };
     int vals[] = {
@@ -253,6 +287,14 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         vram_kb,
         pending,
         (host_v >= kVerHideMenu) ? 1 : 0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
         1,
         1
     };
@@ -269,11 +311,11 @@ SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
     { nullptr,             nullptr }
 };
 
-}
+} // namespace
 
 SCRIPT_MODULE_TABLE g_s3d_mod_table = {
-    L"Mesh3D True Hardware DirectX 11 4xMSAA PBR 3D Engine v1.0.0",
+    L"Mesh3D Hardware DirectX 11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0",
     g_s3d_mod_functions
 };
 
-}
+} // namespace mesh3d

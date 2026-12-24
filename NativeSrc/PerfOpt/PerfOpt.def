@@ -10,3 +10,5 @@ EXPORTS
     PerfOpt_RegisterMemoryConsumer
     PerfOpt_UnregisterMemoryConsumer
     PerfOpt_ReportMetrics
+    Aul2Box_BusRegisterPluginV2
+    PerfOpt_ReportGpuMetrics

@@ -1,5 +1,6 @@
 --label:Aul2Box_FX\Simulation
 --require:2003500
+--filter
 --information:GfxCore 2D MacCormack Navier-Stokes Ink/Smoke Fluid & Gray-Scott Reaction-Diffusion
 --select@solver_mode:Solver=0,Auto (GPU Hub -> CPU mod2 -> HLSL)=0,Deterministic CPU (aul2box_core.mod2)=1,Tier-1 HLSL Fluid=2,Gray-Scott Reaction-Diffusion=3
 --track@grid_res:Sim Grid Size,64,512,256,16
@@ -123,17 +124,35 @@ end
 
 -- Mode 1 (or Auto fallback): Deterministic CPU/Snapshot AVX2 Fluid Engine via aul2box_core.mod2
 local nat = G.native()
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 if (solver_mode == 1 or solver_mode == 0) and nat and type(nat.fluid_create) == "function" then
     _G._AU2_FLUID_HANDLES = _G._AU2_FLUID_HANDLES or {}
-    local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+    _G._AU2_FLUID_SEQ = (_G._AU2_FLUID_SEQ or 0) + 1
+    local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
     local gw = math.floor(grid_res)
     local gh = math.max(32, math.floor(grid_res * (h / math.max(w, 1))))
     local sig = string.format("%d_%d_%.5f_%.2f_%.4f", gw, gh, viscosity, vorticity, dissipation)
     local entry = _G._AU2_FLUID_HANDLES[inst_key]
     local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-    if not valid or entry.sig ~= sig or frame == 0 then
+    if not valid or entry.sig ~= sig or (frame == 0 and not is_ref) then
         if entry and entry.h and type(nat.destroy) == "function" then
             pcall(nat.destroy, entry.h)
+        end
+        -- LRU eviction cap (max 16 instances)
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_FLUID_HANDLES) do
+            if k ~= inst_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 16 and oldest_k then
+            local ev = _G._AU2_FLUID_HANDLES[oldest_k]
+            if type(ev) == "table" and ev.h and type(nat.destroy) == "function" then
+                pcall(nat.destroy, ev.h)
+            end
+            _G._AU2_FLUID_HANDLES[oldest_k] = nil
         end
         local fh = nat.fluid_create(gw, gh, viscosity, vorticity, dissipation)
         local gc_guard = nil
@@ -141,8 +160,10 @@ if (solver_mode == 1 or solver_mode == 0) and nat and type(nat.fluid_create) == 
             local ok_w, ud = pcall(nat.wrap_handle, fh)
             if ok_w then gc_guard = ud end
         end
-        entry = { h = fh, gc = gc_guard, sig = sig, gw = gw, gh = gh }
+        entry = { h = fh, gc = gc_guard, sig = sig, gw = gw, gh = gh, seq = _G._AU2_FLUID_SEQ }
         _G._AU2_FLUID_HANDLES[inst_key] = entry
+    else
+        entry.seq = _G._AU2_FLUID_SEQ
     end
     local fh = entry.h
     nat.fluid_inject(fh, su * gw, sv * gh, fx * 0.25, fy * 0.25,
@@ -168,6 +189,8 @@ if (solver_mode == 1 or solver_mode == 0) and nat and type(nat.fluid_create) == 
             obj.setoption("drawtarget", "tempbuffer")
             obj.setoption("blend", (blend_mode == 0) and "add" or "none")
             obj.draw()
+            obj.setoption("blend", "none")
+            obj.setoption("drawtarget", "framebuffer")
             obj.copybuffer("object", "tempbuffer")
         end
     end

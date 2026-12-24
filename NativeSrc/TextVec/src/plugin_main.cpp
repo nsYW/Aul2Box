@@ -1,6 +1,7 @@
 #include "common_textvec.hpp"
 #include "vector_types.hpp"
 #include "gpu_renderer.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace textvec {
 
@@ -12,8 +13,19 @@ HMODULE            g_dll_module = nullptr;
 
 // Deterministic heap singletons: constructed in InitializePlugin(), destroyed in UninitializePlugin()
 // NEVER inside DllMain or static destructors (immune to OS loader lock deadlocks!).
-RenderCommandQueue* g_cmd_queue    = nullptr;
-VectorGpuRenderer*  g_gpu_renderer = nullptr;
+RenderCommandQueue*                  g_cmd_queue    = nullptr;
+VectorGpuRenderer*                   g_gpu_renderer = nullptr;
+aul2box_bus::ScopedMemoryConsumer*   g_bus_consumer = nullptr;
+
+static uint64_t on_cooperative_evict(int pressure_level, void*) {
+    try {
+        if (!g_gpu_renderer) return 0;
+        const bool hard = (pressure_level >= aul2box_bus::kPressureCrit);
+        return g_gpu_renderer->evict_memory(hard);
+    } catch (...) {
+        return 0;
+    }
+}
 
 extern SCRIPT_MODULE_TABLE g_svec_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_svg_lottie;
@@ -110,7 +122,10 @@ extern "C" bool InitializePlugin(DWORD version) {
         if (!textvec::g_gpu_renderer) {
             textvec::g_gpu_renderer = new textvec::VectorGpuRenderer();
         }
-        textvec::log_info(L"TextVec Native SVG/Lottie + Variable Fonts + Analytical MTSDF Engine v1.0.0 initialized");
+        if (!textvec::g_bus_consumer) {
+            textvec::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        }
+        textvec::log_info(L"TextVec Native SVG/Lottie + Variable Fonts/COLRv1 + LRU 2048 MTSDF Engine v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -119,6 +134,11 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (textvec::g_bus_consumer) {
+            textvec::g_bus_consumer->unregister();
+            delete textvec::g_bus_consumer;
+            textvec::g_bus_consumer = nullptr;
+        }
         if (textvec::g_cmd_queue) {
             textvec::g_cmd_queue->clear();
             delete textvec::g_cmd_queue;
@@ -139,6 +159,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (!textvec::g_cmd_queue)    textvec::g_cmd_queue    = new textvec::RenderCommandQueue();
         if (!textvec::g_gpu_renderer) textvec::g_gpu_renderer = new textvec::VectorGpuRenderer();
+        if (!textvec::g_bus_consumer) textvec::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        textvec::g_bus_consumer->register_now("TextVec", &textvec::on_cooperative_evict, nullptr);
 
         const DWORD ver = textvec::g_host_version.load(std::memory_order_relaxed);
 

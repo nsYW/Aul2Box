@@ -2,23 +2,31 @@
 
 #include "common_gfxcore.hpp"
 #include "command_queue.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+
+namespace aul2box_bus {
+class D3D11StateGuard;
+}
 
 namespace gfxcore {
 
-class D3D11StateGuard;
+using aul2box_bus::D3D11StateGuard;
 
-// Central Direct3D 11 Zero-Copy HDR GPU Engine
+void ensure_bus_registered() noexcept;
+
+// Central Direct3D 11 Zero-Copy HDR GPU Engine (v2.0)
 // - Exclusively executes D3D11 commands inside proc_video (RenderVideoWorker)
 // - NEVER stores a persistent ID3D11DeviceContext* across calls
 // - NEVER releases D3D11 COM objects inside static destructors or DllMain
-// - Maintains LRU-bounded persistent FP16 VRAM pool (hard 256 MB cap),
-//   persistent DYNAMIC CB, precompiled DXBC shaders, persistent Fluid sim states,
-//   and thread-safe CPU->GPU 3D LUT staging slots!
+// - Wired into PerfOpt v2 cooperative bus: Aul2GpuTimerRing, PerfOpt_ReportGpuMetrics, VRAM eviction
+// - Triple-buffered non-blocking fluid staging ring (ZERO blocking Map(READ, 0) stalls!)
+// - 2-pass separable LDS structure-tensor + compact 8-sector adaptive Kuwahara (<=49 reads/px)
+// - Up to 8-cascade dynamic 2D Radiance Cascades GI with exterior-only ceil(log2) JFA
 class GpuEngine {
 public:
     static constexpr int      kMaxLutSlots       = 16;
     static constexpr size_t   kMaxFluidSims      = 16;
-    static constexpr uint32_t kShaderCount       = 11;
+    static constexpr uint32_t kShaderCount       = 13;
     static constexpr uint32_t kDynamicCbBytes    = 4096;
 
     GpuEngine() = default;
@@ -29,7 +37,8 @@ public:
 
     bool set_lut3d_cpu(int slot, int size, std::vector<float>&& rgba_data);
 
-    void clear_vram_cache();
+    void     clear_vram_cache();
+    uint64_t evict_vram(int pressure_level);
 
     void shutdown();
 
@@ -38,7 +47,9 @@ public:
     uint64_t vram_used_bytes() const;
     int      active_fluid_count() const;
     int      loaded_lut_count() const;
+    uint32_t last_rc_cascades() const noexcept;
     ID3D11ShaderResourceView* get_stbn_srv() const noexcept;
+    bool     get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
 
 private:
     struct PoolTexture {
@@ -92,18 +103,27 @@ private:
         std::vector<uint8_t> press_fp16;
     };
 
-    struct FluidSimState {
-        static constexpr int      kSnapInterval     = 16;
-        static constexpr size_t   kMaxSnapshots     = 16;
-        static constexpr uint64_t kMaxSnapBudgetB   = 64ULL * 1024ULL * 1024ULL;
+    struct FluidStagingSlot {
+        int  frame   = -1;
+        bool pending = false;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> vel_stg;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> dye_stg;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> press_stg;
+    };
 
-        int64_t  sim_id    = 0;
-        uint32_t width     = 0;
-        uint32_t height    = 0;
-        uint64_t bytes     = 0;
-        uint64_t last_tick = 0;
+    struct FluidSimState {
+        static constexpr int      kSnapInterval      = 16;
+        static constexpr size_t   kMaxSnapshots      = 16;
+        static constexpr uint32_t kStagingRingSlots  = 3u;
+        static constexpr uint64_t kMaxSnapBudgetB    = 64ULL * 1024ULL * 1024ULL;
+
+        int64_t  sim_id     = 0;
+        uint32_t width      = 0;
+        uint32_t height     = 0;
+        uint64_t bytes      = 0;
+        uint64_t last_tick  = 0;
         int      last_frame = -1;
-        bool     in_use    = false;
+        bool     in_use     = false;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           vel_tex[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  vel_srv[2];
@@ -125,7 +145,9 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  div_srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> div_uav;
 
-        Microsoft::WRL::ComPtr<ID3D11Texture2D>           staging_read;
+        // Triple-buffered non-blocking async staging ring (ZERO blocking Map(READ, 0) stalls!)
+        std::array<FluidStagingSlot, kStagingRingSlots> staging_ring{};
+        uint32_t staging_write_idx = 0;
 
         int vel_idx   = 0;
         int dye_idx   = 0;
@@ -149,10 +171,10 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
     };
 
-    bool ensure_device_locked(ID3D11Device* dev);
-    void release_device_resources_locked();
-    void clear_vram_pool_locked();
-    void evict_vram_to_budget_locked(uint64_t incoming_bytes);
+    bool     ensure_device_locked(ID3D11Device* dev);
+    void     release_device_resources_locked();
+    uint64_t clear_vram_pool_locked();
+    void     evict_vram_to_budget_locked(uint64_t incoming_bytes);
 
     ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
     bool create_tex2d_srv_uav(
@@ -173,18 +195,21 @@ private:
 
     FluidSimState* get_or_create_fluid_locked(ID3D11DeviceContext* ctx, int64_t sim_id, uint32_t w, uint32_t h, bool force_reset);
     void clear_fluid_gpu_locked(ID3D11DeviceContext* ctx, FluidSimState* st);
-    bool save_fluid_snapshot_locked(ID3D11DeviceContext* ctx, FluidSimState* st, int frame);
+    bool ensure_fluid_staging_slot_locked(FluidSimState* st, FluidStagingSlot& slot);
+    void harvest_fluid_snapshots_nonblocking_locked(ID3D11DeviceContext* ctx, FluidSimState* st);
+    bool enqueue_fluid_snapshot_async_locked(ID3D11DeviceContext* ctx, FluidSimState* st, int frame);
     bool restore_fluid_snapshot_locked(ID3D11DeviceContext* ctx, FluidSimState* st, int target_frame);
     void ensure_lut3d_uploaded_locked(int slot, ID3D11ShaderResourceView** out_srv, uint32_t& out_size);
 
     bool run_jfa_sdf_internal(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ShaderResourceView* src_srv,
-        ID3D11UnorderedAccessView* out_color_uav, // optional (nullptr = SDF cache only)
+        ID3D11UnorderedAccessView* out_color_uav,
         PoolTexture* sdf_out_tex,
         uint32_t w, uint32_t h,
         const JfaSdfParams& params,
-        float luma_threshold);
+        float luma_threshold,
+        bool need_interior = true);
 
     bool run_radiance_cascades_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
@@ -229,6 +254,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_rc_resolve;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_kawase_down;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_kawase_up;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_kuwahara_tensor_h;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_kuwahara_tensor_v;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_kuwahara;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_fluid_advect;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_fluid_proj;
@@ -241,13 +268,20 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture3D>          m_stbn_tex;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_stbn_srv;
 
-    std::vector<std::unique_ptr<PoolTexture>>          m_scratch_pool;
+    aul2box_bus::Aul2GpuTimerRing                               m_gpu_timer;
+    std::vector<std::unique_ptr<PoolTexture>>                   m_scratch_pool;
     std::unordered_map<int64_t, std::unique_ptr<FluidSimState>> m_fluid_sims;
-    std::array<LutCpuSlot, kMaxLutSlots> m_lut_cpu{};
-    std::array<LutGpuSlot, kMaxLutSlots> m_lut_gpu{};
+    std::array<LutCpuSlot, kMaxLutSlots>                        m_lut_cpu{};
+    std::array<LutGpuSlot, kMaxLutSlots>                        m_lut_gpu{};
 
-    uint64_t m_tick            = 0;
-    uint64_t m_vram_used_bytes = 0;
+    uint64_t m_tick             = 0;
+    uint64_t m_vram_used_bytes  = 0;
+    uint64_t m_last_frame_id    = 0;
+    double   m_last_gpu_ms      = 0.0;
+    int      m_frame_dispatches = 0;
+    uint32_t m_last_rc_cascades = 0;
+    int      m_last_lut_slot    = -1;
+    std::atomic<bool> m_pending_flush{ false };
 };
 
 extern CommandQueue* g_cmd_queue;

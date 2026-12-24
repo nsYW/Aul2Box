@@ -1,18 +1,28 @@
 #include "gpu_engine.hpp"
-#include "d3d11_state_guard.hpp"
+#include "../../PublicSDK/d3d11_state_guard.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
 #include "../shaders/generated/pt_init_dxbc.hpp"
+#include "../shaders/generated/pt_layer_collect_dxbc.hpp"
+#include "../shaders/generated/pt_emit_layer_rgb_dxbc.hpp"
 #include "../shaders/generated/pt_step_dxbc.hpp"
-#include "../shaders/generated/pt_sort_dxbc.hpp"
+#include "../shaders/generated/pt_snap_pack_dxbc.hpp"
+#include "../shaders/generated/pt_snap_unpack_dxbc.hpp"
+#include "../shaders/generated/pt_radix_hist_dxbc.hpp"
+#include "../shaders/generated/pt_radix_scan_blk_dxbc.hpp"
+#include "../shaders/generated/pt_radix_scan_spn_dxbc.hpp"
+#include "../shaders/generated/pt_radix_scatter_dxbc.hpp"
 #include "../shaders/generated/pt_draw_vs_dxbc.hpp"
 #include "../shaders/generated/pt_draw_ps_dxbc.hpp"
-#include "../shaders/generated/vol_clouds_dxbc.hpp"
+#include "../shaders/generated/vol_clouds_half_dxbc.hpp"
+#include "../shaders/generated/vol_clouds_up_dxbc.hpp"
 #include "../shaders/generated/vol_fire_smoke_dxbc.hpp"
 #include "../shaders/generated/vol_fog_rays_dxbc.hpp"
 #include "../shaders/generated/mpm_2d_dxbc.hpp"
 
 namespace volfx {
+
+extern void ensure_bus_registered() noexcept;
 
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
@@ -35,14 +45,16 @@ struct alignas(16) CBParticleInit {
     float    stagger_age;
     float    aspect;
 
-    float    cam_pos_pad[4];
-    float    cam_fwd_pad[4];
+    float    cam_pos_dist[4];
+    float    cam_fwd_fov[4];
+    float    cam_right_grid[4];
+    float    cam_up_grid[4];
 };
-static_assert(sizeof(CBParticleInit) == 80 && sizeof(CBParticleInit) % 16 == 0);
+static_assert(sizeof(CBParticleInit) == 112 && sizeof(CBParticleInit) % 16 == 0);
 
 struct alignas(16) CBParticleStep {
     uint32_t   particle_count;
-    uint32_t   pow2_count;
+    uint32_t   depth_source_type;
     uint32_t   emitter_shape;
     uint32_t   seed;
 
@@ -71,19 +83,26 @@ struct alignas(16) CBParticleStep {
     float      src_w;
     float      src_h;
 
-    float      cam_pos_pad[4];
-    float      cam_fwd_pad[4];
+    float      cam_pos_dist[4];
+    float      cam_fwd_fov[4];
+    float      cam_right_near[4];
+    float      cam_up_far[4];
+    float      depth_params[4];
     XMFLOAT4X4 view_proj;
 };
-static_assert(sizeof(CBParticleStep) == 192 && sizeof(CBParticleStep) % 16 == 0);
+static_assert(sizeof(CBParticleStep) == 240 && sizeof(CBParticleStep) % 16 == 0);
 
-struct alignas(16) CBBitonicSort {
-    uint32_t count_pow2;
-    uint32_t stage_k;
-    uint32_t step_j;
-    uint32_t pass_mode;
+struct alignas(16) CBRadixSort {
+    uint32_t count;
+    uint32_t num_groups;
+    uint32_t total_hist;
+    uint32_t bit_shift;
+    uint32_t num_scan_blocks;
+    uint32_t pad0;
+    uint32_t pad1;
+    uint32_t pad2;
 };
-static_assert(sizeof(CBBitonicSort) == 16 && sizeof(CBBitonicSort) % 16 == 0);
+static_assert(sizeof(CBRadixSort) == 32 && sizeof(CBRadixSort) % 16 == 0);
 
 struct alignas(16) CBParticleDraw {
     XMFLOAT4X4 view_proj;
@@ -118,7 +137,7 @@ struct alignas(16) CBVolClouds {
     float    sun_dir_intensity[4];
     float    sun_color_comp[4];
     float    sky_color_frame[4];
-    uint32_t stbn_params[4];
+    uint32_t stbn_params[4]; // x=has_stbn, y=frame_idx, z=half_w, w=half_h
 };
 static_assert(sizeof(CBVolClouds) == 112 && sizeof(CBVolClouds) % 16 == 0);
 
@@ -149,7 +168,7 @@ struct alignas(16) CBVolFogRays {
     uint32_t width;
     uint32_t height;
     uint32_t march_steps;
-    uint32_t depth_source_type; // 0 = none, 1 = Mesh3D linear meters, 2 = SmartFX normalized near=1..far=0
+    uint32_t depth_source_type;
 
     float    fog_density;
     float    height_falloff;
@@ -196,10 +215,15 @@ struct alignas(16) CBMpm2D {
     float    col_a_comp[4];
     float    col_b_obs[4];
     float    misc_params[4];
-};
-static_assert(sizeof(CBMpm2D) == 128 && sizeof(CBMpm2D) % 16 == 0);
 
-uint64_t hash_mpm_init_config(const Mpm2DParams& p) noexcept {
+    uint32_t grid_res;
+    uint32_t splat_res;
+    uint32_t collect_gw;
+    uint32_t collect_gh;
+};
+static_assert(sizeof(CBMpm2D) == 144 && sizeof(CBMpm2D) % 16 == 0);
+
+uint64_t hash_mpm_init_config(const Mpm2DParams& p, uint32_t grid_res) noexcept {
     uint64_t h = 14695981039346656037ULL;
     auto mix_u32 = [&](uint32_t v) {
         h ^= static_cast<uint64_t>(v);
@@ -209,6 +233,7 @@ uint64_t hash_mpm_init_config(const Mpm2DParams& p) noexcept {
     mix_u32(static_cast<uint32_t>(p.material_id));
     mix_u32(static_cast<uint32_t>(p.emitter_shape));
     mix_u32(p.seed);
+    mix_u32(grid_res);
     return h;
 }
 
@@ -239,6 +264,8 @@ struct CameraBasis {
     XMFLOAT3   right{};
     XMFLOAT3   up{};
     XMFLOAT3   fwd{};
+    float      dist         = 6.2f;
+    float      tan_half_fov = 0.41421356f;
     XMFLOAT4X4 view_proj_t{};
 };
 
@@ -248,10 +275,11 @@ CameraBasis build_orbit_camera(
     float dist, float fov_deg, float sim_time) noexcept {
 
     CameraBasis cb{};
-    const float aspect = static_cast<float>(w) / static_cast<float>((std::max)(h, 1u));
-    const float yaw   = (yaw_deg + orbit_speed_deg * sim_time) * kDegToRad;
-    const float pitch = clamp_f(pitch_deg, -85.0f, 85.0f) * kDegToRad;
-    const float r     = clamp_f(dist, 0.5f, 80.0f);
+    const float aspect  = static_cast<float>(w) / static_cast<float>((std::max)(h, 1u));
+    const float yaw     = (yaw_deg + orbit_speed_deg * sim_time) * kDegToRad;
+    const float pitch   = clamp_f(pitch_deg, -85.0f, 85.0f) * kDegToRad;
+    const float r       = clamp_f(dist, 0.5f, 80.0f);
+    const float fov_rad = clamp_f(fov_deg, 12.0f, 125.0f) * kDegToRad;
 
     const float cp = std::cos(pitch);
     const float sp = std::sin(pitch);
@@ -267,36 +295,21 @@ CameraBasis build_orbit_camera(
     XMVECTOR up    = XMVector3Normalize(XMVector3Cross(right, fwd));
 
     XMMATRIX view = XMMatrixLookAtRH(eye, target, up_ref);
-    XMMATRIX proj = XMMatrixPerspectiveFovRH(clamp_f(fov_deg, 12.0f, 125.0f) * kDegToRad, aspect, 0.05f, 200.0f);
+    XMMATRIX proj = XMMatrixPerspectiveFovRH(fov_rad, aspect, 0.05f, 200.0f);
     XMMATRIX vp_t = XMMatrixTranspose(XMMatrixMultiply(view, proj));
 
     XMStoreFloat3(&cb.pos, eye);
     XMStoreFloat3(&cb.right, right);
     XMStoreFloat3(&cb.up, up);
     XMStoreFloat3(&cb.fwd, fwd);
+    cb.dist         = r;
+    cb.tan_half_fov = std::tan(fov_rad * 0.5f);
     XMStoreFloat4x4(&cb.view_proj_t, vp_t);
     return cb;
 }
 
-using FnGetLastDepthSRV = ID3D11ShaderResourceView* (*)();
-
-ComPtr<ID3D11ShaderResourceView> acquire_module_depth_srv(
-    const wchar_t* mod_name, const char* fn_name, ID3D11Device* expected_dev) noexcept {
-    if (!expected_dev) return {};
-    HMODULE hmod = GetModuleHandleW(mod_name);
-    if (!hmod) return {};
-    auto fn = reinterpret_cast<FnGetLastDepthSRV>(GetProcAddress(hmod, fn_name));
-    if (!fn) return {};
-    ComPtr<ID3D11ShaderResourceView> owned;
-    // Bus ABI v1.1+: producer calls AddRef() under its internal mutex; Attach adopts without double-AddRef.
-    owned.Attach(fn());
-    if (!owned) return {};
-    ComPtr<ID3D11Device> srv_dev;
-    owned->GetDevice(srv_dev.GetAddressOf());
-    if (srv_dev.Get() != expected_dev) {
-        return {};
-    }
-    return owned;
+uint32_t sanitize_mpm_grid_res(uint32_t req) noexcept {
+    return (req <= 160u && req > 0u) ? 128u : 256u;
 }
 
 }
@@ -312,13 +325,24 @@ int VolGpuEngine::active_particle_sims() const {
 }
 
 bool VolGpuEngine::has_external_depth_provider() const noexcept {
-    if (GetModuleHandleW(L"SmartFX.aux2") && GetProcAddress(GetModuleHandleW(L"SmartFX.aux2"), "SmartFX_GetLastDepthSRV")) {
-        return true;
+    auto caps = aul2box_bus::probe_capabilities();
+    return caps.has_3d_depth || caps.has_ai_depth;
+}
+
+bool VolGpuEngine::get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept {
+    if (!out_meta || out_meta->struct_size < sizeof(Aul2AovMeta)) return false;
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (!m_has_meta || channel_id != aul2box_bus::kAovChannelDepth) {
+        // ParticleFX does not publish a depth/flow SRV itself; report valid render telemetry only on base channel 0 when queried with valid meta.
+        if (!m_has_meta) return false;
     }
-    if (GetModuleHandleW(L"Mesh3D.aux2") && GetProcAddress(GetModuleHandleW(L"Mesh3D.aux2"), "Mesh3D_GetLastDepthSRV")) {
-        return true;
-    }
-    return false;
+    Aul2AovMeta meta = m_last_meta;
+    meta.struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
+    meta.gpu_time_ms = m_last_gpu_ms.load(std::memory_order_relaxed);
+    // Keep only kAovFlagValid (never advertise Depth/Flow SRV bits ParticleFX does not export)
+    meta.flags       = aul2box_bus::kAovFlagValid;
+    *out_meta = meta;
+    return true;
 }
 
 void VolGpuEngine::release_sim(int64_t sim_id) {
@@ -326,14 +350,14 @@ void VolGpuEngine::release_sim(int64_t sim_id) {
     bool removed = false;
     auto it = m_particle_sims.find(sim_id);
     if (it != m_particle_sims.end()) {
-        uint64_t b = it->second->vram_bytes;
+        uint64_t b = it->second->vram_bytes + it->second->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
         m_particle_sims.erase(it);
         removed = true;
     }
     auto mit = m_mpm_sims.find(sim_id);
     if (mit != m_mpm_sims.end()) {
-        uint64_t b = mit->second->vram_bytes;
+        uint64_t b = mit->second->vram_bytes + mit->second->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
         m_mpm_sims.erase(mit);
         removed = true;
@@ -349,6 +373,75 @@ void VolGpuEngine::clear_cache() {
     m_pending_flush.store(true, std::memory_order_release);
 }
 
+uint64_t VolGpuEngine::evict_for_pressure(int pressure_level) {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (pressure_level <= aul2box_bus::kPressureOk) return 0ULL;
+
+    uint64_t freed = 0ULL;
+    // Always evict idle scratch textures first
+    auto sit = m_scratch_pool.begin();
+    while (sit != m_scratch_pool.end()) {
+        if (!(*sit)->in_use) {
+            freed += (*sit)->bytes;
+            sit = m_scratch_pool.erase(sit);
+        } else {
+            ++sit;
+        }
+    }
+
+    // Evict GPU snapshot rings on Warn or Crit
+    for (auto& kv : m_particle_sims) {
+        if (!kv.second->snapshots.empty()) {
+            freed += kv.second->snap_bytes;
+            kv.second->snapshots.clear();
+            kv.second->snap_bytes = 0;
+        }
+    }
+    for (auto& kv : m_mpm_sims) {
+        if (!kv.second->snapshots.empty()) {
+            freed += kv.second->snap_bytes;
+            kv.second->snapshots.clear();
+            kv.second->snap_bytes = 0;
+        }
+    }
+
+    if (pressure_level >= aul2box_bus::kPressureCrit) {
+        // Hard evict: drop all non-active sims + active-pixel collector buffers
+        for (auto it = m_particle_sims.begin(); it != m_particle_sims.end(); ) {
+            if (!it->second->in_use) {
+                freed += it->second->vram_bytes + it->second->snap_bytes;
+                it = m_particle_sims.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_mpm_sims.begin(); it != m_mpm_sims.end(); ) {
+            if (!it->second->in_use) {
+                freed += it->second->vram_bytes + it->second->snap_bytes;
+                it = m_mpm_sims.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (m_emit_collector_bytes > 0ULL) {
+            freed += m_emit_collector_bytes;
+            m_emit_samples_uav.Reset();
+            m_emit_samples_srv.Reset();
+            m_emit_samples_buf.Reset();
+            m_emit_counter_uav.Reset();
+            m_emit_counter_srv.Reset();
+            m_emit_counter_buf.Reset();
+            m_emit_collector_bytes = 0ULL;
+        }
+    }
+
+    m_vram_used_bytes = (m_vram_used_bytes >= freed) ? (m_vram_used_bytes - freed) : 0ULL;
+    if (freed > 0ULL) {
+        m_pending_flush.store(true, std::memory_order_release);
+    }
+    return freed;
+}
+
 void VolGpuEngine::shutdown() {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     release_device_resources_locked();
@@ -358,11 +451,19 @@ void VolGpuEngine::clear_vram_pool_locked() {
     m_scratch_pool.clear();
     m_particle_sims.clear();
     m_mpm_sims.clear();
-    m_vram_used_bytes = 0;
+    m_emit_samples_uav.Reset();
+    m_emit_samples_srv.Reset();
+    m_emit_samples_buf.Reset();
+    m_emit_counter_uav.Reset();
+    m_emit_counter_srv.Reset();
+    m_emit_counter_buf.Reset();
+    m_emit_collector_bytes = 0ULL;
+    m_vram_used_bytes = 0ULL;
 }
 
 void VolGpuEngine::release_device_resources_locked() {
     clear_vram_pool_locked();
+    m_gpu_timer.reset();
 
     m_dummy_stbn_srv.Reset();
     m_dummy_stbn_tex.Reset();
@@ -379,11 +480,19 @@ void VolGpuEngine::release_device_resources_locked() {
     m_cs_mpm_init.Reset();
     m_cs_vol_fog_rays.Reset();
     m_cs_vol_fire_smoke.Reset();
-    m_cs_vol_clouds.Reset();
+    m_cs_vol_clouds_up.Reset();
+    m_cs_vol_clouds_half.Reset();
     m_ps_pt_draw.Reset();
     m_vs_pt_draw.Reset();
-    m_cs_pt_sort.Reset();
+    m_cs_radix_scatter.Reset();
+    m_cs_radix_scan_spn.Reset();
+    m_cs_radix_scan_blk.Reset();
+    m_cs_radix_hist.Reset();
+    m_cs_pt_snap_unpack.Reset();
+    m_cs_pt_snap_pack.Reset();
     m_cs_pt_step.Reset();
+    m_cs_pt_emit_layer_rgb.Reset();
+    m_cs_pt_layer_collect.Reset();
     m_cs_pt_init.Reset();
 
     m_bs_premul_alpha.Reset();
@@ -537,20 +646,28 @@ bool VolGpuEngine::ensure_device_locked(ID3D11Device* dev) {
     };
 
     bool ok =
-        make_cs(g_pt_init_cs_dxbc,        sizeof(g_pt_init_cs_dxbc),        m_cs_pt_init) &&
-        make_cs(g_pt_step_cs_dxbc,        sizeof(g_pt_step_cs_dxbc),        m_cs_pt_step) &&
-        make_cs(g_pt_sort_cs_dxbc,        sizeof(g_pt_sort_cs_dxbc),        m_cs_pt_sort) &&
+        make_cs(g_pt_init_cs_dxbc,           sizeof(g_pt_init_cs_dxbc),           m_cs_pt_init) &&
+        make_cs(g_pt_layer_collect_cs_dxbc,  sizeof(g_pt_layer_collect_cs_dxbc),  m_cs_pt_layer_collect) &&
+        make_cs(g_pt_emit_layer_rgb_cs_dxbc, sizeof(g_pt_emit_layer_rgb_cs_dxbc), m_cs_pt_emit_layer_rgb) &&
+        make_cs(g_pt_step_cs_dxbc,           sizeof(g_pt_step_cs_dxbc),           m_cs_pt_step) &&
+        make_cs(g_pt_snap_pack_cs_dxbc,      sizeof(g_pt_snap_pack_cs_dxbc),      m_cs_pt_snap_pack) &&
+        make_cs(g_pt_snap_unpack_cs_dxbc,    sizeof(g_pt_snap_unpack_cs_dxbc),    m_cs_pt_snap_unpack) &&
+        make_cs(g_pt_radix_hist_cs_dxbc,     sizeof(g_pt_radix_hist_cs_dxbc),     m_cs_radix_hist) &&
+        make_cs(g_pt_radix_scan_blk_cs_dxbc, sizeof(g_pt_radix_scan_blk_cs_dxbc), m_cs_radix_scan_blk) &&
+        make_cs(g_pt_radix_scan_spn_cs_dxbc, sizeof(g_pt_radix_scan_spn_cs_dxbc), m_cs_radix_scan_spn) &&
+        make_cs(g_pt_radix_scatter_cs_dxbc,  sizeof(g_pt_radix_scatter_cs_dxbc),  m_cs_radix_scatter) &&
         SUCCEEDED(dev->CreateVertexShader(g_pt_draw_vs_dxbc, sizeof(g_pt_draw_vs_dxbc), nullptr, m_vs_pt_draw.GetAddressOf())) &&
         SUCCEEDED(dev->CreatePixelShader(g_pt_draw_ps_dxbc,  sizeof(g_pt_draw_ps_dxbc),  nullptr, m_ps_pt_draw.GetAddressOf())) &&
-        make_cs(g_vol_clouds_cs_dxbc,     sizeof(g_vol_clouds_cs_dxbc),     m_cs_vol_clouds) &&
-        make_cs(g_vol_fire_smoke_cs_dxbc, sizeof(g_vol_fire_smoke_cs_dxbc), m_cs_vol_fire_smoke) &&
-        make_cs(g_vol_fog_rays_cs_dxbc,   sizeof(g_vol_fog_rays_cs_dxbc),   m_cs_vol_fog_rays) &&
-        make_cs(g_mpm_2d_init_cs_dxbc,    sizeof(g_mpm_2d_init_cs_dxbc),    m_cs_mpm_init) &&
-        make_cs(g_mpm_2d_p2g_cs_dxbc,     sizeof(g_mpm_2d_p2g_cs_dxbc),     m_cs_mpm_p2g) &&
-        make_cs(g_mpm_2d_grid_cs_dxbc,    sizeof(g_mpm_2d_grid_cs_dxbc),    m_cs_mpm_grid) &&
-        make_cs(g_mpm_2d_g2p_cs_dxbc,     sizeof(g_mpm_2d_g2p_cs_dxbc),     m_cs_mpm_g2p) &&
-        make_cs(g_mpm_2d_splat_cs_dxbc,   sizeof(g_mpm_2d_splat_cs_dxbc),   m_cs_mpm_splat) &&
-        make_cs(g_mpm_2d_resolve_cs_dxbc, sizeof(g_mpm_2d_resolve_cs_dxbc), m_cs_mpm_resolve);
+        make_cs(g_vol_clouds_half_cs_dxbc,   sizeof(g_vol_clouds_half_cs_dxbc),   m_cs_vol_clouds_half) &&
+        make_cs(g_vol_clouds_up_cs_dxbc,     sizeof(g_vol_clouds_up_cs_dxbc),     m_cs_vol_clouds_up) &&
+        make_cs(g_vol_fire_smoke_cs_dxbc,    sizeof(g_vol_fire_smoke_cs_dxbc),    m_cs_vol_fire_smoke) &&
+        make_cs(g_vol_fog_rays_cs_dxbc,      sizeof(g_vol_fog_rays_cs_dxbc),      m_cs_vol_fog_rays) &&
+        make_cs(g_mpm_2d_init_cs_dxbc,       sizeof(g_mpm_2d_init_cs_dxbc),       m_cs_mpm_init) &&
+        make_cs(g_mpm_2d_p2g_cs_dxbc,        sizeof(g_mpm_2d_p2g_cs_dxbc),        m_cs_mpm_p2g) &&
+        make_cs(g_mpm_2d_grid_cs_dxbc,       sizeof(g_mpm_2d_grid_cs_dxbc),       m_cs_mpm_grid) &&
+        make_cs(g_mpm_2d_g2p_cs_dxbc,        sizeof(g_mpm_2d_g2p_cs_dxbc),        m_cs_mpm_g2p) &&
+        make_cs(g_mpm_2d_splat_cs_dxbc,      sizeof(g_mpm_2d_splat_cs_dxbc),      m_cs_mpm_splat) &&
+        make_cs(g_mpm_2d_resolve_cs_dxbc,    sizeof(g_mpm_2d_resolve_cs_dxbc),    m_cs_mpm_resolve);
 
     if (!ok) {
         log_error(L"ParticleFX failed to create one or more precompiled DXBC shaders");
@@ -560,6 +677,123 @@ bool VolGpuEngine::ensure_device_locked(ID3D11Device* dev) {
 
     m_device_ready = true;
     return true;
+}
+
+bool VolGpuEngine::ensure_emit_collector_locked() {
+    if (m_emit_samples_buf && m_emit_samples_srv && m_emit_samples_uav &&
+        m_emit_counter_buf && m_emit_counter_srv && m_emit_counter_uav) {
+        return true;
+    }
+
+    const uint64_t sample_bytes = static_cast<uint64_t>(kMaxEmitSamples) * kEmitSampleBytes;
+    const uint64_t cnt_bytes    = 16ULL;
+    const uint64_t total_b      = sample_bytes + cnt_bytes;
+    evict_vram_to_budget_locked(total_b);
+
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth           = static_cast<UINT>(sample_bytes);
+        bd.Usage               = D3D11_USAGE_DEFAULT;
+        bd.BindFlags           = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = kEmitSampleBytes;
+
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
+        srvd.Format              = DXGI_FORMAT_UNKNOWN;
+        srvd.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
+        srvd.Buffer.FirstElement = 0;
+        srvd.Buffer.NumElements  = kMaxEmitSamples;
+
+        D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
+        uavd.Format              = DXGI_FORMAT_UNKNOWN;
+        uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
+        uavd.Buffer.FirstElement = 0;
+        uavd.Buffer.NumElements  = kMaxEmitSamples;
+
+        if (FAILED(m_device->CreateBuffer(&bd, nullptr, m_emit_samples_buf.GetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(m_emit_samples_buf.Get(), &srvd, m_emit_samples_srv.GetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(m_emit_samples_buf.Get(), &uavd, m_emit_samples_uav.GetAddressOf()))) {
+            m_emit_samples_uav.Reset();
+            m_emit_samples_srv.Reset();
+            m_emit_samples_buf.Reset();
+            return false;
+        }
+    }
+
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = static_cast<UINT>(cnt_bytes);
+        bd.Usage     = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
+        srvd.Format                = DXGI_FORMAT_R32_TYPELESS;
+        srvd.ViewDimension         = D3D11_SRV_DIMENSION_BUFFEREX;
+        srvd.BufferEx.FirstElement = 0;
+        srvd.BufferEx.NumElements  = 4u;
+        srvd.BufferEx.Flags        = D3D11_BUFFEREX_SRV_FLAG_RAW;
+
+        D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
+        uavd.Format              = DXGI_FORMAT_R32_TYPELESS;
+        uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
+        uavd.Buffer.FirstElement = 0;
+        uavd.Buffer.NumElements  = 4u;
+        uavd.Buffer.Flags        = D3D11_BUFFER_UAV_FLAG_RAW;
+
+        if (FAILED(m_device->CreateBuffer(&bd, nullptr, m_emit_counter_buf.GetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(m_emit_counter_buf.Get(), &srvd, m_emit_counter_srv.GetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(m_emit_counter_buf.Get(), &uavd, m_emit_counter_uav.GetAddressOf()))) {
+            m_emit_samples_uav.Reset();
+            m_emit_samples_srv.Reset();
+            m_emit_samples_buf.Reset();
+            m_emit_counter_uav.Reset();
+            m_emit_counter_srv.Reset();
+            m_emit_counter_buf.Reset();
+            return false;
+        }
+    }
+
+    m_emit_collector_bytes = total_b;
+    m_vram_used_bytes     += total_b;
+    return true;
+}
+
+void VolGpuEngine::collect_layer_pixels_locked(
+    ID3D11DeviceContext* ctx,
+    D3D11StateGuard& guard,
+    ID3D11ShaderResourceView* src_srv,
+    uint32_t src_w, uint32_t src_h,
+    uint32_t& out_gw, uint32_t& out_gh) {
+
+    out_gw = (std::min)(src_w, 512u);
+    out_gh = (std::min)(src_h, 512u);
+    if (!ensure_emit_collector_locked() || !src_srv || out_gw == 0u || out_gh == 0u) return;
+
+    const UINT zeros[4] = { 0u, 0u, 0u, 0u };
+    guard.unbind_compute_io();
+    ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
+
+    CBParticleInit cb{};
+    cb.src_w             = src_w;
+    cb.src_h             = src_h;
+    cb.cam_right_grid[3] = static_cast<float>(out_gw);
+    cb.cam_up_grid[3]    = static_cast<float>(out_gh);
+    if (!update_cb_locked(ctx, &cb, sizeof(cb))) return;
+
+    ID3D11Buffer* cb0 = m_cb_dynamic.Get();
+    ID3D11SamplerState* samp0 = m_samp_linear_clamp.Get();
+    ID3D11UnorderedAccessView* uavs[4] = {
+        nullptr, nullptr, m_emit_samples_uav.Get(), m_emit_counter_uav.Get()
+    };
+
+    ctx->CSSetShader(m_cs_pt_layer_collect.Get(), nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, &cb0);
+    ctx->CSSetSamplers(0, 1, &samp0);
+    ctx->CSSetShaderResources(0, 1, &src_srv);
+    ctx->CSSetUnorderedAccessViews(0, 4, uavs, nullptr);
+    ctx->Dispatch(div_ceil_u32(out_gw, 8u), div_ceil_u32(out_gh, 8u), 1u);
+    guard.unbind_compute_io();
 }
 
 void VolGpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
@@ -579,6 +813,20 @@ void VolGpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
             continue;
         }
 
+        // Next evict oldest GPU snapshot from any sim
+        bool evicted_snap = false;
+        for (auto& kv : m_particle_sims) {
+            if (!kv.second->snapshots.empty()) {
+                uint64_t sb = kv.second->snapshots.front().bytes;
+                kv.second->snap_bytes = (kv.second->snap_bytes >= sb) ? (kv.second->snap_bytes - sb) : 0;
+                kv.second->snapshots.erase(kv.second->snapshots.begin());
+                m_vram_used_bytes = (m_vram_used_bytes >= sb) ? (m_vram_used_bytes - sb) : 0;
+                evicted_snap = true;
+                break;
+            }
+        }
+        if (evicted_snap) continue;
+
         if (!m_particle_sims.empty()) {
             auto oldest_it = m_particle_sims.end();
             for (auto it = m_particle_sims.begin(); it != m_particle_sims.end(); ++it) {
@@ -588,7 +836,7 @@ void VolGpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
                 }
             }
             if (oldest_it != m_particle_sims.end()) {
-                uint64_t b = oldest_it->second->vram_bytes;
+                uint64_t b = oldest_it->second->vram_bytes + oldest_it->second->snap_bytes;
                 m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
                 m_particle_sims.erase(oldest_it);
                 continue;
@@ -604,7 +852,7 @@ void VolGpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
                 }
             }
             if (oldest_m != m_mpm_sims.end()) {
-                uint64_t b = oldest_m->second->vram_bytes;
+                uint64_t b = oldest_m->second->vram_bytes + oldest_m->second->snap_bytes;
                 m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
                 m_mpm_sims.erase(oldest_m);
                 continue;
@@ -672,17 +920,16 @@ bool VolGpuEngine::update_cb_locked(ID3D11DeviceContext* ctx, const void* data, 
     return true;
 }
 
-VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(
-    int64_t sim_id, uint32_t count, uint32_t pow2_count) {
+VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(int64_t sim_id, uint32_t count) {
     ++m_tick;
     auto it = m_particle_sims.find(sim_id);
     if (it != m_particle_sims.end()) {
         auto* s = it->second.get();
-        if (s->particle_count == count && s->pow2_count == pow2_count && s->pt_buf && s->sort_buf) {
+        if (s->particle_count == count && s->pt_buf && s->sort_buf[0]) {
             s->last_tick = m_tick;
             return s;
         }
-        uint64_t old_b = s->vram_bytes;
+        uint64_t old_b = s->vram_bytes + s->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= old_b) ? (m_vram_used_bytes - old_b) : 0;
         m_particle_sims.erase(it);
     }
@@ -696,13 +943,13 @@ VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(
             }
         }
         if (oldest_it == m_particle_sims.end()) break;
-        uint64_t b = oldest_it->second->vram_bytes;
+        uint64_t b = oldest_it->second->vram_bytes + oldest_it->second->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
         m_particle_sims.erase(oldest_it);
     }
 
     const uint64_t pt_bytes   = static_cast<uint64_t>(count) * kGpuParticleBytes;
-    const uint64_t sort_bytes = static_cast<uint64_t>(pow2_count) * kSortEntryBytes;
+    const uint64_t sort_bytes = static_cast<uint64_t>(count) * kSortEntryBytes;
     const uint64_t total_b    = pt_bytes + sort_bytes;
 
     evict_vram_to_budget_locked(total_b);
@@ -710,7 +957,6 @@ VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(
     auto sim = std::make_unique<ParticleSimState>();
     sim->sim_id         = sim_id;
     sim->particle_count = count;
-    sim->pow2_count     = pow2_count;
     sim->vram_bytes     = total_b;
     sim->last_tick      = m_tick;
     sim->last_frame     = -1;
@@ -754,17 +1000,17 @@ VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(
         srvd.Format              = DXGI_FORMAT_UNKNOWN;
         srvd.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
         srvd.Buffer.FirstElement = 0;
-        srvd.Buffer.NumElements  = pow2_count;
+        srvd.Buffer.NumElements  = count;
 
         D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
         uavd.Format              = DXGI_FORMAT_UNKNOWN;
         uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
         uavd.Buffer.FirstElement = 0;
-        uavd.Buffer.NumElements  = pow2_count;
+        uavd.Buffer.NumElements  = count;
 
-        if (FAILED(m_device->CreateBuffer(&bd, nullptr, sim->sort_buf.GetAddressOf())) ||
-            FAILED(m_device->CreateShaderResourceView(sim->sort_buf.Get(), &srvd, sim->sort_srv.GetAddressOf())) ||
-            FAILED(m_device->CreateUnorderedAccessView(sim->sort_buf.Get(), &uavd, sim->sort_uav.GetAddressOf()))) {
+        if (FAILED(m_device->CreateBuffer(&bd, nullptr, sim->sort_buf[0].GetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(sim->sort_buf[0].Get(), &srvd, sim->sort_srv[0].GetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(sim->sort_buf[0].Get(), &uavd, sim->sort_uav[0].GetAddressOf()))) {
             return nullptr;
         }
     }
@@ -775,99 +1021,247 @@ VolGpuEngine::ParticleSimState* VolGpuEngine::get_or_create_sim_locked(
     return raw;
 }
 
-void VolGpuEngine::save_sim_snapshot_locked(ID3D11DeviceContext* ctx, ParticleSimState& sim, int frame) {
+bool VolGpuEngine::ensure_radix_buffers_locked(ParticleSimState& sim) {
+    if (sim.radix_ready && sim.sort_buf[1] && sim.radix_hist_buf && sim.radix_blk_buf) {
+        return true;
+    }
+
+    const uint32_t count           = sim.particle_count;
+    const uint32_t num_groups      = div_ceil_u32(count, 256u);
+    const uint32_t total_hist      = num_groups * 16u;
+    const uint32_t num_scan_blocks = div_ceil_u32(total_hist, 256u);
+
+    const uint64_t sort1_bytes = static_cast<uint64_t>(count) * kSortEntryBytes;
+    const uint64_t hist_bytes  = static_cast<uint64_t>(total_hist) * 4ULL;
+    const uint64_t blk_bytes   = static_cast<uint64_t>((std::max)(num_scan_blocks, 1u)) * 4ULL;
+    const uint64_t add_bytes   = sort1_bytes + hist_bytes + blk_bytes;
+
+    evict_vram_to_budget_locked(add_bytes);
+
+    auto make_struct_buf = [&](uint32_t elems, uint32_t stride,
+                               ComPtr<ID3D11Buffer>& buf,
+                               ComPtr<ID3D11ShaderResourceView>& srv,
+                               ComPtr<ID3D11UnorderedAccessView>& uav) -> bool {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth           = elems * stride;
+        bd.Usage               = D3D11_USAGE_DEFAULT;
+        bd.BindFlags           = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = stride;
+
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
+        srvd.Format              = DXGI_FORMAT_UNKNOWN;
+        srvd.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
+        srvd.Buffer.FirstElement = 0;
+        srvd.Buffer.NumElements  = elems;
+
+        D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
+        uavd.Format              = DXGI_FORMAT_UNKNOWN;
+        uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
+        uavd.Buffer.FirstElement = 0;
+        uavd.Buffer.NumElements  = elems;
+
+        return SUCCEEDED(m_device->CreateBuffer(&bd, nullptr, buf.GetAddressOf())) &&
+               SUCCEEDED(m_device->CreateShaderResourceView(buf.Get(), &srvd, srv.GetAddressOf())) &&
+               SUCCEEDED(m_device->CreateUnorderedAccessView(buf.Get(), &uavd, uav.GetAddressOf()));
+    };
+
+    if (!make_struct_buf(count, kSortEntryBytes, sim.sort_buf[1], sim.sort_srv[1], sim.sort_uav[1]) ||
+        !make_struct_buf(total_hist, 4u, sim.radix_hist_buf, sim.radix_hist_srv, sim.radix_hist_uav) ||
+        !make_struct_buf((std::max)(num_scan_blocks, 1u), 4u, sim.radix_blk_buf, sim.radix_blk_srv, sim.radix_blk_uav)) {
+        sim.sort_uav[1].Reset(); sim.sort_srv[1].Reset(); sim.sort_buf[1].Reset();
+        sim.radix_hist_uav.Reset(); sim.radix_hist_srv.Reset(); sim.radix_hist_buf.Reset();
+        sim.radix_blk_uav.Reset(); sim.radix_blk_srv.Reset(); sim.radix_blk_buf.Reset();
+        return false;
+    }
+
+    sim.radix_ready    = true;
+    sim.vram_bytes    += add_bytes;
+    m_vram_used_bytes += add_bytes;
+    return true;
+}
+
+void VolGpuEngine::save_sim_snapshot_locked(
+    ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
+    ParticleSimState& sim, int frame,
+    const void* step_cb, size_t step_cb_bytes) {
     if (frame <= 0 || sim.particle_count > ParticleSimState::kMaxSnapCount) return;
 
-    const uint64_t blob_bytes = static_cast<uint64_t>(sim.particle_count) * kGpuParticleBytes;
-    if (blob_bytes > ParticleSimState::kMaxSnapBudgetB) return;
+    const uint64_t snap_bytes = static_cast<uint64_t>(sim.particle_count) * kPackedSnapBytes;
+    if (snap_bytes > ParticleSimState::kMaxSnapBudgetB) return;
 
     for (const auto& sn : sim.snapshots) {
         if (sn.frame == frame) return;
     }
 
-    if (!sim.staging_read) {
-        D3D11_BUFFER_DESC sbd{};
-        sbd.ByteWidth      = static_cast<UINT>(blob_bytes);
-        sbd.Usage          = D3D11_USAGE_STAGING;
-        sbd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        if (FAILED(m_device->CreateBuffer(&sbd, nullptr, sim.staging_read.GetAddressOf()))) {
-            return;
+    // Recycle oldest slot if ring is full or over VRAM snapshot budget
+    GpuSnapshotSlot slot{};
+    if (!sim.snapshots.empty() &&
+        (sim.snapshots.size() >= ParticleSimState::kMaxSnapshots ||
+         sim.snap_bytes + snap_bytes > ParticleSimState::kMaxSnapBudgetB)) {
+        slot = std::move(sim.snapshots.front());
+        sim.snapshots.erase(sim.snapshots.begin());
+        if (slot.bytes != snap_bytes) {
+            sim.snap_bytes    = (sim.snap_bytes >= slot.bytes) ? (sim.snap_bytes - slot.bytes) : 0;
+            m_vram_used_bytes = (m_vram_used_bytes >= slot.bytes) ? (m_vram_used_bytes - slot.bytes) : 0;
+            slot = GpuSnapshotSlot{};
         }
     }
 
-    ctx->CopyResource(sim.staging_read.Get(), sim.pt_buf.Get());
-    D3D11_MAPPED_SUBRESOURCE map{};
-    if (FAILED(ctx->Map(sim.staging_read.Get(), 0, D3D11_MAP_READ, 0, &map))) {
-        return;
+    if (!slot.buf) {
+        evict_vram_to_budget_locked(snap_bytes);
+
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth           = static_cast<UINT>(snap_bytes);
+        bd.Usage               = D3D11_USAGE_DEFAULT;
+        bd.BindFlags           = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = kPackedSnapBytes;
+
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
+        srvd.Format              = DXGI_FORMAT_UNKNOWN;
+        srvd.ViewDimension       = D3D11_SRV_DIMENSION_BUFFER;
+        srvd.Buffer.FirstElement = 0;
+        srvd.Buffer.NumElements  = sim.particle_count;
+
+        D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
+        uavd.Format              = DXGI_FORMAT_UNKNOWN;
+        uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
+        uavd.Buffer.FirstElement = 0;
+        uavd.Buffer.NumElements  = sim.particle_count;
+
+        if (FAILED(m_device->CreateBuffer(&bd, nullptr, slot.buf.GetAddressOf())) ||
+            FAILED(m_device->CreateShaderResourceView(slot.buf.Get(), &srvd, slot.srv.GetAddressOf())) ||
+            FAILED(m_device->CreateUnorderedAccessView(slot.buf.Get(), &uavd, slot.uav.GetAddressOf()))) {
+            return;
+        }
+        slot.bytes         = snap_bytes;
+        sim.snap_bytes    += snap_bytes;
+        m_vram_used_bytes += snap_bytes;
     }
 
-    ParticleCpuSnapshot snap{};
-    snap.frame = frame;
-    snap.bytes = blob_bytes;
-    snap.pt_blob.resize(static_cast<size_t>(blob_bytes));
-    std::memcpy(snap.pt_blob.data(), map.pData, static_cast<size_t>(blob_bytes));
-    ctx->Unmap(sim.staging_read.Get(), 0);
+    // Zero-stall GPU-to-GPU compressed FP16 attribute + FP32 kinematic snapshot packing!
+    guard.unbind_compute_io();
+    if (!update_cb_locked(ctx, step_cb, step_cb_bytes)) return;
+    ID3D11Buffer* cb0 = m_cb_dynamic.Get();
+    ID3D11UnorderedAccessView* uavs[3] = { sim.pt_uav.Get(), nullptr, slot.uav.Get() };
+    ctx->CSSetShader(m_cs_pt_snap_pack.Get(), nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, &cb0);
+    ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+    ctx->Dispatch(div_ceil_u32(sim.particle_count, 256u), 1u, 1u);
+    guard.unbind_compute_io();
 
-    while (!sim.snapshots.empty() &&
-           (sim.snapshots.size() >= ParticleSimState::kMaxSnapshots ||
-            sim.snap_bytes + blob_bytes > ParticleSimState::kMaxSnapBudgetB)) {
-        sim.snap_bytes = (sim.snap_bytes >= sim.snapshots.front().bytes)
-            ? (sim.snap_bytes - sim.snapshots.front().bytes) : 0;
-        sim.snapshots.erase(sim.snapshots.begin());
-    }
-
-    sim.snap_bytes += blob_bytes;
-    sim.snapshots.push_back(std::move(snap));
+    slot.frame = frame;
+    sim.snapshots.push_back(std::move(slot));
 }
 
-bool VolGpuEngine::restore_nearest_snapshot_locked(ID3D11DeviceContext* ctx, ParticleSimState& sim, int target_frame) {
-    const ParticleCpuSnapshot* best = nullptr;
+bool VolGpuEngine::restore_nearest_snapshot_locked(
+    ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
+    ParticleSimState& sim, int target_frame,
+    const void* step_cb, size_t step_cb_bytes) {
+    const GpuSnapshotSlot* best = nullptr;
     for (const auto& sn : sim.snapshots) {
         if (sn.frame <= target_frame && (!best || sn.frame > best->frame)) {
             best = &sn;
         }
     }
-    if (!best || best->pt_blob.size() != static_cast<size_t>(sim.particle_count) * kGpuParticleBytes) {
+    if (!best || !best->srv || best->bytes != static_cast<uint64_t>(sim.particle_count) * kPackedSnapBytes) {
         return false;
     }
 
-    ctx->UpdateSubresource(sim.pt_buf.Get(), 0, nullptr, best->pt_blob.data(), 0, 0);
+    guard.unbind_compute_io();
+    if (!update_cb_locked(ctx, step_cb, step_cb_bytes)) return false;
+    ID3D11Buffer* cb0 = m_cb_dynamic.Get();
+    ID3D11ShaderResourceView* srvs[5] = { nullptr, nullptr, nullptr, nullptr, best->srv.Get() };
+    ID3D11UnorderedAccessView* uavs[2] = { sim.pt_uav.Get(), sim.sort_uav[0].Get() };
+    ctx->CSSetShader(m_cs_pt_snap_unpack.Get(), nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, &cb0);
+    ctx->CSSetShaderResources(0, 5, srvs);
+    ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
+    ctx->Dispatch(div_ceil_u32(sim.particle_count, 256u), 1u, 1u);
+    guard.unbind_compute_io();
+
     sim.last_frame = best->frame;
     return true;
 }
 
-bool VolGpuEngine::run_bitonic_sort_locked(
+bool VolGpuEngine::run_radix_sort_locked(
     ID3D11DeviceContext* ctx,
     D3D11StateGuard& guard,
-    ID3D11UnorderedAccessView* sort_uav,
-    uint32_t pow2_count) {
-    if (pow2_count < 512u || !sort_uav) return false;
+    ParticleSimState& sim,
+    int& out_draws) {
+    if (sim.particle_count < 2u) return true;
+    if (!ensure_radix_buffers_locked(sim)) return false;
 
-    guard.unbind_compute_io();
-    ctx->CSSetShader(m_cs_pt_sort.Get(), nullptr, 0);
-    ID3D11Buffer* cb0 = m_cb_dynamic.Get();
-    ctx->CSSetConstantBuffers(0, 1, &cb0);
-    ID3D11UnorderedAccessView* uavs[1] = { sort_uav };
-    ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+    const uint32_t count           = sim.particle_count;
+    const uint32_t num_groups      = div_ceil_u32(count, 256u);
+    const uint32_t total_hist      = num_groups * 16u;
+    const uint32_t num_scan_blocks = div_ceil_u32(total_hist, 256u);
+    ID3D11Buffer*  cb0             = m_cb_dynamic.Get();
 
-    const uint32_t groups_512 = div_ceil_u32(pow2_count, 512u);
-    const uint32_t groups_256 = div_ceil_u32(pow2_count, 256u);
+    // 4-Pass 4-Bit (16-Bit Key) GPU Histogram Radix Sort (16 dispatches total vs 210 Bitonic passes!)
+    // Even number of passes -> final sorted result lands cleanly back in sim.sort_buf[0]!
+    for (uint32_t pass = 0u; pass < 4u; ++pass) {
+        const uint32_t in_idx  = pass & 1u;
+        const uint32_t out_idx = 1u - in_idx;
 
-    {
-        CBBitonicSort cb{ pow2_count, 512u, 256u, 0u };
+        CBRadixSort cb{};
+        cb.count           = count;
+        cb.num_groups      = num_groups;
+        cb.total_hist      = total_hist;
+        cb.bit_shift       = pass * 4u;
+        cb.num_scan_blocks = num_scan_blocks;
+
         if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
-        ctx->Dispatch(groups_512, 1u, 1u);
-    }
 
-    for (uint32_t k = 1024u; k <= pow2_count; k <<= 1u) {
-        for (uint32_t j = k >> 1u; j >= 512u; j >>= 1u) {
-            CBBitonicSort cb{ pow2_count, k, j, 1u };
-            if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
-            ctx->Dispatch(groups_256, 1u, 1u);
+        // 1. Histogram
+        guard.unbind_compute_io();
+        {
+            ID3D11ShaderResourceView*  srvs[1] = { sim.sort_srv[in_idx].Get() };
+            ID3D11UnorderedAccessView* uavs[2] = { nullptr, sim.radix_hist_uav.Get() };
+            ctx->CSSetShader(m_cs_radix_hist.Get(), nullptr, 0);
+            ctx->CSSetConstantBuffers(0, 1, &cb0);
+            ctx->CSSetShaderResources(0, 1, srvs);
+            ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
+            ctx->Dispatch(num_groups, 1u, 1u);
         }
-        CBBitonicSort cb{ pow2_count, k, 256u, 2u };
-        if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
-        ctx->Dispatch(groups_512, 1u, 1u);
+
+        // 2. Block Exclusive Prefix Scan
+        guard.unbind_compute_io();
+        {
+            ID3D11UnorderedAccessView* uavs[3] = { nullptr, sim.radix_hist_uav.Get(), sim.radix_blk_uav.Get() };
+            ctx->CSSetShader(m_cs_radix_scan_blk.Get(), nullptr, 0);
+            ctx->CSSetConstantBuffers(0, 1, &cb0);
+            ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+            ctx->Dispatch(num_scan_blocks, 1u, 1u);
+        }
+
+        // 3. Single-Group Spine Scan (<= 256 blocks covers full 1,048,576 particles!)
+        guard.unbind_compute_io();
+        {
+            ID3D11UnorderedAccessView* uavs[3] = { nullptr, nullptr, sim.radix_blk_uav.Get() };
+            ctx->CSSetShader(m_cs_radix_scan_spn.Get(), nullptr, 0);
+            ctx->CSSetConstantBuffers(0, 1, &cb0);
+            ctx->CSSetUnorderedAccessViews(0, 3, uavs, nullptr);
+            ctx->Dispatch(1u, 1u, 1u);
+        }
+
+        // 4. Stable Local-Rank + Coalesced Global Scatter
+        guard.unbind_compute_io();
+        {
+            ID3D11ShaderResourceView*  srvs[3] = {
+                sim.sort_srv[in_idx].Get(),
+                sim.radix_hist_srv.Get(),
+                sim.radix_blk_srv.Get()
+            };
+            ID3D11UnorderedAccessView* uavs[1] = { sim.sort_uav[out_idx].Get() };
+            ctx->CSSetShader(m_cs_radix_scatter.Get(), nullptr, 0);
+            ctx->CSSetConstantBuffers(0, 1, &cb0);
+            ctx->CSSetShaderResources(0, 3, srvs);
+            ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+            ctx->Dispatch(num_groups, 1u, 1u);
+        }
+        out_draws += 4;
     }
 
     guard.unbind_compute_io();
@@ -877,14 +1271,28 @@ bool VolGpuEngine::run_bitonic_sort_locked(
 VolGpuEngine::ExternalDepthRef VolGpuEngine::discover_external_depth_srv_locked(ID3D11Device* dev) const noexcept {
     ExternalDepthRef out{};
     if (!dev) return out;
-    if (auto s = acquire_module_depth_srv(L"Mesh3D.aux2", "Mesh3D_GetLastDepthSRV", dev)) {
-        out.srv         = std::move(s);
+    if (auto s = aul2box_bus::acquire_3d_depth_srv(dev)) {
+        out.srv.Attach(s.detach());
         out.source_type = 1u; // Mesh3D linear meters
+        Aul2AovMeta meta{};
+        if (aul2box_bus::get_3d_aov_meta(&meta) && (meta.flags & aul2box_bus::kAovFlagValid) != 0u) {
+            if (meta.depth_near > 0.0f && meta.depth_far > meta.depth_near) {
+                out.near_z = meta.depth_near;
+                out.far_z  = meta.depth_far;
+            }
+        }
         return out;
     }
-    if (auto s = acquire_module_depth_srv(L"SmartFX.aux2", "SmartFX_GetLastDepthSRV", dev)) {
-        out.srv         = std::move(s);
+    if (auto s = aul2box_bus::acquire_ai_depth_srv(dev)) {
+        out.srv.Attach(s.detach());
         out.source_type = 2u; // SmartFX normalized (near=1..far=0)
+        Aul2AovMeta meta{};
+        if (aul2box_bus::get_ai_aov_meta(&meta) && (meta.flags & aul2box_bus::kAovFlagValid) != 0u) {
+            if (meta.depth_near > 0.0f && meta.depth_far > meta.depth_near) {
+                out.near_z = meta.depth_near;
+                out.far_z  = meta.depth_far;
+            }
+        }
         return out;
     }
     return out;
@@ -898,13 +1306,13 @@ bool VolGpuEngine::run_particles_locked(
     const D3D11_TEXTURE2D_DESC& obj_desc,
     int frame,
     double ,
-    const ParticleParams& p) {
+    const ParticleParams& p,
+    int& out_draws) {
 
     const uint32_t count = std::clamp(p.particle_count, kMinParticles, kMaxParticles);
-    const uint32_t pow2_count = next_pow2_u32(count);
     const int target_frame = (std::max)(frame, 0);
 
-    ParticleSimState* sim = get_or_create_sim_locked(p.sim_id, count, pow2_count);
+    ParticleSimState* sim = get_or_create_sim_locked(p.sim_id, count);
     if (!sim) return false;
 
     struct ScopedSimPin {
@@ -928,7 +1336,10 @@ bool VolGpuEngine::run_particles_locked(
     ID3D11ShaderResourceView* src_srv = m_dummy_rgba_srv.Get();
     uint32_t src_w = 0;
     uint32_t src_h = 0;
-    if (p.emitter_shape == 4 || p.use_obstacle) {
+    uint32_t collect_gw = 1u;
+    uint32_t collect_gh = 1u;
+    const bool need_layer_rgb = (p.emitter_shape == 4);
+    if (need_layer_rgb || p.use_obstacle) {
         src_copy = acquire_tex_locked(obj_desc.Width, obj_desc.Height, obj_desc.Format);
         if (src_copy) {
             ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
@@ -938,99 +1349,150 @@ bool VolGpuEngine::run_particles_locked(
         }
     }
 
+    if (need_layer_rgb && src_w > 0u && src_h > 0u) {
+        collect_layer_pixels_locked(ctx, guard, src_srv, src_w, src_h, collect_gw, collect_gh);
+        ++out_draws;
+    } else if (ensure_emit_collector_locked()) {
+        const UINT zeros[4] = { 0u, 0u, 0u, 0u };
+        ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
+    }
+
+    ExternalDepthRef ext_depth = p.use_depth_collision ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
+
+    auto fill_step_cb = [&](int step_f, float step_dt) -> CBParticleStep {
+        CBParticleStep cb{};
+        cb.particle_count    = count;
+        cb.depth_source_type = ext_depth.srv ? ext_depth.source_type : 0u;
+        cb.emitter_shape     = static_cast<uint32_t>(clamp_i(p.emitter_shape, 0, 4));
+        cb.seed              = p.seed;
+        cb.step_index        = static_cast<uint32_t>((std::max)(step_f, 0));
+        cb.attractor_type    = static_cast<uint32_t>(clamp_i(p.attractor_type, 0, 4));
+        cb.floor_enabled     = p.floor_enabled ? 1u : 0u;
+        cb.use_obstacle      = (p.use_obstacle && src_w > 0 && src_h > 0) ? 1u : 0u;
+        cb.dt                = step_dt;
+        cb.sim_time          = static_cast<float>((std::max)(step_f, 0)) * fixed_dt;
+        cb.emit_radius       = clamp_f(p.emit_radius, 0.05f, 30.0f);
+        cb.init_speed        = clamp_f(p.init_speed, 0.0f, 30.0f);
+        cb.life_sec          = clamp_f(p.life_sec, 0.2f, 120.0f);
+        cb.curl_strength     = clamp_f(p.curl_strength, -50.0f, 50.0f);
+        cb.curl_freq         = clamp_f(p.curl_freq, 0.01f, 20.0f);
+        cb.attractor_force   = clamp_f(p.attractor_force, -20.0f, 20.0f);
+        cb.gravity           = clamp_f(p.gravity, -50.0f, 50.0f);
+        cb.vortex_strength   = clamp_f(p.vortex_strength, -50.0f, 50.0f);
+        cb.drag              = clamp_f(p.drag, 0.0f, 10.0f);
+        cb.floor_y           = clamp_f(p.floor_y, -50.0f, 50.0f);
+        cb.restitution       = clamp_f(p.restitution, 0.0f, 1.0f);
+        cb.aspect            = aspect;
+        cb.src_w             = static_cast<float>((src_w > 0u) ? src_w : obj_desc.Width);
+        cb.src_h             = static_cast<float>((src_h > 0u) ? src_h : obj_desc.Height);
+        cb.cam_pos_dist[0]   = cam.pos.x;
+        cb.cam_pos_dist[1]   = cam.pos.y;
+        cb.cam_pos_dist[2]   = cam.pos.z;
+        cb.cam_pos_dist[3]   = cam.dist;
+        cb.cam_fwd_fov[0]    = cam.fwd.x;
+        cb.cam_fwd_fov[1]    = cam.fwd.y;
+        cb.cam_fwd_fov[2]    = cam.fwd.z;
+        cb.cam_fwd_fov[3]    = cam.tan_half_fov;
+        cb.cam_right_near[0] = cam.right.x;
+        cb.cam_right_near[1] = cam.right.y;
+        cb.cam_right_near[2] = cam.right.z;
+        cb.cam_right_near[3] = ext_depth.near_z;
+        cb.cam_up_far[0]     = cam.up.x;
+        cb.cam_up_far[1]     = cam.up.y;
+        cb.cam_up_far[2]     = cam.up.z;
+        cb.cam_up_far[3]     = ext_depth.far_z;
+        cb.depth_params[0]   = clamp_f(p.depth_thickness, 0.15f, 4.0f);
+        cb.depth_params[1]   = static_cast<float>(collect_gw);
+        cb.depth_params[2]   = static_cast<float>(collect_gh);
+        cb.depth_params[3]   = (p.use_depth_collision && ext_depth.srv) ? 1.0f : 0.0f;
+        cb.view_proj         = cam.view_proj_t;
+        return cb;
+    };
+
     const uint64_t cfg_hash = hash_particle_init_config(p);
     bool need_init = p.reset || (sim->last_frame < 0) || (sim->config_hash != cfg_hash);
     if (need_init) {
+        m_vram_used_bytes = (m_vram_used_bytes >= sim->snap_bytes) ? (m_vram_used_bytes - sim->snap_bytes) : 0;
         sim->snapshots.clear();
-        sim->snap_bytes = 0;
+        sim->snap_bytes  = 0;
         sim->config_hash = cfg_hash;
     } else if (target_frame < sim->last_frame) {
-        if (!restore_nearest_snapshot_locked(ctx, *sim, target_frame)) {
+        CBParticleStep restore_cb = fill_step_cb(target_frame, 0.0f);
+        if (!restore_nearest_snapshot_locked(ctx, guard, *sim, target_frame, &restore_cb, sizeof(restore_cb))) {
             need_init = true;
         }
     }
 
-    const uint32_t groups_pow2 = div_ceil_u32(pow2_count, 256u);
+    const uint32_t groups_pt = div_ceil_u32(count, 256u);
     ID3D11Buffer* cb0 = m_cb_dynamic.Get();
     ID3D11SamplerState* samp0 = m_samp_linear_clamp.Get();
 
     if (need_init) {
         guard.unbind_compute_io();
+        CameraBasis init_cam = build_orbit_camera(
+            obj_desc.Width, obj_desc.Height,
+            p.cam_yaw_deg, p.cam_pitch_deg, p.cam_orbit_speed,
+            p.cam_dist, p.cam_fov_deg, 0.0f);
+
         CBParticleInit cb{};
-        cb.particle_count = count;
-        cb.pow2_count     = pow2_count;
-        cb.emitter_shape  = static_cast<uint32_t>(clamp_i(p.emitter_shape, 0, 4));
-        cb.seed           = p.seed;
-        cb.emit_radius    = clamp_f(p.emit_radius, 0.05f, 30.0f);
-        cb.init_speed     = clamp_f(p.init_speed, 0.0f, 30.0f);
-        cb.life_sec       = clamp_f(p.life_sec, 0.2f, 120.0f);
-        cb.base_size      = clamp_f(p.particle_size, 0.002f, 2.0f);
-        cb.src_w          = src_w;
-        cb.src_h          = src_h;
-        cb.stagger_age    = clamp_f(p.stagger_age, 0.0f, 1.0f);
-        cb.aspect         = aspect;
-        cb.cam_pos_pad[0] = cam.pos.x;
-        cb.cam_pos_pad[1] = cam.pos.y;
-        cb.cam_pos_pad[2] = cam.pos.z;
-        cb.cam_fwd_pad[0] = cam.fwd.x;
-        cb.cam_fwd_pad[1] = cam.fwd.y;
-        cb.cam_fwd_pad[2] = cam.fwd.z;
+        cb.particle_count    = count;
+        cb.pow2_count        = count;
+        cb.emitter_shape     = static_cast<uint32_t>(clamp_i(p.emitter_shape, 0, 4));
+        cb.seed              = p.seed;
+        cb.emit_radius       = clamp_f(p.emit_radius, 0.05f, 30.0f);
+        cb.init_speed        = clamp_f(p.init_speed, 0.0f, 30.0f);
+        cb.life_sec          = clamp_f(p.life_sec, 0.2f, 120.0f);
+        cb.base_size         = clamp_f(p.particle_size, 0.002f, 2.0f);
+        cb.src_w             = src_w;
+        cb.src_h             = src_h;
+        cb.stagger_age       = clamp_f(p.stagger_age, 0.0f, 1.0f);
+        cb.aspect            = aspect;
+        cb.cam_pos_dist[0]   = init_cam.pos.x;
+        cb.cam_pos_dist[1]   = init_cam.pos.y;
+        cb.cam_pos_dist[2]   = init_cam.pos.z;
+        cb.cam_pos_dist[3]   = init_cam.dist;
+        cb.cam_fwd_fov[0]    = init_cam.fwd.x;
+        cb.cam_fwd_fov[1]    = init_cam.fwd.y;
+        cb.cam_fwd_fov[2]    = init_cam.fwd.z;
+        cb.cam_fwd_fov[3]    = init_cam.tan_half_fov;
+        cb.cam_right_grid[0] = init_cam.right.x;
+        cb.cam_right_grid[1] = init_cam.right.y;
+        cb.cam_right_grid[2] = init_cam.right.z;
+        cb.cam_right_grid[3] = static_cast<float>(collect_gw);
+        cb.cam_up_grid[0]    = init_cam.up.x;
+        cb.cam_up_grid[1]    = init_cam.up.y;
+        cb.cam_up_grid[2]    = init_cam.up.z;
+        cb.cam_up_grid[3]    = static_cast<float>(collect_gh);
 
         if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
-        ctx->CSSetShader(m_cs_pt_init.Get(), nullptr, 0);
+        ctx->CSSetShader(need_layer_rgb ? m_cs_pt_emit_layer_rgb.Get() : m_cs_pt_init.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
-        ctx->CSSetShaderResources(0, 1, &src_srv);
-        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav.Get() };
+        ctx->CSSetSamplers(0, 1, &samp0);
+        ID3D11ShaderResourceView* init_srvs[3] = {
+            src_srv,
+            m_emit_samples_srv ? m_emit_samples_srv.Get() : nullptr,
+            m_emit_counter_srv ? m_emit_counter_srv.Get() : nullptr
+        };
+        ctx->CSSetShaderResources(0, 3, init_srvs);
+        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav[0].Get() };
         ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
-        ctx->Dispatch(groups_pow2, 1u, 1u);
+        ctx->Dispatch(groups_pt, 1u, 1u);
         guard.unbind_compute_io();
         sim->last_frame = 0;
+        ++out_draws;
     }
 
-    // 2. Deterministic Forward Verlet Stepping from sim->last_frame + 1 .. target_frame
     const int kMaxCatchupSteps = 120;
     int start_f = sim->last_frame + 1;
     if (target_frame - start_f + 1 > kMaxCatchupSteps) {
         start_f = target_frame - kMaxCatchupSteps + 1;
     }
 
-    auto dispatch_step = [&](int step_f, float step_dt) -> bool {
-        CBParticleStep cb{};
-        cb.particle_count  = count;
-        cb.pow2_count      = pow2_count;
-        cb.emitter_shape   = static_cast<uint32_t>(clamp_i(p.emitter_shape, 0, 4));
-        cb.seed            = p.seed;
-        cb.step_index      = static_cast<uint32_t>((std::max)(step_f, 0));
-        cb.attractor_type  = static_cast<uint32_t>(clamp_i(p.attractor_type, 0, 4));
-        cb.floor_enabled   = p.floor_enabled ? 1u : 0u;
-        cb.use_obstacle    = (p.use_obstacle && src_w > 0 && src_h > 0) ? 1u : 0u;
-        cb.dt              = step_dt;
-        cb.sim_time        = static_cast<float>((std::max)(step_f, 0)) * fixed_dt;
-        cb.emit_radius     = clamp_f(p.emit_radius, 0.05f, 30.0f);
-        cb.init_speed      = clamp_f(p.init_speed, 0.0f, 30.0f);
-        cb.life_sec        = clamp_f(p.life_sec, 0.2f, 120.0f);
-        cb.curl_strength   = clamp_f(p.curl_strength, -50.0f, 50.0f);
-        cb.curl_freq       = clamp_f(p.curl_freq, 0.01f, 20.0f);
-        cb.attractor_force = clamp_f(p.attractor_force, -20.0f, 20.0f);
-        cb.gravity         = clamp_f(p.gravity, -50.0f, 50.0f);
-        cb.vortex_strength = clamp_f(p.vortex_strength, -50.0f, 50.0f);
-        cb.drag            = clamp_f(p.drag, 0.0f, 10.0f);
-        cb.floor_y         = clamp_f(p.floor_y, -50.0f, 50.0f);
-        cb.restitution     = clamp_f(p.restitution, 0.0f, 1.0f);
-        cb.aspect          = aspect;
-        cb.src_w           = static_cast<float>(src_w);
-        cb.src_h           = static_cast<float>(src_h);
-        cb.cam_pos_pad[0]  = cam.pos.x;
-        cb.cam_pos_pad[1]  = cam.pos.y;
-        cb.cam_pos_pad[2]  = cam.pos.z;
-        cb.cam_fwd_pad[0]  = cam.fwd.x;
-        cb.cam_fwd_pad[1]  = cam.fwd.y;
-        cb.cam_fwd_pad[2]  = cam.fwd.z;
-        cb.view_proj       = cam.view_proj_t;
-
-        if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
-        ctx->Dispatch(groups_pow2, 1u, 1u);
-        return true;
+    ID3D11ShaderResourceView* step_srvs[4] = {
+        src_srv,
+        ext_depth.srv ? ext_depth.srv.Get() : m_dummy_depth_srv.Get(),
+        m_emit_samples_srv ? m_emit_samples_srv.Get() : nullptr,
+        m_emit_counter_srv ? m_emit_counter_srv.Get() : nullptr
     };
 
     const bool need_sort = (p.blend_mode == 1);
@@ -1039,24 +1501,29 @@ bool VolGpuEngine::run_particles_locked(
         ctx->CSSetShader(m_cs_pt_step.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetSamplers(0, 1, &samp0);
-        ctx->CSSetShaderResources(0, 1, &src_srv);
-        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav.Get() };
+        ctx->CSSetShaderResources(0, 4, step_srvs);
+        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav[0].Get() };
         ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
 
         for (int f = start_f; f <= target_frame; ++f) {
-            if (!dispatch_step(f, fixed_dt)) {
+            CBParticleStep step_cb = fill_step_cb(f, fixed_dt);
+            if (!update_cb_locked(ctx, &step_cb, sizeof(step_cb))) {
                 guard.unbind_compute_io();
                 return false;
             }
+            ctx->Dispatch(groups_pt, 1u, 1u);
+            ++out_draws;
             sim->last_frame = f;
+
             if (f > 0 && (f % ParticleSimState::kSnapInterval) == 0 && count <= ParticleSimState::kMaxSnapCount) {
                 guard.unbind_compute_io();
-                save_sim_snapshot_locked(ctx, *sim, f);
+                save_sim_snapshot_locked(ctx, guard, *sim, f, &step_cb, sizeof(step_cb));
+                ++out_draws;
                 if (f < target_frame) {
                     ctx->CSSetShader(m_cs_pt_step.Get(), nullptr, 0);
                     ctx->CSSetConstantBuffers(0, 1, &cb0);
                     ctx->CSSetSamplers(0, 1, &samp0);
-                    ctx->CSSetShaderResources(0, 1, &src_srv);
+                    ctx->CSSetShaderResources(0, 4, step_srvs);
                     ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
                 }
             }
@@ -1064,21 +1531,21 @@ bool VolGpuEngine::run_particles_locked(
         guard.unbind_compute_io();
     } else if (need_sort) {
         guard.unbind_compute_io();
+        CBParticleStep step_cb = fill_step_cb(target_frame, 0.0f);
+        if (!update_cb_locked(ctx, &step_cb, sizeof(step_cb))) return false;
         ctx->CSSetShader(m_cs_pt_step.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetSamplers(0, 1, &samp0);
-        ctx->CSSetShaderResources(0, 1, &src_srv);
-        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav.Get() };
+        ctx->CSSetShaderResources(0, 4, step_srvs);
+        ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav[0].Get() };
         ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
-        if (!dispatch_step(target_frame, 0.0f)) {
-            guard.unbind_compute_io();
-            return false;
-        }
+        ctx->Dispatch(groups_pt, 1u, 1u);
+        ++out_draws;
         guard.unbind_compute_io();
     }
 
     if (need_sort) {
-        if (!run_bitonic_sort_locked(ctx, guard, sim->sort_uav.Get(), pow2_count)) {
+        if (!run_radix_sort_locked(ctx, guard, *sim, out_draws)) {
             return false;
         }
     }
@@ -1156,12 +1623,13 @@ bool VolGpuEngine::run_particles_locked(
 
     ctx->VSSetShader(m_vs_pt_draw.Get(), nullptr, 0);
     ctx->VSSetConstantBuffers(0, 1, &cb0);
-    ID3D11ShaderResourceView* vs_srvs[2] = { sim->pt_srv.Get(), sim->sort_srv.Get() };
+    ID3D11ShaderResourceView* vs_srvs[2] = { sim->pt_srv.Get(), sim->sort_srv[0].Get() };
     ctx->VSSetShaderResources(0, 2, vs_srvs);
 
     ctx->PSSetShader(m_ps_pt_draw.Get(), nullptr, 0);
 
     ctx->DrawInstanced(6u, count, 0u, 0u);
+    ++out_draws;
 
     guard.unbind_hazards();
 
@@ -1181,9 +1649,16 @@ bool VolGpuEngine::run_vol_clouds_locked(
     uint32_t h,
     int frame,
     double obj_time,
-    const VolCloudsParams& p) {
+    const VolCloudsParams& p,
+    int& out_draws) {
 
     aul2box_bus::ScopedSrvRef stbn_srv = aul2box_bus::acquire_stbn_srv(dev);
+
+    const uint32_t half_w = (std::max)(div_ceil_u32(w, 2u), 1u);
+    const uint32_t half_h = (std::max)(div_ceil_u32(h, 2u), 1u);
+    ScopedTex half_cloud = acquire_tex_locked(half_w, half_h, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    ScopedTex half_depth = acquire_tex_locked(half_w, half_h, DXGI_FORMAT_R16_FLOAT);
+    if (!half_cloud || !half_depth) return false;
 
     const float az = p.sun_azimuth_deg * kDegToRad;
     const float el = clamp_f(p.sun_elev_deg, -10.0f, 89.0f) * kDegToRad;
@@ -1219,23 +1694,49 @@ bool VolGpuEngine::run_vol_clouds_locked(
     cb.sky_color_frame[3]   = static_cast<float>((std::max)(frame, 0));
     cb.stbn_params[0]       = stbn_srv ? 1u : 0u;
     cb.stbn_params[1]       = static_cast<uint32_t>((std::max)(frame, 0));
+    cb.stbn_params[2]       = half_w;
+    cb.stbn_params[3]       = half_h;
 
     if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
-    guard.unbind_compute_io();
     ID3D11Buffer* cb0 = m_cb_dynamic.Get();
-    ID3D11ShaderResourceView* srvs[2] = {
-        src_srv ? src_srv : m_dummy_rgba_srv.Get(),
-        stbn_srv ? stbn_srv.get() : m_dummy_stbn_srv.Get()
-    };
-    ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
 
-    ctx->CSSetShader(m_cs_vol_clouds.Get(), nullptr, 0);
-    ctx->CSSetConstantBuffers(0, 1, &cb0);
-    ctx->CSSetShaderResources(0, 2, srvs);
-    ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
-    ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
+    // Pass 1: Half-Resolution Volumetric Cloud Raymarch + Optical Depth (~3.5x faster at 4K!)
     guard.unbind_compute_io();
+    {
+        ID3D11ShaderResourceView* srvs[2] = {
+            src_srv ? src_srv : m_dummy_rgba_srv.Get(),
+            stbn_srv ? stbn_srv.get() : m_dummy_stbn_srv.Get()
+        };
+        ID3D11UnorderedAccessView* uavs[2] = {
+            half_cloud->uav.Get(),
+            half_depth->uav.Get()
+        };
+        ctx->CSSetShader(m_cs_vol_clouds_half.Get(), nullptr, 0);
+        ctx->CSSetConstantBuffers(0, 1, &cb0);
+        ctx->CSSetShaderResources(0, 2, srvs);
+        ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
+        ctx->Dispatch(div_ceil_u32(half_w, 8u), div_ceil_u32(half_h, 8u), 1u);
+    }
+
+    // Pass 2: Full-Resolution Analytical Sky + Depth/Opacity Joint Bilateral Upsample
+    guard.unbind_compute_io();
+    {
+        ID3D11ShaderResourceView* srvs[4] = {
+            src_srv ? src_srv : m_dummy_rgba_srv.Get(),
+            stbn_srv ? stbn_srv.get() : m_dummy_stbn_srv.Get(),
+            half_cloud->srv.Get(),
+            half_depth->srv.Get()
+        };
+        ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
+        ctx->CSSetShader(m_cs_vol_clouds_up.Get(), nullptr, 0);
+        ctx->CSSetConstantBuffers(0, 1, &cb0);
+        ctx->CSSetShaderResources(0, 4, srvs);
+        ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+        ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
+    }
+    guard.unbind_compute_io();
+    out_draws += 2;
     return true;
 }
 
@@ -1249,7 +1750,8 @@ bool VolGpuEngine::run_vol_fire_smoke_locked(
     uint32_t h,
     int frame,
     double obj_time,
-    const VolFireSmokeParams& p) {
+    const VolFireSmokeParams& p,
+    int& out_draws) {
 
     aul2box_bus::ScopedSrvRef stbn_srv = aul2box_bus::acquire_stbn_srv(dev);
 
@@ -1287,6 +1789,7 @@ bool VolGpuEngine::run_vol_fire_smoke_locked(
     ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
     ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
     guard.unbind_compute_io();
+    ++out_draws;
     return true;
 }
 
@@ -1300,7 +1803,8 @@ bool VolGpuEngine::run_vol_fog_rays_locked(
     uint32_t h,
     int frame,
     double obj_time,
-    const VolFogRaysParams& p) {
+    const VolFogRaysParams& p,
+    int& out_draws) {
 
     ExternalDepthRef ext_depth = p.use_ext_depth ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
     aul2box_bus::ScopedSrvRef stbn_srv = aul2box_bus::acquire_stbn_srv(dev);
@@ -1348,19 +1852,23 @@ bool VolGpuEngine::run_vol_fog_rays_locked(
     ctx->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
     ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
     guard.unbind_compute_io();
+    ++out_draws;
     return true;
 }
 
-VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t sim_id, uint32_t count) {
+VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t sim_id, uint32_t count, uint32_t grid_res) {
     ++m_tick;
+    const uint32_t g_res = sanitize_mpm_grid_res(grid_res);
+    const uint32_t s_res = g_res * 2u;
+
     auto it = m_mpm_sims.find(sim_id);
     if (it != m_mpm_sims.end()) {
         auto* s = it->second.get();
-        if (s->particle_count == count && s->pt_buf && s->grid_buf && s->gvel_buf && s->splat_buf) {
+        if (s->particle_count == count && s->grid_res == g_res && s->pt_buf && s->grid_buf && s->gvel_buf && s->splat_buf) {
             s->last_tick = m_tick;
             return s;
         }
-        uint64_t old_b = s->vram_bytes;
+        uint64_t old_b = s->vram_bytes + s->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= old_b) ? (m_vram_used_bytes - old_b) : 0;
         m_mpm_sims.erase(it);
     }
@@ -1374,16 +1882,16 @@ VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t si
             }
         }
         if (oldest_it == m_mpm_sims.end()) break;
-        uint64_t b = oldest_it->second->vram_bytes;
+        uint64_t b = oldest_it->second->vram_bytes + oldest_it->second->snap_bytes;
         m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
         m_mpm_sims.erase(oldest_it);
     }
 
     const uint64_t pt_bytes    = static_cast<uint64_t>(count) * kMpmParticleBytes;
-    const uint64_t grid_nodes  = static_cast<uint64_t>(kMpmGridRes) * kMpmGridRes;
+    const uint64_t grid_nodes  = static_cast<uint64_t>(g_res) * g_res;
     const uint64_t grid_bytes  = grid_nodes * 12ULL;
     const uint64_t gvel_bytes  = grid_nodes * 8ULL;
-    const uint64_t splat_bytes = static_cast<uint64_t>(kMpmSplatRes) * kMpmSplatRes * 16ULL;
+    const uint64_t splat_bytes = static_cast<uint64_t>(s_res) * s_res * 16ULL;
     const uint64_t total_b     = pt_bytes + grid_bytes + gvel_bytes + splat_bytes;
 
     evict_vram_to_budget_locked(total_b);
@@ -1391,11 +1899,13 @@ VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t si
     auto sim = std::make_unique<MpmSimState>();
     sim->sim_id         = sim_id;
     sim->particle_count = count;
+    sim->grid_res       = g_res;
+    sim->splat_res      = s_res;
     sim->vram_bytes     = total_b;
     sim->last_tick      = m_tick;
     sim->last_frame     = -1;
 
-    // 1. MPM Particle StructuredBuffer (64 B/particle)
+    // 1. MPM Particle StructuredBuffer (80 B/particle incl. float4 color)
     {
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth           = static_cast<UINT>(pt_bytes);
@@ -1416,7 +1926,7 @@ VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t si
         }
     }
 
-    // 2. 128x128 Fixed-Point Atomic P2G Grid (RWByteAddressBuffer, 12 B/node)
+    // 2. Dynamic Grid Fixed-Point Atomic P2G Buffer (128^2 or 256^2, 12 B/node)
     {
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = static_cast<UINT>(grid_bytes);
@@ -1437,7 +1947,7 @@ VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t si
         }
     }
 
-    // 3. 128x128 Float2 Grid Velocity Buffer (RWStructuredBuffer<float2>)
+    // 3. Dynamic Grid Velocity Buffer (float2)
     {
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth           = static_cast<UINT>(gvel_bytes);
@@ -1458,7 +1968,7 @@ VolGpuEngine::MpmSimState* VolGpuEngine::get_or_create_mpm_sim_locked(int64_t si
         }
     }
 
-    // 4. 256x256 Fixed-Point Atomic Continuum Splat Field (Raw SRV + Raw UAV)
+    // 4. Dynamic Continuum Splat Field (256^2 or 512^2, Raw SRV + Raw UAV)
     {
         D3D11_BUFFER_DESC bd{};
         bd.ByteWidth = static_cast<UINT>(splat_bytes);
@@ -1503,53 +2013,53 @@ void VolGpuEngine::save_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimStat
         if (sn.frame == frame) return;
     }
 
-    if (!sim.staging_read) {
-        D3D11_BUFFER_DESC sbd{};
-        sbd.ByteWidth      = static_cast<UINT>(blob_bytes);
-        sbd.Usage          = D3D11_USAGE_STAGING;
-        sbd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        if (FAILED(m_device->CreateBuffer(&sbd, nullptr, sim.staging_read.GetAddressOf()))) {
-            return;
+    // Zero-stall GPU-to-GPU MPM snapshot ring!
+    GpuSnapshotSlot slot{};
+    if (!sim.snapshots.empty() &&
+        (sim.snapshots.size() >= MpmSimState::kMaxSnapshots ||
+         sim.snap_bytes + blob_bytes > MpmSimState::kMaxSnapBudgetB)) {
+        slot = std::move(sim.snapshots.front());
+        sim.snapshots.erase(sim.snapshots.begin());
+        if (slot.bytes != blob_bytes) {
+            sim.snap_bytes    = (sim.snap_bytes >= slot.bytes) ? (sim.snap_bytes - slot.bytes) : 0;
+            m_vram_used_bytes = (m_vram_used_bytes >= slot.bytes) ? (m_vram_used_bytes - slot.bytes) : 0;
+            slot = GpuSnapshotSlot{};
         }
     }
 
-    ctx->CopyResource(sim.staging_read.Get(), sim.pt_buf.Get());
-    D3D11_MAPPED_SUBRESOURCE map{};
-    if (FAILED(ctx->Map(sim.staging_read.Get(), 0, D3D11_MAP_READ, 0, &map))) {
-        return;
+    if (!slot.buf) {
+        evict_vram_to_budget_locked(blob_bytes);
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth           = static_cast<UINT>(blob_bytes);
+        bd.Usage               = D3D11_USAGE_DEFAULT;
+        bd.BindFlags           = D3D11_BIND_SHADER_RESOURCE;
+        bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = kMpmParticleBytes;
+        if (FAILED(m_device->CreateBuffer(&bd, nullptr, slot.buf.GetAddressOf()))) {
+            return;
+        }
+        slot.bytes         = blob_bytes;
+        sim.snap_bytes    += blob_bytes;
+        m_vram_used_bytes += blob_bytes;
     }
 
-    ParticleCpuSnapshot snap{};
-    snap.frame = frame;
-    snap.bytes = blob_bytes;
-    snap.pt_blob.resize(static_cast<size_t>(blob_bytes));
-    std::memcpy(snap.pt_blob.data(), map.pData, static_cast<size_t>(blob_bytes));
-    ctx->Unmap(sim.staging_read.Get(), 0);
-
-    while (!sim.snapshots.empty() &&
-           (sim.snapshots.size() >= MpmSimState::kMaxSnapshots ||
-            sim.snap_bytes + blob_bytes > MpmSimState::kMaxSnapBudgetB)) {
-        sim.snap_bytes = (sim.snap_bytes >= sim.snapshots.front().bytes)
-            ? (sim.snap_bytes - sim.snapshots.front().bytes) : 0;
-        sim.snapshots.erase(sim.snapshots.begin());
-    }
-
-    sim.snap_bytes += blob_bytes;
-    sim.snapshots.push_back(std::move(snap));
+    ctx->CopyResource(slot.buf.Get(), sim.pt_buf.Get());
+    slot.frame = frame;
+    sim.snapshots.push_back(std::move(slot));
 }
 
 bool VolGpuEngine::restore_nearest_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimState& sim, int target_frame) {
-    const ParticleCpuSnapshot* best = nullptr;
+    const GpuSnapshotSlot* best = nullptr;
     for (const auto& sn : sim.snapshots) {
         if (sn.frame <= target_frame && (!best || sn.frame > best->frame)) {
             best = &sn;
         }
     }
-    if (!best || best->pt_blob.size() != static_cast<size_t>(sim.particle_count) * kMpmParticleBytes) {
+    if (!best || !best->buf || best->bytes != static_cast<uint64_t>(sim.particle_count) * kMpmParticleBytes) {
         return false;
     }
 
-    ctx->UpdateSubresource(sim.pt_buf.Get(), 0, nullptr, best->pt_blob.data(), 0, 0);
+    ctx->CopyResource(sim.pt_buf.Get(), best->buf.Get());
     sim.last_frame = best->frame;
     return true;
 }
@@ -1564,13 +2074,16 @@ bool VolGpuEngine::run_mpm_2d_locked(
     uint32_t h,
     int frame,
     double obj_time,
-    const Mpm2DParams& p) {
+    const Mpm2DParams& p,
+    int& out_draws) {
 
-    const uint32_t count = std::clamp(p.particle_count, kMinMpmParticles, kMaxMpmParticles);
-    const int target_frame = (std::max)(frame, 0);
-    const uint32_t mat_id = static_cast<uint32_t>(clamp_i(p.material_id, 0, 3));
+    const uint32_t count    = std::clamp(p.particle_count, kMinMpmParticles, kMaxMpmParticles);
+    const uint32_t grid_res = sanitize_mpm_grid_res(p.grid_res);
+    const uint32_t splat_res = grid_res * 2u;
+    const int target_frame  = (std::max)(frame, 0);
+    const uint32_t mat_id   = static_cast<uint32_t>(clamp_i(p.material_id, 0, 3));
 
-    MpmSimState* sim = get_or_create_mpm_sim_locked(p.sim_id, count);
+    MpmSimState* sim = get_or_create_mpm_sim_locked(p.sim_id, count, grid_res);
     if (!sim) return false;
 
     struct ScopedMpmPin {
@@ -1589,15 +2102,18 @@ bool VolGpuEngine::run_mpm_2d_locked(
     const float mu0     = young_e / (2.0f * (1.0f + nu));
     const float lam0    = (young_e * nu) / ((1.0f + nu) * (1.0f - 2.0f * nu));
     const float c_wave  = std::sqrt((std::max)(lam0 + 2.0f * mu0, 1.0f));
-    const float dx      = 1.0f / static_cast<float>(kMpmGridRes);
+    const float dx      = 1.0f / static_cast<float>(grid_res);
     const float dt_cfl  = 0.32f * dx / (std::max)(c_wave, 0.5f);
-    const int   auto_ss = clamp_i(static_cast<int>(std::ceil(fixed_dt / dt_cfl)), 8, 24);
-    const int   substeps = (p.substeps > 0) ? clamp_i(p.substeps, 4, 32) : auto_ss;
+    const int   min_ss  = (grid_res >= 256u) ? 12 : 8;
+    const int   max_ss  = (grid_res >= 256u) ? 36 : 24;
+    const int   auto_ss = clamp_i(static_cast<int>(std::ceil(fixed_dt / dt_cfl)), min_ss, max_ss);
+    const int   substeps = (p.substeps > 0) ? clamp_i(p.substeps, 4, 48) : auto_ss;
     const float dt_sub   = fixed_dt / static_cast<float>(substeps);
 
-    const uint64_t cfg_hash = hash_mpm_init_config(p);
+    const uint64_t cfg_hash = hash_mpm_init_config(p, grid_res);
     bool need_init = p.reset || (sim->last_frame < 0) || (sim->config_hash != cfg_hash);
     if (need_init) {
+        m_vram_used_bytes = (m_vram_used_bytes >= sim->snap_bytes) ? (m_vram_used_bytes - sim->snap_bytes) : 0;
         sim->snapshots.clear();
         sim->snap_bytes  = 0;
         sim->config_hash = cfg_hash;
@@ -1605,6 +2121,18 @@ bool VolGpuEngine::run_mpm_2d_locked(
         if (!restore_nearest_mpm_snapshot_locked(ctx, *sim, target_frame)) {
             need_init = true;
         }
+    }
+
+    ID3D11ShaderResourceView* effective_src = src_srv ? src_srv : m_dummy_rgba_srv.Get();
+    const bool has_real_src = (src_srv != nullptr && src_srv != m_dummy_rgba_srv.Get());
+    uint32_t collect_gw = 1u;
+    uint32_t collect_gh = 1u;
+    if (need_init && p.emitter_shape == 3 && has_real_src) {
+        collect_layer_pixels_locked(ctx, guard, effective_src, w, h, collect_gw, collect_gh);
+        ++out_draws;
+    } else if (need_init && ensure_emit_collector_locked()) {
+        const UINT zeros[4] = { 0u, 0u, 0u, 0u };
+        ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
     }
 
     CBMpm2D cb{};
@@ -1639,13 +2167,16 @@ bool VolGpuEngine::run_mpm_2d_locked(
     cb.misc_params[0]  = clamp_f(p.vortex_strength, -12.0f, 12.0f);
     cb.misc_params[1]  = safe_finite_f(obj_time, 0.0f);
     cb.misc_params[2]  = clamp_f(p.wall_friction, 0.0f, 1.0f);
-    cb.misc_params[3]  = (src_srv != nullptr && src_srv != m_dummy_rgba_srv.Get()) ? 1.0f : 0.0f;
+    cb.misc_params[3]  = has_real_src ? 1.0f : 0.0f;
+    cb.grid_res        = grid_res;
+    cb.splat_res       = splat_res;
+    cb.collect_gw      = collect_gw;
+    cb.collect_gh      = collect_gh;
 
     ID3D11Buffer* cb0 = m_cb_dynamic.Get();
     ID3D11SamplerState* samp0 = m_samp_linear_clamp.Get();
-    ID3D11ShaderResourceView* effective_src = src_srv ? src_srv : m_dummy_rgba_srv.Get();
     const uint32_t pt_groups   = div_ceil_u32(count, 64u);
-    const uint32_t grid_groups = (kMpmGridRes * kMpmGridRes) / 64u;
+    const uint32_t grid_groups = (grid_res * grid_res) / 64u;
     const UINT zeros[4] = { 0u, 0u, 0u, 0u };
 
     if (need_init) {
@@ -1655,12 +2186,18 @@ bool VolGpuEngine::run_mpm_2d_locked(
         ctx->CSSetShader(m_cs_mpm_init.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetSamplers(0, 1, &samp0);
-        ctx->CSSetShaderResources(0, 1, &effective_src);
+        ID3D11ShaderResourceView* init_srvs[3] = {
+            effective_src,
+            m_emit_samples_srv ? m_emit_samples_srv.Get() : nullptr,
+            m_emit_counter_srv ? m_emit_counter_srv.Get() : nullptr
+        };
+        ctx->CSSetShaderResources(0, 3, init_srvs);
         ID3D11UnorderedAccessView* u0[1] = { sim->pt_uav.Get() };
         ctx->CSSetUnorderedAccessViews(0, 1, u0, nullptr);
         ctx->Dispatch(pt_groups, 1u, 1u);
         guard.unbind_compute_io();
         sim->last_frame = 0;
+        ++out_draws;
     }
 
     const int kMaxCatchup = 90;
@@ -1693,6 +2230,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
                 ctx->Dispatch(grid_groups, 1u, 1u);
                 ctx->CSSetShader(m_cs_mpm_g2p.Get(), nullptr, 0);
                 ctx->Dispatch(pt_groups, 1u, 1u);
+                out_draws += 3;
             }
             sim->last_frame = f;
 
@@ -1710,7 +2248,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
         guard.unbind_compute_io();
     }
 
-    // Splat particles to 256x256 density/color buffer -> resolve shaded HDR surface onto dst_uav
+    // Splat particles to dynamic 256^2..512^2 density+RGB field -> resolve shaded HDR surface onto dst_uav
     cb.step_index = static_cast<uint32_t>(target_frame);
     if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
@@ -1725,18 +2263,24 @@ bool VolGpuEngine::run_mpm_2d_locked(
     ctx->Dispatch(pt_groups, 1u, 1u);
     guard.unbind_compute_io();
 
-    ID3D11ShaderResourceView* res_srvs[2] = { effective_src, sim->splat_srv.Get() };
+    ID3D11ShaderResourceView* res_srvs[4] = {
+        effective_src, nullptr, nullptr, sim->splat_srv.Get()
+    };
     ctx->CSSetShader(m_cs_mpm_resolve.Get(), nullptr, 0);
     ctx->CSSetConstantBuffers(0, 1, &cb0);
-    ctx->CSSetShaderResources(0, 2, res_srvs);
+    ctx->CSSetShaderResources(0, 4, res_srvs);
     ctx->CSSetUnorderedAccessViews(4, 1, &dst_uav, nullptr);
     ctx->Dispatch(div_ceil_u32(w, 8u), div_ceil_u32(h, 8u), 1u);
     guard.unbind_compute_io();
+    out_draws += 2;
     return true;
 }
 
 bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double obj_time, const VolCommand& cmd) {
     if (!obj_tex || cmd.op == VolOp::None) return false;
+
+    ensure_bus_registered();
+    const double cpu_t0_us = qpc_now_us();
 
     D3D11_TEXTURE2D_DESC desc{};
     obj_tex->GetDesc(&desc);
@@ -1771,16 +2315,17 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
 
     D3D11StateGuard state_guard(ctx.Get());
 
-    // Unbind hazards + Flush() on pool clear for VRAM reclamation without ClearState()!
     if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
         state_guard.flush_vram_reclaim();
     }
 
+    const bool timer_started = m_gpu_timer.begin(dev.Get(), ctx.Get());
+    int draws = 0;
     bool ok = false;
+
     if (cmd.op == VolOp::Particles) {
-        ok = run_particles_locked(dev.Get(), ctx.Get(), state_guard, obj_tex, desc, frame, obj_time, cmd.particles);
+        ok = run_particles_locked(dev.Get(), ctx.Get(), state_guard, obj_tex, desc, frame, obj_time, cmd.particles, draws);
     } else {
-        // Volumetric Compute Passes: snapshot source texture if needed so SRV never aliases UAV
         ScopedTex src_copy;
         ID3D11ShaderResourceView* src_srv = m_dummy_rgba_srv.Get();
         const bool needs_src =
@@ -1791,7 +2336,10 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
 
         if (needs_src) {
             src_copy = acquire_tex_locked(desc.Width, desc.Height, desc.Format);
-            if (!src_copy) return false;
+            if (!src_copy) {
+                if (timer_started) m_gpu_timer.end(ctx.Get());
+                return false;
+            }
             ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
             src_srv = src_copy->srv.Get();
         }
@@ -1807,26 +2355,29 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
         }
         if (!dst_uav) {
             fallback_dst = acquire_tex_locked(desc.Width, desc.Height, desc.Format);
-            if (!fallback_dst) return false;
+            if (!fallback_dst) {
+                if (timer_started) m_gpu_timer.end(ctx.Get());
+                return false;
+            }
             dst_uav = fallback_dst->uav.Get();
         }
 
         switch (cmd.op) {
             case VolOp::VolClouds:
                 ok = run_vol_clouds_locked(dev.Get(), ctx.Get(), state_guard, src_srv, dst_uav,
-                                           desc.Width, desc.Height, frame, obj_time, cmd.clouds);
+                                           desc.Width, desc.Height, frame, obj_time, cmd.clouds, draws);
                 break;
             case VolOp::VolFireSmoke:
                 ok = run_vol_fire_smoke_locked(dev.Get(), ctx.Get(), state_guard, src_srv, dst_uav,
-                                               desc.Width, desc.Height, frame, obj_time, cmd.fire_smoke);
+                                               desc.Width, desc.Height, frame, obj_time, cmd.fire_smoke, draws);
                 break;
             case VolOp::VolFogRays:
                 ok = run_vol_fog_rays_locked(dev.Get(), ctx.Get(), state_guard, src_srv, dst_uav,
-                                             desc.Width, desc.Height, frame, obj_time, cmd.fog_rays);
+                                             desc.Width, desc.Height, frame, obj_time, cmd.fog_rays, draws);
                 break;
             case VolOp::MlsMpm2D:
                 ok = run_mpm_2d_locked(dev.Get(), ctx.Get(), state_guard, src_srv, dst_uav,
-                                       desc.Width, desc.Height, frame, obj_time, cmd.mpm_2d);
+                                       desc.Width, desc.Height, frame, obj_time, cmd.mpm_2d, draws);
                 break;
             default:
                 ok = true;
@@ -1839,9 +2390,28 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
         }
     }
 
+    const double gpu_ms = timer_started ? m_gpu_timer.end(ctx.Get()) : m_gpu_timer.poll(ctx.Get());
+    m_last_gpu_ms.store(gpu_ms, std::memory_order_relaxed);
+
+    if (ok) {
+        m_last_meta.struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
+        m_last_meta.frame_id    = static_cast<uint64_t>((std::max)(frame, 0));
+        m_last_meta.width       = desc.Width;
+        m_last_meta.height      = desc.Height;
+        m_last_meta.flags       = aul2box_bus::kAovFlagValid;
+        m_last_meta.gpu_time_ms = gpu_ms;
+        m_has_meta              = true;
+    }
+
     if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
         state_guard.flush_vram_reclaim();
     }
+
+    const double cpu_us = (std::max)(qpc_now_us() - cpu_t0_us, 0.0);
+    aul2box_bus::report_gpu_metrics(
+        "ParticleFX", cpu_us, gpu_ms,
+        static_cast<double>(m_vram_used_bytes) / 1024.0,
+        draws, 0);
 
     return ok;
 }

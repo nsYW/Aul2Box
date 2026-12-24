@@ -1,5 +1,6 @@
 --label:Aul2Box_FX\Deform
 --require:2003500
+--filter
 --information:GfxCore Turbulence & Warp Suite: OpenSimplex2S, Bridson SDF Curl, Gabor/Phasor, Liquify, MLS Rigid, Conformal/EWA Lens, POM, Page Curl
 --select@fx_mode:Effect Mode=0,Bridson SDF Curl Warp=0,OpenSimplex2S Turbulence=1,Perlin-Worley / IQ Voronoi=2,Gabor / Phasor Bands=3,Liquify & Flow Advect=4,MLS Rigid Puppet Warp=5,Conformal / EWA Lens=6,Parallax Occlusion (POM)=7,Analytic Page Curl=8
 --track@scale:Noise / Pattern Scale,0.1,12,1.6,0.05
@@ -79,8 +80,9 @@ elseif fx_mode == 4 then
         shutter_blur = 1.0, frame_seed = obj.frame or 0
     })
 elseif fx_mode == 5 then
-    local is_filter = obj.getinfo("filter")
-    if not is_filter then
+    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+    if not is_filter and not is_saving then
         obj.setanchor("mls_pins", 4, "loop")
     end
     local rest = { { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.75, 0.75 }, { 0.25, 0.75 } }

@@ -1,15 +1,18 @@
 #include "svg_engine.hpp"
+#include "typo_mtsdf.hpp"
 
 #include <cctype>
+#include <unordered_set>
 
 namespace textvec {
 
 namespace {
 
 struct XmlNode {
-    std::string                               tag;
+    std::string                                  tag;
     std::unordered_map<std::string, std::string> attrs;
-    std::vector<XmlNode>                      children;
+    std::string                                  text;
+    std::vector<XmlNode>                         children;
 };
 
 std::string to_lower_ascii(std::string s) {
@@ -37,6 +40,38 @@ std::string decode_xml_entities(const std::string& s) {
             if (s.compare(i, 4, "&gt;") == 0)   { out.push_back('>');  i += 3; continue; }
             if (s.compare(i, 6, "&quot;") == 0) { out.push_back('"');  i += 5; continue; }
             if (s.compare(i, 6, "&apos;") == 0) { out.push_back('\''); i += 5; continue; }
+            if (i + 3 < s.size() && s[i + 1] == '#') {
+                size_t semi = s.find(';', i + 2);
+                if (semi != std::string::npos && semi - i <= 10) {
+                    uint32_t cp = 0;
+                    if (s[i + 2] == 'x' || s[i + 2] == 'X') {
+                        cp = static_cast<uint32_t>(std::strtoul(s.c_str() + i + 3, nullptr, 16));
+                    } else {
+                        cp = static_cast<uint32_t>(std::strtoul(s.c_str() + i + 2, nullptr, 10));
+                    }
+                    if (cp > 0 && cp <= 0x7Fu) {
+                        out.push_back(static_cast<char>(cp));
+                        i = semi;
+                        continue;
+                    } else if (cp > 0x7Fu && cp <= 0x10FFFFu) {
+                        if (cp <= 0x7FFu) {
+                            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                        } else if (cp <= 0xFFFFu) {
+                            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                        } else {
+                            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+                        }
+                        i = semi;
+                        continue;
+                    }
+                }
+            }
         }
         out.push_back(s[i]);
     }
@@ -82,13 +117,19 @@ private:
         return (pos == std::string::npos) ? name : name.substr(pos + 1);
     }
 
-    void skip_comment_or_pi() {
+    void skip_comment_or_pi(XmlNode& parent) {
         if (starts_with("<!--")) {
             size_t end = m_s.find("-->", m_p + 4);
             m_p = (end == std::string::npos) ? m_n : (end + 3);
         } else if (starts_with("<![CDATA[")) {
             size_t end = m_s.find("]]>", m_p + 9);
-            m_p = (end == std::string::npos) ? m_n : (end + 3);
+            if (end == std::string::npos) {
+                parent.text.append(m_s.substr(m_p + 9));
+                m_p = m_n;
+            } else {
+                parent.text.append(m_s.substr(m_p + 9, end - (m_p + 9)));
+                m_p = end + 3;
+            }
         } else if (starts_with("<?")) {
             size_t end = m_s.find("?>", m_p + 2);
             m_p = (end == std::string::npos) ? m_n : (end + 2);
@@ -108,13 +149,20 @@ private:
         while (m_p < m_n) {
             size_t lt = m_s.find('<', m_p);
             if (lt == std::string::npos) {
+                if (m_p < m_n && !parent_tag.empty()) {
+                    parent.text.append(decode_xml_entities(m_s.substr(m_p)));
+                }
                 m_p = m_n;
                 return;
+            }
+            if (lt > m_p && !parent_tag.empty()) {
+                std::string chunk = decode_xml_entities(m_s.substr(m_p, lt - m_p));
+                parent.text.append(chunk);
             }
             m_p = lt;
 
             if (starts_with("<!--") || starts_with("<?") || starts_with("<!")) {
-                skip_comment_or_pi();
+                skip_comment_or_pi(parent);
                 continue;
             }
 
@@ -217,6 +265,8 @@ bool parse_float_str(const std::string& s, float& out, float ref_size = 100.0f) 
         v *= 37.795275591;
     } else if (unit == "in") {
         v *= 96.0;
+    } else if (unit == "em") {
+        v *= static_cast<double>(ref_size);
     }
     return narrow_clamped_coord(v, out);
 }
@@ -273,11 +323,15 @@ bool parse_hex_color(const std::string& s, ColorRGBA& out) {
     return false;
 }
 
-bool parse_css_color(const std::string& raw, ColorRGBA& out) {
+bool parse_css_color(const std::string& raw, ColorRGBA& out, const ColorRGBA* current_color = nullptr) {
     std::string s = to_lower_ascii(trim_ascii(raw));
     if (s.empty() || s == "none") return false;
     if (s == "transparent") {
         out = { 0, 0, 0, 0 };
+        return true;
+    }
+    if (s == "currentcolor") {
+        out = current_color ? *current_color : ColorRGBA::from_srgb_u8(0, 0, 0, 255);
         return true;
     }
     if (s[0] == '#') {
@@ -323,7 +377,7 @@ bool parse_css_color(const std::string& raw, ColorRGBA& out) {
         { "hotpink", 0xFF69B4 }, { "deeppink", 0xFF1493 }, { "mediumpurple", 0x9370DB },
         { "midnightblue", 0x191970 }, { "rebeccapurple", 0x663399 }, { "chocolate", 0xD2691E },
         { "brown", 0xA52A2A }, { "khaki", 0xF0E68C }, { "beige", 0xF5F5DC }, { "ivory", 0xFFFFF0 },
-        { "snow", 0xFFFAFA }, { "currentcolor", 0x000000 }
+        { "snow", 0xFFFAFA }
     };
     for (const auto& nc : kColors) {
         if (s == nc.name) {
@@ -334,6 +388,18 @@ bool parse_css_color(const std::string& raw, ColorRGBA& out) {
         }
     }
     return false;
+}
+
+std::string extract_url_id(const std::string& val) {
+    std::string s = trim_ascii(val);
+    std::string lo = to_lower_ascii(s);
+    if (lo.rfind("url(", 0) != 0) return {};
+    size_t hash = s.find('#');
+    size_t rp   = s.rfind(')');
+    if (hash == std::string::npos || rp == std::string::npos || rp <= hash + 1) return {};
+    std::string id = trim_ascii(s.substr(hash + 1, rp - hash - 1));
+    while (!id.empty() && (id.back() == '\'' || id.back() == '"')) id.pop_back();
+    return id;
 }
 
 Mat2D parse_svg_transform(const std::string& s) {
@@ -373,6 +439,202 @@ Mat2D parse_svg_transform(const std::string& s) {
         }
     }
     return res;
+}
+
+// ============================================================================
+// CSS <style> Rule Engine (tag, .class, #id, compound tag.class#id, comma list)
+// ============================================================================
+struct CssRule {
+    std::string                                  tag;
+    std::vector<std::string>                     classes;
+    std::string                                  id;
+    int                                          specificity = 0;
+    uint32_t                                     order       = 0;
+    std::unordered_map<std::string, std::string> props;
+};
+
+std::string strip_css_comments(const std::string& css) {
+    std::string out;
+    out.reserve(css.size());
+    for (size_t i = 0; i < css.size();) {
+        if (i + 1 < css.size() && css[i] == '/' && css[i + 1] == '*') {
+            size_t end = css.find("*/", i + 2);
+            i = (end == std::string::npos) ? css.size() : (end + 2);
+        } else {
+            out.push_back(css[i++]);
+        }
+    }
+    return out;
+}
+
+void parse_css_declarations(const std::string& decls, std::unordered_map<std::string, std::string>& out) {
+    size_t p = 0;
+    while (p < decls.size()) {
+        size_t semi = decls.find(';', p);
+        if (semi == std::string::npos) semi = decls.size();
+        size_t colon = decls.find(':', p);
+        if (colon != std::string::npos && colon < semi) {
+            std::string k = to_lower_ascii(trim_ascii(decls.substr(p, colon - p)));
+            std::string v = trim_ascii(decls.substr(colon + 1, semi - colon - 1));
+            // Strip trailing !important
+            std::string vlo = to_lower_ascii(v);
+            size_t imp = vlo.rfind("!important");
+            if (imp != std::string::npos) {
+                v = trim_ascii(v.substr(0, imp));
+            }
+            if (!k.empty() && !v.empty()) {
+                out[k] = std::move(v);
+            }
+        }
+        p = semi + 1;
+    }
+}
+
+void parse_css_stylesheet(const std::string& raw_css, std::vector<CssRule>& rules) {
+    std::string css = strip_css_comments(raw_css);
+    size_t p = 0;
+    const size_t n = css.size();
+    while (p < n) {
+        while (p < n && std::isspace(static_cast<unsigned char>(css[p]))) ++p;
+        if (p >= n) break;
+        if (css[p] == '@') {
+            // Skip @media / @import / @keyframes cleanly
+            size_t semi = css.find(';', p);
+            size_t lb   = css.find('{', p);
+            if (semi != std::string::npos && (lb == std::string::npos || semi < lb)) {
+                p = semi + 1;
+            } else if (lb != std::string::npos) {
+                int depth = 1;
+                p = lb + 1;
+                while (p < n && depth > 0) {
+                    if (css[p] == '{') ++depth;
+                    else if (css[p] == '}') --depth;
+                    ++p;
+                }
+            } else {
+                break;
+            }
+            continue;
+        }
+        size_t lb = css.find('{', p);
+        if (lb == std::string::npos) break;
+        size_t rb = css.find('}', lb + 1);
+        if (rb == std::string::npos) break;
+
+        std::string sel_list = css.substr(p, lb - p);
+        std::string decl_blk = css.substr(lb + 1, rb - lb - 1);
+        p = rb + 1;
+
+        std::unordered_map<std::string, std::string> props;
+        parse_css_declarations(decl_blk, props);
+        if (props.empty()) continue;
+
+        // Split comma-separated selectors
+        size_t sp = 0;
+        while (sp < sel_list.size()) {
+            size_t comma = sel_list.find(',', sp);
+            if (comma == std::string::npos) comma = sel_list.size();
+            std::string full_sel = trim_ascii(sel_list.substr(sp, comma - sp));
+            sp = comma + 1;
+            if (full_sel.empty()) continue;
+
+            // Take right-most simple selector token (e.g. "g > path.cls-1" -> "path.cls-1")
+            size_t last_ws = full_sel.find_last_of(" \t\r\n>+~");
+            std::string token = (last_ws == std::string::npos) ? full_sel : full_sel.substr(last_ws + 1);
+            // Strip pseudo-classes like :hover
+            size_t pseudo = token.find(':');
+            if (pseudo != std::string::npos) token = token.substr(0, pseudo);
+            token = trim_ascii(token);
+            if (token.empty()) continue;
+
+            CssRule r{};
+            r.order = static_cast<uint32_t>(rules.size());
+            r.props = props;
+
+            size_t idx = 0;
+            while (idx < token.size()) {
+                if (token[idx] == '.') {
+                    ++idx;
+                    size_t st = idx;
+                    while (idx < token.size() && token[idx] != '.' && token[idx] != '#') ++idx;
+                    std::string cn = token.substr(st, idx - st);
+                    if (!cn.empty()) {
+                        r.classes.push_back(std::move(cn));
+                        r.specificity += 10;
+                    }
+                } else if (token[idx] == '#') {
+                    ++idx;
+                    size_t st = idx;
+                    while (idx < token.size() && token[idx] != '.' && token[idx] != '#') ++idx;
+                    std::string idn = token.substr(st, idx - st);
+                    if (!idn.empty()) {
+                        r.id = std::move(idn);
+                        r.specificity += 100;
+                    }
+                } else {
+                    size_t st = idx;
+                    while (idx < token.size() && token[idx] != '.' && token[idx] != '#') ++idx;
+                    std::string tn = to_lower_ascii(token.substr(st, idx - st));
+                    if (!tn.empty() && tn != "*") {
+                        r.tag = std::move(tn);
+                        r.specificity += 1;
+                    }
+                }
+            }
+            if (!r.tag.empty() || !r.classes.empty() || !r.id.empty() || token == "*") {
+                rules.push_back(std::move(r));
+            }
+        }
+    }
+}
+
+void collect_styles_and_ids(
+    const XmlNode&                                  node,
+    std::vector<CssRule>&                           css_rules,
+    std::unordered_map<std::string, const XmlNode*>& id_map,
+    std::unordered_map<std::string, const XmlNode*>& clip_map,
+    std::unordered_map<std::string, const XmlNode*>& mask_map)
+{
+    if (node.tag == "style" && !node.text.empty()) {
+        parse_css_stylesheet(node.text, css_rules);
+    }
+    auto id_it = node.attrs.find("id");
+    if (id_it != node.attrs.end() && !id_it->second.empty()) {
+        id_map[id_it->second] = &node;
+        if (node.tag == "clippath") clip_map[id_it->second] = &node;
+        if (node.tag == "mask")     mask_map[id_it->second] = &node;
+    }
+    for (const auto& ch : node.children) {
+        collect_styles_and_ids(ch, css_rules, id_map, clip_map, mask_map);
+    }
+}
+
+bool node_matches_rule(const XmlNode& node, const CssRule& r) {
+    if (!r.tag.empty() && r.tag != node.tag) return false;
+    if (!r.id.empty()) {
+        auto it = node.attrs.find("id");
+        if (it == node.attrs.end() || it->second != r.id) return false;
+    }
+    if (!r.classes.empty()) {
+        auto it = node.attrs.find("class");
+        if (it == node.attrs.end() || it->second.empty()) return false;
+        const std::string& cl = it->second;
+        for (const auto& req_cls : r.classes) {
+            bool found = false;
+            size_t p = 0;
+            while (p < cl.size()) {
+                while (p < cl.size() && std::isspace(static_cast<unsigned char>(cl[p]))) ++p;
+                size_t st = p;
+                while (p < cl.size() && !std::isspace(static_cast<unsigned char>(cl[p]))) ++p;
+                if (p > st && cl.compare(st, p - st, req_cls) == 0) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+    }
+    return true;
 }
 
 void emit_svg_elliptical_arc(
@@ -508,7 +770,7 @@ public:
                 cur = start;
                 flush_contour();
                 prev_cmd = up;
-                cmd = 0; // Prevent infinite loop if stray numbers follow Z/z
+                cmd = 0;
                 continue;
             }
 
@@ -630,6 +892,7 @@ private:
 };
 
 struct SvgStyleState {
+    ColorRGBA          current_color  = ColorRGBA::from_srgb_u8(0, 0, 0, 255);
     PaintDef           fill{};
     FillRule           fill_rule      = FillRule::NonZero;
     float              fill_opacity   = 1.0f;
@@ -643,6 +906,13 @@ struct SvgStyleState {
     float              dash_offset    = 0.0f;
     float              opacity        = 1.0f;
     bool               visible        = true;
+
+    // Text inheritance attributes
+    std::string        font_family    = "Segoe UI";
+    float              font_size      = 32.0f;
+    float              font_weight    = 400.0f;
+    bool               font_italic    = false;
+    int                text_anchor    = 0; // 0=start, 1=middle, 2=end
 };
 
 struct SvgGradEntry {
@@ -650,28 +920,53 @@ struct SvgGradEntry {
     std::string href;
 };
 
-std::unordered_map<std::string, std::string> merge_style_attrs(const XmlNode& node) {
+struct SvgDocContext {
+    std::vector<CssRule>                            css_rules;
+    std::unordered_map<std::string, SvgGradEntry>   grads;
+    std::unordered_map<std::string, const XmlNode*> id_map;
+    std::unordered_map<std::string, const XmlNode*> clip_map;
+    std::unordered_map<std::string, const XmlNode*> mask_map;
+    float                                           vw = 512.0f;
+    float                                           vh = 512.0f;
+};
+
+std::unordered_map<std::string, std::string> resolve_node_attrs(
+    const XmlNode&              node,
+    const std::vector<CssRule>& css_rules)
+{
+    // Specificity order per SVG/CSS spec: presentation attributes < CSS rules (by specificity, order) < inline style=""
     std::unordered_map<std::string, std::string> merged = node.attrs;
-    auto it = node.attrs.find("style");
-    if (it != node.attrs.end()) {
-        const std::string& st = it->second;
-        size_t p = 0;
-        while (p < st.size()) {
-            size_t semi = st.find(';', p);
-            if (semi == std::string::npos) semi = st.size();
-            size_t colon = st.find(':', p);
-            if (colon != std::string::npos && colon < semi) {
-                std::string k = to_lower_ascii(trim_ascii(st.substr(p, colon - p)));
-                std::string v = trim_ascii(st.substr(colon + 1, semi - colon - 1));
-                if (!k.empty()) merged[k] = std::move(v);
-            }
-            p = semi + 1;
+
+    if (!css_rules.empty()) {
+        std::vector<const CssRule*> matched;
+        for (const auto& r : css_rules) {
+            if (node_matches_rule(node, r)) matched.push_back(&r);
         }
+        std::sort(matched.begin(), matched.end(), [](const CssRule* a, const CssRule* b) {
+            if (a->specificity != b->specificity) return a->specificity < b->specificity;
+            return a->order < b->order;
+        });
+        for (const CssRule* r : matched) {
+            for (const auto& kv : r->props) {
+                merged[kv.first] = kv.second;
+            }
+        }
+    }
+
+    auto it = node.attrs.find("style");
+    if (it != node.attrs.end() && !it->second.empty()) {
+        parse_css_declarations(it->second, merged);
     }
     return merged;
 }
 
-void collect_gradients(const XmlNode& node, std::unordered_map<std::string, SvgGradEntry>& grads, float vw, float vh) {
+void collect_gradients(
+    const XmlNode&                                node,
+    const std::vector<CssRule>&                   css_rules,
+    std::unordered_map<std::string, SvgGradEntry>& grads,
+    float                                         vw,
+    float                                         vh)
+{
     if (node.tag == "lineargradient" || node.tag == "radialgradient") {
         auto id_it = node.attrs.find("id");
         if (id_it != node.attrs.end() && !id_it->second.empty()) {
@@ -695,6 +990,20 @@ void collect_gradients(const XmlNode& node, std::unordered_map<std::string, SvgG
                 auto acy = node.attrs.find("cy"); if (acy != node.attrs.end()) parse_float_str(acy->second, entry.def.y0, ref_y);
                 auto ar  = node.attrs.find("r");  if (ar  != node.attrs.end()) parse_float_str(ar->second,  entry.def.radius, (std::max)(ref_x, ref_y));
                 entry.def.x1 = entry.def.x0; entry.def.y1 = entry.def.y0;
+                auto afx = node.attrs.find("fx"); if (afx != node.attrs.end()) parse_float_str(afx->second, entry.def.x1, ref_x);
+                auto afy = node.attrs.find("fy"); if (afy != node.attrs.end()) parse_float_str(afy->second, entry.def.y1, ref_y);
+            }
+
+            auto gt = node.attrs.find("gradienttransform");
+            if (gt != node.attrs.end() && !gt->second.empty()) {
+                Mat2D gm = parse_svg_transform(gt->second);
+                Vec2 p0 = gm.apply({ entry.def.x0, entry.def.y0 });
+                Vec2 p1 = gm.apply({ entry.def.x1, entry.def.y1 });
+                entry.def.x0 = p0.x; entry.def.y0 = p0.y;
+                entry.def.x1 = p1.x; entry.def.y1 = p1.y;
+                if (entry.def.kind == PaintKind::RadialGradient) {
+                    entry.def.radius *= gm.avg_scale();
+                }
             }
 
             auto sm = node.attrs.find("spreadmethod");
@@ -711,7 +1020,7 @@ void collect_gradients(const XmlNode& node, std::unordered_map<std::string, SvgG
 
             for (const auto& ch : node.children) {
                 if (ch.tag != "stop") continue;
-                auto ma = merge_style_attrs(ch);
+                auto ma = resolve_node_attrs(ch, css_rules);
                 GradientStop gs;
                 auto off_it = ma.find("offset");
                 if (off_it != ma.end()) {
@@ -731,7 +1040,7 @@ void collect_gradients(const XmlNode& node, std::unordered_map<std::string, SvgG
         }
     }
     for (const auto& ch : node.children) {
-        collect_gradients(ch, grads, vw, vh);
+        collect_gradients(ch, css_rules, grads, vw, vh);
     }
 }
 
@@ -748,7 +1057,12 @@ void resolve_gradient_hrefs(std::unordered_map<std::string, SvgGradEntry>& grads
     }
 }
 
-bool parse_paint_attr(const std::string& val, const std::unordered_map<std::string, SvgGradEntry>& grads, PaintDef& out) {
+bool parse_paint_attr(
+    const std::string&                             val,
+    const std::unordered_map<std::string, SvgGradEntry>& grads,
+    const ColorRGBA&                               current_color,
+    PaintDef&                                      out)
+{
     std::string s = trim_ascii(val);
     std::string lo = to_lower_ascii(s);
     if (lo == "none") {
@@ -757,11 +1071,8 @@ bool parse_paint_attr(const std::string& val, const std::unordered_map<std::stri
         return true;
     }
     if (lo.rfind("url(", 0) == 0) {
-        size_t hash = s.find('#');
-        size_t rp   = s.rfind(')');
-        if (hash != std::string::npos && rp != std::string::npos && rp > hash + 1) {
-            std::string id = trim_ascii(s.substr(hash + 1, rp - hash - 1));
-            while (!id.empty() && (id.back() == '\'' || id.back() == '"')) id.pop_back();
+        std::string id = extract_url_id(s);
+        if (!id.empty()) {
             auto it = grads.find(id);
             if (it != grads.end()) {
                 out = it->second.def;
@@ -771,7 +1082,7 @@ bool parse_paint_attr(const std::string& val, const std::unordered_map<std::stri
         return false;
     }
     ColorRGBA col{};
-    if (parse_css_color(s, col)) {
+    if (parse_css_color(s, col, &current_color)) {
         out = PaintDef{};
         out.kind  = PaintKind::Solid;
         out.solid = col;
@@ -781,18 +1092,24 @@ bool parse_paint_attr(const std::string& val, const std::unordered_map<std::stri
 }
 
 SvgStyleState apply_node_style(
-    const XmlNode&                                    node,
-    const SvgStyleState&                              parent,
-    const std::unordered_map<std::string, SvgGradEntry>& grads,
-    float                                             vw)
+    const std::unordered_map<std::string, std::string>& attrs,
+    const SvgStyleState&                                parent,
+    const SvgDocContext&                                ctx)
 {
     SvgStyleState st = parent;
-    auto attrs = merge_style_attrs(node);
 
     auto disp = attrs.find("display");
     if (disp != attrs.end() && to_lower_ascii(disp->second) == "none") st.visible = false;
     auto vis = attrs.find("visibility");
     if (vis != attrs.end() && to_lower_ascii(vis->second) == "hidden") st.visible = false;
+
+    auto col_it = attrs.find("color");
+    if (col_it != attrs.end()) {
+        ColorRGBA c{};
+        if (parse_css_color(col_it->second, c, &parent.current_color)) {
+            st.current_color = c;
+        }
+    }
 
     auto op = attrs.find("opacity");
     if (op != attrs.end()) {
@@ -800,7 +1117,7 @@ SvgStyleState apply_node_style(
         if (parse_float_str(op->second, v, 1.0f)) st.opacity *= clamp_f(v, 0.0f, 1.0f);
     }
     auto fill = attrs.find("fill");
-    if (fill != attrs.end()) parse_paint_attr(fill->second, grads, st.fill);
+    if (fill != attrs.end()) parse_paint_attr(fill->second, ctx.grads, st.current_color, st.fill);
 
     auto fo = attrs.find("fill-opacity");
     if (fo != attrs.end()) {
@@ -813,7 +1130,7 @@ SvgStyleState apply_node_style(
     }
 
     auto stroke = attrs.find("stroke");
-    if (stroke != attrs.end()) parse_paint_attr(stroke->second, grads, st.stroke);
+    if (stroke != attrs.end()) parse_paint_attr(stroke->second, ctx.grads, st.current_color, st.stroke);
 
     auto so = attrs.find("stroke-opacity");
     if (so != attrs.end()) {
@@ -823,7 +1140,7 @@ SvgStyleState apply_node_style(
     auto sw = attrs.find("stroke-width");
     if (sw != attrs.end()) {
         float v = 1.0f;
-        if (parse_float_str(sw->second, v, vw)) st.stroke_width = (std::max)(v, 0.0f);
+        if (parse_float_str(sw->second, v, ctx.vw)) st.stroke_width = (std::max)(v, 0.0f);
     }
     auto lc = attrs.find("stroke-linecap");
     if (lc != attrs.end()) {
@@ -852,12 +1169,53 @@ SvgStyleState apply_node_style(
     auto dof = attrs.find("stroke-dashoffset");
     if (dof != attrs.end()) {
         float v = 0.0f;
-        if (parse_float_str(dof->second, v, vw)) st.dash_offset = v;
+        if (parse_float_str(dof->second, v, ctx.vw)) st.dash_offset = v;
     }
+
+    // Typography attributes
+    auto ff = attrs.find("font-family");
+    if (ff != attrs.end() && !ff->second.empty()) {
+        std::string fam = ff->second;
+        size_t comma = fam.find(',');
+        if (comma != std::string::npos) fam = fam.substr(0, comma);
+        fam = trim_ascii(fam);
+        while (!fam.empty() && (fam.front() == '\'' || fam.front() == '"')) fam.erase(fam.begin());
+        while (!fam.empty() && (fam.back() == '\'' || fam.back() == '"')) fam.pop_back();
+        if (!fam.empty()) st.font_family = std::move(fam);
+    }
+    auto fs = attrs.find("font-size");
+    if (fs != attrs.end()) {
+        float v = st.font_size;
+        if (parse_float_str(fs->second, v, st.font_size) && v > 0.5f) st.font_size = v;
+    }
+    auto fw = attrs.find("font-weight");
+    if (fw != attrs.end()) {
+        std::string v = to_lower_ascii(trim_ascii(fw->second));
+        if (v == "bold" || v == "bolder") st.font_weight = 700.0f;
+        else if (v == "normal") st.font_weight = 400.0f;
+        else if (v == "lighter") st.font_weight = 300.0f;
+        else {
+            float num = 400.0f;
+            if (parse_float_str(v, num, 1.0f)) st.font_weight = clamp_f(num, 100.0f, 950.0f);
+        }
+    }
+    auto fst = attrs.find("font-style");
+    if (fst != attrs.end()) {
+        std::string v = to_lower_ascii(trim_ascii(fst->second));
+        st.font_italic = (v == "italic" || v == "oblique");
+    }
+    auto ta = attrs.find("text-anchor");
+    if (ta != attrs.end()) {
+        std::string v = to_lower_ascii(trim_ascii(ta->second));
+        if (v == "middle") st.text_anchor = 1;
+        else if (v == "end") st.text_anchor = 2;
+        else st.text_anchor = 0;
+    }
+
     return st;
 }
 
-void emit_ellipse_contour(VectorShape& sh, float cx, float cy, float rx, float ry) {
+void emit_ellipse_contour(std::vector<PathSubContour>& contours, float cx, float cy, float rx, float ry) {
     if (rx <= 1e-5f || ry <= 1e-5f) return;
     constexpr float kKappa = 0.5522847498307936f;
     float kx = rx * kKappa;
@@ -868,73 +1226,43 @@ void emit_ellipse_contour(VectorShape& sh, float cx, float cy, float rx, float r
     c.segs.push_back({ SegKind::Cubic, {cx, cy + ry}, {cx - kx, cy + ry}, {cx - rx, cy + ky}, {cx - rx, cy} });
     c.segs.push_back({ SegKind::Cubic, {cx - rx, cy}, {cx - rx, cy - ky}, {cx - kx, cy - ry}, {cx, cy - ry} });
     c.segs.push_back({ SegKind::Cubic, {cx, cy - ry}, {cx + kx, cy - ry}, {cx + rx, cy - ky}, {cx + rx, cy} });
-    sh.contours.push_back(std::move(c));
+    contours.push_back(std::move(c));
 }
 
-void walk_svg_node(
-    const XmlNode&                                    node,
-    const Mat2D&                                      parent_xform,
-    const SvgStyleState&                              parent_style,
-    const std::unordered_map<std::string, SvgGradEntry>& grads,
-    VectorScene&                                      scene,
-    int                                               depth)
+bool build_primitive_contours(
+    const XmlNode&                                      node,
+    const std::unordered_map<std::string, std::string>& attrs,
+    const SvgStyleState&                                st,
+    float                                               vw,
+    float                                               vh,
+    std::vector<PathSubContour>&                        out_contours,
+    bool&                                               out_is_line)
 {
-    if (depth > 64) return;
-    if (node.tag == "defs" || node.tag == "style" || node.tag == "title" ||
-        node.tag == "desc" || node.tag == "metadata" || node.tag == "clippath" ||
-        node.tag == "mask" || node.tag == "lineargradient" || node.tag == "radialgradient") {
-        return;
-    }
-
-    SvgStyleState st = apply_node_style(node, parent_style, grads, scene.view_w);
-    if (!st.visible || st.opacity <= 1e-4f) return;
-
-    Mat2D xform = parent_xform;
-    auto tr_it = node.attrs.find("transform");
-    if (tr_it != node.attrs.end() && !tr_it->second.empty()) {
-        xform = xform * parse_svg_transform(tr_it->second);
-    }
-
+    out_is_line = false;
     auto attr_f = [&](const char* k, float def, float ref) -> float {
-        auto it = node.attrs.find(k);
-        if (it == node.attrs.end()) return def;
+        auto it = attrs.find(k);
+        if (it == attrs.end()) return def;
         float v = def;
         parse_float_str(it->second, v, ref);
         return v;
     };
 
-    VectorShape sh;
-    sh.transform      = xform;
-    sh.fill           = st.fill;
-    sh.fill_rule      = st.fill_rule;
-    sh.fill_opacity   = st.fill_opacity;
-    sh.stroke         = st.stroke;
-    sh.stroke_width   = st.stroke_width;
-    sh.stroke_opacity = st.stroke_opacity;
-    sh.line_cap       = st.line_cap;
-    sh.line_join      = st.line_join;
-    sh.miter_limit    = st.miter_limit;
-    sh.dash_array     = st.dash_array;
-    sh.dash_offset    = st.dash_offset;
-    sh.opacity        = st.opacity;
-
-    bool is_geom = false;
     if (node.tag == "path") {
-        is_geom = true;
-        auto dit = node.attrs.find("d");
-        if (dit != node.attrs.end()) {
+        auto dit = attrs.find("d");
+        if (dit != attrs.end()) {
             SvgPathParser pp(dit->second);
-            pp.parse(sh.contours);
+            pp.parse(out_contours);
         }
-    } else if (node.tag == "rect") {
-        is_geom = true;
-        float x = attr_f("x", 0.0f, scene.view_w);
-        float y = attr_f("y", 0.0f, scene.view_h);
-        float w = attr_f("width", 0.0f, scene.view_w);
-        float h = attr_f("height", 0.0f, scene.view_h);
+        return true;
+    }
+    if (node.tag == "rect") {
+        float x = attr_f("x", 0.0f, vw);
+        float y = attr_f("y", 0.0f, vh);
+        float w = attr_f("width", 0.0f, vw);
+        float h = attr_f("height", 0.0f, vh);
         if (w > 1e-4f && h > 1e-4f) {
-            float rx = attr_f("rx", -1.0f, scene.view_w);
-            float ry = attr_f("ry", -1.0f, scene.view_h);
+            float rx = attr_f("rx", -1.0f, vw);
+            float ry = attr_f("ry", -1.0f, vh);
             if (rx < 0.0f && ry >= 0.0f) rx = ry;
             if (ry < 0.0f && rx >= 0.0f) ry = rx;
             rx = clamp_f(rx < 0.0f ? 0.0f : rx, 0.0f, w * 0.5f);
@@ -960,36 +1288,40 @@ void walk_svg_node(
                 c.segs.push_back({ SegKind::Line,  {x, y1 - ry}, {x, y + ry}, {}, {} });
                 c.segs.push_back({ SegKind::Cubic, {x, y + ry}, {x, y + ry - ky}, {x + rx - kx, y}, {x + rx, y} });
             }
-            sh.contours.push_back(std::move(c));
+            out_contours.push_back(std::move(c));
         }
-    } else if (node.tag == "circle") {
-        is_geom = true;
-        float cx = attr_f("cx", 0.0f, scene.view_w);
-        float cy = attr_f("cy", 0.0f, scene.view_h);
-        float r  = attr_f("r",  0.0f, (std::min)(scene.view_w, scene.view_h));
-        emit_ellipse_contour(sh, cx, cy, r, r);
-    } else if (node.tag == "ellipse") {
-        is_geom = true;
-        float cx = attr_f("cx", 0.0f, scene.view_w);
-        float cy = attr_f("cy", 0.0f, scene.view_h);
-        float rx = attr_f("rx", 0.0f, scene.view_w);
-        float ry = attr_f("ry", 0.0f, scene.view_h);
-        emit_ellipse_contour(sh, cx, cy, rx, ry);
-    } else if (node.tag == "line") {
-        is_geom = true;
-        float x1 = attr_f("x1", 0.0f, scene.view_w);
-        float y1 = attr_f("y1", 0.0f, scene.view_h);
-        float x2 = attr_f("x2", 0.0f, scene.view_w);
-        float y2 = attr_f("y2", 0.0f, scene.view_h);
+        return true;
+    }
+    if (node.tag == "circle") {
+        float cx = attr_f("cx", 0.0f, vw);
+        float cy = attr_f("cy", 0.0f, vh);
+        float r  = attr_f("r",  0.0f, (std::min)(vw, vh));
+        emit_ellipse_contour(out_contours, cx, cy, r, r);
+        return true;
+    }
+    if (node.tag == "ellipse") {
+        float cx = attr_f("cx", 0.0f, vw);
+        float cy = attr_f("cy", 0.0f, vh);
+        float rx = attr_f("rx", 0.0f, vw);
+        float ry = attr_f("ry", 0.0f, vh);
+        emit_ellipse_contour(out_contours, cx, cy, rx, ry);
+        return true;
+    }
+    if (node.tag == "line") {
+        out_is_line = true;
+        float x1 = attr_f("x1", 0.0f, vw);
+        float y1 = attr_f("y1", 0.0f, vh);
+        float x2 = attr_f("x2", 0.0f, vw);
+        float y2 = attr_f("y2", 0.0f, vh);
         PathSubContour c;
         c.closed = false;
         c.segs.push_back({ SegKind::Line, {x1, y1}, {x2, y2}, {}, {} });
-        sh.contours.push_back(std::move(c));
-        sh.fill.kind = PaintKind::None;
-    } else if (node.tag == "polygon" || node.tag == "polyline") {
-        is_geom = true;
-        auto pit = node.attrs.find("points");
-        if (pit != node.attrs.end()) {
+        out_contours.push_back(std::move(c));
+        return true;
+    }
+    if (node.tag == "polygon" || node.tag == "polyline") {
+        auto pit = attrs.find("points");
+        if (pit != attrs.end()) {
             auto nums = parse_number_list(pit->second);
             if (nums.size() >= 4) {
                 PathSubContour c;
@@ -1003,21 +1335,358 @@ void walk_svg_node(
                     c.segs.push_back({ SegKind::Line, {nums[(cnt - 1) * 2], nums[(cnt - 1) * 2 + 1]},
                                        {nums[0], nums[1]}, {}, {} });
                 }
-                sh.contours.push_back(std::move(c));
+                out_contours.push_back(std::move(c));
+            }
+        }
+        return true;
+    }
+    if (node.tag == "text") {
+        float base_x = attr_f("x", 0.0f, vw) + attr_f("dx", 0.0f, vw);
+        float base_y = attr_f("y", 0.0f, vh) + attr_f("dy", 0.0f, vh);
+        float pen_x  = base_x;
+        float pen_y  = base_y;
+
+        auto emit_text_span = [&](const std::string& utf8, const SvgStyleState& sp_st, float sx, float sy) -> float {
+            std::string trimmed = utf8;
+            // Collapse SVG whitespace runs
+            std::string clean;
+            clean.reserve(trimmed.size());
+            bool prev_ws = false;
+            for (char ch : trimmed) {
+                if (ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ') {
+                    if (!prev_ws) clean.push_back(' ');
+                    prev_ws = true;
+                } else {
+                    clean.push_back(ch);
+                    prev_ws = false;
+                }
+            }
+            clean = trim_ascii(clean);
+            if (clean.empty()) return 0.0f;
+
+            std::vector<PathSubContour> tc;
+            float adv = 0.0f;
+            if (extract_svg_text_contours(
+                    utf8_to_wide(clean),
+                    utf8_to_wide(sp_st.font_family),
+                    sp_st.font_size,
+                    sp_st.font_weight,
+                    sp_st.font_italic,
+                    sp_st.text_anchor,
+                    tc,
+                    &adv)) {
+                for (auto& c : tc) {
+                    for (auto& s : c.segs) {
+                        s.p0.x += sx; s.p0.y += sy;
+                        s.p1.x += sx; s.p1.y += sy;
+                        if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) { s.p2.x += sx; s.p2.y += sy; }
+                        if (s.kind == SegKind::Cubic) { s.p3.x += sx; s.p3.y += sy; }
+                    }
+                    out_contours.push_back(std::move(c));
+                }
+            }
+            return adv;
+        };
+
+        if (!node.text.empty()) {
+            pen_x += emit_text_span(node.text, st, pen_x, pen_y);
+        }
+        for (const auto& ch : node.children) {
+            if (ch.tag != "tspan") continue;
+            float tx = pen_x, ty = pen_y;
+            auto xit = ch.attrs.find("x"); if (xit != ch.attrs.end()) parse_float_str(xit->second, tx, vw);
+            auto yit = ch.attrs.find("y"); if (yit != ch.attrs.end()) parse_float_str(yit->second, ty, vh);
+            auto dxit = ch.attrs.find("dx"); if (dxit != ch.attrs.end()) { float dv = 0; if (parse_float_str(dxit->second, dv, vw)) tx += dv; }
+            auto dyit = ch.attrs.find("dy"); if (dyit != ch.attrs.end()) { float dv = 0; if (parse_float_str(dyit->second, dv, vh)) ty += dv; }
+            float adv = emit_text_span(ch.text, st, tx, ty);
+            pen_x = tx + adv;
+            pen_y = ty;
+        }
+        return true;
+    }
+    return false;
+}
+
+void transform_contours_inplace(std::vector<PathSubContour>& contours, const Mat2D& m) {
+    for (auto& c : contours) {
+        for (auto& s : c.segs) {
+            s.p0 = m.apply(s.p0);
+            s.p1 = m.apply(s.p1);
+            if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) s.p2 = m.apply(s.p2);
+            if (s.kind == SegKind::Cubic) s.p3 = m.apply(s.p3);
+        }
+    }
+}
+
+void collect_clippath_contours(
+    const XmlNode&                   node,
+    const Mat2D&                     cur_xform,
+    const SvgDocContext&             ctx,
+    std::vector<PathSubContour>&     out_contours,
+    FillRule&                        out_rule,
+    std::unordered_set<std::string>& visited_use,
+    int                              depth)
+{
+    if (depth > 24) return;
+    auto attrs = resolve_node_attrs(node, ctx.css_rules);
+    Mat2D xform = cur_xform;
+    auto tr_it = attrs.find("transform");
+    if (tr_it != attrs.end() && !tr_it->second.empty()) {
+        xform = xform * parse_svg_transform(tr_it->second);
+    }
+    auto cr = attrs.find("clip-rule");
+    if (cr != attrs.end() && to_lower_ascii(cr->second) == "evenodd") {
+        out_rule = FillRule::EvenOdd;
+    }
+
+    if (node.tag == "use") {
+        auto h_it = attrs.find("href");
+        if (h_it != attrs.end() && !h_it->second.empty()) {
+            std::string ref_id = (h_it->second[0] == '#') ? h_it->second.substr(1) : h_it->second;
+            if (!ref_id.empty() && visited_use.find(ref_id) == visited_use.end()) {
+                auto target = ctx.id_map.find(ref_id);
+                if (target != ctx.id_map.end() && target->second) {
+                    float ux = 0.0f, uy = 0.0f;
+                    auto xit = attrs.find("x"); if (xit != attrs.end()) parse_float_str(xit->second, ux, ctx.vw);
+                    auto yit = attrs.find("y"); if (yit != attrs.end()) parse_float_str(yit->second, uy, ctx.vh);
+                    visited_use.insert(ref_id);
+                    collect_clippath_contours(*target->second, xform * Mat2D::translate(ux, uy), ctx, out_contours, out_rule, visited_use, depth + 1);
+                    visited_use.erase(ref_id);
+                }
+            }
+        }
+        return;
+    }
+
+    SvgStyleState dummy_st;
+    dummy_st = apply_node_style(attrs, dummy_st, ctx);
+    std::vector<PathSubContour> local_c;
+    bool is_line = false;
+    if (build_primitive_contours(node, attrs, dummy_st, ctx.vw, ctx.vh, local_c, is_line)) {
+        if (!local_c.empty()) {
+            transform_contours_inplace(local_c, xform);
+            for (auto& c : local_c) out_contours.push_back(std::move(c));
+        }
+        return;
+    }
+    for (const auto& ch : node.children) {
+        collect_clippath_contours(ch, xform, ctx, out_contours, out_rule, visited_use, depth + 1);
+    }
+}
+
+void compute_shapes_bbox(const std::vector<VectorShape>& shapes, size_t start_idx, float& x0, float& y0, float& x1, float& y1) {
+    x0 = 1e30f; y0 = 1e30f; x1 = -1e30f; y1 = -1e30f;
+    for (size_t i = start_idx; i < shapes.size(); ++i) {
+        const auto& sh = shapes[i];
+        if (sh.node_kind != ShapeNodeKind::Path) continue;
+        for (const auto& c : sh.contours) {
+            for (const auto& s : c.segs) {
+                auto acc = [&](Vec2 p) {
+                    Vec2 q = sh.transform.apply(p);
+                    x0 = (std::min)(x0, q.x); y0 = (std::min)(y0, q.y);
+                    x1 = (std::max)(x1, q.x); y1 = (std::max)(y1, q.y);
+                };
+                acc(s.p0); acc(s.p1);
+                if (s.kind == SegKind::Quad || s.kind == SegKind::Cubic) acc(s.p2);
+                if (s.kind == SegKind::Cubic) acc(s.p3);
+            }
+        }
+    }
+}
+
+void walk_svg_node(
+    const XmlNode&                     node,
+    const Mat2D&                       parent_xform,
+    const SvgStyleState&               parent_style,
+    const std::vector<ClipContourRef>& parent_clips,
+    const SvgDocContext&               ctx,
+    VectorScene&                       scene,
+    std::unordered_set<std::string>&   visited_use,
+    bool                               allow_def_node,
+    bool                               ignore_own_mask,
+    int                                depth)
+{
+    if (depth > 64) return;
+    if (node.tag == "defs" || node.tag == "style" || node.tag == "title" ||
+        node.tag == "desc" || node.tag == "metadata" || node.tag == "clippath" ||
+        node.tag == "mask" || node.tag == "lineargradient" || node.tag == "radialgradient") {
+        return;
+    }
+    if (node.tag == "symbol" && !allow_def_node) {
+        return;
+    }
+
+    auto attrs = resolve_node_attrs(node, ctx.css_rules);
+    SvgStyleState st = apply_node_style(attrs, parent_style, ctx);
+    if (!st.visible || st.opacity <= 1e-4f) return;
+
+    Mat2D xform = parent_xform;
+    auto tr_it = attrs.find("transform");
+    if (tr_it != attrs.end() && !tr_it->second.empty()) {
+        xform = xform * parse_svg_transform(tr_it->second);
+    }
+
+    // Handle <mask> reference (wraps this node/group in MaskedGroupBegin -> content -> MaskedGroupMatte -> mask -> MaskedGroupEnd)
+    if (!ignore_own_mask) {
+        auto mask_it = attrs.find("mask");
+        if (mask_it != attrs.end() && !mask_it->second.empty()) {
+            std::string mid = extract_url_id(mask_it->second);
+            auto found_mask = ctx.mask_map.find(mid);
+            if (!mid.empty() && found_mask != ctx.mask_map.end() && found_mask->second &&
+                visited_use.find("mask:" + mid) == visited_use.end()) {
+                const XmlNode* mnode = found_mask->second;
+                auto mattrs = resolve_node_attrs(*mnode, ctx.css_rules);
+                MaskMode mmode = MaskMode::Luma;
+                auto mt = mattrs.find("mask-type");
+                if (mt != mattrs.end() && to_lower_ascii(mt->second) == "alpha") {
+                    mmode = MaskMode::Alpha;
+                }
+                bool content_bbox = false;
+                auto mcu = mattrs.find("maskcontentunits");
+                if (mcu != mattrs.end() && to_lower_ascii(mcu->second) == "objectboundingbox") {
+                    content_bbox = true;
+                }
+
+                VectorShape m_begin{};
+                m_begin.node_kind = ShapeNodeKind::MaskedGroupBegin;
+                m_begin.mask_mode = mmode;
+                scene.shapes.push_back(std::move(m_begin));
+
+                const size_t content_start = scene.shapes.size();
+                visited_use.insert("mask:" + mid);
+                walk_svg_node(node, parent_xform, parent_style, parent_clips, ctx, scene, visited_use, allow_def_node, true, depth + 1);
+
+                VectorShape m_matte{};
+                m_matte.node_kind = ShapeNodeKind::MaskedGroupMatte;
+                m_matte.mask_mode = mmode;
+                scene.shapes.push_back(std::move(m_matte));
+
+                Mat2D mask_xform = xform;
+                if (content_bbox) {
+                    float bx0, by0, bx1, by1;
+                    compute_shapes_bbox(scene.shapes, content_start, bx0, by0, bx1, by1);
+                    if (bx1 > bx0 && by1 > by0) {
+                        mask_xform = Mat2D::translate(bx0, by0) * Mat2D::scale(bx1 - bx0, by1 - by0);
+                    }
+                }
+                SvgStyleState mask_root_st{};
+                mask_root_st.fill.kind  = PaintKind::Solid;
+                mask_root_st.fill.solid = ColorRGBA::from_srgb_u8(255, 255, 255, 255);
+                mask_root_st.stroke.kind = PaintKind::None;
+                mask_root_st = apply_node_style(mattrs, mask_root_st, ctx);
+                std::vector<ClipContourRef> no_clips;
+                for (const auto& mch : mnode->children) {
+                    walk_svg_node(mch, mask_xform, mask_root_st, no_clips, ctx, scene, visited_use, false, false, depth + 1);
+                }
+                visited_use.erase("mask:" + mid);
+
+                VectorShape m_end{};
+                m_end.node_kind = ShapeNodeKind::MaskedGroupEnd;
+                m_end.mask_mode = mmode;
+                scene.shapes.push_back(std::move(m_end));
+                return;
             }
         }
     }
 
-    if (is_geom && !sh.contours.empty()) {
-        scene.shapes.push_back(std::move(sh));
+    // Handle clip-path="url(#id)" (hardware 4xMSAA stencil clipping, composable with parent clips!)
+    std::vector<ClipContourRef> active_clips = parent_clips;
+    auto cp_it = attrs.find("clip-path");
+    if (cp_it != attrs.end() && !cp_it->second.empty()) {
+        std::string cid = extract_url_id(cp_it->second);
+        auto found_cp = ctx.clip_map.find(cid);
+        if (!cid.empty() && found_cp != ctx.clip_map.end() && found_cp->second) {
+            const XmlNode* cpnode = found_cp->second;
+            auto cpattrs = resolve_node_attrs(*cpnode, ctx.css_rules);
+            bool is_bbox = false;
+            auto cpu = cpattrs.find("clippathunits");
+            if (cpu != cpattrs.end() && to_lower_ascii(cpu->second) == "objectboundingbox") {
+                is_bbox = true;
+            }
+            ClipContourRef cref{};
+            cref.object_bbox_units = is_bbox;
+            cref.transform         = is_bbox ? Mat2D::identity() : xform;
+            cref.op                = active_clips.empty() ? ClipCombineOp::Add : ClipCombineOp::Intersect;
+            cref.fill_rule         = FillRule::NonZero;
+            for (const auto& cpch : cpnode->children) {
+                collect_clippath_contours(cpch, Mat2D::identity(), ctx, cref.contours, cref.fill_rule, visited_use, 0);
+            }
+            if (!cref.contours.empty()) {
+                active_clips.push_back(std::move(cref));
+            }
+        }
+    }
+
+    // Handle <use href="#id"> / <use xlink:href="#id">
+    if (node.tag == "use") {
+        auto h_it = attrs.find("href");
+        if (h_it != attrs.end() && !h_it->second.empty()) {
+            std::string ref_id = (h_it->second[0] == '#') ? h_it->second.substr(1) : h_it->second;
+            if (!ref_id.empty() && visited_use.find(ref_id) == visited_use.end()) {
+                auto target = ctx.id_map.find(ref_id);
+                if (target != ctx.id_map.end() && target->second) {
+                    float ux = 0.0f, uy = 0.0f;
+                    auto xit = attrs.find("x"); if (xit != attrs.end()) parse_float_str(xit->second, ux, ctx.vw);
+                    auto yit = attrs.find("y"); if (yit != attrs.end()) parse_float_str(yit->second, uy, ctx.vh);
+                    Mat2D use_xform = xform * Mat2D::translate(ux, uy);
+
+                    // Support <symbol viewBox="..."> scaling when <use width="..." height="..."> is given
+                    if (target->second->tag == "symbol") {
+                        auto svb = target->second->attrs.find("viewbox");
+                        auto uw  = attrs.find("width");
+                        auto uh  = attrs.find("height");
+                        if (svb != target->second->attrs.end() && uw != attrs.end() && uh != attrs.end()) {
+                            auto nums = parse_number_list(svb->second);
+                            float tw = 0.0f, th = 0.0f;
+                            if (nums.size() >= 4 && nums[2] > 1e-4f && nums[3] > 1e-4f &&
+                                parse_float_str(uw->second, tw, ctx.vw) && parse_float_str(uh->second, th, ctx.vh) &&
+                                tw > 0.0f && th > 0.0f) {
+                                use_xform = use_xform * Mat2D::scale(tw / nums[2], th / nums[3]) * Mat2D::translate(-nums[0], -nums[1]);
+                            }
+                        }
+                    }
+
+                    visited_use.insert(ref_id);
+                    walk_svg_node(*target->second, use_xform, st, active_clips, ctx, scene, visited_use, true, false, depth + 1);
+                    visited_use.erase(ref_id);
+                }
+            }
+        }
         return;
     }
 
-    if (node.tag == "g") {
+    VectorShape sh;
+    sh.transform      = xform;
+    sh.fill           = st.fill;
+    sh.fill_rule      = st.fill_rule;
+    sh.fill_opacity   = st.fill_opacity;
+    sh.stroke         = st.stroke;
+    sh.stroke_width   = st.stroke_width;
+    sh.stroke_opacity = st.stroke_opacity;
+    sh.line_cap       = st.line_cap;
+    sh.line_join      = st.line_join;
+    sh.miter_limit    = st.miter_limit;
+    sh.dash_array     = st.dash_array;
+    sh.dash_offset    = st.dash_offset;
+    sh.opacity        = st.opacity;
+    sh.clips          = active_clips;
+
+    bool is_line = false;
+    bool is_geom = build_primitive_contours(node, attrs, st, ctx.vw, ctx.vh, sh.contours, is_line);
+    if (is_line) sh.fill.kind = PaintKind::None;
+
+    if (is_geom) {
+        if (!sh.contours.empty()) {
+            scene.shapes.push_back(std::move(sh));
+        }
+        return;
+    }
+
+    if (node.tag == "g" || node.tag == "symbol") {
         scene.layer_count++;
     }
     for (const auto& ch : node.children) {
-        walk_svg_node(ch, xform, st, grads, scene, depth + 1);
+        walk_svg_node(ch, xform, st, active_clips, ctx, scene, visited_use, false, false, depth + 1);
     }
 }
 
@@ -1065,18 +1734,31 @@ bool parse_svg_text(const std::string& xml_utf8, VectorScene& out_scene) {
     out_scene.view_h = vh;
     out_scene.layer_count = 1;
 
-    std::unordered_map<std::string, SvgGradEntry> grads;
-    collect_gradients(*svg, grads, vw, vh);
-    resolve_gradient_hrefs(grads);
+    SvgDocContext ctx{};
+    ctx.vw = vw;
+    ctx.vh = vh;
+    collect_styles_and_ids(*svg, ctx.css_rules, ctx.id_map, ctx.clip_map, ctx.mask_map);
+    collect_gradients(*svg, ctx.css_rules, ctx.grads, vw, vh);
+    resolve_gradient_hrefs(ctx.grads);
 
     SvgStyleState root_style;
-    root_style.fill.kind  = PaintKind::Solid;
-    root_style.fill.solid = ColorRGBA::from_srgb_u8(0, 0, 0, 255);
-    root_style.stroke.kind = PaintKind::None;
+    root_style.fill.kind    = PaintKind::Solid;
+    root_style.fill.solid   = ColorRGBA::from_srgb_u8(0, 0, 0, 255);
+    root_style.stroke.kind  = PaintKind::None;
     root_style.stroke_width = 1.0f;
 
-    walk_svg_node(*svg, Mat2D::identity(), root_style, grads, out_scene, 0);
-    out_scene.valid = !out_scene.shapes.empty();
+    std::vector<ClipContourRef> no_clips;
+    std::unordered_set<std::string> visited_use;
+    walk_svg_node(*svg, Mat2D::identity(), root_style, no_clips, ctx, out_scene, visited_use, false, false, 0);
+
+    bool has_path = false;
+    for (const auto& s : out_scene.shapes) {
+        if (s.node_kind == ShapeNodeKind::Path && !s.contours.empty()) {
+            has_path = true;
+            break;
+        }
+    }
+    out_scene.valid = has_path;
     return out_scene.valid;
 }
 

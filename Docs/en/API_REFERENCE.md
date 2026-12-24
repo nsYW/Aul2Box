@@ -1,12 +1,12 @@
-# Aul2Box v2.0.0 Complete API Reference Manual
+# Aul2Box Complete API Reference Manual
 
 > **English** | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | [한국어](../ko/API_REFERENCE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> Complete developer reference for **Aul2Box v2.0.0 (`_Aul2Box_AviUtl2`)**, covering all four canonical programming interfaces:
-> 1. **`Script\aul2box.lua`** (`local B = require("aul2box")`) — Full 18-section LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, and `B.poly`
-> 2. **`Script\aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **183** C++20/AVX2 native script exports
-> 3. **`Script\@Aul2Box_Shader.anm2`** — All **10 `--hidemenu` sections / 53 embedded HLSL 5.0 shaders** with exact per-float `cbuffer constant0` layouts
-> 4. **All 9 `.aux2` Native Plugins** — All **70** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, and **`NativeSrc\PublicSDK\aul2box_bus.hpp`** C++ shared GPU bus reference
+> Complete developer reference for **Aul2Box (`_Aul2Box_AviUtl2`)**, covering all four canonical programming interfaces:
+> 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 269 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
+> 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **211** C++20/AVX2 native script exports (`183` core + `28` 2D vector/vision/physics/generation)
+> 3. **`Script/@Aul2Box_Shader.anm2`** — All **11 `--hidemenu` sections / 58 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
+> 4. **All 9 `.aux2` Native Plugins** — All **78** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -28,9 +28,16 @@
   - [1.13 LuaJIT 2.1 UTF-8 Safe CJK String Toolkit (`B.utf8`)](#113-luajit-21-utf-8-safe-cjk-string-toolkit-butf8)
   - [1.14 Timeline & Stagger Helpers (`B.time`)](#114-timeline--stagger-helpers-btime)
   - [1.15 2D Robust Polygon Geometry (`B.poly`)](#115-2d-robust-polygon-geometry-bpoly)
-- [Section 2 — `obj.module("aul2box_core")` All 183 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-183-c20avx2-native-exports)
-- [Section 3 — `@Aul2Box_Shader.anm2` All 53 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-53-embedded-hlsl-50-shaders)
-- [Section 4 — All 9 `.aux2` Plugin Bridges (70 Exports) & `aul2box_bus.hpp` C++ Bus](#section-4--all-9-aux2-plugin-bridges-70-exports--aul2box_bushpp-c-bus)
+  - [1.16 First-Class 2D Math (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`, `B.obb2`, `B.rect`)](#116-first-class-2d-math-bvec2-bmat2d-bmat3-baabb2-bobb2-brect)
+  - [1.17 2D Bezier Toolkit & John Hobby Aesthetic Spline (`B.bezier2`, `B.hobby_curve`)](#117-2d-bezier-toolkit--john-hobby-aesthetic-spline-bbezier2-bhobby_curve)
+  - [1.18 Full IQ 2D SDF Library & CSG / Domain Operators (`B.sdf`)](#118-full-iq-2d-sdf-library--csg--domain-operators-bsdf)
+  - [1.19 Spectral Pigment Mixing, Exact Oklch Gamut Clipping & 2D Compositing (`B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`)](#119-spectral-pigment-mixing-exact-oklch-gamut-clipping--2d-compositing-bmixbox-boklch_gamut_clip-bblend2d)
+  - [1.20 2D Automatic Motion-Graphics Layout Engine (`B.layout2d`)](#120-2d-automatic-motion-graphics-layout-engine-blayout2d)
+  - [1.21 2D Visibility Polygon, Truchet, Penrose Tiling & Secondary Motion (`B.geom2d_extra`)](#121-2d-visibility-polygon-truchet-penrose-tiling--secondary-motion-bgeom2d_extra)
+  - [1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch](#122-unified-2d-native-core-wrappers-bphys2d-2d-cvikaigen--sdf_iq2d-gpu-dispatch)
+- [Section 2 — `obj.module("aul2box_core")` All 211 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-211-c20avx2-native-exports)
+- [Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-58-embedded-hlsl-50-shaders)
+- [Section 4 — All 9 `.aux2` Plugin Bridges (78 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-78-exports-aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -472,7 +479,105 @@ Exact-predicate 2D polygon boolean and offsetting toolkit powered by Shewchuk `B
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` All 183 C++20/AVX2 Native Exports
+### 1.16 First-Class 2D Math (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`, `B.obb2`, `B.rect`)
+
+Zero-GC scalar-or-table 2D vector algebra, 2×3 SVG/Canvas affine matrices with an allocation-free transform stack, 3×3 homography matrices, and 2D bounding primitives.
+
+| Namespace / Signature | Return | Description |
+|---|---|---|
+| `B.vec2(x, y)` / `B.vec2.add/sub/mul/div/scale` | `vec2` or `x, y` | Supports operator overloading (`+`, `-`, `*`, `/`, unary `-`, `==`, `tostring`) and zero-GC scalar pair calls |
+| `B.vec2.dot`, `cross`, `len2`, `len`, `norm`, `perp`, `rot`, `angle`, `angle_between` | `number` / `x, y` | Dot/2D perp-dot cross, length, safe unit normalize, 90° CCW perpendicular, rotation, signed angle |
+| `B.vec2.lerp`, `slerp`, `clamp_len`, `reflect`, `project`, `dist2`, `dist`, `min`, `max`, `abs`, `floor` | `x, y` / `number` | Linear & spherical 2D interpolation, length clamping, reflection, projection, componentwise ops |
+| `B.mat2d.identity/translate/rotate/scale/skew/mul/det/invert` | `mat2d` (`{a,b,c,d,tx,ty}`) | Standard 2×3 affine matrix ops (all accept an optional reusable `out` table for 0 GC) |
+| `B.mat2d.transform_pt/transform_vec/transform_poly`, `decompose`, `compose` | `x, y` / `pts` / TRS | Transforms points, direction vectors, or polygons; decomposes/composes `(tx, ty, rot, sx, sy, skew)` |
+| `B.mat2d.stack()` | `Stack` | Pre-allocated hierarchical transform stack with `:depth()`, `:current()`, `:reset()`, `:push()`, `:pop()`, `:concat(m)`, `:translate(tx,ty)`, `:rotate(rad)`, `:scale(sx,sy)`, `:skew(kx,ky)`, `:transform_pt(x,y)`, `:transform_vec(x,y)` |
+| `B.mat3.identity/mul/det/invert/from_mat2d/from_quad/apply_pt` | `mat3[9]` / `x, y` | 3×3 projective homography matrices, 4-point quad solver (`from_quad`), perspective projection (`apply_pt`) |
+| `B.aabb2.from_pts/union/overlaps/intersect/contains_pt/pad/expand/center/size` | `aabb` / `bool` / scalars | Axis-aligned bounding box `{minx, miny, maxx, maxy}` |
+| `B.obb2.new(cx,cy,hx,hy,angle)`, `corners`, `aabb`, `contains_pt`, `sat_overlap(a,b)` | `obb` / `bool` | Oriented 2D bounding box with exact Separating Axis Theorem (SAT) overlap test |
+| `B.rect.from_pts/from_aabb/to_aabb/union/overlaps/intersect/contains_pt/pad/inset/expand/center/size/anchor/fit_aspect` | `rect` (`{x,y,w,h}`) | UI/layout rectangle toolkit including CSS-style `fit_aspect(container, src_w, src_h, mode)` (`"contain"` / `"cover"` / `"fill"`) |
+
+---
+
+### 1.17 2D Bezier Toolkit & John Hobby Aesthetic Spline (`B.bezier2`, `B.hobby_curve`)
+
+| Signature | Return | Description |
+|---|---|---|
+| `B.bezier2.q_to_cubic(x0,y0, x1,y1, x2,y2)` | `8 numbers` | Exact degree elevation from quadratic to cubic Bezier |
+| `B.bezier2.eval/deriv/deriv2/tangent/normal/curvature(t, x0,y0, x1,y1, x2,y2[, x3,y3])` | `x, y` / `number` | Evaluates quadratic (6 coords) or cubic (8 coords) position, 1st/2nd derivatives, unit tangent/normal & signed curvature $\kappa(t)$ |
+| `B.bezier2.split(t, ...)` | `left, right` | Exact de Casteljau subdivision at `t ∈ [0,1]` |
+| `B.bezier2.extrema(...)` / `tight_bbox(...)` | `ts` / `minx,miny,maxx,maxy` | Analytic $x,y$ extrema and exact tight bounding box |
+| `B.bezier2.length(..., t_end)` / `arc_lut(..., n_segs)` | `number` / `lut` | GL5 arc length & constant-speed arc-length lookup table (`lut.t_at_s(s_norm)`, `lut.eval_s(s_norm)`) |
+| `B.bezier2.closest_pt(px, py, ...)` | `t, cx, cy, dist` | Closest point on curve via sampled bracketing + Newton-Raphson refinement |
+| `B.bezier2.intersect(c1, c2[, tol])` | `hits[]` | Curve-curve subdivision intersection solver (`{t1, t2, x, y}`) |
+| `B.bezier2.flatten(..., tol)` / `offset_approx(dist, ..., tol)` | `pts` / `cubics[]` | Adaptive flatness polyline tessellation & Tiller-Hanson parallel offset approximation |
+| `B.hobby_curve(pts[, closed=false, tension=1.0])` | `cubics[]` | John D. Hobby (1986) MetaPost/Illustrator aesthetic $G^2$-smooth cubic Bezier spline solver solving the tridiagonal mock-curvature system |
+
+---
+
+### 1.18 Full IQ 2D SDF Library & CSG / Domain Operators (`B.sdf`)
+
+All **36** functions (**22** exact analytic 2D SDF primitives + **14** CSG, rounding, domain repetition & numerical gradient operators):
+
+| Group | Functions (`B.sdf.*`) |
+|---|---|
+| **Analytic 2D Primitives (22)** | `circle(px,py,r)`, `box(px,py,bx,by)`, `rounded_box(px,py,bx,by,r_tr,r_br,r_tl,r_bl)`, `oriented_box(px,py,ax,ay,bx,by,th)`, `chamfer_box(px,py,bx,by,chamfer)`, `segment(px,py,ax,ay,bx,by)`, `capsule(px,py,ax,ay,bx,by,r)`, `triangle(px,py,x0,y0,x1,y1,x2,y2)`, `polygon(px,py,poly)`, `ngon(px,py,r,n)`, `star(px,py,r,n,m)`, `pie(px,py,half_ang,r)`, `arc(px,py,half_ang,ra,rb)`, `ring(px,py,a,b,c)`, `ellipse(px,py,a,b)`, `parabola(px,py,k)`, `horseshoe(px,py,half_ang,r,w_len,w_th)`, `cross(px,py,bx,by,r)`, `heart(px,py,scale)`, `egg(px,py,ra,rb)`, `moon(px,py,d,ra,rb)`, `bezier(px,py,ax,ay,bx,by,cx,cy)` |
+| **CSG & Smooth Blend Ops (9)** | `op_union(a,b)`, `op_sub(a,b)`, `op_isect(a,b)`, `op_smin(a,b,k)`, `op_smax(a,b,k)`, `op_smin_exp(a,b,k)`, `smin_cubic(a,b,k)`, `op_chamfer_union(a,b,r)`, `op_stairs_union(a,b,r,n)` |
+| **Shell, Domain & Gradient Ops (5)** | `op_onion(d,th)`, `op_round(d,r)`, `op_repeat(px,py,sx,sy[,lx,ly])`, `op_repeat_polar(px,py,n)`, `grad2d(fn,px,py[,eps])` |
+
+---
+
+### 1.19 Spectral Pigment Mixing, Exact Oklch Gamut Clipping & 2D Compositing (`B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`)
+
+| Signature | Return | Description |
+|---|---|---|
+| `B.mixbox.rgb_to_latent(sr, sg, sb)` | `cR, cY, cB, cW, resR, resG, resB` | Decomposes sRGB color into 2-constant 7-band Kubelka-Munk RYBW pigment concentration + linear residual |
+| `B.mixbox.latent_to_rgb(cR, cY, cB, cW, resR, resG, resB)` | `sr, sg, sb` | Reconstructs sRGB color from Kubelka-Munk pigment latent space |
+| `B.mixbox.mix(r1,g1,b1, r2,g2,b2, t)` / `mix_hex(h1, h2, t)` / `mix_n(colors, weights)` | `r, g, b` / `hex` | Physically plausible subtractive pigment mixing (e.g., blue + yellow → vibrant green instead of muddy gray) |
+| `B.oklch_gamut_clip(L, C, h[, mode="preserve_L"])` | `sr, sg, sb, L_out, C_out` | Bjorn Ottosson exact Oklch cusp-intersection sRGB gamut mapping (`mode`: `"preserve_L"`, `"adaptive"`/`"soft"`, `"project_cusp"`, `"project_05"`) |
+| `B.blend2d.clear/src/dst/src_over/dst_over/src_in/dst_in/src_out/dst_out/src_atop/dst_atop/xor` | `r, g, b, a` | All 12 exact premultiplied Porter-Duff compositing operators (`B.blend2d.porter_duff(op, ...)`) |
+| `B.blend2d.blend_rgb(mode, sr,sg,sb, dr,dg,db)` / `B.blend2d.composite(mode, sr,sg,sb,sa, dr,dg,db,da[, opacity=1])` | `r, g, b[, a]` | Full W3C separable/non-separable blend modes (`normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color_dodge`, `color_burn`, `hard_light`, `soft_light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`, `oklab`, `spectral`) |
+
+---
+
+### 1.20 2D Automatic Motion-Graphics Layout Engine (`B.layout2d`)
+
+| Signature | Return | Description |
+|---|---|---|
+| `B.layout2d.flex(container, items[, opts])` | `rects[]` (`{x,y,w,h,cx,cy,...}`) | CSS Flexbox layout engine supporting `direction` (`"row"`/`"column"`), `wrap`, `justify` (`"start"`/`"center"`/`"end"`/`"space-between"`/`"space-around"`/`"space-evenly"`), `align`, `gap`, `padding`, and per-item `grow`/`shrink`/`basis`/`align_self` |
+| `B.layout2d.grid(container, items[, opts])` | `rects[]` | 2D Grid layout supporting fixed pixel, `fr` fractional tracks, `cols`/`rows`, `col_gap`/`row_gap`, `padding`, and per-item `col_span`/`row_span` |
+| `B.layout2d.anchor(container, items)` | `rects[]` | Responsive pin/anchor layout (`anchor_x`/`anchor_y`, `pivot_x`/`pivot_y`, `offset_x`/`offset_y`, `margin_*`) |
+
+---
+
+### 1.21 2D Visibility Polygon, Truchet, Penrose Tiling & Secondary Motion (`B.geom2d_extra`)
+
+| Signature | Return | Description |
+|---|---|---|
+| `B.geom2d_extra.visibility_poly(ox, oy, segments[, max_radius])` | `ring` (`{{x,y},...}`) | Exact $O(N \log N)$ angular-sweep 2D visibility polygon around origin `(ox, oy)` against obstacle line segments |
+| `B.geom2d_extra.truchet_multiscale(x0, y0, size, max_depth, seed, split_prob)` | `tiles[]` | Hierarchical quadtree multi-scale Truchet arc/wing tile generator |
+| `B.geom2d_extra.penrose_tiling(mode, radius, subdivisions)` | `tiles[]` | Exact deflation aperiodic Penrose P2 (Kite & Dart) / P3 (Rhombus) tiling generator |
+| `B.geom2d_extra.squash_stretch(vx, vy[, strength, max_scale])` | `sx, sy, angle` | Volume-preserving ($s_x \cdot s_y = 1$) velocity-aligned squash-and-stretch transform |
+| `B.geom2d_extra.follow_through(vals, delay, spr, zeta, dt)` | `vals_out[]` | Spring-coupled delayed secondary-motion chain |
+| `B.geom2d_extra.overshoot_ease(t[, freq, decay, amp])` | `number` | Analytical damped-sinusoid overshoot easing |
+| `B.geom2d_extra.wiggle(t[, freq, amp, octaves, amp_mult, seed])` | `dx, dy` | Smooth AE-compatible multi-octave procedural 2D wiggle |
+| `B.geom2d_extra.path_follow_2d(pts, t[, closed, bank_amt])` | `x, y, angle, bank` | Constant-speed polyline path follower with curvature-proportional banking |
+
+---
+
+### 1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch
+
+Automatically delegates to `aul2box_core.mod2` when available, with graceful pure-Lua fallbacks for portable scripts:
+
+| Group | Signatures |
+|---|---|
+| **2D Vector / Vision Wrappers** | `B.svg_path_parse(d[, flat_tol])`, `B.stroke_expand_2d(pts, width[, opts])`, `B.fft2d_forward(re, im, w, h)`, `B.fft2d_inverse(re, im, w, h)`, `B.phase_corr_2d(imgA, imgB, w, h)`, `B.guided_filter_2d(src, guide, w, h, radius, eps[, subsample])`, `B.canny_edges_2d(src, dst, w, h, low_th, high_th[, sigma])`, `B.detect_features_2d(src, w, h, max_pts, quality, min_dist)`, `B.ransac_homography_2d(src_pts, dst_pts, thresh, max_iters[, seed])`, `B.inpaint_2d(src, mask, dst, w, h, radius[, method])`, `B.skeleton_2d(mask, dst, w, h[, max_iters])`, `B.seam_carve_2d(src, dst, w, h, new_w, new_h)` |
+| **2D IK / Path / Crowd / Gen** | `B.ik2d_two_bone(rx,ry, tx,ty, l1,l2[, bend_dir])`, `B.ik2d_fabrik_limited(joints, target, limits, iters, tol)`, `B.path2d_astar(grid, w, h, sx,sy, gx,gy[, allow_diag])`, `B.crowd2d_orca_step(agents, dt, neighbor_dist, time_horizon)`, `B.blue_noise_2d(w, h, n_pts, seed)`, `B.wfc_2d(w, h, rules, seed[, max_attempts])` |
+| **2D Rigid Physics (`B.phys2d`)** | `B.phys2d.available()`, `create(scale)`, `add_body(h, ...)`, `add_polygon(h, ...)`, `add_plane(h, ...)`, `add_joint(h, ...)`, `raycast(h, x0,y0, x1,y1)`, `step(h, target_frame, fps, substeps)`, `get_bodies(h)`, `destroy(h)` |
+| **`@SDF_IQ2D` GPU Wrappers** | `B.sdf_iq2d_prim(target, opts)`, `B.sdf_iq2d_csg(target, opts)`, `B.mixbox_blend_gpu(target, src_a, src_b, opts)`, `B.guided_filter_gpu(target, src, guide, opts)`, `B.page_curl_lit(target, front, back, opts)` |
+
+---
+
+## Section 2 — `obj.module("aul2box_core")` All 211 C++20/AVX2 Native Exports
 
 `Script\aul2box_core.mod2` is an official `module2.h` x64 native module linking **zero** Lua DLL symbols (`RequiredVersion() == 2003500`, identical behavior under LuaJIT 2.1 and Lua 5.1). Acquire via `local core = obj.module("aul2box_core")` or `local core = B.core()`.
 
@@ -746,9 +851,58 @@ Exact-predicate 2D polygon boolean and offsetting toolkit powered by Shewchuk `B
 
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` All 53 Embedded HLSL 5.0 Shaders
+### 2.12 2D Vector Geometry, Offset, SVG & CDT Triangulation (10 — New in v2.1)
 
-`Script\@Aul2Box_Shader.anm2` contains **10 `--hidemenu` sections and 53 HLSL 5.0 pixel shaders** compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
+| # | Function | Parameters | Return & Description |
+|---:|---|---|---|
+| 184 | `poly2d_boolean` | `(subj_contours, clip_contours, op=0, fill_rule=1[, subj_sizes, clip_sizes])` | Contour list (`op`: `0`=Union/`1`=Intersect/`2`=Diff/`3`=XOR; `fill_rule`: `0`=EvenOdd/`1`=NonZero/`2`=Positive/`3`=Negative) |
+| 185 | `poly2d_offset` | `(contours, delta, join="miter"\|0..2, miter_limit=2.0, arc_tol=0.25[, sizes])` | Contour list; exact signed 2D polygon offset (`"miter"`/`0`, `"round"`/`1`, `"bevel"`/`2`) |
+| 186 | `poly2d_simplify_rdp` | `(pts_xy, eps=1.0, closed=false)` | `double[]`; Ramer-Douglas-Peucker simplification (diameter-pair split when `closed=true`) |
+| 187 | `poly2d_convex_hull` | `(pts_xy)` | `double[]`; Andrew monotone chain exact CCW convex hull (Shewchuk `orient2d`) |
+| 188 | `poly2d_clipped_voronoi` | `(sites_xy, bounds_xy4, lloyd_iters=0)` | Contour list; exact half-plane clipped Voronoi cells with optional Lloyd relaxation (`0..64` iters) |
+| 189 | `poly2d_straight_skeleton_inset` | `(contours, dist=1.0)` | Contour list; roof/straight-skeleton inward polygon inset |
+| 190 | `svg_path_parse` | `(d_str, flat_tol=0.5)` | Metatable subpath list (or `flat_pts, contour_sizes`); parses full SVG `M/L/H/V/C/S/Q/T/A/Z` path data |
+| 191 | `stroke_expand_2d` | `(pts_xy, width_or_arr, closed=false, cap=0, join=1, miter_limit=4.0)` | Contour list; uniform or per-vertex variable-width polyline stroke expansion (`cap`: Butt/Round/Square) |
+| 192 | `shape_morph_match_2d` | `(poly_a_xy, poly_b_xy, sample_n=64)` | Metatable `{a, b, shift, cost}` (or 4 values); arc-length resampled optimal cyclic alignment for twist-free shape morphing |
+| 193 | `cdt_triangulate_2d` | `(outer_xy, holes, steiner_xy)` | `int[] indices, double[] verts_xy`; Constrained Delaunay Triangulation with holes and Steiner points |
+
+---
+
+### 2.13 2D Vision, Frequency Domain & Image Processing (10 — New in v2.1)
+
+| # | Function | Parameters | Return & Description |
+|---:|---|---|---|
+| 194 | `fft2d_forward` | `(re_arr, im_arr, w, h)` | `double[] out_re, double[] out_im`; radix-2/Bluestein 2D forward FFT |
+| 195 | `fft2d_inverse` | `(re_arr, im_arr, w, h)` | `double[] out_re, double[] out_im`; normalized 2D inverse FFT |
+| 196 | `phase_corr_2d` | `(imgA_rgba_or_luma, imgB_rgba_or_luma, w, h)` | `table { dx, dy, response }`; FFT sub-pixel phase correlation translation registration (`4..4096`) |
+| 197 | `guided_filter_2d` | `(src_rgba, guide_rgba, w, h, radius=4, eps=0.01[, dst_rgba])` | `bool`; $O(N)$ He-Sun-Tang edge-preserving guided filter (`radius ∈ [1,256]`) |
+| 198 | `canny_edges_2d` | `(src_rgba, w, h, lo_th=0.08, hi_th=0.20[, dst_rgba])` | `int edge_count`; Gaussian + Scharr + sub-pixel NMS + hysteresis Canny edge detector |
+| 199 | `detect_features_2d` | `(src_rgba, w, h, max_pts=200, thresh=0.01, min_dist=3.0)` | Metatable feature list (or `flat_xys, count`); Shi-Tomasi minimum-eigenvalue corner detector |
+| 200 | `ransac_homography_2d` | `(src_xy, dst_xy, reproj_th=3.0, max_iters=1000, affine_only=false)` | Metatable `{H, inliers, inlier_mask, ok}` (or `H[9], inliers, ok`); adaptive RANSAC DLT homography / affine estimator |
+| 201 | `inpaint_2d` | `(pix_rgba, mask_rgba, w, h, radius=5)` | `bool ok, int inpainted_px`; Telea Fast Marching Method (FMM) boundary-guided inpainting |
+| 202 | `skeleton_2d` | `(pix_rgba, w, h, thresh=128)` | Metatable `{mask, branches, ...}` (or `mask, flat_branches, branch_sizes`); Zhang-Suen topological thinning + branch extraction |
+| 203 | `seam_carve_2d` | `(pix_rgba, w, h, new_w, new_h[, dst_rgba])` | `bool ok, int out_w, int out_h`; forward-energy dynamic-programming content-aware retargeting |
+
+---
+
+### 2.14 2D Physics Joints, Kinematics, Pathfinding, Crowd & Procedural Generation (8 — New in v2.1)
+
+| # | Function | Parameters | Return & Description |
+|---:|---|---|---|
+| 204 | `phys2d_add_joint` | `(h, body_a_id, body_b_id, jtype="distance"\|0..4, ax, ay, bx, by, ...)` | `int joint_id`; adds constraint joint (`"distance"`/`0`, `"spring"`/`1`, `"revolute"`/`2`, `"weld"`/`3`, `"rope"`/`4`; up to 1024 joints) |
+| 205 | `phys2d_raycast` | `(h, ox, oy, dx, dy, max_dist=1e6)` | Metatable `{hit, t, hx, hy, nx, ny, body_id}` (or 7 values); exact 2D raycast against circles, capsules & convex polygons |
+| 206 | `ik2d_two_bone` | `(ax,ay, tx,ty, l1,l2, bend=+1)` | `table { jx, jy, ex, ey, ang1, ang2 }`; analytical Law-of-Cosines 2-bone IK solver |
+| 207 | `ik2d_fabrik_limited` | `(joints_xy, tx,ty, min_angles, max_angles, iters=16)` | `double[] joints_xy`; hinge-angle-constrained 2D FABRIK multi-joint IK solver |
+| 208 | `path2d_astar` | `(grid_ints, gw, gh, sx,sy, gx,gy, allow_diag=true)` | `double[] path_xy`; binary-heap A* grid pathfinding (`gw,gh <= 2048`, octile/Manhattan heuristic) |
+| 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2.0)` | `double[] new_vels_xy`; multithreaded ORCA (Optimal Reciprocal Collision Avoidance) half-plane LP velocity step |
+| 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`; Ulichney Void-and-Cluster toroidal 2D blue-noise threshold map (`size ∈ [4,128]`) |
+| 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`; Shannon-entropy Wave Function Collapse tile solver (`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`) |
+
+---
+
+## Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders
+
+`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **287** total embedded HLSL 5.0 shaders across all 49 Script2 files: **282** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
 
 **Cross-Script Invocation Syntax**:
 ```lua
@@ -869,9 +1023,19 @@ obj.pixelshader(
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
+### 3.11 `@SDF_IQ2D` (5 — Analytic IQ 2D SDF Primitives, CSG, Mixbox Spectral Blend, Guided Filter & Lit Page Curl)
+
+| # | Qualified Shader Name | Textures (`t*`) / Sampler (`s*`) | `cbuffer constant0` Per-Float Layout (`[0..N-1]`) |
+|---:|---|---|---|
+| 54 | `sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader` | none / none | `[0] w`, `[1] h`, `[2] shapeId` (`0..14`), `[3] cx`, `[4] cy`, `[5] rotRad`, `[6] scale`, `[7..10] p0..p3`, `[11] extra0`, `[12] extra1`, `[13] roundRad`, `[14] onionThick`, `[15] repeatMode`, `[16] repeatP0`, `[17] repeatP1`, `[18] outlineW`, `[19] glowRad`, `[20] glowInt`, `[21..24] fillRGBA`, `[25..27] outRGB`, `[28..30] glowRGB`, `[31] pad0` |
+| 55 | `sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader` | none / none | `[0] w`, `[1] h`, `[2] csgOp` (`0..6`), `[3] smoothK`, `[4] steps`, `[5] shapeA`, `[6] ax`, `[7] ay`, `[8] aSizeX`, `[9] aSizeY`, `[10] aRot`, `[11] shapeB`, `[12] bx`, `[13] by`, `[14] bSizeX`, `[15] bSizeY`, `[16] bRot`, `[17] bevelW`, `[18] lightAzim`, `[19] specStr`, `[20..22] col1RGB`, `[23..25] col2RGB`, `[26] pad0`, `[27] pad1` |
+| 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
+| 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
+| 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+
 ---
 
-## Section 4 — All 9 `.aux2` Plugin Bridges (70 Exports) & `aul2box_bus.hpp` C++ Bus
+## Section 4 — All 9 `.aux2` Plugin Bridges (78 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
 
 ### 4.1 Two-Stage Zero-Copy `::Dispatch` Pattern
 
@@ -898,7 +1062,7 @@ end
 
 ---
 
-### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (70 Exports)
+### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (78 Exports)
 
 #### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2` (16 exports, dispatch `PerfOpt::Dispatch`)
 
@@ -921,18 +1085,20 @@ end
 | `purge_caches()` | `bool`; releases `PerfOpt` VRAM pools and broadcasts cooperative eviction |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, pool_kb, has_hidemenu, has_read_section, has_event_listener, has_d3d_device, zero_copy_hdr }` |
 
-#### 2. `obj.module("CompKit")` — `CompKit.aux2` (11 exports, dispatch `CompKit::Dispatch`)
+#### 2. `obj.module("CompKit")` — `CompKit.aux2` (13 exports, dispatch `CompKit::Dispatch`)
 
 > All `prepare_*` functions accept either a **single named-key table `{ ... }`** or **positional arguments**.
 
 | Signature | Return & Description |
 |---|---|
-| `prepare_rsmb(tbl \| shutter_angle, samples, sensitivity, max_blur_px, center_weight, viz_mode)` | `int token`; 4-level GPU optical flow RSMB motion blur (table also supports `instance_override`) |
-| `prepare_retime_mosh(tbl \| mode, blend_t, advect_scale, refresh_rate, block_size, motion_thresh, reset_mosh)` | `int token`; optical flow retiming (`mode=0`) / velocity-advected Datamosh (`mode=1`) |
+| `prepare_rsmb(tbl \| shutter_angle, samples, sensitivity, max_blur_px, center_weight, viz_mode)` | `int token`; 4-level GPU optical flow + McGuire tile-max velocity RSMB motion blur (table also supports `instance_override`) |
+| `prepare_retime_mosh(tbl \| mode, blend_t, advect_scale, refresh_rate, block_size, motion_thresh, reset_mosh)` | `int token`; bidirectional occlusion-aware flow retiming (`mode=0`) / velocity-advected Datamosh (`mode=1`) |
 | `prepare_svgf(tbl \| temporal_strength, clamp_sigma, spatial_strength, sigma_luma, sigma_chroma, deflicker, atrous_passes, max_history)` | `int token`; SVGF temporal denoise & deflicker |
-| `prepare_ibk_key(tbl \| screen_type, clip_black, clip_white, edge_softness, despill, choke, light_wrap, view_mode)` | `int token`; IBK dual-matte keyer (table adds `screen_hex`/`screen_balance`/`screen_gain`/`wrap_radius`/`wrap_hex`) |
+| `prepare_ibk_key(tbl \| screen_type, clip_black, clip_white, edge_softness, despill, choke, light_wrap, view_mode)` | `int token`; IBK dual-matte keyer (table adds `screen_hex`/`screen_balance`/`screen_gain`/`wrap_radius`/`wrap_hex`/`edge_extend`) |
+| `prepare_bezier_roto(tbl)` | `int token`; multi-spline interactive Bezier Roto with per-node inner/outer edge feathering & boolean mask ops |
+| `prepare_planar_track(tbl)` | `int token`; 4-point planar homography tracker (`output_mode`, `border_mode`, `reset_track`, quad corners & corner-pin warp) |
 | `prepare_optical_flares(tbl \| light_x, light_y, intensity, scale, chroma_disp, anamorphic, starburst, blades, ghost_str, hoop_str, dirt_str, flare_only)` | `int token`; physical multi-element HDR optical flares (table adds `blade_rot`/`tint_hex`) |
-| `prepare_z_defocus(tbl \| depth_source, focal_depth, aperture, max_coc, blades, highlight_boost, invert_depth, viz_mode, catseye, barrel_ratio)` | `int token`; shared-depth polygonal/cat's-eye Z-Defocus (`depth_source`: `0`=Auto / `1`=Mesh3D / `2`=SmartFX / `3`=Luma / `4`=Radial) |
+| `prepare_z_defocus(tbl \| depth_source, focal_depth, aperture, max_coc, blades, highlight_boost, invert_depth, viz_mode, catseye, barrel_ratio)` | `int token`; depth-peeling shared-depth polygonal/cat's-eye Z-Defocus (`depth_source`: `0`=Auto / `1`=Mesh3D / `2`=SmartFX / `3`=Luma / `4`=Radial) |
 | `prepare_stabilizer(tbl \| strength, min_cutoff, beta)` | `int token`; planar optical flow + One-Euro stabilizer (table adds `stab_rotation`/`stab_scale`/`auto_zoom`/`max_zoom`/`border_mode`/`reset_track`) |
 | `prepare_smartvector_uv(tbl \| output_mode, occ_sigma, blend, use_lighting, reset_ref, inst)` | `int token`; accumulated-flow SmartVector UV tracking |
 | `prepare_laplacian_blend(tbl \| mask_mode, levels, param0, param1, param2, param3, capture_b, inst)` | `int token`; Burt-Adelson multi-level Laplacian blend (auto-reads `SmartFX` shared Matte SRV) |
@@ -965,13 +1131,14 @@ end
 | `clear_cache()` | `bool`; frees persistent GPU particle & MPM VRAM buffers |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_particles, max_vram_mb, vram_used_kb, active_particle_sims, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr, external_depth_linked, has_mpm_2d }` |
 
-#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2` (4 exports, no `::Dispatch`)
+#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2` (5 exports, no `::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
 | `soundregister(path_utf8[, layer, frame, length])` | `bool`; asynchronously & undoably adds an audio object to the timeline via `EDIT_SECTION` |
 | `analyze_wav_beats(path_utf8[, fps=60])` | Read-only metatable object (`.bpm`, `.phase_sec`, `.duration_sec`, `.sample_rate`, `.ok`, `.beat_frames`, `.onset_frames`, `.beat_times`, `.onset_times`); older hosts return `table, beat_frames, onset_frames` |
 | `measure_lufs(left_pcm_arr[, sample_rate=48000, right_pcm_arr])` | `double lufs`; exact ITU-R BS.1770-4 integrated loudness (`-70.0` on silence) |
+| `live_bus()` | `table { frame_id, rms, peak, lufs_momentary, lufs_short, lufs_integrated, true_peak_dbtp, true_peak_hold_dbtp, gain_reduction_db, bass, mid, treble, beat, onset, bpm, pitch_hz, ... }`; zero-copy real-time audio MIR & EBU R128 loudness snapshot |
 | `get_capabilities()` | `table { api_version, host_version, avx2_enabled, has_cache_handle, has_edit_handle, msg_window_ready, filter_count, edit_menu_count, soundregister_queued, soundregister_applied }` |
 
 #### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2` (5 exports, dispatch `Mesh3D::Dispatch`)
@@ -995,71 +1162,85 @@ end
 | `clear_cache()` | `bool`; releases MTSDF glyph atlas and vector file cache |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, dwrite_available, varfont_available, colr_available, mtsdf_tile_size, has_hidemenu, has_file_drop, vram_used_kb, cached_glyphs, cached_files }` |
 
-#### 8. `obj.module("SmartFX")` — `SmartFX.aux2` (6 exports, dispatch `SmartFX::Dispatch`)
+#### 8. `obj.module("SmartFX")` — `SmartFX.aux2` (9 exports, dispatch `SmartFX::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
-| `prepare_anime4k(strength=1, line_thin=0.35, deblur=0.75, anti_ring=0.8, passes=1[, onnx_path])` | `int token`; Anime4K-v4 CNN super-resolution (optional local `.onnx` DirectML) |
-| `prepare_depth_relight(out_mode=0, depth_scale=1, norm_str=3, lx=0.4, ly=-0.35, lz=1.1, lr=1, lg=0.95, lb=0.86, lint=1.6, rim=0.45, amb=0.35, fog_dens=0.25, fr=0.43, fg=0.56, fb=0.72[, onnx_path])` | `int token`; monocular depth + 2.5D PBR relight & depth fog (updates shared Depth/Normal SRV) |
-| `prepare_matting(out_mode=0, sens=1, thresh=0.38, soft=0.18, guided_rad=4, edge_refine=0.85, center_prior=0.25, decon=0.65[, onnx_path])` | `int token`; trimap-free smart matting & decontamination (updates shared Matte SRV) |
-| `prepare_denoise(strength=0.75, sigma_luma=0.12, sigma_chroma=0.22, radius=3, detail_preserve=0.25[, onnx_path])` | `int token`; 3×3 patch Joint NLM + joint bilateral denoise |
-| `clear_cache()` | `bool`; frees shared depth/normal/matte textures and ONNX sessions |
+| `prepare_anime4k(strength=1, line_thin=0.35, deblur=0.75, anti_ring=0.8, passes=1[, onnx_path])` | `int token`; Anime4K-v4 CNN & 4K tiled zero-copy D3D11↔D3D12 DirectML super-resolution |
+| `prepare_depth_relight(out_mode=0, depth_scale=1, norm_str=3, lx=0.4, ly=-0.35, lz=1.1, lr=1, lg=0.95, lb=0.86, lint=1.6, rim=0.45, amb=0.35, fog_dens=0.25, fr=0.43, fg=0.56, fb=0.72[, onnx_path])` | `int token`; monocular depth + 2.5D PBR relight & depth fog (updates shared Depth/Normal SRV + `Aul2AovMeta`) |
+| `prepare_matting(out_mode=0, sens=1, thresh=0.38, soft=0.18, guided_rad=4, edge_refine=0.85, center_prior=0.25, decon=0.65[, onnx_path])` | `int token`; trimap-free smart matting, RVM recurrent video matting & SAM2 prompt segmentation (updates shared Matte SRV) |
+| `prepare_denoise(strength=0.75, sigma_luma=0.12, sigma_chroma=0.22, radius=3, detail_preserve=0.25[, onnx_path])` | `int token`; 3×3 patch Joint NLM + joint bilateral / DirectML neural denoise |
+| `prepare_frame_interp(tbl \| timestep=0.5, reset_history=false[, onnx_path])` | `int token`; RIFE optical-flow / DirectML neural intermediate frame synthesis |
+| `prepare_inpaint(tbl \| mask_mode, box_x, box_y, box_w, box_h, feather[, onnx_path])` | `int token`; LaMa / FMM GPU object removal & inpainting (`mask_mode`: `0..2`) |
+| `inspect_model(onnx_path)` | `table { valid, archetype, input_count, output_count, in_channels, in_w, in_h, ... }`; inspects local `.onnx` tensor layout & model archetype (SR / Depth / RVM / RIFE / SAM2 / LaMa) |
+| `clear_cache()` | `bool`; frees shared depth/normal/matte textures and DirectML/ONNX sessions |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, has_directml, has_ort, has_dml_ep, ort_api_version, cached_sessions, max_vram_mb, vram_used_kb, has_hidemenu, queue_capacity, queue_pending, has_depth_srv, has_normal_srv, has_matte_srv, zero_copy_hdr }` |
 
-#### 9. `obj.module("ColorIO")` — `ColorIO.aux2` (6 exports, dispatch `ColorIO::Dispatch`)
+#### 9. `obj.module("ColorIO")` — `ColorIO.aux2` (8 exports, dispatch `ColorIO::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
-| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`; 37-param ACES 2.0 / 10 Log IDTs / Bradford WB / LGG / 6-sector curves / 7 ODTs |
+| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`; 37-param ACES 2.0 / 10 Log IDTs / Bradford WB / LGG / 6-sector curves / `.cube` 3D LUT / 7 ODTs |
 | `prepare_scopes(use_oklab_vec=false, is_linear=false, hdr_ceil=1.25, stride=1, display_mode=-1)` | `int token`; drives the `ColorIO Video Scopes` dock via 4-way LDS GPU atomic histograms |
 | `get_last_scope_stats()` | `table { valid, total_pixels, hdr_over100_pixels, clip_zero_pixels, non_finite_pixels, max_luma, max_r, max_g, max_b, mean_luma, waveform_nonzero, parade_r_nonzero, parade_g_nonzero, parade_b_nonzero, vector_nonzero, cie_nonzero }` |
 | `get_project_prefs()` | `table { default_idt, default_odt, scope_mode, scope_vector_oklab, exr_compression, exr_half_float }` |
-| `clear_cache()` | `bool`; frees scratch VRAM pool |
+| `set_exr_aov_layer(layer_name)` | `bool`; selects the active OpenEXR multi-layer AOV channel group (e.g., `"RGB"`, `"diffuse"`, `"depth"`) |
+| `list_exr_layers(path_utf8)` | `string`; comma-separated list of AOV layer groups discovered in an OpenEXR file |
+| `clear_cache()` | `bool`; frees scratch VRAM pool & 3D LUT textures |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, idt_count, odt_count, pool_kb, has_hidemenu, has_exr_rle, has_hdr_rgbe, has_pfm, has_opt_bus, has_shared_depth, has_shared_flow, zero_copy_hdr }` |
 
 ---
 
-### 4.3 `NativeSrc\PublicSDK\aul2box_bus.hpp` C++ Cross-Plugin Shared Bus Reference
+### 4.3 `NativeSrc/PublicSDK/aul2box_bus.hpp` (v2.0) & `d3d11_state_guard.hpp` C++ SDK Reference
 
-`aul2box_bus.hpp` is a **header-only (C++17/C++20), zero-dependency, zero-link-coupling** public SDK (`kBusSdkVersion = 10200u`). It discovers loaded plugins strictly via `GetModuleHandleW` + `GetProcAddress` — **never calling `LoadLibraryW`** — so it never pins any `.aux2` reference count and preserves clean `.au2pkg` hot-uninstallation.
+`aul2box_bus.hpp` is a **header-only (C++17/C++20), zero-dependency, zero-link-coupling** public SDK (`kBusSdkVersion = 20000u`, 100% backward-compatible with v1 `10200u`). It discovers loaded plugins strictly via `GetModuleHandleW` + `GetProcAddress` — **never calling `LoadLibraryW`** — so it never pins any `.aux2` reference count and preserves clean `.au2pkg` hot-uninstallation.
 
-#### Exported C-ABI Symbols & Texture Formats
+#### Exported C-ABI Symbols & Texture Formats (v1 + v2.0)
 
-| Provider | Exported C-ABI Symbol | RAII Helper (`ScopedSrvRef`) | DXGI Format & Purpose |
+| Provider | Exported C-ABI Symbol | RAII / Typed Helper (`aul2box_bus::`) | DXGI Format / Struct & Purpose |
 |---|---|---|---|
-| `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `aul2box_bus::acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` spatio-temporal blue noise |
-| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` | `aul2box_bus::acquire_3d_depth_srv(dev)` | `Texture2D` `R32_FLOAT` hardware 3D linear depth |
-| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` | `aul2box_bus::acquire_ai_depth_srv(dev)` | `Texture2D` `R32_FLOAT` monocular depth (plus `acquire_best_depth_srv(dev, prefer_3d)`) |
-| `SmartFX.aux2` | `SmartFX_GetLastNormalSRV` | `aul2box_bus::acquire_normal_srv(dev)` | `Texture2D` `R16G16B16A16_FLOAT` surface normals |
-| `SmartFX.aux2` | `SmartFX_GetLastMatteSRV` | `aul2box_bus::acquire_matte_srv(dev)` | `Texture2D` `R16_FLOAT` / `R32_FLOAT` foreground soft matte |
-| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `aul2box_bus::acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` dense optical flow |
-| `PerfOpt.aux2` | `PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics` | `aul2box_bus::ScopedMemoryConsumer` / `report_metrics(...)` | Cooperative VRAM/RAM pressure callbacks (`kPressureOk=0`, `kPressureWarn=1`, `kPressureCrit=2`) & microsecond telemetry |
+| `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` spatio-temporal blue noise |
+| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` / `Mesh3D_GetLastNormalSRV` / `Mesh3D_GetLastMotionSRV` / `Mesh3D_GetLastObjectIdSRV` | `acquire_3d_depth_srv(dev)` / `acquire_3d_normal_srv(dev)` / `acquire_3d_motion_srv(dev)` / `acquire_3d_object_id_srv(dev)` | `R32_FLOAT` linear depth, normals, 3D screen-space motion vectors, Object ID / Cryptomatte |
+| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` / `SmartFX_GetLastNormalSRV` / `SmartFX_GetLastMatteSRV` | `acquire_ai_depth_srv(dev)` / `acquire_best_depth_srv(dev, prefer_3d)` / `acquire_normal_srv(dev)` / `acquire_matte_srv(dev)` | `R32_FLOAT` monocular depth, `R16G16B16A16_FLOAT` normals, `R16_FLOAT`/`R32_FLOAT` matte |
+| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` dense bidirectional optical flow |
+| `ColorIO.aux2` | `ColorIO_GetLut3DSRV` | `acquire_color_lut3d_srv(dev)` | `Texture3D` active `.cube` 3D LUT SRV |
+| Any AOV producer | `Aul2Box_GetAovMeta` | `get_aov_meta(mod, channel_id, &meta)` / `get_3d_aov_meta` / `get_ai_aov_meta` / `get_comp_aov_meta` | Versioned **`Aul2AovMeta`** (`struct_size`, `frame_id`, `width`, `height`, `flags` [`kAovFlag*`], `depth_near`, `depth_far`, `view_proj[16]`, `gpu_time_ms`) |
+| `AudioKit.aux2` | `AudioKit_GetLiveBus` | `get_audio_live_bus(&bus)` | Versioned **`Aul2AudioLiveBus`** (`struct_size`, `frame_id`, `rms`, `peak`, `lufs_momentary`, `lufs_short`, `bass`, `mid`, `treble`, `beat`, `onset`, `bpm`, `pitch_hz`) |
+| `PerfOpt.aux2` | `Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics` / `PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics` | `register_plugin_v2(...)` / `ScopedMemoryConsumer` / `report_gpu_metrics(...)` / `report_metrics(...)` | Bus v2 plugin registration (auto-falls back to v1), cooperative VRAM eviction (`kPressureOk=0`, `Warn=1`, `Crit=2`), and true CPU + hardware GPU millisecond telemetry |
 
-> **Ownership & Thread-Safety Contract (Bus SDK v1.1+)**: Each `*_GetLast*SRV()` export `AddRef()`s under the provider's mutex and returns an **owning** `ID3D11ShaderResourceView*`. `aul2box_bus::acquire_*_srv(dev)` adopts ownership via `ScopedSrvRef::attach` (no extra `AddRef`), verifies matching `ID3D11Device`, and deterministically calls `Release()` on scope exit. **Always unbind SRV slots from `ID3D11DeviceContext` before returning from `func_proc_video`.**
+#### Bus SDK v2.0 C++ Helpers (`Aul2GpuTimerRing` & `D3D11StateGuard`)
 
-#### External C++ `.aux2` / `.auf2` Plugin Integration Example
+- **`aul2box_bus::Aul2GpuTimerRing` & `ScopedGpuTimer`** (`aul2box_bus.hpp`): Triple-buffered non-blocking hardware D3D11 GPU timestamp query ring (`D3D11_QUERY_TIMESTAMP_DISJOINT` + `TIMESTAMP` start/end). Polls finished slots strictly with `D3D11_ASYNC_GETDATA_DONOTFLUSH` (**zero GPU pipeline stall**), tracks both latest (`last_ms()`) and exponential moving average (`ema_ms()`), auto-resets if `ID3D11Device*` changes, and releases all COM queries deterministically in `reset()` / destructor.
+- **`aul2box_bus::D3D11StateGuard`** (`NativeSrc/PublicSDK/d3d11_state_guard.hpp`): Full-pipeline RAII ImmediateContext state guard saving and restoring **IA** (InputLayout, 4 VBs, IB, Topology), **VS/PS/CS** (Shaders, 8 CBs, 16 SRVs, 8 Samplers, plus 8 CS UAVs preserving append/consume counters), **GS/HS/DS**, **RS** (State, 16 Viewports, 16 ScissorRects), and **OM** (8 RTVs + DSV, BlendState, DepthStencilState). Provides `unbind_hazards()`, `unbind_compute_io()`, and `flush_vram_reclaim()` while strictly prohibiting destructive `ID3D11DeviceContext::ClearState()`.
+
+> **Ownership & Thread-Safety Contract (Bus SDK v1.1+ / v2.0)**: Each `*_GetLast*SRV()` export `AddRef()`s under the provider's mutex and returns an **owning** `ID3D11ShaderResourceView*`. `aul2box_bus::acquire_*_srv(dev)` adopts ownership via `ScopedSrvRef::attach` (no extra `AddRef`), verifies matching `ID3D11Device`, and deterministically calls `Release()` on scope exit. **Always wrap `func_proc_video` in `D3D11StateGuard` (or unbind SRVs manually) before returning to AviUtl2.**
+
+#### External C++ `.aux2` / `.auf2` Plugin Integration Example (Bus SDK v2.0)
 
 ```cpp
 #include "aul2box_bus.hpp"
+#include "d3d11_state_guard.hpp"
 
 // 1. Cooperative VRAM consumer (unregister explicitly in UninitializePlugin; never rely on DllMain static dtors!)
 static aul2box_bus::ScopedMemoryConsumer* g_mem_consumer = nullptr;
+static aul2box_bus::Aul2GpuTimerRing      g_gpu_timer;
 
 static uint64_t on_vram_pressure(int pressure_level, void* userdata) {
     auto* engine = static_cast<MyGpuEngine*>(userdata);
     if (!engine) return 0ULL;
-    if (pressure_level >= aul2box_bus::kPressureCrit) {
-        return engine->purge_all_scratch();   // Return freed bytes
-    }
-    return engine->evict_cold_lru();
+    return (pressure_level >= aul2box_bus::kPressureCrit)
+        ? engine->purge_all_scratch()
+        : engine->evict_cold_lru();
 }
 
 void my_init_bus(MyGpuEngine* engine) {
     if (!g_mem_consumer) g_mem_consumer = new aul2box_bus::ScopedMemoryConsumer();
+    // register_now() invokes Aul2Box_BusRegisterPluginV2 with automatic v1 fallback
     g_mem_consumer->register_now("MyPlugin", &on_vram_pressure, engine);
 }
 
 void my_uninit_bus() {
+    g_gpu_timer.reset();
     if (g_mem_consumer) {
         g_mem_consumer->unregister();
         delete g_mem_consumer;
@@ -1067,20 +1248,24 @@ void my_uninit_bus() {
     }
 }
 
-// 2. Zero-copy upstream Depth / STBN acquisition + telemetry inside func_proc_video
+// 2. Zero-copy Depth/STBN + AOV metadata + Live Audio MIR + non-blocking GPU timer inside func_proc_video
 void my_render_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    aul2box_bus::D3D11StateGuard state_guard(ctx);
+    aul2box_bus::ScopedGpuTimer  gpu_scope(g_gpu_timer, dev, ctx);
+
+    Aul2AovMeta depth_meta{};
+    const bool has_meta = aul2box_bus::get_3d_aov_meta(&depth_meta, aul2box_bus::kAovChannelDepth);
+    Aul2AudioLiveBus audio{};
+    const bool has_audio = aul2box_bus::get_audio_live_bus(&audio);
+
     aul2box_bus::ScopedSrvRef depth = aul2box_bus::acquire_best_depth_srv(dev, /*prefer_3d=*/true);
     aul2box_bus::ScopedSrvRef stbn  = aul2box_bus::acquire_stbn_srv(dev);
 
     ID3D11ShaderResourceView* srvs[2] = { depth.get(), stbn.get() };
     ctx->CSSetShaderResources(1, 2, srvs);
+    // ... Dispatch Compute Shader (driven by depth_meta.view_proj / audio.beat) ...
+    state_guard.unbind_compute_io();
 
-    // ... Dispatch Compute Shader ...
-
-    // Always unbind before returning to AviUtl2 to avoid RTV/UAV hazard conflicts
-    ID3D11ShaderResourceView* nulls[2] = { nullptr, nullptr };
-    ctx->CSSetShaderResources(1, 2, nulls);
-
-    aul2box_bus::report_metrics("MyPlugin.Render", /*elapsed_us=*/320.0, /*gc_kb=*/0.0, /*draws=*/1, /*readbacks=*/0);
+    aul2box_bus::report_gpu_metrics("MyPlugin.Render", /*cpu_us=*/45.0, g_gpu_timer.last_ms(), 0.0, 1, 0);
 }
 ```

@@ -1,5 +1,7 @@
 # MSVC & Native Build Artifacts
 build_obj/
+build_cmake/
+build_cmake_*/
 *.obj
 *.exp
 *.lib
@@ -18,6 +20,7 @@ Release/
 *.aux2
 *.mod2
 *.au2pkg.zip
+SHA256SUMS.txt
 
 # Python & Tooling
 __pycache__/

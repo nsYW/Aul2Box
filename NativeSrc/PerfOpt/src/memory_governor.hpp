@@ -21,7 +21,9 @@ struct MemorySnapshot {
     uint64_t      evictions          = 0;
     uint64_t      meaningful_trims   = 0;
     uint64_t      trim_saved_bytes   = 0;
+    uint64_t      dxgi_trims         = 0;
     bool          dxgi_available     = false;
+    bool          dxgi_trim_ready    = false;
 };
 
 class MemoryGovernor {
@@ -46,6 +48,9 @@ public:
     PressureLevel pressure_level() const noexcept {
         return static_cast<PressureLevel>(m_pressure.load(std::memory_order_relaxed));
     }
+
+    // Invokes IDXGIDevice3::Trim() outside internal locks when bound to a DXGI 1.3+ device.
+    bool trim_dxgi_driver() noexcept;
 
     void record_manual_eviction(uint64_t freed_bytes) noexcept;
 
@@ -75,6 +80,7 @@ private:
     HMODULE                               m_dxgi_mod        = nullptr;
     bool                                  m_dxgi_probed     = false;
     Microsoft::WRL::ComPtr<IDXGIAdapter3> m_adapter3;
+    Microsoft::WRL::ComPtr<IDXGIDevice3>  m_dxgi_dev3;
 
     MemorySnapshot m_snap{};
     uint64_t       m_last_poll_ms      = 0;

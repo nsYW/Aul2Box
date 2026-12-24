@@ -67,43 +67,72 @@ void init_simd_dispatch() noexcept {
     refresh_simd_dispatch();
 }
 
+ThreadPool::Job* ThreadPool::pick_job_locked() noexcept {
+    while (!queue_.empty()) {
+        Job* j = queue_.front();
+        if (j->next.load(std::memory_order_relaxed) >= j->count) {
+            j->in_queue = false;
+            queue_.pop_front();
+            continue;
+        }
+        ++j->active_workers;
+        return j;
+    }
+    return nullptr;
+}
+
+void ThreadPool::run_job(Job* job) noexcept {
+    if (!job || !job->fn) return;
+    try {
+        while (true) {
+            int s = job->next.fetch_add(job->grain, std::memory_order_relaxed);
+            if (s >= job->count) break;
+            int e = std::min(job->count, s + job->grain);
+            (*job->fn)(s, e);
+        }
+    } catch (...) {
+        std::lock_guard elk(job->err_mtx);
+        if (!job->err) job->err = std::current_exception();
+        job->next.store(job->count, std::memory_order_relaxed);
+    }
+}
+
 void ThreadPool::start(uint32_t num_threads) {
     stop();
     uint32_t n = std::clamp<uint32_t>(num_threads, 1u, 32u);
     uint32_t worker_cnt = (n > 1u) ? (n - 1u) : 0u;
     stopping_ = false;
-    generation_ = 0;
-    current_job_ = nullptr;
+    queue_.clear();
     workers_.reserve(worker_cnt);
     try {
         for (uint32_t i = 0; i < worker_cnt; ++i) {
             workers_.emplace_back([this]() {
-                uint64_t my_gen = 0;
                 while (true) {
                     Job* job = nullptr;
                     {
                         std::unique_lock lk(mtx_);
-                        cv_work_.wait(lk, [&]() { return stopping_ || generation_ != my_gen; });
-                        if (stopping_) return;
-                        my_gen = generation_;
-                        job = current_job_;
-                    }
-                    if (job && job->fn) {
-                        try {
-                            while (true) {
-                                int s = job->next.fetch_add(job->grain, std::memory_order_relaxed);
-                                if (s >= job->count) break;
-                                int e = std::min(job->count, s + job->grain);
-                                (*job->fn)(s, e);
+                        cv_work_.wait(lk, [&]() {
+                            if (stopping_) return true;
+                            while (!queue_.empty() && queue_.front()->next.load(std::memory_order_relaxed) >= queue_.front()->count) {
+                                queue_.front()->in_queue = false;
+                                queue_.pop_front();
                             }
-                        } catch (...) {
-                            std::lock_guard elk(job->err_mtx);
-                            if (!job->err) job->err = std::current_exception();
-                            job->next.store(job->count, std::memory_order_relaxed);
+                            return !queue_.empty();
+                        });
+                        if (stopping_) return;
+                        job = pick_job_locked();
+                    }
+                    if (!job) continue;
+                    run_job(job);
+                    {
+                        std::lock_guard lk(mtx_);
+                        if (job->in_queue) {
+                            auto it = std::find(queue_.begin(), queue_.end(), job);
+                            if (it != queue_.end()) queue_.erase(it);
+                            job->in_queue = false;
                         }
-                        if (job->active.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-                            std::lock_guard lk(mtx_);
-                            cv_done_.notify_one();
+                        if (--job->active_workers == 0) {
+                            cv_done_.notify_all();
                         }
                     }
                 }
@@ -119,9 +148,10 @@ void ThreadPool::stop() noexcept {
     {
         std::lock_guard lk(mtx_);
         stopping_ = true;
-        current_job_ = nullptr;
+        queue_.clear();
     }
     cv_work_.notify_all();
+    cv_done_.notify_all();
     for (auto& t : workers_) {
         if (t.joinable()) t.join();
     }
@@ -135,42 +165,63 @@ void ThreadPool::parallel_for(int count, int grain, const std::function<void(int
         fn(0, count);
         return;
     }
-    std::unique_lock<std::mutex> dlk(dispatch_mtx_, std::try_to_lock);
-    if (!dlk.owns_lock()) {
-        fn(0, count);
-        return;
-    }
+
     Job job;
     job.fn = &fn;
     job.count = count;
     job.grain = grain;
     job.next.store(0, std::memory_order_relaxed);
-    job.active.store(static_cast<int>(workers_.size()), std::memory_order_relaxed);
+    job.active_workers = 1; // caller counts as active
+    job.in_queue = true;
 
     {
         std::lock_guard lk(mtx_);
-        current_job_ = &job;
-        ++generation_;
+        if (stopping_) {
+            fn(0, count);
+            return;
+        }
+        queue_.push_back(&job);
+        if (waiting_helpers_ > 0) cv_done_.notify_all();
     }
     cv_work_.notify_all();
 
-    try {
-        while (true) {
-            int s = job.next.fetch_add(grain, std::memory_order_relaxed);
-            if (s >= count) break;
-            int e = std::min(count, s + grain);
-            fn(s, e);
-        }
-    } catch (...) {
-        std::lock_guard elk(job.err_mtx);
-        if (!job.err) job.err = std::current_exception();
-        job.next.store(count, std::memory_order_relaxed);
-    }
+    // Caller participates lock-free in its own job first
+    run_job(&job);
 
     {
         std::unique_lock lk(mtx_);
-        cv_done_.wait(lk, [&]() { return job.active.load(std::memory_order_acquire) == 0; });
-        current_job_ = nullptr;
+        if (job.in_queue) {
+            auto it = std::find(queue_.begin(), queue_.end(), &job);
+            if (it != queue_.end()) queue_.erase(it);
+            job.in_queue = false;
+        }
+        --job.active_workers;
+
+        // While waiting for workers on our job, help execute any other queued jobs
+        // (eliminates deadlock on nested parallel_for AND maximizes multi-caller throughput!)
+        while (job.active_workers > 0) {
+            Job* helper = pick_job_locked();
+            if (helper) {
+                lk.unlock();
+                run_job(helper);
+                lk.lock();
+                if (helper->in_queue) {
+                    auto it = std::find(queue_.begin(), queue_.end(), helper);
+                    if (it != queue_.end()) queue_.erase(it);
+                    helper->in_queue = false;
+                }
+                if (--helper->active_workers == 0) {
+                    cv_done_.notify_all();
+                }
+            } else {
+                ++waiting_helpers_;
+                cv_done_.wait(lk, [&]() {
+                    return job.active_workers == 0 || !queue_.empty() || stopping_;
+                });
+                --waiting_helpers_;
+                if (stopping_ && job.active_workers == 0) break;
+            }
+        }
     }
 
     if (job.err) {
@@ -490,6 +541,40 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
     { L"geodesic_heat_2d",          mod_geodesic_heat_2d },
     { L"helmholtz_decompose_2d",    mod_helmholtz_decompose_2d },
     { L"poisson_blend_2d",          mod_poisson_blend_2d },
+
+    // Group M: Frontier 2D Vector, Polygons & Curves
+    { L"poly2d_boolean",                mod_poly2d_boolean },
+    { L"poly2d_offset",                 mod_poly2d_offset },
+    { L"poly2d_simplify_rdp",           mod_poly2d_simplify_rdp },
+    { L"poly2d_convex_hull",            mod_poly2d_convex_hull },
+    { L"poly2d_clipped_voronoi",        mod_poly2d_clipped_voronoi },
+    { L"poly2d_straight_skeleton_inset",mod_poly2d_straight_skeleton_inset },
+    { L"svg_path_parse",                mod_svg_path_parse },
+    { L"stroke_expand_2d",              mod_stroke_expand_2d },
+    { L"shape_morph_match_2d",          mod_shape_morph_match_2d },
+    { L"cdt_triangulate_2d",            mod_cdt_triangulate_2d },
+
+    // Group N: Frontier 2D Image Processing & Computer Vision
+    { L"fft2d_forward",                 mod_fft2d_forward },
+    { L"fft2d_inverse",                 mod_fft2d_inverse },
+    { L"phase_corr_2d",                 mod_phase_corr_2d },
+    { L"guided_filter_2d",              mod_guided_filter_2d },
+    { L"canny_edges_2d",                mod_canny_edges_2d },
+    { L"detect_features_2d",            mod_detect_features_2d },
+    { L"ransac_homography_2d",          mod_ransac_homography_2d },
+    { L"inpaint_2d",                    mod_inpaint_2d },
+    { L"skeleton_2d",                   mod_skeleton_2d },
+    { L"seam_carve_2d",                 mod_seam_carve_2d },
+
+    // Group O: Frontier 2D Physics, IK, Pathfinding & Generative
+    { L"phys2d_add_joint",              mod_phys2d_add_joint },
+    { L"phys2d_raycast",                mod_phys2d_raycast },
+    { L"ik2d_two_bone",                 mod_ik2d_two_bone },
+    { L"ik2d_fabrik_limited",           mod_ik2d_fabrik_limited },
+    { L"path2d_astar",                  mod_path2d_astar },
+    { L"crowd2d_orca_step",             mod_crowd2d_orca_step },
+    { L"blue_noise_2d",                 mod_blue_noise_2d },
+    { L"wfc_2d",                        mod_wfc_2d },
 
     { nullptr,                      nullptr }
 };

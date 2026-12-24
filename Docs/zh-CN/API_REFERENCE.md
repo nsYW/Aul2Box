@@ -1,12 +1,12 @@
-# Aul2Box v2.0.0 扩展函数库完整参考手册
+# Aul2Box 扩展函数库完整参考手册
 
 > [English](../en/API_REFERENCE.md) | **简体中文** | [日本語](../ja/API_REFERENCE.md) | [한국어](../ko/API_REFERENCE.md) | [项目主页](../../README.zh-CN.md) | [用户说明书](USER_MANUAL.md) | [脚本开发指南](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> 本文档为 **Aul2Box v2.0.0 (`_Aul2Box_AviUtl2`)** 的全量开发者参考手册，涵盖四大权威编程接口：
-> 1. **`Script\aul2box.lua`**（`local B = require("aul2box")`）全 18 分区 LuaJIT 2.1 函数库（含零 GC `B.opt` 与 `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly`）
-> 2. **`Script\aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **183** 个 C++20/AVX2 原生脚本导出
-> 3. **`Script\@Aul2Box_Shader.anm2`** 全部 **10 个 `--hidemenu` 分段 / 53 个内置 HLSL 5.0 着色器**与 `cbuffer constant0` 逐 float 布局
-> 4. **9 个 `.aux2` 原生插件**全部 **70** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度及 **`NativeSrc\PublicSDK\aul2box_bus.hpp`** C++ 跨插件共享总线开发参考
+> 本文档为 **Aul2Box (`_Aul2Box_AviUtl2`)** 的全量开发者参考手册，涵盖四大权威编程接口：
+> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 269 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
+> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **211** 个 C++20/AVX2 原生脚本导出（原 `183` + 新增 `28` 个 2D 矢量/视觉/物理/生成导出）
+> 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **11 个 `--hidemenu` 分段 / 58 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
+> 4. **9 个 `.aux2` 原生插件**全部 **78** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -28,9 +28,16 @@
   - [1.13 LuaJIT 2.1 UTF-8 安全 CJK 字符串工具 `B.utf8`](#113-luajit-21-utf-8-安全-cjk-字符串工具-butf8)
   - [1.14 时间轴进度与交错动画辅助 `B.time`](#114-时间轴进度与交错动画辅助-btime)
   - [1.15 精确 2D 多边形几何运算 `B.poly`](#115-精确-2d-多边形几何运算-bpoly)
-- [Section 2 — `obj.module("aul2box_core")` 全量 183 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-183-个-c20avx2-原生函数索引)
-- [Section 3 — `@Aul2Box_Shader.anm2` 全部 53 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-53-个内置-hlsl-50-着色器接口表)
-- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（70 导出）与 `aul2box_bus.hpp` C++ 总线参考](#section-4--9-个-aux2-原生插件-lua-桥接接口70-导出与-aul2box_bushpp-c-总线参考)
+  - [1.16 一等 2D 数学体系（`B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`、`B.obb2`、`B.rect`）](#116-一等-2d-数学体系bvec2bmat2dbmat3baabb2bobb2brect)
+  - [1.17 2D 贝塞尔曲线完整工具与 John Hobby 审美样条（`B.bezier2`、`B.hobby_curve`）](#117-2d-贝塞尔曲线完整工具与-john-hobby-审美样条bbezier2bhobby_curve)
+  - [1.18 完整 IQ 2D SDF 图元库与 CSG / 域操作符（`B.sdf`）](#118-完整-iq-2d-sdf-图元库与-csg--域操作符bsdf)
+  - [1.19 光谱颜料混色、精确 Oklch 色域裁切与 2D 合成（`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`）](#119-光谱颜料混色精确-oklch-色域裁切与-2d-合成bmixboxboklch_gamut_clipbblend2d)
+  - [1.20 2D 自动动态图形排版引擎（`B.layout2d`）](#120-2d-自动动态图形排版引擎blayout2d)
+  - [1.21 精确 2D 可见多边形、多尺度 Truchet、Penrose 密铺与次级运动（`B.geom2d_extra`）](#121-精确-2d-可见多边形多尺度-truchetpenrose-密铺与次级运动bgeom2d_extra)
+  - [1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度](#122-统一-2d-原生核心封装bphys2d视觉ikai生成与-sdf_iq2d-gpu-调度)
+- [Section 2 — `obj.module("aul2box_core")` 全量 211 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-211-个-c20avx2-原生函数索引)
+- [Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-58-个内置-hlsl-50-着色器接口表)
+- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（78 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口78-导出aul2box_bushpp-v20-与-d3d11stateguard)
 
 ---
 
@@ -473,7 +480,105 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 全量 183 个 C++20/AVX2 原生函数索引
+### 1.16 一等 2D 数学体系（`B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`、`B.obb2`、`B.rect`）
+
+零 GC 标量/对象双模式 2D 向量代数、SVG/Canvas 风格 2×3 仿射矩阵与预分配变换栈、3×3 单应性透视矩阵及 2D 包围盒图元。
+
+| 命名空间 / 签名 | 返回值 | 说明 |
+|---|---|---|
+| `B.vec2(x, y)` / `B.vec2.add/sub/mul/div/scale` | `vec2` 或 `x, y` | 支持元表运算符重载（`+` `-` `*` `/` 取负 `==` `tostring`）与零 GC 标量双返回值调用 |
+| `B.vec2.dot`, `cross`, `len2`, `len`, `norm`, `perp`, `rot`, `angle`, `angle_between` | `number` / `x, y` | 点积、2D 叉积、长度、安全归一化、逆时针 90° 法向、旋转、夹角 |
+| `B.vec2.lerp`, `slerp`, `clamp_len`, `reflect`, `project`, `dist2`, `dist`, `min`, `max`, `abs`, `floor` | `x, y` / `number` | 线性与球面 2D 插值、长度截断、反射、投影与逐分量运算 |
+| `B.mat2d.identity/translate/rotate/scale/skew/mul/det/invert` | `mat2d` (`{a,b,c,d,tx,ty}`) | 2×3 仿射矩阵全套运算（均支持传入复用 `out` 表实现零 GC） |
+| `B.mat2d.transform_pt/transform_vec/transform_poly`, `decompose`, `compose` | `x, y` / `pts` / TRS | 变换点/方向向量/多边形；分解与合成 `(tx, ty, rot, sx, sy, skew)` |
+| `B.mat2d.stack()` | `Stack` | 预分配层级变换栈：`:depth()`, `:current()`, `:reset()`, `:push()`, `:pop()`, `:concat(m)`, `:translate(tx,ty)`, `:rotate(rad)`, `:scale(sx,sy)`, `:skew(kx,ky)`, `:transform_pt(x,y)`, `:transform_vec(x,y)` |
+| `B.mat3.identity/mul/det/invert/from_mat2d/from_quad/apply_pt` | `mat3[9]` / `x, y` | 3×3 单应性矩阵、四点透视求解（`from_quad`）与透视点映射（`apply_pt`） |
+| `B.aabb2.from_pts/union/overlaps/intersect/contains_pt/pad/expand/center/size` | `aabb` / `bool` / 标量 | 轴对齐包围盒 `{minx, miny, maxx, maxy}` |
+| `B.obb2.new(cx,cy,hx,hy,angle)`, `corners`, `aabb`, `contains_pt`, `sat_overlap(a,b)` | `obb` / `bool` | 旋转 2D 有向包围盒与精确分离轴定理（SAT）相交检测 |
+| `B.rect.from_pts/from_aabb/to_aabb/union/overlaps/intersect/contains_pt/pad/inset/expand/center/size/anchor/fit_aspect` | `rect` (`{x,y,w,h}`) | UI 排版矩形工具集，含 `fit_aspect(container, src_w, src_h, mode)`（`"contain"` / `"cover"` / `"fill"`） |
+
+---
+
+### 1.17 2D 贝塞尔曲线完整工具与 John Hobby 审美样条（`B.bezier2`、`B.hobby_curve`）
+
+| 函数签名 | 返回值 | 说明 |
+|---|---|---|
+| `B.bezier2.q_to_cubic(x0,y0, x1,y1, x2,y2)` | `8 numbers` | 二次贝塞尔精确升阶为三次贝塞尔 |
+| `B.bezier2.eval/deriv/deriv2/tangent/normal/curvature(t, x0,y0, x1,y1, x2,y2[, x3,y3])` | `x, y` / `number` | 支持二次（6 坐标）与三次（8 坐标）求值、一/二阶导、单位切线/法线与有符号曲率 $\kappa(t)$ |
+| `B.bezier2.split(t, ...)` | `left, right` | 精确 de Casteljau 曲线分割 |
+| `B.bezier2.extrema(...)` / `tight_bbox(...)` | `ts` / `minx,miny,maxx,maxy` | 解析 $x,y$ 极值点与紧致包围盒 |
+| `B.bezier2.length(..., t_end)` / `arc_lut(..., n_segs)` | `number` / `lut` | GL5 弧长积分与等弧长查表（`lut.t_at_s(s_norm)`, `lut.eval_s(s_norm)`） |
+| `B.bezier2.closest_pt(px, py, ...)` | `t, cx, cy, dist` | 曲线最近点求解（采样括号 + Newton-Raphson 精化） |
+| `B.bezier2.intersect(c1, c2[, tol])` | `hits[]` | 曲线-曲线细分求交（返回 `{t1, t2, x, y}`） |
+| `B.bezier2.flatten(..., tol)` / `offset_approx(dist, ..., tol)` | `pts` / `cubics[]` | 自适应平坦度折线离散与 Tiller-Hanson 平行等距偏移近似 |
+| `B.hobby_curve(pts[, closed=false, tension=1.0])` | `cubics[]` | John D. Hobby (1986) MetaPost/Illustrator 审美 $G^2$ 平滑三次样条（三对角拟曲率方程精确求解） |
+
+---
+
+### 1.18 完整 IQ 2D SDF 图元库与 CSG / 域操作符（`B.sdf`）
+
+共 **36** 个函数（**22** 个精确解析 IQ 2D SDF 图元 + **14** 个布尔 CSG、圆角、域重复与梯度算子）：
+
+| 类别 | 函数清单（`B.sdf.*`） |
+|---|---|
+| **解析 2D 图元（22 个）** | `circle(px,py,r)`, `box(px,py,bx,by)`, `rounded_box(px,py,bx,by,r_tr,r_br,r_tl,r_bl)`, `oriented_box(px,py,ax,ay,bx,by,th)`, `chamfer_box(px,py,bx,by,chamfer)`, `segment(px,py,ax,ay,bx,by)`, `capsule(px,py,ax,ay,bx,by,r)`, `triangle(px,py,x0,y0,x1,y1,x2,y2)`, `polygon(px,py,poly)`, `ngon(px,py,r,n)`, `star(px,py,r,n,m)`, `pie(px,py,half_ang,r)`, `arc(px,py,half_ang,ra,rb)`, `ring(px,py,a,b,c)`, `ellipse(px,py,a,b)`, `parabola(px,py,k)`, `horseshoe(px,py,half_ang,r,w_len,w_th)`, `cross(px,py,bx,by,r)`, `heart(px,py,scale)`, `egg(px,py,ra,rb)`, `moon(px,py,d,ra,rb)`, `bezier(px,py,ax,ay,bx,by,cx,cy)` |
+| **CSG 与平滑混合（9 个）** | `op_union(a,b)`, `op_sub(a,b)`, `op_isect(a,b)`, `op_smin(a,b,k)`, `op_smax(a,b,k)`, `op_smin_exp(a,b,k)`, `smin_cubic(a,b,k)`, `op_chamfer_union(a,b,r)`, `op_stairs_union(a,b,r,n)` |
+| **壳层、域重复与梯度（5 个）** | `op_onion(d,th)`, `op_round(d,r)`, `op_repeat(px,py,sx,sy[,lx,ly])`, `op_repeat_polar(px,py,n)`, `grad2d(fn,px,py[,eps])` |
+
+---
+
+### 1.19 光谱颜料混色、精确 Oklch 色域裁切与 2D 合成（`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`）
+
+| 函数签名 | 返回值 | 说明 |
+|---|---|---|
+| `B.mixbox.rgb_to_latent(sr, sg, sb)` | `cR, cY, cB, cW, resR, resG, resB` | 将 sRGB 分解为双常数 7 波段 Kubelka-Munk RYBW 颜料潜空间浓度与线性残差 |
+| `B.mixbox.latent_to_rgb(cR, cY, cB, cW, resR, resG, resB)` | `sr, sg, sb` | 从 Kubelka-Munk 颜料潜空间重建 sRGB 颜色 |
+| `B.mixbox.mix(r1,g1,b1, r2,g2,b2, t)` / `mix_hex(h1, h2, t)` / `mix_n(colors, weights)` | `r, g, b` / `hex` | 物理减色颜料混合（例如蓝 + 黄自然混合出鲜明绿色，不再发灰） |
+| `B.oklch_gamut_clip(L, C, h[, mode="preserve_L"])` | `sr, sg, sb, L_out, C_out` | Bjorn Ottosson 精确 Oklch 尖点求交 sRGB 色域映射（`mode`: `"preserve_L"`, `"adaptive"`/`"soft"`, `"project_cusp"`, `"project_05"`） |
+| `B.blend2d.clear/src/dst/src_over/dst_over/src_in/dst_in/src_out/dst_out/src_atop/dst_atop/xor` | `r, g, b, a` | 全部 12 种精确预乘 Porter-Duff 合成算子（`B.blend2d.porter_duff(op, ...)`） |
+| `B.blend2d.blend_rgb(mode, sr,sg,sb, dr,dg,db)` / `B.blend2d.composite(mode, sr,sg,sb,sa, dr,dg,db,da[, opacity=1])` | `r, g, b[, a]` | 完整 W3C 可分/不可分混合模式（含 `normal`, `multiply`, `screen`, `overlay`, `color_dodge/burn`, `hard/soft_light`, `difference`, `exclusion`, `hue/saturation/color/luminosity`, `oklab`, `spectral`） |
+
+---
+
+### 1.20 2D 自动动态图形排版引擎（`B.layout2d`）
+
+| 函数签名 | 返回值 | 说明 |
+|---|---|---|
+| `B.layout2d.flex(container, items[, opts])` | `rects[]` (`{x,y,w,h,cx,cy,...}`) | CSS Flexbox 排版引擎：支持 `direction`（`"row"`/`"column"`）、`wrap`、`justify`、`align`、`gap`、`padding` 与单项 `grow`/`shrink`/`basis`/`align_self` |
+| `B.layout2d.grid(container, items[, opts])` | `rects[]` | 2D 网格排版：支持定宽、`fr` 弹性轨道、`cols`/`rows`、`col_gap`/`row_gap`、`padding` 与 `col_span`/`row_span` |
+| `B.layout2d.anchor(container, items)` | `rects[]` | 响应式锚点定位排版（`anchor_x`/`anchor_y`、`pivot_x`/`pivot_y`、`offset_x`/`offset_y`、`margin_*`） |
+
+---
+
+### 1.21 精确 2D 可见多边形、多尺度 Truchet、Penrose 密铺与次级运动（`B.geom2d_extra`）
+
+| 函数签名 | 返回值 | 说明 |
+|---|---|---|
+| `B.geom2d_extra.visibility_poly(ox, oy, segments[, max_radius])` | `ring` (`{{x,y},...}`) | 精确 $O(N \log N)$ 角扫描 2D 可见性多边形（适配 2D 射线阴影与照明） |
+| `B.geom2d_extra.truchet_multiscale(x0, y0, size, max_depth, seed, split_prob)` | `tiles[]` | 四叉树多尺度 Truchet 曲线瓦片生成器 |
+| `B.geom2d_extra.penrose_tiling(mode, radius, subdivisions)` | `tiles[]` | 精确非周期 Penrose P2（风筝与飞镖）/ P3（菱形）细分密铺生成器 |
+| `B.geom2d_extra.squash_stretch(vx, vy[, strength, max_scale])` | `sx, sy, angle` | 面积守恒（$s_x \cdot s_y = 1$）速度对齐挤压拉伸变换 |
+| `B.geom2d_extra.follow_through(vals, delay, spr, zeta, dt)` | `vals_out[]` | 弹簧耦合延迟跟随次级运动链 |
+| `B.geom2d_extra.overshoot_ease(t[, freq, decay, amp])` | `number` | 解析阻尼正弦过冲缓动 |
+| `B.geom2d_extra.wiggle(t[, freq, amp, octaves, amp_mult, seed])` | `dx, dy` | 平滑 AE 兼容多倍频程序化 2D 抖动 |
+| `B.geom2d_extra.path_follow_2d(pts, t[, closed, bank_amt])` | `x, y, angle, bank` | 等弧长路径跟随与曲率自适应倾斜角 |
+
+---
+
+### 1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度
+
+优先委派至 `aul2box_core.mod2` 硬件加速实现，缺失原生模块时优雅降级至纯 Lua 实现：
+
+| 类别 | 函数清单 |
+|---|---|
+| **2D 矢量 / 视觉封装** | `B.svg_path_parse(d[, flat_tol])`, `B.stroke_expand_2d(pts, width[, opts])`, `B.fft2d_forward(re, im, w, h)`, `B.fft2d_inverse(re, im, w, h)`, `B.phase_corr_2d(imgA, imgB, w, h)`, `B.guided_filter_2d(src, guide, w, h, radius, eps[, subsample])`, `B.canny_edges_2d(src, dst, w, h, low_th, high_th[, sigma])`, `B.detect_features_2d(src, w, h, max_pts, quality, min_dist)`, `B.ransac_homography_2d(src_pts, dst_pts, thresh, max_iters[, seed])`, `B.inpaint_2d(src, mask, dst, w, h, radius[, method])`, `B.skeleton_2d(mask, dst, w, h[, max_iters])`, `B.seam_carve_2d(src, dst, w, h, new_w, new_h)` |
+| **2D IK / 寻路 / 群体 / 生成** | `B.ik2d_two_bone(rx,ry, tx,ty, l1,l2[, bend_dir])`, `B.ik2d_fabrik_limited(joints, target, limits, iters, tol)`, `B.path2d_astar(grid, w, h, sx,sy, gx,gy[, allow_diag])`, `B.crowd2d_orca_step(agents, dt, neighbor_dist, time_horizon)`, `B.blue_noise_2d(w, h, n_pts, seed)`, `B.wfc_2d(w, h, rules, seed[, max_attempts])` |
+| **2D 刚体与关节 (`B.phys2d`)** | `B.phys2d.available()`, `create(scale)`, `add_body(h, ...)`, `add_polygon(h, ...)`, `add_plane(h, ...)`, `add_joint(h, ...)`, `raycast(h, x0,y0, x1,y1)`, `step(h, target_frame, fps, substeps)`, `get_bodies(h)`, `destroy(h)` |
+| **`@SDF_IQ2D` GPU 快捷管线** | `B.sdf_iq2d_prim(target, opts)`, `B.sdf_iq2d_csg(target, opts)`, `B.mixbox_blend_gpu(target, src_a, src_b, opts)`, `B.guided_filter_gpu(target, src, guide, opts)`, `B.page_curl_lit(target, front, back, opts)` |
+
+---
+
+## Section 2 — `obj.module("aul2box_core")` 全量 211 个 C++20/AVX2 原生函数索引
 
 `Script\aul2box_core.mod2` 是零 Lua 符号链接的官方 `module2.h` x64 原生模块（`RequiredVersion() == 2003500`，支持 LuaJIT 2.1 与 Lua 5.1 双 VM），通过 `local core = obj.module("aul2box_core")` 或 `local core = B.core()` 获取。
 
@@ -747,9 +852,58 @@ local B = load_aul2box()
 
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` 全部 53 个内置 HLSL 5.0 着色器接口表
+### 2.12 2D 矢量几何、偏置、SVG 解析与受限 Delaunay 三角化（10 个 — 新增）
 
-`Script\@Aul2Box_Shader.anm2` 包含 **10 个 `--hidemenu` 分段、53 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护）。
+| # | 函数名 | 参数 | 返回值与说明 |
+|---:|---|---|---|
+| 184 | `poly2d_boolean` | `(subj_contours, clip_contours, op=0, fill_rule=1[, subj_sizes, clip_sizes])` | 轮廓列表（`op`: `0`=并/`1`=交/`2`=差/`3`=异或；`fill_rule`: `0`=EvenOdd/`1`=NonZero/`2`=Positive/`3`=Negative） |
+| 185 | `poly2d_offset` | `(contours, delta, join="miter"\|0..2, miter_limit=2.0, arc_tol=0.25[, sizes])` | 轮廓列表；精确有向 2D 多边形内外偏置（`"miter"`/`0`、`"round"`/`1`、`"bevel"`/`2`） |
+| 186 | `poly2d_simplify_rdp` | `(pts_xy, eps=1.0, closed=false)` | `double[]`；Ramer-Douglas-Peucker 折线/闭合轮廓抽稀（闭合模式按直径点对拆分） |
+| 187 | `poly2d_convex_hull` | `(pts_xy)` | `double[]`；Andrew 单调链逆时针精确凸包（Shewchuk `orient2d`） |
+| 188 | `poly2d_clipped_voronoi` | `(sites_xy, bounds_xy4, lloyd_iters=0)` | 轮廓列表；半平面精确裁切 Voronoi 胞元（支持 `0..64` 次 Lloyd 弛豫） |
+| 189 | `poly2d_straight_skeleton_inset` | `(contours, dist=1.0)` | 轮廓列表；直骨架（Straight Skeleton）内缩轮廓生成 |
+| 190 | `svg_path_parse` | `(d_str, flat_tol=0.5)` | 元表子路径列表（或 `flat_pts, contour_sizes`）；解析完整 SVG `M/L/H/V/C/S/Q/T/A/Z` 路径 |
+| 191 | `stroke_expand_2d` | `(pts_xy, width_or_arr, closed=false, cap=0, join=1, miter_limit=4.0)` | 轮廓列表；等宽或逐顶点变宽 2D 描边展开（支持平头/圆头/方头端点与多种拐角） |
+| 192 | `shape_morph_match_2d` | `(poly_a_xy, poly_b_xy, sample_n=64)` | 元表 `{a, b, shift, cost}`（或 4 值）；等弧长重采样 + 最优循环对齐，消除形状变形扭转 |
+| 193 | `cdt_triangulate_2d` | `(outer_xy, holes, steiner_xy)` | `int[] indices, double[] verts_xy`；支持孔洞与 Steiner 点的受限 Delaunay 三角剖分 |
+
+---
+
+### 2.13 2D 计算机视觉、频域变换与图像处理（10 个 — 新增）
+
+| # | 函数名 | 参数 | 返回值与说明 |
+|---:|---|---|---|
+| 194 | `fft2d_forward` | `(re_arr, im_arr, w, h)` | `double[] out_re, double[] out_im`；基-2 / Bluestein 任意尺寸 2D 正向 FFT |
+| 195 | `fft2d_inverse` | `(re_arr, im_arr, w, h)` | `double[] out_re, double[] out_im`；归一化 2D 逆向 FFT |
+| 196 | `phase_corr_2d` | `(imgA_rgba_or_luma, imgB_rgba_or_luma, w, h)` | `table { dx, dy, response }`；FFT 亚像素相位相关平移配准（尺寸 `4..4096`） |
+| 197 | `guided_filter_2d` | `(src_rgba, guide_rgba, w, h, radius=4, eps=0.01[, dst_rgba])` | `bool`；$O(N)$ He-Sun-Tang 引导保边滤波（`radius ∈ [1,256]`） |
+| 198 | `canny_edges_2d` | `(src_rgba, w, h, lo_th=0.08, hi_th=0.20[, dst_rgba])` | `int edge_count`；高斯平滑 + Scharr 梯度 + 亚像素 NMS + 双阈值滞后 Canny 边缘检测 |
+| 199 | `detect_features_2d` | `(src_rgba, w, h, max_pts=200, thresh=0.01, min_dist=3.0)` | 元表特征列表（或 `flat_xys, count`）；Shi-Tomasi 最小特征值角点检测 |
+| 200 | `ransac_homography_2d` | `(src_xy, dst_xy, reproj_th=3.0, max_iters=1000, affine_only=false)` | 元表 `{H, inliers, inlier_mask, ok}`（或 `H[9], inliers, ok`）；自适应 RANSAC DLT 单应性/仿射估计 |
+| 201 | `inpaint_2d` | `(pix_rgba, mask_rgba, w, h, radius=5)` | `bool ok, int inpainted_px`；Telea 快速行进法（FMM）边界引导图像修复 |
+| 202 | `skeleton_2d` | `(pix_rgba, w, h, thresh=128)` | 元表 `{mask, branches, ...}`（或 `mask, flat_branches, branch_sizes`）；Zhang-Suen 拓扑细化与骨架分支提取 |
+| 203 | `seam_carve_2d` | `(pix_rgba, w, h, new_w, new_h[, dst_rgba])` | `bool ok, int out_w, int out_h`；前向能量动态规划内容感知缩放（Seam Carving） |
+
+---
+
+### 2.14 2D 物理关节、运动学、寻路、群体避障与程序生成（8 个 — 新增）
+
+| # | 函数名 | 参数 | 返回值与说明 |
+|---:|---|---|---|
+| 204 | `phys2d_add_joint` | `(h, body_a_id, body_b_id, jtype="distance"\|0..4, ax, ay, bx, by, ...)` | `int joint_id`；添加 2D 物理约束关节（`"distance"`/`0`、`"spring"`/`1`、`"revolute"`/`2`、`"weld"`/`3`、`"rope"`/`4`，上限 1024） |
+| 205 | `phys2d_raycast` | `(h, ox, oy, dx, dy, max_dist=1e6)` | 元表 `{hit, t, hx, hy, nx, ny, body_id}`（或 7 值）；对圆/胶囊/凸多边形刚体精确 2D 射线求交 |
+| 206 | `ik2d_two_bone` | `(ax,ay, tx,ty, l1,l2, bend=+1)` | `table { jx, jy, ex, ey, ang1, ang2 }`；余弦定理解析 2 骨骼 IK 求解 |
+| 207 | `ik2d_fabrik_limited` | `(joints_xy, tx,ty, min_angles, max_angles, iters=16)` | `double[] joints_xy`；带铰链角度限制的多关节 2D FABRIK 逆运动学 |
+| 208 | `path2d_astar` | `(grid_ints, gw, gh, sx,sy, gx,gy, allow_diag=true)` | `double[] path_xy`；二叉堆 2D 网格 A* 寻路（最大 2048×2048） |
+| 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2.0)` | `double[] new_vels_xy`；多线程 ORCA 互惠速度障碍群体避障线性规划求解 |
+| 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`；Ulichney Void-and-Cluster 环面 2D 蓝噪波阈值图（`size ∈ [4,128]`） |
+| 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`；香农熵波函数坍缩（WFC）瓦片求解器（`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`） |
+
+---
+
+## Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表
+
+`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 49 份 Script2 文件共内嵌 **287** 个 HLSL 5.0 着色器：**282** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
 
 **跨脚本调用语法**：
 ```lua
@@ -870,9 +1024,19 @@ obj.pixelshader(
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
+### 3.11 `@SDF_IQ2D`（5 个 — 解析 IQ 2D SDF 图元、CSG、Mixbox 光谱混色、引导滤波与光照翻页）
+
+| # | 完整调用名 | 纹理槽位 (`t*`) / 采样器 (`s*`) | `cbuffer constant0` 逐 float 布局 (`[0..N-1]`) |
+|---:|---|---|---|
+| 54 | `sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader` | 无 / 无 | `[0] w`, `[1] h`, `[2] shapeId` (`0..14`), `[3] cx`, `[4] cy`, `[5] rotRad`, `[6] scale`, `[7..10] p0..p3`, `[11] extra0`, `[12] extra1`, `[13] roundRad`, `[14] onionThick`, `[15] repeatMode`, `[16] repeatP0`, `[17] repeatP1`, `[18] outlineW`, `[19] glowRad`, `[20] glowInt`, `[21..24] fillRGBA`, `[25..27] outRGB`, `[28..30] glowRGB`, `[31] pad0` |
+| 55 | `sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader` | 无 / 无 | `[0] w`, `[1] h`, `[2] csgOp` (`0..6`), `[3] smoothK`, `[4] steps`, `[5] shapeA`, `[6] ax`, `[7] ay`, `[8] aSizeX`, `[9] aSizeY`, `[10] aRot`, `[11] shapeB`, `[12] bx`, `[13] by`, `[14] bSizeX`, `[15] bSizeY`, `[16] bRot`, `[17] bevelW`, `[18] lightAzim`, `[19] specStr`, `[20..22] col1RGB`, `[23..25] col2RGB`, `[26] pad0`, `[27] pad1` |
+| 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
+| 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
+| 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+
 ---
 
-## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（70 导出）与 `aul2box_bus.hpp` C++ 总线参考
+## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（78 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
 
 ### 4.1 两段式零拷贝 `::Dispatch` 调度范式
 
@@ -899,7 +1063,7 @@ end
 
 ---
 
-### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 70 个）
+### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 78 个）
 
 #### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2`（16 个导出，调度滤镜 `PerfOpt::Dispatch`）
 
@@ -922,18 +1086,20 @@ end
 | `purge_caches()` | `bool`；立即释放 `PerfOpt` 显存池并广播协同回收 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, pool_kb, has_hidemenu, has_read_section, has_event_listener, has_d3d_device, zero_copy_hdr }` |
 
-#### 2. `obj.module("CompKit")` — `CompKit.aux2`（11 个导出，调度滤镜 `CompKit::Dispatch`）
+#### 2. `obj.module("CompKit")` — `CompKit.aux2`（13 个导出，调度滤镜 `CompKit::Dispatch`）
 
 > 所有 `prepare_*` 均同时支持**单参数命名表 `{ ... }`** 与**位置参数**两种传参方式。
 
 | 函数签名 | 返回值与说明 |
 |---|---|
-| `prepare_rsmb(tbl \| shutter_angle, samples, sensitivity, max_blur_px, center_weight, viz_mode)` | `int token`；4 级 GPU 光流 RSMB 运动模糊（亦支持 `instance_override`） |
-| `prepare_retime_mosh(tbl \| mode, blend_t, advect_scale, refresh_rate, block_size, motion_thresh, reset_mosh)` | `int token`；光流补帧 (`mode=0`) / 速度平流 Datamosh (`mode=1`) |
+| `prepare_rsmb(tbl \| shutter_angle, samples, sensitivity, max_blur_px, center_weight, viz_mode)` | `int token`；4 级 GPU 光流 + McGuire 分块最大速度 RSMB 运动模糊（亦支持 `instance_override`） |
+| `prepare_retime_mosh(tbl \| mode, blend_t, advect_scale, refresh_rate, block_size, motion_thresh, reset_mosh)` | `int token`；双向遮挡感知光流补帧 (`mode=0`) / 速度平流 Datamosh (`mode=1`) |
 | `prepare_svgf(tbl \| temporal_strength, clamp_sigma, spatial_strength, sigma_luma, sigma_chroma, deflicker, atrous_passes, max_history)` | `int token`；SVGF 时域降噪与曝光去闪烁 |
-| `prepare_ibk_key(tbl \| screen_type, clip_black, clip_white, edge_softness, despill, choke, light_wrap, view_mode)` | `int token`；IBK 双遮罩抠像（表模式额外支持 `screen_hex`/`screen_balance`/`screen_gain`/`wrap_radius`/`wrap_hex`） |
+| `prepare_ibk_key(tbl \| screen_type, clip_black, clip_white, edge_softness, despill, choke, light_wrap, view_mode)` | `int token`；IBK 双遮罩抠像（表模式额外支持 `screen_hex`/`screen_balance`/`screen_gain`/`wrap_radius`/`wrap_hex`/`edge_extend`） |
+| `prepare_bezier_roto(tbl)` | `int token`；多曲线交互式贝塞尔 Roto（逐节点内外羽化与布尔蒙版合成） |
+| `prepare_planar_track(tbl)` | `int token`；4 点平面单应性追踪器（`output_mode`、`border_mode`、`reset_track` 与四角贴图变形） |
 | `prepare_optical_flares(tbl \| light_x, light_y, intensity, scale, chroma_disp, anamorphic, starburst, blades, ghost_str, hoop_str, dirt_str, flare_only)` | `int token`；多镜片物理 HDR 光学耀斑（表模式额外支持 `blade_rot`/`tint_hex`） |
-| `prepare_z_defocus(tbl \| depth_source, focal_depth, aperture, max_coc, blades, highlight_boost, invert_depth, viz_mode, catseye, barrel_ratio)` | `int token`；共享深度多边形/猫眼 Z-Defocus（`depth_source`: `0`=自动 / `1`=Mesh3D / `2`=SmartFX / `3`=亮度 / `4`=径向） |
+| `prepare_z_defocus(tbl \| depth_source, focal_depth, aperture, max_coc, blades, highlight_boost, invert_depth, viz_mode, catseye, barrel_ratio)` | `int token`；深度剥离共享深度多边形/猫眼 Z-Defocus（`depth_source`: `0`=自动 / `1`=Mesh3D / `2`=SmartFX / `3`=亮度 / `4`=径向） |
 | `prepare_stabilizer(tbl \| strength, min_cutoff, beta)` | `int token`；平面光流 + One-Euro 视频增稳（表模式支持 `stab_rotation`/`stab_scale`/`auto_zoom`/`max_zoom`/`border_mode`/`reset_track`） |
 | `prepare_smartvector_uv(tbl \| output_mode, occ_sigma, blend, use_lighting, reset_ref, inst)` | `int token`；长序列累积光流 SmartVector UV 追踪贴图 |
 | `prepare_laplacian_blend(tbl \| mask_mode, levels, param0, param1, param2, param3, capture_b, inst)` | `int token`；Burt-Adelson 多级拉普拉斯无接缝多频段融合（自动读取 `SmartFX` 共享 Matte SRV） |
@@ -966,13 +1132,14 @@ end
 | `clear_cache()` | `bool`；释放持久化 GPU 粒子/MPM 显存缓冲 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_particles, max_vram_mb, vram_used_kb, active_particle_sims, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr, external_depth_linked, has_mpm_2d }` |
 
-#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2`（4 个导出，无 `::Dispatch`）
+#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2`（5 个导出，无 `::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
 | `soundregister(path_utf8[, layer, frame, length])` | `bool`；通过内部异步消息队列与 `EDIT_SECTION` 可撤销地向时间轴添加音频媒体对象 |
 | `analyze_wav_beats(path_utf8[, fps=60])` | 返回只读元表对象（属性 `.bpm`, `.phase_sec`, `.duration_sec`, `.sample_rate`, `.ok`, `.beat_frames`, `.onset_frames`, `.beat_times`, `.onset_times`）；旧版宿主降级返回 `table, beat_frames, onset_frames` |
 | `measure_lufs(left_pcm_arr[, sample_rate=48000, right_pcm_arr])` | `double lufs`；精确 ITU-R BS.1770-4 积分响度测量（静音返回 `-70.0`） |
+| `live_bus()` | `table { frame_id, rms, peak, lufs_momentary, lufs_short, lufs_integrated, true_peak_dbtp, true_peak_hold_dbtp, gain_reduction_db, bass, mid, treble, beat, onset, bpm, pitch_hz, ... }`；零拷贝实时音频 MIR 与 EBU R128 响度快照 |
 | `get_capabilities()` | `table { api_version, host_version, avx2_enabled, has_cache_handle, has_edit_handle, msg_window_ready, filter_count, edit_menu_count, soundregister_queued, soundregister_applied }` |
 
 #### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2`（5 个导出，调度滤镜 `Mesh3D::Dispatch`）
@@ -996,71 +1163,85 @@ end
 | `clear_cache()` | `bool`；释放 MTSDF 字形图集与矢量文件缓存 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, dwrite_available, varfont_available, colr_available, mtsdf_tile_size, has_hidemenu, has_file_drop, vram_used_kb, cached_glyphs, cached_files }` |
 
-#### 8. `obj.module("SmartFX")` — `SmartFX.aux2`（6 个导出，调度滤镜 `SmartFX::Dispatch`）
+#### 8. `obj.module("SmartFX")` — `SmartFX.aux2`（9 个导出，调度滤镜 `SmartFX::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
-| `prepare_anime4k(strength=1, line_thin=0.35, deblur=0.75, anti_ring=0.8, passes=1[, onnx_path])` | `int token`；Anime4K-v4 CNN 超分与线稿修复（可选本地 `.onnx` DirectML 推理） |
-| `prepare_depth_relight(out_mode=0, depth_scale=1, norm_str=3, lx=0.4, ly=-0.35, lz=1.1, lr=1, lg=0.95, lb=0.86, lint=1.6, rim=0.45, amb=0.35, fog_dens=0.25, fr=0.43, fg=0.56, fb=0.72[, onnx_path])` | `int token`；单目深度估计 + 2.5D PBR 重打光与深度雾（同步刷新共享 Depth/Normal SRV） |
-| `prepare_matting(out_mode=0, sens=1, thresh=0.38, soft=0.18, guided_rad=4, edge_refine=0.85, center_prior=0.25, decon=0.65[, onnx_path])` | `int token`；免 Trimap 智能前景抠像与边缘去污（同步刷新共享 Matte SRV） |
-| `prepare_denoise(strength=0.75, sigma_luma=0.12, sigma_chroma=0.22, radius=3, detail_preserve=0.25[, onnx_path])` | `int token`；3×3 块 Joint NLM + 联合双边保边降噪 |
-| `clear_cache()` | `bool`；释放共享深度/法线/抠像纹理与 ONNX 会话缓存 |
+| `prepare_anime4k(strength=1, line_thin=0.35, deblur=0.75, anti_ring=0.8, passes=1[, onnx_path])` | `int token`；Anime4K-v4 CNN 与 4K 分块零拷贝 D3D11↔D3D12 DirectML 超分 |
+| `prepare_depth_relight(out_mode=0, depth_scale=1, norm_str=3, lx=0.4, ly=-0.35, lz=1.1, lr=1, lg=0.95, lb=0.86, lint=1.6, rim=0.45, amb=0.35, fog_dens=0.25, fr=0.43, fg=0.56, fb=0.72[, onnx_path])` | `int token`；单目深度估计 + 2.5D PBR 重打光与深度雾（同步刷新共享 Depth/Normal SRV 与 `Aul2AovMeta`） |
+| `prepare_matting(out_mode=0, sens=1, thresh=0.38, soft=0.18, guided_rad=4, edge_refine=0.85, center_prior=0.25, decon=0.65[, onnx_path])` | `int token`；免 Trimap 智能抠像、RVM 循环视频抠像与 SAM2 提示分割（同步刷新共享 Matte SRV） |
+| `prepare_denoise(strength=0.75, sigma_luma=0.12, sigma_chroma=0.22, radius=3, detail_preserve=0.25[, onnx_path])` | `int token`；3×3 块 Joint NLM + 联合双边 / DirectML 神经降噪 |
+| `prepare_frame_interp(tbl \| timestep=0.5, reset_history=false[, onnx_path])` | `int token`；RIFE 光流 / DirectML 神经补帧插值 |
+| `prepare_inpaint(tbl \| mask_mode, box_x, box_y, box_w, box_h, feather[, onnx_path])` | `int token`；LaMa / FMM GPU 物体擦除与内容修复（`mask_mode`: `0..2`） |
+| `inspect_model(onnx_path)` | `table { valid, archetype, input_count, output_count, in_channels, in_w, in_h, ... }`；离线探测本地 `.onnx` 张量布局与模型架构（SR / Depth / RVM / RIFE / SAM2 / LaMa） |
+| `clear_cache()` | `bool`；释放共享深度/法线/抠像纹理与 DirectML/ONNX 会话缓存 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, has_directml, has_ort, has_dml_ep, ort_api_version, cached_sessions, max_vram_mb, vram_used_kb, has_hidemenu, queue_capacity, queue_pending, has_depth_srv, has_normal_srv, has_matte_srv, zero_copy_hdr }` |
 
-#### 9. `obj.module("ColorIO")` — `ColorIO.aux2`（6 个导出，调度滤镜 `ColorIO::Dispatch`）
+#### 9. `obj.module("ColorIO")` — `ColorIO.aux2`（8 个导出，调度滤镜 `ColorIO::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
-| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`；37 参 ACES 2.0 / 10 Log IDT / Bradford WB / LGG / 6 扇区曲线 / 7 ODT 调色管线 |
+| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`；37 参 ACES 2.0 / 10 Log IDT / Bradford WB / LGG / 6 扇区曲线 / `.cube` 3D LUT / 7 ODT 调色管线 |
 | `prepare_scopes(use_oklab_vec=false, is_linear=false, hdr_ceil=1.25, stride=1, display_mode=-1)` | `int token`；驱动停靠窗「视频示波器」采集当前帧（4 路 LDS GPU 原子直方图） |
 | `get_last_scope_stats()` | `table { valid, total_pixels, hdr_over100_pixels, clip_zero_pixels, non_finite_pixels, max_luma, max_r, max_g, max_b, mean_luma, waveform_nonzero, parade_r_nonzero, parade_g_nonzero, parade_b_nonzero, vector_nonzero, cie_nonzero }` |
 | `get_project_prefs()` | `table { default_idt, default_odt, scope_mode, scope_vector_oklab, exr_compression, exr_half_float }` |
-| `clear_cache()` | `bool`；清理显存暂存池 |
+| `set_exr_aov_layer(layer_name)` | `bool`；切换当前 OpenEXR 多层 AOV 通道组（如 `"RGB"`、`"diffuse"`、`"depth"`） |
+| `list_exr_layers(path_utf8)` | `string`；以逗号分隔返回 OpenEXR 文件包含的全部 AOV 图层名称 |
+| `clear_cache()` | `bool`；清理显存暂存池与 3D LUT 纹理 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, idt_count, odt_count, pool_kb, has_hidemenu, has_exr_rle, has_hdr_rgbe, has_pfm, has_opt_bus, has_shared_depth, has_shared_flow, zero_copy_hdr }` |
 
 ---
 
-### 4.3 `NativeSrc\PublicSDK\aul2box_bus.hpp` C++ 跨插件共享总线开发参考
+### 4.3 `NativeSrc/PublicSDK/aul2box_bus.hpp`（v2.0）与 `d3d11_state_guard.hpp` C++ 开发参考
 
-`aul2box_bus.hpp` 是**纯头文件（Header-Only, C++17/C++20）、零外部依赖、零硬链接耦合**的跨插件公共 SDK（`kBusSdkVersion = 10200u`）。它只通过 `GetModuleHandleW` + `GetProcAddress` 动态发现已加载模块，**绝不调用 `LoadLibraryW`**，因此不会锁定任何 `.aux2` 的引用计数，完全兼容 AviUtl2 `.au2pkg` 热卸载。
+`aul2box_bus.hpp` 是**纯头文件（Header-Only, C++17/C++20）、零外部依赖、零硬链接耦合**的跨插件公共 SDK（`kBusSdkVersion = 20000u`，100% 向后兼容 v1 `10200u`）。它只通过 `GetModuleHandleW` + `GetProcAddress` 动态发现已加载模块，**绝不调用 `LoadLibraryW`**，不会锁定任何 `.aux2` 的引用计数，完全兼容 AviUtl2 `.au2pkg` 热卸载。
 
-#### 导出符号与纹理格式清单
+#### 导出符号、纹理格式与 v2.0 结构清单
 
-| 提供者模块 | 导出 C-ABI 符号 | 辅助获取函数（RAII `ScopedSrvRef`） | DXGI 纹理格式与用途 |
+| 提供者模块 | 导出 C-ABI 符号 | 辅助获取函数（`aul2box_bus::`） | DXGI 纹理格式 / 结构体与用途 |
 |---|---|---|---|
-| `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `aul2box_bus::acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` 时空蓝噪波 |
-| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` | `aul2box_bus::acquire_3d_depth_srv(dev)` | `Texture2D` `R32_FLOAT` 硬件 3D 线性深度 |
-| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` | `aul2box_bus::acquire_ai_depth_srv(dev)` | `Texture2D` `R32_FLOAT` 单目深度（另有 `acquire_best_depth_srv(dev, prefer_3d)`） |
-| `SmartFX.aux2` | `SmartFX_GetLastNormalSRV` | `aul2box_bus::acquire_normal_srv(dev)` | `Texture2D` `R16G16B16A16_FLOAT` 表面法线 |
-| `SmartFX.aux2` | `SmartFX_GetLastMatteSRV` | `aul2box_bus::acquire_matte_srv(dev)` | `Texture2D` `R16_FLOAT` / `R32_FLOAT` 前景软遮罩 |
-| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `aul2box_bus::acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` 稠密光流矢量 |
-| `PerfOpt.aux2` | `PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics` | `aul2box_bus::ScopedMemoryConsumer` / `report_metrics(...)` | 协同 VRAM/RAM 压力回收回调（`kPressureOk=0`, `kPressureWarn=1`, `kPressureCrit=2`）与微秒级性能遥测上报 |
+| `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` 时空蓝噪波 |
+| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` / `Mesh3D_GetLastNormalSRV` / `Mesh3D_GetLastMotionSRV` / `Mesh3D_GetLastObjectIdSRV` | `acquire_3d_depth_srv(dev)` / `acquire_3d_normal_srv(dev)` / `acquire_3d_motion_srv(dev)` / `acquire_3d_object_id_srv(dev)` | `R32_FLOAT` 线性深度、表面法线、3D 屏幕运动矢量、Object ID / Cryptomatte |
+| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` / `SmartFX_GetLastNormalSRV` / `SmartFX_GetLastMatteSRV` | `acquire_ai_depth_srv(dev)` / `acquire_best_depth_srv(dev, prefer_3d)` / `acquire_normal_srv(dev)` / `acquire_matte_srv(dev)` | `R32_FLOAT` 单目深度、`R16G16B16A16_FLOAT` 法线、`R16_FLOAT`/`R32_FLOAT` 软遮罩 |
+| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` 稠密双向光流矢量 |
+| `ColorIO.aux2` | `ColorIO_GetLut3DSRV` | `acquire_color_lut3d_srv(dev)` | `Texture3D` 当前生效的 `.cube` 3D LUT SRV |
+| 任意 AOV 生产者 | `Aul2Box_GetAovMeta` | `get_aov_meta(mod, channel_id, &meta)` / `get_3d_aov_meta` / `get_ai_aov_meta` / `get_comp_aov_meta` | 带版本号 **`Aul2AovMeta`**（`struct_size`, `frame_id`, `width`, `height`, `flags` [`kAovFlag*`], `depth_near`, `depth_far`, `view_proj[16]`, `gpu_time_ms`） |
+| `AudioKit.aux2` | `AudioKit_GetLiveBus` | `get_audio_live_bus(&bus)` | 带版本号 **`Aul2AudioLiveBus`**（`struct_size`, `frame_id`, `rms`, `peak`, `lufs_momentary`, `lufs_short`, `bass`, `mid`, `treble`, `beat`, `onset`, `bpm`, `pitch_hz`） |
+| `PerfOpt.aux2` | `Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics` / `PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics` | `register_plugin_v2(...)` / `ScopedMemoryConsumer` / `report_gpu_metrics(...)` / `report_metrics(...)` | Bus v2 插件注册（自动回退 v1）、协同 VRAM 回收（`kPressureOk=0`, `Warn=1`, `Crit=2`）及真实 CPU + 硬件 GPU 毫秒级遥测 |
 
-> **所有权与线程安全契约 (Bus SDK v1.1+)**：每个 `*_GetLast*SRV()` 导出在提供者内部互斥锁保护下执行 `AddRef()` 并返回**拥有所有权**的 `ID3D11ShaderResourceView*`。`aul2box_bus::acquire_*_srv(dev)` 会立即以 `ScopedSrvRef::attach` 接管所有权（无二次 `AddRef`），验证其 `ID3D11Device` 与当前 `dev` 一致，并在作用域退出时确定性调用 `Release()`。**必须在 `func_proc_video` 结束前从 `ID3D11DeviceContext` 解绑 SRV 槽位**。
+#### Bus SDK v2.0 核心 C++ 工具类（`Aul2GpuTimerRing` 与 `D3D11StateGuard`）
 
-#### 外部 C++ `.aux2` / `.auf2` 插件集成范例
+- **`aul2box_bus::Aul2GpuTimerRing` & `ScopedGpuTimer`**（`aul2box_bus.hpp`）：三缓冲非阻塞硬件 D3D11 GPU 时间戳查询环（`DISJOINT` + `TIMESTAMP_START` + `TIMESTAMP_END`）。严格使用 `D3D11_ASYNC_GETDATA_DONOTFLUSH` 轮询已完成槽位（**零管线停顿**），同时维护最新值 `last_ms()` 与平滑均值 `ema_ms()`，宿主 `ID3D11Device*` 变化时自动重建，并在 `reset()` / 析构时确定性释放全部 COM 查询对象。
+- **`aul2box_bus::D3D11StateGuard`**（`NativeSrc/PublicSDK/d3d11_state_guard.hpp`）：全管线 RAII `ID3D11DeviceContext` 状态守卫，完整保存并还原 **IA**（InputLayout、4 VB、IB、Topology）、**VS/PS/CS**（Shader、8 CB、16 SRV、8 Sampler 及保留计数器的 8 CS UAV）、**GS/HS/DS**、**RS**（State、16 Viewport、16 ScissorRect）与 **OM**（8 RTV + DSV、BlendState、DepthStencilState）。提供 `unbind_hazards()`、`unbind_compute_io()` 与 `flush_vram_reclaim()`，严禁调用破坏性的 `ClearState()`。
+
+> **所有权与线程安全契约 (Bus SDK v1.1+ / v2.0)**：每个 `*_GetLast*SRV()` 导出在提供者内部互斥锁保护下执行 `AddRef()` 并返回**拥有所有权**的 `ID3D11ShaderResourceView*`。`aul2box_bus::acquire_*_srv(dev)` 会立即以 `ScopedSrvRef::attach` 接管所有权（无二次 `AddRef`），验证 `ID3D11Device` 一致性并在作用域退出时确定性调用 `Release()`。**务必在 `func_proc_video` 中使用 `D3D11StateGuard`（或手动解绑 SRV 槽位）再返回宿主**。
+
+#### 外部 C++ `.aux2` / `.auf2` 插件集成范例（Bus SDK v2.0）
 
 ```cpp
 #include "aul2box_bus.hpp"
+#include "d3d11_state_guard.hpp"
 
 // 1. 插件级协同显存消费者（注意：必须在 UninitializePlugin 显式反注册，切勿依赖 DllMain 静态析构！）
 static aul2box_bus::ScopedMemoryConsumer* g_mem_consumer = nullptr;
+static aul2box_bus::Aul2GpuTimerRing      g_gpu_timer;
 
 static uint64_t on_vram_pressure(int pressure_level, void* userdata) {
     auto* engine = static_cast<MyGpuEngine*>(userdata);
     if (!engine) return 0ULL;
-    if (pressure_level >= aul2box_bus::kPressureCrit) {
-        return engine->purge_all_scratch();   // 返回释放的字节数
-    }
-    return engine->evict_cold_lru();
+    return (pressure_level >= aul2box_bus::kPressureCrit)
+        ? engine->purge_all_scratch()
+        : engine->evict_cold_lru();
 }
 
 void my_init_bus(MyGpuEngine* engine) {
     if (!g_mem_consumer) g_mem_consumer = new aul2box_bus::ScopedMemoryConsumer();
+    // register_now() 内部调用 register_plugin_v2，旧版 PerfOpt 自动回退 v1
     g_mem_consumer->register_now("MyPlugin", &on_vram_pressure, engine);
 }
 
 void my_uninit_bus() {
+    g_gpu_timer.reset();
     if (g_mem_consumer) {
         g_mem_consumer->unregister();
         delete g_mem_consumer;
@@ -1068,20 +1249,24 @@ void my_uninit_bus() {
     }
 }
 
-// 2. 在 func_proc_video 中零拷贝获取上游共享 Depth / STBN / Matte 并上报耗时
+// 2. 在 func_proc_video 中零拷贝获取上游 Depth/STBN + AOV 元数据 + 音频 MIR 并上报真实 GPU 耗时
 void my_render_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    aul2box_bus::D3D11StateGuard state_guard(ctx);
+    aul2box_bus::ScopedGpuTimer  gpu_scope(g_gpu_timer, dev, ctx);
+
+    Aul2AovMeta depth_meta{};
+    const bool has_meta = aul2box_bus::get_3d_aov_meta(&depth_meta, aul2box_bus::kAovChannelDepth);
+    Aul2AudioLiveBus audio{};
+    const bool has_audio = aul2box_bus::get_audio_live_bus(&audio);
+
     aul2box_bus::ScopedSrvRef depth = aul2box_bus::acquire_best_depth_srv(dev, /*prefer_3d=*/true);
     aul2box_bus::ScopedSrvRef stbn  = aul2box_bus::acquire_stbn_srv(dev);
 
     ID3D11ShaderResourceView* srvs[2] = { depth.get(), stbn.get() };
     ctx->CSSetShaderResources(1, 2, srvs);
+    // ... Dispatch Compute Shader（可用 depth_meta.view_proj / audio.beat 驱动）...
+    state_guard.unbind_compute_io();
 
-    // ... Dispatch Compute Shader ...
-
-    // 务必在返回宿主前解绑，避免后续 RTV/UAV 绑定冲突
-    ID3D11ShaderResourceView* nulls[2] = { nullptr, nullptr };
-    ctx->CSSetShaderResources(1, 2, nulls);
-
-    aul2box_bus::report_metrics("MyPlugin.Render", /*elapsed_us=*/320.0, /*gc_kb=*/0.0, /*draws=*/1, /*readbacks=*/0);
+    aul2box_bus::report_gpu_metrics("MyPlugin.Render", /*cpu_us=*/45.0, g_gpu_timer.last_ms(), 0.0, 1, 0);
 }
 ```

@@ -10,9 +10,8 @@ struct Vertex3D {
     float    tangent[4]     = { 1.0f, 0.0f, 0.0f, 1.0f };
     float    uv[2]          = { 0.0f, 0.0f };
     uint32_t color_rgba8    = 0xFFFFFFFFu;
-    uint8_t  joints[4]      = { 0, 0, 0, 0 };
+    uint16_t joints[4]      = { 0, 0, 0, 0 };    // 16-bit bone indices -> supports up to 65,535 bones (512 active)
     uint8_t  weights[4]     = { 255, 0, 0, 0 };
-    uint32_t pad            = 0;
 };
 static_assert(sizeof(Vertex3D) == 64, "Vertex3D must be exactly 64 bytes");
 static_assert(offsetof(Vertex3D, pos) == 0);
@@ -21,7 +20,7 @@ static_assert(offsetof(Vertex3D, tangent) == 24);
 static_assert(offsetof(Vertex3D, uv) == 40);
 static_assert(offsetof(Vertex3D, color_rgba8) == 48);
 static_assert(offsetof(Vertex3D, joints) == 52);
-static_assert(offsetof(Vertex3D, weights) == 56);
+static_assert(offsetof(Vertex3D, weights) == 60);
 
 enum class ProceduralMeshType : int {
     Sphere      = 0,
@@ -60,6 +59,7 @@ struct CpuMaterialData {
     int       normal_tex     = -1;
     int       mr_tex         = -1;
     int       emissive_tex   = -1;
+    int       occlusion_tex  = -1;
 };
 
 struct CpuSubMesh {
@@ -70,12 +70,14 @@ struct CpuSubMesh {
 };
 
 struct SkeletonNode {
-    int32_t parent       = -1;
-    float   translation[3] = { 0.0f, 0.0f, 0.0f };
-    float   rotation[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };
-    float   scale[3]       = { 1.0f, 1.0f, 1.0f };
-    bool    has_matrix     = false;
-    float   local_matrix[16] = {
+    int32_t      parent         = -1;
+    std::wstring name_jp;
+    std::string  name_utf8;
+    float        translation[3] = { 0.0f, 0.0f, 0.0f };
+    float        rotation[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };
+    float        scale[3]       = { 1.0f, 1.0f, 1.0f };
+    bool         has_matrix     = false;
+    float        local_matrix[16] = {
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
     };
 };
@@ -84,6 +86,7 @@ enum class AnimPath : uint8_t {
     Translation = 0,
     Rotation    = 1,
     Scale       = 2,
+    Weights     = 3,
 };
 
 enum class AnimInterp : uint8_t {
@@ -93,9 +96,10 @@ enum class AnimInterp : uint8_t {
 };
 
 struct AnimChannel {
-    int32_t            node_index = -1;
-    AnimPath           path       = AnimPath::Rotation;
-    AnimInterp         interp     = AnimInterp::Linear;
+    int32_t            node_index   = -1;
+    AnimPath           path         = AnimPath::Rotation;
+    AnimInterp         interp       = AnimInterp::Linear;
+    uint32_t           weight_count = 0;
     std::vector<float> times;
     std::vector<float> values;
 };
@@ -114,10 +118,27 @@ struct SkeletonData {
     bool                               has_skin = false;
 };
 
+struct BoneDualQuat {
+    DirectX::XMFLOAT4 real_q = { 0.0f, 0.0f, 0.0f, 1.0f };
+    DirectX::XMFLOAT4 dual_q = { 0.0f, 0.0f, 0.0f, 0.0f };
+};
+static_assert(sizeof(BoneDualQuat) == 32);
+
 struct DualQuatPalette {
-    std::array<DirectX::XMFLOAT4, kMaxBones> real_q{};
-    std::array<DirectX::XMFLOAT4, kMaxBones> dual_q{};
+    std::array<BoneDualQuat, kMaxBones> bones{};
     uint32_t active_bones = 0;
+};
+
+struct MorphDelta {
+    uint32_t vertex_index = 0;
+    float    dpos[3]      = { 0.0f, 0.0f, 0.0f };
+    float    dnrm[3]      = { 0.0f, 0.0f, 0.0f };
+};
+
+struct MorphTarget {
+    std::wstring            name;
+    float                   default_weight = 0.0f;
+    std::vector<MorphDelta> deltas;
 };
 
 struct CpuModelData {
@@ -127,6 +148,7 @@ struct CpuModelData {
     std::vector<CpuMaterialData> materials;
     std::vector<CpuTextureData>  textures;
     SkeletonData                 skeleton;
+    std::vector<MorphTarget>     morph_targets;
 
     float       bbox_min[3] = { -1.0f, -1.0f, -1.0f };
     float       bbox_max[3] = {  1.0f,  1.0f,  1.0f };
@@ -145,6 +167,7 @@ struct MeshInfoSummary {
     int textures   = 0;
     int bones      = 0;
     int animations = 0;
+    int morphs     = 0;
     int valid      = 0;
 };
 
@@ -154,8 +177,12 @@ struct RenderRequest {
 
     ProceduralMeshType model_type = ProceduralMeshType::Sphere;
     std::wstring       model_path;
+    std::wstring       motion_path;            // Optional .vmd Vocaloid Motion Data file
+    std::wstring       hdri_path;              // Optional .hdr / .exr equirectangular IBL map
     bool               auto_normalize = true;
     bool               ground_plane   = true;
+    bool               shadow_catcher = false; // Shadow Catcher ground plane for live video compositing
+    float              shadow_catcher_opacity = 0.78f;
     float              ground_y       = -1.35f;
     int                shading_mode   = 0;
 
@@ -163,9 +190,11 @@ struct RenderRequest {
     float rx = 0.0f, ry = 0.0f, rz = 0.0f;
     float scale = 1.0f;
 
-    float anim_time = 0.0f;
-    int   anim_clip = 0;
-    float dq_twist  = 0.0f;
+    float anim_time    = 0.0f;
+    int   anim_clip    = 0;
+    float dq_twist     = 0.0f;
+    int   morph_index  = 0;
+    float morph_weight = 0.0f;
 
     bool  sync_au2_camera = false;
     float au2_cam_scale   = 256.0f;
@@ -216,10 +245,14 @@ struct RenderRequest {
     float ibl_intensity  = 0.85f;
     float ibl_rot_deg    = 0.0f;
 
-    bool  cast_shadows   = true;
-    float shadow_bias    = 0.0015f;
+    bool  cast_shadows    = true;
+    float shadow_bias     = 0.0015f;
+    float shadow_softness = 0.015f; // PCSS light radius in shadow UV space
 
-    int   tonemap_mode   = 2;    // 0=Linear HDR, 1=AgX, 2=AgX Punchy, 3=Khronos Neutral, 4=ACES
+    float ao_strength     = 0.65f;  // XeGTAO strength (0 = off)
+    float ao_radius       = 0.45f;  // XeGTAO world-space radius
+
+    int   tonemap_mode   = 2;    // 0=Linear HDR, 1=AgX Linear, 2=AgX Punchy Linear, 3=Khronos Neutral Linear, 4=ACES Linear
     float exposure_ev    = 0.0f;
 
     int   frame_index    = 0;
@@ -315,4 +348,4 @@ private:
     uint64_t                    m_seq    = 0;
 };
 
-}
+} // namespace mesh3d

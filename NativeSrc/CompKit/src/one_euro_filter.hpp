@@ -48,11 +48,17 @@ private:
     double m_dx_prev     = 0.0;
 };
 
-struct SimilarityDelta {
-    double tx    = 0.0;
-    double ty    = 0.0;
-    double scale = 0.0;
-    double rot   = 0.0;
+struct Affine6DofDelta {
+    double tx     = 0.0;
+    double ty     = 0.0;
+    double a0     = 0.0; // dvx / du (normalized pixel units)
+    double a1     = 0.0; // dvx / dv
+    double b0     = 0.0; // dvy / du
+    double b1     = 0.0; // dvy / dv
+    double rot    = 0.0; // decomposed rotation (rad)
+    double log_sx = 0.0; // decomposed log scale X
+    double log_sy = 0.0; // decomposed log scale Y
+    double shear  = 0.0; // decomposed shear/skew
     int    valid_pixels = 0;
     double mean_luma    = 0.0;
 };
@@ -68,135 +74,431 @@ inline uint32_t compute_flow_reduce_stride(uint32_t width, uint32_t height) noex
     return stride;
 }
 
-inline SimilarityDelta solve_similarity_wls(const int32_t raw[10], uint32_t width, uint32_t height,
-                                            bool solve_rot, bool solve_scale,
-                                            uint32_t reduce_stride = 0u) noexcept {
-    SimilarityDelta out{};
+inline bool solve_linear_system_3x3(double G[3][3], const double b[3], double x[3]) noexcept {
+    double A[3][4] = {
+        { G[0][0], G[0][1], G[0][2], b[0] },
+        { G[1][0], G[1][1], G[1][2], b[1] },
+        { G[2][0], G[2][1], G[2][2], b[2] }
+    };
+    for (int col = 0; col < 3; ++col) {
+        int piv = col;
+        double best = std::abs(A[col][col]);
+        for (int r = col + 1; r < 3; ++r) {
+            if (std::abs(A[r][col]) > best) {
+                best = std::abs(A[r][col]);
+                piv  = r;
+            }
+        }
+        if (best < 1e-10) return false;
+        if (piv != col) {
+            for (int c = col; c < 4; ++c) std::swap(A[col][c], A[piv][c]);
+        }
+        const double inv_p = 1.0 / A[col][col];
+        for (int c = col; c < 4; ++c) A[col][c] *= inv_p;
+        for (int r = 0; r < 3; ++r) {
+            if (r == col) continue;
+            const double f = A[r][col];
+            for (int c = col; c < 4; ++c) A[r][c] -= f * A[col][c];
+        }
+    }
+    x[0] = A[0][3];
+    x[1] = A[1][3];
+    x[2] = A[2][3];
+    return std::isfinite(x[0]) && std::isfinite(x[1]) && std::isfinite(x[2]);
+}
+
+// Solves 6-DOF affine motion (tx, ty, rot, scale_x, scale_y, shear) from 14 int32 GPU reduction sums
+inline Affine6DofDelta solve_affine_6dof_wls(
+    const int32_t raw[14], uint32_t width, uint32_t height,
+    bool solve_rot, bool solve_scale, bool solve_shear,
+    uint32_t reduce_stride = 0u) noexcept {
+
+    Affine6DofDelta out{};
     constexpr double kScale    = 4.0;
     constexpr double kLumScale = 64.0;
 
-    const double W   = static_cast<double>(raw[0]) / kScale;
-    const double Su  = static_cast<double>(raw[1]) / kScale;
-    const double Sv  = static_cast<double>(raw[2]) / kScale;
-    const double Sr2 = static_cast<double>(raw[3]) / kScale;
-    const double Svx = static_cast<double>(raw[4]) / kScale;
-    const double Svy = static_cast<double>(raw[5]) / kScale;
-    const double Ssc = static_cast<double>(raw[6]) / kScale;
-    const double Srt = static_cast<double>(raw[7]) / kScale;
-    const int    cnt = raw[8];
+    const double W    = static_cast<double>(raw[0])  / kScale;
+    const double Su   = static_cast<double>(raw[1])  / kScale;
+    const double Sv   = static_cast<double>(raw[2])  / kScale;
+    const double Suu  = static_cast<double>(raw[3])  / kScale;
+    const double Suv  = static_cast<double>(raw[4])  / kScale;
+    const double Svv  = static_cast<double>(raw[5])  / kScale;
+    const double Svx  = static_cast<double>(raw[6])  / kScale;
+    const double Suvx = static_cast<double>(raw[7])  / kScale;
+    const double Svvx = static_cast<double>(raw[8])  / kScale;
+    const double Svy  = static_cast<double>(raw[9])  / kScale;
+    const double Suvy = static_cast<double>(raw[10]) / kScale;
+    const double Svvy = static_cast<double>(raw[11]) / kScale;
+    const int    cnt  = raw[12];
 
     const uint32_t stride = (reduce_stride >= 2u) ? reduce_stride : compute_flow_reduce_stride(width, height);
     const uint64_t sub_px =
         ((static_cast<uint64_t>(width)  + stride - 1ULL) / stride) *
         ((static_cast<uint64_t>(height) + stride - 1ULL) / stride);
     out.valid_pixels = cnt;
-    out.mean_luma    = (sub_px > 0ULL) ? (static_cast<double>(raw[9]) / (kLumScale * static_cast<double>(sub_px))) : 0.0;
+    out.mean_luma    = (sub_px > 0ULL) ? (static_cast<double>(raw[13]) / (kLumScale * static_cast<double>(sub_px))) : 0.0;
 
-    if (cnt < 16 || W < 4.0) {
-        return out;
-    }
+    if (cnt < 16 || W < 4.0) return out;
 
-    if (!solve_rot && !solve_scale) {
+    if (!solve_rot && !solve_scale && !solve_shear) {
         out.tx = std::clamp(Svx / W, -128.0, 128.0);
         out.ty = std::clamp(Svy / W, -128.0, 128.0);
         return out;
     }
 
     const double reg_t = 1e-3;
-    const double reg_r = solve_rot   ? 1.0 : 1e9;
-    const double reg_s = solve_scale ? 1.0 : 1e9;
-
-    double A[4][5] = {
-        { W + reg_t,  0.0,       Su,          -Sv,           Svx },
-        { 0.0,        W + reg_t, Sv,           Su,           Svy },
-        { Su,         Sv,        Sr2 + reg_s,  0.0,          Ssc },
-        { -Sv,        Su,        0.0,          Sr2 + reg_r,  Srt }
+    const double reg_l = (solve_rot || solve_scale || solve_shear) ? 1.5 : 1e9;
+    double G[3][3] = {
+        { W + reg_t, Su,           Sv          },
+        { Su,        Suu + reg_l,  Suv         },
+        { Sv,        Suv,          Svv + reg_l }
     };
+    const double bx[3] = { Svx, Suvx, Svvx };
+    const double by[3] = { Svy, Suvy, Svvy };
+    double sx_sol[3] = {}, sy_sol[3] = {};
 
-    for (int col = 0; col < 4; ++col) {
-        int piv = col;
-        double best = std::abs(A[col][col]);
-        for (int r = col + 1; r < 4; ++r) {
-            if (std::abs(A[r][col]) > best) {
-                best = std::abs(A[r][col]);
-                piv  = r;
-            }
-        }
-        if (best < 1e-10) {
-            out.tx = std::clamp(Svx / W, -128.0, 128.0);
-            out.ty = std::clamp(Svy / W, -128.0, 128.0);
-            return out;
-        }
-        if (piv != col) {
-            for (int c = col; c < 5; ++c) {
-                std::swap(A[col][c], A[piv][c]);
-            }
-        }
-        const double inv_p = 1.0 / A[col][col];
-        for (int c = col; c < 5; ++c) {
-            A[col][c] *= inv_p;
-        }
-        for (int r = 0; r < 4; ++r) {
-            if (r == col) continue;
-            const double f = A[r][col];
-            for (int c = col; c < 5; ++c) {
-                A[r][c] -= f * A[col][c];
-            }
-        }
+    if (!solve_linear_system_3x3(G, bx, sx_sol) || !solve_linear_system_3x3(G, by, sy_sol)) {
+        out.tx = std::clamp(Svx / W, -128.0, 128.0);
+        out.ty = std::clamp(Svy / W, -128.0, 128.0);
+        return out;
     }
 
     const double rad = (std::max)(0.5 * static_cast<double>((std::max)(width, height)), 1.0);
-    out.tx    = std::isfinite(A[0][4]) ? std::clamp(A[0][4], -128.0, 128.0) : 0.0;
-    out.ty    = std::isfinite(A[1][4]) ? std::clamp(A[1][4], -128.0, 128.0) : 0.0;
-    out.scale = (solve_scale && std::isfinite(A[2][4])) ? std::clamp(A[2][4] / rad, -0.15, 0.15) : 0.0;
-    out.rot   = (solve_rot   && std::isfinite(A[3][4])) ? std::clamp(A[3][4] / rad, -0.25, 0.25) : 0.0;
+    out.tx = std::clamp(sx_sol[0], -128.0, 128.0);
+    out.ty = std::clamp(sy_sol[0], -128.0, 128.0);
+    out.a0 = std::clamp(sx_sol[1], -0.25 * rad, 0.25 * rad);
+    out.a1 = std::clamp(sx_sol[2], -0.25 * rad, 0.25 * rad);
+    out.b0 = std::clamp(sy_sol[1], -0.25 * rad, 0.25 * rad);
+    out.b1 = std::clamp(sy_sol[2], -0.25 * rad, 0.25 * rad);
+
+    // QR decomposition of 2x2 Jacobian J = [[1 + a0/R, a1/R], [b0/R, 1 + b1/R]] = R(theta) * [[sx, sx*shear], [0, sy]]
+    const double m00 = 1.0 + out.a0 / rad;
+    const double m01 =       out.a1 / rad;
+    const double m10 =       out.b0 / rad;
+    const double m11 = 1.0 + out.b1 / rad;
+
+    const double theta = std::atan2(m10, m00);
+    const double c = std::cos(theta);
+    const double s = std::sin(theta);
+
+    // R(-theta) * M
+    const double r00 =  c * m00 + s * m10;
+    const double r01 =  c * m01 + s * m11;
+    const double r11 = -s * m01 + c * m11;
+
+    const double sc_x = std::clamp(r00, 0.85, 1.15);
+    const double sc_y = std::clamp(r11, 0.85, 1.15);
+    const double sh   = std::clamp(r01 / (std::max)(sc_x, 0.25), -0.15, 0.15);
+
+    out.rot = solve_rot ? std::clamp(theta, -0.25, 0.25) : 0.0;
+    if (solve_scale) {
+        if (solve_shear) {
+            out.log_sx = std::log(sc_x);
+            out.log_sy = std::log(sc_y);
+        } else {
+            const double iso = std::log(std::clamp(0.5 * (sc_x + sc_y), 0.85, 1.15));
+            out.log_sx = iso;
+            out.log_sy = iso;
+        }
+    }
+    out.shear = solve_shear ? sh : 0.0;
     return out;
 }
 
 struct StabilizerTrajectory {
-    double cum_x     = 0.0;
-    double cum_y     = 0.0;
-    double cum_rot   = 0.0;
-    double cum_log_s = 0.0;
+    double cum_x      = 0.0;
+    double cum_y      = 0.0;
+    double cum_rot    = 0.0;
+    double cum_log_sx = 0.0;
+    double cum_log_sy = 0.0;
+    double cum_shear  = 0.0;
 
     OneEuroChannel euro_x;
     OneEuroChannel euro_y;
     OneEuroChannel euro_rot;
-    OneEuroChannel euro_scale;
+    OneEuroChannel euro_sx;
+    OneEuroChannel euro_sy;
+    OneEuroChannel euro_shear;
 
     double last_corr_x     = 0.0;
     double last_corr_y     = 0.0;
     double last_corr_rot   = 0.0;
-    double last_corr_scale = 1.0;
+    double last_corr_sx    = 1.0;
+    double last_corr_sy    = 1.0;
+    double last_corr_shear = 0.0;
+
+    Affine6DofDelta last_delta{};
+    bool            has_delta = false;
 
     void reset() noexcept {
-        cum_x = cum_y = cum_rot = cum_log_s = 0.0;
+        cum_x = cum_y = cum_rot = cum_log_sx = cum_log_sy = cum_shear = 0.0;
         euro_x.reset(0.0);
         euro_y.reset(0.0);
         euro_rot.reset(0.0);
-        euro_scale.reset(0.0);
-        last_corr_x = last_corr_y = last_corr_rot = 0.0;
-        last_corr_scale = 1.0;
+        euro_sx.reset(0.0);
+        euro_sy.reset(0.0);
+        euro_shear.reset(0.0);
+        last_corr_x = last_corr_y = last_corr_rot = last_corr_shear = 0.0;
+        last_corr_sx = last_corr_sy = 1.0;
+        last_delta = Affine6DofDelta{};
+        has_delta  = false;
     }
 
-    void update(const SimilarityDelta& d, double dt, double min_cutoff, double beta,
+    void update(const Affine6DofDelta& d, double dt, double min_cutoff, double beta,
                 double strength, double max_shift_px, double max_rot_rad) noexcept {
-        cum_x     += d.tx;
-        cum_y     += d.ty;
-        cum_rot   += d.rot;
-        cum_log_s += std::log(std::clamp(1.0 + d.scale, 0.85, 1.15));
+        last_delta  = d;
+        has_delta   = true;
 
-        const double sm_x = euro_x.filter(cum_x, dt, min_cutoff, beta);
-        const double sm_y = euro_y.filter(cum_y, dt, min_cutoff, beta);
-        const double sm_r = euro_rot.filter(cum_rot, dt, min_cutoff, beta);
-        const double sm_s = euro_scale.filter(cum_log_s, dt, min_cutoff, beta);
+        cum_x      += d.tx;
+        cum_y      += d.ty;
+        cum_rot    += d.rot;
+        cum_log_sx += d.log_sx;
+        cum_log_sy += d.log_sy;
+        cum_shear  += d.shear;
+
+        const double sm_x  = euro_x.filter(cum_x, dt, min_cutoff, beta);
+        const double sm_y  = euro_y.filter(cum_y, dt, min_cutoff, beta);
+        const double sm_r  = euro_rot.filter(cum_rot, dt, min_cutoff, beta);
+        const double sm_sx = euro_sx.filter(cum_log_sx, dt, min_cutoff, beta);
+        const double sm_sy = euro_sy.filter(cum_log_sy, dt, min_cutoff, beta);
+        const double sm_sh = euro_shear.filter(cum_shear, dt, min_cutoff, beta);
 
         const double s = std::clamp(strength, 0.0, 1.0);
         last_corr_x     = std::clamp((sm_x - cum_x) * s, -max_shift_px, max_shift_px);
         last_corr_y     = std::clamp((sm_y - cum_y) * s, -max_shift_px, max_shift_px);
         last_corr_rot   = std::clamp((sm_r - cum_rot) * s, -max_rot_rad, max_rot_rad);
-        last_corr_scale = std::exp(std::clamp((sm_s - cum_log_s) * s, -0.25, 0.25));
+        last_corr_sx    = std::exp(std::clamp((sm_sx - cum_log_sx) * s, -0.25, 0.25));
+        last_corr_sy    = std::exp(std::clamp((sm_sy - cum_log_sy) * s, -0.25, 0.25));
+        last_corr_shear = std::clamp((sm_sh - cum_shear) * s, -0.18, 0.18);
+    }
+
+    // Builds 3x3 inverse pixel-space affine warp matrix mapping dst pixel -> src pixel
+    void build_inverse_warp_matrix(uint32_t w, uint32_t h, bool auto_zoom, double max_zoom, float out_h[9]) const noexcept {
+        const double cx = 0.5 * static_cast<double>(w);
+        const double cy = 0.5 * static_cast<double>(h);
+
+        double zoom = 1.0;
+        if (auto_zoom) {
+            const double abs_x   = std::abs(last_corr_x);
+            const double abs_y   = std::abs(last_corr_y);
+            const double abs_rot = std::abs(last_corr_rot);
+            const double abs_sh  = std::abs(last_corr_shear);
+            const double half_w  = (std::max)(cx, 1.0);
+            const double half_h  = (std::max)(cy, 1.0);
+            const double cr      = std::cos(abs_rot);
+            const double sr      = std::sin(abs_rot);
+            const double req_x   = (half_w * cr + half_h * (sr + abs_sh) + abs_x) / half_w;
+            const double req_y   = (half_h * cr + half_w * sr + abs_y) / half_h;
+            const double z_req   = (std::max)(1.0, (std::max)(req_x, req_y));
+            zoom = (std::min)(z_req, std::clamp(max_zoom, 1.0, 2.0));
+        }
+
+        const double inv_sx = 1.0 / (std::max)(last_corr_sx * zoom, 0.25);
+        const double inv_sy = 1.0 / (std::max)(last_corr_sy * zoom, 0.25);
+        const double sh     = -last_corr_shear;
+        const double cr     = std::cos(-last_corr_rot);
+        const double sr     = std::sin(-last_corr_rot);
+
+        // Centered linear inverse: L = R(-rot) * [[inv_sx, sh * inv_sy], [0, inv_sy]]
+        const double l00 = cr * inv_sx;
+        const double l01 = cr * (sh * inv_sy) - sr * inv_sy;
+        const double l10 = sr * inv_sx;
+        const double l11 = sr * (sh * inv_sy) + cr * inv_sy;
+
+        // src = L * (dst - C) + C - (corr_x, corr_y)
+        const double tx = cx - last_corr_x - (l00 * cx + l01 * cy);
+        const double ty = cy - last_corr_y - (l10 * cx + l11 * cy);
+
+        out_h[0] = static_cast<float>(l00); out_h[1] = static_cast<float>(l01); out_h[2] = static_cast<float>(tx);
+        out_h[3] = static_cast<float>(l10); out_h[4] = static_cast<float>(l11); out_h[5] = static_cast<float>(ty);
+        out_h[6] = 0.0f;                    out_h[7] = 0.0f;                    out_h[8] = 1.0f;
     }
 };
 
+// 3x3 Homography utilities & Hartley-normalized Cauchy IRLS 8-DOF Solver (for 4-Point Planar Tracker)
+inline void mat3_identity(double H[9]) noexcept {
+    H[0] = 1.0; H[1] = 0.0; H[2] = 0.0;
+    H[3] = 0.0; H[4] = 1.0; H[5] = 0.0;
+    H[6] = 0.0; H[7] = 0.0; H[8] = 1.0;
 }
+
+inline void mat3_mul(const double A[9], const double B[9], double C[9]) noexcept {
+    double tmp[9] = {};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            tmp[r * 3 + c] =
+                A[r * 3 + 0] * B[0 * 3 + c] +
+                A[r * 3 + 1] * B[1 * 3 + c] +
+                A[r * 3 + 2] * B[2 * 3 + c];
+        }
+    }
+    const double nrm = (std::abs(tmp[8]) > 1e-12) ? (1.0 / tmp[8]) : 1.0;
+    for (int i = 0; i < 9; ++i) C[i] = tmp[i] * nrm;
+}
+
+inline bool mat3_invert(const double H[9], double inv[9]) noexcept {
+    const double a = H[0], b = H[1], c = H[2];
+    const double d = H[3], e = H[4], f = H[5];
+    const double g = H[6], h = H[7], i = H[8];
+
+    const double c00 =  (e * i - f * h);
+    const double c01 = -(d * i - f * g);
+    const double c02 =  (d * h - e * g);
+    const double det = a * c00 + b * c01 + c * c02;
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+        mat3_identity(inv);
+        return false;
+    }
+    const double inv_det = 1.0 / det;
+    inv[0] = c00 * inv_det;
+    inv[1] = -(b * i - c * h) * inv_det;
+    inv[2] =  (b * f - c * e) * inv_det;
+    inv[3] = c01 * inv_det;
+    inv[4] =  (a * i - c * g) * inv_det;
+    inv[5] = -(a * f - c * d) * inv_det;
+    inv[6] = c02 * inv_det;
+    inv[7] = -(a * h - b * g) * inv_det;
+    inv[8] =  (a * e - b * d) * inv_det;
+    return true;
+}
+
+inline void mat3_project(const double H[9], double x, double y, double& ox, double& oy) noexcept {
+    const double w = H[6] * x + H[7] * y + H[8];
+    const double iw = (std::abs(w) > 1e-9) ? (1.0 / w) : 1.0;
+    ox = (H[0] * x + H[1] * y + H[2]) * iw;
+    oy = (H[3] * x + H[4] * y + H[5]) * iw;
+}
+
+struct PlanarCorrSample {
+    float x0, y0, x1, y1, conf, valid;
+};
+
+inline bool solve_linear_system_8x8(double M[8][9], double sol[8]) noexcept {
+    for (int col = 0; col < 8; ++col) {
+        int piv = col;
+        double best = std::abs(M[col][col]);
+        for (int r = col + 1; r < 8; ++r) {
+            if (std::abs(M[r][col]) > best) {
+                best = std::abs(M[r][col]);
+                piv  = r;
+            }
+        }
+        if (best < 1e-11) return false;
+        if (piv != col) {
+            for (int c = col; c < 9; ++c) std::swap(M[col][c], M[piv][c]);
+        }
+        const double inv_p = 1.0 / M[col][col];
+        for (int c = col; c < 9; ++c) M[col][c] *= inv_p;
+        for (int r = 0; r < 8; ++r) {
+            if (r == col) continue;
+            const double f = M[r][col];
+            for (int c = col; c < 9; ++c) M[r][c] -= f * M[col][c];
+        }
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (!std::isfinite(M[i][8])) return false;
+        sol[i] = M[i][8];
+    }
+    return true;
+}
+
+// Solves 8-DOF perspective homography H mapping (x0, y0) -> (x1, y1) via Hartley-normalized Cauchy IRLS DLT
+inline bool solve_homography_dlt_irls(const PlanarCorrSample* samples, int count, double out_H[9]) noexcept {
+    mat3_identity(out_H);
+    if (!samples || count < 4) return false;
+
+    double mx0 = 0.0, my0 = 0.0, mx1 = 0.0, my1 = 0.0, wsum = 0.0;
+    int valid_cnt = 0;
+    for (int i = 0; i < count; ++i) {
+        if (samples[i].valid > 0.5f && samples[i].conf > 0.05f &&
+            std::isfinite(samples[i].x0) && std::isfinite(samples[i].y0) &&
+            std::isfinite(samples[i].x1) && std::isfinite(samples[i].y1)) {
+            const double w = static_cast<double>(samples[i].conf);
+            mx0 += samples[i].x0 * w;
+            my0 += samples[i].y0 * w;
+            mx1 += samples[i].x1 * w;
+            my1 += samples[i].y1 * w;
+            wsum += w;
+            ++valid_cnt;
+        }
+    }
+    if (valid_cnt < 4 || wsum < 1e-4) return false;
+    mx0 /= wsum; my0 /= wsum;
+    mx1 /= wsum; my1 /= wsum;
+
+    double d0 = 0.0, d1 = 0.0;
+    for (int i = 0; i < count; ++i) {
+        if (samples[i].valid > 0.5f && samples[i].conf > 0.05f) {
+            const double w = static_cast<double>(samples[i].conf);
+            d0 += std::hypot(samples[i].x0 - mx0, samples[i].y0 - my0) * w;
+            d1 += std::hypot(samples[i].x1 - mx1, samples[i].y1 - my1) * w;
+        }
+    }
+    const double s0 = (d0 / wsum > 1e-3) ? (1.4142135623730951 / (d0 / wsum)) : 1.0;
+    const double s1 = (d1 / wsum > 1e-3) ? (1.4142135623730951 / (d1 / wsum)) : 1.0;
+
+    double h_norm[9];
+    mat3_identity(h_norm);
+
+    for (int iter = 0; iter < 4; ++iter) {
+        double M[8][9] = {};
+        for (int i = 0; i < count; ++i) {
+            if (samples[i].valid <= 0.5f || samples[i].conf <= 0.05f) continue;
+            const double x = (samples[i].x0 - mx0) * s0;
+            const double y = (samples[i].y0 - my0) * s0;
+            const double u = (samples[i].x1 - mx1) * s1;
+            const double v = (samples[i].y1 - my1) * s1;
+
+            double w = static_cast<double>(samples[i].conf);
+            if (iter > 0) {
+                double pu = 0.0, pv = 0.0;
+                mat3_project(h_norm, x, y, pu, pv);
+                const double r2 = (pu - u) * (pu - u) + (pv - v) * (pv - v);
+                w *= 1.0 / (1.0 + r2 / (0.04 * 0.04));
+            }
+
+            // Row 1: h0*x + h1*y + h2 - h6*x*u - h7*y*u = u
+            const double r1[8] = { x, y, 1.0, 0.0, 0.0, 0.0, -x * u, -y * u };
+            // Row 2: h3*x + h4*y + h5 - h6*x*v - h7*y*v = v
+            const double r2[8] = { 0.0, 0.0, 0.0, x, y, 1.0, -x * v, -y * v };
+
+            for (int r = 0; r < 8; ++r) {
+                for (int c = 0; c < 8; ++c) {
+                    M[r][c] += w * (r1[r] * r1[c] + r2[r] * r2[c]);
+                }
+                M[r][8] += w * (r1[r] * u + r2[r] * v);
+            }
+        }
+
+        // Mild Tikhonov prior toward identity (especially stabilizing perspective terms h6, h7 on noisy frames)
+        const double reg_lin = 1e-4;
+        const double reg_per = 1e-3;
+        M[0][0] += reg_lin; M[0][8] += reg_lin;
+        M[1][1] += reg_lin;
+        M[2][2] += reg_lin;
+        M[3][3] += reg_lin;
+        M[4][4] += reg_lin; M[4][8] += reg_lin;
+        M[5][5] += reg_lin;
+        M[6][6] += reg_per;
+        M[7][7] += reg_per;
+
+        double sol[8] = {};
+        if (!solve_linear_system_8x8(M, sol)) {
+            if (iter == 0) return false;
+            break;
+        }
+        h_norm[0] = sol[0]; h_norm[1] = sol[1]; h_norm[2] = sol[2];
+        h_norm[3] = sol[3]; h_norm[4] = sol[4]; h_norm[5] = sol[5];
+        h_norm[6] = sol[6]; h_norm[7] = sol[7]; h_norm[8] = 1.0;
+    }
+
+    // Denormalize: H = inv(T1) * H_norm * T0
+    const double T0[9] = { s0, 0.0, -s0 * mx0, 0.0, s0, -s0 * my0, 0.0, 0.0, 1.0 };
+    const double invT1[9] = { 1.0 / s1, 0.0, mx1, 0.0, 1.0 / s1, my1, 0.0, 0.0, 1.0 };
+    double tmp[9];
+    mat3_mul(h_norm, T0, tmp);
+    mat3_mul(invT1, tmp, out_H);
+    return std::isfinite(out_H[0]) && std::isfinite(out_H[4]) && std::isfinite(out_H[8]);
+}
+
+} // namespace scomp

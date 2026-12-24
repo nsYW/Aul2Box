@@ -149,6 +149,9 @@ FILTER_ITEM_TRACK  g_tx_h         = { L"Height",           720.0,  64.0, 4096.0,
 FILTER_ITEM_TEXT   g_tx_text      = { L"Text",            L"AviUtl2 TextVec\nMTSDF Typography" };
 FILTER_ITEM_STRING g_tx_font      = { L"Font Family",     L"Segoe UI" };
 FILTER_ITEM_SELECT g_tx_align     = { L"Alignment",        1,     g_tx_align_opts };
+FILTER_ITEM_CHECK  g_tx_vertical  = { L"Vertical CJK",     false };
+FILTER_ITEM_CHECK  g_tx_word_wrap = { L"Word Wrap",        false };
+FILTER_ITEM_TRACK  g_tx_box_w     = { L"Wrap Width",       0.0,   0.0, 4096.0, 8.0 };
 FILTER_ITEM_TRACK  g_tx_weight    = { L"Weight (wght)",    400.0, 100.0,  900.0, 10.0 };
 FILTER_ITEM_TRACK  g_tx_wdth      = { L"Width Axis (wdth)",100.0,  50.0,  200.0,  1.0 };
 FILTER_ITEM_TRACK  g_tx_slant     = { L"Slant (slnt)",       0.0, -20.0,   20.0,  0.5 };
@@ -157,6 +160,15 @@ FILTER_ITEM_TRACK  g_tx_lspace    = { L"Line Spacing",       1.2,   0.5,    3.0,
 FILTER_ITEM_TRACK  g_tx_size      = { L"Font Size",         72.0,  12.0,  512.0,  1.0 };
 FILTER_ITEM_TRACK  g_tx_zoom      = { L"Zoom (%)",         100.0,  10.0, 1000.0,  1.0 };
 FILTER_ITEM_TRACK  g_tx_rot       = { L"Rotate",             0.0,-360.0,  360.0,  0.5 };
+
+FILTER_ITEM_GROUP  g_tx_grp_anim  = { L"Per-Character Range Animator", false };
+FILTER_ITEM_TRACK  g_tx_an_prog   = { L"Anim Progress",      1.0,   0.0,    1.0,  0.01 };
+FILTER_ITEM_TRACK  g_tx_an_stag   = { L"Anim Stagger",       0.0,   0.0,    1.0,  0.01 };
+FILTER_ITEM_TRACK  g_tx_an_dx     = { L"Char Offset X",      0.0,-500.0,  500.0,  1.0 };
+FILTER_ITEM_TRACK  g_tx_an_dy     = { L"Char Offset Y",      0.0,-500.0,  500.0,  1.0 };
+FILTER_ITEM_TRACK  g_tx_an_scl    = { L"Char Scale",         1.0,   0.0,    5.0,  0.02 };
+FILTER_ITEM_TRACK  g_tx_an_rot    = { L"Char Rotate",        0.0,-360.0,  360.0,  1.0 };
+FILTER_ITEM_TRACK  g_tx_an_alp    = { L"Char Alpha",         1.0,   0.0,    1.0,  0.01 };
 
 FILTER_ITEM_GROUP  g_tx_grp_style = { L"MTSDF Fill, Dual Outline, Glow & Shadow", true };
 FILTER_ITEM_COLOR  g_tx_fill_col  = { L"Fill Color",      0xFFFFFF };
@@ -177,8 +189,11 @@ FILTER_ITEM_GROUP  g_tx_grp_end   = { L"", true };
 
 void* g_mtsdf_text_items[] = {
     &g_tx_grp_txt,   &g_tx_w, &g_tx_h, &g_tx_text, &g_tx_font, &g_tx_align,
+                     &g_tx_vertical, &g_tx_word_wrap, &g_tx_box_w,
                      &g_tx_weight, &g_tx_wdth, &g_tx_slant, &g_tx_track, &g_tx_lspace,
                      &g_tx_size, &g_tx_zoom, &g_tx_rot,
+    &g_tx_grp_anim,  &g_tx_an_prog, &g_tx_an_stag, &g_tx_an_dx, &g_tx_an_dy,
+                     &g_tx_an_scl, &g_tx_an_rot, &g_tx_an_alp,
     &g_tx_grp_style, &g_tx_fill_col, &g_tx_hdr, &g_tx_out_w, &g_tx_out_c1, &g_tx_out_c2,
                      &g_tx_bevel, &g_tx_glow_r, &g_tx_glow_i, &g_tx_glow_c,
                      &g_tx_sh_op, &g_tx_sh_blur, &g_tx_sh_dx, &g_tx_sh_dy, &g_tx_sh_col,
@@ -207,15 +222,25 @@ bool proc_video_mtsdf_text(FILTER_PROC_VIDEO* video) {
     auto& tx = req.text;
     tx.text         = (g_tx_text.value) ? g_tx_text.value : L"";
     tx.font_family  = (g_tx_font.value && g_tx_font.value[0] != L'\0') ? g_tx_font.value : L"Segoe UI";
-    tx.align        = clamp_i(g_tx_align.value, 0, 2);
-    tx.weight       = safe_finite_f(g_tx_weight.value, 400.0f);
-    tx.width_axis   = safe_finite_f(g_tx_wdth.value,   100.0f);
-    tx.slant        = safe_finite_f(g_tx_slant.value,    0.0f);
-    tx.tracking     = safe_finite_f(g_tx_track.value,    0.0f);
-    tx.line_spacing = safe_finite_f(g_tx_lspace.value,   1.2f);
-    tx.font_size    = safe_finite_f(g_tx_size.value,    72.0f);
-    tx.zoom         = safe_finite_f(g_tx_zoom.value,   100.0f) * 0.01f;
-    tx.rotate_deg   = safe_finite_f(g_tx_rot.value,      0.0f);
+    tx.align           = clamp_i(g_tx_align.value, 0, 2);
+    tx.vertical        = g_tx_vertical.value;
+    tx.word_wrap       = g_tx_word_wrap.value;
+    tx.box_width       = safe_finite_f(g_tx_box_w.value, 0.0f);
+    tx.weight          = safe_finite_f(g_tx_weight.value, 400.0f);
+    tx.width_axis      = safe_finite_f(g_tx_wdth.value,   100.0f);
+    tx.slant           = safe_finite_f(g_tx_slant.value,    0.0f);
+    tx.tracking        = safe_finite_f(g_tx_track.value,    0.0f);
+    tx.line_spacing    = safe_finite_f(g_tx_lspace.value,   1.2f);
+    tx.font_size       = safe_finite_f(g_tx_size.value,    72.0f);
+    tx.zoom            = safe_finite_f(g_tx_zoom.value,   100.0f) * 0.01f;
+    tx.rotate_deg      = safe_finite_f(g_tx_rot.value,      0.0f);
+    tx.anim_progress   = clamp_f(safe_finite_f(g_tx_an_prog.value, 1.0f), 0.0f, 1.0f);
+    tx.anim_stagger    = clamp_f(safe_finite_f(g_tx_an_stag.value, 0.0f), 0.0f, 1.0f);
+    tx.anim_offset_x   = safe_finite_f(g_tx_an_dx.value, 0.0f);
+    tx.anim_offset_y   = safe_finite_f(g_tx_an_dy.value, 0.0f);
+    tx.anim_scale      = clamp_f(safe_finite_f(g_tx_an_scl.value, 1.0f), 0.0f, 10.0f);
+    tx.anim_rotate_deg = safe_finite_f(g_tx_an_rot.value, 0.0f);
+    tx.anim_alpha      = clamp_f(safe_finite_f(g_tx_an_alp.value, 1.0f), 0.0f, 1.0f);
 
     tx.fill_rgb[0]     = static_cast<float>(g_tx_fill_col.value.r) / 255.0f;
     tx.fill_rgb[1]     = static_cast<float>(g_tx_fill_col.value.g) / 255.0f;

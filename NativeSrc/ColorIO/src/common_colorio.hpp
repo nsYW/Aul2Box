@@ -52,10 +52,11 @@ inline constexpr DWORD kVerParamType        = 2005300;
 inline constexpr DWORD kVerHideMenu         = 2011000;
 inline constexpr DWORD kVerGetD3DDevice     = 2011500;
 
-inline constexpr uint32_t kApiVersion       = 10000u;
+inline constexpr uint32_t kApiVersion       = 20000u;
 inline constexpr uint32_t kMaxTextureDim    = 16384u;
 inline constexpr uint64_t kMaxTexturePixels = 67108864ULL;
 inline constexpr uint64_t kDefaultVramCap   = 256ULL * 1024ULL * 1024ULL;
+inline constexpr uint32_t kMaxOdtMode       = 9u;
 
 inline constexpr DWORD kFourCC_HF64 =
     static_cast<DWORD>('H') |
@@ -85,13 +86,14 @@ inline constexpr uint32_t kVectorDim = 64u;
 inline constexpr uint32_t kCieDim    = 64u;
 
 struct ProjectColorPrefs {
-    int   default_idt        = 0;
-    int   default_odt        = 2;
-    int   scope_mode         = 0;
-    bool  scope_vector_oklab = false; // false=Rec.709 Cb/Cr, true=Oklab a/b
-    int   exr_compression    = 1;
-    bool  exr_half_float     = true;  // true=HALF FP16, false=FLOAT FP32
-    float hdr_ceiling        = 1.25f;
+    int         default_idt        = 0;
+    int         default_odt        = 2;
+    int         scope_mode         = 0;
+    bool        scope_vector_oklab = false; // false=Rec.709 Cb/Cr, true=Oklab a/b
+    int         exr_compression    = 3;     // 0=None, 1=RLE, 2=ZIPS, 3=ZIP
+    bool        exr_half_float     = true;  // true=HALF FP16, false=FLOAT FP32
+    float       hdr_ceiling        = 1.25f;
+    std::string exr_aov_layer      = "RGB";
 };
 
 struct ScopeSnapshot {

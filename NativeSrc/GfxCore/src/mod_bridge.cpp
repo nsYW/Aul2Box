@@ -82,8 +82,8 @@ void mod_prepare_radiance_cascades(SCRIPT_MODULE_PARAM* p) {
     RadianceCascadesParams& r = cmd.rc;
 
     if (is_param_table(p, 0)) {
-        int nc = tbl_i(p, 0, "num_cascades", 5);
-        r.num_cascades   = (nc > 0) ? clamp_i(nc, 2, 6) : 5;
+        int nc = tbl_i(p, 0, "num_cascades", 6);
+        r.num_cascades   = (nc > 0) ? clamp_i(nc, 2, 8) : 6;
         float ib = tbl_f(p, 0, "interval_base", 0.0f);
         if (ib > 0.0f) r.interval_base = clamp_f(ib, 0.5f, 32.0f);
         float gi = tbl_f(p, 0, "gi_intensity", -1.0f);
@@ -97,7 +97,7 @@ void mod_prepare_radiance_cascades(SCRIPT_MODULE_PARAM* p) {
         r.ambient_b      = clamp_f(tbl_f(p, 0, "ambient_b", r.ambient_b), 0.0f, 16.0f);
         r.luma_threshold = clamp_f(tbl_f(p, 0, "threshold", r.luma_threshold), 0.0f, 16.0f);
     } else {
-        r.num_cascades   = clamp_i(arg_i(p, 0, r.num_cascades), 2, 6);
+        r.num_cascades   = clamp_i(arg_i(p, 0, r.num_cascades), 2, 8);
         r.interval_base  = clamp_f(arg_f(p, 1, r.interval_base), 0.5f, 32.0f);
         r.gi_intensity   = clamp_f(arg_f(p, 2, r.gi_intensity), 0.0f, 16.0f);
         r.emission_boost = clamp_f(arg_f(p, 3, r.emission_boost), 0.0f, 32.0f);
@@ -208,8 +208,15 @@ void mod_prepare_lut3d_impl(SCRIPT_MODULE_PARAM* p, float def_lut_strength, floa
     a.grain        = clamp_f(arg_f(p, 6, 0.0f), 0.0f, 1.0f);
     a.contrast     = clamp_f(arg_f(p, 7, 1.0f), 0.1f, 4.0f);
     a.saturation   = clamp_f(arg_f(p, 8, 1.0f), 0.0f, 4.0f);
-    a.halation     = clamp_f(arg_f(p, 9, 0.0f), 0.0f, 4.0f);
-    a.halation_tail = clamp_f(arg_f(p, 10, 0.55f), 0.0f, 2.0f);
+    a.halation           = clamp_f(arg_f(p, 9, 0.0f), 0.0f, 4.0f);
+    a.halation_tail      = clamp_f(arg_f(p, 10, 0.55f), 0.0f, 2.0f);
+    a.halation_threshold = clamp_f(arg_f(p, 11, 0.85f), 0.0f, 16.0f);
+    a.halation_radius    = clamp_f(arg_f(p, 12, 1.0f), 0.25f, 4.0f);
+    a.halation_tint_r    = clamp_f(arg_f(p, 13, 1.00f), 0.0f, 4.0f);
+    a.halation_tint_g    = clamp_f(arg_f(p, 14, 0.36f), 0.0f, 4.0f);
+    a.halation_tint_b    = clamp_f(arg_f(p, 15, 0.03f), 0.0f, 4.0f);
+    a.film_stock         = clamp_i(arg_i(p, 16, 0), 0, 3);
+    a.gate_weave         = clamp_f(arg_f(p, 17, 0.0f), 0.0f, 1.0f);
 
     push_enqueued(p, cmd);
     AU2_MOD_CATCH(p)
@@ -287,6 +294,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     int fluids   = g_gpu_engine ? g_gpu_engine->active_fluid_count() : 0;
     int luts     = g_gpu_engine ? g_gpu_engine->loaded_lut_count() : 0;
     int pending  = g_cmd_queue  ? g_cmd_queue->pending_count() : 0;
+    int last_rc  = g_gpu_engine ? static_cast<int>(g_gpu_engine->last_rc_cascades()) : 0;
 
     static LPCSTR kKeys[] = {
         "api_version",
@@ -299,7 +307,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_hidemenu",
         "queue_capacity",
         "queue_pending",
-        "zero_copy_hdr"
+        "zero_copy_hdr",
+        "last_rc_cascades"
     };
     int vals[] = {
         static_cast<int>(kGfxCoreApiVersion),
@@ -312,7 +321,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         (host_v >= kVerHideMenu) ? 1 : 0,
         static_cast<int>(CommandQueue::kCapacity),
         pending,
-        1
+        1,
+        last_rc
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     AU2_MOD_CATCH(p)

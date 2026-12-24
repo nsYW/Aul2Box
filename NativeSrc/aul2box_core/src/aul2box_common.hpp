@@ -616,18 +616,21 @@ private:
         int count = 0;
         int grain = 1;
         std::atomic<int> next{0};
-        std::atomic<int> active{0};
+        int active_workers = 0; // guarded by mtx_
+        bool in_queue = false;  // guarded by mtx_
         std::mutex err_mtx;
         std::exception_ptr err;
     };
+
+    Job* pick_job_locked() noexcept;
+    void run_job(Job* job) noexcept;
 
     std::vector<std::thread> workers_;
     std::mutex mtx_;
     std::condition_variable cv_work_;
     std::condition_variable cv_done_;
-    std::mutex dispatch_mtx_;
-    Job* current_job_ = nullptr;
-    uint64_t generation_ = 0;
+    std::deque<Job*> queue_;
+    int waiting_helpers_ = 0;
     bool stopping_ = false;
 };
 
@@ -957,6 +960,9 @@ void compute_bishop_rmf(const std::vector<Vec3>& pts, const Vec3& init_up,
                         std::vector<Vec3>& out_t, std::vector<Vec3>& out_n, std::vector<Vec3>& out_b);
 
 void fft_radix2_inplace(float* re, float* im, int n, bool inverse);
+void fft2d_arbitrary_inplace(float* re, float* im, int w, int h, bool inverse);
+double shewchuk_orient2d(double ax, double ay, double bx, double by, double cx, double cy) noexcept;
+double shewchuk_incircle(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) noexcept;
 
 // Group A: Runtime, Safety, Handles & Diagnostics
 void mod_info(SCRIPT_MODULE_PARAM* p);
@@ -1156,6 +1162,40 @@ void mod_persistence_filter_2d(SCRIPT_MODULE_PARAM* p);
 void mod_geodesic_heat_2d(SCRIPT_MODULE_PARAM* p);
 void mod_helmholtz_decompose_2d(SCRIPT_MODULE_PARAM* p);
 void mod_poisson_blend_2d(SCRIPT_MODULE_PARAM* p);
+
+// Group M: Frontier 2D Vector, Polygons & Curves (frontier_2d_vector.cpp)
+void mod_poly2d_boolean(SCRIPT_MODULE_PARAM* p);
+void mod_poly2d_offset(SCRIPT_MODULE_PARAM* p);
+void mod_poly2d_simplify_rdp(SCRIPT_MODULE_PARAM* p);
+void mod_poly2d_convex_hull(SCRIPT_MODULE_PARAM* p);
+void mod_poly2d_clipped_voronoi(SCRIPT_MODULE_PARAM* p);
+void mod_poly2d_straight_skeleton_inset(SCRIPT_MODULE_PARAM* p);
+void mod_svg_path_parse(SCRIPT_MODULE_PARAM* p);
+void mod_stroke_expand_2d(SCRIPT_MODULE_PARAM* p);
+void mod_shape_morph_match_2d(SCRIPT_MODULE_PARAM* p);
+void mod_cdt_triangulate_2d(SCRIPT_MODULE_PARAM* p);
+
+// Group N: Frontier 2D Image Processing & Computer Vision (frontier_2d_vision.cpp)
+void mod_fft2d_forward(SCRIPT_MODULE_PARAM* p);
+void mod_fft2d_inverse(SCRIPT_MODULE_PARAM* p);
+void mod_phase_corr_2d(SCRIPT_MODULE_PARAM* p);
+void mod_guided_filter_2d(SCRIPT_MODULE_PARAM* p);
+void mod_canny_edges_2d(SCRIPT_MODULE_PARAM* p);
+void mod_detect_features_2d(SCRIPT_MODULE_PARAM* p);
+void mod_ransac_homography_2d(SCRIPT_MODULE_PARAM* p);
+void mod_inpaint_2d(SCRIPT_MODULE_PARAM* p);
+void mod_skeleton_2d(SCRIPT_MODULE_PARAM* p);
+void mod_seam_carve_2d(SCRIPT_MODULE_PARAM* p);
+
+// Group O: Frontier 2D Physics, IK, Pathfinding & Generative (frontier_2d_phys_gen.cpp)
+void mod_phys2d_add_joint(SCRIPT_MODULE_PARAM* p);
+void mod_phys2d_raycast(SCRIPT_MODULE_PARAM* p);
+void mod_ik2d_two_bone(SCRIPT_MODULE_PARAM* p);
+void mod_ik2d_fabrik_limited(SCRIPT_MODULE_PARAM* p);
+void mod_path2d_astar(SCRIPT_MODULE_PARAM* p);
+void mod_crowd2d_orca_step(SCRIPT_MODULE_PARAM* p);
+void mod_blue_noise_2d(SCRIPT_MODULE_PARAM* p);
+void mod_wfc_2d(SCRIPT_MODULE_PARAM* p);
 
 void shutdown_typo_subsystem() noexcept;
 

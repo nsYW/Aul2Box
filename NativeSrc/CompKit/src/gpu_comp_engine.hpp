@@ -3,25 +3,30 @@
 #include "common_compkit.hpp"
 #include "command_queue.hpp"
 #include "one_euro_filter.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/d3d11_state_guard.hpp"
 
 namespace scomp {
 
-class D3D11StateGuard;
+using aul2box_bus::D3D11StateGuard;
 
 // Central Direct3D 11 Zero-Copy HDR Temporal Optical Flow & Pro Compositing Engine for CompKit.aux2
 // - STRICT D3D11 Thread Safety: ALL ID3D11DeviceContext calls execute strictly inside execute_command (func_proc_video)!
-// - 16 Precompiled DXBC cs_5_0 compute shaders (0 ms runtime HLSL compile hitch).
-// - Per-instance persistent FP16 VRAM Frame History Ring (2-slot prev/curr color + 4-level luma pyramid + SVGF/Datamosh state).
-// - Strict 256 MB LRU VRAM cap covering BOTH transient scratch pool AND persistent temporal history rings.
-// - ClearState() + Flush() executed safely inside D3D11StateGuard on pool clear / LRU trim.
-// - Cross-plugin zero-copy VRAM interop:
-//     * Dynamically resolves Mesh3D_GetLastDepthSRV / SmartFX_GetLastDepthSRV (GetModuleHandleW + GetProcAddress, ZERO hard link!)
-//     * Exports CompKit_GetLastFlowSRV() (RG16_FLOAT motion vector SRV) for downstream plugins!
+// - 34 Precompiled DXBC cs_5_0 compute shaders (0 ms runtime HLSL compile hitch).
+// - McGuire 2012 Multi-Scale TileMax + NeighborMax RSMB Motion Blur.
+// - True Bidirectional Optical-Flow Frame Synthesis (occlusion-aware forward/backward Retime).
+// - IBK Pro Keyer w/ Auto-Iterative Clean-Plate, Edge-Extend & True Separable Gaussian BG Light-Wrap.
+// - Multi-Spline Keyframeable Bezier Roto (8 shapes, boolean ops, per-edge feather) + 4-Point Perspective Planar Tracker.
+// - Multi-Layer Depth-Peel Z-Defocus Bokeh w/ 8x8 Tile CoC Dilation & Cat's-Eye Optical Vignetting.
+// - Zero-Stall Async 6-DOF Stabilizer (triple-buffered D3D11_MAP_FLAG_DO_NOT_WAIT staging ring).
+// - PerfOpt v2 cooperative VRAM eviction + Aul2GpuTimerRing telemetry + Aul2Box_GetAovMeta export.
 class CompGpuEngine {
 public:
-    static constexpr uint32_t kDynamicCbBytes = 4096;
-    static constexpr uint32_t kReduceBufBytes = 64;
-    static constexpr uint32_t kPyrLevels      = 4;
+    static constexpr uint32_t kDynamicCbBytes  = 4096;
+    static constexpr uint32_t kReduceBufBytes  = 64;
+    static constexpr uint32_t kReduceRingSlots = 3;
+    static constexpr uint32_t kPlanarBufBytes  = 64u * 24u; // 64 samples x 6 floats = 1536 bytes
+    static constexpr uint32_t kPyrLevels       = 4;
 
     CompGpuEngine() = default;
     ~CompGpuEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
@@ -34,12 +39,17 @@ public:
     // Thread-safe instance cleanup called from func_destroy (never touches D3D11DeviceContext directly!)
     void release_instance(uint64_t instance_key);
 
-    // Thread-safe full VRAM cache clear (arms ClearState()+Flush() on next RenderVideoWorker frame!)
+    // Thread-safe full VRAM cache clear (arms flush_vram_reclaim on next RenderVideoWorker frame!)
     uint64_t request_purge();
+
+    // PerfOpt v2 cooperative memory-pressure eviction callback
+    uint64_t evict_for_pressure(int pressure_level);
 
     void shutdown();
 
     ID3D11ShaderResourceView* get_last_flow_srv() const noexcept;
+    bool get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
+    bool get_last_planar_corners(float out_corners[4][2]) const noexcept;
 
     uint64_t vram_used_bytes() const;
     double   last_flow_ms() const noexcept { return m_last_flow_ms.load(std::memory_order_relaxed); }
@@ -102,7 +112,22 @@ private:
         PoolTexture* m_ptr = nullptr;
     };
 
-    // Per-instance persistent FP16 VRAM Frame History Ring (2-slot prev/curr + pyramids + SVGF/Datamosh/Stabilizer)
+    struct AsyncReduceSlot {
+        Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
+        uint64_t owner_key = 0;
+        uint32_t width     = 0;
+        uint32_t height    = 0;
+        uint32_t stride    = 2;
+        bool     pending   = false;
+        void reset() noexcept {
+            staging.Reset();
+            owner_key = 0;
+            width = height = 0;
+            stride  = 2;
+            pending = false;
+        }
+    };
+
     struct FrameSlot {
         GpuTex color;
         GpuTex pyr[kPyrLevels];
@@ -131,7 +156,6 @@ private:
 
         FrameSlot slots[2];
 
-        // Lazily allocated effect-specific persistent FP16 history buffers
         GpuTex mosh_accum;
         bool   mosh_valid = false;
 
@@ -152,6 +176,14 @@ private:
         GpuTex lap_plate_b;
         bool   lap_b_valid = false;
 
+        GpuTex ibk_bg_plate;
+        bool   ibk_bg_valid = false;
+
+        // 4-Point Perspective Planar Tracker state (pixel-space corners + cumulative 3x3 homography ref -> curr)
+        bool   planar_init = false;
+        double planar_H[9] = { 1,0,0, 0,1,0, 0,0,1 };
+        double planar_corners[4][2]{};
+
         uint64_t total_bytes() const noexcept {
             return slots[0].total_bytes() + slots[1].total_bytes() +
                    mosh_accum.bytes +
@@ -159,7 +191,7 @@ private:
                    svgf_moments[0].bytes + svgf_moments[1].bytes +
                    sv_ref_color.bytes + sv_uv[0].bytes + sv_uv[1].bytes +
                    sv_conf[0].bytes + sv_conf[1].bytes +
-                   lap_plate_b.bytes;
+                   lap_plate_b.bytes + ibk_bg_plate.bytes;
         }
 
         void reset_all() noexcept {
@@ -183,6 +215,10 @@ private:
             sv_valid = false;
             lap_plate_b.reset();
             lap_b_valid = false;
+            ibk_bg_plate.reset();
+            ibk_bg_valid = false;
+            planar_init = false;
+            mat3_identity(planar_H);
             stab.reset();
             width = height = 0;
         }
@@ -202,7 +238,8 @@ private:
         ID3D11ShaderResourceView* const* srvs, UINT num_srvs,
         ID3D11UnorderedAccessView* const* uavs, UINT num_uavs,
         uint32_t dispatch_w, uint32_t dispatch_h,
-        bool bind_sampler);
+        bool bind_sampler,
+        uint32_t group_x = 16u, uint32_t group_y = 16u);
 
     TemporalInstance* prepare_temporal_frame_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
@@ -219,16 +256,20 @@ private:
 
     bool compute_optical_flow_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
-        TemporalInstance& inst, bool has_prev, uint32_t w, uint32_t h);
+        TemporalInstance& inst, bool has_prev, uint32_t w, uint32_t h, int frame);
 
-    bool readback_flow_reduction_locked(
+    // Zero-stall triple-buffered async flow reduction (D3D11_MAP_FLAG_DO_NOT_WAIT)
+    bool poll_async_reduction_locked(
+        ID3D11DeviceContext* ctx, uint64_t owner_key,
+        int32_t out_raw[14], uint32_t& out_w, uint32_t& out_h, uint32_t& out_stride);
+
+    void submit_async_reduction_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ShaderResourceView* luma_srv,
         ID3D11ShaderResourceView* flow_srv,
         ID3D11ShaderResourceView* conf_srv,
-        uint32_t w, uint32_t h,
-        bool use_irls, const SimilarityDelta& pred,
-        int32_t out_raw[10]);
+        uint64_t owner_key, uint32_t w, uint32_t h,
+        bool use_irls, const Affine6DofDelta& pred);
 
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> probe_external_depth_srv_locked(
         ID3D11Device* dev, int requested_source, uint32_t& out_depth_mode) const noexcept;
@@ -259,13 +300,20 @@ private:
 
     bool run_ibk_keyer_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
-        ID3D11ShaderResourceView* src_srv, ID3D11UnorderedAccessView* dst_uav,
-        uint32_t w, uint32_t h, const IbkKeyerParams& p);
+        ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
+        ID3D11UnorderedAccessView* dst_uav,
+        uint64_t inst_key, uint32_t w, uint32_t h, const IbkKeyerParams& p);
 
     bool run_bezier_roto_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ShaderResourceView* src_srv, ID3D11UnorderedAccessView* dst_uav,
         uint32_t w, uint32_t h, const BezierRotoParams& p);
+
+    bool run_planar_track_locked(
+        ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
+        ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
+        ID3D11UnorderedAccessView* dst_uav,
+        uint64_t inst_key, uint32_t w, uint32_t h, int frame, const PlanarTrackParams& p);
 
     bool run_optical_flares_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
@@ -297,28 +345,44 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_reduce_buf;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_reduce_uav;
-    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_reduce_staging;
+    AsyncReduceSlot                                   m_reduce_ring[kReduceRingSlots]{};
+    uint32_t                                          m_reduce_write_idx = 0;
 
-    Microsoft::WRL::ComPtr<ID3D11Texture2D>          m_dummy_rgba_tex;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_dummy_rgba_srv;
-    Microsoft::WRL::ComPtr<ID3D11Texture3D>          m_dummy_stbn_tex;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_dummy_stbn_srv;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_planar_buf;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_planar_uav;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_planar_staging;
 
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_dummy_rgba_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_dummy_rgba_srv;
+    Microsoft::WRL::ComPtr<ID3D11Texture3D>           m_dummy_stbn_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_dummy_stbn_srv;
+
+    // 34 Precompiled DXBC cs_5_0 compute shaders
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_luma_extract;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_pyramid_down;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_flow_lk_refine;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_flow_smooth;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_flow_reduce;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_planar_track_sample;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_rsmb_tile_max;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_rsmb_neighbor_max;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_rsmb_blur;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_flow_retime_mosh;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_planar_warp;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_svgf_temporal;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_svgf_atrous;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_cleanplate_init;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_cleanplate_stack;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_matte;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_edge_extend;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_gauss_h;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_gauss_v;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_ibk_refine_wrap;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_bezier_roto;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_optical_flares;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_zdefocus_coc;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_zdefocus_tile_coc;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_zdefocus_dilate_coc;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_zdefocus_bokeh;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_smartvector_init;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_smartvector_advect;
@@ -331,16 +395,29 @@ private:
 
     GpuTex m_shared_flow;
     GpuTex m_shared_conf;
+    Aul2AovMeta m_flow_meta{};
+    bool        m_has_flow_meta = false;
+
+    // Last tracked 4-point planar homography (consumed by Bezier Roto when link_planar_track == true)
+    double   m_last_planar_H[9] = { 1,0,0, 0,1,0, 0,0,1 };
+    float    m_last_planar_corners[4][2]{};
+    uint32_t m_last_planar_w   = 0;
+    uint32_t m_last_planar_h   = 0;
+    bool     m_has_planar_H    = false;
+
+    Aul2GpuTimerRing    m_gpu_timer;
+    std::atomic<double> m_last_gpu_ms{ 0.0 };
+    std::atomic<double> m_last_flow_ms{ 0.0 };
+    int                 m_frame_draws = 0;
 
     std::vector<std::unique_ptr<PoolTexture>>                       m_pool;
     std::unordered_map<uint64_t, std::unique_ptr<TemporalInstance>> m_instances;
     uint64_t          m_tick            = 0;
     uint64_t          m_vram_used_bytes = 0;
     std::atomic<bool> m_pending_flush{ false };
-    std::atomic<double> m_last_flow_ms{ 0.0 };
 };
 
 extern CompCommandQueue* g_cmd_queue;
 extern CompGpuEngine*    g_gpu_engine;
 
-}
+} // namespace scomp

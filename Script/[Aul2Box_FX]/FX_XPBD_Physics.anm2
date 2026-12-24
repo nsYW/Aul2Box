@@ -41,9 +41,16 @@ if w <= 0 or h <= 0 then return end
 local t_sim = obj.time - trigger_t
 if t_sim <= 0.0 then return end
 
+if type(obj.effect) == "function" and not ((type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+    w, h = obj.w, obj.h
+    if w <= 0 or h <= 0 then return end
+end
+
 local fps = math.max(obj.framerate or 60, 1)
 local sim_frame = math.max(0, math.floor(t_sim * fps + 0.5))
 local hw, hh = w * 0.5, h * 0.5
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
 local function clip_poly(poly, mx, my, nx, ny)
     local out = {}
@@ -122,14 +129,28 @@ if phys_mode == 0 then
     local nat_count = 0
     if use_native then
         _G._AU2_XPBD = _G._AU2_XPBD or {}
-        local inst_key = "v:" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+        _G._AU2_XPBD_SEQ = (_G._AU2_XPBD_SEQ or 0) + 1
+        local inst_key = "v:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
         local sig = string.format("%d_%d_%.1f_%.1f_%.1f_%.1f_%.1f_%s",
             math.floor(num_shards), math.floor(seed), imp_x, imp_y, imp_force, gravity, floor_y, tostring(has_floor))
         local entry = _G._AU2_XPBD[inst_key]
         local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-        if not valid or entry.sig ~= sig or sim_frame == 0 then
+        if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
             if entry and entry.h and type(nat.destroy) == "function" then
                 pcall(nat.destroy, entry.h)
+            end
+            local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+            for k, v in pairs(_G._AU2_XPBD) do
+                if k ~= inst_key then
+                    n_live = n_live + 1
+                    local s = (type(v) == "table" and v.seq) or 0
+                    if s < oldest_seq then oldest_seq = s; oldest_k = k end
+                end
+            end
+            if n_live >= 16 and oldest_k then
+                local ev = _G._AU2_XPBD[oldest_k]
+                if type(ev) == "table" and ev.h and type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
+                _G._AU2_XPBD[oldest_k] = nil
             end
             local wh = nat.xpbd_create(0.0, gravity, 0.0, floor_y, has_floor)
             local cnt = nat.xpbd_fracture_voronoi(wh, w, h, math.floor(num_shards), imp_x, imp_y, imp_force, math.floor(seed))
@@ -138,8 +159,10 @@ if phys_mode == 0 then
                 local ok_w, ud = pcall(nat.wrap_handle, wh)
                 if ok_w then gc_guard = ud end
             end
-            entry = { h = wh, gc = gc_guard, sig = sig, count = cnt }
+            entry = { h = wh, gc = gc_guard, sig = sig, count = cnt, seq = _G._AU2_XPBD_SEQ }
             _G._AU2_XPBD[inst_key] = entry
+        else
+            entry.seq = _G._AU2_XPBD_SEQ
         end
         world = entry.h
         nat_count = entry.count or 0
@@ -195,14 +218,28 @@ local cloth_pos = nil
 
 if nat and type(nat.xpbd_create) == "function" and type(nat.xpbd_add_cloth) == "function" then
     _G._AU2_XPBD_CLOTH = _G._AU2_XPBD_CLOTH or {}
-    local inst_key = "c:" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+    _G._AU2_XPBD_CLOTH_SEQ = (_G._AU2_XPBD_CLOTH_SEQ or 0) + 1
+    local inst_key = "c:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
     local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%s",
         phys_mode, nx, ny, w, h, compliance, bend_comp, wind_str, gravity, tostring(has_floor))
     local entry = _G._AU2_XPBD_CLOTH[inst_key]
     local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-    if not valid or entry.sig ~= sig or sim_frame == 0 then
+    if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
         if entry and entry.h and type(nat.destroy) == "function" then
             pcall(nat.destroy, entry.h)
+        end
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_XPBD_CLOTH) do
+            if k ~= inst_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 16 and oldest_k then
+            local ev = _G._AU2_XPBD_CLOTH[oldest_k]
+            if type(ev) == "table" and ev.h and type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
+            _G._AU2_XPBD_CLOTH[oldest_k] = nil
         end
         local wh = nat.xpbd_create(wind_str * 0.35, gravity, wind_str * 0.2, floor_y, has_floor)
         if phys_mode == 1 then
@@ -233,8 +270,10 @@ if nat and type(nat.xpbd_create) == "function" and type(nat.xpbd_add_cloth) == "
             local ok_w, ud = pcall(nat.wrap_handle, wh)
             if ok_w then gc_guard = ud end
         end
-        entry = { h = wh, gc = gc_guard, sig = sig }
+        entry = { h = wh, gc = gc_guard, sig = sig, seq = _G._AU2_XPBD_CLOTH_SEQ }
         _G._AU2_XPBD_CLOTH[inst_key] = entry
+    else
+        entry.seq = _G._AU2_XPBD_CLOTH_SEQ
     end
     nat.xpbd_step_frame(entry.h, sim_frame, fps, math.floor(substeps))
     cloth_pos = nat.xpbd_get_cloth_verts(entry.h)

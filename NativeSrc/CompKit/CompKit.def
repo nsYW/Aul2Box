@@ -8,3 +8,4 @@ EXPORTS
     UninitializePlugin
     RegisterPlugin
     CompKit_GetLastFlowSRV
+    Aul2Box_GetAovMeta

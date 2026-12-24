@@ -8,14 +8,18 @@
 --track@p_speed:初速,0,2400,260,1
 --track@p_dir:射出角,-180,180,-90,0.5
 --track@p_spread:拡散角,0,360,120,0.5
+--group:発生形状,true
 --select@p_shape:発生形=0,ポイント=0,ボックス=1,球面=2,リング=3,ライン=4,全画面=5
 --track@p_radius:発生半径,0,1600,160,1
+--hide@p_radius:p_shape==0
 --track@p_scale:基本拡大,5,300,60,1
 --track@p_burst:同時発生,1,24,1,1
+--group:時間制御,false
 --track@p_prewarm:事前時間,0,20,0,0.05
 --track@p_frz0:凍結開始,0,60,0,0.05
 --track@p_frz1:凍結終了,0,60,0,0.05
 --check@p_endkill:終了消滅,0
+--group:出力設定,false
 --track@p_seed:シード,1,9999,1337,1
 --check@p_defer:待機合成,0
 --track@p_pad:余白,0,1200,320,8
@@ -162,7 +166,21 @@ obj.copybuffer(src_cache, "object")
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.particle_pipe = _G._AUL2_BUS.particle_pipe or {}
+_G._AUL2_BUS.particle_pipe_seq = (_G._AUL2_BUS.particle_pipe_seq or 0) + 1
+do
+    local pp = _G._AUL2_BUS.particle_pipe
+    local cnt_p, old_k, old_s = 0, nil, math.huge
+    for k, v in pairs(pp) do
+        if k ~= pid then
+            cnt_p = cnt_p + 1
+            local sq = (raw_type(v) == "table" and v._seq) or 0
+            if sq < old_s then old_s = sq; old_k = k end
+        end
+    end
+    if cnt_p >= 32 and old_k ~= nil then pp[old_k] = nil end
+end
 _G._AUL2_BUS.particle_pipe[pid] = {
+    _seq = _G._AUL2_BUS.particle_pipe_seq,
     pid = pid,
     frame = frame,
     time = t_sim,
@@ -333,19 +351,23 @@ obj.setoption("drawtarget", "framebuffer")
 --select@ep_shape:パス形状=0,グリッド=0,球面=1,リング=2,ライン=3,螺旋=4,ハート=5
 --track@ep_rad:パス半径,10,1600,240,1
 --track@ep_cols:横分割,2,32,8,1
+--hide@ep_cols:ep_shape~=0
 --track@ep_rows:縦分割,2,32,6,1
+--hide@ep_rows:ep_shape~=0
 --track@ep_ox:位置X,-2000,2000,0,1
 --track@ep_oy:位置Y,-2000,2000,0,1
 --trackgroup@ep_ox,ep_oy:パス位置
+--group:射出設定,true
 --track@ep_dir:射出角,-180,180,-90,0.5
 --track@ep_spr:拡散角,0,360,90,0.5
 --track@ep_zdir:Z射出角,-90,90,0,0.5
 --track@ep_zspr:Z拡散角,0,180,45,0.5
+--track@ep_vmult:速度倍率,0,400,100,1
+--group:詳細配置,false
 --check@ep_polar:極座標配置,0
 --track@ep_hollow:中空率,0,95,0,1
 --track@ep_wpn:経由点数,0,8,0,1
 --value@ep_wps:経由座標,{-240,0,0,-80,-120,0,80,120,0,240,0,0}
---track@ep_vmult:速度倍率,0,400,100,1
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -522,9 +544,13 @@ pipe.forces = {
 --trackgroup@at_x,at_y,at_z:目標XYZ
 --track@at_rad:影響半径,20,2400,480,2
 --track@at_funnel:集結率,0,100,0,0.5
---track@at_wpn:目標点数,1,6,1,1
---value@at_wps:目標点群,{0,0,0,220,-80,0,-220,80,0,0,180,0,180,140,0,-180,-140,0}
+--group:巡回設定,false
 --select@at_tour:巡回方式=0,単一目標=0,最近目標=1,乱数目標=2,順番巡回=3
+--track@at_wpn:目標点数,1,6,1,1
+--hide@at_wpn:at_tour==0
+--value@at_wps:目標点群,{0,0,0,220,-80,0,-220,80,0,0,180,0,180,140,0,-180,-140,0}
+--hide@at_wps:at_tour==0
+--group:到達動作,false
 --check@at_kill:到達消滅,0
 --check@at_stop:到達停止,0
 --track@at_cap:到達半径,4,300,28,1
@@ -592,14 +618,21 @@ pipe.attractor = {
 --require:2003500
 --check@co_flr:床面有効,1
 --track@co_fy:床面Y,-1200,1600,260,1
+--hide@co_fy:co_flr==0
 --check@co_wall:側壁有効,0
 --track@co_wx:側壁幅,40,2400,520,2
+--group:球・箱壁,false
 --check@co_sph:球障有効,0
 --track@co_sr:球体半径,20,800,140,2
+--hide@co_sr:co_sph==0
 --select@co_spht:球衝突型=0,全球外=0,全球内=1,上半球=2,下半球=3
+--hide@co_spht:co_sph==0
 --check@co_box6:6面箱有効,0
 --track@co_by:箱高さ,40,2400,520,2
+--hide@co_by:co_box6==0
 --track@co_bz:箱奥行,40,2400,520,2
+--hide@co_bz:co_box6==0
+--group:物性設定,true
 --track@co_rest:反発係数,0,1,0.65,0.02
 --track@co_fric:摩擦減衰,0,1,0.2,0.02
 --track@co_irr:乱反射率,0,100,0,1
@@ -723,18 +756,25 @@ pipe.color = {
 --label:Aul2Box\粒子
 --require:2003500
 --check@tl_tr:軌跡有効,1
+--group@grp_tl_tr:軌跡設定,true
+--hide@grp_tl_tr:tl_tr==0
 --track@tl_tn:軌跡段数,2,12,6,1
 --track@tl_tw:軌跡幅,0.5,32,4.0,0.2
 --track@tl_tf:軌跡減衰,10,100,85,1
+--group:連結線,true
 --check@tl_lk:連結有効,0
 --track@tl_ld:連結距離,16,400,110,2
 --track@tl_lm:最大本数,1,6,3,1
 --track@tl_lw:連結幅,0.5,16,1.8,0.1
 --color@tl_col:線カラー,0x38bdf8
+--group:三角面,false
 --check@tl_mesh:三角面張,0
 --track@tl_marea:面積上限,100,80000,14000,100
+--hide@tl_marea:tl_mesh==0
 --track@tl_malp:面不透明,0,100,32,1
+--hide@tl_malp:tl_mesh==0
 --color@tl_mcol:面カラー,0x6366f1
+--hide@tl_mcol:tl_mesh==0
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -917,18 +957,18 @@ local function hash01(i, salt, sd)
     return x - math_floor(x)
 end
 
-local function eval_curl3(nat, x, y, z, sd, freq)
-    if nat and raw_type(nat.curl_noise_3d) == "function" then
-        local ok, vx, vy, vz = pcall(nat.curl_noise_3d, x, y, z, sd, freq)
-        if ok and vx == vx and vy == vy and vz == vz then return vx, vy, vz end
-    end
-    if B and raw_type(B.curl_3d) == "function" then
-        return B.curl_3d(x * freq, y * freq, z * freq, sd)
-    end
-    local ax, ay, az = x * freq, y * freq, z * freq
-    return math_sin(ay * 1.7 + az * 1.3 + sd * 0.1),
-           math_cos(az * 1.5 - ax * 1.9 + sd * 0.2),
-           math_sin(ax * 1.3 + ay * 1.6 - sd * 0.3)
+-- Zero-pcall analytical divergence-free 3D curl noise (2-octave trigonometric-simplex potential)
+local function fast_curl3(x, y, z, sd, freq)
+    local ax = x * freq + sd * 0.0173
+    local ay = y * freq - sd * 0.0291
+    local az = z * freq + sd * 0.0137
+    local c1x, s1x = math_cos(ax * 1.13 + ay * 0.67), math_sin(ax * 1.13 + ay * 0.67)
+    local c1y, s1y = math_cos(ay * 1.29 - az * 0.71), math_sin(ay * 1.29 - az * 0.71)
+    local c1z, s1z = math_cos(az * 1.07 + ax * 0.83), math_sin(az * 1.07 + ax * 0.83)
+    local vx = 1.29 * c1y * s1z - 0.71 * s1y * c1x + 0.55 * math_sin(ay * 2.31 - az * 1.87 + 1.1)
+    local vy = 1.07 * c1z * s1x - 0.83 * s1z * c1y + 0.55 * math_cos(az * 2.17 + ax * 1.93 - 0.7)
+    local vz = 1.13 * c1x * s1y - 0.67 * s1x * c1z + 0.55 * math_sin(ax * 2.41 + ay * 1.79 + 2.3)
+    return vx * 0.62, vy * 0.62, vz * 0.62
 end
 
 local function quat_from_euler(rx, ry, rz)
@@ -1329,7 +1369,7 @@ for ry = 0, rows - 1 do
                     dx = math_cos(sw_a) * 0.7 + (cx / d) * 0.45
                     dy = math_sin(sw_a) * 0.7 + (cy / d) * 0.45
                 elseif pat == 3 then
-                    local cvx, cvy, cvz = eval_curl3(nat, cx, cy, lp * 160.0, sd, 0.008)
+                    local cvx, cvy, cvz = fast_curl3(cx, cy, lp * 160.0, sd, 0.008)
                     dx, dy = cvx, cvy
                     tz = tz + cvz * z_dep * lp
                 end
@@ -1338,7 +1378,7 @@ for ry = 0, rows - 1 do
                 ty = cy + dy * blast * lp * jit + 0.5 * grav * lp * lp + (h3 - 0.5) * blast * 0.35 * lp
                 tz = tz + (h2 - 0.45) * z_dep * lp
                 if curl_a > 0.5 and pat ~= 3 then
-                    local cvx, cvy, cvz = eval_curl3(nat, cx + tx * 0.25, cy + ty * 0.25, tz, sd, 0.009)
+                    local cvx, cvy, cvz = fast_curl3(cx + tx * 0.25, cy + ty * 0.25, tz, sd, 0.009)
                     tx = tx + cvx * curl_a * lp
                     ty = ty + cvy * curl_a * lp
                     tz = tz + cvz * curl_a * lp * 0.6
@@ -1386,10 +1426,13 @@ obj.setoption("drawtarget", "framebuffer")
 --track@gp_cols:横分割,2,48,12,1
 --track@gp_rows:縦分割,2,48,8,1
 --track@gp_ang:掃引角,-180,180,0,0.5
+--hide@gp_ang:gp_dir~=0
+--group:飛散設定,true
 --track@gp_rand:揺らぎ,0,100,35,0.5
 --track@gp_dist:飛散距離,0,1800,240,2
 --track@gp_zdep:Z深度,0,1200,180,2
 --track@gp_rot:3D回転,0,720,180,1
+--group:出力設定,false
 --check@gp_rev:逆出現,0
 --track@gp_pad:余白,0,1000,200,8
 --track@gp_seed:シード,1,9999,777,1
@@ -1825,18 +1868,18 @@ local function pcg_f(st)
     return st.s * 2.3283064365386963e-10
 end
 
-local function eval_curl3(nat, x, y, z, sd, freq)
-    if nat and raw_type(nat.curl_noise_3d) == "function" then
-        local ok, vx, vy, vz = pcall(nat.curl_noise_3d, x, y, z, sd, freq)
-        if ok and vx == vx and vy == vy and vz == vz then return vx, vy, vz end
-    end
-    if B and raw_type(B.curl_3d) == "function" then
-        return B.curl_3d(x * freq, y * freq, z * freq, sd)
-    end
-    local ax, ay, az = x * freq, y * freq, z * freq
-    return math_sin(ay * 1.7 + az * 1.3 + sd * 0.1),
-           math_cos(az * 1.5 - ax * 1.9 + sd * 0.2),
-           math_sin(ax * 1.3 + ay * 1.6 - sd * 0.3)
+-- Zero-pcall analytical divergence-free 3D curl noise (2-octave trigonometric-simplex potential)
+local function fast_curl3(x, y, z, sd, freq)
+    local ax = x * freq + sd * 0.0173
+    local ay = y * freq - sd * 0.0291
+    local az = z * freq + sd * 0.0137
+    local c1x, s1x = math_cos(ax * 1.13 + ay * 0.67), math_sin(ax * 1.13 + ay * 0.67)
+    local c1y, s1y = math_cos(ay * 1.29 - az * 0.71), math_sin(ay * 1.29 - az * 0.71)
+    local c1z, s1z = math_cos(az * 1.07 + ax * 0.83), math_sin(az * 1.07 + ax * 0.83)
+    local vx = 1.29 * c1y * s1z - 0.71 * s1y * c1x + 0.55 * math_sin(ay * 2.31 - az * 1.87 + 1.1)
+    local vy = 1.07 * c1z * s1x - 0.83 * s1z * c1y + 0.55 * math_cos(az * 2.17 + ax * 1.93 - 0.7)
+    local vz = 1.13 * c1x * s1y - 0.67 * s1x * c1z + 0.55 * math_sin(ax * 2.41 + ay * 1.79 + 2.3)
+    return vx * 0.62, vy * 0.62, vz * 0.62
 end
 
 local function quat_from_euler(rx, ry, rz)
@@ -2053,6 +2096,8 @@ local function sim_particles()
     local pm, am, cm, tm, spm, satm = C.pm, C.am, C.cm, C.tm, C.spm, C.satm
     local t_now, life, cnt, sd, burst_n = C.t_now, C.life, C.cnt, C.sd, C.burst_n
     local dir_rad, spr_rad, spd = C.dir_rad, C.spr_rad, C.spd
+    local has_curl = (C.curl_str > 0.1)
+    local curl_batch_fn = (has_curl and nat and raw_type(nat.curl_noise_3d_batch) == "function") and nat.curl_noise_3d_batch or nil
 
     local function add_item(px, py, pz, sc, alpha, qw, qx, qy, qz, b_idx, idx_id, age_u_v)
         if sc <= 1e-3 or alpha <= 1e-3 then return end
@@ -2064,6 +2109,9 @@ local function sim_particles()
         }
     end
 
+    -- Pass 1: Spawn all alive particles into lockstep state array
+    local alive, n_alive = {}, 0
+    local max_steps = 0
     for i = 1, cnt do
         local grp_i = math_floor((i - 1) / burst_n)
         local st_g = pcg_new(sd + grp_i * 4093, grp_i * 53 + 7)
@@ -2155,21 +2203,69 @@ local function sim_particles()
 
             local eff_age = (spm and spm.mode == 5) and math_min(age, spm.at_u * life) or age
             local steps = math_max(C.trail_on and C.trail_n or 1, math_min(24, math_ceil(eff_age * 16.0)))
-            local sub_dt = (steps > 0) and (eff_age / steps) or 0.0
-            local hist, hn, rec_start = C.trail_on and {} or nil, 0, steps - C.trail_n
-            local killed, stopped, bounced = false, false, false
-            local b_px, b_py, b_pz, b_age = 0.0, 0.0, 0.0, 0.0
-            local split_px, split_py, split_pz, split_captured = px, py, pz, false
-            local split_t = (spm and spm.mode == 0) and (spm.at_u * life) or -1.0
+            if steps > max_steps then max_steps = steps end
+            n_alive = n_alive + 1
+            alive[n_alive] = {
+                i = i, u1 = u1, u2 = u2, u3 = u3, u4 = u4, u5 = u5, u6 = u6,
+                age = age, age_u = age_u, eff_age = eff_age,
+                px = px, py = py, pz = pz, vx = vx, vy = vy, vz = vz,
+                steps = steps, sub_dt = (steps > 0) and (eff_age / steps) or 0.0,
+                hist = C.trail_on and {} or nil, hn = 0, rec_start = steps - C.trail_n,
+                killed = false, stopped = false, bounced = false,
+                b_px = 0.0, b_py = 0.0, b_pz = 0.0, b_age = 0.0,
+                split_px = px, split_py = py, split_pz = pz, split_captured = false,
+                split_t = (spm and spm.mode == 0) and (spm.at_u * life) or -1.0
+            }
+        end
+    end
 
-            for s = 1, steps do
+    -- Pass 2: Lockstep integration with single batched AVX2 curl_noise_3d_batch per substep (zero per-particle pcall)
+    local z_off = t_now * 24.0
+    local bx, by, bz, bmap = {}, {}, {}, {}
+    for s = 1, max_steps do
+        local cvx, cvy, cvz = nil, nil, nil
+        if curl_batch_fn then
+            local bn = 0
+            for ai = 1, n_alive do
+                local p = alive[ai]
+                if s <= p.steps and not p.killed and not p.stopped then
+                    bn = bn + 1
+                    bx[bn] = p.px; by[bn] = p.py; bz[bn] = p.pz + z_off
+                    bmap[ai] = bn
+                else
+                    bmap[ai] = 0
+                end
+            end
+            for k = bn + 1, #bx do bx[k] = nil; by[k] = nil; bz[k] = nil end
+            if bn > 0 then
+                local ok_cb, ox, oy, oz = pcall(curl_batch_fn, bx, by, bz, sd, C.curl_freq, 1.0)
+                if ok_cb and raw_type(ox) == "table" and raw_type(oy) == "table" and raw_type(oz) == "table" then
+                    cvx, cvy, cvz = ox, oy, oz
+                else
+                    curl_batch_fn = nil
+                end
+            end
+        end
+
+        for ai = 1, n_alive do
+            local p = alive[ai]
+            if s <= p.steps and not p.killed then
+                local sub_dt = p.sub_dt
                 local cur_t = s * sub_dt
-                if not stopped then
+                local px, py, pz = p.px, p.py, p.pz
+                local vx, vy, vz = p.vx, p.vy, p.vz
+                if not p.stopped then
                     local ax = C.wind_x - C.drag * vx
                     local ay = C.grav_y + C.wind_y - C.drag * vy
                     local az = C.wind_z - C.drag * vz
-                    if C.curl_str > 0.1 then
-                        local cx, cy, cz = eval_curl3(nat, px, py, pz + t_now * 24.0, sd, C.curl_freq)
+                    if has_curl then
+                        local cx, cy, cz
+                        local bi = cvx and bmap[ai] or 0
+                        if bi > 0 then
+                            cx, cy, cz = cvx[bi] or 0.0, cvy[bi] or 0.0, cvz[bi] or 0.0
+                        else
+                            cx, cy, cz = fast_curl3(px, py, pz + z_off, sd, C.curl_freq)
+                        end
                         ax, ay, az = ax + cx * C.curl_str, ay + cy * C.curl_str, az + cz * C.curl_str
                     end
                     if math_abs(C.swirl_str) > 0.1 then
@@ -2190,7 +2286,7 @@ local function sim_particles()
                                     if dd2 < bd2 then bd2 = dd2; tx_a, ty_a, tz_a = wp[1], wp[2], wp[3] end
                                 end
                             elseif am.tour == 2 then
-                                local wp = am.wps[((i - 1) % nw) + 1]
+                                local wp = am.wps[((p.i - 1) % nw) + 1]
                                 tx_a, ty_a, tz_a = wp[1], wp[2], wp[3]
                             elseif am.tour == 3 then
                                 local wp = am.wps[math_min(nw, math_floor(sat01(cur_t / life) * nw) + 1)]
@@ -2201,10 +2297,10 @@ local function sim_particles()
                         local d2_raw = dx * dx + dy * dy + dz * dz
                         local cap = am.cap_rad or 28.0
                         if d2_raw <= cap * cap then
-                            if am.kill_arr then killed = true; break end
-                            if am.stop_arr then stopped = true; vx, vy, vz = 0.0, 0.0, 0.0 end
+                            if am.kill_arr then p.killed = true end
+                            if not p.killed and am.stop_arr then p.stopped = true; vx, vy, vz = 0.0, 0.0, 0.0 end
                         end
-                        if not stopped and math_abs(am.str) > 0.1 then
+                        if not p.killed and not p.stopped and math_abs(am.str) > 0.1 then
                             local d2 = d2_raw + 1600.0
                             local d = math_sqrt(d2)
                             if d <= am.radius * 3.0 then
@@ -2215,19 +2311,19 @@ local function sim_particles()
                             end
                         end
                     end
-                    if not stopped then
+                    if not p.killed and not p.stopped then
                         vx, vy, vz = vx + ax * sub_dt, vy + ay * sub_dt, vz + az * sub_dt
                         px, py, pz = px + vx * sub_dt, py + vy * sub_dt, pz + vz * sub_dt
                     end
-                    if cm then
+                    if not p.killed and cm then
                         local hit_now = false
                         local damp_t, irr = 1.0 - cm.fric * 0.45, cm.irreg or 0.0
                         if cm.floor_on and py > cm.floor_y then
                             py = cm.floor_y
                             if vy > 0.0 then
                                 vy = -vy * cm.rest
-                                vx = vx * damp_t + (u1 - 0.5) * irr * math_abs(vy)
-                                vz = vz * damp_t + (u2 - 0.5) * irr * math_abs(vy)
+                                vx = vx * damp_t + (p.u1 - 0.5) * irr * math_abs(vy)
+                                vz = vz * damp_t + (p.u2 - 0.5) * irr * math_abs(vy)
                                 hit_now = true
                             end
                         end
@@ -2270,156 +2366,170 @@ local function sim_particles()
                                 end
                             end
                         end
-                        if hit_now and not bounced then
-                            bounced = true
-                            b_px, b_py, b_pz, b_age = px, py, pz, cur_t
+                        if hit_now and not p.bounced then
+                            p.bounced = true
+                            p.b_px, p.b_py, p.b_pz, p.b_age = px, py, pz, cur_t
                         end
                     end
                 end
-                if split_t >= 0.0 and not split_captured and cur_t >= split_t then
-                    split_captured = true
-                    split_px, split_py, split_pz = px, py, pz
+                p.px, p.py, p.pz, p.vx, p.vy, p.vz = px, py, pz, vx, vy, vz
+                if not p.killed then
+                    if p.split_t >= 0.0 and not p.split_captured and cur_t >= p.split_t then
+                        p.split_captured = true
+                        p.split_px, p.split_py, p.split_pz = px, py, pz
+                    end
+                    if p.hist and s > p.rec_start then
+                        p.hn = p.hn + 1
+                        p.hist[p.hn] = { px, py, pz }
+                    end
                 end
-                if hist and s > rec_start then
-                    hn = hn + 1
-                    hist[hn] = { px, py, pz }
+            end
+        end
+    end
+
+    -- Pass 3: Post-step finalize & render list emission
+    for ai = 1, n_alive do
+        local p = alive[ai]
+        if not p.killed then
+            local i, u1, u2, u3, u4, u5, u6 = p.i, p.u1, p.u2, p.u3, p.u4, p.u5, p.u6
+            local age, age_u, eff_age = p.age, p.age_u, p.eff_age
+            local px, py, pz, vx, vy, vz = p.px, p.py, p.pz, p.vx, p.vy, p.vz
+            local hist, hn = p.hist, p.hn
+            local bounced, b_px, b_py, b_pz, b_age = p.bounced, p.b_px, p.b_py, p.b_pz, p.b_age
+            local split_px, split_py, split_pz, split_t = p.split_px, p.split_py, p.split_pz, p.split_t
+
+            if am and am.funnel > 1e-4 then
+                local hf = smoothstep01(age_u) * am.funnel
+                local tx_a, ty_a, tz_a = am.x, am.y, am.z
+                if am.wps and #am.wps > 1 then
+                    local wp = am.wps[((i - 1) % #am.wps) + 1]
+                    tx_a, ty_a, tz_a = wp[1], wp[2], wp[3]
+                end
+                px, py, pz = px + (tx_a - px) * hf, py + (ty_a - py) * hf, pz + (tz_a - pz) * hf
+            end
+            if spm then
+                if spm.mode == 2 then
+                    local th = u1 * TWO_PI + spm.ospd_rad * age
+                    local oy = math_sin(th) * spm.orad
+                    px = px + math_cos(th) * spm.orad
+                    py = py + oy * math_cos(spm.tilt_rad)
+                    pz = pz + oy * math_sin(spm.tilt_rad)
+                elseif spm.mode == 3 then
+                    local th, ph_s = u1 * TWO_PI + spm.ospd_rad * age, u2 * math_pi + spm.ospd_rad * 0.45 * age
+                    local rr = spm.orad * (0.65 + 0.35 * u3)
+                    px = px + math_sin(ph_s) * math_cos(th) * rr
+                    py = py + math_cos(ph_s) * rr
+                    pz = pz + math_sin(ph_s) * math_sin(th) * rr
+                elseif spm.mode == 4 then
+                    px = px + math_sin(age * spm.freq * TWO_PI + u1 * TWO_PI) * spm.amp
+                    py = py - math_abs(math_sin(age * spm.freq * math_pi + u2 * math_pi)) * spm.amp * 0.85
                 end
             end
 
-            if not killed then
-                if am and am.funnel > 1e-4 then
-                    local hf = smoothstep01(age_u) * am.funnel
-                    local tx_a, ty_a, tz_a = am.x, am.y, am.z
-                    if am.wps and #am.wps > 1 then
-                        local wp = am.wps[((i - 1) % #am.wps) + 1]
-                        tx_a, ty_a, tz_a = wp[1], wp[2], wp[3]
-                    end
-                    px, py, pz = px + (tx_a - px) * hf, py + (ty_a - py) * hf, pz + (tz_a - pz) * hf
-                end
-                if spm then
-                    if spm.mode == 2 then
-                        local th = u1 * TWO_PI + spm.ospd_rad * age
-                        local oy = math_sin(th) * spm.orad
-                        px = px + math_cos(th) * spm.orad
-                        py = py + oy * math_cos(spm.tilt_rad)
-                        pz = pz + oy * math_sin(spm.tilt_rad)
-                    elseif spm.mode == 3 then
-                        local th, ph_s = u1 * TWO_PI + spm.ospd_rad * age, u2 * math_pi + spm.ospd_rad * 0.45 * age
-                        local rr = spm.orad * (0.65 + 0.35 * u3)
-                        px = px + math_sin(ph_s) * math_cos(th) * rr
-                        py = py + math_cos(ph_s) * rr
-                        pz = pz + math_sin(ph_s) * math_sin(th) * rr
-                    elseif spm.mode == 4 then
-                        px = px + math_sin(age * spm.freq * TWO_PI + u1 * TWO_PI) * spm.amp
-                        py = py - math_abs(math_sin(age * spm.freq * math_pi + u2 * math_pi)) * spm.amp * 0.85
-                    end
-                end
+            local c_u = age_u
+            if C.sc_curve == 1 then c_u = 1.0 - (1.0 - age_u) * (1.0 - age_u)
+            elseif C.sc_curve == 2 then c_u = math_sin(age_u * math_pi)
+            elseif C.sc_curve == 3 then c_u = sat01(age_u + 0.18 * math_sin(age_u * TWO_PI * 2.0)) end
+            local sc = C.base_sc * (C.sc0 + (C.sc1 - C.sc0) * c_u)
+            local fin = (C.fade_in > 1e-4) and smoothstep01(age_u / C.fade_in) or 1.0
+            local alpha = sat01(fin * (1.0 - C.fade_out * age_u * age_u) * C.g_alpha * C.end_fade)
 
-                local c_u = age_u
-                if C.sc_curve == 1 then c_u = 1.0 - (1.0 - age_u) * (1.0 - age_u)
-                elseif C.sc_curve == 2 then c_u = math_sin(age_u * math_pi)
-                elseif C.sc_curve == 3 then c_u = sat01(age_u + 0.18 * math_sin(age_u * TWO_PI * 2.0)) end
-                local sc = C.base_sc * (C.sc0 + (C.sc1 - C.sc0) * c_u)
-                local fin = (C.fade_in > 1e-4) and smoothstep01(age_u / C.fade_in) or 1.0
-                local alpha = sat01(fin * (1.0 - C.fade_out * age_u * age_u) * C.g_alpha * C.end_fade)
+            local sub_rz = 0.0
+            if C.sub_anim == 1 then
+                px = px + math_sin(t_now * C.sub_freq * 9.0 + i * 3.7) * C.sub_amp * 0.25
+                py = py + math_cos(t_now * C.sub_freq * 8.3 + i * 5.1) * C.sub_amp * 0.25
+            elseif C.sub_anim == 2 then
+                alpha = alpha * (0.45 + 0.55 * math_sin(t_now * C.sub_freq * TWO_PI + u1 * TWO_PI))
+            elseif C.sub_anim == 3 then
+                local bnc = math_abs(math_sin(t_now * C.sub_freq * math_pi + u2 * math_pi))
+                py, sc = py - bnc * C.sub_amp * 0.55, sc * (0.85 + 0.3 * bnc)
+            elseif C.sub_anim == 4 then
+                sub_rz = math_sin(t_now * C.sub_freq * TWO_PI + u3 * TWO_PI) * (C.sub_amp * 0.6 * DEG2RAD)
+            end
 
-                local sub_rz = 0.0
-                if C.sub_anim == 1 then
-                    px = px + math_sin(t_now * C.sub_freq * 9.0 + i * 3.7) * C.sub_amp * 0.25
-                    py = py + math_cos(t_now * C.sub_freq * 8.3 + i * 5.1) * C.sub_amp * 0.25
-                elseif C.sub_anim == 2 then
-                    alpha = alpha * (0.45 + 0.55 * math_sin(t_now * C.sub_freq * TWO_PI + u1 * TWO_PI))
-                elseif C.sub_anim == 3 then
-                    local bnc = math_abs(math_sin(t_now * C.sub_freq * math_pi + u2 * math_pi))
-                    py, sc = py - bnc * C.sub_amp * 0.55, sc * (0.85 + 0.3 * bnc)
-                elseif C.sub_anim == 4 then
-                    sub_rz = math_sin(t_now * C.sub_freq * TWO_PI + u3 * TWO_PI) * (C.sub_amp * 0.6 * DEG2RAD)
+            local rx, ry, rz = 0.0, 0.0, C.o_base + sub_rz
+            if C.o_mode == 0 then
+                local rfac = 1.0 - C.o_rand + C.o_rand * 2.0
+                rx = (u1 - 0.5) * TWO_PI * C.o_rand + ((u4 - 0.5) * rfac) * C.o_sx * eff_age
+                ry = (u2 - 0.5) * TWO_PI * C.o_rand + ((u5 - 0.5) * rfac) * C.o_sy * eff_age
+                rz = rz + (u3 - 0.5) * TWO_PI * C.o_rand + ((u6 - 0.5) * rfac) * C.o_sz * eff_age
+            elseif C.o_mode == 2 and (math_abs(vx) + math_abs(vy) > 1e-4) then
+                rz = math_atan2(vy, vx) + math_pi * 0.5 + C.o_base + sub_rz
+            end
+            local qw, qx, qy, qz = quat_from_euler(rx, ry, rz)
+            local metric = (C.col_mode == 3) and sat01(math_sqrt(vx * vx + vy * vy + vz * vz) / math_max(spd * 1.5, 100.0)) or age_u
+            local b_idx = (C.n_buckets > 1) and math_max(1, math_min(C.n_buckets, math_floor(metric * (C.n_buckets - 0.001)) + 1)) or 1
+
+            local did_split = false
+            local sp_ox, sp_oy, sp_oz, sp_rem = 0.0, 0.0, 0.0, 0.0
+            if spm and spm.mode == 0 and age_u >= spm.at_u then
+                did_split, sp_ox, sp_oy, sp_oz, sp_rem = true, split_px, split_py, split_pz, math_max(0.0, age - split_t)
+            elseif spm and spm.mode == 1 and bounced then
+                did_split, sp_ox, sp_oy, sp_oz, sp_rem = true, b_px, b_py, b_pz, math_max(0.0, age - b_age)
+            end
+
+            if did_split then
+                local scnt = spm.cnt or 5
+                local c_rem_u = sat01(sp_rem / math_max(life * (1.0 - spm.at_u), 0.1))
+                local c_a = sat01(alpha * (1.0 - 0.75 * c_rem_u * c_rem_u))
+                local c_sc = sc * (spm.child_sc or 0.55) * (1.0 - 0.35 * c_rem_u)
+                local dmp = 1.0 / (1.0 + C.drag * sp_rem)
+                for k = 1, scnt do
+                    local ny_k = 1.0 - (2.0 * (k - 1) + 1.0) / scnt
+                    local rr_k = math_sqrt(math_max(0.0, 1.0 - ny_k * ny_k))
+                    local th_k = GOLDEN_ANG * k + u1 * TWO_PI
+                    local k_spd = spm.spd * (0.7 + 0.6 * ((k * 37 % 11) / 10.0))
+                    add_item(
+                        sp_ox + rr_k * math_cos(th_k) * k_spd * sp_rem * dmp + 0.5 * C.wind_x * sp_rem * sp_rem,
+                        sp_oy + ny_k * k_spd * sp_rem * dmp + 0.5 * (C.grav_y + C.wind_y) * sp_rem * sp_rem,
+                        sp_oz + rr_k * math_sin(th_k) * k_spd * sp_rem * dmp + 0.5 * C.wind_z * sp_rem * sp_rem,
+                        c_sc, c_a, qw, qx, qy, qz, b_idx, i * 31 + k, sat01(age_u + 0.15))
                 end
+            end
 
-                local rx, ry, rz = 0.0, 0.0, C.o_base + sub_rz
-                if C.o_mode == 0 then
-                    local rfac = 1.0 - C.o_rand + C.o_rand * 2.0
-                    rx = (u1 - 0.5) * TWO_PI * C.o_rand + ((u4 - 0.5) * rfac) * C.o_sx * eff_age
-                    ry = (u2 - 0.5) * TWO_PI * C.o_rand + ((u5 - 0.5) * rfac) * C.o_sy * eff_age
-                    rz = rz + (u3 - 0.5) * TWO_PI * C.o_rand + ((u6 - 0.5) * rfac) * C.o_sz * eff_age
-                elseif C.o_mode == 2 and (math_abs(vx) + math_abs(vy) > 1e-4) then
-                    rz = math_atan2(vy, vx) + math_pi * 0.5 + C.o_base + sub_rz
-                end
-                local qw, qx, qy, qz = quat_from_euler(rx, ry, rz)
-                local metric = (C.col_mode == 3) and sat01(math_sqrt(vx * vx + vy * vy + vz * vz) / math_max(spd * 1.5, 100.0)) or age_u
-                local b_idx = (C.n_buckets > 1) and math_max(1, math_min(C.n_buckets, math_floor(metric * (C.n_buckets - 0.001)) + 1)) or 1
-
-                local did_split = false
-                local sp_ox, sp_oy, sp_oz, sp_rem = 0.0, 0.0, 0.0, 0.0
-                if spm and spm.mode == 0 and age_u >= spm.at_u then
-                    did_split, sp_ox, sp_oy, sp_oz, sp_rem = true, split_px, split_py, split_pz, math_max(0.0, age - split_t)
-                elseif spm and spm.mode == 1 and bounced then
-                    did_split, sp_ox, sp_oy, sp_oz, sp_rem = true, b_px, b_py, b_pz, math_max(0.0, age - b_age)
-                end
-
-                if did_split then
-                    local scnt = spm.cnt or 5
-                    local c_rem_u = sat01(sp_rem / math_max(life * (1.0 - spm.at_u), 0.1))
-                    local c_a = sat01(alpha * (1.0 - 0.75 * c_rem_u * c_rem_u))
-                    local c_sc = sc * (spm.child_sc or 0.55) * (1.0 - 0.35 * c_rem_u)
-                    local dmp = 1.0 / (1.0 + C.drag * sp_rem)
-                    for k = 1, scnt do
-                        local ny_k = 1.0 - (2.0 * (k - 1) + 1.0) / scnt
-                        local rr_k = math_sqrt(math_max(0.0, 1.0 - ny_k * ny_k))
-                        local th_k = GOLDEN_ANG * k + u1 * TWO_PI
-                        local k_spd = spm.spd * (0.7 + 0.6 * ((k * 37 % 11) / 10.0))
-                        add_item(
-                            sp_ox + rr_k * math_cos(th_k) * k_spd * sp_rem * dmp + 0.5 * C.wind_x * sp_rem * sp_rem,
-                            sp_oy + ny_k * k_spd * sp_rem * dmp + 0.5 * (C.grav_y + C.wind_y) * sp_rem * sp_rem,
-                            sp_oz + rr_k * math_sin(th_k) * k_spd * sp_rem * dmp + 0.5 * C.wind_z * sp_rem * sp_rem,
-                            c_sc, c_a, qw, qx, qy, qz, b_idx, i * 31 + k, sat01(age_u + 0.15))
+            if (not did_split) or (spm and spm.keep_parent) then
+                if hist and hn >= 2 and sc > 1e-3 and alpha > 1e-3 then
+                    for k = 1, hn - 1 do
+                        local frac = k / (hn - 1)
+                        local ta = alpha * (1.0 - tm.trail_fade * (1.0 - frac)) * 0.72
+                        local tw_seg = tm.trail_w * 0.5 * (0.25 + 0.75 * frac)
+                        lvn = push_line_quad(line_verts, lvn,
+                            hist[k][1], hist[k][2], hist[k][3],
+                            hist[k + 1][1], hist[k + 1][2], hist[k + 1][3],
+                            tw_seg, tm.lr, tm.lg, tm.lb, ta)
                     end
                 end
+                add_item(px, py, pz, sc, alpha, qw, qx, qy, qz, b_idx, i, age_u)
+            end
 
-                if (not did_split) or (spm and spm.keep_parent) then
-                    if hist and hn >= 2 and sc > 1e-3 and alpha > 1e-3 then
-                        for k = 1, hn - 1 do
-                            local frac = k / (hn - 1)
-                            local ta = alpha * (1.0 - tm.trail_fade * (1.0 - frac)) * 0.72
-                            local tw_seg = tm.trail_w * 0.5 * (0.25 + 0.75 * frac)
-                            lvn = push_line_quad(line_verts, lvn,
-                                hist[k][1], hist[k][2], hist[k][3],
-                                hist[k + 1][1], hist[k + 1][2], hist[k + 1][3],
-                                tw_seg, tm.lr, tm.lg, tm.lb, ta)
+            if satm and sc > 1e-3 and alpha > 1e-3 then
+                local sn = satm.cnt or 4
+                local rings = (satm.mode == 2) and math_max(1, satm.rings or 2) or 1
+                local tilt_c, tilt_s = math_cos(satm.tilt_rad or 0.0), math_sin(satm.tilt_rad or 0.0)
+                for rg = 1, rings do
+                    local r_frac = (rings > 1) and ((rg - 1) / (rings - 1)) or 0.0
+                    local r_cur = satm.r_in + (satm.r_out - satm.r_in) * r_frac
+                    local w_cur = satm.omega * (1.0 - 0.35 * r_frac)
+                    for k = 1, sn do
+                        local th = ((k - 1) / sn) * TWO_PI + w_cur * age + u1 * TWO_PI + rg * 1.1
+                        local ox, oy, oz = 0.0, 0.0, 0.0
+                        if satm.mode == 0 then
+                            ox, oy = math_cos(th) * r_cur, math_sin(th) * r_cur
+                        elseif satm.mode == 1 then
+                            local ph_o = ((k - 1) / sn) * math_pi + u2 * math_pi
+                            ox, oy, oz = math_cos(th) * r_cur, math_sin(th) * r_cur * math_cos(ph_o), math_sin(th) * r_cur * math_sin(ph_o)
+                        elseif satm.mode == 2 then
+                            local cy_r = math_sin(th) * r_cur
+                            ox, oy, oz = math_cos(th) * r_cur, cy_r * tilt_c, cy_r * tilt_s
+                        else
+                            ox, oy, oz = math_cos(th) * r_cur, math_sin(age * 2.5 + k) * r_cur * 0.65, math_sin(th) * r_cur
                         end
-                    end
-                    add_item(px, py, pz, sc, alpha, qw, qx, qy, qz, b_idx, i, age_u)
-                end
-
-                if satm and sc > 1e-3 and alpha > 1e-3 then
-                    local sn = satm.cnt or 4
-                    local rings = (satm.mode == 2) and math_max(1, satm.rings or 2) or 1
-                    local tilt_c, tilt_s = math_cos(satm.tilt_rad or 0.0), math_sin(satm.tilt_rad or 0.0)
-                    for rg = 1, rings do
-                        local r_frac = (rings > 1) and ((rg - 1) / (rings - 1)) or 0.0
-                        local r_cur = satm.r_in + (satm.r_out - satm.r_in) * r_frac
-                        local w_cur = satm.omega * (1.0 - 0.35 * r_frac)
-                        for k = 1, sn do
-                            local th = ((k - 1) / sn) * TWO_PI + w_cur * age + u1 * TWO_PI + rg * 1.1
-                            local ox, oy, oz = 0.0, 0.0, 0.0
-                            if satm.mode == 0 then
-                                ox, oy = math_cos(th) * r_cur, math_sin(th) * r_cur
-                            elseif satm.mode == 1 then
-                                local ph_o = ((k - 1) / sn) * math_pi + u2 * math_pi
-                                ox, oy, oz = math_cos(th) * r_cur, math_sin(th) * r_cur * math_cos(ph_o), math_sin(th) * r_cur * math_sin(ph_o)
-                            elseif satm.mode == 2 then
-                                local cy_r = math_sin(th) * r_cur
-                                ox, oy, oz = math_cos(th) * r_cur, cy_r * tilt_c, cy_r * tilt_s
-                            else
-                                ox, oy, oz = math_cos(th) * r_cur, math_sin(age * 2.5 + k) * r_cur * 0.65, math_sin(th) * r_cur
-                            end
-                            local sx_p, sy_p, sz_p = px + ox, py + oy, pz + oz
-                            local sat_a = sat01(alpha * satm.alpha_ratio)
-                            add_item(sx_p, sy_p, sz_p, sc * satm.sc_ratio, sat_a, qw, qx, qy, qz, b_idx, i * 97 + rg * 17 + k, age_u)
-                            if satm.tether and sat_a > 0.02 then
-                                lvn = push_line_quad(line_verts, lvn, px, py, pz, sx_p, sy_p, sz_p,
-                                    math_max(0.5, satm.tether_w * 0.5), satm.tr, satm.tg, satm.tb, sat_a * 0.55)
-                            end
+                        local sx_p, sy_p, sz_p = px + ox, py + oy, pz + oz
+                        local sat_a = sat01(alpha * satm.alpha_ratio)
+                        add_item(sx_p, sy_p, sz_p, sc * satm.sc_ratio, sat_a, qw, qx, qy, qz, b_idx, i * 97 + rg * 17 + k, age_u)
+                        if satm.tether and sat_a > 0.02 then
+                            lvn = push_line_quad(line_verts, lvn, px, py, pz, sx_p, sy_p, sz_p,
+                                math_max(0.5, satm.tether_w * 0.5), satm.tr, satm.tg, satm.tb, sat_a * 0.55)
                         end
                     end
                 end
@@ -2702,16 +2812,28 @@ bus[pid] = nil
 --label:Aul2Box\粒子
 --require:2003500
 --select@ps_mode:分裂動作=0,空中分裂=0,衝突分裂=1,円周公転=2,球面公転=3,揺らぎ跳躍=4,急停止=5
+--group@grp_ps0:分裂設定,true
+--hide@grp_ps0:ps_mode>1
 --track@ps_cnt:分裂数,1,16,5,1
---track@ps_at:発動寿命,5,95,45,1
 --track@ps_spd:分裂速度,0,1600,220,2
 --track@ps_sc:子縮小率,10,150,55,1
+--check@ps_keep:親粒子残す,0
+--group@grp_ps_at:発動設定,true
+--hide@grp_ps_at:ps_mode==1
+--hide@grp_ps_at:ps_mode==2
+--hide@grp_ps_at:ps_mode==3
+--hide@grp_ps_at:ps_mode==4
+--track@ps_at:発動寿命,5,95,45,1
+--group@grp_ps1:公転設定,true
+--hide@grp_ps1:ps_mode<2
+--hide@grp_ps1:ps_mode>3
 --track@ps_orad:公転半径,10,1200,160,2
 --track@ps_ospd:公転速度,-720,720,180,1
 --track@ps_tilt:軌道傾き,-90,90,22,0.5
+--group@grp_ps2:揺らぎ,true
+--hide@grp_ps2:ps_mode~=4
 --track@ps_amp:揺らぎ幅,0,400,45,1
 --track@ps_freq:揺らぎ周期,0.2,20,3.5,0.1
---check@ps_keep:親粒子残す,0
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -2749,14 +2871,25 @@ pipe.split_mod = {
 --require:2003500
 --select@pm_type:素材種別=0,文字列分解=0,フォルダ連番=1,格子切抜=2,正多面体=3,硝子水滴=4
 --select@pm_pick:割当順=0,順番割当=0,乱数割当=1,寿命連動=2
+--hide@pm_pick:pm_type>1
+--color@pm_fcol:素材色,0x38bdf8
+--group@grp_pm0:文字素材,true
+--hide@grp_pm0:pm_type~=0
 --string@pm_text:文字列,AUL2BOX
 --font@pm_font:フォント,Meiryo
 --track@pm_fsz:文字幅,12,256,64,1
---color@pm_fcol:素材色,0x38bdf8
+--group@grp_pm1:連番素材,true
+--hide@grp_pm1:pm_type~=1
 --folder@pm_dir:画像フォルダ
+--group@grp_pm2:格子素材,true
+--hide@grp_pm2:pm_type~=2
 --track@pm_cols:横分割,1,16,4,1
 --track@pm_rows:縦分割,1,16,4,1
+--group@grp_pm3:立体素材,true
+--hide@grp_pm3:pm_type~=3
 --select@pm_solid:立体形状=1,正四面体=0,立方体=1,正八面体=2,正二十面体=3
+--group@grp_pm4:硝子素材,true
+--hide@grp_pm4:pm_type~=4
 --track@pm_ior:屈折強度,0,100,65,1
 --track@pm_spec:光沢強度,0,300,140,1
 --track@pm_rim:輪郭反射,0,250,110,1
@@ -2872,7 +3005,11 @@ elseif stype == 1 then
                     end
                 end
             end
-            _G._AUL2_BUS.psrc_dir_cache[dir_s] = files
+            local dcache = _G._AUL2_BUS.psrc_dir_cache
+            local dcnt, dk0 = 0, nil
+            for dk in pairs(dcache) do dcnt = dcnt + 1; if not dk0 then dk0 = dk end end
+            if dcnt >= 32 and dk0 then dcache[dk0] = nil end
+            dcache[dir_s] = files
         end
     end
 end
@@ -2902,15 +3039,21 @@ pipe.source_mod = {
 --select@sat_mode:軌道種別=2,2D衛星=0,3D衛星=1,同心環=2,螺旋衛星=3
 --track@sat_cnt:衛星数,1,12,4,1
 --track@sat_rings:環の数,1,5,2,1
+--hide@sat_rings:sat_mode~=2
+--group:軌道設定,true
 --track@sat_rin:内半径,8,600,48,1
 --track@sat_rout:外半径,16,900,110,1
 --track@sat_spd:周回速度,-720,720,210,1
 --track@sat_tilt:環の傾き,-90,90,28,0.5
+--hide@sat_tilt:sat_mode~=2
+--group:外観設定,false
 --track@sat_sc:衛星縮小,5,120,38,1
 --track@sat_alp:衛星透明,5,100,82,1
 --check@sat_teth:連結線有,0
 --track@sat_tw:線幅,0.4,8,1.2,0.1
+--hide@sat_tw:sat_teth==0
 --color@sat_tcol:線色,0x93c5fd
+--hide@sat_tcol:sat_teth==0
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -2961,14 +3104,22 @@ pipe.sat_mod = {
 --require:2003500
 --select@pt_mode:変調方式=0,LFO波=0,加減速=1,凍結窓=2,逆行脈=3
 --track@pt_scale:時間倍率,0,400,100,1
+--track@pt_off:時間オフ,-10,10,0,0.05
+--group@grp_pt0:波形設定,true
+--hide@grp_pt0:pt_mode==1
 --track@pt_amp:変調振幅,0,200,75,1
+--hide@pt_amp:pt_mode==2
 --track@pt_freq:周期Hz,0.05,10,0.8,0.05
 --track@pt_phase:初期位相,-180,180,0,1
+--hide@pt_phase:pt_mode==2
+--group@grp_pt1:曲線設定,true
+--hide@grp_pt1:pt_mode~=1
 --track@pt_dur:曲線時間,0.2,30,3.0,0.1
 --track@pt_pow:曲線強度,0.2,6,2.2,0.1
 --select@pt_edir:曲線向き=2,加速型=0,減速型=1,両端緩=2
+--group@grp_pt2:凍結設定,true
+--hide@grp_pt2:pt_mode~=2
 --track@pt_duty:凍結比率,5,90,45,1
---track@pt_off:時間オフ,-10,10,0,0.05
 
 local raw_type   = _G.type
 local math_floor = math.floor

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "scene_types.hpp"
+#include "vmd_loader.hpp"
+#include "hdri_loader.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace mesh3d {
 
@@ -17,27 +20,42 @@ public:
 
     bool render(ID3D11Texture2D* target_tex, const RenderRequest& req);
 
-    void clear_cache();
-
-    void shutdown();
+    void     clear_cache();
+    uint64_t evict_memory(int pressure_level);
+    void     shutdown();
 
     ID3D11ShaderResourceView* get_last_depth_srv() const noexcept;
+    ID3D11ShaderResourceView* get_last_normal_srv() const noexcept;
+    bool                      get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
 
     uint64_t vram_used_bytes() const noexcept;
     int      cached_model_count() const noexcept;
     int      msaa_sample_count() const noexcept;
 
 private:
+    static constexpr uint32_t kIblEnvSize    = 256u;
+    static constexpr uint32_t kIblIrradSize  = 32u;
+    static constexpr uint32_t kIblSpecSize   = 128u;
+    static constexpr uint32_t kIblSpecMips   = 5u;
+    static constexpr uint32_t kBrdfLutSize   = 128u;
+
     struct FileStamp {
         uint64_t mtime = 0;
         uint64_t size  = 0;
         bool operator==(const FileStamp& o) const noexcept { return mtime == o.mtime && size == o.size; }
+        bool operator!=(const FileStamp& o) const noexcept { return !(*this == o); }
     };
 
     struct CpuCachedModel {
         FileStamp                     stamp{};
         uint64_t                      last_tick = 0;
         std::shared_ptr<CpuModelData> data;
+    };
+
+    struct CachedVmd {
+        FileStamp                      stamp{};
+        uint64_t                       last_tick = 0;
+        std::shared_ptr<VmdMotionData> data;
     };
 
     struct GpuTexture {
@@ -52,10 +70,15 @@ private:
         uint64_t                                vram_bytes = 0;
         Microsoft::WRL::ComPtr<ID3D11Buffer>    vb;
         Microsoft::WRL::ComPtr<ID3D11Buffer>    ib;
+        bool                                    vb_dynamic = false;
         std::vector<GpuTexture>                 textures;
         std::vector<CpuMaterialData>            materials;
         std::vector<CpuSubMesh>                 submeshes;
         SkeletonData                            skeleton;
+        std::vector<MorphTarget>                morph_targets;
+        std::vector<Vertex3D>                   base_vertices;
+        std::vector<Vertex3D>                   morphed_scratch;
+        std::vector<float>                      last_morph_weights;
         float                                   center[3]   = { 0, 0, 0 };
         float                                   radius      = 1.0f;
         float                                   bbox_min[3] = { -1, -1, -1 };
@@ -68,23 +91,28 @@ private:
     bool ensure_device_locked(ID3D11Device* dev);
     void release_device_resources_locked();
     void release_rt_resources_locked();
+    void release_ibl_resources_locked();
     bool ensure_render_targets_locked(uint32_t width, uint32_t height);
     bool create_default_textures_locked();
     bool create_shadow_map_locked();
+    bool ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderRequest& req, const DirectX::XMFLOAT3& sun_dir);
 
-    GpuModel* get_or_upload_procedural_locked(ID3D11DeviceContext* ctx, ProceduralMeshType type);
-    GpuModel* get_or_upload_file_model_locked(ID3D11DeviceContext* ctx, const std::wstring& path);
-    bool      upload_model_to_gpu_locked(ID3D11DeviceContext* ctx, const CpuModelData& cpu, const FileStamp& stamp, GpuModel& out);
-    void      evict_gpu_models_to_budget_locked(uint64_t incoming_bytes);
+    GpuModel*                     get_or_upload_procedural_locked(ID3D11DeviceContext* ctx, ProceduralMeshType type);
+    GpuModel*                     get_or_upload_file_model_locked(ID3D11DeviceContext* ctx, const std::wstring& path);
+    std::shared_ptr<VmdMotionData> get_or_load_vmd_locked(const std::wstring& path);
+    bool                          upload_model_to_gpu_locked(ID3D11DeviceContext* ctx, const CpuModelData& cpu, const FileStamp& stamp, GpuModel& out);
+    void                          apply_morph_targets_locked(ID3D11DeviceContext* ctx, GpuModel& model, const std::vector<float>& weights);
+    void                          evict_gpu_models_to_budget_locked(uint64_t incoming_bytes);
 
     bool update_cb_locked(ID3D11DeviceContext* ctx, ID3D11Buffer* cb, const void* data, size_t bytes);
-    void draw_model_shadow_locked(ID3D11DeviceContext* ctx, const GpuModel& model, const DirectX::XMMATRIX& world, bool use_skinning, uint32_t bone_count);
-    void draw_model_main_locked(
+    int  draw_model_shadow_locked(ID3D11DeviceContext* ctx, const GpuModel& model, const DirectX::XMMATRIX& world, bool use_skinning, uint32_t bone_count);
+    int  draw_model_main_locked(
         ID3D11DeviceContext* ctx,
         const GpuModel& model,
         const DirectX::XMMATRIX& world,
         const RenderRequest& req,
         bool is_ground,
+        bool is_shadow_catcher,
         bool use_skinning,
         uint32_t bone_count,
         bool alpha_blend_pass);
@@ -95,24 +123,41 @@ private:
     std::unordered_map<std::wstring, CpuCachedModel> m_cpu_cache;
     uint64_t m_cpu_tick = 0;
 
+    std::unordered_map<std::wstring, CachedVmd> m_vmd_cache;
+    uint64_t m_vmd_tick = 0;
+
     Microsoft::WRL::ComPtr<ID3D11Device>              m_device;
     bool                                              m_device_ready = false;
     Microsoft::WRL::ComPtr<ID3D11InputLayout>         m_input_layout;
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_shadow;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_shadow_alpha;
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_main;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_main;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_wireframe;
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_fullscreen;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_blit;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_equirect;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_irrad;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_prefilter;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_brdf_lut;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_msaa_resolve;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_xegtao_main;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_xegtao_apply;
 
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_frame;
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_object;
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_material;
-    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_bones;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_ibl_gen;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_resolve;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_xegtao;
+
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_bones_buf;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_bones_srv;
 
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_pbr;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_shadow;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_linear_clamp;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_equirect;
 
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>     m_rs_cull_back;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>     m_rs_cull_none;
@@ -135,6 +180,28 @@ private:
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_shadow_dsv;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_shadow_srv;
 
+    // GPU HDRI / Nishita Sky Cubemap IBL Cache
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_ibl_env_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_ibl_env_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_ibl_env_uav;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_ibl_irrad_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_ibl_irrad_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_ibl_irrad_uav;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_ibl_spec_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_ibl_spec_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_ibl_spec_uav[kIblSpecMips];
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_brdf_lut_tex;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_brdf_lut_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_brdf_lut_uav;
+    bool                                              m_brdf_lut_ready = false;
+    bool                                              m_ibl_valid      = false;
+    bool                                              m_ibl_from_hdri  = false;
+    std::wstring                                      m_ibl_hdri_key;
+    FileStamp                                         m_ibl_hdri_stamp{};
+    int                                               m_ibl_sun_q[2]   = { -9999, -9999 };
+    uint64_t                                          m_ibl_bytes      = 0;
+
+    // Render targets & resolved AOV / XeGTAO buffers
     uint32_t m_rt_width     = 0;
     uint32_t m_rt_height    = 0;
     uint32_t m_msaa_samples = 4;
@@ -144,21 +211,37 @@ private:
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_msaa_color_rtv;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_depth_lin;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_msaa_depth_lin_rtv;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_msaa_depth_lin_srv;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_normal;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_msaa_normal_rtv;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_msaa_normal_srv;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_ds;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_msaa_dsv;
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_color;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_color_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_color_uav;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_depth;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_depth_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_depth_uav;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_normal;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_normal_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_normal_uav;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_gtao_raw;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_gtao_raw_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_gtao_raw_uav;
 
     std::unordered_map<int, std::unique_ptr<GpuModel>>          m_proc_models;
     std::unordered_map<std::wstring, std::unique_ptr<GpuModel>> m_file_models;
-    uint64_t m_gpu_tick       = 0;
-    uint64_t m_model_bytes    = 0;
+    uint64_t m_gpu_tick    = 0;
+    uint64_t m_model_bytes = 0;
+
+    Aul2GpuTimerRing m_gpu_timer;
+    Aul2AovMeta      m_last_aov_meta{};
+    uint64_t         m_frame_counter = 0;
 };
 
 extern RenderCommandQueue* g_cmd_queue;
 extern GpuRenderer*        g_gpu_renderer;
 
-}
+} // namespace mesh3d

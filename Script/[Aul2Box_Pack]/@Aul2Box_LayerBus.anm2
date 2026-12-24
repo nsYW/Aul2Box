@@ -6,17 +6,21 @@
 --track@dd_taps:残像数,1,64,8,1
 --track@dd_delay:遅延F,0.2,24,1.5,0.1
 --track@dd_decay:減衰率,0.1,0.98,0.78,0.01
+--group:着色設定,true
 --track@dd_hue:色相ずれ,-180,180,18,0.5
 --color@dd_tint:着色1,0x38bdf8
---color@dd_tint2:着色2,0xf43f5e
---track@dd_tamt:着色率,0,100,25,0.5
 --check@dd_grad:二色遷移,0
+--color@dd_tint2:着色2,0xf43f5e
+--hide@dd_tint2:dd_grad==0
+--track@dd_tamt:着色率,0,100,25,0.5
+--group:軌道変化,false
 --track@dd_rand:乱数揺れ,0,100,0,0.5
 --track@dd_dx:追加X,-300,300,0,0.5
 --track@dd_dy:追加Y,-300,300,0,0.5
 --trackgroup@dd_dx,dd_dy:追加XY
 --track@dd_dsc:拡大変化,-30,30,-2,0.2
 --track@dd_drot:回転変化,-60,60,0,0.5
+--group:合成設定,true
 --select@dd_blend:合成法=0,通常=0,加算=1,スクリーン=2
 --check@dd_front:元画前面,1
 --check@dd_rev:描画逆順,0
@@ -159,10 +163,48 @@ local fps      = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local t_now    = safe_clamp(obj.time, 0.0, 1e6, frame / fps)
 local has_ps   = (raw_type(obj.pixelshader) == "function")
-local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+local is_ref   = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.delay = _G._AUL2_BUS.delay or {}
+_G._AUL2_BUS.delay_seq = (_G._AUL2_BUS.delay_seq or 0) + 1
+local delay_pool = _G._AUL2_BUS.delay
+local DELAY_MAX_INST = 6
+local DELAY_MAX_BYTES = 67108864 -- 64 MB hard global cap
+
+local function evict_delay_pool(keep_key)
+    while true do
+        local cnt, tot_b = 0, 0
+        local oldest_k, oldest_seq = nil, math.huge
+        for k, r in pairs(delay_pool) do
+            if raw_type(r) == "table" then
+                cnt = cnt + 1
+                tot_b = tot_b + (r.bytes or 0)
+                if k ~= keep_key then
+                    local sq = r.seq or 0
+                    if sq < oldest_seq then oldest_seq = sq; oldest_k = k end
+                end
+            else
+                delay_pool[k] = nil
+            end
+        end
+        if cnt <= DELAY_MAX_INST and tot_b <= DELAY_MAX_BYTES then break end
+        if oldest_k then
+            delay_pool[oldest_k] = nil
+        else
+            local cur_r = delay_pool[keep_key]
+            if raw_type(cur_r) == "table" and raw_type(cur_r.order) == "table" and #cur_r.order > 1 then
+                local ev_f = table.remove(cur_r.order, 1)
+                local ev_s = cur_r.frames[ev_f]
+                if raw_type(ev_s) == "table" then cur_r.bytes = math_max(0, (cur_r.bytes or 0) - (ev_s.nbytes or 0)) end
+                cur_r.frames[ev_f] = nil
+            else
+                break
+            end
+        end
+    end
+end
 
 local engine   = math_floor(safe_clamp(dd_eng, 0, 1, 0))
 local taps     = math_floor(safe_clamp(dd_taps, 1, 64, 8))
@@ -188,22 +230,35 @@ local function h01_d(k, salt)
     return x - math_floor(x)
 end
 
-local ring = _G._AUL2_BUS.delay[inst_key]
+local ring = delay_pool[inst_key]
 if engine == 0 then
     if raw_type(ring) ~= "table" or ring.w ~= w or ring.h ~= h then
-        ring = { w = w, h = h, frames = {}, order = {} }
-        _G._AUL2_BUS.delay[inst_key] = ring
+        ring = { w = w, h = h, frames = {}, order = {}, bytes = 0, seq = _G._AUL2_BUS.delay_seq }
+        delay_pool[inst_key] = ring
+    else
+        ring.seq = _G._AUL2_BUS.delay_seq
     end
-    local snap = capture_rgba_copy("object", 1280)
-    if snap then
-        if not ring.frames[frame] then
+    local max_hist = math_min(48, math_max(8, math_floor(taps * delay_f + 4)))
+    if not is_ref and not ring.frames[frame] then
+        local snap = capture_rgba_copy("object", 1280)
+        if snap then
             ring.order[#ring.order + 1] = frame
-            while #ring.order > 48 do
+            ring.frames[frame] = snap
+            ring.bytes = (ring.bytes or 0) + (snap.nbytes or 0)
+            while #ring.order > max_hist do
                 local ev = table.remove(ring.order, 1)
+                local ev_s = ring.frames[ev]
+                if raw_type(ev_s) == "table" then ring.bytes = math_max(0, (ring.bytes or 0) - (ev_s.nbytes or 0)) end
                 ring.frames[ev] = nil
             end
+            evict_delay_pool(inst_key)
         end
-        ring.frames[frame] = snap
+    end
+else
+    -- 軌道エコー mode: skip CPU readback completely and release any unused ring buffer
+    if ring ~= nil then
+        delay_pool[inst_key] = nil
+        ring = nil
     end
 end
 
@@ -228,6 +283,7 @@ local blend_str = (blend_m == 1) and "add" or ((blend_m == 2) and "screen" or "n
 local k_from, k_to, k_step = taps, 1, -1
 if rev_on then k_from, k_to, k_step = 1, taps, 1 end
 
+local last_up_f = -1
 for k = k_from, k_to, k_step do
     local frac = k / taps
     local jt = rand_amt * (h01_d(k, 1) - 0.5) * delay_f * 1.5
@@ -249,7 +305,10 @@ for k = k_from, k_to, k_step do
 
     local src_buf = "cache:aul2_delay_orig"
     if engine == 0 and raw_type(ring) == "table" and ring.frames[past_f] then
-        if upload_rgba_copy("cache:aul2_delay_tap", ring.frames[past_f]) then
+        if last_up_f == past_f then
+            src_buf = "cache:aul2_delay_tap"
+        elseif upload_rgba_copy("cache:aul2_delay_tap", ring.frames[past_f]) then
+            last_up_f = past_f
             src_buf = "cache:aul2_delay_tap"
         end
     end
@@ -287,8 +346,13 @@ obj.setoption("drawtarget", "framebuffer")
 --select@bf_op:操作=0,保存=0,読込=1,合成=2,PiP分割=3
 --track@bf_slot:スロット,1,16,1,1
 --check@bf_keep:元画維持,1
+--hide@bf_keep:bf_op~=0
+--group@grp_bf_bl:合成設定,true
+--hide@grp_bf_bl:bf_op~=2
 --select@bf_blend:合成法=0,通常=0,加算=1,スクリーン=2,乗算=3,差分=4,重ね=5,マスク=6
 --track@bf_opac:不透明度,0,100,100,0.5
+--group@grp_bf_pip:分割設定,true
+--hide@grp_bf_pip:bf_op~=3
 --select@bf_pip:分割型=0,四分割=0,右上PiP=1,右三段=2,左右比較=3
 --track@bf_pipsc:子画面率,15,65,32,0.5
 --track@bf_bw:枠線幅,0,24,4,0.5
@@ -474,6 +538,8 @@ obj.setoption("drawtarget", "framebuffer")
 --require:2003500
 --select@ik_role:役割=0,定義＋表示=0,定義のみ=1,子レイヤ追従=2
 --track@ik_slot:骨ID,1,16,1,1
+--group@grp_ik_def:骨定義,true
+--hide@grp_ik_def:ik_role==2
 --track@ik_jcnt:関節数,2,8,4,1
 --value@ik_joints:関節座標,{-220,0,0,-70,-30,0,80,30,0,230,0,0,340,0,0,440,0,0,540,0,0,640,0,0}
 --track@ik_tx:目標X,-2000,2000,200,1
@@ -483,11 +549,14 @@ obj.setoption("drawtarget", "framebuffer")
 --track@ik_wt:適用率,0,100,100,0.5
 --track@ik_iter:反復回数,1,32,12,1
 --check@ik_3d:3D制御,0
+--color@ik_gcol:ガイド色,0x38bdf8
+--hide@ik_gcol:ik_role~=0
+--group@grp_ik_c:追従設定,true
+--hide@grp_ik_c:ik_role~=2
 --track@ik_cidx:追従番号,1,7,1,1
 --track@ik_ct:骨上位置,0,1,0.5,0.01
 --check@ik_crot:回転追従,1
 --check@ik_cstr:長さ伸縮,0
---color@ik_gcol:ガイド色,0x38bdf8
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -918,6 +987,7 @@ end
 --information:Aul2Box 前後フレーム動き差分抽出・動きグロー (PrevFrameDiff)
 --label:Aul2Box\レイヤ連携
 --require:2003500
+--filter
 --select@fd_metric:差分尺度=2,輝度差=0,RGB差=1,知覚差=2,彩度差=3
 --select@fd_out:出力形式=0,動き抜出=0,白黒マスク=1,ネオン光=2,ヒート表示=3
 --track@fd_gain:感度倍率,0.5,20,4.5,0.1
@@ -1039,25 +1109,57 @@ h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local has_ps   = (raw_type(obj.pixelshader) == "function")
-local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+local is_ref   = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.prevdiff = _G._AUL2_BUS.prevdiff or {}
+_G._AUL2_BUS.prevdiff_seq = (_G._AUL2_BUS.prevdiff_seq or 0) + 1
+local pd_pool = _G._AUL2_BUS.prevdiff
 
-local slot = _G._AUL2_BUS.prevdiff[inst_key]
+local slot = pd_pool[inst_key]
 if raw_type(slot) ~= "table" then
-    slot = { prev = nil, last_frame = -9999 }
-    _G._AUL2_BUS.prevdiff[inst_key] = slot
+    local cnt, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(pd_pool) do
+        cnt = cnt + 1
+        local sq = (raw_type(v) == "table" and v.seq) or 0
+        if sq < oldest_seq then oldest_seq = sq; oldest_k = k end
+    end
+    if cnt >= 16 and oldest_k then pd_pool[oldest_k] = nil end
+    slot = { cur = nil, prev = nil, last_frame = -9999, seq = _G._AUL2_BUS.prevdiff_seq }
+    pd_pool[inst_key] = slot
+else
+    slot.seq = _G._AUL2_BUS.prevdiff_seq
 end
 
-local cur_snap = capture_rgba_copy("object", 2048)
 local has_prev = false
-if raw_type(slot.prev) == "table" and slot.prev.w == w and slot.prev.h == h then
-    if upload_rgba_copy("cache:aul2_lb_prev", slot.prev) then has_prev = true end
+local ref_snap = nil
+if not is_ref then
+    if frame == slot.last_frame then
+        -- Re-evaluation of same frame: preserve the diff against previous frame
+        ref_snap = slot.prev
+    elseif frame == slot.last_frame + 1 and raw_type(slot.cur) == "table" and slot.cur.w == w and slot.cur.h == h then
+        -- Normal sequential step: diff against immediately preceding frame
+        local cur_snap = capture_rgba_copy("object", 2048)
+        slot.prev = slot.cur
+        slot.cur = cur_snap
+        slot.last_frame = frame
+        ref_snap = slot.prev
+    else
+        -- Scrub jump / backward seek / frame 0: cleanly reset prev to avoid diffing stale unrelated frame
+        local cur_snap = capture_rgba_copy("object", 2048)
+        slot.prev = nil
+        slot.cur = cur_snap
+        slot.last_frame = frame
+        ref_snap = nil
+    end
+else
+    if frame == slot.last_frame then ref_snap = slot.prev
+    elseif frame == slot.last_frame + 1 then ref_snap = slot.cur end
 end
-if cur_snap and slot.last_frame ~= frame then
-    slot.prev = cur_snap
-    slot.last_frame = frame
+
+if raw_type(ref_snap) == "table" and ref_snap.w == w and ref_snap.h == h then
+    if upload_rgba_copy("cache:aul2_lb_prev", ref_snap) then has_prev = true end
 end
 
 if has_ps then
@@ -1077,13 +1179,15 @@ end
 --select@dm_order:順序=0,先頭順=0,末尾順=1,中央から=2,両端から=3,ランダム=4,交互=5
 --check@dm_rev:逆順,0
 --check@dm_comp:時間補正,1
+--group:揺らぎ,false
 --track@dm_rand:乱数遅延,0,200,0,0.5
 --track@dm_wob:時間ブレ,0,200,0,0.5
 --track@dm_wper:ブレ周期,0.1,10,1.2,0.05
+--track@dm_seed:乱数種,0,9999,1,1
+--group:応答倍率,false
 --track@dm_mscale:移動倍率,0,300,100,1
 --track@dm_rscale:回転倍率,0,300,100,1
 --track@dm_spr:バネ追従,0,100,0,1
---track@dm_seed:乱数種,0,9999,1,1
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1253,21 +1357,28 @@ obj.alpha = (obj.alpha or 1.0) * math_max(0.0, math_min(1.0, ev_al / cur_al))
 --require:2003500
 --select@ll_src:点取得元=0,レイヤ範囲=0,バス収集=1,個別文字=2,アンカー=3
 --select@ll_role:バス役割=2,送信のみ=0,描画のみ=1,送信＋描画=2
+--hide@ll_role:ll_src~=1
 --track@ll_slot:バス組ID,1,16,1,1
+--hide@ll_slot:ll_src~=1
 --track@ll_l0:開始層,1,100,1,1
+--hide@ll_l0:ll_src~=0
 --track@ll_l1:終了層,1,100,6,1
+--hide@ll_l1:ll_src~=0
+--value@ll_pts:アンカー点,{-260,-80,0,0,120,0,260,-60,0,140,140,0}
+--hide@ll_pts:ll_src~=3
+--group:接続設定,true
 --select@ll_topo:接続法=0,直列連結=0,閉ループ=1,放射ハブ=2,星座網=3,円弧接続=4
 --select@ll_shape:線形状=0,直線=0,ベジェ曲線=1,折れ線=2,円弧=3
---track@ll_wid:線太さ,0.5,80,3.5,0.2
 --track@ll_prog:進捗,-100,100,100,0.2
 --track@ll_dist:接続距離,10,4000,700,5
 --track@ll_fade:減衰幅,1,2000,220,2
 --track@ll_bend:曲率高さ,-500,500,80,1
+--group:線描画,true
+--track@ll_wid:線太さ,0.5,80,3.5,0.2
 --track@ll_dash:破線周期,0,200,0,1
 --track@ll_glow:発光強,0,200,45,1
 --color@ll_c0:始点色,0x38bdf8
 --color@ll_c1:終点色,0xf472b6
---value@ll_pts:アンカー点,{-260,-80,0,0,120,0,260,-60,0,140,140,0}
 --check@ll_keep:元画表示,1
 
 local raw_type   = _G.type
@@ -1520,6 +1631,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --require:2003500
 --select@pj_mode:動作種=0,3D投影送信=0,2D追従受信=1,視線目標同期=2
 --track@pj_slot:スロット,1,16,1,1
+--group:補正設定,true
 --track@pj_ox:補正X,-4000,4000,0,0.5
 --track@pj_oy:補正Y,-4000,4000,0,0.5
 --track@pj_oz:補正Z,-4000,4000,0,0.5
@@ -1528,6 +1640,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --track@pj_scy:倍率Y,-500,500,100,0.5
 --trackgroup@pj_scx,pj_scy:倍率XY
 --track@pj_aff:適用率,0,100,100,0.5
+--group:表示制御,false
 --check@pj_hide:背面非表示,1
 --check@pj_zsc:遠近拡大,0
 --check@pj_bill:正面向き,0
@@ -1676,12 +1789,21 @@ end
 --require:2003500
 --select@rf_role:役割=0,範囲送信=0,変化受信=1,個別範囲=2
 --track@rf_slot:スロット,1,16,1,1
+--hide@rf_slot:rf_role==2
+--group:範囲設定,true
 --track@rf_rad:影響半径,1,4000,260,1
 --track@rf_fall:減衰幅,1,4000,140,1
 --select@rf_ease:変化曲線=0,滑らか=0,減速=1,加速=2,直線=3
 --track@rf_pow:曲線強度,1,5,2,0.1
+--track@rf_cx:基準X,-2000,2000,0,1
+--track@rf_cy:基準Y,-2000,2000,0,1
+--trackgroup@rf_cx,rf_cy:基準XY
+--check@rf_vis:範囲表示,0
+--group@grp_rf_chg:変化量,true
+--hide@grp_rf_chg:rf_role==0
 --select@rf_auto:自動動作=0,手動補正=0,反発移動=1,吸引移動=2
 --track@rf_push:反発距離,0,2000,180,1
+--hide@rf_push:rf_auto==0
 --track@rf_dx:変化X,-2000,2000,0,1
 --track@rf_dy:変化Y,-2000,2000,-60,1
 --track@rf_dz:変化Z,-2000,2000,0,1
@@ -1689,11 +1811,7 @@ end
 --track@rf_sc:拡大変化,-100,400,40,0.5
 --track@rf_rot:回転変化,-720,720,0,0.5
 --track@rf_alp:透明変化,-100,100,0,0.5
---track@rf_cx:基準X,-2000,2000,0,1
---track@rf_cy:基準Y,-2000,2000,0,1
---trackgroup@rf_cx,rf_cy:基準XY
 --check@rf_arot:自動回転,0
---check@rf_vis:範囲表示,0
 
 local raw_type   = _G.type
 local math_atan2 = math.atan2
@@ -1779,7 +1897,7 @@ if role == 0 then
         z = safe_clamp(obj.z, -1e5, 1e5, 0.0) + safe_clamp(obj.oz, -1e5, 1e5, 0.0),
         radius = rad, falloff = fall, ease = ease_m, pow = pwr, frame = frame
     }
-    if vis_on then
+    if vis_on and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true)) then
         obj.draw()
         draw_ring_guide(0.0, 0.0, rad, 0.22, 0.74, 0.97, 0.75)
         if rad > fall then draw_ring_guide(0.0, 0.0, rad - fall, 0.96, 0.45, 0.71, 0.55) end
@@ -1841,7 +1959,7 @@ if wt > 1e-5 then
     obj.alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * sat01(1.0 + dalp * wt))
 end
 
-if role == 2 and vis_on and math_floor(safe_clamp(obj.index, 0, 10000, 0)) == 0 then
+if role == 2 and vis_on and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true)) and math_floor(safe_clamp(obj.index, 0, 10000, 0)) == 0 then
     obj.draw()
     draw_ring_guide(fx - safe_clamp(obj.ox, -1e5, 1e5, 0.0), fy - safe_clamp(obj.oy, -1e5, 1e5, 0.0), f_rad, 0.22, 0.74, 0.97, 0.7)
 end

@@ -84,6 +84,9 @@ local function hex_rgb01(col)
            (c % 256) / 255.0
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -157,6 +160,9 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -202,6 +208,7 @@ obj.drawpoly({
 --information:Aul2Box 独立XYスケール・ピボット・クロップ・反転・精密座標回転調整
 --label:Aul2Box\便利機能
 --require:2003500
+--group:拡縮中心,true
 --track@xy_sx:拡大X,0,1000,100,0.5
 --track@xy_sy:拡大Y,0,1000,100,0.5
 --trackgroup@xy_sx,xy_sy:拡大XY
@@ -209,12 +216,14 @@ obj.drawpoly({
 --track@xy_px:中心X,-100,100,0,0.5
 --track@xy_py:中心Y,-100,100,0,0.5
 --trackgroup@xy_px,xy_py:中心XY
+--group:切抜反転,false
 --track@xy_cl:切抜左,-500,2000,0,1
 --track@xy_cr:切抜右,-500,2000,0,1
 --track@xy_ct:切抜上,-500,2000,0,1
 --track@xy_cb:切抜下,-500,2000,0,1
 --check@xy_fh:左右反転,0
 --check@xy_fv:上下反転,0
+--group:位置回転,true
 --select@xy_op:適用方式=0,加算=0,上書き=1
 --track@xy_dx:位置X,-4000,4000,0,0.5
 --track@xy_dy:位置Y,-4000,4000,0,0.5
@@ -282,6 +291,9 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -684,6 +696,9 @@ local function sieve_lua_fallback(limit)
     return out
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -695,12 +710,17 @@ local step_n = math_floor(safe_clamp(sp_step, 1, 120, 4) + 0.5)
 if sub5 == 0 then
     local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
     local ghost = safe_clamp(sp_ghost, 0.0, 100.0, 0.0) * 0.01
-    local slot_id = tostring(obj.effect_id or obj.layer or 0)
+    local slot_id = tostring(obj.scene_id or 0) .. "_" .. tostring(obj.effect_id or obj.layer or 0)
     local cname = "cache:aul2_hold_" .. slot_id
     _G._AU2_HOLD_META = _G._AU2_HOLD_META or {}
     local meta = _G._AU2_HOLD_META[slot_id]
     local q_frame = math_floor(cur_f / step_n) * step_n
     if not meta or meta.q ~= q_frame or meta.w ~= w or meta.h ~= h then
+        if not meta then
+            local hcnt, hk0 = 0, nil
+            for hk in pairs(_G._AU2_HOLD_META) do hcnt = hcnt + 1; if not hk0 then hk0 = hk end end
+            if hcnt >= 32 and hk0 then _G._AU2_HOLD_META[hk0] = nil end
+        end
         obj.copybuffer(cname, "object")
         _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h }
     else
@@ -717,6 +737,9 @@ local limit = math_floor(safe_clamp(sp_lim, 10, 200000, 10000) + 0.5)
 _G._AU2_PRIME_CACHE = _G._AU2_PRIME_CACHE or {}
 local primes = _G._AU2_PRIME_CACHE[limit]
 if not primes then
+    local pcnt, pk0 = 0, nil
+    for pk in pairs(_G._AU2_PRIME_CACHE) do pcnt = pcnt + 1; if not pk0 then pk0 = pk end end
+    if pcnt >= 16 and pk0 then _G._AU2_PRIME_CACHE[pk0] = nil end
     if nat and raw_type(nat.prime_sieve) == "function" then
         local ok_p, res = pcall(nat.prime_sieve, limit)
         if ok_p and raw_type(res) == "table" and #res > 0 then primes = res end
@@ -731,6 +754,9 @@ local k = ((math_floor(safe_clamp(sp_idx, 1, 20000, 1) + 0.5) - 1
            + math_floor(math_abs(safe_clamp(obj.time, -1e6, 1e6, 0.0)) * safe_clamp(sp_rate, 0.0, 60.0, 2.0) + 0.0001)) % np) + 1
 local pval = primes[k] or 2
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 if sp_keep ~= 0 then obj.draw() end
 
 local label = str_format("P#%d:%d", k, pval)
@@ -769,6 +795,8 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --select@sl_mode:方式=0,スロット=0,シームレス=1,乱数切替=2
 --string@sl_dir:フォルダ,
 --select@sl_ext:拡張子=0,すべて=0,画像のみ=1,動画のみ=2
+--group@grp_sl0:回転設定,true
+--hide@grp_sl0:sl_mode~=0
 --track@sl_prog:進行度,0,100,50,0.1
 --track@sl_spins:中間枚数,1,60,12,1
 --select@sl_dirm:方向=0,下=0,上=1,右=2,左=3,ランダム=4
@@ -778,9 +806,12 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --track@sl_bz2:曲線P2,0,100,85,1
 --color@sl_fcol:枠色,0x1e293b
 --track@sl_fw:枠幅,0,64,6,0.5
+--group@grp_sl1:遷移設定,true
+--hide@grp_sl1:sl_mode==0
 --track@sl_dur:切替秒,0.1,30,1.5,0.05
 --track@sl_fade:遷移秒,0.02,10,0.35,0.01
 --select@sl_fx:遷移効果=0,ディゾルブ=0,ぼかし=1,方向暈=2,放射暈=3,輝度反転=4,発光=5,輝度ワイプ=6,輪郭=7,色ずれ=8,加算=9
+--group:共通設定,false
 --track@sl_spd:動画速度,10,400,100,1
 --check@sl_fit:自動収め,1
 --track@sl_seed:シード,1,9999,101,1
@@ -1032,6 +1063,9 @@ local function cubic_bezier_1d(t, p1, p2)
     return 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 
@@ -1198,8 +1232,11 @@ end
 --information:Aul2Box 4対3・縦動画の16対9ピラーボックス GPUぼかし鏡像グラデ端埋め
 --label:Aul2Box\便利機能
 --require:2003500
+--filter
 --select@pb_ratio:元比率=0,4対3=0,9対16=1,1対1=2,自由幅=3
 --track@pb_cw:自由幅率,10,95,75,0.5
+--hide@pb_cw:pb_ratio~=3
+--group:端埋設定,true
 --select@pb_fill:端埋種別=0,拡大暈し=0,鏡像暈し=1,端延長=2,グラデ暈=3
 --track@pb_scale:端拡大率,100,500,145,1
 --track@pb_blur:ぼかし幅,0,120,24,0.5
@@ -1207,6 +1244,7 @@ end
 --track@pb_shift:ずらし,-300,300,0,1
 --track@pb_seam:境界柔度,0,64,4,0.5
 --color@pb_gcol:暗色調,0x0f172a
+--hide@pb_gcol:pb_fill~=3
 --check@pb_vert:上下端埋,0
 
 --[[pixelshader@ps_utl_pb_prep:
@@ -1397,6 +1435,9 @@ local function hex_rgb01(col)
            (c % 256) / 255.0
 end
 
+if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+    obj.effect()
+end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
 if raw_type(obj.pixelshader) ~= "function" then return end
@@ -1450,15 +1491,18 @@ obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_
 --require:2003500
 --select@vm_src:素材種別=0,動画ファイル=0,連番画像=1
 --file@vm_file:素材指定
+--group:速度設定,true
 --track@vm_start:開始位置,0,60000,0,0.5
 --track@vm_speed:再生速度,-1000,1000,100,0.5
 --track@vm_accel:加速度,-100,100,0,0.1
 --track@vm_step:コマ落秒,0,5,0,0.01
 --select@vm_loop:ループ=0,ループ=0,往復=1,停止=2
+--check@vm_intg:速度積分,1
 --check@vm_alpha:透過読込,0
+--group@grp_vm_seq:連番設定,true
+--hide@grp_vm_seq:vm_src~=1
 --track@vm_seqfps:連番FPS,1,120,30,0.5
 --track@vm_seqcnt:連番枚数,1,100000,100,1
---check@vm_intg:速度積分,1
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1527,7 +1571,10 @@ if do_intg and raw_type(obj.getvalue) == "function" and cur_f > 0 then
     local accum = 0.0
     for fi = 0, cur_f - 1, stride do
         local ts = (fi + stride * 0.5) / fps
-        local ok_v, sv = pcall(obj.getvalue, "vm_speed", ts)
+        local ok_v, sv = pcall(obj.getvalue, "track.vm_speed", ts)
+        if not (ok_v and raw_type(sv) == "number") then
+            ok_v, sv = pcall(obj.getvalue, "vm_speed", ts)
+        end
         local v_eff = (ok_v and raw_type(sv) == "number" and sv >= -1000.0 and sv <= 1000.0) and (sv * 0.01) or spd0
         local rem = math_min(stride, cur_f - fi) / fps
         accum = accum + v_eff * rem

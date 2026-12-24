@@ -1322,18 +1322,34 @@ end
 --trackgroup@wg_w,wg_h:画面WH
 --select@wg_sub:種別=0,時計=0,グラフ=1,対戦表=2,偽窓=3,ドット文字=4
 --select@wg_style:表示型=0,標準型=0,レトロ型=1,複合型=2
+--group@grp_wg_clk:時計設定,true
+--hide@grp_wg_clk:wg_sub~=0
 --select@wg_dial:文字盤=0,目盛のみ=0,算用数字=1,漢数字=2,大ローマ=3,小ローマ=4,大字=5,干支前=6,干支後=7,ひらがな=8,点印=9
+--hide@wg_dial:wg_style==1
 --check@wg_stepsec:ステップ秒,0
---check@wg_active:活動状態,1
---track@wg_sc:表示幅,60,1200,320,1
 --track@wg_toff:時刻秒,0,86400,36610,1
+--group@grp_wg_val:数値設定,true
+--hide@grp_wg_val:wg_sub==0
+--hide@grp_wg_val:wg_sub>2
 --track@wg_v1:値1,1,100,38,1
 --track@wg_v2:値2,0,100,26,1
 --track@wg_v3:値3,0,100,18,1
+--hide@wg_v3:wg_sub~=1
 --track@wg_v4:値4,0,100,12,1
+--hide@wg_v4:wg_sub~=1
 --track@wg_v5:値5,0,100,6,1
+--hide@wg_v5:wg_sub~=1
+--group@grp_wg_txt:文字と窓,true
+--hide@grp_wg_txt:wg_sub==1
+--hide@grp_wg_txt:wg_sub==2
+--check@wg_active:活動状態,1
+--hide@wg_active:wg_sub~=3
 --string@wg_txt:文字列,AUL2BOX 2026
+--hide@wg_txt:wg_sub==0
 --font@wg_font:フォント,Meiryo
+--hide@wg_font:wg_sub==4
+--group@grp_wg_vis:表示配色,true
+--track@wg_sc:表示幅,60,1200,320,1
 --track@wg_prog:進行度,0,100,100,0.5
 --color@wg_c1:主カラー,0x38bdf8
 --color@wg_c2:副カラー,0xf43f5e
@@ -2096,19 +2112,44 @@ end
 --track@dg_h:画面高,64,4096,720,8
 --trackgroup@dg_w,dg_h:画面WH
 --select@dg_mode:図形種=0,乱数ライン=0,波状の粒=1,乱数歩行=2,乱数輪=3,メーター=4,星と括弧=5,震え多角形=6
+--group@grp_dg_geo:幾何設定,true
 --track@dg_cnt:個数角,3,120,18,1
+--hide@dg_cnt:dg_mode==4
 --track@dg_sz:サイズ,10,1200,220,1
+--hide@dg_sz:dg_mode==0
 --track@dg_lw:線幅,1,120,6,0.5
 --track@dg_gap:間隔段,1,200,18,0.5
+--hide@dg_gap:dg_mode==0
+--hide@dg_gap:dg_mode==4
+--hide@dg_gap:dg_mode==6
 --track@dg_ang:角度,-360,360,0,0.5
+--hide@dg_ang:dg_mode==2
+--hide@dg_ang:dg_mode==4
+--check@dg_fill:形状切替,0
+--hide@dg_fill:dg_mode==0
+--hide@dg_fill:dg_mode==2
+--group@grp_dg_mov:動き設定,true
 --track@dg_prog:進行率,0,100,72,0.5
+--hide@dg_prog:dg_mode==0
+--hide@dg_prog:dg_mode==2
+--hide@dg_prog:dg_mode==3
+--hide@dg_prog:dg_mode==5
+--hide@dg_prog:dg_mode==6
 --track@dg_spd:変化速度,-5,5,1.2,0.05
+--hide@dg_spd:dg_mode==4
+--hide@dg_spd:dg_mode==5
 --track@dg_jit:乱数幅,0,100,32,0.5
+--hide@dg_jit:dg_mode==2
+--hide@dg_jit:dg_mode==3
+--hide@dg_jit:dg_mode==4
+--hide@dg_jit:dg_mode==5
+--track@dg_seed:シード,1,9999,2026,1
+--hide@dg_seed:dg_mode==4
+--hide@dg_seed:dg_mode==5
+--group@grp_dg_col:配色設定,false
 --color@dg_c1:主カラー,0x38bdf8
 --color@dg_c2:副カラー,0xf43f5e
 --check@dg_multi:多色化,1
---check@dg_fill:形状切替,0
---track@dg_seed:シード,1,9999,2026,1
 
 --[[pixelshader@ps_gfx_dynline:
 cbuffer constant0 : register(b0) {
@@ -3133,7 +3174,7 @@ obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
 @色彩スコープ
---information:Aul2Box 色彩スコープ (下層画面/共有槽 RGB輝度ヒストグラム・波形モニタ・ベクトルスコープ)
+--information:Aul2Box 色彩スコープ (GPU Compute対応 RGB輝度ヒストグラム・波形モニタ・ベクトルスコープ)
 --label:Aul2Box\図形生成
 --require:2003500
 --track@sc_w:画面幅,128,2048,512,8
@@ -3142,6 +3183,7 @@ obj.setoption("drawtarget", "framebuffer")
 --select@sc_mode:解析種=0,ヒスト=0,波形モニタ=1,ベクトル=2
 --select@sc_src:取得元=0,下層画面=0,共有槽=1
 --track@sc_slot:共有槽,1,16,1,1
+--hide@sc_slot:sc_src~=1
 --track@sc_gain:縦倍率,0.2,10,1.6,0.05
 --track@sc_step:標本粗さ,1,16,4,1
 --track@sc_bga:背景濃さ,0,100,82,1
@@ -3150,6 +3192,301 @@ obj.setoption("drawtarget", "framebuffer")
 --check@sc_g:緑表示,1
 --check@sc_b:青表示,1
 --check@sc_grid:目盛表示,1
+
+--[[computeshader@cs_gfx_scope_hist:
+Texture2D<float4> src     : register(t0);
+RWTexture2D<float4> dst   : register(u0);
+
+cbuffer constant0 : register(b0) {
+    float stepPx;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+groupshared uint sHistR[128];
+groupshared uint sHistG[128];
+groupshared uint sHistB[128];
+groupshared uint sHistY[128];
+
+[numthreads(128, 1, 1)]
+void cs_gfx_scope_hist(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
+    uint tid = gtid.x;
+    sHistR[tid] = 0u;
+    sHistG[tid] = 0u;
+    sHistB[tid] = 0u;
+    sHistY[tid] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint sw = 0u, sh = 0u;
+    src.GetDimensions(sw, sh);
+    uint stp = (uint)clamp((int)floor(stepPx + 0.5f), 1, 16);
+    uint yStride = 64u * stp;
+
+    for (uint py = gid.x * stp; py < sh; py += yStride) {
+        for (uint px = tid * stp; px < sw; px += 128u * stp) {
+            float4 c = src.Load(int3((int)px, (int)py, 0));
+            float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+            if (a > 0.03f) {
+                float3 rgb = saturate(c.rgb / max(a, 1e-4f));
+                float yv = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+                uint br = min(127u, (uint)(rgb.r * 127.99f));
+                uint bg = min(127u, (uint)(rgb.g * 127.99f));
+                uint bb = min(127u, (uint)(rgb.b * 127.99f));
+                uint by = min(127u, (uint)(yv * 127.99f));
+                InterlockedAdd(sHistR[br], 1u);
+                InterlockedAdd(sHistG[bg], 1u);
+                InterlockedAdd(sHistB[bb], 1u);
+                InterlockedAdd(sHistY[by], 1u);
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    dst[uint2(tid, gid.x)] = float4((float)sHistR[tid], (float)sHistG[tid], (float)sHistB[tid], (float)sHistY[tid]);
+}
+]]
+
+--[[computeshader@cs_gfx_scope_wf:
+Texture2D<float4> src     : register(t0);
+RWTexture2D<float4> dst   : register(u0);
+
+cbuffer constant0 : register(b0) {
+    float stepPx;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+groupshared uint sWfR[64];
+groupshared uint sWfG[64];
+groupshared uint sWfB[64];
+groupshared uint sWfY[64];
+
+[numthreads(1, 64, 1)]
+void cs_gfx_scope_wf(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
+    uint row = gtid.y;
+    uint col = gid.x;
+    sWfR[row] = 0u;
+    sWfG[row] = 0u;
+    sWfB[row] = 0u;
+    sWfY[row] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint sw = 0u, sh = 0u;
+    src.GetDimensions(sw, sh);
+    uint stp = (uint)clamp((int)floor(stepPx + 0.5f), 1, 16);
+    uint x0 = (col * sw) / 128u;
+    uint x1 = max(x0 + 1u, ((col + 1u) * sw) / 128u);
+
+    for (uint py = row * stp; py < sh; py += 64u * stp) {
+        for (uint px = x0; px < x1; px += stp) {
+            float4 c = src.Load(int3((int)px, (int)py, 0));
+            float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+            if (a > 0.03f) {
+                float3 rgb = saturate(c.rgb / max(a, 1e-4f));
+                float yv = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+                uint yr = min(63u, (uint)(rgb.r * 63.99f));
+                uint yg = min(63u, (uint)(rgb.g * 63.99f));
+                uint yb = min(63u, (uint)(rgb.b * 63.99f));
+                uint yy = min(63u, (uint)(yv * 63.99f));
+                InterlockedAdd(sWfR[yr], 1u);
+                InterlockedAdd(sWfG[yg], 1u);
+                InterlockedAdd(sWfB[yb], 1u);
+                InterlockedAdd(sWfY[yy], 1u);
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    dst[uint2(col, row)] = float4((float)sWfR[row], (float)sWfG[row], (float)sWfB[row], (float)sWfY[row]);
+}
+]]
+
+--[[computeshader@cs_gfx_scope_vs:
+Texture2D<float4> src     : register(t0);
+RWTexture2D<float4> dst   : register(u0);
+
+cbuffer constant0 : register(b0) {
+    float stepPx;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+groupshared uint sVsCnt[4096];
+
+[numthreads(64, 1, 1)]
+void cs_gfx_scope_vs(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
+    uint tid = gtid.x;
+    for (uint k = tid; k < 4096u; k += 64u) {
+        sVsCnt[k] = 0u;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint sw = 0u, sh = 0u;
+    src.GetDimensions(sw, sh);
+    uint stp = (uint)clamp((int)floor(stepPx + 0.5f), 1, 16);
+    uint yStride = 16u * stp;
+
+    for (uint py = gid.x * stp; py < sh; py += yStride) {
+        for (uint px = tid * stp; px < sw; px += 64u * stp) {
+            float4 c = src.Load(int3((int)px, (int)py, 0));
+            float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+            if (a > 0.03f) {
+                float3 rgb = saturate(c.rgb / max(a, 1e-4f));
+                float cb = -0.1146f * rgb.r - 0.3854f * rgb.g + 0.5000f * rgb.b;
+                float cr =  0.5000f * rgb.r - 0.4542f * rgb.g - 0.0458f * rgb.b;
+                uint gx = min(63u, (uint)clamp((cb + 0.5f) * 63.99f, 0.0f, 63.99f));
+                uint gy = min(63u, (uint)clamp((0.5f - cr) * 63.99f, 0.0f, 63.99f));
+                InterlockedAdd(sVsCnt[gy * 64u + gx], 1u);
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint tileX = (gid.x & 3u) * 64u;
+    uint tileY = (gid.x >> 2u) * 64u;
+    for (uint m = tid; m < 4096u; m += 64u) {
+        uint lx = m & 63u;
+        uint ly = m >> 6u;
+        dst[uint2(tileX + lx, tileY + ly)] = float4((float)sVsCnt[m], 0.0f, 0.0f, 1.0f);
+    }
+}
+]]
+
+--[[pixelshader@ps_gfx_scope_draw:
+Texture2D accTex : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float modeId;
+    float gainVal;
+    float bgAlpha;
+    float showY;
+    float showR;
+    float showG;
+    float showB;
+    float showGrid;
+    float normScale;
+    float pad0;
+};
+
+float san_sc(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_gfx_scope_draw(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(san_sc(width, 16.0f, 4096.0f), 16.0f);
+    float H = max(san_sc(height, 16.0f, 4096.0f), 16.0f);
+    float pad = 10.0f;
+    float bga = san_sc(bgAlpha, 0.0f, 1.0f);
+    float gain = san_sc(gainVal, 0.1f, 20.0f);
+    float nrm = max(san_sc(normScale, 1.0f, 1e8f), 1.0f);
+
+    float3 outPre = float3(0.04f, 0.06f, 0.10f) * bga;
+    float outA = bga;
+
+    float2 px = pos.xy;
+    float iw = max(W - pad * 2.0f, 4.0f);
+    float ih = max(H - pad * 2.0f, 4.0f);
+    float2 inUv = (px - float2(pad, pad)) / float2(iw, ih);
+    bool inside = (inUv.x >= 0.0f && inUv.x <= 1.0f && inUv.y >= 0.0f && inUv.y <= 1.0f);
+
+    if (modeId < 0.5f) {
+        // Mode 0: Histogram (reduce 64 partial rows in GPU texture)
+        if (showGrid > 0.5f && inside) {
+            float gx = abs(frac(inUv.x * 4.0f + 0.5f) - 0.5f) * (iw * 0.25f);
+            float gy = abs(frac(inUv.y * 4.0f + 0.5f) - 0.5f) * (ih * 0.25f);
+            float gl = max(1.0f - smoothstep(0.4f, 1.1f, gx), 1.0f - smoothstep(0.4f, 1.1f, gy)) * 0.28f;
+            outPre = outPre * (1.0f - gl) + float3(0.45f, 0.52f, 0.62f) * gl;
+            outA = saturate(max(outA, gl));
+        }
+        if (inside) {
+            int bin = clamp((int)floor(inUv.x * 127.99f), 0, 127);
+            float4 sumB = float4(0.0f, 0.0f, 0.0f, 0.0f);
+            for (int r = 0; r < 64; ++r) {
+                sumB += max(accTex.Load(int3(bin, r, 0)), 0.0f);
+            }
+            float yBar = 1.0f - inUv.y;
+            float4 hNorm = saturate((sumB / nrm) * gain * 18.0f);
+            float3 addC = float3(0.0f, 0.0f, 0.0f);
+            float addA = 0.0f;
+            if (showY > 0.5f && yBar <= hNorm.a) { addC += float3(0.85f, 0.88f, 0.94f) * 0.42f; addA = max(addA, 0.42f); }
+            if (showR > 0.5f && yBar <= hNorm.r) { addC += float3(1.00f, 0.22f, 0.24f) * 0.65f; addA = max(addA, 0.65f); }
+            if (showG > 0.5f && yBar <= hNorm.g) { addC += float3(0.22f, 1.00f, 0.34f) * 0.65f; addA = max(addA, 0.65f); }
+            if (showB > 0.5f && yBar <= hNorm.b) { addC += float3(0.24f, 0.48f, 1.00f) * 0.65f; addA = max(addA, 0.65f); }
+            outPre += addC;
+            outA = saturate(max(outA, addA));
+        }
+    } else if (modeId < 1.5f) {
+        // Mode 1: Waveform Monitor (128x64 GPU density texture with bilinear smoothness)
+        if (showGrid > 0.5f && inside) {
+            float gx = abs(frac(inUv.x * 4.0f + 0.5f) - 0.5f) * (iw * 0.25f);
+            float gy = abs(frac(inUv.y * 4.0f + 0.5f) - 0.5f) * (ih * 0.25f);
+            float gl = max(1.0f - smoothstep(0.4f, 1.1f, gx), 1.0f - smoothstep(0.4f, 1.1f, gy)) * 0.28f;
+            outPre = outPre * (1.0f - gl) + float3(0.45f, 0.52f, 0.62f) * gl;
+            outA = saturate(max(outA, gl));
+        }
+        if (inside) {
+            float2 wuv = float2(inUv.x, 1.0f - inUv.y);
+            float4 wf = max(accTex.SampleLevel(smp, wuv, 0.0f), 0.0f);
+            float4 dens = saturate(log2(1.0f + (wf / max(nrm * 0.00025f, 1.0f)) * gain * 1.8f) * 0.36f);
+            float vr = (showR > 0.5f) ? dens.r : 0.0f;
+            float vg = (showG > 0.5f) ? dens.g : 0.0f;
+            float vb = (showB > 0.5f) ? dens.b : 0.0f;
+            float vy = (showY > 0.5f) ? (dens.a * 0.45f) : 0.0f;
+            float a = max(max(vr, vg), max(vb, vy));
+            float3 col = float3(saturate(vr + vy), saturate(vg + vy), saturate(vb + vy));
+            outPre += col * a;
+            outA = saturate(max(outA, a));
+        }
+    } else {
+        // Mode 2: Vectorscope (sum 16 tiles of 64x64 CbCr scatter + Rec.709 graticule)
+        float2 cRel = px - float2(W * 0.5f, H * 0.5f);
+        float rad = max(min(W, H) * 0.5f - pad, 16.0f);
+        float rLen = length(cRel);
+        if (showGrid > 0.5f) {
+            float ring1 = 1.0f - smoothstep(0.5f, 1.5f, abs(rLen - rad));
+            float ring2 = (1.0f - smoothstep(0.4f, 1.2f, abs(rLen - rad * 0.5f))) * 0.55f;
+            float axis = (rLen <= rad) ? max(1.0f - smoothstep(0.4f, 1.1f, abs(cRel.x)), 1.0f - smoothstep(0.4f, 1.1f, abs(cRel.y))) * 0.7f : 0.0f;
+            float gr = saturate(max(ring1, max(ring2, axis))) * 0.42f;
+            outPre = outPre * (1.0f - gr) + float3(0.45f, 0.52f, 0.62f) * gr;
+            outA = saturate(max(outA, gr));
+        }
+        if (rLen <= rad) {
+            float2 vUv = (cRel / (rad * 2.0f)) + 0.5f;
+            int gx = clamp((int)floor(vUv.x * 63.99f), 0, 63);
+            int gy = clamp((int)floor(vUv.y * 63.99f), 0, 63);
+            float cnt = 0.0f;
+            [unroll]
+            for (int ty = 0; ty < 4; ++ty) {
+                [unroll]
+                for (int tx = 0; tx < 4; ++tx) {
+                    cnt += max(accTex.Load(int3(tx * 64 + gx, ty * 64 + gy, 0)).r, 0.0f);
+                }
+            }
+            if (cnt > 0.5f) {
+                float dens = saturate(log2(1.0f + (cnt / max(nrm * 0.0004f, 1.0f)) * gain * 2.2f) * 0.34f);
+                float cb = vUv.x - 0.5f;
+                float cr = 0.5f - vUv.y;
+                float yBase = 0.62f;
+                float3 vRgb = saturate(float3(
+                    yBase + 1.5748f * cr,
+                    yBase - 0.1873f * cb - 0.4681f * cr,
+                    yBase + 1.8556f * cb
+                ));
+                outPre += vRgb * dens;
+                outA = saturate(max(outA, dens));
+            }
+        }
+    }
+
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    outPre = float3(san_sc(outPre.x, 0.0f, 65000.0f), san_sc(outPre.y, 0.0f, 65000.0f), san_sc(outPre.z, 0.0f, 65000.0f));
+    return float4(outPre, outA);
+}
+]]
 
 local raw_type   = _G.type
 local math_cos   = math.cos
@@ -3179,6 +3516,42 @@ local step  = math_floor(safe_clamp(sc_step, 1, 16, 4) + 0.5)
 local bga   = safe_clamp(sc_bga, 0, 100, 82) * 0.01
 
 local src_name = (src_m == 0) and "framebuffer" or ("cache:aul2_buf_" .. tostring(slot))
+
+-- Fast GPU Compute Shader path (zero PCIe VRAM->RAM readback, full 4K performance)
+if raw_type(obj.computeshader) == "function" and raw_type(obj.pixelshader) == "function" and raw_type(obj.copybuffer) == "function" then
+    local ok_src = pcall(obj.copybuffer, "cache:aul2_sc_src", src_name)
+    if ok_src then
+        local sw_est = safe_clamp(obj.screen_w, 64.0, 8192.0, 1920.0)
+        local sh_est = safe_clamp(obj.screen_h, 64.0, 8192.0, 1080.0)
+        local norm_samples = math_max(64.0, (sw_est / step) * (sh_est / step))
+        local ok_cs = false
+        if mode == 0 then
+            obj.clearbuffer("cache:aul2_sc_acc", 128, 64)
+            ok_cs = pcall(obj.computeshader, "cs_gfx_scope_hist", "cache:aul2_sc_acc", "cache:aul2_sc_src", { step, 0.0, 0.0, 0.0 }, 64, 1, 1)
+        elseif mode == 1 then
+            obj.clearbuffer("cache:aul2_sc_acc", 128, 64)
+            ok_cs = pcall(obj.computeshader, "cs_gfx_scope_wf", "cache:aul2_sc_acc", "cache:aul2_sc_src", { step, 0.0, 0.0, 0.0 }, 128, 1, 1)
+        else
+            obj.clearbuffer("cache:aul2_sc_acc", 256, 256)
+            ok_cs = pcall(obj.computeshader, "cs_gfx_scope_vs", "cache:aul2_sc_acc", "cache:aul2_sc_src", { step, 0.0, 0.0, 0.0 }, 16, 1, 1)
+        end
+        if ok_cs then
+            obj.clearbuffer("object", w, h)
+            local ok_ps = pcall(obj.pixelshader, "ps_gfx_scope_draw", "object", "cache:aul2_sc_acc", {
+                w, h, mode, gain, bga,
+                (sc_luma ~= 0) and 1.0 or 0.0,
+                (sc_r ~= 0) and 1.0 or 0.0,
+                (sc_g ~= 0) and 1.0 or 0.0,
+                (sc_b ~= 0) and 1.0 or 0.0,
+                (sc_grid ~= 0) and 1.0 or 0.0,
+                norm_samples, 0.0
+            }, "copy", "clamp")
+            if ok_ps then return end
+        end
+    end
+end
+
+-- Clean FFI CPU fallback when computeshader is unavailable
 local pdata, sw, sh = nil, 0, 0
 if ffi and raw_type(obj.copybuffer) == "function" and raw_type(obj.getpixeldata) == "function" then
     local ok_cp = pcall(obj.copybuffer, "tempbuffer", src_name)
@@ -3582,19 +3955,37 @@ _G._AUL2_BUS.table_cells.latest = cells
 --track@sg_h:画面高,64,4096,720,8
 --trackgroup@sg_w,sg_h:画面WH
 --select@sg_mode:造形種=0,任意多角形=0,パズル片=1,ひょうたん=2,色相環=3,トランプ札=4,星軌と芒星=5
+--group@grp_sg_geo:形状設定,true
 --track@sg_sz:サイズ,20,1000,240,1
 --track@sg_n:頂点角,3,16,6,1
+--hide@sg_n:sg_mode==1
+--hide@sg_n:sg_mode==2
+--hide@sg_n:sg_mode==4
 --track@sg_depth:厚み,0,300,45,1
+--hide@sg_depth:sg_mode~=0
 --track@sg_var:形状番,1,22,1,1
+--hide@sg_var:sg_mode==0
+--hide@sg_var:sg_mode==2
+--hide@sg_var:sg_mode==3
 --track@sg_sub:副種別,0,4,0,1
+--hide@sg_sub:sg_mode==0
+--hide@sg_sub:sg_mode==1
 --track@sg_p1:くびれ,0,100,55,0.5
+--hide@sg_p1:sg_mode==0
+--hide@sg_p1:sg_mode==4
 --track@sg_p2:幅比率,5,100,34,0.5
+--hide@sg_p2:sg_mode==0
+--hide@sg_p2:sg_mode==4
 --track@sg_rot:回転角,-360,360,0,0.5
 --value@sg_pts:頂点座標,{}
+--hide@sg_pts:sg_mode~=0
+--group@grp_sg_col:配色設定,false
 --color@sg_c1:主カラー,0x38bdf8
 --color@sg_c2:副カラー,0xf43f5e
 --color@sg_c3:背景色,0x0f172a
+--hide@sg_c3:sg_mode~=4
 --track@sg_seed:シード,1,9999,2026,1
+--hide@sg_seed:sg_mode~=5
 
 --[[pixelshader@ps_gfx_shape3:
 cbuffer constant0 : register(b0) {

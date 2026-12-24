@@ -1,9 +1,19 @@
-# Aul2Box v2.0.0 User Manual
+# Aul2Box User Manual
 
 > **English** | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [Repository Home](../../README.md) | [Classic Migration Guide](CLASSIC_MIGRATION_GUIDE.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > Complete unified rewritten Script2 suite, HLSL 5.0 GPU shader library, and 9 native `.aux2` plugins for **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 Linear HDR)**.
 > All native binaries are built strictly against the official `aviutl2_sdk` with **zero binary hooks, zero memory patches, static `/MT` CRT, and Windows system DLLs only** (`RequiredVersion() == 2003500`).
+
+---
+
+## Visual Showcase Gallery
+
+| 2D Analytic SDF, CSG & Mixbox Spectral Mixing | HDR 2D Radiance Cascades GI & ACES 2.0 Cinema Post |
+| :---: | :---: |
+| ![2D SDF, CSG & Mixbox Showcase](../assets/showcase_2d_sdf_jigsaw.png) | ![HDR Cinema GI & ACES Showcase](../assets/showcase_hdr_cinema_gi.png) |
+| **Hardware 4×MSAA 3D PBR + 1M Radix-Sorted Particles** | **4-Way LDS GPU Video Scopes & Live Audio MIR / LUFS** |
+| ![3D PBR & GPU Particles Showcase](../assets/showcase_3d_pbr_particles.png) | ![GPU Scopes & Audio MIR Showcase](../assets/showcase_scopes_audio.png) |
 
 ---
 
@@ -39,7 +49,9 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 ├── Aul2Box_Core_v2.0.0.au2pkg.zip           # Core Script2 suite + GfxCore package
 ├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # All 9 native .aux2 plugins + core engine
 ├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # Zero-hook performance & monitor package
-├── Plugin/                                 # 9 native x64 .aux2 plugins (70 exports / 97 precompiled DXBC)
+├── install_aul2box.ps1 / build_all.ps1      # 1-Click Installer & Unified CMake + Ninja Builder
+├── Examples/                                # Ready-to-open demo .aup2 projects (01_2D / 02_HDR / 03_3D)
+├── Plugin/                                 # 9 native x64 .aux2 plugins (78 exports / 131 embedded DXBC)
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -49,10 +61,10 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 │   ├── PerfOpt/PerfOpt.aux2
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
-├── Script/                                 # Unified core + 48 user scripts (49 Script2 files / 268 HLSL shaders)
-│   ├── aul2box.lua                          # Unified LuaJIT 2.1 core library (require("aul2box"), 18 sections)
-│   ├── aul2box_core.mod2                    # Unified x64 C++20/AVX2 native script module (183 exports)
-│   ├── @Aul2Box_Shader.anm2                 # Unified hidden HLSL 5.0 shader library (10 sections / 53 shaders)
+├── Script/                                 # Unified core + 48 user scripts (49 Script2 / 287 HLSL: 282 PS + 5 CS)
+│   ├── aul2box.lua                          # Unified LuaJIT 2.1 core library (25 sections / 269 symbols)
+│   ├── aul2box_core.mod2                    # Unified x64 C++20/AVX2 native script module (211 exports)
+│   ├── @Aul2Box_Shader.anm2                 # Unified hidden HLSL 5.0 shader library (11 sections / 58 shaders)
 │   ├── [Aul2Box_Pack]/                      # 26 @Aul2Box_* bundles / 200 focused @ sub-scripts (all 5 categories)
 │   ├── [Aul2Box_FX]/                        # 10 flagship HDR / GPU / physics scripts
 │   ├── [ExEdit_Plus]/                      # 5 classic ExEdit extension packs (55 sub-scripts)
@@ -68,10 +80,9 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/
-│   └── perfopt_cli.py                      # Offline Script2/HLSL/PE auditor & auto-fixer CLI
-├── NativeSrc/                              # Full C++20 source for all 10 binaries + PublicSDK/aul2box_bus.hpp
-└── Docs/                                   # Multi-language manuals, API reference & authoring guide
+├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── NativeSrc/                              # Full C++20 source for all 10 binaries + PublicSDK v2.0
+└── Docs/                                   # Multi-language manuals, API reference, authoring guide & assets/
     ├── en/
     ├── zh-CN/
     ├── ja/
@@ -95,9 +106,11 @@ AviUtl2 resolves its user data directory (`%AppData%`) at startup as follows:
 
 > **Subfolder Depth Rule**: AviUtl2 scans only the **root and 1st-level subfolders** inside `Plugin\`, `Script\`, `Font\`, and `Alias\` (e.g., `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` is loaded, whereas `Script\A\B\Foo.anm2` is silently ignored). Never nest an extra folder when installing manually.
 
-### 2.2 Choosing Among the 4 `.au2pkg.zip` Release Tiers
+### 2.2 Choosing Among 1-Click Install (`install_aul2box.ps1`) & 4 `.au2pkg.zip` Release Tiers
 
-All 4 packages pass `au2kit.py pkg validate` with 0 errors and 0 warnings, strictly conforming to AviUtl2's 8 official root directories and `uninstallSubFolderFile=1`. Download from [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases), **drag-and-drop your chosen `.au2pkg.zip` directly onto the AviUtl2 window**, confirm the prompt, and restart AviUtl2 to install or upgrade in place:
+**1-Click PowerShell Installer**: Run `.\install_aul2box.ps1` (or double-click `install_aul2box.bat`) from a repository clone to auto-detect `C:\ProgramData\aviutl2` or portable `data\`, back up previous Aul2Box files, and install safely without touching third-party plugins or AviUtl2's base language files. Supports `-Tier Complete|Core|Studio|PerfOpt`, `-TargetDir <path>`, `-DevLink` (NTFS junctions for live script edits), and `-Uninstall` (manifest-tracked removal).
+
+**Drag-and-Drop `.au2pkg.zip` Packages**: All 4 packages strictly conform to AviUtl2's 8 official root directories and `uninstallSubFolderFile=1`. Download from [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases), **drag-and-drop your chosen `.au2pkg.zip` directly onto the AviUtl2 window**, confirm the prompt, and restart AviUtl2 to install or upgrade in place:
 
 | Package File | Included Components | Recommended For |
 |---|---|---|
@@ -107,6 +120,8 @@ All 4 packages pass `au2kit.py pkg validate` with 0 errors and 0 warnings, stric
 | **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4-language `PerfOpt.aul2` | Users who want only zero-hook GPU fast filters, the Performance Monitor dock, and the CLI auditor |
 
 > **Automatic 4-Language Localization**: `Language\` ships differential `.aul2` packs for **`Default` (Japanese), `简体中文` (Simplified Chinese), `English`, and `한국어` (Korean)** across 5 pack files per language (`Aul2Box_Pack`, `Aul2Box_Plugins`, `ExEdit_Plus`, `GfxCore`, `PerfOpt`). Switching AviUtl2's UI language automatically localizes every script name, parameter label, tooltip, plugin menu, and dock window without manual merging.
+>
+> **Demo Projects & VS Code LuaLS**: After installation, open [`Examples/01_2D_MotionGraphics_Showcase.aup2`](../../Examples/01_2D_MotionGraphics_Showcase.aup2), [`Examples/02_HDR_Cinema_Color_Lighting.aup2`](../../Examples/02_HDR_Cinema_Color_Lighting.aup2), or [`Examples/03_3D_Particles_Voxel_Audio.aup2`](../../Examples/03_3D_Particles_Voxel_Audio.aup2) in AviUtl2 to explore ready-made timelines, and open the repository in VS Code to enable `Tools/LuaLS/` autocomplete via `.luarc.json`.
 
 ### 2.3 Weekly-Update Immunity & Runtime Isolation
 
@@ -145,17 +160,17 @@ The sibling `_Aul2Box_AviUtl1\` directory preserves an algorithmically optimized
 
 ### 3.1 Plugin Overview
 
-| # | Plugin Path | English Name | Precompiled DXBC | Script Module | Companion Script | Key Windows / Menus / I/O |
+| # | Plugin Path | English Name | Embedded DXBC | Script Module | Companion Script | Key Windows / Menus / I/O |
 |---|---|---|---:|---|---|---|
-| 1 | `Plugin\GfxCore\GfxCore.aux2` | GfxCore Zero-Copy HDR GPU Hub | 11 | `GfxCore_GPU` | `[Aul2Box_FX]\*` (auto-accelerated) | 2 HDR filters + exports `STBN` blue-noise bus |
-| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | PerfOpt Zero-Hook Performance & Profiler Hub | 16 | `PerfOpt` | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | Dock `PerfOpt Performance Monitor` + Menu `PerfOpt Audit Timeline` + 6 fast GPU filters |
-| 3 | `Plugin\AudioKit\AudioKit.aux2` | AudioKit Native Audio DSP & AMV Automator | 0 (AVX2) | `AudioKit_Bridge` | `B.soundregister()` | 4 audio DSP filters + 4 undoable BPM/beat/onset Edit & Object menu actions |
-| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | Mesh3D Hardware DirectX 11 4×MSAA PBR Engine | 6 | `Mesh3D` | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 1 3D PBR media object + exports `3D Depth` bus |
-| 5 | `Plugin\SmartFX\SmartFX.aux2` | SmartFX Zero-Cloud On-Device GPU AI Hub | 15 | `SmartFX` | `[SmartFX]\SmartFX_NeuralFX.anm2` | 4 GPU AI filters (optional local ONNX/DirectML) + exports `Depth`/`Normal`/`Matte` |
-| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | ParticleFX GPU 1M-Particle & 3D Volumetric Engine | 14 | `ParticleFX` | `[ParticleFX]\ParticleFX_GPU.obj2` | 2 media objects + 1 volumetric fire/smoke/fog filter; consumes `Depth` & `STBN` |
-| 7 | `Plugin\CompKit\CompKit.aux2` | CompKit GPU Optical Flow & Pro Compositing Suite | 24 | `CompKit` | `[CompKit]\CompKit_ProFX.anm2` | 8 pro compositing filters + exports `Flow` + consumes `Depth`/`Matte`/`STBN` |
-| 8 | `Plugin\ColorIO\ColorIO.aux2` | ColorIO ACES 2.0 Grading, GPU Scopes & Native HDR I/O | 3 | `ColorIO` | `[ColorIO]\ColorIO_ACES.anm2` | Dock `ColorIO Video Scopes` + 2 filters + native `.exr`/`.hdr`/`.pfm` HF64 I/O |
-| 9 | `Plugin\TextVec\TextVec.aux2` | TextVec Native SVG/Lottie & MTSDF Typography Engine | 8 | `TextVec` | `[TextVec]\TextVec_Motion.obj2` | 3 4×MSAA HDR vector objects + SVG/Lottie `.json` drag-and-drop |
+| 1 | `Plugin\GfxCore\GfxCore.aux2` | GfxCore Zero-Copy HDR GPU Hub | 13 | `GfxCore_GPU` (10) | `[Aul2Box_FX]\*` (auto-accelerated) | 2 HDR filters + exports `STBN` blue-noise bus & `Aul2AovMeta` |
+| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | PerfOpt Zero-Hook Performance & Profiler Hub | 16 | `PerfOpt` (16) | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | Dock `PerfOpt Performance Monitor` (real D3D11 GPU Timestamps + DXGI `Trim()`) + Menu `PerfOpt Audit Timeline` + 6 fast GPU filters |
+| 3 | `Plugin\AudioKit\AudioKit.aux2` | AudioKit Native Audio DSP & AMV Automator | 0 (AVX2) | `AudioKit_Bridge` (5) | `B.soundregister()` / `live_bus()` | Live LUFS Dock & MIR Bus + 8-band EQ / O(1) True-Peak Limiter / FFT Convolution Reverb / Spectral De-Noise + 4 undoable BPM actions |
+| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | Mesh3D Hardware DirectX 11 4×MSAA PBR Engine | 14 | `Mesh3D` (5) | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 3D PBR media object (HDRI IBL / PCSS / Shadow Catcher / XeGTAO / 512-bone + VMD + Morph) + exports `3D Depth` & `Normal` |
+| 5 | `Plugin\SmartFX\SmartFX.aux2` | SmartFX Zero-Cloud On-Device GPU AI Hub | 21 | `SmartFX` (9) | `[SmartFX]\SmartFX_NeuralFX.anm2` | Zero-Copy D3D11↔D3D12 DirectML + RVM / RIFE / SAM2 / LaMa / 4K Tiled SR + exports `Depth`/`Normal`/`Matte` |
+| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | ParticleFX GPU 1M-Particle & 3D Volumetric Engine | 22 | `ParticleFX` (6) | `[ParticleFX]\ParticleFX_GPU.obj2` | 1M Radix-Sorted Particles + Depth Collision, 256² RGB Pixel-Melting MLS-MPM, Clouds & Fire/Fog; consumes `Depth` & `STBN` |
+| 7 | `Plugin\CompKit\CompKit.aux2` | CompKit GPU Optical Flow & Pro Compositing Suite | 34 | `CompKit` (13) | `[CompKit]\CompKit_ProFX.anm2` | McGuire RSMB, Bidirectional Flow Retime, 4-pt Planar Tracker, Multi-Spline Roto, Depth-Peel Z-Defocus, IBK, Flares; exports `Flow` |
+| 8 | `Plugin\ColorIO\ColorIO.aux2` | ColorIO ACES 2.0 Grading, GPU Scopes & Native HDR I/O | 3 | `ColorIO` (8) | `[ColorIO]\ColorIO_ACES.anm2` | Dock `ColorIO Video Scopes` + ACES 2.0 / `.cube` 3D LUT + OpenEXR ZIP & Multi-Layer AOV / `.hdr` / `.pfm` HF64 I/O |
+| 9 | `Plugin\TextVec\TextVec.aux2` | TextVec Native SVG/Lottie & MTSDF Typography Engine | 8 | `TextVec` (6) | `[TextVec]\TextVec_Motion.obj2` | SVG2 / Lottie v2 drag-and-drop, Vertical CJK, COLRv1, LRU Glyph Atlas, Variable Fonts & 4-ch MTSDF |
 
 > Note: Every GPU plugin (all except audio-only `AudioKit.aux2`) also registers a hidden zero-copy dispatch filter (`<Name>::Dispatch`, auto-hidden via `FLAG_HIDEMENU` on host >= v2.1.10) enabling companion and user scripts to run native compute shaders directly in VRAM.
 
@@ -168,7 +183,7 @@ The sibling `_Aul2Box_AviUtl1\` directory preserves an algorithmically optimized
 - **Bus Export**: 64×64×16 `R8_UNORM` 3D spatio-temporal blue noise (`GfxCore_GetStbnSRV`).
 
 #### 2. `PerfOpt.aux2` (Zero-Hook Performance & Profiler Hub)
-- **Capabilities**: Precompiled DXBC everyday filters, tiny 1.2 KB GPU reduction (luma/bbox/256-bin histogram), live DXGI VRAM & host RAM governance, async cache pre-warming, and one-click timeline bottleneck auditing.
+- **Capabilities**: Precompiled DXBC everyday filters, **real triple-buffered D3D11 hardware GPU timestamps (`Aul2GpuTimerRing`)**, **DXGI `Trim()` memory reclamation**, tiny 1.2 KB GPU reduction (luma/bbox/256-bin histogram), live DXGI VRAM & host RAM governance, async cache pre-warming, and one-click timeline bottleneck auditing.
 - **UI Entries**: View menu → **`PerfOpt Performance Monitor`** dock; Settings menu → **`PerfOpt Audit Timeline`**.
 - **6 Fast Zero-Copy Filters** (`PerfOpt`):
   - `PerfOpt Fast Blur` (16×16 LDS separable Gaussian + Dual-Kawase)
@@ -178,70 +193,72 @@ The sibling `_Aul2Box_AviUtl1\` directory preserves an algorithmically optimized
   - `PerfOpt Fast Oklab Chroma Key` (perceptually uniform Oklab keying + luma-preserving despill)
   - `PerfOpt Fast Noise & Grain` (OpenSimplex2S fBm + PCG/IGN HDR film grain)
 - **Companion & CLI**: `Script\[PerfOpt]\PerfOpt_ProfilerHUD.anm2`, `Tools\perfopt_cli.py`.
-- **Bus Hub**: Exports `PerfOpt_RegisterMemoryConsumer`, `PerfOpt_UnregisterMemoryConsumer`, and `PerfOpt_ReportMetrics`.
+- **Bus Hub (v2.0)**: Exports `Aul2Box_BusRegisterPluginV2`, `PerfOpt_ReportGpuMetrics`, `PerfOpt_RegisterMemoryConsumer`, `PerfOpt_UnregisterMemoryConsumer`, and `PerfOpt_ReportMetrics`.
 
 #### 3. `AudioKit.aux2` (Native Audio DSP & AMV Beat Automator)
-- **Capabilities**: AVX2-accelerated 32-bit float stereo real-time DSP, ITU-R BS.1770-4 loudness metering & limiting (4× oversampled true-peak lookahead), 8-channel orthogonal Hadamard FDN reverb, WSOLA pitch shift, mid/side vocal isolation/removal, and dependency-free WAV BPM/beat/onset MIR with undoable timeline automation.
-- **4 Native Audio Filters** (`AudioKit`):
-  - `AudioKit Parametric EQ & Tilt` (6-band EQ + spectral tilt)
-  - `AudioKit Dynamics & LUFS` (3-band Linkwitz-Riley 24 dB/oct LR4 compressor + BS.1770-4 limiter)
-  - `AudioKit Hadamard FDN Reverb` (8-ch orthogonal FDN with HF damping, M/S width, Haas delay)
-  - `AudioKit Pitch & Vocal Tools` (WSOLA pitch shifting + vocal isolation/removal + sub-bass retention)
+- **Capabilities**: AVX2-accelerated 32-bit float stereo real-time DSP with **8-Band Parametric EQ & Tilt**, **O(1) 4× oversampled True-Peak Lookahead Limiter** + ITU-R BS.1770-4 loudness metering, **FFT Partitioned Convolution Reverb** + 8-ch Hadamard FDN reverb, **Spectral De-Noise**, WSOLA pitch/vocal tools, **Live LUFS Dock & Real-Time Audio MIR Bus (`AudioKit_GetLiveBus` / `live_bus()`)**, and dependency-free WAV BPM/beat/onset MIR with undoable timeline automation.
+- **Native Audio Filters & Dock** (`AudioKit`):
+  - `AudioKit Parametric EQ & Tilt` (8-band parametric EQ + spectral tilt)
+  - `AudioKit Dynamics & LUFS` (3-band Linkwitz-Riley 24 dB/oct LR4 compressor + O(1) 4× True-Peak BS.1770-4 limiter)
+  - `AudioKit Hadamard FDN & Convolution Reverb` (FFT partitioned IR convolution + 8-ch orthogonal FDN)
+  - `AudioKit Pitch, Vocal & Spectral De-Noise` (WSOLA pitch shift, vocal isolation/removal & spectral noise reduction)
+  - Live LUFS & MIR Dock (`AudioKit_GetLiveBus` feeds real-time RMS/LUFS/Bass/Mid/Treble/Beat/Onset/BPM to plugins & scripts)
 - **Edit & Object Context Menu Actions** (`AudioKit`, 100% Undo-safe):
   - `AudioKit: Auto-Detect BPM & Set Grid`
   - `AudioKit: Auto-Mark Beats on Timeline`
   - `AudioKit: Auto-Mark Kick/Snare Onsets`
   - `AudioKit: Auto-Split/Midpoint Selected Object on Beats`
-- **Lua Bridge**: `B.soundregister(path, layer, frame, length)` and `obj.module("AudioKit_Bridge")`.
+- **Lua Bridge**: `B.soundregister(path, layer, frame, length)` and `obj.module("AudioKit_Bridge")` (incl. `live_bus()`).
 
 #### 4. `Mesh3D.aux2` (Hardware DirectX 11 4×MSAA PBR Engine)
-- **Capabilities**: True hardware-rasterized D3D11 4×MSAA PBR 3D renderer supporting **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** models plus 5 procedural primitives, 2048×2048 PCF soft shadows, anisotropic GGX, clearcoat, Belcour-Barla thin-film iridescence, dual-quaternion skinning, live AviUtl2 camera synchronization, and interactive 3D gizmo anchors.
+- **Capabilities**: True hardware-rasterized D3D11 4×MSAA PBR 3D renderer (**14** embedded DXBC shaders) supporting **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** models plus 5 procedural primitives, **HDRI Image-Based Lighting (IBL)**, **PCSS variable-penumbra soft shadows**, **Shadow Catcher ground compositing**, **XeGTAO** ambient occlusion, **512-bone skinning + VMD motion + Morph targets**, anisotropic GGX, clearcoat, Belcour-Barla thin-film iridescence, live AviUtl2 camera synchronization, and interactive 3D gizmo anchors.
 - **Media Object** (`Mesh3D`): `Mesh3D PBR Model`.
 - **Companion**: `Script\[Mesh3D]\Mesh3D_HardwarePBR.obj2`.
-- **Bus Export**: Linear `R32_FLOAT` 3D depth map (`Mesh3D_GetLastDepthSRV`).
+- **Bus Exports**: Linear `R32_FLOAT` 3D depth (`Mesh3D_GetLastDepthSRV`), view/world normals (`Mesh3D_GetLastNormalSRV`), and `Aul2AovMeta` (`Aul2Box_GetAovMeta`).
 
 #### 5. `SmartFX.aux2` (Zero-Cloud On-Device GPU AI Hub)
-- **Capabilities**: Out-of-the-box local GPU compute vision shaders with **optional local `.onnx` DirectML GPU inference** (e.g., Depth Anything V2 / BiRefNet / MODNet / Anime4K ONNX) — zero cloud uploads.
-- **4 GPU AI Filters** (`SmartFX`):
-  - `SmartFX Anime4K-v4 SuperRes`
+- **Capabilities**: **21** precompiled DXBC shaders + **Zero-Copy D3D11↔D3D12 DirectML GPU Interop** for local `.onnx` models — zero cloud uploads. Supports **RVM** recurrent video matting, **RIFE** neural frame interpolation, **SAM2** prompt segmentation, **LaMa** neural inpainting, **4K tiled super-resolution** (ESRGAN/Real-ESRGAN/Anime4K), Depth Anything V2 / BiRefNet / MODNet, plus `inspect_model()` archetype detection.
+- **GPU AI Filters & Script Ops** (`SmartFX`):
+  - `SmartFX Anime4K-v4 SuperRes` (with 4K tiled DirectML SR)
   - `SmartFX Depth & 3D Relight` (3D Relight + Fog / Depth Map / Tangent Normals / Depth Fog)
-  - `SmartFX Smart Matting` (trimap-free saliency + color guided filter + premultiplied edge decontamination)
-  - `SmartFX Joint Denoise` (3×3 patch Joint NLM + joint bilateral edge-preserving filter)
+  - `SmartFX Smart Matting` (trimap-free guided-filter matting + RVM / SAM2 neural segmentation)
+  - `SmartFX Joint Denoise` (3×3 patch Joint NLM + joint bilateral / DirectML neural denoise)
+  - Plus `prepare_frame_interp` (RIFE) and `prepare_inpaint` (LaMa / FMM object removal) via `SmartFX_NeuralFX.anm2` & `obj.module("SmartFX")`
 - **Companion**: `Script\[SmartFX]\SmartFX_NeuralFX.anm2`.
-- **Bus Exports**: Monocular depth (`SmartFX_GetLastDepthSRV`), tangent normals (`SmartFX_GetLastNormalSRV`), and foreground soft matte (`SmartFX_GetLastMatteSRV`).
+- **Bus Exports**: Monocular depth (`SmartFX_GetLastDepthSRV`), tangent normals (`SmartFX_GetLastNormalSRV`), foreground soft matte (`SmartFX_GetLastMatteSRV`), and `Aul2AovMeta`.
 
 #### 6. `ParticleFX.aux2` (GPU 1M-Particle, GPU 2D MLS-MPM & 3D Volumetric Engine)
-- **Capabilities**: Persistent D3D11 compute particle system up to 1,048,576 particles (OpenSimplex2S 3D curl + Lorenz/Aizawa/Thomas/Halvorsen strange attractors + Bitonic depth sort), 65K+ particle GPU 2D MLS-MPM 4-material continuum (Liquid/Jelly/Snow/Sand), Nubis Perlin-Worley 3D volumetric clouds (dual-lobe Henyey-Greenstein silver lining), and blackbody volumetric fire/explosions/smoke/depth-aware god-ray fog.
+- **Capabilities**: Persistent D3D11 compute particle system (**22** embedded DXBC shaders) up to **1,048,576 Radix-Sorted GPU particles** with **Depth-Buffer Collision** (OpenSimplex2S 3D curl + Lorenz/Aizawa/Thomas/Halvorsen attractors), **256² grid RGB Pixel-Melting GPU 2D MLS-MPM** 4-material continuum (Liquid/Jelly/Snow/Sand), Nubis Perlin-Worley 3D volumetric clouds (dual-lobe Henyey-Greenstein silver lining), and blackbody volumetric fire/explosions/smoke/depth-aware god-ray fog.
 - **Media Objects & Filter** (`ParticleFX`):
   - Media Objects: `ParticleFX GPU 1M Particles`, `ParticleFX 3D Volumetric Clouds`
   - Filter: `ParticleFX 3D Volumetric Fire & Smoke`
 - **Companion**: `Script\[ParticleFX]\ParticleFX_GPU.obj2`.
-- **Bus Consumption**: Reads `Mesh3D`/`SmartFX` shared depth for volumetric occlusion and `GfxCore` STBN blue noise to eliminate raymarch banding.
+- **Bus Consumption**: Reads `Mesh3D`/`SmartFX` shared depth for particle collision & volumetric occlusion, plus `GfxCore` STBN blue noise to eliminate raymarch banding.
 
 #### 7. `CompKit.aux2` (GPU Optical Flow & Pro Compositing Suite)
-- **Capabilities**: 4-level pyramidal GPU bidirectional optical flow (24 precompiled DXBC compute shaders) powering RSMB motion blur, optical-flow retiming & velocity-advected Datamosh, SVGF temporal denoise & deflicker, One-Euro planar video stabilization, IBK dual-matte chroma keying (Oklab despill + light wrap), interactive `ANCHOR_HANDLE` Bezier Roto masking, physical multi-element HDR Optical Flares, shared-depth polygonal/cat's-eye Z-Defocus, SmartVector UV tracking, and Burt-Adelson 5-level Laplacian multi-band blending.
-- **8 Pro Compositing Filters** (`CompKit`):
+- **Capabilities**: 4-level pyramidal GPU bidirectional optical flow (**34** embedded DXBC compute shaders) powering **McGuire tile-max velocity RSMB** motion blur, **bidirectional occlusion-aware flow retiming** & velocity-advected Datamosh, **4-point planar homography tracking**, **multi-spline interactive `ANCHOR_HANDLE` Bezier Roto** with per-node feathering, **depth-peeling shared-depth polygonal/cat's-eye Z-Defocus**, SVGF temporal denoise & deflicker, One-Euro planar stabilizer, IBK dual-matte keyer (Oklab despill + light wrap + edge extend), physical multi-element HDR Optical Flares, SmartVector UV tracking, and Burt-Adelson 5-level Laplacian multi-band blending.
+- **Pro Compositing Filters** (`CompKit`):
   - `CompKit RSMB Motion Blur`
   - `CompKit Flow Retime & Datamosh`
   - `CompKit Temporal Denoise & Deflicker`
-  - `CompKit Planar Stabilizer`
+  - `CompKit Planar Stabilizer` (plus 4-point Planar Tracker via `prepare_planar_track`)
   - `CompKit IBK Pro Chroma Keyer`
-  - `CompKit Bezier Roto Mask` (interactive on-canvas Bezier handles)
+  - `CompKit Bezier Roto Mask` (multi-spline interactive on-canvas handles)
   - `CompKit Optical Flares` (interactive on-canvas light anchor)
-  - `CompKit Z-Defocus`
+  - `CompKit Z-Defocus` (depth-peeling bokeh)
 - **Companion**: `Script\[CompKit]\CompKit_ProFX.anm2`.
-- **Bus Export/Consumption**: Exports dense optical flow (`CompKit_GetLastFlowSRV`); Z-Defocus consumes `Mesh3D`/`SmartFX` depth + `GfxCore` STBN; Laplacian Blend consumes `SmartFX` Matte.
+- **Bus Export/Consumption**: Exports dense optical flow (`CompKit_GetLastFlowSRV`) & `Aul2AovMeta`; Z-Defocus consumes `Mesh3D`/`SmartFX` depth + `GfxCore` STBN; Laplacian Blend consumes `SmartFX` Matte.
 
 #### 8. `ColorIO.aux2` (ACES 2.0 Grading, GPU Scopes & Native HDR I/O)
-- **Capabilities**: End-to-end 64-bit FP16 linear cinema color management with 10 camera Log/HDR IDTs (Linear / sRGB / Sony S-Log3 / Canon C-Log3 / Panasonic V-Log / ARRI LogC4 / Apple Log / RED Log3G10 / Rec.2100 PQ / HLG), Bradford chromatic adaptation WB, 3-way Lift/Gamma/Gain, 6-sector Hue-vs-Hue & Hue-vs-Sat curves, Sat-vs-Lum roll-off, 7 cinema ODTs (Linear / ACES 2.0 / AgX / AgX Punchy / Khronos PBR Neutral / Rec.2100 PQ / sRGB), 4-way LDS GPU atomic scopes, and lossless native HDR image I/O.
+- **Capabilities**: End-to-end 64-bit FP16 linear cinema color management with **ACES 2.0**, **`.cube` 3D LUT** loading & shared bus export (`ColorIO_GetLut3DSRV`), 10 camera Log/HDR IDTs, Bradford chromatic adaptation WB, 3-way Lift/Gamma/Gain, 6-sector Hue-vs-Hue & Hue-vs-Sat curves, 7 cinema ODTs, 4-way LDS GPU atomic scopes, and **OpenEXR ZIP compression + Multi-Layer AOV** (`set_exr_aov_layer` / `list_exr_layers`) lossless native HDR image I/O.
 - **Dock, Filters & I/O** (`ColorIO`):
   - Dock: View menu → **`ColorIO Video Scopes`** (Quad / Luma Waveform / RGB Parade / Rec.709 & Oklab Vectorscope / CIE 1931 xy Chromaticity)
   - Filters: `ColorIO ACES & Log Grading`, `ColorIO GPU Scopes`
-  - Native I/O: Direct read/write of **`.exr` (OpenEXR Half/Float + RLE), `.hdr`/`.pic` (Radiance RGBE), and `.pfm` (Portable FloatMap)** in native AviUtl2 `HF64` linear precision, with drag-and-drop import and project-level preference persistence.
+  - Native I/O: Direct read/write of **`.exr` (OpenEXR Half/Float + ZIP/RLE + Multi-Layer AOV), `.hdr`/`.pic` (Radiance RGBE), and `.pfm` (Portable FloatMap)** in native AviUtl2 `HF64` linear precision, with drag-and-drop import and project-level preference persistence.
 - **Companion**: `Script\[ColorIO]\ColorIO_ACES.anm2`.
 
 #### 9. `TextVec.aux2` (Native SVG/Lottie & MTSDF Typography Engine)
-- **Capabilities**: Zero-dependency native SVG & Lottie `.json` vector animator (4×MSAA + HDR boost + Trim Paths + animated dashes + Wiggle + Path Offset), DirectWrite Variable Fonts (`wght` / `wdth` / `slnt`) & COLR color emoji, analytical 4-channel MTSDF typography (razor-sharp at 1000%+ zoom with dual outlines, bevel, glow, and drop shadow), and parametric Motion Graphics Shape Layers.
+- **Capabilities**: Zero-dependency native **SVG2 & Lottie v2 `.json`** vector animator (4×MSAA + HDR boost + Trim Paths + animated dashes + Wiggle + Path Offset), **Vertical CJK** text layout, **COLRv1** color vector glyphs, **LRU Glyph Atlas**, DirectWrite Variable Fonts (`wght` / `wdth` / `slnt`), analytical 4-channel MTSDF typography (razor-sharp at 1000%+ zoom with dual outlines, bevel, glow, and drop shadow), and parametric Motion Graphics Shape Layers.
 - **3 Media Objects & Drag-and-Drop** (`TextVec`):
   - `TextVec SVG & Lottie`, `TextVec Rich MTSDF Text`, `TextVec Shape Layer`
   - Drop `.svg` or Lottie `.json` directly onto the AviUtl2 timeline (v2.1.10+) to instantiate vector layers automatically.
@@ -305,7 +322,7 @@ Measured on **NVIDIA GeForce RTX 5090 / 24-Thread x64** (Hardware D3D11 Feature 
 
 ## 4. Complete Index of All 48 User Scripts (26 `@Aul2Box_*` / 200 `@` Sub-Scripts, 272 Items)
 
-All **48 user scripts** (**272** user-selectable Script2 items, plus hidden `Script\@Aul2Box_Shader.anm2`, totaling **49 Script2 files and 268 embedded HLSL 5.0 shaders**) are organized into 4 suites:
+All **48 user scripts** (**272** user-selectable Script2 items, plus hidden `Script/@Aul2Box_Shader.anm2`, totaling **49 Script2 files and 287 embedded HLSL 5.0 shaders = 282 `ps_5_0` + 5 `cs_5_0`**) are organized into 4 suites:
 - **`[Aul2Box_Pack]\`**: **26 `@Aul2Box_*` multi-section bundles / 200 focused `@Section` sub-scripts** across all 5 AviUtl2 categories (**16** `.anm2` / **147** `@`, **7** `.obj2` / **39** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **4** `@`), using concise Japanese base `@Section` names & compact labels automatically translated via the 20-file 4-language `.aul2` pack set.
 - **`[Aul2Box_FX]\`**: **10 flagship HDR / GPU / physics scripts** (6 `.anm2` + 4 `.obj2`).
 - **`[ExEdit_Plus]\`**: **5 classic ExEdit extension packs** (**55** classic sub-scripts).
@@ -619,28 +636,33 @@ Open View → **`PerfOpt Performance Monitor`** inside AviUtl2:
 
 > For an on-canvas telemetry overlay or live LuaJIT Trace/NYI abort diagnostics, attach `Script\[PerfOpt]\PerfOpt_ProfilerHUD.anm2` to an upper filter object.
 
-### 5.2 Offline Auditing with `Tools\perfopt_cli.py`
+### 5.2 Offline Verification, Unified Build & Auditing (`verify_all.py`, `build_all.ps1`, `perfopt_cli.py`)
 
-Requires Python 3.9+ (installed at `Plugin\PerfOpt\Tools\perfopt_cli.py` in release packages, or `Tools\perfopt_cli.py` in this repo):
+Requires Python 3.9+ (installed at `Plugin\PerfOpt\Tools\perfopt_cli.py` in release packages, or under `Tools/` in this repo):
 
 ```powershell
+# 0. All-in-one verification & cross-file count/localization sync audit (from repo root)
+python Tools/verify_all.py
+python Tools/au2_sync_check.py
+
+# 0b. One-command unified CMake + Ninja build for all 10 native x64 binaries + CTest
+.\build_all.ps1 -RunTests
+
 # 1. Audit Script2 files (including real fxc.exe /WX /Ges /O3 shader compilation)
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
 
 # 2. Fast static LuaJIT / NaN / BOM audit (HIGH+ severity, skip fxc)
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
 
 # 3. Audit x64 .aux2 / .mod2 PE security hardening & AVX2 isolation
-python Tools\perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
+python Tools/perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
 
-# 4. Preview safe automated fixes (strip UTF-8 BOM, fix common LuaJIT pitfalls; dry-run)
-python Tools\perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+# 4. Preview & apply safe automated fixes (outputs strict UTF-8 without BOM)
+python Tools/perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+python Tools/perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
 
-# 5. Apply safe fixes in place (outputs strict UTF-8 without BOM)
-python Tools\perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
-
-# 6. Generate a full Markdown health & performance report
-python Tools\perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
+# 5. Generate a full Markdown health & performance report
+python Tools/perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
 ```
 
 ### 5.3 Log Diagnostics & Common Issues
@@ -656,7 +678,7 @@ AviUtl2 logs live in **`C:\ProgramData\aviutl2\Log\`** (or portable `<aviutl2.ex
 | `@連続体MPM`, `@立体化`, or `@3Dモデル` reports missing native module | Copied scripts without placing `aul2box_core.mod2` or `aul2box.lua` in `Script\` root | Ensure `Script\aul2box.lua`, `Script\aul2box_core.mod2`, and `Script\@Aul2Box_Shader.anm2` sit in the `Script\` root |
 | `@粒子本体` + stacked modifiers produce no output | `待機合成` (Defer Composite) is checked on `@粒子本体` without a terminating `@粒子出力` | Add `@粒子出力` at the end of the effect stack, or uncheck `待機合成` for single-section use |
 | `@ハーフトーン抜` with `保存輝度` shows no mask | Driver layer lacks `@輝度マップ保存` or slot numbers (`1..16`) don't match | Place driver layer above target layer (smaller layer index) with matching slot numbers |
-| Custom `.onnx` path ignored in `SmartFX` | UNC network path blocked (NTLM leak protection) or DirectML/ONNX Runtime not present | Place `.onnx` models on a local drive; built-in 15 precompiled CNN/guided-filter shaders work out of the box without `.onnx` |
+| Custom `.onnx` path ignored in `SmartFX` | UNC network path blocked (NTLM leak protection) or DirectML/ONNX Runtime not present | Place `.onnx` models on a local drive; built-in 21 embedded DXBC shaders work out of the box without `.onnx` |
 | High VRAM usage during 4K multi-layer export | Concurrent history pools across multiple GPU plugins | Click `Purge VRAM Pool` in `PerfOpt Performance Monitor` or run `Edit -> Clear Cache`; set `Sample Stride` to `2` or `4` in `ColorIO GPU Scopes` |
 
 For bug reports, feature requests, or support, please open an issue on [GitHub Issues (`https://github.com/nsYW/Aul2Box/issues`)](https://github.com/nsYW/Aul2Box/issues) or visit the [Aul2Box Repository](https://github.com/nsYW/Aul2Box).

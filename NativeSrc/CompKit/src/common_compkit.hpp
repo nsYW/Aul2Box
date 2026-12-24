@@ -47,8 +47,8 @@ inline constexpr DWORD kVerUserDataSafe       = 2005600;
 inline constexpr DWORD kVerHideMenu           = 2011000;
 inline constexpr DWORD kVerAnchorHandle       = 2012000;
 
-inline constexpr uint32_t kApiVersion         = 10000;
-inline constexpr uint32_t kShaderCount        = 24;
+inline constexpr uint32_t kApiVersion         = 20000;
+inline constexpr uint32_t kShaderCount        = 34;
 inline constexpr uint32_t kMaxTextureDim      = 16384;
 inline constexpr uint64_t kMaxTexturePixels   = 67108864ULL;
 inline constexpr uint64_t kVramBudgetBytes    = 256ULL * 1024ULL * 1024ULL;
@@ -167,6 +167,15 @@ inline double qpc_now_ms() noexcept {
     QueryPerformanceCounter(&cnt);
     return (static_cast<double>(cnt.QuadPart) * 1000.0) / static_cast<double>(freq.QuadPart);
 }
+
+inline double qpc_now_us() noexcept {
+    LARGE_INTEGER freq{}, cnt{};
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return 0.0;
+    QueryPerformanceCounter(&cnt);
+    return (static_cast<double>(cnt.QuadPart) * 1000000.0) / static_cast<double>(freq.QuadPart);
+}
+
+void ensure_bus_registered() noexcept;
 
 }
 

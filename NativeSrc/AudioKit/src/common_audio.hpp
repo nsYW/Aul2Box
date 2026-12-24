@@ -49,7 +49,7 @@ inline constexpr DWORD kVerUserDataAndSection = 2005500;
 inline constexpr DWORD kVerUserDataSafe       = 2005600;
 inline constexpr DWORD kVerMarkFrame          = 2005700;
 
-inline constexpr int kApiVersion              = 10000;
+inline constexpr int kApiVersion              = 20000;
 inline constexpr double kPi                   = 3.14159265358979323846;
 inline constexpr double kTwoPi                = 6.28318530717958647692;
 inline constexpr float  kDenormalFloor        = 1.0e-24f;
@@ -300,7 +300,7 @@ struct BiquadD {
         double w0 = kTwoPi * f / sr;
         double cw = std::cos(w0);
         double sw = std::sin(w0);
-        double alpha = sw / (2.0 * clamp_d(q, 0.2, 5.0));
+        double alpha = sw / (2.0 * clamp_d(q, 0.1, 18.0));
         double two_sqrtA_alpha = 2.0 * std::sqrt(A) * alpha;
         double a0 = (A + 1.0) + (A - 1.0) * cw + two_sqrtA_alpha;
         double inv = 1.0 / a0;
@@ -322,7 +322,7 @@ struct BiquadD {
         double w0 = kTwoPi * f / sr;
         double cw = std::cos(w0);
         double sw = std::sin(w0);
-        double alpha = sw / (2.0 * clamp_d(q, 0.2, 5.0));
+        double alpha = sw / (2.0 * clamp_d(q, 0.1, 18.0));
         double two_sqrtA_alpha = 2.0 * std::sqrt(A) * alpha;
         double a0 = (A + 1.0) - (A - 1.0) * cw + two_sqrtA_alpha;
         double inv = 1.0 / a0;
@@ -334,6 +334,59 @@ struct BiquadD {
             ((A + 1.0) - (A - 1.0) * cw - two_sqrtA_alpha) * inv);
     }
 };
+
+// Shared in-place iterative Radix-2 Cooley-Tukey FFT/IFFT (N must be power of 2)
+inline void fft_radix2_inplace(float* re, float* im, int n, bool inverse = false) noexcept {
+    if (!re || !im || n < 2) return;
+    int j = 0;
+    for (int i = 1; i < n; ++i) {
+        int bit = n >> 1;
+        while (j & bit) {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if (i < j) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+    }
+    const double sign = inverse ? 1.0 : -1.0;
+    for (int len = 2; len <= n; len <<= 1) {
+        const double ang    = sign * kTwoPi / static_cast<double>(len);
+        const double wlen_r = std::cos(ang);
+        const double wlen_i = std::sin(ang);
+        const int half = len >> 1;
+        for (int i = 0; i < n; i += len) {
+            double wr = 1.0;
+            double wi = 0.0;
+            for (int k = 0; k < half; ++k) {
+                const int u_idx = i + k;
+                const int v_idx = u_idx + half;
+                const double ur = static_cast<double>(re[u_idx]);
+                const double ui = static_cast<double>(im[u_idx]);
+                const double vr = static_cast<double>(re[v_idx]);
+                const double vi = static_cast<double>(im[v_idx]);
+                const double tr = vr * wr - vi * wi;
+                const double ti = vr * wi + vi * wr;
+                re[u_idx] = static_cast<float>(ur + tr);
+                im[u_idx] = static_cast<float>(ui + ti);
+                re[v_idx] = static_cast<float>(ur - tr);
+                im[v_idx] = static_cast<float>(ui - ti);
+                const double nwr = wr * wlen_r - wi * wlen_i;
+                wi = wr * wlen_i + wi * wlen_r;
+                wr = nwr;
+            }
+        }
+    }
+    if (inverse) {
+        const float inv_n = 1.0f / static_cast<float>(n);
+        for (int i = 0; i < n; ++i) {
+            re[i] *= inv_n;
+            im[i] *= inv_n;
+        }
+    }
+}
 
 }
 

@@ -1,0 +1,4 @@
+EXPORTS
+    SmartFX_GetLastDepthSRV
+    Aul2Box_GetAovMeta
+    TestBridge_SetDepthSRV

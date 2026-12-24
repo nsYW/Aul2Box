@@ -1,12 +1,12 @@
-# Aul2Box v2.0.0 API 레퍼런스 (LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK)
+# Aul2Box API 레퍼런스 (LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK)
 
 > [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **Aul2Box v2.0.0(`_Aul2Box_AviUtl2`)**가 제공하는 4대 개발자 인터페이스의 완전 레퍼런스입니다. 모든 함수명 · 인자 · 반환값 · 셰이더 레이아웃 · C ABI 심볼은 실제 소스 코드와 라이브 바이너리에서 직접 검증되었습니다.
-> 1. **`Script\aul2box.lua`**(`local B = require("aul2box")`): 18개 섹션 · 232개 최상위 심볼(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 포함)
-> 2. **`Script\aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **183**개 함수
-> 3. **`Script\@Aul2Box_Shader.anm2`**: `--hidemenu` 전체 **10섹션 / 53개 HLSL 5.0 셰이더** 및 `cbuffer constant0` float별 레이아웃
-> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **70**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc\PublicSDK\aul2box_bus.hpp`** C++ 공유 VRAM 버스 SDK
+> **Aul2Box(`_Aul2Box_AviUtl2`)**가 제공하는 4대 개발자 인터페이스의 완전 레퍼런스입니다. 모든 함수명 · 인자 · 반환값 · 셰이더 레이아웃 · C ABI 심볼은 실제 소스 코드와 라이브 바이너리에서 직접 검증되었습니다.
+> 1. **`Script/aul2box.lua`**(`local B = require("aul2box")`): **25개 섹션 · 269개 최상위 심볼**(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 및 신규 2D 수학 · 베지에 · SDF · 분광 혼색 · 레이아웃 · 네이티브 연동 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`)
+> 2. **`Script/aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **211**개 함수(기존 `183` + 신규 2D 벡터/비전/물리/생성 `28`)
+> 3. **`Script/@Aul2Box_Shader.anm2`**: `--hidemenu` 전체 **11섹션 / 58개 HLSL 5.0 셰이더**(신규 `@SDF_IQ2D` 5개 포함) 및 `cbuffer constant0` float별 레이아웃
+> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **78**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
 
 ---
 
@@ -24,9 +24,10 @@
   - [1.9 제로 GC 최적화 · 메모리 풀 · 프로파일러(`B.opt`)](#19-제로-gc-최적화--메모리-풀--프로파일러bopt)
   - [1.10 레이어 간 통신 버스(`B.bus`) 및 네이티브 기능 탐지(`B.caps` / `B.has_plugin`)](#110-레이어-간-통신-버스bbus-및-네이티브-기능-탐지bcaps--bhas_plugin)
   - [1.11 배색 조화(`B.harmony`) · UTF-8 CJK(`B.utf8`) · 시간 제어(`B.time`) · 강건 2D 다각형(`B.poly`)](#111-배색-조화bharmony--utf-8-cjkbutf8--시간-제어btime--강건-2d-다각형bpoly)
-- [Section 2 — `obj.module("aul2box_core")` 전체 183개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-183개-c20avx2-네이티브-함수)
-- [Section 3 — `@Aul2Box_Shader.anm2` 전체 53개 HLSL 5.0 셰이더 명세](#section-3--aul2box_shaderanm2-전체-53개-hlsl-50-셰이더-명세)
-- [Section 4 — 9종 `.aux2` Lua 브리지(70개 익스포트) 및 `aul2box_bus.hpp` C++ SDK](#section-4--9종-aux2-lua-브리지70개-익스포트-및-aul2box_bushpp-c-sdk)
+  - [1.12 2D 수학 · 베지에 · IQ SDF · 분광 혼색 · 자동 레이아웃 · 확장 2D 기하 및 네이티브 연동](#112-2d-수학--베지에--iq-sdf--분광-혼색--자동-레이아웃--확장-2d-기하-및-네이티브-연동)
+- [Section 2 — `obj.module("aul2box_core")` 전체 211개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-211개-c20avx2-네이티브-함수)
+- [Section 3 — `@Aul2Box_Shader.anm2` 전체 58개 HLSL 5.0 셰이더 명세](#section-3--aul2box_shaderanm2-전체-58개-hlsl-50-셰이더-명세)
+- [Section 4 — 9종 `.aux2` Lua 브리지(78개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지78개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
 
 ---
 
@@ -329,7 +330,26 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 전체 183개 C++20/AVX2 네이티브 함수
+### 1.12 2D 수학 · 베지에 · IQ SDF · 분광 혼색 · 자동 레이아웃 · 확장 2D 기하 및 네이티브 연동
+
+`Script/aul2box.lua` 19~25번 섹션에 추가된 포괄적 2D 모션그래픽 API 세트입니다.
+
+| 모듈 / 네임스페이스 | 주요 함수 및 기능 |
+|---|---|
+| **`B.vec2`** | `B.vec2(x,y)`(연산자 오버로딩 `+ - * / - == tostring`) 및 제로 GC 스칼라 호출: `add`, `sub`, `mul`, `scale`, `div`, `dot`, `cross`, `len2`, `len`, `norm`, `perp`, `rot`, `angle`, `angle_between`, `lerp`, `slerp`, `clamp_len`, `reflect`, `project`, `dist2`, `dist`, `min`, `max`, `abs`, `floor` |
+| **`B.mat2d`**(+ 변환 스택) | `identity`, `translate`, `rotate`, `scale`, `skew`, `mul`, `det`, `invert`, `transform_pt`, `transform_vec`, `transform_poly`, `decompose`, `compose`(재사용 `out` 지원); `B.mat2d.stack()`(`:depth`, `:current`, `:reset`, `:push`, `:pop`, `:concat`, `:translate`, `:rotate`, `:scale`, `:skew`, `:transform_pt`, `:transform_vec`) |
+| **`B.mat3`** | 3×3 호모그래피 행렬: `identity`, `mul`, `det`, `invert`, `from_mat2d`, `from_quad`, `apply_pt` |
+| **`B.aabb2` / `B.obb2` / `B.rect`** | `aabb2`(`from_pts`, `union`, `overlaps`, `intersect`, `contains_pt`, `pad`, `expand`, `center`, `size`), `obb2`(`new`, `corners`, `aabb`, `contains_pt`, `sat_overlap` 분리축 충돌 검사), `rect`(`from_pts`, `from_aabb`, `to_aabb`, `union`, `overlaps`, `intersect`, `contains_pt`, `pad`, `inset`, `expand`, `center`, `size`, `anchor`, `fit_aspect`) |
+| **`B.bezier2` & `B.hobby_curve`** | `q_to_cubic`, `eval`, `deriv`, `deriv2`, `tangent`, `normal`, `curvature`, `split`, `extrema`, `tight_bbox`, `length`, `arc_lut`(`t_at_s`/`eval_s`), `closest_pt`, `intersect`, `flatten`, `offset_approx`; **`B.hobby_curve(pts, closed, tension)`**(John Hobby 1986 심미적 $G^2$ 3차 스플라인) |
+| **`B.sdf`(총 36개 함수)** | **해석적 2D 프리미티브 22종**: `circle`, `box`, `rounded_box`, `oriented_box`, `chamfer_box`, `segment`, `capsule`, `triangle`, `polygon`, `ngon`, `star`, `pie`, `arc`, `ring`, `ellipse`, `parabola`, `horseshoe`, `cross`, `heart`, `egg`, `moon`, `bezier`; **CSG · 영역 연산 14종**: `op_union`, `op_sub`, `op_isect`, `op_smin`, `op_smax`, `op_smin_exp`, `smin_cubic`, `op_chamfer_union`, `op_stairs_union`, `op_onion`, `op_round`, `op_repeat`, `op_repeat_polar`, `grad2d` |
+| **`B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d`** | 7밴드 Kubelka-Munk 분광 안료 혼색 `mixbox.{rgb_to_latent, latent_to_rgb, mix, mix_hex, mix_n}`(파랑+노랑 → 선명한 녹색); Bjorn Ottosson 엄밀 Oklch 커스프 색역 클리핑 `B.oklch_gamut_clip(L,C,h,mode)`; 프리멀티플라이드 Porter-Duff 12종 + W3C/Oklab/Spectral 합성 `blend2d.{porter_duff, blend_rgb, composite, ...}` |
+| **`B.layout2d`** | 자동 레이아웃 엔진: `layout2d.flex(container, items, opts)`(Flexbox), `layout2d.grid(container, items, opts)`(CSS Grid / `fr`), `layout2d.anchor(container, items)`(반응형 앵커) |
+| **`B.geom2d_extra`** | 엄밀 가시 다각형 `visibility_poly`, 다중 스케일 `truchet_multiscale`, 비주기 `penrose_tiling`(P2/P3), 면적 보존 `squash_stretch`, `follow_through`, `overshoot_ease`, `wiggle`, `path_follow_2d` |
+| **2D 네이티브 연동 & `@SDF_IQ2D` 래퍼** | `B.svg_path_parse`, `B.stroke_expand_2d`, `B.fft2d_forward/inverse`, `B.phase_corr_2d`, `B.guided_filter_2d`, `B.canny_edges_2d`, `B.detect_features_2d`, `B.ransac_homography_2d`, `B.inpaint_2d`, `B.skeleton_2d`, `B.seam_carve_2d`, `B.ik2d_two_bone`, `B.ik2d_fabrik_limited`, `B.path2d_astar`, `B.crowd2d_orca_step`, `B.blue_noise_2d`, `B.wfc_2d`, `B.phys2d.{available,create,add_body,add_polygon,add_plane,add_joint,raycast,step,get_bodies,destroy}`, `B.sdf_iq2d_prim`, `B.sdf_iq2d_csg`, `B.mixbox_blend_gpu`, `B.guided_filter_gpu`, `B.page_curl_lit` |
+
+---
+
+## Section 2 — `obj.module("aul2box_core")` 전체 211개 C++20/AVX2 네이티브 함수
 
 `Script\aul2box_core.mod2`는 Lua DLL 심볼 링크가 전혀 없는 공식 `module2.h` x64 모듈(`RequiredVersion() == 2003500`, LuaJIT 2.1 / Lua 5.1 양쪽 지원)입니다. `local core = obj.module("aul2box_core")` 또는 `B.core()`로 접근합니다.
 
@@ -418,11 +438,50 @@ local B = load_aul2box()
 | 176–179 | `orient2d` / `incircle` / `winding_2d` / `winding_3d` | 2D/3D 좌표 및 메시 | Shewchuk 적응 FMA 엄밀 술어 · Jacobson 2D/3D 일반화 감김 수 |
 | 180–183 | `persistence_filter_2d` / `geodesic_heat_2d` / `helmholtz_decompose_2d` / `poisson_blend_2d` | 2D 영상/벡터장 | 0차 지속 호몰로지 · Crane 열 측지 거리 · Helmholtz 분해 · 엄밀 2D DCT-II Screened Poisson |
 
+### 2.12 2D 벡터 기하 · 오프셋 · SVG · CDT 삼각화(10개 — 신규)
+| # | 함수명 | 인자 | 반환값 · 설명 |
+|---:|---|---|---|
+| 184 | `poly2d_boolean` | `(subj, clip, op=0, fill_rule=1[, subj_sizes, clip_sizes])` | 윤곽 목록(`op`: `0`=합/`1`=교/`2`=차/`3`=XOR; `fill_rule`: EvenOdd/NonZero/Pos/Neg) |
+| 185 | `poly2d_offset` | `(contours, delta, join="miter"\|0..2, miter_limit=2, arc_tol=0.25)` | 윤곽 목록; 엄밀 2D 오프셋(`"miter"`/`"round"`/`"bevel"`) |
+| 186 | `poly2d_simplify_rdp` | `(pts_xy, eps=1.0, closed=false)` | `double[]`; Ramer-Douglas-Peucker 폴리라인 단순화 |
+| 187 | `poly2d_convex_hull` | `(pts_xy)` | `double[]`; Andrew 단조 체인 CCW 엄밀 볼록 껍질 |
+| 188 | `poly2d_clipped_voronoi` | `(sites_xy, bounds_xy4, lloyd_iters=0)` | 윤곽 목록; 반평면 클리핑 Voronoi 셀(Lloyd 완화 `0..64`회) |
+| 189 | `poly2d_straight_skeleton_inset` | `(contours, dist=1.0)` | 윤곽 목록; 직선 골격(Straight Skeleton) 내측 인셋 |
+| 190 | `svg_path_parse` | `(d_str, flat_tol=0.5)` | 서브패스 목록; SVG `M/L/H/V/C/S/Q/T/A/Z` 완전 파서 |
+| 191 | `stroke_expand_2d` | `(pts_xy, width_or_arr, closed=false, cap=0, join=1, miter_limit=4)` | 윤곽 목록; 균일/가변 폭 2D 스트로크 윤곽 확장 |
+| 192 | `shape_morph_match_2d` | `(poly_a_xy, poly_b_xy, sample_n=64)` | `{a, b, shift, cost}`; 등호장 리샘플링 + 최적 순환 정렬 |
+| 193 | `cdt_triangulate_2d` | `(outer_xy, holes, steiner_xy)` | `int[] indices, double[] verts`; 구멍/Steiner 점 지원 제약 Delaunay 삼각화 |
+
+### 2.13 2D 컴퓨터 비전 · 주파수 변환 · 영상 처리(10개 — 신규)
+| # | 함수명 | 인자 | 반환값 · 설명 |
+|---:|---|---|---|
+| 194–195 | `fft2d_forward` / `fft2d_inverse` | `(re_arr, im_arr, w, h)` | `out_re, out_im`; 기수-2 / Bluestein 임의 크기 2D FFT / IFFT |
+| 196 | `phase_corr_2d` | `(imgA, imgB, w, h)` | `{ dx, dy, response }`; FFT 서브픽셀 위상 상관 이동 정합 |
+| 197 | `guided_filter_2d` | `(src_rgba, guide_rgba, w, h, radius=4, eps=0.01[, dst])` | `bool`; $O(N)$ He-Sun-Tang 에지 보존 가이드 필터 |
+| 198 | `canny_edges_2d` | `(src_rgba, w, h, lo_th=0.08, hi_th=0.20[, dst])` | `int edge_count`; Gaussian + Scharr + 서브픽셀 NMS Canny 에지 검출 |
+| 199 | `detect_features_2d` | `(src_rgba, w, h, max_pts=200, thresh=0.01, min_dist=3)` | 특징점 목록; Shi-Tomasi 최소 고유값 코너 검출 |
+| 200 | `ransac_homography_2d` | `(src_xy, dst_xy, reproj_th=3, max_iters=1000, affine_only=false)` | `{H, inliers, inlier_mask, ok}`; 적응 RANSAC DLT 호모그래피/아핀 추정 |
+| 201 | `inpaint_2d` | `(pix_rgba, mask_rgba, w, h, radius=5)` | `bool ok, int inpainted`; Telea 고속 행진법(FMM) 인페인팅 |
+| 202 | `skeleton_2d` | `(pix_rgba, w, h, thresh=128)` | `{mask, branches, ...}`; Zhang-Suen 위상 세선화 및 골격 분기 추출 |
+| 203 | `seam_carve_2d` | `(pix_rgba, w, h, new_w, new_h[, dst])` | `bool ok, int out_w, int out_h`; 전방 에너지 동적 프로그래밍 심 카빙 |
+
+### 2.14 2D 물리 조인트 · IK · 경로 탐색 · 군중 · 절차적 생성(8개 — 신규)
+| # | 함수명 | 인자 | 반환값 · 설명 |
+|---:|---|---|---|
+| 204 | `phys2d_add_joint` | `(h, body_a, body_b, jtype="distance"\|0..4, ax,ay, bx,by, ...)` | `int joint_id`; 거리/스프링/회전/용접/로프 구속 조인트(최대 1024) |
+| 205 | `phys2d_raycast` | `(h, ox,oy, dx,dy, max_dist=1e6)` | `{hit, t, hx, hy, nx, ny, body_id}`; 원/캡슐/볼록 다각형 엄밀 레이캐스트 |
+| 206 | `ik2d_two_bone` | `(ax,ay, tx,ty, l1,l2, bend=+1)` | `{ jx, jy, ex, ey, ang1, ang2 }`; 코사인 법칙 해석적 2-본 IK |
+| 207 | `ik2d_fabrik_limited` | `(joints_xy, tx,ty, min_a, max_a, iters=16)` | `double[] joints_xy`; 힌지 각도 제한 2D FABRIK |
+| 208 | `path2d_astar` | `(grid_ints, gw,gh, sx,sy, gx,gy, allow_diag=true)` | `double[] path_xy`; 이진 힙 2D 격자 A* 경로 탐색(최대 2048²) |
+| 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2)` | `double[] new_vels_xy`; 멀티스레드 ORCA 상호 속도 장애물 회피 스텝 |
+| 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`; Void-and-Cluster 토러스 2D 블루노이즈 임계값 맵 |
+| 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`; 섀넌 엔트로피 Wave Function Collapse(`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`) |
+
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` 전체 53개 HLSL 5.0 셰이더 명세
+## Section 3 — `@Aul2Box_Shader.anm2` 전체 58개 HLSL 5.0 셰이더 명세
 
-`Script\@Aul2Box_Shader.anm2`는 **10개 `--hidemenu` 섹션 · 53개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며, 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
+`Script/@Aul2Box_Shader.anm2`는 **11개 `--hidemenu` 섹션 · 58개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며(전체 49개 Script2 파일 합계 **287**개: **282** `ps_5_0` + **5** `cs_5_0`), 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
 
 ```lua
 obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend, sampler)
@@ -522,9 +581,18 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
+### 3.11 `@SDF_IQ2D`(5개 — 해석적 IQ 2D SDF · CSG · Mixbox 분광 혼색 · 가이드 필터 · 조명 페이지 컬)
+| # | 호출명 | `t*` / `s*` | `cbuffer constant0` float별 레이아웃 |
+|---:|---|---|---|
+| 54 | `sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader` | 없음 / 없음 | `[0] w`, `[1] h`, `[2] shapeId` (`0..14`), `[3] cx`, `[4] cy`, `[5] rotRad`, `[6] scale`, `[7..10] p0..p3`, `[11] extra0`, `[12] extra1`, `[13] roundRad`, `[14] onionThick`, `[15] repeatMode`, `[16] repeatP0`, `[17] repeatP1`, `[18] outlineW`, `[19] glowRad`, `[20] glowInt`, `[21..24] fillRGBA`, `[25..27] outRGB`, `[28..30] glowRGB`, `[31] pad0` |
+| 55 | `sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader` | 없음 / 없음 | `[0] w`, `[1] h`, `[2] csgOp` (`0..6`), `[3] smoothK`, `[4] steps`, `[5] shapeA`, `[6] ax`, `[7] ay`, `[8] aSizeX`, `[9] aSizeY`, `[10] aRot`, `[11] shapeB`, `[12] bx`, `[13] by`, `[14] bSizeX`, `[15] bSizeY`, `[16] bRot`, `[17] bevelW`, `[18] lightAzim`, `[19] specStr`, `[20..22] col1RGB`, `[23..25] col2RGB`, `[26] pad0`, `[27] pad1` |
+| 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
+| 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
+| 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+
 ---
 
-## Section 4 — 9종 `.aux2` Lua 브리지(70개 익스포트) 및 `aul2box_bus.hpp` C++ SDK
+## Section 4 — 9종 `.aux2` Lua 브리지(78개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`
 
 ### 4.1 2단계 제로 카피 디스패치 패턴(`::Dispatch`)
 
@@ -540,40 +608,46 @@ if mod then
 end
 ```
 
-### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 70개)
+### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 78개)
 
 1. **`obj.module("PerfOpt")`(16개 · `PerfOpt::Dispatch`)**: `qpc_us`, `record_metric`, `record_alert`, `get_metrics`, `prepare_fast_blur`, `prepare_fast_glow`, `prepare_fast_outline`, `prepare_anime4k`, `prepare_cas`, `prepare_oklab_key`, `prepare_noise_grain`, `prepare_stats`, `get_last_stats`, `get_last_histogram`, `purge_caches`, `get_capabilities`.
-2. **`obj.module("CompKit")`(11개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
+2. **`obj.module("CompKit")`(13개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`(McGuire 타일 최대 속도 RSMB), `prepare_retime_mosh`(양방향 광류 보간/Datamosh), `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`(다중 스플라인 베지에 Roto), `prepare_planar_track`(4점 평면 호모그래피 추적), `prepare_optical_flares`, `prepare_z_defocus`(Depth-Peel Z-Defocus), `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
 3. **`obj.module("GfxCore_GPU")`(10개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
-4. **`obj.module("ParticleFX")`(6개 · `ParticleFX::Dispatch`)**: `prepare_particles`(최대 1,048,576 입자), `prepare_clouds`, `prepare_fire_smoke`(화염/폭발/연기/깊이 안개), `prepare_mpm_2d`(GPU 2D MLS-MPM 4재질), `clear_cache`, `get_capabilities`.
-5. **`obj.module("AudioKit_Bridge")`(4개 · `::Dispatch` 없음)**: `soundregister(path[, layer, frame, length])`, `analyze_wav_beats(path[, fps=60])`, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `get_capabilities`.
-6. **`obj.module("Mesh3D")`(5개 · `Mesh3D::Dispatch`)**: `prepare_render(opts_tbl)`(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` + 5종 기본 도형 · 4×MSAA PBR · 카메라 동기화), `preload_mesh`, `get_mesh_info`, `clear_cache`, `get_capabilities`.
-7. **`obj.module("TextVec")`(6개 · `TextVec::Dispatch`)**: `prepare_svg_lottie(opts_tbl)`, `prepare_mtsdf_text(opts_tbl)`, `prepare_shape(opts_tbl)`, `get_file_info`, `clear_cache`, `get_capabilities`.
-8. **`obj.module("SmartFX")`(6개 · `SmartFX::Dispatch`)**: `prepare_anime4k(..., [onnx_path])`, `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`, `prepare_denoise(..., [onnx_path])`, `clear_cache`, `get_capabilities`.
-9. **`obj.module("ColorIO")`(6개 · `ColorIO::Dispatch`)**: `prepare_aces_grade(...)`(37인자: 10 Log IDT × 7 ODT · Bradford WB · LGG · 6섹터 커브), `prepare_scopes`, `get_last_scope_stats`, `get_project_prefs`, `clear_cache`, `get_capabilities`.
+4. **`obj.module("ParticleFX")`(6개 · `ParticleFX::Dispatch`)**: `prepare_particles`(100만 Radix 정렬 + 깊이 충돌), `prepare_clouds`, `prepare_fire_smoke`(화염/폭발/연기/깊이 안개), `prepare_mpm_2d`(256² RGB 픽셀 멜팅 MLS-MPM), `clear_cache`, `get_capabilities`.
+5. **`obj.module("AudioKit_Bridge")`(5개 · `::Dispatch` 없음)**: `soundregister(path[, layer, frame, length])`, `analyze_wav_beats(path[, fps=60])`, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`(실시간 MIR · EBU R128 LUFS · True Peak 스냅샷), `get_capabilities`.
+6. **`obj.module("Mesh3D")`(5개 · `Mesh3D::Dispatch`)**: `prepare_render(opts_tbl)`(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` · HDRI IBL · PCSS · Shadow Catcher · XeGTAO · 512본/VMD/모프), `preload_mesh`, `get_mesh_info`, `clear_cache`, `get_capabilities`.
+7. **`obj.module("TextVec")`(6개 · `TextVec::Dispatch`)**: `prepare_svg_lottie(opts_tbl)`(SVG2/Lottie v2), `prepare_mtsdf_text(opts_tbl)`(세로 CJK · COLRv1 · LRU 아틀라스), `prepare_shape(opts_tbl)`, `get_file_info`, `clear_cache`, `get_capabilities`.
+8. **`obj.module("SmartFX")`(9개 · `SmartFX::Dispatch`)**: `prepare_anime4k(..., [onnx_path])`(4K 타일 SR), `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`(RVM/SAM2), `prepare_denoise(..., [onnx_path])`, `prepare_frame_interp(tbl \| timestep, reset_history[, onnx_path])`(RIFE), `prepare_inpaint(tbl \| ...[, onnx_path])`(LaMa), `inspect_model(onnx_path)`, `clear_cache`, `get_capabilities`.
+9. **`obj.module("ColorIO")`(8개 · `ColorIO::Dispatch`)**: `prepare_aces_grade(...)`(ACES 2.0 / 10 Log IDT × 7 ODT / `.cube` 3D LUT), `prepare_scopes`, `get_last_scope_stats`, `get_project_prefs`, `set_exr_aov_layer(layer_name)`, `list_exr_layers(path_utf8)`, `clear_cache`, `get_capabilities`.
 
 ---
 
-### 4.3 `NativeSrc\PublicSDK\aul2box_bus.hpp` C++ 공유 VRAM 버스 SDK
+### 4.3 `NativeSrc/PublicSDK/aul2box_bus.hpp` (v2.0) 및 `d3d11_state_guard.hpp` C++ SDK
 
-`aul2box_bus.hpp`(`kBusSdkVersion = 10200u`)는 **Header-Only · C++17/20 · 외부 의존성 제로 · 하드 링크 제로** 공개 SDK입니다. `GetModuleHandleW` + `GetProcAddress`만 사용하며 **`LoadLibraryW`를 절대 호출하지 않으므로** `.au2pkg` 핫 언인스톨을 방해하지 않습니다.
+`aul2box_bus.hpp`(`kBusSdkVersion = 20000u`, v1 `10200u`와 100% 하위 호환)는 **Header-Only · C++17/20 · 외부 의존성 제로 · 하드 링크 제로** 공개 SDK입니다. `GetModuleHandleW` + `GetProcAddress`만 사용하며 **`LoadLibraryW`를 절대 호출하지 않으므로** `.au2pkg` 핫 언인스톨을 방해하지 않습니다.
 
-| 제공 모듈 | C-ABI 심볼 | RAII 획득 함수(`aul2box_bus::`) | DXGI 포맷 · 용도 |
+| 제공 모듈 | C-ABI 심볼 | RAII / 타입 헬퍼(`aul2box_bus::`) | DXGI 포맷 · 구조체 · 용도 |
 |---|---|---|---|
 | `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` 시공간 블루노이즈 |
-| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` | `acquire_3d_depth_srv(dev)` | `Texture2D` `R32_FLOAT` 3D 선형 깊이 |
-| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` | `acquire_ai_depth_srv(dev)` / `acquire_best_depth_srv(dev, prefer_3d)` | `Texture2D` `R32_FLOAT` 단안 깊이 |
-| `SmartFX.aux2` | `SmartFX_GetLastNormalSRV` | `acquire_normal_srv(dev)` | `Texture2D` `R16G16B16A16_FLOAT` 표면 법선 |
-| `SmartFX.aux2` | `SmartFX_GetLastMatteSRV` | `acquire_matte_srv(dev)` | `Texture2D` `R16_FLOAT` / `R32_FLOAT` 전경 매트 |
-| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` 광류 벡터 |
-| `PerfOpt.aux2` | `PerfOpt_RegisterMemoryConsumer` / `UnregisterMemoryConsumer` / `ReportMetrics` | `ScopedMemoryConsumer` / `report_metrics(...)` | 협력 VRAM 회수(`kPressureOk=0`, `Warn=1`, `Crit=2`) 및 계측 보고 |
+| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` / `NormalSRV` / `MotionSRV` / `ObjectIdSRV` | `acquire_3d_depth_srv` / `3d_normal` / `3d_motion` / `3d_object_id` | `R32_FLOAT` 3D 깊이 · 법선 · 모션 벡터 · Object ID / Cryptomatte |
+| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` / `NormalSRV` / `MatteSRV` | `acquire_ai_depth_srv` / `acquire_best_depth_srv` / `normal` / `matte` | 단안 깊이 · 표면 법선 · 전경 소프트 매트 |
+| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `R16G16_FLOAT` / `R32G32_FLOAT` 양방향 광류 벡터 |
+| `ColorIO.aux2` | `ColorIO_GetLut3DSRV` | `acquire_color_lut3d_srv(dev)` | `Texture3D` 활성 `.cube` 3D LUT SRV |
+| 각 AOV 제공자 | `Aul2Box_GetAovMeta` | `get_aov_meta` / `get_3d_aov_meta` / `get_ai_aov_meta` / `get_comp_aov_meta` | **`Aul2AovMeta`**(`struct_size`, `frame_id`, `width`, `height`, `flags` [`kAovFlag*`], `depth_near`, `depth_far`, `view_proj[16]`, `gpu_time_ms`) |
+| `AudioKit.aux2` | `AudioKit_GetLiveBus` | `get_audio_live_bus(&bus)` | **`Aul2AudioLiveBus`**(`struct_size`, `frame_id`, `rms`, `peak`, `lufs_momentary`, `lufs_short`, `bass`, `mid`, `treble`, `beat`, `onset`, `bpm`, `pitch_hz`) |
+| `PerfOpt.aux2` | `Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics` / v1 3함수 | `register_plugin_v2` / `ScopedMemoryConsumer` / `report_gpu_metrics` / `report_metrics` | v2 플러그인 등록(v1 자동 폴백) · 협력 VRAM 회수 · 실제 하드웨어 GPU 밀리초 계측 보고 |
 
-> **소유권 및 언바인드 계약(Bus SDK v1.1+)**: 모든 `*_GetLast*SRV`는 제공자 내부 뮤텍스 보호 하에 `AddRef()`된 소유 포인터를 반환하며, `acquire_*_srv(dev)`가 `ScopedSrvRef::attach`로 소유권 인수 · 동일 `ID3D11Device` 검증 · 스코프 종료 시 `Release()`를 자동 처리합니다. `func_proc_video` 반환 전에는 반드시 `ID3D11DeviceContext`의 SRV 슬롯을 `nullptr`로 언바인드해야 합니다.
+- **`Aul2GpuTimerRing` / `ScopedGpuTimer`**(`aul2box_bus.hpp`): 3슬롯 논블로킹 D3D11 하드웨어 GPU 타임스탬프 쿼리 링(`D3D11_ASYNC_GETDATA_DONOTFLUSH` 엄수 · 파이프라인 스톨 제로, `last_ms()` / `ema_ms()` / 디바이스 변경 자동 재초기화).
+- **`D3D11StateGuard`**(`NativeSrc/PublicSDK/d3d11_state_guard.hpp`): IA / VS / GS / HS / DS / PS / CS(UAV 카운터 보존) / RS(16 뷰포트·시저) / OM 전 스테이지를 RAII로 저장·복원하며 파괴적인 `ClearState()` 없이 `unbind_hazards()` · `unbind_compute_io()` · `flush_vram_reclaim()`을 제공합니다.
+
+> **소유권 및 상태 복원 계약(Bus SDK v1.1+ / v2.0)**: 모든 `*_GetLast*SRV`는 제공자 내부 뮤텍스 보호 하에 `AddRef()`된 소유 포인터를 반환하며, `acquire_*_srv(dev)`가 `ScopedSrvRef::attach`로 소유권 인수 · 동일 `ID3D11Device` 검증 · 스코프 종료 시 `Release()`를 자동 처리합니다. `func_proc_video`에는 반드시 `D3D11StateGuard`를 적용하세요.
 
 ```cpp
 #include "aul2box_bus.hpp"
+#include "d3d11_state_guard.hpp"
 
 static aul2box_bus::ScopedMemoryConsumer* g_consumer = nullptr;
+static aul2box_bus::Aul2GpuTimerRing      g_gpu_timer;
 
 static uint64_t on_pressure(int level, void* ud) {
     auto* eng = static_cast<MyGpuEngine*>(ud);
@@ -583,21 +657,29 @@ static uint64_t on_pressure(int level, void* ud) {
 
 void init_bus(MyGpuEngine* eng) {
     if (!g_consumer) g_consumer = new aul2box_bus::ScopedMemoryConsumer();
-    g_consumer->register_now("MyPlugin", &on_pressure, eng);
+    g_consumer->register_now("MyPlugin", &on_pressure, eng); // register_plugin_v2 자동 호출
 }
 
-void uninit_bus() { // 반드시 UninitializePlugin에서 명시 해제(DllMain 정적 소멸자 의존 금지)
+void uninit_bus() { // 반드시 UninitializePlugin에서 명시 해제
+    g_gpu_timer.reset();
     if (g_consumer) { g_consumer->unregister(); delete g_consumer; g_consumer = nullptr; }
 }
 
 void render_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    aul2box_bus::D3D11StateGuard guard(ctx);
+    aul2box_bus::ScopedGpuTimer  timer(g_gpu_timer, dev, ctx);
+
+    Aul2AovMeta meta{};
+    aul2box_bus::get_3d_aov_meta(&meta, aul2box_bus::kAovChannelDepth);
+    Aul2AudioLiveBus audio{};
+    aul2box_bus::get_audio_live_bus(&audio);
+
     auto depth = aul2box_bus::acquire_best_depth_srv(dev, /*prefer_3d=*/true);
     auto stbn  = aul2box_bus::acquire_stbn_srv(dev);
     ID3D11ShaderResourceView* srvs[2] = { depth.get(), stbn.get() };
     ctx->CSSetShaderResources(1, 2, srvs);
     // ... Compute Shader 실행 ...
-    ID3D11ShaderResourceView* nulls[2] = { nullptr, nullptr };
-    ctx->CSSetShaderResources(1, 2, nulls);
-    aul2box_bus::report_metrics("MyPlugin.Render", 320.0, 0.0, 1, 0);
+    guard.unbind_compute_io();
+    aul2box_bus::report_gpu_metrics("MyPlugin.Render", 45.0, g_gpu_timer.last_ms(), 0.0, 1, 0);
 }
 ```

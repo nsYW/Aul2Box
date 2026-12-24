@@ -1,31 +1,43 @@
 #pragma once
-// Aul2Box AviUtl2 Public Inter-Plugin Shared VRAM & Cooperative Eviction Bus SDK
+// Aul2Box AviUtl2 Public Inter-Plugin Shared VRAM, Telemetry & Cooperative Eviction Bus SDK (v2.0)
 // Header-only C++17/C++20, Zero External Dependencies, Zero Hard DLL Coupling
+//
+// 100% Backward-Compatible with Bus SDK v1.x (all v1 symbols, structs, and helpers preserved).
 //
 // Enables any Aul2Box or third-party AviUtl2 (.aux2 / .auf2 / .mod2) plugin to:
 //   1. Discover and acquire zero-copy D3D11 ShaderResourceViews across plugins:
-//        - GfxCore.aux2 : GfxCore_GetStbnSRV       (64x64x16 R8_UNORM STBN Texture3D)
-//        - Mesh3D.aux2  : Mesh3D_GetLastDepthSRV   (R32_FLOAT linear depth)
-//        - SmartFX.aux2 : SmartFX_GetLastDepthSRV  (R32_FLOAT monocular depth)
-//                         SmartFX_GetLastNormalSRV (R16G16B16A16_FLOAT normals)
-//                         SmartFX_GetLastMatteSRV  (R16_FLOAT / R32_FLOAT matte)
-//        - CompKit.aux2 : CompKit_GetLastFlowSRV   (R16G16_FLOAT / R32G32_FLOAT optical flow)
+//        - GfxCore.aux2 : GfxCore_GetStbnSRV        (64x64x16 R8_UNORM STBN Texture3D)
+//        - Mesh3D.aux2  : Mesh3D_GetLastDepthSRV    (R32_FLOAT linear depth)
+//                         Mesh3D_GetLastNormalSRV   (optional v2 view/world normals)
+//                         Mesh3D_GetLastMotionSRV   (optional v2 3D screen-space motion vectors)
+//                         Mesh3D_GetLastObjectIdSRV (optional v2 object ID / Cryptomatte)
+//        - SmartFX.aux2 : SmartFX_GetLastDepthSRV   (R32_FLOAT monocular depth)
+//                         SmartFX_GetLastNormalSRV  (R16G16B16A16_FLOAT normals)
+//                         SmartFX_GetLastMatteSRV   (R16_FLOAT / R32_FLOAT matte)
+//        - CompKit.aux2 : CompKit_GetLastFlowSRV    (R16G16_FLOAT / R32G32_FLOAT optical flow)
+//        - ColorIO.aux2 : ColorIO_GetLut3DSRV       (optional v2 Texture3D LUT SRV)
 //      ABI CONTRACT (Bus SDK v1.1+):
 //        Every *_GetLast*SRV export acquires an OWNING COM reference (calls AddRef()
 //        while holding the producer's internal mutex) before returning. The caller
 //        MUST Release() any non-null pointer (automatically handled by ScopedSrvRef).
 //      Includes strict same-ID3D11Device ownership verification.
-//   2. Register/unregister cooperative VRAM/RAM eviction callbacks and report
-//      microsecond profiling metrics to PerfOpt.aux2 when present:
+//   2. Query versioned AOV metadata (Aul2AovMeta via Aul2Box_GetAovMeta) and live
+//      audio MIR telemetry (Aul2AudioLiveBus via AudioKit_GetLiveBus).
+//   3. Register/unregister cooperative VRAM/RAM eviction callbacks and report CPU +
+//      true hardware GPU milliseconds to PerfOpt.aux2:
 //        - PerfOpt.aux2 : PerfOpt_RegisterMemoryConsumer
 //                         PerfOpt_UnregisterMemoryConsumer
 //                         PerfOpt_ReportMetrics
+//                         Aul2Box_BusRegisterPluginV2 (v2 optional)
+//                         PerfOpt_ReportGpuMetrics    (v2 optional)
+//   4. Measure true hardware D3D11 GPU milliseconds with zero pipeline stall using
+//      the triple-buffered non-blocking Aul2GpuTimerRing helper.
 //
 // Safety Guarantees:
 //   - Uses ONLY GetModuleHandleW + GetProcAddress (NEVER LoadLibraryW) so
 //     AviUtl2's .au2pkg hot-uninstall is never blocked by pinned module refs.
 //   - All lookups and invocations are noexcept and fail gracefully to nullptr/false
-//     when a provider plugin is not installed or not loaded.
+//     when a provider plugin is not installed, not loaded, or on an older v1 ABI.
 //   - Acquired SRVs MUST only be bound inside AviUtl2's RenderVideoWorker
 //     (func_proc_video) and MUST be unbound before returning to the host.
 
@@ -39,39 +51,113 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <cstdint>
+#include <cstring>
+
+// Versioned C-ABI metadata structs (global scope for C/C++ interop; also aliased inside aul2box_bus).
+struct Aul2AovMeta {
+    uint32_t struct_size;
+    uint64_t frame_id;
+    uint32_t width;
+    uint32_t height;
+    uint32_t flags;
+    float    depth_near;
+    float    depth_far;
+    float    view_proj[16];
+    double   gpu_time_ms;
+};
+
+struct Aul2AudioLiveBus {
+    uint32_t struct_size;
+    uint64_t frame_id;
+    float    rms;
+    float    peak;
+    float    lufs_momentary;
+    float    lufs_short;
+    float    bass;
+    float    mid;
+    float    treble;
+    float    beat;
+    float    onset;
+    float    bpm;
+    float    pitch_hz;
+    float    reserved[5];
+};
 
 namespace aul2box_bus {
 
-inline constexpr uint32_t kBusSdkVersion = 10200u;
+using ::Aul2AovMeta;
+using ::Aul2AudioLiveBus;
+
+inline constexpr uint32_t kBusSdkVersionV1 = 10200u;
+inline constexpr uint32_t kBusSdkVersion   = 20000u;
 
 inline constexpr int kPressureOk   = 0;
 inline constexpr int kPressureWarn = 1;
 inline constexpr int kPressureCrit = 2;
 
-// Exact C-ABI function signatures exported across the Aul2Box plugin suite
+// Bitflags for Aul2AovMeta::flags
+inline constexpr uint32_t kAovFlagValid       = 1u << 0;
+inline constexpr uint32_t kAovFlagHasDepth    = 1u << 1;
+inline constexpr uint32_t kAovFlagHasNormal   = 1u << 2;
+inline constexpr uint32_t kAovFlagHasMotion   = 1u << 3;
+inline constexpr uint32_t kAovFlagHasMatte    = 1u << 4;
+inline constexpr uint32_t kAovFlagHasViewProj = 1u << 5;
+inline constexpr uint32_t kAovFlagLinearDepth = 1u << 6;
+inline constexpr uint32_t kAovFlagReversedZ   = 1u << 7;
+inline constexpr uint32_t kAovFlagHasObjectId = 1u << 8;
+inline constexpr uint32_t kAovFlagHasLut3D    = 1u << 9;
+
+// Standard channel identifiers for Aul2Box_GetAovMeta(channel_id, out_meta)
+inline constexpr uint32_t kAovChannelDepth    = 0u;
+inline constexpr uint32_t kAovChannelNormal   = 1u;
+inline constexpr uint32_t kAovChannelMatte    = 2u;
+inline constexpr uint32_t kAovChannelFlow     = 3u;
+inline constexpr uint32_t kAovChannelObjectId = 4u;
+inline constexpr uint32_t kAovChannelLut3D    = 5u;
+
+// Exact C-ABI function signatures exported across the Aul2Box plugin suite (v1 + v2)
 using EvictCallbackFn         = uint64_t (*)(int pressure_level, void* userdata);
 using RegisterConsumerFn      = bool (*)(const char* name, EvictCallbackFn cb, void* userdata);
 using UnregisterConsumerFn    = void (*)(const char* name);
 using ReportMetricsFn         = void (*)(const char* name, double us, double gc_kb, int draws, int readbacks);
 using GetLastSrvFn            = ID3D11ShaderResourceView* (*)();
 
-inline constexpr const wchar_t* kModGfxCore     = L"GfxCore.aux2";
-inline constexpr const wchar_t* kModPerfOpt     = L"PerfOpt.aux2";
-inline constexpr const wchar_t* kModMesh3D      = L"Mesh3D.aux2";
-inline constexpr const wchar_t* kModSmartFX      = L"SmartFX.aux2";
+// Bus SDK v2 optional C-ABI function signatures (probed gracefully via GetProcAddress)
+using RegisterPluginV2Fn      = bool (*)(const char* plugin_name, uint32_t bus_version, EvictCallbackFn cb, void* userdata);
+using ReportGpuMetricsFn      = void (*)(const char* name, double cpu_us, double gpu_ms, double vram_kb, int draws, int readbacks);
+using GetAovMetaFn            = bool (*)(uint32_t channel_id, Aul2AovMeta* out_meta);
+using GetAudioLiveBusFn       = bool (*)(Aul2AudioLiveBus* out_bus);
+
+inline constexpr const wchar_t* kModGfxCore    = L"GfxCore.aux2";
+inline constexpr const wchar_t* kModPerfOpt    = L"PerfOpt.aux2";
+inline constexpr const wchar_t* kModMesh3D     = L"Mesh3D.aux2";
+inline constexpr const wchar_t* kModSmartFX    = L"SmartFX.aux2";
 inline constexpr const wchar_t* kModCompKit    = L"CompKit.aux2";
-inline constexpr const wchar_t* kModColorIO = L"ColorIO.aux2";
+inline constexpr const wchar_t* kModColorIO    = L"ColorIO.aux2";
+inline constexpr const wchar_t* kModAudioKit   = L"AudioKit.aux2";
+inline constexpr const wchar_t* kModParticleFX = L"ParticleFX.aux2";
+inline constexpr const wchar_t* kModTextVec    = L"TextVec.aux2";
 
 inline constexpr const char* kSymOptRegisterConsumer   = "PerfOpt_RegisterMemoryConsumer";
 inline constexpr const char* kSymOptUnregisterConsumer = "PerfOpt_UnregisterMemoryConsumer";
 inline constexpr const char* kSymOptReportMetrics      = "PerfOpt_ReportMetrics";
 
+// Bus SDK v2 optional export symbol names
+inline constexpr const char* kSymOptRegisterPluginV2   = "Aul2Box_BusRegisterPluginV2";
+inline constexpr const char* kSymOptReportGpuMetrics   = "PerfOpt_ReportGpuMetrics";
+inline constexpr const char* kSymGetAovMeta            = "Aul2Box_GetAovMeta";
+inline constexpr const char* kSymAudioLiveBus          = "AudioKit_GetLiveBus";
+
 inline constexpr const char* kSymGfxStbnSRV    = "GfxCore_GetStbnSRV";
 inline constexpr const char* kSym3DDepthSRV    = "Mesh3D_GetLastDepthSRV";
+inline constexpr const char* kSym3DNormalSRV   = "Mesh3D_GetLastNormalSRV";
+inline constexpr const char* kSym3DMotionSRV   = "Mesh3D_GetLastMotionSRV";
+inline constexpr const char* kSym3DObjectIdSRV = "Mesh3D_GetLastObjectIdSRV";
 inline constexpr const char* kSymAIDepthSRV    = "SmartFX_GetLastDepthSRV";
 inline constexpr const char* kSymAINormalSRV   = "SmartFX_GetLastNormalSRV";
 inline constexpr const char* kSymAIMatteSRV    = "SmartFX_GetLastMatteSRV";
 inline constexpr const char* kSymCompFlowSRV   = "CompKit_GetLastFlowSRV";
+inline constexpr const char* kSymColorLut3DSRV = "ColorIO_GetLut3DSRV";
 
 template <typename FnPtr>
 inline FnPtr resolve_symbol(const wchar_t* module_name, const char* symbol_name) noexcept {
@@ -83,6 +169,7 @@ inline FnPtr resolve_symbol(const wchar_t* module_name, const char* symbol_name)
 }
 
 struct BusCapabilities {
+    // v1 fields (exact order preserved for backward compatibility)
     bool has_opt_memory_bus = false;
     bool has_opt_metrics    = false;
     bool has_3d_depth       = false;
@@ -91,6 +178,17 @@ struct BusCapabilities {
     bool has_ai_matte       = false;
     bool has_comp_flow      = false;
     bool has_gfx_stbn       = false;
+    // v2 optional extensions
+    bool has_opt_register_v2  = false;
+    bool has_opt_gpu_metrics  = false;
+    bool has_3d_normal        = false;
+    bool has_3d_motion        = false;
+    bool has_3d_object_id     = false;
+    bool has_3d_aov_meta      = false;
+    bool has_ai_aov_meta      = false;
+    bool has_comp_aov_meta    = false;
+    bool has_color_lut3d      = false;
+    bool has_audio_live_bus   = false;
 };
 
 inline BusCapabilities probe_capabilities() noexcept {
@@ -98,13 +196,23 @@ inline BusCapabilities probe_capabilities() noexcept {
     caps.has_opt_memory_bus =
         (resolve_symbol<RegisterConsumerFn>(kModPerfOpt, kSymOptRegisterConsumer) != nullptr) &&
         (resolve_symbol<UnregisterConsumerFn>(kModPerfOpt, kSymOptUnregisterConsumer) != nullptr);
-    caps.has_opt_metrics = (resolve_symbol<ReportMetricsFn>(kModPerfOpt, kSymOptReportMetrics) != nullptr);
-    caps.has_3d_depth    = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DDepthSRV) != nullptr);
-    caps.has_ai_depth    = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIDepthSRV) != nullptr);
-    caps.has_ai_normal   = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAINormalSRV) != nullptr);
-    caps.has_ai_matte    = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIMatteSRV) != nullptr);
-    caps.has_comp_flow   = (resolve_symbol<GetLastSrvFn>(kModCompKit, kSymCompFlowSRV) != nullptr);
-    caps.has_gfx_stbn    = (resolve_symbol<GetLastSrvFn>(kModGfxCore, kSymGfxStbnSRV) != nullptr);
+    caps.has_opt_metrics     = (resolve_symbol<ReportMetricsFn>(kModPerfOpt, kSymOptReportMetrics) != nullptr);
+    caps.has_3d_depth        = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DDepthSRV) != nullptr);
+    caps.has_ai_depth        = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIDepthSRV) != nullptr);
+    caps.has_ai_normal       = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAINormalSRV) != nullptr);
+    caps.has_ai_matte        = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIMatteSRV) != nullptr);
+    caps.has_comp_flow       = (resolve_symbol<GetLastSrvFn>(kModCompKit, kSymCompFlowSRV) != nullptr);
+    caps.has_gfx_stbn        = (resolve_symbol<GetLastSrvFn>(kModGfxCore, kSymGfxStbnSRV) != nullptr);
+    caps.has_opt_register_v2 = (resolve_symbol<RegisterPluginV2Fn>(kModPerfOpt, kSymOptRegisterPluginV2) != nullptr);
+    caps.has_opt_gpu_metrics = (resolve_symbol<ReportGpuMetricsFn>(kModPerfOpt, kSymOptReportGpuMetrics) != nullptr);
+    caps.has_3d_normal       = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DNormalSRV) != nullptr);
+    caps.has_3d_motion       = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DMotionSRV) != nullptr);
+    caps.has_3d_object_id    = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DObjectIdSRV) != nullptr);
+    caps.has_3d_aov_meta     = (resolve_symbol<GetAovMetaFn>(kModMesh3D, kSymGetAovMeta) != nullptr);
+    caps.has_ai_aov_meta     = (resolve_symbol<GetAovMetaFn>(kModSmartFX, kSymGetAovMeta) != nullptr);
+    caps.has_comp_aov_meta   = (resolve_symbol<GetAovMetaFn>(kModCompKit, kSymGetAovMeta) != nullptr);
+    caps.has_color_lut3d     = (resolve_symbol<GetLastSrvFn>(kModColorIO, kSymColorLut3DSRV) != nullptr);
+    caps.has_audio_live_bus  = (resolve_symbol<GetAudioLiveBusFn>(kModAudioKit, kSymAudioLiveBus) != nullptr);
     return caps;
 }
 
@@ -197,6 +305,18 @@ inline ScopedSrvRef acquire_3d_depth_srv(ID3D11Device* dev) noexcept {
     return query_srv_for_device(kModMesh3D, kSym3DDepthSRV, dev);
 }
 
+inline ScopedSrvRef acquire_3d_normal_srv(ID3D11Device* dev) noexcept {
+    return query_srv_for_device(kModMesh3D, kSym3DNormalSRV, dev);
+}
+
+inline ScopedSrvRef acquire_3d_motion_srv(ID3D11Device* dev) noexcept {
+    return query_srv_for_device(kModMesh3D, kSym3DMotionSRV, dev);
+}
+
+inline ScopedSrvRef acquire_3d_object_id_srv(ID3D11Device* dev) noexcept {
+    return query_srv_for_device(kModMesh3D, kSym3DObjectIdSRV, dev);
+}
+
 inline ScopedSrvRef acquire_ai_depth_srv(ID3D11Device* dev) noexcept {
     return query_srv_for_device(kModSmartFX, kSymAIDepthSRV, dev);
 }
@@ -224,6 +344,10 @@ inline ScopedSrvRef acquire_flow_srv(ID3D11Device* dev) noexcept {
 
 inline ScopedSrvRef acquire_stbn_srv(ID3D11Device* dev) noexcept {
     return query_srv_for_device(kModGfxCore, kSymGfxStbnSRV, dev);
+}
+
+inline ScopedSrvRef acquire_color_lut3d_srv(ID3D11Device* dev) noexcept {
+    return query_srv_for_device(kModColorIO, kSymColorLut3DSRV, dev);
 }
 
 // Raw owning-pointer helpers (caller MUST Release() any non-null return; prefer acquire_*_srv)
@@ -255,11 +379,61 @@ inline ScopedSrvRef acquire_stbn_srv(ID3D11Device* dev) noexcept {
     return acquire_stbn_srv(dev).detach();
 }
 
+// Bus SDK v2 AOV Metadata probe (gracefully returns false if module/symbol absent)
+inline bool get_aov_meta(
+    const wchar_t* module_name,
+    uint32_t channel_id,
+    Aul2AovMeta* out_meta) noexcept {
+    if (!module_name || !out_meta) return false;
+    std::memset(out_meta, 0, sizeof(Aul2AovMeta));
+    out_meta->struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
+    auto fn = resolve_symbol<GetAovMetaFn>(module_name, kSymGetAovMeta);
+    if (!fn) return false;
+    return fn(channel_id, out_meta);
+}
+
+inline bool get_3d_aov_meta(Aul2AovMeta* out_meta, uint32_t channel_id = kAovChannelDepth) noexcept {
+    return get_aov_meta(kModMesh3D, channel_id, out_meta);
+}
+
+inline bool get_ai_aov_meta(Aul2AovMeta* out_meta, uint32_t channel_id = kAovChannelDepth) noexcept {
+    return get_aov_meta(kModSmartFX, channel_id, out_meta);
+}
+
+inline bool get_comp_aov_meta(Aul2AovMeta* out_meta, uint32_t channel_id = kAovChannelFlow) noexcept {
+    return get_aov_meta(kModCompKit, channel_id, out_meta);
+}
+
+// Bus SDK v2 Real-Time Audio MIR Bus probe (gracefully returns false if AudioKit absent or v1)
+inline bool get_audio_live_bus(Aul2AudioLiveBus* out_bus) noexcept {
+    if (!out_bus) return false;
+    std::memset(out_bus, 0, sizeof(Aul2AudioLiveBus));
+    out_bus->struct_size = static_cast<uint32_t>(sizeof(Aul2AudioLiveBus));
+    auto fn = resolve_symbol<GetAudioLiveBusFn>(kModAudioKit, kSymAudioLiveBus);
+    if (!fn) return false;
+    return fn(out_bus);
+}
+
+// Bus SDK v1 & v2 cooperative eviction registration and telemetry reporting
 inline bool register_memory_consumer(const char* consumer_name, EvictCallbackFn cb, void* userdata = nullptr) noexcept {
     if (!consumer_name || !cb) return false;
     auto fn = resolve_symbol<RegisterConsumerFn>(kModPerfOpt, kSymOptRegisterConsumer);
     if (!fn) return false;
     return fn(consumer_name, cb, userdata);
+}
+
+// Bus SDK v2 plugin registration: uses Aul2Box_BusRegisterPluginV2 if available,
+// falling back transparently to v1 PerfOpt_RegisterMemoryConsumer.
+inline bool register_plugin_v2(
+    const char* plugin_name,
+    EvictCallbackFn cb,
+    void* userdata = nullptr,
+    uint32_t bus_version = kBusSdkVersion) noexcept {
+    if (!plugin_name || !cb) return false;
+    if (auto fn2 = resolve_symbol<RegisterPluginV2Fn>(kModPerfOpt, kSymOptRegisterPluginV2)) {
+        return fn2(plugin_name, bus_version, cb, userdata);
+    }
+    return register_memory_consumer(plugin_name, cb, userdata);
 }
 
 inline void unregister_memory_consumer(const char* consumer_name) noexcept {
@@ -283,6 +457,24 @@ inline bool report_metrics(
     return true;
 }
 
+// Bus SDK v2 hardware GPU telemetry reporter: calls PerfOpt_ReportGpuMetrics if exported,
+// otherwise gracefully falls back to v1 PerfOpt_ReportMetrics.
+inline bool report_gpu_metrics(
+    const char* name,
+    double cpu_us,
+    double gpu_ms,
+    double vram_kb = 0.0,
+    int draws = 1,
+    int readbacks = 0) noexcept {
+    if (!name) return false;
+    if (auto fn2 = resolve_symbol<ReportGpuMetricsFn>(kModPerfOpt, kSymOptReportGpuMetrics)) {
+        fn2(name, cpu_us, gpu_ms, vram_kb, draws, readbacks);
+        return true;
+    }
+    const double fallback_us = (gpu_ms > 0.0) ? (gpu_ms * 1000.0) : cpu_us;
+    return report_metrics(name, fallback_us, vram_kb, draws, readbacks);
+}
+
 // Explicit-lifecycle RAII registration guard (always call unregister() in UninitializePlugin!)
 class ScopedMemoryConsumer {
 public:
@@ -295,7 +487,7 @@ public:
     bool register_now(const char* consumer_name, EvictCallbackFn cb, void* userdata = nullptr) noexcept {
         unregister();
         if (!consumer_name || !cb) return false;
-        if (register_memory_consumer(consumer_name, cb, userdata)) {
+        if (register_plugin_v2(consumer_name, cb, userdata)) {
             m_name       = consumer_name;
             m_registered = true;
             return true;
@@ -318,4 +510,280 @@ private:
     bool        m_registered = false;
 };
 
-}
+// Triple-Buffered Non-Blocking Hardware D3D11 GPU Timestamp Query Ring.
+// Measures true GPU shader execution time in milliseconds with ZERO pipeline stalls:
+//  - Uses 3 independent (DISJOINT + TIMESTAMP_START + TIMESTAMP_END) query slots.
+//  - Reads completed slots strictly via D3D11_ASYNC_GETDATA_DONOTFLUSH (never stalls!).
+//  - Automatically resets & re-creates queries if the host ID3D11Device pointer changes.
+//  - Zero COM refcount leaks: call reset() on device teardown / UninitializePlugin (also called in ~Aul2GpuTimerRing).
+//
+// 3-line usage inside any .aux2 plugin's proc_video():
+//   m_gpu_timer.begin(dev, ctx);
+//   ... dispatch shaders / draw calls ...
+//   const double gpu_ms = m_gpu_timer.end(ctx); // non-blocking!
+class Aul2GpuTimerRing {
+public:
+    static constexpr uint32_t kSlots = 3u;
+
+    Aul2GpuTimerRing() noexcept = default;
+    ~Aul2GpuTimerRing() noexcept { reset(); }
+
+    Aul2GpuTimerRing(const Aul2GpuTimerRing&) = delete;
+    Aul2GpuTimerRing& operator=(const Aul2GpuTimerRing&) = delete;
+
+    Aul2GpuTimerRing(Aul2GpuTimerRing&& other) noexcept {
+        move_from(other);
+    }
+
+    Aul2GpuTimerRing& operator=(Aul2GpuTimerRing&& other) noexcept {
+        if (this != &other) {
+            reset();
+            move_from(other);
+        }
+        return *this;
+    }
+
+    // Lazily initializes query objects for `dev`. Safe to call every frame.
+    bool init(ID3D11Device* dev) noexcept {
+        if (!dev) return false;
+        if (m_initialized && m_device_tag == dev) return true;
+
+        reset();
+
+        D3D11_QUERY_DESC qd_disjoint{};
+        qd_disjoint.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+        D3D11_QUERY_DESC qd_ts{};
+        qd_ts.Query = D3D11_QUERY_TIMESTAMP;
+
+        for (uint32_t i = 0; i < kSlots; ++i) {
+            if (FAILED(dev->CreateQuery(&qd_disjoint, &m_slots[i].disjoint)) ||
+                FAILED(dev->CreateQuery(&qd_ts, &m_slots[i].ts_begin)) ||
+                FAILED(dev->CreateQuery(&qd_ts, &m_slots[i].ts_end))) {
+                reset();
+                return false;
+            }
+        }
+
+        m_device_tag  = dev;
+        m_initialized = true;
+        return true;
+    }
+
+    // Releases all D3D11 query COM interfaces deterministically.
+    void reset() noexcept {
+        for (uint32_t i = 0; i < kSlots; ++i) {
+            if (m_slots[i].ts_end)   { m_slots[i].ts_end->Release();   m_slots[i].ts_end   = nullptr; }
+            if (m_slots[i].ts_begin) { m_slots[i].ts_begin->Release(); m_slots[i].ts_begin = nullptr; }
+            if (m_slots[i].disjoint) { m_slots[i].disjoint->Release(); m_slots[i].disjoint = nullptr; }
+            m_slots[i].clear_state();
+        }
+        m_device_tag  = nullptr;
+        m_initialized = false;
+        m_write_idx   = 0;
+        m_read_idx    = 0;
+        m_active_slot = -1;
+        m_last_ms     = 0.0;
+        m_ema_ms      = 0.0;
+        m_has_sample  = false;
+    }
+
+    // Begins a hardware timestamp zone. Returns true if a query slot was opened
+    // (caller MUST call end(ctx) when begin() returns true).
+    bool begin(ID3D11Device* dev, ID3D11DeviceContext* ctx) noexcept {
+        if (!dev || !ctx) return false;
+        if (m_active_slot >= 0) return false; // guard against unbalanced nested begin()
+        if (!init(dev)) return false;
+
+        // Reap any completed older frames without blocking.
+        poll(ctx);
+
+        Slot& slot = m_slots[m_write_idx];
+        if (slot.pending) {
+            // All 3 slots are still in-flight on the GPU; skip timing this frame rather than stalling.
+            return false;
+        }
+
+        slot.clear_state();
+        ctx->Begin(slot.disjoint);
+        ctx->End(slot.ts_begin);
+        m_active_slot = static_cast<int>(m_write_idx);
+        return true;
+    }
+
+    // Closes the active hardware timestamp zone and non-blockingly polls completed slots.
+    // Returns the most recently completed hardware GPU time in milliseconds (0.0 until first slot resolves).
+    double end(ID3D11DeviceContext* ctx) noexcept {
+        if (ctx && m_active_slot >= 0) {
+            Slot& slot = m_slots[static_cast<uint32_t>(m_active_slot)];
+            ctx->End(slot.ts_end);
+            ctx->End(slot.disjoint);
+            slot.pending  = true;
+            m_write_idx   = (m_write_idx + 1u) % kSlots;
+            m_active_slot = -1;
+        }
+        if (ctx) {
+            poll(ctx);
+        }
+        return m_last_ms;
+    }
+
+    // Non-blocking poll of any finished timestamp slots (D3D11_ASYNC_GETDATA_DONOTFLUSH).
+    double poll(ID3D11DeviceContext* ctx) noexcept {
+        if (!ctx || !m_initialized) return m_last_ms;
+
+        for (uint32_t step = 0; step < kSlots; ++step) {
+            Slot& slot = m_slots[m_read_idx];
+            if (!slot.pending) break;
+
+            if (!slot.disjoint_ready) {
+                const HRESULT hr = ctx->GetData(
+                    slot.disjoint, &slot.dj, sizeof(slot.dj), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                if (hr == S_OK) {
+                    slot.disjoint_ready = true;
+                } else if (hr == S_FALSE) {
+                    break; // oldest slot still running on GPU
+                } else {
+                    // Device lost or invalid query state: retire slot cleanly
+                    slot.clear_state();
+                    m_read_idx = (m_read_idx + 1u) % kSlots;
+                    continue;
+                }
+            }
+
+            if (!slot.begin_ready) {
+                const HRESULT hr = ctx->GetData(
+                    slot.ts_begin, &slot.t0, sizeof(slot.t0), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                if (hr == S_OK) {
+                    slot.begin_ready = true;
+                } else if (hr == S_FALSE) {
+                    break;
+                } else {
+                    slot.clear_state();
+                    m_read_idx = (m_read_idx + 1u) % kSlots;
+                    continue;
+                }
+            }
+
+            if (!slot.end_ready) {
+                const HRESULT hr = ctx->GetData(
+                    slot.ts_end, &slot.t1, sizeof(slot.t1), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                if (hr == S_OK) {
+                    slot.end_ready = true;
+                } else if (hr == S_FALSE) {
+                    break;
+                } else {
+                    slot.clear_state();
+                    m_read_idx = (m_read_idx + 1u) % kSlots;
+                    continue;
+                }
+            }
+
+            if (!slot.dj.Disjoint && slot.dj.Frequency > 0 && slot.t1 >= slot.t0) {
+                const double ms =
+                    static_cast<double>(slot.t1 - slot.t0) * 1000.0 /
+                    static_cast<double>(slot.dj.Frequency);
+                m_last_ms = ms;
+                m_ema_ms  = m_has_sample ? (m_ema_ms * 0.85 + ms * 0.15) : ms;
+                m_has_sample = true;
+            }
+
+            slot.clear_state();
+            m_read_idx = (m_read_idx + 1u) % kSlots;
+        }
+
+        return m_last_ms;
+    }
+
+    double last_ms() const noexcept { return m_last_ms; }
+    double ema_ms() const noexcept { return m_ema_ms; }
+    bool   has_sample() const noexcept { return m_has_sample; }
+    bool   is_active() const noexcept { return m_active_slot >= 0; }
+    bool   is_initialized() const noexcept { return m_initialized; }
+
+private:
+    struct Slot {
+        ID3D11Query* disjoint = nullptr;
+        ID3D11Query* ts_begin = nullptr;
+        ID3D11Query* ts_end   = nullptr;
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+        UINT64 t0             = 0;
+        UINT64 t1             = 0;
+        bool   pending        = false;
+        bool   disjoint_ready = false;
+        bool   begin_ready    = false;
+        bool   end_ready      = false;
+
+        void clear_state() noexcept {
+            dj             = {};
+            t0             = 0;
+            t1             = 0;
+            pending        = false;
+            disjoint_ready = false;
+            begin_ready    = false;
+            end_ready      = false;
+        }
+    };
+
+    void move_from(Aul2GpuTimerRing& other) noexcept {
+        for (uint32_t i = 0; i < kSlots; ++i) {
+            m_slots[i]       = other.m_slots[i];
+            other.m_slots[i] = Slot{};
+        }
+        m_device_tag        = other.m_device_tag;
+        m_initialized       = other.m_initialized;
+        m_write_idx         = other.m_write_idx;
+        m_read_idx          = other.m_read_idx;
+        m_active_slot       = other.m_active_slot;
+        m_last_ms           = other.m_last_ms;
+        m_ema_ms            = other.m_ema_ms;
+        m_has_sample        = other.m_has_sample;
+        other.m_device_tag  = nullptr;
+        other.m_initialized = false;
+        other.m_write_idx   = 0;
+        other.m_read_idx    = 0;
+        other.m_active_slot = -1;
+        other.m_last_ms     = 0.0;
+        other.m_ema_ms      = 0.0;
+        other.m_has_sample  = false;
+    }
+
+    Slot          m_slots[kSlots]{};
+    ID3D11Device* m_device_tag  = nullptr; // non-owning device identity tag
+    bool          m_initialized = false;
+    uint32_t      m_write_idx   = 0;
+    uint32_t      m_read_idx    = 0;
+    int           m_active_slot = -1;
+    double        m_last_ms     = 0.0;
+    double        m_ema_ms      = 0.0;
+    bool          m_has_sample  = false;
+};
+
+// RAII scope helper around Aul2GpuTimerRing (guarantees end() on early return).
+class ScopedGpuTimer {
+public:
+    ScopedGpuTimer(Aul2GpuTimerRing& ring, ID3D11Device* dev, ID3D11DeviceContext* ctx) noexcept
+        : m_ring(&ring), m_ctx(ctx) {
+        m_started = m_ring->begin(dev, ctx);
+    }
+
+    ~ScopedGpuTimer() noexcept {
+        if (m_started && m_ring && m_ctx) {
+            m_ring->end(m_ctx);
+        }
+    }
+
+    ScopedGpuTimer(const ScopedGpuTimer&) = delete;
+    ScopedGpuTimer& operator=(const ScopedGpuTimer&) = delete;
+
+    double last_ms() const noexcept { return m_ring ? m_ring->last_ms() : 0.0; }
+
+private:
+    Aul2GpuTimerRing*    m_ring    = nullptr;
+    ID3D11DeviceContext* m_ctx     = nullptr;
+    bool                 m_started = false;
+};
+
+} // namespace aul2box_bus
+
+using aul2box_bus::Aul2GpuTimerRing;
+using aul2box_bus::ScopedGpuTimer;

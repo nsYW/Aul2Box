@@ -12,6 +12,13 @@ struct BandCompParams {
     double makeup_db  = 0.0;
 };
 
+enum class SidechainMode : int {
+    Off          = 0,
+    SendToBus    = 1,
+    DuckFromBus  = 2,
+    InternalDuck = 3
+};
+
 struct DynamicsParams {
     double xover_low_hz   = 200.0;
     double xover_high_hz  = 2500.0;
@@ -23,6 +30,23 @@ struct DynamicsParams {
     bool   limiter_enable = true;
     double ceiling_db     = -0.3;
     double lookahead_ms   = 3.0;
+
+    // Cross-track & internal RMS sidechain ducking
+    SidechainMode sc_mode       = SidechainMode::Off;
+    int           sc_bus        = 1;     // 1..4
+    double        sc_thresh_db  = -24.0;
+    double        sc_depth_db   = 12.0;
+    double        sc_attack_ms  = 10.0;
+    double        sc_release_ms = 200.0;
+};
+
+struct DynamicsTelemetry {
+    double momentary_lufs    = -70.0;
+    double short_term_lufs   = -70.0;
+    double integrated_lufs   = -70.0;
+    double true_peak_dbtp    = -144.0;
+    double gain_reduction_db = 0.0;
+    double dynamic_range_lu  = 0.0;
 };
 
 // ITU-R BS.1770-4 K-Weighting Filter (2-stage biquad: +4dB head shelf + RLB HPF)
@@ -40,9 +64,22 @@ struct KWeightFilter {
     }
 };
 
+// ITU-R BS.1770-4 Annex 2 48-tap 4-phase Polyphase FIR True-Peak Coefficients (12 taps/phase, DC gain = 1.0)
+struct Bs1770TruePeakTable {
+    float phase1[12];
+    float phase2[12];
+    float phase3[12];
+};
+const Bs1770TruePeakTable& get_bs1770_true_peak_table() noexcept;
+
 // Exact ITU-R BS.1770-4 Gated Integrated Loudness Measurement (mono & stereo)
 double measure_lufs_mono(const float* samples, size_t count, int sample_rate);
 double measure_lufs_stereo(const float* left, const float* right, size_t count, int sample_rate);
+
+// Lock-free cross-track sidechain bus (4 stereo buses)
+void sidechain_bus_publish(int bus_1based, float env_lin) noexcept;
+float sidechain_bus_read(int bus_1based) noexcept;
+void sidechain_bus_reset_all() noexcept;
 
 struct Lr4ThreeBand {
     BiquadD lp_low1, lp_low2;
@@ -62,6 +99,48 @@ struct Lr4ThreeBand {
     }
 };
 
+// Fixed-capacity O(1) amortized Monotonic Deque Sliding-Window Maximum (zero heap allocations)
+template <size_t CapPow2>
+class MonoDequeMax {
+    static_assert((CapPow2 & (CapPow2 - 1)) == 0 && CapPow2 >= 16);
+    static constexpr size_t kMask = CapPow2 - 1;
+public:
+    struct Node {
+        uint64_t seq = 0;
+        float    val = 0.0f;
+    };
+
+    void clear() noexcept {
+        head_ = 0;
+        tail_ = 0;
+    }
+
+    inline float push_and_max(uint64_t seq, float val, uint64_t window_len) noexcept {
+        while (head_ != tail_) {
+            const size_t back = (tail_ - 1) & kMask;
+            if (ring_[back].val <= val) {
+                tail_ = back;
+            } else {
+                break;
+            }
+        }
+        ring_[tail_] = { seq, val };
+        tail_ = (tail_ + 1) & kMask;
+        if (tail_ == head_) {
+            head_ = (head_ + 1) & kMask;
+        }
+        while (head_ != tail_ && ring_[head_].seq + window_len <= seq) {
+            head_ = (head_ + 1) & kMask;
+        }
+        return (head_ != tail_) ? ring_[head_].val : val;
+    }
+
+private:
+    std::array<Node, CapPow2> ring_{};
+    size_t head_ = 0;
+    size_t tail_ = 0;
+};
+
 class DynamicsState {
 public:
     std::mutex mtx;
@@ -74,14 +153,22 @@ public:
     void reset(int sample_rate) noexcept;
     void process_block(float* l, float* r, int n, int sample_rate, const DynamicsParams& p) noexcept;
 
+    double last_momentary_lufs() const noexcept { return momentary_lufs_; }
     double last_short_term_lufs() const noexcept { return short_term_lufs_; }
     double last_integrated_lufs() const noexcept { return integrated_lufs_; }
+    DynamicsTelemetry last_telemetry() const noexcept {
+        return { momentary_lufs_, short_term_lufs_, integrated_lufs_, true_peak_dbtp_, gain_reduction_db_, dynamic_range_lu_ };
+    }
 
 private:
     Lr4ThreeBand xover_[2];
     double band_env_db_[3] = { -120.0, -120.0, -120.0 };
 
-    // Streaming ITU-R BS.1770-4 K-weighting + short-term (3s) & integrated loudness state
+    // Sidechain ducking envelope state
+    double sc_env_lin_  = 0.0;
+    double sc_gain_lin_ = 1.0;
+
+    // Streaming ITU-R BS.1770-4 K-weighting + Momentary (400ms), Short-Term (3s) & Integrated LUFS state
     KWeightFilter kw_[2];
     int    hop_samples_       = 4800;
     int    hop_accum_count_   = 0;
@@ -91,21 +178,29 @@ private:
     int    ring_100ms_filled_ = 0;
     double integ_energy_sum_  = 0.0;
     int    integ_block_count_ = 0;
+    double momentary_lufs_    = -70.0;
     double short_term_lufs_   = -70.0;
     double integrated_lufs_   = -70.0;
+    double true_peak_dbtp_    = -144.0;
+    double gain_reduction_db_ = 0.0;
+    double dynamic_range_lu_  = 0.0;
     double lufs_gain_lin_     = 1.0;
 
+    // O(1) Monotonic Deque Lookahead + 48-tap 4x Polyphase BS.1770-4 True-Peak Limiter
     static constexpr int kMaxLookahead = 512;
     std::array<float, kMaxLookahead> la_l_{};
     std::array<float, kMaxLookahead> la_r_{};
-    std::array<float, kMaxLookahead> la_pk_{};
-    int   la_pos_      = 0;
-    int   la_len_      = 144;
-    float prev_tp_l_[3] = { 0.0f, 0.0f, 0.0f };
-    float prev_tp_r_[3] = { 0.0f, 0.0f, 0.0f };
-    double lim_gain_   = 1.0;
-
-    static float compute_4x_true_peak(float x0, float x1, float x2, float x3) noexcept;
+    MonoDequeMax<1024>               la_max_dq_;
+    uint64_t                         la_seq_ = 0;
+    int                              la_pos_ = 0;
+    int                              la_len_ = 144;
+    std::array<float, 11>            tp_hist_l_{};
+    std::array<float, 11>            tp_hist_r_{};
+    std::vector<float>               tp_pad_l_;
+    std::vector<float>               tp_pad_r_;
+    std::vector<float>               tp_pk_l_;
+    std::vector<float>               tp_pk_r_;
+    double                           lim_gain_ = 1.0;
 };
 
 }

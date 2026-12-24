@@ -496,6 +496,7 @@ end
 @レンズ歪み
 --information:Aul2Box Lens: Brown-Conrady・魚眼・光学補償・極座標・7波長色収差・ビネット v3.0
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --select@ln_mode:種類=0,通常歪=0,魚眼=1,光学補正=2,極座標=3
 --select@sampler:補間=1,双線形=0,CR5=1,Lcz3=2,RGSS=3,EWA=4
@@ -906,6 +907,7 @@ end
 @四点透視
 --information:Aul2Box Lens: DLTホモグラフィ四点透視ピン補正 v3.0
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --select@sampler:補間=1,双線形=0,CR5=1,Lcz3=2,RGSS=3,EWA=4
 --select@edge:端処理=0,透明=0,端延長=1,鏡面=2,ループ=3
@@ -1198,6 +1200,7 @@ obj.pixelshader("dlt_homography", "object", "object", {
 @等角変形
 --information:Aul2Box Lens: 解析SampleGrad メビウス変換・Droste渦巻・ポアンカレ双曲円板 v3.0
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --select@cf_mode:種類=0,メビウス=0,渦巻=1,双曲円板=2
 --track@center_x:中心X,-2000,2000,0,0.5
@@ -1413,6 +1416,7 @@ end
 @タイル配置
 --information:Aul2Box Lens: AEモーションタイル & 4方向シームレスミラー v3.0
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --track@mt_cx:中心X,-2000,2000,0,0.5
 --track@mt_cy:中心Y,-2000,2000,0,0.5
@@ -1566,6 +1570,7 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 @光学波紋
 --information:Aul2Box Lens: 猫目ボケ・慣性揺れ・3方式共有槽UV変位・背景屈折硝子球・ピンチ/ぷよ/波紋/曲面/巻物/迷彩 v3.2
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --select@ow_mode:種類=0,ピンチ=0,ぷよ揺れ=1,波紋495=2,曲面巻=3,巻物=4,光学迷彩=5,硝子球=6,猫目ボケ=7,慣性揺れ=8,UV変位=9
 --group@grp_ow:波紋設定,true
@@ -2252,6 +2257,8 @@ end
 --track@es_right:右辺率,-400,400,100,0.5
 --track@es_bot:下辺率,-400,400,100,0.5
 --track@es_left:左辺率,-400,400,100,0.5
+--group@grp_es_c:辺中心,false
+--hide@grp_es_c:sd_mode~=0
 --track@es_pt:上中心,-100,100,0,0.5
 --track@es_pr:右中心,-100,100,0,0.5
 --track@es_pb:下中心,-100,100,0,0.5
@@ -2288,6 +2295,8 @@ end
 --track@dm_opac:反射濃,0,100,100,0.5
 --track@dm_gap:隙間補正,-50,50,0,0.2
 --check@dm_flip:領域反転,0
+--group@grp_sd_pos:中心設定,false
+--hide@grp_sd_pos:sd_mode==2
 --track@sd_cx:中心X,-2000,2000,0,0.5
 --track@sd_cy:中心Y,-2000,2000,0,0.5
 --trackgroup@sd_cx,sd_cy:基準位置
@@ -2611,6 +2620,8 @@ end
 --track@wd_fix_b:下固定,0,95,0,0.5
 --check@wd_bot_piv:下基準,0
 --track@wd_gust:風揺らぎ,0,100,25,0.5
+--group@grp_wd_rep:反復設定,false
+--hide@grp_wd_rep:wc_mode~=0
 --track@wd_rep:横反復,1,16,1,1
 --track@wd_gap:反復間隔,10,300,100,1
 --track@wd_stagger:反復時差,0,100,30,1
@@ -2630,6 +2641,7 @@ end
 --track@lt_amp:歪み量,0,150,24,0.5
 --track@lt_spd:変化速度,0,20,1.8,0.05
 --track@lt_asp:縦横比,0.25,4,1,0.02
+--group@grp_wc_com:共通設定,false
 --track@wc_seed:乱数種,0,9999,17,1
 --[[pixelshader@ps_lattice_shimmer_hdr:
 Texture2D src : register(t0);
@@ -3338,42 +3350,111 @@ if mode == 0 then
     for i = 1, 16 do cb[#cb + 1] = pb_u[i * 2 - 1] or 0.5; cb[#cb + 1] = pb_u[i * 2] or 0.5 end
     obj.pixelshader("ps_bidir_mls_morph", "object", { "object", tex_b }, cb, "copy", "clamp")
 elseif mode == 1 then
-    -- Arbitrary N-gon multi-center 3D mesh warp
+    -- Arbitrary N-gon multi-center 3D mesh warp (watertight topology + Shepard/MLS inverse-distance blending)
     local zdep = safe_num(pm_zdep, -1000.0, 1000.0, 0.0)
-    local sub = safe_int(pm_sub, 1, 8, 2)
+    local req_sub = safe_int(pm_sub, 1, 8, 2)
+    local n_ctrs = math_max(1, total_pts - n)
+    local sub = (n_ctrs > 1) and math_max(req_sub, 4) or req_sub
     local invW, invH = 1.0 / w, 1.0 / h
 
-    local sx, sy, dx, dy = {}, {}, {}, {}
+    local sx, sy, dx, dy, off_x, off_y, off_z = {}, {}, {}, {}, {}, {}, {}
     for i = 1, total_pts do
         sx[i] = safe_num(src_t[i * 2 - 1], -8192.0, 8192.0, def_src[i * 2 - 1])
         sy[i] = safe_num(src_t[i * 2],     -8192.0, 8192.0, def_src[i * 2])
-        dx[i] = sx[i] + (safe_num(dst_t[i * 2 - 1], -8192.0, 8192.0, def_dst[i * 2 - 1]) - sx[i]) * prog
-        dy[i] = sy[i] + (safe_num(dst_t[i * 2],     -8192.0, 8192.0, def_dst[i * 2])     - sy[i]) * prog
+        local tx = safe_num(dst_t[i * 2 - 1], -8192.0, 8192.0, def_dst[i * 2 - 1])
+        local ty = safe_num(dst_t[i * 2],     -8192.0, 8192.0, def_dst[i * 2])
+        dx[i] = sx[i] + (tx - sx[i]) * prog
+        dy[i] = sy[i] + (ty - sy[i]) * prog
+        off_x[i] = dx[i] - sx[i]
+        off_y[i] = dy[i] - sy[i]
+        off_z[i] = (i > n) and (zdep * prog * (1.0 - 0.15 * (i - n - 1))) or 0.0
+    end
+
+    -- Single watertight hub inside N-gon (average of centers, or exact center when n_ctrs == 1)
+    local hub_sx, hub_sy = 0.0, 0.0
+    for c = n + 1, total_pts do
+        hub_sx = hub_sx + sx[c]
+        hub_sy = hub_sy + sy[c]
+    end
+    hub_sx = hub_sx / n_ctrs
+    hub_sy = hub_sy / n_ctrs
+
+    -- Smooth Shepard inverse-distance warp across all outer vertices & interior centers (zero torn holes!)
+    local eps_idw = math_max(12.0, (w * w + h * h) * 0.00018)
+    local function eval_shepard_warp(px, py)
+        local wsum, wx, wy, wz = 0.0, 0.0, 0.0, 0.0
+        for k = 1, total_pts do
+            local rx, ry = px - sx[k], py - sy[k]
+            local d2 = rx * rx + ry * ry
+            if d2 < 1e-4 then
+                return dx[k], dy[k], off_z[k]
+            end
+            local w_k = 1.0 / (d2 + eps_idw)
+            if k > n then w_k = w_k * 1.65 end
+            wsum = wsum + w_k
+            wx = wx + w_k * off_x[k]
+            wy = wy + w_k * off_y[k]
+            wz = wz + w_k * off_z[k]
+        end
+        local inv_w = (wsum > 1e-12) and (1.0 / wsum) or 0.0
+        return px + wx * inv_w, py + wy * inv_w, wz * inv_w
     end
 
     local verts, vn = {}, 0
-    local function push_sub_tri(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2)
+    local function push_watertight_sector(idx_a, idx_b)
+        local ax_s, ay_s = sx[idx_a], sy[idx_a]
+        local bx_s, by_s = sx[idx_b], sy[idx_b]
+        local ax_d, ay_d = dx[idx_a], dy[idx_a]
+        local bx_d, by_d = dx[idx_b], dy[idx_b]
+        local function eval_bary(wa, wb)
+            local wc = 1.0 - wa - wb
+            local psx = wc * hub_sx + wa * ax_s + wb * bx_s
+            local psy = wc * hub_sy + wa * ay_s + wb * by_s
+            local u = math_max(0.0, math_min(1.0, (psx + hw) * invW))
+            local v = math_max(0.0, math_min(1.0, (psy + hh) * invH))
+            if wc <= 1e-6 then
+                local sum_ab = wa + wb
+                local ta = (sum_ab > 1e-6) and (wa / sum_ab) or 0.5
+                return ta * ax_d + (1.0 - ta) * bx_d, ta * ay_d + (1.0 - ta) * by_d, 0.0, u, v
+            end
+            if n_ctrs == 1 then
+                local c_idx = n + 1
+                return wc * dx[c_idx] + wa * ax_d + wb * bx_d,
+                       wc * dy[c_idx] + wa * ay_d + wb * by_d,
+                       wc * off_z[c_idx], u, v
+            end
+            local sx_w, sy_w, sz_w = eval_shepard_warp(psx, psy)
+            local blend = math_min(1.0, wc * 2.5)
+            blend = blend * blend * (3.0 - 2.0 * blend)
+            local sum_ab = wa + wb
+            local ex, ey
+            if sum_ab > 1e-6 then
+                local ta = wa / sum_ab
+                ex = ta * ax_d + (1.0 - ta) * bx_d
+                ey = ta * ay_d + (1.0 - ta) * by_d
+            else
+                ex, ey = sx_w, sy_w
+            end
+            local lin_x = wc * sx_w + (1.0 - wc) * ex
+            local lin_y = wc * sy_w + (1.0 - wc) * ey
+            local fx = lin_x + (sx_w - lin_x) * blend
+            local fy = lin_y + (sy_w - lin_y) * blend
+            local fz = sz_w * blend
+            return fx, fy, fz, u, v
+        end
+
         for r = 0, sub - 1 do
             local r0, r1 = r / sub, (r + 1) / sub
             local s_max = sub - r
             for s = 0, s_max - 1 do
-                local function bary(a, b)
-                    local c = 1.0 - a - b
-                    return c * x0 + a * x1 + b * x2, c * y0 + a * y1 + b * y2, c * z0 + a * z1 + b * z2,
-                           math_max(0.0, math_min(1.0, c * u0 + a * u1 + b * u2)),
-                           math_max(0.0, math_min(1.0, c * v0 + a * v1 + b * v2))
-                end
-                local a0, b0 = s / sub, r0
-                local a1, b1 = (s + 1) / sub, r0
-                local a2, b2 = s / sub, r1
-                local ax, ay, az, au, av = bary(a0, b0)
-                local bx, by, bz, bu, bv = bary(a1, b1)
-                local cx, cy, cz, cu, cv = bary(a2, b2)
+                local ax, ay, az, au, av = eval_bary(s / sub, r0)
+                local bx, by, bz, bu, bv = eval_bary((s + 1) / sub, r0)
+                local cx, cy, cz, cu, cv = eval_bary(s / sub, r1)
                 vn = vn + 1; verts[vn] = { ax, ay, az, au, av }
                 vn = vn + 1; verts[vn] = { bx, by, bz, bu, bv }
                 vn = vn + 1; verts[vn] = { cx, cy, cz, cu, cv }
                 if s < s_max - 1 then
-                    local dx2, dy2, dz2, du2, dv2 = bary((s + 1) / sub, r1)
+                    local dx2, dy2, dz2, du2, dv2 = eval_bary((s + 1) / sub, r1)
                     vn = vn + 1; verts[vn] = { bx,  by,  bz,  bu,  bv }
                     vn = vn + 1; verts[vn] = { dx2, dy2, dz2, du2, dv2 }
                     vn = vn + 1; verts[vn] = { cx,  cy,  cz,  cu,  cv }
@@ -3384,21 +3465,7 @@ elseif mode == 1 then
 
     for i = 1, n do
         local j = (i < n) and (i + 1) or 1
-        local mx = 0.5 * (sx[i] + sx[j])
-        local my = 0.5 * (sy[i] + sy[j])
-        local best_c = n + 1
-        local best_d2 = 1e20
-        for c = n + 1, total_pts do
-            local ddx, ddy = sx[c] - mx, sy[c] - my
-            local d2 = ddx * ddx + ddy * ddy
-            if d2 < best_d2 then best_d2 = d2; best_c = c end
-        end
-        local cz = zdep * prog * (1.0 - 0.15 * (best_c - n - 1))
-        push_sub_tri(
-            dx[best_c], dy[best_c], cz, (sx[best_c] + hw) * invW, (sy[best_c] + hh) * invH,
-            dx[i],      dy[i],      0.0, (sx[i] + hw) * invW,      (sy[i] + hh) * invH,
-            dx[j],      dy[j],      0.0, (sx[j] + hw) * invW,      (sy[j] + hh) * invH
-        )
+        push_watertight_sector(i, j)
     end
     if not (pm_erase and pm_erase ~= 0) then obj.draw() end
     if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
@@ -3442,6 +3509,7 @@ end
 @輝度伸縮光
 --information:Aul2Box Lens: GPU HLSL 輝度駆動放射伸縮押出 ＋ 体積光の壁投影 (輝度マップ連動) v3.2
 --label:Aul2Box\レンズ変形
+--filter
 --require:2003500
 --select@lb_mode:演出種=0,輝度伸縮=0,光の壁=1,複合演出=2
 --track@lb_slot:輝度槽,0,16,0,1

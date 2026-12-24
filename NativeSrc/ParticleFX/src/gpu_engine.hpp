@@ -2,26 +2,37 @@
 
 #include "common_volfx.hpp"
 #include "command_queue.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+
+namespace aul2box_bus {
+class D3D11StateGuard;
+}
 
 namespace volfx {
 
-class D3D11StateGuard;
+using aul2box_bus::D3D11StateGuard;
 
 // Central Direct3D 11 Zero-Copy HDR GPU Volumetric & 1M-Particle Engine
 // - Exclusively executes D3D11 commands inside proc_video (RenderVideoWorker)
 // - NEVER stores a persistent ID3D11DeviceContext* across calls
 // - NEVER releases D3D11 COM objects in DllMain or static destructors
-// - Deterministic timeline scrubbing via bounded CPU-staged snapshot ring + fixed-dt Philox4x32 stepping
+// - Deterministic timeline scrubbing up to 1M particles via zero-stall GPU compressed FP16 snapshot ring
+// - 4-Pass 4-Bit (16-Bit Key) GPU Histogram Radix Sort
+// - Live input-layer RGB+Alpha GPU active-pixel emission & 3D Depth-Buffer Collision
+// - Dynamic 128^2..256^2 GPU 2D MLS-MPM with live RGB pixel-melting
+// - Half-resolution depth/opacity-aware bilateral-upsampled volumetric clouds
 class VolGpuEngine {
 public:
-    static constexpr uint32_t kShaderCount         = 14u;
+    static constexpr uint32_t kShaderCount         = 22u;
     static constexpr uint32_t kDynamicCbBytes      = 4096u;
     static constexpr size_t   kMaxParticleSims     = 8u;
-    static constexpr uint32_t kGpuParticleBytes    = 48u;
+    static constexpr uint32_t kGpuParticleBytes    = 64u;
+    static constexpr uint32_t kPackedSnapBytes     = 48u;
     static constexpr uint32_t kSortEntryBytes      = 8u;
-    static constexpr uint32_t kMpmParticleBytes    = 64u;
-    static constexpr uint32_t kMpmGridRes          = 128u;
-    static constexpr uint32_t kMpmSplatRes         = 256u;
+    static constexpr uint32_t kEmitSampleBytes     = 16u;
+    static constexpr uint32_t kMaxEmitSamples      = 262144u;
+    static constexpr uint32_t kMpmParticleBytes    = 80u;
+    static constexpr uint32_t kMpmDefaultGridRes   = 256u;
     static constexpr uint32_t kMinMpmParticles     = 512u;
     static constexpr uint32_t kMaxMpmParticles     = 131072u;
 
@@ -35,14 +46,21 @@ public:
 
     void release_sim(int64_t sim_id);
 
-    // Deterministic VRAM pool & particle state clear (arms ClearState()+Flush() on next frame)
+    // Deterministic VRAM pool & particle state clear (arms unbind+Flush on next frame)
     void clear_cache();
+
+    // Cooperative PerfOpt v2 memory pressure eviction callback (returns bytes freed)
+    uint64_t evict_for_pressure(int pressure_level);
+
+    // Bus SDK v2 AOV metadata query
+    bool get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
 
     void shutdown();
 
     uint64_t vram_used_bytes() const;
     int      active_particle_sims() const;
     bool     has_external_depth_provider() const noexcept;
+    double   last_gpu_ms() const noexcept { return m_last_gpu_ms.load(std::memory_order_relaxed); }
 
 private:
     struct PoolTexture {
@@ -89,21 +107,22 @@ private:
         PoolTexture* m_ptr = nullptr;
     };
 
-    struct ParticleCpuSnapshot {
-        int                  frame = -1;
-        uint64_t             bytes = 0;
-        std::vector<uint8_t> pt_blob;
+    struct GpuSnapshotSlot {
+        int      frame = -1;
+        uint64_t bytes = 0;
+        Microsoft::WRL::ComPtr<ID3D11Buffer>              buf;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
     };
 
     struct ParticleSimState {
         static constexpr int      kSnapInterval    = 16;
         static constexpr size_t   kMaxSnapshots    = 4;
-        static constexpr uint32_t kMaxSnapCount    = 262144u;
-        static constexpr uint64_t kMaxSnapBudgetB  = 64ULL * 1024ULL * 1024ULL;
+        static constexpr uint32_t kMaxSnapCount    = kMaxParticles;
+        static constexpr uint64_t kMaxSnapBudgetB  = 144ULL * 1024ULL * 1024ULL;
 
         int64_t  sim_id         = 0;
         uint32_t particle_count = 0;
-        uint32_t pow2_count     = 0;
         uint64_t config_hash    = 0;
         uint64_t vram_bytes     = 0;
         uint64_t last_tick      = 0;
@@ -114,24 +133,34 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  pt_srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> pt_uav;
 
-        Microsoft::WRL::ComPtr<ID3D11Buffer>              sort_buf;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  sort_srv;
-        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> sort_uav;
+        // Ping-pong sort buffers + radix sort histogram/spine buffers
+        Microsoft::WRL::ComPtr<ID3D11Buffer>              sort_buf[2];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  sort_srv[2];
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> sort_uav[2];
 
-        Microsoft::WRL::ComPtr<ID3D11Buffer>              staging_read;
+        Microsoft::WRL::ComPtr<ID3D11Buffer>              radix_hist_buf;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  radix_hist_srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> radix_hist_uav;
 
-        std::vector<ParticleCpuSnapshot> snapshots;
+        Microsoft::WRL::ComPtr<ID3D11Buffer>              radix_blk_buf;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  radix_blk_srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> radix_blk_uav;
+        bool                                              radix_ready = false;
+
+        std::vector<GpuSnapshotSlot> snapshots;
         uint64_t snap_bytes = 0;
     };
 
     struct MpmSimState {
         static constexpr int      kSnapInterval   = 16;
         static constexpr size_t   kMaxSnapshots   = 4;
-        static constexpr uint32_t kMaxSnapCount   = 65536u;
-        static constexpr uint64_t kMaxSnapBudgetB = 32ULL * 1024ULL * 1024ULL;
+        static constexpr uint32_t kMaxSnapCount   = kMaxMpmParticles;
+        static constexpr uint64_t kMaxSnapBudgetB = 48ULL * 1024ULL * 1024ULL;
 
         int64_t  sim_id         = 0;
         uint32_t particle_count = 0;
+        uint32_t grid_res       = kMpmDefaultGridRes;
+        uint32_t splat_res      = kMpmDefaultGridRes * 2u;
         uint64_t config_hash    = 0;
         uint64_t vram_bytes     = 0;
         uint64_t last_tick      = 0;
@@ -151,9 +180,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  splat_srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> splat_uav;
 
-        Microsoft::WRL::ComPtr<ID3D11Buffer>              staging_read;
-
-        std::vector<ParticleCpuSnapshot> snapshots;
+        std::vector<GpuSnapshotSlot> snapshots;
         uint64_t snap_bytes = 0;
     };
 
@@ -161,21 +188,32 @@ private:
     void release_device_resources_locked();
     void clear_vram_pool_locked();
     void evict_vram_to_budget_locked(uint64_t incoming_bytes);
+    bool ensure_emit_collector_locked();
 
     ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
     bool update_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t bytes);
 
-    ParticleSimState* get_or_create_sim_locked(int64_t sim_id, uint32_t count, uint32_t pow2_count);
-    void save_sim_snapshot_locked(ID3D11DeviceContext* ctx, ParticleSimState& sim, int frame);
-    bool restore_nearest_snapshot_locked(ID3D11DeviceContext* ctx, ParticleSimState& sim, int target_frame);
+    ParticleSimState* get_or_create_sim_locked(int64_t sim_id, uint32_t count);
+    bool ensure_radix_buffers_locked(ParticleSimState& sim);
+    void save_sim_snapshot_locked(ID3D11DeviceContext* ctx, D3D11StateGuard& guard, ParticleSimState& sim, int frame, const void* step_cb, size_t step_cb_bytes);
+    bool restore_nearest_snapshot_locked(ID3D11DeviceContext* ctx, D3D11StateGuard& guard, ParticleSimState& sim, int target_frame, const void* step_cb, size_t step_cb_bytes);
 
-    MpmSimState* get_or_create_mpm_sim_locked(int64_t sim_id, uint32_t count);
+    MpmSimState* get_or_create_mpm_sim_locked(int64_t sim_id, uint32_t count, uint32_t grid_res);
     void save_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimState& sim, int frame);
     bool restore_nearest_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimState& sim, int target_frame);
+
+    void collect_layer_pixels_locked(
+        ID3D11DeviceContext* ctx,
+        D3D11StateGuard& guard,
+        ID3D11ShaderResourceView* src_srv,
+        uint32_t src_w, uint32_t src_h,
+        uint32_t& out_gw, uint32_t& out_gh);
 
     struct ExternalDepthRef {
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
         uint32_t source_type = 0u; // 0 = none, 1 = Mesh3D linear meters, 2 = SmartFX normalized (near=1..far=0)
+        float    near_z      = 0.25f;
+        float    far_z       = 16.0f;
     };
 
     ExternalDepthRef discover_external_depth_srv_locked(ID3D11Device* dev) const noexcept;
@@ -188,13 +226,14 @@ private:
         const D3D11_TEXTURE2D_DESC& obj_desc,
         int frame,
         double obj_time,
-        const ParticleParams& p);
+        const ParticleParams& p,
+        int& out_draws);
 
-    bool run_bitonic_sort_locked(
+    bool run_radix_sort_locked(
         ID3D11DeviceContext* ctx,
         D3D11StateGuard& guard,
-        ID3D11UnorderedAccessView* sort_uav,
-        uint32_t pow2_count);
+        ParticleSimState& sim,
+        int& out_draws);
 
     bool run_vol_clouds_locked(
         ID3D11Device* dev,
@@ -206,7 +245,8 @@ private:
         uint32_t h,
         int frame,
         double obj_time,
-        const VolCloudsParams& p);
+        const VolCloudsParams& p,
+        int& out_draws);
 
     bool run_vol_fire_smoke_locked(
         ID3D11Device* dev,
@@ -218,7 +258,8 @@ private:
         uint32_t h,
         int frame,
         double obj_time,
-        const VolFireSmokeParams& p);
+        const VolFireSmokeParams& p,
+        int& out_draws);
 
     bool run_vol_fog_rays_locked(
         ID3D11Device* dev,
@@ -230,7 +271,8 @@ private:
         uint32_t h,
         int frame,
         double obj_time,
-        const VolFogRaysParams& p);
+        const VolFogRaysParams& p,
+        int& out_draws);
 
     bool run_mpm_2d_locked(
         ID3D11Device* dev,
@@ -242,12 +284,18 @@ private:
         uint32_t h,
         int frame,
         double obj_time,
-        const Mpm2DParams& p);
+        const Mpm2DParams& p,
+        int& out_draws);
 
     mutable std::mutex m_gpu_mtx;
     std::atomic<bool>  m_pending_flush{ false };
+    std::atomic<double> m_last_gpu_ms{ 0.0 };
     uint64_t           m_vram_used_bytes = 0;
     uint64_t           m_tick            = 0;
+    Aul2AovMeta        m_last_meta{};
+    bool               m_has_meta        = false;
+
+    aul2box_bus::Aul2GpuTimerRing m_gpu_timer;
 
     Microsoft::WRL::ComPtr<ID3D11Device>              m_device;
     bool                                              m_device_ready = false;
@@ -265,12 +313,28 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture3D>           m_dummy_stbn_tex;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_dummy_stbn_srv;
 
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_emit_samples_buf;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_emit_samples_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_emit_samples_uav;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_emit_counter_buf;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_emit_counter_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_emit_counter_uav;
+    uint64_t                                          m_emit_collector_bytes = 0;
+
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_init;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_layer_collect;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_emit_layer_rgb;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_step;
-    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_sort;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_snap_pack;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_snap_unpack;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_radix_hist;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_radix_scan_blk;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_radix_scan_spn;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_radix_scatter;
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_pt_draw;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_pt_draw;
-    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_vol_clouds;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_vol_clouds_half;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_vol_clouds_up;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_vol_fire_smoke;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_vol_fog_rays;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_mpm_init;

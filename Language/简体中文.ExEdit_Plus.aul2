@@ -1,5 +1,6 @@
 ; Aul2Box AviUtl2 模块化作者包: ExEdit_Plus (简体中文参考版)
 ; UTF-8 without BOM, LF
+
 [Language]
 Information=Aul2Box AviUtl2 [ExEdit_Plus] 脚本简体中文语言包 v1.0
 SubLanguage=English,Default
@@ -113,7 +114,6 @@ SubLanguage=English,Default
 ランダム回転=随机旋转
 ランダム方向=随机方向
 再生速度=播放速度
-サイズ=尺寸
 
 [点滅@ExEdit_Plus]
 点滅@ExEdit_Plus=闪烁@ExEdit_Plus

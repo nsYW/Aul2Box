@@ -3,18 +3,91 @@
 
 namespace saudio {
 
+void SmoothedBiquadD::apply_coeffs(double sr, EqBandType type, double freq_hz, double q, double gain_db) noexcept {
+    const double f = clamp_d(freq_hz, 20.0, std::min(20000.0, sr * 0.48));
+    const double cq = clamp_d(q, 0.1, 18.0);
+    const double cg = clamp_d(gain_db, -24.0, 24.0);
+
+    switch (type) {
+        case EqBandType::Bell:
+            if (std::fabs(cg) < 1.0e-4) { bq.set_bypass(); bypass_ = true; return; }
+            bq.set_peaking(sr, f, cq, cg);
+            bypass_ = false;
+            break;
+        case EqBandType::LowShelf:
+            if (std::fabs(cg) < 1.0e-4) { bq.set_bypass(); bypass_ = true; return; }
+            bq.set_lowshelf(sr, f, cq, cg);
+            bypass_ = false;
+            break;
+        case EqBandType::HighShelf:
+            if (std::fabs(cg) < 1.0e-4) { bq.set_bypass(); bypass_ = true; return; }
+            bq.set_highshelf(sr, f, cq, cg);
+            bypass_ = false;
+            break;
+        case EqBandType::HighPass:
+            if (f <= 20.5) { bq.set_bypass(); bypass_ = true; return; }
+            bq.set_highpass(sr, f, cq);
+            bypass_ = false;
+            break;
+        case EqBandType::LowPass:
+            if (f >= std::min(19950.0, sr * 0.475)) { bq.set_bypass(); bypass_ = true; return; }
+            bq.set_lowpass(sr, f, cq);
+            bypass_ = false;
+            break;
+    }
+}
+
+void SmoothedBiquadD::set_target(double sr, const EqBandParams& bp, bool snap) noexcept {
+    sr_ = sr;
+    const double f   = clamp_d(bp.freq_hz, 20.0, std::min(20000.0, sr * 0.48));
+    const double lf  = std::log(f);
+    const double cq  = clamp_d(bp.q, 0.1, 18.0);
+    const double cg  = clamp_d(bp.gain_db, -24.0, 24.0);
+
+    if (snap || !initialized_ || bp.type != cur_type) {
+        cur_type    = bp.type;
+        tgt_type    = bp.type;
+        cur_logf    = tgt_logf    = lf;
+        cur_q       = tgt_q       = cq;
+        cur_gain_db = tgt_gain_db = cg;
+        step_logf   = step_q = step_gain_db = 0.0;
+        ramp_rem    = 0;
+        sub_ctr     = 0;
+        initialized_ = true;
+        apply_coeffs(sr, cur_type, f, cq, cg);
+        return;
+    }
+
+    const bool changed = (std::fabs(lf - tgt_logf) > 1.0e-5) ||
+                         (std::fabs(cq - tgt_q) > 1.0e-4) ||
+                         (std::fabs(cg - tgt_gain_db) > 1.0e-4);
+    if (!changed) return;
+
+    tgt_type    = bp.type;
+    tgt_logf    = lf;
+    tgt_q       = cq;
+    tgt_gain_db = cg;
+
+    // 6 ms smooth ramp (~288 samples @ 48 kHz) eliminates zipper noise & clicks on automation sweeps
+    const int ramp_n = std::clamp(static_cast<int>(std::lround(sr * 0.006)), 16, 512);
+    const double inv = 1.0 / static_cast<double>(ramp_n);
+    step_logf    = (tgt_logf - cur_logf) * inv;
+    step_q       = (tgt_q - cur_q) * inv;
+    step_gain_db = (tgt_gain_db - cur_gain_db) * inv;
+    ramp_rem     = ramp_n;
+    sub_ctr      = 0;
+    bypass_      = false;
+}
+
 void EqChannelChain::reset() noexcept {
     hpf1.reset();
     hpf2.reset();
     lpf1.reset();
     lpf2.reset();
-    sub_shelf.reset();
-    low_mid_peak.reset();
-    mid_peak.reset();
-    presence_peak.reset();
-    air_shelf.reset();
+    for (auto& b : bands) b.reset();
     tilt_low.reset();
     tilt_high.reset();
+    need_snap = true;
 }
 
 void EqChannelChain::configure(int sample_rate, const ParametricEqParams& p) noexcept {
@@ -41,14 +114,10 @@ void EqChannelChain::configure(int sample_rate, const ParametricEqParams& p) noe
         lpf2.set_bypass();
     }
 
-    const double q_mid  = clamp_d(p.mid_q, 0.3, 10.0);
-    const double q_pres = clamp_d(p.mid_q * 1.2, 0.3, 10.0);
-
-    sub_shelf.set_lowshelf(sr, 80.0, 0.70710678, clamp_d(p.sub_db, -18.0, 18.0));
-    low_mid_peak.set_peaking(sr, 250.0, q_mid, clamp_d(p.low_mid_db, -18.0, 18.0));
-    mid_peak.set_peaking(sr, 1000.0, q_mid, clamp_d(p.mid_db, -18.0, 18.0));
-    presence_peak.set_peaking(sr, 3500.0, q_pres, clamp_d(p.presence_db, -18.0, 18.0));
-    air_shelf.set_highshelf(sr, std::min(10000.0, sr * 0.44), 0.70710678, clamp_d(p.air_db, -18.0, 18.0));
+    for (int i = 0; i < kNumBands; ++i) {
+        bands[static_cast<size_t>(i)].set_target(sr, p.bands[static_cast<size_t>(i)], need_snap);
+    }
+    need_snap = false;
 
     const double tilt = clamp_d(p.tilt_db_oct, -6.0, 6.0);
     if (std::fabs(tilt) > 1.0e-3) {

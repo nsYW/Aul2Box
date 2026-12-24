@@ -148,7 +148,41 @@ struct PathSubContour {
     bool                   closed = false;
 };
 
+enum class MaskMode : uint8_t {
+    None     = 0,
+    Alpha    = 1,
+    InvAlpha = 2,
+    Luma     = 3,
+    InvLuma  = 4
+};
+
+enum class ClipCombineOp : uint8_t {
+    Add       = 0,
+    Subtract  = 1,
+    Intersect = 2
+};
+
+enum class ShapeNodeKind : uint8_t {
+    Path             = 0,
+    MaskedGroupBegin = 1,
+    MaskedGroupMatte = 2,
+    MaskedGroupEnd   = 3
+};
+
+struct ClipContourRef {
+    std::vector<PathSubContour> contours;
+    Mat2D                       transform         = Mat2D::identity();
+    FillRule                    fill_rule         = FillRule::NonZero;
+    ClipCombineOp               op                = ClipCombineOp::Add;
+    bool                        inverted          = false;
+    bool                        object_bbox_units = false;
+};
+
 struct VectorShape {
+    ShapeNodeKind               node_kind = ShapeNodeKind::Path;
+    MaskMode                    mask_mode = MaskMode::None;
+    std::vector<ClipContourRef> clips;
+
     std::vector<PathSubContour> contours;
     Mat2D      transform = Mat2D::identity();
 
@@ -194,12 +228,29 @@ struct VecVertexGPU {
 };
 static_assert(sizeof(VecVertexGPU) == 32);
 
+enum class BatchCmd : uint8_t {
+    Draw               = 0,
+    ClipClear          = 1,
+    ClipWriteAdd       = 2,
+    ClipWriteSub       = 3,
+    ClipWriteIntersect = 4,
+    ClipEnable         = 5,
+    ClipDisable        = 6,
+    MaskBeginContent   = 7,
+    MaskBeginMatte     = 8,
+    MaskComposite      = 9
+};
+
 struct DrawBatchGPU {
-    uint32_t  index_offset = 0;
-    uint32_t  index_count  = 0;
+    BatchCmd  cmd           = BatchCmd::Draw;
+    MaskMode  mask_mode     = MaskMode::None;
+    uint8_t   clip_init_val = 0;
+    uint8_t   clip_ref_val  = 1;
+    uint32_t  index_offset  = 0;
+    uint32_t  index_count   = 0;
     PaintDef  paint{};
-    float     opacity      = 1.0f;
-    float     hdr_boost    = 1.0f;
+    float     opacity       = 1.0f;
+    float     hdr_boost     = 1.0f;
 };
 
 struct TessellatedMesh2D {
@@ -253,6 +304,7 @@ enum class VectorOp : uint8_t {
 
 struct SvgLottieRequest {
     std::wstring file_path;
+    std::string  svg_text;
     int          preset        = 0;
     PathModifierParams mods{};
     float        speed         = 1.0f;
@@ -300,6 +352,21 @@ struct MtsdfTextRequest {
     float        shadow_dx       = 6.0f;
     float        shadow_dy       = 8.0f;
     float        shadow_rgb[3]   = { 0.0f, 0.0f, 0.0f };
+
+    // Vertical CJK (Tategaki) & Word Wrap layout controls
+    bool         vertical        = false;
+    bool         word_wrap       = false;
+    float        box_width       = 0.0f;
+    float        box_height      = 0.0f;
+
+    // Per-character Range-Selector animator offsets
+    float        anim_progress   = 1.0f; // 1.0 = settled/identity, 0.0 = full offset
+    float        anim_stagger    = 0.0f; // 0..1 per-character stagger ramp
+    float        anim_offset_x   = 0.0f;
+    float        anim_offset_y   = 0.0f;
+    float        anim_scale      = 1.0f;
+    float        anim_rotate_deg = 0.0f;
+    float        anim_alpha      = 1.0f;
 };
 
 struct ShapeLayerRequest {

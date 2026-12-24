@@ -1,11 +1,12 @@
 ; GfxCore Flagship Engine — Japanese Default Overlay & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=GfxCore フラッグシップエンジン 日本語ローカライズ＆ツールチップ v1.0 (全10スクリプト + GfxCore.aux2)
+Information=GfxCore フラッグシップエンジン 日本語ローカライズ＆ツールチップ v2.0 (全10スクリプト + GfxCore.aux2)
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore ゼロコピーHDR GPUハブ
-GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore ゼロコピーHDR GPUハブ v1.0.0
+GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore ゼロコピーHDR GPUハブ v2.0.0
 GfxCore HDR Radiance GI=GfxCore HDR ラジアンスカスケードGI
 GfxCore HDR Cinematic Post=GfxCore HDR シネマティックポスト
 
@@ -36,6 +37,16 @@ GfxCore HDR Cinematic Post=GfxCore HDR シネマティックポスト
 Bloom Intensity=ブルーム強度
 Bloom Threshold=ブルームしきい値
 Bloom Radius=ブルーム半径
+Halation Strength=ハレーション
+Halation Threshold=光暈しきい値
+Halation Radius=光暈半径
+Halation Tint=光暈カラー
+Film Stock=フィルム種別
+Off (Digital Clean)=オフ (無加工)
+Kodak 2383 Cinema Print=Kodak 2383
+Fuji 3513 Cinema Print=Fuji 3513
+Classic 35mm Neutral=35mm 標準
+Gate Weave=ゲート揺れ
 Dispersion=コーシー色収差
 Exposure (EV)=露出 (EV)
 Contrast=コントラスト
@@ -46,21 +57,28 @@ Tonemap=トーンマップ
 Linear HDR (Off)=リニアHDR (オフ)
 AgX Default=AgX 標準
 AgX Punchy=AgX パンチィ
+Khronos PBR Neutral=PBR 中立
 LUT Slot=3D LUT スロット
 LUT Strength=LUT 適用強度
 
 [Tips.GfxCore HDR Cinematic Post]
-effect.name=GfxCore.aux2 ネイティブのゼロコピーD3D11シネマティックHDRポストフィルタ。\nデュアルKawaseブルーム、コーシー色収差、AgXトーンマップ、四面体3D LUTを1パイプラインで処理します。
+effect.name=GfxCore.aux2 ネイティブのゼロコピーD3D11シネマティックHDRポストフィルタ。\nデュアルKawaseブルーム、フィルムハレーション、劇場フィルムストック、ゲート揺れ、色収差、AgX/PBRトーンマップ、3D LUTを1パイプラインで処理します。
 Bloom Intensity=HDR Kawaseブルームの発光強度を指定します。
 Bloom Threshold=ブルームを抽出する輝度しきい値です。
 Bloom Radius=ブルームの広がり半径を調整します。
+Halation Strength=フィルム乳剤の裏面反射による赤橙色のハレーション光滲み強度 (0〜2.0) です。
+Halation Threshold=ハレーション光滲みを発生させる高輝度しきい値 (0〜16.0) です。
+Halation Radius=ハレーション光滲みの広がり半径倍率 (0.25〜4.0) を調整します。
+Halation Tint=ハレーション光滲みに乗算する色味ティント (既定は暖赤橙) を指定します。
+Film Stock=35mm劇場プリントのフィルムエミュレーション (Kodak 2383 / Fuji 3513 / 35mm標準) を選択します。
+Gate Weave=映写機フィルムゲートの微細なフレーム揺れ (ゲートウィーブ) の強度 (0〜1.0) です。
 Dispersion=レンズ周辺部のコーシー分光色収差の強さを指定します。
 Exposure (EV)=リニア空間での露出補正量 (EV段) です。
 Contrast=ミドルグレー基準のコントラスト倍率です (1.0で等倍)。
 Saturation=全体の彩度倍率を調整します。
 Vignette=周辺減光 (ビネット) の強さを指定します。
 Film Grain=有機的なフィルムグレイン粒子の強度を指定します。
-Tonemap=HDRトーンマッピング方式 (リニア / AgX標準 / AgXパンチィ) を選択します。
+Tonemap=HDRトーンマッピング方式 (リニア / AgX標準 / AgXパンチィ / PBR中立) を選択します。
 LUT Slot=GPUエンジンにロード済みの3D LUTスロット番号 (0〜15) を指定します。
 LUT Strength=四面体補間3D LUTの適用強度 (0〜1) を指定します。
 
@@ -179,7 +197,7 @@ Light Y=ライトのY座標 (正規化空間) です。
 Light Z=キャンバス平面からのライト高さZです。
 Light Color=メインライトの色を指定します。
 Light Intensity=メインライトの発光強度です。
-Metallic=PBRの金属度 (0=非金属, 1=金属) です。
+Metallic=PBRの金属度 (0で非金属、1で金属) です。
 Roughness=表面の粗さ。小さいほど鏡面的な鋭いハイライトになります。
 Anisotropy=ヘアライン金属などの異方性反射強度 (-0.95〜0.95) です。
 Aniso Angle=異方性反射の接線回転角度です。
@@ -226,7 +244,7 @@ Radial Power=放射べき乗
 Tangential Twist=接線ねじれ
 4. Tonemap & Oklab / Oklch Grade=4. トーンマップ & Oklab/Oklch補正
 Tonemapper=トーンマッパー
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX 標準
 Khronos PBR Neutral=Khronos PBRニュートラル
 ACES Filmic=ACES フィルミック
 Reinhard-Jodie=Reinhard-Jodie
@@ -373,7 +391,7 @@ Field Strength=フィールド強度
 Substeps=サブステップ数
 Seed=シード値
 SDF Layer Collision & RMF Ribbons=SDFレイヤー衝突＆RMFリボン
-Collider Layer (0:Off)=衝突レイヤー (0=オフ)
+Collider Layer (0:Off)=衝突レイヤー (0:オフ)
 SDF Bounce=SDF反発係数
 Bishop RMF 3D Ribbons=Bishop RMF 3Dリボン
 Ribbon Count=リボン本数
@@ -489,7 +507,7 @@ Rim Intensity=リムライト強度
 Rim Color=リムライト色
 PCF Soft Shadows=PCFソフトシャドウ
 Tonemap=トーンマップ
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX 標準
 Khronos PBR Neutral=Khronos PBRニュートラル
 ACES Filmic=ACES フィルミック
 Linear sRGB=リニアsRGB

@@ -3,6 +3,80 @@
 
 namespace saudio {
 
+namespace {
+
+constexpr int kNumSidechainBuses = 4;
+std::array<std::atomic<float>, kNumSidechainBuses> g_sidechain_env{};
+
+// Modified Bessel function of the first kind I0(x) for Kaiser window construction
+double bessel_i0(double x) noexcept {
+    double sum = 1.0;
+    double term = 1.0;
+    const double half_x2 = 0.25 * x * x;
+    for (int k = 1; k <= 24; ++k) {
+        term *= half_x2 / (static_cast<double>(k) * static_cast<double>(k));
+        sum += term;
+        if (term < 1.0e-15 * sum) break;
+    }
+    return sum;
+}
+
+Bs1770TruePeakTable build_bs1770_true_peak_table() noexcept {
+    // 48-tap (12 taps x 4 phases) Kaiser-windowed sinc prototype matching ITU-R BS.1770-4 Annex 2
+    // Cutoff = 0.25 * fs_4x (Nyquist of base rate), beta = 6.2 (>65 dB stopband, <0.01 dB ripple)
+    Bs1770TruePeakTable tbl{};
+    constexpr int    kTaps = 12;
+    constexpr double kBeta = 6.2;
+    const double inv_i0 = 1.0 / bessel_i0(kBeta);
+
+    auto fill_phase = [&](int phase, float out[kTaps]) {
+        const double frac = static_cast<double>(phase) * 0.25; // 0.25, 0.50, 0.75 between s[5] and s[6]
+        double coeffs[kTaps];
+        double sum = 0.0;
+        const double half_span = 6.0;
+        for (int k = 0; k < kTaps; ++k) {
+            const double t = (5.0 + frac) - static_cast<double>(k); // distance from sample k in base-rate samples
+            const double sinc_v = (std::fabs(t) < 1.0e-12) ? 1.0 : (std::sin(kPi * t) / (kPi * t));
+            const double u = t / half_span;
+            const double w = (std::fabs(u) < 1.0) ? (bessel_i0(kBeta * std::sqrt(1.0 - u * u)) * inv_i0) : 0.0;
+            coeffs[k] = sinc_v * w;
+            sum += coeffs[k];
+        }
+        const double inv_sum = (std::fabs(sum) > 1.0e-12) ? (1.0 / sum) : 1.0;
+        for (int k = 0; k < kTaps; ++k) {
+            out[k] = static_cast<float>(coeffs[k] * inv_sum);
+        }
+    };
+
+    fill_phase(1, tbl.phase1);
+    fill_phase(2, tbl.phase2);
+    fill_phase(3, tbl.phase3);
+    return tbl;
+}
+
+} // namespace
+
+const Bs1770TruePeakTable& get_bs1770_true_peak_table() noexcept {
+    static const Bs1770TruePeakTable kTable = build_bs1770_true_peak_table();
+    return kTable;
+}
+
+void sidechain_bus_publish(int bus_1based, float env_lin) noexcept {
+    const int idx = std::clamp(bus_1based - 1, 0, kNumSidechainBuses - 1);
+    g_sidechain_env[static_cast<size_t>(idx)].store(clamp_f(env_lin, 0.0f, 16.0f), std::memory_order_relaxed);
+}
+
+float sidechain_bus_read(int bus_1based) noexcept {
+    const int idx = std::clamp(bus_1based - 1, 0, kNumSidechainBuses - 1);
+    return g_sidechain_env[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
+}
+
+void sidechain_bus_reset_all() noexcept {
+    for (auto& a : g_sidechain_env) {
+        a.store(0.0f, std::memory_order_relaxed);
+    }
+}
+
 void KWeightFilter::configure(int sample_rate) noexcept {
     const int sr = clamp_sr(sample_rate);
     if (sr == 48000) {
@@ -215,6 +289,9 @@ void DynamicsState::reset(int sample_rate) noexcept {
     band_env_db_[1] = -120.0;
     band_env_db_[2] = -120.0;
 
+    sc_env_lin_  = 0.0;
+    sc_gain_lin_ = 1.0;
+
     kw_[0].configure(sr);
     kw_[1].configure(sr);
     kw_[0].reset();
@@ -227,35 +304,23 @@ void DynamicsState::reset(int sample_rate) noexcept {
     ring_100ms_filled_ = 0;
     integ_energy_sum_  = 0.0;
     integ_block_count_ = 0;
+    momentary_lufs_    = -70.0;
     short_term_lufs_   = -70.0;
     integrated_lufs_   = -70.0;
+    true_peak_dbtp_    = -144.0;
+    gain_reduction_db_ = 0.0;
+    dynamic_range_lu_  = 0.0;
     lufs_gain_lin_     = 1.0;
 
     la_l_.fill(0.0f);
     la_r_.fill(0.0f);
-    la_pk_.fill(0.0f);
-    la_pos_      = 0;
-    la_len_      = std::clamp(static_cast<int>(std::lround(0.003 * sr)), 1, kMaxLookahead - 1);
-    prev_tp_l_[0] = prev_tp_l_[1] = prev_tp_l_[2] = 0.0f;
-    prev_tp_r_[0] = prev_tp_r_[1] = prev_tp_r_[2] = 0.0f;
-    lim_gain_     = 1.0;
-}
-
-// 4x Oversampled Catmull-Rom cubic true-peak detector (catches inter-sample peaks up to +3 dB!)
-float DynamicsState::compute_4x_true_peak(float x0, float x1, float x2, float x3) noexcept {
-    float peak = std::max(std::fabs(x1), std::fabs(x2));
-    const float a = -0.5f * x0 + 1.5f * x1 - 1.5f * x2 + 0.5f * x3;
-    const float b =         x0 - 2.5f * x1 + 2.0f * x2 - 0.5f * x3;
-    const float c = -0.5f * x0             + 0.5f * x2;
-    const float d = x1;
-    constexpr float kT[3] = { 0.25f, 0.50f, 0.75f };
-    for (int k = 0; k < 3; ++k) {
-        const float t = kT[k];
-        const float y = ((a * t + b) * t + c) * t + d;
-        const float ay = std::fabs(y);
-        if (ay > peak) peak = ay;
-    }
-    return peak;
+    la_max_dq_.clear();
+    la_seq_ = 0;
+    la_pos_ = 0;
+    la_len_ = std::clamp(static_cast<int>(std::lround(0.003 * sr)), 1, kMaxLookahead - 1);
+    tp_hist_l_.fill(0.0f);
+    tp_hist_r_.fill(0.0f);
+    lim_gain_ = 1.0;
 }
 
 static inline double compute_soft_knee_gain_db(double in_db, double thresh_db, double ratio) noexcept {
@@ -302,20 +367,30 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
         }
     }
 
-    const int desired_la = std::clamp(static_cast<int>(std::lround(clamp_d(p.lookahead_ms, 0.0, 10.0) * 0.001 * fs)), 0, kMaxLookahead - 1);
-    if (desired_la != la_len_) {
-        la_len_ = desired_la;
-        la_l_.fill(0.0f);
-        la_r_.fill(0.0f);
-        la_pk_.fill(0.0f);
-        la_pos_ = 0;
+    // Sidechain ducking parameters
+    const double sc_atk_c     = std::exp(-1.0 / (clamp_d(p.sc_attack_ms, 1.0, 200.0) * 0.001 * fs));
+    const double sc_rel_c     = std::exp(-1.0 / (clamp_d(p.sc_release_ms, 20.0, 1500.0) * 0.001 * fs));
+    const double sc_thresh_db = clamp_d(p.sc_thresh_db, -48.0, 0.0);
+    const double sc_depth_db  = clamp_d(p.sc_depth_db, 0.0, 36.0);
+    const double sc_bus_key   = (p.sc_mode == SidechainMode::DuckFromBus)
+                                    ? static_cast<double>(sidechain_bus_read(p.sc_bus))
+                                    : 0.0;
+
+    // Publish sidechain RMS key if configured as SendToBus
+    if (p.sc_mode == SidechainMode::SendToBus) {
+        double sq = simd_sum_squares(l, n);
+        if (stereo) sq = 0.5 * (sq + simd_sum_squares(r, n));
+        const double blk_rms = std::sqrt(sq / static_cast<double>(n));
+        sc_env_lin_ = (blk_rms > sc_env_lin_) ? (0.35 * sc_env_lin_ + 0.65 * blk_rms)
+                                              : (0.85 * sc_env_lin_ + 0.15 * blk_rms);
+        sidechain_bus_publish(p.sc_bus, static_cast<float>(sc_env_lin_));
     }
-    const double ceiling_lin = db_to_lin(clamp_d(p.ceiling_db, -6.0, 0.0));
-    const double lim_rel_c   = std::exp(-1.0 / (0.060 * fs));
-    const double lim_atk_c   = (la_len_ > 1) ? std::exp(-3.0 / static_cast<double>(la_len_)) : 0.0;
+
     const double lufs_slew_c = std::exp(-1.0 / (0.400 * fs));
     const double lufs_target = clamp_d(p.lufs_target, -30.0, -6.0);
+    double max_gr_db = 0.0;
 
+    // Stage 1: Multiband Compression + Sidechain Ducking + Streaming BS.1770-4 K-Weighting LUFS
     for (int i = 0; i < n; ++i) {
         double xl = static_cast<double>(l[i]);
         double xr = stereo ? static_cast<double>(r[i]) : xl;
@@ -334,13 +409,11 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
                 double det = std::max(std::fabs(bl[b]), std::fabs(br[b]));
                 double det_db = lin_to_db(det);
                 double env = band_env_db_[b];
-                if (det_db > env) {
-                    env = atk_c[b] * env + (1.0 - atk_c[b]) * det_db;
-                } else {
-                    env = rel_c[b] * env + (1.0 - rel_c[b]) * det_db;
-                }
+                env = (det_db > env) ? (atk_c[b] * env + (1.0 - atk_c[b]) * det_db)
+                                     : (rel_c[b] * env + (1.0 - rel_c[b]) * det_db);
                 band_env_db_[b] = std::max(env, -144.0);
                 double gr_db = compute_soft_knee_gain_db(band_env_db_[b], thresh[b], ratio[b]);
+                if (-gr_db > max_gr_db) max_gr_db = -gr_db;
                 double g = db_to_lin(gr_db) * makeup_lin[b];
                 sum_l += bl[b] * g;
                 sum_r += br[b] * g;
@@ -349,14 +422,39 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
             xr = sum_r;
         }
 
-        // 2. ITU-R BS.1770-4 K-Weighting Metering & Real-Time LUFS Normalization
+        // Sidechain Ducking (Cross-Track Bus or Internal RMS)
+        if (p.sc_mode == SidechainMode::DuckFromBus || p.sc_mode == SidechainMode::InternalDuck) {
+            const double key_in = (p.sc_mode == SidechainMode::DuckFromBus)
+                                      ? sc_bus_key
+                                      : std::sqrt(0.5 * (xl * xl + xr * xr));
+            sc_env_lin_ = (key_in > sc_env_lin_)
+                              ? (sc_atk_c * sc_env_lin_ + (1.0 - sc_atk_c) * key_in)
+                              : (sc_rel_c * sc_env_lin_ + (1.0 - sc_rel_c) * key_in);
+            const double key_db = lin_to_db(sc_env_lin_);
+            double duck_db = 0.0;
+            if (key_db > sc_thresh_db && sc_depth_db > 1.0e-3) {
+                // Smooth proportional ramp reaching full -sc_depth_db over 12 dB above threshold
+                const double over = clamp_d((key_db - sc_thresh_db) / 12.0, 0.0, 1.0);
+                duck_db = -sc_depth_db * over;
+            }
+            const double tgt_g = db_to_lin(duck_db);
+            sc_gain_lin_ = (tgt_g < sc_gain_lin_)
+                               ? (sc_atk_c * sc_gain_lin_ + (1.0 - sc_atk_c) * tgt_g)
+                               : (sc_rel_c * sc_gain_lin_ + (1.0 - sc_rel_c) * tgt_g);
+            const double cur_sc_gr = -lin_to_db(sc_gain_lin_);
+            if (cur_sc_gr > max_gr_db) max_gr_db = cur_sc_gr;
+            xl *= sc_gain_lin_;
+            xr *= sc_gain_lin_;
+        }
+
+        // ITU-R BS.1770-4 K-Weighting Metering & Real-Time LUFS Normalization
         {
-            double kl = kw_[0].process(xl);
-            double kr = stereo ? kw_[1].process(xr) : 0.0;
+            const double kl = kw_[0].process(xl);
+            const double kr = stereo ? kw_[1].process(xr) : 0.0;
             hop_energy_sum_ += stereo ? (kl * kl + kr * kr) : (kl * kl);
             ++hop_accum_count_;
             if (hop_accum_count_ >= hop_samples_) {
-                double z = hop_energy_sum_ / static_cast<double>(hop_accum_count_);
+                const double z = hop_energy_sum_ / static_cast<double>(hop_accum_count_);
                 hop_energy_sum_  = 0.0;
                 hop_accum_count_ = 0;
 
@@ -364,25 +462,48 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
                 ring_100ms_pos_ = (ring_100ms_pos_ + 1) % 30;
                 if (ring_100ms_filled_ < 30) ++ring_100ms_filled_;
 
+                // Momentary LUFS (last 400ms = 4 hops)
+                const int m_cnt = std::min(4, ring_100ms_filled_);
+                double m_sum = 0.0;
+                for (int k = 0; k < m_cnt; ++k) {
+                    const int idx = (ring_100ms_pos_ - 1 - k + 30) % 30;
+                    m_sum += ring_100ms_[static_cast<size_t>(idx)];
+                }
+                const double m_z = m_sum / static_cast<double>(std::max(1, m_cnt));
+                momentary_lufs_ = (m_z > 1.0e-12) ? (-0.691 + 10.0 * std::log10(m_z)) : -70.0;
+
+                // Short-Term LUFS (3.0s = 30 hops) + Dynamic Range (LRA spread)
                 double st_sum = 0.0;
-                for (int k = 0; k < ring_100ms_filled_; ++k) st_sum += ring_100ms_[static_cast<size_t>(k)];
-                double st_z = st_sum / static_cast<double>(ring_100ms_filled_);
+                double lo_lufs = 0.0, hi_lufs = -70.0;
+                int active_hops = 0;
+                for (int k = 0; k < ring_100ms_filled_; ++k) {
+                    const double hz = ring_100ms_[static_cast<size_t>(k)];
+                    st_sum += hz;
+                    if (hz > 1.0e-7) {
+                        const double lu = -0.691 + 10.0 * std::log10(hz);
+                        if (active_hops == 0) { lo_lufs = hi_lufs = lu; }
+                        else { lo_lufs = std::min(lo_lufs, lu); hi_lufs = std::max(hi_lufs, lu); }
+                        ++active_hops;
+                    }
+                }
+                const double st_z = st_sum / static_cast<double>(ring_100ms_filled_);
                 short_term_lufs_ = (st_z > 1.0e-12) ? (-0.691 + 10.0 * std::log10(st_z)) : -70.0;
+                dynamic_range_lu_ = (active_hops >= 2) ? clamp_d(hi_lufs - lo_lufs, 0.0, 40.0) : 0.0;
 
                 const double abs_gate = std::pow(10.0, (-70.0 + 0.691) / 10.0);
                 if (z > abs_gate) {
                     integ_energy_sum_ += z;
                     ++integ_block_count_;
-                    double iz = integ_energy_sum_ / static_cast<double>(integ_block_count_);
+                    const double iz = integ_energy_sum_ / static_cast<double>(integ_block_count_);
                     integrated_lufs_ = -0.691 + 10.0 * std::log10(std::max(iz, 1.0e-12));
                 }
             }
 
             if (p.lufs_enable) {
-                double ref_lufs = (ring_100ms_filled_ >= 4) ? short_term_lufs_ : integrated_lufs_;
+                const double ref_lufs = (ring_100ms_filled_ >= 4) ? short_term_lufs_ : integrated_lufs_;
                 double desired_gain = 1.0;
                 if (ref_lufs > -60.0) {
-                    double delta_db = clamp_d(lufs_target - ref_lufs, -18.0, 18.0);
+                    const double delta_db = clamp_d(lufs_target - ref_lufs, -18.0, 18.0);
                     desired_gain = db_to_lin(delta_db);
                 }
                 lufs_gain_lin_ = lufs_slew_c * lufs_gain_lin_ + (1.0 - lufs_slew_c) * desired_gain;
@@ -393,18 +514,55 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
             }
         }
 
-        float out_l = static_cast<float>(xl);
-        float out_r = static_cast<float>(xr);
+        l[i] = static_cast<float>(xl);
+        if (stereo) r[i] = static_cast<float>(xr);
+    }
+
+    // Stage 2: AVX2 48-Tap 4x Oversampled ITU-R BS.1770-4 True-Peak Detection + O(1) Monotonic Deque Limiter
+    const size_t pad_sz = static_cast<size_t>(n) + 11u;
+    if (tp_pad_l_.size() < pad_sz) tp_pad_l_.resize(pad_sz);
+    if (tp_pk_l_.size()  < static_cast<size_t>(n)) tp_pk_l_.resize(static_cast<size_t>(n));
+    std::memcpy(tp_pad_l_.data(), tp_hist_l_.data(), 11u * sizeof(float));
+    std::memcpy(tp_pad_l_.data() + 11u, l, static_cast<size_t>(n) * sizeof(float));
+    std::memcpy(tp_hist_l_.data(), tp_pad_l_.data() + n, 11u * sizeof(float));
+
+    const auto& tbl = get_bs1770_true_peak_table();
+    simd_true_peak_4x_fir12_block(tp_pad_l_.data(), n, tbl.phase1, tbl.phase2, tbl.phase3, tp_pk_l_.data());
+
+    if (stereo) {
+        if (tp_pad_r_.size() < pad_sz) tp_pad_r_.resize(pad_sz);
+        if (tp_pk_r_.size()  < static_cast<size_t>(n)) tp_pk_r_.resize(static_cast<size_t>(n));
+        std::memcpy(tp_pad_r_.data(), tp_hist_r_.data(), 11u * sizeof(float));
+        std::memcpy(tp_pad_r_.data() + 11u, r, static_cast<size_t>(n) * sizeof(float));
+        std::memcpy(tp_hist_r_.data(), tp_pad_r_.data() + n, 11u * sizeof(float));
+        simd_true_peak_4x_fir12_block(tp_pad_r_.data(), n, tbl.phase1, tbl.phase2, tbl.phase3, tp_pk_r_.data());
+    }
+
+    const int desired_la = std::clamp(
+        static_cast<int>(std::lround(clamp_d(p.lookahead_ms, 0.0, 10.0) * 0.001 * fs)),
+        0, kMaxLookahead - 1);
+    if (desired_la != la_len_) {
+        la_len_ = desired_la;
+        la_l_.fill(0.0f);
+        la_r_.fill(0.0f);
+        la_max_dq_.clear();
+        la_seq_ = 0;
+        la_pos_ = 0;
+    }
+
+    const double ceiling_lin = db_to_lin(clamp_d(p.ceiling_db, -6.0, 0.0));
+    const double lim_rel_c   = std::exp(-1.0 / (0.060 * fs));
+    const double lim_atk_c   = (la_len_ > 1) ? std::exp(-3.0 / static_cast<double>(la_len_)) : 0.0;
+    const float  c_f         = static_cast<float>(ceiling_lin);
+
+    float block_max_tp = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        float out_l = l[i];
+        float out_r = stereo ? r[i] : out_l;
+        const float cur_tp = stereo ? std::max(tp_pk_l_[static_cast<size_t>(i)], tp_pk_r_[static_cast<size_t>(i)])
+                                    : tp_pk_l_[static_cast<size_t>(i)];
 
         if (p.limiter_enable) {
-            float tp_l = compute_4x_true_peak(prev_tp_l_[0], prev_tp_l_[1], prev_tp_l_[2], out_l);
-            prev_tp_l_[0] = prev_tp_l_[1]; prev_tp_l_[1] = prev_tp_l_[2]; prev_tp_l_[2] = out_l;
-            float tp_r = stereo ? compute_4x_true_peak(prev_tp_r_[0], prev_tp_r_[1], prev_tp_r_[2], out_r) : tp_l;
-            if (stereo) {
-                prev_tp_r_[0] = prev_tp_r_[1]; prev_tp_r_[1] = prev_tp_r_[2]; prev_tp_r_[2] = out_r;
-            }
-            float cur_tp = std::max(tp_l, tp_r);
-
             float delayed_l = out_l;
             float delayed_r = out_r;
             float window_pk = cur_tp;
@@ -412,48 +570,47 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
             if (la_len_ > 0) {
                 delayed_l = la_l_[static_cast<size_t>(la_pos_)];
                 delayed_r = la_r_[static_cast<size_t>(la_pos_)];
-                la_l_[static_cast<size_t>(la_pos_)]  = out_l;
-                la_r_[static_cast<size_t>(la_pos_)]  = out_r;
-                la_pk_[static_cast<size_t>(la_pos_)] = cur_tp;
+                la_l_[static_cast<size_t>(la_pos_)] = out_l;
+                la_r_[static_cast<size_t>(la_pos_)] = out_r;
                 la_pos_ = (la_pos_ + 1) % la_len_;
 
-                for (int k = 0; k < la_len_; ++k) {
-                    if (la_pk_[static_cast<size_t>(k)] > window_pk) {
-                        window_pk = la_pk_[static_cast<size_t>(k)];
-                    }
-                }
+                // O(1) amortized monotonic deque sliding-window maximum!
+                window_pk = la_max_dq_.push_and_max(++la_seq_, cur_tp, static_cast<uint64_t>(la_len_));
             }
 
-            float inst_pk = std::max(std::fabs(delayed_l), std::fabs(delayed_r));
-            float eff_pk  = std::max(window_pk, inst_pk);
+            const float inst_pk = std::max(std::fabs(delayed_l), std::fabs(delayed_r));
+            const float eff_pk  = std::max(window_pk, inst_pk);
 
-            double target_gain = (eff_pk > static_cast<float>(ceiling_lin) && eff_pk > 1.0e-12f)
-                                     ? (ceiling_lin / static_cast<double>(eff_pk))
-                                     : 1.0;
+            const double target_gain = (eff_pk > c_f && eff_pk > 1.0e-12f)
+                                           ? (ceiling_lin / static_cast<double>(eff_pk))
+                                           : 1.0;
 
-            if (target_gain < lim_gain_) {
-                lim_gain_ = lim_atk_c * lim_gain_ + (1.0 - lim_atk_c) * target_gain;
-            } else {
-                lim_gain_ = lim_rel_c * lim_gain_ + (1.0 - lim_rel_c) * target_gain;
-            }
+            lim_gain_ = (target_gain < lim_gain_)
+                            ? (lim_atk_c * lim_gain_ + (1.0 - lim_atk_c) * target_gain)
+                            : (lim_rel_c * lim_gain_ + (1.0 - lim_rel_c) * target_gain);
 
-            // Strict ceiling guarantee: never allow delayed sample * lim_gain_ to exceed ceiling_lin
-            double max_safe_gain = (inst_pk > static_cast<float>(ceiling_lin) && inst_pk > 1.0e-12f)
-                                       ? (ceiling_lin / static_cast<double>(inst_pk))
-                                       : 1.0;
-            double final_g = std::min(lim_gain_, max_safe_gain);
+            const double max_safe_gain = (inst_pk > c_f && inst_pk > 1.0e-12f)
+                                             ? (ceiling_lin / static_cast<double>(inst_pk))
+                                             : 1.0;
+            const double final_g = std::min(lim_gain_, max_safe_gain);
+            const double cur_gr  = -lin_to_db(final_g);
+            if (cur_gr > max_gr_db) max_gr_db = cur_gr;
 
-            out_l = static_cast<float>(static_cast<double>(delayed_l) * final_g);
-            out_r = static_cast<float>(static_cast<double>(delayed_r) * final_g);
+            out_l = std::clamp(static_cast<float>(static_cast<double>(delayed_l) * final_g), -c_f, c_f);
+            out_r = std::clamp(static_cast<float>(static_cast<double>(delayed_r) * final_g), -c_f, c_f);
 
-            const float c_f = static_cast<float>(ceiling_lin);
-            out_l = std::clamp(out_l, -c_f, c_f);
-            out_r = std::clamp(out_r, -c_f, c_f);
+            const float post_tp = std::min(c_f, static_cast<float>(static_cast<double>(cur_tp) * final_g));
+            if (post_tp > block_max_tp) block_max_tp = post_tp;
+        } else {
+            if (cur_tp > block_max_tp) block_max_tp = cur_tp;
         }
 
         l[i] = sanitize_output_sample(out_l);
         if (stereo) r[i] = sanitize_output_sample(out_r);
     }
+
+    true_peak_dbtp_    = lin_to_db(static_cast<double>(block_max_tp));
+    gain_reduction_db_ = clamp_d(max_gr_db, 0.0, 48.0);
 }
 
 }

@@ -172,16 +172,21 @@ void mod_prepare_ibk_key(SCRIPT_MODULE_PARAM* p) {
         }
         cmd.ibk.screen_balance = tbl_f_pos(p, "screen_balance", 0.50f);
         cmd.ibk.screen_gain    = tbl_f_pos(p, "screen_gain", 1.25f);
+        cmd.ibk.clean_plate    = tbl_f_pos(p, "clean_plate", 0.85f);
         cmd.ibk.clip_black     = tbl_f_any(p, "clip_black", 0.10f);
         cmd.ibk.clip_white     = tbl_f_pos(p, "clip_white", 0.88f);
         cmd.ibk.edge_softness  = tbl_f_any(p, "edge_softness", 1.0f);
         cmd.ibk.despill        = tbl_f_pos(p, "despill", 0.90f);
+        cmd.ibk.edge_extend    = tbl_f_any(p, "edge_extend", 0.55f);
         cmd.ibk.choke          = tbl_f_any(p, "choke", 0.0f);
         cmd.ibk.light_wrap     = tbl_f_any(p, "light_wrap", 0.25f);
         cmd.ibk.wrap_radius    = tbl_f_pos(p, "wrap_radius", 6.0f);
         int whex = tbl_i_any(p, "wrap_hex", 0);
         if (whex > 0) unpack_hex(whex, cmd.ibk.wrap_r, cmd.ibk.wrap_g, cmd.ibk.wrap_b);
+        cmd.ibk.capture_bg     = tbl_b_any(p, "capture_bg", false);
         cmd.ibk.view_mode      = tbl_i_any(p, "view_mode", 0);
+        int inst = tbl_i_any(p, "instance_id", 0);
+        if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     } else {
         cmd.ibk.screen_type   = arg_i(p, 0, 0);
         cmd.ibk.clip_black    = arg_f(p, 1, 0.10f);
@@ -191,6 +196,89 @@ void mod_prepare_ibk_key(SCRIPT_MODULE_PARAM* p) {
         cmd.ibk.choke         = arg_f(p, 5, 0.0f);
         cmd.ibk.light_wrap    = arg_f(p, 6, 0.25f);
         cmd.ibk.view_mode     = arg_i(p, 7, 0);
+        cmd.ibk.clean_plate   = arg_f(p, 8, 0.85f);
+        cmd.ibk.edge_extend   = arg_f(p, 9, 0.55f);
+    }
+    push_token(p, cmd);
+    SCOMP_MOD_CATCH(p)
+}
+
+void mod_prepare_bezier_roto(SCRIPT_MODULE_PARAM* p) {
+    SCOMP_MOD_TRY
+    CompGpuCommand cmd{};
+    cmd.op = CompOp::BezierRoto;
+    BezierRotoData& rd = cmd.roto.shape;
+    init_default_bezier_polygon(rd, 4);
+
+    if (is_arg0_table(p)) {
+        cmd.roto.feather_inner     = tbl_f_any(p, "feather_inner", 4.0f);
+        cmd.roto.feather_outer     = tbl_f_any(p, "feather_outer", 6.0f);
+        cmd.roto.expansion         = tbl_f_any(p, "expansion", 0.0f);
+        cmd.roto.invert            = tbl_b_any(p, "invert", false);
+        cmd.roto.view_mode         = tbl_i_any(p, "view_mode", 0);
+        cmd.roto.link_planar_track = tbl_b_any(p, "link_planar_track", false);
+
+        int sc = clamp_i(tbl_i_any(p, "shape_count", 1), 1, BezierRotoData::kMaxShapes);
+        rd.shape_count = sc;
+        cmd.roto.use_per_shape_fe = true;
+
+        for (int s = 0; s < sc; ++s) {
+            char key[48] = {};
+            std::snprintf(key, sizeof(key), "s%d_rad", s);
+            float rad = tbl_f_pos(p, key, (s == 0) ? 0.30f : 0.14f);
+            std::snprintf(key, sizeof(key), "s%d_cx", s);
+            float cx = tbl_f_any(p, key, 0.0f);
+            std::snprintf(key, sizeof(key), "s%d_cy", s);
+            float cy = tbl_f_any(p, key, 0.0f);
+            std::snprintf(key, sizeof(key), "s%d_op", s);
+            int op = clamp_i(tbl_i_any(p, key, 0), 0, 2);
+            std::snprintf(key, sizeof(key), "s%d_nodes", s);
+            int nc = tbl_i_any(p, key, 4);
+            if (nc < 4) nc = 4;
+
+            init_default_roto_shape(rd.shapes[s], nc, cx, cy, rad, op);
+
+            std::snprintf(key, sizeof(key), "s%d_fi", s);
+            float fi = tbl_f_any(p, key, cmd.roto.feather_inner);
+            std::snprintf(key, sizeof(key), "s%d_fo", s);
+            float fo = tbl_f_any(p, key, cmd.roto.feather_outer);
+            rd.shapes[s].feather_inner = (fi >= 0.0f) ? fi : cmd.roto.feather_inner;
+            rd.shapes[s].feather_outer = (fo >= 0.0f) ? fo : cmd.roto.feather_outer;
+
+            std::snprintf(key, sizeof(key), "s%d_ef0", s);
+            float ef0 = tbl_f_pos(p, key, 1.0f);
+            std::snprintf(key, sizeof(key), "s%d_ef2", s);
+            float ef2 = tbl_f_pos(p, key, 1.0f);
+            rd.shapes[s].nodes[0].edge_feather = ef0;
+            if (nc > 2) rd.shapes[s].nodes[2].edge_feather = ef2;
+        }
+    }
+    push_token(p, cmd);
+    SCOMP_MOD_CATCH(p)
+}
+
+void mod_prepare_planar_track(SCRIPT_MODULE_PARAM* p) {
+    SCOMP_MOD_TRY
+    CompGpuCommand cmd{};
+    cmd.op = CompOp::PlanarTrack;
+    init_default_planar_quad(cmd.planar.quad);
+    if (is_arg0_table(p)) {
+        cmd.planar.output_mode = clamp_i(tbl_i_any(p, "output_mode", 2), 0, 2);
+        cmd.planar.border_mode = clamp_i(tbl_i_any(p, "border_mode", 0), 0, 2);
+        cmd.planar.reset_track = tbl_b_any(p, "reset_track", false);
+        float qrad = tbl_f_pos(p, "quad_radius", 0.25f);
+        cmd.planar.quad.corners[0][0] = -qrad; cmd.planar.quad.corners[0][1] = -qrad;
+        cmd.planar.quad.corners[1][0] =  qrad; cmd.planar.quad.corners[1][1] = -qrad;
+        cmd.planar.quad.corners[2][0] =  qrad; cmd.planar.quad.corners[2][1] =  qrad;
+        cmd.planar.quad.corners[3][0] = -qrad; cmd.planar.quad.corners[3][1] =  qrad;
+        int inst = tbl_i_any(p, "instance_id", 0);
+        if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
+    } else {
+        cmd.planar.output_mode = clamp_i(arg_i(p, 0, 2), 0, 2);
+        cmd.planar.border_mode = clamp_i(arg_i(p, 1, 0), 0, 2);
+        cmd.planar.reset_track = (arg_i(p, 2, 0) != 0);
+        int inst = arg_i(p, 3, 0);
+        if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     }
     push_token(p, cmd);
     SCOMP_MOD_CATCH(p)
@@ -240,14 +328,14 @@ void mod_prepare_z_defocus(SCRIPT_MODULE_PARAM* p) {
     CompGpuCommand cmd{};
     cmd.op = CompOp::ZDefocus;
     if (is_arg0_table(p)) {
-        cmd.zdefocus.depth_source    = tbl_i_any(p, "depth_source", 0);
-        cmd.zdefocus.focal_depth     = tbl_f_any(p, "focal_depth", 0.25f);
-        cmd.zdefocus.aperture        = tbl_f_pos(p, "aperture", 2.0f);
-        cmd.zdefocus.max_coc         = tbl_f_pos(p, "max_coc", 18.0f);
-        cmd.zdefocus.blades          = tbl_i_any(p, "blades", 6);
-        cmd.zdefocus.blade_rot       = tbl_f_any(p, "blade_rot", 0.0f);
-        cmd.zdefocus.highlight_boost = tbl_f_any(p, "highlight_boost", 0.85f);
-        cmd.zdefocus.depth_scale     = tbl_f_pos(p, "depth_scale", 5.0f);
+        cmd.zdefocus.depth_source     = tbl_i_any(p, "depth_source", 0);
+        cmd.zdefocus.focal_depth      = tbl_f_any(p, "focal_depth", 0.25f);
+        cmd.zdefocus.aperture         = tbl_f_pos(p, "aperture", 2.0f);
+        cmd.zdefocus.max_coc          = tbl_f_pos(p, "max_coc", 18.0f);
+        cmd.zdefocus.blades           = tbl_i_any(p, "blades", 6);
+        cmd.zdefocus.blade_rot        = tbl_f_any(p, "blade_rot", 0.0f);
+        cmd.zdefocus.highlight_boost  = tbl_f_any(p, "highlight_boost", 0.85f);
+        cmd.zdefocus.depth_scale      = tbl_f_pos(p, "depth_scale", 5.0f);
         cmd.zdefocus.invert_depth     = tbl_b_any(p, "invert_depth", false);
         cmd.zdefocus.viz_mode         = tbl_i_any(p, "viz_mode", 0);
         cmd.zdefocus.catseye_strength = tbl_f_any(p, "catseye", 0.0f);
@@ -278,6 +366,7 @@ void mod_prepare_stabilizer(SCRIPT_MODULE_PARAM* p) {
         cmd.stab.beta          = tbl_f_any(p, "beta", 0.05f);
         cmd.stab.stab_rotation = tbl_b_any(p, "stab_rotation", true);
         cmd.stab.stab_scale    = tbl_b_any(p, "stab_scale", false);
+        cmd.stab.stab_shear    = tbl_b_any(p, "stab_shear", true);
         cmd.stab.auto_zoom     = tbl_b_any(p, "auto_zoom", true);
         cmd.stab.max_zoom      = tbl_f_pos(p, "max_zoom", 1.25f);
         cmd.stab.border_mode   = tbl_i_any(p, "border_mode", 0);
@@ -288,6 +377,7 @@ void mod_prepare_stabilizer(SCRIPT_MODULE_PARAM* p) {
         cmd.stab.strength   = arg_f(p, 0, 0.85f);
         cmd.stab.min_cutoff = arg_f(p, 1, 0.45f);
         cmd.stab.beta       = arg_f(p, 2, 0.05f);
+        cmd.stab.stab_shear = (arg_i(p, 3, 1) != 0);
     }
     push_token(p, cmd);
     SCOMP_MOD_CATCH(p)
@@ -379,7 +469,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     const bool has_sai = (GetModuleHandleW(L"SmartFX.aux2") != nullptr);
     const uint64_t used_kb = g_gpu_engine ? (g_gpu_engine->vram_used_bytes() / 1024ULL) : 0ULL;
 
-    LPCSTR keys[13] = {
+    LPCSTR keys[20] = {
         "api_version",
         "shader_count",
         "vram_budget_mb",
@@ -392,9 +482,16 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "host_version",
         "has_catseye_bokeh",
         "has_smartvector",
-        "has_laplacian_blend"
+        "has_laplacian_blend",
+        "has_tilemax_rsmb",
+        "has_bidir_retime",
+        "has_ibk_cleanplate",
+        "has_multispline_roto",
+        "has_planar_tracker",
+        "has_depth_peel_bokeh",
+        "has_async_6dof_stab"
     };
-    int vals[13] = {
+    int vals[20] = {
         static_cast<int>(kApiVersion),
         static_cast<int>(kShaderCount),
         static_cast<int>(kVramBudgetBytes / (1024ULL * 1024ULL)),
@@ -407,10 +504,17 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         static_cast<int>(ver),
         1,
         1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
         1
     };
     if (p && p->push_result_table_int) {
-        p->push_result_table_int(keys, vals, 13);
+        p->push_result_table_int(keys, vals, 20);
     }
     SCOMP_MOD_CATCH(p)
 }
@@ -420,6 +524,8 @@ SCRIPT_MODULE_FUNCTION g_scomp_functions[] = {
     { L"prepare_retime_mosh",     &mod_prepare_retime_mosh     },
     { L"prepare_svgf",            &mod_prepare_svgf            },
     { L"prepare_ibk_key",         &mod_prepare_ibk_key         },
+    { L"prepare_bezier_roto",     &mod_prepare_bezier_roto     },
+    { L"prepare_planar_track",    &mod_prepare_planar_track    },
     { L"prepare_optical_flares",  &mod_prepare_optical_flares  },
     { L"prepare_z_defocus",       &mod_prepare_z_defocus       },
     { L"prepare_stabilizer",      &mod_prepare_stabilizer      },
@@ -430,11 +536,11 @@ SCRIPT_MODULE_FUNCTION g_scomp_functions[] = {
     { nullptr,                    nullptr                      }
 };
 
-}
+} // namespace
 
 SCRIPT_MODULE_TABLE g_scomp_mod_table = {
-    L"CompKit GPU Optical Flow & Pro Compositing Script Module v1.0.0",
+    L"CompKit GPU Optical Flow & Pro Compositing Script Module v2.0.0",
     g_scomp_functions
 };
 
-}
+} // namespace scomp

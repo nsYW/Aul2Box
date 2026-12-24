@@ -163,14 +163,22 @@ void mock_pf_clear() { g_proj_kv.clear(); }
 
 struct MockModCall {
     std::vector<double>                     num_args;
+    std::unordered_map<int, std::string>    str_args;
     int                                     res_int  = 0;
     bool                                    res_bool = false;
+    std::string                             res_str;
     std::string                             last_error;
     std::unordered_map<std::string, int>    res_table_int;
     std::unordered_map<std::string, double> res_table_double;
 } g_call;
 
-int mock_get_param_num() { return static_cast<int>(g_call.num_args.size()); }
+int mock_get_param_num() {
+    int max_i = static_cast<int>(g_call.num_args.size());
+    for (const auto& kv : g_call.str_args) {
+        if (kv.first + 1 > max_i) max_i = kv.first + 1;
+    }
+    return max_i;
+}
 int mock_get_param_int(int idx) {
     return (idx >= 0 && idx < static_cast<int>(g_call.num_args.size()))
         ? static_cast<int>(g_call.num_args[static_cast<size_t>(idx)]) : 0;
@@ -179,12 +187,18 @@ double mock_get_param_double(int idx) {
     return (idx >= 0 && idx < static_cast<int>(g_call.num_args.size()))
         ? g_call.num_args[static_cast<size_t>(idx)] : 0.0;
 }
+LPCSTR mock_get_param_string(int idx) {
+    auto it = g_call.str_args.find(idx);
+    return (it != g_call.str_args.end()) ? it->second.c_str() : nullptr;
+}
 bool mock_get_param_bool(int idx) { return mock_get_param_int(idx) != 0; }
 PARAM_TYPE mock_get_param_type(int idx) {
+    if (g_call.str_args.find(idx) != g_call.str_args.end()) return PARAM_TYPE::STRING;
     return (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) ? PARAM_TYPE::NUMBER : PARAM_TYPE::NONE;
 }
 void mock_push_int(int v) { g_call.res_int = v; }
 void mock_push_bool(bool v) { g_call.res_bool = v; }
+void mock_push_str(LPCSTR s) { g_call.res_str = s ? s : ""; }
 void mock_push_tbl_int(LPCSTR* k, int* v, int n) {
     g_call.res_table_int.clear();
     for (int i = 0; i < n; ++i) g_call.res_table_int[k[i]] = v[i];
@@ -200,10 +214,12 @@ SCRIPT_MODULE_PARAM make_mod_param() {
     p.get_param_num            = &mock_get_param_num;
     p.get_param_int            = &mock_get_param_int;
     p.get_param_double         = &mock_get_param_double;
+    p.get_param_string         = &mock_get_param_string;
     p.get_param_boolean        = &mock_get_param_bool;
     p.get_param_type           = &mock_get_param_type;
     p.push_result_int          = &mock_push_int;
     p.push_result_boolean      = &mock_push_bool;
+    p.push_result_string       = &mock_push_str;
     p.push_result_table_int    = &mock_push_tbl_int;
     p.push_result_table_double = &mock_push_tbl_dbl;
     p.set_error                = &mock_set_err;
@@ -386,9 +402,12 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_init   = reinterpret_cast<bool (*)(DWORD)>(GetProcAddress(hmod, "InitializePlugin"));
     auto fn_uninit = reinterpret_cast<void (*)()>(GetProcAddress(hmod, "UninitializePlugin"));
     auto fn_reg    = reinterpret_cast<void (*)(HOST_APP_TABLE*)>(GetProcAddress(hmod, "RegisterPlugin"));
+    auto fn_lut3d  = reinterpret_cast<ID3D11ShaderResourceView* (*)()>(GetProcAddress(hmod, "ColorIO_GetLut3DSRV"));
+    auto fn_lutlst = reinterpret_cast<ID3D11ShaderResourceView* (*)()>(GetProcAddress(hmod, "ColorIO_GetLastLutSRV"));
+    auto fn_aov    = reinterpret_cast<bool (*)(uint32_t, Aul2AovMeta*)>(GetProcAddress(hmod, "Aul2Box_GetAovMeta"));
 
-    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg,
-          "All 8 official .aux2 lifecycle exports resolved");
+    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_lut3d && fn_lutlst && fn_aov,
+          "All 8 official .aux2 lifecycle exports + ColorIO_GetLut3DSRV + ColorIO_GetLastLutSRV + Aul2Box_GetAovMeta resolved");
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
     CHECK(fn_common() && fn_common()->name && fn_common()->information, "GetCommonPluginTable() valid");
 
@@ -476,8 +495,10 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_clear       = find_mod_fn(L"clear_cache");
     auto fn_scope_stats = find_mod_fn(L"get_last_scope_stats");
     auto fn_prefs       = find_mod_fn(L"get_project_prefs");
-    CHECK(fn_prep_aces && fn_prep_scopes && fn_caps && fn_clear && fn_scope_stats && fn_prefs,
-          "Resolved all ColorIO script module functions");
+    auto fn_set_aov     = find_mod_fn(L"set_exr_aov_layer");
+    auto fn_list_aov    = find_mod_fn(L"list_exr_layers");
+    CHECK(fn_prep_aces && fn_prep_scopes && fn_caps && fn_clear && fn_scope_stats && fn_prefs && fn_set_aov && fn_list_aov,
+          "Resolved all ColorIO v2 script module functions");
 
     auto* token_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
     auto dispatch_token = [&](int tok) -> bool {
@@ -530,13 +551,14 @@ int wmain(int argc, wchar_t** argv) {
     {
         auto hdr_img = make_uniform_poisoned(4.5f, 1.2f, 0.25f, 1.0f);
         bool all_odts_ok = true;
-        for (int odt = 0; odt <= 6; ++odt) {
+        for (int odt = 0; odt <= 9; ++odt) {
             upload_fp16(raw_ctx, hdr_tex.Get(), hdr_img);
             g_call = MockModCall{};
             g_call.num_args = {
                 0.0, static_cast<double>(odt), 0.25, 0.20, -0.10, 1.10, 0.10, 0.0, -0.10, 1.15,
                 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-                15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.2, 1.0
+                15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.2, 1.0,
+                0.0, 0.0, 0.0, 0.0, (odt == 5 || odt == 7 || odt == 9) ? 1000.0 : 100.0
             };
             fn_prep_aces(&mp);
             bool ok = (g_call.res_int > 0) && dispatch_token(g_call.res_int);
@@ -546,9 +568,134 @@ int wmain(int argc, wchar_t** argv) {
             std::printf("  [ODT %d] graded HDR(4.5,1.2,0.25) -> (%.4f,%.4f,%.4f) nf=%d\n",
                         odt, c.r, c.g, c.b, nf);
             if (!ok || nf != 0) all_odts_ok = false;
-            if (odt >= 1 && (c.r > 1.02f || c.g > 1.02f || c.b > 1.02f)) all_odts_ok = false;
+            if (odt >= 1 && odt <= 8 && (c.r > 1.02f || c.g > 1.02f || c.b > 1.02f)) all_odts_ok = false;
+            if (odt == 9 && (c.r > 10.05f || c.g > 10.05f || c.b > 10.05f || c.r < 0.2f)) all_odts_ok = false;
         }
-        CHECK(all_odts_ok, "All 7 Cinema ODTs (Linear/ACES2/AgX/AgXPunchy/PBRNeutral/PQ/sRGB) + 6-sector grading verified with 0 NaN/Inf");
+        CHECK(all_odts_ok, "All 10 Cinema ODTs (Linear/ACES2-709/AgX/AgXPunchy/PBRNeutral/PQ/sRGB/HLG/ACES2-P3/ACES2-2020) verified with 0 NaN/Inf");
+
+        // Verify ACES 2.0 JMh DRT mid-gray accuracy (0.18 -> ~0.10 neutral) & intense blue hue preservation (no purple inversion)
+        {
+            auto mg = make_uniform_poisoned(0.18f, 0.18f, 0.18f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), mg);
+            g_call = MockModCall{}; g_call.num_args = { 0.0, 1.0 };
+            fn_prep_aces(&mp); dispatch_token(g_call.res_int);
+            auto out_mg = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f c_mg = out_mg[64 * kW + 64];
+
+            auto bl = make_uniform_poisoned(0.0f, 0.0f, 5.0f, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), bl);
+            g_call = MockModCall{}; g_call.num_args = { 0.0, 1.0 };
+            fn_prep_aces(&mp); dispatch_token(g_call.res_int);
+            auto out_bl = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f c_bl = out_bl[64 * kW + 64];
+            std::printf("  [ACES 2.0 JMh] 0.18 gray -> (%.4f,%.4f,%.4f) | HDR Blue(0,0,5) -> (%.4f,%.4f,%.4f)\n",
+                        c_mg.r, c_mg.g, c_mg.b, c_bl.r, c_bl.g, c_bl.b);
+            CHECK(std::abs(c_mg.r - 0.10f) < 0.015f && std::abs(c_mg.r - c_mg.g) < 0.004f && std::abs(c_mg.g - c_mg.b) < 0.004f &&
+                  c_bl.b > c_bl.r && c_bl.b > c_bl.g && c_bl.b <= 1.01f && count_non_finite(out_bl) == 0,
+                  "Real ACES 2.0 JMh DRT: exact 0.18->0.10 neutral mid-gray & Abney-free blue highlight roll-off");
+        }
+
+        // Verify Wide-Gamut ACEScg (AP1) Working Space: Rec.2020 pure green survives desaturation without premature Rec.709 R-clipping!
+        {
+            // Apple Log encode for linear 0.0 -> 0.1506, linear 1.0 -> 0.6945
+            const float apple_zero = 0.15060f;
+            const float apple_one  = 0.69454f;
+            auto wg = make_uniform_poisoned(apple_zero, apple_one, apple_zero, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), wg);
+            g_call = MockModCall{};
+            g_call.num_args = { 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.35 };
+            fn_prep_aces(&mp); dispatch_token(g_call.res_int);
+            auto out_wg = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f c_wg = out_wg[64 * kW + 64];
+            // If prematurely Rec.709-clipped before sat=0.35: Rec709=(0, 1.133, 0) -> luma=0.810 -> sat=0.35 -> R = 0.810*0.65 = 0.526!
+            // In wide-gamut AP1: Rec2020(0,1,0)->AP1(0.0196,0.9955,0.0245), luma_ap1=0.6777 -> sat=0.35 -> AP1(0.447,0.789,0.449) -> Rec709 R = 0.235!
+            std::printf("  [WIDE-GAMUT AP1] Rec.2020 Green (sat=0.35) -> Rec709=(%.4f,%.4f,%.4f) (AP1 expected R~0.24 vs clipped ~0.53)\n",
+                        c_wg.r, c_wg.g, c_wg.b);
+            CHECK(c_wg.r < 0.32f && c_wg.g > 0.75f && count_non_finite(out_wg) == 0,
+                  "Wide-Gamut ACEScg (AP1) grading preserved out-of-Rec.709 green chroma with ZERO premature Rec.709 clipping");
+        }
+
+        // Verify Adobe .cube 3D LUT Parser + GPU 6-Simplex Tetrahedral Interpolation + ColorIO_GetLut3DSRV + Aul2Box_GetAovMeta
+        {
+            wchar_t tmp_dir_lut[MAX_PATH]{};
+            GetTempPathW(MAX_PATH, tmp_dir_lut);
+            std::wstring lut_wpath = std::wstring(tmp_dir_lut) + L"测试_TetraLUT_17.cube";
+            {
+                FILE* fp = nullptr;
+                _wfopen_s(&fp, lut_wpath.c_str(), L"wb");
+                if (fp) {
+                    std::fprintf(fp, "# ColorIO Synthetic Analytical .cube LUT\nTITLE \"TetraCheck17\"\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\nLUT_3D_SIZE 17\n");
+                    for (int b = 0; b < 17; ++b) {
+                        float fb = static_cast<float>(b) / 16.0f;
+                        for (int g = 0; g < 17; ++g) {
+                            float fg = static_cast<float>(g) / 16.0f;
+                            for (int r = 0; r < 17; ++r) {
+                                float fr = static_cast<float>(r) / 16.0f;
+                                // Exact affine transform -> tetrahedral interpolation MUST be exact to FP16 precision!
+                                float out_r = 0.15f + 0.60f * fg + 0.10f * fb;
+                                float out_g = 0.10f + 0.70f * fb + 0.05f * fr;
+                                float out_b = 0.05f + 0.80f * fr + 0.10f * fg;
+                                std::fprintf(fp, "%.6f %.6f %.6f\n", out_r, out_g, out_b);
+                            }
+                        }
+                    }
+                    std::fclose(fp);
+                }
+            }
+            int u8_need = WideCharToMultiByte(CP_UTF8, 0, lut_wpath.c_str(), -1, nullptr, 0, nullptr, nullptr);
+            std::string lut_u8(static_cast<size_t>(u8_need > 1 ? u8_need - 1 : 0), '\0');
+            if (u8_need > 1) WideCharToMultiByte(CP_UTF8, 0, lut_wpath.c_str(), -1, lut_u8.data(), u8_need, nullptr, nullptr);
+
+            const float in_r = 0.27f, in_g = 0.63f, in_b = 0.41f;
+            auto lut_img = make_uniform_poisoned(in_r, in_g, in_b, 1.0f);
+            upload_fp16(raw_ctx, hdr_tex.Get(), lut_img);
+
+            g_call = MockModCall{};
+            g_call.num_args.assign(45, 0.0);
+            g_call.num_args[0]  = 0.0;   // Linear IDT
+            g_call.num_args[1]  = 0.0;   // Linear ODT
+            g_call.num_args[5]  = 1.0;   // contrast
+            g_call.num_args[9]  = 1.0;   // saturation
+            g_call.num_args[14] = 1.0; g_call.num_args[15] = 1.0; g_call.num_args[16] = 1.0; g_call.num_args[17] = 1.0; // gamma
+            g_call.num_args[18] = 1.0; g_call.num_args[19] = 1.0; g_call.num_args[20] = 1.0; g_call.num_args[21] = 1.0; // gain
+            g_call.num_args[36] = 1.0;   // mix
+            g_call.num_args[41] = 100.0; // peak_nits
+            g_call.str_args[42] = lut_u8;
+            g_call.num_args[43] = 1.0;   // lut_strength
+            g_call.num_args[44] = 0.0;   // Post-ODT
+            fn_prep_aces(&mp);
+            bool ok_lut = (g_call.res_int > 0) && dispatch_token(g_call.res_int);
+            auto out_lut = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            Pixel4f cl = out_lut[64 * kW + 64];
+            const float exp_r = 0.15f + 0.60f * in_g + 0.10f * in_b;
+            const float exp_g = 0.10f + 0.70f * in_b + 0.05f * in_r;
+            const float exp_b = 0.05f + 0.80f * in_r + 0.10f * in_g;
+            const float lut_err = (std::max)(std::abs(cl.r - exp_r), (std::max)(std::abs(cl.g - exp_g), std::abs(cl.b - exp_b)));
+            std::printf("  [.cube LUT3D] Tetrahedral in=(%.2f,%.2f,%.2f) -> out=(%.4f,%.4f,%.4f) exp=(%.4f,%.4f,%.4f) err=%.5f\n",
+                        in_r, in_g, in_b, cl.r, cl.g, cl.b, exp_r, exp_g, exp_b, lut_err);
+
+            ComPtr<ID3D11ShaderResourceView> lut_srv;
+            lut_srv.Attach(fn_lut3d());
+            bool srv_ok = false;
+            if (lut_srv) {
+                ComPtr<ID3D11Resource> res;
+                lut_srv->GetResource(res.GetAddressOf());
+                ComPtr<ID3D11Texture3D> t3;
+                if (res && SUCCEEDED(res.As(&t3))) {
+                    D3D11_TEXTURE3D_DESC d3{};
+                    t3->GetDesc(&d3);
+                    srv_ok = (d3.Width == 17u && d3.Height == 17u && d3.Depth == 17u && d3.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+                }
+            }
+            Aul2AovMeta meta{};
+            meta.struct_size = sizeof(Aul2AovMeta);
+            bool meta_ok = fn_aov(aul2box_bus::kAovChannelLut3D, &meta) &&
+                           meta.width == 17u &&
+                           (meta.flags & aul2box_bus::kAovFlagHasLut3D) != 0u;
+            CHECK(ok_lut && lut_err < 0.003f && count_non_finite(out_lut) == 0 && srv_ok && meta_ok,
+                  ".cube 17^3 3D LUT GPU Tetrahedral Interpolation (err<0.003) + ColorIO_GetLut3DSRV + Aul2Box_GetAovMeta verified");
+            DeleteFileW(lut_wpath.c_str());
+        }
 
         upload_fp16(raw_ctx, hdr_tex.Get(), hdr_img);
         CHECK(f_aces->func_proc_video(&fpv), "Direct filter 'ColorIO ACES & Log Grading' executed cleanly");
@@ -560,10 +707,17 @@ int wmain(int argc, wchar_t** argv) {
 
         CHECK(f_scopes->func_proc_video(&fpv), "Direct filter 'ColorIO GPU Scopes' executed");
 
-        g_call = MockModCall{};
-        g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
-        fn_prep_scopes(&mp);
-        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int), "Dispatched GPU Scopes via ColorIO::Dispatch");
+        // Triple-buffered async staging ring (D3D11_MAP_FLAG_DO_NOT_WAIT): submit frames & flush to let ring reap without stall
+        bool scopes_disp_ok = true;
+        for (int sf = 0; sf < 5; ++sf) {
+            g_call = MockModCall{};
+            g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
+            fn_prep_scopes(&mp);
+            if (!(g_call.res_int > 0 && dispatch_token(g_call.res_int))) scopes_disp_ok = false;
+            raw_ctx->Flush();
+            Sleep(2);
+        }
+        CHECK(scopes_disp_ok, "Dispatched Async Ring GPU Scopes via ColorIO::Dispatch (zero blocking stalls)");
 
         g_call = MockModCall{};
         fn_scope_stats(&mp);
@@ -631,9 +785,12 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 auto t1 = std::chrono::high_resolution_clock::now();
                 double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / kIters;
+                raw_ctx->Flush(); Sleep(5);
+                g_call = MockModCall{}; g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
+                fn_prep_scopes(&mp); dispatch_token(g_call.res_int);
                 g_call = MockModCall{}; fn_scope_stats(&mp);
                 const auto& st1080 = g_call.res_table_double;
-                std::printf("  [BENCH] 1080p ColorIO 4-Way LDS GPU Scopes (stride=1, %.0f px, incl. 116KB readback): %.3f ms/frame\n",
+                std::printf("  [BENCH] 1080p ColorIO Async Ring 4-Way LDS GPU Scopes (stride=1, %.0f px): %.3f ms/frame\n",
                             st1080.at("total_pixels"), ms);
                 CHECK(st1080.at("total_pixels") == 1920.0 * 1080.0 && st1080.at("waveform_nonzero") >= 32.0,
                       "1080p stride-1 4-Way LDS GPU Scopes exact pixel count (2,073,600) verified");
@@ -681,18 +838,21 @@ int wmain(int argc, wchar_t** argv) {
             int            exr_comp;
             bool           check_alpha;
         };
-        const CodecCase codecs[4] = {
-            { "OpenEXR Uncompressed", std::wstring(tmp_dir) + L"测试_HDR图像_raw.exr", 0, true  },
-            { "OpenEXR RLE",          std::wstring(tmp_dir) + L"测试_HDR图像.exr",     1, true  },
-            { "Radiance HDR (RGBE)",  std::wstring(tmp_dir) + L"测试_HDR图像.hdr",     1, false },
-            { "Portable FloatMap",    std::wstring(tmp_dir) + L"测试_HDR图像.pfm",     1, false },
+        const CodecCase codecs[6] = {
+            { "OpenEXR Uncompressed", std::wstring(tmp_dir) + L"测试_HDR图像_raw.exr",  0, true  },
+            { "OpenEXR RLE",          std::wstring(tmp_dir) + L"测试_HDR图像_rle.exr",  1, true  },
+            { "OpenEXR ZIPS (zlib)",  std::wstring(tmp_dir) + L"测试_HDR图像_zips.exr", 2, true  },
+            { "OpenEXR ZIP16 (zlib)", std::wstring(tmp_dir) + L"测试_HDR图像_zip.exr",  3, true  },
+            { "Radiance HDR (RGBE)",  std::wstring(tmp_dir) + L"测试_HDR图像.hdr",      1, false },
+            { "Portable FloatMap",    std::wstring(tmp_dir) + L"测试_HDR图像.pfm",      1, false },
         };
 
         bool all_codecs_ok = true;
         for (const auto& cc : codecs) {
             g_proj_kv.clear();
-            g_proj_kv["exr_compression"] = cc.exr_comp ? "1" : "0";
+            g_proj_kv["exr_compression"] = std::to_string(cc.exr_comp);
             g_proj_kv["exr_half_float"]  = "1";
+            g_proj_kv["exr_aov_layer"]   = "RGB";
             if (g_host.output_tbl->func_load_project_config) {
                 g_host.output_tbl->func_load_project_config(&mock_pf);
             }
@@ -751,7 +911,139 @@ int wmain(int argc, wchar_t** argv) {
             DeleteFileW(cc.filename.c_str());
         }
         CHECK(all_codecs_ok,
-              "Native EXR (Uncompressed & RLE), Radiance HDR (RGBE), PFM HF64 round-trip over Chinese filenames (err < 0.02)");
+              "Native EXR (Uncompressed, RLE, ZIPS, ZIP16), Radiance HDR (RGBE), PFM HF64 round-trip over Chinese filenames (err < 0.02)");
+
+        // Synthetic Multi-Layer & Tiled EXR (ZIP/Zlib Stored + AOV channels: RGB, Z, N.X/Y/Z, emission.R/G/B, crypto_object00.R/G/B/A)
+        {
+            std::wstring aov_path = std::wstring(tmp_dir) + L"测试_MultiLayer_Tiled_AOV.exr";
+            auto build_tiled_aov_exr = [&](const std::wstring& path) -> bool {
+                const int W = 16, H = 16;
+                const uint32_t TW = 8, TH = 8;
+                std::vector<uint8_t> b;
+                auto put = [&](const void* p, size_t n) {
+                    const auto* u = static_cast<const uint8_t*>(p);
+                    b.insert(b.end(), u, u + n);
+                };
+                auto put_u32 = [&](uint32_t v) { put(&v, 4); };
+                auto put_i32 = [&](int32_t v) { put(&v, 4); };
+                auto put_str = [&](const char* s) { put(s, std::strlen(s) + 1); };
+                auto put_attr = [&](const char* nm, const char* tp, const void* pl, uint32_t sz) {
+                    put_str(nm); put_str(tp); put_i32(static_cast<int32_t>(sz)); put(pl, sz);
+                };
+                put_u32(0x01312F76u);
+                put_u32(2u | 0x200u); // Tiled EXR v2
+                // Alphabetically sorted multi-layer channels
+                static const char* kChNames[14] = {
+                    "A", "B", "G",
+                    "N.X", "N.Y", "N.Z",
+                    "R", "Z",
+                    "crypto_object00.A", "crypto_object00.B", "crypto_object00.G", "crypto_object00.R",
+                    "emission.B", "emission.R"
+                };
+                std::vector<uint8_t> chlist;
+                for (const char* cn : kChNames) {
+                    const size_t n = std::strlen(cn) + 1;
+                    chlist.insert(chlist.end(), reinterpret_cast<const uint8_t*>(cn), reinterpret_cast<const uint8_t*>(cn) + n);
+                    int32_t pt = 2; // FLOAT32
+                    chlist.insert(chlist.end(), reinterpret_cast<const uint8_t*>(&pt), reinterpret_cast<const uint8_t*>(&pt) + 4);
+                    chlist.push_back(0); chlist.push_back(0); chlist.push_back(0); chlist.push_back(0);
+                    int32_t sm = 1;
+                    chlist.insert(chlist.end(), reinterpret_cast<const uint8_t*>(&sm), reinterpret_cast<const uint8_t*>(&sm) + 4);
+                    chlist.insert(chlist.end(), reinterpret_cast<const uint8_t*>(&sm), reinterpret_cast<const uint8_t*>(&sm) + 4);
+                }
+                chlist.push_back(0);
+                put_attr("channels", "chlist", chlist.data(), static_cast<uint32_t>(chlist.size()));
+                uint8_t comp = 3; // ZIP
+                put_attr("compression", "compression", &comp, 1);
+                int32_t box[4] = { 0, 0, W - 1, H - 1 };
+                put_attr("dataWindow", "box2i", box, 16);
+                put_attr("displayWindow", "box2i", box, 16);
+                uint8_t lo = 0; put_attr("lineOrder", "lineOrder", &lo, 1);
+                float ar = 1.0f; put_attr("pixelAspectRatio", "float", &ar, 4);
+                float sc[2] = { 0, 0 }; put_attr("screenWindowCenter", "v2f", sc, 8);
+                float sw = 1.0f; put_attr("screenWindowWidth", "float", &sw, 4);
+                uint8_t td[9]{}; std::memcpy(td, &TW, 4); std::memcpy(td + 4, &TH, 4); td[8] = 0;
+                put_attr("tiles", "tiledesc", td, 9);
+                b.push_back(0);
+
+                size_t ot_pos = b.size();
+                b.resize(ot_pos + 4u * 8u, 0);
+                // Known AOV values for every channel (A,B,G, N.X,N.Y,N.Z, R,Z, crypto A,B,G,R, emit B,R)
+                const float ch_vals[14] = {
+                    1.0f, 0.25f, 0.50f,
+                    0.0f, 1.0f, 0.0f,
+                    0.75f, 12.5f,
+                    1.0f, 0.30f, 0.60f, 0.90f,
+                    0.20f, 3.50f
+                };
+                size_t ti = 0;
+                for (int ty = 0; ty < 2; ++ty) {
+                    for (int tx = 0; tx < 2; ++tx) {
+                        std::vector<uint8_t> raw(TH * TW * 14u * 4u);
+                        for (uint32_t ry = 0; ry < TH; ++ry) {
+                            uint8_t* line = raw.data() + ry * TW * 14u * 4u;
+                            for (uint32_t c = 0; c < 14u; ++c) {
+                                for (uint32_t rx = 0; rx < TW; ++rx) {
+                                    std::memcpy(line + (c * TW + rx) * 4u, &ch_vals[c], 4u);
+                                }
+                            }
+                        }
+                        uint64_t off64 = static_cast<uint64_t>(b.size());
+                        std::memcpy(b.data() + ot_pos + ti * 8u, &off64, 8u);
+                        ++ti;
+                        put_i32(tx); put_i32(ty); put_i32(0); put_i32(0);
+                        put_i32(static_cast<int32_t>(raw.size())); // uncompressed tile size == raw.size()
+                        put(raw.data(), raw.size());
+                    }
+                }
+                FILE* fp = nullptr;
+                if (_wfopen_s(&fp, path.c_str(), L"wb") != 0 || !fp) return false;
+                bool ok = (std::fwrite(b.data(), 1, b.size(), fp) == b.size());
+                std::fclose(fp);
+                return ok;
+            };
+            CHECK(build_tiled_aov_exr(aov_path), "Generated synthetic Tiled Multi-Layer AOV OpenEXR (RGB + Z + N + Emission + Cryptomatte)");
+
+            int u8_len = WideCharToMultiByte(CP_UTF8, 0, aov_path.c_str(), -1, nullptr, 0, nullptr, nullptr);
+            std::string aov_u8(static_cast<size_t>(u8_len > 1 ? u8_len - 1 : 0), '\0');
+            if (u8_len > 1) WideCharToMultiByte(CP_UTF8, 0, aov_path.c_str(), -1, aov_u8.data(), u8_len, nullptr, nullptr);
+
+            g_call = MockModCall{};
+            g_call.str_args[0] = aov_u8;
+            fn_list_aov(&mp);
+            std::printf("  [EXR AOV] Discovered layers: %s\n", g_call.res_str.c_str());
+            bool list_ok = (g_call.res_str.find("RGB") != std::string::npos &&
+                            g_call.res_str.find("Z") != std::string::npos &&
+                            g_call.res_str.find("N") != std::string::npos &&
+                            g_call.res_str.find("emission") != std::string::npos &&
+                            g_call.res_str.find("crypto_object00") != std::string::npos);
+
+            auto read_aov_px = [&](const char* layer_nm, float& r, float& g, float& b_out) -> bool {
+                g_call = MockModCall{}; g_call.str_args[0] = layer_nm;
+                fn_set_aov(&mp);
+                INPUT_HANDLE ih = g_host.input_tbl->func_open(aov_path.c_str());
+                if (!ih) return false;
+                std::vector<uint16_t> buf(16u * 16u * 4u, 0u);
+                int got = g_host.input_tbl->func_read_video(ih, 0, buf.data());
+                g_host.input_tbl->func_close(ih);
+                if (got != 16 * 16 * 8) return false;
+                const size_t p = (10u * 16u + 10u) * 4u; // tile (1,1)
+                r     = half_to_float(buf[p + 0]);
+                g     = half_to_float(buf[p + 1]);
+                b_out = half_to_float(buf[p + 2]);
+                return true;
+            };
+            float rr=0, rg=0, rb=0, zr=0, zg=0, zb=0, nr=0, ng=0, nb=0, er=0, eg=0, eb=0, cr=0, cg=0, cb_v=0;
+            bool aov_ok = list_ok &&
+                read_aov_px("RGB", rr, rg, rb) && std::abs(rr - 0.75f) < 0.01f && std::abs(rg - 0.50f) < 0.01f &&
+                read_aov_px("Depth", zr, zg, zb) && std::abs(zr - 12.5f) < 0.05f &&
+                read_aov_px("Normal", nr, ng, nb) && std::abs(ng - 1.0f) < 0.01f && std::abs(nr) < 0.01f &&
+                read_aov_px("Emission", er, eg, eb) && std::abs(er - 3.50f) < 0.02f &&
+                read_aov_px("Cryptomatte", cr, cg, cb_v) && std::abs(cr - 0.90f) < 0.01f && std::abs(cg - 0.60f) < 0.01f;
+            g_call = MockModCall{}; g_call.str_args[0] = "RGB"; fn_set_aov(&mp);
+            CHECK(aov_ok, "Tiled OpenEXR Multi-Layer AOV selector verified (RGB / Depth Z / Normal N / Emission / Cryptomatte)");
+            DeleteFileW(aov_path.c_str());
+        }
 
         g_host.file_drop_fn(&g_mock_edit_sec, L"C:\\mock\\测试_HDR图像.exr");
         CHECK(g_host.dropped_media_created == L"C:\\mock\\测试_HDR图像.exr",

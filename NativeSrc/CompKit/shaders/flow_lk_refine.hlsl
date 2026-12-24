@@ -1,32 +1,35 @@
-// CompKit.aux2 - Coarse-to-Fine Pyramidal Lucas-Kanade / DIS Inverse-Compositional GPU Optical Flow (cs_5_0)
+// CompKit.aux2 - Coarse-to-Fine Pyramidal Lucas-Kanade Optical Flow, 6-DOF Affine Reduction & 4-Point Planar Tracker Sampler (cs_5_0)
 // Entry points:
-//   cs_flow_lk_refine : Inverse-compositional Gauss-Newton LK refinement + photometric/OOB confidence
-//   cs_flow_smooth    : Joint edge-preserving bilateral flow smoothing + divergence occlusion refinement
-//   cs_flow_reduce    : Parallel 16x16 LDS similarity-transform WLS normal-equation reduction (Planar Stabilizer)
-//
-// Motion vector sign convention:
-//   flow(p) = v = (vx, vy) in current-level pixels such that I_prev(p - v) ~= I_curr(p).
-//   Example: An object shifting right by +4 px and up by -2 px yields flow = (+4.0, -2.0).
+//   cs_flow_lk_refine      : Inverse-compositional Gauss-Newton LK refinement + photometric/OOB confidence
+//   cs_flow_smooth         : Joint edge-preserving bilateral flow smoothing + divergence occlusion refinement
+//   cs_flow_reduce         : Parallel 16x16 LDS 6-DOF affine WLS normal-equation reduction (14 int32s = 56B, single-pass Cauchy IRLS)
+//   cs_planar_track_sample : 8x8=64-point quad interior sub-pixel LK correspondence sampler for 8-DOF Homography Planar Tracker
 
 #include "compkit_common.hlsli"
 
 cbuffer CBFlow : register(b0) {
-    uint  g_width;
-    uint  g_height;
-    uint  g_has_coarse;
-    uint  g_iters;         // Gauss-Newton iterations (2..5)
-    float g_scale_x;
-    float g_scale_y;
-    float g_max_disp;
-    uint  g_patch_rad;
-    float g_reg_lambda;
-    float g_smooth_sigma;
-    float g_pred_tx;       // Pass-2 IRLS predicted translation X (for cs_flow_reduce)
-    float g_pred_ty;       // Pass-2 IRLS predicted translation Y
-    float g_pred_a;        // Pass-2 IRLS predicted scale delta
-    float g_pred_b;        // Pass-2 IRLS predicted rotation delta
-    uint  g_use_irls;      // 0 = Pass 1 uniform confidence, 1 = Pass 2 Cauchy robust IRLS
-    float g_irls_sigma;
+    uint   g_width;
+    uint   g_height;
+    uint   g_has_coarse;
+    uint   g_iters;
+    float  g_scale_x;
+    float  g_scale_y;
+    float  g_max_disp;
+    uint   g_patch_rad;
+    float  g_reg_lambda;
+    float  g_smooth_sigma;
+    float  g_pred_tx;
+    float  g_pred_ty;
+    float  g_pred_a0;      // 6-DOF predicted dvx/du
+    float  g_pred_a1;      // 6-DOF predicted dvx/dv
+    float  g_pred_b0;      // 6-DOF predicted dvy/du
+    float  g_pred_b1;      // 6-DOF predicted dvy/dv
+    uint   g_use_irls;
+    float  g_irls_sigma;
+    float  g_pad0;
+    float  g_pad1;
+    float4 g_quad_c01;     // Planar tracker quad corners TL(xy), TR(zw) in pixels
+    float4 g_quad_c23;     // Planar tracker quad corners BR(xy), BL(zw) in pixels
 };
 
 Texture2D<float>    g_curr_luma   : register(t0);
@@ -77,8 +80,8 @@ void cs_flow_lk_refine(uint3 gid : SV_DispatchThreadID) {
         [unroll]
         for (int dx = -2; dx <= 2; ++dx) {
             if (abs(dx) <= rad && abs(dy) <= rad) {
-                int px = clamp(cx + dx, 0, maxx);
-                int py = clamp(cy + dy, 0, maxy);
+                int px  = clamp(cx + dx, 0, maxx);
+                int py  = clamp(cy + dy, 0, maxy);
                 int pxl = clamp(px - 1, 0, maxx);
                 int pxr = clamp(px + 1, 0, maxx);
                 int pyu = clamp(py - 1, 0, maxy);
@@ -118,8 +121,6 @@ void cs_flow_lk_refine(uint3 gid : SV_DispatchThreadID) {
     float det     = h00 * h11 - h01 * h01;
     float inv_det = (abs(det) > 1e-10) ? (1.0 / det) : 0.0;
 
-    // 3. Inverse-Compositional Gauss-Newton iterations
-    //    Equation: H * dv = sum_q w(q) * grad(I1(q)) * (I0(q - v) - I1(q))
     uint max_iters = min(g_iters, 6u);
     if (trace_h > 1e-6 && inv_det > 0.0) {
         for (uint it = 0u; it < max_iters; ++it) {
@@ -231,9 +232,16 @@ void cs_flow_smooth(uint3 gid : SV_DispatchThreadID) {
     g_out_conf[gid.xy] = saturate(au2_sanitize_scalar(c_out));
 }
 
-groupshared int4 s_r0[256];
-groupshared int4 s_r1[256];
-groupshared int2 s_r2[256];
+// 14-int32 (56-byte) 6-DOF Affine Normal Equations Reduction:
+//   [0..5]   : W, Su, Sv, Suu, Suv, Svv    (shared 3x3 symmetric Gram matrix)
+//   [6..8]   : Svx, Suvx, Svvx             (X affine RHS)
+//   [9..11]  : Svy, Suvy, Svvy             (Y affine RHS)
+//   [12]     : cnt                         (valid pixel count)
+//   [13]     : Slum                        (mean luminance accumulator for SVGF deflicker)
+groupshared int4 s_g0[256];
+groupshared int4 s_g1[256];
+groupshared int4 s_g2[256];
+groupshared int2 s_g3[256];
 
 [numthreads(16, 16, 1)]
 void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID) {
@@ -241,17 +249,18 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
 
     int4 v0 = int4(0, 0, 0, 0);
     int4 v1 = int4(0, 0, 0, 0);
-    int2 v2 = int2(0, 0);
+    int4 v2 = int4(0, 0, 0, 0);
+    int2 v3 = int2(0, 0);
 
     uint step = max(g_patch_rad, 2u);
-    uint px = gid.x * step;
-    uint py = gid.y * step;
+    uint px   = gid.x * step;
+    uint py   = gid.y * step;
     if (px < g_width && py < g_height) {
         float2 fl   = au2_sanitize_vec2(g_coarse_flow.Load(int3((int)px, (int)py, 0)));
         float  conf = saturate(au2_sanitize_scalar(g_in_conf.Load(int3((int)px, (int)py, 0))));
         float  lum  = saturate(au2_sanitize_scalar(g_curr_luma.Load(int3((int)px, (int)py, 0))));
 
-        v2.y = (int)round(lum * 64.0);
+        v3.y = (int)round(lum * 64.0);
 
         float2 dims = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
         float  rad  = max(0.5 * max(dims.x, dims.y), 1.0);
@@ -260,8 +269,8 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
 
         float w = conf;
         if (g_use_irls != 0u) {
-            float pred_vx = g_pred_tx + g_pred_a * u - g_pred_b * v;
-            float pred_vy = g_pred_ty + g_pred_b * u + g_pred_a * v;
+            float pred_vx = g_pred_tx + g_pred_a0 * u + g_pred_a1 * v;
+            float pred_vy = g_pred_ty + g_pred_b0 * u + g_pred_b1 * v;
             float2 res    = fl - float2(pred_vx, pred_vy);
             float  sig    = max(g_irls_sigma, 0.5);
             w *= 1.0 / (1.0 + dot(res, res) / (sig * sig));
@@ -275,37 +284,46 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
                 (int)round(w * kScale),
                 (int)round(w * u * kScale),
                 (int)round(w * v * kScale),
-                (int)round(w * (u * u + v * v) * kScale)
+                (int)round(w * u * u * kScale)
             );
             v1 = int4(
+                (int)round(w * u * v * kScale),
+                (int)round(w * v * v * kScale),
                 (int)round(w * fl_c.x * kScale),
-                (int)round(w * fl_c.y * kScale),
-                (int)round(w * (u * fl_c.x + v * fl_c.y) * kScale),
-                (int)round(w * (u * fl_c.y - v * fl_c.x) * kScale)
+                (int)round(w * u * fl_c.x * kScale)
             );
-            v2.x = 1;
+            v2 = int4(
+                (int)round(w * v * fl_c.x * kScale),
+                (int)round(w * fl_c.y * kScale),
+                (int)round(w * u * fl_c.y * kScale),
+                (int)round(w * v * fl_c.y * kScale)
+            );
+            v3.x = 1;
         }
     }
 
-    s_r0[tid] = v0;
-    s_r1[tid] = v1;
-    s_r2[tid] = v2;
+    s_g0[tid] = v0;
+    s_g1[tid] = v1;
+    s_g2[tid] = v2;
+    s_g3[tid] = v3;
     GroupMemoryBarrierWithGroupSync();
 
     [unroll]
     for (uint stride = 128u; stride > 0u; stride >>= 1u) {
         if (tid < stride) {
-            s_r0[tid] += s_r0[tid + stride];
-            s_r1[tid] += s_r1[tid + stride];
-            s_r2[tid] += s_r2[tid + stride];
+            s_g0[tid] += s_g0[tid + stride];
+            s_g1[tid] += s_g1[tid + stride];
+            s_g2[tid] += s_g2[tid + stride];
+            s_g3[tid] += s_g3[tid + stride];
         }
         GroupMemoryBarrierWithGroupSync();
     }
 
     if (tid == 0u) {
-        int4 r0 = s_r0[0];
-        int4 r1 = s_r1[0];
-        int2 r2 = s_r2[0];
+        int4 r0 = s_g0[0];
+        int4 r1 = s_g1[0];
+        int4 r2 = s_g2[0];
+        int2 r3 = s_g3[0];
         if (r0.x != 0) g_reduce_buf.InterlockedAdd( 0u, asuint(r0.x));
         if (r0.y != 0) g_reduce_buf.InterlockedAdd( 4u, asuint(r0.y));
         if (r0.z != 0) g_reduce_buf.InterlockedAdd( 8u, asuint(r0.z));
@@ -316,5 +334,124 @@ void cs_flow_reduce(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThread
         if (r1.w != 0) g_reduce_buf.InterlockedAdd(28u, asuint(r1.w));
         if (r2.x != 0) g_reduce_buf.InterlockedAdd(32u, asuint(r2.x));
         if (r2.y != 0) g_reduce_buf.InterlockedAdd(36u, asuint(r2.y));
+        if (r2.z != 0) g_reduce_buf.InterlockedAdd(40u, asuint(r2.z));
+        if (r2.w != 0) g_reduce_buf.InterlockedAdd(44u, asuint(r2.w));
+        if (r3.x != 0) g_reduce_buf.InterlockedAdd(48u, asuint(r3.x));
+        if (r3.y != 0) g_reduce_buf.InterlockedAdd(52u, asuint(r3.y));
     }
+}
+
+// 4-Point Perspective Planar Tracker: 8x8=64 interior sample points with fine sub-pixel LK refinement
+// Output buffer layout per point i in [0..63] (24 bytes = 6 floats):
+//   [0]=p_prev.x, [1]=p_prev.y, [2]=p_curr.x, [3]=p_curr.y, [4]=confidence, [5]=valid_flag
+[numthreads(8, 8, 1)]
+void cs_planar_track_sample(uint3 gtid : SV_GroupThreadID) {
+    uint idx = gtid.y * 8u + gtid.x;
+    if (idx >= 64u) return;
+
+    float u = ((float)gtid.x + 0.5) * 0.125;
+    float v = ((float)gtid.y + 0.5) * 0.125;
+
+    float2 tl = g_quad_c01.xy;
+    float2 tr = g_quad_c01.zw;
+    float2 br = g_quad_c23.xy;
+    float2 bl = g_quad_c23.zw;
+
+    // Bilinear interior point inside previous-frame quad -> estimate current location via dense forward flow (prev -> curr)
+    // Remember: flow_0to1(p_prev) satisfies curr(p_prev - flow_0to1) ~= prev(p_prev),
+    // so p_curr_init = p_prev - flow_0to1(p_prev)!
+    float2 p_prev = lerp(lerp(tl, tr, u), lerp(bl, br, u), v);
+    float2 dims   = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
+    float2 inv_d  = 1.0 / dims;
+
+    uint base_off = idx * 24u;
+    if (p_prev.x < 3.0 || p_prev.x > dims.x - 4.0 || p_prev.y < 3.0 || p_prev.y > dims.y - 4.0) {
+        g_reduce_buf.Store(base_off +  0u, asuint(p_prev.x));
+        g_reduce_buf.Store(base_off +  4u, asuint(p_prev.y));
+        g_reduce_buf.Store(base_off +  8u, asuint(p_prev.x));
+        g_reduce_buf.Store(base_off + 12u, asuint(p_prev.y));
+        g_reduce_buf.Store(base_off + 16u, asuint(0.0));
+        g_reduce_buf.Store(base_off + 20u, asuint(0.0));
+        return;
+    }
+
+    // Seed from dense pyramidal flow (g_coarse_flow holds flow_0to1: prev -> curr, so displacement = -flow_0to1)
+    float2 uv_prev = p_prev * inv_d;
+    float2 f01     = au2_sanitize_vec2(g_coarse_flow.SampleLevel(g_samp_lin, uv_prev, 0.0));
+    float  conf_in = saturate(au2_sanitize_scalar(g_in_conf.SampleLevel(g_samp_lin, uv_prev, 0.0)));
+    float2 disp    = -f01;
+
+    // Fine 5x5 Inverse-Compositional LK refinement around p_prev (g_prev_luma) matching g_curr_luma(p_prev + disp)
+    float sxx = 0.0, sxy = 0.0, syy = 0.0;
+    float patch_i0[25];
+    float patch_gx[25];
+    float patch_gy[25];
+    uint  k = 0u;
+    [unroll]
+    for (int dy = -2; dy <= 2; ++dy) {
+        [unroll]
+        for (int dx = -2; dx <= 2; ++dx) {
+            float2 q  = p_prev + float2((float)dx, (float)dy);
+            float  ic = g_prev_luma.SampleLevel(g_samp_lin, q * inv_d, 0.0);
+            float  gx = 0.5 * (g_prev_luma.SampleLevel(g_samp_lin, (q + float2(1.0, 0.0)) * inv_d, 0.0) -
+                               g_prev_luma.SampleLevel(g_samp_lin, (q - float2(1.0, 0.0)) * inv_d, 0.0));
+            float  gy = 0.5 * (g_prev_luma.SampleLevel(g_samp_lin, (q + float2(0.0, 1.0)) * inv_d, 0.0) -
+                               g_prev_luma.SampleLevel(g_samp_lin, (q - float2(0.0, 1.0)) * inv_d, 0.0));
+            patch_i0[k] = ic;
+            patch_gx[k] = gx;
+            patch_gy[k] = gy;
+            sxx += gx * gx;
+            sxy += gx * gy;
+            syy += gy * gy;
+            k += 1u;
+        }
+    }
+
+    float trace_h = sxx + syy;
+    float lam     = 2.0e-3;
+    float h00     = sxx + lam;
+    float h01     = sxy;
+    float h11     = syy + lam;
+    float det     = h00 * h11 - h01 * h01;
+    float inv_det = (abs(det) > 1e-10) ? (1.0 / det) : 0.0;
+
+    if (trace_h > 1e-5 && inv_det > 0.0) {
+        [unroll]
+        for (uint it = 0u; it < 4u; ++it) {
+            float bx = 0.0, by = 0.0;
+            uint m = 0u;
+            [unroll]
+            for (int dy2 = -2; dy2 <= 2; ++dy2) {
+                [unroll]
+                for (int dx2 = -2; dx2 <= 2; ++dx2) {
+                    float2 qc = (p_prev + disp + float2((float)dx2, (float)dy2)) * inv_d;
+                    float  i1 = g_curr_luma.SampleLevel(g_samp_lin, qc, 0.0);
+                    float  df = patch_i0[m] - i1;
+                    bx += patch_gx[m] * df;
+                    by += patch_gy[m] * df;
+                    m += 1u;
+                }
+            }
+            float2 dd;
+            dd.x = ( h11 * bx - h01 * by) * inv_det;
+            dd.y = (-h01 * bx + h00 * by) * inv_det;
+            dd   = clamp(au2_sanitize_vec2(dd), -2.0, 2.0);
+            disp += dd;
+        }
+    }
+
+    float2 p_curr = au2_sanitize_vec2(p_prev + disp);
+    float  i0_c   = g_prev_luma.SampleLevel(g_samp_lin, uv_prev, 0.0);
+    float  i1_c   = g_curr_luma.SampleLevel(g_samp_lin, p_curr * inv_d, 0.0);
+    float  err    = abs(i0_c - i1_c);
+    float  in_b   = step(2.0, p_curr.x) * step(p_curr.x, dims.x - 2.0) *
+                    step(2.0, p_curr.y) * step(p_curr.y, dims.y - 2.0);
+    float  conf   = saturate(exp(-err * 10.0) * saturate(trace_h * 50.0 + 0.15) * lerp(0.5, 1.0, conf_in) * in_b);
+
+    g_reduce_buf.Store(base_off +  0u, asuint(p_prev.x));
+    g_reduce_buf.Store(base_off +  4u, asuint(p_prev.y));
+    g_reduce_buf.Store(base_off +  8u, asuint(p_curr.x));
+    g_reduce_buf.Store(base_off + 12u, asuint(p_curr.y));
+    g_reduce_buf.Store(base_off + 16u, asuint(conf));
+    g_reduce_buf.Store(base_off + 20u, asuint(in_b));
 }

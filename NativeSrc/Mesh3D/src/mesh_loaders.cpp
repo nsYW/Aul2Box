@@ -12,6 +12,15 @@ namespace {
 constexpr float kPi    = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 
+std::string wide_to_utf8_local(const std::wstring& w) {
+    if (w.empty()) return {};
+    int need = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (need <= 0) return {};
+    std::string out(static_cast<size_t>(need), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), need, nullptr, nullptr);
+    return out;
+}
+
 inline uint32_t pack_rgba8(float r, float g, float b, float a) noexcept {
     auto c = [](float v) -> uint32_t {
         float cl = clamp_f(v, 0.0f, 1.0f);
@@ -675,6 +684,9 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                 mat.normal_tex   = resolve_tex_idx(nt->get_int("index", -1));
                 mat.normal_scale = static_cast<float>(nt->get_num("scale", 1.0));
             }
+            if (const JsonVal* ot = jm.get("occlusionTexture"); ot && ot->is_obj()) {
+                mat.occlusion_tex = resolve_tex_idx(ot->get_int("index", -1));
+            }
             if (const JsonVal* et = jm.get("emissiveTexture"); et && et->is_obj()) {
                 mat.emissive_tex = resolve_tex_idx(et->get_int("index", -1));
             }
@@ -706,6 +718,10 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
         for (size_t i = 0; i < jnodes->arr.size(); ++i) {
             const JsonVal& jn = jnodes->arr[i];
             SkeletonNode& sn  = out.skeleton.nodes[i];
+            sn.name_utf8 = jn.get_str("name");
+            if (!sn.name_utf8.empty()) {
+                sn.name_jp = utf8_to_wide(sn.name_utf8);
+            }
             if (const JsonVal* m = jn.get("matrix"); m && m->is_arr() && m->arr.size() == 16) {
                 sn.has_matrix = true;
                 for (int k = 0; k < 16; ++k) sn.local_matrix[k] = static_cast<float>(m->arr[static_cast<size_t>(k)].nval);
@@ -809,6 +825,7 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                 if (pstr == "translation") { ap = AnimPath::Translation; expected_comps = 3; }
                 else if (pstr == "rotation") { ap = AnimPath::Rotation; expected_comps = 4; }
                 else if (pstr == "scale") { ap = AnimPath::Scale; expected_comps = 3; }
+                else if (pstr == "weights") { ap = AnimPath::Weights; expected_comps = 1; }
                 else continue;
 
                 const JsonVal& jsmp = jsamps->arr[static_cast<size_t>(s_idx)];
@@ -824,6 +841,14 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                 if (istr == "STEP") ch.interp = AnimInterp::Step;
                 else if (istr == "CUBICSPLINE") ch.interp = AnimInterp::CubicSpline;
                 else ch.interp = AnimInterp::Linear;
+
+                if (ap == AnimPath::Weights) {
+                    const size_t cubic_mul = (ch.interp == AnimInterp::CubicSpline) ? 3u : 1u;
+                    const size_t denom = tv.count * cubic_mul;
+                    if (denom == 0 || (vv.count % denom) != 0) continue;
+                    ch.weight_count = static_cast<uint32_t>(vv.count / denom);
+                    if (ch.weight_count == 0) continue;
+                }
 
                 ch.times.resize(tv.count);
                 bool times_valid = true;
@@ -874,6 +899,25 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
         const JsonVal& jm = jmeshes->arr[static_cast<size_t>(ref.mesh_idx)];
         const JsonVal* jprims = jm.get("primitives");
         if (!jprims || !jprims->is_arr()) continue;
+
+        const size_t mesh_morph_base = out.morph_targets.size();
+        bool mesh_morphs_init = false;
+        std::vector<float> mesh_default_weights;
+        if (const JsonVal* jw = jm.get("weights"); jw && jw->is_arr()) {
+            mesh_default_weights.reserve(jw->arr.size());
+            for (const JsonVal& wv : jw->arr) {
+                mesh_default_weights.push_back(static_cast<float>(wv.nval));
+            }
+        }
+        std::vector<std::wstring> mesh_target_names;
+        if (const JsonVal* jex = jm.get("extras"); jex && jex->is_obj()) {
+            if (const JsonVal* jtn = jex->get("targetNames"); jtn && jtn->is_arr()) {
+                mesh_target_names.reserve(jtn->arr.size());
+                for (const JsonVal& nv : jtn->arr) {
+                    mesh_target_names.push_back(nv.is_str() ? utf8_to_wide(nv.sval) : std::wstring{});
+                }
+            }
+        }
 
         bool bake_node = (ref.node_idx >= 0 && static_cast<size_t>(ref.node_idx) < global_mats.size() && ref.skin_idx < 0);
         XMMATRIX xform = bake_node ? global_mats[static_cast<size_t>(ref.node_idx)] : XMMatrixIdentity();
@@ -993,13 +1037,74 @@ bool load_gltf_or_glb(const std::wstring& path, CpuModelData& out) {
                     float wf[4];
                     for (int k = 0; k < 4; ++k) {
                         uint32_t ji = v_jnt.read_comp_u32(i, k);
-                        v.joints[k] = static_cast<uint8_t>((std::min)(ji, kMaxBones - 1u));
+                        v.joints[k] = static_cast<uint16_t>((std::min)(ji, kMaxBones - 1u));
                         wf[k] = static_cast<float>(v_wgt.read_comp_double(i, k));
                     }
                     normalize_weights_u8(wf, v.weights);
                 }
 
                 out.vertices[base_vertex + i] = v;
+            }
+
+            // Parse glTF 2.0 Morph Targets (POSITION + optional NORMAL deltas)
+            if (const JsonVal* jtargets = jp.get("targets"); jtargets && jtargets->is_arr() && !jtargets->arr.empty()) {
+                const size_t tcnt = (std::min)(jtargets->arr.size(), static_cast<size_t>(256));
+                if (!mesh_morphs_init) {
+                    out.morph_targets.resize(mesh_morph_base + tcnt);
+                    for (size_t ti = 0; ti < tcnt; ++ti) {
+                        auto& mt = out.morph_targets[mesh_morph_base + ti];
+                        if (ti < mesh_target_names.size() && !mesh_target_names[ti].empty()) {
+                            mt.name = mesh_target_names[ti];
+                        } else {
+                            mt.name = L"morph_" + std::to_wstring(mesh_morph_base + ti);
+                        }
+                        if (ti < mesh_default_weights.size()) {
+                            mt.default_weight = clamp_f(mesh_default_weights[ti], 0.0f, 1.0f);
+                        }
+                    }
+                    mesh_morphs_init = true;
+                }
+                for (size_t ti = 0; ti < tcnt && (mesh_morph_base + ti) < out.morph_targets.size(); ++ti) {
+                    const JsonVal& jt = jtargets->arr[ti];
+                    if (!jt.is_obj()) continue;
+                    GltfAccessorView dp_view, dn_view;
+                    bool has_dp = get_gltf_accessor(root, buffers, jt.get_int("POSITION", -1), dp_view) && dp_view.num_comps >= 3;
+                    bool has_dn = get_gltf_accessor(root, buffers, jt.get_int("NORMAL", -1), dn_view) && dn_view.num_comps >= 3;
+                    if (!has_dp && !has_dn) continue;
+                    auto& mt = out.morph_targets[mesh_morph_base + ti];
+                    const size_t n_v = v_pos.count;
+                    for (size_t vi = 0; vi < n_v; ++vi) {
+                        XMFLOAT3 dp{ 0.0f, 0.0f, 0.0f };
+                        XMFLOAT3 dn{ 0.0f, 0.0f, 0.0f };
+                        if (has_dp && vi < dp_view.count) {
+                            XMVECTOR dv = XMVectorSet(
+                                static_cast<float>(dp_view.read_comp_double(vi, 0)),
+                                static_cast<float>(dp_view.read_comp_double(vi, 1)),
+                                static_cast<float>(dp_view.read_comp_double(vi, 2)),
+                                0.0f);
+                            if (bake_node) dv = XMVector3TransformNormal(dv, xform);
+                            XMStoreFloat3(&dp, dv);
+                        }
+                        if (has_dn && vi < dn_view.count) {
+                            XMVECTOR dv = XMVectorSet(
+                                static_cast<float>(dn_view.read_comp_double(vi, 0)),
+                                static_cast<float>(dn_view.read_comp_double(vi, 1)),
+                                static_cast<float>(dn_view.read_comp_double(vi, 2)),
+                                0.0f);
+                            if (bake_node) dv = XMVector3TransformNormal(dv, xform_nrm);
+                            XMStoreFloat3(&dn, dv);
+                        }
+                        const float mag2 = dp.x * dp.x + dp.y * dp.y + dp.z * dp.z +
+                                           dn.x * dn.x + dn.y * dn.y + dn.z * dn.z;
+                        if (mag2 > 1e-12f) {
+                            MorphDelta md{};
+                            md.vertex_index = base_vertex + static_cast<uint32_t>(vi);
+                            md.dpos[0] = dp.x; md.dpos[1] = dp.y; md.dpos[2] = dp.z;
+                            md.dnrm[0] = dn.x; md.dnrm[1] = dn.y; md.dnrm[2] = dn.z;
+                            mt.deltas.push_back(md);
+                        }
+                    }
+                }
             }
 
             std::vector<uint32_t> raw_idx;
@@ -1352,11 +1457,14 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
     if (!r.read_bytes(g, 8)) return false;
     if (globals_cnt > 8 && !r.skip(static_cast<size_t>(globals_cnt - 8))) return false;
 
-    const uint8_t encoding    = g[0];
-    const uint8_t add_vec4    = g[1];
-    const uint8_t vtx_idx_sz  = g[2];
-    const uint8_t tex_idx_sz  = g[3];
-    const uint8_t bone_idx_sz = g[5];
+    const uint8_t encoding     = g[0];
+    const uint8_t add_vec4     = g[1];
+    const uint8_t vtx_idx_sz   = g[2];
+    const uint8_t tex_idx_sz   = g[3];
+    const uint8_t mat_idx_sz   = g[4];
+    const uint8_t bone_idx_sz  = g[5];
+    const uint8_t morph_idx_sz = g[6];
+    const uint8_t rb_idx_sz    = g[7];
 
     std::wstring tmp_str;
     for (int i = 0; i < 4; ++i) {
@@ -1421,7 +1529,7 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
 
         for (int k = 0; k < 4; ++k) {
             int32_t clamped_b = (bi[k] >= 0) ? (std::min)(bi[k], static_cast<int32_t>(kMaxBones - 1u)) : 0;
-            v.joints[k] = static_cast<uint8_t>(clamped_b);
+            v.joints[k] = static_cast<uint16_t>(clamped_b);
         }
         normalize_weights_u8(bw, v.weights);
     }
@@ -1563,8 +1671,11 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
 
             if (static_cast<size_t>(i) < nb) {
                 world_pos[static_cast<size_t>(i)] = { bpos[0], bpos[1], -bpos[2] };
-                out.skeleton.nodes[static_cast<size_t>(i)].parent = (parent_i >= 0 && static_cast<size_t>(parent_i) < nb) ? parent_i : -1;
-                out.skeleton.joint_nodes[static_cast<size_t>(i)]  = i;
+                auto& snode = out.skeleton.nodes[static_cast<size_t>(i)];
+                snode.parent    = (parent_i >= 0 && static_cast<size_t>(parent_i) < nb) ? parent_i : -1;
+                snode.name_jp   = bjp;
+                snode.name_utf8 = wide_to_utf8_local(ben);
+                out.skeleton.joint_nodes[static_cast<size_t>(i)] = i;
             }
         }
         for (size_t i = 0; i < nb; ++i) {
@@ -1582,6 +1693,52 @@ bool load_mmd_pmx(const std::wstring& path, CpuModelData& out) {
                             XMMatrixTranslation(-world_pos[i].x, -world_pos[i].y, -world_pos[i].z));
         }
         out.skeleton.has_skin = true;
+    }
+
+    // Parse PMX Morph Section (Vertex Morphs + proper skipping of Group/Bone/UV/Material/Flip/Impulse)
+    int32_t morph_count = 0;
+    if (r.ok() && r.remaining() >= 4 && r.read(morph_count) && morph_count > 0 && morph_count < 4096) {
+        for (int32_t mi = 0; mi < morph_count; ++mi) {
+            std::wstring mjp, men;
+            if (!read_pmx_text(r, encoding, mjp)) break;
+            if (!read_pmx_text(r, encoding, men)) break;
+            uint8_t panel = 0, mtype = 0;
+            int32_t elem_cnt = 0;
+            if (!r.read(panel) || !r.read(mtype) || !r.read(elem_cnt) || elem_cnt < 0 || elem_cnt > 4000000) break;
+
+            if (mtype == 1u) {
+                MorphTarget mt{};
+                mt.name = !mjp.empty() ? mjp : men;
+                mt.deltas.reserve(static_cast<size_t>(elem_cnt));
+                for (int32_t ei = 0; ei < elem_cnt; ++ei) {
+                    uint32_t vi = r.read_unsigned_idx(vtx_idx_sz);
+                    float d[3] = {};
+                    if (!r.read(d) || !r.ok()) break;
+                    if (vi < out.vertices.size()) {
+                        MorphDelta md{};
+                        md.vertex_index = vi;
+                        md.dpos[0] =  d[0];
+                        md.dpos[1] =  d[1];
+                        md.dpos[2] = -d[2]; // LH -> RH
+                        mt.deltas.push_back(md);
+                    }
+                }
+                if (!r.ok()) break;
+                if (!mt.deltas.empty()) {
+                    out.morph_targets.push_back(std::move(mt));
+                }
+            } else {
+                size_t elem_bytes = 0;
+                if (mtype == 0u || mtype == 9u)       elem_bytes = static_cast<size_t>(morph_idx_sz) + 4u;
+                else if (mtype == 2u)                 elem_bytes = static_cast<size_t>(bone_idx_sz) + 28u;
+                else if (mtype >= 3u && mtype <= 7u)  elem_bytes = static_cast<size_t>(vtx_idx_sz) + 16u;
+                else if (mtype == 8u)                 elem_bytes = static_cast<size_t>(mat_idx_sz) + 113u;
+                else if (mtype == 10u)                elem_bytes = static_cast<size_t>(rb_idx_sz) + 25u;
+                else break;
+                const uint64_t skip_total = static_cast<uint64_t>(elem_cnt) * static_cast<uint64_t>(elem_bytes);
+                if (skip_total > r.remaining() || !r.skip(static_cast<size_t>(skip_total))) break;
+            }
+        }
     }
 
     out.format_name = "pmx";
@@ -1619,8 +1776,8 @@ bool load_mmd_pmd(const std::wstring& path, CpuModelData& out) {
         v.uv[0] = uv[0]; v.uv[1] = uv[1];
         v.tangent[0] = v.tangent[1] = v.tangent[2] = 0.0f;
         v.tangent[3] = 1.0f;
-        v.joints[0] = static_cast<uint8_t>((std::min)(static_cast<uint32_t>(b0), kMaxBones - 1u));
-        v.joints[1] = static_cast<uint8_t>((std::min)(static_cast<uint32_t>(b1), kMaxBones - 1u));
+        v.joints[0] = static_cast<uint16_t>((std::min)(static_cast<uint32_t>(b0), kMaxBones - 1u));
+        v.joints[1] = static_cast<uint16_t>((std::min)(static_cast<uint32_t>(b1), kMaxBones - 1u));
         float w[4] = { static_cast<float>(bw0) / 100.0f, 1.0f - static_cast<float>(bw0) / 100.0f, 0.0f, 0.0f };
         normalize_weights_u8(w, v.weights);
     }
@@ -1704,8 +1861,9 @@ bool load_mmd_pmd(const std::wstring& path, CpuModelData& out) {
             }
             if (i < nb) {
                 wp[i] = { bp[0], bp[1], -bp[2] };
-                out.skeleton.nodes[i].parent = (parent != 0xFFFFu && parent < nb) ? static_cast<int32_t>(parent) : -1;
-                out.skeleton.joint_nodes[i]  = static_cast<int32_t>(i);
+                out.skeleton.nodes[i].parent  = (parent != 0xFFFFu && parent < nb) ? static_cast<int32_t>(parent) : -1;
+                out.skeleton.nodes[i].name_jp = cp932_to_wide(bname, 20);
+                out.skeleton.joint_nodes[i]   = static_cast<int32_t>(i);
             }
         }
         for (size_t i = 0; i < nb; ++i) {
@@ -2274,64 +2432,75 @@ void evaluate_dual_quats(
     float anim_time,
     int anim_clip,
     float dq_twist_deg,
-    DualQuatPalette& out_palette)
+    DualQuatPalette& out_palette,
+    const VmdMotionData* vmd)
 {
     for (uint32_t i = 0; i < kMaxBones; ++i) {
-        out_palette.real_q[i] = { 0.0f, 0.0f, 0.0f, 1.0f };
-        out_palette.dual_q[i] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        out_palette.bones[i].real_q = { 0.0f, 0.0f, 0.0f, 1.0f };
+        out_palette.bones[i].dual_q = { 0.0f, 0.0f, 0.0f, 0.0f };
     }
     out_palette.active_bones = 0;
     if (!skel.has_skin || skel.joint_nodes.empty()) return;
 
-    if (skel.clips.empty()) {
+    const bool has_vmd = (vmd && vmd->valid && !vmd->bone_tracks.empty());
+    if (!has_vmd && skel.clips.empty()) {
         if (std::abs(dq_twist_deg) > 1e-3f && skel.joint_nodes.size() >= 2) {
             float rad = dq_twist_deg * (kPi / 180.0f) * std::sin(anim_time * 1.8f + 1.0f);
             float bob = 0.10f * std::sin(anim_time * 2.2f);
             XMMATRIX m0 = XMMatrixRotationY(-rad) * XMMatrixTranslation(0.0f,  bob, 0.0f);
             XMMATRIX m1 = XMMatrixRotationX( rad) * XMMatrixTranslation(0.0f, -bob, 0.0f);
-            matrix_to_dual_quat(m0, out_palette.real_q[0], out_palette.dual_q[0]);
-            matrix_to_dual_quat(m1, out_palette.real_q[1], out_palette.dual_q[1]);
+            matrix_to_dual_quat(m0, out_palette.bones[0].real_q, out_palette.bones[0].dual_q);
+            matrix_to_dual_quat(m1, out_palette.bones[1].real_q, out_palette.bones[1].dual_q);
             out_palette.active_bones = 2;
         }
         return;
     }
 
-    size_t clip_idx = static_cast<size_t>(clamp_i(anim_clip, 0, static_cast<int>(skel.clips.size()) - 1));
-    const AnimClip& clip = skel.clips[clip_idx];
-    float t = anim_time;
-    if (clip.duration > 1e-4f) {
-        t = std::fmod(t, clip.duration);
-        if (t < 0.0f) t += clip.duration;
-    }
-
     std::vector<SkeletonNode> pose = skel.nodes;
-    for (const auto& ch : clip.channels) {
-        if (ch.node_index < 0 || static_cast<size_t>(ch.node_index) >= pose.size()) continue;
-        SkeletonNode& n = pose[static_cast<size_t>(ch.node_index)];
-        n.has_matrix = false;
-        float val[4] = {};
-        sample_channel(ch, t, val);
-        if (ch.path == AnimPath::Translation) {
-            n.translation[0] = val[0]; n.translation[1] = val[1]; n.translation[2] = val[2];
-        } else if (ch.path == AnimPath::Rotation) {
-            n.rotation[0] = val[0]; n.rotation[1] = val[1]; n.rotation[2] = val[2]; n.rotation[3] = val[3];
-        } else if (ch.path == AnimPath::Scale) {
-            n.scale[0] = val[0]; n.scale[1] = val[1]; n.scale[2] = val[2];
+    if (has_vmd) {
+        apply_vmd_bone_pose(*vmd, anim_time, pose);
+    } else {
+        size_t clip_idx = static_cast<size_t>(clamp_i(anim_clip, 0, static_cast<int>(skel.clips.size()) - 1));
+        const AnimClip& clip = skel.clips[clip_idx];
+        float t = anim_time;
+        if (clip.duration > 1e-4f) {
+            t = std::fmod(t, clip.duration);
+            if (t < 0.0f) t += clip.duration;
+        }
+
+        for (const auto& ch : clip.channels) {
+            if (ch.path == AnimPath::Weights) continue;
+            if (ch.node_index < 0 || static_cast<size_t>(ch.node_index) >= pose.size()) continue;
+            SkeletonNode& n = pose[static_cast<size_t>(ch.node_index)];
+            n.has_matrix = false;
+            float val[4] = {};
+            sample_channel(ch, t, val);
+            if (ch.path == AnimPath::Translation) {
+                n.translation[0] = val[0]; n.translation[1] = val[1]; n.translation[2] = val[2];
+            } else if (ch.path == AnimPath::Rotation) {
+                n.rotation[0] = val[0]; n.rotation[1] = val[1]; n.rotation[2] = val[2]; n.rotation[3] = val[3];
+            } else if (ch.path == AnimPath::Scale) {
+                n.scale[0] = val[0]; n.scale[1] = val[1]; n.scale[2] = val[2];
+            }
         }
     }
 
     std::vector<XMMATRIX> global_m(pose.size(), XMMatrixIdentity());
+    std::vector<uint8_t>  computed(pose.size(), 0u);
     auto calc_global = [&](auto&& self, size_t idx, int depth) -> XMMATRIX {
-        if (idx >= pose.size() || depth > 64) return XMMatrixIdentity();
+        if (idx >= pose.size() || depth > 128) return XMMatrixIdentity();
+        if (computed[idx]) return global_m[idx];
         XMMATRIX loc = node_local_matrix(pose[idx]);
         int32_t p = pose[idx].parent;
-        if (p >= 0 && static_cast<size_t>(p) < pose.size()) {
-            return loc * self(self, static_cast<size_t>(p), depth + 1);
-        }
-        return loc;
+        XMMATRIX res = (p >= 0 && static_cast<size_t>(p) < pose.size())
+            ? (loc * self(self, static_cast<size_t>(p), depth + 1))
+            : loc;
+        global_m[idx] = res;
+        computed[idx] = 1u;
+        return res;
     };
     for (size_t i = 0; i < pose.size(); ++i) {
-        global_m[i] = calc_global(calc_global, i, 0);
+        calc_global(calc_global, i, 0);
     }
 
     uint32_t nb = static_cast<uint32_t>((std::min)(skel.joint_nodes.size(), static_cast<size_t>(kMaxBones)));
@@ -2342,9 +2511,76 @@ void evaluate_dual_quats(
             ? XMLoadFloat4x4(&skel.inv_bind_matrices[b])
             : XMMatrixIdentity();
         XMMATRIX skin_m = ibm * global_m[static_cast<size_t>(ni)];
-        matrix_to_dual_quat(skin_m, out_palette.real_q[b], out_palette.dual_q[b]);
+        matrix_to_dual_quat(skin_m, out_palette.bones[b].real_q, out_palette.bones[b].dual_q);
     }
     out_palette.active_bones = nb;
+}
+
+void evaluate_morph_weights(
+    const SkeletonData& skel,
+    const std::vector<MorphTarget>& targets,
+    const VmdMotionData* vmd,
+    float anim_time,
+    int anim_clip,
+    int manual_index,
+    float manual_weight,
+    std::vector<float>& out_weights)
+{
+    out_weights.assign(targets.size(), 0.0f);
+    if (targets.empty()) return;
+
+    for (size_t i = 0; i < targets.size(); ++i) {
+        out_weights[i] = clamp_f(targets[i].default_weight, 0.0f, 1.0f);
+    }
+
+    if (vmd && vmd->valid && !vmd->morph_tracks.empty()) {
+        evaluate_vmd_morph_weights(*vmd, anim_time, targets, out_weights);
+    } else if (!skel.clips.empty()) {
+        size_t clip_idx = static_cast<size_t>(clamp_i(anim_clip, 0, static_cast<int>(skel.clips.size()) - 1));
+        const AnimClip& clip = skel.clips[clip_idx];
+        float t = anim_time;
+        if (clip.duration > 1e-4f) {
+            t = std::fmod(t, clip.duration);
+            if (t < 0.0f) t += clip.duration;
+        }
+        for (const auto& ch : clip.channels) {
+            if (ch.path != AnimPath::Weights || ch.times.empty() || ch.weight_count == 0) continue;
+            const size_t wc = ch.weight_count;
+            const size_t n  = ch.times.size();
+            const size_t stride = (ch.interp == AnimInterp::CubicSpline) ? (wc * 3u) : wc;
+            const size_t offset = (ch.interp == AnimInterp::CubicSpline) ? wc : 0u;
+
+            auto read_w = [&](size_t key_idx, size_t wi) -> float {
+                const size_t idx = key_idx * stride + offset + wi;
+                return (idx < ch.values.size()) ? ch.values[idx] : 0.0f;
+            };
+
+            size_t i0 = 0, i1 = 0;
+            float s = 0.0f;
+            if (!std::isfinite(t) || n == 1 || t <= ch.times.front()) {
+                i0 = i1 = 0;
+            } else if (t >= ch.times.back()) {
+                i0 = i1 = n - 1u;
+            } else {
+                auto it = std::upper_bound(ch.times.begin(), ch.times.end(), t);
+                i1 = (it == ch.times.end()) ? (n - 1u) : static_cast<size_t>(it - ch.times.begin());
+                i0 = (i1 > 0) ? (i1 - 1u) : 0u;
+                float dt = (std::max)(ch.times[i1] - ch.times[i0], 1e-6f);
+                s = (ch.interp == AnimInterp::Step) ? 0.0f : clamp_f((t - ch.times[i0]) / dt, 0.0f, 1.0f);
+            }
+            const size_t cnt = (std::min)(wc, out_weights.size());
+            for (size_t wi = 0; wi < cnt; ++wi) {
+                float w0 = read_w(i0, wi);
+                float w1 = read_w(i1, wi);
+                out_weights[wi] = clamp_f(w0 + (w1 - w0) * s, 0.0f, 1.0f);
+            }
+        }
+    }
+
+    if (std::abs(manual_weight) > 1e-4f) {
+        int idx = clamp_i(manual_index, 0, static_cast<int>(out_weights.size()) - 1);
+        out_weights[static_cast<size_t>(idx)] = clamp_f(out_weights[static_cast<size_t>(idx)] + manual_weight, 0.0f, 1.0f);
+    }
 }
 
 MeshInfoSummary summarize_model(const CpuModelData& model) {
@@ -2357,6 +2593,7 @@ MeshInfoSummary summarize_model(const CpuModelData& model) {
     s.textures   = static_cast<int>(model.textures.size());
     s.bones      = static_cast<int>(model.skeleton.joint_nodes.size());
     s.animations = static_cast<int>(model.skeleton.clips.size());
+    s.morphs     = static_cast<int>(model.morph_targets.size());
     s.valid      = model.valid ? 1 : 0;
     return s;
 }

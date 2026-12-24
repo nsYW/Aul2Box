@@ -21,31 +21,41 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%" mkdir "%OBJ_DIR%"
 if not exist "%GEN_DIR%" mkdir "%GEN_DIR%"
 
-echo === [1/4] Compiling 24 HLSL 5.0 Compute Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_pyramid_down.hlsl" -o "%GEN_DIR%\cs_luma_extract_dxbc.hpp"     --profile cs_5_0 --entry cs_luma_extract     --var g_cs_luma_extract_dxbc     || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_pyramid_down.hlsl" -o "%GEN_DIR%\cs_pyramid_down_dxbc.hpp"     --profile cs_5_0 --entry cs_pyramid_down     --var g_cs_pyramid_down_dxbc     || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_lk_refine_dxbc.hpp"   --profile cs_5_0 --entry cs_flow_lk_refine   --var g_cs_flow_lk_refine_dxbc   || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_smooth_dxbc.hpp"      --profile cs_5_0 --entry cs_flow_smooth      --var g_cs_flow_smooth_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_reduce_dxbc.hpp"      --profile cs_5_0 --entry cs_flow_reduce      --var g_cs_flow_reduce_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\rsmb_blur.hlsl"         -o "%GEN_DIR%\cs_rsmb_blur_dxbc.hpp"        --profile cs_5_0 --entry cs_rsmb_blur        --var g_cs_rsmb_blur_dxbc        || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_retime_mosh.hlsl"  -o "%GEN_DIR%\cs_flow_retime_mosh_dxbc.hpp" --profile cs_5_0 --entry cs_flow_retime_mosh --var g_cs_flow_retime_mosh_dxbc || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\planar_warp.hlsl"       -o "%GEN_DIR%\cs_planar_warp_dxbc.hpp"      --profile cs_5_0 --entry cs_planar_warp      --var g_cs_planar_warp_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\svgf_denoise.hlsl"      -o "%GEN_DIR%\cs_svgf_temporal_dxbc.hpp"    --profile cs_5_0 --entry cs_svgf_temporal    --var g_cs_svgf_temporal_dxbc    || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\svgf_denoise.hlsl"      -o "%GEN_DIR%\cs_svgf_atrous_dxbc.hpp"      --profile cs_5_0 --entry cs_svgf_atrous      --var g_cs_svgf_atrous_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_matte_dxbc.hpp"        --profile cs_5_0 --entry cs_ibk_matte        --var g_cs_ibk_matte_dxbc        || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_refine_wrap_dxbc.hpp"  --profile cs_5_0 --entry cs_ibk_refine_wrap  --var g_cs_ibk_refine_wrap_dxbc  || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\bezier_roto.hlsl"       -o "%GEN_DIR%\cs_bezier_roto_dxbc.hpp"      --profile cs_5_0 --entry cs_bezier_roto      --var g_cs_bezier_roto_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\optical_flares.hlsl"    -o "%GEN_DIR%\cs_optical_flares_dxbc.hpp"   --profile cs_5_0 --entry cs_optical_flares   --var g_cs_optical_flares_dxbc   || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_coc_dxbc.hpp"     --profile cs_5_0 --entry cs_zdefocus_coc     --var g_cs_zdefocus_coc_dxbc     || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_bokeh_dxbc.hpp"   --profile cs_5_0 --entry cs_zdefocus_bokeh   --var g_cs_zdefocus_bokeh_dxbc   || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_init_dxbc.hpp"    --profile cs_5_0 --entry cs_smartvector_init    --var g_cs_smartvector_init_dxbc    || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_advect_dxbc.hpp"  --profile cs_5_0 --entry cs_smartvector_advect  --var g_cs_smartvector_advect_dxbc  || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_resolve_dxbc.hpp" --profile cs_5_0 --entry cs_smartvector_resolve --var g_cs_smartvector_resolve_dxbc || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_prep_inputs_dxbc.hpp"     --profile cs_5_0 --entry cs_lap_prep_inputs     --var g_cs_lap_prep_inputs_dxbc     || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reduce_h_dxbc.hpp"        --profile cs_5_0 --entry cs_lap_reduce_h        --var g_cs_lap_reduce_h_dxbc        || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reduce_v_dxbc.hpp"        --profile cs_5_0 --entry cs_lap_reduce_v        --var g_cs_lap_reduce_v_dxbc        || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_blend_band_dxbc.hpp"      --profile cs_5_0 --entry cs_lap_blend_band      --var g_cs_lap_blend_band_dxbc      || goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reconstruct_dxbc.hpp"     --profile cs_5_0 --entry cs_lap_reconstruct     --var g_cs_lap_reconstruct_dxbc     || goto :fail
+echo === [1/4] Compiling 34 HLSL 5.0 Compute Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_pyramid_down.hlsl" -o "%GEN_DIR%\cs_luma_extract_dxbc.hpp"         --profile cs_5_0 --entry cs_luma_extract         --var g_cs_luma_extract_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_pyramid_down.hlsl" -o "%GEN_DIR%\cs_pyramid_down_dxbc.hpp"         --profile cs_5_0 --entry cs_pyramid_down         --var g_cs_pyramid_down_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_lk_refine_dxbc.hpp"       --profile cs_5_0 --entry cs_flow_lk_refine       --var g_cs_flow_lk_refine_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_smooth_dxbc.hpp"          --profile cs_5_0 --entry cs_flow_smooth          --var g_cs_flow_smooth_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_flow_reduce_dxbc.hpp"          --profile cs_5_0 --entry cs_flow_reduce          --var g_cs_flow_reduce_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_lk_refine.hlsl"    -o "%GEN_DIR%\cs_planar_track_sample_dxbc.hpp"  --profile cs_5_0 --entry cs_planar_track_sample  --var g_cs_planar_track_sample_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\rsmb_blur.hlsl"         -o "%GEN_DIR%\cs_rsmb_tile_max_dxbc.hpp"        --profile cs_5_0 --entry cs_rsmb_tile_max        --var g_cs_rsmb_tile_max_dxbc        || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\rsmb_blur.hlsl"         -o "%GEN_DIR%\cs_rsmb_neighbor_max_dxbc.hpp"    --profile cs_5_0 --entry cs_rsmb_neighbor_max    --var g_cs_rsmb_neighbor_max_dxbc    || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\rsmb_blur.hlsl"         -o "%GEN_DIR%\cs_rsmb_blur_dxbc.hpp"            --profile cs_5_0 --entry cs_rsmb_blur            --var g_cs_rsmb_blur_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\flow_retime_mosh.hlsl"  -o "%GEN_DIR%\cs_flow_retime_mosh_dxbc.hpp"     --profile cs_5_0 --entry cs_flow_retime_mosh     --var g_cs_flow_retime_mosh_dxbc     || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\planar_warp.hlsl"       -o "%GEN_DIR%\cs_planar_warp_dxbc.hpp"          --profile cs_5_0 --entry cs_planar_warp          --var g_cs_planar_warp_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\svgf_denoise.hlsl"      -o "%GEN_DIR%\cs_svgf_temporal_dxbc.hpp"        --profile cs_5_0 --entry cs_svgf_temporal        --var g_cs_svgf_temporal_dxbc        || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\svgf_denoise.hlsl"      -o "%GEN_DIR%\cs_svgf_atrous_dxbc.hpp"          --profile cs_5_0 --entry cs_svgf_atrous          --var g_cs_svgf_atrous_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_cleanplate_init_dxbc.hpp"  --profile cs_5_0 --entry cs_ibk_cleanplate_init  --var g_cs_ibk_cleanplate_init_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_cleanplate_stack_dxbc.hpp" --profile cs_5_0 --entry cs_ibk_cleanplate_stack --var g_cs_ibk_cleanplate_stack_dxbc || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_matte_dxbc.hpp"            --profile cs_5_0 --entry cs_ibk_matte            --var g_cs_ibk_matte_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_edge_extend_dxbc.hpp"      --profile cs_5_0 --entry cs_ibk_edge_extend      --var g_cs_ibk_edge_extend_dxbc      || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_gauss_h_dxbc.hpp"          --profile cs_5_0 --entry cs_ibk_gauss_h          --var g_cs_ibk_gauss_h_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_gauss_v_dxbc.hpp"          --profile cs_5_0 --entry cs_ibk_gauss_v          --var g_cs_ibk_gauss_v_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\ibk_keyer.hlsl"         -o "%GEN_DIR%\cs_ibk_refine_wrap_dxbc.hpp"      --profile cs_5_0 --entry cs_ibk_refine_wrap      --var g_cs_ibk_refine_wrap_dxbc      || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\bezier_roto.hlsl"       -o "%GEN_DIR%\cs_bezier_roto_dxbc.hpp"          --profile cs_5_0 --entry cs_bezier_roto          --var g_cs_bezier_roto_dxbc          || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\optical_flares.hlsl"    -o "%GEN_DIR%\cs_optical_flares_dxbc.hpp"       --profile cs_5_0 --entry cs_optical_flares       --var g_cs_optical_flares_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_coc_dxbc.hpp"         --profile cs_5_0 --entry cs_zdefocus_coc         --var g_cs_zdefocus_coc_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_tile_coc_dxbc.hpp"    --profile cs_5_0 --entry cs_zdefocus_tile_coc    --var g_cs_zdefocus_tile_coc_dxbc    || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_dilate_coc_dxbc.hpp"  --profile cs_5_0 --entry cs_zdefocus_dilate_coc  --var g_cs_zdefocus_dilate_coc_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\z_defocus.hlsl"         -o "%GEN_DIR%\cs_zdefocus_bokeh_dxbc.hpp"       --profile cs_5_0 --entry cs_zdefocus_bokeh       --var g_cs_zdefocus_bokeh_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_init_dxbc.hpp"     --profile cs_5_0 --entry cs_smartvector_init     --var g_cs_smartvector_init_dxbc     || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_advect_dxbc.hpp"   --profile cs_5_0 --entry cs_smartvector_advect   --var g_cs_smartvector_advect_dxbc   || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\smartvector_uv.hlsl"    -o "%GEN_DIR%\cs_smartvector_resolve_dxbc.hpp"  --profile cs_5_0 --entry cs_smartvector_resolve  --var g_cs_smartvector_resolve_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_prep_inputs_dxbc.hpp"      --profile cs_5_0 --entry cs_lap_prep_inputs      --var g_cs_lap_prep_inputs_dxbc      || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reduce_h_dxbc.hpp"         --profile cs_5_0 --entry cs_lap_reduce_h         --var g_cs_lap_reduce_h_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reduce_v_dxbc.hpp"         --profile cs_5_0 --entry cs_lap_reduce_v         --var g_cs_lap_reduce_v_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_blend_band_dxbc.hpp"       --profile cs_5_0 --entry cs_lap_blend_band       --var g_cs_lap_blend_band_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\laplacian_blend.hlsl"   -o "%GEN_DIR%\cs_lap_reconstruct_dxbc.hpp"      --profile cs_5_0 --entry cs_lap_reconstruct      --var g_cs_lap_reconstruct_dxbc      || goto :fail
 
 echo.
 echo === [2/4] Compiling Hardened CompKit.aux2 (/W4 /WX /GS /sdl /guard:cf /CETCOMPAT /arch:SSE2 /MT) ===

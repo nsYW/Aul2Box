@@ -1,12 +1,13 @@
 ; GfxCore Flagship Engine — Korean Localization & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=GfxCore 플래그십 엔진 한국어 언어팩 v1.0 (전체 10종 스크립트 + GfxCore.aux2 + 상세 툴팁)
+Information=GfxCore 플래그십 엔진 한국어 언어팩 v2.0 (전체 10종 스크립트 + GfxCore.aux2 + 상세 툴팁)
 SubLanguage=English,Default
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore 제로카피 HDR GPU 허브
-GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore 제로카피 HDR GPU 허브 v1.0.0
+GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore 제로카피 HDR GPU 허브 v2.0.0
 GfxCore HDR Radiance GI=GfxCore HDR 라디언스 캐스케이드 GI
 GfxCore HDR Cinematic Post=GfxCore HDR 시네마틱 포스트
 
@@ -37,6 +38,16 @@ GfxCore HDR Cinematic Post=GfxCore HDR 시네마틱 포스트
 Bloom Intensity=블룸 강도
 Bloom Threshold=블룸 임계값
 Bloom Radius=블룸 반경
+Halation Strength=할레이션
+Halation Threshold=할레이션임계
+Halation Radius=할레이션반경
+Halation Tint=할레이션색상
+Film Stock=필름스톡
+Off (Digital Clean)=끔 (원본)
+Kodak 2383 Cinema Print=Kodak 2383
+Fuji 3513 Cinema Print=Fuji 3513
+Classic 35mm Neutral=클래식 35mm
+Gate Weave=게이트위브
 Dispersion=코시 색수차
 Exposure (EV)=노출 (EV)
 Contrast=대비
@@ -47,21 +58,28 @@ Tonemap=톤맵
 Linear HDR (Off)=리니어 HDR (끔)
 AgX Default=AgX 기본
 AgX Punchy=AgX 펀치
+Khronos PBR Neutral=PBR 중립
 LUT Slot=3D LUT 슬롯
 LUT Strength=LUT 강도
 
 [Tips.GfxCore HDR Cinematic Post]
-effect.name=GfxCore.aux2 네이티브 제로카피 D3D11 시네마틱 HDR 포스트 필터입니다.\n듀얼 Kawase 블룸, 코시 색수차, AgX 톤맵, 사면체 3D LUT를 단일 파이프라인으로 처리합니다.
+effect.name=GfxCore.aux2 네이티브 제로카피 D3D11 시네마틱 HDR 포스트 필터입니다.\n듀얼 Kawase 블룸, 필름 할레이션, 시네마 필름 스톡, 게이트 위브, 색수차, AgX/PBR 톤맵, 3D LUT를 단일 파이프라인으로 처리합니다.
 Bloom Intensity=HDR Kawase 블룸 발광 강도입니다.
 Bloom Threshold=블룸을 추출할 휘도 임계값입니다.
 Bloom Radius=다단계 Kawase 블룸의 확산 반경입니다.
+Halation Strength=필름 유제 후면 반사로 생기는 붉은 할레이션 번짐 강도 (0~2.0)입니다.
+Halation Threshold=할레이션 번짐이 시작되는 고휘도 임계값 (0~16.0)입니다.
+Halation Radius=할레이션 빛 번짐의 확산 반경 배율 (0.25~4.0)입니다.
+Halation Tint=할레이션 번짐에 곱할 색조 틴트 (기본값: 따뜻한 적주황)입니다.
+Film Stock=35mm 극장 프린트 필름 에뮬레이션 (Kodak 2383 / Fuji 3513 / 클래식 35mm)을 선택합니다.
+Gate Weave=영사기 필름 게이트의 미세한 기계적 흔들림 강도 (0~1.0)입니다.
 Dispersion=시네마 렌즈 주변부의 코시 분광 색수차 강도입니다.
 Exposure (EV)=리니어 공간의 노출 보정량 (EV 스톱)입니다.
 Contrast=중간 회색 기준 대비 배율 (1.0 중립)입니다.
 Saturation=전체 채도 배율입니다.
 Vignette=렌즈 주변부 광량 저하(비네팅) 강도입니다.
 Film Grain=자연스러운 유기적 필름 그레인 입자 강도입니다.
-Tonemap=HDR 톤매핑 방식을 선택합니다 (리니어 / AgX 기본 / AgX 펀치).
+Tonemap=HDR 톤매핑 방식 (리니어 / AgX 표준 / AgX 펀치 / PBR 중립)을 선택합니다.
 LUT Slot=GfxCore.aux2 GPU 엔진에 로드된 3D LUT 슬롯 번호 (0~15)입니다.
 LUT Strength=사면체 보간 3D LUT 적용 강도 (0~1)입니다.
 
@@ -227,7 +245,7 @@ Radial Power=방사 지수
 Tangential Twist=접선 비틀림
 4. Tonemap & Oklab / Oklch Grade=4. 톤맵·Oklab/Oklch 색보정
 Tonemapper=톤매퍼
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX 표준
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES 필름
 Reinhard-Jodie=Reinhard-Jodie
@@ -490,7 +508,7 @@ Rim Intensity=림라이트 강도
 Rim Color=림라이트 색상
 PCF Soft Shadows=PCF 소프트 그림자
 Tonemap=톤맵
-Troy Sobotka AgX=Troy Sobotka AgX
+Troy Sobotka AgX=AgX 표준
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES 필름
 Linear sRGB=리니어 sRGB

@@ -74,15 +74,22 @@ VSOut vsmain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
         return o;
     }
 
-    // Perceptual Oklab lifetime color gradient
-    float grad_t = saturate(life_u * 0.72 + pt.col_seed * 0.28);
-    float3 rgb = sv_lerp_oklab(col_start_time.rgb, col_end_alpha.rgb, grad_t);
-    float hdr_boost = max(cam_fwd_hdr.w, 0.0);
-    float energy = hdr_boost * (0.75 + 0.55 * (1.0 - life_u));
+    // Layer RGB particle vs Perceptual Oklab lifetime color gradient
+    float3 rgb;
+    float  alpha_scale = 1.0f;
+    if (pt.flags >= 1.5f) {
+        rgb = max(pt.color_rgb, 0.0f);
+        alpha_scale = saturate(pt.alpha_wt);
+    } else {
+        float grad_t = saturate(life_u * 0.72f + pt.col_seed * 0.28f);
+        rgb = sv_lerp_oklab(col_start_time.rgb, col_end_alpha.rgb, grad_t);
+    }
+    float hdr_boost = max(cam_fwd_hdr.w, 0.0f);
+    float energy = hdr_boost * (0.75f + 0.55f * (1.0f - life_u));
 
     o.clip_pos  = clip;
     o.quad_uv   = corner;
-    o.hdr_color = float4(rgb * energy, saturate(env * col_end_alpha.w));
-    o.meta      = float2(pt.col_seed * SV_TWO_PI + col_start_time.w * 4.0, (float)shape_mode);
+    o.hdr_color = float4(rgb * energy, saturate(env * col_end_alpha.w * alpha_scale));
+    o.meta      = float2(pt.col_seed * SV_TWO_PI + col_start_time.w * 4.0f, (float)shape_mode);
     return o;
 }

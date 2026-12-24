@@ -45,10 +45,10 @@ inline constexpr DWORD kVerCacheAndShaderData     = 2004800;
 inline constexpr DWORD kVerParamType              = 2005300;
 inline constexpr DWORD kVerHideMenu               = 2011000;
 
-inline constexpr uint32_t kSmartFxApiVersion       = 10000;
+inline constexpr uint32_t kSmartFxApiVersion       = 20000;
 inline constexpr uint32_t kMaxTextureDim          = 16384;
 inline constexpr uint64_t kMaxTexturePixels       = 67108864ULL;
-inline constexpr uint64_t kDefaultMaxVramBytes    = 256ULL * 1024ULL * 1024ULL;
+inline constexpr uint64_t kDefaultMaxVramBytes    = 512ULL * 1024ULL * 1024ULL;
 
 extern std::atomic<DWORD> g_host_version;
 extern LOG_HANDLE*        g_logger;

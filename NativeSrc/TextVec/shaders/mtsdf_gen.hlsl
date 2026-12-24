@@ -284,6 +284,31 @@ void csmain(uint3 tid : SV_DispatchThreadID) {
     [loop]
     for (uint i = 0u; i < seg_count; ++i) {
         MtsdfSegment seg = g_segments[seg_offset + i];
+
+        // Fast per-segment convex-hull AABB distance rejection before analytical Bezier solver
+        float2 bmin = min(seg.p0, seg.p1);
+        float2 bmax = max(seg.p0, seg.p1);
+        if (seg.type == 2u) {
+            bmin = min(bmin, seg.p2);
+            bmax = max(bmax, seg.p2);
+        } else if (seg.type >= 3u) {
+            bmin = min(bmin, min(seg.p2, seg.p3));
+            bmax = max(bmax, max(seg.p2, seg.p3));
+        }
+
+        float worst_d = best_a.abs_dist;
+        if ((seg.color_mask & 1u) != 0u) worst_d = max(worst_d, best_r.abs_dist);
+        if ((seg.color_mask & 2u) != 0u) worst_d = max(worst_d, best_g.abs_dist);
+        if ((seg.color_mask & 4u) != 0u) worst_d = max(worst_d, best_b.abs_dist);
+
+        if (worst_d < 1e6) {
+            float2 box_delta = max(max(bmin - p, p - bmax), float2(0.0, 0.0));
+            float thresh = worst_d + 2e-3;
+            if (dot(box_delta, box_delta) > thresh * thresh) {
+                continue;
+            }
+        }
+
         EdgeEval ev;
         if (seg.type == 1u) {
             ev = sv_eval_line(p, seg.p0, seg.p1, winding_sign);

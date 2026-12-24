@@ -12,6 +12,10 @@ cbuffer CBMatting : register(b0) {
     float g_center_prior;
     float g_decontaminate;
     float g_guided_eps;
+    float g_prompt_active;
+    float g_prompt_x;
+    float g_prompt_y;
+    float g_prompt_radius;
     float g_pad0;
 };
 
@@ -129,7 +133,19 @@ void cs_matte_salience(uint3 gid : SV_DispatchThreadID) {
     float  r2 = dot(centered, centered);
     float  center_boost = exp(-r2 * 1.15) * saturate(g_center_prior) * 0.25;
 
-    float score = saturate(norm_dist * 0.62 + center_boost);
+    float prompt_boost = 0.0;
+    if (g_prompt_active > 0.5) {
+        int px = clamp((int)round(saturate(g_prompt_x) * max((float)g_width - 1.0, 0.0)), 0, max((int)g_width - 1, 0));
+        int py = clamp((int)round(saturate(g_prompt_y) * max((float)g_height - 1.0, 0.0)), 0, max((int)g_height - 1, 0));
+        float3 prompt_ok = sai_rgb_to_oklab_approx(au2_sanitize_hdr_color(g_src.Load(int3(px, py, 0))).rgb);
+        float3 dp = (ok - prompt_ok) * w_ok;
+        float  color_sim = exp(-dot(dp, dp) * 5.5);
+        float2 d_xy = (uv - float2(saturate(g_prompt_x), saturate(g_prompt_y))) / max(g_prompt_radius, 0.08);
+        float  spatial_sim = exp(-dot(d_xy, d_xy) * 0.85);
+        prompt_boost = (0.35 * color_sim + 0.25 * spatial_sim) * color_sim;
+    }
+
+    float score = saturate(norm_dist * 0.62 + center_boost + prompt_boost);
 
     float soft = max(g_softness, 0.01);
     float lo   = clamp(g_threshold - soft, 0.0, 0.99);

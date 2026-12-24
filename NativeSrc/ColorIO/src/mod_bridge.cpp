@@ -1,6 +1,7 @@
 #include "common_colorio.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "hdr_codecs.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace scio {
@@ -36,6 +37,16 @@ bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
     return def;
 }
 
+std::string arg_s(SCRIPT_MODULE_PARAM* p, int idx) {
+    if (!p || !p->get_param_num || !p->get_param_string || idx >= p->get_param_num()) return {};
+    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
+        PARAM_TYPE t = p->get_param_type(idx);
+        if (t != PARAM_TYPE::STRING) return {};
+    }
+    LPCSTR s = p->get_param_string(idx);
+    return (s && s[0] != '\0') ? std::string(s) : std::string{};
+}
+
 void push_enqueued(SCRIPT_MODULE_PARAM* p, const ColorGpuCommand& cmd) {
     if (!g_cmd_queue) {
         if (p && p->set_error) p->set_error("ColorIO: plugin not initialized");
@@ -52,7 +63,7 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     ColorGpuCommand cmd{};
     cmd.op                 = ColorOp::AcesLogGrade;
     cmd.aces.idt_mode      = clamp_i(arg_i(p, 0,  0), 0, 9);
-    cmd.aces.odt_mode      = clamp_i(arg_i(p, 1,  2), 0, 6);
+    cmd.aces.odt_mode      = clamp_i(arg_i(p, 1,  2), 0, static_cast<int>(kMaxOdtMode));
     cmd.aces.exposure_ev   = clamp_f(arg_f(p, 2,  0.0f), -12.0f, 12.0f);
     cmd.aces.temperature   = clamp_f(arg_f(p, 3,  0.0f),  -1.0f,  1.0f);
     cmd.aces.tint          = clamp_f(arg_f(p, 4,  0.0f),  -1.0f,  1.0f);
@@ -84,6 +95,20 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     cmd.aces.sat_shadow    = clamp_f(arg_f(p, 34, 0.0f), -1.0f, 2.0f);
     cmd.aces.sat_highlight = clamp_f(arg_f(p, 35, 0.0f), -1.0f, 2.0f);
     cmd.aces.mix           = clamp_f(arg_f(p, 36, 1.0f),  0.0f, 1.0f);
+
+    // Optional v2 extended arguments (100% backward compatible with 37-arg calls)
+    cmd.aces.offset_r      = clamp_f(arg_f(p, 37, 0.0f), -1.0f, 1.0f);
+    cmd.aces.offset_g      = clamp_f(arg_f(p, 38, 0.0f), -1.0f, 1.0f);
+    cmd.aces.offset_b      = clamp_f(arg_f(p, 39, 0.0f), -1.0f, 1.0f);
+    cmd.aces.offset_master = clamp_f(arg_f(p, 40, 0.0f), -1.0f, 1.0f);
+    cmd.aces.peak_nits     = clamp_f(arg_f(p, 41, 100.0f), 100.0f, 10000.0f);
+
+    std::string lut_utf8   = arg_s(p, 42);
+    if (!lut_utf8.empty()) {
+        cmd.aces.lut_path = utf8_to_wide(lut_utf8.c_str());
+    }
+    cmd.aces.lut_strength  = clamp_f(arg_f(p, 43, 0.0f), 0.0f, 1.0f);
+    cmd.aces.lut_space     = clamp_i(arg_i(p, 44, 0), 0, 1);
 
     push_enqueued(p, cmd);
     SCIO_MOD_CATCH(p)
@@ -120,6 +145,12 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "pool_kb",
         "has_hidemenu",
         "has_exr_rle",
+        "has_exr_zip",
+        "has_exr_tiled",
+        "has_exr_aov",
+        "has_cube_lut3d",
+        "has_aces2_jmh",
+        "has_async_scopes",
         "has_hdr_rgbe",
         "has_pfm",
         "has_opt_bus",
@@ -132,9 +163,15 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         static_cast<int>(ver),
         static_cast<int>(ColorGpuEngine::kShaderCount),
         10,
-        7,
+        static_cast<int>(kMaxOdtMode + 1u),
         pool_kb,
         (ver >= kVerHideMenu) ? 1 : 0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
         1,
         1,
         1,
@@ -147,7 +184,6 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_CATCH(p)
 }
 
-// 4. clear_cache() -> bool (empties VRAM pool & arms ClearState()+Flush())
 void mod_clear_cache(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
     if (g_cmd_queue) g_cmd_queue->clear();
@@ -233,6 +269,32 @@ void mod_get_project_prefs(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_CATCH(p)
 }
 
+void mod_set_exr_aov_layer(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    std::string layer = arg_s(p, 0);
+    ProjectColorPrefs pr = get_project_prefs();
+    pr.exr_aov_layer = layer.empty() ? "RGB" : layer;
+    set_project_prefs(pr);
+    if (p && p->push_result_boolean) p->push_result_boolean(true);
+    SCIO_MOD_CATCH(p)
+}
+
+void mod_list_exr_layers(SCRIPT_MODULE_PARAM* p) {
+    SCIO_MOD_TRY
+    std::string path_u8 = arg_s(p, 0);
+    std::vector<std::string> layers;
+    if (!path_u8.empty()) {
+        list_exr_layers(utf8_to_wide(path_u8.c_str()).c_str(), layers);
+    }
+    std::string joined;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (i > 0) joined.push_back(',');
+        joined += layers[i];
+    }
+    if (p && p->push_result_string) p->push_result_string(joined.c_str());
+    SCIO_MOD_CATCH(p)
+}
+
 SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"prepare_aces_grade",   &mod_prepare_aces_grade },
     { L"prepare_scopes",       &mod_prepare_scopes },
@@ -240,14 +302,16 @@ SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
     { L"clear_cache",          &mod_clear_cache },
     { L"get_last_scope_stats", &mod_get_last_scope_stats },
     { L"get_project_prefs",    &mod_get_project_prefs },
+    { L"set_exr_aov_layer",    &mod_set_exr_aov_layer },
+    { L"list_exr_layers",      &mod_list_exr_layers },
     { nullptr,                 nullptr }
 };
 
-}
+} // namespace
 
 SCRIPT_MODULE_TABLE g_scio_mod_table = {
-    L"ColorIO ACES 2.0 / Log Grading, GPU Video Scopes & Native HDR I/O Module v1.0.0",
+    L"ColorIO ACES 2.0 / Wide-Gamut AP1 / .cube 3D LUT / Async GPU Scopes & EXR ZIP+AOV Module v2.0.0",
     g_scio_mod_functions
 };
 
-}
+} // namespace scio

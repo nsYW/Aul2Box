@@ -47,12 +47,19 @@ inline constexpr DWORD kVerUserDataSafe        = 2005600;
 inline constexpr DWORD kVerHideMenu            = 2011000;
 inline constexpr DWORD kVerCameraSync          = 2011500;
 
-inline constexpr uint32_t kApiVersion          = 10000;
+inline constexpr uint32_t kApiVersion          = 20000;
 inline constexpr uint32_t kMaxParticles        = 1048576u;
 inline constexpr uint32_t kMinParticles        = 64u;
 inline constexpr uint32_t kMaxTextureDim       = 16384u;
 inline constexpr uint64_t kMaxTexturePixels    = 67108864ULL;
-inline constexpr uint64_t kDefaultMaxVramBytes = 384ULL * 1024ULL * 1024ULL;
+inline constexpr uint64_t kDefaultMaxVramBytes = 512ULL * 1024ULL * 1024ULL;
+
+inline double qpc_now_us() noexcept {
+    LARGE_INTEGER freq{}, cnt{};
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return 0.0;
+    QueryPerformanceCounter(&cnt);
+    return (static_cast<double>(cnt.QuadPart) * 1000000.0) / static_cast<double>(freq.QuadPart);
+}
 
 inline constexpr float kPi      = 3.14159265358979323846f;
 inline constexpr float kDegToRad = kPi / 180.0f;

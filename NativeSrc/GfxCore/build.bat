@@ -21,7 +21,7 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%" mkdir "%OBJ_DIR%"
 if not exist "%GEN_DIR%" mkdir "%GEN_DIR%"
 
-echo === [1/4] Compiling 11 HLSL 5.0 Compute Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
+echo === [1/4] Compiling 13 HLSL 5.0 Compute Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
 for %%S in (jfa_seed jfa_step jfa_sdf rc_2d_cascade rc_2d_resolve kawase_down kawase_up kuwahara_aniso fluid_maccormack fluid_vorticity_proj agx_lut3d_spectral) do (
     python "%AU2KIT%" hlsl-embed "%SH_DIR%\%%S.hlsl" -o "%GEN_DIR%\%%S_dxbc.hpp" --profile cs_5_0 --entry csmain --var g_%%S_cs_dxbc
     if errorlevel 1 (
@@ -29,6 +29,18 @@ for %%S in (jfa_seed jfa_step jfa_sdf rc_2d_cascade rc_2d_resolve kawase_down ka
         popd
         exit /b 1
     )
+)
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\kuwahara_aniso.hlsl" -o "%GEN_DIR%\kuwahara_tensor_h_dxbc.hpp" --profile cs_5_0 --entry cs_tensor_h --var g_kuwahara_tensor_h_cs_dxbc
+if errorlevel 1 (
+    echo [FAIL] Shader compile failed: kuwahara_aniso.hlsl [cs_tensor_h]
+    popd
+    exit /b 1
+)
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\kuwahara_aniso.hlsl" -o "%GEN_DIR%\kuwahara_tensor_v_dxbc.hpp" --profile cs_5_0 --entry cs_tensor_v --var g_kuwahara_tensor_v_cs_dxbc
+if errorlevel 1 (
+    echo [FAIL] Shader compile failed: kuwahara_aniso.hlsl [cs_tensor_v]
+    popd
+    exit /b 1
 )
 
 echo.

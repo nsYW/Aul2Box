@@ -1,7 +1,7 @@
 #include "gpu_renderer.hpp"
-#include "d3d11_state_guard.hpp"
 #include "vector_tess.hpp"
 
+#include <chrono>
 #include <unordered_set>
 
 #include "../shaders/generated/vec_tri_vs_dxbc.hpp"
@@ -55,6 +55,28 @@ struct CBMtsdfDraw {
 };
 static_assert(sizeof(CBMtsdfDraw) == 128 && (sizeof(CBMtsdfDraw) % 16) == 0);
 
+struct CBBlitMask {
+    uint32_t blit_mode[4];
+};
+static_assert(sizeof(CBBlitMask) == 16 && (sizeof(CBBlitMask) % 16) == 0);
+
+uint64_t fnv1a_bytes(const void* data, size_t len) noexcept {
+    uint64_t h = 14695981039346656037ULL;
+    const auto* p = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < len; ++i) {
+        h ^= static_cast<uint64_t>(p[i]);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+uint32_t float_to_bits(float v) noexcept {
+    if (std::abs(v) < 1e-7f) v = 0.0f;
+    uint32_t u = 0;
+    std::memcpy(&u, &v, sizeof(u));
+    return u;
+}
+
 DXGI_FORMAT resolve_typed_rtv_format(DXGI_FORMAT fmt) noexcept {
     switch (fmt) {
         case DXGI_FORMAT_R16G16B16A16_TYPELESS: return DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -77,12 +99,42 @@ bool create_dynamic_cb(ID3D11Device* dev, UINT bytes, ComPtr<ID3D11Buffer>& out)
 
 }
 
-bool VectorGpuRenderer::load_or_get_svg_cpu(const std::wstring& path, VectorScene& out_scene) {
+VectorGpuRenderer::StaticMeshKey VectorGpuRenderer::build_static_mesh_key(
+    uint64_t src_hash, const FileStamp& stamp, uint32_t width, uint32_t height,
+    const PathModifierParams& mods, float pos_x, float pos_y, float scale,
+    float rotate_deg, float hdr_boost, float opacity) noexcept
+{
+    StaticMeshKey k{};
+    k.src_hash = src_hash;
+    k.stamp_hi = stamp.mtime;
+    k.stamp_lo = stamp.size;
+    k.width    = width;
+    k.height   = height;
+    k.fbits[0]  = float_to_bits(mods.trim_start);
+    k.fbits[1]  = float_to_bits(mods.trim_end);
+    k.fbits[2]  = float_to_bits(mods.trim_offset);
+    k.fbits[3]  = float_to_bits(mods.stroke_scale);
+    k.fbits[4]  = float_to_bits(mods.dash_len);
+    k.fbits[5]  = float_to_bits(mods.dash_gap);
+    k.fbits[6]  = float_to_bits(mods.dash_offset);
+    k.fbits[7]  = float_to_bits(mods.path_offset);
+    k.fbits[8]  = float_to_bits(pos_x);
+    k.fbits[9]  = float_to_bits(pos_y);
+    k.fbits[10] = float_to_bits(scale);
+    k.fbits[11] = float_to_bits(rotate_deg);
+    k.fbits[12] = float_to_bits(hdr_boost);
+    k.fbits[13] = float_to_bits(opacity);
+    return k;
+}
+
+bool VectorGpuRenderer::load_or_get_svg_cpu(const std::wstring& path, VectorScene& out_scene, FileStamp* out_stamp, uint64_t* out_key_hash) {
     out_scene = VectorScene{};
     if (path.empty()) return false;
     FileStamp st{};
     if (!stat_file_w(path, st)) return false;
     std::wstring key = canonical_path_key_w(path);
+    if (out_stamp)    *out_stamp    = st;
+    if (out_key_hash) *out_key_hash = fnv1a_bytes(key.data(), key.size() * sizeof(wchar_t));
 
     {
         std::lock_guard<std::mutex> lk(m_cpu_mtx);
@@ -107,6 +159,40 @@ bool VectorGpuRenderer::load_or_get_svg_cpu(const std::wstring& path, VectorScen
             m_svg_cache.erase(oldest);
         }
         m_svg_cache[key] = CachedSvg{ st, ++m_cpu_tick, parsed };
+    }
+    out_scene = std::move(parsed);
+    return true;
+}
+
+bool VectorGpuRenderer::parse_or_get_svg_text_cpu(const std::string& svg_text, VectorScene& out_scene, uint64_t* out_key_hash) {
+    out_scene = VectorScene{};
+    if (svg_text.empty()) return false;
+    uint64_t h = fnv1a_bytes(svg_text.data(), svg_text.size()) ^ (static_cast<uint64_t>(svg_text.size()) * 0x9E3779B97F4A7C15ULL);
+    if (out_key_hash) *out_key_hash = h;
+
+    {
+        std::lock_guard<std::mutex> lk(m_cpu_mtx);
+        auto it = m_svg_text_cache.find(h);
+        if (it != m_svg_text_cache.end() && it->second.scene.valid) {
+            it->second.tick = ++m_cpu_tick;
+            out_scene = it->second.scene;
+            return true;
+        }
+    }
+
+    VectorScene parsed;
+    if (!parse_svg_text(svg_text, parsed) || !parsed.valid) return false;
+
+    {
+        std::lock_guard<std::mutex> lk(m_cpu_mtx);
+        while (m_svg_text_cache.size() >= 32) {
+            auto oldest = m_svg_text_cache.begin();
+            for (auto it = m_svg_text_cache.begin(); it != m_svg_text_cache.end(); ++it) {
+                if (it->second.tick < oldest->second.tick) oldest = it;
+            }
+            m_svg_text_cache.erase(oldest);
+        }
+        m_svg_text_cache[h] = CachedInlineSvg{ h, ++m_cpu_tick, parsed };
     }
     out_scene = std::move(parsed);
     return true;
@@ -149,6 +235,14 @@ FileInfoSummary VectorGpuRenderer::get_file_info_cpu(const std::wstring& path) {
     if (path.empty()) return info;
     std::wstring ext = get_lower_ext_w(path);
 
+    auto count_path_shapes = [](const VectorScene& sc) -> int {
+        int n = 0;
+        for (const auto& s : sc.shapes) {
+            if (s.node_kind == ShapeNodeKind::Path) ++n;
+        }
+        return n;
+    };
+
     if (ext == L".json" || ext == L".lottie") {
         auto doc = load_or_get_lottie_cpu(path);
         if (doc) return summarize_lottie(*doc);
@@ -163,7 +257,7 @@ FileInfoSummary VectorGpuRenderer::get_file_info_cpu(const std::wstring& path) {
             info.height = static_cast<int>(std::llround(sc.view_h));
             info.fps    = 0;
             info.duration_ms = 0;
-            info.shapes = static_cast<int>(sc.shapes.size());
+            info.shapes = count_path_shapes(sc);
             info.layers = sc.layer_count;
             return info;
         }
@@ -177,7 +271,7 @@ FileInfoSummary VectorGpuRenderer::get_file_info_cpu(const std::wstring& path) {
         info.format = 1;
         info.width  = static_cast<int>(std::llround(sc.view_w));
         info.height = static_cast<int>(std::llround(sc.view_h));
-        info.shapes = static_cast<int>(sc.shapes.size());
+        info.shapes = count_path_shapes(sc);
         info.layers = sc.layer_count;
     }
     return info;
@@ -211,14 +305,14 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
         return false;
     };
 
-    if (FAILED(dev->CreateVertexShader(g_vec_tri_vs_dxbc,      sizeof(g_vec_tri_vs_dxbc),      nullptr, m_vs_vec.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreatePixelShader(g_vec_tri_ps_dxbc,       sizeof(g_vec_tri_ps_dxbc),      nullptr, m_ps_vec.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreateComputeShader(g_mtsdf_gen_cs_dxbc,   sizeof(g_mtsdf_gen_cs_dxbc),    nullptr, m_cs_mtsdf_gen.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreateComputeShader(g_mtsdf_correct_cs_dxbc, sizeof(g_mtsdf_correct_cs_dxbc), nullptr, m_cs_mtsdf_correct.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreateVertexShader(g_mtsdf_render_vs_dxbc, sizeof(g_mtsdf_render_vs_dxbc), nullptr, m_vs_mtsdf_render.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreatePixelShader(g_mtsdf_render_ps_dxbc,  sizeof(g_mtsdf_render_ps_dxbc), nullptr, m_ps_mtsdf_render.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreateVertexShader(g_fullscreen_vs_dxbc,   sizeof(g_fullscreen_vs_dxbc),   nullptr, m_vs_fullscreen.GetAddressOf()))) return fail();
-    if (FAILED(dev->CreatePixelShader(g_blit_ps_dxbc,          sizeof(g_blit_ps_dxbc),         nullptr, m_ps_blit.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreateVertexShader(g_vec_tri_vs_dxbc,        sizeof(g_vec_tri_vs_dxbc),        nullptr, m_vs_vec.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreatePixelShader(g_vec_tri_ps_dxbc,         sizeof(g_vec_tri_ps_dxbc),        nullptr, m_ps_vec.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreateComputeShader(g_mtsdf_gen_cs_dxbc,     sizeof(g_mtsdf_gen_cs_dxbc),      nullptr, m_cs_mtsdf_gen.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreateComputeShader(g_mtsdf_correct_cs_dxbc, sizeof(g_mtsdf_correct_cs_dxbc),  nullptr, m_cs_mtsdf_correct.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreateVertexShader(g_mtsdf_render_vs_dxbc,   sizeof(g_mtsdf_render_vs_dxbc),   nullptr, m_vs_mtsdf_render.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreatePixelShader(g_mtsdf_render_ps_dxbc,    sizeof(g_mtsdf_render_ps_dxbc),   nullptr, m_ps_mtsdf_render.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreateVertexShader(g_fullscreen_vs_dxbc,     sizeof(g_fullscreen_vs_dxbc),     nullptr, m_vs_fullscreen.GetAddressOf()))) return fail();
+    if (FAILED(dev->CreatePixelShader(g_blit_ps_dxbc,            sizeof(g_blit_ps_dxbc),           nullptr, m_ps_blit.GetAddressOf()))) return fail();
 
     {
         const D3D11_INPUT_ELEMENT_DESC vec_il[] = {
@@ -242,6 +336,7 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
     if (!create_dynamic_cb(dev, sizeof(CBMtsdfGen),     m_cb_mtsdf_gen))     return fail();
     if (!create_dynamic_cb(dev, sizeof(CBMtsdfCorrect), m_cb_mtsdf_correct)) return fail();
     if (!create_dynamic_cb(dev, sizeof(CBMtsdfDraw),    m_cb_mtsdf_draw))    return fail();
+    if (!create_dynamic_cb(dev, sizeof(CBBlitMask),     m_cb_blit_mask))     return fail();
 
     {
         D3D11_RASTERIZER_DESC rd{};
@@ -257,7 +352,37 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
         D3D11_DEPTH_STENCIL_DESC ds{};
         ds.DepthEnable    = FALSE;
         ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        ds.StencilEnable  = FALSE;
         if (FAILED(dev->CreateDepthStencilState(&ds, m_ds_none.GetAddressOf()))) return fail();
+
+        // Stencil Write (Replace unconditionally with StencilRef -> Add/Sub)
+        D3D11_DEPTH_STENCIL_DESC dsw{};
+        dsw.DepthEnable                  = FALSE;
+        dsw.DepthWriteMask               = D3D11_DEPTH_WRITE_MASK_ZERO;
+        dsw.StencilEnable                = TRUE;
+        dsw.StencilReadMask              = 0xFF;
+        dsw.StencilWriteMask             = 0xFF;
+        dsw.FrontFace.StencilFailOp      = D3D11_STENCIL_OP_KEEP;
+        dsw.FrontFace.StencilDepthFailOp = D3D11_STENCIL_OP_KEEP;
+        dsw.FrontFace.StencilPassOp      = D3D11_STENCIL_OP_REPLACE;
+        dsw.FrontFace.StencilFunc        = D3D11_COMPARISON_ALWAYS;
+        dsw.BackFace                     = dsw.FrontFace;
+        if (FAILED(dev->CreateDepthStencilState(&dsw, m_ds_clip_write.GetAddressOf()))) return fail();
+
+        // Stencil Intersect (Idempotent: if Stencil == cur_ref, INCR_SAT -> cur_ref + 1)
+        D3D11_DEPTH_STENCIL_DESC dsi = dsw;
+        dsi.FrontFace.StencilPassOp = D3D11_STENCIL_OP_INCR_SAT;
+        dsi.FrontFace.StencilFunc   = D3D11_COMPARISON_EQUAL;
+        dsi.BackFace                = dsi.FrontFace;
+        if (FAILED(dev->CreateDepthStencilState(&dsi, m_ds_clip_intersect.GetAddressOf()))) return fail();
+
+        // Stencil Test (Keep stencil, draw only where Stencil == cur_ref)
+        D3D11_DEPTH_STENCIL_DESC dst = dsw;
+        dst.StencilWriteMask        = 0x00;
+        dst.FrontFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
+        dst.FrontFace.StencilFunc   = D3D11_COMPARISON_EQUAL;
+        dst.BackFace                = dst.FrontFace;
+        if (FAILED(dev->CreateDepthStencilState(&dst, m_ds_clip_test.GetAddressOf()))) return fail();
     }
     {
         D3D11_BLEND_DESC bd{};
@@ -273,6 +398,9 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
 
         bd.RenderTarget[0].BlendEnable = FALSE;
         if (FAILED(dev->CreateBlendState(&bd, m_bs_opaque.GetAddressOf()))) return fail();
+
+        bd.RenderTarget[0].RenderTargetWriteMask = 0;
+        if (FAILED(dev->CreateBlendState(&bd, m_bs_no_color.GetAddressOf()))) return fail();
     }
     {
         D3D11_SAMPLER_DESC sd{};
@@ -288,8 +416,9 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
 
     m_msaa_samples = 1;
     for (UINT cand : { 4u, 2u }) {
-        UINT q = 0;
-        if (SUCCEEDED(dev->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, cand, &q)) && q > 0) {
+        UINT qc = 0, qd = 0;
+        if (SUCCEEDED(dev->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, cand, &qc)) && qc > 0 &&
+            SUCCEEDED(dev->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT,  cand, &qd)) && qd > 0) {
             m_msaa_samples = cand;
             break;
         }
@@ -301,7 +430,7 @@ bool VectorGpuRenderer::ensure_device_locked(ID3D11Device* dev) {
 
 bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0 || width > kMaxCanvasDim || height > kMaxCanvasDim) return false;
-    if (m_rt_width == width && m_rt_height == height && m_msaa_color_rtv) {
+    if (m_rt_width == width && m_rt_height == height && m_msaa_color_rtv && m_msaa_dsv) {
         return true;
     }
     release_rt_resources_locked();
@@ -318,10 +447,106 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_color.GetAddressOf()))) return false;
     if (FAILED(m_device->CreateRenderTargetView(m_msaa_color.Get(), nullptr, m_msaa_color_rtv.GetAddressOf()))) return false;
 
+    D3D11_TEXTURE2D_DESC dsd{};
+    dsd.Width            = width;
+    dsd.Height           = height;
+    dsd.MipLevels        = 1;
+    dsd.ArraySize        = 1;
+    dsd.Format           = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dsd.SampleDesc.Count = m_msaa_samples;
+    dsd.Usage            = D3D11_USAGE_DEFAULT;
+    dsd.BindFlags        = D3D11_BIND_DEPTH_STENCIL;
+    if (FAILED(m_device->CreateTexture2D(&dsd, nullptr, m_msaa_ds.GetAddressOf()))) return false;
+    if (FAILED(m_device->CreateDepthStencilView(m_msaa_ds.Get(), nullptr, m_msaa_dsv.GetAddressOf()))) return false;
+
     m_rt_width  = width;
     m_rt_height = height;
-    m_rt_bytes  = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * static_cast<uint64_t>(m_msaa_samples) * 8ULL;
+    m_rt_bytes  = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * static_cast<uint64_t>(m_msaa_samples) * 12ULL; // 8B FP16 + 4B D24S8
     return true;
+}
+
+bool VectorGpuRenderer::ensure_mask_layer_locked(size_t depth) {
+    if (depth >= kMaxMaskDepth || m_rt_width == 0 || m_rt_height == 0) return false;
+    auto& layer = m_mask_layers[depth];
+    if (layer.rtv_content && layer.srv_content && layer.rtv_matte && layer.srv_matte) {
+        return true;
+    }
+    layer.reset();
+
+    auto make_pair = [&](ComPtr<ID3D11Texture2D>& msaa, ComPtr<ID3D11RenderTargetView>& rtv,
+                         ComPtr<ID3D11Texture2D>& res,  ComPtr<ID3D11ShaderResourceView>& srv) -> bool {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width            = m_rt_width;
+        td.Height           = m_rt_height;
+        td.MipLevels        = 1;
+        td.ArraySize        = 1;
+        td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = m_msaa_samples;
+        td.Usage            = D3D11_USAGE_DEFAULT;
+        td.BindFlags        = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, msaa.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateRenderTargetView(msaa.Get(), nullptr, rtv.GetAddressOf()))) return false;
+
+        td.SampleDesc.Count = 1;
+        td.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(m_device->CreateTexture2D(&td, nullptr, res.GetAddressOf()))) return false;
+        if (FAILED(m_device->CreateShaderResourceView(res.Get(), nullptr, srv.GetAddressOf()))) return false;
+        return true;
+    };
+
+    if (!make_pair(layer.msaa_content, layer.rtv_content, layer.res_content, layer.srv_content) ||
+        !make_pair(layer.msaa_matte,   layer.rtv_matte,   layer.res_matte,   layer.srv_matte)) {
+        layer.reset();
+        return false;
+    }
+
+    const uint64_t per_tex = static_cast<uint64_t>(m_rt_width) * static_cast<uint64_t>(m_rt_height) * 8ULL;
+    layer.bytes = 2ULL * per_tex * (static_cast<uint64_t>(m_msaa_samples) + 1ULL);
+    return true;
+}
+
+void VectorGpuRenderer::atlas_reset_lru_locked() {
+    m_atlas_map.clear();
+    m_slot_owner.fill(0);
+    m_lru_prev.fill(-1);
+    m_lru_next.fill(-1);
+    m_lru_head = -1;
+    m_lru_tail = -1;
+    m_free_slots.clear();
+    m_free_slots.reserve(kAtlasSlots);
+    for (uint32_t i = kAtlasSlots; i-- > 0;) {
+        m_free_slots.push_back(i);
+    }
+}
+
+void VectorGpuRenderer::lru_detach_locked(uint32_t slot_idx) noexcept {
+    const int32_t idx = static_cast<int32_t>(slot_idx);
+    const int32_t p   = m_lru_prev[slot_idx];
+    const int32_t n   = m_lru_next[slot_idx];
+    if (p >= 0) m_lru_next[static_cast<size_t>(p)] = n;
+    else if (m_lru_head == idx) m_lru_head = n;
+    if (n >= 0) m_lru_prev[static_cast<size_t>(n)] = p;
+    else if (m_lru_tail == idx) m_lru_tail = p;
+    m_lru_prev[slot_idx] = -1;
+    m_lru_next[slot_idx] = -1;
+}
+
+void VectorGpuRenderer::lru_push_front_locked(uint32_t slot_idx) noexcept {
+    const int32_t idx = static_cast<int32_t>(slot_idx);
+    m_lru_prev[slot_idx] = -1;
+    m_lru_next[slot_idx] = m_lru_head;
+    if (m_lru_head >= 0) {
+        m_lru_prev[static_cast<size_t>(m_lru_head)] = idx;
+    } else {
+        m_lru_tail = idx;
+    }
+    m_lru_head = idx;
+}
+
+void VectorGpuRenderer::lru_touch_locked(uint32_t slot_idx) noexcept {
+    if (m_lru_head == static_cast<int32_t>(slot_idx)) return;
+    lru_detach_locked(slot_idx);
+    lru_push_front_locked(slot_idx);
 }
 
 bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
@@ -342,7 +567,7 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
         if (FAILED(m_device->CreateUnorderedAccessView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_uav.ReleaseAndGetAddressOf()))) return false;
         if (FAILED(m_device->CreateShaderResourceView(m_mtsdf_raw_tile.Get(), nullptr, m_mtsdf_raw_srv.ReleaseAndGetAddressOf()))) return false;
     }
-    // 2. 1024x1024 Persistent MTSDF Atlas
+    // 2048x2048 Persistent LRU MTSDF Atlas (1024 slots of 64x64)
     {
         D3D11_TEXTURE2D_DESC td{};
         td.Width            = kMtsdfAtlasSize;
@@ -359,8 +584,7 @@ bool VectorGpuRenderer::ensure_mtsdf_atlas_locked() {
     }
     m_atlas_bytes = static_cast<uint64_t>(kMtsdfAtlasSize) * kMtsdfAtlasSize * 8ULL +
                     static_cast<uint64_t>(kMtsdfTileSize) * kMtsdfTileSize * 8ULL;
-    m_atlas_map.clear();
-    m_slot_owner.fill(0);
+    atlas_reset_lru_locked();
     return true;
 }
 
@@ -434,22 +658,30 @@ bool VectorGpuRenderer::ensure_seg_buf_locked(size_t seg_count) {
 void VectorGpuRenderer::release_rt_resources_locked() {
     m_msaa_color_rtv.Reset();
     m_msaa_color.Reset();
+    m_msaa_dsv.Reset();
+    m_msaa_ds.Reset();
     m_resolved_color_srv.Reset();
     m_resolved_color.Reset();
+    for (auto& ml : m_mask_layers) ml.reset();
     m_rt_width  = 0;
     m_rt_height = 0;
     m_rt_bytes  = 0;
 }
 
+void VectorGpuRenderer::release_static_mesh_cache_locked() {
+    m_static_mesh_cache.clear();
+    m_static_mesh_bytes = 0;
+}
+
 void VectorGpuRenderer::release_device_resources_locked() {
     // CRITICAL: NEVER touch ID3D11DeviceContext (or call ClearState/Flush) here!
-    // UninitializePlugin() runs on the UI thread while other plugins/host own the ImmediateContext.
     m_device_ready = false;
 
+    m_gpu_timer.reset();
+    release_static_mesh_cache_locked();
     release_rt_resources_locked();
 
-    m_atlas_map.clear();
-    m_slot_owner.fill(0);
+    atlas_reset_lru_locked();
     m_atlas_bytes = 0;
     m_seg_srv.Reset();
     m_seg_buf.Reset();
@@ -469,11 +701,16 @@ void VectorGpuRenderer::release_device_resources_locked() {
     m_vec_ib_cap = 0;
 
     m_samp_linear_clamp.Reset();
+    m_bs_no_color.Reset();
     m_bs_opaque.Reset();
     m_bs_premul.Reset();
+    m_ds_clip_test.Reset();
+    m_ds_clip_intersect.Reset();
+    m_ds_clip_write.Reset();
     m_ds_none.Reset();
     m_rs_msaa.Reset();
 
+    m_cb_blit_mask.Reset();
     m_cb_mtsdf_draw.Reset();
     m_cb_mtsdf_correct.Reset();
     m_cb_mtsdf_gen.Reset();
@@ -494,59 +731,181 @@ void VectorGpuRenderer::release_device_resources_locked() {
     m_device.Reset();
 }
 
-bool VectorGpuRenderer::render_vector_mesh_locked(
-    ID3D11DeviceContext*     ctx,
-    uint32_t                 width,
-    uint32_t                 height,
-    const TessellatedMesh2D& mesh)
+bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
+    ID3D11DeviceContext*             ctx,
+    D3D11StateGuard&                 guard,
+    uint32_t                         width,
+    uint32_t                         height,
+    const std::vector<DrawBatchGPU>& batches,
+    ID3D11Buffer*                    vb,
+    ID3D11Buffer*                    ib,
+    int&                             out_draws)
 {
     const float clear_rgba[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     ctx->ClearRenderTargetView(m_msaa_color_rtv.Get(), clear_rgba);
 
-    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.batches.empty()) {
+    if (batches.empty() || !vb || !ib) {
         return true;
     }
 
-    const size_t vb_bytes = mesh.vertices.size() * sizeof(VecVertexGPU);
-    const size_t ib_bytes = mesh.indices.size()  * sizeof(uint32_t);
-    if (!ensure_dynamic_vb_ib_locked(vb_bytes, ib_bytes)) return false;
-
-    {
-        D3D11_MAPPED_SUBRESOURCE mv{};
-        if (FAILED(ctx->Map(m_vec_vb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mv))) return false;
-        std::memcpy(mv.pData, mesh.vertices.data(), vb_bytes);
-        ctx->Unmap(m_vec_vb.Get(), 0);
-
-        D3D11_MAPPED_SUBRESOURCE mi{};
-        if (FAILED(ctx->Map(m_vec_ib.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mi))) return false;
-        std::memcpy(mi.pData, mesh.indices.data(), ib_bytes);
-        ctx->Unmap(m_vec_ib.Get(), 0);
-    }
-
-    ID3D11RenderTargetView* rtv = m_msaa_color_rtv.Get();
-    ctx->OMSetRenderTargets(1, &rtv, nullptr);
-    D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
-    ctx->RSSetViewports(1, &vp);
-    ctx->RSSetState(m_rs_msaa.Get());
-    ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
+    const D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
     const float bf[4] = { 0, 0, 0, 0 };
-    ctx->OMSetBlendState(m_bs_premul.Get(), bf, 0xFFFFFFFFu);
 
-    ctx->IASetInputLayout(m_il_vec.Get());
-    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    UINT stride = sizeof(VecVertexGPU);
-    UINT offset = 0;
-    ID3D11Buffer* vb = m_vec_vb.Get();
-    ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
-    ctx->IASetIndexBuffer(m_vec_ib.Get(), DXGI_FORMAT_R32_UINT, 0);
+    auto bind_vec_pipeline = [&](ID3D11RenderTargetView* cur_rtv, ID3D11DepthStencilState* cur_ds, UINT cur_ref, ID3D11BlendState* cur_bs) {
+        ctx->OMSetRenderTargets(1, &cur_rtv, m_msaa_dsv.Get());
+        ctx->RSSetViewports(1, &vp);
+        ctx->RSSetState(m_rs_msaa.Get());
+        ctx->OMSetDepthStencilState(cur_ds, cur_ref);
+        ctx->OMSetBlendState(cur_bs, bf, 0xFFFFFFFFu);
 
-    ctx->VSSetShader(m_vs_vec.Get(), nullptr, 0);
-    ctx->PSSetShader(m_ps_vec.Get(), nullptr, 0);
-    ID3D11Buffer* cb = m_cb_vec.Get();
-    ctx->VSSetConstantBuffers(0, 1, &cb);
-    ctx->PSSetConstantBuffers(0, 1, &cb);
+        ctx->IASetInputLayout(m_il_vec.Get());
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        UINT stride = sizeof(VecVertexGPU);
+        UINT offset = 0;
+        ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+        ctx->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
 
-    for (const auto& batch : mesh.batches) {
+        ctx->VSSetShader(m_vs_vec.Get(), nullptr, 0);
+        ctx->PSSetShader(m_ps_vec.Get(), nullptr, 0);
+        ID3D11Buffer* cb = m_cb_vec.Get();
+        ctx->VSSetConstantBuffers(0, 1, &cb);
+        ctx->PSSetConstantBuffers(0, 1, &cb);
+    };
+
+    struct ActiveMaskFrame {
+        size_t   slot_idx = 0;
+        MaskMode mode     = MaskMode::Alpha;
+        bool     in_matte = false;
+    };
+    std::vector<ActiveMaskFrame> mask_stack;
+    mask_stack.reserve(kMaxMaskDepth);
+
+    ID3D11RenderTargetView*  active_rtv = m_msaa_color_rtv.Get();
+    ID3D11DepthStencilState* active_ds  = m_ds_none.Get();
+    UINT                     active_ref = 0u;
+    ID3D11BlendState*        active_bs  = m_bs_premul.Get();
+
+    bind_vec_pipeline(active_rtv, active_ds, active_ref, active_bs);
+
+    auto bind_clip_cb = [&]() -> bool {
+        CBVectorDraw cbd{};
+        cbd.canvas_params[0] = 1.0f / static_cast<float>(width);
+        cbd.canvas_params[1] = 1.0f / static_cast<float>(height);
+        cbd.canvas_params[2] = 1.0f;
+        cbd.canvas_params[3] = 1.0f;
+        cbd.solid_color[0] = cbd.solid_color[1] = cbd.solid_color[2] = cbd.solid_color[3] = 1.0f;
+        return update_cb(ctx, m_cb_vec.Get(), &cbd, sizeof(cbd));
+    };
+
+    for (const auto& batch : batches) {
+        if (batch.cmd == BatchCmd::MaskBeginContent) {
+            if (mask_stack.size() < kMaxMaskDepth && ensure_mask_layer_locked(mask_stack.size())) {
+                size_t idx = mask_stack.size();
+                mask_stack.push_back({ idx, batch.mask_mode, false });
+                active_rtv = m_mask_layers[idx].rtv_content.Get();
+                ctx->ClearRenderTargetView(active_rtv, clear_rgba);
+                ctx->OMSetRenderTargets(1, &active_rtv, m_msaa_dsv.Get());
+            }
+            continue;
+        }
+        if (batch.cmd == BatchCmd::MaskBeginMatte) {
+            if (!mask_stack.empty()) {
+                auto& top = mask_stack.back();
+                top.in_matte = true;
+                active_rtv = m_mask_layers[top.slot_idx].rtv_matte.Get();
+                ctx->ClearRenderTargetView(active_rtv, clear_rgba);
+                ctx->OMSetRenderTargets(1, &active_rtv, m_msaa_dsv.Get());
+            }
+            continue;
+        }
+        if (batch.cmd == BatchCmd::MaskComposite) {
+            if (!mask_stack.empty()) {
+                ActiveMaskFrame top = mask_stack.back();
+                mask_stack.pop_back();
+                auto& layer = m_mask_layers[top.slot_idx];
+
+                // Unbind RTVs before resolving / binding as PS SRVs
+                guard.unbind_hazards();
+
+                if (m_msaa_samples > 1) {
+                    ctx->ResolveSubresource(layer.res_content.Get(), 0, layer.msaa_content.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                    ctx->ResolveSubresource(layer.res_matte.Get(),   0, layer.msaa_matte.Get(),   0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                } else {
+                    ctx->CopySubresourceRegion(layer.res_content.Get(), 0, 0, 0, 0, layer.msaa_content.Get(), 0, nullptr);
+                    ctx->CopySubresourceRegion(layer.res_matte.Get(),   0, 0, 0, 0, layer.msaa_matte.Get(),   0, nullptr);
+                }
+
+                if (mask_stack.empty()) {
+                    active_rtv = m_msaa_color_rtv.Get();
+                } else {
+                    const auto& parent = mask_stack.back();
+                    active_rtv = parent.in_matte ? m_mask_layers[parent.slot_idx].rtv_matte.Get()
+                                                 : m_mask_layers[parent.slot_idx].rtv_content.Get();
+                }
+
+                CBBlitMask cbm{};
+                cbm.blit_mode[0] = static_cast<uint32_t>(top.mode);
+                if (update_cb(ctx, m_cb_blit_mask.Get(), &cbm, sizeof(cbm))) {
+                    ctx->OMSetRenderTargets(1, &active_rtv, nullptr);
+                    ctx->RSSetViewports(1, &vp);
+                    ctx->RSSetState(m_rs_msaa.Get());
+                    ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
+                    ctx->OMSetBlendState(m_bs_premul.Get(), bf, 0xFFFFFFFFu);
+
+                    ctx->IASetInputLayout(nullptr);
+                    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    ctx->VSSetShader(m_vs_fullscreen.Get(), nullptr, 0);
+                    ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
+                    ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
+                    ctx->PSSetConstantBuffers(0, 1, cbm_arr);
+                    ID3D11ShaderResourceView* srvs[2] = { layer.srv_content.Get(), layer.srv_matte.Get() };
+                    ID3D11SamplerState*       smps[1] = { m_samp_linear_clamp.Get() };
+                    ctx->PSSetShaderResources(0, 2, srvs);
+                    ctx->PSSetSamplers(0, 1, smps);
+                    ctx->Draw(3, 0);
+                    ++out_draws;
+                }
+
+                ID3D11ShaderResourceView* null_srvs[2] = { nullptr, nullptr };
+                ctx->PSSetShaderResources(0, 2, null_srvs);
+                active_ds  = m_ds_none.Get();
+                active_ref = 0u;
+                active_bs  = m_bs_premul.Get();
+                bind_vec_pipeline(active_rtv, active_ds, active_ref, active_bs);
+            }
+            continue;
+        }
+
+        if (batch.cmd == BatchCmd::ClipClear) {
+            ctx->ClearDepthStencilView(m_msaa_dsv.Get(), D3D11_CLEAR_STENCIL, 1.0f, batch.clip_init_val);
+            continue;
+        }
+        if (batch.cmd == BatchCmd::ClipWriteAdd || batch.cmd == BatchCmd::ClipWriteSub || batch.cmd == BatchCmd::ClipWriteIntersect) {
+            if (batch.index_count < 3) continue;
+            if (!bind_clip_cb()) continue;
+            ID3D11DepthStencilState* ds_state = (batch.cmd == BatchCmd::ClipWriteIntersect)
+                ? m_ds_clip_intersect.Get() : m_ds_clip_write.Get();
+            ctx->OMSetDepthStencilState(ds_state, batch.clip_ref_val);
+            ctx->OMSetBlendState(m_bs_no_color.Get(), bf, 0xFFFFFFFFu);
+            ctx->DrawIndexed(batch.index_count, batch.index_offset, 0);
+            ++out_draws;
+            ctx->OMSetBlendState(active_bs, bf, 0xFFFFFFFFu);
+            ctx->OMSetDepthStencilState(active_ds, active_ref);
+            continue;
+        }
+        if (batch.cmd == BatchCmd::ClipEnable) {
+            active_ds  = m_ds_clip_test.Get();
+            active_ref = batch.clip_ref_val;
+            ctx->OMSetDepthStencilState(active_ds, active_ref);
+            continue;
+        }
+        if (batch.cmd == BatchCmd::ClipDisable) {
+            active_ds  = m_ds_none.Get();
+            active_ref = 0u;
+            ctx->OMSetDepthStencilState(active_ds, active_ref);
+            continue;
+        }
+
         if (batch.index_count < 3) continue;
 
         CBVectorDraw cbd{};
@@ -592,9 +951,43 @@ bool VectorGpuRenderer::render_vector_mesh_locked(
 
         if (!update_cb(ctx, m_cb_vec.Get(), &cbd, sizeof(cbd))) continue;
         ctx->DrawIndexed(batch.index_count, batch.index_offset, 0);
+        ++out_draws;
     }
 
     return true;
+}
+
+bool VectorGpuRenderer::render_vector_mesh_locked(
+    ID3D11DeviceContext*     ctx,
+    D3D11StateGuard&         guard,
+    uint32_t                 width,
+    uint32_t                 height,
+    const TessellatedMesh2D& mesh,
+    int&                     out_draws)
+{
+    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.batches.empty()) {
+        const float clear_rgba[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        ctx->ClearRenderTargetView(m_msaa_color_rtv.Get(), clear_rgba);
+        return true;
+    }
+
+    const size_t vb_bytes = mesh.vertices.size() * sizeof(VecVertexGPU);
+    const size_t ib_bytes = mesh.indices.size()  * sizeof(uint32_t);
+    if (!ensure_dynamic_vb_ib_locked(vb_bytes, ib_bytes)) return false;
+
+    {
+        D3D11_MAPPED_SUBRESOURCE mv{};
+        if (FAILED(ctx->Map(m_vec_vb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mv))) return false;
+        std::memcpy(mv.pData, mesh.vertices.data(), vb_bytes);
+        ctx->Unmap(m_vec_vb.Get(), 0);
+
+        D3D11_MAPPED_SUBRESOURCE mi{};
+        if (FAILED(ctx->Map(m_vec_ib.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mi))) return false;
+        std::memcpy(mi.pData, mesh.indices.data(), ib_bytes);
+        ctx->Unmap(m_vec_ib.Get(), 0);
+    }
+
+    return render_vector_mesh_buffers_locked(ctx, guard, width, height, mesh.batches, m_vec_vb.Get(), m_vec_ib.Get(), out_draws);
 }
 
 bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
@@ -606,9 +999,10 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
 {
     auto it = m_atlas_map.find(geom.key);
     if (it != m_atlas_map.end()) {
-        it->second.last_tick = ++m_atlas_tick;
-        if (it->second.slot_idx < kAtlasSlots) {
-            pinned[it->second.slot_idx] = true;
+        const uint32_t sidx = it->second.slot_idx;
+        if (sidx < kAtlasSlots) {
+            lru_touch_locked(sidx);
+            pinned[sidx] = true;
         }
         out_slot = it->second;
         return true;
@@ -618,35 +1012,48 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
     if (!ensure_seg_buf_locked(geom.segments.size())) return false;
 
     uint32_t slot_idx = 0;
-    bool found_free = false;
-    for (uint32_t i = 0; i < kAtlasSlots; ++i) {
-        if (m_slot_owner[i] == 0 && !pinned[i]) {
-            slot_idx = i;
-            found_free = true;
+    bool got_slot = false;
+    while (!m_free_slots.empty()) {
+        uint32_t cand = m_free_slots.back();
+        m_free_slots.pop_back();
+        if (cand < kAtlasSlots && m_slot_owner[cand] == 0 && !pinned[cand]) {
+            slot_idx = cand;
+            got_slot = true;
             break;
         }
     }
-    if (!found_free) {
-        uint64_t best_tick = UINT64_MAX;
-        uint64_t evict_key = 0;
-        for (const auto& kv : m_atlas_map) {
-            if (kv.second.slot_idx < kAtlasSlots && pinned[kv.second.slot_idx]) continue;
-            if (kv.second.last_tick < best_tick) {
-                best_tick = kv.second.last_tick;
-                slot_idx  = kv.second.slot_idx;
-                evict_key = kv.first;
+    if (!got_slot) {
+        // O(1) amortized LRU eviction from tail, skipping slots pinned in the active draw batch
+        int32_t cur = m_lru_tail;
+        while (cur >= 0) {
+            const uint32_t c = static_cast<uint32_t>(cur);
+            if (!pinned[c]) {
+                slot_idx = c;
+                got_slot = true;
+                break;
             }
+            cur = m_lru_prev[c];
         }
-        if (evict_key == 0) {
-            return false;
+        if (!got_slot) return false;
+
+        const uint64_t evict_key = m_slot_owner[slot_idx];
+        lru_detach_locked(slot_idx);
+        if (evict_key != 0) {
+            m_atlas_map.erase(evict_key);
         }
-        m_atlas_map.erase(evict_key);
-        m_slot_owner[slot_idx] = 0; // Clear owner BEFORE Map/update_cb so any failure never leaks the slot
+        m_slot_owner[slot_idx] = 0;
+        m_atlas_evict_count.fetch_add(1, std::memory_order_relaxed);
     }
+
+    auto recycle_on_fail = [&]() -> bool {
+        m_slot_owner[slot_idx] = 0;
+        m_free_slots.push_back(slot_idx);
+        return false;
+    };
 
     {
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (FAILED(ctx->Map(m_seg_buf.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return false;
+        if (FAILED(ctx->Map(m_seg_buf.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return recycle_on_fail();
         std::memcpy(map.pData, geom.segments.data(), geom.segments.size() * sizeof(MtsdfSegmentGPU));
         ctx->Unmap(m_seg_buf.Get(), 0);
     }
@@ -663,7 +1070,7 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
         cbg.mtsdf_params[2] = static_cast<float>(geom.segments.size());
         cbg.mtsdf_params[3] = geom.winding_sign;
         cbg.tile_info[0]    = 0u;
-        if (!update_cb(ctx, m_cb_mtsdf_gen.Get(), &cbg, sizeof(cbg))) return false;
+        if (!update_cb(ctx, m_cb_mtsdf_gen.Get(), &cbg, sizeof(cbg))) return recycle_on_fail();
 
         ID3D11Buffer* cb = m_cb_mtsdf_gen.Get();
         ID3D11ShaderResourceView* srv = m_seg_srv.Get();
@@ -682,6 +1089,7 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
     const uint32_t dst_x = gx * kMtsdfTileSize;
     const uint32_t dst_y = gy * kMtsdfTileSize;
 
+    // PASS B: Artifact Error Correction -> 2048x2048 Persistent LRU Atlas Slot
     {
         CBMtsdfCorrect cbc{};
         cbc.atlas_dst[0] = dst_x;
@@ -689,7 +1097,7 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
         cbc.atlas_dst[2] = kMtsdfTileSize;
         cbc.corr_cfg[0]  = kMtsdfPxRange;
         cbc.corr_cfg[1]  = 1.05f;
-        if (!update_cb(ctx, m_cb_mtsdf_correct.Get(), &cbc, sizeof(cbc))) return false;
+        if (!update_cb(ctx, m_cb_mtsdf_correct.Get(), &cbc, sizeof(cbc))) return recycle_on_fail();
 
         ID3D11Buffer* cb = m_cb_mtsdf_correct.Get();
         ID3D11ShaderResourceView* srv = m_mtsdf_raw_srv.Get();
@@ -705,9 +1113,8 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
 
     const float inv_atlas = 1.0f / static_cast<float>(kMtsdfAtlasSize);
     AtlasSlot slot{};
-    slot.key       = geom.key;
-    slot.slot_idx  = slot_idx;
-    slot.last_tick = ++m_atlas_tick;
+    slot.key      = geom.key;
+    slot.slot_idx = slot_idx;
     slot.u0 = (static_cast<float>(dst_x) + 0.5f) * inv_atlas;
     slot.v0 = (static_cast<float>(dst_y) + 0.5f) * inv_atlas;
     slot.u1 = (static_cast<float>(dst_x + kMtsdfTileSize) - 0.5f) * inv_atlas;
@@ -715,7 +1122,9 @@ bool VectorGpuRenderer::bake_mtsdf_glyph_locked(
 
     m_slot_owner[slot_idx] = geom.key;
     m_atlas_map[geom.key]  = slot;
-    pinned[slot_idx]       = true;
+    lru_push_front_locked(slot_idx);
+    pinned[slot_idx] = true;
+    m_atlas_bake_count.fetch_add(1, std::memory_order_relaxed);
     out_slot = slot;
     return true;
 }
@@ -725,20 +1134,24 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     D3D11StateGuard&        guard,
     uint32_t                width,
     uint32_t                height,
-    const MtsdfTextRequest& req)
+    const MtsdfTextRequest& req,
+    int&                    out_draws)
 {
     if (!ensure_mtsdf_atlas_locked()) return false;
 
+    const float max_w = (req.box_width  > 8.0f) ? req.box_width  : (static_cast<float>(width)  * 0.92f);
+    const float max_h = (req.box_height > 8.0f) ? req.box_height : (static_cast<float>(height) * 0.92f);
+
     ShapedTextLayout shaped;
-    m_typo.shape_text(req, static_cast<float>(width) * 0.92f, shaped);
+    m_typo.shape_text(req, max_w, shaped, max_h);
 
     const float clear_rgba[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     ctx->ClearRenderTargetView(m_msaa_color_rtv.Get(), clear_rgba);
 
     if (shaped.glyphs.empty()) return true;
 
-    // Partition glyphs into batches containing at most kAtlasSlots unique glyphs each
-    // so mid-frame baking NEVER evicts a glyph referenced by the active batch!
+    // Partition glyphs into batches of <= kAtlasSlots (1024) unique glyphs so mid-batch baking
+    // never evicts an active glyph and multi-pass rendering never re-bakes a batch!
     std::vector<std::pair<size_t, size_t>> batches;
     {
         std::unordered_set<uint64_t> batch_keys;
@@ -778,7 +1191,6 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     std::array<bool, kAtlasSlots> pinned{};
 
     auto bake_batch_range = [&](size_t b0, size_t b1) {
-        // Unbind PS SRV before CS writes to m_mtsdf_atlas_uav (zero D3D11 SRV/UAV hazards!)
         guard.unbind_hazards();
         pinned.fill(false);
         for (size_t i = b0; i < b1; ++i) {
@@ -799,38 +1211,63 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
             if (!slot_ok[i]) continue;
             const auto& pg = shaped.glyphs[i];
             if (!include_color_layers && pg.is_color_layer) continue;
+            if (pg.anim_alpha <= 1e-4f) continue;
 
             const auto& g = *pg.geom;
             const auto& sl = slots[i];
 
-            float lx0 = pg.origin_x + g.bbox_min_x * pg.em_scale;
-            float ly0 = pg.origin_y + g.bbox_min_y * pg.em_scale;
-            float lx1 = pg.origin_x + g.bbox_max_x * pg.em_scale;
-            float ly1 = pg.origin_y + g.bbox_max_y * pg.em_scale;
+            auto xform_local = [&](float lx, float ly) -> Vec2 {
+                Vec2 p{ lx, ly };
+                if (pg.has_local_xform) p = pg.local_xform.apply(p);
+                return { pg.origin_x + p.x, pg.origin_y + p.y };
+            };
+            Vec2 q00 = xform_local(g.bbox_min_x * pg.em_scale, g.bbox_min_y * pg.em_scale);
+            Vec2 q10 = xform_local(g.bbox_max_x * pg.em_scale, g.bbox_min_y * pg.em_scale);
+            Vec2 q11 = xform_local(g.bbox_max_x * pg.em_scale, g.bbox_max_y * pg.em_scale);
+            Vec2 q01 = xform_local(g.bbox_min_x * pg.em_scale, g.bbox_max_y * pg.em_scale);
 
-            Vec2 p00 = text_xform.apply({ lx0, ly0 }) + Vec2(dx, dy);
-            Vec2 p10 = text_xform.apply({ lx1, ly0 }) + Vec2(dx, dy);
-            Vec2 p11 = text_xform.apply({ lx1, ly1 }) + Vec2(dx, dy);
-            Vec2 p01 = text_xform.apply({ lx0, ly1 }) + Vec2(dx, dy);
+            if (std::abs(pg.anim_dx) > 1e-4f || std::abs(pg.anim_dy) > 1e-4f ||
+                std::abs(pg.anim_scale - 1.0f) > 1e-4f || std::abs(pg.anim_rot_deg) > 1e-4f) {
+                Vec2 gc = (q00 + q11) * 0.5f;
+                Mat2D am = Mat2D::translate(gc.x + pg.anim_dx, gc.y + pg.anim_dy) *
+                           Mat2D::rotate_deg(pg.anim_rot_deg) *
+                           Mat2D::scale(pg.anim_scale, pg.anim_scale) *
+                           Mat2D::translate(-gc.x, -gc.y);
+                q00 = am.apply(q00);
+                q10 = am.apply(q10);
+                q11 = am.apply(q11);
+                q01 = am.apply(q01);
+            }
 
-            float use_t = pg.is_color_layer ? 1.0f : 0.0f;
-            auto make_v = [&](Vec2 p, float u, float v, float gu, float gv) -> GlyphVertexGPU {
+            Vec2 p00 = text_xform.apply(q00) + Vec2(dx, dy);
+            Vec2 p10 = text_xform.apply(q10) + Vec2(dx, dy);
+            Vec2 p11 = text_xform.apply(q11) + Vec2(dx, dy);
+            Vec2 p01 = text_xform.apply(q01) + Vec2(dx, dy);
+
+            const float use_t = pg.is_color_layer ? 1.0f : 0.0f;
+            const float a_mul = clamp_f(pg.anim_alpha, 0.0f, 1.0f);
+            auto make_v = [&](Vec2 p, float u, float v, float gu, float gv, const float ct[4]) -> GlyphVertexGPU {
                 GlyphVertexGPU gvtx{};
                 gvtx.pos[0]      = p.x; gvtx.pos[1] = p.y;
                 gvtx.uv[0]       = u;   gvtx.uv[1]  = v;
                 gvtx.glyph_uv[0] = gu;  gvtx.glyph_uv[1] = gv;
-                gvtx.tint[0]     = pg.tint[0];
-                gvtx.tint[1]     = pg.tint[1];
-                gvtx.tint[2]     = pg.tint[2];
-                gvtx.tint[3]     = pg.tint[3];
+                gvtx.tint[0]     = ct[0];
+                gvtx.tint[1]     = ct[1];
+                gvtx.tint[2]     = ct[2];
+                gvtx.tint[3]     = ct[3] * a_mul;
                 gvtx.use_tint    = use_t;
                 return gvtx;
             };
 
-            GlyphVertexGPU v00 = make_v(p00, sl.u0, sl.v0, 0.0f, 0.0f);
-            GlyphVertexGPU v10 = make_v(p10, sl.u1, sl.v0, 1.0f, 0.0f);
-            GlyphVertexGPU v11 = make_v(p11, sl.u1, sl.v1, 1.0f, 1.0f);
-            GlyphVertexGPU v01 = make_v(p01, sl.u0, sl.v1, 0.0f, 1.0f);
+            const float* c00 = pg.has_corner_tints ? pg.tint00 : pg.tint;
+            const float* c10 = pg.has_corner_tints ? pg.tint10 : pg.tint;
+            const float* c11 = pg.has_corner_tints ? pg.tint11 : pg.tint;
+            const float* c01 = pg.has_corner_tints ? pg.tint01 : pg.tint;
+
+            GlyphVertexGPU v00 = make_v(p00, sl.u0, sl.v0, 0.0f, 0.0f, c00);
+            GlyphVertexGPU v10 = make_v(p10, sl.u1, sl.v0, 1.0f, 0.0f, c10);
+            GlyphVertexGPU v11 = make_v(p11, sl.u1, sl.v1, 1.0f, 1.0f, c11);
+            GlyphVertexGPU v01 = make_v(p01, sl.u0, sl.v1, 0.0f, 1.0f, c01);
 
             verts.push_back(v00); verts.push_back(v10); verts.push_back(v11);
             verts.push_back(v00); verts.push_back(v11); verts.push_back(v01);
@@ -844,7 +1281,6 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     }
     if (fg_cnt > 0) avg_bias /= static_cast<float>(fg_cnt);
 
-    // Reference MTSDF half-range in 1x-zoom pixels: 8 texels out of ~48 texels of font_size -> ~font_size / 6
     const float ref_range_px = (std::max)(clamp_f(req.font_size, 8.0f, 1024.0f) / 6.0f, 4.0f);
     const float px_to_norm   = 0.5f / ref_range_px;
 
@@ -926,6 +1362,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
         ID3D11Buffer* vb = m_glyph_vb.Get();
         ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
         ctx->Draw(static_cast<UINT>(verts.size()), 0);
+        ++out_draws;
     };
 
     struct PassDesc { uint32_t mode; float dx; float dy; };
@@ -939,19 +1376,12 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
     }
     passes.push_back({ 2u, 0.0f, 0.0f });
 
-    if (batches.size() == 1) {
-        bake_batch_range(batches[0].first, batches[0].second);
+    // Outer loop over batches guarantees EVERY batch is baked strictly ONCE (zero 3x pass thrashing!).
+    for (const auto& br : batches) {
+        bake_batch_range(br.first, br.second);
         bind_mtsdf_draw_pipeline();
         for (const auto& ps : passes) {
-            draw_pass_range(ps.mode, ps.dx, ps.dy, true, batches[0].first, batches[0].second);
-        }
-    } else {
-        for (const auto& ps : passes) {
-            for (const auto& br : batches) {
-                bake_batch_range(br.first, br.second);
-                bind_mtsdf_draw_pipeline();
-                draw_pass_range(ps.mode, ps.dx, ps.dy, true, br.first, br.second);
-            }
+            draw_pass_range(ps.mode, ps.dx, ps.dy, true, br.first, br.second);
         }
     }
 
@@ -960,6 +1390,7 @@ bool VectorGpuRenderer::render_mtsdf_text_locked(
 
 bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest& req) {
     if (!target_tex) return false;
+    const auto t_cpu_start = std::chrono::high_resolution_clock::now();
 
     D3D11_TEXTURE2D_DESC target_desc{};
     target_tex->GetDesc(&target_desc);
@@ -982,128 +1413,279 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
 
     D3D11StateGuard guard(ctx.Get());
 
-    // Execute deferred hazard unbind + Flush() after cache purge (NEVER ClearState()!)
+    // Execute deferred hazard unbind + Flush() after cache purge / eviction (NEVER ClearState()!)
     if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
         guard.flush_vram_reclaim();
     }
 
+    int draw_calls = 0;
     bool ok = false;
-    if (req.op == VectorOp::MtsdfText) {
-        ok = render_mtsdf_text_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, req.text);
-    } else if (req.op == VectorOp::ParametricShape) {
-        VectorScene sc;
-        build_parametric_shape_scene(req.shape, static_cast<float>(req.object_time), sc);
-        PathModifierParams mods = req.shape.mods;
-        mods.wiggle_phase = static_cast<float>(req.object_time) * req.shape.wiggle_speed;
-        TessellatedMesh2D mesh;
-        tessellate_vector_scene(sc, static_cast<int>(target_desc.Width), static_cast<int>(target_desc.Height),
-                                mods, req.shape.pos_x, req.shape.pos_y, req.shape.scale, req.shape.rotate_deg,
-                                1.0f, 1.0f, mesh);
-        ok = render_vector_mesh_locked(ctx.Get(), target_desc.Width, target_desc.Height, mesh);
-    } else {
-        VectorScene sc;
-        const auto& sl = req.svg_lottie;
-        double eval_t = sl.use_manual_t ? static_cast<double>(sl.manual_time) : req.object_time;
-        bool loaded = false;
+    {
+        aul2box_bus::ScopedGpuTimer gpu_timer(m_gpu_timer, dev.Get(), ctx.Get());
 
-        if (!sl.file_path.empty()) {
-            std::wstring ext = get_lower_ext_w(sl.file_path);
-            if (ext == L".json" || ext == L".lottie") {
-                auto doc = load_or_get_lottie_cpu(sl.file_path);
-                if (doc) loaded = evaluate_lottie_scene(*doc, eval_t, sl.speed, sl.loop_mode, sc);
-            } else {
-                loaded = load_or_get_svg_cpu(sl.file_path, sc);
-                if (!loaded) {
+        if (req.op == VectorOp::MtsdfText) {
+            ok = render_mtsdf_text_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, req.text, draw_calls);
+        } else if (req.op == VectorOp::ParametricShape) {
+            VectorScene sc;
+            build_parametric_shape_scene(req.shape, static_cast<float>(req.object_time), sc);
+            PathModifierParams mods = req.shape.mods;
+            mods.wiggle_phase = static_cast<float>(req.object_time) * req.shape.wiggle_speed;
+            TessellatedMesh2D mesh;
+            tessellate_vector_scene(sc, static_cast<int>(target_desc.Width), static_cast<int>(target_desc.Height),
+                                    mods, req.shape.pos_x, req.shape.pos_y, req.shape.scale, req.shape.rotate_deg,
+                                    1.0f, 1.0f, mesh);
+            ok = render_vector_mesh_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, mesh, draw_calls);
+        } else {
+            const auto& sl = req.svg_lottie;
+            const double eval_t = sl.use_manual_t ? static_cast<double>(sl.manual_time) : req.object_time;
+
+            VectorScene sc;
+            bool loaded       = false;
+            bool is_static_svg = false;
+            uint64_t src_hash = 0;
+            FileStamp src_stamp{};
+
+            if (!sl.svg_text.empty()) {
+                loaded = parse_or_get_svg_text_cpu(sl.svg_text, sc, &src_hash);
+                if (loaded) is_static_svg = (std::abs(sl.mods.wiggle_amp) < 1e-4f);
+            } else if (!sl.file_path.empty()) {
+                std::wstring ext = get_lower_ext_w(sl.file_path);
+                if (ext == L".json" || ext == L".lottie") {
                     auto doc = load_or_get_lottie_cpu(sl.file_path);
                     if (doc) loaded = evaluate_lottie_scene(*doc, eval_t, sl.speed, sl.loop_mode, sc);
+                } else {
+                    loaded = load_or_get_svg_cpu(sl.file_path, sc, &src_stamp, &src_hash);
+                    if (loaded) {
+                        is_static_svg = (std::abs(sl.mods.wiggle_amp) < 1e-4f);
+                    } else {
+                        auto doc = load_or_get_lottie_cpu(sl.file_path);
+                        if (doc) loaded = evaluate_lottie_scene(*doc, eval_t, sl.speed, sl.loop_mode, sc);
+                    }
                 }
             }
-        }
-        if (!loaded) {
-            build_preset_scene(sl.preset, static_cast<float>(eval_t * sl.speed), sc);
+            if (!loaded) {
+                build_preset_scene(sl.preset, static_cast<float>(eval_t * sl.speed), sc);
+            }
+
+            if (is_static_svg) {
+                StaticMeshKey key = build_static_mesh_key(
+                    src_hash, src_stamp, target_desc.Width, target_desc.Height,
+                    sl.mods, sl.pos_x, sl.pos_y, sl.scale, sl.rotate_deg, sl.hdr_boost, sl.opacity);
+
+                auto it = m_static_mesh_cache.find(key);
+                if (it != m_static_mesh_cache.end()) {
+                    it->second.tick = ++m_static_mesh_tick;
+                    m_svg_cache_hits.fetch_add(1, std::memory_order_relaxed);
+                    ok = render_vector_mesh_buffers_locked(
+                        ctx.Get(), guard, target_desc.Width, target_desc.Height,
+                        it->second.batches, it->second.vb.Get(), it->second.ib.Get(), draw_calls);
+                } else {
+                    m_svg_tess_count.fetch_add(1, std::memory_order_relaxed);
+                    TessellatedMesh2D mesh;
+                    tessellate_vector_scene(sc, static_cast<int>(target_desc.Width), static_cast<int>(target_desc.Height),
+                                            sl.mods, sl.pos_x, sl.pos_y, sl.scale, sl.rotate_deg,
+                                            sl.hdr_boost, sl.opacity, mesh);
+
+                    if (!mesh.vertices.empty() && !mesh.indices.empty() && !mesh.batches.empty()) {
+                        D3D11_BUFFER_DESC vbd{};
+                        vbd.ByteWidth = static_cast<UINT>(mesh.vertices.size() * sizeof(VecVertexGPU));
+                        vbd.Usage     = D3D11_USAGE_IMMUTABLE;
+                        vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                        D3D11_SUBRESOURCE_DATA vsd{ mesh.vertices.data(), 0, 0 };
+
+                        D3D11_BUFFER_DESC ibd{};
+                        ibd.ByteWidth = static_cast<UINT>(mesh.indices.size() * sizeof(uint32_t));
+                        ibd.Usage     = D3D11_USAGE_IMMUTABLE;
+                        ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+                        D3D11_SUBRESOURCE_DATA isd{ mesh.indices.data(), 0, 0 };
+
+                        ComPtr<ID3D11Buffer> ivb, iib;
+                        if (SUCCEEDED(m_device->CreateBuffer(&vbd, &vsd, ivb.GetAddressOf())) &&
+                            SUCCEEDED(m_device->CreateBuffer(&ibd, &isd, iib.GetAddressOf()))) {
+                            while (m_static_mesh_cache.size() >= kMaxStaticMeshes) {
+                                auto oldest = m_static_mesh_cache.begin();
+                                for (auto cit = m_static_mesh_cache.begin(); cit != m_static_mesh_cache.end(); ++cit) {
+                                    if (cit->second.tick < oldest->second.tick) oldest = cit;
+                                }
+                                m_static_mesh_bytes -= (std::min)(m_static_mesh_bytes, oldest->second.gpu_bytes);
+                                m_static_mesh_cache.erase(oldest);
+                            }
+                            CachedStaticMesh cm{};
+                            cm.tick      = ++m_static_mesh_tick;
+                            cm.gpu_bytes = static_cast<uint64_t>(vbd.ByteWidth) + static_cast<uint64_t>(ibd.ByteWidth);
+                            cm.batches   = std::move(mesh.batches);
+                            cm.vb        = std::move(ivb);
+                            cm.ib        = std::move(iib);
+                            m_static_mesh_bytes += cm.gpu_bytes;
+                            auto ins = m_static_mesh_cache.emplace(key, std::move(cm));
+                            ok = render_vector_mesh_buffers_locked(
+                                ctx.Get(), guard, target_desc.Width, target_desc.Height,
+                                ins.first->second.batches, ins.first->second.vb.Get(), ins.first->second.ib.Get(), draw_calls);
+                        } else {
+                            ok = render_vector_mesh_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, mesh, draw_calls);
+                        }
+                    } else {
+                        ok = render_vector_mesh_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, mesh, draw_calls);
+                    }
+                }
+            } else {
+                PathModifierParams mods = sl.mods;
+                mods.wiggle_phase = static_cast<float>(eval_t * sl.speed * 2.0);
+                TessellatedMesh2D mesh;
+                tessellate_vector_scene(sc, static_cast<int>(target_desc.Width), static_cast<int>(target_desc.Height),
+                                        mods, sl.pos_x, sl.pos_y, sl.scale, sl.rotate_deg,
+                                        sl.hdr_boost, sl.opacity, mesh);
+                ok = render_vector_mesh_locked(ctx.Get(), guard, target_desc.Width, target_desc.Height, mesh, draw_calls);
+            }
         }
 
-        PathModifierParams mods = sl.mods;
-        mods.wiggle_phase = static_cast<float>(eval_t * sl.speed * 2.0);
-        TessellatedMesh2D mesh;
-        tessellate_vector_scene(sc, static_cast<int>(target_desc.Width), static_cast<int>(target_desc.Height),
-                                mods, sl.pos_x, sl.pos_y, sl.scale, sl.rotate_deg,
-                                sl.hdr_boost, sl.opacity, mesh);
-        ok = render_vector_mesh_locked(ctx.Get(), target_desc.Width, target_desc.Height, mesh);
+        guard.unbind_hazards();
+
+        if (ok) {
+            // Resolve 4xMSAA HDR FP16 directly into AviUtl2 Target Texture (Runtime Format Validated!)
+            if (target_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && target_desc.SampleDesc.Count == 1) {
+                if (m_msaa_samples > 1) {
+                    ctx->ResolveSubresource(target_tex, 0, m_msaa_color.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                } else {
+                    ctx->CopySubresourceRegion(target_tex, 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
+                }
+            } else if (target_desc.BindFlags & D3D11_BIND_RENDER_TARGET) {
+                if (!m_resolved_color || !m_resolved_color_srv) {
+                    D3D11_TEXTURE2D_DESC td{};
+                    td.Width            = target_desc.Width;
+                    td.Height           = target_desc.Height;
+                    td.MipLevels        = 1;
+                    td.ArraySize        = 1;
+                    td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
+                    td.SampleDesc.Count = 1;
+                    td.Usage            = D3D11_USAGE_DEFAULT;
+                    td.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
+                    if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_color.ReleaseAndGetAddressOf()))) ok = false;
+                    if (ok && FAILED(m_device->CreateShaderResourceView(m_resolved_color.Get(), nullptr, m_resolved_color_srv.ReleaseAndGetAddressOf()))) ok = false;
+                }
+                if (ok) {
+                    if (m_msaa_samples > 1) {
+                        ctx->ResolveSubresource(m_resolved_color.Get(), 0, m_msaa_color.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                    } else {
+                        ctx->CopySubresourceRegion(m_resolved_color.Get(), 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
+                    }
+
+                    D3D11_RENDER_TARGET_VIEW_DESC rtvd{};
+                    rtvd.Format        = resolve_typed_rtv_format(target_desc.Format);
+                    rtvd.ViewDimension = (target_desc.SampleDesc.Count > 1) ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
+                    ComPtr<ID3D11RenderTargetView> dst_rtv;
+                    if (FAILED(m_device->CreateRenderTargetView(target_tex, &rtvd, dst_rtv.GetAddressOf()))) {
+                        ok = false;
+                    } else {
+                        CBBlitMask cbm{};
+                        cbm.blit_mode[0] = 0u;
+                        update_cb(ctx.Get(), m_cb_blit_mask.Get(), &cbm, sizeof(cbm));
+
+                        ID3D11RenderTargetView* rtv_arr[1] = { dst_rtv.Get() };
+                        ctx->OMSetRenderTargets(1, rtv_arr, nullptr);
+                        D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(target_desc.Width), static_cast<float>(target_desc.Height), 0.0f, 1.0f };
+                        ctx->RSSetViewports(1, &vp);
+                        ctx->RSSetState(m_rs_msaa.Get());
+                        ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
+                        const float bf[4] = { 0, 0, 0, 0 };
+                        ctx->OMSetBlendState(m_bs_opaque.Get(), bf, 0xFFFFFFFFu);
+
+                        ctx->IASetInputLayout(nullptr);
+                        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                        ctx->VSSetShader(m_vs_fullscreen.Get(), nullptr, 0);
+                        ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
+                        ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
+                        ctx->PSSetConstantBuffers(0, 1, cbm_arr);
+                        ID3D11ShaderResourceView* src_srv[1] = { m_resolved_color_srv.Get() };
+                        ID3D11SamplerState*       src_smp[1] = { m_samp_linear_clamp.Get() };
+                        ctx->PSSetShaderResources(0, 1, src_srv);
+                        ctx->PSSetSamplers(0, 1, src_smp);
+                        ctx->Draw(3, 0);
+                        ++draw_calls;
+                    }
+                }
+            } else {
+                ok = false;
+            }
+        }
     }
 
-    guard.unbind_hazards();
-    if (!ok) return false;
+    const auto t_cpu_end = std::chrono::high_resolution_clock::now();
+    const double cpu_us  = std::chrono::duration<double, std::micro>(t_cpu_end - t_cpu_start).count();
+    uint64_t mask_bytes = 0;
+    for (const auto& ml : m_mask_layers) mask_bytes += ml.bytes;
+    const double vram_kb = static_cast<double>(m_rt_bytes + mask_bytes + m_atlas_bytes +
+                                               m_static_mesh_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap) / 1024.0;
+    aul2box_bus::report_gpu_metrics("TextVec", cpu_us, m_gpu_timer.last_ms(), vram_kb, draw_calls, 0);
 
-    // Resolve 4xMSAA HDR FP16 directly into AviUtl2 Target Texture (Runtime Format Validated!)
-    if (target_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && target_desc.SampleDesc.Count == 1) {
-        if (m_msaa_samples > 1) {
-            ctx->ResolveSubresource(target_tex, 0, m_msaa_color.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        } else {
-            ctx->CopySubresourceRegion(target_tex, 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
-        }
-    } else if (target_desc.BindFlags & D3D11_BIND_RENDER_TARGET) {
-        if (!m_resolved_color || !m_resolved_color_srv) {
-            D3D11_TEXTURE2D_DESC td{};
-            td.Width            = target_desc.Width;
-            td.Height           = target_desc.Height;
-            td.MipLevels        = 1;
-            td.ArraySize        = 1;
-            td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
-            td.SampleDesc.Count = 1;
-            td.Usage            = D3D11_USAGE_DEFAULT;
-            td.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
-            if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_color.ReleaseAndGetAddressOf()))) return false;
-            if (FAILED(m_device->CreateShaderResourceView(m_resolved_color.Get(), nullptr, m_resolved_color_srv.ReleaseAndGetAddressOf()))) return false;
-        }
-        if (m_msaa_samples > 1) {
-            ctx->ResolveSubresource(m_resolved_color.Get(), 0, m_msaa_color.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-        } else {
-            ctx->CopySubresourceRegion(m_resolved_color.Get(), 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
-        }
+    return ok;
+}
 
-        D3D11_RENDER_TARGET_VIEW_DESC rtvd{};
-        rtvd.Format        = resolve_typed_rtv_format(target_desc.Format);
-        rtvd.ViewDimension = (target_desc.SampleDesc.Count > 1) ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
-        ComPtr<ID3D11RenderTargetView> dst_rtv;
-        if (FAILED(m_device->CreateRenderTargetView(target_tex, &rtvd, dst_rtv.GetAddressOf()))) return false;
+uint64_t VectorGpuRenderer::evict_memory(bool hard) {
+    uint64_t freed = 0;
+    {
+        std::lock_guard<std::mutex> lk(m_cpu_mtx);
+        freed += static_cast<uint64_t>(m_svg_cache.size() + m_svg_text_cache.size() + m_lottie_cache.size()) * 65536ULL;
+        m_svg_cache.clear();
+        m_svg_text_cache.clear();
+        m_lottie_cache.clear();
+    }
+    m_typo.clear_cache();
 
-        ID3D11RenderTargetView* rtv_arr[1] = { dst_rtv.Get() };
-        ctx->OMSetRenderTargets(1, rtv_arr, nullptr);
-        D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(target_desc.Width), static_cast<float>(target_desc.Height), 0.0f, 1.0f };
-        ctx->RSSetViewports(1, &vp);
-        ctx->RSSetState(m_rs_msaa.Get());
-        ctx->OMSetDepthStencilState(m_ds_none.Get(), 0);
-        const float bf[4] = { 0, 0, 0, 0 };
-        ctx->OMSetBlendState(m_bs_opaque.Get(), bf, 0xFFFFFFFFu);
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    freed += m_static_mesh_bytes;
+    release_static_mesh_cache_locked();
 
-        ctx->IASetInputLayout(nullptr);
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->VSSetShader(m_vs_fullscreen.Get(), nullptr, 0);
-        ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
-        ID3D11ShaderResourceView* src_srv[1] = { m_resolved_color_srv.Get() };
-        ID3D11SamplerState*       src_smp[1] = { m_samp_linear_clamp.Get() };
-        ctx->PSSetShaderResources(0, 1, src_srv);
-        ctx->PSSetSamplers(0, 1, src_smp);
-        ctx->Draw(3, 0);
+    if (hard) {
+        for (const auto& ml : m_mask_layers) freed += ml.bytes;
+        freed += m_rt_bytes + m_atlas_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap;
+        release_rt_resources_locked();
+        atlas_reset_lru_locked();
+        m_mtsdf_atlas_srv.Reset();
+        m_mtsdf_atlas_uav.Reset();
+        m_mtsdf_atlas.Reset();
+        m_mtsdf_raw_srv.Reset();
+        m_mtsdf_raw_uav.Reset();
+        m_mtsdf_raw_tile.Reset();
+        m_atlas_bytes = 0;
+        m_vec_vb.Reset();   m_vec_vb_cap   = 0;
+        m_vec_ib.Reset();   m_vec_ib_cap   = 0;
+        m_glyph_vb.Reset(); m_glyph_vb_cap = 0;
+        m_seg_srv.Reset();  m_seg_buf.Reset(); m_seg_cap = 0;
+        m_pending_flush.store(true, std::memory_order_release);
     } else {
-        return false;
+        // Soft pressure: release mask stack + trim oldest 50% of LRU atlas entries
+        for (auto& ml : m_mask_layers) {
+            freed += ml.bytes;
+            ml.reset();
+        }
+        size_t trim = m_atlas_map.size() / 2;
+        while (trim > 0 && m_lru_tail >= 0) {
+            const uint32_t s = static_cast<uint32_t>(m_lru_tail);
+            lru_detach_locked(s);
+            const uint64_t k = m_slot_owner[s];
+            if (k != 0) m_atlas_map.erase(k);
+            m_slot_owner[s] = 0;
+            m_free_slots.push_back(s);
+            --trim;
+        }
+        m_pending_flush.store(true, std::memory_order_release);
     }
-
-    return true;
+    return freed;
 }
 
 void VectorGpuRenderer::clear_cache() {
     {
         std::lock_guard<std::mutex> lk(m_cpu_mtx);
         m_svg_cache.clear();
+        m_svg_text_cache.clear();
         m_lottie_cache.clear();
     }
     m_typo.clear_cache();
     {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
-        m_atlas_map.clear();
-        m_slot_owner.fill(0);
+        release_static_mesh_cache_locked();
+        atlas_reset_lru_locked();
         release_rt_resources_locked();
         m_pending_flush.store(true, std::memory_order_release);
     }
@@ -1113,6 +1695,7 @@ void VectorGpuRenderer::shutdown() {
     {
         std::lock_guard<std::mutex> lk(m_cpu_mtx);
         m_svg_cache.clear();
+        m_svg_text_cache.clear();
         m_lottie_cache.clear();
     }
     m_typo.shutdown();
@@ -1124,7 +1707,10 @@ void VectorGpuRenderer::shutdown() {
 
 uint64_t VectorGpuRenderer::vram_used_bytes() const noexcept {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
-    return m_rt_bytes + m_atlas_bytes + m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap;
+    uint64_t mask_bytes = 0;
+    for (const auto& ml : m_mask_layers) mask_bytes += ml.bytes;
+    return m_rt_bytes + mask_bytes + m_atlas_bytes + m_static_mesh_bytes +
+           m_vec_vb_cap + m_vec_ib_cap + m_glyph_vb_cap;
 }
 
 int VectorGpuRenderer::msaa_sample_count() const noexcept {
@@ -1139,7 +1725,28 @@ int VectorGpuRenderer::cached_glyph_count() const noexcept {
 
 int VectorGpuRenderer::cached_file_count() const noexcept {
     std::lock_guard<std::mutex> lk(m_cpu_mtx);
-    return static_cast<int>(m_svg_cache.size() + m_lottie_cache.size());
+    return static_cast<int>(m_svg_cache.size() + m_svg_text_cache.size() + m_lottie_cache.size());
+}
+
+int VectorGpuRenderer::atlas_bake_count() const noexcept {
+    return m_atlas_bake_count.load(std::memory_order_relaxed);
+}
+
+int VectorGpuRenderer::atlas_evict_count() const noexcept {
+    return m_atlas_evict_count.load(std::memory_order_relaxed);
+}
+
+int VectorGpuRenderer::svg_tess_count() const noexcept {
+    return m_svg_tess_count.load(std::memory_order_relaxed);
+}
+
+int VectorGpuRenderer::svg_cache_hits() const noexcept {
+    return m_svg_cache_hits.load(std::memory_order_relaxed);
+}
+
+double VectorGpuRenderer::last_gpu_ms() const noexcept {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_gpu_timer.last_ms();
 }
 
 bool VectorGpuRenderer::dwrite_available() noexcept {
@@ -1155,6 +1762,11 @@ bool VectorGpuRenderer::varfont_available() noexcept {
 bool VectorGpuRenderer::colr_available() noexcept {
     m_typo.ensure_initialized();
     return m_typo.colr_available();
+}
+
+bool VectorGpuRenderer::colrv1_available() noexcept {
+    m_typo.ensure_initialized();
+    return m_typo.colrv1_available();
 }
 
 }

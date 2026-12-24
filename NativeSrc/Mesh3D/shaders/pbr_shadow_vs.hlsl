@@ -1,8 +1,9 @@
 #include "mesh3d_common.hlsli"
 
-float4 vsmain(VertexIn vin) : SV_Position {
-    float3 pos = vin.pos;
-    float3 nrm = vin.normal;
+ShadowVSOut vsmain(VertexIn vin) {
+    ShadowVSOut vout;
+    float3 pos     = vin.pos;
+    float3 nrm     = vin.normal;
     float3 tan_xyz = vin.tangent.xyz;
 
     if (g_obj_flags.x != 0u) {
@@ -10,5 +11,7 @@ float4 vsmain(VertexIn vin) : SV_Position {
     }
 
     float4 world_pos = mul(g_world, float4(pos, 1.0));
-    return mul(g_light_view_proj, world_pos);
+    vout.pos = mul(g_light_view_proj, world_pos);
+    vout.uv  = vin.uv;
+    return vout;
 }

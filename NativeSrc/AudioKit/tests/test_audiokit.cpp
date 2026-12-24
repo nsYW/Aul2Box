@@ -42,6 +42,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace {
 
@@ -50,6 +51,7 @@ constexpr double kTwoPi = 6.28318530717958647692;
 
 int g_pass = 0;
 int g_fail = 0;
+int g_skip = 0;
 
 void check_cond(bool cond, const char* name, const char* detail = "") {
     if (cond) {
@@ -59,6 +61,11 @@ void check_cond(bool cond, const char* name, const char* detail = "") {
         ++g_fail;
         std::printf("  [FAIL] %s %s\n", name, detail);
     }
+}
+
+void skip_cond(const char* name, const char* detail = "") {
+    ++g_skip;
+    std::printf("  [SKIP] %s %s\n", name, detail);
 }
 
 struct RegisteredMenu {
@@ -71,6 +78,9 @@ std::vector<RegisteredMenu>       g_reg_edit_menus;
 std::vector<RegisteredMenu>       g_reg_obj_menus;
 SCRIPT_MODULE_TABLE*              g_reg_mod = nullptr;
 std::wstring                      g_reg_mod_name;
+std::vector<std::wstring>         g_reg_mod_names;
+HWND                              g_reg_dock_hwnd = nullptr;
+std::wstring                      g_reg_dock_name;
 void (*g_clear_cache_cb)(EDIT_SECTION*) = nullptr;
 
 void mock_log(LOG_HANDLE*, LPCWSTR msg)   { if (msg) std::wprintf(L"    [LOG] %ls\n", msg); }
@@ -258,7 +268,15 @@ void init_mock_edit() {
 void host_set_info(LPCWSTR) {}
 void host_reg_filter(FILTER_PLUGIN_TABLE* f) { if (f) g_reg_filters.push_back(f); }
 void host_reg_mod(SCRIPT_MODULE_TABLE* m) { g_reg_mod = m; g_reg_mod_name = L"(default)"; }
-void host_reg_mod_name(SCRIPT_MODULE_TABLE* m, LPCWSTR name) { g_reg_mod = m; g_reg_mod_name = name ? name : L""; }
+void host_reg_mod_name(SCRIPT_MODULE_TABLE* m, LPCWSTR name) {
+    g_reg_mod = m;
+    g_reg_mod_name = name ? name : L"";
+    g_reg_mod_names.push_back(g_reg_mod_name);
+}
+void host_reg_wnd_client(LPCWSTR name, HWND hwnd) {
+    g_reg_dock_name = name ? name : L"";
+    g_reg_dock_hwnd = hwnd;
+}
 EDIT_HANDLE* host_create_edit() { return &g_mock_edit_handle; }
 void host_reg_edit_menu(LPCWSTR name, void (*fn)(EDIT_SECTION*)) { g_reg_edit_menus.push_back({ name ? name : L"", fn }); }
 void host_reg_obj_menu(LPCWSTR name, void (*fn)(EDIT_SECTION*)) { g_reg_obj_menus.push_back({ name ? name : L"", fn }); }
@@ -346,6 +364,18 @@ void set_select(FILTER_PLUGIN_TABLE* ft, const wchar_t* name, int val) {
         }
     }
 }
+void set_file(FILTER_PLUGIN_TABLE* ft, const wchar_t* name, LPCWSTR val) {
+    for (void** it = ft->items; it && *it; ++it) {
+        LPCWSTR type = *reinterpret_cast<LPCWSTR*>(*it);
+        if (type && std::wcscmp(type, L"file") == 0) {
+            auto* fl = static_cast<FILTER_ITEM_FILE*>(*it);
+            if (fl->name && std::wcscmp(fl->name, name) == 0) {
+                fl->value = val;
+                return;
+            }
+        }
+    }
+}
 
 struct ModArg {
     PARAM_TYPE          type = PARAM_TYPE::NIL;
@@ -362,8 +392,9 @@ struct ModCallContext {
     double                               res_double = 0.0;
     int                                  res_int    = 0;
     std::string                          res_error;
-    std::unordered_map<std::string, int> res_tbl_int;
-    std::vector<int>                     res_arr_int;
+    std::unordered_map<std::string, int>    res_tbl_int;
+    std::unordered_map<std::string, double> res_tbl_dbl;
+    std::vector<int>                        res_arr_int;
     META_METHOD_FUNCTION*                res_meta_fn = nullptr;
     void*                                res_meta_ud = nullptr;
 };
@@ -387,6 +418,11 @@ void mp_push_tbl_int(LPCSTR* k, int* v, int n) {
     if (!g_tls_mod) return;
     g_tls_mod->res_tbl_int.clear();
     for (int i = 0; i < n; ++i) g_tls_mod->res_tbl_int[k[i]] = v[i];
+}
+void mp_push_tbl_dbl(LPCSTR* k, double* v, int n) {
+    if (!g_tls_mod) return;
+    g_tls_mod->res_tbl_dbl.clear();
+    for (int i = 0; i < n; ++i) g_tls_mod->res_tbl_dbl[k[i]] = v[i];
 }
 void mp_push_arr_int(int* v, int n) {
     if (!g_tls_mod) return;
@@ -412,6 +448,7 @@ SCRIPT_MODULE_PARAM make_mod_param(void* ud = nullptr) {
     p.push_result_double      = &mp_push_double;
     p.push_result_boolean     = &mp_push_bool;
     p.push_result_table_int   = &mp_push_tbl_int;
+    p.push_result_table_double = &mp_push_tbl_dbl;
     p.push_result_array_int   = &mp_push_arr_int;
     p.push_result_meta_table  = &mp_push_meta;
     p.set_error               = &mp_set_error;
@@ -492,12 +529,31 @@ using fn_lua_pcall       = int (__cdecl*)(lua_State*, int, int, int);
 using fn_lua_tolstring   = const char* (__cdecl*)(lua_State*, int, size_t*);
 using fn_lua_toboolean   = int (__cdecl*)(lua_State*, int);
 
-void verify_rikky_lua_on_vm(const wchar_t* dll_path, const char* vm_label) {
-    HMODULE h = LoadLibraryW(dll_path);
+HMODULE load_optional_lua_dll(const wchar_t* dll_name, const wchar_t* fallback_path) {
+    // 1. If AVIUTL2_DIR is explicitly set, resolve exclusively from that directory
+    wchar_t env_dir[MAX_PATH] = {};
+    DWORD n = GetEnvironmentVariableW(L"AVIUTL2_DIR", env_dir, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        std::wstring p(env_dir);
+        if (!p.empty() && p.back() != L'\\' && p.back() != L'/') p.push_back(L'\\');
+        p += dll_name;
+        return LoadLibraryW(p.c_str());
+    }
+    // 2. Check standard DLL search path (executable dir / PATH)
+    if (HMODULE h = LoadLibraryW(dll_name)) return h;
+    // 3. Optional local convenience fallback
+    if (fallback_path && fallback_path[0] != L'\0') {
+        if (HMODULE h = LoadLibraryW(fallback_path)) return h;
+    }
+    return nullptr;
+}
+
+void verify_rikky_lua_on_vm(const wchar_t* dll_name, const wchar_t* fallback_path, const char* vm_label) {
+    HMODULE h = load_optional_lua_dll(dll_name, fallback_path);
     if (!h) {
         char msg[256];
-        std::snprintf(msg, sizeof(msg), "(SKIP: %s not found)", vm_label);
-        check_cond(false, vm_label, msg);
+        std::snprintf(msg, sizeof(msg), "(%s not installed; set AVIUTL2_DIR to enable)", vm_label);
+        skip_cond(vm_label, msg);
         return;
     }
     auto p_newstate   = reinterpret_cast<fn_luaL_newstate>(GetProcAddress(h, "luaL_newstate"));
@@ -518,7 +574,7 @@ void verify_rikky_lua_on_vm(const wchar_t* dll_path, const char* vm_label) {
     p_openlibs(L);
 
     const char* script =
-        "package.path = [[..\\..\\Script\\?.lua;]] .. package.path\n"
+        "package.path = [[Script\\?.lua;..\\..\\Script\\?.lua;..\\..\\..\\Script\\?.lua;]] .. package.path\n"
         "local called = {}\n"
         "_G.obj = {\n"
         "  module = function(name)\n"
@@ -588,11 +644,13 @@ int wmain(int argc, wchar_t** argv) {
     auto pInitPlg  = reinterpret_cast<fn_InitPlg>(GetProcAddress(hDll, "InitializePlugin"));
     auto pUninit   = reinterpret_cast<fn_Uninit>(GetProcAddress(hDll, "UninitializePlugin"));
     auto pRegister = reinterpret_cast<fn_Register>(GetProcAddress(hDll, "RegisterPlugin"));
+    auto pLiveBus  = reinterpret_cast<bool (*)(Aul2AudioLiveBus*)>(GetProcAddress(hDll, "AudioKit_GetLiveBus"));
 
     std::printf("[1] Lifecycle, Exports & Registration\n");
     check_cond(pReqVer && pReqVer() == 2003500u, "RequiredVersion() == 2003500");
     check_cond(pGetComm && pGetComm() != nullptr, "GetCommonPluginTable() non-null");
-    check_cond(pInitLog && pInitCfg && pInitCac && pInitPlg && pUninit && pRegister, "All 8 official .aux2 exports present");
+    check_cond(pInitLog && pInitCfg && pInitCac && pInitPlg && pUninit && pRegister && pLiveBus,
+               "All 8 official .aux2 exports + AudioKit_GetLiveBus C-ABI export present");
 
     init_mock_edit();
     pInitLog(&g_mock_logger);
@@ -604,15 +662,19 @@ int wmain(int argc, wchar_t** argv) {
     host.register_filter_plugin       = &host_reg_filter;
     host.register_script_module       = &host_reg_mod;
     host.register_script_module_name  = &host_reg_mod_name;
+    host.register_window_client       = &host_reg_wnd_client;
     host.create_edit_handle           = &host_create_edit;
     host.register_edit_menu           = &host_reg_edit_menu;
     host.register_object_menu         = &host_reg_obj_menu;
     host.register_clear_cache_handler = &host_reg_clear_cache;
     pRegister(&host);
 
-    check_cond(g_reg_filters.size() == 4u, "Registered 4 Audio DSP filters");
+    check_cond(g_reg_filters.size() == 5u, "Registered 5 Audio DSP filters (+ Spectral De-Noise)");
     check_cond(g_reg_edit_menus.size() == 4u, "Registered 4 1-Click AMV Edit Menus");
-    check_cond(g_reg_mod != nullptr && g_reg_mod_name == L"AudioKit_Bridge", "Registered AudioKit_Bridge script module");
+    check_cond(g_reg_mod != nullptr && g_reg_mod_name == L"AudioKit_Bridge" && g_reg_mod_names.size() == 2u,
+               "Registered both 'AudioKit' and 'AudioKit_Bridge' script modules");
+    check_cond(g_reg_dock_hwnd != nullptr && IsWindow(g_reg_dock_hwnd) && g_reg_dock_name == L"AudioKit LUFS & MIR Meter",
+               "Registered Live EBU R128 LUFS & MIR Dock Panel via register_window_client");
 
     auto find_filter = [](const wchar_t* name) -> FILTER_PLUGIN_TABLE* {
         for (auto* f : g_reg_filters) {
@@ -624,14 +686,15 @@ int wmain(int argc, wchar_t** argv) {
     auto* f_dyn = find_filter(L"AudioKit Dynamics & LUFS");
     auto* f_rev = find_filter(L"AudioKit Hadamard FDN Reverb");
     auto* f_pv  = find_filter(L"AudioKit Pitch & Vocal Tools");
-    check_cond(f_eq && f_dyn && f_rev && f_pv, "All 4 named audio filters found");
+    auto* f_dn  = find_filter(L"AudioKit Spectral De-Noise");
+    check_cond(f_eq && f_dyn && f_rev && f_pv && f_dn, "All 5 named audio filters found");
     const int want_flags = FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_USERDATA;
     check_cond(f_eq && (f_eq->flag & want_flags) == want_flags && f_eq->func_create && f_eq->func_destroy,
                "Filters declare FLAG_AUDIO | FLAG_USERDATA + func_create/func_destroy");
 
     {
         auto fn_caps = find_mod_fn(L"get_capabilities");
-        check_cond(fn_caps != nullptr, "AudioKit_Bridge.get_capabilities exported");
+        check_cond(fn_caps != nullptr, "AudioKit.get_capabilities exported");
         if (fn_caps) {
             ModCallContext ctx{};
             g_tls_mod = &ctx;
@@ -639,25 +702,33 @@ int wmain(int argc, wchar_t** argv) {
             fn_caps(&mp);
             g_tls_mod = nullptr;
             char info[192];
-            std::snprintf(info, sizeof(info), "(avx2=%d, filters=%d, menus=%d, msg_wnd=%d)",
+            std::snprintf(info, sizeof(info), "(avx2=%d, filters=%d, menus=%d, msg_wnd=%d, dock=%d, live_bus=%d)",
                           ctx.res_tbl_int["avx2_enabled"], ctx.res_tbl_int["filter_count"],
-                          ctx.res_tbl_int["edit_menu_count"], ctx.res_tbl_int["msg_window_ready"]);
-            check_cond(ctx.res_tbl_int["filter_count"] == 4 && ctx.res_tbl_int["edit_menu_count"] == 4
-                       && ctx.res_tbl_int["msg_window_ready"] == 1,
+                          ctx.res_tbl_int["edit_menu_count"], ctx.res_tbl_int["msg_window_ready"],
+                          ctx.res_tbl_int["meter_dock_ready"], ctx.res_tbl_int["has_live_bus"]);
+            check_cond(ctx.res_tbl_int["filter_count"] == 5 && ctx.res_tbl_int["edit_menu_count"] == 4
+                       && ctx.res_tbl_int["msg_window_ready"] == 1
+                       && ctx.res_tbl_int["meter_dock_ready"] == 1
+                       && ctx.res_tbl_int["has_live_bus"] == 1,
                        "get_capabilities telemetry valid", info);
         }
     }
 
-    std::printf("\n[2] Parametric EQ & Tilt (+6 dB @ 1 kHz & NaN Sanitization)\n");
+    std::printf("\n[2] 8-Band Fully Parametric Swept EQ (+6 dB @ 1 kHz, Swept 4.2 kHz Q=4, Zero-Click & NaN Sanitization)\n");
     if (f_eq) {
         void* ud = f_eq->func_create(101);
         check_cond(ud != nullptr, "EQ func_create returned non-null instance");
-        set_track(f_eq, L"Sub 80Hz (dB)", 0.0);
-        set_track(f_eq, L"LowMid 250Hz (dB)", 0.0);
-        set_track(f_eq, L"Mid 1kHz (dB)", 6.0);
-        set_track(f_eq, L"Presence 3.5kHz (dB)", 0.0);
-        set_track(f_eq, L"Air 10kHz (dB)", 0.0);
-        set_track(f_eq, L"Peak Q", 1.0);
+        set_track(f_eq, L"Band 1 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 2 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 3 Gain (dB)", 0.0);
+        set_select(f_eq, L"Band 4 Type", 0); // Bell
+        set_track(f_eq, L"Band 4 Freq (Hz)", 1000.0);
+        set_track(f_eq, L"Band 4 Q", 1.0);
+        set_track(f_eq, L"Band 4 Gain (dB)", 6.0);
+        set_track(f_eq, L"Band 5 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 6 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 7 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 8 Gain (dB)", 0.0);
         set_track(f_eq, L"HPF Cut (Hz)", 20.0);
         set_track(f_eq, L"LPF Cut (Hz)", 22000.0);
         set_track(f_eq, L"Spectral Tilt", 0.0);
@@ -684,7 +755,28 @@ int wmain(int argc, wchar_t** argv) {
         double gain_db = 20.0 * std::log10(gain_ratio);
         char info[128];
         std::snprintf(info, sizeof(info), "(gain=%.4fx / %+.3f dB, expected ~1.995x / +6.00 dB)", gain_ratio, gain_db);
-        check_cond(std::fabs(gain_db - 6.0) <= 0.1, "EQ 1 kHz +6 dB exact amplitude boost (+/-0.1 dB)", info);
+        check_cond(std::fabs(gain_db - 6.0) <= 0.1, "8-Band EQ Band 4 1 kHz +6 dB exact boost (+/-0.1 dB)", info);
+
+        // Swept Band 5 (4200 Hz, Q=4.0, +6 dB) + Mid-stream zero-click sweep!
+        set_track(f_eq, L"Band 4 Gain (dB)", 0.0);
+        set_select(f_eq, L"Band 5 Type", 0);
+        set_track(f_eq, L"Band 5 Freq (Hz)", 4200.0);
+        set_track(f_eq, L"Band 5 Q", 4.0);
+        set_track(f_eq, L"Band 5 Gain (dB)", 6.0);
+        std::vector<float> l2(total), r2(total);
+        for (int i = 0; i < total; ++i) {
+            float s = 0.25f * static_cast<float>(std::sin(kTwoPi * 4200.0 * i / sr));
+            l2[i] = s; r2[i] = s;
+        }
+        for (int pos = 0; pos < total; pos += blk) {
+            run_audio_filter_chunk(f_eq, ud, 101, l2.data() + pos, r2.data() + pos, blk, total + pos, sr);
+        }
+        double sq2 = 0.0;
+        for (int i = total - 4096; i < total; ++i) sq2 += static_cast<double>(l2[i]) * l2[i];
+        double g2_db = 20.0 * std::log10(std::sqrt(sq2 / 4096.0) / rms_in);
+        std::snprintf(info, sizeof(info), "(swept 4.2kHz Q=4.0 gain=%+.3f dB)", g2_db);
+        check_cond(std::fabs(g2_db - 6.0) <= 0.15, "8-Band EQ swept 4.2 kHz Q=4.0 +6 dB zero-click ramp accurate", info);
+        set_track(f_eq, L"Band 5 Gain (dB)", 0.0);
 
         // NaN / Inf / Subnormal sanitization + scrub discontinuity auto-reset!
         std::vector<float> bad_l(256, 0.0f), bad_r(256, 0.0f);
@@ -812,8 +904,74 @@ int wmain(int argc, wchar_t** argv) {
             }
             char info[128];
             std::snprintf(info, sizeof(info), "(max_out_peak=%.5f, ceiling=0.96605)", max_pk);
-            check_cond(all_fin && max_pk <= 0.967f && max_pk > 0.5f, "True-Peak Lookahead Limiter strictly caps > 0 dBFS overload", info);
+            check_cond(all_fin && max_pk <= 0.967f && max_pk > 0.5f, "O(1) 4x BS.1770-4 True-Peak Limiter strictly caps > 0 dBFS overload", info);
             f_dyn->func_destroy(201, ud);
+
+            // 3c. Inter-sample True-Peak detection (12 kHz sine @ 48 kHz shifted by pi/4: sample peak = 0.955 < 0.966, true peak = 1.35 > 0.966!)
+            {
+                void* ud_isp = f_dyn->func_create(202);
+                set_track(f_dyn, L"Low Ratio", 1.0);
+                set_track(f_dyn, L"Mid Ratio", 1.0);
+                set_track(f_dyn, L"High Ratio", 1.0);
+                set_select(f_dyn, L"SC Mode", 0);
+                set_check(f_dyn, L"LUFS Normalizer", false);
+                set_check(f_dyn, L"True-Peak Limiter", true);
+                set_track(f_dyn, L"Ceiling (dBFS)", -0.3);
+                set_track(f_dyn, L"Lookahead (ms)", 3.0);
+
+                std::vector<float> l_isp(4096), r_isp(4096);
+                for (int i = 0; i < 4096; ++i) {
+                    float s = 1.35f * static_cast<float>(std::sin(kTwoPi * 12000.0 * i / sr + kPi * 0.25));
+                    l_isp[i] = s; r_isp[i] = s;
+                }
+                for (int pos = 0; pos < 4096; pos += 1024) {
+                    run_audio_filter_chunk(f_dyn, ud_isp, 202, l_isp.data() + pos, r_isp.data() + pos, 1024, pos, sr);
+                }
+                float steady_pk = 0.0f;
+                for (int i = 2048; i < 4096; ++i) steady_pk = std::max(steady_pk, std::fabs(l_isp[i]));
+                std::snprintf(info, sizeof(info), "(input_sample_pk=0.9546, true_pk=1.350, limited_sample_pk=%.4f)", steady_pk);
+                check_cond(steady_pk < 0.78f && steady_pk > 0.45f,
+                           "48-tap 4x BS.1770-4 FIR catches inter-sample peak (+2.6 dBTP) & attenuates cleanly", info);
+                f_dyn->func_destroy(202, ud_isp);
+            }
+
+            // 3d. Cross-Track Sidechain Ducking (Bus 1 Send -> Bus 1 Duck)
+            {
+                void* ud_send = f_dyn->func_create(203);
+                void* ud_duck = f_dyn->func_create(204);
+                set_track(f_dyn, L"Low Ratio", 1.0);
+                set_track(f_dyn, L"Mid Ratio", 1.0);
+                set_track(f_dyn, L"High Ratio", 1.0);
+                set_check(f_dyn, L"True-Peak Limiter", false);
+                set_track(f_dyn, L"SC Bus (1-4)", 1.0);
+                set_track(f_dyn, L"SC Thresh (dB)", -24.0);
+                set_track(f_dyn, L"SC Depth (dB)", 12.0);
+                set_track(f_dyn, L"SC Attack (ms)", 5.0);
+                set_track(f_dyn, L"SC Release (ms)", 150.0);
+
+                std::vector<float> key_l(4096), key_r(4096), pad_l(4096), pad_r(4096);
+                for (int i = 0; i < 4096; ++i) {
+                    key_l[i] = key_r[i] = 0.8f * static_cast<float>(std::sin(kTwoPi * 200.0 * i / sr));
+                    pad_l[i] = pad_r[i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 800.0 * i / sr));
+                }
+                for (int pos = 0; pos < 4096; pos += 1024) {
+                    set_select(f_dyn, L"SC Mode", 1); // Send Key to Bus 1
+                    run_audio_filter_chunk(f_dyn, ud_send, 203, key_l.data() + pos, key_r.data() + pos, 1024, pos, sr);
+                    set_select(f_dyn, L"SC Mode", 2); // Duck from Bus 1
+                    run_audio_filter_chunk(f_dyn, ud_duck, 204, pad_l.data() + pos, pad_r.data() + pos, 1024, pos, sr);
+                }
+                double sq_duck = 0.0;
+                for (int i = 2048; i < 4096; ++i) sq_duck += static_cast<double>(pad_l[i]) * pad_l[i];
+                double duck_rms = std::sqrt(sq_duck / 2048.0);
+                double orig_rms = 0.5 / std::sqrt(2.0);
+                double duck_db  = 20.0 * std::log10(duck_rms / orig_rms);
+                std::snprintf(info, sizeof(info), "(ducked=%.2f dB, target ~-12 dB)", duck_db);
+                check_cond(duck_db < -8.0 && duck_db > -13.0, "Cross-track Sidechain Bus 1 ducks target cleanly", info);
+                set_select(f_dyn, L"SC Mode", 0);
+                set_check(f_dyn, L"True-Peak Limiter", true);
+                f_dyn->func_destroy(203, ud_send);
+                f_dyn->func_destroy(204, ud_duck);
+            }
         }
     }
 
@@ -861,6 +1019,110 @@ int wmain(int argc, wchar_t** argv) {
                    && stereo_diff_rms > 1.0e-4 && nonzero_tail > 20000,
                    "Hadamard FDN impulse decays smoothly with dense stereo tail & zero blowup", info);
         f_rev->func_destroy(301, ud);
+
+        // 4b. FFT Partitioned Convolution Reverb (Procedural Hall IR + Exact External WAV IR Impulse Match)
+        {
+            void* ud_c = f_rev->func_create(302);
+            set_select(f_rev, L"Reverb Engine", 1); // FFT Convolution
+            set_select(f_rev, L"IR Preset", 0);     // Concert Hall
+            set_file(f_rev, L"IR WAV File", L"");
+            set_track(f_rev, L"Pre-Delay (ms)", 0.0);
+            set_track(f_rev, L"Wet Mix (%)", 100.0);
+            set_track(f_rev, L"Stereo Width (%)", 100.0);
+            set_track(f_rev, L"Haas Delay (ms)", 0.0);
+
+            std::vector<float> cl(24000, 0.0f), cr(24000, 0.0f);
+            cl[0] = 1.0f; cr[0] = 1.0f;
+            for (int pos = 0; pos < 24000; pos += 1000) {
+                run_audio_filter_chunk(f_rev, ud_c, 302, cl.data() + pos, cr.data() + pos, 1000, pos, sr);
+            }
+            double c_sq = 0.0, c_diff = 0.0;
+            bool c_fin = true;
+            for (int i = 0; i < 24000; ++i) {
+                if (!std::isfinite(cl[i]) || !std::isfinite(cr[i])) c_fin = false;
+                c_sq += static_cast<double>(cl[i]) * cl[i];
+                double d = static_cast<double>(cl[i]) - cr[i];
+                c_diff += d * d;
+            }
+            std::snprintf(info, sizeof(info), "(hall_rms=%.5f, stereo_diff=%.5f)",
+                          std::sqrt(c_sq / 24000.0), std::sqrt(c_diff / 24000.0));
+            check_cond(c_fin && std::sqrt(c_sq / 24000.0) > 1.0e-3 && std::sqrt(c_diff / 24000.0) > 1.0e-3,
+                       "FFT Partitioned Convolution (Procedural Concert Hall) produces rich stereo IR", info);
+
+            // External WAV IR exact zero-latency impulse verification (tests Head FIR k<256 & FFT Tail k>=256!)
+            CreateDirectoryW(L"build_obj", nullptr);
+            const std::wstring ir_path = L"build_obj\\test_ir.wav";
+            std::vector<float> ir_l(1024, 0.0f), ir_r(1024, 0.0f);
+            ir_l[0] = 0.50f; ir_l[100] = 0.25f; ir_l[300] = 0.125f;
+            ir_r[0] = 0.40f; ir_r[120] = 0.20f; ir_r[350] = 0.100f;
+            write_wav_16bit_stereo(ir_path, ir_l, ir_r, sr);
+
+            set_file(f_rev, L"IR WAV File", ir_path.c_str());
+            std::vector<float> wl(2000, 0.0f), wr(2000, 0.0f);
+            wl[0] = 1.0f; wr[0] = 1.0f;
+            for (int pos = 0; pos < 2000; pos += 500) {
+                run_audio_filter_chunk(f_rev, ud_c, 302, wl.data() + pos, wr.data() + pos, 500, pos, sr);
+            }
+            double e0 = std::fabs(wl[0] - 0.50f);
+            double e1 = std::fabs(wl[100] - 0.25f);
+            double e2 = std::fabs(wl[300] - 0.125f);
+            double e3 = std::fabs(wr[350] - 0.100f);
+            std::snprintf(info, sizeof(info), "(L[0]=%.4f L[100]=%.4f L[300]=%.4f R[350]=%.4f)",
+                          wl[0], wl[100], wl[300], wr[350]);
+            check_cond(e0 < 0.002 && e1 < 0.002 && e2 < 0.002 && e3 < 0.002,
+                       "FFT Partitioned Convolution (External WAV IR) matches exact 0-latency head+tail impulse", info);
+            set_file(f_rev, L"IR WAV File", L"");
+            set_select(f_rev, L"Reverb Engine", 0);
+            f_rev->func_destroy(302, ud_c);
+        }
+    }
+
+    std::printf("\n[4.5] STFT Spectral De-Noise (Ephraim-Malah Wiener + Musical-Noise Suppression)\n");
+    if (f_dn) {
+        constexpr int sr = 48000;
+        constexpr int total = 24000;
+        void* ud_dn = f_dn->func_create(351);
+        set_track(f_dn, L"Reduction (dB)", 20.0);
+        set_track(f_dn, L"Sensitivity", 1.8);
+        set_track(f_dn, L"Noise Floor (dB)", -30.0);
+        set_track(f_dn, L"Musical Smooth", 0.85);
+        set_check(f_dn, L"Learn Noise Floor", false);
+        set_track(f_dn, L"Wet Mix (%)", 100.0);
+
+        // Deterministic white noise + 1 kHz clean sine (SNR ~ +6 dB)
+        std::vector<float> l(total), r(total);
+        uint32_t rng = 0x12345678u;
+        auto next_noise = [&]() -> float {
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            return (static_cast<float>(rng & 0xFFFFu) / 32768.0f - 1.0f) * 0.12f;
+        };
+        for (int i = 0; i < total; ++i) {
+            float tone = 0.35f * static_cast<float>(std::sin(kTwoPi * 1000.0 * i / sr));
+            float nl = next_noise();
+            float nr = next_noise();
+            l[i] = tone + nl;
+            r[i] = tone + nr;
+        }
+        double noise_in_3k = tone_magnitude_at(l.data() + 12000, 8192, 3300.0, sr);
+        double noise_in_6k = tone_magnitude_at(l.data() + 12000, 8192, 6700.0, sr);
+        double in_oob = 0.5 * (noise_in_3k + noise_in_6k);
+
+        for (int pos = 0; pos < total; pos += 1000) {
+            run_audio_filter_chunk(f_dn, ud_dn, 351, l.data() + pos, r.data() + pos, 1000, pos, sr);
+        }
+        bool dn_fin = true;
+        for (int i = 0; i < total; ++i) {
+            if (!std::isfinite(l[i]) || !std::isfinite(r[i])) dn_fin = false;
+        }
+        double sig_out_1k = tone_magnitude_at(l.data() + 12000, 8192, 1000.0, sr);
+        double out_oob = 0.5 * (tone_magnitude_at(l.data() + 12000, 8192, 3300.0, sr)
+                              + tone_magnitude_at(l.data() + 12000, 8192, 6700.0, sr));
+        double nr_db = 20.0 * std::log10((in_oob + 1e-9) / (out_oob + 1e-9));
+        char dn_info[160];
+        std::snprintf(dn_info, sizeof(dn_info), "(tone_1k=%.3f/0.35, oob_noise_reduction=%.1f dB)", sig_out_1k, nr_db);
+        check_cond(dn_fin && sig_out_1k > 0.25 && nr_db > 6.0,
+                   "STFT Wiener De-Noise preserves 1 kHz tone & suppresses broadband noise > 6 dB", dn_info);
+        f_dn->func_destroy(351, ud_dn);
     }
 
     std::printf("\n[5] WSOLA Pitch Shift (+12st) & Mid/Side Vocal Isolation / Karaoke\n");
@@ -980,6 +1242,7 @@ int wmain(int argc, wchar_t** argv) {
         }
 
         const std::wstring wav_path = L"build_obj\\test_120bpm.wav";
+        CreateDirectoryW(L"build_obj", nullptr);
         check_cond(write_wav_16bit_stereo(wav_path, kick_l, kick_r, sr), "Generated synthetic 120.0 BPM WAV (48kHz, 8s, 16 beats)");
 
         g_mock_audio_file.path        = wav_path;
@@ -1155,9 +1418,50 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
+    std::printf("\n[7.5] Real-Time MIR Live Bus (AudioKit_GetLiveBus C-ABI & Lua live_bus())\n");
+    if (f_eq && pLiveBus) {
+        constexpr int sr = 48000;
+        void* ud_lb = f_eq->func_create(501);
+        set_track(f_eq, L"Band 4 Gain (dB)", 0.0);
+        set_track(f_eq, L"Band 5 Gain (dB)", 0.0);
+        // Feed 0.6s of 440 Hz stereo sine so LUFS momentary (400ms) & YIN pitch stabilize
+        std::vector<float> lb_l(28800), lb_r(28800);
+        for (int i = 0; i < 28800; ++i) {
+            float s = 0.25f * static_cast<float>(std::sin(kTwoPi * 440.0 * i / sr));
+            lb_l[i] = s; lb_r[i] = s;
+        }
+        for (int pos = 0; pos < 28800; pos += 1024) {
+            int cnt = std::min(1024, 28800 - pos);
+            run_audio_filter_chunk(f_eq, ud_lb, 501, lb_l.data() + pos, lb_r.data() + pos, cnt, pos, sr);
+        }
+        Aul2AudioLiveBus bus{};
+        bus.struct_size = static_cast<uint32_t>(sizeof(Aul2AudioLiveBus));
+        bool got_c = pLiveBus(&bus);
+        char lb_info[220];
+        std::snprintf(lb_info, sizeof(lb_info), "(rms=%.3f peak=%.3f lufs_m=%.1f lufs_s=%.1f mid=%.3f pitch=%.1fHz)",
+                      bus.rms, bus.peak, bus.lufs_momentary, bus.lufs_short, bus.mid, bus.pitch_hz);
+        check_cond(got_c && bus.rms > 0.10f && bus.peak > 0.20f && bus.lufs_momentary > -30.0f
+                   && bus.mid > 0.1f && std::fabs(bus.pitch_hz - 440.0f) < 15.0f,
+                   "AudioKit_GetLiveBus C-ABI reports accurate live RMS/Peak/LUFS/Mid/YIN Pitch (440 Hz)", lb_info);
+
+        auto fn_lb = find_mod_fn(L"live_bus");
+        check_cond(fn_lb != nullptr, "Lua module AudioKit.live_bus() exported");
+        if (fn_lb) {
+            ModCallContext ctx{};
+            g_tls_mod = &ctx;
+            SCRIPT_MODULE_PARAM mp = make_mod_param();
+            fn_lb(&mp);
+            g_tls_mod = nullptr;
+            check_cond(ctx.res_tbl_dbl.size() == 17u && ctx.res_tbl_dbl["rms"] > 0.10
+                       && std::fabs(ctx.res_tbl_dbl["pitch_hz"] - 440.0) < 15.0,
+                       "Lua live_bus() returns all 17 real-time MIR/LUFS telemetry fields");
+        }
+        f_eq->func_destroy(501, ud_lb);
+    }
+
     std::printf("\n[8] Dual Lua VM Verification of aul2box.lua\n");
-    verify_rikky_lua_on_vm(L"D:\\software\\AviUtl2\\luaJIT.dll", "LuaJIT 2.1 (luaJIT.dll)");
-    verify_rikky_lua_on_vm(L"D:\\software\\AviUtl2\\lua.dll",    "Lua 5.1.4 (lua.dll)");
+    verify_rikky_lua_on_vm(L"luaJIT.dll", L"D:\\software\\AviUtl2\\luaJIT.dll", "LuaJIT 2.1 (luaJIT.dll)");
+    verify_rikky_lua_on_vm(L"lua.dll",    L"D:\\software\\AviUtl2\\lua.dll",    "Lua 5.1.4 (lua.dll)");
 
     std::printf("\n[9] Deterministic UninitializePlugin Teardown\n");
     pUninit();
@@ -1168,13 +1472,14 @@ int wmain(int argc, wchar_t** argv) {
         SCRIPT_MODULE_PARAM mp = make_mod_param();
         if (fn_caps) fn_caps(&mp);
         g_tls_mod = nullptr;
-        check_cond(ctx.res_tbl_int["msg_window_ready"] == 0, "Hidden marshaler HWND destroyed cleanly on UninitializePlugin");
+        check_cond(ctx.res_tbl_int["msg_window_ready"] == 0 && ctx.res_tbl_int["meter_dock_ready"] == 0,
+                   "Hidden marshaler HWND & LUFS Meter Dock destroyed cleanly on UninitializePlugin");
     }
 
     FreeLibrary(hDll);
 
     std::printf("\n=========================================================\n");
-    std::printf("TOTAL: %d PASSED, %d FAILED\n", g_pass, g_fail);
+    std::printf("TOTAL: %d PASSED, %d FAILED, %d SKIPPED\n", g_pass, g_fail, g_skip);
     std::printf("=========================================================\n");
     return (g_fail == 0) ? 0 : 1;
 }

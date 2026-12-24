@@ -906,23 +906,38 @@ end
 --select@kt_mode:変換種別=0,PC打鍵IME=0,携帯打鍵=1,符号ずらし=2,文字入替=3,乱数書体=4
 --text@kt_text:入力テキスト,konnnichiwa|こんにちは|今日は\nsekai|せかい|世界
 --string@kt_dict:変換辞書,kanji|かんじ|漢字;henkan|へんかん|変換;nihongo|にほんご|日本語
---track@kt_prog:進行度,0,100,68,0.1
+--hide@kt_dict:kt_mode~=0
+--group@grp_kt_tim:進行設定,true
 --check@kt_auto:自動時間,0
+--track@kt_prog:進行度,0,100,68,0.1
+--hide@kt_prog:kt_auto==1
 --track@kt_cps:打鍵速度,1,40,12,0.5
+--hide@kt_cps:kt_auto==0
+--group@grp_kt_fnt:文字書式,true
 --font@kt_font:主フォント,Meiryo
 --font@kt_font2:副フォント,Yu Gothic
+--hide@kt_font2:kt_mode~=4
 --track@kt_size:文字寸法,12,256,64,1
 --track@kt_space:字間,-40,120,4,0.5
 --check@kt_bold:太字,0
 --check@kt_vert:縦書き,0
 --color@kt_col:文字色,0xf8fafc
 --color@kt_col2:補助色,0x38bdf8
+--group@grp_kt_ime:入力表示,true
+--hide@grp_kt_ime:kt_mode>1
 --select@kt_cur:カーソル=0,縦棒=0,下線=1,四角=2,非表示=3
 --track@kt_blink:点滅周期,0,10,2.2,0.1
+--hide@kt_blink:kt_cur==3
 --check@kt_uline:変換下線,1
 --track@kt_typo:誤字率,0,50,12,1
+--group@grp_kt_fx:変形設定,true
+--hide@grp_kt_fx:kt_mode<2
+--hide@grp_kt_fx:kt_mode==3
 --track@kt_shift:符号移動,-200,200,12,1
+--hide@kt_shift:kt_mode~=2
 --track@kt_randw:乱数幅,0,100,45,1
+--hide@kt_randw:kt_mode~=4
+--group@grp_kt_out:出力設定,false
 --track@kt_cw:画幅,256,3840,1280,8
 --track@kt_ch:高さ,256,2160,720,8
 --trackgroup@kt_cw,kt_ch:出力寸法
@@ -1145,23 +1160,94 @@ local sd     = math_floor(safe_clamp(kt_seed, 1, 99999, 2026))
 local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 local cur_f  = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
 
--- Parse custom conversion dictionary (romaji|kana|kanji;...)
-local dict_map = {}
-for item in dict_s:gmatch("[^;]+") do
-    local p1, p2, p3 = item:match("^([^|]+)|([^|]+)|([^|]+)$")
-    if p1 and p2 and p3 then
-        dict_map[p3] = { rom = p1, kana = p2, kanji = p3 }
-        dict_map[p2] = { rom = p1, kana = p2, kanji = p3 }
+-- Parse & cache custom conversion dictionary as sorted flat array (zero NYI pairs() or per-char UTF-8 decode!)
+local function hiragana_to_katakana(s)
+    local lst = utf8_decode_list(s)
+    local out = {}
+    for i = 1, #lst do
+        local cp = lst[i].cp
+        if cp >= 0x3041 and cp <= 0x3096 then
+            out[i] = utf8_encode_cp(cp + 0x60)
+        else
+            out[i] = lst[i].ch
+        end
     end
+    return tbl_concat(out)
 end
 
--- Parse input text into structured segments supporting inline romaji|kana|kanji
-local function parse_segments(src_txt)
-    local segs = {}
+local function make_ime_candidates(kanji_s, kana_s, rom_s)
+    local cands = { kanji_s }
+    if kana_s ~= "" and kana_s ~= kanji_s then cands[#cands + 1] = kana_s end
+    local kata = hiragana_to_katakana(kana_s)
+    if kata ~= "" and kata ~= kanji_s and kata ~= kana_s then cands[#cands + 1] = kata end
+    if #cands < 3 and rom_s and rom_s ~= "" and rom_s ~= kanji_s then cands[#cands + 1] = rom_s end
+    return cands
+end
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+local kt_cache = _G._AUL2_BUS.kt_parse_cache
+if type(kt_cache) ~= "table" then
+    kt_cache = { dict_key = nil, dict_list = {}, seg_key = nil, segs = {}, seg_plain = "", seg_chars = {} }
+    _G._AUL2_BUS.kt_parse_cache = kt_cache
+end
+
+local dict_list
+if kt_cache.dict_key == dict_s then
+    dict_list = kt_cache.dict_list
+else
+    dict_list = {}
+    local seen_dk = {}
+    for item in dict_s:gmatch("[^;]+") do
+        local p1, p2, p3 = item:match("^([^|]+)|([^|]+)|([^|]+)$")
+        if p1 and p2 and p3 then
+            local cands = make_ime_candidates(p3, p2, p1)
+            local keys = { p3, p2 }
+            for ki = 1, 2 do
+                local dk = keys[ki]
+                if not seen_dk[dk] then
+                    seen_dk[dk] = true
+                    local dch = utf8_decode_list(dk)
+                    if #dch > 0 then
+                        dict_list[#dict_list + 1] = {
+                            chars = dch,
+                            len = #dch,
+                            rom = p1,
+                            kana = p2,
+                            kanji = p3,
+                            cands = cands
+                        }
+                    end
+                end
+            end
+        end
+    end
+    -- Insertion sort longest-first for deterministic greedy matching
+    for i = 2, #dict_list do
+        local cur_e = dict_list[i]
+        local j = i - 1
+        while j >= 1 and dict_list[j].len < cur_e.len do
+            dict_list[j + 1] = dict_list[j]
+            j = j - 1
+        end
+        dict_list[j + 1] = cur_e
+    end
+    kt_cache.dict_key = dict_s
+    kt_cache.dict_list = dict_list
+end
+
+-- Parse & cache input text into structured segments + decoded UTF-8 arrays
+local segs, plain_cached, plain_chars_cached
+if kt_cache.seg_key == raw_tx then
+    segs = kt_cache.segs
+    plain_cached = kt_cache.seg_plain
+    plain_chars_cached = kt_cache.seg_chars
+else
+    segs = {}
     local lines = {}
-    for line in (src_txt .. "\n"):gmatch("(.-)\n") do
+    for line in (raw_tx .. "\n"):gmatch("(.-)\n") do
         lines[#lines + 1] = line
     end
+    local parts = {}
     for li = 1, #lines do
         local line = lines[li]
         local pos = 1
@@ -1169,46 +1255,69 @@ local function parse_segments(src_txt)
             local a, b, r_s, k_s, j_s = line:find("([%w%-]+)|([^|\r\n]+)|([^|\r\n%s]+)", pos)
             if a then
                 if a > pos then
-                    segs[#segs + 1] = { kind = "plain", text = line:sub(pos, a - 1) }
+                    local pl = line:sub(pos, a - 1)
+                    segs[#segs + 1] = { kind = "plain", text = pl, chars = utf8_decode_list(pl) }
+                    parts[#parts + 1] = pl
                 end
-                segs[#segs + 1] = { kind = "ime", rom = r_s, kana = k_s, kanji = j_s }
+                segs[#segs + 1] = {
+                    kind = "ime", rom = r_s, kana = k_s, kanji = j_s,
+                    cands = make_ime_candidates(j_s, k_s, r_s)
+                }
+                parts[#parts + 1] = j_s
                 pos = b + 1
             else
-                segs[#segs + 1] = { kind = "plain", text = line:sub(pos) }
+                local pl = line:sub(pos)
+                segs[#segs + 1] = { kind = "plain", text = pl, chars = utf8_decode_list(pl) }
+                parts[#parts + 1] = pl
                 break
             end
         end
         if li < #lines then
             segs[#segs + 1] = { kind = "nl", text = "\n" }
+            parts[#parts + 1] = "\n"
         end
     end
-    return segs
+    plain_cached = tbl_concat(parts)
+    plain_chars_cached = utf8_decode_list(plain_cached)
+    kt_cache.seg_key = raw_tx
+    kt_cache.segs = segs
+    kt_cache.seg_plain = plain_cached
+    kt_cache.seg_chars = plain_chars_cached
 end
-
-local segs = parse_segments(raw_tx)
 
 local function final_plain_text()
-    local parts = {}
-    for i = 1, #segs do
-        local sg = segs[i]
-        if sg.kind == "ime" then parts[#parts + 1] = sg.kanji
-        else parts[#parts + 1] = sg.text end
-    end
-    return tbl_concat(parts)
+    return plain_cached
 end
 
-local function measure_text(s)
-    if s == "" then return 0, fsz end
+local function measure_text(s, align_opt)
+    if s == "" then return 0, 0 end
     obj.setfont(font1, fsz, 0, c1_hex, c2_hex, is_b, false, csp)
-    local ok_l, mw, mh = pcall(obj.load, "text.layout", s)
-    if ok_l and type(mw) == "number" and type(mh) == "number" then
+    local ok_l, mw, mh
+    if align_opt ~= nil then
+        ok_l, mw, mh = pcall(obj.load, "text.layout", s, 0, 0, align_opt)
+    else
+        ok_l, mw, mh = pcall(obj.load, "text.layout", s)
+    end
+    if ok_l and type(mw) == "number" and type(mh) == "number" and (mw > 0 or mh > 0) then
         return mw, mh
     end
     local lst = utf8_decode_list(s)
-    return #lst * (fsz * 0.7 + csp), fsz * 1.15
+    if align_opt and align_opt >= 9 then
+        return fsz * 1.15, #lst * (fsz * 0.96 + csp)
+    end
+    return #lst * (fsz * 0.72 + csp), fsz * 1.15
 end
 
-local function render_ime_frame(committed, active_seg, show_cur)
+local function push_rect_v(verts, vn, x0, y0, x1, y1, r, g, b, a)
+    local pr, pg, pb = r * a, g * a, b * a
+    verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, a }
+    verts[vn + 2] = { x1, y0, 0.0, pr, pg, pb, a }
+    verts[vn + 3] = { x1, y1, 0.0, pr, pg, pb, a }
+    verts[vn + 4] = { x0, y1, 0.0, pr, pg, pb, a }
+    return vn + 4
+end
+
+local function render_ime_frame(committed, active_seg, show_cur, cands, cand_sel)
     local full_s = committed .. active_seg
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
     obj.clearbuffer("tempbuffer", cw, ch, 0x000000)
@@ -1220,64 +1329,145 @@ local function render_ime_frame(committed, active_seg, show_cur)
     local line_h = fsz * 1.28
 
     local align_id = is_v and 9 or 3
+    local base_x = is_v and (cw * 0.34) or (-cw * 0.42)
+    local base_y = is_v and (-ch * 0.36) or (-((line_n - 1) * line_h * 0.5))
+
     if full_s ~= "" then
         obj.setfont(font1, fsz, 0, c1_hex, c2_hex, is_b, false, csp)
         obj.load("text", full_s, 0, 0, align_id)
-        obj.draw(-cw * 0.42, -((line_n - 1) * line_h * 0.5), 0.0, 1.0, 1.0)
+        obj.draw(base_x, base_y, 0.0, 1.0, 1.0)
     end
 
     local verts, vn = {}, 0
-    local w_last_c = select(1, measure_text(last_c))
-    local w_act = select(1, measure_text(active_seg))
-    local base_x = -cw * 0.42
-    local cur_y = ((line_n - 1) * 0.5) * line_h
-    local pr, pg, pb = c2r * 0.95, c2g * 0.95, c2b * 0.95
+    local pr, pg, pb = c2r, c2g, c2b
+    local blink_on = (blink <= 0.01) or (math_sin(t_now * blink * TWO_PI) >= 0.0)
+    local anchor_x, anchor_y = base_x, 0.0
 
-    -- Live conversion underline beneath unconverted active segment
-    if uline and w_act > 1.0 and not is_v then
-        local ux0 = base_x + w_last_c
-        local ux1 = ux0 + w_act
-        local uy0 = cur_y + fsz * 0.46
-        local uy1 = uy0 + math_max(3.0, fsz * 0.07)
-        verts[vn + 1] = { ux0, uy0, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 2] = { ux1, uy0, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 3] = { ux1, uy1, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 4] = { ux0, uy1, 0.0, pr, pg, pb, 0.95 }
-        vn = vn + 4
+    if not is_v then
+        local w_last_c = select(1, measure_text(last_c, nil))
+        local w_act = select(1, measure_text(active_seg, nil))
+        local cur_y = ((line_n - 1) * 0.5) * line_h
+        anchor_x = base_x + w_last_c
+        anchor_y = cur_y + fsz * 0.58
+
+        -- Live conversion underline beneath unconverted active segment
+        if uline and w_act > 1.0 then
+            local ux0 = base_x + w_last_c
+            local ux1 = ux0 + w_act
+            local uy0 = cur_y + fsz * 0.46
+            local uy1 = uy0 + math_max(3.0, fsz * 0.075)
+            vn = push_rect_v(verts, vn, ux0, uy0, ux1, uy1, pr, pg, pb, 0.95)
+        end
+
+        -- Blinking horizontal caret
+        if show_cur and cur_m ~= 3 and blink_on then
+            local cx = base_x + w_last_c + w_act + 3.0
+            local x0, y0, x1, y1
+            if cur_m == 0 then
+                x0, x1 = cx, cx + math_max(3.5, fsz * 0.09)
+                y0, y1 = cur_y - fsz * 0.46, cur_y + fsz * 0.46
+            elseif cur_m == 1 then
+                x0, x1 = cx, cx + math_max(12.0, fsz * 0.48)
+                y0, y1 = cur_y + fsz * 0.36, cur_y + fsz * 0.48
+            else
+                x0, x1 = cx, cx + math_max(14.0, fsz * 0.52)
+                y0, y1 = cur_y - fsz * 0.44, cur_y + fsz * 0.44
+            end
+            vn = push_rect_v(verts, vn, x0, y0, x1, y1, pr, pg, pb, 0.95)
+        end
+    else
+        -- Full Vertical Writing Mode: conversion sideline + blinking vertical caret
+        local _, h_last_c = measure_text(last_c, align_id)
+        local _, h_act = measure_text(active_seg, align_id)
+        local col_x = base_x - (line_n - 1) * line_h - fsz * 0.5
+        local act_y0 = base_y + h_last_c
+        local act_y1 = act_y0 + h_act
+        anchor_x = col_x - fsz * 0.72
+        anchor_y = act_y0
+
+        if uline and h_act > 1.0 then
+            local sx0 = col_x + fsz * 0.52
+            local sx1 = sx0 + math_max(3.0, fsz * 0.075)
+            vn = push_rect_v(verts, vn, sx0, act_y0, sx1, act_y1, pr, pg, pb, 0.95)
+        end
+
+        if show_cur and cur_m ~= 3 and blink_on then
+            local cy = act_y1 + 3.0
+            local x0, y0, x1, y1
+            if cur_m == 0 then
+                x0, x1 = col_x - fsz * 0.46, col_x + fsz * 0.46
+                y0, y1 = cy, cy + math_max(3.5, fsz * 0.09)
+            elseif cur_m == 1 then
+                x0, x1 = col_x + fsz * 0.36, col_x + fsz * 0.48
+                y0, y1 = cy, cy + math_max(12.0, fsz * 0.48)
+            else
+                x0, x1 = col_x - fsz * 0.44, col_x + fsz * 0.44
+                y0, y1 = cy, cy + math_max(14.0, fsz * 0.52)
+            end
+            vn = push_rect_v(verts, vn, x0, y0, x1, y1, pr, pg, pb, 0.95)
+        end
     end
 
-    -- Blinking caret
-    local blink_on = (blink <= 0.01) or (math_sin(t_now * blink * TWO_PI) >= 0.0)
-    if show_cur and cur_m ~= 3 and blink_on and not is_v then
-        local cx = base_x + w_last_c + w_act + 3.0
-        local x0, y0, x1, y1
-        if cur_m == 0 then
-            x0, x1 = cx, cx + math_max(3.5, fsz * 0.09)
-            y0, y1 = cur_y - fsz * 0.46, cur_y + fsz * 0.46
-        elseif cur_m == 1 then
-            x0, x1 = cx, cx + math_max(12.0, fsz * 0.48)
-            y0, y1 = cur_y + fsz * 0.36, cur_y + fsz * 0.48
-        else
-            x0, x1 = cx, cx + math_max(14.0, fsz * 0.52)
-            y0, y1 = cur_y - fsz * 0.44, cur_y + fsz * 0.44
+    -- Live translucent IME Candidate Popup Bar during conversion
+    local draw_popup = (type(cands) == "table" and #cands >= 1 and active_seg ~= "")
+    local pop_x0, pop_y0, pop_w, pop_h, row_h, pop_fsz, n_cands, sel_i
+    if draw_popup then
+        n_cands = math_min(4, #cands)
+        sel_i = math_max(1, math_min(n_cands, cand_sel or 1))
+        pop_fsz = math_max(14.0, math_min(44.0, fsz * 0.52))
+        row_h = pop_fsz * 1.48
+        local max_cw = pop_fsz * 5.2
+        for ci = 1, n_cands do
+            local clst = utf8_decode_list(cands[ci] or "")
+            max_cw = math_max(max_cw, (#clst + 3.2) * pop_fsz * 0.92)
         end
-        verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 2] = { x1, y0, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 3] = { x1, y1, 0.0, pr, pg, pb, 0.95 }
-        verts[vn + 4] = { x0, y1, 0.0, pr, pg, pb, 0.95 }
-        vn = vn + 4
+        pop_w = math_min(cw * 0.48, math_max(pop_fsz * 5.5, max_cw + 22.0))
+        pop_h = n_cands * row_h + 12.0
+        if not is_v then
+            pop_x0 = math_max(-cw * 0.48, math_min(cw * 0.48 - pop_w, anchor_x))
+            pop_y0 = math_min(ch * 0.47 - pop_h, anchor_y + 8.0)
+        else
+            pop_x0 = math_max(-cw * 0.48, anchor_x - pop_w - 8.0)
+            pop_y0 = math_max(-ch * 0.46, math_min(ch * 0.46 - pop_h, anchor_y))
+        end
+        local pop_x1, pop_y1 = pop_x0 + pop_w, pop_y0 + pop_h
+        -- Soft drop shadow
+        vn = push_rect_v(verts, vn, pop_x0 + 4.0, pop_y0 + 6.0, pop_x1 + 4.0, pop_y1 + 6.0, 0.01, 0.02, 0.04, 0.42)
+        -- Outer accent border
+        vn = push_rect_v(verts, vn, pop_x0 - 1.5, pop_y0 - 1.5, pop_x1 + 1.5, pop_y1 + 1.5, pr, pg, pb, 0.72)
+        -- Translucent dark frosted panel
+        vn = push_rect_v(verts, vn, pop_x0, pop_y0, pop_x1, pop_y1, 0.06, 0.09, 0.16, 0.90)
+        -- Highlighted active candidate row pill
+        local hy0 = pop_y0 + 6.0 + (sel_i - 1) * row_h
+        vn = push_rect_v(verts, vn, pop_x0 + 5.0, hy0 + 1.0, pop_x1 - 5.0, hy0 + row_h - 1.0, pr, pg, pb, 0.34)
+        -- Accent left indicator bar on selected row
+        vn = push_rect_v(verts, vn, pop_x0 + 5.0, hy0 + 2.0, pop_x0 + 9.0, hy0 + row_h - 2.0, pr, pg, pb, 0.96)
     end
 
     if vn >= 4 then obj.drawpoly(verts, 4) end
+
+    if draw_popup then
+        for ci = 1, n_cands do
+            local label_s = tostring(ci) .. "  " .. (cands[ci] or "")
+            local row_cy = pop_y0 + 6.0 + (ci - 0.5) * row_h
+            local tcol = (ci == sel_i) and 0xffffff or 0xcbd5e1
+            obj.setfont(font1, pop_fsz, 0, tcol, c2_hex, ci == sel_i, false, 1)
+            if pcall(obj.load, "text", label_s, 0, 0, 3) then
+                obj.draw(pop_x0 + 15.0, row_cy, 0.0, 1.0, 0.96)
+            end
+        end
+    end
+
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
 
 if mode == 0 then
-    -- PC Japanese Romaji -> Hiragana -> Kanji IME typing with typo-delete simulation
+    -- PC Japanese Romaji -> Hiragana -> Kanji IME typing with typo-delete & live IME candidate popup
     local states = { { c = "", a = "" } }
     local comm = ""
     local ev_i = 0
+    local n_dict = #dict_list
     for si = 1, #segs do
         local sg = segs[si]
         if sg.kind == "nl" then
@@ -1285,47 +1475,62 @@ if mode == 0 then
             states[#states + 1] = { c = comm, a = "" }
         elseif sg.kind == "ime" then
             local rom = sg.rom
+            local pred_k = math_max(2, math_floor(#rom * 0.45))
             local typed = ""
             for k = 1, #rom do
                 ev_i = ev_i + 1
                 local ch_k = rom:sub(k, k)
+                local show_pred = (k >= pred_k) and sg.cands or nil
                 if typo_p > 0.01 and TYPO_NEAR[ch_k:lower()] and hash01(ev_i, 13, sd) < typo_p then
                     local wrong = TYPO_NEAR[ch_k:lower()]
-                    states[#states + 1] = { c = comm, a = romaji_stream(typed .. wrong) }
-                    states[#states + 1] = { c = comm, a = romaji_stream(typed) }
+                    states[#states + 1] = { c = comm, a = romaji_stream(typed .. wrong), cands = show_pred, sel = 2 }
+                    states[#states + 1] = { c = comm, a = romaji_stream(typed), cands = show_pred, sel = 2 }
                 end
                 typed = typed .. ch_k
-                states[#states + 1] = { c = comm, a = romaji_stream(typed) }
+                states[#states + 1] = { c = comm, a = romaji_stream(typed), cands = show_pred, sel = 1 }
             end
-            states[#states + 1] = { c = comm, a = sg.kana }
+            -- Explicit IME conversion popup stages: kana preview -> candidate highlight -> confirm
+            states[#states + 1] = { c = comm, a = sg.kana, cands = sg.cands, sel = 2 }
+            states[#states + 1] = { c = comm, a = sg.kanji, cands = sg.cands, sel = 1 }
+            states[#states + 1] = { c = comm, a = sg.kanji, cands = sg.cands, sel = 1 }
             comm = comm .. sg.kanji
             states[#states + 1] = { c = comm, a = "" }
         else
-            local chars = utf8_decode_list(sg.text)
+            local chars = sg.chars
+            local n_ch = #chars
             local ci = 1
-            while ci <= #chars do
+            while ci <= n_ch do
                 local matched_d = nil
-                local matched_len = 0
-                for dk, dv in pairs(dict_map) do
-                    local dch = utf8_decode_list(dk)
-                    if ci + #dch - 1 <= #chars then
+                for di = 1, n_dict do
+                    local de = dict_list[di]
+                    local dlen = de.len
+                    if ci + dlen - 1 <= n_ch then
+                        local dch = de.chars
                         local ok_m = true
-                        for m = 1, #dch do
+                        for m = 1, dlen do
                             if chars[ci + m - 1].ch ~= dch[m].ch then ok_m = false; break end
                         end
-                        if ok_m and #dch > matched_len then matched_d = dv; matched_len = #dch end
+                        if ok_m then
+                            matched_d = de
+                            break
+                        end
                     end
                 end
                 if matched_d then
                     local typed = ""
-                    for k = 1, #matched_d.rom do
-                        typed = typed .. matched_d.rom:sub(k, k)
-                        states[#states + 1] = { c = comm, a = romaji_stream(typed) }
+                    local mrom = matched_d.rom
+                    local pred_k = math_max(2, math_floor(#mrom * 0.45))
+                    for k = 1, #mrom do
+                        typed = typed .. mrom:sub(k, k)
+                        local show_pred = (k >= pred_k) and matched_d.cands or nil
+                        states[#states + 1] = { c = comm, a = romaji_stream(typed), cands = show_pred, sel = 1 }
                     end
-                    states[#states + 1] = { c = comm, a = matched_d.kana }
+                    states[#states + 1] = { c = comm, a = matched_d.kana, cands = matched_d.cands, sel = 2 }
+                    states[#states + 1] = { c = comm, a = matched_d.kanji, cands = matched_d.cands, sel = 1 }
+                    states[#states + 1] = { c = comm, a = matched_d.kanji, cands = matched_d.cands, sel = 1 }
                     comm = comm .. matched_d.kanji
                     states[#states + 1] = { c = comm, a = "" }
-                    ci = ci + matched_len
+                    ci = ci + matched_d.len
                 else
                     ev_i = ev_i + 1
                     local c_str = chars[ci].ch
@@ -1344,12 +1549,11 @@ if mode == 0 then
     local st_idx = auto_t and math_min(total_st, math_floor(t_now * cps) + 1)
                           or math_max(1, math_min(total_st, math_floor(prog_v * (total_st - 1) + 0.5) + 1))
     local st = states[st_idx] or states[total_st]
-    render_ime_frame(st.c, st.a, true)
+    render_ime_frame(st.c, st.a, true, st.cands, st.sel)
     return
 elseif mode == 1 then
     -- Keitai 10-key multi-tap typing
-    local src_s = final_plain_text()
-    local chars = utf8_decode_list(src_s)
+    local chars = plain_chars_cached
     local states = { { c = "", a = "" } }
     local comm = ""
     for i = 1, #chars do
@@ -1382,8 +1586,7 @@ elseif mode == 1 then
     return
 elseif mode == 2 then
     -- Real UTF-8 Unicode codepoint Caesar shift
-    local src_s = final_plain_text()
-    local chars = utf8_decode_list(src_s)
+    local chars = plain_chars_cached
     local p_u = auto_t and sat01(t_now * cps * 0.06) or prog_v
     local out = {}
     local n_ch = math_max(1, #chars)
@@ -1415,8 +1618,7 @@ elseif mode == 2 then
     return
 elseif mode == 3 then
     -- Deterministic whole-string character permutation swap
-    local src_s = final_plain_text()
-    local chars = utf8_decode_list(src_s)
+    local chars = plain_chars_cached
     local p_u = auto_t and sat01(t_now * cps * 0.06) or prog_v
     local movable = {}
     for i = 1, #chars do
@@ -1455,8 +1657,7 @@ elseif mode == 3 then
     return
 else
     -- Per-char random font / size / color styling
-    local src_s = final_plain_text()
-    local chars = utf8_decode_list(src_s)
+    local chars = plain_chars_cached
     local families = { font1, font2, "Yu Mincho", "MS Gothic", "Meiryo UI" }
     local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     obj.setoption("drawtarget", "tempbuffer", cw, ch)

@@ -2,14 +2,17 @@
 --information:Aul2Box Blur: Jimenez 13-Tap 抗点滅ブルーム & Dual-Kawase Karis HDR発光 v3.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@bl_mode:方式=0,13点発光=0,Kawase=1
 --track@strength:強度,0,200,100,0.5
+--group:発光設定,true
 --track@jb_thresh:閾値,0,4,0.8,0.02
 --track@jb_knee:ソフト膝,0.05,1.5,0.5,0.02
 --track@jb_radius:拡散半径,0.25,8,1.25,0.05
 --track@jb_levels:段数,1,6,5,1
 --track@jb_scatter:散乱,0.1,1.4,0.72,0.02
 --color@jb_tint:着色,0xffffff
+--group:出力設定,false
 --check@jb_add_only:発光のみ,0
 --check@linear_light:リニア光,1
 --track@mix_orig:元合成,0,100,0,0.5
@@ -284,6 +287,7 @@ end
 --information:Aul2Box Blur: AMD FidelityFX CAS 適応コントラスト鮮鋭化 v3.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --track@cas_sharp:強度,0,100,75,0.5
 --check@cas_hdr:HDR保護,1
 --track@mix_orig:元合成,0,100,0,0.5
@@ -419,6 +423,7 @@ end
 --information:Aul2Box Blur: 多光条回折スターグリント (分光色収差フリンジ) v3.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --track@gl_thresh:閾値,0,4,0.78,0.02
 --track@gl_int:強度,0,8,1.5,0.05
 --track@gl_len:長さ,4,300,72,1
@@ -583,6 +588,7 @@ end
 --information:Aul2Box Blur: 多角形絞りボケ・リニア光ガウシアン・チルトシフトDOF v3.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@bk_mode:種類=0,多角ボケ=0,ガウス=1,チルト=2
 --track@strength:強度,0,200,100,0.5
 --check@linear_light:リニア光,1
@@ -928,6 +934,7 @@ end
 --information:Aul2Box Blur: 真回転・放射・方向・渦巻・ギザ歯ハードブラー・片側コメットブラー v4.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@mb_mode:種類=0,回転=0,放射=1,方向=2,渦巻=3,硬回転=4,硬放射=5,硬方向=6,片側流=7
 --track@strength:強度,0,200,100,0.5
 --track@blur_angle:角度量,-360,360,25,0.5
@@ -1368,7 +1375,8 @@ local mm        = safe_int(mb_mode, 0, 7, 0)
 
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
 
-if blur_anchor and blur_anchor ~= 0 and mm ~= 2 and mm ~= 6 and mm ~= 7 and type(obj.setanchor) == "function" then
+local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+if blur_anchor and blur_anchor ~= 0 and not is_saving and mm ~= 2 and mm ~= 6 and mm ~= 7 and type(obj.setanchor) == "function" then
     obj.setanchor("blur_cx,blur_cy", 0, "small")
 end
 
@@ -1435,6 +1443,7 @@ end
 --information:Aul2Box Blur: 双辺フィルタ・導引フィルタ・中値・乱数散乱・Kuwahara油絵・保辺鮮鋭化 v4.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@ep_mode:種類=0,双辺=0,導引=1,中値=2,乱数散乱=3,桑原油=4,保辺鮮鋭=5
 --track@strength:強度,0,200,100,0.5
 --track@ep_radius:半径,1,48,6,0.5
@@ -1880,6 +1889,7 @@ end
 --information:Aul2Box Blur: カスタム3x3・5x5畳み込みカーネルプリセット8種 v3.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@kb_preset:種類=0,鮮鋭3x3=0,輪郭3x3=1,浮彫3x3=2,平滑5x5=3,高域5x5=4,強調5x5=5,一次微分=6,二次微分=7
 --track@kb_strength:強度,0,400,100,1
 --track@kb_radius:半径,0.5,8,1.0,0.1
@@ -2079,13 +2089,16 @@ end
 --information:Aul2Box Blur: 軌道速度ベクトル自動モーションブラー (XY並進・Z拡大・RZ回転＋速度連動色収差) v4.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --track@ab_gain:速度倍率,0,500,100,1
 --track@ab_clamp:最大幅,4,400,140,1
 --track@ab_dead:静止閾,0,20,0.4,0.1
 --track@ab_samples:サンプル,8,64,24,1
 --select@ab_diff:差分法=0,中央差分=0,後方差分=1
+--group:連動設定,true
 --check@ab_use_rot:回転連動,1
 --check@ab_use_z:奥行連動,1
+--group:色収差,false
 --track@ab_chroma:色ずれ率,0,300,0,1
 --select@ab_ctype:色種=0,赤緑=0,赤青=1,緑青=2
 --check@ab_linear:リニア光,1
@@ -2303,13 +2316,16 @@ obj.pixelshader("ps_auto_vel_blur", "object", "object", {
 --select@df_metric:距離法=0,焦点平面=0,カメラ球=1
 --track@df_focal:焦点前後,-4000,4000,0,2
 --check@df_lock:目標固定,1
+--group:合焦設定,true
 --track@df_range:合焦幅,0,5000,180,2
 --track@df_fade:減衰幅,1,10000,900,5
 --track@df_near:手前倍率,0,400,100,1
 --select@df_curve:減衰曲線=1,直線=0,滑らか=1,3次=2,4次=3
+--group:ボケ設定,true
 --track@df_blur:ボケ強度,0,120,22,0.5
 --select@df_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
 --track@df_boost:玉強調,0,4,1.2,0.05
+--group:透過と霧,false
 --track@df_alp:透過減衰,0,100,0,0.5
 --track@df_zoom:拡大影響,-100,100,0,0.5
 --track@df_fog:霧色強,0,100,0,0.5
@@ -2526,12 +2542,18 @@ obj.pixelshader("ps_depth_dof_bokeh", "object", "object", {
 --information:Aul2Box Blur: α輪郭厳密維持 領域内ぼかし/モザイク & 4頂点アンカー透視モザイク/局所ぼかし v4.0
 --label:Aul2Box\ぼかし
 --require:2003500
+--filter
 --select@rg_mode:処理種=0,領域ぼかし=0,領域モザ=1,四点モザ=2,四点ぼかし=3
 --track@rg_size:範囲幅,1,200,16,0.5
---track@rg_feather:境界柔度,0,100,8,0.5
 --check@rg_tile:タイル風,0
+--hide@rg_tile:rg_mode==0
+--hide@rg_tile:rg_mode==3
+--group@grp_rg4:四点設定,true
+--hide@grp_rg4:rg_mode<2
+--track@rg_feather:境界柔度,0,100,8,0.5
 --check@rg_inv:領域反転,0
 --check@rg_frame:枠表示,1
+--group
 --track@rg_mix:元合成,0,100,0,0.5
 --value@rg_pts:四点座標,{}
 --hide@rg_pts
@@ -2792,7 +2814,8 @@ local sz = safe_num(rg_size, 1.0, 200.0, 16.0)
 local hw, hh = w * 0.5, h * 0.5
 local def_pts = { -hw * 0.5, -hh * 0.5, hw * 0.5, -hh * 0.5, hw * 0.5, hh * 0.5, -hw * 0.5, hh * 0.5 }
 
-if mode >= 2 and type(obj.setanchor) == "function" then
+local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+if mode >= 2 and not is_saving and type(obj.setanchor) == "function" then
     pcall(obj.setanchor, "rg_pts", 4, "loop", "color", 0x38bdf8, def_pts)
 end
 local pts = (type(rg_pts) == "table" and #rg_pts >= 8) and rg_pts or def_pts
@@ -2824,7 +2847,7 @@ obj.pixelshader("ps_rg_region_fx", "object", { "object", blur_buf }, {
     safe_num(rg_feather, 0.0, 100.0, 8.0),
     (rg_tile and rg_tile ~= 0) and 1.0 or 0.0,
     (rg_inv and rg_inv ~= 0) and 1.0 or 0.0,
-    (rg_frame and rg_frame ~= 0) and 1.0 or 0.0,
+    (not is_saving and rg_frame and rg_frame ~= 0) and 1.0 or 0.0,
     safe_num(rg_mix, 0.0, 100.0, 0.0) * 0.01, 0.0, 0.0, 0.0,
     H_to_quad[1], H_to_quad[2], H_to_quad[3], H_to_quad[4],
     H_to_quad[5], H_to_quad[6], H_to_quad[7], H_to_quad[8],

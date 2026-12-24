@@ -23,16 +23,57 @@ struct GpuParticle {
     float  age;
     float3 vel;
     float  life;
+    float3 color_rgb;
     float  col_seed;
     float  size;
     float  mass;
-    float  flags;
+    float  flags;     // < 0.5 dead, >= 0.5 alive gradient, >= 1.5 alive layer RGB
+    float  alpha_wt;
+};
+
+struct PackedSnapParticle {
+    float3 pos;
+    float  age;
+    float3 vel;
+    float  life;
+    uint4  meta_h;    // packed FP16: (color.rg, color.b+col_seed, size+mass, flags+alpha_wt)
 };
 
 struct SortEntry {
-    float depth;
-    uint  idx;
+    uint key;         // 16-bit descending order-preserving bfloat16 depth key (0 = farthest, 65535 = nearest/dead)
+    uint idx;
 };
+
+struct LayerEmitSample {
+    float2 uv;
+    uint   rg_h;
+    uint   ba_h;
+};
+
+uint sv_pack_half2(float a, float b) {
+    return (f32tof16(a) & 0xFFFFu) | ((f32tof16(b) & 0xFFFFu) << 16u);
+}
+
+float2 sv_unpack_half2(uint p) {
+    return float2(f16tof32(p & 0xFFFFu), f16tof32((p >> 16u) & 0xFFFFu));
+}
+
+float sv_quantize_f16(float v) {
+    return f16tof32(f32tof16(v));
+}
+
+float3 sv_quantize_f16_3(float3 v) {
+    return float3(sv_quantize_f16(v.x), sv_quantize_f16(v.y), sv_quantize_f16(v.z));
+}
+
+// Order-preserving IEEE-754 float -> 16-bit descending radix key (back-to-front: largest depth -> smallest key)
+uint sv_depth_to_sort_key16(float depth) {
+    uint u = asuint(clamp(depth, -65000.0f, 65000.0f));
+    uint mask = ((u & 0x80000000u) != 0u) ? 0xFFFFFFFFu : 0x80000000u;
+    uint asc32 = u ^ mask;
+    uint desc32 = ~asc32;
+    return (desc32 >> 16u) & 0xFFFFu;
+}
 
 bool sv_isfinite1(float v) {
     return (asuint(v) & 0x7F800000u) != 0x7F800000u;

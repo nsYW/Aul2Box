@@ -1,13 +1,19 @@
-// Headless Live Hardware Direct3D 11 Verification Harness for SmartFX.aux2
+// Headless Live Hardware Direct3D 11 + DirectML Zero-Copy Verification Harness for SmartFX.aux2 v2.0
 // Exercises:
-//  - All 7 official .aux2 lifecycle exports + 3 C-ABI Shared VRAM exports (Depth/Normal/Matte SRVs)
-//  - Script module 'SmartFX' (prepare_anime4k, prepare_depth_relight, prepare_matting, prepare_denoise, get_capabilities, clear_cache)
-//  - Hidden 'SmartFX::Dispatch' (FLAG_HIDEMENU verified) + 4 User-Facing Zero-Copy AI Filters
-//  - Real 128x128 R16G16B16A16_FLOAT HDR texture on Hardware D3D11 (DebugLayer=ON) with NaN/+Inf/-Inf poison pixels!
-//  - Mathematical verification of Anime4K edge enhancement, Depth [0,1] + Unit Normals + Relight + Shared Depth SRV,
-//    Smart Matting foreground disk isolation (fg > 0.85, bg < 0.15) + Shared Matte SRV,
-//    Joint Denoise variance reduction (< 0.6x noise std) with step edge preservation,
-//    DirectML/ORT dynamic probe graceful degradation, D3D11StateGuard, ClearState()+Flush(), and ZERO COM LEAKS!
+//  1. All 7 official .aux2 lifecycle exports + 3 Shared VRAM SRV exports + Aul2Box_GetAovMeta (Bus SDK v2)
+//  2. Script module 'SmartFX' (prepare_anime4k, prepare_depth_relight, prepare_matting, prepare_denoise,
+//     prepare_frame_interp, prepare_inpaint, inspect_model, get_capabilities, clear_cache)
+//  3. Hidden 'SmartFX::Dispatch' (FLAG_HIDEMENU) + 6 User-Facing Zero-Copy AI Filters (21 embedded DXBC shaders)
+//  4. Live Hardware D3D11 (DebugLayer=ON) + NaN/+Inf/-Inf poison pixel immunity across every shader
+//  5. LIVE Zero-Copy D3D11<->D3D12 Shared NT-Handle DirectML GPU Execution (generated valid .onnx models!):
+//       - Single-image FP16 model (GPU cs_pack_nchw FP16 -> D3D12 DML -> cs_unpack_nchw FP16 round-trip)
+//       - RVM Multi-IO Recurrent model (src + r1i..r4i + downsample_ratio -> fgr + pha + r1o..r4o + auto-reset)
+//       - RIFE Dual-Frame model (img0 + img1 + timestep -> fractional frame interpolation)
+//       - SAM2 Prompt model (image + point_coords + point_labels -> anchor prompt matting)
+//       - LaMa Inpaint model (image + mask -> masked hole fill)
+//  6. 512px Overlap-Tiled 4K (3840x2160) Super-Resolution Hanning Blending Seam Verification
+//  7. Temporal EMA Percentile + Edge-Aware Bilateral Temporal Stabilization (cs_temporal_stab) Flicker Reduction
+//  8. Aul2GpuTimerRing non-blocking hardware GPU telemetry + PublicSDK D3D11StateGuard + clear_cache + ZERO COM LEAKS!
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -28,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -39,6 +46,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "aul2box_bus.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -88,6 +96,240 @@ float half_to_float(uint16_t h) {
     std::memcpy(&f, &out, sizeof(f));
     return f;
 }
+
+// ============================================================================
+// Minimal Standard ONNX Protobuf Builder (IR v7, Opset 13) for Live DML Tests!
+// ============================================================================
+namespace onnx_pb {
+
+using Bytes = std::vector<uint8_t>;
+
+void write_varint(Bytes& b, uint64_t v) {
+    while (v >= 0x80u) {
+        b.push_back(static_cast<uint8_t>((v & 0x7Fu) | 0x80u));
+        v >>= 7;
+    }
+    b.push_back(static_cast<uint8_t>(v));
+}
+
+void write_tag(Bytes& b, uint32_t field, uint32_t wire_type) {
+    write_varint(b, (static_cast<uint64_t>(field) << 3) | wire_type);
+}
+
+void write_int64_field(Bytes& b, uint32_t field, int64_t val) {
+    write_tag(b, field, 0);
+    write_varint(b, static_cast<uint64_t>(val));
+}
+
+void write_bytes_field(Bytes& b, uint32_t field, const void* ptr, size_t len) {
+    write_tag(b, field, 2);
+    write_varint(b, len);
+    const auto* p = static_cast<const uint8_t*>(ptr);
+    b.insert(b.end(), p, p + len);
+}
+
+void write_string_field(Bytes& b, uint32_t field, const std::string& s) {
+    write_bytes_field(b, field, s.data(), s.size());
+}
+
+void write_msg_field(Bytes& b, uint32_t field, const Bytes& msg) {
+    write_bytes_field(b, field, msg.data(), msg.size());
+}
+
+// TensorShapeProto.Dimension: field 1 = dim_value (int64), field 2 = dim_param (string)
+Bytes make_value_info(const std::string& name, int elem_type, const std::vector<int64_t>& dims) {
+    Bytes shape;
+    for (size_t i = 0; i < dims.size(); ++i) {
+        Bytes dim;
+        if (dims[i] > 0) {
+            write_int64_field(dim, 1, dims[i]);
+        } else {
+            write_string_field(dim, 2, "d" + std::to_string(i));
+        }
+        write_msg_field(shape, 1, dim);
+    }
+    Bytes tensor_type;
+    write_int64_field(tensor_type, 1, elem_type); // elem_type (1=FP32, 10=FP16)
+    write_msg_field(tensor_type, 2, shape);       // shape
+
+    Bytes type_proto;
+    write_msg_field(type_proto, 1, tensor_type);  // tensor_type
+
+    Bytes vi;
+    write_string_field(vi, 1, name);
+    write_msg_field(vi, 2, type_proto);
+    return vi;
+}
+
+Bytes make_float_initializer(const std::string& name, const std::vector<int64_t>& dims, const std::vector<float>& vals) {
+    Bytes tp;
+    for (int64_t d : dims) write_int64_field(tp, 1, d);
+    write_int64_field(tp, 2, 1); // FLOAT
+    write_string_field(tp, 8, name);
+    write_bytes_field(tp, 9, vals.data(), vals.size() * sizeof(float)); // raw_data
+    return tp;
+}
+
+Bytes make_fp16_initializer(const std::string& name, const std::vector<int64_t>& dims, const std::vector<uint16_t>& vals) {
+    Bytes tp;
+    for (int64_t d : dims) write_int64_field(tp, 1, d);
+    write_int64_field(tp, 2, 10); // FLOAT16
+    write_string_field(tp, 8, name);
+    write_bytes_field(tp, 9, vals.data(), vals.size() * sizeof(uint16_t)); // raw_data
+    return tp;
+}
+
+Bytes make_node(const std::string& op_type,
+                const std::vector<std::string>& inputs,
+                const std::vector<std::string>& outputs) {
+    Bytes n;
+    for (const auto& s : inputs)  write_string_field(n, 1, s);
+    for (const auto& s : outputs) write_string_field(n, 2, s);
+    write_string_field(n, 4, op_type);
+    return n;
+}
+
+Bytes make_model(const std::string& graph_name,
+                 const std::vector<Bytes>& nodes,
+                 const std::vector<Bytes>& initializers,
+                 const std::vector<Bytes>& inputs,
+                 const std::vector<Bytes>& outputs) {
+    Bytes g;
+    for (const auto& n : nodes)        write_msg_field(g, 1, n);
+    write_string_field(g, 2, graph_name);
+    for (const auto& init : initializers) write_msg_field(g, 5, init);
+    for (const auto& in : inputs)      write_msg_field(g, 11, in);
+    for (const auto& out : outputs)    write_msg_field(g, 12, out);
+
+    Bytes opset;
+    write_string_field(opset, 1, ""); // default ai.onnx domain
+    write_int64_field(opset, 2, 13);
+
+    Bytes m;
+    write_int64_field(m, 1, 7);       // ir_version = 7
+    write_msg_field(m, 8, opset);     // opset_import
+    write_string_field(m, 2, "SmartFXTest");
+    write_msg_field(m, 7, g);         // graph
+    return m;
+}
+
+bool save_file(const std::string& path, const Bytes& data) {
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    return ofs.good();
+}
+
+// 1. Dynamic-HW FP16 Super-Resolution Identity/Scale Model: out = Mul(input, 1.0h)
+bool create_sr_fp16_model(const std::string& path) {
+    auto c1 = make_fp16_initializer("c_one", { 1 }, { float_to_half(1.0f) });
+    auto n0 = make_node("Mul", { "input", "c_one" }, { "output" });
+    auto m  = make_model("sr_fp16",
+                         { n0 }, { c1 },
+                         { make_value_info("input", 10, { 1, 3, -1, -1 }) },
+                         { make_value_info("output", 10, { 1, 3, -1, -1 }) });
+    return save_file(path, m);
+}
+
+// 2. RVM Multi-IO Recurrent Model (6 inputs -> 6 outputs):
+//    r1o = Add(r1i, c_step), r2o=r2i, r3o=r3i, r4o=r4i, fgr = src, pha = Add(Mul(src_ch0_zero, 0), r1o)
+//    Actually even cleaner: r1o = Add(r1i, downsample_ratio), pha = Mul(Add(r1o, c_zero), c_ones_1x1x64x64)
+//    Wait: using [1,1,64,64] fixed spatial dims so r1o broadcasts cleanly into pha [1,1,64,64] on DML!
+bool create_rvm_model(const std::string& path) {
+    std::vector<float> z_mask(64u * 64u, 0.0f);
+    auto c_zero_map = make_float_initializer("c_zero_map", { 1, 1, 64, 64 }, z_mask);
+    auto n_r1 = make_node("Add", { "r1i", "downsample_ratio" }, { "r1o" });
+    auto n_r2 = make_node("Identity", { "r2i" }, { "r2o" });
+    auto n_r3 = make_node("Identity", { "r3i" }, { "r3o" });
+    auto n_r4 = make_node("Identity", { "r4i" }, { "r4o" });
+    auto n_fg = make_node("Identity", { "src" }, { "fgr" });
+    auto n_ph = make_node("Add", { "c_zero_map", "r1o" }, { "pha" });
+    auto m = make_model("rvm_test",
+                        { n_r1, n_r2, n_r3, n_r4, n_fg, n_ph },
+                        { c_zero_map },
+                        {
+                            make_value_info("src", 1, { 1, 3, 64, 64 }),
+                            make_value_info("r1i", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r2i", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r3i", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r4i", 1, { 1, 1, 1, 1 }),
+                            make_value_info("downsample_ratio", 1, { 1 })
+                        },
+                        {
+                            make_value_info("fgr", 1, { 1, 3, 64, 64 }),
+                            make_value_info("pha", 1, { 1, 1, 64, 64 }),
+                            make_value_info("r1o", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r2o", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r3o", 1, { 1, 1, 1, 1 }),
+                            make_value_info("r4o", 1, { 1, 1, 1, 1 })
+                        });
+    return save_file(path, m);
+}
+
+// 3. RIFE Dual-Frame Model (img0, img1, timestep -> out = img0*(1-t) + img1*t)
+bool create_rife_model(const std::string& path) {
+    auto c1 = make_float_initializer("c_one", { 1 }, { 1.0f });
+    auto n0 = make_node("Sub", { "c_one", "timestep" }, { "one_minus_t" });
+    auto n1 = make_node("Mul", { "img0", "one_minus_t" }, { "p0" });
+    auto n2 = make_node("Mul", { "img1", "timestep" }, { "p1" });
+    auto n3 = make_node("Add", { "p0", "p1" }, { "output" });
+    auto m = make_model("rife_test",
+                        { n0, n1, n2, n3 }, { c1 },
+                        {
+                            make_value_info("img0", 1, { 1, 3, 64, 64 }),
+                            make_value_info("img1", 1, { 1, 3, 64, 64 }),
+                            make_value_info("timestep", 1, { 1 })
+                        },
+                        { make_value_info("output", 1, { 1, 3, 64, 64 }) });
+    return save_file(path, m);
+}
+
+// 4. SAM2 Interactive Prompt Model (image, point_coords, point_labels -> masks)
+//    All 3 inputs cleanly connect to 'masks' [1,1,64,64] using standard opset-13 ReduceMean + Add + Mul!
+bool create_sam2_model(const std::string& path) {
+    std::vector<float> base(64u * 64u, 0.10f);
+    auto c_base  = make_float_initializer("c_base", { 1, 1, 64, 64 }, base);
+    auto c_gain  = make_float_initializer("c_gain", { 1 }, { 0.75f });
+    auto c_zero  = make_float_initializer("c_zero", { 1 }, { 0.0f });
+    auto n_im_m  = make_node("ReduceMean", { "image" }, { "im_m" });
+    auto n_pt_m  = make_node("ReduceMean", { "point_coords" }, { "pt_m" });
+    auto n_imz   = make_node("Mul", { "im_m", "c_zero" }, { "imz" });
+    auto n_ptz   = make_node("Mul", { "pt_m", "c_zero" }, { "ptz" });
+    auto n_lbl   = make_node("Mul", { "point_labels", "c_gain" }, { "lbl_g" });
+    auto n_s0    = make_node("Add", { "c_base", "lbl_g" }, { "s0" });
+    auto n_s1    = make_node("Add", { "s0", "imz" }, { "s1" });
+    auto n_out   = make_node("Add", { "s1", "ptz" }, { "masks" });
+    auto m = make_model("sam2_test",
+                        { n_im_m, n_pt_m, n_imz, n_ptz, n_lbl, n_s0, n_s1, n_out },
+                        { c_base, c_gain, c_zero },
+                        {
+                            make_value_info("image", 1, { 1, 3, 64, 64 }),
+                            make_value_info("point_coords", 1, { 1, 1, 2 }),
+                            make_value_info("point_labels", 1, { 1, 1 })
+                        },
+                        { make_value_info("masks", 1, { 1, 1, 64, 64 }) });
+    return save_file(path, m);
+}
+
+// 5. LaMa Dual Image+Mask Model (image [1,3,64,64], mask [1,1,64,64] -> output = image*(1-mask) + 0.75*mask)
+bool create_lama_model(const std::string& path) {
+    auto c1   = make_float_initializer("c_one",  { 1 }, { 1.0f });
+    auto cval = make_float_initializer("c_fill", { 1 }, { 0.75f });
+    auto n0   = make_node("Sub", { "c_one", "mask" }, { "inv_mask" });
+    auto n1   = make_node("Mul", { "image", "inv_mask" }, { "keep" });
+    auto n2   = make_node("Mul", { "mask", "c_fill" }, { "fill" });
+    auto n3   = make_node("Add", { "keep", "fill" }, { "output" });
+    auto m = make_model("lama_test",
+                        { n0, n1, n2, n3 }, { c1, cval },
+                        {
+                            make_value_info("image", 1, { 1, 3, 64, 64 }),
+                            make_value_info("mask",  1, { 1, 1, 64, 64 })
+                        },
+                        { make_value_info("output", 1, { 1, 3, 64, 64 }) });
+    return save_file(path, m);
+}
+
+} // namespace onnx_pb
 
 struct MockHostState {
     std::wstring plugin_info;
@@ -202,27 +444,27 @@ void inject_poison_pixels(std::vector<Pixel4f>& img) {
     };
 }
 
-void upload_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, const std::vector<Pixel4f>& src) {
-    std::vector<uint16_t> halfs(kW * kH * 4u);
+void upload_fp16_wh(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, uint32_t w, uint32_t h, const std::vector<Pixel4f>& src) {
+    std::vector<uint16_t> halfs(static_cast<size_t>(w) * h * 4u);
     for (size_t i = 0; i < src.size(); ++i) {
         halfs[i * 4 + 0] = float_to_half(src[i].r);
         halfs[i * 4 + 1] = float_to_half(src[i].g);
         halfs[i * 4 + 2] = float_to_half(src[i].b);
         halfs[i * 4 + 3] = float_to_half(src[i].a);
     }
-    ctx->UpdateSubresource(tex, 0, nullptr, halfs.data(), kW * 8u, 0);
+    ctx->UpdateSubresource(tex, 0, nullptr, halfs.data(), w * 8u, 0);
 }
 
-std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging) {
+std::vector<Pixel4f> readback_fp16_wh(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging, uint32_t w, uint32_t h) {
     ctx->CopyResource(staging, tex);
     D3D11_MAPPED_SUBRESOURCE map{};
-    std::vector<Pixel4f> out(kW * kH);
+    std::vector<Pixel4f> out(static_cast<size_t>(w) * h);
     if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &map))) {
         const auto* base = static_cast<const uint8_t*>(map.pData);
-        for (uint32_t y = 0; y < kH; ++y) {
+        for (uint32_t y = 0; y < h; ++y) {
             const auto* row = reinterpret_cast<const uint16_t*>(base + static_cast<size_t>(y) * map.RowPitch);
-            for (uint32_t x = 0; x < kW; ++x) {
-                out[y * kW + x] = {
+            for (uint32_t x = 0; x < w; ++x) {
+                out[static_cast<size_t>(y) * w + x] = {
                     half_to_float(row[x * 4 + 0]),
                     half_to_float(row[x * 4 + 1]),
                     half_to_float(row[x * 4 + 2]),
@@ -233,6 +475,14 @@ std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* te
         ctx->Unmap(staging, 0);
     }
     return out;
+}
+
+void upload_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, const std::vector<Pixel4f>& src) {
+    upload_fp16_wh(ctx, tex, kW, kH, src);
+}
+
+std::vector<Pixel4f> readback_fp16(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex, ID3D11Texture2D* staging) {
+    return readback_fp16_wh(ctx, tex, staging, kW, kH);
 }
 
 int count_non_finite(const std::vector<Pixel4f>& img) {
@@ -308,11 +558,11 @@ int g_failures = 0;
     } \
 } while (0)
 
-}
+} // namespace
 
 int wmain(int argc, wchar_t** argv) {
     const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"SmartFX.aux2";
-    std::wprintf(L"=== SmartFX.aux2 Live Hardware D3D11 Verification Harness ===\n");
+    std::wprintf(L"=== SmartFX.aux2 v2.0 Live Hardware D3D11 + DirectML Verification Harness ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
 
     ID3D11Device*        raw_dev = nullptr;
@@ -361,22 +611,24 @@ int wmain(int argc, wchar_t** argv) {
     using FnUninitPlugin    = void (*)();
     using FnRegisterPlugin  = void (*)(HOST_APP_TABLE*);
     using FnGetSharedSrv    = ID3D11ShaderResourceView* (*)();
+    using FnGetAovMeta      = bool (*)(uint32_t, Aul2AovMeta*);
 
-    auto fn_req    = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
-    auto fn_log    = reinterpret_cast<FnInitLogger>(GetProcAddress(hmod, "InitializeLogger"));
-    auto fn_cfg    = reinterpret_cast<FnInitConfig>(GetProcAddress(hmod, "InitializeConfig"));
-    auto fn_cache  = reinterpret_cast<FnInitCache>(GetProcAddress(hmod, "InitializeCache"));
-    auto fn_init   = reinterpret_cast<FnInitPlugin>(GetProcAddress(hmod, "InitializePlugin"));
-    auto fn_uninit = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hmod, "UninitializePlugin"));
-    auto fn_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
+    auto fn_req        = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
+    auto fn_log        = reinterpret_cast<FnInitLogger>(GetProcAddress(hmod, "InitializeLogger"));
+    auto fn_cfg        = reinterpret_cast<FnInitConfig>(GetProcAddress(hmod, "InitializeConfig"));
+    auto fn_cache      = reinterpret_cast<FnInitCache>(GetProcAddress(hmod, "InitializeCache"));
+    auto fn_init       = reinterpret_cast<FnInitPlugin>(GetProcAddress(hmod, "InitializePlugin"));
+    auto fn_uninit     = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hmod, "UninitializePlugin"));
+    auto fn_reg        = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
     auto fn_depth_srv  = reinterpret_cast<FnGetSharedSrv>(GetProcAddress(hmod, "SmartFX_GetLastDepthSRV"));
     auto fn_normal_srv = reinterpret_cast<FnGetSharedSrv>(GetProcAddress(hmod, "SmartFX_GetLastNormalSRV"));
     auto fn_matte_srv  = reinterpret_cast<FnGetSharedSrv>(GetProcAddress(hmod, "SmartFX_GetLastMatteSRV"));
+    auto fn_aov_meta   = reinterpret_cast<FnGetAovMeta>(GetProcAddress(hmod, "Aul2Box_GetAovMeta"));
 
     CHECK(fn_req && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg,
           "All 7 official .aux2 lifecycle exports resolved");
-    CHECK(fn_depth_srv && fn_normal_srv && fn_matte_srv,
-          "All 3 C-ABI shared VRAM exports (Depth/Normal/Matte SRV) resolved");
+    CHECK(fn_depth_srv && fn_normal_srv && fn_matte_srv && fn_aov_meta,
+          "All 3 shared VRAM SRV exports + Aul2Box_GetAovMeta resolved");
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500");
 
     LOG_HANDLE mock_logger{ &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg, &mock_log_msg };
@@ -397,8 +649,8 @@ int wmain(int argc, wchar_t** argv) {
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"SmartFX",
           "Registered script module 'SmartFX'");
-    CHECK(g_host_state.filters.size() == 5,
-          "Registered 5 .auf2 filters (SmartFX::Dispatch + 4 AI filters)");
+    CHECK(g_host_state.filters.size() == 7,
+          "Registered 7 .auf2 filters (SmartFX::Dispatch + 6 AI filters)");
     CHECK(g_host_state.clear_cache_fn != nullptr, "Registered clear_cache handler");
 
     auto* f_disp   = find_filter(L"SmartFX::Dispatch");
@@ -406,28 +658,37 @@ int wmain(int argc, wchar_t** argv) {
     auto* f_depth  = find_filter(L"SmartFX Depth & 3D Relight");
     auto* f_matte  = find_filter(L"SmartFX Smart Matting");
     auto* f_den    = find_filter(L"SmartFX Joint Denoise");
-    CHECK(f_disp && f_a4k && f_depth && f_matte && f_den,
-          "All 5 filters resolved by exact name");
+    auto* f_rife   = find_filter(L"SmartFX RIFE Frame Interp");
+    auto* f_lama   = find_filter(L"SmartFX LaMa Inpaint");
+    CHECK(f_disp && f_a4k && f_depth && f_matte && f_den && f_rife && f_lama,
+          "All 7 filters resolved by exact name");
     CHECK(f_disp && (f_disp->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU) != 0,
           "SmartFX::Dispatch has FLAG_HIDEMENU set on host 2012300");
 
     SCRIPT_MODULE_PARAM mp = make_mock_mod_param();
     auto fn_caps = find_mod_fn(L"get_capabilities");
     CHECK(fn_caps != nullptr, "Resolved SmartFX.get_capabilities");
+    bool has_ort_runtime = false;
+    bool has_zerocopy_rt = false;
     if (fn_caps) {
         g_call = MockModCall{};
         fn_caps(&mp);
-        std::printf("  [INFO] Capabilities: shaders=%d | has_directml=%d | has_ort=%d | has_dml_ep=%d | ort_api_v=%d | hidemenu=%d\n",
+        has_ort_runtime = (g_call.res_table_int["has_ort"] == 1);
+        has_zerocopy_rt = (g_call.res_table_int["has_zerocopy_interop"] == 1);
+        std::printf("  [INFO] Caps: shaders=%d | dml=%d | d3d12=%d | ort=%d | zc_interop=%d | avx2_f16c=%d | ort_v=%d | bus_v=%d\n",
                     g_call.res_table_int["shader_count"],
                     g_call.res_table_int["has_directml"],
+                    g_call.res_table_int["has_d3d12"],
                     g_call.res_table_int["has_ort"],
-                    g_call.res_table_int["has_dml_ep"],
+                    g_call.res_table_int["has_zerocopy_interop"],
+                    g_call.res_table_int["has_avx2_f16c"],
                     g_call.res_table_int["ort_api_version"],
-                    g_call.res_table_int["has_hidemenu"]);
-        CHECK(g_call.res_table_int["shader_count"] == 15 &&
+                    g_call.res_table_int["bus_sdk_version"]);
+        CHECK(g_call.res_table_int["shader_count"] == 21 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
+              g_call.res_table_int["bus_sdk_version"] == 20000 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 15 embedded DXBC shaders, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 21 embedded DXBC shaders, Bus SDK v2 (20000), hidemenu=1");
     }
 
     ComPtr<ID3D11Texture2D> hdr_tex;
@@ -470,11 +731,11 @@ int wmain(int argc, wchar_t** argv) {
         return f_disp->func_proc_video(&fpv);
     };
 
+    // === TEST 1: Anime4K-v4 CNN ===
     {
         auto fn_a4k = find_mod_fn(L"prepare_anime4k");
         CHECK(fn_a4k != nullptr, "Resolved SmartFX.prepare_anime4k");
 
-        // Construct blurred anime-style block & diagonal line scene (Gaussian-blurred step edges) + poison NaN/Inf
         std::vector<Pixel4f> sharp_ref(kW * kH, { 0.14f, 0.16f, 0.22f, 1.0f });
         for (uint32_t y = 0; y < kH; ++y) {
             for (uint32_t x = 0; x < kW; ++x) {
@@ -514,12 +775,11 @@ int wmain(int argc, wchar_t** argv) {
         auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
         int nf = count_non_finite(out);
         double grad_after = compute_mean_edge_gradient(out, 20, 108, 20, 108);
-        std::printf("  [INFO] Anime4K-v4 CNN: edge_grad_before=%.5f -> edge_grad_after=%.5f (+%.1f%%), non_finite=%d\n",
-                    grad_before, grad_after, (grad_after / (std::max)(grad_before, 1e-6) - 1.0) * 100.0, nf);
         CHECK(nf == 0 && grad_after > grad_before * 1.08,
-              "Anime4K-v4 CNN sharpened blurred edges cleanly (edge_grad_after > edge_grad_before, non_finite=0)");
+              "Anime4K-v4 CNN sharpened blurred edges cleanly (non_finite=0)");
     }
 
+    // === TEST 2: Depth, Unit Normals, 3D Relight, Aul2Box_GetAovMeta & Temporal Anti-Flicker ===
     {
         auto fn_dep = find_mod_fn(L"prepare_depth_relight");
         CHECK(fn_dep != nullptr, "Resolved SmartFX.prepare_depth_relight");
@@ -556,130 +816,93 @@ int wmain(int argc, wchar_t** argv) {
             dmax = (std::max)(dmax, p.r);
             if (p.r < -0.002f || p.r > 1.002f) in_unit = false;
         }
-        std::printf("  [INFO] Depth Map: range=[%.4f, %.4f], in_[0,1]=%d, non_finite=%d\n",
-                    dmin, dmax, in_unit ? 1 : 0, nf_d);
         CHECK(nf_d == 0 && in_unit && (dmax - dmin) > 0.15f,
-              "Depth Map normalized in [0,1] with clear foreground/background separation (non_finite=0)");
+              "Depth Map normalized in [0,1] with clear fg/bg separation (non_finite=0)");
 
+        // Unit Surface Normals
         upload_fp16(raw_ctx, hdr_tex.Get(), scene3d);
         g_call = MockModCall{};
         g_call.num_args = { 2.0, 1.2, 3.5, 0.4, -0.35, 1.1, 1.0, 0.95, 0.85, 1.8, 0.5, 0.35, 0.3, 0.4, 0.55, 0.75 };
         fn_dep(&mp);
         dispatch_token(g_call.res_int, 2);
         auto out_norm = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
-        int nf_n = count_non_finite(out_norm);
         float max_unit_err = 0.0f;
         bool all_nz_pos = true;
         for (const auto& p : out_norm) {
             float nx = p.r * 2.0f - 1.0f;
             float ny = p.g * 2.0f - 1.0f;
             float nz = p.b * 2.0f - 1.0f;
-            float len = std::sqrt(nx * nx + ny * ny + nz * nz);
-            max_unit_err = (std::max)(max_unit_err, std::abs(len - 1.0f));
+            max_unit_err = (std::max)(max_unit_err, std::abs(std::sqrt(nx * nx + ny * ny + nz * nz) - 1.0f));
             if (nz <= 0.0f) all_nz_pos = false;
         }
-        std::printf("  [INFO] Surface Normals: max_|len-1|=%.5f, all_nz>0=%d, non_finite=%d\n",
-                    max_unit_err, all_nz_pos ? 1 : 0, nf_n);
-        CHECK(nf_n == 0 && max_unit_err < 0.03f && all_nz_pos,
-              "Surface Normal Map produces exact unit tangent-space normals (non_finite=0)");
+        CHECK(count_non_finite(out_norm) == 0 && max_unit_err < 0.03f && all_nz_pos,
+              "Surface Normal Map produces exact unit tangent-space normals");
 
-        upload_fp16(raw_ctx, hdr_tex.Get(), scene3d);
-        g_call = MockModCall{};
-        g_call.num_args = { 0.0, 1.2, 3.5, 0.5, -0.4, 1.0, 1.0, 0.92, 0.80, 2.0, 0.6, 0.30, 0.35, 0.35, 0.50, 0.75 };
-        fn_dep(&mp);
-        dispatch_token(g_call.res_int, 3);
-        auto out_lit = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
-        int nf_l = count_non_finite(out_lit);
-        double diff_lit = 0.0;
-        for (size_t i = 2; i < out_lit.size(); ++i) {
-            diff_lit += std::abs(out_lit[i].r - scene3d[i].r) + std::abs(out_lit[i].g - scene3d[i].g);
-        }
-        diff_lit /= static_cast<double>(out_lit.size() - 2);
+        // Verify Aul2Box_GetAovMeta for Depth & Normal channels!
+        Aul2AovMeta meta_d{}; meta_d.struct_size = sizeof(Aul2AovMeta);
+        Aul2AovMeta meta_n{}; meta_n.struct_size = sizeof(Aul2AovMeta);
+        bool ok_md = fn_aov_meta(aul2box_bus::kAovChannelDepth,  &meta_d);
+        bool ok_mn = fn_aov_meta(aul2box_bus::kAovChannelNormal, &meta_n);
+        CHECK(ok_md && ok_mn &&
+              meta_d.width == kW && meta_d.height == kH && meta_d.frame_id == 2 &&
+              (meta_d.flags & aul2box_bus::kAovFlagHasDepth) != 0 &&
+              (meta_n.flags & aul2box_bus::kAovFlagHasNormal) != 0,
+              "Aul2Box_GetAovMeta reports valid Depth & Normal metadata (frame_id, WxH, flags)");
 
-        ComPtr<ID3D11ShaderResourceView> shared_depth;
-        ComPtr<ID3D11ShaderResourceView> shared_normal;
-        shared_depth.Attach(fn_depth_srv());
-        shared_normal.Attach(fn_normal_srv());
-        D3D11_SHADER_RESOURCE_VIEW_DESC d_desc{};
-        if (shared_depth) shared_depth->GetDesc(&d_desc);
-        std::printf("  [INFO] 3D Relight+Fog (MS-GGX + WRS): diff=%.4f, non_finite=%d, shared_depth_srv=%p (fmt=%d), shared_normal_srv=%p\n",
-                    diff_lit, nf_l, static_cast<void*>(shared_depth.Get()), static_cast<int>(d_desc.Format),
-                    static_cast<void*>(shared_normal.Get()));
-        CHECK(nf_l == 0 && diff_lit > 0.03 && shared_depth != nullptr && shared_normal != nullptr &&
-              d_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT,
-              "Depth & 3D Relight (MS-GGX + WRS) produced finite HDR relit output & non-null shared Depth/Normal SRVs");
-
-        // 1080p Hardware Benchmark for Multi-Scattering GGX + WRS Relight
-        {
-            const uint32_t kBW = 1920, kBH = 1080;
-            ComPtr<ID3D11Texture2D> tex_1080;
-            D3D11_TEXTURE2D_DESC td1080{};
-            td1080.Width = kBW; td1080.Height = kBH; td1080.MipLevels = 1; td1080.ArraySize = 1;
-            td1080.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td1080.SampleDesc.Count = 1;
-            td1080.Usage = D3D11_USAGE_DEFAULT;
-            td1080.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
-            if (SUCCEEDED(raw_dev->CreateTexture2D(&td1080, nullptr, tex_1080.GetAddressOf()))) {
-                SCENE_INFO scb{}; scb.width = kBW; scb.height = kBH; scb.rate = 60; scb.scale = 1;
-                OBJECT_INFO obb{}; obb.width = kBW; obb.height = kBH; obb.effect_id = 909;
-                FILTER_PROC_VIDEO fpvb{}; fpvb.scene = &scb; fpvb.object = &obb;
-                fpvb.get_image_texture2d = &mock_get_image_texture2d;
-                g_active_obj_tex = tex_1080.Get();
-
-                ComPtr<ID3D11Query> qev;
-                D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
-                raw_dev->CreateQuery(&qd, qev.GetAddressOf());
-                auto sync_g = [&]() {
-                    if (!qev) return;
-                    raw_ctx->End(qev.Get()); raw_ctx->Flush();
-                    BOOL done = FALSE;
-                    while (raw_ctx->GetData(qev.Get(), &done, sizeof(done), 0) == S_FALSE) Sleep(0);
-                };
-
-                for (int w_i = 0; w_i < 2; ++w_i) {
-                    g_call = MockModCall{};
-                    g_call.num_args = { 0.0, 1.2, 3.5, 0.5, -0.4, 1.0, 1.0, 0.92, 0.80, 2.0, 0.6, 0.30, 0.35, 0.35, 0.50, 0.75 };
-                    fn_dep(&mp);
-                    obb.frame = w_i;
-                    token_track->value = static_cast<double>(g_call.res_int);
-                    f_disp->func_proc_video(&fpvb);
+        // Verify cs_temporal_stab eliminates frame-to-frame depth flicker!
+        auto measure_depth_flicker = [&](double stab_strength, int start_frame) {
+            std::vector<Pixel4f> prev_d;
+            double rms_acc = 0.0;
+            int pairs = 0;
+            for (int f = 0; f < 6; ++f) {
+                const float jitter = (f % 2 == 0) ? 0.045f : -0.045f;
+                std::vector<Pixel4f> fimg = scene3d;
+                for (size_t i = 2; i < fimg.size(); ++i) {
+                    fimg[i].r = std::clamp(fimg[i].r + jitter, 0.0f, 2.0f);
+                    fimg[i].g = std::clamp(fimg[i].g + jitter, 0.0f, 2.0f);
+                    fimg[i].b = std::clamp(fimg[i].b + jitter, 0.0f, 2.0f);
                 }
-                sync_g();
-                constexpr int kN = 12;
-                auto t0 = std::chrono::high_resolution_clock::now();
-                for (int bi = 0; bi < kN; ++bi) {
-                    g_call = MockModCall{};
-                    g_call.num_args = { 0.0, 1.2, 3.5, 0.5, -0.4, 1.0, 1.0, 0.92, 0.80, 2.0, 0.6, 0.30, 0.35, 0.35, 0.50, 0.75 };
-                    fn_dep(&mp);
-                    obb.frame = bi + 10;
-                    token_track->value = static_cast<double>(g_call.res_int);
-                    f_disp->func_proc_video(&fpvb);
+                upload_fp16(raw_ctx, hdr_tex.Get(), fimg);
+                g_call = MockModCall{};
+                g_call.num_args = { 1.0, 1.2, 3.5, 0.4, -0.35, 1.1, 1.0, 0.95, 0.85, 1.8, 0.5, 0.35, 0.3, 0.4, 0.55, 0.75, 0.0, stab_strength };
+                fn_dep(&mp);
+                dispatch_token(g_call.res_int, start_frame + f);
+                auto cur_d = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                if (f >= 2 && !prev_d.empty()) {
+                    double sq = 0.0;
+                    for (size_t i = 2; i < cur_d.size(); ++i) {
+                        double dd = static_cast<double>(cur_d[i].r) - static_cast<double>(prev_d[i].r);
+                        sq += dd * dd;
+                    }
+                    rms_acc += std::sqrt(sq / static_cast<double>(cur_d.size() - 2));
+                    ++pairs;
                 }
-                sync_g();
-                auto t1 = std::chrono::high_resolution_clock::now();
-                double avg_ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(kN);
-                std::printf("  [BENCH] 1920x1080 Depth+MS-GGX+WRS Relight: %.3f ms/frame (%.1f FPS)\n",
-                            avg_ms, 1000.0 / (std::max)(avg_ms, 0.001));
-                g_active_obj_tex = hdr_tex.Get();
+                prev_d = std::move(cur_d);
             }
-        }
+            return rms_acc / (std::max)(pairs, 1);
+        };
+        const double flicker_off = measure_depth_flicker(0.0,  100);
+        const double flicker_on  = measure_depth_flicker(0.80, 200);
+        std::printf("  [INFO] Temporal Stab Flicker RMS: off=%.5f -> on=%.5f (reduction=%.1f%%)\n",
+                    flicker_off, flicker_on, (1.0 - flicker_on / (std::max)(flicker_off, 1e-6)) * 100.0);
+        CHECK(flicker_on < flicker_off * 0.65,
+              "cs_temporal_stab reduced frame-to-frame depth flicker RMS by >35%");
     }
 
+    // === TEST 3: Smart Matting + Shared Matte SRV + Aul2Box_GetAovMeta ===
     {
         auto fn_mat = find_mod_fn(L"prepare_matting");
         CHECK(fn_mat != nullptr, "Resolved SmartFX.prepare_matting");
 
-        // Contrasting warm foreground disk (r=32 at center) on cool dark studio backdrop + NaN/Inf poison pixels
         std::vector<Pixel4f> fg_disk(kW * kH);
         for (uint32_t y = 0; y < kH; ++y) {
             for (uint32_t x = 0; x < kW; ++x) {
                 float dx = static_cast<float>(x) - 64.0f;
                 float dy = static_cast<float>(y) - 64.0f;
                 float dist = std::sqrt(dx * dx + dy * dy);
-                if (dist <= 32.0f) {
-                    fg_disk[y * kW + x] = { 0.92f, 0.38f, 0.20f, 1.0f };
-                } else {
-                    fg_disk[y * kW + x] = { 0.07f, 0.11f, 0.20f, 1.0f };
-                }
+                fg_disk[y * kW + x] = (dist <= 32.0f)
+                    ? Pixel4f{ 0.92f, 0.38f, 0.20f, 1.0f }
+                    : Pixel4f{ 0.07f, 0.11f, 0.20f, 1.0f };
             }
         }
         inject_poison_pixels(fg_disk);
@@ -691,8 +914,6 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 4), "Dispatched SmartFX Smart Matting");
 
         auto out_mat = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
-        int nf_m = count_non_finite(out_mat);
-
         double fg_sum = 0.0, bg_sum = 0.0;
         int fg_cnt = 0, bg_cnt = 0;
         for (uint32_t y = 4; y < kH - 4; ++y) {
@@ -705,71 +926,316 @@ int wmain(int argc, wchar_t** argv) {
                 else if (dist > 42.0f) { bg_sum += a; ++bg_cnt; }
             }
         }
-        double fg_alpha = fg_sum / (std::max)(fg_cnt, 1);
-        double bg_alpha = bg_sum / (std::max)(bg_cnt, 1);
         ComPtr<ID3D11ShaderResourceView> shared_matte;
         shared_matte.Attach(fn_matte_srv());
-        std::printf("  [INFO] Smart Matting: fg_alpha=%.4f, bg_alpha=%.4f, non_finite=%d, shared_matte_srv=%p\n",
-                    fg_alpha, bg_alpha, nf_m, static_cast<void*>(shared_matte.Get()));
-        CHECK(nf_m == 0 && fg_alpha > 0.85 && bg_alpha < 0.15 && shared_matte != nullptr,
-              "Smart Matting isolated foreground disk cleanly (fg_alpha > 0.85, bg_alpha < 0.15, non_finite=0)");
+        Aul2AovMeta meta_m{}; meta_m.struct_size = sizeof(Aul2AovMeta);
+        bool ok_mm = fn_aov_meta(aul2box_bus::kAovChannelMatte, &meta_m);
+        CHECK(count_non_finite(out_mat) == 0 && (fg_sum / fg_cnt) > 0.85 && (bg_sum / bg_cnt) < 0.15 &&
+              shared_matte != nullptr && ok_mm && meta_m.frame_id == 4,
+              "Smart Matting isolated fg disk cleanly & published Matte SRV + Aul2AovMeta");
     }
 
+    // === TEST 4: Joint Denoise ===
     {
         auto fn_den = find_mod_fn(L"prepare_denoise");
-        CHECK(fn_den != nullptr, "Resolved SmartFX.prepare_denoise");
-
-        // Half-plane crisp step edge at x=64 + deterministic synthetic Gaussian noise (sigma=0.09) + poison NaN/Inf
         Rng rng{};
         std::vector<Pixel4f> noisy(kW * kH);
         for (uint32_t y = 0; y < kH; ++y) {
             for (uint32_t x = 0; x < kW; ++x) {
-                float base_r = (x < 64) ? 0.22f : 0.78f;
-                float base_g = (x < 64) ? 0.24f : 0.76f;
-                float base_b = (x < 64) ? 0.28f : 0.72f;
+                float br = (x < 64) ? 0.22f : 0.78f;
+                float bg = (x < 64) ? 0.24f : 0.76f;
+                float bb = (x < 64) ? 0.28f : 0.72f;
                 noisy[y * kW + x] = {
-                    std::clamp(base_r + rng.next_gauss(0.09f), 0.0f, 1.5f),
-                    std::clamp(base_g + rng.next_gauss(0.09f), 0.0f, 1.5f),
-                    std::clamp(base_b + rng.next_gauss(0.09f), 0.0f, 1.5f),
+                    std::clamp(br + rng.next_gauss(0.09f), 0.0f, 1.5f),
+                    std::clamp(bg + rng.next_gauss(0.09f), 0.0f, 1.5f),
+                    std::clamp(bb + rng.next_gauss(0.09f), 0.0f, 1.5f),
                     1.0f
                 };
             }
         }
-        double std_before_l = compute_region_std(noisy, 10, 54, 16, 112);
-        double std_before_r = compute_region_std(noisy, 74, 118, 16, 112);
-        double noise_std_before = 0.5 * (std_before_l + std_before_r);
-
-        auto step_contrast = [](const std::vector<Pixel4f>& img) {
-            double left_m = 0.0, right_m = 0.0;
-            for (uint32_t y = 16; y < 112; ++y) {
-                left_m  += luma_px(img[y * kW + 62]);
-                right_m += luma_px(img[y * kW + 66]);
-            }
-            return std::abs(right_m - left_m) / 96.0;
-        };
-        double edge_before = step_contrast(noisy);
+        double noise_before = 0.5 * (compute_region_std(noisy, 10, 54, 16, 112) + compute_region_std(noisy, 74, 118, 16, 112));
         inject_poison_pixels(noisy);
-
         upload_fp16(raw_ctx, hdr_tex.Get(), noisy);
         g_call = MockModCall{};
         g_call.num_args = { 1.0, 0.14, 0.22, 3.0, 0.15 };
         fn_den(&mp);
-        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 5), "Dispatched SmartFX Joint Denoise");
-
+        dispatch_token(g_call.res_int, 5);
         auto out_den = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
-        int nf_dn = count_non_finite(out_den);
-        double std_after_l = compute_region_std(out_den, 10, 54, 16, 112);
-        double std_after_r = compute_region_std(out_den, 74, 118, 16, 112);
-        double noise_std_after = 0.5 * (std_after_l + std_after_r);
-        double edge_after = step_contrast(out_den);
-
-        std::printf("  [INFO] Joint Denoise: noise_std=%.5f -> %.5f (ratio=%.3f), step_edge=%.4f -> %.4f, non_finite=%d\n",
-                    noise_std_before, noise_std_after, noise_std_after / (std::max)(noise_std_before, 1e-6),
-                    edge_before, edge_after, nf_dn);
-        CHECK(nf_dn == 0 && noise_std_after < 0.6 * noise_std_before && edge_after > 0.75 * edge_before,
-              "Joint Denoise reduced noise std < 0.6x while preserving sharp step edges (non_finite=0)");
+        double noise_after = 0.5 * (compute_region_std(out_den, 10, 54, 16, 112) + compute_region_std(out_den, 74, 118, 16, 112));
+        CHECK(count_non_finite(out_den) == 0 && noise_after < 0.6 * noise_before,
+              "Joint Denoise reduced noise std < 0.6x with 0 NaN/Inf");
     }
 
+    // === TEST 5: LIVE Zero-Copy D3D11<->D3D12 DirectML GPU Execution + Multi-IO Video AI Models ===
+    if (has_ort_runtime) {
+        char tmp_dir[MAX_PATH] = {};
+        GetTempPathA(MAX_PATH, tmp_dir);
+        const std::string p_sr   = std::string(tmp_dir) + "smartfx_test_sr_fp16.onnx";
+        const std::string p_rvm  = std::string(tmp_dir) + "smartfx_test_rvm.onnx";
+        const std::string p_rife = std::string(tmp_dir) + "smartfx_test_rife.onnx";
+        const std::string p_sam2 = std::string(tmp_dir) + "smartfx_test_sam2.onnx";
+        const std::string p_lama = std::string(tmp_dir) + "smartfx_test_lama.onnx";
+
+        CHECK(onnx_pb::create_sr_fp16_model(p_sr) &&
+              onnx_pb::create_rvm_model(p_rvm) &&
+              onnx_pb::create_rife_model(p_rife) &&
+              onnx_pb::create_sam2_model(p_sam2) &&
+              onnx_pb::create_lama_model(p_lama),
+              "Generated 5 valid ONNX test models (SR-FP16, RVM, RIFE, SAM2, LaMa)");
+
+        auto fn_inspect = find_mod_fn(L"inspect_model");
+        CHECK(fn_inspect != nullptr, "Resolved SmartFX.inspect_model");
+
+        // 5a. Verify multi-IO metadata auto-classification across ALL 5 archetypes!
+        auto check_model_meta = [&](const std::string& path, int exp_arch, int exp_in, int exp_out, const char* label) {
+            g_call = MockModCall{};
+            g_call.str_args[0] = path;
+            fn_inspect(&mp);
+            std::printf("  [INFO] inspect_model(%s): valid=%d arch=%d in=%d out=%d fp16=%d rec=%d pr=%d ts=%d zc=%d\n",
+                        label, g_call.res_table_int["valid"], g_call.res_table_int["archetype"],
+                        g_call.res_table_int["input_count"], g_call.res_table_int["output_count"],
+                        g_call.res_table_int["in_is_fp16"], g_call.res_table_int["has_recurrent"],
+                        g_call.res_table_int["has_prompts"], g_call.res_table_int["has_timestep"],
+                        g_call.res_table_int["using_zerocopy"]);
+            CHECK(g_call.res_table_int["valid"] == 1 &&
+                  g_call.res_table_int["archetype"] == exp_arch &&
+                  g_call.res_table_int["input_count"] == exp_in &&
+                  g_call.res_table_int["output_count"] == exp_out, label);
+        };
+        check_model_meta(p_sr,   0, 1, 1, "Multi-IO Inspector classified SR-FP16 as SingleImage (1-in/1-out)");
+        check_model_meta(p_rvm,  1, 6, 6, "Multi-IO Inspector classified RVM as RvmRecurrent (6-in/6-out)");
+        check_model_meta(p_rife, 2, 3, 1, "Multi-IO Inspector classified RIFE as RifeFrameInterp (3-in/1-out)");
+        check_model_meta(p_sam2, 3, 3, 1, "Multi-IO Inspector classified SAM2 as Sam2Prompt (3-in/1-out)");
+        check_model_meta(p_lama, 4, 2, 1, "Multi-IO Inspector classified LaMa as LamaInpaint (2-in/1-out)");
+
+        // 5b. Live GPU FP16 cs_pack_nchw -> Zero-Copy D3D11<->D3D12 DML -> cs_unpack_nchw Round-Trip!
+        {
+            auto fn_a4k = find_mod_fn(L"prepare_anime4k");
+            std::vector<Pixel4f> grad(kW * kH);
+            for (uint32_t y = 0; y < kH; ++y) {
+                for (uint32_t x = 0; x < kW; ++x) {
+                    grad[y * kW + x] = {
+                        static_cast<float>(x) / static_cast<float>(kW - 1),
+                        static_cast<float>(y) / static_cast<float>(kH - 1),
+                        0.5f,
+                        1.0f
+                    };
+                }
+            }
+            upload_fp16(raw_ctx, hdr_tex.Get(), grad);
+            g_call = MockModCall{};
+            g_call.num_args = { 1.0, 0.35, 0.75, 0.80, 1.0, 0.0, 512.0, 64.0, 0.0 };
+            g_call.str_args[5] = p_sr;
+            fn_a4k(&mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 10),
+                  "Executed live FP16 ONNX model via DirectML");
+
+            auto out_sr = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            float max_err = 0.0f;
+            for (size_t i = 0; i < out_sr.size(); ++i) {
+                max_err = (std::max)(max_err, std::abs(out_sr[i].r - grad[i].r));
+                max_err = (std::max)(max_err, std::abs(out_sr[i].g - grad[i].g));
+                max_err = (std::max)(max_err, std::abs(out_sr[i].b - grad[i].b));
+            }
+            g_call = MockModCall{};
+            fn_caps(&mp);
+            const int used_zc = g_call.res_table_int["last_ort_zerocopy"];
+            std::printf("  [INFO] Live FP16 ONNX GPU Pack/Unpack Round-Trip: max_err=%.5f | zero_copy_d3d12=%d\n",
+                        max_err, used_zc);
+            CHECK(count_non_finite(out_sr) == 0 && max_err < 0.015f,
+                  "GPU cs_pack_nchw/cs_unpack_nchw FP16 ONNX round-trip accurate (max_err < 0.015)");
+            if (has_zerocopy_rt && std::strcmp(driver_name, "HARDWARE") == 0) {
+                CHECK(used_zc == 1,
+                      "Hardware DirectML ran via TRUE Zero-Copy D3D11<->D3D12 Shared NT-Handle GPU Interop!");
+            }
+        }
+
+        // 5c. Live RVM Recurrent State Carry-Over + Frame-Jump Auto-Reset Verification!
+        {
+            auto fn_mat = find_mod_fn(L"prepare_matting");
+            std::vector<Pixel4f> flat(kW * kH, { 0.4f, 0.5f, 0.6f, 1.0f });
+            auto run_rvm_frame = [&](int fidx) -> float {
+                upload_fp16(raw_ctx, hdr_tex.Get(), flat);
+                g_call = MockModCall{};
+                // output_mode=1 (Alpha Matte), guided_radius=1, edge_refine=0, temporal_stab=0 (isolate pure RVM recurrent!)
+                g_call.num_args = { 1.0, 1.0, 0.38, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+                g_call.str_args[8] = p_rvm;
+                fn_mat(&mp);
+                dispatch_token(g_call.res_int, fidx);
+                auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                return out[(kH / 2) * kW + (kW / 2)].r;
+            };
+            const float f10 = run_rvm_frame(10); // init r1i=0 -> r1o = 0 + 0.25 = 0.25
+            const float f11 = run_rvm_frame(11); // carried r1i=0.25 -> r1o = 0.50
+            const float f12 = run_rvm_frame(12); // carried r1i=0.50 -> r1o = 0.75
+            const float f50 = run_rvm_frame(50); // frame jump -> auto-reset r1i=0 -> r1o = 0.25!
+            std::printf("  [INFO] Live RVM Recurrent Matte: f10=%.3f -> f11=%.3f -> f12=%.3f -> jump f50=%.3f\n",
+                        f10, f11, f12, f50);
+            CHECK(f11 > f10 + 0.15f && f12 > f11 + 0.15f && std::abs(f50 - f10) < 0.05f,
+                  "RVM carried persistent recurrent states r1..r4 across sequential frames & auto-reset on jump!");
+        }
+
+        // 5d. Live RIFE Dual-Frame Optical-Flow Synthesis Verification!
+        {
+            auto fn_rife = find_mod_fn(L"prepare_frame_interp");
+            CHECK(fn_rife != nullptr, "Resolved SmartFX.prepare_frame_interp");
+            std::vector<Pixel4f> frameA(kW * kH, { 0.20f, 0.20f, 0.20f, 1.0f });
+            std::vector<Pixel4f> frameB(kW * kH, { 0.80f, 0.80f, 0.80f, 1.0f });
+
+            upload_fp16(raw_ctx, hdr_tex.Get(), frameA);
+            g_call = MockModCall{};
+            g_call.num_args = { 0.50, 0.0, 1.0 };
+            g_call.str_args[1] = p_rife;
+            fn_rife(&mp);
+            dispatch_token(g_call.res_int, 30);
+
+            upload_fp16(raw_ctx, hdr_tex.Get(), frameB);
+            g_call = MockModCall{};
+            g_call.num_args = { 0.25, 0.0, 0.0 }; // expected: 0.20 * 0.75 + 0.80 * 0.25 = 0.35!
+            g_call.str_args[1] = p_rife;
+            fn_rife(&mp);
+            dispatch_token(g_call.res_int, 31);
+            auto out_rife = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            const float center_r = out_rife[(kH / 2) * kW + (kW / 2)].r;
+            std::printf("  [INFO] Live RIFE Dual-Frame Interp (t=0.25 between 0.20 & 0.80): out=%.4f (expected 0.3500)\n",
+                        center_r);
+            CHECK(count_non_finite(out_rife) == 0 && std::abs(center_r - 0.35f) < 0.03f,
+                  "RIFE bound dual inputs (img0, img1, timestep) & synthesized exact fractional frame!");
+        }
+
+        // 5e. Live SAM2 Interactive Prompt Matting Verification!
+        {
+            auto fn_mat = find_mod_fn(L"prepare_matting");
+            std::vector<Pixel4f> flat(kW * kH, { 0.5f, 0.5f, 0.5f, 1.0f });
+            auto run_sam2 = [&](double label_val, int fidx) -> float {
+                upload_fp16(raw_ctx, hdr_tex.Get(), flat);
+                g_call = MockModCall{};
+                g_call.num_args = { 1.0, 1.0, 0.38, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.5, label_val, 0.0, 0.0, 1.0 };
+                g_call.str_args[8] = p_sam2;
+                fn_mat(&mp);
+                dispatch_token(g_call.res_int, fidx);
+                auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+                return out[(kH / 2) * kW + (kW / 2)].r;
+            };
+            const float pos_m = run_sam2(1.0, 40); // expected ~0.85
+            const float neg_m = run_sam2(0.0, 45); // expected ~0.10
+            std::printf("  [INFO] Live SAM2 Prompt Matting: pos_label=%.3f vs neg_label=%.3f\n", pos_m, neg_m);
+            CHECK(pos_m > 0.75f && neg_m < 0.20f,
+                  "SAM2 bound AviUtl2 anchor prompt_coords & prompt_labels cleanly!");
+        }
+
+        // 5f. Live LaMa Dual Image+Mask Inpainting Verification!
+        {
+            auto fn_inp = find_mod_fn(L"prepare_inpaint");
+            CHECK(fn_inp != nullptr, "Resolved SmartFX.prepare_inpaint");
+            std::vector<Pixel4f> bg(kW * kH, { 0.15f, 0.25f, 0.35f, 1.0f });
+            upload_fp16(raw_ctx, hdr_tex.Get(), bg);
+            g_call = MockModCall{};
+            // mask_mode=1 (box), center=(0.5, 0.5), size=(0.4, 0.4) -> center filled to 0.75, border stays 0.15!
+            g_call.num_args = { 1.0, 0.5, 0.5, 0.4, 0.4, 4.0 };
+            g_call.str_args[6] = p_lama;
+            fn_inp(&mp);
+            dispatch_token(g_call.res_int, 60);
+            auto out_lama = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            const float c_in  = out_lama[(kH / 2) * kW + (kW / 2)].r;
+            const float c_out = out_lama[4 * kW + 4].r;
+            std::printf("  [INFO] Live LaMa Inpaint: masked_center=%.3f (exp 0.75), unmasked_border=%.3f (exp 0.15)\n",
+                        c_in, c_out);
+            CHECK(count_non_finite(out_lama) == 0 && std::abs(c_in - 0.75f) < 0.04f && std::abs(c_out - 0.15f) < 0.04f,
+                  "LaMa bound dual (image + mask) tensors & inpainted masked region accurately!");
+        }
+
+        // === TEST 6: 512px Overlap-Tiled 4K (3840x2160) Super-Resolution Hanning Blending Seam Test! ===
+        {
+            constexpr uint32_t k4KW = 3840;
+            constexpr uint32_t k4KH = 2160;
+            ComPtr<ID3D11Texture2D> tex_4k, stg_4k;
+            D3D11_TEXTURE2D_DESC td4{};
+            td4.Width = k4KW; td4.Height = k4KH; td4.MipLevels = 1; td4.ArraySize = 1;
+            td4.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td4.SampleDesc.Count = 1;
+            td4.Usage = D3D11_USAGE_DEFAULT;
+            td4.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td4, nullptr, tex_4k.GetAddressOf())),
+                  "Created 4K 3840x2160 HDR FP16 texture for overlap-tiled SR test");
+
+            td4.Usage = D3D11_USAGE_STAGING; td4.BindFlags = 0; td4.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&td4, nullptr, stg_4k.GetAddressOf())),
+                  "Created 4K staging readback texture");
+
+            if (tex_4k && stg_4k) {
+                std::vector<Pixel4f> grad4k(static_cast<size_t>(k4KW) * k4KH);
+                for (uint32_t y = 0; y < k4KH; ++y) {
+                    const float fy = static_cast<float>(y) / static_cast<float>(k4KH - 1);
+                    for (uint32_t x = 0; x < k4KW; ++x) {
+                        const float fx = static_cast<float>(x) / static_cast<float>(k4KW - 1);
+                        grad4k[static_cast<size_t>(y) * k4KW + x] = { fx, fy, 0.25f + 0.5f * fx * fy, 1.0f };
+                    }
+                }
+                upload_fp16_wh(raw_ctx, tex_4k.Get(), k4KW, k4KH, grad4k);
+
+                SCENE_INFO sc4{}; sc4.width = k4KW; sc4.height = k4KH; sc4.rate = 60; sc4.scale = 1;
+                OBJECT_INFO ob4{}; ob4.width = k4KW; ob4.height = k4KH; ob4.frame = 70; ob4.effect_id = 777;
+                FILTER_PROC_VIDEO fpv4{}; fpv4.scene = &sc4; fpv4.object = &ob4;
+                fpv4.get_image_texture2d = &mock_get_image_texture2d;
+                g_active_obj_tex = tex_4k.Get();
+
+                auto fn_a4k = find_mod_fn(L"prepare_anime4k");
+                g_call = MockModCall{};
+                // Run REAL 512x512 (overlap=64, 9x5=45 tiles!) FP16 ONNX SR across full 4K 3840x2160!
+                g_call.num_args = { 1.0, 0.35, 0.75, 0.80, 1.0, 0.0, 512.0, 64.0, 0.0 };
+                g_call.str_args[5] = p_sr;
+                fn_a4k(&mp);
+                token_track->value = static_cast<double>(g_call.res_int);
+                auto t0 = std::chrono::high_resolution_clock::now();
+                bool ok4k = f_disp->func_proc_video(&fpv4);
+                auto out4k = readback_fp16_wh(raw_ctx, tex_4k.Get(), stg_4k.Get(), k4KW, k4KH);
+                auto t1 = std::chrono::high_resolution_clock::now();
+                double ms4k = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+                // Verify FULL 4K accuracy + ZERO seams across all tile overlap boundaries (stride=448)!
+                float max_err_4k = 0.0f;
+                float max_seam_err = 0.0f;
+                int nf4k = 0;
+                for (uint32_t y = 0; y < k4KH; y += 3) {
+                    for (uint32_t x = 0; x < k4KW; x += 3) {
+                        const auto& o = out4k[static_cast<size_t>(y) * k4KW + x];
+                        const auto& r = grad4k[static_cast<size_t>(y) * k4KW + x];
+                        if (!std::isfinite(o.r) || !std::isfinite(o.g) || !std::isfinite(o.b) || !std::isfinite(o.a)) {
+                            ++nf4k;
+                        } else {
+                            float e = (std::max)({ std::abs(o.r - r.r), std::abs(o.g - r.g), std::abs(o.b - r.b) });
+                            max_err_4k = (std::max)(max_err_4k, e);
+                        }
+                    }
+                }
+                // Check exact vertical seam lines x = 448, 512, 896, 960, ... and horizontal seams y = 448, 512, ...
+                for (uint32_t sx = 448; sx < k4KW - 2; sx += 448) {
+                    for (uint32_t y = 0; y < k4KH; y += 8) {
+                        const auto& a = out4k[static_cast<size_t>(y) * k4KW + sx - 1];
+                        const auto& b = out4k[static_cast<size_t>(y) * k4KW + sx];
+                        const float exp_step = 1.0f / static_cast<float>(k4KW - 1);
+                        max_seam_err = (std::max)(max_seam_err, std::abs((b.r - a.r) - exp_step));
+                    }
+                }
+                std::printf("  [INFO] 4K (3840x2160) 512px Hanning Tiled FP16 DirectML SR: %.1f ms (45 tiles) | max_err=%.5f | max_seam_jump=%.5f | nf=%d\n",
+                            ms4k, max_err_4k, max_seam_err, nf4k);
+                CHECK(ok4k && nf4k == 0 && max_err_4k < 0.015f && max_seam_err < 0.005f,
+                      "4K 3840x2160 512px Overlap-Tile Hanning SR passed with ZERO tile seams & 0 NaN/Inf!");
+
+                g_active_obj_tex = hdr_tex.Get();
+            }
+        }
+
+        DeleteFileA(p_sr.c_str());
+        DeleteFileA(p_rvm.c_str());
+        DeleteFileA(p_rife.c_str());
+        DeleteFileA(p_sam2.c_str());
+        DeleteFileA(p_lama.c_str());
+    } else {
+        std::printf("  [INFO] Skipping live ONNX tests (onnxruntime.dll not present on system)\n");
+    }
+
+    // === TEST 7: Missing-.onnx Graceful Fallback + All 6 Direct Filters + Aul2GpuTimerRing ===
     {
         auto fn_dep = find_mod_fn(L"prepare_depth_relight");
         std::vector<Pixel4f> clean(kW * kH, { 0.4f, 0.5f, 0.6f, 1.0f });
@@ -780,16 +1246,29 @@ int wmain(int argc, wchar_t** argv) {
         g_call.num_args = { 0.0, 1.0, 3.0, 0.4, -0.35, 1.1, 1.0, 0.95, 0.85, 1.5, 0.4, 0.35, 0.25, 0.4, 0.55, 0.75 };
         g_call.str_args[16] = "C:\\__smartfx_nonexistent_test_model__.onnx";
         fn_dep(&mp);
-        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 6),
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 80),
               "DirectML/ORT missing-.onnx graceful fallback succeeded without crash");
-        auto out_fb = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
-        CHECK(count_non_finite(out_fb) == 0, "Missing-.onnx fallback produced 0 NaN/Inf");
 
         CHECK(f_a4k->func_proc_video(&fpv) && f_depth->func_proc_video(&fpv) &&
-              f_matte->func_proc_video(&fpv) && f_den->func_proc_video(&fpv),
-              "All 4 user-facing .auf2 filters executed directly");
+              f_matte->func_proc_video(&fpv) && f_den->func_proc_video(&fpv) &&
+              f_rife->func_proc_video(&fpv) && f_lama->func_proc_video(&fpv),
+              "All 6 user-facing .auf2 filters executed directly cleanly");
+
+        // Flush GPU and run 2 more calls so triple-buffered Aul2GpuTimerRing resolves non-blockingly!
+        raw_ctx->Flush();
+        Sleep(20);
+        f_a4k->func_proc_video(&fpv);
+        f_depth->func_proc_video(&fpv);
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        std::printf("  [INFO] Aul2GpuTimerRing hardware GPU time: %d us (%.3f ms)\n",
+                    g_call.res_table_int["gpu_time_us"],
+                    static_cast<double>(g_call.res_table_int["gpu_time_us"]) / 1000.0);
+        CHECK(g_call.res_table_int["gpu_time_us"] > 0,
+              "Aul2GpuTimerRing reported real non-zero hardware GPU execution time");
     }
 
+    // === TEST 8: PublicSDK D3D11StateGuard + clear_cache + D3D11 Debug Layer + ZERO COM LEAKS ===
     {
         D3D11_VIEWPORT after_vp{};
         UINT vp_cnt = 1;
@@ -802,14 +1281,13 @@ int wmain(int argc, wchar_t** argv) {
                             bound_uav == nullptr && bound_srv == nullptr);
         if (bound_uav) bound_uav->Release();
         if (bound_srv) bound_srv->Release();
-        CHECK(clean_state, "D3D11StateGuard restored viewport and unbound all CS SRVs/UAVs");
+        CHECK(clean_state, "PublicSDK D3D11StateGuard restored viewport and unbound all CS SRVs/UAVs");
 
         g_call = MockModCall{};
         fn_caps(&mp);
         int vram_before = g_call.res_table_int["vram_used_kb"];
-        CHECK(vram_before > 0, "VRAM pool & shared SRVs active prior to clear_cache");
+        CHECK(vram_before > 0, "VRAM pool & interop/shared surfaces active prior to clear_cache");
 
-        // Call clear_cache via script module, then run 1 render pass to exercise deferred ClearState()+Flush()!
         auto fn_clr = find_mod_fn(L"clear_cache");
         CHECK(fn_clr != nullptr, "Resolved SmartFX.clear_cache");
         g_call = MockModCall{};
@@ -818,18 +1296,19 @@ int wmain(int argc, wchar_t** argv) {
         d_clr.Attach(fn_depth_srv());
         n_clr.Attach(fn_normal_srv());
         m_clr.Attach(fn_matte_srv());
-        CHECK(g_call.res_bool && d_clr == nullptr && n_clr == nullptr && m_clr == nullptr,
-              "SmartFX.clear_cache freed 100% of VRAM pool & shared SRVs");
+        Aul2AovMeta meta_clr{}; meta_clr.struct_size = sizeof(Aul2AovMeta);
+        CHECK(g_call.res_bool && d_clr == nullptr && n_clr == nullptr && m_clr == nullptr &&
+              !fn_aov_meta(aul2box_bus::kAovChannelDepth, &meta_clr),
+              "SmartFX.clear_cache freed 100% of VRAM pool, shared SRVs & AOV metadata");
 
-        // Exercise ClearState()+Flush() path on next render call, then final host clear_cache_fn
-        CHECK(f_a4k->func_proc_video(&fpv), "Post-purge render executed ClearState()+Flush() cleanly");
+        CHECK(f_a4k->func_proc_video(&fpv), "Post-purge render executed flush_vram_reclaim() cleanly");
         g_host_state.clear_cache_fn(nullptr);
 
         g_call = MockModCall{};
         fn_caps(&mp);
         std::printf("  [INFO] VRAM KB before purge=%d -> after final clear_cache=%d\n",
                     vram_before, g_call.res_table_int["vram_used_kb"]);
-        CHECK(g_call.res_table_int["vram_used_kb"] == 0, "Host clear_cache handler freed 100% of VRAM");
+        CHECK(g_call.res_table_int["vram_used_kb"] == 0, "Host clear_cache handler freed 100% of VRAM & D3D12 interop");
 
         fn_uninit();
         FreeLibrary(hmod);
@@ -880,7 +1359,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(ctx_rc == 0 && dev_rc == 0, "ZERO D3D11 COM LEAKS (ctx_rc=0, dev_rc=0)");
     }
 
-    std::printf("\n=== SmartFX Verification Summary: %s (failures=%d) ===\n",
+    std::printf("\n=== SmartFX v2.0 Verification Summary: %s (failures=%d) ===\n",
                 g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

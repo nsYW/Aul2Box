@@ -1,6 +1,7 @@
 #include "common_smartfx.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace sai {
 
@@ -11,8 +12,9 @@ CACHE_HANDLE*      g_cache      = nullptr;
 HMODULE            g_dll_module = nullptr;
 
 // Explicit heap singletons: NEVER destroyed inside static destructors or DllMain!
-CommandQueue* g_cmd_queue  = nullptr;
-GpuEngine*    g_gpu_engine = nullptr;
+CommandQueue*                      g_cmd_queue    = nullptr;
+GpuEngine*                         g_gpu_engine   = nullptr;
+aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 extern SCRIPT_MODULE_TABLE g_sai_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
@@ -20,8 +22,21 @@ extern FILTER_PLUGIN_TABLE g_filter_anime4k;
 extern FILTER_PLUGIN_TABLE g_filter_depth_relight;
 extern FILTER_PLUGIN_TABLE g_filter_matting;
 extern FILTER_PLUGIN_TABLE g_filter_denoise;
+extern FILTER_PLUGIN_TABLE g_filter_frame_interp;
+extern FILTER_PLUGIN_TABLE g_filter_inpaint;
 
-static void on_clear_cache(EDIT_SECTION* ) {
+static uint64_t on_cooperative_evict(int pressure_level, void*) {
+    try {
+        if (pressure_level >= aul2box_bus::kPressureCrit && g_cmd_queue) {
+            g_cmd_queue->clear();
+        }
+        return g_gpu_engine ? g_gpu_engine->evict_vram(pressure_level) : 0ULL;
+    } catch (...) {
+        return 0ULL;
+    }
+}
+
+static void on_clear_cache(EDIT_SECTION*) {
     try {
         if (g_cmd_queue) {
             g_cmd_queue->clear();
@@ -29,20 +44,26 @@ static void on_clear_cache(EDIT_SECTION* ) {
         if (g_gpu_engine) {
             g_gpu_engine->clear_vram_cache();
         }
-        log_info(L"SmartFX: VRAM pool, shared SRVs, ORT sessions & command queue cleared");
+        log_info(L"SmartFX: VRAM pool, D3D12 interop surfaces, shared SRVs, ORT sessions & command queue cleared");
     } catch (...) {
     }
 }
 
+static void ensure_singletons() {
+    if (!g_cmd_queue)    g_cmd_queue    = new CommandQueue();
+    if (!g_gpu_engine)   g_gpu_engine   = new GpuEngine();
+    if (!g_bus_consumer) g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID ) {
+} // namespace sai
+
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         sai::g_dll_module = hModule;
         // Disable thread notifications; NEVER self-pin so hot-uninstall works cleanly!
         DisableThreadLibraryCalls(hModule);
     }
-    // CRITICAL: NEVER release D3D11 COM objects or ORT sessions inside DLL_PROCESS_DETACH!
+    // CRITICAL: NEVER release D3D11/D3D12 COM objects or ORT sessions inside DLL_PROCESS_DETACH!
     return TRUE;
 }
 
@@ -65,13 +86,8 @@ extern "C" void InitializeCache(CACHE_HANDLE* cache) {
 extern "C" bool InitializePlugin(DWORD version) {
     try {
         sai::g_host_version.store(version, std::memory_order_relaxed);
-        if (!sai::g_cmd_queue) {
-            sai::g_cmd_queue = new sai::CommandQueue();
-        }
-        if (!sai::g_gpu_engine) {
-            sai::g_gpu_engine = new sai::GpuEngine();
-        }
-        sai::log_info(L"SmartFX Zero-Cloud On-Device GPU AI Hub v1.0.0 initialized");
+        sai::ensure_singletons();
+        sai::log_info(L"SmartFX Zero-Cloud On-Device GPU AI Hub v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -80,6 +96,11 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (sai::g_bus_consumer) {
+            sai::g_bus_consumer->unregister();
+            delete sai::g_bus_consumer;
+            sai::g_bus_consumer = nullptr;
+        }
         if (sai::g_cmd_queue) {
             sai::g_cmd_queue->clear();
             delete sai::g_cmd_queue;
@@ -97,14 +118,13 @@ extern "C" void UninitializePlugin() {
 extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
     try {
         if (!host) return;
-
-        if (!sai::g_cmd_queue)  sai::g_cmd_queue  = new sai::CommandQueue();
-        if (!sai::g_gpu_engine) sai::g_gpu_engine = new sai::GpuEngine();
+        sai::ensure_singletons();
 
         const DWORD ver = sai::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"SmartFX Zero-Cloud On-Device GPU AI Visual Processing Hub v1.0.0");
+            host->set_plugin_information(
+                L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0");
         }
 
         if (ver >= sai::kVerScriptModuleName && host->register_script_module_name) {
@@ -113,8 +133,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&sai::g_sai_mod_table);
         }
 
-        // 3. Register Hidden Zero-Copy Dispatch Bridge + 4 User-Facing Zero-Copy AI Filters
-        //    Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
+        // Register Hidden Zero-Copy Dispatch Bridge + 6 User-Facing Zero-Copy AI Filters
+        // Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
         sai::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= sai::kVerHideMenu) {
             sai::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
@@ -126,13 +146,20 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_filter_plugin(&sai::g_filter_depth_relight);
             host->register_filter_plugin(&sai::g_filter_matting);
             host->register_filter_plugin(&sai::g_filter_denoise);
+            host->register_filter_plugin(&sai::g_filter_frame_interp);
+            host->register_filter_plugin(&sai::g_filter_inpaint);
         }
 
         if (host->register_clear_cache_handler) {
             host->register_clear_cache_handler(&sai::on_clear_cache);
         }
 
-        sai::log_info(L"SmartFX: Registered SmartFX script module, SmartFX::Dispatch, and 4 GPU AI filters");
+        // Register with PerfOpt v2 Cooperative VRAM Eviction & Telemetry Bus (falls back cleanly to v1)
+        if (sai::g_bus_consumer) {
+            sai::g_bus_consumer->register_now("SmartFX", &sai::on_cooperative_evict, nullptr);
+        }
+
+        sai::log_info(L"SmartFX v2.0: Registered script module, Dispatch, 6 GPU AI filters (21 DXBC), PerfOpt v2 bus & AOV metadata");
     } catch (...) {
         sai::log_error(L"SmartFX: RegisterPlugin threw an unexpected exception");
     }
@@ -159,5 +186,13 @@ extern "C" ID3D11ShaderResourceView* SmartFX_GetLastMatteSRV() {
         return sai::g_gpu_engine ? sai::g_gpu_engine->get_last_matte_srv() : nullptr;
     } catch (...) {
         return nullptr;
+    }
+}
+
+extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
+    try {
+        return sai::g_gpu_engine ? sai::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
     }
 }

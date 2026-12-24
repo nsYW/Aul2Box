@@ -1,9 +1,19 @@
-# Aul2Box v2.0.0 用户使用说明书
+# Aul2Box 用户使用说明书
 
 > [English](../en/USER_MANUAL.md) | **简体中文** | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [项目主页](../../README.zh-CN.md) | [经典迁移速查表](CLASSIC_MIGRATION_GUIDE.md) | [API 参考手册](API_REFERENCE.md) | [脚本开发指南](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > 面向 **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 线性 HDR)** 的统一重写脚本、GPU 着色器库与 9 大原生 `.aux2` 插件全量工具箱。
 > 全部原生二进制严格基于官方 `aviutl2_sdk` 构建，**零二进制 Hook、零内存补丁、静态 `/MT` 运行库、仅依赖 Windows 系统 DLL**，`RequiredVersion() == 2003500`。
+
+---
+
+## 实机 GPU 渲染画廊
+
+| 2D 解析 SDF、CSG 与 Mixbox 光谱颜料混色 | HDR 2D Radiance Cascades GI 与 ACES 2.0 电影后期 |
+| :---: | :---: |
+| ![2D SDF、CSG 与 Mixbox 展示](../assets/showcase_2d_sdf_jigsaw.png) | ![HDR 电影级 GI 与 ACES 调色展示](../assets/showcase_hdr_cinema_gi.png) |
+| **硬件 4×MSAA 3D PBR + 百万基数排序 GPU 粒子** | **4 路 LDS GPU 视频示波器与实时音频 MIR / LUFS** |
+| ![3D PBR 与 GPU 粒子展示](../assets/showcase_3d_pbr_particles.png) | ![GPU 示波器与音频 MIR 展示](../assets/showcase_scopes_audio.png) |
 
 ---
 
@@ -39,7 +49,9 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 ├── Aul2Box_Core_v2.0.0.au2pkg.zip           # 核心脚本与 GfxCore 包
 ├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # 9 原生插件 + 核心引擎包
 ├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # 零 Hook 性能加速与监控包
-├── Plugin/                                 # 9 个原生 x64 .aux2 插件（70 导出 / 97 组预编译 DXBC）
+├── install_aul2box.ps1 / build_all.ps1      # 一键安装器 & 统一 CMake + Ninja 构建脚本
+├── Examples/                                # 开箱即用演示工程 .aup2（01_2D / 02_HDR / 03_3D）
+├── Plugin/                                 # 9 个原生 x64 .aux2 插件（78 导出 / 131 组内置 DXBC）
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -49,10 +61,10 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 │   ├── PerfOpt/PerfOpt.aux2
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
-├── Script/                                 # 统一核心库 + 48 个用户脚本（共 49 份 Script2 / 268 内嵌 HLSL）
-│   ├── aul2box.lua                          # 统一 LuaJIT 2.1 核心库 (require("aul2box"), 18 分区)
-│   ├── aul2box_core.mod2                    # 统一 x64 C++20/AVX2 原生脚本模块 (183 导出)
-│   ├── @Aul2Box_Shader.anm2                 # 统一隐藏 HLSL 5.0 着色器库 (10 节 / 53 着色器)
+├── Script/                                 # 统一核心库 + 48 个用户脚本（共 49 份 Script2 / 287 HLSL：282 PS + 5 CS）
+│   ├── aul2box.lua                          # 统一 LuaJIT 2.1 核心库 (25 分区 / 269 顶层符号)
+│   ├── aul2box_core.mod2                    # 统一 x64 C++20/AVX2 原生脚本模块 (211 导出)
+│   ├── @Aul2Box_Shader.anm2                 # 统一隐藏 HLSL 5.0 着色器库 (11 节 / 58 着色器)
 │   ├── [Aul2Box_Pack]/                      # 26 个 @Aul2Box_* 精炼套件 / 200 个聚焦 @ 子脚本（覆盖全部 5 大类）
 │   ├── [Aul2Box_FX]/                        # 10 个旗舰 HDR / GPU / 物理脚本
 │   ├── [ExEdit_Plus]/                      # 5 个扩展编辑补全套件（55 个经典子脚本）
@@ -68,10 +80,9 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/
-│   └── perfopt_cli.py                      # 离线 Script2/HLSL/PE 审计与自动修复 CLI
-├── NativeSrc/                              # 10 个原生模块完整 C++20 源码与 PublicSDK/aul2box_bus.hpp
-└── Docs/                                   # 多语种说明书、API 参考与脚本开发指南
+├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── NativeSrc/                              # 10 个原生模块完整 C++20 源码与 PublicSDK v2.0
+└── Docs/                                   # 多语种说明书、API 参考、脚本开发指南与渲染画廊 assets/
     ├── zh-CN/
     ├── en/
     ├── ja/
@@ -95,9 +106,11 @@ AviUtl2 启动时按如下规则确定用户数据目录（即 `%AppData%`）：
 
 > **关键目录层级规则**：AviUtl2 对 `Plugin\`、`Script\`、`Font\`、`Alias\` 仅自动扫描**根目录与 1 级子目录**（例如 `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` 有效，但 `Script\A\B\Foo.anm2` 不会被发现）。请勿在手动拷贝时多嵌套一层文件夹。
 
-### 2.2 4 份 `.au2pkg.zip` 安装包选择指南
+### 2.2 一键安装器（`install_aul2box.ps1`）与 4 份 `.au2pkg.zip` 安装包选择指南
 
-全部 4 份安装包均通过 `au2kit.py pkg validate` 0 错误 0 警告校验，严格遵循 AviUtl2 官方 8 顶层目录与 `uninstallSubFolderFile=1` 卸载规范。前往 [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) 下载后，**直接将选中的 `.au2pkg.zip` 拖放到 AviUtl2 主窗口**，按弹窗提示确认即可自动完成安装或原地覆盖升级，重启 AviUtl2 生效：
+**一键 PowerShell 安装器**：在仓库根目录执行 `.\install_aul2box.ps1`（或双击 `install_aul2box.bat`），可自动识别 `C:\ProgramData\aviutl2` 或便携版 `data\`、覆盖前时间戳备份、绝不触碰第三方插件及 AviUtl2 基础语言文件；支持 `-Tier Complete|Core|Studio|PerfOpt`、`-TargetDir <路径>`、`-DevLink`（开发者 NTFS 目录联接）与 `-Uninstall`（按清单干净卸载）。
+
+**拖放式 `.au2pkg.zip` 发行包**：全部 4 份包严格遵循 AviUtl2 官方 8 顶层目录与 `uninstallSubFolderFile=1` 规范。前往 [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) 下载后，**直接将 `.au2pkg.zip` 拖放到 AviUtl2 主窗口**，按弹窗确认并重启即可完成安装或覆盖升级：
 
 | 安装包文件名 | 包含核心组件 | 适用场景 |
 |---|---|---|
@@ -107,6 +120,8 @@ AviUtl2 启动时按如下规则确定用户数据目录（即 `%AppData%`）：
 | **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4 语种 `PerfOpt.aul2` | 仅需零 Hook 性能加速滤镜、实时性能监控面板与脚本审计工具的用户 |
 
 > **4 语种自动本地化**：`Language\` 内置 **`Default`（日语基准）、`简体中文`、`English`、`한국어`** 4 套差分 `.aul2` 语言包（每语种覆盖 `Aul2Box_Pack`、`Aul2Box_Plugins`、`ExEdit_Plus`、`GfxCore`、`PerfOpt` 5 份）。当 AviUtl2 界面语言切换时，全部脚本名、参数名、工具提示、插件菜单与停靠窗自动同步切换，无需任何手工合并。
+>
+> **示例工程与 VS Code LuaLS**：安装完成后，可直接用 AviUtl2 打开 [`Examples/01_2D_MotionGraphics_Showcase.aup2`](../../Examples/01_2D_MotionGraphics_Showcase.aup2)、[`Examples/02_HDR_Cinema_Color_Lighting.aup2`](../../Examples/02_HDR_Cinema_Color_Lighting.aup2) 或 [`Examples/03_3D_Particles_Voxel_Audio.aup2`](../../Examples/03_3D_Particles_Voxel_Audio.aup2) 体验预设时间轴；在 VS Code 打开仓库即可通过根目录 `.luarc.json` 自动启用 `Tools/LuaLS/` 智能补全。
 
 ### 2.3 周更免疫与运行时隔离设计
 
@@ -145,17 +160,17 @@ Aul2Box 经过专门的 ABI、D3D11 管线与运行时隔离设计，确保与 A
 
 ### 3.1 总览表
 
-| # | 插件路径 | 中文名称 | 预编译 DXBC | 脚本模块名 | 伴生脚本 | 典型窗口 / 菜单 / I/O 入口 |
+| # | 插件路径 | 中文名称 | 内置 DXBC | 脚本模块名 | 伴生脚本 | 典型窗口 / 菜单 / I/O 入口 |
 |---|---|---|---:|---|---|---|
-| 1 | `Plugin\GfxCore\GfxCore.aux2` | 图形引擎 GPU 扩展 | 11 | `GfxCore_GPU` | `[Aul2Box_FX]\*`（自动加速） | 2 个 HDR 滤镜 + 导出 `STBN` 蓝噪波总线 |
-| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | 性能优化核心扩展 | 16 | `PerfOpt` | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | 停靠窗「实时性能监控面板」+ 设置菜单「时间轴性能检查」+ 6 个高速滤镜 |
-| 3 | `Plugin\AudioKit\AudioKit.aux2` | 原生音频 DSP 与 AMV 节拍自动化 | 0 (AVX2) | `AudioKit_Bridge` | `B.soundregister()` | 4 个专业音频滤镜 + 编辑/对象菜单 4 项一键节拍/BPM 自动化 |
-| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | 硬件 D3D11 4×MSAA PBR 三维引擎 | 6 | `Mesh3D` | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 1 个 3D PBR 媒体对象 + 导出 `3D Depth` 总线 |
-| 5 | `Plugin\SmartFX\SmartFX.aux2` | 零云端端侧 GPU AI 视觉枢纽 | 15 | `SmartFX` | `[SmartFX]\SmartFX_NeuralFX.anm2` | 4 个 GPU AI 滤镜（支持可选 ONNX/DirectML）+ 导出 `Depth`/`Normal`/`Matte` 总线 |
-| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | GPU 百万粒子与 3D 体积光效引擎 | 14 | `ParticleFX` | `[ParticleFX]\ParticleFX_GPU.obj2` | 2 个媒体对象 + 1 个体积火/烟/雾滤镜 + 消费 `Depth` & `STBN` 总线 |
-| 7 | `Plugin\CompKit\CompKit.aux2` | GPU 光流与影视级合成特效套件 | 24 | `CompKit` | `[CompKit]\CompKit_ProFX.anm2` | 8 个影视级合成滤镜 + 导出 `Flow` 总线 + 消费 `Depth`/`Matte`/`STBN` 总线 |
-| 8 | `Plugin\ColorIO\ColorIO.aux2` | ACES 2.0 调色、示波器与 HDR 读写 | 3 | `ColorIO` | `[ColorIO]\ColorIO_ACES.anm2` | 停靠窗「视频示波器」+ 2 个调色/采集滤镜 + 原生 `.exr`/`.hdr`/`.pfm` 读写插件 |
-| 9 | `Plugin\TextVec\TextVec.aux2` | 原生 SVG/Lottie 与 MTSDF 字体引擎 | 8 | `TextVec` | `[TextVec]\TextVec_Motion.obj2` | 3 个 4×MSAA HDR 矢量媒体对象 + 支持 SVG/Lottie `.json` 直接拖放至时间轴 |
+| 1 | `Plugin\GfxCore\GfxCore.aux2` | 图形引擎 GPU 扩展 | 13 | `GfxCore_GPU` (10) | `[Aul2Box_FX]\*`（自动加速） | 2 个 HDR 滤镜 + 导出 `STBN` 蓝噪波与 `Aul2AovMeta` |
+| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | 性能优化核心扩展 | 16 | `PerfOpt` (16) | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | 停靠窗「实时性能监控面板」（真 D3D11 GPU 时间戳 + DXGI `Trim()`）+ 时间轴审计 + 6 个高速滤镜 |
+| 3 | `Plugin\AudioKit\AudioKit.aux2` | 原生音频 DSP 与 AMV 节拍自动化 | 0 (AVX2) | `AudioKit_Bridge` (5) | `B.soundregister()` / `live_bus()` | 实时 LUFS 停靠窗与 MIR 总线 + 8 段 EQ / O(1) 真峰值限制器 / FFT 卷积混响 / 频谱降噪 + 4 项 BPM 自动化 |
+| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | 硬件 D3D11 4×MSAA PBR 三维引擎 | 14 | `Mesh3D` (5) | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 3D PBR 媒体对象（HDRI IBL / PCSS / Shadow Catcher / XeGTAO / 512 骨骼 + VMD + 形态键）+ 导出 `3D Depth`/`Normal` |
+| 5 | `Plugin\SmartFX\SmartFX.aux2` | 零云端端侧 GPU AI 视觉枢纽 | 21 | `SmartFX` (9) | `[SmartFX]\SmartFX_NeuralFX.anm2` | 零拷贝 D3D11↔D3D12 DirectML + RVM / RIFE / SAM2 / LaMa / 4K 分块超分 + 导出 `Depth`/`Normal`/`Matte` |
+| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | GPU 百万粒子与 3D 体积光效引擎 | 22 | `ParticleFX` (6) | `[ParticleFX]\ParticleFX_GPU.obj2` | 百万基数排序粒子 + 深度碰撞、256² RGB 像素融解 MLS-MPM、体积云/火/雾；消费 `Depth` & `STBN` |
+| 7 | `Plugin\CompKit\CompKit.aux2` | GPU 光流与影视级合成特效套件 | 34 | `CompKit` (13) | `[CompKit]\CompKit_ProFX.anm2` | McGuire RSMB、双向光流补帧、4 点平面追踪、多曲线 Roto、深度剥离 Z-Defocus、IBK、耀斑；导出 `Flow` |
+| 8 | `Plugin\ColorIO\ColorIO.aux2` | ACES 2.0 调色、示波器与 HDR 读写 | 3 | `ColorIO` (8) | `[ColorIO]\ColorIO_ACES.anm2` | 停靠窗「视频示波器」+ ACES 2.0 / `.cube` 3D LUT + OpenEXR ZIP 压缩与多层 AOV / `.hdr` / `.pfm` HF64 读写 |
+| 9 | `Plugin\TextVec\TextVec.aux2` | 原生 SVG/Lottie 与 MTSDF 字体引擎 | 8 | `TextVec` (6) | `[TextVec]\TextVec_Motion.obj2` | SVG2 / Lottie v2 拖放、竖排 CJK、COLRv1、LRU 图集、可变字体与 4 通道 MTSDF |
 
 > 注：除 `AudioKit.aux2`（纯音频）外，其余 8 个 GPU 插件均额外注册了一个隐藏零拷贝调度桥接滤镜（`<Name>::Dispatch`，v2.1.10+ 自动隐藏于菜单），供配套脚本与用户自定义脚本无缝调用原生计算管线。
 
@@ -170,7 +185,7 @@ Aul2Box 经过专门的 ABI、D3D11 管线与运行时隔离设计，确保与 A
 - **总线产出**：导出 64×64×16 `R8_UNORM` 3D 时空蓝噪波纹理 (`GfxCore_GetStbnSRV`)。
 
 #### 2. `PerfOpt.aux2`（性能优化核心扩展）
-- **核心能力**：零 Hook 高速预编译 DXBC 日常滤镜、1.2 KB 极小回读 GPU 亮度/包围盒/256 桶直方图规约、DXGI 显存与宿主内存实时治理、后台异步缓存预热与时间轴一键瓶颈审计。
+- **核心能力**：零 Hook 高速预编译 DXBC 日常滤镜、**真三缓冲 D3D11 硬件 GPU 时间戳（`Aul2GpuTimerRing`）**、**DXGI `Trim()` 主动显存回收**、1.2 KB 极小回读 GPU 亮度/包围盒/256 桶直方图规约、DXGI 显存与宿主内存实时治理、后台异步缓存预热与时间轴一键瓶颈审计。
 - **窗口与菜单入口**：
   - 停靠面板：`表示` / 视图菜单 → **`实时性能监控面板`** (`PerfOpt Performance Monitor`)
   - 设置菜单：**`时间轴性能检查`** (`PerfOpt Audit Timeline`)
@@ -182,78 +197,60 @@ Aul2Box 经过专门的 ABI、D3D11 管线与运行时隔离设计，确保与 A
   - `高速色度抠像` (`PerfOpt Fast Oklab Chroma Key`，Oklab 感知均匀抠像 + 保亮度溢色消除)
   - `高速噪波与颗粒` (`PerfOpt Fast Noise & Grain`，OpenSimplex2S fBm + PCG/IGN HDR 胶片颗粒)
 - **配套脚本与工具**：`Script\[PerfOpt]\PerfOpt_ProfilerHUD.anm2`、`Tools\perfopt_cli.py`。
-- **总线中枢**：提供 `PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics`，统一调度协同显存回收与热点统计。
+- **总线中枢（v2.0）**：导出 `Aul2Box_BusRegisterPluginV2`、`PerfOpt_ReportGpuMetrics`、`PerfOpt_RegisterMemoryConsumer`、`PerfOpt_UnregisterMemoryConsumer` 与 `PerfOpt_ReportMetrics`。
 
 #### 3. `AudioKit.aux2`（原生音频 DSP 与 AMV 节拍自动化）
-- **核心能力**：基于 AVX2 优化的 32-bit 浮点立体声实时音频处理器、ITU-R BS.1770-4 响度测量与归一化、4× 过采样真峰值前瞻限制器、8 通道正交 Hadamard FDN 混响、WSOLA 变调、中侧人声提取/消音，以及零外部依赖的 WAV 节拍/BPM 音乐信息检索（MIR）与可撤销时间轴自动化。
-- **4 个原生音频滤镜**（菜单分类：`音频处理`）：
-  - `AudioKit 6 段参数均衡与频谱倾斜` (`AudioKit Parametric EQ & Tilt`)
-  - `AudioKit 三段动态压缩与 LUFS 响度限制` (`AudioKit Dynamics & LUFS`，Linkwitz-Riley 24 dB/oct LR4 分频)
-  - `AudioKit 8 通道 Hadamard FDN 混响` (`AudioKit Hadamard FDN Reverb`，含高频阻尼、M/S 声场宽度与 Haas 延迟)
-  - `AudioKit WSOLA 变调与人声提取/消音工具` (`AudioKit Pitch & Vocal Tools`，含低频保留与亚低音激励)
+- **核心能力**：AVX2 优化 32-bit 浮点立体声实时处理器，涵盖 **8 段参数均衡与频谱倾斜**、**O(1) 4× 过采样真峰值前瞻限制器** + ITU-R BS.1770-4 响度、**FFT 分区卷积混响** + 8 通道 Hadamard FDN、**频谱降噪**、WSOLA 变调与人声提取/消音、**实时 LUFS 停靠窗与实时音频 MIR 总线（`AudioKit_GetLiveBus` / `live_bus()`）**，以及零依赖 WAV 节拍/BPM MIR 与可撤销时间轴自动化。
+- **原生音频滤镜与停靠窗**（菜单分类：`音频处理`）：
+  - `AudioKit 8 段参数均衡与频谱倾斜` (`AudioKit Parametric EQ & Tilt`)
+  - `AudioKit 三段动态压缩与 LUFS 响度限制` (`AudioKit Dynamics & LUFS`，LR4 分频 + O(1) 真峰值限制)
+  - `AudioKit 卷积与 Hadamard FDN 混响` (`AudioKit Hadamard FDN Reverb`，FFT 分区 IR 卷积 + 8 通道 FDN)
+  - `AudioKit 变调、人声与频谱降噪` (`AudioKit Pitch & Vocal Tools`，WSOLA 变调 + 人声提取/消音 + 频谱降噪)
+  - 实时 LUFS 停靠窗与 `AudioKit_GetLiveBus`（实时向插件与脚本发布 RMS/LUFS/低中高频/节拍/鼓点/BPM）
 - **编辑菜单 & 对象右键菜单**（`音频处理` 组，全操作支持 AviUtl2 原生撤销 Undo）：
   - `音频处理: 自动检测 BPM 并设置网格`
   - `音频处理: 在时间轴自动标记节拍`
   - `音频处理: 自动标记底鼓/军鼓鼓点瞬态`
   - `音频处理: 按节拍自动为选中对象添加中间点/分段`
-- **Lua 桥接**：通过 `B.soundregister(path, layer, frame, length)` 或 `obj.module("AudioKit_Bridge")` 直接在脚本中检测 WAV 节拍、测 LUFS 或向时间轴安全插入音频对象。
+- **Lua 桥接**：`B.soundregister(...)` 与 `obj.module("AudioKit_Bridge")`（含 `live_bus()`）。
 
 #### 4. `Mesh3D.aux2`（硬件 DirectX 11 4×MSAA PBR 三维引擎）
-- **核心能力**：真硬件光栅化 D3D11 4×MSAA PBR 三维引擎，支持加载外部 **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** 模型及 5 种内置程序化几何体，支持 2048×2048 PCF 软阴影、各向异性 GGX、清漆层、Belcour-Barla 薄膜干涉虹彩、双四元数蒙皮扭转、与 AviUtl2 摄像机控制实时同步及交互式 3D Gizmo 锚点。
-- **媒体对象入口**（添加对象 → `3D渲染`）：
-  - `Mesh3D 硬件 PBR 三维模型` (`Mesh3D PBR Model`)
+- **核心能力**：真硬件光栅化 D3D11 4×MSAA PBR 三维引擎（**14** 组内置 DXBC），支持加载外部 **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** 及 5 种程序化几何体，内置 **HDRI IBL 环境光照**、**PCSS 变半影软阴影**、**Shadow Catcher 阴影捕手**、**XeGTAO 环境光遮蔽**、**512 骨骼蒙皮 / VMD 动作 / 形态键（Morph）**、各向异性 GGX、清漆层、薄膜干涉虹彩、AviUtl2 摄像机实时同步与交互式 3D Gizmo。
+- **媒体对象入口**（添加对象 → `3D渲染`）：`Mesh3D PBR Model`。
 - **配套脚本**：`Script\[Mesh3D]\Mesh3D_HardwarePBR.obj2`。
-- **总线产出**：导出当前帧线性深度图 `R32_FLOAT` (`Mesh3D_GetLastDepthSRV`)。
+- **总线产出**：线性深度图 `R32_FLOAT` (`Mesh3D_GetLastDepthSRV`)、法线 (`Mesh3D_GetLastNormalSRV`) 与 `Aul2AovMeta` (`Aul2Box_GetAovMeta`)。
 
 #### 5. `SmartFX.aux2`（零云端端侧 GPU AI 视觉处理枢纽）
-- **核心能力**：开箱即用、零云端上传的本地 GPU 计算着色器视觉处理引擎，并支持**可选挂载本地 `.onnx` 模型通过 DirectML GPU 推理**（如 Depth Anything V2 / BiRefNet / MODNet / Anime4K ONNX）。
-- **4 个 GPU AI 滤镜**（菜单分类：`智能图像`）：
-  - `SmartFX Anime4K-v4 超分辨率与线稿修复` (`SmartFX Anime4K-v4 SuperRes`)
-  - `SmartFX 单目深度估计与 3D 重打光` (`SmartFX Depth & 3D Relight`，输出 3D 重打光+雾 / 深度图 / 切线法线 / 深度雾)
-  - `SmartFX 智能前景抠像 (引导滤波)` (`SmartFX Smart Matting`，免 Trimap 显著性 + 彩色引导滤波 + 预乘边缘去色污)
-  - `SmartFX 联合非局部均值保边降噪` (`SmartFX Joint Denoise`，3×3 块 Joint NLM + 联合双边保边滤波)
+- **核心能力**：**21** 组内置 DXBC 着色器 + **零拷贝 D3D11↔D3D12 DirectML GPU 互操作**，零云端上传即可本地推理 `.onnx` 模型。全面支持 **RVM** 循环视频抠像、**RIFE** 神经补帧、**SAM2** 提示分割、**LaMa** 擦除修复、**4K 分块超分**、Anime4K-v4、Depth Anything V2 / BiRefNet / MODNet 与 `inspect_model()` 模型探测。
+- **GPU AI 滤镜与脚本能力**（菜单分类：`智能图像`）：
+  - `SmartFX Anime4K-v4 超分辨率与线稿修复`（含 4K 分块 DirectML 超分）
+  - `SmartFX 单目深度估计与 3D 重打光`
+  - `SmartFX 智能前景抠像 (引导滤波 / RVM / SAM2)`
+  - `SmartFX 联合非局部均值保边降噪`
+  - 并通过 `SmartFX_NeuralFX.anm2` / `obj.module("SmartFX")` 提供 `prepare_frame_interp`（RIFE 补帧）与 `prepare_inpaint`（LaMa 物体擦除）
 - **配套脚本**：`Script\[SmartFX]\SmartFX_NeuralFX.anm2`。
-- **总线产出**：同时导出单目深度 (`SmartFX_GetLastDepthSRV`)、切线法线 (`SmartFX_GetLastNormalSRV`) 与前景软遮罩 (`SmartFX_GetLastMatteSRV`)。
+- **总线产出**：单目深度 (`SmartFX_GetLastDepthSRV`)、法线 (`SmartFX_GetLastNormalSRV`)、前景软遮罩 (`SmartFX_GetLastMatteSRV`) 与 `Aul2AovMeta`。
 
 #### 6. `ParticleFX.aux2`（GPU 百万级粒子、GPU 2D MLS-MPM 与 3D 体积光效引擎）
-- **核心能力**：基于 D3D11 Compute Shader 的百万级 GPU 持久化粒子系统（OpenSimplex2S 3D 旋度场 + Lorenz/Aizawa/Thomas/Halvorsen 4 种混沌吸引子 + Bitonic 双调深度排序）、65K+ 粒子 GPU 2D MLS-MPM 四材质连续体（液/果冻/雪/砂）、Nubis Perlin-Worley 3D 体积云海光线步进（双瓣 Henyey-Greenstein 银边散射）、以及黑体辐射体积火焰/爆炸/上升浓烟与深度感知丁达尔体积雾。
-- **媒体对象与滤镜入口**（分类：`粒子烟云`）：
-  - 媒体对象：`ParticleFX GPU 百万级粒子引擎` (`ParticleFX GPU 1M Particles`)
-  - 媒体对象：`ParticleFX 3D 体积云海 (Nubis)` (`ParticleFX 3D Volumetric Clouds`)
-  - 滤镜：`ParticleFX 3D 体积火焰、浓烟与丁达尔雾` (`ParticleFX 3D Volumetric Fire & Smoke`)
+- **核心能力**：基于 D3D11 Compute Shader（**22** 组内置 DXBC）的 **1,048,576 基数排序 GPU 粒子系统 + 深度缓冲碰撞**（3D 旋度场 + 4 种混沌吸引子）、**256² 网格 RGB 像素融解 GPU 2D MLS-MPM** 四材质连续体（液/果冻/雪/砂）、Nubis Perlin-Worley 3D 体积云海与黑体辐射体积火/爆炸/浓烟/深度丁达尔雾。
+- **媒体对象与滤镜入口**（分类：`粒子烟云`）：`ParticleFX GPU 1M Particles`、`ParticleFX 3D Volumetric Clouds`、`ParticleFX 3D Volumetric Fire & Smoke`。
 - **配套脚本**：`Script\[ParticleFX]\ParticleFX_GPU.obj2`。
-- **总线消费**：体积雾/光束自动读取 `Mesh3D` 或 `SmartFX` 共享深度做立体遮挡，全模式自动读取 `GfxCore` STBN 蓝噪波消除光线步进条带。
+- **总线消费**：读取 `Mesh3D`/`SmartFX` 共享深度实现粒子碰撞与体积遮蔽，读取 `GfxCore` STBN 蓝噪波消除光线步进条带。
 
 #### 7. `CompKit.aux2`（GPU 光流与影视级合成特效套件）
-- **核心能力**：4 级金字塔 GPU 双向光流引擎（含 24 组预编译 DXBC 计算着色器），覆盖真实运动模糊、光流补帧、速度平流 Datamosh、SVGF 时域降噪与去闪烁、One-Euro 平面视频增稳、IBK 双遮罩色度抠像（Oklab 溢色消除 + 边缘光包裹）、交互式 `ANCHOR_HANDLE` 贝塞尔转描 Roto 遮罩、物理级多镜片 HDR 光学耀斑、共享深度多边形散景 Z-Defocus、SmartVector UV 追踪与 Burt-Adelson 5 级拉普拉斯多频段融合。
-- **8 个影视级合成滤镜**（菜单分类：`合成跟踪`）：
-  - `CompKit RSMB 光流运动模糊` (`CompKit RSMB Motion Blur`)
-  - `CompKit 光流补帧与数据故障 (Datamosh)` (`CompKit Flow Retime & Datamosh`)
-  - `CompKit SVGF 时域降噪与去闪烁` (`CompKit Temporal Denoise & Deflicker`)
-  - `CompKit 平面光流视频增稳器` (`CompKit Planar Stabilizer`)
-  - `CompKit IBK 专业双遮罩色度抠像` (`CompKit IBK Pro Chroma Keyer`)
-  - `CompKit 交互式贝塞尔转描遮罩` (`CompKit Bezier Roto Mask`，预览窗直接拖拽贝塞尔节点与切线)
-  - `CompKit 物理级多镜片 HDR 光学耀斑` (`CompKit Optical Flares`，预览窗可直接拖动光源锚点)
-  - `CompKit 共享深度 Z-Defocus 真实散景` (`CompKit Z-Defocus`)
+- **核心能力**：4 级金字塔 GPU 双向光流引擎（**34** 组内置 DXBC 计算着色器），覆盖 **McGuire 分块最大速度 RSMB** 运动模糊、**双向遮挡感知光流补帧**与 Datamosh、**4 点平面单应性追踪器**、**多曲线交互式 `ANCHOR_HANDLE` 贝塞尔 Roto**、**深度剥离多边形/猫眼 Z-Defocus**、SVGF 时域降噪去闪烁、One-Euro 平面增稳、IBK 双遮罩抠像（Oklab 溢色消除 + 边缘扩展 + 光包裹）、多镜片 HDR 光学耀斑、SmartVector UV 与 Burt-Adelson 5 级拉普拉斯融合。
+- **影视级合成滤镜**（菜单分类：`合成跟踪`）：`CompKit RSMB Motion Blur`、`CompKit Flow Retime & Datamosh`、`CompKit Temporal Denoise & Deflicker`、`CompKit Planar Stabilizer`（含 `prepare_planar_track` 4 点平面追踪）、`CompKit IBK Pro Chroma Keyer`、`CompKit Bezier Roto Mask`、`CompKit Optical Flares`、`CompKit Z-Defocus`。
 - **配套脚本**：`Script\[CompKit]\CompKit_ProFX.anm2`。
-- **总线产出与消费**：导出光流矢量场 (`CompKit_GetLastFlowSRV`)；Z-Defocus 自动消费 `Mesh3D`/`SmartFX` 深度与 `GfxCore` STBN 蓝噪波；拉普拉斯融合自动消费 `SmartFX` Matte 软遮罩。
+- **总线产出与消费**：导出光流矢量场 (`CompKit_GetLastFlowSRV`) 与 `Aul2AovMeta`；Z-Defocus 消费深度与 STBN；拉普拉斯融合消费 `SmartFX` Matte。
 
 #### 8. `ColorIO.aux2`（ACES 2.0 调色、GPU 示波器与原生 HDR 读写套件）
-- **核心能力**：全线性 64-bit FP16 电影色彩管理工作流，涵盖 10 种摄影机 Log/HDR IDT（Linear / sRGB / Sony S-Log3 / Canon C-Log3 / Panasonic V-Log / ARRI LogC4 / Apple Log / RED Log3G10 / Rec.2100 PQ / HLG）、Bradford 色适应白平衡、三路 Lift/Gamma/Gain、6 扇区 Hue-vs-Hue 与 Hue-vs-Sat 曲线、Sat-vs-Lum 滚降、7 种 ODT（Linear / ACES 2.0 / AgX / AgX Punchy / Khronos PBR Neutral / Rec.2100 PQ / sRGB），以及 4 路 LDS 原子计算 GPU 实时示波器和原生无损线性 HDR 图像编解码。
-- **停靠窗口、滤镜与 I/O 入口**（分类：`调色与读写`）：
-  - 停靠面板：`表示` / 视图菜单 → **`视频示波器`** (`ColorIO Video Scopes`，支持四分屏 / 亮度波形 / RGB 分量 / 矢量示波 Rec.709 & Oklab / CIE 1931 xy 色域图)
-  - 滤镜：`ColorIO ACES 2.0 与电影 Log 调色` (`ColorIO ACES & Log Grading`)
-  - 滤镜：`ColorIO 实时 GPU 示波器采集` (`ColorIO GPU Scopes`)
-  - 原生输入/输出插件：**直接读取与导出 `.exr`（OpenEXR Half/Float，支持 RLE）、`.hdr`/`.pic`（Radiance RGBE）、`.pfm`（Portable FloatMap）**，全程保持 AviUtl2 原生 `HF64` 线性浮点精度，且支持拖放导入与工程级色彩偏好持久化保存。
+- **核心能力**：全线性 64-bit FP16 电影色彩管理工作流，涵盖 **ACES 2.0**、**`.cube` 3D LUT**（含共享 `ColorIO_GetLut3DSRV`）、10 种摄影机 Log/HDR IDT、Bradford 白平衡、三路 LGG、6 扇区曲线、7 种 ODT、4 路 LDS GPU 示波器，以及 **OpenEXR ZIP 压缩 + 多层 AOV**（`set_exr_aov_layer` / `list_exr_layers`）无损 HDR 编解码。
+- **停靠窗口、滤镜与 I/O 入口**（分类：`调色与读写`）：停靠窗「视频示波器」(`ColorIO Video Scopes`)、滤镜 `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`、原生读写 `.exr`（Half/Float + ZIP/RLE + 多层 AOV）/ `.hdr` / `.pfm`（`HF64` 线性精度）。
 - **配套脚本**：`Script\[ColorIO]\ColorIO_ACES.anm2`。
 
 #### 9. `TextVec.aux2`（原生 SVG/Lottie 矢量与 MTSDF 可变字体引擎）
-- **核心能力**：零外部依赖原生 SVG 与 Lottie `.json` 矢量动画解析器（4×MSAA 硬件抗锯齿 + HDR 自发光 + Trim Paths 路径修剪 + 流动虚线 + Wiggle 抖动 + 路径偏移）、DirectWrite 可变字体（`wght` 字重 / `wdth` 字宽 / `slnt` 倾斜）与 COLR 彩色 Emoji 支持、精确解析 4 通道 MTSDF 超清晰矢量文字（任意放大 1000% 锐利不糊角，内置双层描边/浮雕/辉光/投影），以及参数化动态图形（MG）形状图层。
-- **3 个媒体对象与文件拖放入口**（添加对象 → `矢量与文字`）：
-  - `TextVec SVG 与 Lottie 矢量动画` (`TextVec SVG & Lottie`)
-  - `TextVec 可变字体与 MTSDF 矢量文字` (`TextVec Rich MTSDF Text`)
-  - `TextVec 动态图形形状图层` (`TextVec Shape Layer`)
-  - **直接拖放**：在 AviUtl2 v2.1.10+ 中将 `.svg` 或 Lottie `.json` 文件直接拖入时间轴即可自动生成矢量对象。
+- **核心能力**：零外部依赖原生 **SVG2 与 Lottie v2 `.json`** 矢量动画解析器（4×MSAA + HDR 自发光 + Trim Paths + 流动虚线 + Wiggle + 路径偏移）、**竖排 CJK 排版**、**COLRv1** 彩色矢量字形、**LRU 字形图集**、DirectWrite 可变字体（`wght`/`wdth`/`slnt`）、解析 4 通道 MTSDF 文字及参数化 MG 形状图层。
+- **3 个媒体对象与文件拖放入口**（添加对象 → `矢量与文字`）：`TextVec SVG & Lottie`、`TextVec Rich MTSDF Text`、`TextVec Shape Layer`，支持 `.svg` / Lottie `.json` 直接拖入时间轴。
 - **配套脚本**：`Script\[TextVec]\TextVec_Motion.obj2`。
 
 ---
@@ -316,7 +313,7 @@ flowchart LR
 
 ## 4. 全部 48 个用户脚本速查手册（272 项：含 26 个 `@Aul2Box_*` / 200 个 `@` 子脚本）
 
-全部 **48 个用户脚本**（**272** 个可选 Script2 项目，另含 1 份隐藏公共着色器库 `Script\@Aul2Box_Shader.anm2`，共 **49 份 Script2 文件、268 个内嵌 HLSL 5.0 着色器**）由以下 4 大套件组成：
+全部 **48 个用户脚本**（**272** 个可选 Script2 项目，另含 1 份隐藏公共着色器库 `Script/@Aul2Box_Shader.anm2`，共 **49 份 Script2 文件、287 个内嵌 HLSL 5.0 着色器 = 282 `ps_5_0` + 5 `cs_5_0`**）由以下 4 大套件组成：
 - **`[Aul2Box_Pack]\`**：**26 个 `@Aul2Box_*` 多节精炼包 / 200 个聚焦 `@Section` 子脚本**（16 `.anm2` / **147** 节、7 `.obj2` / **39** 节、1 `.scn2` / **6** 节、1 `.cam2` / **4** 节、1 `.tra2` / **4** 节），以精炼日语 `@` 节名与短控件标签为基准，配合 20 份 4 语种 `.aul2` 实时翻译。
 - **`[Aul2Box_FX]\`**：**10 个旗舰独立特效**（6 `.anm2` + 4 `.obj2`）。
 - **`[ExEdit_Plus]\`**：**5 个扩展编辑补全套件**（共 **55 个经典子脚本**）。
@@ -630,28 +627,33 @@ flowchart LR
 
 > 如需直接在预览画面上叠加遥测指标或实时查看 LuaJIT Trace 编译/中止（NYI）统计，可在顶层滤镜对象添加 `Script\[PerfOpt]\PerfOpt_ProfilerHUD.anm2`。
 
-### 5.2 `Tools\perfopt_cli.py` 离线审计与优化常用命令
+### 5.2 自动化校验、一键构建与 `Tools/perfopt_cli.py` 离线审计命令
 
-安装完整包后，命令行工具位于 `Plugin\PerfOpt\Tools\perfopt_cli.py`（开发包根目录为 `Tools\perfopt_cli.py`），需 Python 3.9+：
+需 Python 3.9+（安装完整包后位于 `Plugin\PerfOpt\Tools\perfopt_cli.py`，仓库根目录位于 `Tools/`）：
 
 ```powershell
+# 0. 全仓库一站式自动化校验与计数/本地化同步审计（在仓库根目录执行）
+python Tools/verify_all.py
+python Tools/au2_sync_check.py
+
+# 0b. 统一 CMake + Ninja 一键编译全部 10 个原生 x64 二进制并运行 CTest
+.\build_all.ps1 -RunTests
+
 # 1. 审计指定目录或单个 Script2 脚本（含真实 fxc.exe /WX /Ges /O3 编译检查）
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
 
 # 2. 快速跳过 fxc 仅做 LuaJIT / NaN / BOM 静态审计，并只看 HIGH 及以上问题
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
 
 # 3. 审计 .aux2 / .mod2 等 x64 原生二进制的 PE 安全加固与 AVX2 隔离状态
-python Tools\perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
+python Tools/perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
 
-# 4. 预览安全自动修复（移除 UTF-8 BOM、修复常见 LuaJIT 陷阱，默认不改盘）
-python Tools\perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+# 4. 预览并应用安全自动修复（输出严格 UTF-8 无 BOM）
+python Tools/perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+python Tools/perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
 
-# 5. 实际执行安全原地修复（输出严格 UTF-8 无 BOM）
-python Tools\perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
-
-# 6. 生成完整 Markdown 健康度与性能评分报告
-python Tools\perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
+# 5. 生成完整 Markdown 健康度与性能评分报告
+python Tools/perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
 ```
 
 ### 5.3 日志诊断与常见问题排错
@@ -667,7 +669,7 @@ AviUtl2 启动和运行日志默认位于 **`C:\ProgramData\aviutl2\Log\`**（�
 | `@連続体MPM`、`@立体化` 或 `@3Dモデル` 提示缺少原生模块 | 仅拷贝了脚本但未同时放置 `Script\aul2box_core.mod2` 或 `Script\aul2box.lua` | 确认 `Script\aul2box.lua`、`Script\aul2box_core.mod2` 与 `Script\@Aul2Box_Shader.anm2` 均位于 `Script\` 根目录 |
 | `@粒子本体` 叠加修饰器后没有显示粒子 | 在 `@粒子本体` 勾选了 `待機合成`，但对象末尾忘记挂载 `@粒子出力` | 在修饰器链末尾添加 `@粒子出力`，或单节使用时取消勾选 `待機合成` |
 | `@ハーフトーン抜` 选 `保存輝度` 无变化 | 上游驱动层未挂 `@輝度マップ保存`，或两处槽位编号 (`1..16`) 不一致 | 确认驱动图层位于当前图层上方（更小图层号）并设置相同的 `スロット` / `輝度槽` 编号 |
-| `SmartFX` 挂载自定义 `.onnx` 无效 | 路径包含 UNC 网络共享（出于安全防 NTLM 泄漏被拦截）或系统未安装 DirectML/ONNX Runtime | 将 `.onnx` 模型置于本地磁盘目录；未指定 `.onnx` 时内置 15 组预编译 CNN/引导滤波着色器默认直接生效 |
+| `SmartFX` 挂载自定义 `.onnx` 无效 | 路径包含 UNC 网络共享（出于安全防 NTLM 泄漏被拦截）或系统未安装 DirectML/ONNX Runtime | 将 `.onnx` 模型置于本地磁盘目录；未指定 `.onnx` 时内置 21 组 DXBC 着色器默认直接生效 |
 | 4K 多层特效导出时显存占用偏高 | 多插件历史帧池并发占用显存 | 在「实时性能监控面板」点击 `Purge VRAM Pool`，或在 AviUtl2 执行 `编辑 -> 清除缓存`；在 `ColorIO` 示波器滤镜中将 `Sample Stride` 设为 `2` 或 `4` 降低采集开销 |
 
 如遇到问题或有功能建议，欢迎前往 [GitHub Issues (`https://github.com/nsYW/Aul2Box/issues`)](https://github.com/nsYW/Aul2Box/issues) 反馈，或访问 [Aul2Box 开源仓库](https://github.com/nsYW/Aul2Box)。

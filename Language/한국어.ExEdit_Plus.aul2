@@ -1,5 +1,6 @@
 ; Aul2Box AviUtl2 Modular Author Pack: ExEdit_Plus (Korean Localization)
 ; UTF-8 without BOM, LF
+
 [Language]
 Information=Aul2Box AviUtl2 [ExEdit_Plus] 클래식 보완 스크립트팩 한국어 언어팩 v1.0
 SubLanguage=English,Default
@@ -113,7 +114,6 @@ SubLanguage=English,Default
 ランダム回転=랜덤 회전
 ランダム方向=랜덤 방향
 再生速度=재생 속도
-サイズ=크기
 
 [点滅@ExEdit_Plus]
 点滅@ExEdit_Plus=점멸@ExEdit_Plus

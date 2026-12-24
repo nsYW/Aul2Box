@@ -12,6 +12,10 @@ cbuffer CBMatting : register(b0) {
     float g_center_prior;
     float g_decontaminate;
     float g_guided_eps;
+    float g_prompt_active;
+    float g_prompt_x;
+    float g_prompt_y;
+    float g_prompt_radius;
     float g_pad0;
 };
 

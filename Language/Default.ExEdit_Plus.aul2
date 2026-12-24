@@ -1,8 +1,8 @@
 ; Aul2Box AviUtl2 ExEdit_Plus — Japanese Default Localization
 ; UTF-8 without BOM, LF
+
 [Language]
 Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト集 日本語デフォルト v2.0
-
 
 [震える@ExEdit_Plus]
 震える@ExEdit_Plus=震える@ExEdit_Plus
@@ -113,7 +113,6 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 ランダム回転=ランダム回転
 ランダム方向=ランダム方向
 再生速度=再生速度
-サイズ=サイズ
 
 [点滅@ExEdit_Plus]
 点滅@ExEdit_Plus=点滅@ExEdit_Plus

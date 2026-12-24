@@ -46,10 +46,10 @@ extern FILTER_PLUGIN_TABLE g_filter_noise_grain;
 
 static COMMON_PLUGIN_TABLE g_common_table = {
     L"PerfOpt Performance Suite",
-    L"PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0"
+    L"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0"
 };
 
-uint64_t perform_coordinated_purge(int pressure_level) noexcept {
+static uint64_t on_self_vram_evict(int pressure_level, void*) noexcept {
     uint64_t freed = 0;
     try {
         if (pressure_level >= 2) {
@@ -58,9 +58,26 @@ uint64_t perform_coordinated_purge(int pressure_level) noexcept {
         } else {
             if (g_gpu_engine) freed += g_gpu_engine->trim_cold_lru(10000ULL);
         }
+        if (g_telemetry && g_gpu_engine) {
+            g_telemetry->update_plugin_vram("PerfOpt", static_cast<double>(g_gpu_engine->pool_used_bytes()) / 1024.0);
+        }
+    } catch (...) {
+    }
+    return freed;
+}
+
+uint64_t perform_coordinated_purge(int pressure_level) noexcept {
+    uint64_t freed = 0;
+    try {
         if (g_telemetry) {
             g_telemetry->bump_cache_gen();
+            // Invokes PerfOpt's own registered VRAM consumer callback AND every sibling plugin!
             freed += g_telemetry->notify_consumers(pressure_level);
+        } else {
+            freed += on_self_vram_evict(pressure_level, nullptr);
+        }
+        if (g_mem_gov && pressure_level >= 1) {
+            g_mem_gov->trim_dxgi_driver();
         }
         if (g_mem_gov && pressure_level >= 2) {
             g_mem_gov->record_manual_eviction(freed);
@@ -74,7 +91,7 @@ static void on_clear_cache(EDIT_SECTION* ) {
     try {
         perform_coordinated_purge(2);
         if (g_dock_panel) g_dock_panel->request_repaint();
-        log_info(L"PerfOpt: VRAM pool & cooperative caches purged (deferred Flush armed)");
+        log_info(L"PerfOpt: VRAM pool, transient ring & cooperative caches purged + IDXGIDevice3::Trim()");
     } catch (...) {
     }
 }
@@ -114,6 +131,11 @@ static void ensure_singletons() {
     if (!g_gpu_engine) g_gpu_engine = new OptGpuEngine();
     if (!g_prewarmer)  g_prewarmer  = new AsyncPrewarmer();
     if (!g_dock_panel) g_dock_panel = new PerfDockPanel();
+
+    // Register PerfOpt itself into its own v2 cooperative VRAM accounting & eviction bus!
+    if (g_telemetry) {
+        g_telemetry->register_consumer_v2("PerfOpt", aul2box_bus::kBusSdkVersion, &on_self_vram_evict, nullptr);
+    }
 }
 
 }
@@ -152,7 +174,7 @@ extern "C" bool InitializePlugin(DWORD version) {
     try {
         sopt::g_host_ver.store(version, std::memory_order_relaxed);
         sopt::ensure_singletons();
-        sopt::log_info(L"PerfOpt Zero-Hook Performance Accelerator & Profiler Hub v1.0.0 initialized");
+        sopt::log_info(L"PerfOpt Zero-Hook Performance Accelerator & Hardware GPU Profiler Hub v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -161,6 +183,9 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (sopt::g_telemetry) {
+            sopt::g_telemetry->unregister_consumer("PerfOpt");
+        }
         if (sopt::g_prewarmer) {
             sopt::g_prewarmer->stop();
             delete sopt::g_prewarmer;
@@ -226,7 +251,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&sopt::g_sopt_mod_table);
         }
 
-        // 4. Register Hidden PerfOpt::Dispatch (FLAG_HIDEMENU gated >= 2011000) + 6 Fast-Path GPU Filters
+        // Register Hidden PerfOpt::Dispatch (FLAG_HIDEMENU gated >= 2011000) + 6 Fast-Path GPU Filters
         sopt::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= sopt::kVerHideMenu) {
             sopt::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
@@ -253,7 +278,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             sopt::g_dock_panel->create_and_register(host);
         }
 
-        // 7. Register Event Listeners for Async Pre-Warmer (runtime version-gated >= 2011000)
+        // Register Event Listeners for Async Pre-Warmer (runtime version-gated >= 2011000)
         if (ver >= sopt::kVerEventListener && host->register_event_listener) {
             host->register_event_listener(EVENT_TYPE::CHANGE_EDIT_FRAME, nullptr, &sopt::on_event_frame_or_scene);
             host->register_event_listener(EVENT_TYPE::CHANGE_EDIT_SCENE, nullptr, &sopt::on_event_frame_or_scene);
@@ -263,7 +288,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             }
         }
 
-        sopt::log_info(L"PerfOpt: Registered PerfOpt module, 7 GPU filters (15 DXBC shaders), Dock Monitor, and Pre-Warmer");
+        sopt::log_info(L"PerfOpt: Registered PerfOpt v2.0 bus, 7 GPU filters (16 DXBC shaders), Dock Monitor, and Pre-Warmer");
     } catch (...) {
         sopt::log_error(L"PerfOpt: RegisterPlugin threw an unexpected exception");
     }

@@ -1284,6 +1284,28 @@ void tessellate_vector_scene(
     std::vector<uint32_t> tmp_i;
 
     for (const auto& shape : scene.shapes) {
+        if (shape.node_kind == ShapeNodeKind::MaskedGroupBegin) {
+            DrawBatchGPU cmd{};
+            cmd.cmd       = BatchCmd::MaskBeginContent;
+            cmd.mask_mode = shape.mask_mode;
+            out_mesh.batches.push_back(std::move(cmd));
+            continue;
+        }
+        if (shape.node_kind == ShapeNodeKind::MaskedGroupMatte) {
+            DrawBatchGPU cmd{};
+            cmd.cmd       = BatchCmd::MaskBeginMatte;
+            cmd.mask_mode = shape.mask_mode;
+            out_mesh.batches.push_back(std::move(cmd));
+            continue;
+        }
+        if (shape.node_kind == ShapeNodeKind::MaskedGroupEnd) {
+            DrawBatchGPU cmd{};
+            cmd.cmd       = BatchCmd::MaskComposite;
+            cmd.mask_mode = shape.mask_mode;
+            out_mesh.batches.push_back(std::move(cmd));
+            continue;
+        }
+
         if (shape.contours.empty()) continue;
         float shape_op = clamp_f(shape.opacity * global_opacity, 0.0f, 1.0f);
         if (shape_op <= 1e-4f) continue;
@@ -1325,6 +1347,97 @@ void tessellate_vector_scene(
         }
         if (active_polys.empty()) continue;
 
+        auto emit_clip_geom = [&](const std::vector<Vec2>& verts, const std::vector<uint32_t>& inds,
+                                  BatchCmd cmd_kind, uint8_t ref_val) {
+            if (verts.empty() || inds.size() < 3) return;
+            uint32_t base_v = static_cast<uint32_t>(out_mesh.vertices.size());
+            uint32_t base_i = static_cast<uint32_t>(out_mesh.indices.size());
+            out_mesh.vertices.reserve(out_mesh.vertices.size() + verts.size());
+            for (const auto& v : verts) {
+                VecVertexGPU gv{};
+                gv.pos[0] = v.x; gv.pos[1] = v.y;
+                gv.local[0] = 0.0f; gv.local[1] = 0.0f;
+                gv.color[0] = 1.0f; gv.color[1] = 1.0f; gv.color[2] = 1.0f; gv.color[3] = 1.0f;
+                out_mesh.vertices.push_back(gv);
+            }
+            out_mesh.indices.reserve(out_mesh.indices.size() + inds.size());
+            for (uint32_t idx : inds) {
+                out_mesh.indices.push_back(base_v + idx);
+            }
+            DrawBatchGPU b{};
+            b.cmd          = cmd_kind;
+            b.clip_ref_val = ref_val;
+            b.index_offset = base_i;
+            b.index_count  = static_cast<uint32_t>(inds.size());
+            out_mesh.batches.push_back(std::move(b));
+        };
+
+        // Hardware 4xMSAA Stencil Clipping (SVG <clipPath>, Lottie Precomp bounds, Lottie Vector Masks)
+        bool has_active_clip = false;
+        if (!shape.clips.empty()) {
+            const auto& first_clip = shape.clips[0];
+            const bool first_sub = (first_clip.op == ClipCombineOp::Subtract && !first_clip.inverted) ||
+                                   (first_clip.op == ClipCombineOp::Add      &&  first_clip.inverted) ||
+                                   (first_clip.op == ClipCombineOp::Intersect && first_clip.inverted);
+            uint8_t cur_ref = 1u;
+
+            DrawBatchGPU clr{};
+            clr.cmd           = BatchCmd::ClipClear;
+            clr.clip_init_val = first_sub ? 1u : 0u;
+            out_mesh.batches.push_back(std::move(clr));
+
+            for (size_t ci = 0; ci < shape.clips.size(); ++ci) {
+                const auto& cr = shape.clips[ci];
+                if (cr.contours.empty()) continue;
+
+                Mat2D cxform = cr.object_bbox_units
+                    ? (Mat2D::translate(bx0, by0) * Mat2D::scale(bw, bh) * cr.transform)
+                    : (view_xform * cr.transform);
+
+                std::vector<Polyline2D> cpolys;
+                cpolys.reserve(cr.contours.size());
+                for (const auto& cc : cr.contours) {
+                    Polyline2D cpl = flatten_contour(cc, cxform, 0.35f);
+                    if (cpl.pts.size() >= 3) {
+                        cpl.closed = true;
+                        cpolys.push_back(std::move(cpl));
+                    }
+                }
+                if (cpolys.empty()) continue;
+
+                tmp_v.clear();
+                tmp_i.clear();
+                triangulate_polygons_earcut(cpolys, cr.fill_rule, tmp_v, tmp_i);
+                if (tmp_v.empty() || tmp_i.size() < 3) continue;
+
+                if (ci == 0) {
+                    if (first_sub) {
+                        emit_clip_geom(tmp_v, tmp_i, BatchCmd::ClipWriteSub, 0u);
+                    } else {
+                        emit_clip_geom(tmp_v, tmp_i, BatchCmd::ClipWriteAdd, cur_ref);
+                    }
+                } else {
+                    if ((cr.op == ClipCombineOp::Add && !cr.inverted) ||
+                        (cr.op == ClipCombineOp::Subtract && cr.inverted)) {
+                        emit_clip_geom(tmp_v, tmp_i, BatchCmd::ClipWriteAdd, cur_ref);
+                    } else if ((cr.op == ClipCombineOp::Subtract && !cr.inverted) ||
+                               (cr.op == ClipCombineOp::Add && cr.inverted) ||
+                               (cr.op == ClipCombineOp::Intersect && cr.inverted)) {
+                        emit_clip_geom(tmp_v, tmp_i, BatchCmd::ClipWriteSub, 0u);
+                    } else if (cr.op == ClipCombineOp::Intersect && cur_ref < 254u) {
+                        emit_clip_geom(tmp_v, tmp_i, BatchCmd::ClipWriteIntersect, cur_ref);
+                        cur_ref = static_cast<uint8_t>(cur_ref + 1u);
+                    }
+                }
+            }
+
+            DrawBatchGPU en{};
+            en.cmd          = BatchCmd::ClipEnable;
+            en.clip_ref_val = cur_ref;
+            out_mesh.batches.push_back(std::move(en));
+            has_active_clip = true;
+        }
+
         auto emit_batch = [&](const std::vector<Vec2>& verts, const std::vector<uint32_t>& inds,
                               const PaintDef& paint_in, float op, float boost) {
             if (verts.empty() || inds.size() < 3 || op <= 1e-4f) return;
@@ -1363,6 +1476,7 @@ void tessellate_vector_scene(
             }
 
             DrawBatchGPU batch{};
+            batch.cmd          = BatchCmd::Draw;
             batch.index_offset = base_i;
             batch.index_count  = static_cast<uint32_t>(inds.size());
             batch.paint        = std::move(paint);
@@ -1402,6 +1516,12 @@ void tessellate_vector_scene(
             tmp_i.clear();
             expand_stroke_polylines(stroke_polys, eff_sw, shape.line_cap, shape.line_join, shape.miter_limit, tmp_v, tmp_i);
             emit_batch(tmp_v, tmp_i, shape.stroke, shape_op * shape.stroke_opacity, shape.hdr_boost * hdr_boost);
+        }
+
+        if (has_active_clip) {
+            DrawBatchGPU dis{};
+            dis.cmd = BatchCmd::ClipDisable;
+            out_mesh.batches.push_back(std::move(dis));
         }
     }
 }

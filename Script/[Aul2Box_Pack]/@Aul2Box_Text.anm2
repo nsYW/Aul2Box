@@ -1010,6 +1010,7 @@ end
 local G = load_aul2box()
 if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
 
+local math_exp   = math.exp
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
@@ -1020,6 +1021,45 @@ local function safe_clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
     return x
+end
+
+local function eval_bpm_grid(scene_t)
+    if not obj or type(obj.getinfo) ~= "function" then return nil end
+    local ok_b, blist = pcall(obj.getinfo, "bpm_list")
+    if not ok_b or type(blist) ~= "table" or #blist == 0 then return nil end
+    local acc_beats = 0.0
+    local cur_bpb = 4.0
+    for bi = 1, #blist do
+        local seg = blist[bi]
+        if type(seg) == "table" then
+            local seg_t0 = safe_clamp(seg.start, -1e6, 1e6, 0.0) + safe_clamp(seg.offset, -1e6, 1e6, 0.0)
+            local seg_bpm = safe_clamp(seg.tempo, 1.0, 1000.0, 120.0)
+            local seg_bpb = safe_clamp(seg.beat, 1.0, 32.0, 4.0)
+            local next_t0 = 1e12
+            if bi < #blist and type(blist[bi + 1]) == "table" then
+                local nxt = blist[bi + 1]
+                next_t0 = safe_clamp(nxt.start, -1e6, 1e6, next_t0) + safe_clamp(nxt.offset, -1e6, 1e6, 0.0)
+            end
+            if scene_t < seg_t0 then
+                if bi == 1 then
+                    acc_beats = (scene_t - seg_t0) * (seg_bpm / 60.0)
+                    cur_bpb = seg_bpb
+                end
+                break
+            elseif scene_t < next_t0 then
+                acc_beats = acc_beats + (scene_t - seg_t0) * (seg_bpm / 60.0)
+                cur_bpb = seg_bpb
+                break
+            else
+                acc_beats = acc_beats + math_max(0.0, next_t0 - seg_t0) * (seg_bpm / 60.0)
+                cur_bpb = seg_bpb
+            end
+        end
+    end
+    local beat_phase = acc_beats - math_floor(acc_beats)
+    local bar_u = acc_beats / math_max(cur_bpb, 1.0)
+    local bar_phase = bar_u - math_floor(bar_u)
+    return acc_beats, beat_phase, bar_phase
 end
 
 local band = math_floor(safe_clamp(m5_band, 0, 4, 0))
@@ -1037,15 +1077,20 @@ local num = (raw_num <= 0) and 1 or math_floor(raw_num)
 local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
 local dt = 1.0 / fps
 local cur_frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local scene_t = (safe_clamp(obj.frame_s, 0.0, 1e8, 0.0) / fps) + t_now
+local is_ref_frame = (type(obj.getinfo) == "function") and (pcall(function() return obj.getinfo("reference_frame") end) and obj.getinfo("reference_frame") == true) or false
+
+local bpm_beats, bpm_phase, bar_phase = eval_bpm_grid(scene_t)
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.ta_audio = _G._AUL2_BUS.ta_audio or {}
-local akey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+local akey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
 local ast = _G._AUL2_BUS.ta_audio[akey]
 
-if not ast or ast.frame ~= cur_frame then
+if not ast or (ast.frame ~= cur_frame and not is_ref_frame) then
     if not ast then
-        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil }
+        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil, has_audio = false }
         _G._AUL2_BUS.ta_audio[akey] = ast
     end
     if cur_frame < ast.frame or cur_frame == 0 then
@@ -1114,6 +1159,9 @@ if not ast or ast.frame ~= cur_frame then
         end
     end
 
+    local audio_peak = math_max(math_max(ast.sub or 0.0, ast.kick or 0.0), math_max(ast.mid or 0.0, ast.high or 0.0))
+    ast.has_audio = (audio_peak > 1e-3)
+
     local raw_e = ast.sub
     if band == 1 then raw_e = ast.kick
     elseif band == 2 then raw_e = ast.mid
@@ -1122,6 +1170,22 @@ if not ast or ast.frame ~= cur_frame then
         local pk = 0.0
         for i = 1, 84 do pk = math_max(pk, ast.bins84[i] or 0.0) end
         raw_e = pk
+    end
+    if not ast.has_audio and bpm_beats ~= nil then
+        -- Native AviUtl2 multi-tempo bpm_list rhythmic impulse drive
+        if band == 0 then
+            raw_e = math_exp(-bar_phase * 7.0)
+        elseif band == 1 then
+            raw_e = math_exp(-bpm_phase * 9.0)
+        elseif band == 2 then
+            local hb = (bpm_beats * 2.0) - math_floor(bpm_beats * 2.0)
+            raw_e = math_exp(-hb * 8.0) * 0.85
+        elseif band == 3 then
+            local qb = (bpm_beats * 4.0) - math_floor(bpm_beats * 4.0)
+            raw_e = math_exp(-qb * 9.0) * 0.72
+        else
+            raw_e = math_exp(-bpm_phase * 8.0)
+        end
     end
     raw_e = math_max(0.0, raw_e - thresh)
     ast.dyn.w = TWO_PI * math_max(df, 0.2)
@@ -1132,9 +1196,16 @@ end
 
 local char_e = ast.smooth_e or 0.0
 if band == 4 then
-    local bin_i = math_max(1, math_min(84, math_floor((idx / math_max(num, 1)) * 83.0) + 1))
-    local b_val = math_max(0.0, (ast.bins84[bin_i] or 0.0) * 5.0 - thresh)
-    char_e = 0.45 * char_e + 0.55 * b_val
+    if ast.has_audio then
+        local bin_i = math_max(1, math_min(84, math_floor((idx / math_max(num, 1)) * 83.0) + 1))
+        local b_val = math_max(0.0, (ast.bins84[bin_i] or 0.0) * 5.0 - thresh)
+        char_e = 0.45 * char_e + 0.55 * b_val
+    elseif bpm_beats ~= nil then
+        local stg = (bpm_beats - (idx / math_max(num, 1)))
+        local sp = stg - math_floor(stg)
+        local b_val = math_max(0.0, math_exp(-sp * 7.5) - thresh)
+        char_e = 0.35 * char_e + 0.65 * b_val
+    end
 end
 char_e = G.clamp(char_e, 0.0, 2.5)
 
@@ -1414,10 +1485,13 @@ end
 --label:Aul2Box\文字演出
 --require:2003500
 --select@tx_mode:演出種別=0,分裂登場=0,陰陽玉=1,乱数文字=2,ぽよよん=3,起き上がり=4,数珠つなぎ=5,移動軌跡=6,指定順=7,行登場=8,片軸ぼかし=9
+--group@grp_tx_com:共通時間,true
 --track@tx_dur:所要秒,-5,5,0.55,0.01
 --track@tx_step:間隔秒,0,5,0.08,0.01
 --select@tx_ord:再生順=0,昇順=0,降順=1,乱数順=2,乱間隔=3,中央発=4,両端発=5
+--hide@tx_ord:tx_mode==7
 --check@tx_sync:同時終了,0
+--hide@tx_sync:tx_mode==6
 --track@tx_seed:乱数種,1,9999,101,1
 --group@grp_tx0:分裂設定,true
 --hide@grp_tx0:tx_mode~=0
@@ -1966,15 +2040,26 @@ end
 --label:Aul2Box\文字演出
 --require:2003500
 --select@tf_mode:場種別=0,球面波紋=0,点線平面=1,3Dノイズ=2,円環焦点=3,放射影=4
+--group@grp_tf_base:基本場,true
 --track@tf_rad:影響範囲,10,4000,260,2
 --track@tf_fade:フェード,1,3000,120,2
 --track@tf_str:影響強度,-500,500,100,1
 --value@tf_pts:基準座標,{0,0,0,220,0,0}
+--hide@tf_pts:tf_mode==2
+--hide@tf_pts:tf_mode==3
+--group@grp_tf_m0:波紋設定,true
+--hide@grp_tf_m0:tf_mode~=0
 --track@tf_wave:波紋数,0,20,2,0.25
 --track@tf_wspd:波紋速度,-10,10,2.0,0.1
+--group@grp_tf_m1:形状設定,true
+--hide@grp_tf_m1:tf_mode~=1
 --select@tf_geom:判定形状=0,点=0,直線=1,線分=2,片側平面=3
+--group@grp_tf_m2:ノイズ設定,true
+--hide@grp_tf_m2:tf_mode~=2
 --track@tf_nfrq:ノイズ細,0.001,0.08,0.008,0.001
 --track@tf_nspd:変化速度,-5,5,0.8,0.05
+--group@grp_tf_m3:円環設定,true
+--hide@grp_tf_m3:tf_mode~=3
 --track@tf_cang:焦点角度,-1440,1440,0,1
 --track@tf_cwid:焦点幅,5,360,55,1
 --check@tf_opp:対向連動,0
@@ -1986,6 +2071,7 @@ end
 --track@tf_rand:乱数散乱,0,800,0,1
 --track@tf_zm:拡大影響,-100,300,35,1
 --track@tf_al:透明影響,-100,100,0,1
+--group@grp_tf_col:色とぼかし,false
 --track@tf_bl:ぼかし量,0,48,0,0.5
 --track@tf_cstr:着色強度,0,100,45,1
 --color@tf_c1:強調色A,0x38bdf8

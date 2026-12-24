@@ -3,9 +3,9 @@
 #include "gpu_engine.hpp"
 
 // Zero-Copy HDR .auf2 Filters hosted inside GfxCore.aux2:
-//  1. GfxCore::Dispatch       (Hidden Lua-to-GPU zero-copy dispatch bridge, FLAG_HIDEMENU gated >= 2011000)
-//  2. GfxCore HDR Radiance GI (Flagship user-facing JFA + 2D Radiance Cascades GI filter)
-//  3. GfxCore HDR Cinematic Post (Flagship user-facing Kawase Bloom + Cauchy Dispersion + AgX + 3D LUT)
+//  1. GfxCore::Dispatch          (Hidden Lua-to-GPU zero-copy dispatch bridge, FLAG_HIDEMENU gated >= 2011000)
+//  2. GfxCore HDR Radiance GI    (Flagship user-facing JFA + 2D Radiance Cascades GI filter, up to 8 cascades)
+//  3. GfxCore HDR Cinematic Post (Flagship Kawase Bloom + Customizable Film Halation + Complete Film Stock Emulation + AgX + 3D LUT)
 
 namespace gfxcore {
 
@@ -59,7 +59,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
 FILTER_ITEM_TRACK g_rc_gi_intensity   = { L"GI Intensity",   1.25, 0.0, 8.0,  0.01 };
 FILTER_ITEM_TRACK g_rc_emission_boost = { L"Emission Boost", 2.00, 0.0, 16.0, 0.05 };
-FILTER_ITEM_TRACK g_rc_cascades       = { L"Cascades",       5.0,  2.0, 6.0,  1.0  };
+FILTER_ITEM_TRACK g_rc_cascades       = { L"Cascades",       6.0,  2.0, 8.0,  1.0  };
 FILTER_ITEM_TRACK g_rc_interval       = { L"Interval Base",  2.5,  0.5, 16.0, 0.1  };
 FILTER_ITEM_TRACK g_rc_absorption     = { L"Absorption",     1.0,  0.0, 4.0,  0.05 };
 FILTER_ITEM_TRACK g_rc_threshold      = { L"Threshold",      0.20, 0.0, 8.0,  0.01 };
@@ -88,7 +88,7 @@ bool proc_video_radiance_gi(FILTER_PROC_VIDEO* video) {
     cmd.op = GpuOp::RadianceCascades;
     cmd.rc.gi_intensity   = safe_finite_f(g_rc_gi_intensity.value, 1.25f);
     cmd.rc.emission_boost = safe_finite_f(g_rc_emission_boost.value, 2.0f);
-    cmd.rc.num_cascades   = clamp_i(static_cast<int>(std::llround(safe_finite(g_rc_cascades.value, 5.0))), 2, 6);
+    cmd.rc.num_cascades   = clamp_i(static_cast<int>(std::llround(safe_finite(g_rc_cascades.value, 6.0))), 2, 8);
     cmd.rc.interval_base  = safe_finite_f(g_rc_interval.value, 2.5f);
     cmd.rc.absorption     = safe_finite_f(g_rc_absorption.value, 1.0f);
     cmd.rc.luma_threshold = safe_finite_f(g_rc_threshold.value, 0.20f);
@@ -111,23 +111,43 @@ FILTER_ITEM_SELECT::ITEM g_post_tonemap_opts[] = {
     { nullptr,                0 }
 };
 
-FILTER_ITEM_TRACK  g_post_bloom_int    = { L"Bloom Intensity", 0.65,  0.0,  4.0,  0.01  };
-FILTER_ITEM_TRACK  g_post_bloom_thresh = { L"Bloom Threshold", 0.85,  0.0,  16.0, 0.05  };
-FILTER_ITEM_TRACK  g_post_bloom_radius = { L"Bloom Radius",    1.00,  0.25, 4.0,  0.05  };
-FILTER_ITEM_TRACK  g_post_dispersion   = { L"Dispersion",      0.008, 0.0,  0.1,  0.001 };
-FILTER_ITEM_TRACK  g_post_exposure     = { L"Exposure (EV)",   0.00, -6.0,  6.0,  0.05  };
-FILTER_ITEM_TRACK  g_post_contrast     = { L"Contrast",        1.00,  0.2,  2.5,  0.01  };
-FILTER_ITEM_TRACK  g_post_saturation   = { L"Saturation",      1.00,  0.0,  2.5,  0.01  };
-FILTER_ITEM_TRACK  g_post_vignette     = { L"Vignette",        0.15,  0.0,  1.5,  0.01  };
-FILTER_ITEM_TRACK  g_post_grain        = { L"Film Grain",      0.02,  0.0,  0.5,  0.005 };
-FILTER_ITEM_SELECT g_post_tonemap      = { L"Tonemap",         2,     g_post_tonemap_opts };
-FILTER_ITEM_TRACK  g_post_lut_slot     = { L"LUT Slot",        0.0,   0.0,  15.0, 1.0   };
-FILTER_ITEM_TRACK  g_post_lut_strength = { L"LUT Strength",    0.0,   0.0,  1.0,  0.01  };
+FILTER_ITEM_SELECT::ITEM g_post_film_stock_opts[] = {
+    { L"Off (Digital Clean)",      0 },
+    { L"Kodak 2383 Cinema Print",  1 },
+    { L"Fuji 3513 Cinema Print",   2 },
+    { L"Classic 35mm Neutral",     3 },
+    { nullptr,                     0 }
+};
+
+FILTER_ITEM_TRACK  g_post_bloom_int     = { L"Bloom Intensity",    0.65,  0.0,  4.0,  0.01  };
+FILTER_ITEM_TRACK  g_post_bloom_thresh  = { L"Bloom Threshold",    0.85,  0.0,  16.0, 0.05  };
+FILTER_ITEM_TRACK  g_post_bloom_radius  = { L"Bloom Radius",       1.00,  0.25, 4.0,  0.05  };
+FILTER_ITEM_TRACK  g_post_hal_strength  = { L"Halation Strength",  0.15,  0.0,  2.0,  0.01  };
+FILTER_ITEM_TRACK  g_post_hal_thresh    = { L"Halation Threshold", 0.85,  0.0,  16.0, 0.05  };
+FILTER_ITEM_TRACK  g_post_hal_radius    = { L"Halation Radius",    1.20,  0.25, 4.0,  0.05  };
+FILTER_ITEM_COLOR  g_post_hal_tint      = { L"Halation Tint",      0xFF5C08                 };
+FILTER_ITEM_SELECT g_post_film_stock    = { L"Film Stock",         1,     g_post_film_stock_opts };
+FILTER_ITEM_TRACK  g_post_gate_weave    = { L"Gate Weave",         0.04,  0.0,  1.0,  0.01  };
+FILTER_ITEM_TRACK  g_post_dispersion    = { L"Dispersion",         0.008, 0.0,  0.1,  0.001 };
+FILTER_ITEM_TRACK  g_post_exposure      = { L"Exposure (EV)",      0.00, -6.0,  6.0,  0.05  };
+FILTER_ITEM_TRACK  g_post_contrast      = { L"Contrast",           1.00,  0.2,  2.5,  0.01  };
+FILTER_ITEM_TRACK  g_post_saturation    = { L"Saturation",         1.00,  0.0,  2.5,  0.01  };
+FILTER_ITEM_TRACK  g_post_vignette      = { L"Vignette",           0.15,  0.0,  1.5,  0.01  };
+FILTER_ITEM_TRACK  g_post_grain         = { L"Film Grain",         0.02,  0.0,  0.5,  0.005 };
+FILTER_ITEM_SELECT g_post_tonemap       = { L"Tonemap",            2,     g_post_tonemap_opts };
+FILTER_ITEM_TRACK  g_post_lut_slot      = { L"LUT Slot",           0.0,   0.0,  15.0, 1.0   };
+FILTER_ITEM_TRACK  g_post_lut_strength  = { L"LUT Strength",       0.0,   0.0,  1.0,  0.01  };
 
 void* g_post_items[] = {
     &g_post_bloom_int,
     &g_post_bloom_thresh,
     &g_post_bloom_radius,
+    &g_post_hal_strength,
+    &g_post_hal_thresh,
+    &g_post_hal_radius,
+    &g_post_hal_tint,
+    &g_post_film_stock,
+    &g_post_gate_weave,
     &g_post_dispersion,
     &g_post_exposure,
     &g_post_contrast,
@@ -148,24 +168,31 @@ bool proc_video_cinematic_post(FILTER_PROC_VIDEO* video) {
 
     GpuCommand cmd{};
     cmd.op = GpuOp::CinematicPost;
-    cmd.cinematic.bloom.intensity    = safe_finite_f(g_post_bloom_int.value, 0.65f);
-    cmd.cinematic.bloom.threshold    = safe_finite_f(g_post_bloom_thresh.value, 0.85f);
-    cmd.cinematic.bloom.radius       = safe_finite_f(g_post_bloom_radius.value, 1.0f);
-    cmd.cinematic.bloom.mip_levels   = 5;
-    cmd.cinematic.bloom.scatter      = 0.72f;
-    cmd.cinematic.bloom.soft_knee    = 0.50f;
+    cmd.cinematic.bloom.intensity        = safe_finite_f(g_post_bloom_int.value, 0.65f);
+    cmd.cinematic.bloom.threshold        = safe_finite_f(g_post_bloom_thresh.value, 0.85f);
+    cmd.cinematic.bloom.radius           = safe_finite_f(g_post_bloom_radius.value, 1.0f);
+    cmd.cinematic.bloom.mip_levels       = 5;
+    cmd.cinematic.bloom.scatter          = 0.72f;
+    cmd.cinematic.bloom.soft_knee        = 0.50f;
 
-    cmd.cinematic.post.dispersion    = safe_finite_f(g_post_dispersion.value, 0.008f);
-    cmd.cinematic.post.exposure_ev   = safe_finite_f(g_post_exposure.value, 0.0f);
-    cmd.cinematic.post.contrast      = safe_finite_f(g_post_contrast.value, 1.0f);
-    cmd.cinematic.post.saturation    = safe_finite_f(g_post_saturation.value, 1.0f);
-    cmd.cinematic.post.vignette      = safe_finite_f(g_post_vignette.value, 0.15f);
-    cmd.cinematic.post.grain         = safe_finite_f(g_post_grain.value, 0.02f);
-    cmd.cinematic.post.enable_agx    = clamp_i(g_post_tonemap.value, 0, 3);
-    cmd.cinematic.post.halation      = 0.12f;
-    cmd.cinematic.post.halation_tail = 0.55f;
-    cmd.cinematic.post.lut_slot      = clamp_i(static_cast<int>(std::llround(safe_finite(g_post_lut_slot.value, 0.0))), 0, GpuEngine::kMaxLutSlots - 1);
-    cmd.cinematic.post.lut_strength  = safe_finite_f(g_post_lut_strength.value, 0.0f);
+    cmd.cinematic.post.dispersion         = safe_finite_f(g_post_dispersion.value, 0.008f);
+    cmd.cinematic.post.exposure_ev        = safe_finite_f(g_post_exposure.value, 0.0f);
+    cmd.cinematic.post.contrast           = safe_finite_f(g_post_contrast.value, 1.0f);
+    cmd.cinematic.post.saturation         = safe_finite_f(g_post_saturation.value, 1.0f);
+    cmd.cinematic.post.vignette           = safe_finite_f(g_post_vignette.value, 0.15f);
+    cmd.cinematic.post.grain              = safe_finite_f(g_post_grain.value, 0.02f);
+    cmd.cinematic.post.enable_agx         = clamp_i(g_post_tonemap.value, 0, 3);
+    cmd.cinematic.post.halation           = clamp_f(safe_finite_f(g_post_hal_strength.value, 0.15f), 0.0f, 4.0f);
+    cmd.cinematic.post.halation_tail      = 0.55f;
+    cmd.cinematic.post.halation_threshold = clamp_f(safe_finite_f(g_post_hal_thresh.value, 0.85f), 0.0f, 16.0f);
+    cmd.cinematic.post.halation_radius    = clamp_f(safe_finite_f(g_post_hal_radius.value, 1.20f), 0.25f, 4.0f);
+    cmd.cinematic.post.halation_tint_r    = static_cast<float>(g_post_hal_tint.value.r) / 255.0f;
+    cmd.cinematic.post.halation_tint_g    = static_cast<float>(g_post_hal_tint.value.g) / 255.0f;
+    cmd.cinematic.post.halation_tint_b    = static_cast<float>(g_post_hal_tint.value.b) / 255.0f;
+    cmd.cinematic.post.film_stock         = clamp_i(g_post_film_stock.value, 0, 3);
+    cmd.cinematic.post.gate_weave         = clamp_f(safe_finite_f(g_post_gate_weave.value, 0.04f), 0.0f, 1.0f);
+    cmd.cinematic.post.lut_slot           = clamp_i(static_cast<int>(std::llround(safe_finite(g_post_lut_slot.value, 0.0))), 0, GpuEngine::kMaxLutSlots - 1);
+    cmd.cinematic.post.lut_strength       = safe_finite_f(g_post_lut_strength.value, 0.0f);
 
     int frame = (video->object) ? video->object->frame : 0;
     g_gpu_engine->execute_command(tex, frame, cmd);
@@ -179,7 +206,7 @@ FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
     L"GfxCore::Dispatch",
     L"GfxCore",
-    L"GfxCore Zero-Copy HDR GPU Dispatch Bridge v1.0.0",
+    L"GfxCore Zero-Copy HDR GPU Dispatch Bridge v2.0.0",
     g_disp_items,
     &proc_video_dispatch,
     nullptr,
@@ -191,7 +218,7 @@ FILTER_PLUGIN_TABLE g_filter_radiance_gi = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"GfxCore HDR Radiance GI",
     L"GfxCore",
-    L"GfxCore Zero-Copy 2D Radiance Cascades Global Illumination + JFA SDF v1.0.0",
+    L"GfxCore Zero-Copy 8-Cascade 2D Radiance Cascades Global Illumination + Fast Exterior JFA SDF v2.0.0",
     g_rc_items,
     &proc_video_radiance_gi,
     nullptr,
@@ -203,7 +230,7 @@ FILTER_PLUGIN_TABLE g_filter_cinematic_post = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"GfxCore HDR Cinematic Post",
     L"GfxCore",
-    L"GfxCore Zero-Copy Kawase HDR Bloom + Cauchy Dispersion + AgX + 3D Tetrahedral LUT v1.0.0",
+    L"GfxCore Zero-Copy Kawase HDR Bloom + Film Halation + Cinema Film Stock Emulation + AgX + 3D LUT v2.0.0",
     g_post_items,
     &proc_video_cinematic_post,
     nullptr,

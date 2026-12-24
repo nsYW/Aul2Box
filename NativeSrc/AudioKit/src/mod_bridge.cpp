@@ -1,16 +1,20 @@
 #include "common_audio.hpp"
 #include "dsp_dynamics.hpp"
 #include "audio_mir.hpp"
+#include "live_bus.hpp"
 #include "timeline_automator.hpp"
 
-// Registered Script Module "AudioKit_Bridge"
+// Registered Script Module ("AudioKit" + "AudioKit_Bridge")
 // Exposes:
 //   - soundregister(filepath_utf8 [, layer [, frame [, length]]]) -> bool (UI-thread marshaled, Undo-safe!)
 //   - analyze_wav_beats(filepath_utf8 [, fps]) -> { bpm, phase_sec, beat_frames[], onset_frames[], duration_sec, sample_rate }
 //   - measure_lufs(pcm_array, sample_rate [, pcm_array_r]) -> double (ITU-R BS.1770-4 K-weighted LUFS)
+//   - live_bus() -> real-time zero-copy MIR & EBU R128 LUFS telemetry table
 //   - get_capabilities() -> telemetry table
 
 namespace saudio {
+
+extern bool is_meter_dock_ready() noexcept;
 
 namespace {
 
@@ -195,6 +199,54 @@ void mod_measure_lufs(SCRIPT_MODULE_PARAM* p) {
     SAUDIO_MOD_CATCH(p)
 }
 
+void mod_live_bus(SCRIPT_MODULE_PARAM* p) {
+    SAUDIO_MOD_TRY
+    if (!p || !p->push_result_table_double) return;
+    Aul2AudioLiveBus bus{};
+    get_live_bus_hub().read_snapshot(bus);
+
+    static LPCSTR kKeys[] = {
+        "frame_id",
+        "rms",
+        "peak",
+        "lufs_momentary",
+        "lufs_short",
+        "lufs_integrated",
+        "true_peak_dbtp",
+        "true_peak_hold_dbtp",
+        "gain_reduction_db",
+        "dynamic_range_lu",
+        "bass",
+        "mid",
+        "treble",
+        "beat",
+        "onset",
+        "bpm",
+        "pitch_hz"
+    };
+    double vals[17] = {
+        static_cast<double>(bus.frame_id),
+        static_cast<double>(bus.rms),
+        static_cast<double>(bus.peak),
+        static_cast<double>(bus.lufs_momentary),
+        static_cast<double>(bus.lufs_short),
+        static_cast<double>(bus.reserved[0]),
+        static_cast<double>(bus.reserved[1]),
+        static_cast<double>(bus.reserved[4]),
+        static_cast<double>(bus.reserved[2]),
+        static_cast<double>(bus.reserved[3]),
+        static_cast<double>(bus.bass),
+        static_cast<double>(bus.mid),
+        static_cast<double>(bus.treble),
+        static_cast<double>(bus.beat),
+        static_cast<double>(bus.onset),
+        static_cast<double>(bus.bpm),
+        static_cast<double>(bus.pitch_hz)
+    };
+    p->push_result_table_double(kKeys, vals, 17);
+    SAUDIO_MOD_CATCH(p)
+}
+
 void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     SAUDIO_MOD_TRY
     if (!p || !p->push_result_table_int) return;
@@ -205,24 +257,28 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_cache_handle",
         "has_edit_handle",
         "msg_window_ready",
+        "meter_dock_ready",
+        "has_live_bus",
         "filter_count",
         "edit_menu_count",
         "soundregister_queued",
         "soundregister_applied"
     };
-    int vals[10] = {
+    int vals[12] = {
         kApiVersion,
         static_cast<int>(g_host_ver.load(std::memory_order_relaxed)),
         cpu_has_avx2_fma() ? 1 : 0,
         g_cache ? 1 : 0,
         g_edit_handle ? 1 : 0,
         is_ui_marshaler_ready() ? 1 : 0,
-        4,
+        is_meter_dock_ready() ? 1 : 0,
+        1,
+        5,
         4,
         g_soundreg_queued.load(std::memory_order_relaxed),
         g_soundreg_applied.load(std::memory_order_relaxed)
     };
-    p->push_result_table_int(kKeys, vals, 10);
+    p->push_result_table_int(kKeys, vals, 12);
     SAUDIO_MOD_CATCH(p)
 }
 
@@ -230,14 +286,15 @@ SCRIPT_MODULE_FUNCTION g_audio_mod_funcs[] = {
     { L"soundregister",     &mod_soundregister },
     { L"analyze_wav_beats", &mod_analyze_wav_beats },
     { L"measure_lufs",      &mod_measure_lufs },
+    { L"live_bus",          &mod_live_bus },
     { L"get_capabilities",  &mod_get_capabilities },
     { nullptr,              nullptr }
 };
 
-}
+} // namespace
 
 SCRIPT_MODULE_TABLE g_audio_mod_table = {
-    L"AudioKit_Bridge Native Audio MIR, ITU-R BS.1770-4 LUFS & Undo-Safe soundregister v1.0.0",
+    L"AudioKit Native Studio DSP, Live MIR Bus, ITU-R BS.1770-4 LUFS & Undo-Safe soundregister v2.0.0",
     g_audio_mod_funcs
 };
 

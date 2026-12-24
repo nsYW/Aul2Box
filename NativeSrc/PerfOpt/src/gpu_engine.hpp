@@ -2,21 +2,29 @@
 
 #include "common_opt.hpp"
 #include "command_queue.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+
+namespace aul2box_bus {
+class D3D11StateGuard;
+}
 
 namespace sopt {
 
-class D3D11StateGuard;
+using aul2box_bus::D3D11StateGuard;
 
 // Central Direct3D 11 Zero-Copy HDR Performance Engine for PerfOpt.aux2
 // - STRICT D3D11 Thread Safety: ALL ID3D11DeviceContext calls execute strictly inside execute_command (proc_video)!
-// - ZERO per-call CreateBuffer churn: uses one persistent 4 KB D3D11_USAGE_DYNAMIC CB!
-// - All 15 compute shaders precompiled offline via au2kit hlsl-embed (/WX /Ges /O3, cs_5_0).
-// - ClearState() + Flush() executed safely inside D3D11StateGuard on pool trim/purge (AviUtl1 Pitfall #4!).
+// - ZERO per-call CreateBuffer / CreateUnorderedAccessView churn:
+//     * One persistent 4 KB D3D11_USAGE_DYNAMIC CB
+//     * Pooled size-keyed transient UAV/SRV texture cache ring (automatically evicted on clear_cache / VRAM pressure)
+// - Real hardware GPU timing via triple-buffered non-blocking Aul2GpuTimerRing (D3D11_QUERY_TIMESTAMP_DISJOINT)
+// - All 16 compute shaders precompiled offline via fxc (/WX /Ges /O3, cs_5_0).
 class OptGpuEngine {
 public:
-    static constexpr uint32_t kShaderCount    = 16;
-    static constexpr uint32_t kDynamicCbBytes = 4096;
-    static constexpr uint32_t kStatsBufBytes  = 1200;
+    static constexpr uint32_t kShaderCount             = 16;
+    static constexpr uint32_t kDynamicCbBytes          = 4096;
+    static constexpr uint32_t kStatsBufBytes           = 1200;
+    static constexpr uint32_t kMaxTransientSlotsPerKey = 4;
 
     OptGpuEngine() = default;
     ~OptGpuEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
@@ -26,13 +34,16 @@ public:
 
     bool execute_command(ID3D11Texture2D* obj_tex, int frame, const OptGpuCommand& cmd);
 
-    // Thread-safe pool trimming (NEVER calls ID3D11DeviceContext off-thread; arms ClearState()+Flush()!)
+    // Thread-safe pool trimming (NEVER calls ID3D11DeviceContext off-thread; arms deferred flush!)
     uint64_t trim_cold_lru(uint64_t min_idle_ms = 10000ULL);
     uint64_t request_purge();
 
     void shutdown();
 
     uint64_t       pool_used_bytes() const;
+    uint64_t       transient_ring_hits() const;
+    uint64_t       transient_ring_creates() const;
+    double         last_gpu_ms() const;
     GpuStatsResult last_stats() const;
 
 private:
@@ -47,6 +58,14 @@ private:
         uint64_t    last_tick  = 0;
         uint64_t    last_ms    = 0;
         bool        in_use     = false;
+    };
+
+    struct TransientRingBucket {
+        uint32_t    width  = 0;
+        uint32_t    height = 0;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        size_t      cursor = 0;
+        std::vector<std::unique_ptr<PoolTexture>> slots;
     };
 
     class ScopedTex {
@@ -86,6 +105,7 @@ private:
     uint64_t evict_to_budget_locked(uint64_t incoming_bytes);
 
     ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
+    ScopedTex acquire_transient_ring_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
     bool create_tex2d_srv_uav(
         ID3D11Device* dev, uint32_t w, uint32_t h, DXGI_FORMAT fmt,
         Microsoft::WRL::ComPtr<ID3D11Texture2D>& out_tex,
@@ -165,9 +185,16 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_noise_grain;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_cs_reduce_stats;
 
+    aul2box_bus::Aul2GpuTimerRing             m_gpu_timer;
     std::vector<std::unique_ptr<PoolTexture>> m_pool;
-    uint64_t          m_tick            = 0;
-    uint64_t          m_vram_used_bytes = 0;
+    std::vector<TransientRingBucket>          m_transient_ring;
+
+    uint64_t          m_tick               = 0;
+    uint64_t          m_vram_used_bytes    = 0;
+    uint64_t          m_transient_hits     = 0;
+    uint64_t          m_transient_creates  = 0;
+    int               m_frame_dispatches   = 0;
+    double            m_last_gpu_ms        = 0.0;
     std::atomic<bool> m_pending_flush{ false };
 
     GpuStatsResult    m_last_stats{};

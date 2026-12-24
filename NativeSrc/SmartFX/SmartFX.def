@@ -9,3 +9,4 @@ EXPORTS
     SmartFX_GetLastDepthSRV
     SmartFX_GetLastNormalSRV
     SmartFX_GetLastMatteSRV
+    Aul2Box_GetAovMeta

@@ -1,6 +1,7 @@
 @2D間接光
 --information:Aul2Box 2D間接光 (Radiance Cascades GI ＋ 2.5Dホライズン環境遮蔽GTAO)
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --select@gi_kind:照明種別=0,間接照明=0,環境遮蔽=1
 --group@grp_rc:間接光設定,true
@@ -107,6 +108,7 @@ end
 @体積光線
 --information:Aul2Box 体積光線 (体積ゴッドレイ光芒 ＋ 水面波動コースティクス)
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --select@ray_kind:光線種別=0,体積光芒=0,水面光紋=1
 --group@grp_gr:光芒設定,true
@@ -205,6 +207,7 @@ end
 @プラズマ弧
 --information:Aul2Box プラズマ弧 (SDF輪郭プラズマ・電撃アーク)
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --track@sb_core_w:コア幅,0.5,32,3.5,0.2
 --track@sb_glow_r:拡散幅,2,160,32,0.5
@@ -268,6 +271,7 @@ G.saber_plasma_sdf("object", "object", {
 @光フレア
 --information:Aul2Box 光フレア (横長アナモルフィックフレア＋2.5D PBR再照明＋鏡面SSR)
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --select@fl_kind:光学種別=0,横長閃光=0,PBR照明=1,平面鏡面=2,空間反射=3
 --group@grp_af:閃光設定,true
@@ -560,9 +564,12 @@ end
 @光学フレア
 --information:Aul2Box 光とGI: 100%プロシージャルHDR光学レンズフレア (星芒・横条線・多角アイリス・虹輪・ゆらめき) v4.0
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --select@of_mode:種別=0,複合シネマ=0,アナモ横光=1,太陽放出=2,プリズム環=3,ベース送信=4,発光コア=5,アイリス群=6,条線単体=7,虹輪単体=8,星芒単体=9,ゆらめき=10
 --track@of_slot:バス槽,1,8,1,1
+--hide@of_slot:of_mode<4
+--group@grp_of_pos:光源配置,true
 --track@of_sx:光源X,-2000,2000,-180,1
 --track@of_sy:光源Y,-2000,2000,-110,1
 --trackgroup@of_sx,of_sy:光源位置
@@ -570,12 +577,14 @@ end
 --track@of_py:軸心Y,-2000,2000,0,1
 --trackgroup@of_px,of_py:光学軸心
 --check@of_anc:アンカー,1
+--hide@of_anc:of_mode>4
+--group@grp_of_base:基本光量,true
 --track@of_int:強度,0,6,1.4,0.02
 --track@of_scale:規模,10,400,100,1
 --color@of_col:主光色,0xffe4be
 --select@of_blend:合成法=0,加算合成=0,通常重畳=1,単体出力=2
 --check@of_agx:AgX調,1
---group@grp_of_det:光学詳細,true
+--group@grp_of_det:光学詳細,false
 --track@of_star:星芒強,0,3,1.0,0.02
 --track@of_rays:星本数,2,16,6,1
 --track@of_strk:条線強,0,3,0.9,0.02
@@ -884,16 +893,25 @@ obj.pixelshader("ps_optical_lens_flare", "object", "object", {
 --track@l3_slot:光源番号,1,8,1,1
 --track@l3_int:強度,0,800,140,1
 --color@l3_col:光源色,0xfff2e0
+--group@grp_l3_rng:減衰範囲,true
+--hide@grp_l3_rng:l3_kind==1
 --track@l3_rad:開始半径,0,3000,120,2
 --track@l3_fall:減衰距離,10,8000,1400,5
+--group@grp_l3_dir:向きと錐,true
+--hide@grp_l3_dir:l3_kind==0
 --track@l3_yaw:方位角,-180,180,0,0.5
 --track@l3_pitch:仰角,-90,90,-25,0.5
 --track@l3_cone:開き角,5,120,38,0.5
+--hide@l3_cone:l3_kind~=2
 --track@l3_soft:境界柔度,0,100,40,0.5
+--hide@l3_soft:l3_kind~=2
+--group@grp_l3_vis:可視化,false
 --check@l3_vis:光束表示,1
 --check@l3_hide_src:元画非表,0
 --track@l3_vlen:光束長,10,200,100,1
+--hide@l3_vlen:l3_vis==0
 --track@l3_vdust:空気粒,0,100,25,0.5
+--hide@l3_vdust:l3_vis==0
 --[[pixelshader@ps_light3d_cone_vis:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1113,15 +1131,23 @@ end
 @3D材質光
 --information:Aul2Box 光とGI: 共有3D光源バス連動 Blinn-Phong/GGX鏡面照明・3D硝子屈折・シャドウ着色 v4.0
 --label:Aul2Box\光とGI
+--filter
 --require:2003500
 --select@m3_mode:質感種=0,Blinn光=0,GGX物理=1,硝子屈折=2,法線確認=3
 --track@m3_mix:適用率,0,100,100,0.5
 --track@m3_bump:法線強,0,16,3.5,0.1
+--group@grp_m3_mat:材質反射,true
+--hide@grp_m3_mat:m3_mode==3
 --track@m3_diff:拡散光,0,200,100,1
 --track@m3_spec:鏡面光,0,400,110,1
 --track@m3_shin:光沢鋭,1,256,36,1
+--hide@m3_shin:m3_mode~=0
 --track@m3_metal:金属度,0,100,25,0.5
+--hide@m3_metal:m3_mode==0
 --track@m3_rough:粗さ,5,100,28,0.5
+--hide@m3_rough:m3_mode==0
+--group@grp_m3_shd:環境と影,false
+--hide@grp_m3_shd:m3_mode==3
 --track@m3_amb:環境光,0,100,22,0.5
 --color@m3_shcol:影着色,0x162238
 --track@m3_shamt:影色強,0,100,35,0.5
@@ -1441,11 +1467,17 @@ end
 
 local bg_tex = "object"
 local has_bg = 0.0
-if mode == 2 and type(obj.copybuffer) == "function" then
-    local ok_fb, res_fb = pcall(obj.copybuffer, "cache:aul2_m3_bg", "framebuffer")
-    if ok_fb and res_fb ~= false then
-        bg_tex = "cache:aul2_m3_bg"
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if mode == 2 then
+    if is_filter then
+        bg_tex = "object"
         has_bg = 1.0
+    elseif type(obj.copybuffer) == "function" then
+        local ok_fb, res_fb = pcall(obj.copybuffer, "cache:aul2_m3_bg", "framebuffer")
+        if ok_fb and res_fb ~= false then
+            bg_tex = "cache:aul2_m3_bg"
+            has_bg = 1.0
+        end
     end
 end
 

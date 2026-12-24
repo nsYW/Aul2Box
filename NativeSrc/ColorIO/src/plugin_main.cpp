@@ -31,8 +31,8 @@ ProjectColorPrefs             g_prefs{};
 aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 COMMON_PLUGIN_TABLE g_common_table = {
-    L"ColorIO ACES & Native HDR Suite",
-    L"ColorIO Zero-Hook Official-SDK ACES 2.0 / Cinema Log Grading, GPU Scopes & Native HF64 EXR/HDR/PFM I/O v1.0.0"
+    L"ColorIO ACES 2.0 & Native HDR Suite",
+    L"ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0"
 };
 
 uint64_t on_cooperative_evict(int pressure_level, void* ) {
@@ -65,7 +65,7 @@ void on_project_load(PROJECT_FILE* project) {
                 p.default_idt = clamp_i(std::atoi(s), 0, 9);
             }
             if (LPCSTR s = project->get_param_string("default_odt")) {
-                p.default_odt = clamp_i(std::atoi(s), 0, 6);
+                p.default_odt = clamp_i(std::atoi(s), 0, static_cast<int>(kMaxOdtMode));
             }
             if (LPCSTR s = project->get_param_string("scope_mode")) {
                 p.scope_mode = clamp_i(std::atoi(s), 0, 4);
@@ -74,7 +74,7 @@ void on_project_load(PROJECT_FILE* project) {
                 p.scope_vector_oklab = (std::atoi(s) != 0);
             }
             if (LPCSTR s = project->get_param_string("exr_compression")) {
-                p.exr_compression = clamp_i(std::atoi(s), 0, 1);
+                p.exr_compression = clamp_i(std::atoi(s), 0, 3);
             }
             if (LPCSTR s = project->get_param_string("exr_half_float")) {
                 p.exr_half_float = (std::atoi(s) != 0);
@@ -82,6 +82,9 @@ void on_project_load(PROJECT_FILE* project) {
             if (LPCSTR s = project->get_param_string("hdr_ceiling")) {
                 float v = std::strtof(s, nullptr);
                 if (std::isfinite(v)) p.hdr_ceiling = clamp_f(v, 1.0f, 16.0f);
+            }
+            if (LPCSTR s = project->get_param_string("exr_aov_layer")) {
+                if (s[0] != '\0') p.exr_aov_layer = s;
             }
         }
         set_project_prefs(p);
@@ -109,8 +112,10 @@ void on_project_save(PROJECT_FILE* project) {
         project->set_param_string("scope_mode", buf);
 
         project->set_param_string("scope_vector_oklab", p.scope_vector_oklab ? "1" : "0");
-        project->set_param_string("exr_compression",    p.exr_compression    ? "1" : "0");
+        std::snprintf(buf, sizeof(buf), "%d", clamp_i(p.exr_compression, 0, 3));
+        project->set_param_string("exr_compression",    buf);
         project->set_param_string("exr_half_float",     p.exr_half_float     ? "1" : "0");
+        project->set_param_string("exr_aov_layer",      p.exr_aov_layer.empty() ? "RGB" : p.exr_aov_layer.c_str());
 
         std::snprintf(buf, sizeof(buf), "%.3f", static_cast<double>(p.hdr_ceiling));
         project->set_param_string("hdr_ceiling", buf);
@@ -191,7 +196,7 @@ extern "C" bool InitializePlugin(DWORD version) {
     try {
         scio::g_host_ver.store(version, std::memory_order_relaxed);
         scio::ensure_singletons();
-        scio::log_info(L"ColorIO v1.0.0 initialized (ACES 2.0/Log + GPU Scopes + Native HF64 EXR/HDR/PFM)");
+        scio::log_info(L"ColorIO v2.0.0 initialized (ACES 2.0 JMh / AP1 / .cube 3D LUT / Async GPU Scopes / EXR ZIP+Tiled+AOV)");
         return true;
     } catch (...) {
         return false;
@@ -295,8 +300,28 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             scio::g_bus_consumer->register_now("ColorIO", &scio::on_cooperative_evict, nullptr);
         }
 
-        scio::log_info(L"ColorIO: Registered HDR Input/Output, 3 GPU Filters (3 DXBC), Scopes Window, Project & Drop Handlers");
+        scio::log_info(L"ColorIO: Registered HDR Input/Output, 3 GPU Filters, Scopes Window, PerfOpt v2 Bus & AOV Meta");
     } catch (...) {
         scio::log_error(L"ColorIO: RegisterPlugin threw an unexpected exception");
+    }
+}
+
+extern "C" ID3D11ShaderResourceView* ColorIO_GetLut3DSRV() {
+    try {
+        return scio::g_gpu_engine ? scio::g_gpu_engine->get_last_lut_srv() : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" ID3D11ShaderResourceView* ColorIO_GetLastLutSRV() {
+    return ColorIO_GetLut3DSRV();
+}
+
+extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
+    try {
+        return scio::g_gpu_engine ? scio::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
     }
 }

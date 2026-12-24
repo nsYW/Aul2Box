@@ -1,9 +1,19 @@
-# Aul2Box v2.0.0 ユーザーマニュアル（AviUtl2 / 拡張編集2 完全ガイド）
+# Aul2Box ユーザーマニュアル（AviUtl2 / 拡張編集2 完全ガイド）
 
 > [English](../en/USER_MANUAL.md) | [简体中文](../zh-CN/USER_MANUAL.md) | **日本語** | [한국어](../ko/USER_MANUAL.md) | [README に戻る](../../README.ja.md) | [旧 AviUtl1 移行ガイド](CLASSIC_MIGRATION_GUIDE.md) | [API リファレンス](API_REFERENCE.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **AviUtl ExEdit2（AviUtl2 / x64 / LuaJIT 2.1 / D3D11 FP16 プレマルチプライド リニア HDR）** のために完全再構築された統合 Script2 スイート・HLSL 5.0 シェーダーライブラリ・9 大ネイティブ `.aux2` プラグインの総合取扱説明書です。
 > 全 10 個のネイティブバイナリは公式 `aviutl2_sdk` のみでビルドされており、**バイナリフック 0・メモリパッチ 0・静的 `/MT` ランタイム・Windows システム DLL のみ依存・`RequiredVersion() == 2003500`** を保証します。
+
+---
+
+## ビジュアルショーケース（実機 GPU レンダリング）
+
+| 2D 解析 SDF・CSG・Mixbox 分光顔料混色 | HDR 2D Radiance Cascades GI ＆ ACES 2.0 シネマ調色 |
+| :---: | :---: |
+| ![2D SDF・CSG・Mixbox ショーケース](../assets/showcase_2d_sdf_jigsaw.png) | ![HDR GI ＆ ACES 2.0 ショーケース](../assets/showcase_hdr_cinema_gi.png) |
+| **ハードウェア 4×MSAA 3D PBR ＋ 100 万基数ソート GPU 粒子** | **4 系統 LDS GPU ビデオスコープ ＆ ライブ音声 MIR / LUFS** |
+| ![3D PBR ＆ GPU 粒子ショーケース](../assets/showcase_3d_pbr_particles.png) | ![GPU スコープ ＆ 音声 MIR ショーケース](../assets/showcase_scopes_audio.png) |
 
 ---
 
@@ -39,7 +49,9 @@ _Aul2Box_AviUtl2/
 ├── Aul2Box_Core_v2.0.0.au2pkg.zip           # 全スクリプト群 + GfxCore 軽量パッケージ
 ├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # 全 9 原生プラグイン + コアエンジン + 伴生 7 本
 ├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # ゼロフック高速化 + 監視ドック + CLI 単体
-├── Plugin/                                 # 9 ネイティブ x64 .aux2（事前コンパイル DXBC 97 本）
+├── install_aul2box.ps1 / build_all.ps1       # ワンクリック導入 & 統合 CMake + Ninja ビルド
+├── Examples/                                 # 即開けるデモ .aup2 3 本（01_2D / 02_HDR / 03_3D）
+├── Plugin/                                 # 9 ネイティブ x64 .aux2（78 関数 / 内蔵 DXBC 131 本）
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -49,10 +61,10 @@ _Aul2Box_AviUtl2/
 │   ├── PerfOpt/PerfOpt.aux2
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
-├── Script/                                 # 統一コア 3 点 + 48 ユーザー Script2（49 Script2 / 268 HLSL）
-│   ├── aul2box.lua                          # 統一 LuaJIT 2.1 ライブラリ (require("aul2box"))
-│   ├── aul2box_core.mod2                    # 統一 C++20/AVX2 スクリプトモジュール (183 関数)
-│   ├── @Aul2Box_Shader.anm2                 # 統一非表示 HLSL 5.0 ライブラリ (10 節 / 53 シェーダー)
+├── Script/                                 # 統一コア 3 点 + 48 ユーザー Script2（49 Script2 / 287 HLSL: 282 PS + 5 CS）
+│   ├── aul2box.lua                          # 統一 LuaJIT 2.1 ライブラリ (25 セクション / 269 シンボル)
+│   ├── aul2box_core.mod2                    # 統一 C++20/AVX2 スクリプトモジュール (211 関数)
+│   ├── @Aul2Box_Shader.anm2                 # 統一非表示 HLSL 5.0 ライブラリ (11 節 / 58 シェーダー)
 │   ├── [Aul2Box_Pack]/                      # 全 26 @Aul2Box_* パック（日本語ベース 200 サブスクリプト）
 │   ├── [Aul2Box_FX]/                        # フラッグシップ HDR / GPU / 物理スクリプト 10 本
 │   ├── [ExEdit_Plus]/                      # 旧拡張編集補完 5 パック（55 定番サブスクリプト）
@@ -68,10 +80,9 @@ _Aul2Box_AviUtl2/
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/
-│   └── perfopt_cli.py                      # オフライン Script2 / HLSL / PE 監査＆自動修正 CLI
-├── NativeSrc/                              # 全 10 モジュール C++20 ソース & PublicSDK/aul2box_bus.hpp
-└── Docs/                                   # 多言語マニュアル・API リファレンス・開発ガイド
+├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── NativeSrc/                              # 全 10 モジュール C++20 ソース & PublicSDK v2.0
+└── Docs/                                   # 多言語マニュアル・API リファレンス・開発ガイド・assets/
 ```
 
 ---
@@ -89,9 +100,11 @@ AviUtl2 は起動時に以下の条件でユーザーデータフォルダを決
 
 > **最重要ディレクトリ階層ルール**：AviUtl2 が自動スキャンするのは `Plugin\`・`Script\`・`Font\`・`Alias\` の **ルート直下と第 1 階層サブフォルダのみ** です（例：`Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` は認識されますが、`Script\MyFolder\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` は無視されます）。手動配置の際は階層を深くしすぎないようご注意ください。
 
-### 2.2 4 段階 `.au2pkg.zip` パッケージの選び方
+### 2.2 ワンクリック導入（`install_aul2box.ps1`）と 4 段階 `.au2pkg.zip` の選び方
 
-全 4 種の `.au2pkg.zip` は公式 8 トップディレクトリ規則と `uninstallSubFolderFile=1` に準拠しています。[GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) からダウンロードし、**選んだ `.au2pkg.zip` を AviUtl2 ウィンドウへそのままドラッグ＆ドロップ**し、表示された導入ダイアログで確定して再起動すれば、新規インストールおよび上書きアップグレードが完了します。
+**ワンクリック導入スクリプト**：リポジトリ直下の `.\install_aul2box.ps1`（または `install_aul2box.bat`）を実行すると、AviUtl2 のデータフォルダを自動検出し、既存ファイルをバックアップしたうえで安全に配置します（`-Tier Complete|Core|Studio|PerfOpt`・`-DevLink`・`-Uninstall` 対応）。導入後は [`Examples/01_2D_MotionGraphics_Showcase.aup2`](../../Examples/01_2D_MotionGraphics_Showcase.aup2)・[`02_HDR_Cinema_Color_Lighting.aup2`](../../Examples/02_HDR_Cinema_Color_Lighting.aup2)・[`03_3D_Particles_Voxel_Audio.aup2`](../../Examples/03_3D_Particles_Voxel_Audio.aup2) を AviUtl2 で直接開いてすぐ体験できます。
+
+**ドラッグ＆ドロップ `.au2pkg.zip`**：全 4 種は公式 8 トップディレクトリ規則と `uninstallSubFolderFile=1` に準拠しています。[GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) からダウンロードし、**AviUtl2 ウィンドウへ直接ドラッグ＆ドロップ**して再起動してください：
 
 | パッケージ名 | 収録コア構成 | 推奨ユーザー |
 |---|---|---|
@@ -139,17 +152,17 @@ Aul2Box はサードパーティ製エンコード・デコード・フィルタ
 
 ### 3.1 プラグイン総覧
 
-| # | プラグイン | 日本語名・役割 | 事前コンパイル DXBC | Lua モジュール名 | 伴生スクリプト | 主な UI / フィルタ / I/O 入口 |
+| # | プラグイン | 日本語名・役割 | 内蔵 DXBC | Lua モジュール名 | 伴生スクリプト | 主な UI / フィルタ / I/O 入口 |
 |---|---|---|---:|---|---|---|
-| 1 | `Plugin\GfxCore\GfxCore.aux2` | グラフィックス GPU コア | 11 | `GfxCore_GPU` | `[Aul2Box_FX]\*`（自動連携） | HDR フィルタ 2 種 ＋ `STBN` 藍噪波バス供給 |
-| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | パフォーマンス最適化コア | 16 | `PerfOpt` | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | ドック「パフォーマンスモニター」＋ 設定メニュー「タイムライン性能監査」＋ 高速フィルタ 6 種 |
-| 3 | `Plugin\AudioKit\AudioKit.aux2` | ネイティブ音声 DSP・ビート自動化 | 0 (AVX2) | `AudioKit_Bridge` | `B.soundregister()` | 音声フィルタ 4 種 ＋ 編集／オブジェクトメニュー 4 種（BPM・ビート・ドラム・中間点自動配置） |
-| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | ハードウェア D3D11 4×MSAA PBR 3D | 6 | `Mesh3D` | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 3D PBR メディアオブジェクト 1 種 ＋ `3D Depth` バス供給 |
-| 5 | `Plugin\SmartFX\SmartFX.aux2` | ローカル GPU AI ビジュアルハブ | 15 | `SmartFX` | `[SmartFX]\SmartFX_NeuralFX.anm2` | GPU AI フィルタ 4 種（任意 ONNX/DirectML）＋ `Depth` / `Normal` / `Matte` バス供給 |
-| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | GPU 100 万粒子・MLS-MPM・体積雲火 | 14 | `ParticleFX` | `[ParticleFX]\ParticleFX_GPU.obj2` | メディアオブジェクト 2 種 ＋ 体積炎/煙/霧フィルタ 1 種 ＋ `Depth` & `STBN` 消費 |
-| 7 | `Plugin\CompKit\CompKit.aux2` | GPU 光流・シネマコンポジットスイート | 24 | `CompKit` | `[CompKit]\CompKit_ProFX.anm2` | 高度合成フィルタ 8 種 ＋ `Flow` 供給 ＋ `Depth` / `Matte` / `STBN` 消費 |
-| 8 | `Plugin\ColorIO\ColorIO.aux2` | ACES 2.0 調色・GPU スコープ・HDR I/O | 3 | `ColorIO` | `[ColorIO]\ColorIO_ACES.anm2` | ドック「ビデオスコープ」＋ フィルタ 2 種 ＋ ネイティブ `.exr` / `.hdr` / `.pfm` 読込・出力 |
-| 9 | `Plugin\TextVec\TextVec.aux2` | ネイティブ SVG/Lottie・MTSDF フォント | 8 | `TextVec` | `[TextVec]\TextVec_Motion.obj2` | 4×MSAA HDR ベクタオブジェクト 3 種 ＋ `.svg`/Lottie `.json` タイムライン直接ドロップ |
+| 1 | `Plugin\GfxCore\GfxCore.aux2` | グラフィックス GPU コア | 13 | `GfxCore_GPU` (10) | `[Aul2Box_FX]\*`（自動連携） | HDR フィルタ 2 種 ＋ `STBN` 藍噪波 & `Aul2AovMeta` 供給 |
+| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | パフォーマンス最適化コア | 16 | `PerfOpt` (16) | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | ドック「パフォーマンスモニター」（実 D3D11 GPU タイムスタンプ + DXGI `Trim()`）＋ タイムライン監査 ＋ 高速フィルタ 6 種 |
+| 3 | `Plugin\AudioKit\AudioKit.aux2` | ネイティブ音声 DSP・ビート自動化 | 0 (AVX2) | `AudioKit_Bridge` (5) | `B.soundregister()` / `live_bus()` | ライブ LUFS ドック & MIR バス ＋ 8 バンド EQ / O(1) True Peak / FFT 畳み込みリバーブ / スペクトル降噪 ＋ BPM 自動化 4 種 |
+| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | ハードウェア D3D11 4×MSAA PBR 3D | 14 | `Mesh3D` (5) | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | 3D PBR オブジェクト（HDRI IBL / PCSS / Shadow Catcher / XeGTAO / 512 ボーン + VMD + モーフ）＋ `Depth` & `Normal` 供給 |
+| 5 | `Plugin\SmartFX\SmartFX.aux2` | ローカル GPU AI ビジュアルハブ | 21 | `SmartFX` (9) | `[SmartFX]\SmartFX_NeuralFX.anm2` | ゼロコピー D3D11↔D3D12 DirectML ＋ RVM / RIFE / SAM2 / LaMa / 4K タイル超解像 ＋ `Depth` / `Normal` / `Matte` 供給 |
+| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | GPU 100 万粒子・MLS-MPM・体積雲火 | 22 | `ParticleFX` (6) | `[ParticleFX]\ParticleFX_GPU.obj2` | 100 万基数ソート粒子 + 深度衝突・256² RGB 融解 MLS-MPM・体積雲・体積炎霧；`Depth` & `STBN` 消費 |
+| 7 | `Plugin\CompKit\CompKit.aux2` | GPU 光流・シネマコンポジットスイート | 34 | `CompKit` (13) | `[CompKit]\CompKit_ProFX.anm2` | McGuire RSMB・双方向光流補間・4 点平面トラッカー・マルチスプライン Roto・Depth-Peel Z-Defocus・IBK・フレア；`Flow` 供給 |
+| 8 | `Plugin\ColorIO\ColorIO.aux2` | ACES 2.0 調色・GPU スコープ・HDR I/O | 3 | `ColorIO` (8) | `[ColorIO]\ColorIO_ACES.anm2` | ドック「ビデオスコープ」＋ ACES 2.0 / `.cube` 3D LUT ＋ OpenEXR ZIP & 多層 AOV / `.hdr` / `.pfm` HF64 入出力 |
+| 9 | `Plugin\TextVec\TextVec.aux2` | ネイティブ SVG/Lottie・MTSDF フォント | 8 | `TextVec` (6) | `[TextVec]\TextVec_Motion.obj2` | SVG2 / Lottie v2 ドロップ・縦書き CJK・COLRv1・LRU アトラス・可変フォント & 4ch MTSDF |
 
 > 補足：純音声プラグインの `AudioKit.aux2` を除く 8 つの GPU プラグインは、伴生スクリプトやユーザー自作 Script2 からゼロコピー起動するための非表示ブリッジフィルタ（`<Name>::Dispatch`、v2.1.10+ では `FLAG_HIDEMENU` により自動非表示）をそれぞれ 1 つ登録しています。
 
@@ -161,7 +174,7 @@ Aul2Box はサードパーティ製エンコード・デコード・フィルタ
 - **バス供給**：64×64×16 `R8_UNORM` 3D 時空間ブルーノイズ（`GfxCore_GetStbnSRV`）。
 
 #### 2. `PerfOpt.aux2`（パフォーマンス最適化コア）
-- **コア機能**：ゼロフック事前コンパイル DXBC 高速代替フィルタ、わずか 1.2 KB 読戻しの GPU 輝度・バウンディングボックス・256 ビンヒストグラム計算、DXGI VRAM＆ホスト RAM 圧力ガバナンス、非同期プリウォーム、タイムライン性能ボトルネック一括監査。
+- **コア機能**：ゼロフック事前コンパイル DXBC 高速代替フィルタ、**実 3 スロット D3D11 ハードウェア GPU タイムスタンプ（`Aul2GpuTimerRing`）**、**DXGI `Trim()` VRAM 回収**、わずか 1.2 KB 読戻しの GPU 輝度・バウンディングボックス・256 ビンヒストグラム計算、DXGI VRAM＆ホスト RAM 圧力ガバナンス、非同期プリウォーム、タイムライン性能ボトルネック一括監査。
 - **ドッキングパネル＆メニュー**：表示メニュー → **`PerfOpt Performance Monitor`**、設定メニュー → **`PerfOpt Audit Timeline`**。
 - **高速ゼロコピーフィルタ 6 種**：
   - `PerfOpt Fast Blur`（16×16 LDS 分離ガウシアン＋Dual-Kawase）
@@ -170,40 +183,40 @@ Aul2Box はサードパーティ製エンコード・デコード・フィルタ
   - `PerfOpt Fast Resize & Anime4K`（Lanczos-3 / Catmull-Rom / Anime4K-v4 / FidelityFX CAS）
   - `PerfOpt Fast Oklab Chroma Key`（Oklab 知覚均等クロマキー＋輝度保持デスピル）
   - `PerfOpt Fast Noise & Grain`（OpenSimplex2S fBm ＋ PCG/IGN HDR フィルムグレイン）
-- **バス中枢**：`PerfOpt_RegisterMemoryConsumer` / `PerfOpt_UnregisterMemoryConsumer` / `PerfOpt_ReportMetrics` を提供。
+- **バス中枢（v2.0）**：`Aul2Box_BusRegisterPluginV2`・`PerfOpt_ReportGpuMetrics`・`PerfOpt_RegisterMemoryConsumer`・`PerfOpt_UnregisterMemoryConsumer`・`PerfOpt_ReportMetrics` を提供。
 
 #### 3. `AudioKit.aux2`（ネイティブ音声 DSP・ビート自動化）
-- **コア機能**：AVX2 最適化 32-bit float ステレオ DSP、ITU-R BS.1770-4 ラウドネス計測・正規化、4× オーバーサンプリング True Peak 先読みリミッター、8ch 直交 Hadamard FDN リバーブ、WSOLA ピッチシフト、M/S ボーカル抽出/キャンセル、外部依存ゼロ WAV BPM・ビート MIR 解析と Undo 対応タイムライン自動化。
-- **音声フィルタ 4 種**：`AudioKit Parametric EQ & Tilt`（6 バンド）、`AudioKit Dynamics & LUFS`（Linkwitz-Riley 24 dB/oct LR4 3 バンド）、`AudioKit Hadamard FDN Reverb`、`AudioKit Pitch & Vocal Tools`。
+- **コア機能**：AVX2 最適化 32-bit float ステレオ DSP。**8 バンド Parametric EQ & Tilt**・**O(1) 4× オーバーサンプリング True Peak 先読みリミッター**＆ITU-R BS.1770-4 ラウドネス・**FFT 分割畳み込みリバーブ**＆8ch Hadamard FDN・**スペクトル降噪**・WSOLA ピッチ/ボーカル処理・**ライブ LUFS ドック＆リアルタイム MIR バス（`AudioKit_GetLiveBus` / `live_bus()`）**・外部依存ゼロ WAV BPM/ビート自動化。
+- **音声フィルタ＆ドック**：`AudioKit Parametric EQ & Tilt`（8 バンド）、`AudioKit Dynamics & LUFS`（LR4 3 バンド＋O(1) True Peak）、`AudioKit Hadamard FDN & Convolution Reverb`、`AudioKit Pitch, Vocal & Spectral De-Noise`、およびライブ LUFS/MIR ドック。
 - **編集／右クリックメニュー（Undo 対応）**：BPM 自動検出＆グリッド設定、ビートマーカー自動配置、キック／スネア鼓点トランジェント自動マーク、選択オブジェクトへのビート同期中間点・分割追加。
-- **Lua 連携**：`B.soundregister(path, layer, frame, length)` または `obj.module("AudioKit_Bridge")` でスクリプトから直接 WAV ビート解析・LUFS 測定・音声オブジェクト挿入を実行可能。
+- **Lua 連携**：`B.soundregister(...)`・`obj.module("AudioKit_Bridge")`（`live_bus()` 含む）。
 
 #### 4. `Mesh3D.aux2`（ハードウェア D3D11 4×MSAA PBR 3D エンジン）
-- **コア機能**：実機 D3D11 4×MSAA PBR ラスタライザ。外部 **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** 読込および 5 種内蔵プリミティブ、2048×2048 PCF ソフトシャドウ、異方性 GGX・クリアコート・Belcour-Barla 薄膜干渉虹彩・双四元数スキニング、AviUtl2 カメラ制御リアルタイム同期、対話 3D ギズモ操作。
+- **コア機能**：実機 D3D11 4×MSAA PBR ラスタライザ（**14** 本内蔵 DXBC）。外部 **`.glb` / `.gltf` / `.obj` / `.pmd` / `.pmx`** 読込および 5 種プリミティブ、**HDRI IBL**・**PCSS 可変半影ソフトシャドウ**・**Shadow Catcher**・**XeGTAO**・**512 ボーン / VMD モーション / モーフターゲット**、異方性 GGX・クリアコート・薄膜干渉、AviUtl2 カメラ同期＆3D ギズモ。
 - **メディアオブジェクト**：`Mesh3D PBR Model`。
-- **バス供給**：線形深度マップ `R32_FLOAT`（`Mesh3D_GetLastDepthSRV`）。
+- **バス供給**：線形深度 `R32_FLOAT`（`Mesh3D_GetLastDepthSRV`）・法線（`Mesh3D_GetLastNormalSRV`）・`Aul2AovMeta`。
 
 #### 5. `SmartFX.aux2`（ローカル GPU AI ビジュアルハブ）
-- **コア機能**：クラウド送信ゼロで即動作する 15 本の事前コンパイル GPU Compute シェーダーに加え、**ローカル `.onnx` モデルの DirectML GPU 推論**（Depth Anything V2 / BiRefNet / MODNet / Anime4K ONNX 等）を任意マウント可能。
-- **GPU AI フィルタ 4 種**：`SmartFX Anime4K-v4 SuperRes`、`SmartFX Depth & 3D Relight`、`SmartFX Smart Matting`（Trimap 不要・カラーガイドフィルタ・プレマルチプライド色かぶり除去）、`SmartFX Joint Denoise`（3×3 パッチ Joint NLM＋エッジ保持）。
-- **バス供給**：単眼深度（`SmartFX_GetLastDepthSRV`）・接線法線（`SmartFX_GetLastNormalSRV`）・前景ソフトマット（`SmartFX_GetLastMatteSRV`）。
+- **コア機能**：**21** 本の内蔵 DXBC シェーダー＋**ゼロコピー D3D11↔D3D12 DirectML GPU 相互運用**でローカル `.onnx` をクラウド送信ゼロ推論。**RVM** 動画マット・**RIFE** 補間・**SAM2** 分割・**LaMa** 消去修復・**4K タイル超解像**・Anime4K-v4・単眼深度 3D 再照明・`inspect_model()` モデル自動判定に対応。
+- **GPU AI フィルタ＆スクリプト機能**：`SmartFX Anime4K-v4 SuperRes`、`SmartFX Depth & 3D Relight`、`SmartFX Smart Matting`（ガイドフィルタ＋RVM/SAM2）、`SmartFX Joint Denoise`、`prepare_frame_interp`（RIFE）、`prepare_inpaint`（LaMa）。
+- **バス供給**：単眼深度・法線・前景ソフトマット・`Aul2AovMeta`。
 
 #### 6. `ParticleFX.aux2`（GPU 100 万粒子・GPU 2D MLS-MPM・3D 体積雲火エンジン）
-- **コア機能**：D3D11 Compute Shader 永続 100 万粒子（OpenSimplex2S 3D Curl 乱流＋Lorenz/Aizawa/Thomas/Halvorsen 4 吸引子＋Bitonic 深度ソート）、65K+ 粒子 GPU 2D MLS-MPM 4 材質連続体（液体・ゼリー・雪・砂）、Nubis Perlin-Worley 3D 体積雲海（双葉 Henyey-Greenstein 銀縁散乱）、黒体放射体積炎/爆発/上昇黒煙＆深度連動ゴッドレイ体積霧。
+- **コア機能**：D3D11 Compute Shader（**22** 本内蔵 DXBC）永続 **100 万基数ソート粒子＋深度バッファ衝突**、**256² RGB ピクセル融解 GPU 2D MLS-MPM** 4 材質連続体、Nubis 3D 体積雲海、黒体放射体積炎煙＆深度連動ゴッドレイ霧。
 - **入口**：メディアオブジェクト `ParticleFX GPU 1M Particles` / `ParticleFX 3D Volumetric Clouds`、フィルタ `ParticleFX 3D Volumetric Fire & Smoke`。
-- **バス消費**：`Mesh3D` / `SmartFX` 共有深度で立体遮蔽、`GfxCore` STBN でレイマーチング縞模様を除去。
+- **バス消費**：`Mesh3D` / `SmartFX` 共有深度で粒子衝突・立体遮蔽、`GfxCore` STBN でバンディング除去。
 
 #### 7. `CompKit.aux2`（GPU 光流・シネマコンポジットスイート）
-- **コア機能**：4 階層ピラミッド GPU 双方向オプティカルフロー（24 本の DXBC Compute Shader）を核に、RSMB リアルモーションブラー・光流フレーム補間＆Datamosh・SVGF 時間軸ノイズ除去/フリッカー低減・One-Euro 平面手ぶれ補正・IBK デュアルマットクロマキー（Oklab デスピル＋ライトラップ）・プレビュー対話 `ANCHOR_HANDLE` ベジェ Roto マスク・物理マルチレンズ HDR 光学フレア・共有深度多角形/猫目 Z-Defocus・SmartVector UV 追従・Burt-Adelson 5 階層ラプラシアン融合を提供。
-- **フィルタ 8 種**：`CompKit RSMB Motion Blur`、`CompKit Flow Retime & Datamosh`、`CompKit Temporal Denoise & Deflicker`、`CompKit Planar Stabilizer`、`CompKit IBK Pro Chroma Keyer`、`CompKit Bezier Roto Mask`、`CompKit Optical Flares`、`CompKit Z-Defocus`。
-- **バス入出力**：`CompKit_GetLastFlowSRV` を供給し、Z-Defocus で深度＆STBN、ラプラシアン融合で `SmartFX` Matte を消費。
+- **コア機能**：4 階層 GPU 双方向オプティカルフロー（**34** 本内蔵 DXBC）を核に、**McGuire タイル最大速度 RSMB**・**双方向遮蔽対応光流補間**＆Datamosh・**4 点平面ホモグラフィトラッカー**・**マルチスプライン対話ベジェ Roto**・**Depth-Peel Z-Defocus**・SVGF・One-Euro 手ぶれ補正・IBK キーヤー・HDR 光学フレア・SmartVector UV・Burt-Adelson 5 階層ラプラシアン融合を提供。
+- **フィルタ群**：`CompKit RSMB Motion Blur`、`CompKit Flow Retime & Datamosh`、`CompKit Temporal Denoise & Deflicker`、`CompKit Planar Stabilizer`（＋`prepare_planar_track`）、`CompKit IBK Pro Chroma Keyer`、`CompKit Bezier Roto Mask`、`CompKit Optical Flares`、`CompKit Z-Defocus`。
+- **バス入出力**：`CompKit_GetLastFlowSRV` ＆ `Aul2AovMeta` を供給し、Z-Defocus で深度＆STBN、ラプラシアン融合で `SmartFX` Matte を消費。
 
 #### 8. `ColorIO.aux2`（ACES 2.0 調色・GPU スコープ・ネイティブ HDR I/O）
-- **コア機能**：64-bit FP16 リニアカラーパイプライン。10 種シネマ Log/HDR IDT（Linear / sRGB / Sony S-Log3 / Canon C-Log3 / Panasonic V-Log / ARRI LogC4 / Apple Log / RED Log3G10 / Rec.2100 PQ / HLG）、Bradford 色順応ホワイトバランス、3-Way Lift/Gamma/Gain、6 扇区 Hue-vs-Hue / Hue-vs-Sat カーブ、Sat-vs-Lum ロールオフ、7 種 ODT（Linear / ACES 2.0 / AgX / AgX Punchy / Khronos PBR Neutral / Rec.2100 PQ / sRGB）、4 系統 LDS GPU リアルタイムスコープ、無劣化リニア HDR 読み書き。
-- **入口**：ドッキングパネル **`ColorIO Video Scopes`**（4 分割 / Luma 波形 / RGB パレード / Rec.709 & Oklab ベクトルスコープ / CIE 1931 xy 色度図）、フィルタ `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`、ネイティブ入出力 **`.exr`（OpenEXR Half/Float・RLE 対応）・`.hdr`/`.pic`（Radiance RGBE）・`.pfm`**（AviUtl2 原生 `HF64` 精度保持）。
+- **コア機能**：64-bit FP16 リニアカラーパイプライン。**ACES 2.0**・**`.cube` 3D LUT**（`ColorIO_GetLut3DSRV` 共有）・10 種シネマ Log/HDR IDT・Bradford WB・LGG・6 扇区カーブ・7 種 ODT・4 系統 LDS GPU スコープ、および **OpenEXR ZIP 圧縮＋多層 AOV**（`set_exr_aov_layer` / `list_exr_layers`）無劣化 HDR 入出力。
+- **入口**：ドッキングパネル **`ColorIO Video Scopes`**、フィルタ `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`、ネイティブ入出力 **`.exr`（Half/Float・ZIP/RLE・多層 AOV）・`.hdr`/`.pic`・`.pfm`**（`HF64` 精度保持）。
 
 #### 9. `TextVec.aux2`（ネイティブ SVG/Lottie・MTSDF 可変フォントエンジン）
-- **コア機能**：外部依存ゼロ SVG / Lottie `.json` ベクタアニメーター（4×MSAA・HDR 発光・Trim Paths・流動破線・Wiggle・パスオフセット）、DirectWrite 可変フォント（`wght`/`wdth`/`slnt`）＆COLR 絵文字、4 チャンネル解析 MTSDF 超鮮鋭文字（1000% 拡大でも角が潰れず、二重縁取り・ベベル・グロー・ドロップシャドウ内蔵）、MG シェイプレイヤー。
+- **コア機能**：外部依存ゼロ **SVG2 / Lottie v2 `.json`**（4×MSAA・HDR 発光・Trim Paths・流動破線・Wiggle・パスオフセット）、**縦書き CJK レイアウト**、**COLRv1** カラーベクタ絵文字、**LRU グリフアトラス**、DirectWrite 可変フォント、4ch 解析 MTSDF 文字、MG シェイプレイヤー。
 - **入口**：メディアオブジェクト `TextVec SVG & Lottie` / `TextVec Rich MTSDF Text` / `TextVec Shape Layer`、および `.svg`/Lottie `.json` のタイムライン直接ドラッグ＆ドロップ（AviUtl2 v2.1.10+）。
 
 ### 3.3 クロスプラグイン共有 VRAM バス（`aul2box_bus`）連携ワークフロー
@@ -255,7 +268,7 @@ flowchart LR
 
 ## 4. 全 48 ユーザー Script2（272 選択項目）完全カタログ
 
-`Script\` 配下には非表示の `@Aul2Box_Shader.anm2`（53 シェーダー）に加え、**全 48 ファイル・272 個の選択可能 Script2 項目**（全 49 Script2 合計 **268** HLSL 5.0 シェーダー）を収録しています。
+`Script/` 配下には非表示の `@Aul2Box_Shader.anm2`（58 シェーダー）に加え、**全 48 ファイル・272 個の選択可能 Script2 項目**（全 49 Script2 合計 **287** HLSL 5.0 シェーダー = **282** `ps_5_0` ＋ **5** `cs_5_0`）を収録しています。
 
 - **`[Aul2Box_Pack]`**：**26 ファイル・200 `@Section` サブスクリプト**（`.anm2` 16 本/**147** 節、`.obj2` 7 本/**39** 節、`.scn2` 1 本/**6** 節、`.cam2` 1 本/**4** 節、`.tra2` 1 本/**4** 節）
 - **`[Aul2Box_FX]`**：**10 ファイル**（`.anm2` 6 本、`.obj2` 4 本）
@@ -378,28 +391,31 @@ flowchart LR
 - **Top Hotspots**：重いフィルタ／スクリプト上位と **`RB`（GPU→CPU ピクセル読戻し回数）** を一覧表示。`RB > 0` で重い旧式スクリプトは `PerfOpt` 高速フィルタや HLSL スクリプトへ置換すると劇的に改善します。
 - **ワンクリック操作**：`Audit Timeline`（タイムライン全体の重いぼかし・縁取り・読戻し箇所をスキャン）、`Purge VRAM Pool`（一時 VRAM プール即時解放＆全登録プラグインへ協調回収通知）、`Reset Stats`（統計リセット）。
 
-### 5.2 `Tools\perfopt_cli.py` オフライン監査コマンド集
+### 5.2 自動検証・統合ビルド・`Tools/perfopt_cli.py` オフライン監査コマンド集
 
-完全パッケージ導入後は `Plugin\PerfOpt\Tools\perfopt_cli.py`（リポジトリ直下では `Tools\perfopt_cli.py`）を Python 3.9+ で実行できます。
+Python 3.9+ で実行できます（VS Code LuaLS 補完はルート `.luarc.json` + `Tools/LuaLS/` で自動有効化）：
 
 ```powershell
+# 0. リポジトリ統合検証 & 同期監査 & ワンコマンド CMake + Ninja ビルド
+python Tools/verify_all.py
+python Tools/au2_sync_check.py
+.\build_all.ps1 -RunTests
+
 # 1. Script2 全体の静的監査＋実機 fxc.exe (/WX /Ges /O3) シェーダー検証
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"
 
 # 2. fxc を省略して LuaJIT / NaN / BOM を高速チェック（HIGH 以上のみ表示）
-python Tools\perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
+python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script" --no-fxc --severity HIGH
 
 # 3. ネイティブ .aux2 / .mod2 バイナリの PE セキュリティ強化＆AVX2 隔離チェック
-python Tools\perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
+python Tools/perfopt_cli.py audit-binaries "C:\ProgramData\aviutl2\Plugin"
 
-# 4. 安全な自動修正のプレビュー（BOM 除去・LuaJIT 定型修正、既定は --dry-run）
-python Tools\perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+# 4. 安全な自動修正のプレビュー＆適用（厳格 UTF-8 BOM なしで書き戻し）
+python Tools/perfopt_cli.py fix --dry-run "C:\ProgramData\aviutl2\Script\MyPack"
+python Tools/perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
 
-# 5. 差分確認後にそのまま適用（厳格 UTF-8 BOM なしで書き戻し）
-python Tools\perfopt_cli.py fix --apply "C:\ProgramData\aviutl2\Script\MyPack"
-
-# 6. 健全性スコアとホットスポット一覧を含む Markdown レポート出力
-python Tools\perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
+# 5. 健全性スコアとホットスポット一覧を含む Markdown レポート出力
+python Tools/perfopt_cli.py report "C:\ProgramData\aviutl2" -o au2_health_report.md
 ```
 
 ### 5.3 ログ確認とトラブルシューティング
@@ -413,7 +429,7 @@ AviUtl2 の起動・実行ログは **`C:\ProgramData\aviutl2\Log\`**（ポー�
 | ログに `RequiredVersion` 不足と出る | AviUtl2 本体が v2.00 beta35 (`2003500`) 未満 | AviUtl2 を最新安定版（v2.1.23+ 推奨）へ更新する |
 | 内嵌 HLSL のコンパイルエラーが出る | 改変したシェーダーが AviUtl2 強制の `/WX`（警告をエラー扱い）に抵触 | `python Tools\perfopt_cli.py audit-scripts <対象>` で該当行と `X3556`/`X3577` を特定し修正する |
 | `@連続体MPM` や `@3Dモデル` でネイティブモジュール不足と表示される | `Script\aul2box_core.mod2` または `Script\aul2box.lua` が `Script\` ルートに配置されていない | `aul2box.lua`・`aul2box_core.mod2`・`@Aul2Box_Shader.anm2` の 3 点を必ず `Script\` 直下に置く |
-| `SmartFX` に指定した `.onnx` が読み込まれない | UNC ネットワークパス（NTLM 漏洩防止のためブロック）または DirectML 非対応環境 | `.onnx` ファイルをローカルディスクへ配置する。未指定でも内蔵 15 本の GPU シェーダーが既定で稼働する |
+| `SmartFX` に指定した `.onnx` が読み込まれない | UNC ネットワークパス（NTLM 漏洩防止のためブロック）または DirectML 非対応環境 | `.onnx` ファイルをローカルディスクへ配置する。未指定でも内蔵 21 本の DXBC シェーダーが既定で稼働する |
 | 4K 多層書き出し時に VRAM 使用量が高い | 複数プラグインの履歴フレームプールが同時に占有 | 「パフォーマンスモニター」で `Purge VRAM Pool` を押すか `編集 → キャッシュクリア` を実行。`ColorIO GPU Scopes` は `Sample Stride` を `2` または `4` に上げる |
 
 不具合報告や機能要望は [GitHub Issues (`https://github.com/nsYW/Aul2Box/issues`)](https://github.com/nsYW/Aul2Box/issues) までお寄せください。最新情報は [Aul2Box GitHub リポジトリ](https://github.com/nsYW/Aul2Box) を参照してください。

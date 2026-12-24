@@ -1,6 +1,7 @@
 #include "common_mesh3d.hpp"
 #include "scene_types.hpp"
 #include "gpu_renderer.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace mesh3d {
 
@@ -12,31 +13,43 @@ HMODULE            g_dll_module = nullptr;
 
 // Explicit heap singletons: deterministically constructed in InitializePlugin()
 // and torn down in UninitializePlugin() — NEVER inside DllMain or static destructors!
-RenderCommandQueue* g_cmd_queue    = nullptr;
-GpuRenderer*        g_gpu_renderer = nullptr;
+RenderCommandQueue*              g_cmd_queue    = nullptr;
+GpuRenderer*                     g_gpu_renderer = nullptr;
+aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 extern SCRIPT_MODULE_TABLE g_s3d_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_pbr_model;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
 
-static void on_clear_cache(EDIT_SECTION* ) {
+static uint64_t on_cooperative_evict(int pressure_level, void*) {
+    try {
+        if (!g_gpu_renderer) return 0;
+        const uint64_t freed = g_gpu_renderer->evict_memory(pressure_level);
+        if (freed > 0) {
+            log_info(L"Mesh3D: Cooperative PerfOpt VRAM eviction released cached resources");
+        }
+        return freed;
+    } catch (...) {
+        return 0;
+    }
+}
+
+static void on_clear_cache(EDIT_SECTION*) {
     try {
         if (g_cmd_queue)    g_cmd_queue->clear();
         if (g_gpu_renderer) g_gpu_renderer->clear_cache();
-        log_info(L"Mesh3D: GPU model, texture, and render target caches cleared");
+        log_info(L"Mesh3D: GPU model, IBL, VMD, texture, and render target caches cleared");
     } catch (...) {
     }
 }
 
-}
+} // namespace mesh3d
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID ) {
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         mesh3d::g_dll_module = hModule;
-        // Disable thread attach/detach notifications; NEVER self-pin via LoadLibrary!
         DisableThreadLibraryCalls(hModule);
     }
-    // CRITICAL: NEVER release D3D11 COM objects inside DLL_PROCESS_DETACH (OS loader lock!).
     return TRUE;
 }
 
@@ -65,7 +78,10 @@ extern "C" bool InitializePlugin(DWORD version) {
         if (!mesh3d::g_gpu_renderer) {
             mesh3d::g_gpu_renderer = new mesh3d::GpuRenderer();
         }
-        mesh3d::log_info(L"Mesh3D Hardware D3D11 4xMSAA PBR Engine v1.0.0 initialized");
+        if (!mesh3d::g_bus_consumer) {
+            mesh3d::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        }
+        mesh3d::log_info(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -74,6 +90,11 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (mesh3d::g_bus_consumer) {
+            mesh3d::g_bus_consumer->unregister();
+            delete mesh3d::g_bus_consumer;
+            mesh3d::g_bus_consumer = nullptr;
+        }
         if (mesh3d::g_cmd_queue) {
             mesh3d::g_cmd_queue->clear();
             delete mesh3d::g_cmd_queue;
@@ -94,11 +115,12 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (!mesh3d::g_cmd_queue)    mesh3d::g_cmd_queue    = new mesh3d::RenderCommandQueue();
         if (!mesh3d::g_gpu_renderer) mesh3d::g_gpu_renderer = new mesh3d::GpuRenderer();
+        if (!mesh3d::g_bus_consumer) mesh3d::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
 
         const DWORD ver = mesh3d::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"Mesh3D Hardware D3D11 4xMSAA PBR Engine v1.0.0");
+            host->set_plugin_information(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0");
         }
 
         if (ver >= mesh3d::kVerScriptModuleName && host->register_script_module_name) {
@@ -107,7 +129,6 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&mesh3d::g_s3d_mod_table);
         }
 
-        // Gate FLAG_USERDATA strictly on host >= 2005600 and FLAG_HIDEMENU on host >= 2011000
         mesh3d::g_filter_pbr_model.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT;
         if (ver >= mesh3d::kVerUserDataSafe) {
             mesh3d::g_filter_pbr_model.flag |= FILTER_PLUGIN_TABLE::FLAG_USERDATA;
@@ -126,7 +147,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_clear_cache_handler(&mesh3d::on_clear_cache);
         }
 
-        mesh3d::log_info(L"Mesh3D: Registered Mesh3D module, Mesh3D PBR Model object, and Mesh3D::Dispatch bridge");
+        // Register with PerfOpt v2 cooperative VRAM eviction bus (graceful no-op if absent)
+        mesh3d::g_bus_consumer->register_now("Mesh3D", &mesh3d::on_cooperative_evict, nullptr);
+
+        mesh3d::log_info(L"Mesh3D: Registered v2.0 module, Mesh3D PBR Model, Mesh3D::Dispatch, and PerfOpt v2 bus");
     } catch (...) {
         mesh3d::log_error(L"Mesh3D: RegisterPlugin threw an unexpected exception");
     }
@@ -137,5 +161,21 @@ extern "C" ID3D11ShaderResourceView* Mesh3D_GetLastDepthSRV() {
         return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_last_depth_srv() : nullptr;
     } catch (...) {
         return nullptr;
+    }
+}
+
+extern "C" ID3D11ShaderResourceView* Mesh3D_GetLastNormalSRV() {
+    try {
+        return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_last_normal_srv() : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
+    try {
+        return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
     }
 }

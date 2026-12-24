@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "runtime.fileEncoding": "utf8",
+  "runtime.path": [
+    "Script/?.lua",
+    "Script/?/init.lua",
+    "?.lua"
+  ],
+  "runtime.pathStrict": false,
+  "workspace.library": [
+    "Tools/LuaLS"
+  ],
+  "workspace.ignoreDir": [
+    ".git",
+    "NativeSrc",
+    "Plugin",
+    "ThirdParty",
+    "build_obj",
+    "Docs",
+    "Language",
+    "Examples"
+  ],
+  "workspace.checkThirdParty": false,
+  "diagnostics.globals": [
+    "obj",
+    "global",
+    "RGB",
+    "HSV",
+    "OR",
+    "AND",
+    "XOR",
+    "SHIFT",
+    "rotation",
+    "mes",
+    "rand",
+    "rand1",
+    "debug_print"
+  ],
+  "diagnostics.disable": [
+    "lowercase-global"
+  ],
+  "completion.callSnippet": "Replace",
+  "hint.enable": true,
+  "hint.paramName": "Literal",
+  "hint.setType": true
+}

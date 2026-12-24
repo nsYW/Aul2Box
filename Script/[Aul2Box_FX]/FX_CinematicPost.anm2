@@ -1,5 +1,6 @@
 --label:Aul2Box_FX\PostFX
 --require:2003500
+--filter
 --information:GfxCore Cinematic HDR Post Stack: Dual-Kawase Bloom + 7-Band Cauchy Dispersion + Anisotropic Kuwahara + AgX/Oklab + 3D .cube LUT + Wasserstein Transfer
 --group:1. Anisotropic Kuwahara Painterly,false
 --check@en_kuwahara:Enable Aniso Kuwahara,false

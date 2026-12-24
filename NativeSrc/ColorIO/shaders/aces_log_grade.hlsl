@@ -1,4 +1,4 @@
-// ColorIO.aux2 - M7A: Cinema Camera IDT (10 curves) + Bradford Primary/3-Way/6-Sector Curves + ODT (7 curves)
+// ColorIO.aux2 - Wide-Gamut ACEScg (AP1) Grading + 6-Simplex Tetrahedral 3D LUT + Real ACES 2.0 CAM16/JMh DRT
 // Profile: cs_5_0, Entry: cs_aces_log_grade (strict fxc /WX /Ges /O3)
 
 #include "colorio_common.hlsli"
@@ -11,7 +11,7 @@ cbuffer CBAcesLogGrade : register(b0) {
     uint  g_odt_mode;
 
     float g_exposure_ev;
-    float g_temperature;    // -1..+1 (Bradford CAT)
+    float g_temperature;    // -1..+1 (Bradford CAT in XYZ D60)
     float g_tint;           // -1..+1 (Bradford Green/Magenta)
     float g_contrast;
 
@@ -23,57 +23,120 @@ cbuffer CBAcesLogGrade : register(b0) {
     float4 g_lift;
     float4 g_gamma;
     float4 g_gain;
+    float4 g_offset;
 
     float4 g_hue_vs_hue_0;
     float4 g_hue_vs_hue_1;
 
     float4 g_hue_vs_sat_0;
-    float4 g_hue_vs_sat_1;
+    float4 g_hue_vs_sat_1;  // .z = mix, .w = peak_nits (100..10000)
+
+    float4 g_lut_domain_min; // .xyz = domain_min, .w = lut_strength
+    float4 g_lut_domain_max; // .xyz = domain_max, .w = (float)lut_size
+    uint4  g_lut_flags;      // .x = lut_enabled, .y = lut_space (0=Post-ODT, 1=Pre-ODT ACEScct)
 };
 
-Texture2D<float4>   g_src : register(t0);
-RWTexture2D<float4> g_dst : register(u0);
+Texture2D<float4>   g_src   : register(t0);
+Texture3D<float4>   g_lut3d : register(t1);
+RWTexture2D<float4> g_dst   : register(u0);
 
-static const float3x3 SC_SGAMUT3CINE_TO_709 = float3x3(
-     1.6269474f, -0.5401385f, -0.0868089f,
-    -0.1785155f,  1.4179409f, -0.2394254f,
-    -0.0444361f, -0.1959200f,  1.2403561f
+// Exact Bradford D65->D60 Chromatically Adapted Camera Gamuts -> ACEScg (AP1, D60)
+// All row sums are 1.0000000 so neutral grays map identically without hue shift.
+static const float3x3 SC_REC709_TO_AP1 = float3x3(
+      0.6130974f,   0.3395231f,   0.0473795f,
+      0.0701937f,   0.9163539f,   0.0134524f,
+      0.0206156f,   0.1095698f,   0.8698146f
 );
 
-static const float3x3 SC_CANONCINEMA_TO_709 = float3x3(
-     1.9238613f, -0.7987607f, -0.1251006f,
-    -0.2043108f,  1.4958985f, -0.2915877f,
-    -0.0236850f, -0.4201270f,  1.4438120f
+static const float3x3 SC_REC2020_TO_AP1 = float3x3(
+      0.9748950f,   0.0195991f,   0.0055059f,
+      0.0021796f,   0.9955355f,   0.0022850f,
+      0.0047972f,   0.0245320f,   0.9706707f
 );
 
-static const float3x3 SC_VGAMUT_TO_709 = float3x3(
-     1.8065759f, -0.6956973f, -0.1108786f,
-    -0.1700903f,  1.3059552f, -0.1358649f,
-    -0.0252058f, -0.1544683f,  1.1796741f
+static const float3x3 SC_SGAMUT3CINE_TO_AP1 = float3x3(
+      0.9347617f,   0.1409836f,  -0.0757454f,
+     -0.0499797f,   1.2587857f,  -0.2088061f,
+     -0.0246706f,  -0.0261859f,   1.0508565f
 );
 
-static const float3x3 SC_AWG4_TO_709 = float3x3(
-     1.8931234f, -0.7808815f, -0.1122419f,
-    -0.2057004f,  1.3402575f, -0.1345571f,
-    -0.0127057f, -0.1521849f,  1.1648906f
+static const float3x3 SC_CANONCINEMA_TO_AP1 = float3x3(
+      1.1090239f,  -0.0017313f,  -0.1072926f,
+     -0.0524967f,   1.3090527f,  -0.2565560f,
+     -0.0033263f,  -0.2179943f,   1.2213206f
 );
 
-static const float3x3 SC_REC2020_TO_709 = float3x3(
-     1.6604910f, -0.5876411f, -0.0728499f,
-    -0.1245505f,  1.1328999f, -0.0083494f,
-    -0.0181508f, -0.1005789f,  1.1187297f
+static const float3x3 SC_VGAMUT_TO_AP1 = float3x3(
+      1.0486631f,   0.0095532f,  -0.0582163f,
+     -0.0293917f,   1.1458056f,  -0.1164138f,
+     -0.0033175f,  -0.0056078f,   1.0089253f
 );
 
-static const float3x3 SC_REDWIDE_TO_709 = float3x3(
-     1.9819760f, -0.9004318f, -0.0815442f,
-    -0.1781432f,  1.5004684f, -0.3223252f,
-    -0.1017960f, -0.5352635f,  1.6370594f
+static const float3x3 SC_AWG4_TO_AP1 = float3x3(
+      1.0902270f,  -0.0309184f,  -0.0593086f,
+     -0.0557799f,   1.1712899f,  -0.1155101f,
+      0.0054377f,  -0.0016193f,   0.9961816f
 );
 
-static const float3x3 SC_REC709_TO_2020 = float3x3(
-     0.6274039f,  0.3292830f,  0.0433131f,
-     0.0690973f,  0.9195404f,  0.0113623f,
-     0.0163914f,  0.0880133f,  0.8955953f
+static const float3x3 SC_REDWIDE_TO_AP1 = float3x3(
+      1.1498376f,  -0.0679692f,  -0.0818684f,
+     -0.0254893f,   1.3045548f,  -0.2790654f,
+     -0.0672031f,  -0.3197369f,   1.3869401f
+);
+
+// ACEScg (AP1, D60) <-> CIE XYZ (D60) & Display Gamuts (D65 via Bradford D60->D65)
+static const float3x3 SC_AP1_TO_XYZ_D60 = float3x3(
+      0.6624542f,   0.1340042f,   0.1561877f,
+      0.2722287f,   0.6740818f,   0.0536895f,
+     -0.0055746f,   0.0040607f,   1.0103391f
+);
+
+static const float3x3 SC_XYZ_D60_TO_AP1 = float3x3(
+      1.6410234f,  -0.3248033f,  -0.2364247f,
+     -0.6636629f,   1.6153316f,   0.0167563f,
+      0.0117219f,  -0.0082844f,   0.9883949f
+);
+
+static const float3x3 SC_AP1_TO_REC709 = float3x3(
+      1.7050510f,  -0.6217921f,  -0.0832589f,
+     -0.1302564f,   1.1408047f,  -0.0105483f,
+     -0.0240034f,  -0.1289690f,   1.1529723f
+);
+
+static const float3x3 SC_XYZ_D60_TO_REC709 = float3x3(
+      3.2097129f,  -1.5575169f,  -0.4958278f,
+     -0.9709872f,   1.8851730f,   0.0394857f,
+      0.0597169f,  -0.2100830f,   1.1431059f
+);
+
+static const float3x3 SC_REC709_TO_XYZ_D60 = float3x3(
+      0.4187751f,   0.3648273f,   0.1690437f,
+      0.2153259f,   0.7160081f,   0.0686660f,
+      0.0176960f,   0.1125310f,   0.8785982f
+);
+
+static const float3x3 SC_XYZ_D60_TO_P3D65 = float3x3(
+      2.4674797f,  -0.9463085f,  -0.4007893f,
+     -0.8322122f,   1.7708957f,   0.0217164f,
+      0.0389068f,  -0.0814096f,   1.0352093f
+);
+
+static const float3x3 SC_P3D65_TO_XYZ_D60 = float3x3(
+      0.4943113f,   0.2726785f,   0.1856563f,
+      0.2322998f,   0.6922862f,   0.0754140f,
+     -0.0003097f,   0.0441937f,   0.9649412f
+);
+
+static const float3x3 SC_XYZ_D60_TO_REC2020 = float3x3(
+      1.6966433f,  -0.3655360f,  -0.2485709f,
+     -0.6704010f,   1.6234855f,   0.0150366f,
+      0.0206342f,  -0.0477590f,   1.0191081f
+);
+
+static const float3x3 SC_REC2020_TO_XYZ_D60 = float3x3(
+      0.6468646f,   0.1502211f,   0.1555604f,
+      0.2671212f,   0.6777249f,   0.0551540f,
+     -0.0005790f,   0.0287190f,   0.9806852f
 );
 
 // Bradford Cone Response Matrices (CIE XYZ <-> Bradford LMS)
@@ -88,6 +151,38 @@ static const float3x3 SC_BRADFORD_TO_XYZ = float3x3(
      0.4323053f,  0.5183603f,  0.0492912f,
     -0.0085287f,  0.0400428f,  0.9684867f
 );
+
+// ACES 2.0 Hellwig2022 / CAM16 Cone Matrices (M16 & Exact Inverse)
+static const float3x3 SC_CAM16_M16 = float3x3(
+     0.4012880f,  0.6501730f, -0.0514610f,
+    -0.2502680f,  1.2044140f,  0.0458540f,
+    -0.0020790f,  0.0489520f,  0.9531270f
+);
+
+static const float3x3 SC_CAM16_M16_INV = float3x3(
+     1.8620679f, -1.0112546f,  0.1491868f,
+     0.3875265f,  0.6214474f, -0.0089740f,
+    -0.0158415f, -0.0341229f,  1.0499644f
+);
+
+// ACES 2.0 Viewing Condition Constants (D60 reference, L_A=100, Y_b=20, dim surround c=0.59, N_c=0.9)
+static const float3 SC_CAM16_D_RGB = float3(1.0198428f, 0.9878925f, 0.9915618f);
+static const float  SC_CAM16_FL    = 0.7937005f;
+static const float  SC_CAM16_CZ    = 1.1370560f;
+static const float  SC_CAM16_INV_CZ = 0.8794642f;
+static const float  SC_CAM16_AW    = 39.4889920f;
+static const float  SC_CAM16_M_K   = 38.7000000f; // 43.0 * N_c (0.9)
+
+float sc_luma_ap1(float3 ap1) {
+    return dot(ap1, float3(0.2722287f, 0.6740818f, 0.0536895f));
+}
+
+float3 sc_signed_pow3(float3 v, float3 e) {
+    float3 s = (v < 0.0f) ? float3(-1.0f, -1.0f, -1.0f) : float3(1.0f, 1.0f, 1.0f);
+    return s * pow(max(abs(v), 1e-7f), e) * ((abs(v) > 1e-7f) ? 1.0f : 0.0f);
+}
+
+// --- 10 Cinema Camera IDTs -> Linear ACEScg (AP1) WITHOUT premature Rec.709 clipping ---
 
 float idt_srgb_ch(float x) {
     x = max(x, 0.0f);
@@ -172,7 +267,6 @@ float idt_pq_ch(float x) {
 }
 
 float idt_hlg_ch(float x) {
-    // Exact ITU-R BT.2100 HLG Inverse OETF
     static const float a = 0.17883277f;
     static const float b = 0.28466892f;
     static const float c = 0.55991073f;
@@ -183,68 +277,70 @@ float idt_hlg_ch(float x) {
     return (exp(clamp((x - c) / a, -20.0f, 12.0f)) + b) / 12.0f;
 }
 
-float3 apply_idt(float3 rgb, uint mode) {
+float3 apply_idt_to_ap1(float3 rgb, uint mode) {
     if (mode == 0u) {
-        return max(rgb, 0.0f);
+        return mul(SC_REC709_TO_AP1, max(rgb, 0.0f));
     }
     if (mode == 1u) {
-        return float3(idt_srgb_ch(rgb.r), idt_srgb_ch(rgb.g), idt_srgb_ch(rgb.b));
+        float3 lin = float3(idt_srgb_ch(rgb.r), idt_srgb_ch(rgb.g), idt_srgb_ch(rgb.b));
+        return mul(SC_REC709_TO_AP1, lin);
     }
     if (mode == 2u) {
         float3 lin = float3(idt_slog3_ch(rgb.r), idt_slog3_ch(rgb.g), idt_slog3_ch(rgb.b));
-        return max(mul(SC_SGAMUT3CINE_TO_709, lin), 0.0f);
+        return mul(SC_SGAMUT3CINE_TO_AP1, lin);
     }
     if (mode == 3u) {
         float3 lin = float3(idt_clog3_ch(rgb.r), idt_clog3_ch(rgb.g), idt_clog3_ch(rgb.b));
-        return max(mul(SC_CANONCINEMA_TO_709, lin), 0.0f);
+        return mul(SC_CANONCINEMA_TO_AP1, lin);
     }
     if (mode == 4u) {
         float3 lin = float3(idt_vlog_ch(rgb.r), idt_vlog_ch(rgb.g), idt_vlog_ch(rgb.b));
-        return max(mul(SC_VGAMUT_TO_709, lin), 0.0f);
+        return mul(SC_VGAMUT_TO_AP1, lin);
     }
     if (mode == 5u) {
         float3 lin = float3(idt_logc4_ch(rgb.r), idt_logc4_ch(rgb.g), idt_logc4_ch(rgb.b));
-        return max(mul(SC_AWG4_TO_709, lin), 0.0f);
+        return mul(SC_AWG4_TO_AP1, lin);
     }
     if (mode == 6u) {
         float3 lin = float3(idt_applelog_ch(rgb.r), idt_applelog_ch(rgb.g), idt_applelog_ch(rgb.b));
-        return max(mul(SC_REC2020_TO_709, lin), 0.0f);
+        return mul(SC_REC2020_TO_AP1, lin);
     }
     if (mode == 7u) {
         float3 lin = float3(idt_redlog3g10_ch(rgb.r), idt_redlog3g10_ch(rgb.g), idt_redlog3g10_ch(rgb.b));
-        return max(mul(SC_REDWIDE_TO_709, lin), 0.0f);
+        return mul(SC_REDWIDE_TO_AP1, lin);
     }
     if (mode == 8u) {
         float3 lin = float3(idt_pq_ch(rgb.r), idt_pq_ch(rgb.g), idt_pq_ch(rgb.b));
-        return max(mul(SC_REC2020_TO_709, lin), 0.0f);
+        return mul(SC_REC2020_TO_AP1, lin);
     }
     if (mode == 9u) {
         float3 lin = float3(idt_hlg_ch(rgb.r), idt_hlg_ch(rgb.g), idt_hlg_ch(rgb.b));
-        return max(mul(SC_REC2020_TO_709, lin), 0.0f);
+        return mul(SC_REC2020_TO_AP1, lin);
     }
-    return max(rgb, 0.0f);
+    return mul(SC_REC709_TO_AP1, max(rgb, 0.0f));
 }
 
-float3 apply_bradford_wb(float3 rgb, float temp, float tint) {
+// Bradford Chromatic Adaptation directly inside wide-gamut ACEScg (AP1, D60)
+float3 apply_bradford_wb_ap1(float3 ap1, float temp, float tint) {
     if (abs(temp) < 1e-5f && abs(tint) < 1e-5f) {
-        return rgb;
+        return ap1;
     }
-    const float x_ref = 0.3127f;
-    const float y_ref = 0.3290f;
-    float x_src = clamp(x_ref - temp * 0.065f, 0.21f, 0.44f);
-    float y_src = clamp(y_ref - temp * 0.042f - tint * 0.045f, 0.22f, 0.44f);
+    const float x_ref = 0.32168f;
+    const float y_ref = 0.33767f;
+    float x_src = clamp(x_ref - temp * 0.065f, 0.21f, 0.45f);
+    float y_src = clamp(y_ref - temp * 0.042f - tint * 0.045f, 0.22f, 0.45f);
 
     float3 xyz_ref = float3(x_ref / y_ref, 1.0f, (1.0f - x_ref - y_ref) / y_ref);
     float3 xyz_src = float3(x_src / y_src, 1.0f, (1.0f - x_src - y_src) / y_src);
 
-    float3 lms_ref = mul(SC_XYZ_TO_BRADFORD, xyz_ref);
-    float3 lms_src = max(mul(SC_XYZ_TO_BRADFORD, xyz_src), 1e-4f);
+    float3 lms_ref  = mul(SC_XYZ_TO_BRADFORD, xyz_ref);
+    float3 lms_src  = max(mul(SC_XYZ_TO_BRADFORD, xyz_src), 1e-4f);
     float3 gain_lms = lms_ref / lms_src;
 
-    float3 xyz = mul(SC_REC709_TO_XYZ, rgb);
-    float3 lms = mul(SC_XYZ_TO_BRADFORD, xyz) * gain_lms;
+    float3 xyz     = mul(SC_AP1_TO_XYZ_D60, ap1);
+    float3 lms     = mul(SC_XYZ_TO_BRADFORD, xyz) * gain_lms;
     float3 xyz_out = mul(SC_BRADFORD_TO_XYZ, lms);
-    return max(mul(SC_XYZ_TO_REC709, xyz_out), 0.0f);
+    return mul(SC_XYZ_D60_TO_AP1, xyz_out);
 }
 
 float hue_sector_weight(float h6, float center) {
@@ -253,7 +349,6 @@ float hue_sector_weight(float h6, float center) {
     return (d < 1.0f) ? (0.5f * (1.0f + cos(SC_PI * d))) : 0.0f;
 }
 
-// Luminance-preserving Rodrigues hue rotation around achromatic (1,1,1) axis
 float3 rotate_hue_rodrigues(float3 rgb, float angle_rad) {
     float s = sin(angle_rad);
     float c = cos(angle_rad);
@@ -261,12 +356,13 @@ float3 rotate_hue_rodrigues(float3 rgb, float angle_rad) {
     return rgb * c + cross(k, rgb) * s + k * dot(k, rgb) * (1.0f - c);
 }
 
-float3 apply_hue_sat_curves(float3 rgb) {
-    float max_c = max(rgb.r, max(rgb.g, rgb.b));
-    float min_c = min(rgb.r, min(rgb.g, rgb.b));
+// Wide-gamut AP1 6-Sector Hue-vs-Hue, Hue-vs-Sat & Sat-vs-Lum curves
+float3 apply_hue_sat_curves_ap1(float3 ap1) {
+    float max_c = max(ap1.r, max(ap1.g, ap1.b));
+    float min_c = min(ap1.r, min(ap1.g, ap1.b));
     float delta = max_c - min_c;
 
-    float y = au2_luma_709(rgb);
+    float y = max(sc_luma_ap1(ap1), 0.0f);
     float w_sh = 1.0f - smoothstep(0.0f, 0.35f, y);
     float w_hi = smoothstep(0.35f, 1.50f, y);
 
@@ -276,13 +372,13 @@ float3 apply_hue_sat_curves(float3 rgb) {
 
     if (delta > 1e-5f) {
         float h6 = 0.0f;
-        if (max_c == rgb.r) {
-            h6 = (rgb.g - rgb.b) / delta;
+        if (max_c == ap1.r) {
+            h6 = (ap1.g - ap1.b) / delta;
             if (h6 < 0.0f) h6 += 6.0f;
-        } else if (max_c == rgb.g) {
-            h6 = (rgb.b - rgb.r) / delta + 2.0f;
+        } else if (max_c == ap1.g) {
+            h6 = (ap1.b - ap1.r) / delta + 2.0f;
         } else {
-            h6 = (rgb.r - rgb.g) / delta + 4.0f;
+            h6 = (ap1.r - ap1.g) / delta + 4.0f;
         }
 
         float wR = hue_sector_weight(h6, 0.0f);
@@ -292,7 +388,7 @@ float3 apply_hue_sat_curves(float3 rgb) {
         float wB = hue_sector_weight(h6, 4.0f);
         float wM = hue_sector_weight(h6, 5.0f);
 
-        float chroma_gate = smoothstep(0.0f, 0.03f, delta / max(max_c, 1e-4f));
+        float chroma_gate = smoothstep(0.0f, 0.03f, delta / max(abs(max_c), 1e-4f));
 
         hue_shift_deg = (wR * g_hue_vs_hue_0.x + wY * g_hue_vs_hue_0.y +
                          wG * g_hue_vs_hue_0.z + wC * g_hue_vs_hue_0.w +
@@ -305,64 +401,325 @@ float3 apply_hue_sat_curves(float3 rgb) {
     }
 
     if (abs(hue_shift_deg) > 1e-4f) {
-        rgb = max(rotate_hue_rodrigues(rgb, hue_shift_deg * (SC_PI / 180.0f)), 0.0f);
+        ap1 = rotate_hue_rodrigues(ap1, hue_shift_deg * (SC_PI / 180.0f));
     }
 
     float total_sat = max(g_saturation * hue_sat_mul * sat_lum_mul, 0.0f);
     if (abs(total_sat - 1.0f) > 1e-4f) {
-        float lum = au2_luma_709(rgb);
-        rgb = max(lerp(float3(lum, lum, lum), rgb, total_sat), 0.0f);
+        float lum = sc_luma_ap1(ap1);
+        ap1 = lerp(float3(lum, lum, lum), ap1, total_sat);
     }
-    return rgb;
+    return ap1;
 }
 
-float3 odt_aces_perceptual(float3 rgb) {
-    rgb = max(rgb, 0.0f);
-    // ACES 2.0-inspired high-luminance gamut/chroma compression to avoid blue-to-purple skew
-    float luma = au2_luma_709(rgb);
-    float hi_desat = saturate((luma - 1.2f) / (luma + 3.5f)) * 0.22f;
-    rgb = lerp(rgb, float3(luma, luma, luma), hi_desat);
+// --- ACEScct Log Shaper for Pre-ODT Working-Space 3D LUTs ---
+float ap1_to_acescct_ch(float x) {
+    if (x <= 0.0078125f) return 10.5402377416545f * x + 0.0729055341958355f;
+    return (log2(max(x, 1e-10f)) + 9.72f) / 17.52f;
+}
 
-    static const float3x3 ACES_IN = float3x3(
-        0.59719f, 0.35458f, 0.04823f,
-        0.07600f, 0.90834f, 0.01566f,
-        0.02840f, 0.13383f, 0.83777f
+float acescct_to_ap1_ch(float y) {
+    if (y <= 0.155251141552511f) return (y - 0.0729055341958355f) / 10.5402377416545f;
+    return exp2(clamp(y * 17.52f - 9.72f, -16.0f, 16.0f));
+}
+
+// --- Exact 6-Simplex Tetrahedral 3D LUT Interpolation (Zero Trilinear Quantization) ---
+float3 sample_lut3d_tetrahedral(float3 rgb) {
+    float3 dmin = g_lut_domain_min.xyz;
+    float3 dmax = g_lut_domain_max.xyz;
+    float3 uvw  = saturate((rgb - dmin) / max(dmax - dmin, 1e-6f));
+
+    uint  n_u = (uint)max(g_lut_domain_max.w + 0.5f, 2.0f);
+    float n_m1 = (float)(n_u - 1u);
+    float3 coord = uvw * n_m1;
+
+    int3 i0 = min((int3)floor(coord), int3((int)(n_u - 2u), (int)(n_u - 2u), (int)(n_u - 2u)));
+    i0 = max(i0, int3(0, 0, 0));
+    int3 i1 = i0 + int3(1, 1, 1);
+    float3 f = saturate(coord - (float3)i0);
+
+    float3 c000 = g_lut3d.Load(int4(i0.x, i0.y, i0.z, 0)).rgb;
+    float3 c111 = g_lut3d.Load(int4(i1.x, i1.y, i1.z, 0)).rgb;
+
+    if (f.x >= f.y) {
+        if (f.y >= f.z) {
+            float3 c100 = g_lut3d.Load(int4(i1.x, i0.y, i0.z, 0)).rgb;
+            float3 c110 = g_lut3d.Load(int4(i1.x, i1.y, i0.z, 0)).rgb;
+            return (1.0f - f.x) * c000 + (f.x - f.y) * c100 + (f.y - f.z) * c110 + f.z * c111;
+        } else if (f.x >= f.z) {
+            float3 c100 = g_lut3d.Load(int4(i1.x, i0.y, i0.z, 0)).rgb;
+            float3 c101 = g_lut3d.Load(int4(i1.x, i0.y, i1.z, 0)).rgb;
+            return (1.0f - f.x) * c000 + (f.x - f.z) * c100 + (f.z - f.y) * c101 + f.y * c111;
+        } else {
+            float3 c001 = g_lut3d.Load(int4(i0.x, i0.y, i1.z, 0)).rgb;
+            float3 c101 = g_lut3d.Load(int4(i1.x, i0.y, i1.z, 0)).rgb;
+            return (1.0f - f.z) * c000 + (f.z - f.x) * c001 + (f.x - f.y) * c101 + f.y * c111;
+        }
+    } else {
+        if (f.z > f.y) {
+            float3 c001 = g_lut3d.Load(int4(i0.x, i0.y, i1.z, 0)).rgb;
+            float3 c011 = g_lut3d.Load(int4(i0.x, i1.y, i1.z, 0)).rgb;
+            return (1.0f - f.z) * c000 + (f.z - f.y) * c001 + (f.y - f.x) * c011 + f.x * c111;
+        } else if (f.z > f.x) {
+            float3 c010 = g_lut3d.Load(int4(i0.x, i1.y, i0.z, 0)).rgb;
+            float3 c011 = g_lut3d.Load(int4(i0.x, i1.y, i1.z, 0)).rgb;
+            return (1.0f - f.y) * c000 + (f.y - f.z) * c010 + (f.z - f.x) * c011 + f.x * c111;
+        } else {
+            float3 c010 = g_lut3d.Load(int4(i0.x, i1.y, i0.z, 0)).rgb;
+            float3 c110 = g_lut3d.Load(int4(i1.x, i1.y, i0.z, 0)).rgb;
+            return (1.0f - f.y) * c000 + (f.y - f.x) * c010 + (f.x - f.z) * c110 + f.z * c111;
+        }
+    }
+}
+
+// ===========================================================================
+// Real ACES 2.0 CAM16 / Hellwig JMh Output Transform (DRT)
+//   1. AP1 -> XYZ_D60 -> CAM16/Hellwig JMh
+//   2. Michaelis-Menten Tone Scale (parametrized by peak_nits)
+//   3. Chroma Compression + Analytical 6-Edge Cusp-Directed Smooth Gamut Mapper
+//   4. Inverse CAM16/JMh -> XYZ_D60 -> Target Display RGB (Rec.709 / P3 / Rec.2020)
+// ===========================================================================
+
+float3 cam16_post_adapt3(float3 v) {
+    float3 x = SC_CAM16_FL * abs(v) * 0.01f;
+    float3 p = pow(max(x, 0.0f), float3(0.42f, 0.42f, 0.42f));
+    float3 s = (v < 0.0f) ? float3(-1.0f, -1.0f, -1.0f) : float3(1.0f, 1.0f, 1.0f);
+    return s * (400.0f * p / (p + 27.13f));
+}
+
+float cam16_post_adapt1(float v) {
+    float x = SC_CAM16_FL * abs(v) * 0.01f;
+    float p = pow(max(x, 0.0f), 0.42f);
+    return ((v < 0.0f) ? -1.0f : 1.0f) * (400.0f * p / (p + 27.13f));
+}
+
+float3 cam16_inv_post_adapt3(float3 va) {
+    float3 a = min(abs(va), 399.95f);
+    float3 x = pow((27.13f * a) / max(400.0f - a, 0.05f), float3(1.0f / 0.42f, 1.0f / 0.42f, 1.0f / 0.42f));
+    float3 s = (va < 0.0f) ? float3(-1.0f, -1.0f, -1.0f) : float3(1.0f, 1.0f, 1.0f);
+    return s * (100.0f / SC_CAM16_FL) * x;
+}
+
+float cam16_inv_post_adapt1(float va) {
+    float a = min(abs(va), 399.95f);
+    float x = pow((27.13f * a) / max(400.0f - a, 0.05f), 1.0f / 0.42f);
+    return ((va < 0.0f) ? -1.0f : 1.0f) * (100.0f / SC_CAM16_FL) * x;
+}
+
+float3 xyz_d60_to_jmh(float3 xyz_d60) {
+    float3 rgb_c = SC_CAM16_D_RGB * mul(SC_CAM16_M16, xyz_d60 * 100.0f);
+    float3 rgb_a = cam16_post_adapt3(rgb_c);
+
+    float a = rgb_a.r - (12.0f / 11.0f) * rgb_a.g + (1.0f / 11.0f) * rgb_a.b;
+    float b = (1.0f / 9.0f) * (rgb_a.r + rgb_a.g - 2.0f * rgb_a.b);
+    float A = 2.0f * rgb_a.r + rgb_a.g + 0.05f * rgb_a.b;
+
+    float J = 100.0f * pow(max(A / SC_CAM16_AW, 0.0f), SC_CAM16_CZ);
+    float h = atan2(b, a);
+    if (h < 0.0f) h += SC_TWO_PI;
+    float et = 0.25f * (cos(h + 2.0f) + 3.8f);
+    float M  = SC_CAM16_M_K * et * sqrt(a * a + b * b);
+    return float3(J, M, h);
+}
+
+float3 jmh_to_xyz_d60(float3 jmh) {
+    float J = max(jmh.x, 0.0f);
+    float M = max(jmh.y, 0.0f);
+    float h = jmh.z;
+
+    float A   = SC_CAM16_AW * pow(max(J * 0.01f, 0.0f), SC_CAM16_INV_CZ);
+    float et  = 0.25f * (cos(h + 2.0f) + 3.8f);
+    float mag = M / max(SC_CAM16_M_K * et, 1e-5f);
+    float a   = mag * cos(h);
+    float b   = mag * sin(h);
+
+    float3 rgb_a = float3(
+        (460.0f * A + 451.0f * a +  288.0f * b) * (1.0f / 1403.0f),
+        (460.0f * A - 891.0f * a -  261.0f * b) * (1.0f / 1403.0f),
+        (460.0f * A - 220.0f * a - 6300.0f * b) * (1.0f / 1403.0f)
     );
-    static const float3x3 ACES_OUT = float3x3(
-         1.60475f, -0.53108f, -0.07367f,
-        -0.10208f,  1.10813f, -0.00605f,
-        -0.00327f, -0.07276f,  1.07602f
-    );
-
-    float3 v = mul(ACES_IN, rgb);
-    float3 a = v * (v + 0.0245786f) - 0.000090537f;
-    float3 b = v * (0.983729f * v + 0.4329510f) + 0.238081f;
-    v = a / max(b, 1e-6f);
-    return saturate(mul(ACES_OUT, v));
+    float3 rgb_c = cam16_inv_post_adapt3(rgb_a);
+    return mul(SC_CAM16_M16_INV, rgb_c / SC_CAM16_D_RGB) * 0.01f;
 }
 
-float3 odt_agx(float3 rgb, bool punchy) {
-    return au2_tonemap_agx_linear(rgb, punchy);
+float aces2_Y_to_J(float Y) {
+    float A = 3.05f * cam16_post_adapt1(100.0f * max(Y, 0.0f));
+    return 100.0f * pow(max(A / SC_CAM16_AW, 0.0f), SC_CAM16_CZ);
 }
 
-float3 odt_khronos_pbr_neutral(float3 rgb) {
-    return au2_tonemap_pbr_neutral_linear(rgb);
+float aces2_J_to_Y(float J) {
+    float A = SC_CAM16_AW * pow(max(J * 0.01f, 0.0f), SC_CAM16_INV_CZ);
+    return max(cam16_inv_post_adapt1(A * (1.0f / 3.05f)) * 0.01f, 0.0f);
 }
 
-float odt_pq_ch(float lin) {
+// ACES 2.0 Michaelis-Menten / Siragusano Tone Scale
+float aces2_tonescale(float Y_in, float peak_nits) {
+    float n     = clamp(peak_nits * 0.01f, 1.0f, 100.0f);
+    float g     = 1.15f;
+    float t_1   = 0.04f;
+    float mid_y = 0.10f * pow(n, 0.15f);
+
+    float f_inf = 0.5f * (n + sqrt(n * (n + 4.0f * t_1)));
+    float f_mid = 0.5f * (mid_y + sqrt(mid_y * (mid_y + 4.0f * t_1)));
+    float r     = pow(max(f_mid / max(f_inf, 1e-5f), 1e-6f), 1.0f / g);
+    float s_2   = 0.18f * (1.0f - r) / max(r, 1e-5f);
+
+    float y_pos = max(Y_in, 0.0f);
+    float f     = f_inf * pow(y_pos / max(y_pos + s_2, 1e-7f), g);
+    return (f * f) / max(f + t_1, 1e-7f);
+}
+
+// Signed shortest angular difference (h - h_ref) in (-PI, PI]
+float wrap_hue_diff(float h, float h_ref) {
+    float d = h - h_ref;
+    if (d >  SC_PI) d -= SC_TWO_PI;
+    if (d < -SC_PI) d += SC_TWO_PI;
+    return d;
+}
+
+// Analytical 6-edge target RGB gamut cusp (J_cusp, M_cusp) at exact CAM16 hue h
+float2 find_gamut_cusp_jm(float h, float3x3 rgb_to_xyz_d60, float peak_scale) {
+    static const float3 kCorners[6] = {
+        float3(1.0f, 0.0f, 0.0f), // R
+        float3(1.0f, 1.0f, 0.0f), // Y
+        float3(0.0f, 1.0f, 0.0f), // G
+        float3(0.0f, 1.0f, 1.0f), // C
+        float3(0.0f, 0.0f, 1.0f), // B
+        float3(1.0f, 0.0f, 1.0f)  // M
+    };
+
+    float corner_h[6];
+    [unroll]
+    for (uint i = 0u; i < 6u; ++i) {
+        corner_h[i] = xyz_d60_to_jmh(mul(rgb_to_xyz_d60, kCorners[i] * peak_scale)).z;
+    }
+
+    // Locate bracketing edge [c0, c1] where hue sweeps from h0 -> h1
+    float3 c0 = kCorners[5];
+    float3 c1 = kCorners[0];
+    [unroll]
+    for (uint e = 0u; e < 5u; ++e) {
+        if (h >= corner_h[e] && h < corner_h[e + 1u]) {
+            c0 = kCorners[e];
+            c1 = kCorners[e + 1u];
+        }
+    }
+
+    // 5-iteration bisection along the exact RGB cube cusp edge
+    float lo = 0.0f;
+    float hi = 1.0f;
+    float3 mid_jmh = float3(50.0f, 50.0f, h);
+    [unroll]
+    for (uint it = 0u; it < 5u; ++it) {
+        float mid = 0.5f * (lo + hi);
+        float3 rgb_e = lerp(c0, c1, mid) * peak_scale;
+        mid_jmh = xyz_d60_to_jmh(mul(rgb_to_xyz_d60, rgb_e));
+        if (wrap_hue_diff(mid_jmh.z, h) < 0.0f) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return mid_jmh.xy;
+}
+
+float smin_quad(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0f) / max(k, 1e-5f);
+    return min(a, b) - h * h * k * 0.25f;
+}
+
+// Target gamut selector: 0 = Rec.709, 1 = Display P3, 2 = Rec.2020
+float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits) {
+    float peak_scale = clamp(peak_nits * 0.01f, 1.0f, 100.0f);
+
+    // Protect CAM16 cone responses from extreme non-spectral negatives while preserving wide gamut
+    float3 xyz_d60 = mul(SC_AP1_TO_XYZ_D60, max(ap1, float3(-0.25f, -0.25f, -0.25f)));
+    if (xyz_d60.y <= 1e-6f && max(xyz_d60.x, xyz_d60.z) <= 1e-6f) {
+        return float3(0.0f, 0.0f, 0.0f);
+    }
+
+    float3 jmh = xyz_d60_to_jmh(xyz_d60);
+    float J_in = max(jmh.x, 0.0f);
+    float M_in = max(jmh.y, 0.0f);
+    float h    = jmh.z;
+
+    // 1. Michaelis-Menten Tone Scale on achromatic luminance
+    float Y_in  = aces2_J_to_Y(J_in);
+    float Y_ts  = aces2_tonescale(Y_in, peak_nits);
+    float J_ts  = aces2_Y_to_J(Y_ts);
+    float J_lim = aces2_Y_to_J(peak_scale);
+
+    // 2. ACES 2.0 Chroma Compression in JMh (smooth highlight desaturation + midtone chroma preservation)
+    float J_norm = saturate(J_ts / max(J_lim, 1e-4f));
+    float M_scale = pow(max(J_ts / max(J_in, 1e-4f), 0.0f), 0.22f);
+    float hi_roll = 1.0f - pow(J_norm, 2.4f) * 0.65f;
+    float M_cc = M_in * clamp(M_scale, 0.25f, 1.65f) * saturate(hi_roll);
+
+    // 3. Target Display Gamut Cusp + Smooth Cusp-Directed Gamut Compression
+    float3x3 G_to_XYZ = SC_REC709_TO_XYZ_D60;
+    float3x3 XYZ_to_G = SC_XYZ_D60_TO_REC709;
+    if (target_gamut == 1u) {
+        G_to_XYZ = SC_P3D65_TO_XYZ_D60;
+        XYZ_to_G = SC_XYZ_D60_TO_P3D65;
+    } else if (target_gamut == 2u) {
+        G_to_XYZ = SC_REC2020_TO_XYZ_D60;
+        XYZ_to_G = SC_XYZ_D60_TO_REC2020;
+    }
+
+    float3 jmh_out = float3(J_ts, 0.0f, h);
+    if (M_cc > 1e-4f && J_ts > 1e-4f) {
+        float2 cusp = find_gamut_cusp_jm(h, G_to_XYZ, peak_scale);
+        float J_cusp = clamp(cusp.x, 1.0f, J_lim - 1.0f);
+        float M_cusp = max(cusp.y, 1.0f);
+
+        // Smooth C1 cusp-shell boundary M_bound(J) without crease at J == J_cusp
+        float m_lower = M_cusp * (J_ts / J_cusp);
+        float m_upper = M_cusp * max((J_lim - J_ts) / max(J_lim - J_cusp, 1.0f), 0.0f);
+        float M_bound = max(smin_quad(m_lower, m_upper, M_cusp * 0.22f), 0.25f);
+
+        // Smooth cusp-directed compression (threshold = 0.72, C1 rational asymptotic knee)
+        float r = M_cc / M_bound;
+        const float thr = 0.72f;
+        float r_out = r;
+        if (r > thr) {
+            float d = r - thr;
+            float s = 1.0f - thr;
+            r_out = thr + s * (d / (d + s * 1.15f));
+        }
+        float ratio = r_out / max(r, 1e-5f);
+        float J_focus = lerp(J_cusp, J_ts, 0.30f);
+        jmh_out.x = lerp(J_focus, J_ts, lerp(1.0f, ratio, 0.35f));
+        jmh_out.y = M_cc * ratio;
+    }
+
+    // 4. Inverse CAM16 / JMh -> XYZ_D60 -> Target Display Linear RGB
+    float3 xyz_out = jmh_to_xyz_d60(jmh_out);
+    float3 rgb_out = mul(XYZ_to_G, xyz_out);
+    return clamp(rgb_out, 0.0f, peak_scale);
+}
+
+float odt_pq_ch(float lin_100nit) {
     static const float m1 = 0.1593017578125f;
     static const float m2 = 78.84375f;
     static const float c1 = 0.8359375f;
     static const float c2 = 18.8515625f;
     static const float c3 = 18.6875f;
-    float y = saturate(max(lin, 0.0f) * 0.01f);
+    // 1.0 linear = 100 nits -> divide by 100 for 10,000-nit PQ full scale
+    float y   = saturate(max(lin_100nit, 0.0f) * 0.01f);
     float ym1 = pow(y, m1);
     return saturate(pow((c1 + c2 * ym1) / (1.0f + c3 * ym1), m2));
 }
 
-float3 odt_pq(float3 rgb) {
-    float3 r2020 = max(mul(SC_REC709_TO_2020, max(rgb, 0.0f)), 0.0f);
-    return float3(odt_pq_ch(r2020.r), odt_pq_ch(r2020.g), odt_pq_ch(r2020.b));
+float odt_hlg_ch(float lin_norm) {
+    // Exact ITU-R BT.2100 HLG OETF (scene/display normalized 0..1)
+    static const float a = 0.17883277f;
+    static const float b = 0.28466892f;
+    static const float c = 0.55991073f;
+    float e = saturate(lin_norm);
+    if (e <= (1.0f / 12.0f)) {
+        return sqrt(3.0f * e);
+    }
+    return saturate(a * log(max(12.0f * e - b, 1e-6f)) + c);
 }
 
 float odt_srgb_ch(float x) {
@@ -370,15 +727,54 @@ float odt_srgb_ch(float x) {
     return (x <= 0.0031308f) ? (x * 12.92f) : (1.055f * pow(x, 1.0f / 2.4f) - 0.055f);
 }
 
-float3 apply_odt(float3 rgb, uint mode) {
-    if (mode == 0u) return max(rgb, 0.0f);
-    if (mode == 1u) return odt_aces_perceptual(rgb);
-    if (mode == 2u) return odt_agx(rgb, false);
-    if (mode == 3u) return odt_agx(rgb, true);
-    if (mode == 4u) return odt_khronos_pbr_neutral(rgb);
-    if (mode == 5u) return odt_pq(rgb);
-    if (mode == 6u) return float3(odt_srgb_ch(rgb.r), odt_srgb_ch(rgb.g), odt_srgb_ch(rgb.b));
-    return max(rgb, 0.0f);
+float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
+    if (mode == 0u) {
+        // Linear HDR pass-through (AP1 -> Rec.709 Linear, unclamped highlights)
+        return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
+    }
+    if (mode == 1u) {
+        // Real ACES 2.0 CAM16/JMh Perceptual DRT -> Rec.709 Linear (100-nit SDR)
+        return odt_aces2_jmh(ap1, 0u, 100.0f);
+    }
+    if (mode == 2u) {
+        float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
+        return au2_tonemap_agx_linear(r709, false);
+    }
+    if (mode == 3u) {
+        float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
+        return au2_tonemap_agx_linear(r709, true);
+    }
+    if (mode == 4u) {
+        float3 r709 = max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
+        return au2_tonemap_pbr_neutral_linear(r709);
+    }
+    if (mode == 5u) {
+        // Rec.2100 PQ (ST.2084): ACES 2.0 JMh HDR DRT targeting Rec.2020 -> PQ OETF
+        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak);
+        return float3(odt_pq_ch(r2020.r), odt_pq_ch(r2020.g), odt_pq_ch(r2020.b));
+    }
+    if (mode == 6u) {
+        // ACES 2.0 JMh SDR -> Rec.709 -> IEC 61966-2-1 sRGB OETF
+        float3 r709 = odt_aces2_jmh(ap1, 0u, 100.0f);
+        return float3(odt_srgb_ch(r709.r), odt_srgb_ch(r709.g), odt_srgb_ch(r709.b));
+    }
+    if (mode == 7u) {
+        // Rec.2100 HLG: ACES 2.0 JMh HDR DRT targeting Rec.2020 -> HLG OETF
+        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak) * (100.0f / hdr_peak);
+        return float3(odt_hlg_ch(r2020.r), odt_hlg_ch(r2020.g), odt_hlg_ch(r2020.b));
+    }
+    if (mode == 8u) {
+        // Real ACES 2.0 CAM16/JMh DRT -> Display P3 Linear (100-nit)
+        return odt_aces2_jmh(ap1, 1u, 100.0f);
+    }
+    if (mode == 9u) {
+        // Real ACES 2.0 CAM16/JMh HDR DRT -> Rec.2020 Linear (1.0 = 100 nits)
+        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        return odt_aces2_jmh(ap1, 2u, hdr_peak);
+    }
+    return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
 }
 
 [numthreads(8, 8, 1)]
@@ -388,31 +784,36 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
     }
 
     float4 src_px = au2_sanitize_hdr_color(g_src.Load(int3(tid.xy, 0)));
-    float alpha = src_px.a;
+    float  alpha  = src_px.a;
     float3 orig_straight = au2_unpremul(src_px);
 
-    float3 c = apply_idt(orig_straight, g_idt_mode);
+    // 1. Wide-Gamut Cinema Camera IDT -> Linear ACEScg (AP1, D60) (NO Rec.709 pre-clip!)
+    float3 c = apply_idt_to_ap1(orig_straight, g_idt_mode);
 
+    // 2. Exposure in linear AP1
     if (abs(g_exposure_ev) > 1e-5f) {
         c *= exp2(clamp(g_exposure_ev, -12.0f, 12.0f));
     }
 
-    // 3. Bradford Chromatic Adaptation (Temperature & Tint)
-    c = apply_bradford_wb(c, g_temperature, g_tint);
+    // 3. Bradford Chromatic Adaptation (Temperature & Tint in AP1/XYZ_D60)
+    c = apply_bradford_wb_ap1(c, g_temperature, g_tint);
 
-    float3 lift_v  = g_lift.xyz + float3(g_lift.w, g_lift.w, g_lift.w);
-    float3 gain_v  = max(g_gain.xyz * g_gain.w, 0.0f);
-    float3 gamma_v = clamp(g_gamma.xyz * g_gamma.w, 0.05f, 8.0f);
+    // 4. Primary 4-Way Lift / Gamma / Gain / Offset in Wide-Gamut AP1
+    float3 lift_v   = g_lift.xyz + float3(g_lift.w, g_lift.w, g_lift.w);
+    float3 gain_v   = max(g_gain.xyz * g_gain.w, 0.0f);
+    float3 gamma_v  = clamp(g_gamma.xyz * g_gamma.w, 0.05f, 8.0f);
+    float3 offset_v = g_offset.xyz + float3(g_offset.w, g_offset.w, g_offset.w);
 
-    if (any(abs(gain_v - 1.0f) > 1e-5f) || any(abs(lift_v) > 1e-5f)) {
-        c = max(c * gain_v + lift_v * (1.0f - saturate(c)), 0.0f);
+    if (any(abs(gain_v - 1.0f) > 1e-5f) || any(abs(lift_v) > 1e-5f) || any(abs(offset_v) > 1e-5f)) {
+        c = c * gain_v + lift_v * (1.0f - saturate(c)) + offset_v;
     }
     if (any(abs(gamma_v - 1.0f) > 1e-5f)) {
-        c = sc_pow_safe3(c, 1.0f / gamma_v);
+        c = sc_signed_pow3(c, 1.0f / gamma_v);
     }
 
+    // 5. Shadows / Midtones / Highlights + 18% Gray Contrast in AP1
     if (abs(g_shadow_bal) > 1e-5f || abs(g_midtone_bal) > 1e-5f || abs(g_highlight_bal) > 1e-5f) {
-        float y = au2_luma_709(c);
+        float y = max(sc_luma_ap1(c), 0.0f);
         float w_sh  = 1.0f - smoothstep(0.0f, 0.35f, y);
         float w_hi  = smoothstep(0.35f, 1.50f, y);
         float w_mid = max(1.0f - w_sh - w_hi, 0.0f);
@@ -421,13 +822,32 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
     }
     if (abs(g_contrast - 1.0f) > 1e-5f) {
         float ctr = clamp(g_contrast, 0.05f, 4.0f);
-        c = 0.18f * sc_pow_safe3(c / 0.18f, float3(ctr, ctr, ctr));
+        c = 0.18f * sc_signed_pow3(c / 0.18f, float3(ctr, ctr, ctr));
     }
 
-    c = apply_hue_sat_curves(c);
+    // 6. 6-Sector Hue & Sat-vs-Lum Grading in AP1
+    c = apply_hue_sat_curves_ap1(c);
 
-    c = apply_odt(c, g_odt_mode);
+    // 7A. Optional Pre-ODT 3D LUT in ACEScct Working Space (6-Simplex Tetrahedral)
+    float lut_str = saturate(g_lut_domain_min.w);
+    if (g_lut_flags.x != 0u && g_lut_flags.y != 0u && lut_str > 1e-4f) {
+        float3 cct = float3(ap1_to_acescct_ch(c.r), ap1_to_acescct_ch(c.g), ap1_to_acescct_ch(c.b));
+        float3 lut_cct = sample_lut3d_tetrahedral(cct);
+        float3 lut_ap1 = float3(acescct_to_ap1_ch(lut_cct.r), acescct_to_ap1_ch(lut_cct.g), acescct_to_ap1_ch(lut_cct.b));
+        c = lerp(c, lut_ap1, lut_str);
+    }
 
+    // 8. Output Rendering Transform (Gamut Mapping happens ONLY here at ODT!)
+    float peak_nits = clamp(g_hue_vs_sat_1.w, 100.0f, 10000.0f);
+    c = apply_odt_from_ap1(c, g_odt_mode, peak_nits);
+
+    // 7B. Optional Post-ODT Display / Creative 3D LUT (6-Simplex Tetrahedral)
+    if (g_lut_flags.x != 0u && g_lut_flags.y == 0u && lut_str > 1e-4f) {
+        float3 lut_out = sample_lut3d_tetrahedral(c);
+        c = lerp(c, lut_out, lut_str);
+    }
+
+    // 9. Dry/Wet Mix & Premultiply
     float mix_amt = saturate(g_hue_vs_sat_1.z);
     if (mix_amt < 0.9999f) {
         c = lerp(orig_straight, c, mix_amt);

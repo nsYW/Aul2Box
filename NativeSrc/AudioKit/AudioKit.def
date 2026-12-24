@@ -7,3 +7,4 @@ EXPORTS
     InitializePlugin
     UninitializePlugin
     RegisterPlugin
+    AudioKit_GetLiveBus

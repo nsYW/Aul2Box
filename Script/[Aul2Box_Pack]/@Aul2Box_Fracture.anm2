@@ -1285,10 +1285,6 @@ local use_earcut = (B and raw_type(B.earcut) == "function")
 local span = math_max(1.0 - stagger, 0.05)
 local max_d = math_sqrt(hw * hw + hh * hh) + 1e-3
 
-if raw_type(obj.setoption) == "function" then
-    obj.setoption("antialias", 1)
-end
-
 local pieces, pn = {}, 0
 for r = 0, rows - 1 do
     local y0, y1 = -hh + r * ch, -hh + (r + 1) * ch

@@ -10,7 +10,7 @@ PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
     float3 N = normalize(pin.world_normal);
     if (!is_front_face) N = -N;
 
-    float3 rgb = g_wire_color.rgb;
+    float3 rgb   = g_wire_color.rgb;
     float  alpha = saturate(g_base_color.a);
 
     if (mode == 2u) {
@@ -40,5 +40,6 @@ PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
 
     pout.color        = s3d_sanitize_hdr_color(float4(rgb * alpha, alpha));
     pout.linear_depth = s3d_sanitize_depth(pin.view_depth_p.x);
+    pout.world_normal = float4(N, 1.0);
     return pout;
 }

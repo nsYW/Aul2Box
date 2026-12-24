@@ -16,6 +16,7 @@ enum class CompOp : uint32_t {
     ZDefocus,
     SmartVectorUv,
     LaplacianBlend,
+    PlanarTrack,
 };
 
 struct RsmbParams {
@@ -54,6 +55,7 @@ struct StabilizerParams {
     float beta          = 0.05f; // One-Euro speed response (higher = less lag on fast pans)
     bool  stab_rotation = true;
     bool  stab_scale    = false;
+    bool  stab_shear    = true;  // 6-DOF affine shear/skew stabilization
     bool  auto_zoom     = true;
     float max_zoom      = 1.25f;
     int   border_mode   = 0;
@@ -77,35 +79,58 @@ struct IbkKeyerParams {
     float wrap_r         = 0.90f;
     float wrap_g         = 0.95f;
     float wrap_b         = 1.00f;
-    int   view_mode      = 0;
+    float clean_plate    = 0.85f; // 0..1 auto-iterative IBK clean-plate screen generation
+    float edge_extend    = 0.55f; // 0..1 foreground interior color bleed into semi-transparent fringe
+    bool  capture_bg     = false; // true = capture current input as persistent real BG light-wrap plate
+    int   view_mode      = 0;     // 0=Final, 1=Alpha, 2=Status, 3=Despilled, 4=Clean Plate
 };
 
 struct BezierNode {
-    float x      = 0.0f;
-    float y      = 0.0f;
-    float in_dx  = 0.0f;
-    float in_dy  = 0.0f;
-    float out_dx = 0.0f;
-    float out_dy = 0.0f;
+    float x            = 0.0f;
+    float y            = 0.0f;
+    float in_dx        = 0.0f;
+    float in_dy        = 0.0f;
+    float out_dx       = 0.0f;
+    float out_dy       = 0.0f;
+    float edge_feather = 1.0f; // Per-vertex edge feather multiplier (interpolated smoothly along spline!)
 };
 
-struct BezierRotoData {
-    int        version     = 1;
-    int        initialized = 0;
-    int        last_w      = 1280;
-    int        last_h      = 720;
-    int        node_count  = 4;
+struct RotoShape {
+    int        enabled       = 0;
+    int        node_count    = 4;
+    int        bool_op       = 0; // 0=Add (Union), 1=Subtract, 2=Intersect
+    int        invert        = 0;
+    float      feather_inner = 4.0f;
+    float      feather_outer = 6.0f;
+    float      expansion     = 0.0f;
+    float      opacity       = 1.0f;
     BezierNode nodes[8]{};
 };
 
-inline void init_default_bezier_polygon(BezierRotoData& d, int count) noexcept {
+struct BezierRotoData {
+    static constexpr int kMaxShapes = 8;
+    int       version      = 2;
+    int       initialized  = 0;
+    int       last_w       = 1280;
+    int       last_h       = 720;
+    int       active_shape = 0;
+    int       shape_count  = 1;
+    RotoShape shapes[kMaxShapes]{};
+};
+
+inline void init_default_roto_shape(
+    RotoShape& sh, int count, float cx = 0.0f, float cy = 0.0f, float rad = 0.30f, int bool_op = 0) noexcept {
     count = clamp_i(count, 4, 8);
-    d.version     = 1;
-    d.initialized = 1;
-    d.node_count  = count;
+    sh.enabled       = 1;
+    sh.node_count    = count;
+    sh.bool_op       = clamp_i(bool_op, 0, 2);
+    sh.invert        = 0;
+    sh.feather_inner = 4.0f;
+    sh.feather_outer = 6.0f;
+    sh.expansion     = 0.0f;
+    sh.opacity       = 1.0f;
 
     constexpr float kTwoPi = 6.28318530717958647692f;
-    const float rad = 0.30f;
     const float kappa = (4.0f / 3.0f) * std::tan(3.14159265358979323846f / (2.0f * static_cast<float>(count))) * rad;
 
     for (int i = 0; i < count; ++i) {
@@ -114,23 +139,66 @@ inline void init_default_bezier_polygon(BezierRotoData& d, int count) noexcept {
         const float sa  = std::sin(ang);
         const float tx  = -sa;
         const float ty  =  ca;
-        d.nodes[i].x      = ca * rad;
-        d.nodes[i].y      = sa * rad;
-        d.nodes[i].out_dx =  tx * kappa;
-        d.nodes[i].out_dy =  ty * kappa;
-        d.nodes[i].in_dx  = -tx * kappa;
-        d.nodes[i].in_dy  = -ty * kappa;
+        sh.nodes[i].x            = cx + ca * rad;
+        sh.nodes[i].y            = cy + sa * rad;
+        sh.nodes[i].out_dx       =  tx * kappa;
+        sh.nodes[i].out_dy       =  ty * kappa;
+        sh.nodes[i].in_dx        = -tx * kappa;
+        sh.nodes[i].in_dy        = -ty * kappa;
+        sh.nodes[i].edge_feather = 1.0f;
     }
 }
 
+inline void init_default_bezier_polygon(BezierRotoData& d, int count) noexcept {
+    d.version      = 2;
+    d.initialized  = 1;
+    d.active_shape = 0;
+    d.shape_count  = 1;
+    for (int s = 0; s < BezierRotoData::kMaxShapes; ++s) {
+        d.shapes[s] = RotoShape{};
+    }
+    init_default_roto_shape(d.shapes[0], count, 0.0f, 0.0f, 0.30f, 0);
+}
+
 struct BezierRotoParams {
-    int            seg_count     = 4;
-    float          feather_inner = 4.0f;
-    float          feather_outer = 6.0f;
-    float          expansion     = 0.0f;
-    bool           invert        = false;
-    int            view_mode     = 0;
+    int            seg_count         = 4;
+    float          feather_inner     = 4.0f;
+    float          feather_outer     = 6.0f;
+    float          expansion         = 0.0f;
+    bool           invert            = false;
+    int            view_mode         = 0;
+    bool           link_planar_track = false;
+    bool           use_per_shape_fe  = false; // true when multi-shape scripts set independent feathers per shape
     BezierRotoData shape{};
+};
+
+struct PlanarTrackData {
+    int   version     = 1;
+    int   initialized = 0;
+    int   last_w      = 1280;
+    int   last_h      = 720;
+    float corners[4][2]{
+        { -0.25f, -0.25f }, // TL
+        {  0.25f, -0.25f }, // TR
+        {  0.25f,  0.25f }, // BR
+        { -0.25f,  0.25f }  // BL
+    };
+};
+
+inline void init_default_planar_quad(PlanarTrackData& d) noexcept {
+    d.version     = 1;
+    d.initialized = 1;
+    d.corners[0][0] = -0.25f; d.corners[0][1] = -0.25f;
+    d.corners[1][0] =  0.25f; d.corners[1][1] = -0.25f;
+    d.corners[2][0] =  0.25f; d.corners[2][1] =  0.25f;
+    d.corners[3][0] = -0.25f; d.corners[3][1] =  0.25f;
+}
+
+struct PlanarTrackParams {
+    int             output_mode = 2; // 0=CornerPinWarp, 1=StabilizePlane, 2=QuadOverlay
+    int             border_mode = 0; // 0=Clamp, 1=Mirror, 2=Transparent
+    bool            reset_track = false;
+    PlanarTrackData quad{};
 };
 
 struct OpticalFlaresParams {
@@ -153,14 +221,14 @@ struct OpticalFlaresParams {
 };
 
 struct ZDefocusParams {
-    int   depth_source    = 0;
-    bool  invert_depth    = false;
-    float focal_depth     = 0.25f;
-    float aperture        = 2.0f;
-    float max_coc         = 18.0f;
-    int   blades          = 6;
-    float blade_rot       = 0.0f;
-    float highlight_boost = 0.85f;
+    int   depth_source     = 0;
+    bool  invert_depth     = false;
+    float focal_depth      = 0.25f;
+    float aperture         = 2.0f;
+    float max_coc          = 18.0f;
+    int   blades           = 6;
+    float blade_rot        = 0.0f;
+    float highlight_boost  = 0.85f;
     float depth_scale      = 5.0f;
     int   viz_mode         = 0;
     float catseye_strength = 0.0f;
@@ -204,6 +272,7 @@ struct CompGpuCommand {
     ZDefocusParams       zdefocus;
     SmartVectorParams    smartvec;
     LaplacianBlendParams laplacian;
+    PlanarTrackParams    planar;
 };
 
 // Bounded, thread-safe generational command queue (ZERO D3D11 calls!).
@@ -292,4 +361,4 @@ private:
     uint64_t m_seq    = 0;
 };
 
-}
+} // namespace scomp

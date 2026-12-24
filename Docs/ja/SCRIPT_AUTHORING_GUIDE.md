@@ -2,8 +2,8 @@
 
 > [English](../en/SCRIPT_AUTHORING_GUIDE.md) | [简体中文](../zh-CN/SCRIPT_AUTHORING_GUIDE.md) | **日本語** | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [API リファレンス](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **AviUtl ExEdit2（AviUtl2 / LuaJIT 2.1 / D3D11 FP16 プレマルチプライド リニア HDR）** と **Aul2Box v2.0.0** を土台に、クラッシュゼロ・GC 引っかかりゼロ・厳格 HLSL 準拠の Script2 スクリプトを開発するための実践マニュアルです。
-> 末尾の **6 本の実戦テンプレート** はすべて実機 `D:\software\AviUtl2\luaJIT.dll` で構文検証済みで、そのまま `%AppData%\Script\` へ配置して動かせます。
+> **AviUtl ExEdit2（AviUtl2 / LuaJIT 2.1 / D3D11 FP16 プレマルチプライド リニア HDR）** と **Aul2Box** を土台に、クラッシュゼロ・GC 引っかかりゼロ・厳格 HLSL 準拠の Script2 スクリプトを開発するための実践マニュアルです。
+> 末尾の **6 本の実戦テンプレート** はすべて実機 `luaJIT.dll`（`$env:AVIUTL2_DIR` 経由）および Windows SDK `fxc.exe /WX /Ges /O3` で検証済みで、そのまま `%AppData%\Script\` へ配置して動かせます。
 
 ---
 
@@ -12,7 +12,7 @@
 1. [AviUtl2 5 大スクリプト形式とヘッダー指令リファレンス](#1-aviutl2-5-大スクリプト形式とヘッダー指令リファレンス)
 2. [実機検証で判明した 7 大落とし穴と鉄則](#2-実機検証で判明した-7-大落とし穴と鉄則)
 3. [すぐ動かせる 6 本の実戦 Script2 テンプレート](#3-すぐ動かせる-6-本の実戦-script2-テンプレート)
-4. [`perfopt_cli.py` + `au2kit.py` + `luaJIT.dll` 5 段階品質保証ワークフロー](#4-perfopt_clipy--au2kitpy--luajitdll-5-段階品質保証ワークフロー)
+4. [オフライン検証・統合ビルド・VS Code LuaLS 開発ワークフロー](#4-オフライン検証統合ビルドvs-code-luals-開発ワークフロー)
 
 ---
 
@@ -59,6 +59,29 @@
 | `.tra2` 専用：`--twopoint` / `--speed:a,d` / `--timecontrol` / `--param:[ラベル[/check\|/select/A=0/B=1],]def` | 中間点無視・加減速初期値・時間制御・パラメータ（`obj.getpoint("param")` で順取得） |
 
 > **`--filter` フィルタオブジェクト 5 ヶ条**：`obj.getinfo("filter") == true` の場合、(1) `object` バッファが現在のフレームバッファであり `framebuffer` は未定義、(2) **最終キャンバスサイズを変更禁止**（一時変更は必ず元に戻す）、(3) `obj.ox/oy/oz/rx/ry/rz/zoom/alpha` への副作用残留禁止、(4) `obj.draw()` 後も後続フィルタが走る、(5) 引数なし `obj.effect()` は無操作。
+
+### 1.3 Aul2Box で実戦投入している AviUtl2 モダン Script2 API
+
+Aul2Box の全 49 Script2 ファイルでは、AviUtl2 の最新ランタイム機能を積極的に活用しています。
+
+| 機能 / API | Aul2Box での用途 | 推奨実装パターン |
+|---|---|---|
+| **`obj.computeshader`** (`cs_5_0`) | GPU ヒストグラム・波形・ベクトルスコープ・適応ディザ集計（`@Aul2Box_Color.anm2` と `@Aul2Box_GFX.obj2` に **5** 本内嵌） | `RWTexture2D` / `RWStructuredBuffer` UAV を結び `(ceil(w/16), ceil(h/16), 1)` で並列集計し、`obj.getpixeldata` 読戻しをゼロ化 |
+| **`--filter`** | フィルタオブジェクト対応（14 ファイル / **65** 箇所） | `if not obj.getinfo("filter") then ... end` でサイズ変更や変形をガードし、`--hide@var:filter==1` で不要項目を自動非表示 |
+| **`obj.getinfo("bpm_list")`** | タイムラインの BPM グリッドを直接取得（`FX_AudioMIR`・`@Aul2Box_Audio`・`@Aul2Box_Motion`・`@Aul2Box_Text`） | テンポ変化点 `{ {time=..., bpm=..., beat=...}, ... }` を参照し、外部音声解析なしで正確なビート同期モーションを構築 |
+| **`obj.getinfo("saving")`** | 最終動画書き出し（`true`）と編集プレビュー（`false`）の判別（10 ファイル） | 書き出し時はデバッグ HUD を自動非表示にし、レイマーチ歩数や品質設定を自動で引き上げ |
+| **`obj.scene_id`** | 複数シーン（Root / Scene 1..N）間のキャッシュ・物理プール衝突防止（10 ファイル） | 状態キーに `obj.scene_id` を必ず含める（例：`(obj.scene_id or 0) * 65536 + (obj.id or obj.layer or 0)`） |
+| **`--group@` ＆ `--hide@`** | 折りたたみグループとモード連動 UI（29 ファイルで **275** 箇所の `--group@`・**493** 箇所の `--hide@`） | `--group@g_adv:詳細設定,false` のように命名し、`--hide@g_adv:mode~=2` 1 行でグループごと開閉制御 |
+
+```lua
+-- AviUtl2 モダン Script2 ランタイムガード雛形（マルチシーン隔離・出力品質切替・BPM 連携）
+local is_filter = obj.getinfo("filter")
+local is_saving = obj.getinfo("saving")
+local scene_id  = obj.scene_id or 0
+local state_key = (scene_id * 65536) + (obj.id or obj.layer or 0)
+local steps     = is_saving and 64 or 24
+local bpm_list  = obj.getinfo("bpm_list") -- タイムラインの BPM グリッド配列（未設定時は nil/空）
+```
 
 ---
 
@@ -122,7 +145,7 @@ AviUtl2 宿主は `D3DCompile(..., Flags1 = 0x00048800)`（**`/WX` 警告即エ�
 
 ## 3. すぐ動かせる 6 本の実戦 Script2 テンプレート
 
-> 以下 6 本はすべて `D:\software\AviUtl2\luaJIT.dll` で構文検証済みです。拡張子通りに保存して `%AppData%\Script\` へ置けば即座に動作します。
+> 以下 6 本はすべて実機 `luaJIT.dll`（`$env:AVIUTL2_DIR` 経由）および `fxc.exe /WX /Ges /O3` で検証済みです。拡張子通りに保存して `%AppData%\Script\` へ置けば即座に動作します。
 
 ### テンプレート 1：最小適応 UI フィルタ（`Demo_AdaptiveGrade.anm2`）
 
@@ -676,29 +699,45 @@ end
 
 ---
 
-## 4. `perfopt_cli.py` + `au2kit.py` + `luaJIT.dll` 5 段階品質保証ワークフロー
+## 4. オフライン検証・統合ビルド・VS Code LuaLS 開発ワークフロー
 
-Script2 の作成・編集後は、AviUtl2 を起動する前に以下の 5 ステップでオフライン品質検証を行うことを強く推奨します（Windows PowerShell で実行）。
+Script2 やネイティブプラグインの作成・編集後は、AviUtl2 を起動する前にリポジトリルートで以下のポータブル検証パイプラインを実行することを推奨します（Windows PowerShell・ハードコードパス完全ゼロ）。
 
 ```powershell
-# Step 1: au2kit.py でヘッダー指令・サンドボックス・実機 fxc.exe (/WX /Ges /O3) を一括検証
-python "au2kit.py" script2 check --fxc "MyPack\Demo_StrictHLSL_ChromaVignette.anm2"
-# （AviUtl1 旧スクリプトからの移行時は migrate-v1 で破壊的変更点をスキャン）
-python "au2kit.py" script2 migrate-v1 "OldScript.anm"
+# Step 1: 統合検証（Script2 指令・UTF-8/LF・全 287 Script2 HLSL の fxc.exe /WX /Ges /O3・luaJIT.dll・.aul2）
+python Tools/verify_all.py
+python Tools/au2_sync_check.py
 
-# Step 2: Tools\perfopt_cli.py で LuaJIT GC / NYI / NaN / BOM / 読戻しを監査＆安全自動修正
-python "Tools\perfopt_cli.py" audit-scripts "MyPack" --jobs 8
-python "Tools\perfopt_cli.py" fix --dry-run "MyPack"
-python "Tools\perfopt_cli.py" fix --apply "MyPack"
-python "Tools\perfopt_cli.py" report "MyPack" -o mypack_audit.md
+# Step 2: Tools/perfopt_cli.py で LuaJIT GC / NYI / NaN / BOM / 読戻しと PE 加固を一括監査
+python Tools/perfopt_cli.py audit-scripts "Script" --jobs 8
+python Tools/perfopt_cli.py audit-binaries "Plugin"
+python Tools/perfopt_cli.py fix --dry-run "MyPack"
+python Tools/perfopt_cli.py fix --apply "MyPack"
+python Tools/perfopt_cli.py report "MyPack" -o mypack_audit.md
 
-# Step 3: 実機 D:\software\AviUtl2\luaJIT.dll による LuaJIT 2.1 バイトコード構文チェック
-python -c "import ctypes, sys; lj=ctypes.CDLL(r'D:\software\AviUtl2\luaJIT.dll'); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack\Demo_PGABishopRibbon.obj2"
+# Step 3: $env:AVIUTL2_DIR 経由で実機 luaJIT.dll バイトコード構文チェック
+$env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # ご自身の AviUtl2 フォルダ（luaJIT.dll 所在）に合わせる
+python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 
-# Step 4: .aul2 差分翻訳の自動抽出とリント検証
-python "au2kit.py" aul2 extract "MyPack\Demo_AdaptiveGrade.anm2"
-python "au2kit.py" aul2 lint "Language\Default.MyPack.aul2"
+# Step 4: ワンコマンド統合 CMake + Ninja ビルド（VS 2022/2026・fxc.exe・Ninja を自動検出）
+.\build_all.ps1
+.\build_all.ps1 -RunTests
+.\build_all.ps1 -Target CompKit
+```
 
-# Step 5: 配布前 .au2pkg.zip パッケージ構造・uninstallSubFolderFile=1 検証
-python "au2kit.py" pkg validate "MyPack_v1.0.0.au2pkg.zip"
+### VS Code LuaLS 補完セットアップ（`Tools/LuaLS/`）
+
+`Tools/LuaLS/` には AviUtl2 の `obj.*`、`aul2box.lua` 全 **25** セクション（`B.*`）、`aul2box_core.mod2` 全 **211** 関数、および全 **9** `.aux2` モジュールの LuaLS 型定義が同梱されています。プロジェクトルートに `.luarc.json` を配置すると VS Code で即座に補完と型検査が有効になります：
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "workspace.library": [
+    "Tools/LuaLS"
+  ],
+  "diagnostics.globals": [
+    "obj"
+  ]
+}
 ```

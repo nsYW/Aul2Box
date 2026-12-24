@@ -393,6 +393,118 @@ float4 ps_mot_shutter(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+--[[pixelshader@ps_mot_pagecurl_lit:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float cutPos;
+    float radius;
+    float cosA;
+    float sinA;
+    float glowAmt;
+    float passMode;
+    float backMode;
+    float colR;
+    float colG;
+    float colB;
+};
+
+float safe_pc(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_mot_pagecurl_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    const float PI = 3.14159265359f;
+    float W = max(safe_pc(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_pc(height, 1.0f, 8192.0f), 1.0f);
+    float hw = W * 0.5f;
+    float hh = H * 0.5f;
+    float R = max(safe_pc(radius, 4.0f, 4000.0f), 4.0f);
+    float ca = safe_pc(cosA, -1.0f, 1.0f);
+    float sa = safe_pc(sinA, -1.0f, 1.0f);
+    float gl = safe_pc(glowAmt, 0.0f, 5.0f);
+
+    float2 p = float2((uv.x - 0.5f) * W, (uv.y - 0.5f) * H);
+    float s = p.x * ca + p.y * sa;
+
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? clamp(c.rgb / a, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    float3 L = float3(-0.40f, -0.46f, -0.79f);
+    float3 V = float3(0.0f, 0.0f, -1.0f);
+    float3 Hv = L + V;
+    float hLen = max(sqrt(dot(Hv, Hv)), 1e-5f);
+    Hv = Hv / hLen;
+
+    if (passMode < 0.5f) {
+        // Front face: flat page (with cast shadow from curled flap) + curved front lip (crease highlight)
+        if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        if (s <= cutPos) {
+            float dBehind = cutPos - s;
+            // Check whether rolled-over paper flap projects above this flat pixel
+            float2 pFlap = p + float2(ca, sa) * (PI * R + 2.0f * dBehind);
+            float dxEdge = hw - abs(pFlap.x);
+            float dyEdge = hh - abs(pFlap.y);
+            float inFlap = smoothstep(-R * 0.32f, R * 0.14f, min(dxEdge, dyEdge));
+            float creaseAO = exp(-dBehind / max(R * 0.55f, 4.0f)) * 0.42f;
+            float flapDrop = inFlap * (0.28f + 0.24f * exp(-dBehind / max(R * 1.65f, 8.0f)));
+            float shFactor = 1.0f - saturate(max(creaseAO * (0.35f + 0.65f * inFlap), flapDrop));
+            float3 litRgb = rgb * shFactor;
+            return float4(clamp(litRgb, 0.0f, 65000.0f) * a, a);
+        } else {
+            float theta = clamp((s - cutPos) / R, 0.0f, PI * 0.52f);
+            float st = sin(theta);
+            float ct = cos(theta);
+            float3 N = float3(st * ca, st * sa, -ct);
+            float ndl = saturate(dot(N, L));
+            float ndh = saturate(dot(N, Hv));
+            float diff = 0.44f + 0.64f * ndl;
+            float spec = pow(max(ndh, 0.0f), 26.0f) * (0.22f + 0.10f * gl) * sin(theta * 2.0f);
+            float3 litRgb = rgb * diff + float3(spec, spec, spec);
+            return float4(clamp(litRgb, 0.0f, 65000.0f) * a, a);
+        }
+    } else {
+        // Back face: smooth cylindrical wrap shading + glossy crease highlight + subtle paper tone
+        float3 baseRgb = rgb;
+        float outA = a;
+        if (backMode < 0.5f) {
+            baseRgb = float3(safe_pc(colR, 0.0f, 2.0f), safe_pc(colG, 0.0f, 2.0f), safe_pc(colB, 0.0f, 2.0f));
+            outA = (a > 1e-5f) ? a : 1.0f;
+        } else {
+            // Subtle warm/cool paper back desaturation tint for readability
+            float lum = dot(baseRgb, float3(0.2126f, 0.7152f, 0.0722f));
+            baseRgb = lerp(baseRgb, lerp(float3(lum, lum, lum), float3(0.90f, 0.92f, 0.96f), 0.35f), 0.18f);
+        }
+        if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float ds = max(0.0f, s - cutPos);
+        float theta = ds / R;
+        float diff = 0.86f;
+        float spec = 0.0f;
+        if (theta <= PI) {
+            float st = sin(theta);
+            float ct = cos(theta);
+            // Turned-over back normal points toward viewer (-Z) as theta -> PI
+            float3 N = float3(-st * ca, -st * sa, ct);
+            float ndl = saturate(dot(N, L));
+            float ndh = saturate(dot(N, Hv));
+            diff = 0.36f + 0.70f * ndl;
+            spec = pow(max(ndh, 0.0f), 22.0f) * (0.30f + 0.14f * gl) * saturate(st);
+        } else {
+            float afterCurl = ds - PI * R;
+            float ridge = exp(-afterCurl / max(R * 0.45f, 4.0f));
+            diff = 0.82f + 0.14f * (1.0f - ridge) - 0.10f * ridge;
+            spec = ridge * (0.08f + 0.04f * gl);
+        }
+        float3 litRgb = baseRgb * diff + float3(spec, spec, spec);
+        return float4(clamp(litRgb, 0.0f, 65000.0f) * outA, outA);
+    }
+}
+]]
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -597,9 +709,9 @@ elseif pr == 3 then
         obj.zoom = safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * zm
     end
 elseif pr == 4 then
-    -- True 3D cylindrical Page Turn (front + back-face shaded mesh)
-    local nx = math_max(8, math_min(36, math_floor(freq * 2.5 + 8.5)))
-    local ny = math_max(4, math_min(20, math_floor(freq * 1.2 + 4.5)))
+    -- Physically shaded 3D cylindrical Page Turn (crease highlight + cast shadow + back shading + high tessellation)
+    local nx = math_max(24, math_min(64, math_floor(freq * 4.0 + 24.5)))
+    local ny = math_max(10, math_min(28, math_floor(freq * 1.6 + 10.5)))
     local ca, sa = math_cos(ang_rad), math_sin(ang_rad)
     local extent = math_abs(hw * ca) + math_abs(hh * sa)
     local R = math_max(14.0, math_min(w, h) * 0.14 * math_max(amp, 0.25))
@@ -611,7 +723,7 @@ elseif pr == 4 then
         local s = lx * ca + ly * sa
         local t = -lx * sa + ly * ca
         if s <= cut then
-            return lx, ly, 0.0, false
+            return lx, ly, 0.0, false, 0.0
         end
         local ds = s - cut
         local theta = ds / R
@@ -626,56 +738,119 @@ elseif pr == 4 then
             z_new = -2.0 * R
             is_b = true
         end
-        return s_new * ca - t * sa, s_new * sa + t * ca, z_new, is_b
+        return s_new * ca - t * sa, s_new * sa + t * ca, z_new, is_b, theta
     end
 
-    local front_v, fvn = {}, 0
-    local back_v, bvn = {}, 0
+    -- Precompute grid vertices once (zero redundant curl_pt calls per quad)
+    local stride = nx + 1
+    local gx, gy, gz, gbk, gth = {}, {}, {}, {}, {}
+    for iy = 0, ny do
+        local v = iy / ny
+        local ly = -hh + v * h
+        local row = iy * stride
+        for ix = 0, nx do
+            local u = ix / nx
+            local lx = -hw + u * w
+            local px, py, pz, bk, th = curl_pt(lx, ly)
+            local k = row + ix + 1
+            gx[k], gy[k], gz[k], gbk[k], gth[k] = px, py, pz, bk, th
+        end
+    end
+
+    local front_flat, ff_n = {}, 0
+    local front_curl, fc_n = {}, 0
+    local back_curl, bc_n = {}, 0
+    local back_flat, bf_n = {}, 0
     local back_cv, bcvn = {}, 0
+    local use_lit_ps = has_ps
+
     for iy = 0, ny - 1 do
         local v0, v1 = iy / ny, (iy + 1) / ny
-        local y0, y1 = -hh + v0 * h, -hh + v1 * h
+        local r0, r1 = iy * stride, (iy + 1) * stride
         for ix = 0, nx - 1 do
             local u0, u1 = ix / nx, (ix + 1) / nx
-            local x0, x1 = -hw + u0 * w, -hw + u1 * w
-            local px0, py0, pz0, b0 = curl_pt(x0, y0)
-            local px1, py1, pz1, b1 = curl_pt(x1, y0)
-            local px2, py2, pz2, b2 = curl_pt(x1, y1)
-            local px3, py3, pz3, b3 = curl_pt(x0, y1)
-            if b0 or b1 or b2 or b3 then
-                if back_m == 0 then
-                    local sh = 0.65 + 0.30 * sat01(-((pz0 + pz2) * 0.5) / math_max(2.0 * R, 1.0))
+            local k0, k1, k2, k3 = r0 + ix + 1, r0 + ix + 2, r1 + ix + 2, r1 + ix + 1
+            local px0, py0, pz0, b0 = gx[k0], gy[k0], gz[k0], gbk[k0]
+            local px1, py1, pz1, b1 = gx[k1], gy[k1], gz[k1], gbk[k1]
+            local px2, py2, pz2, b2 = gx[k2], gy[k2], gz[k2], gbk[k2]
+            local px3, py3, pz3, b3 = gx[k3], gy[k3], gz[k3], gbk[k3]
+            local th_avg = 0.25 * (gth[k0] + gth[k1] + gth[k2] + gth[k3])
+            local is_back = (th_avg > math_pi * 0.5) or (b0 and b1 and b2 and b3)
+            if is_back then
+                if back_m == 0 and not use_lit_ps then
+                    local sh = 0.42 + 0.54 * sat01(-((pz0 + pz2) * 0.5) / math_max(2.0 * R, 1.0))
                     back_cv[bcvn + 1] = { px0, py0, pz0, cr * sh, cg * sh, cb * sh, 1.0 }
                     back_cv[bcvn + 2] = { px1, py1, pz1, cr * sh, cg * sh, cb * sh, 1.0 }
                     back_cv[bcvn + 3] = { px2, py2, pz2, cr * sh, cg * sh, cb * sh, 1.0 }
                     back_cv[bcvn + 4] = { px3, py3, pz3, cr * sh, cg * sh, cb * sh, 1.0 }
                     bcvn = bcvn + 4
                 else
-                    local bu0, bu1 = (back_m == 1) and (1.0 - u0) or u0, (back_m == 1) and (1.0 - u1) or u1
-                    back_v[bvn + 1] = { px0, py0, pz0, bu0, v0 }
-                    back_v[bvn + 2] = { px1, py1, pz1, bu1, v0 }
-                    back_v[bvn + 3] = { px2, py2, pz2, bu1, v1 }
-                    back_v[bvn + 4] = { px3, py3, pz3, bu0, v1 }
-                    bvn = bvn + 4
+                    local bu0 = (back_m == 1) and (1.0 - u0) or u0
+                    local bu1 = (back_m == 1) and (1.0 - u1) or u1
+                    if th_avg <= math_pi + 0.05 then
+                        back_curl[bc_n + 1] = { px0, py0, pz0, bu0, v0 }
+                        back_curl[bc_n + 2] = { px1, py1, pz1, bu1, v0 }
+                        back_curl[bc_n + 3] = { px2, py2, pz2, bu1, v1 }
+                        back_curl[bc_n + 4] = { px3, py3, pz3, bu0, v1 }
+                        bc_n = bc_n + 4
+                    else
+                        back_flat[bf_n + 1] = { px0, py0, pz0, bu0, v0 }
+                        back_flat[bf_n + 2] = { px1, py1, pz1, bu1, v0 }
+                        back_flat[bf_n + 3] = { px2, py2, pz2, bu1, v1 }
+                        back_flat[bf_n + 4] = { px3, py3, pz3, bu0, v1 }
+                        bf_n = bf_n + 4
+                    end
                 end
             else
-                front_v[fvn + 1] = { px0, py0, pz0, u0, v0 }
-                front_v[fvn + 2] = { px1, py1, pz1, u1, v0 }
-                front_v[fvn + 3] = { px2, py2, pz2, u1, v1 }
-                front_v[fvn + 4] = { px3, py3, pz3, u0, v1 }
-                fvn = fvn + 4
+                if th_avg <= 1e-4 then
+                    front_flat[ff_n + 1] = { px0, py0, pz0, u0, v0 }
+                    front_flat[ff_n + 2] = { px1, py1, pz1, u1, v0 }
+                    front_flat[ff_n + 3] = { px2, py2, pz2, u1, v1 }
+                    front_flat[ff_n + 4] = { px3, py3, pz3, u0, v1 }
+                    ff_n = ff_n + 4
+                else
+                    front_curl[fc_n + 1] = { px0, py0, pz0, u0, v0 }
+                    front_curl[fc_n + 2] = { px1, py1, pz1, u1, v0 }
+                    front_curl[fc_n + 3] = { px2, py2, pz2, u1, v1 }
+                    front_curl[fc_n + 4] = { px3, py3, pz3, u0, v1 }
+                    fc_n = fc_n + 4
+                end
             end
         end
     end
-    if fvn >= 4 then obj.drawpoly(front_v, 4, 1.0) end
+
+    if use_lit_ps then
+        obj.copybuffer("cache:aul2_pc_orig", "object")
+        obj.pixelshader("ps_mot_pagecurl_lit", "object", "cache:aul2_pc_orig", {
+            w, h, cut, R, ca, sa, glow_v, 0.0, back_m, cr, cg, cb
+        }, "copy", "clamp")
+    end
+    if ff_n >= 4 then obj.drawpoly(front_flat, 4, 1.0) end
+    if fc_n >= 4 then obj.drawpoly(front_curl, 4, 1.0) end
+
     if bcvn >= 4 then
         obj.drawpoly(back_cv, 4, 1.0)
-    elseif bvn >= 4 then
-        if back_m == 2 then
+    elseif bc_n >= 4 or bf_n >= 4 then
+        if use_lit_ps then
+            local src_back = "cache:aul2_pc_orig"
+            if back_m == 2 then
+                local cid = (raw_type(cf_bcid) == "string" and cf_bcid ~= "") and cf_bcid or "card_back"
+                if obj.copybuffer("cache:aul2_pc_bsrc", "cache:" .. cid) ~= false then
+                    src_back = "cache:aul2_pc_bsrc"
+                end
+            end
+            obj.pixelshader("ps_mot_pagecurl_lit", "object", src_back, {
+                w, h, cut, R, ca, sa, glow_v, 1.0, back_m, cr, cg, cb
+            }, "copy", "clamp")
+        elseif back_m == 2 then
             local cid = (raw_type(cf_bcid) == "string" and cf_bcid ~= "") and cf_bcid or "card_back"
             pcall(obj.copybuffer, "object", "cache:" .. cid)
         end
-        obj.drawpoly(back_v, 4, 0.92)
+        if bc_n >= 4 then obj.drawpoly(back_curl, 4, 1.0) end
+        if bf_n >= 4 then obj.drawpoly(back_flat, 4, 1.0) end
+    end
+    if use_lit_ps then
+        obj.copybuffer("object", "cache:aul2_pc_orig")
     end
 else
     -- Mechanical camera iris Shutter
@@ -2025,13 +2200,33 @@ if pr == 0 then
                     end
                 end
                 _G._AUL2_BUS = _G._AUL2_BUS or {}
-                _G._AUL2_BUS.stroke_tip = _G._AUL2_BUS.stroke_tip or {}
-                _G._AUL2_BUS.stroke_tip[1] = {
+                local st_bus = _G._AUL2_BUS.stroke_tip
+                if raw_type(st_bus) ~= "table" then
+                    st_bus = {}
+                    _G._AUL2_BUS.stroke_tip = st_bus
+                end
+                local st_cnt = 0
+                for _ in pairs(st_bus) do st_cnt = st_cnt + 1; if st_cnt > 64 then break end end
+                if st_cnt > 64 then
+                    st_bus = {}
+                    _G._AUL2_BUS.stroke_tip = st_bus
+                end
+                local lay_i = math_floor(safe_clamp(obj.layer, 0, 10000, 0))
+                local eid_i = math_floor(safe_clamp(obj.effect_id, 0, 2147483647, 0))
+                local scn_i = math_floor(safe_clamp(obj.scene_id, 0, 10000, 0))
+                local tip_entry = {
                     x = safe_clamp(obj.x, -1e5, 1e5, 0.0) + tip_x,
                     y = safe_clamp(obj.y, -1e5, 1e5, 0.0) + tip_y,
                     deg = tip_deg,
-                    frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+                    frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0)),
+                    layer = lay_i,
+                    effect_id = eid_i,
+                    scene_id = scn_i
                 }
+                local tip_key = "s" .. tostring(scn_i) .. "_l" .. tostring(lay_i) .. "_e" .. tostring(eid_i)
+                st_bus[tip_key] = tip_entry
+                if lay_i > 0 then st_bus[lay_i] = tip_entry end
+                st_bus[1] = tip_entry
                 if vn >= 4 then
                     obj.drawpoly(verts, 4, 1.0)
                     drew_zz = true
@@ -2639,15 +2834,9 @@ cbuffer constant0 : register(b0) {
     float revFlag;
     float showFg;
     float usePat;
-    float pad0;
+    float nStops;
     float pad1;
-    float p0R; float p0G; float p0B;
-    float p1R; float p1G; float p1B;
-    float p2R; float p2G; float p2B;
-    float p3R; float p3G; float p3B;
-    float p4R; float p4G; float p4B;
-    float p5R; float p5G; float p5B;
-    float pad2; float pad3;
+    float4 stopCol[8];
 };
 
 float safe_sc(float x, float lo, float hi) {
@@ -2673,19 +2862,21 @@ float eval_ease_sc(float u, int ez) {
 }
 
 float3 sample_pal_sc(float u) {
-    float x = saturate(u) * 5.0f;
-    float3 c0 = float3(p0R, p0G, p0B);
-    float3 c1 = float3(p1R, p1G, p1B);
-    float3 c2 = float3(p2R, p2G, p2B);
-    float3 c3 = float3(p3R, p3G, p3B);
-    float3 c4 = float3(p4R, p4G, p4B);
-    float3 c5 = float3(p5R, p5G, p5B);
-    float3 res = c5;
-    if (x < 1.0f) res = lerp(c0, c1, x);
-    else if (x < 2.0f) res = lerp(c1, c2, x - 1.0f);
-    else if (x < 3.0f) res = lerp(c2, c3, x - 2.0f);
-    else if (x < 4.0f) res = lerp(c3, c4, x - 3.0f);
-    else res = lerp(c4, c5, x - 4.0f);
+    float t = saturate(u);
+    int nS = clamp((int)floor(safe_sc(nStops, 1.0f, 8.0f) + 0.5f), 1, 8);
+    if (nS <= 1 || t <= stopCol[0].a) return clamp(stopCol[0].rgb, 0.0f, 4.0f);
+    float3 res = stopCol[nS - 1].rgb;
+    [unroll]
+    for (int k = 0; k < 7; ++k) {
+        if (k + 1 < nS) {
+            float p0 = stopCol[k].a;
+            float p1 = stopCol[k + 1].a;
+            if (t >= p0 && t <= p1) {
+                float f = (p1 - p0 > 1e-5f) ? saturate((t - p0) / (p1 - p0)) : 0.0f;
+                res = lerp(stopCol[k].rgb, stopCol[k + 1].rgb, f);
+            }
+        }
+    }
     return clamp(res, 0.0f, 4.0f);
 }
 
@@ -2739,13 +2930,16 @@ float4 ps_mot_slidecut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
             float delay = uf * stag;
             float lp = eval_ease_sc((pRaw - delay) / max(1.0f - stag, 0.05f), ez);
             float cov = 0.0f;
+            float shdD = 1e6f;
             if (mId == 0) {
                 float edge = lerp(-span1, span1, lp);
                 cov = 1.0f - smoothstep(edge - 1.2f, edge + 1.2f, proj1);
+                shdD = proj1 - edge;
             } else if (mId == 1) {
                 float rad = lp * diag * 0.62f;
                 float dShape = ((li & 1u) == 0u) ? (length(rel) - rad) : sd_hex_sc(float2(rel.x * cos(a1) - rel.y * sin(a1), rel.x * sin(a1) + rel.y * cos(a1)), rad * 0.92f);
                 cov = 1.0f - smoothstep(-1.2f, 1.2f, dShape);
+                shdD = dShape;
             } else if (mId == 2) {
                 float ang = (abs(rel.x) + abs(rel.y) > 1e-4f) ? atan2(rel.y, rel.x) : 0.0f;
                 float uAng = frac((ang - a1) / 6.2831853f);
@@ -2753,6 +2947,7 @@ float4 ps_mot_slidecut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
                 float curtEdge = lp * span1;
                 float curtCov = 1.0f - smoothstep(curtEdge - 1.2f, curtEdge + 1.2f, abs(proj1));
                 cov = ((li & 1u) == 0u) ? fanCov : curtCov;
+                shdD = ((li & 1u) == 0u) ? ((uAng - lp) * max(length(rel), 40.0f)) : (abs(proj1) - curtEdge);
             } else if (mId == 3) {
                 float p1 = dot(rel, dir1);
                 float p2 = dot(rel, dir2);
@@ -2762,6 +2957,7 @@ float4 ps_mot_slidecut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
                 float cA = 1.0f - smoothstep(e1 - 1.2f, e1 + 1.2f, p1);
                 float cB = 1.0f - smoothstep(e2 - 1.2f, e2 + 1.2f, p2);
                 cov = saturate(cA * cB);
+                shdD = max(p1 - e1, p2 - e2);
             } else {
                 float bandW = (spanP * 2.0f) / (float)nL;
                 float bandC = -spanP + ((float)li + 0.5f) * bandW;
@@ -2771,6 +2967,13 @@ float4 ps_mot_slidecut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
                 float cPos = lerp(-span1 - segH, span1 + segH, lp) * dirSgn;
                 float inStick = 1.0f - smoothstep(segH - 1.2f, segH + 1.2f, abs(proj1 - cPos));
                 cov = inBand * inStick;
+                shdD = max(abs(perp1 - bandC) - bandW * 0.5f, abs(proj1 - cPos) - segH);
+            }
+
+            // Soft leading-edge cast shadow onto lower layers
+            if (shdD > 0.0f && shdD < 26.0f && outA > 1e-4f && lp > 0.01f && lp < 0.99f) {
+                float dropSh = exp(-shdD * 0.14f) * 0.30f * opac;
+                outPre *= (1.0f - dropSh);
             }
 
             float la = cov * opac;
@@ -2780,7 +2983,8 @@ float4 ps_mot_slidecut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
                     layerCol = origRgb;
                     la *= oa;
                 } else {
-                    layerCol = sample_pal_sc(uf) * patRgb;
+                    float edgeSheen = exp(-abs(shdD) * 0.38f) * 0.12f;
+                    layerCol = sample_pal_sc(uf) * patRgb + float3(edgeSheen, edgeSheen, edgeSheen);
                 }
                 outPre = layerCol * la + outPre * (1.0f - la);
                 outA = saturate(la + outA * (1.0f - la));
@@ -2820,18 +3024,37 @@ local function hex_rgb01(col)
            (c % 256) / 255.0
 end
 
-local function eval_clist(clist, u, def_hex)
-    if raw_type(clist) ~= "table" or #clist == 0 then return hex_rgb01(def_hex) end
-    local n = #clist
-    if n == 1 then return hex_rgb01(clist[1].col or def_hex) end
-    local x = safe_clamp(u, 0.0, 1.0, 0.0) * (n - 1)
-    local i0 = math_max(0, math_min(n - 2, math_floor(x)))
-    local f = x - i0
-    local c_a = clist[i0 + 1]
-    local c_b = clist[i0 + 2]
-    local r0, g0, b0 = hex_rgb01((raw_type(c_a) == "table" and c_a.col) or def_hex)
-    local r1, g1, b1 = hex_rgb01((raw_type(c_b) == "table" and c_b.col) or def_hex)
-    return r0 + (r1 - r0) * f, g0 + (g1 - g0) * f, b0 + (b1 - b0) * f
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function build_sorted_stops(clist, defs)
+    local stops = {}
+    if raw_type(clist) == "table" and #clist > 0 then
+        local n = math_min(8, #clist)
+        for i = 1, n do
+            local it = clist[i]
+            local col_v = (raw_type(it) == "table" and it.col) or defs[((i - 1) % #defs) + 1]
+            local pos_v = (raw_type(it) == "table" and raw_type(it.pos) == "number") and it.pos or ((n > 1) and ((i - 1) / (n - 1)) or 0.0)
+            local r, g, b = hex_rgb01(col_v)
+            stops[i] = { r = r, g = g, b = b, pos = safe_clamp(pos_v, 0.0, 1.0, (n > 1) and ((i - 1) / (n - 1)) or 0.0) }
+        end
+        for i = 2, n do
+            local key = stops[i]
+            local j = i - 1
+            while j >= 1 and stops[j].pos > key.pos do
+                stops[j + 1] = stops[j]
+                j = j - 1
+            end
+            stops[j + 1] = key
+        end
+        return stops, n
+    end
+    local n = math_min(8, #defs)
+    for i = 1, n do
+        local r, g, b = hex_rgb01(defs[i])
+        stops[i] = { r = r, g = g, b = b, pos = (n > 1) and ((i - 1) / (n - 1)) or 0.0 }
+    end
+    return stops, n
 end
 
 local w, h = obj.getpixel()
@@ -2853,50 +3076,105 @@ local fg_f    = (sc_fg ~= 0) and 1.0 or 0.0
 local use_pat = 0.0
 local pat_buf = "object"
 if raw_type(sc_pat) == "string" and sc_pat ~= "" and #sc_pat <= 260 and not sc_pat:find("[%z\1-\31]") then
-    local nat = B and B.core() or nil
-    obj.copybuffer("cache:aul2_sc_save", "object")
-    local ok_ld = false
-    if nat and raw_type(nat.load_image_wic) == "function" then
-        local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, sc_pat)
-        if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
-            local dw, dh = math_max(1, math_min(4096, math_floor(sw))), math_max(1, math_min(4096, math_floor(sh)))
-            obj.setoption("drawtarget", "tempbuffer", dw, dh)
-            obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
-            local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
-            if dst and pw == dw and ph == dh then
-                local ok_l, ok_px = pcall(nat.load_image_wic, sc_pat, dst, dw, dh)
-                if ok_l and ok_px then
-                    obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
-                    obj.copybuffer("cache:aul2_sc_pat", "tempbuffer")
-                    ok_ld = true
-                end
-            end
-            obj.setoption("drawtarget", "framebuffer")
-        end
+    _G._AUL2_BUS = _G._AUL2_BUS or {}
+    local pcache = _G._AUL2_BUS.sc_pat_cache
+    if raw_type(pcache) ~= "table" then
+        pcache = { order = {}, map = {} }
+        _G._AUL2_BUS.sc_pat_cache = pcache
     end
-    if not ok_ld and raw_type(obj.load) == "function" then
-        if pcall(obj.load, "image", sc_pat) then
-            obj.copybuffer("cache:aul2_sc_pat", "object")
+    local entry = pcache.map[sc_pat]
+    local ok_ld = false
+    if entry and entry.buf and entry.w >= 1 and entry.h >= 1 and raw_type(obj.putpixeldata) == "function" then
+        obj.clearbuffer("cache:aul2_sc_pat", entry.w, entry.h)
+        if pcall(obj.putpixeldata, "cache:aul2_sc_pat", entry.buf, entry.w, entry.h, "rgba") then
             ok_ld = true
         end
     end
-    obj.copybuffer("object", "cache:aul2_sc_save")
+    if not ok_ld then
+        local nat = B and B.core() or nil
+        obj.copybuffer("cache:aul2_sc_save", "object")
+        local loaded_w, loaded_h = 0, 0
+        if nat and raw_type(nat.load_image_wic) == "function" then
+            local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, sc_pat)
+            if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
+                local dw, dh = math_max(1, math_min(4096, math_floor(sw))), math_max(1, math_min(4096, math_floor(sh)))
+                if ffi then
+                    local ok_alloc, cbuf = pcall(ffi.new, "uint8_t[?]", dw * dh * 4)
+                    if ok_alloc and cbuf ~= nil then
+                        local ok_l, ok_px = pcall(nat.load_image_wic, sc_pat, cbuf, dw, dh)
+                        if ok_l and ok_px then
+                            obj.clearbuffer("cache:aul2_sc_pat", dw, dh)
+                            if pcall(obj.putpixeldata, "cache:aul2_sc_pat", cbuf, dw, dh, "rgba") then
+                                ok_ld = true
+                                loaded_w, loaded_h = dw, dh
+                                pcache.map[sc_pat] = { buf = cbuf, w = dw, h = dh }
+                                pcache.order[#pcache.order + 1] = sc_pat
+                            end
+                        end
+                    end
+                end
+                if not ok_ld then
+                    obj.setoption("drawtarget", "tempbuffer", dw, dh)
+                    obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+                    local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+                    if dst and pw == dw and ph == dh then
+                        local ok_l, ok_px = pcall(nat.load_image_wic, sc_pat, dst, dw, dh)
+                        if ok_l and ok_px then
+                            obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
+                            obj.copybuffer("cache:aul2_sc_pat", "tempbuffer")
+                            ok_ld = true
+                            loaded_w, loaded_h = dw, dh
+                        end
+                    end
+                    obj.setoption("drawtarget", "framebuffer")
+                end
+            end
+        end
+        if not ok_ld and raw_type(obj.load) == "function" then
+            if pcall(obj.load, "image", sc_pat) then
+                obj.copybuffer("cache:aul2_sc_pat", "object")
+                ok_ld = true
+                if ffi and raw_type(obj.getpixeldata) == "function" then
+                    local ok_g, src_p, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
+                    if ok_g and src_p and raw_type(pw) == "number" and raw_type(ph) == "number" and pw >= 1 and ph >= 1 and pw <= 4096 and ph <= 4096 then
+                        local ok_a, cbuf = pcall(ffi.new, "uint8_t[?]", pw * ph * 4)
+                        if ok_a and cbuf ~= nil then
+                            pcall(ffi.copy, cbuf, src_p, pw * ph * 4)
+                            pcache.map[sc_pat] = { buf = cbuf, w = pw, h = ph }
+                            pcache.order[#pcache.order + 1] = sc_pat
+                        end
+                    end
+                end
+            end
+        end
+        if #pcache.order > 6 then
+            local keep_e = pcache.map[sc_pat]
+            pcache.map = {}
+            pcache.order = {}
+            if keep_e then
+                pcache.map[sc_pat] = keep_e
+                pcache.order[1] = sc_pat
+            end
+        end
+        obj.copybuffer("object", "cache:aul2_sc_save")
+    end
     if ok_ld then use_pat = 1.0; pat_buf = "cache:aul2_sc_pat" end
 end
 
-local defs = { 0x0f172a, 0x38bdf8, 0x818cf8, 0xa855f7, 0xec4899, 0xf43f5e }
-local pal = {}
-for pi = 0, 5 do
-    local r, g, b = eval_clist(sc_cols, pi / 5.0, defs[pi + 1])
-    pal[pi * 3 + 1], pal[pi * 3 + 2], pal[pi * 3 + 3] = r, g, b
+local defs = { 0x0f172a, 0x38bdf8, 0xa855f7, 0xf43f5e }
+local stops, n_stops = build_sorted_stops(sc_cols, defs)
+local cb = {
+    w, h, mode_id, prog, n_lay, ang1, ang2, stag, ez, opac, slen, rev_f, fg_f, use_pat, n_stops, 0.0
+}
+for si = 1, 8 do
+    local st = stops[math_min(si, n_stops)]
+    cb[#cb + 1] = st.r
+    cb[#cb + 1] = st.g
+    cb[#cb + 1] = st.b
+    cb[#cb + 1] = st.pos
 end
 
-obj.pixelshader("ps_mot_slidecut", "object", { "object", pat_buf }, {
-    w, h, mode_id, prog, n_lay, ang1, ang2, stag, ez, opac, slen, rev_f, fg_f, use_pat, 0.0, 0.0,
-    pal[1], pal[2], pal[3], pal[4], pal[5], pal[6], pal[7], pal[8], pal[9],
-    pal[10], pal[11], pal[12], pal[13], pal[14], pal[15], pal[16], pal[17], pal[18],
-    0.0, 0.0
-}, "copy", "clamp")
+obj.pixelshader("ps_mot_slidecut", "object", { "object", pat_buf }, cb, "copy", "clamp")
 
 @動的グリッド
 --information:Aul2Box 再帰2D BSPモンドリアン/弁当グリッド・1D伸縮フレックス自動配置
@@ -2915,6 +3193,176 @@ obj.pixelshader("ps_mot_slidecut", "object", { "object", pat_buf }, {
 --check@dg_vert:縦方向,0
 --check@dg_indv:個別対応,1
 --track@dg_seed:シード,1,9999,777,1
+
+--[[pixelshader@ps_mot_bento_bsp:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float outW;
+    float outH;
+    float nCells;
+    float cornerR;
+    float bevelStr;
+    float shadowStr;
+    float pad0;
+    float pad1;
+    float4 cellRect[32];
+    float4 cellUv[32];
+};
+
+float safe_dg(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float sd_rbox_dg(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r, r);
+    return min(max(q.x, q.y), 0.0f) + length(max(q, 0.0f)) - r;
+}
+
+float4 ps_mot_bento_bsp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_dg(outW, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_dg(outH, 1.0f, 8192.0f), 1.0f);
+    uint cnt = (uint)clamp((int)floor(safe_dg(nCells, 1.0f, 32.0f) + 0.5f), 1, 32);
+    float rBase = safe_dg(cornerR, 0.0f, 64.0f);
+    float bev = safe_dg(bevelStr, 0.0f, 1.0f);
+    float shS = safe_dg(shadowStr, 0.0f, 1.0f);
+
+    float2 p = pos.xy - float2(W * 0.5f, H * 0.5f);
+    float shadowAcc = 0.0f;
+    float4 bestCell = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float bestCov = 0.0f;
+
+    [loop]
+    for (uint i = 0u; i < cnt; ++i) {
+        float4 rc = cellRect[i];
+        float2 cMid = 0.5f * (rc.xy + rc.zw);
+        float2 cHalf = max(0.5f * (rc.zw - rc.xy), float2(1.0f, 1.0f));
+        float r = min(rBase, min(cHalf.x, cHalf.y) * 0.42f);
+        float2 lp = p - cMid;
+
+        // Soft ambient drop shadow cast into cell gaps
+        if (shS > 1e-3f) {
+            float dSh = sd_rbox_dg(lp - float2(1.5f, 4.0f), cHalf, r);
+            if (dSh > -2.0f && dSh < 24.0f) {
+                float sVal = exp(-max(dSh, 0.0f) * 0.22f) * 0.42f * shS;
+                shadowAcc = max(shadowAcc, sVal);
+            }
+        }
+
+        float d = sd_rbox_dg(lp, cHalf, r);
+        if (d < 1.25f) {
+            float cov = 1.0f - smoothstep(-0.75f, 0.75f, d);
+            if (cov > bestCov) {
+                float2 fuv = saturate((lp + cHalf) / max(cHalf * 2.0f, float2(1e-4f, 1e-4f)));
+                float4 ur = cellUv[i];
+                float2 suv = lerp(ur.xy, ur.zw, fuv);
+                float4 s = src.SampleLevel(smp, suv, 0.0f);
+                float sa = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+                float3 rgb = (sa > 1e-5f) ? clamp(s.rgb / sa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+                // Rounded-corner bevel rim lighting (top-left specular highlight, bottom-right subtle shade)
+                if (bev > 1e-3f && d > -9.0f) {
+                    float edgeBand = 1.0f - smoothstep(0.0f, 5.5f, -d);
+                    float2 grad = float2(
+                        sd_rbox_dg(lp + float2(1.0f, 0.0f), cHalf, r) - d,
+                        sd_rbox_dg(lp + float2(0.0f, 1.0f), cHalf, r) - d
+                    );
+                    float gLen = max(sqrt(dot(grad, grad)), 1e-4f);
+                    float2 n2 = grad / gLen;
+                    float bevelDot = dot(n2, float2(-0.7071f, -0.7071f));
+                    float hiRim = max(bevelDot, 0.0f) * edgeBand * 0.28f * bev;
+                    float loRim = max(-bevelDot, 0.0f) * edgeBand * 0.22f * bev;
+                    float hair = (1.0f - smoothstep(0.0f, 1.6f, -d)) * 0.14f * bev;
+                    rgb = rgb * (1.0f - loRim) + float3(hiRim + hair, hiRim + hair, hiRim + hair);
+                }
+                float ca = sa * cov;
+                bestCell = float4(clamp(rgb, 0.0f, 65000.0f) * ca, ca);
+                bestCov = cov;
+            }
+        }
+    }
+
+    float shA = shadowAcc * (1.0f - bestCov);
+    float outA = saturate(bestCell.a + shA * (1.0f - bestCell.a));
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outPre = bestCell.rgb + float3(0.01f, 0.015f, 0.025f) * shA * (1.0f - bestCell.a);
+    return float4(clamp(outPre / outA, 0.0f, 65000.0f) * outA, outA);
+}
+]]
+
+--[[pixelshader@ps_mot_bento_cell:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float cellW;
+    float cellH;
+    float cornerR;
+    float bevelStr;
+    float shadowStr;
+    float u0;
+    float v0;
+    float u1;
+    float v1;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float safe_dc2(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float sd_rbox_c(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r, r);
+    return min(max(q.x, q.y), 0.0f) + length(max(q, 0.0f)) - r;
+}
+
+float4 ps_mot_bento_cell(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_dc2(cellW, 2.0f, 8192.0f), 2.0f);
+    float H = max(safe_dc2(cellH, 2.0f, 8192.0f), 2.0f);
+    float padPx = 10.0f * safe_dc2(shadowStr, 0.0f, 1.0f);
+    float2 cHalf = max(float2(W, H) * 0.5f - float2(padPx, padPx), float2(2.0f, 2.0f));
+    float r = min(safe_dc2(cornerR, 0.0f, 64.0f), min(cHalf.x, cHalf.y) * 0.42f);
+    float bev = safe_dc2(bevelStr, 0.0f, 1.0f);
+    float shS = safe_dc2(shadowStr, 0.0f, 1.0f);
+
+    float2 lp = (uv - 0.5f) * float2(W, H);
+    float dSh = sd_rbox_c(lp - float2(1.5f, 3.5f), cHalf, r);
+    float shA = (shS > 1e-3f && dSh > -2.0f) ? (exp(-max(dSh, 0.0f) * 0.28f) * 0.40f * shS) : 0.0f;
+
+    float d = sd_rbox_c(lp, cHalf, r);
+    float cov = 1.0f - smoothstep(-0.75f, 0.75f, d);
+    float2 fuv = saturate((lp + cHalf) / max(cHalf * 2.0f, float2(1e-4f, 1e-4f)));
+    float2 suv = float2(lerp(u0, u1, fuv.x), lerp(v0, v1, fuv.y));
+    float4 s = src.SampleLevel(smp, suv, 0.0f);
+    float sa = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+    float3 rgb = (sa > 1e-5f) ? clamp(s.rgb / sa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    if (bev > 1e-3f && cov > 1e-4f && d > -9.0f) {
+        float edgeBand = 1.0f - smoothstep(0.0f, 5.5f, -d);
+        float2 grad = float2(
+            sd_rbox_c(lp + float2(1.0f, 0.0f), cHalf, r) - d,
+            sd_rbox_c(lp + float2(0.0f, 1.0f), cHalf, r) - d
+        );
+        float gLen = max(sqrt(dot(grad, grad)), 1e-4f);
+        float2 n2 = grad / gLen;
+        float bDot = dot(n2, float2(-0.7071f, -0.7071f));
+        float hiRim = max(bDot, 0.0f) * edgeBand * 0.28f * bev;
+        float loRim = max(-bDot, 0.0f) * edgeBand * 0.22f * bev;
+        float hair = (1.0f - smoothstep(0.0f, 1.6f, -d)) * 0.14f * bev;
+        rgb = rgb * (1.0f - loRim) + float3(hiRim + hair, hiRim + hair, hiRim + hair);
+    }
+
+    float ca = sa * cov;
+    float shEff = shA * (1.0f - cov);
+    float outA = saturate(ca + shEff * (1.0f - ca));
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outPre = rgb * ca + float3(0.01f, 0.015f, 0.025f) * shEff * (1.0f - ca);
+    return float4(clamp(outPre / outA, 0.0f, 65000.0f) * outA, outA);
+}
+]]
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -3033,31 +3481,70 @@ else
 end
 
 local hw, hh = w * 0.5, h * 0.5
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local polish_u = aff * ((gap > 0.5) and math_min(1.0, gap / 6.0) or 0.55)
+local corner_r = math_min(22.0, math_max(4.0, gap * 1.45 + 4.0)) * polish_u
+
 if mode == 2 then
-    -- Single-image BSP bento tile split
-    local verts, vn = {}, 0
+    -- Single-image BSP bento tile split with rounded-corner bevel & subtle drop-shadow polish
     local invRW, invRH = 1.0 / reg_w, 1.0 / reg_h
-    for i = 1, #cells do
-        local c = cells[i]
-        local u0 = math_max(0.0, math_min(1.0, (c.x0 + reg_w * 0.5) * invRW))
-        local u1 = math_max(0.0, math_min(1.0, (c.x1 + reg_w * 0.5) * invRW))
-        local v0 = math_max(0.0, math_min(1.0, (c.y0 + reg_h * 0.5) * invRH))
-        local v1 = math_max(0.0, math_min(1.0, (c.y1 + reg_h * 0.5) * invRH))
-        local ox0, oy0 = -hw + u0 * w, -hh + v0 * h
-        local ox1, oy1 = -hw + u1 * w, -hh + v1 * h
-        local x0 = ox0 + (c.x0 - ox0) * aff
-        local y0 = oy0 + (c.y0 - oy0) * aff
-        local x1 = ox1 + (c.x1 - ox1) * aff
-        local y1 = oy1 + (c.y1 - oy1) * aff
-        verts[vn + 1] = { x0, y0, 0.0, u0, v0 }
-        verts[vn + 2] = { x1, y0, 0.0, u1, v0 }
-        verts[vn + 3] = { x1, y1, 0.0, u1, v1 }
-        verts[vn + 4] = { x0, y1, 0.0, u0, v1 }
-        vn = vn + 4
+    local n_draw = math_min(32, #cells)
+    if has_ps and n_draw >= 1 then
+        local out_w = math_max(1, math_min(8192, math_floor(w + (reg_w - w) * aff + 24.0 * polish_u + 0.5)))
+        local out_h = math_max(1, math_min(8192, math_floor(h + (reg_h - h) * aff + 24.0 * polish_u + 0.5)))
+        local cb = { out_w, out_h, n_draw, corner_r, polish_u, polish_u, 0.0, 0.0 }
+        local uv_cb = {}
+        for i = 1, 32 do
+            if i <= n_draw then
+                local c = cells[i]
+                local u0 = math_max(0.0, math_min(1.0, (c.x0 + reg_w * 0.5) * invRW))
+                local u1 = math_max(0.0, math_min(1.0, (c.x1 + reg_w * 0.5) * invRW))
+                local v0 = math_max(0.0, math_min(1.0, (c.y0 + reg_h * 0.5) * invRH))
+                local v1 = math_max(0.0, math_min(1.0, (c.y1 + reg_h * 0.5) * invRH))
+                local ox0, oy0 = -hw + u0 * w, -hh + v0 * h
+                local ox1, oy1 = -hw + u1 * w, -hh + v1 * h
+                cb[#cb + 1] = ox0 + (c.x0 - ox0) * aff
+                cb[#cb + 1] = oy0 + (c.y0 - oy0) * aff
+                cb[#cb + 1] = ox1 + (c.x1 - ox1) * aff
+                cb[#cb + 1] = oy1 + (c.y1 - oy1) * aff
+                uv_cb[#uv_cb + 1] = u0; uv_cb[#uv_cb + 1] = v0
+                uv_cb[#uv_cb + 1] = u1; uv_cb[#uv_cb + 1] = v1
+            else
+                cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0; cb[#cb + 1] = 0.0
+                uv_cb[#uv_cb + 1] = 0.0; uv_cb[#uv_cb + 1] = 0.0; uv_cb[#uv_cb + 1] = 0.0; uv_cb[#uv_cb + 1] = 0.0
+            end
+        end
+        for k = 1, #uv_cb do cb[#cb + 1] = uv_cb[k] end
+        obj.copybuffer("cache:aul2_dg_src", "object")
+        obj.setoption("drawtarget", "tempbuffer", out_w, out_h)
+        obj.clearbuffer("tempbuffer", out_w, out_h)
+        obj.pixelshader("ps_mot_bento_bsp", "tempbuffer", "cache:aul2_dg_src", cb, "copy", "clamp")
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+    else
+        local verts, vn = {}, 0
+        for i = 1, #cells do
+            local c = cells[i]
+            local u0 = math_max(0.0, math_min(1.0, (c.x0 + reg_w * 0.5) * invRW))
+            local u1 = math_max(0.0, math_min(1.0, (c.x1 + reg_w * 0.5) * invRW))
+            local v0 = math_max(0.0, math_min(1.0, (c.y0 + reg_h * 0.5) * invRH))
+            local v1 = math_max(0.0, math_min(1.0, (c.y1 + reg_h * 0.5) * invRH))
+            local ox0, oy0 = -hw + u0 * w, -hh + v0 * h
+            local ox1, oy1 = -hw + u1 * w, -hh + v1 * h
+            local x0 = ox0 + (c.x0 - ox0) * aff
+            local y0 = oy0 + (c.y0 - oy0) * aff
+            local x1 = ox1 + (c.x1 - ox1) * aff
+            local y1 = oy1 + (c.y1 - oy1) * aff
+            verts[vn + 1] = { x0, y0, 0.0, u0, v0 }
+            verts[vn + 2] = { x1, y0, 0.0, u1, v0 }
+            verts[vn + 3] = { x1, y1, 0.0, u1, v1 }
+            verts[vn + 4] = { x0, y1, 0.0, u0, v1 }
+            vn = vn + 4
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
     end
-    if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 else
-    -- Individual object (or selected cell) auto-layout
+    -- Individual object (or selected cell) auto-layout with Bento rounded bevel + drop shadow
     local cid = (obj_idx % #cells) + 1
     local c = cells[cid]
     local tw, th = math_max(2.0, c.x1 - c.x0), math_max(2.0, c.y1 - c.y0)
@@ -3085,15 +3572,29 @@ else
     end
     local fw = w + (draw_w - w) * aff
     local fh = h + (draw_h - h) * aff
-    local hfw, hfh = fw * 0.5, fh * 0.5
     local fu0, fu1 = u0 * aff, 1.0 - (1.0 - u1) * aff
     local fv0, fv1 = v0 * aff, 1.0 - (1.0 - v1) * aff
-    obj.drawpoly({
-        { -hfw, -hfh, 0.0, fu0, fv0 },
-        {  hfw, -hfh, 0.0, fu1, fv0 },
-        {  hfw,  hfh, 0.0, fu1, fv1 },
-        { -hfw,  hfh, 0.0, fu0, fv1 }
-    }, 4, 1.0)
+    if has_ps and polish_u > 0.01 then
+        local pad_s = 10.0 * polish_u
+        local out_w = math_max(2, math_min(8192, math_floor(fw + pad_s * 2.0 + 0.5)))
+        local out_h = math_max(2, math_min(8192, math_floor(fh + pad_s * 2.0 + 0.5)))
+        obj.copybuffer("cache:aul2_dg_csrc", "object")
+        obj.setoption("drawtarget", "tempbuffer", out_w, out_h)
+        obj.clearbuffer("tempbuffer", out_w, out_h)
+        obj.pixelshader("ps_mot_bento_cell", "tempbuffer", "cache:aul2_dg_csrc", {
+            out_w, out_h, corner_r, polish_u, polish_u, fu0, fv0, fu1, fv1, 0.0, 0.0, 0.0
+        }, "copy", "clamp")
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+    else
+        local hfw, hfh = fw * 0.5, fh * 0.5
+        obj.drawpoly({
+            { -hfw, -hfh, 0.0, fu0, fv0 },
+            {  hfw, -hfh, 0.0, fu1, fv0 },
+            {  hfw,  hfh, 0.0, fu1, fv1 },
+            { -hfw,  hfh, 0.0, fu0, fv1 }
+        }, 4, 1.0)
+    end
 end
 
 @巻物と渦3D
@@ -3112,6 +3613,109 @@ end
 --select@sv_bsrc:裏面種=0,同画=0,単色=1,ミラー=2,キャッシュ=3
 --string@sv_bcid:裏面ID,scroll_back
 --color@sv_bcol:裏面色,0x1e293b
+
+--[[pixelshader@ps_mot_sv_shade:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float modeId;
+    float prog;
+    float radD;
+    float shdAmt;
+    float isVert;
+    float isInv;
+    float passBack;
+    float corrV;
+    float twVal;
+    float openAng;
+};
+
+float safe_sv(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_mot_sv_shade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_sv(width, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_sv(height, 1.0f, 8192.0f), 1.0f);
+    float shd = safe_sv(shdAmt, 0.0f, 1.0f);
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(c.rgb / a, 0.0f, 65000.0f);
+    if (shd <= 1e-4f) return float4(rgb * a, a);
+
+    float3 L = float3(-0.38f, -0.45f, -0.81f);
+    float3 Hv = float3(-0.20f, -0.24f, -0.95f);
+    float diff = 1.0f;
+    float spec = 0.0f;
+
+    if (modeId < 0.5f) {
+        // Mode 0: Archimedean spiral scroll (front + back normal-based shading + roll contact shadow)
+        float span = (isVert > 0.5f) ? H : W;
+        float u = (isVert > 0.5f) ? uv.y : uv.x;
+        float cutU = safe_sv(prog, 0.0f, 1.0f);
+        float R = max(safe_sv(radD, 8.0f, 2000.0f), 8.0f);
+        float dFlat = (isInv > 0.5f) ? ((u - cutU) * span) : ((cutU - u) * span);
+        if (dFlat <= 0.0f) {
+            // Flat unrolled region: soft contact shadow cast by rolled cylinder
+            float distB = -dFlat;
+            float rollShadow = exp(-distB / max(R * 0.72f, 6.0f)) * 0.52f * shd * saturate(prog * 4.0f);
+            diff = 1.0f - rollShadow;
+        } else {
+            float th = dFlat / R;
+            float sgnDir = (isInv > 0.5f) ? 1.0f : -1.0f;
+            float st = sin(th);
+            float ct = cos(th);
+            float3 N = (isVert > 0.5f) ? float3(0.0f, st * sgnDir, -ct) : float3(st * sgnDir, 0.0f, -ct);
+            if (passBack > 0.5f) N = -N;
+            float ndl = saturate(dot(N, L));
+            float ndh = saturate(dot(N, Hv));
+            float coilDepth = saturate(th / 12.56637f);
+            float innerAO = 1.0f - coilDepth * 0.34f * shd;
+            diff = lerp(1.0f, (0.34f + 0.72f * ndl) * innerAO, shd);
+            spec = pow(max(ndh, 0.0f), 22.0f) * 0.28f * shd * (1.0f - coilDepth * 0.5f);
+        }
+    } else if (modeId < 1.5f) {
+        // Mode 1: Double-door 3D hinge directional shading on both leaves
+        float u = (isVert > 0.5f) ? uv.y : uv.x;
+        float leafSgn = (u < 0.5f) ? 1.0f : -1.0f;
+        float ca = cos(openAng);
+        float sa = sin(openAng) * leafSgn;
+        float3 N = (isVert > 0.5f) ? float3(0.0f, sa, -ca) : float3(sa, 0.0f, -ca);
+        if (passBack > 0.5f) N = -N;
+        float ndl = saturate(dot(N, L));
+        float ndh = saturate(dot(N, Hv));
+        float seamAO = exp(-abs(u - 0.5f) * 28.0f) * 0.18f * shd * abs(sin(openAng));
+        diff = lerp(1.0f, 0.38f + 0.68f * ndl, shd) - seamAO;
+        spec = pow(max(ndh, 0.0f), 20.0f) * 0.24f * shd;
+    } else {
+        // Mode 2: 3D Vortex funnel directional slope shading + smooth depth darkening
+        float2 p = float2((uv.x - 0.5f) * W, (uv.y - 0.5f) * H);
+        float rMax = max(min(W, H) * 0.5f, 1.0f);
+        float r = length(p);
+        float rn = saturate(r / rMax);
+        float env = smoothstep(1.0f, 0.0f, rn);
+        float depth = safe_sv(radD, 1.0f, 2000.0f) * safe_sv(prog, 0.0f, 1.0f) * ((isInv > 0.5f) ? -1.0f : 1.0f);
+        float corr = max(safe_sv(corrV, 10.0f, 1000.0f), 10.0f);
+        float slope = abs(depth) * env / max(r + corr, 10.0f);
+        float2 rDir = (r > 1e-3f) ? (p / r) : float2(0.0f, 0.0f);
+        float3 Nraw = float3(-rDir.x * slope * 0.85f, -rDir.y * slope * 0.85f, -1.0f);
+        float nLen = max(sqrt(dot(Nraw, Nraw)), 1e-5f);
+        float3 N = Nraw / nLen;
+        float ndl = saturate(dot(N, L));
+        float ndh = saturate(dot(N, Hv));
+        float funnelAO = 1.0f - env * env * 0.48f * shd * saturate(prog);
+        diff = lerp(1.0f, (0.42f + 0.66f * ndl) * funnelAO, shd);
+        spec = pow(max(ndh, 0.0f), 18.0f) * 0.22f * shd * env;
+    }
+
+    float3 outRgb = rgb * max(diff, 0.08f) + float3(spec, spec, spec);
+    return float4(clamp(outRgb, 0.0f, 65000.0f) * a, a);
+}
+]]
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -3153,10 +3757,14 @@ local shd   = safe_clamp(sv_shd, 0.0, 100.0, 35.0) * 0.01
 local bsrc  = math_floor(safe_clamp(sv_bsrc, 0, 3, 0) + 0.5)
 local br, bg, bb = hex_rgb01(sv_bcol)
 local hw, hh = w * 0.5, h * 0.5
+local has_ps = (raw_type(obj.pixelshader) == "function")
+local tbl_sort = table.sort
+
+local function sort_strips_desc_z(a, b) return a.z > b.z end
 
 if mode == 0 then
-    -- True 3D Archimedean spiral scroll curl with front/back culling & shading
-    local Nw = math_max(4, math_min(160, div_n))
+    -- True 3D Archimedean spiral scroll curl with normal-lit front/back + back-to-front spiral depth sort
+    local Nw = math_max(8, math_min(160, div_n))
     local span = is_v and h or w
     local step = span / Nw
     local R = math_max(8.0, rad_d)
@@ -3168,28 +3776,27 @@ if mode == 0 then
     local function spiral_pos(idx_f)
         local flat_s = idx_f * step
         if is_in then
-            if idx_f <= cut_i then return flat_s, 0.0, false end
+            if idx_f <= cut_i then return flat_s, 0.0, false, 0.0 end
             local r = math_max(4.0, R - dr * idx_f)
             local th = (flat_s - cut_x) / R
             local s_p = cut_x + math_sin(th) * r
             local z_p = math_cos(th) * r - R_ref
-            return s_p, z_p, (math_cos(th) < 0.0)
+            return s_p, z_p, (math_cos(th) < 0.0), th
         else
-            if idx_f >= cut_i then return flat_s, 0.0, false end
+            if idx_f >= cut_i then return flat_s, 0.0, false, 0.0 end
             local r = math_max(4.0, R - dr * (Nw - idx_f))
             local th = -(flat_s - cut_x) / R
             local s_p = cut_x - math_sin(th) * r
             local z_p = math_cos(th) * r - R_ref
-            return s_p, z_p, (math_cos(th) < 0.0)
+            return s_p, z_p, (math_cos(th) < 0.0), th
         end
     end
 
-    local fv, fvn = {}, 0
-    local bv, bvn = {}, 0
-    local bcv, bcvn = {}, 0
+    local strips, sn = {}, 0
+    local lx_s, ly_s, lz_s = -0.38, -0.45, -0.81
     for i = 0, Nw - 1 do
-        local s0, z0, bk0 = spiral_pos(i)
-        local s1, z1, bk1 = spiral_pos(i + 1)
+        local s0, z0, bk0, th0 = spiral_pos(i)
+        local s1, z1, bk1, th1 = spiral_pos(i + 1)
         local u0, u1 = i / Nw, (i + 1) / Nw
         local p0, p1, p2, p3
         if is_v then
@@ -3203,41 +3810,92 @@ if mode == 0 then
             p2 = { s1 - hw,  hh, z1, u1, 1.0 }
             p3 = { s0 - hw,  hh, z0, u0, 1.0 }
         end
+        local th_m = 0.5 * (th0 + th1)
         local is_back = (bk0 and bk1)
+        local kind = 0 -- 0=front, 1=back_solid, 2=back_tex
+        local lit = 1.0
         if is_back and bsrc ~= 0 then
             if bsrc == 1 then
-                local lit = 1.0 - shd * 0.45
-                bcv[bcvn + 1] = { p0[1], p0[2], p0[3], br * lit, bg * lit, bb * lit, 1.0 }
-                bcv[bcvn + 2] = { p1[1], p1[2], p1[3], br * lit, bg * lit, bb * lit, 1.0 }
-                bcv[bcvn + 3] = { p2[1], p2[2], p2[3], br * lit, bg * lit, bb * lit, 1.0 }
-                bcv[bcvn + 4] = { p3[1], p3[2], p3[3], br * lit, bg * lit, bb * lit, 1.0 }
-                bcvn = bcvn + 4
+                kind = 1
+                local sgn_d = is_in and 1.0 or -1.0
+                local nx = is_v and 0.0 or (-math_sin(th_m) * sgn_d)
+                local ny = is_v and (-math_sin(th_m) * sgn_d) or 0.0
+                local nz = math_cos(th_m)
+                local ndl = math_max(0.0, nx * lx_s + ny * ly_s + nz * lz_s)
+                local coil_ao = 1.0 - math_min(1.0, th_m / 12.56637) * 0.34 * shd
+                lit = (1.0 - shd) + shd * (0.34 + 0.72 * ndl) * coil_ao
             else
+                kind = 2
                 if bsrc == 2 then
                     if is_v then p0[5], p1[5], p2[5], p3[5] = 1.0 - u0, 1.0 - u0, 1.0 - u1, 1.0 - u1
                     else p0[4], p1[4], p2[4], p3[4] = 1.0 - u0, 1.0 - u1, 1.0 - u1, 1.0 - u0 end
                 end
-                bv[bvn + 1] = p0; bv[bvn + 2] = p1; bv[bvn + 3] = p2; bv[bvn + 4] = p3
-                bvn = bvn + 4
             end
-        else
-            fv[fvn + 1] = p0; fv[fvn + 2] = p1; fv[fvn + 3] = p2; fv[fvn + 4] = p3
-            fvn = fvn + 4
         end
-    end
-    if fvn >= 4 then obj.drawpoly(fv, 4, 1.0) end
-    if bcvn >= 4 then
-        obj.drawpoly(bcv, 4, 1.0)
-    elseif bvn >= 4 then
-        if bsrc == 3 then
-            local cid = (raw_type(sv_bcid) == "string" and sv_bcid ~= "") and sv_bcid or "scroll_back"
-            pcall(obj.copybuffer, "object", "cache:" .. cid)
-        end
-        obj.drawpoly(bv, 4, 1.0 - shd * 0.25)
+        sn = sn + 1
+        strips[sn] = { z = 0.5 * (z0 + z1), kind = kind, p0 = p0, p1 = p1, p2 = p2, p3 = p3, lit = lit }
     end
 
+    if sn > 1 then tbl_sort(strips, sort_strips_desc_z) end
+
+    if has_ps then
+        obj.copybuffer("cache:aul2_sv_orig", "object")
+        obj.pixelshader("ps_mot_sv_shade", "cache:aul2_sv_front", "cache:aul2_sv_orig", {
+            w, h, 0.0, prog, R, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, 0.0, corr, tw_v, 0.0
+        }, "copy", "clamp")
+        if bsrc == 2 or bsrc == 3 then
+            local b_in = "cache:aul2_sv_orig"
+            if bsrc == 3 then
+                local cid = (raw_type(sv_bcid) == "string" and sv_bcid ~= "") and sv_bcid or "scroll_back"
+                if obj.copybuffer("cache:aul2_sv_braw", "cache:" .. cid) ~= false then b_in = "cache:aul2_sv_braw" end
+            end
+            obj.pixelshader("ps_mot_sv_shade", "cache:aul2_sv_back", b_in, {
+                w, h, 0.0, prog, R, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, 1.0, corr, tw_v, 0.0
+            }, "copy", "clamp")
+        end
+    end
+
+    -- Emit depth-sorted contiguous batches in exact back-to-front spiral order
+    local idx = 1
+    while idx <= sn do
+        local k_run = strips[idx].kind
+        local batch, bn = {}, 0
+        while idx <= sn and strips[idx].kind == k_run do
+            local st = strips[idx]
+            if k_run == 1 then
+                local lt = st.lit
+                local cr_l, cg_l, cb_l = math_min(1.0, br * lt), math_min(1.0, bg * lt), math_min(1.0, bb * lt)
+                batch[bn + 1] = { st.p0[1], st.p0[2], st.p0[3], cr_l, cg_l, cb_l, 1.0 }
+                batch[bn + 2] = { st.p1[1], st.p1[2], st.p1[3], cr_l, cg_l, cb_l, 1.0 }
+                batch[bn + 3] = { st.p2[1], st.p2[2], st.p2[3], cr_l, cg_l, cb_l, 1.0 }
+                batch[bn + 4] = { st.p3[1], st.p3[2], st.p3[3], cr_l, cg_l, cb_l, 1.0 }
+            else
+                batch[bn + 1] = st.p0; batch[bn + 2] = st.p1; batch[bn + 3] = st.p2; batch[bn + 4] = st.p3
+            end
+            bn = bn + 4
+            idx = idx + 1
+        end
+        if bn >= 4 then
+            if k_run == 0 then
+                if has_ps then obj.copybuffer("object", "cache:aul2_sv_front") end
+                obj.drawpoly(batch, 4, 1.0)
+            elseif k_run == 1 then
+                obj.drawpoly(batch, 4, 1.0)
+            else
+                if has_ps then
+                    obj.copybuffer("object", "cache:aul2_sv_back")
+                elseif bsrc == 3 then
+                    local cid = (raw_type(sv_bcid) == "string" and sv_bcid ~= "") and sv_bcid or "scroll_back"
+                    pcall(obj.copybuffer, "object", "cache:" .. cid)
+                end
+                obj.drawpoly(batch, 4, 1.0)
+            end
+        end
+    end
+    if has_ps then obj.copybuffer("object", "cache:aul2_sv_orig") end
+
 elseif mode == 1 then
-    -- Double-door 3D hinge opening
+    -- Double-door 3D hinge opening with normal-based directional shading on BOTH front & back faces
     local open_a = prog * math_pi * (is_in and -1.0 or 1.0)
     local c, s = math_cos(open_a), math_sin(open_a)
     local is_back = (c < 0.0)
@@ -3270,22 +3928,31 @@ elseif mode == 1 then
         }
     end
     if is_back and bsrc == 1 then
-        local lit = 0.55 + 0.45 * math_abs(c)
+        local lit_l = (1.0 - shd) + shd * (0.42 + 0.58 * math_max(0.0, -s * (-0.38) + c * (-0.81)))
+        local lit_r = (1.0 - shd) + shd * (0.42 + 0.58 * math_max(0.0,  s * (-0.38) + c * (-0.81)))
         local cv = {}
-        for k = 1, 4 do cv[k] = { lq[k][1], lq[k][2], lq[k][3], br * lit, bg * lit, bb * lit, 1.0 } end
-        for k = 1, 4 do cv[k + 4] = { rq[k][1], rq[k][2], rq[k][3], br * lit, bg * lit, bb * lit, 1.0 } end
+        for k = 1, 4 do cv[k] = { lq[k][1], lq[k][2], lq[k][3], br * lit_l, bg * lit_l, bb * lit_l, 1.0 } end
+        for k = 1, 4 do cv[k + 4] = { rq[k][1], rq[k][2], rq[k][3], br * lit_r, bg * lit_r, bb * lit_r, 1.0 } end
         obj.drawpoly(cv, 4, 1.0)
     else
+        if has_ps then obj.copybuffer("cache:aul2_sv_orig", "object") end
         if is_back and bsrc == 3 then
             local cid = (raw_type(sv_bcid) == "string" and sv_bcid ~= "") and sv_bcid or "scroll_back"
             pcall(obj.copybuffer, "object", "cache:" .. cid)
         end
+        if has_ps and shd > 1e-4 then
+            obj.copybuffer("cache:aul2_sv_dsrc", "object")
+            obj.pixelshader("ps_mot_sv_shade", "object", "cache:aul2_sv_dsrc", {
+                w, h, 1.0, prog, rad_d, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, is_back and 1.0 or 0.0, corr, tw_v, open_a
+            }, "copy", "clamp")
+        end
         obj.drawpoly({ lq[1], lq[2], lq[3], lq[4], rq[1], rq[2], rq[3], rq[4] }, 4, 1.0)
+        if has_ps then obj.copybuffer("object", "cache:aul2_sv_orig") end
     end
 
 else
-    -- True 3D Vortex Funnel Swirl Mesh
-    local nn = math_max(4, math_min(64, div_n))
+    -- True 3D Vortex Funnel Swirl Mesh with smooth radial blend + normal/depth lighting + back-to-front sort
+    local nn = math_max(8, math_min(64, div_n))
     local rr_max = math_min(hw, hh)
     local depth = rad_d * prog * (is_in and -1.0 or 1.0)
     local kr = (tw_v * 0.001) * (0.2 + prog * 1.8)
@@ -3299,10 +3966,12 @@ else
             local r = math_sqrt(px0 * px0 + py0 * py0)
             local x_o, y_o, z_o = px0, py0, 0.0
             if r < rr_max and r > 1e-5 then
-                local th = math_atan2(py0, px0) + (rr_max - r) * kr
+                local u_r = 1.0 - r / rr_max
+                local sm = u_r * u_r * (3.0 - 2.0 * u_r)
+                local th = math_atan2(py0, px0) + (rr_max - r) * kr * sm
                 x_o = r * math_cos(th)
                 y_o = r * math_sin(th)
-                z_o = depth * (rr_max - r) / (r + corr)
+                z_o = depth * (rr_max - r) * sm / (r + corr)
             elseif r <= 1e-5 then
                 z_o = depth * rr_max / corr
             end
@@ -3310,21 +3979,41 @@ else
             gx_pts[idx], gy_pts[idx], gz_pts[idx] = x_o, y_o, z_o
         end
     end
-    local verts, vn = {}, 0
+    local quads, qn = {}, 0
     for j = 0, nn - 1 do
         local v0, v1 = j / nn, (j + 1) / nn
         local r0, r1 = j * stride, (j + 1) * stride
         for i = 0, nn - 1 do
             local u0, u1 = i / nn, (i + 1) / nn
             local k0, k1, k2, k3 = r0 + i + 1, r0 + i + 2, r1 + i + 2, r1 + i + 1
-            verts[vn + 1] = { gx_pts[k0], gy_pts[k0], gz_pts[k0], u0, v0 }
-            verts[vn + 2] = { gx_pts[k1], gy_pts[k1], gz_pts[k1], u1, v0 }
-            verts[vn + 3] = { gx_pts[k2], gy_pts[k2], gz_pts[k2], u1, v1 }
-            verts[vn + 4] = { gx_pts[k3], gy_pts[k3], gz_pts[k3], u0, v1 }
-            vn = vn + 4
+            local z_avg = 0.25 * (gz_pts[k0] + gz_pts[k1] + gz_pts[k2] + gz_pts[k3])
+            qn = qn + 1
+            quads[qn] = {
+                z = z_avg,
+                p0 = { gx_pts[k0], gy_pts[k0], gz_pts[k0], u0, v0 },
+                p1 = { gx_pts[k1], gy_pts[k1], gz_pts[k1], u1, v0 },
+                p2 = { gx_pts[k2], gy_pts[k2], gz_pts[k2], u1, v1 },
+                p3 = { gx_pts[k3], gy_pts[k3], gz_pts[k3], u0, v1 }
+            }
         end
     end
-    if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+    if qn > 1 then tbl_sort(quads, sort_strips_desc_z) end
+    local verts, vn = {}, 0
+    for q = 1, qn do
+        local it = quads[q]
+        verts[vn + 1] = it.p0; verts[vn + 2] = it.p1; verts[vn + 3] = it.p2; verts[vn + 4] = it.p3
+        vn = vn + 4
+    end
+    if has_ps and shd > 1e-4 then
+        obj.copybuffer("cache:aul2_sv_orig", "object")
+        obj.pixelshader("ps_mot_sv_shade", "object", "cache:aul2_sv_orig", {
+            w, h, 2.0, prog, rad_d, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, 0.0, corr, tw_v, 0.0
+        }, "copy", "clamp")
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+        obj.copybuffer("object", "cache:aul2_sv_orig")
+    elseif vn >= 4 then
+        obj.drawpoly(verts, 4, 1.0)
+    end
 end
 
 @確率と明滅
@@ -3608,29 +4297,59 @@ end
 --label:Aul2Box\動き演出
 --require:2003500
 --select@or_mode:動作種=0,円移動=0,複数回転=1,ランダム軌道=2,振動強化=3,パス変形=4,軌跡帯貼付=5
+--group@grp_or_mov:基本軌道,true
 --track@or_rad:半径振幅,-2000,2000,220,1
+--hide@or_rad:or_mode==1
+--hide@or_rad:or_mode==4
 --track@or_spd:速度,-2000,2000,180,1
+--hide@or_spd:or_mode>1
 --track@or_cnt:個数分割,1,100,12,1
+--hide@or_cnt:or_mode==0
+--hide@or_cnt:or_mode==3
 --track@or_rng:回転範囲,0,1000,180,1
+--hide@or_rng:or_mode==0
+--hide@or_rng:or_mode>3
 --track@or_zamp:Z振幅,0,1000,120,1
+--hide@or_zamp:or_mode<2
+--hide@or_zamp:or_mode==4
 --track@or_scmin:最小拡大,5,100,45,1
+--hide@or_scmin:or_mode==0
+--hide@or_scmin:or_mode>2
 --track@or_int:間隔周期,0.05,5,0.6,0.02
+--hide@or_int:or_mode<2
+--hide@or_int:or_mode==4
+--check@or_inw:進行向き,1
+--hide@or_inw:or_mode==1
+--hide@or_inw:or_mode==3
+--hide@or_inw:or_mode==5
+--track@or_seed:シード,1,9999,101,1
+--hide@or_seed:or_mode==0
+--hide@or_seed:or_mode>3
+--group@grp_or_shk:振動設定,true
+--hide@grp_or_shk:or_mode~=3
 --track@or_th:発動閾値,0,100,0,1
 --track@or_oct:層数,1,6,3,1
+--check@or_sync:層間同期,0
+--group@grp_or_pth:パス帯設定,true
+--hide@grp_or_pth:or_mode<4
 --track@or_trim0:前展開,0,100,0,0.2
 --track@or_trim1:後展開,0,100,100,0.2
 --track@or_cap:両端残し,0,40,18,0.5
+--hide@or_cap:or_mode~=4
 --track@or_tw:ひねり,-720,720,0,0.5
 --track@or_wid:帯幅倍率,10,400,100,0.5
 --value@or_pts:軌道点,{-300,60,0,-100,-120,80,120,120,-80,300,-40,0}
---check@or_inw:進行向き,1
---check@or_sync:層間同期,0
 --check@or_stamp:スタンプ型,0
+--hide@or_stamp:or_mode~=4
 --check@or_hist:移動履歴,0
+--hide@or_hist:or_mode~=5
+--group@grp_or_bck:裏面設定,false
+--hide@grp_or_bck:or_mode~=5
 --select@or_bsrc:裏面種=0,同画=0,単色=1,キャッシュ=2
 --string@or_bcid:裏面ID,ribbon_back
+--hide@or_bcid:or_bsrc~=2
 --color@or_bcol:裏面色,0x1e293b
---track@or_seed:シード,1,9999,101,1
+--hide@or_bcol:or_bsrc~=1
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -4023,11 +4742,8 @@ cbuffer constant0 : register(b0) {
     float fxMode;
     float fxStr;
     float useDst;
-    float pad0;
-    float c0R; float c0G; float c0B;
-    float c1R; float c1G; float c1B;
-    float c2R; float c2G; float c2B;
-    float c3R; float c3G; float c3B;
+    float nStops;
+    float4 stopCol[8];
 };
 
 float safe_dc(float x, float lo, float hi) {
@@ -4099,11 +4815,24 @@ float4 ps_mot_diamcut(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
     float borderBand = abs(frac(dManh * totN) - 0.5f);
     float edgeLine = (1.0f - smoothstep(0.44f, 0.50f, borderBand)) * sin(p * 3.14159265f);
-    float3 palA = float3(safe_dc(c0R, 0.0f, 2.0f), safe_dc(c0G, 0.0f, 2.0f), safe_dc(c0B, 0.0f, 2.0f));
-    float3 palB = float3(safe_dc(c1R, 0.0f, 2.0f), safe_dc(c1G, 0.0f, 2.0f), safe_dc(c1B, 0.0f, 2.0f));
-    float3 palC = float3(safe_dc(c2R, 0.0f, 2.0f), safe_dc(c2G, 0.0f, 2.0f), safe_dc(c2B, 0.0f, 2.0f));
-    float3 palD = float3(safe_dc(c3R, 0.0f, 2.0f), safe_dc(c3G, 0.0f, 2.0f), safe_dc(c3B, 0.0f, 2.0f));
-    float3 accent = (ringU < 0.33f) ? lerp(palA, palB, ringU * 3.0f) : ((ringU < 0.66f) ? lerp(palB, palC, (ringU - 0.33f) * 3.0f) : lerp(palC, palD, (ringU - 0.66f) * 3.0f));
+    int nS = clamp((int)floor(safe_dc(nStops, 1.0f, 8.0f) + 0.5f), 1, 8);
+    float3 accent = stopCol[nS - 1].rgb;
+    if (nS <= 1 || ringU <= stopCol[0].a) {
+        accent = stopCol[0].rgb;
+    } else {
+        [unroll]
+        for (int ks = 0; ks < 7; ++ks) {
+            if (ks + 1 < nS) {
+                float sp0 = stopCol[ks].a;
+                float sp1 = stopCol[ks + 1].a;
+                if (ringU >= sp0 && ringU <= sp1) {
+                    float sf = (sp1 - sp0 > 1e-5f) ? saturate((ringU - sp0) / (sp1 - sp0)) : 0.0f;
+                    accent = lerp(stopCol[ks].rgb, stopCol[ks + 1].rgb, sf);
+                }
+            }
+        }
+    }
+    accent = clamp(accent, 0.0f, 4.0f);
 
     float frameFlash = sin(ez * 3.14159265f) * 0.65f;
     float ba = saturate(baseC.a);
@@ -4153,10 +4882,48 @@ local function hash01(a, b, sd)
     return x - math_floor(x)
 end
 
-local function pick_col(clist, idx, def_hex)
-    if raw_type(clist) ~= "table" or #clist == 0 then return hex_rgb01(def_hex) end
-    local ii = ((idx - 1) % #clist) + 1
-    return hex_rgb01(clist[ii].col or def_hex)
+local function build_pz_stops(clist, defs)
+    local stops = {}
+    if raw_type(clist) == "table" and #clist > 0 then
+        local n = math_min(8, #clist)
+        for i = 1, n do
+            local it = clist[i]
+            local col_v = (raw_type(it) == "table" and it.col) or defs[((i - 1) % #defs) + 1]
+            local pos_v = (raw_type(it) == "table" and raw_type(it.pos) == "number") and it.pos or ((n > 1) and ((i - 1) / (n - 1)) or 0.0)
+            local r, g, b = hex_rgb01(col_v)
+            stops[i] = { r = r, g = g, b = b, pos = safe_clamp(pos_v, 0.0, 1.0, (n > 1) and ((i - 1) / (n - 1)) or 0.0) }
+        end
+        for i = 2, n do
+            local key = stops[i]
+            local j = i - 1
+            while j >= 1 and stops[j].pos > key.pos do
+                stops[j + 1] = stops[j]
+                j = j - 1
+            end
+            stops[j + 1] = key
+        end
+        return stops, n
+    end
+    local n = math_min(8, #defs)
+    for i = 1, n do
+        local r, g, b = hex_rgb01(defs[i])
+        stops[i] = { r = r, g = g, b = b, pos = (n > 1) and ((i - 1) / (n - 1)) or 0.0 }
+    end
+    return stops, n
+end
+
+local function eval_pz_stops(stops, n, u)
+    if n <= 1 or u <= stops[1].pos then return stops[1].r, stops[1].g, stops[1].b end
+    if u >= stops[n].pos then return stops[n].r, stops[n].g, stops[n].b end
+    for i = 1, n - 1 do
+        local a, b = stops[i], stops[i + 1]
+        if u <= b.pos then
+            local span = b.pos - a.pos
+            local f = (span > 1e-5) and ((u - a.pos) / span) or 0.0
+            return a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f
+        end
+    end
+    return stops[n].r, stops[n].g, stops[n].b
 end
 
 local w, h = obj.getpixel()
@@ -4339,17 +5106,18 @@ if mode == 0 then
 
 elseif mode == 1 then
     -- Flat-Motion Multi-Rect/Arc Graphic Burst + Progressive Clipped-Strip Echo
+    local pz_defs = { 0x0f172a, 0x38bdf8, 0xf43f5e, 0xfbbf24 }
+    local pz_stops, pz_nstops = build_pz_stops(pz_cols, pz_defs)
     if bst == 0 then
         local verts, vn = {}, 0
-        local defs = { 0x0f172a, 0x38bdf8, 0xf43f5e, 0xfbbf24 }
         for i = 1, steps do
             local delay = ((i - 1) / math_max(steps, 1)) * 0.45
             local lp = sat01((prog - delay) / 0.55)
             local env = math_sin(lp * math_pi)
             if env > 0.01 then
                 local is_acc = (hash01(i, 1, sd) < acc_r)
-                local col_i = is_acc and (3 + (i % 2)) or (1 + (i % 2))
-                local r, g, b = pick_col(pz_cols, col_i, defs[col_i] or 0x38bdf8)
+                local col_u = is_acc and (0.55 + 0.45 * hash01(i, 19, sd)) or (0.45 * hash01(i, 19, sd))
+                local r, g, b = eval_pz_stops(pz_stops, pz_nstops, col_u)
                 local bx = (hash01(i, 2, sd) * 2.0 - 1.0) * hw * 0.9
                 local by = (hash01(i, 3, sd) * 2.0 - 1.0) * hh * 0.9
                 local rw = (0.12 + 0.35 * hash01(i, 4, sd)) * w * env
@@ -4371,15 +5139,14 @@ elseif mode == 1 then
         if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
     elseif bst == 1 then
         local verts, vn = {}, 0
-        local defs = { 0x0f172a, 0x38bdf8, 0xf43f5e, 0xfbbf24 }
         for i = 1, steps do
             local delay = ((i - 1) / math_max(steps, 1)) * 0.4
             local lp = sat01((prog - delay) / 0.6)
             local span_a = math_sin(lp * math_pi) * (0.4 + 0.8 * hash01(i, 11, sd)) * math_pi
             if span_a > 0.02 then
                 local is_acc = (hash01(i, 12, sd) < acc_r)
-                local col_i = is_acc and (3 + (i % 2)) or (1 + (i % 2))
-                local r, g, b = pick_col(pz_cols, col_i, defs[col_i] or 0x38bdf8)
+                local col_u = is_acc and (0.55 + 0.45 * hash01(i, 23, sd)) or (0.45 * hash01(i, 23, sd))
+                local r, g, b = eval_pz_stops(pz_stops, pz_nstops, col_u)
                 local r_in = (0.12 + 0.72 * (i / steps)) * math_min(hw, hh)
                 local r_out = r_in + (12.0 + 36.0 * hash01(i, 14, sd)) * asp_r
                 local a0 = ang_r + hash01(i, 15, sd) * TWO_PI + lp * 2.2 * ((i % 2 == 0) and 1.0 or -1.0)
@@ -4433,14 +5200,19 @@ else
             use_dst = 1.0
         end
     end
-    local r0, g0, b0 = pick_col(pz_cols, 1, 0x0f172a)
-    local r1, g1, b1 = pick_col(pz_cols, 2, 0x38bdf8)
-    local r2, g2, b2 = pick_col(pz_cols, 3, 0xf43f5e)
-    local r3, g3, b3 = pick_col(pz_cols, 4, 0xfbbf24)
-    obj.pixelshader("ps_mot_diamcut", "object", { "object", dst_buf }, {
-        w, h, prog, inlay, outlay, ang_r, asp_r, amp, lfx, lstr, use_dst, 0.0,
-        r0, g0, b0, r1, g1, b1, r2, g2, b2, r3, g3, b3
-    }, "copy", "clamp")
+    local pz_defs = { 0x0f172a, 0x38bdf8, 0xf43f5e, 0xfbbf24 }
+    local pz_stops, pz_nstops = build_pz_stops(pz_cols, pz_defs)
+    local cb_dc = {
+        w, h, prog, inlay, outlay, ang_r, asp_r, amp, lfx, lstr, use_dst, pz_nstops
+    }
+    for si = 1, 8 do
+        local st = pz_stops[math_min(si, pz_nstops)]
+        cb_dc[#cb_dc + 1] = st.r
+        cb_dc[#cb_dc + 1] = st.g
+        cb_dc[#cb_dc + 1] = st.b
+        cb_dc[#cb_dc + 1] = st.pos
+    end
+    obj.pixelshader("ps_mot_diamcut", "object", { "object", dst_buf }, cb_dc, "copy", "clamp")
 end
 
 @弾幕と追向
@@ -4614,11 +5386,56 @@ elseif mode == 1 then
     end
 
 elseif mode == 2 then
-    -- BPM-Synchronized Random Opacity Tiled Grid
+    -- BPM-Synchronized Random Opacity Tiled Grid (native AviUtl2 multi-tempo bpm_list aware)
     local w, h = obj.getpixel()
     if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
-    local f_per_beat = math_max(1.0, (60.0 * fps) / bpm)
-    local beat_i = math_floor(frame / f_per_beat)
+    local frame_s = safe_clamp(obj.frame_s, 0.0, 1e8, 0.0)
+    local scene_t = (frame_s / fps) + t_now
+    local beat_pos = nil
+    if raw_type(obj.getinfo) == "function" then
+        local ok_b, blist = pcall(obj.getinfo, "bpm_list")
+        if ok_b and raw_type(blist) == "table" and #blist >= 1 then
+            local use_grid = (#blist >= 2) or (math_abs(bpm - 128.0) < 0.01)
+            local first = blist[1]
+            local base_off = (raw_type(first) == "table") and (safe_clamp(first.start, -1e6, 1e6, 0.0) + safe_clamp(first.offset, -1e6, 1e6, 0.0)) or 0.0
+            if use_grid then
+                local acc_beats = 0.0
+                for bi = 1, #blist do
+                    local seg = blist[bi]
+                    if raw_type(seg) == "table" then
+                        local seg_t0 = safe_clamp(seg.start, -1e6, 1e6, 0.0) + safe_clamp(seg.offset, -1e6, 1e6, 0.0)
+                        local seg_bpm = safe_clamp(seg.tempo, 1.0, 1000.0, bpm)
+                        local next_t0 = 1e12
+                        if bi < #blist and raw_type(blist[bi + 1]) == "table" then
+                            local nxt = blist[bi + 1]
+                            next_t0 = safe_clamp(nxt.start, -1e6, 1e6, next_t0) + safe_clamp(nxt.offset, -1e6, 1e6, 0.0)
+                        end
+                        if scene_t < seg_t0 then
+                            if bi == 1 then
+                                acc_beats = (scene_t - seg_t0) * (seg_bpm / 60.0)
+                            end
+                            break
+                        elseif scene_t < next_t0 then
+                            acc_beats = acc_beats + (scene_t - seg_t0) * (seg_bpm / 60.0)
+                            break
+                        else
+                            acc_beats = acc_beats + math_max(0.0, next_t0 - seg_t0) * (seg_bpm / 60.0)
+                        end
+                    end
+                end
+                beat_pos = acc_beats
+            else
+                beat_pos = (scene_t - base_off) * (bpm / 60.0)
+            end
+        end
+    end
+    local beat_i
+    if beat_pos ~= nil then
+        beat_i = math_floor(beat_pos)
+    else
+        local f_per_beat = math_max(1.0, (60.0 * fps) / bpm)
+        beat_i = math_floor(frame / f_per_beat)
+    end
     local sx = w * 0.65 + gap
     local sy = h * 0.65 + gap
     for iy = 0, ny - 1 do

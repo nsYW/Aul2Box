@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_types.hpp"
+#include "vmd_loader.hpp"
 
 namespace mesh3d {
 
@@ -15,8 +16,19 @@ void evaluate_dual_quats(
     float anim_time,
     int anim_clip,
     float dq_twist_deg,
-    DualQuatPalette& out_palette);
+    DualQuatPalette& out_palette,
+    const VmdMotionData* vmd = nullptr);
+
+void evaluate_morph_weights(
+    const SkeletonData& skel,
+    const std::vector<MorphTarget>& targets,
+    const VmdMotionData* vmd,
+    float anim_time,
+    int anim_clip,
+    int manual_index,
+    float manual_weight,
+    std::vector<float>& out_weights);
 
 MeshInfoSummary summarize_model(const CpuModelData& model);
 
-}
+} // namespace mesh3d

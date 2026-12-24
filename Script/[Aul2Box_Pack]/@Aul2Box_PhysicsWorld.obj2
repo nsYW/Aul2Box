@@ -266,23 +266,25 @@ local function step_world_bus(world, target_frame, fps)
             destroy_phys_handle(nat, sim)
             local ok_c, wh = pcall(nat.phys2d_create, cfg.scale)
             if ok_c and wh then
-                if cfg.floor_on then pcall(nat.phys2d_add_plane, wh, "PY", cfg.floor_y, cfg.wall_fric, cfg.wall_rest) end
-                if cfg.ceil_on  then pcall(nat.phys2d_add_plane, wh, "MY", cfg.ceil_y,  cfg.wall_fric, cfg.wall_rest) end
-                if cfg.left_on  then pcall(nat.phys2d_add_plane, wh, "MX", cfg.left_x,  cfg.wall_fric, cfg.wall_rest) end
-                if cfg.right_on then pcall(nat.phys2d_add_plane, wh, "PX", cfg.right_x, cfg.wall_fric, cfg.wall_rest) end
-                for p = 1, #cfg.planes do
-                    local pl = cfg.planes[p]
-                    pcall(nat.phys2d_add_plane, wh, pl.nx, pl.ny, pl.dist_px, cfg.wall_fric, cfg.wall_rest)
-                end
-                for i = 1, n_ids do
-                    local sp = specs[ids[i]]
-                    pcall(nat.phys2d_add_body, wh,
-                        sp.id, sp.body_type, sp.shape,
-                        sp.px, sp.py, sp.sx, sp.sy, sp.angle,
-                        sp.vx, sp.vy, sp.angvel,
-                        sp.mass, sp.friction, sp.restitution,
-                        sp.gx, sp.gy)
-                end
+                pcall(function()
+                    if cfg.floor_on then nat.phys2d_add_plane(wh, "PY", cfg.floor_y, cfg.wall_fric, cfg.wall_rest) end
+                    if cfg.ceil_on  then nat.phys2d_add_plane(wh, "MY", cfg.ceil_y,  cfg.wall_fric, cfg.wall_rest) end
+                    if cfg.left_on  then nat.phys2d_add_plane(wh, "MX", cfg.left_x,  cfg.wall_fric, cfg.wall_rest) end
+                    if cfg.right_on then nat.phys2d_add_plane(wh, "PX", cfg.right_x, cfg.wall_fric, cfg.wall_rest) end
+                    for p = 1, #cfg.planes do
+                        local pl = cfg.planes[p]
+                        nat.phys2d_add_plane(wh, pl.nx, pl.ny, pl.dist_px, cfg.wall_fric, cfg.wall_rest)
+                    end
+                    for i = 1, n_ids do
+                        local sp = specs[ids[i]]
+                        nat.phys2d_add_body(wh,
+                            sp.id, sp.body_type, sp.shape,
+                            sp.px, sp.py, sp.sx, sp.sy, sp.angle,
+                            sp.vx, sp.vy, sp.angvel,
+                            sp.mass, sp.friction, sp.restitution,
+                            sp.gx, sp.gy)
+                    end
+                end)
                 sim = { h = wh, gc = wrap_guard(nat, wh), sig = full_sig }
                 world.sim = sim
             end
@@ -344,7 +346,8 @@ local lw       = safe_clamp(line_w, 0.5, 16.0, 2.5) * 0.5
 local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps      = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 
-if sl_n > 0 and raw_type(obj.setanchor) == "function" then
+local is_saving = (raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+if sl_n > 0 and not is_saving and raw_type(obj.setanchor) == "function" then
     pcall(obj.setanchor, "slope_pts", sl_n * 2, "color", 0x38bdf8)
 end
 
@@ -397,7 +400,7 @@ world.step_fn = step_world_bus
 local target_f = math_max(0, frame - st_f)
 local states = step_world_bus(world, target_f, fps)
 
-if dbg_m == 0 then
+if dbg_m == 0 or is_saving then
     obj.clearbuffer("object", 1, 1)
     return
 end
@@ -478,5 +481,6 @@ for id, sp in pairs(world.specs) do
 end
 
 if vn >= 4 then obj.drawpoly(verts, 4) end
+obj.setoption("blend", "none")
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")

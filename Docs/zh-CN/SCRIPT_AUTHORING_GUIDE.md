@@ -2,8 +2,8 @@
 
 > [English](../en/SCRIPT_AUTHORING_GUIDE.md) | **简体中文** | [日本語](../ja/SCRIPT_AUTHORING_GUIDE.md) | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [项目主页](../../README.zh-CN.md) | [用户说明书](USER_MANUAL.md) | [API 参考手册](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> 本指南面向希望基于 **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** 与 **Aul2Box v2.0.0 (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)** 开发高性能、零崩溃、零 GC 抖动 Script2 脚本的开发者。
-> 文中所有规则均经 AviUtl2 实机与静态/运行时全面验证，文末 **6 个完整实战模板均已通过真实 `luaJIT.dll` 语法检查与 Windows SDK `fxc.exe /WX /Ges /O3` 严格编译验证**，可直接复制到 `%AppData%\Script\` 运行。
+> 本指南面向希望基于 **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** 与 **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)** 开发高性能、零崩溃、零 GC 抖动 Script2 脚本的开发者。
+> 文中所有规则均经 AviUtl2 实机与自动化脚本（`Tools/verify_all.py`）全面验证，文末 **6 个完整实战模板均已通过真实 `luaJIT.dll` 语法检查与 Windows SDK `fxc.exe /WX /Ges /O3` 严格编译验证**，可直接复制到 `%AppData%\Script\` 运行。
 
 ---
 
@@ -63,6 +63,29 @@
 | `.tra2` 专属：`--twopoint` / `--speed:a,d` / `--timecontrol` / `--param:[标签[/check\|/select/A=0/B=1],]def` | 忽略中间点 / 加减速勾选初值 / 时间控制曲线 / 轨迹参数（可写多行，由 `obj.getpoint("param")` 按序返回） |
 
 > **`--filter` 滤镜对象 5 条铁律**：当 `obj.getinfo("filter") == true` 时：(1) `object` 缓冲即当前帧缓冲，而 `framebuffer` 内容未定义；(2) **禁止改变最终画布尺寸**（临时改动必须在结束前恢复）；(3) **禁止残留修改 `obj.ox/oy/oz/rx/ry/rz/zoom/alpha` 等变换属性**；(4) `obj.draw()` 之后下游滤镜仍会继续执行；(5) 无参 `obj.effect()` 为空操作。
+
+### 1.3 Aul2Box 深度使用的 AviUtl2 现代运行时特性
+
+Aul2Box 在全套 49 份 Script2 脚本中全面采用了 AviUtl2 的现代运行时接口：
+
+| 特性 / 接口 | 在 Aul2Box 中的应用 | 推荐实战用法 |
+|---|---|---|
+| **`obj.computeshader`** (`cs_5_0`) | GPU 直方图、示波器与自适应抖动统计（`@Aul2Box_Color.anm2` 与 `@Aul2Box_GFX.obj2` 内嵌 **5** 个计算着色器） | 绑定 `RWTexture2D` / `RWStructuredBuffer` UAV 并按 `(ceil(w/16), ceil(h/16), 1)` 派发线程组，彻底消除 `obj.getpixeldata` CPU 回读 |
+| **`--filter`** | 滤镜对象原生支持（覆盖 14 个文件 / **65** 处声明） | 用 `if not obj.getinfo("filter") then ... end` 保护尺寸/变换路径，并配合 `--hide@var:filter==1` 自动隐藏不适用控件 |
+| **`obj.getinfo("bpm_list")`** | 直接读取时间轴原生的 BPM 节拍网格（`FX_AudioMIR`、`@Aul2Box_Audio`、`@Aul2Box_Motion`、`@Aul2Box_Text`） | 获取 `{ {time=..., bpm=..., beat=...}, ... }` 变速节拍表，无需额外音频解码即可做精确踩点动画 |
+| **`obj.getinfo("saving")`** | 区分最终视频导出（`true`）与交互预览（`false`），已用于 10 份脚本 | 导出期自动关闭调试 HUD，或对光线步进/过采样效果自动提高步数与画质 |
+| **`obj.scene_id`** | 多场景（Root / Scene 1..N）状态隔离，已用于 10 份物理与总线脚本 | 将 `obj.scene_id` 编入缓存池/模拟句柄键（如 `(obj.scene_id or 0) * 65536 + (obj.id or obj.layer or 0)`），防止不同场景在全局池中串状态 |
+| **`--group@` 与 `--hide@`** | 折叠参数组与模式联动隐藏（覆盖 29 个文件，共 **275** 处 `--group@` 与 **493** 处 `--hide@`） | 为可选高级区命名为 `--group@g_adv:高级参数,false`，用单行 `--hide@g_adv:mode~=2` 整组显隐，大幅保持检查器清爽 |
+
+```lua
+-- AviUtl2 现代运行时防护片段（多场景隔离 + 导出画质切换 + 原生 BPM 网格）
+local is_filter = obj.getinfo("filter")
+local is_saving = obj.getinfo("saving")
+local scene_id  = obj.scene_id or 0
+local state_key = (scene_id * 65536) + (obj.id or obj.layer or 0)
+local steps     = is_saving and 64 or 24
+local bpm_list  = obj.getinfo("bpm_list") -- 时间轴 BPM 网格列表（未设置时可能为 nil/空表）
+```
 
 ---
 
@@ -214,7 +237,7 @@ end
 
 ## 3. 6 个可直接运行的完整实战模板
 
-> 以下 6 个模板均可直接保存为对应文件名并放入 `C:\ProgramData\aviutl2\Script\`（或便携版 `data\Script\`），全部实测通过 `D:\software\AviUtl2\luaJIT.dll` 语法编译与 `au2kit.py script2 check --fxc`（`fxc.exe /WX /Ges /O3` **0 错误、0 警告**）。
+> 以下 6 个模板均可直接保存为对应文件名并放入 `C:\ProgramData\aviutl2\Script\`（或便携版 `data\Script\`），全部实测通过真实 `luaJIT.dll` 语法编译（由 `$env:AVIUTL2_DIR` 定位）与 Windows SDK `fxc.exe /WX /Ges /O3` 严格校验（**0 错误、0 警告**）。
 
 ### 模板 1：最小自适应 UI 动画滤镜（`Demo_AdaptiveGrade.anm2`）
 
@@ -807,55 +830,75 @@ end
 
 ## 4. 脚本自检、着色器验证与自动优化工作流
 
-每次编写完或修改 Script2 脚本后，推荐按以下 5 步离线工程流水线自检后再启动 AviUtl2（所有命令均在 Windows PowerShell 中直接执行）：
+每次编写或修改 Script2 脚本后，推荐在仓库根目录的 Windows PowerShell 中按以下 5 步可移植离线流水线自检后再启动 AviUtl2（如 AviUtl2 不在默认路径，只需设置 `$env:AVIUTL2_DIR`）：
 
-### 第 1 步：`au2kit.py` 头部指令与 `fxc.exe /WX /Ges /O3` 实编验证
+### 第 1 步：一键全量校验与同步审计（`Tools/verify_all.py` & `Tools/au2_sync_check.py`）
 
 ```powershell
-# 校验单个脚本的指令语法、变量引用、沙箱 API，并调用真实 fxc.exe 按 AviUtl2 严格标志编译全部内嵌 HLSL
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" script2 check --fxc "MyPack\Demo_StrictHLSL_ChromaVignette.anm2"
+# 全量校验：Script2 头部指令、UTF-8/LF 规范、Windows SDK fxc.exe /WX /Ges /O3 实编全部 287 个脚本着色器、
+# 真实 luaJIT.dll 语法检查、.aul2 语言包审计与二进制加固检查
+python Tools/verify_all.py
 
-# 若从 AviUtl1 旧脚本迁移，先自动扫描所有破坏性改动（effect.conf 参数改名 / pixeldata 签名 / 32 位 DLL）
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" script2 migrate-v1 "OldScript.anm"
+# 校验脚本/插件清单计数、.aul2 多语言词条同步与文档引用一致性
+python Tools/au2_sync_check.py
 ```
 
-### 第 2 步：`Tools\perfopt_cli.py` 性能与安全深度审计
+### 第 2 步：`Tools/perfopt_cli.py` 性能、HLSL 与二进制加固深度审计
 
 ```powershell
 # 对整个脚本目录进行 LuaJIT GC/NYI、NaN 安全、BOM、回读热点与 HLSL 并发审计
-python "Tools\perfopt_cli.py" audit-scripts "MyPack" --jobs 8
+python Tools/perfopt_cli.py audit-scripts "Script" --jobs 8
 
-# 预览安全的自动化修复（剥离 BOM、修复常见 LuaJIT 写法；默认 --dry-run 不改写文件）
-python "Tools\perfopt_cli.py" fix --dry-run "MyPack"
+# 审计全部 10 个 x64 原生二进制的 PE 加固、/MT 静态库、AVX2 隔离与 DXBC 数量
+python Tools/perfopt_cli.py audit-binaries "Plugin"
 
-# 确认 diff 无误后原地应用修复（输出严格 UTF-8 无 BOM）
-python "Tools\perfopt_cli.py" fix --apply "MyPack"
+# 预览并应用安全的自动化修复（默认 --dry-run 不改写文件；输出严格 UTF-8 无 BOM）
+python Tools/perfopt_cli.py fix --dry-run "MyPack"
+python Tools/perfopt_cli.py fix --apply "MyPack"
 
 # 生成包含综合健康分与热点清单的 Markdown 体检报告
-python "Tools\perfopt_cli.py" report "MyPack" -o mypack_audit.md
+python Tools/perfopt_cli.py report "MyPack" -o mypack_audit.md
 ```
 
-### 第 3 步：真实 `luaJIT.dll` 语法校验
+### 第 3 步：真实 `luaJIT.dll` 语法校验（通过 `$env:AVIUTL2_DIR` 零硬编码定位）
 
-`au2kit.py` 与 `perfopt_cli.py` 检查静态规则，而使用 AviUtl2 自带的 `luaJIT.dll` 可以 100% 提前捕获 LuaJIT 2.1 词法/语法错误（如超过 200 个局部变量、`goto` 跳转作用域冲突等）：
+使用 AviUtl2 自带的 `luaJIT.dll` 可以 100% 提前捕获 LuaJIT 2.1 词法/语法限制（如超过 200 个局部变量、`goto` 跳转作用域冲突等）：
 
 ```powershell
-python -c "import ctypes, sys; lj=ctypes.CDLL(r'D:\software\AviUtl2\luaJIT.dll'); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack\Demo_PGABishopRibbon.obj2"
+$env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # 按本机 AviUtl2 安装目录（含 luaJIT.dll）修改
+python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 ```
 
-### 第 4 步：自动提取与审计 `.aul2` 差分多语言包
+### 第 4 步：统一 CMake + Ninja 一键原生构建（`build_all.ps1`）
+
+零本机硬编码路径——通过 `vswhere.exe` 自动发现 Visual Studio 2022/2026、Windows SDK `fxc.exe`、CMake 与 Ninja，一键并行编译全部 **10** 个原生 x64 二进制并执行 CTest：
 
 ```powershell
-# 从 Script2 自动提取全部界面词条与 [Tips.*] 骨架
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" aul2 extract "MyPack\Demo_AdaptiveGrade.anm2"
+# 全量并行 Release 构建（自动同步 aul2box_core.mod2 与 9 个 .aux2 插件）
+.\build_all.ps1
 
-# 校验 .aul2 无 BOM、无重复节/键、无非法 '#' 注释、占位符完整
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" aul2 lint "Language\简体中文.MyPack.aul2"
+# 构建并运行全部原生 CTest 单元测试套件
+.\build_all.ps1 -RunTests
+
+# 增量单独重建指定插件目标
+.\build_all.ps1 -Target CompKit
 ```
 
-### 第 5 步：`.au2pkg.zip` 发行前全检
+### 第 5 步：VS Code LuaLS 智能补全配置（`Tools/LuaLS/`）
 
-```powershell
-# 校验安装包符合 AviUtl2 官方 8 顶层目录、package.ini/package.txt 与 uninstallSubFolderFile=1 规范
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" pkg validate "MyPack_v1.0.0.au2pkg.zip"
+Aul2Box 在 `Tools/LuaLS/` 内置了完整的 Lua Language Server（`LuaLS` / `sumneko.lua`）类型标注定义，覆盖 AviUtl2 原生 `obj.*` 接口、`aul2box.lua` 全部 **25** 个模块分区（`B.*`）、`aul2box_core.mod2` 全部 **211** 个原生函数以及全部 **9** 个 `.aux2` 插件脚本模块。
+
+在脚本工程根目录创建 `.luarc.json`（或在 VS Code 中直接打开 Aul2Box 仓库根目录）即可开启悬停文档与参数提示：
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "workspace.library": [
+    "Tools/LuaLS"
+  ],
+  "diagnostics.globals": [
+    "obj"
+  ]
+}
 ```

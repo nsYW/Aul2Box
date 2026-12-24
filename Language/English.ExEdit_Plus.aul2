@@ -1,5 +1,6 @@
 ; Aul2Box AviUtl2 Modular Author Pack: ExEdit_Plus (English Reference)
 ; UTF-8 without BOM, LF
+
 [Language]
 Information=Aul2Box AviUtl2 [ExEdit_Plus] Script Pack English Localization v1.0
 SubLanguage=Default
@@ -113,7 +114,6 @@ SubLanguage=Default
 ランダム回転=RandomRotate
 ランダム方向=RandomDirection
 再生速度=PlaybackSpeed
-サイズ=Size
 
 [点滅@ExEdit_Plus]
 点滅@ExEdit_Plus=Blink@ExEdit_Plus

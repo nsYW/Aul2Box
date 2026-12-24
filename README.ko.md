@@ -1,6 +1,11 @@
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [GitHub 저장소](https://github.com/nsYW/Aul2Box) | [Releases](https://github.com/nsYW/Aul2Box/releases) | [Issues](https://github.com/nsYW/Aul2Box/issues)
 
-# Aul2Box v2.0.0 — AviUtl2 통합 네이티브 플러그인 · Script2 · GPU 셰이더 툴박스
+# Aul2Box — AviUtl2 통합 네이티브 플러그인 · Script2 · GPU 셰이더 툴박스
+
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
+[![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-289%20Exports%20%2F%20418%20GPU%20Shaders-00B894?style=flat-square)](Docs/ko/API_REFERENCE.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
 **Aul2Box**는 **AviUtl ExEdit2(AviUtl2 / x64 / LuaJIT 2.1 / Direct3D 11 FP16 프리멀티플라이드 선형 HDR)** 환경을 위해 처음부터 통합 설계하고 완전히 재작성한 올인원 영상·VFX·모션그래픽 제작 스위트입니다. 9종의 네이티브 `.aux2` 플러그인, C++20/AVX2 핵심 스크립트 모듈, 통합 LuaJIT 라이브러리, HLSL 5.0 셰이더 라이브러리, 그리고 48개의 Script2 사용자 스크립트(**272개 선택 항목**)를 단일 아키텍처로 결합했습니다.
 
@@ -10,16 +15,28 @@
 
 ---
 
+## 비주얼 쇼케이스 갤러리(실제 GPU 렌더링)
+
+Aul2Box의 네이티브 D3D11 FP16 및 HLSL 5.0 파이프라인이 GPU에서 직접 렌더링한 결과물입니다:
+
+| 2D 해석적 SDF · CSG · Mixbox 분광 안료 혼색 | HDR 2D Radiance Cascades GI · ACES 2.0 시네마 보정 |
+| :---: | :---: |
+| ![2D SDF · CSG · Mixbox 쇼케이스](Docs/assets/showcase_2d_sdf_jigsaw.png) | ![HDR GI · ACES 2.0 쇼케이스](Docs/assets/showcase_hdr_cinema_gi.png) |
+| **하드웨어 4×MSAA 3D PBR + 100만 기수 정렬 GPU 파티클** | **4경로 LDS GPU 비디오 스코프 & 실시간 오디오 MIR / LUFS** |
+| ![3D PBR & GPU 파티클 쇼케이스](Docs/assets/showcase_3d_pbr_particles.png) | ![GPU 스코프 & 오디오 MIR 쇼케이스](Docs/assets/showcase_scopes_audio.png) |
+
+---
+
 ## 핵심 하이라이트
 
 | 항목 | 검증된 실측 사양 |
 |---|---|
-| **네이티브 x64 바이너리** | **10개 모듈**(`aul2box_core.mod2` + 9종 `.aux2` 플러그인), 총 **253**개 스크립트 익스포트 · **97**개 사전 컴파일 DXBC 셰이더 |
+| **네이티브 x64 바이너리** | **10개 모듈**(`aul2box_core.mod2` + 9종 `.aux2` 플러그인), 총 **289**개 스크립트 익스포트(`211` + `78`) · **131**개 사전 컴파일 DXBC 셰이더 |
 | **보안 · ABI 견고성** | `/MT` 정적 링크 · CFG · CETCOMPAT · ASLR · DEP 10/10 적용, 후킹 0건, 악성 입력 퍼징 **252/252 PASS**(크래시 0 · D3D11 Debug 경고 0 · COM 누수 0) |
-| **통합 Script2 코어** | `Script\aul2box.lua`(18개 섹션 · 232개 최상위 심볼, 신규 `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 포함) + `@Aul2Box_Shader.anm2`(10개 섹션 · 53개 HLSL 5.0 셰이더) |
+| **통합 Script2 코어** | `Script/aul2box.lua`(**25개 섹션 · 269개 최상위 심볼**: `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / 36 `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d` 신규 탑재) + `@Aul2Box_Shader.anm2`(**11섹션 · 58개 HLSL 5.0**, `@SDF_IQ2D` 포함) |
 | **사용자 Script2 스위트** | **48개 파일 / 272개 선택 항목**(`[Aul2Box_Pack]` 26파일·200섹션 + `[Aul2Box_FX]` 10개 + `[ExEdit_Plus]` 5파일·55섹션 + 플러그인 연동 스크립트 7개) |
-| **엄격 HLSL 5.0 준수** | 전체 49개 Script2 파일 합계 **268**개 인라인 HLSL 5.0 셰이더, `fxc.exe /WX /Ges /O3`(`0x00048800`) 0 오류 · 0 경고, FP16 프리멀티플라이드 알파 및 IEEE-754 유한값 가드 완비 |
-| **플러그인 간 공유 VRAM 버스** | `NativeSrc\PublicSDK\aul2box_bus.hpp`(Header-Only, `GetModuleHandleW` 동적 탐색 · `ScopedSrvRef` 소유권 관리)로 동일 `ID3D11Device` 위에서 Depth / Normal / Matte / Flow / STBN을 **0바이트 PCIe 복사**로 공유 |
+| **엄격 HLSL 5.0 준수** | 전체 49개 Script2 파일 합계 **287**개 인라인 HLSL 5.0 셰이더(**282** `ps_5_0` + **5** `cs_5_0`, 전체 합계 **418**개 GPU 셰이더), `fxc.exe /WX /Ges /O3` 전건 0 오류 · 0 경고 |
+| **플러그인 간 공유 버스 v2.0** | `NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0 & `d3d11_state_guard.hpp`로 Depth / Normal / Matte / Flow / STBN / 3D LUT · `Aul2AovMeta` · `Aul2AudioLiveBus` · 논블로킹 `Aul2GpuTimerRing`을 **0바이트 PCIe 복사**로 공유 |
 
 ### 대표 워크플로
 
@@ -36,9 +53,9 @@
 ```mermaid
 flowchart LR
     subgraph ScriptCore["통합 Script2 코어 (Script/)"]
-        Lua["aul2box.lua<br/>LuaJIT 2.1 수학 · 색채 · B.opt · B.bus"]
-        Mod["aul2box_core.mod2<br/>C++20 / AVX2 183개 함수"]
-        Shd["@Aul2Box_Shader.anm2<br/>10섹션 / 53개 HLSL 5.0"]
+        Lua["aul2box.lua<br/>LuaJIT 2.1 전 25섹션 / 269심볼"]
+        Mod["aul2box_core.mod2<br/>C++20 / AVX2 211개 함수"]
+        Shd["@Aul2Box_Shader.anm2<br/>11섹션 / 58개 HLSL 5.0"]
     end
 
     subgraph UserScripts["48개 사용자 Script2 (272개 선택 항목)"]
@@ -48,7 +65,7 @@ flowchart LR
         CompS["플러그인 연동 스크립트 7개"]
     end
 
-    subgraph NativeAux["9종 네이티브 .aux2 플러그인 (70개 Lua 브리지 / 97개 DXBC)"]
+    subgraph NativeAux["9종 네이티브 .aux2 플러그인 (78개 Lua 브리지 / 131개 DXBC)"]
         Gfx["GfxCore.aux2<br/>STBN 블루노이즈 / GI / Bloom"]
         Perf["PerfOpt.aux2<br/>고속 필터 / 모니터 / VRAM 제어"]
         Audio["AudioKit.aux2<br/>AVX2 DSP / LUFS / BPM"]
@@ -86,9 +103,15 @@ flowchart LR
 
 > AviUtl2는 `Plugin\`과 `Script\`의 **루트 및 1단계 하위 폴더까지만** 자동 스캔합니다. 수동 복사 시 폴더를 두 겹 이상 중첩하지 않도록 주의하세요.
 
-### 2. 4단계 `.au2pkg.zip` 패키지(드래그 앤 드롭 설치)
+### 2. 원클릭 설치(`install_aul2box.ps1`) 및 4단계 `.au2pkg.zip`
 
-[GitHub Releases](https://github.com/nsYW/Aul2Box/releases)에서 원하는 `.au2pkg.zip` 파일을 내려받아 **AviUtl2 메인 창에 그대로 드래그 앤 드롭**하고 확인을 누른 뒤 AviUtl2를 재시작하면 설치 또는 덮어쓰기 업그레이드가 완료됩니다(전 패키지 `uninstallSubFolderFile=1` 준수).
+```powershell
+.\install_aul2box.ps1                  # 원클릭 설치(자동 백업 · 타 플러그인 무간섭)
+.\install_aul2box.ps1 -DevLink         # 개발자 모드: Git 클론과 NTFS 정션 실시간 연동
+.\install_aul2box.ps1 -Uninstall       # 매니페스트 기반 깔끔한 제거
+```
+
+또는 [GitHub Releases](https://github.com/nsYW/Aul2Box/releases)에서 원하는 `.au2pkg.zip` 파일을 내려받아 **AviUtl2 메인 창에 그대로 드래그 앤 드롭**하고 재시작하는 것만으로 설치·업그레이드가 완료됩니다(전 패키지 `uninstallSubFolderFile=1` 준수).
 
 | 패키지 파일 | 핵심 구성 | 추천 용도 |
 |---|---|---|
@@ -110,17 +133,17 @@ flowchart LR
 
 ### 9종 네이티브 `.aux2` 플러그인
 
-| # | 플러그인 | Lua 모듈명 | DXBC | 핵심 기능 및 버스 연동 |
+| # | 플러그인 | Lua 모듈명 | DXBC | 핵심 기능 · 최신 업그레이드 및 버스 연동 |
 |---|---|---|---:|---|
-| 1 | `Plugin\GfxCore\GfxCore.aux2` | `GfxCore_GPU` | 11 | 2D Radiance Cascades GI · Jimenez 13-Tap Bloom · MacCormack 유체 · JFA SDF · Kuwahara · 7파장 색수차 · AgX · 3D LUT. **STBN 64×64×16 블루노이즈 공급** |
-| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | `PerfOpt` | 16 | 고속 필터 6종(Blur/Glow/Outline/Anime4K-CAS/Oklab Key/Noise) · 1.2 KB GPU 리덕션 · 실시간 성능 모니터 도킹 창 · 타임라인 감사. **협력 VRAM 회수·계측 허브** |
-| 3 | `Plugin\AudioKit\AudioKit.aux2` | `AudioKit_Bridge` | 0 (AVX2) | 6밴드 EQ · 3밴드 LR4 컴프레서 & BS.1770-4 LUFS · 8ch Hadamard FDN 리버브 · WSOLA 피치/보컬 분리 · WAV BPM/비트 감지 및 Undo 지원 자동 마커·중간점 배치 |
-| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | `Mesh3D` | 6 | 하드웨어 D3D11 4×MSAA PBR(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` + 5종 기본 도형) · 2048² PCF 그림자 · 박막 간섭 · 듀얼 쿼터니언 스키닝 · 카메라 제어 동기화. **3D Depth 공급** |
-| 5 | `Plugin\SmartFX\SmartFX.aux2` | `SmartFX` | 15 | 완전 로컬 GPU AI(Anime4K-v4 · 단안 깊이 & 3D 리라이팅 · 가이드 필터 매팅 · Joint NLM 디노이즈, 선택적 `.onnx`/DirectML 지원). **Depth / Normal / Matte 공급** |
-| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | `ParticleFX` | 14 | GPU 100만 파티클 · GPU 2D MLS-MPM 4재질 연속체(65K+) · Nubis 3D 볼류메트릭 구름 · 흑체 복사 볼류메트릭 화염/연기 · 깊이 연동 갓레이 안개. **Depth & STBN 소비** |
-| 7 | `Plugin\CompKit\CompKit.aux2` | `CompKit` | 24 | 4단계 GPU 양방향 광류(RSMB · 프레임 보간 · Datamosh · SVGF · 평면 안정화 · SmartVector) · IBK 키어 · 인터랙티브 베지에 Roto · HDR 광학 플레어 · Z-Defocus · 라플라시안 블렌드. **Flow 공급, Depth/Matte/STBN 소비** |
-| 8 | `Plugin\ColorIO\ColorIO.aux2` | `ColorIO` | 3 | ACES 2.0 & 10종 시네마 Log IDT × 7종 ODT · Bradford 화이트밸런스 · 6섹터 커브 · 4경로 LDS GPU 비디오 스코프 도킹 창 · 네이티브 `.exr`/`.hdr`/`.pfm` 무손실 FP16 입출력 |
-| 9 | `Plugin\TextVec\TextVec.aux2` | `TextVec` | 8 | 외부 의존성 없는 SVG/Lottie `.json`(타임라인 직접 드롭 지원) · DirectWrite 가변 폰트 & COLR 이모지 · 4ch 해석적 MTSDF 텍스트 · MG 셰이프 레이어(4×MSAA HDR) |
+| 1 | `Plugin\GfxCore\GfxCore.aux2` | `GfxCore_GPU` | 13 | 2D Radiance Cascades GI · Jimenez 13-Tap Bloom · MacCormack 유체 · JFA SDF · Kuwahara · 7파장 색수차 · AgX · 3D LUT. **STBN 블루노이즈 & `Aul2AovMeta` 공급** |
+| 2 | `Plugin\PerfOpt\PerfOpt.aux2` | `PerfOpt` | 16 | **실측 D3D11 GPU 타임스탬프(`Aul2GpuTimerRing`) + DXGI `Trim()`** · Bus v2 · 고속 필터 6종 · 1.2 KB GPU 리덕션 · 성능 모니터 도킹 창 · 타임라인 감사 |
+| 3 | `Plugin\AudioKit\AudioKit.aux2` | `AudioKit_Bridge` | 0 (AVX2) | **8밴드 EQ** · **O(1) 4× True-Peak 리미터** · **FFT 컨볼루션 리버브** · **스펙트럼 디노이즈** · **실시간 LUFS 도킹 & MIR 버스(`AudioKit_GetLiveBus`)** · WSOLA · Undo 지원 BPM 자동화 |
+| 4 | `Plugin\Mesh3D\Mesh3D.aux2` | `Mesh3D` | 14 | 4×MSAA PBR · **HDRI IBL** · **PCSS 소프트 그림자** · **Shadow Catcher** · **XeGTAO** · **512본 / VMD / 모프**(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`). **3D Depth & Normal 공급** |
+| 5 | `Plugin\SmartFX\SmartFX.aux2` | `SmartFX` | 21 | **제로 카피 D3D11↔D3D12 DirectML** · **RVM** 비디오 매팅 · **RIFE** 프레임 보간 · **SAM2** 분할 · **LaMa** 인페인팅 · **4K 타일 초해상도** · Anime4K-v4 · 단안 깊이 3D 리라이팅. **Depth / Normal / Matte 공급** |
+| 6 | `Plugin\ParticleFX\ParticleFX.aux2` | `ParticleFX` | 22 | **100만 기수 정렬 GPU 파티클 + 깊이 충돌** · **256² RGB 픽셀 멜팅 2D MLS-MPM** · Nubis 3D 구름 · 화염/연기 · 갓레이 안개. **Depth & STBN 소비** |
+| 7 | `Plugin\CompKit\CompKit.aux2` | `CompKit` | 34 | **McGuire 타일 최대 속도 RSMB** · **양방향 광류 보간** · **4점 평면 트래커** · **다중 스플라인 Roto** · **Depth-Peel Z-Defocus** · SVGF · IBK · 광학 플레어 · SmartVector · 라플라시안 블렌드. **Flow 공급** |
+| 8 | `Plugin\ColorIO\ColorIO.aux2` | `ColorIO` | 3 | **ACES 2.0** · **`.cube` 3D LUT**(`ColorIO_GetLut3DSRV`) · **OpenEXR ZIP 압축 & 다층 AOV** · 10 Log IDT × 7 ODT · 4경로 LDS GPU 비디오 스코프 도킹 · 무손실 `.exr`/`.hdr`/`.pfm` |
+| 9 | `Plugin\TextVec\TextVec.aux2` | `TextVec` | 8 | **SVG2 / Lottie v2**(4×MSAA HDR + 드롭 지원) · **세로쓰기 CJK** · **COLRv1** · **LRU 아틀라스** · DirectWrite 가변 폰트 · 4ch 해석적 MTSDF 텍스트 · MG 셰이프 레이어 |
 
 ### 48개 사용자 Script2 파일(총 272개 선택 항목)
 
@@ -161,25 +184,28 @@ flowchart LR
 |---|---|
 | **[사용자 매뉴얼 (`Docs/ko/USER_MANUAL.md`)](Docs/ko/USER_MANUAL.md)** | 설치(설치판/포터블판 · 4단계 패키지) · 안정 공존 설계 · 9종 `.aux2` 플러그인과 `aul2box_bus` 연동 · **전체 26개 `@Aul2Box_*`(200섹션) + 10개 `[Aul2Box_FX]` + 5개 `[ExEdit_Plus]`(55섹션) + 7개 연동 스크립트(총 272개 항목) 완전 카탈로그** · 튜닝 및 문제 해결 |
 | **[클래식 AviUtl1 마이그레이션·역검색 가이드 (`Docs/ko/CLASSIC_MIGRATION_GUIDE.md`)](Docs/ko/CLASSIC_MIGRATION_GUIDE.md)** | 감사 완료된 **1,277개 클래식 AviUtl1 스크립트 워크플로**를 13개 시각 카테고리와 제작자별 팩 기준으로 정리해 대응하는 Aul2Box 서브 스크립트를 즉시 찾을 수 있는 퀵 파인드 인덱스 |
-| **[API 레퍼런스 (`Docs/ko/API_REFERENCE.md`)](Docs/ko/API_REFERENCE.md)** | `require("aul2box")` 전체 함수(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 포함) · `aul2box_core.mod2` 183개 함수 · `@Aul2Box_Shader.anm2` 53개 HLSL 셰이더 및 `cbuffer` 레이아웃 · 70개 `.aux2` 익스포트 및 `aul2box_bus.hpp` C++ SDK |
-| **[Script2 제작·최적화 가이드 (`Docs/ko/SCRIPT_AUTHORING_GUIDE.md`)](Docs/ko/SCRIPT_AUTHORING_GUIDE.md)** | 5대 스크립트 형식 및 헤더 지시어 · 실기 검증 7대 함정 가이드 · `perfopt_cli.py` + `au2kit.py` 워크플로 · `luaJIT.dll` 검증 완료 실전 템플릿 6종 |
+| **[API 레퍼런스 (`Docs/ko/API_REFERENCE.md`)](Docs/ko/API_REFERENCE.md)** | `require("aul2box")` 전 25섹션 / 269심볼 · `aul2box_core.mod2` 211개 함수 · `@Aul2Box_Shader.anm2` 58개 HLSL 셰이더(`@SDF_IQ2D` 포함) · 78개 `.aux2` 익스포트 · `aul2box_bus.hpp` v2.0 & `D3D11StateGuard` |
+| **[Script2 제작·최적화 가이드 (`Docs/ko/SCRIPT_AUTHORING_GUIDE.md`)](Docs/ko/SCRIPT_AUTHORING_GUIDE.md)** | 5대 스크립트 형식 · 최신 Script2 API(`computeshader`/`--filter`/`bpm_list`/`saving`/`scene_id`) · 7대 함정 · VS Code LuaLS 설정 · 검증 완료 실전 템플릿 6종 |
 | **[GitHub 저장소 (`nsYW/Aul2Box`)](https://github.com/nsYW/Aul2Box)** | 소스 코드 · [Releases 배포 페이지](https://github.com/nsYW/Aul2Box/releases) · [Issues 버그 제보 및 문의](https://github.com/nsYW/Aul2Box/issues) · [MIT 라이선스](LICENSE) |
 
 ---
 
-## 저장소 구조 및 개발 도구
+## 데모 프로젝트 · VS Code LuaLS · 통합 빌드 · 자동 검증
 
 ```text
 _Aul2Box_AviUtl2/
-├── Aul2Box_{Complete,Core,Studio,PerfOpt}_v2.0.0.au2pkg.zip  # 4단계 드래그 앤 드롭 패키지
-├── Plugin/          # 9종 네이티브 x64 .aux2 플러그인(사전 컴파일 DXBC 97개)
-├── Script/          # aul2box.lua / aul2box_core.mod2 / @Aul2Box_Shader.anm2 / 48개 사용자 Script2
-├── Language/        # Default / English / 简体中文 / 한국어 차분 언어 팩 (.aul2)
-├── Tools/           # perfopt_cli.py (Script2 / HLSL / PE 정적 감사 · 안전 자동 수정 CLI)
-├── NativeSrc/       # 10개 모듈 C++20 전체 소스 · build_all.bat · PublicSDK/aul2box_bus.hpp
-└── Docs/            # 다국어 매뉴얼 · API 레퍼런스 · 제작 가이드
+├── install_aul2box.ps1 / build_all.ps1       # 원클릭 설치 & CMake + Ninja 통합 빌드
+├── Examples/                                 # 바로 열 수 있는 데모 .aup2 3종(01_2D / 02_HDR / 03_3D)
+├── Plugin/                                   # 9종 네이티브 x64 .aux2(DXBC 131개)
+├── Script/                                   # aul2box.lua / aul2box_core.mod2 (211) / @Aul2Box_Shader.anm2 (58) / 48 Script2
+├── Language/                                 # Default / English / 简体中文 / 한국어 차분 언어 팩 (.aul2)
+├── Tools/                                    # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── NativeSrc/                                # 10개 모듈 C++20 소스 · PublicSDK/{aul2box_bus,d3d11_state_guard}.hpp
+└── Docs/                                     # 4개국어 매뉴얼 · API 레퍼런스 · 제작 가이드 · assets/
 ```
 
-- **네이티브 빌드**：Visual Studio x64 개발자 명령 프롬프트에서 `NativeSrc\build_all.bat`를 실행하면 10개 바이너리를 `/std:c++20 /O2 /MT /GS /sdl /guard:cf /CETCOMPAT` 옵션으로 일괄 빌드합니다.
-- **오프라인 감사**：`python Tools\perfopt_cli.py audit-scripts Script` / `audit-binaries Plugin` / `report . -o report.md`로 LuaJIT GC · NYI · NaN 가드 · HLSL `/WX /Ges /O3` · PE 보안 속성을 한 번에 점검합니다.
-- **AviUtl1 보존판(`_Aul2Box_AviUtl1\`)**：동일 상위 폴더에 별도로 분리된 AviUtl 1.10 / ExEdit 0.92(32-bit / Lua 5.1 / CP932) 전용 최적화·버그 수정판입니다. AviUtl2 데이터 폴더에 혼용 설치하지 마세요.
+- **데모 프로젝트(`Examples/`)**: [`01_2D_MotionGraphics_Showcase.aup2`](Examples/01_2D_MotionGraphics_Showcase.aup2), [`02_HDR_Cinema_Color_Lighting.aup2`](Examples/02_HDR_Cinema_Color_Lighting.aup2), [`03_3D_Particles_Voxel_Audio.aup2`](Examples/03_3D_Particles_Voxel_Audio.aup2)를 AviUtl2에서 바로 열어 효과를 체험할 수 있습니다.
+- **VS Code LuaLS 자동 완성(`Tools/LuaLS/`)**: 루트 `.luarc.json`이 기본 구성되어 있어 VS Code로 열면 `obj.*`, `B.*`, `aul2box_core`, 9종 `.aux2` 모듈의 자동 완성과 타입 검사가 즉시 활성화됩니다.
+- **원커맨드 통합 CMake + Ninja 빌드**: `.\build_all.ps1`(테스트 포함 시 `.\build_all.ps1 -RunTests`)로 VS 2022/2026 · `fxc.exe` · Ninja를 자동 탐색해 10개 바이너리를 일괄 빌드합니다.
+- **자동 검증 및 오프라인 감사**: `python Tools/verify_all.py`, `python Tools/au2_sync_check.py`, `python Tools/perfopt_cli.py audit-scripts Script` / `audit-binaries Plugin`으로 전체 품질을 점검할 수 있습니다.
+- **AviUtl1 보존판(`_Aul2Box_AviUtl1\`)**: 동일 상위 폴더에 별도로 분리된 AviUtl 1.10 / ExEdit 0.92(32-bit / Lua 5.1 / CP932) 전용 최적화·버그 수정판입니다. AviUtl2 데이터 폴더에 혼용 설치하지 마세요.

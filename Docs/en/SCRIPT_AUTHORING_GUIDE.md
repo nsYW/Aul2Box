@@ -2,8 +2,8 @@
 
 > **English** | [简体中文](../zh-CN/SCRIPT_AUTHORING_GUIDE.md) | [日本語](../ja/SCRIPT_AUTHORING_GUIDE.md) | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [API Reference](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> Practical developer handbook for authoring high-performance, crash-free, zero-GC Script2 effects on **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** and **Aul2Box v2.0.0 (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)**.
-> Every rule is verified against live AviUtl2 and comprehensive static/runtime checks, and all **6 runnable templates pass live `luaJIT.dll` syntax checks and Windows SDK `fxc.exe /WX /Ges /O3` strict compilation** out of the box.
+> Practical developer handbook for authoring high-performance, crash-free, zero-GC Script2 effects on **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** and **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)**.
+> Every rule is verified against live AviUtl2 and automated CI checks (`Tools/verify_all.py`), and all **6 runnable templates pass live `luaJIT.dll` syntax checks and Windows SDK `fxc.exe /WX /Ges /O3` strict compilation** out of the box.
 
 ---
 
@@ -63,6 +63,29 @@ All `--` directives must appear at the very top of each script (or `@SubName` se
 | `.tra2` only: `--twopoint` / `--speed:a,d` / `--timecontrol` / `--param:[Label[/check\|/select/A=0/B=1],]def` | Ignore midpoints / accel-decel defaults / time curve / track parameters (returned in order by `obj.getpoint("param")`) |
 
 > **Five Iron Laws of `--filter` Objects**: When `obj.getinfo("filter") == true`: (1) `object` IS the current framebuffer and `framebuffer` is undefined; (2) **never alter the final canvas dimensions** (restore any temporary size changes); (3) **never leave residual mutations on `obj.ox/oy/oz/rx/ry/rz/zoom/alpha`**; (4) downstream filters continue running after `obj.draw()`; (5) 0-arg `obj.effect()` is a no-op.
+
+### 1.3 Modern AviUtl2 Script2 Runtime APIs Used in Aul2Box
+
+Aul2Box actively utilizes AviUtl2's modern Script2 surface across all 49 Script2 files:
+
+| Feature / API | Role in Aul2Box | Usage Pattern & Best Practices |
+|---|---|---|
+| **`obj.computeshader`** (`cs_5_0`) | GPU histogram, waveform, vectorscope & adaptive dither reduction (**5** compute shaders in `@Aul2Box_Color.anm2` & `@Aul2Box_GFX.obj2`) | Bind `RWTexture2D` / `RWStructuredBuffer` UAVs and dispatch threadgroups `(ceil(w/16), ceil(h/16), 1)` to eliminate CPU pixel readbacks (`obj.getpixeldata`) |
+| **`--filter`** | Filter-Object compatibility (**65** sections/files across 14 scripts) | Gate canvas-resizing or transform paths with `if not obj.getinfo("filter") then ... end`, and hide inapplicable controls via `--hide@var:filter==1` |
+| **`obj.getinfo("bpm_list")`** | Native timeline BPM grid & tempo-change reading (`FX_AudioMIR`, `@Aul2Box_Audio`, `@Aul2Box_Motion`, `@Aul2Box_Text`) | Query tempo entries `{ {time=..., bpm=..., beat=...}, ... }` for frame-accurate beat quantization without external audio analysis |
+| **`obj.getinfo("saving")`** | Distinguishes final video export (`true`) from interactive preview (`false`) across 10 scripts | Disable debug HUD overlays during export, or raise supersampling / raymarch step quality when `obj.getinfo("saving") == true` |
+| **`obj.scene_id`** | Isolates per-scene state across multi-scene `.aup2` projects (10 simulation & bus scripts) | Always include `obj.scene_id` in cache/pool keys (e.g., `string.format("s%d_l%d_i%d", obj.scene_id or 0, obj.layer or 0, obj.id or 0)`) so Root and Sub-Scenes never collide |
+| **`--group@` & `--hide@`** | Clean collapsible groups & mode-reactive inspector UI (**275** `--group@` and **493** `--hide@` directives across 29 files) | Name every optional parameter group `--group@g_adv:Advanced,false` and toggle the entire block with a single `--hide@g_adv:mode~=2` |
+
+```lua
+-- Modern AviUtl2 runtime guard snippet (multi-scene + export quality + BPM grid)
+local is_filter = obj.getinfo("filter")
+local is_saving = obj.getinfo("saving")
+local scene_id  = obj.scene_id or 0
+local state_key = (scene_id * 65536) + (obj.id or obj.layer or 0)
+local steps     = is_saving and 64 or 24
+local bpm_list  = obj.getinfo("bpm_list") -- table of timeline tempo grid markers (may be nil/empty)
+```
 
 ---
 
@@ -212,7 +235,7 @@ end
 
 ## 3. 6 Runnable Production Templates
 
-> Save any of the 6 templates below into `C:\ProgramData\aviutl2\Script\` (or portable `data\Script\`). All 6 pass live `D:\software\AviUtl2\luaJIT.dll` syntax checks and `au2kit.py script2 check --fxc` (`fxc.exe /WX /Ges /O3` **0 errors, 0 warnings**).
+> Save any of the 6 templates below into `C:\ProgramData\aviutl2\Script\` (or portable `data\Script\`). All 6 pass live `luaJIT.dll` syntax checks (via `$env:AVIUTL2_DIR`) and strict Windows SDK `fxc.exe /WX /Ges /O3` verification (**0 errors, 0 warnings**).
 
 ### Template 1: Minimal Adaptive-UI Animation Filter (`Demo_AdaptiveGrade.anm2`)
 
@@ -804,55 +827,76 @@ end
 
 ## 4. Offline Validation, Shader Compilation & Packaging Workflow
 
-Run these 5 checks in Windows PowerShell before launching AviUtl2:
+Run these portable checks from the repository root in Windows PowerShell before launching AviUtl2 (set `$env:AVIUTL2_DIR` to your AviUtl2 installation folder if it is not in the default location):
 
-### Step 1: Directive & Real `fxc.exe /WX /Ges /O3` Validation
+### Step 1: Unified Verification & Sync Audit (`Tools/verify_all.py` & `Tools/au2_sync_check.py`)
 
 ```powershell
-# Check directives, variable references, sandbox APIs, and compile all embedded HLSL via real fxc.exe
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" script2 check --fxc "MyPack\Demo_StrictHLSL_ChromaVignette.anm2"
+# Run the complete verification suite: Script2 directives, UTF-8/LF hygiene,
+# Windows SDK fxc.exe /WX /Ges /O3 compilation of all 287 Script2 HLSL shaders,
+# live luaJIT.dll syntax checks, .aul2 lint, and PE hardening checks
+python Tools/verify_all.py
 
-# Scan legacy AviUtl1 scripts for breaking changes before migration
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" script2 migrate-v1 "OldScript.anm"
+# Verify cross-file manifest counts, .aul2 synchronization, and documentation consistency
+python Tools/au2_sync_check.py
 ```
 
-### Step 2: `Tools\perfopt_cli.py` Performance & Safety Audit
+### Step 2: `Tools/perfopt_cli.py` Performance, HLSL & Binary Hardening Audit
 
 ```powershell
 # Parallel audit for LuaJIT GC/NYI, NaN safety, UTF-8 BOM, readbacks & HLSL
-python "Tools\perfopt_cli.py" audit-scripts "MyPack" --jobs 8
+python Tools/perfopt_cli.py audit-scripts "Script" --jobs 8
 
-# Preview safe automated fixes (dry-run)
-python "Tools\perfopt_cli.py" fix --dry-run "MyPack"
+# Audit all 10 native x64 binaries (PE hardening, /MT CRT, AVX2 isolation & DXBC count)
+python Tools/perfopt_cli.py audit-binaries "Plugin"
 
-# Apply fixes in place (outputs strict UTF-8 without BOM)
-python "Tools\perfopt_cli.py" fix --apply "MyPack"
+# Preview and apply safe automated fixes (outputs strict UTF-8 without BOM)
+python Tools/perfopt_cli.py fix --dry-run "MyPack"
+python Tools/perfopt_cli.py fix --apply "MyPack"
 
 # Generate Markdown health & performance report
-python "Tools\perfopt_cli.py" report "MyPack" -o mypack_audit.md
+python Tools/perfopt_cli.py report "MyPack" -o mypack_audit.md
 ```
 
-### Step 3: Live `luaJIT.dll` Syntax Verification
+### Step 3: Live `luaJIT.dll` Syntax Verification (Portable via `$env:AVIUTL2_DIR`)
 
-Catches LuaJIT 2.1 compiler constraints (200-local limit, `goto` scope rules, syntax errors) with 100% fidelity:
+Catches LuaJIT 2.1 compiler constraints (200-local limit, `goto` scope rules, syntax errors) with 100% fidelity against the exact runtime shipped by AviUtl2:
 
 ```powershell
-python -c "import ctypes, sys; lj=ctypes.CDLL(r'D:\software\AviUtl2\luaJIT.dll'); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack\Demo_PGABishopRibbon.obj2"
+$env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # Adjust to your AviUtl2 folder (containing luaJIT.dll)
+python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 ```
 
-### Step 4: `.aul2` Extraction & Lint
+### Step 4: Unified CMake + Ninja Native Build (`build_all.ps1`)
+
+Zero hardcoded paths — auto-discovers Visual Studio 2022/2026 (`vswhere.exe`), Windows SDK `fxc.exe`, CMake, and Ninja to build all **10** native x64 binaries and run CTest:
 
 ```powershell
-# Extract UI keys & [Tips.*] skeleton from Script2
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" aul2 extract "MyPack\Demo_AdaptiveGrade.anm2"
+# Full parallel Release build (stages aul2box_core.mod2 + 9 .aux2 plugins)
+.\build_all.ps1
 
-# Lint .aul2 for UTF-8 no BOM, duplicate keys/sections, invalid '#' comments & format tokens
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" aul2 lint "Language\English.MyPack.aul2"
+# Build and execute the native CTest verification suite
+.\build_all.ps1 -RunTests
+
+# Incremental rebuild of a single plugin target
+.\build_all.ps1 -Target CompKit
 ```
 
-### Step 5: Pre-Release `.au2pkg.zip` Validation
+### Step 5: VS Code LuaLS Autocomplete Setup (`Tools/LuaLS/`)
 
-```powershell
-# Verify 8 official root dirs, package.ini/package.txt & uninstallSubFolderFile=1
-python "F:\AviUtl工程\AviUtl2\kb_toolchain\tools\au2kit.py" pkg validate "MyPack_v1.0.0.au2pkg.zip"
+Aul2Box ships Lua Language Server (`LuaLS` / `sumneko.lua`) type annotations in `Tools/LuaLS/` covering the AviUtl2 `obj.*` runtime, all **25** sections of `aul2box.lua` (`B.*`), all **211** `aul2box_core.mod2` native functions, and all **9** `.aux2` script modules.
+
+Add a `.luarc.json` file to your script project root (or open the Aul2Box repository directly in VS Code):
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "LuaJIT",
+  "workspace.library": [
+    "Tools/LuaLS"
+  ],
+  "diagnostics.globals": [
+    "obj"
+  ]
+}
 ```

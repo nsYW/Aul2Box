@@ -2,6 +2,22 @@
 
 namespace sopt {
 
+namespace {
+
+constexpr const char* kSuitePluginNames[] = {
+    "PerfOpt",
+    "GfxCore",
+    "Mesh3D",
+    "SmartFX",
+    "ParticleFX",
+    "CompKit",
+    "ColorIO",
+    "TextVec",
+    "AudioKit"
+};
+
+}
+
 TelemetryHub::TelemetryHub() {
     QueryPerformanceFrequency(&m_qpc_freq);
     if (m_qpc_freq.QuadPart <= 0) m_qpc_freq.QuadPart = 10000000LL;
@@ -15,12 +31,36 @@ double TelemetryHub::qpc_us() const noexcept {
     return (static_cast<double>(delta) * 1000000.0) / static_cast<double>(m_qpc_freq.QuadPart);
 }
 
+std::string TelemetryHub::canonical_plugin_name(const char* name) {
+    if (!name || name[0] == '\0') return "(unnamed)";
+    std::string s(name);
+    const size_t sep_colon = s.find("::");
+    if (sep_colon != std::string::npos && sep_colon > 0) {
+        s.resize(sep_colon);
+    } else {
+        const size_t sep_slash = s.find('/');
+        if (sep_slash != std::string::npos && sep_slash > 0) {
+            s.resize(sep_slash);
+        }
+    }
+    if (s.size() > 32) s.resize(32);
+    return s;
+}
+
+bool TelemetryHub::is_known_suite_plugin(const std::string& name) noexcept {
+    for (const char* p : kSuitePluginNames) {
+        if (name == p) return true;
+    }
+    return false;
+}
+
 void TelemetryHub::record_metric(const char* name, double us, double gc_kb, int draws, int readbacks) {
     const double clean_us   = std::clamp(safe_finite(us, 0.0), 0.0, 60000000.0);
     const double clean_gc   = std::clamp(safe_finite(gc_kb, 0.0), -1048576.0, 1048576.0);
     const int    clean_draw = (draws > 0) ? draws : 0;
     const int    clean_rb   = (readbacks > 0) ? readbacks : 0;
     const char*  key        = (name && name[0] != '\0') ? name : "(unnamed)";
+    const std::string plugin_key = canonical_plugin_name(key);
 
     std::lock_guard<std::mutex> lk(m_mtx);
 
@@ -71,8 +111,154 @@ void TelemetryHub::record_metric(const char* name, double us, double gc_kb, int 
         rec.readbacks += static_cast<uint64_t>(clean_rb);
     }
 
+    auto pit = m_plugins.find(plugin_key);
+    if (pit == m_plugins.end() && is_known_suite_plugin(plugin_key) && m_plugins.size() < kMaxPlugins) {
+        PluginTelemetryRecord prec{};
+        prec.name = plugin_key;
+        pit = m_plugins.emplace(plugin_key, std::move(prec)).first;
+    }
+    if (pit != m_plugins.end()) {
+        PluginTelemetryRecord& pr = pit->second;
+        const double cpu_ms = clean_us * 0.001;
+        pr.cpu_last_ms = cpu_ms;
+        pr.cpu_ema_ms  = (pr.calls == 0) ? cpu_ms : (pr.cpu_ema_ms * 0.82 + cpu_ms * 0.18);
+        ++pr.calls;
+        pr.draws     += static_cast<uint64_t>(clean_draw);
+        pr.readbacks += static_cast<uint64_t>(clean_rb);
+    }
+
     if (clean_rb > 0) {
         ++m_alert_count;
+    }
+}
+
+void TelemetryHub::record_gpu_metric(const char* name, double cpu_us, double gpu_ms, double vram_kb, int draws, int readbacks) {
+    const double clean_cpu_us = std::clamp(safe_finite(cpu_us, 0.0), 0.0, 60000000.0);
+    const double clean_gpu_ms = std::clamp(safe_finite(gpu_ms, 0.0), 0.0, 60000.0);
+    const double clean_vram   = std::clamp(safe_finite(vram_kb, 0.0), 0.0, 67108864.0);
+    const int    clean_draw   = (draws > 0) ? draws : 0;
+    const int    clean_rb     = (readbacks > 0) ? readbacks : 0;
+    const char*  key          = (name && name[0] != '\0') ? name : "(unnamed)";
+    const std::string plugin_key = canonical_plugin_name(key);
+    const double cpu_ms       = clean_cpu_us * 0.001;
+    const double frame_us     = (clean_gpu_ms > 0.0) ? (std::max)(clean_cpu_us, clean_gpu_ms * 1000.0) : clean_cpu_us;
+
+    std::lock_guard<std::mutex> lk(m_mtx);
+
+    m_last_us = frame_us;
+    if (m_total_samples == 0) {
+        m_ema_us = frame_us;
+    } else {
+        m_ema_us = m_ema_us * 0.85 + frame_us * 0.15;
+    }
+    if (frame_us > m_max_us) m_max_us = frame_us;
+    ++m_total_samples;
+    m_total_draws     += static_cast<uint64_t>(clean_draw);
+    m_total_readbacks += static_cast<uint64_t>(clean_rb);
+
+    m_ring_ms[m_ring_head] = static_cast<float>(clean_cpu_us * 0.001);
+    m_ring_head = (m_ring_head + 1u) % kSparklineCap;
+    if (m_ring_count < kSparklineCap) ++m_ring_count;
+
+    if (clean_gpu_ms > 0.0) {
+        m_last_gpu_ms = clean_gpu_ms;
+        if (m_total_gpu_samples == 0) {
+            m_ema_gpu_ms = clean_gpu_ms;
+        } else {
+            m_ema_gpu_ms = m_ema_gpu_ms * 0.85 + clean_gpu_ms * 0.15;
+        }
+        if (clean_gpu_ms > m_max_gpu_ms) m_max_gpu_ms = clean_gpu_ms;
+        ++m_total_gpu_samples;
+
+        m_gpu_ring_ms[m_gpu_ring_head] = static_cast<float>(clean_gpu_ms);
+        m_gpu_ring_head = (m_gpu_ring_head + 1u) % kSparklineCap;
+        if (m_gpu_ring_count < kSparklineCap) ++m_gpu_ring_count;
+    }
+
+    auto it = m_hotspots.find(key);
+    if (it == m_hotspots.end()) {
+        if (m_hotspots.size() >= kMaxHotspots) {
+            auto victim = m_hotspots.begin();
+            for (auto vit = m_hotspots.begin(); vit != m_hotspots.end(); ++vit) {
+                if (vit->second.ema_us < victim->second.ema_us) {
+                    victim = vit;
+                }
+            }
+            m_hotspots.erase(victim);
+        }
+        HotspotRecord rec{};
+        rec.name         = key;
+        rec.last_us      = clean_cpu_us;
+        rec.ema_us       = clean_cpu_us;
+        rec.max_us       = clean_cpu_us;
+        rec.last_gpu_ms  = clean_gpu_ms;
+        rec.ema_gpu_ms   = clean_gpu_ms;
+        rec.max_gpu_ms   = clean_gpu_ms;
+        rec.vram_kb      = clean_vram;
+        rec.calls        = 1;
+        rec.draws        = static_cast<uint64_t>(clean_draw);
+        rec.readbacks    = static_cast<uint64_t>(clean_rb);
+        rec.has_gpu_time = (clean_gpu_ms > 0.0);
+        m_hotspots.emplace(rec.name, std::move(rec));
+    } else {
+        HotspotRecord& rec = it->second;
+        rec.last_us = clean_cpu_us;
+        rec.ema_us  = rec.ema_us * 0.82 + clean_cpu_us * 0.18;
+        if (clean_cpu_us > rec.max_us) rec.max_us = clean_cpu_us;
+        if (clean_gpu_ms > 0.0) {
+            rec.last_gpu_ms = clean_gpu_ms;
+            rec.ema_gpu_ms  = rec.has_gpu_time ? (rec.ema_gpu_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
+            if (clean_gpu_ms > rec.max_gpu_ms) rec.max_gpu_ms = clean_gpu_ms;
+            rec.has_gpu_time = true;
+        }
+        if (clean_vram > 0.0 || vram_kb == 0.0) {
+            rec.vram_kb = clean_vram;
+        }
+        ++rec.calls;
+        rec.draws     += static_cast<uint64_t>(clean_draw);
+        rec.readbacks += static_cast<uint64_t>(clean_rb);
+    }
+
+    auto pit = m_plugins.find(plugin_key);
+    if (pit == m_plugins.end() && m_plugins.size() < kMaxPlugins) {
+        PluginTelemetryRecord prec{};
+        prec.name = plugin_key;
+        pit = m_plugins.emplace(plugin_key, std::move(prec)).first;
+    }
+    if (pit != m_plugins.end()) {
+        PluginTelemetryRecord& pr = pit->second;
+        pr.cpu_last_ms = cpu_ms;
+        pr.cpu_ema_ms  = (pr.calls == 0) ? cpu_ms : (pr.cpu_ema_ms * 0.82 + cpu_ms * 0.18);
+        if (clean_gpu_ms > 0.0) {
+            pr.gpu_last_ms = clean_gpu_ms;
+            pr.gpu_ema_ms  = pr.has_gpu_time ? (pr.gpu_ema_ms * 0.82 + clean_gpu_ms * 0.18) : clean_gpu_ms;
+            if (clean_gpu_ms > pr.gpu_max_ms) pr.gpu_max_ms = clean_gpu_ms;
+            pr.has_gpu_time = true;
+        }
+        pr.vram_kb = clean_vram;
+        ++pr.calls;
+        pr.draws     += static_cast<uint64_t>(clean_draw);
+        pr.readbacks += static_cast<uint64_t>(clean_rb);
+    }
+
+    if (clean_rb > 0) {
+        ++m_alert_count;
+    }
+}
+
+void TelemetryHub::update_plugin_vram(const char* plugin_name, double vram_kb) {
+    if (!plugin_name || plugin_name[0] == '\0') return;
+    const double clean_vram = std::clamp(safe_finite(vram_kb, 0.0), 0.0, 67108864.0);
+    const std::string key = canonical_plugin_name(plugin_name);
+    std::lock_guard<std::mutex> lk(m_mtx);
+    auto pit = m_plugins.find(key);
+    if (pit != m_plugins.end()) {
+        pit->second.vram_kb = clean_vram;
+    } else if (m_plugins.size() < kMaxPlugins) {
+        PluginTelemetryRecord prec{};
+        prec.name    = key;
+        prec.vram_kb = clean_vram;
+        m_plugins.emplace(key, std::move(prec));
     }
 }
 
@@ -100,25 +286,49 @@ void TelemetryHub::set_audit_report(AuditReport&& report) {
 void TelemetryHub::reset_stats() {
     std::lock_guard<std::mutex> lk(m_mtx);
     m_ring_ms.fill(0.0f);
-    m_ring_head       = 0;
-    m_ring_count      = 0;
-    m_last_us         = 0.0;
-    m_ema_us          = 0.0;
-    m_max_us          = 0.0;
-    m_total_samples   = 0;
-    m_total_draws     = 0;
-    m_total_readbacks = 0;
-    m_alert_count     = 0;
+    m_ring_head         = 0;
+    m_ring_count        = 0;
+    m_gpu_ring_ms.fill(0.0f);
+    m_gpu_ring_head     = 0;
+    m_gpu_ring_count    = 0;
+    m_last_us           = 0.0;
+    m_ema_us            = 0.0;
+    m_max_us            = 0.0;
+    m_last_gpu_ms       = 0.0;
+    m_ema_gpu_ms        = 0.0;
+    m_max_gpu_ms        = 0.0;
+    m_total_gpu_samples = 0;
+    m_total_samples     = 0;
+    m_total_draws       = 0;
+    m_total_readbacks   = 0;
+    m_alert_count       = 0;
     m_hotspots.clear();
     m_alerts.clear();
+    for (auto it = m_plugins.begin(); it != m_plugins.end();) {
+        if (it->second.bus_registered) {
+            it->second.cpu_last_ms  = 0.0;
+            it->second.cpu_ema_ms   = 0.0;
+            it->second.gpu_last_ms  = 0.0;
+            it->second.gpu_ema_ms   = 0.0;
+            it->second.gpu_max_ms   = 0.0;
+            it->second.calls        = 0;
+            it->second.draws        = 0;
+            it->second.readbacks    = 0;
+            it->second.has_gpu_time = false;
+            ++it;
+        } else {
+            it = m_plugins.erase(it);
+        }
+    }
 }
 
 TelemetrySnapshot TelemetryHub::snapshot(size_t max_hotspots) const {
     TelemetrySnapshot snap{};
     std::vector<float> sorted_ms;
+    std::vector<float> sorted_gpu_ms;
     {
         std::lock_guard<std::mutex> lk(m_mtx);
-        snap.sparkline_len   = m_ring_count;
+        snap.sparkline_len = m_ring_count;
         if (m_ring_count > 0) {
             const size_t start = (m_ring_count == kSparklineCap) ? m_ring_head : 0;
             sorted_ms.reserve(m_ring_count);
@@ -128,19 +338,38 @@ TelemetrySnapshot TelemetryHub::snapshot(size_t max_hotspots) const {
                 sorted_ms.push_back(v);
             }
         }
-        snap.last_us         = m_last_us;
-        snap.ema_us          = m_ema_us;
-        snap.max_us          = m_max_us;
-        snap.total_samples   = m_total_samples;
-        snap.total_draws     = m_total_draws;
-        snap.total_readbacks = m_total_readbacks;
-        snap.alert_count     = m_alert_count;
-        snap.recent_alerts   = m_alerts;
-        snap.audit           = m_audit;
+        snap.gpu_sparkline_len = m_gpu_ring_count;
+        if (m_gpu_ring_count > 0) {
+            const size_t start = (m_gpu_ring_count == kSparklineCap) ? m_gpu_ring_head : 0;
+            sorted_gpu_ms.reserve(m_gpu_ring_count);
+            for (size_t i = 0; i < m_gpu_ring_count; ++i) {
+                float v = m_gpu_ring_ms[(start + i) % kSparklineCap];
+                snap.gpu_sparkline_ms[i] = v;
+                sorted_gpu_ms.push_back(v);
+            }
+        }
+        snap.last_us           = m_last_us;
+        snap.ema_us            = m_ema_us;
+        snap.max_us            = m_max_us;
+        snap.last_gpu_ms       = m_last_gpu_ms;
+        snap.ema_gpu_ms        = m_ema_gpu_ms;
+        snap.max_gpu_ms        = m_max_gpu_ms;
+        snap.total_gpu_samples = m_total_gpu_samples;
+        snap.total_samples     = m_total_samples;
+        snap.total_draws       = m_total_draws;
+        snap.total_readbacks   = m_total_readbacks;
+        snap.alert_count       = m_alert_count;
+        snap.recent_alerts     = m_alerts;
+        snap.audit             = m_audit;
 
         snap.top_hotspots.reserve(m_hotspots.size());
         for (const auto& kv : m_hotspots) {
             snap.top_hotspots.push_back(kv.second);
+        }
+
+        snap.plugins.reserve(m_plugins.size());
+        for (const auto& kv : m_plugins) {
+            snap.plugins.push_back(kv.second);
         }
     }
 
@@ -149,55 +378,118 @@ TelemetrySnapshot TelemetryHub::snapshot(size_t max_hotspots) const {
         size_t p95_idx = static_cast<size_t>(static_cast<double>(sorted_ms.size() - 1) * 0.95);
         snap.p95_us = static_cast<double>(sorted_ms[p95_idx]) * 1000.0;
     }
+    if (!sorted_gpu_ms.empty()) {
+        std::sort(sorted_gpu_ms.begin(), sorted_gpu_ms.end());
+        size_t p95_idx = static_cast<size_t>(static_cast<double>(sorted_gpu_ms.size() - 1) * 0.95);
+        snap.p95_gpu_ms = static_cast<double>(sorted_gpu_ms[p95_idx]);
+    }
 
-    if (snap.ema_us > 1.0) {
-        snap.fps_est = std::min(1000000.0 / snap.ema_us, 9999.0);
+    const double fps_basis_us = (std::max)(snap.ema_us, snap.ema_gpu_ms * 1000.0);
+    if (fps_basis_us > 1.0) {
+        snap.fps_est = (std::min)(1000000.0 / fps_basis_us, 9999.0);
     } else if (snap.last_us > 1.0) {
-        snap.fps_est = std::min(1000000.0 / snap.last_us, 9999.0);
+        snap.fps_est = (std::min)(1000000.0 / snap.last_us, 9999.0);
     }
 
     std::sort(snap.top_hotspots.begin(), snap.top_hotspots.end(),
               [](const HotspotRecord& a, const HotspotRecord& b) {
-                  return a.ema_us > b.ema_us;
+                  const double score_a = (std::max)(a.ema_us, a.ema_gpu_ms * 1000.0);
+                  const double score_b = (std::max)(b.ema_us, b.ema_gpu_ms * 1000.0);
+                  return score_a > score_b;
               });
     if (snap.top_hotspots.size() > max_hotspots) {
         snap.top_hotspots.resize(max_hotspots);
     }
 
-    snap.cache_gen     = m_cache_gen.load(std::memory_order_relaxed);
-    snap.prewarm_items = m_prewarm_items.load(std::memory_order_relaxed);
-    snap.prewarm_trips = m_prewarm_trips.load(std::memory_order_relaxed);
+    std::sort(snap.plugins.begin(), snap.plugins.end(),
+              [](const PluginTelemetryRecord& a, const PluginTelemetryRecord& b) {
+                  const double sa = (std::max)(a.gpu_ema_ms, a.cpu_ema_ms);
+                  const double sb = (std::max)(b.gpu_ema_ms, b.cpu_ema_ms);
+                  if (std::abs(sa - sb) > 1e-4) return sa > sb;
+                  if (a.vram_kb != b.vram_kb) return a.vram_kb > b.vram_kb;
+                  if (a.bus_registered != b.bus_registered) return a.bus_registered > b.bus_registered;
+                  return a.name < b.name;
+              });
+
+    snap.registered_plugins = registered_consumer_count();
+    snap.cache_gen          = m_cache_gen.load(std::memory_order_relaxed);
+    snap.prewarm_items      = m_prewarm_items.load(std::memory_order_relaxed);
+    snap.prewarm_trips      = m_prewarm_trips.load(std::memory_order_relaxed);
     return snap;
 }
 
 bool TelemetryHub::register_consumer(const char* name, PerfOpt_EvictCallback cb, void* userdata) {
+    return register_consumer_v2(name, aul2box_bus::kBusSdkVersionV1, cb, userdata);
+}
+
+bool TelemetryHub::register_consumer_v2(const char* name, uint32_t bus_version, PerfOpt_EvictCallback cb, void* userdata) {
     if (!name || name[0] == '\0' || !cb) return false;
-    std::lock_guard<std::mutex> lk(m_bus_mtx);
-    for (auto& c : m_consumers) {
-        if (c.name == name) {
-            c.cb       = cb;
-            c.userdata = userdata;
-            return true;
+    const uint32_t ver = (bus_version > 0u) ? bus_version : aul2box_bus::kBusSdkVersionV1;
+    const std::string plugin_key = canonical_plugin_name(name);
+
+    {
+        std::lock_guard<std::mutex> lk(m_bus_mtx);
+        bool updated = false;
+        for (auto& c : m_consumers) {
+            if (c.name == name) {
+                c.bus_version = ver;
+                c.cb          = cb;
+                c.userdata    = userdata;
+                updated       = true;
+                break;
+            }
+        }
+        if (!updated) {
+            if (m_consumers.size() >= kMaxPlugins) return false;
+            m_consumers.push_back(Consumer{ name, ver, cb, userdata });
         }
     }
-    if (m_consumers.size() >= 32) return false;
-    m_consumers.push_back(Consumer{ name, cb, userdata });
+
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        auto it = m_plugins.find(plugin_key);
+        if (it == m_plugins.end() && m_plugins.size() < kMaxPlugins) {
+            PluginTelemetryRecord rec{};
+            rec.name           = plugin_key;
+            rec.bus_version    = ver;
+            rec.bus_registered = true;
+            m_plugins.emplace(plugin_key, std::move(rec));
+        } else if (it != m_plugins.end()) {
+            it->second.bus_version    = ver;
+            it->second.bus_registered = true;
+        }
+    }
     return true;
 }
 
 void TelemetryHub::unregister_consumer(const char* name) {
     if (!name || name[0] == '\0') return;
-    std::unique_lock<std::mutex> lk(m_bus_mtx);
-    m_consumers.erase(
-        std::remove_if(m_consumers.begin(), m_consumers.end(),
-                       [name](const Consumer& c) { return c.name == name; }),
-        m_consumers.end());
-    const std::thread::id self_tid = std::this_thread::get_id();
-    const bool is_reentrant =
-        (std::find(m_notify_threads.begin(), m_notify_threads.end(), self_tid) != m_notify_threads.end());
-    if (!is_reentrant) {
-        m_bus_cv.wait(lk, [this]() { return m_bus_in_flight == 0; });
+    const std::string plugin_key = canonical_plugin_name(name);
+    {
+        std::unique_lock<std::mutex> lk(m_bus_mtx);
+        m_consumers.erase(
+            std::remove_if(m_consumers.begin(), m_consumers.end(),
+                           [name](const Consumer& c) { return c.name == name; }),
+            m_consumers.end());
+        const std::thread::id self_tid = std::this_thread::get_id();
+        const bool is_reentrant =
+            (std::find(m_notify_threads.begin(), m_notify_threads.end(), self_tid) != m_notify_threads.end());
+        if (!is_reentrant) {
+            m_bus_cv.wait(lk, [this]() { return m_bus_in_flight == 0; });
+        }
     }
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        auto it = m_plugins.find(plugin_key);
+        if (it != m_plugins.end()) {
+            it->second.bus_registered = false;
+        }
+    }
+}
+
+uint32_t TelemetryHub::registered_consumer_count() const noexcept {
+    std::lock_guard<std::mutex> lk(m_bus_mtx);
+    return static_cast<uint32_t>(m_consumers.size());
 }
 
 uint64_t TelemetryHub::notify_consumers(int pressure_level) {
@@ -229,7 +521,11 @@ uint64_t TelemetryHub::notify_consumers(int pressure_level) {
     for (const auto& c : copy) {
         if (c.cb) {
             try {
-                freed_total += c.cb(pressure_level, c.userdata);
+                const uint64_t freed_i = c.cb(pressure_level, c.userdata);
+                freed_total += freed_i;
+                if (pressure_level >= 2 && freed_i > 0) {
+                    update_plugin_vram(c.name.c_str(), 0.0);
+                }
             } catch (...) {
             }
         }
@@ -239,11 +535,20 @@ uint64_t TelemetryHub::notify_consumers(int pressure_level) {
 
 }
 
-// C-ABI Cooperative Memory Bus Exports (discovered via GetModuleHandleW + GetProcAddress)
+// C-ABI Cooperative Memory Bus & Telemetry v1/v2 Exports (discovered via GetModuleHandleW + GetProcAddress)
 extern "C" bool PerfOpt_RegisterMemoryConsumer(const char* name, PerfOpt_EvictCallback cb, void* userdata) {
     try {
         auto hub = sopt::acquire_telemetry_hub();
         return hub ? hub->register_consumer(name, cb, userdata) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool Aul2Box_BusRegisterPluginV2(const char* plugin_name, uint32_t bus_version, PerfOpt_EvictCallback cb, void* userdata) {
+    try {
+        auto hub = sopt::acquire_telemetry_hub();
+        return hub ? hub->register_consumer_v2(plugin_name, bus_version, cb, userdata) : false;
     } catch (...) {
         return false;
     }
@@ -261,6 +566,14 @@ extern "C" void PerfOpt_ReportMetrics(const char* name, double us, double gc_kb,
     try {
         auto hub = sopt::acquire_telemetry_hub();
         if (hub) hub->record_metric(name, us, gc_kb, draws, readbacks);
+    } catch (...) {
+    }
+}
+
+extern "C" void PerfOpt_ReportGpuMetrics(const char* name, double cpu_us, double gpu_ms, double vram_kb, int draws, int readbacks) {
+    try {
+        auto hub = sopt::acquire_telemetry_hub();
+        if (hub) hub->record_gpu_metric(name, cpu_us, gpu_ms, vram_kb, draws, readbacks);
     } catch (...) {
     }
 }

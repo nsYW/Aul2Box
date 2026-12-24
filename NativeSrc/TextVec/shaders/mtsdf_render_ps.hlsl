@@ -40,10 +40,12 @@ float4 psmain(GlyphVSOut pin) : SV_Target {
     float sd_true = mtsdf.a - 0.5 + bias;
 
     uint pass_mode = (uint)(g_pass_params.x + 0.5);
+    float char_alpha = saturate(pin.tint.a);
+    if (char_alpha < 1e-4) discard;
 
     if (pass_mode == 0u) {
         // PASS 0: Soft Drop Shadow (uses true Euclidean SDF A for circular soft blur!)
-        float sh_op = saturate(g_shadow_color.a);
+        float sh_op = saturate(g_shadow_color.a) * char_alpha;
         if (sh_op < 1e-4) discard;
         float soft = max(g_style_params.z, 0.5 / max(screen_px_range, 1.0));
         float sh_a = smoothstep(-soft, soft, sd_true) * sh_op;
@@ -58,7 +60,7 @@ float4 psmain(GlyphVSOut pin) : SV_Target {
         if (glow_r < 1e-4 || glow_int < 1e-4) discard;
         float g_dist = max(-sd_true, 0.0);
         float g_fall = exp(-3.2 * (g_dist / max(glow_r, 1e-4))) * smoothstep(glow_r, 0.0, g_dist);
-        float ga = saturate(g_fall);
+        float ga = saturate(g_fall) * char_alpha;
         if (ga < 1e-4) discard;
         float3 grgb = g_glow_color.rgb * glow_int * ga;
         return au2_sanitize_hdr_color(float4(grgb, ga * saturate(glow_int)));
@@ -67,7 +69,7 @@ float4 psmain(GlyphVSOut pin) : SV_Target {
     float fill_cov = saturate(sd_med * screen_px_range + 0.5);
 
     float3 base_rgb = (pin.use_tint > 0.5) ? pin.tint.rgb : g_fill_color.rgb;
-    float  base_a   = (pin.use_tint > 0.5) ? pin.tint.a   : g_fill_color.a;
+    float  base_a   = (pin.use_tint > 0.5) ? char_alpha   : (g_fill_color.a * char_alpha);
 
     // Subtle analytical inner bevel using SDF gradient (enabled for foreground typography)
     float bevel_str = g_outline_color2.a;
@@ -88,7 +90,7 @@ float4 psmain(GlyphVSOut pin) : SV_Target {
     float out_w = g_outline_color1.a;
     if (out_w > 1e-4 && pin.use_tint < 0.5) {
         float out_sd  = sd_med + out_w;
-        float out_cov = saturate(out_sd * screen_px_range + 0.5);
+        float out_cov = saturate(out_sd * screen_px_range + 0.5) * char_alpha;
         float3 out_rgb = lerp(g_outline_color1.rgb, g_outline_color2.rgb, saturate(pin.glyph_uv.y));
         float4 out_pm  = float4(out_rgb * hdr * out_cov, out_cov);
 

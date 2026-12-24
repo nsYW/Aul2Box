@@ -36,10 +36,12 @@ struct ParticleParams {
     float    vortex_strength  = 0.4f;
     float    drag             = 0.35f;
 
-    bool     floor_enabled    = false;
-    float    floor_y          = -2.0f;
-    float    restitution      = 0.65f;
-    bool     use_obstacle     = false;
+    bool     floor_enabled       = false;
+    float    floor_y             = -2.0f;
+    float    restitution         = 0.65f;
+    bool     use_obstacle        = false;
+    bool     use_depth_collision = true;
+    float    depth_thickness     = 0.55f;
 
     float    particle_size    = 0.045f;
     float    streak_stretch   = 0.8f;
@@ -140,6 +142,7 @@ struct Mpm2DParams {
     bool     composite_src   = false;
     bool     use_obstacle    = false;
     int      substeps        = 0;
+    uint32_t grid_res        = 256u;
     float    dt              = 1.0f / 60.0f;
     bool     reset           = false;
 };

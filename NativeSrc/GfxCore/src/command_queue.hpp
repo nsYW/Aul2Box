@@ -82,17 +82,24 @@ struct FluidStepParams {
 };
 
 struct AgxSpectralParams {
-    int   lut_slot        = 0;
-    float lut_strength    = 0.0f;
-    float exposure_ev     = 0.0f;
-    int   enable_agx      = 2;
-    float dispersion      = 0.008f;
-    float contrast        = 1.0f;
-    float saturation      = 1.0f;
-    float vignette        = 0.15f;
-    float grain           = 0.02f;
-    float halation        = 0.0f;
-    float halation_tail   = 0.55f;
+    int   lut_slot           = 0;
+    float lut_strength       = 0.0f;
+    float exposure_ev        = 0.0f;
+    int   enable_agx         = 2;
+    float dispersion         = 0.008f;
+    float contrast           = 1.0f;
+    float saturation         = 1.0f;
+    float vignette           = 0.15f;
+    float grain              = 0.02f;
+    float halation           = 0.0f;
+    float halation_tail      = 0.55f;
+    float halation_threshold = 0.85f;
+    float halation_radius    = 1.0f;
+    float halation_tint_r    = 1.00f;
+    float halation_tint_g    = 0.36f;
+    float halation_tint_b    = 0.03f;
+    int   film_stock         = 0;     // 0=Off, 1=Kodak 2383, 2=Fuji 3513, 3=Classic 35mm Neutral
+    float gate_weave         = 0.0f;  // 0..1 subtle deterministic projector gate weave
 };
 
 struct CinematicPostParams {

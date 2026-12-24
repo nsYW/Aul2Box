@@ -121,10 +121,11 @@ if t > 0 then
 			obj.effect("方向ブラー", "角度", r, "範囲", blur)
 		end
 	else
+		obj.effect()
 		local ox, oy, oz = obj.ox, obj.oy, obj.oz
 		local use_blur = (blur >= 1.0)
 		if use_blur then
-			obj.copybuffer("tmp", "obj")
+			obj.copybuffer("tempbuffer", "object")
 		end
 		local step_ang = 360.0 / n
 		for i = 1, n do
@@ -377,12 +378,14 @@ obj.oy = cy + x * s + y * c
 obj.effect()
 local l = obj.track0 * obj.getvalue("zoom") * 0.01
 local ow, oh = obj.w, obj.h
-obj.drawpoly(-l, -l, -l, l, -l, -l, l, l, -l, -l, l, -l, 0, 0, ow, 0, ow, oh, 0, oh)
-obj.drawpoly(l, -l, l, -l, -l, l, -l, l, l, l, l, l, 0, 0, ow, 0, ow, oh, 0, oh)
-obj.drawpoly(-l, l, -l, l, l, -l, l, l, l, -l, l, l, 0, 0, ow, 0, ow, oh, 0, oh)
-obj.drawpoly(l, -l, -l, -l, -l, -l, -l, -l, l, l, -l, l, 0, 0, ow, 0, ow, oh, 0, oh)
-obj.drawpoly(l, -l, -l, l, -l, l, l, l, l, l, l, -l, 0, 0, ow, 0, ow, oh, 0, oh)
-obj.drawpoly(-l, -l, l, -l, -l, -l, -l, l, -l, -l, l, l, 0, 0, ow, 0, ow, oh, 0, oh)
+obj.drawpoly({
+	{ -l, -l, -l, l, -l, -l, l, l, -l, -l, l, -l, 0, 0, ow, 0, ow, oh, 0, oh },
+	{ l, -l, l, -l, -l, l, -l, l, l, l, l, l, 0, 0, ow, 0, ow, oh, 0, oh },
+	{ -l, l, -l, l, l, -l, l, l, l, -l, l, l, 0, 0, ow, 0, ow, oh, 0, oh },
+	{ l, -l, -l, -l, -l, -l, -l, -l, l, l, -l, l, 0, 0, ow, 0, ow, oh, 0, oh },
+	{ l, -l, -l, l, -l, l, l, l, l, l, l, -l, 0, 0, ow, 0, ow, oh, 0, oh },
+	{ -l, -l, l, -l, -l, -l, -l, l, -l, -l, l, l, 0, 0, ow, 0, ow, oh, 0, oh },
+})
 obj.setoption("focus_mode", "fixed_size")
 
 @球体(カメラ制御)
@@ -392,7 +395,6 @@ local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
 obj.effect()
-obj.setoption("antialias", 0)
 local r = obj.track0 * obj.getvalue("zoom") * 0.01
 local w, h = 28, 28
 local ow, oh = obj.w, obj.h
@@ -410,6 +412,7 @@ local inv_h = oh / h
 local y0 = -r
 local r0 = 0.0
 local v0 = 0.0
+local verts, vn = {}, 0
 for y = 1, h do
 	local ay = step_y * y
 	local y1 = -r * math_cos(ay)
@@ -419,16 +422,18 @@ for y = 1, h do
 		local sx0, sx1 = sx_t[x], sx_t[x + 1]
 		local cx0, cx1 = cx_t[x], cx_t[x + 1]
 		local u0, u1 = u_t[x], u_t[x + 1]
-		obj.drawpoly(
+		vn = vn + 1
+		verts[vn] = {
 			r0 * sx0, y0, r0 * cx0,
 			r0 * sx1, y0, r0 * cx1,
 			r1 * sx1, y1, r1 * cx1,
 			r1 * sx0, y1, r1 * cx0,
 			u0, v0, u1, v0, u1, v1, u0, v1
-		)
+		}
 	end
 	y0, r0, v0 = y1, r1, v1
 end
+if vn > 0 then obj.drawpoly(verts) end
 obj.setoption("focus_mode", "fixed_size")
 
 @砕け散る
@@ -489,7 +494,7 @@ for y = 0, h do
 	end
 end
 
-local last_aa = -1
+local verts, vn = {}, 0
 local s_df = sz * df
 for y = 0, h - 1 do
 	local r0 = y * stride
@@ -509,16 +514,9 @@ for y = 0, h - 1 do
 		local dist = math_sqrt(d2)
 		local t = tm - dist * inv_l * dl
 		if t <= 0.0 then
-			if last_aa ~= 0 then
-				obj.setoption("antialias", 0)
-				last_aa = 0
-			end
-			obj.drawpoly(u0 - xl_h, v0 - yl_h, 0, u1 - xl_h, v1 - yl_h, 0, u2 - xl_h, v2 - yl_h, 0, u3 - xl_h, v3 - yl_h, 0, u0, v0, u1, v1, u2, v2, u3, v3)
+			vn = vn + 1
+			verts[vn] = { u0 - xl_h, v0 - yl_h, 0, u1 - xl_h, v1 - yl_h, 0, u2 - xl_h, v2 - yl_h, 0, u3 - xl_h, v3 - yl_h, 0, u0, v0, u1, v1, u2, v2, u3, v3 }
 		else
-			if last_aa ~= 1 then
-				obj.setoption("antialias", 1)
-				last_aa = 1
-			end
 			local rx = t * rsigned(x, y, 2) * spn
 			local ry = t * rsigned(x, y, 3) * spn
 			local rz = t * rsigned(x, y, 4) * spn
@@ -542,16 +540,18 @@ for y = 0, h - 1 do
 			local dx1, dy1 = u1 - gx, v1 - gy
 			local dx2, dy2 = u2 - gx, v2 - gy
 			local dx3, dy3 = u3 - gx, v3 - gy
-			obj.drawpoly(
+			vn = vn + 1
+			verts[vn] = {
 				m00 * dx0 + m01 * dy0 + ox, m10 * dx0 + m11 * dy0 + oy, m20 * dx0 + m21 * dy0 + oz,
 				m00 * dx1 + m01 * dy1 + ox, m10 * dx1 + m11 * dy1 + oy, m20 * dx1 + m21 * dy1 + oz,
 				m00 * dx2 + m01 * dy2 + ox, m10 * dx2 + m11 * dy2 + oy, m20 * dx2 + m21 * dy2 + oz,
 				m00 * dx3 + m01 * dy3 + ox, m10 * dx3 + m11 * dy3 + oy, m20 * dx3 + m21 * dy3 + oz,
 				u0, v0, u1, v1, u2, v2, u3, v3
-			)
+			}
 		end
 	end
 end
+if vn > 0 then obj.drawpoly(verts) end
 
 @点滅
 --label:ExEdit_Plus
@@ -659,45 +659,48 @@ obj.setoption("blend", "alpha_add")
 
 local w, h = obj.getpixel()
 local inv_d = 1.0 / d
-local du, dv = w * inv_d, h * inv_d
 local px0, py0, px1, py1, px2, py2, px3, py3 = pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8]
 local dlx, dly = (px3 - px0) * inv_d, (py3 - py0) * inv_d
 local drx, dry = (px2 - px1) * inv_d, (py2 - py1) * inv_d
 local sx1, sy1, ex1, ey1 = px0, py0, px1, py1
 local v1 = 0.0
-local last_aa = -1
+local verts, vn = {}, 0
 for y = 1, d do
 	local sx0, sy0, ex0, ey0 = sx1, sy1, ex1, ey1
 	sx1, sy1 = sx0 + dlx, sy0 + dly
 	ex1, ey1 = ex0 + drx, ey0 + dry
 	local v0 = v1
-	v1 = y * dv
+	v1 = y * inv_d
 	local t_dx, t_dy = (ex0 - sx0) * inv_d, (ey0 - sy0) * inv_d
 	local b_dx, b_dy = (ex1 - sx1) * inv_d, (ey1 - sy1) * inv_d
 	local x1, y1, x2, y2 = sx0, sy0, sx1, sy1
 	local u1 = 0.0
-	local y_edge = (y == 1 or y == d)
 	for x = 1, d do
 		local x0, y0, x3, y3 = x1, y1, x2, y2
 		x1, y1 = x0 + t_dx, y0 + t_dy
 		x2, y2 = x3 + b_dx, y3 + b_dy
 		local u0 = u1
-		u1 = x * du
-		if use_aa_border then
-			local aa = (y_edge or x == 1 or x == d) and 1 or 0
-			if aa ~= last_aa then
-				obj.setoption("antialias", aa)
-				last_aa = aa
-			end
-		end
+		u1 = x * inv_d
 		if not use_quad then
-			obj.drawpoly(x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, u0, v0, u1, v0, u1, v1, u1, v1)
-			obj.drawpoly(x0, y0, 0, x2, y2, 0, x3, y3, 0, x3, y3, 0, u0, v0, u1, v1, u0, v1, u0, v1)
+			verts[vn + 1] = { x0, y0, 0, u0, v0 }
+			verts[vn + 2] = { x1, y1, 0, u1, v0 }
+			verts[vn + 3] = { x2, y2, 0, u1, v1 }
+			verts[vn + 4] = { x0, y0, 0, u0, v0 }
+			verts[vn + 5] = { x2, y2, 0, u1, v1 }
+			verts[vn + 6] = { x3, y3, 0, u0, v1 }
+			vn = vn + 6
 		else
-			obj.drawpoly(x0, y0, 0, x1, y1, 0, x2, y2, 0, x3, y3, 0, u0, v0, u1, v0, u1, v1, u0, v1)
+			verts[vn + 1] = { x0, y0, 0, u0, v0 }
+			verts[vn + 2] = { x1, y1, 0, u1, v0 }
+			verts[vn + 3] = { x2, y2, 0, u1, v1 }
+			verts[vn + 4] = { x3, y3, 0, u0, v1 }
+			vn = vn + 4
 		end
 	end
 end
+if vn > 0 then obj.drawpoly(verts, use_quad and 4 or 3) end
+obj.setoption("blend", "none")
+obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
 obj.cx = obj.cx - sx
 obj.cy = obj.cy - sy
@@ -720,9 +723,9 @@ end
 local d = div
 if d < 1 then d = 1 elseif d > 50 then d = 50 end
 
+obj.effect()
 local w, h = obj.w, obj.h
 local inv_d = 1.0 / d
-local du, dv = w * inv_d, h * inv_d
 local zoom = obj.getvalue("zoom") * 0.01
 local px0, py0, pz0 = pos[1] * zoom, pos[2] * zoom, pos[3]
 local px1, py1, pz1 = pos[4] * zoom, pos[5] * zoom, pos[6]
@@ -732,39 +735,41 @@ local dlx, dly, dlz = (px3 - px0) * inv_d, (py3 - py0) * inv_d, (pz3 - pz0) * in
 local drx, dry, drz = (px2 - px1) * inv_d, (py2 - py1) * inv_d, (pz2 - pz1) * inv_d
 local sx1, sy1, sz1, ex1, ey1, ez1 = px0, py0, pz0, px1, py1, pz1
 local v1 = 0.0
-local last_aa = -1
+local verts, vn = {}, 0
 for y = 1, d do
 	local sx0, sy0, sz0, ex0, ey0, ez0 = sx1, sy1, sz1, ex1, ey1, ez1
 	sx1, sy1, sz1 = sx0 + dlx, sy0 + dly, sz0 + dlz
 	ex1, ey1, ez1 = ex0 + drx, ey0 + dry, ez0 + drz
 	local v0 = v1
-	v1 = y * dv
+	v1 = y * inv_d
 	local t_dx, t_dy, t_dz = (ex0 - sx0) * inv_d, (ey0 - sy0) * inv_d, (ez0 - sz0) * inv_d
 	local b_dx, b_dy, b_dz = (ex1 - sx1) * inv_d, (ey1 - sy1) * inv_d, (ez1 - sz1) * inv_d
 	local x1, y1, z1, x2, y2, z2 = sx0, sy0, sz0, sx1, sy1, sz1
 	local u1 = 0.0
-	local y_edge = (y == 1 or y == d)
 	for x = 1, d do
 		local x0, y0, z0, x3, y3, z3 = x1, y1, z1, x2, y2, z2
 		x1, y1, z1 = x0 + t_dx, y0 + t_dy, z0 + t_dz
 		x2, y2, z2 = x3 + b_dx, y3 + b_dy, z3 + b_dz
 		local u0 = u1
-		u1 = x * du
-		if use_aa_border then
-			local aa = (y_edge or x == 1 or x == d) and 1 or 0
-			if aa ~= last_aa then
-				obj.setoption("antialias", aa)
-				last_aa = aa
-			end
-		end
+		u1 = x * inv_d
 		if not use_quad then
-			obj.drawpoly(x0, y0, z0, x1, y1, z1, x2, y2, z2, x2, y2, z2, u0, v0, u1, v0, u1, v1, u1, v1)
-			obj.drawpoly(x0, y0, z0, x2, y2, z2, x3, y3, z3, x3, y3, z3, u0, v0, u1, v1, u0, v1, u0, v1)
+			verts[vn + 1] = { x0, y0, z0, u0, v0 }
+			verts[vn + 2] = { x1, y1, z1, u1, v0 }
+			verts[vn + 3] = { x2, y2, z2, u1, v1 }
+			verts[vn + 4] = { x0, y0, z0, u0, v0 }
+			verts[vn + 5] = { x2, y2, z2, u1, v1 }
+			verts[vn + 6] = { x3, y3, z3, u0, v1 }
+			vn = vn + 6
 		else
-			obj.drawpoly(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, v0, u1, v0, u1, v1, u0, v1)
+			verts[vn + 1] = { x0, y0, z0, u0, v0 }
+			verts[vn + 2] = { x1, y1, z1, u1, v0 }
+			verts[vn + 3] = { x2, y2, z2, u1, v1 }
+			verts[vn + 4] = { x3, y3, z3, u0, v1 }
+			vn = vn + 4
 		end
 	end
 end
+if vn > 0 then obj.drawpoly(verts, use_quad and 4 or 3) end
 
 @リール回転
 --label:ExEdit_Plus
@@ -809,10 +814,10 @@ end
 local x = t - math_floor(t)
 local w, h = obj.getpixel()
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.setoption("antialias", 0)
 obj.draw(vx * x * w, vy * x * h, 0)
 obj.draw(vx * (x - 1.0) * w, vy * (x - 1.0) * h, 0)
-obj.setoption("antialias", 1)
+obj.setoption("blend", "none")
+obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
 if obj.check0 then
 	obj.effect("ぼかし", "サイズ固定", 1, "縦横比", 100, "範囲", math.min(2000, math.max(0, b * w)))
@@ -872,15 +877,14 @@ local bw = ((n % 4) == 0) and bh or (math_ceil((r_ln + 1) * l) * 2)
 if not (bw >= 2) then bw = 2 elseif bw > 8192 then bw = 8192 end
 if not (bh >= 2) then bh = 2 elseif bh > 8192 then bh = 8192 end
 obj.setoption("drawtarget", "tempbuffer", bw, bh)
-if anti == 0 then
-	obj.setoption("antialias", 0)
-else
+if anti ~= 0 then
 	obj.setoption("blend", "alpha_add")
 end
 
 local step = math_pi * 2.0 / n
 local half_step = math_pi / n
 local half_pi = math_pi * 0.5
+local verts, vn = {}, 0
 for ri = 0, n - 1 do
 	local rr = ri * step
 	local a0 = rr + math_pi + half_step
@@ -899,7 +903,8 @@ for ri = 0, n - 1 do
 			local p0 = (tr % 3) + 1
 			local p1 = ((tr + td) % 3) + 1
 			local p2 = ((tr + td * 2) % 3) + 1
-			obj.drawpoly(x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, u[p0], v[p0], u[p1], v[p1], u[p2], v[p2], u[p2], v[p2])
+			vn = vn + 1
+			verts[vn] = { x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, u[p0], v[p0], u[p1], v[p1], u[p2], v[p2], u[p2], v[p2] }
 			if (ci % 2) == 0 then
 				x1, y1 = x0 + dx1, y0 + dy1
 			else
@@ -911,12 +916,10 @@ for ri = 0, n - 1 do
 		end
 	end
 end
+if vn > 0 then obj.drawpoly(verts) end
 
-if anti == 0 then
-	obj.setoption("antialias", 1)
-else
-	obj.setoption("blend", 0)
-end
+obj.setoption("blend", "none")
+obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
 if mask ~= 0 then
 	obj.effect("マスク", "サイズ", bh, "マスクの種類", 1)

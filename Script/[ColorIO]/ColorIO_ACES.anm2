@@ -1,11 +1,16 @@
 --label:ColorIO\Color
 --require:2003500
---information:ColorIO ACES 2.0 / Cinema Camera Log IDT (10 Curves) + Bradford WB + 3-Way LGG + 6-Sector Hue/Sat Curves + 7 Cinema ODTs (ColorIO.aux2 Zero-Copy GPU + Inline HLSL Fallback)
+--information:ColorIO Wide-Gamut ACEScg (AP1) + ACES 2.0 JMh DRT + Adobe .cube 3D LUT (Tetrahedral) + 4-Way LGG/Offset + 6-Sector Curves + 10 Cinema ODTs
 --check@use_aux2:ColorIO.aux2 Zero-Copy GPU,true
---group:1. IDT & ODT Color Pipeline,true
+--group:1. IDT & ODT Color Pipeline (AP1),true
 --select@idt_mode:Input IDT=0,Linear / Bypass=0,sRGB (IEC 61966-2-1)=1,Sony S-Log3 / S-Gamut3.Cine=2,Canon C-Log3 / Cinema Gamut=3,Panasonic V-Log / V-Gamut=4,ARRI LogC4 / Wide Gamut 4=5,Apple Log / Rec.2020=6,RED Log3G10 / REDWideGamut=7,Rec.2100 PQ (ST.2084)=8,Rec.2100 HLG=9
---select@odt_mode:Output ODT=2,Linear HDR (Pass-through)=0,ACES 2.0 Perceptual=1,Troy Sobotka AgX=2,AgX Punchy=3,Khronos PBR Neutral=4,Rec.2100 PQ (ST.2084)=5,sRGB Clamp=6
+--select@odt_mode:Output ODT=2,Linear HDR (Pass-through)=0,ACES 2.0 JMh (Rec.709)=1,Troy Sobotka AgX=2,AgX Punchy=3,Khronos PBR Neutral=4,Rec.2100 PQ (ST.2084)=5,ACES 2.0 sRGB Encoded=6,Rec.2100 HLG=7,ACES 2.0 JMh (Display P3)=8,ACES 2.0 JMh (Rec.2020 HDR)=9
+--track@peak_nits:HDR Peak Nits,100,4000,100,10
 --track@mix_amt:Mix,0,1,1.0,0.01
+--group:1B. Adobe .cube 3D LUT (Tetrahedral),false
+--file@lut_file:3D LUT File (.cube)
+--track@lut_str:LUT Strength,0,1,1.0,0.01
+--select@lut_space:LUT Space=0,Post-ODT (Display / Creative)=0,Pre-ODT (ACEScct Working)=1
 --group:2. Primary Grading & Tone,true
 --track@exp_ev:Exposure (EV),-8,8,0.0,0.02
 --track@temp_v:Temperature,-1,1,0.0,0.01
@@ -15,7 +20,7 @@
 --track@mid_bal:Midtones,-2,2,0.0,0.01
 --track@hi_bal:Highlights,-2,2,0.0,0.01
 --track@sat_v:Saturation,0,3,1.0,0.01
---group:3. 3-Way Lift / Gamma / Gain,false
+--group:3. 4-Way Lift / Gamma / Gain / Offset,false
 --track@lift_r:Lift::R,-0.5,0.5,0.0,0.005
 --track@lift_g:Lift::G,-0.5,0.5,0.0,0.005
 --track@lift_b:Lift::B,-0.5,0.5,0.0,0.005
@@ -28,6 +33,10 @@
 --track@gain_g:Gain::G,0,4,1.0,0.01
 --track@gain_b:Gain::B,0,4,1.0,0.01
 --trackgroup@gain_r,gain_g,gain_b:Gain RGB
+--track@off_r:Offset::R,-0.5,0.5,0.0,0.005
+--track@off_g:Offset::G,-0.5,0.5,0.0,0.005
+--track@off_b:Offset::B,-0.5,0.5,0.0,0.005
+--trackgroup@off_r,off_g,off_b:Offset RGB
 --group:4. 6-Sector Hue & Sat-vs-Lum Curves,false
 --track@hvh_r:HueVsHue::Red (deg),-60,60,0.0,0.5
 --track@hvh_y:HueVsHue::Yellow (deg),-60,60,0.0,0.5
@@ -65,6 +74,7 @@ local mod = use_aux2 and probe_colorio() or nil
 local dispatched = false
 
 if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grade) == "function" then
+    local has_lut = (raw_type(lut_file) == "string" and lut_file ~= "")
     local ok_p, tok = pcall(
         mod.prepare_aces_grade,
         idt_mode, odt_mode, exp_ev, temp_v, tint_v, ctr_v,
@@ -74,7 +84,12 @@ if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grad
         gain_r, gain_g, gain_b, 1.0,
         hvh_r, hvh_y, hvh_g, hvh_c, hvh_b, hvh_m,
         hvs_r, hvs_y, hvs_g, hvs_c, hvs_b, hvs_m,
-        svl_sh, svl_hi, mix_amt
+        svl_sh, svl_hi, mix_amt,
+        off_r, off_g, off_b, 0.0,
+        peak_nits,
+        has_lut and lut_file or "",
+        has_lut and lut_str or 0.0,
+        lut_space
     )
     if ok_p and raw_type(tok) == "number" and tok > 0 then
         local ok_e = pcall(obj.effect, "ColorIO::Dispatch", "token", tok)

@@ -6,3 +6,4 @@ EXPORTS
     InitializePlugin
     UninitializePlugin
     RegisterPlugin
+    Aul2Box_GetAovMeta

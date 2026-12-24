@@ -1,0 +1,40 @@
+name: Feature Request
+description: Suggest a new effect, GPU shader, native plugin capability, or DX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - New Script2 Effect / Pack Section
+        - Native .aux2 Plugin Enhancement
+        - Public Bus SDK (aul2box_bus.hpp)
+        - Localization (.aul2)
+        - Documentation / Examples
+        - Build / Tooling / CLI
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement / Creative Workflow
+      description: Describe the editing or rendering workflow you want to unlock in AviUtl2.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the parameters, GPU pipeline, or API behavior you envision.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or Classic AviUtl1 References
+      description: Optional — mention any classic AviUtl1 workflow or third-party tool for context.

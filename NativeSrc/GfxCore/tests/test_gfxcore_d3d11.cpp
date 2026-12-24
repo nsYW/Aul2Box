@@ -38,6 +38,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -421,11 +422,30 @@ int wmain(int argc, wchar_t** argv) {
     if (fn_caps) {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 11 &&
+        CHECK(g_call.res_table_int["shader_count"] == 13 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 11 shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 13 shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+    }
+
+    // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
+    {
+        auto has_item = [&](FILTER_PLUGIN_TABLE* f, const wchar_t* label) -> bool {
+            if (!f || !f->items) return false;
+            for (void** it = f->items; *it != nullptr; ++it) {
+                const auto* base = static_cast<const FILTER_ITEM_TRACK*>(*it);
+                if (base->name && std::wcscmp(base->name, label) == 0) return true;
+            }
+            return false;
+        };
+        CHECK(has_item(f_post, L"Halation Strength") &&
+              has_item(f_post, L"Halation Threshold") &&
+              has_item(f_post, L"Halation Radius") &&
+              has_item(f_post, L"Halation Tint") &&
+              has_item(f_post, L"Film Stock") &&
+              has_item(f_post, L"Gate Weave"),
+              "GfxCore HDR Cinematic Post exposes Halation (Strength/Thresh/Radius/Tint) + Film Stock + Gate Weave UI controls");
     }
 
     // 4. Create R16G16B16A16_FLOAT HDR object texture (AviUtl2 BindFlags = 0xA8) & staging readback texture
@@ -519,6 +539,22 @@ int wmain(int argc, wchar_t** argv) {
                     st.non_finite_count, gi_px.r, gi_px.g, gi_px.b, st.max_abs_rgb);
         CHECK(st.non_finite_count == 0 && gi_px.r > 0.1f && st.diff_from_orig > 0.05,
               "Radiance Cascades GI propagated warm HDR light into empty space (0 NaN/Inf)");
+
+        // Verify 8-cascade dynamic Radiance Cascades GI (NO silent 5-cascade clamp!)
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 8.0, 1.5, 1.5, 2.5, 1.0, 0.02, 0.03, 0.05, 0.2 };
+        fn_rc(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 1), "Executed 8-cascade radiance_cascades");
+        auto out8 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st8  = analyze_output(out8, base_scene);
+        g_call = MockModCall{};
+        fn_caps(&mp);
+        int ran_cascades = g_call.res_table_int["last_rc_cascades"];
+        std::printf("  [INFO] RadianceCascades(8): ran_cascades=%d, non_finite=%d, gi_at_(64,64)=(%.3f,%.3f,%.3f)\n",
+                    ran_cascades, st8.non_finite_count, out8[64 * kW + 64].r, out8[64 * kW + 64].g, out8[64 * kW + 64].b);
+        CHECK(ran_cascades == 8 && st8.non_finite_count == 0 && out8[64 * kW + 64].r > 0.1f,
+              "8-cascade Radiance Cascades GI executed all 8 cascades cleanly with exterior-only ceil(log2) JFA");
     }
 
     {
@@ -558,10 +594,44 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Executed kuwahara");
         auto out = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
         auto st  = analyze_output(out, noisy_scene);
-        std::printf("  [INFO] Kuwahara: non_finite=%d, max=%.2f, diff=%.4f\n",
+        std::printf("  [INFO] Kuwahara(2-pass tensor + compact 8-sector): non_finite=%d, max=%.2f, diff=%.4f\n",
                     st.non_finite_count, st.max_abs_rgb, st.diff_from_orig);
         CHECK(st.non_finite_count == 0 && st.diff_from_orig > 0.01 && st.max_abs_rgb > 1.0f,
-              "Anisotropic Kuwahara preserved HDR >1.0 and smoothed noisy geometry (0 NaN/Inf)");
+              "Fast Anisotropic Kuwahara preserved HDR >1.0 and smoothed noisy geometry (0 NaN/Inf)");
+
+        // 4K Benchmark for 2-Pass Separable Structure Tensor + Compact 8-Sector Kuwahara (<=49 reads/px)
+        {
+            D3D11_TEXTURE2D_DESC td4k{};
+            td4k.Width = 3840; td4k.Height = 2160; td4k.MipLevels = 1; td4k.ArraySize = 1;
+            td4k.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; td4k.SampleDesc.Count = 1;
+            td4k.Usage = D3D11_USAGE_DEFAULT;
+            td4k.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
+            ComPtr<ID3D11Texture2D> tex4k;
+            if (SUCCEEDED(raw_dev->CreateTexture2D(&td4k, nullptr, tex4k.GetAddressOf()))) {
+                g_active_obj_tex = tex4k.Get();
+                obj.width = 3840; obj.height = 2160;
+                g_call = MockModCall{}; g_call.num_args = { 8.0, 8.0, 1.0, 1.0 };
+                fn_kuw(&mp); dispatch_token(g_call.res_int, 1);
+                raw_ctx->Flush();
+                auto t0 = std::chrono::high_resolution_clock::now();
+                constexpr int kIters = 5;
+                for (int it = 0; it < kIters; ++it) {
+                    g_call = MockModCall{}; g_call.num_args = { 8.0, 8.0, 1.0, 1.0 };
+                    fn_kuw(&mp); dispatch_token(g_call.res_int, 2 + it);
+                }
+                ComPtr<ID3D11Query> q;
+                D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
+                if (SUCCEEDED(raw_dev->CreateQuery(&qd, q.GetAddressOf()))) {
+                    raw_ctx->End(q.Get());
+                    while (raw_ctx->GetData(q.Get(), nullptr, 0, 0) == S_FALSE) {}
+                }
+                auto t1 = std::chrono::high_resolution_clock::now();
+                double ms4k = std::chrono::duration<double, std::milli>(t1 - t0).count() / kIters;
+                std::printf("  [BENCH] 4K (3840x2160) GfxCore Fast Anisotropic Kuwahara (r=8, <=49 reads/px): %.3f ms/frame\n", ms4k);
+                g_active_obj_tex = hdr_tex.Get();
+                obj.width = kW; obj.height = kH;
+            }
+        }
     }
 
     {
@@ -692,6 +762,45 @@ int wmain(int argc, wchar_t** argv) {
               hal_edge.r > hal_edge.b + 0.05f,
               "Khronos PBR Neutral + Dual-Layer Film Halation verified (red-orange halo R>B, 0 NaN/Inf)");
 
+        // Verify Complete Film Stock Emulation (Kodak 2383 + custom Halation + Gate Weave + Physical Grain)
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        // args: slot, lut_str, ev, agx=2, disp=0.005, vig=0.1, grain=0.04, contrast=1.0, sat=1.0,
+        //       hal=0.45, hal_tail=0.55, hal_thresh=0.75, hal_rad=1.4, tint=(1.0,0.32,0.04), stock=1(Kodak2383), weave=0.5
+        g_call.num_args = { 0.0, 0.0, 0.0, 2.0, 0.005, 0.1, 0.04, 1.0, 1.0, 0.45, 0.55, 0.75, 1.4, 1.0, 0.32, 0.04, 1.0, 0.5 };
+        fn_agx(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 5), "Executed Kodak 2383 Film Stock + Halation + Gate Weave (frame 5)");
+        auto out_film5 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_film5  = analyze_output(out_film5, base_scene);
+
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 0.0, 0.0, 0.0, 2.0, 0.005, 0.1, 0.04, 1.0, 1.0, 0.45, 0.55, 0.75, 1.4, 1.0, 0.32, 0.04, 1.0, 0.5 };
+        fn_agx(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 9), "Executed Kodak 2383 Film Stock + Halation + Gate Weave (frame 9)");
+        auto out_film9 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+        auto st_film9  = analyze_output(out_film9, out_film5);
+        Pixel4f film_hal = out_film5[64 * kW + 60];
+        std::printf("  [INFO] FilmStock(Kodak2383+Weave+Hal): non_finite=%d, hal=(%.3f,%.3f,%.3f), weave_diff_f5_f9=%.5f\n",
+                    st_film5.non_finite_count, film_hal.r, film_hal.g, film_hal.b, st_film9.diff_from_orig);
+        CHECK(st_film5.non_finite_count == 0 && st_film9.non_finite_count == 0 &&
+              film_hal.r > film_hal.b + 0.02f && st_film9.diff_from_orig > 0.002,
+              "Complete Film Stock Emulation (Kodak 2383 S-curve, Halation tint, Gate Weave, Physical Grain) verified");
+
+        // Verify Aul2Box_GetAovMeta export for GfxCore_GetStbnSRV metadata
+        auto fn_aov_meta = reinterpret_cast<aul2box_bus::GetAovMetaFn>(GetProcAddress(hmod, "Aul2Box_GetAovMeta"));
+        Aul2AovMeta stbn_meta{};
+        stbn_meta.struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
+        bool meta_ok = (fn_aov_meta != nullptr) && fn_aov_meta(0u, &stbn_meta);
+        std::printf("  [INFO] Aul2Box_GetAovMeta(STBN): ok=%d, dim=%ux%u, slices=%.0f, frame=%llu, gpu_ms=%.4f\n",
+                    meta_ok ? 1 : 0, stbn_meta.width, stbn_meta.height, stbn_meta.depth_far,
+                    static_cast<unsigned long long>(stbn_meta.frame_id), stbn_meta.gpu_time_ms);
+        CHECK(meta_ok &&
+              stbn_meta.width == 64u && stbn_meta.height == 64u &&
+              stbn_meta.depth_far == 16.0f &&
+              (stbn_meta.flags & aul2box_bus::kAovFlagValid) != 0u,
+              "Aul2Box_GetAovMeta exported exact 64x64x16 STBN metadata + frame_id + gpu_time_ms");
+
         // Verify GfxCore_GetStbnSRV() owning export (64x64x16 R8_UNORM Texture3D)
         using FnGetStbn = ID3D11ShaderResourceView* (*)();
         auto fn_stbn = reinterpret_cast<FnGetStbn>(GetProcAddress(hmod, "GfxCore_GetStbnSRV"));
@@ -810,6 +919,47 @@ int wmain(int argc, wchar_t** argv) {
                     vram_before, fluid_before);
         CHECK(vram_before > 0 && fluid_before == 1, "VRAM pool & persistent fluid state active prior to clear_cache");
 
+        // Live co-resident v2 cooperative bus test with PerfOpt.aux2 (if staged alongside GfxCore.aux2)
+        {
+            std::wstring base_path(dll_path);
+            size_t slash = base_path.find_last_of(L"\\/");
+            std::wstring dir = (slash != std::wstring::npos) ? base_path.substr(0, slash) : L".";
+            std::wstring opt_cand1 = dir + L"\\PerfOpt.aux2";
+            std::wstring opt_cand2 = dir + L"\\..\\PerfOpt\\PerfOpt.aux2";
+            HMODULE hopt = LoadLibraryW(opt_cand1.c_str());
+            if (!hopt) hopt = LoadLibraryW(opt_cand2.c_str());
+            if (hopt) {
+                auto opt_init   = reinterpret_cast<FnInitPlugin>(GetProcAddress(hopt, "InitializePlugin"));
+                auto opt_uninit = reinterpret_cast<FnUninitPlugin>(GetProcAddress(hopt, "UninitializePlugin"));
+                auto opt_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hopt, "RegisterPlugin"));
+                if (opt_init && opt_uninit && opt_reg && opt_init(2012300)) {
+                    HOST_APP_TABLE opt_host{};
+                    static void (*s_opt_clear)(EDIT_SECTION*) = nullptr;
+                    opt_host.register_clear_cache_handler = [](void (*fn)(EDIT_SECTION*)) { s_opt_clear = fn; };
+                    opt_reg(&opt_host);
+
+                    // Execute one GfxCore filter so it lazily binds PerfOpt v2 bus + reports GPU metrics
+                    upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+                    CHECK(f_post->func_proc_video(&fpv), "Co-resident GfxCore executed with PerfOpt v2 bus live");
+
+                    // Trigger PerfOpt coordinated purge -> must cooperatively evict GfxCore VRAM to 0 KB!
+                    if (s_opt_clear) s_opt_clear(nullptr);
+                    g_call = MockModCall{};
+                    fn_caps(&mp);
+                    int vram_evicted = g_call.res_table_int["vram_used_kb"];
+                    std::printf("  [INFO] Live PerfOpt->GfxCore Cooperative Evict: vram_used_kb=%d KB\n", vram_evicted);
+                    CHECK(vram_evicted == 0, "Live PerfOpt v2 bus cooperatively evicted GfxCore VRAM to 0 KB");
+
+                    // Repopulate VRAM for the standalone clear_cache check below
+                    upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+                    f_post->func_proc_video(&fpv);
+
+                    opt_uninit();
+                }
+                FreeLibrary(hopt);
+            }
+        }
+
         g_host_state.clear_cache_fn(nullptr);
 
         g_call = MockModCall{};
@@ -833,8 +983,9 @@ int wmain(int argc, wchar_t** argv) {
         if (debug_layer) {
             ComPtr<ID3D11InfoQueue> iq;
             if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(iq.GetAddressOf())))) {
-                UINT64 msg_cnt = iq->GetNumStoredMessages();
-                UINT64 err_cnt = 0;
+                UINT64 msg_cnt  = iq->GetNumStoredMessages();
+                UINT64 err_cnt  = 0;
+                UINT64 warn_cnt = 0;
                 for (UINT64 m = 0; m < msg_cnt; ++m) {
                     SIZE_T sz = 0;
                     iq->GetMessage(m, nullptr, &sz);
@@ -848,11 +999,13 @@ int wmain(int argc, wchar_t** argv) {
                                             static_cast<int>(msg->ID),
                                             msg->pDescription);
                                 if (msg->Severity <= D3D11_MESSAGE_SEVERITY_ERROR) ++err_cnt;
+                                else ++warn_cnt;
                             }
                         }
                     }
                 }
-                CHECK(err_cnt == 0, "D3D11 Debug Layer reported 0 errors/corruption across all pipelines");
+                CHECK(err_cnt == 0 && warn_cnt == 0,
+                      "D3D11 Debug Layer reported 0 errors and 0 warnings across all pipelines");
             }
             ComPtr<ID3D11Debug> dbg;
             if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(dbg.GetAddressOf())))) {

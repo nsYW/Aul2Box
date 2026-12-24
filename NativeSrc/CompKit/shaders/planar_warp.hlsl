@@ -1,17 +1,18 @@
-// CompKit.aux2 - High-Quality Catmull-Rom Bicubic Planar Stabilizer Warp (cs_5_0)
-// Applies One-Euro-filtered 2D similarity stabilization (translation + rotation + auto-zoom scale)
+// CompKit.aux2 - High-Quality Catmull-Rom Bicubic 3x3 Homography & 6-DOF Affine Warp (cs_5_0)
+// Serves BOTH the 6-DOF Zero-Stall Async Stabilizer AND the 4-Point Perspective Planar Tracker!
 
 #include "compkit_common.hlsli"
 
 cbuffer CBPlanarWarp : register(b0) {
-    uint  g_width;
-    uint  g_height;
-    float g_dx;
-    float g_dy;
-    float g_cos_r;
-    float g_sin_r;
-    float g_inv_scale;
-    uint  g_border_mode;
+    uint   g_width;
+    uint   g_height;
+    uint   g_border_mode;
+    uint   g_overlay_mode; // 0=Warp only, 1=Draw tracked 4-point quad overlay over source
+    float4 g_h_row0;       // Inverse 3x3 homography/affine row 0: src_x = dot(row0.xyz, (dst_x, dst_y, 1)) / w
+    float4 g_h_row1;       // Inverse 3x3 homography/affine row 1
+    float4 g_h_row2;       // Inverse 3x3 homography/affine row 2 (0, 0, 1 for pure 6-DOF affine)
+    float4 g_quad_c01;     // Overlay corners TL(xy), TR(zw) in pixels
+    float4 g_quad_c23;     // Overlay corners BR(xy), BL(zw) in pixels
 };
 
 Texture2D<float4>   g_src_color : register(t0);
@@ -52,25 +53,52 @@ float4 catmull_weights(float t) {
     );
 }
 
+float seg_dist(float2 p, float2 a, float2 b) {
+    float2 pa = p - a;
+    float2 ba = b - a;
+    float  h  = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
+    return length(pa - ba * h);
+}
+
 [numthreads(16, 16, 1)]
 void cs_planar_warp(uint3 gid : SV_DispatchThreadID) {
     if (gid.x >= g_width || gid.y >= g_height) return;
 
-    float2 dims = max(float2((float)g_width, (float)g_height), float2(1.0, 1.0));
-    float2 ctr  = dims * 0.5;
-    float2 p    = (float2(gid.xy) + 0.5) - ctr;
+    float2 p_dst = float2(gid.xy) + 0.5;
 
-    float2 ps = p * g_inv_scale;
-    float2 pr = float2(
-        g_cos_r * ps.x - g_sin_r * ps.y,
-        g_sin_r * ps.x + g_cos_r * ps.y
+    if (g_overlay_mode != 0u) {
+        float4 src = au2_sanitize_hdr_color(g_src_color.Load(int3((int)gid.x, (int)gid.y, 0)));
+        float2 tl = g_quad_c01.xy;
+        float2 tr = g_quad_c01.zw;
+        float2 br = g_quad_c23.xy;
+        float2 bl = g_quad_c23.zw;
+        float d_edge = min(min(seg_dist(p_dst, tl, tr), seg_dist(p_dst, tr, br)),
+                           min(seg_dist(p_dst, br, bl), seg_dist(p_dst, bl, tl)));
+        float d_pt   = min(min(length(p_dst - tl), length(p_dst - tr)),
+                           min(length(p_dst - br), length(p_dst - bl)));
+        float line_a = saturate(1.75 - d_edge);
+        float pt_a   = saturate(4.5 - d_pt);
+        float3 col   = lerp(src.rgb, float3(0.15, 0.95, 1.0), line_a);
+        col          = lerp(col,     float3(1.0, 0.72, 0.15), pt_a);
+        g_dst_color[gid.xy] = au2_sanitize_hdr_color(float4(col, max(src.a, max(line_a, pt_a))));
+        return;
+    }
+
+    float3 hp = float3(
+        dot(g_h_row0.xyz, float3(p_dst.x, p_dst.y, 1.0)),
+        dot(g_h_row1.xyz, float3(p_dst.x, p_dst.y, 1.0)),
+        dot(g_h_row2.xyz, float3(p_dst.x, p_dst.y, 1.0))
     );
-    float2 src_p = pr + ctr + float2(g_dx, g_dy) - 0.5;
+    if (abs(hp.z) < 1e-5) {
+        g_dst_color[gid.xy] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
 
-    int ix = (int)floor(src_p.x);
-    int iy = (int)floor(src_p.y);
-    float fx = src_p.x - (float)ix;
-    float fy = src_p.y - (float)iy;
+    float2 src_p = (hp.xy / hp.z) - 0.5;
+    int    ix    = (int)floor(src_p.x);
+    int    iy    = (int)floor(src_p.y);
+    float  fx    = src_p.x - (float)ix;
+    float  fy    = src_p.y - (float)iy;
 
     float4 wx = catmull_weights(fx);
     float4 wy = catmull_weights(fy);

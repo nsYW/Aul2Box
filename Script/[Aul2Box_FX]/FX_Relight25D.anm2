@@ -1,5 +1,6 @@
 --label:Aul2Box_FX\Lighting
 --require:2003500
+--filter
 --information:GfxCore 2.5D Auto-Normal PBR Relighting + Aniso GGX + Belcour-Barla Iridescence + God Rays + Caustics + SSR + GTAO
 --group:Auto-Normal & Bevel,true
 --track@norm_str:Normal Strength,0,16,4.0,0.1

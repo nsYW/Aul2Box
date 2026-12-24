@@ -1,0 +1,31 @@
+# aul2box_core.mod2 — Unified C++20 / AVX2 Script2 Native Compute Core
+file(GLOB AUL2_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+file(GLOB AUL2_CORE_AVX2    CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*_avx2.cpp")
+
+add_library(aul2box_core SHARED
+    ${AUL2_CORE_SOURCES}
+    src/exports.def
+)
+
+# Strictly isolate AVX2+FMA3 code generation to runtime-dispatched *_avx2.cpp TUs
+if(AUL2_CORE_AVX2)
+    aul2_mark_avx2_sources(${AUL2_CORE_AVX2})
+endif()
+
+aul2_configure_native_binary(aul2box_core ".mod2" "${CMAKE_SOURCE_DIR}/Script/aul2box_core.mod2")
+
+target_link_libraries(aul2box_core PRIVATE
+    kernel32
+    user32
+    gdi32
+    ole32
+    oleaut32
+    bcrypt
+)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_aul2box_core.cpp")
+    aul2_add_native_test(test_aul2box_core aul2box_core test_aul2box_core.cpp
+        PASS_DLL_ARG FALSE
+        LIBS kernel32 user32 gdi32 ole32 oleaut32
+    )
+endif()

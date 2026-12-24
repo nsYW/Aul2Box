@@ -2,12 +2,14 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
-// Zero-Copy HDR AI .auf2 Filters hosted inside SmartFX.aux2:
-//  1. SmartFX::Dispatch          (Hidden Lua-to-GPU zero-copy bridge, FLAG_HIDEMENU gated >= 2011000)
-//  2. SmartFX Anime4K-v4 SuperRes (2-Layer Compact CNN + Line Thin + Clamp-Highlights + optional ONNX)
-//  3. SmartFX Depth & 3D Relight  (Monocular Depth + Unit Normals + 2.5D PBR Relight/Fog + optional ONNX)
-//  4. SmartFX Smart Matting       (Trimap-Free Salience + Exact Color Guided Filter + optional ONNX)
-//  5. SmartFX Joint Denoise       (Edge-Preserving 3x3-Patch NLM + Joint Bilateral + optional ONNX)
+// Zero-Copy HDR AI .auf2 Filters hosted inside SmartFX.aux2 v2.0:
+//  1. SmartFX::Dispatch            (Hidden Lua-to-GPU zero-copy bridge, FLAG_HIDEMENU gated >= 2011000)
+//  2. SmartFX Anime4K-v4 SuperRes  (2-Layer Compact CNN + 512px Overlap-Tile 4K/8K Hanning SR + Zero-Copy DML)
+//  3. SmartFX Depth & 3D Relight   (Monocular Depth + Temporal EMA/Bilateral Stab + Normals + 2.5D PBR Relight)
+//  4. SmartFX Smart Matting        (Trimap-Free / SAM2 Anchor Prompt / RVM Recurrent + Guided Filter + Temporal Stab)
+//  5. SmartFX Joint Denoise        (Edge-Preserving 3x3-Patch NLM + Joint Bilateral + Tiled ONNX/DirectML)
+//  6. SmartFX RIFE Frame Interp    (2-Frame Optical-Flow Frame Synthesis: img0 + img1 + timestep)
+//  7. SmartFX LaMa Inpaint         (Dual Image + Mask Neural Inpainting with Multi-Scale GPU Diffusion Fallback)
 
 namespace sai {
 
@@ -53,12 +55,15 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_CATCH(true)
 }
 
-FILTER_ITEM_TRACK g_a4k_strength  = { L"Restore Strength", 1.00, 0.0, 3.0, 0.05 };
-FILTER_ITEM_TRACK g_a4k_line_thin = { L"Line Thinning",    0.35, 0.0, 1.5, 0.02 };
-FILTER_ITEM_TRACK g_a4k_deblur    = { L"Deblur Gain",      0.75, 0.0, 2.0, 0.05 };
-FILTER_ITEM_TRACK g_a4k_anti_ring = { L"Anti-Ringing",     0.80, 0.0, 1.0, 0.02 };
-FILTER_ITEM_TRACK g_a4k_passes    = { L"CNN Passes",       1.0,  1.0, 2.0, 1.0  };
-FILTER_ITEM_FILE  g_a4k_onnx      = { L"ONNX Model",       L"",  kOnnxFileFilter };
+// --- 2. Anime4K-v4 / 4K Overlap-Tiled Super-Resolution ---
+FILTER_ITEM_TRACK g_a4k_strength  = { L"Restore Strength", 1.00,  0.0,  3.0, 0.05 };
+FILTER_ITEM_TRACK g_a4k_line_thin = { L"Line Thinning",    0.35,  0.0,  1.5, 0.02 };
+FILTER_ITEM_TRACK g_a4k_deblur    = { L"Deblur Gain",      0.75,  0.0,  2.0, 0.05 };
+FILTER_ITEM_TRACK g_a4k_anti_ring = { L"Anti-Ringing",     0.80,  0.0,  1.0, 0.02 };
+FILTER_ITEM_TRACK g_a4k_passes    = { L"CNN Passes",       1.0,   1.0,  2.0, 1.0  };
+FILTER_ITEM_TRACK g_a4k_tile_sz   = { L"SR Tile Size",     512.0, 128.0, 1024.0, 64.0 };
+FILTER_ITEM_TRACK g_a4k_tile_ov   = { L"Tile Overlap",     64.0,  0.0,  128.0, 16.0 };
+FILTER_ITEM_FILE  g_a4k_onnx      = { L"ONNX Model",       L"",   kOnnxFileFilter };
 
 void* g_a4k_items[] = {
     &g_a4k_strength,
@@ -66,6 +71,8 @@ void* g_a4k_items[] = {
     &g_a4k_deblur,
     &g_a4k_anti_ring,
     &g_a4k_passes,
+    &g_a4k_tile_sz,
+    &g_a4k_tile_ov,
     &g_a4k_onnx,
     nullptr
 };
@@ -77,12 +84,14 @@ bool proc_video_anime4k(FILTER_PROC_VIDEO* video) {
     if (!tex) return true;
 
     AiCommand cmd{};
-    cmd.op                = AiOp::Anime4K;
-    cmd.anime4k.strength  = safe_finite_f(g_a4k_strength.value, 1.0f);
-    cmd.anime4k.line_thin = safe_finite_f(g_a4k_line_thin.value, 0.35f);
-    cmd.anime4k.deblur    = safe_finite_f(g_a4k_deblur.value, 0.75f);
-    cmd.anime4k.anti_ring = safe_finite_f(g_a4k_anti_ring.value, 0.80f);
-    cmd.anime4k.passes    = clamp_i(static_cast<int>(std::llround(safe_finite(g_a4k_passes.value, 1.0))), 1, 2);
+    cmd.op                   = AiOp::Anime4K;
+    cmd.anime4k.strength     = safe_finite_f(g_a4k_strength.value, 1.0f);
+    cmd.anime4k.line_thin    = safe_finite_f(g_a4k_line_thin.value, 0.35f);
+    cmd.anime4k.deblur       = safe_finite_f(g_a4k_deblur.value, 0.75f);
+    cmd.anime4k.anti_ring    = safe_finite_f(g_a4k_anti_ring.value, 0.80f);
+    cmd.anime4k.passes       = clamp_i(static_cast<int>(std::llround(safe_finite(g_a4k_passes.value, 1.0))), 1, 2);
+    cmd.anime4k.tile_size    = clamp_i(static_cast<int>(std::llround(safe_finite(g_a4k_tile_sz.value, 512.0))), 128, 1024);
+    cmd.anime4k.tile_overlap = clamp_i(static_cast<int>(std::llround(safe_finite(g_a4k_tile_ov.value, 64.0))), 0, 128);
     if (g_a4k_onnx.value && g_a4k_onnx.value[0] != L'\0') {
         cmd.anime4k.onnx_path = g_a4k_onnx.value;
     }
@@ -93,6 +102,7 @@ bool proc_video_anime4k(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_CATCH(true)
 }
 
+// --- 3. Depth & 3D Relight (with Temporal EMA + Bilateral Anti-Flicker) ---
 FILTER_ITEM_SELECT::ITEM g_depth_mode_opts[] = {
     { L"3D Relight + Depth Fog", 0 },
     { L"Depth Map [0..1]",       1 },
@@ -113,6 +123,7 @@ FILTER_ITEM_TRACK  g_dep_rim       = { L"Rim Light",       0.45,  0.0,  3.0,  0.
 FILTER_ITEM_TRACK  g_dep_ambient   = { L"Ambient Floor",   0.35,  0.0,  1.5,  0.02 };
 FILTER_ITEM_TRACK  g_dep_fog_dens  = { L"Fog Density",     0.25,  0.0,  2.0,  0.02 };
 FILTER_ITEM_COLOR  g_dep_fog_col   = { L"Fog Color",       0x6E8EB8 };
+FILTER_ITEM_TRACK  g_dep_tstab     = { L"Temporal Stab",   0.65,  0.0,  0.9,  0.02 };
 FILTER_ITEM_FILE   g_dep_onnx      = { L"ONNX Model",      L"",   kOnnxFileFilter };
 
 void* g_dep_items[] = {
@@ -128,6 +139,7 @@ void* g_dep_items[] = {
     &g_dep_ambient,
     &g_dep_fog_dens,
     &g_dep_fog_col,
+    &g_dep_tstab,
     &g_dep_onnx,
     nullptr
 };
@@ -156,6 +168,7 @@ bool proc_video_depth_relight(FILTER_PROC_VIDEO* video) {
     cmd.depth.fog_r           = static_cast<float>(g_dep_fog_col.value.r) / 255.0f;
     cmd.depth.fog_g           = static_cast<float>(g_dep_fog_col.value.g) / 255.0f;
     cmd.depth.fog_b           = static_cast<float>(g_dep_fog_col.value.b) / 255.0f;
+    cmd.depth.temporal_stab   = safe_finite_f(g_dep_tstab.value, 0.65f);
     if (g_dep_onnx.value && g_dep_onnx.value[0] != L'\0') {
         cmd.depth.onnx_path = g_dep_onnx.value;
     }
@@ -166,6 +179,7 @@ bool proc_video_depth_relight(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_CATCH(true)
 }
 
+// --- 4. Smart Matting (RVM Recurrent + SAM2 Interactive Prompt + Temporal Stab) ---
 FILTER_ITEM_SELECT::ITEM g_matte_mode_opts[] = {
     { L"Foreground RGBA",  0 },
     { L"Alpha Matte",      1 },
@@ -181,6 +195,10 @@ FILTER_ITEM_TRACK  g_mat_radius = { L"Guided Radius", 4.0,  1.0,  6.0,  1.0  };
 FILTER_ITEM_TRACK  g_mat_refine = { L"Edge Refine",   0.85, 0.0,  1.0,  0.02 };
 FILTER_ITEM_TRACK  g_mat_center = { L"Center Prior",  0.25, 0.0,  1.0,  0.02 };
 FILTER_ITEM_TRACK  g_mat_decon  = { L"Decontaminate", 0.65, 0.0,  1.0,  0.02 };
+FILTER_ITEM_TRACK  g_mat_tstab  = { L"Temporal Stab", 0.60, 0.0,  0.9,  0.02 };
+FILTER_ITEM_CHECK  g_mat_use_pr = { L"Prompt Anchor", false };
+FILTER_ITEM_TRACK  g_mat_px     = { L"Prompt X",      0.50, 0.0,  1.0,  0.01 };
+FILTER_ITEM_TRACK  g_mat_py     = { L"Prompt Y",      0.50, 0.0,  1.0,  0.01 };
 FILTER_ITEM_FILE   g_mat_onnx   = { L"ONNX Model",    L"",  kOnnxFileFilter };
 
 void* g_mat_items[] = {
@@ -192,6 +210,10 @@ void* g_mat_items[] = {
     &g_mat_refine,
     &g_mat_center,
     &g_mat_decon,
+    &g_mat_tstab,
+    &g_mat_use_pr,
+    &g_mat_px,
+    &g_mat_py,
     &g_mat_onnx,
     nullptr
 };
@@ -212,6 +234,10 @@ bool proc_video_matting(FILTER_PROC_VIDEO* video) {
     cmd.matting.edge_refine   = safe_finite_f(g_mat_refine.value, 0.85f);
     cmd.matting.center_prior  = safe_finite_f(g_mat_center.value, 0.25f);
     cmd.matting.decontaminate = safe_finite_f(g_mat_decon.value, 0.65f);
+    cmd.matting.temporal_stab = safe_finite_f(g_mat_tstab.value, 0.60f);
+    cmd.matting.use_prompt    = g_mat_use_pr.value;
+    cmd.matting.prompt_x      = safe_finite_f(g_mat_px.value, 0.50f);
+    cmd.matting.prompt_y      = safe_finite_f(g_mat_py.value, 0.50f);
     if (g_mat_onnx.value && g_mat_onnx.value[0] != L'\0') {
         cmd.matting.onnx_path = g_mat_onnx.value;
     }
@@ -222,6 +248,7 @@ bool proc_video_matting(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_CATCH(true)
 }
 
+// --- 5. Joint Denoise ---
 FILTER_ITEM_TRACK g_den_strength = { L"Denoise Strength", 0.75, 0.0,  3.0, 0.02 };
 FILTER_ITEM_TRACK g_den_luma     = { L"Luma Sigma",       0.12, 0.01, 1.0, 0.01 };
 FILTER_ITEM_TRACK g_den_chroma   = { L"Chroma Sigma",     0.22, 0.01, 1.5, 0.01 };
@@ -262,13 +289,96 @@ bool proc_video_denoise(FILTER_PROC_VIDEO* video) {
     SAI_FILTER_CATCH(true)
 }
 
+// --- 6. RIFE Optical-Flow Frame Interpolation ---
+FILTER_ITEM_TRACK g_rife_timestep = { L"Timestep",     0.50, 0.0, 1.0, 0.01 };
+FILTER_ITEM_CHECK g_rife_reset    = { L"Reset History", false };
+FILTER_ITEM_FILE  g_rife_onnx     = { L"ONNX Model",   L"",  kOnnxFileFilter };
+
+void* g_rife_items[] = {
+    &g_rife_timestep,
+    &g_rife_reset,
+    &g_rife_onnx,
+    nullptr
+};
+
+bool proc_video_frame_interp(FILTER_PROC_VIDEO* video) {
+    SAI_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    AiCommand cmd{};
+    cmd.op                   = AiOp::FrameInterp;
+    cmd.interp.timestep      = safe_finite_f(g_rife_timestep.value, 0.50f);
+    cmd.interp.reset_history = g_rife_reset.value;
+    if (g_rife_onnx.value && g_rife_onnx.value[0] != L'\0') {
+        cmd.interp.onnx_path = g_rife_onnx.value;
+    }
+
+    int frame = (video->object) ? video->object->frame : 0;
+    g_gpu_engine->execute_command(tex, frame, cmd);
+    return true;
+    SAI_FILTER_CATCH(true)
 }
 
+// --- 7. LaMa Neural Inpainting ---
+FILTER_ITEM_SELECT::ITEM g_inp_mask_opts[] = {
+    { L"Alpha Hole (1-Alpha)", 0 },
+    { L"Prompt Box Region",    1 },
+    { L"SmartFX Shared Matte", 2 },
+    { nullptr,                 0 }
+};
+
+FILTER_ITEM_SELECT g_inp_mode  = { L"Mask Source", 0,    g_inp_mask_opts };
+FILTER_ITEM_TRACK  g_inp_bx    = { L"Box Center X", 0.50, 0.0, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_inp_by    = { L"Box Center Y", 0.50, 0.0, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_inp_bw    = { L"Box Width",    0.25, 0.01, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_inp_bh    = { L"Box Height",   0.25, 0.01, 1.0, 0.01 };
+FILTER_ITEM_TRACK  g_inp_iters = { L"Refine Iters", 4.0,  1.0, 8.0, 1.0  };
+FILTER_ITEM_FILE   g_inp_onnx  = { L"ONNX Model",   L"",  kOnnxFileFilter };
+
+void* g_inp_items[] = {
+    &g_inp_mode,
+    &g_inp_bx,
+    &g_inp_by,
+    &g_inp_bw,
+    &g_inp_bh,
+    &g_inp_iters,
+    &g_inp_onnx,
+    nullptr
+};
+
+bool proc_video_inpaint(FILTER_PROC_VIDEO* video) {
+    SAI_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    AiCommand cmd{};
+    cmd.op                   = AiOp::Inpaint;
+    cmd.inpaint.mask_mode    = clamp_i(g_inp_mode.value, 0, 2);
+    cmd.inpaint.box_x        = safe_finite_f(g_inp_bx.value, 0.50f);
+    cmd.inpaint.box_y        = safe_finite_f(g_inp_by.value, 0.50f);
+    cmd.inpaint.box_w        = safe_finite_f(g_inp_bw.value, 0.25f);
+    cmd.inpaint.box_h        = safe_finite_f(g_inp_bh.value, 0.25f);
+    cmd.inpaint.refine_iters = clamp_i(static_cast<int>(std::llround(safe_finite(g_inp_iters.value, 4.0))), 1, 8);
+    if (g_inp_onnx.value && g_inp_onnx.value[0] != L'\0') {
+        cmd.inpaint.onnx_path = g_inp_onnx.value;
+    }
+
+    int frame = (video->object) ? video->object->frame : 0;
+    g_gpu_engine->execute_command(tex, frame, cmd);
+    return true;
+    SAI_FILTER_CATCH(true)
+}
+
+} // namespace
+
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX::Dispatch",
     L"SmartFX",
-    L"SmartFX Zero-Copy GPU AI Dispatch Bridge v1.0.0",
+    L"SmartFX Zero-Copy GPU AI Dispatch Bridge v2.0.0",
     g_disp_items,
     &proc_video_dispatch,
     nullptr,
@@ -280,7 +390,7 @@ FILTER_PLUGIN_TABLE g_filter_anime4k = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Anime4K-v4 SuperRes",
     L"SmartFX",
-    L"SmartFX Zero-Download 2-Layer Anime4K-v4 Compact CNN Super-Resolution & Line Restore (+ Optional ONNX/DirectML) v1.0.0",
+    L"SmartFX Anime4K-v4 CNN & 512px Overlap-Tile 4K/8K Hanning Super-Resolution (+ Zero-Copy DirectML) v2.0.0",
     g_a4k_items,
     &proc_video_anime4k,
     nullptr,
@@ -292,7 +402,7 @@ FILTER_PLUGIN_TABLE g_filter_depth_relight = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Depth & 3D Relight",
     L"SmartFX",
-    L"SmartFX Monocular Depth + Surface Normals + 2.5D PBR AI Relighting & Volumetric Fog (+ Optional ONNX Depth Anything V2) v1.0.0",
+    L"SmartFX Monocular Depth + Temporal Anti-Flicker + Normals + 2.5D PBR Relighting (+ Zero-Copy DirectML) v2.0.0",
     g_dep_items,
     &proc_video_depth_relight,
     nullptr,
@@ -304,7 +414,7 @@ FILTER_PLUGIN_TABLE g_filter_matting = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Smart Matting",
     L"SmartFX",
-    L"SmartFX Trimap-Free Salience + He-Sun-Tang Color Guided Foreground Matting (+ Optional ONNX BiRefNet/MODNet) v1.0.0",
+    L"SmartFX RVM Recurrent / SAM2 Prompt / Color Guided Matting + Temporal Stabilization v2.0.0",
     g_mat_items,
     &proc_video_matting,
     nullptr,
@@ -316,7 +426,7 @@ FILTER_PLUGIN_TABLE g_filter_denoise = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Joint Denoise",
     L"SmartFX",
-    L"SmartFX Edge-Preserving 3x3-Patch Non-Local Means + Joint Bilateral GPU Compute Denoiser (+ Optional ONNX) v1.0.0",
+    L"SmartFX Edge-Preserving 3x3-Patch NLM + Joint Bilateral GPU Denoiser (+ Tiled DirectML) v2.0.0",
     g_den_items,
     &proc_video_denoise,
     nullptr,
@@ -324,4 +434,28 @@ FILTER_PLUGIN_TABLE g_filter_denoise = {
     nullptr
 };
 
-}
+FILTER_PLUGIN_TABLE g_filter_frame_interp = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"SmartFX RIFE Frame Interp",
+    L"SmartFX",
+    L"SmartFX Dual-Frame Optical-Flow Frame Interpolation (RIFE ONNX Zero-Copy DirectML + GPU Fallback) v2.0.0",
+    g_rife_items,
+    &proc_video_frame_interp,
+    nullptr,
+    nullptr,
+    nullptr
+};
+
+FILTER_PLUGIN_TABLE g_filter_inpaint = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"SmartFX LaMa Inpaint",
+    L"SmartFX",
+    L"SmartFX Dual Image+Mask Neural Inpainting (LaMa ONNX Zero-Copy DirectML + Multi-Scale GPU Diffusion) v2.0.0",
+    g_inp_items,
+    &proc_video_inpaint,
+    nullptr,
+    nullptr,
+    nullptr
+};
+
+} // namespace sai

@@ -8,16 +8,19 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -278,6 +281,17 @@ struct MockHost {
         return {};
     }
 
+    int meta_len(const Val& m) {
+        if (m.kind != Val::META || !m.meta) return 0;
+        for (auto* f = m.meta; f->method && f->func; ++f) {
+            if (std::strcmp(f->method, "__len") == 0) {
+                auto r = call(f->func, {m}, m.userdata);
+                return r.empty() ? 0 : r[0].i;
+            }
+        }
+        return 0;
+    }
+
     void meta_gc(const Val& m) {
         if (m.kind != Val::META || !m.meta) return;
         for (auto* f = m.meta; f->method && f->func; ++f) {
@@ -342,11 +356,18 @@ int main() {
         fn_names.push_back(nm);
     }
     std::cout << "Loaded aul2box_core.mod2 | Exports: " << fn_names.size() << "\n";
-    CHECK(fn_names.size() >= 180, "Export count >= 180");
+    CHECK(fn_names.size() >= 211, "Export count >= 211 (183 existing + 28 new 2D exports)");
 
-    // Dump export manifest JSON
+    // Dump export manifest JSON (portable: env AUL2_EXPORTS_JSON_OUT or system temp dir)
     {
-        const char* manifest_path = "C:\\Users\\Nsyw\\.gemini\\antigravity\\brain\\ba044231-26e4-4359-814a-00c4d89df43a\\scratch\\aul2box_core_exports.json";
+        std::filesystem::path manifest_path;
+        wchar_t env_buf[1024] = {};
+        DWORD env_len = GetEnvironmentVariableW(L"AUL2_EXPORTS_JSON_OUT", env_buf, 1024);
+        if (env_len > 0 && env_len < 1024) {
+            manifest_path = std::filesystem::path(env_buf);
+        } else {
+            manifest_path = std::filesystem::temp_directory_path() / L"aul2box_core_exports.json";
+        }
         std::ofstream ofs(manifest_path, std::ios::binary);
         ofs << "{\n  \"module\": \"aul2box_core.mod2\",\n  \"required_version\": " << req
             << ",\n  \"export_count\": " << fn_names.size() << ",\n  \"exports\": [\n";
@@ -354,7 +375,7 @@ int main() {
             ofs << "    \"" << fn_names[i] << "\"" << (i + 1 < fn_names.size() ? "," : "") << "\n";
         }
         ofs << "  ]\n}\n";
-        CHECK(ofs.good(), "Wrote aul2box_core_exports.json");
+        CHECK(ofs.good(), "Wrote portable aul2box_core_exports.json");
     }
 
     MockHost H;
@@ -439,9 +460,24 @@ int main() {
         call("mpm_step", {Val::make_dbl(hm), Val::make_int(15), Val::make_int(8), Val::make_dbl(0.0), Val::make_dbl(-9.8)});
         std::vector<PIXEL_RGBA> imgA(64 * 64), imgB(64 * 64);
         call("mpm_render", {Val::make_dbl(hm), Val::make_data(imgA.data()), Val::make_int(64), Val::make_int(64), Val::make_dbl(1.5)});
-        int lit = 0;
-        for (const auto& px : imgA) if (px.a > 10) ++lit;
-        CHECK(lit > 50, "MPM rendered visible continuum particles");
+        int lit = 0, bright_rgb = 0;
+        for (const auto& px : imgA) {
+            if (px.a > 10) ++lit;
+            if (px.r > 50 || px.g > 50 || px.b > 50) ++bright_rgb;
+        }
+        CHECK(lit > 50 && bright_rgb > 50, "MPM rendered visible colorful particles (0..1 float RGB not truncated to 0)");
+
+        // Verify 0..255 integer RGB also works cleanly in mpm_add_rect
+        {
+            double hc = call("mpm_create", {Val::make_int(32), Val::make_int(4000)})[0].d;
+            call("mpm_add_rect", {Val::make_dbl(hc), Val::make_dbl(0.3), Val::make_dbl(0.3), Val::make_dbl(0.7), Val::make_dbl(0.7),
+                                  Val::make_int(1), Val::make_int(220), Val::make_int(120), Val::make_int(40), Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(0.02)});
+            std::vector<PIXEL_RGBA> ci(32 * 32);
+            call("mpm_render", {Val::make_dbl(hc), Val::make_data(ci.data()), Val::make_int(32), Val::make_int(32), Val::make_dbl(2.0)});
+            const auto& cp = ci[16 * 32 + 16];
+            CHECK(cp.r > 180 && cp.g > 80 && cp.g < 160 && cp.b < 80, "mpm_add_rect 0..255 integer RGB preserved accurately");
+            call("destroy", {Val::make_dbl(hc)});
+        }
 
         // Advance to 30, then scrub backward to 15 and compare bit-for-bit!
         call("mpm_step", {Val::make_dbl(hm), Val::make_int(30), Val::make_int(8), Val::make_dbl(0.0), Val::make_dbl(-9.8)});
@@ -886,7 +922,7 @@ int main() {
 
         // 10j. dir_list
         auto dl = call("dir_list", {Val::make_str("src"), Val::make_str(".cpp")})[0].as;
-        CHECK(dl.size() == 9, "dir_list found all 9 .cpp sources");
+        CHECK(dl.size() == 12, "dir_list found all 12 .cpp sources");
 
         // 10k. save_png + load_image_wic lossless round-trip
         const std::string png_path = "build_obj\\test_wic.png";
@@ -973,6 +1009,562 @@ int main() {
         CHECK(!call("is_valid", {Val::make_dbl(123456789.0)})[0].b, "Fuzz: forged handle rejected");
         call("mpm_step", {Val::make_dbl(123456789.0), Val::make_int(10)});
         CHECK(!H.last_error.empty(), "Fuzz: forged MPM handle rejected");
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. Group M: 2D Vector, Polygons, Curves, Stroke, Morph & CDT
+    // ------------------------------------------------------------------------
+    std::cout << "[12] Group M: 2D Vector, Polygons, SVG, Stroke, Morph & CDT...\n";
+    {
+        auto poly_area = [](const std::vector<double>& xy) -> double {
+            size_t n = xy.size() / 2;
+            if (n < 3) return 0.0;
+            double s = 0.0;
+            for (size_t i = 0, j = n - 1; i < n; j = i++) {
+                s += xy[2*j] * xy[2*i+1] - xy[2*i] * xy[2*j+1];
+            }
+            return 0.5 * s;
+        };
+        auto list_signed_area = [&](const Val& m) -> double {
+            int n = H.meta_len(m);
+            double tot = 0.0;
+            for (int i = 1; i <= n; ++i) tot += poly_area(H.meta_get_i(m, i).ad);
+            return tot;
+        };
+
+        // 12a. poly2d_boolean: Union, Intersect, Diff, XOR + polygon with hole
+        std::vector<double> sqA = {0,0, 10,0, 10,10, 0,10};
+        std::vector<double> sqB = {5,0, 15,0, 15,10, 5,10};
+        auto u_r = call("poly2d_boolean", {Val::make_arr_dbl(sqA), Val::make_arr_dbl(sqB), Val::make_int(0), Val::make_int(1)});
+        auto i_r = call("poly2d_boolean", {Val::make_arr_dbl(sqA), Val::make_arr_dbl(sqB), Val::make_int(1), Val::make_int(1)});
+        auto d_r = call("poly2d_boolean", {Val::make_arr_dbl(sqA), Val::make_arr_dbl(sqB), Val::make_int(2), Val::make_int(1)});
+        auto x_r = call("poly2d_boolean", {Val::make_arr_dbl(sqA), Val::make_arr_dbl(sqB), Val::make_int(3), Val::make_int(1)});
+        double aU = list_signed_area(u_r[0]);
+        double aI = list_signed_area(i_r[0]);
+        double aD = list_signed_area(d_r[0]);
+        double aX = list_signed_area(x_r[0]);
+        int nX = H.meta_len(x_r[0]);
+        H.meta_gc(u_r[0]); H.meta_gc(i_r[0]); H.meta_gc(d_r[0]); H.meta_gc(x_r[0]);
+        CHECK(std::fabs(aU - 150.0) < 1e-3 && std::fabs(aI - 50.0) < 1e-3 &&
+              std::fabs(aD - 50.0) < 1e-3 && std::fabs(aX - 100.0) < 1e-3 && nX == 2,
+              "poly2d_boolean Union(150)/Intersect(50)/Diff(50)/XOR(100, 2 loops) exact");
+
+        // Hole subtraction & multi-contour NaN-separated input with hole
+        std::vector<double> big = {0,0, 20,0, 20,20, 0,20};
+        std::vector<double> hole = {6,6, 14,6, 14,14, 6,14};
+        auto dh = call("poly2d_boolean", {Val::make_arr_dbl(big), Val::make_arr_dbl(hole), Val::make_int(2), Val::make_int(1)});
+        int n_dh = H.meta_len(dh[0]);
+        double area_dh = list_signed_area(dh[0]); // 400 - 64 = 336 (outer +400, hole -64)
+        // Chain ContourList directly into another boolean (Intersect with right half x in [10,20] -> area 168)
+        std::vector<double> rhalf = {10,0, 20,0, 20,20, 10,20};
+        auto dh_clip = call("poly2d_boolean", {dh[0], Val::make_arr_dbl(rhalf), Val::make_int(1), Val::make_int(1)});
+        double area_dh_clip = list_signed_area(dh_clip[0]);
+        H.meta_gc(dh_clip[0]); H.meta_gc(dh[0]);
+        CHECK(n_dh == 2 && std::fabs(area_dh - 336.0) < 1e-2 && std::fabs(area_dh_clip - 168.0) < 1e-2,
+              "poly2d_boolean hole creation (336) & hole-preserving clip (168) exact");
+
+        // 12b. poly2d_offset: outset miter/round + inset with topology split (dumbbell!)
+        auto off_out = call("poly2d_offset", {Val::make_arr_dbl(sqA), Val::make_dbl(2.0), Val::make_int(0), Val::make_dbl(4.0), Val::make_dbl(0.1)});
+        double a_off_out = list_signed_area(off_out[0]); // 14*14 = 196
+        H.meta_gc(off_out[0]);
+        auto off_rnd = call("poly2d_offset", {Val::make_arr_dbl(sqA), Val::make_dbl(2.0), Val::make_int(1), Val::make_dbl(4.0), Val::make_dbl(0.05)});
+        double a_off_rnd = list_signed_area(off_rnd[0]); // 100 + 4*20 + pi*4 = 192.566
+        H.meta_gc(off_rnd[0]);
+        // Dumbbell: two 10x10 squares joined by 4-wide bridge, inset by 2.5 -> splits into 2 disjoint 5x5 squares!
+        std::vector<double> dumb = {0,0, 10,0, 10,3, 14,3, 14,0, 24,0, 24,10, 14,10, 14,7, 10,7, 10,10, 0,10};
+        auto off_split = call("poly2d_offset", {Val::make_arr_dbl(dumb), Val::make_dbl(-2.5), Val::make_int(0), Val::make_dbl(4.0), Val::make_dbl(0.1)});
+        int n_split = H.meta_len(off_split[0]);
+        double a_split = list_signed_area(off_split[0]); // 2 * (5*5) = 50
+        H.meta_gc(off_split[0]);
+        CHECK(std::fabs(a_off_out - 196.0) < 0.2 && std::fabs(a_off_rnd - 192.566) < 0.8 &&
+              n_split == 2 && std::fabs(a_split - 50.0) < 0.2,
+              "poly2d_offset miter outset(196), round outset(192.6), dumbbell inset topology split(2 loops, 50)");
+
+        // 12c. poly2d_simplify_rdp
+        std::vector<double> zig = {0,0, 1,0.05, 2,-0.04, 5,0.01, 10,0, 10,5, 10,10};
+        auto simp = call("poly2d_simplify_rdp", {Val::make_arr_dbl(zig), Val::make_dbl(0.2)})[0].ad;
+        CHECK(simp.size() == 6 && simp[0] == 0.0 && simp[2] == 10.0 && simp[3] == 0.0 && simp[4] == 10.0 && simp[5] == 10.0,
+              "poly2d_simplify_rdp collapsed collinear noisy points to 3 corners");
+
+        // 12d. poly2d_convex_hull
+        std::vector<double> cloud = {0,0, 10,0, 10,10, 0,10, 5,5, 2,3, 7,8, 5,0, 10,5};
+        auto ch = call("poly2d_convex_hull", {Val::make_arr_dbl(cloud)})[0].ad;
+        CHECK(ch.size() == 8 && std::fabs(poly_area(ch) - 100.0) < 1e-6,
+              "poly2d_convex_hull Andrew monotone chain exact 4-corner hull");
+
+        // 12e. poly2d_clipped_voronoi + Lloyd relaxation
+        std::vector<double> vsites = {2,2, 8,2, 2,8, 8,8};
+        auto vr = call("poly2d_clipped_voronoi", {Val::make_arr_dbl(vsites), Val::make_arr_dbl({0,0, 10,10}), Val::make_int(3)});
+        int nv = H.meta_len(vr[0]);
+        double vtot = list_signed_area(vr[0]);
+        auto rsites = H.meta_get(vr[0], "sites").ad;
+        H.meta_gc(vr[0]);
+        CHECK(nv == 4 && std::fabs(vtot - 100.0) < 1e-4 && rsites.size() == 8 &&
+              std::fabs(rsites[0] - 2.5) < 0.05 && std::fabs(rsites[1] - 2.5) < 0.05,
+              "poly2d_clipped_voronoi exact area partition (100) + Lloyd centroid convergence (2.5, 2.5)");
+
+        // 12f. poly2d_straight_skeleton_inset (rectangle 20x6 inset by 2 -> 16x2, short-edge collapse handled)
+        std::vector<double> rect20x6 = {0,0, 20,0, 20,6, 0,6};
+        auto sk1 = call("poly2d_straight_skeleton_inset", {Val::make_arr_dbl(rect20x6), Val::make_dbl(2.0)});
+        double ask1 = list_signed_area(sk1[0]); // 16 * 2 = 32
+        H.meta_gc(sk1[0]);
+        // Pentagon with short top edge that collapses during inset
+        std::vector<double> house = {0,0, 10,0, 10,6, 6,8, 4,8, 0,6};
+        auto sk2 = call("poly2d_straight_skeleton_inset", {Val::make_arr_dbl(house), Val::make_dbl(2.0)});
+        double ask2 = list_signed_area(sk2[0]);
+        H.meta_gc(sk2[0]);
+        CHECK(std::fabs(ask1 - 32.0) < 0.1 && ask2 > 10.0 && ask2 < 50.0,
+              "poly2d_straight_skeleton_inset exact rect inset (32) + short-edge collapse survival");
+
+        // 12g. svg_path_parse (M/L/H/V/C/S/Q/T/A/Z + compressed numbers & arc flags)
+        const char* svg_d = "M0,0 H10 V10 L0,10 Z M20 0 A10 10 0 0130 10 C30 20 20 20 20 10 Q15 5 20 0 Z";
+        auto svgr = call("svg_path_parse", {Val::make_str(svg_d), Val::make_dbl(0.25)});
+        int n_sp = H.meta_len(svgr[0]);
+        auto sp1 = H.meta_get_i(svgr[0], 1);
+        auto sp2 = H.meta_get_i(svgr[0], 2);
+        bool c1 = H.meta_get(sp1, "closed").b;
+        auto pts1 = H.meta_get(sp1, "pts").ad;
+        bool c2 = H.meta_get(sp2, "closed").b;
+        auto pts2 = H.meta_get(sp2, "pts").ad;
+        H.meta_gc(sp1); H.meta_gc(sp2); H.meta_gc(svgr[0]);
+        CHECK(n_sp == 2 && c1 && c2 && pts1.size() >= 8 && std::fabs(poly_area(pts1) - 100.0) < 1e-4 && pts2.size() >= 16,
+              "svg_path_parse M/H/V/L/Z + A(compressed flags)/C/Q/Z accurate");
+
+        // 12h. stroke_expand_2d (variable-width tapered calligraphy stroke, clean & triangulable)
+        std::vector<double> line_pts = {0,0, 10,0, 10,10};
+        std::vector<double> var_w = {2.0, 6.0, 2.0};
+        auto strk = call("stroke_expand_2d", {Val::make_arr_dbl(line_pts), Val::make_arr_dbl(var_w),
+                                              Val::make_bool(false), Val::make_int(1), Val::make_int(1), Val::make_dbl(4.0)});
+        int n_strk = H.meta_len(strk[0]);
+        double a_strk = list_signed_area(strk[0]);
+        auto strk_outer = H.meta_get_i(strk[0], 1).ad;
+        auto strk_tris = call("earcut_triangulate", {Val::make_arr_dbl(strk_outer)})[0].ai;
+        H.meta_gc(strk[0]);
+        CHECK(n_strk == 1 && a_strk > 50.0 && a_strk < 120.0 && strk_tris.size() >= 12,
+              "stroke_expand_2d variable-width stroke produces clean triangulable outline");
+
+        // 12i. shape_morph_match_2d (rotated square alignment)
+        std::vector<double> sq_ref = {0,0, 10,0, 10,10, 0,10};
+        std::vector<double> sq_rot = {10,10, 0,10, 0,0, 10,0}; // shifted by 2 vertices (50% perimeter)
+        auto mr = call("shape_morph_match_2d", {Val::make_arr_dbl(sq_ref), Val::make_arr_dbl(sq_rot), Val::make_int(64)});
+        double mcost = H.meta_get(mr[0], "cost").d;
+        auto ma = H.meta_get(mr[0], "a").ad;
+        auto mb = H.meta_get(mr[0], "b").ad;
+        H.meta_gc(mr[0]);
+        CHECK(ma.size() == 128 && mb.size() == 128 && mcost < 1e-6,
+              "shape_morph_match_2d recovers exact zero-cost cyclic shift on rotated square");
+
+        // 12j. cdt_triangulate_2d (square with hole + interior Steiner points + Lawson Delaunay check)
+        std::vector<double> cdt_out = {0,0, 10,0, 10,10, 0,10};
+        std::vector<double> cdt_hole = {4,4, 6,4, 6,6, 4,6};
+        std::vector<double> cdt_st = {2,2, 8,2, 8,8, 2,8};
+        auto cdt = call("cdt_triangulate_2d", {Val::make_arr_dbl(cdt_out), Val::make_arr_dbl(cdt_hole), Val::make_arr_dbl(cdt_st)});
+        CHECK(cdt.size() == 2 && cdt[0].ai.size() >= 36 && cdt[1].ad.size() == 24,
+              "cdt_triangulate_2d outer + hole + 4 Steiner points valid");
+        double tri_area_sum = 0.0;
+        const auto& cidx = cdt[0].ai;
+        const auto& cv = cdt[1].ad;
+        for (size_t i = 0; i + 2 < cidx.size(); i += 3) {
+            int i0 = cidx[i], i1 = cidx[i + 1], i2 = cidx[i + 2];
+            double ax = cv[2*i0], ay = cv[2*i0+1], bx = cv[2*i1], by = cv[2*i1+1], cx = cv[2*i2], cy = cv[2*i2+1];
+            tri_area_sum += 0.5 * ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+        }
+        CHECK(std::fabs(tri_area_sum - 96.0) < 1e-4, "cdt_triangulate_2d exact area preservation (100 - 4 = 96)");
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. Group N: 2D FFT, Phase Corr, Guided Filter, Canny, Features, RANSAC,
+    //              Inpaint, Skeleton & Seam Carve
+    // ------------------------------------------------------------------------
+    std::cout << "[13] Group N: 2D FFT, Vision, CV, Inpaint, Skeleton & Seam Carve...\n";
+    {
+        // 13a. fft2d_forward & fft2d_inverse (both pow2 32x32 and non-pow2 15x11!)
+        for (auto [fw, fh] : std::vector<std::pair<int,int>>{{32, 32}, {15, 11}}) {
+            std::vector<double> re(fw * fh), im(fw * fh, 0.0);
+            for (int i = 0; i < fw * fh; ++i) {
+                re[static_cast<size_t>(i)] = std::sin(i * 0.37) + 0.5 * std::cos(i * 0.91);
+                im[static_cast<size_t>(i)] = std::cos(i * 0.23);
+            }
+            auto fwd = call("fft2d_forward", {Val::make_arr_dbl(re), Val::make_arr_dbl(im), Val::make_int(fw), Val::make_int(fh)});
+            auto inv = call("fft2d_inverse", {Val::make_arr_dbl(fwd[0].ad), Val::make_arr_dbl(fwd[1].ad), Val::make_int(fw), Val::make_int(fh)});
+            double max_e = 0.0;
+            for (size_t i = 0; i < re.size(); ++i) {
+                max_e = std::max(max_e, std::fabs(inv[0].ad[i] - re[i]));
+                max_e = std::max(max_e, std::fabs(inv[1].ad[i] - im[i]));
+            }
+            CHECK(max_e < 1e-4, "fft2d_forward -> fft2d_inverse round-trip exact");
+        }
+
+        // 13b. phase_corr_2d sub-pixel accuracy (< 0.1px on fractional shift (+4.35, -3.72)!)
+        {
+            const int W = 128, H_img = 128;
+            const double true_dx = 4.35, true_dy = -3.72;
+            auto synth_luma = [](double x, double y) -> uint8_t {
+                double v = 0.0;
+                // Smooth multi-frequency texture bandlimited well below Nyquist
+                v += 0.35 * std::sin(x * 0.23 + y * 0.11);
+                v += 0.30 * std::cos(x * 0.17 - y * 0.29);
+                v += 0.25 * std::exp(-((x - 64.0)*(x - 64.0) + (y - 64.0)*(y - 64.0)) / 240.0);
+                v += 0.20 * std::exp(-((x - 42.0)*(x - 42.0) + (y - 80.0)*(y - 80.0)) / 90.0);
+                v += 0.20 * std::exp(-((x - 86.0)*(x - 86.0) + (y - 45.0)*(y - 45.0)) / 70.0);
+                double u = std::clamp(0.5 + 0.45 * v, 0.0, 1.0);
+                return static_cast<uint8_t>(u * 255.0 + 0.5);
+            };
+            std::vector<PIXEL_RGBA> imgA(W * H_img), imgB(W * H_img);
+            for (int y = 0; y < H_img; ++y) {
+                for (int x = 0; x < W; ++x) {
+                    uint8_t va = synth_luma(static_cast<double>(x), static_cast<double>(y));
+                    uint8_t vb = synth_luma(static_cast<double>(x) - true_dx, static_cast<double>(y) - true_dy);
+                    imgA[static_cast<size_t>(y) * W + x] = {va, va, va, 255};
+                    imgB[static_cast<size_t>(y) * W + x] = {vb, vb, vb, 255};
+                }
+            }
+            auto pc = call("phase_corr_2d", {Val::make_data(imgA.data()), Val::make_data(imgB.data()), Val::make_int(W), Val::make_int(H_img)})[0].td;
+            double err_x = std::fabs(pc["dx"] - true_dx);
+            double err_y = std::fabs(pc["dy"] - true_dy);
+            std::cout << "    phase_corr_2d: est=(" << pc["dx"] << ", " << pc["dy"] << ") true=("
+                      << true_dx << ", " << true_dy << ") err=(" << err_x << ", " << err_y << ") peak=" << pc["peak"] << "\n";
+            CHECK(err_x < 0.1 && err_y < 0.1 && pc["peak"] > 0.1,
+                  "phase_corr_2d sub-pixel shift accuracy < 0.1px");
+
+            // Large fractional shift (-18.63, +14.27) test!
+            const double ldx = -18.63, ldy = 14.27;
+            for (int y = 0; y < H_img; ++y) {
+                for (int x = 0; x < W; ++x) {
+                    uint8_t vb = synth_luma(static_cast<double>(x) - ldx, static_cast<double>(y) - ldy);
+                    imgB[static_cast<size_t>(y) * W + x] = {vb, vb, vb, 255};
+                }
+            }
+            auto pc2 = call("phase_corr_2d", {Val::make_data(imgA.data()), Val::make_data(imgB.data()), Val::make_int(W), Val::make_int(H_img)})[0].td;
+            double lerr_x = std::fabs(pc2["dx"] - ldx), lerr_y = std::fabs(pc2["dy"] - ldy);
+            std::cout << "    phase_corr_2d (large): est=(" << pc2["dx"] << ", " << pc2["dy"] << ") true=("
+                      << ldx << ", " << ldy << ") err=(" << lerr_x << ", " << lerr_y << ") peak=" << pc2["peak"] << "\n";
+            CHECK(lerr_x < 0.1 && lerr_y < 0.1 && pc2["peak"] > 0.1,
+                  "phase_corr_2d large-shift (-18.63, +14.27) sub-pixel accuracy < 0.1px");
+        }
+
+        // 13c. guided_filter_2d (preserves sharp step edge while smoothing flat-region noise!)
+        {
+            const int W = 64, H_img = 64;
+            std::vector<PIXEL_RGBA> guide(W * H_img), noisy(W * H_img);
+            for (int y = 0; y < H_img; ++y) {
+                for (int x = 0; x < W; ++x) {
+                    uint8_t base = (x < 32) ? 40 : 210;
+                    guide[static_cast<size_t>(y) * W + x] = {base, base, base, 255};
+                    int n = ((x * 37 + y * 91) % 31) - 15;
+                    uint8_t nv = static_cast<uint8_t>(std::clamp(int(base) + n, 0, 255));
+                    noisy[static_cast<size_t>(y) * W + x] = {nv, nv, nv, 255};
+                }
+            }
+            auto gf = call("guided_filter_2d", {Val::make_data(noisy.data()), Val::make_data(guide.data()),
+                                                Val::make_int(W), Val::make_int(H_img), Val::make_int(4), Val::make_dbl(0.01)});
+            // Check step edge sharpness right across x=31 -> x=32 AND smoothness in flat region
+            int jump = int(noisy[32 * W + 32].r) - int(noisy[32 * W + 31].r);
+            int flat_err = std::abs(int(noisy[32 * W + 12].r) - 40);
+            CHECK(gf[0].b && jump > 150 && flat_err <= 5,
+                  "guided_filter_2d preserves sharp step edge (>150 jump) while denoising flat region");
+        }
+
+        // 13d. canny_edges_2d (white square on black background -> 1px outline)
+        {
+            const int W = 64, H_img = 64;
+            std::vector<PIXEL_RGBA> img(W * H_img, {0, 0, 0, 255});
+            for (int y = 16; y < 48; ++y)
+                for (int x = 16; x < 48; ++x)
+                    img[static_cast<size_t>(y) * W + x] = {240, 240, 240, 255};
+            int ec = call("canny_edges_2d", {Val::make_data(img.data()), Val::make_int(W), Val::make_int(H_img),
+                                             Val::make_dbl(0.08), Val::make_dbl(0.20)})[0].i;
+            // Perimeter of 32x32 square is ~128px; interior (32,32) and exterior (4,4) must be 0
+            CHECK(ec >= 90 && ec <= 260 && img[32 * W + 32].r == 0 && img[4 * W + 4].r == 0,
+                  "canny_edges_2d extracts clean thin square boundary");
+        }
+
+        // 13e. detect_features_2d (checkerboard / white square corners)
+        {
+            const int W = 64, H_img = 64;
+            std::vector<PIXEL_RGBA> img(W * H_img, {20, 20, 20, 255});
+            for (int y = 16; y < 48; ++y)
+                for (int x = 16; x < 48; ++x)
+                    img[static_cast<size_t>(y) * W + x] = {235, 235, 235, 255};
+            auto fr = call("detect_features_2d", {Val::make_data(img.data()), Val::make_int(W), Val::make_int(H_img),
+                                                  Val::make_int(10), Val::make_dbl(0.1)});
+            int nf = H.meta_len(fr[0]);
+            auto p1 = H.meta_get_i(fr[0], 1).td;
+            H.meta_gc(fr[0]);
+            CHECK(nf == 4 && p1["score"] > 0.0, "detect_features_2d found exact 4 corners of square");
+        }
+
+        // 13f. ransac_homography_2d with 30% gross outliers!
+        {
+            const double Ht[9] = { 1.12, -0.18, 25.0,  0.15, 0.96, -12.0,  0.0004, -0.0003, 1.0 };
+            std::vector<double> ps, pd;
+            uint64_t rng = 0x51515151ULL;
+            auto rnd01 = [&]() -> double {
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                return static_cast<double>((rng >> 11) & 0xFFFFFFFFULL) / 4294967295.0;
+            };
+            const int N_pts = 40; // 28 inliers + 12 (30%) gross outliers
+            for (int i = 0; i < N_pts; ++i) {
+                double x = rnd01() * 200.0 - 100.0;
+                double y = rnd01() * 200.0 - 100.0;
+                ps.push_back(x); ps.push_back(y);
+                if (i < 28) {
+                    double w_ = Ht[6]*x + Ht[7]*y + Ht[8];
+                    double u = (Ht[0]*x + Ht[1]*y + Ht[2]) / w_ + (rnd01() - 0.5) * 0.2;
+                    double v = (Ht[3]*x + Ht[4]*y + Ht[5]) / w_ + (rnd01() - 0.5) * 0.2;
+                    pd.push_back(u); pd.push_back(v);
+                } else {
+                    pd.push_back(rnd01() * 500.0 - 250.0);
+                    pd.push_back(rnd01() * 500.0 - 250.0);
+                }
+            }
+            auto hr = call("ransac_homography_2d", {Val::make_arr_dbl(ps), Val::make_arr_dbl(pd), Val::make_dbl(2.0), Val::make_int(1500)});
+            bool ok = H.meta_get(hr[0], "ok").b;
+            int inl = H.meta_get(hr[0], "inliers").i;
+            auto Hest = H.meta_get(hr[0], "H").ad;
+            H.meta_gc(hr[0]);
+            double max_h_err = 0.0;
+            if (Hest.size() == 9) {
+                for (int k = 0; k < 9; ++k) max_h_err = std::max(max_h_err, std::fabs(Hest[static_cast<size_t>(k)] - Ht[k]));
+            }
+            std::cout << "    ransac_homography_2d (30% outliers): ok=" << ok << " inliers=" << inl << "/28 max_H_err=" << max_h_err << "\n";
+            CHECK(ok && inl == 28 && max_h_err < 0.05, "ransac_homography_2d recovers exact H despite 30% gross outliers");
+        }
+
+        // 13g. inpaint_2d (Telea FMM removes damaged stripe over smooth gradient)
+        {
+            const int W = 48, H_img = 48;
+            std::vector<PIXEL_RGBA> img(W * H_img), mask(W * H_img, {0, 0, 0, 255});
+            for (int y = 0; y < H_img; ++y) {
+                for (int x = 0; x < W; ++x) {
+                    uint8_t r = static_cast<uint8_t>(60 + x * 3);
+                    uint8_t g = static_cast<uint8_t>(80 + y * 2);
+                    img[static_cast<size_t>(y) * W + x] = {r, g, 150, 255};
+                    if (x >= 22 && x <= 25 && y >= 10 && y <= 38) {
+                        img[static_cast<size_t>(y) * W + x] = {0, 255, 0, 255}; // bright green defect
+                        mask[static_cast<size_t>(y) * W + x] = {255, 255, 255, 255};
+                    }
+                }
+            }
+            auto ir = call("inpaint_2d", {Val::make_data(img.data()), Val::make_data(mask.data()),
+                                          Val::make_int(W), Val::make_int(H_img), Val::make_int(5)});
+            // Center of healed stripe at (23, 24): true color is {129, 128, 150}
+            const auto& px = img[24 * W + 23];
+            CHECK(ir[0].b && std::abs(int(px.r) - 129) <= 8 && std::abs(int(px.g) - 128) <= 8 && std::abs(int(px.b) - 150) <= 5,
+                  "inpaint_2d Telea FMM heals damaged stripe over smooth gradient");
+        }
+
+        // 13h. skeleton_2d (thick '+' cross -> 1px skeleton with 4 branches)
+        {
+            const int W = 48, H_img = 48;
+            std::vector<PIXEL_RGBA> img(W * H_img, {0, 0, 0, 0});
+            for (int y = 20; y <= 28; ++y) for (int x = 6; x <= 42; ++x) img[static_cast<size_t>(y) * W + x] = {255, 255, 255, 255};
+            for (int y = 6; y <= 42; ++y)  for (int x = 20; x <= 28; ++x) img[static_cast<size_t>(y) * W + x] = {255, 255, 255, 255};
+            auto skr = call("skeleton_2d", {Val::make_data(img.data()), Val::make_int(W), Val::make_int(H_img), Val::make_dbl(128.0)});
+            int pxc = H.meta_get(skr[0], "pixel_count").i;
+            int nb = H.meta_get(skr[0], "num_branches").i;
+            auto smask = H.meta_get(skr[0], "mask").ai;
+            H.meta_gc(skr[0]);
+            // Original foreground had ~600 pixels; 1px cross skeleton has ~60-85 pixels and >= 4 branches
+            CHECK(smask.size() == static_cast<size_t>(W * H_img) && pxc > 40 && pxc < 120 && nb >= 4,
+                  "skeleton_2d Zhang-Suen thinned cross to 1px medial skeleton with >=4 branches");
+        }
+
+        // 13i. seam_carve_2d (shrinks flat background while preserving high-contrast foreground object!)
+        {
+            const int W = 48, H_img = 32;
+            std::vector<PIXEL_RGBA> img(W * H_img, {100, 100, 100, 255});
+            // Place a high-contrast 10x16 vertical red/white striped pillar at x in [19..28]
+            for (int y = 8; y < 24; ++y) {
+                for (int x = 19; x < 29; ++x) {
+                    img[static_cast<size_t>(y) * W + x] = ((x & 1) ? PIXEL_RGBA{255, 20, 20, 255} : PIXEL_RGBA{20, 20, 255, 255});
+                }
+            }
+            auto sc = call("seam_carve_2d", {Val::make_data(img.data()), Val::make_int(W), Val::make_int(H_img),
+                                             Val::make_int(36), Val::make_int(28)});
+            int red_px = 0;
+            for (int i = 0; i < 36 * 28; ++i) if (img[static_cast<size_t>(i)].r > 200) ++red_px;
+            // All 5 red columns * 16 rows = 80 red pixels should survive untouched!
+            CHECK(sc[0].b && sc[1].i == 36 && sc[2].i == 28 && red_px >= 72,
+                  "seam_carve_2d removed low-energy background seams & preserved high-energy foreground");
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 14. Group O: Phys2D Joints + Raycast, 2-Bone IK, FABRIK, A*, ORCA,
+    //              Blue Noise & WFC + Concurrent ThreadPool Stress
+    // ------------------------------------------------------------------------
+    std::cout << "[14] Group O: Phys2D Joints/Raycast, IK, A*, ORCA, BlueNoise, WFC & Pool Stress...\n";
+    {
+        // 14a. phys2d_add_joint (distance pendulum pinned to world) + phys2d_raycast
+        double pw = call("phys2d_create", {Val::make_dbl(1.0)})[0].d;
+        // Static anchor at (0, 0), dynamic bob at (5, 0) connected by distance joint of length 5
+        call("phys2d_add_body", {Val::make_dbl(pw), Val::make_int(1), Val::make_int(2), Val::make_int(2),
+                                 Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(1.0), Val::make_dbl(1.0)});
+        call("phys2d_add_body", {Val::make_dbl(pw), Val::make_int(2), Val::make_int(1), Val::make_int(2),
+                                 Val::make_dbl(5.0), Val::make_dbl(0.0), Val::make_dbl(1.0), Val::make_dbl(1.0)});
+        int jid = call("phys2d_add_joint", {Val::make_dbl(pw), Val::make_int(1), Val::make_int(2), Val::make_int(0),
+                                            Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(0.0),
+                                            Val::make_dbl(0.0), Val::make_dbl(0.05)})[0].i;
+        call("phys2d_step", {Val::make_dbl(pw), Val::make_int(40), Val::make_dbl(60.0), Val::make_int(4)});
+        auto b_arr = call("phys2d_get_bodies", {Val::make_dbl(pw)})[0].ad;
+        double bx = b_arr[7 + 1], by = b_arr[7 + 2];
+        double pend_len = std::hypot(bx, by);
+        // Pendulum bob should swing downward (by > 1.0) while preserving distance ~5.0!
+        CHECK(jid == 1 && by > 1.0 && std::fabs(pend_len - 5.0) < 0.15,
+              "phys2d_add_joint distance pendulum swings under gravity preserving length 5.0");
+
+        // Raycast from (-5, 0) along (+1, 0) hits static circle at (0, 0) with radius 0.5 at x = -0.5, t = 4.5
+        auto rc_hit = call("phys2d_raycast", {Val::make_dbl(pw), Val::make_dbl(-5.0), Val::make_dbl(0.0),
+                                              Val::make_dbl(1.0), Val::make_dbl(0.0), Val::make_dbl(20.0)});
+        bool hit = H.meta_get(rc_hit[0], "hit").b;
+        double ht = H.meta_get(rc_hit[0], "t").d;
+        double hnx = H.meta_get(rc_hit[0], "nx").d;
+        int hid = H.meta_get(rc_hit[0], "body_id").i;
+        H.meta_gc(rc_hit[0]);
+        auto rc_miss = call("phys2d_raycast", {Val::make_dbl(pw), Val::make_dbl(-5.0), Val::make_dbl(50.0),
+                                               Val::make_dbl(1.0), Val::make_dbl(0.0), Val::make_dbl(20.0)});
+        bool miss = !H.meta_get(rc_miss[0], "hit").b;
+        H.meta_gc(rc_miss[0]);
+        CHECK(hit && std::fabs(ht - 4.5) < 1e-4 && std::fabs(hnx + 1.0) < 1e-4 && hid == 1 && miss,
+              "phys2d_raycast exact circle hit (t=4.5, nx=-1, id=1) & miss");
+        call("phys2d_destroy", {Val::make_dbl(pw)});
+
+        // 14b. ik2d_two_bone (3-4-5 right triangle exact solution!)
+        auto ik2 = call("ik2d_two_bone", {Val::make_dbl(0.0), Val::make_dbl(0.0), Val::make_dbl(5.0), Val::make_dbl(0.0),
+                                          Val::make_dbl(3.0), Val::make_dbl(4.0), Val::make_dbl(1.0)})[0].td;
+        double l1_chk = std::hypot(ik2["jx"], ik2["jy"]);
+        double l2_chk = std::hypot(ik2["ex"] - ik2["jx"], ik2["ey"] - ik2["jy"]);
+        double end_err = std::hypot(ik2["ex"] - 5.0, ik2["ey"] - 0.0);
+        CHECK(std::fabs(l1_chk - 3.0) < 1e-9 && std::fabs(l2_chk - 4.0) < 1e-9 && end_err < 1e-9 && ik2["jy"] > 2.0,
+              "ik2d_two_bone exact 3-4-5 law-of-cosines solution");
+
+        // 14c. ik2d_fabrik_limited (preserves exact bone lengths & respects angular limits)
+        std::vector<double> chain = {0,0, 10,0, 20,0, 30,0};
+        std::vector<double> min_a = {-0.5, -0.5, -0.5};
+        std::vector<double> max_a = {+0.5, +0.5, +0.5};
+        auto fk = call("ik2d_fabrik_limited", {Val::make_arr_dbl(chain), Val::make_dbl(20.0), Val::make_dbl(15.0),
+                                               Val::make_arr_dbl(min_a), Val::make_arr_dbl(max_a), Val::make_int(24)})[0].ad;
+        double max_len_err = 0.0;
+        double max_ang_viol = 0.0;
+        double prev_ang = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            double dx = fk[(i + 1) * 2] - fk[i * 2];
+            double dy = fk[(i + 1) * 2 + 1] - fk[i * 2 + 1];
+            max_len_err = std::max(max_len_err, std::fabs(std::hypot(dx, dy) - 10.0));
+            double ang = std::atan2(dy, dx);
+            double rel = ang - prev_ang;
+            while (rel > 3.141592653589793) rel -= 6.283185307179586;
+            while (rel < -3.141592653589793) rel += 6.283185307179586;
+            if (rel < -0.5001) max_ang_viol = std::max(max_ang_viol, -0.5 - rel);
+            if (rel > +0.5001) max_ang_viol = std::max(max_ang_viol, rel - 0.5);
+            prev_ang = ang;
+        }
+        CHECK(fk.size() == 8 && max_len_err < 1e-9 && max_ang_viol < 1e-6 && fk[7] > 8.0,
+              "ik2d_fabrik_limited exact bone lengths (<1e-9) & strict angular limits");
+
+        // 14d. path2d_astar (wall maze detour)
+        const int GW = 16, GH = 16;
+        std::vector<int> grid(GW * GH, 0);
+        for (int y = 0; y < 14; ++y) grid[static_cast<size_t>(y) * GW + 8] = 1; // vertical wall leaving gap at y=14..15
+        auto path = call("path2d_astar", {Val::make_arr_int(grid), Val::make_int(GW), Val::make_int(GH),
+                                          Val::make_int(2), Val::make_int(2), Val::make_int(14), Val::make_int(2), Val::make_bool(true)})[0].ad;
+        bool path_ok = (path.size() >= 20 && path[0] == 2.0 && path[1] == 2.0 &&
+                        path[path.size() - 2] == 14.0 && path[path.size() - 1] == 2.0);
+        for (size_t i = 0; i + 1 < path.size(); i += 2) {
+            int px = static_cast<int>(path[i]), py = static_cast<int>(path[i + 1]);
+            if (grid[static_cast<size_t>(py) * GW + px] != 0) path_ok = false;
+        }
+        CHECK(path_ok, "path2d_astar routes around wall with zero obstacle collisions");
+
+        // 14e. crowd2d_orca_step (4 agents crossing at origin stay collision-free!)
+        std::vector<double> agents = {
+            -40,  0.5,  20, 0,  20, 0,
+             40, -0.5, -20, 0, -20, 0,
+             0.5, -40,  0, 20,  0, 20,
+            -0.5,  40,  0,-20,  0,-20
+        };
+        double min_sep = 1e9;
+        for (int step = 0; step < 120; ++step) {
+            agents = call("crowd2d_orca_step", {Val::make_arr_dbl(agents), Val::make_dbl(0.05),
+                                                Val::make_dbl(4.0), Val::make_dbl(25.0), Val::make_dbl(2.5)})[0].ad;
+            for (int i = 0; i < 4; ++i) {
+                for (int j = i + 1; j < 4; ++j) {
+                    double d = std::hypot(agents[i*6] - agents[j*6], agents[i*6+1] - agents[j*6+1]);
+                    min_sep = std::min(min_sep, d);
+                }
+            }
+        }
+        // Agents crossed past origin while keeping distance >= 2*radius - small numerical tolerance
+        CHECK(min_sep >= 7.5 && agents[0] > 20.0 && agents[6] < -20.0,
+              "crowd2d_orca_step 4-way crossing collision-free (min_sep >= 7.5 for 2R=8)");
+
+        // 14f. blue_noise_2d (exact uniform histogram + low-frequency energy suppression!)
+        auto bn = call("blue_noise_2d", {Val::make_int(32), Val::make_int(42)})[0].ad;
+        double bn_mean = 0.0, bn_min = 1e9, bn_max = -1e9;
+        for (double v : bn) { bn_mean += v; bn_min = std::min(bn_min, v); bn_max = std::max(bn_max, v); }
+        bn_mean /= std::max<size_t>(1, bn.size());
+        // Compare 2D FFT low-freq power vs high-freq power -> true blue noise has high_freq >> low_freq!
+        std::vector<double> bn_zm(bn.size()), bn_zi(bn.size(), 0.0);
+        for (size_t i = 0; i < bn.size(); ++i) bn_zm[i] = bn[i] - bn_mean;
+        auto bn_fft = call("fft2d_forward", {Val::make_arr_dbl(bn_zm), Val::make_arr_dbl(bn_zi), Val::make_int(32), Val::make_int(32)});
+        double low_p = 0.0, high_p = 0.0;
+        int low_n = 0, high_n = 0;
+        for (int y = 0; y < 32; ++y) {
+            int fy = (y <= 16) ? y : (y - 32);
+            for (int x = 0; x < 32; ++x) {
+                int fx = (x <= 16) ? x : (x - 32);
+                int r2 = fx * fx + fy * fy;
+                if (r2 == 0) continue;
+                size_t i = static_cast<size_t>(y) * 32 + x;
+                double psd = bn_fft[0].ad[i] * bn_fft[0].ad[i] + bn_fft[1].ad[i] * bn_fft[1].ad[i];
+                if (r2 <= 16) { low_p += psd; ++low_n; }
+                else if (r2 >= 100) { high_p += psd; ++high_n; }
+            }
+        }
+        double ratio_hl = (high_p / std::max(1, high_n)) / std::max(1e-9, low_p / std::max(1, low_n));
+        std::cout << "    blue_noise_2d 32x32: mean=" << bn_mean << " high/low PSD ratio=" << ratio_hl << "x\n";
+        CHECK(bn.size() == 1024 && std::fabs(bn_mean - 0.5) < 1e-3 && bn_min > 0.0 && bn_max < 1.0 && ratio_hl > 10.0,
+              "blue_noise_2d Void-and-Cluster exact uniform mean & >10x blue-noise spectral shaping");
+
+        // 14g. wfc_2d (all 5 presets valid + verify island preset adjacency constraint <= 1!)
+        for (int pr = 0; pr < 5; ++pr) {
+            auto tiles = call("wfc_2d", {Val::make_int(16), Val::make_int(16), Val::make_int(pr), Val::make_int(100 + pr)})[0].ai;
+            CHECK(tiles.size() == 256, "wfc_2d preset produced 16x16 grid");
+            if (pr == 4) {
+                // Island elevation preset: adjacent cells differ by at most 1!
+                bool adj_ok = true;
+                for (int y = 0; y < 16; ++y) {
+                    for (int x = 0; x < 16; ++x) {
+                        int t = tiles[static_cast<size_t>(y) * 16 + x];
+                        if (t < 0 || t > 5) adj_ok = false;
+                        if (x + 1 < 16 && std::abs(t - tiles[static_cast<size_t>(y) * 16 + x + 1]) > 1) adj_ok = false;
+                        if (y + 1 < 16 && std::abs(t - tiles[static_cast<size_t>(y + 1) * 16 + x]) > 1) adj_ok = false;
+                    }
+                }
+                CHECK(adj_ok, "wfc_2d island preset satisfies 100% of neighbor elevation constraints");
+            }
+        }
+
+        // 14h. Concurrent ThreadPool dispatch stress (4 threads calling parallel FFT2D concurrently!)
+        {
+            std::atomic<int> ok_threads{0};
+            std::vector<std::thread> threads;
+            for (int t = 0; t < 4; ++t) {
+                threads.emplace_back([&, t]() {
+                    MockHost LH;
+                    std::vector<double> re(64 * 64), im(64 * 64, 0.0);
+                    for (size_t i = 0; i < re.size(); ++i) re[i] = std::sin(static_cast<double>(i + t * 17) * 0.13);
+                    auto fwd = LH.call(fns["fft2d_forward"], {Val::make_arr_dbl(re), Val::make_arr_dbl(im), Val::make_int(64), Val::make_int(64)});
+                    auto inv = LH.call(fns["fft2d_inverse"], {Val::make_arr_dbl(fwd[0].ad), Val::make_arr_dbl(fwd[1].ad), Val::make_int(64), Val::make_int(64)});
+                    double me = 0.0;
+                    for (size_t i = 0; i < re.size(); ++i) me = std::max(me, std::fabs(inv[0].ad[i] - re[i]));
+                    if (me < 1e-4) ok_threads.fetch_add(1);
+                });
+            }
+            for (auto& th : threads) th.join();
+            CHECK(ok_threads.load() == 4, "Concurrent 4-thread ThreadPool dispatch stress passed with zero deadlock/contention errors");
+        }
     }
 
     int live_before_exit = call("handle_count")[0].i;

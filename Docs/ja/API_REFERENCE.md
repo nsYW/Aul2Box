@@ -1,12 +1,12 @@
-# Aul2Box v2.0.0 API リファレンス（LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK）
+# Aul2Box API リファレンス（LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK）
 
 > [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | **日本語** | [한국어](../ko/API_REFERENCE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **Aul2Box v2.0.0（`_Aul2Box_AviUtl2`）** が提供する 4 大開発者インターフェースの完全リファレンスです。すべての関数名・引数・戻り値・シェーダーレイアウト・C ABI シンボルは実ソースおよびバイナリから直接検証済みです。
-> 1. **`Script\aul2box.lua`**（`local B = require("aul2box")`）：18 セクション・232 トップレベルシンボル（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 含む）
-> 2. **`Script\aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **183** 関数
-> 3. **`Script\@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **10 節 / 53 本の HLSL 5.0 シェーダー**および `cbuffer constant0` 逐 float レイアウト
-> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **70** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc\PublicSDK\aul2box_bus.hpp`** C++ 共有 VRAM バス SDK
+> **Aul2Box（`_Aul2Box_AviUtl2`）** が提供する 4 大開発者インターフェースの完全リファレンスです。すべての関数名・引数・戻り値・シェーダーレイアウト・C ABI シンボルは実ソースおよびバイナリから直接検証済みです。
+> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）：**25 セクション・269 トップレベルシンボル**（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` に加え、新搭載の 2D 数学・ベジェ・SDF・分光混色・レイアウト・ネイティブ群 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`・`B.obb2`・`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`）
+> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **211** 関数（既存 `183` ＋新規 2D ベクター・ビジョン・物理・生成 `28`）
+> 3. **`Script/@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **11 節 / 58 本の HLSL 5.0 シェーダー**（新規 `@SDF_IQ2D` 5 本含む）および `cbuffer constant0` 逐 float レイアウト
+> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **78** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
 
 ---
 
@@ -24,9 +24,10 @@
   - [1.9 ゼロ GC 最適化・メモリプール・プロファイラ（`B.opt`）](#19-ゼロ-gc-最適化メモリプールプロファイラbopt)
   - [1.10 クロスレイヤー通信バス（`B.bus`）とネイティブ能力検出（`B.caps` / `B.has_plugin`）](#110-クロスレイヤー通信バスbbusとネイティブ能力検出bcaps--bhas_plugin)
   - [1.11 配色調和（`B.harmony`）・UTF-8 CJK（`B.utf8`）・時間制御（`B.time`）・厳密 2D 多角形（`B.poly`）](#111-配色調和bharmonyutf-8-cjkbutf8時間制御btime厳密-2d-多角形bpoly)
-- [Section 2 — `obj.module("aul2box_core")` 全 183 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-183-c20avx2-ネイティブ関数)
-- [Section 3 — `@Aul2Box_Shader.anm2` 全 53 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-53-hlsl-50-シェーダー仕様)
-- [Section 4 — 9 `.aux2` Lua ブリッジ（全 70 関数）と `aul2box_bus.hpp` C++ SDK](#section-4--9-aux2-lua-ブリッジ全-70-関数と-aul2box_bushpp-c-sdk)
+  - [1.12 2D 数学・ベジェ・IQ SDF・分光混色・自動レイアウト・拡張 2D 幾何＆ネイティブ連携](#112-2d-数学ベジェiq-sdf分光混色自動レイアウト拡張-2d-幾何ネイティブ連携)
+- [Section 2 — `obj.module("aul2box_core")` 全 211 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-211-c20avx2-ネイティブ関数)
+- [Section 3 — `@Aul2Box_Shader.anm2` 全 58 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-58-hlsl-50-シェーダー仕様)
+- [Section 4 — 9 `.aux2` Lua ブリッジ（全 78 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-78-関数aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -329,7 +330,26 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 全 183 C++20/AVX2 ネイティブ関数
+### 1.12 2D 数学・ベジェ・IQ SDF・分光混色・自動レイアウト・拡張 2D 幾何＆ネイティブ連携
+
+`Script/aul2box.lua` 第 19〜25 セクションとして追加された包括的 2D モーショングラフィックス API 群です。
+
+| モジュール / 名前空間 | 主な関数と機能 |
+|---|---|
+| **`B.vec2`** | `B.vec2(x,y)`（`+ - * / - == tostring` 演算子対応）およびゼロ GC スカラー版：`add`, `sub`, `mul`, `scale`, `div`, `dot`, `cross`, `len2`, `len`, `norm`, `perp`, `rot`, `angle`, `angle_between`, `lerp`, `slerp`, `clamp_len`, `reflect`, `project`, `dist2`, `dist`, `min`, `max`, `abs`, `floor` |
+| **`B.mat2d`**（＋階層スタック） | `identity`, `translate`, `rotate`, `scale`, `skew`, `mul`, `det`, `invert`, `transform_pt`, `transform_vec`, `transform_poly`, `decompose`, `compose`（再利用 `out` テーブル対応）；`B.mat2d.stack()`（`:depth`, `:current`, `:reset`, `:push`, `:pop`, `:concat`, `:translate`, `:rotate`, `:scale`, `:skew`, `:transform_pt`, `:transform_vec`） |
+| **`B.mat3`** | 3×3 ホモグラフィ行列：`identity`, `mul`, `det`, `invert`, `from_mat2d`, `from_quad`, `apply_pt` |
+| **`B.aabb2` / `B.obb2` / `B.rect`** | `aabb2`（`from_pts`, `union`, `overlaps`, `intersect`, `contains_pt`, `pad`, `expand`, `center`, `size`）、`obb2`（`new`, `corners`, `aabb`, `contains_pt`, `sat_overlap` 分離軸判定）、`rect`（`from_pts`, `from_aabb`, `to_aabb`, `union`, `overlaps`, `intersect`, `contains_pt`, `pad`, `inset`, `expand`, `center`, `size`, `anchor`, `fit_aspect`） |
+| **`B.bezier2` & `B.hobby_curve`** | `q_to_cubic`, `eval`, `deriv`, `deriv2`, `tangent`, `normal`, `curvature`, `split`, `extrema`, `tight_bbox`, `length`, `arc_lut`（`t_at_s`/`eval_s`）, `closest_pt`, `intersect`, `flatten`, `offset_approx`；**`B.hobby_curve(pts, closed, tension)`**（John Hobby 1986 美的 $G^2$ 3 次スプライン） |
+| **`B.sdf`（全 36 関数）** | **解析 2D 図形 22 種**：`circle`, `box`, `rounded_box`, `oriented_box`, `chamfer_box`, `segment`, `capsule`, `triangle`, `polygon`, `ngon`, `star`, `pie`, `arc`, `ring`, `ellipse`, `parabola`, `horseshoe`, `cross`, `heart`, `egg`, `moon`, `bezier`；**CSG・領域演算 14 種**：`op_union`, `op_sub`, `op_isect`, `op_smin`, `op_smax`, `op_smin_exp`, `smin_cubic`, `op_chamfer_union`, `op_stairs_union`, `op_onion`, `op_round`, `op_repeat`, `op_repeat_polar`, `grad2d` |
+| **`B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d`** | 7 帯域 Kubelka-Munk 顔料分光混色 `mixbox.{rgb_to_latent, latent_to_rgb, mix, mix_hex, mix_n}`（青＋黄→鮮緑）；Bjorn Ottosson 厳密 Oklch カスプ色域クリップ `B.oklch_gamut_clip(L,C,h,mode)`；プレマルチプライド Porter-Duff 12 種＋W3C/Oklab/Spectral 合成 `blend2d.{porter_duff, blend_rgb, composite, ...}` |
+| **`B.layout2d`** | 自動レイアウトエンジン：`layout2d.flex(container, items, opts)`（Flexbox）、`layout2d.grid(container, items, opts)`（CSS Grid / `fr`）、`layout2d.anchor(container, items)`（レスポンシブアンカー） |
+| **`B.geom2d_extra`** | 厳密可視多角形 `visibility_poly`、多階層 `truchet_multiscale`、非周期 `penrose_tiling`（P2/P3）、面積保存 `squash_stretch`、`follow_through`、`overshoot_ease`、`wiggle`、`path_follow_2d` |
+| **2D ネイティブ連携＆`@SDF_IQ2D` ラッパー** | `B.svg_path_parse`, `B.stroke_expand_2d`, `B.fft2d_forward/inverse`, `B.phase_corr_2d`, `B.guided_filter_2d`, `B.canny_edges_2d`, `B.detect_features_2d`, `B.ransac_homography_2d`, `B.inpaint_2d`, `B.skeleton_2d`, `B.seam_carve_2d`, `B.ik2d_two_bone`, `B.ik2d_fabrik_limited`, `B.path2d_astar`, `B.crowd2d_orca_step`, `B.blue_noise_2d`, `B.wfc_2d`, `B.phys2d.{available,create,add_body,add_polygon,add_plane,add_joint,raycast,step,get_bodies,destroy}`, `B.sdf_iq2d_prim`, `B.sdf_iq2d_csg`, `B.mixbox_blend_gpu`, `B.guided_filter_gpu`, `B.page_curl_lit` |
+
+---
+
+## Section 2 — `obj.module("aul2box_core")` 全 211 C++20/AVX2 ネイティブ関数
 
 `Script\aul2box_core.mod2` は Lua DLL シンボルへのリンクが一切ない公式 `module2.h` x64 モジュール（`RequiredVersion() == 2003500`、LuaJIT 2.1 / Lua 5.1 両対応）です。`local core = obj.module("aul2box_core")` または `B.core()` で取得します。
 
@@ -517,11 +537,53 @@ local B = load_aul2box()
 | 176–179 | `orient2d` / `incircle` / `winding_2d` / `winding_3d` | 幾何座標＆メッシュ | Shewchuk 適応 FMA 厳密述語 / Jacobson 2D 巻数 / Van Oosterom-Strackee 3D 立体角巻数 |
 | 180–183 | `persistence_filter_2d` / `geodesic_heat_2d` / `helmholtz_decompose_2d` / `poisson_blend_2d` | 2D 画像/場処理 | 0 次持続ホモロジー・Crane 熱測地距離・Helmholtz 分解・厳密 2D DCT-II Screened Poisson |
 
+### 2.12 2D ベクター幾何・オフセット・SVG・CDT 三角分割（10 関数 — 新規）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 184 | `poly2d_boolean` | `(subj, clip, op=0, fill_rule=1[, subj_sizes, clip_sizes])` | 輪郭列（`op`: `0`=和/`1`=積/`2`=差/`3`=XOR；`fill_rule`: EvenOdd/NonZero/Pos/Neg） |
+| 185 | `poly2d_offset` | `(contours, delta, join="miter"\|0..2, miter_limit=2, arc_tol=0.25)` | 輪郭列；厳密 2D オフセット（`"miter"`/`"round"`/`"bevel"`） |
+| 186 | `poly2d_simplify_rdp` | `(pts_xy, eps=1.0, closed=false)` | `double[]`；Ramer-Douglas-Peucker 簡略化 |
+| 187 | `poly2d_convex_hull` | `(pts_xy)` | `double[]`；Andrew 単調鎖厳密 CCW 凸包 |
+| 188 | `poly2d_clipped_voronoi` | `(sites_xy, bounds_xy4, lloyd_iters=0)` | 輪郭列；半平面クリッピング Voronoi 胞体（Lloyd 緩和 `0..64` 回） |
+| 189 | `poly2d_straight_skeleton_inset` | `(contours, dist=1.0)` | 輪郭列；Straight Skeleton 内側インセット |
+| 190 | `svg_path_parse` | `(d_str, flat_tol=0.5)` | サブパス一覧；SVG `M/L/H/V/C/S/Q/T/A/Z` 完全パーサー |
+| 191 | `stroke_expand_2d` | `(pts_xy, width_or_arr, closed=false, cap=0, join=1, miter_limit=4)` | 輪郭列；均一／可変幅 2D ストローク展開 |
+| 192 | `shape_morph_match_2d` | `(poly_a_xy, poly_b_xy, sample_n=64)` | `{a, b, shift, cost}`；等弧長リサンプル＋最適巡回整列 |
+| 193 | `cdt_triangulate_2d` | `(outer_xy, holes, steiner_xy)` | `int[] indices, double[] verts`；穴・Steiner 点対応制約付き Delaunay 三角分割 |
+
+### 2.13 2D ビジョン・周波数変換・画像処理（10 関数 — 新規）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 194–195 | `fft2d_forward` / `fft2d_inverse` | `(re_arr, im_arr, w, h)` | `out_re, out_im`；基数 2 / Bluestein 任意サイズ 2D FFT / IFFT |
+| 196 | `phase_corr_2d` | `(imgA, imgB, w, h)` | `{ dx, dy, response }`；FFT サブピクセル位相限定相関レジストレーション |
+| 197 | `guided_filter_2d` | `(src_rgba, guide_rgba, w, h, radius=4, eps=0.01[, dst])` | `bool`；$O(N)$ He-Sun-Tang エッジ保存ガイドフィルタ |
+| 198 | `canny_edges_2d` | `(src_rgba, w, h, lo_th=0.08, hi_th=0.20[, dst])` | `int edge_count`；Gaussian + Scharr + サブピクセル NMS Canny エッジ抽出 |
+| 199 | `detect_features_2d` | `(src_rgba, w, h, max_pts=200, thresh=0.01, min_dist=3)` | 特徴点一覧；Shi-Tomasi 最小固有値コーナー検出 |
+| 200 | `ransac_homography_2d` | `(src_xy, dst_xy, reproj_th=3, max_iters=1000, affine_only=false)` | `{H, inliers, inlier_mask, ok}`；適応 RANSAC DLT ホモグラフィ／アフィン推定 |
+| 201 | `inpaint_2d` | `(pix_rgba, mask_rgba, w, h, radius=5)` | `bool ok, int inpainted`；Telea 高速行進法（FMM）インペインティング |
+| 202 | `skeleton_2d` | `(pix_rgba, w, h, thresh=128)` | `{mask, branches, ...}`；Zhang-Suen 位相細線化＆骨格枝抽出 |
+| 203 | `seam_carve_2d` | `(pix_rgba, w, h, new_w, new_h[, dst])` | `bool ok, int out_w, int out_h`；前向きエネルギー動的計画法シームカービング |
+
+### 2.14 2D 物理ジョイント・IK・経路探索・群衆・手続き生成（8 関数 — 新規）
+
+| # | 関数名 | 引数 | 戻り値・説明 |
+|---:|---|---|---|
+| 204 | `phys2d_add_joint` | `(h, body_a, body_b, jtype="distance"\|0..4, ax,ay, bx,by, ...)` | `int joint_id`；距離/バネ/回転/溶接/ロープ拘束ジョイント追加（最大 1024） |
+| 205 | `phys2d_raycast` | `(h, ox,oy, dx,dy, max_dist=1e6)` | `{hit, t, hx, hy, nx, ny, body_id}`；円・カプセル・凸多角形厳密レイキャスト |
+| 206 | `ik2d_two_bone` | `(ax,ay, tx,ty, l1,l2, bend=+1)` | `{ jx, jy, ex, ey, ang1, ang2 }`；余弦定理解析 2 ボーン IK |
+| 207 | `ik2d_fabrik_limited` | `(joints_xy, tx,ty, min_a, max_a, iters=16)` | `double[] joints_xy`；ヒンジ角度制限付き 2D FABRIK |
+| 208 | `path2d_astar` | `(grid_ints, gw,gh, sx,sy, gx,gy, allow_diag=true)` | `double[] path_xy`；二分ヒープ 2D グリッド A* 経路探索（最大 2048²） |
+| 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2)` | `double[] new_vels_xy`；マルチスレッド ORCA 相互速度障害物回避ステップ |
+| 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`；Void-and-Cluster トーラス 2D ブルーノイズ閾値マップ |
+| 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`；シャノンエントロピー Wave Function Collapse（`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`） |
+
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` 全 53 HLSL 5.0 シェーダー仕様
+## Section 3 — `@Aul2Box_Shader.anm2` 全 58 HLSL 5.0 シェーダー仕様
 
-`Script\@Aul2Box_Shader.anm2` は **10 個の `--hidemenu` セクション・53 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
+`Script/@Aul2Box_Shader.anm2` は **11 個の `--hidemenu` セクション・58 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています（全 49 Script2 ファイル合計 **287** 本：**282** `ps_5_0` ＋ **5** `cs_5_0`）。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
 
 **クロススクリプト呼び出し構文**：
 ```lua
@@ -622,9 +684,18 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
+### 3.11 `@SDF_IQ2D`（5 本 — 解析 IQ 2D SDF・CSG・Mixbox 分光混色・ガイドフィルタ・照明ページカール）
+| # | 呼び出し名 | `t*` / `s*` | `cbuffer constant0` 逐 float 配置 |
+|---:|---|---|---|
+| 54 | `sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader` | なし / なし | `[0] w`, `[1] h`, `[2] shapeId` (`0..14`), `[3] cx`, `[4] cy`, `[5] rotRad`, `[6] scale`, `[7..10] p0..p3`, `[11] extra0`, `[12] extra1`, `[13] roundRad`, `[14] onionThick`, `[15] repeatMode`, `[16] repeatP0`, `[17] repeatP1`, `[18] outlineW`, `[19] glowRad`, `[20] glowInt`, `[21..24] fillRGBA`, `[25..27] outRGB`, `[28..30] glowRGB`, `[31] pad0` |
+| 55 | `sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader` | なし / なし | `[0] w`, `[1] h`, `[2] csgOp` (`0..6`), `[3] smoothK`, `[4] steps`, `[5] shapeA`, `[6] ax`, `[7] ay`, `[8] aSizeX`, `[9] aSizeY`, `[10] aRot`, `[11] shapeB`, `[12] bx`, `[13] by`, `[14] bSizeX`, `[15] bSizeY`, `[16] bRot`, `[17] bevelW`, `[18] lightAzim`, `[19] specStr`, `[20..22] col1RGB`, `[23..25] col2RGB`, `[26] pad0`, `[27] pad1` |
+| 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
+| 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
+| 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+
 ---
 
-## Section 4 — 9 `.aux2` Lua ブリッジ（全 70 関数）と `aul2box_bus.hpp` C++ SDK
+## Section 4 — 9 `.aux2` Lua ブリッジ（全 78 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`
 
 ### 4.1 ゼロコピー 2 段ディスパッチ定型（`::Dispatch`）
 
@@ -640,7 +711,7 @@ if mod then
 end
 ```
 
-### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 70 関数）
+### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 78 関数）
 
 #### 1. `obj.module("PerfOpt")`（16 関数・`PerfOpt::Dispatch`）
 | 関数 | 概要 |
@@ -657,52 +728,58 @@ end
 | `prepare_stats(alpha_thresh)` / `get_last_stats()` / `get_last_histogram()` | 1.2 KB GPU 輝度・BBox・256 ビンヒストグラム計算 |
 | `purge_caches()` / `get_capabilities()` | VRAM プール解放＆協調通知 / 能力テーブル |
 
-#### 2. `obj.module("CompKit")`（11 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
-`prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
+#### 2. `obj.module("CompKit")`（13 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
+`prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`, `prepare_planar_track`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
 
 #### 3. `obj.module("GfxCore_GPU")`（10 関数・`GfxCore::Dispatch`）
 `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`。
 
 #### 4. `obj.module("ParticleFX")`（6 関数・`ParticleFX::Dispatch`）
-`prepare_particles`（最大 1,048,576 粒子）, `prepare_clouds`, `prepare_fire_smoke`（炎/爆発/煙/深度霧）, `prepare_mpm_2d`（GPU 2D MLS-MPM 4 材質）, `clear_cache`, `get_capabilities`。
+`prepare_particles`（最大 1,048,576 Radix ソート＋深度衝突粒子）, `prepare_clouds`, `prepare_fire_smoke`（炎/爆発/煙/深度霧）, `prepare_mpm_2d`（256² RGB ピクセル融解対応 GPU 2D MLS-MPM）, `clear_cache`, `get_capabilities`。
 
-#### 5. `obj.module("AudioKit_Bridge")`（4 関数・`::Dispatch` なし）
-`soundregister(path_utf8[, layer, frame, length])`, `analyze_wav_beats(path_utf8[, fps=60])`（`.bpm`, `.phase_sec`, `.beat_frames`, `.onset_frames` 等）, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `get_capabilities`。
+#### 5. `obj.module("AudioKit_Bridge")`（5 関数・`::Dispatch` なし）
+`soundregister(path_utf8[, layer, frame, length])`, `analyze_wav_beats(path_utf8[, fps=60])`（`.bpm`, `.phase_sec`, `.beat_frames`, `.onset_frames` 等）, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`（リアルタイム MIR・EBU R128 LUFS・True Peak スナップショット）, `get_capabilities`。
 
 #### 6. `obj.module("Mesh3D")`（5 関数・`Mesh3D::Dispatch`）
-`prepare_render(opts_tbl)`（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`＋5 形状・4×MSAA PBR・カメラ同期）, `preload_mesh(path_utf8)`, `get_mesh_info(path_utf8)`, `clear_cache`, `get_capabilities`。
+`prepare_render(opts_tbl)`（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`＋5 形状・HDRI IBL・PCSS・Shadow Catcher・XeGTAO・512 ボーン/VMD/モーフ）, `preload_mesh(path_utf8)`, `get_mesh_info(path_utf8)`, `clear_cache`, `get_capabilities`。
 
 #### 7. `obj.module("TextVec")`（6 関数・`TextVec::Dispatch`）
-`prepare_svg_lottie(opts_tbl)`, `prepare_mtsdf_text(opts_tbl)`, `prepare_shape(opts_tbl)`, `get_file_info(path_utf8)`, `clear_cache`, `get_capabilities`。
+`prepare_svg_lottie(opts_tbl)`（SVG2 / Lottie v2）, `prepare_mtsdf_text(opts_tbl)`（縦書き CJK・COLRv1・LRU アトラス）, `prepare_shape(opts_tbl)`, `get_file_info(path_utf8)`, `clear_cache`, `get_capabilities`。
 
-#### 8. `obj.module("SmartFX")`（6 関数・`SmartFX::Dispatch`）
-`prepare_anime4k(..., [onnx_path])`, `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`, `prepare_denoise(..., [onnx_path])`, `clear_cache`, `get_capabilities`。
+#### 8. `obj.module("SmartFX")`（9 関数・`SmartFX::Dispatch`）
+`prepare_anime4k(..., [onnx_path])`（4K タイル SR 対応）, `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`（RVM / SAM2 対応）, `prepare_denoise(..., [onnx_path])`, `prepare_frame_interp(tbl \| timestep, reset_history[, onnx_path])`（RIFE 補間）, `prepare_inpaint(tbl \| ...[, onnx_path])`（LaMa 消去修復）, `inspect_model(onnx_path)`, `clear_cache`, `get_capabilities`。
 
-#### 9. `obj.module("ColorIO")`（6 関数・`ColorIO::Dispatch`）
-`prepare_aces_grade(...)`（37 引数：10 Log IDT × 7 ODT・Bradford WB・LGG・6 扇区カーブ）, `prepare_scopes(use_oklab_vec, is_linear, hdr_ceil, stride, display_mode)`, `get_last_scope_stats()`, `get_project_prefs()`, `clear_cache`, `get_capabilities`。
+#### 9. `obj.module("ColorIO")`（8 関数・`ColorIO::Dispatch`）
+`prepare_aces_grade(...)`（ACES 2.0 / 10 Log IDT × 7 ODT / `.cube` 3D LUT / 6 扇区カーブ）, `prepare_scopes(use_oklab_vec, is_linear, hdr_ceil, stride, display_mode)`, `get_last_scope_stats()`, `get_project_prefs()`, `set_exr_aov_layer(layer_name)`, `list_exr_layers(path_utf8)`, `clear_cache`, `get_capabilities`。
 
 ---
 
-### 4.3 `NativeSrc\PublicSDK\aul2box_bus.hpp` C++ 共有 VRAM バス SDK
+### 4.3 `NativeSrc/PublicSDK/aul2box_bus.hpp`（v2.0）＆ `d3d11_state_guard.hpp` C++ SDK
 
-`aul2box_bus.hpp`（`kBusSdkVersion = 10200u`）は **Header-Only・C++17/20・外部依存ゼロ・ハードリンクゼロ** の公開 SDK です。`GetModuleHandleW` + `GetProcAddress` のみを用い **`LoadLibraryW` を一切呼ばない** ため、AviUtl2 の `.au2pkg` ホットアンインストールを阻害しません。
+`aul2box_bus.hpp`（`kBusSdkVersion = 20000u`、v1 `10200u` と 100% 後方互換）は **Header-Only・C++17/20・外部依存ゼロ・ハードリンクゼロ** の公開 SDK です。`GetModuleHandleW` + `GetProcAddress` のみを用い **`LoadLibraryW` を一切呼ばない** ため、AviUtl2 の `.au2pkg` ホットアンインストールを阻害しません。
 
-| 供給モジュール | C-ABI シンボル | RAII 取得関数（`aul2box_bus::`） | DXGI 形式・用途 |
+| 供給モジュール | C-ABI シンボル | RAII / 型付き取得関数（`aul2box_bus::`） | DXGI 形式・構造体・用途 |
 |---|---|---|---|
 | `GfxCore.aux2` | `GfxCore_GetStbnSRV` | `acquire_stbn_srv(dev)` | `Texture3D` 64×64×16 `R8_UNORM` 時空間ブルーノイズ |
-| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` | `acquire_3d_depth_srv(dev)` | `Texture2D` `R32_FLOAT` 3D 線形深度 |
-| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` | `acquire_ai_depth_srv(dev)` / `acquire_best_depth_srv(dev, prefer_3d)` | `Texture2D` `R32_FLOAT` 単眼深度 |
-| `SmartFX.aux2` | `SmartFX_GetLastNormalSRV` | `acquire_normal_srv(dev)` | `Texture2D` `R16G16B16A16_FLOAT` 法線 |
-| `SmartFX.aux2` | `SmartFX_GetLastMatteSRV` | `acquire_matte_srv(dev)` | `Texture2D` `R16_FLOAT` / `R32_FLOAT` 前景マット |
-| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `Texture2D` `R16G16_FLOAT` / `R32G32_FLOAT` 光流ベクトル |
-| `PerfOpt.aux2` | `PerfOpt_RegisterMemoryConsumer` / `UnregisterMemoryConsumer` / `ReportMetrics` | `ScopedMemoryConsumer` / `report_metrics(...)` | 協調 VRAM 回収（`kPressureOk=0`, `Warn=1`, `Crit=2`）＆計測報告 |
+| `Mesh3D.aux2` | `Mesh3D_GetLastDepthSRV` / `NormalSRV` / `MotionSRV` / `ObjectIdSRV` | `acquire_3d_depth_srv` / `3d_normal` / `3d_motion` / `3d_object_id` | `R32_FLOAT` 深度・法線・3D 動きベクトル・Object ID / Cryptomatte |
+| `SmartFX.aux2` | `SmartFX_GetLastDepthSRV` / `NormalSRV` / `MatteSRV` | `acquire_ai_depth_srv` / `acquire_best_depth_srv` / `normal` / `matte` | 単眼深度・表面法線・前景ソフトマット |
+| `CompKit.aux2` | `CompKit_GetLastFlowSRV` | `acquire_flow_srv(dev)` | `R16G16_FLOAT` / `R32G32_FLOAT` 双方向光流ベクトル |
+| `ColorIO.aux2` | `ColorIO_GetLut3DSRV` | `acquire_color_lut3d_srv(dev)` | `Texture3D` アクティブ `.cube` 3D LUT SRV |
+| 各 AOV 供給元 | `Aul2Box_GetAovMeta` | `get_aov_meta` / `get_3d_aov_meta` / `get_ai_aov_meta` / `get_comp_aov_meta` | **`Aul2AovMeta`**（`struct_size`, `frame_id`, `width`, `height`, `flags` [`kAovFlag*`], `depth_near`, `depth_far`, `view_proj[16]`, `gpu_time_ms`） |
+| `AudioKit.aux2` | `AudioKit_GetLiveBus` | `get_audio_live_bus(&bus)` | **`Aul2AudioLiveBus`**（`struct_size`, `frame_id`, `rms`, `peak`, `lufs_momentary`, `lufs_short`, `bass`, `mid`, `treble`, `beat`, `onset`, `bpm`, `pitch_hz`） |
+| `PerfOpt.aux2` | `Aul2Box_BusRegisterPluginV2` / `PerfOpt_ReportGpuMetrics` / v1 3 関数 | `register_plugin_v2` / `ScopedMemoryConsumer` / `report_gpu_metrics` / `report_metrics` | v2 プラグイン登録（v1 自動フォールバック）・協調 VRAM 回収・実測ハードウェア GPU ミリ秒報告 |
 
-> **所有権とアンバインド契約（Bus SDK v1.1+）**：各 `*_GetLast*SRV` は供給側ミューテックス内で `AddRef()` した所有ポインタを返し、`acquire_*_srv(dev)` が `ScopedSrvRef::attach` で受領・同一 `ID3D11Device` 検証・スコープ終了時 `Release()` を自動化します。`func_proc_video` 終了前には必ず `ID3D11DeviceContext` の SRV スロットを `nullptr` でアンバインドしてください。
+- **`Aul2GpuTimerRing` / `ScopedGpuTimer`**（`aul2box_bus.hpp`）：3 スロット非ブロッキング D3D11 ハードウェア GPU タイムスタンプ計測リング（`D3D11_ASYNC_GETDATA_DONOTFLUSH` 厳守・パイプラインストール完全ゼロ、`last_ms()` / `ema_ms()` / デバイス変更自動リセット）。
+- **`D3D11StateGuard`**（`NativeSrc/PublicSDK/d3d11_state_guard.hpp`）：IA / VS / GS / HS / DS / PS / CS（UAV カウンタ保持）/ RS（16 Viewport・Scissor）/ OM の全ステージを RAII 保存・復元し、`ClearState()` を一切呼ばず `unbind_hazards()`・`unbind_compute_io()`・`flush_vram_reclaim()` を提供。
+
+> **所有権と状態復元契約（Bus SDK v1.1+ / v2.0）**：各 `*_GetLast*SRV` は供給側ミューテックス内で `AddRef()` した所有ポインタを返し、`acquire_*_srv(dev)` が `ScopedSrvRef::attach` で受領・同一 `ID3D11Device` 検証・スコープ終了時 `Release()` を自動化します。`func_proc_video` には必ず `D3D11StateGuard` を適用してください。
 
 ```cpp
 #include "aul2box_bus.hpp"
+#include "d3d11_state_guard.hpp"
 
 static aul2box_bus::ScopedMemoryConsumer* g_consumer = nullptr;
+static aul2box_bus::Aul2GpuTimerRing      g_gpu_timer;
 
 static uint64_t on_pressure(int level, void* ud) {
     auto* eng = static_cast<MyGpuEngine*>(ud);
@@ -712,21 +789,29 @@ static uint64_t on_pressure(int level, void* ud) {
 
 void init_bus(MyGpuEngine* eng) {
     if (!g_consumer) g_consumer = new aul2box_bus::ScopedMemoryConsumer();
-    g_consumer->register_now("MyPlugin", &on_pressure, eng);
+    g_consumer->register_now("MyPlugin", &on_pressure, eng); // register_plugin_v2 自動利用
 }
 
-void uninit_bus() { // 必ず UninitializePlugin 内で明示解除する（DllMain の静的デストラクタ任せ禁止）
+void uninit_bus() { // 必ず UninitializePlugin 内で明示解除する
+    g_gpu_timer.reset();
     if (g_consumer) { g_consumer->unregister(); delete g_consumer; g_consumer = nullptr; }
 }
 
 void render_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    aul2box_bus::D3D11StateGuard guard(ctx);
+    aul2box_bus::ScopedGpuTimer  timer(g_gpu_timer, dev, ctx);
+
+    Aul2AovMeta meta{};
+    aul2box_bus::get_3d_aov_meta(&meta, aul2box_bus::kAovChannelDepth);
+    Aul2AudioLiveBus audio{};
+    aul2box_bus::get_audio_live_bus(&audio);
+
     auto depth = aul2box_bus::acquire_best_depth_srv(dev, /*prefer_3d=*/true);
     auto stbn  = aul2box_bus::acquire_stbn_srv(dev);
     ID3D11ShaderResourceView* srvs[2] = { depth.get(), stbn.get() };
     ctx->CSSetShaderResources(1, 2, srvs);
     // ... Compute Shader 実行 ...
-    ID3D11ShaderResourceView* nulls[2] = { nullptr, nullptr };
-    ctx->CSSetShaderResources(1, 2, nulls);
-    aul2box_bus::report_metrics("MyPlugin.Render", 320.0, 0.0, 1, 0);
+    guard.unbind_compute_io();
+    aul2box_bus::report_gpu_metrics("MyPlugin.Render", 45.0, g_gpu_timer.last_ms(), 0.0, 1, 0);
 }
 ```

@@ -37,11 +37,21 @@ struct AcesGradeParams {
     float gain_b         = 1.0f;
     float gain_master    = 1.0f;
 
+    float offset_r       = 0.0f;
+    float offset_g       = 0.0f;
+    float offset_b       = 0.0f;
+    float offset_master  = 0.0f;
+
     float hvh[6]         = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     float hvs[6]         = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     float sat_shadow     = 0.0f;
     float sat_highlight  = 0.0f;
     float mix            = 1.0f;
+
+    float        peak_nits    = 100.0f; // SDR=100, HDR PQ/HLG=1000..4000
+    std::wstring lut_path;              // Optional Adobe .cube 3D LUT file path
+    float        lut_strength = 0.0f;   // 0..1
+    int          lut_space    = 0;      // 0=Post-ODT Display LUT, 1=Pre-ODT ACEScct Working Space LUT
 };
 
 struct ScopesParams {

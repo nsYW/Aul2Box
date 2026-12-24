@@ -1,7 +1,7 @@
---information:CompKit ProFX Unified Bridge (GPU Optical Flow RSMB / Retime / Datamosh / SVGF Denoise / IBK Keyer / Optical Flares / Z-Defocus) v1.0
+--information:CompKit ProFX Unified Bridge (TileMax RSMB / Bidir Retime / SVGF / IBK Clean-Plate & Light-Wrap / Optical Flares / Depth-Peel Z-Defocus / 6-DOF Stabilizer / 4-Pt Planar Tracker) v2.0
 --label:CompKit
 --require:2003500
---select@comp_mode:VFX Mode=0,RSMB Motion Blur=0,Flow Retime & Datamosh=1,SVGF Temporal Denoise=2,IBK Pro Chroma Keyer=3,Optical Flares (HDR)=4,Z-Defocus (Shared Depth)=5,Planar Stabilizer=6
+--select@comp_mode:VFX Mode=0,RSMB Motion Blur=0,Flow Retime & Datamosh=1,SVGF Temporal Denoise=2,IBK Pro Chroma Keyer=3,Optical Flares (HDR)=4,Z-Defocus (Shared Depth)=5,Planar Stabilizer (6-DOF)=6,4-Point Planar Tracker=7
 --group@grp_rsmb:RSMB Motion Blur Settings,true
 --hide@grp_rsmb:comp_mode~=0
 --track@rsmb_shutter:Shutter Angle,0,720,180,1
@@ -12,7 +12,7 @@
 --select@rsmb_viz:rsmb::Output View=0,Final Motion Blur=0,Motion Vectors (HSV)=1,Occlusion Confidence=2
 --group@grp_retime:Flow Retime & Datamosh Settings,true
 --hide@grp_retime:comp_mode~=1
---select@rt_mode:Sub Mode=0,Optical Flow Retime=0,Datamosh Advection=1
+--select@rt_mode:Sub Mode=0,Bidirectional Flow Retime=0,Datamosh Advection=1
 --track@rt_blend:Blend T,0,1,0.5,0.005
 --track@rt_advect:Advect Scale,0,6,1.2,0.02
 --track@rt_refresh:Mosh Refresh,0,1,0.04,0.005
@@ -35,15 +35,17 @@
 --color@ibk_col:Custom Screen,0x0ce60c
 --track@ibk_bal:Screen Balance,0,1,0.5,0.01
 --track@ibk_gain:Screen Gain,0.25,4,1.25,0.01
+--track@ibk_cplate:Clean Plate Auto,0,1,0.85,0.01
 --track@ibk_cblk:Clip Black,0,0.95,0.1,0.005
 --track@ibk_cwht:Clip White,0.05,1,0.88,0.005
 --track@ibk_soft:Edge Softness,0,8,1,0.05
 --track@ibk_despill:Despill (Oklab),0,1,0.9,0.01
+--track@ibk_eext:Edge Extend,0,1,0.55,0.01
 --track@ibk_choke:Edge Choke,-6,6,0,0.05
 --track@ibk_wrap:Light-Wrap,0,2,0.25,0.01
---track@ibk_wrad:Wrap Radius,1,16,6,0.5
+--track@ibk_wrad:Wrap Radius,1,32,6,0.5
 --color@ibk_wcol:Wrap Color,0xe6f2ff
---select@ibk_view:ibk::Output View=0,Final Composite=0,Alpha Matte=1,Status Map=2,Despilled RGB=3
+--select@ibk_view:ibk::Output View=0,Final Composite=0,Alpha Matte=1,Status Map=2,Despilled RGB=3,Auto Clean Plate=4
 --group@grp_flare:Optical Flares (HDR) Settings,true
 --hide@grp_flare:comp_mode~=4
 --track@fl_lx:Light X (%),-150,150,25,0.5
@@ -61,7 +63,7 @@
 --track@fl_dirt:Sensor Lens Dirt,0,3,0.55,0.02
 --color@fl_tint:Light Tint,0xffe6c8
 --check@fl_only:Flare Only,false
---group@grp_zdef:Z-Defocus (Shared Depth) Settings,true
+--group@grp_zdef:Z-Defocus (Depth-Peel) Settings,true
 --hide@grp_zdef:comp_mode~=5
 --select@zd_src:Depth Source=0,Auto (Mesh3D/SmartFX/Radial)=0,Mesh3D Shared Depth=1,SmartFX Shared Depth=2,Luminance Depth=3,Radial Focus Depth=4
 --check@zd_inv:Invert Depth,false
@@ -71,19 +73,27 @@
 --track@zd_blades:Iris Blades,0,12,6,1
 --track@zd_rot:zd::Iris Rotation,-180,180,0,1
 --track@zd_hboost:Bokeh Boost,0,4,0.85,0.05
+--track@zd_cat:Cat's-Eye Vignette,0,2.5,0,0.02
+--track@zd_barrel:Lens Barrel Ratio,0.75,1.6,1.05,0.01
 --track@zd_dscale:3D Depth Pivot,0.5,50,5,0.1
 --select@zd_viz:zd::Output View=0,Final Z-Defocus=0,Depth Map=1,Signed CoC Heatmap=2
---group@grp_stab:Planar Stabilizer Settings,true
+--group@grp_stab:6-DOF Async Planar Stabilizer Settings,true
 --hide@grp_stab:comp_mode~=6
 --track@st_str:Smooth Strength,0,1,0.85,0.01
 --track@st_cut:Min Cutoff (Hz),0.05,8,0.45,0.02
 --track@st_beta:Pan Speed Beta,0,2,0.05,0.005
 --check@st_rot:Stabilize Rotation,true
 --check@st_scale:Stabilize Scale,false
+--check@st_shear:Stabilize Shear (6-DOF),true
 --check@st_zoom:Auto Edge Zoom,true
 --track@st_maxz:Max Auto Zoom,1,2,1.25,0.01
---select@st_border:Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
+--select@st_border:st::Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
 --check@st_reset:Reset Trajectory,false
+--group@grp_pt:4-Point Planar Tracker Settings,true
+--hide@grp_pt:comp_mode~=7
+--select@pt_mode:Tracker Output=2,CornerPin Warp=0,Stabilize Plane=1,Quad Overlay=2
+--select@pt_border:pt::Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
+--check@pt_reset:Reset Tracking,false
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
 local ok_mod, sc = pcall(obj.module, "CompKit")
@@ -127,10 +137,12 @@ if has_native then
             screen_hex     = ibk_col,
             screen_balance = ibk_bal,
             screen_gain    = ibk_gain,
+            clean_plate    = ibk_cplate,
             clip_black     = ibk_cblk,
             clip_white     = ibk_cwht,
             edge_softness  = ibk_soft,
             despill        = ibk_despill,
+            edge_extend    = ibk_eext,
             choke          = ibk_choke,
             light_wrap     = ibk_wrap,
             wrap_radius    = ibk_wrad,
@@ -164,6 +176,8 @@ if has_native then
             blades          = zd_blades,
             blade_rot       = zd_rot,
             highlight_boost = zd_hboost,
+            catseye         = zd_cat,
+            barrel_ratio    = zd_barrel,
             depth_scale     = zd_dscale,
             viz_mode        = zd_viz,
         })
@@ -174,10 +188,17 @@ if has_native then
             beta          = st_beta,
             stab_rotation = st_rot,
             stab_scale    = st_scale,
+            stab_shear    = st_shear,
             auto_zoom     = st_zoom,
             max_zoom      = st_maxz,
             border_mode   = st_border,
             reset_track   = st_reset,
+        })
+    elseif comp_mode == 7 and type(sc.prepare_planar_track) == "function" then
+        tok = sc.prepare_planar_track({
+            output_mode = pt_mode,
+            border_mode = pt_border,
+            reset_track = pt_reset,
         })
     end
 

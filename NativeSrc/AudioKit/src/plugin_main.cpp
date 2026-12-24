@@ -1,5 +1,10 @@
 #include "common_audio.hpp"
+#include "dsp_dynamics.hpp"
+#include "dsp_reverb.hpp"
+#include "live_bus.hpp"
+#include "meter_dock.hpp"
 #include "timeline_automator.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace saudio {
 
@@ -17,23 +22,49 @@ extern FILTER_PLUGIN_TABLE g_filter_eq;
 extern FILTER_PLUGIN_TABLE g_filter_dynamics;
 extern FILTER_PLUGIN_TABLE g_filter_reverb;
 extern FILTER_PLUGIN_TABLE g_filter_pitch_vocal;
+extern FILTER_PLUGIN_TABLE g_filter_denoise;
 extern SCRIPT_MODULE_TABLE g_audio_mod_table;
 extern void clear_fallback_filter_states() noexcept;
 
+static aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
+static AudioMeterDock*                    g_meter_dock   = nullptr;
+
+bool is_meter_dock_ready() noexcept {
+    return g_meter_dock && g_meter_dock->is_ready();
+}
+
 static COMMON_PLUGIN_TABLE g_common_table = {
     L"AudioKit DSP & AMV Automator",
-    L"AudioKit Native Audio DSP Suite (EQ/LR4 Dynamics/LUFS/Hadamard FDN/WSOLA), 1-Click Beat/BPM Automator & Undo-Safe soundregister Bridge v1.0.0"
+    L"AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0"
 };
+
+static uint64_t on_cooperative_evict(int pressure_level, void*) {
+    try {
+        uint64_t freed = clear_reverb_ir_cache();
+        clear_mir_cache();
+        freed += 65536ULL;
+        if (pressure_level >= aul2box_bus::kPressureCrit) {
+            clear_fallback_filter_states();
+            freed += 131072ULL;
+        }
+        return freed;
+    } catch (...) {
+        return 0;
+    }
+}
 
 static void on_clear_cache(EDIT_SECTION* ) {
     try {
         clear_mir_cache();
-        log_info(L"AudioKit: MIR beat/onset analysis cache cleared");
+        clear_reverb_ir_cache();
+        sidechain_bus_reset_all();
+        get_live_bus_hub().reset();
+        log_info(L"AudioKit: MIR, Convolution IR, Sidechain, and Live Bus caches cleared");
     } catch (...) {
     }
 }
 
-}
+} // namespace saudio
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID ) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
@@ -69,7 +100,15 @@ extern "C" bool InitializePlugin(DWORD version) {
         saudio::g_host_ver.store(version, std::memory_order_relaxed);
         saudio::g_soundreg_queued.store(0, std::memory_order_relaxed);
         saudio::g_soundreg_applied.store(0, std::memory_order_relaxed);
-        saudio::log_info(L"AudioKit DSP Suite & AMV Timeline Automator v1.0.0 initialized");
+        if (!saudio::g_bus_consumer) {
+            saudio::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        }
+        if (!saudio::g_meter_dock) {
+            saudio::g_meter_dock = new saudio::AudioMeterDock();
+        }
+        saudio::get_live_bus_hub().reset();
+        saudio::sidechain_bus_reset_all();
+        saudio::log_info(L"AudioKit Studio DSP Suite, Live MIR Bus & EBU R128 LUFS Dock v2.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -78,9 +117,21 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        if (saudio::g_bus_consumer) {
+            saudio::g_bus_consumer->unregister();
+            delete saudio::g_bus_consumer;
+            saudio::g_bus_consumer = nullptr;
+        }
+        if (saudio::g_meter_dock) {
+            saudio::g_meter_dock->shutdown();
+            delete saudio::g_meter_dock;
+            saudio::g_meter_dock = nullptr;
+        }
         saudio::shutdown_ui_marshaler();
         saudio::clear_mir_cache();
+        saudio::clear_reverb_ir_cache();
         saudio::clear_fallback_filter_states();
+        saudio::sidechain_bus_reset_all();
         saudio::g_edit_handle = nullptr;
     } catch (...) {
     }
@@ -91,17 +142,21 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         if (!host) return;
         const DWORD ver = saudio::g_host_ver.load(std::memory_order_relaxed);
 
+        if (!saudio::g_bus_consumer) saudio::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
+        if (!saudio::g_meter_dock)   saudio::g_meter_dock   = new saudio::AudioMeterDock();
+
+        saudio::g_bus_consumer->register_now("AudioKit", &saudio::on_cooperative_evict, nullptr);
+
         if (host->set_plugin_information) {
             host->set_plugin_information(saudio::g_common_table.information);
         }
 
-        // 2. Acquire EDIT_HANDLE (never call edit ops inside RegisterPlugin!)
         if (host->create_edit_handle) {
             saudio::g_edit_handle = host->create_edit_handle();
         }
 
-        // 3. Create hidden HWND_MESSAGE on UI main thread for deadlock-free soundregister marshaling
         saudio::init_ui_marshaler();
+        saudio::g_meter_dock->create_and_register(host);
 
         const int base_flag = FILTER_PLUGIN_TABLE::FLAG_AUDIO
                             | ((ver >= saudio::kVerUserDataSafe) ? FILTER_PLUGIN_TABLE::FLAG_USERDATA : 0);
@@ -109,12 +164,14 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         saudio::g_filter_dynamics.flag    = base_flag;
         saudio::g_filter_reverb.flag      = base_flag;
         saudio::g_filter_pitch_vocal.flag = base_flag;
+        saudio::g_filter_denoise.flag     = base_flag;
 
         if (host->register_filter_plugin) {
             host->register_filter_plugin(&saudio::g_filter_eq);
             host->register_filter_plugin(&saudio::g_filter_dynamics);
             host->register_filter_plugin(&saudio::g_filter_reverb);
             host->register_filter_plugin(&saudio::g_filter_pitch_vocal);
+            host->register_filter_plugin(&saudio::g_filter_denoise);
         }
 
         if (host->register_edit_menu) {
@@ -131,6 +188,8 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (ver >= saudio::kVerScriptModuleName && host->register_script_module_name) {
+            // Expose both "AudioKit" (direct audiokit.live_bus()) and "AudioKit_Bridge" (legacy compatibility)
+            host->register_script_module_name(&saudio::g_audio_mod_table, L"AudioKit");
             host->register_script_module_name(&saudio::g_audio_mod_table, L"AudioKit_Bridge");
         } else if (host->register_script_module) {
             host->register_script_module(&saudio::g_audio_mod_table);
@@ -140,7 +199,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_clear_cache_handler(&saudio::on_clear_cache);
         }
 
-        saudio::log_info(L"AudioKit: Registered 4 Audio DSP filters, 4 AMV Edit Menus, and AudioKit_Bridge module");
+        saudio::log_info(L"AudioKit: Registered 5 Audio DSP filters, 4 AMV Menus, LUFS Dock Panel & AudioKit/AudioKit_Bridge modules");
     } catch (...) {
         saudio::log_error(L"AudioKit: RegisterPlugin threw an unexpected exception");
     }

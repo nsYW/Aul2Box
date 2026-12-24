@@ -1,13 +1,14 @@
 ; PerfOpt Performance Suite — Korean Localization & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=PerfOpt 제로훅 고속화·프로파일러 스위트 한국어 언어팩 v1.0 (PerfOpt.aux2 + 6종 고속 GPU 필터 + 모니터 패널 + ProfilerHUD)
+Information=PerfOpt 제로훅 고속화·프로파일러 스위트 한국어 언어팩 v2.0 (PerfOpt.aux2 + 6종 고속 GPU 필터 + 모니터 패널 + ProfilerHUD)
 SubLanguage=English,Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt 제로훅 고속화·프로파일러 허브
 PerfOpt Performance Suite=PerfOpt 퍼포먼스 스위트
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt 제로훅 공식 SDK 고속화 엔진·GPU 고속 필터·실시간 프로파일러 허브 v1.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt 제로훅 공식 SDK 성능 가속기, 하드웨어 GPU 프로파일러 및 협력 VRAM 관리자 v2.0.0
 PerfOpt Audit Timeline=PerfOpt 타임라인 부하 감사
 PerfOpt Performance Monitor=PerfOpt 성능 모니터
 PerfOpt Fast Blur=PerfOpt 고속 GPU 블러
@@ -94,6 +95,7 @@ Filter Mode=보간 필터
 Lanczos-3 (Anti-Ring)=Lanczos-3 (링잉 억제)
 Catmull-Rom=Catmull-Rom 바이큐빅
 Bilinear + Anime4K=바이리니어 + Anime4K
+FidelityFX CAS (HDR)=FidelityFX CAS
 Anime4K Strength=Anime4K 복원 강도
 Line Thin=선화 세선화
 Anti-Ring=안티 링잉
@@ -101,7 +103,7 @@ Anti-Ring=안티 링잉
 [Tips.PerfOpt Fast Resize & Anime4K]
 effect.name=PerfOpt.aux2 고속 GPU 리사이즈 및 Anime4K-v4 적응형 선명화 필터입니다.\n링잉 억제 Lanczos-3/Catmull-Rom 보간과 애니메이션 선화 복원을 단일 패스로 실행합니다.
 Scale=이미지 확대/축소 배율 (0.1~4.0)입니다. 1.0으로 두면 원본 해상도 그대로 Anime4K 선명화만 적용합니다.
-Filter Mode=리샘플링 보간 방식을 선택합니다 (링잉 억제 Lanczos-3 / Catmull-Rom / 바이리니어+Anime4K).
+Filter Mode=리샘플링 보간 방식 (Lanczos-3 / Catmull-Rom / 바이리니어+Anime4K / FidelityFX CAS)을 선택합니다.
 Anime4K Strength=Anime4K-v4 기울기 적응 샤프닝·선화 복원 강도 (0이면 리사이즈만 수행)입니다.
 Line Thin=저해상도나 압축으로 두꺼워진 애니메이션 주선을 날카롭게 조이는 강도입니다.
 Anti-Ring=샤프닝으로 생기는 가장자리 흑백 링잉 위윤곽을 억제하는 강도입니다.
@@ -160,6 +162,7 @@ HUDスケール(%)=HUD 배율 (%)
 背景不透明度(%)=배경 불투명도 (%)
 表示位置X=표시 위치 X
 表示位置Y=표시 위치 Y
+HUD位置=HUD 위치
 出力時は自動非表示=내보내기 시 자동 숨김
 LuaJIT Trace/NYI監査を有効化=LuaJIT Trace/NYI 감사 활성화
 getpixeldata/putpixel回帰検出=getpixeldata/putpixel 리드백 검출
@@ -181,6 +184,7 @@ HUDスケール(%)=캔버스 위 HUD 패널과 텍스트의 표시 배율 (40~20
 背景不透明度(%)=HUD 배경 카드의 불투명도 (0%이면 텍스트만 표시)를 지정합니다.
 表示位置X=캔버스 중앙 기준 HUD 가로 위치 오프셋 X (px)입니다.
 表示位置Y=캔버스 중앙 기준 HUD 세로 위치 오프셋 Y (px)입니다.
+HUD位置=화면 내 HUD 표시 위치 (X/Y)를 함께 조절합니다.
 出力時は自動非表示=동영상 출력·인코딩 시 자동으로 HUD를 숨겨 최종 영상에 표시되지 않게 합니다.
 LuaJIT Trace/NYI監査を有効化=LuaJIT 트레이스 중단(Abort)과 C 함수 스티치를 실시간 기록해 스크립트 병목 지점을 특정합니다.
 getpixeldata/putpixel回帰検出=GPU 파이프라인 정체를 유발하는 getpixeldata/putpixeldata CPU 리드백 발생을 감지합니다.

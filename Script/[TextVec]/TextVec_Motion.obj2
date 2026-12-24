@@ -30,6 +30,9 @@
 --text@txt_body:テキスト,AviUtl2 TextVec\nMTSDF Typography
 --string@txt_font:フォント名,Segoe UI
 --select@txt_align:行揃え=1,左揃え=0,中央揃え=1,右揃え=2
+--check@txt_vert:縦書き (CJK),0
+--check@txt_wrap:折り返し (Word Wrap),0
+--track@txt_box_w:折り返し幅,0,4096,0,8
 --track@txt_weight:ウェイト (wght),100,900,400,10
 --track@txt_wdth:字幅軸 (wdth),50,200,100,1
 --track@txt_slant:傾斜 (slnt),-20,20,0,0.5
@@ -38,6 +41,13 @@
 --track@txt_size:フォントサイズ,12,512,72,1
 --track@txt_zoom:MTSDF ズーム (%),10,1000,100,1
 --track@txt_rot:テキスト回転,-360,360,0,0.5
+--track@txt_an_prog:文字アニメ進行度,0,1,1,0.01
+--track@txt_an_stag:文字スタガー遅延,0,1,0,0.01
+--track@txt_an_dx:文字オフセットX,-500,500,0,1
+--track@txt_an_dy:文字オフセットY,-500,500,0,1
+--track@txt_an_scl:文字スケール,0,5,1,0.02
+--track@txt_an_rot:文字回転,-360,360,0,1
+--track@txt_an_alp:文字不透明度,0,1,1,0.01
 --color@txt_fill:文字カラー,0xffffff
 --track@txt_hdr:txt::HDR発光ブースト,0.1,16,1.1,0.05
 --track@txt_out_w:縁取り幅,0,32,2.5,0.1
@@ -144,15 +154,28 @@ if mod and type(obj.effect) == "function" then
             height         = h,
             text           = (type(txt_body) == "string") and txt_body or "",
             font           = (type(txt_font) == "string" and txt_font ~= "") and txt_font or "Segoe UI",
-            align          = txt_align or 1,
-            weight         = txt_weight or 400.0,
-            width_axis     = txt_wdth or 100.0,
-            slant          = txt_slant or 0.0,
-            tracking       = txt_track or 0.0,
-            line_spacing   = txt_lspace or 1.2,
-            font_size      = txt_size or 72.0,
-            zoom           = (txt_zoom or 100.0) * 0.01,
-            rotate         = txt_rot or 0.0,
+            align             = txt_align or 1,
+            vertical          = (txt_vert == 1 or txt_vert == true),
+            word_wrap         = (txt_wrap == 1 or txt_wrap == true),
+            box_width         = txt_box_w or 0.0,
+            weight            = txt_weight or 400.0,
+            width_axis        = txt_wdth or 100.0,
+            slant             = txt_slant or 0.0,
+            tracking          = txt_track or 0.0,
+            line_spacing      = txt_lspace or 1.2,
+            font_size         = txt_size or 72.0,
+            zoom              = (txt_zoom or 100.0) * 0.01,
+            rotate            = txt_rot or 0.0,
+            anim_progress     = txt_an_prog or 1.0,
+            has_anim_progress = true,
+            anim_stagger      = txt_an_stag or 0.0,
+            anim_offset_x     = txt_an_dx or 0.0,
+            anim_offset_y     = txt_an_dy or 0.0,
+            anim_scale        = txt_an_scl or 1.0,
+            has_anim_scale    = true,
+            anim_rotate       = txt_an_rot or 0.0,
+            anim_alpha        = txt_an_alp or 1.0,
+            has_anim_alpha    = true,
             fill_hex       = txt_fill or 0xffffff,
             hdr_boost      = txt_hdr or 1.1,
             outline_width  = txt_out_w or 2.5,

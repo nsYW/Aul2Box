@@ -1,13 +1,14 @@
 ; PerfOpt Performance Suite — Simplified Chinese Localization & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=性能优化与分析工具 简体中文语言包 v1.0 (PerfOpt.aux2 + 6 款 GPU 高速滤镜 + 性能监控面板 + ProfilerHUD)
+Information=性能优化与分析工具 简体中文语言包 v2.0 (PerfOpt.aux2 + 6 款 GPU 高速滤镜 + 性能监控面板 + ProfilerHUD)
 SubLanguage=English,Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=性能优化核心扩展
 PerfOpt Performance Suite=性能优化套件
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt 零钩子官方 SDK 性能加速器、GPU 高速滤镜套件与实时性能分析枢纽 v1.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt 零钩子官方 SDK 性能加速引擎、硬件 GPU 分析器与协同显存管理器 v2.0.0
 PerfOpt Audit Timeline=时间轴性能检查
 PerfOpt Performance Monitor=实时性能监控面板
 PerfOpt Fast Blur=高速模糊
@@ -94,6 +95,7 @@ Filter Mode=重采样模式
 Lanczos-3 (Anti-Ring)=Lanczos-3 (抑制振铃)
 Catmull-Rom=Catmull-Rom 双三次
 Bilinear + Anime4K=双线性 + Anime4K 增强
+FidelityFX CAS (HDR)=FidelityFX CAS
 Anime4K Strength=Anime4K 锐化强度
 Line Thin=动漫线稿收细
 Anti-Ring=振铃伪影抑制
@@ -101,7 +103,7 @@ Anti-Ring=振铃伪影抑制
 [Tips.PerfOpt Fast Resize & Anime4K]
 effect.name=PerfOpt.aux2 高速 GPU 重采样与 Anime4K-v4 Restore-S 自适应线条锐化滤镜。\n集成抗振铃 Lanczos-3 / Catmull-Rom 缩放与动漫线稿清晰度恢复。
 Scale=图像内容缩放倍率 (0.1～4.0)。设为 1.0 可作为纯原分辨率 Anime4K 清晰度修复滤镜使用。
-Filter Mode=选择重采样核心：抗振铃 Lanczos-3、平滑 Catmull-Rom 或轻量双线性叠加 Anime4K。
+Filter Mode=选择重采样插值模式 (Lanczos-3 / Catmull-Rom / 双线性+Anime4K / FidelityFX CAS)。
 Anime4K Strength=Anime4K-v4 梯度感知锐化与模糊边缘恢复强度 (0 为仅重采样)。
 Line Thin=收细因低分辨率或有损压缩导致的粗重发虚黑线。
 Anti-Ring=局部极值钳位抗振铃强度，消除锐化后边缘产生的亮暗白边伪影。
@@ -160,6 +162,7 @@ HUDスケール(%)=HUD 缩放 (%)
 背景不透明度(%)=背景不透明度 (%)
 表示位置X=显示位置 X
 表示位置Y=显示位置 Y
+HUD位置=HUD 位置
 出力時は自動非表示=导出渲染时自动隐藏
 LuaJIT Trace/NYI監査を有効化=启用 LuaJIT 追踪 / NYI 审计
 getpixeldata/putpixel回帰検出=检测 getpixeldata/putpixel 显存回读
@@ -181,6 +184,7 @@ HUDスケール(%)=调整画面内性能监控面板与文字的缩放百分比 
 背景不透明度(%)=HUD 半透明暗色卡片背景的不透明度 (0% 为仅显示文字)。
 表示位置X=HUD 面板相对画布中心的水平偏移坐标 X (像素)。
 表示位置Y=HUD 面板相对画布中心的垂直偏移坐标 Y (像素)。
+HUD位置=统一调整 HUD 在画面中的 X/Y 显示位置。
 出力時は自動非表示=开启后在视频导出渲染期间自动隐藏性能 HUD，避免误将监控界面写入成片。
 LuaJIT Trace/NYI監査を有効化=实时捕获 LuaJIT JIT 编译中断 (Abort) 与 C 函数拼接 (Stitch)，帮助定位拖慢脚本的热点代码行。
 getpixeldata/putpixel回帰検出=自动监测其他脚本是否调用了会引发 GPU-CPU 管线停滞的 getpixeldata/putpixeldata 回读操作。

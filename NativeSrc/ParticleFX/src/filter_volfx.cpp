@@ -3,10 +3,12 @@
 #include "gpu_engine.hpp"
 
 // Native Zero-Copy HDR .auf2 Filters hosted inside ParticleFX.aux2:
-//  1. "ParticleFX GPU 1M Particles"     (FLAG_VIDEO | FLAG_INPUT  | FLAG_USERDATA)
-//  2. "ParticleFX 3D Volumetric Clouds" (FLAG_VIDEO | FLAG_INPUT  | FLAG_USERDATA)
-//  3. "ParticleFX 3D Volumetric Fire & Smoke" (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
-//  4. "ParticleFX::Dispatch"            (Hidden Zero-Copy Script Bridge, FLAG_HIDEMENU gated >= 2011000)
+//  1. "ParticleFX GPU 1M Particles"          (FLAG_VIDEO | FLAG_INPUT  | FLAG_USERDATA)
+//  2. "ParticleFX GPU Layer Dissolve"        (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA) - Live RGB+Alpha 1M particle dissolve
+//  3. "ParticleFX 3D Volumetric Clouds"      (FLAG_VIDEO | FLAG_INPUT  | FLAG_USERDATA) - Half-res bilateral upsampled
+//  4. "ParticleFX 3D Volumetric Fire & Smoke"(FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA)
+//  5. "ParticleFX GPU 2D MLS-MPM"            (FLAG_VIDEO | FLAG_FILTER | FLAG_USERDATA) - 256^2 grid live RGB pixel melting
+//  6. "ParticleFX::Dispatch"                 (Hidden Zero-Copy Script Bridge, FLAG_HIDEMENU gated >= 2011000)
 
 namespace volfx {
 
@@ -17,14 +19,14 @@ namespace {
 
 struct InstanceUserData {
     int64_t effect_id = 0;
-    bool    is_particles = false;
+    bool    is_sim    = false;
 };
 
-void* create_userdata_particles(int64_t effect_id) {
+void* create_userdata_sim(int64_t effect_id) {
     try {
         auto* ud = new InstanceUserData();
-        ud->effect_id    = effect_id;
-        ud->is_particles = true;
+        ud->effect_id = effect_id;
+        ud->is_sim    = true;
         return ud;
     } catch (...) {
         return nullptr;
@@ -34,8 +36,8 @@ void* create_userdata_particles(int64_t effect_id) {
 void* create_userdata_vol(int64_t effect_id) {
     try {
         auto* ud = new InstanceUserData();
-        ud->effect_id    = effect_id;
-        ud->is_particles = false;
+        ud->effect_id = effect_id;
+        ud->is_sim    = false;
         return ud;
     } catch (...) {
         return nullptr;
@@ -45,7 +47,7 @@ void* create_userdata_vol(int64_t effect_id) {
 void destroy_userdata(int64_t effect_id, void* userdata) {
     try {
         auto* ud = static_cast<InstanceUserData*>(userdata);
-        if (ud && ud->is_particles && g_gpu_engine) {
+        if (ud && ud->is_sim && g_gpu_engine) {
             g_gpu_engine->release_sim(effect_id);
         }
         delete ud;
@@ -54,12 +56,12 @@ void destroy_userdata(int64_t effect_id, void* userdata) {
 }
 
 FILTER_ITEM_SELECT::ITEM g_pt_emitter_opts[] = {
-    { L"Point Burst",         0 },
-    { L"3D Box Volume",       1 },
-    { L"Fibonacci Sphere",    2 },
-    { L"Torus Ring",          3 },
-    { L"Screen-Image Alpha",  4 },
-    { nullptr,                0 }
+    { L"Point Burst",            0 },
+    { L"3D Box Volume",          1 },
+    { L"Fibonacci Sphere",       2 },
+    { L"Torus Ring",             3 },
+    { L"Layer RGB+Alpha Emit",   4 },
+    { nullptr,                   0 }
 };
 
 FILTER_ITEM_SELECT::ITEM g_pt_attractor_opts[] = {
@@ -80,9 +82,9 @@ FILTER_ITEM_SELECT::ITEM g_pt_shape_opts[] = {
 };
 
 FILTER_ITEM_SELECT::ITEM g_pt_blend_opts[] = {
-    { L"Additive HDR Glow (Fast)",    0 },
-    { L"Alpha Blend (Bitonic Sort)",  1 },
-    { nullptr,                        0 }
+    { L"Additive HDR Glow (Fast)",   0 },
+    { L"Alpha Blend (Radix Sort)",   1 },
+    { nullptr,                       0 }
 };
 
 FILTER_ITEM_GROUP  g_pt_grp_canvas = { L"Canvas & Emitter", true };
@@ -107,6 +109,7 @@ FILTER_ITEM_CHECK  g_pt_floor_on   = { L"Floor Bounce",      false };
 FILTER_ITEM_TRACK  g_pt_floor_y    = { L"Floor Y",          -2.0, -10.0,  10.0,      0.05  };
 FILTER_ITEM_TRACK  g_pt_restit     = { L"Restitution",       0.65,  0.0,   1.0,      0.01  };
 FILTER_ITEM_CHECK  g_pt_obstacle   = { L"Layer Obstacle Bounce", false };
+FILTER_ITEM_CHECK  g_pt_depth_col  = { L"3D/AI Depth Collision", true };
 
 FILTER_ITEM_GROUP  g_pt_grp_vis    = { L"Sprite, HDR Glow & Orbit Camera", true };
 FILTER_ITEM_SELECT g_pt_shape      = { L"Sprite Shape",        0,   g_pt_shape_opts };
@@ -127,7 +130,7 @@ void* g_pt_items[] = {
     &g_pt_w, &g_pt_h, &g_pt_count, &g_pt_emitter, &g_pt_radius, &g_pt_speed, &g_pt_life, &g_pt_seed,
     &g_pt_grp_phys,
     &g_pt_attractor, &g_pt_attr_f, &g_pt_curl_str, &g_pt_curl_freq, &g_pt_gravity, &g_pt_vortex,
-    &g_pt_drag, &g_pt_floor_on, &g_pt_floor_y, &g_pt_restit, &g_pt_obstacle,
+    &g_pt_drag, &g_pt_floor_on, &g_pt_floor_y, &g_pt_restit, &g_pt_obstacle, &g_pt_depth_col,
     &g_pt_grp_vis,
     &g_pt_shape, &g_pt_blend, &g_pt_size, &g_pt_hdr, &g_pt_col_a, &g_pt_col_b,
     &g_pt_yaw, &g_pt_pitch, &g_pt_orbit_spd, &g_pt_cam_dist, &g_pt_fov,
@@ -159,39 +162,40 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
         eff_id = video->object->effect_id;
     }
 
-    p.sim_id          = (eff_id != 0) ? eff_id : 1;
-    p.particle_count  = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_count.value, 65536.0))), 64, static_cast<int>(kMaxParticles)));
-    p.emitter_shape   = clamp_i(g_pt_emitter.value, 0, 4);
-    p.emit_radius     = safe_finite_f(g_pt_radius.value, 1.6f);
-    p.init_speed      = safe_finite_f(g_pt_speed.value, 0.65f);
-    p.life_sec        = safe_finite_f(g_pt_life.value, 6.0f);
-    p.seed            = static_cast<uint32_t>((std::max)(1LL, std::llround(safe_finite(g_pt_seed.value, 1337.0))));
-    p.attractor_type  = clamp_i(g_pt_attractor.value, 0, 4);
-    p.attractor_force = safe_finite_f(g_pt_attr_f.value, 1.2f);
-    p.curl_strength   = safe_finite_f(g_pt_curl_str.value, 1.8f);
-    p.curl_freq       = safe_finite_f(g_pt_curl_freq.value, 0.75f);
-    p.gravity         = safe_finite_f(g_pt_gravity.value, 0.0f);
-    p.vortex_strength = safe_finite_f(g_pt_vortex.value, 0.4f);
-    p.drag            = safe_finite_f(g_pt_drag.value, 0.35f);
-    p.floor_enabled   = g_pt_floor_on.value;
-    p.floor_y         = safe_finite_f(g_pt_floor_y.value, -2.0f);
-    p.restitution     = safe_finite_f(g_pt_restit.value, 0.65f);
-    p.use_obstacle    = g_pt_obstacle.value;
-    p.shape_mode      = clamp_i(g_pt_shape.value, 0, 3);
-    p.blend_mode      = clamp_i(g_pt_blend.value, 0, 1);
-    p.particle_size   = safe_finite_f(g_pt_size.value, 0.045f);
-    p.hdr_intensity   = safe_finite_f(g_pt_hdr.value, 2.4f);
-    p.col_a[0]        = srgb_to_linear(static_cast<float>(g_pt_col_a.value.r) / 255.0f);
-    p.col_a[1]        = srgb_to_linear(static_cast<float>(g_pt_col_a.value.g) / 255.0f);
-    p.col_a[2]        = srgb_to_linear(static_cast<float>(g_pt_col_a.value.b) / 255.0f);
-    p.col_b[0]        = srgb_to_linear(static_cast<float>(g_pt_col_b.value.r) / 255.0f);
-    p.col_b[1]        = srgb_to_linear(static_cast<float>(g_pt_col_b.value.g) / 255.0f);
-    p.col_b[2]        = srgb_to_linear(static_cast<float>(g_pt_col_b.value.b) / 255.0f);
-    p.cam_yaw_deg     = safe_finite_f(g_pt_yaw.value, 0.0f);
-    p.cam_pitch_deg   = safe_finite_f(g_pt_pitch.value, 12.0f);
-    p.cam_orbit_speed = safe_finite_f(g_pt_orbit_spd.value, 18.0f);
-    p.cam_dist        = safe_finite_f(g_pt_cam_dist.value, 6.2f);
-    p.cam_fov_deg     = safe_finite_f(g_pt_fov.value, 45.0f);
+    p.sim_id              = (eff_id != 0) ? eff_id : 1;
+    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_pt_count.value, 65536.0))), 64, static_cast<int>(kMaxParticles)));
+    p.emitter_shape       = clamp_i(g_pt_emitter.value, 0, 4);
+    p.emit_radius         = safe_finite_f(g_pt_radius.value, 1.6f);
+    p.init_speed          = safe_finite_f(g_pt_speed.value, 0.65f);
+    p.life_sec            = safe_finite_f(g_pt_life.value, 6.0f);
+    p.seed                = static_cast<uint32_t>((std::max)(1LL, std::llround(safe_finite(g_pt_seed.value, 1337.0))));
+    p.attractor_type      = clamp_i(g_pt_attractor.value, 0, 4);
+    p.attractor_force     = safe_finite_f(g_pt_attr_f.value, 1.2f);
+    p.curl_strength       = safe_finite_f(g_pt_curl_str.value, 1.8f);
+    p.curl_freq           = safe_finite_f(g_pt_curl_freq.value, 0.75f);
+    p.gravity             = safe_finite_f(g_pt_gravity.value, 0.0f);
+    p.vortex_strength     = safe_finite_f(g_pt_vortex.value, 0.4f);
+    p.drag                = safe_finite_f(g_pt_drag.value, 0.35f);
+    p.floor_enabled       = g_pt_floor_on.value;
+    p.floor_y             = safe_finite_f(g_pt_floor_y.value, -2.0f);
+    p.restitution         = safe_finite_f(g_pt_restit.value, 0.65f);
+    p.use_obstacle        = g_pt_obstacle.value;
+    p.use_depth_collision = g_pt_depth_col.value;
+    p.shape_mode          = clamp_i(g_pt_shape.value, 0, 3);
+    p.blend_mode          = clamp_i(g_pt_blend.value, 0, 1);
+    p.particle_size       = safe_finite_f(g_pt_size.value, 0.045f);
+    p.hdr_intensity       = safe_finite_f(g_pt_hdr.value, 2.4f);
+    p.col_a[0]            = srgb_to_linear(static_cast<float>(g_pt_col_a.value.r) / 255.0f);
+    p.col_a[1]            = srgb_to_linear(static_cast<float>(g_pt_col_a.value.g) / 255.0f);
+    p.col_a[2]            = srgb_to_linear(static_cast<float>(g_pt_col_a.value.b) / 255.0f);
+    p.col_b[0]            = srgb_to_linear(static_cast<float>(g_pt_col_b.value.r) / 255.0f);
+    p.col_b[1]            = srgb_to_linear(static_cast<float>(g_pt_col_b.value.g) / 255.0f);
+    p.col_b[2]            = srgb_to_linear(static_cast<float>(g_pt_col_b.value.b) / 255.0f);
+    p.cam_yaw_deg         = safe_finite_f(g_pt_yaw.value, 0.0f);
+    p.cam_pitch_deg       = safe_finite_f(g_pt_pitch.value, 12.0f);
+    p.cam_orbit_speed     = safe_finite_f(g_pt_orbit_spd.value, 18.0f);
+    p.cam_dist            = safe_finite_f(g_pt_cam_dist.value, 6.2f);
+    p.cam_fov_deg         = safe_finite_f(g_pt_fov.value, 45.0f);
 
     double fps = 60.0;
     if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
@@ -204,6 +208,84 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
     double obj_time = video->object ? video->object->time : 0.0;
     return g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     VOLFX_FILTER_CATCH(false)
+}
+
+// Live Input-Layer RGB + Alpha Dissolve Filter (FLAG_FILTER preserves input texture!)
+FILTER_ITEM_TRACK  g_ld_count     = { L"Particle Count", 131072.0, 256.0, 1000000.0, 256.0 };
+FILTER_ITEM_TRACK  g_ld_curl      = { L"Curl Turbulence",   1.6,   0.0,    20.0,     0.05  };
+FILTER_ITEM_TRACK  g_ld_curl_freq = { L"Curl Frequency",    0.9,   0.05,    8.0,     0.01  };
+FILTER_ITEM_TRACK  g_ld_speed     = { L"Disperse Speed",    0.55,  0.0,    20.0,     0.05  };
+FILTER_ITEM_TRACK  g_ld_gravity   = { L"Gravity",           0.25, -25.0,   25.0,     0.05  };
+FILTER_ITEM_TRACK  g_ld_vortex    = { L"Vortex Swirl",      0.0,  -20.0,   20.0,     0.05  };
+FILTER_ITEM_TRACK  g_ld_drag      = { L"Air Drag",          0.45,  0.0,     5.0,     0.01  };
+FILTER_ITEM_TRACK  g_ld_life      = { L"Lifetime (s)",      8.0,   0.3,    60.0,     0.1   };
+FILTER_ITEM_SELECT g_ld_shape     = { L"Sprite Shape",      1,     g_pt_shape_opts         };
+FILTER_ITEM_SELECT g_ld_blend     = { L"Blend Mode",        1,     g_pt_blend_opts         };
+FILTER_ITEM_TRACK  g_ld_size      = { L"Particle Size",     0.032, 0.005,   0.4,     0.001 };
+FILTER_ITEM_TRACK  g_ld_hdr       = { L"HDR Boost",         1.25,  0.1,    16.0,     0.05  };
+FILTER_ITEM_CHECK  g_ld_depth_col = { L"3D/AI Depth Collision", true                       };
+FILTER_ITEM_CHECK  g_ld_clear_bg  = { L"Replace Source Layer",  true                       };
+FILTER_ITEM_TRACK  g_ld_seed      = { L"Seed",           2026.0,   1.0,  99999.0,    1.0   };
+
+void* g_ld_items[] = {
+    &g_ld_count, &g_ld_curl, &g_ld_curl_freq, &g_ld_speed, &g_ld_gravity,
+    &g_ld_vortex, &g_ld_drag, &g_ld_life, &g_ld_shape, &g_ld_blend,
+    &g_ld_size, &g_ld_hdr, &g_ld_depth_col, &g_ld_clear_bg, &g_ld_seed, nullptr
+};
+
+bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
+    VOLFX_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    VolCommand cmd{};
+    cmd.op = VolOp::Particles;
+    ParticleParams& p = cmd.particles;
+
+    int64_t eff_id = 1001;
+    if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
+        eff_id = static_cast<InstanceUserData*>(video->userdata)->effect_id;
+    } else if (video->object) {
+        eff_id = video->object->effect_id;
+    }
+
+    p.sim_id              = (eff_id != 0) ? (eff_id ^ 0x4C440000LL) : 1001;
+    p.particle_count      = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_ld_count.value, 131072.0))), 64, static_cast<int>(kMaxParticles)));
+    p.emitter_shape       = 4; // Live Layer RGB+Alpha Emission!
+    p.attractor_type      = 0;
+    p.curl_strength       = safe_finite_f(g_ld_curl.value, 1.6f);
+    p.curl_freq           = safe_finite_f(g_ld_curl_freq.value, 0.9f);
+    p.init_speed          = safe_finite_f(g_ld_speed.value, 0.55f);
+    p.gravity             = safe_finite_f(g_ld_gravity.value, 0.25f);
+    p.vortex_strength     = safe_finite_f(g_ld_vortex.value, 0.0f);
+    p.drag                = safe_finite_f(g_ld_drag.value, 0.45f);
+    p.life_sec            = safe_finite_f(g_ld_life.value, 8.0f);
+    p.stagger_age         = 0.12f;
+    p.shape_mode          = clamp_i(g_ld_shape.value, 0, 3);
+    p.blend_mode          = clamp_i(g_ld_blend.value, 0, 1);
+    p.particle_size       = safe_finite_f(g_ld_size.value, 0.032f);
+    p.hdr_intensity       = safe_finite_f(g_ld_hdr.value, 1.25f);
+    p.use_depth_collision = g_ld_depth_col.value;
+    p.clear_bg            = g_ld_clear_bg.value;
+    p.seed                = static_cast<uint32_t>((std::max)(1LL, std::llround(safe_finite(g_ld_seed.value, 2026.0))));
+    p.cam_yaw_deg         = 0.0f;
+    p.cam_pitch_deg       = 0.0f;
+    p.cam_orbit_speed     = 0.0f;
+    p.cam_dist            = 5.0f;
+    p.cam_fov_deg         = 45.0f;
+
+    double fps = 60.0;
+    if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
+        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
+    }
+    p.dt = clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.004f, 0.05f);
+
+    int frame = video->object ? video->object->frame : 0;
+    double obj_time = video->object ? video->object->time : 0.0;
+    g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
+    return true;
+    VOLFX_FILTER_CATCH(true)
 }
 
 FILTER_ITEM_SELECT::ITEM g_vol_tonemap_opts[] = {
@@ -364,6 +446,96 @@ bool proc_video_fire_smoke(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_CATCH(true)
 }
 
+// Native GPU 2D MLS-MPM Pixel-Melting Filter (FLAG_FILTER, Dynamic 256^2 Grid!)
+FILTER_ITEM_SELECT::ITEM g_mpm_mat_opts[] = {
+    { L"Liquid / Ink",    0 },
+    { L"Elastic Jelly",   1 },
+    { L"Snow / Clay",     2 },
+    { L"Granular Sand",   3 },
+    { nullptr,            0 }
+};
+
+FILTER_ITEM_SELECT::ITEM g_mpm_emit_opts[] = {
+    { L"Live Image RGB Melt", 3 },
+    { L"Block Drop",          0 },
+    { L"Twin Collide",        1 },
+    { L"Fountain Jet",        2 },
+    { nullptr,                0 }
+};
+
+FILTER_ITEM_SELECT::ITEM g_mpm_grid_opts[] = {
+    { L"256x256 (Ultra Crisp)", 256 },
+    { L"128x128 (Fast)",        128 },
+    { nullptr,                    0 }
+};
+
+FILTER_ITEM_TRACK  g_mpm_count    = { L"Particle Count", 49152.0, 512.0, 131072.0, 512.0 };
+FILTER_ITEM_SELECT g_mpm_mat      = { L"Material",          0,    g_mpm_mat_opts         };
+FILTER_ITEM_SELECT g_mpm_emit     = { L"Emitter Source",    3,    g_mpm_emit_opts        };
+FILTER_ITEM_SELECT g_mpm_grid     = { L"Grid Resolution", 256,    g_mpm_grid_opts        };
+FILTER_ITEM_TRACK  g_mpm_gx       = { L"Gravity X",         0.0, -20.0,  20.0,     0.1   };
+FILTER_ITEM_TRACK  g_mpm_gy       = { L"Gravity Y",         2.2, -20.0,  20.0,     0.1   };
+FILTER_ITEM_TRACK  g_mpm_stiff    = { L"Stiffness",         1.0,   0.1,   4.0,     0.05  };
+FILTER_ITEM_TRACK  g_mpm_visc     = { L"Viscosity",         0.15,  0.0,   2.0,     0.02  };
+FILTER_ITEM_TRACK  g_mpm_vortex   = { L"Swirl Vortex",      0.0, -12.0,  12.0,     0.1   };
+FILTER_ITEM_TRACK  g_mpm_radius   = { L"Splat Radius",      1.1,   0.35,  3.0,     0.05  };
+FILTER_ITEM_TRACK  g_mpm_hdr      = { L"HDR Intensity",     1.2,   0.1,   8.0,     0.05  };
+FILTER_ITEM_CHECK  g_mpm_obstacle = { L"Layer Obstacle Mask", false                      };
+FILTER_ITEM_CHECK  g_mpm_comp     = { L"Composite Over Src",  false                      };
+FILTER_ITEM_SELECT g_mpm_tonemap  = { L"Tonemap",           0,    g_vol_tonemap_opts     };
+
+void* g_mpm_items[] = {
+    &g_mpm_count, &g_mpm_mat, &g_mpm_emit, &g_mpm_grid, &g_mpm_gx, &g_mpm_gy,
+    &g_mpm_stiff, &g_mpm_visc, &g_mpm_vortex, &g_mpm_radius, &g_mpm_hdr,
+    &g_mpm_obstacle, &g_mpm_comp, &g_mpm_tonemap, nullptr
+};
+
+bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
+    VOLFX_FILTER_TRY
+    if (!video || !video->get_image_texture2d || !g_gpu_engine) return true;
+    ID3D11Texture2D* tex = video->get_image_texture2d();
+    if (!tex) return true;
+
+    VolCommand cmd{};
+    cmd.op = VolOp::MlsMpm2D;
+    Mpm2DParams& m = cmd.mpm_2d;
+
+    int64_t eff_id = 2001;
+    if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
+        eff_id = static_cast<InstanceUserData*>(video->userdata)->effect_id;
+    } else if (video->object) {
+        eff_id = video->object->effect_id;
+    }
+
+    m.sim_id          = (eff_id != 0) ? (eff_id ^ 0x4D504D00LL) : 2001;
+    m.particle_count  = static_cast<uint32_t>(clamp_i(static_cast<int>(std::llround(safe_finite(g_mpm_count.value, 49152.0))), static_cast<int>(VolGpuEngine::kMinMpmParticles), static_cast<int>(VolGpuEngine::kMaxMpmParticles)));
+    m.material_id     = clamp_i(g_mpm_mat.value, 0, 3);
+    m.emitter_shape   = clamp_i(g_mpm_emit.value, 0, 3);
+    m.grid_res        = (g_mpm_grid.value <= 160 && g_mpm_grid.value > 0) ? 128u : 256u;
+    m.gravity_x       = safe_finite_f(g_mpm_gx.value, 0.0f);
+    m.gravity_y       = safe_finite_f(g_mpm_gy.value, 2.2f);
+    m.stiffness       = safe_finite_f(g_mpm_stiff.value, 1.0f);
+    m.viscosity       = safe_finite_f(g_mpm_visc.value, 0.15f);
+    m.vortex_strength = safe_finite_f(g_mpm_vortex.value, 0.0f);
+    m.particle_radius = safe_finite_f(g_mpm_radius.value, 1.1f);
+    m.hdr_intensity   = safe_finite_f(g_mpm_hdr.value, 1.2f);
+    m.use_obstacle    = g_mpm_obstacle.value;
+    m.composite_src   = g_mpm_comp.value;
+    m.tonemap_mode    = clamp_i(g_mpm_tonemap.value, 0, 3);
+
+    double fps = 60.0;
+    if (video->scene && video->scene->rate > 0 && video->scene->scale > 0) {
+        fps = static_cast<double>(video->scene->rate) / static_cast<double>(video->scene->scale);
+    }
+    m.dt = clamp_f(static_cast<float>(1.0 / (std::max)(fps, 1.0)), 0.004f, 0.05f);
+
+    int frame = video->object ? video->object->frame : 0;
+    double obj_time = video->object ? video->object->time : 0.0;
+    g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
+    return true;
+    VOLFX_FILTER_CATCH(true)
+}
+
 FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.0 };
 FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
 void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
@@ -424,22 +596,34 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 }
 
 FILTER_PLUGIN_TABLE g_filter_particles = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT,
     L"ParticleFX GPU 1M Particles",
     L"ParticleFX",
-    L"ParticleFX Real-Time GPU Compute 1M-Particle Engine (OpenSimplex2S Curl + Attractors + Bitonic Sort + Instanced HDR) v1.0.0",
+    L"ParticleFX Real-Time GPU 1M-Particle Engine (OpenSimplex2S Curl + Attractors + 4-Pass Radix Sort + Depth Collision) v2.0.0",
     g_pt_items,
     &proc_video_particles,
     nullptr,
-    &create_userdata_particles,
+    &create_userdata_sim,
+    &destroy_userdata
+};
+
+FILTER_PLUGIN_TABLE g_filter_layer_dissolve = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"ParticleFX GPU Layer Dissolve",
+    L"ParticleFX",
+    L"ParticleFX Live Input-Layer RGB+Alpha 1M GPU Particle Dissolve w/ 3D Depth Collision & Radix Sort v2.0.0",
+    g_ld_items,
+    &proc_video_layer_dissolve,
+    nullptr,
+    &create_userdata_sim,
     &destroy_userdata
 };
 
 FILTER_PLUGIN_TABLE g_filter_clouds = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT,
     L"ParticleFX 3D Volumetric Clouds",
     L"ParticleFX",
-    L"ParticleFX Nubis Perlin-Worley 3D Volumetric Raymarched Clouds + Dual-Lobe HG Silver Lining + AgX HDR v1.0.0",
+    L"ParticleFX Half-Res Bilateral-Upsampled Nubis 3D Volumetric Clouds + Dual-Lobe HG Silver Lining + AgX HDR v2.0.0",
     g_cl_items,
     &proc_video_clouds,
     nullptr,
@@ -448,10 +632,10 @@ FILTER_PLUGIN_TABLE g_filter_clouds = {
 };
 
 FILTER_PLUGIN_TABLE g_filter_fire_smoke = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX 3D Volumetric Fire & Smoke",
     L"ParticleFX",
-    L"ParticleFX 3D Volumetric Raymarched Fire, Explosion Plume, Rising Smoke & Depth-Aware God-Ray Fog v1.0.0",
+    L"ParticleFX 3D Volumetric Raymarched Fire, Explosion Plume, Rising Smoke & Depth-Aware God-Ray Fog v2.0.0",
     g_fs_items,
     &proc_video_fire_smoke,
     nullptr,
@@ -459,11 +643,23 @@ FILTER_PLUGIN_TABLE g_filter_fire_smoke = {
     &destroy_userdata
 };
 
+FILTER_PLUGIN_TABLE g_filter_mpm_2d = {
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
+    L"ParticleFX GPU 2D MLS-MPM",
+    L"ParticleFX",
+    L"ParticleFX GPU 256x256 2D MLS-MPM Live Image Pixel-Melting Continuum Physics (Liquid/Jelly/Snow/Sand) v2.0.0",
+    g_mpm_items,
+    &proc_video_mpm_2d,
+    nullptr,
+    &create_userdata_sim,
+    &destroy_userdata
+};
+
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
-    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX::Dispatch",
     L"ParticleFX",
-    L"ParticleFX Zero-Copy HDR GPU Script Dispatch Bridge v1.0.0",
+    L"ParticleFX Zero-Copy HDR GPU Script Dispatch Bridge v2.0.0",
     g_disp_items,
     &proc_video_dispatch,
     nullptr,

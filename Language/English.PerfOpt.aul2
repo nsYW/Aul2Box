@@ -1,13 +1,14 @@
 ; PerfOpt Performance Suite — English Localization & Tooltips
 ; UTF-8 without BOM, LF
+
 [Language]
-Information=PerfOpt Zero-Hook Performance & Profiler Suite English Localization Pack v1.0 (PerfOpt.aux2 + 6 Fast GPU Filters + Performance Monitor + ProfilerHUD)
+Information=PerfOpt Zero-Hook Performance & Profiler Suite English Localization Pack v2.0 (PerfOpt.aux2 + 6 Fast GPU Filters + Performance Monitor + ProfilerHUD)
 SubLanguage=Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt Zero-Hook Performance & Profiler Hub
 PerfOpt Performance Suite=PerfOpt Performance Suite
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0=PerfOpt Zero-Hook Official-SDK Performance Accelerator, GPU Fast-Path Suite & Live Profiler Hub v1.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0
 PerfOpt Audit Timeline=PerfOpt Audit Timeline
 PerfOpt Performance Monitor=PerfOpt Performance Monitor
 PerfOpt Fast Blur=PerfOpt Fast Blur
@@ -94,6 +95,7 @@ Filter Mode=Filter Mode
 Lanczos-3 (Anti-Ring)=Lanczos-3 (Anti-Ring)
 Catmull-Rom=Catmull-Rom
 Bilinear + Anime4K=Bilinear + Anime4K
+FidelityFX CAS (HDR)=FidelityFX CAS
 Anime4K Strength=Anime4K Strength
 Line Thin=Line Thin
 Anti-Ring=Anti-Ring
@@ -101,7 +103,7 @@ Anti-Ring=Anti-Ring
 [Tips.PerfOpt Fast Resize & Anime4K]
 effect.name=Fast GPU resampler and Anime4K-v4 Restore-S adaptive sharpen filter in PerfOpt.aux2.\nCombines anti-ringing Lanczos-3 / Catmull-Rom scaling with crisp anime line restoration.
 Scale=Image scaling factor (0.1 to 4.0). Set to 1.0 for native-resolution Anime4K sharpening.
-Filter Mode=Select resampling kernel: Anti-Ringing Lanczos-3, Catmull-Rom bicubic, or Bilinear + Anime4K.
+Filter Mode=Select resampling filter mode (Lanczos-3, Catmull-Rom, Bilinear + Anime4K, or FidelityFX CAS HDR).
 Anime4K Strength=Anime4K-v4 gradient-guided sharpening and deblurring strength (0 disables Anime4K).
 Line Thin=Dark-line thinning strength to tighten bloated or blurry anime ink lines.
 Anti-Ring=Local neighborhood clamping strength to suppress bright/dark ringing halos along sharp edges.
@@ -147,7 +149,7 @@ Strength=Film grain amplitude or procedural noise blend strength.
 Scale=Spatial feature scale in pixels for OpenSimplex2S and Worley modes.
 Octaves=Number of fractal fBm octaves (1 to 6) controlling fine detail richness.
 Speed=Temporal animation speed across frames (0 freezes the pattern).
-Chroma=Chromatic grain color mix (0 = monochrome luma grain, 1 = full RGB color grain).
+Chroma=Chromatic grain color mix (0: monochrome luma grain, 1: full RGB color grain).
 Seed=Deterministic PRNG seed for repeatable output across timeline scrubbing.
 
 [PerfOpt_ProfilerHUD]
@@ -160,6 +162,7 @@ HUDスケール(%)=HUD Scale (%)
 背景不透明度(%)=Panel Opacity (%)
 表示位置X=HUD Position X
 表示位置Y=HUD Position Y
+HUD位置=HUD Position
 出力時は自動非表示=Auto-Hide on Export
 LuaJIT Trace/NYI監査を有効化=Enable LuaJIT Trace / NYI Audit
 getpixeldata/putpixel回帰検出=Detect getpixeldata / putpixel Readbacks
@@ -181,6 +184,7 @@ HUDスケール(%)=Scales the on-canvas HUD panel and text size (40% to 200%).
 背景不透明度(%)=Opacity of the translucent dark HUD backdrop card (0% shows text only).
 表示位置X=Horizontal HUD panel offset from canvas center in pixels.
 表示位置Y=Vertical HUD panel offset from canvas center in pixels.
+HUD位置=Adjust the on-canvas HUD X/Y overlay position together.
 出力時は自動非表示=Automatically hides the HUD overlay during video export so profiling text never renders into final output.
 LuaJIT Trace/NYI監査を有効化=Hooks LuaJIT profiling callbacks to record trace aborts and C-stitches so script bottlenecks can be pinpointed.
 getpixeldata/putpixel回帰検出=Detects expensive CPU-GPU pipeline stalls caused by legacy getpixeldata/putpixeldata calls in active scripts.

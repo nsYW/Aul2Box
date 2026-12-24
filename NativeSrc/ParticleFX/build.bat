@@ -21,35 +21,29 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%" mkdir "%OBJ_DIR%"
 if not exist "%GEN_DIR%" mkdir "%GEN_DIR%"
 
-echo === [1/4] Compiling 14 HLSL 5.0 Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_init_dxbc.hpp"        --profile cs_5_0 --entry csmain --var g_pt_init_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_step.hlsl"        -o "%GEN_DIR%\pt_step_dxbc.hpp"        --profile cs_5_0 --entry csmain --var g_pt_step_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_sort.hlsl"        -o "%GEN_DIR%\pt_sort_dxbc.hpp"        --profile cs_5_0 --entry csmain --var g_pt_sort_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_draw_vs.hlsl"     -o "%GEN_DIR%\pt_draw_vs_dxbc.hpp"     --profile vs_5_0 --entry vsmain --var g_pt_draw_vs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_draw_ps.hlsl"     -o "%GEN_DIR%\pt_draw_ps_dxbc.hpp"     --profile ps_5_0 --entry psmain --var g_pt_draw_ps_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_clouds.hlsl"     -o "%GEN_DIR%\vol_clouds_dxbc.hpp"     --profile cs_5_0 --entry csmain --var g_vol_clouds_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_fire_smoke.hlsl" -o "%GEN_DIR%\vol_fire_smoke_dxbc.hpp" --profile cs_5_0 --entry csmain --var g_vol_fire_smoke_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_fog_rays.hlsl"   -o "%GEN_DIR%\vol_fog_rays_dxbc.hpp"   --profile cs_5_0 --entry csmain --var g_vol_fog_rays_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_init_dxbc.hpp"    --profile cs_5_0 --entry cs_mpm_init    --var g_mpm_2d_init_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_p2g_dxbc.hpp"     --profile cs_5_0 --entry cs_mpm_p2g     --var g_mpm_2d_p2g_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_grid_dxbc.hpp"    --profile cs_5_0 --entry cs_mpm_grid    --var g_mpm_2d_grid_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_g2p_dxbc.hpp"     --profile cs_5_0 --entry cs_mpm_g2p     --var g_mpm_2d_g2p_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_splat_dxbc.hpp"   --profile cs_5_0 --entry cs_mpm_splat   --var g_mpm_2d_splat_cs_dxbc
-if errorlevel 1 goto :fail
-python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_resolve_dxbc.hpp" --profile cs_5_0 --entry cs_mpm_resolve --var g_mpm_2d_resolve_cs_dxbc
-if errorlevel 1 goto :fail
+echo === [1/4] Compiling 22 HLSL 5.0 Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_init_dxbc.hpp"            --profile cs_5_0 --entry csmain                --var g_pt_init_cs_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_layer_collect_dxbc.hpp"   --profile cs_5_0 --entry cs_layer_collect      --var g_pt_layer_collect_cs_dxbc   || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_emit_layer_rgb_dxbc.hpp"  --profile cs_5_0 --entry cs_emit_layer_rgb     --var g_pt_emit_layer_rgb_cs_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_step.hlsl"        -o "%GEN_DIR%\pt_step_dxbc.hpp"            --profile cs_5_0 --entry csmain                --var g_pt_step_cs_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_step.hlsl"        -o "%GEN_DIR%\pt_snap_pack_dxbc.hpp"       --profile cs_5_0 --entry cs_pt_snap_pack       --var g_pt_snap_pack_cs_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_step.hlsl"        -o "%GEN_DIR%\pt_snap_unpack_dxbc.hpp"     --profile cs_5_0 --entry cs_pt_snap_unpack     --var g_pt_snap_unpack_cs_dxbc     || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_sort.hlsl"        -o "%GEN_DIR%\pt_radix_hist_dxbc.hpp"      --profile cs_5_0 --entry cs_radix_hist         --var g_pt_radix_hist_cs_dxbc      || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_sort.hlsl"        -o "%GEN_DIR%\pt_radix_scan_blk_dxbc.hpp"  --profile cs_5_0 --entry cs_radix_scan_blocks  --var g_pt_radix_scan_blk_cs_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_sort.hlsl"        -o "%GEN_DIR%\pt_radix_scan_spn_dxbc.hpp"  --profile cs_5_0 --entry cs_radix_scan_spine   --var g_pt_radix_scan_spn_cs_dxbc  || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_sort.hlsl"        -o "%GEN_DIR%\pt_radix_scatter_dxbc.hpp"   --profile cs_5_0 --entry cs_radix_scatter      --var g_pt_radix_scatter_cs_dxbc   || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_draw_vs.hlsl"     -o "%GEN_DIR%\pt_draw_vs_dxbc.hpp"         --profile vs_5_0 --entry vsmain                --var g_pt_draw_vs_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_draw_ps.hlsl"     -o "%GEN_DIR%\pt_draw_ps_dxbc.hpp"         --profile ps_5_0 --entry psmain                --var g_pt_draw_ps_dxbc            || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_clouds.hlsl"     -o "%GEN_DIR%\vol_clouds_half_dxbc.hpp"    --profile cs_5_0 --entry cs_vol_clouds_half    --var g_vol_clouds_half_cs_dxbc    || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_clouds.hlsl"     -o "%GEN_DIR%\vol_clouds_up_dxbc.hpp"      --profile cs_5_0 --entry cs_vol_clouds_upsample --var g_vol_clouds_up_cs_dxbc     || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_fire_smoke.hlsl" -o "%GEN_DIR%\vol_fire_smoke_dxbc.hpp"     --profile cs_5_0 --entry csmain                --var g_vol_fire_smoke_cs_dxbc     || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\vol_fog_rays.hlsl"   -o "%GEN_DIR%\vol_fog_rays_dxbc.hpp"       --profile cs_5_0 --entry csmain                --var g_vol_fog_rays_cs_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_init_dxbc.hpp"        --profile cs_5_0 --entry cs_mpm_init           --var g_mpm_2d_init_cs_dxbc        || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_p2g_dxbc.hpp"         --profile cs_5_0 --entry cs_mpm_p2g            --var g_mpm_2d_p2g_cs_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_grid_dxbc.hpp"        --profile cs_5_0 --entry cs_mpm_grid           --var g_mpm_2d_grid_cs_dxbc        || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_g2p_dxbc.hpp"         --profile cs_5_0 --entry cs_mpm_g2p            --var g_mpm_2d_g2p_cs_dxbc         || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_splat_dxbc.hpp"       --profile cs_5_0 --entry cs_mpm_splat          --var g_mpm_2d_splat_cs_dxbc       || goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d_resolve_dxbc.hpp"     --profile cs_5_0 --entry cs_mpm_resolve        --var g_mpm_2d_resolve_cs_dxbc     || goto :fail
 
 echo.
 echo === [2/4] Compiling Hardened ParticleFX.aux2 (/W4 /WX /GS /sdl /guard:cf /CETCOMPAT /arch:SSE2) ===

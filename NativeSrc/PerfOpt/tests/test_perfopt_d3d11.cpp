@@ -494,6 +494,8 @@ int wmain(int argc, wchar_t** argv) {
     using FnRegisterPlugin  = void (*)(HOST_APP_TABLE*);
     using FnRegConsumer     = bool (*)(const char*, uint64_t(*)(int, void*), void*);
     using FnUnregConsumer   = void (*)(const char*);
+    using FnRegPluginV2     = bool (*)(const char*, uint32_t, uint64_t(*)(int, void*), void*);
+    using FnReportGpu       = void (*)(const char*, double, double, double, int, int);
 
     auto fn_req    = reinterpret_cast<FnRequiredVersion>(GetProcAddress(hmod, "RequiredVersion"));
     auto fn_common = reinterpret_cast<FnCommonTable>(GetProcAddress(hmod, "GetCommonPluginTable"));
@@ -505,9 +507,12 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_reg    = reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hmod, "RegisterPlugin"));
     auto fn_regc   = reinterpret_cast<FnRegConsumer>(GetProcAddress(hmod, "PerfOpt_RegisterMemoryConsumer"));
     auto fn_unregc = reinterpret_cast<FnUnregConsumer>(GetProcAddress(hmod, "PerfOpt_UnregisterMemoryConsumer"));
+    auto fn_regv2  = reinterpret_cast<FnRegPluginV2>(GetProcAddress(hmod, "Aul2Box_BusRegisterPluginV2"));
+    auto fn_repgpu = reinterpret_cast<FnReportGpu>(GetProcAddress(hmod, "PerfOpt_ReportGpuMetrics"));
 
-    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg && fn_regc && fn_unregc,
-          "All 8 official .aux2 exports + cooperative memory bus exports resolved");
+    CHECK(fn_req && fn_common && fn_log && fn_cfg && fn_cache && fn_init && fn_uninit && fn_reg &&
+          fn_regc && fn_unregc && fn_regv2 && fn_repgpu,
+          "All 8 official .aux2 exports + v1/v2 cooperative bus & GPU metrics exports resolved");
     CHECK(fn_req() == 2003500, "RequiredVersion() == 2003500 (runtime version-gated)");
     CHECK(fn_common() != nullptr && fn_common()->name != nullptr, "GetCommonPluginTable() valid");
 
@@ -773,6 +778,27 @@ int wmain(int argc, wchar_t** argv) {
                 auto t1 = std::chrono::high_resolution_clock::now();
                 double cas_ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / kIters;
                 std::printf("  [BENCH] 1080p PerfOpt FidelityFX CAS (18x18 LDS HDR): %.3f ms/frame\n", cas_ms);
+
+                // Verify Aul2GpuTimerRing harvested true hardware GPU timestamps & transient ring reused views with 0 churn!
+                g_call = MockModCall{}; fn_getm(&mp);
+                const double creates_before = g_call.res_table_double["transient_creates"];
+                const double hits_before    = g_call.res_table_double["transient_hits"];
+                for (int it = 0; it < 4; ++it) {
+                    g_call = MockModCall{}; g_call.num_args = { 0.85, 1.0, 1.0 };
+                    fn_cas(&mp); dispatch_token(g_call.res_int, 20 + it);
+                }
+                g_call = MockModCall{}; fn_getm(&mp);
+                const double creates_after = g_call.res_table_double["transient_creates"];
+                const double hits_after    = g_call.res_table_double["transient_hits"];
+                const double gpu_max_ms    = g_call.res_table_double["gpu_max_ms"];
+                const double gpu_ema_ms    = g_call.res_table_double["gpu_ema_ms"];
+                std::printf("  [INFO] Aul2GpuTimerRing & TransientRing: gpu_ema=%.4f ms, gpu_max=%.4f ms, creates=%.0f->%.0f, hits=%.0f->%.0f\n",
+                            gpu_ema_ms, gpu_max_ms, creates_before, creates_after, hits_before, hits_after);
+                CHECK(creates_after == creates_before && hits_after >= hits_before + 8.0,
+                      "Transient UAV/SRV texture cache ring served steady-state frames with 0 allocation churn");
+                CHECK(gpu_max_ms > 0.0 && std::isfinite(gpu_ema_ms),
+                      "Aul2GpuTimerRing measured non-blocking hardware D3D11 GPU timestamps (> 0 ms)");
+
                 g_active_obj_tex = hdr_tex.Get();
                 obj.width = kW; obj.height = kH;
             }
@@ -882,28 +908,45 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     {
-        CHECK(fn_regc("MockGfxCore", &mock_coop_consumer, nullptr), "Registered cooperative memory consumer");
+        g_call = MockModCall{}; fn_getm(&mp);
+        CHECK(g_call.res_table_double["registered_plugins"] >= 1.0,
+              "PerfOpt registered itself into its own v2 VRAM accounting bus");
+
+        CHECK(fn_regv2("GfxCore", 20000u, &mock_coop_consumer, nullptr),
+              "Aul2Box_BusRegisterPluginV2 registered sibling plugin 'GfxCore'");
+        fn_repgpu("GfxCore::RadianceGI", 420.0, 2.35, 32768.0, 8, 0);
+        fn_repgpu("Mesh3D::PBR", 310.0, 1.80, 65536.0, 12, 0);
+
+        // Repaint Dock Monitor with live multi-plugin GPU ms + CPU ms + VRAM MB table
+        InvalidateRect(g_host.dock_hwnd, nullptr, FALSE);
+        UpdateWindow(g_host.dock_hwnd);
 
         g_call = MockModCall{}; fn_getm(&mp);
         double pool_before = g_call.res_table_double["pool_kb"];
-        std::printf("  [INFO] Before purge_caches(): pool_kb=%.1f KB\n", pool_before);
-        CHECK(pool_before > 0.0, "VRAM scratch pool populated prior to purge_caches()");
+        double trims_before = g_call.res_table_double["dxgi_trims"];
+        std::printf("  [INFO] Before purge_caches(): pool_kb=%.1f KB, registered_plugins=%.0f, dxgi_trims=%.0f\n",
+                    pool_before, g_call.res_table_double["registered_plugins"], trims_before);
+        CHECK(pool_before > 0.0 && g_call.res_table_double["registered_plugins"] >= 2.0,
+              "VRAM scratch/ring pool populated & v2 bus tracks PerfOpt + GfxCore");
 
         auto fn_purge = find_mod_fn(L"purge_caches");
         CHECK(fn_purge != nullptr, "Resolved purge_caches");
         g_call = MockModCall{}; fn_purge(&mp);
         CHECK(g_call.res_bool && g_coop_evict_calls == 1,
-              "purge_caches() notified cooperative eviction bus");
+              "purge_caches() notified v2 cooperative eviction bus");
 
         g_call = MockModCall{}; fn_getm(&mp);
         double pool_after = g_call.res_table_double["pool_kb"];
-        std::printf("  [INFO] After purge_caches() : pool_kb=%.1f KB, evictions=%.0f\n",
-                    pool_after, g_call.res_table_double["evictions"]);
-        CHECK(pool_after == 0.0, "purge_caches() freed 100% of VRAM scratch pool");
+        double trims_after = g_call.res_table_double["dxgi_trims"];
+        std::printf("  [INFO] After purge_caches() : pool_kb=%.1f KB, evictions=%.0f, dxgi_trims=%.0f\n",
+                    pool_after, g_call.res_table_double["evictions"], trims_after);
+        CHECK(pool_after == 0.0, "purge_caches() freed 100% of VRAM scratch pool & transient UAV/SRV ring");
+        CHECK(trims_after >= trims_before + 1.0,
+              "IDXGIDevice3::Trim() invoked cleanly during coordinated VRAM purge");
 
-        // Execute one more GPU filter to exercise the armed ClearState()+Flush() INSIDE D3D11StateGuard!
+        // Execute one more GPU filter to exercise the armed flush_vram_reclaim() INSIDE D3D11StateGuard!
         upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
-        CHECK(f_blur->func_proc_video(&fpv), "Post-purge GPU dispatch executed ClearState()+Flush() safely");
+        CHECK(f_blur->func_proc_video(&fpv), "Post-purge GPU dispatch executed flush_vram_reclaim() safely");
 
         D3D11_VIEWPORT after_vp{};
         UINT vp_cnt = 1;
@@ -916,12 +959,12 @@ int wmain(int argc, wchar_t** argv) {
                             bound_uav == nullptr && bound_srv == nullptr);
         if (bound_uav) bound_uav->Release();
         if (bound_srv) bound_srv->Release();
-        CHECK(clean_state, "D3D11StateGuard preserved sentinel viewport across ClearState()+Flush() & unbound SRV/UAVs");
+        CHECK(clean_state, "D3D11StateGuard preserved sentinel viewport across flush_vram_reclaim() & unbound SRV/UAVs");
 
-        fn_unregc("MockGfxCore");
+        fn_unregc("GfxCore");
         g_host.clear_cache_fn(nullptr);
         g_call = MockModCall{}; fn_getm(&mp);
-        CHECK(g_call.res_table_double["pool_kb"] == 0.0, "clear_cache handler emptied VRAM pool cleanly");
+        CHECK(g_call.res_table_double["pool_kb"] == 0.0, "clear_cache handler emptied VRAM pool & transient ring cleanly");
     }
 
     {

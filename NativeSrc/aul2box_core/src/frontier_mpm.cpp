@@ -676,9 +676,17 @@ void mod_mpm_add_rect(SCRIPT_MODULE_PARAM* p) {
     if (x1 < x0) std::swap(x0, x1);
     if (y1 < y0) std::swap(y0, y1);
     uint8_t material = static_cast<uint8_t>(std::clamp(param_int(p, 5, 0), 0, 3));
-    uint8_t cr = static_cast<uint8_t>(std::clamp(param_int(p, 6, 255), 0, 255));
-    uint8_t cg = static_cast<uint8_t>(std::clamp(param_int(p, 7, 255), 0, 255));
-    uint8_t cb = static_cast<uint8_t>(std::clamp(param_int(p, 8, 255), 0, 255));
+    double dr = safe_clamp(param_dbl(p, 6, 255.0), 0.0, 255.0, 255.0);
+    double dg = safe_clamp(param_dbl(p, 7, 255.0), 0.0, 255.0, 255.0);
+    double db = safe_clamp(param_dbl(p, 8, 255.0), 0.0, 255.0, 255.0);
+    bool is_norm_rgb = (dr <= 1.0 && dg <= 1.0 && db <= 1.0);
+    if (p && p->get_param_num && p->get_param_num() > 12 && host_has_param_type(p) &&
+        p->get_param_type(12) == PARAM_TYPE::BOOLEAN) {
+        is_norm_rgb = param_bool(p, 12, is_norm_rgb);
+    }
+    uint8_t cr = is_norm_rgb ? float_to_u8(static_cast<float>(dr)) : static_cast<uint8_t>(std::clamp(std::lround(dr), 0L, 255L));
+    uint8_t cg = is_norm_rgb ? float_to_u8(static_cast<float>(dg)) : static_cast<uint8_t>(std::clamp(std::lround(dg), 0L, 255L));
+    uint8_t cb = is_norm_rgb ? float_to_u8(static_cast<float>(db)) : static_cast<uint8_t>(std::clamp(std::lround(db), 0L, 255L));
     float ivx = static_cast<float>(safe_clamp(param_dbl(p, 9, 0.0), -20.0, 20.0, 0.0));
     float ivy = static_cast<float>(safe_clamp(param_dbl(p, 10, 0.0), -20.0, 20.0, 0.0));
     float def_sp = 0.5f / static_cast<float>(sim->grid_res);

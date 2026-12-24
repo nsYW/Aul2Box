@@ -112,6 +112,8 @@ void mod_get_metrics(SCRIPT_MODULE_PARAM* p) {
     TelemetrySnapshot ts = g_telemetry ? g_telemetry->snapshot(8) : TelemetrySnapshot{};
     MemorySnapshot    ms = g_mem_gov   ? g_mem_gov->poll(false)   : MemorySnapshot{};
     double pool_kb       = g_gpu_engine ? (static_cast<double>(g_gpu_engine->pool_used_bytes()) / 1024.0) : 0.0;
+    double tr_hits       = g_gpu_engine ? static_cast<double>(g_gpu_engine->transient_ring_hits()) : 0.0;
+    double tr_creates    = g_gpu_engine ? static_cast<double>(g_gpu_engine->transient_ring_creates()) : 0.0;
 
     static LPCSTR kKeys[] = {
         "fps_est",
@@ -129,7 +131,15 @@ void mod_get_metrics(SCRIPT_MODULE_PARAM* p) {
         "total_readbacks",
         "alert_count",
         "pressure_level",
-        "shader_count"
+        "shader_count",
+        "gpu_last_ms",
+        "gpu_ema_ms",
+        "gpu_p95_ms",
+        "gpu_max_ms",
+        "registered_plugins",
+        "dxgi_trims",
+        "transient_hits",
+        "transient_creates"
     };
     double vals[] = {
         ts.fps_est,
@@ -147,7 +157,15 @@ void mod_get_metrics(SCRIPT_MODULE_PARAM* p) {
         static_cast<double>(ts.total_readbacks),
         static_cast<double>(ts.alert_count),
         static_cast<double>(static_cast<int>(ms.pressure)),
-        static_cast<double>(OptGpuEngine::kShaderCount)
+        static_cast<double>(OptGpuEngine::kShaderCount),
+        ts.last_gpu_ms,
+        ts.ema_gpu_ms,
+        ts.p95_gpu_ms,
+        ts.max_gpu_ms,
+        static_cast<double>(ts.registered_plugins),
+        static_cast<double>(ms.dxgi_trims),
+        tr_hits,
+        tr_creates
     };
     p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SOPT_MOD_CATCH(p)

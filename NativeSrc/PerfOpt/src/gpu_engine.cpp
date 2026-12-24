@@ -1,5 +1,5 @@
 #include "gpu_engine.hpp"
-#include "d3d11_state_guard.hpp"
+#include "../../PublicSDK/d3d11_state_guard.hpp"
 #include "telemetry_hub.hpp"
 #include "memory_governor.hpp"
 
@@ -151,6 +151,21 @@ uint64_t OptGpuEngine::pool_used_bytes() const {
     return m_vram_used_bytes;
 }
 
+uint64_t OptGpuEngine::transient_ring_hits() const {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_transient_hits;
+}
+
+uint64_t OptGpuEngine::transient_ring_creates() const {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_transient_creates;
+}
+
+double OptGpuEngine::last_gpu_ms() const {
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    return m_last_gpu_ms;
+}
+
 GpuStatsResult OptGpuEngine::last_stats() const {
     std::lock_guard<std::mutex> lk(m_stats_mtx);
     return m_last_stats;
@@ -168,6 +183,27 @@ uint64_t OptGpuEngine::clear_pool_locked() {
             ++it;
         }
     }
+
+    auto bit = m_transient_ring.begin();
+    while (bit != m_transient_ring.end()) {
+        auto sit = bit->slots.begin();
+        while (sit != bit->slots.end()) {
+            if (!(*sit)->in_use) {
+                freed += (*sit)->bytes;
+                m_vram_used_bytes = (m_vram_used_bytes >= (*sit)->bytes) ? (m_vram_used_bytes - (*sit)->bytes) : 0;
+                sit = bit->slots.erase(sit);
+            } else {
+                ++sit;
+            }
+        }
+        if (bit->slots.empty()) {
+            bit = m_transient_ring.erase(bit);
+        } else {
+            if (bit->cursor >= bit->slots.size()) bit->cursor = 0;
+            ++bit;
+        }
+    }
+
     if (freed > 0) {
         m_pending_flush.store(true, std::memory_order_release);
     }
@@ -188,6 +224,27 @@ uint64_t OptGpuEngine::trim_cold_lru(uint64_t min_idle_ms) {
             ++it;
         }
     }
+
+    auto bit = m_transient_ring.begin();
+    while (bit != m_transient_ring.end()) {
+        auto sit = bit->slots.begin();
+        while (sit != bit->slots.end()) {
+            if (!(*sit)->in_use && (now_ms >= (*sit)->last_ms) && (now_ms - (*sit)->last_ms) >= min_idle_ms) {
+                freed += (*sit)->bytes;
+                m_vram_used_bytes = (m_vram_used_bytes >= (*sit)->bytes) ? (m_vram_used_bytes - (*sit)->bytes) : 0;
+                sit = bit->slots.erase(sit);
+            } else {
+                ++sit;
+            }
+        }
+        if (bit->slots.empty()) {
+            bit = m_transient_ring.erase(bit);
+        } else {
+            if (bit->cursor >= bit->slots.size()) bit->cursor = 0;
+            ++bit;
+        }
+    }
+
     if (freed > 0) {
         m_pending_flush.store(true, std::memory_order_release);
     }
@@ -197,12 +254,13 @@ uint64_t OptGpuEngine::trim_cold_lru(uint64_t min_idle_ms) {
 uint64_t OptGpuEngine::request_purge() {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     uint64_t freed = clear_pool_locked();
-    // Always arm ClearState()+Flush() on explicit purge even if pool was empty
     m_pending_flush.store(true, std::memory_order_release);
     return freed;
 }
 
 void OptGpuEngine::release_device_resources_locked() {
+    m_gpu_timer.reset();
+    m_transient_ring.clear();
     m_pool.clear();
     m_vram_used_bytes = 0;
 
@@ -343,6 +401,7 @@ bool OptGpuEngine::ensure_device_locked(ID3D11Device* dev) {
         return false;
     }
 
+    m_gpu_timer.init(dev);
     return true;
 }
 
@@ -375,21 +434,128 @@ bool OptGpuEngine::create_tex2d_srv_uav(
 uint64_t OptGpuEngine::evict_to_budget_locked(uint64_t incoming_bytes) {
     uint64_t freed = 0;
     while (m_vram_used_bytes + incoming_bytes > kDefaultVramCap) {
-        size_t victim = static_cast<size_t>(-1);
+        bool     from_ring   = false;
+        size_t   victim_b    = static_cast<size_t>(-1);
+        size_t   victim_s    = static_cast<size_t>(-1);
         uint64_t oldest_tick = (std::numeric_limits<uint64_t>::max)();
+
         for (size_t i = 0; i < m_pool.size(); ++i) {
             if (!m_pool[i]->in_use && m_pool[i]->last_tick < oldest_tick) {
                 oldest_tick = m_pool[i]->last_tick;
-                victim = i;
+                from_ring   = false;
+                victim_s    = i;
             }
         }
-        if (victim == static_cast<size_t>(-1)) break;
-        uint64_t b = m_pool[victim]->bytes;
-        m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
-        freed += b;
-        m_pool.erase(m_pool.begin() + static_cast<ptrdiff_t>(victim));
+        for (size_t bi = 0; bi < m_transient_ring.size(); ++bi) {
+            auto& slots = m_transient_ring[bi].slots;
+            for (size_t si = 0; si < slots.size(); ++si) {
+                if (!slots[si]->in_use && slots[si]->last_tick < oldest_tick) {
+                    oldest_tick = slots[si]->last_tick;
+                    from_ring   = true;
+                    victim_b    = bi;
+                    victim_s    = si;
+                }
+            }
+        }
+
+        if (victim_s == static_cast<size_t>(-1)) break;
+
+        if (!from_ring) {
+            uint64_t b = m_pool[victim_s]->bytes;
+            m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
+            freed += b;
+            m_pool.erase(m_pool.begin() + static_cast<ptrdiff_t>(victim_s));
+        } else {
+            auto& bucket = m_transient_ring[victim_b];
+            uint64_t b = bucket.slots[victim_s]->bytes;
+            m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0;
+            freed += b;
+            bucket.slots.erase(bucket.slots.begin() + static_cast<ptrdiff_t>(victim_s));
+            if (bucket.slots.empty()) {
+                m_transient_ring.erase(m_transient_ring.begin() + static_cast<ptrdiff_t>(victim_b));
+            } else if (bucket.cursor >= bucket.slots.size()) {
+                bucket.cursor = 0;
+            }
+        }
     }
     return freed;
+}
+
+OptGpuEngine::ScopedTex OptGpuEngine::acquire_transient_ring_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt) {
+    ++m_tick;
+    const uint64_t now_ms = GetTickCount64();
+
+    TransientRingBucket* bucket = nullptr;
+    for (auto& b : m_transient_ring) {
+        if (b.width == w && b.height == h && b.format == fmt) {
+            bucket = &b;
+            break;
+        }
+    }
+
+    if (bucket && !bucket->slots.empty()) {
+        const size_t n = bucket->slots.size();
+        for (size_t probe = 0; probe < n; ++probe) {
+            const size_t idx = (bucket->cursor + probe) % n;
+            PoolTexture* pt = bucket->slots[idx].get();
+            if (!pt->in_use) {
+                pt->in_use     = true;
+                pt->last_tick  = m_tick;
+                pt->last_ms    = now_ms;
+                bucket->cursor = (idx + 1u) % n;
+                ++m_transient_hits;
+                return ScopedTex(pt);
+            }
+        }
+    }
+
+    if (bucket && bucket->slots.size() >= kMaxTransientSlotsPerKey) {
+        return acquire_tex_locked(w, h, fmt);
+    }
+
+    uint64_t pixels = 0;
+    uint64_t bytes  = 0;
+    if (!checked_mul_u64(w, h, pixels) || pixels > kMaxTexturePixels ||
+        !checked_mul_u64(pixels, bytes_per_pixel(fmt), bytes)) {
+        return ScopedTex();
+    }
+
+    uint64_t evicted = evict_to_budget_locked(bytes);
+    if (evicted >= MemoryGovernor::kMeaningfulTrimMin) {
+        m_pending_flush.store(true, std::memory_order_release);
+    }
+
+    // Re-find bucket because evict_to_budget_locked could erase empty buckets
+    bucket = nullptr;
+    for (auto& b : m_transient_ring) {
+        if (b.width == w && b.height == h && b.format == fmt) {
+            bucket = &b;
+            break;
+        }
+    }
+    if (!bucket) {
+        m_transient_ring.push_back(TransientRingBucket{ w, h, fmt, 0, {} });
+        bucket = &m_transient_ring.back();
+    }
+
+    auto entry = std::make_unique<PoolTexture>();
+    if (!create_tex2d_srv_uav(m_device.Get(), w, h, fmt, entry->tex, entry->srv, entry->uav)) {
+        return ScopedTex();
+    }
+    entry->width     = w;
+    entry->height    = h;
+    entry->format    = fmt;
+    entry->bytes     = bytes;
+    entry->last_tick = m_tick;
+    entry->last_ms   = now_ms;
+    entry->in_use    = true;
+
+    m_vram_used_bytes += bytes;
+    ++m_transient_creates;
+    PoolTexture* raw = entry.get();
+    bucket->slots.push_back(std::move(entry));
+    bucket->cursor = bucket->slots.size() % (std::max)(bucket->slots.size(), size_t(1));
+    return ScopedTex(raw);
 }
 
 OptGpuEngine::ScopedTex OptGpuEngine::acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt) {
@@ -478,6 +644,7 @@ void OptGpuEngine::dispatch_cs_locked(
 
     ctx->CSSetShader(cs, nullptr, 0);
     ctx->Dispatch(div_ceil_u32(width, 16u), div_ceil_u32(height, 16u), 1u);
+    ++m_frame_dispatches;
     guard.unbind_compute_io();
 }
 
@@ -1001,14 +1168,21 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
     dev->GetImmediateContext(ctx.GetAddressOf());
     if (!ctx) return false;
 
-    bool ok = false;
+    bool   ok         = false;
+    double gpu_ms     = 0.0;
+    double vram_kb    = 0.0;
+    int    dispatches = 0;
+    const int readbacks = (cmd.op == OptOp::ReduceStats) ? 1 : 0;
+
     {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
         if (!ensure_device_locked(dev.Get())) {
             return false;
         }
 
-        // RAII Guard saves/restores VP/BS/RS and unbinds all RTV/SRV/UAV hazards!
+        m_frame_dispatches = 0;
+
+        // Canonical PublicSDK RAII Guard saves/restores all stages & unbinds hazards!
         D3D11StateGuard state_guard(ctx.Get());
 
         // Flush after pool trim/purge to prompt driver VRAM reclaim without wiping host pipeline state
@@ -1016,66 +1190,53 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
             state_guard.flush_vram_reclaim();
         }
 
+        const bool gpu_timer_active = m_gpu_timer.begin(dev.Get(), ctx.Get());
+
         if (cmd.op == OptOp::ReduceStats) {
-            ComPtr<ID3D11ShaderResourceView> direct_srv;
-            ScopedTex src_copy;
-            ID3D11ShaderResourceView* srv = nullptr;
-            if ((desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 && desc.SampleDesc.Count == 1) {
-                if (SUCCEEDED(dev->CreateShaderResourceView(obj_tex, nullptr, direct_srv.GetAddressOf()))) {
-                    srv = direct_srv.Get();
-                }
+            // Pooled size-keyed transient UAV/SRV texture cache ring (ZERO per-frame CreateShaderResourceView!)
+            ScopedTex src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+            if (!src_ring) {
+                if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
+                return false;
             }
-            if (!srv) {
-                src_copy = acquire_tex_locked(desc.Width, desc.Height, desc.Format);
-                if (!src_copy) return false;
-                ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-                srv = src_copy->srv.Get();
-            }
-            ok = run_reduce_stats_locked(ctx.Get(), state_guard, srv, desc.Width, desc.Height, cmd.stats);
+            ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+            ok = run_reduce_stats_locked(ctx.Get(), state_guard, src_ring->srv.Get(), desc.Width, desc.Height, cmd.stats);
         } else {
-            // Snapshot input texture so SRV never aliases output UAV
-            ScopedTex src_copy = acquire_tex_locked(desc.Width, desc.Height, desc.Format);
-            if (!src_copy) return false;
-            ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-
-            ComPtr<ID3D11UnorderedAccessView> direct_uav;
-            ScopedTex fallback_dst;
-            ID3D11UnorderedAccessView* dst_uav = nullptr;
-
-            if ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0 && desc.SampleDesc.Count == 1) {
-                if (SUCCEEDED(dev->CreateUnorderedAccessView(obj_tex, nullptr, direct_uav.GetAddressOf()))) {
-                    dst_uav = direct_uav.Get();
-                }
+            // Pooled size-keyed transient UAV/SRV texture cache ring eliminates per-frame DirectUAV churn
+            // AND holds zero COM references on AviUtl2's host obj_tex!
+            ScopedTex src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+            ScopedTex dst_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+            if (!src_ring || !dst_ring) {
+                if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
+                return false;
             }
-            if (!dst_uav) {
-                fallback_dst = acquire_tex_locked(desc.Width, desc.Height, desc.Format);
-                if (!fallback_dst) return false;
-                dst_uav = fallback_dst->uav.Get();
-            }
+            ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+
+            ID3D11UnorderedAccessView* dst_uav = dst_ring->uav.Get();
 
             switch (cmd.op) {
                 case OptOp::FastBlur:
-                    ok = run_fast_blur_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_fast_blur_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                               desc.Width, desc.Height, cmd.blur);
                     break;
                 case OptOp::FastGlow:
-                    ok = run_fast_glow_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_fast_glow_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                               desc.Width, desc.Height, cmd.glow);
                     break;
                 case OptOp::FastOutline:
-                    ok = run_fast_outline_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_fast_outline_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                                  desc.Width, desc.Height, cmd.outline);
                     break;
                 case OptOp::ResizeAnime4K:
-                    ok = run_resize_anime4k_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_resize_anime4k_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                                    desc.Width, desc.Height, cmd.a4k);
                     break;
                 case OptOp::OklabKey:
-                    ok = run_oklab_key_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_oklab_key_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                               desc.Width, desc.Height, cmd.key);
                     break;
                 case OptOp::NoiseGrain:
-                    ok = run_noise_grain_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    ok = run_noise_grain_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
                                                 desc.Width, desc.Height, frame, cmd.noise);
                     break;
                 default:
@@ -1083,11 +1244,16 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
                     break;
             }
 
-            if (ok && fallback_dst) {
+            if (ok) {
                 state_guard.unbind_compute_io();
-                ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_dst->tex.Get(), 0, nullptr);
+                ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, dst_ring->tex.Get(), 0, nullptr);
             }
         }
+
+        gpu_ms = gpu_timer_active ? m_gpu_timer.end(ctx.Get()) : m_gpu_timer.poll(ctx.Get());
+        m_last_gpu_ms = gpu_ms;
+        vram_kb       = static_cast<double>(m_vram_used_bytes) / 1024.0;
+        dispatches    = (m_frame_dispatches > 0) ? m_frame_dispatches : 1;
 
         if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
             state_guard.flush_vram_reclaim();
@@ -1096,7 +1262,7 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
 
     if (g_telemetry) {
         const double dt_us = g_telemetry->qpc_us() - t0;
-        g_telemetry->record_metric(op_metric_name(cmd.op), dt_us, 0.0, 1, 0);
+        g_telemetry->record_gpu_metric(op_metric_name(cmd.op), dt_us, gpu_ms, vram_kb, dispatches, readbacks);
     }
 
     return ok;

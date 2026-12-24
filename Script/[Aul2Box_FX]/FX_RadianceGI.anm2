@@ -1,5 +1,6 @@
 --label:Aul2Box_FX\Lighting
 --require:2003500
+--filter
 --information:GfxCore 2D Radiance Cascades Real-Time Global Illumination (Sannikov 2024 + JFA SDF + AgX)
 --select@backend:Engine=0,Auto (GPU Hub -> HLSL)=0,Tier-1 HLSL Zero-Readback=1
 --track@num_cascades:Cascades,2,6,5,1

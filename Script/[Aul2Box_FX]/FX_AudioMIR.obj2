@@ -54,7 +54,8 @@ local nat_analyze = nil
 if nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function"
    and type(pcm_buf) == "table" and (n_pcm or 0) >= 256 then
     _G._AU2_MIR_NATIVE = _G._AU2_MIR_NATIVE or {}
-    local mkey = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+    _G._AU2_MIR_NATIVE_SEQ = (_G._AU2_MIR_NATIVE_SEQ or 0) + 1
+    local mkey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
     local sr_sig = math.floor(sr + 0.5)
     local ent = _G._AU2_MIR_NATIVE[mkey]
     local valid = (type(ent) == "table" and ent.h ~= nil)
@@ -65,6 +66,19 @@ if nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "
         elseif type(ent) == "number" and type(nat.destroy) == "function" then
             pcall(nat.destroy, ent)
         end
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_MIR_NATIVE) do
+            if k ~= mkey then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 32 and oldest_k then
+            local ev = _G._AU2_MIR_NATIVE[oldest_k]
+            if type(ev) == "table" and ev.h and type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
+            _G._AU2_MIR_NATIVE[oldest_k] = nil
+        end
         local ok_c, hnd = pcall(nat.audio_mir_create, sr)
         if ok_c and hnd then
             local gc_guard = nil
@@ -72,12 +86,14 @@ if nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "
                 local ok_w, ud = pcall(nat.wrap_handle, hnd)
                 if ok_w then gc_guard = ud end
             end
-            ent = { h = hnd, gc = gc_guard, sr = sr_sig }
+            ent = { h = hnd, gc = gc_guard, sr = sr_sig, seq = _G._AU2_MIR_NATIVE_SEQ }
             _G._AU2_MIR_NATIVE[mkey] = ent
         else
             ent = nil
             _G._AU2_MIR_NATIVE[mkey] = nil
         end
+    else
+        ent.seq = _G._AU2_MIR_NATIVE_SEQ
     end
     local mir_h = ent and ent.h or nil
     if mir_h then
@@ -133,15 +149,25 @@ end
 
 -- Per-bin One-Euro adaptive temporal smoothing + Half-Wave Rectified Log-Spectral Flux Onset Detector
 _G._AU2_MIR = _G._AU2_MIR or {}
-local st_key = tostring(obj.effect_id or 1)
+_G._AU2_MIR_SEQ = (_G._AU2_MIR_SEQ or 0) + 1
+local st_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 local mir = _G._AU2_MIR[st_key]
 if not mir then
-    mir = { oe = {}, prev = {}, flux_env = 0.0 }
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_MIR) do
+        n_live = n_live + 1
+        local s = (type(v) == "table" and v.seq) or 0
+        if s < oldest_seq then oldest_seq = s; oldest_k = k end
+    end
+    if n_live >= 32 and oldest_k then _G._AU2_MIR[oldest_k] = nil end
+    mir = { oe = {}, prev = {}, flux_env = 0.0, seq = _G._AU2_MIR_SEQ }
     for i = 1, 84 do
         mir.oe[i] = G.one_euro_new(smooth_min, 0.08, 1.0, 0.0)
         mir.prev[i] = 0.0
     end
     _G._AU2_MIR[st_key] = mir
+else
+    mir.seq = _G._AU2_MIR_SEQ
 end
 
 local flux = 0.0
@@ -163,8 +189,31 @@ if nat_analyze and nat_analyze.onset and nat_analyze.onset > 0.5 then
     onset_val = math.max(onset_val, 0.85 * onset_sens)
 end
 mir.flux_env = math.max(onset_val, mir.flux_env * math.exp(-dt * 7.5))
-local tempo, beat = obj.getinfo("bpm")
-local beat_pulse = (type(tempo) == "number" and tempo > 0 and type(beat) == "number") and (math.max(0.0, 1.0 - (beat % 1.0) * 3.0) * 0.35) or 0.0
+local beat_pulse = 0.0
+local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + (obj.frame or 0)) * dt)) or (obj.time or 0.0)
+local ok_bl, bl = pcall(obj.getinfo, "bpm_list")
+if ok_bl and type(bl) == "table" and #bl > 0 then
+    local cur_b = bl[1]
+    for bi = 1, #bl do
+        local item = bl[bi]
+        if type(item) == "table" and type(item.start) == "number" and item.start <= scene_t + 1e-6 then
+            cur_b = item
+        end
+    end
+    if type(cur_b) == "table" and type(cur_b.tempo) == "number" and cur_b.tempo > 0 then
+        local off = (type(cur_b.offset) == "number") and cur_b.offset or (cur_b.start or 0.0)
+        local bpos = (scene_t - off) * (cur_b.tempo / 60.0)
+        local bph = bpos - math.floor(bpos)
+        beat_pulse = math.max(0.0, 1.0 - bph * 3.0) * 0.35
+    end
+else
+    local ok_b, tempo, _, boff = pcall(obj.getinfo, "bpm")
+    if ok_b and type(tempo) == "number" and tempo > 0 then
+        local bpos = (scene_t - (type(boff) == "number" and boff or 0.0)) * (tempo / 60.0)
+        local bph = bpos - math.floor(bpos)
+        beat_pulse = math.max(0.0, 1.0 - bph * 3.0) * 0.35
+    end
+end
 if beat_pulse <= 0.0 and nat_analyze and nat_analyze.beat_phase then
     beat_pulse = math.max(0.0, 1.0 - (nat_analyze.beat_phase % 1.0) * 3.0) * 0.35
 end

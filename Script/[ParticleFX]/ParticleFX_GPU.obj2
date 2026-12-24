@@ -1,6 +1,6 @@
 --label:ParticleFX\GPU Volumetric & 1M Particles
 --require:2003500
---information:ParticleFX GPU 1M-Particle Engine & 3D Volumetric Clouds / Fire / Smoke / God-Ray Fog (Zero-Copy HDR ParticleFX.aux2 + HLSL Fallback) v1.0
+--information:ParticleFX GPU 1M-Particle Engine (Radix Sort + Depth Collision + Layer RGB) & Half-Res Bilateral Clouds / Fire / God-Ray Fog v2.0
 --select@vol_mode:エンジンモード=0,GPU 100万粒子 (Curl+吸引子+Instanced HDR)=0,3D ボリュメトリック雲 (Nubis Perlin-Worley)=1,3D ボリュメトリック炎・爆発・煙 (Blackbody)=2,ボリュメトリック霧・スポット光ゴッドレイ=3
 --track@canvas_w:キャンバス幅,128,3840,1280,8
 --track@canvas_h:キャンバス高,128,2160,720,8
@@ -17,7 +17,7 @@
 --track@pt_vortex:放射渦,-20,20,0.4,0.1
 --track@pt_drag:空気抵抗,0,5,0.35,0.01
 --select@pt_shape:スプライト形状=0,HDR発光オーブ=0,シネマボケ円=1,速度ストレッチ軌跡=2,4点スパークル=3
---select@pt_blend:合成モード=0,加算HDRグロー(超高速)=0,深度Bitonicソート透過=1
+--select@pt_blend:合成モード=0,加算HDRグロー(超高速)=0,深度Radixソート透過=1
 --track@pt_size:粒子サイズ,0.005,0.5,0.045,0.001
 --track@pt_hdr:HDR発光ブースト,0.1,16,2.4,0.05
 --color@pt_col_a:開始カラー,0x38ccff

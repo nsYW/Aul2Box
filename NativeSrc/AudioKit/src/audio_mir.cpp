@@ -16,49 +16,7 @@ inline uint32_t read_u32_le(const uint8_t* p) noexcept {
          | (static_cast<uint32_t>(p[3]) << 24);
 }
 
-// In-place iterative Radix-2 Cooley-Tukey FFT (N must be power of 2)
-void fft_radix2_inplace(float* re, float* im, int n) noexcept {
-    int j = 0;
-    for (int i = 1; i < n; ++i) {
-        int bit = n >> 1;
-        while (j & bit) {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if (i < j) {
-            std::swap(re[i], re[j]);
-            std::swap(im[i], im[j]);
-        }
-    }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = -kTwoPi / static_cast<double>(len);
-        const double wlen_r = std::cos(ang);
-        const double wlen_i = std::sin(ang);
-        const int half = len >> 1;
-        for (int i = 0; i < n; i += len) {
-            double wr = 1.0;
-            double wi = 0.0;
-            for (int k = 0; k < half; ++k) {
-                const int u_idx = i + k;
-                const int v_idx = u_idx + half;
-                const double ur = static_cast<double>(re[u_idx]);
-                const double ui = static_cast<double>(im[u_idx]);
-                const double vr = static_cast<double>(re[v_idx]);
-                const double vi = static_cast<double>(im[v_idx]);
-                const double tr = vr * wr - vi * wi;
-                const double ti = vr * wi + vi * wr;
-                re[u_idx] = static_cast<float>(ur + tr);
-                im[u_idx] = static_cast<float>(ui + ti);
-                re[v_idx] = static_cast<float>(ur - tr);
-                im[v_idx] = static_cast<float>(ui - ti);
-                const double nwr = wr * wlen_r - wi * wlen_i;
-                wi = wr * wlen_i + wi * wlen_r;
-                wr = nwr;
-            }
-        }
-    }
-}
+// Uses shared saudio::fft_radix2_inplace from common_audio.hpp
 
 void normalize_flux_band(std::vector<float>& v) noexcept {
     if (v.empty()) return;
