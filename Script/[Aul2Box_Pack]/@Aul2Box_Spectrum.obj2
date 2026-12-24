@@ -14,6 +14,15 @@
 --hide@vis_mirror:bar_mode==6
 --check@vis_peaks:ピーク帽,1
 --hide@vis_peaks:bar_mode~=0
+--track@vis_pk_wait:ピーク待機,0,60,12,1
+--hide@vis_pk_wait:bar_mode~=0
+--hide@vis_pk_wait:vis_peaks==0
+--track@vis_pk_grav:ピーク重力,0.1,10,1.45,0.05
+--hide@vis_pk_grav:bar_mode~=0
+--hide@vis_pk_grav:vis_peaks==0
+--check@vis_pk_only:ピークのみ,0
+--hide@vis_pk_only:bar_mode~=0
+--hide@vis_pk_only:vis_peaks==0
 --track@vis_beat_pulse:ビート拡,0,100,18,1
 --hide@vis_beat_pulse:bar_mode==6
 --check@vis_hdr_glow:発光暈し,1
@@ -25,6 +34,8 @@
 --track@m0_gap:隙間比率,0,80,25,1
 --track@m0_span_w:横幅比率,20,100,88,1
 --track@m0_max_h:最大高さ,10,90,42,1
+--track@m0_led_segs:LED段数,0,64,0,1
+--track@m0_led_gap:LED隙間%,0,80,22,1
 --group@grp_b3:3D設定,true
 --hide@grp_b3:bar_mode==0
 --hide@grp_b3:bar_mode>3
@@ -163,8 +174,8 @@ local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and 
 
 _G._AU2_VIS_BAR = _G._AU2_VIS_BAR or {}
 _G._AU2_VIS_BAR_SEQ = (_G._AU2_VIS_BAR_SEQ or 0) + 1
-local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local sr_sig = math_floor(sr + 0.5)
+local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_BAR[vkey]
 if not vst or frame < vst.last_frame or frame == 0 then
@@ -186,16 +197,17 @@ if not vst or frame < vst.last_frame or frame == 0 then
     local prev_sr = vst and vst.mir_sr or 0
     vst = {
         last_frame = -1, mir_h = prev_h, mir_gc = prev_gc, mir_sr = prev_sr,
-        smooth84 = {}, oe84 = {}, peak84 = {}, peak_vel = {}, prev_log = {},
+        smooth84 = {}, oe84 = {}, peak84 = {}, peak_vel = {}, peak_wait = {}, prev_log = {},
         flux_env = 0.0, history = {}, seq = _G._AU2_VIS_BAR_SEQ
     }
     for i = 1, 84 do
-        vst.smooth84[i], vst.peak84[i], vst.peak_vel[i], vst.prev_log[i] = 0.0, 0.0, 0.0, 0.0
+        vst.smooth84[i], vst.peak84[i], vst.peak_vel[i], vst.peak_wait[i], vst.prev_log[i] = 0.0, 0.0, 0.0, 0, 0.0
         vst.oe84[i] = G.one_euro_new(oe_fmin, 0.08, 1.0, 0.0)
     end
     _G._AU2_VIS_BAR[vkey] = vst
 else
     vst.seq = _G._AU2_VIS_BAR_SEQ
+    if type(vst.peak_wait) ~= "table" then vst.peak_wait = {} end
 end
 
 local raw84, chroma12, used_native, nat_analyze = {}, {}, false, nil
@@ -273,6 +285,8 @@ if not used_native then
 end
 
 local is_mir = (mode >= 4)
+local pk_wait_f = math_floor(safe_clamp(vis_pk_wait, 0, 60, 12))
+local pk_grav_v = safe_clamp(vis_pk_grav, 0.1, 10.0, 1.45)
 local flux = 0.0
 local inv_log6 = 1.0 / math_log(6.0)
 local inv_log7 = 1.0 / math_log(7.0)
@@ -298,8 +312,14 @@ for i = 1, 84 do
             sm = (v > cur) and (cur*0.35 + v*0.65) or (cur*decay + v*(1-decay))
         end
         vst.smooth84[i] = sm
-        if sm >= (vst.peak84[i] or 0.0) then vst.peak84[i], vst.peak_vel[i] = sm, 0.0
-        else vst.peak_vel[i] = (vst.peak_vel[i] or 0.0) + dt*1.45; vst.peak84[i] = math_max(sm, (vst.peak84[i] or 0.0) - vst.peak_vel[i]*dt) end
+        if sm >= (vst.peak84[i] or 0.0) then
+            vst.peak84[i], vst.peak_vel[i], vst.peak_wait[i] = sm, 0.0, pk_wait_f
+        elseif (vst.peak_wait[i] or 0) > 0 then
+            vst.peak_wait[i] = vst.peak_wait[i] - 1
+        else
+            vst.peak_vel[i] = (vst.peak_vel[i] or 0.0) + dt * pk_grav_v
+            vst.peak84[i] = math_max(sm, (vst.peak84[i] or 0.0) - vst.peak_vel[i] * dt)
+        end
     end
     local pc = ((i - 1) % 12) + 1
     chroma12[pc] = chroma12[pc] + (vst.smooth84[i] or v) * (1.0 / 7.0)
@@ -369,19 +389,64 @@ if mode == 0 then
     local bar_w  = step_x * (1.0 - safe_clamp(m0_gap, 0, 80, 25) * 0.01)
     local max_h  = h * (safe_clamp(m0_max_h, 10, 90, 42) * 0.01) * pulse_sc
     local base_y = (vis_mirror ~= 0) and 0.0 or (h * 0.25)
+    local led_segs = math_floor(safe_clamp(m0_led_segs, 0, 64, 0))
+    local led_gap_r = safe_clamp(m0_led_gap, 0.0, 80.0, 22.0) * 0.01
+    local pk_only = (vis_peaks ~= 0 and vis_pk_only ~= 0)
+    local cell_step = (led_segs > 0) and (max_h / led_segs) or 0.0
+    local cell_h = (led_segs > 0) and math_max(1.2, cell_step * (1.0 - led_gap_r)) or 0.0
     for i = 1, nb do
         local u = (i - 1) / math_max(nb - 1, 1)
         local v, pk = sample_bin(vst.smooth84, i, nb), sample_bin(vst.peak84, i, nb)
         local bh, cx = math_max(3.0, v * max_h), -span_w * 0.5 + (i - 0.5) * step_x
         local cr, cg, cb = eval_palette(u)
         local boost, x0, x1 = 1.0 + pulse * 0.45, cx - bar_w * 0.5, cx + bar_w * 0.5
-        add_quad(x0, base_y-bh, 0, x1, base_y-bh, 0, x1, base_y, 0, x0, base_y, 0, cr*boost, cg*boost, cb*boost, 0.95)
-        if vis_mirror ~= 0 then
-            add_quad(x0, base_y+2, 0, x1, base_y+2, 0, x1, base_y+2+bh*0.65, 0, x0, base_y+2+bh*0.65, 0, cr*0.55, cg*0.55, cb*0.55, 0.65)
+        if not pk_only then
+            if led_segs > 0 then
+                local n_lit = math_max(1, math_min(led_segs, math_floor((v * max_h) / math_max(cell_step, 1e-4) + 0.5)))
+                for s = 0, n_lit - 1 do
+                    local su = s / math_max(led_segs - 1, 1)
+                    local lb = boost * (0.80 + 0.35 * su)
+                    local cy1 = base_y - s * cell_step
+                    local cy0 = cy1 - cell_h
+                    add_quad(x0, cy0, 0, x1, cy0, 0, x1, cy1, 0, x0, cy1, 0, cr * lb, cg * lb, cb * lb, 0.95)
+                end
+                if vis_mirror ~= 0 then
+                    local m_step = cell_step * 0.65
+                    local m_ch = math_max(1.0, m_step * (1.0 - led_gap_r))
+                    for s = 0, n_lit - 1 do
+                        local my0 = base_y + 2.0 + s * m_step
+                        local my1 = my0 + m_ch
+                        add_quad(x0, my0, 0, x1, my0, 0, x1, my1, 0, x0, my1, 0, cr * 0.55, cg * 0.55, cb * 0.55, 0.62)
+                    end
+                end
+            else
+                add_quad(x0, base_y-bh, 0, x1, base_y-bh, 0, x1, base_y, 0, x0, base_y, 0, cr*boost, cg*boost, cb*boost, 0.95)
+                if vis_mirror ~= 0 then
+                    add_quad(x0, base_y+2, 0, x1, base_y+2, 0, x1, base_y+2+bh*0.65, 0, x0, base_y+2+bh*0.65, 0, cr*0.55, cg*0.55, cb*0.55, 0.65)
+                end
+            end
         end
         if vis_peaks ~= 0 then
-            local py, ch = base_y - math_max(bh+4, pk*max_h+4), math_max(3.0, bar_w*0.45)
-            add_quad(x0, py-ch, 0, x1, py-ch, 0, x1, py, 0, x0, py, 0, 1, 1, 1, 0.95)
+            if led_segs > 0 then
+                local pk_cell = math_max(1, math_min(led_segs, math_floor((pk * max_h) / math_max(cell_step, 1e-4) + 0.5)))
+                local py1 = base_y - pk_cell * cell_step
+                local py0 = py1 - cell_h
+                add_quad(x0, py0, 0, x1, py0, 0, x1, py1, 0, x0, py1, 0, 1, 1, 1, 0.96)
+                if vis_mirror ~= 0 and pk_only then
+                    local m_step = cell_step * 0.65
+                    local m_ch = math_max(1.0, m_step * (1.0 - led_gap_r))
+                    local my0 = base_y + 2.0 + pk_cell * m_step
+                    add_quad(x0, my0, 0, x1, my0, 0, x1, my0 + m_ch, 0, x0, my0 + m_ch, 0, cr * 0.75, cg * 0.75, cb * 0.75, 0.65)
+                end
+            else
+                local py_raw = pk_only and (pk * max_h + 4.0) or math_max(bh + 4.0, pk * max_h + 4.0)
+                local py, ch = base_y - py_raw, math_max(3.0, bar_w * 0.45)
+                add_quad(x0, py-ch, 0, x1, py-ch, 0, x1, py, 0, x0, py, 0, 1, 1, 1, 0.95)
+                if vis_mirror ~= 0 and pk_only then
+                    local my = base_y + 2.0 + py_raw * 0.65
+                    add_quad(x0, my, 0, x1, my, 0, x1, my + ch, 0, x0, my + ch, 0, cr * 0.75, cg * 0.75, cb * 0.75, 0.65)
+                end
+            end
         end
     end
 elseif mode == 1 then
@@ -1135,6 +1200,8 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --track@m5_pts:解像度,32,512,240,4
 --track@m5_amp:波形振幅,10,600,150,1
 --track@m5_thick:線太さ,1,60,4.5,0.5
+--track@os_th_sub:閾値減算,0,100,0,0.5
+--track@os_sharp:尖鋭化,1,6,1.0,0.05
 --check@m5_trigger:ゼロ安定,1
 --hide@m5_trigger:osc_mode>1
 --group@grp_os:オシロ設定,true
@@ -1200,7 +1267,7 @@ end
 local G = load_aul2box()
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
-local math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local math_abs, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local TWO_PI = 2.0 * math_pi
 
 local function safe_clamp(v, lo, hi, def)
@@ -1217,8 +1284,18 @@ local gint = safe_clamp(vis_glow_int, 0.0, 3.0, 1.0)
 local osc_n = math_floor(safe_clamp(m5_pts, 32, 512, 240))
 local amp_o = safe_clamp(m5_amp, 10.0, 600.0, 150.0)
 local thick_o = safe_clamp(m5_thick, 1.0, 60.0, 4.5)
+local th_sub = safe_clamp(os_th_sub, 0.0, 100.0, 0.0) * 0.01
+local sharp_p = safe_clamp(os_sharp, 1.0, 6.0, 1.0)
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+
+local function shape_wave_v(v)
+    local av = math_abs(v)
+    if av <= th_sub then return 0.0 end
+    local nv = (av - th_sub) / math_max(1.0 - th_sub, 0.05)
+    if sharp_p > 1.001 then nv = nv ^ sharp_p end
+    return (v >= 0.0) and nv or -nv
+end
 
 local pal_stops = {}
 if type(vis_cols) == "table" and #vis_cols > 0 then
@@ -1285,14 +1362,14 @@ if frame ~= vst.last_frame then
             local p1 = math_min(np, p0 + 1)
             local fr = pf - p0
             local sv = ((pcm_buf[p0] or 0.0)*(1-fr) + (pcm_buf[p1] or 0.0)*fr) / 32768.0
-            w_snap[i] = G.clamp(sv * gain * 1.45, -2.2, 2.2)
+            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 1.45), -2.2, 2.2)
         end
     else
         local ph0 = (m5_trigger ~= 0) and 0.0 or (t * 4.5)
         for i = 1, osc_n do
             local u = (i - 1) / math_max(osc_n - 1, 1)
             local sv = math_sin(u*TWO_PI*3 + ph0)*0.45 + math_sin(u*TWO_PI*7 - t*2.2)*0.18 + math_sin(u*TWO_PI*13 + t*5.0)*0.08
-            w_snap[i] = G.clamp(sv * gain * 0.85, -2.0, 2.0)
+            w_snap[i] = G.clamp(shape_wave_v(sv * gain * 0.85), -2.0, 2.0)
         end
     end
     table.insert(vst.wave_history, 1, w_snap)
@@ -1395,10 +1472,10 @@ if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_osc", "o
 if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
 
 @3D立体波形
---information:Aul2Box 3D立体波形 (3D棒/カラー板/線立方体/リング道/同心円/球面波形 6様式オーディオ立体描画)
+--information:Aul2Box 3D立体波形 (3D棒/カラー板/線立方体/リング道/同心円/球面波形/3D波格子/球上音粒子 8様式オーディオ立体描画)
 --label:Aul2Box\音図形
 --require:2003500
---select@v3_mode:波形種=0,3D棒=0,カラー板=1,線立方体=2,リング道=3,同心円=4,球面波形=5
+--select@v3_mode:波形種=0,3D棒=0,カラー板=1,線立方体=2,リング道=3,同心円=4,球面波形=5,3D波格子(ウェイブ)=6,球上音粒子=7
 --track@v3_w:出力幅,256,3840,1280,8
 --track@v3_h:出力高,256,2160,720,8
 --trackgroup@v3_w,v3_h:出力寸法
@@ -1412,15 +1489,33 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --hide@v3_gap:v3_mode>2
 --track@v3_lw:線幅,0.8,16,2.4,0.2
 --hide@v3_lw:v3_mode==0
+--hide@v3_lw:v3_mode==7
 --track@v3_pitch:俯角,-85,85,26,0.5
 --track@v3_yaw:旋回角,-360,360,24,0.5
 --track@v3_spin:自動回転,-180,180,16,0.5
 --check@v3_mirror:鏡像対称,1
 --hide@v3_mirror:v3_mode==5
+--hide@v3_mirror:v3_mode==7
 --colorlist@v3_cols:低域色|中域色|高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@v3_glow:発光暈し,1
 --track@v3_gint:発光強度,0,3,1.0,0.05
 --hide@v3_gint:v3_glow==0
+--group@grp_v3_wv:3D波格子設定,true
+--hide@grp_v3_wv:v3_mode~=6
+--track@v3_zrows:奥行行数,4,36,16,1
+--track@v3_smooth:平坦化回数,0,6,1,1
+--track@v3_noise:ノイズ高,0,300,35,1
+--check@v3_dots:頂点表示,1
+--check@v3_lat_x:横格子線,1
+--check@v3_lat_z:縦格子線,1
+--check@v3_drop:垂下線,0
+--group@grp_v3_sp:球上音粒子設定,true
+--hide@grp_v3_sp:v3_mode~=7
+--track@v3_yphase:Y位相,-360,360,0,1
+--track@v3_yspd:位相速度,-180,180,30,1
+--track@v3_yratio:Y比%,10,300,100,1
+--track@v3_vis_pct:表示列数%,5,100,100,1
+--track@v3_ptsz:粒子径,1,32,5,0.5
 
 --[[pixelshader@ps_vis_hdr_3d:
 Texture2D src : register(t0);
@@ -1484,7 +1579,7 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
-local mode  = math_floor(safe_clamp(v3_mode, 0, 5, 0))
+local mode  = math_floor(safe_clamp(v3_mode, 0, 7, 0))
 local w     = math_floor(safe_clamp(v3_w, 128, 8192, 1280))
 local h     = math_floor(safe_clamp(v3_h, 128, 8192, 720))
 local gain  = safe_clamp(v3_gain, 0.1, 10.0, 2.0)
@@ -1793,7 +1888,7 @@ elseif mode == 4 then
             px0, py0 = sx, sy
         end
     end
-else
+elseif mode == 5 then
     local lats = math_max(6, math_min(20, math_floor(res * 0.55)))
     local lons = math_max(12, math_min(36, res))
     local base_r = span * 0.30
@@ -1826,6 +1921,142 @@ else
             add_seg(sx_g[i00], sy_g[i00], sx_g[i10], sy_g[i10], cr * boost, cg * boost, cb * boost, 0.88, hw)
             if il > 0 then add_seg(sx_g[i00], sy_g[i00], sx_g[i01], sy_g[i01], cr * boost, cg * boost, cb * boost, 0.62, hw * 0.8) end
         end
+    end
+elseif mode == 6 then
+    local zrows = math_floor(safe_clamp(v3_zrows, 4, 36, 16))
+    local xcols = math_max(6, math_min(64, res))
+    local sm_pass = math_floor(safe_clamp(v3_smooth, 0, 6, 1))
+    local n_amp = safe_clamp(v3_noise, 0.0, 300.0, 35.0)
+    local show_dots = (v3_dots ~= 0)
+    local show_lx = (v3_lat_x ~= 0)
+    local show_lz = (v3_lat_z ~= 0)
+    local show_drop = (v3_drop ~= 0)
+    local grid_d = span * 0.92
+    local hw = lw_v * 0.45
+
+    local hg, hg2 = {}, {}
+    for r = 1, zrows do
+        local ru = (r - 1) / math_max(zrows - 1, 1)
+        local hist = vst.history[math_min(r, math_max(1, #vst.history))] or vst.smooth84
+        for c = 1, xcols do
+            local u = (c - 1) / math_max(xcols - 1, 1)
+            local u_m = (v3_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+            local aud_h = sample_bin(hist, u_m) * amp_v
+            local n_val = 0.0
+            if n_amp > 0.01 then
+                local nx = u * 3.8 + t * 0.55
+                local nz = ru * 3.2 - t * 0.42
+                if type(G.simplex2) == "function" then
+                    n_val = (G.simplex2(nx, nz) * 0.70 + G.simplex2(nx * 2.1 + 7.3, nz * 2.1 - 3.1) * 0.30) * n_amp
+                else
+                    n_val = (math_sin(nx * 2.4 + nz * 1.6) * 0.55 + math_cos(nz * 3.1 - nx * 1.9 + t * 1.4) * 0.45) * n_amp
+                end
+            end
+            local twist_w = math_sin((u - 0.5) * twist + ru * 2.2) * (amp_v * 0.12)
+            hg[(r - 1) * xcols + c] = aud_h + n_val + twist_w
+        end
+    end
+    for _ = 1, sm_pass do
+        for r = 1, zrows do
+            local r0 = math_max(1, r - 1)
+            local r1 = math_min(zrows, r + 1)
+            for c = 1, xcols do
+                local c0 = math_max(1, c - 1)
+                local c1 = math_min(xcols, c + 1)
+                local idx = (r - 1) * xcols + c
+                hg2[idx] = (hg[idx] * 4.0 + hg[(r0 - 1) * xcols + c] + hg[(r1 - 1) * xcols + c] + hg[(r - 1) * xcols + c0] + hg[(r - 1) * xcols + c1]) * 0.125
+            end
+        end
+        hg, hg2 = hg2, hg
+    end
+
+    local px_g, py_g, pz_g, fx_g, fy_g, sc_g = {}, {}, {}, {}, {}, {}
+    for r = 1, zrows do
+        local ru = (r - 1) / math_max(zrows - 1, 1)
+        local vz = (ru - 0.5) * grid_d
+        for c = 1, xcols do
+            local u = (c - 1) / math_max(xcols - 1, 1)
+            local vx = (u - 0.5) * span
+            local idx = (r - 1) * xcols + c
+            local sx, sy, rz = proj3(vx, -hg[idx], vz)
+            px_g[idx], py_g[idx], pz_g[idx] = sx, sy, rz
+            sc_g[idx] = focal / math_max(cam_z + rz, 100.0)
+            if show_drop then
+                fx_g[idx], fy_g[idx] = proj3(vx, 0.0, vz)
+            end
+        end
+    end
+
+    for r = zrows, 1, -1 do
+        local ru = (r - 1) / math_max(zrows - 1, 1)
+        local df = 1.0 - ru * 0.62
+        local la = G.clamp(0.88 * df, 0.14, 0.94)
+        for c = 1, xcols do
+            local u = (c - 1) / math_max(xcols - 1, 1)
+            local u_m = (v3_mirror ~= 0) and (1.0 - math_abs(u * 2.0 - 1.0)) or u
+            local idx = (r - 1) * xcols + c
+            local hn = G.saturate((hg[idx] + n_amp) / math_max(amp_v + n_amp, 1.0))
+            local cr, cg, cb = eval_palette(G.saturate(u_m * 0.68 + hn * 0.32))
+            local boost = 0.80 + hn * 0.75 + pulse * 0.25
+            if show_drop then
+                add_seg(px_g[idx], py_g[idx], fx_g[idx], fy_g[idx], cr * 0.72, cg * 0.72, cb * 0.72, la * 0.45, math_max(0.6, hw * 0.65))
+            end
+            if show_lx and c < xcols then
+                local i_r = idx + 1
+                add_seg(px_g[idx], py_g[idx], px_g[i_r], py_g[i_r], cr * boost, cg * boost, cb * boost, la, hw)
+            end
+            if show_lz and r < zrows then
+                local i_d = idx + xcols
+                add_seg(px_g[idx], py_g[idx], px_g[i_d], py_g[i_d], cr * boost * 0.85, cg * boost * 0.85, cb * boost * 0.85, la * 0.80, hw * 0.85)
+            end
+            if show_dots then
+                local dr = math_max(1.4, (lw_v * 1.15 + hn * 2.6) * sc_g[idx])
+                local sx, sy = px_g[idx], py_g[idx]
+                local da = G.clamp(la * 1.08, 0.20, 0.98)
+                add_quad(sx, sy - dr, sx + dr, sy, sx, sy + dr, sx - dr, sy, cr * (boost + 0.25), cg * (boost + 0.25), cb * (boost + 0.25), da)
+            end
+        end
+    end
+else
+    local yph = (safe_clamp(v3_yphase, -360.0, 360.0, 0.0) + t * safe_clamp(v3_yspd, -180.0, 180.0, 30.0)) / 360.0
+    local yrat = safe_clamp(v3_yratio, 10.0, 300.0, 100.0) * 0.01
+    local vis_f = safe_clamp(v3_vis_pct, 5.0, 100.0, 100.0) * 0.01
+    local ptsz = safe_clamp(v3_ptsz, 1.0, 32.0, 5.0)
+    local lats = math_max(6, math_min(36, math_floor(res * 0.75)))
+    local base_r = span * 0.34
+    local dots = {}
+    for il = 0, lats - 1 do
+        local vl = ((il + 0.5) / lats + yph) % 1.0
+        if vl < 0.0 then vl = vl + 1.0 end
+        if vl <= vis_f then
+            local phi = vl * math_pi
+            local sp, cp = math_sin(phi), math_cos(phi)
+            local n_ring = math_max(4, math_floor(res * 1.45 * math_max(0.16, sp) + 0.5))
+            for io = 0, n_ring - 1 do
+                local uo = io / n_ring
+                local th = uo * TWO_PI + vl * twist
+                local ub = G.saturate(vl * 0.62 + (1.0 - math_abs(uo * 2.0 - 1.0)) * 0.38)
+                local lv = sample_bin(vst.smooth84, ub)
+                local rr = base_r + lv * amp_v * 0.72
+                local sx, sy, rz = proj3(rr * sp * math_cos(th), rr * cp * yrat, rr * sp * math_sin(th))
+                local p_sc = focal / math_max(cam_z + rz, 100.0)
+                dots[#dots + 1] = { sx = sx, sy = sy, rz = rz, sc = p_sc, lv = lv, u = vl }
+            end
+        end
+    end
+    table.sort(dots, function(a, b) return a.rz > b.rz end)
+    for di = 1, #dots do
+        local d = dots[di]
+        local cr, cg, cb = eval_palette(d.u)
+        local df = G.clamp(1.0 - (d.rz / math_max(base_r * 2.5, 100.0)) * 0.45, 0.22, 1.0)
+        local dr = math_max(1.2, ptsz * (0.65 + d.lv * 0.95) * d.sc)
+        local boost = (0.90 + d.lv * 0.95 + pulse * 0.30) * (0.65 + 0.45 * df)
+        local da = G.clamp(0.92 * df, 0.16, 0.98)
+        local sx, sy = d.sx, d.sy
+        local dr7 = dr * 0.7071
+        add_quad(sx, sy - dr, sx + dr7, sy - dr7, sx + dr, sy, sx + dr7, sy + dr7, cr * boost, cg * boost, cb * boost, da)
+        add_quad(sx, sy - dr, sx + dr7, sy + dr7, sx, sy + dr, sx - dr7, sy + dr7, cr * boost, cg * boost, cb * boost, da)
+        add_quad(sx, sy - dr, sx - dr7, sy + dr7, sx - dr, sy, sx - dr7, sy - dr7, cr * boost, cg * boost, cb * boost, da)
     end
 end
 

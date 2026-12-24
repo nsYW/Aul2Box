@@ -6,10 +6,20 @@
 --group@grp_rb_base:剛体設定,true
 --hide@grp_rb_base:p2d_engine~=0
 --track@p2_world_id:物理場ID,1,16,1,1
---select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2
+--select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2,公転地形=3,自転地形=4
 --select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4
 --check@p2_auto:自動寸法,1
 --track@p2_scale_pct:判定倍率,10,300,100,1
+--group@grp_p2_kin:公転・自転地形,true
+--hide@grp_p2_kin:p2d_engine~=0
+--hide@grp_p2_kin:p2_btype<3
+--track@p2_orb_ang:公転角度,-3600,3600,180,1
+--hide@p2_orb_ang:p2_btype~=3
+--track@p2_orb_rx:公転半径X,-1500,1500,180,1
+--hide@p2_orb_rx:p2_btype~=3
+--track@p2_orb_ry:楕円比%,10,300,100,1
+--hide@p2_orb_ry:p2_btype~=3
+--track@p2_spin_v:自転速度,-1440,1440,120,1
 --group@grp_custom:手動寸法,true
 --hide@grp_custom:p2d_engine~=0
 --hide@grp_custom:p2_auto~=0
@@ -31,12 +41,26 @@
 --hide@p2_angvel:p2_btype~=0
 --track@p2_gscale:重力倍率,-5,5,1.0,0.05
 --hide@p2_gscale:p2_btype~=0
+--track@p2_ax:加速度X,-50,50,0,0.1
+--hide@p2_ax:p2_btype~=0
+--track@p2_ay:加速度Y,-50,50,0,0.1
+--hide@p2_ay:p2_btype~=0
+--trackgroup@p2_ax,p2_ay:個別加速XY
 --track@p2_start_off:開始遅延,0,10000,0,1
 --hide@p2_start_off:p2_btype~=0
 --check@p2_apply_pos:位置反映,1
 --hide@p2_apply_pos:p2_btype~=0
 --check@p2_apply_rot:回転反映,1
 --hide@p2_apply_rot:p2_btype~=0
+--check@p2_clip_shp:形状切抜,0
+--check@p2_bg_on:下地描画,0
+--hide@p2_bg_on:p2_clip_shp==0
+--color@p2_bg_col:下地色,0x1e293b
+--hide@p2_bg_col:p2_clip_shp==0
+--hide@p2_bg_col:p2_bg_on==0
+--track@p2_bg_a:下地不透明%,0,100,85,1
+--hide@p2_bg_a:p2_clip_shp==0
+--hide@p2_bg_a:p2_bg_on==0
 --check@p2_debug:枠を表示,0
 --group@grp_xp_com:XPBD共通,true
 --hide@grp_xp_com:p2d_engine==0
@@ -62,6 +86,82 @@
 --track@xp_bcomp:曲げ柔度,0,0.05,0.003,0.0005
 --hide@xp_bcomp:p2d_engine~=2
 --track@xp_wind:風力,0,600,140,5
+
+--[[pixelshader@ps_p2d_shape_clip:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float imgW;
+    float imgH;
+    float shapeId;
+    float bgAlpha;
+    float bgR;
+    float bgG;
+    float bgB;
+    float pad0;
+};
+
+float safe_p2(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float sd_box(float2 p, float2 b) {
+    float2 q = abs(p) - b;
+    return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f);
+}
+
+float sd_tri(float2 p, float hw, float hh) {
+    float2 v0 = float2(0.0f, -hh * 0.96f);
+    float2 v1 = float2(hw * 0.96f, hh * 0.96f);
+    float2 v2 = float2(-hw * 0.96f, hh * 0.96f);
+    float2 e0 = v1 - v0, e1 = v2 - v1, e2 = v0 - v2;
+    float2 p0 = p - v0, p1 = p - v1, p2 = p - v2;
+    float2 pq0 = p0 - e0 * saturate(dot(p0, e0) / max(dot(e0, e0), 1e-5f));
+    float2 pq1 = p1 - e1 * saturate(dot(p1, e1) / max(dot(e1, e1), 1e-5f));
+    float2 pq2 = p2 - e2 * saturate(dot(p2, e2) / max(dot(e2, e2), 1e-5f));
+    float s = sign(e0.x * e2.y - e0.y * e2.x);
+    float2 d = min(min(
+        float2(dot(pq0, pq0), s * (p0.x * e0.y - p0.y * e0.x)),
+        float2(dot(pq1, pq1), s * (p1.x * e1.y - p1.y * e1.x))),
+        float2(dot(pq2, pq2), s * (p2.x * e2.y - p2.y * e2.x)));
+    return -sqrt(max(d.x, 0.0f)) * sign(d.y);
+}
+
+float4 ps_p2d_shape_clip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(safe_p2(imgW, 1.0f, 8192.0f), 1.0f);
+    float H = max(safe_p2(imgH, 1.0f, 8192.0f), 1.0f);
+    float2 p = (uv - 0.5f) * float2(W, H);
+    float hw = W * 0.5f, hh = H * 0.5f;
+    int shp = clamp((int)floor(safe_p2(shapeId, 0.0f, 4.0f) + 0.5f), 0, 4);
+    float sd;
+    if (shp == 1) {
+        sd = length(p) - min(hw, hh);
+    } else if (shp == 2) {
+        float cr = min(hw, hh) * 0.28f;
+        sd = sd_box(p, float2(hw - cr, hh - cr)) - cr;
+    } else if (shp == 3) {
+        float cr = min(hw, hh);
+        sd = sd_box(p, float2(max(hw - cr, 0.0f), max(hh - cr, 0.0f))) - cr;
+    } else if (shp == 4) {
+        sd = sd_tri(p, hw, hh);
+    } else {
+        sd = sd_box(p, float2(hw, hh));
+    }
+    float mask = 1.0f - smoothstep(-0.75f, 0.75f, sd);
+    if (mask <= 1e-4f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float4 s = src.SampleLevel(smp, uv, 0.0f);
+    float sa = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
+    float3 srgb = (sa > 1e-5f) ? clamp(s.rgb / sa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float ba = safe_p2(bgAlpha, 0.0f, 1.0f);
+    float3 bc = float3(safe_p2(bgR, 0.0f, 2.0f), safe_p2(bgG, 0.0f, 2.0f), safe_p2(bgB, 0.0f, 2.0f));
+    float outA = (sa + ba * (1.0f - sa)) * mask;
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 comp = (srgb * sa + bc * ba * (1.0f - sa)) * mask;
+    return float4(clamp(comp / outA, 0.0f, 65000.0f) * outA, outA);
+}
+]]
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -152,6 +252,13 @@ end
 
 local function sort_ids(a, b) return a < b end
 
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
 local function local_step_world(world, target_frame, fps)
     if raw_type(world.step_fn) == "function" then
         return world.step_fn(world, target_frame, fps)
@@ -160,8 +267,12 @@ local function local_step_world(world, target_frame, fps)
     local specs = world.specs
     local ids = {}
     local n_ids = 0
+    local has_kin = false
     for id, sp in pairs(specs) do
-        if raw_type(sp) == "table" then n_ids = n_ids + 1; ids[n_ids] = id end
+        if raw_type(sp) == "table" then
+            n_ids = n_ids + 1; ids[n_ids] = id
+            if (sp.kin_mode or 0) >= 3 then has_kin = true end
+        end
     end
     if n_ids == 0 then return {} end
     tbl_sort(ids, sort_ids)
@@ -174,8 +285,13 @@ local function local_step_world(world, target_frame, fps)
         return world.last_states
     end
 
+    local f_fr, f_rs = cfg.floor_fric or cfg.wall_fric, cfg.floor_rest or cfg.wall_rest
+    local c_fr, c_rs = cfg.ceil_fric  or cfg.wall_fric, cfg.ceil_rest  or cfg.wall_rest
+    local l_fr, l_rs = cfg.left_fric  or cfg.wall_fric, cfg.left_rest  or cfg.wall_rest
+    local r_fr, r_rs = cfg.right_fric or cfg.wall_fric, cfg.right_rest or cfg.wall_rest
+
     local nat = B and B.core() or nil
-    if nat and raw_type(nat.phys2d_create) == "function"
+    if (not has_kin) and nat and raw_type(nat.phys2d_create) == "function"
        and raw_type(nat.phys2d_add_body) == "function"
        and raw_type(nat.phys2d_add_plane) == "function"
        and raw_type(nat.phys2d_step) == "function"
@@ -187,10 +303,10 @@ local function local_step_world(world, target_frame, fps)
             destroy_phys_handle(nat, sim)
             local ok_c, wh = pcall(nat.phys2d_create, cfg.scale)
             if ok_c and wh then
-                if cfg.floor_on then pcall(nat.phys2d_add_plane, wh, "PY", cfg.floor_y, cfg.wall_fric, cfg.wall_rest) end
-                if cfg.ceil_on  then pcall(nat.phys2d_add_plane, wh, "MY", cfg.ceil_y,  cfg.wall_fric, cfg.wall_rest) end
-                if cfg.left_on  then pcall(nat.phys2d_add_plane, wh, "MX", cfg.left_x,  cfg.wall_fric, cfg.wall_rest) end
-                if cfg.right_on then pcall(nat.phys2d_add_plane, wh, "PX", cfg.right_x, cfg.wall_fric, cfg.wall_rest) end
+                if cfg.floor_on then pcall(nat.phys2d_add_plane, wh, "PY", cfg.floor_y, f_fr, f_rs) end
+                if cfg.ceil_on  then pcall(nat.phys2d_add_plane, wh, "MY", cfg.ceil_y,  c_fr, c_rs) end
+                if cfg.left_on  then pcall(nat.phys2d_add_plane, wh, "MX", cfg.left_x,  l_fr, l_rs) end
+                if cfg.right_on then pcall(nat.phys2d_add_plane, wh, "PX", cfg.right_x, r_fr, r_rs) end
                 for p = 1, #cfg.planes do
                     local pl = cfg.planes[p]
                     pcall(nat.phys2d_add_plane, wh, pl.nx, pl.ny, pl.dist_px, cfg.wall_fric, cfg.wall_rest)
@@ -239,20 +355,38 @@ local function local_step_world(world, target_frame, fps)
         bodies[i] = {
             id = sp.id, btype = sp.body_type, shape = sp.shape,
             x = sp.px, y = sp.py, angle = sp.angle,
+            base_x = sp.base_px or sp.px, base_y = sp.base_py or sp.py, base_angle = sp.base_angle or sp.angle,
+            kin_mode = sp.kin_mode or 0, orb_w = sp.orb_w or 0.0, orb_rx = sp.orb_rx or 0.0, orb_ry = sp.orb_ry or 0.0, spin_w = sp.spin_w or 0.0,
             vx = sp.vx, vy = sp.vy, angvel = sp.angvel,
-            r = math_min(sp.sx, sp.sy) * 0.5,
-            rest = sp.restitution, fric = sp.friction,
+            hw = sp.sx * 0.5, hh = sp.sy * 0.5, r = math_min(sp.sx, sp.sy) * 0.5,
+            mass = sp.mass, rest = sp.restitution, fric = sp.friction,
             gx = sp.gx * cfg.scale, gy = sp.gy * cfg.scale
         }
     end
     local steps = math_min(target_frame, 1800)
     local sub = math_max(1, math_min(6, cfg.substeps))
     local dt = (1.0 / math_max(1.0, fps)) / sub
+    local deg2rad = math_pi / 180.0
+    local sim_t = 0.0
     for _ = 1, steps do
         for _ = 1, sub do
+            sim_t = sim_t + dt
             for i = 1, n_ids do
                 local b = bodies[i]
-                if b.btype == 1 then
+                if b.kin_mode == 3 then
+                    local ox, oy = b.x, b.y
+                    local a_rad = b.orb_w * sim_t * deg2rad
+                    b.x = b.base_x + math_cos(a_rad) * b.orb_rx
+                    b.y = b.base_y + math_sin(a_rad) * b.orb_ry
+                    b.vx = (b.x - ox) / dt
+                    b.vy = (b.y - oy) / dt
+                    b.angle = b.base_angle + b.spin_w * sim_t
+                    b.angvel = b.spin_w
+                elseif b.kin_mode == 4 then
+                    b.angle = b.base_angle + b.spin_w * sim_t
+                    b.angvel = b.spin_w
+                    b.vx, b.vy = 0.0, 0.0
+                elseif b.btype == 1 then
                     b.vx = (b.vx + b.gx * dt) * 0.9995
                     b.vy = (b.vy + b.gy * dt) * 0.9995
                     b.x = b.x + b.vx * dt
@@ -261,21 +395,105 @@ local function local_step_world(world, target_frame, fps)
                     if cfg.floor_on and b.y + b.r > cfg.floor_y then
                         b.y = cfg.floor_y - b.r
                         if b.vy > 0.0 then
-                            b.vy = -b.vy * b.rest * cfg.wall_rest
-                            b.vx = b.vx * math_max(0.0, 1.0 - math_min(b.fric, cfg.wall_fric) * 0.15)
+                            b.vy = -b.vy * b.rest * f_rs
+                            b.vx = b.vx * math_max(0.0, 1.0 - math_min(b.fric, f_fr) * 0.15)
                         end
                     end
                     if cfg.ceil_on and b.y - b.r < cfg.ceil_y then
                         b.y = cfg.ceil_y + b.r
-                        if b.vy < 0.0 then b.vy = -b.vy * b.rest * cfg.wall_rest end
+                        if b.vy < 0.0 then
+                            b.vy = -b.vy * b.rest * c_rs
+                            b.vx = b.vx * math_max(0.0, 1.0 - math_min(b.fric, c_fr) * 0.15)
+                        end
                     end
                     if cfg.left_on and b.x - b.r < cfg.left_x then
                         b.x = cfg.left_x + b.r
-                        if b.vx < 0.0 then b.vx = -b.vx * b.rest * cfg.wall_rest end
+                        if b.vx < 0.0 then
+                            b.vx = -b.vx * b.rest * l_rs
+                            b.vy = b.vy * math_max(0.0, 1.0 - math_min(b.fric, l_fr) * 0.15)
+                        end
                     end
                     if cfg.right_on and b.x + b.r > cfg.right_x then
                         b.x = cfg.right_x - b.r
-                        if b.vx > 0.0 then b.vx = -b.vx * b.rest * cfg.wall_rest end
+                        if b.vx > 0.0 then
+                            b.vx = -b.vx * b.rest * r_rs
+                            b.vy = b.vy * math_max(0.0, 1.0 - math_min(b.fric, r_fr) * 0.15)
+                        end
+                    end
+                end
+            end
+            for i = 1, n_ids do
+                for j = i + 1, n_ids do
+                    local a, b = bodies[i], bodies[j]
+                    if a.btype == 1 or b.btype == 1 then
+                        local dyn, kin = nil, nil
+                        if a.btype == 1 and b.btype ~= 1 then dyn, kin = a, b
+                        elseif b.btype == 1 and a.btype ~= 1 then dyn, kin = b, a end
+                        if dyn and kin and kin.shape ~= 2 then
+                            local rad = kin.angle * deg2rad
+                            local ca, sa = math_cos(rad), math_sin(rad)
+                            local dx, dy = dyn.x - kin.x, dyn.y - kin.y
+                            local lx = dx * ca + dy * sa
+                            local ly = -dx * sa + dy * ca
+                            local cx = math_max(-kin.hw, math_min(kin.hw, lx))
+                            local cy = math_max(-kin.hh, math_min(kin.hh, ly))
+                            local dlx, dly = lx - cx, ly - cy
+                            local d2 = dlx * dlx + dly * dly
+                            if d2 < dyn.r * dyn.r then
+                                local nlx, nly, pen
+                                if d2 > 1e-8 then
+                                    local d = math_sqrt(d2)
+                                    nlx, nly, pen = dlx / d, dly / d, dyn.r - d
+                                else
+                                    local px_o, py_o = kin.hw - math_abs(lx), kin.hh - math_abs(ly)
+                                    if px_o < py_o then nlx, nly, pen = (lx >= 0 and 1.0 or -1.0), 0.0, px_o + dyn.r
+                                    else nlx, nly, pen = 0.0, (ly >= 0 and 1.0 or -1.0), py_o + dyn.r end
+                                end
+                                local nx = nlx * ca - nly * sa
+                                local ny = nlx * sa + nly * ca
+                                dyn.x = dyn.x + nx * pen
+                                dyn.y = dyn.y + ny * pen
+                                local om = kin.angvel * deg2rad
+                                local rkx, rky = dyn.x - kin.x, dyn.y - kin.y
+                                local kvx, kvy = kin.vx - om * rky, kin.vy + om * rkx
+                                local rvx, rvy = dyn.vx - kvx, dyn.vy - kvy
+                                local vn = rvx * nx + rvy * ny
+                                if vn < 0.0 then
+                                    local imp = -(1.0 + dyn.rest * kin.rest) * vn
+                                    dyn.vx = dyn.vx + nx * imp
+                                    dyn.vy = dyn.vy + ny * imp
+                                    local tx, ty = -ny, nx
+                                    local vt = rvx * tx + rvy * ty
+                                    local tf = math_min(dyn.fric, kin.fric) * 0.25
+                                    dyn.vx = dyn.vx - tx * vt * tf
+                                    dyn.vy = dyn.vy - ty * vt * tf
+                                    dyn.angvel = dyn.angvel + (vt / math_max(dyn.r, 4.0)) * 12.0 * tf
+                                end
+                            end
+                        else
+                            local dx, dy = b.x - a.x, b.y - a.y
+                            local rsum = a.r + b.r
+                            local d2 = dx * dx + dy * dy
+                            if d2 < rsum * rsum and d2 > 1e-8 then
+                                local d = math_sqrt(d2)
+                                local nx, ny = dx / d, dy / d
+                                local pen = rsum - d
+                                local ima = (a.btype == 1) and (1.0 / math_max(a.mass, 0.01)) or 0.0
+                                local imb = (b.btype == 1) and (1.0 / math_max(b.mass, 0.01)) or 0.0
+                                local isum = ima + imb
+                                if isum > 1e-9 then
+                                    a.x = a.x - nx * pen * (ima / isum); a.y = a.y - ny * pen * (ima / isum)
+                                    b.x = b.x + nx * pen * (imb / isum); b.y = b.y + ny * pen * (imb / isum)
+                                    local rvx, rvy = b.vx - a.vx, b.vy - a.vy
+                                    local vn = rvx * nx + rvy * ny
+                                    if vn < 0.0 then
+                                        local imp = -(1.0 + a.rest * b.rest) * vn / isum
+                                        a.vx = a.vx - nx * imp * ima; a.vy = a.vy - ny * imp * ima
+                                        b.vx = b.vx + nx * imp * imb; b.vy = b.vy + ny * imp * imb
+                                    end
+                                end
+                            end
+                        end
                     end
                 end
             end
@@ -570,10 +788,14 @@ w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local wid        = math_floor(safe_clamp(p2_world_id, 1, 16, 1))
-local btype_ui   = math_floor(safe_clamp(p2_btype, 0, 2, 0))
+local btype_ui   = math_floor(safe_clamp(p2_btype, 0, 4, 0))
 local shape_ui   = math_floor(safe_clamp(p2_shape, 0, 4, 0))
 local auto_sz    = (safe_clamp(p2_auto, 0, 1, 1) >= 0.5)
 local sz_mult    = safe_clamp(p2_scale_pct, 10.0, 300.0, 100.0) * 0.01
+local orb_ang_w  = safe_clamp(p2_orb_ang, -3600.0, 3600.0, 180.0)
+local orb_rx     = safe_clamp(p2_orb_rx, -1500.0, 1500.0, 180.0)
+local orb_ry     = orb_rx * (safe_clamp(p2_orb_ry, 10.0, 300.0, 100.0) * 0.01)
+local spin_w     = safe_clamp(p2_spin_v, -1440.0, 1440.0, 120.0)
 local custom_w   = safe_clamp(p2_cw, 4.0, 4096.0, 120.0)
 local custom_h   = safe_clamp(p2_ch, 4.0, 4096.0, 120.0)
 local mass       = safe_clamp(p2_mass, 0.05, 500.0, 1.0)
@@ -583,9 +805,15 @@ local ivx        = safe_clamp(p2_vx, -4000.0, 4000.0, 0.0)
 local ivy        = safe_clamp(p2_vy, -4000.0, 4000.0, 0.0)
 local iangvel    = safe_clamp(p2_angvel, -1440.0, 1440.0, 0.0)
 local gscale     = safe_clamp(p2_gscale, -5.0, 5.0, 1.0)
+local pax        = safe_clamp(p2_ax, -50.0, 50.0, 0.0)
+local pay        = safe_clamp(p2_ay, -50.0, 50.0, 0.0)
 local start_off  = math_floor(safe_clamp(p2_start_off, 0, 100000, 0))
 local apply_pos  = (safe_clamp(p2_apply_pos, 0, 1, 1) >= 0.5)
 local apply_rot  = (safe_clamp(p2_apply_rot, 0, 1, 1) >= 0.5)
+local clip_shp   = (safe_clamp(p2_clip_shp, 0, 1, 0) >= 0.5)
+local bg_on      = (safe_clamp(p2_bg_on, 0, 1, 0) >= 0.5)
+local bgr, bgg, bgb = hex_rgb01(p2_bg_col)
+local bg_a       = bg_on and (safe_clamp(p2_bg_a, 0.0, 100.0, 85.0) * 0.01) or 0.0
 local show_dbg   = (safe_clamp(p2_debug, 0, 1, 0) >= 0.5)
 
 local fps        = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
@@ -643,13 +871,16 @@ local sy = safe_clamp((auto_sz and (h * cur_zm) or custom_h) * sz_mult, 2.0, 819
 
 local nat_btype = (btype_ui == 0) and 1 or 2
 local nat_shape = shape_ui + 1
-local gx = (cfg.gx or 0.0) * gscale
-local gy = (cfg.gy or 9.8) * gscale
+local gx = (cfg.gx or 0.0) * gscale + pax
+local gy = (cfg.gy or 9.8) * gscale + pay
+local kin_mode = (btype_ui >= 3) and btype_ui or 0
+local spec_px = (kin_mode == 3) and (init_x + orb_rx) or init_x
+local spec_py = init_y
 
-local b_sig = string.format("%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.1f;m=%.2f,%.2f,%.2f;g=%.2f,%.2f",
-    body_id, nat_btype, nat_shape,
+local b_sig = string.format("%d:%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.1f;m=%.2f,%.2f,%.2f;g=%.2f,%.2f;k=%.1f,%.1f,%.1f,%.1f",
+    body_id, nat_btype, nat_shape, kin_mode,
     init_x, init_y, sx, sy, init_rz,
-    ivx, ivy, iangvel, mass, fric, rest, gx, gy)
+    ivx, ivy, iangvel, mass, fric, rest, gx, gy, orb_ang_w, orb_rx, orb_ry, spin_w)
 
 local cur_scene = math_floor(safe_clamp(obj.scene_id, 0, 100000, 0))
 if world.last_reg_frame ~= frame or world.last_reg_scene ~= cur_scene then
@@ -664,7 +895,10 @@ world.specs[body_id] = {
     id = body_id,
     body_type = nat_btype,
     shape = nat_shape,
-    px = init_x, py = init_y,
+    kin_mode = kin_mode,
+    base_px = init_x, base_py = init_y, base_angle = init_rz,
+    orb_w = orb_ang_w, orb_rx = orb_rx, orb_ry = orb_ry, spin_w = spin_w,
+    px = spec_px, py = spec_py,
     sx = sx, sy = sy,
     angle = init_rz,
     vx = ivx, vy = ivy, angvel = iangvel,
@@ -709,6 +943,18 @@ if btype_ui == 0 and st then
     if apply_rot then
         obj.rz = cur_rz + (st.angle - init_rz)
     end
+elseif btype_ui == 3 and st then
+    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (st.x - cur_x)
+    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (st.y - cur_y)
+    obj.rz = cur_rz + (st.angle - init_rz)
+elseif btype_ui == 4 and st then
+    obj.rz = cur_rz + (st.angle - init_rz)
+end
+
+if clip_shp and raw_type(obj.pixelshader) == "function" then
+    obj.pixelshader("ps_p2d_shape_clip", "object", "object", {
+        w, h, shape_ui, bg_a, bgr, bgg, bgb, 0.0
+    }, "copy", "clamp")
 end
 
 if show_dbg then

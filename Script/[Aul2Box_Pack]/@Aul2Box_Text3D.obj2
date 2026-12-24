@@ -937,10 +937,10 @@ end
 
 
 @打鍵変換
---information:Aul2Box 打鍵変換 (日本語IME打鍵・携帯マルチタップ・Unicode符号ずらし・文字入替・乱数書体)
+--information:Aul2Box 打鍵変換 (日本語IME打鍵・携帯マルチタップ・Unicode符号ずらし・文字入替・乱数書体・当て字変換)
 --label:Aul2Box\文字図形
 --require:2003500
---select@kt_mode:変換種別=0,PC打鍵IME=0,携帯打鍵=1,符号ずらし=2,文字入替=3,乱数書体=4
+--select@kt_mode:変換種別=0,PC打鍵IME=0,携帯打鍵=1,符号ずらし=2,文字入替=3,乱数書体=4,当て字変換=5
 --text@kt_text:入力テキスト,konnnichiwa|こんにちは|今日は\nsekai|せかい|世界
 --string@kt_dict:変換辞書,kanji|かんじ|漢字;henkan|へんかん|変換;nihongo|にほんご|日本語
 --hide@kt_dict:kt_mode~=0
@@ -949,6 +949,7 @@ end
 --track@kt_prog:進行度,0,100,68,0.1
 --hide@kt_prog:kt_auto==1
 --hide@kt_prog:kt_mode==4
+--hide@kt_prog:kt_mode==5
 --track@kt_cps:打鍵速度,1,40,12,0.5
 --hide@kt_cps:kt_auto==0
 --group@grp_kt_fnt:文字書式,true
@@ -957,12 +958,11 @@ end
 --hide@kt_font2:kt_mode~=4
 --track@kt_size:文字寸法,12,256,64,1
 --track@kt_space:字間,-40,120,4,0.5
+--select@kt_deco:文字装飾=0,標準=0,影付き=1,影付き(薄)=2,縁取り=3,縁取り(細)=4
 --check@kt_bold:太字,0
 --check@kt_vert:縦書き,0
 --color@kt_col:文字色,0xf8fafc
---color@kt_col2:補助色,0x38bdf8
---hide@kt_col2:kt_mode==2
---hide@kt_col2:kt_mode==3
+--color@kt_col2:補助縁色,0x38bdf8
 --group@grp_kt_ime:入力表示,true
 --hide@grp_kt_ime:kt_mode>1
 --select@kt_cur:カーソル=0,縦棒=0,下線=1,四角=2,非表示=3
@@ -970,19 +970,38 @@ end
 --hide@kt_blink:kt_cur==3
 --check@kt_uline:変換下線,1
 --track@kt_typo:誤字率,0,50,12,1
+--string@kt_del_words:削除語句,
+--track@kt_del_spd:削除速度,0.5,5,2.0,0.1
 --group@grp_kt_fx:変形設定,true
 --hide@grp_kt_fx:kt_mode<2
 --hide@grp_kt_fx:kt_mode==3
 --track@kt_shift:符号移動,-200,200,12,1
 --hide@kt_shift:kt_mode~=2
+--track@kt_stagger:文字ずれ,0,100,35,1
+--hide@kt_stagger:kt_mode~=2
+--select@kt_order:解決順=0,昇順=0,降順=1,乱数=2
+--hide@kt_order:kt_mode~=2
+--check@kt_same_script:種別保持,1
+--hide@kt_same_script:kt_mode~=2
 --track@kt_randw:乱数幅,0,100,45,1
 --hide@kt_randw:kt_mode~=4
+--string@kt_font_list:書体CSV,
+--hide@kt_font_list:kt_mode~=4
+--track@kt_sz_min:最小寸法%,20,200,70,1
+--hide@kt_sz_min:kt_mode~=4
+--track@kt_sz_max:最大寸法%,20,300,130,1
+--hide@kt_sz_max:kt_mode~=4
+--check@kt_rand_col:文字色乱数,0
+--hide@kt_rand_col:kt_mode~=4
+--track@kt_prob:適用確率%,0,100,100,1
+--hide@kt_prob:kt_mode~=4
+--select@kt_at_type:変換種=0,漢字のみ=0,混在=1,かな=2
+--hide@kt_at_type:kt_mode~=5
 --group@grp_kt_out:出力設定,false
 --track@kt_cw:画幅,256,3840,1280,8
 --track@kt_ch:高さ,256,2160,720,8
 --trackgroup@kt_cw,kt_ch:出力寸法
 --track@kt_seed:乱数種,1,9999,2026,1
---hide@kt_seed:kt_mode==2
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -1172,7 +1191,7 @@ for gi = 1, #KEITAI_GROUPS do
     end
 end
 
-local mode   = math_floor(safe_clamp(kt_mode, 0, 4, 0))
+local mode   = math_floor(safe_clamp(kt_mode, 0, 5, 0))
 local raw_tx = (type(kt_text) == "string" and kt_text ~= "") and kt_text or "konnnichiwa|こんにちは|今日は"
 raw_tx = raw_tx:gsub("\\n", "\n")
 local dict_s = (type(kt_dict) == "string") and kt_dict or ""
@@ -1183,6 +1202,7 @@ local font1  = (type(kt_font) == "string" and kt_font ~= "") and kt_font or "Mei
 local font2  = (type(kt_font2) == "string" and kt_font2 ~= "") and kt_font2 or "Yu Gothic"
 local fsz    = safe_clamp(kt_size, 12.0, 256.0, 64.0)
 local csp    = safe_clamp(kt_space, -40.0, 120.0, 4.0)
+local deco_m = math_floor(safe_clamp(kt_deco, 0, 4, 0))
 local is_b   = (safe_clamp(kt_bold, 0, 1, 0) >= 0.5)
 local is_v   = (safe_clamp(kt_vert, 0, 1, 0) >= 0.5)
 local c1_hex = math_floor(safe_clamp(kt_col, 0, 16777215, 0xf8fafc))
@@ -1193,8 +1213,19 @@ local cur_m  = math_floor(safe_clamp(kt_cur, 0, 3, 0))
 local blink  = safe_clamp(kt_blink, 0.0, 10.0, 2.2)
 local uline  = (safe_clamp(kt_uline, 0, 1, 1) >= 0.5)
 local typo_p = sat01(safe_clamp(kt_typo, 0.0, 50.0, 12.0) * 0.01)
+local del_words_s = (type(kt_del_words) == "string") and kt_del_words or ""
+local del_spd = safe_clamp(kt_del_spd, 0.5, 5.0, 2.0)
 local sh_amt = safe_clamp(kt_shift, -200.0, 200.0, 12.0)
+local sh_stag = sat01(safe_clamp(kt_stagger, 0.0, 100.0, 35.0) * 0.01)
+local sh_ord = math_floor(safe_clamp(kt_order, 0, 2, 0))
+local sh_same = (safe_clamp(kt_same_script, 0, 1, 1) >= 0.5)
 local rand_w = sat01(safe_clamp(kt_randw, 0.0, 100.0, 45.0) * 0.01)
+local flist_s = (type(kt_font_list) == "string") and kt_font_list or ""
+local sz_min_r = safe_clamp(kt_sz_min, 20.0, 200.0, 70.0) * 0.01
+local sz_max_r = math_max(sz_min_r, safe_clamp(kt_sz_max, 20.0, 300.0, 130.0) * 0.01)
+local rand_col_on = (safe_clamp(kt_rand_col, 0, 1, 0) >= 0.5)
+local rf_prob = sat01(safe_clamp(kt_prob, 0.0, 100.0, 100.0) * 0.01)
+local at_type = math_floor(safe_clamp(kt_at_type, 0, 2, 0))
 local cw     = math_floor(safe_clamp(kt_cw, 256, 3840, 1280))
 local ch     = math_floor(safe_clamp(kt_ch, 256, 2160, 720))
 local sd     = math_floor(safe_clamp(kt_seed, 1, 99999, 2026))
@@ -1332,7 +1363,7 @@ end
 
 local function measure_text(s, align_opt)
     if s == "" then return 0, 0 end
-    obj.setfont(font1, fsz, 0, c1_hex, c2_hex, is_b, false, csp)
+    obj.setfont(font1, fsz, deco_m, c1_hex, c2_hex, is_b, false, csp)
     local ok_l, mw, mh
     if align_opt ~= nil then
         ok_l, mw, mh = pcall(obj.load, "text.layout", s, 0, 0, align_opt)
@@ -1374,7 +1405,7 @@ local function render_ime_frame(committed, active_seg, show_cur, cands, cand_sel
     local base_y = is_v and (-ch * 0.36) or (-((line_n - 1) * line_h * 0.5))
 
     if full_s ~= "" then
-        obj.setfont(font1, fsz, 0, c1_hex, c2_hex, is_b, false, csp)
+        obj.setfont(font1, fsz, deco_m, c1_hex, c2_hex, is_b, false, csp)
         obj.load("text", full_s, 0, 0, align_id)
         obj.draw(base_x, base_y, 0.0, 1.0, 1.0)
     end
@@ -1503,9 +1534,57 @@ local function render_ime_frame(committed, active_seg, show_cur, cands, cand_sel
     obj.setoption("drawtarget", "framebuffer")
 end
 
+local function append_delete_retype_states(states, base_comm, word_s)
+    local wchars = utf8_decode_list(word_s)
+    local wn = #wchars
+    if wn == 0 then return end
+    local buf = {}
+    for k = 1, wn do
+        buf[k] = wchars[k].ch
+        states[#states + 1] = { c = base_comm .. tbl_concat(buf), a = "" }
+    end
+    -- Brief hold before backspacing
+    states[#states + 1] = { c = base_comm .. word_s, a = "" }
+    states[#states + 1] = { c = base_comm .. word_s, a = "" }
+    local bs_step = math_max(1, math_floor(del_spd + 0.5))
+    local rem = wn
+    while rem > 0 do
+        rem = math_max(0, rem - bs_step)
+        local sub = {}
+        for k = 1, rem do sub[k] = wchars[k].ch end
+        local hold_n = (del_spd < 1.0) and math_max(1, math_floor(1.0 / math_max(del_spd, 0.2) + 0.5)) or 1
+        for _ = 1, hold_n do
+            states[#states + 1] = { c = base_comm .. tbl_concat(sub), a = "" }
+        end
+    end
+end
+
+local function parse_del_words(s)
+    local list = {}
+    if type(s) ~= "string" or s == "" then return list end
+    for tok in s:gmatch("[^;,]+") do
+        local tr = tok:match("^%s*(.-)%s*$")
+        if tr ~= "" then
+            local a, b = tr:match("^(.-)=>(.+)$")
+            if a and b then
+                list[#list + 1] = { del = a, rep = b }
+            else
+                list[#list + 1] = { del = tr, rep = nil }
+            end
+        end
+    end
+    return list
+end
+
 if mode == 0 then
-    -- PC Japanese Romaji -> Hiragana -> Kanji IME typing with typo-delete & live IME candidate popup
+    -- PC Japanese Romaji -> Hiragana -> Kanji IME typing with typo-delete, delete/retype words & live IME candidate popup
     local states = { { c = "", a = "" } }
+    local del_list = parse_del_words(del_words_s)
+    for di = 1, #del_list do
+        if del_list[di].rep == nil then
+            append_delete_retype_states(states, "", del_list[di].del)
+        end
+    end
     local comm = ""
     local ev_i = 0
     local n_dict = #dict_list
@@ -1515,6 +1594,11 @@ if mode == 0 then
             comm = comm .. "\n"
             states[#states + 1] = { c = comm, a = "" }
         elseif sg.kind == "ime" then
+            for di = 1, #del_list do
+                if del_list[di].rep == sg.kanji or del_list[di].rep == sg.kana then
+                    append_delete_retype_states(states, comm, del_list[di].del)
+                end
+            end
             local rom = sg.rom
             local pred_k = math_max(2, math_floor(#rom * 0.45))
             local typed = ""
@@ -1593,9 +1677,13 @@ if mode == 0 then
     render_ime_frame(st.c, st.a, true, st.cands, st.sel)
     return
 elseif mode == 1 then
-    -- Keitai 10-key multi-tap typing
+    -- Keitai 10-key multi-tap typing with optional delete/retype words
     local chars = plain_chars_cached
     local states = { { c = "", a = "" } }
+    local del_list = parse_del_words(del_words_s)
+    for di = 1, #del_list do
+        append_delete_retype_states(states, "", del_list[di].del)
+    end
     local comm = ""
     for i = 1, #chars do
         local ch_s = chars[i].ch
@@ -1626,31 +1714,51 @@ elseif mode == 1 then
     render_ime_frame(st.c, st.a, true)
     return
 elseif mode == 2 then
-    -- Real UTF-8 Unicode codepoint Caesar shift
+    -- Real UTF-8 Unicode codepoint shift with stagger, resolve order & same-script block clamp
     local chars = plain_chars_cached
     local p_u = auto_t and sat01(t_now * cps * 0.06) or prog_v
     local out = {}
     local n_ch = math_max(1, #chars)
+    local span = math_max(0.05, 1.0 - sh_stag * 0.85)
     for i = 1, #chars do
         local cp = chars[i].cp
-        local lock_u = sat01((p_u * 1.35 - (i - 1) / n_ch) / 0.35)
+        local rk_u = (n_ch > 1) and ((i - 1) / (n_ch - 1)) or 0.0
+        if sh_ord == 1 then
+            rk_u = 1.0 - rk_u
+        elseif sh_ord == 2 then
+            rk_u = hash01(i, 83, sd)
+        end
+        local lock_u = sat01((p_u - rk_u * (1.0 - span)) / span)
         local delta = math_floor(sh_amt * (1.0 - lock_u) + (sh_amt >= 0 and 0.5 or -0.5))
         if delta == 0 or cp <= 32 then
             out[#out + 1] = chars[i].ch
         else
             local ncp = cp
-            if cp >= 0x41 and cp <= 0x5A then
-                ncp = 0x41 + ((cp - 0x41 + delta) % 26)
-            elseif cp >= 0x61 and cp <= 0x7A then
-                ncp = 0x61 + ((cp - 0x61 + delta) % 26)
-            elseif cp >= 0x30 and cp <= 0x39 then
-                ncp = 0x30 + ((cp - 0x30 + delta) % 10)
-            elseif cp >= 0x3041 and cp <= 0x3093 then
-                ncp = 0x3041 + ((cp - 0x3041 + delta) % 83)
-            elseif cp >= 0x30A1 and cp <= 0x30F3 then
-                ncp = 0x30A1 + ((cp - 0x30A1 + delta) % 83)
-            elseif cp >= 0x4E00 and cp <= 0x9FA0 then
-                ncp = 0x4E00 + ((cp - 0x4E00 + delta) % 20897)
+            if sh_same then
+                if cp >= 0x41 and cp <= 0x5A then
+                    ncp = 0x41 + ((cp - 0x41 + delta) % 26)
+                elseif cp >= 0x61 and cp <= 0x7A then
+                    ncp = 0x61 + ((cp - 0x61 + delta) % 26)
+                elseif cp >= 0x30 and cp <= 0x39 then
+                    ncp = 0x30 + ((cp - 0x30 + delta) % 10)
+                elseif cp >= 0x3041 and cp <= 0x3096 then
+                    ncp = 0x3041 + ((cp - 0x3041 + delta) % 86)
+                elseif cp >= 0x30A1 and cp <= 0x30F6 then
+                    ncp = 0x30A1 + ((cp - 0x30A1 + delta) % 86)
+                elseif cp >= 0xFF10 and cp <= 0xFF19 then
+                    ncp = 0xFF10 + ((cp - 0xFF10 + delta) % 10)
+                elseif cp >= 0xFF21 and cp <= 0xFF3A then
+                    ncp = 0xFF21 + ((cp - 0xFF21 + delta) % 26)
+                elseif cp >= 0xFF41 and cp <= 0xFF5A then
+                    ncp = 0xFF41 + ((cp - 0xFF41 + delta) % 26)
+                elseif cp >= 0x4E00 and cp <= 0x9FA0 then
+                    ncp = 0x4E00 + ((cp - 0x4E00 + delta) % 20897)
+                end
+            else
+                ncp = cp + delta
+                if ncp < 0x21 then ncp = 0x21 + ((ncp - 0x21) % 94) end
+                if ncp >= 0xD800 and ncp <= 0xDFFF then ncp = 0x3042 + (ncp % 80) end
+                if ncp > 0x9FA0 and cp <= 0x9FA0 then ncp = 0x4E00 + ((ncp - 0x4E00) % 20897) end
             end
             out[#out + 1] = utf8_encode_cp(ncp)
         end
@@ -1696,10 +1804,19 @@ elseif mode == 3 then
     end
     render_ime_frame(tbl_concat(out), "", false)
     return
-else
-    -- Per-char random font / size / color styling
+elseif mode == 4 then
+    -- Per-char random font / size / color styling (unlimited CSV fonts, min/max size, random color, probability)
     local chars = plain_chars_cached
-    local families = { font1, font2, "Yu Mincho", "MS Gothic", "Meiryo UI" }
+    local families = {}
+    if flist_s ~= "" then
+        for fn in flist_s:gmatch("[^,]+") do
+            local tr = fn:match("^%s*(.-)%s*$")
+            if tr ~= "" then families[#families + 1] = tr end
+        end
+    end
+    if #families == 0 then
+        families = { font1, font2, "Yu Mincho", "MS Gothic", "Meiryo UI" }
+    end
     local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
     obj.clearbuffer("tempbuffer", cw, ch)
@@ -1717,23 +1834,33 @@ else
                 cx = start_x; cy = cy + line_step
             end
         else
+            local hp = hash01(i, 97 + tick * 7, sd)
+            local apply_r = (hp <= rf_prob)
             local h0 = hash01(i, 101 + tick * 7, sd)
             local h1 = hash01(i, 103 + tick * 7, sd)
             local h2 = hash01(i, 107 + tick * 7, sd)
             local h3 = hash01(i, 109 + tick * 7, sd)
-            local f_pick = families[(math_floor(h0 * #families) % #families) + 1]
-            local sz_c = math_max(10.0, fsz * (1.0 + (h1 - 0.5) * 2.0 * rand_w * 0.65))
-            local mr, mg, mb
-            if G and type(G.oklab_lerp) == "function" then
-                mr, mg, mb = G.oklab_lerp(c1r, c1g, c1b, c2r, c2g, c2b, h2 * rand_w)
-            else
-                mr = c1r + (c2r - c1r) * h2 * rand_w
-                mg = c1g + (c2g - c1g) * h2 * rand_w
-                mb = c1b + (c2b - c1b) * h2 * rand_w
+            local f_pick = apply_r and families[(math_floor(h0 * #families) % #families) + 1] or font1
+            local sz_r = apply_r and (sz_min_r + (sz_max_r - sz_min_r) * h1) or 1.0
+            local sz_c = math_max(10.0, fsz * (1.0 + (sz_r - 1.0) * math_max(rand_w, 0.2)))
+            local mr, mg, mb = c1r, c1g, c1b
+            if apply_r then
+                if rand_col_on then
+                    local ang = h2 * TWO_PI
+                    mr = sat01(0.55 + 0.45 * math_sin(ang))
+                    mg = sat01(0.55 + 0.45 * math_sin(ang + 2.0943951))
+                    mb = sat01(0.55 + 0.45 * math_sin(ang + 4.1887902))
+                elseif G and type(G.oklab_lerp) == "function" then
+                    mr, mg, mb = G.oklab_lerp(c1r, c1g, c1b, c2r, c2g, c2b, h2 * rand_w)
+                else
+                    mr = c1r + (c2r - c1r) * h2 * rand_w
+                    mg = c1g + (c2g - c1g) * h2 * rand_w
+                    mb = c1b + (c2b - c1b) * h2 * rand_w
+                end
             end
             local col_c = rgb01_hex(mr, mg, mb)
-            local rz_c = (h3 - 0.5) * 26.0 * rand_w
-            obj.setfont(f_pick, sz_c, 0, col_c, c2_hex, is_b or (h0 > 0.65), false, 0)
+            local rz_c = apply_r and ((h3 - 0.5) * 26.0 * rand_w) or 0.0
+            obj.setfont(f_pick, sz_c, deco_m, col_c, c2_hex, is_b or (apply_r and h0 > 0.65), false, 0)
             obj.load("text", ch_s)
             local gw = math_max(sz_c * 0.5, safe_clamp(obj.w, 0, 2048, sz_c * 0.7))
             local gh = math_max(sz_c * 0.5, safe_clamp(obj.h, 0, 2048, sz_c))
@@ -1748,4 +1875,353 @@ else
     end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
+    return
+else
+    -- Mode 5: Phonetic Ateji Kanji Converter (50-on Hiragana/Katakana -> Ateji Kanji)
+    local ATEJI_ROWS = {
+        { {"あ","ぁ","ア","ァ"}, {"亜","阿","亞","蛙","吾"} },
+        { {"い","ぃ","イ","ィ","ゐ","ヰ"}, {"意","井","胃","異","伊","射"} },
+        { {"う","ぅ","ウ","ゥ"}, {"卯","雨","宇","鵜","右"} },
+        { {"え","ぇ","エ","ェ","ゑ","ヱ"}, {"得","絵","江","恵","柄"} },
+        { {"お","ぉ","オ","ォ"}, {"尾","御","緒","於","汚"} },
+        { {"か","カ","ヵ","ヶ"}, {"化","華","科","家","可"} },
+        { {"が","ガ"}, {"臥","蛾","賀","雅","牙"} },
+        { {"き","キ"}, {"木","機","気","期","起"} },
+        { {"ぎ","ギ"}, {"偽","戯","魏","義","疑"} },
+        { {"く","ク"}, {"九","苦","区","句","狗"} },
+        { {"ぐ","グ"}, {"具","愚","倶"} },
+        { {"け","ケ"}, {"毛","卦","袈"} },
+        { {"げ","ゲ"}, {"下","夏","解","外"} },
+        { {"こ","コ"}, {"小","個","子","弧","乎"} },
+        { {"ご","ゴ"}, {"語","五","後","碁","呉"} },
+        { {"さ","サ"}, {"差","沙","唆","左","作"} },
+        { {"ざ","ザ"}, {"座","坐"} },
+        { {"し","シ"}, {"詩","氏","死","視","市"} },
+        { {"じ","ジ"}, {"自","字","時","而","辞"} },
+        { {"す","ス"}, {"素","巣","酢","須","洲"} },
+        { {"ず","ズ"}, {"図","頭","逗"} },
+        { {"せ","セ"}, {"背","瀬","世","施"} },
+        { {"ぜ","ゼ"}, {"是"} },
+        { {"そ","ソ"}, {"蘇","疎","祖","曾","楚"} },
+        { {"ぞ","ゾ"}, {} },
+        { {"た","タ"}, {"他","田","太","多"} },
+        { {"だ","ダ"}, {"駄","陀","打","堕","惰"} },
+        { {"ち","チ"}, {"血","値","遅","地","知"} },
+        { {"ぢ","ヂ"}, {} },
+        { {"つ","っ","ツ","ッ"}, {"津","通","都"} },
+        { {"づ","ヅ"}, {} },
+        { {"て","テ"}, {"手"} },
+        { {"で","デ"}, {"出","弟"} },
+        { {"と","ト"}, {"十","戸","徒","斗","途"} },
+        { {"ど","ド"}, {"堵","度","怒","弩","土"} },
+        { {"な","ナ"}, {"菜","名","奈","納","那"} },
+        { {"に","ニ"}, {"似","煮","弐","仁","荷"} },
+        { {"ぬ","ヌ"}, {"濡"} },
+        { {"ね","ネ"}, {"根","寝","値","音"} },
+        { {"の","ノ"}, {"野","乃","之","廼"} },
+        { {"は","ハ"}, {"派","葉","歯","刃","破"} },
+        { {"ば","バ"}, {"場","馬","罵"} },
+        { {"ぱ","パ"}, {"派"} },
+        { {"ひ","ヒ"}, {"火","日","非","碑","比"} },
+        { {"び","ビ"}, {"美","微","毘"} },
+        { {"ぴ","ピ"}, {} },
+        { {"ふ","フ"}, {"不","婦","付","負","府"} },
+        { {"ぶ","ブ","ヴ"}, {"部","武","分"} },
+        { {"ぷ","プ"}, {} },
+        { {"へ","ヘ"}, {"屁"} },
+        { {"べ","ベ"}, {"辺"} },
+        { {"ぺ","ペ"}, {} },
+        { {"ほ","ホ"}, {"歩","補","穂","帆","保"} },
+        { {"ぼ","ボ"}, {"墓","戊"} },
+        { {"ぽ","ポ"}, {} },
+        { {"ま","マ"}, {"真","間","摩","魔","麻"} },
+        { {"み","ミ"}, {"身","巳","見","未","味"} },
+        { {"む","ム"}, {"無","夢","牟","務","霧"} },
+        { {"め","メ"}, {"目","芽","女"} },
+        { {"も","モ"}, {"喪","藻","摸"} },
+        { {"や","ゃ","ヤ","ャ"}, {"屋","矢","弥","也","哉"} },
+        { {"ゆ","ゅ","ユ","ュ"}, {"踰","湯","遊","油","諭"} },
+        { {"よ","ょ","ヨ","ョ"}, {"余","夜","予","与","代"} },
+        { {"ら","ラ"}, {"羅","裸","等"} },
+        { {"り","リ"}, {"李","理","利","離","吏"} },
+        { {"る","ル"}, {"流","琉","瑠","留"} },
+        { {"れ","レ"}, {"例","戀"} },
+        { {"ろ","ロ"}, {"露","路","炉","魯","賂"} },
+        { {"わ","ワ","ゎ","ヮ"}, {"和","輪","話","環"} },
+        { {"を","ヲ"}, {} },
+        { {"ん","ン"}, {} },
+    }
+    local ateji_map = {}
+    for ri = 1, #ATEJI_ROWS do
+        local row = ATEJI_ROWS[ri]
+        local ks = row[1]
+        for ki = 1, #ks do ateji_map[ks[ki]] = row end
+    end
+    local chars = plain_chars_cached
+    local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
+    local out = {}
+    for i = 1, #chars do
+        local ch_s = chars[i].ch
+        local row = ateji_map[ch_s]
+        if not row then
+            out[#out + 1] = ch_s
+        else
+            local ks, js = row[1], row[2]
+            local pool
+            if at_type == 0 then
+                pool = (#js > 0) and js or ks
+            elseif at_type == 2 then
+                pool = ks
+            else
+                pool = {}
+                for k = 1, #ks do pool[#pool + 1] = ks[k] end
+                for k = 1, #js do pool[#pool + 1] = js[k] end
+            end
+            local pick_i = (math_floor(hash01(i, 131 + tick * 13, sd) * #pool) % #pool) + 1
+            out[#out + 1] = pool[pick_i] or ch_s
+        end
+    end
+    render_ime_frame(tbl_concat(out), "", false)
 end
+
+@自在文字配置
+--information:Aul2Box 自在文字配置 (文字別書体・寸法・色・Z・回転・縦横比上書き＋最大32文字XYアンカー＋漂流)
+--label:Aul2Box\文字図形
+--require:2003500
+--text@ft_text:テキスト,Aul2Box\n自在配置
+--font@ft_font:基本書体,Meiryo
+--track@ft_size:基本寸法,12,256,72,1
+--track@ft_space:基本字間,-60,200,12,0.5
+--track@ft_line_h:行間倍率,50,300,130,1
+--select@ft_deco:文字装飾=0,標準=0,影付き=1,影付き(薄)=2,縁取り=3,縁取り(細)=4
+--check@ft_bold:太字,0
+--color@ft_col:基本色,0xf8fafc
+--color@ft_ecol:縁取色,0x1e293b
+--group:個別上書き(CSV),true
+--string@ft_sizes:寸法CSV,
+--string@ft_fonts:書体CSV,
+--string@ft_cols:文字色CSV,
+--string@ft_z:Z位置CSV,
+--string@ft_rz:Z回転CSV,
+--string@ft_asp:縦横比CSV,
+--group:アンカー・乱数・漂流,true
+--check@ft_use_anc:アンカー配置,1
+--value@ft_pts:文字座標,{}
+--hide@ft_pts:ft_use_anc==0
+--track@ft_zrand:Z乱数幅,0,1500,0,1
+--track@ft_rzrand:回転乱数,0,360,0,0.5
+--track@ft_vx:漂流X,-500,500,0,1
+--track@ft_vy:漂流Y,-500,500,0,1
+--track@ft_vz:漂流Z,-500,500,0,1
+--trackgroup@ft_vx,ft_vy,ft_vz:漂流速度
+--track@ft_vrz:回転速度,-360,360,0,0.5
+--track@ft_seed:乱数種,1,9999,2026,1
+--group:出力設定,false
+--track@ft_cw:画幅,256,3840,1280,8
+--track@ft_ch:高さ,256,2160,720,8
+--trackgroup@ft_cw,ft_ch:出力寸法
+
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sin   = math.sin
+local tbl_sort   = table.sort
+
+local function safe_clamp(v, lo, hi, def)
+    if type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hash01(i, salt, sd)
+    local v = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return v - math_floor(v)
+end
+
+local function split_csv(s)
+    local out = {}
+    if type(s) ~= "string" or s == "" then return out end
+    local idx = 1
+    local pos = 1
+    local len = #s
+    while pos <= len + 1 do
+        local c = s:find(",", pos, true)
+        local tok = c and s:sub(pos, c - 1) or s:sub(pos)
+        out[idx] = tok:match("^%s*(.-)%s*$")
+        idx = idx + 1
+        if not c then break end
+        pos = c + 1
+    end
+    return out
+end
+
+local function parse_hex_color(tok, def_col)
+    if type(tok) ~= "string" or tok == "" then return def_col end
+    local clean = tok:gsub("^#", ""):gsub("^0[xX]", "")
+    local v = tonumber(clean, 16)
+    if v and v >= 0 and v <= 16777215 then return math_floor(v) end
+    return def_col
+end
+
+local function utf8_chars_lines(s)
+    local lines = { {} }
+    local i, len = 1, #s
+    while i <= len do
+        local b = s:byte(i)
+        local n = 1
+        if b >= 0xF0 then n = 4 elseif b >= 0xE0 then n = 3 elseif b >= 0xC0 then n = 2 end
+        local ch = s:sub(i, i + n - 1)
+        if ch == "\n" then
+            lines[#lines + 1] = {}
+        elseif ch ~= "\r" then
+            local ln = lines[#lines]
+            ln[#ln + 1] = ch
+        end
+        i = i + n
+    end
+    return lines
+end
+
+local raw_txt = (type(ft_text) == "string" and ft_text ~= "") and ft_text or "Aul2Box\n自在配置"
+raw_txt = raw_txt:gsub("\\n", "\n")
+local base_font = (type(ft_font) == "string" and ft_font ~= "") and ft_font or "Meiryo"
+local base_sz   = safe_clamp(ft_size, 12.0, 256.0, 72.0)
+local base_sp   = safe_clamp(ft_space, -60.0, 200.0, 12.0)
+local line_mul  = safe_clamp(ft_line_h, 50.0, 300.0, 130.0) * 0.01
+local deco_m    = math_floor(safe_clamp(ft_deco, 0, 4, 0))
+local is_bold   = (safe_clamp(ft_bold, 0, 1, 0) >= 0.5)
+local base_col  = math_floor(safe_clamp(tonumber(ft_col), 0, 16777215, 0xf8fafc))
+local edge_col  = math_floor(safe_clamp(tonumber(ft_ecol), 0, 16777215, 0x1e293b))
+local use_anc   = (safe_clamp(ft_use_anc, 0, 1, 1) >= 0.5)
+local z_rand    = safe_clamp(ft_zrand, 0.0, 1500.0, 0.0)
+local rz_rand   = safe_clamp(ft_rzrand, 0.0, 360.0, 0.0)
+local vx_v      = safe_clamp(ft_vx, -500.0, 500.0, 0.0)
+local vy_v      = safe_clamp(ft_vy, -500.0, 500.0, 0.0)
+local vz_v      = safe_clamp(ft_vz, -500.0, 500.0, 0.0)
+local vrz_v     = safe_clamp(ft_vrz, -360.0, 360.0, 0.0)
+local sd        = math_floor(safe_clamp(ft_seed, 1, 99999, 2026))
+local cw        = math_floor(safe_clamp(ft_cw, 256, 3840, 1280))
+local ch        = math_floor(safe_clamp(ft_ch, 256, 2160, 720))
+local t_now     = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+
+local ov_sizes = split_csv(ft_sizes)
+local ov_fonts = split_csv(ft_fonts)
+local ov_cols  = split_csv(ft_cols)
+local ov_z     = split_csv(ft_z)
+local ov_rz    = split_csv(ft_rz)
+local ov_asp   = split_csv(ft_asp)
+
+local lines = utf8_chars_lines(raw_txt)
+local n_lines = #lines
+local step_y = base_sz * line_mul
+local items = {}
+local def_pts = {}
+
+for li = 1, n_lines do
+    local ln = lines[li]
+    local lcnt = #ln
+    local step_x = base_sz * 0.85 + base_sp
+    local start_x = -((lcnt - 1) * step_x) * 0.5
+    local gy = (li - 0.5 - n_lines * 0.5) * step_y
+    for ci = 1, lcnt do
+        local c_str = ln[ci]
+        if c_str ~= " " and c_str ~= "　" then
+            local k = #items + 1
+            local gx = start_x + (ci - 1) * step_x
+            def_pts[(k - 1) * 2 + 1] = gx
+            def_pts[(k - 1) * 2 + 2] = gy
+
+            local sz_k = tonumber(ov_sizes[k])
+            sz_k = sz_k and safe_clamp(sz_k, 8.0, 512.0, base_sz) or base_sz
+            local fn_k = (ov_fonts[k] and ov_fonts[k] ~= "") and ov_fonts[k] or base_font
+            local col_k = parse_hex_color(ov_cols[k], base_col)
+            local z_k = tonumber(ov_z[k])
+            z_k = (z_k and safe_clamp(z_k, -4000.0, 4000.0, 0.0) or 0.0) + (hash01(k, 11, sd) - 0.5) * 2.0 * z_rand
+            local rz_k = tonumber(ov_rz[k])
+            rz_k = (rz_k and safe_clamp(rz_k, -1440.0, 1440.0, 0.0) or 0.0) + (hash01(k, 17, sd) - 0.5) * 2.0 * rz_rand
+            local asp_k = tonumber(ov_asp[k])
+            asp_k = asp_k and safe_clamp(asp_k, -95.0, 95.0, 0.0) or 0.0
+
+            items[k] = {
+                ch = c_str, x = gx, y = gy, z = z_k, rz = rz_k,
+                sz = sz_k, font = fn_k, col = col_k, asp = asp_k, idx = k
+            }
+        end
+    end
+end
+
+local n_items = #items
+if n_items == 0 then
+    obj.clearbuffer("object", cw, ch)
+    return
+end
+
+local anc_n = math_min(32, n_items)
+if use_anc then
+    if type(ft_pts) ~= "table" then ft_pts = {} end
+    for k = 1, anc_n * 2 do
+        if ft_pts[k] == nil then ft_pts[k] = def_pts[k] or 0.0 end
+    end
+    if type(obj.setanchor) == "function" then
+        pcall(obj.setanchor, "ft_pts", anc_n, "color", 0x38bdf8)
+    end
+    for k = 1, anc_n do
+        items[k].x = safe_clamp(tonumber(ft_pts[(k - 1) * 2 + 1]), -4000.0, 4000.0, items[k].x)
+        items[k].y = safe_clamp(tonumber(ft_pts[(k - 1) * 2 + 2]), -4000.0, 4000.0, items[k].y)
+    end
+end
+
+for k = 1, n_items do
+    local it = items[k]
+    local h_d = 0.65 + 0.7 * hash01(k, 29, sd)
+    it.x = it.x + vx_v * t_now * h_d
+    it.y = it.y + vy_v * t_now * h_d
+    it.z = it.z + vz_v * t_now * h_d
+    it.rz = it.rz + vrz_v * t_now * (hash01(k, 37, sd) >= 0.5 and 1.0 or -1.0)
+end
+
+if n_items > 1 then
+    tbl_sort(items, function(a, b)
+        if a.z ~= b.z then return a.z > b.z end
+        return a.idx < b.idx
+    end)
+end
+
+obj.setoption("drawtarget", "tempbuffer", cw, ch)
+obj.clearbuffer("tempbuffer", cw, ch)
+
+for k = 1, n_items do
+    local it = items[k]
+    obj.setfont(it.font, it.sz, deco_m, it.col, edge_col, is_bold, false, 0)
+    if pcall(obj.load, "text", it.ch) then
+        local asp_f = it.asp * 0.01
+        if math.abs(asp_f) > 1e-4 then
+            local sx_c = (asp_f > 0.0) and (1.0 - asp_f) or 1.0
+            local sy_c = (asp_f < 0.0) and (1.0 + asp_f) or 1.0
+            local ow_c = safe_clamp(obj.w, 1.0, 4096.0, it.sz)
+            local oh_c = safe_clamp(obj.h, 1.0, 4096.0, it.sz)
+            local hxw, hyh = ow_c * 0.5 * math_max(0.05, sx_c), oh_c * 0.5 * math_max(0.05, sy_c)
+            local rad = it.rz * (math.pi / 180.0)
+            local cr, sr = math.cos(rad), math.sin(rad)
+            local function rot_pt(lx, ly)
+                return it.x + lx * cr - ly * sr, it.y + lx * sr + ly * cr, it.z
+            end
+            local x0, y0, z0 = rot_pt(-hxw, -hyh)
+            local x1, y1, z1 = rot_pt( hxw, -hyh)
+            local x2, y2, z2 = rot_pt( hxw,  hyh)
+            local x3, y3, z3 = rot_pt(-hxw,  hyh)
+            obj.drawpoly({
+                { x0, y0, z0, 0.0, 0.0 },
+                { x1, y1, z1, 1.0, 0.0 },
+                { x2, y2, z2, 1.0, 1.0 },
+                { x3, y3, z3, 0.0, 1.0 },
+            }, 4, 1.0)
+        else
+            obj.draw(it.x, it.y, it.z, 1.0, 1.0, 0.0, 0.0, it.rz)
+        end
+    end
+end
+
+obj.copybuffer("object", "tempbuffer")
+obj.setoption("drawtarget", "framebuffer")

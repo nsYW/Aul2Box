@@ -887,7 +887,7 @@ end
 --filter
 --require:2003500
 --select@fl_preset:プリセット=0,光学レンズフレア=0,アナモフィック光条=1,2.5D法線PBR再照明=2,グロー再照明=3,プリズム光環=4
---select@of_submode:要素=0,自動構成=0,太陽放出=1,ベース送信=2,発光コア=3,アイリス群=4,条線単体=5,虹輪単体=6,星芒単体=7,ゆらめき=8
+--select@of_submode:要素=0,自動構成=0,太陽放出=1,ベース送信=2,発光コア=3,アイリス群=4,条線単体=5,虹輪単体=6,星芒単体=7,ゆらめき=8,2色リング=9,カラースパーク=10,コースティック=11
 --hide@of_submode:fl_preset==2
 --hide@of_submode:fl_preset==3
 --track@of_slot:バス槽,1,8,1,1
@@ -911,30 +911,45 @@ end
 --track@of_int:強度,0,6,1.4,0.02
 --track@of_scale:規模,10,400,100,1
 --color@of_col:主光色,0xffe4be
+--color@of_col2:副光色,0x38bdf8
+--hide@of_col2:of_submode<9
 --select@of_blend:合成法=0,加算合成=0,通常重畳=1,単体出力=2
 --check@of_agx:AgX調,1
 --track@of_dirt:レンズ汚,0,2,0,0.02
 --track@of_thresh:輝度連動,0,2,0,0.02
+--track@of_flicker:点滅強度,0,100,0,0.5
+--hide@of_flicker:of_submode==2
 --group@grp_of_det:光学詳細,false
 --hide@grp_of_det:fl_preset==2
 --hide@grp_of_det:fl_preset==3
 --hide@grp_of_det:of_submode==2
 --hide@grp_of_det:of_submode==3
+--track@of_elem_t:要素位置,-200,300,0,1
+--hide@of_elem_t:of_submode<4
+--track@of_elem_cnt:要素数,1,64,10,1
+--hide@of_elem_cnt:of_submode<4
+--hide@of_elem_cnt:of_submode==5
+--hide@of_elem_cnt:of_submode==6
+--hide@of_elem_cnt:of_submode==7
+--hide@of_elem_cnt:of_submode==8
 --track@of_star:星芒強,0,3,1.0,0.02
 --hide@of_star:of_submode==4
 --hide@of_star:of_submode==5
 --hide@of_star:of_submode==6
 --hide@of_star:of_submode==8
+--hide@of_star:of_submode>8
 --track@of_rays:星本数,2,16,6,1
 --hide@of_rays:of_submode==4
 --hide@of_rays:of_submode==5
 --hide@of_rays:of_submode==6
 --hide@of_rays:of_submode==8
+--hide@of_rays:of_submode>8
 --track@of_strk:条線強,0,3,0.9,0.02
 --hide@of_strk:of_submode==4
 --hide@of_strk:of_submode==6
 --hide@of_strk:of_submode==7
 --hide@of_strk:of_submode==8
+--hide@of_strk:of_submode>8
 --track@of_sang:条線角,-180,180,0,0.5
 --hide@of_sang:of_submode==4
 --hide@of_sang:of_submode==8
@@ -943,11 +958,13 @@ end
 --hide@of_ghost:of_submode==6
 --hide@of_ghost:of_submode==7
 --hide@of_ghost:of_submode==8
+--hide@of_ghost:of_submode>8
 --select@of_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
 --hide@of_blades:of_submode==5
 --hide@of_blades:of_submode==6
 --hide@of_blades:of_submode==7
 --hide@of_blades:of_submode==8
+--hide@of_blades:of_submode>8
 --track@of_chroma:色収差,0,2,0.55,0.02
 --hide@of_chroma:of_submode==5
 --hide@of_chroma:of_submode==8
@@ -956,11 +973,13 @@ end
 --hide@of_halo:of_submode==5
 --hide@of_halo:of_submode==7
 --hide@of_halo:of_submode==8
+--hide@of_halo:of_submode>8
 --track@of_shim:ゆらめき,0,3,0.45,0.02
 --hide@of_shim:of_submode==4
 --hide@of_shim:of_submode==5
 --hide@of_shim:of_submode==6
 --hide@of_shim:of_submode==7
+--hide@of_shim:of_submode>8
 --track@of_spd:ゆら速,-5,5,1.0,0.05
 --hide@of_spd:of_submode==4
 --hide@of_spd:of_submode==5
@@ -1080,6 +1099,11 @@ cbuffer constant0 : register(b0) {
     float seedVal;
     float dirtGain;
     float srcThresh;
+    float elemT;
+    float elemCnt;
+    float col2R;
+    float col2G;
+    float col2B;
     float pad0;
 };
 
@@ -1159,11 +1183,13 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
     float2 p = (uv - float2(srcU, srcV)) * asV;
     float2 axis = (float2(pivU, pivV) - float2(srcU, srcV)) * asV;
     float sc = max(scaleVal, 0.05f);
-    float r = length(p) / sc;
-    float ang = (abs(p.x) + abs(p.y) > 1e-6f) ? atan2(p.y, p.x) : 0.0f;
+    uint m = (uint)clamp(round(modeId), 0.0f, 13.0f);
+    float2 pEff = (m >= 7u) ? (p - axis * elemT) : p;
+    float r = length(pEff) / sc;
+    float ang = (abs(pEff.x) + abs(pEff.y) > 1e-6f) ? atan2(pEff.y, pEff.x) : 0.0f;
 
-    uint m = (uint)clamp(round(modeId), 0.0f, 10.0f);
     float3 baseCol = float3(colR, colG, colB);
+    float3 secCol = float3(col2R, col2G, col2B);
     float3 flare = float3(0.0f, 0.0f, 0.0f);
 
     bool doCore   = (m <= 5u);
@@ -1205,7 +1231,7 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 
     if (doStreak && streakGain > 1e-4f) {
         float ca = cos(streakAng), sa = sin(streakAng);
-        float2 rp = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca) / sc;
+        float2 rp = float2(pEff.x * ca + pEff.y * sa, -pEff.x * sa + pEff.y * ca) / sc;
         float sCore = exp(-abs(rp.y) * 58.0f) / (1.0f + rp.x * rp.x * 2.2f);
         float sWide = exp(-abs(rp.y) * 16.0f) / (1.0f + rp.x * rp.x * 0.85f) * 0.42f;
         float3 anamoCol = lerp(float3(0.28f, 0.62f, 1.35f), baseCol, (m == 1u) ? 0.32f : 0.62f);
@@ -1237,13 +1263,18 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
         static const float G_POS[10]  = { 0.35f, 0.68f, 1.15f, 1.48f, 1.78f, 2.15f, 2.52f, -0.38f, -0.82f, 2.95f };
         static const float G_RAD[10]  = { 0.055f, 0.095f, 0.042f, 0.135f, 0.072f, 0.165f, 0.088f, 0.065f, 0.115f, 0.210f };
         static const float G_GAIN[10] = { 0.22f, 0.16f, 0.28f, 0.12f, 0.20f, 0.11f, 0.18f, 0.15f, 0.10f, 0.09f };
-        [unroll]
-        for (int gi = 0; gi < 10; ++gi) {
+        int gCnt = (m == 6u) ? clamp((int)floor(elemCnt + 0.5f), 1, 32) : 10;
+        float tShift = (m == 6u) ? elemT : 0.0f;
+        [loop]
+        for (int gi = 0; gi < gCnt; ++gi) {
             float fg = (float)gi;
             float jP = (hash1_fl(fg + 1.0f, seedVal) - 0.5f) * 0.12f;
             float jR = 0.80f + 0.45f * hash1_fl(fg + 19.0f, seedVal);
-            float tAxis = G_POS[gi] + jP;
-            float gRad = G_RAD[gi] * jR * sc;
+            float basePos = (gi < 10) ? G_POS[gi] : (-0.95f + 3.95f * hash1_fl(fg + 7.0f, seedVal));
+            float baseRad = (gi < 10) ? G_RAD[gi] : (0.035f + 0.155f * hash1_fl(fg + 29.0f, seedVal));
+            float baseGain = (gi < 10) ? G_GAIN[gi] : (0.08f + 0.18f * hash1_fl(fg + 53.0f, seedVal));
+            float tAxis = basePos + jP + tShift;
+            float gRad = baseRad * jR * sc;
             float2 gCtr = float2(srcU, srcV) * asV + axis * tAxis;
             float2 gp = uv * asV - gCtr;
             float soft = max(gRad * 0.12f, 0.003f);
@@ -1253,8 +1284,70 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
             float gG = eval_iris_shape(gp,           gRad, blades, axisAng + fg * 0.21f, soft);
             float gB = eval_iris_shape(gp - dispVec, gRad, blades, axisAng + fg * 0.21f, soft);
             float3 gTint = lerp(baseCol, spectrum_rgb(hash1_fl(fg + 41.0f, seedVal)), 0.48f);
-            flare += float3(gR, gG, gB) * gTint * G_GAIN[gi] * ghostGain * mGhstW;
+            flare += float3(gR, gG, gB) * gTint * baseGain * ghostGain * mGhstW;
         }
+    }
+
+    if (m == 11u) {
+        // 2-Color Optical Ring (dual inner/outer color + optional multi-fringe rings)
+        float ringR = 0.36f;
+        float ringW = 0.055f + 0.022f * chromaAmt;
+        float dR = (r - ringR) / max(ringW, 0.008f);
+        float envMain = exp(-dR * dR * 3.2f);
+        float gradT = saturate(0.5f + dR * 0.55f);
+        float3 twoCol = lerp(baseCol, secCol, gradT);
+        float rimR = exp(-pow((r - (ringR + 0.014f * chromaAmt)) / max(ringW * 0.85f, 0.008f), 2.0f) * 3.2f);
+        float rimB = exp(-pow((r - (ringR - 0.014f * chromaAmt)) / max(ringW * 0.85f, 0.008f), 2.0f) * 3.2f);
+        float3 ringRgb = float3(twoCol.r * rimR, twoCol.g * envMain, twoCol.b * rimB);
+        float nFringe = clamp(floor(elemCnt + 0.5f), 1.0f, 12.0f);
+        if (nFringe > 1.5f) {
+            float fringeWave = 0.72f + 0.28f * cos(dR * nFringe * 2.2f + timePhase);
+            ringRgb *= fringeWave;
+        }
+        float arcMod = 0.78f + 0.22f * cos(ang * 2.0f - streakAng * 2.0f);
+        flare += ringRgb * arcMod * 0.95f;
+    } else if (m == 12u) {
+        // Color Spark Radial Burst (N discrete chromatic radial rays with soft bloom trails)
+        int nSp = clamp((int)floor(elemCnt + 0.5f), 4, 64);
+        float3 spAcc = float3(0.0f, 0.0f, 0.0f);
+        [loop]
+        for (int si = 0; si < nSp; ++si) {
+            float fs = (float)si;
+            float sAng = hash1_fl(fs * 3.1f + 1.0f, seedVal) * 6.2831853f + streakAng;
+            float sLen = (0.14f + 0.52f * hash1_fl(fs * 5.7f + 11.0f, seedVal));
+            float sSharp = 38.0f + 75.0f * hash1_fl(fs * 7.3f + 23.0f, seedVal);
+            float dA = abs(sin((ang - sAng) * 0.5f));
+            float rayLobe = exp(-dA * dA * sSharp * sSharp * 0.14f);
+            float radEnv = smoothstep(0.01f, 0.07f, r) * exp(-r / max(sLen, 0.06f));
+            float twk = 0.65f + 0.35f * sin(timePhase * (2.5f + 3.0f * hash1_fl(fs + 37.0f, seedVal)) + fs * 1.9f);
+            float3 sPal = lerp(lerp(baseCol, secCol, hash1_fl(fs + 61.0f, seedVal)),
+                               spectrum_rgb(hash1_fl(fs + 83.0f, seedVal) + r * 0.45f),
+                               saturate(chromaAmt * 0.75f));
+            spAcc += sPal * rayLobe * radEnv * twk;
+        }
+        float spCore = exp(-r * r * 65.0f) * 1.15f;
+        flare += spAcc * (1.85f / sqrt(max((float)nSp, 4.0f))) + lerp(baseCol, secCol, 0.5f) * spCore;
+    } else if (m == 13u) {
+        // Optical Caustic Cusp (crescent lens caustic + chromatic interference filaments)
+        float axisAng = (abs(axis.x) + abs(axis.y) > 1e-5f) ? atan2(axis.y, axis.x) : streakAng;
+        float ca = cos(axisAng), sa = sin(axisAng);
+        float2 cp = float2(pEff.x * ca + pEff.y * sa, -pEff.x * sa + pEff.y * ca) / sc;
+        float cr = length(cp);
+        float cAng = (abs(cp.x) + abs(cp.y) > 1e-6f) ? atan2(cp.y, cp.x) : 0.0f;
+        float arcR = 0.28f;
+        float nFil = clamp(floor(elemCnt + 0.5f), 2.0f, 32.0f);
+        float disp = chromaAmt * 0.022f;
+        float rR = abs(cr - (arcR + disp) - 0.035f * sin(cAng * 3.0f + timePhase * 0.8f));
+        float rG = abs(cr - arcR          - 0.035f * sin(cAng * 3.0f + timePhase * 0.8f));
+        float rB = abs(cr - (arcR - disp) - 0.035f * sin(cAng * 3.0f + timePhase * 0.8f));
+        float crescent = pow(saturate(0.5f + 0.5f * cos(cAng)), 2.2f);
+        float fil = 0.55f + 0.45f * pow(abs(sin(cAng * nFil * 0.5f + cr * 18.0f - timePhase * 1.3f)), 1.6f);
+        float cR = exp(-rR * 22.0f) * crescent * fil;
+        float cG = exp(-rG * 22.0f) * crescent * fil;
+        float cB = exp(-rB * 22.0f) * crescent * fil;
+        float3 cTint = lerp(baseCol, secCol, saturate(0.5f + 0.5f * sin(cAng * 2.0f)));
+        float cusp = exp(-dot(cp - float2(arcR, 0.0f), cp - float2(arcR, 0.0f)) * 95.0f) * 0.85f;
+        flare += float3(cR, cG, cB) * cTint * 1.35f + lerp(baseCol, float3(1.0f, 1.0f, 1.0f), 0.5f) * cusp;
     }
 
     if (dirtGain > 1e-4f) {
@@ -1641,7 +1734,7 @@ local function hex_to_rgb(col)
 end
 
 local function run_optical_flare(w, h, preset)
-    local sub = safe_int(of_submode, 0, 8, 0)
+    local sub = safe_int(of_submode, 0, 11, 0)
     local mode = 0
     if sub == 0 then
         mode = (preset == 1) and 1 or ((preset == 4) and 3 or 0)
@@ -1663,8 +1756,18 @@ local function run_optical_flare(w, h, preset)
     local px = safe_num(of_px, -4000.0, 4000.0, 0.0)
     local py = safe_num(of_py, -4000.0, 4000.0, 0.0)
     local cr, cg, cb = hex_to_rgb(of_col)
+    local c2r, c2g, c2b = hex_to_rgb(of_col2)
     local inten = safe_num(of_int, 0.0, 6.0, 1.4)
     local sc_v = safe_num(of_scale, 10.0, 400.0, 100.0) * 0.01
+    local flick = safe_num(of_flicker, 0.0, 100.0, 0.0) * 0.01
+    local sd_v = safe_int(of_seed, 0, 9999, 1)
+    local cur_t = safe_num(obj.time, 0.0, 1e6, 0.0)
+    if flick > 1e-4 then
+        local fl_w = 0.5 + 0.5 * (math.sin(cur_t * 17.3 + sd_v * 1.1) * 0.55
+            + math.sin(cur_t * 41.7 + sd_v * 2.3) * 0.30
+            + math.sin(cur_t * 73.1 - sd_v * 0.7) * 0.15)
+        inten = inten * (1.0 - flick * fl_w)
+    end
 
     local cur_f = safe_int(obj.frame, 0, 1e7, 0)
     _G._AUL2_BUS = _G._AUL2_BUS or {}
@@ -1700,7 +1803,9 @@ local function run_optical_flare(w, h, preset)
         end
     end
 
-    local t_ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(of_spd, -10.0, 10.0, 1.0)
+    local t_ph = cur_t * safe_num(of_spd, -10.0, 10.0, 1.0)
+    local elem_t = safe_num(of_elem_t, -200.0, 300.0, 0.0) * 0.01
+    local elem_c = safe_int(of_elem_cnt, 1, 64, 10)
     obj.pixelshader("ps_optical_lens_flare", "object", "object", {
         w, h, mode,
         0.5 + sx / w, 0.5 + sy / h, 0.5 + px / w, 0.5 + py / h,
@@ -1717,9 +1822,12 @@ local function run_optical_flare(w, h, preset)
         safe_num(of_halo, 0.0, 3.0, 0.7),
         safe_num(of_shim, 0.0, 3.0, 0.45),
         t_ph,
-        safe_int(of_seed, 0, 9999, 1),
+        sd_v,
         safe_num(of_dirt, 0.0, 2.0, 0.0),
         safe_num(of_thresh, 0.0, 2.0, 0.0),
+        elem_t,
+        elem_c,
+        c2r, c2g, c2b,
         0.0
     }, "copy", "clamp")
 end
@@ -1891,10 +1999,10 @@ else
 end
 
 @3D光源
---information:Aul2Box 光とGI: 共有バス(_G._AUL2_BUS.lights3d) 3D多灯光源配信 (点・平行・体積スポット円錐可視化) v4.0
+--information:Aul2Box 光とGI: 共有バス(_G._AUL2_BUS.lights3d) 3D多灯光源配信 (点・平行・体積スポット・多光条スポット・目標自動照準) v4.1
 --label:Aul2Box\光とGI
 --require:2003500
---select@l3_kind:光源種=0,点光源=0,平行光=1,スポット=2
+--select@l3_kind:光源種=0,点光源=0,平行光=1,スポット=2,多光条スポット=3
 --track@l3_slot:光源番号,1,8,1,1
 --track@l3_int:強度,0,800,140,1
 --color@l3_col:光源色,0xfff2e0
@@ -1904,20 +2012,31 @@ end
 --track@l3_fall:減衰距離,10,8000,1400,5
 --group@grp_l3_dir:向きと錐,true
 --hide@grp_l3_dir:l3_kind==0
+--track@l3_tgt_slot:目標槽,0,16,0,1
 --track@l3_yaw:方位角,-180,180,0,0.5
 --track@l3_pitch:仰角,-90,90,-25,0.5
 --track@l3_cone:開き角,5,120,38,0.5
---hide@l3_cone:l3_kind~=2
+--hide@l3_cone:l3_kind<2
 --track@l3_soft:境界柔度,0,100,40,0.5
 --hide@l3_soft:l3_kind~=2
+--group@grp_l3_rays:多光条設定,true
+--hide@grp_l3_rays:l3_kind~=3
+--track@l3_rays:光条本数,2,64,16,1
+--track@l3_arc:表示領域,10,360,360,1
+--track@l3_flat:扁平率,-100,100,0,1
+--check@l3_rainbow:虹色配列,0
 --group@grp_l3_vis:可視化,false
 --check@l3_vis:光束表示,1
 --check@l3_hide_src:元画非表,0
+--check@l3_vol3d:3D立体錐,0
+--hide@l3_vol3d:l3_vis==0
+--hide@l3_vol3d:l3_kind<2
 --track@l3_vlen:光束長,10,200,100,1
 --hide@l3_vlen:l3_vis==0
 --track@l3_vdust:空気粒,0,100,25,0.5
 --hide@l3_vdust:l3_vis==0
 --hide@l3_vdust:l3_kind==0
+--hide@l3_vdust:l3_kind==3
 --[[pixelshader@ps_light3d_cone_vis:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1938,6 +2057,10 @@ cbuffer constant0 : register(b0) {
     float dustAmt;
     float hideSrc;
     float timeSec;
+    float rayCnt;
+    float arcRad;
+    float flatAmt;
+    float rainbowOn;
     float pad0;
 };
 
@@ -1959,17 +2082,60 @@ float vnoise_l3(float2 p) {
                 lerp(hash12_l3(i + float2(0.0f, 1.0f)), hash12_l3(i + float2(1.0f, 1.0f)), u.x), u.y);
 }
 
+float3 hsv_l3(float h) {
+    float3 c = 0.5f + 0.5f * cos(6.2831853f * (frac(h) + float3(0.0f, 0.3333333f, 0.6666667f)));
+    return saturate(c);
+}
+
 float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float aspect = width / max(height, 1.0f);
     float2 p = (uv - 0.5f) * float2(aspect, 1.0f);
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
     float oa = safe_f(orig.a, 0.0f, 1.0f);
 
-    uint k = (uint)clamp(round(kind), 0.0f, 2.0f);
+    uint k = (uint)clamp(round(kind), 0.0f, 3.0f);
     float3 lCol = float3(colR, colG, colB);
-    float vol = 0.0f;
+    float3 lightRgb = float3(0.0f, 0.0f, 0.0f);
 
-    if (k == 2u) {
+    if (k == 3u) {
+        // Multi-ray laser / stage spotlight cone fan (N discrete fading beams)
+        float2 d = float2(dir2x, dir2y);
+        float dLen = length(d);
+        float2 ax = (dLen > 1e-4f) ? (d / dLen) : float2(0.0f, 1.0f);
+        float2 perp = float2(-ax.y, ax.x);
+        float2 origin = -ax * 0.36f;
+        float2 q = p - origin;
+        float maxL = max(beamLen * 0.88f, 0.08f);
+        float halfCone = clamp(coneRad * 0.5f, 0.04f, 1.45f);
+        int nR = clamp((int)floor(rayCnt + 0.5f), 2, 64);
+        float span = clamp(arcRad, 0.17f, 6.2831853f);
+        float fl = clamp(flatAmt, -1.0f, 1.0f);
+        float scX = (fl < 0.0f) ? max(1.0f + fl * 0.85f, 0.12f) : 1.0f;
+        float scY = (fl > 0.0f) ? max(1.0f - fl * 0.85f, 0.12f) : 1.0f;
+        float3 acc = float3(0.0f, 0.0f, 0.0f);
+        float baseW = clamp(0.018f / sqrt(max((float)nR * 0.25f, 1.0f)), 0.004f, 0.022f);
+        [loop]
+        for (int ri = 0; ri < nR; ++ri) {
+            float u = ((float)ri + 0.5f) / (float)nR;
+            float phi = (u - 0.5f) * span + timeSec * 0.35f;
+            float lat = cos(phi) * scX * sin(halfCone);
+            float dep = sin(phi) * scY * sin(halfCone);
+            float2 bDir = normalize(ax * cos(halfCone) + perp * lat + ax * dep * 0.18f);
+            float2 bPerp = float2(-bDir.y, bDir.x);
+            float along = dot(q, bDir);
+            float across = abs(dot(q, bPerp));
+            if (along > 0.0f && along < maxL * 1.15f) {
+                float wBeam = baseW + along * (0.018f + 0.025f * saturate(softness));
+                float core = exp(-pow(across / max(wBeam, 0.002f), 2.0f) * 2.2f);
+                float axial = smoothstep(0.0f, 0.03f, along) * pow(max(1.0f - saturate(along / maxL), 0.0f), 1.45f);
+                float depthShade = 0.65f + 0.35f * saturate(0.5f + 0.5f * sin(phi));
+                float3 rCol = (rainbowOn > 0.5f) ? hsv_l3(u) : lCol;
+                acc += rCol * core * axial * depthShade;
+            }
+        }
+        float bulb = exp(-dot(q, q) * 220.0f) * 1.35f;
+        lightRgb = (acc * (1.25f / max(sqrt((float)nR * 0.18f), 0.7f)) + lCol * bulb) * max(intensity, 0.0f);
+    } else if (k == 2u) {
         // Volumetric 3D spotlight cone projected from apex near top/center along (dir2x, dir2y)
         float2 d = float2(dir2x, dir2y);
         float dLen = length(d);
@@ -1979,6 +2145,7 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float2 q = p - origin;
         float along = dot(q, ax);
         float across = abs(dot(q, perp));
+        float vol = 0.0f;
         if (along > 0.0f) {
             float maxL = max(beamLen * 0.85f, 0.08f);
             float tanHalf = tan(clamp(coneRad * 0.5f, 0.04f, 1.35f));
@@ -1994,10 +2161,10 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
                 dust = lerp(1.0f, 0.55f + 0.90f * (n1 * 0.65f + n2 * 0.35f), saturate(dustAmt));
             }
             vol = radialM * axialM * (0.45f + 0.85f * invSq) * dust;
-            // Bright emitter bulb at apex
             float bulb = exp(-dot(q, q) * 260.0f) * 1.4f;
             vol += bulb;
         }
+        lightRgb = lCol * vol * max(intensity, 0.0f);
     } else if (k == 1u) {
         // Directional parallel beam curtain
         float2 d = float2(dir2x, dir2y);
@@ -2008,16 +2175,16 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float across = dot(p, perp);
         float rays = 0.55f + 0.45f * sin(across * 28.0f + timeSec * 0.8f);
         float band = exp(-across * across * 3.5f) * smoothstep(0.0f, 0.25f, along) * (1.0f - smoothstep(0.55f, 1.0f, along));
-        vol = band * lerp(1.0f, rays, 0.35f + dustAmt * 0.5f) * 0.65f;
+        float vol = band * lerp(1.0f, rays, 0.35f + dustAmt * 0.5f) * 0.65f;
+        lightRgb = lCol * vol * max(intensity, 0.0f);
     } else {
         // Radiant 3D point light orb with soft atmospheric halo
         float r = length(p) / max(beamLen * 0.65f, 0.1f);
         float core = exp(-r * r * 64.0f) * 1.6f;
         float halo = 1.0f / (1.0f + r * r * 14.0f) * 0.55f;
-        vol = core + halo;
+        lightRgb = lCol * (core + halo) * max(intensity, 0.0f);
     }
 
-    float3 lightRgb = lCol * vol * max(intensity, 0.0f);
     float la = saturate(max(lightRgb.r, max(lightRgb.g, lightRgb.b)));
     if (hideSrc > 0.5f) {
         return float4(safe_f(lightRgb.r, 0.0f, 65000.0f), safe_f(lightRgb.g, 0.0f, 65000.0f), safe_f(lightRgb.b, 0.0f, 65000.0f), la);
@@ -2028,11 +2195,16 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_cos   = math.cos
+local math_max   = math.max
+local math_min   = math.min
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local TWO_PI     = math.pi * 2.0
 local DEG2RAD    = math.pi / 180.0
 
 local function safe_num(x, lo, hi, def)
@@ -2058,6 +2230,14 @@ local function hex_to_rgb(col)
     return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
 end
 
+local function hsv_to_rgb01(h)
+    local t = (h - math_floor(h)) * TWO_PI
+    local r = 0.5 + 0.5 * math_cos(t)
+    local g = 0.5 + 0.5 * math_cos(t + TWO_PI / 3.0)
+    local b = 0.5 + 0.5 * math_cos(t + TWO_PI * 2.0 / 3.0)
+    return r, g, b
+end
+
 -- Rotate local vector by AviUtl Z->X->Y Euler rotation
 local function rot_euler(vx, vy, vz, rx_d, ry_d, rz_d)
     local rx, ry, rz = rx_d * DEG2RAD, ry_d * DEG2RAD, rz_d * DEG2RAD
@@ -2069,33 +2249,97 @@ local function rot_euler(vx, vy, vz, rx_d, ry_d, rz_d)
     return x2 * cy + z2 * sy, y2, -x2 * sy + z2 * cy
 end
 
-local kind = safe_int(l3_kind, 0, 2, 0)
+-- Inverse rotation (Y^-1 -> X^-1 -> Z^-1) to bring world aim vector into local 3D space
+local function inv_rot_euler(vx, vy, vz, rx_d, ry_d, rz_d)
+    local rx, ry, rz = -rx_d * DEG2RAD, -ry_d * DEG2RAD, -rz_d * DEG2RAD
+    local cy, sy = math_cos(ry), math_sin(ry)
+    local x1, y1, z1 = vx * cy + vz * sy, vy, -vx * sy + vz * cy
+    local cx, sx = math_cos(rx), math_sin(rx)
+    local x2, y2, z2 = x1, y1 * cx - z1 * sx, y1 * sx + z1 * cx
+    local cz, sz = math_cos(rz), math_sin(rz)
+    return x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2
+end
+
+local function read_bus_target(bus, tslot, cur_f)
+    if type(bus) ~= "table" or tslot < 1 then return nil end
+    local function extract(e)
+        if type(e) ~= "table" then return nil end
+        if type(e.x) == "number" and type(e.y) == "number" then
+            return e.x, e.y, tonumber(e.z) or 0.0
+        end
+        if type(e.cur) == "table" and type(e.cur.x) == "number" then
+            return e.cur.x, e.cur.y, tonumber(e.cur.z) or 0.0
+        end
+        if type(e.hist) == "table" then
+            local h = e.hist[cur_f]
+            if type(h) == "table" and type(h.x) == "number" then
+                return h.x, h.y, tonumber(h.z) or 0.0
+            end
+        end
+        return nil
+    end
+    local pools = { bus.targets, bus.kinematics, bus.cam_targets, bus.field }
+    for i = 1, 4 do
+        local p = pools[i]
+        if type(p) == "table" and p[tslot] then
+            local tx, ty, tz = extract(p[tslot])
+            if tx ~= nil then return tx, ty, tz end
+        end
+    end
+    return nil
+end
+
+local kind = safe_int(l3_kind, 0, 3, 0)
 local slot = safe_int(l3_slot, 1, 8, 1)
 local inten = safe_num(l3_int, 0.0, 800.0, 140.0) * 0.01
 local cr, cg, cb = hex_to_rgb(l3_col)
 local rad = safe_num(l3_rad, 0.0, 3000.0, 120.0)
 local fall = safe_num(l3_fall, 10.0, 8000.0, 1400.0)
+local tgt_slot = safe_int(l3_tgt_slot, 0, 16, 0)
 local yaw_r = safe_num(l3_yaw, -360.0, 360.0, 0.0) * DEG2RAD
 local pit_r = safe_num(l3_pitch, -90.0, 90.0, -25.0) * DEG2RAD
 local cone_d = safe_num(l3_cone, 5.0, 120.0, 38.0)
 local soft_v = safe_num(l3_soft, 0.0, 100.0, 40.0) * 0.01
+local n_rays = safe_int(l3_rays, 2, 64, 16)
+local arc_d = safe_num(l3_arc, 10.0, 360.0, 360.0)
+local flat_v = safe_num(l3_flat, -100.0, 100.0, 0.0) * 0.01
+local rbw_on = (l3_rainbow and l3_rainbow ~= 0)
+local vol3d_on = (l3_vol3d and l3_vol3d ~= 0)
+local vlen_v = safe_num(l3_vlen, 10.0, 200.0, 100.0) * 0.01
+local vdust_v = safe_num(l3_vdust, 0.0, 100.0, 25.0) * 0.01
 
 local wx = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0)
 local wy = safe_num(obj.y, -1e6, 1e6, 0.0) + safe_num(obj.oy, -1e6, 1e6, 0.0)
 local wz = safe_num(obj.z, -1e6, 1e6, 0.0) + safe_num(obj.oz, -1e6, 1e6, 0.0)
+local orx = safe_num(obj.rx, -1e5, 1e5, 0.0)
+local ory = safe_num(obj.ry, -1e5, 1e5, 0.0)
+local orz = safe_num(obj.rz, -1e5, 1e5, 0.0)
 
 local ldx = math_sin(yaw_r) * math_cos(pit_r)
 local ldy = -math_sin(pit_r)
 local ldz = math_cos(yaw_r) * math_cos(pit_r)
-local dx, dy, dz = rot_euler(ldx, ldy, ldz,
-    safe_num(obj.rx, -1e5, 1e5, 0.0),
-    safe_num(obj.ry, -1e5, 1e5, 0.0),
-    safe_num(obj.rz, -1e5, 1e5, 0.0))
+local dx, dy, dz = rot_euler(ldx, ldy, ldz, orx, ory, orz)
 local dlen = math_sqrt(dx * dx + dy * dy + dz * dz)
 if dlen > 1e-6 then dx, dy, dz = dx / dlen, dy / dlen, dz / dlen else dx, dy, dz = 0.0, 0.0, 1.0 end
 
 local cur_f = safe_int(obj.frame, 0, 1e7, 0)
 _G._AUL2_BUS = _G._AUL2_BUS or {}
+local tgt_dist = nil
+if tgt_slot > 0 and kind >= 1 then
+    local tx, ty, tz = read_bus_target(_G._AUL2_BUS, tgt_slot, cur_f)
+    if tx ~= nil then
+        local vx, vy, vz = tx - wx, ty - wy, tz - wz
+        local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+        if vl > 1e-4 then
+            dx, dy, dz = vx / vl, vy / vl, vz / vl
+            tgt_dist = vl
+            ldx, ldy, ldz = inv_rot_euler(dx, dy, dz, orx, ory, orz)
+            local ll = math_sqrt(ldx * ldx + ldy * ldy + ldz * ldz)
+            if ll > 1e-6 then ldx, ldy, ldz = ldx / ll, ldy / ll, ldz / ll end
+        end
+    end
+end
+
 local bus_l = _G._AUL2_BUS.lights3d
 if type(bus_l) ~= "table" then
     bus_l = { frame = cur_f, slots = {} }
@@ -2105,7 +2349,7 @@ elseif type(bus_l.slots) ~= "table" then
 end
 bus_l.frame = cur_f
 bus_l.slots[slot] = {
-    kind = kind,
+    kind = (kind == 3) and 2 or kind,
     x = wx, y = wy, z = wz,
     dx = dx, dy = dy, dz = dz,
     r = cr, g = cg, b = cb,
@@ -2114,6 +2358,9 @@ bus_l.slots[slot] = {
     falloff = fall,
     cone_deg = cone_d,
     softness = soft_v,
+    multi_ray = (kind == 3),
+    rays = n_rays,
+    rainbow = rbw_on,
     frame = cur_f,
     layer = safe_int(obj.layer, 0, 10000, 0)
 }
@@ -2123,13 +2370,137 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local hide_s = (l3_hide_src and l3_hide_src ~= 0)
 if l3_vis and l3_vis ~= 0 then
-    obj.pixelshader("ps_light3d_cone_vis", "object", "object", {
-        w, h, kind, inten,
-        cr, cg, cb, dx,
-        dy, cone_d * DEG2RAD, soft_v, safe_num(l3_vlen, 10.0, 200.0, 100.0) * 0.01,
-        safe_num(l3_vdust, 0.0, 100.0, 25.0) * 0.01, hide_s and 1.0 or 0.0,
-        safe_num(obj.time, 0.0, 1e6, 0.0), 0.0
-    }, "copy", "clamp")
+    if vol3d_on and kind >= 2 and type(obj.drawpoly) == "function" then
+        -- True 3D camera-space multi-slice volumetric cone / multi-ray laser fan
+        if not hide_s and type(obj.draw) == "function" then
+            obj.draw()
+        end
+        local fx, fy, fz = ldx, ldy, ldz
+        local ux, uy, uz = 0.0, 1.0, 0.0
+        if math_abs(fy) > 0.95 then ux, uy, uz = 1.0, 0.0, 0.0 end
+        local rx_b = uy * fz - uz * fy
+        local ry_b = uz * fx - ux * fz
+        local rz_b = ux * fy - uy * fx
+        local rl = math_sqrt(rx_b * rx_b + ry_b * ry_b + rz_b * rz_b) + 1e-6
+        rx_b, ry_b, rz_b = rx_b / rl, ry_b / rl, rz_b / rl
+        local vx_b = fy * rz_b - fz * ry_b
+        local vy_b = fz * rx_b - fx * rz_b
+        local vz_b = fx * ry_b - fy * rx_b
+
+        local beam_px = tgt_dist and (tgt_dist * vlen_v) or (math_max(w, h) * 1.15 * vlen_v)
+        beam_px = math_max(20.0, math_min(6000.0, beam_px))
+        local half_c = cone_d * 0.5 * DEG2RAD
+        local verts, vn = {}, 0
+        local gain = math_min(2.5, inten * 0.55)
+
+        if kind == 3 then
+            -- Multi-ray 3D laser beam fan (crossed tapered ribbons per ray so visible from all 3D angles)
+            local span_r = arc_d * DEG2RAD
+            local sc_x = (flat_v < 0.0) and math_max(1.0 + flat_v * 0.85, 0.12) or 1.0
+            local sc_y = (flat_v > 0.0) and math_max(1.0 - flat_v * 0.85, 0.12) or 1.0
+            local r_near = math_max(1.5, beam_px * 0.008)
+            local r_far = math_max(3.0, beam_px * (0.018 + 0.025 * soft_v))
+            local s_h, c_h = math_sin(half_c), math_cos(half_c)
+            local n_segs = 5
+            for ri = 0, n_rays - 1 do
+                local u = (ri + 0.5) / n_rays
+                local phi = (u - 0.5) * span_r
+                local cp, sp = math_cos(phi) * sc_x * s_h, math_sin(phi) * sc_y * s_h
+                local bx = fx * c_h + rx_b * cp + vx_b * sp
+                local by = fy * c_h + ry_b * cp + vy_b * sp
+                local bz = fz * c_h + rz_b * cp + vz_b * sp
+                local bl = math_sqrt(bx * bx + by * by + bz * bz) + 1e-6
+                bx, by, bz = bx / bl, by / bl, bz / bl
+                local p1x = by * vz_b - bz * vy_b
+                local p1y = bz * vx_b - bx * vz_b
+                local p1z = bx * vy_b - by * vx_b
+                local p1l = math_sqrt(p1x * p1x + p1y * p1y + p1z * p1z)
+                if p1l < 1e-4 then
+                    p1x, p1y, p1z = rx_b, ry_b, rz_b
+                else
+                    p1x, p1y, p1z = p1x / p1l, p1y / p1l, p1z / p1l
+                end
+                local p2x = by * p1z - bz * p1y
+                local p2y = bz * p1x - bx * p1z
+                local p2z = bx * p1y - by * p1x
+                local rr, rg, rb = cr, cg, cb
+                if rbw_on then rr, rg, rb = hsv_to_rgb01(u) end
+                for si = 0, n_segs - 1 do
+                    local t0, t1 = si / n_segs, (si + 1) / n_segs
+                    local d0, d1 = beam_px * t0, beam_px * t1
+                    local w0, w1 = r_near + (r_far - r_near) * t0, r_near + (r_far - r_near) * t1
+                    local a0 = math_min(1.0, ((1.0 - t0) * (1.0 - t0)) * gain * 0.55)
+                    local a1 = math_min(1.0, ((1.0 - t1) * (1.0 - t1)) * gain * 0.55)
+                    local pr0, pg0, pb0 = rr * a0, rg * a0, rb * a0
+                    local pr1, pg1, pb1 = rr * a1, rg * a1, rb * a1
+                    local c0x, c0y, c0z = bx * d0, by * d0, bz * d0
+                    local c1x, c1y, c1z = bx * d1, by * d1, bz * d1
+                    -- Plane 1
+                    verts[vn + 1] = { c0x - p1x * w0, c0y - p1y * w0, c0z - p1z * w0, pr0, pg0, pb0, a0 }
+                    verts[vn + 2] = { c0x + p1x * w0, c0y + p1y * w0, c0z + p1z * w0, pr0, pg0, pb0, a0 }
+                    verts[vn + 3] = { c1x + p1x * w1, c1y + p1y * w1, c1z + p1z * w1, pr1, pg1, pb1, a1 }
+                    verts[vn + 4] = { c1x - p1x * w1, c1y - p1y * w1, c1z - p1z * w1, pr1, pg1, pb1, a1 }
+                    vn = vn + 4
+                    -- Orthogonal Plane 2
+                    verts[vn + 1] = { c0x - p2x * w0, c0y - p2y * w0, c0z - p2z * w0, pr0, pg0, pb0, a0 }
+                    verts[vn + 2] = { c0x + p2x * w0, c0y + p2y * w0, c0z + p2z * w0, pr0, pg0, pb0, a0 }
+                    verts[vn + 3] = { c1x + p2x * w1, c1y + p2y * w1, c1z + p2z * w1, pr1, pg1, pb1, a1 }
+                    verts[vn + 4] = { c1x - p2x * w1, c1y - p2y * w1, c1z - p2z * w1, pr1, pg1, pb1, a1 }
+                    vn = vn + 4
+                end
+            end
+        else
+            -- Volumetric multi-slice 3D camera spotlight cone (layered coaxial shells + transverse cross-slices)
+            local tan_h = math_tan(math_min(half_c, 1.35))
+            local n_ang = 18
+            local n_sl = 14
+            local shells = { 0.45, 0.78, 1.0 }
+            local shell_a = { 0.24, 0.16, 0.10 }
+            for sh_i = 1, 3 do
+                local s_mul = shells[sh_i]
+                local s_alp = shell_a[sh_i] * gain
+                for si = 0, n_sl - 1 do
+                    local t0, t1 = si / n_sl, (si + 1) / n_sl
+                    local d0, d1 = beam_px * t0, beam_px * t1
+                    local rad0 = (4.0 + d0 * tan_h) * s_mul
+                    local rad1 = (4.0 + d1 * tan_h) * s_mul
+                    local a0 = math_min(1.0, ((1.0 - t0) * (1.0 - t0)) * s_alp)
+                    local a1 = math_min(1.0, ((1.0 - t1) * (1.0 - t1)) * s_alp)
+                    local pr0, pg0, pb0 = cr * a0, cg * a0, cb * a0
+                    local pr1, pg1, pb1 = cr * a1, cg * a1, cb * a1
+                    local c0x, c0y, c0z = fx * d0, fy * d0, fz * d0
+                    local c1x, c1y, c1z = fx * d1, fy * d1, fz * d1
+                    for ai = 0, n_ang - 1 do
+                        local th0 = (ai / n_ang) * TWO_PI
+                        local th1 = ((ai + 1) / n_ang) * TWO_PI
+                        local ct0, st0 = math_cos(th0), math_sin(th0)
+                        local ct1, st1 = math_cos(th1), math_sin(th1)
+                        local n0x, n0y, n0z = rx_b * ct0 + vx_b * st0, ry_b * ct0 + vy_b * st0, rz_b * ct0 + vz_b * st0
+                        local n1x, n1y, n1z = rx_b * ct1 + vx_b * st1, ry_b * ct1 + vy_b * st1, rz_b * ct1 + vz_b * st1
+                        verts[vn + 1] = { c0x + n0x * rad0, c0y + n0y * rad0, c0z + n0z * rad0, pr0, pg0, pb0, a0 }
+                        verts[vn + 2] = { c0x + n1x * rad0, c0y + n1y * rad0, c0z + n1z * rad0, pr0, pg0, pb0, a0 }
+                        verts[vn + 3] = { c1x + n1x * rad1, c1y + n1y * rad1, c1z + n1z * rad1, pr1, pg1, pb1, a1 }
+                        verts[vn + 4] = { c1x + n0x * rad1, c1y + n0y * rad1, c1z + n0z * rad1, pr1, pg1, pb1, a1 }
+                        vn = vn + 4
+                    end
+                end
+            end
+        end
+        if vn >= 4 then
+            if type(obj.setoption) == "function" then obj.setoption("blend", "add") end
+            obj.drawpoly(verts, 4, 1.0)
+            if type(obj.setoption) == "function" then obj.setoption("blend", "none") end
+        end
+    else
+        obj.pixelshader("ps_light3d_cone_vis", "object", "object", {
+            w, h, kind, inten,
+            cr, cg, cb, dx,
+            dy, cone_d * DEG2RAD, soft_v, vlen_v,
+            vdust_v, hide_s and 1.0 or 0.0,
+            safe_num(obj.time, 0.0, 1e6, 0.0), n_rays,
+            arc_d * DEG2RAD, flat_v, rbw_on and 1.0 or 0.0, 0.0
+        }, "copy", "clamp")
+    end
 elseif hide_s then
     obj.alpha = 0.0
 end

@@ -3,7 +3,7 @@
 --label:Aul2Box\レイヤ連携
 --require:2003500
 --select@dd_eng:残像方式=0,履歴＋軌道=0,軌道エコー=1
---track@dd_taps:残像数,1,64,8,1
+--track@dd_taps:残像数,1,200,8,1
 --track@dd_delay:遅延F,0.2,24,1.5,0.1
 --track@dd_decay:減衰率,0.1,0.98,0.78,0.01
 --group:着色設定,true
@@ -12,9 +12,18 @@
 --check@dd_grad:二色遷移,0
 --color@dd_tint2:着色2,0xf43f5e
 --hide@dd_tint2:dd_grad==0
+--check@dd_use_clist:多色リスト使用,0
+--colorlist@dd_cols:多色1|多色2|多色3,0x38bdf8|0xa855f7|0xf43f5e,8,position
+--hide@dd_cols:dd_use_clist==0
 --track@dd_tamt:着色率,0,100,25,0.5
 --group:軌道変化,false
 --track@dd_rand:乱数揺れ,0,100,0,0.5
+--track@dd_randp:位置乱数,0,100,0,0.5
+--track@dd_rands:拡大乱数,0,100,0,0.5
+--track@dd_randt:時間乱数,0,100,0,0.5
+--track@dd_seed:乱数種,0,9999,1,1
+--track@dd_indelay:個別遅延F,-30,30,0,0.1
+--select@dd_inord:個別順序=0,先頭順=0,末尾順=1,中央から=2,ランダム=3
 --track@dd_dx:追加X,-300,300,-16,0.5
 --track@dd_dy:追加Y,-300,300,0,0.5
 --trackgroup@dd_dx,dd_dy:追加XY
@@ -215,11 +224,17 @@ local function evict_delay_pool(keep_key)
             delay_pool[oldest_k] = nil
         else
             local cur_r = delay_pool[keep_key]
-            if raw_type(cur_r) == "table" and raw_type(cur_r.order) == "table" and #cur_r.order > 1 then
-                local ev_f = table.remove(cur_r.order, 1)
-                local ev_s = cur_r.frames[ev_f]
-                if raw_type(ev_s) == "table" then cur_r.bytes = math_max(0, (cur_r.bytes or 0) - (ev_s.nbytes or 0)) end
-                cur_r.frames[ev_f] = nil
+            local hd = (raw_type(cur_r) == "table" and cur_r.head) or 1
+            local tl = (raw_type(cur_r) == "table" and cur_r.tail) or 1
+            if raw_type(cur_r) == "table" and raw_type(cur_r.order) == "table" and (tl - hd) > 1 then
+                local ev_f = cur_r.order[hd]
+                cur_r.order[hd] = nil
+                cur_r.head = hd + 1
+                if ev_f ~= nil then
+                    local ev_s = cur_r.frames[ev_f]
+                    if raw_type(ev_s) == "table" then cur_r.bytes = math_max(0, (cur_r.bytes or 0) - (ev_s.nbytes or 0)) end
+                    cur_r.frames[ev_f] = nil
+                end
             else
                 break
             end
@@ -227,50 +242,112 @@ local function evict_delay_pool(keep_key)
     end
 end
 
-local engine   = math_floor(safe_clamp(dd_eng, 0, 1, 0))
-local taps     = math_floor(safe_clamp(dd_taps, 1, 64, 8))
-local delay_f  = safe_clamp(dd_delay, 0.2, 24.0, 1.5)
-local decay    = safe_clamp(dd_decay, 0.1, 0.98, 0.78)
-local hue_step = safe_clamp(dd_hue, -360.0, 360.0, 18.0) * DEG2RAD
-local tint_amt = safe_clamp(dd_tamt, 0.0, 100.0, 25.0) * 0.01
+local engine    = math_floor(safe_clamp(dd_eng, 0, 1, 0))
+local max_taps  = (engine == 1) and 200 or 64
+local taps      = math_floor(safe_clamp(dd_taps, 1, max_taps, 8))
+local delay_f   = safe_clamp(dd_delay, 0.2, 24.0, 1.5)
+local decay     = safe_clamp(dd_decay, 0.1, 0.98, 0.78)
+local hue_step  = safe_clamp(dd_hue, -360.0, 360.0, 18.0) * DEG2RAD
+local tint_amt  = safe_clamp(dd_tamt, 0.0, 100.0, 25.0) * 0.01
 local tr1, tg1, tb1 = hex_rgb01(dd_tint)
 local tr2, tg2, tb2 = hex_rgb01(dd_tint2)
-local grad_on  = (safe_clamp(dd_grad, 0, 1, 0) >= 0.5)
-local rand_amt = safe_clamp(dd_rand, 0.0, 100.0, 0.0) * 0.01
-local add_dx   = safe_clamp(dd_dx, -300.0, 300.0, -16.0)
-local add_dy   = safe_clamp(dd_dy, -300.0, 300.0, 0.0)
-local d_scale  = safe_clamp(dd_dsc, -30.0, 30.0, -2.0) * 0.01
-local d_rot    = safe_clamp(dd_drot, -60.0, 60.0, 0.0)
-local blend_m  = math_floor(safe_clamp(dd_blend, 0, 2, 0))
-local front_on = (safe_clamp(dd_front, 0, 1, 1) >= 0.5)
-local rev_on   = (safe_clamp(dd_rev, 0, 1, 0) >= 0.5)
-local pad_px   = math_floor(safe_clamp(dd_pad, 0, 800, 180))
+local grad_on   = (safe_clamp(dd_grad, 0, 1, 0) >= 0.5)
+local clist_on  = (safe_clamp(dd_use_clist, 0, 1, 0) >= 0.5)
+local rand_amt  = safe_clamp(dd_rand, 0.0, 100.0, 0.0) * 0.01
+local rand_p    = math_min(2.0, rand_amt + safe_clamp(dd_randp, 0.0, 100.0, 0.0) * 0.01)
+local rand_s    = math_min(2.0, rand_amt + safe_clamp(dd_rands, 0.0, 100.0, 0.0) * 0.01)
+local rand_t    = math_min(2.0, rand_amt + safe_clamp(dd_randt, 0.0, 100.0, 0.0) * 0.01)
+local rand_sd   = math_floor(safe_clamp(dd_seed, 0, 99999, 1))
+local in_delay  = safe_clamp(dd_indelay, -30.0, 30.0, 0.0)
+local in_ord    = math_floor(safe_clamp(dd_inord, 0, 3, 0))
+local add_dx    = safe_clamp(dd_dx, -300.0, 300.0, -16.0)
+local add_dy    = safe_clamp(dd_dy, -300.0, 300.0, 0.0)
+local d_scale   = safe_clamp(dd_dsc, -30.0, 30.0, -2.0) * 0.01
+local d_rot     = safe_clamp(dd_drot, -60.0, 60.0, 0.0)
+local blend_m   = math_floor(safe_clamp(dd_blend, 0, 2, 0))
+local front_on  = (safe_clamp(dd_front, 0, 1, 1) >= 0.5)
+local rev_on    = (safe_clamp(dd_rev, 0, 1, 0) >= 0.5)
+local pad_px    = math_floor(safe_clamp(dd_pad, 0, 800, 180))
+
+local c_stops = {}
+if clist_on and raw_type(dd_cols) == "table" and #dd_cols > 0 then
+    local n_raw = math_min(#dd_cols, 8)
+    local max_p = 0.0
+    for i = 1, n_raw do
+        local it = dd_cols[i]
+        local pv = (raw_type(it) == "table" and it.pos ~= nil) and safe_clamp(tonumber(it.pos), 0.0, 100.0, 0.0) or ((n_raw > 1) and ((i - 1) / (n_raw - 1)) or 0.0)
+        if pv > max_p then max_p = pv end
+    end
+    local p_div = (max_p > 1.001) and 100.0 or 1.0
+    for i = 1, n_raw do
+        local it = dd_cols[i]
+        local cv = (raw_type(it) == "table") and (it.col or 0xffffff) or tonumber(it) or 0xffffff
+        local pv = (raw_type(it) == "table" and it.pos ~= nil) and (safe_clamp(tonumber(it.pos), 0.0, 100.0, 0.0) / p_div) or ((n_raw > 1) and ((i - 1) / (n_raw - 1)) or 0.0)
+        local cr, cg, cb = hex_rgb01(cv)
+        c_stops[i] = { r = cr, g = cg, b = cb, p = sat01(pv) }
+    end
+    table.sort(c_stops, function(a, b) return a.p < b.p end)
+end
+
+local function sample_clist(u)
+    local ns = #c_stops
+    if ns == 0 then return tr1, tg1, tb1 end
+    if ns == 1 or u <= c_stops[1].p then return c_stops[1].r, c_stops[1].g, c_stops[1].b end
+    if u >= c_stops[ns].p then return c_stops[ns].r, c_stops[ns].g, c_stops[ns].b end
+    for i = 1, ns - 1 do
+        local a, b = c_stops[i], c_stops[i + 1]
+        if u <= b.p then
+            local span = b.p - a.p
+            local f = (span > 1e-6) and ((u - a.p) / span) or 0.0
+            return a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f
+        end
+    end
+    return c_stops[ns].r, c_stops[ns].g, c_stops[ns].b
+end
 
 local function h01_d(k, salt)
-    local x = math_sin(k * 127.1 + salt * 311.7 + (obj.index or 0) * 53.3) * 43758.5453123
+    local x = math_sin(k * 127.1 + salt * 311.7 + (obj.index or 0) * 53.3 + rand_sd * 74.7) * 43758.5453123
     return x - math_floor(x)
+end
+
+local ind_off_f = 0.0
+local o_idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
+local o_num = math_max(1, math_floor(safe_clamp(obj.num, 1, 100000, 1)))
+if o_num > 1 and math_abs(in_delay) > 1e-4 then
+    local lin = o_idx / (o_num - 1)
+    local u_i = lin
+    if in_ord == 1 then u_i = 1.0 - lin
+    elseif in_ord == 2 then u_i = math_abs(lin - 0.5) * 2.0
+    elseif in_ord == 3 then u_i = h01_d(o_idx + 1, 91) end
+    ind_off_f = in_delay * (o_num - 1) * u_i
 end
 
 local ring = delay_pool[inst_key]
 if engine == 0 then
     if raw_type(ring) ~= "table" or ring.w ~= w or ring.h ~= h then
-        ring = { w = w, h = h, frames = {}, order = {}, bytes = 0, seq = _G._AUL2_BUS.delay_seq }
+        ring = { w = w, h = h, frames = {}, order = {}, head = 1, tail = 1, bytes = 0, seq = _G._AUL2_BUS.delay_seq }
         delay_pool[inst_key] = ring
     else
         ring.seq = _G._AUL2_BUS.delay_seq
+        if raw_type(ring.head) ~= "number" then ring.head = 1; ring.tail = #ring.order + 1 end
     end
     local max_hist = math_min(48, math_max(8, math_floor(taps * delay_f + 4)))
     if not is_ref and not ring.frames[frame] then
         local snap = capture_rgba_copy("object", 2048, w, h)
         if snap then
-            ring.order[#ring.order + 1] = frame
+            ring.order[ring.tail] = frame
+            ring.tail = ring.tail + 1
             ring.frames[frame] = snap
             ring.bytes = (ring.bytes or 0) + (snap.nbytes or 0)
-            while #ring.order > max_hist do
-                local ev = table.remove(ring.order, 1)
-                local ev_s = ring.frames[ev]
-                if raw_type(ev_s) == "table" then ring.bytes = math_max(0, (ring.bytes or 0) - (ev_s.nbytes or 0)) end
-                ring.frames[ev] = nil
+            while (ring.tail - ring.head) > max_hist do
+                local ev = ring.order[ring.head]
+                ring.order[ring.head] = nil
+                ring.head = ring.head + 1
+                if ev ~= nil then
+                    local ev_s = ring.frames[ev]
+                    if raw_type(ev_s) == "table" then ring.bytes = math_max(0, (ring.bytes or 0) - (ev_s.nbytes or 0)) end
+                    ring.frames[ev] = nil
+                end
             end
             evict_delay_pool(inst_key)
         end
@@ -307,12 +384,13 @@ if rev_on then k_from, k_to, k_step = 1, taps, 1 end
 local last_up_f = -1
 for k = k_from, k_to, k_step do
     local frac = k / taps
-    local jt = rand_amt * (h01_d(k, 1) - 0.5) * delay_f * 1.5
-    local t_past = math_max(0.0, t_now - (k * delay_f + jt) / fps)
-    local past_f = math_max(0, math_floor(frame - (k * delay_f + jt) + 0.5))
-    local jx = rand_amt * (h01_d(k, 2) - 0.5) * 90.0 * frac
-    local jy = rand_amt * (h01_d(k, 3) - 0.5) * 90.0 * frac
-    local js = 1.0 + rand_amt * (h01_d(k, 4) - 0.5) * 0.45
+    local jt = rand_t * (h01_d(k, 1) - 0.5) * delay_f * 1.5
+    local lag_f = k * delay_f + ind_off_f + jt
+    local t_past = math_max(0.0, t_now - lag_f / fps)
+    local past_f = math_max(0, math_floor(frame - lag_f + 0.5))
+    local jx = rand_p * (h01_d(k, 2) - 0.5) * 90.0 * frac
+    local jy = rand_p * (h01_d(k, 3) - 0.5) * 90.0 * frac
+    local js = math_max(0.05, 1.0 + rand_s * (h01_d(k, 4) - 0.5) * 0.45)
     local px  = safe_gv("x", t_past, cur_x) - cur_x + add_dx * k + jx
     local py  = safe_gv("y", t_past, cur_y) - cur_y + add_dy * k + jy
     local pz  = safe_gv("z", t_past, cur_z) - cur_z
@@ -338,7 +416,9 @@ for k = k_from, k_to, k_step do
         end
     end
     local tr, tg, tb = tr1, tg1, tb1
-    if grad_on then
+    if clist_on and #c_stops > 0 then
+        tr, tg, tb = sample_clist(frac)
+    elseif grad_on then
         tr = tr1 + (tr2 - tr1) * frac
         tg = tg1 + (tg2 - tg1) * frac
         tb = tb1 + (tb2 - tb1) * frac
@@ -369,10 +449,10 @@ obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
 @共有バッファ
---information:Aul2Box レイヤ間バッファ保存・読込・合成・マルチ画面PiP
+--information:Aul2Box レイヤ間バッファ保存・読込・合成・PiP・連番環緩録画・複製リンク
 --label:Aul2Box\レイヤ連携
 --require:2003500
---select@bf_op:操作=0,保存=0,読込=1,合成=2,PiP分割=3
+--select@bf_op:操作=0,保存=0,読込=1,合成=2,PiP分割=3,連番環緩保存=4,遅延フレーム読込=5,二槽差分合成=6,レイヤ複製リンク=7
 --track@bf_slot:スロット,1,16,1,1
 --check@bf_keep:元画維持,1
 --hide@bf_keep:bf_op~=0
@@ -388,6 +468,42 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@bf_pipsc:bf_pip==3
 --track@bf_bw:枠線幅,0,24,4,0.5
 --color@bf_bcol:枠線色,0x38bdf8
+--group@grp_bf_ring:連番環緩設定,true
+--hide@grp_bf_ring:bf_op<4
+--hide@grp_bf_ring:bf_op>6
+--track@bf_hist:環緩長(F),1,60,30,1
+--hide@bf_hist:bf_op~=4
+--check@bf_rkeep:元画維持(環緩),1
+--hide@bf_rkeep:bf_op~=4
+--track@bf_delay:遅延F,0,59,5,1
+--hide@bf_delay:bf_op==4
+--check@bf_rev:逆再生読込,0
+--hide@bf_rev:bf_op~=5
+--check@bf_stretch:時間伸縮再生,0
+--hide@bf_stretch:bf_op~=5
+--track@bf_slot2:比較スロット2,1,16,2,1
+--hide@bf_slot2:bf_op~=6
+--track@bf_delay2:槽2遅延F,0,59,0,1
+--hide@bf_delay2:bf_op~=6
+--select@bf_dmode:二槽処理=0,差分抜出=0,暗部抜合成=1,加算合成=2,乗算合成=3
+--hide@bf_dmode:bf_op~=6
+--track@bf_dth:暗部抜閾値,0,100,8,0.5
+--hide@bf_dth:bf_op~=6
+--track@bf_dopac:二槽不透明,0,100,100,0.5
+--hide@bf_dopac:bf_op~=6
+--group@grp_bf_link:複製リンク設定,true
+--hide@grp_bf_link:bf_op~=7
+--select@bf_lrole:リンク役割=0,複製元保存=0,複製先適用=1
+--check@bf_lkeep:元画維持(複製),1
+--hide@bf_lkeep:bf_lrole~=0
+--check@bf_lpos:座標リンク,1
+--hide@bf_lpos:bf_lrole==0
+--check@bf_lrot:回転リンク,1
+--hide@bf_lrot:bf_lrole==0
+--check@bf_lzm:拡大リンク,1
+--hide@bf_lzm:bf_lrole==0
+--check@bf_lalp:透明リンク,1
+--hide@bf_lalp:bf_lrole==0
 
 --[[pixelshader@ps_lb_buf_blend:
 Texture2D dstTex : register(t0);
@@ -435,9 +551,74 @@ float4 ps_lb_buf_blend(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+--[[pixelshader@ps_lb_buf_diff:
+Texture2D texA   : register(t0);
+Texture2D texB   : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float diffMode;
+    float darkThresh;
+    float opacity;
+    float pad0;
+};
+
+float san_bd(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_lb_buf_diff(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 a = texA.SampleLevel(smp, uv, 0.0f);
+    float4 b = texB.SampleLevel(smp, uv, 0.0f);
+    float aa = san_bd(a.a, 0.0f, 1.0f);
+    float ba = san_bd(b.a, 0.0f, 1.0f) * saturate(opacity);
+    float3 ac = (aa > 1e-5f) ? max(a.rgb / aa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 bc = (b.a > 1e-5f) ? max(b.rgb / max(b.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+
+    uint dm = (uint)clamp(floor(diffMode + 0.5f), 0.0f, 3.0f);
+    float th = saturate(darkThresh);
+    float3 outRgb = float3(0.0f, 0.0f, 0.0f);
+    float outA = 0.0f;
+
+    if (dm == 0u) {
+        float3 d = abs(ac - bc);
+        float dmag = max(d.r, max(d.g, d.b)) + abs(aa - ba) * 0.5f;
+        float k = smoothstep(th, th + 0.08f, dmag);
+        outRgb = d;
+        outA = saturate(max(aa, ba) * k);
+    } else if (dm == 1u) {
+        float lumB = dot(bc, float3(0.2126f, 0.7152f, 0.0722f));
+        float keyB = ba * smoothstep(th, th + 0.12f, lumB);
+        outA = keyB + aa * (1.0f - keyB);
+        float3 pre = bc * keyB + ac * aa * (1.0f - keyB);
+        outRgb = (outA > 1e-5f) ? (pre / outA) : float3(0.0f, 0.0f, 0.0f);
+    } else if (dm == 2u) {
+        float lumB = dot(bc, float3(0.2126f, 0.7152f, 0.0722f));
+        float keyB = ba * smoothstep(th, th + 0.08f, lumB);
+        outA = saturate(max(aa, keyB));
+        outRgb = ac * aa + bc * keyB;
+        if (outA > 1e-5f) outRgb /= outA;
+    } else {
+        float lumB = dot(bc, float3(0.2126f, 0.7152f, 0.0722f));
+        float keyB = ba * smoothstep(th, th + 0.08f, lumB);
+        outA = aa;
+        outRgb = lerp(ac, ac * bc, keyB);
+    }
+
+    outRgb = float3(san_bd(outRgb.x, 0.0f, 65000.0f), san_bd(outRgb.y, 0.0f, 65000.0f), san_bd(outRgb.z, 0.0f, 65000.0f));
+    return float4(outRgb * outA, outA);
+}
+]]
+
 local raw_type   = _G.type
+local math_abs   = math.abs
 local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
 local math_sqrt  = math.sqrt
+
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -446,11 +627,62 @@ local function safe_clamp(v, lo, hi, def)
     return v
 end
 
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
 local function hex_rgb01(col)
     local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
     return (math_floor(c / 65536) % 256) / 255.0,
            (math_floor(c / 256) % 256) / 255.0,
            (c % 256) / 255.0
+end
+
+local function capture_rgba_copy(buf_name, max_dim, src_w, src_h)
+    if not ffi or raw_type(obj.getpixeldata) ~= "function" then return nil end
+    local read_buf = buf_name
+    local ow, oh = src_w or 0, src_h or 0
+    if ow > 0 and oh > 0 and (ow > max_dim or oh > max_dim or (ow * oh * 4) > 16777216) then
+        local sc = math_min(max_dim / ow, max_dim / oh, math_sqrt(16777216.0 / (ow * oh * 4.0)))
+        local sw = math_max(1, math_floor(ow * sc))
+        local sh = math_max(1, math_floor(oh * sc))
+        if raw_type(obj.setoption) == "function" and raw_type(obj.drawpoly) == "function" then
+            obj.setoption("drawtarget", "tempbuffer", sw, sh)
+            obj.clearbuffer("tempbuffer", sw, sh)
+            local hsw, hsh = sw * 0.5, sh * 0.5
+            obj.drawpoly({
+                { -hsw, -hsh, 0.0, 0.0, 0.0 },
+                {  hsw, -hsh, 0.0, 1.0, 0.0 },
+                {  hsw,  hsh, 0.0, 1.0, 1.0 },
+                { -hsw,  hsh, 0.0, 0.0, 1.0 }
+            }, 4, 1.0)
+            obj.setoption("drawtarget", "framebuffer")
+            read_buf = "tempbuffer"
+        end
+    end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, read_buf, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" then return nil end
+    if pw <= 0 or ph <= 0 or pw > max_dim or ph > max_dim then return nil end
+    local nbytes = pw * ph * 4
+    if nbytes <= 0 or nbytes > 16777216 then return nil end
+    local ok_n, copy_buf = pcall(ffi.new, "uint8_t[?]", nbytes)
+    if not ok_n or not copy_buf then return nil end
+    if not pcall(ffi.copy, copy_buf, data, nbytes) then return nil end
+    return { buf = copy_buf, w = pw, h = ph, orig_w = ow > 0 and ow or pw, orig_h = oh > 0 and oh or ph, nbytes = nbytes }
+end
+
+local function upload_rgba_copy(cache_name, snap)
+    if not ffi or not snap or not snap.buf then return false end
+    if raw_type(obj.clearbuffer) ~= "function" or raw_type(obj.getpixeldata) ~= "function" or raw_type(obj.putpixeldata) ~= "function" then
+        return false
+    end
+    obj.clearbuffer(cache_name, snap.w, snap.h)
+    local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cache_name, "rgba")
+    if not ok_g or not dst or dw ~= snap.w or dh ~= snap.h then return false end
+    if not pcall(ffi.copy, dst, snap.buf, snap.nbytes) then return false end
+    return (pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba"))
 end
 
 local function push_line_quad(verts, vn, ax, ay, bx, by, half_w, r, g, b, a)
@@ -472,21 +704,96 @@ w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local frame  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local tot_t  = math_max(1e-4, safe_clamp(obj.totaltime, 1e-4, 1e6, 1.0))
 local has_ps = (raw_type(obj.pixelshader) == "function")
+local is_ref = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.buffers = _G._AUL2_BUS.buffers or {}
+_G._AUL2_BUS.ring_buffers = _G._AUL2_BUS.ring_buffers or {}
+_G._AUL2_BUS.ring_seq = (_G._AUL2_BUS.ring_seq or 0) + 1
 
-local op     = math_floor(safe_clamp(bf_op, 0, 3, 0))
-local slot   = math_floor(safe_clamp(bf_slot, 1, 16, 1))
-local keep   = (safe_clamp(bf_keep, 0, 1, 1) >= 0.5)
-local bmode  = math_floor(safe_clamp(bf_blend, 0, 6, 0))
-local opac   = safe_clamp(bf_opac, 0.0, 100.0, 100.0) * 0.01
-local layout = math_floor(safe_clamp(bf_pip, 0, 3, 0))
-local pip_sc = safe_clamp(bf_pipsc, 15.0, 65.0, 32.0) * 0.01
-local bw     = safe_clamp(bf_bw, 0.0, 24.0, 4.0)
+local op      = math_floor(safe_clamp(bf_op, 0, 7, 0))
+local slot    = math_floor(safe_clamp(bf_slot, 1, 16, 1))
+local keep    = (safe_clamp(bf_keep, 0, 1, 1) >= 0.5)
+local bmode   = math_floor(safe_clamp(bf_blend, 0, 6, 0))
+local opac    = safe_clamp(bf_opac, 0.0, 100.0, 100.0) * 0.01
+local layout  = math_floor(safe_clamp(bf_pip, 0, 3, 0))
+local pip_sc  = safe_clamp(bf_pipsc, 15.0, 65.0, 32.0) * 0.01
+local bw      = safe_clamp(bf_bw, 0.0, 24.0, 4.0)
 local br, bg, bb = hex_rgb01(bf_bcol)
-local cname  = "cache:aul2_bus_" .. tostring(slot)
+local hist_n  = math_floor(safe_clamp(bf_hist, 1, 60, 30))
+local rkeep   = (safe_clamp(bf_rkeep, 0, 1, 1) >= 0.5)
+local delay_f = math_floor(safe_clamp(bf_delay, 0, 59, 5))
+local rev_on  = (safe_clamp(bf_rev, 0, 1, 0) >= 0.5)
+local str_on  = (safe_clamp(bf_stretch, 0, 1, 0) >= 0.5)
+local slot2   = math_floor(safe_clamp(bf_slot2, 1, 16, 2))
+local delay2  = math_floor(safe_clamp(bf_delay2, 0, 59, 0))
+local dmode   = math_floor(safe_clamp(bf_dmode, 0, 3, 0))
+local dth     = safe_clamp(bf_dth, 0.0, 100.0, 8.0) * 0.01
+local dopac   = safe_clamp(bf_dopac, 0.0, 100.0, 100.0) * 0.01
+local lrole   = math_floor(safe_clamp(bf_lrole, 0, 1, 0))
+local lkeep   = (safe_clamp(bf_lkeep, 0, 1, 1) >= 0.5)
+local lpos    = (safe_clamp(bf_lpos, 0, 1, 1) >= 0.5)
+local lrot    = (safe_clamp(bf_lrot, 0, 1, 1) >= 0.5)
+local lzm     = (safe_clamp(bf_lzm, 0, 1, 1) >= 0.5)
+local lalp    = (safe_clamp(bf_lalp, 0, 1, 1) >= 0.5)
+local cname   = "cache:aul2_bus_" .. tostring(slot)
+
+local function evict_ring_pool(keep_slot)
+    local pool = _G._AUL2_BUS.ring_buffers
+    local max_bytes = 96 * 1024 * 1024
+    while true do
+        local tot_b = 0
+        local oldest_s, oldest_seq = nil, math.huge
+        for sk, r in pairs(pool) do
+            if raw_type(r) == "table" then
+                tot_b = tot_b + (r.bytes or 0)
+                if sk ~= keep_slot and (r.seq or 0) < oldest_seq then
+                    oldest_seq = r.seq or 0
+                    oldest_s = sk
+                end
+            else
+                pool[sk] = nil
+            end
+        end
+        if tot_b <= max_bytes then break end
+        if oldest_s then
+            pool[oldest_s] = nil
+        else
+            break
+        end
+    end
+end
+
+local function load_ring_frame(rslot, target_f, dst_buf)
+    local ring = _G._AUL2_BUS.ring_buffers[rslot]
+    if raw_type(ring) ~= "table" then
+        local meta = _G._AUL2_BUS.buffers[rslot]
+        if raw_type(meta) == "table" and meta.frame == frame then
+            obj.copybuffer(dst_buf, "cache:aul2_bus_" .. tostring(rslot))
+            return true
+        end
+        return false
+    end
+    local best_idx, best_d = nil, math.huge
+    local fmap = ring.fmap
+    if raw_type(fmap) == "table" then
+        for ridx, rf in pairs(fmap) do
+            local d = math_abs(rf - target_f)
+            if d < best_d then best_d = d; best_idx = ridx end
+        end
+    end
+    if best_idx == nil then return false end
+    local snap = ring.snaps and ring.snaps[best_idx]
+    if snap and upload_rgba_copy(dst_buf, snap) then
+        return true
+    end
+    local rname = "cache:aul2_ring_" .. tostring(rslot) .. "_" .. tostring(best_idx)
+    obj.copybuffer(dst_buf, rname)
+    return true
+end
 
 if op == 0 then
     obj.copybuffer(cname, "object")
@@ -501,6 +808,100 @@ elseif op == 2 then
     local meta = _G._AUL2_BUS.buffers[slot]
     if raw_type(meta) == "table" and meta.frame == frame and has_ps then
         obj.pixelshader("ps_lb_buf_blend", "object", { "object", cname }, { bmode, opac, 0.0, 0.0 }, "copy", "clamp")
+    end
+    return
+elseif op == 4 then
+    local ring = _G._AUL2_BUS.ring_buffers[slot]
+    if raw_type(ring) ~= "table" or ring.hist_n ~= hist_n then
+        ring = { hist_n = hist_n, snaps = {}, fmap = {}, bytes = 0, min_f = frame, max_f = frame, latest_f = frame, seq = _G._AUL2_BUS.ring_seq }
+        _G._AUL2_BUS.ring_buffers[slot] = ring
+    else
+        ring.seq = _G._AUL2_BUS.ring_seq
+    end
+    local ridx = frame % hist_n
+    local rcname = "cache:aul2_ring_" .. tostring(slot) .. "_" .. tostring(ridx)
+    obj.copybuffer(rcname, "object")
+    if not is_ref then
+        local old_s = ring.snaps[ridx]
+        if raw_type(old_s) == "table" then
+            ring.bytes = math_max(0, (ring.bytes or 0) - (old_s.nbytes or 0))
+        end
+        local snap = capture_rgba_copy("object", 1536, w, h)
+        ring.snaps[ridx] = snap
+        if snap then ring.bytes = (ring.bytes or 0) + (snap.nbytes or 0) end
+        ring.fmap[ridx] = frame
+        if frame < ring.min_f then ring.min_f = frame end
+        if frame > ring.max_f then ring.max_f = frame end
+        ring.latest_f = frame
+        evict_ring_pool(slot)
+    end
+    if not rkeep then obj.clearbuffer("object", 1, 1) end
+    return
+elseif op == 5 then
+    local ring = _G._AUL2_BUS.ring_buffers[slot]
+    if raw_type(ring) ~= "table" then return end
+    local min_f = ring.min_f or 0
+    local max_f = math_max(min_f, ring.max_f or min_f)
+    local tgt_f
+    if str_on and max_f > min_f then
+        local u = sat01(t_now / tot_t)
+        if rev_on then u = 1.0 - u end
+        tgt_f = math_floor(min_f + u * (max_f - min_f) + 0.5)
+    elseif rev_on then
+        tgt_f = math_max(min_f, max_f - math_max(0, frame - min_f) - delay_f)
+    else
+        tgt_f = math_max(0, frame - delay_f)
+    end
+    load_ring_frame(slot, tgt_f, "object")
+    return
+elseif op == 6 then
+    local f1 = math_max(0, frame - delay_f)
+    local f2 = math_max(0, frame - delay2)
+    local ok1 = load_ring_frame(slot, f1, "cache:aul2_ring_cmp_a")
+    local ok2 = load_ring_frame(slot2, f2, "cache:aul2_ring_cmp_b")
+    local srcA = ok1 and "cache:aul2_ring_cmp_a" or "object"
+    local srcB = ok2 and "cache:aul2_ring_cmp_b" or "object"
+    if has_ps then
+        obj.pixelshader("ps_lb_buf_diff", "object", { srcA, srcB }, { dmode, dth, dopac, 0.0 }, "copy", "clamp")
+    elseif ok1 then
+        obj.copybuffer("object", srcA)
+    end
+    return
+elseif op == 7 then
+    if lrole == 0 then
+        obj.copybuffer(cname, "object")
+        _G._AUL2_BUS.buffers[slot] = {
+            name = cname, w = w, h = h, frame = frame, layer = obj.layer or 0,
+            x = safe_clamp(obj.x, -1e5, 1e5, 0.0), y = safe_clamp(obj.y, -1e5, 1e5, 0.0), z = safe_clamp(obj.z, -1e5, 1e5, 0.0),
+            ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0), oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0), oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0),
+            rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
+            sx = safe_clamp(obj.sx, 0.001, 100.0, 1.0), sy = safe_clamp(obj.sy, 0.001, 100.0, 1.0),
+            zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0), alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+        }
+        if not lkeep then obj.clearbuffer("object", 1, 1) end
+    else
+        local meta = _G._AUL2_BUS.buffers[slot]
+        if raw_type(meta) == "table" then
+            if meta.frame == frame then obj.copybuffer("object", cname) end
+            if lpos and meta.x ~= nil then
+                obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + ((meta.x + (meta.ox or 0.0)) - safe_clamp(obj.x, -1e5, 1e5, 0.0))
+                obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + ((meta.y + (meta.oy or 0.0)) - safe_clamp(obj.y, -1e5, 1e5, 0.0))
+                obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + ((meta.z + (meta.oz or 0.0)) - safe_clamp(obj.z, -1e5, 1e5, 0.0))
+            end
+            if lrot and meta.rx ~= nil then
+                obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + meta.rx
+                obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + meta.ry
+                obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + meta.rz
+            end
+            if lzm and meta.zoom ~= nil then
+                obj.zoom = math_max(0.001, safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * meta.zoom)
+                if raw_type(obj.sx) == "number" and meta.sx then obj.sx = safe_clamp(obj.sx, 0.001, 100.0, 1.0) * meta.sx end
+                if raw_type(obj.sy) == "number" and meta.sy then obj.sy = safe_clamp(obj.sy, 0.001, 100.0, 1.0) * meta.sy end
+            end
+            if lalp and meta.alpha ~= nil then
+                obj.alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * meta.alpha)
+            end
+        end
     end
     return
 end
@@ -828,11 +1229,15 @@ if role == 0 then
 end
 
 @疑似グループ
---information:Aul2Box 疑似グループ変換バス (親送信・子遅延追従・クォータニオン公転)
+--information:Aul2Box 疑似グループ変換バス (親送信・個別index選択・子遅延追従・円形/乱数子複製)
 --label:Aul2Box\レイヤ連携
 --require:2003500
 --select@pg_role:役割=0,親送信=0,子受信=1
 --track@pg_slot:組ID,1,16,1,1
+--group@grp_pg_tx:親送信設定,true
+--hide@grp_pg_tx:pg_role~=0
+--check@pg_hide_parent:親非表示,0
+--track@pg_obj_idx:対象番号(-1=全),-1,128,-1,1
 --group@grp_pg_rx:子受信設定,true
 --hide@grp_pg_rx:pg_role==0
 --track@pg_delay:遅延F,0,120,0,1
@@ -841,14 +1246,23 @@ end
 --check@pg_rot:回転公転,1
 --check@pg_zoom:拡大継承,1
 --check@pg_alpha:透明継承,1
+--select@pg_child_layout:子配置種=0,単体=0,円形配置=1,ランダム配置=2
+--track@pg_cl_cnt:子複製数,1,64,6,1
+--hide@pg_cl_cnt:pg_child_layout==0
+--track@pg_cl_rad:配置半径,0,2000,180,1
+--hide@pg_cl_rad:pg_child_layout==0
+--track@pg_cl_seed:配置シード,0,9999,1,1
+--hide@pg_cl_seed:pg_child_layout~=2
 
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_max   = math.max
+local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math.pi / 180.0
+local TWO_PI     = math.pi * 2.0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -869,6 +1283,11 @@ local function sat01(x)
     if not (x >= 0.0) then return 0.0 end
     if not (x <= 1.0) then return 1.0 end
     return x
+end
+
+local function h01_pg(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
 end
 
 local function quat_from_euler_deg(rx, ry, rz)
@@ -894,30 +1313,47 @@ local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.groups = _G._AUL2_BUS.groups or {}
 
-local role  = math_floor(safe_clamp(pg_role, 0, 1, 0))
-local slot  = math_floor(safe_clamp(pg_slot, 1, 16, 1))
-local delay = math_floor(safe_clamp(pg_delay, 0, 120, 0))
-local mult  = safe_clamp(pg_mult, -200.0, 200.0, 100.0) * 0.01
-local u_pos = (safe_clamp(pg_pos, 0, 1, 1) >= 0.5)
-local u_rot = (safe_clamp(pg_rot, 0, 1, 1) >= 0.5)
-local u_zm  = (safe_clamp(pg_zoom, 0, 1, 1) >= 0.5)
-local u_alp = (safe_clamp(pg_alpha, 0, 1, 1) >= 0.5)
+local role      = math_floor(safe_clamp(pg_role, 0, 1, 0))
+local slot      = math_floor(safe_clamp(pg_slot, 1, 16, 1))
+local hide_p    = (safe_clamp(pg_hide_parent, 0, 1, 0) >= 0.5)
+local obj_idx_f = math_floor(safe_clamp(pg_obj_idx, -1, 128, -1))
+local delay     = math_floor(safe_clamp(pg_delay, 0, 120, 0))
+local mult      = safe_clamp(pg_mult, -200.0, 200.0, 100.0) * 0.01
+local u_pos     = (safe_clamp(pg_pos, 0, 1, 1) >= 0.5)
+local u_rot     = (safe_clamp(pg_rot, 0, 1, 1) >= 0.5)
+local u_zm      = (safe_clamp(pg_zoom, 0, 1, 1) >= 0.5)
+local u_alp     = (safe_clamp(pg_alpha, 0, 1, 1) >= 0.5)
+local c_lay     = math_floor(safe_clamp(pg_child_layout, 0, 2, 0))
+local cl_cnt    = math_floor(safe_clamp(pg_cl_cnt, 1, 64, 6))
+local cl_rad    = safe_clamp(pg_cl_rad, 0.0, 2000.0, 180.0)
+local cl_seed   = math_floor(safe_clamp(pg_cl_seed, 0, 99999, 1))
 
 if role == 0 then
-    local g = _G._AUL2_BUS.groups[slot]
-    if raw_type(g) ~= "table" then g = { history = {}, order = {} }; _G._AUL2_BUS.groups[slot] = g end
-    local snap = {
-        x = safe_clamp(obj.x, -1e5, 1e5, 0.0), y = safe_clamp(obj.y, -1e5, 1e5, 0.0), z = safe_clamp(obj.z, -1e5, 1e5, 0.0),
-        ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0), oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0), oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0),
-        rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
-        zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0), alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)), frame = frame
-    }
-    g.latest = snap
-    if not g.history[frame] then
-        g.order[#g.order + 1] = frame
-        while #g.order > 160 do g.history[table.remove(g.order, 1)] = nil end
+    local cur_idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
+    if obj_idx_f < 0 or cur_idx == obj_idx_f then
+        local g = _G._AUL2_BUS.groups[slot]
+        if raw_type(g) ~= "table" then g = { history = {}, order = {}, head = 1, tail = 1 }; _G._AUL2_BUS.groups[slot] = g end
+        if raw_type(g.head) ~= "number" then g.head = 1; g.tail = #g.order + 1 end
+        local snap = {
+            x = safe_clamp(obj.x, -1e5, 1e5, 0.0), y = safe_clamp(obj.y, -1e5, 1e5, 0.0), z = safe_clamp(obj.z, -1e5, 1e5, 0.0),
+            ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0), oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0), oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0),
+            rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
+            zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0), alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)), frame = frame
+        }
+        g.latest = snap
+        if not g.history[frame] then
+            g.order[g.tail] = frame
+            g.tail = g.tail + 1
+            while (g.tail - g.head) > 160 do
+                local ev = g.order[g.head]
+                g.order[g.head] = nil
+                g.head = g.head + 1
+                if ev ~= nil then g.history[ev] = nil end
+            end
+        end
+        g.history[frame] = snap
     end
-    g.history[frame] = snap
+    if hide_p then obj.alpha = 0.0 end
     return
 end
 
@@ -935,45 +1371,85 @@ local piv_x = u_pos and 0.0 or (p.x + p.ox)
 local piv_y = u_pos and 0.0 or (p.y + p.oy)
 local piv_z = u_pos and 0.0 or (p.z + p.oz)
 local s_fac = u_zm and pzm or 1.0
-local rel_x = (cx - piv_x) * s_fac
-local rel_y = (cy - piv_y) * s_fac
-local rel_z = (cz - piv_z) * s_fac
-if u_rot then
-    if math_abs(prx) > 1e-4 or math_abs(pry) > 1e-4 or math_abs(prz) > 1e-4 then
-        local qw, qx, qy, qz = quat_from_euler_deg(prx, pry, prz)
+local has_rot = u_rot and (math_abs(prx) > 1e-4 or math_abs(pry) > 1e-4 or math_abs(prz) > 1e-4)
+local qw, qx, qy, qz = 1.0, 0.0, 0.0, 0.0
+if has_rot then qw, qx, qy, qz = quat_from_euler_deg(prx, pry, prz) end
+
+local base_alp = u_alp and sat01(1.0 + (p.alpha - 1.0) * math_abs(mult)) or 1.0
+
+if c_lay == 0 then
+    local rel_x = (cx - piv_x) * s_fac
+    local rel_y = (cy - piv_y) * s_fac
+    local rel_z = (cz - piv_z) * s_fac
+    if has_rot then
         rel_x, rel_y, rel_z = quat_rot(qw, qx, qy, qz, rel_x, rel_y, rel_z)
     end
-    obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + prx
-    obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + pry
-    obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + prz
-end
-local tx = piv_x + rel_x + (u_pos and ((p.x + p.ox) * mult) or 0.0)
-local ty = piv_y + rel_y + (u_pos and ((p.y + p.oy) * mult) or 0.0)
-local tz = piv_z + rel_z + (u_pos and ((p.z + p.oz) * mult) or 0.0)
-local dx, dy, dz = tx - cx, ty - cy, tz - cz
-obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + dx
-obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + dy
-obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + dz
-if u_zm then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * pzm end
-if u_alp then
-    obj.alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * sat01(1.0 + (p.alpha - 1.0) * math_abs(mult)))
+    if u_rot then
+        obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + prx
+        obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + pry
+        obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + prz
+    end
+    local tx = piv_x + rel_x + (u_pos and ((p.x + p.ox) * mult) or 0.0)
+    local ty = piv_y + rel_y + (u_pos and ((p.y + p.oy) * mult) or 0.0)
+    local tz = piv_z + rel_z + (u_pos and ((p.z + p.oz) * mult) or 0.0)
+    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (tx - cx)
+    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (ty - cy)
+    obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + (tz - cz)
+    if u_zm then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * pzm end
+    if u_alp then obj.alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * base_alp) end
+else
+    for ci = 0, cl_cnt - 1 do
+        local lx, ly, lz
+        if c_lay == 1 then
+            local ang = (ci / cl_cnt) * TWO_PI
+            lx = math_cos(ang) * cl_rad
+            ly = math_sin(ang) * cl_rad
+            lz = 0.0
+        else
+            lx = (h01_pg(ci + 1, 11, cl_seed) * 2.0 - 1.0) * cl_rad
+            ly = (h01_pg(ci + 1, 23, cl_seed) * 2.0 - 1.0) * cl_rad
+            lz = (h01_pg(ci + 1, 37, cl_seed) * 2.0 - 1.0) * cl_rad
+        end
+        local rel_x = (cx - piv_x + lx) * s_fac
+        local rel_y = (cy - piv_y + ly) * s_fac
+        local rel_z = (cz - piv_z + lz) * s_fac
+        if has_rot then
+            rel_x, rel_y, rel_z = quat_rot(qw, qx, qy, qz, rel_x, rel_y, rel_z)
+        end
+        local tx = piv_x + rel_x + (u_pos and ((p.x + p.ox) * mult) or 0.0)
+        local ty = piv_y + rel_y + (u_pos and ((p.y + p.oy) * mult) or 0.0)
+        local tz = piv_z + rel_z + (u_pos and ((p.z + p.oz) * mult) or 0.0)
+        local drx = u_rot and prx or 0.0
+        local dry = u_rot and pry or 0.0
+        local drz = u_rot and prz or 0.0
+        obj.draw(tx - cx, ty - cy, tz - cz, s_fac, base_alp, drx, dry, drz)
+    end
 end
 
 @視差配置
---information:Aul2Box 深度連動マルチプレーン視差配置・見かけサイズ自動補正
+--information:Aul2Box 深度連動マルチプレーン視差配置・個別乱数深度・3Dカメラ軸投影
 --label:Aul2Box\レイヤ連携
 --require:2003500
 --track@px_depth:視差深度,-2000,4000,400,2
+--check@px_rand_on:個別深度乱数,0
+--track@px_dmin:最小深度,-2000,4000,0,2
+--hide@px_dmin:px_rand_on==0
+--track@px_seed:乱数種,0,9999,1,1
+--hide@px_seed:px_rand_on==0
 --track@px_str:視差倍率,0,300,100,1
 --track@px_cx:仮想視X,-2000,2000,0,1
 --track@px_cy:仮想視Y,-2000,2000,0,1
 --trackgroup@px_cx,px_cy:仮想視点
 --check@px_auto:見かけ維持,1
+--check@px_cam_basis:カメラ軸投影,1
 --track@px_camd:焦点距離,200,4000,1024,4
 --track@px_fog:遠景霞,0,6000,0,10
 
-local raw_type = _G.type
-local math_max = math.max
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -988,13 +1464,31 @@ local function sat01(x)
     return x
 end
 
+local function vec3_norm(x, y, z, dx, dy, dz)
+    local l2 = x * x + y * y + z * z
+    if not (l2 > 1e-24) then return dx or 0.0, dy or 0.0, dz or 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x * inv, y * inv, z * inv
+end
+
 local depth  = safe_clamp(px_depth, -2000.0, 4000.0, 400.0)
+local rand_on = (safe_clamp(px_rand_on, 0, 1, 0) >= 0.5)
+local dmin   = safe_clamp(px_dmin, -2000.0, 4000.0, 0.0)
+local pseed  = math_floor(safe_clamp(px_seed, 0, 99999, 1))
 local str    = safe_clamp(px_str, 0.0, 300.0, 100.0) * 0.01
 local vcam_x = safe_clamp(px_cx, -4000.0, 4000.0, 0.0)
 local vcam_y = safe_clamp(px_cy, -4000.0, 4000.0, 0.0)
 local autosc = (safe_clamp(px_auto, 0, 1, 1) >= 0.5)
+local use_cb = (safe_clamp(px_cam_basis, 0, 1, 1) >= 0.5)
 local ref_d  = safe_clamp(px_camd, 200.0, 4000.0, 1024.0)
 local fog_d  = safe_clamp(px_fog, 0.0, 6000.0, 0.0)
+
+if rand_on then
+    local idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
+    local h = math_sin((idx + 1) * 127.1 + pseed * 311.7 + (obj.layer or 0) * 53.3) * 43758.5453123
+    local u = h - math_floor(h)
+    depth = dmin + (depth - dmin) * u
+end
 
 local cam_mode, cam = 0, nil
 if raw_type(obj.getoption) == "function" then
@@ -1011,8 +1505,32 @@ local eff_z = depth * str
 local scale_comp = math_max(0.05, (d_eff + eff_z) / math_max(d_eff, 100.0))
 
 if cam_mode > 0 then
-    obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + eff_z
-    if autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * scale_comp end
+    if use_cb and cam then
+        local ex = safe_clamp(cam.x, -1e7, 1e7, 0.0)
+        local ey = safe_clamp(cam.y, -1e7, 1e7, 0.0)
+        local ez = safe_clamp(cam.z, -1e7, 1e7, -1024.0)
+        local tx = safe_clamp(cam.tx, -1e7, 1e7, 0.0)
+        local ty = safe_clamp(cam.ty, -1e7, 1e7, 0.0)
+        local tz = safe_clamp(cam.tz, -1e7, 1e7, 0.0)
+        local fx, fy, fz = vec3_norm(tx - ex, ty - ey, tz - ez, 0.0, 0.0, 1.0)
+        local wx = safe_clamp(obj.x, -1e5, 1e5, 0.0) + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
+        local wy = safe_clamp(obj.y, -1e5, 1e5, 0.0) + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
+        local wz = safe_clamp(obj.z, -1e5, 1e5, 0.0) + safe_clamp(obj.oz, -1e5, 1e5, 0.0)
+        local vx, vy, vz = wx - ex, wy - ey, wz - ez
+        local cur_depth = math_max(10.0, vx * fx + vy * fy + vz * fz)
+        local new_depth = math_max(10.0, cur_depth + eff_z)
+        local ratio = new_depth / cur_depth
+        local nwx = ex + vx * ratio
+        local nwy = ey + vy * ratio
+        local nwz = ez + vz * ratio
+        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (nwx - wx)
+        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (nwy - wy)
+        obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + (nwz - wz)
+        if autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * math_max(0.05, ratio) end
+    else
+        obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + eff_z
+        if autosc then obj.zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0) * scale_comp end
+    end
 else
     local pf = 1.0 - (d_eff / math_max(120.0, d_eff + eff_z))
     obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) - vcam_x * pf
@@ -1036,6 +1554,55 @@ end
 --track@fd_soft:境界柔度,0.5,50,8,0.2
 --color@fd_col:発光色,0x38bdf8
 --hide@fd_col:fd_out~=2
+--check@fd_accum:差分蓄積,0
+--track@fd_adecay:蓄積減衰%,0,100,94,0.5
+--hide@fd_adecay:fd_accum==0
+--track@fd_reset_s:定期リセット(秒),0,60,0,0.1
+--hide@fd_reset_s:fd_accum==0
+--check@fd_bg_on:背景塗潰し,0
+--hide@fd_bg_on:fd_accum==0
+--color@fd_bgcol:蓄積背景色,0x000000
+--hide@fd_bgcol:fd_accum==0
+--hide@fd_bgcol:fd_bg_on==0
+
+--[[pixelshader@ps_lb_frame_diff_acc:
+Texture2D curDiff : register(t0);
+Texture2D prevAcc : register(t1);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float decay;
+    float bgR;
+    float bgG;
+    float bgB;
+    float hasBg;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float san_fa(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_lb_frame_diff_acc(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = curDiff.SampleLevel(smp, uv, 0.0f);
+    float4 p = prevAcc.SampleLevel(smp, uv, 0.0f);
+    float ca = san_fa(c.a, 0.0f, 1.0f);
+    float pa = san_fa(p.a, 0.0f, 1.0f) * saturate(decay);
+    float3 cPre = max(c.rgb, 0.0f);
+    float3 pPre = max(p.rgb, 0.0f) * saturate(decay);
+    float3 outPre = max(cPre, pPre);
+    float outA = saturate(max(ca, pa));
+    if (hasBg > 0.5f) {
+        float3 bg = float3(bgR, bgG, bgB);
+        outPre = outPre + bg * (1.0f - outA);
+        outA = 1.0f;
+    }
+    outPre = float3(san_fa(outPre.x, 0.0f, 65000.0f), san_fa(outPre.y, 0.0f, 65000.0f), san_fa(outPre.z, 0.0f, 65000.0f));
+    return float4(outPre, outA);
+}
+]]
 
 --[[pixelshader@ps_lb_frame_diff:
 Texture2D curTex  : register(t0);
@@ -1234,6 +1801,42 @@ if has_ps then
         safe_clamp(fd_th, 0.0, 60.0, 6.0) * 0.01, safe_clamp(fd_soft, 0.5, 50.0, 8.0) * 0.01,
         math_floor(safe_clamp(fd_out, 0, 3, 2)), gr, gg, gb
     }, "copy", "clamp")
+
+    local accum_on = (safe_clamp(fd_accum, 0, 1, 0) >= 0.5)
+    local a_decay  = safe_clamp(fd_adecay, 0.0, 100.0, 94.0) * 0.01
+    local reset_s  = safe_clamp(fd_reset_s, 0.0, 60.0, 0.0)
+    local bg_on    = (safe_clamp(fd_bg_on, 0, 1, 0) >= 0.5)
+    local bgr, bgg, bgb = hex_rgb01(fd_bgcol)
+    if accum_on then
+        local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+        local cur_bucket = (reset_s > 0.01) and math_floor(t_now / reset_s) or 0
+        local need_reset = (not has_prev) or (frame == 0) or (slot.accum == nil) or (slot.accum_w ~= w or slot.accum_h ~= h)
+        if reset_s > 0.01 and slot.reset_bucket ~= cur_bucket then need_reset = true end
+        local has_acc = false
+        if not need_reset and raw_type(slot.accum) == "table" then
+            if upload_rgba_copy("cache:aul2_lb_acc", slot.accum) then has_acc = true end
+        end
+        if has_acc then
+            obj.copybuffer("cache:aul2_lb_curd", "object")
+            obj.pixelshader("ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
+                a_decay, bgr, bgg, bgb, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+        if not is_ref then
+            slot.accum = capture_rgba_copy("object", 2048, w, h)
+            slot.accum_w = w
+            slot.accum_h = h
+            slot.reset_bucket = cur_bucket
+        end
+        if bg_on then
+            obj.copybuffer("cache:aul2_lb_curd", "object")
+            obj.pixelshader("ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
+                0.0, bgr, bgg, bgb, 1.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+    else
+        slot.accum = nil
+    end
 end
 
 @個別遅延
@@ -1253,9 +1856,12 @@ end
 --track@dm_mscale:移動倍率,0,300,100,1
 --track@dm_rscale:回転倍率,0,300,100,1
 --track@dm_spr:バネ追従,0,100,0,1
+--track@dm_parent_slot:親スロット(0=自身),0,16,0,1
+--check@dm_grprot:グループ回転,0
 
 local raw_type   = _G.type
 local math_abs   = math.abs
+local math_cos   = math.cos
 local math_exp   = math.exp
 local math_floor = math.floor
 local math_max   = math.max
@@ -1263,12 +1869,55 @@ local math_min   = math.min
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local math_pi    = math.pi
+local DEG2RAD    = math.pi / 180.0
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
     if not (v >= lo) then return lo end
     if not (v <= hi) then return hi end
     return v
+end
+
+local function quat_from_euler_deg(rx, ry, rz)
+    local hx, hy, hz = rx * DEG2RAD * 0.5, ry * DEG2RAD * 0.5, rz * DEG2RAD * 0.5
+    local cx, sx = math_cos(hx), math_sin(hx)
+    local cy, sy = math_cos(hy), math_sin(hy)
+    local cz, sz = math_cos(hz), math_sin(hz)
+    return cx * cy * cz - sx * sy * sz, cx * sy * sz + sx * cy * cz,
+           cx * sy * cz - sx * cy * sz, cx * cy * sz + sx * sy * cz
+end
+
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function sample_kin_frame(kin, f_q)
+    if raw_type(kin) ~= "table" or raw_type(kin.history) ~= "table" then return nil end
+    local hist = kin.history
+    local f0 = math_floor(f_q)
+    local f1 = f0 + 1
+    local frac = f_q - f0
+    local s0, s1 = hist[f0], hist[f1]
+    if s0 and s1 then
+        return {
+            x = s0.x + (s1.x - s0.x) * frac, y = s0.y + (s1.y - s0.y) * frac, z = s0.z + (s1.z - s0.z) * frac,
+            rx = s0.rx + (s1.rx - s0.rx) * frac, ry = s0.ry + (s1.ry - s0.ry) * frac, rz = s0.rz + (s1.rz - s0.rz) * frac,
+            zoom = s0.zoom + (s1.zoom - s0.zoom) * frac, alpha = s0.alpha + (s1.alpha - s0.alpha) * frac
+        }
+    end
+    if s0 then return s0 end
+    if s1 then return s1 end
+    local best_s, best_d = nil, math.huge
+    for fk, sv in pairs(hist) do
+        local d = math_abs(fk - f_q)
+        if d < best_d then best_d = d; best_s = sv end
+    end
+    return best_s or kin.latest
 end
 
 local function safe_gv(name, t_sec, fallback)
@@ -1300,6 +1949,8 @@ local wper   = math_max(0.05, safe_clamp(dm_wper, 0.1, 10.0, 1.2))
 local msc    = safe_clamp(dm_mscale, 0.0, 300.0, 100.0) * 0.01
 local rsc    = safe_clamp(dm_rscale, 0.0, 300.0, 100.0) * 0.01
 local spr    = safe_clamp(dm_spr, 0.0, 100.0, 0.0) * 0.01
+local p_slot = math_floor(safe_clamp(dm_parent_slot, 0, 16, 0))
+local grprot = (safe_clamp(dm_grprot, 0, 1, 0) >= 0.5)
 local sd     = math_floor(safe_clamp(dm_seed, 0, 99999, 1))
 
 local u_ord = 0.0
@@ -1366,6 +2017,45 @@ local ev_sz = math_max(0.0, safe_gv("sz",    t_eval, cur_sz))
 local ev_zm = math_max(0.0, safe_gv("zoom",  t_eval, cur_zm))
 local ev_al = math_max(0.0, math_min(1.0, safe_gv("alpha", t_eval, cur_al)))
 
+if p_slot > 0 and _G._AUL2_BUS then
+    local p_fps = fps
+    local kin = _G._AUL2_BUS.kinematics and _G._AUL2_BUS.kinematics[p_slot]
+    local grp = _G._AUL2_BUS.groups and _G._AUL2_BUS.groups[p_slot]
+    local src_bus = nil
+    if raw_type(kin) == "table" and raw_type(kin.history) == "table" then
+        src_bus = kin
+        p_fps = safe_clamp(kin.fps, 1.0, 240.0, fps)
+    elseif raw_type(grp) == "table" and raw_type(grp.history) == "table" then
+        src_bus = grp
+    end
+    if src_bus then
+        local cur_f = safe_clamp(obj.frame, 0.0, 1e7, t_now * p_fps)
+        local lag_f = (t_eval - t_now) * p_fps
+        local p_now = sample_kin_frame(src_bus, cur_f)
+        local p_ev  = sample_kin_frame(src_bus, cur_f + lag_f)
+        if p_now and p_ev then
+            local pnx = (p_now.x or 0.0) + (p_now.ox or 0.0)
+            local pny = (p_now.y or 0.0) + (p_now.oy or 0.0)
+            local pnz = (p_now.z or 0.0) + (p_now.oz or 0.0)
+            local pex = (p_ev.x or 0.0) + (p_ev.ox or 0.0)
+            local pey = (p_ev.y or 0.0) + (p_ev.oy or 0.0)
+            local pez = (p_ev.z or 0.0) + (p_ev.oz or 0.0)
+            ev_x  = cur_x  + (pex - pnx)
+            ev_y  = cur_y  + (pey - pny)
+            ev_z  = cur_z  + (pez - pnz)
+            ev_rx = cur_rx + ((p_ev.rx or 0.0) - (p_now.rx or 0.0))
+            ev_ry = cur_ry + ((p_ev.ry or 0.0) - (p_now.ry or 0.0))
+            ev_rz = cur_rz + ((p_ev.rz or 0.0) - (p_now.rz or 0.0))
+            if (p_now.zoom or 1.0) > 1e-4 then
+                ev_zm = cur_zm * ((p_ev.zoom or 1.0) / (p_now.zoom or 1.0))
+            end
+            if (p_now.alpha or 1.0) > 1e-4 then
+                ev_al = cur_al * math_max(0.0, math_min(1.0, (p_ev.alpha or 1.0) / (p_now.alpha or 1.0)))
+            end
+        end
+    end
+end
+
 -- Scrub-safe causal 2nd-order underdamped spring convolution (zero rest drift, works at any keyframe time)
 if spr > 1e-4 then
     local zeta = 0.78 - 0.62 * spr
@@ -1401,12 +2091,26 @@ if spr > 1e-4 then
     end
 end
 
+local d_rx = (ev_rx - cur_rx) * rsc
+local d_ry = (ev_ry - cur_ry) * rsc
+local d_rz = (ev_rz - cur_rz) * rsc
+if grprot and (math_abs(d_rx) > 1e-4 or math_abs(d_ry) > 1e-4 or math_abs(d_rz) > 1e-4) then
+    local ox0 = safe_clamp(obj.ox, -1e5, 1e5, 0.0)
+    local oy0 = safe_clamp(obj.oy, -1e5, 1e5, 0.0)
+    local oz0 = safe_clamp(obj.oz, -1e5, 1e5, 0.0)
+    local qw, qx, qy, qz = quat_from_euler_deg(d_rx, d_ry, d_rz)
+    local rx0, ry0, rz0 = quat_rot(qw, qx, qy, qz, ox0, oy0, oz0)
+    obj.ox = rx0
+    obj.oy = ry0
+    obj.oz = rz0
+end
+
 obj.ox = (obj.ox or 0.0) + (ev_x  - cur_x)  * msc
 obj.oy = (obj.oy or 0.0) + (ev_y  - cur_y)  * msc
 obj.oz = (obj.oz or 0.0) + (ev_z  - cur_z)  * msc
-obj.rx = (obj.rx or 0.0) + (ev_rx - cur_rx) * rsc
-obj.ry = (obj.ry or 0.0) + (ev_ry - cur_ry) * rsc
-obj.rz = (obj.rz or 0.0) + (ev_rz - cur_rz) * rsc
+obj.rx = (obj.rx or 0.0) + d_rx
+obj.ry = (obj.ry or 0.0) + d_ry
+obj.rz = (obj.rz or 0.0) + d_rz
 if has_s3 then
     obj.sx = (obj.sx or 1.0) * (ev_sx / cur_sx)
     obj.sy = (obj.sy or 1.0) * (ev_sy / cur_sy)
@@ -1428,6 +2132,8 @@ obj.alpha = (obj.alpha or 1.0) * math_max(0.0, math_min(1.0, ev_al / cur_al))
 --hide@ll_l0:ll_src~=0
 --track@ll_l1:終了層,1,100,6,1
 --hide@ll_l1:ll_src~=0
+--string@ll_layers:層リスト(CSV),
+--hide@ll_layers:ll_src~=0
 --value@ll_pts:アンカー点,{-260,-80,0,0,120,0,260,-60,0,140,140,0}
 --hide@ll_pts:ll_src~=3
 --group:接続設定,true
@@ -1446,6 +2152,14 @@ obj.alpha = (obj.alpha or 1.0) * math_max(0.0, math_min(1.0, ev_al / cur_al))
 --track@ll_glow:発光強,0,200,45,1
 --color@ll_c0:始点色,0x38bdf8
 --color@ll_c1:終点色,0xf472b6
+--color@ll_c2:遠距離色,0xfbbf24
+--track@ll_dc_amt:距離色変化%,0,100,0,1
+--track@ll_dw_amt:距離太さ変化%,-90,300,0,1
+--check@ll_vlabel:頂点ラベル表示,0
+--string@ll_labels:ラベルCSV,P1,P2,P3,P4,P5,P6
+--hide@ll_labels:ll_vlabel==0
+--track@ll_lbl_sz:ラベル字寸,10,120,24,1
+--hide@ll_lbl_sz:ll_vlabel==0
 --check@ll_keep:元画表示,1
 
 local raw_type   = _G.type
@@ -1508,6 +2222,11 @@ local dash_p = safe_clamp(ll_dash, 0.0, 200.0, 0.0)
 local glow_a = safe_clamp(ll_glow, 0.0, 200.0, 45.0) * 0.01
 local r0, g0, b0 = hex_rgb01(ll_c0)
 local r1, g1, b1 = hex_rgb01(ll_c1)
+local r2, g2, b2 = hex_rgb01(ll_c2)
+local dc_amt  = safe_clamp(ll_dc_amt, 0.0, 100.0, 0.0) * 0.01
+local dw_amt  = safe_clamp(ll_dw_amt, -90.0, 300.0, 0.0) * 0.01
+local vlabel  = (safe_clamp(ll_vlabel, 0, 1, 0) >= 0.5)
+local lbl_sz  = safe_clamp(ll_lbl_sz, 10.0, 120.0, 24.0)
 local keep_fg = (ll_keep ~= 0)
 
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
@@ -1521,10 +2240,28 @@ _G._AUL2_BUS.indv_nodes = _G._AUL2_BUS.indv_nodes or {}
 
 local nodes = {}
 if src_m == 0 then
-    for li = l0, l1 do
-        local lx, ly, lz = safe_layer_pos(li)
-        if lx then
-            nodes[#nodes + 1] = { lx - cur_wx, ly - cur_wy, lz - cur_wz }
+    local csv_list = {}
+    if raw_type(ll_layers) == "string" and ll_layers ~= "" then
+        for tok in ll_layers:gmatch("[^,%s;]+") do
+            local lv = tonumber(tok)
+            if lv and lv >= 1 and lv <= 100 then
+                csv_list[#csv_list + 1] = math_floor(lv + 0.5)
+            end
+        end
+    end
+    if #csv_list > 0 then
+        for ci = 1, #csv_list do
+            local lx, ly, lz = safe_layer_pos(csv_list[ci])
+            if lx then
+                nodes[#nodes + 1] = { lx - cur_wx, ly - cur_wy, lz - cur_wz }
+            end
+        end
+    else
+        for li = l0, l1 do
+            local lx, ly, lz = safe_layer_pos(li)
+            if lx then
+                nodes[#nodes + 1] = { lx - cur_wx, ly - cur_wy, lz - cur_wz }
+            end
         end
     end
 elseif src_m == 1 then
@@ -1636,6 +2373,10 @@ for ei = 1, #edges do
     local a, b, ea = edges[ei][1], edges[ei][2], edges[ei][3]
     local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
     local len2d = math_sqrt(dx * dx + dy * dy)
+    local len3d = math_sqrt(dx * dx + dy * dy + dz * dz)
+    local d_norm = sat01(len3d / math_max(max_d, 10.0))
+    local edge_lw = math_max(0.25, lw * math_max(0.1, 1.0 + dw_amt * d_norm))
+    local d_mix = sat01(dc_amt * d_norm)
     local perp_x = (len2d > 1e-4) and (-dy / len2d) or 0.0
     local perp_y = (len2d > 1e-4) and (dx / len2d) or -1.0
     local mx = (a[1] + b[1]) * 0.5 + perp_x * bend
@@ -1681,9 +2422,14 @@ for ei = 1, #edges do
             local cr = r0 + (r1 - r0) * u
             local cg = g0 + (g1 - g0) * u
             local cb = b0 + (b1 - b0) * u
-            vn = push_seg(px, py, pz, qx, qy, qz, lw * 0.5, cr, cg, cb, ea, verts, vn)
+            if d_mix > 1e-4 then
+                cr = cr + (r2 - cr) * d_mix
+                cg = cg + (g2 - cg) * d_mix
+                cb = cb + (b2 - cb) * d_mix
+            end
+            vn = push_seg(px, py, pz, qx, qy, qz, edge_lw * 0.5, cr, cg, cb, ea, verts, vn)
             if glow_a > 0.01 then
-                gvn = push_seg(px, py, pz, qx, qy, qz, lw * (1.2 + glow_a * 1.4), cr, cg, cb, sat01(ea * glow_a * 0.38), gverts, gvn)
+                gvn = push_seg(px, py, pz, qx, qy, qz, edge_lw * (1.2 + glow_a * 1.4), cr, cg, cb, sat01(ea * glow_a * 0.38), gverts, gvn)
             end
         end
         cum_len = cum_len + seg_l
@@ -1700,6 +2446,25 @@ if vn >= 4 then
     obj.drawpoly(verts, 4, 1.0)
 elseif not keep_fg and gvn < 4 then
     obj.alpha = 0.0
+end
+
+if vlabel and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "function" then
+    local lbls = {}
+    if raw_type(ll_labels) == "string" and ll_labels ~= "" then
+        for tok in ll_labels:gmatch("[^,]+") do
+            lbls[#lbls + 1] = tok:gsub("^%s+", ""):gsub("%s+$", "")
+        end
+    end
+    obj.copybuffer("cache:aul2_ll_orig", "object")
+    obj.setfont("MS UI Gothic", lbl_sz, 3, math_floor(safe_clamp(tonumber(ll_c0), 0, 16777215, 0x38bdf8)), 0x0f172a)
+    for ni = 1, nn do
+        local nd = nodes[ni]
+        local txt = lbls[ni] or ("P" .. tostring(ni))
+        if txt ~= "" and pcall(obj.load, "text", txt) then
+            obj.draw(nd[1], nd[2] - lbl_sz * 0.9, nd[3], 1.0, 1.0)
+        end
+    end
+    obj.copybuffer("object", "cache:aul2_ll_orig")
 end
 
 @2D投影追従
@@ -2057,4 +2822,690 @@ end
 if role == 2 and vis_on and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("saving") == true)) and math_floor(safe_clamp(obj.index, 0, 10000, 0)) == 0 then
     obj.draw()
     draw_ring_guide(fx - safe_clamp(obj.ox, -1e5, 1e5, 0.0), fy - safe_clamp(obj.oy, -1e5, 1e5, 0.0), f_rad, 0.22, 0.74, 0.97, 0.7)
+end
+
+@バス追従配置
+--information:Aul2Box バス追従配置 (テーブルセル自動入格・ジグザグ筆跡先端追従)
+--label:Aul2Box\レイヤ連携
+--require:2003500
+--select@bf_mode:連動種別=0,テーブル入格=0,筆跡先端追従=1
+--group@grp_bf_tbl:テーブル入格設定,true
+--hide@grp_bf_tbl:bf_mode~=0
+--track@bf_tslot:表スロット,1,16,1,1
+--track@bf_row:行番号,1,16,1,1
+--track@bf_col:列番号,1,16,1,1
+--select@bf_seq:連番配置=0,固定セル=0,横順自動=1,縦順自動=2
+--select@bf_fit:サイズ調整=0,なし=0,収める=1,埋める=2,縮小のみ=3
+--track@bf_pad:内側余白,0,200,8,0.5
+--hide@bf_pad:bf_fit==0
+--group@grp_bf_tip:筆跡先端設定,true
+--hide@grp_bf_tip:bf_mode~=1
+--track@bf_tip_lyr:参照層(0=最新),0,100,0,1
+--check@bf_frot:進行方向回転,1
+--track@bf_rot_off:角度補正,-360,360,0,0.5
+--hide@bf_rot_off:bf_frot==0
+--check@bf_tip_hide:未描画時非表示,0
+--group:位置補正,true
+--track@bf_ox:補正X,-2000,2000,0,0.5
+--track@bf_oy:補正Y,-2000,2000,0,0.5
+--trackgroup@bf_ox,bf_oy:補正XY
+--track@bf_aff:適用率,0,100,100,0.5
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local mode     = math_floor(safe_clamp(bf_mode, 0, 1, 0) + 0.5)
+local tslot    = math_floor(safe_clamp(bf_tslot, 1, 16, 1) + 0.5)
+local row_i    = math_floor(safe_clamp(bf_row, 1, 16, 1) + 0.5)
+local col_i    = math_floor(safe_clamp(bf_col, 1, 16, 1) + 0.5)
+local seq_m    = math_floor(safe_clamp(bf_seq, 0, 2, 0) + 0.5)
+local fit_m    = math_floor(safe_clamp(bf_fit, 0, 3, 0) + 0.5)
+local pad_px   = safe_clamp(bf_pad, 0.0, 200.0, 8.0)
+local tip_lyr  = math_floor(safe_clamp(bf_tip_lyr, 0, 100, 0) + 0.5)
+local frot     = (safe_clamp(bf_frot, 0, 1, 1) >= 0.5)
+local rot_off  = safe_clamp(bf_rot_off, -360.0, 360.0, 0.0)
+local tip_hide = (safe_clamp(bf_tip_hide, 0, 1, 0) >= 0.5)
+local add_ox   = safe_clamp(bf_ox, -2000.0, 2000.0, 0.0)
+local add_oy   = safe_clamp(bf_oy, -2000.0, 2000.0, 0.0)
+local aff      = safe_clamp(bf_aff, 0.0, 100.0, 100.0) * 0.01
+
+local cur_x  = safe_clamp(obj.x, -1e6, 1e6, 0.0)
+local cur_y  = safe_clamp(obj.y, -1e6, 1e6, 0.0)
+local cur_ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+local cur_oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+local frame  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+
+if mode == 0 then
+    local tbus = _G._AUL2_BUS and _G._AUL2_BUS.table_cells
+    local tbl = (raw_type(tbus) == "table") and (tbus[tslot] or tbus.latest) or nil
+    if raw_type(tbl) ~= "table" then return end
+    local rows = math_max(1, math_floor(safe_clamp(tbl.rows, 1, 64, 1) + 0.5))
+    local cols = math_max(1, math_floor(safe_clamp(tbl.cols, 1, 64, 1) + 0.5))
+    local r0 = math_min(rows, math_max(1, row_i))
+    local c0 = math_min(cols, math_max(1, col_i))
+    local idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
+    local r, c = r0, c0
+    if seq_m == 1 then
+        local lin = (r0 - 1) * cols + (c0 - 1) + idx
+        r = (math_floor(lin / cols) % rows) + 1
+        c = (lin % cols) + 1
+    elseif seq_m == 2 then
+        local lin = (c0 - 1) * rows + (r0 - 1) + idx
+        c = (math_floor(lin / rows) % cols) + 1
+        r = (lin % rows) + 1
+    end
+    local cell = (raw_type(tbl[r]) == "table") and tbl[r][c] or nil
+    if raw_type(cell) ~= "table" then return end
+    local tx = safe_clamp(cell.cx, -1e6, 1e6, 0.0) + add_ox
+    local ty = safe_clamp(cell.cy, -1e6, 1e6, 0.0) + add_oy
+    obj.ox = cur_ox + (tx - (cur_x + cur_ox)) * aff
+    obj.oy = cur_oy + (ty - (cur_y + cur_oy)) * aff
+    if fit_m > 0 then
+        local ow, oh = obj.getpixel()
+        if raw_type(ow) == "number" and raw_type(oh) == "number" and ow >= 1 and oh >= 1 then
+            local cw = safe_clamp(cell.w, 1.0, 16384.0, ow)
+            local ch = safe_clamp(cell.h, 1.0, 16384.0, oh)
+            local aw = math_max(1.0, cw - pad_px * 2.0)
+            local ah = math_max(1.0, ch - pad_px * 2.0)
+            local sxf = aw / ow
+            local syf = ah / oh
+            local sc = 1.0
+            if fit_m == 1 then
+                sc = math_min(sxf, syf)
+            elseif fit_m == 2 then
+                sc = math_max(sxf, syf)
+            else
+                sc = math_min(1.0, math_min(sxf, syf))
+            end
+            local cur_zm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+            obj.zoom = math_max(0.001, cur_zm * (1.0 + (sc - 1.0) * aff))
+        end
+    end
+else
+    local sbus = _G._AUL2_BUS and _G._AUL2_BUS.stroke_tip
+    local tip = nil
+    if raw_type(sbus) == "table" then
+        if tip_lyr > 0 then
+            tip = sbus[tip_lyr] or sbus[1]
+        else
+            tip = sbus[1]
+        end
+    end
+    if raw_type(tip) ~= "table" then
+        if tip_hide then obj.alpha = 0.0 end
+        return
+    end
+    if tip_hide and tip.frame ~= frame then
+        obj.alpha = 0.0
+        return
+    end
+    local tx = safe_clamp(tip.x, -1e6, 1e6, 0.0) + add_ox
+    local ty = safe_clamp(tip.y, -1e6, 1e6, 0.0) + add_oy
+    obj.ox = cur_ox + (tx - (cur_x + cur_ox)) * aff
+    obj.oy = cur_oy + (ty - (cur_y + cur_oy)) * aff
+    if frot then
+        local tdeg = safe_clamp(tip.deg, -1e5, 1e5, 0.0) + rot_off
+        obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + tdeg * aff
+    end
+end
+
+@レイヤ連動駆動
+--information:Aul2Box レイヤ連動駆動 (運動量記録・目標パラメータ駆動・音帯域駆動・鏡像親子)
+--label:Aul2Box\レイヤ連携
+--require:2003500
+--select@kd_mode:駆動方式=0,運動記録=0,目標駆動=1,音帯域駆動=2,鏡像親子=3
+--track@kd_slot:スロット,1,16,1,1
+--hide@kd_slot:kd_mode==2
+--group@grp_kd_obj:目標参照,true
+--hide@grp_kd_obj:kd_mode~=1
+--select@kd_src:参照運動量=0,座標X=0,座標Y=1,座標Z=2,速度=3,加速度=4,回転X=5,回転Y=6,回転Z=7,拡大率=8,不透明度=9
+--group@grp_kd_aud:音帯域設定,true
+--hide@grp_kd_aud:kd_mode~=2
+--track@kd_bins:帯域分割数,4,128,32,1
+--track@kd_bin:取得帯域,1,128,4,1
+--track@kd_anorm:音量基準,10,50000,4000,10
+--group@grp_kd_drv:駆動マッピング,true
+--hide@grp_kd_drv:kd_mode==0
+--hide@grp_kd_drv:kd_mode==3
+--select@kd_dst:駆動対象=0,位置X(ox)=0,位置Y(oy)=1,位置Z(oz)=2,回転X(rx)=3,回転Y(ry)=4,回転Z(rz)=5,拡大率(zoom)=6,不透明度(alpha)=7,ぼかし=8,発光=9,モザイク=10
+--track@kd_scale:倍率%,-500,500,100,0.5
+--track@kd_off:オフセット,-2000,2000,0,0.5
+--track@kd_min:下限値,-5000,5000,-2000,1
+--track@kd_max:上限値,-5000,5000,2000,1
+--check@kd_add:現在値に加算,1
+--group@grp_kd_time:時間差設定,true
+--hide@grp_kd_time:kd_mode==0
+--hide@grp_kd_time:kd_mode==2
+--track@kd_tz:時間差(ms),-3000,3000,0,1
+--group@grp_kd_mir:鏡像親子設定,true
+--hide@grp_kd_mir:kd_mode~=3
+--select@kd_sym:対称モード=0,なし(親子)=0,X面対称=1,Y面対称=2,Z面対称=3,点対称=4
+--track@kd_px:対称中心X,-4000,4000,0,1
+--track@kd_py:対称中心Y,-4000,4000,0,1
+--track@kd_pz:対称中心Z,-4000,4000,0,1
+--trackgroup@kd_px,kd_py,kd_pz:対称中心XYZ
+--check@kd_mpos:座標継承,1
+--check@kd_mrot:回転継承,1
+--check@kd_mzm:拡大継承,1
+--check@kd_malp:透明継承,1
+--track@kd_maff:適用率,0,100,100,0.5
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function safe_gv(name, t_sec, fallback)
+    if raw_type(obj.getvalue) == "function" then
+        local ok, v = pcall(obj.getvalue, name, t_sec)
+        if ok and raw_type(v) == "number" and v >= -1e300 and v <= 1e300 then return v end
+    end
+    return fallback
+end
+
+local function lerp_kin(a, b, f)
+    return {
+        x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, z = a.z + (b.z - a.z) * f,
+        vx = a.vx + (b.vx - a.vx) * f, vy = a.vy + (b.vy - a.vy) * f, vz = a.vz + (b.vz - a.vz) * f,
+        speed = a.speed + (b.speed - a.speed) * f,
+        ax = a.ax + (b.ax - a.ax) * f, ay = a.ay + (b.ay - a.ay) * f, az = a.az + (b.az - a.az) * f,
+        accel = a.accel + (b.accel - a.accel) * f,
+        rx = a.rx + (b.rx - a.rx) * f, ry = a.ry + (b.ry - a.ry) * f, rz = a.rz + (b.rz - a.rz) * f,
+        zoom = a.zoom + (b.zoom - a.zoom) * f, alpha = a.alpha + (b.alpha - a.alpha) * f
+    }
+end
+
+local function sample_kin(slot_tbl, f_q)
+    if raw_type(slot_tbl) ~= "table" or raw_type(slot_tbl.history) ~= "table" then return nil end
+    local hist = slot_tbl.history
+    local f0 = math_floor(f_q)
+    local f1 = f0 + 1
+    local frac = f_q - f0
+    local s0, s1 = hist[f0], hist[f1]
+    if s0 and s1 then return lerp_kin(s0, s1, frac) end
+    if s0 and frac <= 1e-4 then return s0 end
+    if s1 and frac >= 0.9999 then return s1 end
+    local lo_f, hi_f = nil, nil
+    for fk in pairs(hist) do
+        if fk <= f_q then
+            if lo_f == nil or fk > lo_f then lo_f = fk end
+        end
+        if fk >= f_q then
+            if hi_f == nil or fk < hi_f then hi_f = fk end
+        end
+    end
+    if lo_f and hi_f then
+        if lo_f == hi_f then return hist[lo_f] end
+        return lerp_kin(hist[lo_f], hist[hi_f], (f_q - lo_f) / (hi_f - lo_f))
+    elseif lo_f then
+        return hist[lo_f]
+    elseif hi_f then
+        return hist[hi_f]
+    end
+    return slot_tbl.latest
+end
+
+local function apply_target_val(dst_m, val, is_add)
+    if dst_m == 0 then
+        obj.ox = is_add and (safe_clamp(obj.ox, -1e6, 1e6, 0.0) + val) or (val - safe_clamp(obj.x, -1e6, 1e6, 0.0))
+    elseif dst_m == 1 then
+        obj.oy = is_add and (safe_clamp(obj.oy, -1e6, 1e6, 0.0) + val) or (val - safe_clamp(obj.y, -1e6, 1e6, 0.0))
+    elseif dst_m == 2 then
+        obj.oz = is_add and (safe_clamp(obj.oz, -1e6, 1e6, 0.0) + val) or (val - safe_clamp(obj.z, -1e6, 1e6, 0.0))
+    elseif dst_m == 3 then
+        obj.rx = is_add and (safe_clamp(obj.rx, -1e5, 1e5, 0.0) + val) or val
+    elseif dst_m == 4 then
+        obj.ry = is_add and (safe_clamp(obj.ry, -1e5, 1e5, 0.0) + val) or val
+    elseif dst_m == 5 then
+        obj.rz = is_add and (safe_clamp(obj.rz, -1e5, 1e5, 0.0) + val) or val
+    elseif dst_m == 6 then
+        local cz = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+        obj.zoom = is_add and math_max(0.001, cz + val * 0.01) or math_max(0.001, val * 0.01)
+    elseif dst_m == 7 then
+        local ca = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+        obj.alpha = is_add and sat01(ca + val * 0.01) or sat01(val * 0.01)
+    elseif dst_m == 8 then
+        local r = math_max(0.0, math_min(2000.0, val))
+        if r > 0.05 and raw_type(obj.effect) == "function" then
+            pcall(obj.effect, "ぼかし", "範囲", r)
+        end
+    elseif dst_m == 9 then
+        local g = math_max(0.0, math_min(500.0, val))
+        if g > 0.05 and raw_type(obj.effect) == "function" then
+            pcall(obj.effect, "発光", "強さ", g, "拡散", math_min(500.0, g * 1.5))
+        end
+    else
+        local m = math_max(1.0, math_min(1000.0, val))
+        if m > 1.05 and raw_type(obj.effect) == "function" then
+            pcall(obj.effect, "モザイク", "サイズ", m)
+        end
+    end
+end
+
+local mode   = math_floor(safe_clamp(kd_mode, 0, 3, 0) + 0.5)
+local slot   = math_floor(safe_clamp(kd_slot, 1, 16, 1) + 0.5)
+local src_p  = math_floor(safe_clamp(kd_src, 0, 9, 0) + 0.5)
+local bin_n  = math_floor(safe_clamp(kd_bins, 4, 128, 32) + 0.5)
+local bin_i  = math_floor(safe_clamp(kd_bin, 1, 128, 4) + 0.5)
+local anorm  = math_max(1.0, safe_clamp(kd_anorm, 10.0, 50000.0, 4000.0))
+local dst_p  = math_floor(safe_clamp(kd_dst, 0, 10, 0) + 0.5)
+local sc_val = safe_clamp(kd_scale, -500.0, 500.0, 100.0) * 0.01
+local off_v  = safe_clamp(kd_off, -2000.0, 2000.0, 0.0)
+local min_v  = safe_clamp(kd_min, -5000.0, 5000.0, -2000.0)
+local max_v  = safe_clamp(kd_max, -5000.0, 5000.0, 2000.0)
+if min_v > max_v then min_v, max_v = max_v, min_v end
+local is_add = (safe_clamp(kd_add, 0, 1, 1) >= 0.5)
+local tz_ms  = safe_clamp(kd_tz, -3000.0, 3000.0, 0.0)
+local sym_m  = math_floor(safe_clamp(kd_sym, 0, 4, 0) + 0.5)
+local piv_x  = safe_clamp(kd_px, -4000.0, 4000.0, 0.0)
+local piv_y  = safe_clamp(kd_py, -4000.0, 4000.0, 0.0)
+local piv_z  = safe_clamp(kd_pz, -4000.0, 4000.0, 0.0)
+local m_pos  = (safe_clamp(kd_mpos, 0, 1, 1) >= 0.5)
+local m_rot  = (safe_clamp(kd_mrot, 0, 1, 1) >= 0.5)
+local m_zm   = (safe_clamp(kd_mzm, 0, 1, 1) >= 0.5)
+local m_alp  = (safe_clamp(kd_malp, 0, 1, 1) >= 0.5)
+local m_aff  = safe_clamp(kd_maff, 0.0, 100.0, 100.0) * 0.01
+
+local cur_f  = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+local fps    = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
+local t_now  = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.kinematics = _G._AUL2_BUS.kinematics or {}
+
+if mode == 0 then
+    local st = _G._AUL2_BUS.kinematics[slot]
+    if raw_type(st) ~= "table" then
+        st = { history = {}, order = {}, head = 1, tail = 1, latest_frame = cur_f, fps = fps, layer = obj.layer or 0 }
+        _G._AUL2_BUS.kinematics[slot] = st
+    end
+    if raw_type(st.history) ~= "table" then st.history = {} end
+    if raw_type(st.order) ~= "table" then st.order = {}; st.head = 1; st.tail = 1 end
+    local wx = safe_clamp(obj.x, -1e6, 1e6, 0.0) + safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+    local wy = safe_clamp(obj.y, -1e6, 1e6, 0.0) + safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+    local wz = safe_clamp(obj.z, -1e6, 1e6, 0.0) + safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+    local wrx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
+    local wry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
+    local wrz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
+    local wzm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+    local wal = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+
+    local vx, vy, vz, ax, ay, az = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+    local p1 = st.history[cur_f - 1]
+    if raw_type(p1) == "table" then
+        vx = (wx - p1.x) * fps
+        vy = (wy - p1.y) * fps
+        vz = (wz - p1.z) * fps
+        if raw_type(st.history[cur_f - 2]) == "table" then
+            ax = (vx - p1.vx) * fps
+            ay = (vy - p1.vy) * fps
+            az = (vz - p1.vz) * fps
+        end
+    else
+        local dt = 1.0 / fps
+        local tm = math_max(0.0, t_now - dt)
+        local tp = t_now + dt
+        local span = math_max(1e-4, tp - tm)
+        local xm = safe_gv("x", tm, wx)
+        local ym = safe_gv("y", tm, wy)
+        local zm = safe_gv("z", tm, wz)
+        local xp = safe_gv("x", tp, wx)
+        local yp = safe_gv("y", tp, wy)
+        local zp = safe_gv("z", tp, wz)
+        vx = (xp - xm) / span
+        vy = (yp - ym) / span
+        vz = (zp - zm) / span
+        local xc = safe_gv("x", t_now, wx)
+        local yc = safe_gv("y", t_now, wy)
+        local zc = safe_gv("z", t_now, wz)
+        ax = (xp - 2.0 * xc + xm) * fps * fps
+        ay = (yp - 2.0 * yc + ym) * fps * fps
+        az = (zp - 2.0 * zc + zm) * fps * fps
+    end
+    local spd = math_sqrt(vx * vx + vy * vy + vz * vz)
+    local acc = math_sqrt(ax * ax + ay * ay + az * az)
+    local rec = {
+        x = wx, y = wy, z = wz,
+        vx = vx, vy = vy, vz = vz, speed = spd,
+        ax = ax, ay = ay, az = az, accel = acc,
+        rx = wrx, ry = wry, rz = wrz, zoom = wzm, alpha = wal
+    }
+    if not st.history[cur_f] then
+        st.order[st.tail] = cur_f
+        st.tail = st.tail + 1
+        while (st.tail - st.head) > 300 do
+            local ev = st.order[st.head]
+            st.order[st.head] = nil
+            st.head = st.head + 1
+            if ev ~= nil then st.history[ev] = nil end
+        end
+    end
+    st.history[cur_f] = rec
+    st.latest = rec
+    st.latest_frame = cur_f
+    st.fps = fps
+    st.layer = obj.layer or 0
+    return
+elseif mode == 1 then
+    local st = _G._AUL2_BUS.kinematics[slot]
+    if raw_type(st) ~= "table" then return end
+    local sfps = safe_clamp(st.fps, 1.0, 240.0, fps)
+    local k = sample_kin(st, cur_f + tz_ms * 0.001 * sfps)
+    if not k then return end
+    local sval = 0.0
+    if src_p == 0 then sval = k.x
+    elseif src_p == 1 then sval = k.y
+    elseif src_p == 2 then sval = k.z
+    elseif src_p == 3 then sval = k.speed
+    elseif src_p == 4 then sval = k.accel
+    elseif src_p == 5 then sval = k.rx
+    elseif src_p == 6 then sval = k.ry
+    elseif src_p == 7 then sval = k.rz
+    elseif src_p == 8 then sval = k.zoom * 100.0
+    else sval = k.alpha * 100.0 end
+    local out_v = safe_clamp(off_v + sc_val * sval, min_v, max_v, off_v)
+    apply_target_val(dst_p, out_v, is_add)
+    return
+elseif mode == 2 then
+    if raw_type(obj.getaudio) ~= "function" then return end
+    local ok_a, n_got, _, s_tbl = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", bin_n)
+    if not ok_a or raw_type(s_tbl) ~= "table" or #s_tbl < 1 then
+        local buf = {}
+        local ok_b, n2 = pcall(obj.getaudio, buf, "audiobuffer", "spectrum", bin_n)
+        if ok_b and #buf >= 1 then s_tbl = buf; n_got = n2 end
+    end
+    if raw_type(s_tbl) ~= "table" or #s_tbl < 1 then return end
+    local idx_b = math_min(#s_tbl, math_max(1, bin_i))
+    local raw_v = safe_clamp(tonumber(s_tbl[idx_b]), 0.0, 1e9, 0.0)
+    local norm_v = (raw_v / anorm) * 100.0
+    local out_v = safe_clamp(off_v + sc_val * norm_v, min_v, max_v, off_v)
+    apply_target_val(dst_p, out_v, is_add)
+    return
+else
+    local st = _G._AUL2_BUS.kinematics[slot]
+    if raw_type(st) ~= "table" then return end
+    local sfps = safe_clamp(st.fps, 1.0, 240.0, fps)
+    local p = sample_kin(st, cur_f + tz_ms * 0.001 * sfps)
+    if not p then return end
+    local dx, dy, dz = p.x - piv_x, p.y - piv_y, p.z - piv_z
+    local tx, ty, tz = p.x, p.y, p.z
+    local trx, try, trz = p.rx, p.ry, p.rz
+    if sym_m == 1 then
+        tx = piv_x - dx; try = -p.ry; trz = -p.rz
+    elseif sym_m == 2 then
+        ty = piv_y - dy; trx = -p.rx; trz = -p.rz
+    elseif sym_m == 3 then
+        tz = piv_z - dz; trx = -p.rx; try = -p.ry
+    elseif sym_m == 4 then
+        tx = piv_x - dx; ty = piv_y - dy; tz = piv_z - dz
+        trx = -p.rx; try = -p.ry; trz = -p.rz
+    end
+    if m_pos then
+        local wx = safe_clamp(obj.x, -1e6, 1e6, 0.0) + safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        local wy = safe_clamp(obj.y, -1e6, 1e6, 0.0) + safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        local wz = safe_clamp(obj.z, -1e6, 1e6, 0.0) + safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+        obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + (tx - wx) * m_aff
+        obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + (ty - wy) * m_aff
+        obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0) + (tz - wz) * m_aff
+    end
+    if m_rot then
+        local crx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
+        local cry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
+        local crz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
+        obj.rx = crx + (trx - crx) * m_aff
+        obj.ry = cry + (try - cry) * m_aff
+        obj.rz = crz + (trz - crz) * m_aff
+    end
+    if m_zm then
+        local czm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+        obj.zoom = math_max(0.001, czm + (p.zoom - czm) * m_aff)
+    end
+    if m_alp then
+        local cal = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+        obj.alpha = sat01(cal + (p.alpha - cal) * m_aff)
+    end
+end
+
+@座標レイアウト槽
+--information:Aul2Box 座標レイアウト槽 (個別座標格納・再配置モーフ・パラメータ送受信)
+--label:Aul2Box\レイヤ連携
+--require:2003500
+--select@cl_mode:役割=0,レイアウト格納(親)=0,個別再配置モーフ(子)=1,パラメータ送信=2,パラメータ受信=3
+--track@cl_slot:スロット,1,16,1,1
+--group@grp_cl_rec:格納設定,true
+--hide@grp_cl_rec:cl_mode~=0
+--check@cl_inc_base:基準座標含む,0
+--check@cl_append:既存に追加合成,0
+--check@cl_hide_src:格納元を非表示,0
+--group@grp_cl_mrp:再配置モーフ設定,true
+--hide@grp_cl_mrp:cl_mode~=1
+--track@cl_aff:適用率,0,100,100,0.5
+--select@cl_swap:番号入替=0,順番通り=0,逆順=1,乱数入替=2,シフト=3
+--track@cl_seed:入替シード,0,9999,1,1
+--hide@cl_seed:cl_swap~=2
+--track@cl_shift:シフト量,-256,256,0,1
+--hide@cl_shift:cl_swap~=3
+--track@cl_mx:X倍率,-300,300,100,0.5
+--track@cl_my:Y倍率,-300,300,100,0.5
+--track@cl_mz:Z倍率,-300,300,100,0.5
+--trackgroup@cl_mx,cl_my,cl_mz:XYZ倍率
+--check@cl_irot:回転継承,1
+--check@cl_izm:拡大継承,1
+--check@cl_ialp:透明継承,1
+--group@grp_cl_prx:パラメータ受信設定,true
+--hide@grp_cl_prx:cl_mode~=3
+--track@cl_w_pos:座標重み,0,100,100,0.5
+--track@cl_w_rot:回転重み,0,100,100,0.5
+--track@cl_w_scl:拡大重み,0,100,100,0.5
+--track@cl_w_alp:透明重み,0,100,100,0.5
+--check@cl_abs_pos:絶対座標で一致,0
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_sin   = math.sin
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function sat01(x)
+    if not (x >= 0.0) then return 0.0 end
+    if not (x <= 1.0) then return 1.0 end
+    return x
+end
+
+local function h01_cl(i, sd)
+    local x = math_sin(i * 127.1 + sd * 311.7 + 19.3) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local mode     = math_floor(safe_clamp(cl_mode, 0, 3, 0) + 0.5)
+local slot     = math_floor(safe_clamp(cl_slot, 1, 16, 1) + 0.5)
+local inc_base = (safe_clamp(cl_inc_base, 0, 1, 0) >= 0.5)
+local app_on   = (safe_clamp(cl_append, 0, 1, 0) >= 0.5)
+local hide_src = (safe_clamp(cl_hide_src, 0, 1, 0) >= 0.5)
+local aff      = safe_clamp(cl_aff, 0.0, 100.0, 100.0) * 0.01
+local swap_m   = math_floor(safe_clamp(cl_swap, 0, 3, 0) + 0.5)
+local seed_v   = math_floor(safe_clamp(cl_seed, 0, 99999, 1) + 0.5)
+local shift_v  = math_floor(safe_clamp(cl_shift, -256, 256, 0) + 0.5)
+local mx       = safe_clamp(cl_mx, -300.0, 300.0, 100.0) * 0.01
+local my       = safe_clamp(cl_my, -300.0, 300.0, 100.0) * 0.01
+local mz       = safe_clamp(cl_mz, -300.0, 300.0, 100.0) * 0.01
+local irot     = (safe_clamp(cl_irot, 0, 1, 1) >= 0.5)
+local izm      = (safe_clamp(cl_izm, 0, 1, 1) >= 0.5)
+local ialp     = (safe_clamp(cl_ialp, 0, 1, 1) >= 0.5)
+local w_pos    = safe_clamp(cl_w_pos, 0.0, 100.0, 100.0) * 0.01
+local w_rot    = safe_clamp(cl_w_rot, 0.0, 100.0, 100.0) * 0.01
+local w_scl    = safe_clamp(cl_w_scl, 0.0, 100.0, 100.0) * 0.01
+local w_alp    = safe_clamp(cl_w_alp, 0.0, 100.0, 100.0) * 0.01
+local abs_pos  = (safe_clamp(cl_abs_pos, 0, 1, 0) >= 0.5)
+
+local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
+local idx   = math_floor(safe_clamp(obj.index, 0, 100000, 0))
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.layout_slots = _G._AUL2_BUS.layout_slots or {}
+_G._AUL2_BUS.param_slots  = _G._AUL2_BUS.param_slots  or {}
+
+if mode == 0 then
+    local st = _G._AUL2_BUS.layout_slots[slot]
+    if (idx == 0 and not app_on) or raw_type(st) ~= "table" or st.frame ~= frame then
+        st = { frame = frame, items = {} }
+        _G._AUL2_BUS.layout_slots[slot] = st
+    end
+    local bx = inc_base and safe_clamp(obj.x, -1e6, 1e6, 0.0) or 0.0
+    local by = inc_base and safe_clamp(obj.y, -1e6, 1e6, 0.0) or 0.0
+    local bz = inc_base and safe_clamp(obj.z, -1e6, 1e6, 0.0) or 0.0
+    local entry = {
+        ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + bx,
+        oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + by,
+        oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0) + bz,
+        rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0),
+        ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0),
+        rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
+        zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0),
+        alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0)),
+        inc_base = inc_base
+    }
+    if app_on then
+        st.items[#st.items + 1] = entry
+    else
+        st.items[idx + 1] = entry
+    end
+    if hide_src then obj.alpha = 0.0 end
+    return
+elseif mode == 1 then
+    local st = _G._AUL2_BUS.layout_slots[slot]
+    if raw_type(st) ~= "table" or raw_type(st.items) ~= "table" then return end
+    local n_it = #st.items
+    if n_it < 1 then return end
+    local ti = (idx % n_it) + 1
+    if swap_m == 1 then
+        ti = n_it - (idx % n_it)
+    elseif swap_m == 2 then
+        local perm = {}
+        for i = 1, n_it do perm[i] = i end
+        for i = n_it, 2, -1 do
+            local j = math_floor(h01_cl(i, seed_v) * i) + 1
+            if j > i then j = i end
+            perm[i], perm[j] = perm[j], perm[i]
+        end
+        ti = perm[(idx % n_it) + 1]
+    elseif swap_m == 3 then
+        local k = (idx + shift_v) % n_it
+        if k < 0 then k = k + n_it end
+        ti = k + 1
+    end
+    local it = st.items[ti]
+    if raw_type(it) ~= "table" then return end
+    local cur_ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+    local cur_oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+    local cur_oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+    local tx = (it.inc_base and (it.ox - safe_clamp(obj.x, -1e6, 1e6, 0.0)) or it.ox) * mx
+    local ty = (it.inc_base and (it.oy - safe_clamp(obj.y, -1e6, 1e6, 0.0)) or it.oy) * my
+    local tz = (it.inc_base and (it.oz - safe_clamp(obj.z, -1e6, 1e6, 0.0)) or it.oz) * mz
+    obj.ox = cur_ox + (tx - cur_ox) * aff
+    obj.oy = cur_oy + (ty - cur_oy) * aff
+    obj.oz = cur_oz + (tz - cur_oz) * aff
+    if irot then
+        local crx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
+        local cry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
+        local crz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
+        obj.rx = crx + (it.rx - crx) * aff
+        obj.ry = cry + (it.ry - cry) * aff
+        obj.rz = crz + (it.rz - crz) * aff
+    end
+    if izm then
+        local czm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+        obj.zoom = math_max(0.001, czm + (it.zoom - czm) * aff)
+    end
+    if ialp then
+        local cal = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+        obj.alpha = sat01(cal + (it.alpha - cal) * aff)
+    end
+    return
+elseif mode == 2 then
+    _G._AUL2_BUS.param_slots[slot] = {
+        frame = frame,
+        x = safe_clamp(obj.x, -1e6, 1e6, 0.0), y = safe_clamp(obj.y, -1e6, 1e6, 0.0), z = safe_clamp(obj.z, -1e6, 1e6, 0.0),
+        ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0), oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0), oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0),
+        cx = safe_clamp(obj.cx, -1e6, 1e6, 0.0), cy = safe_clamp(obj.cy, -1e6, 1e6, 0.0), cz = safe_clamp(obj.cz, -1e6, 1e6, 0.0),
+        rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0), ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0), rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0),
+        sx = safe_clamp(obj.sx, 0.001, 100.0, 1.0), sy = safe_clamp(obj.sy, 0.001, 100.0, 1.0), sz = safe_clamp(obj.sz, 0.001, 100.0, 1.0),
+        zoom = safe_clamp(obj.zoom, 0.001, 100.0, 1.0),
+        aspect = safe_clamp(obj.aspect, -1.0, 1.0, 0.0),
+        alpha = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+    }
+    return
+else
+    local ps = _G._AUL2_BUS.param_slots[slot]
+    if raw_type(ps) ~= "table" then return end
+    if w_pos > 1e-4 then
+        local cox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        local coy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        local coz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+        if abs_pos then
+            local tx = (ps.x + ps.ox) - safe_clamp(obj.x, -1e6, 1e6, 0.0)
+            local ty = (ps.y + ps.oy) - safe_clamp(obj.y, -1e6, 1e6, 0.0)
+            local tz = (ps.z + ps.oz) - safe_clamp(obj.z, -1e6, 1e6, 0.0)
+            obj.ox = cox + (tx - cox) * w_pos
+            obj.oy = coy + (ty - coy) * w_pos
+            obj.oz = coz + (tz - coz) * w_pos
+        else
+            obj.ox = cox + (ps.ox - cox) * w_pos
+            obj.oy = coy + (ps.oy - coy) * w_pos
+            obj.oz = coz + (ps.oz - coz) * w_pos
+        end
+        obj.cx = safe_clamp(obj.cx, -1e6, 1e6, 0.0) + (ps.cx - safe_clamp(obj.cx, -1e6, 1e6, 0.0)) * w_pos
+        obj.cy = safe_clamp(obj.cy, -1e6, 1e6, 0.0) + (ps.cy - safe_clamp(obj.cy, -1e6, 1e6, 0.0)) * w_pos
+        obj.cz = safe_clamp(obj.cz, -1e6, 1e6, 0.0) + (ps.cz - safe_clamp(obj.cz, -1e6, 1e6, 0.0)) * w_pos
+    end
+    if w_rot > 1e-4 then
+        local crx = safe_clamp(obj.rx, -1e5, 1e5, 0.0)
+        local cry = safe_clamp(obj.ry, -1e5, 1e5, 0.0)
+        local crz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
+        obj.rx = crx + (ps.rx - crx) * w_rot
+        obj.ry = cry + (ps.ry - cry) * w_rot
+        obj.rz = crz + (ps.rz - crz) * w_rot
+    end
+    if w_scl > 1e-4 then
+        local czm = safe_clamp(obj.zoom, 0.001, 100.0, 1.0)
+        obj.zoom = math_max(0.001, czm + (ps.zoom - czm) * w_scl)
+        if raw_type(obj.sx) == "number" then obj.sx = math_max(0.001, obj.sx + (ps.sx - obj.sx) * w_scl) end
+        if raw_type(obj.sy) == "number" then obj.sy = math_max(0.001, obj.sy + (ps.sy - obj.sy) * w_scl) end
+        if raw_type(obj.sz) == "number" then obj.sz = math_max(0.001, obj.sz + (ps.sz - obj.sz) * w_scl) end
+        if raw_type(obj.aspect) == "number" then obj.aspect = safe_clamp(obj.aspect + (ps.aspect - obj.aspect) * w_scl, -1.0, 1.0, 0.0) end
+    end
+    if w_alp > 1e-4 then
+        local cal = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+        obj.alpha = sat01(cal + (ps.alpha - cal) * w_alp)
+    end
 end

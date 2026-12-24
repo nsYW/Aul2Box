@@ -123,7 +123,7 @@ end
 --check@pm_inv:透明反転,0
 --group@grp_pr_main:多角基本,true
 --hide@grp_pr_main:hm_preset~=2
---select@pr_op:処理種=0,モザイク=0,ぼかし=1,着色=2,発光=3,輪郭=4,切出移動=5,3D抜出=6,モノクロ=7,色反転=8,コントラスト=9
+--select@pr_op:処理種=0,モザイク=0,ぼかし=1,着色=2,発光=3,輪郭=4,切出移動=5,3D抜出=6,モノクロ=7,色反転=8,コントラスト=9,透過抜=10,局所振動=11,色調補正=12
 --track@pr_n:頂点数,3,16,5,1
 --track@pr_fth:境界幅,0,100,3,0.2
 --color@pr_col:指定色,0x38bdf8
@@ -132,6 +132,7 @@ end
 --hide@pr_col:pr_op==5
 --hide@pr_col:pr_op==7
 --hide@pr_col:pr_op==8
+--hide@pr_col:pr_op>9
 --track@pr_lslot:輝度連動,0,16,0,1
 --track@pr_lth:輝度閾値,0,100,50,0.5
 --check@pr_inv:枠反転,0
@@ -142,7 +143,23 @@ end
 --hide@grp_pr_fx:pr_op==6
 --track@pr_str:強さ,0,100,65,0.5
 --track@pr_rad:範囲幅,1,120,16,0.5
---hide@pr_rad:pr_op>4
+--hide@pr_rad:pr_op==5
+--hide@pr_rad:pr_op==6
+--hide@pr_rad:pr_op==7
+--hide@pr_rad:pr_op==8
+--hide@pr_rad:pr_op==9
+--hide@pr_rad:pr_op==10
+--hide@pr_rad:pr_op==12
+--track@pr_vspd:振動速,0,30,8,0.2
+--hide@pr_vspd:pr_op~=11
+--track@pr_hue:色相,-180,180,0,1
+--hide@pr_hue:pr_op~=12
+--track@pr_sat:彩度%,0,300,130,1
+--hide@pr_sat:pr_op~=12
+--track@pr_bri:明度%,0,300,110,1
+--hide@pr_bri:pr_op~=12
+--track@pr_cnt:対比%,0,300,115,1
+--hide@pr_cnt:pr_op~=12
 --group@grp_pr_mv:移動と3D,true
 --hide@grp_pr_mv:hm_preset~=2
 --hide@grp_pr_mv:pr_op<5
@@ -631,6 +648,116 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
 }
 ]]
+--[[pixelshader@ps_boundary_noise_blur:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float edgePx;
+    float freq;
+    float aspX;
+    float aspY;
+    float phase;
+    float strength;
+    float nType;
+    float fthPx;
+    float seedVal;
+    float invFlag;
+};
+
+float safe_bn(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float2 hash22_bn(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise_bn(float2 p, float sd) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash22_bn(i, sd).x;
+    float b = hash22_bn(i + float2(1.0f, 0.0f), sd).x;
+    float c = hash22_bn(i + float2(0.0f, 1.0f), sd).x;
+    float d = hash22_bn(i + float2(1.0f, 1.0f), sd).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float eval_bn_noise(float2 p, uint nt, float sd) {
+    if (nt == 1u) return vnoise_bn(p, sd);
+    if (nt == 2u) {
+        float n1 = 1.0f - abs(vnoise_bn(p, sd) * 2.0f - 1.0f);
+        float n2 = 1.0f - abs(vnoise_bn(p * 2.07f + 4.3f, sd + 17.0f) * 2.0f - 1.0f);
+        return saturate(n1 * 0.65f + n2 * 0.35f);
+    }
+    if (nt == 3u) {
+        float2 ip = floor(p);
+        float2 fp = frac(p);
+        float md = 4.0f;
+        [unroll]
+        for (int wy = -1; wy <= 1; ++wy) {
+            [unroll]
+            for (int wx = -1; wx <= 1; ++wx) {
+                float2 nb = float2((float)wx, (float)wy);
+                float2 ft = nb + hash22_bn(ip + nb, sd);
+                md = min(md, length(ft - fp));
+            }
+        }
+        return saturate(1.0f - md);
+    }
+    float v = 0.0f;
+    float a = 0.55f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        v += a * vnoise_bn(p, sd + (float)i * 13.7f);
+        p = p * 2.03f + float2(19.1f, 7.3f);
+        a *= 0.5f;
+    }
+    return saturate(v);
+}
+
+float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_bn(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = clamp(edgePx, 1.0f, 120.0f);
+    static const int TAPS = 24;
+    static const float GOLDEN = 2.39996323f;
+    float accA = oa;
+    [unroll]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float r = sqrt(fi / (float)TAPS) * rad;
+        float th = fi * GOLDEN;
+        float2 su = uv + float2(cos(th), sin(th)) * r * invS;
+        float inB = (su.x >= 0.0f && su.x <= 1.0f && su.y >= 0.0f && su.y <= 1.0f) ? 1.0f : 0.0f;
+        accA += safe_bn(src.SampleLevel(smp, saturate(su), 0.0f).a, 0.0f, 1.0f) * inB;
+    }
+    float edgeA = saturate(accA / (float)(TAPS + 1));
+    float edgeBand = 1.0f - smoothstep(0.92f, 0.999f, edgeA);
+
+    float2 np = (pos.xy / max(freq, 1.0f)) * float2(aspX, aspY) + float2(phase * 0.7f, phase * 0.43f);
+    uint nt = (uint)clamp(round(nType), 0.0f, 3.0f);
+    float nv = eval_bn_noise(np, nt, seedVal);
+
+    float str = saturate(strength);
+    float sf = clamp(fthPx / max(rad * 2.0f, 2.0f), 0.01f, 0.48f);
+    float th = nv * str;
+    float eroded = smoothstep(th - sf, th + sf, edgeA);
+    float keep = lerp(1.0f, eroded, edgeBand);
+    if (invFlag > 0.5f) keep = 1.0f - keep;
+    keep = saturate(keep);
+    float4 outC = c * keep;
+    return float4(safe_bn(outC.r, 0.0f, 65000.0f), safe_bn(outC.g, 0.0f, 65000.0f), safe_bn(outC.b, 0.0f, 65000.0f), safe_bn(outC.a, 0.0f, 1.0f));
+}
+]]
 --[[pixelshader@ps_poly_region_fx:
 Texture2D src     : register(t0);
 Texture2D lumaTex : register(t1);
@@ -654,6 +781,12 @@ cbuffer constant0 : register(b0) {
     float hasLumaTex;
     float lumaChannel;
     float lumaThresh;
+    float pHue;
+    float pSat;
+    float pBri;
+    float pCnt;
+    float vibX;
+    float vibY;
     float pad1;
     float pad2;
     float pad3;
@@ -662,6 +795,21 @@ cbuffer constant0 : register(b0) {
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 rgb_to_hsv_pr(float3 c) {
+    float4 K = float4(0.0f, -1.0f / 3.0f, 2.0f / 3.0f, -1.0f);
+    float4 p = (c.g < c.b) ? float4(c.bg, K.wz) : float4(c.gb, K.xy);
+    float4 q = (c.r < p.x) ? float4(p.xyw, c.r) : float4(c.r, p.yzx);
+    float d = q.x - min(q.w, q.y);
+    float e = 1e-6f;
+    return float3(abs(q.z + (q.w - q.y) / (6.0f * d + e)), d / (q.x + e), q.x);
+}
+
+float3 hsv_to_rgb_pr(float3 c) {
+    float4 K = float4(1.0f, 2.0f / 3.0f, 1.0f / 3.0f, 3.0f);
+    float3 p = abs(frac(c.xxx + K.xyz) * 6.0f - K.www);
+    return c.z * lerp(K.xxx, saturate(p - K.xxx), c.y);
 }
 
 float extract_luma_pr(float4 lc, uint ch) {
@@ -711,7 +859,7 @@ float4 ps_poly_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float Hf = max(height, 1.0f);
     float2 invS = 1.0f / float2(Wf, Hf);
     uint N = (uint)clamp(round(numVerts), 3.0f, 16.0f);
-    uint op = (uint)clamp(round(opMode), 0.0f, 9.0f);
+    uint op = (uint)clamp(round(opMode), 0.0f, 12.0f);
     float fth = max(featherPx, 0.75f);
 
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
@@ -822,10 +970,29 @@ float4 ps_poly_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         fxRgb = lerp(origSt, float3(lum, lum, lum), str);
     } else if (op == 8u) {
         fxRgb = lerp(origSt, saturate(1.0f - origSt), str);
-    } else {
+    } else if (op == 9u) {
         float gain = 1.0f + str * 1.5f;
         float3 ctrC = saturate((origSt - 0.5f) * gain + 0.5f);
         fxRgb = lerp(origSt, ctrC * lerp(float3(1.0f, 1.0f, 1.0f), tintC * 1.35f, str * 0.35f), str);
+    } else if (op == 10u) {
+        // Alpha punch-out inside polygon
+        fxRgb = origSt;
+        fxA = oa * saturate(1.0f - str);
+    } else if (op == 11u) {
+        // Local UV shake inside polygon
+        float2 suv = saturate(uv + float2(vibX, vibY) * invS);
+        float4 sc = src.SampleLevel(smp, suv, 0.0f);
+        float sa = safe_f(sc.a, 0.0f, 1.0f);
+        fxRgb = (sa > 1e-5f) ? max(sc.rgb / max(sa, 1e-5f), 0.0f) : origSt;
+        fxA = sa;
+    } else {
+        // 5-axis tone correction (Hue/Sat/Bri/Contrast) inside polygon
+        float3 hsv = rgb_to_hsv_pr(saturate(origSt));
+        hsv.x = frac(hsv.x + pHue + 2.0f);
+        hsv.y = saturate(hsv.y * max(pSat, 0.0f));
+        float3 tc = hsv_to_rgb_pr(hsv);
+        tc = max(((tc * max(pBri, 0.0f)) - 0.5f) * max(pCnt, 0.0f) + 0.5f, 0.0f);
+        fxRgb = lerp(origSt, tc, str);
     }
 
     float3 outRgb = lerp(origSt, fxRgb, mask);
@@ -1002,7 +1169,7 @@ local function run_poly_mosaic(w, h)
 end
 
 local function run_poly_region(w, h)
-    local op = safe_int(pr_op, 0, 9, 0)
+    local op = safe_int(pr_op, 0, 12, 0)
     local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
     local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
     if op == 6 and not is_filter and type(obj.effect) == "function" then
@@ -1072,10 +1239,22 @@ local function run_poly_region(w, h)
         has_luma, cname, lch = resolve_luma_slot(lslot, "cache:__aul2_pr_probe")
     end
 
+    local phue = safe_num(pr_hue, -180.0, 180.0, 0.0) / 360.0
+    local psat = safe_num(pr_sat, 0.0, 300.0, 130.0) * 0.01
+    local pbri = safe_num(pr_bri, 0.0, 300.0, 110.0) * 0.01
+    local pcnt = safe_num(pr_cnt, 0.0, 300.0, 115.0) * 0.01
+    local vspd = safe_num(pr_vspd, 0.0, 30.0, 8.0)
+    local vt   = safe_num(obj.time, 0.0, 1e6, 0.0) * vspd * 6.2831853
+    local vamp = rad * str
+    local vibx = (math_sin(vt * 1.73 + 0.4) + 0.5 * math_cos(vt * 3.11 + 1.2)) * vamp * 0.65
+    local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
+
     local cb_args = {
         w, h, op, n, str, rad, fth, inv,
         cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
-        lth, 0.0, 0.0, 0.0
+        lth, phue, psat, pbri,
+        pcnt, vibx, viby, 0.0,
+        0.0, 0.0, 0.0, 0.0
     }
     for i = 1, 32 do cb_args[#cb_args + 1] = cb_verts[i] end
 
@@ -1224,12 +1403,14 @@ else
 end
 
 @図形マスク
---information:Aul2Box Mask: 角丸・格子・モザイク・斜め帯・多角星・波形・ノイズ・保存輝度マスク v3.0
+--information:Aul2Box Mask: 角丸(中抜き枠)・格子・モザイク・斜め帯・多角星・波形・動的ノイズ・保存輝度(位置/倍率/拡張/適用度)マスク v3.2
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@gm_type:種類=0,角丸=0,格子=1,モザイク=2,斜め帯=3,多角星=4,波形=5,ノイズ=6,保存輝度=7
 --track@gm_param1:進行度,0,100,25,0.2
+--track@gm_ring_w:枠幅,0,500,0,0.5
+--hide@gm_ring_w:gm_type~=0
 --track@gm_cols:分割X,1,64,6,1
 --hide@gm_cols:gm_type==0
 --hide@gm_cols:gm_type==7
@@ -1244,8 +1425,25 @@ end
 --hide@gm_angle:gm_type==6
 --hide@gm_angle:gm_type==7
 --track@gm_feather:ぼかし,0,100,1.5,0.1
+--track@gm_nvx:速度X,-20,20,0,0.05
+--hide@gm_nvx:gm_type~=6
+--track@gm_nvy:速度Y,-20,20,0,0.05
+--hide@gm_nvy:gm_type~=6
+--track@gm_nvt:変化速度,-20,20,0,0.05
+--hide@gm_nvt:gm_type~=6
 --track@gm_slot:輝度槽,1,16,1,1
 --hide@gm_slot:gm_type~=7
+--track@gm_mx:マスクX,-2000,2000,0,0.5
+--hide@gm_mx:gm_type~=7
+--track@gm_my:マスクY,-2000,2000,0,0.5
+--hide@gm_my:gm_type~=7
+--trackgroup@gm_mx,gm_my:マスク位置
+--track@gm_mscale:マスク倍率%,10,500,100,0.5
+--hide@gm_mscale:gm_type~=7
+--track@gm_mdilate:拡張収縮px,-40,40,0,0.5
+--hide@gm_mdilate:gm_type~=7
+--track@gm_mamt:適用度%,0,100,100,0.5
+--hide@gm_mamt:gm_type~=7
 --track@gm_seed:シード,0,9999,1,1
 --hide@gm_seed:gm_type==0
 --hide@gm_seed:gm_type==1
@@ -1272,6 +1470,18 @@ cbuffer constant0 : register(b0) {
     float invertMask;
     float hasLumaTex;
     float lumaChannel;
+    float ringW;
+    float nShiftX;
+    float nShiftY;
+    float nPhase;
+    float maskOx;
+    float maskOy;
+    float maskScale;
+    float maskDilate;
+    float maskAmt;
+    float pad0;
+    float pad1;
+    float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1319,6 +1529,11 @@ float extract_luma_gm(float4 lc, uint ch) {
     return dot(st, float3(0.2126f, 0.7152f, 0.0722f)) * a;
 }
 
+float sample_luma_uv_gm(float2 u, uint ch) {
+    if (u.x < 0.0f || u.x > 1.0f || u.y < 0.0f || u.y > 1.0f) return 0.0f;
+    return extract_luma_gm(lumaTex.SampleLevel(smp, u, 0.0f), ch);
+}
+
 float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     int W = max(1, (int)width);
     int H = max(1, (int)height);
@@ -1349,7 +1564,13 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float2 halfBox = 0.5f * float2(Wf, Hf) - float2(rad, rad);
         float2 q = abs(pPx) - max(halfBox, float2(0.0f, 0.0f));
         float sd = length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - rad;
-        mask = 1.0f - smoothstep(-fth, fth, sd);
+        float mOut = 1.0f - smoothstep(-fth, fth, sd);
+        if (ringW > 0.25f) {
+            float mIn = smoothstep(-ringW - fth, -ringW + fth, sd);
+            mask = mOut * mIn;
+        } else {
+            mask = mOut;
+        }
     } else if (mt == 1u) {
         float2 gUv = float2(rNorm.x / max(aspect, 1e-4f), rNorm.y) + 0.5f;
         float2 cell = frac(gUv * float2(max(cols, 1.0f), max(rows, 1.0f))) - 0.5f;
@@ -1397,7 +1618,13 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         mask = 1.0f - smoothstep(p1 - aa, p1 + aa, along + wave);
     } else if (mt == 6u) {
         float scaleN = max(cols, 1.0f);
-        float n = fbm4_gm(uv * float2(aspect, 1.0f) * scaleN, seedVal);
+        float2 np = uv * float2(aspect, 1.0f) * scaleN + float2(nShiftX, nShiftY);
+        float z0 = floor(nPhase);
+        float zf = frac(nPhase);
+        zf = zf * zf * (3.0f - 2.0f * zf);
+        float nA = fbm4_gm(np, seedVal + z0 * 19.3f);
+        float nB = fbm4_gm(np, seedVal + (z0 + 1.0f) * 19.3f);
+        float n = (abs(nPhase) > 1e-5f) ? lerp(nA, nB, zf) : fbm4_gm(np, seedVal);
         float aa = max(fth * 0.01f, 0.01f);
         mask = smoothstep(n - aa, n + aa, p1);
         if (p1 <= 0.0005f) mask = 0.0f;
@@ -1405,8 +1632,27 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     } else {
         float val = dot(saturate(c.rgb / max(oa, 1e-5f)), float3(0.2126f, 0.7152f, 0.0722f));
         if (hasLumaTex > 0.5f) {
-            float4 lc = lumaTex.SampleLevel(smp, saturate(uv), 0.0f);
-            val = extract_luma_gm(lc, (uint)clamp(round(lumaChannel), 0.0f, 4.0f));
+            uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
+            float msc = max(maskScale, 0.05f);
+            float2 muv = (uv - 0.5f - float2(maskOx / Wf, maskOy / Hf)) / msc + 0.5f;
+            val = sample_luma_uv_gm(muv, ch);
+            float absD = abs(maskDilate);
+            if (absD > 0.25f) {
+                float2 invS = 1.0f / float2(Wf * msc, Hf * msc);
+                bool isDil = (maskDilate > 0.0f);
+                static const int RINGS = 2;
+                static const int SEGS = 12;
+                [unroll]
+                for (int rg = 1; rg <= RINGS; ++rg) {
+                    float r = absD * ((float)rg / (float)RINGS);
+                    [unroll]
+                    for (int sg = 0; sg < SEGS; ++sg) {
+                        float a = ((float)sg + 0.5f * (float)rg) * (6.2831853f / (float)SEGS);
+                        float sv = sample_luma_uv_gm(muv + float2(cos(a), sin(a)) * r * invS, ch);
+                        val = isDil ? max(val, sv) : min(val, sv);
+                    }
+                }
+            }
         }
         float aa = max(fth * 0.01f, 0.005f);
         mask = smoothstep(1.0f - p1 - aa, 1.0f - p1 + aa, val);
@@ -1416,6 +1662,9 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
     if (invertMask > 0.5f) {
         mask = 1.0f - mask;
+    }
+    if (mt == 7u) {
+        mask = lerp(1.0f, saturate(mask), saturate(maskAmt));
     }
     mask = saturate(mask);
     float4 outC = c * mask;
@@ -1451,12 +1700,22 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local mtype = safe_int(gm_type, 0, 7, 0)
 local p1 = safe_num(gm_param1, 0.0, 100.0, 25.0) * 0.01
+local ring_w = safe_num(gm_ring_w, 0.0, 500.0, 0.0)
 local cols = safe_num(gm_cols, 1.0, 64.0, 6.0)
 local rows = safe_num(gm_rows, 1.0, 64.0, 4.0)
 local ang = safe_num(gm_angle, -360.0, 360.0, 0.0) * DEG2RAD
 local fth = safe_num(gm_feather, 0.0, 100.0, 1.5)
 local sd = safe_int(gm_seed, 0, 9999, 1)
 local inv = (gm_invert and gm_invert ~= 0) and 1.0 or 0.0
+local cur_t = safe_num(obj.time, 0.0, 1e6, 0.0)
+local nvx = safe_num(gm_nvx, -20.0, 20.0, 0.0) * cur_t
+local nvy = safe_num(gm_nvy, -20.0, 20.0, 0.0) * cur_t
+local nvt = safe_num(gm_nvt, -20.0, 20.0, 0.0) * cur_t
+local mx = safe_num(gm_mx, -4000.0, 4000.0, 0.0)
+local my = safe_num(gm_my, -4000.0, 4000.0, 0.0)
+local msc = safe_num(gm_mscale, 10.0, 500.0, 100.0) * 0.01
+local mdil = safe_num(gm_mdilate, -40.0, 40.0, 0.0)
+local mamt = safe_num(gm_mamt, 0.0, 100.0, 100.0) * 0.01
 
 local done = false
 if mtype == 7 then
@@ -1468,7 +1727,8 @@ if mtype == 7 then
     if has_luma then
         local lch = (type(meta) == "table") and safe_int(meta.channel, 0, 4, 0) or 0
         local ok = pcall(obj.pixelshader, "geom_pattern_mask", "object", { "object", cname }, {
-            w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch
+            w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch,
+            ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
         }, "copy", "clamp")
         if ok then done = true end
     end
@@ -1476,19 +1736,20 @@ end
 
 if not done then
     obj.pixelshader("geom_pattern_mask", "object", { "object", "object" }, {
-        w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 0.0, 0.0
+        w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 0.0, 0.0,
+        ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
 
 @高度合成
---information:Aul2Box Mask: HDR Oklab/Linear 42種高度ブレンド合成・直接重畳・5種αクリップ・α加工 v3.2
+--information:Aul2Box Mask: HDR Oklab/Linear 48種高度ブレンド・透過バケツ塗り(BFS)・色抽出・市松透過・α加工 v3.4
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@comp_kind:機能=0,ブレンド=0,α加工=1
 --group@grp_bl:合成設定,true
 --hide@grp_bl:comp_kind~=0
---select@blend_mode:合成種=5,通常=0,加算=1,減算=2,乗算=3,画面=4,重畳=5,比較暗=6,比較明=7,覆焼色=8,焼込色=9,硬光=10,軟光=11,鮮光=12,線形光=13,ピン光=14,硬混合=15,差絶対=16,除外=17,除算=18,色相=19,彩度=20,カラー=21,輝度=22,Ok明度=23,Ok彩度=24,線覆焼=25,線焼込=26,暗色=27,明色=28,不死鳥=29,粒抽出=30,粒結合=31,発光=32,反射=33,凍結=34,熱波=35,平均=36,幾何平=37,排他論=38,逆覆焼=39,逆焼込=40,反転差=41
+--select@blend_mode:合成種=5,通常=0,加算=1,減算=2,乗算=3,画面=4,重畳=5,比較暗=6,比較明=7,覆焼色=8,焼込色=9,硬光=10,軟光=11,鮮光=12,線形光=13,ピン光=14,硬混合=15,差絶対=16,除外=17,除算=18,色相=19,彩度=20,カラー=21,輝度=22,Ok明度=23,Ok彩度=24,線覆焼=25,線焼込=26,暗色=27,明色=28,不死鳥=29,粒抽出=30,粒結合=31,発光=32,反射=33,凍結=34,熱波=35,平均=36,幾何平=37,排他論=38,逆覆焼=39,逆焼込=40,反転差=41,調和平均=42,ソフト覆焼=43,ソフト焼込=44,ピン光強=45,単CH赤加算=46,単CH青加算=47
 --select@blend_space:色空間=0,sRGB=0,リニア=1,Oklab=2
 --select@blend_aclip:αクリップ=0,通常=0,α内のみ=1,α外のみ=2,α型抜き=3,相互α=4
 --track@blend_opacity:不透明,0,100,100,0.5
@@ -1519,17 +1780,36 @@ end
 --hide@ov_rot:blend_src<3
 --group@grp_al:α設定,true
 --hide@grp_al:comp_kind~=1
---select@alpha_op:処理=0,縁浄化=0,輝度抜=1,透過塗=2,格子抜=3,色キー=4,背景除縁=5,RGB直出=6
+--select@alpha_op:処理=0,縁浄化=0,輝度抜=1,透過塗=2,格子抜=3,色キー=4,背景除縁=5,RGB直出=6,透過バケツ塗り=7,市松透過=8
 --track@alpha_thresh:閾値,0,100,30,0.5
 --hide@alpha_thresh:alpha_op==6
+--hide@alpha_thresh:alpha_op==8
 --track@alpha_soft:柔らかさ,0,100,15,0.5
 --hide@alpha_soft:alpha_op==2
 --hide@alpha_soft:alpha_op==6
+--hide@alpha_soft:alpha_op==7
+--hide@alpha_soft:alpha_op==8
 --color@alpha_fill_col:基準色,0x00ff00
 --hide@alpha_fill_col:alpha_op==0
 --hide@alpha_fill_col:alpha_op==1
 --hide@alpha_fill_col:alpha_op==3
 --hide@alpha_fill_col:alpha_op==6
+--hide@alpha_fill_col:alpha_op==8
+--check@alpha_inv:反転(色抽出/市松),0
+--hide@alpha_inv:alpha_op<4
+--hide@alpha_inv:alpha_op==5
+--hide@alpha_inv:alpha_op==6
+--hide@alpha_inv:alpha_op==7
+--track@alpha_fill_op:塗不透明,0,100,100,0.5
+--hide@alpha_fill_op:alpha_op~=7
+--check@af_bleed:境界1px滲み,1
+--hide@af_bleed:alpha_op~=7
+--value@af_seed:塗起点,{0,0}
+--hide@af_seed:alpha_op~=7
+--track@ma_a1:市松α1,0,100,100,0.5
+--hide@ma_a1:alpha_op~=8
+--track@ma_a2:市松α2,0,100,0,0.5
+--hide@ma_a2:alpha_op~=8
 --[[pixelshader@blend_advanced_hdr:
 Texture2D fgTex : register(t0);
 Texture2D bgTex : register(t1);
@@ -1695,7 +1975,19 @@ float3 apply_blend_eq(float3 B, float3 S, int m) {
     }
     if (m == 39) return (B >= 0.9999f) ? 1.0f : min(1.0f, S / max(1.0f - B, 1e-4f));
     if (m == 40) return (B <= 0.0001f) ? 0.0f : 1.0f - min(1.0f, (1.0f - S) / max(B, 1e-4f));
-    return saturate(1.0f - abs(1.0f - B - S));
+    if (m == 41) return saturate(1.0f - abs(1.0f - B - S));
+    if (m == 42) return (2.0f * B * S) / max(B + S, 1e-4f);
+    if (m == 43) {
+        return saturate((B + S < 1.0f) ? (0.5f * B / max(1.0f - S, 1e-4f)) : (1.0f - 0.5f * (1.0f - S) / max(B, 1e-4f)));
+    }
+    if (m == 44) {
+        return saturate((B + S < 1.0f) ? (0.5f * S / max(1.0f - B, 1e-4f)) : (1.0f - 0.5f * (1.0f - B) / max(S, 1e-4f)));
+    }
+    if (m == 45) {
+        return saturate((S < 0.5f) ? min(B, S * S * 4.0f) : max(B, 1.0f - (1.0f - S) * (1.0f - S) * 4.0f));
+    }
+    if (m == 46) return float3(saturate(B.r + S.r), B.g, B.b);
+    return float3(B.r, B.g, saturate(B.b + S.b));
 }
 
 float eval_overlay_fig(float2 pPx, float radPx, uint kind) {
@@ -1758,7 +2050,7 @@ float4 blend_advanced_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     float3 fgC = (fg.a > 1e-5f) ? max(fg.rgb / max(fg.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
     float3 bgC = (bg.a > 1e-5f) ? max(bg.rgb / max(bg.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
 
-    int m = clamp((int)round(blendMode), 0, 41);
+    int m = clamp((int)round(blendMode), 0, 47);
     float3 blended = fgC;
     if (blendSpace < 0.5f) {
         blended = apply_blend_eq(bgC, fgC, m);
@@ -1813,6 +2105,10 @@ cbuffer constant0 : register(b0) {
     float keyR;
     float keyG;
     float keyB;
+    float invFlag;
+    float chkA1;
+    float chkA2;
+    float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1851,7 +2147,7 @@ float4 alpha_tools_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float4 c = src.Load(int3(ip, 0));
     float oa = safe_f(c.a, 0.0f, 1.0f);
     float3 st = (oa > 1e-5f) ? max(c.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
-    uint aop = (uint)clamp(round(alphaOp), 0.0f, 6.0f);
+    uint aop = (uint)clamp(round(alphaOp), 0.0f, 8.0f);
 
     if (aop == 0u) {
         if (oa < 1e-4f || oa > 0.995f) {
@@ -1908,6 +2204,13 @@ float4 alpha_tools_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float tol = max(thresh * 0.65f, 0.01f);
         float sW = max(softness * 0.45f, 0.01f);
         float keep = smoothstep(tol, tol + sW, d);
+        if (invFlag > 0.5f) {
+            // Color extraction mode: keep only matching color pixels
+            float ext = 1.0f - keep;
+            float newA = oa * ext;
+            float3 pre = st * newA;
+            return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), safe_f(newA, 0.0f, 1.0f));
+        }
         float newA = oa * keep;
         float gray = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
         float3 despilled = lerp(float3(gray, gray, gray), st, smoothstep(0.0f, 0.75f, keep));
@@ -1924,9 +2227,16 @@ float4 alpha_tools_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float outA = saturate((oa - softness * 0.15f) / max(1.0f - softness * 0.15f, 0.05f));
         float3 pre = outRgb * outA;
         return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
-    } else {
+    } else if (aop == 6u) {
         // Straight RGB output with alpha forced to 1
         return float4(safe_f(st.r, 0.0f, 65000.0f), safe_f(st.g, 0.0f, 65000.0f), safe_f(st.b, 0.0f, 65000.0f), 1.0f);
+    } else {
+        // 8: Single-layer checkerboard alternating alpha (mutualalpha)
+        uint parity = ((uint)ip.x + (uint)ip.y) & 1u;
+        if (invFlag > 0.5f) parity = 1u - parity;
+        float mulA = (parity == 0u) ? saturate(chkA1) : saturate(chkA2);
+        float4 outC = c * mulA;
+        return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
     }
 }
 ]]
@@ -2035,7 +2345,7 @@ if ck == 0 then
             end
         end
         obj.pixelshader("blend_advanced_hdr", "object", { "object", bg_buf }, {
-            safe_int(blend_mode, 0, 41, 5),
+            safe_int(blend_mode, 0, 47, 5),
             safe_int(blend_space, 0, 2, 0),
             safe_num(blend_opacity, 0.0, 100.0, 100.0) * 0.01,
             use_rect, u0, v0, du, dv,
@@ -2047,14 +2357,144 @@ if ck == 0 then
         }, "copy", "clamp")
     end
 else
+    local aop = safe_int(alpha_op, 0, 8, 0)
     local kr, kg, kb = hex_to_rgb(alpha_fill_col)
-    obj.pixelshader("alpha_tools_hdr", "object", "object", {
-        w, h,
-        safe_int(alpha_op, 0, 6, 0),
-        safe_num(alpha_thresh, 0.0, 100.0, 30.0) * 0.01,
-        safe_num(alpha_soft, 0.0, 100.0, 15.0) * 0.01,
-        kr, kg, kb
-    }, "copy", "dot")
+    if aop == 7 then
+        local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+        if not is_saving and type(obj.setanchor) == "function" then
+            obj.setanchor("af_seed", 1, "color", 0x38bdf8, { 0, 0 })
+        end
+        local ok_ffi, ffi = pcall(require, "ffi")
+        if ok_ffi and ffi and type(obj.getpixeldata) == "function" and type(obj.putpixeldata) == "function" then
+            local ok_g, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
+            if ok_g and data and pw and ph and pw > 0 and ph > 0 and pw * ph <= 8388608 then
+                _G._AUL2_PIX_PIN = data
+                local px = ffi.cast("uint8_t*", data)
+                local seed_tbl = (type(af_seed) == "table") and af_seed or { 0, 0 }
+                local sx = safe_int(safe_num(seed_tbl[1], -8192.0, 8192.0, 0.0) + pw * 0.5, 0, pw - 1, math_floor(pw * 0.5))
+                local sy = safe_int(safe_num(seed_tbl[2], -8192.0, 8192.0, 0.0) + ph * 0.5, 0, ph - 1, math_floor(ph * 0.5))
+                local ath = safe_int(safe_num(alpha_thresh, 0.0, 100.0, 30.0) * 2.55, 1, 255, 76)
+                local fop = safe_num(alpha_fill_op, 0.0, 100.0, 100.0) * 0.01
+                local do_bleed = (af_bleed and af_bleed ~= 0)
+                local ntot = pw * ph
+                local s_idx = sy * pw + sx
+                if fop > 1e-4 and px[s_idx * 4 + 3] < ath then
+                    local ok_vis, vis = pcall(ffi.new, "uint8_t[?]", ntot)
+                    local ok_q, qbuf = pcall(ffi.new, "int32_t[?]", ntot)
+                    if ok_vis and ok_q and vis and qbuf then
+                        local qh, qt = 0, 0
+                        vis[s_idx] = 2
+                        qbuf[qt] = s_idx
+                        qt = qt + 1
+                        while qh < qt do
+                            local cur = qbuf[qh]
+                            qh = qh + 1
+                            if vis[cur] ~= 1 then
+                                local cy = math_floor(cur / pw)
+                                local cx = cur - cy * pw
+                                local row = cy * pw
+                                local lx = cx
+                                while lx > 0 and vis[row + lx - 1] ~= 1 and px[(row + lx - 1) * 4 + 3] < ath do
+                                    lx = lx - 1
+                                end
+                                local rx = cx
+                                while rx + 1 < pw and vis[row + rx + 1] ~= 1 and px[(row + rx + 1) * 4 + 3] < ath do
+                                    rx = rx + 1
+                                end
+                                for x = lx, rx do
+                                    vis[row + x] = 1
+                                end
+                                if cy > 0 then
+                                    local nrow = (cy - 1) * pw
+                                    local in_run = false
+                                    for x = lx, rx do
+                                        local ni = nrow + x
+                                        if vis[ni] == 0 and px[ni * 4 + 3] < ath then
+                                            if not in_run then
+                                                vis[ni] = 2
+                                                qbuf[qt] = ni
+                                                qt = qt + 1
+                                                in_run = true
+                                            end
+                                        else
+                                            in_run = false
+                                        end
+                                    end
+                                end
+                                if cy + 1 < ph then
+                                    local nrow = (cy + 1) * pw
+                                    local in_run = false
+                                    for x = lx, rx do
+                                        local ni = nrow + x
+                                        if vis[ni] == 0 and px[ni * 4 + 3] < ath then
+                                            if not in_run then
+                                                vis[ni] = 2
+                                                qbuf[qt] = ni
+                                                qt = qt + 1
+                                                in_run = true
+                                            end
+                                        else
+                                            in_run = false
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        if do_bleed then
+                            for y = 0, ph - 1 do
+                                local row = y * pw
+                                for x = 0, pw - 1 do
+                                    local i = row + x
+                                    if vis[i] == 0 and px[i * 4 + 3] < 255 then
+                                        if (x > 0 and vis[i - 1] == 1)
+                                        or (x + 1 < pw and vis[i + 1] == 1)
+                                        or (y > 0 and vis[i - pw] == 1)
+                                        or (y + 1 < ph and vis[i + pw] == 1) then
+                                            vis[i] = 3
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        local fr = kr * 255.0 * fop
+                        local fg = kg * 255.0 * fop
+                        local fb = kb * 255.0 * fop
+                        local fa = 255.0 * fop
+                        for i = 0, ntot - 1 do
+                            local v = vis[i]
+                            if v == 1 or v == 3 then
+                                local o = i * 4
+                                local oa = px[o + 3]
+                                local inv_oa = (255 - oa) * (1.0 / 255.0)
+                                local nr = px[o]     + fr * inv_oa
+                                local ng = px[o + 1] + fg * inv_oa
+                                local nb = px[o + 2] + fb * inv_oa
+                                local na = oa        + fa * inv_oa
+                                px[o]     = (nr > 255.0) and 255 or math_floor(nr + 0.5)
+                                px[o + 1] = (ng > 255.0) and 255 or math_floor(ng + 0.5)
+                                px[o + 2] = (nb > 255.0) and 255 or math_floor(nb + 0.5)
+                                px[o + 3] = (na > 255.0) and 255 or math_floor(na + 0.5)
+                            end
+                        end
+                        obj.putpixeldata("object", data, pw, ph, "rgba")
+                    end
+                end
+                _G._AUL2_PIX_PIN = nil
+            end
+        end
+    else
+        obj.pixelshader("alpha_tools_hdr", "object", "object", {
+            w, h,
+            aop,
+            safe_num(alpha_thresh, 0.0, 100.0, 30.0) * 0.01,
+            safe_num(alpha_soft, 0.0, 100.0, 15.0) * 0.01,
+            kr, kg, kb,
+            (alpha_inv and alpha_inv ~= 0) and 1.0 or 0.0,
+            safe_num(ma_a1, 0.0, 100.0, 100.0) * 0.01,
+            safe_num(ma_a2, 0.0, 100.0, 0.0) * 0.01,
+            0.0
+        }, "copy", "dot")
+    end
 end
 
 @多帯域融合
@@ -2289,11 +2729,24 @@ obj.pixelshader("multiband_fallback_ps", "object", { "object", bg_buf }, {
 --track@ir_strength:強度,0,200,85,0.5
 --track@ir_shrink:縮小幅,0,60,0,0.2
 --hide@ir_shrink:sh_mode==5
+--track@ir_sy:Y倍率%,20,300,100,1
+--hide@ir_sy:sh_mode==5
 --color@ir_sh_col:内影色,0x080c18
 --hide@ir_sh_col:sh_mode==3
 --hide@ir_sh_col:sh_mode==5
 --color@ir_rim_col:光枠色,0xfff2cc
 --hide@ir_rim_col:sh_mode==2
+--check@ir_komorebi:木漏れ日,0
+--hide@ir_komorebi:sh_mode==3
+--hide@ir_komorebi:sh_mode==5
+--track@ir_komo_sc:木漏れ日規模,4,200,36,0.5
+--hide@ir_komo_sc:ir_komorebi==0
+--hide@ir_komo_sc:sh_mode==3
+--hide@ir_komo_sc:sh_mode==5
+--track@ir_komo_spd:木漏れ日速度,-10,10,1.2,0.05
+--hide@ir_komo_spd:ir_komorebi==0
+--hide@ir_komo_spd:sh_mode==3
+--hide@ir_komo_spd:sh_mode==5
 --check@ir_use_jfa:精密距離,1
 --hide@ir_shrink:ir_use_jfa==0
 --group@grp_sdf:SDF縁,true
@@ -2687,10 +3140,39 @@ cbuffer constant0 : register(b0) {
     float rimG;
     float rimB;
     float shrinkPx;
+    float shrinkYRatio;
+    float komorebiOn;
+    float komoScale;
+    float komoPhase;
 };
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash21_ir(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float vnoise_ir(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash21_ir(i);
+    float b = hash21_ir(i + float2(1.0f, 0.0f));
+    float c = hash21_ir(i + float2(0.0f, 1.0f));
+    float d = hash21_ir(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float komorebi_dapple(float2 px, float2 dir, float sc, float ph) {
+    float2 p = px / max(sc, 4.0f) + dir * ph;
+    float n1 = vnoise_ir(p);
+    float n2 = vnoise_ir(p * 2.13f - dir * ph * 1.4f + float2(7.1f, 3.7f));
+    float n3 = vnoise_ir(p * 4.3f + float2(13.3f, 9.2f));
+    return smoothstep(0.28f, 0.78f, n1 * 0.52f + n2 * 0.33f + n3 * 0.15f);
 }
 
 float sample_outside_mask(float2 baseUv, float2 invS, float radPx) {
@@ -2770,12 +3252,13 @@ float4 inner_shadow_rim_cutout(float4 pos : SV_Position, float2 uv : TEXCOORD) :
     }
 
     float2 dir = float2(dirX, dirY);
+    float2 dirScaled = float2(dir.x, dir.y * clamp(shrinkYRatio, 0.2f, 3.0f));
     float3 outRgb = st;
     float bl = max(blurPx, 0.5f);
     float shOff = max(shrinkPx, 0.0f);
 
     if (sm == 0u || sm == 2u) {
-        float2 shUv = uv - dir * distPx * invS;
+        float2 shUv = uv - dirScaled * distPx * invS;
         float shMask = 0.0f;
         if (useJfa > 0.5f) {
             bool inB = (shUv.x >= 0.0f && shUv.x <= 1.0f && shUv.y >= 0.0f && shUv.y <= 1.0f);
@@ -2784,11 +3267,15 @@ float4 inner_shadow_rim_cutout(float4 pos : SV_Position, float2 uv : TEXCOORD) :
         } else {
             shMask = sample_outside_mask(shUv, invS, bl);
         }
+        if (komorebiOn > 0.5f) {
+            float dap = komorebi_dapple(pos.xy, dir, komoScale, komoPhase);
+            shMask = saturate(shMask * (0.45f + 0.85f * dap) + (1.0f - dap) * 0.32f);
+        }
         float shWeight = saturate(shMask * strength);
         outRgb = lerp(outRgb, float3(shR, shG, shB), shWeight);
     }
     if (sm == 1u || sm == 2u) {
-        float2 rimUv = uv + dir * distPx * invS;
+        float2 rimUv = uv + dirScaled * distPx * invS;
         float rimMask = 0.0f;
         if (useJfa > 0.5f) {
             bool inB = (rimUv.x >= 0.0f && rimUv.x <= 1.0f && rimUv.y >= 0.0f && rimUv.y <= 1.0f);
@@ -2992,6 +3479,116 @@ float4 ps_knockout_outline_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) :
     float keep = saturate(1.0f - ko);
     float4 outC = c * keep;
     return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
+}
+]]
+--[[pixelshader@ps_boundary_noise_blur:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float edgePx;
+    float freq;
+    float aspX;
+    float aspY;
+    float phase;
+    float strength;
+    float nType;
+    float fthPx;
+    float seedVal;
+    float invFlag;
+};
+
+float safe_bn(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float2 hash22_bn(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise_bn(float2 p, float sd) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash22_bn(i, sd).x;
+    float b = hash22_bn(i + float2(1.0f, 0.0f), sd).x;
+    float c = hash22_bn(i + float2(0.0f, 1.0f), sd).x;
+    float d = hash22_bn(i + float2(1.0f, 1.0f), sd).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float eval_bn_noise(float2 p, uint nt, float sd) {
+    if (nt == 1u) return vnoise_bn(p, sd);
+    if (nt == 2u) {
+        float n1 = 1.0f - abs(vnoise_bn(p, sd) * 2.0f - 1.0f);
+        float n2 = 1.0f - abs(vnoise_bn(p * 2.07f + 4.3f, sd + 17.0f) * 2.0f - 1.0f);
+        return saturate(n1 * 0.65f + n2 * 0.35f);
+    }
+    if (nt == 3u) {
+        float2 ip = floor(p);
+        float2 fp = frac(p);
+        float md = 4.0f;
+        [unroll]
+        for (int wy = -1; wy <= 1; ++wy) {
+            [unroll]
+            for (int wx = -1; wx <= 1; ++wx) {
+                float2 nb = float2((float)wx, (float)wy);
+                float2 ft = nb + hash22_bn(ip + nb, sd);
+                md = min(md, length(ft - fp));
+            }
+        }
+        return saturate(1.0f - md);
+    }
+    float v = 0.0f;
+    float a = 0.55f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        v += a * vnoise_bn(p, sd + (float)i * 13.7f);
+        p = p * 2.03f + float2(19.1f, 7.3f);
+        a *= 0.5f;
+    }
+    return saturate(v);
+}
+
+float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_bn(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = clamp(edgePx, 1.0f, 120.0f);
+    static const int TAPS = 24;
+    static const float GOLDEN = 2.39996323f;
+    float accA = oa;
+    [unroll]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float r = sqrt(fi / (float)TAPS) * rad;
+        float th = fi * GOLDEN;
+        float2 su = uv + float2(cos(th), sin(th)) * r * invS;
+        float inB = (su.x >= 0.0f && su.x <= 1.0f && su.y >= 0.0f && su.y <= 1.0f) ? 1.0f : 0.0f;
+        accA += safe_bn(src.SampleLevel(smp, saturate(su), 0.0f).a, 0.0f, 1.0f) * inB;
+    }
+    float edgeA = saturate(accA / (float)(TAPS + 1));
+    float edgeBand = 1.0f - smoothstep(0.92f, 0.999f, edgeA);
+
+    float2 np = (pos.xy / max(freq, 1.0f)) * float2(aspX, aspY) + float2(phase * 0.7f, phase * 0.43f);
+    uint nt = (uint)clamp(round(nType), 0.0f, 3.0f);
+    float nv = eval_bn_noise(np, nt, seedVal);
+
+    float str = saturate(strength);
+    float sf = clamp(fthPx / max(rad * 2.0f, 2.0f), 0.01f, 0.48f);
+    float th = nv * str;
+    float eroded = smoothstep(th - sf, th + sf, edgeA);
+    float keep = lerp(1.0f, eroded, edgeBand);
+    if (invFlag > 0.5f) keep = 1.0f - keep;
+    keep = saturate(keep);
+    float4 outC = c * keep;
+    return float4(safe_bn(outC.r, 0.0f, 65000.0f), safe_bn(outC.g, 0.0f, 65000.0f), safe_bn(outC.b, 0.0f, 65000.0f), safe_bn(outC.a, 0.0f, 1.0f));
 }
 ]]
 --[[pixelshader@ps_scaled_outline_hdr:
@@ -3212,17 +3809,23 @@ elseif sm <= 5 then
     end
     local shr, shg, shb = hex_to_rgb(ir_sh_col)
     local rmr, rmg, rmb = hex_to_rgb(ir_rim_col)
+    local sy_r = safe_num(ir_sy, 20.0, 300.0, 100.0) * 0.01
+    local k_on = (ir_komorebi and ir_komorebi ~= 0) and 1.0 or 0.0
+    local k_sc = safe_num(ir_komo_sc, 4.0, 200.0, 36.0)
+    local k_ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(ir_komo_spd, -10.0, 10.0, 1.2)
     if ir_use_jfa and ir_use_jfa ~= 0 then
         local orig_c = "cache:aul2_ir_orig"
-        local cur_src = run_jfa(w, h, orig_c, "cache:aul2_ir_a", "cache:aul2_ir_b", blr + dist + shk + 8.0)
+        local cur_src = run_jfa(w, h, orig_c, "cache:aul2_ir_a", "cache:aul2_ir_b", blr + dist * math_max(1.0, sy_r) + shk + 8.0)
         obj.pixelshader("inner_shadow_rim_cutout", "object", { orig_c, cur_src }, {
             w, h, sub, math_cos(ang), math_sin(ang), dist, blr, str,
-            shr, shg, shb, 1.0, rmr, rmg, rmb, shk
+            shr, shg, shb, 1.0, rmr, rmg, rmb, shk,
+            sy_r, k_on, k_sc, k_ph
         }, "copy", "clamp")
     else
         obj.pixelshader("inner_shadow_rim_cutout", "object", { "object", "object" }, {
             w, h, sub, math_cos(ang), math_sin(ang), dist, blr, str,
-            shr, shg, shb, 0.0, rmr, rmg, rmb, shk
+            shr, shg, shb, 0.0, rmr, rmg, rmb, shk,
+            sy_r, k_on, k_sc, k_ph
         }, "copy", "clamp")
     end
 elseif sm == 6 then
@@ -3338,16 +3941,34 @@ else
 end
 
 @解析ワイプ
---information:Aul2Box Mask: 解析ワイプ・放射ブラインド・扇形・斜め・輝度ワイプ v3.0
+--information:Aul2Box Mask: 解析ワイプ(開始/終了角・逆回り・AF-2窓)・放射ブラインド(小数分割/扇開き)・対角線/二角度X/時間差斜め帯 v3.3
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@wipe_type:種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4
 --track@wipe_progress:進行度,0,100,50,0.2
---track@wipe_angle:角度,-360,360,0,0.5
+--track@wipe_af2:終了進捗AF2,0,100,0,0.2
+--track@wipe_angle:角度,-3600,3600,0,0.5
 --hide@wipe_angle:wipe_type==4
---track@wipe_count:分割数,1,64,8,1
---hide@wipe_count:wipe_type~=1
+--check@wipe_use_end:終了角指定,0
+--hide@wipe_use_end:wipe_type~=0
+--track@wipe_end_ang:終了角,-3600,3600,360,0.5
+--hide@wipe_end_ang:wipe_type~=0
+--hide@wipe_end_ang:wipe_use_end==0
+--track@wipe_count:分割数,1,100,8,0.1
+--hide@wipe_count:wipe_type==0
+--hide@wipe_count:wipe_type==2
+--hide@wipe_count:wipe_type==4
+--check@wipe_cw:逆回り,0
+--hide@wipe_cw:wipe_type>2
+--check@wipe_fan:扇開き(Fan),0
+--hide@wipe_fan:wipe_type~=1
+--check@wipe_auto_diag:自動対角,0
+--hide@wipe_auto_diag:wipe_type~=3
+--check@wipe_cross2:二角度X交差,0
+--hide@wipe_cross2:wipe_type~=3
+--track@wipe_stagger:帯時間差%,0,95,0,0.5
+--hide@wipe_stagger:wipe_type~=3
 --track@wipe_feather:ぼかし,0,100,2,0.2
 --track@wipe_cx:中心X,-2000,2000,0,0.5
 --hide@wipe_cx:wipe_type==4
@@ -3369,12 +3990,40 @@ cbuffer constant0 : register(b0) {
     float centerU;
     float centerV;
     float invertMask;
-    float pad0;
-    float pad1;
+    float af2;
+    float endSpan;
+    float revDir;
+    float fanMode;
+    float cross2;
+    float stagger;
 };
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float eval_wipe_coord(float metric, float p, float aa) {
+    if (p <= 0.0001f) return 0.0f;
+    if (p >= 0.9999f) return 1.0f;
+    return 1.0f - smoothstep(p - aa, p + aa, metric);
+}
+
+float eval_diag_metric(float2 d, float aspect, float ang, float p, float f, float nDiv, float stag, float h) {
+    float2 dir = float2(cos(ang), sin(ang));
+    float span = abs(dir.x) * aspect + abs(dir.y);
+    float proj = dot(d, dir) / max(span, 1e-4f) + 0.5f;
+    float aa = max(f * 0.5f, 1.0f / max(h, 1.0f));
+    if (stag <= 0.001f || nDiv <= 1.05f) {
+        return eval_wipe_coord(proj, p, aa);
+    }
+    float n = max(nDiv, 1.0f);
+    float slatF = clamp(proj, 0.0f, 0.9999f) * n;
+    float slatIdx = floor(slatF);
+    float localS = frac(slatF);
+    float idxNorm = slatIdx / max(n - 1.0f, 1.0f);
+    float pLocal = saturate((p - idxNorm * stag) / max(1.0f - stag, 0.02f));
+    float aaS = max(f * 0.5f, n / max(h, 1.0f));
+    return eval_wipe_coord(localS, pLocal, aaS);
 }
 
 float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -3391,38 +4040,55 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float twoPi = 6.28318530718f;
     float ang = ((abs(d.x) + abs(d.y) > 1e-7f) ? atan2(d.y, d.x) : 0.0f) - angleRad;
     float angNorm = frac((ang + twoPi * 4.0f) / twoPi);
+    if (revDir > 0.5f) {
+        angNorm = frac(1.0f - angNorm);
+    }
 
-    float p = saturate(progress);
+    float p1 = saturate(progress);
+    float p2 = saturate(af2);
     float f = max(feather, 1e-4f);
-    float mask = 1.0f;
+    float mask1 = 1.0f;
+    float mask2 = 0.0f;
+    bool useAf2 = (p2 > 0.0001f);
 
     if (wipeType < 0.5f) {
         float aa = max(f * 0.5f, 1.0f / max(r * height * twoPi, 2.0f));
-        mask = 1.0f - smoothstep(p - aa, p + aa, angNorm);
+        float span = (abs(endSpan) > 1e-4f) ? clamp(abs(endSpan), 0.001f, 1.0f) : 1.0f;
+        float effA = (endSpan < -1e-4f) ? frac(1.0f - angNorm) : angNorm;
+        mask1 = eval_wipe_coord(effA, p1 * span, aa);
+        if (useAf2) mask2 = eval_wipe_coord(effA, p2 * span, aa);
     } else if (wipeType < 1.5f) {
         float n = max(count, 1.0f);
-        float localA = frac(angNorm * n);
+        float fracA = frac(angNorm * n);
+        float localA = (fanMode > 0.5f) ? (abs(fracA - 0.5f) * 2.0f) : fracA;
         float aa = max(f * 0.5f, n / max(r * height * twoPi, 2.0f));
-        mask = 1.0f - smoothstep(p - aa, p + aa, localA);
+        mask1 = eval_wipe_coord(localA, p1, aa);
+        if (useAf2) mask2 = eval_wipe_coord(localA, p2, aa);
     } else if (wipeType < 2.5f) {
         float symAng = abs(atan2(sin(ang), cos(ang))) / 3.14159265f;
+        if (revDir > 0.5f) symAng = 1.0f - symAng;
         float aa = max(f * 0.5f, 1.0f / max(r * height * 3.14159265f, 2.0f));
-        mask = 1.0f - smoothstep(p - aa, p + aa, symAng);
+        mask1 = eval_wipe_coord(symAng, p1, aa);
+        if (useAf2) mask2 = eval_wipe_coord(symAng, p2, aa);
     } else if (wipeType < 3.5f) {
-        float2 dir = float2(cos(angleRad), sin(angleRad));
-        float span = abs(dir.x) * aspect + abs(dir.y);
-        float proj = dot(d, dir) / max(span, 1e-4f) + 0.5f;
-        float aa = max(f * 0.5f, 1.0f / max(height, 1.0f));
-        mask = 1.0f - smoothstep(p - aa, p + aa, proj);
+        mask1 = eval_diag_metric(d, aspect, angleRad, p1, f, count, stagger, height);
+        if (cross2 > 0.5f) {
+            mask1 *= eval_diag_metric(d, aspect, -angleRad, p1, f, count, stagger, height);
+        }
+        if (useAf2) {
+            mask2 = eval_diag_metric(d, aspect, angleRad, p2, f, count, stagger, height);
+            if (cross2 > 0.5f) {
+                mask2 *= eval_diag_metric(d, aspect, -angleRad, p2, f, count, stagger, height);
+            }
+        }
     } else {
         float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
         float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
-        mask = 1.0f - smoothstep(p - f * 0.5f, p + f * 0.5f, luma);
+        mask1 = eval_wipe_coord(luma, p1, f * 0.5f);
+        if (useAf2) mask2 = eval_wipe_coord(luma, p2, f * 0.5f);
     }
 
-    if (p <= 0.0001f) mask = 0.0f;
-    if (p >= 0.9999f) mask = 1.0f;
-
+    float mask = useAf2 ? saturate(mask1 * (1.0f - mask2)) : mask1;
     if (invertMask > 0.5f) {
         mask = 1.0f - mask;
     }
@@ -3437,6 +4103,7 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local math_atan2 = math.atan2
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
 
@@ -3463,26 +4130,42 @@ if wt ~= 4 and type(obj.setanchor) == "function" then
     obj.setanchor("wipe_cx,wipe_cy", 0, "small")
 end
 
+local ang_deg = safe_num(wipe_angle, -3600.0, 3600.0, 0.0)
+local ang_rad = ang_deg * DEG2RAD
+if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
+    ang_rad = math_atan2(h, w) + ang_rad
+end
+local end_span = 0.0
+if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
+    local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
+    end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
+end
+
 local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
 local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
 obj.pixelshader("analytic_wipe_hdr", "object", "object", {
     w, h, wt,
     safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
-    safe_num(wipe_angle, -3600.0, 3600.0, 0.0) * DEG2RAD,
-    safe_int(wipe_count, 1, 64, 8),
+    ang_rad,
+    safe_num(wipe_count, 1.0, 100.0, 8.0),
     safe_num(wipe_feather, 0.0, 100.0, 2.0) * 0.01,
     cu, cv,
     (wipe_invert and wipe_invert ~= 0) and 1.0 or 0.0,
-    0.0, 0.0
+    safe_num(wipe_af2, 0.0, 100.0, 0.0) * 0.01,
+    end_span,
+    (wipe_cw and wipe_cw ~= 0) and 1.0 or 0.0,
+    (wipe_fan and wipe_fan ~= 0) and 1.0 or 0.0,
+    (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
+    safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
 }, "copy", "dot")
 
 
 @特殊クリップ
---information:Aul2Box Mask: 片側ぼかし・ギザ円・三角・斜め三角・切れ込み・反転斜め・斜めEX・四角変形クリップ v3.2
+--information:Aul2Box Mask: 片側ぼかし・ギザ円・三角・斜め三角・切れ込み・反転斜め・斜めEX・四角変形モーフ・境界ノイズ暈 v3.4
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
---select@sp_mode:クリップ種=0,片側ぼかし=0,ギザ円=1,三角端切=2,斜め三角=3,切れ込み=4,反転斜め=5,斜めEX=6,四角変形=7
+--select@sp_mode:クリップ種=0,片側ぼかし=0,ギザ円=1,三角端切=2,斜め三角=3,切れ込み=4,反転斜め=5,斜めEX=6,四角変形=7,境界ノイズ暈=8
 --group@grp_eb:片側ぼかし,true
 --hide@grp_eb:sp_mode~=0
 --track@eb_top:上ぼかし,0,2000,0,1
@@ -3532,17 +4215,30 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
 --select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3
 --track@qd_line:枠幅,0,50,0,0.5
 --check@qd_anchor:四隅表示,1
+--check@qd_morph_on:8点モーフ,0
+--track@qd_prog:モーフ進行%,0,100,0,0.2
+--hide@qd_prog:qd_morph_on==0
 --value@qd_pts:四隅座標,{}
 --hide@qd_pts
+--value@qd_pts2:終了四隅,{}
+--hide@qd_pts2
+--group@grp_bn:境界ノイズ暈,true
+--hide@grp_bn:sp_mode~=8
+--select@bn_ntype:ノイズ種=0,fBm=0,値ノイズ=1,稜線=2,細胞=3
+--track@bn_edge:境界幅px,1,120,18,0.5
+--track@bn_freq:細かさ,1,120,16,0.5
+--track@bn_asp:縦横比,-100,100,0,1
+--track@bn_spd:変化速度,-20,20,1,0.05
+--track@bn_str:侵食強さ,0,100,75,0.5
 --group:共通設定,true
 --track@sp_cx:中心X,-2000,2000,0,0.5
 --hide@sp_cx:sp_mode==0
 --hide@sp_cx:sp_mode==2
---hide@sp_cx:sp_mode==7
+--hide@sp_cx:sp_mode>6
 --track@sp_cy:中心Y,-2000,2000,0,0.5
 --hide@sp_cy:sp_mode==0
 --hide@sp_cy:sp_mode==2
---hide@sp_cy:sp_mode==7
+--hide@sp_cy:sp_mode>6
 --trackgroup@sp_cx,sp_cy:中心位置
 --track@sp_fth:境界ぼかし,0,200,1.5,0.1
 --hide@sp_fth:sp_mode==0
@@ -3765,6 +4461,116 @@ float4 ps_special_clip_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return float4(safe_f(outC.r, 0.0f, 65000.0f), safe_f(outC.g, 0.0f, 65000.0f), safe_f(outC.b, 0.0f, 65000.0f), safe_f(outC.a, 0.0f, 1.0f));
 }
 ]]
+--[[pixelshader@ps_boundary_noise_blur:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float edgePx;
+    float freq;
+    float aspX;
+    float aspY;
+    float phase;
+    float strength;
+    float nType;
+    float fthPx;
+    float seedVal;
+    float invFlag;
+};
+
+float safe_bn(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float2 hash22_bn(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise_bn(float2 p, float sd) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash22_bn(i, sd).x;
+    float b = hash22_bn(i + float2(1.0f, 0.0f), sd).x;
+    float c = hash22_bn(i + float2(0.0f, 1.0f), sd).x;
+    float d = hash22_bn(i + float2(1.0f, 1.0f), sd).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float eval_bn_noise(float2 p, uint nt, float sd) {
+    if (nt == 1u) return vnoise_bn(p, sd);
+    if (nt == 2u) {
+        float n1 = 1.0f - abs(vnoise_bn(p, sd) * 2.0f - 1.0f);
+        float n2 = 1.0f - abs(vnoise_bn(p * 2.07f + 4.3f, sd + 17.0f) * 2.0f - 1.0f);
+        return saturate(n1 * 0.65f + n2 * 0.35f);
+    }
+    if (nt == 3u) {
+        float2 ip = floor(p);
+        float2 fp = frac(p);
+        float md = 4.0f;
+        [unroll]
+        for (int wy = -1; wy <= 1; ++wy) {
+            [unroll]
+            for (int wx = -1; wx <= 1; ++wx) {
+                float2 nb = float2((float)wx, (float)wy);
+                float2 ft = nb + hash22_bn(ip + nb, sd);
+                md = min(md, length(ft - fp));
+            }
+        }
+        return saturate(1.0f - md);
+    }
+    float v = 0.0f;
+    float a = 0.55f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        v += a * vnoise_bn(p, sd + (float)i * 13.7f);
+        p = p * 2.03f + float2(19.1f, 7.3f);
+        a *= 0.5f;
+    }
+    return saturate(v);
+}
+
+float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float oa = safe_bn(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = clamp(edgePx, 1.0f, 120.0f);
+    static const int TAPS = 24;
+    static const float GOLDEN = 2.39996323f;
+    float accA = oa;
+    [unroll]
+    for (int i = 0; i < TAPS; ++i) {
+        float fi = (float)i + 0.5f;
+        float r = sqrt(fi / (float)TAPS) * rad;
+        float th = fi * GOLDEN;
+        float2 su = uv + float2(cos(th), sin(th)) * r * invS;
+        float inB = (su.x >= 0.0f && su.x <= 1.0f && su.y >= 0.0f && su.y <= 1.0f) ? 1.0f : 0.0f;
+        accA += safe_bn(src.SampleLevel(smp, saturate(su), 0.0f).a, 0.0f, 1.0f) * inB;
+    }
+    float edgeA = saturate(accA / (float)(TAPS + 1));
+    float edgeBand = 1.0f - smoothstep(0.92f, 0.999f, edgeA);
+
+    float2 np = (pos.xy / max(freq, 1.0f)) * float2(aspX, aspY) + float2(phase * 0.7f, phase * 0.43f);
+    uint nt = (uint)clamp(round(nType), 0.0f, 3.0f);
+    float nv = eval_bn_noise(np, nt, seedVal);
+
+    float str = saturate(strength);
+    float sf = clamp(fthPx / max(rad * 2.0f, 2.0f), 0.01f, 0.48f);
+    float th = nv * str;
+    float eroded = smoothstep(th - sf, th + sf, edgeA);
+    float keep = lerp(1.0f, eroded, edgeBand);
+    if (invFlag > 0.5f) keep = 1.0f - keep;
+    keep = saturate(keep);
+    float4 outC = c * keep;
+    return float4(safe_bn(outC.r, 0.0f, 65000.0f), safe_bn(outC.g, 0.0f, 65000.0f), safe_bn(outC.b, 0.0f, 65000.0f), safe_bn(outC.a, 0.0f, 1.0f));
+}
+]]
 
 local math_abs   = math.abs
 local math_floor = math.floor
@@ -3823,12 +4629,30 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local cm = safe_int(sp_mode, 0, 7, 0)
+local cm = safe_int(sp_mode, 0, 8, 0)
 local inv = (sp_inv and sp_inv ~= 0) and 1.0 or 0.0
 local cx = safe_num(sp_cx, -4000.0, 4000.0, 0.0)
 local cy = safe_num(sp_cy, -4000.0, 4000.0, 0.0)
 local fth = safe_num(sp_fth, 0.0, 200.0, 1.5)
 local sd = safe_int(sp_seed, 0, 99999, 42)
+
+if cm == 8 then
+    local asp = safe_num(bn_asp, -100.0, 100.0, 0.0) * 0.01
+    local ax = (asp > 0.0) and (1.0 + asp * 3.0) or 1.0
+    local ay = (asp < 0.0) and (1.0 - asp * 3.0) or 1.0
+    local ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
+    obj.pixelshader("ps_boundary_noise_blur", "object", "object", {
+        w, h,
+        safe_num(bn_edge, 1.0, 120.0, 18.0),
+        safe_num(bn_freq, 1.0, 120.0, 16.0),
+        ax, ay, ph,
+        safe_num(bn_str, 0.0, 100.0, 75.0) * 0.01,
+        safe_int(bn_ntype, 0, 3, 0),
+        fth, sd, inv
+    }, "copy", "clamp")
+    return
+end
+
 local p0, p1, p2, p3, p6 = 0.0, 0.0, 0.0, 0.0, 0.0
 local H = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 }
 
@@ -3877,15 +4701,30 @@ elseif cm == 6 then
 else
     local hw, hh = w * 0.5, h * 0.5
     local def_pts = { -hw * 0.75, -hh * 0.75, hw * 0.75, -hh * 0.75, hw * 0.75, hh * 0.75, -hw * 0.75, hh * 0.75 }
+    local def_pts2 = { -hw * 0.45, -hh * 0.55, hw * 0.55, -hh * 0.45, hw * 0.45, hh * 0.55, -hw * 0.55, hh * 0.45 }
     local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+    local morph_on = (qd_morph_on and qd_morph_on ~= 0)
     if qd_anchor and qd_anchor ~= 0 and not is_saving and type(obj.setanchor) == "function" then
         obj.setanchor("qd_pts", 4, "loop", "color", 0x38bdf8, def_pts)
+        if morph_on then
+            obj.setanchor("qd_pts2", 4, "loop", "color", 0xf97316, def_pts2)
+        end
     end
     local pts = (type(qd_pts) == "table" and #qd_pts >= 8) and qd_pts or def_pts
+    local pts2 = (type(qd_pts2) == "table" and #qd_pts2 >= 8) and qd_pts2 or def_pts2
+    local mp = morph_on and (safe_num(qd_prog, 0.0, 100.0, 0.0) * 0.01) or 0.0
     local q_uv = {}
     for i = 1, 4 do
-        q_uv[i * 2 - 1] = (safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1]) + hw) / w
-        q_uv[i * 2]     = (safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])     + hh) / h
+        local x1 = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
+        local y1 = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
+        if morph_on then
+            local x2 = safe_num(pts2[i * 2 - 1], -8192.0, 8192.0, def_pts2[i * 2 - 1])
+            local y2 = safe_num(pts2[i * 2],     -8192.0, 8192.0, def_pts2[i * 2])
+            x1 = x1 + (x2 - x1) * mp
+            y1 = y1 + (y2 - y1) * mp
+        end
+        q_uv[i * 2 - 1] = (x1 + hw) / w
+        q_uv[i * 2]     = (y1 + hh) / h
     end
     H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
     p0 = safe_int(qd_shape, 0, 3, 0)
@@ -4400,7 +5239,7 @@ obj.pixelshader("ps_bg_diff_key", "object", { "object", bg_buf }, {
 }, "copy", "clamp")
 
 @滑らか縁取
---information:Aul2Box Mask: GPU解析SDF 滑らかメタボール多層縁取り・2色グラデ枠・内外発光 v3.2
+--information:Aul2Box Mask: GPU解析SDF 滑らかメタボール3層縁取り・連続元画α/縁α・内外発光 v3.4
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
@@ -4412,6 +5251,8 @@ obj.pixelshader("ps_bg_diff_key", "object", { "object", bg_buf }, {
 --color@so_col2:外縁色,0x38bdf8
 --track@so_w2:第二縁幅,0,120,0,0.2
 --color@so_col3:第二縁色,0x0f172a
+--track@so_w3:第三縁幅,0,120,0,0.2
+--color@so_col4:第三縁色,0xf43f5e
 --group:発光設定,false
 --track@so_oglow:外発光幅,0,120,0,0.5
 --track@so_iglow:内発光幅,0,120,0,0.5
@@ -4421,6 +5262,9 @@ obj.pixelshader("ps_bg_diff_key", "object", { "object", bg_buf }, {
 --check@so_pad:余白拡張,1
 --hide@so_pad:filter==1
 --check@so_only:縁のみ,0
+--track@so_src_a:元画α,0,100,100,0.5
+--hide@so_src_a:so_only==1
+--track@so_edge_a:縁α,0,100,100,0.5
 --[[pixelshader@ps_so_blur_sep:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -4565,9 +5409,10 @@ cbuffer constant0 : register(b0) {
     float innerGlowR;
     float glowInt;
     float c1R; float c1G; float c1B; float onlyFlag;
-    float c2R; float c2G; float c2B; float pad0;
-    float c3R; float c3G; float c3B; float pad1;
-    float gR;  float gG;  float gB;  float pad2;
+    float c2R; float c2G; float c2B; float w3;
+    float c3R; float c3G; float c3B; float srcAlpha;
+    float gR;  float gG;  float gB;  float edgeAlpha;
+    float c4R; float c4G; float c4B; float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -4592,11 +5437,14 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 col1 = float3(c1R, c1G, c1B);
     float3 col2 = float3(c2R, c2G, c2B);
     float3 col3 = float3(c3R, c3G, c3B);
+    float3 col4 = float3(c4R, c4G, c4B);
     float3 gCol = float3(gR, gG, gB);
+    float sMul = (onlyFlag > 0.5f) ? 0.0f : saturate(srcAlpha);
+    float eMul = saturate(edgeAlpha);
 
     float3 bodyCol = st;
     if (innerGlowR > 0.5f && glowInt > 1e-4f && oa > 1e-4f) {
-        float ig = exp(-max(-sd, 0.0f) / max(innerGlowR * 0.45f, 1.0f)) * glowInt * 0.85f;
+        float ig = exp(-max(-sd, 0.0f) / max(innerGlowR * 0.45f, 1.0f)) * glowInt * 0.85f * eMul;
         bodyCol += gCol * ig;
     }
 
@@ -4608,20 +5456,24 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         min(origTex.Load(int3(W >> 1, 0, 0)).a, origTex.Load(int3(W >> 1, H - 1, 0)).a),
         min(origTex.Load(int3(0, H >> 1, 0)).a, origTex.Load(int3(W - 1, H >> 1, 0)).a)
     ));
-    float totalW = w1 + w2;
+    float w12 = w1 + w2;
+    float totalW = w12 + w3;
     if (minB > 0.98f) {
-        // Opaque full-frame (e.g. filter mode): draw inward smooth frame border & glow along perimeter
+        // Opaque full-frame (e.g. filter mode): draw inward smooth 3-ring frame border & glow along perimeter
         float dIn = max(-sd, 0.0f);
         float m1In = (w1 > 0.05f) ? (1.0f - smoothstep(w1 - aa, w1 + aa, dIn)) : 0.0f;
         float3 b1In = lerp(col1, col2, saturate(dIn / max(w1, 1e-4f)));
-        float m2In = (w2 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dIn)) * smoothstep(w1 - aa, w1 + aa, dIn)) : 0.0f;
-        float3 bPreIn = b1In * m1In + col3 * m2In * (1.0f - m1In);
-        float bAIn = saturate(m1In + m2In * (1.0f - m1In));
+        float m2In = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, dIn)) * smoothstep(w1 - aa, w1 + aa, dIn)) : 0.0f;
+        float m3In = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, dIn)) * smoothstep(w12 - aa, w12 + aa, dIn)) : 0.0f;
+        float a12In = saturate(m1In + m2In * (1.0f - m1In));
+        float3 b12In = b1In * m1In + col3 * m2In * (1.0f - m1In);
+        float3 bPreIn = (b12In + col4 * m3In * (1.0f - a12In)) * eMul;
+        float bAIn = saturate(a12In + m3In * (1.0f - a12In)) * eMul;
         float3 ogIn = float3(0.0f, 0.0f, 0.0f);
         float ogAIn = 0.0f;
         if (outerGlowR > 0.5f && glowInt > 1e-4f) {
             float gd = max(dIn - totalW, 0.0f);
-            float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt;
+            float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul;
             ogIn = gCol * gf;
             ogAIn = saturate(gf * 0.7f);
         }
@@ -4630,25 +5482,30 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
             float oA = saturate(bAIn + ogAIn * (1.0f - bAIn));
             return float4(safe_f(oPre.r, 0.0f, 65000.0f), safe_f(oPre.g, 0.0f, 65000.0f), safe_f(oPre.b, 0.0f, 65000.0f), oA);
         }
-        float3 bColIn = (bAIn > 1e-4f) ? (bPreIn / bAIn) : float3(0.0f, 0.0f, 0.0f);
-        float3 compIn = lerp(bodyCol, bColIn, bAIn) + ogIn * (1.0f - bAIn);
-        float3 outInPre = compIn * oa;
-        return float4(safe_f(outInPre.r, 0.0f, 65000.0f), safe_f(outInPre.g, 0.0f, 65000.0f), safe_f(outInPre.b, 0.0f, 65000.0f), oa);
+        float effOa = oa * sMul;
+        float3 fxPreIn = bPreIn + ogIn * (1.0f - bAIn);
+        float fxAIn = saturate(bAIn + ogAIn * (1.0f - bAIn));
+        float3 outInPre = fxPreIn + bodyCol * effOa * (1.0f - fxAIn);
+        float outInA = saturate(fxAIn + effOa * (1.0f - fxAIn));
+        return float4(safe_f(outInPre.r, 0.0f, 65000.0f), safe_f(outInPre.g, 0.0f, 65000.0f), safe_f(outInPre.b, 0.0f, 65000.0f), outInA);
     }
 
     float m1 = (w1 > 0.05f) ? (1.0f - smoothstep(w1 - aa, w1 + aa, max(sd, 0.0f))) : 0.0f;
     float3 b1Col = lerp(col1, col2, saturate(max(sd, 0.0f) / max(w1, 1e-4f)));
 
-    float m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, max(sd, 0.0f))) * smoothstep(w1 - aa, w1 + aa, sd)) : 0.0f;
+    float m2 = (w2 > 0.05f) ? ((1.0f - smoothstep(w12 - aa, w12 + aa, max(sd, 0.0f))) * smoothstep(w1 - aa, w1 + aa, sd)) : 0.0f;
+    float m3 = (w3 > 0.05f) ? ((1.0f - smoothstep(totalW - aa, totalW + aa, max(sd, 0.0f))) * smoothstep(w12 - aa, w12 + aa, sd)) : 0.0f;
 
-    float3 borderPre = b1Col * m1 + col3 * m2 * (1.0f - m1);
-    float borderA = saturate(m1 + m2 * (1.0f - m1));
+    float a12 = saturate(m1 + m2 * (1.0f - m1));
+    float3 b12 = b1Col * m1 + col3 * m2 * (1.0f - m1);
+    float3 borderPre = (b12 + col4 * m3 * (1.0f - a12)) * eMul;
+    float borderA = saturate(a12 + m3 * (1.0f - a12)) * eMul;
 
     float3 ogRgb = float3(0.0f, 0.0f, 0.0f);
     float ogA = 0.0f;
     if (outerGlowR > 0.5f && glowInt > 1e-4f) {
         float gd = max(sd - totalW, 0.0f);
-        float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt;
+        float gf = exp(-gd / max(outerGlowR * 0.42f, 1.0f)) * glowInt * eMul;
         ogRgb = gCol * gf;
         ogA = saturate(gf * 0.7f);
     }
@@ -4662,8 +5519,9 @@ float4 ps_so_compose(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         return float4(safe_f(cutPre.r, 0.0f, 65000.0f), safe_f(cutPre.g, 0.0f, 65000.0f), safe_f(cutPre.b, 0.0f, 65000.0f), cutA);
     }
 
-    float3 outPre = bodyCol * oa + fxPre * (1.0f - oa);
-    float outA = saturate(oa + fxA * (1.0f - oa));
+    float effOa = oa * sMul;
+    float3 outPre = bodyCol * effOa + fxPre * (1.0f - effOa);
+    float outA = saturate(effOa + fxA * (1.0f - effOa));
     return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
 }
 ]]
@@ -4703,14 +5561,17 @@ local w1 = safe_num(so_w1, 0.0, 160.0, 12.0)
 local rnd = safe_num(so_round, 0.0, 80.0, 8.0)
 local fth = safe_num(so_fth, 0.0, 80.0, 1.5)
 local w2 = safe_num(so_w2, 0.0, 120.0, 0.0)
+local w3 = safe_num(so_w3, 0.0, 120.0, 0.0)
 local og = safe_num(so_oglow, 0.0, 120.0, 0.0)
 local ig = safe_num(so_iglow, 0.0, 120.0, 0.0)
 local gint = safe_num(so_gint, 0.0, 4.0, 1.0)
 local only_f = (so_only and so_only ~= 0) and 1.0 or 0.0
+local src_a = safe_num(so_src_a, 0.0, 100.0, 100.0) * 0.01
+local edge_a = safe_num(so_edge_a, 0.0, 100.0, 100.0) * 0.01
 
 local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
 if so_pad and so_pad ~= 0 and not is_filter and type(obj.effect) == "function" then
-    local pad = safe_int(w1 + w2 + og + rnd + fth + 4.0, 0, 512, 0)
+    local pad = safe_int(w1 + w2 + w3 + og + rnd + fth + 4.0, 0, 512, 0)
     if pad > 0 then
         pcall(obj.effect, "領域拡張", "左", pad, "右", pad, "上", pad, "下", pad)
         local nw, nh = tonumber(obj.w), tonumber(obj.h)
@@ -4735,7 +5596,7 @@ if rnd > 0.5 then
 end
 
 obj.pixelshader("ps_so_jfa_seed", ping, seed_src, { w, h, 0.35, 0.0 }, "copy", "dot")
-local max_need = math_max(w1 + w2 + og * 1.5, math_max(ig, 16.0))
+local max_need = math_max(w1 + w2 + w3 + og * 1.5, math_max(ig, 16.0))
 local max_dim = math_min(math_max(w, h), math_max(16, math_floor(max_need + 0.5)))
 local step_px = 1
 while step_px < max_dim do step_px = step_px * 2 end
@@ -4750,11 +5611,13 @@ obj.pixelshader("ps_so_jfa_step", cur_dst, cur_src, { w, h, 1, 0.0 }, "copy", "d
 local c1r, c1g, c1b = hex_to_rgb(so_col1)
 local c2r, c2g, c2b = hex_to_rgb(so_col2)
 local c3r, c3g, c3b = hex_to_rgb(so_col3)
+local c4r, c4g, c4b = hex_to_rgb(so_col4)
 local gr, gg, gb = hex_to_rgb(so_gcol)
 obj.pixelshader("ps_so_compose", "object", { cur_dst, orig_c }, {
     w, h, w1, w2, fth, og, ig, gint,
     c1r, c1g, c1b, only_f,
-    c2r, c2g, c2b, 0.0,
-    c3r, c3g, c3b, 0.0,
-    gr, gg, gb, 0.0
+    c2r, c2g, c2b, w3,
+    c3r, c3g, c3b, src_a,
+    gr, gg, gb, edge_a,
+    c4r, c4g, c4b, 0.0
 }, "copy", "clamp")

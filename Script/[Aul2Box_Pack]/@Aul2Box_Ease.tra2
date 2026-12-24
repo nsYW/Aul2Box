@@ -1,14 +1,15 @@
 @解析補間
---information:Aul2Box 解析補間 (41種Penner/向心Catmull-Rom/TCB/Euler螺旋クロソイド/離散・滑・閾値乱数)
+--information:Aul2Box 解析補間 (41種Penner/向心CR/TCB/クロソイド/乱数/カスタム反発/PennerCR/部分到達＋前区間結合)
 --label:Aul2Box\イージング
 --speed:0,0
---param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6,0
+--param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6/反発弾=7/PennerCR=8/部分到達=9,0
 --param:種番号,12
 --param:係数A,0.25
 --param:係数B,0.10
 --param:係数C,0.25
 --param:戻り量,1.00
 --param:全区間/check,0
+--param:前区間結合/check,0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -106,14 +107,47 @@ local function eval_tcb(index, ratio, num, T, C, Bs)
     return ((a * ratio + b) * ratio + m1) * ratio + x1
 end
 
-local mode, idx_seed, p1, p2, p3, p4, span_all = obj.getpoint("param")
-mode     = math_floor(safe_num(tonumber(mode), 0))
-idx_seed = safe_num(tonumber(idx_seed), 12)
-p1       = safe_num(tonumber(p1), 0.25)
-p2       = safe_num(tonumber(p2), 0.10)
-p3       = safe_num(tonumber(p3), 0.25)
-p4       = safe_num(tonumber(p4), 1.00)
-span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+local function eval_custom_bounce(u, count, rest)
+    if u <= 0.0 then return 0.0 end
+    if u >= 1.0 then return 1.0 end
+    local n = math_floor(count + 0.5)
+    if n < 1 then n = 1 elseif n > 16 then n = 16 end
+    local r = rest
+    if r < 0.1 then r = 0.1 elseif r > 0.95 then r = 0.95 end
+    local total_d = 1.0
+    local rk = r
+    for _ = 1, n do
+        total_d = total_d + 2.0 * rk
+        rk = rk * r
+    end
+    local pos = u * total_d
+    if pos <= 1.0 then
+        return pos * pos
+    end
+    local acc = 1.0
+    rk = r
+    for _ = 1, n do
+        local span = 2.0 * rk
+        if pos <= acc + span then
+            local f = (pos - acc) / span * 2.0 - 1.0
+            local h = rk * rk
+            return 1.0 - h * (1.0 - f * f)
+        end
+        acc = acc + span
+        rk = rk * r
+    end
+    return 1.0
+end
+
+local mode, idx_seed, p1, p2, p3, p4, span_all, join_prev = obj.getpoint("param")
+mode      = math_floor(safe_num(tonumber(mode), 0))
+idx_seed  = safe_num(tonumber(idx_seed), 12)
+p1        = safe_num(tonumber(p1), 0.25)
+p2        = safe_num(tonumber(p2), 0.10)
+p3        = safe_num(tonumber(p3), 0.25)
+p4        = safe_num(tonumber(p4), 1.00)
+span_all  = (safe_num(tonumber(span_all), 0) ~= 0)
+join_prev = (safe_num(tonumber(join_prev), 0) ~= 0)
 
 local num = safe_num(obj.getpoint("num"), 2)
 if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
@@ -123,6 +157,7 @@ if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
 local index, ratio, st, ed
+local seg_span = 1
 if span_all then
     local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
     local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
@@ -131,25 +166,57 @@ if span_all then
     index = 0
     st = safe_num(obj.getpoint(0), 0.0)
     ed = safe_num(obj.getpoint(num - 1), st)
+    seg_span = num - 1
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
-    st = safe_num(obj.getpoint(index), 0.0)
-    ed = safe_num(obj.getpoint(index + 1), st)
+    if join_prev and index >= 1 then
+        local t0 = safe_num(obj.getpoint("time", index - 1), 0.0)
+        local t1 = safe_num(obj.getpoint("time", index + 1), t0 + 1.0)
+        local cur_t = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), t0)
+        if t1 > t0 + 1e-9 then
+            ratio = (cur_t - t0) / (t1 - t0)
+        else
+            ratio = (ratio + 1.0) * 0.5
+        end
+        if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
+        index = index - 1
+        seg_span = 2
+        st = safe_num(obj.getpoint(index), 0.0)
+        ed = safe_num(obj.getpoint(index + 2), st)
+    else
+        st = safe_num(obj.getpoint(index), 0.0)
+        ed = safe_num(obj.getpoint(index + 1), st)
+    end
 end
 
 if mode == 0 then
     local idx = math_floor(idx_seed + 0.5)
     if idx < 1 then idx = 1 elseif idx > 41 then idx = 41 end
     local back_s = (p4 > 0.0) and (1.70158 * p4) or 1.70158
-    local e = B and B.ease(idx, ratio, 0.0, 1.0, 1.0, back_s) or ratio
+    local e
+    if idx >= 38 and idx <= 41 and p3 >= 1.5 then
+        local rest_v = (p4 > 0.05 and p4 < 0.98) and p4 or 0.55
+        if idx == 38 then
+            e = 1.0 - eval_custom_bounce(1.0 - ratio, p3, rest_v)
+        elseif idx == 39 then
+            e = eval_custom_bounce(ratio, p3, rest_v)
+        elseif idx == 40 then
+            e = (ratio < 0.5) and (0.5 * (1.0 - eval_custom_bounce(1.0 - ratio * 2.0, p3, rest_v))) or (0.5 + 0.5 * eval_custom_bounce(ratio * 2.0 - 1.0, p3, rest_v))
+        else
+            e = (ratio < 0.5) and (0.5 * eval_custom_bounce(ratio * 2.0, p3, rest_v)) or (0.5 + 0.5 * (1.0 - eval_custom_bounce(2.0 - ratio * 2.0, p3, rest_v)))
+        end
+    else
+        e = B and B.ease(idx, ratio, 0.0, 1.0, 1.0, back_s) or ratio
+    end
     return st + (ed - st) * e
 elseif mode == 1 then
     if num <= 2 then return st + (ed - st) * ratio end
     local r_idx, r_frac
-    if span_all then
-        r_idx, r_frac = math_modf(ratio * (num - 1))
+    if span_all or seg_span > 1 then
+        local sub_i, sub_f = math_modf(ratio * seg_span)
+        r_idx, r_frac = index + sub_i, sub_f
     else
         r_idx, r_frac = index, ratio
     end
@@ -159,8 +226,9 @@ elseif mode == 1 then
 elseif mode == 2 then
     if num <= 2 then return st + (ed - st) * ratio end
     local r_idx, r_frac
-    if span_all then
-        r_idx, r_frac = math_modf(ratio * (num - 1))
+    if span_all or seg_span > 1 then
+        local sub_i, sub_f = math_modf(ratio * seg_span)
+        r_idx, r_frac = index + sub_i, sub_f
     else
         r_idx, r_frac = index, ratio
     end
@@ -170,6 +238,39 @@ elseif mode == 2 then
     local C  = math_abs(p2) <= 2.0 and p2 or 0.0
     local Bs = math_abs(p3) <= 2.0 and p3 or 0.0
     return eval_tcb(r_idx, r_frac, num, T, C, Bs)
+elseif mode == 7 then
+    local b_cnt = (p3 >= 1.0) and p3 or 3.0
+    local b_res = (p4 > 0.05 and p4 < 0.98) and p4 or 0.58
+    local e = eval_custom_bounce(ratio, b_cnt, b_res)
+    return st + (ed - st) * e
+elseif mode == 8 then
+    local idx = math_floor(idx_seed + 0.5)
+    if idx < 1 then idx = 1 elseif idx > 41 then idx = 41 end
+    local back_s = (p4 > 0.0) and (1.70158 * p4) or 1.70158
+    local e_u = B and B.ease(idx, ratio, 0.0, 1.0, 1.0, back_s) or ratio
+    if num <= 2 then return st + (ed - st) * e_u end
+    local clamped_u = e_u
+    if clamped_u < 0.0 then clamped_u = 0.0 elseif clamped_u > 1.0 then clamped_u = 1.0 end
+    local r_idx, r_frac
+    if span_all or seg_span > 1 then
+        local sub_i, sub_f = math_modf(clamped_u * seg_span)
+        r_idx, r_frac = index + sub_i, sub_f
+    else
+        r_idx, r_frac = index, e_u
+    end
+    if r_idx < 0 then r_idx = 0; r_frac = 0.0
+    elseif r_idx > num - 2 then r_idx = num - 2; r_frac = 1.0 end
+    return eval_centripetal_cr(r_idx, r_frac, num)
+elseif mode == 9 then
+    local skip_p = (p1 > 1.0) and (p1 * 0.01) or p1
+    if skip_p < 0.0 then skip_p = 0.0 elseif skip_p > 0.99 then skip_p = 0.99 end
+    local e = ratio
+    local idx = math_floor(idx_seed + 0.5)
+    if idx >= 1 and idx <= 41 and B and B.ease then
+        local back_s = (p4 > 0.0) and (1.70158 * p4) or 1.70158
+        e = B.ease(idx, ratio, 0.0, 1.0, 1.0, back_s)
+    end
+    return st + (ed - st) * (1.0 - skip_p) * e
 elseif mode == 3 then
     if B and B.clothoid then
         local th0 = B.clamp(p1, -1.25, 1.25)
@@ -340,6 +441,7 @@ return st + (ed - st) * e
 --param:入影響,0.33
 --param:入速度,0.00
 --param:全区間/check,0
+--param:軌道番号,0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -367,13 +469,14 @@ local function safe_num(v, def)
     return v
 end
 
-local mode, p1, p2, p3, p4, span_all = obj.getpoint("param")
+local mode, p1, p2, p3, p4, span_all, slot_id = obj.getpoint("param")
 mode = math_floor(safe_num(tonumber(mode), 0))
 p1   = safe_num(tonumber(p1), 0.33)
 p2   = safe_num(tonumber(p2), 0.00)
 p3   = safe_num(tonumber(p3), 0.33)
 p4   = safe_num(tonumber(p4), 0.00)
 span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+slot_id  = math_floor(safe_num(tonumber(slot_id), 0) + 0.5)
 
 local num = safe_num(obj.getpoint("num"), 2)
 if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
@@ -399,10 +502,10 @@ else
 end
 
 if mode == 2 then
-    local bs = _G._AUL2_BUS and _G._AUL2_BUS.bezier_slots
-    local sid = math_floor(safe_num(p1, 1.0) + 0.5)
+    local sid = (slot_id >= 1) and slot_id or math_floor(safe_num(p1, 1.0) + 0.5)
     if sid < 1 then sid = 1 elseif sid > 16 then sid = 16 end
-    local rec = bs and bs[sid]
+    local rec = (_G._AUL2_BUS and _G._AUL2_BUS.bezier and _G._AUL2_BUS.bezier[sid])
+                or (_G._AUL2_BUS and _G._AUL2_BUS.bezier_slots and _G._AUL2_BUS.bezier_slots[sid])
     if type(rec) == "table" and type(rec.lut) == "table" and (rec.n or 0) >= 2 then
         local pos = ratio * rec.n
         local k0 = math_floor(pos)
@@ -441,7 +544,7 @@ return st + (ed - st) * ratio
 --param:丸め/select/切捨て=0/四捨五=1/切上げ=2,0
 --param:補間番,0
 --param:音声枠,1
---param:帯域/select/実効値=0/ピーク=1/低音=2/中音=3/高音=4/ビート=5,0
+--param:帯域/select/実効値=0/ピーク=1/低音=2/中音=3/高音=4/ビート=5/指定帯域=6,0
 --param:閾値,0.05
 --param:平滑化,0.25
 --param:ゲイン,1.50
@@ -549,7 +652,7 @@ else
     local ch = p_ch
     if ch < 1 or ch > 16 then ch = 1 end
     local band = p_band
-    if band < 0 then band = 0 elseif band > 5 then band = 5 end
+    if band < 0 then band = 0 elseif band > 6 then band = 6 end
     local thresh = p_thresh
     if thresh < 0.0 then thresh = 0.0 elseif thresh > 0.95 then thresh = 0.95 end
     local smooth_a = p_smooth
@@ -607,6 +710,7 @@ else
         elseif band == 3 then raw_e = safe_num(ad.mid, 0.0)
         elseif band == 4 then raw_e = safe_num(ad.treble, 0.0)
         elseif band == 5 then raw_e = safe_num(ad.beat, 0.0)
+        elseif band == 6 then raw_e = safe_num(ad.custom_band, safe_num(ad.rms, 0.0))
         else raw_e = safe_num(ad.rms, 0.0) end
     elseif obj and type(obj.getaudio) == "function" then
         local function read_spectrum()
@@ -691,3 +795,140 @@ else
     st_a.env = env
     return st + (ed - st) * env
 end
+
+@中点無視
+--information:Aul2Box 中点無視 (rikky 中点無視互換・@中点無視設定と連動し指定中点を滑らかに貫通補間)
+--label:Aul2Box\イージング
+--speed:0,0
+--param:設定番号,1
+--param:補間種/select/設定従属=0/直線=1/加減速=2/減速=3/加速=4/Penner=5,0
+--param:Penner番,12
+--param:全体化/check,0
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            local old = package.path
+            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
+            ok, mod = pcall(require, "aul2box")
+            package.path = old
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local B = load_aul2box()
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_modf  = math.modf
+local math_pi    = math.pi
+
+local function safe_num(v, def)
+    if B then return B.safe_num(v, def) end
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
+    return v
+end
+
+local p_slot, p_ease, p_penner, p_all = obj.getpoint("param")
+local slot     = math_floor(safe_num(tonumber(p_slot), 1) + 0.5)
+if slot < 1 then slot = 1 elseif slot > 16 then slot = 16 end
+local tra_ease = math_floor(safe_num(tonumber(p_ease), 0) + 0.5)
+local tra_pen  = math_floor(safe_num(tonumber(p_penner), 12) + 0.5)
+local tra_all  = (safe_num(tonumber(p_all), 0) ~= 0)
+
+local num = safe_num(obj.getpoint("num"), 0)
+if num < 2 and obj and type(obj.getoption) == "function" then
+    local ok_s, snum = pcall(obj.getoption, "section_num")
+    if ok_s and type(snum) == "number" and snum >= 1 then
+        num = math_floor(snum) + 1
+    end
+end
+if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+num = math_floor(num + 0.5)
+
+local bus_im = _G._AUL2_BUS and _G._AUL2_BUS.ignore_mid
+local cfg = bus_im and bus_im[slot]
+if type(cfg) ~= "table" and _G._AUL2_BUS and _G._AUL2_BUS.ignore_mid_layer and obj and obj.layer then
+    cfg = _G._AUL2_BUS.ignore_mid_layer[obj.layer]
+end
+
+local ignore_all = tra_all or (type(cfg) == "table" and cfg.all == true)
+local mask_tbl = (type(cfg) == "table" and type(cfg.mask) == "table") and cfg.mask or nil
+
+-- Build list of active (non-ignored) 0-based keyframe indices; endpoints 0 and num-1 are always active
+local active = { 0 }
+if not ignore_all then
+    for k = 1, num - 2 do
+        if not (mask_tbl and mask_tbl[k]) then
+            active[#active + 1] = k
+        end
+    end
+end
+active[#active + 1] = num - 1
+
+local tc_idx = obj.getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+tc_idx = safe_num(tc_idx, 0.0)
+local seg_i, seg_f = math_modf(tc_idx)
+if seg_i < 0 then seg_i = 0; seg_f = 0.0
+elseif seg_i > num - 2 then seg_i = num - 2; seg_f = 1.0 end
+
+-- Find enclosing active span [k0, k1] covering seg_i
+local k0, k1 = 0, num - 1
+for ai = 1, #active - 1 do
+    if seg_i >= active[ai] and seg_i < active[ai + 1] then
+        k0, k1 = active[ai], active[ai + 1]
+        break
+    end
+end
+
+local cur_t = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), -1.0)
+local t0 = safe_num(obj.getpoint("time", k0), 0.0)
+local t1 = safe_num(obj.getpoint("time", k1), 0.0)
+local u
+if t1 > t0 + 1e-9 and cur_t >= t0 - 1e-6 then
+    u = (cur_t - t0) / (t1 - t0)
+else
+    u = ((seg_i - k0) + seg_f) / (k1 - k0)
+end
+if not (u >= 0.0) then u = 0.0 elseif u > 1.0 then u = 1.0 end
+
+local eff_mode = tra_ease
+local eff_pen = tra_pen
+if eff_mode == 0 and type(cfg) == "table" then
+    local ce = math_floor(safe_num(cfg.ease, 0) + 0.5)
+    if ce == 0 then eff_mode = 1
+    elseif ce == 1 then eff_mode = 2
+    elseif ce == 2 then eff_mode = 3
+    elseif ce == 3 then eff_mode = 4
+    elseif ce == 4 then eff_mode = 6
+    elseif ce == 5 then eff_mode = 5; eff_pen = 31
+    elseif ce == 6 then eff_mode = 5; eff_pen = 35
+    elseif ce == 7 then eff_mode = 5; eff_pen = 39
+    else eff_mode = 5; eff_pen = math_floor(safe_num(cfg.penner, 12) + 0.5) end
+elseif eff_mode == 0 then
+    eff_mode = 1
+end
+
+local e = u
+if eff_mode == 2 then
+    e = u * u * (3.0 - 2.0 * u)
+elseif eff_mode == 3 then
+    e = 1.0 - (1.0 - u) * (1.0 - u)
+elseif eff_mode == 4 then
+    e = u * u
+elseif eff_mode == 6 then
+    e = 0.5 - 0.5 * math_cos(u * math_pi)
+elseif eff_mode == 5 then
+    local pid = eff_pen
+    if pid < 1 then pid = 1 elseif pid > 41 then pid = 41 end
+    e = (B and B.ease) and B.ease(pid, u, 0.0, 1.0, 1.0, 1.70158) or (u * u * (3.0 - 2.0 * u))
+end
+
+local st = safe_num(obj.getpoint(k0), 0.0)
+local ed = safe_num(obj.getpoint(k1), st)
+return st + (ed - st) * e

@@ -11,7 +11,19 @@
 --group@grp_dq:DQスキン,true
 --hide@grp_dq:fmt_mode~=2
 --track@dq_twist:捩じり角,0,180,45,1
+--group@grp_xform:変形と骨格,false
+--track@scale_x:X倍率,0.01,10,1.0,0.01
+--track@scale_y:Y倍率,0.01,10,1.0,0.01
+--track@scale_z:Z倍率,0.01,10,1.0,0.01
+--trackgroup@scale_x,scale_y,scale_z:軸別倍率
+--track@bone_idx:ボーン番号,0,128,0,1
+--track@bone_rx:骨X回転,-360,360,0,0.5
+--track@bone_ry:骨Y回転,-360,360,0,0.5
+--track@bone_rz:骨Z回転,-360,360,0,0.5
+--trackgroup@bone_rx,bone_ry,bone_rz:ボーン回転
 --group:質感設定,true
+--select@render_style:描画形式=0,PBR面=0,線画=1,点群=2,シルエット=3,モーション点線面=4
+--check@sync_cam:3Dカメラ直描,0
 --color@mat_albedo:基本色,0xd8e2f0
 --track@mat_metallic:金属度,0,1,0.25,0.01
 --track@mat_rough:粗さ,0.05,1,0.32,0.01
@@ -24,48 +36,81 @@
 --track@mat_emit:発光量,0,5,0,0.05
 --color@mat_emit_col:発光色,0x38bdf8
 --track@subdiv_lvl:細分割,0,3,0,1
---check@wireframe:線画表示,0
---hide@mat_metallic:wireframe==1
---hide@mat_rough:wireframe==1
---hide@mat_aniso:wireframe==1
---hide@mat_clearcoat:wireframe==1
---hide@mat_sheen:wireframe==1
---hide@mat_irid:wireframe==1
---hide@mat_film_nm:wireframe==1
---hide@mat_bump:wireframe==1
+--hide@mat_metallic:render_style>0
+--hide@mat_rough:render_style>0
+--hide@mat_aniso:render_style>0
+--hide@mat_clearcoat:render_style>0
+--hide@mat_sheen:render_style>0
+--hide@mat_irid:render_style>0
+--hide@mat_film_nm:render_style>0
+--hide@mat_bump:render_style>0
+--group@grp_objm:モーション点線面,true
+--hide@grp_objm:render_style~=4
+--track@obj_prog:進行度,-100,100,100,0.5
+--track@obj_delay:時差幅,0,95,45,0.5
+--check@obj_shuffle:順序乱数,0
+--track@obj_namp:ノイズ変位,0,3,0.0,0.01
+--track@obj_nfreq:ノイズ細か,0.1,10,1.8,0.05
+--track@obj_nwind:ノイズ風速,-5,5,0.8,0.05
+--track@obj_fopac:面不透明,0,100,65,1
+--color@obj_fcol:面カラー,0x38bdf8
+--track@obj_eopac:線不透明,0,100,90,1
+--track@obj_ewidth:線太さ,0.5,12,1.8,0.1
+--color@obj_ecol:線カラー,0xe0f2fe
+--track@obj_vopac:点不透明,0,100,100,1
+--track@obj_vsize:点サイズ,1,24,4.0,0.2
+--color@obj_vcol:点カラー,0xfbbf24
 --group:描画設定,true
 --track@res_w:出力幅,64,2048,512,8
 --track@res_h:出力高,64,2048,512,8
 --trackgroup@res_w,res_h:出力寸法
 --track@cam_dist:距離,1.2,20,4.2,0.05
+--hide@cam_dist:sync_cam==1
 --track@cam_fov:視野角,15,120,42,0.5
+--hide@cam_fov:sync_cam==1
 --track@light_az:光方位,-180,180,38,0.5
---hide@light_az:wireframe==1
+--hide@light_az:render_style==1
+--hide@light_az:render_style==2
+--hide@light_az:render_style==3
 --track@light_el:光仰角,-89,89,48,0.5
---hide@light_el:wireframe==1
+--hide@light_el:render_style==1
+--hide@light_el:render_style==2
+--hide@light_el:render_style==3
 --track@light_int:光源強度,0,20,4.5,0.1
---hide@light_int:wireframe==1
+--hide@light_int:render_style==1
+--hide@light_int:render_style==2
+--hide@light_int:render_style==3
 --color@light_col:光源色,0xfff6ea
---hide@light_col:wireframe==1
+--hide@light_col:render_style==1
+--hide@light_col:render_style==2
+--hide@light_col:render_style==3
 --track@rim_int:リム強度,0,10,0.0,0.05
---hide@rim_int:wireframe==1
+--hide@rim_int:render_style>0
 --color@rim_col:リム色,0x44aaff
---hide@rim_col:wireframe==1
+--hide@rim_col:render_style>0
 --check@cast_shadow:影有効,1
---hide@cast_shadow:wireframe==1
+--hide@cast_shadow:render_style>0
+--hide@cast_shadow:sync_cam==1
 --check@show_floor:影受床面,0
---hide@show_floor:wireframe==1
+--hide@show_floor:render_style>0
+--hide@show_floor:sync_cam==1
 --track@ibl_int:環境光,0,5,0.85,0.05
---hide@ibl_int:wireframe==1
+--hide@ibl_int:render_style==1
+--hide@ibl_int:render_style==2
+--hide@ibl_int:render_style==3
 --select@tonemap:色調=0,AgX=0,強AgX=1,中立=2,ACES=3,線形sRGB=4
---hide@tonemap:wireframe==1
+--hide@tonemap:render_style>0
+--hide@tonemap:sync_cam==1
 --track@agx_punchy:AgX強調,0,1,0.35,0.01
 --hide@agx_punchy:tonemap~=0
---hide@agx_punchy:wireframe==1
+--hide@agx_punchy:render_style>0
+--hide@agx_punchy:sync_cam==1
 --track@exposure:露出,-4,4,0,0.05
---hide@exposure:wireframe==1
+--hide@exposure:render_style>0
+--hide@exposure:sync_cam==1
 --check@bg_trans:背景透過,1
---hide@bg_trans:wireframe==1
+--hide@bg_trans:render_style>0
+--hide@bg_trans:sync_cam==1
 --track@rot_x:X回転,-3600,3600,15,0.5
 --track@rot_y:Y回転,-3600,3600,0,0.5
 --track@rot_z:Z回転,-3600,3600,0,0.5
@@ -103,6 +148,7 @@ float4 m3d_emit_model(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 ]]
 
 local raw_type   = _G.type
+local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_max   = math.max
@@ -111,7 +157,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local math_tan   = math.tan
+local tbl_sort   = table.sort
 local DEG2RAD    = math_pi / 180.0
+local function sort_asc_z1(a, b) return a[1] < b[1] end
+local function hash01_m3(i, salt)
+    local x = math_sin(i * 127.1 + salt * 311.7) * 43758.5453123
+    return x - math_floor(x)
+end
+local function noise3_disp(x, y, z, freq, ph)
+    local fx, fy, fz = x * freq, y * freq, z * freq
+    local nx = math_sin(fy * 1.7 + ph) * 0.6 + math_cos(fz * 2.3 - ph * 0.7) * 0.4
+    local ny = math_cos(fz * 1.9 + ph * 1.1) * 0.6 + math_sin(fx * 2.1 + ph * 0.8) * 0.4
+    local nz = math_sin(fx * 1.5 - ph * 0.9) * 0.6 + math_cos(fy * 2.5 + ph * 0.6) * 0.4
+    return nx, ny, nz
+end
 
 if not _G._aul2box_paths_added and obj and obj.getinfo then
     local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
@@ -171,6 +230,7 @@ local function make_icosa(rad)
 end
 
 local function normalize_mesh(verts, vn, scale_v, do_norm)
+    local cx, cy, cz, sc = 0.0, 0.0, 0.0, scale_v
     if do_norm then
         local minx, miny, minz, maxx, maxy, maxz = 1e30, 1e30, 1e30, -1e30, -1e30, -1e30
         for i = 1, vn, 3 do
@@ -179,15 +239,16 @@ local function normalize_mesh(verts, vn, scale_v, do_norm)
             if y < miny then miny = y end; if y > maxy then maxy = y end
             if z < minz then minz = z end; if z > maxz then maxz = z end
         end
-        local cx, cy, cz = 0.5*(minx+maxx), 0.5*(miny+maxy), 0.5*(minz+maxz)
+        cx, cy, cz = 0.5*(minx+maxx), 0.5*(miny+maxy), 0.5*(minz+maxz)
         local ext = math_max(maxx-minx, math_max(maxy-miny, maxz-minz))
-        local sc = ((ext > 1e-6) and (2.2 / ext) or 1.0) * scale_v
+        sc = ((ext > 1e-6) and (2.2 / ext) or 1.0) * scale_v
         for i = 1, vn, 3 do
             verts[i], verts[i+1], verts[i+2] = (verts[i]-cx)*sc, (verts[i+1]-cy)*sc, (verts[i+2]-cz)*sc
         end
     else
         for i = 1, vn do verts[i] = verts[i] * scale_v end
     end
+    return cx, cy, cz, sc
 end
 
 local function load_obj_mesh(path, scale_v, do_norm)
@@ -240,33 +301,57 @@ local function read_f32le(s, pos)
 end
 
 local function load_pmd_mesh(path, scale_v, do_norm)
-    if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil end
+    if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil, nil end
     local f = io.open(path, "rb")
-    if not f then return nil, nil end
+    if not f then return nil, nil, nil end
     local raw = f:read(32 * 1024 * 1024)
     f:close()
-    if not raw or #raw < 287 or raw:sub(1, 3) ~= "Pmd" then return nil, nil end
+    if not raw or #raw < 287 or raw:sub(1, 3) ~= "Pmd" then return nil, nil, nil end
     local nv = read_u32le(raw, 284)
-    if not nv or nv < 3 or nv > 200000 or 287 + nv * 38 + 4 > #raw then return nil, nil end
-    local verts, p = {}, 288
+    if not nv or nv < 3 or nv > 200000 or 287 + nv * 38 + 4 > #raw then return nil, nil, nil end
+    local verts, vb0, vb1, vbw, p = {}, {}, {}, {}, 288
     for i = 1, nv do
         local b = (i - 1) * 3
         verts[b+1] = read_f32le(raw, p); verts[b+2] = read_f32le(raw, p+4); verts[b+3] = read_f32le(raw, p+8)
+        vb0[i] = read_u16le(raw, p + 32) or 0
+        vb1[i] = read_u16le(raw, p + 34) or 0
+        vbw[i] = (string.byte(raw, p + 36) or 100) * 0.01
         p = p + 38
     end
     local v_end = 287 + nv * 38
     local ni = read_u32le(raw, v_end + 1)
-    if not ni or ni < 3 or ni > 600000 or v_end + 4 + ni * 2 > #raw then return nil, nil end
+    if not ni or ni < 3 or ni > 600000 or v_end + 4 + ni * 2 > #raw then return nil, nil, nil end
     local idx, in_c, ip = {}, 0, v_end + 5
     for _ = 1, ni do
         local f0 = read_u16le(raw, ip); ip = ip + 2
         if f0 and f0 < nv then in_c = in_c + 1; idx[in_c] = f0 end
     end
     in_c = math_floor(in_c / 3) * 3
-    if in_c < 3 then return nil, nil end
+    if in_c < 3 then return nil, nil, nil end
     while #idx > in_c do idx[#idx] = nil end
-    normalize_mesh(verts, nv * 3, scale_v, do_norm)
-    return verts, idx
+    local cx, cy, cz, sc = normalize_mesh(verts, nv * 3, scale_v, do_norm)
+    local pmd_skin = nil
+    local mat_pos = v_end + 4 + ni * 2 + 1
+    if mat_pos + 3 <= #raw then
+        local nm = read_u32le(raw, mat_pos)
+        local bone_cnt_pos = mat_pos + 4 + (nm or 0) * 70
+        if nm and nm <= 5000 and bone_cnt_pos + 1 <= #raw then
+            local nb = read_u16le(raw, bone_cnt_pos)
+            if nb and nb > 0 and nb <= 2048 and bone_cnt_pos + 2 + nb * 39 - 1 <= #raw then
+                local b_parent, b_hx, b_hy, b_hz = {}, {}, {}, {}
+                local bp = bone_cnt_pos + 2
+                for bi = 0, nb - 1 do
+                    b_parent[bi] = read_u16le(raw, bp + 20) or 65535
+                    b_hx[bi] = (read_f32le(raw, bp + 27) - cx) * sc
+                    b_hy[bi] = (read_f32le(raw, bp + 31) - cy) * sc
+                    b_hz[bi] = (read_f32le(raw, bp + 35) - cz) * sc
+                    bp = bp + 39
+                end
+                pmd_skin = { nv = nv, nb = nb, vb0 = vb0, vb1 = vb1, vbw = vbw, parent = b_parent, hx = b_hx, hy = b_hy, hz = b_hz }
+            end
+        end
+    end
+    return verts, idx, pmd_skin
 end
 
 local function make_pbr_sphere(rad, segs, rings)
@@ -331,7 +416,16 @@ local function make_pbr_cube(sz, split_faces)
 end
 
 local fmt = math_floor(safe_clamp(fmt_mode, 0, 5, 0))
+local rstyle = math_floor(safe_clamp(render_style, 0, 4, 0))
+local cam_sync = (sync_cam ~= 0 and sync_cam ~= false)
 local msc = safe_clamp(model_scale, 0.01, 100.0, 1.0)
+local sx_v = safe_clamp(scale_x, 0.01, 10.0, 1.0)
+local sy_v = safe_clamp(scale_y, 0.01, 10.0, 1.0)
+local sz_v = safe_clamp(scale_z, 0.01, 10.0, 1.0)
+local b_idx = math_floor(safe_clamp(bone_idx, 0, 128, 0))
+local b_rx = safe_clamp(bone_rx, -360.0, 360.0, 0.0)
+local b_ry = safe_clamp(bone_ry, -360.0, 360.0, 0.0)
+local b_rz = safe_clamp(bone_rz, -360.0, 360.0, 0.0)
 local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
@@ -343,11 +437,11 @@ local rr_s, rg_s, rb_s = unpack_rgb01(rim_col)
 local use_floor = (show_floor ~= 0 and show_floor ~= false)
 local punchy_v = safe_clamp(agx_punchy, 0.0, 1.0, 0.35)
 
-local verts, idx
+local verts, idx, pmd_skin
 if fmt == 0 then
     verts, idx = load_obj_mesh(model_file, msc, (auto_norm ~= 0))
 elseif fmt == 1 then
-    verts, idx = load_pmd_mesh(model_file, msc, (auto_norm ~= 0))
+    verts, idx, pmd_skin = load_pmd_mesh(model_file, msc, (auto_norm ~= 0))
 elseif fmt == 2 then
     local nu, nv = 32, 16
     local raw_v, bidx, bwts = {}, {}, {}
@@ -405,7 +499,7 @@ elseif fmt == 3 then
 elseif fmt == 4 then
     verts, idx = make_pbr_torus(1.1, 0.38, 36, 20)
 else
-    verts, idx = make_pbr_cube(1.35, (wireframe == 0 and subdiv == 0))
+    verts, idx = make_pbr_cube(1.35, (rstyle == 0 and subdiv == 0))
 end
 if not verts or not idx then verts, idx = make_icosa(1.15) end
 
@@ -413,6 +507,69 @@ if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
     local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
     if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
         verts, idx = nv_arr, ni_arr
+        pmd_skin = nil
+    end
+end
+
+-- Manual per-bone posing (true PMD hierarchy when PMD loaded, smooth regional bend joint on OBJ/procedural meshes)
+if b_idx >= 1 and (math_abs(b_rx) > 1e-4 or math_abs(b_ry) > 1e-4 or math_abs(b_rz) > 1e-4) then
+    local bqw, bqx, bqy, bqz = quat_from_euler_deg(b_rx, b_ry, b_rz)
+    local nv_tot = math_floor(#verts / 3)
+    if pmd_skin and b_idx <= pmd_skin.nb and pmd_skin.nv == nv_tot then
+        local target_b = b_idx - 1
+        local affected = { [target_b] = true }
+        for bi = 0, pmd_skin.nb - 1 do
+            local cur = bi
+            for _ = 1, 64 do
+                if cur == target_b then affected[bi] = true; break end
+                local par = pmd_skin.parent[cur]
+                if not par or par >= pmd_skin.nb or par == cur then break end
+                cur = par
+            end
+        end
+        local px, py, pz = pmd_skin.hx[target_b] or 0.0, pmd_skin.hy[target_b] or 0.0, pmd_skin.hz[target_b] or 0.0
+        for vi = 1, nv_tot do
+            local a0 = affected[pmd_skin.vb0[vi]] and pmd_skin.vbw[vi] or 0.0
+            local a1 = affected[pmd_skin.vb1[vi]] and (1.0 - pmd_skin.vbw[vi]) or 0.0
+            local w_eff = a0 + a1
+            if w_eff > 1e-4 then
+                local k = (vi - 1) * 3
+                local vx, vy, vz = verts[k+1] - px, verts[k+2] - py, verts[k+3] - pz
+                local rvx, rvy, rvz = quat_rot(bqw, bqx, bqy, bqz, vx, vy, vz)
+                verts[k+1] = verts[k+1] + (px + rvx - verts[k+1]) * w_eff
+                verts[k+2] = verts[k+2] + (py + rvy - verts[k+2]) * w_eff
+                verts[k+3] = verts[k+3] + (pz + rvz - verts[k+3]) * w_eff
+            end
+        end
+    else
+        local miny, maxy = 1e30, -1e30
+        for i = 2, #verts, 3 do
+            if verts[i] < miny then miny = verts[i] end
+            if verts[i] > maxy then maxy = verts[i] end
+        end
+        local span_y = math_max(maxy - miny, 0.2)
+        local pivot_y = miny + span_y * (((b_idx - 1) % 8) / 8.0)
+        local trans_w = span_y * 0.22
+        for i = 1, #verts, 3 do
+            local vx, vy, vz = verts[i], verts[i+1], verts[i+2]
+            if vy > pivot_y - trans_w then
+                local u = math_max(0.0, math_min(1.0, (vy - (pivot_y - trans_w)) / (2.0 * trans_w)))
+                local w_eff = u * u * (3.0 - 2.0 * u)
+                local rvx, rvy, rvz = quat_rot(bqw, bqx, bqy, bqz, vx, vy - pivot_y, vz)
+                verts[i]   = vx + (rvx - vx) * w_eff
+                verts[i+1] = vy + (pivot_y + rvy - vy) * w_eff
+                verts[i+2] = vz + (rvz - vz) * w_eff
+            end
+        end
+    end
+end
+
+-- Non-uniform independent XYZ scale
+if math_abs(sx_v - 1.0) > 1e-4 or math_abs(sy_v - 1.0) > 1e-4 or math_abs(sz_v - 1.0) > 1e-4 then
+    for i = 1, #verts, 3 do
+        verts[i]   = verts[i]   * sx_v
+        verts[i+1] = verts[i+1] * sy_v
+        verts[i+2] = verts[i+2] * sz_v
     end
 end
 
@@ -438,7 +595,22 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if wireframe == 0 and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+local m_prog_raw = safe_clamp(obj_prog, -100.0, 100.0, 100.0)
+local m_delay = safe_clamp(obj_delay, 0.0, 95.0, 45.0) * 0.01
+local m_shuf = (obj_shuffle ~= 0 and obj_shuffle ~= false)
+local m_namp = safe_clamp(obj_namp, 0.0, 3.0, 0.0)
+local m_nfreq = safe_clamp(obj_nfreq, 0.1, 10.0, 1.8)
+local m_nwind = safe_clamp(obj_nwind, -5.0, 5.0, 0.8)
+local m_fop = safe_clamp(obj_fopac, 0.0, 100.0, 65.0) * 0.01
+local m_fr, m_fg, m_fb = unpack_rgb01(obj_fcol)
+local m_eop = safe_clamp(obj_eopac, 0.0, 100.0, 90.0) * 0.01
+local m_ew = safe_clamp(obj_ewidth, 0.5, 12.0, 1.8)
+local m_er, m_eg, m_eb = unpack_rgb01(obj_ecol)
+local m_vop = safe_clamp(obj_vopac, 0.0, 100.0, 100.0) * 0.01
+local m_vs = safe_clamp(obj_vsize, 1.0, 24.0, 4.0)
+local m_vr, m_vg, m_vb = unpack_rgb01(obj_vcol)
+
+if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
     local rendered, sc, sc_gc = false, nil, nil
     local ok_run = pcall(function()
         sc = sgfx.pbr_scene_create(out_w, out_h)
@@ -490,15 +662,167 @@ end
 
 obj.load("figure", "四角形", 0xffffff, 4)
 local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local world_sc = out_h * 0.32
 local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
 local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
 local function project_pt(x, y, z)
+    if cam_sync then
+        return x * world_sc, -y * world_sc, -z * world_sc
+    end
     local dz = math_max(0.05, c_dist - z)
     local s = focal / dz
     return x * s, -y * s, -z * 100.0
 end
 
-if wireframe ~= 0 then
+local function push_seg_3d(dst, n, x0, y0, z0, x1, y1, z1, lw_p, pr, pg, pb, a)
+    local dx, dy = x1 - x0, y1 - y0
+    local l = math_sqrt(dx*dx + dy*dy)
+    if l < 1e-3 then
+        if not cam_sync then return n end
+        local nx, ny = lw_p, 0.0
+        dst[n+1] = { x0+nx, y0+ny, z0, pr, pg, pb, a }
+        dst[n+2] = { x1+nx, y1+ny, z1, pr, pg, pb, a }
+        dst[n+3] = { x1-nx, y1-ny, z1, pr, pg, pb, a }
+        dst[n+4] = { x0-nx, y0-ny, z0, pr, pg, pb, a }
+        return n + 4
+    end
+    local nx, ny = (-dy/l)*lw_p, (dx/l)*lw_p
+    dst[n+1] = { x0+nx, y0+ny, z0, pr, pg, pb, a }
+    dst[n+2] = { x1+nx, y1+ny, z1, pr, pg, pb, a }
+    dst[n+3] = { x1-nx, y1-ny, z1, pr, pg, pb, a }
+    dst[n+4] = { x0-nx, y0-ny, z0, pr, pg, pb, a }
+    return n + 4
+end
+
+if rstyle == 4 then
+    -- Progressive Motion Mode: simultaneous vertex + edge + face build-on/off + 3D noise
+    local prog_abs = math_abs(m_prog_raw) * 0.01
+    local is_rev = (m_prog_raw < 0.0)
+    local span = math_max(1.0 - m_delay, 0.04)
+    local ph_w = t_now * m_nwind
+    local nv_tot = math_floor(#verts / 3)
+    local n_tris = math_floor(#idx / 3)
+
+    local mv = {}
+    for vi = 1, nv_tot do
+        local b = (vi - 1) * 3
+        local vx, vy, vz = verts[b+1], verts[b+2], verts[b+3]
+        if m_namp > 1e-4 then
+            local nx_d, ny_d, nz_d = noise3_disp(vx, vy, vz, m_nfreq, ph_w)
+            local env_n = 0.25 + 0.75 * (1.0 - prog_abs)
+            vx = vx + nx_d * m_namp * env_n
+            vy = vy + ny_d * m_namp * env_n
+            vz = vz + nz_d * m_namp * env_n
+        end
+        mv[b+1], mv[b+2], mv[b+3] = vx, vy, vz
+    end
+
+    if m_fop > 1e-3 and n_tris > 0 then
+        local ftris, ftn = {}, 0
+        for ti = 0, n_tris - 1 do
+            local ord = m_shuf and hash01_m3(ti + 1, 13) or (ti / math_max(n_tris - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local sc_f = lp * lp * (3.0 - 2.0 * lp)
+                local b0, b1, b2 = idx[ti*3+1]*3, idx[ti*3+2]*3, idx[ti*3+3]*3
+                local x0, y0, z0 = mv[b0+1], mv[b0+2], mv[b0+3]
+                local x1, y1, z1 = mv[b1+1], mv[b1+2], mv[b1+3]
+                local x2, y2, z2 = mv[b2+1], mv[b2+2], mv[b2+3]
+                local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+                x0, y0, z0 = cx + (x0 - cx)*sc_f, cy + (y0 - cy)*sc_f, cz + (z0 - cz)*sc_f
+                x1, y1, z1 = cx + (x1 - cx)*sc_f, cy + (y1 - cy)*sc_f, cz + (z1 - cz)*sc_f
+                x2, y2, z2 = cx + (x2 - cx)*sc_f, cy + (y2 - cy)*sc_f, cz + (z2 - cz)*sc_f
+                local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+                local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+                local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+                local shade = 0.45 * ibl_v + 0.35
+                if nl > 1e-8 then
+                    nx, ny, nz = nx/nl, ny/nl, nz/nl
+                    local ndl = math_abs(nx*lx + ny*ly + nz*lz)
+                    shade = 0.28 * ibl_v + ndl * l_int * 0.26
+                end
+                local fa = math_min(1.0, m_fop * sc_f)
+                local rr = math_min(1.0, m_fr * shade + er * emit_v) * fa
+                local rg = math_min(1.0, m_fg * shade + eg * emit_v) * fa
+                local rb = math_min(1.0, m_fb * shade + eb * emit_v) * fa
+                local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+                local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+                local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+                ftn = ftn + 1
+                ftris[ftn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb, fa }
+            end
+        end
+        if not cam_sync and ftn > 1 then tbl_sort(ftris, sort_asc_z1) end
+        local tverts, tvn = {}, 0
+        for i = 1, ftn do
+            local tr = ftris[i]
+            tverts[tvn+1] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], tr[14] }
+            tverts[tvn+2] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], tr[14] }
+            tverts[tvn+3] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], tr[14] }
+            tvn = tvn + 3
+        end
+        if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+    end
+
+    if m_eop > 1e-3 and n_tris > 0 then
+        local seen, edges, en = {}, {}, 0
+        for i = 1, #idx, 3 do
+            local e0, e1, e2 = idx[i], idx[i+1], idx[i+2]
+            local pairs_e = { e0, e1, e1, e2, e2, e0 }
+            for k = 1, 6, 2 do
+                local a, b = pairs_e[k], pairs_e[k+1]
+                if a > b then a, b = b, a end
+                local key = a * 1048576 + b
+                if not seen[key] then seen[key] = true; en = en + 1; edges[en] = { a, b } end
+            end
+        end
+        local everts, evn = {}, 0
+        local hw_e = m_ew * 0.5
+        for ei = 1, en do
+            local ord = m_shuf and hash01_m3(ei, 29) or ((ei - 1) / math_max(en - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local e = edges[ei]
+                local b0, b1 = e[1]*3, e[2]*3
+                local x0, y0, z0 = project_pt(mv[b0+1], mv[b0+2], mv[b0+3])
+                local x1, y1, z1 = project_pt(mv[b1+1], mv[b1+2], mv[b1+3])
+                local ex1 = x0 + (x1 - x0) * lp
+                local ey1 = y0 + (y1 - y0) * lp
+                local ez1 = z0 + (z1 - z0) * lp
+                local ea = math_min(1.0, m_eop * math_min(1.0, lp * 2.0))
+                evn = push_seg_3d(everts, evn, x0, y0, z0, ex1, ey1, ez1, hw_e, m_er * ea, m_eg * ea, m_eb * ea, ea)
+            end
+        end
+        if evn >= 4 then obj.drawpoly(everts, 4, 1.0) end
+    end
+
+    if m_vop > 1e-3 and nv_tot > 0 then
+        local vverts, vvn = {}, 0
+        for vi = 1, nv_tot do
+            local ord = m_shuf and hash01_m3(vi, 53) or ((vi - 1) / math_max(nv_tot - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local b = (vi - 1) * 3
+                local sx, sy, sz = project_pt(mv[b+1], mv[b+2], mv[b+3])
+                local r = math_max(0.6, m_vs * 0.5 * lp)
+                local va = math_min(1.0, m_vop * lp)
+                local pr, pg, pb = m_vr * va, m_vg * va, m_vb * va
+                vverts[vvn+1] = { sx - r, sy - r, sz, pr, pg, pb, va }
+                vverts[vvn+2] = { sx + r, sy - r, sz, pr, pg, pb, va }
+                vverts[vvn+3] = { sx + r, sy + r, sz, pr, pg, pb, va }
+                vverts[vvn+4] = { sx - r, sy + r, sz, pr, pg, pb, va }
+                vvn = vvn + 4
+            end
+        end
+        if vvn >= 4 then obj.drawpoly(vverts, 4, 1.0) end
+    end
+    return
+end
+
+if rstyle == 1 then
     local line_w, seen, wverts, wn = math_max(1.0, out_w * 0.0028), {}, {}, 0
     local wr, wg, wb = math_min(1.0, ar*0.85 + er*emit_v), math_min(1.0, ag*0.85 + eg*emit_v), math_min(1.0, ab*0.85 + eb*emit_v)
     local function add_edge(i0, i1)
@@ -509,20 +833,28 @@ if wireframe ~= 0 then
         local b0, b1 = i0 * 3, i1 * 3
         local x0, y0, z0 = project_pt(verts[b0+1], verts[b0+2], verts[b0+3])
         local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
-        local dx, dy = x1 - x0, y1 - y0
-        local l = math_sqrt(dx*dx + dy*dy)
-        if l < 1e-3 then return end
-        local nx, ny = (-dy/l)*line_w, (dx/l)*line_w
-        wn = wn + 1; wverts[wn] = { x0+nx, y0+ny, z0, wr, wg, wb, 1.0 }
-        wn = wn + 1; wverts[wn] = { x1+nx, y1+ny, z1, wr, wg, wb, 1.0 }
-        wn = wn + 1; wverts[wn] = { x1-nx, y1-ny, z1, wr, wg, wb, 1.0 }
-        wn = wn + 1; wverts[wn] = { x0-nx, y0-ny, z0, wr, wg, wb, 1.0 }
+        wn = push_seg_3d(wverts, wn, x0, y0, z0, x1, y1, z1, line_w, wr, wg, wb, 1.0)
     end
     for i = 1, #idx, 3 do add_edge(idx[i], idx[i+1]); add_edge(idx[i+1], idx[i+2]); add_edge(idx[i+2], idx[i]) end
     if wn >= 4 then obj.drawpoly(wverts, 4, 1.0) end
     return
+elseif rstyle == 2 then
+    local pr_sz = math_max(1.2, out_w * 0.0045)
+    local wr, wg, wb = math_min(1.0, ar + er*emit_v), math_min(1.0, ag + eg*emit_v), math_min(1.0, ab + eb*emit_v)
+    local pverts, pn = {}, 0
+    for i = 1, #verts, 3 do
+        local sx, sy, sz = project_pt(verts[i], verts[i+1], verts[i+2])
+        pverts[pn+1] = { sx - pr_sz, sy - pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+2] = { sx + pr_sz, sy - pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+3] = { sx + pr_sz, sy + pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+4] = { sx - pr_sz, sy + pr_sz, sz, wr, wg, wb, 1.0 }
+        pn = pn + 4
+    end
+    if pn >= 4 then obj.drawpoly(pverts, 4, 1.0) end
+    return
 end
 
+local is_sil = (rstyle == 3)
 local tris, tn = {}, 0
 for i = 1, #idx, 3 do
     local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
@@ -538,15 +870,18 @@ for i = 1, #idx, 3 do
         local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
         local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
         vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
-        if nx*vx_c + ny*vy_c + nz*vz_c > -0.1 then
-            local ndl = math_max(0.0, nx*lx + ny*ly + nz*lz)
-            local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
-            local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
-            local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
-            local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
-            local rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
-            local rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
-            local rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+        if cam_sync or is_sil or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
+            local rr, rg, rb = ar, ag, ab
+            if not is_sil then
+                local ndl = cam_sync and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
+                local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+                local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+                local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+                local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+                rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+                rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+                rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+            end
             local sx0, sy0, sz0 = project_pt(x0, y0, z0)
             local sx1, sy1, sz1 = project_pt(x1, y1, z1)
             local sx2, sy2, sz2 = project_pt(x2, y2, z2)
@@ -554,7 +889,7 @@ for i = 1, #idx, 3 do
         end
     end
 end
-table.sort(tris, function(a, b) return a[1] < b[1] end)
+if not cam_sync and tn > 1 then tbl_sort(tris, sort_asc_z1) end
 local tverts, tvn = {}, 0
 for i = 1, tn do
     local tr = tris[i]
@@ -565,12 +900,13 @@ end
 if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 
 @基本3D立体
---information:Aul2Box 基本3D立体 (球体/直方体/トーラス/正多面体・PBRラスタライザ・SDFレイマーチCSG)
+--information:Aul2Box 基本3D立体 (球体/直方体/トーラス/正多面体/二十六面体/立方体格子・3Dカメラ直描・PBR・SDF)
 --label:Aul2Box\3D図形
 --require:2003500
---select@prim_kind:形状種別=0,球体=0,直方体=1,トーラス=2,正四面体=3,正六面体=4,正八面体=5,正十二面=6,正二十面=7,SDFレイマーチCSG=8
+--select@prim_kind:形状種別=0,球体=0,直方体=1,トーラス=2,正四面体=3,正六面体=4,正八面体=5,正十二面=6,正二十面=7,SDFレイマーチCSG=8,二十六面体=9,立方体格子=10
 --group@grp_prim_m:立体寸法,true
 --hide@grp_prim_m:prim_kind==8
+--hide@grp_prim_m:prim_kind==10
 --track@prim_rad:半径,0.1,5.0,1.15,0.05
 --hide@prim_rad:prim_kind==1
 --track@prim_segs:経度分割,8,64,32,1
@@ -588,6 +924,19 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --group@grp_tor:円環設定,true
 --hide@grp_tor:prim_kind~=2
 --track@tr_minor:断面半径,0.05,2.5,0.36,0.02
+--group@grp_ico26:二十六面体,true
+--hide@grp_ico26:prim_kind~=9
+--track@prim_cut:切込量,0,100,42,0.5
+--color@prim_c2:斜面色,0x38bdf8
+--color@prim_c3:角面色,0xf43f5e
+--group@grp_cgrid:立方体格子,true
+--hide@grp_cgrid:prim_kind~=10
+--track@cg_nx:X個数,1,12,4,1
+--track@cg_ny:Y個数,1,12,4,1
+--track@cg_nz:Z個数,1,12,4,1
+--trackgroup@cg_nx,cg_ny,cg_nz:格子数
+--track@cg_size:立方サイズ,0.05,2.0,0.28,0.01
+--track@cg_spread:広がり間隔,0.1,3.0,0.55,0.02
 --group@grp_sdf:SDF設定,true
 --hide@grp_sdf:prim_kind~=8
 --select@sdf_preset:場面=0,虹彩メタ球=0,水晶プリズム=1,無限ジャイロ=2,捩れ巨石=3
@@ -619,11 +968,15 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --hide@mat_aniso:wireframe==1
 --hide@mat_clearcoat:wireframe==1
 --group:描画設定,true
+--check@prim_cam3d:3Dカメラ直描,0
+--hide@prim_cam3d:prim_kind==8
 --track@res_w:出力幅,64,3840,512,8
 --track@res_h:出力高,64,2160,512,8
 --trackgroup@res_w,res_h:出力寸法
 --track@cam_dist:距離,1.2,20,4.2,0.05
+--hide@cam_dist:prim_cam3d==1
 --track@cam_fov:視野角,15,120,42,0.5
+--hide@cam_fov:prim_cam3d==1
 --track@light_az:光方位,-180,180,38,0.5
 --track@light_el:光仰角,-89,89,48,0.5
 --track@light_int:光源強度,0,20,4.5,0.1
@@ -678,6 +1031,7 @@ float4 m3d_emit_prim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 ]]
 
 local raw_type   = _G.type
+local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_max   = math.max
@@ -686,8 +1040,10 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local math_tan   = math.tan
+local tbl_sort   = table.sort
 local TWO_PI     = math_pi * 2.0
 local DEG2RAD    = math_pi / 180.0
+local function sort_asc_p1(a, b) return a[1] < b[1] end
 
 if not _G._aul2box_paths_added and obj and obj.getinfo then
     local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
@@ -819,7 +1175,84 @@ local function make_platonic(kind, rad)
     return verts, idx
 end
 
-local pk = math_floor(safe_clamp(prim_kind, 0, 8, 0))
+local function make_rhombicuboctahedron(rad, cut_pct)
+    local h = rad * 0.78
+    local cut = math_max(0.02, math_min(0.98, cut_pct * 0.01))
+    local a = h * (1.0 - 0.58578644 * cut)
+    local verts = {
+        -a, -a,  h,   a, -a,  h,   a,  a,  h,  -a,  a,  h,
+         a, -a, -h,  -a, -a, -h,  -a,  a, -h,   a,  a, -h,
+         h, -a,  a,   h, -a, -a,   h,  a, -a,   h,  a,  a,
+        -h, -a, -a,  -h, -a,  a,  -h,  a,  a,  -h,  a, -a,
+        -a,  h,  a,   a,  h,  a,   a,  h, -a,  -a,  h, -a,
+        -a, -h, -a,   a, -h, -a,   a, -h,  a,  -a, -h,  a,
+    }
+    local idx, grp = {}, {}
+    local ni, ng = 0, 0
+    local function add_tri_out(i0, i1, i2, g)
+        local b0, b1, b2 = i0*3, i1*3, i2*3
+        local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+        local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+        local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+        local ux, uy, uz = x1-x0, y1-y0, z1-z0
+        local vx, vy, vz = x2-x0, y2-y0, z2-z0
+        local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+        if nx*(x0+x1+x2) + ny*(y0+y1+y2) + nz*(z0+z1+z2) < 0.0 then i1, i2 = i2, i1 end
+        idx[ni+1] = i0; idx[ni+2] = i1; idx[ni+3] = i2; ni = ni + 3
+        ng = ng + 1; grp[ng] = g
+    end
+    local function add_quad(i0, i1, i2, i3, g)
+        add_tri_out(i0, i1, i2, g)
+        add_tri_out(i0, i2, i3, g)
+    end
+    for f = 0, 5 do
+        local b = f * 4
+        add_quad(b, b+1, b+2, b+3, 1)
+    end
+    add_quad(1, 8, 11, 2, 2);   add_quad(9, 4, 7, 10, 2)
+    add_quad(5, 12, 15, 6, 2);  add_quad(13, 0, 3, 14, 2)
+    add_quad(3, 2, 17, 16, 2);  add_quad(11, 10, 18, 17, 2)
+    add_quad(7, 6, 19, 18, 2);  add_quad(15, 14, 16, 19, 2)
+    add_quad(0, 1, 22, 23, 2);  add_quad(8, 9, 21, 22, 2)
+    add_quad(4, 5, 20, 21, 2);  add_quad(12, 13, 23, 20, 2)
+    add_tri_out(2, 11, 17, 3);  add_tri_out(10, 7, 18, 3)
+    add_tri_out(6, 15, 19, 3);  add_tri_out(14, 3, 16, 3)
+    add_tri_out(1, 22, 8, 3);   add_tri_out(9, 21, 4, 3)
+    add_tri_out(5, 20, 12, 3);  add_tri_out(13, 23, 0, 3)
+    return verts, idx, grp
+end
+
+local function make_cube_lattice(nx, ny, nz, csz, spread)
+    local verts, idx = {}, {}
+    local vn, ni = 0, 0
+    local hs = csz * 0.5
+    local ox0, oy0, oz0 = (nx - 1) * 0.5 * spread, (ny - 1) * 0.5 * spread, (nz - 1) * 0.5 * spread
+    local c_idx = { 0,1,2, 0,2,3, 5,4,7, 5,7,6, 4,0,3, 4,3,7, 1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0 }
+    for iz = 0, nz - 1 do
+        local cz = iz * spread - oz0
+        for iy = 0, ny - 1 do
+            local cy = iy * spread - oy0
+            for ix = 0, nx - 1 do
+                local cx = ix * spread - ox0
+                local base = math_floor(vn / 3)
+                verts[vn+1]=cx-hs; verts[vn+2]=cy-hs; verts[vn+3]=cz+hs
+                verts[vn+4]=cx+hs; verts[vn+5]=cy-hs; verts[vn+6]=cz+hs
+                verts[vn+7]=cx+hs; verts[vn+8]=cy+hs; verts[vn+9]=cz+hs
+                verts[vn+10]=cx-hs; verts[vn+11]=cy+hs; verts[vn+12]=cz+hs
+                verts[vn+13]=cx-hs; verts[vn+14]=cy-hs; verts[vn+15]=cz-hs
+                verts[vn+16]=cx+hs; verts[vn+17]=cy-hs; verts[vn+18]=cz-hs
+                verts[vn+19]=cx+hs; verts[vn+20]=cy+hs; verts[vn+21]=cz-hs
+                verts[vn+22]=cx-hs; verts[vn+23]=cy+hs; verts[vn+24]=cz-hs
+                vn = vn + 24
+                for k = 1, 36 do idx[ni + k] = base + c_idx[k] end
+                ni = ni + 36
+            end
+        end
+    end
+    return verts, idx
+end
+
+local pk = math_floor(safe_clamp(prim_kind, 0, 10, 0))
 if pk == 8 then
     local sw = math_floor(safe_clamp(res_w, 64, 3840, 1280))
     local sh = math_floor(safe_clamp(res_h, 64, 2160, 720))
@@ -896,23 +1329,37 @@ end
 local rad = safe_clamp(prim_rad, 0.1, 5.0, 1.15)
 local segs = math_floor(safe_clamp(prim_segs, 8, 64, 32))
 local rings = math_floor(safe_clamp(prim_rings, 6, 48, 20))
-local verts, idx
+local p_cut = safe_clamp(prim_cut, 0.0, 100.0, 42.0)
+local c2r, c2g, c2b = unpack_rgb01(prim_c2)
+local c3r, c3g, c3b = unpack_rgb01(prim_c3)
+local g_nx = math_floor(safe_clamp(cg_nx, 1, 12, 4))
+local g_ny = math_floor(safe_clamp(cg_ny, 1, 12, 4))
+local g_nz = math_floor(safe_clamp(cg_nz, 1, 12, 4))
+local g_sz = safe_clamp(cg_size, 0.05, 2.0, 0.28)
+local g_sp = safe_clamp(cg_spread, 0.1, 3.0, 0.55)
+local cam3d_p = (prim_cam3d ~= 0 and prim_cam3d ~= false)
+
+local verts, idx, face_grp
 if pk == 0 then
     verts, idx = make_sphere(rad, segs, rings)
 elseif pk == 1 then
     verts, idx = make_box(safe_clamp(cb_sx, 0.1, 5.0, 1.5), safe_clamp(cb_sy, 0.1, 5.0, 1.5), safe_clamp(cb_sz, 0.1, 5.0, 1.5))
 elseif pk == 2 then
     verts, idx = make_torus(rad, safe_clamp(tr_minor, 0.05, 2.5, 0.36), segs, rings)
+elseif pk == 9 then
+    verts, idx, face_grp = make_rhombicuboctahedron(rad, p_cut)
+elseif pk == 10 then
+    verts, idx = make_cube_lattice(g_nx, g_ny, g_nz, g_sz, g_sp)
 else
     verts, idx = make_platonic(pk - 3, rad)
 end
 
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
-if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+if subdiv > 0 and pk ~= 10 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
     local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
     if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
-        verts, idx = nv_arr, ni_arr
+        verts, idx, face_grp = nv_arr, ni_arr, nil
     end
 end
 
@@ -935,7 +1382,7 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if wireframe == 0 and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
     local rendered, sc, sc_gc = false, nil, nil
     local ok_run = pcall(function()
         sc = sgfx.pbr_scene_create(out_w, out_h)
@@ -945,11 +1392,32 @@ if wireframe == 0 and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and
         sgfx.pbr_add_light(sc, 0, lx, ly, lz, srgb_to_lin(lr_s)*l_int, srgb_to_lin(lg_s)*l_int, srgb_to_lin(lb_s)*l_int, 10.0, (cast_shadow ~= 0))
         sgfx.pbr_add_light(sc, 0, -lx, -ly*0.4+0.3, -lz, 0.35*ibl_v, 0.45*ibl_v, 0.65*ibl_v, 10.0, false)
         sgfx.pbr_set_ibl_sh(sc, { 0.22*ibl_v,0.25*ibl_v,0.30*ibl_v, 0.09*ibl_v,0.11*ibl_v,0.15*ibl_v, 0.04*ibl_v,0.04*ibl_v,0.05*ibl_v, 0.03*ibl_v,0.03*ibl_v,0.03*ibl_v, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0 })
-        local mid = sgfx.pbr_add_mesh(sc, verts, idx)
-        sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
-            safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
-            safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
-            safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+        if face_grp then
+            local g_idx = { {}, {}, {} }
+            local g_col = { { ar, ag, ab }, { c2r, c2g, c2b }, { c3r, c3g, c3b } }
+            for ti = 1, #face_grp do
+                local gi = face_grp[ti]
+                local dst_i = g_idx[gi]
+                local base_i = (ti - 1) * 3
+                dst_i[#dst_i+1] = idx[base_i+1]; dst_i[#dst_i+1] = idx[base_i+2]; dst_i[#dst_i+1] = idx[base_i+3]
+            end
+            for gi = 1, 3 do
+                if #g_idx[gi] >= 3 then
+                    local mid = sgfx.pbr_add_mesh(sc, verts, g_idx[gi])
+                    local gc = g_col[gi]
+                    sgfx.pbr_set_material(sc, mid, srgb_to_lin(gc[1]), srgb_to_lin(gc[2]), srgb_to_lin(gc[3]),
+                        safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+                        safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+                        safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+                end
+            end
+        else
+            local mid = sgfx.pbr_add_mesh(sc, verts, idx)
+            sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
+                safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+                safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+                safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+        end
         obj.clearbuffer("object", out_w, out_h)
         local dst, rw, rh = obj.getpixeldata("object", "rgba")
         if dst and rw == out_w and rh == out_h then
@@ -978,9 +1446,13 @@ end
 
 obj.load("figure", "四角形", 0xffffff, 4)
 local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local world_sc = out_h * 0.30
 local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
 local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
 local function project_pt(x, y, z)
+    if cam3d_p then
+        return x * world_sc, -y * world_sc, -z * world_sc
+    end
     local dz = math_max(0.05, c_dist - z)
     local s = focal / dz
     return x * s, -y * s, -z * 100.0
@@ -999,7 +1471,14 @@ if wireframe ~= 0 then
         local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
         local dx, dy = x1 - x0, y1 - y0
         local l = math_sqrt(dx*dx + dy*dy)
-        if l < 1e-3 then return end
+        if l < 1e-3 then
+            if not cam3d_p then return end
+            wn = wn + 1; wverts[wn] = { x0+line_w, y0, z0, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x1+line_w, y1, z1, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x1-line_w, y1, z1, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x0-line_w, y0, z0, wr, wg, wb, 1.0 }
+            return
+        end
         local nx, ny = (-dy/l)*line_w, (dx/l)*line_w
         wn = wn + 1; wverts[wn] = { x0+nx, y0+ny, z0, wr, wg, wb, 1.0 }
         wn = wn + 1; wverts[wn] = { x1+nx, y1+ny, z1, wr, wg, wb, 1.0 }
@@ -1012,7 +1491,9 @@ if wireframe ~= 0 then
 end
 
 local tris, tn = {}, 0
+local ti_cnt = 0
 for i = 1, #idx, 3 do
+    ti_cnt = ti_cnt + 1
     local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
     local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
     local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
@@ -1026,15 +1507,21 @@ for i = 1, #idx, 3 do
         local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
         local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
         vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
-        if nx*vx_c + ny*vy_c + nz*vz_c > -0.1 then
-            local ndl = math_max(0.0, nx*lx + ny*ly + nz*lz)
+        if cam3d_p or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
+            local fr, fg, fb = ar, ag, ab
+            if face_grp then
+                local g = face_grp[ti_cnt]
+                if g == 2 then fr, fg, fb = c2r, c2g, c2b
+                elseif g == 3 then fr, fg, fb = c3r, c3g, c3b end
+            end
+            local ndl = cam3d_p and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
             local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
             local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
             local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
             local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
-            local rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
-            local rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
-            local rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+            local rr = lin_to_srgb(srgb_to_lin(fr)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+            local rg = lin_to_srgb(srgb_to_lin(fg)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+            local rb = lin_to_srgb(srgb_to_lin(fb)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
             local sx0, sy0, sz0 = project_pt(x0, y0, z0)
             local sx1, sy1, sz1 = project_pt(x1, y1, z1)
             local sx2, sy2, sz2 = project_pt(x2, y2, z2)
@@ -1042,7 +1529,7 @@ for i = 1, #idx, 3 do
         end
     end
 end
-table.sort(tris, function(a, b) return a[1] < b[1] end)
+if not cam3d_p and tn > 1 then tbl_sort(tris, sort_asc_p1) end
 local tverts, tvn = {}, 0
 for i = 1, tn do
     local tr = tris[i]
@@ -1076,7 +1563,9 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --track@tn_lw:線太さ,0.5,16,2.2,0.1
 --hide@tn_lw:tn_draw==0
 --group:視点配色,true
+--check@tn_cam3d:3Dカメラ直描,0
 --track@tn_fov:視野角,20,120,60,0.5
+--hide@tn_fov:tn_cam3d==1
 --track@tn_rx:X回転,-360,360,0,0.5
 --track@tn_ry:Y回転,-360,360,0,0.5
 --track@tn_rz:Z回転,-360,360,0,0.5
@@ -1255,6 +1744,7 @@ local rz_a   = safe_clamp(tn_rz, -360.0, 360.0, 0.0) * DEG2RAD
 local fog_k  = safe_clamp(tn_fog, 0.0, 100.0, 65.0) * 0.01
 local emit_v = safe_clamp(tn_emit, 0.0, 4.0, 0.55)
 local sd     = math_floor(safe_clamp(tn_seed, 1, 9999, 2026))
+local cam3d_t = (tn_cam3d ~= 0 and tn_cam3d ~= false)
 local t      = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 
 local c1r, c1g, c1b = unpack_rgb01(tn_c1)
@@ -1337,6 +1827,99 @@ local function facet_color(iz, ir, nz_f, nr_f, cell_id)
     elseif cmode == 3 then u = ((cell_id + ir) % 2 == 0) and 0.0 or 1.0
     else u = hash01(cell_id * 17 + ir, sd, 91) end
     return c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
+end
+
+if cam3d_t then
+    local verts3, v3n = {}, 0
+    local stride = nr + 1
+    local inv_fog_d = 1.0 / math_max(depth, 100.0)
+    local z_center = (shape == 0) and (depth * 0.5 + 90.0) or cam_offset_z
+    local function push_seg3(ax, ay, az, bx, by, bz, r, g, b, a, hw_l)
+        local pr, pg, pb = r * a, g * a, b * a
+        local dx, dy = bx - ax, by - ay
+        local px, py = -dy, dx
+        local pl = math_sqrt(px*px + py*py)
+        if pl < 1e-3 then px, py = hw_l, 0.0
+        else px, py = (px/pl)*hw_l, (py/pl)*hw_l end
+        verts3[v3n+1] = { ax+px, ay+py, az, pr, pg, pb, a }
+        verts3[v3n+2] = { bx+px, by+py, bz, pr, pg, pb, a }
+        verts3[v3n+3] = { bx-px, by-py, bz, pr, pg, pb, a }
+        verts3[v3n+4] = { ax+px, ay+py, az, pr, pg, pb, a }
+        verts3[v3n+5] = { bx-px, by-py, bz, pr, pg, pb, a }
+        verts3[v3n+6] = { ax-px, ay-py, az, pr, pg, pb, a }
+        v3n = v3n + 6
+    end
+    for iz = 0, nz - 1 do
+        local cell_id = (shape == 1) and (iz % nz) or (iz + scroll_i)
+        for ir = 0, nr - 1 do
+            local i00 = iz * stride + ir + 1
+            local i10 = iz * stride + (ir + 1) + 1
+            local i01 = (iz + 1) * stride + ir + 1
+            local i11 = (iz + 1) * stride + (ir + 1) + 1
+            local x00, y00, z00 = grid_x[i00], grid_y[i00], grid_z[i00] - z_center
+            local x10, y10, z10 = grid_x[i10], grid_y[i10], grid_z[i10] - z_center
+            local x01, y01, z01 = grid_x[i01], grid_y[i01], grid_z[i01] - z_center
+            local x11, y11, z11 = grid_x[i11], grid_y[i11], grid_z[i11] - z_center
+            local z_avg = 0.25 * (grid_z[i00] + grid_z[i10] + grid_z[i11] + grid_z[i01])
+            local fog_f = 1.0 - math_exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
+            fog_f = math_max(0.0, math_min(1.0, fog_f * fog_k))
+            local br, bg, bb = facet_color(iz, ir, nz, nr, cell_id)
+            if dmode == 3 then
+                local pr_r = math_max(1.5, lw * 1.8)
+                local r = br * (1.0 - fog_f) + fgr * fog_f
+                local g = bg * (1.0 - fog_f) + fgg * fog_f
+                local b = bb * (1.0 - fog_f) + fgb * fog_f
+                local a = math_max(0.10, 1.0 - fog_f * 0.85)
+                local pr, pg, pb = r * a, g * a, b * a
+                verts3[v3n+1] = { x00-pr_r, y00-pr_r, z00, pr, pg, pb, a }
+                verts3[v3n+2] = { x00+pr_r, y00-pr_r, z00, pr, pg, pb, a }
+                verts3[v3n+3] = { x00+pr_r, y00+pr_r, z00, pr, pg, pb, a }
+                verts3[v3n+4] = { x00-pr_r, y00-pr_r, z00, pr, pg, pb, a }
+                verts3[v3n+5] = { x00+pr_r, y00+pr_r, z00, pr, pg, pb, a }
+                verts3[v3n+6] = { x00-pr_r, y00+pr_r, z00, pr, pg, pb, a }
+                v3n = v3n + 6
+            else
+                if dmode == 0 or dmode == 2 then
+                    local ux, uy, uz = x10 - x00, y10 - y00, z10 - z00
+                    local vx, vy, vz = x01 - x00, y01 - y00, z01 - z00
+                    local nx, ny, nz_v = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+                    local nl = math_sqrt(nx*nx + ny*ny + nz_v*nz_v) + 1e-6
+                    local ndl = math_abs((nx*0.35 - ny*0.55 - nz_v*0.75) / nl)
+                    local shade = 0.28 + 0.74 * ndl
+                    local r = math_min(1.6, br * shade * (1.0 + emit_v * 0.25)) * (1.0 - fog_f) + fgr * fog_f
+                    local g = math_min(1.6, bg * shade * (1.0 + emit_v * 0.25)) * (1.0 - fog_f) + fgg * fog_f
+                    local b = math_min(1.6, bb * shade * (1.0 + emit_v * 0.25)) * (1.0 - fog_f) + fgb * fog_f
+                    local a = math_max(0.12, 1.0 - fog_f * 0.65)
+                    local pr, pg, pb = r * a, g * a, b * a
+                    verts3[v3n+1] = { x00, y00, z00, pr, pg, pb, a }
+                    verts3[v3n+2] = { x10, y10, z10, pr, pg, pb, a }
+                    verts3[v3n+3] = { x11, y11, z11, pr, pg, pb, a }
+                    verts3[v3n+4] = { x00, y00, z00, pr, pg, pb, a }
+                    verts3[v3n+5] = { x11, y11, z11, pr, pg, pb, a }
+                    verts3[v3n+6] = { x01, y01, z01, pr, pg, pb, a }
+                    v3n = v3n + 6
+                end
+                if dmode == 1 or dmode == 2 then
+                    local wr = (dmode == 2) and math_min(1.8, br * 1.35 + 0.25) or br
+                    local wg = (dmode == 2) and math_min(1.8, bg * 1.35 + 0.25) or bg
+                    local wb = (dmode == 2) and math_min(1.8, bb * 1.35 + 0.25) or bb
+                    local r = wr * (1.0 - fog_f) + fgr * fog_f
+                    local g = wg * (1.0 - fog_f) + fgg * fog_f
+                    local b = wb * (1.0 - fog_f) + fgb * fog_f
+                    local a = math_max(0.10, 0.95 * (1.0 - fog_f * 0.80))
+                    push_seg3(x00, y00, z00, x10, y10, z10, r, g, b, a, lw * 0.5)
+                    push_seg3(x00, y00, z00, x01, y01, z01, r, g, b, a, lw * 0.5)
+                end
+            end
+        end
+    end
+    obj.load("figure", "四角形", 0xffffff, 4)
+    if v3n >= 3 then
+        if dmode == 1 or dmode == 3 then obj.setoption("blend", "add") end
+        obj.drawpoly(verts3, 3)
+        if dmode == 1 or dmode == 3 then obj.setoption("blend", "none") end
+    end
+    return
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)

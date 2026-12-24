@@ -478,13 +478,17 @@ if w > 0 and h > 0 and energy > 0.002 and (d_gl > 0.005 or d_ca > 0.005 or d_bl 
 end
 
 @音声バス
---information:Aul2Box 音声バス (音声データ取得・MIR 6指標を _G._AUL2_BUS.audio へ公開)
+--information:Aul2Box 音声バス (音声データ取得・MIR 6指標＋任意Hz帯域・64帯スペクトル・時間ズレFを _G._AUL2_BUS.audio へ公開)
 --label:Aul2Box\音連動
 --require:2003500
 --filter
 --track@bus_ch:配信CH,1,16,1,1
 --track@sens:感度,0.1,10,2.0,0.05
 --track@beat_decay:ビート減衰,1,20,7.5,0.2
+--track@bus_fmin:指定最小Hz,20,20000,80,10
+--track@bus_fmax:指定最大Hz,20,20000,400,10
+--trackgroup@bus_fmin,bus_fmax:指定帯域Hz
+--track@bus_foff:時間ズレF,-30,30,0,1
 --check@beat_bpm_sync:BPM補助,1
 --check@pub_on:配信有効,1
 
@@ -525,6 +529,10 @@ if pub_on == 0 then return end
 local ch = math_floor(safe_clamp(bus_ch, 1, 16, 1))
 local sv = safe_clamp(sens, 0.1, 10.0, 2.0)
 local bdec = safe_clamp(beat_decay, 1.0, 20.0, 7.5)
+local fmin_hz = safe_clamp(bus_fmin, 20.0, 20000.0, 80.0)
+local fmax_hz = safe_clamp(bus_fmax, 20.0, 20000.0, 400.0)
+if fmax_hz < fmin_hz then fmin_hz, fmax_hz = fmax_hz, fmin_hz end
+local foff = math_floor(safe_clamp(bus_foff, -30, 30, 0) + 0.5)
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
 local dt = 1.0 / fps
@@ -576,13 +584,14 @@ if not st then
         end
         _G._AU2_AUDIO_BUS_ST[oldest_k] = nil
     end
-    st = { last_frame = -1, last_sig = nil, was_seek = true, mir_h = nil, mir_gc = nil, mir_sr = 0, prev_bins = {}, cur_bins = {}, prev_onset_env = 0.0, onset_env = 0.0, bus_data = nil, f_bins84 = nil, f_nat_res = nil, f_pcm_rms = 0.0, f_pcm_peak = 0.0, f_used_native = false, seq = _G._AU2_AUDIO_BUS_SEQ }
+    st = { last_frame = -1, last_sig = nil, was_seek = true, mir_h = nil, mir_gc = nil, mir_sr = 0, prev_bins = {}, cur_bins = {}, prev_onset_env = 0.0, onset_env = 0.0, bus_data = nil, f_bins84 = nil, f_nat_res = nil, f_pcm_rms = 0.0, f_pcm_peak = 0.0, f_used_native = false, f_spec = nil, f_sr = 48000, hist_ring = {}, seq = _G._AU2_AUDIO_BUS_SEQ }
     _G._AU2_AUDIO_BUS_ST[key] = st
 else
     st.seq = _G._AU2_AUDIO_BUS_SEQ
+    if type(st.hist_ring) ~= "table" then st.hist_ring = {} end
 end
 local frame_changed = (frame ~= st.last_frame)
-local param_sig = string.format("%.4f:%.3f:%d", sv, bdec, (beat_bpm_sync ~= 0) and 1 or 0)
+local param_sig = string.format("%.4f:%.3f:%.1f:%.1f:%d:%d", sv, bdec, fmin_hz, fmax_hz, foff, (beat_bpm_sync ~= 0) and 1 or 0)
 local param_changed = (param_sig ~= st.last_sig)
 local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
 
@@ -608,7 +617,7 @@ if frame_changed or param_changed or not st.f_bins84 then
         eff_seek = (st.was_seek == true)
     end
 
-    local bins84, nat_res, pcm_rms, pcm_peak, used_native
+    local bins84, nat_res, pcm_rms, pcm_peak, used_native, cur_spec, cur_sr
     if frame_changed or not st.f_bins84 then
         local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
         local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
@@ -616,6 +625,8 @@ if frame_changed or param_changed or not st.f_bins84 then
         local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
         local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
         local sr_sig = math_floor(sr + 0.5)
+        cur_spec = has_spec and spec_buf or nil
+        cur_sr = sr
 
         bins84, nat_res, used_native = {}, nil, false
         if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
@@ -676,6 +687,8 @@ if frame_changed or param_changed or not st.f_bins84 then
             st.f_pcm_rms = pcm_rms
             st.f_pcm_peak = pcm_peak
             st.f_used_native = used_native
+            st.f_spec = cur_spec
+            st.f_sr = cur_sr
         end
     else
         bins84 = st.f_bins84
@@ -683,6 +696,8 @@ if frame_changed or param_changed or not st.f_bins84 then
         pcm_rms = st.f_pcm_rms or 0.0
         pcm_peak = st.f_pcm_peak or 0.0
         used_native = st.f_used_native == true
+        cur_spec = st.f_spec
+        cur_sr = st.f_sr or 48000
     end
 
     local b_lo, b_mid, b_hi, flux_all = 0.0, 0.0, 0.0, 0.0
@@ -716,26 +731,110 @@ if frame_changed or param_changed or not st.f_bins84 then
     local m_rms = (nat_res and nat_res.env) and (nat_res.env * 3.5) or (pcm_rms * 3.2)
     local m_peak = math_max(pcm_peak, m_rms)
     local function cl(v, hi) return math_max(0.0, math_min(hi, v)) end
-    out_bus_data = {
-        rms       = cl(m_rms * sv, 4.0),
-        peak      = cl(m_peak * sv, 4.0),
-        bass      = cl(m_bass * sv, 4.0),
-        mid       = cl(m_mid * sv, 4.0),
-        treble    = cl(m_treble * sv, 4.0),
-        beat      = cl(next_onset * sv, 4.0),
-        bpm_pulse = cl(bpm_pulse, 1.0),
-        energy    = cl(m_rms * sv, 3.0),
-        frame     = frame
+
+    -- Compute 64-band log-spaced spectrum64 (20Hz..nyquist) and custom_band [fmin_hz..fmax_hz]
+    local nyq = math_max(cur_sr * 0.5, 4000.0)
+    local spec64 = {}
+    local f_lo_s, f_hi_s = 20.0, math_min(20000.0, nyq)
+    local log_ratio = math_log(f_hi_s / f_lo_s)
+    local ns_raw = (type(cur_spec) == "table") and #cur_spec or 0
+    local cqt_f0 = 32.70319566
+    local inv_log2 = 1.0 / math_log(2.0)
+    for b = 1, 64 do
+        local fb = f_lo_s * math_exp(((b - 1) / 63.0) * log_ratio)
+        local mag = 0.0
+        if ns_raw > 0 then
+            local fbin = (fb / nyq) * ns_raw
+            local i0 = math_max(1, math_min(ns_raw, math_floor(fbin) + 1))
+            local i1 = math_min(ns_raw, i0 + 1)
+            local fr = fbin - math_floor(fbin)
+            mag = ((cur_spec[i0] or 0.0) * (1.0 - fr) + (cur_spec[i1] or 0.0) * fr) * 0.0025 * 1.8
+        else
+            local cqt_k = math_log(math_max(fb, cqt_f0) / cqt_f0) * inv_log2 * 12.0 + 1.0
+            local k0 = math_max(1, math_min(84, math_floor(cqt_k)))
+            local k1 = math_min(84, k0 + 1)
+            local fr = math_max(0.0, math_min(1.0, cqt_k - k0))
+            mag = ((bins84[k0] or 0.0) * (1.0 - fr) + (bins84[k1] or 0.0) * fr) * sk
+        end
+        spec64[b] = cl(mag * sv, 4.0)
+    end
+
+    local custom_sum, custom_cnt = 0.0, 0
+    if ns_raw > 0 then
+        local b0 = math_max(1, math_min(ns_raw, math_floor((fmin_hz / nyq) * ns_raw) + 1))
+        local b1 = math_max(b0, math_min(ns_raw, math_floor((fmax_hz / nyq) * ns_raw) + 1))
+        for i = b0, b1 do
+            custom_sum = custom_sum + math_max(0.0, (cur_spec[i] or 0.0) * 0.0025)
+            custom_cnt = custom_cnt + 1
+        end
+        custom_sum = (custom_cnt > 0) and ((custom_sum / custom_cnt) * 1.8) or 0.0
+    else
+        local k0 = math_max(1, math_min(84, math_floor(math_log(math_max(fmin_hz, cqt_f0) / cqt_f0) * inv_log2 * 12.0) + 1))
+        local k1 = math_max(k0, math_min(84, math_floor(math_log(math_max(fmax_hz, cqt_f0) / cqt_f0) * inv_log2 * 12.0) + 1))
+        for i = k0, k1 do
+            custom_sum = custom_sum + math_max(0.0, bins84[i] or 0.0)
+            custom_cnt = custom_cnt + 1
+        end
+        custom_sum = (custom_cnt > 0) and ((custom_sum / custom_cnt) * sk) or 0.0
+    end
+
+    local cur_snap = {
+        rms         = cl(m_rms * sv, 4.0),
+        peak        = cl(m_peak * sv, 4.0),
+        bass        = cl(m_bass * sv, 4.0),
+        mid         = cl(m_mid * sv, 4.0),
+        treble      = cl(m_treble * sv, 4.0),
+        beat        = cl(next_onset * sv, 4.0),
+        bpm_pulse   = cl(bpm_pulse, 1.0),
+        energy      = cl(m_rms * sv, 3.0),
+        custom_band = cl(custom_sum * sv, 4.0),
+        spectrum64  = spec64,
+        fmin        = fmin_hz,
+        fmax        = fmax_hz,
+        foff        = foff,
+        frame       = frame
     }
     if not is_ref then
-        st.bus_data = out_bus_data
+        st.hist_ring[frame] = cur_snap
+        if frame > 96 then st.hist_ring[frame - 96] = nil end
         st.last_sig = param_sig
     end
+
+    if foff == 0 then
+        out_bus_data = cur_snap
+    else
+        local target_f = math_max(0, frame + foff)
+        local hist_hit = st.hist_ring[target_f]
+        if type(hist_hit) == "table" then
+            out_bus_data = hist_hit
+        elseif foff < 0 then
+            local best_f, best_s = -1, cur_snap
+            for hf, hs in pairs(st.hist_ring) do
+                if hf <= target_f and hf > best_f then best_f, best_s = hf, hs end
+            end
+            out_bus_data = best_s
+        else
+            local look_bpm = bpm_pulse
+            if beat_bpm_sync ~= 0 then
+                local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + target_f) * dt)) or (safe_clamp(obj.time, 0.0, 1e6, frame * dt) + foff * dt)
+                look_bpm = eval_bpm_pulse(scene_t)
+            end
+            out_bus_data = {
+                rms = cur_snap.rms, peak = cur_snap.peak, bass = cur_snap.bass,
+                mid = cur_snap.mid, treble = cur_snap.treble,
+                beat = cl(math_max(cur_snap.beat, look_bpm * 0.65 * sv), 4.0),
+                bpm_pulse = cl(look_bpm, 1.0), energy = cur_snap.energy,
+                custom_band = cur_snap.custom_band, spectrum64 = cur_snap.spectrum64,
+                fmin = fmin_hz, fmax = fmax_hz, foff = foff, frame = target_f
+            }
+        end
+    end
+    if not is_ref then st.bus_data = out_bus_data end
 end
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
-_G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, bpm_pulse = 0, energy = 0, frame = frame }
+_G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, bpm_pulse = 0, energy = 0, custom_band = 0, spectrum64 = {}, fmin = fmin_hz, fmax = fmax_hz, foff = foff, frame = frame }
 
 @画像波形
 --information:Aul2Box 画像波形 (自レイヤー画像UV切出し 2DブロックVU/3D立体棒/3D円筒ロール音声スペクトラム)

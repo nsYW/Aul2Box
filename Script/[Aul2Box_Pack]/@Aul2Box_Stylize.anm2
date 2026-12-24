@@ -1,14 +1,18 @@
 @ランダムフィルタ
---information:Aul2Box Stylize: ランダムラスター・色ずれ・Twitch抽動・ランダム帯・明滅拡大・カスタム閾値 v4.0
+--information:Aul2Box Stylize: ランダムラスター・色ずれ・Twitch抽動・ランダム帯・明滅拡大・カスタム閾値・ランダム単色化 v4.1
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5
+--select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5,ランダム単色=6
 --track@rf_th1:閾値小,0,100,50,0.5
+--hide@rf_th1:rf_preset==6
 --track@rf_th2:閾値大,0,100,90,0.5
 --hide@rf_th2:rf_preset==3
+--hide@rf_th2:rf_preset==6
 --track@rf_intv:切替間隔,0,2,0,0.01
+--hide@rf_intv:rf_preset==6
 --track@rf_seed:シード,0,9999,1,1
+--hide@rf_seed:rf_preset==6
 --group@grp_rc:振幅方向,true
 --hide@grp_rc:rf_preset>1
 --track@rf_w1:横幅小,0,1000,50,1
@@ -65,6 +69,19 @@
 --string@rf_p3:項目3,
 --track@rf_v3:値3,-2000,2000,0,0.5
 --check@rf_scale_v:強弱連動,1
+--group@grp_rmono:ランダム単色,true
+--hide@grp_rmono:rf_preset~=6
+--track@rm_intv:更新間隔F,1,120,10,1
+--track@rm_white:白上限,0,255,0,1
+--track@rm_black:黒下限,0,255,0,1
+--track@rm_str:単色強さ,0,100,100,0.5
+--check@rm_keep_luma:輝度保持,1
+--check@rm_rand_hue:色相乱数,0
+--check@rm_rand_inv:輝度反転乱数,0
+--select@rm_pal_mode:配色方式=0,自由=0,パレット乱数=1,パレット順=2
+--colorlist@rm_cols:色1|色2|色3|色4,0xf43f5e|0x38bdf8|0x22c55e|0xfbbf24,8,position
+--hide@rm_cols:rm_pal_mode==0
+--track@rm_seed:単色シード,1,9999,1,1
 --[[pixelshader@npr_clean_raster:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -331,6 +348,60 @@ float4 ps_sty_rf_flt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(rf_flt_san(pre.r, 0.0f, 65000.0f), rf_flt_san(pre.g, 0.0f, 65000.0f), rf_flt_san(pre.b, 0.0f, 65000.0f), a);
 }
 ]]
+--[[pixelshader@ps_sty_rand_mono:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float monoR;
+    float monoG;
+    float monoB;
+    float strength;
+    float keepLuma;
+    float hueShiftRad;
+    float invertLum;
+    float pad0;
+};
+
+float rm_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 rm_rot_hue(float3 c, float ang) {
+    float cs = cos(ang);
+    float sn = sin(ang);
+    float3 k = float3(0.57735027f, 0.57735027f, 0.57735027f);
+    return saturate(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0f - cs));
+}
+
+float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float oa = rm_san(c.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 orig = clamp(max(c.rgb / max(oa, 1e-5f), 0.0f), 0.0f, 65000.0f);
+    float3 workRgb = orig;
+    if (invertLum > 0.5f) {
+        workRgb = saturate(1.0f - workRgb);
+    }
+    float3 mc = saturate(float3(monoR, monoG, monoB));
+    if (abs(hueShiftRad) > 1e-4f) {
+        mc = rm_rot_hue(mc, hueShiftRad);
+    }
+    float3 tinted = mc;
+    if (keepLuma > 0.5f) {
+        float lum = saturate(dot(workRgb, float3(0.2126f, 0.7152f, 0.0722f)));
+        float mLum = clamp(dot(mc, float3(0.2126f, 0.7152f, 0.0722f)), 0.02f, 0.98f);
+        if (lum <= mLum) {
+            tinted = mc * (lum / mLum);
+        } else {
+            tinted = lerp(mc, float3(1.0f, 1.0f, 1.0f), (lum - mLum) / (1.0f - mLum));
+        }
+    }
+    float3 outRgb = lerp(workRgb, saturate(tinted), saturate(strength));
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * oa;
+    return float4(rm_san(pre.r, 0.0f, 65000.0f), rm_san(pre.g, 0.0f, 65000.0f), rm_san(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -382,7 +453,7 @@ end
 local w, h = obj.w, obj.h
 if not (raw_type(w) == "number" and raw_type(h) == "number" and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local preset   = safe_int(rf_preset, 0, 5, 0)
+local preset   = safe_int(rf_preset, 0, 6, 0)
 local th1      = safe_num(rf_th1, 0.0, 100.0, 50.0)
 local th2      = safe_num(rf_th2, 0.0, 100.0, 90.0)
 local intv     = safe_num(rf_intv, 0.0, 2.0, 0.0)
@@ -614,7 +685,7 @@ elseif preset == 4 then
     if is_flt and has_ps and (math_abs(flt_a - 1.0) > 1e-4 or math_abs(flt_z - 1.0) > 1e-4) then
         obj.pixelshader("ps_sty_rf_flt", "object", "object", { flt_a, flt_z, 0.0, 0.0 }, "copy", "clamp")
     end
-else
+elseif preset == 5 then
     -- Preset 5: Authentic Satsuki Threshold Custom Filter with optional 2-tier strength scaling
     if not has_fx then return end
     local fname = (raw_type(rf_fname) == "string") and rf_fname:match("^%s*(.-)%s*$") or ""
@@ -661,6 +732,73 @@ else
     else
         pcall(obj.effect, fname, k1, val1, k2, val2, k3, val3)
     end
+else
+    -- Preset 6: Authentic [rikky] Random Monocolorization (frame-stepped vivid/palette/luma-preserving tint)
+    if not has_ps then return end
+    local intv_f = math_max(1, safe_int(rm_intv, 1, 120, 10))
+    local step_m = math_floor(frm / intv_f)
+    local rsd    = safe_int(rm_seed, 1, 9999, 1)
+    local wh_b   = safe_num(rm_white, 0.0, 255.0, 0.0) / 255.0
+    local bk_b   = safe_num(rm_black, 0.0, 255.0, 0.0) / 255.0
+    local lo_c   = math_min(wh_b, 1.0 - bk_b)
+    local hi_c   = math_max(wh_b, 1.0 - bk_b)
+    local str_m  = safe_num(rm_str, 0.0, 100.0, 100.0) * 0.01
+    local keep_l = (rm_keep_luma and rm_keep_luma ~= 0) and 1.0 or 0.0
+    local pal_m  = safe_int(rm_pal_mode, 0, 2, 0)
+    local hue_r  = (rm_rand_hue and rm_rand_hue ~= 0) and (h01_rf(step_m, 511, rsd) * TWO_PI) or 0.0
+    local inv_l  = (rm_rand_inv and rm_rand_inv ~= 0 and rf_rand_int(0, 1, -517, step_m, rsd) == 1) and 1.0 or 0.0
+
+    local mr, mg, mb = 1.0, 0.4, 0.3
+    local pal = {}
+    if raw_type(rm_cols) == "table" then
+        for i = 1, #rm_cols do
+            local entry = rm_cols[i]
+            local cval = (raw_type(entry) == "table") and (entry.col or entry[1]) or entry
+            local n = tonumber(cval)
+            if n and n == n then
+                local ci = math_floor(n) % 16777216
+                if ci < 0 then ci = ci + 16777216 end
+                pal[#pal + 1] = ci
+            end
+        end
+    end
+
+    if pal_m > 0 and #pal > 0 then
+        local idx_p
+        if pal_m == 1 then
+            idx_p = rf_rand_int(1, #pal, -505, step_m, rsd)
+        else
+            idx_p = (step_m % #pal) + 1
+        end
+        local ci = pal[idx_p] or pal[1]
+        local pr = (math_floor(ci / 65536) % 256) / 255.0
+        local pg = (math_floor(ci / 256) % 256) / 255.0
+        local pb = (ci % 256) / 255.0
+        local span_c = hi_c - lo_c
+        mr = lo_c + pr * span_c
+        mg = lo_c + pg * span_c
+        mb = lo_c + pb * span_c
+    else
+        local sec = rf_rand_int(0, 5, -501, step_m, rsd)
+        local mid = lo_c + (hi_c - lo_c) * h01_rf(step_m, 503, rsd)
+        if sec == 0 then
+            mr, mg, mb = hi_c, mid, lo_c
+        elseif sec == 1 then
+            mr, mg, mb = mid, hi_c, lo_c
+        elseif sec == 2 then
+            mr, mg, mb = lo_c, hi_c, mid
+        elseif sec == 3 then
+            mr, mg, mb = lo_c, mid, hi_c
+        elseif sec == 4 then
+            mr, mg, mb = mid, lo_c, hi_c
+        else
+            mr, mg, mb = hi_c, lo_c, mid
+        end
+    end
+
+    obj.pixelshader("ps_sty_rand_mono", "object", "object", {
+        mr, mg, mb, str_m, keep_l, hue_r, inv_l, 0.0
+    }, "copy", "clamp")
 end
 
 @油絵筆致
@@ -691,6 +829,11 @@ end
 --color@kake_paper:用紙色,0xfaf7f0
 --hide@kake_paper:kake_paper_a~=0
 --check@kake_inv:明暗反転,0
+--check@kake_line_pass:線画併用,0
+--select@kake_shape:網形状=0,直線=0,クロス=1,円点=2,四角=3,十字=4
+--track@kake_jitter:手描き揺,0,100,0,0.5
+--track@kake_blk_th:黒閾値,0,100,10,0.5
+--track@kake_wht_th:白閾値,0,100,92,0.5
 --group@grp_pt:点描設定,true
 --hide@grp_pt:st_mode~=2
 --track@pt_size:点サイズ,3,80,14,0.2
@@ -922,9 +1065,34 @@ cbuffer constant0 : register(b0) {
     float papG;
     float papB;
     float flags;
+    float width;
+    float height;
+    float shapeMode;
+    float jitterAmt;
+    float blkThresh;
+    float whtThresh;
+    float linePass;
     float pad0;
     float pad1;
+    float pad2;
 };
+
+float2 hash22_ka(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise_ka(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    float a = hash22_ka(i).x;
+    float b = hash22_ka(i + float2(1.0f, 0.0f)).x;
+    float c = hash22_ka(i + float2(0.0f, 1.0f)).x;
+    float d = hash22_ka(i + float2(1.0f, 1.0f)).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
 
 float analytic_stripe(float coord, float period, float duty, float fw) {
     float p = max(period, 1.5f);
@@ -936,22 +1104,52 @@ float analytic_stripe(float coord, float period, float duty, float fw) {
     return 1.0f - smoothstep(halfD - w, halfD + w, d);
 }
 
+float eval_kake_pat(float2 px, float ang, float period, float duty, float fw, uint sm) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float2 rp = float2(px.x * ca + px.y * sa, -px.x * sa + px.y * ca);
+    if (sm == 0u) {
+        return analytic_stripe(rp.x, period, duty, fw);
+    }
+    if (sm == 1u) {
+        return max(analytic_stripe(rp.x, period, duty, fw), analytic_stripe(rp.y, period, duty, fw));
+    }
+    float p = max(period, 2.0f);
+    float2 f = frac(rp / p) - 0.5f;
+    float aa = max(fw / p, 0.015f);
+    float rad = clamp(duty, 0.04f, 0.96f) * 0.48f;
+    if (sm == 2u) {
+        return 1.0f - smoothstep(rad - aa, rad + aa, length(f));
+    }
+    if (sm == 3u) {
+        return 1.0f - smoothstep(rad - aa, rad + aa, max(abs(f.x), abs(f.y)));
+    }
+    float arm1 = max(abs(f.x) * 0.85f, abs(f.y) * 2.35f);
+    float arm2 = max(abs(f.y) * 0.85f, abs(f.x) * 2.35f);
+    return 1.0f - smoothstep(rad - aa, rad + aa, min(arm1, arm2));
+}
+
+float ka_lum_at(float2 u) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    float3 r = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    return dot(r, float3(0.2126f, 0.7152f, 0.0722f));
+}
+
 float4 npr_kakeami(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 px = pos.xy;
+    if (jitterAmt > 1e-4f) {
+        float2 np = px * (0.14f / max(spacing * 0.25f, 0.5f));
+        float jx = (vnoise_ka(np) - 0.5f) * 2.0f;
+        float jy = (vnoise_ka(np + float2(17.3f, 9.1f)) - 0.5f) * 2.0f;
+        px += float2(jx, jy) * (jitterAmt * spacing * 0.38f);
+    }
+
     float ang0 = baseAngRad;
     float ang1 = baseAngRad + 1.57079633f;
     float ang2 = baseAngRad + 0.78539816f;
     float ang3 = baseAngRad - 0.78539816f;
-
-    float c0 = px.x * cos(ang0) + px.y * sin(ang0);
-    float c1 = px.x * cos(ang1) + px.y * sin(ang1);
-    float c2 = px.x * cos(ang2) + px.y * sin(ang2);
-    float c3 = px.x * cos(ang3) + px.y * sin(ang3);
-
-    float fw0 = max(fwidth(c0), 1.0f);
-    float fw1 = max(fwidth(c1), 1.0f);
-    float fw2 = max(fwidth(c2), 1.0f);
-    float fw3 = max(fwidth(c3), 1.0f);
+    float fw = max(max(fwidth(pos.x), fwidth(pos.y)), 1.0f);
 
     float4 s = src.SampleLevel(smp, uv, 0.0f);
     float a = ((asuint(s.a) & 0x7F800000u) != 0x7F800000u) ? saturate(s.a) : 0.0f;
@@ -966,30 +1164,52 @@ float4 npr_kakeami(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     bool papTrans = (fbits & 2u) != 0u;
     if (invLum) lum = 1.0f - lum;
 
+    uint sm = (uint)clamp(round(shapeMode), 0.0f, 4.0f);
     float nLay = clamp(floor(layers + 0.5f), 1.0f, 4.0f);
     float inkCov = 0.0f;
 
     float t0 = 1.0f - 0.5f / (nLay + 0.5f);
     float m0 = smoothstep(t0 + 0.08f, t0 - 0.08f, lum);
-    inkCov = max(inkCov, m0 * analytic_stripe(c0, spacing, boldFrac, fw0));
+    inkCov = max(inkCov, m0 * eval_kake_pat(px, ang0, spacing, boldFrac, fw, sm));
 
     if (nLay >= 2.0f) {
         float t1 = 1.0f - 1.5f / (nLay + 0.5f);
         float m1 = smoothstep(t1 + 0.08f, t1 - 0.08f, lum);
-        inkCov = max(inkCov, m1 * analytic_stripe(c1, spacing, boldFrac, fw1));
+        inkCov = max(inkCov, m1 * eval_kake_pat(px, ang1, spacing, boldFrac, fw, sm));
     }
     if (nLay >= 3.0f) {
         float t2 = 1.0f - 2.5f / (nLay + 0.5f);
         float m2 = smoothstep(t2 + 0.08f, t2 - 0.08f, lum);
-        inkCov = max(inkCov, m2 * analytic_stripe(c2, spacing * 0.92f, boldFrac, fw2));
+        inkCov = max(inkCov, m2 * eval_kake_pat(px, ang2, spacing * 0.92f, boldFrac, fw, sm));
     }
     if (nLay >= 4.0f) {
         float t3 = 1.0f - 3.5f / (nLay + 0.5f);
         float m3 = smoothstep(t3 + 0.08f, t3 - 0.08f, lum);
-        inkCov = max(inkCov, m3 * analytic_stripe(c3, spacing * 0.85f, boldFrac * 1.15f, fw3));
+        inkCov = max(inkCov, m3 * eval_kake_pat(px, ang3, spacing * 0.85f, boldFrac * 1.15f, fw, sm));
     }
-    float solidInk = smoothstep(0.10f, 0.02f, lum);
-    inkCov = saturate(max(inkCov, solidInk));
+
+    float wCut = smoothstep(saturate(whtThresh) - 0.04f, saturate(whtThresh) + 0.02f, lum);
+    inkCov *= (1.0f - wCut);
+    float bTh = saturate(blkThresh);
+    float solidInk = smoothstep(bTh + 0.04f, max(bTh - 0.02f, 0.0f), lum);
+    inkCov = max(inkCov, solidInk);
+
+    if (linePass > 0.5f) {
+        float2 invS = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+        float tl = ka_lum_at(uv + float2(-1.0f, -1.0f) * invS);
+        float tc = ka_lum_at(uv + float2( 0.0f, -1.0f) * invS);
+        float tr = ka_lum_at(uv + float2( 1.0f, -1.0f) * invS);
+        float ml = ka_lum_at(uv + float2(-1.0f,  0.0f) * invS);
+        float mr = ka_lum_at(uv + float2( 1.0f,  0.0f) * invS);
+        float bl = ka_lum_at(uv + float2(-1.0f,  1.0f) * invS);
+        float bc = ka_lum_at(uv + float2( 0.0f,  1.0f) * invS);
+        float br = ka_lum_at(uv + float2( 1.0f,  1.0f) * invS);
+        float gx = (3.0f * (tr - tl) + 10.0f * (mr - ml) + 3.0f * (br - bl)) * (1.0f / 16.0f);
+        float gy = (3.0f * (bl - tl) + 10.0f * (bc - tc) + 3.0f * (br - tr)) * (1.0f / 16.0f);
+        float edge = smoothstep(0.08f, 0.24f, sqrt(gx * gx + gy * gy));
+        inkCov = max(inkCov, edge);
+    }
+    inkCov = saturate(inkCov);
 
     float3 inkCol = float3(inkR, inkG, inkB);
     float3 papCol = float3(papR, papG, papB);
@@ -1164,7 +1384,14 @@ elseif sm == 1 then
         safe_num(kake_thresh, -0.5, 0.5, 0.0),
         ir, ig, ib,
         pr, pg, pb,
-        flags, 0.0, 0.0
+        flags,
+        w, h,
+        safe_int(kake_shape, 0, 4, 0),
+        safe_num(kake_jitter, 0.0, 100.0, 0.0) * 0.01,
+        safe_num(kake_blk_th, 0.0, 100.0, 10.0) * 0.01,
+        safe_num(kake_wht_th, 0.0, 100.0, 92.0) * 0.01,
+        (kake_line_pass and kake_line_pass ~= 0) and 1.0 or 0.0,
+        0.0, 0.0, 0.0
     }, "copy", "clamp")
 else
     local br, bg, bb = unpack_rgb01(pt_bg)
@@ -1192,10 +1419,25 @@ end
 --group@grp_line:線画設定,true
 --hide@grp_line:ln_mode>4
 --track@line_thresh:閾値,1,200,35,0.5
+--track@line_th2:下限閾値,0,200,15,0.5
+--hide@line_th2:ln_mode~=2
 --track@line_thick:線太さ,0.5,12,2.0,0.1
 --track@line_rough:揺らぎ,0,100,35,0.5
 --hide@line_rough:ln_mode<3
+--track@line_spd:変化速度,0,10,0,0.05
+--hide@line_spd:ln_mode<3
 --color@line_col:線色,0x14141c
+--check@line_keep_col:元色保持,0
+--hide@line_keep_col:ln_mode==4
+--check@line_alpha_src:αエッジ抽出,0
+--hide@line_alpha_src:ln_mode==4
+--check@line_rgb_edge:RGB別抽出,0
+--hide@line_rgb_edge:ln_mode==4
+--track@line_ox:ズレX,-100,100,0,0.5
+--hide@line_ox:ln_mode==4
+--track@line_oy:ズレY,-100,100,0,0.5
+--hide@line_oy:ln_mode==4
+--trackgroup@line_ox,line_oy:エッジズレ
 --check@line_trans:背景透過,0
 --color@line_bg:背景色,0xffffff
 --hide@line_bg:line_trans~=0
@@ -1238,7 +1480,15 @@ cbuffer constant0 : register(b0) {
     float mixOrig;
     float bgTrans;
     float seedVal;
+    float thresh2;
+    float keepCol;
+    float alphaSrc;
+    float rgbEdge;
+    float offX;
+    float offY;
+    float timePhase;
     float pad0;
+    float pad1;
 };
 
 float2 hash22_ln(float2 p, float sd) {
@@ -1258,26 +1508,46 @@ float vnoise_ln(float2 p, float sd) {
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
 
-float sample_lum(float2 u, out float aOut) {
-    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
-    aOut = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
-    float3 rgb = (aOut > 1e-5f) ? max(c.rgb / aOut, 0.0f) : float3(0.0f, 0.0f, 0.0f);
-    return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+float4 sample_bounds_ln(float2 u) {
+    float inB = (u.x >= 0.0f && u.x <= 1.0f && u.y >= 0.0f && u.y <= 1.0f) ? 1.0f : 0.0f;
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f) * inB;
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    float3 rgb = (a > 1e-5f) ? clamp(max(c.rgb / a, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(rgb, a);
 }
 
-float2 scharr_grad(float2 baseUv, float stepPx, float2 invSize) {
-    float aDum = 0.0f;
-    float tl = sample_lum(baseUv + float2(-stepPx, -stepPx) * invSize, aDum);
-    float tc = sample_lum(baseUv + float2(   0.0f, -stepPx) * invSize, aDum);
-    float tr = sample_lum(baseUv + float2( stepPx, -stepPx) * invSize, aDum);
-    float ml = sample_lum(baseUv + float2(-stepPx,    0.0f) * invSize, aDum);
-    float mr = sample_lum(baseUv + float2( stepPx,    0.0f) * invSize, aDum);
-    float bl = sample_lum(baseUv + float2(-stepPx,  stepPx) * invSize, aDum);
-    float bc = sample_lum(baseUv + float2(   0.0f,  stepPx) * invSize, aDum);
-    float br = sample_lum(baseUv + float2( stepPx,  stepPx) * invSize, aDum);
+float sample_scalar_ln(float2 u, float useAlpha) {
+    float4 s = sample_bounds_ln(u);
+    if (useAlpha > 0.5f) return s.a;
+    return dot(s.rgb, float3(0.2126f, 0.7152f, 0.0722f)) * s.a;
+}
+
+float2 scharr_grad_s(float2 baseUv, float stepPx, float2 invSize, float useAlpha) {
+    float tl = sample_scalar_ln(baseUv + float2(-stepPx, -stepPx) * invSize, useAlpha);
+    float tc = sample_scalar_ln(baseUv + float2(   0.0f, -stepPx) * invSize, useAlpha);
+    float tr = sample_scalar_ln(baseUv + float2( stepPx, -stepPx) * invSize, useAlpha);
+    float ml = sample_scalar_ln(baseUv + float2(-stepPx,    0.0f) * invSize, useAlpha);
+    float mr = sample_scalar_ln(baseUv + float2( stepPx,    0.0f) * invSize, useAlpha);
+    float bl = sample_scalar_ln(baseUv + float2(-stepPx,  stepPx) * invSize, useAlpha);
+    float bc = sample_scalar_ln(baseUv + float2(   0.0f,  stepPx) * invSize, useAlpha);
+    float br = sample_scalar_ln(baseUv + float2( stepPx,  stepPx) * invSize, useAlpha);
     float gx = (3.0f * (tr - tl) + 10.0f * (mr - ml) + 3.0f * (br - bl)) * (1.0f / 16.0f);
     float gy = (3.0f * (bl - tl) + 10.0f * (bc - tc) + 3.0f * (br - tr)) * (1.0f / 16.0f);
     return float2(gx, gy);
+}
+
+float3 scharr_mag_rgb(float2 baseUv, float stepPx, float2 invSize) {
+    float3 tl = sample_bounds_ln(baseUv + float2(-stepPx, -stepPx) * invSize).rgb;
+    float3 tc = sample_bounds_ln(baseUv + float2(   0.0f, -stepPx) * invSize).rgb;
+    float3 tr = sample_bounds_ln(baseUv + float2( stepPx, -stepPx) * invSize).rgb;
+    float3 ml = sample_bounds_ln(baseUv + float2(-stepPx,    0.0f) * invSize).rgb;
+    float3 mr = sample_bounds_ln(baseUv + float2( stepPx,    0.0f) * invSize).rgb;
+    float3 bl = sample_bounds_ln(baseUv + float2(-stepPx,  stepPx) * invSize).rgb;
+    float3 bc = sample_bounds_ln(baseUv + float2(   0.0f,  stepPx) * invSize).rgb;
+    float3 br = sample_bounds_ln(baseUv + float2( stepPx,  stepPx) * invSize).rgb;
+    float3 gx = (3.0f * (tr - tl) + 10.0f * (mr - ml) + 3.0f * (br - bl)) * (1.0f / 16.0f);
+    float3 gy = (3.0f * (bl - tl) + 10.0f * (bc - tc) + 3.0f * (br - tr)) * (1.0f / 16.0f);
+    return sqrt(gx * gx + gy * gy);
 }
 
 float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -1286,116 +1556,160 @@ float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 invSize = float2(1.0f / W, 1.0f / H);
     uint sm = (uint)clamp(floor(submode + 0.5f), 0.0f, 4.0f);
 
+    float4 origS = sample_bounds_ln(uv);
+    float oa = origS.a;
+    float3 origRgb = origS.rgb;
+
     if (sm == 4u) {
+        // True Rough Edge: roughens ONLY the outer alpha silhouette while preserving 100% crisp interior!
         float freq = 0.06f / max(thick * 0.25f, 0.15f);
-        float2 p = pos.xy * freq;
+        float2 p = pos.xy * freq + float2(timePhase * 1.9f, -timePhase * 1.3f);
         float nx = vnoise_ln(p, seedVal) * 0.65f + vnoise_ln(p * 2.13f, seedVal + 7.0f) * 0.35f - 0.5f;
         float ny = vnoise_ln(p + float2(19.3f, 7.1f), seedVal + 13.0f) * 0.65f
                  + vnoise_ln(p * 2.13f + float2(5.1f, 11.7f), seedVal + 23.0f) * 0.35f - 0.5f;
-        float disp = roughAmt * 0.22f * max(thick, 0.5f);
-        float2 wuv = uv + float2(nx, ny) * disp * invSize;
-        float inB = (wuv.x >= 0.0f && wuv.x <= 1.0f && wuv.y >= 0.0f && wuv.y <= 1.0f) ? 1.0f : 0.0f;
-        float4 wc = src.SampleLevel(smp, saturate(wuv), 0.0f) * inB;
-        float wa = ((asuint(wc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(wc.a) : 0.0f;
-        float3 wr = (wa > 1e-5f) ? clamp(wc.rgb / wa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
-        float st = max(thick, 0.5f);
-        float aL = 0.0f, aR = 0.0f, aU = 0.0f, aD = 0.0f;
-        float lL = sample_lum(wuv + float2(-st, 0.0f) * invSize, aL);
-        float lR = sample_lum(wuv + float2( st, 0.0f) * invSize, aR);
-        float lU = sample_lum(wuv + float2( 0.0f, -st) * invSize, aU);
-        float lD = sample_lum(wuv + float2( 0.0f,  st) * invSize, aD);
-        float minA = min(wa, min(min(aL, aR), min(aU, aD)));
-        if (minA > 0.99f) {
-            float mag = length(float2((lR - lL) * 0.5f, (lD - lU) * 0.5f));
-            float th = max(thresh / 260.0f, 0.01f);
-            float lumaEdge = smoothstep(th * 0.45f, th * 1.45f, mag);
-            float3 lineRgb = float3(lineR, lineG, lineB);
-            float3 bgRgb = lerp(float3(bgR, bgG, bgB), wr, saturate(mixOrig));
-            float outA = (bgTrans > 0.5f) ? (wa * lumaEdge) : wa;
-            float3 outRgb = (bgTrans > 0.5f) ? lineRgb : lerp(bgRgb, lineRgb, lumaEdge);
-            return float4(clamp(outRgb, 0.0f, 65000.0f) * outA, outA);
+        float disp = roughAmt * 0.28f * max(thick, 0.5f);
+        float radPx = max(disp * 1.05f, max(thick, 1.0f));
+        float minA = oa;
+        float maxA = oa;
+        static const float2 NDIRS[8] = {
+            float2( 1.0f,  0.0f), float2(-1.0f,  0.0f), float2( 0.0f,  1.0f), float2( 0.0f, -1.0f),
+            float2( 0.7071f,  0.7071f), float2(-0.7071f,  0.7071f), float2( 0.7071f, -0.7071f), float2(-0.7071f, -0.7071f)
+        };
+        [unroll]
+        for (int ni = 0; ni < 8; ++ni) {
+            float aN = sample_bounds_ln(uv + NDIRS[ni] * radPx * invSize).a;
+            minA = min(minA, aN);
+            maxA = max(maxA, aN);
         }
-        float edgeMask = smoothstep(0.05f, 0.95f, wa);
-        float finalA = lerp(wa, step(saturate(thresh / 200.0f), wa), saturate(roughAmt * 0.008f));
-        float3 finalRgb = lerp(wr, float3(lineR, lineG, lineB), saturate((1.0f - edgeMask) * (1.0f - mixOrig)));
-        return float4(finalRgb * finalA, finalA);
+        if (minA > 0.99f) {
+            return float4(origRgb * oa, oa);
+        }
+        if (maxA <= 1e-4f) {
+            return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        }
+        float2 wuv = uv + float2(nx, ny) * disp * invSize;
+        float4 ws = sample_bounds_ln(wuv);
+        float wa = ws.a;
+        float3 wr = (oa > 0.5f) ? origRgb : ws.rgb;
+        float cut = saturate(thresh / 200.0f);
+        float sharpA = smoothstep(max(cut - 0.14f, 0.0f), min(cut + 0.14f, 1.0f), wa);
+        float finalA = lerp(wa, sharpA, saturate(roughAmt * 0.01f));
+        float rimBand = saturate((1.0f - smoothstep(0.15f, 0.85f, finalA)) * step(0.02f, finalA));
+        float3 rimTint = lerp(float3(lineR, lineG, lineB), wr, saturate(mixOrig));
+        float3 finalRgb = (bgTrans > 0.5f) ? wr : lerp(wr, rimTint, rimBand * 0.5f);
+        return float4(clamp(finalRgb, 0.0f, 65000.0f) * finalA, finalA);
     }
 
-    float2 baseUv = uv;
+    float2 baseUv = uv + float2(offX, offY) * invSize;
     if (sm == 3u) {
-        float2 rp = pos.xy * 0.055f;
-        float jx = (vnoise_ln(rp, seedVal) - 0.5f) * roughAmt * 0.12f;
-        float jy = (vnoise_ln(rp + float2(17.1f, 3.7f), seedVal + 5.0f) - 0.5f) * roughAmt * 0.12f;
-        baseUv = saturate(uv + float2(jx, jy) * invSize);
+        float2 rp = pos.xy * 0.055f + float2(timePhase * 2.1f, -timePhase * 1.4f);
+        float jx = (vnoise_ln(rp, seedVal) - 0.5f) * roughAmt * 0.14f;
+        float jy = (vnoise_ln(rp + float2(17.1f, 3.7f), seedVal + 5.0f) - 0.5f) * roughAmt * 0.14f;
+        baseUv += float2(jx, jy) * invSize;
     }
 
-    float4 orig = src.SampleLevel(smp, uv, 0.0f);
-    float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
-    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 origRgb = clamp(max(orig.rgb / oa, 0.0f), 0.0f, 65000.0f);
+    float4 shiftedS = sample_bounds_ln(baseUv);
+    float ea = shiftedS.a;
+    float3 shiftedRgb = shiftedS.rgb;
+    float baseA = max(oa, ea);
+    if (baseA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
     float edgeVal = 0.0f;
+    float3 edgeCh = float3(0.0f, 0.0f, 0.0f);
     float stepPx = max(thick, 0.5f);
+    bool doRgb = (rgbEdge > 0.5f && alphaSrc < 0.5f);
 
     if (sm == 1u) {
-        float2 g = scharr_grad(baseUv, stepPx, invSize);
-        float mag = length(g);
         float th = max(thresh / 200.0f, 0.01f);
-        edgeVal = smoothstep(th * 0.5f, th * 1.4f, mag);
+        if (doRgb) {
+            float3 mRgb = scharr_mag_rgb(baseUv, stepPx, invSize);
+            edgeCh = smoothstep(th * 0.5f, th * 1.4f, mRgb);
+            edgeVal = max(edgeCh.r, max(edgeCh.g, edgeCh.b));
+        } else {
+            float2 g = scharr_grad_s(baseUv, stepPx, invSize, alphaSrc);
+            edgeVal = smoothstep(th * 0.5f, th * 1.4f, length(g));
+        }
     } else if (sm == 2u) {
-        // Canny: Scharr gradient + Non-Maximum Suppression (NMS) + 2-threshold hysteresis along edge tangent
-        float2 g = scharr_grad(baseUv, stepPx, invSize);
+        // Canny: Scharr gradient + Non-Maximum Suppression (NMS) + explicit dual-threshold hysteresis
+        float2 g = scharr_grad_s(baseUv, stepPx, invSize, alphaSrc);
         float mag = length(g);
         float2 gDir = (mag > 1e-5f) ? (g / mag) : float2(1.0f, 0.0f);
         float2 tDir = float2(-gDir.y, gDir.x);
-        float mPos = length(scharr_grad(baseUv + gDir * stepPx * invSize, stepPx, invSize));
-        float mNeg = length(scharr_grad(baseUv - gDir * stepPx * invSize, stepPx, invSize));
+        float mPos = length(scharr_grad_s(baseUv + gDir * stepPx * invSize, stepPx, invSize, alphaSrc));
+        float mNeg = length(scharr_grad_s(baseUv - gDir * stepPx * invSize, stepPx, invSize, alphaSrc));
         float nms = (mag >= mPos - 1e-4f && mag >= mNeg - 1e-4f) ? 1.0f : 0.0f;
         float hiTh = max(thresh / 200.0f, 0.015f);
-        float loTh = hiTh * 0.42f;
+        float loTh = min(hiTh * 0.98f, max(thresh2 / 200.0f, 0.002f));
         float strong = smoothstep(hiTh * 0.90f, hiTh * 1.15f, mag);
-        float mT1 = length(scharr_grad(baseUv + tDir * stepPx * invSize, stepPx, invSize));
-        float mT2 = length(scharr_grad(baseUv - tDir * stepPx * invSize, stepPx, invSize));
+        float mT1 = length(scharr_grad_s(baseUv + tDir * stepPx * invSize, stepPx, invSize, alphaSrc));
+        float mT2 = length(scharr_grad_s(baseUv - tDir * stepPx * invSize, stepPx, invSize, alphaSrc));
         float nearStrong = max(smoothstep(hiTh * 0.85f, hiTh * 1.15f, mT1), smoothstep(hiTh * 0.85f, hiTh * 1.15f, mT2));
         float weak = smoothstep(loTh * 0.85f, loTh * 1.15f, mag) * nearStrong;
         edgeVal = nms * saturate(max(strong, weak));
+        if (doRgb) {
+            float3 mRgb = scharr_mag_rgb(baseUv, stepPx, invSize);
+            edgeCh = smoothstep(loTh * 0.8f, hiTh * 1.15f, mRgb) * edgeVal;
+        }
     } else {
         float sig1 = max(stepPx * 0.65f, 0.45f);
         float sig2 = sig1 * 1.85f;
         float inv2s1 = 0.5f / (sig1 * sig1);
         float inv2s2 = 0.5f / (sig2 * sig2);
-        float g1 = 0.0f, w1 = 0.0f;
-        float g2 = 0.0f, w2 = 0.0f;
-        [unroll]
-        for (int dy = -2; dy <= 2; ++dy) {
-            [unroll]
-            for (int dx = -2; dx <= 2; ++dx) {
-                float2 off = float2((float)dx, (float)dy) * stepPx * 0.7f;
-                float r2 = dot(off, off);
-                float aDum = 0.0f;
-                float L = sample_lum(baseUv + off * invSize, aDum);
-                float k1 = exp(-r2 * inv2s1);
-                float k2 = exp(-r2 * inv2s2);
-                g1 += L * k1; w1 += k1;
-                g2 += L * k2; w2 += k2;
-            }
-        }
-        float dog = (g2 / max(w2, 1e-5f)) - (g1 / max(w1, 1e-5f));
         float th = max(thresh / 600.0f, 0.004f);
-        edgeVal = smoothstep(th * 0.35f, th * 1.6f, dog);
+        if (doRgb) {
+            float3 g1 = float3(0.0f, 0.0f, 0.0f); float w1 = 0.0f;
+            float3 g2 = float3(0.0f, 0.0f, 0.0f); float w2 = 0.0f;
+            [unroll]
+            for (int dy = -2; dy <= 2; ++dy) {
+                [unroll]
+                for (int dx = -2; dx <= 2; ++dx) {
+                    float2 off = float2((float)dx, (float)dy) * stepPx * 0.7f;
+                    float r2 = dot(off, off);
+                    float3 cS = sample_bounds_ln(baseUv + off * invSize).rgb;
+                    float k1 = exp(-r2 * inv2s1);
+                    float k2 = exp(-r2 * inv2s2);
+                    g1 += cS * k1; w1 += k1;
+                    g2 += cS * k2; w2 += k2;
+                }
+            }
+            float3 dog3 = abs((g2 / max(w2, 1e-5f)) - (g1 / max(w1, 1e-5f)));
+            edgeCh = smoothstep(th * 0.35f, th * 1.6f, dog3);
+            edgeVal = max(edgeCh.r, max(edgeCh.g, edgeCh.b));
+        } else {
+            float g1 = 0.0f, w1 = 0.0f;
+            float g2 = 0.0f, w2 = 0.0f;
+            [unroll]
+            for (int dy = -2; dy <= 2; ++dy) {
+                [unroll]
+                for (int dx = -2; dx <= 2; ++dx) {
+                    float2 off = float2((float)dx, (float)dy) * stepPx * 0.7f;
+                    float r2 = dot(off, off);
+                    float L = sample_scalar_ln(baseUv + off * invSize, alphaSrc);
+                    float k1 = exp(-r2 * inv2s1);
+                    float k2 = exp(-r2 * inv2s2);
+                    g1 += L * k1; w1 += k1;
+                    g2 += L * k2; w2 += k2;
+                }
+            }
+            float dog = (g2 / max(w2, 1e-5f)) - (g1 / max(w1, 1e-5f));
+            edgeVal = smoothstep(th * 0.35f, th * 1.6f, dog);
+        }
         if (sm == 3u) {
-            float grain = 0.65f + 0.7f * vnoise_ln(pos.xy * 0.28f, seedVal + 31.0f);
-            float aDum2 = 0.0f;
-            float lOff = sample_lum(baseUv + float2(stepPx, -stepPx) * invSize, aDum2);
-            float lCen = sample_lum(baseUv, aDum2);
+            float grain = 0.65f + 0.7f * vnoise_ln(pos.xy * 0.28f + float2(timePhase, -timePhase), seedVal + 31.0f);
+            float lOff = sample_scalar_ln(baseUv + float2(stepPx, -stepPx) * invSize, alphaSrc);
+            float lCen = sample_scalar_ln(baseUv, alphaSrc);
             float stroke2 = smoothstep(th * 0.8f, th * 2.5f, abs(lOff - lCen));
             edgeVal = saturate(max(edgeVal, stroke2 * 0.75f) * grain);
+            edgeCh = saturate(edgeCh * grain);
         }
     }
 
-    float3 lineRgb = float3(lineR, lineG, lineB);
+    float3 lineRgb = (keepCol > 0.5f) ? ((ea > 1e-5f) ? shiftedRgb : origRgb) : float3(lineR, lineG, lineB);
+    if (doRgb) {
+        lineRgb = (keepCol > 0.5f) ? saturate(edgeCh * max(shiftedRgb * 1.2f, 0.25f)) : edgeCh;
+    }
     float3 bgRgb = lerp(float3(bgR, bgG, bgB), origRgb, saturate(mixOrig));
-    float outA = (bgTrans > 0.5f) ? (oa * edgeVal) : oa;
+    float outA = (bgTrans > 0.5f) ? (baseA * edgeVal) : baseA;
     float3 outRgb = (bgTrans > 0.5f) ? lineRgb : lerp(bgRgb, lineRgb, edgeVal);
     outRgb = clamp(outRgb, 0.0f, 65000.0f);
     return float4(outRgb * outA, outA);
@@ -1600,6 +1914,7 @@ local lm = safe_int(ln_mode, 0, 11, 0)
 if lm <= 4 then
     local lr, lg, lb = unpack_rgb01(line_col)
     local br, bg, bb = unpack_rgb01(line_bg)
+    local t_phase = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
     obj.pixelshader("npr_lineart", "object", "object", {
         w, h, lm,
         safe_num(line_thresh, 1.0, 200.0, 35.0),
@@ -1610,7 +1925,14 @@ if lm <= 4 then
         safe_num(line_mix, 0.0, 100.0, 0.0) * 0.01,
         (line_trans and line_trans ~= 0) and 1.0 or 0.0,
         safe_int(line_seed, 0, 9999, 1),
-        0.0
+        safe_num(line_th2, 0.0, 200.0, 15.0),
+        (line_keep_col and line_keep_col ~= 0) and 1.0 or 0.0,
+        (line_alpha_src and line_alpha_src ~= 0) and 1.0 or 0.0,
+        (line_rgb_edge and line_rgb_edge ~= 0) and 1.0 or 0.0,
+        safe_num(line_ox, -100.0, 100.0, 0.0),
+        safe_num(line_oy, -100.0, 100.0, 0.0),
+        t_phase,
+        0.0, 0.0
     }, "copy", "clamp")
 elseif lm <= 10 then
     local mix = safe_num(dt_mix, 0.0, 100.0, 100.0) * 0.01
@@ -1648,12 +1970,23 @@ end
 --track@ps_width:輝度幅,0,4096,1200,1
 --select@ps_dir:方向=1,右昇順=1,左降順=2,下昇順=3,上昇順=4
 --select@ps_sort_key:基準=1,輝度=0,明度L=1,色相=2,彩度=3,赤=4,緑=5,青=6,知覚C=7
+--track@ps_size:幅サイズ,1,16,1,1
+--track@ps_stretch:引き伸ばし,0,100,0,0.5
+--select@ps_sdir:引伸方向=0,順方向=0,逆方向=1,中央展開=2,両端展開=3
+--check@ps_preview:領域確認,0
+--check@ps_blend_bg:元画合成,0
 --group@grp_mos:結晶設定,true
 --hide@grp_mos:px_mode==0
 --track@mos_size:セル幅,4,200,24,0.5
 --track@mos_warp:歪み強度,0,100,55,0.5
 --track@mos_border:境界幅,0,12,1.5,0.1
 --color@mos_bcol:境界色,0x10141c
+--track@mos_rot:蜂の巣回転,-180,180,0,0.5
+--hide@mos_rot:px_mode~=4
+--track@mos_gap:隙間補正,0,50,0,0.5
+--hide@mos_gap:px_mode~=4
+--check@mos_sharp_bg:背景原画,0
+--hide@mos_sharp_bg:px_mode~=4
 --track@mos_seed:シード,0,9999,1,1
 --hide@mos_seed:px_mode==4
 --[[pixelshader@npr_mosaic:
@@ -1788,6 +2121,10 @@ cbuffer constant0 : register(b0) {
     float colR;
     float colG;
     float colB;
+    float rotRad;
+    float gapFrac;
+    float sharpBg;
+    float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1801,10 +2138,19 @@ float3 sample_st_hc(float2 u, out float outA) {
 }
 
 float4 npr_honeycomb_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 invS = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invS = float2(1.0f / W, 1.0f / H);
+    float2 ctr = float2(W * 0.5f, H * 0.5f);
     float sz = max(cellPx, 2.0f);
+
+    float cr = cos(rotRad);
+    float sr = sin(rotRad);
+    float2 relPos = pos.xy - ctr;
+    float2 rotPos = float2(relPos.x * cr - relPos.y * sr, relPos.x * sr + relPos.y * cr);
+
     float2 sHex = float2(1.0f, 1.73205081f);
-    float2 p = pos.xy / sz;
+    float2 p = rotPos / sz;
     float2 hA = (floor(p / sHex) + 0.5f) * sHex;
     float2 hB = (floor((p - 0.5f * sHex) / sHex) + 0.5f) * sHex + 0.5f * sHex;
     float2 dA = p - hA;
@@ -1814,21 +2160,30 @@ float4 npr_honeycomb_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
     float2 ar = abs(rel);
     float hexD = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
-    float edgeDist = 0.5f - hexD;
+    float effHalf = 0.5f * (1.0f - clamp(gapFrac, 0.0f, 0.5f) * 0.9f);
+    float edgeDist = effHalf - hexD;
+
+    float2 bestRotPx = bestC * sz;
+    float2 bestPx = float2(bestRotPx.x * cr + bestRotPx.y * sr, -bestRotPx.x * sr + bestRotPx.y * cr) + ctr;
 
     float sa = 0.0f;
-    float3 col = sample_st_hc(bestC * sz * invS, sa);
-    float outA = sa;
+    float3 col = sample_st_hc(bestPx * invS, sa);
+    float oa = 0.0f;
+    float3 origRgb = sample_st_hc(uv, oa);
+    float outA = (sharpBg > 0.5f) ? max(sa, oa) : sa;
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    float bevelZone = 1.0f - smoothstep(0.0f, 0.16f, edgeDist);
+    float bevelZone = 1.0f - smoothstep(0.0f, 0.16f, max(edgeDist, 0.0f));
     float dirLight = clamp((-rel.x - rel.y) * 2.2f, -1.0f, 1.0f);
     col = saturate(col + dirLight * bevelZone * bevelAmt * 0.35f);
 
     float grooveW = saturate(grooveAmt) * 0.14f;
     float aa = max(1.0f / sz, 0.012f);
-    float groove = (grooveW > 1e-4f) ? (1.0f - smoothstep(grooveW - aa, grooveW + aa, edgeDist)) : 0.0f;
-    float3 outRgb = lerp(col, float3(colR, colG, colB), groove);
+    float groove = (grooveW > 1e-4f || gapFrac > 1e-4f)
+        ? (1.0f - smoothstep(grooveW - aa, grooveW + aa, edgeDist))
+        : 0.0f;
+    float3 gapFill = (sharpBg > 0.5f) ? origRgb : float3(colR, colG, colB);
+    float3 outRgb = lerp(col, gapFill, groove);
     return float4(safe_f(outRgb.r * outA, 0.0f, 65000.0f), safe_f(outRgb.g * outA, 0.0f, 65000.0f), safe_f(outRgb.b * outA, 0.0f, 65000.0f), outA);
 }
 ]]
@@ -1843,8 +2198,12 @@ cbuffer constant0 : register(b0) {
     float loThr;
     float hiThr;
     float sortKey;
+    float stripeSize;
+    float stretchAmt;
+    float stretchDir;
+    float previewMode;
+    float blendBg;
     float pad0;
-    float pad1;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1884,24 +2243,61 @@ float eval_ps_key(float3 rgb, uint sk) {
 }
 
 float4 npr_pixelsort_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 invS = float2(1.0f / max(width, 1.0f), 1.0f / max(height, 1.0f));
-    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invS = float2(1.0f / W, 1.0f / H);
+    uint dm = (uint)clamp(round(dirMode), 1.0f, 4.0f);
+    bool horiz = (dm == 1u || dm == 2u);
+
+    float stW = max(floor(stripeSize + 0.5f), 1.0f);
+    float2 basePx = pos.xy;
+    if (stW > 1.5f) {
+        if (horiz) {
+            basePx.y = clamp((floor(pos.y / stW) + 0.5f) * stW, 0.5f, H - 0.5f);
+        } else {
+            basePx.x = clamp((floor(pos.x / stW) + 0.5f) * stW, 0.5f, W - 0.5f);
+        }
+    }
+    float2 baseUv = saturate(basePx * invS);
+    float4 origTrue = src.SampleLevel(smp, uv, 0.0f);
+    float4 orig = src.SampleLevel(smp, baseUv, 0.0f);
     float oa = safe_f(orig.a, 0.0f, 1.0f);
     if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
     uint sk = (uint)clamp(round(sortKey), 0.0f, 7.0f);
     float3 rgb0 = max(orig.rgb / oa, 0.0f);
     float key0 = eval_ps_key(rgb0, sk);
-    if (key0 < loThr || key0 > hiThr) return float4(safe_f(orig.r, 0.0f, 65000.0f), safe_f(orig.g, 0.0f, 65000.0f), safe_f(orig.b, 0.0f, 65000.0f), oa);
+    bool active = (key0 >= loThr && key0 <= hiThr);
 
-    uint dm = (uint)clamp(round(dirMode), 1.0f, 4.0f);
+    if (previewMode > 0.5f) {
+        float3 prevRgb = active ? lerp(rgb0, float3(1.0f, 0.18f, 0.65f), 0.72f) : (rgb0 * 0.25f);
+        return float4(safe_f(prevRgb.r * oa, 0.0f, 65000.0f), safe_f(prevRgb.g * oa, 0.0f, 65000.0f), safe_f(prevRgb.b * oa, 0.0f, 65000.0f), oa);
+    }
+
+    if (!active) {
+        return float4(safe_f(origTrue.r, 0.0f, 65000.0f), safe_f(origTrue.g, 0.0f, 65000.0f), safe_f(origTrue.b, 0.0f, 65000.0f), safe_f(origTrue.a, 0.0f, 1.0f));
+    }
+
     float2 stepDir = (dm == 1u) ? float2(1.0f, 0.0f)
                    : ((dm == 2u) ? float2(-1.0f, 0.0f)
                    : ((dm == 3u) ? float2(0.0f, 1.0f) : float2(0.0f, -1.0f)));
+    uint sdm = (uint)clamp(round(stretchDir), 0.0f, 3.0f);
+    float axisPos = horiz ? uv.x : uv.y;
+    float dirSign = 1.0f;
+    if (sdm == 1u) {
+        dirSign = -1.0f;
+    } else if (sdm == 2u) {
+        dirSign = (axisPos >= 0.5f) ? 1.0f : -1.0f;
+    } else if (sdm == 3u) {
+        dirSign = (axisPos >= 0.5f) ? -1.0f : 1.0f;
+    }
+    stepDir *= dirSign;
+    float stridePx = (1.8f + saturate(stretchAmt) * 5.2f) * max(1.0f, stW * 0.45f);
+
     float4 best = orig;
     float bestK = key0;
     [unroll]
-    for (int k = 1; k <= 12; ++k) {
-        float4 s = src.SampleLevel(smp, saturate(uv - stepDir * ((float)k * 2.0f) * invS), 0.0f);
+    for (int k = 1; k <= 16; ++k) {
+        float4 s = src.SampleLevel(smp, saturate(baseUv - stepDir * ((float)k * stridePx) * invS), 0.0f);
         float sa = safe_f(s.a, 0.0f, 1.0f);
         if (sa > 1e-5f) {
             float3 sr = max(s.rgb / sa, 0.0f);
@@ -1912,6 +2308,9 @@ float4 npr_pixelsort_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
             }
         }
     }
+    if (blendBg > 0.5f) {
+        best = max(best, origTrue);
+    }
     return float4(safe_f(best.r, 0.0f, 65000.0f), safe_f(best.g, 0.0f, 65000.0f), safe_f(best.b, 0.0f, 65000.0f), safe_f(best.a, 0.0f, 1.0f));
 }
 ]]
@@ -1920,6 +2319,7 @@ local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
 local math_min   = math.min
+local math_rad   = math.rad
 
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
@@ -1969,21 +2369,28 @@ if pm == 0 then
     local half_w = safe_num(ps_width, 0.0, 4096.0, 1200.0) / 8192.0
     local lo = math_max(0.0, base_v - half_w)
     local hi = math_min(1.0, base_v + half_w)
+    local ps_sz = safe_int(ps_size, 1, 16, 1)
+    local ps_st = safe_num(ps_stretch, 0.0, 100.0, 0.0) * 0.01
+    local ps_sd = safe_int(ps_sdir, 0, 3, 0)
+    local ps_prev = (ps_preview and ps_preview ~= 0) and 1.0 or 0.0
+    local ps_bg = (ps_blend_bg and ps_blend_bg ~= 0) and 1.0 or 0.0
     local done = false
-    if nat and type(nat.pixel_sort) == "function" then
+    if ps_sz == 1 and ps_st <= 1e-4 and ps_sd == 0 and ps_prev < 0.5 and ps_bg < 0.5 and nat and type(nat.pixel_sort) == "function" then
         local d, pw, ph = obj.getpixeldata("object", "rgba")
         if d and pw and ph and pw > 0 and ph > 0 then
+            _G._AUL2_PIX_PIN = d
             local angle = (dir == 3 or dir == 4) and 90.0 or 0.0
             local rev = (dir == 2 or dir == 4)
             if pcall(nat.pixel_sort, d, pw, ph, skey, angle, lo, hi, rev) then
                 obj.putpixeldata("object", d, pw, ph, "rgba")
                 done = true
             end
+            _G._AUL2_PIX_PIN = nil
         end
     end
     if not done then
         obj.pixelshader("npr_pixelsort_gpu", "object", "object", {
-            w, h, dir, lo, hi, skey, 0.0, 0.0
+            w, h, dir, lo, hi, skey, ps_sz, ps_st, ps_sd, ps_prev, ps_bg, 0.0
         }, "copy", "clamp")
     end
 elseif pm <= 3 then
@@ -2004,7 +2411,11 @@ else
         safe_num(mos_size, 4.0, 200.0, 24.0),
         safe_num(mos_warp, 0.0, 100.0, 55.0) * 0.01,
         safe_num(mos_border, 0.0, 12.0, 1.5) / 12.0,
-        cr, cg, cb
+        cr, cg, cb,
+        math_rad(safe_num(mos_rot, -180.0, 180.0, 0.0)),
+        safe_num(mos_gap, 0.0, 50.0, 0.0) * 0.01,
+        (mos_sharp_bg and mos_sharp_bg ~= 0) and 1.0 or 0.0,
+        0.0
     }, "copy", "clamp")
 end
 
@@ -2015,8 +2426,10 @@ end
 --require:2003500
 --select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3
 --track@dig_intensity:強度,0,100,55,0.5
+--hide@dig_intensity:dg_mode==1
 --hide@dig_intensity:dg_mode==2
 --track@dig_scale:サイズ,1,64,8,0.2
+--hide@dig_scale:dg_mode==1
 --hide@dig_scale:dg_mode==2
 --track@dig_quality:品質,1,100,15,1
 --hide@dig_quality:dg_mode~=2
@@ -2028,6 +2441,102 @@ end
 --check@dig_anim:時間連動,1
 --hide@dig_anim:dg_mode==1
 --hide@dig_anim:dg_mode==2
+--group@grp_mod:走査変調設定,true
+--hide@grp_mod:dg_mode~=1
+--track@mod_lines:描画数,1,100,10,1
+--track@mod_gap:間隔数,0,100,2,1
+--track@mod_w:幅px,1,32,2,0.5
+--select@mod_dir:方向=0,横=0,縦=1,斜め45=2,斜め-45=3,放射=4
+--track@mod_thresh:閾値,0,255,128,1
+--check@mod_inv:反転,0
+--track@mod_wa:白α,0,100,100,0.5
+--track@mod_ba:黒α,0,100,100,0.5
+--[[pixelshader@npr_modulator:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float drawLines;
+    float gapLines;
+    float lineW;
+    float dirMode;
+    float thresh01;
+    float invertFlag;
+    float whiteAlpha;
+    float blackAlpha;
+    float pad0;
+    float pad1;
+};
+
+float mod_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float mod_lum(float2 u) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = mod_san(c.a, 0.0f, 1.0f);
+    float3 rgb = (a > 1e-5f) ? max(c.rgb / a, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float4 npr_modulator(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invS = float2(1.0f / W, 1.0f / H);
+    float4 oc = src.SampleLevel(smp, uv, 0.0f);
+    float oa = mod_san(oc.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    float lw = max(lineW, 1.0f);
+    float nL = clamp(floor(drawLines + 0.5f), 1.0f, 100.0f);
+    float nG = clamp(floor(gapLines + 0.5f), 0.0f, 100.0f);
+    uint dm = (uint)clamp(round(dirMode), 0.0f, 4.0f);
+
+    float2 ctr = float2(W * 0.5f, H * 0.5f);
+    float2 rel = pos.xy - ctr;
+    float coord = pos.y;
+    float2 dirV = float2(1.0f, 0.0f);
+    if (dm == 1u) {
+        coord = pos.x;
+        dirV = float2(0.0f, 1.0f);
+    } else if (dm == 2u) {
+        coord = (rel.y - rel.x) * 0.70710678f + (W + H) * 0.5f;
+        dirV = float2(0.70710678f, 0.70710678f);
+    } else if (dm == 3u) {
+        coord = (rel.y + rel.x) * 0.70710678f + (W + H) * 0.5f;
+        dirV = float2(0.70710678f, -0.70710678f);
+    } else if (dm == 4u) {
+        float r = length(rel);
+        coord = r;
+        dirV = (r > 1e-3f) ? float2(-rel.y / r, rel.x / r) : float2(1.0f, 0.0f);
+    }
+
+    float bundlePx = max((nL + nG) * lw, 1.0f);
+    float inBundle = frac(coord / bundlePx) * bundlePx;
+    float slotIdx = floor(inBundle / lw);
+    if (slotIdx >= nL) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    float lum = (mod_lum(uv) * 0.5f
+               + mod_lum(uv + dirV * lw * invS) * 0.25f
+               + mod_lum(uv - dirV * lw * invS) * 0.25f);
+    float th = saturate(thresh01);
+    float slotFrac = (slotIdx + 0.5f) / nL;
+    float spread = (nL > 1.5f) ? (0.35f * min(th, 1.0f - th)) : 0.0f;
+    float effTh = clamp(th + (slotFrac - 0.5f) * 2.0f * spread, 0.0f, 1.0f);
+
+    bool isWhite = (lum >= effTh);
+    if (invertFlag > 0.5f) isWhite = !isWhite;
+
+    float outA = oa * saturate(isWhite ? whiteAlpha : blackAlpha);
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outRgb = isWhite ? float3(1.0f, 1.0f, 1.0f) : float3(0.0f, 0.0f, 0.0f);
+    return float4(outRgb * outA, outA);
+}
+]]
 --[[pixelshader@npr_pcg_glitch:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2076,18 +2585,6 @@ float4 npr_pcg_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float levels = max(4.0f, floor(4.0f + q * 48.0f));
         float3 quantC = floor(mixC * levels + 0.5f) / levels;
         return float4(quantC * oa, oa);
-    }
-
-    if (fbMode == 0u) {
-        float4 oc = src.SampleLevel(smp, uv, 0.0f);
-        float oa = ((asuint(oc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(oc.a) : 0.0f;
-        if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-        float3 oRgb = max(oc.rgb / oa, 0.0f);
-        float lum = dot(oRgb, float3(0.2126f, 0.7152f, 0.0722f));
-        float per = max(scalePx, 1.5f);
-        float wave = 0.5f + 0.5f * sin(pos.y * (6.2831853f / per) + lum * 6.2831853f * max(intensity, 0.1f));
-        float g = saturate(wave);
-        return float4(float3(g, g, g) * oa, oa);
     }
 
     float amt = saturate(intensity);
@@ -2258,23 +2755,36 @@ local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and sa
 local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
-if dm == 3 then
+if dm == 1 then
+    obj.pixelshader("npr_modulator", "object", "object", {
+        w, h,
+        safe_int(mod_lines, 1, 100, 10),
+        safe_int(mod_gap, 0, 100, 2),
+        safe_num(mod_w, 1.0, 32.0, 2.0),
+        safe_int(mod_dir, 0, 4, 0),
+        safe_num(mod_thresh, 0.0, 255.0, 128.0) / 255.0,
+        (mod_inv and mod_inv ~= 0) and 1.0 or 0.0,
+        safe_num(mod_wa, 0.0, 100.0, 100.0) * 0.01,
+        safe_num(mod_ba, 0.0, 100.0, 100.0) * 0.01,
+        0.0, 0.0
+    }, "copy", "clamp")
+elseif dm == 3 then
     obj.pixelshader("npr_crush_jpg", "object", "object", {
         w, h, sc, inten, safe_num(dig_corrupt, 0.0, 100.0, 25.0) * 0.01, sd, 0.0, 0.0
     }, "copy", "clamp")
 else
-    local fb = (dm == 0) and 1 or ((dm == 1) and 0 or 2)
+    local fb = (dm == 0) and 1 or 2
     obj.pixelshader("npr_pcg_glitch", "object", "object", {
         w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
     }, "copy", "clamp")
 end
 
 @VHSテープ
---information:Aul2Box Stylize: 物理NTSC YIQ VHSアナログ劣化 & LED/CRTドット低解像度 v3.0
+--information:Aul2Box Stylize: 物理NTSC YIQ VHSアナログ劣化 & LED/CRTドット低解像度 & カラー砂嵐 v3.1
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@vh_mode:種類=0,NTSC版=0,LED風=1
+--select@vh_mode:種類=0,NTSC版=0,LED風=1,カラー砂嵐=2
 --group@grp_vhs:VHS設定,true
 --hide@grp_vhs:vh_mode~=0
 --track@vhs_cblur:色滲み,0,24,3.5,0.1
@@ -2289,6 +2799,13 @@ end
 --track@led_glow:発光度,0,100,65,0.5
 --track@led_gap:隙間,0,100,25,0.5
 --color@led_col:隙間色,0x10141c
+--group@grp_snow:砂嵐設定,true
+--hide@grp_snow:vh_mode~=2
+--track@sn_str:砂嵐強さ,0,100,60,0.5
+--track@sn_chroma:色彩度,0,100,85,0.5
+--track@sn_scale:粒子径,1,32,1,0.5
+--track@sn_fps:更新FPS,1,60,30,1
+--track@sn_seed:シード,0,9999,1,1
 --[[pixelshader@npr_vhs_local:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2413,6 +2930,58 @@ float4 npr_led_crt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     return float4(safe_f(outRgb.r * outA, 0.0f, 65000.0f), safe_f(outRgb.g * outA, 0.0f, 65000.0f), safe_f(outRgb.b * outA, 0.0f, 65000.0f), outA);
 }
 ]]
+--[[pixelshader@npr_color_snow:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float strength;
+    float chroma;
+    float cellPx;
+    float stepTick;
+    float seedVal;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float sn_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+uint pcg_sn(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float sn_rand(uint x, uint y, uint t, uint s, uint ch) {
+    uint h = pcg_sn(x + pcg_sn(y * 1664525u + ch * 1013904223u) ^ pcg_sn(t * 2246822519u + s * 3266489917u + 0x9E3779B9u));
+    return (float)(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+float4 npr_color_snow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c0 = src.SampleLevel(smp, uv, 0.0f);
+    float oa = sn_san(c0.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 orig = clamp(max(c0.rgb / max(oa, 1e-5f), 0.0f), 0.0f, 65000.0f);
+
+    float sc = max(cellPx, 1.0f);
+    uint cx = (uint)max(floor(pos.x / sc), 0.0f);
+    uint cy = (uint)max(floor(pos.y / sc), 0.0f);
+    uint tk = (uint)max(floor(stepTick + 0.5f), 0.0f);
+    uint sd = (uint)max(floor(seedVal + 0.5f), 0.0f);
+
+    float nr = sn_rand(cx, cy, tk, sd, 1u);
+    float ng = sn_rand(cx, cy, tk, sd, 2u);
+    float nb = sn_rand(cx, cy, tk, sd, 3u);
+    float nm = (nr + ng + nb) * 0.33333334f;
+    float3 snowRgb = lerp(float3(nm, nm, nm), float3(nr, ng, nb), saturate(chroma));
+    float3 outRgb = lerp(orig, snowRgb, saturate(strength));
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * oa;
+    return float4(sn_san(pre.r, 0.0f, 65000.0f), sn_san(pre.g, 0.0f, 65000.0f), sn_san(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
 
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -2455,7 +3024,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local vm = safe_int(vh_mode, 0, 1, 0)
+local vm = safe_int(vh_mode, 0, 2, 0)
 if vm == 0 then
     local t = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(vhs_speed, 0.0, 4.0, 1.0)
     local cb = safe_num(vhs_cblur, 0.0, 24.0, 3.5)
@@ -2475,7 +3044,7 @@ if vm == 0 then
     obj.pixelshader("npr_vhs_local", "object", "object", {
         w, h, t, cb, xt, hs, tr, sc
     }, "copy", "clamp")
-else
+elseif vm == 1 then
     local cr, cg, cb = unpack_rgb01(led_col)
     obj.pixelshader("npr_led_crt", "object", "object", {
         w, h,
@@ -2483,6 +3052,17 @@ else
         safe_num(led_glow, 0.0, 100.0, 65.0) * 0.01,
         safe_num(led_gap, 0.0, 100.0, 25.0) * 0.01,
         cr, cg, cb
+    }, "copy", "clamp")
+else
+    local fps_v = safe_num(sn_fps, 1.0, 60.0, 30.0)
+    local tick_v = math_floor(safe_num(obj.time, 0.0, 1e6, 0.0) * fps_v)
+    obj.pixelshader("npr_color_snow", "object", "object", {
+        safe_num(sn_str, 0.0, 100.0, 60.0) * 0.01,
+        safe_num(sn_chroma, 0.0, 100.0, 85.0) * 0.01,
+        safe_num(sn_scale, 1.0, 32.0, 1.0),
+        tick_v,
+        safe_int(sn_seed, 0, 9999, 1),
+        0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
 
@@ -3358,6 +3938,8 @@ obj.pixelshader("ps_pixel_stretch", "object", "object", {
 --hide@ct_bg:ct_mode==2
 --check@ct_trans:背景透過,0
 --hide@ct_trans:ct_mode~=0
+--track@ct_hsv_step:HSV変化度,-360,360,0,1
+--track@ct_mosaic:階層モザイク,0,64,0,0.5
 --track@ct_mix:元合成,0,100,0,0.5
 --[[pixelshader@ps_ct_blur1d:
 Texture2D src : register(t0);
@@ -3409,7 +3991,8 @@ cbuffer constant0 : register(b0) {
     float mixOrig;
     float c0R; float c0G; float c0B; float sliceIdx;
     float c1R; float c1G; float c1B; float sliceCount;
-    float bgR; float bgG; float bgB; float pad0;
+    float bgR; float bgG; float bgB; float width;
+    float height; float hsvStepRad; float mosaicPx; float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3420,13 +4003,28 @@ float3 rainbow_ct(float t) {
     return saturate(0.5f + 0.5f * cos(6.2831853f * (saturate(t) * 0.85f + float3(0.0f, 0.33f, 0.67f))));
 }
 
+float3 rot_hue_ct(float3 c, float ang) {
+    float cs = cos(ang);
+    float sn = sin(ang);
+    float3 k = float3(0.57735027f, 0.57735027f, 0.57735027f);
+    return saturate(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0f - cs));
+}
+
 float4 ps_iso_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 orig = src.SampleLevel(smp, uv, 0.0f);
+    float2 sampUv = uv;
+    if (mosaicPx > 0.5f) {
+        float W = max(width, 1.0f);
+        float H = max(height, 1.0f);
+        float blk = max(mosaicPx, 1.0f);
+        sampUv = saturate(((floor(pos.xy / blk) + 0.5f) * blk) / float2(W, H));
+    }
+
+    float4 orig = src.SampleLevel(smp, sampUv, 0.0f);
     float oa = safe_f(orig.a, 0.0f, 1.0f);
     if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
     float3 origRgb = saturate(orig.rgb / max(oa, 1e-5f));
 
-    float4 sm = smTex.SampleLevel(smp, uv, 0.0f);
+    float4 sm = smTex.SampleLevel(smp, sampUv, 0.0f);
     float sa = safe_f(sm.a, 0.0f, 1.0f);
     float3 smRgb = (sa > 1e-5f) ? saturate(sm.rgb / max(sa, 1e-5f)) : origRgb;
     float lum = dot(smRgb, float3(0.2126f, 0.7152f, 0.0722f));
@@ -3439,13 +4037,16 @@ float4 ps_iso_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         // Single 3D elevation slice mask for Z-terraced stack
         float nS = max(sliceCount, 1.0f);
         float sLo = sliceIdx / nS;
-        float sHi = (sliceIdx + 1.0f) / nS;
         float fw = max(fwidth(normL), 0.004f);
         float inSlice = smoothstep(sLo - fw, sLo + fw, normL);
         if (inSlice <= 1e-4f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
         float rim = 1.0f - smoothstep(0.0f, fw * max(linePx * 1.4f, 1.0f), abs(normL - sLo));
         float elevT = saturate((sliceIdx + 0.5f) / nS);
         float3 elevCol = (rainbow > 0.5f) ? rainbow_ct(elevT) : lerp(float3(c0R, c0G, c0B), float3(c1R, c1G, c1B), elevT);
+        if (abs(hsvStepRad) > 1e-4f) {
+            elevCol = rot_hue_ct(elevCol, elevT * hsvStepRad);
+            origRgb = rot_hue_ct(origRgb, elevT * hsvStepRad);
+        }
         float3 baseS = lerp(elevCol, origRgb, saturate(mixOrig));
         float3 colS = lerp(baseS, saturate(elevCol * 1.35f + 0.2f), rim);
         float outA = oa * inSlice;
@@ -3460,6 +4061,10 @@ float4 ps_iso_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
     float bandT = saturate(floor(saturate(normL) * nLv) / max(nLv - 1.0f, 1.0f));
     float3 elevCol = (rainbow > 0.5f) ? rainbow_ct(bandT) : lerp(float3(c0R, c0G, c0B), float3(c1R, c1G, c1B), bandT);
+    if (abs(hsvStepRad) > 1e-4f) {
+        elevCol = rot_hue_ct(elevCol, bandT * hsvStepRad);
+        origRgb = rot_hue_ct(origRgb, bandT * hsvStepRad);
+    }
 
     float3 outRgb = origRgb;
     float outA = oa;
@@ -3484,6 +4089,7 @@ local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
 local math_min   = math.min
+local math_rad   = math.rad
 
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
@@ -3526,6 +4132,8 @@ local mix_v = safe_num(ct_mix, 0.0, 100.0, 0.0) * 0.01
 local r0, g0, b0 = hex_to_rgb(ct_c0)
 local r1, g1, b1 = hex_to_rgb(ct_c1)
 local br, bg, bb = hex_to_rgb(ct_bg)
+local hsv_rad = math_rad(safe_num(ct_hsv_step, -360.0, 360.0, 0.0))
+local mos_px  = safe_num(ct_mosaic, 0.0, 64.0, 0.0)
 
 local sm_buf = "object"
 if blr > 0.15 then
@@ -3549,7 +4157,8 @@ if mode == 2 then
             thick, rbw, trn, mix_v,
             r0, g0, b0, s,
             r1, g1, b1, n_slices,
-            br, bg, bb, 0.0
+            br, bg, bb, w,
+            h, hsv_rad, mos_px, 0.0
         }, "copy", "clamp")
         local z_off = (half_s - s) * z_step
         obj.draw(0, 0, z_off)
@@ -3560,22 +4169,25 @@ else
         thick, rbw, trn, mix_v,
         r0, g0, b0, 0.0,
         r1, g1, b1, lv,
-        br, bg, bb, 0.0
+        br, bg, bb, w,
+        h, hsv_rad, mos_px, 0.0
     }, "copy", "clamp")
 end
 
 @質感トゥーン
---information:Aul2Box Stylize: 網点＆漫画トゥーン (漫画スクリーントーン・CMYK/RGB/特色/新聞印刷網点・単色ハーフトーン) v4.1
+--information:Aul2Box Stylize: 網点＆漫画トゥーン (漫画スクリーントーン・CMYK/RGB/特色/新聞印刷網点・単色ハーフトーン・文字網点・透過図形置換) v4.2
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@tt_mode:方式=0,漫画トゥーン=0,CMYK印刷網点=1,単色ハーフトーン=2
+--select@tt_mode:方式=0,漫画トゥーン=0,CMYK印刷網点=1,単色ハーフトーン=2,文字網点=3,透過図形置換=4
 --group@grp_toon:トゥーン設定,true
 --hide@grp_toon:tt_mode~=0
 --track@tt_bands:階調数,3,8,4,1
 --select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5
 --track@tt_slot:バス槽,1,16,1,1
 --hide@tt_slot:tt_pat~=4
+--string@tt_band_slots:帯別槽CSV,
+--hide@tt_band_slots:tt_pat~=4
 --track@tt_scale:模様径,2,64,8,0.2
 --track@tt_ang:模様角,-180,180,45,0.5
 --track@tt_pstr:模様濃さ,0,100,65,0.5
@@ -3588,6 +4200,9 @@ end
 --hide@grp_cmyk:tt_mode~=1
 --select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
 --track@ht_plate_shift:版ずれ,0,40,0,0.2
+--track@ht_ang_c:C網角度,-180,180,15,0.5
+--track@ht_ang_m:M網角度,-180,180,75,0.5
+--track@ht_ang_y:Y網角度,-180,180,0,0.5
 --group@grp_spot:特色設定,true
 --hide@grp_spot:tt_mode~=1
 --hide@grp_spot:ht_plate~=2
@@ -3599,6 +4214,7 @@ end
 --select@ht_mono_type:単色種=0,点網=0,線網=1
 --group@grp_ht:網点設定,true
 --hide@grp_ht:tt_mode==0
+--hide@grp_ht:tt_mode>2
 --track@ht_freq:線数,4,200,48,0.5
 --track@ht_angle:網角度,-180,180,15,0.5
 --track@ht_contrast:対比,0.2,3,1.15,0.02
@@ -3606,14 +4222,35 @@ end
 --select@ht_bg_mode:背景=0,用紙色=0,透過=1,α型抜=2
 --check@ht_stagger:千鳥配列,0
 --check@ht_invert:反転,0
+--group@grp_char_ht:文字網点設定,true
+--hide@grp_char_ht:tt_mode~=3
+--string@ht_char:網点文字,＋
+--font@ht_font:網点書体,Meiryo
+--track@ht_char_sc:文字倍率,20,300,100,1
+--group@grp_tile_ht:グリッド置換,true
+--hide@grp_tile_ht:tt_mode<3
+--track@ht_cell_sz:セル径,6,200,24,0.5
+--select@ht_grid_mode:配列形式=0,正方格子=0,千鳥交互=1,横六角形=2
+--track@ht_gap_x:横間隔%,40,300,100,1
+--track@ht_gap_y:縦間隔%,40,300,100,1
+--track@ht_fig_lw:枠線太さ,0,200,0,0.5
+--hide@ht_fig_lw:tt_mode~=4
+--select@ht_rep_fig:置換図形=0,円=0,四角形=1,三角形=2,五角形=3,六角形=4,星型=5
+--hide@ht_rep_fig:tt_mode~=4
+--track@ht_rep_rot:図形回転,-360,360,0,0.5
+--check@ht_keep_col:元色保持,1
+--check@ht_inv:明暗α反転,0
 --group:色と合成,true
 --color@tt_ink:インク色,0x14141c
 --color@tt_paper:用紙色,0xfaf6ee
 --track@tt_mix:適用率,0,100,100,0.5
 --[[pixelshader@ps_screentone_toon:
-Texture2D src    : register(t0);
-Texture2D patTex : register(t1);
-SamplerState smp : register(s0);
+Texture2D src     : register(t0);
+Texture2D patTex0 : register(t1);
+Texture2D patTex1 : register(t2);
+Texture2D patTex2 : register(t3);
+Texture2D patTex3 : register(t4);
+SamplerState smp  : register(s0);
 
 cbuffer constant0 : register(b0) {
     float width;
@@ -3633,6 +4270,7 @@ cbuffer constant0 : register(b0) {
     float inkR; float inkG;
     float inkB; float papR;
     float papG; float papB;
+    float busSlotCount; float pad0; float pad1; float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3719,7 +4357,17 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         } else if (pm == 4u && hasBusTex > 0.5f) {
             float ca = cos(patAngRad), sa = sin(patAngRad);
             float2 rp = float2(pos.x * ca - pos.y * sa, pos.x * sa + pos.y * ca) / max(patScale * 16.0f, 16.0f);
-            float4 pt = patTex.SampleLevel(smp, frac(rp), 0.0f);
+            float2 pUv = frac(rp);
+            float scCnt = clamp(floor(busSlotCount + 0.5f), 1.0f, 4.0f);
+            uint sIdx = (uint)clamp(floor((bandIdx / max(nB - 1.0f, 1.0f)) * scCnt), 0.0f, scCnt - 1.0f);
+            float4 pt = patTex0.SampleLevel(smp, pUv, 0.0f);
+            if (sIdx == 1u) {
+                pt = patTex1.SampleLevel(smp, pUv, 0.0f);
+            } else if (sIdx == 2u) {
+                pt = patTex2.SampleLevel(smp, pUv, 0.0f);
+            } else if (sIdx >= 3u) {
+                pt = patTex3.SampleLevel(smp, pUv, 0.0f);
+            }
             float pLum = dot(saturate(pt.rgb), float3(0.2126f, 0.7152f, 0.0722f));
             patCov = (1.0f - pLum) * shadeInk;
         } else {
@@ -3790,6 +4438,7 @@ cbuffer constant0 : register(b0) {
     float s3R; float s3G; float s3B; float m01;
     float m02; float m10; float m11; float m12;
     float m20; float m21; float m22; float mixAmt;
+    float angC; float angM; float angY; float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3867,6 +4516,12 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float dotCov = 1.0f;
     uint hm = (uint)clamp(round(htMode), 0.0f, 5.0f);
 
+    float aOff = angleRad - 0.2617994f;
+    float effAngC = angC + aOff;
+    float effAngM = angM + aOff;
+    float effAngY = angY + aOff;
+    float effAngK = angleRad + 0.5235988f;
+
     if (hm == 0u) {
         float k = 1.0f - max(rgb.r, max(rgb.g, rgb.b));
         float invK = 1.0f / max(1.0f - k, 1e-4f);
@@ -3874,15 +4529,15 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float mg = saturate((1.0f - rgb.g - k) * invK);
         float yl = saturate((1.0f - rgb.b - k) * invK);
 
-        float2 pC = pNorm + float2(cos(angleRad + 0.2617994f), sin(angleRad + 0.2617994f)) * shiftNorm;
-        float2 pM = pNorm + float2(cos(angleRad + 2.3561945f), sin(angleRad + 2.3561945f)) * shiftNorm;
-        float2 pY = pNorm + float2(cos(angleRad + 4.4505896f), sin(angleRad + 4.4505896f)) * shiftNorm;
+        float2 pC = pNorm + float2(cos(effAngC), sin(effAngC)) * shiftNorm;
+        float2 pM = pNorm + float2(cos(effAngM), sin(effAngM)) * shiftNorm;
+        float2 pY = pNorm + float2(cos(effAngY), sin(effAngY)) * shiftNorm;
         float2 pK = pNorm;
 
-        float dC = halftone_pattern(pC, angleRad + 0.2617994f, cellFreq, cy, aa, dotShape, stagger);
-        float dM = halftone_pattern(pM, angleRad + 1.3089969f, cellFreq, mg, aa, dotShape, stagger);
-        float dY = halftone_pattern(pY, angleRad + 0.0000000f, cellFreq, yl, aa, dotShape, stagger);
-        float dK = halftone_pattern(pK, angleRad + 0.7853982f, cellFreq, k,  aa, dotShape, stagger);
+        float dC = halftone_pattern(pC, effAngC, cellFreq, cy, aa, dotShape, stagger);
+        float dM = halftone_pattern(pM, effAngM, cellFreq, mg, aa, dotShape, stagger);
+        float dY = halftone_pattern(pY, effAngY, cellFreq, yl, aa, dotShape, stagger);
+        float dK = halftone_pattern(pK, effAngK, cellFreq, k,  aa, dotShape, stagger);
 
         float3 col = paper;
         col *= (1.0f - dC * float3(0.92f, 0.12f, 0.02f));
@@ -3910,13 +4565,13 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float3 sp2 = float3(s2R, s2G, s2B);
         float3 sp3 = float3(s3R, s3G, s3B);
 
-        float2 p1 = pNorm + float2(cos(angleRad + 0.2617994f), sin(angleRad + 0.2617994f)) * shiftNorm;
-        float2 p2 = pNorm + float2(cos(angleRad + 2.3561945f), sin(angleRad + 2.3561945f)) * shiftNorm;
-        float2 p3 = pNorm + float2(cos(angleRad + 4.4505896f), sin(angleRad + 4.4505896f)) * shiftNorm;
+        float2 p1 = pNorm + float2(cos(effAngC), sin(effAngC)) * shiftNorm;
+        float2 p2 = pNorm + float2(cos(effAngM), sin(effAngM)) * shiftNorm;
+        float2 p3 = pNorm + float2(cos(effAngY), sin(effAngY)) * shiftNorm;
 
-        float d1 = halftone_pattern(p1, angleRad + 0.2617994f, cellFreq, w1, aa, dotShape, stagger);
-        float d2 = halftone_pattern(p2, angleRad + 1.3089969f, cellFreq, w2, aa, dotShape, stagger);
-        float d3 = halftone_pattern(p3, angleRad + 0.7853982f, cellFreq, w3, aa, dotShape, stagger);
+        float d1 = halftone_pattern(p1, effAngC, cellFreq, w1, aa, dotShape, stagger);
+        float d2 = halftone_pattern(p2, effAngM, cellFreq, w2, aa, dotShape, stagger);
+        float d3 = halftone_pattern(p3, effAngY, cellFreq, w3, aa, dotShape, stagger);
 
         float3 col = paper;
         col *= lerp(float3(1.0f, 1.0f, 1.0f), sp1, d1);
@@ -3937,9 +4592,9 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float2 pK = pNorm;
         float2 pC = pNorm + float2(mis, mis * 0.5f);
         float2 pM = pNorm - float2(mis * 0.6f, -mis * 0.7f);
-        float dK = halftone_pattern(pK, angleRad + 0.7853982f, newsFreq, inkGain, aaN, dotShape, 1.0f);
-        float dC = halftone_pattern(pC, angleRad + 0.2617994f, newsFreq, saturate((1.0f - rgb.r) * 0.35f), aaN, dotShape, 1.0f);
-        float dM = halftone_pattern(pM, angleRad + 1.3089969f, newsFreq, saturate((1.0f - rgb.g) * 0.35f), aaN, dotShape, 1.0f);
+        float dK = halftone_pattern(pK, effAngK, newsFreq, inkGain, aaN, dotShape, 1.0f);
+        float dC = halftone_pattern(pC, effAngC, newsFreq, saturate((1.0f - rgb.r) * 0.35f), aaN, dotShape, 1.0f);
+        float dM = halftone_pattern(pM, effAngM, newsFreq, saturate((1.0f - rgb.g) * 0.35f), aaN, dotShape, 1.0f);
         float3 col = newsPaper;
         col *= (1.0f - dC * float3(0.32f, 0.08f, 0.04f));
         col *= (1.0f - dM * float3(0.06f, 0.30f, 0.08f));
@@ -3963,9 +4618,9 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     } else {
         float2 pR = pNorm + float2(cos(angleRad), sin(angleRad)) * shiftNorm;
         float2 pB = pNorm - float2(cos(angleRad), sin(angleRad)) * shiftNorm;
-        float dR = halftone_pattern(pR, angleRad + 0.2617994f, cellFreq, rgb.r, aa, dotShape, stagger);
-        float dG = halftone_pattern(pNorm, angleRad + 1.3089969f, cellFreq, rgb.g, aa, dotShape, stagger);
-        float dB = halftone_pattern(pB, angleRad + 0.7853982f, cellFreq, rgb.b, aa, dotShape, stagger);
+        float dR = halftone_pattern(pR, effAngC, cellFreq, rgb.r, aa, dotShape, stagger);
+        float dG = halftone_pattern(pNorm, effAngM, cellFreq, rgb.g, aa, dotShape, stagger);
+        float dB = halftone_pattern(pB, effAngY, cellFreq, rgb.b, aa, dotShape, stagger);
         dotCov = saturate(max(dR, max(dG, dB)));
         float3 rgbDots = float3(dR, dG, dB);
         if (bgMode < 0.5f) {
@@ -3988,11 +4643,50 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     return float4(safe_f(fin.r, 0.0f, 65000.0f), safe_f(fin.g, 0.0f, 65000.0f), safe_f(fin.b, 0.0f, 65000.0f), safe_f(fin.a, 0.0f, 1.0f));
 }
 ]]
+--[[pixelshader@ps_tt_tint_mix:
+Texture2D src0   : register(t0);
+Texture2D src1   : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float pR;
+    float pG;
+    float pB;
+    float pMix;
+    float modeVal;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float tm_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_tt_tint_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c0 = src0.SampleLevel(smp, uv, 0.0f);
+    float a0 = tm_san(c0.a, 0.0f, 1.0f);
+    if (modeVal < 0.5f) {
+        if (a0 <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float3 rgb = float3(pR, pG, pB) * a0;
+        return float4(tm_san(rgb.r, 0.0f, 65000.0f), tm_san(rgb.g, 0.0f, 65000.0f), tm_san(rgb.b, 0.0f, 65000.0f), a0);
+    }
+    float4 c1 = src1.SampleLevel(smp, uv, 0.0f);
+    float4 fin = lerp(c0, c1, saturate(pMix));
+    return float4(tm_san(fin.r, 0.0f, 65000.0f), tm_san(fin.g, 0.0f, 65000.0f), tm_san(fin.b, 0.0f, 65000.0f), tm_san(fin.a, 0.0f, 1.0f));
+}
+]]
 
 local math_abs   = math.abs
+local math_ceil  = math.ceil
 local math_floor = math.floor
 local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
 local DEG2RAD    = math.pi / 180.0
+local ok_ffi_tt, ffi_tt = pcall(require, "ffi")
+if not ok_ffi_tt then ffi_tt = nil end
 
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
@@ -4056,26 +4750,67 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local mode = safe_int(tt_mode, 0, 2, 0)
+local mode = safe_int(tt_mode, 0, 4, 0)
 local mix_v = safe_num(tt_mix, 0.0, 100.0, 100.0) * 0.01
 if mix_v <= 1e-4 then return end
 local ir, ig, ib = hex_to_rgb(tt_ink)
 local pr, pg, pb = hex_to_rgb(tt_paper)
 
+local function split_utf8_chars(s)
+    local out = {}
+    if type(s) ~= "string" or s == "" then return out end
+    local i, len = 1, #s
+    while i <= len do
+        local b = string.byte(s, i)
+        local n = 1
+        if b >= 240 then n = 4
+        elseif b >= 224 then n = 3
+        elseif b >= 192 then n = 2 end
+        local ch = string.sub(s, i, math_min(len, i + n - 1))
+        if ch ~= "" and ch ~= "\r" and ch ~= "\n" then
+            out[#out + 1] = ch
+        end
+        i = i + n
+    end
+    return out
+end
+
 if mode == 0 then
     local pat_m = safe_int(tt_pat, 0, 5, 0)
     local sl = safe_int(tt_slot, 1, 16, 1)
-    local pat_tex = "object"
-    local has_bus = 0.0
+    local pat_texs = { "object", "object", "object", "object" }
+    local bus_cnt = 0
     if pat_m == 4 then
         local bus = _G._AUL2_BUS
-        local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
-        if meta and type(meta.name) == "string" then
-            pat_tex = meta.name
-            has_bus = 1.0
+        local bufs = bus and type(bus.buffers) == "table" and bus.buffers or nil
+        if bufs then
+            local csv = (type(tt_band_slots) == "string") and tt_band_slots or ""
+            for tok in string.gmatch(csv, "[^,%s]+") do
+                local si = safe_int(tok, 1, 16, 0)
+                if si >= 1 and si <= 16 then
+                    local meta = bufs[si]
+                    if meta and type(meta.name) == "string" and bus_cnt < 4 then
+                        bus_cnt = bus_cnt + 1
+                        pat_texs[bus_cnt] = meta.name
+                    end
+                end
+            end
+            if bus_cnt == 0 then
+                local meta = bufs[sl]
+                if meta and type(meta.name) == "string" then
+                    bus_cnt = 1
+                    pat_texs[1] = meta.name
+                end
+            end
+            if bus_cnt > 0 then
+                for k = bus_cnt + 1, 4 do
+                    pat_texs[k] = pat_texs[bus_cnt]
+                end
+            end
         end
     end
-    obj.pixelshader("ps_screentone_toon", "object", { "object", pat_tex }, {
+    local has_bus = (bus_cnt > 0) and 1.0 or 0.0
+    obj.pixelshader("ps_screentone_toon", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
         w, h,
         safe_int(tt_bands, 3, 8, 4),
         pat_m,
@@ -4091,9 +4826,10 @@ if mode == 0 then
         mix_v,
         ir, ig,
         ib, pr,
-        pg, pb
+        pg, pb,
+        math_max(1, bus_cnt), 0.0, 0.0, 0.0
     }, "copy", "clamp")
-else
+elseif mode == 1 or mode == 2 then
     local ht_m = 0
     if mode == 1 then
         local pl = safe_int(ht_plate, 0, 3, 0)
@@ -4122,16 +4858,175 @@ else
         s2r, s2g, s2b, m00,
         s3r, s3g, s3b, m01,
         m02, m10, m11, m12,
-        m20, m21, m22, mix_v
+        m20, m21, m22, mix_v,
+        safe_num(ht_ang_c, -180.0, 180.0, 15.0) * DEG2RAD,
+        safe_num(ht_ang_m, -180.0, 180.0, 75.0) * DEG2RAD,
+        safe_num(ht_ang_y, -180.0, 180.0, 0.0) * DEG2RAD,
+        0.0
     }, "copy", "dot")
+else
+    -- Mode 3: Character Halftone (文字網点) | Mode 4: Alpha-Tested Shape Replacement (透過判定図形並べ)
+    if not (ffi_tt and type(obj.getpixeldata) == "function" and type(obj.setoption) == "function" and type(obj.draw) == "function") then
+        return
+    end
+    local cell_sz  = safe_num(ht_cell_sz, 6.0, 200.0, 24.0)
+    local grid_m   = safe_int(ht_grid_mode, 0, 2, 0)
+    local gap_x    = safe_num(ht_gap_x, 40.0, 300.0, 100.0) * 0.01
+    local gap_y    = safe_num(ht_gap_y, 40.0, 300.0, 100.0) * 0.01
+    local keep_col = (ht_keep_col and ht_keep_col ~= 0)
+    local inv_flag = (ht_inv and ht_inv ~= 0)
+    local rot_deg  = safe_num(ht_rep_rot, -360.0, 360.0, 0.0)
+    local char_sc  = safe_num(ht_char_sc, 20.0, 300.0, 100.0) * 0.01
+    local fig_lw   = safe_num(ht_fig_lw, 0.0, 200.0, 0.0)
+    local fig_id   = safe_int(ht_rep_fig, 0, 5, 0)
+    local ink_hex  = safe_int(tt_ink, 0, 16777215, 0x14141c)
+
+    local step_x = math_max(4.0, cell_sz * gap_x)
+    local step_y = math_max(4.0, cell_sz * gap_y * ((grid_m == 2) and 0.8660254 or 1.0))
+    local max_cells = keep_col and 1200 or 3200
+    local est_n = math_ceil(w / step_x) * math_ceil(h / step_y)
+    if est_n > max_cells then
+        local fac = math_sqrt(est_n / max_cells)
+        step_x = step_x * fac
+        step_y = step_y * fac
+    end
+
+    obj.copybuffer("cache:aul2_tt_orig", "object")
+    local ok_g, pix_data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
+    if not (ok_g and pix_data and pw and ph and pw > 0 and ph > 0) then return end
+    local ok_c, p8 = pcall(ffi_tt.cast, "const uint8_t*", pix_data)
+    if not (ok_c and p8 ~= nil) then return end
+    _G._AUL2_PIX_PIN = pix_data
+
+    local chars = split_utf8_chars(ht_char)
+    if #chars == 0 then chars[1] = "＋" end
+    if #chars > 8 then
+        while #chars > 8 do chars[#chars] = nil end
+    end
+    local n_chars = #chars
+
+    local sx_arr, sy_arr, sc_arr, cr_arr, cg_arr, cb_arr, ca_arr, ci_arr = {}, {}, {}, {}, {}, {}, {}, {}
+    local sn = 0
+    local hw, hh = w * 0.5, h * 0.5
+    local rows = math_ceil(h / step_y)
+    local cols = math_ceil(w / step_x)
+    local sx_pix = (pw - 1) / math_max(w, 1.0)
+    local sy_pix = (ph - 1) / math_max(h, 1.0)
+
+    for r = 0, rows - 1 do
+        local py = (r + 0.5) * step_y
+        if py <= h + step_y * 0.25 then
+            local row_off = ((grid_m == 1 or grid_m == 2) and (r % 2 == 1)) and (step_x * 0.5) or 0.0
+            for c = 0, cols - 1 do
+                local px = (c + 0.5) * step_x + row_off
+                if px >= 0.0 and px < w then
+                    local ix = math_max(0, math_min(pw - 1, math_floor(px * sx_pix + 0.5)))
+                    local iy = math_max(0, math_min(ph - 1, math_floor(py * sy_pix + 0.5)))
+                    local o = (iy * pw + ix) * 4
+                    local a01 = p8[o + 3] * (1.0 / 255.0)
+                    local r01 = p8[o] * (1.0 / 255.0)
+                    local g01 = p8[o + 1] * (1.0 / 255.0)
+                    local b01 = p8[o + 2] * (1.0 / 255.0)
+                    if mode == 3 then
+                        if a01 > 0.02 then
+                            local lum = 0.2126 * r01 + 0.7152 * g01 + 0.0722 * b01
+                            local val = inv_flag and (1.0 - lum) or lum
+                            if val > 0.03 then
+                                sn = sn + 1
+                                sx_arr[sn] = px - hw
+                                sy_arr[sn] = py - hh
+                                sc_arr[sn] = (0.18 + 0.82 * val) * char_sc
+                                cr_arr[sn] = keep_col and r01 or ir
+                                cg_arr[sn] = keep_col and g01 or ig
+                                cb_arr[sn] = keep_col and b01 or ib
+                                ca_arr[sn] = a01
+                                local cidx = (n_chars > 1) and (math_min(n_chars, math_floor(val * n_chars) + 1)) or 1
+                                ci_arr[sn] = cidx
+                            end
+                        end
+                    else
+                        local pass_a = inv_flag and (1.0 - a01) or a01
+                        if pass_a > 0.04 then
+                            sn = sn + 1
+                            sx_arr[sn] = px - hw
+                            sy_arr[sn] = py - hh
+                            sc_arr[sn] = math_min(1.0, pass_a)
+                            cr_arr[sn] = (keep_col and a01 > 0.04) and r01 or ir
+                            cg_arr[sn] = (keep_col and a01 > 0.04) and g01 or ig
+                            cb_arr[sn] = (keep_col and a01 > 0.04) and b01 or ib
+                            ca_arr[sn] = pass_a
+                            ci_arr[sn] = 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    p8, pix_data, _G._AUL2_PIX_PIN = nil, nil, nil
+
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+
+    if sn > 0 and type(obj.load) == "function" then
+        local base_col = keep_col and 0xffffff or ink_hex
+        if mode == 3 then
+            local fname = (type(ht_font) == "string" and ht_font ~= "") and ht_font or "Meiryo"
+            local pt_sz = math_max(8, math_floor(cell_sz * 1.1 + 0.5))
+            for k = 1, n_chars do
+                if type(obj.setfont) == "function" then
+                    pcall(obj.setfont, fname, pt_sz, 0, base_col)
+                end
+                pcall(obj.load, "text", chars[k])
+                obj.copybuffer("cache:aul2_tt_g" .. tostring(k), "object")
+            end
+            local cur_g = 0
+            for i = 1, sn do
+                local gi = ci_arr[i]
+                local gbuf = "cache:aul2_tt_g" .. tostring(gi)
+                if keep_col then
+                    obj.pixelshader("ps_tt_tint_mix", "object", { gbuf, gbuf }, {
+                        cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clamp")
+                elseif cur_g ~= gi then
+                    obj.copybuffer("object", gbuf)
+                    cur_g = gi
+                end
+                obj.draw(sx_arr[i], sy_arr[i], 0, sc_arr[i], ca_arr[i], 0, 0, rot_deg)
+            end
+        else
+            local FIG_NAMES = { [0] = "円", [1] = "四角形", [2] = "三角形", [3] = "五角形", [4] = "六角形", [5] = "星型" }
+            local fig_sz = math_max(4, math_floor(cell_sz + 0.5))
+            local lw_arg = (fig_lw > 0.05) and math_max(1, math_floor(fig_lw + 0.5)) or 4000
+            pcall(obj.load, "figure", FIG_NAMES[fig_id] or "円", base_col, fig_sz, lw_arg)
+            obj.copybuffer("cache:aul2_tt_g1", "object")
+            for i = 1, sn do
+                if keep_col then
+                    obj.pixelshader("ps_tt_tint_mix", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
+                        cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clamp")
+                end
+                obj.draw(sx_arr[i], sy_arr[i], 0, sc_arr[i], ca_arr[i], 0, 0, rot_deg)
+            end
+        end
+    end
+
+    obj.setoption("drawtarget", "framebuffer")
+    if mix_v < 0.999 then
+        obj.pixelshader("ps_tt_tint_mix", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
+            0.0, 0.0, 0.0, mix_v, 1.0, 0.0, 0.0, 0.0
+        }, "copy", "clamp")
+    else
+        obj.copybuffer("object", "tempbuffer")
+    end
 end
 
 @低ポリ幾何
---information:Aul2Box Stylize: ドロネー低ポリ三角分割・段差タイルモザイク・多軸色ずれ詳細・多段再標本モザイク v4.0
+--information:Aul2Box Stylize: ドロネー低ポリ三角分割・段差タイルモザイク・多軸色ずれ詳細・多段再標本モザイク・エンボスタイル v4.1
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@lp_mode:方式=0,低ポリ三角=0,段差モザ=1,色ずれ詳細=2,再標本モザ=3
+--select@lp_mode:方式=0,低ポリ三角=0,段差モザ=1,色ずれ詳細=2,再標本モザ=3,エンボスタイル=4
 --group@grp_lp:低ポリ設定,true
 --hide@grp_lp:lp_mode~=0
 --track@lp_pts:頂点数,16,900,180,2
@@ -4144,10 +5039,11 @@ end
 --track@lp_seed:シード,0,9999,1,1
 --group@grp_sm:段差設定,true
 --hide@grp_sm:lp_mode~=1
---track@lp_mw:横幅,2,200,24,0.5
---track@lp_mh:縦幅,2,200,24,0.5
+--track@lp_mw:横幅,2,1000,24,0.5
+--track@lp_mh:縦幅,2,1000,24,0.5
 --track@lp_mox:横ずれ,-200,200,0,0.5
 --track@lp_moy:縦ずれ,-200,200,0,0.5
+--track@lp_mshift_p:+ずれ,-200,200,0,0.5
 --select@lp_mstg:段差種=1,なし=0,横段=1,縦段=2,交互=3,階段=4
 --track@lp_mstep:段回数,2,8,2,1
 --hide@lp_mstep:lp_mstg==0
@@ -4172,6 +5068,13 @@ end
 --track@lp_scale:縮小率,1,100,14,0.5
 --select@lp_dflt:縮小補間=1,最近傍=0,双線形=1,CR5=2,Lanczos=3
 --select@lp_uflt:拡大補間=0,最近傍=0,双線形=1,CR5=2,Lanczos=3
+--group@grp_et:エンボスタイル,true
+--hide@grp_et:lp_mode~=4
+--track@et_size:タイルサイズ,12,1000,100,1
+--track@et_bw:縁幅px,0,200,10,0.5
+--track@et_height:立体強度,0,4,1.5,0.05
+--track@et_ang:光源角度,-360,360,-45,0.5
+--track@et_opac:不透明度,0,100,100,0.5
 --[[pixelshader@ps_step_mosaic:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -4186,7 +5089,7 @@ cbuffer constant0 : register(b0) {
     float stgType;
     float stgSteps;
     float tileBevel;
-    float pad0;
+    float shiftP;
     float pad1;
     float pad2;
 };
@@ -4219,6 +5122,16 @@ float4 ps_step_mosaic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     } else if (st == 4u) {
         sx = frac(row / nSt) * cw;
         sy = frac(col / nSt) * ch;
+    }
+    if (abs(shiftP) > 1e-4f) {
+        if (st == 2u) {
+            sy += fmod(col * shiftP, ch);
+        } else if (st == 4u) {
+            sx += fmod(row * shiftP, cw);
+            sy += fmod(col * shiftP, ch);
+        } else {
+            sx += fmod(row * shiftP, cw);
+        }
     }
 
     float2 ps = p + float2(sx, sy);
@@ -4419,11 +5332,84 @@ float4 ps_resample_2pass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
 }
 ]]
+--[[pixelshader@ps_emboss_tile:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float tileSz;
+    float bevelW;
+    float heightStr;
+    float lightAngRad;
+    float opacity;
+    float pad0;
+};
+
+float et_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_emboss_tile(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float4 oc = src.SampleLevel(smp, uv, 0.0f);
+    float oa = et_san(oc.a, 0.0f, 1.0f);
+    if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 orig = clamp(max(oc.rgb / max(oa, 1e-5f), 0.0f), 0.0f, 65000.0f);
+
+    float sz = max(tileSz, 4.0f);
+    float bw = clamp(bevelW, 0.0f, sz * 0.495f);
+    float op = saturate(opacity);
+    if (bw <= 1e-4f || op <= 1e-4f) {
+        float3 pre0 = orig * oa;
+        return float4(et_san(pre0.r, 0.0f, 65000.0f), et_san(pre0.g, 0.0f, 65000.0f), et_san(pre0.b, 0.0f, 65000.0f), oa);
+    }
+
+    float2 rel = pos.xy - float2(W * 0.5f, H * 0.5f);
+    float2 loc = frac(rel / sz) * sz;
+    float dL = loc.x;
+    float dR = sz - loc.x;
+    float dT = loc.y;
+    float dB = sz - loc.y;
+    float dMin = min(min(dL, dR), min(dT, dB));
+    if (dMin >= bw + 1.0f) {
+        float3 pre1 = orig * oa;
+        return float4(et_san(pre1.r, 0.0f, 65000.0f), et_san(pre1.g, 0.0f, 65000.0f), et_san(pre1.b, 0.0f, 65000.0f), oa);
+    }
+
+    // Smooth 45-degree mitered normal across all 4 trapezoidal tile bevel faces
+    float wT = exp(-max(dT - dMin, 0.0f) * 3.0f);
+    float wB = exp(-max(dB - dMin, 0.0f) * 3.0f);
+    float wL = exp(-max(dL - dMin, 0.0f) * 3.0f);
+    float wR = exp(-max(dR - dMin, 0.0f) * 3.0f);
+    float2 nVec = float2(wR - wL, wB - wT);
+    float nLen = max(length(nVec), 1e-4f);
+    float2 faceN = nVec / nLen;
+
+    float2 lDir = float2(cos(lightAngRad), sin(lightAngRad));
+    float bevelMask = 1.0f - smoothstep(max(bw - 1.0f, 0.0f), bw + 0.5f, dMin);
+    float seamDark = 1.0f - 0.18f * (1.0f - smoothstep(0.0f, 1.25f, dMin));
+    float shade = dot(faceN, lDir) * heightStr * 0.44f * bevelMask;
+
+    float3 beveled = orig * seamDark;
+    if (shade > 0.0f) {
+        beveled = lerp(beveled, float3(1.0f, 1.0f, 1.0f), saturate(shade));
+    } else {
+        beveled = beveled * saturate(1.0f + shade);
+    }
+    float3 outRgb = lerp(orig, saturate(beveled), op);
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * oa;
+    return float4(et_san(pre.r, 0.0f, 65000.0f), et_san(pre.g, 0.0f, 65000.0f), et_san(pre.b, 0.0f, 65000.0f), oa);
+}
+]]
 
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
 local math_min   = math.min
+local math_rad   = math.rad
 local math_sqrt  = math.sqrt
 local math_abs   = math.abs
 local DEG2RAD    = math.pi / 180.0
@@ -4577,7 +5563,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local mode = safe_int(lp_mode, 0, 3, 0)
+local mode = safe_int(lp_mode, 0, 4, 0)
 
 if mode == 0 then
     -- Delaunay Low-Poly Triangulation: deterministic frame-coherent seeds + 7-point Gaussian interior sampling (zero 1px flicker!)
@@ -4818,14 +5804,15 @@ if mode == 0 then
 elseif mode == 1 then
     obj.pixelshader("ps_step_mosaic", "object", "object", {
         w, h,
-        safe_num(lp_mw, 2.0, 200.0, 24.0),
-        safe_num(lp_mh, 2.0, 200.0, 24.0),
+        safe_num(lp_mw, 2.0, 1000.0, 24.0),
+        safe_num(lp_mh, 2.0, 1000.0, 24.0),
         safe_num(lp_mox, -200.0, 200.0, 0.0),
         safe_num(lp_moy, -200.0, 200.0, 0.0),
         safe_int(lp_mstg, 0, 4, 1),
         safe_int(lp_mstep, 2, 8, 2),
         (lp_mbev and lp_mbev ~= 0) and 1.0 or 0.0,
-        0.0, 0.0, 0.0
+        safe_num(lp_mshift_p, -200.0, 200.0, 0.0),
+        0.0, 0.0
     }, "copy", "clamp")
 elseif mode == 2 then
     obj.pixelshader("ps_chroma_detail", "object", "object", {
@@ -4841,7 +5828,7 @@ elseif mode == 2 then
         (lp_cwrap and lp_cwrap ~= 0) and 1.0 or 0.0,
         0.0
     }, "copy", "clamp")
-else
+elseif mode == 3 then
     local sc = safe_num(lp_scale, 1.0, 100.0, 14.0) * 0.01
     local dw = math_max(2, math_floor(w * sc + 0.5))
     local dh = math_max(2, math_floor(h * sc + 0.5))
@@ -4851,5 +5838,15 @@ else
     }, "copy", "clamp")
     obj.pixelshader("ps_resample_2pass", "object", "cache:aul2_rs_dn", {
         w, h, dw, dh, safe_int(lp_uflt, 0, 3, 0), 1.0, 0.0, 0.0
+    }, "copy", "clamp")
+else
+    obj.pixelshader("ps_emboss_tile", "object", "object", {
+        w, h,
+        safe_num(et_size, 12.0, 1000.0, 100.0),
+        safe_num(et_bw, 0.0, 200.0, 10.0),
+        safe_num(et_height, 0.0, 4.0, 1.5),
+        safe_num(et_ang, -360.0, 360.0, -45.0) * DEG2RAD,
+        safe_num(et_opac, 0.0, 100.0, 100.0) * 0.01,
+        0.0
     }, "copy", "clamp")
 end

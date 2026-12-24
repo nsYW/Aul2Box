@@ -598,11 +598,11 @@ if mix_v > 0.001 then
 end
 
 @レンズボケ
---information:Aul2Box Blur: 統合レンズボケ (多角形絞り・口径食・色収差・ガウス・チルトシフト・3Dカメラ深度DOF・深度マップボケ) v4.1
+--information:Aul2Box Blur: 統合レンズボケ (多角形絞り・口径食・色収差・ガウス・チルトシフト・3DカメラDOF・深度マップ・カスタム画像核ボケ) v4.3
 --label:Aul2Box\ぼかし
 --require:2003500
 --filter
---select@lb_preset:方式=0,薄レンズボケ=0,カメラ深度ボケ=1,チルトシフト=2,深度マップボケ=3
+--select@lb_preset:方式=0,薄レンズボケ=0,カメラ深度ボケ=1,チルトシフト=2,深度マップボケ=3,カスタム画像核=4
 --track@strength:強度,0,200,100,0.5
 --check@linear_light:リニア光,1
 --track@mix_orig:元合成,0,100,0,0.5
@@ -675,6 +675,14 @@ end
 --track@dm_fog:霧色強,0,100,0,0.5
 --color@dm_fcol:奥フォグ,0x1d86ae
 --color@dm_ncol:手前色,0xf9344c
+--group@grp_fig:カスタム画像核,true
+--hide@grp_fig:lb_preset~=4
+--file@bk_img:ボケ画像,
+--track@bk_img_r:ボケ半径,1,120,24,0.5
+--track@bk_img_blur:事前ぼかし,0,20,0,0.5
+--track@bk_img_boost:光強調,1,15,2.5,0.1
+--track@bk_img_rot:核回転,-180,180,0,0.5
+--check@bk_img_col:核色反映,0
 --[[pixelshader@polygon_bokeh_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1183,6 +1191,168 @@ float4 ps_depthmap_bokeh_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
     return float4(safe_dm(outPre.r, 0.0f, 65000.0f), safe_dm(outPre.g, 0.0f, 65000.0f), safe_dm(outPre.b, 0.0f, 65000.0f), outA);
 }
 ]]
+--[[pixelshader@ps_fig_kernel_prep:
+Texture2D kerSrc : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float hasImg;
+    float rotRad;
+    float preBlur;
+    float pad0;
+};
+
+float safe_fk(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float star5_shape(float2 p) {
+    float r = length(p);
+    if (r > 0.96f) return 0.0f;
+    float a = atan2(p.y, p.x);
+    float sec = 6.2831853f / 5.0f;
+    float ra = fmod(a + 6.2831853f * 4.0f + sec * 0.5f, sec) - sec * 0.5f;
+    float starR = 0.42f + 0.48f * smoothstep(0.55f, 0.0f, abs(ra) / (sec * 0.5f));
+    return 1.0f - smoothstep(starR - 0.10f, starR + 0.08f, r);
+}
+
+float4 ps_fig_kernel_prep(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 p = uv * 2.0f - 1.0f;
+    float ca = cos(rotRad);
+    float sa = sin(rotRad);
+    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+    if (hasImg < 0.5f) {
+        float w = star5_shape(rp);
+        return float4(w, w, w, w);
+    }
+    float2 ruv = rp * 0.5f + 0.5f;
+    float blurUV = clamp(preBlur, 0.0f, 20.0f) * 0.012f;
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float lumAcc = 0.0f;
+    float wSum = 0.0f;
+    if (blurUV > 1e-4f) {
+        [unroll]
+        for (int dy = -2; dy <= 2; ++dy) {
+            [unroll]
+            for (int dx = -2; dx <= 2; ++dx) {
+                float2 off = float2((float)dx, (float)dy) * (blurUV * 0.5f);
+                float2 suv = ruv + off;
+                float gw = exp(-0.35f * (float)(dx * dx + dy * dy));
+                if (suv.x >= 0.0f && suv.x <= 1.0f && suv.y >= 0.0f && suv.y <= 1.0f) {
+                    float4 s = kerSrc.SampleLevel(smp, suv, 0.0f);
+                    float sa2 = safe_fk(s.a, 0.0f, 1.0f);
+                    float3 sc = max(s.rgb, 0.0f);
+                    float sl = dot(sc, float3(0.2126f, 0.7152f, 0.0722f)) * sa2;
+                    rgbAcc += sc * gw;
+                    lumAcc += max(sl, sa2 * 0.05f * dot(sc, float3(1.0f, 1.0f, 1.0f))) * gw;
+                }
+                wSum += gw;
+            }
+        }
+        rgbAcc /= max(wSum, 1e-5f);
+        lumAcc /= max(wSum, 1e-5f);
+    } else {
+        if (ruv.x >= 0.0f && ruv.x <= 1.0f && ruv.y >= 0.0f && ruv.y <= 1.0f) {
+            float4 s = kerSrc.SampleLevel(smp, ruv, 0.0f);
+            float sa2 = safe_fk(s.a, 0.0f, 1.0f);
+            rgbAcc = max(s.rgb, 0.0f);
+            lumAcc = dot(rgbAcc, float3(0.2126f, 0.7152f, 0.0722f));
+            if (lumAcc < 1e-4f && sa2 > 1e-4f) lumAcc = sa2;
+        }
+    }
+    return float4(safe_fk(rgbAcc.r, 0.0f, 4.0f), safe_fk(rgbAcc.g, 0.0f, 4.0f), safe_fk(rgbAcc.b, 0.0f, 4.0f), safe_fk(lumAcc, 0.0f, 4.0f));
+}
+]]
+--[[pixelshader@ps_fig_bokeh_hdr:
+Texture2D src    : register(t0);
+Texture2D kerTex : register(t1);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float radiusPx;
+    float hiBoost;
+    float linearLight;
+    float useKerCol;
+    float pad0;
+    float pad1;
+};
+
+float safe_fb(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin_fb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb_fb(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 ps_fig_bokeh_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / float2(max(width, 1.0f), max(height, 1.0f));
+    float rad = max(radiusPx, 0.5f);
+    float pExp = clamp(hiBoost, 1.0f, 15.0f);
+    float invExp = 1.0f / pExp;
+
+    float3 rgbAcc = float3(0.0f, 0.0f, 0.0f);
+    float3 wRgbSum = float3(0.0f, 0.0f, 0.0f);
+    float aAcc = 0.0f;
+    float wASum = 0.0f;
+    bool colKer = (useKerCol > 0.5f);
+
+    static const int KDIM = 21;
+    static const float KHALF = 10.0f;
+    static const float INV_KHALF = 0.1f;
+
+    [loop]
+    for (int ky = 0; ky < KDIM; ++ky) {
+        float ny = ((float)ky - KHALF) * INV_KHALF;
+        [loop]
+        for (int kx = 0; kx < KDIM; ++kx) {
+            float4 kv = kerTex.Load(int3(kx, ky, 0));
+            float kw = safe_fb(kv.a, 0.0f, 4.0f);
+            float3 kw3 = colKer ? float3(safe_fb(kv.r, 0.0f, 4.0f), safe_fb(kv.g, 0.0f, 4.0f), safe_fb(kv.b, 0.0f, 4.0f)) : float3(kw, kw, kw);
+            float kwMax = max(kw, max(kw3.r, max(kw3.g, kw3.b)));
+            if (kwMax > 1e-4f) {
+                float nx = ((float)kx - KHALF) * INV_KHALF;
+                float2 pOff = float2(nx, ny) * rad * invS;
+                float4 s = src.SampleLevel(smp, uv - pOff, 0.0f);
+                float sa = safe_fb(s.a, 0.0f, 1.0f);
+                float3 st = (sa > 1e-5f) ? max(s.rgb / max(sa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+                if (linearLight > 0.5f) st = srgb_to_lin_fb(st);
+                float3 enc = (pExp > 1.01f) ? pow(max(min(st, 4.0f), 1e-7f), pExp) : st;
+                rgbAcc += enc * (sa * kw3);
+                wRgbSum += kw3;
+                aAcc += sa * kw;
+                wASum += kw;
+            }
+        }
+    }
+
+    if (wASum <= 1e-5f) {
+        return src.SampleLevel(smp, uv, 0.0f);
+    }
+    float outA = safe_fb(aAcc / wASum, 0.0f, 1.0f);
+    if (outA <= 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 normW = max(wRgbSum * outA, 1e-5f);
+    float3 stEnc = max(rgbAcc / normW, 0.0f);
+    float3 straight = (pExp > 1.01f) ? pow(max(stEnc, 1e-7f), invExp) : stEnc;
+    if (linearLight > 0.5f) straight = lin_to_srgb_fb(straight);
+    float3 outPre = straight * outA;
+    return float4(safe_fb(outPre.r, 0.0f, 65000.0f), safe_fb(outPre.g, 0.0f, 65000.0f), safe_fb(outPre.b, 0.0f, 65000.0f), outA);
+}
+]]
 --[[pixelshader@mix_orig_b3:
 Texture2D procTex : register(t0);
 Texture2D origTex : register(t1);
@@ -1428,6 +1598,50 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     return true
 end
 
+local function run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
+    local rad = safe_num(bk_img_r, 1.0, 120.0, 24.0) * str_scale
+    if rad <= 0.1 then return false end
+    if not is_filter and rad > 0.2 then
+        local pad = math_floor(math_min(200.0, rad * 1.15) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
+    obj.copybuffer("cache:aul2_fig_src", "object")
+
+    local has_img = 0.0
+    local ker_in = "cache:aul2_fig_src"
+    if type(bk_img) == "string" and bk_img ~= "" then
+        local ok_ld = pcall(obj.load, "image", bk_img)
+        if ok_ld and obj.w and obj.h and obj.w > 0 and obj.h > 0 then
+            obj.copybuffer("cache:aul2_fig_kraw", "object")
+            ker_in = "cache:aul2_fig_kraw"
+            has_img = 1.0
+        end
+        obj.copybuffer("object", "cache:aul2_fig_src")
+    end
+
+    obj.clearbuffer("cache:aul2_fig_ker", 21, 21)
+    obj.pixelshader("ps_fig_kernel_prep", "cache:aul2_fig_ker", ker_in, {
+        has_img,
+        safe_num(bk_img_rot, -360.0, 360.0, 0.0) * DEG2RAD,
+        safe_num(bk_img_blur, 0.0, 20.0, 0.0),
+        0.0
+    }, "copy", "clamp")
+
+    obj.pixelshader("ps_fig_bokeh_hdr", "object", { "cache:aul2_fig_src", "cache:aul2_fig_ker" }, {
+        w, h, rad,
+        safe_num(bk_img_boost, 1.0, 15.0, 2.5),
+        lin_flag,
+        (bk_img_col and bk_img_col ~= 0) and 1.0 or 0.0,
+        0.0, 0.0
+    }, "copy", "clamp")
+    return true
+end
+
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
@@ -1436,7 +1650,7 @@ local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
-local preset = safe_int(lb_preset, 0, 3, 0)
+local preset = safe_int(lb_preset, 0, 4, 0)
 local did_proc = false
 if preset == 0 then
     did_proc = run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
@@ -1467,8 +1681,10 @@ elseif preset == 2 then
         0.0
     }, "copy", "clamp")
     did_proc = true
-else
+elseif preset == 3 then
     did_proc = run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
+else
+    did_proc = run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
 end
 
 if did_proc and mix_v > 0.001 then
@@ -2281,11 +2497,11 @@ if did_proc and mix_v > 0.001 then
 end
 
 @エッジ保持
---information:Aul2Box Blur: 双辺フィルタ・導引フィルタ・中値・乱数散乱・Kuwahara油絵・保辺鮮鋭化 v4.0
+--information:Aul2Box Blur: 双辺・導引・中値・乱数散乱(中心XY/独立拡散XY)・Kuwahara油絵・保辺鮮鋭化・平均値シフト v4.2
 --label:Aul2Box\ぼかし
 --require:2003500
 --filter
---select@ep_mode:種類=0,双辺=0,導引=1,中値=2,乱数散乱=3,桑原油=4,保辺鮮鋭=5
+--select@ep_mode:種類=0,双辺=0,導引=1,中値=2,乱数散乱=3,桑原油=4,保辺鮮鋭=5,平均値シフト=6
 --track@strength:強度,0,200,100,0.5
 --track@ep_radius:半径,1,48,6,0.5
 --hide@ep_radius:ep_mode==3
@@ -2297,7 +2513,8 @@ end
 --hide@ep_sigma_color:ep_mode==4
 --track@ep_sharp:鮮鋭度,0.1,8,1.8,0.05
 --hide@ep_sharp:ep_mode<4
---track@ep_iters:反復,1,3,1,1
+--hide@ep_sharp:ep_mode==6
+--track@ep_iters:反復,1,5,1,1
 --group@grp_rn:散乱設定,true
 --hide@grp_rn:ep_mode~=3
 --select@rand_type:散乱種=0,1D方向=0,回転=1,放射=2,画素拡散=3
@@ -2306,10 +2523,22 @@ end
 --track@rand_spread:散乱幅,0,300,24,0.5
 --track@rand_ang:散乱角,-180,180,0,0.5
 --hide@rand_ang:rand_type~=0
+--track@rand_cx:中心X,-2000,2000,0,0.5
+--hide@rand_cx:rand_type==0
+--hide@rand_cx:rand_type==3
+--track@rand_cy:中心Y,-2000,2000,0,0.5
+--hide@rand_cy:rand_type==0
+--hide@rand_cy:rand_type==3
+--trackgroup@rand_cx,rand_cy:RandBlurCenter
 --track@rand_piv:基準位置,-100,100,0,1
 --hide@rand_piv:rand_type==3
 --track@rand_samples:回数,4,48,16,1
 --hide@rand_samples:rand_type==3
+--check@rand_dx:X拡散,1
+--hide@rand_dx:rand_type~=3
+--check@rand_dy:Y拡散,1
+--hide@rand_dy:rand_type~=3
+--check@rand_keep_sz:サイズ保持,1
 --track@rand_seed:シード,0,9999,1,1
 --[[pixelshader@ep_bilateral_gpu:
 Texture2D src : register(t0);
@@ -2533,6 +2762,89 @@ float4 ep_guided_pass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
 }
 ]]
+--[[pixelshader@ps_meanshift_gpu:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float spRad;
+    float colRad;
+    float msSteps;
+    float mixStrength;
+    float pad0;
+    float pad1;
+};
+
+float safe_ms(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_meanshift_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float2 invS = 1.0f / float2((float)W, (float)H);
+    float4 c0 = src.Load(int3(ip, 0));
+    float a0 = safe_ms(c0.a, 0.0f, 1.0f);
+    if (a0 < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 rgb0 = max(c0.rgb / max(a0, 1e-5f), 0.0f);
+    float sp = clamp(spRad, 1.0f, 48.0f);
+    float sr = max(colRad * 1.45f, 0.02f);
+    float invSr2 = 1.0f / (sr * sr);
+    int kRad = clamp((int)round(min(sp, 5.0f)), 1, 5);
+    float stride = max(sp / (float)kRad, 1.0f);
+    float invSp2 = 1.0f / max((sp + 0.5f) * (sp + 0.5f), 1.0f);
+    int maxSteps = clamp((int)round(msSteps), 2, 7);
+
+    float2 curPos = pos.xy;
+    float3 curCol = rgb0;
+    [loop]
+    for (int st = 0; st < maxSteps; ++st) {
+        float2 accPos = float2(0.0f, 0.0f);
+        float3 accCol = float3(0.0f, 0.0f, 0.0f);
+        float wSum = 0.0f;
+        [loop]
+        for (int dy = -kRad; dy <= kRad; ++dy) {
+            [loop]
+            for (int dx = -kRad; dx <= kRad; ++dx) {
+                float2 off = float2((float)dx, (float)dy) * stride;
+                float r2 = dot(off, off) * invSp2;
+                if (r2 <= 1.0f) {
+                    float2 qPos = curPos + off;
+                    float4 qs = src.SampleLevel(smp, saturate(qPos * invS), 0.0f);
+                    float qa = safe_ms(qs.a, 0.0f, 1.0f);
+                    if (qa > 1e-5f) {
+                        float3 qCol = max(qs.rgb / max(qa, 1e-5f), 0.0f);
+                        float3 dc = qCol - curCol;
+                        float c2 = dot(dc, dc) * invSr2;
+                        if (c2 < 1.0f) {
+                            float w = (1.0f - r2) * (1.0f - c2) * qa;
+                            accPos += qPos * w;
+                            accCol += qCol * w;
+                            wSum += w;
+                        }
+                    }
+                }
+            }
+        }
+        if (wSum <= 1e-5f) break;
+        float2 nextPos = accPos / wSum;
+        float3 nextCol = accCol / wSum;
+        float dPos = length(nextPos - curPos);
+        float dCol = length(nextCol - curCol);
+        curPos = nextPos;
+        curCol = nextCol;
+        if (dPos < 0.15f && dCol < 0.004f) break;
+    }
+
+    float3 outRgb = lerp(rgb0, curCol, saturate(mixStrength)) * a0;
+    return float4(safe_ms(outRgb.r, 0.0f, 65000.0f), safe_ms(outRgb.g, 0.0f, 65000.0f), safe_ms(outRgb.b, 0.0f, 65000.0f), a0);
+}
+]]
 --[[pixelshader@wang_random_blur:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -2547,9 +2859,9 @@ cbuffer constant0 : register(b0) {
     float linearLight;
     float angleRad;
     float pivotShift;
-    float pad0;
-    float pad1;
-    float pad2;
+    float centerU;
+    float centerV;
+    float diffFlags;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -2590,14 +2902,26 @@ float4 wang_random_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     uint baseSeed = wang_hash(px * 1973u + py * 9277u + (uint)max(seedVal, 0.0f) * 26699u + 1u);
     uint rt = (uint)clamp(round(randType), 0.0f, 3.0f);
     float piv = clamp(pivotShift, -1.0f, 1.0f) * 0.5f;
+    float2 ctr = float2(centerU, centerV);
 
     if (rt == 3u) {
-        // Sharp single-pixel stochastic displacement scatter
+        // Sharp single-pixel stochastic displacement scatter with independent X/Y diffusion toggles
+        uint df = (uint)clamp(round(diffFlags), 0.0f, 3.0f);
+        bool doX = (df & 1u) != 0u;
+        bool doY = (df & 2u) != 0u;
+        float2 offPx = float2(0.0f, 0.0f);
         uint h1 = wang_hash(baseSeed + 747796405u);
         uint h2 = wang_hash(h1 + 2891336453u);
-        float ang = u01(h1) * 6.2831853f;
-        float dist = sqrt(u01(h2)) * spread;
-        float4 c = src.SampleLevel(smp, uv + float2(cos(ang), sin(ang)) * dist * invS, 0.0f);
+        if (doX && doY) {
+            float ang = u01(h1) * 6.2831853f;
+            float dist = sqrt(u01(h2)) * spread;
+            offPx = float2(cos(ang), sin(ang)) * dist;
+        } else if (doX) {
+            offPx = float2((u01(h1) * 2.0f - 1.0f) * spread, 0.0f);
+        } else if (doY) {
+            offPx = float2(0.0f, (u01(h2) * 2.0f - 1.0f) * spread);
+        }
+        float4 c = src.SampleLevel(smp, uv + offPx * invS, 0.0f);
         return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
     }
 
@@ -2615,13 +2939,13 @@ float4 wang_random_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
             float t = (r1 - 0.5f + piv) * spread;
             suv = uv + dir1D * t * invS;
         } else if (rt == 1u) {
-            float2 d = (uv - 0.5f) * float2(aspect, 1.0f);
+            float2 d = (uv - ctr) * float2(aspect, 1.0f);
             float ang = (r1 - 0.5f + piv) * spread * 0.01745329f * (0.5f + 0.5f * r2);
             float ca = cos(ang), sa = sin(ang);
-            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + 0.5f;
+            suv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / float2(aspect, 1.0f) + ctr;
         } else {
             float sc = 1.0f + (r1 - 0.5f + piv) * (spread * 0.01f) * (0.5f + 0.5f * r2);
-            suv = (uv - 0.5f) * max(sc, 0.1f) + 0.5f;
+            suv = (uv - ctr) * max(sc, 0.1f) + ctr;
         }
         float4 c = src.SampleLevel(smp, suv, 0.0f);
         if (linearLight > 0.5f) {
@@ -2687,52 +3011,82 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
-local em = safe_int(ep_mode, 0, 5, 0)
+local em = safe_int(ep_mode, 0, 6, 0)
 local rad = math_max(safe_num(ep_radius, 1.0, 48.0, 6.0) * math_max(str_scale, 0.05), 0.5)
 local sig_c = safe_num(ep_sigma_color, 0.01, 1.0, 0.18)
 local sh_p  = safe_num(ep_sharp, 0.1, 8.0, 1.8)
-local iters = safe_int(ep_iters, 1, 3, 1)
+local iters = safe_int(ep_iters, 1, 5, 1)
 local DEG2RAD = math.pi / 180.0
 
-if em == 0 then
-    for _ = 1, iters do
-        obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 1.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
-    end
-elseif em == 1 then
-    if str_scale > 1e-4 then
-        local ab_cache = "cache:aul2_ep_ab"
-        obj.copybuffer(ab_cache, "object")
-        local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
-        for _ = 1, iters do
-            obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
-            obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+if em == 3 then
+    local spr = safe_num(rand_spread, 0.0, 300.0, 24.0) * str_scale
+    local keep_sz = (rand_keep_sz and rand_keep_sz ~= 0)
+    local rt = safe_int(rand_type, 0, 3, 0)
+    local d_flags = ((rand_dx and rand_dx ~= 0) and 1 or 0) + ((rand_dy and rand_dy ~= 0) and 2 or 0)
+    if not is_filter and not keep_sz and spr > 0.5 then
+        local pad_x = math_floor(math.min(200.0, spr) + 0.5)
+        local pad_y = pad_x
+        if rt == 3 then
+            if (d_flags % 2) == 0 then pad_x = 0 end
+            if d_flags < 2 then pad_y = 0 end
+        end
+        if pad_x > 0 or pad_y > 0 then
+            obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
         end
     end
-elseif em == 2 then
-    for _ = 1, iters do
-        obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 0.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
-    end
-elseif em == 3 then
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
+    local rcx = safe_num(rand_cx, -4000.0, 4000.0, 0.0)
+    local rcy = safe_num(rand_cy, -4000.0, 4000.0, 0.0)
     obj.pixelshader("wang_random_blur", "object", "object", {
         w, h,
-        safe_int(rand_type, 0, 3, 0),
+        rt,
         safe_int(rand_seed, 0, 9999, 1),
-        safe_num(rand_spread, 0.0, 300.0, 24.0) * str_scale,
+        spr,
         safe_int(rand_samples, 4, 48, 16),
         lin_flag,
         safe_num(rand_ang, -360.0, 360.0, 0.0) * DEG2RAD,
         safe_num(rand_piv, -100.0, 100.0, 0.0) * 0.01,
-        0.0, 0.0, 0.0
+        0.5 + rcx / w,
+        0.5 + rcy / h,
+        d_flags
     }, "copy", "clamp")
-elseif em == 4 then
-    for _ = 1, iters do
-        obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 2.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
-    end
 else
-    for _ = 1, iters do
-        obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 3.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
+    if em == 0 then
+        for _ = 1, iters do
+            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 1.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+        end
+    elseif em == 1 then
+        if str_scale > 1e-4 then
+            local ab_cache = "cache:aul2_ep_ab"
+            obj.copybuffer(ab_cache, "object")
+            local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
+            for _ = 1, iters do
+                obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+                obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+            end
+        end
+    elseif em == 2 then
+        for _ = 1, iters do
+            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 0.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+        end
+    elseif em == 4 then
+        for _ = 1, iters do
+            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 2.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+        end
+    elseif em == 5 then
+        for _ = 1, iters do
+            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 3.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+        end
+    else
+        local ms_steps = math.min(7, iters + 2)
+        obj.pixelshader("ps_meanshift_gpu", "object", "object", {
+            w, h, rad, sig_c, ms_steps, str_scale, 0.0, 0.0
+        }, "copy", "clamp")
     end
 end
 
@@ -2741,20 +3095,29 @@ if mix_v > 0.001 then
 end
 
 @畳み込み核
---information:Aul2Box Blur: カスタム3x3・5x5畳み込みカーネルプリセット8種 v3.0
+--information:Aul2Box Blur: カスタム3x3・5x5畳み込みカーネル & 独立XY矩形ボックスブラー/非正規化加算 v3.2
 --label:Aul2Box\ぼかし
 --require:2003500
 --filter
---select@kb_preset:種類=0,鮮鋭3x3=0,輪郭3x3=1,浮彫3x3=2,平滑5x5=3,高域5x5=4,強調5x5=5,一次微分=6,二次微分=7
+--select@kb_preset:種類=0,鮮鋭3x3=0,輪郭3x3=1,浮彫3x3=2,平滑5x5=3,高域5x5=4,強調5x5=5,一次微分=6,二次微分=7,独立XY箱=8
 --track@kb_strength:強度,0,400,100,1
 --track@kb_radius:半径,0.5,8,1.0,0.1
+--hide@kb_radius:kb_preset==8
+--track@kb_bx:箱幅X,1,200,12,1
+--hide@kb_bx:kb_preset~=8
+--track@kb_by:箱高Y,1,200,12,1
+--hide@kb_by:kb_preset~=8
+--check@kb_unnorm:非正規化加算,0
+--hide@kb_unnorm:kb_preset~=8
 --track@kb_angle:角度,-180,180,0,0.5
 --hide@kb_angle:kb_preset<2
 --hide@kb_angle:kb_preset==3
 --hide@kb_angle:kb_preset==4
 --hide@kb_angle:kb_preset==5
+--hide@kb_angle:kb_preset==8
 --track@kb_bias:オフセ,-1,1,0,0.02
 --check@kb_abs:絶対値,0
+--hide@kb_abs:kb_preset==8
 --check@linear_light:リニア光,1
 --track@mix_orig:元合成,0,100,0,0.5
 --[[pixelshader@custom_kernel_hdr:
@@ -2882,6 +3245,83 @@ float4 custom_kernel_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), oa);
 }
 ]]
+--[[pixelshader@ps_box_blur_1d:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float dirX;
+    float dirY;
+    float boxSpan;
+    float unnormMode;
+    float gain;
+    float bias;
+    float linearPhase;
+    float pad0;
+};
+
+float safe_bx(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float3 srgb_to_lin_bx(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c / 12.92f;
+    float3 hi = pow(max((c + 0.055f) / 1.055f, 1e-6f), 2.4f);
+    return (c <= 0.04045f) ? lo : hi;
+}
+
+float3 lin_to_srgb_bx(float3 c) {
+    c = max(c, 0.0f);
+    float3 lo = c * 12.92f;
+    float3 hi = 1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f;
+    return (c <= 0.0031308f) ? lo : hi;
+}
+
+float4 sample_bx(float2 uv, bool doIn) {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    if (doIn) {
+        float a = safe_bx(c.a, 0.0f, 1.0f);
+        float3 st = (a > 1e-5f) ? srgb_to_lin_bx(c.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        return float4(st * a, a);
+    }
+    return c;
+}
+
+float4 ps_box_blur_1d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    bool doIn = (linearPhase > 0.5f && linearPhase < 1.5f) || (linearPhase > 2.5f);
+    bool doOut = (linearPhase > 1.5f);
+    float span = clamp(boxSpan, 1.0f, 200.0f);
+    int rad = clamp((int)floor((span - 1.0f) * 0.5f + 0.5f), 0, 100);
+    float2 stepUv = float2(dirX, dirY);
+
+    float4 acc = sample_bx(uv, doIn);
+    float cnt = 1.0f;
+    [loop]
+    for (int i = 1; i <= rad; ++i) {
+        float2 off = stepUv * (float)i;
+        acc += sample_bx(uv + off, doIn) + sample_bx(uv - off, doIn);
+        cnt += 2.0f;
+    }
+
+    float outA = safe_bx(acc.a / max(cnt, 1.0f), 0.0f, 1.0f);
+    float3 rgb;
+    if (unnormMode > 0.5f) {
+        rgb = max(acc.rgb * max(gain, 0.0f) + bias * outA, 0.0f);
+    } else {
+        float4 avg = acc / max(cnt, 1.0f);
+        float4 c0 = sample_bx(uv, doIn);
+        float4 bl = lerp(c0, avg, saturate(gain));
+        outA = safe_bx(bl.a, 0.0f, 1.0f);
+        rgb = max(bl.rgb + bias * outA, 0.0f);
+    }
+    if (doOut) {
+        float3 st = (outA > 1e-5f) ? lin_to_srgb_bx(rgb / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+        rgb = st * outA;
+    }
+    return float4(safe_bx(rgb.r, 0.0f, 65000.0f), safe_bx(rgb.g, 0.0f, 65000.0f), safe_bx(rgb.b, 0.0f, 65000.0f), outA);
+}
+]]
 --[[pixelshader@mix_orig_b6:
 Texture2D procTex : register(t0);
 Texture2D origTex : register(t1);
@@ -2927,18 +3367,36 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local lin_flag = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v    = safe_num(mix_orig, 0.0, 100.0, 0.0)
+local pid      = safe_int(kb_preset, 0, 8, 0)
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b6_orig", "object") end
 
-obj.pixelshader("custom_kernel_hdr", "object", "object", {
-    w, h,
-    safe_int(kb_preset, 0, 7, 0),
-    safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01,
-    safe_num(kb_radius, 0.5, 8.0, 1.0),
-    safe_num(kb_angle, -360.0, 360.0, 0.0) * DEG2RAD,
-    safe_num(kb_bias, -1.0, 1.0, 0.0),
-    (kb_abs and kb_abs ~= 0) and 1.0 or 0.0,
-    lin_flag, 0.0, 0.0, 0.0
-}, "copy", "clamp")
+if pid == 8 then
+    local bx = safe_num(kb_bx, 1.0, 200.0, 12.0)
+    local by = safe_num(kb_by, 1.0, 200.0, 12.0)
+    local unnorm = (kb_unnorm and kb_unnorm ~= 0) and 1.0 or 0.0
+    local str = safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01
+    local b_val = safe_num(kb_bias, -1.0, 1.0, 0.0)
+    local p1_lin = (lin_flag > 0.5) and 1.0 or 0.0
+    local p2_lin = (lin_flag > 0.5) and 2.0 or 0.0
+    obj.copybuffer("cache:aul2_kb_tmp", "object")
+    obj.pixelshader("ps_box_blur_1d", "cache:aul2_kb_tmp", "object", {
+        1.0 / w, 0.0, bx, unnorm, (unnorm > 0.5) and 1.0 or str, 0.0, p1_lin, 0.0
+    }, "copy", "clamp")
+    obj.pixelshader("ps_box_blur_1d", "object", "cache:aul2_kb_tmp", {
+        0.0, 1.0 / h, by, unnorm, str, b_val, p2_lin, 0.0
+    }, "copy", "clamp")
+else
+    obj.pixelshader("custom_kernel_hdr", "object", "object", {
+        w, h,
+        pid,
+        safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01,
+        safe_num(kb_radius, 0.5, 8.0, 1.0),
+        safe_num(kb_angle, -360.0, 360.0, 0.0) * DEG2RAD,
+        safe_num(kb_bias, -1.0, 1.0, 0.0),
+        (kb_abs and kb_abs ~= 0) and 1.0 or 0.0,
+        lin_flag, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
 
 if mix_v > 0.001 then
     obj.pixelshader("mix_orig_b6", "object", { "object", "cache:aul2_b6_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")

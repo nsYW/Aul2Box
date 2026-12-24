@@ -39,6 +39,11 @@
 --track@p_rib_w:光帯幅,1,24,4.5,0.5
 --hide@p_rib_w:p_ribbons==0
 --track@p_cam_orbit:旋回速度,-120,120,0,1
+--group@grp_p_rain:3D雨波紋,true
+--hide@grp_p_rain:p_attractor~=5
+--track@p_rain_flr:床位置Y,-100,100,45,1
+--track@p_rain_rip:波紋比率%,0,100,35,1
+--track@p_rain_rsz:波紋径,4,160,32,1
 
 --[[pixelshader@ps_particle_tint:
 Texture2D src : register(t0);
@@ -178,6 +183,9 @@ if att == 5 then
     local vol_x, vol_y = w * 1.45, h * 1.45
     local fall_base = math_max(240.0, pspd * 12.0 + math_abs(grav) * 0.85)
     local wind_x = cstr * 1.85 + math_sin(t * 1.4) * cstr * 0.45
+    local flr_y = vol_y * (safe_clamp(p_rain_flr, -100.0, 100.0, 45.0) * 0.005)
+    local rip_prob = safe_clamp(p_rain_rip, 0.0, 100.0, 35.0) * 0.01
+    local rip_max = safe_clamp(p_rain_rsz, 4.0, 160.0, 32.0)
     local verts = {}
     local c0r, c0g, c0b = eval_colorlist(p_cols, 0.0, 0xd8f3ff)
     local c2r, c2g, c2b = eval_colorlist(p_cols, 1.0, 0x38bdf8)
@@ -198,34 +206,40 @@ if att == 5 then
         local rr = c0r * fog + c2r * (1.0 - fog)
         local gg = c0g * fog + c2g * (1.0 - fog)
         local bb = c0b * fog + c2b * (1.0 - fog)
-        local dx, dy = slx, slen
-        local dl = math_sqrt(dx * dx + dy * dy)
-        local nx, ny = (-dy / dl) * sw, (dx / dl) * sw
-        local ta = a * 0.12
-        local v0 = { sx0 - nx, sy0 - ny, 0, rr * ta, gg * ta, bb * ta, ta }
-        local v1 = { sx0 + nx, sy0 + ny, 0, rr * ta, gg * ta, bb * ta, ta }
-        local v2 = { sx0 + dx + nx, sy0 + dy + ny, 0, rr * a, gg * a, bb * a, a }
-        local v3 = { sx0 + dx - nx, sy0 + dy - ny, 0, rr * a, gg * a, bb * a, a }
-        verts[#verts + 1] = v0; verts[#verts + 1] = v1; verts[#verts + 1] = v2
-        verts[#verts + 1] = v0; verts[#verts + 1] = v2; verts[#verts + 1] = v3
-        if py3 > vol_y * 0.44 and i % 4 == 0 then
-            local sp_u = (py3 - vol_y * 0.44) / (vol_y * 0.06)
-            local rx = (4.0 + sp_u * 26.0 * (psz * 0.25)) * s
-            local ry = rx * 0.34
-            local sa = (1.0 - sp_u) * a * 0.65
-            if sa > 0.03 then
-                local gy = (vol_y * 0.45) * s
-                for seg = 0, 7 do
-                    local a0, a1 = (seg / 8) * TWO_PI, ((seg + 1) / 8) * TWO_PI
-                    local x_a, y_a = sx0 + math_cos(a0) * rx, gy + math_sin(a0) * ry
-                    local x_b, y_b = sx0 + math_cos(a1) * rx, gy + math_sin(a1) * ry
-                    local r_w = math_max(0.6, sw * 0.9)
-                    verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
-                    verts[#verts + 1] = { x_b, y_b - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
-                    verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
-                    verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
-                    verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
-                    verts[#verts + 1] = { x_a, y_a + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+        if py3 <= flr_y then
+            local dx, dy = slx, slen
+            local dl = math_sqrt(dx * dx + dy * dy)
+            local nx, ny = (-dy / dl) * sw, (dx / dl) * sw
+            local ta = a * 0.12
+            local v0 = { sx0 - nx, sy0 - ny, 0, rr * ta, gg * ta, bb * ta, ta }
+            local v1 = { sx0 + nx, sy0 + ny, 0, rr * ta, gg * ta, bb * ta, ta }
+            local v2 = { sx0 + dx + nx, sy0 + dy + ny, 0, rr * a, gg * a, bb * a, a }
+            local v3 = { sx0 + dx - nx, sy0 + dy - ny, 0, rr * a, gg * a, bb * a, a }
+            verts[#verts + 1] = v0; verts[#verts + 1] = v1; verts[#verts + 1] = v2
+            verts[#verts + 1] = v0; verts[#verts + 1] = v2; verts[#verts + 1] = v3
+        end
+        if rip_prob > 0.001 and u3 < rip_prob then
+            local rip_band = math_max(vol_y * 0.14, 60.0)
+            local past = py3 - flr_y
+            if past >= 0.0 and past < rip_band then
+                local sp_u = past / rip_band
+                local rx = (3.0 + sp_u * rip_max) * s
+                local ry = rx * 0.32
+                local sa = (1.0 - sp_u) * (1.0 - sp_u) * a * 0.78
+                if sa > 0.025 then
+                    local gy = flr_y * s
+                    local r_w = math_max(0.65, sw * 0.95)
+                    for seg = 0, 11 do
+                        local a0, a1 = (seg / 12) * TWO_PI, ((seg + 1) / 12) * TWO_PI
+                        local x_a, y_a = sx0 + math_cos(a0) * rx, gy + math_sin(a0) * ry
+                        local x_b, y_b = sx0 + math_cos(a1) * rx, gy + math_sin(a1) * ry
+                        verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                        verts[#verts + 1] = { x_b, y_b - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                        verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                        verts[#verts + 1] = { x_a, y_a - r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                        verts[#verts + 1] = { x_b, y_b + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                        verts[#verts + 1] = { x_a, y_a + r_w, 0, rr * sa, gg * sa, bb * sa, sa }
+                    end
                 end
             end
         end
@@ -477,30 +491,49 @@ obj.setoption("drawtarget", "framebuffer")
 apply_bloom(0.25)
 
 @連結と群衆
---information:Aul2Box 連結と群衆 (空間ハッシュPlexus・3D Boids群衆・正多面体格子線)
+--information:Aul2Box 連結と群衆 (空間ハッシュPlexus・3D Boids群衆・正多面体格子線・放射バースト網・多角格子網)
 --label:Aul2Box\物理生成
 --require:2003500
---select@pl_mode:配置種別=0,群衆網=0,正多面体格子線=1
+--select@pl_mode:配置種別=0,群衆網=0,正多面体格子線=1,放射バースト網=2,多角格子網=3
 --group@grp_pl_s:多面体設定,true
 --hide@grp_pl_s:pl_mode~=1
 --select@pl_solid:立体種=0,正四面体=0,正六面体=1,正八面体=2,正十二面=3,正二十面=4
+--group@grp_pl_fire:放射バースト設定,true
+--hide@grp_pl_fire:pl_mode~=2
+--track@pl_emit_t:放出時間,0.05,10,1.2,0.05
+--track@pl_decel:減速係数,0.1,10,2.4,0.05
+--track@pl_srad:初期半径,0,400,24,1
+--track@pl_cpct:接続確率%,0,100,65,1
+--group@grp_pl_lat:多角格子設定,true
+--hide@grp_pl_lat:pl_mode~=3
+--select@pl_ltype:格子形状=0,正多角形格子=0,立方体格子=1
+--track@pl_lsides:角数分割,3,16,6,1
+--hide@pl_lsides:pl_ltype~=0
+--track@pl_lrings:層数,1,6,3,1
+--track@pl_ndot:点サイズ,0,24,5,0.5
+--color@pl_ndcol:点カラー,0xffffff
 --group:共通設定,true
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
 --track@pl_count:ノード数,20,2000,180,1
---hide@pl_count:pl_mode~=0
+--hide@pl_count:pl_mode==1
+--hide@pl_count:pl_mode==3
 --track@pl_radius:接続半径,10,400,130,1
 --track@pl_max_links:最大接続,1,16,5,1
 --track@pl_sep:分離力,0,5,1.6,0.05
+--hide@pl_sep:pl_mode>1
 --track@pl_ali:整列力,0,5,1.2,0.05
+--hide@pl_ali:pl_mode>1
 --track@pl_coh:結合力,0,5,0.9,0.05
+--hide@pl_coh:pl_mode>1
 --track@pl_speed:群衆速度,0,400,90,1
 --track@pl_line_w:線太さ,0.5,12,2.0,0.1
 --colorlist@pl_cols:色1|色2,0x38bdf8|0xf472b6,5,position
 --check@pl_glow:発光暈し,1
 --track@pl_seed:乱数種,1,9999,2026,1
---hide@pl_seed:pl_mode~=0
+--hide@pl_seed:pl_mode==1
+--hide@pl_seed:pl_mode==3
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -528,7 +561,7 @@ end
 local G = load_aul2box()
 if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
 
-local math_cos, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.cos, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
+local math_cos, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.cos, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local TWO_PI = 2.0 * math_pi
 
 local function safe_clamp(v, lo, hi, def)
@@ -575,7 +608,8 @@ local lw_v  = safe_clamp(pl_line_w, 0.5, 12, 2.0)
 local sd = math_floor(safe_clamp(pl_seed, 1, 999999, 2026))
 local hw, hh, hd = w * 0.46, h * 0.46, math_min(w, h) * 0.25
 
-if math_floor(safe_clamp(pl_mode, 0, 1, 0)) == 1 then
+local pl_m = math_floor(safe_clamp(pl_mode, 0, 3, 0))
+if pl_m == 1 then
     local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
     local solid = math_floor(safe_clamp(pl_solid, 0, 4, 0))
     local shells = math_max(1, math_min(5, math_floor(max_links * 0.35 + 1.0)))
@@ -689,6 +723,225 @@ if math_floor(safe_clamp(pl_mode, 0, 1, 0)) == 1 then
             verts[#verts+1] = { p0[1]-nr_s, p0[2], 0, pr, pg, pb, na }
         end
         prev_pts = cur_pts
+    end
+    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
+    return
+elseif pl_m == 2 then
+    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local emit_t = safe_clamp(pl_emit_t, 0.05, 10.0, 1.2)
+    local decel = safe_clamp(pl_decel, 0.1, 10.0, 2.4)
+    local srad = safe_clamp(pl_srad, 0.0, 400.0, 24.0)
+    local cpct = safe_clamp(pl_cpct, 0.0, 100.0, 65.0) * 0.01
+    local n_fire = math_min(n_nodes, 600)
+    local f_px, f_py, f_pz, f_a, f_u = {}, {}, {}, {}, {}
+    local n_live = 0
+    local v_base = math_max(spd_v, 30.0) * 3.8
+    local life_t = math_max(0.6, emit_t * 1.8 + 1.4)
+    for i = 1, n_fire do
+        local u0, u1, u2, u3 = G.philox4x32(i, sd, 31, 67, 13, 97)
+        local t0 = ((i - 1) / math_max(n_fire, 1)) * emit_t * (0.35 + 0.65 * u0)
+        local age = t_sim - t0
+        if age >= 0.0 then
+            local life_f = 1.0 - math_min(1.0, age / life_t)
+            if life_f > 0.02 then
+                local ang = u1 * TWO_PI
+                local elev = (u2 - 0.5) * math_pi * 0.55
+                local v0 = v_base * (0.38 + 0.92 * u3)
+                local dist = srad + v0 * (1.0 - math_exp(-decel * age)) / decel
+                local ce = math_cos(elev)
+                n_live = n_live + 1
+                f_px[n_live] = math_cos(ang) * ce * dist
+                f_py[n_live] = math_sin(ang) * ce * dist
+                f_pz[n_live] = math_sin(elev) * dist * 0.55
+                f_a[n_live] = life_f * life_f
+                f_u[n_live] = G.saturate(age / math_max(life_t * 0.75, 0.1))
+            end
+        end
+    end
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    local verts, MAX_VERTS = {}, 65532
+    local half_w, node_r = lw_v * 0.5, math_max(2.0, lw_v * 1.45)
+    local inv_c = 1.0 / math_max(rad, 10.0)
+    local buckets = {}
+    for i = 1, n_live do
+        local cx, cy = math_floor(f_px[i] * inv_c), math_floor(f_py[i] * inv_c)
+        local k = (cx + 1024) * 2048 + (cy + 1024)
+        local b = buckets[k]; if not b then b = {}; buckets[k] = b end
+        b[#b + 1] = i
+    end
+    for i = 1, n_live do
+        local x0, y0, z0, a0 = f_px[i], f_py[i], f_pz[i], f_a[i]
+        local r0, g0, b0 = eval_colorlist(pl_cols, f_u[i], 0x38bdf8)
+        local cx, cy = math_floor(x0 * inv_c), math_floor(y0 * inv_c)
+        local links = 0
+        for oy = -1, 1 do
+            for ox = -1, 1 do
+                local b = buckets[(cx + ox + 1024) * 2048 + (cy + oy + 1024)]
+                if b then
+                    for bi = 1, #b do
+                        local j = b[bi]
+                        if j > i and links < max_links and #verts + 6 <= MAX_VERTS then
+                            local dx, dy, dz = f_px[j] - x0, f_py[j] - y0, f_pz[j] - z0
+                            local d2 = dx * dx + dy * dy + dz * dz
+                            if d2 < rad2 and d2 > 1e-4 then
+                                local ph = G.philox4x32(i, j, sd, 19, 73, 41)
+                                if ph <= cpct then
+                                    local fade = (1.0 - math_sqrt(d2) / rad) * math_min(a0, f_a[j])
+                                    local a = fade * 0.88
+                                    local len2 = math_sqrt(dx * dx + dy * dy)
+                                    if len2 > 1e-4 and a > 0.02 then
+                                        local nx, ny = (-dy / len2) * half_w, (dx / len2) * half_w
+                                        local r1, g1, b1 = eval_colorlist(pl_cols, f_u[j], 0xf472b6)
+                                        local v0a = { x0 - nx, y0 - ny, z0, r0 * a, g0 * a, b0 * a, a }
+                                        local v0b = { x0 + nx, y0 + ny, z0, r0 * a, g0 * a, b0 * a, a }
+                                        local v1a = { f_px[j] - nx, f_py[j] - ny, f_pz[j], r1 * a, g1 * a, b1 * a, a }
+                                        local v1b = { f_px[j] + nx, f_py[j] + ny, f_pz[j], r1 * a, g1 * a, b1 * a, a }
+                                        verts[#verts + 1] = v0a; verts[#verts + 1] = v0b; verts[#verts + 1] = v1b
+                                        verts[#verts + 1] = v0a; verts[#verts + 1] = v1b; verts[#verts + 1] = v1a
+                                    end
+                                    links = links + 1
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if #verts + 6 <= MAX_VERTS then
+            local na = a0 * 0.96
+            local nr = node_r * (0.65 + 0.55 * a0)
+            verts[#verts + 1] = { x0, y0 - nr, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+            verts[#verts + 1] = { x0 + nr, y0, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+            verts[#verts + 1] = { x0, y0 + nr, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+            verts[#verts + 1] = { x0, y0 - nr, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+            verts[#verts + 1] = { x0, y0 + nr, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+            verts[#verts + 1] = { x0 - nr, y0, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
+        end
+    end
+    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
+    return
+elseif pl_m == 3 then
+    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local ltype = math_floor(safe_clamp(pl_ltype, 0, 1, 0))
+    local lsides = math_floor(safe_clamp(pl_lsides, 3, 16, 6))
+    local lrings = math_floor(safe_clamp(pl_lrings, 1, 6, 3))
+    local ndot = safe_clamp(pl_ndot, 0.0, 24.0, 5.0)
+    local ndr, ndg, ndb = G.hex_to_rgb(math_floor(safe_clamp(pl_ndcol, 0, 16777215, 0xffffff)))
+    local base_r = math_max(48.0, rad * 1.85)
+    local raw_p, edges = {}, {}
+    if ltype == 0 then
+        raw_p[1] = { 0.0, 0.0, 0.0, 0.0 }
+        for rg = 1, lrings do
+            local rr = base_r * (rg / lrings)
+            local ru = rg / lrings
+            local start_idx = #raw_p + 1
+            for s = 0, lsides - 1 do
+                local ang = (s / lsides) * TWO_PI
+                local vz = (rg - (lrings + 1) * 0.5) * (base_r * 0.22)
+                raw_p[#raw_p + 1] = { math_cos(ang) * rr, math_sin(ang) * rr, vz, ru }
+            end
+            for s = 0, lsides - 1 do
+                local i0 = start_idx + s
+                local i1 = start_idx + ((s + 1) % lsides)
+                edges[#edges + 1] = { i0, i1, ru }
+                if rg == 1 then
+                    edges[#edges + 1] = { 1, i0, ru * 0.5 }
+                else
+                    local p_prev = start_idx - lsides + s
+                    edges[#edges + 1] = { p_prev, i0, ru }
+                    if max_links >= 4 then
+                        local p_diag = start_idx - lsides + ((s + 1) % lsides)
+                        edges[#edges + 1] = { p_diag, i0, ru * 0.85 }
+                    end
+                end
+            end
+        end
+    else
+        local N = math_max(2, math_min(6, lrings + 1))
+        local half_s = base_r * 0.85
+        local idx_map = {}
+        local function cidx(ix, iy, iz) return ((iz - 1) * N + (iy - 1)) * N + ix end
+        for iz = 1, N do
+            local uz = (iz - 1) / (N - 1)
+            for iy = 1, N do
+                local uy = (iy - 1) / (N - 1)
+                for ix = 1, N do
+                    local ux = (ix - 1) / (N - 1)
+                    local u_col = (ux + uy + uz) / 3.0
+                    raw_p[#raw_p + 1] = { (ux - 0.5) * 2.0 * half_s, (uy - 0.5) * 2.0 * half_s, (uz - 0.5) * 2.0 * half_s, u_col }
+                    idx_map[cidx(ix, iy, iz)] = #raw_p
+                end
+            end
+        end
+        for iz = 1, N do
+            for iy = 1, N do
+                for ix = 1, N do
+                    local a = idx_map[cidx(ix, iy, iz)]
+                    local ua = raw_p[a][4]
+                    if ix < N then edges[#edges + 1] = { a, idx_map[cidx(ix + 1, iy, iz)], ua } end
+                    if iy < N then edges[#edges + 1] = { a, idx_map[cidx(ix, iy + 1, iz)], ua } end
+                    if iz < N then edges[#edges + 1] = { a, idx_map[cidx(ix, iy, iz + 1)], ua } end
+                    if max_links >= 6 and ix < N and iy < N then
+                        edges[#edges + 1] = { a, idx_map[cidx(ix + 1, iy + 1, iz)], ua }
+                    end
+                end
+            end
+        end
+    end
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+    local verts = {}
+    local focal = math_max(w, h) * 1.15
+    local cam_z = focal * 1.18
+    local spin_r = t_sim * (spd_v * 0.007)
+    local q_rot = G.Quat.from_euler(spin_r * 0.55 + 0.35, spin_r, spin_r * 0.25)
+    local proj = {}
+    for i = 1, #raw_p do
+        local p = raw_p[i]
+        local rx, ry, rz = q_rot:rotate_vec(p[1], p[2], p[3])
+        local sc = focal / math_max(cam_z + rz, 120.0)
+        local df = G.clamp(1.0 - (rz / math_max(base_r * 2.6, 80.0)) * 0.45, 0.24, 1.0)
+        proj[i] = { rx * sc, ry * sc, rz, df, sc }
+    end
+    local half_w = lw_v * 0.5
+    for ei = 1, #edges do
+        local e = edges[ei]
+        local p0, p1 = proj[e[1]], proj[e[2]]
+        local dx, dy = p1[1] - p0[1], p1[2] - p0[2]
+        local l = math_sqrt(dx * dx + dy * dy)
+        if l >= 0.2 then
+            local df = 0.5 * (p0[4] + p1[4])
+            local cr, cg, cb = eval_colorlist(pl_cols, e[3], 0x38bdf8)
+            local hw_l = half_w * (0.65 + 0.45 * df)
+            local nx, ny = (-dy / l) * hw_l, (dx / l) * hw_l
+            local a = 0.88 * df
+            local pr, pg, pb = cr * (0.85 + 0.45 * df) * a, cg * (0.85 + 0.45 * df) * a, cb * (0.85 + 0.45 * df) * a
+            local v0, v1 = { p0[1] - nx, p0[2] - ny, 0, pr, pg, pb, a }, { p0[1] + nx, p0[2] + ny, 0, pr, pg, pb, a }
+            local v2, v3 = { p1[1] + nx, p1[2] + ny, 0, pr, pg, pb, a }, { p1[1] - nx, p1[2] - ny, 0, pr, pg, pb, a }
+            verts[#verts + 1] = v0; verts[#verts + 1] = v1; verts[#verts + 1] = v2
+            verts[#verts + 1] = v0; verts[#verts + 1] = v2; verts[#verts + 1] = v3
+        end
+    end
+    if ndot > 0.1 then
+        for i = 1, #proj do
+            local p0 = proj[i]
+            local nr = ndot * (0.65 + 0.45 * p0[4]) * p0[5]
+            local na = 0.96 * p0[4]
+            local pr, pg, pb = ndr * 1.2 * na, ndg * 1.2 * na, ndb * 1.2 * na
+            verts[#verts + 1] = { p0[1], p0[2] - nr, 0, pr, pg, pb, na }
+            verts[#verts + 1] = { p0[1] + nr, p0[2], 0, pr, pg, pb, na }
+            verts[#verts + 1] = { p0[1], p0[2] + nr, 0, pr, pg, pb, na }
+            verts[#verts + 1] = { p0[1], p0[2] - nr, 0, pr, pg, pb, na }
+            verts[#verts + 1] = { p0[1], p0[2] + nr, 0, pr, pg, pb, na }
+            verts[#verts + 1] = { p0[1] - nr, p0[2], 0, pr, pg, pb, na }
+        end
     end
     if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
     obj.copybuffer("object", "tempbuffer")
@@ -877,6 +1130,25 @@ if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, lev
 --hide@wx_irid:fx_kind~=2
 --color@wx_col:気象色,0xdcf4ff
 --track@wx_seed:乱数種,1,9999,777,1
+--track@wx_cx:中心X,-2000,2000,0,1
+--hide@wx_cx:fx_kind~=5
+--track@wx_cy:中心Y,-2000,2000,0,1
+--hide@wx_cy:fx_kind~=5
+--trackgroup@wx_cx,wx_cy:中心位置
+--track@wx_rj:中心乱数%,0,100,45,1
+--hide@wx_rj:fx_kind~=5
+--track@wx_swirl:渦巻角度,-720,720,0,1
+--hide@wx_swirl:fx_kind~=5
+--track@wx_kfr:切替F,1,60,2,1
+--hide@wx_kfr:fx_kind~=5
+--track@wx_floor_y:床位置Y,-100,100,38,1
+--hide@wx_floor_y:fx_kind~=4
+--track@wx_rip_pct:波紋比率%,0,100,40,1
+--hide@wx_rip_pct:fx_kind~=4
+--track@wx_rip_sz:波紋径,4,200,36,1
+--hide@wx_rip_sz:fx_kind~=4
+--track@wx_rip_spd:波紋速度,0.2,6,1.6,0.05
+--hide@wx_rip_spd:fx_kind~=4
 
 --[[pixelshader@ps_speed_ripple:
 cbuffer constant0 : register(b0) {
@@ -891,7 +1163,11 @@ cbuffer constant0 : register(b0) {
     float colR;
     float colG;
     float colB;
-    float pad0;
+    float cxNorm;
+    float cyNorm;
+    float radJitter;
+    float swirlRad;
+    float frameStep;
 };
 
 float hash1u(uint n) {
@@ -913,10 +1189,11 @@ float4 ps_speed_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float3 baseCol = float3(colR, colG, colB);
 
     if (mode < 0.5f) {
-        float rad = length(p);
-        float ang = (abs(p.x) + abs(p.y) > 1e-7f) ? atan2(p.y, p.x) : 0.0f;
+        float2 pc = p - float2(cxNorm * aspect, cyNorm) * 2.0f;
+        float rad = length(pc);
+        float ang = ((abs(pc.x) + abs(pc.y) > 1e-7f) ? atan2(pc.y, pc.x) : 0.0f) + swirlRad * rad;
         float nRays = clamp(countParam, 24.0f, 360.0f);
-        float tStep = floor(time * max(speed * 0.18f, 1.0f));
+        float tStep = (speed > 0.01f) ? frameStep : 0.0f;
         uint sd = (uint)max(seed, 1.0f);
         float sectorF = (ang + 3.14159265f) * (nRays / 6.28318530718f);
         uint idx = (uint)max(floor(sectorF), 0.0f);
@@ -924,9 +1201,9 @@ float4 ps_speed_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 
         float h0 = hash1u(idx * 1973u + (uint)tStep * 9277u + sd * 31u);
         float h1 = hash1u(idx * 4129u + (uint)tStep * 1361u + sd * 17u);
-        float innerR = lerp(0.32f, 0.78f, h0);
+        float innerR = lerp(0.52f, lerp(0.20f, 0.86f, h0), saturate(radJitter));
         float lineW = clamp(sizeParam * 0.008f, 0.03f, 0.45f) * (0.4f + 0.9f * h1);
-        float taper = saturate((rad - innerR) / max(1.15f - innerR, 0.1f));
+        float taper = saturate((rad - innerR) / max(1.18f - innerR, 0.1f));
         float halfW = lineW * taper;
         float lineMask = (1.0f - smoothstep(halfW * 0.65f, halfW + 0.03f, abs(fLocal))) * smoothstep(innerR, innerR + 0.08f, rad);
         float a = saturate(lineMask * step(0.28f, h0));
@@ -1159,10 +1436,17 @@ local sz  = safe_clamp(wx_size, 2, 200, 42)
 local irid = safe_clamp(wx_irid, 100, 1200, 480)
 
 if kind == 1 or kind == 5 then
+    if kind == 5 then pcall(obj.setanchor, "wx_cx,wx_cy", 0) end
+    local cx_n = safe_clamp(wx_cx, -2000.0, 2000.0, 0.0) / math_max(w, 1)
+    local cy_n = safe_clamp(wx_cy, -2000.0, 2000.0, 0.0) / math_max(h, 1)
+    local rj_v = safe_clamp(wx_rj, 0.0, 100.0, 45.0) * 0.01
+    local sw_r = safe_clamp(wx_swirl, -720.0, 720.0, 0.0) * (math.pi / 180.0)
+    local kfr_v = math_max(1, math_floor(safe_clamp(wx_kfr, 1, 60, 2)))
+    local f_step = math_floor(frame / kfr_v)
     obj.clearbuffer("object", w, h)
     if type(obj.pixelshader) == "function" then
         obj.pixelshader("ps_speed_ripple", "object", nil, {
-            w, h, (kind == 5) and 0.0 or 1.0, t, cnt, sz, spd, sd, wr, wg, wb, 0.0
+            w, h, (kind == 5) and 0.0 or 1.0, t, cnt, sz, spd, sd, wr, wg, wb, cx_n, cy_n, rj_v, sw_r, f_step
         }, "copy", "clamp")
     end
     return
@@ -1196,6 +1480,10 @@ end
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
 local verts = {}
+local flr_y = h * (safe_clamp(wx_floor_y, -100.0, 100.0, 38.0) * 0.005)
+local rip_p = safe_clamp(wx_rip_pct, 0.0, 100.0, 40.0) * 0.01
+local rip_sz = safe_clamp(wx_rip_sz, 4.0, 200.0, 36.0)
+local rip_sp = safe_clamp(wx_rip_spd, 0.2, 6.0, 1.6)
 for i = 1, cnt do
     local u0, u1, u2, u3 = G.philox4x32(i, sd, 41, 59, 7, 29)
     local depth = 0.25 + 1.25 * u2
@@ -1218,10 +1506,33 @@ for i = 1, cnt do
         local slen, sw = math_max(12.0, sz * 1.35 * depth * (0.7 + 0.6 * u3)), math_max(0.7, sz * 0.045 * depth)
         local dx, dy = 0.14 * slen, slen
         local a = G.clamp(0.25 + 0.5 * depth, 0.18, 0.8)
-        local v0, v1 = { px-sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }, { px+sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }
-        local v2, v3 = { px+dx+sw, py+dy, pz, wr*a, wg*a, wb*a, a }, { px+dx-sw, py+dy, pz, wr*a, wg*a, wb*a, a }
-        verts[#verts+1] = v0; verts[#verts+1] = v1; verts[#verts+1] = v2
-        verts[#verts+1] = v0; verts[#verts+1] = v2; verts[#verts+1] = v3
+        if py <= flr_y then
+            local v0, v1 = { px-sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }, { px+sw, py, pz, wr*a*0.2, wg*a*0.2, wb*a*0.2, a*0.15 }
+            local v2, v3 = { px+dx+sw, py+dy, pz, wr*a, wg*a, wb*a, a }, { px+dx-sw, py+dy, pz, wr*a, wg*a, wb*a, a }
+            verts[#verts+1] = v0; verts[#verts+1] = v1; verts[#verts+1] = v2
+            verts[#verts+1] = v0; verts[#verts+1] = v2; verts[#verts+1] = v3
+        end
+        if rip_p > 0.001 and u3 < rip_p then
+            local cycle_t = (t * rip_sp + u1 * 3.7 + u0 * 1.9) % 1.0
+            local rx = (3.0 + cycle_t * rip_sz) * (0.45 + 0.65 * depth)
+            local ry = rx * 0.30
+            local sa = (1.0 - cycle_t) * (1.0 - cycle_t) * a * 0.82
+            if sa > 0.025 then
+                local gy = flr_y + (depth - 0.75) * (h * 0.18)
+                local rw = math_max(0.7, sw * 0.95)
+                for seg = 0, 11 do
+                    local a0, a1 = (seg / 12) * TWO_PI, ((seg + 1) / 12) * TWO_PI
+                    local xa, ya = px + math_cos(a0) * rx, gy + math_sin(a0) * ry
+                    local xb, yb = px + math_cos(a1) * rx, gy + math_sin(a1) * ry
+                    verts[#verts + 1] = { xa, ya - rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                    verts[#verts + 1] = { xb, yb - rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                    verts[#verts + 1] = { xb, yb + rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                    verts[#verts + 1] = { xa, ya - rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                    verts[#verts + 1] = { xb, yb + rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                    verts[#verts + 1] = { xa, ya + rw, pz, wr * sa, wg * sa, wb * sa, sa }
+                end
+            end
+        end
     end
 end
 if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
