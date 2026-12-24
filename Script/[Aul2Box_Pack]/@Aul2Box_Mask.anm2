@@ -226,22 +226,79 @@ float extract_chan(float4 c, uint ch) {
 }
 
 float2 sample_cell_la_ht(float2 ctrPx, float pitch, int W, int H) {
-    float stepPx = clamp(pitch * 0.26f, 0.5f, 48.0f);
+    float stepPx = clamp(pitch * 0.25f, 0.5f, 48.0f);
     float sumL = 0.0f;
     float sumA = 0.0f;
     [unroll]
-    for (int dy = -1; dy <= 1; ++dy) {
-        [unroll]
-        for (int dx = -1; dx <= 1; ++dx) {
-            int2 sp = clamp(int2(round(ctrPx + float2((float)dx, (float)dy) * stepPx)), int2(0, 0), int2(W - 1, H - 1));
-            float4 sc = src.Load(int3(sp, 0));
-            float sa = safe_f(sc.a, 0.0f, 1.0f);
-            float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
-            sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
-            sumA += sa;
+    for (int k = 0; k < 5; ++k) {
+        float2 off = (k == 0) ? float2(0.0f, 0.0f)
+                   : (k == 1) ? float2(stepPx, stepPx)
+                   : (k == 2) ? float2(-stepPx, stepPx)
+                   : (k == 3) ? float2(stepPx, -stepPx)
+                   : float2(-stepPx, -stepPx);
+        int2 sp = clamp(int2(round(ctrPx + off)), int2(0, 0), int2(W - 1, H - 1));
+        float4 sc = src.Load(int3(sp, 0));
+        float sa = safe_f(sc.a, 0.0f, 1.0f);
+        float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
+        sumA += sa;
+    }
+    return float2(sumL / max(sumA, 1e-5f), sumA * 0.2f);
+}
+
+float eval_ht_cell_d(
+    float2 cellId, float2 cellCtrRp, float2 ctr, float ca, float sa, float pitch,
+    float Wf, float Hf, int W, int H, uint drv, float aspect, float2 gDir, float gSpan,
+    float prog, float fth
+) {
+    float2 cNoShift = (cellCtrRp - float2(shiftX, shiftY)) * pitch;
+    float2 cellCtrPx = ctr + float2(cNoShift.x * ca + cNoShift.y * sa, -cNoShift.x * sa + cNoShift.y * ca);
+    float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
+
+    float cellRand = hash21_ht(cellId, seedVal);
+    float driverVal = cellRand;
+    if (drv == 1u) {
+        float2 dNorm = (cellUv - 0.5f) * float2(aspect, 1.0f);
+        driverVal = 1.0f - saturate(dot(dNorm, gDir) / max(gSpan, 1e-4f) + 0.5f);
+    } else if (drv == 2u) {
+        float2 dNorm = (cellUv - 0.5f) * float2(aspect, 1.0f);
+        driverVal = 1.0f - saturate(length(dNorm) / max(0.5f * length(float2(aspect, 1.0f)), 1e-4f));
+    } else if (drv == 0u || drv == 5u) {
+        float2 la = sample_cell_la_ht(cellCtrPx, pitch, W, H);
+        driverVal = (drv == 5u) ? la.y : la.x;
+    } else if (drv == 3u || drv == 4u) {
+        float extLuma = 0.0f;
+        if (hasLumaTex > 0.5f) {
+            uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
+            float2 duv = float2(pitch * 0.25f / Wf, pitch * 0.25f / Hf);
+            float l0 = extract_chan(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
+            float l1 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
+            float l2 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
+            float l3 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
+            float l4 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
+            extLuma = (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
+        } else {
+            extLuma = sample_cell_la_ht(cellCtrPx, pitch, W, H).x;
+        }
+        if (drv == 4u) {
+            float2 dNorm = (cellUv - 0.5f) * float2(aspect, 1.0f);
+            float linCoord = saturate(dot(dNorm, gDir) / max(gSpan, 1e-4f) + 0.5f);
+            driverVal = saturate(extLuma * (1.0f - linCoord));
+        } else {
+            driverVal = extLuma;
         }
     }
-    return float2(sumL / max(sumA, 1e-5f), sumA * (1.0f / 9.0f));
+
+    if (drv != 6u && randAmt > 1e-4f) {
+        driverVal = lerp(driverVal, cellRand, saturate(randAmt));
+    }
+
+    if (drv == 0u || drv == 3u || drv == 5u) {
+        float cw = lerp(0.15f, 0.90f, fth);
+        return saturate(prog * (1.0f + cw) - (1.0f - driverVal) * cw);
+    }
+    float ramp = lerp(0.08f, 1.0f, fth);
+    return saturate((driverVal + prog * (1.0f + ramp) - 1.0f) / max(ramp, 0.02f));
 }
 
 float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -255,7 +312,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float sa = sin(patAngRad);
     float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / pitch + float2(shiftX, shiftY);
     float2 fw = fwidth(rp);
-    float aaBase = max(length(fw) * 0.55f, 0.55f / pitch);
+    float aa = max(length(fw) * 0.55f, 0.55f / pitch);
 
     int W = max(1, (int)width);
     int H = max(1, (int)height);
@@ -268,166 +325,127 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 
     uint sh = (uint)clamp(round(shapeIdx), 0.0f, 7.0f);
     uint drv = (uint)clamp(round(driverIdx), 0.0f, 6.0f);
-
-    // Resolve cell coordinates, cellId & exact cellCtrRp so every pixel in a cell gets one crisp constant radius
-    float2 cellId = float2(0.0f, 0.0f);
-    float2 fLocal = float2(0.0f, 0.0f);
-    float2 cellCtrRp = float2(0.0f, 0.0f);
-    float sdfBase = 0.0f;
-    if (sh == 3u) {
-        float2 sHex = float2(1.0f, 1.73205081f);
-        float2 idA = floor(rp / sHex);
-        float2 hA = (idA + 0.5f) * sHex;
-        float2 idB = floor((rp - 0.5f * sHex) / sHex);
-        float2 hB = (idB + 0.5f) * sHex + 0.5f * sHex;
-        float2 dA = rp - hA;
-        float2 dB = rp - hB;
-        if (dot(dA, dA) < dot(dB, dB)) {
-            cellId = idA * 2.0f;
-            fLocal = dA;
-            cellCtrRp = hA;
-        } else {
-            cellId = idB * 2.0f + 1.0f;
-            fLocal = dB;
-            cellCtrRp = hB;
-        }
-        float2 ar = abs(fLocal);
-        sdfBase = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
-    } else if (sh == 4u) {
-        float tv = rp.y * 1.15470054f;
-        float tu = rp.x - rp.y * 0.57735027f;
-        float iu = floor(tu);
-        float iv = floor(tv);
-        float fu = frac(tu);
-        float fv = frac(tv);
-        bool lower = (fu + fv <= 1.0f);
-        cellId = float2(iu * 2.0f + (lower ? 0.0f : 1.0f), iv);
-        float b0 = lower ? fu : (1.0f - fu);
-        float b1 = lower ? fv : (1.0f - fv);
-        float b2 = lower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
-        sdfBase = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
-        float cu = iu + (lower ? 0.33333333f : 0.66666667f);
-        float cv = iv + (lower ? 0.33333333f : 0.66666667f);
-        cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
-    } else if (sh == 2u) {
-        float2 dp = float2(rp.x + rp.y, rp.x - rp.y) * 0.70710678f;
-        float rowD = floor(dp.y);
-        float2 spD = float2(dp.x + rowD * brickShift, dp.y);
-        cellId = floor(spD);
-        fLocal = frac(spD) - 0.5f;
-        sdfBase = max(abs(fLocal.x), abs(fLocal.y));
-        float2 dpCtr = float2(cellId.x + 0.5f - rowD * brickShift, cellId.y + 0.5f);
-        cellCtrRp = float2(dpCtr.x + dpCtr.y, dpCtr.x - dpCtr.y) * 0.70710678f;
-    } else {
-        float row = floor(rp.y);
-        float2 sp = float2(rp.x + row * brickShift, rp.y);
-        cellId = floor(sp);
-        fLocal = frac(sp) - 0.5f;
-        cellCtrRp = float2(cellId.x + 0.5f - row * brickShift, cellId.y + 0.5f);
-    }
-
-    // Map cell center back to exact screen pixels & UV (constant across the whole cell -> zero edge jaggies)
-    float2 cNoShift = (cellCtrRp - float2(shiftX, shiftY)) * pitch;
-    float2 cellCtrPx = ctr + float2(cNoShift.x * ca + cNoShift.y * sa, -cNoShift.x * sa + cNoShift.y * ca);
-    float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
-    if (sh == 5u) {
-        // For continuous scanline bars (線網), preserve smooth along-line variation at the stripe centerline
-        float2 lineCtrRp = float2(rp.x, cellCtrRp.y);
-        float2 lNoShift = (lineCtrRp - float2(shiftX, shiftY)) * pitch;
-        cellCtrPx = ctr + float2(lNoShift.x * ca + lNoShift.y * sa, -lNoShift.x * sa + lNoShift.y * ca);
-        cellUv = saturate(cellCtrPx / float2(Wf, Hf));
-    }
-
-    float2 cellLA = sample_cell_la_ht(cellCtrPx, pitch, W, H);
-    float ownLuma = cellLA.x;
-    float cellAlpha = cellLA.y;
-
     float aspect = Wf / Hf;
-    float2 dNorm = (cellUv - 0.5f) * float2(aspect, 1.0f);
     float2 gDir = float2(cos(gradAngRad), sin(gradAngRad));
     float gSpan = abs(gDir.x) * aspect + abs(gDir.y);
-    float linCoord = saturate(dot(dNorm, gDir) / max(gSpan, 1e-4f) + 0.5f);
-    float radCoord = saturate(length(dNorm) / max(0.5f * length(float2(aspect, 1.0f)), 1e-4f));
-
-    float extLuma = ownLuma;
-    if (hasLumaTex > 0.5f && (drv == 3u || drv == 4u)) {
-        uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
-        float2 duv = float2(pitch * 0.25f / Wf, pitch * 0.25f / Hf);
-        float l0 = extract_chan(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
-        float l1 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
-        float l2 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
-        float l3 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
-        float l4 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
-        extLuma = (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
-    }
-
-    float cellRand = hash21_ht(cellId, seedVal);
-    float driverVal = ownLuma;
-    if (drv == 1u) {
-        driverVal = 1.0f - linCoord;
-    } else if (drv == 2u) {
-        driverVal = 1.0f - radCoord;
-    } else if (drv == 3u) {
-        driverVal = extLuma;
-    } else if (drv == 4u) {
-        driverVal = saturate(extLuma * (1.0f - linCoord));
-    } else if (drv == 5u) {
-        driverVal = cellAlpha;
-    } else if (drv == 6u) {
-        driverVal = cellRand;
-    }
-
-    if (drv != 6u && randAmt > 1e-4f) {
-        driverVal = lerp(driverVal, cellRand, saturate(randAmt));
-    }
-
     float prog = saturate(progress);
     float fth = saturate(feather);
-    float d = 0.0f;
-    if (drv == 0u || drv == 3u || drv == 5u) {
-        // Centered contrast ramp: visible halftone dots even on pure white / opaque alpha at default 50%
-        float cw = lerp(0.15f, 0.90f, fth);
-        d = saturate(prog * (1.0f + cw) - (1.0f - driverVal) * cw);
+
+    float mask = 0.0f;
+    if (sh == 0u || sh == 7u) {
+        // 3x3 neighborhood SDF union: circles & stars with rad > 0.5 extend cleanly into adjacent cells (ZERO square clipping!)
+        float baseRow = floor(rp.y);
+        float maxR = 0.70710678f + aa * 1.5f;
+        [unroll]
+        for (int oy = -1; oy <= 1; ++oy) {
+            float nRow = baseRow + (float)oy;
+            float baseCol = floor(rp.x + nRow * brickShift);
+            [unroll]
+            for (int ox = -1; ox <= 1; ++ox) {
+                float2 nId = float2(baseCol + (float)ox, nRow);
+                float2 nCtrRp = float2(nId.x + 0.5f - nRow * brickShift, nId.y + 0.5f);
+                float2 fLoc = rp - nCtrRp;
+                if (dot(fLoc, fLoc) > (maxR + aa + 0.12f) * (maxR + aa + 0.12f)) {
+                    continue;
+                }
+                float dn = eval_ht_cell_d(nId, nCtrRp, ctr, ca, sa, pitch, Wf, Hf, W, H, drv, aspect, gDir, gSpan, prog, fth);
+                if (dn <= 0.0005f) {
+                    continue;
+                }
+                float rad = sqrt(dn) * maxR;
+                float sdf = length(fLoc);
+                if (sh == 7u) {
+                    float ang = (abs(fLoc.x) + abs(fLoc.y) > 1e-6f) ? atan2(fLoc.y, fLoc.x) : 0.0f;
+                    float lobe = lerp(0.28f, 0.0f, smoothstep(0.75f, 1.0f, dn));
+                    sdf = sdf / (1.0f - lobe + lobe * cos(5.0f * ang - 1.57079633f));
+                }
+                float mn = 1.0f - smoothstep(rad - aa, rad + aa, sdf);
+                mask = max(mask, mn);
+            }
+        }
     } else {
-        float ramp = lerp(0.08f, 1.0f, fth);
-        d = saturate((driverVal + prog * (1.0f + ramp) - 1.0f) / max(ramp, 0.02f));
+        // Space-filling shapes bounded strictly inside their Voronoi cell (maxR <= cell inradius -> no neighbor bleed)
+        float2 cellId = float2(0.0f, 0.0f);
+        float2 fLocal = float2(0.0f, 0.0f);
+        float2 cellCtrRp = float2(0.0f, 0.0f);
+        float sdfBase = 0.0f;
+        if (sh == 3u) {
+            float2 sHex = float2(1.0f, 1.73205081f);
+            float2 idA = floor(rp / sHex);
+            float2 hA = (idA + 0.5f) * sHex;
+            float2 idB = floor((rp - 0.5f * sHex) / sHex);
+            float2 hB = (idB + 0.5f) * sHex + 0.5f * sHex;
+            float2 dA = rp - hA;
+            float2 dB = rp - hB;
+            if (dot(dA, dA) < dot(dB, dB)) {
+                cellId = idA * 2.0f;
+                fLocal = dA;
+                cellCtrRp = hA;
+            } else {
+                cellId = idB * 2.0f + 1.0f;
+                fLocal = dB;
+                cellCtrRp = hB;
+            }
+            float2 ar = abs(fLocal);
+            sdfBase = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
+        } else if (sh == 4u) {
+            float tv = rp.y * 1.15470054f;
+            float tu = rp.x - rp.y * 0.57735027f;
+            float iu = floor(tu);
+            float iv = floor(tv);
+            float fu = frac(tu);
+            float fv = frac(tv);
+            bool lower = (fu + fv <= 1.0f);
+            cellId = float2(iu * 2.0f + (lower ? 0.0f : 1.0f), iv);
+            float b0 = lower ? fu : (1.0f - fu);
+            float b1 = lower ? fv : (1.0f - fv);
+            float b2 = lower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
+            sdfBase = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
+            float cu = iu + (lower ? 0.33333333f : 0.66666667f);
+            float cv = iv + (lower ? 0.33333333f : 0.66666667f);
+            cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
+        } else if (sh == 2u) {
+            float2 dp = float2(rp.x + rp.y, rp.x - rp.y) * 0.70710678f;
+            float rowD = floor(dp.y);
+            float2 spD = float2(dp.x + rowD * brickShift, dp.y);
+            cellId = floor(spD);
+            fLocal = frac(spD) - 0.5f;
+            sdfBase = max(abs(fLocal.x), abs(fLocal.y));
+            float2 dpCtr = float2(cellId.x + 0.5f - rowD * brickShift, cellId.y + 0.5f);
+            cellCtrRp = float2(dpCtr.x + dpCtr.y, dpCtr.x - dpCtr.y) * 0.70710678f;
+        } else {
+            float row = floor(rp.y);
+            float2 sp = float2(rp.x + row * brickShift, rp.y);
+            cellId = floor(sp);
+            fLocal = frac(sp) - 0.5f;
+            cellCtrRp = (sh == 5u) ? float2(rp.x, cellId.y + 0.5f) : float2(cellId.x + 0.5f - row * brickShift, cellId.y + 0.5f);
+        }
+
+        float d = eval_ht_cell_d(cellId, cellCtrRp, ctr, ca, sa, pitch, Wf, Hf, W, H, drv, aspect, gDir, gSpan, prog, fth);
+        float sdf = sdfBase;
+        float rad = 0.5f;
+        if (sh == 1u) {
+            sdf = max(abs(fLocal.x), abs(fLocal.y));
+            rad = sqrt(d) * 0.5f;
+        } else if (sh == 2u || sh == 3u) {
+            rad = sqrt(d) * 0.5f;
+        } else if (sh == 4u) {
+            rad = sqrt(d) * 0.28867513f;
+        } else if (sh == 5u) {
+            sdf = abs(fLocal.y);
+            rad = d * 0.5f;
+        } else {
+            float cThin = lerp(2.15f, 0.85f, smoothstep(0.65f, 1.0f, d));
+            float arm1 = max(abs(fLocal.x) * 0.85f, abs(fLocal.y) * cThin);
+            float arm2 = max(abs(fLocal.y) * 0.85f, abs(fLocal.x) * cThin);
+            sdf = min(arm1, arm2);
+            rad = sqrt(d) * 0.43f;
+        }
+        mask = 1.0f - smoothstep(rad - aa, rad + aa, sdf);
+        if (d <= 0.0005f) mask = 0.0f;
+        if (d >= 0.9995f) mask = 1.0f;
     }
 
-    float sdf = sdfBase;
-    float rad = 0.5f;
-    if (sh == 0u) {
-        sdf = length(fLocal);
-        rad = sqrt(d) * 0.70710678f;
-    } else if (sh == 1u) {
-        sdf = max(abs(fLocal.x), abs(fLocal.y));
-        rad = sqrt(d) * 0.5f;
-    } else if (sh == 2u) {
-        rad = sqrt(d) * 0.5f;
-    } else if (sh == 3u) {
-        rad = sqrt(d) * 0.5f;
-    } else if (sh == 4u) {
-        rad = sqrt(d) * 0.28867513f;
-    } else if (sh == 5u) {
-        sdf = abs(fLocal.y);
-        rad = d * 0.5f;
-    } else if (sh == 6u) {
-        float cThin = lerp(2.15f, 0.85f, smoothstep(0.65f, 1.0f, d));
-        float arm1 = max(abs(fLocal.x) * 0.85f, abs(fLocal.y) * cThin);
-        float arm2 = max(abs(fLocal.y) * 0.85f, abs(fLocal.x) * cThin);
-        sdf = min(arm1, arm2);
-        rad = sqrt(d) * 0.43f;
-    } else {
-        float ang = (abs(fLocal.x) + abs(fLocal.y) > 1e-6f) ? atan2(fLocal.y, fLocal.x) : 0.0f;
-        float lobe = lerp(0.28f, 0.0f, smoothstep(0.75f, 1.0f, d));
-        sdf = length(fLocal) / (1.0f - lobe + lobe * cos(5.0f * ang - 1.57079633f));
-        rad = sqrt(d) * 0.70710678f;
-    }
-
-    // Pure analytical sub-pixel AA (~0.75px) so circles & shapes stay razor-sharp at any dot_size
-    float aa = aaBase;
-    float mask = 1.0f - smoothstep(rad - aa, rad + aa, sdf);
-    if (d <= 0.0005f) mask = 0.0f;
-    if (d >= 0.9995f) mask = 1.0f;
     if (invertMask > 0.5f) mask = 1.0f - mask;
     mask = saturate(mask);
 
@@ -508,6 +526,61 @@ float eval_shape_sdf(float2 lp, uint sh, bool triLower) {
     return max(abs(lp.x), abs(lp.y));
 }
 
+float eval_pm_cell_lt(
+    float2 cellId, float2 cellCtrRp, float2 ctr, float ca1, float sa1, float sz,
+    float Wf, float Hf, int W, int H, uint od, float2 dDir, float dirSpan, float maxD,
+    float p, float stg, float span
+) {
+    float2 ctrNoShift = cellCtrRp - float2(shiftX, shiftY);
+    float2 cellCtrPx = ctr + float2(ctrNoShift.x * ca1 - ctrNoShift.y * sa1, ctrNoShift.x * sa1 + ctrNoShift.y * ca1) * sz;
+    float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
+    float cellHash = hash21_pm(cellId, seedVal);
+
+    float ord = cellHash;
+    if (od == 0u) {
+        ord = saturate(dot(cellCtrPx - ctr, dDir) / max(dirSpan, 1.0f) + 0.5f);
+    } else if (od == 1u) {
+        ord = saturate(length(cellCtrPx - ctr) / max(maxD, 1.0f));
+    } else if (od == 3u) {
+        if (hasLumaTex > 0.5f) {
+            uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
+            float2 duv = float2(sz * 0.25f / Wf, sz * 0.25f / Hf);
+            float l0 = extract_luma_pm(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
+            float l1 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
+            float l2 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
+            float l3 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
+            float l4 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
+            ord = 1.0f - (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
+        } else {
+            float stepPx = clamp(sz * 0.25f, 0.5f, 48.0f);
+            float sumL = 0.0f;
+            float sumA = 0.0f;
+            [unroll]
+            for (int k = 0; k < 5; ++k) {
+                float2 off = (k == 0) ? float2(0.0f, 0.0f)
+                           : (k == 1) ? float2(stepPx, stepPx)
+                           : (k == 2) ? float2(-stepPx, stepPx)
+                           : (k == 3) ? float2(stepPx, -stepPx)
+                           : float2(-stepPx, -stepPx);
+                int2 sp = clamp(int2(round(cellCtrPx + off)), int2(0, 0), int2(W - 1, H - 1));
+                float4 sc = src.Load(int3(sp, 0));
+                float sa = safe_f(sc.a, 0.0f, 1.0f);
+                float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+                sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
+                sumA += sa;
+            }
+            ord = 1.0f - (sumL / max(sumA, 1e-5f));
+        }
+    }
+    if (od != 2u && randAmt > 1e-4f) {
+        ord = lerp(ord, cellHash, saturate(randAmt));
+    }
+    if (revOrder > 0.5f) {
+        ord = 1.0f - ord;
+    }
+    return saturate((p - ord * stg) / span);
+}
+
 float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     int W = max(1, (int)width);
     int H = max(1, (int)height);
@@ -528,194 +601,203 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     uint sh = (uint)clamp(round(shapeIdx), 0.0f, 4.0f);
     uint ap = (uint)clamp(round(appearIdx), 0.0f, 7.0f);
     uint od = (uint)clamp(round(orderIdx), 0.0f, 3.0f);
-
-    float2 cellId = float2(0.0f, 0.0f);
-    float2 localP = float2(0.0f, 0.0f);
-    float2 cellCtrRp = float2(0.0f, 0.0f);
-    float cellSdf = 0.0f;
-    float maxR = 0.5f;
-    bool triLower = true;
-
-    if (sh == 0u || sh == 3u) {
-        float row = floor(rp.y);
-        float2 sp = float2(rp.x + row * brickShift, rp.y);
-        cellId = floor(sp);
-        localP = frac(sp) - 0.5f;
-        cellCtrRp = float2(cellId.x + 0.5f - row * brickShift, cellId.y + 0.5f);
-        if (sh == 0u) {
-            cellSdf = max(abs(localP.x), abs(localP.y));
-            maxR = 0.5f;
-        } else {
-            cellSdf = length(localP);
-            maxR = 0.70710678f;
-        }
-    } else if (sh == 1u) {
-        float2 sHex = float2(1.0f, 1.73205081f);
-        float2 idA = floor(rp / sHex);
-        float2 cA = (idA + 0.5f) * sHex;
-        float2 idB = floor((rp - 0.5f * sHex) / sHex);
-        float2 cB = (idB + 0.5f) * sHex + 0.5f * sHex;
-        float2 dA = rp - cA;
-        float2 dB = rp - cB;
-        if (dot(dA, dA) < dot(dB, dB)) {
-            cellId = idA * 2.0f;
-            localP = dA;
-            cellCtrRp = cA;
-        } else {
-            cellId = idB * 2.0f + 1.0f;
-            localP = dB;
-            cellCtrRp = cB;
-        }
-        float2 ar = abs(localP);
-        cellSdf = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
-        maxR = 0.5f;
-    } else if (sh == 2u) {
-        float tv = rp.y * 1.15470054f;
-        float tu = rp.x - rp.y * 0.57735027f;
-        float iu = floor(tu);
-        float iv = floor(tv);
-        float fu = frac(tu);
-        float fv = frac(tv);
-        triLower = (fu + fv <= 1.0f);
-        cellId = float2(iu * 2.0f + (triLower ? 0.0f : 1.0f), iv);
-        float b0 = triLower ? fu : (1.0f - fu);
-        float b1 = triLower ? fv : (1.0f - fv);
-        float b2 = triLower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
-        cellSdf = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
-        maxR = 0.28867513f;
-        float cu = iu + (triLower ? 0.3333333f : 0.6666667f);
-        float cv = iv + (triLower ? 0.3333333f : 0.6666667f);
-        cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
-        localP = rp - cellCtrRp;
-    } else {
-        float ca2 = cos(ang2Rad);
-        float sa2 = sin(ang2Rad);
-        float q2 = (rel.x * ca2 + rel.y * sa2) / sz + shiftY;
-        float i2 = floor(q2);
-        float q1 = (rel.x * ca1 + rel.y * sa1) / sz + shiftX + i2 * brickShift;
-        float i1 = floor(q1);
-        float f1 = frac(q1) - 0.5f;
-        float f2 = frac(q2) - 0.5f;
-        float w1 = 0.55f + 0.45f * hash21_pm(float2(i1, 3.0f), seedVal);
-        float w2 = 0.55f + 0.45f * hash21_pm(float2(i2, 7.0f), seedVal);
-        cellId = float2(i1, i2);
-        localP = float2(f1 / max(w1, 0.2f), f2 / max(w2, 0.2f));
-        float u1c = (i1 + 0.5f) - shiftX - i2 * brickShift;
-        float u2c = (i2 + 0.5f) - shiftY;
-        float det = ca1 * sa2 - sa1 * ca2;
-        if (abs(det) > 1e-4f) {
-            float2 relCtr = (sz / det) * float2(sa2 * u1c - sa1 * u2c, -ca2 * u1c + ca1 * u2c);
-            cellCtrRp = float2(relCtr.x * ca1 + relCtr.y * sa1, -relCtr.x * sa1 + relCtr.y * ca1) / sz + float2(shiftX, shiftY);
-        } else {
-            cellCtrRp = float2(i1 + 0.5f - i2 * brickShift, i2 + 0.5f);
-        }
-        cellSdf = max(abs(localP.x), abs(localP.y));
-        maxR = 0.5f;
-    }
-
-    float2 ctrNoShift = cellCtrRp - float2(shiftX, shiftY);
-    float2 cellCtrPx = ctr + float2(ctrNoShift.x * ca1 - ctrNoShift.y * sa1, ctrNoShift.x * sa1 + ctrNoShift.y * ca1) * sz;
-    float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
-    float cellHash = hash21_pm(cellId, seedVal);
-
-    float ord = 0.0f;
-    if (od == 0u) {
-        float2 dDir = float2(cos(dirAngRad), sin(dirAngRad));
-        float span = abs(dDir.x) * Wf + abs(dDir.y) * Hf;
-        ord = saturate(dot(cellCtrPx - ctr, dDir) / max(span, 1.0f) + 0.5f);
-    } else if (od == 1u) {
-        float maxD = 0.5f * length(float2(Wf, Hf));
-        ord = saturate(length(cellCtrPx - ctr) / max(maxD, 1.0f));
-    } else if (od == 2u) {
-        ord = cellHash;
-    } else {
-        if (hasLumaTex > 0.5f) {
-            uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
-            float2 duv = float2(sz * 0.25f / Wf, sz * 0.25f / Hf);
-            float l0 = extract_luma_pm(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
-            float l1 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
-            float l2 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
-            float l3 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
-            float l4 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
-            ord = 1.0f - (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
-        } else {
-            float stepPx = clamp(sz * 0.26f, 0.5f, 48.0f);
-            float sumL = 0.0f;
-            float sumA = 0.0f;
-            [unroll]
-            for (int dy = -1; dy <= 1; ++dy) {
-                [unroll]
-                for (int dx = -1; dx <= 1; ++dx) {
-                    int2 sp = clamp(int2(round(cellCtrPx + float2((float)dx, (float)dy) * stepPx)), int2(0, 0), int2(W - 1, H - 1));
-                    float4 sc = src.Load(int3(sp, 0));
-                    float sa = safe_f(sc.a, 0.0f, 1.0f);
-                    float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
-                    sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
-                    sumA += sa;
-                }
-            }
-            ord = 1.0f - (sumL / max(sumA, 1e-5f));
-        }
-    }
-    if (od != 2u && randAmt > 1e-4f) {
-        ord = lerp(ord, cellHash, saturate(randAmt));
-    }
-    if (revOrder > 0.5f) {
-        ord = 1.0f - ord;
-    }
-
+    float2 dDir = float2(cos(dirAngRad), sin(dirAngRad));
+    float dirSpan = abs(dDir.x) * Wf + abs(dDir.y) * Hf;
+    float maxD = 0.5f * length(float2(Wf, Hf));
     float stg = clamp(staggerAmt, 0.0f, 0.95f);
     float span = max(1.0f - stg, 0.04f);
     float p = saturate(progress);
-    float lt = saturate((p - ord * stg) / span);
     float aa = max(0.75f / sz, softAmt * 0.22f);
-    float insideCell = 1.0f - smoothstep(maxR - aa, maxR + aa, cellSdf);
     float mask = 0.0f;
 
-    if (ap == 0u) {
-        // 拡大 (Scale Up)
-        float rad = sqrt(lt) * maxR;
-        mask = 1.0f - smoothstep(rad - aa, rad + aa, cellSdf);
-    } else if (ap == 1u) {
-        // 縮小 (Scale Down reveal: cutout hole shrinks from outer to center)
-        float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
-        mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell;
-    } else if (ap == 2u) {
-        // 透過 (Opacity fade with soft cell edge modulation)
-        float fadeCurve = lerp(lt, lt * lt * (3.0f - 2.0f * lt), saturate(softAmt * 2.0f + 0.15f));
-        float edgeSoft = lerp(1.0f, insideCell, saturate(softAmt));
-        mask = fadeCurve * edgeSoft;
-    } else if (ap == 3u) {
-        // 拡大透過 (Scale Up + Opacity Fade — Rikky mode 4)
-        float rad = sqrt(lt) * maxR;
-        mask = (1.0f - smoothstep(rad - aa, rad + aa, cellSdf)) * lt;
-    } else if (ap == 4u) {
-        // 縮小透過 (Scale Down + Opacity Fade — Rikky mode 5)
-        float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
-        mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell * lt;
-    } else if (ap == 5u) {
-        // 反転 (3D Card Flip clipped to actual polygon shape)
-        float flipW = max(sin(lt * 1.57079633f) * maxR, 0.0f);
-        float flipMask = 1.0f - smoothstep(flipW - aa, flipW + aa, abs(localP.x));
-        mask = flipMask * insideCell;
-    } else if (ap == 6u) {
-        // ワイプ (Per-cell directional wipe clipped to actual polygon shape)
-        float wCoord = saturate((localP.x / max(maxR * 2.0f, 0.1f)) + 0.5f);
-        float wipeMask = 1.0f - smoothstep(lt - aa, lt + aa, wCoord);
-        mask = wipeMask * insideCell;
+    if (sh == 3u) {
+        // Circle cells (円抜): 3x3 neighborhood union keeps every circle 100% round up to full 100% coverage (ZERO square clipping!)
+        float baseRow = floor(rp.y);
+        float maxRCirc = 0.70710678f + aa * 1.5f;
+        float rejectSq = (maxRCirc + aa + 0.12f) * (maxRCirc + aa + 0.12f);
+        if (ap == 1u || ap == 4u) {
+            // Shrinking round holes punched from full canvas -> union of round holes
+            float holeUnion = 0.0f;
+            float fadeUnion = 0.0f;
+            [unroll]
+            for (int oy = -1; oy <= 1; ++oy) {
+                float nRow = baseRow + (float)oy;
+                float baseCol = floor(rp.x + nRow * brickShift);
+                [unroll]
+                for (int ox = -1; ox <= 1; ++ox) {
+                    float2 nId = float2(baseCol + (float)ox, nRow);
+                    float2 nCtrRp = float2(nId.x + 0.5f - nRow * brickShift, nId.y + 0.5f);
+                    float2 fLoc = rp - nCtrRp;
+                    if (dot(fLoc, fLoc) > rejectSq) continue;
+                    float lt = eval_pm_cell_lt(nId, nCtrRp, ctr, ca1, sa1, sz, Wf, Hf, W, H, od, dDir, dirSpan, maxD, p, stg, span);
+                    float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxRCirc;
+                    float hM = (lt >= 0.9995f) ? 0.0f : (1.0f - smoothstep(holeR - aa, holeR + aa, length(fLoc)));
+                    holeUnion = max(holeUnion, hM);
+                    float inDisc = 1.0f - smoothstep(maxRCirc - aa, maxRCirc + aa, length(fLoc));
+                    fadeUnion = max(fadeUnion, inDisc * lt);
+                }
+            }
+            mask = (1.0f - holeUnion) * ((ap == 4u) ? fadeUnion : 1.0f);
+        } else {
+            [unroll]
+            for (int oy = -1; oy <= 1; ++oy) {
+                float nRow = baseRow + (float)oy;
+                float baseCol = floor(rp.x + nRow * brickShift);
+                [unroll]
+                for (int ox = -1; ox <= 1; ++ox) {
+                    float2 nId = float2(baseCol + (float)ox, nRow);
+                    float2 nCtrRp = float2(nId.x + 0.5f - nRow * brickShift, nId.y + 0.5f);
+                    float2 fLoc = rp - nCtrRp;
+                    if (dot(fLoc, fLoc) > rejectSq) continue;
+                    float lt = eval_pm_cell_lt(nId, nCtrRp, ctr, ca1, sa1, sz, Wf, Hf, W, H, od, dDir, dirSpan, maxD, p, stg, span);
+                    if (lt <= 0.0005f) continue;
+                    float dist = length(fLoc);
+                    float inDisc = 1.0f - smoothstep(maxRCirc - aa, maxRCirc + aa, dist);
+                    float mn = 0.0f;
+                    if (ap == 0u) {
+                        float rad = sqrt(lt) * maxRCirc;
+                        mn = 1.0f - smoothstep(rad - aa, rad + aa, dist);
+                    } else if (ap == 2u) {
+                        float fadeCurve = lerp(lt, lt * lt * (3.0f - 2.0f * lt), saturate(softAmt * 2.0f + 0.15f));
+                        mn = fadeCurve * inDisc;
+                    } else if (ap == 3u) {
+                        float rad = sqrt(lt) * maxRCirc;
+                        mn = (1.0f - smoothstep(rad - aa, rad + aa, dist)) * lt;
+                    } else if (ap == 5u) {
+                        float flipW = max(sin(lt * 1.57079633f) * maxRCirc, 0.0f);
+                        mn = (1.0f - smoothstep(flipW - aa, flipW + aa, abs(fLoc.x))) * inDisc;
+                    } else if (ap == 6u) {
+                        float wCoord = saturate((fLoc.x / max(maxRCirc * 2.0f, 0.1f)) + 0.5f);
+                        mn = (1.0f - smoothstep(lt - aa, lt + aa, wCoord)) * inDisc;
+                    } else {
+                        float rad = lt * maxRCirc;
+                        mn = 1.0f - smoothstep(rad - aa, rad + aa, dist);
+                    }
+                    mask = max(mask, mn);
+                }
+            }
+        }
     } else {
-        // 螺旋 (Spin-In using actual chosen polygon shape SDF!)
-        float spin = (1.0f - lt) * 3.14159265f;
-        float cs = cos(spin);
-        float ss = sin(spin);
-        float2 spL = float2(localP.x * cs - localP.y * ss, localP.x * ss + localP.y * cs);
-        float dRot = eval_shape_sdf(spL, sh, triLower);
-        float rad = lt * maxR;
-        mask = (1.0f - smoothstep(rad - aa, rad + aa, dRot)) * insideCell;
+        float2 cellId = float2(0.0f, 0.0f);
+        float2 localP = float2(0.0f, 0.0f);
+        float2 cellCtrRp = float2(0.0f, 0.0f);
+        float cellSdf = 0.0f;
+        float maxR = 0.5f;
+        bool triLower = true;
+
+        if (sh == 0u) {
+            float row = floor(rp.y);
+            float2 sp = float2(rp.x + row * brickShift, rp.y);
+            cellId = floor(sp);
+            localP = frac(sp) - 0.5f;
+            cellCtrRp = float2(cellId.x + 0.5f - row * brickShift, cellId.y + 0.5f);
+            cellSdf = max(abs(localP.x), abs(localP.y));
+            maxR = 0.5f;
+        } else if (sh == 1u) {
+            float2 sHex = float2(1.0f, 1.73205081f);
+            float2 idA = floor(rp / sHex);
+            float2 cA = (idA + 0.5f) * sHex;
+            float2 idB = floor((rp - 0.5f * sHex) / sHex);
+            float2 cB = (idB + 0.5f) * sHex + 0.5f * sHex;
+            float2 dA = rp - cA;
+            float2 dB = rp - cB;
+            if (dot(dA, dA) < dot(dB, dB)) {
+                cellId = idA * 2.0f;
+                localP = dA;
+                cellCtrRp = cA;
+            } else {
+                cellId = idB * 2.0f + 1.0f;
+                localP = dB;
+                cellCtrRp = cB;
+            }
+            float2 ar = abs(localP);
+            cellSdf = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
+            maxR = 0.5f;
+        } else if (sh == 2u) {
+            float tv = rp.y * 1.15470054f;
+            float tu = rp.x - rp.y * 0.57735027f;
+            float iu = floor(tu);
+            float iv = floor(tv);
+            float fu = frac(tu);
+            float fv = frac(tv);
+            triLower = (fu + fv <= 1.0f);
+            cellId = float2(iu * 2.0f + (triLower ? 0.0f : 1.0f), iv);
+            float b0 = triLower ? fu : (1.0f - fu);
+            float b1 = triLower ? fv : (1.0f - fv);
+            float b2 = triLower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
+            cellSdf = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
+            maxR = 0.28867513f;
+            float cu = iu + (triLower ? 0.3333333f : 0.6666667f);
+            float cv = iv + (triLower ? 0.3333333f : 0.6666667f);
+            cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
+            localP = rp - cellCtrRp;
+        } else {
+            float ca2 = cos(ang2Rad);
+            float sa2 = sin(ang2Rad);
+            float q2 = (rel.x * ca2 + rel.y * sa2) / sz + shiftY;
+            float i2 = floor(q2);
+            float q1 = (rel.x * ca1 + rel.y * sa1) / sz + shiftX + i2 * brickShift;
+            float i1 = floor(q1);
+            float f1 = frac(q1) - 0.5f;
+            float f2 = frac(q2) - 0.5f;
+            float w1 = 0.55f + 0.45f * hash21_pm(float2(i1, 3.0f), seedVal);
+            float w2 = 0.55f + 0.45f * hash21_pm(float2(i2, 7.0f), seedVal);
+            cellId = float2(i1, i2);
+            localP = float2(f1 / max(w1, 0.2f), f2 / max(w2, 0.2f));
+            float u1c = (i1 + 0.5f) - shiftX - i2 * brickShift;
+            float u2c = (i2 + 0.5f) - shiftY;
+            float det = ca1 * sa2 - sa1 * ca2;
+            if (abs(det) > 1e-4f) {
+                float2 relCtr = (sz / det) * float2(sa2 * u1c - sa1 * u2c, -ca2 * u1c + ca1 * u2c);
+                cellCtrRp = float2(relCtr.x * ca1 + relCtr.y * sa1, -relCtr.x * sa1 + relCtr.y * ca1) / sz + float2(shiftX, shiftY);
+            } else {
+                cellCtrRp = float2(i1 + 0.5f - i2 * brickShift, i2 + 0.5f);
+            }
+            cellSdf = max(abs(localP.x), abs(localP.y));
+            maxR = 0.5f;
+        }
+
+        float lt = eval_pm_cell_lt(cellId, cellCtrRp, ctr, ca1, sa1, sz, Wf, Hf, W, H, od, dDir, dirSpan, maxD, p, stg, span);
+        float insideCell = 1.0f - smoothstep(maxR - aa, maxR + aa, cellSdf);
+
+        if (ap == 0u) {
+            float rad = sqrt(lt) * maxR;
+            mask = 1.0f - smoothstep(rad - aa, rad + aa, cellSdf);
+        } else if (ap == 1u) {
+            float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
+            mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell;
+        } else if (ap == 2u) {
+            float fadeCurve = lerp(lt, lt * lt * (3.0f - 2.0f * lt), saturate(softAmt * 2.0f + 0.15f));
+            float edgeSoft = lerp(1.0f, insideCell, saturate(softAmt));
+            mask = fadeCurve * edgeSoft;
+        } else if (ap == 3u) {
+            float rad = sqrt(lt) * maxR;
+            mask = (1.0f - smoothstep(rad - aa, rad + aa, cellSdf)) * lt;
+        } else if (ap == 4u) {
+            float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
+            mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell * lt;
+        } else if (ap == 5u) {
+            float flipW = max(sin(lt * 1.57079633f) * maxR, 0.0f);
+            float flipMask = 1.0f - smoothstep(flipW - aa, flipW + aa, abs(localP.x));
+            mask = flipMask * insideCell;
+        } else if (ap == 6u) {
+            float wCoord = saturate((localP.x / max(maxR * 2.0f, 0.1f)) + 0.5f);
+            float wipeMask = 1.0f - smoothstep(lt - aa, lt + aa, wCoord);
+            mask = wipeMask * insideCell;
+        } else {
+            float spin = (1.0f - lt) * 3.14159265f;
+            float cs = cos(spin);
+            float ss = sin(spin);
+            float2 spL = float2(localP.x * cs - localP.y * ss, localP.x * ss + localP.y * cs);
+            float dRot = eval_shape_sdf(spL, sh, triLower);
+            float rad = lt * maxR;
+            mask = (1.0f - smoothstep(rad - aa, rad + aa, dRot)) * insideCell;
+        }
+
+        if (lt <= 0.0005f) mask = 0.0f;
+        if (lt >= 0.9995f) mask = 1.0f;
     }
 
-    if (lt <= 0.0005f) mask = 0.0f;
-    if (lt >= 0.9995f) mask = 1.0f;
     if (invertFlag > 0.5f) mask = 1.0f - mask;
     mask = saturate(mask);
 
