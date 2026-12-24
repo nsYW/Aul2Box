@@ -59,7 +59,7 @@ if hide_src and hide_src ~= 0 then
 end
 
 @ハーフトーン抜
---information:Aul2Box Mask: 統合ハーフトーン抜・多角モザイク抜・多角部分効果 (保存輝度t1ゼロコピー・3〜16頂点3D抜出) v4.0
+--information:Aul2Box Mask: 統合ハーフトーン抜・多角モザイク抜・多角部分効果 (全方式ランダム化・Rikkyモザイクマスク完全上位・保存輝度t1) v4.2
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
@@ -67,7 +67,7 @@ end
 --group@grp_ht:ハーフトーン,true
 --hide@grp_ht:hm_preset~=0
 --select@ht_shape:網点形状=0,円=0,四角=1,菱形=2,六角=3,三角=4,線網=5,十字=6,星=7
---select@ht_driver:駆動元=0,自身輝度=0,線形=1,放射=2,保存輝度=3,複合=4,自身透過=5
+--select@ht_driver:駆動元=0,自身輝度=0,線形=1,放射=2,保存輝度=3,複合=4,自身透過=5,乱数セル=6
 --track@luma_slot:輝度槽,1,16,1,1
 --hide@luma_slot:ht_driver<3
 --hide@luma_slot:ht_driver>4
@@ -78,36 +78,60 @@ end
 --hide@grad_ang:ht_driver==2
 --hide@grad_ang:ht_driver==3
 --hide@grad_ang:ht_driver==5
+--hide@grad_ang:ht_driver==6
 --track@progress:抜込進行,0,100,50,0.2
 --track@feather:柔ら境界,0,100,50,0.2
+--track@ht_rand:ランダム化,0,100,0,0.5
+--hide@ht_rand:ht_driver==6
+--track@ht_seed:乱数種,0,9999,1,1
+--track@ht_sx:シフトX,-100,100,0,0.5
+--track@ht_sy:シフトY,-100,100,0,0.5
+--trackgroup@ht_sx,ht_sy:パターン位置
+--track@ht_brick:段ずれ,0,100,0,0.5
+--hide@ht_brick:ht_shape==3
+--hide@ht_brick:ht_shape==4
 --check@invert_m:抜反転,0
 --group@grp_pm_main:モザイク基本,true
 --hide@grp_pm_main:hm_preset~=1
 --select@pm_shape:形状種=0,四角=0,六角=1,三角=2,円抜=3,二軸格子=4
---select@pm_appear:出現型=0,拡大=0,透過=1,反転=2,ワイプ=3,螺旋=4
+--select@pm_appear:出現型=0,拡大=0,縮小=1,透過=2,拡大透過=3,縮小透過=4,反転=5,ワイプ=6,螺旋=7
 --select@pm_order:出現順=0,方向=0,放射=1,乱数=2,輝度地図=3
 --track@pm_prog:進行度,0,100,50,0.2
 --track@pm_cell:セル幅,4,300,40,0.5
---track@pm_ang1:角度1,-360,360,0,0.5
+--track@pm_ang1:図形回転,-360,360,0,0.5
 --track@pm_ang2:角度2,-360,360,90,0.5
 --hide@pm_ang2:pm_shape~=4
+--track@pm_dir:進行方向角,-360,360,0,0.5
+--hide@pm_dir:pm_order~=0
 --track@pm_brick:段ずれ,0,100,0,0.5
 --hide@pm_brick:pm_shape==1
 --hide@pm_brick:pm_shape==2
---group@grp_pm_prog:時差と輝度,true
+--track@pm_sx:シフトX,-100,100,0,0.5
+--track@pm_sy:シフトY,-100,100,0,0.5
+--trackgroup@pm_sx,pm_sy:シフト位置
+--group@grp_pm_prog:ランダム・時差・輝度,true
 --hide@grp_pm_prog:hm_preset~=1
 --track@pm_stagger:時差幅,0,95,45,0.5
 --track@pm_soft:境界柔,0,100,8,0.2
+--track@pm_rand:ランダム化,0,100,0,0.5
+--hide@pm_rand:pm_order==2
+--track@pm_seed:乱数種,0,9999,1,1
+--track@pm_indv:個別ズレ,0,100,0,0.5
 --track@pm_slot:地図槽,1,16,1,1
 --hide@pm_slot:pm_order~=3
---track@pm_seed:乱数種,0,9999,1,1
---check@pm_inv:モザ反転,0
+--check@pm_rev_ord:順序反転,0
+--check@pm_inv:透明反転,0
 --group@grp_pr_main:多角基本,true
 --hide@grp_pr_main:hm_preset~=2
 --select@pr_op:処理種=0,モザイク=0,ぼかし=1,着色=2,発光=3,輪郭=4,切出移動=5,3D抜出=6,モノクロ=7,色反転=8,コントラスト=9
 --track@pr_n:頂点数,3,16,5,1
 --track@pr_fth:境界幅,0,100,3,0.2
 --color@pr_col:指定色,0x38bdf8
+--hide@pr_col:pr_op==0
+--hide@pr_col:pr_op==1
+--hide@pr_col:pr_op==5
+--hide@pr_col:pr_op==7
+--hide@pr_col:pr_op==8
 --track@pr_lslot:輝度連動,0,16,0,1
 --track@pr_lth:輝度閾値,0,100,50,0.5
 --hide@pr_lth:pr_lslot==0
@@ -154,7 +178,11 @@ cbuffer constant0 : register(b0) {
     float invertMask;
     float hasLumaTex;
     float lumaChannel;
-    float pad0;
+    float shiftX;
+    float shiftY;
+    float brickShift;
+    float randAmt;
+    float seedVal;
     float pad1;
     float pad2;
     float pad3;
@@ -162,6 +190,12 @@ cbuffer constant0 : register(b0) {
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash21_ht(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.173f) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
 }
 
 float extract_chan(float4 c, uint ch) {
@@ -184,7 +218,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float2 p = pos.xy - ctr;
     float ca = cos(patAngRad);
     float sa = sin(patAngRad);
-    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / pitch;
+    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / pitch + float2(shiftX, shiftY);
     float2 fw = fwidth(rp);
     float aaBase = max(length(fw) * 0.70710678f, 0.003f);
 
@@ -197,6 +231,57 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         return float4(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
+    uint sh = (uint)clamp(round(shapeIdx), 0.0f, 7.0f);
+    uint drv = (uint)clamp(round(driverIdx), 0.0f, 6.0f);
+
+    // Resolve cell coordinates & cellId first so per-cell randomization works across all 8 shapes
+    float2 cellId = float2(0.0f, 0.0f);
+    float2 fLocal = float2(0.0f, 0.0f);
+    float sdfBase = 0.0f;
+    if (sh == 3u) {
+        float2 sHex = float2(1.0f, 1.73205081f);
+        float2 idA = floor(rp / sHex);
+        float2 hA = (idA + 0.5f) * sHex;
+        float2 idB = floor((rp - 0.5f * sHex) / sHex);
+        float2 hB = (idB + 0.5f) * sHex + 0.5f * sHex;
+        float2 dA = rp - hA;
+        float2 dB = rp - hB;
+        if (dot(dA, dA) < dot(dB, dB)) {
+            cellId = idA * 2.0f;
+            fLocal = dA;
+        } else {
+            cellId = idB * 2.0f + 1.0f;
+            fLocal = dB;
+        }
+        float2 ar = abs(fLocal);
+        sdfBase = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
+    } else if (sh == 4u) {
+        float tv = rp.y * 1.15470054f;
+        float tu = rp.x - rp.y * 0.57735027f;
+        float iu = floor(tu);
+        float iv = floor(tv);
+        float fu = frac(tu);
+        float fv = frac(tv);
+        bool lower = (fu + fv <= 1.0f);
+        cellId = float2(iu * 2.0f + (lower ? 0.0f : 1.0f), iv);
+        float b0 = lower ? fu : (1.0f - fu);
+        float b1 = lower ? fv : (1.0f - fv);
+        float b2 = lower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
+        sdfBase = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
+    } else if (sh == 2u) {
+        float2 dp = float2(rp.x + rp.y, rp.x - rp.y) * 0.70710678f;
+        float rowD = floor(dp.y);
+        float2 spD = float2(dp.x + rowD * brickShift, dp.y);
+        cellId = floor(spD);
+        fLocal = frac(spD) - 0.5f;
+        sdfBase = max(abs(fLocal.x), abs(fLocal.y));
+    } else {
+        float row = floor(rp.y);
+        float2 sp = float2(rp.x + row * brickShift, rp.y);
+        cellId = floor(sp);
+        fLocal = frac(sp) - 0.5f;
+    }
+
     float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
     float ownLuma = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
 
@@ -207,11 +292,6 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float linCoord = saturate(dot(dNorm, gDir) / max(gSpan, 1e-4f) + 0.5f);
     float radCoord = saturate(length(dNorm) / max(0.5f * length(float2(aspect, 1.0f)), 1e-4f));
 
-    float prog = saturate(progress);
-    float fth = saturate(feather);
-    float ramp = lerp(0.08f, 1.0f, fth);
-
-    uint drv = (uint)clamp(round(driverIdx), 0.0f, 5.0f);
     float extLuma = ownLuma;
     if (hasLumaTex > 0.5f && (drv == 3u || drv == 4u)) {
         float4 lc = lumaTex.SampleLevel(smp, saturate(uv), 0.0f);
@@ -219,6 +299,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         extLuma = extract_chan(lc, ch);
     }
 
+    float cellRand = hash21_ht(cellId, seedVal);
     float driverVal = ownLuma;
     if (drv == 1u) {
         driverVal = 1.0f - linCoord;
@@ -230,62 +311,53 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         driverVal = saturate(extLuma * (1.0f - linCoord));
     } else if (drv == 5u) {
         driverVal = oa;
+    } else if (drv == 6u) {
+        driverVal = cellRand;
     }
 
-    float d = saturate((driverVal + prog * (1.0f + ramp) - 1.0f) / max(ramp, 0.02f));
+    if (drv != 6u && randAmt > 1e-4f) {
+        driverVal = lerp(driverVal, cellRand, saturate(randAmt));
+    }
 
-    uint sh = (uint)clamp(round(shapeIdx), 0.0f, 7.0f);
-    float sdf = 0.0f;
+    float prog = saturate(progress);
+    float fth = saturate(feather);
+    float d = 0.0f;
+    if (drv == 0u || drv == 3u || drv == 5u) {
+        // Centered contrast ramp: visible halftone dots even on pure white / opaque alpha at default 50%
+        float cw = lerp(0.15f, 0.90f, fth);
+        d = saturate(prog * (1.0f + cw) - (1.0f - driverVal) * cw);
+    } else {
+        float ramp = lerp(0.08f, 1.0f, fth);
+        d = saturate((driverVal + prog * (1.0f + ramp) - 1.0f) / max(ramp, 0.02f));
+    }
+
+    float sdf = sdfBase;
     float rad = 0.5f;
-
     if (sh == 0u) {
-        float2 f = frac(rp) - 0.5f;
-        sdf = length(f);
+        sdf = length(fLocal);
         rad = sqrt(d) * 0.70710678f;
     } else if (sh == 1u) {
-        float2 f = frac(rp) - 0.5f;
-        sdf = max(abs(f.x), abs(f.y));
+        sdf = max(abs(fLocal.x), abs(fLocal.y));
         rad = sqrt(d) * 0.5f;
     } else if (sh == 2u) {
-        float2 dp = float2(rp.x + rp.y, rp.x - rp.y) * 0.70710678f;
-        float2 df = frac(dp) - 0.5f;
-        sdf = max(abs(df.x), abs(df.y));
         rad = sqrt(d) * 0.5f;
     } else if (sh == 3u) {
-        float2 sHex = float2(1.0f, 1.73205081f);
-        float2 hA = (floor(rp / sHex) + 0.5f) * sHex;
-        float2 hB = (floor((rp - 0.5f * sHex) / sHex) + 0.5f) * sHex + 0.5f * sHex;
-        float2 dA = rp - hA;
-        float2 dB = rp - hB;
-        float2 ar = abs((dot(dA, dA) < dot(dB, dB)) ? dA : dB);
-        sdf = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
         rad = sqrt(d) * 0.5f;
     } else if (sh == 4u) {
-        float tv = rp.y * 1.15470054f;
-        float tu = rp.x - rp.y * 0.57735027f;
-        float fu = frac(tu);
-        float fv = frac(tv);
-        float b0 = (fu + fv <= 1.0f) ? fu : (1.0f - fu);
-        float b1 = (fu + fv <= 1.0f) ? fv : (1.0f - fv);
-        float b2 = (fu + fv <= 1.0f) ? (1.0f - fu - fv) : (fu + fv - 1.0f);
-        sdf = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
         rad = sqrt(d) * 0.28867513f;
     } else if (sh == 5u) {
-        float2 f = frac(rp) - 0.5f;
-        sdf = abs(f.y);
+        sdf = abs(fLocal.y);
         rad = d * 0.5f;
     } else if (sh == 6u) {
-        float2 f = frac(rp) - 0.5f;
         float cThin = lerp(2.15f, 0.85f, smoothstep(0.65f, 1.0f, d));
-        float arm1 = max(abs(f.x) * 0.85f, abs(f.y) * cThin);
-        float arm2 = max(abs(f.y) * 0.85f, abs(f.x) * cThin);
+        float arm1 = max(abs(fLocal.x) * 0.85f, abs(fLocal.y) * cThin);
+        float arm2 = max(abs(fLocal.y) * 0.85f, abs(fLocal.x) * cThin);
         sdf = min(arm1, arm2);
         rad = sqrt(d) * 0.43f;
     } else {
-        float2 f = frac(rp) - 0.5f;
-        float ang = (abs(f.x) + abs(f.y) > 1e-6f) ? atan2(f.y, f.x) : 0.0f;
+        float ang = (abs(fLocal.x) + abs(fLocal.y) > 1e-6f) ? atan2(fLocal.y, fLocal.x) : 0.0f;
         float lobe = lerp(0.28f, 0.0f, smoothstep(0.75f, 1.0f, d));
-        sdf = length(f) / (1.0f - lobe + lobe * cos(5.0f * ang - 1.57079633f));
+        sdf = length(fLocal) / (1.0f - lobe + lobe * cos(5.0f * ang - 1.57079633f));
         rad = sqrt(d) * 0.70710678f;
     }
 
@@ -320,13 +392,21 @@ cbuffer constant0 : register(b0) {
     float cellPx;
     float ang1Rad;
     float ang2Rad;
+    float dirAngRad;
     float brickShift;
+    float shiftX;
+    float shiftY;
     float staggerAmt;
     float softAmt;
+    float randAmt;
     float seedVal;
+    float revOrder;
     float invertFlag;
     float hasLumaTex;
     float lumaChannel;
+    float pad0;
+    float pad1;
+    float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -350,6 +430,21 @@ float extract_luma_pm(float4 lc, uint ch) {
     return dot(st, float3(0.2126f, 0.7152f, 0.0722f)) * a;
 }
 
+float eval_shape_sdf(float2 lp, uint sh, bool triLower) {
+    if (sh == 1u) {
+        float2 ar = abs(lp);
+        return max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
+    }
+    if (sh == 2u) {
+        float2 q = triLower ? lp : -lp;
+        return max(abs(q.x) * 0.86602540f + q.y * 0.5f, -q.y);
+    }
+    if (sh == 3u) {
+        return length(lp);
+    }
+    return max(abs(lp.x), abs(lp.y));
+}
+
 float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     int W = max(1, (int)width);
     int H = max(1, (int)height);
@@ -365,10 +460,10 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float2 rel = pos.xy - ctr;
     float ca1 = cos(ang1Rad);
     float sa1 = sin(ang1Rad);
-    float2 rp = float2(rel.x * ca1 + rel.y * sa1, -rel.x * sa1 + rel.y * ca1) / sz;
+    float2 rp = float2(rel.x * ca1 + rel.y * sa1, -rel.x * sa1 + rel.y * ca1) / sz + float2(shiftX, shiftY);
 
     uint sh = (uint)clamp(round(shapeIdx), 0.0f, 4.0f);
-    uint ap = (uint)clamp(round(appearIdx), 0.0f, 4.0f);
+    uint ap = (uint)clamp(round(appearIdx), 0.0f, 7.0f);
     uint od = (uint)clamp(round(orderIdx), 0.0f, 3.0f);
 
     float2 cellId = float2(0.0f, 0.0f);
@@ -376,6 +471,7 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float2 cellCtrRp = float2(0.0f, 0.0f);
     float cellSdf = 0.0f;
     float maxR = 0.5f;
+    bool triLower = true;
 
     if (sh == 0u || sh == 3u) {
         float row = floor(rp.y);
@@ -417,24 +513,24 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float iv = floor(tv);
         float fu = frac(tu);
         float fv = frac(tv);
-        bool lower = (fu + fv <= 1.0f);
-        cellId = float2(iu * 2.0f + (lower ? 0.0f : 1.0f), iv);
-        float b0 = lower ? fu : (1.0f - fu);
-        float b1 = lower ? fv : (1.0f - fv);
-        float b2 = lower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
+        triLower = (fu + fv <= 1.0f);
+        cellId = float2(iu * 2.0f + (triLower ? 0.0f : 1.0f), iv);
+        float b0 = triLower ? fu : (1.0f - fu);
+        float b1 = triLower ? fv : (1.0f - fv);
+        float b2 = triLower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
         cellSdf = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
         maxR = 0.28867513f;
-        localP = float2(fu - 0.5f, fv - 0.5f);
-        float cu = iu + (lower ? 0.3333333f : 0.6666667f);
-        float cv = iv + (lower ? 0.3333333f : 0.6666667f);
+        float cu = iu + (triLower ? 0.3333333f : 0.6666667f);
+        float cv = iv + (triLower ? 0.3333333f : 0.6666667f);
         cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
+        localP = rp - cellCtrRp;
     } else {
         float ca2 = cos(ang2Rad);
         float sa2 = sin(ang2Rad);
-        float q1 = (rel.x * ca1 + rel.y * sa1) / sz;
-        float q2 = (rel.x * ca2 + rel.y * sa2) / sz;
-        float i1 = floor(q1);
+        float q2 = (rel.x * ca2 + rel.y * sa2) / sz + shiftY;
         float i2 = floor(q2);
+        float q1 = (rel.x * ca1 + rel.y * sa1) / sz + shiftX + i2 * brickShift;
+        float i1 = floor(q1);
         float f1 = frac(q1) - 0.5f;
         float f2 = frac(q2) - 0.5f;
         float w1 = 0.55f + 0.45f * hash21_pm(float2(i1, 3.0f), seedVal);
@@ -446,18 +542,21 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         maxR = 0.5f;
     }
 
-    float2 cellCtrPx = ctr + float2(cellCtrRp.x * ca1 - cellCtrRp.y * sa1, cellCtrRp.x * sa1 + cellCtrRp.y * ca1) * sz;
+    float2 ctrNoShift = cellCtrRp - float2(shiftX, shiftY);
+    float2 cellCtrPx = ctr + float2(ctrNoShift.x * ca1 - ctrNoShift.y * sa1, ctrNoShift.x * sa1 + ctrNoShift.y * ca1) * sz;
     float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
+    float cellHash = hash21_pm(cellId, seedVal);
+
     float ord = 0.0f;
     if (od == 0u) {
-        float2 dDir = float2(ca1, sa1);
+        float2 dDir = float2(cos(dirAngRad), sin(dirAngRad));
         float span = abs(dDir.x) * Wf + abs(dDir.y) * Hf;
         ord = saturate(dot(cellCtrPx - ctr, dDir) / max(span, 1.0f) + 0.5f);
     } else if (od == 1u) {
         float maxD = 0.5f * length(float2(Wf, Hf));
         ord = saturate(length(cellCtrPx - ctr) / max(maxD, 1.0f));
     } else if (od == 2u) {
-        ord = hash21_pm(cellId, seedVal);
+        ord = cellHash;
     } else {
         if (hasLumaTex > 0.5f) {
             float4 lc = lumaTex.SampleLevel(smp, cellUv, 0.0f);
@@ -467,33 +566,61 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
             ord = 1.0f - saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
         }
     }
+    if (od != 2u && randAmt > 1e-4f) {
+        ord = lerp(ord, cellHash, saturate(randAmt));
+    }
+    if (revOrder > 0.5f) {
+        ord = 1.0f - ord;
+    }
 
     float stg = clamp(staggerAmt, 0.0f, 0.95f);
     float span = max(1.0f - stg, 0.04f);
     float p = saturate(progress);
     float lt = saturate((p - ord * stg) / span);
     float aa = max(1.2f / sz, softAmt * 0.25f);
+    float insideCell = 1.0f - smoothstep(maxR - aa, maxR + aa, cellSdf);
     float mask = 0.0f;
 
     if (ap == 0u) {
+        // 拡大 (Scale Up)
         float rad = sqrt(lt) * maxR;
         mask = 1.0f - smoothstep(rad - aa, rad + aa, cellSdf);
     } else if (ap == 1u) {
-        mask = lt * lt * (3.0f - 2.0f * lt);
+        // 縮小 (Scale Down reveal: cutout hole shrinks from outer to center)
+        float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
+        mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell;
     } else if (ap == 2u) {
-        float flipW = max(sin(lt * 1.57079633f) * maxR, 0.0f);
-        mask = 1.0f - smoothstep(flipW - aa, flipW + aa, abs(localP.x));
+        // 透過 (Opacity fade with soft cell edge modulation)
+        float fadeCurve = lerp(lt, lt * lt * (3.0f - 2.0f * lt), saturate(softAmt * 2.0f + 0.15f));
+        float edgeSoft = lerp(1.0f, insideCell, saturate(softAmt));
+        mask = fadeCurve * edgeSoft;
     } else if (ap == 3u) {
+        // 拡大透過 (Scale Up + Opacity Fade — Rikky mode 4)
+        float rad = sqrt(lt) * maxR;
+        mask = (1.0f - smoothstep(rad - aa, rad + aa, cellSdf)) * lt;
+    } else if (ap == 4u) {
+        // 縮小透過 (Scale Down + Opacity Fade — Rikky mode 5)
+        float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxR;
+        mask = smoothstep(holeR - aa, holeR + aa, cellSdf) * insideCell * lt;
+    } else if (ap == 5u) {
+        // 反転 (3D Card Flip clipped to actual polygon shape)
+        float flipW = max(sin(lt * 1.57079633f) * maxR, 0.0f);
+        float flipMask = 1.0f - smoothstep(flipW - aa, flipW + aa, abs(localP.x));
+        mask = flipMask * insideCell;
+    } else if (ap == 6u) {
+        // ワイプ (Per-cell directional wipe clipped to actual polygon shape)
         float wCoord = saturate((localP.x / max(maxR * 2.0f, 0.1f)) + 0.5f);
-        mask = 1.0f - smoothstep(lt - aa, lt + aa, wCoord);
+        float wipeMask = 1.0f - smoothstep(lt - aa, lt + aa, wCoord);
+        mask = wipeMask * insideCell;
     } else {
+        // 螺旋 (Spin-In using actual chosen polygon shape SDF!)
         float spin = (1.0f - lt) * 3.14159265f;
         float cs = cos(spin);
         float ss = sin(spin);
         float2 spL = float2(localP.x * cs - localP.y * ss, localP.x * ss + localP.y * cs);
-        float dRot = max(abs(spL.x), abs(spL.y));
+        float dRot = eval_shape_sdf(spL, sh, triLower);
         float rad = lt * maxR;
-        mask = 1.0f - smoothstep(rad - aa, rad + aa, dRot);
+        mask = (1.0f - smoothstep(rad - aa, rad + aa, dRot)) * insideCell;
     }
 
     if (lt <= 0.0005f) mask = 0.0f;
@@ -781,7 +908,7 @@ end
 
 local function run_halftone(w, h)
     local sh   = safe_int(ht_shape, 0, 7, 0)
-    local drv  = safe_int(ht_driver, 0, 5, 0)
+    local drv  = safe_int(ht_driver, 0, 6, 0)
     local slot = safe_int(luma_slot, 1, 16, 1)
     local pit  = safe_num(dot_size, 2.0, 160.0, 16.0)
     local pang = safe_num(pat_ang, -360.0, 360.0, 0.0) * DEG2RAD
@@ -789,6 +916,11 @@ local function run_halftone(w, h)
     local prog = safe_num(progress, 0.0, 100.0, 50.0) * 0.01
     local fth  = safe_num(feather, 0.0, 100.0, 50.0) * 0.01
     local inv  = (invert_m and invert_m ~= 0) and 1.0 or 0.0
+    local sx   = safe_num(ht_sx, -100.0, 100.0, 0.0) * 0.01
+    local sy   = safe_num(ht_sy, -100.0, 100.0, 0.0) * 0.01
+    local brk  = safe_num(ht_brick, 0.0, 100.0, 0.0) * 0.01
+    local rnd  = safe_num(ht_rand, 0.0, 100.0, 0.0) * 0.01
+    local sd   = safe_int(ht_seed, 0, 99999, 1)
 
     local done = false
     if drv == 3 or drv == 4 then
@@ -798,7 +930,8 @@ local function run_halftone(w, h)
                 w, h, sh, drv,
                 pit, pang, gang, prog,
                 fth, inv, 1.0, lch,
-                0.0, 0.0, 0.0, 0.0
+                sx, sy, brk, rnd,
+                sd, 0.0, 0.0, 0.0
             }, "copy", "clamp")
             if ok then done = true end
         end
@@ -808,23 +941,37 @@ local function run_halftone(w, h)
             w, h, sh, drv,
             pit, pang, gang, prog,
             fth, inv, 0.0, 0.0,
-            0.0, 0.0, 0.0, 0.0
+            sx, sy, brk, rnd,
+            sd, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     end
 end
 
 local function run_poly_mosaic(w, h)
     local sh   = safe_int(pm_shape, 0, 4, 0)
-    local ap   = safe_int(pm_appear, 0, 4, 0)
+    local ap   = safe_int(pm_appear, 0, 7, 0)
     local od   = safe_int(pm_order, 0, 3, 0)
     local prog = safe_num(pm_prog, 0.0, 100.0, 50.0) * 0.01
+    local indv = safe_num(pm_indv, 0.0, 100.0, 0.0) * 0.01
+    local onum = safe_int(obj.num, 1, 10000, 1)
+    local oidx = safe_int(obj.index, 0, onum - 1, 0)
+    if onum > 1 and indv > 1e-4 then
+        local span_i = 1.0 - indv * ((onum - 1.0) / onum)
+        local off_i  = (oidx / onum) * indv
+        prog = math_max(0.0, math_min(1.0, (prog - off_i) / math_max(span_i, 0.02)))
+    end
     local cell = safe_num(pm_cell, 4.0, 300.0, 40.0)
     local a1   = safe_num(pm_ang1, -3600.0, 3600.0, 0.0) * DEG2RAD
     local a2   = safe_num(pm_ang2, -3600.0, 3600.0, 90.0) * DEG2RAD
+    local dirA = safe_num(pm_dir, -3600.0, 3600.0, 0.0) * DEG2RAD
     local brk  = safe_num(pm_brick, 0.0, 100.0, 0.0) * 0.01
+    local sx   = safe_num(pm_sx, -100.0, 100.0, 0.0) * 0.01
+    local sy   = safe_num(pm_sy, -100.0, 100.0, 0.0) * 0.01
     local stg  = safe_num(pm_stagger, 0.0, 95.0, 45.0) * 0.01
     local sft  = safe_num(pm_soft, 0.0, 100.0, 8.0) * 0.01
+    local rnd  = safe_num(pm_rand, 0.0, 100.0, 0.0) * 0.01
     local sd   = safe_int(pm_seed, 0, 99999, 1)
+    local rord = (pm_rev_ord and pm_rev_ord ~= 0) and 1.0 or 0.0
     local inv  = (pm_inv and pm_inv ~= 0) and 1.0 or 0.0
     local slot = safe_int(pm_slot, 1, 16, 1)
 
@@ -833,14 +980,24 @@ local function run_poly_mosaic(w, h)
         local has_luma, cname, lch = resolve_luma_slot(slot, "cache:__aul2_pm_probe")
         if has_luma then
             local ok = pcall(obj.pixelshader, "ps_poly_mosaic_mask", "object", { "object", cname }, {
-                w, h, sh, ap, od, prog, cell, a1, a2, brk, stg, sft, sd, inv, 1.0, lch
+                w, h, sh, ap,
+                od, prog, cell, a1,
+                a2, dirA, brk, sx,
+                sy, stg, sft, rnd,
+                sd, rord, inv, 1.0,
+                lch, 0.0, 0.0, 0.0
             }, "copy", "clamp")
             if ok then done = true end
         end
     end
     if not done then
         obj.pixelshader("ps_poly_mosaic_mask", "object", { "object", "object" }, {
-            w, h, sh, ap, od, prog, cell, a1, a2, brk, stg, sft, sd, inv, 0.0, 0.0
+            w, h, sh, ap,
+            od, prog, cell, a1,
+            a2, dirA, brk, sx,
+            sy, stg, sft, rnd,
+            sd, rord, inv, 0.0,
+            0.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     end
 end
