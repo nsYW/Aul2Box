@@ -4467,6 +4467,42 @@ float halftone_cell_dist(float2 f, float shapeIdx) {
     }
 }
 
+float3 sample_cell_rgb_ht(float2 p, float ang, float cellFreq, float useStagger, float minDim, float Wf, float Hf, int W, int H) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) * cellFreq;
+    float row = floor(rp.y);
+    float stOff = (useStagger > 0.5f) ? frac(row * 0.5f) : 0.0f;
+    float2 cid = floor(float2(rp.x + stOff, rp.y));
+    float2 ctrRp = float2(cid.x + 0.5f - stOff, cid.y + 0.5f) / max(cellFreq, 1e-4f);
+    float2 pCtr = float2(ctrRp.x * ca + ctrRp.y * sa, -ctrRp.x * sa + ctrRp.y * ca);
+    float2 ctrPx = 0.5f * float2(Wf, Hf) + pCtr * minDim;
+    float stepPx = clamp((minDim / max(cellFreq, 1.0f)) * 0.26f, 0.5f, 36.0f);
+    float3 sumC = float3(0.0f, 0.0f, 0.0f);
+    float sumA = 0.0f;
+    [unroll]
+    for (int k = 0; k < 5; ++k) {
+        float2 off = (k == 0) ? float2(0.0f, 0.0f)
+                   : (k == 1) ? float2(stepPx, 0.0f)
+                   : (k == 2) ? float2(-stepPx, 0.0f)
+                   : (k == 3) ? float2(0.0f, stepPx)
+                   : float2(0.0f, -stepPx);
+        int2 sp = clamp(int2(round(ctrPx + off)), int2(0, 0), int2(W - 1, H - 1));
+        float4 sc = src.Load(int3(sp, 0));
+        float sa0 = safe_f(sc.a, 0.0f, 1.0f);
+        if (sa0 > 1e-5f) {
+            sumC += saturate(sc.rgb / sa0) * sa0;
+            sumA += sa0;
+        }
+    }
+    float3 rawRgb = (sumA > 1e-5f) ? (sumC / sumA) : float3(0.0f, 0.0f, 0.0f);
+    float3 res = saturate((rawRgb - 0.5f) * max(contrast, 0.1f) + 0.5f);
+    if (invertFlag > 0.5f) {
+        res = 1.0f - res;
+    }
+    return res;
+}
+
 float halftone_pattern(float2 p, float ang, float cellFreq, float ink, float aa, float shapeIdx, float useStagger) {
     float ca = cos(ang);
     float sa = sin(ang);
@@ -4505,10 +4541,12 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         rgb = 1.0f - rgb;
     }
 
-    float minDim = max(min(width, height), 1.0f);
-    float2 pNorm = (pos.xy - 0.5f * float2(width, height)) / minDim;
+    float Wf = max(width, 1.0f);
+    float Hf = max(height, 1.0f);
+    float minDim = max(min(Wf, Hf), 1.0f);
+    float2 pNorm = (pos.xy - 0.5f * float2(Wf, Hf)) / minDim;
     float cellFreq = max(freq, 2.0f);
-    float aa = clamp(cellFreq * 1.15f / minDim, 0.008f, 0.35f);
+    float aa = clamp(cellFreq * 0.85f / minDim, 0.004f, 0.35f);
     float3 paper = float3(paperR, paperG, paperB);
     float3 inkCol = float3(inkR, inkG, inkB);
     float shiftNorm = plateShiftPx / minDim;
@@ -4523,16 +4561,23 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float effAngK = angleRad + 0.5235988f;
 
     if (hm == 0u) {
-        float k = 1.0f - max(rgb.r, max(rgb.g, rgb.b));
-        float invK = 1.0f / max(1.0f - k, 1e-4f);
-        float cy = saturate((1.0f - rgb.r - k) * invK);
-        float mg = saturate((1.0f - rgb.g - k) * invK);
-        float yl = saturate((1.0f - rgb.b - k) * invK);
-
         float2 pC = pNorm + float2(cos(effAngC), sin(effAngC)) * shiftNorm;
         float2 pM = pNorm + float2(cos(effAngM), sin(effAngM)) * shiftNorm;
         float2 pY = pNorm + float2(cos(effAngY), sin(effAngY)) * shiftNorm;
         float2 pK = pNorm;
+
+        float3 rgbC = sample_cell_rgb_ht(pC, effAngC, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float3 rgbM = sample_cell_rgb_ht(pM, effAngM, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float3 rgbY = sample_cell_rgb_ht(pY, effAngY, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float3 rgbK = sample_cell_rgb_ht(pK, effAngK, cellFreq, stagger, minDim, Wf, Hf, W, H);
+
+        float kC = 1.0f - max(rgbC.r, max(rgbC.g, rgbC.b));
+        float cy = saturate((1.0f - rgbC.r - kC) / max(1.0f - kC, 1e-4f));
+        float kM = 1.0f - max(rgbM.r, max(rgbM.g, rgbM.b));
+        float mg = saturate((1.0f - rgbM.g - kM) / max(1.0f - kM, 1e-4f));
+        float kY = 1.0f - max(rgbY.r, max(rgbY.g, rgbY.b));
+        float yl = saturate((1.0f - rgbY.b - kY) / max(1.0f - kY, 1e-4f));
+        float k  = 1.0f - max(rgbK.r, max(rgbK.g, rgbK.b));
 
         float dC = halftone_pattern(pC, effAngC, cellFreq, cy, aa, dotShape, stagger);
         float dM = halftone_pattern(pM, effAngM, cellFreq, mg, aa, dotShape, stagger);
@@ -4557,10 +4602,6 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
             outRgb = saturate(col);
         }
     } else if (hm == 4u) {
-        float3 absC = saturate(1.0f - rgb);
-        float w1 = saturate(m00 * absC.r + m01 * absC.g + m02 * absC.b);
-        float w2 = saturate(m10 * absC.r + m11 * absC.g + m12 * absC.b);
-        float w3 = saturate(m20 * absC.r + m21 * absC.g + m22 * absC.b);
         float3 sp1 = float3(s1R, s1G, s1B);
         float3 sp2 = float3(s2R, s2G, s2B);
         float3 sp3 = float3(s3R, s3G, s3B);
@@ -4568,6 +4609,13 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float2 p1 = pNorm + float2(cos(effAngC), sin(effAngC)) * shiftNorm;
         float2 p2 = pNorm + float2(cos(effAngM), sin(effAngM)) * shiftNorm;
         float2 p3 = pNorm + float2(cos(effAngY), sin(effAngY)) * shiftNorm;
+
+        float3 abs1 = saturate(1.0f - sample_cell_rgb_ht(p1, effAngC, cellFreq, stagger, minDim, Wf, Hf, W, H));
+        float3 abs2 = saturate(1.0f - sample_cell_rgb_ht(p2, effAngM, cellFreq, stagger, minDim, Wf, Hf, W, H));
+        float3 abs3 = saturate(1.0f - sample_cell_rgb_ht(p3, effAngY, cellFreq, stagger, minDim, Wf, Hf, W, H));
+        float w1 = saturate(m00 * abs1.r + m01 * abs1.g + m02 * abs1.b);
+        float w2 = saturate(m10 * abs2.r + m11 * abs2.g + m12 * abs2.b);
+        float w3 = saturate(m20 * abs3.r + m21 * abs3.g + m22 * abs3.b);
 
         float d1 = halftone_pattern(p1, effAngC, cellFreq, w1, aa, dotShape, stagger);
         float d2 = halftone_pattern(p2, effAngM, cellFreq, w2, aa, dotShape, stagger);
@@ -4585,16 +4633,19 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
                     + (hash12_ht(floor(pos.xy * float2(0.15f, 1.2f))) - 0.5f) * 0.04f;
         float3 newsPaper = saturate(lerp(paper, float3(0.89f, 0.85f, 0.76f), 0.55f) + fiber);
         float newsFreq = max(cellFreq * 0.72f, 2.0f);
-        float aaN = clamp(newsFreq * 1.45f / minDim, 0.015f, 0.42f);
-        float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
-        float inkGain = saturate(pow(max(1.0f - luma, 0.0f), 0.88f) * 1.08f + fiber * 0.4f);
+        float aaN = clamp(newsFreq * 0.95f / minDim, 0.006f, 0.35f);
         float mis = max(shiftNorm, 0.65f / minDim);
         float2 pK = pNorm;
         float2 pC = pNorm + float2(mis, mis * 0.5f);
         float2 pM = pNorm - float2(mis * 0.6f, -mis * 0.7f);
+        float3 rgbK = sample_cell_rgb_ht(pK, effAngK, newsFreq, 1.0f, minDim, Wf, Hf, W, H);
+        float3 rgbC = sample_cell_rgb_ht(pC, effAngC, newsFreq, 1.0f, minDim, Wf, Hf, W, H);
+        float3 rgbM = sample_cell_rgb_ht(pM, effAngM, newsFreq, 1.0f, minDim, Wf, Hf, W, H);
+        float luma = dot(rgbK, float3(0.2126f, 0.7152f, 0.0722f));
+        float inkGain = saturate(pow(max(1.0f - luma, 0.0f), 0.88f) * 1.08f);
         float dK = halftone_pattern(pK, effAngK, newsFreq, inkGain, aaN, dotShape, 1.0f);
-        float dC = halftone_pattern(pC, effAngC, newsFreq, saturate((1.0f - rgb.r) * 0.35f), aaN, dotShape, 1.0f);
-        float dM = halftone_pattern(pM, effAngM, newsFreq, saturate((1.0f - rgb.g) * 0.35f), aaN, dotShape, 1.0f);
+        float dC = halftone_pattern(pC, effAngC, newsFreq, saturate((1.0f - rgbC.r) * 0.35f), aaN, dotShape, 1.0f);
+        float dM = halftone_pattern(pM, effAngM, newsFreq, saturate((1.0f - rgbM.g) * 0.35f), aaN, dotShape, 1.0f);
         float3 col = newsPaper;
         col *= (1.0f - dC * float3(0.32f, 0.08f, 0.04f));
         col *= (1.0f - dM * float3(0.06f, 0.30f, 0.08f));
@@ -4602,7 +4653,8 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         dotCov = saturate(max(dK, max(dC, dM) * 0.5f));
         outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : saturate(col);
     } else if (hm == 1u) {
-        float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 rgbCell = sample_cell_rgb_ht(pNorm, angleRad, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float ink = 1.0f - dot(rgbCell, float3(0.2126f, 0.7152f, 0.0722f));
         float d = halftone_pattern(pNorm, angleRad, cellFreq, ink, aa, dotShape, stagger);
         dotCov = d;
         outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
@@ -4618,9 +4670,12 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     } else {
         float2 pR = pNorm + float2(cos(angleRad), sin(angleRad)) * shiftNorm;
         float2 pB = pNorm - float2(cos(angleRad), sin(angleRad)) * shiftNorm;
-        float dR = halftone_pattern(pR, effAngC, cellFreq, rgb.r, aa, dotShape, stagger);
-        float dG = halftone_pattern(pNorm, effAngM, cellFreq, rgb.g, aa, dotShape, stagger);
-        float dB = halftone_pattern(pB, effAngY, cellFreq, rgb.b, aa, dotShape, stagger);
+        float3 rgbR = sample_cell_rgb_ht(pR, effAngC, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float3 rgbG = sample_cell_rgb_ht(pNorm, effAngM, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float3 rgbB = sample_cell_rgb_ht(pB, effAngY, cellFreq, stagger, minDim, Wf, Hf, W, H);
+        float dR = halftone_pattern(pR, effAngC, cellFreq, rgbR.r, aa, dotShape, stagger);
+        float dG = halftone_pattern(pNorm, effAngM, cellFreq, rgbG.g, aa, dotShape, stagger);
+        float dB = halftone_pattern(pB, effAngY, cellFreq, rgbB.b, aa, dotShape, stagger);
         dotCov = saturate(max(dR, max(dG, dB)));
         float3 rgbDots = float3(dR, dG, dB);
         if (bgMode < 0.5f) {

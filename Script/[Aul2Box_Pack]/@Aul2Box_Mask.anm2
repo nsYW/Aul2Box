@@ -112,7 +112,7 @@ end
 --group@grp_pm_prog:ランダム・時差・輝度,true
 --hide@grp_pm_prog:hm_preset~=1
 --track@pm_stagger:時差幅,0,95,45,0.5
---track@pm_soft:境界柔,0,100,8,0.2
+--track@pm_soft:境界柔,0,100,0,0.2
 --track@pm_rand:ランダム化,0,100,0,0.5
 --hide@pm_rand:pm_order==2
 --track@pm_seed:乱数種,0,9999,1,1
@@ -225,6 +225,25 @@ float extract_chan(float4 c, uint ch) {
     return dot(st, float3(0.2126f, 0.7152f, 0.0722f)) * a;
 }
 
+float2 sample_cell_la_ht(float2 ctrPx, float pitch, int W, int H) {
+    float stepPx = clamp(pitch * 0.26f, 0.5f, 48.0f);
+    float sumL = 0.0f;
+    float sumA = 0.0f;
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy) {
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx) {
+            int2 sp = clamp(int2(round(ctrPx + float2((float)dx, (float)dy) * stepPx)), int2(0, 0), int2(W - 1, H - 1));
+            float4 sc = src.Load(int3(sp, 0));
+            float sa = safe_f(sc.a, 0.0f, 1.0f);
+            float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+            sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
+            sumA += sa;
+        }
+    }
+    return float2(sumL / max(sumA, 1e-5f), sumA * (1.0f / 9.0f));
+}
+
 float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     // Analytic screen-space derivatives strictly before any dynamic branch
     float pitch = max(pitchPx, 2.0f);
@@ -236,7 +255,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float sa = sin(patAngRad);
     float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / pitch + float2(shiftX, shiftY);
     float2 fw = fwidth(rp);
-    float aaBase = max(length(fw) * 0.70710678f, 0.003f);
+    float aaBase = max(length(fw) * 0.55f, 0.55f / pitch);
 
     int W = max(1, (int)width);
     int H = max(1, (int)height);
@@ -250,9 +269,10 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     uint sh = (uint)clamp(round(shapeIdx), 0.0f, 7.0f);
     uint drv = (uint)clamp(round(driverIdx), 0.0f, 6.0f);
 
-    // Resolve cell coordinates & cellId first so per-cell randomization works across all 8 shapes
+    // Resolve cell coordinates, cellId & exact cellCtrRp so every pixel in a cell gets one crisp constant radius
     float2 cellId = float2(0.0f, 0.0f);
     float2 fLocal = float2(0.0f, 0.0f);
+    float2 cellCtrRp = float2(0.0f, 0.0f);
     float sdfBase = 0.0f;
     if (sh == 3u) {
         float2 sHex = float2(1.0f, 1.73205081f);
@@ -265,9 +285,11 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         if (dot(dA, dA) < dot(dB, dB)) {
             cellId = idA * 2.0f;
             fLocal = dA;
+            cellCtrRp = hA;
         } else {
             cellId = idB * 2.0f + 1.0f;
             fLocal = dB;
+            cellCtrRp = hB;
         }
         float2 ar = abs(fLocal);
         sdfBase = max(ar.x, dot(ar, float2(0.5f, 0.86602540f)));
@@ -284,6 +306,9 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float b1 = lower ? fv : (1.0f - fv);
         float b2 = lower ? (1.0f - fu - fv) : (fu + fv - 1.0f);
         sdfBase = 0.28867513f - min(b0, min(b1, b2)) * 0.86602540f;
+        float cu = iu + (lower ? 0.33333333f : 0.66666667f);
+        float cv = iv + (lower ? 0.33333333f : 0.66666667f);
+        cellCtrRp = float2(cu + cv * 0.5f, cv * 0.86602540f);
     } else if (sh == 2u) {
         float2 dp = float2(rp.x + rp.y, rp.x - rp.y) * 0.70710678f;
         float rowD = floor(dp.y);
@@ -291,18 +316,34 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         cellId = floor(spD);
         fLocal = frac(spD) - 0.5f;
         sdfBase = max(abs(fLocal.x), abs(fLocal.y));
+        float2 dpCtr = float2(cellId.x + 0.5f - rowD * brickShift, cellId.y + 0.5f);
+        cellCtrRp = float2(dpCtr.x + dpCtr.y, dpCtr.x - dpCtr.y) * 0.70710678f;
     } else {
         float row = floor(rp.y);
         float2 sp = float2(rp.x + row * brickShift, rp.y);
         cellId = floor(sp);
         fLocal = frac(sp) - 0.5f;
+        cellCtrRp = float2(cellId.x + 0.5f - row * brickShift, cellId.y + 0.5f);
     }
 
-    float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
-    float ownLuma = saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+    // Map cell center back to exact screen pixels & UV (constant across the whole cell -> zero edge jaggies)
+    float2 cNoShift = (cellCtrRp - float2(shiftX, shiftY)) * pitch;
+    float2 cellCtrPx = ctr + float2(cNoShift.x * ca + cNoShift.y * sa, -cNoShift.x * sa + cNoShift.y * ca);
+    float2 cellUv = saturate(cellCtrPx / float2(Wf, Hf));
+    if (sh == 5u) {
+        // For continuous scanline bars (線網), preserve smooth along-line variation at the stripe centerline
+        float2 lineCtrRp = float2(rp.x, cellCtrRp.y);
+        float2 lNoShift = (lineCtrRp - float2(shiftX, shiftY)) * pitch;
+        cellCtrPx = ctr + float2(lNoShift.x * ca + lNoShift.y * sa, -lNoShift.x * sa + lNoShift.y * ca);
+        cellUv = saturate(cellCtrPx / float2(Wf, Hf));
+    }
+
+    float2 cellLA = sample_cell_la_ht(cellCtrPx, pitch, W, H);
+    float ownLuma = cellLA.x;
+    float cellAlpha = cellLA.y;
 
     float aspect = Wf / Hf;
-    float2 dNorm = (uv - 0.5f) * float2(aspect, 1.0f);
+    float2 dNorm = (cellUv - 0.5f) * float2(aspect, 1.0f);
     float2 gDir = float2(cos(gradAngRad), sin(gradAngRad));
     float gSpan = abs(gDir.x) * aspect + abs(gDir.y);
     float linCoord = saturate(dot(dNorm, gDir) / max(gSpan, 1e-4f) + 0.5f);
@@ -310,9 +351,14 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 
     float extLuma = ownLuma;
     if (hasLumaTex > 0.5f && (drv == 3u || drv == 4u)) {
-        float4 lc = lumaTex.SampleLevel(smp, saturate(uv), 0.0f);
         uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
-        extLuma = extract_chan(lc, ch);
+        float2 duv = float2(pitch * 0.25f / Wf, pitch * 0.25f / Hf);
+        float l0 = extract_chan(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
+        float l1 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
+        float l2 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
+        float l3 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
+        float l4 = extract_chan(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
+        extLuma = (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
     }
 
     float cellRand = hash21_ht(cellId, seedVal);
@@ -326,7 +372,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     } else if (drv == 4u) {
         driverVal = saturate(extLuma * (1.0f - linCoord));
     } else if (drv == 5u) {
-        driverVal = oa;
+        driverVal = cellAlpha;
     } else if (drv == 6u) {
         driverVal = cellRand;
     }
@@ -377,7 +423,8 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         rad = sqrt(d) * 0.70710678f;
     }
 
-    float aa = aaBase + fth * 0.04f;
+    // Pure analytical sub-pixel AA (~0.75px) so circles & shapes stay razor-sharp at any dot_size
+    float aa = aaBase;
     float mask = 1.0f - smoothstep(rad - aa, rad + aa, sdf);
     if (d <= 0.0005f) mask = 0.0f;
     if (d >= 0.9995f) mask = 1.0f;
@@ -553,7 +600,15 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         float w2 = 0.55f + 0.45f * hash21_pm(float2(i2, 7.0f), seedVal);
         cellId = float2(i1, i2);
         localP = float2(f1 / max(w1, 0.2f), f2 / max(w2, 0.2f));
-        cellCtrRp = rp;
+        float u1c = (i1 + 0.5f) - shiftX - i2 * brickShift;
+        float u2c = (i2 + 0.5f) - shiftY;
+        float det = ca1 * sa2 - sa1 * ca2;
+        if (abs(det) > 1e-4f) {
+            float2 relCtr = (sz / det) * float2(sa2 * u1c - sa1 * u2c, -ca2 * u1c + ca1 * u2c);
+            cellCtrRp = float2(relCtr.x * ca1 + relCtr.y * sa1, -relCtr.x * sa1 + relCtr.y * ca1) / sz + float2(shiftX, shiftY);
+        } else {
+            cellCtrRp = float2(i1 + 0.5f - i2 * brickShift, i2 + 0.5f);
+        }
         cellSdf = max(abs(localP.x), abs(localP.y));
         maxR = 0.5f;
     }
@@ -575,11 +630,31 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
         ord = cellHash;
     } else {
         if (hasLumaTex > 0.5f) {
-            float4 lc = lumaTex.SampleLevel(smp, cellUv, 0.0f);
-            ord = 1.0f - extract_luma_pm(lc, (uint)clamp(round(lumaChannel), 0.0f, 4.0f));
+            uint ch = (uint)clamp(round(lumaChannel), 0.0f, 4.0f);
+            float2 duv = float2(sz * 0.25f / Wf, sz * 0.25f / Hf);
+            float l0 = extract_luma_pm(lumaTex.SampleLevel(smp, cellUv, 0.0f), ch);
+            float l1 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(duv.x, 0.0f)), 0.0f), ch);
+            float l2 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(duv.x, 0.0f)), 0.0f), ch);
+            float l3 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv + float2(0.0f, duv.y)), 0.0f), ch);
+            float l4 = extract_luma_pm(lumaTex.SampleLevel(smp, saturate(cellUv - float2(0.0f, duv.y)), 0.0f), ch);
+            ord = 1.0f - (l0 * 2.0f + l1 + l2 + l3 + l4) * (1.0f / 6.0f);
         } else {
-            float3 rgb = max(c.rgb / max(oa, 1e-5f), 0.0f);
-            ord = 1.0f - saturate(dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+            float stepPx = clamp(sz * 0.26f, 0.5f, 48.0f);
+            float sumL = 0.0f;
+            float sumA = 0.0f;
+            [unroll]
+            for (int dy = -1; dy <= 1; ++dy) {
+                [unroll]
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int2 sp = clamp(int2(round(cellCtrPx + float2((float)dx, (float)dy) * stepPx)), int2(0, 0), int2(W - 1, H - 1));
+                    float4 sc = src.Load(int3(sp, 0));
+                    float sa = safe_f(sc.a, 0.0f, 1.0f);
+                    float3 srgb = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
+                    sumL += saturate(dot(srgb, float3(0.2126f, 0.7152f, 0.0722f))) * sa;
+                    sumA += sa;
+                }
+            }
+            ord = 1.0f - (sumL / max(sumA, 1e-5f));
         }
     }
     if (od != 2u && randAmt > 1e-4f) {
@@ -593,7 +668,7 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     float span = max(1.0f - stg, 0.04f);
     float p = saturate(progress);
     float lt = saturate((p - ord * stg) / span);
-    float aa = max(1.2f / sz, softAmt * 0.25f);
+    float aa = max(0.75f / sz, softAmt * 0.22f);
     float insideCell = 1.0f - smoothstep(maxR - aa, maxR + aa, cellSdf);
     float mask = 0.0f;
 
