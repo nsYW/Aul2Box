@@ -1,18 +1,23 @@
 @2D剛体
---information:Aul2Box 2D剛体物理レイヤ接続 (動的/静的/キネマティック 5形状決定論物理)
+--information:Aul2Box 統一2D物理エンジン (2D剛体レイヤ連携・XPBDボロノイ破砕・XPBDクロス布flag・XPBD軟体スクイッシュ)
 --label:Aul2Box\粒子
 --require:2003500
+--select@p2d_engine:物理モード=0,2D剛体シミュレーション=0,XPBDボロノイ破砕=1,XPBDクロス布flag=2,XPBD軟体スクイッシュ=3
+--group@grp_rb_base:剛体設定,true
+--hide@grp_rb_base:p2d_engine~=0
 --track@p2_world_id:物理場ID,1,16,1,1
 --select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2
 --select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4
 --check@p2_auto:自動寸法,1
 --track@p2_scale_pct:判定倍率,10,300,100,1
 --group@grp_custom:手動寸法,true
+--hide@grp_custom:p2d_engine~=0
 --hide@grp_custom:p2_auto~=0
 --track@p2_cw:判定幅,4,4096,120,1
 --track@p2_ch:判定高,4,4096,120,1
 --trackgroup@p2_cw,p2_ch:手動WH
 --group@grp_dyn:物理設定,true
+--hide@grp_dyn:p2d_engine~=0
 --track@p2_mass:質量,0.05,500,1.0,0.05
 --track@p2_rest:反発係数,0,1,0.55,0.02
 --track@p2_fric:摩擦係数,0,2,0.45,0.02
@@ -25,10 +30,34 @@
 --check@p2_apply_pos:位置反映,1
 --check@p2_apply_rot:回転反映,1
 --check@p2_debug:枠を表示,0
+--group@grp_xp_com:XPBD共通,true
+--hide@grp_xp_com:p2d_engine==0
+--track@xp_trig:開始時間,0,30,0.0,0.05
+--track@xp_grav:重力,-2000,3000,980,10
+--track@xp_floor_y:床面Y,-1000,2000,360,5
+--check@xp_has_flr:床衝突,1
+--track@xp_sub:反復数,1,12,6,1
+--group@grp_xp_vor:破砕設定,true
+--hide@grp_xp_vor:p2d_engine~=1
+--track@xp_shards:破片数,4,96,28,1
+--track@xp_imp_x:衝撃X,-1000,1000,0,5
+--track@xp_imp_y:衝撃Y,-1000,1000,0,5
+--trackgroup@xp_imp_x,xp_imp_y:衝撃位置
+--track@xp_imp_f:爆散力,0,1500,380,5
+--track@xp_seed:乱数種,1,9999,101,1
+--group@grp_xp_cs:布軟体設定,true
+--hide@grp_xp_cs:p2d_engine<2
+--track@xp_nx:横分割,4,32,12,1
+--track@xp_ny:縦分割,4,32,10,1
+--track@xp_comp:伸縮柔度,0,0.02,0.0005,0.0001
+--track@xp_bcomp:曲げ柔度,0,0.05,0.003,0.0005
+--track@xp_wind:風力,0,600,140,5
 
 local raw_type   = _G.type
+local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
+local math_huge  = math.huge
 local math_max   = math.max
 local math_min   = math.min
 local math_pi    = math.pi
@@ -251,6 +280,278 @@ local function local_step_world(world, target_frame, fps)
     world.last_frame = target_frame
     world.last_sig = full_sig
     return states
+end
+
+local engine_mode = math_floor(safe_clamp(p2d_engine, 0, 3, 0))
+if engine_mode >= 1 then
+    if not B then return end
+    local w_xp, h_xp = obj.w, obj.h
+    if raw_type(w_xp) ~= "number" or raw_type(h_xp) ~= "number" or not (w_xp > 0 and h_xp > 0) then return end
+    local trig_t = safe_clamp(xp_trig, 0.0, 30.0, 0.0)
+    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0) - trig_t
+    if t_sim <= 0.0 then return end
+
+    if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
+        obj.effect()
+        w_xp, h_xp = obj.w, obj.h
+        if raw_type(w_xp) ~= "number" or raw_type(h_xp) ~= "number" or not (w_xp > 0 and h_xp > 0) then return end
+    end
+
+    w_xp = safe_clamp(w_xp, 1.0, 8192.0, 64.0)
+    h_xp = safe_clamp(h_xp, 1.0, 8192.0, 64.0)
+    local phys_mode  = engine_mode - 1
+    local fps        = safe_clamp(obj.framerate, 1.0, 1000.0, 60.0)
+    local sim_frame  = math_max(0, math_floor(t_sim * fps + 0.5))
+    local hw, hh     = w_xp * 0.5, h_xp * 0.5
+    local is_ref     = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+    local grav       = safe_clamp(xp_grav, -2000.0, 3000.0, 980.0)
+    local flr_y      = safe_clamp(xp_floor_y, -1000.0, 2000.0, 360.0)
+    local has_flr    = (xp_has_flr ~= 0 and xp_has_flr ~= false)
+    local substeps   = math_floor(safe_clamp(xp_sub, 1, 16, 6))
+    local num_shards = math_floor(safe_clamp(xp_shards, 2, 128, 28))
+    local imp_x      = safe_clamp(xp_imp_x, -2000.0, 2000.0, 0.0)
+    local imp_y      = safe_clamp(xp_imp_y, -2000.0, 2000.0, 0.0)
+    local imp_force  = safe_clamp(xp_imp_f, 0.0, 2000.0, 380.0)
+    local seed       = math_floor(safe_clamp(xp_seed, 1, 1000000, 101))
+    local nx         = math_floor(safe_clamp(xp_nx, 3, 64, 12))
+    local ny         = math_floor(safe_clamp(xp_ny, 3, 64, 10))
+    local compliance = safe_clamp(xp_comp, 0.0, 0.05, 0.0005)
+    local bend_comp  = safe_clamp(xp_bcomp, 0.0, 0.1, 0.003)
+    local wind_str   = safe_clamp(xp_wind, 0.0, 1200.0, 140.0)
+    local nat        = (raw_type(B.native) == "function") and B.native() or nil
+
+    if phys_mode == 0 then
+        local function clip_poly(poly, mx, my, pnx, pny)
+            local out = {}
+            local n = #poly
+            if n < 3 then return out end
+            local prev = poly[n]
+            local prev_d = (prev[1] - mx) * pnx + (prev[2] - my) * pny
+            for i = 1, n do
+                local cur = poly[i]
+                local cur_d = (cur[1] - mx) * pnx + (cur[2] - my) * pny
+                if cur_d <= 0.0 then
+                    if prev_d > 0.0 then
+                        local f = prev_d / math_max(prev_d - cur_d, 1e-9)
+                        out[#out + 1] = { prev[1] + (cur[1] - prev[1]) * f, prev[2] + (cur[2] - prev[2]) * f }
+                    end
+                    out[#out + 1] = cur
+                elseif prev_d <= 0.0 then
+                    local f = prev_d / math_max(prev_d - cur_d, 1e-9)
+                    out[#out + 1] = { prev[1] + (cur[1] - prev[1]) * f, prev[2] + (cur[2] - prev[2]) * f }
+                end
+                prev, prev_d = cur, cur_d
+            end
+            return out
+        end
+
+        local sites = {}
+        local rng = B.pcg32_new(seed, 7)
+        for i = 1, num_shards do
+            sites[i] = { (B.pcg32_float(rng) - 0.5) * w_xp, (B.pcg32_float(rng) - 0.5) * h_xp }
+        end
+        local shards = {}
+        for i = 1, num_shards do
+            local poly = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } }
+            for j = 1, num_shards do
+                if i ~= j then
+                    local mx = 0.5 * (sites[i][1] + sites[j][1])
+                    local my = 0.5 * (sites[i][2] + sites[j][2])
+                    poly = clip_poly(poly, mx, my, sites[j][1] - sites[i][1], sites[j][2] - sites[i][2])
+                    if #poly < 3 then break end
+                end
+            end
+            if #poly >= 3 then
+                local cx, cy = 0.0, 0.0
+                for k = 1, #poly do cx = cx + poly[k][1]; cy = cy + poly[k][2] end
+                cx, cy = cx / #poly, cy / #poly
+                local loc = {}
+                for k = 1, #poly do
+                    loc[k] = {
+                        poly[k][1] - cx, poly[k][2] - cy,
+                        (poly[k][1] + hw) / w_xp, (poly[k][2] + hh) / h_xp
+                    }
+                end
+                shards[#shards + 1] = { cx = cx, cy = cy, local_pts = loc }
+            end
+        end
+
+        local xp_world = nil
+        local nat_count = 0
+        if nat and raw_type(nat.xpbd_create) == "function" and raw_type(nat.xpbd_fracture_voronoi) == "function" then
+            _G._AU2_XPBD = _G._AU2_XPBD or {}
+            _G._AU2_XPBD_SEQ = (_G._AU2_XPBD_SEQ or 0) + 1
+            local inst_key = "v:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+            local sig = string.format("%d_%d_%.1f_%.1f_%.1f_%.1f_%.1f_%s",
+                num_shards, seed, imp_x, imp_y, imp_force, grav, flr_y, tostring(has_flr))
+            local entry = _G._AU2_XPBD[inst_key]
+            local valid = entry and entry.h and (raw_type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+            if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
+                if entry and entry.h and raw_type(nat.destroy) == "function" then
+                    pcall(nat.destroy, entry.h)
+                end
+                local n_live, oldest_k, oldest_seq = 0, nil, math_huge
+                for k, v in pairs(_G._AU2_XPBD) do
+                    if k ~= inst_key then
+                        n_live = n_live + 1
+                        local s = (raw_type(v) == "table" and v.seq) or 0
+                        if s < oldest_seq then oldest_seq = s; oldest_k = k end
+                    end
+                end
+                if n_live >= 16 and oldest_k then
+                    local ev = _G._AU2_XPBD[oldest_k]
+                    if raw_type(ev) == "table" and ev.h and raw_type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
+                    _G._AU2_XPBD[oldest_k] = nil
+                end
+                local wh = nat.xpbd_create(0.0, grav, 0.0, flr_y, has_flr)
+                local cnt = nat.xpbd_fracture_voronoi(wh, w_xp, h_xp, num_shards, imp_x, imp_y, imp_force, seed)
+                entry = { h = wh, gc = wrap_guard(nat, wh), sig = sig, count = cnt, seq = _G._AU2_XPBD_SEQ }
+                _G._AU2_XPBD[inst_key] = entry
+            else
+                entry.seq = _G._AU2_XPBD_SEQ
+            end
+            xp_world = entry.h
+            nat_count = entry.count or 0
+            if xp_world then nat.xpbd_step_frame(xp_world, sim_frame, fps, substeps) end
+        end
+
+        local verts = {}
+        for i = 1, #shards do
+            local sh = shards[i]
+            local px, py, pz = sh.cx, sh.cy, 0.0
+            local q = B.quat(1, 0, 0, 0)
+            if xp_world and i <= nat_count then
+                local rb = nat.xpbd_get_rigid(xp_world, i - 1)
+                if raw_type(rb) == "table" and #rb >= 10 then
+                    px, py, pz = rb[1], rb[2], rb[3]
+                    q = B.quat(rb[10], rb[7], rb[8], rb[9]):normalize()
+                end
+            else
+                local dx, dy = sh.cx - imp_x, sh.cy - imp_y
+                local dist = math_sqrt(dx * dx + dy * dy + 36.0)
+                local imp = imp_force / (1.0 + dist * 0.008)
+                local vx = (dx / dist) * imp
+                local vy = (dy / dist) * imp - imp * 0.25
+                px = sh.cx + vx * t_sim
+                py = sh.cy + vy * t_sim + 0.5 * grav * t_sim * t_sim
+                if has_flr and py > flr_y then
+                    py = flr_y - math_abs(py - flr_y) * 0.35
+                end
+                local omega = ((dx >= 0) and 1.0 or -1.0) * imp * 0.012
+                q = B.Quat.from_axis_angle(0.15, 0.2, 1.0, omega * t_sim)
+            end
+
+            local pts = sh.local_pts
+            local p0x, p0y, p0z = q:rotate_vec(pts[1][1], pts[1][2], 0.0)
+            p0x, p0y, p0z = p0x + px, p0y + py, p0z + pz
+            for k = 2, #pts - 1 do
+                local p1x, p1y, p1z = q:rotate_vec(pts[k][1], pts[k][2], 0.0)
+                local p2x, p2y, p2z = q:rotate_vec(pts[k + 1][1], pts[k + 1][2], 0.0)
+                verts[#verts + 1] = { p0x, p0y, p0z, pts[1][3], pts[1][4] }
+                verts[#verts + 1] = { p1x + px, p1y + py, p1z + pz, pts[k][3], pts[k][4] }
+                verts[#verts + 1] = { p2x + px, p2y + py, p2z + pz, pts[k + 1][3], pts[k + 1][4] }
+            end
+        end
+        if #verts >= 3 then obj.drawpoly(verts, 3) end
+        return
+    end
+
+    local cloth_pos = nil
+    if nat and raw_type(nat.xpbd_create) == "function" and raw_type(nat.xpbd_add_cloth) == "function" then
+        _G._AU2_XPBD_CLOTH = _G._AU2_XPBD_CLOTH or {}
+        _G._AU2_XPBD_CLOTH_SEQ = (_G._AU2_XPBD_CLOTH_SEQ or 0) + 1
+        local inst_key = "c:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+        local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%s",
+            phys_mode, nx, ny, w_xp, h_xp, compliance, bend_comp, wind_str, grav, tostring(has_flr))
+        local entry = _G._AU2_XPBD_CLOTH[inst_key]
+        local valid = entry and entry.h and (raw_type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+        if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
+            if entry and entry.h and raw_type(nat.destroy) == "function" then
+                pcall(nat.destroy, entry.h)
+            end
+            local n_live, oldest_k, oldest_seq = 0, nil, math_huge
+            for k, v in pairs(_G._AU2_XPBD_CLOTH) do
+                if k ~= inst_key then
+                    n_live = n_live + 1
+                    local s = (raw_type(v) == "table" and v.seq) or 0
+                    if s < oldest_seq then oldest_seq = s; oldest_k = k end
+                end
+            end
+            if n_live >= 16 and oldest_k then
+                local ev = _G._AU2_XPBD_CLOTH[oldest_k]
+                if raw_type(ev) == "table" and ev.h and raw_type(nat.destroy) == "function" then pcall(nat.destroy, ev.h) end
+                _G._AU2_XPBD_CLOTH[oldest_k] = nil
+            end
+            local wh = nat.xpbd_create(wind_str * 0.35, grav, wind_str * 0.2, flr_y, has_flr)
+            if phys_mode == 1 then
+                nat.xpbd_add_cloth(wh, nx, ny, w_xp, h_xp, compliance, bend_comp)
+            elseif raw_type(nat.xpbd_add_softbody) == "function" then
+                local v2, tris = {}, {}
+                local dx, dy = w_xp / (nx - 1), h_xp / (ny - 1)
+                for iy = 0, ny - 1 do
+                    for ix = 0, nx - 1 do
+                        v2[#v2 + 1] = ix * dx - hw
+                        v2[#v2 + 1] = iy * dy - hh
+                    end
+                end
+                for iy = 0, ny - 2 do
+                    for ix = 0, nx - 2 do
+                        local a = iy * nx + ix
+                        local b = a + 1
+                        local c = a + nx
+                        local d = c + 1
+                        tris[#tris + 1] = a; tris[#tris + 1] = b; tris[#tris + 1] = d
+                        tris[#tris + 1] = a; tris[#tris + 1] = d; tris[#tris + 1] = c
+                    end
+                end
+                nat.xpbd_add_softbody(wh, v2, tris, math_max(compliance, 1e-4))
+            end
+            entry = { h = wh, gc = wrap_guard(nat, wh), sig = sig, seq = _G._AU2_XPBD_CLOTH_SEQ }
+            _G._AU2_XPBD_CLOTH[inst_key] = entry
+        else
+            entry.seq = _G._AU2_XPBD_CLOTH_SEQ
+        end
+        if entry.h then
+            nat.xpbd_step_frame(entry.h, sim_frame, fps, substeps)
+            cloth_pos = nat.xpbd_get_cloth_verts(entry.h)
+        end
+    end
+
+    local verts = {}
+    local function get_v(ix, iy)
+        local u = ix / (nx - 1)
+        local v = iy / (ny - 1)
+        if cloth_pos and #cloth_pos >= (iy * nx + ix + 1) * 3 then
+            local base = (iy * nx + ix) * 3
+            local py = cloth_pos[base + 2]
+            if phys_mode == 1 then py = py - hh end
+            return cloth_pos[base + 1], py, cloth_pos[base + 3], u, v
+        end
+        local x = (u - 0.5) * w_xp
+        local y = (v - 0.5) * h_xp
+        local pin = (phys_mode == 1) and v or 1.0
+        local nval = B.simplex2s_2d(u * 2.5 - t_sim * 1.8, v * 2.5, seed)
+        local z = nval * wind_str * 0.25 * pin
+        local sag = (phys_mode == 2) and (math_sin(t_sim * 5.0 + u * 3.14) * 18.0) or (pin * pin * wind_str * 0.08 * math_sin(t_sim * 3.2 + u * 4.0))
+        return x + sag * 0.3, y + sag, z, u, v
+    end
+
+    for iy = 0, ny - 2 do
+        for ix = 0, nx - 2 do
+            local ax, ay, az, au, av = get_v(ix,     iy)
+            local bx, by, bz, bu, bv = get_v(ix + 1, iy)
+            local cx, cy, cz, cu, cv = get_v(ix,     iy + 1)
+            local dx, dy, dz, du, dv = get_v(ix + 1, iy + 1)
+            verts[#verts + 1] = { ax, ay, az, au, av }
+            verts[#verts + 1] = { bx, by, bz, bu, bv }
+            verts[#verts + 1] = { dx, dy, dz, du, dv }
+            verts[#verts + 1] = { ax, ay, az, au, av }
+            verts[#verts + 1] = { dx, dy, dz, du, dv }
+            verts[#verts + 1] = { cx, cy, cz, cu, cv }
+        end
+    end
+    if #verts >= 3 then obj.drawpoly(verts, 3) end
+    return
 end
 
 local w, h = obj.getpixel()

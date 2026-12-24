@@ -1,18 +1,66 @@
-@ランダム帯
---information:Aul2Box Stylize: 純粋クリーン・ブロック＆ラインランダム帯変形 (黒縁防止ミラー) v3.0
+@ランダムフィルタ
+--information:Aul2Box Stylize: ランダムラスター・色ずれ・Twitch抽動・ランダム帯・明滅拡大・カスタム閾値 v4.0
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@rr_pattern:種類=0,ブロック=0,ランダム=1,サイン波=2,格子段差=3
---track@rr_angle:角度,-180,180,0,0.5
---track@rr_strip:帯幅,1,256,16,0.5
---track@rr_amp:振幅,0,400,28,0.5
---track@rr_freq:速度,0,30,4,0.1
---track@rr_taper:端保護,0,50,0,0.5
---select@rr_edge:端処理=1,端延長=0,自動鏡=1,ループ=2,透明=3
---track@rr_rgb:色ずれ,0,24,0,0.1
---track@rr_seed:シード,0,9999,1,1
---check@rr_anim:時間連動,1
+--select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5
+--track@rf_th1:閾値小,0,100,50,0.5
+--track@rf_th2:閾値大,0,100,90,0.5
+--track@rf_intv:切替間隔,0,2,0,0.01
+--track@rf_seed:シード,0,9999,1,1
+--group@grp_rc:振幅方向,true
+--hide@grp_rc:rf_preset>1
+--track@rf_w1:横幅小,0,1000,50,1
+--track@rf_w2:横幅大,0,1000,500,1
+--select@rf_dir:方向=0,横のみ=0,縦のみ=1,両ランダム=2
+--track@rf_ang:斜め角度,-180,180,0,0.5
+--group@grp_ras:ラスター,true
+--hide@grp_ras:rf_preset~=0
+--track@rf_lh:ライン高,1,400,5,0.5
+--track@rf_iro:色ずれ率,0,300,0,1
+--group@grp_cs:色ずれ,true
+--hide@grp_cs:rf_preset~=1
+--track@rf_blur:ブラー率,0,200,0,1
+--group@grp_tw:抽動設定,true
+--hide@grp_tw:rf_preset~=2
+--track@rf_tw_str:強さ,0,200,30,1
+--track@rf_tw_vib:振動幅,0,200,50,1
+--track@rf_tw_cyc:振動周期,1,100,10,0.5
+--track@rf_tw_mul:揺れ倍率,1,10,3,0.1
+--track@rf_tw_glow:発光閾値,0,100,50,0.5
+--track@rf_tw_iro:抽動色ず,0,300,100,1
+--group@grp_col:色種設定,true
+--hide@grp_col:rf_preset>2
+--select@rf_itype:色種=0,赤緑=0,赤青=1,緑青=2,ランダム=3
+--group@grp_band:帯変形,true
+--hide@grp_band:rf_preset~=3
+--select@rf_bpat:帯種類=0,ブロック=0,ランダム=1,サイン波=2,格子段差=3,ブロック波=4
+--track@rf_bstrip:帯幅,1,256,16,0.5
+--track@rf_bamp:帯振幅,0,400,28,0.5
+--track@rf_bspd:帯速度,0,30,4,0.1
+--track@rf_btaper:端保護,0,50,0,0.5
+--select@rf_bedge:端処理=1,端延長=0,自動鏡=1,ループ=2,透明=3
+--track@rf_bang:帯角度,-180,180,0,0.5
+--track@rf_brgb:帯色ずれ,0,24,0,0.1
+--check@rf_banim:時間連動,1
+--group@grp_flk:明滅拡大,true
+--hide@grp_flk:rf_preset~=4
+--select@rf_fmode:明滅種=0,点滅=0,明滅波=1,拡大爆震=2,透明度+拡大=3
+--track@rf_fmina:最小透明,0,100,0,0.5
+--track@rf_fz1:拡大小,50,400,120,1
+--track@rf_fz2:拡大大,50,800,300,1
+--select@rf_fdist:確率分布=0,一様=0,バースト=1,正弦明滅=2
+--track@rf_fper:明滅周期,0.05,10,1.2,0.05
+--group@grp_cust:カスタム,true
+--hide@grp_cust:rf_preset~=5
+--string@rf_fname:フィルタ名,ぼかし
+--string@rf_p1:項目1,範囲
+--track@rf_v1:値1,-2000,2000,15,0.5
+--string@rf_p2:項目2,
+--track@rf_v2:値2,-2000,2000,0,0.5
+--string@rf_p3:項目3,
+--track@rf_v3:値3,-2000,2000,0,0.5
+--check@rf_scale_v:強弱連動,1
 --[[pixelshader@npr_clean_raster:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -29,7 +77,7 @@ cbuffer constant0 : register(b0) {
     float edgeMode;
     float rgbSplitPx;
     float seedVal;
-    float pad0;
+    float randMix;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -86,7 +134,7 @@ float4 npr_clean_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     float coordAcross = dot(p, axisAcross);
 
     float st = max(stripPx, 1.0f);
-    uint pat = (uint)clamp(round(pattern), 0.0f, 3.0f);
+    uint pat = (uint)clamp(round(pattern), 0.0f, 4.0f);
     uint sd = (uint)max(seedVal, 0.0f);
     uint stepT = (uint)max(floor(phase), 0.0f);
     float disp = 0.0f;
@@ -101,11 +149,18 @@ float4 npr_clean_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
         disp = n * ampPx;
     } else if (pat == 2u) {
         disp = sin((coordAcross / st) * 6.2831853f + phase * 6.2831853f) * ampPx;
-    } else {
+    } else if (pat == 3u) {
         int bandY = (int)floor(coordAcross / st);
         int bandX = (int)floor(coordAlong / (st * 2.5f));
         float r = hash1_r(bandY * 131 + bandX * 17, 59u + stepT * 37u, sd) * 2.0f - 1.0f;
         disp = r * ampPx;
+    } else {
+        int band = (int)floor(coordAcross / st);
+        float by = ((float)band + 0.5f) * st;
+        float wLen = max(st * 12.0f, 16.0f);
+        float wv = sin((by / wLen + phase * 0.25f) * 6.2831853f);
+        float rj = hash1_r(band, 83u + stepT * 29u, sd) * 2.0f - 1.0f;
+        disp = lerp(wv, rj, saturate(randMix)) * ampPx;
     }
 
     if (taperFrac > 1e-4f) {
@@ -142,9 +197,128 @@ float4 npr_clean_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
 }
 ]]
+--[[pixelshader@ps_sty_random_raster:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
 
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float ampPx;
+    float lineH;
+    float dirAngRad;
+    float chromaPx;
+    float chromaType;
+    float blurPx;
+    float waveLen;
+    float phasePx;
+    float randMix;
+    float frameVal;
+    float seedVal;
+    float pad0;
+    float pad1;
+};
+
+float rr_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float rr_h01(uint a, uint b, uint s) {
+    uint v = a * 747796405u + b * 2891336453u + s * 1664525u + 1013904223u;
+    v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    v = (v >> 22u) ^ v;
+    return (float)(v & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+float4 rr_sample_safe(float2 uv) {
+    float inB = (uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f) ? 1.0f : 0.0f;
+    float4 c = src.SampleLevel(smp, saturate(uv), 0.0f) * inB;
+    float a = rr_san(c.a, 0.0f, 1.0f);
+    return float4(rr_san(c.r, 0.0f, 65000.0f), rr_san(c.g, 0.0f, 65000.0f), rr_san(c.b, 0.0f, 65000.0f), a);
+}
+
+float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float W = max(width, 1.0f);
+    float H = max(height, 1.0f);
+    float2 invSize = float2(1.0f / W, 1.0f / H);
+    int m = clamp((int)floor(mode + 0.5f), 0, 3);
+    float ca = cos(dirAngRad);
+    float sa = sin(dirAngRad);
+    float2 dirV = float2(ca, sa);
+    float2 perpV = float2(-sa, ca);
+
+    float2 p = uv * float2(W, H);
+    float2 rel = p - float2(W * 0.5f, H * 0.5f);
+    float vCoord = dot(rel, perpV);
+    float lh = max(lineH, 1.0f);
+    int stripI = (int)floor(vCoord / lh);
+    uint uStrip = (uint)(stripI + 65536);
+    uint uFrm = (uint)max(floor(frameVal + 0.5f), 0.0f);
+    uint uSd = (uint)max(floor(seedVal + 0.5f), 0.0f);
+
+    float shiftPx = 0.0f;
+    if (m == 0 || m == 3) {
+        float arg = (vCoord * 6.2831853f / lh) + phasePx;
+        int halfI = (int)floor(arg * 0.31830989f);
+        uint uHalf = (uint)(halfI + 131072);
+        float rAmp = rr_h01(uHalf, uFrm * 17u + 3u, uSd);
+        shiftPx = ampPx * rAmp * sin(arg);
+    } else if (m == 2) {
+        float by = ((float)stripI + 0.5f) * lh;
+        float wv = sin((by + phasePx) * 6.2831853f / max(waveLen, 4.0f));
+        float rj = rr_h01(uStrip, uSd + 19u, uFrm / 2u + 7u) * 2.0f - 1.0f;
+        shiftPx = ampPx * lerp(wv, rj, saturate(randMix));
+    }
+
+    float2 baseUv = uv + dirV * shiftPx * invSize;
+    float4 baseCol = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (m == 1 && blurPx > 0.5f) {
+        float2 bStep = dirV * (blurPx * 0.25f) * invSize;
+        baseCol += rr_sample_safe(baseUv - bStep * 2.0f) * 0.12f;
+        baseCol += rr_sample_safe(baseUv - bStep)        * 0.22f;
+        baseCol += rr_sample_safe(baseUv)                * 0.32f;
+        baseCol += rr_sample_safe(baseUv + bStep)        * 0.22f;
+        baseCol += rr_sample_safe(baseUv + bStep * 2.0f) * 0.12f;
+    } else {
+        baseCol = rr_sample_safe(baseUv);
+    }
+
+    if (chromaPx <= 0.1f) return baseCol;
+
+    float2 cOff = dirV * chromaPx * invSize;
+    int ct = clamp((int)floor(chromaType + 0.5f), 0, 2);
+    float4 cPos = rr_sample_safe(baseUv + cOff);
+    float4 cNeg = rr_sample_safe(baseUv - cOff);
+    float4 outC = baseCol;
+    if (ct == 0) {
+        outC.r = cPos.r;
+        outC.g = cNeg.g;
+        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+    } else if (ct == 1) {
+        outC.r = cPos.r;
+        outC.b = cNeg.b;
+        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+    } else {
+        outC.g = cPos.g;
+        outC.b = cNeg.b;
+        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+    }
+    return float4(rr_san(outC.r, 0.0f, 65000.0f), rr_san(outC.g, 0.0f, 65000.0f), rr_san(outC.b, 0.0f, 65000.0f), rr_san(outC.a, 0.0f, 1.0f));
+}
+]]
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
 local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
 local math_rad   = math.rad
+local math_sin   = math.sin
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
 
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
@@ -161,24 +335,301 @@ local function safe_int(x, lo, hi, def)
     return math_floor(safe_num(x, lo, hi, def) + 0.5)
 end
 
-local w, h = obj.w, obj.h
-if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+local function h01_rf(a, b, sd)
+    local h = ((math_floor(a) % 32749) * 1597 + (math_floor(b) % 32749) * 3571 + (math_floor(sd) % 32749) * 7919) % 32749
+    h = (h * h + h * 251 + 17) % 32749
+    if h < 0 then h = h + 32749 end
+    return h / 32749.0
+end
 
-local t_val = (rr_anim and rr_anim ~= 0) and safe_num(obj.time, 0.0, 1e6, 0.0) or 0.0
-local freq = safe_num(rr_freq, 0.0, 30.0, 4.0)
-obj.pixelshader("npr_clean_raster", "object", "object", {
-    w, h,
-    safe_int(rr_pattern, 0, 3, 0),
-    math_rad(safe_num(rr_angle, -360.0, 360.0, 0.0)),
-    safe_num(rr_strip, 1.0, 256.0, 16.0),
-    safe_num(rr_amp, 0.0, 400.0, 28.0),
-    t_val * freq,
-    safe_num(rr_taper, 0.0, 50.0, 0.0) * 0.01,
-    safe_int(rr_edge, 0, 3, 1),
-    safe_num(rr_rgb, 0.0, 24.0, 0.0),
-    safe_int(rr_seed, 0, 9999, 1),
-    0.0
-}, "copy", "clamp")
+local function rf_rand_int(lo, hi, salt, step_k, sd)
+    if hi <= lo then return lo end
+    if raw_type(obj.rand) == "function" then
+        local ok, rv = pcall(obj.rand, lo, hi, salt - sd * 13, step_k)
+        if ok and raw_type(rv) == "number" and rv == rv then
+            local iv = math_floor(rv + 0.5)
+            if iv < lo then iv = lo elseif iv > hi then iv = hi end
+            return iv
+        end
+    end
+    return lo + math_floor(h01_rf(step_k, math_abs(salt) + 17, sd) * (hi - lo + 0.999999))
+end
+
+local w, h = obj.w, obj.h
+if not (raw_type(w) == "number" and raw_type(h) == "number" and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local preset   = safe_int(rf_preset, 0, 5, 0)
+local th1      = safe_num(rf_th1, 0.0, 100.0, 50.0)
+local th2      = safe_num(rf_th2, 0.0, 100.0, 90.0)
+local intv     = safe_num(rf_intv, 0.0, 2.0, 0.0)
+local sd       = safe_int(rf_seed, 0, 9999, 1)
+local frm      = math_floor(safe_num(obj.frame, 0.0, 1e7, 0.0))
+local cur_t    = safe_num(obj.time, 0.0, 1e6, 0.0)
+local step_key = (intv > 1e-4) and math_floor(cur_t / intv) or frm
+local is_flt   = (raw_type(obj.getinfo) == "function" and obj.getinfo("filter") == true)
+local has_fx   = (raw_type(obj.effect) == "function")
+local has_ps   = (raw_type(obj.pixelshader) == "function")
+
+local CTYPE_NAMES = { [0] = "赤緑A", [1] = "赤青A", [2] = "緑青A" }
+local itype = safe_int(rf_itype, 0, 3, 0)
+local ct = (itype == 3) and (rf_rand_int(0, 299, -107, step_key, sd) % 3) or (itype % 3)
+local ct_name = CTYPE_NAMES[ct] or "赤緑A"
+
+if preset == 0 or preset == 1 then
+    -- Preset 0: Authentic Satsuki Random Raster | Preset 1: Authentic Satsuki Random ColorShift
+    local w1    = safe_num(rf_w1, 0.0, 1000.0, 50.0)
+    local w2    = safe_num(rf_w2, 0.0, 1000.0, 500.0)
+    local dmode = safe_int(rf_dir, 0, 2, 0)
+    local ang_d = safe_num(rf_ang, -180.0, 180.0, 0.0)
+    local l = rf_rand_int(0, 100, -101, step_key, sd)
+    local amp_px = 0.0
+    if l > th2 then
+        amp_px = rf_rand_int(0, math_floor(w2 + 0.5), -102, step_key, sd)
+    elseif l > th1 then
+        amp_px = rf_rand_int(0, math_floor(w1 + 0.5), -103, step_key, sd)
+    else
+        return
+    end
+    if amp_px <= 1e-4 then return end
+
+    if preset == 0 then
+        local lh    = safe_num(rf_lh, 1.0, 400.0, 5.0)
+        local iro_r = safe_num(rf_iro, 0.0, 300.0, 0.0) * 0.01
+        if math_abs(ang_d) < 0.05 and has_fx then
+            local dir = 0
+            if dmode == 1 then
+                dir = 1
+            elseif dmode == 2 then
+                dir = (rf_rand_int(0, 199, -104, step_key, sd) >= 100) and 1 or 0
+            end
+            local chroma_w = amp_px * iro_r
+            if chroma_w > 0.05 then
+                pcall(obj.effect, "色ずれ", "ずれ幅", chroma_w, "角度", 90 * (1 - dir), "色ずれの種類", ct_name)
+            end
+            local cyc = rf_rand_int(0, 200, -105, step_key, sd) * 0.01
+            pcall(obj.effect, "ラスター", "横幅", amp_px, "高さ", lh, "周期", cyc, "ランダム振幅", 1, "縦ラスター", dir)
+            return
+        end
+        if not has_ps then return end
+        local dir_deg = ang_d
+        if dmode == 1 then
+            dir_deg = dir_deg + 90.0
+        elseif dmode == 2 then
+            if rf_rand_int(0, 199, -104, step_key, sd) >= 100 then dir_deg = dir_deg + 90.0 end
+        end
+        local dir_rad = dir_deg * DEG2RAD
+        local chroma_px = amp_px * iro_r
+        if (not is_flt) and has_fx then
+            local reach = amp_px + chroma_px
+            local pad_x = math_min(math_max(0, math_floor((8192 - w) * 0.5)), math_floor(math_abs(math_cos(dir_rad)) * reach + 4.0))
+            local pad_y = math_min(math_max(0, math_floor((8192 - h) * 0.5)), math_floor(math_abs(math_sin(dir_rad)) * reach + 4.0))
+            if pad_x > 0 or pad_y > 0 then
+                pcall(obj.effect, "領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
+                w, h = obj.w or w, obj.h or h
+            end
+        end
+        local phase_px = rf_rand_int(0, 628, -108, step_key, sd) * 0.01
+        obj.pixelshader("ps_sty_random_raster", "object", "object", {
+            w, h, 0.0, amp_px, lh, dir_rad, chroma_px, ct,
+            0.0, 240.0, phase_px, 0.0, step_key, sd, 0.0, 0.0
+        }, "copy", "clamp")
+    else
+        local blur_r = safe_num(rf_blur, 0.0, 200.0, 0.0) * 0.01
+        local cdir = ang_d
+        if dmode == 0 then
+            cdir = 90.0 + ang_d
+        elseif dmode == 1 then
+            cdir = ang_d
+        else
+            cdir = rf_rand_int(0, 360, -106, step_key, sd) + ang_d
+        end
+        if has_fx then
+            local blur_w = amp_px * blur_r
+            if blur_w > 0.05 then
+                pcall(obj.effect, "方向ブラー", "範囲", blur_w, "角度", cdir)
+            end
+            pcall(obj.effect, "色ずれ", "ずれ幅", amp_px, "角度", cdir, "色ずれの種類", ct_name)
+            return
+        end
+        if has_ps then
+            obj.pixelshader("ps_sty_random_raster", "object", "object", {
+                w, h, 1.0, amp_px, 5.0, cdir * DEG2RAD, amp_px, ct,
+                amp_px * blur_r, 240.0, 0.0, 0.0, step_key, sd, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+    end
+elseif preset == 2 then
+    -- Preset 2: Authentic Satsuki Twitch (dual counter-phase 振動 + threshold 放射ブラー/発光/色ずれ/zoom)
+    local tw_str  = safe_num(rf_tw_str, 0.0, 200.0, 30.0)
+    local tw_vib  = safe_num(rf_tw_vib, 0.0, 200.0, 50.0)
+    local tw_cyc  = safe_num(rf_tw_cyc, 1.0, 100.0, 10.0)
+    local tw_mul  = safe_num(rf_tw_mul, 1.0, 10.0, 3.0)
+    local tw_glow = safe_num(rf_tw_glow, 0.0, 100.0, 50.0)
+    local tw_iro  = safe_num(rf_tw_iro, 0.0, 300.0, 100.0)
+    if has_fx and tw_vib > 0.05 then
+        pcall(obj.effect, "振動", "X", tw_vib, "Y", tw_vib, "Z", tw_vib, "周期", tw_cyc, "ランダムに強さを変える", 1, "複雑に振動", 1)
+        pcall(obj.effect, "振動", "X", -tw_mul * tw_vib, "Y", -tw_mul * tw_vib, "Z", -tw_mul * tw_vib, "周期", tw_mul * tw_cyc, "ランダムに強さを変える", 1, "複雑に振動", 1)
+    end
+    local l = rf_rand_int(0, 100, -200, step_key, sd)
+    if l > th1 then
+        local a
+        if l > th2 then
+            a = rf_rand_int(math_floor(tw_str * 0.4 + 0.5), math_floor(tw_str * 1.35 + 0.5), -201, step_key, sd)
+        else
+            a = rf_rand_int(0, math_floor(tw_str + 0.5), -202, step_key, sd)
+        end
+        if a > 0 then
+            if has_fx then
+                local sw_h = math_floor(safe_num(obj.screen_w, 64.0, 16384.0, 1920.0) * 0.5)
+                local sh_h = math_floor(safe_num(obj.screen_h, 64.0, 16384.0, 1080.0) * 0.5)
+                local rx = rf_rand_int(-sw_h, sw_h, -203, step_key, sd)
+                local ry = rf_rand_int(-sh_h, sh_h, -204, step_key, sd)
+                pcall(obj.effect, "放射ブラー", "範囲", a, "X", rx, "Y", ry)
+                pcall(obj.effect, "発光", "強さ", 100.0 + a * 4.0, "拡散", 800, "しきい値", tw_glow)
+                local ca_w = a * 0.5 * tw_iro * 0.01
+                if ca_w > 0.05 then
+                    local c_ang = rf_rand_int(0, 360, -205, step_key, sd)
+                    pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "色ずれの種類", ct_name)
+                end
+            end
+            if not is_flt then
+                obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
+            end
+        end
+    end
+elseif preset == 3 then
+    -- Preset 3: Clean Mirror-Protected Random Band & Block-Wave Deformation
+    if not has_ps then return end
+    local t_eff = (rf_banim and rf_banim ~= 0) and ((intv > 1e-4) and (step_key * intv) or cur_t) or 0.0
+    local freq = safe_num(rf_bspd, 0.0, 30.0, 4.0)
+    obj.pixelshader("npr_clean_raster", "object", "object", {
+        w, h,
+        safe_int(rf_bpat, 0, 4, 0),
+        math_rad(safe_num(rf_bang, -360.0, 360.0, 0.0)),
+        safe_num(rf_bstrip, 1.0, 256.0, 16.0),
+        safe_num(rf_bamp, 0.0, 400.0, 28.0),
+        t_eff * freq,
+        safe_num(rf_btaper, 0.0, 50.0, 0.0) * 0.01,
+        safe_int(rf_bedge, 0, 3, 1),
+        safe_num(rf_brgb, 0.0, 24.0, 0.0),
+        sd,
+        th1 * 0.01
+    }, "copy", "clamp")
+elseif preset == 4 then
+    -- Preset 4: Random Blink, Cosine Flicker Wave, Burst Strobe & 2-Stage Zoom Jump
+    local fmode = safe_int(rf_fmode, 0, 3, 0)
+    local min_a = safe_num(rf_fmina, 0.0, 100.0, 0.0) * 0.01
+    local fz1   = safe_num(rf_fz1, 50.0, 400.0, 120.0)
+    local fz2   = safe_num(rf_fz2, 50.0, 800.0, 300.0)
+    local fdist = safe_int(rf_fdist, 0, 2, 0)
+    local fper  = safe_num(rf_fper, 0.05, 10.0, 1.2)
+    local idx_i = safe_int(obj.index, 0, 10000, 0)
+    local step_t = (intv > 1e-4) and (step_key * intv) or cur_t
+    local th1_01 = th1 * 0.01
+    local th2_01 = th2 * 0.01
+    local phase = TWO_PI * step_t / fper + h01_rf(idx_i + 1, 29, sd) * TWO_PI
+    local cos_env = math_max(0.0, math_min(1.0, math_cos(phase) * (0.5 + 0.5 * th1_01) + (0.5 - 0.5 * th1_01)))
+
+    local r_roll
+    if fdist == 0 then
+        r_roll = rf_rand_int(0, 100, -301 - idx_i * 7, step_key, sd)
+    elseif fdist == 1 then
+        local win = math_floor(step_key / 6)
+        local win_r = h01_rf(win + 1, idx_i * 11 + 31, sd) * 100.0
+        if win_r > th1 * 0.85 then
+            r_roll = rf_rand_int(math_floor(th1 * 0.65), 100, -305 - idx_i * 7, step_key, sd)
+        else
+            r_roll = rf_rand_int(0, math_floor(th1 * 0.9), -306 - idx_i * 7, step_key, sd)
+        end
+    else
+        r_roll = (1.0 - cos_env) * 100.0
+    end
+
+    if fmode == 0 or fmode == 1 or fmode == 3 then
+        local a_mul = 1.0
+        if fmode == 1 or fdist == 2 then
+            local env_v = (fdist == 1 and r_roll <= th1) and 1.0 or cos_env
+            a_mul = min_a + (1.0 - min_a) * env_v
+        else
+            if r_roll > th2 then
+                a_mul = min_a
+            elseif r_roll >= th1 then
+                a_mul = (th2 <= th1 + 0.5) and min_a or (min_a + (1.0 - min_a) * 0.35)
+            end
+        end
+        if not is_flt then
+            obj.alpha = math_max(0.0, math_min(1.0, safe_num(obj.alpha, 0.0, 1.0, 1.0) * a_mul))
+        end
+    end
+
+    if fmode == 2 or fmode == 3 then
+        local z_mul = 1.0
+        if fdist == 2 then
+            local peak_z = ((1.0 - cos_env) > th2_01) and fz2 or fz1
+            z_mul = (100.0 + (peak_z - 100.0) * (1.0 - cos_env)) * 0.01
+        else
+            if r_roll > th2 then
+                local lo_z = math_min(100, math_floor(fz2 + 0.5))
+                local hi_z = math_max(100, math_floor(fz2 + 0.5))
+                z_mul = rf_rand_int(lo_z, hi_z, -302 - idx_i * 7, step_key, sd) * 0.01
+            elseif r_roll > th1 then
+                local lo_z = math_min(100, math_floor(fz1 + 0.5))
+                local hi_z = math_max(100, math_floor(fz1 + 0.5))
+                z_mul = rf_rand_int(lo_z, hi_z, -303 - idx_i * 7, step_key, sd) * 0.01
+            end
+        end
+        if not is_flt then
+            obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) * z_mul))
+        end
+    end
+else
+    -- Preset 5: Authentic Satsuki Threshold Custom Filter with optional 2-tier strength scaling
+    if not has_fx then return end
+    local fname = (raw_type(rf_fname) == "string") and rf_fname:match("^%s*(.-)%s*$") or ""
+    if fname == "" then return end
+    local l = rf_rand_int(0, 100, -401, step_key, sd)
+    if l <= th1 then return end
+
+    local v1 = safe_num(rf_v1, -2000.0, 2000.0, 15.0)
+    local v2 = safe_num(rf_v2, -2000.0, 2000.0, 0.0)
+    local v3 = safe_num(rf_v3, -2000.0, 2000.0, 0.0)
+    if rf_scale_v and rf_scale_v ~= 0 then
+        if l > th2 then
+            v1 = v1 * (1.0 + 1.5 * h01_rf(step_key, 41, sd))
+        else
+            v1 = v1 * (0.25 + 0.75 * h01_rf(step_key, 42, sd))
+        end
+    end
+
+    local p1 = (raw_type(rf_p1) == "string") and rf_p1:match("^%s*(.-)%s*$") or ""
+    local p2 = (raw_type(rf_p2) == "string") and rf_p2:match("^%s*(.-)%s*$") or ""
+    local p3 = (raw_type(rf_p3) == "string") and rf_p3:match("^%s*(.-)%s*$") or ""
+    if p1 == "未設定" then p1 = "" end
+    if p2 == "未設定" then p2 = "" end
+    if p3 == "未設定" then p3 = "" end
+
+    local k1, val1, k2, val2, k3, val3 = nil, nil, nil, nil, nil, nil
+    local n_pairs = 0
+    if p1 ~= "" then n_pairs = n_pairs + 1; k1, val1 = p1, v1 end
+    if p2 ~= "" then
+        n_pairs = n_pairs + 1
+        if n_pairs == 1 then k1, val1 = p2, v2 else k2, val2 = p2, v2 end
+    end
+    if p3 ~= "" then
+        n_pairs = n_pairs + 1
+        if n_pairs == 1 then k1, val1 = p3, v3 elseif n_pairs == 2 then k2, val2 = p3, v3 else k3, val3 = p3, v3 end
+    end
+
+    if n_pairs == 0 then
+        pcall(obj.effect, fname)
+    elseif n_pairs == 1 then
+        pcall(obj.effect, fname, k1, val1)
+    elseif n_pairs == 2 then
+        pcall(obj.effect, fname, k1, val1, k2, val2)
+    else
+        pcall(obj.effect, fname, k1, val1, k2, val2, k3, val3)
+    end
+end
 
 @油絵筆致
 --information:Aul2Box Stylize: 異方性Kuwahara油絵・解析カケアミ・3D GGX点描 v3.0
@@ -2125,291 +2576,6 @@ obj.pixelshader("npr_craft_gallery", "object", "object", {
     safe_int(cr_seed, 0, 9999, 1)
 }, "copy", "clamp")
 
-@乱数ラスター
---information:Aul2Box 乱数ラスター (サツキ再現2段階閾値ランダムラスター・ランダム色ずれ・ブロック波・斜め光柵)
---label:Aul2Box\スタイル
---filter
---require:2003500
---select@rr_mode:方式=0,ランダム=0,色ずれ抽=1,ブロック波=2,斜め光柵=3
---track@rr_w1:横幅小,0,1000,50,1
---track@rr_w2:横幅大,0,1000,500,1
---track@rr_th1:閾値小,0,100,50,0.5
---track@rr_th2:閾値大,0,100,90,0.5
---track@rr_lh:ライン高,1,400,5,0.5
---select@rr_dir:方向=0,横のみ=0,縦のみ=1,両ランダム=2
---track@rr_ang:斜め角度,-180,180,0,0.5
---track@rr_iro:色ずれ率,0,300,0,1
---select@rr_itype:色種=0,赤緑=0,赤青=1,緑青=2,ランダム=3
---track@rr_blur:ブラー率,0,200,0,1
---track@rr_wave:波長,4,2000,240,1
---track@rr_spd:速度,-2000,2000,160,1
---track@rr_seed:シード,0,9999,1,1
-
---[[pixelshader@ps_sty_random_raster:
-Texture2D src    : register(t0);
-SamplerState smp : register(s0);
-
-cbuffer constant0 : register(b0) {
-    float width;
-    float height;
-    float mode;
-    float ampPx;
-    float lineH;
-    float dirAngRad;
-    float chromaPx;
-    float chromaType;
-    float blurPx;
-    float waveLen;
-    float phasePx;
-    float randMix;
-    float frameVal;
-    float seedVal;
-    float pad0;
-    float pad1;
-};
-
-float rr_san(float x, float lo, float hi) {
-    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
-}
-
-float rr_h01(uint a, uint b, uint s) {
-    uint v = a * 747796405u + b * 2891336453u + s * 1664525u + 1013904223u;
-    v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
-    v = (v >> 22u) ^ v;
-    return (float)(v & 0x00FFFFFFu) * (1.0f / 16777216.0f);
-}
-
-float4 rr_sample_safe(float2 uv) {
-    float inB = (uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f) ? 1.0f : 0.0f;
-    float4 c = src.SampleLevel(smp, saturate(uv), 0.0f) * inB;
-    float a = rr_san(c.a, 0.0f, 1.0f);
-    return float4(rr_san(c.r, 0.0f, 65000.0f), rr_san(c.g, 0.0f, 65000.0f), rr_san(c.b, 0.0f, 65000.0f), a);
-}
-
-float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float W = max(width, 1.0f);
-    float H = max(height, 1.0f);
-    float2 invSize = float2(1.0f / W, 1.0f / H);
-    int m = clamp((int)floor(mode + 0.5f), 0, 3);
-    float ca = cos(dirAngRad);
-    float sa = sin(dirAngRad);
-    float2 dirV = float2(ca, sa);
-    float2 perpV = float2(-sa, ca);
-
-    float2 p = uv * float2(W, H);
-    float2 rel = p - float2(W * 0.5f, H * 0.5f);
-    float vCoord = dot(rel, perpV);
-    float lh = max(lineH, 1.0f);
-    int stripI = (int)floor(vCoord / lh);
-    uint uStrip = (uint)(stripI + 65536);
-    uint uFrm = (uint)max(floor(frameVal + 0.5f), 0.0f);
-    uint uSd = (uint)max(floor(seedVal + 0.5f), 0.0f);
-
-    float shiftPx = 0.0f;
-    if (m == 0 || m == 3) {
-        // Authentic AviUtl Raster (random amplitude): lh-period sine wave where each half-wave
-        // gets an independent random amplitude in [0, ampPx], producing crisp needle spikes.
-        float cycPhase = phasePx;
-        float arg = (vCoord * 6.2831853f / lh) + cycPhase;
-        int halfI = (int)floor(arg * 0.31830989f);
-        uint uHalf = (uint)(halfI + 131072);
-        float rAmp = rr_h01(uHalf, uFrm * 17u + 3u, uSd);
-        shiftPx = ampPx * rAmp * sin(arg);
-    } else if (m == 2) {
-        float by = ((float)stripI + 0.5f) * lh;
-        float wv = sin((by + phasePx) * 6.2831853f / max(waveLen, 4.0f));
-        float rj = rr_h01(uStrip, uSd + 19u, uFrm / 2u + 7u) * 2.0f - 1.0f;
-        shiftPx = ampPx * lerp(wv, rj, saturate(randMix));
-    }
-
-    float2 baseUv = uv + dirV * shiftPx * invSize;
-    float4 baseCol = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    if (m == 1 && blurPx > 0.5f) {
-        float2 bStep = dirV * (blurPx * 0.25f) * invSize;
-        baseCol += rr_sample_safe(baseUv - bStep * 2.0f) * 0.12f;
-        baseCol += rr_sample_safe(baseUv - bStep)        * 0.22f;
-        baseCol += rr_sample_safe(baseUv)                * 0.32f;
-        baseCol += rr_sample_safe(baseUv + bStep)        * 0.22f;
-        baseCol += rr_sample_safe(baseUv + bStep * 2.0f) * 0.12f;
-    } else {
-        baseCol = rr_sample_safe(baseUv);
-    }
-
-    if (chromaPx <= 0.1f) return baseCol;
-
-    float2 cOff = dirV * chromaPx * invSize;
-    int ct = clamp((int)floor(chromaType + 0.5f), 0, 2);
-    float4 cPos = rr_sample_safe(baseUv + cOff);
-    float4 cNeg = rr_sample_safe(baseUv - cOff);
-    float4 outC = baseCol;
-    if (ct == 0) {
-        outC.r = cPos.r;
-        outC.g = cNeg.g;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
-    } else if (ct == 1) {
-        outC.r = cPos.r;
-        outC.b = cNeg.b;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
-    } else {
-        outC.g = cPos.g;
-        outC.b = cNeg.b;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
-    }
-    return float4(rr_san(outC.r, 0.0f, 65000.0f), rr_san(outC.g, 0.0f, 65000.0f), rr_san(outC.b, 0.0f, 65000.0f), rr_san(outC.a, 0.0f, 1.0f));
-}
-]]
-
-local raw_type   = _G.type
-local math_floor = math.floor
-local math_abs   = math.abs
-local math_max   = math.max
-local math_min   = math.min
-local math_cos   = math.cos
-local math_sin   = math.sin
-local DEG2RAD    = math.pi / 180.0
-
-local function safe_num(v, lo, hi, def)
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    if not (v >= lo) then return lo end
-    if not (v <= hi) then return hi end
-    return v
-end
-
-local function h01_rr(a, b, sd)
-    local h = ((a % 32749) * 1597 + (b % 32749) * 3571 + (sd % 32749) * 7919) % 32749
-    h = (h * h + h * 251 + 17) % 32749
-    return h / 32749.0
-end
-
-local function rr_rand_int(lo, hi, salt, frm, sd)
-    if hi <= lo then return lo end
-    if raw_type(obj.rand) == "function" then
-        local ok, rv = pcall(obj.rand, lo, hi, salt - sd * 13, frm)
-        if ok and raw_type(rv) == "number" and rv == rv then
-            local iv = math_floor(rv + 0.5)
-            if iv < lo then iv = lo elseif iv > hi then iv = hi end
-            return iv
-        end
-    end
-    return lo + math_floor(h01_rr(frm, math_abs(salt) + 17, sd) * (hi - lo + 0.999999))
-end
-
-local w, h = obj.getpixel()
-if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 16384 and h >= 1 and h <= 16384) then return end
-
-local mode   = math_floor(safe_num(rr_mode, 0, 3, 0))
-local w1     = safe_num(rr_w1, 0.0, 1000.0, 50.0)
-local w2     = safe_num(rr_w2, 0.0, 1000.0, 500.0)
-local th1    = safe_num(rr_th1, 0.0, 100.0, 50.0)
-local th2    = safe_num(rr_th2, 0.0, 100.0, 90.0)
-local lh     = safe_num(rr_lh, 1.0, 400.0, 5.0)
-local dmode  = math_floor(safe_num(rr_dir, 0, 2, 0))
-local ang_d  = safe_num(rr_ang, -180.0, 180.0, 0.0)
-local iro_r  = safe_num(rr_iro, 0.0, 300.0, 0.0) * 0.01
-local itype  = math_floor(safe_num(rr_itype, 0, 3, 0))
-local blur_r = safe_num(rr_blur, 0.0, 200.0, 0.0) * 0.01
-local wlen   = safe_num(rr_wave, 4.0, 2000.0, 240.0)
-local spd    = safe_num(rr_spd, -2000.0, 2000.0, 160.0)
-local sd     = math_floor(safe_num(rr_seed, 0, 99999, 1))
-local frm    = math_floor(safe_num(obj.frame, 0, 1e7, 0))
-local cur_t  = safe_num(obj.time, 0.0, 1e6, 0.0)
-
--- Exact 2-threshold intermittent twitch trigger (calm / small twitch / explosive spasm)
-local amp_px = 0.0
-local rand_mix = 0.0
-if mode == 2 then
-    amp_px = (w1 > 0.0) and w1 or (w2 * 0.2)
-    rand_mix = math_min(1.0, th1 * 0.01)
-else
-    local l = rr_rand_int(0, 100, -101, frm, sd)
-    if l > th2 then
-        amp_px = rr_rand_int(0, math_floor(w2 + 0.5), -102, frm, sd)
-    elseif l > th1 then
-        amp_px = rr_rand_int(0, math_floor(w1 + 0.5), -103, frm, sd)
-    else
-        return
-    end
-end
-if amp_px <= 1e-4 then return end
-
-local CTYPE_NAMES = { [0] = "赤緑A", [1] = "赤青A", [2] = "緑青A" }
-local ct = (itype == 3) and (rr_rand_int(0, 299, -107, frm, sd) % 3) or (itype % 3)
-local ct_name = CTYPE_NAMES[ct] or "赤緑A"
-
--- Mode 0 (angle=0): Native AviUtl2 GPU Raster + ColorShift for 100% authentic Satsuki Random Raster
--- (auto-expands object bounding box so razor-sharp 500px glitch spikes shoot outside text/logos!)
-if mode == 0 and math_abs(ang_d) < 0.05 and raw_type(obj.effect) == "function" then
-    local dir = 0
-    if dmode == 1 then
-        dir = 1
-    elseif dmode == 2 then
-        dir = (rr_rand_int(0, 199, -104, frm, sd) >= 100) and 1 or 0
-    end
-    local chroma_w = amp_px * iro_r
-    if chroma_w > 0.05 then
-        obj.effect("色ずれ", "ずれ幅", chroma_w, "角度", 90 * (1 - dir), "色ずれの種類", ct_name)
-    end
-    local cyc = rr_rand_int(0, 200, -105, frm, sd) * 0.01
-    obj.effect("ラスター", "横幅", amp_px, "高さ", lh, "周期", cyc, "ランダム振幅", 1, "縦ラスター", dir)
-    return
-end
-
--- Mode 1: Native AviUtl2 GPU DirectionBlur + ColorShift for 100% authentic Satsuki Random ColorShift
-if mode == 1 and raw_type(obj.effect) == "function" then
-    local cdir = ang_d
-    if dmode == 0 then
-        cdir = 90.0 + ang_d
-    elseif dmode == 1 then
-        cdir = ang_d
-    else
-        cdir = rr_rand_int(0, 360, -106, frm, sd) + ang_d
-    end
-    local blur_w = amp_px * blur_r
-    if blur_w > 0.05 then
-        obj.effect("方向ブラー", "範囲", blur_w, "角度", cdir)
-    end
-    obj.effect("色ずれ", "ずれ幅", amp_px, "角度", cdir, "色ずれの種類", ct_name)
-    return
-end
-
-if raw_type(obj.pixelshader) ~= "function" then return end
-
-local dir_deg = ang_d
-if mode == 1 and dmode == 2 then
-    dir_deg = rr_rand_int(0, 360, -106, frm, sd)
-elseif mode ~= 3 then
-    if dmode == 1 then
-        dir_deg = dir_deg + 90.0
-    elseif dmode == 2 then
-        if rr_rand_int(0, 199, -104, frm, sd) >= 100 then dir_deg = dir_deg + 90.0 end
-    end
-end
-
-local dir_rad = dir_deg * DEG2RAD
-local chroma_px = (mode == 1) and amp_px or (amp_px * iro_r)
-local blur_px   = (mode == 1) and (amp_px * blur_r) or 0.0
-
--- Auto-expand canvas for oblique/shader Satsuki spikes so displaced needles never clip at bbox!
-if (mode == 0 or mode == 3) and raw_type(obj.effect) == "function" then
-    local reach = amp_px + chroma_px
-    local pad_x = math_min(math_max(0, math_floor((8192 - w) * 0.5)), math_floor(math_abs(math_cos(dir_rad)) * reach + 4.0))
-    local pad_y = math_min(math_max(0, math_floor((8192 - h) * 0.5)), math_floor(math_abs(math_sin(dir_rad)) * reach + 4.0))
-    if pad_x > 0 or pad_y > 0 then
-        obj.effect("領域拡張", "上", pad_y, "下", pad_y, "左", pad_x, "右", pad_x)
-        local nw, nh = obj.getpixel()
-        if raw_type(nw) == "number" and raw_type(nh) == "number" and nw >= 1 and nh >= 1 then
-            w, h = nw, nh
-        end
-    end
-end
-
-local phase_px = (mode == 2) and (spd * cur_t) or (rr_rand_int(0, 628, -108, frm, sd) * 0.01)
-
-obj.pixelshader("ps_sty_random_raster", "object", "object", {
-    w, h, mode, amp_px, lh, dir_rad, chroma_px, ct,
-    blur_px, wlen, phase_px, rand_mix, frm, sd, 0.0, 0.0
-}, "copy", "clamp")
-
 @ペン版画調
 --information:Aul2Box Stylize: GPU 5種版画・スケッチ群 (ペン画・ノート紙・木炭画・石膏塗・8方向ラフ画線) v4.0
 --label:Aul2Box\スタイル
@@ -3219,10 +3385,13 @@ else
 end
 
 @質感トゥーン
---information:Aul2Box Stylize: 輝度帯別プロシージャル/共有バス紋様スクリーントーン＆墨輪郭トゥーン v4.0
+--information:Aul2Box Stylize: 網点＆漫画トゥーン (漫画スクリーントーン・CMYK/RGB/特色/新聞印刷網点・単色ハーフトーン) v4.1
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
+--select@tt_mode:方式=0,漫画トゥーン=0,CMYK印刷網点=1,単色ハーフトーン=2
+--group@grp_toon:トゥーン設定,true
+--hide@grp_toon:tt_mode~=0
 --track@tt_bands:階調数,3,8,4,1
 --select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5
 --track@tt_slot:バス槽,1,16,1,1
@@ -3233,9 +3402,32 @@ end
 --track@tt_bias:閾値補,-50,50,0,0.5
 --track@tt_edge_w:輪郭太さ,0,6,1.6,0.1
 --track@tt_edge_t:輪郭閾値,5,100,26,0.5
---color@tt_ink:輪郭色,0x14141c
---color@tt_paper:紙色,0xfaf6ee
 --check@tt_keepc:元色保持,1
+--group@grp_cmyk:印刷版設定,true
+--hide@grp_cmyk:tt_mode~=1
+--select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
+--track@ht_plate_shift:版ずれ,0,40,0,0.2
+--group@grp_spot:特色設定,true
+--hide@grp_spot:tt_mode~=1
+--hide@grp_spot:ht_plate~=2
+--color@ht_spot1:特色1,0x00a8e8
+--color@ht_spot2:特色2,0xf02480
+--color@ht_spot3:特色3,0xffd000
+--group@grp_mono:単色網設定,true
+--hide@grp_mono:tt_mode~=2
+--select@ht_mono_type:単色種=0,点網=0,線網=1
+--group@grp_ht:網点設定,true
+--hide@grp_ht:tt_mode==0
+--track@ht_freq:線数,4,200,48,0.5
+--track@ht_angle:網角度,-180,180,15,0.5
+--track@ht_contrast:対比,0.2,3,1.15,0.02
+--select@ht_shape:網形状=0,円=0,菱形=1,四角=2,線=3,十字=4
+--select@ht_bg_mode:背景=0,用紙色=0,透過=1,α型抜=2
+--check@ht_stagger:千鳥配列,0
+--check@ht_invert:反転,0
+--group:色と合成,true
+--color@tt_ink:インク色,0x14141c
+--color@tt_paper:用紙色,0xfaf6ee
 --track@tt_mix:適用率,0,100,100,0.5
 --[[pixelshader@ps_screentone_toon:
 Texture2D src    : register(t0);
@@ -3304,7 +3496,6 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     float3 orig = samp_st_tt(uv, oa);
     if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    // Bilateral pre-smooth for clean cel bands
     float3 sm = orig;
     if (smoothPx > 0.2f) {
         float3 acc = float3(0.0f, 0.0f, 0.0f);
@@ -3351,7 +3542,6 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
             float pLum = dot(saturate(pt.rgb), float3(0.2126f, 0.7152f, 0.0722f));
             patCov = (1.0f - pLum) * shadeInk;
         } else {
-            // Manga mixed per-band: deepest=solid/cross, mid-dark=cross, mid=dots
             if (shadeInk > 0.82f) {
                 patCov = 0.95f;
             } else if (shadeInk > 0.52f) {
@@ -3370,7 +3560,6 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         : lerp(inkCol, papCol, bandVal);
     float3 toned = lerp(toonBase, lerp(toonBase * 0.45f, inkCol, 0.75f), saturate(patCov * patStr));
 
-    // Crisp Scharr ink outline
     float edgeMask = 0.0f;
     if (edgeW > 0.05f) {
         float ew = max(edgeW, 0.5f);
@@ -3394,7 +3583,213 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
 }
 ]]
+--[[pixelshader@ps_tt_halftone:
+Texture2D src : register(t0);
 
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float htMode;
+    float freq;
+    float angleRad;
+    float contrast;
+    float paperR;
+    float paperG;
+    float paperB;
+    float dotShape;
+    float bgMode;
+    float stagger;
+    float plateShiftPx;
+    float inkR;
+    float inkG;
+    float inkB;
+    float invertFlag;
+    float s1R; float s1G; float s1B;
+    float s2R; float s2G; float s2B; float m00;
+    float s3R; float s3G; float s3B; float m01;
+    float m02; float m10; float m11; float m12;
+    float m20; float m21; float m22; float mixAmt;
+};
+
+float safe_f(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float hash12_ht(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031f);
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float halftone_cell_dist(float2 f, float shapeIdx) {
+    if (shapeIdx < 0.5f) {
+        return length(f);
+    } else if (shapeIdx < 1.5f) {
+        return (abs(f.x) + abs(f.y)) * 0.70710678f;
+    } else if (shapeIdx < 2.5f) {
+        return max(abs(f.x), abs(f.y)) * 1.12837917f;
+    } else if (shapeIdx < 3.5f) {
+        return abs(f.y) * 1.25f;
+    } else {
+        float arm1 = max(abs(f.x) * 0.85f, abs(f.y) * 2.15f);
+        float arm2 = max(abs(f.y) * 0.85f, abs(f.x) * 2.15f);
+        return min(arm1, arm2);
+    }
+}
+
+float halftone_pattern(float2 p, float ang, float cellFreq, float ink, float aa, float shapeIdx, float useStagger) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float2 rp = float2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) * cellFreq;
+    if (useStagger > 0.5f) {
+        float row = floor(rp.y);
+        rp.x += frac(row * 0.5f);
+    }
+    float2 f = frac(rp) - 0.5f;
+    float dist = halftone_cell_dist(f, shapeIdx);
+    float rad = (shapeIdx > 2.5f && shapeIdx < 3.5f) ? (saturate(ink) * 0.625f) : sqrt(saturate(ink) * 0.5f);
+    return 1.0f - smoothstep(rad - aa, rad + aa, dist);
+}
+
+float halftone_line(float2 p, float ang, float cellFreq, float ink, float aa) {
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float v = (p.x * ca - p.y * sa) * cellFreq;
+    float dist = abs(frac(v) - 0.5f);
+    float halfW = saturate(ink) * 0.5f;
+    return 1.0f - smoothstep(halfW - aa, halfW + aa, dist);
+}
+
+float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 c = src.Load(int3(ip, 0));
+    float oa = safe_f(c.a, 0.0f, 1.0f);
+    if (oa < 1e-5f) {
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 origRgb = saturate(c.rgb / max(oa, 1e-5f));
+    float3 rgb = saturate((origRgb - 0.5f) * max(contrast, 0.1f) + 0.5f);
+    if (invertFlag > 0.5f) {
+        rgb = 1.0f - rgb;
+    }
+
+    float minDim = max(min(width, height), 1.0f);
+    float2 pNorm = (pos.xy - 0.5f * float2(width, height)) / minDim;
+    float cellFreq = max(freq, 2.0f);
+    float aa = clamp(cellFreq * 1.15f / minDim, 0.008f, 0.35f);
+    float3 paper = float3(paperR, paperG, paperB);
+    float3 inkCol = float3(inkR, inkG, inkB);
+    float shiftNorm = plateShiftPx / minDim;
+    float3 outRgb = paper;
+    float dotCov = 1.0f;
+    uint hm = (uint)clamp(round(htMode), 0.0f, 5.0f);
+
+    if (hm == 0u) {
+        float k = 1.0f - max(rgb.r, max(rgb.g, rgb.b));
+        float invK = 1.0f / max(1.0f - k, 1e-4f);
+        float cy = saturate((1.0f - rgb.r - k) * invK);
+        float mg = saturate((1.0f - rgb.g - k) * invK);
+        float yl = saturate((1.0f - rgb.b - k) * invK);
+
+        float2 pC = pNorm + float2(cos(angleRad + 0.2617994f), sin(angleRad + 0.2617994f)) * shiftNorm;
+        float2 pM = pNorm + float2(cos(angleRad + 2.3561945f), sin(angleRad + 2.3561945f)) * shiftNorm;
+        float2 pY = pNorm + float2(cos(angleRad + 4.4505896f), sin(angleRad + 4.4505896f)) * shiftNorm;
+        float2 pK = pNorm;
+
+        float dC = halftone_pattern(pC, angleRad + 0.2617994f, cellFreq, cy, aa, dotShape, stagger);
+        float dM = halftone_pattern(pM, angleRad + 1.3089969f, cellFreq, mg, aa, dotShape, stagger);
+        float dY = halftone_pattern(pY, angleRad + 0.0000000f, cellFreq, yl, aa, dotShape, stagger);
+        float dK = halftone_pattern(pK, angleRad + 0.7853982f, cellFreq, k,  aa, dotShape, stagger);
+
+        float3 col = paper;
+        col *= (1.0f - dC * float3(0.92f, 0.12f, 0.02f));
+        col *= (1.0f - dM * float3(0.06f, 0.90f, 0.14f));
+        col *= (1.0f - dY * float3(0.02f, 0.06f, 0.92f));
+        col *= (1.0f - dK * 0.94f);
+        dotCov = saturate(max(max(dC, dM), max(dY, dK)));
+        outRgb = saturate(col);
+    } else if (hm == 4u) {
+        float3 absC = saturate(1.0f - rgb);
+        float w1 = saturate(m00 * absC.r + m01 * absC.g + m02 * absC.b);
+        float w2 = saturate(m10 * absC.r + m11 * absC.g + m12 * absC.b);
+        float w3 = saturate(m20 * absC.r + m21 * absC.g + m22 * absC.b);
+        float3 sp1 = float3(s1R, s1G, s1B);
+        float3 sp2 = float3(s2R, s2G, s2B);
+        float3 sp3 = float3(s3R, s3G, s3B);
+
+        float2 p1 = pNorm + float2(cos(angleRad + 0.2617994f), sin(angleRad + 0.2617994f)) * shiftNorm;
+        float2 p2 = pNorm + float2(cos(angleRad + 2.3561945f), sin(angleRad + 2.3561945f)) * shiftNorm;
+        float2 p3 = pNorm + float2(cos(angleRad + 4.4505896f), sin(angleRad + 4.4505896f)) * shiftNorm;
+
+        float d1 = halftone_pattern(p1, angleRad + 0.2617994f, cellFreq, w1, aa, dotShape, stagger);
+        float d2 = halftone_pattern(p2, angleRad + 1.3089969f, cellFreq, w2, aa, dotShape, stagger);
+        float d3 = halftone_pattern(p3, angleRad + 0.7853982f, cellFreq, w3, aa, dotShape, stagger);
+
+        float3 col = paper;
+        col *= lerp(float3(1.0f, 1.0f, 1.0f), sp1, d1);
+        col *= lerp(float3(1.0f, 1.0f, 1.0f), sp2, d2);
+        col *= lerp(float3(1.0f, 1.0f, 1.0f), sp3, d3);
+        dotCov = saturate(max(d1, max(d2, d3)));
+        float3 pureSpot = (sp1 * d1 + sp2 * d2 + sp3 * d3) / max(d1 + d2 + d3, 1e-4f);
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? saturate(pureSpot) : saturate(col);
+    } else if (hm == 5u) {
+        float fiber = (hash12_ht(floor(pos.xy * 0.5f)) - 0.5f) * 0.06f
+                    + (hash12_ht(floor(pos.xy * float2(0.15f, 1.2f))) - 0.5f) * 0.04f;
+        float3 newsPaper = saturate(lerp(paper, float3(0.89f, 0.85f, 0.76f), 0.55f) + fiber);
+        float newsFreq = max(cellFreq * 0.72f, 2.0f);
+        float aaN = clamp(newsFreq * 1.45f / minDim, 0.015f, 0.42f);
+        float luma = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float inkGain = saturate(pow(max(1.0f - luma, 0.0f), 0.88f) * 1.08f + fiber * 0.4f);
+        float mis = max(shiftNorm, 0.65f / minDim);
+        float2 pK = pNorm;
+        float2 pC = pNorm + float2(mis, mis * 0.5f);
+        float2 pM = pNorm - float2(mis * 0.6f, -mis * 0.7f);
+        float dK = halftone_pattern(pK, angleRad + 0.7853982f, newsFreq, inkGain, aaN, dotShape, 1.0f);
+        float dC = halftone_pattern(pC, angleRad + 0.2617994f, newsFreq, saturate((1.0f - rgb.r) * 0.35f), aaN, dotShape, 1.0f);
+        float dM = halftone_pattern(pM, angleRad + 1.3089969f, newsFreq, saturate((1.0f - rgb.g) * 0.35f), aaN, dotShape, 1.0f);
+        float3 col = newsPaper;
+        col *= (1.0f - dC * float3(0.32f, 0.08f, 0.04f));
+        col *= (1.0f - dM * float3(0.06f, 0.30f, 0.08f));
+        col = lerp(col, lerp(inkCol, float3(0.14f, 0.13f, 0.12f), 0.45f), dK * 0.86f);
+        dotCov = saturate(max(dK, max(dC, dM) * 0.5f));
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : saturate(col);
+    } else if (hm == 1u) {
+        float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float d = halftone_pattern(pNorm, angleRad, cellFreq, ink, aa, dotShape, stagger);
+        dotCov = d;
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
+    } else if (hm == 2u) {
+        float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        float d = halftone_line(pNorm, angleRad, cellFreq, ink, aa);
+        dotCov = d;
+        outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
+    } else {
+        float2 pR = pNorm + float2(cos(angleRad), sin(angleRad)) * shiftNorm;
+        float2 pB = pNorm - float2(cos(angleRad), sin(angleRad)) * shiftNorm;
+        float dR = halftone_pattern(pR, angleRad + 0.2617994f, cellFreq, rgb.r, aa, dotShape, stagger);
+        float dG = halftone_pattern(pNorm, angleRad + 1.3089969f, cellFreq, rgb.g, aa, dotShape, stagger);
+        float dB = halftone_pattern(pB, angleRad + 0.7853982f, cellFreq, rgb.b, aa, dotShape, stagger);
+        dotCov = saturate(max(dR, max(dG, dB)));
+        outRgb = float3(dR, dG, dB);
+    }
+
+    float outA = oa;
+    if (bgMode > 0.5f && bgMode < 1.5f) {
+        outA = oa * dotCov;
+    } else if (bgMode >= 1.5f) {
+        outA = oa * dotCov;
+        outRgb = origRgb;
+    }
+
+    float m = saturate(mixAmt);
+    float4 fin = lerp(float4(origRgb * oa, oa), float4(outRgb * outA, outA), m);
+    return float4(safe_f(fin.r, 0.0f, 65000.0f), safe_f(fin.g, 0.0f, 65000.0f), safe_f(fin.b, 0.0f, 65000.0f), safe_f(fin.a, 0.0f, 1.0f));
+}
+]]
+
+local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
 local DEG2RAD    = math.pi / 180.0
@@ -3422,42 +3817,114 @@ local function hex_to_rgb(col)
     return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
 end
 
+local function solve_spot_pinv(r1, g1, b1, r2, g2, b2, r3, g3, b3)
+    local a00, a01, a02 = 1.0 - r1, 1.0 - r2, 1.0 - r3
+    local a10, a11, a12 = 1.0 - g1, 1.0 - g2, 1.0 - g3
+    local a20, a21, a22 = 1.0 - b1, 1.0 - b2, 1.0 - b3
+    local lam = 0.015
+    local g00 = a00*a00 + a10*a10 + a20*a20 + lam
+    local g01 = a00*a01 + a10*a11 + a20*a21
+    local g02 = a00*a02 + a10*a12 + a20*a22
+    local g11 = a01*a01 + a11*a11 + a21*a21 + lam
+    local g12 = a01*a02 + a11*a12 + a21*a22
+    local g22 = a02*a02 + a12*a12 + a22*a22 + lam
+    local c00 = g11*g22 - g12*g12
+    local c01 = g02*g12 - g01*g22
+    local c02 = g01*g12 - g02*g11
+    local c11 = g00*g22 - g02*g02
+    local c12 = g01*g02 - g00*g12
+    local c22 = g00*g11 - g01*g01
+    local det = g00*c00 + g01*c01 + g02*c02
+    if math_abs(det) < 1e-8 then
+        return 1,0,0, 0,1,0, 0,0,1
+    end
+    local id = 1.0 / det
+    local i00, i01, i02 = c00*id, c01*id, c02*id
+    local i11, i12, i22 = c11*id, c12*id, c22*id
+    local m00 = i00*a00 + i01*a01 + i02*a02
+    local m01 = i00*a10 + i01*a11 + i02*a12
+    local m02 = i00*a20 + i01*a21 + i02*a22
+    local m10 = i01*a00 + i11*a01 + i12*a02
+    local m11 = i01*a10 + i11*a11 + i12*a12
+    local m12 = i01*a20 + i11*a21 + i12*a22
+    local m20 = i02*a00 + i12*a01 + i22*a02
+    local m21 = i02*a10 + i12*a11 + i22*a12
+    local m22 = i02*a20 + i12*a21 + i22*a22
+    return m00, m01, m02, m10, m11, m12, m20, m21, m22
+end
+
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local pat_m = safe_int(tt_pat, 0, 5, 0)
-local sl = safe_int(tt_slot, 1, 16, 1)
-local pat_tex = "object"
-local has_bus = 0.0
-if pat_m == 4 then
-    local bus = _G._AUL2_BUS
-    local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
-    if meta and type(meta.name) == "string" then
-        pat_tex = meta.name
-        has_bus = 1.0
-    end
-end
-
+local mode = safe_int(tt_mode, 0, 2, 0)
+local mix_v = safe_num(tt_mix, 0.0, 100.0, 100.0) * 0.01
+if mix_v <= 1e-4 then return end
 local ir, ig, ib = hex_to_rgb(tt_ink)
 local pr, pg, pb = hex_to_rgb(tt_paper)
-obj.pixelshader("ps_screentone_toon", "object", { "object", pat_tex }, {
-    w, h,
-    safe_int(tt_bands, 3, 8, 4),
-    pat_m,
-    safe_num(tt_scale, 2.0, 64.0, 8.0),
-    safe_num(tt_ang, -360.0, 360.0, 45.0) * DEG2RAD,
-    safe_num(tt_pstr, 0.0, 100.0, 65.0) * 0.01,
-    safe_num(tt_smooth, 0.0, 6.0, 2.0),
-    safe_num(tt_bias, -50.0, 50.0, 0.0) * 0.01,
-    safe_num(tt_edge_w, 0.0, 6.0, 1.6),
-    safe_num(tt_edge_t, 5.0, 100.0, 26.0) * 0.01,
-    (tt_keepc and tt_keepc ~= 0) and 1.0 or 0.0,
-    has_bus,
-    safe_num(tt_mix, 0.0, 100.0, 100.0) * 0.01,
-    ir, ig,
-    ib, pr,
-    pg, pb
-}, "copy", "clamp")
+
+if mode == 0 then
+    local pat_m = safe_int(tt_pat, 0, 5, 0)
+    local sl = safe_int(tt_slot, 1, 16, 1)
+    local pat_tex = "object"
+    local has_bus = 0.0
+    if pat_m == 4 then
+        local bus = _G._AUL2_BUS
+        local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
+        if meta and type(meta.name) == "string" then
+            pat_tex = meta.name
+            has_bus = 1.0
+        end
+    end
+    obj.pixelshader("ps_screentone_toon", "object", { "object", pat_tex }, {
+        w, h,
+        safe_int(tt_bands, 3, 8, 4),
+        pat_m,
+        safe_num(tt_scale, 2.0, 64.0, 8.0),
+        safe_num(tt_ang, -360.0, 360.0, 45.0) * DEG2RAD,
+        safe_num(tt_pstr, 0.0, 100.0, 65.0) * 0.01,
+        safe_num(tt_smooth, 0.0, 6.0, 2.0),
+        safe_num(tt_bias, -50.0, 50.0, 0.0) * 0.01,
+        safe_num(tt_edge_w, 0.0, 6.0, 1.6),
+        safe_num(tt_edge_t, 5.0, 100.0, 26.0) * 0.01,
+        (tt_keepc and tt_keepc ~= 0) and 1.0 or 0.0,
+        has_bus,
+        mix_v,
+        ir, ig,
+        ib, pr,
+        pg, pb
+    }, "copy", "clamp")
+else
+    local ht_m = 0
+    if mode == 1 then
+        local pl = safe_int(ht_plate, 0, 3, 0)
+        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 2) and 4 or 5))
+    else
+        ht_m = (safe_int(ht_mono_type, 0, 1, 0) == 1) and 2 or 1
+    end
+    local s1r, s1g, s1b = hex_to_rgb(ht_spot1)
+    local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
+    local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
+    local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
+    obj.pixelshader("ps_tt_halftone", "object", "object", {
+        w, h,
+        ht_m,
+        safe_num(ht_freq, 4.0, 200.0, 48.0),
+        safe_num(ht_angle, -360.0, 360.0, 15.0) * DEG2RAD,
+        safe_num(ht_contrast, 0.2, 3.0, 1.15),
+        pr, pg, pb,
+        safe_int(ht_shape, 0, 4, 0),
+        safe_int(ht_bg_mode, 0, 2, 0),
+        (ht_stagger and ht_stagger ~= 0) and 1.0 or 0.0,
+        (mode == 1) and safe_num(ht_plate_shift, 0.0, 40.0, 0.0) or 0.0,
+        ir, ig, ib,
+        (ht_invert and ht_invert ~= 0) and 1.0 or 0.0,
+        s1r, s1g, s1b,
+        s2r, s2g, s2b, m00,
+        s3r, s3g, s3b, m01,
+        m02, m10, m11, m12,
+        m20, m21, m22, mix_v
+    }, "copy", "dot")
+end
 
 @低ポリ幾何
 --information:Aul2Box Stylize: ドロネー低ポリ三角分割・段差タイルモザイク・多軸色ずれ詳細・多段再標本モザイク v4.0

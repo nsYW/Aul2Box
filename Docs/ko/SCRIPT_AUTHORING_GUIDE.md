@@ -62,16 +62,16 @@
 
 ### 1.3 Aul2Box가 적극 활용하는 AviUtl2 최신 Script2 런타임 API
 
-Aul2Box는 전체 49개 Script2 파일 전반에서 AviUtl2의 최신 런타임 기능을 적극 활용합니다.
+Aul2Box는 전체 39개 Script2 파일 전반에서 AviUtl2의 최신 런타임 기능을 적극 활용합니다.
 
 | 기능 / API | Aul2Box 활용처 | 권장 작성 패턴 |
 |---|---|---|
 | **`obj.computeshader`** (`cs_5_0`) | GPU 히스토그램 · 파형 · 벡터스코프 · 적응형 디더 집계(`@Aul2Box_Color.anm2`, `@Aul2Box_GFX.obj2`에 **5**개 내장) | `RWTexture2D` / `RWStructuredBuffer` UAV를 바인딩하고 `(ceil(w/16), ceil(h/16), 1)` 스레드그룹으로 디스패치해 CPU 리드백 제거 |
-| **`--filter`** | 필터 오브젝트 지원(14개 파일 / **65**곳) | `if not obj.getinfo("filter") then ... end`로 캔버스 크기/변환을 보호하고 `--hide@var:filter==1`로 해당 없는 항목 숨김 |
-| **`obj.getinfo("bpm_list")`** | 타임라인 네이티브 BPM 그리드 직접 조회(`FX_AudioMIR`, `@Aul2Box_Audio`, `@Aul2Box_Motion`, `@Aul2Box_Text`) | 변박 마커 목록 `{ {time=..., bpm=..., beat=...}, ... }`을 읽어 외부 오디오 분석 없이 정밀 비트 동기화 |
+| **`--filter`** | 필터 오브젝트 지원(9개 파일 / **55**곳) | `if not obj.getinfo("filter") then ... end`로 캔버스 크기/변환을 보호하고 `--hide@var:filter==1`로 해당 없는 항목 숨김 |
+| **`obj.getinfo("bpm_list")`** | 타임라인 네이티브 BPM 그리드 직접 조회(`@Aul2Box_Spectrum`, `@Aul2Box_Audio`, `@Aul2Box_Motion`, `@Aul2Box_Text`) | 변박 마커 목록 `{ {time=..., bpm=..., beat=...}, ... }`을 읽어 외부 오디오 분석 없이 정밀 비트 동기화 |
 | **`obj.getinfo("saving")`** | 최종 인코딩 출력(`true`)과 편집 미리보기(`false`) 구분(10개 파일) | 출력 시 디버그 HUD 자동 비활성화 또는 레이마칭/오버샘플링 품질 자동 상향 |
 | **`obj.scene_id`** | 다중 씬(Root / Scene 1..N) 전역 캐시·시뮬레이션 풀 충돌 방지(10개 파일) | 상태 키에 반드시 `obj.scene_id` 포함(예: `(obj.scene_id or 0) * 65536 + (obj.id or obj.layer or 0)`) |
-| **`--group@` & `--hide@`** | 접기 그룹 및 모드 연동 동적 UI(29개 파일에 **275**개 `--group@`, **493**개 `--hide@`) | `--group@g_adv:고급설정,false`로 그룹을 명명하고 `--hide@g_adv:mode~=2` 한 줄로 그룹 전체 표시/숨김 제어 |
+| **`--group@` & `--hide@`** | 접기 그룹 및 모드 연동 동적 UI(29개 파일에 **343**개 `--group@`, **670**개 `--hide@`) | `--group@g_adv:고급설정,false`로 그룹을 명명하고 `--hide@g_adv:mode~=2` 한 줄로 그룹 전체 표시/숨김 제어 |
 
 ```lua
 -- AviUtl2 최신 Script2 런타임 가드 스니펫(다중 씬 격리 + 출력 품질 전환 + BPM 그리드)
@@ -704,7 +704,7 @@ end
 Script2 또는 네이티브 플러그인을 작성·수정한 뒤 AviUtl2를 실행하기 전에, 저장소 루트의 Windows PowerShell에서 아래 이식 가능한 검증 파이프라인을 실행하세요(로컬 하드코딩 경로 0건).
 
 ```powershell
-# Step 1: 원스톱 검증(Script2 지시어 · UTF-8/LF · 전체 287개 Script2 HLSL fxc.exe /WX /Ges /O3 · luaJIT.dll · .aul2)
+# Step 1: 원스톱 검증(Script2 지시어 · UTF-8/LF · 전체 288개 Script2 HLSL fxc.exe /WX /Ges /O3 · luaJIT.dll · .aul2)
 python Tools/verify_all.py
 python Tools/au2_sync_check.py
 

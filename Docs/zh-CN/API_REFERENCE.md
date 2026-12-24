@@ -903,7 +903,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表
 
-`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 49 份 Script2 文件共内嵌 **287** 个 HLSL 5.0 着色器：**282** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
+`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 39 份 Script2 文件共内嵌 **288** 个 HLSL 5.0 着色器：**283** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
 
 **跨脚本调用语法**：
 ```lua

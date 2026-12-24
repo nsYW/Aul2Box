@@ -1568,11 +1568,11 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 }, "copy", "clamp")
 
 @光学波紋
---information:Aul2Box Lens: 猫目ボケ・慣性揺れ・3方式共有槽UV変位・背景屈折硝子球・ピンチ/ぷよ/波紋/曲面/巻物/迷彩 v3.2
+--information:Aul2Box Lens: 猫目ボケ・慣性揺れ・UV変位・硝子球・波紋・乱流ワープ(OpenSimplex2S/Curl/Gabor/Phasor/POM/頁) v3.3
 --label:Aul2Box\レンズ変形
 --filter
 --require:2003500
---select@ow_mode:種類=0,ピンチ=0,ぷよ揺れ=1,波紋495=2,曲面巻=3,巻物=4,光学迷彩=5,硝子球=6,猫目ボケ=7,慣性揺れ=8,UV変位=9
+--select@ow_mode:種類=0,ピンチ=0,ぷよ揺れ=1,波紋495=2,曲面巻=3,巻物=4,光学迷彩=5,硝子球=6,猫目ボケ=7,慣性揺れ=8,UV変位=9,乱流ワープ=10
 --group@grp_ow:波紋設定,true
 --hide@grp_ow:ow_mode>6
 --track@ow_strength:強度,-200,200,60,0.5
@@ -1632,6 +1632,34 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --check@uv_save_cache:UV保存,1
 --check@uv_preview:地図表示,0
 --hide@uv_preview:uv_sub==0
+--group@grp_tw:乱流設定,true
+--hide@grp_tw:ow_mode~=10
+--select@tw_mode:乱流種=0,Curl渦=0,Simplex=1,Worley=2,Gabor帯=3,液化流=4,MLS4点=5,等角レンズ=6,視差POM=7,頁めくり=8
+--track@tw_scale:規模,0.1,12,1.6,0.05
+--track@tw_strength:強度,-200,200,32,0.5
+--track@tw_speed:速度,-4,4,0.8,0.02
+--track@tw_seed:シード,0,9999,101,1
+--group@grp_tw_n:乱流詳細,true
+--hide@grp_tw_n:ow_mode~=10
+--hide@grp_tw_n:tw_mode>4
+--select@tw_sub:派生型=0,基本=0,稜線帯=1,丸縁=2,侵食=3,折畳=4
+--track@tw_oct:層数,1,7,4,1
+--track@tw_wlv:重歪段,1,3,2,1
+--check@tw_sdf:SDF障害,1
+--track@tw_sdfr:障害幅,4,128,32,1
+--track@tw_blend:合成比,0,1,0.85,0.01
+--color@tw_col1:低色,0x0c1428
+--color@tw_col2:高色,0x55d8ff
+--group@grp_tw_w:変形詳細,true
+--hide@grp_tw_w:ow_mode~=10
+--hide@grp_tw_w:tw_mode<3
+--select@tw_subw:変形型=0,剛体通常=0,相似魚眼=1,擬似反転=2,螺旋=3
+--select@tw_resamp:補間=3,双線形=0,CR5=1,Lcz3=2,EWA=3
+--track@tw_pa:係数A,-2,2,0.35,0.01
+--track@tw_pb:係数B,-2,2,0.25,0.01
+--track@tw_pc:係数C,0.05,8,1.0,0.02
+--value@tw_pins:4点座標,{0,0, 0,0, 0,0, 0,0}
+--hide@tw_pins
 --[[pixelshader@organic_warps_hdr:
 Texture2D src   : register(t0);
 Texture2D bgTex : register(t1);
@@ -2077,7 +2105,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local om = safe_int(ow_mode, 0, 9, 0)
+local om = safe_int(ow_mode, 0, 10, 0)
 local B = safe_require("aul2box")
 
 if om <= 6 then
@@ -2190,7 +2218,7 @@ elseif om == 8 then
     obj.pixelshader("shake_local_ps", "object", "object", {
         w, h, sx * ax * inv_w, sy * ay * inv_w, sr * ar * inv_w, wm, 0.0, 0.0
     }, "copy", "clamp")
-else
+elseif om == 9 then
     local cid = (type(uv_cache_id) == "string" and uv_cache_id ~= "") and uv_cache_id or "uv_map"
     local cname = "cache:" .. cid
     local uvm = safe_int(uv_sub, 0, 2, 0)
@@ -2242,6 +2270,120 @@ else
         obj.pixelshader("uv_displace_hdr", "object", { "object", map_src }, {
             w, h, uvm, dx, dy, rot, dsub, mblr, prev_f, use_rect, u0, v0, du, dv, 0.0, 0.0
         }, "copy", "clamp")
+    end
+elseif om == 10 and B then
+    local fxm   = safe_int(tw_mode, 0, 8, 0)
+    local scl   = safe_num(tw_scale, 0.1, 12.0, 1.6)
+    local str   = safe_num(tw_strength, -200.0, 200.0, 32.0)
+    local spd   = safe_num(tw_speed, -4.0, 4.0, 0.8)
+    local sd    = safe_int(tw_seed, 0, 99999, 101)
+    local tsub  = safe_int(tw_sub, 0, 4, 0)
+    local oct   = safe_int(tw_oct, 1, 7, 4)
+    local wlv   = safe_int(tw_wlv, 1, 3, 2)
+    local usdf  = (tw_sdf ~= 0 and tw_sdf ~= false)
+    local sdfr  = safe_num(tw_sdfr, 4.0, 128.0, 32.0)
+    local bamt  = safe_num(tw_blend, 0.0, 1.0, 0.85)
+    local c1    = safe_int(tw_col1, 0, 16777215, 0x0c1428)
+    local c2    = safe_int(tw_col2, 0, 16777215, 0x55d8ff)
+    local subw  = safe_int(tw_subw, 0, 3, 0)
+    local resmp = safe_int(tw_resamp, 0, 3, 3)
+    local pa    = safe_num(tw_pa, -2.0, 2.0, 0.35)
+    local pb    = safe_num(tw_pb, -2.0, 2.0, 0.25)
+    local pc    = safe_num(tw_pc, 0.05, 8.0, 1.0)
+    local t     = safe_num(obj.time, 0.0, 1e6, 0.0) * spd
+    local math_abs_l = math.abs
+    local math_max_l = math.max
+    local math_min_l = math.min
+
+    if fxm == 0 and type(B.curl_turbulence_warp) == "function" then
+        B.curl_turbulence_warp("object", "object", {
+            w = w, h = h, scale = scl, time = t, seed = sd,
+            strength_px = str, octaves = oct, warp_levels = wlv,
+            use_sdf = usdf, sdf_ramp_px = sdfr, advect_steps = 4, sampler = "clamp"
+        })
+    elseif fxm == 1 and type(B.noise_gen) == "function" then
+        B.noise_gen("object", "object", {
+            w = w, h = h, kind = "simplex2s", scale = scl, time = t, seed = sd,
+            octaves = oct, mode = tsub, warp = 0.45,
+            blend = bamt, col1 = c1, col2 = c2, contrast = 1.2
+        })
+    elseif fxm == 2 and type(B.noise_gen) == "function" then
+        B.noise_gen("object", "object", {
+            w = w, h = h, kind = "perlin_worley", scale = scl, time = t, seed = sd,
+            octaves = math_min_l(oct, 5), mode = math_min_l(tsub, 3),
+            jitter = 0.9, smooth_k = 0.2, edge_width = 0.06,
+            blend = bamt, col1 = c1, col2 = c2
+        })
+    elseif fxm == 3 and type(B.noise_gen) == "function" then
+        B.noise_gen("object", "object", {
+            w = w, h = h, kind = (tsub >= 1) and "phasor" or "gabor",
+            scale = scl, freq = 2.0, angle_deg = pb * 90.0 + t * 25.0,
+            bandwidth = 1.1, time = t, seed = sd,
+            profile = math_max_l(0, tsub - 1),
+            blend = bamt, col1 = c1, col2 = c2, contrast = 1.25
+        })
+    elseif fxm == 4 and type(B.flow_advect) == "function" then
+        B.flow_advect("object", "object", nil, {
+            w = w, h = h, mode = (tsub >= 2) and 2 or 1,
+            strength = str, steps = 8,
+            center_u = 0.5 + 0.15 * math_sin(t), center_v = 0.5 + 0.15 * math_cos(t),
+            brush_radius = math_max_l(0.08, pc * 0.3),
+            brush_angle_deg = pb * 180.0 + t * 40.0,
+            shutter_blur = 1.0, frame_seed = safe_int(obj.frame, 0, 1e6, 0)
+        })
+    elseif fxm == 5 and type(B.mls_deform) == "function" then
+        local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+        local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+        if not is_filter and not is_saving and type(obj.setanchor) == "function" then
+            obj.setanchor("tw_pins", 4, "loop")
+        end
+        local rest = { { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.75, 0.75 }, { 0.25, 0.75 } }
+        local tgt = {}
+        local amp = str * 0.0025
+        local inv_w, inv_h = 1.0 / math_max_l(w, 1), 1.0 / math_max_l(h, 1)
+        local p_tbl = (type(tw_pins) == "table") and tw_pins or nil
+        for i = 1, 4 do
+            local px = p_tbl and safe_num(p_tbl[2 * i - 1], -8192.0, 8192.0, 0.0) or 0.0
+            local py = p_tbl and safe_num(p_tbl[2 * i],     -8192.0, 8192.0, 0.0) or 0.0
+            local dx = px * inv_w + amp * math_sin(t * 1.3 + i * 1.57)
+            local dy = py * inv_h + amp * math_cos(t * 1.1 + i * 1.57)
+            tgt[i] = { rest[i][1] + dx, rest[i][2] + dy }
+        end
+        B.mls_deform("object", "object", rest, tgt, {
+            w = w, h = h, mode = math_min_l(subw, 2), alpha = 1.0, bicubic = (resmp >= 1)
+        })
+    elseif fxm == 6 and type(B.conformal_lens) == "function" then
+        local opts = { w = w, h = h, mode = subw, zoom = 1.0, filter_mode = resmp, sampler = "clip" }
+        if subw == 0 then
+            opts.p0 = pa; opts.p1 = pb; opts.p2 = 0.0; opts.p3 = 0.0; opts.p4 = 0.0
+        elseif subw == 1 then
+            opts.p0 = pa; opts.p1 = pb; opts.p4 = math_max_l(0.3, pc)
+        elseif subw == 2 then
+            opts.p0 = math_cos(t * 0.5); opts.p1 = math_sin(t * 0.5)
+            opts.p2 = pa * 0.5; opts.p3 = pb * 0.5
+            opts.p4 = pa * 0.35; opts.p5 = -pb * 0.35
+            opts.sampler = "mirror"
+        else
+            opts.p0 = 0.28; opts.p1 = 0.85; opts.p2 = pc; opts.p3 = t * 0.35; opts.p4 = pb
+            opts.sampler = "clamp"
+        end
+        B.conformal_lens("object", "object", opts)
+    elseif fxm == 7 and type(B.pom_displace) == "function" then
+        B.pom_displace("object", "object", "object", {
+            w = w, h = h,
+            view_x = pa + 0.15 * math_sin(t), view_y = pb + 0.15 * math_cos(t),
+            height_scale = math_abs_l(str) * 0.0015, steps = 24,
+            shadows = true, light_x = 0.6, light_y = -0.5, light_z = 1.0, shadow_strength = 0.75
+        })
+    elseif type(B.page_curl) == "function" then
+        local prog = math_max_l(0.0, math_min_l(1.0, 0.5 + 0.5 * math_sin(t * 0.8) * pa + (pa >= 0 and pa * 0.5 or 0.0)))
+        B.page_curl("object", "object", nil, {
+            w = w, h = h,
+            progress = prog,
+            angle_deg = pb * 90.0 + 25.0,
+            radius_px = math_max_l(16.0, pc * 80.0),
+            back_tint = 0.45, shadow = 0.65, spec = 0.45
+        })
     end
 end
 
@@ -3783,3 +3925,320 @@ if not done then
         lr, lg, lb, 0.0
     }, "copy", "clamp")
 end
+
+@流体反応
+--information:Aul2Box Lens: 2D MacCormack Navier-Stokes 流体インク煙霧 & Gray-Scott 反応拡散フィルタ v3.3
+--label:Aul2Box\変形
+--filter
+--require:2003500
+--select@fl_solver:計算方式=0,自動最適=0,決定CPU=1,HLSL流体=2,反応拡散=3
+--group@grp_fl_ns:流体設定,true
+--hide@grp_fl_ns:fl_solver==3
+--track@fl_res:格子解像,64,512,256,16
+--track@fl_vort:渦度,0,80,18,0.5
+--track@fl_visc:粘性,0,0.05,0.0005,0.0001
+--track@fl_diss:減衰率,0.85,1.0,0.992,0.001
+--track@fl_piter:圧力反復,4,40,16,1
+--group@grp_fl_em:発生源,true
+--select@fl_path:軌道=0,円周軌道=0,8の字=1,手動XY=2,対向噴流=3
+--track@fl_ex:位置X,-50,50,0,0.1
+--track@fl_ey:位置Y,-50,50,0,0.1
+--trackgroup@fl_ex,fl_ey:発生位置
+--track@fl_force:噴流力,0,600,180,1
+--hide@fl_force:fl_solver==3
+--track@fl_rad:噴流半径,0.01,0.25,0.055,0.005
+--color@fl_col1:主インク,0xff4820
+--color@fl_col2:副インク,0x22a8ff
+--track@fl_boost:HDR強調,0.2,8,2.2,0.05
+--hide@fl_boost:fl_solver==3
+--check@fl_obs:輪郭障害,1
+--group@grp_fl_viz:表示合成,true
+--hide@grp_fl_viz:fl_solver==3
+--select@fl_viz:可視化=0,インク=0,速度場=1,渦度場=2
+--select@fl_blend:合成法=0,加算合成=0,流体のみ=1,通常合成=2
+--group@grp_fl_gs:反応拡散,true
+--hide@grp_fl_gs:fl_solver~=3
+--select@fl_gs_pre:反応型=0,珊瑚=0,分裂=1,迷路=2,孤立波=3
+--track@fl_gs_stp:反復回数,1,16,6,1
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_sin   = math.sin
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+
+local G = load_aul2box()
+if not G then return end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local solver  = safe_int(fl_solver, 0, 3, 0)
+local gres    = safe_int(fl_res, 64, 512, 256)
+local vort    = safe_num(fl_vort, 0.0, 80.0, 18.0)
+local visc    = safe_num(fl_visc, 0.0, 0.05, 0.0005)
+local diss    = safe_num(fl_diss, 0.85, 1.0, 0.992)
+local piter   = safe_int(fl_piter, 4, 40, 16)
+local epath   = safe_int(fl_path, 0, 3, 0)
+local ex_pct  = safe_num(fl_ex, -50.0, 50.0, 0.0)
+local ey_pct  = safe_num(fl_ey, -50.0, 50.0, 0.0)
+local fmag    = safe_num(fl_force, 0.0, 600.0, 180.0)
+local srad    = safe_num(fl_rad, 0.01, 0.25, 0.055)
+local col1_h  = safe_int(fl_col1, 0, 16777215, 0xff4820)
+local col2_h  = safe_int(fl_col2, 0, 16777215, 0x22a8ff)
+local dboost  = safe_num(fl_boost, 0.2, 8.0, 2.2)
+local use_obs = (fl_obs ~= 0 and fl_obs ~= false)
+local vmode   = safe_int(fl_viz, 0, 2, 0)
+local bmode   = safe_int(fl_blend, 0, 2, 0)
+local gs_pre  = safe_int(fl_gs_pre, 0, 3, 0)
+local gs_stp  = safe_int(fl_gs_stp, 1, 16, 6)
+
+local t     = safe_num(obj.time, 0.0, 1e6, 0.0)
+local fps   = safe_num(obj.framerate, 1.0, 1000.0, 60.0)
+local dt    = 1.0 / fps
+local frame = safe_int(obj.frame, 0, 10000000, 0)
+
+local su, sv = 0.5 + ex_pct * 0.01, 0.5 + ey_pct * 0.01
+local fx, fy = 0.0, -fmag
+if epath == 0 then
+    local ang = t * 2.1
+    su = 0.5 + 0.24 * math_cos(ang)
+    sv = 0.5 + 0.24 * math_sin(ang)
+    fx = -math_sin(ang) * fmag
+    fy =  math_cos(ang) * fmag
+elseif epath == 1 then
+    su = 0.5 + 0.28 * math_sin(t * 1.8)
+    sv = 0.5 + 0.22 * math_sin(t * 3.6)
+    fx = math_cos(t * 1.8) * fmag
+    fy = math_cos(t * 3.6) * fmag * 1.4
+elseif epath == 3 then
+    su = 0.22
+    sv = 0.5 + 0.1 * math_sin(t * 2.5)
+    fx = fmag
+    fy = math_cos(t * 2.5) * fmag * 0.35
+end
+
+local r1, g1, b1 = G.hex_to_rgb(col1_h)
+local r2, g2, b2 = G.hex_to_rgb(col2_h)
+local cmix = 0.5 + 0.5 * math_sin(t * 1.4)
+local dr, dg, db = G.lerp_oklab(r1, g1, b1, r2, g2, b2, cmix)
+local dye_hex = G.rgb_to_hex(dr, dg, db)
+
+if solver == 3 then
+    local presets = {
+        [0] = { 0.0545, 0.0620 },
+        [1] = { 0.0367, 0.0649 },
+        [2] = { 0.0290, 0.0570 },
+        [3] = { 0.0300, 0.0620 },
+    }
+    local fk = presets[gs_pre] or presets[0]
+    local st_a, st_b, mask_c = "cache:aul2_gs_a", "cache:aul2_gs_b", "cache:aul2_gs_m"
+    obj.copybuffer(mask_c, "object")
+    obj.copybuffer(st_a, "object")
+    obj.copybuffer(st_b, "object")
+    G.noise_gen(st_a, "object", {
+        w = w, h = h, kind = "simplex2s", scale = 3.2, time = t * 0.15, octaves = 3,
+        col1 = 0xff0000, col2 = 0x804000, blend = 1.0
+    })
+    G.gray_scott_step("object", st_a, st_b, use_obs and mask_c or nil, {
+        w = w, h = h, steps = gs_stp, dt = 1.0,
+        feed = fk[1], kill = fk[2],
+        seed_u = su, seed_v = sv, seed_r = srad, seed_active = true,
+        col1 = col2_h, col2 = col1_h
+    })
+    return
+end
+
+if solver == 0 and type(G.has_gpu_native) == "function" and G.has_gpu_native() then
+    local ok_gpu = G.gpu_dispatch("fluid_step", {
+        sim_id          = obj.effect_id or 1,
+        dt              = dt,
+        viscosity       = visc,
+        vorticity       = vort,
+        dye_dissipation = diss,
+        pressure_iters  = piter,
+        splat_u         = su,
+        splat_v         = sv,
+        splat_fx        = fx,
+        splat_fy        = fy,
+        splat_radius    = srad,
+        dye_color       = dye_hex,
+        dye_boost       = dboost,
+        blend           = (bmode == 1) and 1.0 or 0.85,
+        reset           = (frame == 0),
+        use_obstacle    = use_obs,
+    })
+    if ok_gpu then return end
+end
+
+local nat = type(G.native) == "function" and G.native() or nil
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+if (solver == 1 or solver == 0) and nat and type(nat.fluid_create) == "function" then
+    _G._AU2_FLUID_HANDLES = _G._AU2_FLUID_HANDLES or {}
+    _G._AU2_FLUID_SEQ = (_G._AU2_FLUID_SEQ or 0) + 1
+    local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
+    local gw = gres
+    local gh = math_max(32, math_floor(gres * (h / math_max(w, 1))))
+    local sig = string.format("%d_%d_%.5f_%.2f_%.4f", gw, gh, visc, vort, diss)
+    local entry = _G._AU2_FLUID_HANDLES[inst_key]
+    local valid = entry and entry.h and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
+    if not valid or entry.sig ~= sig or (frame == 0 and not is_ref) then
+        if entry and entry.h and type(nat.destroy) == "function" then
+            pcall(nat.destroy, entry.h)
+        end
+        local n_live, oldest_k, oldest_seq = 0, nil, math_huge
+        for k, v in pairs(_G._AU2_FLUID_HANDLES) do
+            if k ~= inst_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 16 and oldest_k then
+            local ev = _G._AU2_FLUID_HANDLES[oldest_k]
+            if type(ev) == "table" and ev.h and type(nat.destroy) == "function" then
+                pcall(nat.destroy, ev.h)
+            end
+            _G._AU2_FLUID_HANDLES[oldest_k] = nil
+        end
+        local fh = nat.fluid_create(gw, gh, visc, vort, diss)
+        local gc_guard = nil
+        if fh and type(nat.wrap_handle) == "function" then
+            local ok_w, ud = pcall(nat.wrap_handle, fh)
+            if ok_w then gc_guard = ud end
+        end
+        entry = { h = fh, gc = gc_guard, sig = sig, gw = gw, gh = gh, seq = _G._AU2_FLUID_SEQ }
+        _G._AU2_FLUID_HANDLES[inst_key] = entry
+    else
+        entry.seq = _G._AU2_FLUID_SEQ
+    end
+    local fh = entry.h
+    if fh then
+        nat.fluid_inject(fh, su * gw, sv * gh, fx * 0.25, fy * 0.25,
+            dr * dboost, dg * dboost, db * dboost, srad * gw)
+        if epath == 3 then
+            nat.fluid_inject(fh, 0.78 * gw, (0.5 - 0.1 * math_sin(t * 2.5)) * gh,
+                -fx * 0.25, -fy * 0.25, r2 * dboost, g2 * dboost, b2 * dboost, srad * gw)
+        end
+        nat.fluid_step_frame(fh, frame, fps)
+
+        if bmode == 1 then
+            local pdata, pw, ph = obj.getpixeldata("object", "rgba")
+            if pdata then
+                _G._AUL2_PIX_PIN = pdata
+                local ok_ex = pcall(nat.fluid_export_rgba, fh, pdata, pw, ph, vmode)
+                if ok_ex then
+                    obj.putpixeldata("object", pdata, pw, ph, "rgba")
+                end
+                _G._AUL2_PIX_PIN = nil
+            end
+        else
+            obj.copybuffer("tempbuffer", "object")
+            local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+            if pdata then
+                _G._AUL2_PIX_PIN = pdata
+                local ok_ex = pcall(nat.fluid_export_rgba, fh, pdata, pw, ph, vmode)
+                if ok_ex then
+                    obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+                end
+                _G._AUL2_PIX_PIN = nil
+                if ok_ex then
+                    obj.setoption("drawtarget", "tempbuffer")
+                    obj.setoption("blend", (bmode == 0) and "add" or "none")
+                    pcall(obj.draw)
+                    obj.setoption("blend", "none")
+                    obj.setoption("drawtarget", "framebuffer")
+                    obj.copybuffer("object", "tempbuffer")
+                end
+            end
+        end
+        return
+    end
+end
+
+local orig_c = "cache:aul2_fl_orig"
+local vel_a, vel_b = "cache:aul2_fl_va", "cache:aul2_fl_vb"
+local dye_a, dye_b = "cache:aul2_fl_da", "cache:aul2_fl_db"
+local div_c, pr_a, pr_b = "cache:aul2_fl_div", "cache:aul2_fl_pa", "cache:aul2_fl_pb"
+
+obj.copybuffer(orig_c, "object")
+obj.clearbuffer(vel_a, w, h, 0x000000)
+obj.clearbuffer(vel_b, w, h, 0x000000)
+obj.clearbuffer(dye_a, w, h, 0x000000)
+obj.clearbuffer(dye_b, w, h, 0x000000)
+obj.clearbuffer(div_c, w, h, 0x000000)
+obj.clearbuffer(pr_a,  w, h, 0x000000)
+obj.clearbuffer(pr_b,  w, h, 0x000000)
+
+G.curl_turbulence_warp(vel_a, orig_c, {
+    w = w, h = h, scale = 1.6, time = t * 0.6, octaves = 3, output_mode = 1
+})
+if bmode ~= 1 then
+    obj.copybuffer(dye_a, orig_c)
+end
+local hlsl_iters = math_min(piter, 12)
+for step = 1, 3 do
+    local sp_u, sp_v, sp_fx, sp_fy, sp_col, sp_act = su, sv, fx * 0.5, fy * 0.5, dye_hex, (step == 1)
+    if epath == 3 and step == 2 then
+        sp_u = 0.78
+        sp_v = 0.5 - 0.1 * math_sin(t * 2.5)
+        sp_fx = -fx * 0.5
+        sp_fy = -fy * 0.5
+        sp_col = col2_h
+        sp_act = true
+    end
+    G.fluid_gpu_step({
+        w = w, h = h,
+        vel_a = vel_a, vel_b = vel_b, dye_a = dye_a, dye_b = dye_b,
+        div = div_c, pr_a = pr_a, pr_b = pr_b, obs = orig_c,
+        dt = 2.0, maccormack = true,
+        use_obstacle = use_obs,
+        vorticity = vort,
+        vel_dissipation = 0.985, dye_dissipation = diss,
+        pressure_iters = hlsl_iters,
+        splat_active = sp_act,
+        splat_u = sp_u, splat_v = sp_v, splat_radius = srad,
+        splat_fx = sp_fx, splat_fy = sp_fy,
+        dye_color = sp_col, dye_boost = dboost,
+    })
+end
+obj.copybuffer("object", (vmode == 1) and vel_a or dye_a)

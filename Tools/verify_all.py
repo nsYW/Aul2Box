@@ -6,14 +6,15 @@ Runs 4 complete, self-contained verification gates with zero external scratch de
 
   Gate 1 — Strict HLSL 5.0 FXC Compile & Static Script Audit:
            Compiles EVERY embedded --[[pixelshader@...]] and --[[computeshader@...]]
-           across all 49 Script2 files in parallel via `fxc.exe /WX /Ges /O3`,
+           across all 39 Script2 files in parallel via `fxc.exe /WX /Ges /O3`,
            plus runs `Tools/perfopt_cli.py audit-scripts Script --no-fxc`.
-  Gate 2 — Repository Hygiene, .aul2 Lint, Duplicate-Key & Markdown Link Checks:
+  Gate 2 — Repository Hygiene, FFI Pixel Pinning, .aul2 Lint, Duplicate-Key & Doc Links:
            Enforces UTF-8 without BOM, LF line endings (CRLF allowed for .bat only),
            0 banned terms, 0 hardcoded private paths, Script2 max depth <= 1,
-           0 duplicate global AviUtl2 effect keys, 20/20 .aul2 localization lint,
-           and 0 broken relative Markdown links/anchors across all .md docs.
-  Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 272 User @Sections:
+           0 duplicate global AviUtl2 effect keys, FFI pixeldata GC-pinning safety,
+           20/20 .aul2 localization lint, and 0 broken relative Markdown links/anchors
+           across all .md docs.
+  Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 249 User @Sections:
            Loads luaJIT.dll (via --luajit, LUAJIT_DLL, AVIUTL2_DIR, or auto-discovery),
            executes `aul2box.lua` core unit tests (0 global leaks), and runs EVERY
            single user @Section across 3 frames (normal, frame=0 boundary, and
@@ -297,9 +298,112 @@ def gate1_fxc_and_static_audit(repo_root: Path, jobs: int) -> dict[str, Any]:
 
 
 # =============================================================================
-# Gate 2 — Hygiene, Duplicate-Key, .aul2 Lint & Markdown Link Integrity
+# Gate 2 — Hygiene, FFI Pixel Pinning, Duplicate-Key, .aul2 Lint & Doc Links
 # =============================================================================
-def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[str, Any]:
+_FFI_CAST_RE = re.compile(
+    r"(?:ffi\.cast\s*\(\s*[^,]+,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)|"
+    r"pcall\s*\(\s*ffi\.cast\s*,\s*[^,]+,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\))"
+)
+_FFI_INLINE_GETPIX_RE = re.compile(r"ffi\.cast\s*\([^)]*getpixeldata")
+_GETPIX_ASSIGN_RE = re.compile(
+    r"\blocal\s+(?:[A-Za-z_][A-Za-z0-9_]*\s*,\s*)?([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*\s*=\s*(?:pcall\s*\(\s*)?obj\.getpixeldata\b"
+)
+_FUNC_DECL_RE = re.compile(r"^\s*(?:local\s+)?function\b[^{]*\(([^)]*)\)")
+
+
+def _strip_lua_shaders_and_comments(code: str) -> str:
+    """Strip embedded HLSL shader blocks and single-line Lua comments for static Lua scans."""
+    cleaned = SHADER_BLOCK_RE.sub("", code)
+    out_lines: list[str] = []
+    for ln in cleaned.splitlines():
+        if ln.lstrip().startswith("--"):
+            out_lines.append("")
+        else:
+            out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
+def _audit_ffi_pixeldata_pinning(
+    rel_posix: str,
+    bname: str,
+    body: str,
+    errors: list[str],
+    advisory: list[str],
+) -> int:
+    """Verify obj.getpixeldata userdata is not dropped out of scope before ffi.cast.
+
+    Returns the number of ffi.cast pixeldata sites audited.
+    """
+    lua_code = _strip_lua_shaders_and_comments(body)
+    if "ffi.cast" not in lua_code or "getpixeldata" not in lua_code:
+        return 0
+
+    label = f"Script/{rel_posix}[@{bname}]"
+    if _FFI_INLINE_GETPIX_RE.search(lua_code):
+        errors.append(f"FFI_CAST_INLINE_GETPIXELDATA: {label}")
+
+    has_sec_pin = "_G._AUL2_PIX_PIN" in lua_code
+    has_sec_put = "putpixeldata" in lua_code
+    cast_matches = list(_FFI_CAST_RE.finditer(lua_code))
+    if cast_matches and not (has_sec_pin or has_sec_put):
+        errors.append(
+            f"UNPINNED_FFI_PIXELDATA: {label} casts getpixeldata without _G._AUL2_PIX_PIN or putpixeldata"
+        )
+
+    # Check helper functions that call getpixeldata + ffi.cast to ensure userdata is not dropped on return
+    lines = lua_code.splitlines()
+    for idx, ln in enumerate(lines):
+        mf = _FUNC_DECL_RE.match(ln)
+        if not mf:
+            continue
+        indent = len(ln) - len(ln.lstrip(" "))
+        # Locate matching function end at the same indentation level
+        end_idx = None
+        for j in range(idx + 1, len(lines)):
+            lj = lines[j]
+            if lj.strip() == "end" and (len(lj) - len(lj.lstrip(" "))) == indent:
+                end_idx = j
+                break
+        if end_idx is None:
+            continue
+        fn_block = "\n".join(lines[idx : end_idx + 1])
+        if "getpixeldata" not in fn_block or "ffi.cast" not in fn_block:
+            continue
+        fn_has_pin = "_G._AUL2_PIX_PIN" in fn_block
+        fn_has_put = "putpixeldata" in fn_block
+        if not (fn_has_pin or fn_has_put):
+            # Check if every cast userdata var is returned to caller alongside the pointer
+            cast_vars = {m.group(1) or m.group(2) for m in _FFI_CAST_RE.finditer(fn_block)}
+            ret_lines = [l for l in lines[idx + 1 : end_idx] if re.match(r"^\s*return\b", l)]
+            kept_by_ret = bool(ret_lines) and all(
+                any(re.search(rf"\b{re.escape(v)}\b", rl) for rl in ret_lines) for v in cast_vars
+            )
+            if not kept_by_ret:
+                errors.append(
+                    f"UNPINNED_FFI_PIXELDATA_SCOPE: {label}:L{idx + 1} drops getpixeldata userdata without _G._AUL2_PIX_PIN or putpixeldata"
+                )
+
+    # Advisory check: verify each individual cast variable has its own pin/putpixeldata (not just a sibling buffer)
+    for m in cast_matches:
+        var = m.group(1) or m.group(2)
+        if not var:
+            continue
+        var_pinned = bool(re.search(rf"_G\._AUL2_PIX_PIN\s*=\s*{re.escape(var)}\b", lua_code))
+        var_put = bool(re.search(rf"putpixeldata\s*\([^)]*\b{re.escape(var)}\b", lua_code))
+        # Skip function parameters passed in from a caller-held pcall frame
+        is_fn_param = bool(re.search(rf"function\s+[A-Za-z0-9_.:]*\s*\([^)]*\b{re.escape(var)}\b[^)]*\)", lua_code))
+        if not (var_pinned or var_put or is_fn_param):
+            advisory.append(f"FFI_PIX_VAR_UNPINNED ({var}): {label}")
+
+    return len(cast_matches)
+
+
+def gate2_hygiene_aul2_docs(
+    repo_root: Path,
+    aviutl2_dir: Path | None,
+    skip_docs: bool = False,
+) -> dict[str, Any]:
     raw_re, word_re, priv_re = _build_hygiene_regexes()
     errors: list[str] = []
     advisory: list[str] = []
@@ -319,6 +423,8 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
         if any(part in skip_dirs for part in rel.parts):
             continue
         ext = p.suffix.lower()
+        if skip_docs and ext in (".md", ".aul2"):
+            continue
         rel_posix = rel.as_posix()
 
         # Check filename hygiene
@@ -371,6 +477,7 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
                     seen_keys[(ext, bname)] = f"builtin:{bp.name}"
 
     eff_key_count = 0
+    ffi_cast_checked = 0
     for p in sorted(script_dir.rglob("*")):
         if not p.is_file():
             continue
@@ -384,6 +491,10 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
         txt = p.read_text(encoding="utf-8", errors="replace")
         stem = p.stem
         blocks = split_bundle(txt, stem)
+        for bn, body in blocks:
+            ffi_cast_checked += _audit_ffi_pixeldata_pinning(
+                rel_s.as_posix(), bn, body, errors, advisory
+            )
         if stem.startswith("@"):
             fstem = stem[1:]
             keys = [f"{bn}@{fstem}" for bn, _ in blocks]
@@ -401,7 +512,7 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
 
     # Lint all .aul2 localization files
     lang_dir = repo_root / "Language"
-    aul2_files = sorted(lang_dir.glob("*.aul2")) if lang_dir.is_dir() else []
+    aul2_files = sorted(lang_dir.glob("*.aul2")) if (lang_dir.is_dir() and not skip_docs) else []
     aul2_sections = 0
     for lf in aul2_files:
         if lf.name in BASE_LANG_FILENAMES:
@@ -430,9 +541,13 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
                 errors.append(f"AUL2_BAD_LINE: {lf.name}:{ln_no}: {ln[:40]}")
 
     # Markdown relative link & anchor verification
-    md_files = sorted(
-        p for p in repo_root.rglob("*.md")
-        if p.is_file() and not any(part in skip_dirs for part in p.relative_to(repo_root).parts)
+    md_files = (
+        sorted(
+            p for p in repo_root.rglob("*.md")
+            if p.is_file() and not any(part in skip_dirs for part in p.relative_to(repo_root).parts)
+        )
+        if not skip_docs
+        else []
     )
     heading_cache: dict[Path, set[str]] = {}
 
@@ -480,6 +595,7 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
         "ok": len(errors) == 0,
         "files_checked": files_checked,
         "eff_keys": eff_key_count,
+        "ffi_cast_checked": ffi_cast_checked,
         "aul2_files": len(aul2_files),
         "aul2_sections": aul2_sections,
         "md_files": len(md_files),
@@ -489,7 +605,7 @@ def gate2_hygiene_aul2_docs(repo_root: Path, aviutl2_dir: Path | None) -> dict[s
 
 
 # =============================================================================
-# Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz of ALL 272 User @Sections
+# Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz of ALL 249 User @Sections
 # =============================================================================
 class LuaJITVM:
     def __init__(self, dll_path: Path):
@@ -880,7 +996,7 @@ _G.__aul2_make_obj = make_obj
 """
 
 
-def gate3_luajit_all_272(repo_root: Path, luajit_arg: Path | None, require_luajit: bool) -> dict[str, Any]:
+def gate3_luajit_all_sections(repo_root: Path, luajit_arg: Path | None, require_luajit: bool) -> dict[str, Any]:
     dll = find_luajit_dll(luajit_arg)
     if not dll:
         return {
@@ -942,7 +1058,7 @@ return "unit_ok"
         if not ok:
             errors.append(f"aul2box.lua unit test failed: {msg}")
 
-        # 2. Collect ALL 272 user @Sections across all 49 Script2 files
+        # 2. Collect ALL 249 user @Sections across all 39 Script2 files
         s2_files = sorted(
             p for p in script_dir.rglob("*")
             if p.is_file() and p.suffix.lower() in SCRIPT2_EXTS
@@ -1016,7 +1132,7 @@ return "helper_ok"
         vm.close()
 
     return {
-        "ok": len(errors) == 0 and sections_run >= 272,
+        "ok": len(errors) == 0 and sections_run >= 249,
         "skipped": False,
         "dll": str(dll),
         "sections_run": sections_run,
@@ -1107,7 +1223,7 @@ def main(argv: list[str] | None = None) -> int:
         "--luajit",
         type=Path,
         default=None,
-        help="Optional explicit path to luaJIT.dll for live 272-section execution & fuzzing.",
+        help="Optional explicit path to luaJIT.dll for live 249-section execution & fuzzing.",
     )
     parser.add_argument(
         "--aviutl2-dir",
@@ -1124,6 +1240,11 @@ def main(argv: list[str] | None = None) -> int:
         "--warp",
         action="store_true",
         help="Force D3D11 WARP software adapter for headless shader visual regression tests.",
+    )
+    parser.add_argument(
+        "--skip-docs",
+        action="store_true",
+        help="Skip .md and .aul2 checks in Gate 2 (useful while docs/i18n are updated in parallel).",
     )
     parser.add_argument(
         "--skip-visual",
@@ -1158,10 +1279,11 @@ def main(argv: list[str] | None = None) -> int:
         if not g1["ok"]:
             overall_ok = False
 
-    print("\n=== [Gate 2] Hygiene (UTF-8/LF/Banned/Private Paths), .aul2 Lint, 0 Dup Keys & Doc Links ===")
-    g2 = gate2_hygiene_aul2_docs(repo_root, args.aviutl2_dir)
+    print("\n=== [Gate 2] Hygiene (UTF-8/LF/Banned/Private Paths), FFI Pin, .aul2 Lint, 0 Dup Keys & Doc Links ===")
+    g2 = gate2_hygiene_aul2_docs(repo_root, args.aviutl2_dir, skip_docs=args.skip_docs)
     print(
         f"  Text files={g2['files_checked']} | Effect keys={g2['eff_keys']} | "
+        f"FFI pix casts={g2['ffi_cast_checked']} | "
         f".aul2={g2['aul2_files']} ({g2['aul2_sections']} sections) | "
         f"Docs={g2['md_files']} .md | Errors={len(g2['errors'])} -> {'PASS' if g2['ok'] else 'FAIL'}"
     )
@@ -1170,8 +1292,8 @@ def main(argv: list[str] | None = None) -> int:
     if not g2["ok"]:
         overall_ok = False
 
-    print("\n=== [Gate 3] Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 272 User @Sections ===")
-    g3 = gate3_luajit_all_272(repo_root, args.luajit, args.require_luajit)
+    print("\n=== [Gate 3] Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 249 User @Sections ===")
+    g3 = gate3_luajit_all_sections(repo_root, args.luajit, args.require_luajit)
     if g3.get("skipped"):
         status = "SKIP" if g3["ok"] else "FAIL"
         print(f"  [{status}] {g3['reason']}")

@@ -62,16 +62,16 @@
 
 ### 1.3 Aul2Box で実戦投入している AviUtl2 モダン Script2 API
 
-Aul2Box の全 49 Script2 ファイルでは、AviUtl2 の最新ランタイム機能を積極的に活用しています。
+Aul2Box の全 39 Script2 ファイルでは、AviUtl2 の最新ランタイム機能を積極的に活用しています。
 
 | 機能 / API | Aul2Box での用途 | 推奨実装パターン |
 |---|---|---|
 | **`obj.computeshader`** (`cs_5_0`) | GPU ヒストグラム・波形・ベクトルスコープ・適応ディザ集計（`@Aul2Box_Color.anm2` と `@Aul2Box_GFX.obj2` に **5** 本内嵌） | `RWTexture2D` / `RWStructuredBuffer` UAV を結び `(ceil(w/16), ceil(h/16), 1)` で並列集計し、`obj.getpixeldata` 読戻しをゼロ化 |
-| **`--filter`** | フィルタオブジェクト対応（14 ファイル / **65** 箇所） | `if not obj.getinfo("filter") then ... end` でサイズ変更や変形をガードし、`--hide@var:filter==1` で不要項目を自動非表示 |
-| **`obj.getinfo("bpm_list")`** | タイムラインの BPM グリッドを直接取得（`FX_AudioMIR`・`@Aul2Box_Audio`・`@Aul2Box_Motion`・`@Aul2Box_Text`） | テンポ変化点 `{ {time=..., bpm=..., beat=...}, ... }` を参照し、外部音声解析なしで正確なビート同期モーションを構築 |
+| **`--filter`** | フィルタオブジェクト対応（9 ファイル / **55** 箇所） | `if not obj.getinfo("filter") then ... end` でサイズ変更や変形をガードし、`--hide@var:filter==1` で不要項目を自動非表示 |
+| **`obj.getinfo("bpm_list")`** | タイムラインの BPM グリッドを直接取得（`@Aul2Box_Spectrum`・`@Aul2Box_Audio`・`@Aul2Box_Motion`・`@Aul2Box_Text`） | テンポ変化点 `{ {time=..., bpm=..., beat=...}, ... }` を参照し、外部音声解析なしで正確なビート同期モーションを構築 |
 | **`obj.getinfo("saving")`** | 最終動画書き出し（`true`）と編集プレビュー（`false`）の判別（10 ファイル） | 書き出し時はデバッグ HUD を自動非表示にし、レイマーチ歩数や品質設定を自動で引き上げ |
 | **`obj.scene_id`** | 複数シーン（Root / Scene 1..N）間のキャッシュ・物理プール衝突防止（10 ファイル） | 状態キーに `obj.scene_id` を必ず含める（例：`(obj.scene_id or 0) * 65536 + (obj.id or obj.layer or 0)`） |
-| **`--group@` ＆ `--hide@`** | 折りたたみグループとモード連動 UI（29 ファイルで **275** 箇所の `--group@`・**493** 箇所の `--hide@`） | `--group@g_adv:詳細設定,false` のように命名し、`--hide@g_adv:mode~=2` 1 行でグループごと開閉制御 |
+| **`--group@` ＆ `--hide@`** | 折りたたみグループとモード連動 UI（29 ファイルで **343** 箇所の `--group@`・**670** 箇所の `--hide@`） | `--group@g_adv:詳細設定,false` のように命名し、`--hide@g_adv:mode~=2` 1 行でグループごと開閉制御 |
 
 ```lua
 -- AviUtl2 モダン Script2 ランタイムガード雛形（マルチシーン隔離・出力品質切替・BPM 連携）
@@ -704,7 +704,7 @@ end
 Script2 やネイティブプラグインの作成・編集後は、AviUtl2 を起動する前にリポジトリルートで以下のポータブル検証パイプラインを実行することを推奨します（Windows PowerShell・ハードコードパス完全ゼロ）。
 
 ```powershell
-# Step 1: 統合検証（Script2 指令・UTF-8/LF・全 287 Script2 HLSL の fxc.exe /WX /Ges /O3・luaJIT.dll・.aul2）
+# Step 1: 統合検証（Script2 指令・UTF-8/LF・全 288 Script2 HLSL の fxc.exe /WX /Ges /O3・luaJIT.dll・.aul2）
 python Tools/verify_all.py
 python Tools/au2_sync_check.py
 

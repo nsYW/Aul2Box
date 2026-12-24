@@ -2,7 +2,7 @@
 
 > [English](../en/CLASSIC_MIGRATION_GUIDE.md) | [简体中文](../zh-CN/CLASSIC_MIGRATION_GUIDE.md) | [日本語](../ja/CLASSIC_MIGRATION_GUIDE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [API 레퍼런스](API_REFERENCE.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **AviUtl 1.10 / ExEdit 0.92**에서 **AviUtl ExEdit2(AviUtl2)**로 전환하는 편집자를 위한 완전 역검색 인덱스입니다. 소스 코드 수준에서 개별 감사한 **총 1,277개 클래식 AviUtl1 스크립트 워크플로**(`[ティム]` · `[さつき]` · `[rikky]` · `[rikky粒子]` · `[93]`/`[93_old]` · `[Aodaruma]` · `[白水]` · `[テツ]` · `[金の髭]` · `[てつ(XIAO)]` · `[微热]` · `[Undofish]` · `[星野]` · 표준 `exedit.*`)를 **Aul2Box v1.0.0**의 **272개 선택 가능한 Script2 항목**(`[Aul2Box_Pack]` 26파일 / **200** `@Section`, `[ExEdit_Plus]` 5파일 / **55**섹션, `[Aul2Box_FX]` **10**종, 네이티브 `.aux2` 연동 **7**종)으로 즉시 찾아갈 수 있도록 정리했습니다.
+> **AviUtl 1.10 / ExEdit 0.92**에서 **AviUtl ExEdit2(AviUtl2)**로 전환하는 편집자를 위한 완전 역검색 인덱스입니다. 소스 코드 수준에서 개별 감사한 **총 1,277개 클래식 AviUtl1 스크립트 워크플로**(`[ティム]` · `[さつき]` · `[rikky]` · `[rikky粒子]` · `[93]`/`[93_old]` · `[Aodaruma]` · `[白水]` · `[テツ]` · `[金の髭]` · `[てつ(XIAO)]` · `[微热]` · `[Undofish]` · `[星野]` · 표준 `exedit.*`)를 **Aul2Box v1.0.0**의 **249개 선택 가능한 Script2 항목**(**260**개 전체 효과 키: `[Aul2Box_Pack]` 26파일 / **187**개 통합 프리셋 `@Section`, `[ExEdit_Plus]` 5파일 / **55**섹션, 네이티브 `.aux2` 연동 **7**종; 모든 플래그십 HDR/GPU/물리 엔진을 `--select` + `--group@` + `--hide@` 동적 UI로 `[Aul2Box_Pack]`에 단일 통합)으로 즉시 찾아갈 수 있도록 정리했습니다.
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 기존 AviUtl1의 병목 및 제약 | Aul2Box (AviUtl2) 네이티브 현대화 구조 |
 |---|---|
-| 32비트 보조 DLL 의존(`T_Color_Module.dll`, `T_Filter_Module.dll`, `T_RotBlur_Module.dll`, `rikky_module.dll`, OpenCV 래퍼 등) | **100% 64비트 GPU HLSL 5.0 셰이더**(전체 49개 Script2 합계 **268**개, `fxc.exe /WX /Ges /O3` 0 오류·0 경고) + **x64 C++20/AVX2 `aul2box_core.mod2`**(183 API) + **9종 `.aux2` 플러그인**(97 DXBC) |
+| 32비트 보조 DLL 의존(`T_Color_Module.dll`, `T_Filter_Module.dll`, `T_RotBlur_Module.dll`, `rikky_module.dll`, OpenCV 래퍼 등) | **100% 64비트 GPU HLSL 5.0 셰이더**(전체 **39**개 Script2 합계 **288**개 = **283** `ps_5_0` + **5** `cs_5_0`, `fxc.exe /WX /Ges /O3` 0 오류·0 경고) + **x64 C++20/AVX2 `aul2box_core.mod2`**(**211** API) + **9종 `.aux2` 플러그인**(**78** Lua 익스포트 / **131** DXBC = 총 **419** GPU 셰이더) |
 | 충돌 위험이 큰 전역 변수 전달(수동 초기화가 필요했던 광원 · 곡선 · 이미지 버퍼) | **프레임 스탬프 공유 버스 `_G._AUL2_BUS`**(`B.bus`: 휘도 `cache:aul2_luma_1..16`, `colors`, `audio`, `particle_pipe`, `lights3d`, `bezier_tracks`, `proj2d`, 수동 리셋 불필요) |
 | 매 프레임 `obj.getpixeldata()` / `putpixeldata()` CPU 리드백으로 인한 1080p/4K 프레임 드롭 | 제로 카피 VRAM 파이프라인(`tempbuffer`, `cache:`, `t0`/`t1` 직접 바인딩) 기반 서브밀리초 GPU 처리 |
 | Shift-JIS(CP932) 깨짐, 32비트 2 GB 메모리 한계, 스크립트 명칭 충돌 | 엄격 UTF-8(BOM 없음), x64 선형 FP16 HDR, 프로젝트 호환용 정식 일본어 `@Section` 키 + **20개 4개 국어 `.aul2`** 자동 한국어 로컬라이징 |
@@ -41,20 +41,20 @@
 
 ## 1. 모션 연출 · 분할 등장 · 복제 배열 · 동적 그리드 · 점멸
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Motion.anm2`(16섹션) 및 `Script\[ExEdit_Plus]\@ExEdit_Plus.anm2`(25섹션).
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Motion.anm2`(14섹션) 및 `Script\[ExEdit_Plus]\@ExEdit_Plus.anm2`(25섹션).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
 | `[さつき]` `TVオンオフ`, `伸縮登場`, `ぽよよーんと登場`, `ADC_標準登場`; `[ティム]` `リール回転T` | `@Aul2Box_Motion.anm2 :: @定番登場` | 대표 키네틱 입퇴장 5종(TV 온오프 / 탄성 / 신축 / 분할 / 스텝), 입장·퇴장·양방향 지원 |
 | `[さつき]` `分割登場-スライス`, `分割登場-回転`, `分割登場-四角`, `明滅登場` | `@Aul2Box_Motion.anm2 :: @分割登場` | 4종 분할 입퇴장 × 5종 시차 순서(정방향/역방향/중앙/양끝/랜덤) |
-| `[さつき]` `カード表裏`, `裏面塗りつぶし`, `twitchっぽいもの`; `[ティム]` `twitchっぽいものT`; `[てつ(XIAO)]` `折り畳み` | `@Aul2Box_Motion.anm2 :: @カード折紙` | 카드 앞뒤 반전 / 종이접기 / 슬라이드 컷 / Twitch / 3D 페이지 컬 / 아이리스 셔터 |
+| `[さつき]` `カード表裏`, `裏面塗りつぶし`, `twitchっぽいもの`; `[ティム]` `twitchっぽいものT`; `[てつ(XIAO)]` `折り畳み` | `@Aul2Box_Motion.anm2 :: @カード折紙` / `@Aul2Box_Stylize.anm2 :: @ランダムフィルタ` | 카드 앞뒤 반전 / 종이접기 / 슬라이드 컷 / 3D 페이지 컬 / 아이리스 셔터(`Twitch抽動` 프리셋은 `@ランダムフィルタ`에 통합) |
 | `[rikky]` `@スライドカット`(보통/원형/부채꼴/사선/스틱) | `@Aul2Box_Motion.anm2 :: @スライド切替` | 다층 시차 컬러 & 이미지 와이프 전환 5방식 × 5종 이징 |
-| `[rikky]` `立体化(R)` | `@Aul2Box_Motion.anm2 :: @立体化` | `aul2box_core.extrude_3d` AVX2 가속 3D 픽셀 돌출 |
+| `[rikky]` `立体化(R)` | `@Aul2Box_PixelCloud.anm2 :: @画素3D展開` | `多層立体押出` 프리셋(`aul2box_core.extrude_3d` AVX2 가속 3D 픽셀 돌출) |
 | `[ティム]` `直方体展開`, `ルービックキューブ配置V2`, `バニシングポイント2`, `ツイスター` | `@Aul2Box_Motion.anm2 :: @展開と立方` | 직육면체 전개 / 루빅스 큐브 / 소실점 공간 / 나선 트위스터 |
 | `[Aodaruma]` `@Repeater`; `[さつき]` `円形並べ`, `一方向に並べる`, `ハチの巣`, `画像ループ2`; `[ティム]` `@簡易リピーター`; `[テツ]` `Z軸ループ`, `円形に並んだｵﾌﾞｼﾞｪｸﾄ`; `[金の髭]` `@GH3Dリピート` | `@Aul2Box_Motion.anm2 :: @複製配列` | 7종 배열(직선 / 방사 / 격자 / 3D 나선 / 신축 분할 / 파형 복제 / 3D 리피트) |
 | `[Aodaruma]` `@Partition&Flex`(2D 배치 / 1D 플렉스 / 분할) | `@Aul2Box_Motion.anm2 :: @動的グリッド` | 재귀 2D BSP 몬드리안/벤토 그리드 · 1D 신축 플렉스 · 이미지 BSP |
 | `[テツ]` `巻く`, `巻く（裏面）`, `ブラインド`, `渦` | `@Aul2Box_Motion.anm2 :: @巻物と渦3D` | 3D 아르키메데스 나선 두루마리(뒷면 텍스처 지원) · 양개형 3D 문 · 3D 소용돌이 깔때기 |
-| `[さつき]` `ランダム点滅`, `しきい値フィルタ`, `透明度ランダム変化`, `ランダム明滅 1–2`, `ループANM`; `[テツ]` `@フェード+α`(4종) | `@Aul2Box_Motion.anm2 :: @確率と明滅` | 랜덤 점멸 · 임계 게이트 · 2D/3D 점멸군 · 루프 ANM · 페이드+5종 효과 |
+| `[さつき]` `ランダム点滅`, `しきい値フィルタ`, `TAランダム拡大`, `透明度ランダム変化`, `ランダム明滅 1–2`, `ループANM`; `[テツ]` `@フェード+α` | `@Aul2Box_Stylize.anm2 :: @ランダムフィルタ` | 통합 2임계치+간격 트리거 엔진(`ランダム明滅拡大` · `カスタム閾値` 프리셋) |
 | `[さつき]` `円移動`, `ランダム複数回転`, `ランダム軌道`, `ランダム軌道_方向`; `[ティム]` `@TrackingラインEasy`, `@ストロークT`; `[rikky]` `@ライン＊(R)` | `@Aul2Box_Motion.anm2 :: @周回と軌道` | 원 이동 · 다중 회전 · CR 랜덤 궤도 · 레이어 동기 진동 · 9슬라이스 패스 변형 · 3D 궤적 띠 매핑 |
 | `[rikky]` `スライドパズル2`, `パズル風ランダム`, `乙女ゲーム...ED`; `[Aodaruma]` `@ClipFigures`, `RepeatingClip` | `@Aul2Box_Motion.anm2 :: @パズル組替` | 15퍼즐 + 10종 격자 재배열 / 플랫 도형 버스트 / 다층 기하 다이아 전환 |
 | `[白水]` `通常弾`, `QED「495年の波紋」`, `画像ループ 透明度ランダム`, `それらしき角度に傾ける` | `@Aul2Box_Motion.anm2 :: @弾幕と追向` | 방사 벽반사 탄막 / 다파 링 탄막 / BPM 격자 점멸 / 이동 벡터 자동 진행 방향 정렬 |
@@ -67,17 +67,16 @@
 
 ## 2. 글리치 · 랜덤 래스터 · 픽셀 스트레치 · 스케치 · 스타일화
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Stylize.anm2`(13섹션).
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Stylize.anm2`(12섹션).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
-| `[ティム]` `ブロックラスターT`; `[白水]` `斜めラスター`(검은 테두리 없는 밴드) | `@Aul2Box_Stylize.anm2 :: @ランダム帯` | 블록/랜덤/사인파/격자 단차 + 기본 `自動鏡` 미러 경계 보호 + 끝단 테이퍼 + RGB 색수차 |
-| `[さつき]` `ランダムラスター`, `ランダム色ずれ`; `[Aodaruma]` `簡易Glitch++(派生)` | `@Aul2Box_Stylize.anm2 :: @乱数ラスター` | 2단계 임계 랜덤 래스터 / 랜덤 색수차 / 블록 파형 / 사선 래스터 |
+| `[さつき]` `ランダムラスター`, `ランダム色ずれ`, `twitchっぽいもの`, `ランダム点滅`, `TAランダム拡大`, `しきい値フィルタ`; `[ティム]` `ブロックラスターT`; `[白水]` `斜めラスター`; `[Aodaruma]` `簡易Glitch++(派生)` | `@Aul2Box_Stylize.anm2 :: @ランダムフィルタ` | **통합 2임계치+간격 랜덤 트리거 필터**(6종 프리셋: `ランダムラスター` / `ランダム色ずれ` / `Twitch抽動` / 기본 `自動鏡` 미러 경계 보호 `ランダム帯変形` / `ランダム明滅拡大` / `カスタム閾値`) |
 | `[Aodaruma]` `Modulator`; `[白水]` `JPG劣化`, `CrushJPG`; `[ティム]` `サイクルビットシフト` | `@Aul2Box_Stylize.anm2 :: @デジタル崩壊` | PCG 글리치 / 주사선 Modulator / 실제 JPEG 열화 / DCT 블록 붕괴 |
 | `[ティム]` `低解像度T`; `[白水]` `ノイズ`(anm/obj) | `@Aul2Box_Stylize.anm2 :: @VHSテープ` | 물리 NTSC YIQ 아날로그 VHS 열화 및 LED/CRT 저해상도 |
 | `[93_old]` `@Stretch`(引き延ばし / 自動) | `@Aul2Box_Stylize.anm2 :: @引き延ばし` | 3대역 중앙 신축 / 수동·자동 방향 픽셀 스트레치 / 끝단 클램프 신축 |
 | `[93_old]` `Contour` | `@Aul2Box_Stylize.anm2 :: @等高線` | 기울기 정규화 안티앨리어싱 등고선 / 단채 지형도 / 3D Z적층 테라스 |
-| `[Aodaruma]` `@OriginalToon`(SaveToon / Main) | `@Aul2Box_Stylize.anm2 :: @質感トゥーン` | 휘도 대역별 프로시저럴/공유 버스 스크린톤 및 먹선 윤곽 툰 |
+| `[Aodaruma]` `@OriginalToon`(SaveToon / Main); `[ティム]` `@網点分解T`, `ハーフトーンT`, `ライントーンT`; `[テツ]` `ニュースプリント` | `@Aul2Box_Stylize.anm2 :: @質感トゥーン` | 통합 `網点＆漫画トゥーン`(3모드: `漫画トゥーン` 스크린톤 & 먹선 윤곽 / `CMYK印刷網点` 4판·RGB·3별색·신문 / `単色ハーフトーン`) |
 | `[ティム]` `グラフィックペンT`, `ノート用紙T`, `チョーク・木炭T`, `ブラスターT`, `ラフ画線T` | `@Aul2Box_Stylize.anm2 :: @ペン版画調` | GPU 5종 판화·스케치(펜화 / 노트지 / 목탄화 / 석고 / 8방향 러프 선화) |
 | `[てつ(XIAO)]` `Canny`, `PencilSketch`, `Stylization`, `エッジ保存フィルタ`, `鮮明化`; `[ティム]` `ライン抽出T`, `ラフエッジ`, `色付きエッジ抽出` | `@Aul2Box_Stylize.anm2 :: @線画スケッチ` | 12종 GPU 선화·소묘(DoG/Scharr/Canny/러프 선·엣지/흑백·컬러 연필/만화/디테일/RF&NC/드라이브러시) |
 | `[rikky]` `@カケアミ`; `[ティム]` `点描T` | `@Aul2Box_Stylize.anm2 :: @油絵筆致` | 이방성 Kuwahara 유화 / 해석적 해칭 / 3D GGX Voronoi 점묘 |
@@ -89,7 +88,7 @@
 
 ## 3. 색보정 · 톤 커브 · 채널 믹서 · 자동 균등화 · 하프톤 · 디더링
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Color.anm2`(12섹션). 본격 시네마 ACES 2.0 및 스코프는 `ColorIO.aux2`를 함께 사용할 수 있습니다.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Color.anm2`(10섹션). 본격 시네마 ACES 2.0 및 스코프는 `ColorIO.aux2`를 함께 사용할 수 있습니다(인쇄 망점은 `@Aul2Box_Stylize :: @質感トゥーン`에 통합).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
@@ -98,9 +97,9 @@
 | `[ティム]` `イコライズ`, `シャドウ・ハイライト`, `バイアス消去`, `粒状化` | `@Aul2Box_Color.anm2 :: @自動補正` | FFI 256계조 CDF 균등화 / 공간 마스크 명암 복원 / 조명 균일화 / 3종 필름 그레인 |
 | `[ティム]` `@カメレオン効果`(배경 / 적응) | `@Aul2Box_Color.anm2 :: @環境馴染み` | 배경 프레임 자동 Oklab 색 동화 + 공유 슬롯 동기화 + 자동 역광 라이트 랩 |
 | `[ティム]` `@多色グラデーション`, `テトラトーン`, `トライトーン`, `簡易コロラマ`, `虹色/4色グラデ`; `[Aodaruma]` `@MG_GradationMap_remake`; `[rikky]` `グラデーション(R)`; `[白水]` `@グラデーションエディタ`, `部分グラデ`; `[さつき]` `段階グラデ`; `[93_old]` `4色グラデ(円)`; `[てつ(XIAO)]` `カラーマップ` | `@Aul2Box_Color.anm2 :: @グラデ地図` | 9모드(휘도 맵/선형/방사/원뿔/4모서리/무지개/3색조/4색조/색채 순환) × Oklab/Oklch/Linear |
-| `[ティム]` `ブリーチバイパス`, `パステル調`, `金属質`, `黄金質`, `単色化(T/T2)`, `色抜き`; `[さつき]` `塗りつぶし`, `RGB色調補正`, `色ずれ分解`; `[白水]` `DecompRGB` | `@Aul2Box_Color.anm2 :: @定番色調` | 16종 대표 프리셋 + 3×4 RGB 행렬 + RGB 단일 채널 분해 + 컬러 버스 연동 |
+| `[ティム]` `ブリーチバイパス`, `パステル調`, `金属質`, `黄金質`, `単色化(T/T2)`, `色抜き`; `[さつき]` `塗りつぶし`, `RGB色調補正`, `色ずれ分解`; `[白水]` `DecompRGB`; 시네마 HDR 포스트 | `@Aul2Box_Color.anm2 :: @シネマ調色` | 통합 5프리셋: `シネマAgX調色` / `GfxCore映画ポスト`(HDR 블룸 + 7파장 색수차 + LUT) / `定番RGB・色調`(대표 16프리셋 + 3×4 행렬 + 컬러 버스) / `単色・デュオトーン` / `油彩クワハラ・粒子` |
 | `[ティム]` `２値化`, `２値化RGB`; `[rikky]` `dithering`; `[白水]` `@二値化`; `[さつき]` `2値化ノイズ`; `[てつ(XIAO)]` `二値化` | `@Aul2Box_Color.anm2 :: @ディザ二値` | 11종 알고리즘(IGN/R2/Bayer/4커널 오차 확산/Otsu/Kittler/평균/비율/STBN/노이즈) + RGB/RGBA 독립 & 와이프 |
-| `[ティム]` `@網点分解T`, `ハーフトーンT`, `ライントーンT`; `[テツ]` `ニュースプリント` | `@Aul2Box_Color.anm2 :: @印刷網点` | 6모드(CMYK/단색/선망/RGB/3별색/신문지) × 5망점 형상, 알파 투명 지원 |
+| `[ティム]` `@網点分解T`, `ハーフトーンT`, `ライントーンT`; `[テツ]` `ニュースプリント` | `@Aul2Box_Stylize.anm2 :: @質感トゥーン` | 통합 `CMYK印刷網点`(CMYK 4판/RGB/3별색/신문지) & `単色ハーフトーン`, 알파 투명 지원 |
 | `[ティム]` `簡易減色`, `減色パレット`, `メディアンカット`, `ポスタリゼーション`, `最大/最小`; `[てつ(XIAO)]` `膨張収縮`, `モルフォロジー`, `減色クラスタリング`, `適応的二値化` | `@Aul2Box_Color.anm2 :: @減色と形態` | GPU/Wu/K-Means++ 감색 + 모폴로지 7연산 + 적응 이진화 |
 | 시네마 HDR 색보정 · `.cube` 3D LUT · 필름 할레이션 | `@Aul2Box_Color.anm2 :: @シネマ調色` / `@3DLUT` / `@ハレーション` | `ColorIO.aux2`와 결합하여 ACES 2.0 / 10 Log IDT / GPU 스코프 / `.exr` 입출력 지원 |
 
@@ -108,16 +107,16 @@
 
 ## 4. 블러 · 자동 모션 블러 · 3D 카메라 DOF · 영역 내 처리 · 선명화
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2`(10섹션). 초고속 필터 및 광류 RSMB는 `PerfOpt.aux2` · `CompKit.aux2`와 병행할 수 있습니다.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2`(8섹션). 초고속 필터 및 광류 RSMB는 `PerfOpt.aux2` · `CompKit.aux2`와 병행할 수 있습니다.
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
-| `[さつき]` `自動方向ブラー`; `[93_old]` `オートブラー+` | `@Aul2Box_Blur.anm2 :: @自動ブラー` | XY 병진 · Z 확대 · RZ 회전 궤도 속도 벡터 자동 모션 블러 + 속도 연동 색수차(실사 광류는 `CompKit RSMB`) |
-| `[93]` `@OBJ Reader :: @深度ボケ`, `@TA-DepthEffector`; `[93_old]` `偽被写界深度2/2c`, `カメラ自動透過B`; `[さつき]` `カメラ深度ぼけPlus` | `@Aul2Box_Blur.anm2 :: @深度ボケ` | 진정 3D 카메라 초점 평면/구면 DOF 보케 · 거리 자동 투명 · 전/후경 안개 착색(하드웨어 3D 깊이는 `CompKit Z-Defocus`) |
+| `[さつき]` `自動方向ブラー`; `[93_old]` `オートブラー+` | `@Aul2Box_Blur.anm2 :: @動感ブラー` | `自動速度追従` 프리셋: XY 병진 · Z 확대 · RZ 회전 궤도 속도 벡터 자동 모션 블러 + 속도 연동 색수차(실사 광류는 `CompKit RSMB`) |
+| `[93]` `@OBJ Reader`(심도 보케), `@TA-DepthEffector`; `[93_old]` `偽被写界深度2/2c`, `カメラ自動透過B`; `[さつき]` `カメラ深度ぼけPlus` | `@Aul2Box_Blur.anm2 :: @レンズボケ` | `カメラ深度ボケ` & `深度マップボケ` 프리셋: 진정 3D 카메라 초점 평면/구면 DOF 보케 · 거리 자동 투명 · 전/후경 안개 착색(하드웨어 3D 깊이는 `CompKit Z-Defocus`) |
 | `[白水]` `領域内ぼかし`, `領域内モザイク`, `頂点指定モザイク` | `@Aul2Box_Blur.anm2 :: @領域内処理` | 알파 윤곽 엄격 유지 영역 내 블러/모자이크 & 4점 앵커 투시 모자이크/국소 블러 |
-| `[ティム]` `@T_RotBlur_Module`(6섹션); `[テツ]` `回転ブラー` | `@Aul2Box_Blur.anm2 :: @動感ブラー` | GPU 8모드(회전/방사/방향/소용돌이/하드 스미어 3종/단방향 코멧) |
+| `[ティム]` `@T_RotBlur_Module`(6섹션); `[テツ]` `回転ブラー` | `@Aul2Box_Blur.anm2 :: @動感ブラー` | 통합 5프리셋 GPU 모션 블러(`方向ブラー` / `放射ブラー` / `回転ブラー`[소용돌이·하드 스미어 포함] / `自動速度追従` / `片側ブラー`) |
 | `[ティム]` `@T_RandomBlur_Module`(3섹션); `[てつ(XIAO)]` `メディアン`, `バイラテラル`, `Meanshift`; `[白水]` `拡散`, `拡散_hkmod` | `@Aul2Box_Blur.anm2 :: @エッジ保持` | 바이래터럴 / 가이드 / 미디언 / 4종 랜덤 산란 / Kuwahara 유화 / 경계보존 선명화 |
-| `[rikky]` `少々ぼかし`; `[てつ(XIAO)]` `ガウシアンブラー`, `フィギュアブラー` | `@Aul2Box_Blur.anm2 :: @レンズボケ` | 원형 및 5~9각형 조리개 보케 / 선형 가우시안 / 틸트시프트 DOF |
+| `[rikky]` `少々ぼかし`; `[てつ(XIAO)]` `ガウシアンブラー`, `フィギュアブラー` | `@Aul2Box_Blur.anm2 :: @レンズボケ` | `薄レンズボケ`(원형 및 5~9각형 조리개 보케 · 선형 가우시안) & `チルトシフト` 프리셋 |
 | `[93_old]` `発光(軽量)`; `[てつ(XIAO)]` `ディフュージョン` | `@Aul2Box_Blur.anm2 :: @抗閃光発光` | Jimenez 13-Tap 플리커 방지 블룸 & Dual-Kawase Karis HDR(`PerfOpt Fast Glow` 지원) |
 | `[ティム]` `スターバースト` | `@Aul2Box_Blur.anm2 :: @光条星芒` | 다광선 회절 스타 글린트 & 분광 색수차 |
 | `[ティム]` `シャープT`; `[白水]` `@Kernel`(6종); `[てつ(XIAO)]` `ボックスブラー`, `ソーベル`, `ラプラシアン` | `@Aul2Box_Blur.anm2 :: @CAS鮮鋭化` / `@畳み込み核` | AMD FidelityFX CAS 선명화 + 3×3/5×5 컨볼루션 커널 8종 |
@@ -126,30 +125,27 @@
 
 ## 5. 조명 · 프로시저럴 광학 플레어 · 2D GI · 3D 다중 광원 버스
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Light.anm2`(7섹션), `FX_RadianceGI.anm2` · `FX_Relight25D.anm2`.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Light.anm2`(6섹션).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
-| `[ティム]` `@カスタムフレア`(전 17섹션) 및 `Lensflare.obj` | `@Aul2Box_Light.anm2 :: @光学フレア` | 100% 프로시저럴 다중 요소 HDR 광학 렌즈 플레어(복합 4종 + 단일 요소 7종, `CompKit Optical Flares` 병용 가능) |
+| `[ティム]` `@カスタムフレア`(전 17섹션) 및 `Lensflare.obj`; `[ティム]` `ミラーT`, `ぼかしミラー`; 2.5D PBR 리라이팅 | `@Aul2Box_Light.anm2 :: @光学フレア` | 통합 5프리셋 광학 & 리라이팅 엔진: `光学レンズフレア`(복합/단일 요소) / `アナモフィック光条` / `2.5D法線PBR再照明`(JFA 베벨 · 홍채 · SSR) / `グロー再照明` / `プリズム光環`(`CompKit Optical Flares` 병용 가능) |
 | `[93]` `@GEN-VERTEX :: @Light`, `@GetColor-V2R :: @GCv2[Light]`; `[93_old]` `Lightオブジェクト化`, `SpotLight(3D)`; `[Aodaruma]` `@3Dobject :: @光源設置/@光源初期化`; `[テツ]` `スポットライト` | `@Aul2Box_Light.anm2 :: @3D光源` | 프레임 스탬프 공유 버스 `_G._AUL2_BUS.lights3d`로 점광/평행광/볼류메트릭 스포트 원뿔 다중 송신(수동 리셋 불필요) |
 | `[93]` `@GetColor-V2R :: @マテリアル[Lighting]`; `[93_old]` `反射適用`; `[Aodaruma]` `RikkyReflection`, `@3Dobject :: @反射/@屈折設定` | `@Aul2Box_Light.anm2 :: @3D材質光` | 공유 3D 광원 버스 연동 Blinn-Phong/GGX 경면 조명 · 3D 유리 굴절 · 섀도 착색 · 법선 확인 |
 | `[ティム]` `@ライトバースト`(기본/확장) | `@Aul2Box_Light.anm2 :: @体積光線` | 볼류메트릭 갓레이 광선 + 수면 파동 코스틱스 |
-| `[ティム]` `ミラーT`, `ぼかしミラー` | `@Aul2Box_Light.anm2 :: @光フレア` | 가로형 아나모픽 플레어 / 2.5D PBR 리라이팅 / 평면 거울 / SSR |
-| 2D 전역 조명 GI · 환경 차폐 GTAO · SDF 플라즈마 아크 | `@Aul2Box_Light.anm2 :: @2D間接光` / `@プラズマ弧` | Sannikov 2D Radiance Cascades GI + 2.5D GTAO + SDF 윤곽 플라즈마 아크 |
+| 2D 전역 조명 GI · 환경 차폐 GTAO · SDF 플라즈마 아크 | `@Aul2Box_Light.anm2 :: @2D間接光` / `@プラズマ弧` | GfxCore GPU 2D Radiance Cascades GI + JFA SDF 차폐 + 2.5D GTAO + SDF 윤곽 플라즈마 아크 |
 
 ---
 
 ## 6. 마스크 · 특수 클립 · 다각 모자이크/부분 효과 · 붓터치 마스크 · 42종 블렌드 · 뉴모피즘
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Mask.anm2`(13섹션).
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Mask.anm2`(11섹션).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
 | `[rikky]` `@中二病エンディング風ver2 :: @イメージ保存`; `[ティム]` `輝度ワイプ`, `透明度指定` | `@Aul2Box_Mask.anm2 :: @輝度マップ保存` | 제로 카피 VRAM 저장(`cache:aul2_luma_1..16`)으로 하위 셰이더 `t1`에 직접 전달 |
-| 8종 해석적 하프톤 알파 컷아웃(저장 휘도 맵 직독) | `@Aul2Box_Mask.anm2 :: @ハーフトーン抜` | `fwidth` 안티앨리어싱 8형상(원/사각/마름모/육각/삼각/선망/십자/별) × 5구동원 |
+| 8종 해석적 하프톤; `[rikky]` `多角形モザイクマスク`, `格子マスク`, `モザイクマスク(R)`, `部分簡易フィルタ`, `簡易変形フィルタ`; `[ティム]` `@任意多角形カット`(A/B) | `@Aul2Box_Mask.anm2 :: @ハーフトーン抜` | 통합 3프리셋 마스크 엔진: `ハーフトーン抜`(8형상 `fwidth` 하프톤 · 저장 휘도 `t1` 직독) / `多角モザイク抜`(5형상 모자이크 타일 · 휘도 맵 구동) / `多角部分効果`(3~16꼭짓점 다각형 부분 모자이크/블러/착색/발광/윤곽/절단/3D 추출) |
 | `[さつき]` `片側ぼかし`, `ギザ円`, `三角`, `斜め三角`, `切れ込み`, `もっと!?斜め`, `斜めEX`, `簡易変形マスク`; `[白水]` `反転斜めクリッピング`, `境界ノイズぼかし` | `@Aul2Box_Mask.anm2 :: @特殊クリップ` | 8종 핵심 특수 클리핑을 GPU 안티앨리어싱 1섹션으로 통합 |
-| `[rikky]` `多角形モザイクマスク`, `格子マスク`, `モザイクマスク(R)` | `@Aul2Box_Mask.anm2 :: @多角モザ抜` | 5형상 타일(사각/육각/삼각/원형/이축격자) × 5출현 양식 + 휘도 맵 구동 |
-| `[rikky]` `部分簡易フィルタ`, `簡易変形フィルタ`; `[ティム]` `@任意多角形カット`(A/B) | `@Aul2Box_Mask.anm2 :: @多角部分効果` | 3~16꼭짓점 임의 요철 다각형 부분 모자이크/블러/착색/발광/윤곽/절단 이동/3D 추출 |
 | `[テツ]` `お絵かきマスクver3` | `@Aul2Box_Mask.anm2 :: @筆跡マスク` | 최대 16점 스플라인 브러시 마스크(진행 그리기 · 가변 폭 · 표시/소거/궤적 칠하기) |
 | `[白水]` `BackDifference`, `フレームバッファ上書き` | `@Aul2Box_Mask.anm2 :: @背景差分抜` | GPU 배경 차분 키어(첫 프레임 자동 취득/공유 슬롯/하위 레이어, Oklab/RGB 거리 + 스필 억제) |
 | `[白水]` `滑らか縁取り` | `@Aul2Box_Mask.anm2 :: @滑らか縁取` | 해석적 SDF 메타볼 다층 매끄러운 외곽선 · 2색 그라데이션 · 내외 발광 |
@@ -163,7 +159,7 @@
 
 ## 7. 렌즈 왜곡 · 워프 · 바람 깃발 · 2D 이미지 모프 · 퍼펫 핀
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Lens.anm2`(10섹션), 고급 유체/페이지 컬은 `FX_TurbulenceWarp.anm2`.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Lens.anm2`(11섹션).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
@@ -172,7 +168,8 @@
 | `[93]` `旗`; `[ティム]` `はためき`, `風揺れT`, `ゆらめき` | `@Aul2Box_Lens.anm2 :: @風揺れ布` | 진자 바람 흔들림+가로 반복 / 4변 고정 선택 3D Simplex-fBm 깃발(법선 조명) / GPU 격자 일렁임 |
 | `[さつき]` `各辺を伸縮させる`, `引き伸ばし`, `回転万華鏡`, `蝶`; `[rikky]` `@全方位ミラー`(1/2) | `@Aul2Box_Lens.anm2 :: @伸縮と変形` | 각 변 신축 / GPU 회전 만화경 / 3D 나비 날갯짓 / 오디오 다각형 변형 / GPU 360° 방위 미러 |
 | `[rikky]` `@中二病エンディング風ver2`(단독/라이트) | `@Aul2Box_Lens.anm2 :: @輝度伸縮光` | GPU 휘도 구동 방사 신축 돌출 + 볼류메트릭 빛의 벽 투영(휘도 맵 연동) |
-| `[93]` `DisplacementMap-B`; `[93_old]` `@ディスプレイスメントマップB`, `震えるB`; `[Aodaruma]` `@UVmapping_tester`; `[rikky]` `newガラス球`, `ロール巻取`; `[ティム]` `つまむ`, `ぷよぷよT`, `渦`; `[さつき]` `振動Plus`, `歪曲-カメラ` | `@Aul2Box_Lens.anm2 :: @光学波紋` | 10종 광학 워프(3방식 공유 슬롯 UV 변위 · 배경 굴절 유리구 · 캣아이 보케 · 관성 셰이크 · 핀치/출렁/파문/두루마리/위장) |
+| `[93]` `DisplacementMap-B`; `[93_old]` `@ディスプレイスメントマップB`, `震えるB`; `[Aodaruma]` `@UVmapping_tester`; `[rikky]` `newガラス球`, `ロール巻取`; `[ティム]` `つまむ`, `ぷよぷよT`, `渦`; `[さつき]` `振動Plus`, `歪曲-カメラ`; 난류/POM/페이지 컬 | `@Aul2Box_Lens.anm2 :: @光学波紋` | 11종 광학 & 난류 워프: `乱流ワープ`(Bridson SDF Curl / OpenSimplex2S / Gabor / Phasor / 액화 / POM / 페이지 컬) + 3방식 공유 슬롯 UV 변위 · 유리구 · 캣아이 보케 · 관성 셰이크 |
+| 2D 유체 잉크 연기 & Gray-Scott 반응확산 | `@Aul2Box_Lens.anm2 :: @流体反応` | 2D MacCormack Navier-Stokes 유체 & Gray-Scott 반응확산(자동 GPU→CPU→HLSL) |
 | `[rikky]` `レンズディストーション`; `[ティム]` `極座標変換T`, `色収差`; `[テツ]` `魚眼レンズ`; `[星野]` `OpticsCompensation_s` | `@Aul2Box_Lens.anm2 :: @レンズ歪み` | Brown-Conrady / 어안 / 광학 보정 / 극좌표 + 5종 보간(EWA 포함) + 7파장 색수차 |
 | `[白水]` `角度補正`; `[Aodaruma]` `平行四辺形` | `@Aul2Box_Lens.anm2 :: @四点透視` | DLT 4점 투시 호모그래피 보정(EWA 안티앨리어싱) |
 | `[てつ(XIAO)]` `メビウス変換`, `ドロステ効果` | `@Aul2Box_Lens.anm2 :: @等角変形` | 해석적 `SampleGrad` 뫼비우스 / Droste 나선 / 푸앵카레 쌍곡 원판 |
@@ -182,7 +179,7 @@
 
 ## 8. 파쇄 · 유리 파쇄 · 직소 · 멀티 슬라이서 · 도미노 · 연소/용해
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Fracture.anm2`(5섹션) 및 `FX_XPBD_Physics.anm2`.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Fracture.anm2`(5섹션) 및 `@Aul2Box_Physics2D.anm2 :: @2D剛体`(XPBD Voronoi 파쇄 / 천 깃발 / 소프트바디 모드).
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
@@ -196,15 +193,12 @@
 
 ## 9. 텍스트 애니메이션(TA) · 공간장 · 자유 배치 · 프레임/통합 · 일본어 IME 타이핑
 
-주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Text.anm2`(10섹션) 및 `@Aul2Box_Text3D.obj2`(4섹션). 가변 폰트 및 MTSDF는 `TextVec.aux2`로 확장 가능합니다.
+주요 파일: `Script\[Aul2Box_Pack]\@Aul2Box_Text.anm2`(7섹션) 및 `@Aul2Box_Text3D.obj2`(4섹션). 가변 폰트 및 MTSDF는 `TextVec.aux2`로 확장 가능합니다.
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
-| `[さつき]` `TA標準登場/2`, `TA標準移動`, `TAぼかし登場 1–3`, `TA拡大縮小で登場 1–2`, `TA字間移動`, `TA回転停止`, `TAタイピングA`; `[93]` `TA-Normal`; `[93_old]` `TA-Easeing`; `[ティム]` `な～さりい☆らいむ風TA` | `@Aul2Box_Text.anm2 :: @TA定番演出` | 25종 원클릭 TA + 2차 스프링 자유 보간 + 타이핑(6순서) |
-| `[さつき]` `TA分裂`, `TA陰陽玉`, `TAランダム文字`, `TAぽよよん`, `TA起き上がり`, `TA数珠つなぎ`, `TA移動軌跡`, `TA指定順`, `TA標準登場(行)`, `TA横スクロール(行)`, `TA登場(pos2)` | `@Aul2Box_Text.anm2 :: @TA拡張演出` | 확장 10종(분열/음양옥/랜덤 문자/통통 탄성/일어나기/구슬 연결/궤적/지정 순번/행 등장/단축 블러) |
-| `[93]` `TA-Field`, `TA-Effector`, `TA-Noise`; `[93_old]` `SphericalField`, `Effector(Line)`, `個別シャドーB`; `[Aodaruma]` `@CycleAffect` | `@Aul2Box_Text.anm2 :: @TA空間場` | 5종 3D 필드 이펙터(구면 파문 / 점선 평면 / 3D 노이즈 / 원환 초점 / 방사 그림자) |
-| `[93]` `TA-Anchour`; `[93_old]` `DelayTrack`, `ランダムアンカー`, `個別座標再配置 1–2`; `[Aodaruma]` `VariableTrack`, `kerning`; `[さつき]` `TA個別用拡大回転`, `TA位置調整`, `TAテキスト配置`, `TA操作SP`; `[金の髭]` `TA座標/回転/ズーム/透明度ずらし` | `@Aul2Box_Text.anm2 :: @TA自由配置` | 개별 앵커 / 번호 시프트 / 랜덤 기준점 / 지연 수치 트랙 / 개별 확축 회전 |
-| `[93]` `TA-Gradation`; `[93_old]` `単色化B/C`, `個別カラー`, `背景色同化` | `@Aul2Box_Text.anm2 :: @TA着色` | 다색 Oklab 그라데이션(5축) / 팔레트 순환 / 번호 단색 / 배경색 동화 |
+| `[さつき]` `TA標準登場/2`, `TA標準移動`, `TAぼかし登場 1–3`, `TA拡大縮小で登場 1–2`, `TA字間移動`, `TA回転停止`, `TAタイピングA`, `TA分裂`, `TA陰陽玉`, `TAランダム文字`, `TAぽよよん`, `TA起き上がり`, `TA数珠つなぎ`, `TA移動軌跡`, `TA指定順`, `TA標準登場(行)`, `TA横スクロール(行)`, `TA登場(pos2)`, `TA個別用拡大回転`, `TA位置調整`, `TAテキスト配置`, `TA操作SP`; `[93]` `TA-Normal`, `TA-Anchour`; `[93_old]` `TA-Easeing`, `DelayTrack`, `ランダムアンカー`, `個別座標再配置 1–2`; `[Aodaruma]` `VariableTrack`, `kerning`; `[金の髭]` `TA座標/回転/ズーム/透明度ずらし`; `[ティム]` `な～さりい☆らいむ風TA` | `@Aul2Box_Text.anm2 :: @TA定番演出` | **통합 3카테고리 텍스트 애니메이터**: `定番登場`(27종 + 스프링 + 타이핑) / `拡張演出`(10종) / `自由配置・円形`(6종: 개별 앵커 · 번호 시프트 · 지연 수치 트랙 등) |
+| `[93]` `TA-Field`, `TA-Effector`, `TA-Noise`, `TA-Gradation`; `[93_old]` `SphericalField`, `Effector(Line)`, `個別シャドーB`, `単色化B/C`, `個別カラー`, `背景色同化`; `[Aodaruma]` `@CycleAffect` | `@Aul2Box_Text.anm2 :: @TA空間場` | **통합 3카테고리 공간장 & 착색**: `3D空間場`(5종 3D 필드) / `文字別着色・グラデ`(4종 Oklab 그라데이션 · 팔레트 · 동화) / `空間＋着色複合`(1패스 복합) |
 | `[rikky]` `脅迫文っぽいテキスト`, `枠付きテキスト*`, `TAつるし紐`, `テキスト2色グラデ`; `[テツ]` `@ﾃｷｽﾄに枠`; `[白水]` `Text グラデーション`, `グラデーションテキスト` | `@Aul2Box_Text.anm2 :: @切抜枠文字` | 오려붙이기 풍(망점 배경 포함) / 5종 도형 프레임 / 매달린 실 / 접힌 리본 틀 / 리본 루프 |
 | `[rikky]` `テキスト一枚化*`, `テキスト行化*`, `個別中点移動*`, `立方体テキスト*`, `立体音声テキスト` | `@Aul2Box_Text.anm2 :: @文字統合` | 통합 렌더링 / 중간점 연동 / 문자 큐브 / 오디오 복셀 텍스트 |
 | `[rikky]` `カラオケ字幕`, `映画エンドロール`, `自動改行`, `@説明下線`; `[さつき]` `TA円形`, `TA字間XY`, `TAテキスト枠`; `[93]` `TA-Arrange`; `[白水]` `Text 字間調整`, `Text 背景`; `[金の髭]` `TA個別螺旋` | `@Aul2Box_Text.anm2 :: @文字組版` | 9종 조판(가라오케 / 엔딩 크레딧 / 자동 배경 박스 / 형광 밑줄 / 파도 / 원 / 3D 나선 / 부채 / 자간 정렬) |
@@ -216,7 +210,7 @@
 
 ## 10. 파티클(16섹션 적층 파이프라인) · 2D 강체 물리 · 3D 픽셀 복셀 클라우드 · 포토모자이크
 
-주요 파일: `@Aul2Box_Particle.anm2`(16섹션), `@Aul2Box_Physics2D.anm2` + `@Aul2Box_PhysicsWorld.obj2`, `@Aul2Box_PixelCloud.anm2`(6섹션), `@Aul2Box_Sim.obj2`(4섹션). 100만 GPU 파티클은 `ParticleFX.aux2`를 활용하세요.
+주요 파일: `@Aul2Box_Particle.anm2`(16섹션), `@Aul2Box_Physics2D.anm2` + `@Aul2Box_PhysicsWorld.obj2`, `@Aul2Box_PixelCloud.anm2`(5섹션), `@Aul2Box_Sim.obj2`(4섹션). 100만 GPU 파티클은 `ParticleFX.aux2`를 활용하세요.
 
 | 클래식 AviUtl1 스크립트 및 제작자 | Aul2Box 대응 파일 및 `@Section` | 지원 모드 및 개선 사항 |
 |---|---|---|
@@ -230,13 +224,12 @@
 | `[rikky粒子]` `時間`, `時間2` | `@Aul2Box_Particle.anm2 :: @粒子時間場` | LFO 시간 신축 · 가감속 곡선 · 프리즈 창 · 역행 펄스 |
 | `[rikky粒子]` `@標準_particle_anime`(17종), `ﾕｰｻﾞｰｶｽﾀﾑｵﾌﾞｼﾞｪｸﾄ`, `他作ｱﾆﾒｰｼｮﾝ効果` | `@Aul2Box_Particle.anm2 :: @粒子出力` | 파이프라인 최종 일괄 렌더러(서브 애니메이션 · 깊이 정렬 · 4종 블렌드) |
 | `[テツ]` `@粒子化`, `@粒子化TA用`; `[rikky粒子]` `格子マスク_particle_anime` | `@Aul2Box_Particle.anm2 :: @粒子化崩解` / `@格子粒子` | 픽셀 폭산(TA 호환) / Voronoi 파쇄 / 2D MLS-MPM 4재질 붕괴 + 격자 마스크 용해 |
-| `[微热]` `@AviPhysics2D_v1`(anm 7 + obj 1) | `@Aul2Box_Physics2D.anm2 :: @2D剛体` + `@Aul2Box_PhysicsWorld.obj2 :: @2D物理場` | 결정론 2D 강체 물리 월드(동적/정적/키네마틱 × 5종 충돌체 + 경사 지형 & 디버그 프레임) |
-| `[93]` `@GEN-VERTEX`, `@GetColor-V2R`; `[93_old]` `Reflection_poly`, `Sphere(DrawPixel)`, `DisplacementPoly` | `@Aul2Box_PixelCloud.anm2 :: @画素3D展開` / `@3D点群` | HSLAUVWR 구동 3D 복셀/메시/플렉서스 전개 · 6종 목표 형상 · Blinn-Phong 조명 & DOF |
+| `[微热]` `@AviPhysics2D_v1`(anm 7 + obj 1); XPBD 파쇄/천/연체 | `@Aul2Box_Physics2D.anm2 :: @2D剛体` + `@Aul2Box_PhysicsWorld.obj2 :: @2D物理場` | 결정론 2D 강체 물리 월드 + XPBD Voronoi 파쇄 / 천 깃발 / 소프트바디 모드 |
+| `[93]` `@GEN-VERTEX`, `@GetColor-V2R`; `[93_old]` `Reflection_poly`, `Sphere(DrawPixel)`, `DisplacementPoly`; `[rikky]` `立体化(R)`; `[さつき]` `ドット絵立体化`, `ハーフトーン風`, `透過判定図形並べ`; `[テツ]` `ドット化`, `立方体ドット化` | `@Aul2Box_PixelCloud.anm2 :: @画素3D展開` / `@3D点群` | 통합 4프리셋 3D 복셀 & 돌출 엔진: `ボクセル展開`(6면 복셀 · HSLAUVWR · 6형상 · 플렉서스) / `3D破片散乱` / `レトロ2.5D立体` / `多層立体押出`(`extrude_3d`) |
 | `[93]` `@MorphDots`(4섹션); `[ティム]` `モーフィング(輪郭)` | `@Aul2Box_PixelCloud.anm2 :: @点群変形` | Sinkhorn 최적 수송 & 3D Hilbert 점군 모핑 |
 | `[93_old]` `背景色スポイト`; `[白水]` `画像登録`, `ランダム色設定` | `@Aul2Box_PixelCloud.anm2 :: @色取得` | 1~8점 화면 색 추출 & Oklab K-Means++ 레이어 간 색 버스 |
-| `[さつき]` `ドット絵立体化`, `ハーフトーン風`, `透過判定図形並べ`; `[テツ]` `ドット化`, `立方体ドット化` | `@Aul2Box_PixelCloud.anm2 :: @ドット立体` | GPU 도트 매트릭스(5형상) · 3D 큐브 · 알파 도형 배열 · 문자 망점 · 1px 입체 복셀 |
 | `[白水]` `MosaicArt` | `@Aul2Box_PixelCloud.anm2 :: @モザイク画` | 프로시저럴 타일 / 로컬 사진 폴더 자동 매칭 포토모자이크 / Perlin 다중 모자이크 |
-| `[さつき]` `カラフルパーティクル`, `集中線plus`; `[ティム]` `集中線T`, `泡`; `[テツ]` `雨3D`, `@格子線`; `[白水]` `Fire` | `@Aul2Box_Sim.obj2 :: @10万粒子` / `@連結と群衆` / `@流体と波紋` / `@連続体MPM` | 10만 AVX2 파티클, 플렉서스/Boids/정다면체 격자선, 유체/파문/비눗방울/눈·비/집중선, MLS-MPM & XPBD |
+| `[さつき]` `カラフルパーティクル`, `集中線plus`; `[ティム]` `集中線T`, `泡`; `[テツ]` `雨3D`, `@格子線`; `[白水]` `Fire` | `@Aul2Box_Sim.obj2 :: @10万粒子` / `@連結と群衆` / `@流体と波紋` / `@連続体MPM` | 10만 AVX2 SoA 파티클(+ 와류/Boids/SPH, JFA SDF 충돌 & RMF 리본), 플렉서스/Boids/정다면체 격자선, 유체/파문/비눗방울/눈·비/집중선, MLS-MPM & XPBD |
 
 ---
 
@@ -259,7 +252,7 @@
 | `[金の髭]` `@GH円軌道配置`, `@GH多角形配置`, `@GH多角柱マッピング`, `@GH球状配置`, `@GH螺旋配置`; `[Aodaruma]` `@3Dobject`, `段付き円形`; `[ティム]` `スカイドーム`, `正多面体`, `二十六面体`, `曲面/錐変形`; `[テツ]` `球上パーティクル` | `@Aul2Box_Layout3D.anm2 :: @3D配列` / `@3D螺旋軌道` / `@3D貼付立体` / `@3D円軌道` / `@追従目標点` | 7종 3D 배열 + PGA/RMF 나선 + 6종 매핑 입체/360° 천구 + 단일 레이어 XYZ 원궤도 & 다중 UV |
 | `[テツ]` `@Trackingライン`(전 17섹션), `Tracking3Dライン`; `[白水]` `Ribbon`, `ライン（アンカー指定）` | `@Aul2Box_Spline.obj2 :: @滑らか曲線` / `@3Dリボン` / `@移動軌跡線` | CR/베지에/TCB/NURBS 곡선 · 무비틀림 Bishop RMF 3D 리본/튜브 · 실시간 이동 궤적 |
 | `[Aodaruma]` `@ParallelCamera`; `[rikky]` `@スマホカメラ`, `ハンディキャム`, `手ぶれ(R)`; `[ティム]` `MMDカメラデータ読込VMD`, `オートターゲット`, `カメラデータコピー`, `位置補正`; `[93_old]` `カメラ目標指定`; `[テツ]` `ターゲット（カメラ効果）` | `@Aul2Box_Camera.cam2 :: @螺旋カメラ` / `@カメラ揺れ` / `@平行カメラ` / `@自動追従` | PGA 나선/공전/VMD/팬·틸트 + 관성/핸드헬드/스마트폰 흔들림 + 평행 투영 + 타깃 자동 추적 & 상태 버스 |
-| `[93]` `@OBJ Reader` + `OBJ Primitives`(27종); `[rikky]` `ポリゴン表示(R)`; `[93_old]` `SimpleTube 1–2`; `[テツ]` `@多面体`; `[さつき]` `立体図形-カメラ` | `@Aul2Box_Model3D.obj2 :: @3Dモデル` / `@基本3D立体` / `@3Dトンネル` | OBJ/PMD PBR + 8종 기본 입체 + 3D 사이버 터널(대규모 4×MSAA 모델은 `Mesh3D.aux2` 권장) |
+| `[93]` `@OBJ Reader` + `OBJ Primitives`(27종); `[rikky]` `ポリゴン表示(R)`; `[93_old]` `SimpleTube 1–2`; `[テツ]` `@多面体`; `[さつき]` `立体図形-カメラ` | `@Aul2Box_Model3D.obj2 :: @3Dモデル` / `@基本3D立体` / `@3Dトンネル` | OBJ/PMD + DQ 비틀림 링 PBR + 8종 기본 입체 + `SDFレイマーチCSG` 프리셋 + 3D 사이버 터널(대규모 4×MSAA 모델은 `Mesh3D.aux2` 권장) |
 
 ---
 
@@ -283,7 +276,7 @@
 | `[さつき]` `カメラ補助線`, `分度器` | `@Aul2Box_GFX.obj2 :: @計測補助` | 3D 카메라 XYZ 축 · 투시 바닥 격자 · 투명 각도기(내보내기 시 자동 숨김) |
 | `[さつき]` `矢印`, `曲線/円矢印`, `紙飛行機`, `市松/千鳥/矢がすり/麻の葉/タータン`, `シンプル魔法陣`; `[ティム]` `インクTM`, `稲妻`, `バーコードT`, `ぐにゃ枠T`, `もじゃもじゃT`; `[白水]` `破線枠`, `チェッカー`, `グリッド`, `雷` | `@Aul2Box_GFX.obj2 :: @スマート矢印` / `@紙飛行機` / `@和柄模様` / `@魔法陣HUD` / `@インク飛沫` / `@分岐稲妻` / `@装飾枠線` | 벡터 SDF/HLSL 완전 재구축(전통/그래픽 패턴 8종 · CODE128 바코드 · HDR 번개 · 마법진) |
 | `[さつき]` `音声波形Plus(改)`, `立体音声波形Plus`, `ロール`, `拡大伸縮/方向ブラー(音声同期)`; `[93]` `音声データ取得` | `@Aul2Box_Audio.anm2 :: @画像波形` / `@音リアクト` / `@音声バス` | 현재 레이어 UV 절단 2D/3D 오디오 스펙트럼 + 84대역 CQT 반응 + 공유 MIR 오디오 버스 |
-| `[テツ]` `@tetsu`(7종 입체 파형); `[93_old]` `音声玉`; `[白水]` `音声波形表示（過去参照）`; `[ティム]` `ヘブバン風音声波形T`; `[さつき]` `音声波形Plus 3–4` | `@Aul2Box_Spectrum.obj2 :: @3D立体波形` / `@棒スペクトル` / `@円スペクトル` / `@波形オシロ` | 6양식 3D 입체 파형 + 84대역 CQT 막대/이력 스크롤 파형 + 원형 링/3D 오디오 구체 + 오실로스코프 |
+| `[テツ]` `@tetsu`(7종 입체 파형); `[93_old]` `音声玉`; `[白水]` `音声波形表示（過去参照）`; `[ティム]` `ヘブバン風音声波形T`; `[さつき]` `音声波形Plus 3–4` | `@Aul2Box_Spectrum.obj2 :: @3D立体波形` / `@棒スペクトル` / `@円スペクトル` / `@波形オシロ` | 6양식 3D 입체 파형 + 84대역 CQT / 12음 크로마그램 / 스펙트로그램 / 이력 스크롤 파형 + 원형 링/3D 오디오 구체 + 오실로스코프 |
 
 ---
 
@@ -315,9 +308,9 @@
 
 | 클래식 제작자 / 폴더 | 감사 수 | 주요 대응 Aul2Box 팩 |
 |---|---:|---|
-| **`[ティム]` (Tim)** | 245 | `@Aul2Box_Color`(커브/믹서/자동/환경/망점), `@Aul2Box_Blur`(동감/산란/성망), `@Aul2Box_Light`(광학 플레어/체적광/미러), `@Aul2Box_Lens`(바람/모프/퍼펫/타일), `@Aul2Box_Fracture`(유리/직소/연소), `@Aul2Box_GFX`(테이블/스코프/조형/번개/잉크), `@Aul2Box_Motion`(전개 큐브/영역 프레임/채우기) |
-| **`[さつき]` (Satsuki)** | 244 | `@Aul2Box_Text`(TA 대표/확장/자유 배치/조판), `@Aul2Box_Motion`(대표/분할 등장/확률 점멸/주회 궤도), `@Aul2Box_Mask`(특수 클립/도형/그림자 림), `@Aul2Box_Blur`(자동 블러/심도 보케), `@Aul2Box_Lens`(신축 변형/광학 파문), `@Aul2Box_Layout3D`(시퀀스 배열/베지에 이동), `@Aul2Box_GFX`(광학 질감/동적 도형/전통 패턴/계측 보조), `@Aul2Box_Audio`(이미지 파형/오디오 반응), `@Aul2Box_Utility`(가변 동영상) |
-| **`[rikky]` + `[rikky粒子]`** | 224 | `@Aul2Box_Particle`(16섹션 적층 파이프라인 + 격자 입자), `@Aul2Box_Lens`(퍼펫/휘도 신축광/모프), `@Aul2Box_Mask`(휘도 저장/다각 모자이크/다각 부분/42 블렌드), `@Aul2Box_Motion`(입체화/슬라이드 전환/퍼즐 재배열/궤적 띠), `@Aul2Box_Text` & `@Aul2Box_Text3D`(오려붙이기 틀/통합/IME 타이핑), `@Aul2Box_Utility`(슬롯 전환), `@Aul2Box_Fracture`(참격/도미노/연결 분할) |
+| **`[ティム]` (Tim)** | 245 | `@Aul2Box_Color`(시네마 보정/커브/믹서/자동/환경), `@Aul2Box_Stylize`(랜덤 트리거/망점 툰/스케치), `@Aul2Box_Blur`(동감/산란/성망), `@Aul2Box_Light`(광학 플레어 & 리라이팅/체적광), `@Aul2Box_Lens`(바람/모프/퍼펫/타일), `@Aul2Box_Fracture`(유리/직소/연소), `@Aul2Box_GFX`(테이블/스코프/조형/번개/잉크), `@Aul2Box_Motion`(전개 큐브/영역 프레임/채우기) |
+| **`[さつき]` (Satsuki)** | 244 | `@Aul2Box_Text`(통합 TA/조판), `@Aul2Box_Stylize`(통합 랜덤 트리거 필터), `@Aul2Box_Motion`(대표/분할 등장/주회 궤도), `@Aul2Box_Mask`(특수 클립/도형/그림자 림), `@Aul2Box_Blur`(동감 자동 속도/렌즈 심도 보케), `@Aul2Box_Lens`(신축 변형/광학 파문), `@Aul2Box_Layout3D`(시퀀스 배열/베지에 이동), `@Aul2Box_GFX`(광학 질감/동적 도형/전통 패턴/계측 보조), `@Aul2Box_Audio`(이미지 파형/오디오 반응), `@Aul2Box_Utility`(가변 동영상) |
+| **`[rikky]` + `[rikky粒子]`** | 224 | `@Aul2Box_Particle`(16섹션 적층 파이프라인 + 격자 입자), `@Aul2Box_Lens`(퍼펫/휘도 신축광/모프), `@Aul2Box_Mask`(휘도 저장/통합 하프톤·다각 마스크/42 블렌드), `@Aul2Box_PixelCloud`(통합 3D 복셀 & 입체 돌출), `@Aul2Box_Motion`(슬라이드 전환/퍼즐 재배열/궤적 띠), `@Aul2Box_Text` & `@Aul2Box_Text3D`(오려붙이기 틀/통합/IME 타이핑), `@Aul2Box_Utility`(슬롯 전환), `@Aul2Box_Fracture`(참격/도미노/연결 분할) |
 | **`[93]` + `[93_old]`** | 153 | `@Aul2Box_PixelCloud`(3D 픽셀 복셀 전개/점군 모핑/3D 점군/색 추출), `@Aul2Box_Spline` + `@Aul2Box_Ease`(시각 멀티 베지에 → 베지에 속도), `@Aul2Box_LayerBus`(잔상 지연/개별 지연/레이어 연결선/유사 그룹), `@Aul2Box_Text`(TA 공간장/착색/자유 배치), `@Aul2Box_Light`(3D 광원/재질광), `@Aul2Box_Blur`(심도 보케/자동 블러), `@Aul2Box_Stylize`(스트레치/등고선), `@Aul2Box_Model3D`(OBJ/3D 터널) |
 | **`[白水]` (Hakusui)** | 101 | `@Aul2Box_Blur`(영역 내 처리/컨볼루션 커널), `@Aul2Box_Mask`(배경 차분 키/매끄러운 외곽선/특수 클립/고도 합성), `@Aul2Box_GFX`(UI 기본 도형/편집 화면 UI/스프라이트 폰트/점선 프레임), `@Aul2Box_Motion`(탄막 추향/간유리 사선 섀도), `@Aul2Box_PixelCloud`(포토모자이크), `@Aul2Box_Utility`(4:3 여백 채움/도트 확대/화면 맞춤/이미지 입출력), `@Aul2Box_Transition`(망점 디더 전환) |
 | **`[テツ]` (Tetsu)** | 99 | `@Aul2Box_Spectrum`(6양식 3D 입체 파형), `@Aul2Box_GFX`(시계/대진표/운동 도형/순차 출현), `@Aul2Box_Motion`(3D 두루마리·문·소용돌이/페이드 연출), `@Aul2Box_Mask`(붓터치 마스크), `@Aul2Box_Spline`(매끄러운 곡선/3D 리본/이동 궤적), `@Aul2Box_Particle`(입자화 붕괴), `@Aul2Box_Sim`(정다면체 격자선/3D 비) |

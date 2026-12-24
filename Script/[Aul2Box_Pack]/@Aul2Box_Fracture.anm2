@@ -2040,6 +2040,7 @@ else
     if raw_type(cnt) ~= "number" or cnt <= 0 or raw_type(boxes) ~= "table" or raw_type(labels) ~= "table" then return end
     local ok_ffi, ffi = pcall(require, "ffi")
     if not ok_ffi or not ffi then return end
+    _G._AUL2_PIX_PIN = d
     local src_u32 = ffi.cast("const uint32_t*", d)
     local spread = safe_clamp(ccl_spread, 0.0, 1000.0, 120.0) * prog
     local rot_max = safe_clamp(ccl_rot, -360.0, 360.0, 45.0) * prog
@@ -2048,7 +2049,7 @@ else
 
     local i_start, i_end = 1, cnt
     if tgt > 0 then
-        if tgt > cnt then obj.clearbuffer("object", 1, 1); return end
+        if tgt > cnt then _G._AUL2_PIX_PIN = nil; obj.clearbuffer("object", 1, 1); return end
         i_start, i_end = tgt, tgt
     end
     local drew_any = false
@@ -2085,5 +2086,6 @@ else
             end
         end
     end
+    _G._AUL2_PIX_PIN = nil
     if not drew_any then obj.setoption("drawtarget", "framebuffer") end
 end

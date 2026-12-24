@@ -902,7 +902,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ## Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders
 
-`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **287** total embedded HLSL 5.0 shaders across all 49 Script2 files: **282** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
+`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **288** total embedded HLSL 5.0 shaders across all 39 Script2 files: **283** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
 
 **Cross-Script Invocation Syntax**:
 ```lua

@@ -8,8 +8,9 @@
     Simplified Chinese, Korean), and deploys Plugin/, Script/, and Language/ assets.
 
     All filesystem operations use -LiteralPath so AviUtl2 bracketed folders such as
-    [Aul2Box_Pack], [Aul2Box_FX], and [ExEdit_Plus] are handled cleanly without PowerShell
-    wildcard expansion issues.
+    [Aul2Box_Pack] and [ExEdit_Plus] are handled cleanly without PowerShell
+    wildcard expansion issues. Upgrading Complete/Core installs also safely back up
+    and remove obsolete pre-consolidation Script folders without touching third-party assets.
 .PARAMETER TargetDir
     Path to the AviUtl2 data folder (e.g. C:\ProgramData\aviutl2 or <AviUtl2>\data).
     If a directory containing aviutl2.exe is passed, its `data\` subfolder is used automatically.
@@ -54,7 +55,7 @@ function Resolve-AviUtl2DataDir {
     param([string]$ExplicitDir)
 
     if ($ExplicitDir) {
-        $resolved = $ExplicitDir.Trim().TrimEnd('\', '/')
+        $resolved = [System.IO.Path]::GetFullPath($ExplicitDir.Trim()).TrimEnd('\', '/')
         if (Test-Path -LiteralPath (Join-Path $resolved "aviutl2.exe")) {
             $portableData = Join-Path $resolved "data"
             Write-Host "[Aul2Box] Detected AviUtl2 executable directory -> using portable data folder: $portableData"
@@ -125,38 +126,42 @@ function Get-TierPlan {
     switch ($SelectedTier) {
         "PerfOpt" {
             return @{
-                Plugins     = @("PerfOpt")
-                ScriptFiles = @("aul2box.lua")
-                ScriptDirs  = @("[PerfOpt]")
-                LangPacks   = @("PerfOpt")
-                CopyCli     = $true
+                Plugins          = @("PerfOpt")
+                ScriptFiles      = @("aul2box.lua")
+                ScriptDirs       = @("[PerfOpt]")
+                LegacyScriptDirs = @()
+                LangPacks        = @("PerfOpt")
+                CopyCli          = $true
             }
         }
         "Core" {
             return @{
-                Plugins     = @("GfxCore")
-                ScriptFiles = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs  = @("[Aul2Box_Pack]", "[Aul2Box_FX]", "[ExEdit_Plus]")
-                LangPacks   = @("GfxCore", "Aul2Box_Pack", "ExEdit_Plus")
-                CopyCli     = $false
+                Plugins          = @("GfxCore")
+                ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]")
+                LegacyScriptDirs = @("[Aul2Box_FX]")
+                LangPacks        = @("GfxCore", "Aul2Box_Pack", "ExEdit_Plus")
+                CopyCli          = $false
             }
         }
         "Studio" {
             return @{
-                Plugins     = $allPlugins
-                ScriptFiles = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs  = $allCompanions
-                LangPacks   = @("GfxCore", "PerfOpt", "Aul2Box_Plugins")
-                CopyCli     = $false
+                Plugins          = $allPlugins
+                ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptDirs       = $allCompanions
+                LegacyScriptDirs = @()
+                LangPacks        = @("GfxCore", "PerfOpt", "Aul2Box_Plugins")
+                CopyCli          = $false
             }
         }
         default {
             return @{
-                Plugins     = $allPlugins
-                ScriptFiles = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs  = @("[Aul2Box_Pack]", "[Aul2Box_FX]", "[ExEdit_Plus]") + $allCompanions
-                LangPacks   = @("Aul2Box_Pack", "Aul2Box_Plugins", "GfxCore", "PerfOpt", "ExEdit_Plus")
-                CopyCli     = $true
+                Plugins          = $allPlugins
+                ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]") + $allCompanions
+                LegacyScriptDirs = @("[Aul2Box_FX]")
+                LangPacks        = @("Aul2Box_Pack", "Aul2Box_Plugins", "GfxCore", "PerfOpt", "ExEdit_Plus")
+                CopyCli          = $true
             }
         }
     }
@@ -192,7 +197,7 @@ if ($Uninstall) {
             $f = Join-Path $DataDir "Script\$sf"
             if (Test-Path -LiteralPath $f) { Remove-SafePath -Path $f; $removed++ }
         }
-        foreach ($sd in $plan.ScriptDirs) {
+        foreach ($sd in ($plan.ScriptDirs + $plan.LegacyScriptDirs)) {
             $d = Join-Path $DataDir "Script\$sd"
             if (Test-Path -LiteralPath $d) { Remove-SafePath -Path $d; $removed++ }
         }
@@ -291,7 +296,7 @@ foreach ($sf in $plan.ScriptFiles) {
     $installedEntries.Add("Script\$sf")
 }
 
-# 3. Script subfolders ([Aul2Box_Pack], [Aul2Box_FX], [ExEdit_Plus], plugin companions)
+# 3. Script subfolders ([Aul2Box_Pack], [ExEdit_Plus], plugin companions)
 foreach ($sd in $plan.ScriptDirs) {
     $srcSub = Join-Path $RepoRoot "Script\$sd"
     if (-not (Test-Path -LiteralPath $srcSub)) {
@@ -321,6 +326,25 @@ foreach ($sd in $plan.ScriptDirs) {
             Copy-Item -LiteralPath $f.FullName -Destination $dstF -Force
         }
         $installedEntries.Add("Script\$sd")
+    }
+}
+
+# 3b. Safe legacy-upgrade cleanup (Complete / Core):
+#     If obsolete pre-consolidation Script\[Aul2Box_FX] exists from an earlier install,
+#     back up any regular files (unless -NoBackup) and remove it via -LiteralPath so
+#     AviUtl2 does not display stale duplicate menu entries. Never touches third-party assets.
+foreach ($lsd in $plan.LegacyScriptDirs) {
+    $legacyDir = Join-Path $DataDir "Script\$lsd"
+    if (Test-Path -LiteralPath $legacyDir) {
+        if (-not (Test-IsReparsePoint -Path $legacyDir)) {
+            foreach ($lf in @(Get-ChildItem -LiteralPath $legacyDir -File -Recurse)) {
+                if ($null -ne $lf) {
+                    Backup-ExistingFile -FilePath $lf.FullName -DataRoot $DataDir -BackupRoot $BackupDir
+                }
+            }
+        }
+        Remove-SafePath -Path $legacyDir
+        Write-Host "[Aul2Box] Cleaned up obsolete pre-consolidation folder (merged into [Aul2Box_Pack]): Script\$lsd"
     }
 }
 

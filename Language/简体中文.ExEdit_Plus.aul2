@@ -2,7 +2,7 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box AviUtl2 [ExEdit_Plus] 脚本简体中文语言包 v1.0
+Information=Aul2Box AviUtl2 [ExEdit_Plus] 脚本简体中文语言包 v1.0.0
 SubLanguage=English,Default
 
 [震える@ExEdit_Plus]

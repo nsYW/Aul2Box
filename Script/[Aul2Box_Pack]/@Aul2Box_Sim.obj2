@@ -1,13 +1,13 @@
 @10万粒子
---information:Aul2Box 10万粒子 (AVX2粒子＋Curl乱流＋Lorenz/Aizawa/Thomas/Halvorsen吸引子＋3D雨)
+--information:Aul2Box 10万粒子 (AVX2 100K粒子・Strange Attractors・渦流・Boids・SPH・JFA SDF層衝突・Bishop RMF 3D光帯・3D雨)
 --label:Aul2Box\物理生成
 --require:2003500
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
---track@p_count:粒子数,100,50000,8000,100
+--track@p_count:粒子数,100,100000,12000,100
 --select@p_emitter:発生形状=0,点発生=0,箱発生=1,球面発生=2,輪発生=3
---select@p_attractor:力場種別=0,乱流重力=0,ローレン=1,アイザワ=2,トーマス=3,ハルボ=4,雨3D=5
+--select@p_attractor:力場種別=0,乱流重力=0,ローレン=1,アイザワ=2,トーマス=3,ハルボ=4,雨3D=5,渦流場=6,群衆Boids=7,SPH液体=8
 --track@p_emit_rad:発生半径,0,600,140,1
 --track@p_curl_str:乱流強度,0,400,85,1
 --track@p_curl_freq:乱流周波,0.001,0.1,0.015,0.001
@@ -18,7 +18,21 @@
 --colorlist@p_cols:開始色|中間色|終了色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@p_sort:深度整列,1
 --check@p_glow:発光暈し,1
+--track@p_glow_int:発光強度,0,3,0.95,0.05
+--hide@p_glow_int:p_glow==0
 --track@p_seed:乱数種,1,9999,1337,1
+--group@grp_p_adv:衝突と光帯,false
+--hide@grp_p_adv:p_attractor==5
+--track@p_substeps:反復数,1,6,2,1
+--track@p_sdf_layer:衝突層,0,64,0,1
+--track@p_rest:反発係数,0,1,0.65,0.02
+--hide@p_rest:p_sdf_layer==0
+--check@p_ribbons:3D光帯,0
+--track@p_rib_cnt:光帯本数,0,64,24,1
+--hide@p_rib_cnt:p_ribbons==0
+--track@p_rib_w:光帯幅,1,24,4.5,0.5
+--hide@p_rib_w:p_ribbons==0
+--track@p_cam_orbit:旋回速度,-120,120,0,1
 
 --[[pixelshader@ps_particle_tint:
 Texture2D src : register(t0);
@@ -77,8 +91,9 @@ end
 local G = load_aul2box()
 if not G then error("Aul2Box_Sim: aul2box.lua が見つかりません") end
 
-local math_abs, math_cos, math_floor, math_max, math_min, math_sin, math_sqrt = math.abs, math.cos, math.floor, math.max, math.min, math.sin, math.sqrt
+local math_abs, math_cos, math_exp, math_floor, math_huge, math_max, math_min, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.huge, math.max, math.min, math.sin, math.sqrt
 local TWO_PI = 2.0 * math.pi
+local DEG2RAD = math.pi / 180.0
 
 local function safe_clamp(v, lo, hi, def)
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return def end
@@ -115,11 +130,11 @@ local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = safe_clamp(obj.framerate, 1, 1000, 60)
 local t = safe_clamp(obj.time, 0, 1e6, 0.0)
-local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 
-local cnt = math_floor(safe_clamp(p_count, 100, 200000, 8000))
+local cnt = math_floor(safe_clamp(p_count, 100, 200000, 12000))
 local emi = math_floor(safe_clamp(p_emitter, 0, 3, 0))
-local att = math_floor(safe_clamp(p_attractor, 0, 5, 0))
+local att = math_floor(safe_clamp(p_attractor, 0, 8, 0))
 local erad = safe_clamp(p_emit_rad, 0, 600, 140)
 local cstr = safe_clamp(p_curl_str, 0, 400, 85)
 local cfrq = safe_clamp(p_curl_freq, 0.001, 0.1, 0.015)
@@ -128,6 +143,24 @@ local life = safe_clamp(p_life, 0.5, 30, 12)
 local psz  = safe_clamp(p_size, 1, 40, 4.5)
 local pspd = safe_clamp(p_speed, 0, 400, 40)
 local sd   = math_floor(safe_clamp(p_seed, 1, 999999, 1337))
+local gint = safe_clamp(p_glow_int, 0.0, 3.0, 0.95)
+local sub_n = math_floor(safe_clamp(p_substeps, 1, 16, 2))
+local sdf_l = math_floor(safe_clamp(p_sdf_layer, 0, 100, 0))
+local rest_v = safe_clamp(p_rest, 0.0, 1.0, 0.65)
+local use_rib = (p_ribbons ~= 0 and p_ribbons ~= false)
+local rib_n = math_floor(safe_clamp(p_rib_cnt, 0, 128, 24))
+local rib_w = safe_clamp(p_rib_w, 1.0, 24.0, 4.5)
+local orbit_deg = safe_clamp(p_cam_orbit, -120.0, 120.0, 0.0)
+
+local function apply_bloom(thresh)
+    if p_glow ~= 0 and gint > 0.01 then
+        if type(G.gpu_dispatch) == "function" then
+            G.gpu_dispatch("kawase_bloom", { w = w, h = h, levels = 4, radius = 1.4, threshold = thresh, intensity = gint })
+        else
+            G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = thresh, intensity = gint })
+        end
+    end
+end
 
 if att == 5 then
     obj.setoption("drawtarget", "tempbuffer", w, h)
@@ -145,7 +178,7 @@ if att == 5 then
         local u0, u1, u2, u3 = G.philox4x32(i, sd, 61, 83, 19, 47)
         local pz = 80.0 + u2 * vol_z
         local depth_n = (pz - 80.0) / vol_z
-        local fog = math.exp(-depth_n * 2.15)
+        local fog = math_exp(-depth_n * 2.15)
         local spd_i = fall_base * (0.72 + 0.58 * u3)
         local px3 = (((u0 * vol_x + t * wind_x * (0.6 + 0.6 * u3)) % vol_x) + vol_x) % vol_x - vol_x * 0.5
         local py3 = ((u1 * vol_y + t * spd_i) % vol_y) - vol_y * 0.5
@@ -193,32 +226,88 @@ if att == 5 then
     if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
-    if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.25, intensity = 0.85 }) end
+    apply_bloom(0.25)
     return
 end
 
 local nat = G.native()
+local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 local shapes = { [0] = "point", [1] = "box", [2] = "sphere", [3] = "ring" }
-local attr_names = { [1] = "lorenz", [2] = "aizawa", [3] = "thomas", [4] = "halvorsen" }
+local attr_names = { [1] = "lorenz", [2] = "aizawa", [3] = "thomas", [4] = "halvorsen", [6] = "vortex" }
 
 if nat and type(nat.particle_create) == "function" and type(nat.particle_render_rgba) == "function" then
     _G._AU2_PARTICLES = _G._AU2_PARTICLES or {}
-    local sig = tostring(cnt) .. "_" .. tostring(emi) .. "_" .. tostring(att) .. "_" .. tostring(sd) .. "_" .. tostring(math_floor(erad)) .. "_" .. tostring(math_floor(cstr)) .. "_" .. tostring(math_floor(grav))
+    _G._AU2_PARTICLES_SEQ = (_G._AU2_PARTICLES_SEQ or 0) + 1
+    local sig = string.format("%d_%d_%d_%d_%.1f_%.1f_%.4f_%.1f_%.1f_%d_%.2f",
+        cnt, emi, att, sd, erad, pspd, cfrq, cstr, grav, sdf_l, rest_v)
     local entry = _G._AU2_PARTICLES[inst_key]
     local valid = (type(entry) == "table" and entry.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-    if not valid or entry.sig ~= sig or frame == 0 then
-        if type(entry) == "table" and entry.h and type(nat.destroy) == "function" then pcall(nat.destroy, entry.h) end
+    if not valid or entry.sig ~= sig or (frame == 0 and not is_ref) then
+        if type(entry) == "table" and type(nat.destroy) == "function" then
+            if entry.h then pcall(nat.destroy, entry.h) end
+            if entry.sdf_h then pcall(nat.destroy, entry.sdf_h) end
+        end
+        local n_live, oldest_k, oldest_seq = 0, nil, math_huge
+        for k, v in pairs(_G._AU2_PARTICLES) do
+            if k ~= inst_key then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 16 and oldest_k then
+            local ev = _G._AU2_PARTICLES[oldest_k]
+            if type(ev) == "table" and type(nat.destroy) == "function" then
+                if ev.h then pcall(nat.destroy, ev.h) end
+                if ev.sdf_h then pcall(nat.destroy, ev.sdf_h) end
+            end
+            _G._AU2_PARTICLES[oldest_k] = nil
+        end
         local ps_new = nat.particle_create(cnt, sd)
         nat.particle_emit(ps_new, cnt, shapes[emi] or "sphere", 0, 0, 0, erad, pspd, life)
-        if cstr > 0.01 then nat.particle_add_field(ps_new, "curl", cfrq, cstr, 1.0, 100.0, 5.0) end
-        if math_abs(grav) > 0.1 then nat.particle_add_field(ps_new, "gravity", 0.0, grav, 0.0, 0.0, 0.0) end
-        if att >= 1 and attr_names[att] then nat.particle_add_field(ps_new, attr_names[att], 0.025, math_max(cstr, 45.0), 1.0, 100.0, 5.0) end
-        local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, ps_new)) or nil
-        entry = { h = ps_new, gc = gc, sig = sig }
+        if att <= 6 then
+            if att == 0 and cstr > 0.01 then
+                nat.particle_add_field(ps_new, "curl", cfrq, cstr, 1.0, 100.0, 5.0)
+            elseif att >= 1 and attr_names[att] then
+                if att <= 4 and cstr > 0.01 then nat.particle_add_field(ps_new, "curl", cfrq, cstr * 0.35, 1.0, 100.0, 5.0) end
+                nat.particle_add_field(ps_new, attr_names[att], (att == 6) and cfrq or 0.025, math_max(cstr, 45.0), 1.0, 100.0, 5.0)
+            end
+            if math_abs(grav) > 0.1 then nat.particle_add_field(ps_new, "gravity", 0.0, grav, 0.0, 0.0, 0.0) end
+        end
+        local new_sdf = nil
+        if sdf_l >= 1 and type(nat.edt_exact) == "function" and type(nat.particle_set_sdf_collider) == "function" then
+            if obj.load("layer", sdf_l) then
+                local ldata, lw, lh = obj.getpixeldata("object", "rgba")
+                if ldata then
+                    _G._AUL2_PIX_PIN = ldata
+                    local ok_e, sdf_h = pcall(nat.edt_exact, ldata, lw, lh, 128)
+                    _G._AUL2_PIX_PIN = nil
+                    if ok_e and sdf_h then
+                        new_sdf = sdf_h
+                        pcall(nat.particle_set_sdf_collider, ps_new, sdf_h, rest_v, 0.15)
+                    end
+                end
+            end
+        end
+        local gc = (type(nat.wrap_handle) == "function" and ps_new) and select(2, pcall(nat.wrap_handle, ps_new)) or nil
+        local gc_sdf = (type(nat.wrap_handle) == "function" and new_sdf) and select(2, pcall(nat.wrap_handle, new_sdf)) or nil
+        entry = { h = ps_new, sdf_h = new_sdf, gc = gc, gc_sdf = gc_sdf, sig = sig, seq = _G._AU2_PARTICLES_SEQ }
         _G._AU2_PARTICLES[inst_key] = entry
+    else
+        entry.seq = _G._AU2_PARTICLES_SEQ
     end
-    nat.particle_step_frame(entry.h, frame, fps, 2)
-    if p_sort ~= 0 then nat.particle_sort_depth(entry.h, 0.0, 0.0, -600.0, 0.0, 0.0, 1.0, true) end
+    local ps = entry.h
+    if att == 7 and type(nat.particle_boids_step) == "function" then
+        nat.particle_boids_step(ps, 18.0, 42.0, 1.0 / fps)
+    elseif att == 8 and type(nat.particle_sph_step) == "function" then
+        nat.particle_sph_step(ps, 20.0, 1.0, 60.0, 1.0 / fps)
+    else
+        nat.particle_step_frame(ps, frame, fps, sub_n)
+    end
+
+    local ang = t * orbit_deg * DEG2RAD
+    local cam_x, cam_z = math_sin(ang) * 560.0, -math_cos(ang) * 560.0
+    if p_sort ~= 0 then nat.particle_sort_depth(ps, cam_x, 0.0, cam_z, -math_sin(ang), 0.0, math_cos(ang), true) end
     local c0r, c0g, c0b = eval_colorlist(p_cols, 0.0, 0x38bdf8)
     local c1r, c1g, c1b = eval_colorlist(p_cols, 0.5, 0xa855f7)
     local c2r, c2g, c2b = eval_colorlist(p_cols, 1.0, 0xf43f5e)
@@ -226,13 +315,32 @@ if nat and type(nat.particle_create) == "function" and type(nat.particle_render_
     obj.clearbuffer("tempbuffer", w, h, 0x000000)
     local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
     if pdata then
-        nat.particle_render_rgba(entry.h, pdata, pw, ph, 0.0, 0.0, -600.0, 0.0, 0.0, 0.0, 45.0, math_max(0.5, psz * 0.45), 0, G.rgb_to_hex(c0r, c0g, c0b), G.rgb_to_hex(c2r, c2g, c2b))
-        obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+        _G._AUL2_PIX_PIN = pdata
+        local ok_r = pcall(nat.particle_render_rgba, ps, pdata, pw, ph, cam_x, 0.0, cam_z, 0.0, 0.0, 0.0, 45.0, math_max(0.5, psz * 0.45), 0, G.rgb_to_hex(c0r, c0g, c0b), G.rgb_to_hex(c2r, c2g, c2b))
+        if ok_r then obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba") end
+        _G._AUL2_PIX_PIN = nil
+    end
+    if use_rib and rib_n > 0 and type(nat.particle_build_ribbons) == "function" then
+        local ok_rb, rverts = pcall(nat.particle_build_ribbons, ps, rib_n, rib_w)
+        if ok_rb and type(rverts) == "table" and #rverts >= 9 then
+            local tris = {}
+            local ntri = math_floor(#rverts / 3)
+            for i = 0, ntri - 1 do
+                local f = i / math_max(ntri, 1)
+                local rr = c0r + (c2r - c0r) * f
+                local gg = c0g + (c2g - c0g) * f
+                local bb = c0b + (c2b - c0b) * f
+                tris[#tris + 1] = { rverts[3 * i + 1], rverts[3 * i + 2], rverts[3 * i + 3], rr * 0.75, gg * 0.75, bb * 0.75, 0.75 }
+            end
+            obj.setoption("blend", "add")
+            pcall(obj.drawpoly, tris, 3)
+            obj.setoption("blend", "none")
+        end
     end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
     obj.pixelshader("ps_particle_tint", "object", "object", { c0r, c0g, c0b, 0.0, c1r, c1g, c1b, 0.0, c2r, c2g, c2b, 0.0, 1.15 + psz * 0.05, 0.0, 0.0, 0.0 }, "copy", "clamp")
-    if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.2, intensity = 0.95 }) end
+    apply_bloom(0.20)
     return
 end
 
@@ -241,6 +349,10 @@ obj.clearbuffer("tempbuffer", w, h, 0x000000)
 local n_lua = math_min(cnt, 1600)
 local sim_steps = math_min(math_floor(t * 24.0), 48)
 local ga, pts = 2.39996322972865332, {}
+local ang = t * orbit_deg * DEG2RAD
+local ca, sa = math_cos(ang), math_sin(ang)
+local r_lim = use_rib and math_min(rib_n, 24) or 0
+local trails = {}
 for i = 1, n_lua do
     local u0, u1, u2, u3 = G.philox4x32(i, sd, 11, 23, 17, 31)
     local px, py, pz = 0.0, 0.0, 0.0
@@ -255,7 +367,8 @@ for i = 1, n_lua do
         px, py, pz = math_cos(phi)*erad, math_sin(phi)*erad, (u1 - 0.5)*erad*0.15
     end
     local vx, vy, vz, sub_dt = (u0 - 0.5)*pspd, (u1 - 0.5)*pspd, (u2 - 0.5)*pspd, 0.025
-    for _ = 1, sim_steps do
+    local tr = (i <= r_lim) and {} or nil
+    for s = 1, sim_steps do
         if att == 1 then
             local sx, sy, sz = px*0.08, py*0.08, pz*0.08 + 25.0
             vx, vy, vz = 10*(sy-sx)*4, (sx*(28-sz)-sy)*4, (sx*sy - 2.6667*sz)*4
@@ -268,13 +381,30 @@ for i = 1, n_lua do
         elseif att == 4 then
             local sx, sy, sz = px*0.03, py*0.03, pz*0.03
             vx, vy, vz = (-1.4*sx - 4*sy - 4*sz - sy*sy)*12, (-1.4*sy - 4*sz - 4*sx - sz*sz)*12, (-1.4*sz - 4*sx - 4*sy - sx*sx)*12
+        elseif att == 6 then
+            local r2 = px*px + pz*pz + 400.0
+            local sw = math_max(cstr, 45.0) * 160.0 / r2
+            vx, vy, vz = -pz * sw, (math_sin(py * cfrq + t) * cstr * 0.5 + grav * 0.25), px * sw
+        elseif att == 7 then
+            local cx, cy, cz = G.curl_3d(px*cfrq*0.7, py*cfrq*0.7, pz*cfrq*0.7 + t*0.25, sd)
+            vx = vx * 0.94 + (cx*cstr - px*0.45)*sub_dt
+            vy = vy * 0.94 + (cy*cstr - py*0.45)*sub_dt
+            vz = vz * 0.94 + (cz*cstr - pz*0.45)*sub_dt
+        elseif att == 8 then
+            vy = vy + (math_abs(grav) > 1.0 and grav or 260.0) * sub_dt
+            if py > h * 0.34 then py = h * 0.34; vy = -math_abs(vy) * rest_v; vx = vx + (u0 - 0.5) * 45.0 end
         else
             local cx, cy, cz = G.curl_3d(px*cfrq, py*cfrq, pz*cfrq + t*0.15, sd)
             vx, vy, vz = vx + cx*cstr*sub_dt, vy + (cy*cstr + grav)*sub_dt, vz + cz*cstr*sub_dt
         end
         px, py, pz = px + vx*sub_dt, py + vy*sub_dt, pz + vz*sub_dt
+        if tr and s > sim_steps - 14 then
+            tr[#tr + 1] = { px * ca - pz * sa, py, px * sa + pz * ca }
+        end
     end
-    pts[i] = { x = px, y = py, z = pz, u = u3 }
+    local rx, rz = px * ca - pz * sa, px * sa + pz * ca
+    pts[i] = { x = rx, y = py, z = rz, u = u3 }
+    if tr and #tr >= 3 then trails[#trails + 1] = { pts = tr, u = u3 } end
 end
 if p_sort ~= 0 then table.sort(pts, function(a, b) return a.z > b.z end) end
 local verts, life_fade = {}, G.saturate(1.0 - (t / math_max(life, 0.5)) * 0.35)
@@ -289,10 +419,30 @@ for i = 1, n_lua do
     verts[#verts+1] = { pt.x+sz, pt.y+sz, pt.z, cr*a, cg*a, cb*a, a }
     verts[#verts+1] = { pt.x-sz, pt.y+sz, pt.z, cr*a, cg*a, cb*a, a }
 end
+if #trails > 0 and type(G.rmf_frames) == "function" then
+    for ti = 1, #trails do
+        local tr = trails[ti].pts
+        local cr, cg, cb = eval_colorlist(p_cols, trails[ti].u, 0x38bdf8)
+        local frames = G.rmf_frames(tr, { 0, 1, 0 })
+        for k = 1, #tr - 1 do
+            local p0, p1 = tr[k], tr[k + 1]
+            local n0, n1 = frames[k].r, frames[k + 1].r
+            local w0 = rib_w * (k / #tr)
+            local w1 = rib_w * ((k + 1) / #tr)
+            local a = 0.65 * (k / #tr) * life_fade
+            local v0a = { p0[1] - n0[1] * w0, p0[2] - n0[2] * w0, p0[3] - n0[3] * w0, cr * a, cg * a, cb * a, a }
+            local v0b = { p0[1] + n0[1] * w0, p0[2] + n0[2] * w0, p0[3] + n0[3] * w0, cr * a, cg * a, cb * a, a }
+            local v1a = { p1[1] - n1[1] * w1, p1[2] - n1[2] * w1, p1[3] - n1[3] * w1, cr * a, cg * a, cb * a, a }
+            local v1b = { p1[1] + n1[1] * w1, p1[2] + n1[2] * w1, p1[3] + n1[3] * w1, cr * a, cg * a, cb * a, a }
+            verts[#verts+1] = v0a; verts[#verts+1] = v0b; verts[#verts+1] = v1a
+            verts[#verts+1] = v0b; verts[#verts+1] = v1b; verts[#verts+1] = v1a
+        end
+    end
+end
 if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if p_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.25, intensity = 0.9 }) end
+apply_bloom(0.25)
 
 @連結と群衆
 --information:Aul2Box 連結と群衆 (空間ハッシュPlexus・3D Boids群衆・正多面体格子線)

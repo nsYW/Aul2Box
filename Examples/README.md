@@ -1,6 +1,6 @@
 # Aul2Box Showcase Projects (`.aup2`)
 
-Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **zero external media files**. Every scene is constructed purely from built-in AviUtl2 Shape/Text objects, `[Aul2Box_Pack]` Script2 effects, and native Aul2Box `.aux2` GPU plugins (`1920x1080`, `60 fps`, `48 kHz`).
+Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **zero external media files**. Every scene is constructed purely from built-in AviUtl2 Shape/Text objects, consolidated `[Aul2Box_Pack]` Script2 suites (26 files / 187 `@Sections`, part of the 38 user Script2 files / 249 selectable items / 288 embedded HLSL shaders), and native Aul2Box `.aux2` GPU plugins (9 hubs / 131 precompiled DXBC shaders; 419 GPU shaders total, `1920x1080`, `60 fps`, `48 kHz`).
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **ze
 
 | File | Duration | Featured Plugins & Scripts |
 |---|---:|---|
-| [`01_2D_MotionGraphics_Showcase.aup2`](01_2D_MotionGraphics_Showcase.aup2) | 10 s (600 f) | `@ベジェ軌道` + `@ベジェ速度` (shared visual curve bus), `@分割登場`, `@個別遅延`, `@ベジェ移動`, `@スライド切替`, `@ジグソー` (C1 cubic-Bezier beveled fracture), `@動的グリッド` (2D BSP), `@乱数ラスター` |
+| [`01_2D_MotionGraphics_Showcase.aup2`](01_2D_MotionGraphics_Showcase.aup2) | 10 s (600 f) | `@ベジェ軌道` + `@ベジェ速度` (shared visual curve bus), `@分割登場`, `@個別遅延`, `@ベジェ移動`, `@スライド切替`, `@ジグソー` (C1 cubic-Bezier beveled fracture), `@動的グリッド` (2D BSP), `@ランダムフィルタ` (`ランダムフィルタ@Aul2Box_Stylize`) |
 | [`02_HDR_Cinema_Color_Lighting.aup2`](02_HDR_Cinema_Color_Lighting.aup2) | 10 s (600 f) | `@3D光源` + `@3D材質光` (multi-light GGX bus), `@特殊クリップ`, `@硝子と斜影` (frosted glass), `@2D間接光` (Radiance Cascades GI), `@光学フレア` (procedural HDR lens flare), `GfxCore HDR Cinematic Post` (Karis Bloom + Halation + Kodak 2383 + AgX), `ColorIO ACES & Log Grading` (ACES 2.0 JMh) |
 | [`03_3D_Particles_Voxel_Audio.aup2`](03_3D_Particles_Voxel_Audio.aup2) | 10 s (600 f) | `@3Dトンネル`, `Mesh3D PBR Model` (4xMSAA PBR + DQ skinning + PCSS + XeGTAO + Depth bus), `ParticleFX GPU 1M Particles` (262K Lorenz attractor particles w/ 3D depth collision), `ParticleFX GPU 2D MLS-MPM` (65K live text melt), `@画素3D展開` (voxel torus morph), `@3D立体波形` (3D ring spectrum), `@色彩スコープ` (live waveform HUD) |
 

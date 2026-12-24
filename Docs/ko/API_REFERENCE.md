@@ -481,7 +481,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 전체 58개 HLSL 5.0 셰이더 명세
 
-`Script/@Aul2Box_Shader.anm2`는 **11개 `--hidemenu` 섹션 · 58개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며(전체 49개 Script2 파일 합계 **287**개: **282** `ps_5_0` + **5** `cs_5_0`), 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
+`Script/@Aul2Box_Shader.anm2`는 **11개 `--hidemenu` 섹션 · 58개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며(전체 39개 Script2 파일 합계 **288**개: **283** `ps_5_0` + **5** `cs_5_0`), 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
 
 ```lua
 obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend, sampler)

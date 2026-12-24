@@ -66,16 +66,16 @@ All `--` directives must appear at the very top of each script (or `@SubName` se
 
 ### 1.3 Modern AviUtl2 Script2 Runtime APIs Used in Aul2Box
 
-Aul2Box actively utilizes AviUtl2's modern Script2 surface across all 49 Script2 files:
+Aul2Box actively utilizes AviUtl2's modern Script2 surface across all 39 Script2 files:
 
 | Feature / API | Role in Aul2Box | Usage Pattern & Best Practices |
 |---|---|---|
 | **`obj.computeshader`** (`cs_5_0`) | GPU histogram, waveform, vectorscope & adaptive dither reduction (**5** compute shaders in `@Aul2Box_Color.anm2` & `@Aul2Box_GFX.obj2`) | Bind `RWTexture2D` / `RWStructuredBuffer` UAVs and dispatch threadgroups `(ceil(w/16), ceil(h/16), 1)` to eliminate CPU pixel readbacks (`obj.getpixeldata`) |
-| **`--filter`** | Filter-Object compatibility (**65** sections/files across 14 scripts) | Gate canvas-resizing or transform paths with `if not obj.getinfo("filter") then ... end`, and hide inapplicable controls via `--hide@var:filter==1` |
-| **`obj.getinfo("bpm_list")`** | Native timeline BPM grid & tempo-change reading (`FX_AudioMIR`, `@Aul2Box_Audio`, `@Aul2Box_Motion`, `@Aul2Box_Text`) | Query tempo entries `{ {time=..., bpm=..., beat=...}, ... }` for frame-accurate beat quantization without external audio analysis |
+| **`--filter`** | Filter-Object compatibility (**55** sections/files across 9 scripts) | Gate canvas-resizing or transform paths with `if not obj.getinfo("filter") then ... end`, and hide inapplicable controls via `--hide@var:filter==1` |
+| **`obj.getinfo("bpm_list")`** | Native timeline BPM grid & tempo-change reading (`@Aul2Box_Spectrum`, `@Aul2Box_Audio`, `@Aul2Box_Motion`, `@Aul2Box_Text`) | Query tempo entries `{ {time=..., bpm=..., beat=...}, ... }` for frame-accurate beat quantization without external audio analysis |
 | **`obj.getinfo("saving")`** | Distinguishes final video export (`true`) from interactive preview (`false`) across 10 scripts | Disable debug HUD overlays during export, or raise supersampling / raymarch step quality when `obj.getinfo("saving") == true` |
 | **`obj.scene_id`** | Isolates per-scene state across multi-scene `.aup2` projects (10 simulation & bus scripts) | Always include `obj.scene_id` in cache/pool keys (e.g., `string.format("s%d_l%d_i%d", obj.scene_id or 0, obj.layer or 0, obj.id or 0)`) so Root and Sub-Scenes never collide |
-| **`--group@` & `--hide@`** | Clean collapsible groups & mode-reactive inspector UI (**275** `--group@` and **493** `--hide@` directives across 29 files) | Name every optional parameter group `--group@g_adv:Advanced,false` and toggle the entire block with a single `--hide@g_adv:mode~=2` |
+| **`--group@` & `--hide@`** | Clean collapsible groups & mode-reactive inspector UI (**343** `--group@` and **670** `--hide@` directives across 29 files) | Name every optional parameter group `--group@g_adv:Advanced,false` and toggle the entire block with a single `--hide@g_adv:mode~=2` |
 
 ```lua
 -- Modern AviUtl2 runtime guard snippet (multi-scene + export quality + BPM grid)
@@ -833,7 +833,7 @@ Run these portable checks from the repository root in Windows PowerShell before 
 
 ```powershell
 # Run the complete verification suite: Script2 directives, UTF-8/LF hygiene,
-# Windows SDK fxc.exe /WX /Ges /O3 compilation of all 287 Script2 HLSL shaders,
+# Windows SDK fxc.exe /WX /Ges /O3 compilation of all 288 Script2 HLSL shaders,
 # live luaJIT.dll syntax checks, .aul2 lint, and PE hardening checks
 python Tools/verify_all.py
 

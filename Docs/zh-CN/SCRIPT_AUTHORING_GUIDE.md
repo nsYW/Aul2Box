@@ -66,16 +66,16 @@
 
 ### 1.3 Aul2Box 深度使用的 AviUtl2 现代运行时特性
 
-Aul2Box 在全套 49 份 Script2 脚本中全面采用了 AviUtl2 的现代运行时接口：
+Aul2Box 在全套 39 份 Script2 脚本中全面采用了 AviUtl2 的现代运行时接口：
 
 | 特性 / 接口 | 在 Aul2Box 中的应用 | 推荐实战用法 |
 |---|---|---|
 | **`obj.computeshader`** (`cs_5_0`) | GPU 直方图、示波器与自适应抖动统计（`@Aul2Box_Color.anm2` 与 `@Aul2Box_GFX.obj2` 内嵌 **5** 个计算着色器） | 绑定 `RWTexture2D` / `RWStructuredBuffer` UAV 并按 `(ceil(w/16), ceil(h/16), 1)` 派发线程组，彻底消除 `obj.getpixeldata` CPU 回读 |
-| **`--filter`** | 滤镜对象原生支持（覆盖 14 个文件 / **65** 处声明） | 用 `if not obj.getinfo("filter") then ... end` 保护尺寸/变换路径，并配合 `--hide@var:filter==1` 自动隐藏不适用控件 |
-| **`obj.getinfo("bpm_list")`** | 直接读取时间轴原生的 BPM 节拍网格（`FX_AudioMIR`、`@Aul2Box_Audio`、`@Aul2Box_Motion`、`@Aul2Box_Text`） | 获取 `{ {time=..., bpm=..., beat=...}, ... }` 变速节拍表，无需额外音频解码即可做精确踩点动画 |
+| **`--filter`** | 滤镜对象原生支持（覆盖 9 个文件 / **55** 处声明） | 用 `if not obj.getinfo("filter") then ... end` 保护尺寸/变换路径，并配合 `--hide@var:filter==1` 自动隐藏不适用控件 |
+| **`obj.getinfo("bpm_list")`** | 直接读取时间轴原生的 BPM 节拍网格（`@Aul2Box_Spectrum`、`@Aul2Box_Audio`、`@Aul2Box_Motion`、`@Aul2Box_Text`） | 获取 `{ {time=..., bpm=..., beat=...}, ... }` 变速节拍表，无需额外音频解码即可做精确踩点动画 |
 | **`obj.getinfo("saving")`** | 区分最终视频导出（`true`）与交互预览（`false`），已用于 10 份脚本 | 导出期自动关闭调试 HUD，或对光线步进/过采样效果自动提高步数与画质 |
 | **`obj.scene_id`** | 多场景（Root / Scene 1..N）状态隔离，已用于 10 份物理与总线脚本 | 将 `obj.scene_id` 编入缓存池/模拟句柄键（如 `(obj.scene_id or 0) * 65536 + (obj.id or obj.layer or 0)`），防止不同场景在全局池中串状态 |
-| **`--group@` 与 `--hide@`** | 折叠参数组与模式联动隐藏（覆盖 29 个文件，共 **275** 处 `--group@` 与 **493** 处 `--hide@`） | 为可选高级区命名为 `--group@g_adv:高级参数,false`，用单行 `--hide@g_adv:mode~=2` 整组显隐，大幅保持检查器清爽 |
+| **`--group@` 与 `--hide@`** | 折叠参数组与模式联动隐藏（覆盖 29 个文件，共 **343** 处 `--group@` 与 **670** 处 `--hide@`） | 为可选高级区命名为 `--group@g_adv:高级参数,false`，用单行 `--hide@g_adv:mode~=2` 整组显隐，大幅保持检查器清爽 |
 
 ```lua
 -- AviUtl2 现代运行时防护片段（多场景隔离 + 导出画质切换 + 原生 BPM 网格）
@@ -835,7 +835,7 @@ end
 ### 第 1 步：一键全量校验与同步审计（`Tools/verify_all.py` & `Tools/au2_sync_check.py`）
 
 ```powershell
-# 全量校验：Script2 头部指令、UTF-8/LF 规范、Windows SDK fxc.exe /WX /Ges /O3 实编全部 287 个脚本着色器、
+# 全量校验：Script2 头部指令、UTF-8/LF 规范、Windows SDK fxc.exe /WX /Ges /O3 实编全部 288 个脚本着色器、
 # 真实 luaJIT.dll 语法检查、.aul2 语言包审计与二进制加固检查
 python Tools/verify_all.py
 

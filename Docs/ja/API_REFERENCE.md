@@ -583,7 +583,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 全 58 HLSL 5.0 シェーダー仕様
 
-`Script/@Aul2Box_Shader.anm2` は **11 個の `--hidemenu` セクション・58 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています（全 49 Script2 ファイル合計 **287** 本：**282** `ps_5_0` ＋ **5** `cs_5_0`）。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
+`Script/@Aul2Box_Shader.anm2` は **11 個の `--hidemenu` セクション・58 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています（全 39 Script2 ファイル合計 **288** 本：**283** `ps_5_0` ＋ **5** `cs_5_0`）。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
 
 **クロススクリプト呼び出し構文**：
 ```lua
