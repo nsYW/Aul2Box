@@ -1669,6 +1669,7 @@ else
     local field = {}
     local ok_ffi, ffi = pcall(require, "ffi")
     if ok_ffi and ffi then
+        _G._AUL2_PIX_PIN = data
         local px_u8 = ffi.cast("const uint8_t*", data)
         for gy = 0, fh - 1 do
             local srow = math_min(ph - 1, math_floor((gy + 0.5) * ph / fh)) * pw
@@ -1678,6 +1679,7 @@ else
                 field[frow + gx + 1] = is_edge and 0.0 or (px_u8[(srow + math_min(pw - 1, math_floor((gx + 0.5) * pw / fw))) * 4 + 3] / 255.0)
             end
         end
+        _G._AUL2_PIX_PIN = nil
     else
         for gy = 0, fh - 1 do
             local dy = (gy / (fh - 1)) - 0.5
@@ -2115,6 +2117,7 @@ if pr == 0 then
     if ok_ffi and ffi and raw_type(obj.getpixeldata) == "function" then
         local data, pw, ph = obj.getpixeldata("object", "rgba")
         if data and pw and ph and pw >= 2 and ph >= 2 then
+            _G._AUL2_PIX_PIN = data
             local px_u8 = ffi.cast("const uint8_t*", data)
             local ca, sa = math_cos(ang_rad), math_sin(ang_rad)
             local hw, hh = w * 0.5, h * 0.5
@@ -2150,6 +2153,7 @@ if pr == 0 then
                     pn = pn + 1; pts[pn] = { bx, by }
                 end
             end
+            _G._AUL2_PIX_PIN = nil
             if pn >= 2 then
                 local cum = { [1] = 0.0 }
                 local tot_l = 0.0

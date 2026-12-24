@@ -1121,14 +1121,17 @@ if mode_id == 2 then
     local step_px = math_max(stride * 2, math_max(4, min_step))
     local cols = math_max(1, math_floor((w + step_px - 1) / step_px))
     local rows = math_max(1, math_floor((h + step_px - 1) / step_px))
-    local src_ptr = nil
+    local src_ptr, src_pin = nil, nil
     local pw, ph = w, h
     if ffi and raw_type(obj.getpixeldata) == "function" then
         local ok_pd, d, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
         if ok_pd and d and dw and dh and dw > 0 and dh > 0 then
             pw, ph = dw, dh
             local ok_c, ptr = pcall(ffi.cast, "const uint8_t*", d)
-            if ok_c and ptr ~= nil then src_ptr = ptr end
+            if ok_c and ptr ~= nil then
+                src_ptr, src_pin = ptr, d
+                _G._AUL2_PIX_PIN = d
+            end
         end
     end
     local hw, hh = w * 0.5, h * 0.5
@@ -1189,6 +1192,7 @@ if mode_id == 2 then
             end
         end
     end
+    src_ptr, src_pin, _G._AUL2_PIX_PIN = nil, nil, nil
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
     obj.clearbuffer("tempbuffer", cw, ch)
     if vn >= 4 then obj.drawpoly(verts, 4) end
@@ -1309,14 +1313,17 @@ local cell = math_max(cell_req, math_max(2, min_cell))
 local cols = math_max(1, math_floor((w + cell - 1) / cell))
 local rows = math_max(1, math_floor((h + cell - 1) / cell))
 
-local src_ptr = nil
+local src_ptr, src_pin = nil, nil
 local pw, ph = w, h
 if ffi and raw_type(obj.getpixeldata) == "function" then
     local ok_pd, d, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
     if ok_pd and d and raw_type(dw) == "number" and raw_type(dh) == "number" and dw > 0 and dh > 0 then
         pw, ph = dw, dh
         local ok_c, ptr = pcall(ffi.cast, "const uint8_t*", d)
-        if ok_c and ptr ~= nil then src_ptr = ptr end
+        if ok_c and ptr ~= nil then
+            src_ptr, src_pin = ptr, d
+            _G._AUL2_PIX_PIN = d
+        end
     end
 end
 
@@ -1406,6 +1413,7 @@ for ry = 0, rows - 1 do
     end
 end
 
+src_ptr, src_pin, _G._AUL2_PIX_PIN = nil, nil, nil
 local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
 local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
 obj.setoption("drawtarget", "tempbuffer", tw, th)

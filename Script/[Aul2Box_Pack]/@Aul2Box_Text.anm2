@@ -3473,13 +3473,16 @@ else
         end
     end
 
-    local ptr, pw, ph = nil, ow, oh
+    local ptr, ptr_pin, pw, ph = nil, nil, ow, oh
     if ffi and type(obj.getpixeldata) == "function" then
         local ok_p, data, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
         if ok_p and data and dw and dh and dw > 0 and dh > 0 then
             pw, ph = dw, dh
             local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-            if ok_c and p ~= nil then ptr = p end
+            if ok_c and p ~= nil then
+                ptr, ptr_pin = p, data
+                _G._AUL2_PIX_PIN = data
+            end
         end
     end
 
@@ -3511,6 +3514,7 @@ else
             end
         end
     end
+    ptr, ptr_pin, _G._AUL2_PIX_PIN = nil, nil, nil
     tbl_sort(boxes, function(a, b) return a.z > b.z end)
 
     local faces = {

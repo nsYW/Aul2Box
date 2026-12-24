@@ -140,7 +140,10 @@ local function get_rgba_ptr(buf_name)
     local ptr = nil
     if ffi then
         local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-        if ok_c and p ~= nil then ptr = p end
+        if ok_c and p ~= nil then
+            ptr = p
+            _G._AUL2_PIX_PIN = data
+        end
     end
     return data, ptr, pw, ph
 end
@@ -465,7 +468,10 @@ local function get_rgba_ptr(buf_name)
     local ptr = nil
     if ffi then
         local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-        if ok_c and p ~= nil then ptr = p end
+        if ok_c and p ~= nil then
+            ptr = p
+            _G._AUL2_PIX_PIN = data
+        end
     end
     return data, ptr, pw, ph
 end
@@ -537,7 +543,7 @@ local blend_og = safe_clamp(md_blendorg, 0.0, 100.0, 0.0) * 0.01
 local pad_px   = math_floor(safe_clamp(md_pad, 0, 800, 180))
 local sd       = math_floor(safe_clamp(md_seed, 1, 999999, 1024))
 
-local _, ptr, pw, ph = get_rgba_ptr("object")
+local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
 if pw <= 0 or ph <= 0 then pw, ph = w, h end
 
 local step = math_max(2, math_ceil(math_sqrt((w * h) / (border_o and (max_n * 3) or max_n))))
@@ -887,7 +893,10 @@ local function get_rgba_ptr(buf_name)
     local ptr = nil
     if ffi then
         local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-        if ok_c and p ~= nil then ptr = p end
+        if ok_c and p ~= nil then
+            ptr = p
+            _G._AUL2_PIX_PIN = data
+        end
     end
     return data, ptr, pw, ph
 end
@@ -946,7 +955,7 @@ local fog_d   = safe_clamp(gv_fog, 0.0, 4000.0, 1200.0)
 local pad_px  = math_floor(safe_clamp(gv_pad, 0, 800, 160))
 local sd      = math_floor(safe_clamp(gv_seed, 1, 999999, 303))
 
-local _, ptr, pw, ph = get_rgba_ptr("object")
+local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
 if pw <= 0 or ph <= 0 then pw, ph = w, h end
 
 local step = math_max(req_st, math_max(6, math_ceil(math_sqrt((w * h) / 1400.0))))
@@ -1383,7 +1392,10 @@ local function get_rgba_ptr(buf_name)
     local ptr = nil
     if ffi then
         local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-        if ok_c and p ~= nil then ptr = p end
+        if ok_c and p ~= nil then
+            ptr = p
+            _G._AUL2_PIX_PIN = data
+        end
     end
     return data, ptr, pw, ph
 end
@@ -1461,7 +1473,7 @@ end
 
 if sub_m == 3 then
     -- Character halftone (文字網点)
-    local _, ptr, pw, ph = get_rgba_ptr("object")
+    local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
     if pw <= 0 or ph <= 0 then pw, ph = w, h end
     local step_c = math_max(cell, math_max(6, math_ceil(math_sqrt((w * h) / 1400.0))))
     local cols = math_max(1, math_floor((w + step_c - 1) / step_c))
@@ -1552,7 +1564,7 @@ local l_int  = safe_clamp(dv_light, 0.0, 2.0, 1.15)
 local cam3d  = (safe_clamp(dv_cam3d, 0, 1, 0) >= 0.5)
 local pad_px = math_floor(safe_clamp(dv_pad, 0, 600, 120))
 
-local _, ptr, pw, ph = get_rgba_ptr("object")
+local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
 if pw <= 0 or ph <= 0 then pw, ph = w, h end
 
 local is_1px = (sub_m == 4)
@@ -1944,6 +1956,7 @@ if t_mode == 6 then
                                 if ok_li and res_li ~= false and raw_type(obj.getpixeldata) == "function" then
                                     local ok_pd, d, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
                                     if ok_pd and d and ffi and dw and dh and dw > 0 and dh > 0 then
+                                        _G._AUL2_PIX_PIN = d
                                         local ok_c, pt = pcall(ffi.cast, "const uint8_t*", d)
                                         if ok_c and pt ~= nil then
                                             local sr, sg, sb, sw_c = 0.0, 0.0, 0.0, 0.0
@@ -1966,6 +1979,7 @@ if t_mode == 6 then
                                                 got_avg = true
                                             end
                                         end
+                                        _G._AUL2_PIX_PIN = nil
                                     end
                                 end
                             end
@@ -1985,13 +1999,16 @@ if t_mode == 6 then
     end
 
     if raw_type(tiles) == "table" and #tiles > 0 then
-        local src_ptr, pw, ph = nil, w, h
+        local src_ptr, src_pin, pw, ph = nil, nil, w, h
         if ffi and raw_type(obj.getpixeldata) == "function" then
             local ok_pd, d, dw, dh = pcall(obj.getpixeldata, "object", "rgba")
             if ok_pd and d and dw and dh and dw > 0 and dh > 0 then
                 pw, ph = dw, dh
                 local ok_c, pt = pcall(ffi.cast, "const uint8_t*", d)
-                if ok_c and pt ~= nil then src_ptr = pt end
+                if ok_c and pt ~= nil then
+                    src_ptr, src_pin = pt, d
+                    _G._AUL2_PIX_PIN = d
+                end
             end
         end
         obj.copybuffer("cache:aul2_pm_org", "object")
@@ -2051,6 +2068,7 @@ if t_mode == 6 then
             end
         end
 
+        src_ptr, src_pin, _G._AUL2_PIX_PIN = nil, nil, nil
         obj.setoption("drawtarget", "tempbuffer", w, h)
         obj.clearbuffer("tempbuffer", w, h)
         if gap_px > 0.25 then
@@ -2245,7 +2263,10 @@ local function get_rgba_ptr(buf_name)
     local ptr = nil
     if ffi then
         local ok_c, p = pcall(ffi.cast, "const uint8_t*", data)
-        if ok_c and p ~= nil then ptr = p end
+        if ok_c and p ~= nil then
+            ptr = p
+            _G._AUL2_PIX_PIN = data
+        end
     end
     return data, ptr, pw, ph
 end
@@ -2419,7 +2440,7 @@ if raw_type(lbus) == "table" and raw_type(lbus[1]) == "table" then
     end
 end
 
-local _, ptr, pw, ph = get_rgba_ptr("object")
+local _pix_pin, ptr, pw, ph = get_rgba_ptr("object")
 if pw <= 0 or ph <= 0 then pw, ph = w, h end
 
 local step = math_max(req_st, math_max(6, math_ceil(math_sqrt((w * h) / 1400.0))))

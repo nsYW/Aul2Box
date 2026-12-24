@@ -1892,6 +1892,7 @@ local function compute_auto_thresholds_ffi(method, ch_mode, pct01)
     if not ffi or type(obj.getpixeldata) ~= "function" then return nil end
     local ok_g, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
     if not ok_g or not data or not pw or not ph or pw <= 0 or ph <= 0 then return nil end
+    _G._AUL2_PIX_PIN = data
     local px = ffi.cast("const uint8_t*", data)
     local total_px = pw * ph
     local stride = (total_px > 262144) and math_floor(math_sqrt(total_px / 131072.0)) or 1
@@ -1926,6 +1927,7 @@ local function compute_auto_thresholds_ffi(method, ch_mode, pct01)
             end
         end
     end
+    _G._AUL2_PIX_PIN = nil
     if count <= 0 then return 0.5, 0.5, 0.5 end
     if ch_mode >= 1 then
         return solve_hist_thresh(hR, count, method, pct01),
@@ -4515,6 +4517,7 @@ local function build_eq_luts_ffi(eq_mode, clip_frac)
     if not ok_g or not data or not pw or not ph or pw <= 0 or ph <= 0 then
         return id_lut, id_lut, id_lut
     end
+    _G._AUL2_PIX_PIN = data
     local px = ffi.cast("const uint8_t*", data)
     local total_px = pw * ph
     local stride = (total_px > 262144) and math_floor(math_sqrt(total_px / 131072.0)) or 1
@@ -4553,6 +4556,7 @@ local function build_eq_luts_ffi(eq_mode, clip_frac)
             end
         end
     end
+    _G._AUL2_PIX_PIN = nil
     local lR = hist_to_cdf_lut(h0, count, clip_frac)
     if eq_mode == 2 then
         return lR, hist_to_cdf_lut(h1, count, clip_frac), hist_to_cdf_lut(h2, count, clip_frac)
@@ -4857,6 +4861,7 @@ local function sample_ambient_stats_ffi(buf_name, x0, y0, x1, y1)
     if not ffi or type(obj.getpixeldata) ~= "function" then return nil end
     local ok_g, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
     if not ok_g or not data or not pw or not ph or pw <= 0 or ph <= 0 then return nil end
+    _G._AUL2_PIX_PIN = data
     local px = ffi.cast("const uint8_t*", data)
     local bx0 = math_max(0, math_min(pw - 1, math_floor(x0 or 0)))
     local by0 = math_max(0, math_min(ph - 1, math_floor(y0 or 0)))
@@ -4892,6 +4897,7 @@ local function sample_ambient_stats_ffi(buf_name, x0, y0, x1, y1)
             end
         end
     end
+    _G._AUL2_PIX_PIN = nil
     if wSum <= 1e-4 then return nil end
     local ar, ag, ab = sumR / wSum, sumG / wSum, sumB / wSum
     local hr = (hiW > 1e-4) and (hiR / hiW) or ar

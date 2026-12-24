@@ -3606,6 +3606,7 @@ local function accum_pixel(x_u, r8, g8, b8)
 end
 
 if pdata and ffi then
+    _G._AUL2_PIX_PIN = pdata
     local ptr = ffi.cast("const uint8_t*", pdata)
     local s_step = math_max(step, math_floor(math_sqrt((sw * sh) / 28000) + 0.5))
     for py = 0, sh - 1, s_step do
@@ -3618,6 +3619,7 @@ if pdata and ffi then
             end
         end
     end
+    _G._AUL2_PIX_PIN = nil
 end
 if sample_cnt == 0 then
     for iy = 0, 23 do
