@@ -198,6 +198,7 @@ HUDフォント=Font family used to render HUD telemetry text (monospace fonts s
 [Effect]
 PerfOpt=PerfOpt
 PerfOpt\プロファイラ・最適化=PerfOpt\Profiler & Optimization
+PerfOpt_ProfilerHUD=PerfOpt Live Profiler HUD & Benchmark
 
 [Menu]
 PerfOpt Audit Timeline=PerfOpt Audit Timeline

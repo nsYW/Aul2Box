@@ -491,6 +491,7 @@ AgX Punchy=AgX 浓郁对比
 Khronos PBR Neutral=Khronos PBR 中性色
 ACES Filmic=ACES 电影曲线
 Exposure (EV)=曝光补偿 (EV)
+Lighting / IBL / PCSS / XeGTAO=照明与影/AO
 
 [Tips.Mesh3D_HardwarePBR]
 effect.name=Mesh3D.aux2 硬件 DirectX 11 4xMSAA PBR 三维引擎配套 Script2 对象。\n通过零拷贝 GPU 管线加载 glTF/GLB/OBJ/PMD/PMX 模型，支持自动旋转、2048px PCF 软阴影与 AviUtl2 摄像机控制实时联动。
@@ -2431,6 +2432,7 @@ MTSDF ズーム (%)=4 通道解析 MTSDF 无损缩放百分比 (10%～1000%)。
 ストロークHDR発光=描边线性 HDR 发光亮度倍率。
 線端キャップ=线端帽头样式 (平头 / 圆头 / 方头)。
 角ジョイン=拐角连接样式 (尖角 / 圆角 / 斜切)。
+折り返し幅=自动换行时的最大行宽 (px，0 表示自动适配画布宽度)。
 
 [Effect]
 AudioKit=音频处理
@@ -2444,6 +2446,12 @@ ColorIO=调色与读写
 ColorIO\Color=调色与读写\ACES 调色
 TextVec=矢量与文字
 TextVec\Vector & MTSDF Motion=矢量与文字\SVG/Lottie 与文字
+ColorIO_ACES=ColorIO ACES 2.0 电影调色与示波器桥接
+CompKit_ProFX=CompKit 影视级光流与合成特效集成
+Mesh3D_HardwarePBR=Mesh3D 硬件 PBR 3D 渲染桥接
+ParticleFX_GPU=ParticleFX GPU 百万粒子与 3D 体积特效
+SmartFX_NeuralFX=SmartFX 神经网络视觉特效集成
+TextVec_Motion=TextVec 矢量动画、可变字体与形状图层集成
 
 [Menu]
 AudioKit: Auto-Detect BPM & Set Grid=音频处理: 自动检测 BPM 并设置网格

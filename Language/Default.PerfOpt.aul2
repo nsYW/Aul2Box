@@ -197,6 +197,7 @@ HUDフォント=HUDの数値表示に使用するフォント名 (桁揃えの�
 [Effect]
 PerfOpt=PerfOpt
 PerfOpt\プロファイラ・最適化=PerfOpt\プロファイラ・最適化
+PerfOpt_ProfilerHUD=PerfOpt リアルタイム性能HUD＆ベンチマーク
 
 [Menu]
 PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査

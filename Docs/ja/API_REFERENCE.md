@@ -269,6 +269,29 @@ local B = load_aul2box()
 | `B.bus.set_group(slot, data)` / `B.bus.get_group(slot)` | `data \| nil` | `@疑似グループ` 用の親変換バス |
 | `B.bus.particle_pipe(obj_id, frame, reset)` | `pipe_state` | `@Aul2Box_Particle.anm2` の積載パイプライン状態 `{ id, frame, particles, count }` を取得・再利用（`reset=true` または非ゼロ数値で `table.clear` 初期化、256 エントリ超過時は旧フレームを自動パージ） |
 
+**アクティブな `_G._AUL2_BUS` チャネル一覧**
+
+| チャネル名 | 送信元 → 参照先 | 格納データの概要 |
+|---|---|---|
+| `audio` | `@音声バス` → `@間引と音連動`・`@変色と音`（`B.bus.set_audio`/`get_audio`） | 6 指標オーディオ MIR ペイロード（帯域・ビート・オンセット・フレーム） |
+| `lights3d` | `@3D光源` → `@3D材質光`・`@3D点群`・`@画素3D展開` | 3D 多灯光源スロット表（`slots`：点/平行/スポット位置・方向・色・強度） |
+| `buffers` | `@共有バッファ` → `@高度合成`・`@レンズボケ`・`@光学波紋`・`@画像モーフ`・`@背景差分抜`・`@色彩スコープ`（`B.bus.set_buffer`/`get_buffer`） | レイヤー間共有画像バッファのメタデータ（幅・高さ・フレーム・キャッシュ参照） |
+| `luma`（内部キー `luma_masks` / `lumamap`） | `@輝度マップ保存` → `@ハーフトーン抜`・`@図形マスク`・`@輝度伸縮光`（`B.bus.set_luma`/`get_luma` ＋ `cache:aul2_luma_1..16`） | ゼロコピー GPU 輝度/マスク槽 `1..16` のメタデータ（抽出元・寸法・フレーム・有効フラグ） |
+| `groups` | `@疑似グループ` ↔ `@疑似グループ`・`@個別遅延`（`B.bus.set_group`/`get_group`） | 疑似グループ親変換およびクォータニオン公転スロット |
+| `bones` | `@ボーンIK` → `@ボーンIK`・`@パペット`（`B.bus.set_bone`/`get_bone`） | 2D/3D ボーンチェーンおよび FABRIK 関節座標スロット |
+| `cam_targets` | `@追従目標点` → `@自動追従`・`@移動軌跡線`・`@3D光源`・`@色取得`・`@3D点群`（`B.bus.set_target`/`get_target`） | 3D カメラ＆移動軌跡の追従目標点 `{ x, y, z, frame }` |
+| `bezier`（別名 `bezier_slots`） | `@ベジェ軌道` → `@ベジェ速度` | 257 点単調 `x → y` LUT ＆制御曲線スロット（Newton-Raphson 軌道補間用） |
+| `trackline` | `@Trackingライン` → `@Trackingライン適用` | 2D/3D 軌跡点列 `pts`・基準オフセット `ox/oy/oz`・`is3d`・`frame`（スロット `1..16`） |
+| `kinematics` | `@レイヤ連動駆動` → `@レイヤ連動駆動`・`@Trackingライン適用`・`@個別遅延`・`@自動追従` | レイヤー位置・速度・加速度・回転・拡大・不透明度のフレーム履歴 |
+| `layout_slots` | `@座標レイアウト槽`（格納親 → 再配置子） | 個別オブジェクト座標レイアウトのスナップショット（`ox..oz`, `rx..rz`, `zoom`, `alpha`） |
+| `param_slots` | `@座標レイアウト槽`（送信 → 受信） | クロスレイヤー全変換パラメータ（`x..z`, `ox..oz`, `cx..cz`, `rx..rz`, `sx..sz`, `zoom`, `aspect`, `alpha`） |
+| `gradients` | `@グラデ地図` ↔ `@TA空間場` | 共有多点 Oklab グラデーション（`stops[1..8]`：`{ r, g, b, p }`）および層間モーフ |
+| `table_cells` | `@テーブル罫線` → `@バス追従配置` | テーブル各セル中心座標とサイズ（`[slot]` および `.latest`） |
+| `stroke_tip` | `@塗りと焦げ` → `@バス追従配置` | 描画中筆跡の先端座標と進行角 `{ x, y, deg, frame }`（レイヤー別・最新） |
+| `custom_tr` | `@編集画面UI` → 任意スクリプト | 4 系統カスタムトラックバー HUD の値（`a..d`, `[1..4]`, 正規化 `raw_a..raw_d`, `min`/`max`） |
+| `ignore_mid`（＋`ignore_mid_layer`） | `@中点無視設定` → `@中点無視` | 無視中点マスク集合 `mask`・全体化 `all`・補間種 `ease`・`penner` 番号・`frame` |
+| `particle_hooks` | ユーザー自作スクリプト → `@粒子出力` | 粒子単位 Lua コールバック登録表 `_G._AUL2_BUS.particle_hooks[hook_id]`（`function(particle, ctx)`） |
+
 #### B. ネイティブプラグイン能力プローブ（`B.caps` / `B.has_plugin`）
 
 | シグネチャ | 戻り値 | 説明 |
@@ -583,7 +606,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 全 58 HLSL 5.0 シェーダー仕様
 
-`Script/@Aul2Box_Shader.anm2` は **11 個の `--hidemenu` セクション・58 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています（全 39 Script2 ファイル合計 **288** 本：**283** `ps_5_0` ＋ **5** `cs_5_0`）。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
+`Script/@Aul2Box_Shader.anm2` は **11 個の `--hidemenu` セクション・58 本の厳格 HLSL 5.0（`fxc.exe /WX /Ges /O3` 0 警告）ピクセルシェーダー** を収録しています（全 39 Script2 ファイル合計 **331** 本：**326** `ps_5_0` ＋ **5** `cs_5_0`）。すべて FP16 プレマルチプライドアルファと IEEE-754 有限値防護を備えます。
 
 **クロススクリプト呼び出し構文**：
 ```lua

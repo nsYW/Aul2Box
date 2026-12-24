@@ -677,7 +677,7 @@ end
 --color@dm_ncol:手前色,0xf9344c
 --group@grp_fig:カスタム画像核,true
 --hide@grp_fig:lb_preset~=4
---file@bk_img:ボケ画像,
+--file@bk_img:ボケ画像
 --track@bk_img_r:ボケ半径,1,120,24,0.5
 --track@bk_img_blur:事前ぼかし,0,20,0,0.5
 --track@bk_img_boost:光強調,1,15,2.5,0.1

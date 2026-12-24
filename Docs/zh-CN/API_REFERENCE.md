@@ -407,6 +407,29 @@ local B = load_aul2box()
 | `B.bus.set_group(slot, data)` / `B.bus.get_group(slot)` | `data \| nil` | 写入或读取伪编组父子变换总线数据 |
 | `B.bus.particle_pipe(obj_id, frame, reset)` | `table` | 获取或复用可堆叠粒子管线状态 `{ id, frame, particles, count }`；`obj_id` 缺省取 `obj.layer or 1`；`reset` 为 `true` 或非零数值时用 `table.clear` 零 GC 清空复用，条目超 `256` 自动清理过期帧 |
 
+#### 活跃 `_G._AUL2_BUS` 通道总览
+
+| 通道键名 | 发布端 → 消费端 | 载荷结构与用途 |
+|---|---|---|
+| `audio` | `@音声バス` → `@間引と音連動`、`@変色と音`（`B.bus.set_audio`/`get_audio`） | 6 项音频 MIR 指标（频段能量、节拍/鼓点与帧号） |
+| `lights3d` | `@3D光源` → `@3D材質光`、`@3D点群`、`@画素3D展開` | 共享 3D 多灯光槽表（`slots`：点光/平行光/聚光灯位置、方向、颜色与强度） |
+| `buffers` | `@共有バッファ` → `@高度合成`、`@レンズボケ`、`@光学波紋`、`@画像モーフ`、`@背景差分抜`、`@色彩スコープ`（`B.bus.set_buffer`/`get_buffer`） | 跨图层共享图像缓存元信息（宽高、帧号与缓存引用） |
+| `luma`（底层键 `luma_masks` / `lumamap`） | `@輝度マップ保存` → `@ハーフトーン抜`、`@図形マスク`、`@輝度伸縮光`（`B.bus.set_luma`/`get_luma` + `cache:aul2_luma_1..16`） | 零拷贝 GPU 亮度/遮罩槽 `1..16` 元信息（通道、尺寸、帧号与有效标志） |
+| `groups` | `@疑似グループ` ↔ `@疑似グループ`、`@個別遅延`（`B.bus.set_group`/`get_group`） | 伪编组父层变换与四元数公转槽数据 |
+| `bones` | `@ボーンIK` → `@ボーンIK`、`@パペット`（`B.bus.set_bone`/`get_bone`） | 2D/3D 骨骼链与 FABRIK 逆运动学关节坐标槽 |
+| `cam_targets` | `@追従目標点` → `@自動追従`、`@移動軌跡線`、`@3D光源`、`@色取得`、`@3D点群`（`B.bus.set_target`/`get_target`） | 3D 摄像机与运动轨迹追踪目标点 `{ x, y, z, frame }` |
+| `bezier`（镜像键 `bezier_slots`） | `@ベジェ軌道` → `@ベジェ速度` | 257 点单调 `x → y` LUT 与曲线控制槽，供 Newton-Raphson 轨道缓动读取 |
+| `trackline` | `@Trackingライン` → `@Trackingライン適用` | 2D/3D 追踪路径采样点 `pts`、基坐标偏移 `ox/oy/oz`、`is3d` 与 `frame`（槽 `1..16`） |
+| `kinematics` | `@レイヤ連動駆動` → `@レイヤ連動駆動`、`@Trackingライン適用`、`@個別遅延`、`@自動追従` | 按槽记录的图层位置、速度、加速度、旋转、缩放与不透明度逐帧历史 |
+| `layout_slots` | `@座標レイアウト槽`（父层快照 → 子层变形） | 个别对象坐标布局快照（`ox..oz`, `rx..rz`, `zoom`, `alpha`），用于重排变形 |
+| `param_slots` | `@座標レイアウト槽`（发送 → 接收） | 跨图层全变换参数总线（`x..z`, `ox..oz`, `cx..cz`, `rx..rz`, `sx..sz`, `zoom`, `aspect`, `alpha`） |
+| `gradients` | `@グラデ地図` ↔ `@TA空間場` | 共享多色标 Oklab 渐变表（`stops[1..8]`：`{ r, g, b, p }`）与跨层渐变插值 |
+| `table_cells` | `@テーブル罫線` → `@バス追従配置` | 表格各单元格中心坐标与宽高表（`[slot]` 与 `.latest`），用于自动入格排布 |
+| `stroke_tip` | `@塗りと焦げ` → `@バス追従配置` | 实时笔迹前端位置与切线角度 `{ x, y, deg, frame }`（按图层与最新记录） |
+| `custom_tr` | `@編集画面UI` → 自定义脚本 | 4 通道自定义轨道条 HUD 控件输出（`a..d`、`[1..4]`、归一化 `raw_a..raw_d`、`min`/`max`） |
+| `ignore_mid`（及 `ignore_mid_layer`） | `@中点無視設定` → `@中点無視` | 忽略中间点掩码集合 `mask`、整体化开关 `all`、缓动类型 `ease`、`penner` 编号与 `frame` |
+| `particle_hooks` | 自定义脚本 → `@粒子出力` | 逐粒子自定义 Lua 回调表 `_G._AUL2_BUS.particle_hooks[hook_id]`（`function(particle, ctx)`） |
+
 ---
 
 ### 1.11 原生插件能力探测 `B.caps` / `B.has_plugin`
@@ -903,7 +926,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表
 
-`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 39 份 Script2 文件共内嵌 **288** 个 HLSL 5.0 着色器：**283** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
+`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 39 份 Script2 文件共内嵌 **331** 个 HLSL 5.0 着色器：**326** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
 
 **跨脚本调用语法**：
 ```lua

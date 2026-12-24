@@ -198,6 +198,7 @@ HUDフォント=HUD 수치 표시에 사용할 글꼴 이름입니다 (열 정�
 [Effect]
 PerfOpt=PerfOpt
 PerfOpt\プロファイラ・最適化=PerfOpt\프로파일러·최적화
+PerfOpt_ProfilerHUD=PerfOpt 실시간 성능 HUD·벤치마크
 
 [Menu]
 PerfOpt Audit Timeline=PerfOpt 타임라인 부하 감사

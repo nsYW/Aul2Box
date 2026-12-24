@@ -491,6 +491,7 @@ AgX Punchy=AgX Punchy
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES Filmic
 Exposure (EV)=Exposure (EV)
+Lighting / IBL / PCSS / XeGTAO=Light/IBL/AO
 
 [Tips.Mesh3D_HardwarePBR]
 effect.name=Companion Script2 object bridging to Mesh3D.aux2's hardware D3D11 4xMSAA PBR engine.\nSupports glTF/GLB/OBJ/PMD/PMX models, auto-spin, 2048px PCF soft shadows, and AviUtl2 Camera sync.
@@ -2431,6 +2432,7 @@ MTSDF ズーム (%)=Resolution-independent analytical MTSDF zoom (10% to 1000%).
 ストロークHDR発光=Linear HDR emission boost for the stroke.
 線端キャップ=Stroke end-cap style (Butt / Round / Square).
 角ジョイン=Stroke corner join style (Miter / Round / Bevel).
+折り返し幅=Maximum line width in pixels for automatic word wrapping (0 auto-fits to canvas width).
 
 [Effect]
 AudioKit=AudioKit
@@ -2444,6 +2446,12 @@ ColorIO=ColorIO
 ColorIO\Color=ColorIO\ACES Color Grading
 TextVec=TextVec
 TextVec\Vector & MTSDF Motion=TextVec\Vector & MTSDF Motion
+ColorIO_ACES=ColorIO ACES 2.0 Cinema Grading
+CompKit_ProFX=CompKit ProFX Unified VFX Suite
+Mesh3D_HardwarePBR=Mesh3D Hardware PBR 3D Bridge
+ParticleFX_GPU=ParticleFX GPU Particles & Volumetrics
+SmartFX_NeuralFX=SmartFX NeuralFX Unified Suite
+TextVec_Motion=TextVec SVG/Lottie, MTSDF & Shapes
 
 [Menu]
 AudioKit: Auto-Detect BPM & Set Grid=AudioKit: Auto-Detect BPM & Set Grid

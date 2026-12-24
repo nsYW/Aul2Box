@@ -1,6 +1,6 @@
 # Aul2Box User Manual
 
-> **English** | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [Repository Home](../../README.md) | [Classic Migration Guide](CLASSIC_MIGRATION_GUIDE.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
+> **English** | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [Repository Home](../../README.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > Complete unified rewritten Script2 suite, HLSL 5.0 GPU shader library, and 9 native `.aux2` plugins for **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 Linear HDR)**.
 > All native binaries are built strictly against the official `aviutl2_sdk` with **zero binary hooks, zero memory patches, static `/MT` CRT, and Windows system DLLs only** (`RequiredVersion() == 2003500`).
@@ -22,7 +22,7 @@
 1. [System Requirements & Directory Layout](#1-system-requirements--directory-layout)
 2. [Installation, Upgrades, Runtime Isolation & Clean Uninstall](#2-installation-upgrades-runtime-isolation--clean-uninstall)
 3. [All 9 Native `.aux2` Plugins & Shared GPU Bus Workflows](#3-all-9-native-aux2-plugins--shared-gpu-bus-workflows)
-4. [Complete Index of All 38 User Scripts (26 `@Aul2Box_*` / 187 `@` Sub-Scripts, 249 Items)](#4-complete-index-of-all-38-user-scripts-26-aul2box_--187--sub-scripts-249-items)
+4. [Complete Index of All 38 User Scripts (26 `@Aul2Box_*` / 195 `@` Sub-Scripts, 257 Items)](#4-complete-index-of-all-38-user-scripts-26-aul2box_--195--sub-scripts-257-items)
 5. [Performance Tuning & Troubleshooting](#5-performance-tuning--troubleshooting)
 
 ---
@@ -61,11 +61,11 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 │   ├── PerfOpt/PerfOpt.aux2
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
-├── Script/                                 # Unified core + 38 user scripts (39 Script2 / 288 HLSL: 283 PS + 5 CS)
+├── Script/                                 # Unified core + 38 user scripts (39 Script2 / 331 HLSL: 326 PS + 5 CS)
 │   ├── aul2box.lua                          # Unified LuaJIT 2.1 core library (25 sections / 269 symbols)
 │   ├── aul2box_core.mod2                    # Unified x64 C++20/AVX2 native script module (211 exports)
 │   ├── @Aul2Box_Shader.anm2                 # Unified hidden HLSL 5.0 shader library (11 sections / 58 shaders)
-│   ├── [Aul2Box_Pack]/                      # 26 @Aul2Box_* bundles / 187 unified preset-driven @ sub-scripts (all 5 categories)
+│   ├── [Aul2Box_Pack]/                      # 26 @Aul2Box_* bundles / 195 unified preset-driven @ sub-scripts (all 5 categories)
 │   ├── [ExEdit_Plus]/                      # 5 classic ExEdit extension packs (55 sub-scripts)
 │   ├── [ColorIO]/                          # ColorIO_ACES.anm2 companion script
 │   ├── [CompKit]/                          # CompKit_ProFX.anm2 companion script
@@ -113,8 +113,8 @@ AviUtl2 resolves its user data directory (`%AppData%`) at startup as follows:
 
 | Package File | Included Components | Recommended For |
 |---|---|---|
-| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 38 user scripts (26 `[Aul2Box_Pack]` / 187 `@` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 249 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Most users — complete turnkey suite with full cross-plugin GPU bus integration |
-| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]` (187 `@`) + 5 `[ExEdit_Plus]` (55 `@`) + matching 4-language `.aul2` packs | Lightweight editors who want the entire rewritten Script2 suite + core GPU hub |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 38 user scripts (26 `[Aul2Box_Pack]` / 195 `@` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 257 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Most users — complete turnkey suite with full cross-plugin GPU bus integration |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]` (195 `@`) + 5 `[ExEdit_Plus]` (55 `@`) + matching 4-language `.aul2` packs | Lightweight editors who want the entire rewritten Script2 suite + core GPU hub |
 | **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 7 plugin companion scripts + matching 4-language `.aul2` packs | Compositors focused on native hardware 3D/AI/Optical Flow/Audio/Color/Vector engines with a lean script menu |
 | **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4-language `PerfOpt.aul2` | Users who want only zero-hook GPU fast filters, the Performance Monitor dock, and the CLI auditor |
 
@@ -319,14 +319,12 @@ Measured on **NVIDIA GeForce RTX 5090 / 24-Thread x64** (Hardware D3D11 Feature 
 
 ---
 
-## 4. Complete Index of All 38 User Scripts (26 `@Aul2Box_*` / 187 `@` Sub-Scripts, 249 Items)
+## 4. Complete Index of All 38 User Scripts (26 `@Aul2Box_*` / 195 `@` Sub-Scripts, 257 Items)
 
-All **38 user scripts** (**249** user-selectable Script2 items / **260** total effect keys including hidden `Script/@Aul2Box_Shader.anm2`, totaling **39 Script2 files and 288 embedded HLSL 5.0 shaders = 283 `ps_5_0` + 5 `cs_5_0`**, plus **131** precompiled native DXBC = **419** total GPU shaders) are organized into 3 clean suites (all former standalone HDR/GPU/physics FX engines are fully absorbed into `[Aul2Box_Pack]` under `--select` + `--group@` + `--hide@` dynamic UI — zero dual menus, zero capability loss):
-- **`[Aul2Box_Pack]\`**: **26 `@Aul2Box_*` multi-section bundles / 187 unified preset-driven `@Section` sub-scripts** across all 5 AviUtl2 categories (**16** `.anm2` / **134** `@`, **7** `.obj2` / **39** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **4** `@`), using concise Japanese base `@Section` names & compact labels automatically translated via the 20-file 4-language `.aul2` pack set.
+All **38 user scripts** (**257** user-selectable Script2 items / **268** total effect keys including hidden `Script/@Aul2Box_Shader.anm2`, totaling **39 Script2 files and 331 embedded HLSL 5.0 shaders = 326 `ps_5_0` + 5 `cs_5_0`**, plus **131** precompiled native DXBC = **462** total GPU shaders) are organized into 3 clean suites (all former standalone HDR/GPU/physics FX engines are fully absorbed into `[Aul2Box_Pack]` under `--select` + `--group@` + `--hide@` dynamic UI — zero dual menus, zero capability loss):
+- **`[Aul2Box_Pack]\`**: **26 `@Aul2Box_*` multi-section bundles / 195 unified preset-driven `@Section` sub-scripts** across all 5 AviUtl2 categories (**16** `.anm2` / **139** `@`, **7** `.obj2` / **41** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **5** `@`), using concise Japanese base `@Section` names & compact labels automatically translated via the 20-file 4-language `.aul2` pack set.
 - **`[ExEdit_Plus]\`**: **5 classic ExEdit extension packs** (**55** classic sub-scripts).
 - **Native Plugin Companions**: **7 scripts** (4 `.anm2` + 3 `.obj2`).
-
-> **Migrating from AviUtl1?** See the dedicated [Classic AviUtl1 Migration & Quick-Find Guide (`CLASSIC_MIGRATION_GUIDE.md`)](CLASSIC_MIGRATION_GUIDE.md) to look up any of the **1,277 audited classic AviUtl1 scripts** by visual category or classic author pack.
 
 ### 4.0 Signature Workflow Highlights
 
@@ -349,7 +347,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 
 ### 4.1 Animation Effects / Filters (`.anm2`, 21 Files)
 
-#### A. `[Aul2Box_Pack]` 16 `@Aul2Box_*.anm2` Bundles / 134 Unified Preset-Driven `@Section` Sub-Scripts
+#### A. `[Aul2Box_Pack]` 16 `@Aul2Box_*.anm2` Bundles / 139 Unified Preset-Driven `@Section` Sub-Scripts
 
 > Note: Canonical Japanese `@Section` keys match AviUtl2 `.aup2` / `.aul2` identifiers verbatim and display in English automatically when `English.Aul2Box_Pack.aul2` is active. Every unified super-engine uses `--select` + `--group@` + `--hide@` so only controls relevant to the active preset are shown.
 
@@ -381,7 +379,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@ジグソー` | Smooth 4-Span C1 Cubic-Bezier Jigsaw Shatter, GPU Bevel Cut, 3D Cardboard Thickness & Directional Staggered Reassembly |
 | | | `@ドミノ倒壊` | Horizontal/Vertical Domino Topple, Bottom/Top/Center-Wave & Diagonal-Stop Tile Collapse with 6-Face 3D Block Extrusion |
 | | | `@燃焼と溶解` | Blackbody HDR Burn / Viscous Fluid Melt Drip / 4- or 8-Connected Component (CCL) Auto-Split |
-| 5 | `@Aul2Box_LayerBus.anm2`<br/>`Aul2Box\レイヤ連携` (10) | `@残像遅延` | Up to 64-Tap Multi-Frame Trail & 8-DOF 3D Orbit Echo (Oklab 2-color gradient, jitter, reverse draw) |
+| 5 | `@Aul2Box_LayerBus.anm2`<br/>`Aul2Box\レイヤ連携` (13) | `@残像遅延` | Up to 64-Tap Multi-Frame Trail & 8-DOF 3D Orbit Echo (Oklab 2-color gradient, jitter, reverse draw) |
 | | | `@共有バッファ` | Cross-Layer Buffer Save / Load / 7 Blend Modes / Multi-Screen PiP Split |
 | | | `@ボーンIK` | 2D/3D Bone Chain & FABRIK Inverse Kinematics (Define+Draw / Define Only / Child Follow) |
 | | | `@疑似グループ` | Pseudo-Group Transform Bus (Parent Send / Child Delayed Follow & Quaternion Orbit) |
@@ -391,6 +389,9 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@レイヤ連結線` | Cross-Layer & Individual-Object 2D/3D Connector Lines, Bezier Curves, Arcs & Constellation Mesh |
 | | | `@2D投影追従` | 3D-to-2D Camera Perspective Projection HUD Follow Bus & Camera Gaze-Target Sync |
 | | | `@範囲変化` | Cross-Layer & Individual-Object Radial Proximity Field Effector (Repel / Attract / Manual) |
+| | | `@バス追従配置` | Bus Follow Layout: table-cell auto-placement (`@テーブル罫線` cell bus with auto-fit/padding) & stroke-tip follower (`@塗りと焦げ` tip bus with heading rotation) |
+| | | `@レイヤ連動駆動` | Layer Link Driver: kinematic recorder (pos/vel/acc/rot/zoom/alpha), target property & effect driver (blur/glow/mosaic), audio band driver & mirror/symmetric parenting |
+| | | `@座標レイアウト槽` | Layout Coord Bus: per-object layout coordinate snapshot & morph (`_G._AUL2_BUS.layout_slots`) + cross-layer full transform parameter send/receive (`param_slots`) |
 | 6 | `@Aul2Box_Layout3D.anm2`<br/>`Aul2Box\3D配置` (7) | `@3D配列` | 7 3D Layouts: Fibonacci Sphere / Lat-Lon Sphere / Polygon Orbit / Prism UV / 3D Grid / Stepped Ring / Dual Sphere |
 | | | `@3D螺旋軌道` | PGA Motor ScLERP Spiral / Bishop RMF Spline Orbit / Constant-Arc-Length 3D Helix |
 | | | `@3D貼付立体` | Layer-Mapped 3D Primitives: Cube / Sphere / Cylinder / Cone / Torus / 360° Equirectangular Dome |
@@ -426,7 +427,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@筆跡マスク` | Up to 16-Point Spline Brush-Stroke Mask (Progressive Draw, Variable Width, Feather, Reveal / Erase / Paint Trail) |
 | | | `@背景差分抜` | GPU HLSL Background Difference Chroma/Luma Keyer (Auto 1st-Frame / Shared Slot / Lower Layer, RGB/Oklab/Chroma/Luma metrics, Despill & Matte Output) |
 | | | `@滑らか縁取` | GPU Analytic SDF Smooth Metaball Multi-Layer Outline, 2-Color Gradient Stroke & Inner/Outer Glow |
-| 10 | `@Aul2Box_Motion.anm2`<br/>`Aul2Box\動き演出` (14) | `@定番登場` | 5 Kinetic Entrances/Exits: TV Power On-Off / Elastic Pop / Stretch / Split / Stepped Strobe |
+| 10 | `@Aul2Box_Motion.anm2`<br/>`Aul2Box\動き演出` (15) | `@定番登場` | 5 Kinetic Entrances/Exits: TV Power On-Off / Elastic Pop / Stretch / Split / Stepped Strobe |
 | | | `@カード折紙` | Card Front/Back Flip / Origami Fold / Slide Cut / Twitch Pulse / 3D Page Curl / Iris Shutter |
 | | | `@展開と立方` | Box Unfold / Rubik's Cube / Vanishing-Point Room / Spiral Twister |
 | | | `@複製配列` | Repeater (Linear / Radial / Grid / 3D Helix / Flex Split / Waveform Repeater / 3D Repeat) |
@@ -440,6 +441,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@周回と軌道` | Circular Move / Multi-Rotate / Catmull-Rom Random Orbit / Synced Multi-Layer Shake / 9-Slice Path Deform / 3D Trail Ribbon Map |
 | | | `@パズル組替` | 15-Puzzle & 10 Grid Rearrange Patterns / Flat Graphic Burst / Multi-Layer Geometric Diamond Transition |
 | | | `@弾幕と追向` | Radial Wall-Bounce Bullet Barrage / Multi-Wave Ring Barrage / BPM Grid Flicker / Velocity-Vector Auto Heading Align |
+| | | `@Trackingライン適用` | Tracking Line FX: 2–16 anchor Easy tracking path, `@Trackingライン` shared bus follower with multi-echo copies & cross-layer kinematic trail placement |
 | 11 | `@Aul2Box_Particle.anm2`<br/>`Aul2Box\粒子` (16) | **`@粒子本体`** | **Stackable Particle Emitter** (6 emitter shapes; standalone draw or `待機合成` deferred pipeline) |
 | | | `@発生パス` | Emission Path Modifier (Grid / Sphere / Ring / Line / Helix / Heart) |
 | | | `@寿命と表裏` | Life Scale Curve (Linear/EaseOut/Arch/Elastic), Fade & Front/Back Flip Modifier |
@@ -481,7 +483,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | **`@TA空間場`** | **Unified TA Spatial Field & Coloring**: 3D Spatial Field (5 effectors: Spherical Ripple/Point-Line-Plane/3D Noise/Ring Focus/Radial Shadow) / Per-Char Oklab Color & Gradient (4 modes + Color Bus) / Combined Field+Color 1-Pass |
 | | | `@切抜枠文字` | Cutout & Framed Typography: Ransom-Note Cutout / 5 Shape Frames / Hanging String / Folded Ribbon Frame / Ribbon Loop |
 | | | `@文字統合` | Text Unification & 3D Text Modes: Merge to Single Canvas / Midpoint Sync / Text Cube / Audio Voxel Text |
-| 16 | `@Aul2Box_Utility.anm2`<br/>`Aul2Box\便利機能` (8) | `@ドット拡大` | Crisp Integer Nearest-Neighbor Pixel-Art Upscaler with optional pixel grid overlay |
+| 16 | `@Aul2Box_Utility.anm2`<br/>`Aul2Box\便利機能` (9) | `@ドット拡大` | Crisp Integer Nearest-Neighbor Pixel-Art Upscaler with optional pixel grid overlay |
 | | | `@画面フィット` | Auto Canvas Fit (6 fit modes × 9 alignments + integer scale snapping) |
 | | | `@XY微調整` | Independent XY Scale, Pivot Offset, Crop, Flip & Precision Coordinate/Rotation Adjustment (Add/Overwrite) |
 | | | `@画像入出力` | Windows WIC Single/Sequence Image Loader & Safe PNG/BMP Exporter |
@@ -489,6 +491,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@スロット切替` | Folder Image/Video Slot Reel, 10 Seamless Transitions & Random Clip Switcher |
 | | | `@4対3端埋め` | 4:3 & Vertical 9:16 → 16:9 Pillarboxing GPU Blur / Mirror / Edge-Clamp / Gradient Fill |
 | | | `@可変動画` | Velocity-Integrated Variable-Speed, Reverse & Ping-Pong Loop Video / Image-Sequence Player |
+| | | `@中点無視設定` | Midpoint Ignore Config: publishes selective midpoint-ignore CSV mask, global-span toggle & easing curve to `_G._AUL2_BUS.ignore_mid` for `@Aul2Box_Ease.tra2 :: @中点無視` |
 
 #### B. `[ExEdit_Plus]` Classic Extension Animation Pack (1 File, 25 Sub-Scripts)
 
@@ -509,7 +512,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 
 ### 4.2 Custom Objects (`.obj2`, 11 Files)
 
-#### A. `[Aul2Box_Pack]` 7 `@Aul2Box_*.obj2` Bundles / 39 Unified Preset-Driven `@Section` Sub-Scripts
+#### A. `[Aul2Box_Pack]` 7 `@Aul2Box_*.obj2` Bundles / 41 Unified Preset-Driven `@Section` Sub-Scripts
 
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Presets / Modes |
 |---:|---|---|---|
@@ -544,14 +547,16 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 | | | `@円スペクトル` | Circular Radial Spectrum Ring / 12-Pitch Harmonic Chromagram Wheel / 3D Audio Sphere |
 | | | `@波形オシロ` | Rolling Time-Domain Oscilloscope / HDR Neon Waveform Ribbon |
 | | | `@3D立体波形` | 6-Style 3D Audio Waveform Renderer (3D Bars / Color Plates / Wire Cubes / Ring Road / Concentric Rings / Spherical Wave) |
-| 27 | `@Aul2Box_Spline.obj2`<br/>`Aul2Box\曲線パス` (4) | `@滑らか曲線` | 4 Smooth Curves (Catmull-Rom / Bezier / TCB / GL5 Rational NURBS) × 4 stroke width profiles |
+| 27 | `@Aul2Box_Spline.obj2`<br/>`Aul2Box\曲線パス` (5) | `@滑らか曲線` | 4 Smooth Curves (Catmull-Rom / Bezier / TCB / GL5 Rational NURBS) × 4 stroke width profiles |
 | | | `@3Dリボン` | Twist-Free Wang Bishop RMF 3D Ribbon / Tube / Cross-Ribbon (Helix / Lissajous / Free + PGA Twist) |
 | | | `@移動軌跡線` | Live Motion Trail Ribbon (Auto-Track / Target Bus Follow / Procedural Orbit) |
 | | | `@ベジェ軌道` | Visual Multi-Bezier Curve Editor (93 Multi-Bezier compatible; publishes slots directly to `@Aul2Box_Ease.tra2 :: @ベジェ速度`) |
-| 28 | `@Aul2Box_Text3D.obj2`<br/>`Aul2Box\文字図形` (4) | `@立体文字` | 3D PBR Extruded Text / 3-Channel MSDF Vector Text / 3D Neon Wireframe Outlines |
+| | | `@Trackingライン` | Tracking Line (2D/3D): 2–16 anchor multi-mode ribbon/stamp path (CR/Polyline/Bezier/Spiral/Zigzag/Loop/Ortho) with width taper, full-path guide & `_G._AUL2_BUS.trackline` bus publisher |
+| 28 | `@Aul2Box_Text3D.obj2`<br/>`Aul2Box\文字図形` (5) | `@立体文字` | 3D PBR Extruded Text / 3-Channel MSDF Vector Text / 3D Neon Wireframe Outlines |
 | | | `@ネオン面取字` | Analytic $C^2$ SDF Bevel & Neon Contour Typography (Chamfer / Round / Smooth $C^2$ profiles + specular) |
 | | | `@パス文字` | Text-on-Path Layout (Arc / Circle / Sine Wave / Cubic Bezier) |
 | | | `@打鍵変換` | Japanese IME PC Typing / Mobile Multi-Tap / Unicode Codepoint Shift / Character Swap / Random Font Generator |
+| | | `@自在文字配置` | Freeform Char Layout: per-character CSV overrides (font, size, color, Z, RZ, aspect) + up to 32 draggable XY anchors, Z/RZ jitter & 3D drift |
 
 #### B. `[ExEdit_Plus]` & Native Plugin Companion Objects (4 Files)
 
@@ -568,7 +573,7 @@ All **38 user scripts** (**249** user-selectable Script2 items / **260** total e
 
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Modes |
 |---:|---|---|---|
-| 33 | `[Aul2Box_Pack]\@Aul2Box_Ease.tra2`<br/>`Aul2Box\イージング` (4) | `@解析補間`<br/>`@物理バネ`<br/>`@ベジェ速度`<br/>`@間引と音連動` | - **`@解析補間`**: 41 Penner easings / Centripetal Catmull-Rom / TCB / Euler Clothoid ($G^2$) / Wang-Hash Stepped, Smooth & Threshold Random<br/>- **`@物理バネ`**: AE-grade 2×2 matrix-exponential analytical 2nd-order spring ($C^1$ endpoint closure + overshoot bounce)<br/>- **`@ベジェ速度`**: AE Keyframe Velocity Influence Graph / $10^{-15}$ Newton-Raphson Cubic Bezier / Visual Curve Slot sync from `@ベジェ軌道`<br/>- **`@間引と音連動`**: Posterized step-hold / Audio Bus (`_G._AUL2_BUS.audio`) reactive link |
+| 33 | `[Aul2Box_Pack]\@Aul2Box_Ease.tra2`<br/>`Aul2Box\イージング` (5) | `@解析補間`<br/>`@物理バネ`<br/>`@ベジェ速度`<br/>`@間引と音連動`<br/>`@中点無視` | - **`@解析補間`**: 41 Penner easings / Centripetal Catmull-Rom / TCB / Euler Clothoid ($G^2$) / Wang-Hash Stepped, Smooth & Threshold Random<br/>- **`@物理バネ`**: AE-grade 2×2 matrix-exponential analytical 2nd-order spring ($C^1$ endpoint closure + overshoot bounce)<br/>- **`@ベジェ速度`**: AE Keyframe Velocity Influence Graph / $10^{-15}$ Newton-Raphson Cubic Bezier / Visual Curve Slot sync from `@ベジェ軌道`<br/>- **`@間引と音連動`**: Posterized step-hold / Audio Bus (`_G._AUL2_BUS.audio`) reactive link<br/>- **`@中点無視`**: Selective midpoint-skipping transition paired with `@中点無視設定` (`_G._AUL2_BUS.ignore_mid`) for smooth pass-through across designated midpoints |
 | 34 | `[ExEdit_Plus]\@ExEdit_Plus.tra2`<br/>`ExEdit Aul2Box` (2) | `@補間移動` / `@回転` | Classic Interpolation & Continuous Rotation |
 
 ---

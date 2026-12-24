@@ -198,6 +198,7 @@ HUDフォント=用于绘制性能 HUD 遥测文本的字体 (推荐使用 Conso
 [Effect]
 PerfOpt=性能优化
 PerfOpt\プロファイラ・最適化=性能优化\性能分析与监控
+PerfOpt_ProfilerHUD=PerfOpt 实时性能分析 HUD 与基准测试
 
 [Menu]
 PerfOpt Audit Timeline=时间轴性能检查

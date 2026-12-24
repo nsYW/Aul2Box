@@ -406,6 +406,29 @@ local B = load_aul2box()
 | `B.bus.set_group(slot, data)` / `B.bus.get_group(slot)` | `data \| nil` | Sets/gets pseudo-group parent/child transform payload |
 | `B.bus.particle_pipe(obj_id, frame, reset)` | `table` | Acquires or reuses stackable particle pipeline state `{ id, frame, particles, count }`; `obj_id` defaults to `obj.layer or 1`; `reset == true` or non-zero clears tables in place via `table.clear` (0 GC) and auto-prunes stale frames beyond 256 entries |
 
+#### Active `_G._AUL2_BUS` Channels
+
+| Channel Key | Producers → Consumers | Payload Summary |
+|---|---|---|
+| `audio` | `@音声バス` → `@間引と音連動`, `@変色と音` (`B.bus.set_audio`/`get_audio`) | 6-metric audio MIR payload (band levels, onset/beat & frame stamp) |
+| `lights3d` | `@3D光源` → `@3D材質光`, `@3D点群`, `@画素3D展開` | Multi-light 3D slot table (`slots`: point/directional/spot pos, dir, color, intensity) |
+| `buffers` | `@共有バッファ` → `@高度合成`, `@レンズボケ`, `@光学波紋`, `@画像モーフ`, `@背景差分抜`, `@色彩スコープ` (`B.bus.set_buffer`/`get_buffer`) | Cross-layer saved image buffer slot metadata (`w`, `h`, `frame`, cache ref) |
+| `luma` (`luma_masks` / `lumamap`) | `@輝度マップ保存` → `@ハーフトーン抜`, `@図形マスク`, `@輝度伸縮光` (`B.bus.set_luma`/`get_luma` + `cache:aul2_luma_1..16`) | Zero-copy GPU luma/mask slot metadata (`1..16`: channel, dimensions, frame, valid flag) |
+| `groups` | `@疑似グループ` ↔ `@疑似グループ`, `@個別遅延` (`B.bus.set_group`/`get_group`) | Pseudo-group parent transform & quaternion orbit state per slot |
+| `bones` | `@ボーンIK` → `@ボーンIK`, `@パペット` (`B.bus.set_bone`/`get_bone`) | 2D/3D bone chain & FABRIK solved joint positions per slot |
+| `cam_targets` | `@追従目標点` → `@自動追従`, `@移動軌跡線`, `@3D光源`, `@色取得`, `@3D点群` (`B.bus.set_target`/`get_target`) | 3D camera & motion follow targets `{ x, y, z, frame }` |
+| `bezier` (alias `bezier_slots`) | `@ベジェ軌道` → `@ベジェ速度` | 257-entry monotonic `x → y` LUT & control curve slots for Newton-Raphson track easing |
+| `trackline` | `@Trackingライン` → `@Trackingライン適用` | Sampled 2D/3D path points `pts`, base offset `ox/oy/oz`, `is3d` & `frame` per slot (`1..16`) |
+| `kinematics` | `@レイヤ連動駆動` → `@レイヤ連動駆動`, `@Trackingライン適用`, `@個別遅延`, `@自動追従` | Per-slot frame history of layer position, velocity, acceleration, rotation, zoom & alpha |
+| `layout_slots` | `@座標レイアウト槽` (Parent → Child) | Per-object layout coordinate snapshots (`ox/oy/oz`, `rx/ry/rz`, `zoom`, `alpha`) for layout morphing |
+| `param_slots` | `@座標レイアウト槽` (Send → Receive) | Cross-layer full transform snapshot (`x..z`, `ox..oz`, `cx..cz`, `rx..rz`, `sx..sz`, `zoom`, `aspect`, `alpha`) |
+| `gradients` | `@グラデ地図` ↔ `@TA空間場` | Shared multi-stop Oklab gradient tables (`stops[1..8]` with `{ r, g, b, p }`) for cross-layer morphing |
+| `table_cells` | `@テーブル罫線` → `@バス追従配置` | Table cell centers, widths & heights indexed by slot (`[slot]` & `.latest`) for auto cell placement |
+| `stroke_tip` | `@塗りと焦げ` → `@バス追従配置` | Live stroke head position & tangent angle `{ x, y, deg, frame }` keyed by layer/latest |
+| `custom_tr` | `@編集画面UI` → user scripts | 4-channel custom trackbar HUD widget values (`a..d`, `[1..4]`, normalized `raw_a..raw_d`, `min`/`max`) |
+| `ignore_mid` (plus `ignore_mid_layer`) | `@中点無視設定` → `@中点無視` | Midpoint-ignore CSV mask set, `all` flag, `ease`, `penner` ID & `frame` per slot and layer |
+| `particle_hooks` | User scripts → `@粒子出力` | Custom per-particle Lua hook callbacks `_G._AUL2_BUS.particle_hooks[hook_id]` (`function(particle, ctx)`) |
+
 ---
 
 ### 1.11 Native Plugin Capability Probe (`B.caps` / `B.has_plugin`)
@@ -902,7 +925,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ## Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders
 
-`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **288** total embedded HLSL 5.0 shaders across all 39 Script2 files: **283** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
+`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **331** total embedded HLSL 5.0 shaders across all 39 Script2 files: **326** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
 
 **Cross-Script Invocation Syntax**:
 ```lua

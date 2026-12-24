@@ -1237,7 +1237,7 @@ end
 --group@grp_pg_tx:親送信設定,true
 --hide@grp_pg_tx:pg_role~=0
 --check@pg_hide_parent:親非表示,0
---track@pg_obj_idx:対象番号(-1=全),-1,128,-1,1
+--track@pg_obj_idx:対象番号(-1:全),-1,128,-1,1
 --group@grp_pg_rx:子受信設定,true
 --hide@grp_pg_rx:pg_role==0
 --track@pg_delay:遅延F,0,120,0,1
@@ -1856,7 +1856,7 @@ end
 --track@dm_mscale:移動倍率,0,300,100,1
 --track@dm_rscale:回転倍率,0,300,100,1
 --track@dm_spr:バネ追従,0,100,0,1
---track@dm_parent_slot:親スロット(0=自身),0,16,0,1
+--track@dm_parent_slot:親スロット(0:自身),0,16,0,1
 --check@dm_grprot:グループ回転,0
 
 local raw_type   = _G.type
@@ -2840,7 +2840,7 @@ end
 --hide@bf_pad:bf_fit==0
 --group@grp_bf_tip:筆跡先端設定,true
 --hide@grp_bf_tip:bf_mode~=1
---track@bf_tip_lyr:参照層(0=最新),0,100,0,1
+--track@bf_tip_lyr:参照層(0:最新),0,100,0,1
 --check@bf_frot:進行方向回転,1
 --track@bf_rot_off:角度補正,-360,360,0,0.5
 --hide@bf_rot_off:bf_frot==0

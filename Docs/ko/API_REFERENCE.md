@@ -269,6 +269,29 @@ local B = load_aul2box()
 | `B.bus.set_group(slot, data)` / `B.bus.get_group(slot)` | `data \| nil` | `@疑似グループ`용 부모 변환 버스 |
 | `B.bus.particle_pipe(obj_id, frame, reset)` | `pipe_state` | `@Aul2Box_Particle.anm2` 적층 파이프라인 상태 `{ id, frame, particles, count }` 획득/재사용(`reset=true` 또는 0이 아닌 숫자로 `table.clear` 초기화, 256건 초과 시 구 프레임 자동 정리) |
 
+**활성 `_G._AUL2_BUS` 채널 일람**
+
+| 채널 키 | 발행 측 → 소비 측 | 페이로드 요약 |
+|---|---|---|
+| `audio` | `@音声バス` → `@間引と音連動` · `@変色と音` (`B.bus.set_audio`/`get_audio`) | 6지표 오디오 MIR 페이로드(대역 에너지 · 비트 · 온셋 · 프레임) |
+| `lights3d` | `@3D光源` → `@3D材質光` · `@3D点群` · `@画素3D展開` | 공유 3D 다중 광원 슬롯 테이블(`slots`: 점/평행/스포트 위치 · 방향 · 색 · 세기) |
+| `buffers` | `@共有バッファ` → `@高度合成` · `@レンズボケ` · `@光学波紋` · `@画像モーフ` · `@背景差分抜` · `@色彩スコープ` (`B.bus.set_buffer`/`get_buffer`) | 레이어 간 저장 이미지 버퍼 메타데이터(해상도 · 프레임 · 캐시 참조) |
+| `luma` (내부 키 `luma_masks` / `lumamap`) | `@輝度マップ保存` → `@ハーフトーン抜` · `@図形マスク` · `@輝度伸縮光` (`B.bus.set_luma`/`get_luma` + `cache:aul2_luma_1..16`) | 제로 카피 GPU 휘도/마스크 슬롯 `1..16` 메타데이터(채널 · 크기 · 프레임 · 유효 플래그) |
+| `groups` | `@疑似グループ` ↔ `@疑似グループ` · `@個別遅延` (`B.bus.set_group`/`get_group`) | 유사 그룹 부모 변환 및 쿼터니언 공전 슬롯 |
+| `bones` | `@ボーンIK` → `@ボーンIK` · `@パペット` (`B.bus.set_bone`/`get_bone`) | 2D/3D 본 체인 및 FABRIK 관절 좌표 슬롯 |
+| `cam_targets` | `@追従目標点` → `@自動追従` · `@移動軌跡線` · `@3D光源` · `@色取得` · `@3D点群` (`B.bus.set_target`/`get_target`) | 3D 카메라 및 이동 궤적 추적 타깃 좌표 `{ x, y, z, frame }` |
+| `bezier` (별칭 `bezier_slots`) | `@ベジェ軌道` → `@ベジェ速度` | 257항목 단조 `x → y` LUT 및 제어 곡선 슬롯(Newton-Raphson 트랙 이징용) |
+| `trackline` | `@Trackingライン` → `@Trackingライン適用` | 2D/3D 경로 샘플 점열 `pts`, 기준 오프셋 `ox/oy/oz`, `is3d`, `frame` (슬롯 `1..16`) |
+| `kinematics` | `@レイヤ連動駆動` → `@レイヤ連動駆動` · `@Trackingライン適用` · `@個別遅延` · `@自動追従` | 슬롯별 레이어 위치 · 속도 · 가속도 · 회전 · 확대 · 불투명도 프레임 이력 |
+| `layout_slots` | `@座標レイアウト槽` (저장 부모 → 재배치 자식) | 개별 오브젝트 좌표 레이아웃 스냅샷(`ox..oz`, `rx..rz`, `zoom`, `alpha`) |
+| `param_slots` | `@座標レイアウト槽` (송신 → 수신) | 레이어 간 전체 변환 파라미터(`x..z`, `ox..oz`, `cx..cz`, `rx..rz`, `sx..sz`, `zoom`, `aspect`, `alpha`) |
+| `gradients` | `@グラデ地図` ↔ `@TA空間場` | 공유 다중 정지점 Oklab 그라데이션(`stops[1..8]`: `{ r, g, b, p }`) 및 레이어 간 모핑 |
+| `table_cells` | `@テーブル罫線` → `@バス追従配置` | 테이블 셀 중심 좌표 및 크기 레지스트리(`[slot]` 및 `.latest`) |
+| `stroke_tip` | `@塗りと焦げ` → `@バス追従配置` | 실시간 필적 선단 위치 및 접선 각도 `{ x, y, deg, frame }` (레이어별/최신) |
+| `custom_tr` | `@編集画面UI` → 사용자 스크립트 | 4채널 커스텀 트랙바 HUD 위젯 값(`a..d`, `[1..4]`, 정규화 `raw_a..raw_d`, `min`/`max`) |
+| `ignore_mid` (및 `ignore_mid_layer`) | `@中点無視設定` → `@中点無視` | 무시 중간점 마스크 집합 `mask`, 전체화 `all`, 보간 방식 `ease`, `penner` 번호 및 `frame` |
+| `particle_hooks` | 사용자 스크립트 → `@粒子出力` | 파티클 단위 커스텀 Lua 콜백 테이블 `_G._AUL2_BUS.particle_hooks[hook_id]` (`function(particle, ctx)`) |
+
 #### B. 네이티브 플러그인 기능 탐지(`B.caps` / `B.has_plugin`)
 
 | 시그니처 | 반환값 | 설명 |
@@ -481,7 +504,7 @@ local B = load_aul2box()
 
 ## Section 3 — `@Aul2Box_Shader.anm2` 전체 58개 HLSL 5.0 셰이더 명세
 
-`Script/@Aul2Box_Shader.anm2`는 **11개 `--hidemenu` 섹션 · 58개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며(전체 39개 Script2 파일 합계 **288**개: **283** `ps_5_0` + **5** `cs_5_0`), 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
+`Script/@Aul2Box_Shader.anm2`는 **11개 `--hidemenu` 섹션 · 58개 엄격 HLSL 5.0(`fxc.exe /WX /Ges /O3` 0경고) 픽셀 셰이더**를 담고 있으며(전체 39개 Script2 파일 합계 **331**개: **326** `ps_5_0` + **5** `cs_5_0`), 모든 셰이더가 FP16 프리멀티플라이드 알파와 IEEE-754 유한값 가드를 내장합니다.
 
 ```lua
 obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend, sampler)

@@ -491,6 +491,7 @@ AgX Punchy=AgX 펀치
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES 필름
 Exposure (EV)=노출 (EV)
+Lighting / IBL / PCSS / XeGTAO=조명/IBL/AO
 
 [Tips.Mesh3D_HardwarePBR]
 effect.name=Mesh3D.aux2 하드웨어 D3D11 4xMSAA PBR 엔진에 연결하는 Script2 연동 오브젝트입니다.\nglTF/GLB/OBJ/PMD/PMX 모델, 자동 회전, 2048px PCF 소프트 그림자, AviUtl2 카메라 동기화를 지원합니다.
@@ -2431,6 +2432,7 @@ MTSDF ズーム (%)=해상도 독립 해석 MTSDF 확대율 (10~1000%)입니다.
 ストロークHDR発光=선의 리니어 HDR 발광 증폭입니다.
 線端キャップ=선 끝 모양 (직각 / 둥근 / 사각)입니다.
 角ジョイン=모서리 연결 모양 (뾰족 / 둥근 / 깎임)입니다.
+折り返し幅=자동 줄바꿈 시 최대 행 폭(px, 0이면 캔버스 폭에 자동 맞춤)입니다.
 
 [Effect]
 AudioKit=AudioKit
@@ -2444,6 +2446,12 @@ ColorIO=ColorIO
 ColorIO\Color=ColorIO\ACES 색보정
 TextVec=TextVec
 TextVec\Vector & MTSDF Motion=TextVec\벡터·MTSDF 모션
+ColorIO_ACES=ColorIO ACES 2.0 시네마 색보정
+CompKit_ProFX=CompKit ProFX 통합 VFX 스위트
+Mesh3D_HardwarePBR=Mesh3D 하드웨어 PBR 3D 브리지
+ParticleFX_GPU=ParticleFX GPU 파티클·볼류메트릭
+SmartFX_NeuralFX=SmartFX NeuralFX 통합 스위트
+TextVec_Motion=TextVec SVG/Lottie·MTSDF·셰이프
 
 [Menu]
 AudioKit: Auto-Detect BPM & Set Grid=AudioKit: BPM 자동 검출·그리드 설정

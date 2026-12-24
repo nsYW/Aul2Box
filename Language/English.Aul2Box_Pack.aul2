@@ -2,7 +2,7 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box_Pack Modular Script Suite v1.0.0 English Localization Pack (26 Files / 187 Sub-Scripts + Full Tooltips)
+Information=Aul2Box_Pack Modular Script Suite v1.0.0 English Localization Pack (26 Files / 195 Sub-Scripts + Full Tooltips)
 SubLanguage=Default
 
 [音リアクト@Aul2Box_Audio]
@@ -101,6 +101,10 @@ Z変調=Adjusts Mod Z for Audio React (range: -500 to 500, default: 0).
 ビート減衰=Beat Decay
 BPM補助=BPM Assist
 配信有効=Broadcast
+指定最小Hz=Band Min Hz
+指定最大Hz=Band Max Hz
+指定帯域Hz=Band Range Hz
+時間ズレF=Time Shift F
 
 [Tips.音声バス@Aul2Box_Audio]
 effect.name=Analyzes timeline audio and publishes 6 MIR metrics to the shared audio bus (_G._AUL2_BUS.audio) for cross-layer effects and easing.
@@ -109,6 +113,10 @@ effect.name=Analyzes timeline audio and publishes 6 MIR metrics to the shared au
 ビート減衰=Adjusts Beat Decay for Audio Bus (range: 1 to 20, default: 7.5).
 BPM補助=Uses timeline BPM grid assistance to stabilize beat and onset detection.
 配信有効=Toggles Broadcast on or off for Audio Bus.
+指定最小Hz=Adjusts Band Min Hz for Audio Bus (range: 20 to 20000, default: 80).
+指定最大Hz=Adjusts Band Max Hz for Audio Bus (range: 20 to 20000, default: 400).
+指定帯域Hz=Grouped Band Range Hz parameters for Audio Bus.
+時間ズレF=Adjusts Time Shift F for Audio Bus (range: -30 to 30, default: 0).
 
 [画像波形@Aul2Box_Audio]
 画像波形@Aul2Box_Audio=Image Waveform
@@ -287,6 +295,13 @@ DOF強=DOF Bokeh
 合焦深度=Focus Depth
 奥倍率=Far Mult
 深度反転=Invert Depth
+カスタム画像核=Custom Kernel
+ボケ画像=Bokeh Image
+ボケ半径=Bokeh Radius
+事前ぼかし=Pre-Blur
+光強調=Highlight Boost
+核回転=Kernel Rot
+核色反映=Color Kernel
 
 [Tips.レンズボケ@Aul2Box_Blur]
 effect.name=Unified optical bokeh engine combining polygonal thin-lens bokeh (cat's-eye vignetting & chromatic fringe), separable Gaussian, 3D camera depth DOF, tilt-shift, and depth-map blur.
@@ -327,6 +342,12 @@ DOF強=Adjusts DOF Bokeh for Lens Bokeh (range: 0 to 4, default: 1.2).
 合焦深度=Adjusts Focus Depth for Lens Bokeh (range: 0 to 100, default: 50).
 奥倍率=Adjusts Far Mult for Lens Bokeh (range: 0 to 400, default: 100).
 深度反転=Toggles Invert Depth on or off for Lens Bokeh.
+ボケ画像=Selects the Bokeh Image file for Lens Bokeh.
+ボケ半径=Adjusts Bokeh Radius for Lens Bokeh (range: 1 to 120, default: 24).
+事前ぼかし=Adjusts Pre-Blur for Lens Bokeh (range: 0 to 20, default: 0).
+光強調=Adjusts Highlight Boost for Lens Bokeh (range: 1 to 15, default: 2.5).
+核回転=Adjusts Kernel Rot for Lens Bokeh (range: -180 to 180, default: 0).
+核色反映=Toggles Color Kernel on or off for Lens Bokeh.
 
 [動感ブラー@Aul2Box_Blur]
 動感ブラー@Aul2Box_Blur=Motion Blur
@@ -450,6 +471,13 @@ MotBlurCenter=Grouped Center Pos parameters for Motion Blur.
 基準位置=Base Pos
 回数=Passes
 シード=Seed
+平均値シフト=Mean Shift
+中心X=Center X
+中心Y=Center Y
+RandBlurCenter=Blur Center
+X拡散=Spread X
+Y拡散=Spread Y
+サイズ保持=Keep Size
 
 [Tips.エッジ保持@Aul2Box_Blur]
 effect.name=Switches between edge-preserving bilateral, guided, median, random scatter, Kuwahara oil paint, and edge-aware sharpening.
@@ -467,6 +495,12 @@ effect.name=Switches between edge-preserving bilateral, guided, median, random s
 基準位置=Adjusts Base Pos for Edge-Aware Blur (range: -100 to 100, default: 0).
 回数=Adjusts Passes for Edge-Aware Blur (range: 4 to 48, default: 16).
 シード=Adjusts Seed for Edge-Aware Blur (range: 0 to 9999, default: 1).
+中心X=Adjusts Center X for Edge-Aware Blur (range: -2000 to 2000, default: 0).
+中心Y=Adjusts Center Y for Edge-Aware Blur (range: -2000 to 2000, default: 0).
+RandBlurCenter=Grouped Blur Center parameters for Edge-Aware Blur.
+X拡散=Toggles Spread X on or off for Edge-Aware Blur.
+Y拡散=Toggles Spread Y on or off for Edge-Aware Blur.
+サイズ保持=Toggles Keep Size on or off for Edge-Aware Blur.
 
 [畳み込み核@Aul2Box_Blur]
 畳み込み核@Aul2Box_Blur=Convolution
@@ -486,6 +520,10 @@ effect.name=Switches between edge-preserving bilateral, guided, median, random s
 絶対値=Abs Value
 リニア光=Linear Light
 元合成=Orig Blend
+独立XY箱=Split XY Box
+箱幅X=Box Width X
+箱高Y=Box Height Y
+非正規化加算=Unnorm Sum
 
 [Tips.畳み込み核@Aul2Box_Blur]
 effect.name=Runs 8 built-in 3x3 and 5x5 GPU convolution kernel presets including sharpen, smooth, edge, Sobel/Laplacian, emboss, and high-pass.
@@ -497,6 +535,9 @@ effect.name=Runs 8 built-in 3x3 and 5x5 GPU convolution kernel presets including
 絶対値=Toggles Abs Value on or off for Convolution.
 リニア光=Processes in scene-linear light space to avoid dark fringes and preserve natural highlight bloom.
 元合成=Adjusts Orig Blend for Convolution (range: 0 to 100, default: 0).
+箱幅X=Adjusts Box Width X for Convolution (range: 1 to 200, default: 12).
+箱高Y=Adjusts Box Height Y for Convolution (range: 1 to 200, default: 12).
+非正規化加算=Toggles Unnorm Sum on or off for Convolution.
 
 [領域内処理@Aul2Box_Blur]
 領域内処理@Aul2Box_Blur=Region Blur/Mos
@@ -651,6 +692,25 @@ Z振幅=Z Amplitude
 傾き角=Tilt Angle
 呼吸周=Breath Hz
 手持種=Hand Seed
+IMU読込=IMU Playback
+X振幅=X Amp
+Y振幅=Y Amp
+水平角揺れ=Yaw Shake
+垂直角揺れ=Pitch Shake
+視線角揺れ=Look Angle Shk
+FOV揺れ=FOV Shake
+周期不規則%=Freq Jitter %
+IMU読込設定=IMU Import Opts
+IMUログ指定=IMU Log File
+水平補正=Horiz Offset
+垂直補正=Vert Offset
+開始位置%=Start Pos %
+終了位置%=End Pos %
+X倍率=X Scale
+Y倍率=Y Scale
+Z倍率=Z Scale
+XYZ倍率=XYZ Scale
+倍率正規化=Normalize Amp
 
 [Tips.カメラ揺れ@Aul2Box_Camera]
 effect.name=Camera motion script delivering multi-frequency damped 3D impact shake plus organic handheld breathing and phone-cam drift.
@@ -668,6 +728,23 @@ Z振幅=Adjusts Z Amplitude for Camera Shake (range: 0 to 1000, default: 14).
 傾き角=Adjusts Tilt Angle for Camera Shake (range: -45 to 45, default: 3.5).
 呼吸周=Adjusts Breath Hz for Camera Shake (range: 0.05 to 4, default: 0.42).
 手持種=Adjusts Hand Seed for Camera Shake (range: 1 to 9999, default: 314).
+X振幅=Adjusts X Amp for Camera Shake (range: 0 to 1000, default: 28).
+Y振幅=Adjusts Y Amp for Camera Shake (range: 0 to 1000, default: 28).
+水平角揺れ=Adjusts Yaw Shake for Camera Shake (range: 0 to 45, default: 0).
+垂直角揺れ=Adjusts Pitch Shake for Camera Shake (range: 0 to 45, default: 0).
+視線角揺れ=Grouped Look Angle Shk parameters for Camera Shake.
+FOV揺れ=Adjusts FOV Shake for Camera Shake (range: 0 to 60, default: 0).
+周期不規則%=Adjusts Freq Jitter % for Camera Shake (range: 0 to 100, default: 0).
+IMUログ指定=Selects the IMU Log File for Camera Shake.
+水平補正=Adjusts Horiz Offset for Camera Shake (range: -360 to 360, default: 0).
+垂直補正=Adjusts Vert Offset for Camera Shake (range: -180 to 180, default: 0).
+開始位置%=Adjusts Start Pos % for Camera Shake (range: 0 to 100, default: 0).
+終了位置%=Adjusts End Pos % for Camera Shake (range: 0 to 100, default: 100).
+X倍率=Adjusts X Scale for Camera Shake (range: -1000 to 1000, default: 100).
+Y倍率=Adjusts Y Scale for Camera Shake (range: -1000 to 1000, default: 100).
+Z倍率=Adjusts Z Scale for Camera Shake (range: -1000 to 1000, default: 100).
+XYZ倍率=Grouped XYZ Scale parameters for Camera Shake.
+倍率正規化=Toggles Normalize Amp on or off for Camera Shake.
 
 [平行カメラ@Aul2Box_Camera]
 平行カメラ@Aul2Box_Camera=Ortho Camera
@@ -707,6 +784,27 @@ effect.name=Simulates orthographic parallel projection and true isometric viewpo
 加算Y=Add Y
 加算Z=Add Z
 相対加算=Add Relative
+多点巡回=Multi-Pt Patrol
+本体遅延ms=Body Delay ms
+視点遅延ms=Aim Delay ms
+本体重み%=Body Weight %
+視点重み%=Aim Weight %
+回転(Roll)継承=Inherit Roll
+多点巡回設定=Patrol Opts
+ターゲット=Target
+巡回枠数=Patrol Slots
+カメラ距離=Camera Distance
+補間方式=Interp Mode
+直線=Linear
+滑らか(CR)=Smooth (CR)
+区間緩急=Seg Easing
+なし=None
+滑らか=Smoothstep
+3次緩急=Cubic Ease
+正弦=Sine Ease
+ループ巡回=Loop Patrol
+本体連動%=Body Follow %
+回転継承=Inherit Rot
 
 [Tips.自動追従@Aul2Box_Camera]
 effect.name=Smoothly tracks 3D target coordinates published by Track Target layers, or saves/loads camera bus states with relative offsets.
@@ -725,6 +823,19 @@ effect.name=Smoothly tracks 3D target coordinates published by Track Target laye
 加算Y=Adjusts Add Y for Auto Follow Cam (range: -5000 to 5000, default: 0).
 加算Z=Adjusts Add Z for Auto Follow Cam (range: -5000 to 5000, default: 0).
 相対加算=Grouped Add Relative parameters for Auto Follow Cam.
+本体遅延ms=Adjusts Body Delay ms for Auto Follow Cam (range: -3000 to 3000, default: 0).
+視点遅延ms=Adjusts Aim Delay ms for Auto Follow Cam (range: -3000 to 3000, default: 0).
+本体重み%=Adjusts Body Weight % for Auto Follow Cam (range: 0 to 100, default: 0).
+視点重み%=Adjusts Aim Weight % for Auto Follow Cam (range: 0 to 100, default: 100).
+回転(Roll)継承=Toggles Inherit Roll on or off for Auto Follow Cam.
+ターゲット=Adjusts Target for Auto Follow Cam (range: 1 to 16, default: 1).
+巡回枠数=Adjusts Patrol Slots for Auto Follow Cam (range: 2 to 16, default: 4).
+カメラ距離=Adjusts Camera Distance for Auto Follow Cam (range: 0 to 10000, default: 0).
+補間方式=Select Interp Mode for Auto Follow Cam: Linear / Smooth (CR).
+区間緩急=Select Seg Easing for Auto Follow Cam: None / Smoothstep / Cubic Ease / Sine Ease.
+ループ巡回=Toggles Loop Patrol on or off for Auto Follow Cam.
+本体連動%=Adjusts Body Follow % for Auto Follow Cam (range: 0 to 100, default: 100).
+回転継承=Toggles Inherit Rot on or off for Auto Follow Cam.
 
 [シネマ調色@Aul2Box_Color]
 シネマ調色@Aul2Box_Color=Cinema Grade
@@ -856,6 +967,10 @@ HSL色調=HSL Adjust
 色粒子=Chroma Grain
 時間連動=Animate
 シード=Seed
+粒子種=Grain Type
+油彩半径=Paint Radius
+油彩鋭さ=Paint Sharp
+油彩離心=Paint Aniso
 
 [Tips.シネマ調色@Aul2Box_Color]
 effect.name=All-in-one color suite uniting Oklab/AgX/ACES cinema grading, GfxCore HDR post (Kawase bloom, dispersion, 3D LUT), classic RGB/3x4 matrix presets, duotone/HSL, and anisotropic Kuwahara + film grain.
@@ -928,6 +1043,10 @@ RGB合成=Select RGB Blend for Cinema Grade: Add / Sub / Multiply / Overlay / Sc
 色粒子=Adjusts Chroma Grain for Cinema Grade (range: 0 to 100, default: 40).
 時間連動=Toggles Animate on or off for Cinema Grade.
 シード=Adjusts Seed for Cinema Grade (range: 0 to 9999, default: 1).
+粒子種=Adjusts Grain Type for Cinema Grade (range: 0 to 9999, default: 1).
+油彩半径=Adjusts Paint Radius for Cinema Grade (range: 1 to 8, default: 5).
+油彩鋭さ=Adjusts Paint Sharp for Cinema Grade (range: 1 to 20, default: 8).
+油彩離心=Adjusts Paint Aniso for Cinema Grade (range: 0.25 to 2.5, default: 1.0).
 
 [グラデ地図@Aul2Box_Color]
 グラデ地図@Aul2Box_Color=Gradient Map
@@ -974,6 +1093,48 @@ Grad2Center=Center Pos
 不透明=Opacity
 α保持=Keep Alpha
 アンカー=Anchor
+多点空間=Multi-Pt Space
+行LUT読込=Row LUT Image
+科学色図=Sci Colormap
+多色リスト使用=Use Color List
+円形配置=Circle Layout
+点数=Point Count
+減衰鋭さ=Falloff Sharp
+点ガイド=Show Points
+点座標=Point Coords
+行LUT設定=Row LUT Opts
+読込元=Read Source
+画像ファイル=Image File
+共有槽=Bus Slot
+LUT画像=LUT Image
+共有槽番号=Bus Slot ID
+取得高さ%=Sample Row %
+色相回転=Hue Shift
+反転=Invert
+ループ=Loop
+科学色図設定=Colormap Opts
+配色図=Colormap
+AUTUMN=Autumn
+BONE=Bone
+JET=Jet
+WINTER=Winter
+RAINBOW=Rainbow
+OCEAN=Ocean
+SUMMER=Summer
+SPRING=Spring
+COOL=Cool
+HSV=HSV
+PINK=Pink
+HOT=Hot
+グラデ共有槽=Grad Bus Slot
+槽操作=Slot Action
+無効=Disabled
+送信保存=Publish Slot
+読込適用=Load & Apply
+2槽補間=2-Slot Blend
+槽番号=Slot Index
+補間先槽=Blend Target
+槽補間率=Slot Blend
 
 [Tips.グラデ地図@Aul2Box_Color]
 effect.name=Combines multi-stop Oklab gradient maps, posterize steps, tri/quad-tone, color cycling, and 2D spatial gradients.
@@ -1001,6 +1162,24 @@ Grad2Center=Grouped Center Pos parameters for Gradient Map.
 不透明=Adjusts Opacity for Gradient Map (range: 0 to 100, default: 100).
 α保持=Toggles Keep Alpha on or off for Gradient Map.
 アンカー=Enables draggable interactive anchor handles on the preview canvas.
+多色リスト使用=Toggles Use Color List on or off for Gradient Map.
+円形配置=Toggles Circle Layout on or off for Gradient Map.
+点数=Adjusts Point Count for Gradient Map (range: 2 to 8, default: 4).
+減衰鋭さ=Adjusts Falloff Sharp for Gradient Map (range: 0.5 to 6.0, default: 2.0).
+点ガイド=Toggles Show Points on or off for Gradient Map.
+点座標=Sets the Point Coords for Gradient Map.
+読込元=Select Read Source for Gradient Map: Image File / Bus Slot.
+LUT画像=Selects the LUT Image file for Gradient Map.
+共有槽番号=Adjusts Bus Slot ID for Gradient Map (range: 1 to 16, default: 1).
+取得高さ%=Adjusts Sample Row % for Gradient Map (range: 0 to 100, default: 50).
+色相回転=Adjusts Hue Shift for Gradient Map (range: -180 to 180, default: 0).
+反転=Toggles Invert on or off for Gradient Map.
+ループ=Toggles Loop on or off for Gradient Map.
+配色図=Select Colormap for Gradient Map: Autumn / Bone / Jet / Winter / Rainbow / Ocean / Summer / Spring (12 total).
+槽操作=Select Slot Action for Gradient Map: Disabled / Publish Slot / Load & Apply / 2-Slot Blend.
+槽番号=Adjusts Slot Index for Gradient Map (range: 1 to 32, default: 1).
+補間先槽=Adjusts Blend Target for Gradient Map (range: 1 to 32, default: 2).
+槽補間率=Adjusts Slot Blend for Gradient Map (range: 0 to 100, default: 50).
 
 [3DLUT@Aul2Box_Color]
 3DLUT@Aul2Box_Color=3D LUT & Match
@@ -1050,6 +1229,14 @@ KMeans=K-Means++
 補正C=Offset C
 適用率=Mix Ratio
 高速演算=Fast Solver
+RGB別膨張収縮=Per-RGB Morph
+赤膨張収縮=Red Morph
+緑膨張収縮=Green Morph
+青膨張収縮=Blue Morph
+局所平均=Local Mean
+平均(Mean)=Mean
+ガウス(Gauss)=Gaussian
+反転=Invert
 
 [Tips.減色と形態@Aul2Box_Color]
 effect.name=Unifies Oklab GPU, Wu, and K-Means++ color quantization with morphological dilate/erode/open/close/top-hat/adaptive threshold.
@@ -1063,6 +1250,11 @@ effect.name=Unifies Oklab GPU, Wu, and K-Means++ color quantization with morphol
 補正C=Threshold bias constant C subtracted from local mean in adaptive binarization (range: -50 to 50, default: 4).
 適用率=Adjusts Mix Ratio for Quant & Morph (range: 0 to 100, default: 100).
 高速演算=Toggles Fast Solver on or off for Quant & Morph.
+赤膨張収縮=Adjusts Red Morph for Quant & Morph (range: -48 to 48, default: 4).
+緑膨張収縮=Adjusts Green Morph for Quant & Morph (range: -48 to 48, default: 0).
+青膨張収縮=Adjusts Blue Morph for Quant & Morph (range: -48 to 48, default: -4).
+局所平均=Select Local Mean for Quant & Morph: Mean / Gaussian.
+反転=Toggles Invert on or off for Quant & Morph.
 
 [ディザ二値@Aul2Box_Color]
 ディザ二値@Aul2Box_Color=Dither Binarize
@@ -1108,6 +1300,73 @@ fBm波=fBm Wave
 ワイプ設定=Wipe Opts
 ワイプ率=Wipe Amt
 ワイプ角=Wipe Angle
+ディザグラデ=Dither Grad
+チャネル個別閾値=Per-CH Thresh
+二値型=Binary Mode
+標準二値=Standard Bin
+反転二値=Invert Binary
+上限切捨=Clamp High
+下限零化=Zero Below
+上限零化=Zero Above
+赤閾値=Red Thresh
+緑閾値=Green Thresh
+青閾値=Blue Thresh
+α閾値=Alpha Thresh
+ディザグラデ設定=Dither Opts
+形状=Shape
+線形=Linear Grad
+放射=Radial
+円錐=Cone
+反射=Reflect
+ディザ核=Dither Kernel
+Bayer8x8=Bayer 8x8
+ハッシュ=Hash Noise
+角度=Angle
+幅%=Width %
+中心X=Center X
+中心Y=Center Y
+DithGradCenter=Grad Center
+2点アンカー=2-Pt Anchor
+2点座標=2-Pt Coords
+色1=Color 1
+α1=Alpha 1
+色2=Color 2
+α2=Alpha 2
+補間曲線=Interp Curve
+QuadIn=Quad In
+QuadOut=Quad Out
+QuadIO=Quad InOut
+CubicIn=Cubic In
+CubicOut=Cubic Out
+CubicIO=Cubic InOut
+SineIn=Sine In
+SineOut=Sine Out
+SineIO=Sine InOut
+ExpoIn=Expo In
+ExpoOut=Expo Out
+ExpoIO=Expo InOut
+CircIn=Circ In
+CircOut=Circ Out
+CircIO=Circ InOut
+BackIn=Back In
+BackOut=Back Out
+Smooth=Smoothstep
+合成=Blend
+通常=Normal
+加算=Add
+減算=Subtract
+乗算=Multiply
+スクリーン=Screen
+オーバーレイ=Overlay
+比較暗=Darken
+比較明=Lighten
+覆い焼き=Color Dodge
+焼き込み=Color Burn
+ハードライト=Hard Light
+ソフトライト=Soft Light
+差の絶対値=Abs Diff
+除外=Exclusion
+α保持=Keep Alpha
 
 [Tips.ディザ二値@Aul2Box_Color]
 effect.name=Dithering and binarizer with Otsu/Kittler/auto thresholds, 4 error-diffusion kernels, RGB/RGBA channels, noise threshold, and wipe.
@@ -1126,6 +1385,27 @@ effect.name=Dithering and binarizer with Otsu/Kittler/auto thresholds, 4 error-d
 シード=Adjusts Seed for Dither Binarize (range: 0 to 9999, default: 1).
 ワイプ率=Adjusts Wipe Amt for Dither Binarize (range: 0 to 100, default: 0).
 ワイプ角=Adjusts Wipe Angle for Dither Binarize (range: -180 to 180, default: 0).
+二値型=Select Binary Mode for Dither Binarize: Standard Bin / Invert Binary / Clamp High / Zero Below / Zero Above.
+赤閾値=Adjusts Red Thresh for Dither Binarize (range: -1 to 100, default: 50).
+緑閾値=Adjusts Green Thresh for Dither Binarize (range: -1 to 100, default: 50).
+青閾値=Adjusts Blue Thresh for Dither Binarize (range: -1 to 100, default: 50).
+α閾値=Adjusts Alpha Thresh for Dither Binarize (range: -1 to 100, default: -1).
+形状=Select Shape for Dither Binarize: Linear Grad / Radial / Cone / Reflect.
+ディザ核=Select Dither Kernel for Dither Binarize: Bayer 8x8 / IGN / Hash Noise / R2 Sequence.
+角度=Adjusts Angle for Dither Binarize (range: -360 to 360, default: 0).
+幅%=Adjusts Width % for Dither Binarize (range: 5 to 500, default: 100).
+中心X=Adjusts Center X for Dither Binarize (range: -2000 to 2000, default: 0).
+中心Y=Adjusts Center Y for Dither Binarize (range: -2000 to 2000, default: 0).
+DithGradCenter=Grouped Grad Center parameters for Dither Binarize.
+2点アンカー=Toggles 2-Pt Anchor on or off for Dither Binarize.
+2点座標=Sets the 2-Pt Coords for Dither Binarize.
+色1=Sets the Color 1 used by Dither Binarize.
+α1=Adjusts Alpha 1 for Dither Binarize (range: 0 to 100, default: 100).
+色2=Sets the Color 2 used by Dither Binarize.
+α2=Adjusts Alpha 2 for Dither Binarize (range: 0 to 100, default: 100).
+補間曲線=Select Interp Curve for Dither Binarize: Linear Grad / Quad In / Quad Out / Quad InOut / Cubic In / Cubic Out / Cubic InOut / Sine In (19 total).
+合成=Select Blend for Dither Binarize: Normal / Add / Subtract / Multiply / Screen / Overlay / Darken / Lighten (14 total).
+α保持=Toggles Keep Alpha on or off for Dither Binarize.
 
 [ハレーション@Aul2Box_Color]
 ハレーション@Aul2Box_Color=Film Halation
@@ -1318,6 +1598,13 @@ RGB距離=RGB Dist
 目標色=Target Col
 距離倍率=Dist Scale
 補正=Bias
+ビット循環=Bit Rotate
+CH別8bit=Per-CH 8-Bit
+24bit連結=24-Bit Linked
+赤シフト=Red Shift
+緑シフト=Green Shift
+青シフト=Blue Shift
+24bitシフト=24-Bit Shift
 
 [Tips.色域ミキサ@Aul2Box_Color]
 effect.name=Color gamut mixer with 3x4 RGB matrix, 6-axis B&W, selective hue remap, channel swap, range key, and reference tint.
@@ -1371,6 +1658,10 @@ effect.name=Color gamut mixer with 3x4 RGB matrix, 6-axis B&W, selective hue rem
 目標色=Sets the Target Col used by Channel & Hue.
 距離倍率=Adjusts Dist Scale for Channel & Hue (range: 10 to 400, default: 100).
 補正=Adjusts Bias for Channel & Hue (range: -100 to 100, default: 0).
+赤シフト=Adjusts Red Shift for Channel & Hue (range: -7 to 7, default: 1).
+緑シフト=Adjusts Green Shift for Channel & Hue (range: -7 to 7, default: 2).
+青シフト=Adjusts Blue Shift for Channel & Hue (range: -7 to 7, default: 3).
+24bitシフト=Adjusts 24-Bit Shift for Channel & Hue (range: -23 to 23, default: 4).
 
 [自動補正@Aul2Box_Color]
 自動補正@Aul2Box_Color=Auto Tone/Grain
@@ -1490,6 +1781,10 @@ TCB=TCB
 係数C=Param C
 戻り量=Overshoot
 全区間=Full Span
+反発弾=Custom Bounce
+PennerCR=Penner CR
+部分到達=Partial Reach
+前区間結合=Chain Prev Seg
 
 [Tips.解析補間@Aul2Box_Ease]
 effect.name=Track easing engine with 41 Penner curves, centripetal Catmull-Rom, TCB, clothoid spirals, and step/smooth/threshold noise.
@@ -1500,6 +1795,7 @@ effect.name=Track easing engine with 41 Penner curves, centripetal Catmull-Rom, 
 係数C=Tertiary shape parameter for the active easing mode (bias or fine shaping).
 戻り量=Overshoot amount for Back and Elastic easing curves.
 全区間=Evaluates the easing continuously across the entire object span rather than per-segment.
+前区間結合=Toggles Chain Prev Seg on or off for Analytic Ease.
 
 [物理バネ@Aul2Box_Ease]
 物理バネ@Aul2Box_Ease=Spring Ease
@@ -1530,6 +1826,7 @@ AE速度=AE Speed
 入影響=In Influence
 入速度=In Speed
 全区間=Full Span
+軌道番号=Track Slot
 
 [Tips.ベジェ速度@Aul2Box_Ease]
 effect.name=Track easing combining velocity-influence ramps, high-precision cubic Bezier curves, and shared Bezier Track slot sync.
@@ -1539,6 +1836,7 @@ effect.name=Track easing combining velocity-influence ramps, high-precision cubi
 入影響=Incoming keyframe Bezier speed influence (After Effects style, 0.01 to 1.0).
 入速度=Incoming keyframe arrival speed slope.
 全区間=Evaluates the easing continuously across the entire object span rather than per-segment.
+軌道番号=Sets the Track Slot parameter for Bezier Speed (default: 0).
 
 [間引と音連動@Aul2Box_Ease]
 間引と音連動@Aul2Box_Ease=Step & Audio
@@ -1563,6 +1861,7 @@ effect.name=Track easing combining velocity-influence ramps, high-precision cubi
 平滑化=Smoothing
 ゲイン=Gain
 全区間=Full Span
+指定帯域=Custom Band
 
 [Tips.間引と音連動@Aul2Box_Ease]
 effect.name=Switches between stepped posterized frame holding and real-time Audio Bus parameter modulation on any trackbar.
@@ -1602,6 +1901,28 @@ effect.name=Switches between stepped posterized frame holding and real-time Audi
 亀裂光沢=Crack Gloss
 ガラス色=Glass Color
 色調混合=Tint Mix
+球面破砕=Sphere Shatter
+屈折ガラス無限=Inf Glass Warp
+球面破砕設定=Sphere Opts
+球半径=Sphere Rad
+破片厚み=Shard Depth
+分割数=Divisions
+時間差=Delay
+円周速度=Orbit Speed
+破片回転=Shard Spin
+限界距離=Max Distance
+断面色=Slice Color
+屈折無限設定=Inf Glass Opts
+破片サイズ=Shard Size
+破片量=Shard Count
+屈折率=IOR
+移動速度=Move Speed
+回転速度=Spin Speed
+屈折ぼかし=Refract Blur
+硝子厚み=Glass Thick
+正反射強=Specular
+ガラス濃度=Glass Opacity
+原画表示=Show Source
 
 [Tips.ガラス破砕@Aul2Box_Fracture]
 effect.name=Unifies Voronoi radial physics shattering and impact-centered cracked glass refraction with specular bevels.
@@ -1624,6 +1945,24 @@ effect.name=Unifies Voronoi radial physics shattering and impact-centered cracke
 亀裂光沢=Adjusts Crack Gloss for Glass Shatter (range: 0 to 300, default: 140).
 ガラス色=Sets the Glass Color used by Glass Shatter.
 色調混合=Adjusts Tint Mix for Glass Shatter (range: 0 to 100, default: 18).
+球半径=Adjusts Sphere Rad for Glass Shatter (range: 20 to 2000, default: 260).
+破片厚み=Adjusts Shard Depth for Glass Shatter (range: 0 to 120, default: 18).
+分割数=Adjusts Divisions for Glass Shatter (range: 4 to 32, default: 12).
+時間差=Adjusts Delay for Glass Shatter (range: 0 to 100, default: 35).
+円周速度=Adjusts Orbit Speed for Glass Shatter (range: -1000 to 1000, default: 140).
+破片回転=Adjusts Shard Spin for Glass Shatter (range: 0 to 1000, default: 260).
+限界距離=Adjusts Max Distance for Glass Shatter (range: 0 to 2000, default: 0).
+断面色=Sets the Slice Color used by Glass Shatter.
+破片サイズ=Adjusts Shard Size for Glass Shatter (range: 16 to 600, default: 110).
+破片量=Adjusts Shard Count for Glass Shatter (range: 4 to 160, default: 36).
+屈折率=Adjusts IOR for Glass Shatter (range: 0 to 300, default: 32).
+移動速度=Adjusts Move Speed for Glass Shatter (range: -500 to 500, default: 90).
+回転速度=Adjusts Spin Speed for Glass Shatter (range: 0 to 500, default: 85).
+屈折ぼかし=Adjusts Refract Blur for Glass Shatter (range: 0 to 60, default: 10).
+硝子厚み=Adjusts Glass Thick for Glass Shatter (range: 0 to 40, default: 6).
+正反射強=Adjusts Specular for Glass Shatter (range: 0 to 200, default: 85).
+ガラス濃度=Adjusts Glass Opacity for Glass Shatter (range: 0 to 100, default: 28).
+原画表示=Toggles Show Source on or off for Glass Shatter.
 
 [斬撃カット@Aul2Box_Fracture]
 斬撃カット@Aul2Box_Fracture=Slash Cut
@@ -1658,6 +1997,19 @@ effect.name=Unifies Voronoi radial physics shattering and impact-centered cracke
 縁光強度=Rim Power
 断面色=Slice Color
 立体傾き=3D Tilt
+幅ランダム=Width Rand
+移動方向=Move Angle
+順序=Order
+順方向=Forward
+逆方向=Reverse
+中央から=Center Out
+両端から=Edges In
+乱数=Random
+Z乱数=Z Random
+中心X=Center X
+中心Y=Center Y
+輪中心XY=Ring Center XY
+中心アンカ=Center Anchor
 
 [Tips.斬撃カット@Aul2Box_Fracture]
 effect.name=Six slicing modes (single slash, parallel, radial, random, concentric rings, random grid) with 3D shard thickness and rim light.
@@ -1679,6 +2031,14 @@ effect.name=Six slicing modes (single slash, parallel, radial, random, concentri
 縁光強度=Adjusts Rim Power for Slash Cut (range: 0 to 200, default: 55).
 断面色=Sets the Slice Color used by Slash Cut.
 立体傾き=Adjusts 3D Tilt for Slash Cut (range: -60 to 60, default: 0).
+幅ランダム=Adjusts Width Rand for Slash Cut (range: 0 to 100, default: 0).
+移動方向=Adjusts Move Angle for Slash Cut (range: -180 to 180, default: 0).
+順序=Select Order for Slash Cut: Forward / Reverse / Center Out / Edges In / Random.
+Z乱数=Adjusts Z Random for Slash Cut (range: 0 to 1000, default: 0).
+中心X=Adjusts Center X for Slash Cut (range: -2000 to 2000, default: 0).
+中心Y=Adjusts Center Y for Slash Cut (range: -2000 to 2000, default: 0).
+輪中心XY=Grouped Ring Center XY parameters for Slash Cut.
+中心アンカ=Toggles Center Anchor on or off for Slash Cut.
 
 [ジグソー@Aul2Box_Fracture]
 ジグソー@Aul2Box_Fracture=Jigsaw Shatter
@@ -1746,6 +2106,15 @@ effect.name=High-precision jigsaw shatter with 4-span C1 cubic Bezier interlocki
 停止開始=Hold Start
 停止終了=Hold End
 乱数種=Random Seed
+配置形状=Layout Shape
+格子=Grid
+直線=Linear
+放射=Radial
+飛散回転=Fly Spin
+飛散回転X=Fly Spin X
+飛散回転Y=Fly Spin Y
+飛散回転Z=Fly Spin Z
+飛散回転XYZ=Fly Spin XYZ
 
 [Tips.ドミノ倒壊@Aul2Box_Fracture]
 effect.name=Horizontal/vertical domino topples, grid waves, and diagonal collapse-hold with extruded 6-face 3D block thickness.
@@ -1764,6 +2133,11 @@ effect.name=Horizontal/vertical domino topples, grid waves, and diagonal collaps
 停止開始=Adjusts Hold Start for Domino Collapse (range: 0 to 100, default: 100).
 停止終了=Adjusts Hold End for Domino Collapse (range: 0 to 100, default: 100).
 乱数種=Adjusts Random Seed for Domino Collapse (range: 0 to 9999, default: 1).
+配置形状=Select Layout Shape for Domino Collapse: Grid / Linear / Radial.
+飛散回転X=Adjusts Fly Spin X for Domino Collapse (range: -720 to 720, default: 0).
+飛散回転Y=Adjusts Fly Spin Y for Domino Collapse (range: -720 to 720, default: 0).
+飛散回転Z=Adjusts Fly Spin Z for Domino Collapse (range: -720 to 720, default: 0).
+飛散回転XYZ=Grouped Fly Spin XYZ parameters for Domino Collapse.
 
 [燃焼と溶解@Aul2Box_Fracture]
 燃焼と溶解@Aul2Box_Fracture=Burn & Melt
@@ -1832,6 +2206,7 @@ effect.name=Unifies blackbody HDR fire burning, viscous fluid drip melting, and 
 縁カラー=Edge Color
 速度=Speed
 シード=Seed
+自動展開=Auto Unfold
 
 [Tips.インク飛沫@Aul2Box_GFX]
 effect.name=Generates procedural ink and paint splatters with smooth-min (smin) viscous metaball fusion and gloss.
@@ -1848,6 +2223,7 @@ effect.name=Generates procedural ink and paint splatters with smooth-min (smin) 
 縁カラー=Sets the Edge Color used by Ink Splatter.
 速度=Adjusts Speed for Ink Splatter (range: -5 to 5, default: 1.0).
 シード=Adjusts Seed for Ink Splatter (range: 1 to 9999, default: 2026).
+自動展開=Toggles Auto Unfold on or off for Ink Splatter.
 
 [紙飛行機@Aul2Box_GFX]
 紙飛行機@Aul2Box_GFX=Paper & Confetti
@@ -1866,6 +2242,14 @@ effect.name=Generates procedural ink and paint splatters with smooth-min (smin) 
 副カラー=Second Col
 速度=Speed
 シード=Seed
+3D単機(自動向)=3D Single Auto
+3D単機設定=3D Single Opts
+機体長=Body Length
+翼幅=Wingspan
+胴高=Body Height
+中央隙間=Center Gap
+自動方向=Auto Orient
+共通設定=Common Opts
 
 [Tips.紙飛行機@Aul2Box_GFX]
 effect.name=Generates gliding 3D folded paper airplanes and tumbling multicolored confetti particles with air turbulence.
@@ -1882,6 +2266,11 @@ effect.name=Generates gliding 3D folded paper airplanes and tumbling multicolore
 副カラー=Sets the Second Col used by Paper & Confetti.
 速度=Adjusts Speed for Paper & Confetti (range: -5 to 5, default: 1.0).
 シード=Adjusts Seed for Paper & Confetti (range: 1 to 9999, default: 2026).
+機体長=Adjusts Body Length for Paper & Confetti (range: 20 to 600, default: 180).
+翼幅=Adjusts Wingspan for Paper & Confetti (range: 20 to 600, default: 140).
+胴高=Adjusts Body Height for Paper & Confetti (range: 5 to 200, default: 36).
+中央隙間=Adjusts Center Gap for Paper & Confetti (range: 0 to 40, default: 4).
+自動方向=Toggles Auto Orient on or off for Paper & Confetti.
 
 [スマート矢印@Aul2Box_GFX]
 スマート矢印@Aul2Box_GFX=Smart Arrow
@@ -1903,6 +2292,16 @@ effect.name=Generates gliding 3D folded paper airplanes and tumbling multicolore
 破線間隔=Dash Gap
 始点色=Start Color
 終点色=End Color
+折れ線(多頂点)=Multi-Pt Line
+縁カラー=Edge Color
+縁太さ=Border Width
+尻尾基準=Tail Anchor
+多頂点折れ線設定=Polyline Opts
+頂点数=Vertices
+頂点座標=Vert Coords
+表示指示=Show Hints
+角丸半径=Corner Radius
+グリッド吸着=Grid Snap
 
 [Tips.スマート矢印@Aul2Box_GFX]
 effect.name=Crisp vector-SDF arrow generator supporting straight, double-ended, Bezier, arc, and callout arrows with trim and dashes.
@@ -1919,6 +2318,14 @@ effect.name=Crisp vector-SDF arrow generator supporting straight, double-ended, 
 破線間隔=Adjusts Dash Gap for Smart Arrow (range: 0 to 120, default: 0).
 始点色=Sets the Start Color used by Smart Arrow.
 終点色=Sets the End Color used by Smart Arrow.
+縁カラー=Sets the Edge Color used by Smart Arrow.
+縁太さ=Adjusts Border Width for Smart Arrow (range: 0 to 32, default: 0).
+尻尾基準=Toggles Tail Anchor on or off for Smart Arrow.
+頂点数=Adjusts Vertices for Smart Arrow (range: 2 to 16, default: 4).
+頂点座標=Sets the Vert Coords for Smart Arrow.
+表示指示=Sets the Show Hints text string for Smart Arrow.
+角丸半径=Adjusts Corner Radius for Smart Arrow (range: 0 to 120, default: 0).
+グリッド吸着=Adjusts Grid Snap for Smart Arrow (range: 0 to 200, default: 0).
 
 [魔法陣HUD@Aul2Box_GFX]
 魔法陣HUD@Aul2Box_GFX=Magic Circle HUD
@@ -1964,7 +2371,7 @@ effect.name=Generates rotating geometric magic circles (with reversed dual stars
 副カラー=Sets the Second Col used by Magic Circle HUD.
 回転速度=Adjusts Spin Speed for Magic Circle HUD (range: -5 to 5, default: 1.0).
 輪文字有=Toggles Ring Text on or off for Magic Circle HUD.
-輪文字=Sets the Ring Text text string for Magic Circle HUD.
+輪文字=Sets the Ring Text for Magic Circle HUD.
 フォント=Installed font family used to render typography.
 文字寸=Adjusts Font Size for Magic Circle HUD (range: 8 to 120, default: 24).
 文字半径=Adjusts Text Radius for Magic Circle HUD (range: 20 to 120, default: 94).
@@ -2040,6 +2447,9 @@ effect.name=Generates 8 seamless scrolling patterns (checker, houndstooth, arrow
 アニメ速度=Anim Speed
 シード=Seed
 コード字=Code String
+角延長%=Corner Ext %
+巻き数=Coil Turns
+時間展開%=Unfold Time %
 
 [Tips.装飾枠線@Aul2Box_GFX]
 effect.name=Creates 6 decorative graphic frames: dashed border, barcode, wiggly frame, scribble outline, ruled lines, and CAD grid.
@@ -2060,6 +2470,9 @@ effect.name=Creates 6 decorative graphic frames: dashed border, barcode, wiggly 
 アニメ速度=Adjusts Anim Speed for Deco Frames (range: -5 to 5, default: 1.0).
 シード=Adjusts Seed for Deco Frames (range: 1 to 9999, default: 2026).
 コード字=Sets the Code String text string for Deco Frames.
+角延長%=Adjusts Corner Ext % for Deco Frames (range: 0 to 60, default: 12).
+巻き数=Adjusts Coil Turns for Deco Frames (range: 1 to 80, default: 14).
+時間展開%=Adjusts Unfold Time % for Deco Frames (range: 0 to 100, default: 100).
 
 [分岐稲妻@Aul2Box_GFX]
 分岐稲妻@Aul2Box_GFX=Branch Lightning
@@ -2148,6 +2561,31 @@ effect.name=Generates recursive branching plasma lightning bolts between start a
 主カラー=Primary Col
 副カラー=Second Col
 背景色=BG Color
+タイマー=Timer
+グラフ詳細=Chart Detail
+値CSV=Values CSV
+並替=Sort Order
+なし=None
+降順=Desc
+昇順=Asc
+先端丸=Round Tip
+ラベル=Label
+割合%=Percent %
+数値=Number
+進捗ズレ%=Prog Offset %
+タイマー設定=Timer Opts
+タイマー型=Timer Style
+リング(T1)=Ring (T1)
+円グラフ(T2)=Pie Chart (T2)
+基準秒=Base Sec
+開始角度=Start Angle
+時計回り=Clockwise
+リング幅%=Ring Width %
+発光強度=Glow Power
+残量色=Remain Color
+移動色前=Active Col 1
+移動色後=Active Col 2
+中央数字=Center Number
 
 [Tips.時計と図表@Aul2Box_GFX]
 effect.name=All-in-one generator for clocks (9 dial formats, step seconds), pie/bar charts, tournament brackets, toggleable retro windows, and 5x7 text.
@@ -2172,6 +2610,21 @@ effect.name=All-in-one generator for clocks (9 dial formats, step seconds), pie/
 主カラー=Sets the Primary Col used by Clock & Charts.
 副カラー=Sets the Second Col used by Clock & Charts.
 背景色=Sets the BG Color used by Clock & Charts.
+値CSV=Sets the Values CSV text string for Clock & Charts.
+並替=Select Sort Order for Clock & Charts: None / Desc / Asc.
+先端丸=Toggles Round Tip on or off for Clock & Charts.
+ラベル=Select Label for Clock & Charts: None / Percent % / Number.
+進捗ズレ%=Adjusts Prog Offset % for Clock & Charts (range: 0 to 90, default: 0).
+タイマー型=Select Timer Style for Clock & Charts: Ring (T1) / Pie Chart (T2).
+基準秒=Adjusts Base Sec for Clock & Charts (range: 1 to 3600, default: 60).
+開始角度=Adjusts Start Angle for Clock & Charts (range: -360 to 360, default: 0).
+時計回り=Toggles Clockwise on or off for Clock & Charts.
+リング幅%=Adjusts Ring Width % for Clock & Charts (range: 5 to 95, default: 22).
+発光強度=Adjusts Glow Power for Clock & Charts (range: 0 to 3, default: 1.0).
+残量色=Sets the Remain Color used by Clock & Charts.
+移動色前=Sets the Active Col 1 used by Clock & Charts.
+移動色後=Sets the Active Col 2 used by Clock & Charts.
+中央数字=Toggles Center Number on or off for Clock & Charts.
 
 [光学と質感@Aul2Box_GFX]
 光学と質感@Aul2Box_GFX=Optical & Tex
@@ -2244,6 +2697,30 @@ effect.name=Procedural GPU generator with 6 optical textures: sparkle glint, dou
 主カラー=Primary Col
 副カラー=Second Col
 多色化=Multi-Color
+範囲乱数散布=Area Scatter
+乱数ライン詳細=Rand Line Opts
+ノイズ細かさ=Noise Detail
+斜め比率%=Diag Ratio %
+幅乱数%=Width Rand %
+震え多角形詳細=Jitter Poly Opts
+任意頂点=Custom Verts
+多角頂点=Poly Verts
+カクカク=Stepped
+範囲乱数散布設定=Scatter Opts
+範囲形状=Area Shape
+矩形範囲=Rect Area
+円環範囲=Ring Area
+範囲アンカー=Area Anchor
+最小サイズ=Min Size
+最大サイズ=Max Size
+最小不透明%=Min Alpha %
+最大不透明%=Max Alpha %
+散布図形=Scatter Shape
+円=Circle
+四角=Square
+三角=Triangle
+星=Star
+輪=Ring
 
 [Tips.動的図形@Aul2Box_GFX]
 effect.name=Generates 7 animated motion-graphics shapes: random lines, wave dots, random walk, rings, gauges, star brackets, and jitter polygons.
@@ -2264,6 +2741,19 @@ effect.name=Generates 7 animated motion-graphics shapes: random lines, wave dots
 多色化=Toggles Multi-Color on or off for Dynamic Shapes.
 形状切替=Toggles Alt Shape on or off for Dynamic Shapes.
 シード=Adjusts Seed for Dynamic Shapes (range: 1 to 9999, default: 2026).
+ノイズ細かさ=Adjusts Noise Detail for Dynamic Shapes (range: 1 to 100, default: 25).
+斜め比率%=Adjusts Diag Ratio % for Dynamic Shapes (range: 0 to 100, default: 30).
+幅乱数%=Adjusts Width Rand % for Dynamic Shapes (range: 0 to 200, default: 100).
+任意頂点=Toggles Custom Verts on or off for Dynamic Shapes.
+多角頂点=Sets the Poly Verts for Dynamic Shapes.
+カクカク=Toggles Stepped on or off for Dynamic Shapes.
+範囲形状=Select Area Shape for Dynamic Shapes: Rect Area / Ring Area.
+範囲アンカー=Sets the Area Anchor coordinates/array values for Dynamic Shapes.
+最小サイズ=Adjusts Min Size for Dynamic Shapes (range: 2 to 400, default: 12).
+最大サイズ=Adjusts Max Size for Dynamic Shapes (range: 4 to 600, default: 48).
+最小不透明%=Adjusts Min Alpha % for Dynamic Shapes (range: 0 to 100, default: 30).
+最大不透明%=Adjusts Max Alpha % for Dynamic Shapes (range: 0 to 100, default: 100).
+散布図形=Select Scatter Shape for Dynamic Shapes: Circle / Square / Triangle / Star / Ring.
 
 [UI基本図形@Aul2Box_GFX]
 UI基本図形@Aul2Box_GFX=UI Primitives
@@ -2310,7 +2800,7 @@ effect.name=Renders 5 GPU UI primitives (rounded rect, diamond, glossy aqua fram
 主カラー=Sets the Primary Col used by UI Primitives.
 副カラー=Sets the Second Col used by UI Primitives.
 文字色=Sets the Text Color used by UI Primitives.
-文字=Sets the Label Text text string for UI Primitives.
+文字=Sets the Label Text for UI Primitives.
 フォント=Installed font family used to render typography.
 文字寸=Adjusts Font Size for UI Primitives (range: 10 to 160, default: 34).
 
@@ -2519,6 +3009,21 @@ effect.name=Draws customizable tables with uneven splits, diagonal slashes, merg
 副カラー=Second Col
 背景色=BG Color
 シード=Seed
+カスタムカード設定=Card Settings
+カスタムカード化=Custom Card
+表面画像=Front Image
+裏面画像=Back Image
+カード文字=Card Text
+角丸率%=Corner Round %
+パラパラ散布=Flip Scatter
+散布枚数=Scatter Count
+芒星・星軌詳細=Star & Trail Opts
+一筆進行%=Stroke Prog %
+バラバラ展開=Scatter Unfold
+補助円環=Sub Rings
+なし=None
+外円のみ=Outer Only
+内外両円=Inner & Outer
 
 [Tips.造形図形@Aul2Box_GFX]
 effect.name=Generates 6 craft vector shapes: custom 3D polygon, 22 puzzle pieces, gourd, hue wheel, playing card, and star trails.
@@ -2539,6 +3044,16 @@ effect.name=Generates 6 craft vector shapes: custom 3D polygon, 22 puzzle pieces
 副カラー=Sets the Second Col used by Craft Shapes.
 背景色=Sets the BG Color used by Craft Shapes.
 シード=Adjusts Seed for Craft Shapes (range: 1 to 9999, default: 2026).
+カスタムカード化=Toggles Custom Card on or off for Craft Shapes.
+表面画像=Selects the Front Image file for Craft Shapes.
+裏面画像=Selects the Back Image file for Craft Shapes.
+カード文字=Sets the Card Text for Craft Shapes.
+角丸率%=Adjusts Corner Round % for Craft Shapes (range: 0 to 40, default: 8).
+パラパラ散布=Toggles Flip Scatter on or off for Craft Shapes.
+散布枚数=Adjusts Scatter Count for Craft Shapes (range: 2 to 64, default: 18).
+一筆進行%=Adjusts Stroke Prog % for Craft Shapes (range: 0 to 100, default: 100).
+バラバラ展開=Adjusts Scatter Unfold for Craft Shapes (range: 0 to 500, default: 0).
+補助円環=Select Sub Rings for Craft Shapes: None / Outer Only / Inner & Outer.
 
 [スプライト字@Aul2Box_GFX]
 スプライト字@Aul2Box_GFX=Sprite Font
@@ -2606,6 +3121,26 @@ effect.name=Renders text strings and zero-padded numeric HUD counters from exter
 主カラー=Primary Col
 強調色=Accent Color
 シード=Seed
+表示様式=View Style
+タイムライン窓=Timeline Win
+オブジェクト枠線=Object Frame
+移動軌跡線=Motion Path
+音声タイムライン棒=Audio TL Bars
+トラックバーHUD=Trackbar HUD
+移動軌跡線設定=Motion Path Opts
+頂点数=Vertices
+軌跡点=Path Points
+トラックバーHUD設定=Trackbar Opts
+配信枠=Bus Slot
+値A=Value A
+値B=Value B
+値C=Value C
+値D=Value D
+ラベルCSV=Labels CSV
+最小値=Min Value
+最大値=Max Value
+出力非表示=Hide Export
+配色設定=Color Opts
 
 [Tips.編集画面UI@Aul2Box_GFX]
 effect.name=Procedural NLE timeline UI mockup featuring ruler ticks, multi-layer clips, playhead, audio waveform track, and window chrome.
@@ -2624,6 +3159,18 @@ effect.name=Procedural NLE timeline UI mockup featuring ruler ticks, multi-layer
 主カラー=Sets the Primary Col used by Editor Mock UI.
 強調色=Sets the Accent Color used by Editor Mock UI.
 シード=Adjusts Seed for Editor Mock UI (range: 1 to 9999, default: 2026).
+表示様式=Select View Style for Editor Mock UI: Timeline Win / Object Frame / Motion Path / Audio TL Bars / Trackbar HUD.
+頂点数=Adjusts Vertices for Editor Mock UI (range: 2 to 8, default: 4).
+軌跡点=Sets the Path Points for Editor Mock UI.
+配信枠=Adjusts Bus Slot for Editor Mock UI (range: 1 to 16, default: 1).
+値A=Adjusts Value A for Editor Mock UI (range: 0 to 100, default: 25).
+値B=Adjusts Value B for Editor Mock UI (range: 0 to 100, default: 50).
+値C=Adjusts Value C for Editor Mock UI (range: 0 to 100, default: 75).
+値D=Adjusts Value D for Editor Mock UI (range: 0 to 100, default: 100).
+ラベルCSV=Sets the Labels CSV text string for Editor Mock UI.
+最小値=Adjusts Min Value for Editor Mock UI (range: -10000 to 10000, default: 0).
+最大値=Adjusts Max Value for Editor Mock UI (range: -10000 to 10000, default: 100).
+出力非表示=Toggles Hide Export on or off for Editor Mock UI.
 
 [計測補助@Aul2Box_GFX]
 計測補助@Aul2Box_GFX=Measure Guides
@@ -2643,6 +3190,8 @@ effect.name=Procedural NLE timeline UI mockup featuring ruler ticks, multi-layer
 基準角1=Base Deg 1
 計測角2=Meas Deg 2
 出力非表示=Hide Export
+3点計測=3-Pt Measure
+計測3点=3 Measure Pts
 
 [Tips.計測補助@Aul2Box_GFX]
 effect.name=Layout guide displaying 3D camera XYZ axes, perspective floor grid, and translucent protractor with auto-hide on export.
@@ -2659,6 +3208,7 @@ effect.name=Layout guide displaying 3D camera XYZ axes, perspective floor grid, 
 基準角1=Adjusts Base Deg 1 for Measure Guides (range: -360 to 360, default: 0).
 計測角2=Adjusts Meas Deg 2 for Measure Guides (range: -360 to 360, default: 45).
 出力非表示=Displays guide overlays during preview editing only and automatically hides them on final render export.
+計測3点=Sets the 3 Measure Pts coordinates/array values for Measure Guides.
 
 [残像遅延@Aul2Box_LayerBus]
 残像遅延@Aul2Box_LayerBus=Trail & Delay
@@ -2689,6 +3239,20 @@ effect.name=Layout guide displaying 3D camera XYZ axes, perspective floor grid, 
 元画前面=Src On Top
 描画逆順=Rev Draw
 余白=Padding
+多色リスト使用=Use Color List
+多色1=Multi Color 1
+多色2=Multi Color 2
+多色3=Multi Color 3
+位置乱数=Pos Random
+拡大乱数=Scale Random
+時間乱数=Time Random
+乱数種=Random Seed
+個別遅延F=Per-Obj Delay F
+個別順序=Per-Obj Order
+先頭順=Forward
+末尾順=Backward
+中央から=Center Out
+ランダム=Random
 
 [Tips.残像遅延@Aul2Box_LayerBus]
 effect.name=Up to 64-tap multi-frame motion trails with full 8-DOF 3D orbit sampling, Oklab 2-color gradient tinting, and jitter.
@@ -2711,6 +3275,16 @@ effect.name=Up to 64-tap multi-frame motion trails with full 8-DOF 3D orbit samp
 元画前面=Toggles drawing the original source on top of trails.
 描画逆順=Reverses trail draw stacking order (front-to-back).
 余白=Adjusts canvas Padding for Trail & Delay (range: 0 to 800, default: 180).
+多色リスト使用=Toggles Use Color List on or off for Trail & Delay.
+多色1=Sets the Multi Color 1 used by Trail & Delay.
+多色2=Sets the Multi Color 2 used by Trail & Delay.
+多色3=Sets the Multi Color 3 used by Trail & Delay.
+位置乱数=Adjusts Pos Random for Trail & Delay (range: 0 to 100, default: 0).
+拡大乱数=Adjusts Scale Random for Trail & Delay (range: 0 to 100, default: 0).
+時間乱数=Adjusts Time Random for Trail & Delay (range: 0 to 100, default: 0).
+乱数種=Adjusts Random Seed for Trail & Delay (range: 0 to 9999, default: 1).
+個別遅延F=Adjusts Per-Obj Delay F for Trail & Delay (range: -30 to 30, default: 0).
+個別順序=Select Per-Obj Order for Trail & Delay: Forward / Backward / Center Out / Random.
 
 [共有バッファ@Aul2Box_LayerBus]
 共有バッファ@Aul2Box_LayerBus=Shared Buffer
@@ -2740,6 +3314,34 @@ PiP分割=PiP Split
 子画面率=PiP Scale
 枠線幅=Border W
 枠線色=Border Col
+連番環緩保存=Save Ring Buf
+遅延フレーム読込=Read Delayed F
+二槽差分合成=Dual-Slot Diff
+レイヤ複製リンク=Layer Clone Link
+連番環緩設定=Ring Buf Opts
+環緩長(F)=Ring Buf Len
+元画維持(環緩)=Keep Src (Ring)
+遅延F=Delay F
+逆再生読込=Read Reverse
+時間伸縮再生=Time Stretch
+比較スロット2=Compare Slot 2
+槽2遅延F=Slot 2 Delay F
+二槽処理=Dual-Slot Op
+差分抜出=Extract Diff
+暗部抜合成=Luma Key Comp
+加算合成=Additive
+乗算合成=Multiply Blend
+暗部抜閾値=Dark Key Thresh
+二槽不透明=Slot 2 Alpha
+複製リンク設定=Clone Link Opts
+リンク役割=Link Role
+複製元保存=Save Clone Src
+複製先適用=Apply Clone Dst
+元画維持(複製)=Keep Src (Clone)
+座標リンク=Link Pos
+回転リンク=Link Rot
+拡大リンク=Link Scale
+透明リンク=Link Alpha
 
 [Tips.共有バッファ@Aul2Box_LayerBus]
 effect.name=Cross-layer framebuffer hub to save, load, blend, and compose split-screen or Picture-in-Picture layouts via slots.
@@ -2752,6 +3354,22 @@ effect.name=Cross-layer framebuffer hub to save, load, blend, and compose split-
 子画面率=Adjusts PiP Scale for Shared Buffer (range: 15 to 65, default: 32).
 枠線幅=Adjusts Border W for Shared Buffer (range: 0 to 24, default: 4).
 枠線色=Sets the Border Col used by Shared Buffer.
+環緩長(F)=Adjusts Ring Buf Len for Shared Buffer (range: 1 to 60, default: 30).
+元画維持(環緩)=Toggles Keep Src (Ring) on or off for Shared Buffer.
+遅延F=Adjusts Delay F for Shared Buffer (range: 0 to 59, default: 5).
+逆再生読込=Toggles Read Reverse on or off for Shared Buffer.
+時間伸縮再生=Toggles Time Stretch on or off for Shared Buffer.
+比較スロット2=Adjusts Compare Slot 2 for Shared Buffer (range: 1 to 16, default: 2).
+槽2遅延F=Adjusts Slot 2 Delay F for Shared Buffer (range: 0 to 59, default: 0).
+二槽処理=Select Dual-Slot Op for Shared Buffer: Extract Diff / Luma Key Comp / Additive / Multiply Blend.
+暗部抜閾値=Adjusts Dark Key Thresh for Shared Buffer (range: 0 to 100, default: 8).
+二槽不透明=Adjusts Slot 2 Alpha for Shared Buffer (range: 0 to 100, default: 100).
+リンク役割=Select Link Role for Shared Buffer: Save Clone Src / Apply Clone Dst.
+元画維持(複製)=Toggles Keep Src (Clone) on or off for Shared Buffer.
+座標リンク=Toggles Link Pos on or off for Shared Buffer.
+回転リンク=Toggles Link Rot on or off for Shared Buffer.
+拡大リンク=Toggles Link Scale on or off for Shared Buffer.
+透明リンク=Toggles Link Alpha on or off for Shared Buffer.
 
 [ボーンIK@Aul2Box_LayerBus]
 ボーンIK@Aul2Box_LayerBus=Bone IK
@@ -2808,6 +3426,17 @@ effect.name=Defines 2D/3D bone chains with FABRIK inverse kinematics so child la
 回転公転=Orbit Follow
 拡大継承=Inherit Scl
 透明継承=Inherit Alp
+親送信設定=Parent Send
+親非表示=Hide Parent
+対象番号(-1:全)=Target ID (-1:All)
+子受信設定=Child Recv Opts
+子配置種=Child Layout
+単体=Single
+円形配置=Circle Layout
+ランダム配置=Rand Layout
+子複製数=Child Copies
+配置半径=Layout Radius
+配置シード=Layout Seed
 
 [Tips.疑似グループ@Aul2Box_LayerBus]
 effect.name=Broadcasts parent transform and opacity over a virtual group bus so child layers follow with delay and orbital rotation.
@@ -2819,6 +3448,12 @@ effect.name=Broadcasts parent transform and opacity over a virtual group bus so 
 回転公転=Toggles Orbit Follow on or off for Virtual Group.
 拡大継承=Toggles Inherit Scl on or off for Virtual Group.
 透明継承=Toggles Inherit Alp on or off for Virtual Group.
+親非表示=Toggles Hide Parent on or off for Virtual Group.
+対象番号(-1:全)=Adjusts Target ID (-1:All) for Virtual Group (range: -1 to 128, default: -1).
+子配置種=Select Child Layout for Virtual Group: Single / Circle Layout / Rand Layout.
+子複製数=Adjusts Child Copies for Virtual Group (range: 1 to 64, default: 6).
+配置半径=Adjusts Layout Radius for Virtual Group (range: 0 to 2000, default: 180).
+配置シード=Adjusts Layout Seed for Virtual Group (range: 0 to 9999, default: 1).
 
 [視差配置@Aul2Box_LayerBus]
 視差配置@Aul2Box_LayerBus=Parallax Layer
@@ -2830,6 +3465,10 @@ effect.name=Broadcasts parent transform and opacity over a virtual group bus so 
 見かけ維持=Keep Size
 焦点距離=Focal Len
 遠景霞=Far Haze
+個別深度乱数=Per-Obj Z Rand
+最小深度=Min Depth
+乱数種=Random Seed
+カメラ軸投影=Cam-Axis Proj
 
 [Tips.視差配置@Aul2Box_LayerBus]
 effect.name=Applies depth-linked multi-plane parallax motion with optional apparent-size compensation and distance haze.
@@ -2841,6 +3480,10 @@ effect.name=Applies depth-linked multi-plane parallax motion with optional appar
 見かけ維持=Auto-compensates layer scale when changing Z depth so apparent on-screen size stays constant.
 焦点距離=Adjusts Focal Len for Parallax Layer (range: 200 to 4000, default: 1024).
 遠景霞=Adjusts Far Haze for Parallax Layer (range: 0 to 6000, default: 0).
+個別深度乱数=Toggles Per-Obj Z Rand on or off for Parallax Layer.
+最小深度=Adjusts Min Depth for Parallax Layer (range: -2000 to 4000, default: 0).
+乱数種=Adjusts Random Seed for Parallax Layer (range: 0 to 9999, default: 1).
+カメラ軸投影=Toggles Cam-Axis Proj on or off for Parallax Layer.
 
 [前フレーム差@Aul2Box_LayerBus]
 前フレーム差@Aul2Box_LayerBus=Frame Diff
@@ -2858,6 +3501,11 @@ RGB差=RGB Diff
 しきい値=Threshold
 境界柔度=Edge Soft
 発光色=Glow Color
+差分蓄積=Accumulate Diff
+蓄積減衰%=Trail Decay %
+定期リセット(秒)=Auto Reset (s)
+背景塗潰し=Fill BG
+蓄積背景色=Trail BG Col
 
 [Tips.前フレーム差@Aul2Box_LayerBus]
 effect.name=Extracts frame-to-frame motion deltas via perceptual, RGB, luma, or chroma metrics for masks, neon trails, or heatmaps.
@@ -2867,6 +3515,11 @@ effect.name=Extracts frame-to-frame motion deltas via perceptual, RGB, luma, or 
 しきい値=Adjusts Threshold for Frame Diff (range: 0 to 60, default: 6).
 境界柔度=Adjusts Edge Soft for Frame Diff (range: 0.5 to 50, default: 8).
 発光色=Sets the Glow Color used by Frame Diff.
+差分蓄積=Toggles Accumulate Diff on or off for Frame Diff.
+蓄積減衰%=Adjusts Trail Decay % for Frame Diff (range: 0 to 100, default: 94).
+定期リセット(秒)=Adjusts Auto Reset (s) for Frame Diff (range: 0 to 60, default: 0).
+背景塗潰し=Toggles Fill BG on or off for Frame Diff.
+蓄積背景色=Sets the Trail BG Col used by Frame Diff.
 
 [個別遅延@Aul2Box_LayerBus]
 個別遅延@Aul2Box_LayerBus=Char Delay
@@ -2889,6 +3542,8 @@ effect.name=Extracts frame-to-frame motion deltas via perceptual, RGB, luma, or 
 移動倍率=Pos Scale
 回転倍率=Rot Scale
 バネ追従=Spring
+親スロット(0:自身)=Parent (0:Self)
+グループ回転=Group Rotate
 
 [Tips.個別遅延@Aul2Box_LayerBus]
 effect.name=Per-character / individual-object full 10-DOF keyframe delay with auto duration fit, time wobble, and causal physical spring follow-through.
@@ -2903,6 +3558,8 @@ effect.name=Per-character / individual-object full 10-DOF keyframe delay with au
 回転倍率=Scales XYZ rotation delay strength (range: 0 to 300, default: 100).
 バネ追従=Adjusts causal 2nd-order damped spring overshoot follow-through (range: 0 to 100, default: 0).
 乱数種=Adjusts random seed for random order and random delay (range: 0 to 9999, default: 1).
+親スロット(0:自身)=Adjusts Parent (0:Self) for Char Delay (range: 0 to 16, default: 0).
+グループ回転=Toggles Group Rotate on or off for Char Delay.
 
 [レイヤ連結線@Aul2Box_LayerBus]
 レイヤ連結線@Aul2Box_LayerBus=Layer Connector
@@ -2942,6 +3599,13 @@ effect.name=Per-character / individual-object full 10-DOF keyframe delay with au
 始点色=Start Color
 終点色=End Color
 元画表示=Show Source
+層リスト(CSV)=Layer List CSV
+遠距離色=Far Color
+距離色変化%=Dist Color %
+距離太さ変化%=Dist Width %
+頂点ラベル表示=Show Vert Lbls
+ラベルCSV=Labels CSV
+ラベル字寸=Label Size
 
 [Tips.レイヤ連結線@Aul2Box_LayerBus]
 effect.name=Connects cross-layer anchors or individual objects with 2D/3D polylines, Bezier curves, arcs, radial hubs, or constellations.
@@ -2963,6 +3627,13 @@ effect.name=Connects cross-layer anchors or individual objects with 2D/3D polyli
 終点色=Sets the End Color used by Layer Connector.
 アンカー点=Draggable anchor point coordinates used as connector nodes.
 元画表示=Toggles Show Source on or off for Layer Connector.
+層リスト(CSV)=Sets the Layer List CSV text string for Layer Connector.
+遠距離色=Sets the Far Color used by Layer Connector.
+距離色変化%=Adjusts Dist Color % for Layer Connector (range: 0 to 100, default: 0).
+距離太さ変化%=Adjusts Dist Width % for Layer Connector (range: -90 to 300, default: 0).
+頂点ラベル表示=Toggles Show Vert Lbls on or off for Layer Connector.
+ラベルCSV=Sets the Labels CSV text string for Layer Connector.
+ラベル字寸=Adjusts Label Size for Layer Connector (range: 10 to 120, default: 24).
 
 [2D投影追従@Aul2Box_LayerBus]
 2D投影追従@Aul2Box_LayerBus=3D-to-2D Track
@@ -3135,6 +3806,16 @@ Z間隔=Z Spacing
 始点色=Start Color
 終点色=End Color
 色合成=Color Mix
+極スケール%=Pole Scale %
+両極描画=Draw Poles
+輪切X差=Slice X Step
+輪切Z差=Slice Z Step
+輪切XZ差=Slice XZ Step
+輪切半径差=Slice Rad Step
+楕円X%=Ellipse X %
+楕円Y%=Ellipse Y %
+楕円Z%=Ellipse Z %
+楕円XYZ比=Ellipse XYZ %
 
 [Tips.3D配列@Aul2Box_Layout3D]
 effect.name=Arranges objects onto 7 3D geometries: golden sphere, lat-lon sphere, poly orbit, prism UV, 3D grid, tiered rings, and dual spheres.
@@ -3197,6 +3878,16 @@ Z間隔=Adjusts Z Spacing for 3D Array Layout (range: 0 to 1000, default: 140).
 始点色=Sets the Start Color used by 3D Array Layout.
 終点色=Sets the End Color used by 3D Array Layout.
 色合成=Adjusts Color Mix for 3D Array Layout (range: 0 to 100, default: 60).
+極スケール%=Adjusts Pole Scale % for 3D Array Layout (range: 0 to 100, default: 100).
+両極描画=Toggles Draw Poles on or off for 3D Array Layout.
+輪切X差=Adjusts Slice X Step for 3D Array Layout (range: -500 to 500, default: 0).
+輪切Z差=Adjusts Slice Z Step for 3D Array Layout (range: -500 to 500, default: 0).
+輪切XZ差=Grouped Slice XZ Step parameters for 3D Array Layout.
+輪切半径差=Adjusts Slice Rad Step for 3D Array Layout (range: -500 to 500, default: 0).
+楕円X%=Adjusts Ellipse X % for 3D Array Layout (range: 10 to 400, default: 100).
+楕円Y%=Adjusts Ellipse Y % for 3D Array Layout (range: 10 to 400, default: 100).
+楕円Z%=Adjusts Ellipse Z % for 3D Array Layout (range: 10 to 400, default: 100).
+楕円XYZ比=Grouped Ellipse XYZ % parameters for 3D Array Layout.
 
 [3D螺旋軌道@Aul2Box_Layout3D]
 3D螺旋軌道@Aul2Box_Layout3D=3D Helix Path
@@ -3239,6 +3930,12 @@ PGA設定=PGA Settings
 始点色=Start Color
 終点色=End Color
 色合成=Color Mix
+螺旋軸=Helix Axis
+X軸=X Axis
+Y軸=Y Axis
+Z軸=Z Axis
+軸回転=Roll Angle
+回転同期軸移動=Sync Spin Axis
 
 [Tips.3D螺旋軌道@Aul2Box_Layout3D]
 effect.name=Places and animates objects along 3D PGA ScLERP helices, twist-free Bishop RMF splines, or constant-arc spirals.
@@ -3274,6 +3971,9 @@ effect.name=Places and animates objects along 3D PGA ScLERP helices, twist-free 
 始点色=Sets the Start Color used by 3D Helix Path.
 終点色=Sets the End Color used by 3D Helix Path.
 色合成=Adjusts Color Mix for 3D Helix Path (range: 0 to 100, default: 60).
+螺旋軸=Select Helix Axis for 3D Helix Path: X Axis / Y Axis / Z Axis.
+軸回転=Adjusts Roll Angle for 3D Helix Path (range: -3600 to 3600, default: 0).
+回転同期軸移動=Toggles Sync Spin Axis on or off for 3D Helix Path.
 
 [3D貼付立体@Aul2Box_Layout3D]
 3D貼付立体@Aul2Box_Layout3D=3D Mapped Solid
@@ -3296,6 +3996,29 @@ effect.name=Places and animates objects along 3D PGA ScLERP helices, twist-free 
 全体RY=Global RY
 全体RZ=Global RZ
 全体回転=Global Rot
+正四面体=Tetrahedron
+正八面体=Octahedron
+正十二面体=Dodecahedron
+正二十面体=Icosahedron
+二十六面体=Rhombicubocta
+歯車3D=3D Gear
+X倍率=X Scale
+Y倍率=Y Scale
+Z倍率=Z Scale
+XYZ倍率=XYZ Scale
+展開角(度)=Unfold Deg
+縦カット%=Vert Cut %
+上半径比%=Top Radius %
+星型くびれ%=Star Indent %
+蓋を描画=Draw Caps
+切込量%=Cut Depth %
+歯数=Tooth Count
+内輪半径%=Inner Rad %
+歯丈比%=Tooth Depth %
+歯車厚さ%=Gear Thick %
+面枠表示=Show Face Frame
+面枠幅%=Face Frame %
+面枠色=Face Frame Col
 
 [Tips.3D貼付立体@Aul2Box_Layout3D]
 effect.name=Wraps the current layer seamlessly onto 3D cubes, spheres, cylinders, cones, tori, or 360-degree skydomes.
@@ -3312,6 +4035,23 @@ effect.name=Wraps the current layer seamlessly onto 3D cubes, spheres, cylinders
 全体RY=Adjusts Global RY for 3D Mapped Solid (range: -3600 to 3600, default: 0).
 全体RZ=Adjusts Global RZ for 3D Mapped Solid (range: -3600 to 3600, default: 0).
 全体回転=Grouped Global Rot parameters for 3D Mapped Solid.
+X倍率=Adjusts X Scale for 3D Mapped Solid (range: 10 to 400, default: 100).
+Y倍率=Adjusts Y Scale for 3D Mapped Solid (range: 10 to 400, default: 100).
+Z倍率=Adjusts Z Scale for 3D Mapped Solid (range: 10 to 400, default: 100).
+XYZ倍率=Grouped XYZ Scale parameters for 3D Mapped Solid.
+展開角(度)=Adjusts Unfold Deg for 3D Mapped Solid (range: 10 to 360, default: 360).
+縦カット%=Adjusts Vert Cut % for 3D Mapped Solid (range: 0 to 90, default: 0).
+上半径比%=Adjusts Top Radius % for 3D Mapped Solid (range: 0 to 200, default: 0).
+星型くびれ%=Adjusts Star Indent % for 3D Mapped Solid (range: 0 to 85, default: 0).
+蓋を描画=Toggles Draw Caps on or off for 3D Mapped Solid.
+切込量%=Adjusts Cut Depth % for 3D Mapped Solid (range: 5 to 95, default: 41.4).
+歯数=Adjusts Tooth Count for 3D Mapped Solid (range: 4 to 48, default: 12).
+内輪半径%=Adjusts Inner Rad % for 3D Mapped Solid (range: 10 to 85, default: 45).
+歯丈比%=Adjusts Tooth Depth % for 3D Mapped Solid (range: 5 to 60, default: 22).
+歯車厚さ%=Adjusts Gear Thick % for 3D Mapped Solid (range: 5 to 200, default: 35).
+面枠表示=Toggles Show Face Frame on or off for 3D Mapped Solid.
+面枠幅%=Adjusts Face Frame % for 3D Mapped Solid (range: 0.5 to 25, default: 4).
+面枠色=Sets the Face Frame Col used by 3D Mapped Solid.
 
 [追従目標点@Aul2Box_Layout3D]
 追従目標点@Aul2Box_Layout3D=Track Target
@@ -3350,6 +4090,15 @@ effect.name=Publishes the current layer's 3D world position to a target slot for
 文字幅=Char Width
 補助線=Show Guide
 線色=Line Color
+キーフレーム間ベジェ=KF Bezier
+適用度%=Strength %
+文字遅延%=Char Delay %
+文字順序=Char Order
+先頭順=Forward
+末尾順=Backward
+中央から=Center Out
+両端から=Edges In
+ランダム=Random
 
 [Tips.ベジェ移動@Aul2Box_Layout3D]
 effect.name=Moves layers or aligns text along quadratic, cubic, or multi-segment 3D Bezier anchor curves with arc-length speed and tangent heading.
@@ -3366,6 +4115,9 @@ effect.name=Moves layers or aligns text along quadratic, cubic, or multi-segment
 文字幅=Adjusts Char Width for Bezier Motion (range: 10 to 200, default: 100).
 補助線=Toggles Show Guide on or off for Bezier Motion.
 線色=Sets the Line Color used by Bezier Motion.
+適用度%=Adjusts Strength % for Bezier Motion (range: 0 to 100, default: 100).
+文字遅延%=Adjusts Char Delay % for Bezier Motion (range: 0 to 90, default: 0).
+文字順序=Select Char Order for Bezier Motion: Forward / Backward / Center Out / Edges In / Random.
 
 [連番配列@Aul2Box_Layout3D]
 連番配列@Aul2Box_Layout3D=Seq 3D Array
@@ -3394,6 +4146,25 @@ effect.name=Moves layers or aligns text along quadratic, cubic, or multi-segment
 位相乱数=Rand Phase
 法線整列=Align Norm
 シード=Seed
+2D円形=2D Circle
+3D螺旋=3D Helix
+格子設定=Grid Opts
+奥個数=Z Count
+奥間隔=Z Spacing
+間隔XYZ=Spacing XYZ
+空間配置=3D Placement
+3D螺旋設定=3D Helix Opts
+螺旋軸=Helix Axis
+X軸=X Axis
+Y軸=Y Axis
+Z軸=Z Axis
+軸ピッチ=Axis Pitch
+半径差分=Radius Step
+角度差分=Angle Step
+全体回転=Global Rot
+回転同期軸移動=Sync Spin Axis
+素材再生=Media Playback
+共通設定=Common Opts
 
 [Tips.連番配列@Aul2Box_Layout3D]
 effect.name=Arranges time-offset video clips, image sequences, or the current layer into 3D grids, rings, random scatters, or spheres.
@@ -3415,6 +4186,15 @@ effect.name=Arranges time-offset video clips, image sequences, or the current la
 位相乱数=Toggles Rand Phase on or off for Seq 3D Array.
 法線整列=Toggles Align Norm on or off for Seq 3D Array.
 シード=Adjusts Seed for Seq 3D Array (range: 1 to 9999, default: 101).
+奥個数=Adjusts Z Count for Seq 3D Array (range: 1 to 12, default: 1).
+奥間隔=Adjusts Z Spacing for Seq 3D Array (range: 10 to 2000, default: 180).
+間隔XYZ=Grouped Spacing XYZ parameters for Seq 3D Array.
+螺旋軸=Select Helix Axis for Seq 3D Array: X Axis / Y Axis / Z Axis.
+軸ピッチ=Adjusts Axis Pitch for Seq 3D Array (range: -2000 to 2000, default: 45).
+半径差分=Adjusts Radius Step for Seq 3D Array (range: -500 to 500, default: 0).
+角度差分=Adjusts Angle Step for Seq 3D Array (range: -360 to 360, default: 30).
+全体回転=Adjusts Global Rot for Seq 3D Array (range: -3600 to 3600, default: 0).
+回転同期軸移動=Toggles Sync Spin Axis on or off for Seq 3D Array.
 
 [3D円軌道@Aul2Box_Layout3D]
 3D円軌道@Aul2Box_Layout3D=3D Orbit Wrap
@@ -3442,6 +4222,7 @@ Z軸=Z Axis
 捻り角=Twist Angle
 隙間=Gap
 内面貼付=Inner Map
+屈曲率%=Bend Ratio %
 
 [Tips.3D円軌道@Aul2Box_Layout3D]
 effect.name=Single-layer X/Y/Z 3D circular orbit layout plus cylindrical and spherical multi-UV surface wrapping.
@@ -3458,6 +4239,7 @@ effect.name=Single-layer X/Y/Z 3D circular orbit layout plus cylindrical and sph
 捻り角=Adjusts Twist Angle for 3D Orbit Wrap (range: -720 to 720, default: 0).
 隙間=Adjusts Gap for 3D Orbit Wrap (range: -200 to 200, default: 0).
 内面貼付=Toggles Inner Map on or off for 3D Orbit Wrap.
+屈曲率%=Adjusts Bend Ratio % for 3D Orbit Wrap (range: 0 to 500, default: 100).
 
 [パペット@Aul2Box_Lens]
 パペット@Aul2Box_Lens=Puppet Pin
@@ -3479,6 +4261,14 @@ effect.name=Single-layer X/Y/Z 3D circular orbit layout plus cylindrical and sph
 基準=Reference
 剛性配列=Stiff List
 ピン深度=Pin Depths
+境界固定=Pin Borders
+ピン個別・槽紐付=Pins & Bus Link
+編集ピン=Active Pin
+選択剛性%=Pin Stiff %
+選択深度=Pin Depth
+剛性CSV=Stiff CSV
+深度CSV=Depth CSV
+槽紐付=Bus Bind CSV
 
 [Tips.パペット@Aul2Box_Lens]
 effect.name=Interactive 2 to 12 pin MLS puppet warp with per-pin stiffness weights and depth overlap sorting.
@@ -3495,6 +4285,13 @@ effect.name=Interactive 2 to 12 pin MLS puppet warp with per-pin stiffness weigh
 基準=Rest-pose pin coordinate table for Puppet Pin (used when Base Layout is Manual).
 剛性配列=Per-pin stiffness weight array for MLS puppet deformation.
 ピン深度=Per-pin depth ordering array for puppet overlap sorting.
+境界固定=Toggles Pin Borders on or off for Puppet Pin.
+編集ピン=Adjusts Active Pin for Puppet Pin (range: 0 to 12, default: 0).
+選択剛性%=Adjusts Pin Stiff % for Puppet Pin (range: 10 to 1000, default: 100).
+選択深度=Adjusts Pin Depth for Puppet Pin (range: -1000 to 1000, default: 0).
+剛性CSV=Sets the Stiff CSV text string for Puppet Pin.
+深度CSV=Sets the Depth CSV text string for Puppet Pin.
+槽紐付=Sets the Bus Bind CSV text string for Puppet Pin.
 
 [レンズ歪み@Aul2Box_Lens]
 レンズ歪み@Aul2Box_Lens=Lens Distortion
@@ -3544,6 +4341,13 @@ LensCenter=Lens Center
 接線収差=Tang Disp
 色相=Hue
 暗角=Vignette
+べき乗歪曲(r^t)=Power Warp r^t
+べき指数t=Exponent t
+固定位置=Anchor Mode
+対角線=Diagonal
+横幅=Tile Width
+縦幅=Tile Height
+焦点ズレ=Focus Offset
 
 [Tips.レンズ歪み@Aul2Box_Lens]
 effect.name=Unifies Brown-Conrady lens distortion, fisheye, rectilinear compensation, polar warp, 7-band dispersion, and vignette.
@@ -3575,6 +4379,10 @@ LensCenter=Grouped Lens Center parameters for Lens Distortion.
 接線収差=Tangential swirling chromatic dispersion component (range: -2 to 2, default: 0).
 色相=Adjusts Hue for Lens Distortion (range: -180 to 180, default: 0).
 暗角=Adjusts Vignette for Lens Distortion (range: 0 to 2, default: 0).
+べき乗歪曲(r^t)=Toggles Power Warp r^t on or off for Lens Distortion.
+べき指数t=Adjusts Exponent t for Lens Distortion (range: 0.1 to 5, default: 1.5).
+固定位置=Select Anchor Mode for Lens Distortion: Diagonal / Tile Width / Tile Height.
+焦点ズレ=Adjusts Focus Offset for Lens Distortion (range: -100 to 100, default: 0).
 
 [四点透視@Aul2Box_Lens]
 四点透視@Aul2Box_Lens=4-Point Warp
@@ -3677,6 +4485,11 @@ TileCenter=Tile Center
 双線形=Bilinear
 CR5=Catmull-Rom 5
 アンカー=Anchor
+自動スクロール=Auto Scroll
+初速X=Vel X
+初速Y=Vel Y
+加速度X=Accel X
+加速度Y=Accel Y
 
 [Tips.タイル配置@Aul2Box_Lens]
 effect.name=Fast GPU After Effects-style Motion Tile with 4-way seamless mirror edges and staggered brick phase offset.
@@ -3692,6 +4505,10 @@ TileCenter=Grouped Tile Center parameters for Motion Tile.
 水平段差=Toggles Horiz Brick on or off for Motion Tile.
 補間=Select Resample for Motion Tile: Bilinear / Catmull-Rom 5.
 アンカー=Enables draggable interactive anchor handles on the preview canvas.
+初速X=Adjusts Vel X for Motion Tile (range: -4000 to 4000, default: 0).
+初速Y=Adjusts Vel Y for Motion Tile (range: -4000 to 4000, default: 0).
+加速度X=Adjusts Accel X for Motion Tile (range: -4000 to 4000, default: 0).
+加速度Y=Adjusts Accel Y for Motion Tile (range: -4000 to 4000, default: 0).
 
 [光学波紋@Aul2Box_Lens]
 光学波紋@Aul2Box_Lens=Optics & Ripple
@@ -3804,6 +4621,24 @@ EWA=EWA Filter
 係数B=Param B
 係数C=Param C
 4点座標=4-Pt Coords
+幾何渦=Geo Swirl
+渦角度=Vortex Angle
+減衰曲線=Taper Curve
+第2曲率=2nd Curvature
+散乱個数=Scatter Count
+散乱範囲=Scatter Range
+散乱速度=Scatter Speed
+縁ベベル=Edge Bevel
+星光芒=Starburst
+地図X=Map X
+地図Y=Map Y
+地図位置=Map Offset
+地図倍率%=Map Scale %
+サイズ適合=Size Fit
+フィット=Fit
+原寸中央=Center 1:1
+鏡面=Mirror
+領域拡張=Expand Mask
 
 [Tips.光学波紋@Aul2Box_Lens]
 effect.name=Unifies pinch, wobble, ripple, curve, scroll, optical camo, refractive glass sphere, cat-eye bokeh, inertial shake, UV displace, and 9-mode Turbulence Warp (Curl/Simplex/Worley/Gabor/Liquify/MLS/POM/Page Curl).
@@ -3863,6 +4698,20 @@ SDF障害=Toggles SDF Obstacle on or off for Optics & Ripple.
 係数B=Adjusts Param B for Optics & Ripple (range: -2 to 2, default: 0.25).
 係数C=Adjusts Param C for Optics & Ripple (range: 0.05 to 8, default: 1.0).
 4点座標=Stores control points or array data for 4-Pt Coords in Optics & Ripple.
+渦角度=Adjusts Vortex Angle for Optics & Ripple (range: -1440 to 1440, default: 180).
+減衰曲線=Adjusts Taper Curve for Optics & Ripple (range: 0.2 to 6, default: 2).
+第2曲率=Adjusts 2nd Curvature for Optics & Ripple (range: -200 to 200, default: 0).
+散乱個数=Adjusts Scatter Count for Optics & Ripple (range: 0 to 32, default: 0).
+散乱範囲=Adjusts Scatter Range for Optics & Ripple (range: 50 to 2000, default: 450).
+散乱速度=Adjusts Scatter Speed for Optics & Ripple (range: -500 to 500, default: 80).
+縁ベベル=Adjusts Edge Bevel for Optics & Ripple (range: 0 to 100, default: 25).
+星光芒=Adjusts Starburst for Optics & Ripple (range: 0 to 100, default: 0).
+地図X=Adjusts Map X for Optics & Ripple (range: -2000 to 2000, default: 0).
+地図Y=Adjusts Map Y for Optics & Ripple (range: -2000 to 2000, default: 0).
+地図位置=Grouped Map Offset parameters for Optics & Ripple.
+地図倍率%=Adjusts Map Scale % for Optics & Ripple (range: 10 to 500, default: 100).
+サイズ適合=Select Size Fit for Optics & Ripple: Fit / Center 1:1 / Tile / Mirror.
+領域拡張=Adjusts Expand Mask for Optics & Ripple (range: 0 to 400, default: 0).
 
 [伸縮と変形@Aul2Box_Lens]
 伸縮と変形@Aul2Box_Lens=Stretch & Kaleid
@@ -3909,6 +4758,13 @@ SDF障害=Toggles SDF Obstacle on or off for Optics & Ripple.
 中心X=Center X
 中心Y=Center Y
 基準位置=Base Pos
+手動頂点変形=Manual Verts
+アンカー表示=Show Anchors
+頂点座標=Vert Coords
+下反射拡張%=Floor Ext %
+反射ぼかし=Reflect Blur
+反射単色化=Reflect Tint
+反射色=Reflect Color
 
 [Tips.伸縮と変形@Aul2Box_Lens]
 effect.name=Unifies 5 geometric warps: per-edge stretch, GPU rotating kaleidoscope, 3D butterfly wings, audio polygon warp, and 360 mirror.
@@ -3947,6 +4803,13 @@ effect.name=Unifies 5 geometric warps: per-edge stretch, GPU rotating kaleidosco
 中心X=Adjusts Center X for Stretch & Kaleid (range: -2000 to 2000, default: 0).
 中心Y=Adjusts Center Y for Stretch & Kaleid (range: -2000 to 2000, default: 0).
 基準位置=Grouped Base Pos parameters for Stretch & Kaleid.
+手動頂点変形=Toggles Manual Verts on or off for Stretch & Kaleid.
+アンカー表示=Toggles Show Anchors on or off for Stretch & Kaleid.
+頂点座標=Sets the Vert Coords for Stretch & Kaleid.
+下反射拡張%=Adjusts Floor Ext % for Stretch & Kaleid (range: 0 to 150, default: 0).
+反射ぼかし=Adjusts Reflect Blur for Stretch & Kaleid (range: 0 to 30, default: 0).
+反射単色化=Adjusts Reflect Tint for Stretch & Kaleid (range: 0 to 100, default: 0).
+反射色=Sets the Reflect Color used by Stretch & Kaleid.
 
 [風揺れ布@Aul2Box_Lens]
 風揺れ布@Aul2Box_Lens=Wind & Flag 3D
@@ -4377,6 +5240,9 @@ effect.name=Self-contained 3-mode GPU plasma effect: Auto Contour Plasma (Alpha 
 中心Y=Y coordinate of the plasma ring center.
 リング半径=Radius of the plasma energy ring in pixels.
 扁平率=Vertical aspect ratio of the plasma ring.
+始点位置=Grouped Start Position parameters for Plasma Arc.
+終点位置=Grouped End Position parameters for Plasma Arc.
+中心位置=Grouped Center Position parameters for Plasma Arc.
 
 [光学フレア@Aul2Box_Light]
 光学フレア@Aul2Box_Light=Optical Flare
@@ -4493,6 +5359,13 @@ SSR反射=SSR Reflect
 反射率F0=Fresnel F0
 波紋振幅=Ripple Amp
 波紋速度=Ripple Spd
+2色リング=2-Color Ring
+カラースパーク=Color Sparks
+コースティック=Caustics
+副光色=Sub Glow Col
+点滅強度=Flicker Amt
+要素位置=Elem Position
+要素数=Elem Count
 
 [Tips.光学フレア@Aul2Box_Light]
 effect.name=Unified lighting stack combining HDR optical lens flare, anamorphic streaks, prism halo, 2.5D normal PBR relighting (with GTAO, SSR, god rays & caustics), and glow/planar mirror relighting.
@@ -4571,6 +5444,10 @@ SSR反射=Toggles SSR Reflect on or off for Optical Flare.
 反射率F0=Fresnel base specular reflectance F0 at normal incidence (range: 0.02 to 1, default: 0.12).
 波紋振幅=Adjusts Ripple Amp for Optical Flare (range: 0 to 40, default: 6).
 波紋速度=Adjusts Ripple Spd for Optical Flare (range: -10 to 10, default: 2.0).
+副光色=Sets the Sub Glow Col used by Optical Flare.
+点滅強度=Adjusts Flicker Amt for Optical Flare (range: 0 to 100, default: 0).
+要素位置=Adjusts Elem Position for Optical Flare (range: -200 to 300, default: 0).
+要素数=Adjusts Elem Count for Optical Flare (range: 1 to 64, default: 10).
 
 [3D光源@Aul2Box_Light]
 3D光源@Aul2Box_Light=3D Light Bus
@@ -4594,6 +5471,14 @@ SSR反射=Toggles SSR Reflect on or off for Optical Flare.
 元画非表=Hide Source
 光束長=Beam Length
 空気粒=Air Dust
+多光条スポット=Multi-Beam Spot
+目標槽=Target Slot
+多光条設定=Multi-Beam Opts
+光条本数=Beam Count
+表示領域=Display Span
+扁平率=Aspect Ratio
+虹色配列=Rainbow Beams
+3D立体錐=3D Cone Beam
 
 [Tips.3D光源@Aul2Box_Light]
 effect.name=Broadcasts 3D point, directional, and volumetric spot lights to the shared light bus (_G._AUL2_BUS.lights3d) with beam cones.
@@ -4611,6 +5496,12 @@ effect.name=Broadcasts 3D point, directional, and volumetric spot lights to the 
 元画非表=Hides the source layer artwork while keeping light-bus broadcasting and optional beam visualization active.
 光束長=Adjusts Beam Length for 3D Light Bus (range: 10 to 200, default: 100).
 空気粒=Adjusts Air Dust for 3D Light Bus (range: 0 to 100, default: 25).
+目標槽=Adjusts Target Slot for 3D Light Bus (range: 0 to 16, default: 0).
+光条本数=Adjusts Beam Count for 3D Light Bus (range: 2 to 64, default: 16).
+表示領域=Adjusts Display Span for 3D Light Bus (range: 10 to 360, default: 360).
+扁平率=Adjusts Aspect Ratio for 3D Light Bus (range: -100 to 100, default: 0).
+虹色配列=Toggles Rainbow Beams on or off for 3D Light Bus.
+3D立体錐=Toggles 3D Cone Beam on or off for 3D Light Bus.
 
 [3D材質光@Aul2Box_Light]
 3D材質光@Aul2Box_Light=3D Material Lit
@@ -4781,6 +5672,14 @@ effect.name=Saves the current layer's luma, RGB channel, or alpha into zero-copy
 傾きY=Tilt Y
 下地消=Clear Base
 頂点座標=Vert Coords
+透過抜=Alpha Cutout
+局所振動=Local Jitter
+色調補正=Color Grade
+振動速=Jitter Speed
+色相=Hue
+彩度%=Saturation %
+明度%=Brightness %
+対比%=Contrast %
 
 [Tips.ハーフトーン抜@Aul2Box_Mask]
 effect.name=Unifies analytic 8-shape halftone alpha cutout, polygonal mosaic tile reveal masks, and 3-to-16 vertex polygonal region FX (10 modes including mosaic, blur, cut-move, and 3D extrude).
@@ -4831,6 +5730,13 @@ effect.name=Unifies analytic 8-shape halftone alpha cutout, polygonal mosaic til
 傾きY=Adjusts Tilt Y for Halftone Mask (range: -180 to 180, default: 0).
 下地消=Toggles Clear Base on or off for Halftone Mask.
 頂点座標=Draggable vertex coordinates defining the custom polygon shape.
+パターン位置=Grouped Pattern Offset parameters for Halftone Mask.
+シフト位置=Grouped Grid Shift parameters for Halftone Mask.
+振動速=Adjusts Jitter Speed for Halftone Mask (range: 0 to 30, default: 8).
+色相=Adjusts Hue for Halftone Mask (range: -180 to 180, default: 0).
+彩度%=Adjusts Saturation % for Halftone Mask (range: 0 to 300, default: 130).
+明度%=Adjusts Brightness % for Halftone Mask (range: 0 to 300, default: 110).
+対比%=Adjusts Contrast % for Halftone Mask (range: 0 to 300, default: 115).
 
 [図形マスク@Aul2Box_Mask]
 図形マスク@Aul2Box_Mask=Shape Mask
@@ -4851,6 +5757,16 @@ effect.name=Unifies analytic 8-shape halftone alpha cutout, polygonal mosaic til
 輝度槽=Luma Slot
 シード=Seed
 反転=Invert
+枠幅=Border W
+速度X=Speed X
+速度Y=Speed Y
+変化速度=Anim Speed
+マスクX=Mask X
+マスクY=Mask Y
+マスク位置=Mask Pos
+マスク倍率%=Mask Scale %
+拡張収縮px=Expand/Shrink
+適用度%=Strength %
 
 [Tips.図形マスク@Aul2Box_Mask]
 effect.name=Applies 8 procedural feathered masks: rounded rect, grid, mosaic, diagonal stripes, star, wave, noise, and saved luma.
@@ -4863,6 +5779,16 @@ effect.name=Applies 8 procedural feathered masks: rounded rect, grid, mosaic, di
 輝度槽=Cache slot index (1–16) written by Save Luma Map to drive the mask.
 シード=Adjusts Seed for Shape Mask (range: 0 to 9999, default: 1).
 反転=Toggles Invert on or off for Shape Mask.
+枠幅=Adjusts Border W for Shape Mask (range: 0 to 500, default: 0).
+速度X=Adjusts Speed X for Shape Mask (range: -20 to 20, default: 0).
+速度Y=Adjusts Speed Y for Shape Mask (range: -20 to 20, default: 0).
+変化速度=Adjusts Anim Speed for Shape Mask (range: -20 to 20, default: 0).
+マスクX=Adjusts Mask X for Shape Mask (range: -2000 to 2000, default: 0).
+マスクY=Adjusts Mask Y for Shape Mask (range: -2000 to 2000, default: 0).
+マスク位置=Grouped Mask Pos parameters for Shape Mask.
+マスク倍率%=Adjusts Mask Scale % for Shape Mask (range: 10 to 500, default: 100).
+拡張収縮px=Adjusts Expand/Shrink for Shape Mask (range: -40 to 40, default: 0).
+適用度%=Adjusts Strength % for Shape Mask (range: 0 to 100, default: 100).
 
 [高度合成@Aul2Box_Mask]
 高度合成@Aul2Box_Mask=Pro Blend Alpha
@@ -4958,6 +5884,20 @@ RGB直出=Raw RGB
 閾値=Threshold
 柔らかさ=Softness
 基準色=Key Color
+調和平均=Harmonic Mean
+ソフト覆焼=Soft Dodge
+ソフト焼込=Soft Burn
+ピン光強=Pin Light
+単CH赤加算=Add R-Only
+単CH青加算=Add B-Only
+透過バケツ塗り=Alpha Flood
+市松透過=Checker Alpha
+反転(色抽出/市松)=Invert Key/Chk
+塗不透明=Fill Alpha
+境界1px滲み=1px Edge Bleed
+塗起点=Fill Seed Pt
+市松α1=Checker α1
+市松α2=Checker α2
 
 [Tips.高度合成@Aul2Box_Mask]
 effect.name=42 HDR Oklab/Linear blend modes with direct image/shape overlays, 5 alpha clip modes, background defringe, and raw RGB output.
@@ -4981,6 +5921,12 @@ effect.name=42 HDR Oklab/Linear blend modes with direct image/shape overlays, 5 
 閾値=Adjusts Threshold for Pro Blend Alpha (range: 0 to 100, default: 30).
 柔らかさ=Adjusts Softness for Pro Blend Alpha (range: 0 to 100, default: 15).
 基準色=Sets the Key Color used by Pro Blend Alpha.
+反転(色抽出/市松)=Toggles Invert Key/Chk on or off for Pro Blend Alpha.
+塗不透明=Adjusts Fill Alpha for Pro Blend Alpha (range: 0 to 100, default: 100).
+境界1px滲み=Toggles 1px Edge Bleed on or off for Pro Blend Alpha.
+塗起点=Sets the Fill Seed Pt coordinates/array values for Pro Blend Alpha.
+市松α1=Adjusts Checker α1 for Pro Blend Alpha (range: 0 to 100, default: 100).
+市松α2=Adjusts Checker α2 for Pro Blend Alpha (range: 0 to 100, default: 0).
 
 [多帯域融合@Aul2Box_Mask]
 多帯域融合@Aul2Box_Mask=Multiband Blend
@@ -5084,6 +6030,10 @@ AA幅=AA Width
 拡大色=Expand Col
 余白拡張=Pad Canvas
 縁単体=Edge Only
+Y倍率%=Y Scale %
+木漏れ日=Dappled Sun
+木漏れ日規模=Dapple Scale
+木漏れ日速度=Dapple Speed
 
 [Tips.影とリム光@Aul2Box_Mask]
 effect.name=Unifies 8 shadow and border styles: long shadow, area cone, inner shadow, 2D rim light, JFA SDF border, neumorphism, cross-layer knockout, and expanded edge.
@@ -5140,6 +6090,10 @@ AA幅=Anti-aliasing edge transition width in pixels for SDF outlines (range: 0.2
 拡大色=Sets the Expand Col used by Shadow & Rim.
 余白拡張=Toggles Pad Canvas on or off for Shadow & Rim.
 縁単体=Toggles Edge Only on or off for Shadow & Rim.
+Y倍率%=Adjusts Y Scale % for Shadow & Rim (range: 20 to 300, default: 100).
+木漏れ日=Toggles Dappled Sun on or off for Shadow & Rim.
+木漏れ日規模=Adjusts Dapple Scale for Shadow & Rim (range: 4 to 200, default: 36).
+木漏れ日速度=Adjusts Dapple Speed for Shadow & Rim (range: -10 to 10, default: 1.2).
 
 [解析ワイプ@Aul2Box_Mask]
 解析ワイプ@Aul2Box_Mask=Analytic Wipe
@@ -5157,6 +6111,14 @@ AA幅=Anti-aliasing edge transition width in pixels for SDF outlines (range: 0.2
 中心Y=Center Y
 WipeCenter=Wipe Center
 反転=Invert
+終了進捗AF2=End Prog AF2
+終了角指定=Use End Angle
+終了角=End Angle
+逆回り=Counter-CW
+扇開き(Fan)=Fan Wipe
+自動対角=Auto Diagonal
+二角度X交差=Dual-Angle X
+帯時間差%=Band Stagger %
 
 [Tips.解析ワイプ@Aul2Box_Mask]
 effect.name=Smoothly reveals or hides objects with 5 analytically anti-aliased wipes: diagonal, clock, fan, radial blinds, and luma.
@@ -5169,6 +6131,14 @@ effect.name=Smoothly reveals or hides objects with 5 analytically anti-aliased w
 中心Y=Adjusts Center Y for Analytic Wipe (range: -2000 to 2000, default: 0).
 WipeCenter=Grouped Wipe Center parameters for Analytic Wipe.
 反転=Toggles Invert on or off for Analytic Wipe.
+終了進捗AF2=Adjusts End Prog AF2 for Analytic Wipe (range: 0 to 100, default: 0).
+終了角指定=Toggles Use End Angle on or off for Analytic Wipe.
+終了角=Adjusts End Angle for Analytic Wipe (range: -3600 to 3600, default: 360).
+逆回り=Toggles Counter-CW on or off for Analytic Wipe.
+扇開き(Fan)=Toggles Fan Wipe on or off for Analytic Wipe.
+自動対角=Toggles Auto Diagonal on or off for Analytic Wipe.
+二角度X交差=Toggles Dual-Angle X on or off for Analytic Wipe.
+帯時間差%=Adjusts Band Stagger % for Analytic Wipe (range: 0 to 95, default: 0).
 
 [特殊クリップ@Aul2Box_Mask]
 特殊クリップ@Aul2Box_Mask=Special Clip
@@ -5221,6 +6191,21 @@ WipeCenter=Grouped Wipe Center parameters for Analytic Wipe.
 境界ぼかし=Edge Blur
 乱数種=Random Seed
 反転=Invert
+境界ノイズ暈=Noisy Edge Blur
+回転角度=Rot Angle
+8点モーフ=8-Pt Morph
+モーフ進行%=Morph Prog %
+終了四隅=End Corners
+ノイズ種=Noise Type
+fBm=fBm
+値ノイズ=Value Noise
+稜線=Ridged
+細胞=Cellular
+境界幅px=Border W px
+細かさ=Subdivisions
+縦横比=Aspect Ratio
+変化速度=Anim Speed
+侵食強さ=Erode Strength
 
 [Tips.特殊クリップ@Aul2Box_Mask]
 effect.name=Eight custom clipping shapes: per-edge feather, serrated circle, triangle, diagonal cuts, notches, and 4-corner quad clip.
@@ -5258,6 +6243,16 @@ effect.name=Eight custom clipping shapes: per-edge feather, serrated circle, tri
 境界ぼかし=Adjusts Edge Blur for Special Clip (range: 0 to 200, default: 1.5).
 乱数種=Adjusts Random Seed for Special Clip (range: 0 to 9999, default: 42).
 反転=Toggles Invert on or off for Special Clip.
+回転角度=Adjusts Rot Angle for Special Clip (range: -360 to 360, default: 0).
+8点モーフ=Toggles 8-Pt Morph on or off for Special Clip.
+モーフ進行%=Adjusts Morph Prog % for Special Clip (range: 0 to 100, default: 0).
+終了四隅=Sets the End Corners coordinates/array values for Special Clip.
+ノイズ種=Select Noise Type for Special Clip: fBm / Value Noise / Ridged / Cellular.
+境界幅px=Adjusts Border W px for Special Clip (range: 1 to 120, default: 18).
+細かさ=Adjusts Subdivisions for Special Clip (range: 1 to 120, default: 16).
+縦横比=Adjusts Aspect Ratio for Special Clip (range: -100 to 100, default: 0).
+変化速度=Adjusts Anim Speed for Special Clip (range: -20 to 20, default: 1).
+侵食強さ=Adjusts Erode Strength for Special Clip (range: 0 to 100, default: 75).
 
 [筆跡マスク@Aul2Box_Mask]
 筆跡マスク@Aul2Box_Mask=Brush Path Mask
@@ -5351,6 +6346,10 @@ effect.name=GPU background-difference keyer using auto first-frame or shared slo
 出力設定=Output Opts
 余白拡張=Pad Canvas
 縁のみ=Edge Only
+第三縁幅=3rd Border W
+第三縁色=3rd Border Col
+元画α=Src Alpha
+縁α=Border Alpha
 
 [Tips.滑らか縁取@Aul2Box_Mask]
 effect.name=Analytic GPU SDF smooth metaball-style outline with dual borders, corner rounding, and inner/outer glow.
@@ -5367,6 +6366,10 @@ effect.name=Analytic GPU SDF smooth metaball-style outline with dual borders, co
 発光色=Sets the Glow Color used by Smooth SDF Edge.
 余白拡張=Toggles Pad Canvas on or off for Smooth SDF Edge.
 縁のみ=Toggles Edge Only on or off for Smooth SDF Edge.
+第三縁幅=Adjusts 3rd Border W for Smooth SDF Edge (range: 0 to 120, default: 0).
+第三縁色=Sets the 3rd Border Col used by Smooth SDF Edge.
+元画α=Adjusts Src Alpha for Smooth SDF Edge (range: 0 to 100, default: 100).
+縁α=Adjusts Border Alpha for Smooth SDF Edge (range: 0 to 100, default: 100).
 
 [3Dモデル@Aul2Box_Model3D]
 3Dモデル@Aul2Box_Model3D=3D Model
@@ -5426,6 +6429,37 @@ Y回転=Rot Y
 Z回転=Rot Z
 回転角=Rot Angle
 自動回転=Auto Spin
+変形と骨格=Deform & Bones
+X倍率=X Scale
+Y倍率=Y Scale
+Z倍率=Z Scale
+軸別倍率=Axis Scale
+ボーン番号=Bone Index
+骨X回転=Bone Rot X
+骨Y回転=Bone Rot Y
+骨Z回転=Bone Rot Z
+ボーン回転=Bone Rotate
+描画形式=Draw Style
+PBR面=PBR Solid
+線画=Wireframe
+点群=Point Cloud
+シルエット=Silhouette
+モーション点線面=Motion Mesh
+3Dカメラ直描=3D Cam Direct
+進行度=Progress
+時差幅=Stagger
+順序乱数=Rand Order
+ノイズ変位=Noise Disp
+ノイズ細か=Noise Detail
+ノイズ風速=Noise Wind
+面不透明=Face Alpha
+面カラー=Face Color
+線不透明=Line Alpha
+線太さ=Line Width
+線カラー=Line Color
+点不透明=Point Alpha
+点サイズ=Point Size
+点カラー=Point Color
 
 [Tips.3Dモデル@Aul2Box_Model3D]
 effect.name=Loads OBJ/PMD models, Dual-Quaternion twist torus, or built-in PBR meshes with Loop subdivision, cloth sheen, bump normals, iridescence, rim lighting, shadow floor, and AgX tonemapping.
@@ -5470,6 +6504,31 @@ Y回転=Adjusts Rot Y for 3D Model (range: -3600 to 3600, default: 0).
 Z回転=Adjusts Rot Z for 3D Model (range: -3600 to 3600, default: 0).
 回転角=Grouped Rot Angle parameters for 3D Model.
 自動回転=Adjusts Auto Spin for 3D Model (range: -720 to 720, default: 30).
+X倍率=Adjusts X Scale for 3D Model (range: 0.01 to 10, default: 1.0).
+Y倍率=Adjusts Y Scale for 3D Model (range: 0.01 to 10, default: 1.0).
+Z倍率=Adjusts Z Scale for 3D Model (range: 0.01 to 10, default: 1.0).
+軸別倍率=Grouped Axis Scale parameters for 3D Model.
+ボーン番号=Adjusts Bone Index for 3D Model (range: 0 to 128, default: 0).
+骨X回転=Adjusts Bone Rot X for 3D Model (range: -360 to 360, default: 0).
+骨Y回転=Adjusts Bone Rot Y for 3D Model (range: -360 to 360, default: 0).
+骨Z回転=Adjusts Bone Rot Z for 3D Model (range: -360 to 360, default: 0).
+ボーン回転=Grouped Bone Rotate parameters for 3D Model.
+描画形式=Select Draw Style for 3D Model: PBR Solid / Wireframe / Point Cloud / Silhouette / Motion Mesh.
+3Dカメラ直描=Toggles 3D Cam Direct on or off for 3D Model.
+進行度=Adjusts Progress for 3D Model (range: -100 to 100, default: 100).
+時差幅=Adjusts Stagger for 3D Model (range: 0 to 95, default: 45).
+順序乱数=Toggles Rand Order on or off for 3D Model.
+ノイズ変位=Adjusts Noise Disp for 3D Model (range: 0 to 3, default: 0.0).
+ノイズ細か=Adjusts Noise Detail for 3D Model (range: 0.1 to 10, default: 1.8).
+ノイズ風速=Adjusts Noise Wind for 3D Model (range: -5 to 5, default: 0.8).
+面不透明=Adjusts Face Alpha for 3D Model (range: 0 to 100, default: 65).
+面カラー=Sets the Face Color used by 3D Model.
+線不透明=Adjusts Line Alpha for 3D Model (range: 0 to 100, default: 90).
+線太さ=Adjusts Line Width for 3D Model (range: 0.5 to 12, default: 1.8).
+線カラー=Sets the Line Color used by 3D Model.
+点不透明=Adjusts Point Alpha for 3D Model (range: 0 to 100, default: 100).
+点サイズ=Adjusts Point Size for 3D Model (range: 1 to 24, default: 4.0).
+点カラー=Sets the Point Color used by 3D Model.
 
 [基本3D立体@Aul2Box_Model3D]
 基本3D立体@Aul2Box_Model3D=3D Primitives
@@ -5542,6 +6601,18 @@ Y回転=Rot Y
 Z回転=Rot Z
 回転角=Rot Angle
 自動回転=Auto Spin
+二十六面体=Rhombicubocta
+立方体格子=Cube Lattice
+切込量=Bevel Cut
+斜面色=Bevel Color
+角面色=Corner Color
+X個数=X Count
+Y個数=Y Count
+Z個数=Z Count
+格子数=Grid Count
+立方サイズ=Cube Size
+広がり間隔=Spread Gap
+3Dカメラ直描=3D Cam Direct
 
 [Tips.基本3D立体@Aul2Box_Model3D]
 effect.name=Procedurally builds spheres, boxes, tori, and 5 Platonic solids with PBR shading, plus a 4-scene SDF Raymarch CSG engine (iridescent metaballs, crystal prism, infinite gyro, twisted monolith).
@@ -5591,6 +6662,16 @@ Y回転=Adjusts Rot Y for 3D Primitives (range: -3600 to 3600, default: 0).
 Z回転=Adjusts Rot Z for 3D Primitives (range: -3600 to 3600, default: 0).
 回転角=Grouped Rot Angle parameters for 3D Primitives.
 自動回転=Adjusts Auto Spin for 3D Primitives (range: -720 to 720, default: 30).
+切込量=Adjusts Bevel Cut for 3D Primitives (range: 0 to 100, default: 42).
+斜面色=Sets the Bevel Color used by 3D Primitives.
+角面色=Sets the Corner Color used by 3D Primitives.
+X個数=Adjusts X Count for 3D Primitives (range: 1 to 12, default: 4).
+Y個数=Adjusts Y Count for 3D Primitives (range: 1 to 12, default: 4).
+Z個数=Adjusts Z Count for 3D Primitives (range: 1 to 12, default: 4).
+格子数=Grouped Grid Count parameters for 3D Primitives.
+立方サイズ=Adjusts Cube Size for 3D Primitives (range: 0.05 to 2.0, default: 0.28).
+広がり間隔=Adjusts Spread Gap for 3D Primitives (range: 0.1 to 3.0, default: 0.55).
+3Dカメラ直描=Toggles 3D Cam Direct on or off for 3D Primitives.
 
 [3Dトンネル@Aul2Box_Model3D]
 3Dトンネル@Aul2Box_Model3D=3D Cyber Tunnel
@@ -5635,6 +6716,7 @@ Z回転=Rot Z
 霧強度=Fog Power
 発光量=Emissive
 シード=Seed
+3Dカメラ直描=3D Cam Direct
 
 [Tips.3Dトンネル@Aul2Box_Model3D]
 effect.name=Procedural 3D faceted cyber tunnel and fly-through torus mesh with wave warp, solid/wireframe/point modes, and distance fog.
@@ -5666,6 +6748,7 @@ Z回転=Adjusts Rot Z for 3D Cyber Tunnel (range: -360 to 360, default: 0).
 霧強度=Adjusts Fog Power for 3D Cyber Tunnel (range: 0 to 100, default: 65).
 発光量=Adjusts Emissive for 3D Cyber Tunnel (range: 0 to 4, default: 0.55).
 シード=Adjusts Seed for 3D Cyber Tunnel (range: 1 to 9999, default: 2026).
+3Dカメラ直描=Toggles 3D Cam Direct on or off for 3D Cyber Tunnel.
 
 [定番登場@Aul2Box_Motion]
 定番登場@Aul2Box_Motion=Classic Intro
@@ -5694,6 +6777,34 @@ TV開閉=TV On/Off
 発光色=Glow Color
 発光強度=Glow Power
 シード=Seed
+ループ往復=Ping-Pong Loop
+フェード演出=Fade Preset
+ループ往復設定=Loop Opts
+ループ秒=Loop Sec
+待機秒=Hold Sec
+開始秒=Start Sec
+待機2回=Hold Both Ends
+移動X=Move X
+移動Y=Move Y
+移動Z=Move Z
+移動XYZ=Move XYZ
+回転X=Rot X
+回転Y=Rot Y
+回転Z=Rot Z
+回転XYZ=Rot XYZ
+拡大差%=Scale Diff %
+縦横比=Aspect Ratio
+フェード演出設定=Fade Opts
+効果種=FX Type
+方向ブラー=Directional Blur
+拡大放射=Zoom Burst
+モザイク=Mosaic
+単色化=Monochrome
+フレーム=Frames
+効果割合=FX Ratio
+効果強さ=FX Strength
+ブラー角=Blur Angle
+単色色=Tint Color
 
 [Tips.定番登場@Aul2Box_Motion]
 effect.name=5 staple motion-graphics intro/outro animations: CRT TV on/off, elastic pop, stretch reveal, split slide, and stepped motion.
@@ -5710,6 +6821,26 @@ effect.name=5 staple motion-graphics intro/outro animations: CRT TV on/off, elas
 発光色=Sets the Glow Color used by Classic Intro.
 発光強度=Adjusts Glow Power for Classic Intro (range: 0 to 5, default: 1.4).
 シード=Adjusts Seed for Classic Intro (range: 1 to 9999, default: 101).
+ループ秒=Adjusts Loop Sec for Classic Intro (range: 0.05 to 20, default: 1.0).
+待機秒=Adjusts Hold Sec for Classic Intro (range: 0 to 20, default: 0.2).
+開始秒=Adjusts Start Sec for Classic Intro (range: 0 to 60, default: 0).
+待機2回=Toggles Hold Both Ends on or off for Classic Intro.
+移動X=Adjusts Move X for Classic Intro (range: -2000 to 2000, default: 0).
+移動Y=Adjusts Move Y for Classic Intro (range: -2000 to 2000, default: 0).
+移動Z=Adjusts Move Z for Classic Intro (range: -2000 to 2000, default: 0).
+移動XYZ=Grouped Move XYZ parameters for Classic Intro.
+回転X=Adjusts Rot X for Classic Intro (range: -720 to 720, default: 0).
+回転Y=Adjusts Rot Y for Classic Intro (range: -720 to 720, default: 0).
+回転Z=Adjusts Rot Z for Classic Intro (range: -720 to 720, default: 0).
+回転XYZ=Grouped Rot XYZ parameters for Classic Intro.
+拡大差%=Adjusts Scale Diff % for Classic Intro (range: -100 to 800, default: 50).
+縦横比=Adjusts Aspect Ratio for Classic Intro (range: -100 to 100, default: 0).
+効果種=Select FX Type for Classic Intro: Directional Blur / Zoom Burst / Mosaic / Monochrome.
+フレーム=Adjusts Frames for Classic Intro (range: -500 to 500, default: 15).
+効果割合=Adjusts FX Ratio for Classic Intro (range: 1 to 100, default: 100).
+効果強さ=Adjusts FX Strength for Classic Intro (range: 0 to 1000, default: 80).
+ブラー角=Adjusts Blur Angle for Classic Intro (range: -360 to 360, default: 0).
+単色色=Sets the Tint Color used by Classic Intro.
 
 [カード折紙@Aul2Box_Motion]
 カード折紙@Aul2Box_Motion=Card & Origami
@@ -5742,6 +6873,14 @@ Twitch=Twitch
 演出色=FX Color
 発光強度=Glow Power
 シード=Seed
+3Dカメラ表裏=3D Cam Flip
+折り影強=Fold Shadow
+山谷反転=Flip Folds
+外部画像=External Image
+裏面画像=Back Image
+裏塗り強=Back Tint Amt
+輝度保持=Keep Luma
+裏左右反転=Flip Back H
 
 [Tips.カード折紙@Aul2Box_Motion]
 effect.name=Unifies 3D card flip, accordion fold, slide cut, Twitch impact shake, 3D page turn, and iris shutter in one script.
@@ -5760,6 +6899,12 @@ effect.name=Unifies 3D card flip, accordion fold, slide cut, Twitch impact shake
 演出色=Sets the FX Color used by Card & Origami.
 発光強度=Adjusts Glow Power for Card & Origami (range: 0 to 5, default: 1.4).
 シード=Adjusts Seed for Card & Origami (range: 1 to 9999, default: 101).
+折り影強=Adjusts Fold Shadow for Card & Origami (range: 0 to 100, default: 25).
+山谷反転=Toggles Flip Folds on or off for Card & Origami.
+裏面画像=Selects the Back Image file for Card & Origami.
+裏塗り強=Adjusts Back Tint Amt for Card & Origami (range: 0 to 100, default: 100).
+輝度保持=Toggles Keep Luma on or off for Card & Origami.
+裏左右反転=Toggles Flip Back H on or off for Card & Origami.
 
 [展開と立方@Aul2Box_Motion]
 展開と立方@Aul2Box_Motion=Unfold & Cube
@@ -5777,6 +6922,26 @@ effect.name=Unifies 3D card flip, accordion fold, slide cut, Twitch impact shake
 回転XYZ=Rot XYZ
 間隔ずれ=Gap Offset
 消失点Y=Vanish Y
+直方体詳細=Cuboid Opts
+蓋角度=Lid Angle
+側面角度=Side Angle
+高さ%=Height %
+ネットUV分割=Net UV Split
+表裏反転=Flip Faces
+ルービック詳細=Rubik Opts
+回転手順=Move Sequence
+事前撹拌=Pre-Scramble
+内部表示=Show Inside
+消失点アンカー=Vanish Anchor
+領域点=Area Points
+ガイド表示=Show Guides
+遠近倍率=Persp Scale
+ツイスター詳細=Twister Opts
+切替槽=Morph Slot
+切替画像=Swap Image
+ねじり角=Twist Angle
+中心ズレ=Center Offset
+陰影強%=Shading %
 
 [Tips.展開と立方@Aul2Box_Motion]
 effect.name=4 3D geometric transforms: unfolding box net, animated Rubik's cube, vanishing-point tunnel, and helical twister.
@@ -5790,6 +6955,22 @@ effect.name=4 3D geometric transforms: unfolding box net, animated Rubik's cube,
 回転XYZ=Grouped Rot XYZ parameters for Unfold & Cube.
 間隔ずれ=Adjusts Gap Offset for Unfold & Cube (range: -400 to 400, default: 48).
 消失点Y=Adjusts Vanish Y for Unfold & Cube (range: -50 to 50, default: 0).
+蓋角度=Adjusts Lid Angle for Unfold & Cube (range: -90 to 270, default: 0).
+側面角度=Adjusts Side Angle for Unfold & Cube (range: -90 to 270, default: 0).
+高さ%=Adjusts Height % for Unfold & Cube (range: 10 to 500, default: 100).
+ネットUV分割=Toggles Net UV Split on or off for Unfold & Cube.
+表裏反転=Toggles Flip Faces on or off for Unfold & Cube.
+回転手順=Sets the Move Sequence text string for Unfold & Cube.
+事前撹拌=Adjusts Pre-Scramble for Unfold & Cube (range: 0 to 24, default: 0).
+内部表示=Toggles Show Inside on or off for Unfold & Cube.
+領域点=Sets the Area Points for Unfold & Cube.
+ガイド表示=Toggles Show Guides on or off for Unfold & Cube.
+遠近倍率=Adjusts Persp Scale for Unfold & Cube (range: 110 to 500, default: 200).
+切替槽=Adjusts Morph Slot for Unfold & Cube (range: 0 to 16, default: 0).
+切替画像=Selects the Swap Image file for Unfold & Cube.
+ねじり角=Adjusts Twist Angle for Unfold & Cube (range: -360 to 360, default: 0).
+中心ズレ=Adjusts Center Offset for Unfold & Cube (range: -500 to 500, default: 0).
+陰影強%=Adjusts Shading % for Unfold & Cube (range: 0 to 100, default: 45).
 
 [複製配列@Aul2Box_Motion]
 複製配列@Aul2Box_Motion=Repeater Array
@@ -5827,6 +7008,21 @@ effect.name=4 3D geometric transforms: unfolding box net, animated Rubik's cube,
 先頭=Start
 中央=Center
 末尾=End
+Z軸ループ=Z-Axis Loop
+六角千鳥=Hex Stagger
+3Dリピート増分=3D Repeat Step
+波形複製設定=Wave Clone Opts
+Z軸ループ設定=Z-Loop Opts
+Z速度=Z Speed
+Zねじり=Z Twist
+明滅と順次=Blink & Seq
+明滅方式=Blink Mode
+なし=None
+正弦明滅=Sine Pulse
+階段明滅=Step Blink
+明滅周期=Cycle Sec
+最小透明%=Min Alpha %
+順次フェード=Seq Fade
 
 [Tips.複製配列@Aul2Box_Motion]
 effect.name=Seven-mode repeater engine: linear, radial, grid, 3D helix, flex partition, wave clone, and 3D incremental repeat.
@@ -5851,6 +7047,12 @@ effect.name=Seven-mode repeater engine: linear, radial, grid, 3D helix, flex par
 波形種=Select Wave Type for Repeater Array: Sine Ease / Triangle / Sawtooth.
 接線追従=Toggles Follow Tang on or off for Repeater Array.
 基準位置=Select Base Pos for Repeater Array: Start / Center / End.
+Z速度=Adjusts Z Speed for Repeater Array (range: -1000 to 1000, default: 140).
+Zねじり=Adjusts Z Twist for Repeater Array (range: -3600 to 3600, default: 180).
+明滅方式=Select Blink Mode for Repeater Array: None / Sine Pulse / Step Blink.
+明滅周期=Adjusts Cycle Sec for Repeater Array (range: 0.1 to 10, default: 1.5).
+最小透明%=Adjusts Min Alpha % for Repeater Array (range: 0 to 100, default: 10).
+順次フェード=Adjusts Seq Fade for Repeater Array (range: 0 to 100, default: 0).
 
 [枠と輪郭@Aul2Box_Motion]
 枠と輪郭@Aul2Box_Motion=Box & Contour
@@ -5874,6 +7076,31 @@ effect.name=Seven-mode repeater engine: linear, radial, grid, 3D helix, flex par
 位置Y=Pos Y
 位置XY=Pos XY
 元画前面=Src On Top
+枠棒アニメ=Frame Bar Anim
+楕円=Ellipse
+角落ち=Chamfered
+雲形=Cloud
+棘形=Spiky
+背景と形状=BG & Shape
+背景濃度=BG Opacity
+背景色=BG Color
+雲棘密度=Bump Density
+輪郭追跡詳細=Contour Opts
+破線周期=Dash Period
+破線間隔=Dash Gap
+逆回転=Reverse Spin
+本体不透明=Body Alpha
+3D奥行=3D Depth
+Z層数=Z Layers
+枠棒アニメ設定=Frame Bar Opts
+辺方向=Edge Dirs
+棒長さ%=Bar Length %
+枠余白=Box Pad
+辺時差%=Edge Stagger %
+文字時差%=Char Stagger %
+背景四角=BG Box
+四角色=Box Color
+四角不透明=Box Alpha
 
 [Tips.枠と輪郭@Aul2Box_Motion]
 effect.name=Unifies styled bounding frames, GPU SDF outlines, and animated Marching-Squares contour line tracing.
@@ -5890,6 +7117,23 @@ effect.name=Unifies styled bounding frames, GPU SDF outlines, and animated March
 位置Y=Adjusts Pos Y for Box & Contour (range: -400 to 400, default: 18).
 位置XY=Grouped Pos XY parameters for Box & Contour.
 元画前面=Toggles Src On Top on or off for Box & Contour.
+背景濃度=Adjusts BG Opacity for Box & Contour (range: 0 to 100, default: 0).
+背景色=Sets the BG Color used by Box & Contour.
+雲棘密度=Adjusts Bump Density for Box & Contour (range: 4 to 36, default: 12).
+破線周期=Adjusts Dash Period for Box & Contour (range: 0 to 100, default: 0).
+破線間隔=Adjusts Dash Gap for Box & Contour (range: 0 to 100, default: 50).
+逆回転=Toggles Reverse Spin on or off for Box & Contour.
+本体不透明=Adjusts Body Alpha for Box & Contour (range: 0 to 100, default: 100).
+3D奥行=Adjusts 3D Depth for Box & Contour (range: 0 to 1000, default: 0).
+Z層数=Adjusts Z Layers for Box & Contour (range: 1 to 32, default: 1).
+辺方向=Sets the Edge Dirs text string for Box & Contour.
+棒長さ%=Adjusts Bar Length % for Box & Contour (range: 5 to 200, default: 100).
+枠余白=Adjusts Box Pad for Box & Contour (range: -200 to 400, default: 12).
+辺時差%=Adjusts Edge Stagger % for Box & Contour (range: 0 to 80, default: 15).
+文字時差%=Adjusts Char Stagger % for Box & Contour (range: 0 to 80, default: 12).
+背景四角=Toggles BG Box on or off for Box & Contour.
+四角色=Sets the Box Color used by Box & Contour.
+四角不透明=Adjusts Box Alpha for Box & Contour (range: 0 to 100, default: 50).
 
 [塗りと焦げ@Aul2Box_Motion]
 塗りと焦げ@Aul2Box_Motion=Paint & Burn FX
@@ -5912,6 +7156,10 @@ effect.name=Unifies styled bounding frames, GPU SDF outlines, and animated March
 移動XY=Shift XY
 元画前面=Src On Top
 シード=Seed
+注ぎ詳細=Pour Detail
+反転波表示=Show Inv Wave
+反転波色=Inv Wave Col
+本体不透明=Body Alpha
 
 [Tips.塗りと焦げ@Aul2Box_Motion]
 effect.name=5 stylized reveal and energy FX: zigzag brush reveal, split tear, liquid pour fill, radiating aura, and film burn.
@@ -5929,6 +7177,9 @@ effect.name=5 stylized reveal and energy FX: zigzag brush reveal, split tear, li
 移動XY=Grouped Shift XY parameters for Paint & Burn FX.
 元画前面=Toggles Src On Top on or off for Paint & Burn FX.
 シード=Adjusts Seed for Paint & Burn FX (range: 1 to 9999, default: 101).
+反転波表示=Toggles Show Inv Wave on or off for Paint & Burn FX.
+反転波色=Sets the Inv Wave Col used by Paint & Burn FX.
+本体不透明=Adjusts Body Alpha for Paint & Burn FX (range: 0 to 100, default: 0).
 
 [硝子と斜影@Aul2Box_Motion]
 硝子と斜影@Aul2Box_Motion=Glass & Hatch
@@ -5946,6 +7197,12 @@ effect.name=5 stylized reveal and energy FX: zigzag brush reveal, split tear, li
 影ずれY=Shadow Y
 影ずれXY=Shadow XY
 元画前面=Src On Top
+背景窓切抜=BG Window Cut
+ずれX=Shift X
+ずれY=Shift Y
+ずれXY=Shift XY
+窓拡大%=Window Zoom %
+窓回転=Window Rot
 
 [Tips.硝子と斜影@Aul2Box_Motion]
 effect.name=Switches between background frosted-glass panel, self-frosted glass, and graphic diagonal-hatch drop shadow.
@@ -5960,6 +7217,11 @@ effect.name=Switches between background frosted-glass panel, self-frosted glass,
 影ずれY=Adjusts Shadow Y for Glass & Hatch (range: -400 to 400, default: 18).
 影ずれXY=Grouped Shadow XY parameters for Glass & Hatch.
 元画前面=Toggles Src On Top on or off for Glass & Hatch.
+ずれX=Adjusts Shift X for Glass & Hatch (range: -400 to 400, default: 18).
+ずれY=Adjusts Shift Y for Glass & Hatch (range: -400 to 400, default: 18).
+ずれXY=Grouped Shift XY parameters for Glass & Hatch.
+窓拡大%=Adjusts Window Zoom % for Glass & Hatch (range: 0 to 800, default: 100).
+窓回転=Adjusts Window Rot for Glass & Hatch (range: -360 to 360, default: 0).
 
 [分割登場@Aul2Box_Motion]
 分割登場@Aul2Box_Motion=Split Reveal
@@ -6121,6 +7383,11 @@ effect.name=Animated recursive 2D BSP Mondrian/bento grid partitioning and 1D el
 キャッシュ=Cache
 裏面ID=Back Slot
 裏面色=Back Color
+3Dブラインド=3D Blinds
+捻り時差=Twist Stagger
+回転角=Rot Angle
+外部画像=External Image
+裏面画像=Back Image
 
 [Tips.巻物と渦3D@Aul2Box_Motion]
 effect.name=Three 3D mesh deformations: Archimedean rolled scroll, double-swinging 3D doors, and 3D vortex funnel warp.
@@ -6136,6 +7403,9 @@ effect.name=Three 3D mesh deformations: Archimedean rolled scroll, double-swingi
 裏面種=Select Back Source for 3D Scroll/Vortex: Same Image / Monochrome / Mirror / Cache.
 裏面ID=Shared Buffer slot or cache key displayed on the card's back face.
 裏面色=Sets the Back Color used by 3D Scroll/Vortex.
+捻り時差=Adjusts Twist Stagger for 3D Scroll/Vortex (range: -200 to 200, default: 35).
+回転角=Adjusts Rot Angle for 3D Scroll/Vortex (range: -360 to 360, default: 0).
+裏面画像=Selects the Back Image file for 3D Scroll/Vortex.
 
 [周回と軌道@Aul2Box_Motion]
 周回と軌道@Aul2Box_Motion=Orbit & Path FX
@@ -6356,6 +7626,18 @@ BPM=Sets the tempo in beats per minute (BPM) to synchronize rhythmic animation c
 シード=Seed
 待機合成=Queue Pipe
 余白=Padding
+発生方式=Emit Mode
+総数=Total Count
+毎秒頻度=Rate / Sec
+加速度=Accel
+個別ばらつき=Per-Ptc Spread
+速度ばらつき=Speed Spread
+寿命ばらつき=Life Spread
+拡大ばらつき=Scale Spread
+透明ばらつき=Alpha Spread
+回転ばらつき=Spin Spread
+重力ばらつき=Gravity Spread
+風力ばらつき=Wind Spread
 
 [Tips.粒子本体@Aul2Box_Particle]
 effect.name=Core sprite particle emitter turning the current layer into particles; renders standalone or chains with modifiers into Particle Output.
@@ -6376,6 +7658,15 @@ effect.name=Core sprite particle emitter turning the current layer into particle
 シード=Adjusts Seed for Particle Emitter (range: 1 to 9999, default: 1337).
 待機合成=Queues particles into the pipeline without drawing immediately so modifiers and Particle Output render them together.
 余白=Adjusts Padding for Particle Emitter (range: 0 to 1200, default: 320).
+発生方式=Select Emit Mode for Particle Emitter: Total Count / Rate / Sec.
+加速度=Adjusts Accel for Particle Emitter (range: -1200 to 1200, default: 0).
+速度ばらつき=Adjusts Speed Spread for Particle Emitter (range: 0 to 100, default: 45).
+寿命ばらつき=Adjusts Life Spread for Particle Emitter (range: 0 to 100, default: 0).
+拡大ばらつき=Adjusts Scale Spread for Particle Emitter (range: 0 to 100, default: 0).
+透明ばらつき=Adjusts Alpha Spread for Particle Emitter (range: 0 to 100, default: 0).
+回転ばらつき=Adjusts Spin Spread for Particle Emitter (range: 0 to 100, default: 0).
+重力ばらつき=Adjusts Gravity Spread for Particle Emitter (range: 0 to 100, default: 0).
+風力ばらつき=Adjusts Wind Spread for Particle Emitter (range: 0 to 100, default: 0).
 
 [発生パス@Aul2Box_Particle]
 発生パス@Aul2Box_Particle=Emit Path Mod
@@ -6403,6 +7694,9 @@ Z拡散角=Z Spread
 中空率=Hollow %
 経由点数=Point Count
 経由座標=Waypoints
+Z格子数=Z Grid Count
+二方向射出=Bi-Dir Emit
+α格子発生=Alpha Grid
 
 [Tips.発生パス@Aul2Box_Particle]
 effect.name=Particle modifier overriding spawn positions onto grid, sphere, ring, line, spiral, or heart paths.
@@ -6422,6 +7716,9 @@ Z拡散角=Adjusts Z Spread for Emit Path Mod (range: 0 to 180, default: 45).
 経由点数=Adjusts Point Count for Emit Path Mod (range: 0 to 8, default: 0).
 経由座標=Array of waypoint coordinates shaping the emitter path.
 速度倍率=Adjusts Speed Scale for Emit Path Mod (range: 0 to 400, default: 100).
+Z格子数=Adjusts Z Grid Count for Emit Path Mod (range: 1 to 16, default: 1).
+二方向射出=Toggles Bi-Dir Emit on or off for Emit Path Mod.
+α格子発生=Toggles Alpha Grid on or off for Emit Path Mod.
 
 [寿命と表裏@Aul2Box_Particle]
 寿命と表裏@Aul2Box_Particle=Life & Flip Mod
@@ -6437,6 +7734,9 @@ Z拡散角=Adjusts Z Spread for Emit Path Mod (range: 0 to 180, default: 45).
 表裏切替=Backface Col
 裏面色=Back Color
 裏面反転=Flip Back
+裏面画像=Back Image
+前後反転=Flip Front/Back
+逆再生=Reverse
 
 [Tips.寿命と表裏@Aul2Box_Particle]
 effect.name=Particle modifier controlling lifetime scale curves, fade-in/out ramps, and 3D backface color flipping.
@@ -6448,6 +7748,9 @@ effect.name=Particle modifier controlling lifetime scale curves, fade-in/out ram
 表裏切替=Toggles Backface Col on or off for Life & Flip Mod.
 裏面色=Sets the Back Color used by Life & Flip Mod.
 裏面反転=Toggles Flip Back on or off for Life & Flip Mod.
+裏面画像=Selects the Back Image file for Life & Flip Mod.
+前後反転=Toggles Flip Front/Back on or off for Life & Flip Mod.
+逆再生=Toggles Reverse on or off for Life & Flip Mod.
 
 [回転と向@Aul2Box_Particle]
 回転と向@Aul2Box_Particle=Spin & Aim Mod
@@ -6462,6 +7765,10 @@ effect.name=Particle modifier controlling lifetime scale curves, fade-in/out ram
 三軸回転=3-Axis Rot
 ランダム率=Randomness
 初期角=Init Angle
+揺れ・角加速=Sway & AngAcc
+揺れ速度=Sway Speed
+揺れ振幅=Sway Amp
+角加速度=Ang Accel
 
 [Tips.回転と向@Aul2Box_Particle]
 effect.name=Particle modifier for 3D angular spin, camera-facing billboarding, velocity alignment, and randomized initial angles.
@@ -6472,6 +7779,9 @@ effect.name=Particle modifier for 3D angular spin, camera-facing billboarding, v
 三軸回転=Grouped 3-Axis Rot parameters for Spin & Aim Mod.
 ランダム率=Adjusts Randomness for Spin & Aim Mod (range: 0 to 100, default: 80).
 初期角=Adjusts Init Angle for Spin & Aim Mod (range: -180 to 180, default: 0).
+揺れ速度=Adjusts Sway Speed for Spin & Aim Mod (range: 0 to 20, default: 0).
+揺れ振幅=Adjusts Sway Amp for Spin & Aim Mod (range: 0 to 180, default: 0).
+角加速度=Adjusts Ang Accel for Spin & Aim Mod (range: -720 to 720, default: 0).
 
 [風と乱流@Aul2Box_Particle]
 風と乱流@Aul2Box_Particle=Wind & Curl Mod
@@ -6556,6 +7866,8 @@ effect.name=Particle force modifier adding 3D point attraction/repulsion and con
 反発係数=Bounce
 摩擦減衰=Friction
 乱反射率=Rand Bounce
+動的衝突槽=Dyn Collide Bus
+領域ガイド=Area Guide
 
 [Tips.衝突バウンド@Aul2Box_Particle]
 effect.name=Particle collision modifier adding floor, side-wall, and 3D sphere obstacle bouncing with restitution and friction.
@@ -6572,6 +7884,8 @@ effect.name=Particle collision modifier adding floor, side-wall, and 3D sphere o
 反発係数=Adjusts Bounce for Collision Mod (range: 0 to 1, default: 0.65).
 摩擦減衰=Adjusts Friction for Collision Mod (range: 0 to 1, default: 0.2).
 乱反射率=Adjusts Rand Bounce for Collision Mod (range: 0 to 100, default: 0).
+動的衝突槽=Adjusts Dyn Collide Bus for Collision Mod (range: 0 to 16, default: 0).
+領域ガイド=Toggles Area Guide on or off for Collision Mod.
 
 [変色と音@Aul2Box_Particle]
 変色と音@Aul2Box_Particle=Color & Audio
@@ -6593,6 +7907,16 @@ effect.name=Particle collision modifier adding floor, side-wall, and 3D sphere o
 高音域=Treble Band
 音拡大=Audio Scale
 音加速=Audio Boost
+多色列=Color List
+衝突変色=Hit Recolor
+寿命効果=Life FX
+なし=None
+ぼかし増=Blur In
+発光増=Glow In
+ぼかし減=Blur Out
+発光減=Glow Out
+効果強度=FX Strength
+音発生増=Audio Emit+
 
 [Tips.変色と音@Aul2Box_Particle]
 effect.name=Particle modifier for Oklab color-over-life, rainbow, speed tinting, Color Bus sync, and Audio Bus beat scaling/boost.
@@ -6605,6 +7929,11 @@ effect.name=Particle modifier for Oklab color-over-life, rainbow, speed tinting,
 反応帯域=Select React Band for Color & Audio: Full Band / Bass Band / Mid Band / Treble Band.
 音拡大=Adjusts Audio Scale for Color & Audio (range: 0 to 300, default: 60).
 音加速=Adjusts Audio Boost for Color & Audio (range: 0 to 300, default: 45).
+多色列=Sets the Color List used by Color & Audio.
+衝突変色=Toggles Hit Recolor on or off for Color & Audio.
+寿命効果=Select Life FX for Color & Audio: None / Blur In / Glow In / Blur Out / Glow Out.
+効果強度=Adjusts FX Strength for Color & Audio (range: 0 to 100, default: 45).
+音発生増=Adjusts Audio Emit+ for Color & Audio (range: 0 to 300, default: 0).
 
 [軌跡と線@Aul2Box_Particle]
 軌跡と線@Aul2Box_Particle=Trail & Plexus
@@ -6624,6 +7953,10 @@ effect.name=Particle modifier for Oklab color-over-life, rainbow, speed tinting,
 面積上限=Max Area
 面不透明=Face Alpha
 面カラー=Face Color
+軌跡形状=Trail Shape
+帯=Ribbon
+点列=Dot Trail
+軌跡重力=Trail Gravity
 
 [Tips.軌跡と線@Aul2Box_Particle]
 effect.name=Particle modifier adding tapered motion ribbon trails and proximity-based Plexus network connector lines.
@@ -6640,6 +7973,8 @@ effect.name=Particle modifier adding tapered motion ribbon trails and proximity-
 面積上限=Adjusts Max Area for Trail & Plexus (range: 100 to 80000, default: 14000).
 面不透明=Adjusts Face Alpha for Trail & Plexus (range: 0 to 100, default: 32).
 面カラー=Sets the Face Color used by Trail & Plexus.
+軌跡形状=Select Trail Shape for Trail & Plexus: Ribbon / Dot Trail.
+軌跡重力=Adjusts Trail Gravity for Trail & Plexus (range: -1200 to 1200, default: 0).
 
 [粒子化崩解@Aul2Box_Particle]
 粒子化崩解@Aul2Box_Particle=Particle Shatter
@@ -6766,6 +8101,21 @@ Z深度=Adjusts Z Depth for Grid Particles (range: 0 to 1200, default: 180).
 余白=Padding
 不透明度=Opacity
 全体拡大=Global Scale
+画面外登場=Enter Offscreen
+乱数方向登場=Rand Dir In
+拡縮登場=Scale In
+落下登場=Drop In
+弾み登場=Bounce In
+広がり登場=Spread In
+起上り登場=Rise Up In
+何処から登場=Appear Nowhere
+反復移動=Oscillate
+砕け散る=Shatter
+点滅登場=Blink In
+リール回転=Reel Spin
+万華鏡=Kaleido
+格子マスク=Grid Mask
+カスタムHook=Custom Hook
 
 [Tips.粒子出力@Aul2Box_Particle]
 effect.name=Pipeline terminator rendering queued Particle Emitter + modifiers with depth sorting, sub-animations, and blend modes.
@@ -6778,6 +8128,7 @@ effect.name=Pipeline terminator rendering queued Particle Emitter + modifiers wi
 余白=Adjusts Padding for Particle Output (range: 0 to 1200, default: 320).
 不透明度=Adjusts Opacity for Particle Output (range: 0 to 100, default: 100).
 全体拡大=Adjusts Global Scale for Particle Output (range: 5 to 400, default: 100).
+カスタムHook=Adjusts Custom Hook for Particle Output (range: 0 to 999, default: 0).
 
 [粒子分裂@Aul2Box_Particle]
 粒子分裂@Aul2Box_Particle=Particle Split
@@ -6849,6 +8200,28 @@ effect.name=Particle pipeline modifier adding mid-air splitting, collision branc
 屈折強度=Refract Str
 光沢強度=Gloss Str
 輪郭反射=Rim Reflect
+動画素材=Video Clip
+切抜形=Cutout Shape
+四角=Square
+円=Circle
+三角=Triangle
+六角=Hexagon
+星=Star
+行単位分割=Split by Line
+花弁蝶=Petals/Butter
+押出立体=Extrude 3D
+動画ファイル=Video File
+再生位置=Playhead
+再生速度=Play Speed
+位置乱数=Pos Random
+速度乱数=Speed Random
+位置同期=Sync Pos
+抜き=Keying Mode
+なし=None
+クロマキー=Chroma Key
+カラーキー=Color Key
+抜色=Key Color
+許容範囲=Tolerance
 
 [Tips.粒子素材@Aul2Box_Particle]
 effect.name=Supplies multi-sprite particle sources from split text characters, image folders, grid slices, polyhedra, or glass droplets.
@@ -6865,6 +8238,17 @@ effect.name=Supplies multi-sprite particle sources from split text characters, i
 屈折強度=Adjusts Refract Str for Particle Source (range: 0 to 100, default: 65).
 光沢強度=Adjusts Gloss Str for Particle Source (range: 0 to 300, default: 140).
 輪郭反射=Adjusts Rim Reflect for Particle Source (range: 0 to 250, default: 110).
+切抜形=Select Cutout Shape for Particle Source: Square / Circle / Triangle / Hexagon / Star.
+行単位分割=Toggles Split by Line on or off for Particle Source.
+動画ファイル=Selects the Video File for Particle Source.
+再生位置=Adjusts Playhead for Particle Source (range: 0 to 600, default: 0).
+再生速度=Adjusts Play Speed for Particle Source (range: -4 to 4, default: 1.0).
+位置乱数=Adjusts Pos Random for Particle Source (range: 0 to 60, default: 0).
+速度乱数=Adjusts Speed Random for Particle Source (range: 0 to 200, default: 0).
+位置同期=Toggles Sync Pos on or off for Particle Source.
+抜き=Select Keying Mode for Particle Source: None / Chroma Key / Color Key.
+抜色=Sets the Key Color used by Particle Source.
+許容範囲=Adjusts Tolerance for Particle Source (range: 1 to 100, default: 28).
 
 [粒子衛星@Aul2Box_Particle]
 粒子衛星@Aul2Box_Particle=Particle Orbit
@@ -6924,6 +8308,12 @@ LFO波=LFO Wave
 両端緩=S-Curve
 凍結設定=Freeze Opts
 凍結比率=Freeze Rate
+変調対象=Mod Target
+時間=Time
+速度=Speed
+拡散=Diffusion
+回転=Rotate
+拡大=Scale
 
 [Tips.粒子時間場@Aul2Box_Particle]
 effect.name=Modulates particle simulation time via LFO waves, accel/decel curves, bullet-time freeze windows, and reverse pulses.
@@ -6937,6 +8327,7 @@ effect.name=Modulates particle simulation time via LFO waves, accel/decel curves
 曲線向き=Select Curve Shape for Particle Time: Accel Curve / Decel Curve / S-Curve.
 凍結比率=Adjusts Freeze Rate for Particle Time (range: 5 to 90, default: 45).
 時間オフ=Adjusts Time Offset for Particle Time (range: -10 to 10, default: 0).
+変調対象=Select Mod Target for Particle Time: Time / Speed / Diffusion / Rotate / Scale.
 
 [2D剛体@Aul2Box_Physics2D]
 2D剛体@Aul2Box_Physics2D=2D Rigid Body
@@ -6995,6 +8386,20 @@ XPBD共通=XPBD Common
 伸縮柔度=Stretch Comp
 曲げ柔度=Bend Comp
 風力=Wind Force
+公転地形=Orbit Terrain
+自転地形=Spin Terrain
+公転・自転地形=Orbit/Spin Geo
+公転角度=Orbit Angle
+公転半径X=Orbit Radius X
+楕円比%=Ellipse %
+自転速度=Spin Speed
+加速度X=Accel X
+加速度Y=Accel Y
+個別加速XY=Local Accel XY
+形状切抜=Shape Cutout
+下地描画=Draw Ground
+下地色=Ground Color
+下地不透明%=Ground Alpha %
 
 [Tips.2D剛体@Aul2Box_Physics2D]
 effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simulation with XPBD Voronoi shatter, XPBD cloth flag simulation, and XPBD soft-body squish deformation.
@@ -7035,6 +8440,17 @@ effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simula
 伸縮柔度=Adjusts Stretch Comp for 2D Rigid Body (range: 0 to 0.02, default: 0.0005).
 曲げ柔度=Adjusts Bend Comp for 2D Rigid Body (range: 0 to 0.05, default: 0.003).
 風力=Adjusts Wind Force for 2D Rigid Body (range: 0 to 600, default: 140).
+公転角度=Adjusts Orbit Angle for 2D Rigid Body (range: -3600 to 3600, default: 180).
+公転半径X=Adjusts Orbit Radius X for 2D Rigid Body (range: -1500 to 1500, default: 180).
+楕円比%=Adjusts Ellipse % for 2D Rigid Body (range: 10 to 300, default: 100).
+自転速度=Adjusts Spin Speed for 2D Rigid Body (range: -1440 to 1440, default: 120).
+加速度X=Adjusts Accel X for 2D Rigid Body (range: -50 to 50, default: 0).
+加速度Y=Adjusts Accel Y for 2D Rigid Body (range: -50 to 50, default: 0).
+個別加速XY=Grouped Local Accel XY parameters for 2D Rigid Body.
+形状切抜=Toggles Shape Cutout on or off for 2D Rigid Body.
+下地描画=Toggles Draw Ground on or off for 2D Rigid Body.
+下地色=Sets the Ground Color used by 2D Rigid Body.
+下地不透明%=Adjusts Ground Alpha % for 2D Rigid Body (range: 0 to 100, default: 85).
 
 [2D物理場@Aul2Box_PhysicsWorld]
 2D物理場@Aul2Box_PhysicsWorld=2D Physics World
@@ -7071,6 +8487,14 @@ effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simula
 壁面色=Wall Color
 剛体色=Body Color
 線幅=Line Width
+床摩擦=Floor Friction
+床反発=Floor Bounce
+天井摩擦=Ceil Friction
+天井反発=Ceil Bounce
+左壁摩擦=Left Friction
+左壁反発=Left Bounce
+右壁摩擦=Right Friction
+右壁反発=Right Bounce
 
 [Tips.2D物理場@Aul2Box_PhysicsWorld]
 effect.name=World manager driving 2D Rigid Body layers with configurable gravity, boundary walls, sloped terrain, and debug overlays.
@@ -7101,6 +8525,14 @@ effect.name=World manager driving 2D Rigid Body layers with configurable gravity
 壁面色=Sets the Wall Color used by 2D Physics World.
 剛体色=Sets the Body Color used by 2D Physics World.
 線幅=Adjusts Line Width for 2D Physics World (range: 1 to 12, default: 2.5).
+床摩擦=Adjusts Floor Friction for 2D Physics World (range: 0 to 2, default: 0.5).
+床反発=Adjusts Floor Bounce for 2D Physics World (range: 0 to 1, default: 0.6).
+天井摩擦=Adjusts Ceil Friction for 2D Physics World (range: 0 to 2, default: 0.5).
+天井反発=Adjusts Ceil Bounce for 2D Physics World (range: 0 to 1, default: 0.6).
+左壁摩擦=Adjusts Left Friction for 2D Physics World (range: 0 to 2, default: 0.5).
+左壁反発=Adjusts Left Bounce for 2D Physics World (range: 0 to 1, default: 0.6).
+右壁摩擦=Adjusts Right Friction for 2D Physics World (range: 0 to 2, default: 0.5).
+右壁反発=Adjusts Right Bounce for 2D Physics World (range: 0 to 1, default: 0.6).
 
 [色取得@Aul2Box_PixelCloud]
 色取得@Aul2Box_PixelCloud=Color Sampler
@@ -7120,6 +8552,10 @@ effect.name=World manager driving 2D Rigid Body layers with configurable gravity
 適用率=Mix Ratio
 輝度曲線=Luma Curve
 帯の高さ=Strip Height
+取色元=Color Source
+アンカー座標=Anchor Coords
+バス座標群=Bus Coords
+座標バス槽=Coord Bus Slot
 
 [Tips.色取得@Aul2Box_PixelCloud]
 effect.name=Samples Oklab palettes from the frame to broadcast over the Color Bus, or receives a bus palette to recolor the layer.
@@ -7132,6 +8568,8 @@ effect.name=Samples Oklab palettes from the frame to broadcast over the Color Bu
 適用率=Adjusts Mix Ratio for Color Sampler (range: 0 to 100, default: 85).
 輝度曲線=Adjusts Luma Curve for Color Sampler (range: 0.25 to 4.0, default: 1.0).
 帯の高さ=Adjusts Strip Height for Color Sampler (range: 16 to 160, default: 44).
+取色元=Select Color Source for Color Sampler: Anchor Coords / Bus Coords.
+座標バス槽=Adjusts Coord Bus Slot for Color Sampler (range: 1 to 16, default: 1).
 
 [点群変形@Aul2Box_PixelCloud]
 点群変形@Aul2Box_PixelCloud=Dot Cloud Morph
@@ -7168,6 +8606,25 @@ Y回転=Rot Y
 元画混合=Mix Source
 余白=Padding
 シード=Seed
+時差幅=Stagger
+出現順=Reveal Order
+左上順=Top-Left
+中央から=Center Out
+外周から=Edge In
+乱数=Random
+輝度順=By Luma
+イージング=Easing
+滑らかS=Smooth S
+線形=Linear
+減速Cubic=Cubic Out
+加速Cubic=Cubic In
+弾みBack=Back Bounce
+バウンス=Bounce
+ドット文字=Dot Text
+Z複製数=Z Copies
+Z奥行幅=Z Depth Span
+深度ボケ=Depth Blur
+線進行=Line Progress
 
 [Tips.点群変形@Aul2Box_PixelCloud]
 effect.name=Converts the layer into dots and morphs via Sinkhorn optimal transport or space-filling curves into 3D shapes or target clouds.
@@ -7191,6 +8648,14 @@ Y回転=Adjusts Rot Y for Dot Cloud Morph (range: -360 to 360, default: 25).
 元画混合=Adjusts Mix Source for Dot Cloud Morph (range: 0 to 100, default: 0).
 余白=Adjusts Padding for Dot Cloud Morph (range: 0 to 800, default: 180).
 シード=Adjusts Seed for Dot Cloud Morph (range: 1 to 9999, default: 1024).
+時差幅=Adjusts Stagger for Dot Cloud Morph (range: 0 to 90, default: 0).
+出現順=Select Reveal Order for Dot Cloud Morph: Top-Left / Center Out / Edge In / Random / By Luma.
+イージング=Select Easing for Dot Cloud Morph: Smooth S / Linear / Cubic Out / Cubic In / Back Bounce / Bounce.
+ドット文字=Sets the Dot Text for Dot Cloud Morph.
+Z複製数=Adjusts Z Copies for Dot Cloud Morph (range: 1 to 8, default: 1).
+Z奥行幅=Adjusts Z Depth Span for Dot Cloud Morph (range: 0 to 400, default: 60).
+深度ボケ=Adjusts Depth Blur for Dot Cloud Morph (range: 0 to 100, default: 0).
+線進行=Adjusts Line Progress for Dot Cloud Morph (range: 0 to 100, default: 100).
 
 [3D点群@Aul2Box_PixelCloud]
 3D点群@Aul2Box_PixelCloud=3D Point Cloud
@@ -7213,6 +8678,31 @@ Y回転=Adjusts Rot Y for Dot Cloud Morph (range: -360 to 360, default: 25).
 深度霞=Depth Fog
 余白=Padding
 シード=Seed
+面(受光)=Lit Faces
+形状A=Shape A
+画像平面=Image Plane
+円盤=Disc
+円柱=Cylinder
+球面=Sphere
+トーラス=Torus
+空間格子=3D Lattice
+形状B=Shape B
+モーフ進行=Morph Prog
+モーフ時差=Morph Stagger
+モーフ順=Morph Order
+順番=Sequential
+逆順=Reverse
+中央から=Center Out
+外周から=Edge In
+乱数=Random
+モーフ種=Morph Mode
+反発バス槽=Repel Bus Slot
+反発半径=Repel Radius
+反発強度=Repel Force
+線進行=Line Progress
+線時差=Line Stagger
+近傍数K=K Neighbors
+法線色比=Normal Col %
 
 [Tips.3D点群@Aul2Box_PixelCloud]
 effect.name=Converts pixels into a 3D point cloud, wireframe mesh, or constellation web with luminance Z-relief and 3D noise.
@@ -7231,6 +8721,19 @@ effect.name=Converts pixels into a 3D point cloud, wireframe mesh, or constellat
 深度霞=Adjusts Depth Fog for 3D Point Cloud (range: 0 to 3000, default: 1200).
 余白=Adjusts Padding for 3D Point Cloud (range: 0 to 800, default: 160).
 シード=Adjusts Seed for 3D Point Cloud (range: 1 to 9999, default: 303).
+形状A=Select Shape A for 3D Point Cloud: Image Plane / Disc / Cylinder / Sphere / Torus / 3D Lattice.
+形状B=Select Shape B for 3D Point Cloud: Image Plane / Disc / Cylinder / Sphere / Torus / 3D Lattice.
+モーフ進行=Adjusts Morph Prog for 3D Point Cloud (range: 0 to 100, default: 0).
+モーフ時差=Adjusts Morph Stagger for 3D Point Cloud (range: 0 to 90, default: 25).
+モーフ順=Select Morph Order for 3D Point Cloud: Sequential / Reverse / Center Out / Edge In / Random.
+モーフ種=Adjusts Morph Mode for 3D Point Cloud (range: 1 to 9999, default: 77).
+反発バス槽=Adjusts Repel Bus Slot for 3D Point Cloud (range: 0 to 16, default: 0).
+反発半径=Adjusts Repel Radius for 3D Point Cloud (range: 10 to 1500, default: 260).
+反発強度=Adjusts Repel Force for 3D Point Cloud (range: -600 to 600, default: 180).
+線進行=Adjusts Line Progress for 3D Point Cloud (range: 0 to 100, default: 100).
+線時差=Adjusts Line Stagger for 3D Point Cloud (range: 0 to 90, default: 30).
+近傍数K=Adjusts K Neighbors for 3D Point Cloud (range: 1 to 8, default: 4).
+法線色比=Adjusts Normal Col % for 3D Point Cloud (range: 0 to 100, default: 0).
 
 [モザイク画@Aul2Box_PixelCloud]
 モザイク画@Aul2Box_PixelCloud=Mosaic Art
@@ -7366,6 +8869,20 @@ Oklab照合=Matches mosaic tiles to folder photos in perceptual Oklab color spac
 3D直描=3D Direct
 余白=Padding
 シード=Seed
+図形ドット=Shape Dots
+枠線ボクセル=Framed Voxels
+ドット図形=Dot Shape
+円=Circle
+四角=Square
+菱=Diamond
+星=Star
+枠線=Wireframe
+枠線率=Border Ratio
+側面塗込=Fill Sides
+変位マップ槽=Disp Map Slot
+線進行=Line Progress
+側面着色=Tint Sides
+側面色=Side Color
 
 [Tips.画素3D展開@Aul2Box_PixelCloud]
 effect.name=Unified 3D pixel engine combining HSLAUVWR voxel expansion (6 morph shapes, plexus & DOF), 3D shard scatter, retro/luma-column 2.5D relief, and multi-layer 3D extrusion.
@@ -7419,6 +8936,13 @@ effect.name=Unified 3D pixel engine combining HSLAUVWR voxel expansion (6 morph 
 3D直描=Toggles 3D Direct on or off for Pixel 3D Field.
 余白=Adjusts Padding for Pixel 3D Field (range: 0 to 800, default: 180).
 シード=Adjusts Seed for Pixel 3D Field (range: 1 to 9999, default: 808).
+ドット図形=Select Dot Shape for Pixel 3D Field: Circle / Square / Diamond / Star / Wireframe.
+枠線率=Adjusts Border Ratio for Pixel 3D Field (range: 5 to 100, default: 22).
+側面塗込=Toggles Fill Sides on or off for Pixel 3D Field.
+変位マップ槽=Adjusts Disp Map Slot for Pixel 3D Field (range: 0 to 16, default: 0).
+線進行=Adjusts Line Progress for Pixel 3D Field (range: 0 to 100, default: 100).
+側面着色=Toggles Tint Sides on or off for Pixel 3D Field.
+側面色=Sets the Side Color used by Pixel 3D Field.
 
 [10万粒子@Aul2Box_Sim]
 10万粒子@Aul2Box_Sim=100K Particles
@@ -7463,6 +8987,11 @@ SPH液体=SPH Fluid
 光帯本数=Ribbon Cnt
 光帯幅=Ribbon W
 旋回速度=Orbit Speed
+SDF衝突=SDF Collide
+3D雨波紋=3D Rain Ripples
+床位置Y=Floor Y
+波紋比率%=Ripple Ratio %
+波紋径=Ripple Rad
 
 [Tips.10万粒子@Aul2Box_Sim]
 effect.name=AVX2-accelerated 100K particle simulator with curl turbulence, 4 strange attractors, 3D rain, vortex field, Boids flocking, SPH fluid, JFA SDF layer collision, and 3D light ribbons.
@@ -7493,6 +9022,10 @@ effect.name=AVX2-accelerated 100K particle simulator with curl turbulence, 4 str
 光帯本数=Adjusts Ribbon Cnt for 100K Particles (range: 0 to 64, default: 24).
 光帯幅=Adjusts Ribbon W for 100K Particles (range: 1 to 24, default: 4.5).
 旋回速度=Adjusts Orbit Speed for 100K Particles (range: -120 to 120, default: 0).
+SDF衝突=Toggles SDF Collide on or off for 100K Particles.
+床位置Y=Adjusts Floor Y for 100K Particles (range: -100 to 100, default: 45).
+波紋比率%=Adjusts Ripple Ratio % for 100K Particles (range: 0 to 100, default: 35).
+波紋径=Adjusts Ripple Rad for 100K Particles (range: 4 to 160, default: 32).
 
 [連結と群衆@Aul2Box_Sim]
 連結と群衆@Aul2Box_Sim=Plexus & Boids
@@ -7522,6 +9055,21 @@ effect.name=AVX2-accelerated 100K particle simulator with curl turbulence, 4 str
 色2=Color 2
 発光暈し=HDR Glow
 乱数種=Random Seed
+放射バースト網=Radial Burst Net
+多角格子網=Poly Mesh Web
+放射バースト設定=Burst Net Opts
+放出時間=Emit Time
+減速係数=Drag Factor
+初期半径=Init Radius
+接続確率%=Link Prob %
+多角格子設定=Poly Mesh Opts
+格子形状=Mesh Shape
+正多角形格子=Regular Poly
+立方体格子=Cube Lattice
+角数分割=Side Splits
+層数=Layers
+点サイズ=Point Size
+点カラー=Point Color
 
 [Tips.連結と群衆@Aul2Box_Sim]
 effect.name=Spatial-hash Plexus network and 3D Boids flocking simulation plus 5 Platonic regular polyhedron wireframe lattices.
@@ -7542,6 +9090,15 @@ effect.name=Spatial-hash Plexus network and 3D Boids flocking simulation plus 5 
 色2=Sets the Color 2 used by Plexus & Boids.
 発光暈し=Toggles HDR Glow on or off for Plexus & Boids.
 乱数種=Adjusts Random Seed for Plexus & Boids (range: 1 to 9999, default: 2026).
+放出時間=Adjusts Emit Time for Plexus & Boids (range: 0.05 to 10, default: 1.2).
+減速係数=Adjusts Drag Factor for Plexus & Boids (range: 0.1 to 10, default: 2.4).
+初期半径=Adjusts Init Radius for Plexus & Boids (range: 0 to 400, default: 24).
+接続確率%=Adjusts Link Prob % for Plexus & Boids (range: 0 to 100, default: 65).
+格子形状=Select Mesh Shape for Plexus & Boids: Regular Poly / Cube Lattice.
+角数分割=Adjusts Side Splits for Plexus & Boids (range: 3 to 16, default: 6).
+層数=Adjusts Layers for Plexus & Boids (range: 1 to 6, default: 3).
+点サイズ=Adjusts Point Size for Plexus & Boids (range: 0 to 24, default: 5).
+点カラー=Sets the Point Color used by Plexus & Boids.
 
 [流体と波紋@Aul2Box_Sim]
 流体と波紋@Aul2Box_Sim=Fluid & Weather
@@ -7575,6 +9132,16 @@ GPU優先=Prefer GPU
 薄膜密度=Film Freq
 気象色=Weather Col
 乱数種=Random Seed
+中心X=Center X
+中心Y=Center Y
+中心位置=Center Pos
+中心乱数%=Center Rand %
+渦巻角度=Swirl Angle
+切替F=Switch Frame
+床位置Y=Floor Y
+波紋比率%=Ripple Ratio %
+波紋径=Ripple Rad
+波紋速度=Ripple Speed
 
 [Tips.流体と波紋@Aul2Box_Sim]
 effect.name=6 procedural simulation generators: 2D MacCormack smoke fluid, wave interference, iridescent bubbles, 3D snow/rain, and speed lines.
@@ -7600,6 +9167,16 @@ GPU優先=Prefers zero-copy native GPU acceleration when installed, falling back
 薄膜密度=Adjusts Film Freq for Fluid & Weather (range: 100 to 1200, default: 480).
 気象色=Sets the Weather Col used by Fluid & Weather.
 乱数種=Adjusts Random Seed for Fluid & Weather (range: 1 to 9999, default: 777).
+中心X=Adjusts Center X for Fluid & Weather (range: -2000 to 2000, default: 0).
+中心Y=Adjusts Center Y for Fluid & Weather (range: -2000 to 2000, default: 0).
+中心位置=Grouped Center Pos parameters for Fluid & Weather.
+中心乱数%=Adjusts Center Rand % for Fluid & Weather (range: 0 to 100, default: 45).
+渦巻角度=Adjusts Swirl Angle for Fluid & Weather (range: -720 to 720, default: 0).
+切替F=Adjusts Switch Frame for Fluid & Weather (range: 1 to 60, default: 2).
+床位置Y=Adjusts Floor Y for Fluid & Weather (range: -100 to 100, default: 38).
+波紋比率%=Adjusts Ripple Ratio % for Fluid & Weather (range: 0 to 100, default: 40).
+波紋径=Adjusts Ripple Rad for Fluid & Weather (range: 4 to 200, default: 36).
+波紋速度=Adjusts Ripple Speed for Fluid & Weather (range: 0.2 to 6, default: 1.6).
 
 [連続体MPM@Aul2Box_Sim]
 連続体MPM@Aul2Box_Sim=MPM & XPBD Sim
@@ -7702,6 +9279,11 @@ CQT配置=CQT Layout
 流れ方向=Scroll Dir
 横スクロール=Horiz Scroll
 縦スクロール=Vert Scroll
+ピーク待機=Peak Hold
+ピーク重力=Peak Gravity
+ピークのみ=Peaks Only
+LED段数=LED Steps
+LED隙間%=LED Gap %
 
 [Tips.棒スペクトル@Aul2Box_Spectrum]
 effect.name=Music visualizer unifying 2D/3D spectrum bars, history waves, 3D audio ribbons, 84-band 12-TET CQT pitch visualizer (bars/mandala/spiral), 12-note chromagram, and scrolling spectrogram.
@@ -7735,6 +9317,11 @@ CQT配置=Select CQT Layout for Bar Spectrum: 84 Bars+Ring / Mandala Ring / 7-Oc
 衝撃感度=Adjusts Onset Sens for Bar Spectrum (range: 0 to 4, default: 1.3).
 時系列幅=Adjusts Time Width for Bar Spectrum (range: 16 to 96, default: 64).
 流れ方向=Select Scroll Dir for Bar Spectrum: Horiz Scroll / Vert Scroll.
+ピーク待機=Adjusts Peak Hold for Bar Spectrum (range: 0 to 60, default: 12).
+ピーク重力=Adjusts Peak Gravity for Bar Spectrum (range: 0.1 to 10, default: 1.45).
+ピークのみ=Toggles Peaks Only on or off for Bar Spectrum.
+LED段数=Adjusts LED Steps for Bar Spectrum (range: 0 to 64, default: 0).
+LED隙間%=Adjusts LED Gap % for Bar Spectrum (range: 0 to 80, default: 22).
 
 [円スペクトル@Aul2Box_Spectrum]
 円スペクトル@Aul2Box_Spectrum=Radial Spectrum
@@ -7822,6 +9409,8 @@ effect.name=Audio visualizer rendering circular ring spectra, 12-note chroma whe
 目盛線=Grid Lines
 帯波設定=Ribbon Opts
 多重層数=Layer Count
+閾値減算=Thresh Sub
+尖鋭化=Sharpen
 
 [Tips.波形オシロ@Aul2Box_Spectrum]
 effect.name=Zero-crossing stabilized rolling oscilloscope waveform and multi-layered HDR glowing waveform ribbons.
@@ -7845,6 +9434,8 @@ effect.name=Zero-crossing stabilized rolling oscilloscope waveform and multi-lay
 ゼロ安定=Locks oscilloscope phase to rising zero-crossings for a rock-steady waveform display.
 目盛線=Toggles Grid Lines on or off for Audio Scope.
 多重層数=Adjusts Layer Count for Audio Scope (range: 1 to 4, default: 2).
+閾値減算=Adjusts Thresh Sub for Audio Scope (range: 0 to 100, default: 0).
+尖鋭化=Adjusts Sharpen for Audio Scope (range: 1 to 6, default: 1.0).
 
 [3D立体波形@Aul2Box_Spectrum]
 3D立体波形@Aul2Box_Spectrum=3D Audio Vis
@@ -7875,6 +9466,22 @@ effect.name=Zero-crossing stabilized rolling oscilloscope waveform and multi-lay
 高域色=Treble Col
 発光暈し=HDR Glow
 発光強度=Glow Power
+3D波格子(ウェイブ)=3D Wave Mesh
+球上音粒子=Sphere Audio Ptc
+3D波格子設定=3D Wave Opts
+奥行行数=Depth Rows
+平坦化回数=Flatten Passes
+ノイズ高=Noise Height
+頂点表示=Show Nodes
+横格子線=Horiz Grid
+縦格子線=Vert Grid
+垂下線=Drop Lines
+球上音粒子設定=Sphere Ptc Opts
+Y位相=Y Phase
+位相速度=Phase Speed
+Y比%=Y Ratio %
+表示列数%=Visible Cols %
+粒子径=Grain Size
 
 [Tips.3D立体波形@Aul2Box_Spectrum]
 effect.name=3D audio visualizer with 6 spatial modes: 3D bars, color plates, wire cubes, ring tunnel, concentric rings, and audio sphere.
@@ -7899,6 +9506,18 @@ effect.name=3D audio visualizer with 6 spatial modes: 3D bars, color plates, wir
 高域色=Sets the Treble Col used by 3D Audio Vis.
 発光暈し=Toggles HDR Glow on or off for 3D Audio Vis.
 発光強度=Adjusts Glow Power for 3D Audio Vis (range: 0 to 3, default: 1.0).
+奥行行数=Adjusts Depth Rows for 3D Audio Vis (range: 4 to 36, default: 16).
+平坦化回数=Adjusts Flatten Passes for 3D Audio Vis (range: 0 to 6, default: 1).
+ノイズ高=Adjusts Noise Height for 3D Audio Vis (range: 0 to 300, default: 35).
+頂点表示=Toggles Show Nodes on or off for 3D Audio Vis.
+横格子線=Toggles Horiz Grid on or off for 3D Audio Vis.
+縦格子線=Toggles Vert Grid on or off for 3D Audio Vis.
+垂下線=Toggles Drop Lines on or off for 3D Audio Vis.
+Y位相=Adjusts Y Phase for 3D Audio Vis (range: -360 to 360, default: 0).
+位相速度=Adjusts Phase Speed for 3D Audio Vis (range: -180 to 180, default: 30).
+Y比%=Adjusts Y Ratio % for 3D Audio Vis (range: 10 to 300, default: 100).
+表示列数%=Adjusts Visible Cols % for 3D Audio Vis (range: 5 to 100, default: 100).
+粒子径=Adjusts Grain Size for 3D Audio Vis (range: 1 to 32, default: 5).
 
 [滑らか曲線@Aul2Box_Spline]
 滑らか曲線@Aul2Box_Spline=Smooth Spline
@@ -7957,6 +9576,11 @@ RMF枠=RMF Frame
 揺らぎ幅=Wiggle Amp
 揺らぎ密=Wiggle Freq
 揺らぎ速=Wiggle Spd
+直線折線=Polyline
+中抜き幅%=Hollow Width %
+束本数=Bundle Count
+束ばらつき=Bundle Spread
+色相幅=Hue Range
 
 [Tips.滑らか曲線@Aul2Box_Spline]
 effect.name=Draws Catmull-Rom, cubic Bezier, TCB, and NURBS splines with end caps, animated dashes, taper profiles, and wiggle.
@@ -7995,6 +9619,10 @@ RMF枠=Enables Bishop Rotation-Minimizing Frames to eliminate sudden ribbon flip
 揺らぎ幅=Adjusts Wiggle Amp for Smooth Spline (range: 0 to 300, default: 0).
 揺らぎ密=Adjusts Wiggle Freq for Smooth Spline (range: 0.5 to 24, default: 4.0).
 揺らぎ速=Adjusts Wiggle Spd for Smooth Spline (range: -10 to 10, default: 1.5).
+中抜き幅%=Adjusts Hollow Width % for Smooth Spline (range: 0 to 95, default: 0).
+束本数=Adjusts Bundle Count for Smooth Spline (range: 1 to 32, default: 1).
+束ばらつき=Adjusts Bundle Spread for Smooth Spline (range: 0 to 200, default: 18).
+色相幅=Adjusts Hue Range for Smooth Spline (range: 0 to 360, default: 60).
 
 [3Dリボン@Aul2Box_Spline]
 3Dリボン@Aul2Box_Spline=3D RMF Ribbon
@@ -8042,6 +9670,9 @@ PGA捻り=PGA Twist
 陰影有効=Shading
 発光量=Emissive
 発光幅=Glow Width
+束本数=Bundle Count
+束ばらつき=Bundle Spread
+色相幅=Hue Range
 
 [Tips.3Dリボン@Aul2Box_Spline]
 effect.name=Builds twist-free Bishop RMF 3D ribbons, tubes, and cross-strips along custom splines, helices, or Lissajous curves.
@@ -8079,6 +9710,9 @@ PGA捻り=Applies Projective Geometric Algebra (PGA) motor twist interpolation a
 陰影有効=Toggles Shading on or off for 3D RMF Ribbon.
 発光量=Adjusts Emissive for 3D RMF Ribbon (range: 0 to 2, default: 0).
 発光幅=Adjusts Glow Width for 3D RMF Ribbon (range: 1.2 to 6, default: 2.4).
+束本数=Adjusts Bundle Count for 3D RMF Ribbon (range: 1 to 32, default: 1).
+束ばらつき=Adjusts Bundle Spread for 3D RMF Ribbon (range: 0 to 200, default: 18).
+色相幅=Adjusts Hue Range for 3D RMF Ribbon (range: 0 to 360, default: 60).
 
 [移動軌跡線@Aul2Box_Spline]
 移動軌跡線@Aul2Box_Spline=Motion Trail
@@ -8126,6 +9760,7 @@ effect.name=Draws dynamic tapered trail ribbons from live object movement histor
 出力非表示=Hide Export
 曲線色=Curve Color
 背景色=BG Color
+区間数=Segments
 
 [Tips.ベジェ軌道@Aul2Box_Spline]
 effect.name=Visual multi-Bezier curve editor that publishes custom easing trajectories to shared slots for Bezier Speed.
@@ -8136,6 +9771,7 @@ effect.name=Visual multi-Bezier curve editor that publishes custom easing trajec
 出力非表示=Displays guide overlays during preview editing only and automatically hides them on final render export.
 曲線色=Sets the Curve Color used by Bezier Track.
 背景色=Sets the BG Color used by Bezier Track.
+区間数=Adjusts Segments for Bezier Track (range: 1 to 6, default: 1).
 
 [ランダムフィルタ@Aul2Box_Stylize]
 ランダムフィルタ@Aul2Box_Stylize=Random Trigger Filter
@@ -8217,6 +9853,23 @@ Twitch抽動=Twitch Glitch
 項目3=Param 3
 値3=Value 3
 強弱連動=Scale Value
+ランダム単色=Rand Tint
+更新間隔F=Step Frames
+白上限=White Max
+黒下限=Black Min
+単色強さ=Tint Amt
+輝度保持=Keep Luma
+色相乱数=Rand Hue
+輝度反転乱数=Rand Luma Inv
+配色方式=Palette Mode
+自由=Free
+パレット乱数=Rand Palette
+パレット順=Palette Order
+色1=Color 1
+色2=Color 2
+色3=Color 3
+色4=Color 4
+単色シード=Tint Seed
 
 [Tips.ランダムフィルタ@Aul2Box_Stylize]
 effect.name=Threshold-driven glitch & random trigger suite uniting Random Raster, Random Color Shift, Twitch Jitter, Random Band Warp, Random Flicker & Zoom, and Custom Threshold Filter.
@@ -8262,6 +9915,19 @@ effect.name=Threshold-driven glitch & random trigger suite uniting Random Raster
 項目3=Sets the Param 3 text string for Random Trigger Filter.
 値3=Adjusts Value 3 for Random Trigger Filter (range: -2000 to 2000, default: 0).
 強弱連動=Scales Param 1–3 values proportionally based on how far the random roll exceeds the low-to-high threshold band.
+更新間隔F=Adjusts Step Frames for Random Trigger Filter (range: 1 to 120, default: 10).
+白上限=Adjusts White Max for Random Trigger Filter (range: 0 to 255, default: 0).
+黒下限=Adjusts Black Min for Random Trigger Filter (range: 0 to 255, default: 0).
+単色強さ=Adjusts Tint Amt for Random Trigger Filter (range: 0 to 100, default: 100).
+輝度保持=Toggles Keep Luma on or off for Random Trigger Filter.
+色相乱数=Toggles Rand Hue on or off for Random Trigger Filter.
+輝度反転乱数=Toggles Rand Luma Inv on or off for Random Trigger Filter.
+配色方式=Select Palette Mode for Random Trigger Filter: Free / Rand Palette / Palette Order.
+色1=Sets the Color 1 used by Random Trigger Filter.
+色2=Sets the Color 2 used by Random Trigger Filter.
+色3=Sets the Color 3 used by Random Trigger Filter.
+色4=Sets the Color 4 used by Random Trigger Filter.
+単色シード=Adjusts Tint Seed for Random Trigger Filter (range: 1 to 9999, default: 1).
 
 [油絵筆致@Aul2Box_Stylize]
 油絵筆致@Aul2Box_Stylize=Painterly Oil
@@ -8298,6 +9964,16 @@ effect.name=Threshold-driven glitch & random trigger suite uniting Random Raster
 背景色=BG Color
 背景透過=Trans BG
 シード=Seed
+線画併用=Mix Line Art
+網形状=Dot Shape
+直線=Linear
+クロス=Cross
+円点=Round Dots
+四角=Square
+十字=Cross
+手描き揺=Hand Jitter
+黒閾値=Black Thresh
+白閾値=White Thresh
 
 [Tips.油絵筆致@Aul2Box_Stylize]
 effect.name=3 artistic renderers: structure-tensor Anisotropic Kuwahara oil painting, analytic cross-hatching, and 3D GGX pointillism.
@@ -8328,6 +10004,11 @@ effect.name=3 artistic renderers: structure-tensor Anisotropic Kuwahara oil pain
 背景色=Sets the BG Color used by Painterly Oil.
 背景透過=Toggles Trans BG on or off for Painterly Oil.
 シード=Adjusts Seed for Painterly Oil (range: 0 to 9999, default: 1).
+線画併用=Toggles Mix Line Art on or off for Painterly Oil.
+網形状=Select Dot Shape for Painterly Oil: Linear / Cross / Round Dots / Square / Cross.
+手描き揺=Adjusts Hand Jitter for Painterly Oil (range: 0 to 100, default: 0).
+黒閾値=Adjusts Black Thresh for Painterly Oil (range: 0 to 100, default: 10).
+白閾値=Adjusts White Thresh for Painterly Oil (range: 0 to 100, default: 92).
 
 [線画スケッチ@Aul2Box_Stylize]
 線画スケッチ@Aul2Box_Stylize=Line & Sketch
@@ -8365,6 +10046,14 @@ Canny=Canny
 階調数=Color Steps
 筆合成=Brush Mix
 筆シード=Brush Seed
+下限閾値=Low Thresh
+変化速度=Anim Speed
+元色保持=Keep Color
+αエッジ抽出=Alpha Edge
+RGB別抽出=Per-RGB Edge
+ズレX=Shift X
+ズレY=Shift Y
+エッジズレ=Edge Offset
 
 [Tips.線画スケッチ@Aul2Box_Stylize]
 effect.name=Versatile line-art and sketch suite: DoG/Scharr/Canny inks, rough lines, manga, edge-preserving, graphite/color pencil, and dry brush.
@@ -8387,6 +10076,14 @@ effect.name=Versatile line-art and sketch suite: DoG/Scharr/Canny inks, rough li
 階調数=Adjusts Color Steps for Line & Sketch (range: 1 to 16, default: 6).
 筆合成=Adjusts Brush Mix for Line & Sketch (range: 0 to 100, default: 100).
 筆シード=Adjusts Brush Seed for Line & Sketch (range: 0 to 9999, default: 1).
+下限閾値=Adjusts Low Thresh for Line & Sketch (range: 0 to 200, default: 15).
+変化速度=Adjusts Anim Speed for Line & Sketch (range: 0 to 10, default: 0).
+元色保持=Toggles Keep Color on or off for Line & Sketch.
+αエッジ抽出=Toggles Alpha Edge on or off for Line & Sketch.
+RGB別抽出=Toggles Per-RGB Edge on or off for Line & Sketch.
+ズレX=Adjusts Shift X for Line & Sketch (range: -100 to 100, default: 0).
+ズレY=Adjusts Shift Y for Line & Sketch (range: -100 to 100, default: 0).
+エッジズレ=Grouped Edge Offset parameters for Line & Sketch.
 
 [ピクセル整列@Aul2Box_Stylize]
 ピクセル整列@Aul2Box_Stylize=Pixel Sort Cell
@@ -8419,6 +10116,18 @@ effect.name=Versatile line-art and sketch suite: DoG/Scharr/Canny inks, rough li
 境界幅=Edge Width
 境界色=Edge Color
 シード=Seed
+幅サイズ=Strip Width
+引き伸ばし=Stretch
+引伸方向=Stretch Dir
+順方向=Forward
+逆方向=Reverse
+中央展開=Center Unfold
+両端展開=Edges Unfold
+領域確認=Show Mask
+元画合成=Comp Source
+蜂の巣回転=Hex Rotate
+隙間補正=Gap Fix
+背景原画=Source BG
 
 [Tips.ピクセル整列@Aul2Box_Stylize]
 effect.name=Fast Oklab pixel sorting plus Voronoi crystal mosaic, fractal facets, tiled web, and beveled honeycomb cells.
@@ -8432,6 +10141,14 @@ effect.name=Fast Oklab pixel sorting plus Voronoi crystal mosaic, fractal facets
 境界幅=Adjusts Edge Width for Pixel Sort Cell (range: 0 to 12, default: 1.5).
 境界色=Sets the Edge Color used by Pixel Sort Cell.
 シード=Adjusts Seed for Pixel Sort Cell (range: 0 to 9999, default: 1).
+幅サイズ=Adjusts Strip Width for Pixel Sort Cell (range: 1 to 16, default: 1).
+引き伸ばし=Adjusts Stretch for Pixel Sort Cell (range: 0 to 100, default: 0).
+引伸方向=Select Stretch Dir for Pixel Sort Cell: Forward / Reverse / Center Unfold / Edges Unfold.
+領域確認=Toggles Show Mask on or off for Pixel Sort Cell.
+元画合成=Toggles Comp Source on or off for Pixel Sort Cell.
+蜂の巣回転=Adjusts Hex Rotate for Pixel Sort Cell (range: -180 to 180, default: 0).
+隙間補正=Adjusts Gap Fix for Pixel Sort Cell (range: 0 to 50, default: 0).
+背景原画=Toggles Source BG on or off for Pixel Sort Cell.
 
 [デジタル崩壊@Aul2Box_Stylize]
 デジタル崩壊@Aul2Box_Stylize=Digital Glitch
@@ -8446,6 +10163,20 @@ DCT崩壊=DCT Crush
 破損率=Corruption
 シード=Seed
 時間連動=Animate
+走査変調設定=Scan Mod Opts
+描画数=Draw Count
+間隔数=Step Count
+幅px=Width px
+方向=Direction
+横=Horizontal
+縦=Vertical
+斜め45=Diag +45°
+斜め-45=Diag -45°
+放射=Radial
+閾値=Threshold
+反転=Invert
+白α=White Alpha
+黒α=Black Alpha
 
 [Tips.デジタル崩壊@Aul2Box_Stylize]
 effect.name=4 digital corruption looks: PCG block glitch, scanline modulator, JPEG artifact compression, and DCT coefficient crush.
@@ -8456,6 +10187,14 @@ effect.name=4 digital corruption looks: PCG block glitch, scanline modulator, JP
 破損率=Adjusts Corruption for Digital Glitch (range: 0 to 100, default: 25).
 シード=Adjusts Seed for Digital Glitch (range: 0 to 9999, default: 1).
 時間連動=Toggles Animate on or off for Digital Glitch.
+描画数=Adjusts Draw Count for Digital Glitch (range: 1 to 100, default: 10).
+間隔数=Adjusts Step Count for Digital Glitch (range: 0 to 100, default: 2).
+幅px=Adjusts Width px for Digital Glitch (range: 1 to 32, default: 2).
+方向=Select Direction for Digital Glitch: Horizontal / Vertical / Diag +45° / Diag -45° / Radial.
+閾値=Adjusts Threshold for Digital Glitch (range: 0 to 255, default: 128).
+反転=Toggles Invert on or off for Digital Glitch.
+白α=Adjusts White Alpha for Digital Glitch (range: 0 to 100, default: 100).
+黒α=Adjusts Black Alpha for Digital Glitch (range: 0 to 100, default: 100).
 
 [VHSテープ@Aul2Box_Stylize]
 VHSテープ@Aul2Box_Stylize=VHS & LED Retro
@@ -8474,6 +10213,13 @@ LED設定=LED Settings
 発光度=LED Glow
 隙間=Gap
 隙間色=Gap Color
+カラー砂嵐=Color Static
+砂嵐設定=Static Opts
+砂嵐強さ=Static Amt
+色彩度=Chroma Sat
+粒子径=Grain Size
+更新FPS=Update FPS
+シード=Seed
 
 [Tips.VHSテープ@Aul2Box_Stylize]
 effect.name=Physically inspired NTSC YIQ VHS tape degradation (chroma bleed, tracking skew, noise) plus LED/CRT pixel-grid displays.
@@ -8488,6 +10234,11 @@ effect.name=Physically inspired NTSC YIQ VHS tape degradation (chroma bleed, tra
 発光度=Adjusts LED Glow for VHS & LED Retro (range: 0 to 100, default: 65).
 隙間=Adjusts Gap for VHS & LED Retro (range: 0 to 100, default: 25).
 隙間色=Sets the Gap Color used by VHS & LED Retro.
+砂嵐強さ=Adjusts Static Amt for VHS & LED Retro (range: 0 to 100, default: 60).
+色彩度=Adjusts Chroma Sat for VHS & LED Retro (range: 0 to 100, default: 85).
+粒子径=Adjusts Grain Size for VHS & LED Retro (range: 1 to 32, default: 1).
+更新FPS=Adjusts Update FPS for VHS & LED Retro (range: 1 to 60, default: 30).
+シード=Adjusts Seed for VHS & LED Retro (range: 0 to 9999, default: 1).
 
 [クラフト加工@Aul2Box_Stylize]
 クラフト加工@Aul2Box_Stylize=Craft Stylize
@@ -8604,6 +10355,8 @@ Z段差=Z Step
 背景色=BG Color
 背景透過=Trans BG
 元合成=Orig Blend
+HSV変化度=HSV Shift
+階層モザイク=Band Mosaic
 
 [Tips.等高線@Aul2Box_Stylize]
 effect.name=Renders gradient-normalized anti-aliased contour lines, terraced hypsometric tints, and 3D Z-stacked topography.
@@ -8620,6 +10373,8 @@ Z段差=Adjusts Z Step for Contour Lines (range: -200 to 200, default: 16).
 背景色=Sets the BG Color used by Contour Lines.
 背景透過=Toggles Trans BG on or off for Contour Lines.
 元合成=Adjusts Orig Blend for Contour Lines (range: 0 to 100, default: 0).
+HSV変化度=Adjusts HSV Shift for Contour Lines (range: -360 to 360, default: 0).
+階層モザイク=Adjusts Band Mosaic for Contour Lines (range: 0 to 64, default: 0).
 
 [質感トゥーン@Aul2Box_Stylize]
 質感トゥーン@Aul2Box_Stylize=Halftone Toon
@@ -8679,6 +10434,33 @@ RGB3版=RGB 3-Plate
 色と合成=Color & Mix
 インク色=Ink Color
 適用率=Mix Ratio
+文字網点=Text Halftone
+透過図形置換=Alpha Tile Swap
+帯別槽CSV=Band Slots CSV
+C網角度=C Dot Angle
+M網角度=M Dot Angle
+Y網角度=Y Dot Angle
+文字網点設定=Text Dot Opts
+網点文字=Halftone Chars
+網点書体=Halftone Font
+文字倍率=Char Scale
+グリッド置換=Grid Replace
+セル径=Cell Size
+配列形式=Grid Pattern
+正方格子=Square Grid
+千鳥交互=Stagger Grid
+横六角形=Flat Hex
+横間隔%=Horiz Gap %
+縦間隔%=Vert Gap %
+枠線太さ=Border Width
+置換図形=Swap Shape
+四角形=Square
+三角形=Triangle
+五角形=Pentagon
+六角形=Hexagon
+星型=Star
+図形回転=Tile Angle
+明暗α反転=Invert Luma α
 
 [Tips.質感トゥーン@Aul2Box_Stylize]
 effect.name=Unifies manga screentone cel-shading with ink outlines, multi-plate CMYK/RGB/spot-color/newsprint print halftones, and monochrome dot/line halftone screens.
@@ -8710,6 +10492,21 @@ effect.name=Unifies manga screentone cel-shading with ink outlines, multi-plate 
 インク色=Sets the Ink Color used by Halftone Toon.
 用紙色=Paper background color used when Paper Color mode is selected.
 適用率=Adjusts Mix Ratio for Halftone Toon (range: 0 to 100, default: 100).
+帯別槽CSV=Sets the Band Slots CSV text string for Halftone Toon.
+C網角度=Adjusts C Dot Angle for Halftone Toon (range: -180 to 180, default: 15).
+M網角度=Adjusts M Dot Angle for Halftone Toon (range: -180 to 180, default: 75).
+Y網角度=Adjusts Y Dot Angle for Halftone Toon (range: -180 to 180, default: 0).
+網点文字=Sets the Halftone Chars text string for Halftone Toon.
+網点書体=Selects the Halftone Font for Halftone Toon.
+文字倍率=Adjusts Char Scale for Halftone Toon (range: 20 to 300, default: 100).
+セル径=Adjusts Cell Size for Halftone Toon (range: 6 to 200, default: 24).
+配列形式=Select Grid Pattern for Halftone Toon: Square Grid / Stagger Grid / Flat Hex.
+横間隔%=Adjusts Horiz Gap % for Halftone Toon (range: 40 to 300, default: 100).
+縦間隔%=Adjusts Vert Gap % for Halftone Toon (range: 40 to 300, default: 100).
+枠線太さ=Adjusts Border Width for Halftone Toon (range: 0 to 200, default: 0).
+置換図形=Select Swap Shape for Halftone Toon: Circle / Square / Triangle / Pentagon / Hexagon / Star.
+図形回転=Adjusts Tile Angle for Halftone Toon (range: -360 to 360, default: 0).
+明暗α反転=Toggles Invert Luma α on or off for Halftone Toon.
 
 [低ポリ幾何@Aul2Box_Stylize]
 低ポリ幾何@Aul2Box_Stylize=Low-Poly & Tile
@@ -8758,6 +10555,13 @@ XY分離=Split XY
 CR5=Catmull-Rom 5
 Lanczos=Lanczos
 拡大補間=Up Filter
+エンボスタイル=Emboss Tiles
++ずれ=+Offset
+タイルサイズ=Tile Size
+縁幅px=Border W px
+立体強度=3D Relief
+光源角度=Light Angle
+不透明度=Opacity
 
 [Tips.低ポリ幾何@Aul2Box_Stylize]
 effect.name=Four GPU geometric stylizers: Delaunay low-poly triangulation, staggered tile mosaic, multi-axis chroma split, and resample mosaic.
@@ -8787,6 +10591,12 @@ effect.name=Four GPU geometric stylizers: Delaunay low-poly triangulation, stagg
 縮小率=Adjusts Downscale for Low-Poly & Tile (range: 1 to 100, default: 14).
 縮小補間=Select Down Filter for Low-Poly & Tile: Nearest / Bilinear / Catmull-Rom 5 / Lanczos.
 拡大補間=Select Up Filter for Low-Poly & Tile: Nearest / Bilinear / Catmull-Rom 5 / Lanczos.
++ずれ=Adjusts +Offset for Low-Poly & Tile (range: -200 to 200, default: 0).
+タイルサイズ=Adjusts Tile Size for Low-Poly & Tile (range: 12 to 1000, default: 100).
+縁幅px=Adjusts Border W px for Low-Poly & Tile (range: 0 to 200, default: 10).
+立体強度=Adjusts 3D Relief for Low-Poly & Tile (range: 0 to 4, default: 1.5).
+光源角度=Adjusts Light Angle for Low-Poly & Tile (range: -360 to 360, default: -45).
+不透明度=Adjusts Opacity for Low-Poly & Tile (range: 0 to 100, default: 100).
 
 [TA定番演出@Aul2Box_Text]
 TA定番演出@Aul2Box_Text=Classic Text FX
@@ -9045,6 +10855,43 @@ XYZ回転=Rot XYZ
 展開角度=Arc Span
 開始角度=Start Angle
 円弧追従=Follow Arc
+開始遅延(秒)=Start Delay (s)
+回転速度=Spin Speed
+飛来角度=Fly-In Angle
+飛来角乱数=Rand Fly Angle
+乱数詳細=Random Opts
+3D速度=3D Speed
+更新間隔(秒)=Step Sec
+3D奥行回転=3D Depth Spin
+透明乱数%=Alpha Rand %
+字間詳細=Tracking Opts
+縦書き=Vertical
+基準位置%=Anchor Pos %
+加減速べき=Ease Power
+フェード有効=Enable Fade
+XY交互=XY Alternate
+退場個別設定=Custom Exit
+退場X=Exit X
+退場Y=Exit Y
+退場Z=Exit Z
+退場位置=Exit Pos
+退場RX=Exit RX
+退場RY=Exit RY
+退場RZ=Exit RZ
+退場回転=Exit Rot
+退場倍率=Exit Scale
+実文字置換=Real Char Swap
+置換候補=Swap Pool
+置換フォント=Swap Font
+置換色=Swap Color
+順初RX=Seq Init RX
+順初RY=Seq Init RY
+順初回転=Seq Init Rot
+スクロ方向=Scroll Dir
+交互=Alternate
+統一右=All Right
+統一左=All Left
+拡大連動=Link Scale
 
 [Tips.TA定番演出@Aul2Box_Text]
 effect.name=All-in-one text animator uniting 27 classic kinetic presets (including 2nd-order spring custom ease & typewriter), 10 extended FX (split, yin-yang, jelly, chain, trail, line reveal), and 6 free/arc layouts.
@@ -9169,6 +11016,38 @@ XYZ回転=Grouped Rot XYZ parameters for Classic Text FX.
 展開角度=Adjusts Arc Span for Classic Text FX (range: -720 to 720, default: 360).
 開始角度=Adjusts Start Angle for Classic Text FX (range: -360 to 360, default: -90).
 円弧追従=Toggles Follow Arc on or off for Classic Text FX.
+開始遅延(秒)=Adjusts Start Delay (s) for Classic Text FX (range: 0 to 30, default: 0).
+回転速度=Adjusts Spin Speed for Classic Text FX (range: -1440 to 1440, default: 360).
+飛来角度=Adjusts Fly-In Angle for Classic Text FX (range: -360 to 360, default: 0).
+飛来角乱数=Toggles Rand Fly Angle on or off for Classic Text FX.
+3D速度=Adjusts 3D Speed for Classic Text FX (range: 0 to 1000, default: 0).
+更新間隔(秒)=Adjusts Step Sec for Classic Text FX (range: 0 to 5, default: 0).
+3D奥行回転=Adjusts 3D Depth Spin for Classic Text FX (range: 0 to 100, default: 0).
+透明乱数%=Adjusts Alpha Rand % for Classic Text FX (range: 0 to 100, default: 0).
+縦書き=Toggles Vertical on or off for Classic Text FX.
+基準位置%=Adjusts Anchor Pos % for Classic Text FX (range: -100 to 100, default: 0).
+加減速べき=Adjusts Ease Power for Classic Text FX (range: 0.5 to 6, default: 3.0).
+フェード有効=Toggles Enable Fade on or off for Classic Text FX.
+XY交互=Toggles XY Alternate on or off for Classic Text FX.
+退場個別設定=Toggles Custom Exit on or off for Classic Text FX.
+退場X=Adjusts Exit X for Classic Text FX (range: -2000 to 2000, default: 0).
+退場Y=Adjusts Exit Y for Classic Text FX (range: -2000 to 2000, default: -64).
+退場Z=Adjusts Exit Z for Classic Text FX (range: -2000 to 2000, default: 0).
+退場位置=Grouped Exit Pos parameters for Classic Text FX.
+退場RX=Adjusts Exit RX for Classic Text FX (range: -720 to 720, default: 0).
+退場RY=Adjusts Exit RY for Classic Text FX (range: -720 to 720, default: 0).
+退場RZ=Adjusts Exit RZ for Classic Text FX (range: -720 to 720, default: 24).
+退場回転=Grouped Exit Rot parameters for Classic Text FX.
+退場倍率=Adjusts Exit Scale for Classic Text FX (range: 0 to 400, default: 55).
+実文字置換=Toggles Real Char Swap on or off for Classic Text FX.
+置換候補=Sets the Swap Pool text string for Classic Text FX.
+置換フォント=Selects the Swap Font for Classic Text FX.
+置換色=Sets the Swap Color used by Classic Text FX.
+順初RX=Adjusts Seq Init RX for Classic Text FX (range: -720 to 720, default: 0).
+順初RY=Adjusts Seq Init RY for Classic Text FX (range: -720 to 720, default: 0).
+順初回転=Grouped Seq Init Rot parameters for Classic Text FX.
+スクロ方向=Select Scroll Dir for Classic Text FX: Alternate / All Right / All Left.
+拡大連動=Toggles Link Scale on or off for Classic Text FX.
 
 [文字グリッチ@Aul2Box_Text]
 文字グリッチ@Aul2Box_Text=Text Glitch
@@ -9275,6 +11154,23 @@ effect.name=Drives per-character spring bounces and luminous flashes from musica
 背景濃さ=BG Opacity
 反転進行=Reverse Dir
 乱数種=Random Seed
+縁色(前)=Edge Col (Pre)
+縁色(後)=Edge Col (Post)
+縁幅px=Border W px
+ロール方向=Roll Dir
+上へ=Upward
+下へ=Downward
+左へ=Leftward
+右へ=Rightward
+最後は中央=End Centered
+縦書き=Vertical
+線位置X%=Line Pos X %
+線位置Y%=Line Pos Y %
+線長さ%=Line Len %
+線太さ%=Line Width %
+表示開始秒=Show Start s
+伸び時間=Stretch Time
+消去開始秒=Erase Start s
 
 [Tips.文字組版@Aul2Box_Text]
 effect.name=Unifies karaoke sweeps, vertical credit rolls, auto background boxes, highlighter bars, wave/circle/fan/3D spiral layouts, and tracking.
@@ -9299,6 +11195,19 @@ effect.name=Unifies karaoke sweeps, vertical credit rolls, auto background boxes
 背景濃さ=Adjusts BG Opacity for Text Layout FX (range: 0 to 100, default: 85).
 反転進行=Toggles Reverse Dir on or off for Text Layout FX.
 乱数種=Adjusts Random Seed for Text Layout FX (range: 1 to 9999, default: 100).
+縁色(前)=Sets the Edge Col (Pre) used by Text Layout FX.
+縁色(後)=Sets the Edge Col (Post) used by Text Layout FX.
+縁幅px=Adjusts Border W px for Text Layout FX (range: 0 to 24, default: 0).
+ロール方向=Select Roll Dir for Text Layout FX: Upward / Downward / Leftward / Rightward.
+最後は中央=Toggles End Centered on or off for Text Layout FX.
+縦書き=Toggles Vertical on or off for Text Layout FX.
+線位置X%=Adjusts Line Pos X % for Text Layout FX (range: -50 to 150, default: 0).
+線位置Y%=Adjusts Line Pos Y % for Text Layout FX (range: -50 to 150, default: 74).
+線長さ%=Adjusts Line Len % for Text Layout FX (range: 5 to 200, default: 100).
+線太さ%=Adjusts Line Width % for Text Layout FX (range: 2 to 100, default: 32).
+表示開始秒=Adjusts Show Start s for Text Layout FX (range: 0 to 30, default: 0).
+伸び時間=Adjusts Stretch Time for Text Layout FX (range: 0.05 to 10, default: 0.6).
+消去開始秒=Adjusts Erase Start s for Text Layout FX (range: 0 to 60, default: 0).
 
 [TA空間場@Aul2Box_Text]
 TA空間場@Aul2Box_Text=TA 3D Fields
@@ -9382,6 +11291,14 @@ TA空間場@Aul2Box_Text=TA 3D Fields
 非対象減=Dim Others
 背景同化=BG Match
 背景平均=BG Sample
+コンテナ制限=Clip Container
+回転X=Rot X
+回転Y=Rot Y
+回転Z=Rot Z
+回転XYZ=Rot XYZ
+逆側色有効=Use Opp Color
+逆側色=Opposite Col
+グラデ槽ID=Grad Slot ID
 
 [Tips.TA空間場@Aul2Box_Text]
 effect.name=Unifies 5 3D spatial text effectors (spherical ripple, point/line/plane, 3D noise, ring focus, radial shadow) with 4 per-character Oklab colorizers and a single-pass combined field+color mode.
@@ -9428,6 +11345,14 @@ effect.name=Unifies 5 3D spatial text effectors (spherical ripple, point/line/pl
 対象個数=Adjusts Item Count for TA 3D Fields (range: 1 to 500, default: 3).
 非対象減=Adjusts Dim Others for TA 3D Fields (range: 0 to 100, default: 0).
 背景平均=Adjusts BG Sample for TA 3D Fields (range: 0 to 48, default: 6).
+コンテナ制限=Toggles Clip Container on or off for TA 3D Fields.
+回転X=Adjusts Rot X for TA 3D Fields (range: -360 to 360, default: 0).
+回転Y=Adjusts Rot Y for TA 3D Fields (range: -360 to 360, default: 0).
+回転Z=Adjusts Rot Z for TA 3D Fields (range: -360 to 360, default: 0).
+回転XYZ=Grouped Rot XYZ parameters for TA 3D Fields.
+逆側色有効=Toggles Use Opp Color on or off for TA 3D Fields.
+逆側色=Sets the Opposite Col used by TA 3D Fields.
+グラデ槽ID=Adjusts Grad Slot ID for TA 3D Fields (range: 0 to 200, default: 0).
 
 [切抜枠文字@Aul2Box_Text]
 切抜枠文字@Aul2Box_Text=Cutout Box Text
@@ -9468,6 +11393,13 @@ effect.name=Unifies 5 3D spatial text effectors (spherical ripple, point/line/pl
 主カラー=Primary Col
 枠カラー=Frame Color
 乱数種=Random Seed
+紙色乱数=Paper Rand Col
+基本色=Base Color
+明暗揺らぎ=Luma Flicker
+全色乱数=Full Rand Col
+傾き幅=Tilt Range
+右糸色=Right Wire Col
+糸を手前=Wire in Front
 
 [Tips.切抜枠文字@Aul2Box_Text]
 effect.name=Wraps individual characters in ransom-cutout cards, 5 geometric badges, hanging threads, folded ribbons, or scrolling bands.
@@ -9488,6 +11420,10 @@ effect.name=Wraps individual characters in ransom-cutout cards, 5 geometric badg
 主カラー=Sets the Primary Col used by Cutout Box Text.
 枠カラー=Sets the Frame Color used by Cutout Box Text.
 乱数種=Adjusts Random Seed for Cutout Box Text (range: 1 to 9999, default: 707).
+紙色乱数=Select Paper Rand Col for Cutout Box Text: Base Color / Luma Flicker / Full Rand Col.
+傾き幅=Adjusts Tilt Range for Cutout Box Text (range: 0 to 90, default: 22).
+右糸色=Sets the Right Wire Col used by Cutout Box Text.
+糸を手前=Toggles Wire in Front on or off for Cutout Box Text.
 
 [文字統合@Aul2Box_Text]
 文字統合@Aul2Box_Text=Text Merge 3D
@@ -9755,6 +11691,31 @@ PC打鍵IME=PC IME Type
 高さ=Height
 出力寸法=Output Size
 乱数種=Random Seed
+当て字変換=Ateji Swap
+文字装飾=Text Deco
+標準=Standard
+影付き=Drop Shadow
+影付き(薄)=Soft Shadow
+縁取り=Outline
+縁取り(細)=Thin Outline
+補助縁色=Sub Edge Col
+削除語句=Delete Words
+削除速度=Delete Speed
+文字ずれ=Char Offset
+解決順=Resolve Order
+昇順=Forward
+降順=Reverse
+乱数=Random
+種別保持=Keep Char Type
+書体CSV=Font CSV
+最小寸法%=Min Size %
+最大寸法%=Max Size %
+文字色乱数=Rand Char Col
+適用確率%=Apply Prob %
+変換種=Convert Mode
+漢字のみ=Kanji Only
+混在=Mixed
+かな=Kana
 
 [Tips.打鍵変換@Aul2Box_Text3D]
 effect.name=Generates 5 typing animations: Japanese IME conversion, mobile multi-tap, Unicode codepoint shift, text swap, and random fonts.
@@ -9782,6 +11743,19 @@ effect.name=Generates 5 typing animations: Japanese IME conversion, mobile multi
 高さ=Adjusts Height for IME Typewriter (range: 256 to 2160, default: 720).
 出力寸法=Grouped Output Size parameters for IME Typewriter.
 乱数種=Adjusts Random Seed for IME Typewriter (range: 1 to 9999, default: 2026).
+文字装飾=Select Text Deco for IME Typewriter: Standard / Drop Shadow / Soft Shadow / Outline / Thin Outline.
+補助縁色=Sets the Sub Edge Col used by IME Typewriter.
+削除語句=Sets the Delete Words text string for IME Typewriter.
+削除速度=Adjusts Delete Speed for IME Typewriter (range: 0.5 to 5, default: 2.0).
+文字ずれ=Adjusts Char Offset for IME Typewriter (range: 0 to 100, default: 35).
+解決順=Select Resolve Order for IME Typewriter: Forward / Reverse / Random.
+種別保持=Toggles Keep Char Type on or off for IME Typewriter.
+書体CSV=Sets the Font CSV text string for IME Typewriter.
+最小寸法%=Adjusts Min Size % for IME Typewriter (range: 20 to 200, default: 70).
+最大寸法%=Adjusts Max Size % for IME Typewriter (range: 20 to 300, default: 130).
+文字色乱数=Toggles Rand Char Col on or off for IME Typewriter.
+適用確率%=Adjusts Apply Prob % for IME Typewriter (range: 0 to 100, default: 100).
+変換種=Select Convert Mode for IME Typewriter: Kanji Only / Mixed / Kana.
 
 [多帯域切替@Aul2Box_Transition]
 多帯域切替@Aul2Box_Transition=Multiband Trans
@@ -9916,6 +11890,8 @@ N角柱=N-Prism
 帯時差=Strip Lag
 方向反転=Reverse Dir
 余白色=BG Color
+スリットロール2=Slit Roll 2
+巻取半径=Roll Radius
 
 [Tips.3D回転切替@Aul2Box_Transition]
 effect.name=3D scene transitions: cube spin, depth swap, cylinder roll, N-prism turn, tile-cube flip, and sliced slide.
@@ -9932,6 +11908,7 @@ effect.name=3D scene transitions: cube spin, depth swap, cylinder roll, N-prism 
 帯時差=Adjusts Strip Lag for 3D Spin Trans (range: 0 to 85, default: 35).
 方向反転=Toggles Reverse Dir on or off for 3D Spin Trans.
 余白色=Sets the BG Color used by 3D Spin Trans.
+巻取半径=Adjusts Roll Radius for 3D Spin Trans (range: 4 to 60, default: 18).
 
 [モザイク切替@Aul2Box_Transition]
 モザイク切替@Aul2Box_Transition=Mosaic Trans
@@ -9970,6 +11947,16 @@ X反転=Flip X
 帯時差=Strip Lag
 押出し=3D Extrude
 境界影=Edge Shadow
+乱数ライン=Rand Lines
+山形帯=Chevron Band
+乱数帯設定=Rand Strip Opts
+分割数=Divisions
+幅乱数=Width Rand
+山形帯設定=Chevron Opts
+帯幅=Strip Width
+角度=Angle
+先端幅%=Lead Width %
+山形高さ=Peak Height
 
 [Tips.モザイク切替@Aul2Box_Transition]
 effect.name=Scene transition uniting pixel-block mosaic ramps, sequenced flipping tile grids, and staggered split slides.
@@ -9989,6 +11976,12 @@ effect.name=Scene transition uniting pixel-block mosaic ramps, sequenced flippin
 帯時差=Adjusts Strip Lag for Mosaic Trans (range: 0 to 85, default: 35).
 押出し=Toggles 3D Extrude on or off for Mosaic Trans.
 境界影=Adjusts Edge Shadow for Mosaic Trans (range: 0 to 1, default: 0.35).
+分割数=Adjusts Divisions for Mosaic Trans (range: 2 to 300, default: 40).
+幅乱数=Adjusts Width Rand for Mosaic Trans (range: 0 to 80, default: 40).
+帯幅=Adjusts Strip Width for Mosaic Trans (range: 8 to 1000, default: 100).
+角度=Adjusts Angle for Mosaic Trans (range: -360 to 360, default: 0).
+先端幅%=Adjusts Lead Width % for Mosaic Trans (range: 0 to 50, default: 35).
+山形高さ=Adjusts Peak Height for Mosaic Trans (range: 4 to 400, default: 50).
 
 [波紋と閃光切@Aul2Box_Transition]
 波紋と閃光切@Aul2Box_Transition=Ripple & Whip
@@ -10046,6 +12039,9 @@ HDR閃光=HDR Flash
 発生時差=Spawn Delay
 波境界=Wave Edge
 波源種=Wave Seed
+間隔変化=Gap Change
+うっすら=Subtle Fade
+水玉角度=Dot Angle
 
 [Tips.波紋と閃光切@Aul2Box_Transition]
 effect.name=Unifies organic ripples, whip pan/zoom/spin, HDR flash/strobe, polka-iris wipes, and multi-source water ripples.
@@ -10081,6 +12077,9 @@ effect.name=Unifies organic ripples, whip pan/zoom/spin, HDR flash/strobe, polka
 発生時差=Adjusts Spawn Delay for Ripple & Whip (range: 0 to 75, default: 45).
 波境界=Adjusts Wave Edge for Ripple & Whip (range: 1 to 40, default: 10).
 波源種=Adjusts Wave Seed for Ripple & Whip (range: 1 to 9999, default: 303).
+間隔変化=Adjusts Gap Change for Ripple & Whip (range: -80 to 80, default: 0).
+うっすら=Toggles Subtle Fade on or off for Ripple & Whip.
+水玉角度=Adjusts Dot Angle for Ripple & Whip (range: -180 to 180, default: 35).
 
 [ドット拡大@Aul2Box_Utility]
 ドット拡大@Aul2Box_Utility=Pixel Upscale
@@ -10090,6 +12089,15 @@ effect.name=Unifies organic ripples, whip pan/zoom/spin, HDR flash/strobe, polka
 格子線幅=Grid Width
 格子色=Grid Color
 高速処理=Fast Path
+独立XY倍率=Split XY Scale
+横倍率%=Scale X %
+縦倍率%=Scale Y %
+独立倍率XY=Scale XY
+補間方式=Interp Mode
+最近傍=Nearest
+双線形=Bilinear
+双三次=Bicubic
+Lanczos=Lanczos
 
 [Tips.ドット拡大@Aul2Box_Utility]
 effect.name=Crisp nearest-neighbor integer pixel-art upscaler with an optional customizable pixel-grid overlay.
@@ -10099,6 +12107,11 @@ effect.name=Crisp nearest-neighbor integer pixel-art upscaler with an optional c
 格子線幅=Adjusts Grid Width for Pixel Upscale (range: 0.5 to 4, default: 1.0).
 格子色=Sets the Grid Color used by Pixel Upscale.
 高速処理=Toggles Fast Path on or off for Pixel Upscale.
+独立XY倍率=Toggles Split XY Scale on or off for Pixel Upscale.
+横倍率%=Adjusts Scale X % for Pixel Upscale (range: 5 to 3200, default: 400).
+縦倍率%=Adjusts Scale Y % for Pixel Upscale (range: 5 to 3200, default: 400).
+独立倍率XY=Grouped Scale XY parameters for Pixel Upscale.
+補間方式=Select Interp Mode for Pixel Upscale: Nearest / Bilinear / Bicubic / Lanczos.
 
 [画面フィット@Aul2Box_Utility]
 画面フィット@Aul2Box_Utility=Fit to Screen
@@ -10123,6 +12136,14 @@ effect.name=Crisp nearest-neighbor integer pixel-art upscaler with an optional c
 上下余白=Margin Y
 余白XY=Margin XY
 整数倍率=Int Scale
+割合配置(%)=Percent Pos (%)
+割合配置設定=Percent Opts
+位置X%=Pos X %
+位置Y%=Pos Y %
+割合XY%=Pos XY %
+基準=Reference
+内側=Inside
+外側=Outside
 
 [Tips.画面フィット@Aul2Box_Utility]
 effect.name=Auto-fits layers to the canvas via contain, cover, fit-width/height, 9-point alignment, margins, and integer snapping.
@@ -10132,6 +12153,10 @@ effect.name=Auto-fits layers to the canvas via contain, cover, fit-width/height,
 上下余白=Adjusts Margin Y for Fit to Screen (range: -1000 to 1000, default: 0).
 余白XY=Grouped Margin XY parameters for Fit to Screen.
 整数倍率=Toggles Int Scale on or off for Fit to Screen.
+位置X%=Adjusts Pos X % for Fit to Screen (range: -100 to 100, default: 0).
+位置Y%=Adjusts Pos Y % for Fit to Screen (range: -100 to 100, default: 0).
+割合XY%=Grouped Pos XY % parameters for Fit to Screen.
+基準=Select Reference for Fit to Screen: Inside / Center / Outside.
 
 [XY微調整@Aul2Box_Utility]
 XY微調整@Aul2Box_Utility=XY Transform
@@ -10162,6 +12187,22 @@ XY微調整@Aul2Box_Utility=XY Transform
 回転Y=Rot Y
 回転Z=Rot Z
 回転XYZ=Rot XYZ
+100/N縮小=100/N Scale
+端塗拡張=Extend Edge
+個別切抜=Per-Obj Crop
+なし=None
+順方向=Forward
+逆方向=Reverse
+中央から=Center Out
+乱数=Random
+交互反転=Alt Flip
+個別影響%=Per-Obj Amt %
+X上書=Override X
+Y上書=Override Y
+Z上書=Override Z
+RX上書=Override RX
+RY上書=Override RY
+RZ上書=Override RZ
 
 [Tips.XY微調整@Aul2Box_Utility]
 effect.name=Precision transform utility for independent XY scale, pivot offset, 4-edge crop, mirroring, and 3-axis rotation.
@@ -10187,6 +12228,16 @@ effect.name=Precision transform utility for independent XY scale, pivot offset, 
 回転Y=Adjusts Rot Y for XY Transform (range: -3600 to 3600, default: 0).
 回転Z=Adjusts Rot Z for XY Transform (range: -3600 to 3600, default: 0).
 回転XYZ=Grouped Rot XYZ parameters for XY Transform.
+100/N縮小=Adjusts 100/N Scale for XY Transform (range: 0 to 100, default: 0).
+端塗拡張=Toggles Extend Edge on or off for XY Transform.
+個別切抜=Select Per-Obj Crop for XY Transform: None / Forward / Reverse / Center Out / Random / Alt Flip.
+個別影響%=Adjusts Per-Obj Amt % for XY Transform (range: 0 to 100, default: 100).
+X上書=Toggles Override X on or off for XY Transform.
+Y上書=Toggles Override Y on or off for XY Transform.
+Z上書=Toggles Override Z on or off for XY Transform.
+RX上書=Toggles Override RX on or off for XY Transform.
+RY上書=Toggles Override RY on or off for XY Transform.
+RZ上書=Toggles Override RZ on or off for XY Transform.
 
 [画像入出力@Aul2Box_Utility]
 画像入出力@Aul2Box_Utility=Image I/O
@@ -10222,6 +12273,9 @@ BMP保存=Save BMP
 BMP色深度=BMP Depth
 24bitRGB=24-bit RGB
 32bitRGBA=32-bit RGBA
+JPG保存=Save JPG
+乱数非重複=No Repeat Rand
+JPG品質=JPG Quality
 
 [Tips.画像入出力@Aul2Box_Utility]
 effect.name=Fast WIC single-image and sequence loader plus safe PNG or BMP export for current frame, target frame, or sequences.
@@ -10239,6 +12293,8 @@ effect.name=Fast WIC single-image and sequence loader plus safe PNG or BMP expor
 対象F=Adjusts Target Frame for Image I/O (range: 0 to 100000, default: 0).
 再保存番号=Increment or change this counter to manually re-trigger a safe PNG export.
 BMP色深度=Select BMP Depth for Image I/O: 24-bit RGB / 32-bit RGBA.
+乱数非重複=Toggles No Repeat Rand on or off for Image I/O.
+JPG品質=Adjusts JPG Quality for Image I/O (range: 1 to 100, default: 90).
 
 [間引と素数@Aul2Box_Utility]
 間引と素数@Aul2Box_Utility=Strobe & Primes
@@ -10253,6 +12309,13 @@ BMP色深度=Select BMP Depth for Image I/O: 24-bit RGB / 32-bit RGBA.
 文字サイズ=Font Size
 表示色=Display Col
 元画重畳=Overlay Src
+フォント=Font
+文字装飾=Text Deco
+ドット標準=Dot Standard
+通常文字=Normal Text
+影付文字=Shadow Text
+縁取文字=Outline Text
+細縁文字=Thin Outline
 
 [Tips.間引と素数@Aul2Box_Utility]
 effect.name=Switches between stepped strobe frame-hold (with optional trail blend) and a prime-sieve badge overlay.
@@ -10265,6 +12328,8 @@ effect.name=Switches between stepped strobe frame-hold (with optional trail blen
 文字サイズ=Adjusts Font Size for Strobe & Primes (range: 4 to 48, default: 16).
 表示色=Sets the Display Col used by Strobe & Primes.
 元画重畳=Toggles Overlay Src on or off for Strobe & Primes.
+フォント=Selects the Font for Strobe & Primes.
+文字装飾=Select Text Deco for Strobe & Primes: Dot Standard / Normal Text / Shadow Text / Outline Text / Thin Outline.
 
 [スロット切替@Aul2Box_Utility]
 スロット切替@Aul2Box_Utility=Slot Switcher
@@ -10310,6 +12375,12 @@ effect.name=Switches between stepped strobe frame-hold (with optional trail blen
 動画速度=Video Speed
 自動収め=Auto Fit
 シード=Seed
+最終番号=Final Index
+中割り色=In-Between Col
+中割り強%=In-Between %
+重複防止=No Repeat
+動画開始秒=Clip Start (s)
+動画終了秒=Clip End (s)
 
 [Tips.スロット切替@Aul2Box_Utility]
 effect.name=Cycles folder images and videos via slot-reel spin, 10 seamless transitions, or randomized clip switching.
@@ -10331,6 +12402,12 @@ effect.name=Cycles folder images and videos via slot-reel spin, 10 seamless tran
 動画速度=Adjusts Video Speed for Slot Switcher (range: 10 to 400, default: 100).
 自動収め=Toggles Auto Fit on or off for Slot Switcher.
 シード=Adjusts Seed for Slot Switcher (range: 1 to 9999, default: 101).
+最終番号=Adjusts Final Index for Slot Switcher (range: 0 to 999, default: 0).
+中割り色=Sets the In-Between Col used by Slot Switcher.
+中割り強%=Adjusts In-Between % for Slot Switcher (range: 0 to 100, default: 0).
+重複防止=Toggles No Repeat on or off for Slot Switcher.
+動画開始秒=Adjusts Clip Start (s) for Slot Switcher (range: 0 to 3600, default: 0).
+動画終了秒=Adjusts Clip End (s) for Slot Switcher (range: 0 to 3600, default: 0).
 
 [4対3端埋め@Aul2Box_Utility]
 4対3端埋め@Aul2Box_Utility=Pillarbox Fill
@@ -10442,6 +12519,10 @@ CR曲線=Catmull-Rom
 重ね本数=Strand Count
 広がり幅=Strand Spread
 ひねり角=Strand Twist
+直角折線=Ortho Line
+全軌跡ガイド=Full Path Guide
+ガイド色=Guide Color
+ガイド太さ=Guide Width
 
 [Tips.Trackingライン@Aul2Box_Spline]
 effect.name=Full 2D/3D Tracking Line with 2-16 draggable anchors, CR/Linear/Bezier/Spiral/Zigzag/Loop modes, dashes, tail wobble, multi-strand twist, and live trajectory bus publishing for Tracking Line FX.
@@ -10471,6 +12552,10 @@ effect.name=Full 2D/3D Tracking Line with 2-16 draggable anchors, CR/Linear/Bezi
 重ね本数=Number of parallel twisted strands (1-16).
 広がり幅=Radial spread distance for multi-strand mode.
 ひねり角=Helical twist angle along the curve for multi-strand mode.
+頂点座標=Sets the Control Points for Tracking Line (2D/3D).
+全軌跡ガイド=Toggles Full Path Guide on or off for Tracking Line (2D/3D).
+ガイド色=Sets the Guide Color used by Tracking Line (2D/3D).
+ガイド太さ=Adjusts Guide Width for Tracking Line (2D/3D) (range: 0.5 to 100, default: 4).
 
 [Trackingライン適用@Aul2Box_Motion]
 Trackingライン適用@Aul2Box_Motion=Tracking Line FX (Easy & Attach)
@@ -10499,6 +12584,16 @@ CR曲線=Catmull-Rom
 角度補正=Angle Offset
 末尾縮小%=Tail Scale %
 末尾透明%=Tail Fade %
+レイヤ軌跡=Layer Trail
+バス追従設定=Bus Follow Opts
+レイヤ軌跡設定=Layer Trail Opts
+時間間隔ms=Interval (ms)
+X追従=Follow X
+Y追従=Follow Y
+Z追従=Follow Z
+中央非表示=Hide Center
+乱数ずらし=Rand Offset
+シード=Seed
 
 [Tips.Trackingライン適用@Aul2Box_Motion]
 effect.name=Unifies Tim Tracking Line Easy (stamp current object along 2-16 draggable anchors) and Tetsu Attach-on-Line / Trail Placement (ride any Tracking Line bus slot with optional tangent alignment and copies).
@@ -10518,6 +12613,322 @@ effect.name=Unifies Tim Tracking Line Easy (stamp current object along 2-16 drag
 角度補正=Additional rotation angle offset in degrees.
 末尾縮小%=Scale percentage toward the trailing end.
 末尾透明%=Fade-out transparency percentage toward the trailing end.
+頂点座標=Sets the Control Points for Tracking Line FX (Easy & Attach).
+時間間隔ms=Adjusts Interval (ms) for Tracking Line FX (Easy & Attach) (range: 1 to 2000, default: 50).
+X追従=Toggles Follow X on or off for Tracking Line FX (Easy & Attach).
+Y追従=Toggles Follow Y on or off for Tracking Line FX (Easy & Attach).
+Z追従=Toggles Follow Z on or off for Tracking Line FX (Easy & Attach).
+中央非表示=Toggles Hide Center on or off for Tracking Line FX (Easy & Attach).
+乱数ずらし=Adjusts Rand Offset for Tracking Line FX (Easy & Attach) (range: 0 to 500, default: 0).
+シード=Adjusts Seed for Tracking Line FX (Easy & Attach) (range: 1 to 9999, default: 101).
+
+[中点無視@Aul2Box_Ease]
+中点無視@Aul2Box_Ease=Ignore Midpoints
+設定番号=Config ID
+補間種=Interp Mode
+設定従属=From Config
+直線=Linear
+加減速=Ease InOut
+減速=Ease Out
+加速=Ease In
+Penner=Penner
+Penner番=Penner ID
+全体化=Full Object
+
+[Tips.中点無視@Aul2Box_Ease]
+effect.name=TrackBar easing method that smoothly bridges across midpoints marked in Midpoint Ignore Config, supporting Linear, Ease In/Out, and 41 Penner curves.
+設定番号=Config slot index (1 to 16) matching the Midpoint Ignore Config filter to read.
+補間種=Select Interp Mode for Ignore Midpoints: From Config / Linear / Ease InOut / Ease Out / Ease In / Penner.
+Penner番=Sets the Penner ID parameter for Ignore Midpoints (default: 12).
+全体化=Toggles Full Object on or off for Ignore Midpoints.
+
+[バス追従配置@Aul2Box_LayerBus]
+バス追従配置@Aul2Box_LayerBus=Bus Follow Layout
+連動種別=Link Mode
+テーブル入格=Table Cell
+筆跡先端追従=Stroke Tip
+テーブル入格設定=Table Cell Opts
+表スロット=Table Slot
+行番号=Row Index
+列番号=Col Index
+連番配置=Index Layout
+固定セル=Fixed Cell
+横順自動=Auto Row-Major
+縦順自動=Auto Col-Major
+サイズ調整=Size Fit
+なし=None
+収める=Contain
+埋める=Cover
+縮小のみ=Shrink Only
+内側余白=Inner Padding
+筆跡先端設定=Stroke Tip Opts
+参照層(0:最新)=Ref Layer (0:New)
+進行方向回転=Align Tangent
+角度補正=Angle Offset
+未描画時非表示=Hide if Empty
+位置補正=Pos Offset
+補正X=Offset X
+補正Y=Offset Y
+補正XY=Offset XY
+適用率=Mix Ratio
+
+[Tips.バス追従配置@Aul2Box_LayerBus]
+effect.name=Bus-driven layout filter that auto-fits objects into shared table cells or attaches them to a stroke trail tip with optional tangent rotation.
+連動種別=Select Link Mode for Bus Follow Layout: Table Cell / Stroke Tip.
+表スロット=Adjusts Table Slot for Bus Follow Layout (range: 1 to 16, default: 1).
+行番号=Adjusts Row Index for Bus Follow Layout (range: 1 to 16, default: 1).
+列番号=Adjusts Col Index for Bus Follow Layout (range: 1 to 16, default: 1).
+連番配置=Select Index Layout for Bus Follow Layout: Fixed Cell / Auto Row-Major / Auto Col-Major.
+サイズ調整=Select Size Fit for Bus Follow Layout: None / Contain / Cover / Shrink Only.
+内側余白=Adjusts Inner Padding for Bus Follow Layout (range: 0 to 200, default: 8).
+参照層(0:最新)=Adjusts Ref Layer (0:New) for Bus Follow Layout (range: 0 to 100, default: 0).
+進行方向回転=Toggles Align Tangent on or off for Bus Follow Layout.
+角度補正=Adjusts Angle Offset for Bus Follow Layout (range: -360 to 360, default: 0).
+未描画時非表示=Toggles Hide if Empty on or off for Bus Follow Layout.
+補正X=Adjusts Offset X for Bus Follow Layout (range: -2000 to 2000, default: 0).
+補正Y=Adjusts Offset Y for Bus Follow Layout (range: -2000 to 2000, default: 0).
+補正XY=Grouped Offset XY parameters for Bus Follow Layout.
+適用率=Adjusts Mix Ratio for Bus Follow Layout (range: 0 to 100, default: 100).
+
+[レイヤ連動駆動@Aul2Box_LayerBus]
+レイヤ連動駆動@Aul2Box_LayerBus=Layer Link Driver
+駆動方式=Drive Mode
+運動記録=Record Motion
+目標駆動=Target Driver
+音帯域駆動=Audio Band Drv
+鏡像親子=Mirror Parent
+スロット=Slot
+目標参照=Target Source
+参照運動量=Source Metric
+座標X=Pos X
+座標Y=Pos Y
+座標Z=Pos Z
+速度=Speed
+加速度=Accel
+回転X=Rot X
+回転Y=Rot Y
+回転Z=Rot Z
+拡大率=Scale
+不透明度=Opacity
+音帯域設定=Audio Band Opts
+帯域分割数=Band Splits
+取得帯域=Target Band
+音量基準=Audio Ref Lv
+駆動マッピング=Driver Mapping
+駆動対象=Drive Target
+位置X(ox)=Pos X (ox)
+位置Y(oy)=Pos Y (oy)
+位置Z(oz)=Pos Z (oz)
+回転X(rx)=Rot X (rx)
+回転Y(ry)=Rot Y (ry)
+回転Z(rz)=Rot Z (rz)
+拡大率(zoom)=Scale (zoom)
+不透明度(alpha)=Opacity (alpha)
+ぼかし=Blur
+発光=Glow
+モザイク=Mosaic
+倍率%=Multiplier %
+オフセット=Offset
+下限値=Min Limit
+上限値=Max Limit
+現在値に加算=Add to Current
+時間差設定=Delay Settings
+時間差(ms)=Time Delay (ms)
+鏡像親子設定=Mirror Opts
+対称モード=Symmetry Mode
+なし(親子)=None (Parent)
+X面対称=Mirror X
+Y面対称=Mirror Y
+Z面対称=Mirror Z
+点対称=Point Mirror
+対称中心X=Sym Center X
+対称中心Y=Sym Center Y
+対称中心Z=Sym Center Z
+対称中心XYZ=Sym Center XYZ
+座標継承=Inherit Pos
+回転継承=Inherit Rot
+拡大継承=Inherit Scl
+透明継承=Inherit Alp
+適用率=Mix Ratio
+
+[Tips.レイヤ連動駆動@Aul2Box_LayerBus]
+effect.name=Cross-layer driver hub combining motion telemetry recording, target parameter modulation, audio-band driving, and mirrored parent-child symmetry.
+駆動方式=Select Drive Mode for Layer Link Driver: Record Motion / Target Driver / Audio Band Drv / Mirror Parent.
+スロット=Adjusts Slot for Layer Link Driver (range: 1 to 16, default: 1).
+参照運動量=Select Source Metric for Layer Link Driver: Pos X / Pos Y / Pos Z / Speed / Accel / Rot X / Rot Y / Rot Z (10 total).
+帯域分割数=Adjusts Band Splits for Layer Link Driver (range: 4 to 128, default: 32).
+取得帯域=Adjusts Target Band for Layer Link Driver (range: 1 to 128, default: 4).
+音量基準=Adjusts Audio Ref Lv for Layer Link Driver (range: 10 to 50000, default: 4000).
+駆動対象=Select Drive Target for Layer Link Driver: Pos X (ox) / Pos Y (oy) / Pos Z (oz) / Rot X (rx) / Rot Y (ry) / Rot Z (rz) / Scale (zoom) / Opacity (alpha) (11 total).
+倍率%=Adjusts Multiplier % for Layer Link Driver (range: -500 to 500, default: 100).
+オフセット=Adjusts Offset for Layer Link Driver (range: -2000 to 2000, default: 0).
+下限値=Adjusts Min Limit for Layer Link Driver (range: -5000 to 5000, default: -2000).
+上限値=Adjusts Max Limit for Layer Link Driver (range: -5000 to 5000, default: 2000).
+現在値に加算=Toggles Add to Current on or off for Layer Link Driver.
+時間差(ms)=Adjusts Time Delay (ms) for Layer Link Driver (range: -3000 to 3000, default: 0).
+対称モード=Select Symmetry Mode for Layer Link Driver: None (Parent) / Mirror X / Mirror Y / Mirror Z / Point Mirror.
+対称中心X=Adjusts Sym Center X for Layer Link Driver (range: -4000 to 4000, default: 0).
+対称中心Y=Adjusts Sym Center Y for Layer Link Driver (range: -4000 to 4000, default: 0).
+対称中心Z=Adjusts Sym Center Z for Layer Link Driver (range: -4000 to 4000, default: 0).
+対称中心XYZ=Grouped Sym Center XYZ parameters for Layer Link Driver.
+座標継承=Toggles Inherit Pos on or off for Layer Link Driver.
+回転継承=Toggles Inherit Rot on or off for Layer Link Driver.
+拡大継承=Toggles Inherit Scl on or off for Layer Link Driver.
+透明継承=Toggles Inherit Alp on or off for Layer Link Driver.
+適用率=Adjusts Mix Ratio for Layer Link Driver (range: 0 to 100, default: 100).
+
+[座標レイアウト槽@Aul2Box_LayerBus]
+座標レイアウト槽@Aul2Box_LayerBus=Layout Coord Bus
+役割=Role
+レイアウト格納(親)=Store Layout (P)
+個別再配置モーフ(子)=Morph Layout (C)
+パラメータ送信=Send Params
+パラメータ受信=Recv Params
+スロット=Slot
+格納設定=Store Settings
+基準座標含む=Incl Base Pos
+既存に追加合成=Append to Slot
+格納元を非表示=Hide Source
+再配置モーフ設定=Morph Opts
+適用率=Mix Ratio
+番号入替=Index Order
+順番通り=In Order
+逆順=Reverse
+乱数入替=Shuffle
+シフト=Shift
+入替シード=Shuffle Seed
+シフト量=Shift Amt
+X倍率=X Scale
+Y倍率=Y Scale
+Z倍率=Z Scale
+XYZ倍率=XYZ Scale
+回転継承=Inherit Rot
+拡大継承=Inherit Scl
+透明継承=Inherit Alp
+パラメータ受信設定=Param Recv Opts
+座標重み=Pos Weight
+回転重み=Rot Weight
+拡大重み=Scale Weight
+透明重み=Alpha Weight
+絶対座標で一致=Match Abs Pos
+
+[Tips.座標レイアウト槽@Aul2Box_LayerBus]
+effect.name=Layout bus hub that stores per-object coordinates into shared slots for cross-layer morphing, index shuffling, and transform send/receive.
+役割=Select Role for Layout Coord Bus: Store Layout (P) / Morph Layout (C) / Send Params / Recv Params.
+スロット=Adjusts Slot for Layout Coord Bus (range: 1 to 16, default: 1).
+基準座標含む=Toggles Incl Base Pos on or off for Layout Coord Bus.
+既存に追加合成=Toggles Append to Slot on or off for Layout Coord Bus.
+格納元を非表示=Toggles Hide Source on or off for Layout Coord Bus.
+適用率=Adjusts Mix Ratio for Layout Coord Bus (range: 0 to 100, default: 100).
+番号入替=Select Index Order for Layout Coord Bus: In Order / Reverse / Shuffle / Shift.
+入替シード=Adjusts Shuffle Seed for Layout Coord Bus (range: 0 to 9999, default: 1).
+シフト量=Adjusts Shift Amt for Layout Coord Bus (range: -256 to 256, default: 0).
+X倍率=Adjusts X Scale for Layout Coord Bus (range: -300 to 300, default: 100).
+Y倍率=Adjusts Y Scale for Layout Coord Bus (range: -300 to 300, default: 100).
+Z倍率=Adjusts Z Scale for Layout Coord Bus (range: -300 to 300, default: 100).
+XYZ倍率=Grouped XYZ Scale parameters for Layout Coord Bus.
+回転継承=Toggles Inherit Rot on or off for Layout Coord Bus.
+拡大継承=Toggles Inherit Scl on or off for Layout Coord Bus.
+透明継承=Toggles Inherit Alp on or off for Layout Coord Bus.
+座標重み=Adjusts Pos Weight for Layout Coord Bus (range: 0 to 100, default: 100).
+回転重み=Adjusts Rot Weight for Layout Coord Bus (range: 0 to 100, default: 100).
+拡大重み=Adjusts Scale Weight for Layout Coord Bus (range: 0 to 100, default: 100).
+透明重み=Adjusts Alpha Weight for Layout Coord Bus (range: 0 to 100, default: 100).
+絶対座標で一致=Toggles Match Abs Pos on or off for Layout Coord Bus.
+
+[自在文字配置@Aul2Box_Text3D]
+自在文字配置@Aul2Box_Text3D=Freeform Char Layout
+テキスト=Text
+基本書体=Base Font
+基本寸法=Base Size
+基本字間=Base Tracking
+行間倍率=Line Spacing
+文字装飾=Text Deco
+標準=Standard
+影付き=Drop Shadow
+影付き(薄)=Soft Shadow
+縁取り=Outline
+縁取り(細)=Thin Outline
+太字=Bold
+基本色=Base Color
+縁取色=Outline Col
+個別上書き(CSV)=Per-Char CSV
+寸法CSV=Size CSV
+書体CSV=Font CSV
+文字色CSV=Color CSV
+Z位置CSV=Z Pos CSV
+Z回転CSV=Z Rot CSV
+縦横比CSV=Aspect CSV
+アンカー・乱数・漂流=Anchor / Drift
+アンカー配置=Use Anchors
+文字座標=Char Coords
+Z乱数幅=Z Rand Range
+回転乱数=Rot Random
+漂流X=Drift X
+漂流Y=Drift Y
+漂流Z=Drift Z
+漂流速度=Drift Speed
+回転速度=Spin Speed
+乱数種=Random Seed
+出力設定=Output Opts
+画幅=Canvas W
+高さ=Height
+出力寸法=Output Size
+
+[Tips.自在文字配置@Aul2Box_Text3D]
+effect.name=Freeform per-character text object supporting CSV overrides for font, size, color, Z depth, rotation, and aspect ratio, plus 32 XY anchors and 3D drift.
+テキスト=Sets the Text for Freeform Char Layout.
+基本書体=Selects the Base Font for Freeform Char Layout.
+基本寸法=Adjusts Base Size for Freeform Char Layout (range: 12 to 256, default: 72).
+基本字間=Adjusts Base Tracking for Freeform Char Layout (range: -60 to 200, default: 12).
+行間倍率=Adjusts Line Spacing for Freeform Char Layout (range: 50 to 300, default: 130).
+文字装飾=Select Text Deco for Freeform Char Layout: Standard / Drop Shadow / Soft Shadow / Outline / Thin Outline.
+太字=Toggles Bold on or off for Freeform Char Layout.
+基本色=Sets the Base Color used by Freeform Char Layout.
+縁取色=Sets the Outline Col used by Freeform Char Layout.
+寸法CSV=Sets the Size CSV text string for Freeform Char Layout.
+書体CSV=Sets the Font CSV text string for Freeform Char Layout.
+文字色CSV=Sets the Color CSV text string for Freeform Char Layout.
+Z位置CSV=Sets the Z Pos CSV text string for Freeform Char Layout.
+Z回転CSV=Sets the Z Rot CSV text string for Freeform Char Layout.
+縦横比CSV=Sets the Aspect CSV text string for Freeform Char Layout.
+アンカー配置=Toggles Use Anchors on or off for Freeform Char Layout.
+文字座標=Sets the Char Coords for Freeform Char Layout.
+Z乱数幅=Adjusts Z Rand Range for Freeform Char Layout (range: 0 to 1500, default: 0).
+回転乱数=Adjusts Rot Random for Freeform Char Layout (range: 0 to 360, default: 0).
+漂流X=Adjusts Drift X for Freeform Char Layout (range: -500 to 500, default: 0).
+漂流Y=Adjusts Drift Y for Freeform Char Layout (range: -500 to 500, default: 0).
+漂流Z=Adjusts Drift Z for Freeform Char Layout (range: -500 to 500, default: 0).
+漂流速度=Grouped Drift Speed parameters for Freeform Char Layout.
+回転速度=Adjusts Spin Speed for Freeform Char Layout (range: -360 to 360, default: 0).
+乱数種=Adjusts Random Seed for Freeform Char Layout (range: 1 to 9999, default: 2026).
+画幅=Adjusts Canvas W for Freeform Char Layout (range: 256 to 3840, default: 1280).
+高さ=Adjusts Height for Freeform Char Layout (range: 256 to 2160, default: 720).
+出力寸法=Grouped Output Size parameters for Freeform Char Layout.
+
+[中点無視設定@Aul2Box_Utility]
+中点無視設定@Aul2Box_Utility=Midpoint Ignore Config
+設定番号=Config ID
+無視中点CSV=Ignore IDs CSV
+全体化=Full Object
+補間種=Interp Mode
+直線=Linear
+加減速=Ease InOut
+減速=Ease Out
+加速=Ease In
+Sin加減=Sine InOut
+Back出=Back Out
+Elastic出=Elastic Out
+Bounce出=Bounce Out
+Penner番号=Penner ID
+
+[Tips.中点無視設定@Aul2Box_Utility]
+effect.name=Publishes a CSV list of midpoint indices to ignore and an interpolation mode to a shared config slot read by the Ignore Midpoints TrackBar easing.
+設定番号=Adjusts Config ID for Midpoint Ignore Config (range: 1 to 16, default: 1).
+無視中点CSV=Comma-separated 1-based midpoint indices to bridge smoothly across (e.g. 1,2,4).
+全体化=Toggles Full Object on or off for Midpoint Ignore Config.
+補間種=Select Interp Mode for Midpoint Ignore Config: Linear / Ease InOut / Ease Out / Ease In / Sine InOut / Back Out / Elastic Out / Bounce Out (9 total).
+Penner番号=Adjusts Penner ID for Midpoint Ignore Config (range: 1 to 41, default: 12).
 
 [Effect]
 Aul2Box=Aul2Box
@@ -10546,3 +12957,198 @@ Aul2Box\音図形=Aul2Box\Audio Vis
 Aul2Box\イージング=Aul2Box\Easing
 Aul2Box\カメラ=Aul2Box\Camera
 Aul2Box\切替演出=Aul2Box\Transitions
+音リアクト@Aul2Box_Audio=Audio React
+音声バス@Aul2Box_Audio=Audio Bus
+画像波形@Aul2Box_Audio=Image Waveform
+抗閃光発光@Aul2Box_Blur=AntiFlicker Glow
+CAS鮮鋭化@Aul2Box_Blur=CAS Sharpen
+光条星芒@Aul2Box_Blur=Star Glint
+レンズボケ@Aul2Box_Blur=Lens Bokeh
+動感ブラー@Aul2Box_Blur=Motion Blur
+エッジ保持@Aul2Box_Blur=Edge-Aware Blur
+畳み込み核@Aul2Box_Blur=Convolution
+領域内処理@Aul2Box_Blur=Region Blur/Mos
+螺旋カメラ@Aul2Box_Camera=Helix Camera
+カメラ揺れ@Aul2Box_Camera=Camera Shake
+平行カメラ@Aul2Box_Camera=Ortho Camera
+自動追従@Aul2Box_Camera=Auto Follow Cam
+シネマ調色@Aul2Box_Color=Cinema Grade
+グラデ地図@Aul2Box_Color=Gradient Map
+3DLUT@Aul2Box_Color=3D LUT & Match
+減色と形態@Aul2Box_Color=Quant & Morph
+ディザ二値@Aul2Box_Color=Dither Binarize
+ハレーション@Aul2Box_Color=Film Halation
+階調カーブ@Aul2Box_Color=Tone Curves
+色域ミキサ@Aul2Box_Color=Channel & Hue
+自動補正@Aul2Box_Color=Auto Tone/Grain
+環境馴染み@Aul2Box_Color=Env Match & Wrap
+解析補間@Aul2Box_Ease=Analytic Ease
+物理バネ@Aul2Box_Ease=Spring Ease
+ベジェ速度@Aul2Box_Ease=Bezier Speed
+間引と音連動@Aul2Box_Ease=Step & Audio
+中点無視@Aul2Box_Ease=Ignore Midpoints
+ガラス破砕@Aul2Box_Fracture=Glass Shatter
+斬撃カット@Aul2Box_Fracture=Slash Cut
+ジグソー@Aul2Box_Fracture=Jigsaw Shatter
+ドミノ倒壊@Aul2Box_Fracture=Domino Collapse
+燃焼と溶解@Aul2Box_Fracture=Burn & Melt
+インク飛沫@Aul2Box_GFX=Ink Splatter
+紙飛行機@Aul2Box_GFX=Paper & Confetti
+スマート矢印@Aul2Box_GFX=Smart Arrow
+魔法陣HUD@Aul2Box_GFX=Magic Circle HUD
+和柄模様@Aul2Box_GFX=Wagara Patterns
+装飾枠線@Aul2Box_GFX=Deco Frames
+分岐稲妻@Aul2Box_GFX=Branch Lightning
+時計と図表@Aul2Box_GFX=Clock & Charts
+光学と質感@Aul2Box_GFX=Optical & Tex
+動的図形@Aul2Box_GFX=Dynamic Shapes
+UI基本図形@Aul2Box_GFX=UI Primitives
+運動図形@Aul2Box_GFX=Kinetic Shapes
+順次出現形@Aul2Box_GFX=Stagger Shapes
+色彩スコープ@Aul2Box_GFX=Color Scopes
+テーブル罫線@Aul2Box_GFX=Table Grid
+造形図形@Aul2Box_GFX=Craft Shapes
+スプライト字@Aul2Box_GFX=Sprite Font
+編集画面UI@Aul2Box_GFX=Editor Mock UI
+計測補助@Aul2Box_GFX=Measure Guides
+残像遅延@Aul2Box_LayerBus=Trail & Delay
+共有バッファ@Aul2Box_LayerBus=Shared Buffer
+ボーンIK@Aul2Box_LayerBus=Bone IK
+疑似グループ@Aul2Box_LayerBus=Virtual Group
+視差配置@Aul2Box_LayerBus=Parallax Layer
+前フレーム差@Aul2Box_LayerBus=Frame Diff
+個別遅延@Aul2Box_LayerBus=Char Delay
+レイヤ連結線@Aul2Box_LayerBus=Layer Connector
+2D投影追従@Aul2Box_LayerBus=3D-to-2D Track
+範囲変化@Aul2Box_LayerBus=Proximity Field
+バス追従配置@Aul2Box_LayerBus=Bus Follow Layout
+レイヤ連動駆動@Aul2Box_LayerBus=Layer Link Driver
+座標レイアウト槽@Aul2Box_LayerBus=Layout Coord Bus
+3D配列@Aul2Box_Layout3D=3D Array Layout
+3D螺旋軌道@Aul2Box_Layout3D=3D Helix Path
+3D貼付立体@Aul2Box_Layout3D=3D Mapped Solid
+追従目標点@Aul2Box_Layout3D=Track Target
+ベジェ移動@Aul2Box_Layout3D=Bezier Motion
+連番配列@Aul2Box_Layout3D=Seq 3D Array
+3D円軌道@Aul2Box_Layout3D=3D Orbit Wrap
+パペット@Aul2Box_Lens=Puppet Pin
+レンズ歪み@Aul2Box_Lens=Lens Distortion
+四点透視@Aul2Box_Lens=4-Point Warp
+等角変形@Aul2Box_Lens=Conformal Warp
+タイル配置@Aul2Box_Lens=Motion Tile
+光学波紋@Aul2Box_Lens=Optics & Ripple
+伸縮と変形@Aul2Box_Lens=Stretch & Kaleid
+風揺れ布@Aul2Box_Lens=Wind & Flag 3D
+画像モーフ@Aul2Box_Lens=Image Morph 2D
+輝度伸縮光@Aul2Box_Lens=Luma Ray Extrude
+流体反応@Aul2Box_Lens=2D Fluid & Reaction-Diffusion
+2D間接光@Aul2Box_Light=2D Global Illum
+体積光線@Aul2Box_Light=Volumetric Rays
+プラズマ弧@Aul2Box_Light=Plasma Arc
+光学フレア@Aul2Box_Light=Optical Flare
+3D光源@Aul2Box_Light=3D Light Bus
+3D材質光@Aul2Box_Light=3D Material Lit
+輝度マップ保存@Aul2Box_Mask=Save Luma Map
+ハーフトーン抜@Aul2Box_Mask=Halftone Mask
+図形マスク@Aul2Box_Mask=Shape Mask
+高度合成@Aul2Box_Mask=Pro Blend Alpha
+多帯域融合@Aul2Box_Mask=Multiband Blend
+影とリム光@Aul2Box_Mask=Shadow & Rim
+解析ワイプ@Aul2Box_Mask=Analytic Wipe
+特殊クリップ@Aul2Box_Mask=Special Clip
+筆跡マスク@Aul2Box_Mask=Brush Path Mask
+背景差分抜@Aul2Box_Mask=BG Diff Keyer
+滑らか縁取@Aul2Box_Mask=Smooth SDF Edge
+3Dモデル@Aul2Box_Model3D=3D Model
+基本3D立体@Aul2Box_Model3D=3D Primitives
+3Dトンネル@Aul2Box_Model3D=3D Cyber Tunnel
+定番登場@Aul2Box_Motion=Classic Intro
+カード折紙@Aul2Box_Motion=Card & Origami
+展開と立方@Aul2Box_Motion=Unfold & Cube
+複製配列@Aul2Box_Motion=Repeater Array
+枠と輪郭@Aul2Box_Motion=Box & Contour
+塗りと焦げ@Aul2Box_Motion=Paint & Burn FX
+硝子と斜影@Aul2Box_Motion=Glass & Hatch
+分割登場@Aul2Box_Motion=Split Reveal
+スライド切替@Aul2Box_Motion=Slide Wipe FX
+動的グリッド@Aul2Box_Motion=Dynamic Grid
+巻物と渦3D@Aul2Box_Motion=3D Scroll/Vortex
+周回と軌道@Aul2Box_Motion=Orbit & Path FX
+パズル組替@Aul2Box_Motion=Puzzle & Burst
+弾幕と追向@Aul2Box_Motion=Barrage & Aim
+Trackingライン適用@Aul2Box_Motion=Tracking Line FX (Easy & Attach)
+粒子本体@Aul2Box_Particle=Particle Emitter
+発生パス@Aul2Box_Particle=Emit Path Mod
+寿命と表裏@Aul2Box_Particle=Life & Flip Mod
+回転と向@Aul2Box_Particle=Spin & Aim Mod
+風と乱流@Aul2Box_Particle=Wind & Curl Mod
+集結と引力@Aul2Box_Particle=Attract & Gather
+衝突バウンド@Aul2Box_Particle=Collision Mod
+変色と音@Aul2Box_Particle=Color & Audio
+軌跡と線@Aul2Box_Particle=Trail & Plexus
+粒子化崩解@Aul2Box_Particle=Particle Shatter
+格子粒子@Aul2Box_Particle=Grid Particles
+粒子出力@Aul2Box_Particle=Particle Output
+粒子分裂@Aul2Box_Particle=Particle Split
+粒子素材@Aul2Box_Particle=Particle Source
+粒子衛星@Aul2Box_Particle=Particle Orbit
+粒子時間場@Aul2Box_Particle=Particle Time
+2D剛体@Aul2Box_Physics2D=2D Rigid Body
+2D物理場@Aul2Box_PhysicsWorld=2D Physics World
+色取得@Aul2Box_PixelCloud=Color Sampler
+点群変形@Aul2Box_PixelCloud=Dot Cloud Morph
+3D点群@Aul2Box_PixelCloud=3D Point Cloud
+モザイク画@Aul2Box_PixelCloud=Mosaic Art
+画素3D展開@Aul2Box_PixelCloud=Pixel 3D Field
+10万粒子@Aul2Box_Sim=100K Particles
+連結と群衆@Aul2Box_Sim=Plexus & Boids
+流体と波紋@Aul2Box_Sim=Fluid & Weather
+連続体MPM@Aul2Box_Sim=MPM & XPBD Sim
+棒スペクトル@Aul2Box_Spectrum=Bar Spectrum
+円スペクトル@Aul2Box_Spectrum=Radial Spectrum
+波形オシロ@Aul2Box_Spectrum=Audio Scope
+3D立体波形@Aul2Box_Spectrum=3D Audio Vis
+滑らか曲線@Aul2Box_Spline=Smooth Spline
+3Dリボン@Aul2Box_Spline=3D RMF Ribbon
+移動軌跡線@Aul2Box_Spline=Motion Trail
+ベジェ軌道@Aul2Box_Spline=Bezier Track
+Trackingライン@Aul2Box_Spline=Tracking Line (2D/3D)
+ランダムフィルタ@Aul2Box_Stylize=Random Trigger Filter
+油絵筆致@Aul2Box_Stylize=Painterly Oil
+線画スケッチ@Aul2Box_Stylize=Line & Sketch
+ピクセル整列@Aul2Box_Stylize=Pixel Sort Cell
+デジタル崩壊@Aul2Box_Stylize=Digital Glitch
+VHSテープ@Aul2Box_Stylize=VHS & LED Retro
+クラフト加工@Aul2Box_Stylize=Craft Stylize
+ペン版画調@Aul2Box_Stylize=Pen & Sketch
+引き延ばし@Aul2Box_Stylize=Pixel Stretch
+等高線@Aul2Box_Stylize=Contour Lines
+質感トゥーン@Aul2Box_Stylize=Halftone Toon
+低ポリ幾何@Aul2Box_Stylize=Low-Poly & Tile
+TA定番演出@Aul2Box_Text=Classic Text FX
+文字グリッチ@Aul2Box_Text=Text Glitch
+文字ビート@Aul2Box_Text=Text Beat Sync
+文字組版@Aul2Box_Text=Text Layout FX
+TA空間場@Aul2Box_Text=TA 3D Fields
+切抜枠文字@Aul2Box_Text=Cutout Box Text
+文字統合@Aul2Box_Text=Text Merge 3D
+立体文字@Aul2Box_Text3D=3D PBR Text
+ネオン面取字@Aul2Box_Text3D=Neon Bevel Text
+パス文字@Aul2Box_Text3D=Path Text
+打鍵変換@Aul2Box_Text3D=IME Typewriter
+自在文字配置@Aul2Box_Text3D=Freeform Char Layout
+多帯域切替@Aul2Box_Transition=Multiband Trans
+網点ディザ切@Aul2Box_Transition=Halftone Trans
+シャッター切@Aul2Box_Transition=Shutter Trans
+3D回転切替@Aul2Box_Transition=3D Spin Trans
+モザイク切替@Aul2Box_Transition=Mosaic Trans
+波紋と閃光切@Aul2Box_Transition=Ripple & Whip
+ドット拡大@Aul2Box_Utility=Pixel Upscale
+画面フィット@Aul2Box_Utility=Fit to Screen
+XY微調整@Aul2Box_Utility=XY Transform
+画像入出力@Aul2Box_Utility=Image I/O
+間引と素数@Aul2Box_Utility=Strobe & Primes
+スロット切替@Aul2Box_Utility=Slot Switcher
+4対3端埋め@Aul2Box_Utility=Pillarbox Fill
+可変動画@Aul2Box_Utility=Var-Speed Video
+中点無視設定@Aul2Box_Utility=Midpoint Ignore Config

@@ -490,6 +490,7 @@ AgX Punchy=AgX パンチィ
 Khronos PBR Neutral=Khronos PBRニュートラル
 ACES Filmic=ACES フィルミック
 Exposure (EV)=露出 (EV)
+Lighting / IBL / PCSS / XeGTAO=照明と影・AO
 
 [Tips.Mesh3D_HardwarePBR]
 effect.name=Mesh3D.aux2 ハードウェアD3D11 4xMSAA PBRエンジン連携用Script2オブジェクト。\nglTF/GLB/OBJ/PMD/PMX読込・自動回転・2048px PCFソフトシャドウ・AviUtl2カメラ同期に対応します。
@@ -2430,6 +2431,7 @@ MTSDF ズーム (%)=解析MTSDFの劣化なしズーム倍率 (10〜1000%) で�
 ストロークHDR発光=ストロークのHDR発光倍率です。
 線端キャップ=線端キャップ形状 (バット / ラウンド / スクエア) です。
 角ジョイン=角ジョイン形状 (マイター / ラウンド / ベベル) です。
+折り返し幅=自動折り返し時の最大行幅 (px, 0でキャンバス幅へ自動フィット) です。
 
 [Effect]
 AudioKit=AudioKit
@@ -2443,6 +2445,12 @@ ColorIO=ColorIO
 ColorIO\Color=ColorIO\ACESカラーグレーディング
 TextVec=TextVec
 TextVec\Vector & MTSDF Motion=TextVec\ベクター＆MTSDFモーション
+ColorIO_ACES=ColorIO ACES 2.0 シネマグレード
+CompKit_ProFX=CompKit ProFX 統合VFXスイート
+Mesh3D_HardwarePBR=Mesh3D ハードウェアPBR 3Dブリッジ
+ParticleFX_GPU=ParticleFX GPU 100万粒子＆3DボリュームFX
+SmartFX_NeuralFX=SmartFX ニューラルFX統合スイート
+TextVec_Motion=TextVec ベクター・MTSDF・シェイプ統合
 
 [Menu]
 AudioKit: Auto-Detect BPM & Set Grid=AudioKit: BPM自動検出＆グリッド設定

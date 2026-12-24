@@ -1428,7 +1428,7 @@ end
 --group@grp_row:行LUT設定,true
 --hide@grp_row:g_mode~=10
 --select@gr2_lut_src:読込元=0,画像ファイル=0,共有槽=1
---file@gr2_lut_img:LUT画像,
+--file@gr2_lut_img:LUT画像
 --hide@gr2_lut_img:gr2_lut_src~=0
 --track@gr2_lut_slot:共有槽番号,1,16,1,1
 --hide@gr2_lut_slot:gr2_lut_src~=1
