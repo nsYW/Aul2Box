@@ -294,7 +294,7 @@ SCRIPT_MODULE_FUNCTION g_audio_mod_funcs[] = {
 } // namespace
 
 SCRIPT_MODULE_TABLE g_audio_mod_table = {
-    L"AudioKit Native Studio DSP, Live MIR Bus, ITU-R BS.1770-4 LUFS & Undo-Safe soundregister v2.0.0",
+    L"AudioKit Native Studio DSP, Live MIR Bus, ITU-R BS.1770-4 LUFS & Undo-Safe soundregister v1.0.0",
     g_audio_mod_funcs
 };
 

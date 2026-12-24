@@ -102,7 +102,7 @@ extern "C" bool InitializePlugin(DWORD version) {
             }
         }
         gfxcore::ensure_bus_registered();
-        gfxcore::log_info(L"GfxCore Zero-Copy HDR GPU Hub v2.0.0 initialized");
+        gfxcore::log_info(L"GfxCore Zero-Copy HDR GPU Hub v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -166,7 +166,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         const DWORD ver = gfxcore::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"GfxCore Zero-Copy HDR GPU Hub v2.0.0");
+            host->set_plugin_information(L"GfxCore Zero-Copy HDR GPU Hub v1.0.0");
         }
 
         if (ver >= gfxcore::kVerScriptModuleName && host->register_script_module_name) {

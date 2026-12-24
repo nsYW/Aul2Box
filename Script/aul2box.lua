@@ -2,7 +2,7 @@
 -- Unified zero-duplication mathematical, geometry, motion, GPU shader, native core, and perf library.
 
 local B = {}
-B._VERSION = "2.0.0-au2"
+B._VERSION = "1.0.0-au2"
 B._NAME    = "aul2box"
 B._TARGET  = "AviUtl2"
 

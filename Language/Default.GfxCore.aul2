@@ -2,11 +2,11 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=GfxCore フラッグシップエンジン 日本語ローカライズ＆ツールチップ v2.0 (全10スクリプト + GfxCore.aux2)
+Information=GfxCore フラッグシップエンジン 日本語ローカライズ＆ツールチップ v1.0.0 (全10スクリプト + GfxCore.aux2)
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore ゼロコピーHDR GPUハブ
-GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore ゼロコピーHDR GPUハブ v2.0.0
+GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore ゼロコピーHDR GPUハブ v1.0.0
 GfxCore HDR Radiance GI=GfxCore HDR ラジアンスカスケードGI
 GfxCore HDR Cinematic Post=GfxCore HDR シネマティックポスト
 

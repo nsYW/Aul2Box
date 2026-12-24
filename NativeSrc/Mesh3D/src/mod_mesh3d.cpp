@@ -314,7 +314,7 @@ SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
 } // namespace
 
 SCRIPT_MODULE_TABLE g_s3d_mod_table = {
-    L"Mesh3D Hardware DirectX 11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0",
+    L"Mesh3D Hardware DirectX 11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0",
     g_s3d_mod_functions
 };
 

@@ -580,7 +580,7 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
 };
 
 static SCRIPT_MODULE_TABLE g_module_table = {
-    L"aul2box_core v2.0.0 — Unified Frontier x64 C++20/AVX2+SSE2 Graphics, MLS-MPM, PGA, Topology, Physics & Audio Core",
+    L"aul2box_core v1.0.0 — Unified Frontier x64 C++20/AVX2+SSE2 Graphics, MLS-MPM, PGA, Topology, Physics & Audio Core",
     g_functions
 };
 

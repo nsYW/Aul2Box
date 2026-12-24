@@ -92,7 +92,7 @@ extern "C" bool InitializePlugin(DWORD version) {
             volfx::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
         }
         volfx::ensure_bus_registered();
-        volfx::log_info(L"ParticleFX GPU 1M-Particle, Radix Sort, Depth Collision, Bilateral Clouds & 256^2 RGB MLS-MPM Engine v2.0.0 initialized");
+        volfx::log_info(L"ParticleFX GPU 1M-Particle, Radix Sort, Depth Collision, Bilateral Clouds & 256^2 RGB MLS-MPM Engine v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -132,7 +132,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         const DWORD ver = volfx::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0");
+            host->set_plugin_information(L"ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0");
         }
 
         // Register Script Module "ParticleFX" (gated >= 2004500 for register_script_module_name)

@@ -60,7 +60,7 @@ local B = load_aul2box()
 
 | 심볼 | 타입 | 설명 |
 |---|---|---|
-| `B._VERSION` / `B._NAME` / `B._TARGET` | `string` | `"2.0.0-au2"` / `"aul2box"` / `"AviUtl2"` |
+| `B._VERSION` / `B._NAME` / `B._TARGET` | `string` | `"1.0.0-au2"` / `"aul2box"` / `"AviUtl2"` |
 | `B._HAS_JIT` / `_HAS_FFI` / `_HAS_BIT` | `boolean` | LuaJIT 2.1, `ffi`, `bit` 사용 가능 여부 |
 | `B._HAS_TABLE_NEW` / `_HAS_TABLE_CLEAR` / `_HAS_STRING_BUFFER` | `boolean` | `table.new`, `table.clear`, `string.buffer` 지원 여부 |
 | `B._HAS_JIT_UTIL` / `_HAS_JIT_PROFILE` | `boolean` | `jit.util`, `jit.profile` 지원 여부 |

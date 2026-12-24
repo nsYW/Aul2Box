@@ -46,7 +46,7 @@ extern FILTER_PLUGIN_TABLE g_filter_noise_grain;
 
 static COMMON_PLUGIN_TABLE g_common_table = {
     L"PerfOpt Performance Suite",
-    L"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0"
+    L"PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0"
 };
 
 static uint64_t on_self_vram_evict(int pressure_level, void*) noexcept {
@@ -174,7 +174,7 @@ extern "C" bool InitializePlugin(DWORD version) {
     try {
         sopt::g_host_ver.store(version, std::memory_order_relaxed);
         sopt::ensure_singletons();
-        sopt::log_info(L"PerfOpt Zero-Hook Performance Accelerator & Hardware GPU Profiler Hub v2.0.0 initialized");
+        sopt::log_info(L"PerfOpt Zero-Hook Performance Accelerator & Hardware GPU Profiler Hub v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;

@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=性能优化与分析工具 简体中文语言包 v2.0 (PerfOpt.aux2 + 6 款 GPU 高速滤镜 + 性能监控面板 + ProfilerHUD)
+Information=性能优化与分析工具 简体中文语言包 v1.0.0 (PerfOpt.aux2 + 6 款 GPU 高速滤镜 + 性能监控面板 + ProfilerHUD)
 SubLanguage=English,Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=性能优化核心扩展
 PerfOpt Performance Suite=性能优化套件
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt 零钩子官方 SDK 性能加速引擎、硬件 GPU 分析器与协同显存管理器 v2.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0=PerfOpt 零钩子官方 SDK 性能加速引擎、硬件 GPU 分析器与协同显存管理器 v1.0.0
 PerfOpt Audit Timeline=时间轴性能检查
 PerfOpt Performance Monitor=实时性能监控面板
 PerfOpt Fast Blur=高速模糊

@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box 7-Plugin Native Suite English Localization Pack v2.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6 Companion Scripts + Full Tooltips)
+Information=Aul2Box 7-Plugin Native Suite English Localization Pack v1.0.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6 Companion Scripts + Full Tooltips)
 SubLanguage=Default
 
 [AudioKit.aux2]
 AudioKit.aux2=AudioKit Native Audio DSP & AMV Automator
 AudioKit DSP & AMV Automator=AudioKit DSP & AMV Automator
-AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0=AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0
+AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0=AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0
 AudioKit Parametric EQ & Tilt=AudioKit Parametric EQ & Tilt
 AudioKit Dynamics & LUFS=AudioKit Dynamics & LUFS
 AudioKit Hadamard FDN Reverb=AudioKit Hadamard FDN Reverb
@@ -278,7 +278,7 @@ Wet Mix (%)=Dry/wet blend ratio between processed and original audio (0 to 100%)
 
 [Mesh3D.aux2]
 Mesh3D.aux2=Mesh3D Hardware DirectX 11 4xMSAA PBR Engine
-Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0=Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0
+Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0=Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0
 Mesh3D PBR Model=Mesh3D PBR Model
 
 [Mesh3D PBR Model]
@@ -546,7 +546,7 @@ Exposure (EV)=Output exposure adjustment in EV stops.
 
 [SmartFX.aux2]
 SmartFX.aux2=SmartFX Zero-Cloud On-Device GPU AI Hub
-SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0=SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0
+SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0=SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0
 SmartFX Anime4K-v4 SuperRes=SmartFX Anime4K-v4 SuperRes
 SmartFX Depth & 3D Relight=SmartFX Depth & 3D Relight
 SmartFX Smart Matting=SmartFX Smart Matting
@@ -831,7 +831,7 @@ inp::マスクソース=Select inpainting mask source (Alpha Hole, Prompt Box Re
 
 [ParticleFX.aux2]
 ParticleFX.aux2=ParticleFX GPU 1M-Particle & 3D Volumetric Engine
-ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0=ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0
+ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0=ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0
 ParticleFX GPU 1M Particles=ParticleFX GPU 1M Particles
 ParticleFX GPU Layer Dissolve=ParticleFX GPU Layer Dissolve
 ParticleFX 3D Volumetric Clouds=ParticleFX 3D Volumetric Clouds
@@ -1266,7 +1266,7 @@ SmartFX/Mesh3D深度連携=Reads shared depth from SmartFX or Mesh3D for depth-a
 [CompKit.aux2]
 CompKit.aux2=CompKit GPU Optical Flow & Pro Compositing Suite
 CompKit=CompKit
-CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)
+CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)
 CompKit RSMB Motion Blur=CompKit RSMB Motion Blur
 CompKit Flow Retime & Datamosh=CompKit Flow Retime & Datamosh
 CompKit Temporal Denoise & Deflicker=CompKit Temporal Denoise & Deflicker
@@ -1747,7 +1747,7 @@ Reset Tracking=Reset 8-DOF planar tracking history and lock the current frame as
 [ColorIO.aux2]
 ColorIO.aux2=ColorIO ACES 2.0 Grading, GPU Scopes & Native HDR I/O
 ColorIO ACES 2.0 & Native HDR Suite=ColorIO ACES 2.0 & Native HDR Suite
-ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0=ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0
+ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0=ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0
 ColorIO ACES & Log Grading=ColorIO ACES & Log Grading
 ColorIO GPU Scopes=ColorIO GPU Scopes
 ColorIO Video Scopes=ColorIO Video Scopes

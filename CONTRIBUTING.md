@@ -28,7 +28,7 @@ python Tools\perfopt_cli.py audit-binaries Plugin
 python Tools\perfopt_cli.py audit-binaries Script\aul2box_core.mod2
 
 # 4. Build & validate all 4 .au2pkg.zip installers
-python Tools\package_au2pkg.py --version v2.1.0 --out-dir dist --sha256
+python Tools\package_au2pkg.py --version v1.0.0 --out-dir dist --sha256
 
 # 5. Live-link your Git clone into AviUtl2 for instant hot-reload script development
 .\install_aul2box.ps1 -DevLink

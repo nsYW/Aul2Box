@@ -2,7 +2,7 @@
 
 > [English](../en/CLASSIC_MIGRATION_GUIDE.md) | **简体中文** | [日本語](../ja/CLASSIC_MIGRATION_GUIDE.md) | [한국어](../ko/CLASSIC_MIGRATION_GUIDE.md) | [项目主页](../../README.zh-CN.md) | [用户手册](USER_MANUAL.md) | [API 参考手册](API_REFERENCE.md) | [脚本开发指南](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> 面向从 **AviUtl 1.10 / ExEdit 0.92** 迁移至 **AviUtl ExEdit2 (AviUtl2)** 的创作者，本速查表系统覆盖经逐项代码审计的全部 **1,277 个经典 AviUtl1 脚本入口**（横跨 `[ティム]`、`[さつき]`、`[rikky]`、`[rikky粒子]`、`[93]`/`[93_old]`、`[Aodaruma]`、`[白水]`、`[テツ]`、`[金の髭]`、`[てつ(XIAO)]`、`[微热]`、`[Undofish]`、`[星野]` 与标准 `exedit.*`），将其精准映射至 **Aul2Box v2.0.0** 的 **272 个可选 Script2 项目**（`[Aul2Box_Pack]` 26 文件 / **200** 个 `@Section`、`[ExEdit_Plus]` 5 文件 / **55** 项、`[Aul2Box_FX]` **10** 项与 **7** 个原生 `.aux2` 伴生脚本）。
+> 面向从 **AviUtl 1.10 / ExEdit 0.92** 迁移至 **AviUtl ExEdit2 (AviUtl2)** 的创作者，本速查表系统覆盖经逐项代码审计的全部 **1,277 个经典 AviUtl1 脚本入口**（横跨 `[ティム]`、`[さつき]`、`[rikky]`、`[rikky粒子]`、`[93]`/`[93_old]`、`[Aodaruma]`、`[白水]`、`[テツ]`、`[金の髭]`、`[てつ(XIAO)]`、`[微热]`、`[Undofish]`、`[星野]` 与标准 `exedit.*`），将其精准映射至 **Aul2Box v1.0.0** 的 **272 个可选 Script2 项目**（`[Aul2Box_Pack]` 26 文件 / **200** 个 `@Section`、`[ExEdit_Plus]` 5 文件 / **55** 项、`[Aul2Box_FX]` **10** 项与 **7** 个原生 `.aux2` 伴生脚本）。
 
 ---
 

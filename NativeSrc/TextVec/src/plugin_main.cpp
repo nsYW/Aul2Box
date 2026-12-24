@@ -125,7 +125,7 @@ extern "C" bool InitializePlugin(DWORD version) {
         if (!textvec::g_bus_consumer) {
             textvec::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
         }
-        textvec::log_info(L"TextVec Native SVG/Lottie + Variable Fonts/COLRv1 + LRU 2048 MTSDF Engine v2.0.0 initialized");
+        textvec::log_info(L"TextVec Native SVG/Lottie + Variable Fonts/COLRv1 + LRU 2048 MTSDF Engine v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;

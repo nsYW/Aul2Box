@@ -81,7 +81,7 @@ extern "C" bool InitializePlugin(DWORD version) {
         if (!mesh3d::g_bus_consumer) {
             mesh3d::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
         }
-        mesh3d::log_info(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0 initialized");
+        mesh3d::log_info(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -120,7 +120,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         const DWORD ver = mesh3d::g_host_version.load(std::memory_order_relaxed);
 
         if (host->set_plugin_information) {
-            host->set_plugin_information(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0");
+            host->set_plugin_information(L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0");
         }
 
         if (ver >= mesh3d::kVerScriptModuleName && host->register_script_module_name) {
@@ -150,7 +150,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         // Register with PerfOpt v2 cooperative VRAM eviction bus (graceful no-op if absent)
         mesh3d::g_bus_consumer->register_now("Mesh3D", &mesh3d::on_cooperative_evict, nullptr);
 
-        mesh3d::log_info(L"Mesh3D: Registered v2.0 module, Mesh3D PBR Model, Mesh3D::Dispatch, and PerfOpt v2 bus");
+        mesh3d::log_info(L"Mesh3D: Registered v1.0.0 module, Mesh3D PBR Model, Mesh3D::Dispatch, and PerfOpt v2 bus");
     } catch (...) {
         mesh3d::log_error(L"Mesh3D: RegisterPlugin threw an unexpected exception");
     }

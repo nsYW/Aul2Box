@@ -2,7 +2,7 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
-// Script Module Bridge ("SmartFX" v2.0)
+// Script Module Bridge ("SmartFX" v1.0.0)
 // NON-NEGOTIABLE SAFETY RULE:
 //   ZERO ID3D11Device / ID3D11DeviceContext calls anywhere in this file!
 //   Every prepare_* function validates Lua arguments, enqueues an AiCommand into CommandQueue,
@@ -443,7 +443,7 @@ SCRIPT_MODULE_FUNCTION g_sai_mod_functions[] = {
 } // namespace
 
 SCRIPT_MODULE_TABLE g_sai_mod_table = {
-    L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0",
+    L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0",
     g_sai_mod_functions
 };
 

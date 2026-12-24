@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 cmake_policy(SET CMP0091 NEW)
 
 project(ThirdPartyBusSample
-    VERSION 2.1.0
+    VERSION 1.0.0
     DESCRIPTION "Minimal C++20 AviUtl2 .aux2 sample plugin consuming Aul2Box Bus SDK v2.0"
     LANGUAGES CXX
 )

@@ -2,12 +2,12 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box 图形引擎 简体中文语言包 v2.0 (含全部 10 款脚本 + GfxCore.aux2 原生滤镜 + 完整工具提示)
+Information=Aul2Box 图形引擎 简体中文语言包 v1.0.0 (含全部 10 款脚本 + GfxCore.aux2 原生滤镜 + 完整工具提示)
 SubLanguage=English,Default
 
 [GfxCore.aux2]
 GfxCore.aux2=图形引擎 GPU 扩展
-GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore 零拷贝 HDR GPU 计算核心 v2.0.0
+GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore 零拷贝 HDR GPU 计算核心 v1.0.0
 GfxCore HDR Radiance GI=HDR 2D 全局光照
 GfxCore HDR Cinematic Post=HDR 后期调色与辉光
 

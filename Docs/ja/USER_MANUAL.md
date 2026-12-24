@@ -45,10 +45,10 @@
 
 ```text
 _Aul2Box_AviUtl2/
-├── Aul2Box_Complete_v2.0.0.au2pkg.zip       # 全機能オールインワン導入パッケージ（推奨）
-├── Aul2Box_Core_v2.0.0.au2pkg.zip           # 全スクリプト群 + GfxCore 軽量パッケージ
-├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # 全 9 原生プラグイン + コアエンジン + 伴生 7 本
-├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # ゼロフック高速化 + 監視ドック + CLI 単体
+├── Aul2Box_Complete_v1.0.0.au2pkg.zip       # 全機能オールインワン導入パッケージ（推奨）
+├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 全スクリプト群 + GfxCore 軽量パッケージ
+├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 全 9 原生プラグイン + コアエンジン + 伴生 7 本
+├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # ゼロフック高速化 + 監視ドック + CLI 単体
 ├── install_aul2box.ps1 / build_all.ps1       # ワンクリック導入 & 統合 CMake + Ninja ビルド
 ├── Examples/                                 # 即開けるデモ .aup2 3 本（01_2D / 02_HDR / 03_3D）
 ├── Plugin/                                 # 9 ネイティブ x64 .aux2（78 関数 / 内蔵 DXBC 131 本）
@@ -108,10 +108,10 @@ AviUtl2 は起動時に以下の条件でユーザーデータフォルダを決
 
 | パッケージ名 | 収録コア構成 | 推奨ユーザー |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**（**推奨**） | 全 9 `.aux2` ＋ `aul2box_core.mod2` ＋ `aul2box.lua` ＋ `@Aul2Box_Shader.anm2` ＋ 全 48 ユーザー Script2（272 項目）＋ 全 20 言語 `.aul2` ＋ `perfopt_cli.py` ＋ ドキュメント | ほとんどのユーザーに最適。全スクリプト（272 項目）と全プラグインのゼロコピー VRAM 連携が即利用可能 |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` ＋ コア 3 点 ＋ `[Aul2Box_Pack]`（26 ファイル・200 節）＋ `[Aul2Box_FX]`（10 本）＋ `[ExEdit_Plus]`（5 ファイル・55 節）＋ 対応 `.aul2` | まずは全スクリプト群とコア GPU エンジンだけを軽量導入したい編集者向け |
-| **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | 全 9 `.aux2` ＋ コア 3 点 ＋ 伴生スクリプト 7 本 ＋ 対応 `.aul2` | 3D PBR / AI / 光流 / ACES / SVG・Lottie / 音声 DSP といった原生プラグイン主体で組み、エフェクトメニューをすっきり保ちたい中上級者向け |
-| **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` ＋ `aul2box.lua` ＋ `PerfOpt_ProfilerHUD.anm2` ＋ `Plugin/PerfOpt/Tools/perfopt_cli.py` ＋ 対応 `.aul2` | 高速代替フィルタ・リアルタイム性能監視パネル・スクリプト監査ツールのみを導入したい環境向け |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`**（**推奨**） | 全 9 `.aux2` ＋ `aul2box_core.mod2` ＋ `aul2box.lua` ＋ `@Aul2Box_Shader.anm2` ＋ 全 48 ユーザー Script2（272 項目）＋ 全 20 言語 `.aul2` ＋ `perfopt_cli.py` ＋ ドキュメント | ほとんどのユーザーに最適。全スクリプト（272 項目）と全プラグインのゼロコピー VRAM 連携が即利用可能 |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` ＋ コア 3 点 ＋ `[Aul2Box_Pack]`（26 ファイル・200 節）＋ `[Aul2Box_FX]`（10 本）＋ `[ExEdit_Plus]`（5 ファイル・55 節）＋ 対応 `.aul2` | まずは全スクリプト群とコア GPU エンジンだけを軽量導入したい編集者向け |
+| **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | 全 9 `.aux2` ＋ コア 3 点 ＋ 伴生スクリプト 7 本 ＋ 対応 `.aul2` | 3D PBR / AI / 光流 / ACES / SVG・Lottie / 音声 DSP といった原生プラグイン主体で組み、エフェクトメニューをすっきり保ちたい中上級者向け |
+| **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` ＋ `aul2box.lua` ＋ `PerfOpt_ProfilerHUD.anm2` ＋ `Plugin/PerfOpt/Tools/perfopt_cli.py` ＋ 対応 `.aul2` | 高速代替フィルタ・リアルタイム性能監視パネル・スクリプト監査ツールのみを導入したい環境向け |
 
 ### 2.3 ネイティブ日本語ラベルと自動多言語切替
 

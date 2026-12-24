@@ -543,7 +543,7 @@ int wmain(int argc, wchar_t** argv) {
               g_call.res_table_int["has_planar_tracker"] == 1 &&
               g_call.res_table_int["has_depth_peel_bokeh"] == 1 &&
               g_call.res_table_int["has_async_6dof_stab"] == 1,
-              "get_capabilities() reports 34 DXBC shaders + all v2.0 ceiling capabilities");
+              "get_capabilities() reports 34 DXBC shaders + all v1.0.0 ceiling capabilities");
     }
 
     {

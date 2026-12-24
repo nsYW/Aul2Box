@@ -115,10 +115,10 @@ flowchart LR
 
 | パッケージ | 主な収録内容 | おすすめの用途 |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**（**推奨**） | 全 9 `.aux2` ＋ `aul2box_core.mod2` ＋ `aul2box.lua` ＋ `@Aul2Box_Shader.anm2` ＋ 全 48 ユーザー Script2（272 項目）＋ 全 20 言語 `.aul2` ＋ `perfopt_cli.py` ＋ ドキュメント | 迷ったらこれ一択。全プラグインと全 272 スクリプト、クロスプラグイン VRAM バスが即座に動作 |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` ＋ コア 3 点 ＋ `[Aul2Box_Pack]`（26 ファイル・200 節）＋ `[Aul2Box_FX]`（10 本）＋ `[ExEdit_Plus]`（5 ファイル・55 節）＋ 言語パック | スクリプト中心で編集し、コア GPU エンジンだけ軽量導入したいユーザー向け |
-| **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | 全 9 `.aux2` ＋ コア 3 点 ＋ プラグイン伴生スクリプト 7 本 ＋ 言語パック | 3D PBR / AI / 光流 / ACES 2.0 / SVG・Lottie / 音声 DSP 等のネイティブ機能を中心に使い、スクリプト一覧を最小限に保ちたい上級者向け |
-| **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` ＋ `aul2box.lua` ＋ `PerfOpt_ProfilerHUD.anm2` ＋ `perfopt_cli.py` ＋ 言語パック | ゼロフック高速代替フィルタ、リアルタイム監視ドック、スクリプト静的監査のみ導入したい場合 |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`**（**推奨**） | 全 9 `.aux2` ＋ `aul2box_core.mod2` ＋ `aul2box.lua` ＋ `@Aul2Box_Shader.anm2` ＋ 全 48 ユーザー Script2（272 項目）＋ 全 20 言語 `.aul2` ＋ `perfopt_cli.py` ＋ ドキュメント | 迷ったらこれ一択。全プラグインと全 272 スクリプト、クロスプラグイン VRAM バスが即座に動作 |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` ＋ コア 3 点 ＋ `[Aul2Box_Pack]`（26 ファイル・200 節）＋ `[Aul2Box_FX]`（10 本）＋ `[ExEdit_Plus]`（5 ファイル・55 節）＋ 言語パック | スクリプト中心で編集し、コア GPU エンジンだけ軽量導入したいユーザー向け |
+| **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | 全 9 `.aux2` ＋ コア 3 点 ＋ プラグイン伴生スクリプト 7 本 ＋ 言語パック | 3D PBR / AI / 光流 / ACES 2.0 / SVG・Lottie / 音声 DSP 等のネイティブ機能を中心に使い、スクリプト一覧を最小限に保ちたい上級者向け |
+| **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` ＋ `aul2box.lua` ＋ `PerfOpt_ProfilerHUD.anm2` ＋ `perfopt_cli.py` ＋ 言語パック | ゼロフック高速代替フィルタ、リアルタイム監視ドック、スクリプト静的監査のみ導入したい場合 |
 
 ### 3. 安定稼働・クリーン共存アーキテクチャ
 

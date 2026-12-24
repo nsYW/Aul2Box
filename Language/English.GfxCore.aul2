@@ -2,12 +2,12 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=GfxCore Flagship Engine English Localization Pack v2.0 (10 Flagship Scripts + GfxCore.aux2 + Full Tooltips)
+Information=GfxCore Flagship Engine English Localization Pack v1.0.0 (10 Flagship Scripts + GfxCore.aux2 + Full Tooltips)
 SubLanguage=Default
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore Zero-Copy HDR GPU Hub
-GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore Zero-Copy HDR GPU Hub v2.0.0
+GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore Zero-Copy HDR GPU Hub v1.0.0
 GfxCore HDR Radiance GI=GfxCore HDR Radiance GI
 GfxCore HDR Cinematic Post=GfxCore HDR Cinematic Post
 

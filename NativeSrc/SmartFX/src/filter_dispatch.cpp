@@ -2,7 +2,7 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
-// Zero-Copy HDR AI .auf2 Filters hosted inside SmartFX.aux2 v2.0:
+// Zero-Copy HDR AI .auf2 Filters hosted inside SmartFX.aux2 v1.0.0:
 //  1. SmartFX::Dispatch            (Hidden Lua-to-GPU zero-copy bridge, FLAG_HIDEMENU gated >= 2011000)
 //  2. SmartFX Anime4K-v4 SuperRes  (2-Layer Compact CNN + 512px Overlap-Tile 4K/8K Hanning SR + Zero-Copy DML)
 //  3. SmartFX Depth & 3D Relight   (Monocular Depth + Temporal EMA/Bilateral Stab + Normals + 2.5D PBR Relight)
@@ -378,7 +378,7 @@ FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX::Dispatch",
     L"SmartFX",
-    L"SmartFX Zero-Copy GPU AI Dispatch Bridge v2.0.0",
+    L"SmartFX Zero-Copy GPU AI Dispatch Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,
     nullptr,
@@ -390,7 +390,7 @@ FILTER_PLUGIN_TABLE g_filter_anime4k = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Anime4K-v4 SuperRes",
     L"SmartFX",
-    L"SmartFX Anime4K-v4 CNN & 512px Overlap-Tile 4K/8K Hanning Super-Resolution (+ Zero-Copy DirectML) v2.0.0",
+    L"SmartFX Anime4K-v4 CNN & 512px Overlap-Tile 4K/8K Hanning Super-Resolution (+ Zero-Copy DirectML) v1.0.0",
     g_a4k_items,
     &proc_video_anime4k,
     nullptr,
@@ -402,7 +402,7 @@ FILTER_PLUGIN_TABLE g_filter_depth_relight = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Depth & 3D Relight",
     L"SmartFX",
-    L"SmartFX Monocular Depth + Temporal Anti-Flicker + Normals + 2.5D PBR Relighting (+ Zero-Copy DirectML) v2.0.0",
+    L"SmartFX Monocular Depth + Temporal Anti-Flicker + Normals + 2.5D PBR Relighting (+ Zero-Copy DirectML) v1.0.0",
     g_dep_items,
     &proc_video_depth_relight,
     nullptr,
@@ -414,7 +414,7 @@ FILTER_PLUGIN_TABLE g_filter_matting = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Smart Matting",
     L"SmartFX",
-    L"SmartFX RVM Recurrent / SAM2 Prompt / Color Guided Matting + Temporal Stabilization v2.0.0",
+    L"SmartFX RVM Recurrent / SAM2 Prompt / Color Guided Matting + Temporal Stabilization v1.0.0",
     g_mat_items,
     &proc_video_matting,
     nullptr,
@@ -426,7 +426,7 @@ FILTER_PLUGIN_TABLE g_filter_denoise = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Joint Denoise",
     L"SmartFX",
-    L"SmartFX Edge-Preserving 3x3-Patch NLM + Joint Bilateral GPU Denoiser (+ Tiled DirectML) v2.0.0",
+    L"SmartFX Edge-Preserving 3x3-Patch NLM + Joint Bilateral GPU Denoiser (+ Tiled DirectML) v1.0.0",
     g_den_items,
     &proc_video_denoise,
     nullptr,
@@ -438,7 +438,7 @@ FILTER_PLUGIN_TABLE g_filter_frame_interp = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX RIFE Frame Interp",
     L"SmartFX",
-    L"SmartFX Dual-Frame Optical-Flow Frame Interpolation (RIFE ONNX Zero-Copy DirectML + GPU Fallback) v2.0.0",
+    L"SmartFX Dual-Frame Optical-Flow Frame Interpolation (RIFE ONNX Zero-Copy DirectML + GPU Fallback) v1.0.0",
     g_rife_items,
     &proc_video_frame_interp,
     nullptr,
@@ -450,7 +450,7 @@ FILTER_PLUGIN_TABLE g_filter_inpaint = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX LaMa Inpaint",
     L"SmartFX",
-    L"SmartFX Dual Image+Mask Neural Inpainting (LaMa ONNX Zero-Copy DirectML + Multi-Scale GPU Diffusion) v2.0.0",
+    L"SmartFX Dual Image+Mask Neural Inpainting (LaMa ONNX Zero-Copy DirectML + Multi-Scale GPU Diffusion) v1.0.0",
     g_inp_items,
     &proc_video_inpaint,
     nullptr,

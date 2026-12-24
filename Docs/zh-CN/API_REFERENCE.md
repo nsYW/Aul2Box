@@ -70,7 +70,7 @@ local B = load_aul2box()
 
 | 符号 | 类型 | 说明 |
 |---|---|---|
-| `B._VERSION` | `string` | `"2.0.0-au2"` |
+| `B._VERSION` | `string` | `"1.0.0-au2"` |
 | `B._NAME` | `string` | `"aul2box"` |
 | `B._TARGET` | `string` | `"AviUtl2"` |
 | `B._HAS_JIT` / `_HAS_FFI` / `_HAS_BIT` | `boolean` | 检测当前 Lua VM 是否具备 LuaJIT、`ffi`、`bit` |

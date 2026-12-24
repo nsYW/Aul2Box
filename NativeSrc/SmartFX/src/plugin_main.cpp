@@ -87,7 +87,7 @@ extern "C" bool InitializePlugin(DWORD version) {
     try {
         sai::g_host_version.store(version, std::memory_order_relaxed);
         sai::ensure_singletons();
-        sai::log_info(L"SmartFX Zero-Cloud On-Device GPU AI Hub v2.0.0 initialized");
+        sai::log_info(L"SmartFX Zero-Cloud On-Device GPU AI Hub v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;
@@ -124,7 +124,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (host->set_plugin_information) {
             host->set_plugin_information(
-                L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0");
+                L"SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0");
         }
 
         if (ver >= sai::kVerScriptModuleName && host->register_script_module_name) {
@@ -159,7 +159,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             sai::g_bus_consumer->register_now("SmartFX", &sai::on_cooperative_evict, nullptr);
         }
 
-        sai::log_info(L"SmartFX v2.0: Registered script module, Dispatch, 6 GPU AI filters (21 DXBC), PerfOpt v2 bus & AOV metadata");
+        sai::log_info(L"SmartFX v1.0.0: Registered script module, Dispatch, 6 GPU AI filters (21 DXBC), PerfOpt v2 bus & AOV metadata");
     } catch (...) {
         sai::log_error(L"SmartFX: RegisterPlugin threw an unexpected exception");
     }

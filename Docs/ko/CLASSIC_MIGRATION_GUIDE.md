@@ -2,7 +2,7 @@
 
 > [English](../en/CLASSIC_MIGRATION_GUIDE.md) | [简体中文](../zh-CN/CLASSIC_MIGRATION_GUIDE.md) | [日本語](../ja/CLASSIC_MIGRATION_GUIDE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [API 레퍼런스](API_REFERENCE.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **AviUtl 1.10 / ExEdit 0.92**에서 **AviUtl ExEdit2(AviUtl2)**로 전환하는 편집자를 위한 완전 역검색 인덱스입니다. 소스 코드 수준에서 개별 감사한 **총 1,277개 클래식 AviUtl1 스크립트 워크플로**(`[ティム]` · `[さつき]` · `[rikky]` · `[rikky粒子]` · `[93]`/`[93_old]` · `[Aodaruma]` · `[白水]` · `[テツ]` · `[金の髭]` · `[てつ(XIAO)]` · `[微热]` · `[Undofish]` · `[星野]` · 표준 `exedit.*`)를 **Aul2Box v2.0.0**의 **272개 선택 가능한 Script2 항목**(`[Aul2Box_Pack]` 26파일 / **200** `@Section`, `[ExEdit_Plus]` 5파일 / **55**섹션, `[Aul2Box_FX]` **10**종, 네이티브 `.aux2` 연동 **7**종)으로 즉시 찾아갈 수 있도록 정리했습니다.
+> **AviUtl 1.10 / ExEdit 0.92**에서 **AviUtl ExEdit2(AviUtl2)**로 전환하는 편집자를 위한 완전 역검색 인덱스입니다. 소스 코드 수준에서 개별 감사한 **총 1,277개 클래식 AviUtl1 스크립트 워크플로**(`[ティム]` · `[さつき]` · `[rikky]` · `[rikky粒子]` · `[93]`/`[93_old]` · `[Aodaruma]` · `[白水]` · `[テツ]` · `[金の髭]` · `[てつ(XIAO)]` · `[微热]` · `[Undofish]` · `[星野]` · 표준 `exedit.*`)를 **Aul2Box v1.0.0**의 **272개 선택 가능한 Script2 항목**(`[Aul2Box_Pack]` 26파일 / **200** `@Section`, `[ExEdit_Plus]` 5파일 / **55**섹션, `[Aul2Box_FX]` **10**종, 네이티브 `.aux2` 연동 **7**종)으로 즉시 찾아갈 수 있도록 정리했습니다.
 
 ---
 

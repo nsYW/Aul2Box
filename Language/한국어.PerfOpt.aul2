@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=PerfOpt 제로훅 고속화·프로파일러 스위트 한국어 언어팩 v2.0 (PerfOpt.aux2 + 6종 고속 GPU 필터 + 모니터 패널 + ProfilerHUD)
+Information=PerfOpt 제로훅 고속화·프로파일러 스위트 한국어 언어팩 v1.0.0 (PerfOpt.aux2 + 6종 고속 GPU 필터 + 모니터 패널 + ProfilerHUD)
 SubLanguage=English,Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt 제로훅 고속화·프로파일러 허브
 PerfOpt Performance Suite=PerfOpt 퍼포먼스 스위트
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt 제로훅 공식 SDK 성능 가속기, 하드웨어 GPU 프로파일러 및 협력 VRAM 관리자 v2.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0=PerfOpt 제로훅 공식 SDK 성능 가속기, 하드웨어 GPU 프로파일러 및 협력 VRAM 관리자 v1.0.0
 PerfOpt Audit Timeline=PerfOpt 타임라인 부하 감사
 PerfOpt Performance Monitor=PerfOpt 성능 모니터
 PerfOpt Fast Blur=PerfOpt 고속 GPU 블러

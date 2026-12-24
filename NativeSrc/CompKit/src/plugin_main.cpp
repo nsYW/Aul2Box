@@ -31,7 +31,7 @@ extern FILTER_PLUGIN_TABLE g_filter_dispatch;
 
 static COMMON_PLUGIN_TABLE g_common_table = {
     L"CompKit",
-    L"CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)"
+    L"CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)"
 };
 
 static uint64_t on_cooperative_evict(int pressure_level, void* ) {
@@ -105,7 +105,7 @@ extern "C" bool InitializePlugin(DWORD version) {
             scomp::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
         }
         scomp::ensure_bus_registered();
-        scomp::log_info(L"CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 initialized");
+        scomp::log_info(L"CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;

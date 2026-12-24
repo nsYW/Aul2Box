@@ -2,12 +2,12 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=GfxCore 플래그십 엔진 한국어 언어팩 v2.0 (전체 10종 스크립트 + GfxCore.aux2 + 상세 툴팁)
+Information=GfxCore 플래그십 엔진 한국어 언어팩 v1.0.0 (전체 10종 스크립트 + GfxCore.aux2 + 상세 툴팁)
 SubLanguage=English,Default
 
 [GfxCore.aux2]
 GfxCore.aux2=GfxCore 제로카피 HDR GPU 허브
-GfxCore Zero-Copy HDR GPU Hub v2.0.0=GfxCore 제로카피 HDR GPU 허브 v2.0.0
+GfxCore Zero-Copy HDR GPU Hub v1.0.0=GfxCore 제로카피 HDR GPU 허브 v1.0.0
 GfxCore HDR Radiance GI=GfxCore HDR 라디언스 캐스케이드 GI
 GfxCore HDR Cinematic Post=GfxCore HDR 시네마틱 포스트
 

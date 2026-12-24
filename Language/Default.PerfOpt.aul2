@@ -2,12 +2,12 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=PerfOpt ゼロフック高速化＆プロファイラスイート 日本語ローカライズ＆ツールチップ v2.0 (PerfOpt.aux2 + 6種高速GPUフィルタ + モニターパネル + ProfilerHUD)
+Information=PerfOpt ゼロフック高速化＆プロファイラスイート 日本語ローカライズ＆ツールチップ v1.0.0 (PerfOpt.aux2 + 6種高速GPUフィルタ + モニターパネル + ProfilerHUD)
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt ゼロフック高速化＆プロファイラハブ
 PerfOpt Performance Suite=PerfOpt パフォーマンススイート
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt ゼロフック公式SDK高速化エンジン・ハードウェアGPUプロファイラ＆協調VRAM管理 v2.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0=PerfOpt ゼロフック公式SDK高速化エンジン・ハードウェアGPUプロファイラ＆協調VRAM管理 v1.0.0
 PerfOpt Audit Timeline=PerfOpt タイムライン負荷監査
 PerfOpt Performance Monitor=PerfOpt パフォーマンスモニター
 PerfOpt Fast Blur=PerfOpt 高速GPUブラー

@@ -1,4 +1,4 @@
-# SmartFX.aux2 — Zero-Copy D3D11/D3D12 DirectML / ONNX Neural Video VFX Hub (v2.0)
+# SmartFX.aux2 — Zero-Copy D3D11/D3D12 DirectML / ONNX Neural Video VFX Hub (v1.0.0)
 file(GLOB SMARTFX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 file(GLOB SMARTFX_AVX2    CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*_avx2.cpp")
 

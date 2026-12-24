@@ -32,7 +32,7 @@ aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 COMMON_PLUGIN_TABLE g_common_table = {
     L"ColorIO ACES 2.0 & Native HDR Suite",
-    L"ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0"
+    L"ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0"
 };
 
 uint64_t on_cooperative_evict(int pressure_level, void* ) {
@@ -196,7 +196,7 @@ extern "C" bool InitializePlugin(DWORD version) {
     try {
         scio::g_host_ver.store(version, std::memory_order_relaxed);
         scio::ensure_singletons();
-        scio::log_info(L"ColorIO v2.0.0 initialized (ACES 2.0 JMh / AP1 / .cube 3D LUT / Async GPU Scopes / EXR ZIP+Tiled+AOV)");
+        scio::log_info(L"ColorIO v1.0.0 initialized (ACES 2.0 JMh / AP1 / .cube 3D LUT / Async GPU Scopes / EXR ZIP+Tiled+AOV)");
         return true;
     } catch (...) {
         return false;

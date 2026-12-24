@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 cmake_policy(SET CMP0091 NEW)
 
 project(Aul2Box
-    VERSION 2.1.0
+    VERSION 1.0.0
     DESCRIPTION "Aul2Box Native C++20 / D3D11 / Audio / Vector Suite for AviUtl2"
     LANGUAGES CXX
 )

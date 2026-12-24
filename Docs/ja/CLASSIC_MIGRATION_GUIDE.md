@@ -2,7 +2,7 @@
 
 > [English](../en/CLASSIC_MIGRATION_GUIDE.md) | [简体中文](../zh-CN/CLASSIC_MIGRATION_GUIDE.md) | **日本語** | [한국어](../ko/CLASSIC_MIGRATION_GUIDE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [API リファレンス](API_REFERENCE.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> **AviUtl 1.10 / 拡張編集 0.92** から **AviUtl ExEdit2 (AviUtl2)** へ移行する編集者向けの完全逆引きリファレンスです。コードレベルで個別監査した **全 1,277 件のクラシック AviUtl1 スクリプト**（`[ティム]`・`[さつき]`・`[rikky]`・`[rikky粒子]`・`[93]`/`[93_old]`・`[Aodaruma]`・`[白水]`・`[テツ]`・`[金の髭]`・`[てつ(XIAO)]`・`[微热]`・`[Undofish]`・`[星野]`・標準 `exedit.*`）を、**Aul2Box v2.0.0** の **全 272 選択可能 Script2 項目**（`[Aul2Box_Pack]` 26 ファイル / **200** `@Section`、`[ExEdit_Plus]` 5 ファイル / **55** 節、`[Aul2Box_FX]` **10** 本、ネイティブ `.aux2` 伴生 **7** 本）へ一目で対応付けできます。
+> **AviUtl 1.10 / 拡張編集 0.92** から **AviUtl ExEdit2 (AviUtl2)** へ移行する編集者向けの完全逆引きリファレンスです。コードレベルで個別監査した **全 1,277 件のクラシック AviUtl1 スクリプト**（`[ティム]`・`[さつき]`・`[rikky]`・`[rikky粒子]`・`[93]`/`[93_old]`・`[Aodaruma]`・`[白水]`・`[テツ]`・`[金の髭]`・`[てつ(XIAO)]`・`[微热]`・`[Undofish]`・`[星野]`・標準 `exedit.*`）を、**Aul2Box v1.0.0** の **全 272 選択可能 Script2 項目**（`[Aul2Box_Pack]` 26 ファイル / **200** `@Section`、`[ExEdit_Plus]` 5 ファイル / **55** 節、`[Aul2Box_FX]` **10** 本、ネイティブ `.aux2` 伴生 **7** 本）へ一目で対応付けできます。
 
 ---
 

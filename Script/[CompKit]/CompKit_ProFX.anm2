@@ -1,4 +1,4 @@
---information:CompKit ProFX Unified Bridge (TileMax RSMB / Bidir Retime / SVGF / IBK Clean-Plate & Light-Wrap / Optical Flares / Depth-Peel Z-Defocus / 6-DOF Stabilizer / 4-Pt Planar Tracker) v2.0
+--information:CompKit ProFX Unified Bridge (TileMax RSMB / Bidir Retime / SVGF / IBK Clean-Plate & Light-Wrap / Optical Flares / Depth-Peel Z-Defocus / 6-DOF Stabilizer / 4-Pt Planar Tracker) v1.0.0
 --label:CompKit
 --require:2003500
 --select@comp_mode:VFX Mode=0,RSMB Motion Blur=0,Flow Retime & Datamosh=1,SVGF Temporal Denoise=2,IBK Pro Chroma Keyer=3,Optical Flares (HDR)=4,Z-Defocus (Shared Depth)=5,Planar Stabilizer (6-DOF)=6,4-Point Planar Tracker=7

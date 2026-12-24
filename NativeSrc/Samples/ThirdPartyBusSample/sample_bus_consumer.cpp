@@ -188,14 +188,14 @@ bool func_proc_video(FILTER_PROC_VIDEO* video) {
 
 COMMON_PLUGIN_TABLE g_common_table = {
     L"ThirdPartyBusSample",
-    L"Aul2Box Bus SDK v2.0 Third-Party Consumer Sample v2.1.0",
+    L"Aul2Box Bus SDK v2.0 Third-Party Consumer Sample v1.0.0",
 };
 
 FILTER_PLUGIN_TABLE g_filter_table = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO,
     L"Aul2Box Bus Sample",
     L"Aul2Box",
-    L"Aul2Box Bus SDK v2.0 Third-Party Sample Filter v2.1.0",
+    L"Aul2Box Bus SDK v2.0 Third-Party Sample Filter v1.0.0",
     g_filter_items,
     func_proc_video,
     nullptr,

@@ -35,7 +35,7 @@ bool is_meter_dock_ready() noexcept {
 
 static COMMON_PLUGIN_TABLE g_common_table = {
     L"AudioKit DSP & AMV Automator",
-    L"AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0"
+    L"AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0"
 };
 
 static uint64_t on_cooperative_evict(int pressure_level, void*) {
@@ -108,7 +108,7 @@ extern "C" bool InitializePlugin(DWORD version) {
         }
         saudio::get_live_bus_hub().reset();
         saudio::sidechain_bus_reset_all();
-        saudio::log_info(L"AudioKit Studio DSP Suite, Live MIR Bus & EBU R128 LUFS Dock v2.0.0 initialized");
+        saudio::log_info(L"AudioKit Studio DSP Suite, Live MIR Bus & EBU R128 LUFS Dock v1.0.0 initialized");
         return true;
     } catch (...) {
         return false;

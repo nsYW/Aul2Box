@@ -1,4 +1,4 @@
-// Headless Live Hardware Direct3D 11 + DirectML Zero-Copy Verification Harness for SmartFX.aux2 v2.0
+// Headless Live Hardware Direct3D 11 + DirectML Zero-Copy Verification Harness for SmartFX.aux2 v1.0.0
 // Exercises:
 //  1. All 7 official .aux2 lifecycle exports + 3 Shared VRAM SRV exports + Aul2Box_GetAovMeta (Bus SDK v2)
 //  2. Script module 'SmartFX' (prepare_anime4k, prepare_depth_relight, prepare_matting, prepare_denoise,
@@ -562,7 +562,7 @@ int g_failures = 0;
 
 int wmain(int argc, wchar_t** argv) {
     const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"SmartFX.aux2";
-    std::wprintf(L"=== SmartFX.aux2 v2.0 Live Hardware D3D11 + DirectML Verification Harness ===\n");
+    std::wprintf(L"=== SmartFX.aux2 v1.0.0 Live Hardware D3D11 + DirectML Verification Harness ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
 
     ID3D11Device*        raw_dev = nullptr;
@@ -1359,7 +1359,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(ctx_rc == 0 && dev_rc == 0, "ZERO D3D11 COM LEAKS (ctx_rc=0, dev_rc=0)");
     }
 
-    std::printf("\n=== SmartFX v2.0 Verification Summary: %s (failures=%d) ===\n",
+    std::printf("\n=== SmartFX v1.0.0 Verification Summary: %s (failures=%d) ===\n",
                 g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

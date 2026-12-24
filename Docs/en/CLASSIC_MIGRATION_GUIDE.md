@@ -2,7 +2,7 @@
 
 > **English** | [简体中文](../zh-CN/CLASSIC_MIGRATION_GUIDE.md) | [日本語](../ja/CLASSIC_MIGRATION_GUIDE.md) | [한국어](../ko/CLASSIC_MIGRATION_GUIDE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
-> Built for creators transitioning from **AviUtl 1.10 / ExEdit 0.92** to **AviUtl ExEdit2 (AviUtl2)**, this quick-find index maps all **1,277 audited classic AviUtl1 script workflows** (across `[ティム]` Tim, `[さつき]` Satsuki, `[rikky]`, `[rikky粒子]`, `[93]`/`[93_old]`, `[Aodaruma]`, `[白水]` Hakusui, `[テツ]` Tetsu, `[金の髭]`, `[てつ(XIAO)]`, `[微热]`, `[Undofish]`, `[星野]`, and standard `exedit.*`) directly to **Aul2Box v2.0.0**'s **272 selectable Script2 items** (`[Aul2Box_Pack]` 26 files / **200** `@Sections`, `[ExEdit_Plus]` 5 files / **55** sub-scripts, `[Aul2Box_FX]` **10** flagship scripts, and **7** native `.aux2` companions).
+> Built for creators transitioning from **AviUtl 1.10 / ExEdit 0.92** to **AviUtl ExEdit2 (AviUtl2)**, this quick-find index maps all **1,277 audited classic AviUtl1 script workflows** (across `[ティム]` Tim, `[さつき]` Satsuki, `[rikky]`, `[rikky粒子]`, `[93]`/`[93_old]`, `[Aodaruma]`, `[白水]` Hakusui, `[テツ]` Tetsu, `[金の髭]`, `[てつ(XIAO)]`, `[微热]`, `[Undofish]`, `[星野]`, and standard `exedit.*`) directly to **Aul2Box v1.0.0**'s **272 selectable Script2 items** (`[Aul2Box_Pack]` 26 files / **200** `@Sections`, `[ExEdit_Plus]` 5 files / **55** sub-scripts, `[Aul2Box_FX]` **10** flagship scripts, and **7** native `.aux2` companions).
 
 ---
 

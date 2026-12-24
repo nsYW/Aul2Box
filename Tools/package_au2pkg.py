@@ -10,15 +10,15 @@ Builds all 4 strict AviUtl2 8-root compliant drag-and-drop installer archives:
 
 Features:
   - Zero external Python dependencies (Python 3.10+ stdlib only).
-  - Dynamic version (--version v2.1.0) and dynamic section / HLSL / DXBC counts.
+  - Dynamic version (--version v1.0.0) and dynamic section / HLSL / DXBC counts.
   - Deterministic ZIP entry ordering and timestamps for reproducible releases.
   - Built-in strict AviUtl2 8-root, package.ini, package.txt, Script2/Plugin depth,
     and base-language protection validation.
   - Optional SHA256SUMS.txt generation (--sha256).
 
 Usage:
-  python Tools/package_au2pkg.py --version v2.1.0 --out-dir dist --sha256
-  python Tools/package_au2pkg.py --validate-only dist/Aul2Box_Complete_v2.1.0.au2pkg.zip
+  python Tools/package_au2pkg.py --version v1.0.0 --out-dir dist --sha256
+  python Tools/package_au2pkg.py --validate-only dist/Aul2Box_Complete_v1.0.0.au2pkg.zip
 """
 from __future__ import annotations
 
@@ -550,8 +550,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--version",
-        default="v2.1.0",
-        help="Release version tag, e.g. v2.1.0 (default: v2.1.0).",
+        default="v1.0.0",
+        help="Release version tag, e.g. v1.0.0 (default: v1.0.0).",
     )
     parser.add_argument(
         "--tiers",

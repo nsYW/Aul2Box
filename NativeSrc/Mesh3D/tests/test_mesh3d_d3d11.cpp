@@ -1,4 +1,4 @@
-// Headless Live Hardware Direct3D 11 Verification Harness for Mesh3D.aux2 (v2.0)
+// Headless Live Hardware Direct3D 11 Verification Harness for Mesh3D.aux2 (v1.0.0)
 // Verifies:
 //  1. Real Hardware D3D11 Device (DebugLayer=ON) + Adapter telemetry
 //  2. All official .aux2 lifecycle exports + Mesh3D_GetLastDepthSRV + Mesh3D_GetLastNormalSRV + Aul2Box_GetAovMeta
@@ -875,7 +875,7 @@ FILTER_ITEM_SELECT* find_select_item(FILTER_PLUGIN_TABLE* ft, const wchar_t* nam
 
 int wmain(int argc, wchar_t** argv) {
     const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"Mesh3D.aux2";
-    std::wprintf(L"=== Mesh3D.aux2 v2.0 Live Hardware D3D11 Verification Suite ===\n");
+    std::wprintf(L"=== Mesh3D.aux2 v1.0.0 Live Hardware D3D11 Verification Suite ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
 
     ID3D11Device*        raw_dev = nullptr;
@@ -1851,6 +1851,6 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(ctx_rc == 0 && dev_rc == 0, "ZERO COM LEAKS verified (ctx_rc == 0 && dev_rc == 0)");
     }
 
-    std::printf("\n=== Mesh3D v2.0 Verification Complete: %d failure(s) ===\n", g_failures);
+    std::printf("\n=== Mesh3D v1.0.0 Verification Complete: %d failure(s) ===\n", g_failures);
     return (g_failures == 0) ? 0 : 1;
 }

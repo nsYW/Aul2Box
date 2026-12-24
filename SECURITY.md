@@ -6,9 +6,8 @@ Security fixes are released for the latest minor release line of Aul2Box for Avi
 
 | Version | Supported |
 |---|---|
-| `2.1.x` | Yes |
-| `2.0.x` | Security backports on a best-effort basis |
-| `< 2.0.0` | No |
+| `1.0.x` | Yes |
+| `< 1.0.0` | No |
 
 ---
 

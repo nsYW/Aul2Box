@@ -4,7 +4,7 @@ Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **ze
 
 ## Prerequisites
 
-1. Install **`Aul2Box_Complete_v2.0.0.au2pkg.zip`** by dragging and dropping it onto the AviUtl2 window and restarting AviUtl2.
+1. Install **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** by dragging and dropping it onto the AviUtl2 window and restarting AviUtl2.
 2. Open any `.aup2` file below via **File -> Open Project** (or drag and drop onto the AviUtl2 timeline).
 
 ---

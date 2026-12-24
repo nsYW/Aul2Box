@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box 原生插件与脚本全栈 简体中文语言包 v2.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6 款配套脚本 + 完整工具提示)
+Information=Aul2Box 原生插件与脚本全栈 简体中文语言包 v1.0.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6 款配套脚本 + 完整工具提示)
 SubLanguage=English,Default
 
 [AudioKit.aux2]
 AudioKit.aux2=AudioKit 原生音频 DSP 与 AMV 节拍自动化套件
 AudioKit DSP & AMV Automator=AudioKit 音频 DSP 与 AMV 自动化
-AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0=AudioKit 专业音频 DSP 套件 (8段参量均衡/LR4动态+侧链/FFT卷积混响/频谱降噪/WSOLA)、实时 MIR 总线与 EBU R128 LUFS 响度表 v2.0.0
+AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0=AudioKit 专业音频 DSP 套件 (8段参量均衡/LR4动态+侧链/FFT卷积混响/频谱降噪/WSOLA)、实时 MIR 总线与 EBU R128 LUFS 响度表 v1.0.0
 AudioKit Parametric EQ & Tilt=AudioKit 8 段参数均衡与频谱倾斜
 AudioKit Dynamics & LUFS=AudioKit 三段动态压缩与 LUFS 响度限制
 AudioKit Hadamard FDN Reverb=AudioKit 8 通道 Hadamard FDN 混响
@@ -278,7 +278,7 @@ Wet Mix (%)=降噪后信号与原始干声的混合比例 (0~100%)。
 
 [Mesh3D.aux2]
 Mesh3D.aux2=Mesh3D 硬件级 DirectX 11 4xMSAA PBR 三维引擎
-Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0=Mesh3D 硬件 D3D11 4xMSAA PBR、HDRI IBL、PCSS、XeGTAO 与 512 骨骼/VMD 引擎 v2.0.0
+Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0=Mesh3D 硬件 D3D11 4xMSAA PBR、HDRI IBL、PCSS、XeGTAO 与 512 骨骼/VMD 引擎 v1.0.0
 Mesh3D PBR Model=Mesh3D 硬件 PBR 三维模型
 
 [Mesh3D PBR Model]
@@ -546,7 +546,7 @@ Exposure (EV)=输出前曝光补偿 (EV)。
 
 [SmartFX.aux2]
 SmartFX.aux2=SmartFX 零云端本地 GPU AI 视觉处理枢纽
-SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0=SmartFX 零拷贝 D3D11/D3D12 DirectML 神经网络视频特效枢纽 v2.0.0
+SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0=SmartFX 零拷贝 D3D11/D3D12 DirectML 神经网络视频特效枢纽 v1.0.0
 SmartFX Anime4K-v4 SuperRes=SmartFX Anime4K-v4 超分辨率与线稿修复
 SmartFX Depth & 3D Relight=SmartFX 单目深度估计与 3D 重打光
 SmartFX Smart Matting=SmartFX 智能前景抠像 (引导滤波)
@@ -831,7 +831,7 @@ inp::マスクソース=选择待修补区域的遮罩来源 (透明缺口 1-Alp
 
 [ParticleFX.aux2]
 ParticleFX.aux2=ParticleFX GPU 百万粒子与 3D 体积光效引擎
-ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0=ParticleFX GPU 百万粒子、深度碰撞、半分辨率体积云与 256x256 RGB MLS-MPM 引擎 v2.0.0
+ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0=ParticleFX GPU 百万粒子、深度碰撞、半分辨率体积云与 256x256 RGB MLS-MPM 引擎 v1.0.0
 ParticleFX GPU 1M Particles=ParticleFX GPU 百万级粒子引擎
 ParticleFX GPU Layer Dissolve=ParticleFX GPU 图层粒子消散
 ParticleFX 3D Volumetric Clouds=ParticleFX 3D 体积云海 (Nubis)
@@ -1266,7 +1266,7 @@ SmartFX/Mesh3D深度連携=自动联动 SmartFX 或 Mesh3D 共享深度缓冲实
 [CompKit.aux2]
 CompKit.aux2=CompKit GPU 光流与影视级合成特效套件
 CompKit=CompKit 影视合成套件
-CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU 金字塔光流视觉特效与专业合成套件 v2.0.0 (34 组预编译 DXBC 计算着色器)
+CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU 金字塔光流视觉特效与专业合成套件 v1.0.0 (34 组预编译 DXBC 计算着色器)
 CompKit RSMB Motion Blur=CompKit RSMB 光流运动模糊
 CompKit Flow Retime & Datamosh=CompKit 光流补帧与数据故障 (Datamosh)
 CompKit Temporal Denoise & Deflicker=CompKit SVGF 时域降噪与去闪烁
@@ -1747,7 +1747,7 @@ Reset Tracking=启用时将当前帧设为基准关键帧，重置 8 自由度�
 [ColorIO.aux2]
 ColorIO.aux2=ColorIO ACES 2.0 调色、GPU 示波器与原生 HDR 读写套件
 ColorIO ACES 2.0 & Native HDR Suite=ColorIO ACES 2.0 与原生 HDR 套件
-ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0=ColorIO 广色域 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 异步 GPU 示波器 + EXR ZIP/Tiled/AOV 读写 v2.0.0
+ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0=ColorIO 广色域 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 异步 GPU 示波器 + EXR ZIP/Tiled/AOV 读写 v1.0.0
 ColorIO ACES & Log Grading=ColorIO ACES 2.0 与电影 Log 调色
 ColorIO GPU Scopes=ColorIO 实时 GPU 示波器采集
 ColorIO Video Scopes=视频示波器

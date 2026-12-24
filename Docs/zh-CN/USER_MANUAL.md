@@ -45,10 +45,10 @@
 
 ```text
 _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根目录
-├── Aul2Box_Complete_v2.0.0.au2pkg.zip       # 全量一体化安装包（推荐）
-├── Aul2Box_Core_v2.0.0.au2pkg.zip           # 核心脚本与 GfxCore 包
-├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # 9 原生插件 + 核心引擎包
-├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # 零 Hook 性能加速与监控包
+├── Aul2Box_Complete_v1.0.0.au2pkg.zip       # 全量一体化安装包（推荐）
+├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 核心脚本与 GfxCore 包
+├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 9 原生插件 + 核心引擎包
+├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 零 Hook 性能加速与监控包
 ├── install_aul2box.ps1 / build_all.ps1      # 一键安装器 & 统一 CMake + Ninja 构建脚本
 ├── Examples/                                # 开箱即用演示工程 .aup2（01_2D / 02_HDR / 03_3D）
 ├── Plugin/                                 # 9 个原生 x64 .aux2 插件（78 导出 / 131 组内置 DXBC）
@@ -114,10 +114,10 @@ AviUtl2 启动时按如下规则确定用户数据目录（即 `%AppData%`）：
 
 | 安装包文件名 | 包含核心组件 | 适用场景 |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**（**推荐**） | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 全部 48 个用户脚本（26 `[Aul2Box_Pack]` / 200 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` / 55 `@` + 7 伴生脚本 = 272 项）+ 20 份 `.aul2` + `perfopt_cli.py` + 文档 | 绝大多数用户的首选，一步到位，全总线联动开箱即用 |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]`（200 `@`）+ 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]`（55 `@`）+ 对应 4 语种 `.aul2` | 只需要全套脚本与核心图形引擎、暂不装其他 8 个原生引擎的轻量剪辑用户 |
-| **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 7 个插件伴生脚本 + 对应 4 语种 `.aul2` | 偏重使用原生硬件插件（3D/AI/光流/音频/调色/矢量）且想保持脚本菜单精简的进阶用户 |
-| **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4 语种 `PerfOpt.aul2` | 仅需零 Hook 性能加速滤镜、实时性能监控面板与脚本审计工具的用户 |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`**（**推荐**） | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 全部 48 个用户脚本（26 `[Aul2Box_Pack]` / 200 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` / 55 `@` + 7 伴生脚本 = 272 项）+ 20 份 `.aul2` + `perfopt_cli.py` + 文档 | 绝大多数用户的首选，一步到位，全总线联动开箱即用 |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]`（200 `@`）+ 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]`（55 `@`）+ 对应 4 语种 `.aul2` | 只需要全套脚本与核心图形引擎、暂不装其他 8 个原生引擎的轻量剪辑用户 |
+| **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | 全部 9 个 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 7 个插件伴生脚本 + 对应 4 语种 `.aul2` | 偏重使用原生硬件插件（3D/AI/光流/音频/调色/矢量）且想保持脚本菜单精简的进阶用户 |
+| **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4 语种 `PerfOpt.aul2` | 仅需零 Hook 性能加速滤镜、实时性能监控面板与脚本审计工具的用户 |
 
 > **4 语种自动本地化**：`Language\` 内置 **`Default`（日语基准）、`简体中文`、`English`、`한국어`** 4 套差分 `.aul2` 语言包（每语种覆盖 `Aul2Box_Pack`、`Aul2Box_Plugins`、`ExEdit_Plus`、`GfxCore`、`PerfOpt` 5 份）。当 AviUtl2 界面语言切换时，全部脚本名、参数名、工具提示、插件菜单与停靠窗自动同步切换，无需任何手工合并。
 >

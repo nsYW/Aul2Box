@@ -310,7 +310,7 @@ SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
 } // namespace
 
 SCRIPT_MODULE_TABLE g_scio_mod_table = {
-    L"ColorIO ACES 2.0 / Wide-Gamut AP1 / .cube 3D LUT / Async GPU Scopes & EXR ZIP+AOV Module v2.0.0",
+    L"ColorIO ACES 2.0 / Wide-Gamut AP1 / .cube 3D LUT / Async GPU Scopes & EXR ZIP+AOV Module v1.0.0",
     g_scio_mod_functions
 };
 

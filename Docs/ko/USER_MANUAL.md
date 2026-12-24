@@ -43,10 +43,10 @@
 
 ```text
 _Aul2Box_AviUtl2/
-├── Aul2Box_Complete_v2.0.0.au2pkg.zip       # 전체 올인원 패키지(추천)
-├── Aul2Box_Core_v2.0.0.au2pkg.zip           # 전체 스크립트 + GfxCore 경량 패키지
-├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # 9종 네이티브 플러그인 + 코어 엔진 + 연동 7종
-├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # 제로 훅 성능 가속 + 모니터 도킹 창 + CLI 단독
+├── Aul2Box_Complete_v1.0.0.au2pkg.zip       # 전체 올인원 패키지(추천)
+├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 전체 스크립트 + GfxCore 경량 패키지
+├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 9종 네이티브 플러그인 + 코어 엔진 + 연동 7종
+├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 제로 훅 성능 가속 + 모니터 도킹 창 + CLI 단독
 ├── install_aul2box.ps1 / build_all.ps1       # 원클릭 설치 & 통합 CMake + Ninja 빌더
 ├── Examples/                                 # 바로 열 수 있는 데모 .aup2 3종(01_2D / 02_HDR / 03_3D)
 ├── Plugin/                                 # 9종 네이티브 x64 .aux2 (78 익스포트 / 내장 DXBC 131개)
@@ -104,10 +104,10 @@ _Aul2Box_AviUtl2/
 
 | 패키지 파일명 | 핵심 포함 구성 | 적합한 사용자 |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`**(**추천**) | 9종 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 48개 사용자 Script2(272개 항목) + 20개 다국어 `.aul2` + `perfopt_cli.py` + 문서 | 대부분의 사용자에게 최적. 전 플러그인과 272개 스크립트, VRAM 버스 연동이 즉시 활성화됨 |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` + 코어 3종 + `[Aul2Box_Pack]`(26파일·200섹션) + `[Aul2Box_FX]`(10개) + `[ExEdit_Plus]`(5파일·55섹션) + 언어 팩 | 스크립트 전체와 코어 GPU 엔진만 경량으로 설치하려는 편집자 |
-| **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | 9종 `.aux2` + 코어 3종 + 연동 스크립트 7개 + 언어 팩 | 3D PBR · AI · 광류 · ACES · SVG/Lottie · 오디오 DSP 중심의 작업자(스크립트 메뉴 최소화) |
-| **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 언어 팩 | 제로 훅 고속 대체 필터 · 실시간 성능 모니터 도킹 창 · 스크립트 감사 CLI만 필요한 경우 |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`**(**추천**) | 9종 `.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 48개 사용자 Script2(272개 항목) + 20개 다국어 `.aul2` + `perfopt_cli.py` + 문서 | 대부분의 사용자에게 최적. 전 플러그인과 272개 스크립트, VRAM 버스 연동이 즉시 활성화됨 |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + 코어 3종 + `[Aul2Box_Pack]`(26파일·200섹션) + `[Aul2Box_FX]`(10개) + `[ExEdit_Plus]`(5파일·55섹션) + 언어 팩 | 스크립트 전체와 코어 GPU 엔진만 경량으로 설치하려는 편집자 |
+| **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | 9종 `.aux2` + 코어 3종 + 연동 스크립트 7개 + 언어 팩 | 3D PBR · AI · 광류 · ACES · SVG/Lottie · 오디오 DSP 중심의 작업자(스크립트 메뉴 최소화) |
+| **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 언어 팩 | 제로 훅 고속 대체 필터 · 실시간 성능 모니터 도킹 창 · 스크립트 감사 CLI만 필요한 경우 |
 
 ### 2.3 다국어 자동 전환(`한국어.*.aul2`)
 

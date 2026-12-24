@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=PerfOpt Zero-Hook Performance & Profiler Suite English Localization Pack v2.0 (PerfOpt.aux2 + 6 Fast GPU Filters + Performance Monitor + ProfilerHUD)
+Information=PerfOpt Zero-Hook Performance & Profiler Suite English Localization Pack v1.0.0 (PerfOpt.aux2 + 6 Fast GPU Filters + Performance Monitor + ProfilerHUD)
 SubLanguage=Default
 
 [PerfOpt.aux2]
 PerfOpt.aux2=PerfOpt Zero-Hook Performance & Profiler Hub
 PerfOpt Performance Suite=PerfOpt Performance Suite
-PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0=PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v2.0.0
+PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0=PerfOpt Zero-Hook Official-SDK Performance Accelerator, Hardware GPU Profiler & Cooperative VRAM Governor v1.0.0
 PerfOpt Audit Timeline=PerfOpt Audit Timeline
 PerfOpt Performance Monitor=PerfOpt Performance Monitor
 PerfOpt Fast Blur=PerfOpt Fast Blur

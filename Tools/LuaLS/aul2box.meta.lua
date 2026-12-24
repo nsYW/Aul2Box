@@ -1,5 +1,5 @@
 ---@meta aul2box
--- Complete VS Code LuaLS Type Definitions for Aul2Box v2.0.0
+-- Complete VS Code LuaLS Type Definitions for Aul2Box v1.0.0
 -- Covers all 25 modules of `Script/aul2box.lua`, all 211 native exports of
 -- `Script/aul2box_core.mod2`, and all 9 `.aux2` script module bridges.
 

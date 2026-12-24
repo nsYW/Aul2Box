@@ -2,12 +2,12 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box 次世代ネイティブ7プラグイン統合パック 日本語ローカライズ＆ツールチップ v2.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6連携スクリプト)
+Information=Aul2Box 次世代ネイティブ7プラグイン統合パック 日本語ローカライズ＆ツールチップ v1.0.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6連携スクリプト)
 
 [AudioKit.aux2]
 AudioKit.aux2=AudioKit ネイティブ音声DSP＆AMVビート自動化スイート
 AudioKit DSP & AMV Automator=AudioKit 音声DSP＆AMVオートメーター
-AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0=AudioKit スタジオDSPスイート (8バンドEQ/LR4ダイナミクス+サイドチェイン/FFT畳み込みリバーブ/スペクトルノイズ除去/WSOLA)・ライブMIRバス＆EBU R128 LUFSメーター v2.0.0
+AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0=AudioKit スタジオDSPスイート (8バンドEQ/LR4ダイナミクス+サイドチェイン/FFT畳み込みリバーブ/スペクトルノイズ除去/WSOLA)・ライブMIRバス＆EBU R128 LUFSメーター v1.0.0
 AudioKit Parametric EQ & Tilt=AudioKit パラメトリックEQ＆チルト
 AudioKit Dynamics & LUFS=AudioKit マルチバンド圧縮＆LUFSリミッター
 AudioKit Hadamard FDN Reverb=AudioKit Hadamard FDNリバーブ
@@ -277,7 +277,7 @@ Wet Mix (%)=ノイズ除去後の信号と元音声のブレンド比率 (0〜10
 
 [Mesh3D.aux2]
 Mesh3D.aux2=Mesh3D ハードウェアD3D11 4xMSAA PBR 3Dエンジン
-Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0=Mesh3D ハードウェアD3D11 4xMSAA PBR・HDRI IBL・PCSS・XeGTAO・512ボーン/VMDエンジン v2.0.0
+Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0=Mesh3D ハードウェアD3D11 4xMSAA PBR・HDRI IBL・PCSS・XeGTAO・512ボーン/VMDエンジン v1.0.0
 Mesh3D PBR Model=Mesh3D PBR 3Dモデル
 
 [Mesh3D PBR Model]
@@ -545,7 +545,7 @@ Exposure (EV)=出力前の露出補正量 (EV) です。
 
 [SmartFX.aux2]
 SmartFX.aux2=SmartFX ローカルGPU AI視覚処理ハブ
-SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0=SmartFX ゼロコピーD3D11/D3D12 DirectML ニューラル映像VFXハブ v2.0.0
+SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0=SmartFX ゼロコピーD3D11/D3D12 DirectML ニューラル映像VFXハブ v1.0.0
 SmartFX Anime4K-v4 SuperRes=SmartFX Anime4K-v4 超解像・線画復元
 SmartFX Depth & 3D Relight=SmartFX 単眼深度＆3Dリライティング
 SmartFX Smart Matting=SmartFX スマート前景マッティング
@@ -830,7 +830,7 @@ inp::マスクソース=修復対象領域のマスクソース (透過領域 1-
 
 [ParticleFX.aux2]
 ParticleFX.aux2=ParticleFX GPU 100万粒子＆3DボリュームFXエンジン
-ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0=ParticleFX GPU 100万粒子・深度衝突・半解像度ボリューム雲＆256x256 RGB MLS-MPMエンジン v2.0.0
+ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0=ParticleFX GPU 100万粒子・深度衝突・半解像度ボリューム雲＆256x256 RGB MLS-MPMエンジン v1.0.0
 ParticleFX GPU 1M Particles=ParticleFX GPU 100万パーティクル
 ParticleFX GPU Layer Dissolve=ParticleFX GPU レイヤー粒子分解
 ParticleFX 3D Volumetric Clouds=ParticleFX 3Dボリュメトリック雲
@@ -1265,7 +1265,7 @@ SmartFX/Mesh3D深度連携=SmartFX/Mesh3Dの共有深度マップを参照して
 [CompKit.aux2]
 CompKit.aux2=CompKit GPUオプティカルフロー＆合成VFXスイート
 CompKit=CompKit
-CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPUオプティカルフローVFX＆プロ合成スイート v2.0.0 (34種事前コンパイルDXBC)
+CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPUオプティカルフローVFX＆プロ合成スイート v1.0.0 (34種事前コンパイルDXBC)
 CompKit RSMB Motion Blur=CompKit RSMB オプティカルフロー残像ブラー
 CompKit Flow Retime & Datamosh=CompKit フロー補間＆データモッシュ
 CompKit Temporal Denoise & Deflicker=CompKit SVGF 時間軸ノイズ除去・フリッカー軽減
@@ -1746,7 +1746,7 @@ Reset Tracking=オンにすると現在フレームを基準キーフレーム�
 [ColorIO.aux2]
 ColorIO.aux2=ColorIO ACES 2.0・GPUスコープ＆ネイティブHDR入出力
 ColorIO ACES 2.0 & Native HDR Suite=ColorIO ACES 2.0＆ネイティブHDRスイート
-ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0=ColorIO 広色域ACEScg＋ACES 2.0 JMh DRT＋.cube 3D LUT＋非同期GPUスコープ＋EXR ZIP/Tiled/AOV v2.0.0
+ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0=ColorIO 広色域ACEScg＋ACES 2.0 JMh DRT＋.cube 3D LUT＋非同期GPUスコープ＋EXR ZIP/Tiled/AOV v1.0.0
 ColorIO ACES & Log Grading=ColorIO ACES＆Logカラーグレーディング
 ColorIO GPU Scopes=ColorIO GPUビデオスコープ計測
 ColorIO Video Scopes=ColorIO ビデオスコープ

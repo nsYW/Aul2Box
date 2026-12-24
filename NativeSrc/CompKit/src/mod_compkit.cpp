@@ -539,7 +539,7 @@ SCRIPT_MODULE_FUNCTION g_scomp_functions[] = {
 } // namespace
 
 SCRIPT_MODULE_TABLE g_scomp_mod_table = {
-    L"CompKit GPU Optical Flow & Pro Compositing Script Module v2.0.0",
+    L"CompKit GPU Optical Flow & Pro Compositing Script Module v1.0.0",
     g_scomp_functions
 };
 

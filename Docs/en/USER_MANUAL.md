@@ -45,10 +45,10 @@ The workspace keeps all 844 original AviUtl1 files untouched and provides two st
 
 ```text
 _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery root
-├── Aul2Box_Complete_v2.0.0.au2pkg.zip       # All-in-one release package (Recommended)
-├── Aul2Box_Core_v2.0.0.au2pkg.zip           # Core Script2 suite + GfxCore package
-├── Aul2Box_Studio_v2.0.0.au2pkg.zip         # All 9 native .aux2 plugins + core engine
-├── Aul2Box_PerfOpt_v2.0.0.au2pkg.zip        # Zero-hook performance & monitor package
+├── Aul2Box_Complete_v1.0.0.au2pkg.zip       # All-in-one release package (Recommended)
+├── Aul2Box_Core_v1.0.0.au2pkg.zip           # Core Script2 suite + GfxCore package
+├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # All 9 native .aux2 plugins + core engine
+├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # Zero-hook performance & monitor package
 ├── install_aul2box.ps1 / build_all.ps1      # 1-Click Installer & Unified CMake + Ninja Builder
 ├── Examples/                                # Ready-to-open demo .aup2 projects (01_2D / 02_HDR / 03_3D)
 ├── Plugin/                                 # 9 native x64 .aux2 plugins (78 exports / 131 embedded DXBC)
@@ -114,10 +114,10 @@ AviUtl2 resolves its user data directory (`%AppData%`) at startup as follows:
 
 | Package File | Included Components | Recommended For |
 |---|---|---|
-| **`Aul2Box_Complete_v2.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 48 user scripts (26 `[Aul2Box_Pack]` / 200 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 272 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Most users — complete turnkey suite with full cross-plugin GPU bus integration |
-| **`Aul2Box_Core_v2.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]` (200 `@`) + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` (55 `@`) + matching 4-language `.aul2` packs | Lightweight editors who want the entire rewritten Script2 suite + core GPU hub |
-| **`Aul2Box_Studio_v2.0.0.au2pkg.zip`** | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 7 plugin companion scripts + matching 4-language `.aul2` packs | Compositors focused on native hardware 3D/AI/Optical Flow/Audio/Color/Vector engines with a lean script menu |
-| **`Aul2Box_PerfOpt_v2.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4-language `PerfOpt.aul2` | Users who want only zero-hook GPU fast filters, the Performance Monitor dock, and the CLI auditor |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 48 user scripts (26 `[Aul2Box_Pack]` / 200 `@` + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 272 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Most users — complete turnkey suite with full cross-plugin GPU bus integration |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 26 `[Aul2Box_Pack]` (200 `@`) + 10 `[Aul2Box_FX]` + 5 `[ExEdit_Plus]` (55 `@`) + matching 4-language `.aul2` packs | Lightweight editors who want the entire rewritten Script2 suite + core GPU hub |
+| **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + 7 plugin companion scripts + matching 4-language `.aul2` packs | Compositors focused on native hardware 3D/AI/Optical Flow/Audio/Color/Vector engines with a lean script menu |
+| **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + 4-language `PerfOpt.aul2` | Users who want only zero-hook GPU fast filters, the Performance Monitor dock, and the CLI auditor |
 
 > **Automatic 4-Language Localization**: `Language\` ships differential `.aul2` packs for **`Default` (Japanese), `简体中文` (Simplified Chinese), `English`, and `한국어` (Korean)** across 5 pack files per language (`Aul2Box_Pack`, `Aul2Box_Plugins`, `ExEdit_Plus`, `GfxCore`, `PerfOpt`). Switching AviUtl2's UI language automatically localizes every script name, parameter label, tooltip, plugin menu, and dock window without manual merging.
 >

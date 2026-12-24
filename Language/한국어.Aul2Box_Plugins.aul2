@@ -2,13 +2,13 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box 네이티브 7플러그인 통합팩 한국어 언어팩 v2.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6종 연동 스크립트 + 상세 툴팁)
+Information=Aul2Box 네이티브 7플러그인 통합팩 한국어 언어팩 v1.0.0 (AudioKit/Mesh3D/SmartFX/ParticleFX/CompKit/ColorIO/TextVec + 6종 연동 스크립트 + 상세 툴팁)
 SubLanguage=English,Default
 
 [AudioKit.aux2]
 AudioKit.aux2=AudioKit 네이티브 오디오 DSP·AMV 비트 자동화
 AudioKit DSP & AMV Automator=AudioKit 오디오 DSP·AMV 오토메이터
-AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v2.0.0=AudioKit 스튜디오 DSP 스위트 (8밴드 EQ/LR4 다이내믹스+사이드체인/FFT 컨볼루션 리버브/스펙트럼 디노이즈/WSOLA), 라이브 MIR 버스 및 EBU R128 LUFS 미터 v2.0.0
+AudioKit Studio DSP Suite (8-Band EQ / LR4 Dynamics + Sidechain / FFT Conv Reverb / Spectral De-Noise / WSOLA), Live MIR Bus & EBU R128 LUFS Meter v1.0.0=AudioKit 스튜디오 DSP 스위트 (8밴드 EQ/LR4 다이내믹스+사이드체인/FFT 컨볼루션 리버브/스펙트럼 디노이즈/WSOLA), 라이브 MIR 버스 및 EBU R128 LUFS 미터 v1.0.0
 AudioKit Parametric EQ & Tilt=AudioKit 파라메트릭 EQ·틸트
 AudioKit Dynamics & LUFS=AudioKit 멀티밴드 컴프·LUFS 리미터
 AudioKit Hadamard FDN Reverb=AudioKit Hadamard FDN 리버브
@@ -278,7 +278,7 @@ Wet Mix (%)=노이즈 제거 신호와 원본 음성의 혼합 비율 (0~100%)�
 
 [Mesh3D.aux2]
 Mesh3D.aux2=Mesh3D 하드웨어 DirectX 11 4xMSAA PBR 엔진
-Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v2.0.0=Mesh3D 하드웨어 D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512본/VMD 엔진 v2.0.0
+Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Engine v1.0.0=Mesh3D 하드웨어 D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512본/VMD 엔진 v1.0.0
 Mesh3D PBR Model=Mesh3D PBR 모델
 
 [Mesh3D PBR Model]
@@ -546,7 +546,7 @@ Exposure (EV)=출력 노출 보정 (EV 스톱)입니다.
 
 [SmartFX.aux2]
 SmartFX.aux2=SmartFX 제로클라우드 온디바이스 GPU AI 허브
-SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v2.0.0=SmartFX 제로카피 D3D11/D3D12 DirectML 뉴럴 영상 VFX 허브 v2.0.0
+SmartFX Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub v1.0.0=SmartFX 제로카피 D3D11/D3D12 DirectML 뉴럴 영상 VFX 허브 v1.0.0
 SmartFX Anime4K-v4 SuperRes=SmartFX Anime4K-v4 초해상
 SmartFX Depth & 3D Relight=SmartFX 깊이·3D 리라이팅
 SmartFX Smart Matting=SmartFX 스마트 매팅
@@ -831,7 +831,7 @@ inp::マスクソース=복원할 마스크 소스 (투명 영역 1-Alpha / 사�
 
 [ParticleFX.aux2]
 ParticleFX.aux2=ParticleFX GPU 100만 파티클·3D 볼류메트릭 엔진
-ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v2.0.0=ParticleFX GPU 100만 파티클, 깊이 충돌, 반해상도 볼류메트릭 구름 및 256x256 RGB MLS-MPM 엔진 v2.0.0
+ParticleFX GPU 1M-Particle, Depth Collision, Half-Res Clouds & 256^2 RGB MLS-MPM Engine v1.0.0=ParticleFX GPU 100만 파티클, 깊이 충돌, 반해상도 볼류메트릭 구름 및 256x256 RGB MLS-MPM 엔진 v1.0.0
 ParticleFX GPU 1M Particles=ParticleFX GPU 100만 파티클
 ParticleFX GPU Layer Dissolve=ParticleFX GPU 레이어 입자 분해
 ParticleFX 3D Volumetric Clouds=ParticleFX 3D 볼류메트릭 구름
@@ -1266,7 +1266,7 @@ SmartFX/Mesh3D深度連携=SmartFX 또는 Mesh3D의 공유 깊이를 읽어 깊�
 [CompKit.aux2]
 CompKit.aux2=CompKit GPU 옵티컬 플로우·프로 합성 스위트
 CompKit=CompKit
-CompKit GPU Optical Flow VFX & Pro Compositing Suite v2.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU 옵티컬 플로우 VFX·프로 합성 스위트 v2.0.0 (사전 컴파일 DXBC cs_5_0 34종)
+CompKit GPU Optical Flow VFX & Pro Compositing Suite v1.0.0 (34 Precompiled DXBC cs_5_0)=CompKit GPU 옵티컬 플로우 VFX·프로 합성 스위트 v1.0.0 (사전 컴파일 DXBC cs_5_0 34종)
 CompKit RSMB Motion Blur=CompKit RSMB 모션 블러
 CompKit Flow Retime & Datamosh=CompKit 플로우 리타임·데이터모시
 CompKit Temporal Denoise & Deflicker=CompKit 시간축 디노이즈·디플리커
@@ -1747,7 +1747,7 @@ Reset Tracking=켜면 현재 프레임을 기준 키프레임으로 삼아 8-DOF
 [ColorIO.aux2]
 ColorIO.aux2=ColorIO ACES 2.0 색보정·GPU 스코프·네이티브 HDR 입출력
 ColorIO ACES 2.0 & Native HDR Suite=ColorIO ACES 2.0·네이티브 HDR 스위트
-ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v2.0.0=ColorIO 광색역 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 비동기 GPU 스코프 + EXR ZIP/Tiled/AOV v2.0.0
+ColorIO Wide-Gamut ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + Async GPU Scopes + EXR ZIP/Tiled/AOV v1.0.0=ColorIO 광색역 ACEScg + ACES 2.0 JMh DRT + .cube 3D LUT + 비동기 GPU 스코프 + EXR ZIP/Tiled/AOV v1.0.0
 ColorIO ACES & Log Grading=ColorIO ACES·Log 색보정
 ColorIO GPU Scopes=ColorIO GPU 스코프
 ColorIO Video Scopes=ColorIO 비디오 스코프

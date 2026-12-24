@@ -1,5 +1,5 @@
 --label:SmartFX\NeuralFX
---information:SmartFX v2.0 Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub (4K Overlap-Tile SR / Depth+Temporal Stab / RVM+SAM2 Matting / Joint Denoise / RIFE Interp / LaMa Inpaint)
+--information:SmartFX v1.0.0 Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub (4K Overlap-Tile SR / Depth+Temporal Stab / RVM+SAM2 Matting / Joint Denoise / RIFE Interp / LaMa Inpaint)
 --require:2003500
 --select@ai_mode:AI モード=0,Anime4K-v4 / 4Kタイル超解像=0,単眼深度 & 3D再ライティング・時間安定化=1,スマート前景マッティング (RVM/SAM2)=2,エッジ保持 Joint NLM ノイズ除去=3,RIFE 光学フローフレーム補間=4,LaMa AI インペインティング=5
 --check@use_aux2:SmartFX.aux2 ゼロコピーGPU優先,true

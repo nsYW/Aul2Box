@@ -70,7 +70,7 @@ local B = load_aul2box()
 
 | Symbol | Type | Description |
 |---|---|---|
-| `B._VERSION` | `string` | `"2.0.0-au2"` |
+| `B._VERSION` | `string` | `"1.0.0-au2"` |
 | `B._NAME` | `string` | `"aul2box"` |
 | `B._TARGET` | `string` | `"AviUtl2"` |
 | `B._HAS_JIT` / `_HAS_FFI` / `_HAS_BIT` | `boolean` | Feature flags for LuaJIT, `ffi`, and `bit` |
@@ -851,7 +851,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ---
 
-### 2.12 2D Vector Geometry, Offset, SVG & CDT Triangulation (10 — New in v2.1)
+### 2.12 2D Vector Geometry, Offset, SVG & CDT Triangulation (10)
 
 | # | Function | Parameters | Return & Description |
 |---:|---|---|---|
@@ -868,7 +868,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ---
 
-### 2.13 2D Vision, Frequency Domain & Image Processing (10 — New in v2.1)
+### 2.13 2D Vision, Frequency Domain & Image Processing (10)
 
 | # | Function | Parameters | Return & Description |
 |---:|---|---|---|
@@ -885,7 +885,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ---
 
-### 2.14 2D Physics Joints, Kinematics, Pathfinding, Crowd & Procedural Generation (8 — New in v2.1)
+### 2.14 2D Physics Joints, Kinematics, Pathfinding, Crowd & Procedural Generation (8)
 
 | # | Function | Parameters | Return & Description |
 |---:|---|---|---|
