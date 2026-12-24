@@ -6,7 +6,9 @@
 --track@canvas_h:Height,64,4096,720,8
 --select@model_type:Model Source=0,PBR Sphere=0,Rounded Cube=1,PBR Torus (DQ Skinned)=2,Platonic Icosahedron=3,3D Beveled Grid=4,External File (.glb/.gltf/.obj/.pmx)=5
 --file@model_file:3D Model File
+--hide@model_file:model_type~=5
 --file@motion_file:VMD Motion File
+--hide@motion_file:model_type~=5
 --file@hdri_file:HDRI Map (.hdr/.exr)
 --select@ground_mode:Ground Mode=1,Off=0,Solid PBR Floor=1,Shadow Catcher (Alpha)=2
 --select@shading_mode:Shading Mode=0,Hardware 4xMSAA PBR=0,HDR Wireframe=1,World Normals=2,Linear Depth=3,UV Checker=4,Shadow Mask=5
@@ -21,17 +23,28 @@
 --track@auto_spin:Auto Spin (deg/s),-180,180,20,0.5
 --track@anim_speed:Anim Speed,0,4,1,0.05
 --track@dq_twist:DQ Skin Twist,-180,180,0,1
+--hide@dq_twist:model_type==0
+--hide@dq_twist:model_type==1
+--hide@dq_twist:model_type==3
+--hide@dq_twist:model_type==4
 --track@morph_weight:Morph Weight,0,1,0,0.01
+--hide@morph_weight:model_type~=5
 --group:Camera & AviUtl2 Sync,true
 --check@sync_camera:Sync AviUtl2 Camera,true
 --track@cam_scale:Camera Scale (px/u),16,2048,256,1
+--hide@cam_scale:sync_camera==0
 --track@cam_yaw:Orbit Yaw,-360,360,25,0.5
+--hide@cam_yaw:sync_camera~=0
 --track@cam_pitch:Orbit Pitch,-85,85,18,0.5
+--hide@cam_pitch:sync_camera~=0
 --track@cam_dist:Camera Dist,0.5,50,4.2,0.05
+--hide@cam_dist:sync_camera~=0
 --track@cam_fov:FOV (deg),10,120,45,0.5
+--hide@cam_fov:sync_camera~=0
 --group:PBR Material,true
 --color@albedo_col:Base Albedo,0xd8e0f0
 --check@override_mat:Override Material,false
+--hide@override_mat:model_type~=5
 --track@metallic:Metallic,0,1,0.85,0.01
 --track@roughness:Roughness,0.045,1,0.22,0.005
 --track@anisotropy:Anisotropy,-0.95,0.95,0.25,0.01
@@ -52,6 +65,7 @@
 --track@ibl_rot:IBL Rotation,-180,180,0,1
 --check@cast_shadows:PCSS Soft Shadows,true
 --track@shadow_soft:Shadow Softness,0.002,0.06,0.015,0.001
+--hide@shadow_soft:cast_shadows==0
 --track@ao_strength:XeGTAO Strength,0,2,0.65,0.02
 --select@tonemap:Tonemap=2,Linear HDR=0,Troy Sobotka AgX=1,AgX Punchy=2,Khronos PBR Neutral=3,ACES Filmic=4
 --track@exposure_ev:Exposure (EV),-6,6,0,0.05
@@ -69,7 +83,7 @@ end
 
 -- Allocate transparent FP16 object canvas at requested resolution
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 

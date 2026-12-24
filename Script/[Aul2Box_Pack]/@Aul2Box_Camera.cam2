@@ -6,7 +6,9 @@
 
 --group@grp_pga:螺旋設定,true
 --hide@grp_pga:cam_mode~=0
+--check@pg_auto_time:時間連動,0
 --track@pg_prog:進行度,0,100,50,0.1
+--hide@pg_prog:pg_auto_time==1
 --select@pg_ease:カーブ=2,直線=0,滑らか=1,3次緩急=2,5次緩急=3,正弦=4,指数出=5
 --track@pg_dx:移動X,-5000,5000,320,1
 --track@pg_dy:移動Y,-5000,5000,-120,1
@@ -17,7 +19,6 @@
 --track@pg_rz:回転Z,-360,360,0,0.5
 --trackgroup@pg_rx,pg_ry,pg_rz:終端回転
 --track@pg_fov_shift:画角差,-60,60,0,0.2
---check@pg_auto_time:時間連動,0
 
 --group@grp_orb:周回設定,true
 --hide@grp_orb:cam_mode~=1
@@ -42,7 +43,7 @@
 
 --group@grp_handy:首振り設定,true
 --hide@grp_handy:cam_mode~=3
---track@hc_pan:水平角,-3600,3600,0,0.2
+--track@hc_pan:水平角,-3600,3600,15,0.2
 --track@hc_tilt:垂直角,-1800,1800,0,0.2
 --track@hc_roll:軸回転,-3600,3600,0,0.2
 --track@hc_dist:距離補正,-5000,5000,0,1
@@ -218,7 +219,7 @@ if mode == 0 then
         cam.ty = ny + nfy * look_dist
         cam.tz = nz + nfz * look_dist
         cam.ux, cam.uy, cam.uz = vec3_norm(nux, nuy, nuz, ux, uy, uz)
-        cam.rz = rz0 + drz * u
+        cam.rz = rz0
     else
         cam.x = cx + dpx * u
         cam.y = cy + dpy * u
@@ -256,7 +257,7 @@ elseif mode == 1 then
         if not st or fr == 0 or fr < st.frame or (fr - st.frame) > 120 then
             st = { frame = fr, y = yaw_deg, vy = 0.0, p = pitch_deg, vp = 0.0, d = dist_mul, vd = 0.0 }
             _G._AU2_CAM_ORB[key] = st
-        else
+        elseif fr > st.frame then
             local dt = math_max(1, fr - st.frame) / fps
             st.y, st.vy = B.spring.step(st.y, st.vy, yaw_deg, dt, spr_hz, spr_z, 0.0)
             st.p, st.vp = B.spring.step(st.p, st.vp, pitch_deg, dt, spr_hz, spr_z, 0.0)
@@ -348,7 +349,7 @@ elseif mode == 2 then
 
 elseif mode == 3 then
     -- Camera-local pan / tilt / roll handycam mode (Rodrigues rotation around eye)
-    local pan_rad  = clamp(hc_pan,  -3600.0, 3600.0, 0.0) * DEG2RAD
+    local pan_rad  = clamp(hc_pan,  -3600.0, 3600.0, 15.0) * DEG2RAD
     local tilt_rad = clamp(hc_tilt, -1800.0, 1800.0, 0.0) * DEG2RAD
     local roll_deg = clamp(hc_roll, -3600.0, 3600.0, 0.0)
     local dist_add = clamp(hc_dist, -5000.0, 5000.0, 0.0)
@@ -678,7 +679,7 @@ if ort_iso ~= 0 then
     dir_y = -sp
     dir_z = -cp * math_cos(yr)
 elseif math_abs(yaw_off) > 1e-4 or math_abs(pitch_off) > 1e-4 then
-    local base_pitch = math_asin(clamp(-fy, -1.0, 1.0, 0.0))
+    local base_pitch = math_asin(clamp(fy, -1.0, 1.0, 0.0))
     local base_yaw = math_atan2(-fx, fz)
     local yr = base_yaw + yaw_off * DEG2RAD
     local pr = clamp(base_pitch / DEG2RAD + pitch_off, -89.0, 89.0, 0.0) * DEG2RAD
@@ -724,8 +725,11 @@ obj.setoption("camera_param", cam)
 --hide@grp_bus:act_mode==0
 --track@cph_slot:保存枠,1,16,1,1
 --track@cph_off_x:加算X,-5000,5000,0,1
+--hide@cph_off_x:act_mode~=2
 --track@cph_off_y:加算Y,-5000,5000,0,1
+--hide@cph_off_y:act_mode~=2
 --track@cph_off_z:加算Z,-5000,5000,0,1
+--hide@cph_off_z:act_mode~=2
 --trackgroup@cph_off_x,cph_off_y,cph_off_z:相対加算
 
 local math_exp   = math.exp

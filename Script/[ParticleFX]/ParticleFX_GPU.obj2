@@ -11,6 +11,7 @@
 --select@pt_emitter:発生形状=2,ポイント爆発=0,3Dボックス=1,フィボナッチ球=2,トーラスリング=3,画像アルファ=4
 --select@pt_attractor:ストレンジ吸引子=1,なし (Curl+重力)=0,Lorenz吸引子=1,Aizawa吸引子=2,Thomas吸引子=3,Halvorsen吸引子=4
 --track@pt_attr_force:吸引子強度,0,10,1.2,0.05
+--hide@pt_attr_force:pt_attractor==0
 --track@pt_curl_str:3D Curl乱流強度,0,20,1.8,0.05
 --track@pt_curl_freq:Curl周波数,0.05,8,0.75,0.01
 --track@pt_gravity:重力,-25,25,0,0.1
@@ -32,7 +33,9 @@
 --track@pt_seed:シード,1,99999,1337,1
 --check@pt_floor_en:床バウンス有効,false
 --track@pt_floor_y:床面Y,-10,10,-2,0.05
+--hide@pt_floor_y:pt_floor_en==0
 --track@pt_restit:反発係数,0,1,0.65,0.01
+--hide@pt_restit:pt_floor_en==0
 --group@grp_clouds:3D ボリュメトリック雲設定,true
 --hide@grp_clouds:vol_mode~=1
 --track@cl_coverage:雲被覆率,0,1,0.55,0.01
@@ -69,7 +72,9 @@
 --color@fg_col:霧・光芒カラー,0xffe0a8
 --track@fg_steps:霧レイマーチ回数,16,64,32,1
 --check@fg_ext_depth:SmartFX/Mesh3D深度連携,true
+--group
 --select@tonemap_mode:トーンマップ=0,Linear HDR (そのまま)=0,AgX Default=1,AgX Punchy=2
+--hide@tonemap_mode:vol_mode==0
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
 local math_max = math.max
@@ -263,7 +268,7 @@ if not dispatched and type(obj.pixelshader) == "function" then
             vol_mode, t, p0, p1,
             p2, p3, ar, ag,
             ab, br, bg, bb,
-            w / math_max(h, 1), tonemap_mode, 0.0, 0.0
+            w / math_max(h, 1), (vol_mode == 0) and 0 or tonemap_mode, 0.0, 0.0
         },
         "copy",
         "clamp"
@@ -338,14 +343,21 @@ float4 svfx_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     if (mode < 0.5f) {
         // Mode 0 fallback: procedural HDR glowing orbital nebula particles
         float3 acc = float3(0.0f, 0.0f, 0.0f);
+        float invSize2 = 1.0f / max(p1 * p1 * 1.1f, 1e-4f);
+        float curlAmt = clamp(p2, 0.0f, 20.0f) * 0.012f;
+        float orbitRad = p3 * 0.0174532925f;
         [loop]
         for (uint i = 0u; i < 24u; ++i) {
             float fi = (float)i;
-            float ang = fi * 2.399963f + time_sec * (0.4f + 0.03f * fi);
+            float ang = fi * 2.399963f + time_sec * (orbitRad + 0.03f * fi);
             float rad = 0.08f + 0.36f * frac(fi * 0.371f);
-            float2 pt = float2(cos(ang), sin(ang) * 0.72f) * rad;
+            float2 curlOff = float2(
+                sin(fi * 1.7f + time_sec * 1.3f),
+                cos(fi * 2.1f - time_sec * 1.1f)
+            ) * curlAmt;
+            float2 pt = float2(cos(ang), sin(ang) * 0.72f) * rad + curlOff;
             float d2 = dot(q - pt, q - pt);
-            float g = exp(-d2 * 420.0f) * max(p0, 0.5f);
+            float g = exp(-d2 * invSize2) * max(p0, 0.1f);
             float3 c = lerp(colA, colB, frac(fi * 0.19f));
             acc += c * g;
         }

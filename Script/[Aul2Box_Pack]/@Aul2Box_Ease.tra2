@@ -147,13 +147,23 @@ if mode == 0 then
     return st + (ed - st) * e
 elseif mode == 1 then
     if num <= 2 then return st + (ed - st) * ratio end
-    local r_idx, r_frac = math_modf(tc_idx)
+    local r_idx, r_frac
+    if span_all then
+        r_idx, r_frac = math_modf(ratio * (num - 1))
+    else
+        r_idx, r_frac = index, ratio
+    end
     if r_idx < 0 then r_idx = 0; r_frac = 0.0
     elseif r_idx > num - 2 then r_idx = num - 2; r_frac = 1.0 end
     return eval_centripetal_cr(r_idx, r_frac, num)
 elseif mode == 2 then
     if num <= 2 then return st + (ed - st) * ratio end
-    local r_idx, r_frac = math_modf(tc_idx)
+    local r_idx, r_frac
+    if span_all then
+        r_idx, r_frac = math_modf(ratio * (num - 1))
+    else
+        r_idx, r_frac = index, ratio
+    end
     if r_idx < 0 then r_idx = 0; r_frac = 0.0
     elseif r_idx > num - 2 then r_idx = num - 2; r_frac = 1.0 end
     local T  = math_abs(p1) <= 2.0 and p1 or 0.0
@@ -171,7 +181,14 @@ elseif mode == 3 then
     return st + (ed - st) * ratio
 elseif mode == 4 then
     local link_i = safe_num(obj.getpoint("link"), 0)
-    local steps = math_floor(p1 > 1.0 and p1 or 8.0)
+    local steps
+    if p1 > 1.0 then
+        steps = math_floor(p1 + 0.5)
+    elseif p1 > 0.0 then
+        steps = math_floor(p1 * 32.0 + 0.5)
+    else
+        steps = 8
+    end
     if steps < 1 then steps = 1 elseif steps > 4096 then steps = 4096 end
     local k = math_floor(ratio * steps)
     if k >= steps then return ed end
@@ -321,7 +338,7 @@ return st + (ed - st) * e
 --param:出影響,0.33
 --param:出速度,0.00
 --param:入影響,0.33
---param:入速度,1.00
+--param:入速度,0.00
 --param:全区間/check,0
 
 local function load_aul2box()
@@ -355,7 +372,7 @@ mode = math_floor(safe_num(tonumber(mode), 0))
 p1   = safe_num(tonumber(p1), 0.33)
 p2   = safe_num(tonumber(p2), 0.00)
 p3   = safe_num(tonumber(p3), 0.33)
-p4   = safe_num(tonumber(p4), 1.00)
+p4   = safe_num(tonumber(p4), 0.00)
 span_all = (safe_num(tonumber(span_all), 0) ~= 0)
 
 local num = safe_num(obj.getpoint("num"), 2)
@@ -398,16 +415,18 @@ if mode == 2 then
 end
 
 if B and B.spring then
+    local out_x = (p1 > 1.0) and (p1 * 0.01) or p1
+    local in_x  = (p3 > 1.0) and (p3 * 0.01) or p3
     if mode == 0 then
-        local out_inf = (p1 > 1.0) and (p1 * 0.01) or p1
-        local in_inf  = (p3 > 1.0) and (p3 * 0.01) or p3
-        if out_inf < 0.01 then out_inf = 0.01 elseif out_inf > 1.0 then out_inf = 1.0 end
-        if in_inf < 0.01 then in_inf = 0.01 elseif in_inf > 1.0 then in_inf = 1.0 end
-        local x1, y1, x2, y2 = B.spring.ae_influence_to_bezier(in_inf, p4, out_inf, p2, 1.0, 1.0)
+        if out_x < 0.01 then out_x = 0.01 elseif out_x > 1.0 then out_x = 1.0 end
+        if in_x < 0.01 then in_x = 0.01 elseif in_x > 1.0 then in_x = 1.0 end
+        local x1, y1, x2, y2 = B.spring.ae_influence_to_bezier(in_x, p4, out_x, p2, 1.0, 1.0)
         local e = B.spring.bezier_eval_vel(ratio, x1, y1, x2, y2)
         return st + (ed - st) * e
     else
-        local e = B.spring.bezier_eval_vel(ratio, p1, p2, p3, p4)
+        if out_x < 0.0 then out_x = 0.0 elseif out_x > 1.0 then out_x = 1.0 end
+        if in_x < 0.0 then in_x = 0.0 elseif in_x > 1.0 then in_x = 1.0 end
+        local e = B.spring.bezier_eval_vel(ratio, out_x, p2, 1.0 - in_x, 1.0 - p4)
         return st + (ed - st) * e
     end
 end
@@ -447,7 +466,10 @@ end
 local B = load_aul2box()
 local math_abs   = math.abs
 local math_ceil  = math.ceil
+local math_exp   = math.exp
 local math_floor = math.floor
+local math_log   = math.log
+local math_max   = math.max
 local math_modf  = math.modf
 local math_sqrt  = math.sqrt
 
@@ -535,6 +557,48 @@ else
     local gain = (p_gain > 0.01) and p_gain or 1.0
     if gain > 20.0 then gain = 20.0 end
 
+    local link_i = safe_num(obj.getpoint("link"), 0)
+    local cur_fr = (type(obj.frame) == "number") and math_floor(safe_num(obj.frame, 0)) or math_floor(safe_num(obj.getpoint("time"), 0.0) * 1000.0 + 0.5)
+    local fps = math_max(1.0, safe_num(obj.framerate, 60.0))
+    local dt = 1.0 / fps
+    _G._AU2_TRA_AUDIO = _G._AU2_TRA_AUDIO or {}
+    _G._AU2_TRA_AUDIO_SEQ = (_G._AU2_TRA_AUDIO_SEQ or 0) + 1
+    local tkey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. tostring(ch) .. ":" .. tostring(band) .. ":" .. tostring(link_i)
+    local st_a = _G._AU2_TRA_AUDIO[tkey]
+    if type(st_a) ~= "table" then
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AU2_TRA_AUDIO) do
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+        if n_live >= 64 and oldest_k then _G._AU2_TRA_AUDIO[oldest_k] = nil end
+        st_a = { frame = -1, prev_env = nil, env = 0.0, prev_spec = {}, cur_spec = {}, prev_beat = 0.0, beat_env = 0.0, prev_rms = 0.0, cur_rms = 0.0, was_seek = true, seq = _G._AU2_TRA_AUDIO_SEQ }
+        _G._AU2_TRA_AUDIO[tkey] = st_a
+    else
+        st_a.seq = _G._AU2_TRA_AUDIO_SEQ
+    end
+    local frame_changed = (cur_fr ~= st_a.frame)
+    local is_seek = frame_changed and (cur_fr == 0 or cur_fr < st_a.frame or (cur_fr - st_a.frame) > 2)
+    if frame_changed then
+        if is_seek then
+            st_a.prev_env = nil
+            st_a.prev_spec = {}
+            st_a.prev_beat = 0.0
+            st_a.beat_env = 0.0
+            st_a.prev_rms = 0.0
+            st_a.was_seek = true
+        else
+            st_a.prev_env = st_a.env
+            st_a.prev_spec = st_a.cur_spec or {}
+            st_a.prev_beat = st_a.beat_env or 0.0
+            st_a.prev_rms = st_a.cur_rms or 0.0
+            st_a.was_seek = false
+        end
+        st_a.frame = cur_fr
+    end
+    local eff_seek = frame_changed and is_seek or (st_a.was_seek == true)
+
     local ad = _G._AUL2_BUS.audio[ch] or _G._AUL2_BUS.audio[1]
     local raw_e = nil
     if type(ad) == "table" then
@@ -545,22 +609,28 @@ else
         elseif band == 5 then raw_e = safe_num(ad.beat, 0.0)
         else raw_e = safe_num(ad.rms, 0.0) end
     elseif obj and type(obj.getaudio) == "function" then
-        local ok_p, n_pcm, _, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 512)
-        if ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
-            local np = #pcm_buf
-            local s2, pk = 0.0, 0.0
-            for i = 1, np do
-                local v = safe_num(pcm_buf[i], 0.0) / 32768.0
-                local av = math_abs(v)
-                if av > pk then pk = av end
-                s2 = s2 + v * v
-            end
-            local rms_v = math_sqrt(s2 / (np > 0 and np or 1)) * 2.5
-            raw_e = (band == 1) and pk or rms_v
-        else
+        local function read_spectrum()
             local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 256)
             if ok_s and type(spec_buf) == "table" and (n_spec or 0) > 0 then
                 local ns = #spec_buf
+                if band == 5 then
+                    local flux = 0.0
+                    local cur_sp = frame_changed and {} or nil
+                    for i = 1, ns do
+                        local sv = math_max(0.0, safe_num(spec_buf[i], 0.0) * 0.0025)
+                        local lv = math_log(1.0 + sv * 12.0)
+                        if not eff_seek then
+                            local pv = st_a.prev_spec[i] or lv
+                            if lv > pv then flux = flux + (lv - pv) end
+                        end
+                        if cur_sp then cur_sp[i] = lv end
+                    end
+                    if cur_sp then st_a.cur_spec = cur_sp end
+                    local onset = flux / math_max(ns * 0.12, 1.0)
+                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 7.5))
+                    st_a.beat_env = b_env
+                    return b_env
+                end
                 local i0, i1 = 1, ns
                 if band == 2 then i1 = math_floor(ns * 0.25)
                 elseif band == 3 then i0 = math_floor(ns * 0.25) + 1; i1 = math_floor(ns * 0.65)
@@ -574,22 +644,50 @@ else
                     acc = acc + sv
                     if sv > pk then pk = sv end
                 end
-                raw_e = (band == 1) and pk or (acc / (i1 - i0 + 1))
+                return (band == 1) and pk or (acc / (i1 - i0 + 1))
             end
+            return nil
+        end
+        local function read_pcm()
+            local ok_p, n_pcm, _, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 512)
+            if ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
+                local np = #pcm_buf
+                local s2, pk = 0.0, 0.0
+                for i = 1, np do
+                    local v = safe_num(pcm_buf[i], 0.0) / 32768.0
+                    local av = math_abs(v)
+                    if av > pk then pk = av end
+                    s2 = s2 + v * v
+                end
+                local rms_v = math_sqrt(s2 / (np > 0 and np or 1)) * 2.5
+                if band == 5 then
+                    if frame_changed then st_a.cur_rms = rms_v end
+                    local onset = (not eff_seek and rms_v > (st_a.prev_rms or 0.0)) and ((rms_v - (st_a.prev_rms or 0.0)) * 3.0) or 0.0
+                    local b_env = eff_seek and onset or math_max(onset, (st_a.prev_beat or 0.0) * math_exp(-dt * 7.5))
+                    st_a.beat_env = b_env
+                    return b_env
+                end
+                return (band == 1) and pk or rms_v
+            end
+            return nil
+        end
+        if band >= 2 then
+            raw_e = read_spectrum()
+            if raw_e == nil then raw_e = read_pcm() end
+        else
+            raw_e = read_pcm()
+            if raw_e == nil then raw_e = read_spectrum() end
         end
     end
 
     raw_e = safe_num(raw_e, 0.0)
-    local env = (raw_e - thresh) * gain
-    if not (env >= 0.0) then env = 0.0 elseif env > 1.0 then env = 1.0 end
+    local raw_env = (raw_e - thresh) * gain
+    if not (raw_env >= 0.0) then raw_env = 0.0 elseif raw_env > 1.0 then raw_env = 1.0 end
 
-    if smooth_a > 0.001 then
-        _G._AU2_TRA_AUDIO = _G._AU2_TRA_AUDIO or {}
-        local link_i = safe_num(obj.getpoint("link"), 0)
-        local tkey = tostring(ch) .. ":" .. tostring(band) .. ":" .. tostring(link_i)
-        local prev = safe_num(_G._AU2_TRA_AUDIO[tkey], env)
-        env = prev * smooth_a + env * (1.0 - smooth_a)
-        _G._AU2_TRA_AUDIO[tkey] = env
+    local env = raw_env
+    if smooth_a > 0.001 and not eff_seek and st_a.prev_env ~= nil then
+        env = st_a.prev_env * smooth_a + raw_env * (1.0 - smooth_a)
     end
+    st_a.env = env
     return st + (ed - st) * env
 end

@@ -1,6 +1,7 @@
 --label:SmartFX\NeuralFX
 --information:SmartFX v1.0.0 Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub (4K Overlap-Tile SR / Depth+Temporal Stab / RVM+SAM2 Matting / Joint Denoise / RIFE Interp / LaMa Inpaint)
 --require:2003500
+--filter
 --select@ai_mode:AI モード=0,Anime4K-v4 / 4Kタイル超解像=0,単眼深度 & 3D再ライティング・時間安定化=1,スマート前景マッティング (RVM/SAM2)=2,エッジ保持 Joint NLM ノイズ除去=3,RIFE 光学フローフレーム補間=4,LaMa AI インペインティング=5
 --check@use_aux2:SmartFX.aux2 ゼロコピーGPU優先,true
 --file@onnx_model:任意 ONNX モデル (.onnx)
@@ -18,16 +19,29 @@
 --select@dep_out:dep::出力モード=0,3D再ライティング+フォグ=0,深度マップ [0..1]=1,法線マップ (Tangent)=2,深度フォグのみ=3
 --track@dep_scale:深度スケール,0.1,4,1.0,0.05
 --track@dep_norm:法線強度,0,12,3.0,0.1
+--hide@dep_norm:dep_out==1
+--hide@dep_norm:dep_out==3
 --track@dep_lx:光源X,-2.5,2.5,0.40,0.02
+--hide@dep_lx:dep_out~=0
 --track@dep_ly:光源Y,-2.5,2.5,-0.35,0.02
+--hide@dep_ly:dep_out~=0
 --track@dep_lz:光源Z,0.1,4,1.10,0.02
+--hide@dep_lz:dep_out~=0
 --trackgroup@dep_lx,dep_ly,dep_lz:光源XYZ
 --color@dep_lcol:光源カラー,0xfff2dc
+--hide@dep_lcol:dep_out~=0
 --track@dep_lint:光源強度,0,6,1.60,0.05
+--hide@dep_lint:dep_out~=0
 --track@dep_rim:リムライト,0,3,0.45,0.02
+--hide@dep_rim:dep_out~=0
 --track@dep_amb:環境光フロア,0,1.5,0.35,0.02
+--hide@dep_amb:dep_out~=0
 --track@dep_fog:フォグ密度,0,2,0.25,0.02
+--hide@dep_fog:dep_out==1
+--hide@dep_fog:dep_out==2
 --color@dep_fcol:フォグカラー,0x6e8eb8
+--hide@dep_fcol:dep_out==1
+--hide@dep_fcol:dep_out==2
 --track@dep_tstab:時間フリッカー抑制,0,0.9,0.65,0.02
 --group@grp_matte:スマート前景マッティング設定 (RVM/SAM2),true
 --hide@grp_matte:ai_mode~=2
@@ -42,9 +56,13 @@
 --track@mat_tstab:時間フリッカー抑制,0,0.9,0.60,0.02
 --check@mat_use_pr:SAM2 プロンプトアンカー有効,false
 --track@mat_px:プロンプトX,0,1,0.50,0.01
+--hide@mat_px:mat_use_pr==0
 --track@mat_py:プロンプトY,0,1,0.50,0.01
+--hide@mat_py:mat_use_pr==0
 --track@mat_bw:プロンプト枠幅,0,1,0.00,0.01
+--hide@mat_bw:mat_use_pr==0
 --track@mat_bh:プロンプト枠高,0,1,0.00,0.01
+--hide@mat_bh:mat_use_pr==0
 --group@grp_den:Joint NLM ノイズ除去設定,true
 --hide@grp_den:ai_mode~=3
 --track@den_strength:ノイズ除去強度,0,3,0.75,0.02
@@ -58,11 +76,15 @@
 --check@rife_reset:履歴リセット,false
 --group@grp_inp:LaMa インペインティング設定,true
 --hide@grp_inp:ai_mode~=5
---select@inp_mode:inp::マスクソース=0,透明領域 (1-Alpha)=0,矩形ボックス領域=1,SmartFX 共有マット=2
+--select@inp_mode:inp::マスクソース=1,透明領域 (1-Alpha)=0,矩形ボックス領域=1,SmartFX 共有マット=2
 --track@inp_bx:ボックス中心X,0,1,0.50,0.01
+--hide@inp_bx:inp_mode~=1
 --track@inp_by:ボックス中心Y,0,1,0.50,0.01
+--hide@inp_by:inp_mode~=1
 --track@inp_bw:ボックス幅,0.01,1,0.25,0.01
+--hide@inp_bw:inp_mode~=1
 --track@inp_bh:ボックス高,0.01,1,0.25,0.01
+--hide@inp_bh:inp_mode~=1
 --track@inp_iters:拡散反復回数,1,8,4,1
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
@@ -142,9 +164,12 @@ local invW = 1.0 / math_max(w, 1)
 local invH = 1.0 / math_max(h, 1)
 
 if ai_mode == 0 then
-    obj.pixelshader("smartfx_fb_anime4k", "object", "object", {
-        invW, invH, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, 0.0, 0.0
-    }, "copy", "clamp")
+    local passes = math_max(1, math.min(2, math_floor((a4k_passes or 1) + 0.5)))
+    for _ = 1, passes do
+        obj.pixelshader("smartfx_fb_anime4k", "object", "object", {
+            invW, invH, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, 0.0, 0.0
+        }, "copy", "clamp")
+    end
 elseif ai_mode == 1 then
     obj.pixelshader("smartfx_fb_depth_relight", "object", "object", {
         invW, invH, dep_out, dep_scale, dep_norm,
@@ -153,14 +178,83 @@ elseif ai_mode == 1 then
     }, "copy", "clamp")
 elseif ai_mode == 2 then
     obj.pixelshader("smartfx_fb_matting", "object", "object", {
-        invW, invH, mat_out, mat_sens, mat_thresh, mat_soft, mat_center, 0.0
+        invW, invH, mat_out, mat_sens, mat_thresh, mat_soft, mat_center, mat_decon,
+        mat_use_pr and 1.0 or 0.0, mat_px, mat_py, mat_bw, mat_bh, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif ai_mode == 3 then
     obj.pixelshader("smartfx_fb_denoise", "object", "object", {
-        invW, invH, den_strength, den_luma, 0.0, 0.0, 0.0, 0.0
+        invW, invH, den_strength, den_luma, den_chroma, den_radius, den_detail, 0.0
+    }, "copy", "clamp")
+elseif ai_mode == 4 then
+    -- Temporal cache + Lucas-Kanade optical-flow warp fallback for RIFE
+    local state_tbl = _G._SMARTFX_RIFE_STATE
+    if raw_type(state_tbl) ~= "table" then
+        state_tbl = { order = {}, map = {} }
+        _G._SMARTFX_RIFE_STATE = state_tbl
+    end
+    local key = tostring(obj.id or obj.layer or 1)
+    local st = state_tbl.map[key]
+    local cur_fr = obj.frame or 0
+    local prev_buf = "cache:sfx_rife_prev_" .. key
+    local curr_buf = "cache:sfx_rife_curr_" .. key
+    if not st then
+        if #state_tbl.order >= 16 then
+            local evict = table.remove(state_tbl.order, 1)
+            if evict then state_tbl.map[evict] = nil end
+        end
+        st = { frame = -999999, w = 0, h = 0, has_prev = false }
+        state_tbl.map[key] = st
+        state_tbl.order[#state_tbl.order + 1] = key
+    end
+    local reset_now = (rife_reset == true or rife_reset == 1) or (st.w ~= w) or (st.h ~= h) or (cur_fr == 0)
+    if reset_now then
+        obj.copybuffer(curr_buf, "object")
+        obj.copybuffer(prev_buf, "object")
+        st.frame = cur_fr
+        st.w, st.h = w, h
+        st.has_prev = false
+    elseif cur_fr ~= st.frame then
+        if math.abs(cur_fr - st.frame) <= 4 then
+            obj.copybuffer(prev_buf, curr_buf)
+            obj.copybuffer(curr_buf, "object")
+            st.has_prev = true
+        else
+            obj.copybuffer(prev_buf, "object")
+            obj.copybuffer(curr_buf, "object")
+            st.has_prev = false
+        end
+        st.frame = cur_fr
+    end
+    obj.pixelshader("smartfx_fb_rife", "object", { "object", prev_buf }, {
+        invW, invH, rife_t, st.has_prev and 1.0 or 0.0
     }, "copy", "clamp")
 elseif ai_mode == 5 then
-    obj.pixelshader("smartfx_fb_inpaint", "object", "object", {
+    -- Multi-pass iterative valid-neighbor diffusion inpainting over inp_iters passes
+    local iters = math_max(1, math.min(8, math_floor((inp_iters or 4) + 0.5)))
+    local orig_buf = "cache:sfx_inp_orig"
+    local buf_a    = "cache:sfx_inp_a"
+    local buf_b    = "cache:sfx_inp_b"
+    obj.copybuffer(orig_buf, "object")
+    obj.copybuffer(buf_a, "object")
+    obj.copybuffer(buf_b, "object")
+    -- Step 0: initialize hole mask (alpha=0 for holes to fill, alpha=1 for valid source pixels)
+    obj.pixelshader("smartfx_fb_inpaint_init", buf_a, orig_buf, {
+        inp_mode, inp_bx, inp_by, inp_bw, inp_bh, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+    -- Iterative coarse-to-fine valid-neighbor diffusion across inp_iters passes
+    local max_box_px = math_max(inp_bw * w, inp_bh * h)
+    local base_span = (inp_mode == 1) and math_max(2.0, math.min(max_box_px * 0.35, 96.0)) or 16.0
+    local src_b, dst_b = buf_a, buf_b
+    for k = 1, iters do
+        local frac = (iters - k + 1) / iters
+        local step_px = math_max(1.0, base_span * frac * frac)
+        obj.pixelshader("smartfx_fb_inpaint_step", dst_b, src_b, {
+            invW, invH, step_px, (k == iters) and 1.0 or 0.0
+        }, "copy", "clamp")
+        src_b, dst_b = dst_b, src_b
+    end
+    -- Final composite: preserve original outside holes & keep exterior transparent background untouched
+    obj.pixelshader("smartfx_fb_inpaint_final", "object", { orig_buf, src_b }, {
         invW, invH, inp_mode, inp_bx, inp_by, inp_bw, inp_bh, 0.0
     }, "copy", "clamp")
 end
@@ -252,9 +346,10 @@ float4 sai_san4(float4 c) {
 
 float est_depth(float2 uv) {
     float4 c = sai_san4(src.SampleLevel(smp, uv, 0.0f));
-    float y  = dot(c.rgb, float3(0.2126f, 0.7152f, 0.0722f));
-    float mx = max(c.r, max(c.g, c.b));
-    float mn = min(c.r, min(c.g, c.b));
+    float3 u = (c.a > 1e-4f) ? (c.rgb / c.a) : float3(0.0f, 0.0f, 0.0f);
+    float y  = dot(u, float3(0.2126f, 0.7152f, 0.0722f));
+    float mx = max(u.r, max(u.g, u.b));
+    float mn = min(u.r, min(u.g, u.b));
     float sat = (mx > 1e-4f) ? saturate((mx - mn) / (mx + 0.05f)) : 0.0f;
     float persp = lerp(saturate(uv.y * 0.75f + 0.125f), saturate(1.0f - length((uv - 0.5f) * 1.15f)), 0.35f);
     float d = saturate((0.45f * saturate(y / (1.0f + y * 0.5f)) + 0.30f * sat + 0.35f * persp) * (0.2f + 0.8f * c.a));
@@ -272,8 +367,8 @@ float4 smartfx_fb_depth_relight(float4 pos : SV_Position, float2 uv : TEXCOORD) 
 
     float3 N = normalize(float3((dl - dr) * normStr * 2.0f, (dt - db) * normStr * 2.0f, 1.0f));
 
-    if (outMode > 0.5f && outMode < 1.5f) return float4(dc, dc, dc, 1.0f);
-    if (outMode >= 1.5f && outMode < 2.5f) return float4(saturate(N * 0.5f + 0.5f), 1.0f);
+    if (outMode > 0.5f && outMode < 1.5f) return sai_san4(float4(dc * c.a, dc * c.a, dc * c.a, c.a));
+    if (outMode >= 1.5f && outMode < 2.5f) return sai_san4(float4(saturate(N * 0.5f + 0.5f) * c.a, c.a));
 
     float3 sp = float3(uv.x * 2.0f - 1.0f, uv.y * 2.0f - 1.0f, dc * 0.75f);
     float3 lp = float3(lx, ly, max(lz, 0.05f));
@@ -309,7 +404,15 @@ cbuffer constant0 : register(b0) {
     float thresh;
     float soft;
     float centerPrior;
+    float deconStr;
+    float usePrompt;
+    float promptX;
+    float promptY;
+    float promptW;
+    float promptH;
     float pad0;
+    float pad1;
+    float pad2;
 };
 
 float4 sai_san4(float4 c) {
@@ -318,35 +421,72 @@ float4 sai_san4(float4 c) {
     return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
 }
 
+float3 sai_unpre(float4 c) {
+    return (c.a > 1e-4f) ? (c.rgb / c.a) : float3(0.0f, 0.0f, 0.0f);
+}
+
 float4 smartfx_fb_matting(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 c = sai_san4(src.SampleLevel(smp, uv, 0.0f));
-    float3 bg = (
-        sai_san4(src.SampleLevel(smp, float2(0.02f, 0.02f), 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, float2(0.98f, 0.02f), 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, float2(0.02f, 0.98f), 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, float2(0.98f, 0.98f), 0.0f)).rgb
-    ) * 0.25f;
+    float3 crgb = sai_unpre(c);
 
-    float dist = length(c.rgb - bg) * max(sens, 0.05f);
+    float4 sTL = sai_san4(src.SampleLevel(smp, float2(0.02f, 0.02f), 0.0f));
+    float4 sTR = sai_san4(src.SampleLevel(smp, float2(0.98f, 0.02f), 0.0f));
+    float4 sBL = sai_san4(src.SampleLevel(smp, float2(0.02f, 0.98f), 0.0f));
+    float4 sBR = sai_san4(src.SampleLevel(smp, float2(0.98f, 0.98f), 0.0f));
+    float3 bg = (sai_unpre(sTL) + sai_unpre(sTR) + sai_unpre(sBL) + sai_unpre(sBR)) * 0.25f;
+    float bgAlpha = (sTL.a + sTR.a + sBL.a + sBR.a) * 0.25f;
+    float3 midRgb = sai_unpre(sai_san4(src.SampleLevel(smp, float2(0.5f, 0.5f), 0.0f)));
+
+    float dist = length(crgb - bg) * max(sens, 0.05f);
     float2 p = (uv - 0.5f) * 2.0f;
-    float score = saturate(dist * 1.15f + exp(-dot(p, p) * 1.15f) * saturate(centerPrior) * 0.22f);
+    float prior = exp(-dot(p, p) * 1.15f) * saturate(centerPrior) * 0.22f;
+
+    // Optional SAM2 prompt anchor / box boost
+    float prBoost = 0.0f;
+    if (usePrompt > 0.5f) {
+        float2 prCenter = float2(promptX, promptY);
+        float2 halfBox = max(float2(promptW, promptH) * 0.5f, float2(0.14f, 0.14f));
+        float2 q = (uv - prCenter) / halfBox;
+        prBoost = exp(-dot(q, q) * 1.25f) * 0.55f;
+    }
+
+    float score = saturate(dist * 1.15f + prior + prBoost);
     float s = max(soft, 0.01f);
     float lo = clamp(thresh - s, 0.0f, 0.99f);
     float hi = clamp(thresh + s, lo + 0.01f, 1.0f);
-    float a = smoothstep(lo, hi, score) * c.a;
+    float mask = smoothstep(lo, hi, score);
 
-    if (outMode > 0.5f && outMode < 1.5f) return float4(a, a, a, 1.0f);
+    // Guard against deleting transparent-bg objects or uniform solid-color frames
+    float centerDiff = length(midRgb - bg);
+    float uniformFrame = 1.0f - smoothstep(0.005f, 0.03f, max(centerDiff, dist));
+    float hasTransBg = 1.0f - smoothstep(0.05f, 0.5f, bgAlpha);
+    mask = max(mask, max(uniformFrame * 0.95f, hasTransBg));
+
+    float outA = c.a * mask;
+    if (outMode > 0.5f && outMode < 1.5f) return sai_san4(float4(outA, outA, outA, c.a));
+
     if (outMode >= 1.5f) {
         float2 stepUv = float2(invW, invH) * 4.0f;
-        float3 bsum = (
-            sai_san4(src.SampleLevel(smp, uv + float2( stepUv.x, 0.0f), 0.0f)).rgb +
-            sai_san4(src.SampleLevel(smp, uv + float2(-stepUv.x, 0.0f), 0.0f)).rgb +
-            sai_san4(src.SampleLevel(smp, uv + float2(0.0f,  stepUv.y), 0.0f)).rgb +
-            sai_san4(src.SampleLevel(smp, uv + float2(0.0f, -stepUv.y), 0.0f)).rgb
-        ) * 0.25f;
-        return sai_san4(float4(lerp(bsum, c.rgb, a), c.a));
+        float4 b0 = sai_san4(src.SampleLevel(smp, uv + float2( stepUv.x, 0.0f), 0.0f));
+        float4 b1 = sai_san4(src.SampleLevel(smp, uv + float2(-stepUv.x, 0.0f), 0.0f));
+        float4 b2 = sai_san4(src.SampleLevel(smp, uv + float2(0.0f,  stepUv.y), 0.0f));
+        float4 b3 = sai_san4(src.SampleLevel(smp, uv + float2(0.0f, -stepUv.y), 0.0f));
+        float4 b4 = sai_san4(src.SampleLevel(smp, uv + float2( stepUv.x,  stepUv.y), 0.0f));
+        float4 b5 = sai_san4(src.SampleLevel(smp, uv + float2(-stepUv.x, -stepUv.y), 0.0f));
+        float4 b6 = sai_san4(src.SampleLevel(smp, uv + float2( stepUv.x, -stepUv.y), 0.0f));
+        float4 b7 = sai_san4(src.SampleLevel(smp, uv + float2(-stepUv.x,  stepUv.y), 0.0f));
+        float4 bsum = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7) * 0.125f;
+        return sai_san4(lerp(bsum, c, mask));
     }
-    return sai_san4(float4(c.rgb * a, a));
+
+    // Subtle background-color decontamination on semi-transparent fringe without double-multiplying c.a
+    float3 outRgb = c.rgb;
+    float edgeBand = mask * (1.0f - mask) * 4.0f * saturate(deconStr);
+    if (edgeBand > 0.001f && c.a > 1e-4f) {
+        float3 clean = max(crgb + (crgb - bg) * (edgeBand * 0.35f), 0.0f);
+        outRgb = clean * c.a;
+    }
+    return sai_san4(float4(outRgb * mask, outA));
 }
 
 ]]
@@ -359,10 +499,10 @@ cbuffer constant0 : register(b0) {
     float invH;
     float strength;
     float sigLuma;
+    float sigChroma;
+    float radius;
+    float detailKeep;
     float pad0;
-    float pad1;
-    float pad2;
-    float pad3;
 };
 
 float4 sai_san4(float4 c) {
@@ -373,33 +513,210 @@ float4 sai_san4(float4 c) {
 
 float4 smartfx_fb_denoise(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    if (cc.a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 crgb = cc.rgb / cc.a;
+    float  clum = dot(crgb, float3(0.2126f, 0.7152f, 0.0722f));
     float2 px = float2(invW, invH);
-    float  sr = max(sigLuma * (0.4f + 0.85f * max(strength, 0.0f)), 0.01f);
-    float  inv2r = 0.5f / (sr * sr);
+    float  st = max(strength, 0.0f);
+    float  sL = max(sigLuma * (0.4f + 0.85f * st), 0.01f);
+    float  sC = max(sigChroma * (0.4f + 0.85f * st), 0.01f);
+    float  inv2L = 0.5f / (sL * sL);
+    float  inv2C = 0.5f / (sC * sC);
+    int    rad = clamp((int)round(radius), 1, 3);
 
     float3 acc = float3(0.0f, 0.0f, 0.0f);
     float  wsum = 0.0f;
-    [unroll]
-    for (int dy = -2; dy <= 2; ++dy) {
-        [unroll]
-        for (int dx = -2; dx <= 2; ++dx) {
+    [loop]
+    for (int dy = -rad; dy <= rad; ++dy) {
+        [loop]
+        for (int dx = -rad; dx <= rad; ++dx) {
             float4 s = sai_san4(src.SampleLevel(smp, uv + float2((float)dx, (float)dy) * px, 0.0f));
-            float3 d = s.rgb - cc.rgb;
-            float  w = exp(-dot(d, d) * inv2r - (float)(dx * dx + dy * dy) * 0.12f);
-            acc  += s.rgb * w;
-            wsum += w;
+            if (s.a > 1e-4f) {
+                float3 srgb = s.rgb / s.a;
+                float  dl = dot(srgb, float3(0.2126f, 0.7152f, 0.0722f)) - clum;
+                float3 dc = (srgb - crgb) - float3(dl, dl, dl);
+                float  w = exp(-dl * dl * inv2L - dot(dc, dc) * inv2C - (float)(dx * dx + dy * dy) * 0.14f) * s.a;
+                acc  += srgb * w;
+                wsum += w;
+            }
         }
     }
-    float3 den = (wsum > 1e-6f) ? (acc / wsum) : cc.rgb;
-    float3 outRgb = lerp(cc.rgb, den, saturate(strength));
-    return sai_san4(float4(outRgb, cc.a));
+    float3 den = (wsum > 1e-6f) ? (acc / wsum) : crgb;
+    float3 hf  = crgb - den;
+    float3 restored = max(den + hf * saturate(detailKeep) * 0.85f, 0.0f);
+    float3 outRgb = lerp(crgb, restored, saturate(st));
+    return sai_san4(float4(outRgb * cc.a, cc.a));
 }
 
 ]]
 
---[[pixelshader@smartfx_fb_inpaint:
+--[[pixelshader@smartfx_fb_rife:
+Texture2D curTex  : register(t0);
+Texture2D prevTex : register(t1);
+SamplerState smp  : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float interpT;
+    float hasPrev;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float sai_lum(float3 rgb) {
+    return dot(max(rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float4 smartfx_fb_rife(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 px = float2(invW, invH);
+    float4 cCur = sai_san4(curTex.SampleLevel(smp, uv, 0.0f));
+    float t = saturate(interpT);
+
+    if (hasPrev < 0.5f) {
+        // Single-frame fallback when no prior temporal frame exists yet: subtle sub-pixel edge-tangent micro-interp
+        float lL = sai_lum(sai_san4(curTex.SampleLevel(smp, uv - float2(px.x, 0.0f), 0.0f)).rgb);
+        float lR = sai_lum(sai_san4(curTex.SampleLevel(smp, uv + float2(px.x, 0.0f), 0.0f)).rgb);
+        float lT = sai_lum(sai_san4(curTex.SampleLevel(smp, uv - float2(0.0f, px.y), 0.0f)).rgb);
+        float lB = sai_lum(sai_san4(curTex.SampleLevel(smp, uv + float2(0.0f, px.y), 0.0f)).rgb);
+        float2 tang = float2(-(lB - lT), (lR - lL));
+        float2 off = clamp(tang * 4.0f, float2(-1.5f, -1.5f), float2(1.5f, 1.5f)) * px * (t - 0.5f);
+        float4 warped = sai_san4(curTex.SampleLevel(smp, saturate(uv + off), 0.0f));
+        return sai_san4(lerp(cCur, warped, 0.5f));
+    }
+
+    // 3x3 Lucas-Kanade structure tensor between prevTex and curTex
+    float sxx = 0.0f, syy = 0.0f, sxy = 0.0f, sxt = 0.0f, syt = 0.0f;
+    float2 st = px * 2.0f;
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy) {
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx) {
+            float2 u = uv + float2((float)dx, (float)dy) * st;
+            float p0 = sai_lum(sai_san4(prevTex.SampleLevel(smp, u, 0.0f)).rgb);
+            float c0 = sai_lum(sai_san4(curTex.SampleLevel(smp, u, 0.0f)).rgb);
+            float pL = sai_lum(sai_san4(prevTex.SampleLevel(smp, u - float2(st.x, 0.0f), 0.0f)).rgb);
+            float pR = sai_lum(sai_san4(prevTex.SampleLevel(smp, u + float2(st.x, 0.0f), 0.0f)).rgb);
+            float pT = sai_lum(sai_san4(prevTex.SampleLevel(smp, u - float2(0.0f, st.y), 0.0f)).rgb);
+            float pB = sai_lum(sai_san4(prevTex.SampleLevel(smp, u + float2(0.0f, st.y), 0.0f)).rgb);
+            float ix = (pR - pL) * 0.5f;
+            float iy = (pB - pT) * 0.5f;
+            float it = c0 - p0;
+            sxx += ix * ix;
+            syy += iy * iy;
+            sxy += ix * iy;
+            sxt += ix * it;
+            syt += iy * it;
+        }
+    }
+    float reg = 0.015f;
+    float a00 = sxx + reg;
+    float a11 = syy + reg;
+    float det = max(a00 * a11 - sxy * sxy, 1e-5f);
+    float2 flowPx = clamp(float2(-(a11 * sxt - sxy * syt) / det, -(a00 * syt - sxy * sxt) / det) * 2.0f, float2(-12.0f, -12.0f), float2(12.0f, 12.0f));
+
+    float2 uvPrev = saturate(uv - flowPx * px * t);
+    float2 uvCur  = saturate(uv + flowPx * px * (1.0f - t));
+    float4 wPrev  = sai_san4(prevTex.SampleLevel(smp, uvPrev, 0.0f));
+    float4 wCur   = sai_san4(curTex.SampleLevel(smp, uvCur, 0.0f));
+    return sai_san4(lerp(wPrev, wCur, t));
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_inpaint_init:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float maskMode;
+    float bx;
+    float by;
+    float bw;
+    float bh;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float4 smartfx_fb_inpaint_init(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    float hw = max(bw, 0.01f) * 0.5f;
+    float hh = max(bh, 0.01f) * 0.5f;
+    bool in_box = (uv.x >= bx - hw && uv.x <= bx + hw && uv.y >= by - hh && uv.y <= by + hh);
+    if (maskMode > 0.5f && maskMode < 1.5f) {
+        if (in_box) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+        float3 u = (cc.a > 1e-4f) ? (cc.rgb / cc.a) : float3(0.0f, 0.0f, 0.0f);
+        return sai_san4(float4(u, (cc.a > 0.5f) ? 1.0f : 0.0f));
+    }
+    if (cc.a < 0.5f) {
+        // Keep alpha=0 so diffusion fills only from valid neighbors
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    float3 u = (cc.a > 1e-4f) ? (cc.rgb / cc.a) : float3(0.0f, 0.0f, 0.0f);
+    return sai_san4(float4(u, 1.0f));
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_inpaint_step:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float stepPx;
+    float isLast;
+};
+
+float4 sai_san4(float4 c) {
+    bool4 ok = (asuint(c) & 0x7F800000u) != 0x7F800000u;
+    c = ok ? c : float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
+}
+
+float4 smartfx_fb_inpaint_step(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+    // Already-valid pixels remain locked on non-final passes; slight smoothing on hole interior on final pass
+    if (cc.a >= 0.999f) return cc;
+
+    float2 st = float2(invW, invH) * max(stepPx, 1.0f);
+    static const float2 dirs[12] = {
+        float2( 1.0f,  0.0f), float2(-1.0f,  0.0f), float2( 0.0f,  1.0f), float2( 0.0f, -1.0f),
+        float2( 0.707f,  0.707f), float2(-0.707f,  0.707f), float2( 0.707f, -0.707f), float2(-0.707f, -0.707f),
+        float2( 2.0f,  0.0f), float2(-2.0f,  0.0f), float2( 0.0f,  2.0f), float2( 0.0f, -2.0f)
+    };
+    float3 acc = cc.rgb * cc.a;
+    float  wsum = cc.a;
+    [unroll]
+    for (uint i = 0u; i < 12u; ++i) {
+        float4 s = sai_san4(src.SampleLevel(smp, saturate(uv + dirs[i] * st), 0.0f));
+        float distW = (i < 4u) ? 1.0f : ((i < 8u) ? 0.75f : 0.45f);
+        float w = s.a * distW;
+        acc += s.rgb * w;
+        wsum += w;
+    }
+    if (wsum > 1e-4f) {
+        float newConf = saturate(max(cc.a, min(wsum * (isLast > 0.5f ? 1.0f : 0.45f), 0.95f)));
+        return sai_san4(float4(acc / wsum, newConf));
+    }
+    return cc;
+}
+
+]]
+
+--[[pixelshader@smartfx_fb_inpaint_final:
+Texture2D origTex : register(t0);
+Texture2D diffTex : register(t1);
+SamplerState smp  : register(s0);
 cbuffer constant0 : register(b0) {
     float invW;
     float invH;
@@ -417,25 +734,42 @@ float4 sai_san4(float4 c) {
     return float4(clamp(c.rgb, 0.0f, 65000.0f), saturate(c.a));
 }
 
-float4 smartfx_fb_inpaint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 cc = sai_san4(src.SampleLevel(smp, uv, 0.0f));
+float4 smartfx_fb_inpaint_final(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 orig = sai_san4(origTex.SampleLevel(smp, uv, 0.0f));
+    float4 diff = sai_san4(diffTex.SampleLevel(smp, uv, 0.0f));
     float hw = max(bw, 0.01f) * 0.5f;
     float hh = max(bh, 0.01f) * 0.5f;
-    bool in_box = (uv.x >= bx - hw && uv.x <= bx + hw && uv.y >= by - hh && uv.y <= by + hh);
-    bool is_hole = (maskMode > 0.5f && maskMode < 1.5f) ? in_box : (cc.a < 0.5f);
-    if (!is_hole) return cc;
 
-    float2 p0 = float2(saturate(bx - hw - invW * 2.0f), uv.y);
-    float2 p1 = float2(saturate(bx + hw + invW * 2.0f), uv.y);
-    float2 p2 = float2(uv.x, saturate(by - hh - invH * 2.0f));
-    float2 p3 = float2(uv.x, saturate(by + hh + invH * 2.0f));
-    float3 fill = (
-        sai_san4(src.SampleLevel(smp, p0, 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, p1, 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, p2, 0.0f)).rgb +
-        sai_san4(src.SampleLevel(smp, p3, 0.0f)).rgb
-    ) * 0.25f;
-    return sai_san4(float4(fill, 1.0f));
+    if (maskMode > 0.5f && maskMode < 1.5f) {
+        bool in_box = (uv.x >= bx - hw && uv.x <= bx + hw && uv.y >= by - hh && uv.y <= by + hh);
+        if (!in_box) return orig;
+        if (diff.a > 1e-4f) {
+            return sai_san4(float4(diff.rgb, 1.0f));
+        }
+        return orig;
+    }
+
+    // Alpha-hole mode (0 / 2): only fill enclosed interior holes, never flood exterior transparent bg
+    if (orig.a >= 0.5f) return orig;
+    if (diff.a <= 1e-4f) return orig;
+
+    // Check opposing axes for valid source pixels to confirm this pixel is an interior hole
+    float2 px = float2(invW, invH);
+    float hasL = 0.0f, hasR = 0.0f, hasT = 0.0f, hasB = 0.0f;
+    [unroll]
+    for (uint s = 1u; s <= 6u; ++s) {
+        float dist = (float)(s * s) * 2.5f;
+        hasL = max(hasL, origTex.SampleLevel(smp, saturate(uv - float2(dist * px.x, 0.0f)), 0.0f).a);
+        hasR = max(hasR, origTex.SampleLevel(smp, saturate(uv + float2(dist * px.x, 0.0f)), 0.0f).a);
+        hasT = max(hasT, origTex.SampleLevel(smp, saturate(uv - float2(0.0f, dist * px.y)), 0.0f).a);
+        hasB = max(hasB, origTex.SampleLevel(smp, saturate(uv + float2(0.0f, dist * px.y)), 0.0f).a);
+    }
+    float enclosed = max(min(hasL, hasR), min(hasT, hasB));
+    float fillM = smoothstep(0.35f, 0.65f, enclosed) * (1.0f - orig.a);
+    if (fillM <= 0.001f) return orig;
+    float outA = saturate(orig.a + fillM);
+    float3 outRgb = orig.rgb + diff.rgb * fillM;
+    return sai_san4(float4(outRgb, outA));
 }
 
 ]]

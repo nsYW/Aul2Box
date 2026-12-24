@@ -5,7 +5,9 @@
 --select@tr_ease:緩急種=2,直線=0,滑らか=1,3次緩急=2,4次緩急=3,指数=4
 --select@lp_shape:融合形=0,方向掃引=0,放射展開=1,全面融合=2
 --track@lp_angle:方向角,-180,180,0,0.5
+--hide@lp_angle:lp_shape~=0
 --track@lp_feather:遷移幅,2,100,24,0.5
+--hide@lp_feather:lp_shape==2
 
 --[[pixelshader@scn_lap_mix:
 Texture2D texA : register(t0);
@@ -142,8 +144,6 @@ Texture2D texB : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
     float prog;
     float htwType;
     float cellPx;
@@ -152,8 +152,6 @@ cbuffer constant0 : register(b0) {
     float gradWidth;
     float lumaAmt;
     float pad0;
-    float pad1;
-    float pad2;
 };
 
 float sf_d(float x, float lo, float hi) {
@@ -285,18 +283,14 @@ Texture2D texB : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
     float prog;
     float softness;
     float lumaMode;
     float glowInt;
     float invertFlag;
-    float pad0;
     float glowR;
     float glowG;
     float glowB;
-    float pad1;
 };
 
 float sf_lm(float x, float lo, float hi) {
@@ -447,19 +441,18 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
     end
     if not fs_done then
         obj.pixelshader("scn_halftone_dither", "object", { buf_a, buf_b }, {
-            w, h, t, htype, hsz, ca_v, sa_v, hgrad, hlum,
-            0.0, 0.0, 0.0
+            t, htype, hsz, ca_v, sa_v, hgrad, hlum, 0.0
         }, "copy", "clamp")
     end
 else
     local lr, lg, lb = safe_hex_rgb(lm_col, 0.22, 0.74, 0.97)
     obj.pixelshader("scn_luma_dissolve", "object", { buf_a, buf_b }, {
-        w, h, t,
+        t,
         clamp(lm_soft, 1.0, 100.0, 18.0) * 0.01,
         math_floor(clamp(lm_src, 0, 2, 0)),
         clamp(lm_glow, 0.0, 3.0, 0.45),
-        (lm_invert ~= 0) and 1.0 or 0.0, 0.0,
-        lr, lg, lb, 0.0
+        (lm_invert ~= 0) and 1.0 or 0.0,
+        lr, lg, lb
     }, "copy", "clamp")
 end
 obj.draw()
@@ -476,7 +469,9 @@ obj.draw()
 --track@sht_blades:羽根数,3,16,6,1
 --track@sht_twist:ひねり角,-180,180,42,0.5
 --track@sht_feather:境界幅,0,20,1.5,0.1
+--hide@sht_feather:sub_mode==0
 --color@sht_col:羽根色,0x1e293b
+--hide@sht_col:sub_mode~=0
 
 --group@grp_bld:格子設定,true
 --hide@grp_bld:sub_mode~=3
@@ -705,6 +700,7 @@ obj.draw()
 --select@cub_type:回転種=0,横立方体=0,縦立方体=1,深度入替=2,円筒回転=3,N角柱=4,格子立方=5,分割スライド=6
 --select@tr_ease:緩急種=2,直線=0,滑らか=1,3次緩急=2,4次緩急=3,指数=4
 --track@cub_fov:透視強度,0.2,2.5,1.0,0.02
+--hide@cub_fov:cub_type==6
 --track@cub_shade:陰影強度,0,1,0.45,0.02
 --track@cub_sides:角柱辺数,3,10,6,1
 --hide@cub_sides:cub_type~=4
@@ -722,6 +718,7 @@ obj.draw()
 --hide@cub_stagger2:cub_type~=6
 --check@cub_dir:方向反転,0
 --color@cub_bg:余白色,0x090d16
+--hide@cub_bg:cub_type==6
 
 --[[pixelshader@scn_cube_swap_roll:
 Texture2D texA : register(t0);
@@ -729,8 +726,6 @@ Texture2D texB : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
     float prog;
     float cubType;
     float fovStr;
@@ -739,8 +734,6 @@ cbuffer constant0 : register(b0) {
     float bgR;
     float bgG;
     float bgB;
-    float pad0;
-    float pad1;
 };
 
 float sf_c(float x, float lo, float hi) {
@@ -902,9 +895,9 @@ cbuffer constant0 : register(b0) {
     float p0;
     float p1;
     float p2;
-    float p3;
     float pad0;
     float pad1;
+    float pad2;
 };
 
 float sf_p(float x, float lo, float hi) {
@@ -1113,11 +1106,11 @@ local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
 
 if ctype <= 3 then
     obj.pixelshader("scn_cube_swap_roll", "object", { buf_a, buf_b }, {
-        w, h, t, ctype, fov_v, sh_v, dir_s,
-        br, bg, bb, 0.0, 0.0
+        t, ctype, fov_v, sh_v, dir_s,
+        br, bg, bb
     }, "copy", "clamp")
 else
-    local p0, p1, p2, p3 = 0.0, 0.0, 0.0, 0.0
+    local p0, p1, p2 = 0.0, 0.0, 0.0
     if ctype == 4 then
         p0 = math_floor(clamp(cub_sides, 3, 10, 6) + 0.5)
     elseif ctype == 5 then
@@ -1131,7 +1124,7 @@ else
     end
     obj.pixelshader("scn_prism_grid_slide", "object", { buf_a, buf_b }, {
         w, h, t, ctype - 4, fov_v, sh_v, dir_s,
-        br, bg, bb, p0, p1, p2, p3, 0.0, 0.0
+        br, bg, bb, p0, p1, p2, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
 obj.draw()
@@ -1157,6 +1150,7 @@ obj.draw()
 --select@rct_style:動き=0,縮小反転=0,X反転=1,フェード=2
 --track@rct_stagger:格子時差,0,90,55,1
 --track@rct_seed:乱数種,1,9999,77,1
+--hide@rct_seed:rct_order~=4
 
 --group@grp_spl:滑走設定,true
 --hide@grp_spl:sub_mode~=2
@@ -1215,8 +1209,6 @@ Texture2D texB : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
     float prog;
     float cols;
     float rows;
@@ -1225,8 +1217,6 @@ cbuffer constant0 : register(b0) {
     float stagger;
     float seedVal;
     float pad0;
-    float pad1;
-    float pad2;
 };
 
 float sf_r(float x, float lo, float hi) {
@@ -1412,14 +1402,14 @@ if sm == 0 then
     }, "copy", "clamp")
 elseif sm == 1 then
     obj.pixelshader("scn_rect_tile", "object", { buf_a, buf_b }, {
-        w, h, t,
+        t,
         math_floor(clamp(rct_cols, 2, 64, 12)),
         math_floor(clamp(rct_rows, 2, 64, 8)),
         math_floor(clamp(rct_order, 0, 4, 2)),
         math_floor(clamp(rct_style, 0, 2, 0)),
         clamp(rct_stagger, 0.0, 90.0, 55.0) * 0.01,
         math_floor(clamp(rct_seed, 1, 99999, 77)),
-        0.0, 0.0, 0.0
+        0.0
     }, "copy", "clamp")
 else
     local rad = clamp(spl_angle, -180.0, 180.0, 0.0) * DEG2RAD
@@ -1457,6 +1447,7 @@ obj.draw()
 --hide@grp_whp:sub_mode~=1
 --select@whp_type:ワープ種=0,方向パン=0,拡大切替=1,縮小切替=2,回転切替=3
 --track@whp_angle:パン角,-180,180,0,0.5
+--hide@whp_angle:whp_type~=0
 --track@whp_blur:残像量,0,2,1.1,0.02
 --track@whp_chroma:パン収差,0,2,0.55,0.02
 --track@whp_zoom_amt:倍率強度,0.2,4,1.6,0.05
@@ -1466,8 +1457,11 @@ obj.draw()
 --select@fls_type:閃光種=0,HDR閃光=0,高速点滅=1,ストロボ=2
 --color@fls_col:発光色,0xffffff
 --track@fls_pow:ピーク量,0.5,8,3.0,0.05
+--hide@fls_pow:fls_type==1
 --track@fls_freq:点滅数,1,24,6,1
+--hide@fls_freq:fls_type==0
 --track@fls_chroma:閃光収差,0,1,0.25,0.02
+--hide@fls_chroma:fls_type~=0
 
 --group@grp_dot:水玉設定,true
 --hide@grp_dot:sub_mode~=3
@@ -1669,8 +1663,6 @@ Texture2D texB : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
     float prog;
     float flsType;
     float flsR;
@@ -1679,8 +1671,6 @@ cbuffer constant0 : register(b0) {
     float peakPow;
     float blinkFreq;
     float chromaAmt;
-    float pad0;
-    float pad1;
 };
 
 float sf_f(float x, float lo, float hi) {
@@ -1694,7 +1684,8 @@ float4 scn_flash_blink(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float2 rdir = uv - 0.5f;
 
     if (flsType < 0.5f) {
-        float pulse = exp(-pow((p - 0.5f) * 4.2f, 2.0f));
+        float dp = (p - 0.5f) * 4.2f;
+        float pulse = exp(-(dp * dp));
         float useB = (p >= 0.5f) ? 1.0f : 0.0f;
         float4 sG = (useB > 0.5f) ? texB.SampleLevel(smp, uv, 0.0f) : texA.SampleLevel(smp, uv, 0.0f);
         float4 sR = (useB > 0.5f) ? texB.SampleLevel(smp, saturate(uv + rdir * ca), 0.0f) : texA.SampleLevel(smp, saturate(uv + rdir * ca), 0.0f);
@@ -1708,7 +1699,8 @@ float4 scn_flash_blink(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float duty = frac(cyc);
         bool showB = (duty < p);
         float4 outC = showB ? texB.SampleLevel(smp, uv, 0.0f) : texA.SampleLevel(smp, uv, 0.0f);
-        float flash = exp(-pow((duty - p) * 10.0f, 2.0f)) * sin(p * 3.14159265f) * 0.45f;
+        float dd = (duty - p) * 10.0f;
+        float flash = exp(-(dd * dd)) * sin(p * 3.14159265f) * 0.45f;
         outC.rgb += fCol * flash * max(outC.a, 0.25f);
         return float4(sf_f(outC.r, 0.0f, 65000.0f), sf_f(outC.g, 0.0f, 65000.0f), sf_f(outC.b, 0.0f, 65000.0f), sf_f(outC.a, 0.0f, 1.0f));
     } else {
@@ -1774,26 +1766,26 @@ float4 scn_polka_iris(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float szVar = 0.22f + 0.16f * hash21_pi(cid, seedVal);
     float dotM = 1.0f - smoothstep(szVar - aaDot, szVar + aaDot, length(f));
 
-    if (irisMix >= 0.5f) {
-        // Classic aperture-shrink + drifting polka-dot curtain + aperture-expand
-        float openFrac = abs(p * 2.0f - 1.0f);
-        float irisR = openFrac * maxR;
-        float insideScene = 1.0f - smoothstep(irisR - aaRad, irisR + aaRad, r);
-        float4 sceneC = (p < 0.5f) ? ca : cb;
-        float3 curtainRgb = lerp(float3(bgR, bgG, bgB), float3(dtR, dtG, dtB), dotM);
-        float4 outC = lerp(float4(curtainRgb, 1.0f), sceneC, insideScene);
-        return float4(sf_pi(outC.r, 0.0f, 65000.0f), sf_pi(outC.g, 0.0f, 65000.0f), sf_pi(outC.b, 0.0f, 65000.0f), sf_pi(outC.a, 0.0f, 1.0f));
-    } else {
-        // Expanding staggered polka-dot aperture mask directly revealing Scene B
-        float ord = saturate(length(d) / max(maxR, 1e-4f) * 0.65f + hash21_pi(cid, seedVal + 17.0f) * 0.35f);
-        float lt = saturate((p - ord * 0.45f) / 0.55f);
-        float dotR = sqrt(lt) * 0.78f;
-        float revM = 1.0f - smoothstep(dotR - aaDot, dotR + aaDot, length(f));
-        if (p <= 0.001f) revM = 0.0f;
-        if (p >= 0.999f) revM = 1.0f;
-        float4 outC = lerp(ca, cb, revM);
-        return float4(sf_pi(outC.r, 0.0f, 65000.0f), sf_pi(outC.g, 0.0f, 65000.0f), sf_pi(outC.b, 0.0f, 65000.0f), sf_pi(outC.a, 0.0f, 1.0f));
-    }
+    float im = saturate(irisMix);
+    float rNorm = r / max(maxR, 1e-4f);
+    float hCell = hash21_pi(cid, seedVal + 17.0f);
+    float ord = saturate(lerp(rNorm * 0.55f + hCell * 0.45f, rNorm, im));
+    float stg = lerp(0.45f, 0.20f, im);
+    float lt = saturate((p - ord * stg) / max(1.0f - stg, 0.05f));
+    float dotR = sqrt(lt) * lerp(0.78f, 0.92f, im);
+    float revM = 1.0f - smoothstep(dotR - aaDot, dotR + aaDot, length(f));
+    if (p <= 0.001f) revM = 0.0f;
+    if (p >= 0.999f) revM = 1.0f;
+    float4 polkaC = lerp(ca, cb, revM);
+
+    float openFrac = abs(p * 2.0f - 1.0f);
+    float irisR = lerp(maxR * 1.15f, openFrac * maxR, im);
+    float insideScene = 1.0f - smoothstep(irisR - aaRad, irisR + aaRad, r);
+    float4 sceneC = lerp(polkaC, (p < 0.5f) ? ca : cb, im);
+    float3 curtainRgb = lerp(float3(bgR, bgG, bgB), float3(dtR, dtG, dtB), dotM);
+    float curtainW = (1.0f - insideScene) * im;
+    float4 outC = lerp(sceneC, float4(curtainRgb, 1.0f), curtainW);
+    return float4(sf_pi(outC.r, 0.0f, 65000.0f), sf_pi(outC.g, 0.0f, 65000.0f), sf_pi(outC.b, 0.0f, 65000.0f), sf_pi(outC.a, 0.0f, 1.0f));
 }
 ]]
 
@@ -1954,13 +1946,12 @@ elseif sm == 1 then
 elseif sm == 2 then
     local fr, fg, fb = safe_hex_rgb(fls_col, 1.0, 1.0, 1.0)
     obj.pixelshader("scn_flash_blink", "object", { buf_a, buf_b }, {
-        w, h, t,
+        t,
         math_floor(clamp(fls_type, 0, 2, 0)),
         fr, fg, fb,
         clamp(fls_pow, 0.5, 8.0, 3.0),
         math_floor(clamp(fls_freq, 1, 24, 6)),
-        clamp(fls_chroma, 0.0, 1.0, 0.25),
-        0.0, 0.0
+        clamp(fls_chroma, 0.0, 1.0, 0.25)
     }, "copy", "clamp")
 elseif sm == 3 then
     local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)

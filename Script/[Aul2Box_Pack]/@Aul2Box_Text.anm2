@@ -6,27 +6,62 @@
 --group@grp_c0_main:定番設定,true
 --hide@grp_c0_main:ta_cat~=0
 --select@preset:定番種別=0,弾み登場=0,滑幕登場=1,落下弾み=2,飛散収束=3,螺旋登場=4,タイプ風=5,変換出現=6,文字化解=7,文字入替=8,波揺れ=9,円弧配置=10,乱数配置=11,切抜枠=12,蛍光線=13,歌詞掃引=14,縦ロール=15,自動背景=16,3D反転=17,バネ連鎖=18,ズーム暈=19,回転停止=20,字間収束=21,吊紐揺れ=22,3D空間波=23,横ロール=24,自在補間=25,打鍵演出=26
+--check@use_time_prog:時間進行,1
 --track@progress:進行度,0,100,100,0.1
+--hide@progress:use_time_prog~=0
 --track@char_delay:文字遅延,0,2,0.04,0.005
 --select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
---check@use_time_prog:時間進行,1
 --track@auto_dur:完了時間,0.1,10,0.85,0.05
+--hide@auto_dur:use_time_prog==0
 --track@p6_amp:動作幅,0,1000,140,1
 --track@p6_speed:速度倍率,0.1,10,1.0,0.05
 --track@p6_pad:枠余白,0,200,16,0.5
+--hide@p6_pad:preset<12
+--hide@p6_pad:preset>16
+--hide@p6_pad:preset==14
+--hide@p6_pad:preset==15
 --color@p6_col1:強調色A,0xfacc15
+--hide@p6_col1:preset<5
+--hide@p6_col1:preset==7
+--hide@p6_col1:preset==8
+--hide@p6_col1:preset==9
+--hide@p6_col1:preset==10
+--hide@p6_col1:preset==11
+--hide@p6_col1:preset==15
+--hide@p6_col1:preset==17
+--hide@p6_col1:preset==18
+--hide@p6_col1:preset==19
+--hide@p6_col1:preset==20
+--hide@p6_col1:preset==21
+--hide@p6_col1:preset==22
+--hide@p6_col1:preset==23
+--hide@p6_col1:preset==24
+--hide@p6_col1:preset==25
 --color@p6_col2:強調色B,0xec4899
+--hide@p6_col2:preset<12
+--hide@p6_col2:preset>16
+--hide@p6_col2:preset==13
+--hide@p6_col2:preset==15
 --track@p6_alpha_bg:背景濃さ,0,100,85,1
+--hide@p6_alpha_bg:preset<12
+--hide@p6_alpha_bg:preset>16
+--hide@p6_alpha_bg:preset==14
+--hide@p6_alpha_bg:preset==15
 --check@p6_reverse:退場反転,0
 --group@grp_c0_io:入退回転,false
 --hide@grp_c0_io:ta_cat~=0
 --track@out_dur:退場時間,0,10,0,0.05
 --check@out_flip:退場逆向,1
 --track@spin_wait:回転待機,0,10,0,0.05
+--hide@spin_wait:preset~=20
 --check@spin_const:等速停止,1
+--hide@spin_const:preset~=20
 --check@spin_x:X軸回転,0
+--hide@spin_x:preset~=20
 --check@spin_y:Y軸回転,0
+--hide@spin_y:preset~=20
 --check@spin_z:Z軸回転,1
+--hide@spin_z:preset~=20
 --group@grp_c0_dyn:バネ力学,false
 --hide@grp_c0_dyn:ta_cat~=0
 --track@dyn_f:バネ周波,0.2,12,2.4,0.05
@@ -52,17 +87,26 @@
 --hide@grp_type:preset~=26
 --select@m1_cursor:カーソル=0,下線型=0,縦棒型=1,四角型=2,非表示=3
 --track@m1_blink:点滅周波,0,12,2.5,0.1
+--hide@m1_blink:m1_cursor==3
 --track@m1_pop:出現拡大,100,250,128,1
 --group@grp_tx_com:拡張基本,true
 --hide@grp_tx_com:ta_cat~=1
 --select@tx_mode:拡張種別=0,分裂登場=0,陰陽玉=1,乱数文字=2,ぽよよん=3,起き上がり=4,数珠つなぎ=5,移動軌跡=6,指定順=7,行登場=8,片軸ぼかし=9
 --track@tx_dur:所要秒,-5,5,0.55,0.01
+--hide@tx_dur:tx_mode==5
+--hide@tx_dur:tx_mode==6
 --track@tx_step:間隔秒,0,5,0.08,0.01
+--hide@tx_step:tx_mode==5
+--hide@tx_step:tx_mode==6
 --select@tx_ord:拡張順=0,昇順=0,降順=1,乱数順=2,乱間隔=3,中央発=4,両端発=5
+--hide@tx_ord:tx_mode==5
+--hide@tx_ord:tx_mode==6
 --hide@tx_ord:tx_mode==7
 --check@tx_sync:同時終了,0
+--hide@tx_sync:tx_mode==5
 --hide@tx_sync:tx_mode==6
 --track@tx_seed:拡張種,1,9999,101,1
+--hide@tx_seed:tx_mode==6
 --group@grp_tx0:分裂設定,true
 --hide@grp_tx0:ta_cat~=1
 --hide@grp_tx0:tx_mode~=0
@@ -104,9 +148,10 @@
 --group@grp_tx6:軌跡設定,true
 --hide@grp_tx6:ta_cat~=1
 --hide@grp_tx6:tx_mode~=6
---track@tx_tr_pos:位置率,0,100,50,0.2
---track@tx_tr_sp:軌跡字間,0,5,0.12,0.005
 --check@tx_tr_tm:時間基準,1
+--track@tx_tr_pos:位置率,0,100,50,0.2
+--hide@tx_tr_pos:tx_tr_tm~=0
+--track@tx_tr_sp:軌跡字間,0,5,0.12,0.005
 --check@tx_tr_hid:始終透明,1
 --group@grp_tx7:指定順設定,true
 --hide@grp_tx7:ta_cat~=1
@@ -126,6 +171,7 @@
 --track@tx_ln_cnt:行数,1,32,3,1
 --track@tx_ln_amp:移動幅,0,1500,180,2
 --track@tx_ln_spd:行速度,0.1,10,1.0,0.05
+--hide@tx_ln_spd:tx_ln_sub==0
 --track@tx_ln_z:Z範囲,0,1200,120,2
 --group@grp_tx9:片軸設定,true
 --hide@grp_tx9:ta_cat~=1
@@ -154,8 +200,8 @@
 --hide@grp_fl1:ta_cat~=2
 --hide@grp_fl1:fl_mode~=1
 --check@fl_add:現在加算,1
---track@fl_dx:Xずらし,-500,500,0,0.5
---track@fl_dy:Yずらし,-500,500,0,0.5
+--track@fl_dx:Xずらし,-500,500,24,0.5
+--track@fl_dy:Yずらし,-500,500,-12,0.5
 --track@fl_dz:Zずらし,-500,500,0,0.5
 --trackgroup@fl_dx,fl_dy,fl_dz:座標ずらし
 --track@fl_dzm:拡大ずらし,-100,200,0,0.5
@@ -186,8 +232,8 @@
 --hide@grp_fl4:ta_cat~=2
 --hide@grp_fl4:fl_mode~=4
 --track@fl_gsc:全体拡大,5,500,100,0.5
---track@fl_isc:個別拡大,5,500,100,0.5
---track@fl_irz:個別回転,-720,720,0,0.5
+--track@fl_isc:個別拡大,5,500,120,0.5
+--track@fl_irz:個別回転,-720,720,12,0.5
 --group@grp_fl5:円弧設定,true
 --hide@grp_fl5:ta_cat~=2
 --hide@grp_fl5:fl_mode~=5
@@ -247,7 +293,8 @@ float4 ps_ta_preset_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
         float stripX = 1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x);
         float bgA = stripY * stripX * saturate(param0);
         float3 bgPre = cA * bgA;
-        float3 fgPre = sRgb * sa;
+        float3 fgHi = lerp(sRgb, lerp(sRgb * (0.45f + 0.75f * cA), cA, 0.42f), bgA * 0.78f);
+        float3 fgPre = fgHi * sa;
         float outA = saturate(sa + bgA * (1.0f - sa));
         float3 outPre = fgPre + bgPre * (1.0f - sa);
         outPre = float3(san_tp(outPre.x, 0.0f, 65000.0f), san_tp(outPre.y, 0.0f, 65000.0f), san_tp(outPre.z, 0.0f, 65000.0f));
@@ -685,9 +732,10 @@ local function run_cat_0()
                     x0 = cw * 0.55; x1 = cw * 0.55 + math_max(ch * 0.52, 14)
                     y0 = -ch * 0.44; y1 = ch * 0.44
                 end
+                local cr, cg, cb = c1r * 0.95, c1g * 0.95, c1b * 0.95
                 obj.drawpoly({
-                    { x0, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y1, 0, c1r, c1g, c1b, 0.95 },
-                    { x0, y0, 0, c1r, c1g, c1b, 0.95 }, { x1, y1, 0, c1r, c1g, c1b, 0.95 }, { x0, y1, 0, c1r, c1g, c1b, 0.95 },
+                    { x0, y0, 0, cr, cg, cb, 0.95 }, { x1, y0, 0, cr, cg, cb, 0.95 }, { x1, y1, 0, cr, cg, cb, 0.95 },
+                    { x0, y0, 0, cr, cg, cb, 0.95 }, { x1, y1, 0, cr, cg, cb, 0.95 }, { x0, y1, 0, cr, cg, cb, 0.95 },
                 }, 3)
             end
         end
@@ -769,9 +817,10 @@ local function run_cat_0()
             local cx0 = (num == 1) and ((u_global - 0.5) * ow + 4.0) or (ow * 0.54)
             local cx1 = cx0 + math_max(oh * 0.14, 4.0)
             local cy0, cy1 = -oh * 0.45, oh * 0.45
+            local cr, cg, cb = c1r * 0.95, c1g * 0.95, c1b * 0.95
             obj.drawpoly({
-                { cx0, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy1, 0, c1r, c1g, c1b, 0.95 },
-                { cx0, cy0, 0, c1r, c1g, c1b, 0.95 }, { cx1, cy1, 0, c1r, c1g, c1b, 0.95 }, { cx0, cy1, 0, c1r, c1g, c1b, 0.95 },
+                { cx0, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy1, 0, cr, cg, cb, 0.95 },
+                { cx0, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy1, 0, cr, cg, cb, 0.95 }, { cx0, cy1, 0, cr, cg, cb, 0.95 },
             }, 3)
         end
     elseif p_id == 6 then
@@ -785,9 +834,10 @@ local function run_cat_0()
             if u < 0.85 and ow > 0 and oh > 0 then
                 obj.effect(); obj.draw()
                 local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
+                local ur, ug, ub = c1r * 0.9, c1g * 0.9, c1b * 0.9
                 obj.drawpoly({
-                    { ux0, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy1, 0, c1r, c1g, c1b, 0.9 },
-                    { ux0, uy0, 0, c1r, c1g, c1b, 0.9 }, { ux1, uy1, 0, c1r, c1g, c1b, 0.9 }, { ux0, uy1, 0, c1r, c1g, c1b, 0.9 },
+                    { ux0, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy1, 0, ur, ug, ub, 0.9 },
+                    { ux0, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy1, 0, ur, ug, ub, 0.9 }, { ux0, uy1, 0, ur, ug, ub, 0.9 },
                 }, 3)
             end
         end
@@ -1066,7 +1116,7 @@ local function run_cat_1()
     elseif mode == 1 then
         -- Yin-Yang orbit convergence
         local mid = (num - 1) * 0.5
-        local rk_yy = mid - math_abs(mid - idx)
+        local rk_yy = (ord_v == 0) and (mid - math_abs(mid - idx)) or rank
         local iv = calc_rem(rk_yy)
         if iv > 0.0 then
             if iv >= 1.0 then obj.alpha = 0.0; return end
@@ -1258,6 +1308,7 @@ local function run_cat_1()
         local zamp = safe_clamp(tx_ln_z, 0.0, 1200.0, 120.0)
         local hw, hh = ow * 0.5, oh * 0.5
         local strip_h = oh / lcnt
+        local drawn_q = 0
         obj.effect()
         for li = 0, lcnt - 1 do
             local y0 = -hh + li * strip_h
@@ -1266,8 +1317,10 @@ local function run_cat_1()
             local dx, dy, dz, a_l, sc_l = 0.0, 0.0, 0.0, 1.0, 1.0
             if lsub == 0 then
                 local rk_l = calc_rank6(li, lcnt, ord_v, sd)
-                local t_a = dur_v
-                local iv = (t_a < 0.0) and ((t_a - lcnt * step_v - t + totalt + rk_l * step_v) / t_a) or ((t_a - t + rk_l * step_v) / t_a)
+                local tb_l = sync_on and (step_v / math_max(lcnt, 1)) or step_v
+                local t_a = sync_on and (dur_v * (1.0 - rk_l / math_max(lcnt, 1))) or dur_v
+                if math_abs(t_a) < 0.005 then t_a = (t_a < 0.0) and -0.005 or 0.005 end
+                local iv = (t_a < 0.0) and ((t_a - lcnt * tb_l - t + totalt + rk_l * tb_l) / t_a) or ((t_a - t + rk_l * tb_l) / t_a)
                 if iv >= 1.0 then
                     a_l = 0.0
                 elseif iv > 0.0 then
@@ -1300,8 +1353,10 @@ local function run_cat_1()
                     { dx + hsw, cy + dy + hsh, dz, 1.0, v1 },
                     { dx - hsw, cy + dy + hsh, dz, 0.0, v1 },
                 }, 4, a_l)
+                drawn_q = drawn_q + 1
             end
         end
+        if drawn_q == 0 then obj.alpha = 0.0 end
         return
     else
         -- Mode 9: 1-axis directional blur entry
@@ -1512,16 +1567,21 @@ end
 --require:2003500
 --select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2
 --select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
---track@progress:進行度,0,100,100,0.1
---check@use_time_prog:時間進行,1
+--check@use_time_prog:時間進行,0
+--track@progress:進行度,0,100,55,0.1
+--hide@progress:use_time_prog~=0
 --track@auto_dur:完了時間,0.1,10,0.85,0.05
+--hide@auto_dur:use_time_prog==0
 --track@char_delay:文字遅延,0,2,0.04,0.005
+--hide@char_delay:use_time_prog==0
 --select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
 --track@cycles:入替回数,1,40,12,1
 --track@wave_w:収束幅,5,100,32,1
+--hide@wave_w:use_time_prog~=0
 --track@rgb_split:色収差,0,30,4.5,0.5
 --track@jitter:揺れ幅,0,60,8,0.5
 --color@line_col:下線色,0x38bdf8
+--hide@line_col:gl_mode~=2
 --track@ta_seed:乱数種,1,9999,100,1
 
 --[[pixelshader@ps_text_glitch_shuffle:
@@ -1573,7 +1633,7 @@ float4 ps_text_glitch_shuffle(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
         (cB.a > 1e-4f) ? (cB.b / cB.a) : 0.0f
     );
 
-    float gridN = (charsetMode > 1.5f && charsetMode < 2.5f) ? 7.0f : ((charsetMode > 2.5f && charsetMode < 3.5f) ? 4.0f : 5.0f);
+    float gridN = (charsetMode > 3.5f) ? 6.0f : ((charsetMode > 1.5f && charsetMode < 2.5f) ? 7.0f : ((charsetMode > 2.5f && charsetMode < 3.5f) ? 4.0f : 5.0f));
     float2 padUv = (uv - 0.12f) / 0.76f;
     float inBox = step(0.0f, padUv.x) * step(padUv.x, 1.0f) * step(0.0f, padUv.y) * step(padUv.y, 1.0f);
     uint gx = (uint)clamp(floor(padUv.x * gridN), 0.0f, gridN - 1.0f);
@@ -1583,7 +1643,15 @@ float4 ps_text_glitch_shuffle(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 
     uint cellH = hash_g(gx * 37u + gy * 101u + cyc * 4099u + csd * 73u + (uint)charsetMode * 911u);
     float bitOn = 0.0f;
-    if (charsetMode > 2.5f && charsetMode < 3.5f) {
+    if (charsetMode > 3.5f) {
+        uint sym = hash_g(cyc * 317u + csd * 71u) & 3u;
+        bool stroke = false;
+        if (sym == 0u) stroke = (gx == gy || (gx + gy) == 5u);
+        else if (sym == 1u) stroke = (gx == 1u || gx == 4u || gy == 2u || gy == 5u);
+        else if (sym == 2u) stroke = ((gx == 0u || gx == 5u) && gy >= 1u && gy <= 6u) || ((gy == 0u || gy == 7u) && (gx <= 1u || gx >= 4u));
+        else stroke = (abs((int)gx - 2) + abs((int)gy - 3) == 2);
+        bitOn = stroke ? 1.0f : 0.0f;
+    } else if (charsetMode > 2.5f && charsetMode < 3.5f) {
         uint isOne = hash_g(cyc * 211u + csd * 53u) & 1u;
         bool stroke = (isOne == 1u) ? (gx == 2u) : (gx == 0u || gx == 3u || gy == 0u || gy == 5u);
         bitOn = stroke ? 1.0f : 0.0f;
@@ -1679,12 +1747,13 @@ end
 
 if u_char < 1.0 then
     local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
-    local scramble_amt = (mode == 1) and (1.0 - G.smoothstep(0.42, 1.0, u_char)) or (1.0 - G.smoothstep(0.55, 1.0, u_char))
-    local cyc_id = math_floor(u_char * math_max(cyc_n, 1.0))
-    local use_set = (mode == 2) and 1.0 or ((mode == 1) and 2.0 or cset)
+    local scramble_amt = (mode == 1) and (1.0 - G.smoothstep(0.32, 1.0, u_char)) or (1.0 - G.smoothstep(0.55, 1.0, u_char))
+    local eff_cyc = (mode == 1) and (cyc_n * 1.4) or cyc_n
+    local cyc_id = math_floor(u_char * math_max(eff_cyc, 1.0))
+    local eff_rgb = (mode == 1) and (rgbs * 1.45) or rgbs
     if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
         obj.pixelshader("ps_text_glitch_shuffle", "object", "object", {
-            ow, oh, scramble_amt, cyc_id, use_set, rgbs, sd + idx * 31, 0.0
+            ow, oh, scramble_amt, cyc_id, cset, eff_rgb, sd + idx * 31, 0.0
         }, "copy", "clip")
     end
     local u0, u1 = G.philox4x32(idx + 1, cyc_id, sd, 7, 13, 29)
@@ -1692,12 +1761,13 @@ if u_char < 1.0 then
     obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + (u1 - 0.5) * jitt * 0.75 * scramble_amt
     if mode == 2 and u_char < 0.85 and ow > 0 and oh > 0 then
         local lr, lg, lb = G.hex_to_rgb(math_floor(safe_clamp(line_col, 0, 16777215, 0x38bdf8)))
+        local pr, pg, pb = lr * 0.9, lg * 0.9, lb * 0.9
         obj.effect()
         obj.draw()
         local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
         obj.drawpoly({
-            { ux0, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy1, 0, lr, lg, lb, 0.9 },
-            { ux0, uy0, 0, lr, lg, lb, 0.9 }, { ux1, uy1, 0, lr, lg, lb, 0.9 }, { ux0, uy1, 0, lr, lg, lb, 0.9 },
+            { ux0, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy1, 0, pr, pg, pb, 0.9 },
+            { ux0, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy1, 0, pr, pg, pb, 0.9 }, { ux0, uy1, 0, pr, pg, pb, 0.9 },
         }, 3)
     end
 end
@@ -1785,9 +1855,22 @@ local function safe_clamp(x, lo, hi, def)
 end
 
 local function eval_bpm_grid(scene_t)
-    if not obj or type(obj.getinfo) ~= "function" then return nil end
-    local ok_b, blist = pcall(obj.getinfo, "bpm_list")
-    if not ok_b or type(blist) ~= "table" or #blist == 0 then return nil end
+    local blist = nil
+    if obj and type(obj.getinfo) == "function" then
+        local ok_b, bl = pcall(obj.getinfo, "bpm_list")
+        if ok_b and type(bl) == "table" and #bl > 0 then blist = bl end
+    end
+    if not blist then
+        local fb_bpm = 120.0
+        if obj and type(obj.getinfo) == "function" then
+            local ok_s, bv = pcall(obj.getinfo, "bpm")
+            if ok_s and type(bv) == "number" and bv >= 1.0 and bv <= 1000.0 then fb_bpm = bv end
+        end
+        local acc = scene_t * (fb_bpm / 60.0)
+        local bp = acc - math_floor(acc)
+        local bu = acc * 0.25
+        return acc, bp, bu - math_floor(bu)
+    end
     local acc_beats = 0.0
     local cur_bpb = 4.0
     for bi = 1, #blist do
@@ -1846,13 +1929,38 @@ local bpm_beats, bpm_phase, bar_phase = eval_bpm_grid(scene_t)
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.ta_audio = _G._AUL2_BUS.ta_audio or {}
-local akey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AUL2_BUS.ta_audio_seq = (_G._AUL2_BUS.ta_audio_seq or 0) + 1
+local akey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
 local ast = _G._AUL2_BUS.ta_audio[akey]
 
+local function release_mir_handle(st, nat_mod)
+    if not st then return end
+    if st.mir_box then st.mir_box.h = nil; st.mir_box = nil end
+    if st.mir_h and nat_mod and type(nat_mod.destroy) == "function" then
+        pcall(nat_mod.destroy, st.mir_h)
+    end
+    st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+end
+
 if not ast or (ast.frame ~= cur_frame and not is_ref_frame) then
+    local nat = G.native()
     if not ast then
-        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil, has_audio = false }
+        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+        for k, v in pairs(_G._AUL2_BUS.ta_audio) do
+            if k ~= akey then
+                n_live = n_live + 1
+                local s = (type(v) == "table" and v.seq) or 0
+                if s < oldest_seq then oldest_seq = s; oldest_k = k end
+            end
+        end
+        if n_live >= 32 and oldest_k then
+            release_mir_handle(_G._AUL2_BUS.ta_audio[oldest_k], nat)
+            _G._AUL2_BUS.ta_audio[oldest_k] = nil
+        end
+        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil, mir_gc = nil, mir_box = nil, mir_sr = 0, has_audio = false, seq = _G._AUL2_BUS.ta_audio_seq }
         _G._AUL2_BUS.ta_audio[akey] = ast
+    else
+        ast.seq = _G._AUL2_BUS.ta_audio_seq
     end
     if cur_frame < ast.frame or cur_frame == 0 then
         ast.dyn = G.dynamics2_new(df, dz, dr, 0.0)
@@ -1862,14 +1970,39 @@ if not ast or (ast.frame ~= cur_frame and not is_ref_frame) then
     local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
     local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 512)
     local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+    local sr_sig = math_floor(sr + 0.5)
 
     local used_nat = false
-    local nat = G.native()
     if nat and ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 256
        and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        if not ast.mir_h then
+        local valid_h = (ast.mir_h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(ast.mir_h))
+        if not valid_h or ast.mir_sr ~= sr_sig then
+            release_mir_handle(ast, nat)
             local ok_c, hnd = pcall(nat.audio_mir_create, sr)
-            if ok_c and hnd then ast.mir_h = hnd end
+            if ok_c and hnd then
+                ast.mir_h = hnd
+                ast.mir_sr = sr_sig
+                if type(nat.wrap_handle) == "function" then
+                    local ok_w, wgc = pcall(nat.wrap_handle, hnd)
+                    if ok_w then ast.mir_gc = wgc end
+                end
+                if not ast.mir_gc and type(nat.destroy) == "function" then
+                    local ok_f, ffi = pcall(require, "ffi")
+                    if ok_f and ffi and type(hnd) == "cdata" then
+                        pcall(ffi.gc, hnd, function(x) pcall(nat.destroy, x) end)
+                    elseif type(newproxy) == "function" then
+                        local box = { h = hnd }
+                        local px = newproxy(true)
+                        local mt = getmetatable(px)
+                        local d_fn = nat.destroy
+                        mt.__gc = function()
+                            if box.h ~= nil then local hh = box.h; box.h = nil; pcall(d_fn, hh) end
+                        end
+                        ast.mir_box = box
+                        ast.mir_gc = px
+                    end
+                end
+            end
         end
         if ast.mir_h then
             local ok_q, b84 = pcall(nat.audio_cqt, ast.mir_h, pcm_buf, sr)
@@ -1990,26 +2123,67 @@ end
 --label:Aul2Box\文字演出
 --require:2003500
 --select@ly_mode:組版種別=0,歌詞掃引=0,縦ロール=1,背景枠=2,蛍光線=3,波配置=4,円形配置=5,3D螺旋=6,扇形配置=7,字間整列=8
---track@progress:進行度,0,100,100,0.1
---check@use_time_prog:時間進行,1
+--check@use_time_prog:時間進行,0
+--track@progress:進行度,0,100,65,0.1
+--hide@progress:use_time_prog~=0
 --track@auto_dur:完了時間,0.1,10,1.2,0.05
+--hide@auto_dur:use_time_prog==0
+--hide@auto_dur:ly_mode==1
+--hide@auto_dur:ly_mode==4
+--hide@auto_dur:ly_mode==5
+--hide@auto_dur:ly_mode==6
+--hide@auto_dur:ly_mode==7
 --track@char_delay:文字遅延,0,2,0.04,0.005
+--hide@char_delay:ly_mode==1
+--hide@char_delay:ly_mode==4
+--hide@char_delay:ly_mode==5
+--hide@char_delay:ly_mode==6
+--hide@char_delay:ly_mode==7
 --track@radius:半径振幅,0,1500,220,1
+--hide@radius:ly_mode==0
+--hide@radius:ly_mode==2
+--hide@radius:ly_mode==3
+--hide@radius:ly_mode==8
 --track@freq:波数巻数,0.1,12,1.5,0.05
+--hide@freq:ly_mode<4
+--hide@freq:ly_mode>7
 --track@speed:動作速度,-10,10,1.5,0.05
+--hide@speed:ly_mode==0
+--hide@speed:ly_mode==2
+--hide@speed:ly_mode==3
+--hide@speed:ly_mode==8
 --track@pitch_y:螺旋高,0,600,120,1
+--hide@pitch_y:ly_mode~=6
 --check@align_tan:接線追従,1
+--hide@align_tan:ly_mode<4
+--hide@align_tan:ly_mode>7
 --check@billboard:正面追従,0
+--hide@billboard:ly_mode<4
+--hide@billboard:ly_mode>7
 --track@track_x:文字間隔,-200,400,14,0.5
+--hide@track_x:ly_mode~=8
 --track@line_y:行間移動,-200,400,0,0.5
+--hide@line_y:ly_mode~=8
 --track@chars_line:行文字数,1,80,16,1
+--hide@chars_line:ly_mode~=8
 --track@jitter:位置揺れ,0,100,8,0.5
+--hide@jitter:ly_mode~=8
 --track@pad:枠余白,0,200,16,0.5
+--hide@pad:ly_mode<2
+--hide@pad:ly_mode>3
 --color@col1:主色,0xfacc15
+--hide@col1:ly_mode==1
+--hide@col1:ly_mode>3
 --color@col2:副色,0xec4899
+--hide@col2:ly_mode==1
+--hide@col2:ly_mode>2
 --track@bg_alpha:背景濃さ,0,100,85,1
+--hide@bg_alpha:ly_mode<2
+--hide@bg_alpha:ly_mode>3
 --check@rev_dir:反転進行,0
+--hide@rev_dir:ly_mode>3
 --track@ta_seed:乱数種,1,9999,100,1
+--hide@ta_seed:ly_mode~=8
 
 --[[pixelshader@ps_text_layout_fx:
 Texture2D src : register(t0);
@@ -2055,8 +2229,9 @@ float4 ps_text_layout_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float stripY = smoothstep(0.54f, 0.60f, uv.y) * (1.0f - smoothstep(0.88f, 0.94f, uv.y));
         float stripX = 1.0f - smoothstep(p - 0.02f, p + 0.02f, uv.x);
         float bgA = stripY * stripX * saturate(param0);
+        float3 fgHi = lerp(sRgb, lerp(sRgb * (0.45f + 0.75f * cA), cA, 0.42f), bgA * 0.78f);
         float outA = saturate(sa + bgA * (1.0f - sa));
-        float3 outPre = sRgb * sa + cA * bgA * (1.0f - sa);
+        float3 outPre = fgHi * sa + cA * bgA * (1.0f - sa);
         outPre = float3(san_tl(outPre.x, 0.0f, 65000.0f), san_tl(outPre.y, 0.0f, 65000.0f), san_tl(outPre.z, 0.0f, 65000.0f));
         return float4(outPre, outA);
     } else {
@@ -2249,7 +2424,9 @@ end
 --hide@grp_tf_base:tas_cat==1
 --select@tf_mode:場種別=0,球面波紋=0,点線平面=1,3Dノイズ=2,円環焦点=3,放射影=4
 --track@tf_rad:影響範囲,10,4000,260,2
+--hide@tf_rad:tf_mode==2
 --track@tf_fade:フェード,1,3000,120,2
+--hide@tf_fade:tf_mode>1
 --track@tf_str:影響強度,-500,500,100,1
 --value@tf_pts:基準座標,{0,0,0,220,0,0}
 --hide@tf_pts:tf_mode==2
@@ -2276,24 +2453,36 @@ end
 --check@tf_opp:対向連動,0
 --group@grp_tf_out:影響出力,true
 --hide@grp_tf_out:tas_cat==1
+--hide@grp_tf_out:tf_mode==4
 --track@tf_dx:移動X,-1000,1000,0,1
+--hide@tf_dx:tf_mode==3
 --track@tf_dy:移動Y,-1000,1000,-60,1
 --track@tf_dz:移動Z,-1000,1000,0,1
+--hide@tf_dz:tf_mode==3
 --trackgroup@tf_dx,tf_dy,tf_dz:移動XYZ
 --track@tf_rand:乱数散乱,0,800,0,1
+--hide@tf_rand:tf_mode==3
 --track@tf_zm:拡大影響,-100,300,35,1
 --track@tf_al:透明影響,-100,100,0,1
 --group@grp_tf_col:場色暈し,false
 --hide@grp_tf_col:tas_cat==1
 --track@tf_bl:ぼかし量,0,48,0,0.5
 --track@tf_cstr:場色強度,0,100,45,1
+--hide@tf_cstr:tf_mode==4
 --color@tf_c1:強調色A,0x38bdf8
+--hide@tf_c1:tf_mode==4
 --color@tf_c2:強調色B,0x1e293b
+--hide@tf_c2:tf_mode==0
+--hide@tf_c2:tf_mode==2
+--hide@tf_c2:tf_mode==3
 --track@tf_seed:乱数種,1,9999,303,1
+--hide@tf_seed:tf_mode==3
+--hide@tf_seed:tf_mode==4
 --group@grp_tc_main:文字着色,true
 --hide@grp_tc_main:tas_cat==0
 --select@tc_mode:着色方式=0,多色グラデ=0,パレット=1,番号単色=2,背景色同化=3
 --colorlist@tc_cols:色1|色2|色3|色4,0xf43f5e|0xf59e0b|0x38bdf8|0xa855f7,8,position
+--hide@tc_cols:tc_mode==3
 --track@tc_str:適用強度,0,100,100,0.5
 --select@tc_bld:合成方式=0,通常=0,加算=1,乗算=2,スクリーン=3,重畳=4,輝度保持=5
 --check@tc_rev:逆順反転,0
@@ -2858,6 +3047,8 @@ local function eval_char_color()
             { r = 0.220, g = 0.741, b = 0.973, pos = 0.66 },
             { r = 0.659, g = 0.333, b = 0.969, pos = 1.0 },
         }
+    elseif #stops > 1 then
+        table.sort(stops, function(a, b) return a.pos < b.pos end)
     end
 
     local tr, tg, tb = stops[1].r, stops[1].g, stops[1].b
@@ -2931,10 +3122,11 @@ local function eval_char_color()
         local sy = math_floor(wy + sh * 0.5)
         local bg_cache = "cache:aul2_ta_bg_snap"
         local cur_f = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+        local bg_sig = tostring(obj.scene_id or 0) .. ":" .. tostring(cur_f) .. ":" .. tostring(obj.layer or 0)
         _G._AUL2_BUS = _G._AUL2_BUS or {}
-        if _G._AUL2_BUS._ta_bg_frame ~= cur_f then
+        if _G._AUL2_BUS._ta_bg_sig ~= bg_sig then
             pcall(obj.copybuffer, bg_cache, "framebuffer")
-            _G._AUL2_BUS._ta_bg_frame = cur_f
+            _G._AUL2_BUS._ta_bg_sig = bg_sig
         end
         local sampled = false
         if ffi and type(obj.getpixeldata) == "function" then
@@ -3053,21 +3245,35 @@ end
 --require:2003500
 --select@cf_mode:装飾種別=0,切抜風=0,図形枠=1,吊り糸=2,折れ帯枠=3,帯ループ=4
 --track@cf_pad:枠余白,2,120,18,1
+--hide@cf_pad:cf_mode==2
 --track@cf_bw:枠太さ,0,24,3,0.5
 --track@cf_notch:切れ込み,0,100,45,1
+--hide@cf_notch:cf_mode~=0
 --select@cf_tone:網点種別=1,なし=0,ドット=1,横線=2,縦線=3,斜格子=4
+--hide@cf_tone:cf_mode==2
+--hide@cf_tone:cf_mode==4
 --select@cf_shape:図形種別=0,四角=0,三角=1,五角=2,六角=3,円形=4
+--hide@cf_shape:cf_mode~=1
 --string@cf_chain:連結指定,0000
+--hide@cf_chain:cf_mode~=1
 --select@cf_str_n:吊り点数=0,1点吊=0,2点吊=1
+--hide@cf_str_n:cf_mode~=2
 --select@cf_str_s:糸形状=0,実線=0,丸珠=1,ダイヤ珠=2
+--hide@cf_str_s:cf_mode~=2
 --track@cf_fold:折れ位置,0,64,3,1
+--hide@cf_fold:cf_mode~=3
 --track@cf_hi:強調番号,-1,64,-1,1
+--hide@cf_hi:cf_mode~=3
 --track@cf_spd:ループ速,-600,600,140,2
+--hide@cf_spd:cf_mode~=4
 --track@cf_bw_w:帯幅倍率,1,4,1.6,0.05
+--hide@cf_bw_w:cf_mode~=4
 --track@cf_bg_a:枠不透明,0,100,92,1
 --color@cf_col1:主カラー,0xfef3c7
+--hide@cf_col1:cf_mode==2
 --color@cf_col2:枠カラー,0x1e293b
 --track@cf_seed:乱数種,1,9999,707,1
+--hide@cf_seed:cf_mode~=0
 
 --[[pixelshader@ps_ta_frame_fx:
 Texture2D src    : register(t0);
@@ -3311,7 +3517,9 @@ elseif mode == 2 then
     local top_y = -sh * 0.65 - (safe_clamp(obj.y, -4000, 4000, 0.0) + obj.oy)
     local anchors = (str_n == 0) and { { 0.0, -oh * 0.45 } } or { { -ow * 0.36, -oh * 0.45 }, { ow * 0.36, -oh * 0.45 } }
     local verts, vn = {}, 0
+    local beads, bn = {}, 0
     local half_w = math_max(0.8, bw * 0.5)
+    local br = math_max(2.0, bw * 1.1)
     local pr, pg, pb = c2r * bg_a, c2g * bg_a, c2b * bg_a
     for k = 1, #anchors do
         local lx, ly = anchors[k][1], anchors[k][2]
@@ -3328,27 +3536,38 @@ elseif mode == 2 then
             local seg_h = math_max(8.0, bw * 3.5)
             local dist = math_max(1.0, ay - by)
             local n_b = math_min(80, math_max(2, math_floor(dist / seg_h)))
-            local br = math_max(2.0, bw * 1.1)
             for bi = 0, n_b do
                 local u = bi / n_b
                 local px, py = ax, by + (ay - by) * u
                 if str_s == 1 then
-                    verts[vn + 1] = { px - br, py - br, 0.0, pr, pg, pb, bg_a }
-                    verts[vn + 2] = { px + br, py - br, 0.0, pr, pg, pb, bg_a }
-                    verts[vn + 3] = { px + br, py + br, 0.0, pr, pg, pb, bg_a }
-                    verts[vn + 4] = { px - br, py + br, 0.0, pr, pg, pb, bg_a }
+                    bn = bn + 1
+                    beads[bn] = { px, py }
                 else
                     verts[vn + 1] = { px, py - br * 1.3, 0.0, pr, pg, pb, bg_a }
                     verts[vn + 2] = { px + br * 1.3, py, 0.0, pr, pg, pb, bg_a }
                     verts[vn + 3] = { px, py + br * 1.3, 0.0, pr, pg, pb, bg_a }
                     verts[vn + 4] = { px - br * 1.3, py, 0.0, pr, pg, pb, bg_a }
+                    vn = vn + 4
                 end
-                vn = vn + 4
             end
         end
     end
     obj.effect()
-    if vn >= 4 then obj.drawpoly(verts, 4) end
+    if str_s == 1 and bn > 0 then
+        local c2_hex = math_floor(safe_clamp(tonumber(cf_col2), 0, 16777215, 0x1e293b))
+        local bead_sz = math_max(4, math_floor(br * 2.0 + 0.5))
+        local orig_c = "cache:aul2_cf_orig"
+        pcall(obj.copybuffer, orig_c, "object")
+        local ok_fig = pcall(obj.load, "figure", "円", c2_hex, bead_sz)
+        if ok_fig then
+            for bi = 1, bn do
+                obj.draw(beads[bi][1], beads[bi][2], 0.0, 1.0, bg_a)
+            end
+        end
+        pcall(obj.copybuffer, "object", orig_c)
+    elseif vn >= 4 then
+        obj.drawpoly(verts, 4)
+    end
     obj.draw()
 elseif mode == 3 then
     -- Folded ribbon banner (L-bend at fold_i + highlight cell)
@@ -3391,20 +3610,35 @@ end
 --require:2003500
 --select@tm_mode:統合種別=0,統合描画=0,中点連動=1,文字立方体=2,音ボクセル=3
 --check@tm_byline:行単位化,0
+--hide@tm_byline:tm_mode~=0
 --track@tm_pad:統合余白,0,300,32,2
+--hide@tm_pad:tm_mode==1
+--hide@tm_pad:tm_mode==2
 --track@tm_mid_sp:中点遅延,0,100,25,0.5
+--hide@tm_mid_sp:tm_mode~=1
 --track@tm_csz:立方体寸,20,600,120,2
+--hide@tm_csz:tm_mode~=2
 --track@tm_csp:立方間隔,0,600,180,2
+--hide@tm_csp:tm_mode~=2
 --track@tm_crx:立方RX,-720,720,22,0.5
+--hide@tm_crx:tm_mode<2
 --track@tm_cry:立方RY,-720,720,35,0.5
+--hide@tm_cry:tm_mode<2
 --track@tm_crz:立方RZ,-720,720,0,0.5
+--hide@tm_crz:tm_mode<2
 --trackgroup@tm_crx,tm_cry,tm_crz:立方回転
 --track@tm_vx:横分割,4,48,18,1
+--hide@tm_vx:tm_mode~=3
 --track@tm_vy:縦分割,4,48,14,1
+--hide@tm_vy:tm_mode~=3
 --track@tm_vdep:押出奥行,4,400,120,2
+--hide@tm_vdep:tm_mode~=3
 --track@tm_vgain:音声倍率,10,500,140,2
+--hide@tm_vgain:tm_mode~=3
 --color@tm_col1:低音色,0x38bdf8
+--hide@tm_col1:tm_mode~=3
 --color@tm_col2:高音色,0xf43f5e
+--hide@tm_col2:tm_mode~=3
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -3531,36 +3765,78 @@ if mode == 0 then
         groups[1] = { ref_y = 0.0, list = items }
     end
 
-    local minx, maxx, miny, maxy = 1e9, -1e9, 1e9, -1e9
-    for k = 1, #items do
-        local it = items[k]
-        local hw, hh = it.w * 0.5 * it.sc, it.h * 0.5 * it.sc
-        if it.ox - hw < minx then minx = it.ox - hw end
-        if it.ox + hw > maxx then maxx = it.ox + hw end
-        if it.oy - hh < miny then miny = it.oy - hh end
-        if it.oy + hh > maxy then maxy = it.oy + hh end
-    end
-    local cw = math_min(4096, math_max(16, math_floor((maxx - minx) + pad * 2)))
-    local ch = math_min(4096, math_max(16, math_floor((maxy - miny) + pad * 2)))
-    local midx, midy = (minx + maxx) * 0.5, (miny + maxy) * 0.5
-
-    obj.setoption("drawtarget", "tempbuffer", cw, ch)
-    obj.clearbuffer("tempbuffer", cw, ch)
-    for g = 1, #groups do
-        local lst = groups[g].list
-        for k = 1, #lst do
-            local it = lst[k]
-            pcall(obj.copybuffer, "object", it.cache)
-            obj.draw(it.ox - midx, it.oy - midy, it.oz, it.sc, it.a, it.rx, it.ry, it.rz)
+    if byline and #groups > 1 then
+        tbl_sort(groups, function(a, b) return a.ref_y < b.ref_y end)
+        local rendered = {}
+        for g = 1, #groups do
+            local lst = groups[g].list
+            local gminx, gmaxx, gminy, gmaxy = 1e9, -1e9, 1e9, -1e9
+            for k = 1, #lst do
+                local it = lst[k]
+                local hw, hh = it.w * 0.5 * it.sc, it.h * 0.5 * it.sc
+                if it.ox - hw < gminx then gminx = it.ox - hw end
+                if it.ox + hw > gmaxx then gmaxx = it.ox + hw end
+                if it.oy - hh < gminy then gminy = it.oy - hh end
+                if it.oy + hh > gmaxy then gmaxy = it.oy + hh end
+            end
+            local gw = math_min(4096, math_max(16, math_floor((gmaxx - gminx) + pad * 2)))
+            local gh = math_min(4096, math_max(16, math_floor((gmaxy - gminy) + pad * 2)))
+            local gmx, gmy = (gminx + gmaxx) * 0.5, (gminy + gmaxy) * 0.5
+            obj.setoption("drawtarget", "tempbuffer", gw, gh)
+            obj.clearbuffer("tempbuffer", gw, gh)
+            for k = 1, #lst do
+                local it = lst[k]
+                pcall(obj.copybuffer, "object", it.cache)
+                obj.draw(it.ox - gmx, it.oy - gmy, it.oz, it.sc, it.a, it.rx, it.ry, it.rz)
+            end
+            local lkey = "cache:aul2_tm_ln_" .. key .. "_" .. tostring(g)
+            pcall(obj.copybuffer, lkey, "tempbuffer")
+            rendered[#rendered + 1] = { cache = lkey, mx = gmx, my = gmy }
         end
+        obj.setoption("drawtarget", "framebuffer")
+        obj.ox, obj.oy, obj.oz = 0.0, 0.0, 0.0
+        obj.rx, obj.ry, obj.rz = 0.0, 0.0, 0.0
+        obj.sx, obj.sy = 1.0, 1.0
+        obj.alpha = 1.0
+        for g = 1, #rendered do
+            local ln = rendered[g]
+            pcall(obj.copybuffer, "object", ln.cache)
+            obj.effect()
+            obj.draw(ln.mx, ln.my, 0.0)
+        end
+        _G._AUL2_BUS.ta_merge[key] = nil
+    else
+        local minx, maxx, miny, maxy = 1e9, -1e9, 1e9, -1e9
+        for k = 1, #items do
+            local it = items[k]
+            local hw, hh = it.w * 0.5 * it.sc, it.h * 0.5 * it.sc
+            if it.ox - hw < minx then minx = it.ox - hw end
+            if it.ox + hw > maxx then maxx = it.ox + hw end
+            if it.oy - hh < miny then miny = it.oy - hh end
+            if it.oy + hh > maxy then maxy = it.oy + hh end
+        end
+        local cw = math_min(4096, math_max(16, math_floor((maxx - minx) + pad * 2)))
+        local ch = math_min(4096, math_max(16, math_floor((maxy - miny) + pad * 2)))
+        local midx, midy = (minx + maxx) * 0.5, (miny + maxy) * 0.5
+
+        obj.setoption("drawtarget", "tempbuffer", cw, ch)
+        obj.clearbuffer("tempbuffer", cw, ch)
+        for g = 1, #groups do
+            local lst = groups[g].list
+            for k = 1, #lst do
+                local it = lst[k]
+                pcall(obj.copybuffer, "object", it.cache)
+                obj.draw(it.ox - midx, it.oy - midy, it.oz, it.sc, it.a, it.rx, it.ry, it.rz)
+            end
+        end
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+        obj.ox, obj.oy, obj.oz = midx, midy, 0.0
+        obj.rx, obj.ry, obj.rz = 0.0, 0.0, 0.0
+        obj.sx, obj.sy = 1.0, 1.0
+        obj.alpha = 1.0
+        _G._AUL2_BUS.ta_merge[key] = nil
     end
-    obj.copybuffer("object", "tempbuffer")
-    obj.setoption("drawtarget", "framebuffer")
-    obj.ox, obj.oy, obj.oz = midx, midy, 0.0
-    obj.rx, obj.ry, obj.rz = 0.0, 0.0, 0.0
-    obj.sx, obj.sy = 1.0, 1.0
-    obj.alpha = 1.0
-    _G._AUL2_BUS.ta_merge[key] = nil
 elseif mode == 1 then
     -- Midpoint-to-char motion
     local sec_n = 1
@@ -3584,7 +3860,8 @@ elseif mode == 1 then
     local a_v = sat01(safe_clamp(obj.getvalue("alpha", ts), 0.0, 1.0, 1.0))
     obj.alpha = (obj.alpha or 1.0) * a_v
 elseif mode == 2 then
-    -- 6-char 3D Cube Text
+    -- 6-char 3D Cube Text with proper composed 3D face orientation
+    if ow <= 0 or oh <= 0 then return end
     local csz = safe_clamp(tm_csz, 20.0, 600.0, 120.0)
     local csp = safe_clamp(tm_csp, 0.0, 600.0, 180.0)
     local half = csz * 0.5
@@ -3592,26 +3869,37 @@ elseif mode == 2 then
     local face_id = idx % 6
     local n_cubes = math_max(1, math_floor((num - 1) / 6) + 1)
     local cx_base = (cube_id - (n_cubes - 1) * 0.5) * csp
+    -- Each face: { cx, cy, cz, ux, uy, uz, vx, vy, vz } with U x V pointing inward (CW from outside)
     local faces = {
-        { 0, 0, -half,   0,   0, 0 },
-        { half, 0, 0,    0, -90, 0 },
-        { 0, 0,  half,   0, 180, 0 },
-        { -half, 0, 0,   0,  90, 0 },
-        { 0, -half, 0,  90,   0, 0 },
-        { 0,  half, 0, -90,   0, 0 },
+        {  0.0,   0.0, -half,  1.0, 0.0,  0.0,  0.0, 1.0,  0.0 },
+        {  half,  0.0,  0.0,   0.0, 0.0,  1.0,  0.0, 1.0,  0.0 },
+        {  0.0,   0.0,  half, -1.0, 0.0,  0.0,  0.0, 1.0,  0.0 },
+        { -half,  0.0,  0.0,   0.0, 0.0, -1.0,  0.0, 1.0,  0.0 },
+        {  0.0,  -half, 0.0,   1.0, 0.0,  0.0,  0.0, 0.0, -1.0 },
+        {  0.0,   half, 0.0,   1.0, 0.0,  0.0,  0.0, 0.0,  1.0 },
     }
     local fc = faces[face_id + 1]
     local rx_d = safe_clamp(tm_crx, -720.0, 720.0, 22.0) + t * 35.0
     local ry_d = safe_clamp(tm_cry, -720.0, 720.0, 35.0) + t * 50.0
     local rz_d = safe_clamp(tm_crz, -720.0, 720.0, 0.0)
     local qw, qx, qy, qz = quat_from_euler(rx_d * DEG2RAD, ry_d * DEG2RAD, rz_d * DEG2RAD)
-    local px, py, pz = quat_rot(qw, qx, qy, qz, fc[1], fc[2], fc[3])
-    obj.ox = cx_base + px
-    obj.oy = py
-    obj.oz = pz
-    obj.rx = fc[4] + rx_d
-    obj.ry = fc[5] + ry_d
-    obj.rz = fc[6] + rz_d
+    local s_fit = math_min(csz / math_max(ow, 1.0), csz / math_max(oh, 1.0))
+    local fw = math_max(1.0, ow * 0.5 * s_fit)
+    local fh = math_max(1.0, oh * 0.5 * s_fit)
+    local c0x, c0y, c0z = quat_rot(qw, qx, qy, qz, fc[1] - fc[4] * fw - fc[7] * fh, fc[2] - fc[5] * fw - fc[8] * fh, fc[3] - fc[6] * fw - fc[9] * fh)
+    local c1x, c1y, c1z = quat_rot(qw, qx, qy, qz, fc[1] + fc[4] * fw - fc[7] * fh, fc[2] + fc[5] * fw - fc[8] * fh, fc[3] + fc[6] * fw - fc[9] * fh)
+    local c2x, c2y, c2z = quat_rot(qw, qx, qy, qz, fc[1] + fc[4] * fw + fc[7] * fh, fc[2] + fc[5] * fw + fc[8] * fh, fc[3] + fc[6] * fw + fc[9] * fh)
+    local c3x, c3y, c3z = quat_rot(qw, qx, qy, qz, fc[1] - fc[4] * fw + fc[7] * fh, fc[2] - fc[5] * fw + fc[8] * fh, fc[3] - fc[6] * fw + fc[9] * fh)
+    local a_face = sat01(safe_clamp(obj.alpha, 0.0, 1.0, 1.0))
+    obj.ox, obj.oy, obj.oz = cx_base, 0.0, 0.0
+    obj.rx, obj.ry, obj.rz = 0.0, 0.0, 0.0
+    obj.effect()
+    obj.drawpoly({
+        { c0x, c0y, c0z, 0.0, 0.0 },
+        { c1x, c1y, c1z, 1.0, 0.0 },
+        { c2x, c2y, c2z, 1.0, 1.0 },
+        { c3x, c3y, c3z, 0.0, 1.0 },
+    }, 4, a_face)
 else
     -- Audio-voxel 3D Text
     if ow <= 0 or oh <= 0 then return end

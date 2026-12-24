@@ -1,6 +1,7 @@
 --label:PerfOpt\プロファイラ・最適化
 --information:PerfOpt On-Canvas Live Performance Profiler HUD, LuaJIT Trace/NYI X-Ray & Zero-Copy GPU Benchmark v1.0
 --require:2003500
+--filter
 --select@hud_mode:表示モード=0,リアルタイム性能HUD=0,LuaJIT Trace/NYI監査オーバーレイ=1,GPU高速ブラー/グロー/輪郭ベンチマーク切替=2
 --track@hud_scale:HUDスケール(%),40,200,100,1
 --track@hud_opacity:背景不透明度(%),0,100,84,1
@@ -10,14 +11,17 @@
 --check@hide_on_export:出力時は自動非表示,true
 --check@enable_trace_audit:LuaJIT Trace/NYI監査を有効化,true
 --check@detect_readbacks:getpixeldata/putpixel回帰検出,true
+--font@hud_font:HUDフォント,Consolas
 --group@grp_bench:GPU高速ベンチマーク設定,true
 --hide@grp_bench:hud_mode~=2
 --select@bench_op:ベンチマーク処理=0,高速ガウシアンブラー (Blur)=0,高速HDRグロー (Glow)=1,高速輪郭・影 (Outline)=2
 --track@bench_radius:処理半径(px),1,64,12,0.5
 --track@bench_intensity:強度,0,3,1.2,0.05
+--hide@bench_intensity:bench_op==0
 --color@bench_color:グロー/輪郭色,0x44ccff
+--hide@bench_color:bench_op==0
 --check@bench_use_perfopt:PerfOptゼロコピーGPU経路を優先,true
---font@hud_font:HUDフォント,Consolas
+--group
 
 local function load_aul2box_opt()
     local ok, mod = pcall(require, "aul2box")
@@ -40,6 +44,7 @@ local tbl_concat = table.concat
 
 local w, h = obj.w, obj.h
 if not (w > 0 and h > 0) then return end
+local is_flt = (type(obj.getinfo) == "function" and obj.getinfo("filter")) or false
 
 local is_saving = opt.is_saving()
 if is_saving and hide_on_export and hud_mode ~= 2 then
@@ -101,7 +106,7 @@ if hud_mode == 2 then
                 "sopt_bench_glow",
                 "object",
                 { "cache:aul2_hud_glow_src", _pp.current },
-                opt.shader_pack.pack8(0.45, bench_intensity, cR, cG, cB, 0.0, 0.0, 0.0),
+                opt.shader_pack.pack8(0.55, bench_intensity, cR, cG, cB, 0.0, 0.0, 0.0),
                 "copy",
                 "clamp"
             )
@@ -116,6 +121,11 @@ if hud_mode == 2 then
         end
         if not used_native then
             bench_backend = "HLSL Ping-Pong"
+            if not is_flt then
+                local pad = math_floor(opt.clamp(bench_radius, 1.0, 64.0) + 2.0)
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+                w, h = obj.w, obj.h
+            end
             local invW, invH = 1.0 / w, 1.0 / h
             _pp:begin("object")
             _pp:pixelshader(
@@ -249,8 +259,6 @@ local font_sz = math_floor(18 * scale + 0.5)
 local pad_x   = math_floor(16 * scale + 0.5)
 local pad_y   = math_floor(14 * scale + 0.5)
 
-obj.copybuffer("cache:aul2_hud_orig", "object")
-
 local text_col = (alert_level > 1.5) and 0xffd6d6 or 0xf2f6ff
 obj.setfont(hud_font, font_sz, 1, text_col, 0x080c14)
 local tw, th = obj.load("text.layout", hud_text)
@@ -259,9 +267,16 @@ th = opt.max(type(th) == "number" and th or 110, 64)
 local panel_w = math_floor(tw + pad_x * 2)
 local panel_h = math_floor(th + pad_y * 2)
 
+w, h = obj.w, obj.h
+local max_ox = opt.max((w - panel_w) * 0.5, 0.0)
+local max_oy = opt.max((h - panel_h) * 0.5, 0.0)
+local draw_x = opt.clamp(hud_pos_x, -max_ox, max_ox)
+local draw_y = opt.clamp(hud_pos_y, -max_oy, max_oy)
+
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.setoption("blend", "none")
 obj.draw(0, 0, 0, 1.0, 1.0)
+obj.setoption("blend", 0)
 
 if opacity > 0.01 then
     obj.clearbuffer("object", panel_w, panel_h)
@@ -273,13 +288,13 @@ if opacity > 0.01 then
         "copy",
         "clamp"
     )
-    obj.draw(hud_pos_x, hud_pos_y, 0, 1.0, 1.0)
+    obj.draw(draw_x, draw_y, 0, 1.0, 1.0)
 end
 
 -- Draw crisp monospace HUD text (accent warning header when alert_level == 2)
 obj.setfont(hud_font, font_sz, 1, (alert_level > 1.5) and text_accent_col or text_col, 0x060a10)
 obj.load("text", hud_text)
-obj.draw(hud_pos_x, hud_pos_y, 0, 1.0, 1.0)
+obj.draw(draw_x, draw_y, 0, 1.0, 1.0)
 
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
@@ -390,20 +405,51 @@ float safe_f(float x, float lo, float hi) {
 float4 sopt_bench_outline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 base = src.SampleLevel(smp, uv, 0.0f);
     float r = max(radius, 0.5f);
+    float boost = max(intensity, 0.0f);
     float maxA = base.a;
+    float minA = base.a;
 
     [unroll]
     for (uint i = 0u; i < 16u; ++i) {
         float ang = ((float)i) * 0.39269908f;
         float2 d = float2(cos(ang), sin(ang)) * float2(invW, invH) * r;
-        maxA = max(maxA, src.SampleLevel(smp, uv + d, 0.0f).a);
-        maxA = max(maxA, src.SampleLevel(smp, uv + d * 0.5f, 0.0f).a);
+        float a1 = src.SampleLevel(smp, uv + d, 0.0f).a;
+        float a2 = src.SampleLevel(smp, uv + d * 0.5f, 0.0f).a;
+        maxA = max(maxA, max(a1, a2));
+        minA = min(minA, min(a1, a2));
     }
 
-    float edgeA = saturate((maxA - base.a) * saturate(intensity));
-    float3 edgePre = float3(colR, colG, colB) * edgeA;
-    float3 outRgb = max(base.rgb, 0.0f) + edgePre * (1.0f - saturate(base.a));
-    float outA = saturate(base.a + edgeA * (1.0f - saturate(base.a)));
+    float3 col = float3(colR, colG, colB);
+    float alphaEdge = saturate(maxA - base.a);
+    float edgeA = saturate(alphaEdge * boost);
+    float3 edgePre = col * alphaEdge * boost;
+    float invBaseA = 1.0f - saturate(base.a);
+    float3 outRgb = max(base.rgb, 0.0f) + edgePre * invBaseA;
+    float outA = saturate(base.a + edgeA * invBaseA);
+
+    // Opaque-video / Filter-object fallback: crisp luma contour + frame border outline
+    float opaqueMask = smoothstep(0.98f, 0.999f, minA) * smoothstep(0.98f, 0.999f, base.a);
+    if (opaqueMask > 0.001f && boost > 0.0001f) {
+        float2 st = float2(invW, invH) * clamp(r * 0.25f, 1.0f, 4.0f);
+        float3 lumaW = float3(0.2126f, 0.7152f, 0.0722f);
+        float tl = dot(max(src.SampleLevel(smp, uv + float2(-st.x, -st.y), 0.0f).rgb, 0.0f), lumaW);
+        float tc = dot(max(src.SampleLevel(smp, uv + float2( 0.0f, -st.y), 0.0f).rgb, 0.0f), lumaW);
+        float tr = dot(max(src.SampleLevel(smp, uv + float2( st.x, -st.y), 0.0f).rgb, 0.0f), lumaW);
+        float ml = dot(max(src.SampleLevel(smp, uv + float2(-st.x,  0.0f), 0.0f).rgb, 0.0f), lumaW);
+        float mr = dot(max(src.SampleLevel(smp, uv + float2( st.x,  0.0f), 0.0f).rgb, 0.0f), lumaW);
+        float bl = dot(max(src.SampleLevel(smp, uv + float2(-st.x,  st.y), 0.0f).rgb, 0.0f), lumaW);
+        float bc = dot(max(src.SampleLevel(smp, uv + float2( 0.0f,  st.y), 0.0f).rgb, 0.0f), lumaW);
+        float br = dot(max(src.SampleLevel(smp, uv + float2( st.x,  st.y), 0.0f).rgb, 0.0f), lumaW);
+        float gx = -tl - 2.0f * ml - bl + tr + 2.0f * mr + br;
+        float gy = -tl - 2.0f * tc - tr + bl + 2.0f * bc + br;
+        float gmag = sqrt(gx * gx + gy * gy);
+        float lumaEdge = smoothstep(0.10f, 0.42f, gmag);
+        float edgePx = min(min(uv.x, 1.0f - uv.x) / max(invW, 1e-6f), min(uv.y, 1.0f - uv.y) / max(invH, 1e-6f));
+        float borderEdge = saturate(1.0f - edgePx / max(r, 1.0f));
+        float oe = max(lumaEdge * 0.85f, borderEdge) * opaqueMask;
+        outRgb = lerp(outRgb, col * boost, saturate(oe * min(boost, 1.0f))) + col * oe * max(boost - 1.0f, 0.0f) * 0.5f;
+    }
+
     return float4(
         safe_f(outRgb.r, 0.0f, 65000.0f),
         safe_f(outRgb.g, 0.0f, 65000.0f),

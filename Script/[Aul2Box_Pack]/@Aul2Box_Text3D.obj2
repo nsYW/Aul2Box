@@ -17,7 +17,9 @@
 --track@rot_z:Z回転,-360,360,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 --track@light_azim:光方位,-180,180,40,1
+--hide@light_azim:render_mode~=0
 --track@light_elev:光仰角,-45,89,36,1
+--hide@light_elev:render_mode~=0
 --trackgroup@light_azim,light_elev:光源方向
 --color@front_col:前面色,0xe8eef8
 --color@side_col:側面色,0x38bdf8
@@ -384,7 +386,7 @@ if rmode == 0 then
                     local mi_s = nat.pbr_add_mesh(sc, side_v, side_i)
                     nat.pbr_set_material(sc, mi_s, sR, sG, sB, math_min(1.0, metal + 0.1), rough, 0.35, 0.3, 0.0, irid, fnm, 0.0)
                 end
-                obj.clearbuffer("object", w, h, 0x000000)
+                obj.clearbuffer("object", w, h)
                 local pdata, pw, ph = obj.getpixeldata("object", "rgba")
                 if pdata then
                     nat.pbr_render(sc, pdata, pw, ph, (pbr_agx ~= 0) and 0 or 3, expv, 0.35)
@@ -403,7 +405,7 @@ if rmode == 0 then
     if tw > 0 and th > 0 then
         local ka, ke = laz * DEG2RAD, lel * DEG2RAD
         G.relight_25d("object", "object", {
-            w = tw, h = th, normal_strength = 4.5, use_sdf = true, bevel_width = math_max(bev_s * 2.5, 4.0), bevel_height = 0.72,
+            w = tw, h = th, normal_strength = 2.5 + ext_d * 0.08, use_sdf = true, bevel_width = math_max(bev_s * 2.5, 4.0), bevel_height = math_min(1.5, 0.45 + ext_d * 0.01),
             light_type = 1, light_x = math_cos(ke) * math_cos(ka), light_y = -math_sin(ke), light_z = math_max(0.25, math_cos(ke) * math_sin(ka) + 0.8),
             light_color = 0xfff4e6, light_intensity = 3.2, metallic = metal, roughness = rough, clearcoat = 0.3,
             irid_weight = irid, irid_thickness_nm = fnm, exposure = 2.0 ^ expv, use_agx = (pbr_agx ~= 0),
@@ -425,32 +427,52 @@ if rmode == 1 then
     if nat and type(nat.font_msdf_generate) == "function" then
         local tile_sz = 96
         local step_x = fsz * 0.78 + csp
-        local total_w = math_max(1, #chars) * step_x
-        local start_x = -total_w * 0.5 + step_x * 0.5
-        local rendered_any = false
-        obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h, 0x000000)
-        local msdf_src, msdf_out = "cache:su_msdf_src", "cache:su_msdf_out"
-        local quad_sz = math_max(32, math_floor(fsz * 1.15))
+        local line_h = fsz * 1.25
+        local lines = { {} }
         for i = 1, #chars do
             local ch = chars[i]
-            if ch.cp ~= 32 and ch.cp ~= 0x3000 and ch.cp ~= 10 and ch.cp ~= 13 then
-                obj.clearbuffer(msdf_src, tile_sz, tile_sz, 0x000000)
-                local pdata, pw, ph = obj.getpixeldata(msdf_src, "rgba")
-                local ok_m = false
-                if pdata then
-                    local ok_call, res = pcall(nat.font_msdf_generate, fname, ch.cp, pdata, pw, ph, m_rng)
-                    if ok_call and res then obj.putpixeldata(msdf_src, pdata, pw, ph, "rgba"); ok_m = true end
-                end
-                if ok_m then
-                    obj.clearbuffer(msdf_out, quad_sz, quad_sz, 0x000000)
-                    obj.pixelshader("ps_msdf_render", msdf_out, msdf_src, {
-                        tile_sz, tile_sz, m_rng, m_wgt, m_out, m_sft, m_glw, 0.0,
-                        fR, fG, fB, 0.0, sR, sG, sB, 0.0
-                    }, "copy", "clamp")
-                    obj.copybuffer("object", msdf_out)
-                    obj.draw(start_x + (i - 1) * step_x, 0, 0, 1.0, 1.0, rx_v, ry_v, rz_v)
-                    rendered_any = true
+            if ch.cp == 10 then
+                lines[#lines + 1] = {}
+            elseif ch.cp ~= 13 then
+                local ln = lines[#lines]
+                ln[#ln + 1] = ch
+            end
+        end
+        local n_lines = #lines
+        local eff_wgt = safe_clamp(m_wgt + (is_bold and 0.08 or 0.0), -0.45, 0.45, m_wgt)
+        local rendered_any = false
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.clearbuffer("tempbuffer", w, h)
+        local msdf_src, msdf_out = "cache:su_msdf_src", "cache:su_msdf_out"
+        local quad_sz = math_max(32, math_floor(fsz * 1.15))
+        for li = 1, n_lines do
+            local ln = lines[li]
+            local lcnt = #ln
+            local line_w = math_max(1, lcnt) * step_x
+            local start_x = -line_w * 0.5 + step_x * 0.5
+            local gy = (li - 0.5 - n_lines * 0.5) * line_h
+            for ci = 1, lcnt do
+                local ch = ln[ci]
+                if ch.cp ~= 32 and ch.cp ~= 0x3000 then
+                    obj.clearbuffer(msdf_src, tile_sz, tile_sz)
+                    local pdata, pw, ph = obj.getpixeldata(msdf_src, "rgba")
+                    local ok_m = false
+                    if pdata then
+                        local ok_call, res = pcall(nat.font_msdf_generate, fname, ch.cp, pdata, pw, ph, m_rng)
+                        if ok_call and res then obj.putpixeldata(msdf_src, pdata, pw, ph, "rgba"); ok_m = true end
+                    end
+                    if ok_m then
+                        obj.clearbuffer(msdf_out, quad_sz, quad_sz)
+                        obj.pixelshader("ps_msdf_render", msdf_out, msdf_src, {
+                            tile_sz, tile_sz, m_rng, eff_wgt, m_out, m_sft, m_glw, 0.0,
+                            fR, fG, fB, 0.0, sR, sG, sB, 0.0
+                        }, "copy", "clamp")
+                        obj.copybuffer("object", msdf_out)
+                        local gx = start_x + (ci - 1) * step_x
+                        local px, py, pz = q_rot:rotate_vec(gx, gy, 0.0)
+                        obj.draw(px, py, pz, 1.0, 1.0, rx_v, ry_v, rz_v)
+                        rendered_any = true
+                    end
                 end
             end
         end
@@ -462,20 +484,21 @@ if rmode == 1 then
         obj.setoption("drawtarget", "framebuffer")
     end
 
-    obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
+    obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold or (m_wgt > 0.12), false, csp)
     obj.load("text", txt)
     local tw, th = obj.w or 0, obj.h or 0
     if tw > 0 and th > 0 then
         local pad = math_floor(m_out + 32)
         obj.setoption("drawtarget", "tempbuffer", tw + pad * 2, th + pad * 2)
-        obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2, 0x000000)
+        obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2)
         obj.draw()
         obj.copybuffer("object", "tempbuffer")
         obj.setoption("drawtarget", "framebuffer")
         G.jfa_sdf("object", "object", {
             w = tw + pad * 2, h = th + pad * 2, mode = 1,
+            alpha_thresh = safe_clamp(0.5 - m_wgt, 0.1, 0.9, 0.5),
             outline_width = m_out, outline_color = scol_i,
-            glow_radius = m_rng * 4.0, glow_intensity = m_glw, glow_color = scol_i
+            glow_radius = math_max(2.0, m_rng * 4.0 * m_sft), glow_intensity = m_glw, glow_color = scol_i
         })
         obj.rx = (obj.rx or 0.0) + rx_v
         obj.ry = (obj.ry or 0.0) + ry_v
@@ -504,7 +527,7 @@ end
 
 if any_contour then
     obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.clearbuffer("tempbuffer", w, h)
     local verts = {}
     local half_lw, hz, line_h, boost = w_lw * 0.5, w_dep * 0.5, fsz * 1.25, math_max(w_neo, 0.1)
     local function add_seg_3d(x0, y0, z0, x1, y1, z1, r, g, b, a)
@@ -573,7 +596,7 @@ local tw, th = obj.w or 0, obj.h or 0
 if tw > 0 and th > 0 then
     local pad = 32
     obj.setoption("drawtarget", "tempbuffer", tw + pad * 2, th + pad * 2)
-    obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2, 0x000000)
+    obj.clearbuffer("tempbuffer", tw + pad * 2, th + pad * 2)
     obj.draw()
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
@@ -674,7 +697,7 @@ if tw > 0 and th > 0 then
     local pad = math_floor(safe_clamp(math_max(bw, nw + math_abs(noff)) + 28, 24, 160, 48))
     local cw, ch = tw + pad * 2, th + pad * 2
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
-    obj.clearbuffer("tempbuffer", cw, ch, 0x000000)
+    obj.clearbuffer("tempbuffer", cw, ch)
     obj.draw()
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
@@ -713,13 +736,18 @@ end
 --color@front_col:文字色,0xf8fafc
 --color@side_col:縁取色,0x38bdf8
 --track@path_rad:半径振幅,20,1500,260,1
+--hide@path_rad:path_mode==3
 --track@path_arc:展開角,10,720,180,0.5
+--hide@path_arc:path_mode~=0
 --track@path_off:位置移動,-200,200,0,0.5
 --track@path_freq:波数,0.2,8,1.5,0.05
+--hide@path_freq:path_mode~=2
 --check@align_tan:接線整列,1
 --check@flip_side:内側反転,0
+--hide@flip_side:path_mode==3
 --track@glow_amt:発光強度,0,3,0,0.05
 --value@ctrl_pts:制御点,{-360,80,-120,-160,120,160,360,-80}
+--hide@ctrl_pts:path_mode~=3
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -795,7 +823,7 @@ do
 end
 local n_ch = #chars
 if n_ch == 0 then
-    obj.clearbuffer("object", w, h, 0x000000)
+    obj.clearbuffer("object", w, h)
     return
 end
 
@@ -815,12 +843,21 @@ end
 local function eval_path(u)
     if pmode == 0 or pmode == 1 then
         local span = (pmode == 1) and TWO_PI or (arc_deg * DEG2RAD)
-        local ang = (u - 0.5) * span * flip - math_pi * 0.5
-        local px = math_cos(ang) * rad
-        local py = math_sin(ang) * rad + ((pmode == 0) and (rad * 0.45 * flip) or 0.0)
-        local tx = -math_sin(ang) * flip
-        local ty =  math_cos(ang) * flip
-        return px, py, tx, ty
+        if flip < 0.0 then
+            local ang = math_pi * 0.5 - (u - 0.5) * span
+            local px = math_cos(ang) * rad
+            local py = math_sin(ang) * rad - ((pmode == 0) and (rad * 0.45) or 0.0)
+            local tx = math_sin(ang)
+            local ty = -math_cos(ang)
+            return px, py, tx, ty
+        else
+            local ang = (u - 0.5) * span - math_pi * 0.5
+            local px = math_cos(ang) * rad
+            local py = math_sin(ang) * rad + ((pmode == 0) and (rad * 0.45) or 0.0)
+            local tx = -math_sin(ang)
+            local ty =  math_cos(ang)
+            return px, py, tx, ty
+        end
     elseif pmode == 2 then
         local span_w = math_max(rad * 2.6, 120.0)
         local px = (u - 0.5) * span_w
@@ -868,7 +905,7 @@ local function s_to_u(sn)
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 
 local step_adv = (fsz * 0.68 + csp) / math_max(total_len, 1.0)
 local total_u = math_max(0, n_ch - 1) * step_adv
@@ -882,7 +919,7 @@ for i = 1, n_ch do
             local u = s_to_u(sn)
             local px, py, tx, ty = eval_path(u)
             local rz = do_align and (math_atan2(ty, tx) * RAD2DEG) or 0.0
-            obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, 0)
+            obj.setfont(fname, fsz, 3, fcol_i, scol_i, is_bold, false, 0)
             obj.load("text", ch)
             obj.draw(px, py, 0.0, 1.0, 1.0, 0.0, 0.0, rz)
         end
@@ -911,6 +948,7 @@ end
 --check@kt_auto:自動時間,0
 --track@kt_prog:進行度,0,100,68,0.1
 --hide@kt_prog:kt_auto==1
+--hide@kt_prog:kt_mode==4
 --track@kt_cps:打鍵速度,1,40,12,0.5
 --hide@kt_cps:kt_auto==0
 --group@grp_kt_fnt:文字書式,true
@@ -923,6 +961,8 @@ end
 --check@kt_vert:縦書き,0
 --color@kt_col:文字色,0xf8fafc
 --color@kt_col2:補助色,0x38bdf8
+--hide@kt_col2:kt_mode==2
+--hide@kt_col2:kt_mode==3
 --group@grp_kt_ime:入力表示,true
 --hide@grp_kt_ime:kt_mode>1
 --select@kt_cur:カーソル=0,縦棒=0,下線=1,四角=2,非表示=3
@@ -942,6 +982,7 @@ end
 --track@kt_ch:高さ,256,2160,720,8
 --trackgroup@kt_cw,kt_ch:出力寸法
 --track@kt_seed:乱数種,1,9999,2026,1
+--hide@kt_seed:kt_mode==2
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -1320,7 +1361,7 @@ end
 local function render_ime_frame(committed, active_seg, show_cur, cands, cand_sel)
     local full_s = committed .. active_seg
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
-    obj.clearbuffer("tempbuffer", cw, ch, 0x000000)
+    obj.clearbuffer("tempbuffer", cw, ch)
 
     local lines_c = {}
     for ln in (committed .. "\n"):gmatch("(.-)\n") do lines_c[#lines_c + 1] = ln end
@@ -1661,10 +1702,11 @@ else
     local families = { font1, font2, "Yu Mincho", "MS Gothic", "Meiryo UI" }
     local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
-    obj.clearbuffer("tempbuffer", cw, ch, 0x000000)
+    obj.clearbuffer("tempbuffer", cw, ch)
 
-    local cx, cy = -cw * 0.40, -fsz * 0.6
-    local start_x, start_y = cx, -ch * 0.36
+    local start_x = is_v and (cw * 0.40) or (-cw * 0.40)
+    local start_y = is_v and (-ch * 0.36) or (-fsz * 0.6)
+    local cx, cy = start_x, start_y
     local line_step = fsz * 1.35
     for i = 1, #chars do
         local ch_s = chars[i].ch

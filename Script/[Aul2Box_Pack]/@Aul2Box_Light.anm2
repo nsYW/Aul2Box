@@ -66,6 +66,12 @@ float4 ps_rc2d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     float4 s0 = src.SampleLevel(smp, uv, 0.0f);
     float a0 = safe_rc(s0.a, 0.0f, 1.0f);
     float3 baseLin = srgb_to_lin_rc(s0.rgb / max(a0, 1e-4f)) * step(1e-4f, a0);
+    float minCoreA = min(
+        min(src.SampleLevel(smp, float2(0.25f, 0.25f), 0.0f).a, src.SampleLevel(smp, float2(0.75f, 0.25f), 0.0f).a),
+        min(src.SampleLevel(smp, float2(0.25f, 0.75f), 0.0f).a, src.SampleLevel(smp, float2(0.75f, 0.75f), 0.0f).a)
+    );
+    minCoreA = min(minCoreA, src.SampleLevel(smp, float2(0.5f, 0.5f), 0.0f).a);
+    bool isOpaqueFrame = (minCoreA > 0.98f);
     float3 radAcc = float3(0.0f, 0.0f, 0.0f);
     float radMax = clamp(radiusPx, 4.0f, 160.0f);
     static const int NDIRS = 16;
@@ -87,7 +93,8 @@ float4 ps_rc2d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
             float lum = dot(sc, float3(0.2126f, 0.7152f, 0.0722f));
             float em = max(lum - emThresh, 0.0f) / max(lum, 1e-4f);
             hit += vis * sc * em * emBoost * (1.0f / (1.0f + t * 2.5f));
-            if (sa > occTh) vis *= saturate(1.0f - sa * 0.65f);
+            float effOcc = isOpaqueFrame ? (sa * smoothstep(max(emThresh, 0.08f) * 0.5f, max(emThresh, 0.08f), lum)) : sa;
+            if (effOcc > occTh) vis *= saturate(1.0f - effOcc * 0.65f);
             if (vis < 0.02f) break;
         }
         radAcc += hit + vis * float3(skyR, skyG, skyB) * skyStr;
@@ -150,6 +157,19 @@ if w <= 0 or h <= 0 then return end
 
 local G = load_aul2box()
 local kind = math.floor(safe_clamp(gi_kind, 0, 1, 0) + 0.5)
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if kind == 0 and not is_filter and type(obj.effect) == "function" then
+    local pad = math.min(192, math.max(32, math.floor(safe_clamp(rc_range, 1.0, 16.0, 4.0) * 16.0 + 16.0)))
+    local px = math.min(pad, math.max(0, math.floor((8192 - w) * 0.5)))
+    local py = math.min(pad, math.max(0, math.floor((8192 - h) * 0.5)))
+    if px > 0 or py > 0 then
+        pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+        local nw, nh = tonumber(obj.w), tonumber(obj.h)
+        if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+            w, h = nw, nh
+        end
+    end
+end
 if not G then
     if kind == 0 then
         local tr, tg, tb = hex_rgb_rc(rc_tint, 0xffffff)
@@ -285,13 +305,27 @@ if w <= 0 or h <= 0 then return end
 local kind = math.floor(safe_clamp(ray_kind, 0, 1, 0))
 if kind == 0 then
     pcall(function() obj.setanchor("gr_lx,gr_ly", 0) end)
+    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    local len_v = safe_clamp(gr_len, 0.1, 2.5, 1.0)
+    if not is_filter and type(obj.effect) == "function" then
+        local pad = math.min(256, math.max(32, math.floor(len_v * 96.0 + 16.0)))
+        local px = math.min(pad, math.max(0, math.floor((8192 - w) * 0.5)))
+        local py = math.min(pad, math.max(0, math.floor((8192 - h) * 0.5)))
+        if px > 0 or py > 0 then
+            pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+            local nw, nh = tonumber(obj.w), tonumber(obj.h)
+            if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+                w, h = nw, nh
+            end
+        end
+    end
     local lx = safe_clamp(gr_lx, -2000.0, 2000.0, 0.0)
     local ly = safe_clamp(gr_ly, -2000.0, 2000.0, -180.0)
     G.god_rays("object", "object", {
         w = w, h = h,
         light_u    = 0.5 + lx / math.max(w, 1),
         light_v    = 0.5 + ly / math.max(h, 1),
-        density    = safe_clamp(gr_density, 0.1, 2.0, 0.9) * safe_clamp(gr_len, 0.1, 2.5, 1.0),
+        density    = safe_clamp(gr_density, 0.1, 2.0, 0.9) * len_v,
         weight     = safe_clamp(gr_weight, 0.01, 0.4, 0.09),
         decay      = safe_clamp(gr_decay, 0.7, 0.995, 0.955),
         exposure   = safe_clamp(gr_exposure, 0.0, 4.0, 1.2),
@@ -332,13 +366,15 @@ end
 --color@sb_core_col:コア色,0xe0f8ff
 --color@sb_glow_col:外周色,0x2288ff
 --select@sb_comp:合成方式=0,元画加算=0,単体出力=1
+--check@sb_expand:領域自動拡張,1
+--hide@sb_expand:filter==1
+--track@sb_bolts:アーク本数,1,6,3,1
+--hide@sb_bolts:sb_mode==0
 --group@grp_sb_ct:輪郭抽出設定,true
 --hide@grp_sb_ct:sb_mode~=0
 --select@sb_src:輪郭ソース=0,自動(α+輝度)=0,α輪郭のみ=1,輝度エッジ=2
 --track@sb_eth:エッジ閾値,0.02,0.9,0.18,0.01
---check@sb_expand:領域自動拡張,1
---track@sb_bolts:アーク本数,1,6,3,1
---hide@sb_bolts:sb_mode==0
+--hide@sb_eth:sb_src==1
 --group@grp_sb_arc:電撃アーク設定,true
 --hide@grp_sb_arc:sb_mode~=1
 --track@sb_ax:始点X,-2000,2000,-220,1
@@ -812,6 +848,28 @@ else
     local br_v  = safe_clamp(sb_branch, 0.0, 1.0, 0.45)
     local r_rad = safe_clamp(sb_rad, 10.0, 1200.0, 180.0)
     local r_asp = safe_clamp(sb_aspect, 0.1, 3.0, 1.0)
+    if (not is_flt) and sb_expand and sb_expand ~= 0 and type(obj.effect) == "function" then
+        local margin = glow_r + namp + 24.0
+        local need_hx, need_hy
+        if mode == 1 then
+            need_hx = math.max(math.abs(ax_v), math.abs(bx_v)) + margin
+            need_hy = math.max(math.abs(ay_v), math.abs(by_v)) + margin
+        else
+            need_hx = math.abs(ax_v) + r_rad + margin
+            need_hy = math.abs(ay_v) + r_rad * r_asp + margin
+        end
+        local max_px = math.max(0, math.floor((4096 - w) * 0.5))
+        local max_py = math.max(0, math.floor((4096 - h) * 0.5))
+        local px = math.min(math.max(0, math.ceil(need_hx - w * 0.5)), max_px)
+        local py = math.min(math.max(0, math.ceil(need_hy - h * 0.5)), max_py)
+        if px > 0 or py > 0 then
+            pcall(obj.effect, "領域拡張", "上", py, "下", py, "左", px, "右", px)
+            local nw, nh = tonumber(obj.w), tonumber(obj.h)
+            if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+                w, h = nw, nh
+            end
+        end
+    end
     obj.pixelshader("ps_plasma_bolt", "object", "object", {
         w, h, mode, cur_t,
         ax_v, ay_v, bx_v, by_v,
@@ -860,24 +918,67 @@ end
 --group@grp_of_det:光学詳細,false
 --hide@grp_of_det:fl_preset==2
 --hide@grp_of_det:fl_preset==3
+--hide@grp_of_det:of_submode==2
+--hide@grp_of_det:of_submode==3
 --track@of_star:星芒強,0,3,1.0,0.02
+--hide@of_star:of_submode==4
+--hide@of_star:of_submode==5
+--hide@of_star:of_submode==6
+--hide@of_star:of_submode==8
 --track@of_rays:星本数,2,16,6,1
+--hide@of_rays:of_submode==4
+--hide@of_rays:of_submode==5
+--hide@of_rays:of_submode==6
+--hide@of_rays:of_submode==8
 --track@of_strk:条線強,0,3,0.9,0.02
+--hide@of_strk:of_submode==4
+--hide@of_strk:of_submode==6
+--hide@of_strk:of_submode==7
+--hide@of_strk:of_submode==8
 --track@of_sang:条線角,-180,180,0,0.5
+--hide@of_sang:of_submode==4
+--hide@of_sang:of_submode==8
 --track@of_ghost:ゴースト,0,3,0.85,0.02
+--hide@of_ghost:of_submode==5
+--hide@of_ghost:of_submode==6
+--hide@of_ghost:of_submode==7
+--hide@of_ghost:of_submode==8
 --select@of_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--hide@of_blades:of_submode==5
+--hide@of_blades:of_submode==6
+--hide@of_blades:of_submode==7
+--hide@of_blades:of_submode==8
 --track@of_chroma:色収差,0,2,0.55,0.02
+--hide@of_chroma:of_submode==5
+--hide@of_chroma:of_submode==8
 --track@of_halo:虹輪強,0,3,0.7,0.02
+--hide@of_halo:of_submode==4
+--hide@of_halo:of_submode==5
+--hide@of_halo:of_submode==7
+--hide@of_halo:of_submode==8
 --track@of_shim:ゆらめき,0,3,0.45,0.02
+--hide@of_shim:of_submode==4
+--hide@of_shim:of_submode==5
+--hide@of_shim:of_submode==6
+--hide@of_shim:of_submode==7
 --track@of_spd:ゆら速,-5,5,1.0,0.05
+--hide@of_spd:of_submode==4
+--hide@of_spd:of_submode==5
+--hide@of_spd:of_submode==6
+--hide@of_spd:of_submode==7
 --track@of_seed:シード,0,9999,1,1
+--hide@of_seed:of_submode==5
+--hide@of_seed:of_submode==6
+--hide@of_seed:of_submode==7
 --group@grp_pbr_norm:法線・面取,true
 --hide@grp_pbr_norm:fl_preset~=2
 --track@pbr_hscale:法線強度,0,16,4.0,0.1
 --select@pbr_hmode:高さ源=0,輝度=0,α輪郭=1,最大RGB=2
 --check@pbr_sdf_bevel:面取法線,1
 --track@pbr_bev_w:面取幅,1,64,14,0.5
+--hide@pbr_bev_w:pbr_sdf_bevel==0
 --track@pbr_bev_h:面取混合,0,1,0.65,0.02
+--hide@pbr_bev_h:pbr_sdf_bevel==0
 --group@grp_pbr_lit:PBR光源材質,true
 --hide@grp_pbr_lit:fl_preset~=2
 --select@pbr_ltype:光源種=0,点光源=0,平行光=1
@@ -906,15 +1007,22 @@ end
 --hide@grp_pbr_fx:fl_preset~=2
 --check@pbr_en_gtao:GTAO遮蔽,0
 --track@pbr_gtao_r:AO半径,4,64,22,1
+--hide@pbr_gtao_r:pbr_en_gtao==0
 --check@pbr_en_ssr:SSR反射,0
 --check@pbr_ssr_p:平面鏡面,0
+--hide@pbr_ssr_p:pbr_en_ssr==0
 --track@pbr_ssr_s:反射強度,0,2,0.75,0.02
+--hide@pbr_ssr_s:pbr_en_ssr==0
 --check@pbr_en_gr:体積光芒,0
 --track@pbr_gr_d:光芒密度,0.1,2,0.85,0.02
+--hide@pbr_gr_d:pbr_en_gr==0
 --track@pbr_gr_e:光芒露出,0,3,0.9,0.02
+--hide@pbr_gr_e:pbr_en_gr==0
 --check@pbr_en_caus:水面光紋,0
 --track@pbr_caus_i:光紋強度,0,3,0.7,0.02
+--hide@pbr_caus_i:pbr_en_caus==0
 --track@pbr_caus_d:光紋分光,0,0.35,0.16,0.01
+--hide@pbr_caus_d:pbr_en_caus==0
 --group@grp_gl_sel:再照明種別,true
 --hide@grp_gl_sel:fl_preset~=3
 --select@gl_sub:種別=0,グロー再照=0,横長閃光=1,平面鏡面=2,空間反射=3
@@ -930,12 +1038,16 @@ end
 --hide@grp_gl_ssr:fl_preset~=3
 --hide@grp_gl_ssr:gl_sub<2
 --track@ssr_my:鏡面位置,0,100,65,0.2
+--hide@ssr_my:gl_sub==3
 --track@ssr_angle:傾き角,-45,45,0,0.2
+--hide@ssr_angle:gl_sub==3
 --track@ssr_opacity:反射濃さ,0,2,0.85,0.02
 --track@ssr_rough:距離暈し,0,1,0.22,0.01
 --track@ssr_f0:反射率F0,0.02,1,0.12,0.01
 --track@ssr_ripple:波紋振幅,0,40,6,0.2
+--hide@ssr_ripple:gl_sub==3
 --track@ssr_rip_spd:波紋速度,-10,10,2.0,0.1
+--hide@ssr_rip_spd:gl_sub==3
 --[[pixelshader@ps_optical_lens_flare:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1365,7 +1477,13 @@ float4 ps_planar_mirror_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) :
     float3 rRgb = max(refl.rgb, 0.0f) * w;
     float rA = saturate(refl.a) * w;
 
-    float3 compRgb = bRgb + rRgb * (1.0f - ba * 0.65f);
+    // Energy-conserving Fresnel floor blend on opaque surfaces (zero +35% overexposure)
+    // plus full reflection visibility over transparent regions below cutout objects.
+    float3 bStraight = (ba > 1e-5f) ? (bRgb / ba) : float3(0.0f, 0.0f, 0.0f);
+    float3 rStraight = (refl.a > 1e-5f) ? max(refl.rgb / max(refl.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+    float floorW = saturate(w * saturate(refl.a));
+    float3 opaqueBlend = lerp(bStraight, rStraight, floorW) * ba;
+    float3 compRgb = opaqueBlend + rRgb * (1.0f - ba);
     float compA = saturate(ba + rA * (1.0f - ba));
     compRgb = float3(san_mr(compRgb.x, 0.0f, 65000.0f), san_mr(compRgb.y, 0.0f, 65000.0f), san_mr(compRgb.z, 0.0f, 65000.0f));
     return float4(compRgb, compA);
@@ -1548,21 +1666,37 @@ local function run_optical_flare(w, h, preset)
     local inten = safe_num(of_int, 0.0, 6.0, 1.4)
     local sc_v = safe_num(of_scale, 10.0, 400.0, 100.0) * 0.01
 
+    local cur_f = safe_int(obj.frame, 0, 1e7, 0)
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.flare = _G._AUL2_BUS.flare or {}
     if mode == 4 then
         _G._AUL2_BUS.flare[slot] = {
             sx = sx, sy = sy, px = px, py = py,
             r = cr, g = cg, b = cb, inten = inten, sc = sc_v,
-            frame = safe_int(obj.frame, 0, 1e7, 0)
+            frame = cur_f
         }
     elseif mode >= 5 then
         local b = _G._AUL2_BUS.flare[slot]
-        if type(b) == "table" then
+        if type(b) == "table" and safe_int(b.frame, -1, 1e7, -1) == cur_f then
             sx = safe_num(b.sx, -4000.0, 4000.0, sx)
             sy = safe_num(b.sy, -4000.0, 4000.0, sy)
             px = safe_num(b.px, -4000.0, 4000.0, px)
             py = safe_num(b.py, -4000.0, 4000.0, py)
+        end
+    end
+
+    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    if not is_filter and type(obj.effect) == "function" then
+        local want_x = math_max(96, math_floor(140 * sc_v), math.ceil(math.abs(sx) + 96 * sc_v - w * 0.5))
+        local want_y = math_max(96, math_floor(140 * sc_v), math.ceil(math.abs(sy) + 96 * sc_v - h * 0.5))
+        local px_e = math.min(math.min(512, want_x), math_max(0, math_floor((8192 - w) * 0.5)))
+        local py_e = math.min(math.min(512, want_y), math_max(0, math_floor((8192 - h) * 0.5)))
+        if px_e > 0 or py_e > 0 then
+            pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+            local nw, nh = tonumber(obj.w), tonumber(obj.h)
+            if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+                w, h = nw, nh
+            end
         end
     end
 
@@ -1688,12 +1822,25 @@ end
 local function run_glow_relight(w, h)
     local sub = safe_int(gl_sub, 0, 3, 0)
     if sub <= 1 then
+        local af_len_v = safe_num(af_len, 0.1, 2.5, 1.0)
+        local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+        if not is_filter and type(obj.effect) == "function" then
+            local px_e = math.min(math.min(256, math_max(48, math_floor(w * 0.14 * af_len_v))), math_max(0, math_floor((8192 - w) * 0.5)))
+            local py_e = math.min(math.min(192, math_max(32, math_floor(h * 0.08 * af_len_v))), math_max(0, math_floor((8192 - h) * 0.5)))
+            if px_e > 0 or py_e > 0 then
+                pcall(obj.effect, "領域拡張", "上", py_e, "下", py_e, "左", px_e, "右", px_e)
+                local nw, nh = tonumber(obj.w), tonumber(obj.h)
+                if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+                    w, h = nw, nh
+                end
+            end
+        end
         local tR, tG, tB = hex_to_rgb(af_tint)
         obj.pixelshader("ps_anamorphic_flare", "object", "object", {
             w, h,
             safe_num(af_int, 0.0, 4.0, 0.85),
             safe_num(af_thresh, 0.0, 2.0, 0.22),
-            safe_num(af_len, 0.1, 2.5, 1.0),
+            af_len_v,
             tR, tG, tB,
             sub,
             safe_num(af_screen, 0.0, 1.0, 0.18),
@@ -1770,6 +1917,7 @@ end
 --hide@l3_vlen:l3_vis==0
 --track@l3_vdust:空気粒,0,100,25,0.5
 --hide@l3_vdust:l3_vis==0
+--hide@l3_vdust:l3_kind==0
 --[[pixelshader@ps_light3d_cone_vis:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1977,8 +2125,8 @@ local hide_s = (l3_hide_src and l3_hide_src ~= 0)
 if l3_vis and l3_vis ~= 0 then
     obj.pixelshader("ps_light3d_cone_vis", "object", "object", {
         w, h, kind, inten,
-        cr, cg, cb, ldx,
-        ldy, cone_d * DEG2RAD, soft_v, safe_num(l3_vlen, 10.0, 200.0, 100.0) * 0.01,
+        cr, cg, cb, dx,
+        dy, cone_d * DEG2RAD, soft_v, safe_num(l3_vlen, 10.0, 200.0, 100.0) * 0.01,
         safe_num(l3_vdust, 0.0, 100.0, 25.0) * 0.01, hide_s and 1.0 or 0.0,
         safe_num(obj.time, 0.0, 1e6, 0.0), 0.0
     }, "copy", "clamp")
@@ -1997,6 +2145,7 @@ end
 --group@grp_m3_mat:材質反射,true
 --hide@grp_m3_mat:m3_mode==3
 --track@m3_diff:拡散光,0,200,100,1
+--hide@m3_diff:m3_mode==2
 --track@m3_spec:鏡面光,0,400,110,1
 --track@m3_shin:光沢鋭,1,256,36,1
 --hide@m3_shin:m3_mode~=0
@@ -2007,8 +2156,10 @@ end
 --group@grp_m3_shd:環境と影,false
 --hide@grp_m3_shd:m3_mode==3
 --track@m3_amb:環境光,0,100,22,0.5
+--hide@m3_amb:m3_mode==2
 --color@m3_shcol:影着色,0x162238
 --track@m3_shamt:影色強,0,100,35,0.5
+--hide@m3_shamt:m3_mode==2
 --check@m3_agx:AgX調,1
 --group@grp_glass:硝子設定,true
 --hide@grp_glass:m3_mode~=2
@@ -2016,6 +2167,7 @@ end
 --track@m3_disp:分光差,0,100,20,0.5
 --color@m3_gtint:硝子色,0xd8f0ff
 --group@grp_fb:予備光源,false
+--hide@grp_fb:m3_mode==3
 --track@m3_flx:予備X,-2000,2000,260,2
 --track@m3_fly:予備Y,-2000,2000,-220,2
 --track@m3_flz:予備Z,-2000,2000,-420,2
@@ -2047,6 +2199,7 @@ cbuffer constant0 : register(b0) {
     float rx0; float rx1; float rx2; float pad3;
     float ry0; float ry1; float ry2; float pad4;
     float rz0; float rz1; float rz2; float pad5;
+    float rectU0; float rectV0; float rectDU; float rectDV;
     float4 lPosKind[8];
     float4 lDirCone[8];
     float4 lColInt[8];
@@ -2201,9 +2354,12 @@ float4 ps_material3d_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float2 dispV = refOff * dispAmt * 0.35f;
         float3 bgCol = srgbAlbedo;
         if (hasBg > 0.5f) {
-            float rB = bgTex.SampleLevel(smp, saturate(uv + refOff + dispV), 0.0f).r;
-            float gB = bgTex.SampleLevel(smp, saturate(uv + refOff), 0.0f).g;
-            float bB = bgTex.SampleLevel(smp, saturate(uv + refOff - dispV), 0.0f).b;
+            float2 bgBaseUv = float2(rectU0 + uv.x * rectDU, rectV0 + uv.y * rectDV);
+            float2 bgOff = refOff * float2(rectDU, rectDV);
+            float2 bgDisp = dispV * float2(rectDU, rectDV);
+            float rB = bgTex.SampleLevel(smp, saturate(bgBaseUv + bgOff + bgDisp), 0.0f).r;
+            float gB = bgTex.SampleLevel(smp, saturate(bgBaseUv + bgOff), 0.0f).g;
+            float bB = bgTex.SampleLevel(smp, saturate(bgBaseUv + bgOff - bgDisp), 0.0f).b;
             bgCol = float3(rB, gB, bB);
         } else {
             float rB = src.SampleLevel(smp, saturate(uv + refOff + dispV), 0.0f).r;
@@ -2325,6 +2481,7 @@ end
 
 local bg_tex = "object"
 local has_bg = 0.0
+local rect_u0, rect_v0, rect_du, rect_dv = 0.0, 0.0, 1.0, 1.0
 local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 if mode == 2 then
     if is_filter then
@@ -2335,6 +2492,14 @@ if mode == 2 then
         if ok_fb and res_fb ~= false then
             bg_tex = "cache:aul2_m3_bg"
             has_bg = 1.0
+            local sw = math.max(tonumber(obj.screen_w) or w, 1)
+            local sh = math.max(tonumber(obj.screen_h) or h, 1)
+            local px = (tonumber(obj.x) or 0) + (tonumber(obj.ox) or 0) - (tonumber(obj.cx) or 0)
+            local py = (tonumber(obj.y) or 0) + (tonumber(obj.oy) or 0) - (tonumber(obj.cy) or 0)
+            rect_u0 = (sw * 0.5 + px - w * 0.5) / sw
+            rect_v0 = (sh * 0.5 + py - h * 0.5) / sh
+            rect_du = w / sw
+            rect_dv = h / sh
         end
     end
 end
@@ -2360,7 +2525,8 @@ local cb = {
     camX, camY, camZ, 0.0,
     r00, r01, r02, 0.0,
     r10, r11, r12, 0.0,
-    r20, r21, r22, 0.0
+    r20, r21, r22, 0.0,
+    rect_u0, rect_v0, rect_du, rect_dv
 }
 
 -- Pack 8 lights: lPosKind[8], lDirCone[8], lColInt[8], lAtten[8]

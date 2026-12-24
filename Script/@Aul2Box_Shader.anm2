@@ -250,7 +250,31 @@ float4 rc_prepare(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float3 satRgb = lerp(float3(luma, luma, luma), rgb, max(saturation, 0.0f));
     float3 emitRgb = max(satRgb, 0.0f) * float3(tintR, tintG, tintB) * emitWeight * max(emissiveBoost, 0.0f);
 
+    // Detect full-frame opaque video/photo (central 3x3 grid all opaque):
+    // treat dark pixels (luma < emThresh) as transmissive free space so bright highlights bounce across dark regions,
+    // while preserving crisp silhouette occlusion on transparent-bg scenes.
+    uint texW, texH;
+    src.GetDimensions(texW, texH);
+    int x1 = (int)(texW / 4u);
+    int x2 = (int)(texW / 2u);
+    int x3 = max(0, (int)((texW * 3u) / 4u));
+    int y1 = (int)(texH / 4u);
+    int y2 = (int)(texH / 2u);
+    int y3 = max(0, (int)((texH * 3u) / 4u));
+    float minCoreA = min(
+        min(min(src.Load(int3(x1, y1, 0)).a, src.Load(int3(x2, y1, 0)).a), src.Load(int3(x3, y1, 0)).a),
+        min(
+            min(min(src.Load(int3(x1, y2, 0)).a, src.Load(int3(x2, y2, 0)).a), src.Load(int3(x3, y2, 0)).a),
+            min(min(src.Load(int3(x1, y3, 0)).a, src.Load(int3(x2, y3, 0)).a), src.Load(int3(x3, y3, 0)).a)
+        )
+    );
+    bool isOpaqueFrame = (minCoreA > 0.98f);
+
     float op = smoothstep(occluderThresh * 0.5f, max(occluderThresh, 1e-3f), a);
+    if (isOpaqueFrame) {
+        float lumTh = max(emissiveThresh, 0.08f);
+        op *= smoothstep(lumTh * 0.5f, lumTh, luma);
+    }
     float3 preRgb = emitRgb * op;
     float3 outRgb = float3(
         ((asuint(preRgb.x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(preRgb.x, 0.0f, 65000.0f),
@@ -303,7 +327,8 @@ float4 sgfx_rc_trace(float2 origin, float2 dir, float distMax, float2 invSize, u
                 if (op > 0.02f) {
                     return float4(max(hit.rgb, 0.0f), 1.0f - op);
                 }
-                t += 1.25f;
+                float marchStep = max(distMax / max((float)stepBudget, 1.0f), 1.25f);
+                t += (d < -1.5f) ? marchStep : 1.25f;
             } else {
                 t += min(max(d * 0.92f, 1.0f), distMax - t);
             }
@@ -848,9 +873,11 @@ float sample_h(int2 p, int W, int H) {
         float bw = max(bevelWidth, 1.0f);
         float bv = saturate(-sd / bw);
         bv = sqrt(max(1.0f - (1.0f - bv) * (1.0f - bv), 0.0f));
-        h = lerp(h, bv, saturate(bevelHeight));
+        // Additive height superposition preserves 100% interior luminance relief on opaque video
+        // while adding crisp SDF edge bevel slopes near alpha silhouettes.
+        h = h + bv * saturate(bevelHeight);
     }
-    return saturate(h);
+    return max(h, 0.0f);
 }
 
 float au2_safe_f(float x, float lo, float hi) {
@@ -887,7 +914,8 @@ float4 auto_normal(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 
     float3 n = normalize(float3(-gx * strength, -gy * strength, 1.0f));
     float origA = saturate(src.Load(int3(ip, 0)).a);
-    return au2_safe_rgba(float4(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, saturate(hMC), origA));
+    float hNorm = (useSDF > 0.5f) ? (hMC / (1.0f + saturate(bevelHeight))) : hMC;
+    return au2_safe_rgba(float4(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, saturate(hNorm), origA));
 }
 
 ]]
@@ -1882,8 +1910,8 @@ float4 simplex2s_fbm(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 --[[pixelshader@dither_bluenoise:
 Texture2D src : register(t0);
 cbuffer constant0 : register(b0) {
-    float width;
-    float height;
+    float pad1;
+    float pad2;
     float bits;
     float mode;
     float strength;
@@ -2300,8 +2328,8 @@ Texture2D heightTex : register(t1);
 SamplerState smp    : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float width;
-    float height;
+    float pad0;
+    float pad1;
     float viewX;
     float viewY;
     float heightScale;
@@ -3064,8 +3092,8 @@ Texture2D src : register(t0);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float width;
-    float height;
+    float pad0;
+    float pad1;
     float strength;
     float centerU;
     float centerV;
@@ -3241,7 +3269,23 @@ float4 fluid_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
     float2 invSize = float2(1.0f / (float)W, 1.0f / (float)H);
 
-    if (useObstacle > 0.5f) {
+    bool obsActive = (useObstacle > 0.5f);
+    if (obsActive) {
+        // Guard against full-frame opaque video: only mask obstacles when transparent background exists
+        float minObsA = min(
+            min(obsTex.Load(int3(0, 0, 0)).a, obsTex.Load(int3(W - 1, 0, 0)).a),
+            min(obsTex.Load(int3(0, H - 1, 0)).a, obsTex.Load(int3(W - 1, H - 1, 0)).a)
+        );
+        minObsA = min(minObsA, min(
+            min(obsTex.Load(int3(W >> 1, 0, 0)).a, obsTex.Load(int3(W >> 1, H - 1, 0)).a),
+            min(obsTex.Load(int3(0, H >> 1, 0)).a, obsTex.Load(int3(W - 1, H >> 1, 0)).a)
+        ));
+        minObsA = min(minObsA, obsTex.Load(int3(W >> 1, H >> 1, 0)).a);
+        if (minObsA > 0.98f) {
+            obsActive = false;
+        }
+    }
+    if (obsActive) {
         float oa = obsTex.Load(int3(ip, 0)).a;
         if (oa > 0.5f) {
             return (isVelocity > 0.5f) ? float4(0.0f, 0.0f, 0.0f, 1.0f)
@@ -3456,9 +3500,9 @@ cbuffer constant0 : register(b0) {
     float pad0;
 };
 
-float2 load_vel(int2 p, int W, int H, float2 vC) {
+float2 load_vel(int2 p, int W, int H, float2 vC, bool obsActive) {
     int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
-    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+    if (obsActive && obsTex.Load(int3(cp, 0)).a > 0.5f) {
         return -vC;
     }
     return velTex.Load(int3(cp, 0)).rg;
@@ -3469,11 +3513,21 @@ float4 fluid_divergence(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     int H = max(1, (int)height);
     int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
 
+    bool obsActive = (useObstacle > 0.5f);
+    if (obsActive) {
+        float minObsA = min(
+            min(obsTex.Load(int3(0, 0, 0)).a, obsTex.Load(int3(W - 1, 0, 0)).a),
+            min(obsTex.Load(int3(0, H - 1, 0)).a, obsTex.Load(int3(W - 1, H - 1, 0)).a)
+        );
+        minObsA = min(minObsA, obsTex.Load(int3(W >> 1, H >> 1, 0)).a);
+        if (minObsA > 0.98f) obsActive = false;
+    }
+
     float2 vC = velTex.Load(int3(ip, 0)).rg;
-    float2 vL = load_vel(ip + int2(-1,  0), W, H, vC);
-    float2 vR = load_vel(ip + int2( 1,  0), W, H, vC);
-    float2 vU = load_vel(ip + int2( 0, -1), W, H, vC);
-    float2 vD = load_vel(ip + int2( 0,  1), W, H, vC);
+    float2 vL = load_vel(ip + int2(-1,  0), W, H, vC, obsActive);
+    float2 vR = load_vel(ip + int2( 1,  0), W, H, vC, obsActive);
+    float2 vU = load_vel(ip + int2( 0, -1), W, H, vC, obsActive);
+    float2 vD = load_vel(ip + int2( 0,  1), W, H, vC, obsActive);
 
     float div = 0.5f * ((vR.x - vL.x) + (vD.y - vU.y));
     div = ((asuint(div) & 0x7F800000u) != 0x7F800000u) ? clamp(div, -65000.0f, 65000.0f) : 0.0f;
@@ -3493,9 +3547,9 @@ cbuffer constant0 : register(b0) {
     float useObstacle;
 };
 
-float load_p(int2 p, int W, int H, float pC) {
+float load_p(int2 p, int W, int H, float pC, bool obsActive) {
     int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
-    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+    if (obsActive && obsTex.Load(int3(cp, 0)).a > 0.5f) {
         return pC;
     }
     return presTex.Load(int3(cp, 0)).r;
@@ -3506,11 +3560,21 @@ float4 fluid_jacobi(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     int H = max(1, (int)height);
     int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
 
+    bool obsActive = (useObstacle > 0.5f);
+    if (obsActive) {
+        float minObsA = min(
+            min(obsTex.Load(int3(0, 0, 0)).a, obsTex.Load(int3(W - 1, 0, 0)).a),
+            min(obsTex.Load(int3(0, H - 1, 0)).a, obsTex.Load(int3(W - 1, H - 1, 0)).a)
+        );
+        minObsA = min(minObsA, obsTex.Load(int3(W >> 1, H >> 1, 0)).a);
+        if (minObsA > 0.98f) obsActive = false;
+    }
+
     float pC = presTex.Load(int3(ip, 0)).r;
-    float pL = load_p(ip + int2(-1,  0), W, H, pC);
-    float pR = load_p(ip + int2( 1,  0), W, H, pC);
-    float pU = load_p(ip + int2( 0, -1), W, H, pC);
-    float pD = load_p(ip + int2( 0,  1), W, H, pC);
+    float pL = load_p(ip + int2(-1,  0), W, H, pC, obsActive);
+    float pR = load_p(ip + int2( 1,  0), W, H, pC, obsActive);
+    float pU = load_p(ip + int2( 0, -1), W, H, pC, obsActive);
+    float pD = load_p(ip + int2( 0,  1), W, H, pC, obsActive);
     float div = divTex.Load(int3(ip, 0)).r;
 
     float pJ = 0.25f * (pL + pR + pU + pD - div);
@@ -3532,9 +3596,9 @@ cbuffer constant0 : register(b0) {
     float pad0;
 };
 
-float load_pr(int2 p, int W, int H, float pC) {
+float load_pr(int2 p, int W, int H, float pC, bool obsActive) {
     int2 cp = clamp(p, int2(0, 0), int2(W - 1, H - 1));
-    if (useObstacle > 0.5f && obsTex.Load(int3(cp, 0)).a > 0.5f) {
+    if (obsActive && obsTex.Load(int3(cp, 0)).a > 0.5f) {
         return pC;
     }
     return presTex.Load(int3(cp, 0)).r;
@@ -3545,16 +3609,26 @@ float4 fluid_project(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     int H = max(1, (int)height);
     int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
 
-    if (useObstacle > 0.5f && obsTex.Load(int3(ip, 0)).a > 0.5f) {
+    bool obsActive = (useObstacle > 0.5f);
+    if (obsActive) {
+        float minObsA = min(
+            min(obsTex.Load(int3(0, 0, 0)).a, obsTex.Load(int3(W - 1, 0, 0)).a),
+            min(obsTex.Load(int3(0, H - 1, 0)).a, obsTex.Load(int3(W - 1, H - 1, 0)).a)
+        );
+        minObsA = min(minObsA, obsTex.Load(int3(W >> 1, H >> 1, 0)).a);
+        if (minObsA > 0.98f) obsActive = false;
+    }
+
+    if (obsActive && obsTex.Load(int3(ip, 0)).a > 0.5f) {
         return float4(0.0f, 0.0f, 0.0f, 1.0f);
     }
 
     float2 vel = velTex.Load(int3(ip, 0)).rg;
     float pC = presTex.Load(int3(ip, 0)).r;
-    float pL = load_pr(ip + int2(-1,  0), W, H, pC);
-    float pR = load_pr(ip + int2( 1,  0), W, H, pC);
-    float pU = load_pr(ip + int2( 0, -1), W, H, pC);
-    float pD = load_pr(ip + int2( 0,  1), W, H, pC);
+    float pL = load_pr(ip + int2(-1,  0), W, H, pC, obsActive);
+    float pR = load_pr(ip + int2( 1,  0), W, H, pC, obsActive);
+    float pU = load_pr(ip + int2( 0, -1), W, H, pC, obsActive);
+    float pD = load_pr(ip + int2( 0,  1), W, H, pC, obsActive);
 
     vel -= 0.5f * float2(pR - pL, pD - pU);
     vel = (((asuint(vel.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(vel.y) & 0x7F800000u) != 0x7F800000u)) ? clamp(vel, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
@@ -3599,7 +3673,7 @@ cbuffer constant0 : register(b0) {
     float accentR;
     float accentG;
     float accentB;
-    float pad0;
+    float camRollRad;
 };
 
 static const float RM_PI = 3.14159265359f;
@@ -3828,6 +3902,9 @@ float3 rm_sky(float3 rd) {
 float4 raymarch_csg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float aspect = width / max(height, 1.0f);
     float2 ndc = (uv * 2.0f - 1.0f) * float2(aspect, -1.0f);
+    float crRoll = cos(camRollRad);
+    float srRoll = sin(camRollRad);
+    ndc = float2(ndc.x * crRoll - ndc.y * srRoll, ndc.x * srRoll + ndc.y * crRoll);
 
     float3 ro = float3(camPosX, camPosY, camPosZ);
     float3 ta = float3(camTgtX, camTgtY, camTgtZ);
@@ -3943,8 +4020,21 @@ float4 raymarch_csg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     }
 
     colLin *= max(exposure, 0.0f);
-    float3 finalRgb = (useAgX > 0.5f) ? rm_agx(colLin)
-                                      : pow(max(colLin / (1.0f + colLin), 1e-6f), 1.0f / 2.2f);
+    float3 finalRgb;
+    if (useAgX > 2.5f) {
+        float3 ax = max(colLin, 0.0f) * 0.6f;
+        float3 aces = saturate((ax * (2.51f * ax + 0.03f)) / (ax * (2.43f * ax + 0.59f) + 0.14f));
+        finalRgb = pow(max(aces, 1e-6f), 1.0f / 2.2f);
+    } else if (useAgX > 1.5f) {
+        float3 baseAgx = rm_agx(colLin);
+        float lum = dot(baseAgx, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 sat = lerp(float3(lum, lum, lum), baseAgx, 1.32f);
+        finalRgb = pow(saturate(sat), 1.22f);
+    } else if (useAgX > 0.5f) {
+        finalRgb = rm_agx(colLin);
+    } else {
+        finalRgb = pow(max(colLin / (1.0f + colLin), 1e-6f), 1.0f / 2.2f);
+    }
     finalRgb = (isfinite(finalRgb.x) && isfinite(finalRgb.y) && isfinite(finalRgb.z))
                ? clamp(max(finalRgb, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
     return float4(finalRgb * outA, saturate(outA));
@@ -4182,8 +4272,8 @@ Texture2D sdfTex : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
+    float pad3;
+    float pad4;
     float bevelW;
     float bevelSlope;
     float profile;
@@ -4290,7 +4380,8 @@ float4 conformal_mobius_droste(float4 pos : SV_Position, float2 uv : TEXCOORD) :
     float2 dims = max(float2(w, h), 1.0f);
     float aspect = dims.x / dims.y;
     float zm = max(zoom, 0.05f);
-    float2 z = (uv - 0.5f) * float2(aspect, 1.0f) * (2.0f / zm);
+    float2 cOff = (mode < 0.5f) ? (float2(shiftX, shiftY) * 0.5f) : float2(0.0f, 0.0f);
+    float2 z = (uv - 0.5f - cOff) * float2(aspect, 1.0f) * (2.0f / zm);
     float cr = cos(rotRad), sr = sin(rotRad);
     z = float2(z.x * cr - z.y * sr, z.x * sr + z.y * cr);
     float2 dz_dx = float2(cr, sr) * (2.0f * aspect / (zm * dims.x));
@@ -4630,8 +4721,8 @@ Texture2D mip2Tex : register(t2);
 SamplerState smp  : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
+    float pad0;
+    float pad1;
     float intensity;
     float tailMix;
     float wR;
@@ -4744,8 +4835,8 @@ float4 bokeh_catseye(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 Texture2D srcTex : register(t0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
+    float pad2;
+    float pad3;
     float bits;
     float strength;
     float frameIdx;
@@ -4877,8 +4968,8 @@ Texture2D sdfTex : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float w;
-    float h;
+    float pad0;
+    float pad1;
     float time;
     float coreW;
     float glowSpread;
@@ -4981,11 +5072,30 @@ float sac_ign(float2 px, float fr) {
     return frac(52.9829189f * frac(0.06711056f * p.x + 0.00583715f * p.y));
 }
 
+float sac_caster(float4 c, bool opaqueF) {
+    float a = saturate(c.a);
+    if (!opaqueF) return a;
+    if (a < 0.05f) return 0.0f;
+    float3 st = max(c.rgb / max(a, 1e-5f), 0.0f);
+    float lum = dot(st, float3(0.2126f, 0.7152f, 0.0722f));
+    return smoothstep(0.42f, 0.72f, lum) * a;
+}
+
 float4 shadow_area_cone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 dims = max(float2(w, h), 1.0f);
     float2 invD = 1.0f / dims;
     float4 src = srcTex.Sample(smp, uv);
     float oa = ((asuint(src.a) & 0x7F800000u) == 0x7F800000u) ? 0.0f : saturate(src.a);
+
+    float minB = min(
+        min(srcTex.SampleLevel(smp, float2(0.01f, 0.01f), 0.0f).a, srcTex.SampleLevel(smp, float2(0.99f, 0.01f), 0.0f).a),
+        min(srcTex.SampleLevel(smp, float2(0.01f, 0.99f), 0.0f).a, srcTex.SampleLevel(smp, float2(0.99f, 0.99f), 0.0f).a)
+    );
+    minB = min(minB, min(
+        min(srcTex.SampleLevel(smp, float2(0.5f, 0.01f), 0.0f).a, srcTex.SampleLevel(smp, float2(0.5f, 0.99f), 0.0f).a),
+        min(srcTex.SampleLevel(smp, float2(0.01f, 0.5f), 0.0f).a, srcTex.SampleLevel(smp, float2(0.99f, 0.5f), 0.0f).a)
+    ));
+    bool opaqueFrame = (minB > 0.98f);
 
     float2 dir = float2(-cos(angleRad), -sin(angleRad));
     float2 perp = float2(-dir.y, dir.x);
@@ -5006,15 +5116,24 @@ float4 shadow_area_cone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
         float2 p0 = uv + (dir * dist + perp * lateral) * invD;
         float2 p1 = uv + (dir * dist + perp * (lateral + coneHalf * 0.6f)) * invD;
         float2 p2 = uv + (dir * dist + perp * (lateral - coneHalf * 0.6f)) * invD;
-        float aSample = (saturate(srcTex.SampleLevel(smp, p0, 0.0f).a)
-                       + saturate(srcTex.SampleLevel(smp, p1, 0.0f).a) * 0.7f
-                       + saturate(srcTex.SampleLevel(smp, p2, 0.0f).a) * 0.7f) * (1.0f / 2.4f);
+        float aSample = (sac_caster(srcTex.SampleLevel(smp, p0, 0.0f), opaqueFrame)
+                       + sac_caster(srcTex.SampleLevel(smp, p1, 0.0f), opaqueFrame) * 0.7f
+                       + sac_caster(srcTex.SampleLevel(smp, p2, 0.0f), opaqueFrame) * 0.7f) * (1.0f / 2.4f);
         float att = pow(max(1.0f - t, 0.0f), max(falloff, 0.1f));
         shAcc += aSample * att;
         wSum += att;
     }
     float shMask = saturate((shAcc / max(wSum, 1e-5f)) * 2.2f) * saturate(opacity);
     float3 shCol = float3(sR, sG, sB) * shMask;
+    if (opaqueFrame) {
+        float curFg = sac_caster(src, true);
+        float shVis = shMask * (1.0f - curFg);
+        if (shadowOnly > 0.5f) {
+            return float4(float3(sR, sG, sB) * shVis, shVis);
+        }
+        float3 outRgb = lerp(max(src.rgb, 0.0f), float3(sR, sG, sB) * oa, shVis);
+        return float4(clamp(outRgb, 0.0f, 65000.0f), oa);
+    }
     if (shadowOnly > 0.5f) {
         return float4(shCol, shMask);
     }

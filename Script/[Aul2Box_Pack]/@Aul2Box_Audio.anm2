@@ -262,96 +262,138 @@ if not st then
         end
         _G._AU2_AUDIO_REACT[oldest_k] = nil
     end
-    st = { last_frame = -1, mir_h = nil, mir_gc = nil, mir_sr = 0, dyn = G.dynamics2_new(df, dz, dr, 0.0), prev_bins = {}, onset_env = 0.0, last_val = 0.0, seq = _G._AU2_AUDIO_REACT_SEQ }
+    st = { last_frame = -1, last_sig = nil, was_seek = true, mir_h = nil, mir_gc = nil, mir_sr = 0, dyn = G.dynamics2_new(df, dz, dr, 0.0), prev_dyn = nil, prev_bins = {}, cur_bins = {}, prev_onset_env = 0.0, onset_env = 0.0, last_val = 0.0, f_bins84 = nil, f_chroma12 = nil, f_nat_res = nil, f_pcm_rms = 0.0, f_used_native = false, seq = _G._AU2_AUDIO_REACT_SEQ }
     _G._AU2_AUDIO_REACT[key] = st
 else
     st.seq = _G._AU2_AUDIO_REACT_SEQ
 end
-local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
-if is_seek then
-    st.onset_env = 0.0
-end
+local frame_changed = (frame ~= st.last_frame)
+local param_sig = string.format("%d:%.3f:%.3f:%d:%.3f:%d:%d:%.4f:%.4f:%d:%.3f:%.3f:%.3f",
+    bmode, cnote, cspan, cpc, bdec, (beat_bpm_sync ~= 0) and 1 or 0, eband, sv, thv, (use_log ~= 0) and 1 or 0, df, dz, dr)
+local param_changed = (param_sig ~= st.last_sig)
+local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
 
 local energy = st.last_val
-if frame ~= st.last_frame then
-    if not is_ref then st.last_frame = frame end
-    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
-    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-    local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-    local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
-    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
-    local sr_sig = math_floor(sr + 0.5)
+if frame_changed or param_changed or not st.f_bins84 then
+    local eff_seek
+    if frame_changed then
+        eff_seek = is_seek
+        if not is_ref then
+            if is_seek then
+                st.prev_bins = {}
+                st.prev_onset_env = 0.0
+                st.onset_env = 0.0
+                st.prev_dyn = nil
+                st.was_seek = true
+            else
+                st.prev_bins = st.cur_bins or {}
+                st.prev_onset_env = st.onset_env or 0.0
+                local d0 = st.dyn
+                st.prev_dyn = d0 and { f = d0.f, zeta = d0.zeta, r = d0.r, w = d0.w, xp = d0.xp, y = d0.y, yd = d0.yd } or nil
+                st.was_seek = false
+            end
+            st.last_frame = frame
+        end
+    else
+        eff_seek = (st.was_seek == true)
+    end
 
-    local bins84, chroma12, nat_res, used_native = {}, {}, nil, false
-    for c = 1, 12 do chroma12[c] = 0.0 end
-    if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
-        if not valid_h then
-            if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
-            st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
-            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
-            if ok_c and hnd then
-                st.mir_h = hnd
-                st.mir_sr = sr_sig
-                if type(nat.wrap_handle) == "function" then
-                    local ok_w, ud = pcall(nat.wrap_handle, hnd)
-                    if ok_w then st.mir_gc = ud end
+    local bins84, chroma12, nat_res, pcm_rms, used_native
+    if frame_changed or not st.f_bins84 then
+        local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+        local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
+        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+        local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
+        local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+        local sr_sig = math_floor(sr + 0.5)
+
+        bins84, chroma12, nat_res, used_native = {}, {}, nil, false
+        for c = 1, 12 do chroma12[c] = 0.0 end
+        if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
+            local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
+            if not valid_h then
+                if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
+                st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+                local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+                if ok_c and hnd then
+                    st.mir_h = hnd
+                    st.mir_sr = sr_sig
+                    if type(nat.wrap_handle) == "function" then
+                        local ok_w, ud = pcall(nat.wrap_handle, hnd)
+                        if ok_w then st.mir_gc = ud end
+                    end
+                end
+            end
+            if st.mir_h then
+                local ok_q, b84, ch12 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
+                if ok_q and type(b84) == "table" and #b84 >= 84 then
+                    bins84 = b84
+                    if type(ch12) == "table" and #ch12 >= 12 then chroma12 = ch12 end
+                    used_native = true
+                end
+                if type(nat.audio_analyze) == "function" then
+                    local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
+                    if ok_a and type(res) == "table" then nat_res = res end
                 end
             end
         end
-        if st.mir_h then
-            local ok_q, b84, ch12 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
-            if ok_q and type(b84) == "table" and #b84 >= 84 then
-                bins84 = b84
-                if type(ch12) == "table" and #ch12 >= 12 then chroma12 = ch12 end
-                used_native = true
-            end
-            if type(nat.audio_analyze) == "function" then
-                local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
-                if ok_a and type(res) == "table" then nat_res = res end
-            end
+
+        pcm_rms = 0.0
+        if has_pcm then
+            local np, s2 = #pcm_buf, 0.0
+            for i = 1, np do local v = (pcm_buf[i] or 0.0) / 32768.0; s2 = s2 + v * v end
+            pcm_rms = math_sqrt(s2 / math_max(np, 1))
         end
-    end
 
-    local pcm_rms = 0.0
-    if has_pcm then
-        local np, s2 = #pcm_buf, 0.0
-        for i = 1, np do local v = (pcm_buf[i] or 0.0) / 32768.0; s2 = s2 + v * v end
-        pcm_rms = math_sqrt(s2 / math_max(np, 1))
-    end
+        if not used_native then
+            local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
+            for k = 0, 83 do
+                local mag = 0.0
+                if has_spec and ns > 0 then
+                    local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
+                    local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
+                    local i1 = math_min(ns, i0 + 1)
+                    local fr = fbin - math_floor(fbin)
+                    mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
+                elseif has_pcm then mag = pcm_rms * 1.4 end
+                bins84[k + 1] = mag
+                local pc = (k % 12) + 1
+                chroma12[pc] = chroma12[pc] + mag * (1.0 / 7.0)
+            end
+        else
+            for c = 1, 12 do chroma12[c] = (chroma12[c] or 0.0) * (1.0 / 7.0) end
+        end
 
-    if not used_native then
-        local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
-        for k = 0, 83 do
-            local mag = 0.0
-            if has_spec and ns > 0 then
-                local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
-                local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
-                local i1 = math_min(ns, i0 + 1)
-                local fr = fbin - math_floor(fbin)
-                mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
-            elseif has_pcm then mag = pcm_rms * 1.4 end
-            bins84[k + 1] = mag
-            local pc = (k % 12) + 1
-            chroma12[pc] = chroma12[pc] + mag * (1.0 / 7.0)
+        if not is_ref then
+            st.f_bins84 = bins84
+            st.f_chroma12 = chroma12
+            st.f_nat_res = nat_res
+            st.f_pcm_rms = pcm_rms
+            st.f_used_native = used_native
         end
     else
-        for c = 1, 12 do chroma12[c] = (chroma12[c] or 0.0) * (1.0 / 7.0) end
+        bins84 = st.f_bins84
+        chroma12 = st.f_chroma12 or {}
+        nat_res = st.f_nat_res
+        pcm_rms = st.f_pcm_rms or 0.0
+        used_native = st.f_used_native == true
     end
 
     local b_lo, b_mid, b_hi, flux_all = 0.0, 0.0, 0.0, 0.0
+    local cur_bins = (frame_changed and not is_ref) and {} or nil
     for i = 1, 84 do
         local bi = math_max(0.0, bins84[i] or 0.0)
         if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
         local lv = math_log(1.0 + bi * 12.0)
-        if not is_seek then
+        if not eff_seek then
             local pv = st.prev_bins[i] or lv
             if lv > pv then flux_all = flux_all + (lv - pv) end
         end
-        if not is_ref then st.prev_bins[i] = lv end
+        if cur_bins then cur_bins[i] = lv end
     end
+    if cur_bins then st.cur_bins = cur_bins end
     local onset_all = flux_all / 18.0
-    if not is_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if not eff_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
     if beat_bpm_sync ~= 0 then
         local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + frame) * dt)) or safe_clamp(obj.time, 0.0, 1e6, frame * dt)
         local bp = eval_bpm_pulse(scene_t)
@@ -359,7 +401,8 @@ if frame ~= st.last_frame then
             onset_all = math_max(onset_all, bp * 0.65)
         end
     end
-    local next_onset = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    local base_onset = frame_changed and (st.prev_onset_env or 0.0) or (st.prev_onset_env or 0.0)
+    local next_onset = eff_seek and onset_all or math_max(onset_all, base_onset * math_exp(-dt * math_max(bdec, 0.5)))
     if not is_ref then st.onset_env = next_onset end
 
     local scale_k = used_native and 5.0 or 1.8
@@ -387,18 +430,21 @@ if frame ~= st.last_frame then
 
     raw_val = (use_log ~= 0) and (math_log(1.0 + math_max(0.0, raw_val) * sv * 3.0) / math_log(4.0)) or (math_max(0.0, raw_val) * sv)
     raw_val = math_max(0.0, raw_val - thv)
-    if is_seek then
-        st.dyn = G.dynamics2_new(df, dz, dr, raw_val)
+    if eff_seek or not st.prev_dyn then
+        if not is_ref then st.dyn = G.dynamics2_new(df, dz, dr, raw_val) end
         energy = raw_val
     elseif is_ref then
         energy = raw_val
     else
-        st.dyn.w = TWO_PI * math_max(df, 0.2)
-        st.dyn.zeta = math_max(dz, 0.05)
-        st.dyn.k3 = (dr * st.dyn.zeta) / st.dyn.w
-        energy = math_max(0.0, G.dynamics2_step(st.dyn, raw_val, dt))
+        local pd = st.prev_dyn
+        local cur_dyn = { f = math_max(df, 0.2), zeta = math_max(dz, 0.05), r = dr, w = TWO_PI * math_max(df, 0.2), xp = pd.xp, y = pd.y, yd = pd.yd }
+        energy = math_max(0.0, G.dynamics2_step(cur_dyn, raw_val, dt))
+        st.dyn = cur_dyn
     end
-    if not is_ref then st.last_val = energy end
+    if not is_ref then
+        st.last_val = energy
+        st.last_sig = param_sig
+    end
 end
 
 energy = G.clamp(energy, 0.0, 3.0)
@@ -415,6 +461,16 @@ if d_al ~= 0.0 then obj.alpha = G.saturate((obj.alpha or 1.0) + energy * (d_al *
 
 local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
 if w > 0 and h > 0 and energy > 0.002 and (d_gl > 0.005 or d_ca > 0.005 or d_bl > 0.05) and type(obj.pixelshader) == "function" then
+    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    if not is_filter and (d_bl > 0.05 or d_gl > 0.005) then
+        local bl_pad = (d_bl > 0.05) and (d_bl * energy) or 0.0
+        local gl_pad = (d_gl > 0.005) and ((4.0 + 14.0 * math_min(1.0, energy)) * d_gl) or 0.0
+        local pad = math_floor(math_min(400.0, math_max(bl_pad, gl_pad)) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = safe_clamp(obj.w, 0, 16384, w), safe_clamp(obj.h, 0, 16384, h)
+        end
+    end
     local tR, tG, tB = G.hex_to_rgb(math_floor(safe_clamp(drv_tint, 0, 16777215, 0x38bdf8)))
     obj.pixelshader("ps_audio_reactive_fx", "object", "object", {
         w, h, energy, d_gl, d_ca, tR, tG, tB, d_bl, math.cos(d_bang), math.sin(d_bang), 0.0
@@ -520,92 +576,130 @@ if not st then
         end
         _G._AU2_AUDIO_BUS_ST[oldest_k] = nil
     end
-    st = { last_frame = -1, mir_h = nil, mir_gc = nil, mir_sr = 0, prev_bins = {}, onset_env = 0.0, bus_data = nil, seq = _G._AU2_AUDIO_BUS_SEQ }
+    st = { last_frame = -1, last_sig = nil, was_seek = true, mir_h = nil, mir_gc = nil, mir_sr = 0, prev_bins = {}, cur_bins = {}, prev_onset_env = 0.0, onset_env = 0.0, bus_data = nil, f_bins84 = nil, f_nat_res = nil, f_pcm_rms = 0.0, f_pcm_peak = 0.0, f_used_native = false, seq = _G._AU2_AUDIO_BUS_SEQ }
     _G._AU2_AUDIO_BUS_ST[key] = st
 else
     st.seq = _G._AU2_AUDIO_BUS_SEQ
 end
-local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
-if is_seek then
-    st.onset_env = 0.0
-end
+local frame_changed = (frame ~= st.last_frame)
+local param_sig = string.format("%.4f:%.3f:%d", sv, bdec, (beat_bpm_sync ~= 0) and 1 or 0)
+local param_changed = (param_sig ~= st.last_sig)
+local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
 
 local out_bus_data = st.bus_data
-if frame ~= st.last_frame then
-    if not is_ref then st.last_frame = frame end
-    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
-    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-    local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-    local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
-    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
-    local sr_sig = math_floor(sr + 0.5)
+if frame_changed or param_changed or not st.f_bins84 then
+    local eff_seek
+    if frame_changed then
+        eff_seek = is_seek
+        if not is_ref then
+            if is_seek then
+                st.prev_bins = {}
+                st.prev_onset_env = 0.0
+                st.onset_env = 0.0
+                st.was_seek = true
+            else
+                st.prev_bins = st.cur_bins or {}
+                st.prev_onset_env = st.onset_env or 0.0
+                st.was_seek = false
+            end
+            st.last_frame = frame
+        end
+    else
+        eff_seek = (st.was_seek == true)
+    end
 
-    local bins84, nat_res, used_native = {}, nil, false
-    if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
-        if not valid_h then
-            if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
-            st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
-            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
-            if ok_c and hnd then
-                st.mir_h = hnd
-                st.mir_sr = sr_sig
-                if type(nat.wrap_handle) == "function" then
-                    local ok_w, ud = pcall(nat.wrap_handle, hnd)
-                    if ok_w then st.mir_gc = ud end
+    local bins84, nat_res, pcm_rms, pcm_peak, used_native
+    if frame_changed or not st.f_bins84 then
+        local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+        local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
+        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+        local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
+        local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
+        local sr_sig = math_floor(sr + 0.5)
+
+        bins84, nat_res, used_native = {}, nil, false
+        if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
+            local valid_h = st.mir_h ~= nil and st.mir_sr == sr_sig and (type(nat.is_valid) ~= "function" or nat.is_valid(st.mir_h))
+            if not valid_h then
+                if st.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, st.mir_h) end
+                st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+                local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+                if ok_c and hnd then
+                    st.mir_h = hnd
+                    st.mir_sr = sr_sig
+                    if type(nat.wrap_handle) == "function" then
+                        local ok_w, ud = pcall(nat.wrap_handle, hnd)
+                        if ok_w then st.mir_gc = ud end
+                    end
+                end
+            end
+            if st.mir_h then
+                local ok_q, b84 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
+                if ok_q and type(b84) == "table" and #b84 >= 84 then bins84 = b84; used_native = true end
+                if type(nat.audio_analyze) == "function" then
+                    local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
+                    if ok_a and type(res) == "table" then nat_res = res end
                 end
             end
         end
-        if st.mir_h then
-            local ok_q, b84 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
-            if ok_q and type(b84) == "table" and #b84 >= 84 then bins84 = b84; used_native = true end
-            if type(nat.audio_analyze) == "function" then
-                local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
-                if ok_a and type(res) == "table" then nat_res = res end
+
+        pcm_rms, pcm_peak = 0.0, 0.0
+        if has_pcm then
+            local np, s2 = #pcm_buf, 0.0
+            for i = 1, np do
+                local v = (pcm_buf[i] or 0.0) / 32768.0
+                local av = math_abs(v)
+                if av > pcm_peak then pcm_peak = av end
+                s2 = s2 + v * v
+            end
+            pcm_rms = math_sqrt(s2 / math_max(np, 1))
+        end
+
+        if not used_native then
+            local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
+            for k = 0, 83 do
+                local mag = 0.0
+                if has_spec and ns > 0 then
+                    local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
+                    local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
+                    local i1 = math_min(ns, i0 + 1)
+                    local fr = fbin - math_floor(fbin)
+                    mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
+                elseif has_pcm then mag = pcm_rms * 1.4 end
+                bins84[k + 1] = mag
             end
         end
-    end
 
-    local pcm_rms, pcm_peak = 0.0, 0.0
-    if has_pcm then
-        local np, s2 = #pcm_buf, 0.0
-        for i = 1, np do
-            local v = (pcm_buf[i] or 0.0) / 32768.0
-            local av = math_abs(v)
-            if av > pcm_peak then pcm_peak = av end
-            s2 = s2 + v * v
+        if not is_ref then
+            st.f_bins84 = bins84
+            st.f_nat_res = nat_res
+            st.f_pcm_rms = pcm_rms
+            st.f_pcm_peak = pcm_peak
+            st.f_used_native = used_native
         end
-        pcm_rms = math_sqrt(s2 / math_max(np, 1))
-    end
-
-    if not used_native then
-        local nyq, f_min, ns = sr * 0.5, 32.70319566, has_spec and #spec_buf or 0
-        for k = 0, 83 do
-            local mag = 0.0
-            if has_spec and ns > 0 then
-                local fbin = ((f_min * (2.0 ^ (k / 12.0))) / nyq) * ns
-                local i0 = math_max(1, math_min(ns, math_floor(fbin) + 1))
-                local i1 = math_min(ns, i0 + 1)
-                local fr = fbin - math_floor(fbin)
-                mag = ((spec_buf[i0] or 0.0) * (1.0 - fr) + (spec_buf[i1] or 0.0) * fr) * 0.0025
-            elseif has_pcm then mag = pcm_rms * 1.4 end
-            bins84[k + 1] = mag
-        end
+    else
+        bins84 = st.f_bins84
+        nat_res = st.f_nat_res
+        pcm_rms = st.f_pcm_rms or 0.0
+        pcm_peak = st.f_pcm_peak or 0.0
+        used_native = st.f_used_native == true
     end
 
     local b_lo, b_mid, b_hi, flux_all = 0.0, 0.0, 0.0, 0.0
+    local cur_bins = (frame_changed and not is_ref) and {} or nil
     for i = 1, 84 do
         local bi = math_max(0.0, bins84[i] or 0.0)
         if i <= 24 then b_lo = b_lo + bi elseif i <= 60 then b_mid = b_mid + bi else b_hi = b_hi + bi end
         local lv = math_log(1.0 + bi * 12.0)
-        if not is_seek then
+        if not eff_seek then
             local pv = st.prev_bins[i] or lv
             if lv > pv then flux_all = flux_all + (lv - pv) end
         end
-        if not is_ref then st.prev_bins[i] = lv end
+        if cur_bins then cur_bins[i] = lv end
     end
+    if cur_bins then st.cur_bins = cur_bins end
     local onset_all = flux_all / 18.0
-    if not is_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
+    if not eff_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
     local bpm_pulse = 0.0
     if beat_bpm_sync ~= 0 then
         local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + frame) * dt)) or safe_clamp(obj.time, 0.0, 1e6, frame * dt)
@@ -614,7 +708,7 @@ if frame ~= st.last_frame then
             onset_all = math_max(onset_all, bpm_pulse * 0.65)
         end
     end
-    local next_onset = math_max(onset_all, st.onset_env * math_exp(-dt * math_max(bdec, 0.5)))
+    local next_onset = eff_seek and onset_all or math_max(onset_all, (st.prev_onset_env or 0.0) * math_exp(-dt * math_max(bdec, 0.5)))
     if not is_ref then st.onset_env = next_onset end
 
     local sk = used_native and 5.0 or 1.8
@@ -633,7 +727,10 @@ if frame ~= st.last_frame then
         energy    = cl(m_rms * sv, 3.0),
         frame     = frame
     }
-    if not is_ref then st.bus_data = out_bus_data end
+    if not is_ref then
+        st.bus_data = out_bus_data
+        st.last_sig = param_sig
+    end
 end
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
@@ -651,13 +748,16 @@ _G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0,
 --group:波形分割,true
 --track@iw_wdiv:横分割,2,64,20,1
 --track@iw_hdiv:縦分割,1,48,12,1
+--hide@iw_hdiv:iw_mode==1
 --track@iw_gain:音量倍率,0.1,10,2.2,0.05
 --track@iw_decay:平滑減衰,0.05,0.98,0.72,0.01
 --track@iw_gapx:横隙間,0,80,14,0.5
 --track@iw_gapy:縦隙間,0,80,14,0.5
+--hide@iw_gapy:iw_mode==1
 --trackgroup@iw_gapx,iw_gapy:隙間比率
 --check@iw_mirror:鏡像対称,0
 --check@iw_dim:暗部残し,1
+--hide@iw_dim:iw_mode==1
 --group@grp_iw3:3D設定,true
 --hide@grp_iw3:iw_mode==0
 --track@iw_depth:奥行半径,10,1200,140,2
@@ -723,16 +823,35 @@ if not st or st.n ~= n_bins then
         end
         if n_live >= 32 and oldest_k then _G._AU2_IMG_WAVE[oldest_k] = nil end
     end
-    st = { last_frame = -1, n = n_bins, levels = {}, seq = _G._AU2_IMG_WAVE_SEQ }
-    for i = 1, n_bins do st.levels[i] = 0.0 end
+    st = { last_frame = -1, last_sig = nil, was_seek = true, n = n_bins, levels = {}, prev_levels = {}, seq = _G._AU2_IMG_WAVE_SEQ }
+    for i = 1, n_bins do st.levels[i] = 0.0; st.prev_levels[i] = 0.0 end
     _G._AU2_IMG_WAVE[key] = st
 else
     st.seq = _G._AU2_IMG_WAVE_SEQ
 end
-local is_seek = (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+local frame_changed = (frame ~= st.last_frame)
+local param_sig = string.format("%.4f:%.4f:%d", gain, decay, (iw_mirror ~= 0) and 1 or 0)
+local param_changed = (param_sig ~= st.last_sig)
+local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
 
 local levels_use = st.levels
-if frame ~= st.last_frame then
+if frame_changed or param_changed then
+    local eff_seek
+    if frame_changed then
+        eff_seek = is_seek
+        if not is_ref then
+            if is_seek then
+                for i = 1, n_bins do st.prev_levels[i] = 0.0 end
+                st.was_seek = true
+            else
+                for i = 1, n_bins do st.prev_levels[i] = st.levels[i] or 0.0 end
+                st.was_seek = false
+            end
+            st.last_frame = frame
+        end
+    else
+        eff_seek = (st.was_seek == true)
+    end
     local ns = has_spec and #spec_buf or 0
     if is_ref then levels_use = {} end
     for i = 1, n_bins do
@@ -750,14 +869,14 @@ if frame ~= st.last_frame then
         end
         local lv = math_log(1.0 + math_max(0.0, raw) * gain * 5.0) / math_log(6.0)
         if lv < 0.0 then lv = 0.0 elseif lv > 1.0 then lv = 1.0 end
-        if is_seek or is_ref then
+        if eff_seek or is_ref then
             levels_use[i] = lv
         else
-            local cur = st.levels[i] or 0.0
+            local cur = st.prev_levels[i] or 0.0
             levels_use[i] = (lv > cur) and (cur * 0.3 + lv * 0.7) or (cur * decay + lv * (1.0 - decay))
         end
     end
-    if not is_ref then st.last_frame = frame end
+    if not is_ref then st.last_sig = param_sig end
 end
 
 local hw, hh = w * 0.5, h * 0.5
@@ -768,7 +887,7 @@ if mode >= 1 then
     out_h = math_min(4096, h + pad)
 end
 obj.setoption("drawtarget", "tempbuffer", out_w, out_h)
-obj.clearbuffer("tempbuffer", out_w, out_h, 0x000000)
+obj.clearbuffer("tempbuffer", out_w, out_h)
 
 if mode == 0 then
     local lit_q, dim_q, ln, dn = {}, {}, 0, 0

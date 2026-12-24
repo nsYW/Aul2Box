@@ -5,8 +5,11 @@
 --track@px_sc:拡大倍率,1,32,4,1
 --check@px_grid:格子表示,0
 --track@px_ga:格子濃さ,0,100,35,1
+--hide@px_ga:px_grid==0
 --track@px_gw:格子線幅,0.5,4,1.0,0.1
+--hide@px_gw:px_grid==0
 --color@px_gcol:格子色,0x000000
+--hide@px_gcol:px_grid==0
 --check@px_nat:高速処理,1
 
 --[[pixelshader@ps_utl_pxscale:
@@ -14,8 +17,8 @@ Texture2D src    : register(t0);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float dstW;
-    float dstH;
+    float pad0;
+    float pad1;
     float scaleF;
     float showGrid;
     float gridAlpha;
@@ -25,7 +28,7 @@ cbuffer constant0 : register(b0) {
     float gridB;
     float srcW;
     float srcH;
-    float pad0;
+    float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -109,7 +112,7 @@ if px_nat ~= 0 and nat and raw_type(nat.resize_into) == "function" then
     local src_data, sw, sh = obj.getpixeldata("object", "rgba")
     if src_data and sw == w and sh == h then
         obj.setoption("drawtarget", "tempbuffer", dw, dh)
-        obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+        obj.clearbuffer("tempbuffer", dw, dh)
         local dst_data, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
         if dst_data and pw == dw and ph == dh then
             local ok_r, res_r = pcall(nat.resize_into, src_data, sw, sh, dst_data, dw, dh, 0)
@@ -125,15 +128,15 @@ end
 
 if not resized_native then
     obj.copybuffer("cache:aul2_px_src", "object")
-    obj.clearbuffer("object", dw, dh, 0x000000)
+    obj.clearbuffer("object", dw, dh)
     if has_ps then
         obj.pixelshader("ps_utl_pxscale", "object", "cache:aul2_px_src", {
-            dw, dh, eff_sc, show_grid, grid_a, grid_w, gr, gg, gb, w, h, 0.0
+            0.0, 0.0, eff_sc, show_grid, grid_a, grid_w, gr, gg, gb, w, h, 0.0
         }, "copy", "dot")
     end
 elseif show_grid > 0.5 and has_ps then
     obj.pixelshader("ps_utl_pxscale", "object", "object", {
-        dw, dh, eff_sc, 1.0, grid_a, grid_w, gr, gg, gb, dw, dh, 0.0
+        0.0, 0.0, eff_sc, 1.0, grid_a, grid_w, gr, gg, gb, dw, dh, 0.0
     }, "copy", "dot")
 end
 
@@ -175,6 +178,10 @@ local my = safe_clamp(ft_my, -1000.0, 1000.0, 0.0)
 
 local avail_w = math_max(1.0, sw - mx * 2.0)
 local avail_h = math_max(1.0, sh - my * 2.0)
+if fit_m == 3 then
+    avail_w = math_max(1.0, avail_w * 0.90)
+    avail_h = math_max(1.0, avail_h * 0.90)
+end
 local rx, ry = avail_w / w, avail_h / h
 
 local sx, sy
@@ -209,10 +216,11 @@ obj.drawpoly({
 --label:Aul2Box\便利機能
 --require:2003500
 --group:拡縮中心,true
+--check@xy_lock:縦横比固定,0
 --track@xy_sx:拡大X,0,1000,100,0.5
 --track@xy_sy:拡大Y,0,1000,100,0.5
+--hide@xy_sy:xy_lock~=0
 --trackgroup@xy_sx,xy_sy:拡大XY
---check@xy_lock:縦横比固定,0
 --track@xy_px:中心X,-100,100,0,0.5
 --track@xy_py:中心Y,-100,100,0,0.5
 --trackgroup@xy_px,xy_py:中心XY
@@ -315,7 +323,7 @@ local dh = math_max(1, math_min(8192, math_floor(h - ct - cb + 0.5)))
 
 if (has_crop or fh > 0.5 or fv > 0.5) and has_ps then
     obj.copybuffer("cache:aul2_crop_src", "object")
-    obj.clearbuffer("object", dw, dh, 0x000000)
+    obj.clearbuffer("object", dw, dh)
     obj.pixelshader("ps_utl_cropflip", "object", "cache:aul2_crop_src", { w, h, cl, cr, ct, cb, fh, fv }, "copy", "clamp")
     w, h = dw, dh
 end
@@ -338,9 +346,16 @@ end
 
 if sx <= 1e-4 or sy <= 1e-4 then obj.alpha = 0.0; return end
 
-if math_abs(sx - 1.0) > 1e-4 or math_abs(sy - 1.0) > 1e-4 or math_abs(piv_x) > 1e-4 or math_abs(piv_y) > 1e-4 then
-    local hw, hh = w * 0.5, h * 0.5
-    local px, py = piv_x * hw, piv_y * hh
+local hw, hh = w * 0.5, h * 0.5
+local px, py = piv_x * hw, piv_y * hh
+if math_abs(px) > 1e-4 or math_abs(py) > 1e-4 then
+    obj.cx = safe_clamp(obj.cx, -1e5, 1e5, 0.0) + px
+    obj.cy = safe_clamp(obj.cy, -1e5, 1e5, 0.0) + py
+    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + px
+    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + py
+end
+
+if math_abs(sx - 1.0) > 1e-4 or math_abs(sy - 1.0) > 1e-4 or ((fh > 0.5 or fv > 0.5) and not has_ps) then
     local x0, x1 = px + (-hw - px) * sx, px + (hw - px) * sx
     local y0, y1 = py + (-hh - py) * sy, py + (hh - py) * sy
     local u0, u1 = (fh > 0.5 and not has_ps) and 1.0 or 0.0, (fh > 0.5 and not has_ps) and 0.0 or 1.0
@@ -354,18 +369,26 @@ end
 --require:2003500
 --select@io_op:動作=0,画像読込=0,連番読込=1,PNG保存=2,BMP保存=3
 --file@io_file:画像選択
+--hide@io_file:io_op~=0
 --string@io_dir:フォルダ,
+--hide@io_dir:io_op~=1
 --select@io_ext:拡張子=0,すべて=0,.png=1,.jpg=2,.bmp=3,.tif=4
+--hide@io_ext:io_op~=1
 --track@io_fps:再生FPS,0.1,120,30,0.5
+--hide@io_fps:io_op~=1
 --track@io_off:開始番号,0,100000,0,1
+--hide@io_off:io_op~=1
 --select@io_loop:ループ=0,周回=0,往復=1,停止=2
+--hide@io_loop:io_op~=1
 --track@io_maxd:最大解像,64,8192,4096,16
+--hide@io_maxd:io_op>1
 --group@grp_save:画像保存,false
 --hide@grp_save:io_op<2
 --string@io_out:保存パス,
 --check@io_en:保存有効,0
 --select@io_smod:保存方式=0,指定F=0,連番保存=1,現在F=2
 --track@io_tgtf:対象F,0,100000,0,1
+--hide@io_tgtf:io_smod~=0
 --track@io_nonce:再保存番号,0,999,0,1
 --select@io_bpp:BMP色深度=0,24bitRGB=0,32bitRGBA=1
 --hide@io_bpp:io_op~=3
@@ -577,7 +600,7 @@ if target_path then
             end
             dw, dh = math_max(1, math_min(8192, dw)), math_max(1, math_min(8192, dh))
             obj.setoption("drawtarget", "tempbuffer", dw, dh)
-            obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+            obj.clearbuffer("tempbuffer", dw, dh)
             local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
             if dst and pw == dw and ph == dh then
                 local ok_l, ok_px = pcall(nat.load_image_wic, target_path, dst, dw, dh)
@@ -601,13 +624,21 @@ end
 --require:2003500
 --select@sp_sub:機能=0,ストロボ間引=0,素数表示=1
 --track@sp_step:更新間隔,1,120,4,1
+--hide@sp_step:sp_sub~=0
 --track@sp_ghost:残像混合,0,100,0,1
+--hide@sp_ghost:sp_sub~=0
 --track@sp_lim:素数上限,10,200000,10000,10
+--hide@sp_lim:sp_sub~=1
 --track@sp_idx:開始番目,1,20000,1,1
+--hide@sp_idx:sp_sub~=1
 --track@sp_rate:進行速度,0,60,2,0.5
+--hide@sp_rate:sp_sub~=1
 --track@sp_sz:文字サイズ,4,48,16,1
+--hide@sp_sz:sp_sub~=1
 --color@sp_col:表示色,0x38bdf8
+--hide@sp_col:sp_sub~=1
 --check@sp_keep:元画重畳,1
+--hide@sp_keep:sp_sub~=1
 
 --[[pixelshader@ps_utl_strobe:
 Texture2D curTex  : register(t0);
@@ -799,19 +830,23 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@grp_sl0:sl_mode~=0
 --track@sl_prog:進行度,0,100,50,0.1
 --track@sl_spins:中間枚数,1,60,12,1
---select@sl_dirm:方向=0,下=0,上=1,右=2,左=3,ランダム=4
---track@sl_vblur:速度暈し,0,100,45,0.5
 --track@sl_over:超過戻し,0,100,25,0.5
 --track@sl_bz1:曲線P1,0,100,20,1
 --track@sl_bz2:曲線P2,0,100,85,1
---color@sl_fcol:枠色,0x1e293b
---track@sl_fw:枠幅,0,64,6,0.5
 --group@grp_sl1:遷移設定,true
 --hide@grp_sl1:sl_mode==0
 --track@sl_dur:切替秒,0.1,30,1.5,0.05
 --track@sl_fade:遷移秒,0.02,10,0.35,0.01
+--hide@sl_fade:sl_mode~=1
 --select@sl_fx:遷移効果=0,ディゾルブ=0,ぼかし=1,方向暈=2,放射暈=3,輝度反転=4,発光=5,輝度ワイプ=6,輪郭=7,色ずれ=8,加算=9
+--hide@sl_fx:sl_mode~=1
 --group:共通設定,false
+--select@sl_dirm:方向=0,下=0,上=1,右=2,左=3,ランダム=4
+--hide@sl_dirm:sl_mode==2
+--track@sl_vblur:速度暈し,0,100,45,0.5
+--hide@sl_vblur:sl_mode==2
+--color@sl_fcol:枠色,0x1e293b
+--track@sl_fw:枠幅,0,64,6,0.5
 --track@sl_spd:動画速度,10,400,100,1
 --check@sl_fit:自動収め,1
 --track@sl_seed:シード,1,9999,101,1
@@ -1134,7 +1169,7 @@ local function load_item_into(cache_name, idx1, clip_t)
                 local dw = (sl_fit ~= 0) and w or math_max(1, math_min(8192, math_floor(sw)))
                 local dh = (sl_fit ~= 0) and h or math_max(1, math_min(8192, math_floor(sh)))
                 obj.setoption("drawtarget", "tempbuffer", dw, dh)
-                obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+                obj.clearbuffer("tempbuffer", dw, dh)
                 local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
                 if dst and pw == dw and ph == dh then
                     local ok_l, ok_px = pcall(nat.load_image_wic, item.path, dst, dw, dh)
@@ -1239,9 +1274,12 @@ end
 --group:端埋設定,true
 --select@pb_fill:端埋種別=0,拡大暈し=0,鏡像暈し=1,端延長=2,グラデ暈=3
 --track@pb_scale:端拡大率,100,500,145,1
+--hide@pb_scale:pb_fill==1
+--hide@pb_scale:pb_fill==2
 --track@pb_blur:ぼかし幅,0,120,24,0.5
 --track@pb_bright:明るさ,0,200,65,0.5
 --track@pb_shift:ずらし,-300,300,0,1
+--hide@pb_shift:pb_fill==2
 --track@pb_seam:境界柔度,0,64,4,0.5
 --color@pb_gcol:暗色調,0x0f172a
 --hide@pb_gcol:pb_fill~=3
@@ -1405,7 +1443,7 @@ float4 ps_utl_pb_comp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     if (fillMode > 2.5f) {
         bgRgb = lerp(bgRgb, gc, saturate(0.25f + edgeDist * 0.65f));
     } else {
-        bgRgb = lerp(bgRgb, bgRgb * (1.0f - 0.22f * edgeDist) + gc * (0.12f * edgeDist), 0.5f);
+        bgRgb = lerp(bgRgb, bgRgb * (1.0f - 0.22f * edgeDist), 0.5f);
     }
 
     float fgW = inCenter * fga;
@@ -1466,13 +1504,13 @@ local c_min = (1.0 - frac_c) * 0.5
 local c_max = 1.0 - c_min
 
 obj.copybuffer("cache:aul2_pb_orig", "object")
-obj.clearbuffer("cache:aul2_pb_tmp1", w, h, 0x000000)
+obj.clearbuffer("cache:aul2_pb_tmp1", w, h)
 obj.pixelshader("ps_utl_pb_prep", "cache:aul2_pb_tmp1", "cache:aul2_pb_orig", {
     w, h, c_min, c_max, fmode, bscale, shift, is_v
 }, "copy", "clamp")
 
 if blur_r > 0.25 then
-    obj.clearbuffer("cache:aul2_pb_tmp2", w, h, 0x000000)
+    obj.clearbuffer("cache:aul2_pb_tmp2", w, h)
     obj.pixelshader("ps_utl_pb_blur", "cache:aul2_pb_tmp2", "cache:aul2_pb_tmp1", {
         1.0 / w, 1.0 / h, 1.0, 0.0, blur_r, 0.0, 0.0, 0.0
     }, "copy", "clamp")
@@ -1503,6 +1541,31 @@ obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_
 --hide@grp_vm_seq:vm_src~=1
 --track@vm_seqfps:連番FPS,1,120,30,0.5
 --track@vm_seqcnt:連番枚数,1,100000,100,1
+
+--[[pixelshader@ps_utl_vm_alpha:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float threshLo;
+    float threshHi;
+    float pad0;
+    float pad1;
+};
+
+float4 ps_utl_vm_alpha(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 c = src.SampleLevel(smp, uv, 0.0f);
+    float a = ((asuint(c.a) & 0x7F800000u) != 0x7F800000u) ? saturate(c.a) : 0.0f;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 rgb = clamp(c.rgb / a, 0.0f, 65000.0f);
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    float keyA = smoothstep(threshLo, max(threshHi, threshLo + 1e-3f), peak);
+    float outA = saturate(a * keyA);
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 outRgb = clamp(rgb / max(keyA, 1e-3f), 0.0f, 65000.0f);
+    return float4(outRgb * outA, outA);
+}
+]]
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1567,7 +1630,6 @@ local cur_t = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
 local pos_sec = start0
 if do_intg and raw_type(obj.getvalue) == "function" and cur_f > 0 then
     local stride = (cur_f > 1800) and math_ceil(cur_f / 1800) or 1
-    local dt = stride / fps
     local accum = 0.0
     for fi = 0, cur_f - 1, stride do
         local ts = (fi + stride * 0.5) / fps
@@ -1609,41 +1671,53 @@ if src_m == 0 then
     local ok_d, dur = pcall(obj.load, "movie", fpath)
     local d = (ok_d and raw_type(dur) == "number" and dur > 1e-4 and dur < 1e7) and dur or 3600.0
     local t_play = wrap_range(pos_sec, d, lmode)
-    pcall(obj.load, "movie", fpath, t_play, alpha_f)
+    pcall(obj.load, "movie", fpath, t_play)
 else
     local prefix, digits, ext = fpath:match("^(.-)(%d+)(%.[^%.\\]+)$")
     if not prefix or not digits or not ext then
         if raw_type(obj.load) == "function" then pcall(obj.load, "image", fpath) end
-        return
-    end
-    local base_num = tonumber(digits) or 0
-    local dig_len = #digits
-    local raw_idx = math_floor(pos_sec * seq_fps + 0.0001)
-    local idx0 = math_floor(wrap_range(raw_idx, math_max(1, seq_cnt - 1), lmode) + 0.5)
-    local fmt = "%0" .. tostring(dig_len) .. "d"
-    local seq_path = prefix .. str_format(fmt, base_num + idx0) .. ext
-    local loaded = false
-    local nat = B and B.core() or nil
-    if nat and raw_type(nat.load_image_wic) == "function" then
-        local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, seq_path)
-        if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
-            local dw = math_max(1, math_min(8192, math_floor(sw)))
-            local dh = math_max(1, math_min(8192, math_floor(sh)))
-            obj.setoption("drawtarget", "tempbuffer", dw, dh)
-            obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
-            local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
-            if dst and pw == dw and ph == dh then
-                local ok_l, ok_px = pcall(nat.load_image_wic, seq_path, dst, dw, dh)
-                if ok_l and ok_px then
-                    obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
-                    obj.copybuffer("object", "tempbuffer")
-                    loaded = true
-                end
+    else
+        local base_num = tonumber(digits) or 0
+        local dig_len = #digits
+        local raw_idx = math_floor(pos_sec * seq_fps + 0.0001)
+        local idx0 = 0
+        if seq_cnt > 1 then
+            if lmode == 0 then
+                idx0 = ((raw_idx % seq_cnt) + seq_cnt) % seq_cnt
+            elseif lmode == 1 then
+                idx0 = math_floor(wrap_range(raw_idx, seq_cnt - 1, 1) + 0.5)
+            else
+                idx0 = math_max(0, math_min(seq_cnt - 1, raw_idx))
             end
-            obj.setoption("drawtarget", "framebuffer")
+        end
+        local fmt = "%0" .. tostring(dig_len) .. "d"
+        local seq_path = prefix .. str_format(fmt, base_num + idx0) .. ext
+        local loaded = false
+        local nat = B and B.core() or nil
+        if nat and raw_type(nat.load_image_wic) == "function" then
+            local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, seq_path)
+            if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
+                local dw = math_max(1, math_min(8192, math_floor(sw)))
+                local dh = math_max(1, math_min(8192, math_floor(sh)))
+                obj.setoption("drawtarget", "tempbuffer", dw, dh)
+                obj.clearbuffer("tempbuffer", dw, dh)
+                local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+                if dst and pw == dw and ph == dh then
+                    local ok_l, ok_px = pcall(nat.load_image_wic, seq_path, dst, dw, dh)
+                    if ok_l and ok_px then
+                        obj.putpixeldata("tempbuffer", dst, dw, dh, "rgba")
+                        obj.copybuffer("object", "tempbuffer")
+                        loaded = true
+                    end
+                end
+                obj.setoption("drawtarget", "framebuffer")
+            end
+        end
+        if not loaded and raw_type(obj.load) == "function" then
+            pcall(obj.load, "image", seq_path)
         end
     end
-    if not loaded and raw_type(obj.load) == "function" then
-        pcall(obj.load, "image", seq_path)
-    end
+end
+if alpha_f == 1 and raw_type(obj.pixelshader) == "function" then
+    obj.pixelshader("ps_utl_vm_alpha", "object", "object", { 0.015, 0.12, 0.0, 0.0 }, "copy", "clamp")
 end

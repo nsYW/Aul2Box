@@ -15,6 +15,7 @@
 --group:出力設定,false
 --check@jb_add_only:発光のみ,0
 --check@linear_light:リニア光,1
+--hide@linear_light:bl_mode==0
 --track@mix_orig:元合成,0,100,0,0.5
 --[[pixelshader@kawase_down_hdr:
 Texture2D src : register(t0);
@@ -187,6 +188,8 @@ float4 mix_orig_b0(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 
 local math_floor = math.floor
 local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
 
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
@@ -235,6 +238,16 @@ local th        = safe_num(jb_thresh, 0.0, 4.0, 0.8)
 local kn        = safe_num(jb_knee, 0.05, 1.5, 0.5)
 local scat      = safe_num(jb_scatter, 0.1, 1.4, 0.72)
 local add_only  = (jb_add_only and jb_add_only ~= 0)
+
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and str_scale > 1e-4 then
+    local pad = math_floor(math_min(320.0, math_max(16.0, rad * (2 ^ (levels - 1)) * 2.5)) + 0.5)
+    if pad > 0 then
+        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
 
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b0_orig", "object") end
 
@@ -468,12 +481,11 @@ float4 glint_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
     float oa = safe_f(orig.a, 0.0f, 1.0f);
     uint rays = clamp((uint)round(max(numRays, 2.0f)), 2u, 12u);
-    uint halfR = max(1u, rays >> 1u);
     float3 acc = float3(0.0f, 0.0f, 0.0f);
 
     [loop]
-    for (uint r = 0u; r < halfR; ++r) {
-        float ang = angleRad + ((float)r * 3.14159265f) / (float)halfR;
+    for (uint r = 0u; r < rays; ++r) {
+        float ang = angleRad + ((float)r * 6.2831853f) / (float)rays;
         float2 dir = float2(cos(ang), sin(ang)) * invS;
         [unroll]
         for (int s = 1; s <= 10; ++s) {
@@ -481,10 +493,10 @@ float4 glint_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
             float dist = t * rayLen;
             float w = pow(max(1.0f - t, 1e-4f), 2.2f);
             float3 dispCol = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f + 0.5f * cos(t * 6.283f), 1.0f + 0.5f * cos(t * 6.283f - 2.094f), 1.0f + 0.5f * cos(t * 6.283f + 2.094f)), saturate(chroma * 0.5f));
-            acc += (extract_hi_gl(uv + dir * dist, thresh) + extract_hi_gl(uv - dir * dist, thresh)) * w * dispCol;
+            acc += extract_hi_gl(uv + dir * dist, thresh) * w * dispCol;
         }
     }
-    float3 glow = (acc / max((float)halfR * 5.0f, 1.0f)) * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
+    float3 glow = (acc / max((float)rays * 2.5f, 1.0f)) * max(intensity, 0.0f) * float3(tintR, tintG, tintB);
     float ga = saturate(max(glow.r, max(glow.g, glow.b)));
     float outA = saturate(max(oa, ga));
     float3 outPre = orig.rgb + glow;
@@ -515,6 +527,7 @@ float4 mix_orig_b2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 
 local math_floor = math.floor
 local math_huge  = math.huge
+local math_min   = math.min
 local DEG2RAD    = math.pi / 180.0
 
 local function safe_num(x, lo, hi, def)
@@ -562,23 +575,23 @@ local gr = safe_int(gl_rays, 2, 12, 6)
 local ga = safe_num(gl_angle, -360.0, 360.0, 15.0)
 local gc = safe_num(gl_chroma, 0.0, 2.0, 0.45)
 local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and gi > 1e-4 and gl > 0.5 then
+    local pad = math_floor(math_min(320.0, gl) + 0.5)
+    if pad > 0 then
+        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
+
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b2_orig", "object") end
 
-local done = false
-local B = safe_require("aul2box")
-if B and type(B.sapphire_glint) == "function" then
-    local ok = pcall(B.sapphire_glint, "object", "object", {
-        w = w, h = h, threshold = th, intensity = gi, ray_len = gl,
-        rays = gr, angle_deg = ga, chroma = gc, tint = gl_tint or 0xffffff
-    })
-    if ok then done = true end
-end
-if not done then
-    local tr, tg, tb = hex_to_rgb(gl_tint)
-    obj.pixelshader("glint_local_ps", "object", "object", {
-        w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
-    }, "copy", "clamp")
-end
+local tr, tg, tb = hex_to_rgb(gl_tint)
+obj.pixelshader("glint_local_ps", "object", "object", {
+    w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
+}, "copy", "clamp")
 
 if mix_v > 0.001 then
     obj.pixelshader("mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
@@ -602,6 +615,7 @@ end
 --hide@bokeh_radius:bk_kernel~=0
 --track@bokeh_rot:回転角,-180,180,0,0.5
 --hide@bokeh_rot:bk_kernel~=0
+--hide@bokeh_rot:bokeh_blades==0
 --track@bokeh_boost:玉強調,0,5,1.5,0.05
 --hide@bokeh_boost:bk_kernel~=0
 --track@bokeh_catseye:口径食,0,100,0,0.5
@@ -625,12 +639,13 @@ end
 --track@df_near:手前倍率,0,400,100,1
 --select@df_curve:減衰曲線=1,直線=0,滑らか=1,3次=2,4次=3
 --track@df_blur:ボケ強度,0,120,22,0.5
---select@df_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--select@df_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --track@df_boost:玉強調,0,4,1.2,0.05
 --group@grp_df_fog:透過と霧,false
 --hide@grp_df_fog:lb_preset~=1
 --track@df_alp:透過減衰,0,100,0,0.5
 --track@df_zoom:拡大影響,-100,100,0,0.5
+--hide@df_zoom:filter==1
 --track@df_fog:霧色強,0,100,0,0.5
 --color@df_fcol:奥フォグ,0x1d86ae
 --color@df_ncol:手前色,0xf9344c
@@ -642,7 +657,7 @@ end
 --track@dof_band:合焦幅,1,100,22,0.5
 --track@dof_max_coc:最大ボケ,1,80,18,0.5
 --track@dof_boost:DOF強,0,4,1.2,0.05
---select@ts_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--select@ts_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --track@ts_catseye:口径食,0,100,0,0.5
 --track@ts_fringe:色収差,0,100,0,0.5
 --group@grp_dm:深度マップ,true
@@ -654,7 +669,7 @@ end
 --track@dm_max_coc:最大ボケ,1,100,24,0.5
 --track@dm_near:手前倍率,0,400,100,1
 --track@dm_far:奥倍率,0,400,100,1
---select@dm_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--select@dm_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
 --track@dm_boost:玉強調,0,4,1.2,0.05
 --check@dm_inv:深度反転,0
 --track@dm_fog:霧色強,0,100,0,0.5
@@ -965,7 +980,7 @@ cbuffer constant0 : register(b0) {
     float hiBoost;
     float fogAmt;
     float linearLight;
-    float pad0;
+    float alphaMul;
     float fogR; float fogG; float fogB; float pad1;
 };
 
@@ -1006,9 +1021,10 @@ float4 ps_depth_dof_bokeh(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
     if (rad < 0.35f) {
         float4 c0 = src.SampleLevel(smp, uv, 0.0f);
-        outA = safe_f(c0.a, 0.0f, 1.0f);
-        float3 st = (outA > 1e-5f) ? max(c0.rgb / max(outA, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float rawA = safe_f(c0.a, 0.0f, 1.0f);
+        float3 st = (rawA > 1e-5f) ? max(c0.rgb / max(rawA, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
         st = lerp(st, float3(fogR, fogG, fogB), saturate(fogAmt));
+        outA = safe_f(rawA * saturate(alphaMul), 0.0f, 1.0f);
         outPre = st * outA;
         return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
     }
@@ -1036,10 +1052,11 @@ float4 ps_depth_dof_bokeh(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     }
 
     outPre = rgbAcc / max(wSum, 1e-5f);
-    outA = safe_f(aAcc / (float)TAPS, 0.0f, 1.0f);
-    float3 straight = (outA > 1e-5f) ? (outPre / max(outA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    float rawOutA = safe_f(aAcc / (float)TAPS, 0.0f, 1.0f);
+    float3 straight = (rawOutA > 1e-5f) ? (outPre / max(rawOutA, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
     if (linearLight > 0.5f) straight = lin_to_srgb(straight);
     straight = lerp(straight, float3(fogR, fogG, fogB), saturate(fogAmt));
+    outA = safe_f(rawOutA * saturate(alphaMul), 0.0f, 1.0f);
     outPre = straight * outA;
     return float4(safe_f(outPre.r, 0.0f, 65000.0f), safe_f(outPre.g, 0.0f, 65000.0f), safe_f(outPre.b, 0.0f, 65000.0f), outA);
 }
@@ -1219,12 +1236,22 @@ local function hex_to_rgb(col)
     return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
 end
 
-local function run_thin_lens(w, h, str_scale, lin_flag)
+local function run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
     local ker = safe_int(bk_kernel, 0, 1, 0)
     if ker == 0 then
+        local b_rad = safe_num(bokeh_radius, 1.0, 120.0, 16.0) * str_scale
+        if not is_filter and b_rad > 0.2 then
+            local pad = math_floor(math_min(240.0, b_rad * 1.25) + 0.5)
+            if pad > 0 then
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+                w, h = obj.w, obj.h
+                if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+            end
+        end
+        if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
         obj.pixelshader("polygon_bokeh_hdr", "object", "object", {
             w, h,
-            safe_num(bokeh_radius, 1.0, 120.0, 16.0) * str_scale,
+            b_rad,
             safe_int(bokeh_blades, 0, 9, 6),
             safe_num(bokeh_rot, -360.0, 360.0, 0.0) * DEG2RAD,
             safe_num(bokeh_boost, 0.0, 5.0, 1.5),
@@ -1233,10 +1260,21 @@ local function run_thin_lens(w, h, str_scale, lin_flag)
             safe_num(bokeh_fringe, 0.0, 100.0, 0.0) * 0.01,
             0.0, 0.0
         }, "copy", "clamp")
+        return true
     else
         local rx = safe_num(gauss_rx, 0.0, 200.0, 12.0) * str_scale
         local ry = safe_num(gauss_ry, 0.0, 200.0, 12.0) * str_scale
         if rx > 0.05 or ry > 0.05 then
+            if not is_filter then
+                local px = math_floor(math_min(240.0, rx * 2.5) + 0.5)
+                local py = math_floor(math_min(240.0, ry * 2.5) + 0.5)
+                if px > 0 or py > 0 then
+                    obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+                    w, h = obj.w, obj.h
+                    if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+                end
+            end
+            if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
             local q = safe_int(gauss_quality, 0, 2, 1)
             local iters = (q == 0) and 1 or ((q == 1) and 2 or 3)
             local sub_x = rx / math_sqrt(iters)
@@ -1248,11 +1286,13 @@ local function run_thin_lens(w, h, str_scale, lin_flag)
                 obj.pixelshader("gauss_sep_1d", "cache:aul2_gblur_tmp", "object", { 1.0 / w, 0.0, sub_x, phase_h }, "copy", "clamp")
                 obj.pixelshader("gauss_sep_1d", "object", "cache:aul2_gblur_tmp", { 0.0, 1.0 / h, sub_y, phase_v }, "copy", "clamp")
             end
+            return true
         end
+        return false
     end
 end
 
-local function run_camera_dof(w, h, str_scale, lin_flag)
+local function run_camera_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     local cx, cy, cz = 0.0, 0.0, -1024.0
     local tx, ty, tz = 0.0, 0.0, 0.0
     local cam_d = 1024.0
@@ -1306,9 +1346,9 @@ local function run_camera_dof(w, h, str_scale, lin_flag)
     end
     if df_inv and df_inv ~= 0 then t = 1.0 - t end
 
-    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    local alp_fade = safe_num(df_alp, 0.0, 100.0, 0.0) * 0.01
+    local shader_alp_mul = 1.0
     if not is_filter then
-        local alp_fade = safe_num(df_alp, 0.0, 100.0, 0.0) * 0.01
         if alp_fade > 1e-4 then
             local cur_a = safe_num(obj.alpha, 0.0, 1.0, 1.0)
             obj.alpha = math_max(0.0, math_min(1.0, cur_a * (1.0 - t * alp_fade)))
@@ -1318,22 +1358,35 @@ local function run_camera_dof(w, h, str_scale, lin_flag)
             local cur_z = safe_num(obj.zoom, 0.001, 100.0, 1.0)
             obj.zoom = math_max(0.01, cur_z * math_max(0.05, 1.0 + t * zm_eff))
         end
+    elseif alp_fade > 1e-4 then
+        shader_alp_mul = math_max(0.0, math_min(1.0, 1.0 - t * alp_fade))
     end
 
     local coc_px = math_min(120.0, t * safe_num(df_blur, 0.0, 120.0, 22.0) * str_scale)
     local fog_amt = t * safe_num(df_fog, 0.0, 100.0, 0.0) * 0.01
-    if coc_px <= 0.05 and fog_amt <= 1e-4 then return end
+    if coc_px <= 0.05 and fog_amt <= 1e-4 and shader_alp_mul >= 0.9999 then return false end
+
+    if not is_filter and coc_px > 0.05 then
+        local pad = math_floor(math_min(200.0, coc_px * 1.25) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
 
     local fr, fg, fb = hex_to_rgb(is_near and df_ncol or df_fcol)
     obj.pixelshader("ps_depth_dof_bokeh", "object", "object", {
-        w, h, coc_px, safe_int(df_blades, 0, 8, 6),
+        w, h, coc_px, safe_int(df_blades, 0, 9, 6),
         safe_num(df_boost, 0.0, 4.0, 1.2), fog_amt,
-        lin_flag, 0.0,
+        lin_flag, shader_alp_mul,
         fr, fg, fb, 0.0
     }, "copy", "clamp")
+    return true
 end
 
-local function run_depthmap_dof(w, h, str_scale, lin_flag)
+local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     local depth_buf = "object"
     local sl = safe_int(dm_slot, 0, 16, 1)
     if sl >= 1 then
@@ -1343,6 +1396,16 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag)
             depth_buf = meta.name
         end
     end
+    local max_coc = safe_num(dm_max_coc, 1.0, 100.0, 24.0) * str_scale
+    if not is_filter and max_coc > 0.2 then
+        local pad = math_floor(math_min(200.0, max_coc * 1.25) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
     local far_r, far_g, far_b = hex_to_rgb(dm_fcol)
     local near_r, near_g, near_b = hex_to_rgb(dm_ncol)
     local f_scale = 2.8 / math_max(safe_num(dm_fstop, 1.0, 22.0, 2.8), 1.0)
@@ -1350,11 +1413,11 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag)
         w, h,
         safe_num(dm_focus, 0.0, 100.0, 50.0) * 0.01,
         safe_num(dm_band, 0.0, 100.0, 15.0) * 0.005,
-        safe_num(dm_max_coc, 1.0, 100.0, 24.0) * str_scale,
+        max_coc,
         safe_num(dm_near, 0.0, 400.0, 100.0) * 0.01,
         safe_num(dm_far, 0.0, 400.0, 100.0) * 0.01,
         f_scale,
-        safe_int(dm_blades, 0, 8, 6),
+        safe_int(dm_blades, 0, 9, 6),
         safe_num(dm_boost, 0.0, 4.0, 1.2),
         (dm_inv and dm_inv ~= 0) and 1.0 or 0.0,
         lin_flag,
@@ -1362,6 +1425,7 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag)
         far_r, far_g, far_b, 0.0,
         near_r, near_g, near_b, 0.0
     }, "copy", "clamp")
+    return true
 end
 
 local w, h = obj.w, obj.h
@@ -1370,32 +1434,44 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local str_scale = safe_num(strength, 0.0, 200.0, 100.0) * 0.01
 local lin_flag  = (linear_light and linear_light ~= 0) and 1.0 or 0.0
 local mix_v     = safe_num(mix_orig, 0.0, 100.0, 0.0)
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
 local preset = safe_int(lb_preset, 0, 3, 0)
+local did_proc = false
 if preset == 0 then
-    run_thin_lens(w, h, str_scale, lin_flag)
+    did_proc = run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
 elseif preset == 1 then
-    run_camera_dof(w, h, str_scale, lin_flag)
+    did_proc = run_camera_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
 elseif preset == 2 then
+    local ts_coc = safe_num(dof_max_coc, 1.0, 80.0, 18.0) * str_scale
+    if not is_filter and ts_coc > 0.2 then
+        local pad = math_floor(math_min(200.0, ts_coc * 1.25) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
     obj.pixelshader("tiltshift_dof_hdr", "object", "object", {
         w, h,
         0.5 + safe_num(dof_y, -100.0, 100.0, 0.0) * 0.005,
         safe_num(dof_angle, -90.0, 90.0, 0.0) * DEG2RAD,
         safe_num(dof_band, 1.0, 100.0, 22.0) * 0.01,
-        safe_num(dof_max_coc, 1.0, 80.0, 18.0) * str_scale,
+        ts_coc,
         safe_num(dof_boost, 0.0, 4.0, 1.2),
         lin_flag,
-        safe_int(ts_blades, 0, 8, 6),
+        safe_int(ts_blades, 0, 9, 6),
         safe_num(ts_catseye, 0.0, 100.0, 0.0) * 0.01,
         safe_num(ts_fringe, 0.0, 100.0, 0.0) * 0.01,
         0.0
     }, "copy", "clamp")
+    did_proc = true
 else
-    run_depthmap_dof(w, h, str_scale, lin_flag)
+    did_proc = run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
 end
 
-if mix_v > 0.001 then
+if did_proc and mix_v > 0.001 then
     obj.pixelshader("mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
@@ -1432,14 +1508,19 @@ end
 --group@grp_hb:硬ブラー,true
 --hide@grp_hb:mb_preset>2
 --hide@grp_hb:mb_style~=1
---track@hb_power:硬さ指数,1,16,6,0.2
 --check@hb_max_mode:最大保持,0
+--track@hb_power:硬さ指数,1,16,6,0.2
+--hide@hb_power:hb_max_mode==1
 --check@hb_teeth_on:ギザ歯化,1
 --track@hb_teeth:凹凸数,2,120,24,1
+--hide@hb_teeth:hb_teeth_on==0
 --track@hb_rand:幅乱数,0,100,55,0.5
+--hide@hb_rand:hb_teeth_on==0
 --track@hb_round:歯丸み,-100,100,0,1
+--hide@hb_round:hb_teeth_on==0
 --track@hb_pivot:歯基準,-100,100,0,1
 --track@hb_seed:歯シード,0,9999,1,1
+--hide@hb_seed:hb_teeth_on==0
 --group@grp_ab:自動追従,true
 --hide@grp_ab:mb_preset~=3
 --track@ab_shutter:シャッタ角,0,360,180,1
@@ -1794,8 +1875,8 @@ float4 onesided_blur_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float4 res = smeared;
     if (keepHead > 0.5f) {
         float ha = safe_f(head.a, 0.0f, 1.0f);
-        res.rgb = head.rgb + smeared.rgb * (1.0f - ha * 0.65f);
-        res.a = saturate(max(ha, smeared.a));
+        res.rgb = head.rgb + smeared.rgb * (1.0f - ha);
+        res.a = saturate(ha + smeared.a * (1.0f - ha));
     }
 
     float outA = safe_f(res.a, 0.0f, 1.0f);
@@ -1968,10 +2049,10 @@ local function safe_gv(key, t, def)
     return def
 end
 
-local function run_auto_velocity_blur(w, h, smps, lin_flag, fr)
+local function run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v)
     local shutter_mul = safe_num(ab_shutter, 0.0, 360.0, 180.0) / 180.0
     local gain = safe_num(ab_gain, 0.0, 500.0, 100.0) * 0.01 * shutter_mul
-    if gain <= 1e-4 then return end
+    if gain <= 1e-4 then return false end
 
     local fps = safe_num(obj.framerate, 1.0, 240.0, 60.0)
     local dt = 1.0 / fps
@@ -2052,15 +2133,26 @@ local function run_auto_velocity_blur(w, h, smps, lin_flag, fr)
     vrot = math_max(-1.8, math_min(1.8, vrot))
     vzm  = math_max(-0.65, math_min(0.65, vzm))
 
-    if spd <= 1e-3 and math_abs(vrot) <= 1e-4 and math_abs(vzm) <= 1e-4 then return end
+    if spd <= 1e-3 and math_abs(vrot) <= 1e-4 and math_abs(vzm) <= 1e-4 then return false end
 
     local chroma_px = math_min(max_px * 0.5, spd * safe_num(ab_chroma, 0.0, 300.0, 0.0) * 0.005)
+    if not is_filter then
+        local rot_pad = math_abs(vrot) * math_max(w, h) * 0.25
+        local pad = math_floor(math_min(300.0, math_max(spd * 0.6 + chroma_px, rot_pad)) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return false end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     obj.pixelshader("ps_auto_vel_blur", "object", "object", {
         w, h, lvx, lvy,
         vrot, vzm, smps, chroma_px,
         safe_int(ab_ctype, 0, 2, 0), lin_flag,
         fr, 0.0
     }, "copy", "clamp")
+    return true
 end
 
 local w, h = obj.w, obj.h
@@ -2073,33 +2165,58 @@ local smps      = safe_int(blur_samples, 8, 64, 24)
 local ang_v     = safe_num(blur_angle, -360.0, 360.0, 25.0)
 local preset    = safe_int(mb_preset, 0, 4, 0)
 local sty       = safe_int(mb_style, 0, 1, 0)
-
-if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
 local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
 if blur_anchor and blur_anchor ~= 0 and not is_saving and (preset == 1 or preset == 2) and type(obj.setanchor) == "function" then
     obj.setanchor("blur_cx,blur_cy", 0, "small")
 end
 
-local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
-local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
 local fr = safe_num(obj.frame, 0.0, 1e6, 0.0)
+local did_proc = false
 
 if preset == 3 then
-    run_auto_velocity_blur(w, h, smps, lin_flag, fr)
+    did_proc = run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v)
 elseif preset == 4 then
+    local os_l = safe_num(os_len, 0.0, 400.0, 48.0) * str_scale
+    if not is_filter and os_l > 0.2 then
+        local pad = math_floor(math_min(400.0, os_l) + 0.5)
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local rad = ang_v * DEG2RAD
     obj.pixelshader("onesided_blur_hdr", "object", "object", {
         w, h, math_cos(rad), math_sin(rad),
-        safe_num(os_len, 0.0, 400.0, 48.0) * str_scale,
+        os_l,
         safe_num(os_falloff, 0.1, 6.0, 1.8),
         smps,
         (os_keep_head and os_keep_head ~= 0) and 1.0 or 0.0,
         lin_flag, fr, 0.0, 0.0
     }, "copy", "clamp")
+    did_proc = true
 elseif sty == 0 then
     -- Soft motion blur: preset 0=dir(subMode=2), 1=radial(subMode=1), 2=rot(subMode=0 or swirl=3)
     local sub_m = (preset == 0) and 2 or ((preset == 1) and 1 or ((mb_swirl and mb_swirl ~= 0) and 3 or 0))
+    if not is_filter and str_scale > 1e-4 then
+        local pad = 0
+        if sub_m == 2 then
+            pad = math_floor(math_min(256.0, 48.0 * str_scale) + 0.5)
+        elseif math_abs(ang_v) > 0.1 then
+            pad = math_floor(math_min(200.0, math_max(w, h) * 0.12 * math_min(2.0, str_scale)) + 0.5)
+        end
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
+    local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
+    local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
     local amt = ang_v * str_scale
     if sub_m == 0 or sub_m == 3 then
         amt = amt * DEG2RAD
@@ -2109,15 +2226,32 @@ elseif sty == 0 then
         local rad = ang_v * DEG2RAD
         cu = math_cos(rad)
         cv = math_sin(rad)
-        amt = math_max(smps * 1.5, 16.0) * str_scale
+        amt = 48.0 * str_scale
     end
     obj.pixelshader("motion_blur_hdr", "object", "object", {
         w, h, sub_m, amt, cu, cv, safe_num(blur_hard, 0.0, 100.0, 20.0) * 0.01, smps,
         lin_flag, fr, safe_num(blur_bias, -100.0, 100.0, 0.0) * 0.01, 0.0
     }, "copy", "clamp")
+    did_proc = true
 else
     -- Hard / anime-teeth smear blur: preset 0=dir(hbt=2), 1=radial(hbt=1), 2=rot(hbt=0)
     local hbt = (preset == 0) and 2 or ((preset == 1) and 1 or 0)
+    if not is_filter and str_scale > 1e-4 then
+        local pad = 0
+        if hbt == 2 then
+            pad = math_floor(math_min(256.0, 48.0 * str_scale * 1.5) + 0.5)
+        elseif math_abs(ang_v) > 0.1 then
+            pad = math_floor(math_min(200.0, math_max(w, h) * 0.12 * math_min(2.0, str_scale)) + 0.5)
+        end
+        if pad > 0 then
+            obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+            w, h = obj.w, obj.h
+            if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+        end
+    end
+    if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
+    local cu = 0.5 + safe_num(blur_cx, -4000.0, 4000.0, 0.0) / w
+    local cv = 0.5 + safe_num(blur_cy, -4000.0, 4000.0, 0.0) / h
     local amt = ang_v * str_scale
     if hbt == 0 then
         amt = amt * DEG2RAD
@@ -2127,7 +2261,7 @@ else
         local rad = ang_v * DEG2RAD
         cu = math_cos(rad)
         cv = math_sin(rad)
-        amt = math_max(smps * 1.5, 24.0) * str_scale
+        amt = 48.0 * str_scale
     end
     obj.pixelshader("hard_blur_smear_hdr", "object", "object", {
         w, h, hbt, amt, safe_num(hb_power, 1.0, 16.0, 6.0), cu, cv, smps,
@@ -2139,9 +2273,10 @@ else
         safe_num(hb_pivot, -100.0, 100.0, 0.0) * 0.01,
         safe_int(hb_seed, 0, 9999, 1), 0.0, 0.0, 0.0
     }, "copy", "clamp")
+    did_proc = true
 end
 
-if mix_v > 0.001 then
+if did_proc and mix_v > 0.001 then
     obj.pixelshader("mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
@@ -2153,20 +2288,28 @@ end
 --select@ep_mode:種類=0,双辺=0,導引=1,中値=2,乱数散乱=3,桑原油=4,保辺鮮鋭=5
 --track@strength:強度,0,200,100,0.5
 --track@ep_radius:半径,1,48,6,0.5
---check@linear_light:リニア光,1
+--hide@ep_radius:ep_mode==3
 --track@mix_orig:元合成,0,100,0,0.5
 --group@grp_ep:保辺設定,true
 --hide@grp_ep:ep_mode==3
 --track@ep_sigma_color:色空間σ,0.01,1,0.18,0.01
+--hide@ep_sigma_color:ep_mode==2
+--hide@ep_sigma_color:ep_mode==4
 --track@ep_sharp:鮮鋭度,0.1,8,1.8,0.05
+--hide@ep_sharp:ep_mode<4
 --track@ep_iters:反復,1,3,1,1
 --group@grp_rn:散乱設定,true
 --hide@grp_rn:ep_mode~=3
 --select@rand_type:散乱種=0,1D方向=0,回転=1,放射=2,画素拡散=3
+--check@linear_light:リニア光,1
+--hide@linear_light:rand_type==3
 --track@rand_spread:散乱幅,0,300,24,0.5
 --track@rand_ang:散乱角,-180,180,0,0.5
+--hide@rand_ang:rand_type~=0
 --track@rand_piv:基準位置,-100,100,0,1
+--hide@rand_piv:rand_type==3
 --track@rand_samples:回数,4,48,16,1
+--hide@rand_samples:rand_type==3
 --track@rand_seed:シード,0,9999,1,1
 --[[pixelshader@ep_bilateral_gpu:
 Texture2D src : register(t0);
@@ -2198,6 +2341,7 @@ float4 ep_bilateral_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     uint am = (uint)clamp(round(algoMode), 0.0f, 3.0f);
 
     if (am == 0u) {
+        float mStep = max(radius * 0.5f, 1.0f);
         float3 vals[9];
         float lums[9];
         int idx = 0;
@@ -2205,8 +2349,8 @@ float4 ep_bilateral_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
         for (int dy = -1; dy <= 1; ++dy) {
             [unroll]
             for (int dx = -1; dx <= 1; ++dx) {
-                int2 q = clamp(ip + int2(dx, dy), int2(0, 0), int2(W - 1, H - 1));
-                float4 cs = src.Load(int3(q, 0));
+                float2 suv = saturate(uv + float2((float)dx, (float)dy) * mStep * invS);
+                float4 cs = src.SampleLevel(smp, suv, 0.0f);
                 float sa = saturate(cs.a);
                 float3 sr = (sa > 1e-5f) ? (cs.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
                 vals[idx] = sr;
@@ -2323,7 +2467,7 @@ cbuffer constant0 : register(b0) {
     float radius;
     float eps;
     float passId;
-    float pad0;
+    float mixStrength;
     float pad1;
     float pad2;
 };
@@ -2384,7 +2528,8 @@ float4 ep_guided_pass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
     float oa = saturate(orig.a);
     float3 st0 = (oa > 1e-5f) ? (orig.rgb / max(oa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
-    float3 outRgb = lerp(meanC, st0, saturate(aMean)) * oa;
+    float3 filtered = lerp(meanC, st0, saturate(aMean));
+    float3 outRgb = lerp(st0, filtered, saturate(mixStrength)) * oa;
     return float4(safe_f(outRgb.r, 0.0f, 65000.0f), safe_f(outRgb.g, 0.0f, 65000.0f), safe_f(outRgb.b, 0.0f, 65000.0f), oa);
 }
 ]]
@@ -2556,12 +2701,14 @@ if em == 0 then
         obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 1.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
     end
 elseif em == 1 then
-    local ab_cache = "cache:aul2_ep_ab"
-    obj.copybuffer(ab_cache, "object")
-    local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
-    for _ = 1, iters do
-        obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
-        obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    if str_scale > 1e-4 then
+        local ab_cache = "cache:aul2_ep_ab"
+        obj.copybuffer(ab_cache, "object")
+        local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
+        for _ = 1, iters do
+            obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+            obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+        end
     end
 elseif em == 2 then
     for _ = 1, iters do
@@ -2584,7 +2731,9 @@ elseif em == 4 then
         obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 2.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
     end
 else
-    obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 3.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+    for _ = 1, iters do
+        obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 3.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+    end
 end
 
 if mix_v > 0.001 then
@@ -2600,6 +2749,10 @@ end
 --track@kb_strength:強度,0,400,100,1
 --track@kb_radius:半径,0.5,8,1.0,0.1
 --track@kb_angle:角度,-180,180,0,0.5
+--hide@kb_angle:kb_preset<2
+--hide@kb_angle:kb_preset==3
+--hide@kb_angle:kb_preset==4
+--hide@kb_angle:kb_preset==5
 --track@kb_bias:オフセ,-1,1,0,0.02
 --check@kb_abs:絶対値,0
 --check@linear_light:リニア光,1
@@ -2818,7 +2971,7 @@ cbuffer constant0 : register(b0) {
     float dirX;
     float dirY;
     float sigma;
-    float keepAlphaPass;
+    float pad0;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3090,8 +3243,8 @@ if mode == 0 or mode == 3 then
     local sig = math_max(sz * 0.45, 0.3)
     obj.copybuffer("cache:aul2_rg_b1", "object")
     obj.copybuffer("cache:aul2_rg_b2", "object")
-    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b1", "object", { 1.0 / w, 0.0, sig, 1.0 }, "copy", "clamp")
-    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b2", "cache:aul2_rg_b1", { 0.0, 1.0 / h, sig, 1.0 }, "copy", "clamp")
+    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b1", "object", { 1.0 / w, 0.0, sig, 0.0 }, "copy", "clamp")
+    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b2", "cache:aul2_rg_b1", { 0.0, 1.0 / h, sig, 0.0 }, "copy", "clamp")
     blur_buf = "cache:aul2_rg_b2"
 end
 

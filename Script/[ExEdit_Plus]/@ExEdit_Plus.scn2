@@ -105,16 +105,16 @@ else
 	vx = 0
 end
 local x = t - math_floor(t)
+obj.setoption("drawtarget", "tempbuffer", obj.screen_w, obj.screen_h)
 if t >= 0.0 then
 	obj.load("framebuffer")
 	local ow, oh = obj.w, obj.h
 	obj.draw(vx * x * ow, vy * x * oh, 0)
 	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
 elseif t + 1.0 >= 0.0 then
-	obj.copybuffer("tempbuffer", "framebuffer")
 	local ow, oh = obj.w, obj.h
 	obj.draw(vx * x * ow, vy * x * oh, 0)
-	obj.load("tempbuffer")
+	obj.load("framebuffer")
 	ow, oh = obj.w, obj.h
 	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
 else
@@ -122,11 +122,15 @@ else
 	obj.draw(vx * x * ow, vy * x * oh, 0)
 	obj.draw(vx * (x - 1.0) * ow, vy * (x - 1.0) * oh, 0)
 end
+obj.copybuffer("object", "tempbuffer")
+local blur_v = math.min(2000, math.max(0, (b == b and b or 0) * (obj.check0 and obj.screen_w or obj.screen_h)))
 if obj.check0 then
-	obj.effect("ぼかし", "縦横比", 100, "範囲", math.min(2000, math.max(0, (b == b and b or 0) * obj.screen_w)))
+	obj.effect("ぼかし", "縦横比", 100, "範囲", blur_v, "サイズ固定", 1)
 else
-	obj.effect("ぼかし", "縦横比", -100, "範囲", math.min(2000, math.max(0, (b == b and b or 0) * obj.screen_h)))
+	obj.effect("ぼかし", "縦横比", -100, "範囲", blur_v, "サイズ固定", 1)
 end
+obj.setoption("drawtarget", "framebuffer")
+obj.draw()
 
 @図形ワイプ
 --label:ExEdit_Plus
@@ -226,6 +230,9 @@ obj.load("figure", fig, base_c, v * 0.25)
 obj.effect("凸エッジ", "幅", v * edge_w / 400.0, "角度", edge_r, "高さ", edge_h)
 local inv_n = 1.0 / n_cnt
 local use_rnd_col = (color == nil)
+if use_rnd_col then
+	obj.copybuffer("cache:ex_hide_fig", "object")
+end
 local seed_base = (obj.id or obj.layer or 1) * 97 + 13
 local function r01(i, ch)
 	if ok_mlib and mlib.rand01 then
@@ -235,6 +242,7 @@ local function r01(i, ch)
 end
 for i = 0, n_cnt do
 	if use_rnd_col then
+		obj.copybuffer("object", "cache:ex_hide_fig")
 		local c = r01(i, 0) - 0.5
 		if c < 0.0 then
 			c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * -c) * 255)
@@ -300,12 +308,16 @@ local function r01(i, ch)
 end
 obj.load("figure", fig, base_c, v * 0.25)
 obj.effect("凸エッジ", "幅", v * edge_w / 400.0, "角度", edge_r, "高さ", edge_h)
+if use_rnd_col then
+	obj.copybuffer("cache:ex_hiderad_fig", "object")
+end
 local ts1 = time * (s + 1.0)
 for i = 0, n_cnt do
 	local p = 1.0 - i * inv_n
 	local t = ts1 - p * s
 	if t > 0.0 and t < 1.0 then
 		if use_rnd_col then
+			obj.copybuffer("object", "cache:ex_hiderad_fig")
 			local c = r01(i, 0) - 0.5
 			if c < 0.0 then
 				c = math_floor(math_cos(math_pi * c) * 255) * 256 + math_floor(math_sin(math_pi * -c) * 255)

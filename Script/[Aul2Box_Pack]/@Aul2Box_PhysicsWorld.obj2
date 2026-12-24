@@ -17,12 +17,16 @@
 --group:境界壁,true
 --check@floor_on:床有効,1
 --track@floor_y:床Y,-2000,2000,300,1
+--hide@floor_y:floor_on==0
 --check@ceil_on:天井有効,0
 --track@ceil_y:天井Y,-2000,2000,-340,1
+--hide@ceil_y:ceil_on==0
 --check@left_on:左壁有効,1
 --track@left_x:左壁X,-3000,3000,-600,1
+--hide@left_x:left_on==0
 --check@right_on:右壁有効,1
 --track@right_x:右壁X,-3000,3000,600,1
+--hide@right_x:right_on==0
 --group:斜面地形,true
 --track@slope_n:斜面数,0,4,1,1
 --value@slope_pts:斜面座標,{-360,180,360,260,-420,-40,-120,80,120,80,420,-40,-200,290,200,290}
@@ -30,8 +34,11 @@
 --group:表示設定,true
 --select@debug_mode:表示形式=1,非表示=0,枠のみ=1,枠と速度=2
 --color@wall_col:壁面色,0x38bdf8
+--hide@wall_col:debug_mode==0
 --color@body_col:剛体色,0xf97316
+--hide@body_col:debug_mode==0
 --track@line_w:線幅,1,12,2.5,0.2
+--hide@line_w:debug_mode==0
 
 local raw_type   = _G.type
 local math_cos   = math.cos
@@ -239,8 +246,13 @@ local function step_world_bus(world, target_frame, fps)
 
     local ids = {}
     local n_ids = 0
+    local cur_ep = world.frame_epoch
     for id, sp in pairs(specs) do
-        if raw_type(sp) == "table" then n_ids = n_ids + 1; ids[n_ids] = id end
+        if raw_type(sp) ~= "table" or (cur_ep and sp.epoch and (cur_ep - sp.epoch) > 2) then
+            specs[id] = nil
+        else
+            n_ids = n_ids + 1; ids[n_ids] = id
+        end
     end
     if n_ids == 0 then world.last_states = {}; return world.last_states end
     tbl_sort(ids, sort_ids)

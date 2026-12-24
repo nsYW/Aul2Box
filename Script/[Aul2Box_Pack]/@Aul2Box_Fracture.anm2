@@ -370,6 +370,9 @@ end
 --track@sw_ang:基準角度,-180,180,-28,0.5
 --track@sw_slide:ズレ量,0,1500,220,1
 --track@sw_seed:乱数種,0,9999,1,1
+--hide@sw_seed:cut_mode==1
+--hide@sw_seed:cut_mode==2
+--hide@sw_seed:cut_mode==4
 --group@grp_sw:斬撃設定,true
 --hide@grp_sw:cut_mode~=0
 --track@sw_pause:溜め時間,0,60,22,0.5
@@ -676,8 +679,10 @@ if mode == 4 then
         local rad = r
         if rshape == 1 then
             rad = r * 1.41421356
+        elseif rshape == 2 then
+            rad = r * (1.0 / 0.8660254)
         elseif rshape == 3 then
-            rad = (k % 2 == 0) and r or (r * 0.52)
+            rad = (k % 2 == 0) and (r / 0.52) or r
         end
         return math_cos(a) * rad, math_sin(a) * rad
     end
@@ -1464,7 +1469,9 @@ if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
 --track@dm_prog:進行度,0,100,45,0.1
 --select@dm_style:崩落様式=0,横ドミノ=0,縦ドミノ=1,下から崩=2,上から崩=3,中央波崩=4,斜め崩落=5
 --track@dm_cols:横分割,1,32,10,1
+--hide@dm_cols:dm_style==1
 --track@dm_rows:縦分割,1,32,6,1
+--hide@dm_rows:dm_style==0
 --trackgroup@dm_cols,dm_rows:分割数
 --track@dm_stagger:連鎖遅延,5,90,55,0.5
 --track@dm_pitch:倒れ角度,15,360,95,1
@@ -1479,6 +1486,7 @@ if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
 --track@dm_frz2:停止終了,0,100,100,0.5
 --hide@dm_frz2:dm_style~=5
 --track@dm_seed:乱数種,0,9999,1,1
+--hide@dm_seed:dm_style<2
 
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -1755,8 +1763,6 @@ Texture2D src    : register(t0);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float width;
-    float height;
     float prog;
     float noiseScale;
     float warpAmt;
@@ -1767,6 +1773,8 @@ cbuffer constant0 : register(b0) {
     float dirY;
     float seedVal;
     float pad0;
+    float pad1;
+    float pad2;
 };
 
 float2 hash22_bn(float2 p, float sd) {
@@ -2003,13 +2011,13 @@ if mode == 0 then
     if not has_ps then return end
     local ang = safe_clamp(bn_ang, -180.0, 180.0, -90.0) * DEG2RAD
     obj.pixelshader("fbm_burn_blackbody", "object", "object", {
-        w, h, prog,
+        prog,
         safe_clamp(bn_scale, 10.0, 400.0, 85.0),
         safe_clamp(bn_warp, 0.0, 100.0, 55.0) * 0.01,
         safe_clamp(bn_width, 1.0, 50.0, 14.0),
         safe_clamp(bn_temp, 1200.0, 8000.0, 3400.0),
         safe_clamp(bn_hdr, 0.5, 8.0, 2.4),
-        math_cos(ang), math_sin(ang), sd, 0.0
+        math_cos(ang), math_sin(ang), sd, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif mode == 1 then
     if not has_ps then return end
@@ -2032,16 +2040,53 @@ else
     if not sc_mod or raw_type(sc_mod.ccl_label) ~= "function" then return end
     local d, pw, ph = obj.getpixeldata("object", "rgba")
     if not d or pw <= 0 or ph <= 0 then return end
-    local ath = math_floor(safe_clamp(ccl_ath, 1, 255, 16))
-    local conn = (math_floor(safe_clamp(ccl_conn, 4, 8, 8)) >= 8) and 8 or 4
-    local ok, res = pcall(sc_mod.ccl_label, d, pw, ph, ath, conn)
-    if not ok or not res then return end
-    local cnt, boxes, labels = res.num_labels, res.bboxes, res.labels
-    if raw_type(cnt) ~= "number" or cnt <= 0 or raw_type(boxes) ~= "table" or raw_type(labels) ~= "table" then return end
     local ok_ffi, ffi = pcall(require, "ffi")
     if not ok_ffi or not ffi then return end
+    local ath = math_floor(safe_clamp(ccl_ath, 1, 255, 16))
+    local conn = (math_floor(safe_clamp(ccl_conn, 4, 8, 8)) >= 8) and 8 or 4
     _G._AUL2_PIX_PIN = d
     local src_u32 = ffi.cast("const uint32_t*", d)
+    local src_u8 = ffi.cast("const uint8_t*", d)
+    local total_px = pw * ph
+    local sample_step = math_max(1, math_floor(total_px / 8192))
+    local n_samp, n_opaq, min_l, max_l = 0, 0, 255, 0
+    for idx = 0, total_px - 1, sample_step do
+        local o = idx * 4
+        n_samp = n_samp + 1
+        if src_u8[o + 3] >= ath then n_opaq = n_opaq + 1 end
+        local lum = math_floor(0.2126 * src_u8[o] + 0.7152 * src_u8[o + 1] + 0.0722 * src_u8[o + 2] + 0.5)
+        if lum < min_l then min_l = lum end
+        if lum > max_l then max_l = lum end
+    end
+    local ok, res = pcall(sc_mod.ccl_label, d, pw, ph, ath, conn)
+    local cnt = (ok and res and raw_type(res.num_labels) == "number") and res.num_labels or 0
+    if n_samp > 0 and (n_opaq / n_samp) > 0.98 and cnt <= 1 and (max_l - min_l) >= 8 then
+        obj.setoption("drawtarget", "tempbuffer", pw, ph)
+        local md = obj.getpixeldata("tempbuffer", "rgba")
+        if md then
+            _G._AUL2_PIX_PIN = { d, md }
+            local m_u8 = ffi.cast("uint8_t*", md)
+            for idx = 0, total_px - 1 do
+                local o = idx * 4
+                local r, g, b = src_u8[o], src_u8[o + 1], src_u8[o + 2]
+                local lum = math_floor(0.2126 * r + 0.7152 * g + 0.0722 * b + 0.5)
+                if lum < 0 then lum = 0 elseif lum > 255 then lum = 255 end
+                m_u8[o] = r; m_u8[o + 1] = g; m_u8[o + 2] = b; m_u8[o + 3] = lum
+            end
+            local luma_th = math_floor(min_l + (max_l - min_l) * (0.35 + (ath / 255.0) * 0.55) + 0.5)
+            luma_th = math_max(1, math_min(254, luma_th))
+            local ok_l, res_l = pcall(sc_mod.ccl_label, md, pw, ph, luma_th, conn)
+            if ok_l and res_l and raw_type(res_l.num_labels) == "number" and res_l.num_labels >= 1 then
+                ok, res = ok_l, res_l
+            end
+            _G._AUL2_PIX_PIN = d
+        end
+        obj.setoption("drawtarget", "framebuffer")
+    end
+    if not ok or not res then _G._AUL2_PIX_PIN = nil; return end
+    cnt = res.num_labels
+    local boxes, labels = res.bboxes, res.labels
+    if raw_type(cnt) ~= "number" or cnt <= 0 or raw_type(boxes) ~= "table" or raw_type(labels) ~= "table" then _G._AUL2_PIX_PIN = nil; return end
     local spread = safe_clamp(ccl_spread, 0.0, 1000.0, 120.0) * prog
     local rot_max = safe_clamp(ccl_rot, -360.0, 360.0, 45.0) * prog
     local tgt = math_floor(safe_clamp(ccl_target, 0, 100, 0))

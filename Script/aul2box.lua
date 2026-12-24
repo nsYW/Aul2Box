@@ -4790,7 +4790,7 @@ do
         if not lut or not lut.size or not lut.data then return false end
         cache_name = cache_name or "cache:aul2_lut3d"
         local N = lut.size
-        obj.clearbuffer("tempbuffer", N * N, N, 0x000000)
+        obj.clearbuffer("tempbuffer", N * N, N)
         local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
         if pdata and HAS_FFI then
             _G._AUL2_PIX_PIN = pdata
@@ -4830,12 +4830,25 @@ do
         return true
     end
 
+    local _fluid_step_dims = {}
+
     function B.fluid_gpu_step(opts)
         opts = opts or {}
         local w, h = get_wh(opts)
         local vel_a, vel_b = opts.vel_a or "cache:aul2_fl_va", opts.vel_b or "cache:aul2_fl_vb"
         local dye_a, dye_b = opts.dye_a or "cache:aul2_fl_da", opts.dye_b or "cache:aul2_fl_db"
         local div_c, pr_a, pr_b, obs = opts.div or "cache:aul2_fl_div", opts.pr_a or "cache:aul2_fl_pa", opts.pr_b or "cache:aul2_fl_pb", opts.obs or "cache:aul2_fl_obs"
+        local dim_key = vel_a .. ":" .. tostring(w) .. "x" .. tostring(h)
+        if opts.reset or _fluid_step_dims[vel_a] ~= dim_key then
+            _fluid_step_dims[vel_a] = dim_key
+            obj.clearbuffer(vel_a, w, h)
+            obj.clearbuffer(vel_b, w, h)
+            obj.clearbuffer(dye_a, w, h)
+            obj.clearbuffer(dye_b, w, h)
+            obj.clearbuffer(div_c, w, h)
+            obj.clearbuffer(pr_a, w, h)
+            obj.clearbuffer(pr_b, w, h)
+        end
         local dt = opts.dt or 1.0
         local use_mc = (opts.maccormack ~= false) and 1.0 or 0.0
         local use_ob = opts.use_obstacle and 1.0 or 0.0
@@ -4865,6 +4878,9 @@ do
             dR * boost, dG * boost, dB * boost, 1.0, sp_act, 0.0, 0.0
         }, "copy", "clamp")
         obj.copybuffer(dye_a, dye_b)
+        if opts.target then
+            obj.copybuffer(opts.target, dye_a)
+        end
         return true
     end
 

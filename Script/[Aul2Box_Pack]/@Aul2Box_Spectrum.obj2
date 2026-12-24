@@ -11,11 +11,14 @@
 --hide@vis_decay:bar_mode>3
 --colorlist@vis_cols:低域色|中域色|高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@vis_mirror:鏡像対称,1
+--hide@vis_mirror:bar_mode==6
 --check@vis_peaks:ピーク帽,1
---hide@vis_peaks:bar_mode>3
+--hide@vis_peaks:bar_mode~=0
 --track@vis_beat_pulse:ビート拡,0,100,18,1
+--hide@vis_beat_pulse:bar_mode==6
 --check@vis_hdr_glow:発光暈し,1
 --track@vis_glow_int:発光強度,0,3,1.0,0.05
+--hide@vis_glow_int:vis_hdr_glow==0
 --group@grp_b2:2D設定,true
 --hide@grp_b2:bar_mode~=0
 --track@m0_bars:バー本数,12,84,84,1
@@ -28,6 +31,7 @@
 --track@m4_cols:列数,8,64,32,1
 --track@m4_rows:履歴行数,4,32,16,1
 --track@m4_pitch:俯角,5,75,32,0.5
+--hide@m4_pitch:bar_mode==2
 --track@m4_yaw:旋回角,-180,180,22,0.5
 --track@m4_height:山高さ,20,500,180,2
 --group@grp_mir:MIR解析,true
@@ -159,7 +163,7 @@ local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and 
 
 _G._AU2_VIS_BAR = _G._AU2_VIS_BAR or {}
 _G._AU2_VIS_BAR_SEQ = (_G._AU2_VIS_BAR_SEQ or 0) + 1
-local vkey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local sr_sig = math_floor(sr + 0.5)
 local nat = G.native()
 local vst = _G._AU2_VIS_BAR[vkey]
@@ -205,6 +209,18 @@ if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "fu
             vst.mir_h = hnd
             vst.mir_sr = sr_sig
             vst.mir_gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, hnd)) or nil
+            if not vst.mir_gc and type(nat.destroy) == "function" then
+                local ok_f, ffi = pcall(require, "ffi")
+                if ok_f and ffi and type(hnd) == "cdata" then
+                    pcall(ffi.gc, hnd, function(x) pcall(nat.destroy, x) end)
+                elseif type(newproxy) == "function" then
+                    local px = newproxy(true)
+                    local mt = getmetatable(px)
+                    local h_ref, d_fn = hnd, nat.destroy
+                    mt.__gc = function() pcall(d_fn, h_ref) end
+                    vst.mir_gc = px
+                end
+            end
         else
             vst.mir_h, vst.mir_gc, vst.mir_sr = nil, nil, 0
         end
@@ -338,7 +354,7 @@ local function sample_bin(arr, idx1, total_n)
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts = {}
 local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
     local pr,pg,pb = r*a, g*a, b*a
@@ -523,6 +539,16 @@ elseif mode == 4 then
                 math_cos(a0) * r_out, math_sin(a0) * r_out, 0,
                 cr * boost, cg * boost, cb * boost, 0.95
             )
+            if vis_mirror ~= 0 then
+                local r_neg = math_max(12.0, r_in - math_max(3.0, (bins84[i] or 0.0) * r_max * 0.35))
+                add_quad(
+                    math_cos(a0) * r_neg, math_sin(a0) * r_neg, 0,
+                    math_cos(a1) * r_neg, math_sin(a1) * r_neg, 0,
+                    math_cos(a1) * r_in,  math_sin(a1) * r_in,  0,
+                    math_cos(a0) * r_in,  math_sin(a0) * r_in,  0,
+                    cr * 0.55, cg * 0.55, cb * 0.55, 0.55
+                )
+            end
         end
     else
         local r_base = math_min(w, h) * 0.08 * pulse_sc
@@ -544,6 +570,16 @@ elseif mode == 4 then
                 math_cos(a0) * (rr + thick * 0.5), math_sin(a0) * (rr + thick * 0.5), 0,
                 cr * boost, cg * boost, cb * boost, 0.95
             )
+            if vis_mirror ~= 0 then
+                local ma0, ma1 = a0 + math_pi, a1 + math_pi
+                add_quad(
+                    math_cos(ma0) * (rr - thick * 0.4), math_sin(ma0) * (rr - thick * 0.4), 0,
+                    math_cos(ma1) * (rr - thick * 0.4), math_sin(ma1) * (rr - thick * 0.4), 0,
+                    math_cos(ma1) * (rr + thick * 0.4), math_sin(ma1) * (rr + thick * 0.4), 0,
+                    math_cos(ma0) * (rr + thick * 0.4), math_sin(ma0) * (rr + thick * 0.4), 0,
+                    cr * 0.55, cg * 0.55, cb * 0.55, 0.52
+                )
+            end
         end
     end
     if show_chr then
@@ -705,13 +741,17 @@ end
 --track@vis_decay:平滑減衰,0.05,0.98,0.78,0.01
 --colorlist@vis_cols:低域色|中域色|高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@vis_mirror:鏡像対称,1
+--hide@vis_mirror:ring_mode==1
 --check@vis_peaks:ピーク帽,1
+--hide@vis_peaks:ring_mode==1
 --track@vis_beat_pulse:ビート拡,0,100,18,1
 --check@vis_hdr_glow:発光暈し,1
 --track@vis_glow_int:発光強度,0,3,1.0,0.05
+--hide@vis_glow_int:vis_hdr_glow==0
 --track@m1_radius:基本半径,20,900,170,1
 --track@m1_bar_h:最大長さ,20,600,170,1
 --track@m1_gap:隙間比率,0,80,22,1
+--hide@m1_gap:ring_mode==2
 --group@grp_r0:円設定,true
 --hide@grp_r0:ring_mode~=0
 --track@m1_bars:リング数,12,168,84,1
@@ -828,17 +868,65 @@ local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
 _G._AU2_VIS_RING = _G._AU2_VIS_RING or {}
-local vkey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AU2_VIS_RING_SEQ = (_G._AU2_VIS_RING_SEQ or 0) + 1
+local sr_sig = math_floor(sr + 0.5)
+local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
+local nat = G.native()
 local vst = _G._AU2_VIS_RING[vkey]
 if not vst or frame < vst.last_frame or frame == 0 then
-    vst = { last_frame = -1, mir_h = vst and vst.mir_h or nil, smooth84 = {}, peak84 = {}, peak_vel = {}, prev_log = {}, flux_env = 0.0 }
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_VIS_RING) do
+        if k ~= vkey then
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+    end
+    if n_live >= 32 and oldest_k then
+        local ev = _G._AU2_VIS_RING[oldest_k]
+        if type(ev) == "table" and ev.mir_h and nat and type(nat.destroy) == "function" then pcall(nat.destroy, ev.mir_h) end
+        _G._AU2_VIS_RING[oldest_k] = nil
+    end
+    vst = {
+        last_frame = -1,
+        mir_h = vst and vst.mir_h or nil,
+        mir_gc = vst and vst.mir_gc or nil,
+        mir_sr = vst and vst.mir_sr or 0,
+        smooth84 = {}, peak84 = {}, peak_vel = {}, prev_log = {}, flux_env = 0.0,
+        seq = _G._AU2_VIS_RING_SEQ
+    }
     for i = 1, 84 do vst.smooth84[i], vst.peak84[i], vst.peak_vel[i], vst.prev_log[i] = 0, 0, 0, 0 end
     _G._AU2_VIS_RING[vkey] = vst
+else
+    vst.seq = _G._AU2_VIS_RING_SEQ
 end
 
-local raw84, nat, used_native = {}, G.native(), false
+local raw84, used_native = {}, false
 if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-    if not vst.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then vst.mir_h = hnd end end
+    local valid_h = (vst.mir_h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(vst.mir_h))
+    if not valid_h or vst.mir_sr ~= sr_sig then
+        if vst.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, vst.mir_h) end
+        local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+        if ok_c and hnd then
+            vst.mir_h = hnd
+            vst.mir_sr = sr_sig
+            vst.mir_gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, hnd)) or nil
+            if not vst.mir_gc and type(nat.destroy) == "function" then
+                local ok_f, ffi = pcall(require, "ffi")
+                if ok_f and ffi and type(hnd) == "cdata" then
+                    pcall(ffi.gc, hnd, function(x) pcall(nat.destroy, x) end)
+                elseif type(newproxy) == "function" then
+                    local px = newproxy(true)
+                    local mt = getmetatable(px)
+                    local h_ref, d_fn = hnd, nat.destroy
+                    mt.__gc = function() pcall(d_fn, h_ref) end
+                    vst.mir_gc = px
+                end
+            end
+        else
+            vst.mir_h, vst.mir_gc, vst.mir_sr = nil, nil, 0
+        end
+    end
     if vst.mir_h then
         local ok_q, b84 = pcall(nat.audio_cqt, vst.mir_h, pcm_buf, sr)
         if ok_q and type(b84) == "table" and #b84 >= 84 then raw84 = b84; used_native = true end
@@ -894,7 +982,7 @@ local function sample_bin(arr, idx1, total_n)
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts = {}
 local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
     local pr,pg,pb = r*a, g*a, b*a
@@ -1043,15 +1131,17 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --check@vis_mirror:鏡像対称,1
 --check@vis_hdr_glow:発光暈し,1
 --track@vis_glow_int:発光強度,0,3,1.0,0.05
+--hide@vis_glow_int:vis_hdr_glow==0
 --track@m5_pts:解像度,32,512,240,4
 --track@m5_amp:波形振幅,10,600,150,1
 --track@m5_thick:線太さ,1,60,4.5,0.5
+--check@m5_trigger:ゼロ安定,1
+--hide@m5_trigger:osc_mode>1
 --group@grp_os:オシロ設定,true
 --hide@grp_os:osc_mode~=0
 --track@m5_trails:履歴段数,1,32,14,1
 --track@m5_scroll_y:縦ずらし,-120,120,18,0.5
 --track@m5_scroll_x:横ずらし,-120,120,-8,0.5
---check@m5_trigger:ゼロ安定,1
 --check@m5_grid:目盛線,1
 --group@grp_rb:帯波設定,true
 --hide@grp_rb:osc_mode~=1
@@ -1155,11 +1245,23 @@ local ok_p, n_pcm, _, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2
 local has_pcm = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 
 _G._AU2_VIS_OSC = _G._AU2_VIS_OSC or {}
-local vkey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AU2_VIS_OSC_SEQ = (_G._AU2_VIS_OSC_SEQ or 0) + 1
+local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)))
 local vst = _G._AU2_VIS_OSC[vkey]
 if not vst or frame < vst.last_frame or frame == 0 then
-    vst = { last_frame = -1, wave_history = {} }
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_VIS_OSC) do
+        if k ~= vkey then
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+    end
+    if n_live >= 32 and oldest_k then _G._AU2_VIS_OSC[oldest_k] = nil end
+    vst = { last_frame = -1, wave_history = {}, seq = _G._AU2_VIS_OSC_SEQ }
     _G._AU2_VIS_OSC[vkey] = vst
+else
+    vst.seq = _G._AU2_VIS_OSC_SEQ
 end
 
 if frame ~= vst.last_frame then
@@ -1199,7 +1301,7 @@ if frame ~= vst.last_frame then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts = {}
 local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
     local pr,pg,pb = r*a, g*a, b*a
@@ -1307,14 +1409,18 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --track@v3_amp:最大高さ,20,600,190,2
 --track@v3_twist:ひねり,-720,720,45,1
 --track@v3_gap:隙間比率,0,80,22,1
+--hide@v3_gap:v3_mode>2
 --track@v3_lw:線幅,0.8,16,2.4,0.2
+--hide@v3_lw:v3_mode==0
 --track@v3_pitch:俯角,-85,85,26,0.5
 --track@v3_yaw:旋回角,-360,360,24,0.5
 --track@v3_spin:自動回転,-180,180,16,0.5
 --check@v3_mirror:鏡像対称,1
+--hide@v3_mirror:v3_mode==5
 --colorlist@v3_cols:低域色|中域色|高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@v3_glow:発光暈し,1
 --track@v3_gint:発光強度,0,3,1.0,0.05
+--hide@v3_gint:v3_glow==0
 
 --[[pixelshader@ps_vis_hdr_3d:
 Texture2D src : register(t0);
@@ -1426,17 +1532,65 @@ local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
 _G._AU2_VIS_3D = _G._AU2_VIS_3D or {}
-local vkey = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+_G._AU2_VIS_3D_SEQ = (_G._AU2_VIS_3D_SEQ or 0) + 1
+local sr_sig = math_floor(sr + 0.5)
+local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
+local nat = G.native()
 local vst = _G._AU2_VIS_3D[vkey]
 if not vst or frame < vst.last_frame or frame == 0 then
-    vst = { last_frame = -1, mir_h = vst and vst.mir_h or nil, smooth84 = {}, prev_log = {}, flux_env = 0.0, history = {} }
+    local n_live, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(_G._AU2_VIS_3D) do
+        if k ~= vkey then
+            n_live = n_live + 1
+            local s = (type(v) == "table" and v.seq) or 0
+            if s < oldest_seq then oldest_seq = s; oldest_k = k end
+        end
+    end
+    if n_live >= 32 and oldest_k then
+        local ev = _G._AU2_VIS_3D[oldest_k]
+        if type(ev) == "table" and ev.mir_h and nat and type(nat.destroy) == "function" then pcall(nat.destroy, ev.mir_h) end
+        _G._AU2_VIS_3D[oldest_k] = nil
+    end
+    vst = {
+        last_frame = -1,
+        mir_h = vst and vst.mir_h or nil,
+        mir_gc = vst and vst.mir_gc or nil,
+        mir_sr = vst and vst.mir_sr or 0,
+        smooth84 = {}, prev_log = {}, flux_env = 0.0, history = {},
+        seq = _G._AU2_VIS_3D_SEQ
+    }
     for i = 1, 84 do vst.smooth84[i], vst.prev_log[i] = 0.0, 0.0 end
     _G._AU2_VIS_3D[vkey] = vst
+else
+    vst.seq = _G._AU2_VIS_3D_SEQ
 end
 
-local raw84, nat, used_native = {}, G.native(), false
+local raw84, used_native = {}, false
 if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-    if not vst.mir_h then local ok_c, hnd = pcall(nat.audio_mir_create, sr); if ok_c and hnd then vst.mir_h = hnd end end
+    local valid_h = (vst.mir_h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(vst.mir_h))
+    if not valid_h or vst.mir_sr ~= sr_sig then
+        if vst.mir_h and type(nat.destroy) == "function" then pcall(nat.destroy, vst.mir_h) end
+        local ok_c, hnd = pcall(nat.audio_mir_create, sr)
+        if ok_c and hnd then
+            vst.mir_h = hnd
+            vst.mir_sr = sr_sig
+            vst.mir_gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, hnd)) or nil
+            if not vst.mir_gc and type(nat.destroy) == "function" then
+                local ok_f, ffi = pcall(require, "ffi")
+                if ok_f and ffi and type(hnd) == "cdata" then
+                    pcall(ffi.gc, hnd, function(x) pcall(nat.destroy, x) end)
+                elseif type(newproxy) == "function" then
+                    local px = newproxy(true)
+                    local mt = getmetatable(px)
+                    local h_ref, d_fn = hnd, nat.destroy
+                    mt.__gc = function() pcall(d_fn, h_ref) end
+                    vst.mir_gc = px
+                end
+            end
+        else
+            vst.mir_h, vst.mir_gc, vst.mir_sr = nil, nil, 0
+        end
+    end
     if vst.mir_h then
         local ok_q, b84 = pcall(nat.audio_cqt, vst.mir_h, pcm_buf, sr)
         if ok_q and type(b84) == "table" and #b84 >= 84 then raw84 = b84; used_native = true end
@@ -1496,7 +1650,7 @@ local function proj3(x, y, z)
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts = {}
 local function add_quad(x0,y0, x1,y1, x2,y2, x3,y3, r,g,b,a)
     local pr,pg,pb = r*a, g*a, b*a

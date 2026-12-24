@@ -10,6 +10,8 @@
 --track@pp_zsep:深度差,0,100,20,0.5
 --hide@pp_zsep:pp_zsort==0
 --track@pp_pad:余白拡張,0,400,0,1
+--hide@pp_pad:pp_zsort==1
+--hide@pp_pad:filter==1
 --select@pp_layout:基準配置=0,自動=0,手動=1
 --check@pp_show:ピン表示,1
 --value@pp_dst:目標,{}
@@ -544,7 +546,6 @@ cbuffer constant0 : register(b0) {
     float height;
     float mode;
     float samplerMode;
-    float edgeMode;
     float centerU;
     float centerV;
     float p0;
@@ -552,9 +553,6 @@ cbuffer constant0 : register(b0) {
     float p2;
     float p3;
     float p4;
-    float p5;
-    float p6;
-    float p7;
     float pad0;
 };
 
@@ -891,8 +889,8 @@ else
 end
 
 obj.pixelshader("optical_warp", "object", "object", {
-    w, h, mode_i, sampler_i, edge_i, cu, cv,
-    p0, p1v, p2v, p3v, p4v, 0.0, 0.0, 0.0, 0.0
+    w, h, mode_i, sampler_i, cu, cv,
+    p0, p1v, p2v, p3v, p4v, 0.0
 }, "copy", smp_str)
 
 local ca_str_v = safe_num(ca_str, 0.0, 10.0, 0.0)
@@ -901,7 +899,7 @@ local vig_v    = safe_num(vignette, 0.0, 2.0, 0.0)
 if ca_str_v > 1e-4 or math_abs(ca_hue_v) > 1e-3 or vig_v > 1e-4 then
     obj.pixelshader("optical_ca_vig", "object", "object", {
         ca_str_v, cu, cv, safe_num(ca_rad_pow, 0.5, 3.0, 1.4), safe_num(ca_tang, -2.0, 2.0, 0.0), ca_hue_v * DEG2RAD, vig_v, 0.0
-    }, "copy", "clamp")
+    }, "copy", smp_str)
 end
 
 @四点透視
@@ -1204,7 +1202,9 @@ obj.pixelshader("dlt_homography", "object", "object", {
 --require:2003500
 --select@cf_mode:種類=0,メビウス=0,渦巻=1,双曲円板=2
 --track@center_x:中心X,-2000,2000,0,0.5
+--hide@center_x:cf_mode==2
 --track@center_y:中心Y,-2000,2000,0,0.5
+--hide@center_y:cf_mode==2
 --trackgroup@center_x,center_y:ConfCenter
 --check@analytic_aa:解析AA,1
 --hide@analytic_aa:cf_mode==2
@@ -1365,11 +1365,11 @@ if cm == 0 then
     local rt = safe_num(mob_ratio, 0.0, 100.0, 100.0) * 0.01
     if use_aa and B and type(B.conformal_mobius_droste) == "function" then
         local ok = pcall(B.conformal_mobius_droste, "object", "object", {
-            w = w, h = h, mode = 0, r1 = 0.25, r2 = 0.85, branches = 1.0, twists = 0.0,
+            w = w, h = h, mode = 1, r1 = 0.25, r2 = 0.85, branches = 1.0, twists = 0.0,
             zoom = safe_num(math_sqrt(ra * ra + ia * ia), 0.1, 4.0, 1.0),
             rot_deg = math_atan2(ia, ra) / DEG2RAD,
-            shift_x = rb * 0.5 + rc * 0.35,
-            shift_y = ib * 0.5 + ic * 0.35,
+            shift_x = (cu - 0.5) * 2.0 + (rb * 0.5 + rc * 0.35) * rt,
+            shift_y = (cv - 0.5) * 2.0 + (ib * 0.5 + ic * 0.35) * rt,
             time = rt
         })
         if ok then return end
@@ -1385,7 +1385,7 @@ elseif cm == 1 then
     local ang = safe_num(droste_angle, -3600.0, 3600.0, 0.0)
     if use_aa and B and type(B.conformal_mobius_droste) == "function" then
         local ok = pcall(B.conformal_mobius_droste, "object", "object", {
-            w = w, h = h, mode = 1, r1 = ri, r2 = ro, branches = st, twists = 1.0,
+            w = w, h = h, mode = 0, r1 = ri, r2 = ro, branches = st, twists = 1.0,
             zoom = 1.0, rot_deg = ang, shift_x = (cu - 0.5) * 2.0, shift_y = (cv - 0.5) * 2.0, time = rep
         })
         if ok then return end
@@ -1409,7 +1409,7 @@ else
         if ok then return end
     end
     obj.pixelshader("conformal_local_ps", "object", "object", {
-        w, h, 2.0, cu, cv, pp, qq, zm, rt * DEG2RAD, px, py, 0.0
+        w, h, 2.0, 0.5, 0.5, pp, qq, zm, rt * DEG2RAD, px, py, 0.0
     }, "copy", "loop")
 end
 
@@ -1421,10 +1421,12 @@ end
 --track@mt_cx:中心X,-2000,2000,0,0.5
 --track@mt_cy:中心Y,-2000,2000,0,0.5
 --trackgroup@mt_cx,mt_cy:TileCenter
---track@mt_tw:タイル幅,10,400,100,0.5
---track@mt_th:タイル高,10,400,100,0.5
+--track@mt_tw:タイル幅,10,400,50,0.5
+--track@mt_th:タイル高,10,400,50,0.5
 --track@mt_out_w:出力幅,100,400,100,1
+--hide@mt_out_w:filter==1
 --track@mt_out_h:出力高,100,400,100,1
+--hide@mt_out_h:filter==1
 --check@mt_mirror:鏡面端,1
 --track@mt_phase:段違い,0,1,0,0.01
 --check@mt_horiz_phase:水平段差,0
@@ -1537,8 +1539,8 @@ end
 
 local mcx = safe_num(mt_cx, -4000.0, 4000.0, 0.0)
 local mcy = safe_num(mt_cy, -4000.0, 4000.0, 0.0)
-local mtw = safe_num(mt_tw, 10.0, 400.0, 100.0) * 0.01
-local mth = safe_num(mt_th, 10.0, 400.0, 100.0) * 0.01
+local mtw = safe_num(mt_tw, 10.0, 400.0, 50.0) * 0.01
+local mth = safe_num(mt_th, 10.0, 400.0, 50.0) * 0.01
 local ow_pct = safe_num(mt_out_w, 100.0, 400.0, 100.0)
 local oh_pct = safe_num(mt_out_h, 100.0, 400.0, 100.0)
 local mmir = (mt_mirror and mt_mirror ~= 0) and 1.0 or 0.0
@@ -1577,14 +1579,29 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --hide@grp_ow:ow_mode>6
 --track@ow_strength:強度,-200,200,60,0.5
 --track@ow_radius:半径,5,200,55,0.5
+--hide@ow_radius:ow_mode==5
 --track@ow_freq:波数,0.2,30,4,0.1
+--hide@ow_freq:ow_mode==0
+--hide@ow_freq:ow_mode==3
+--hide@ow_freq:ow_mode==4
+--hide@ow_freq:ow_mode==6
 --track@ow_phase:位相,-20,20,0,0.02
+--hide@ow_phase:ow_mode==0
+--hide@ow_phase:ow_mode==6
 --track@ow_angle:角度,-360,360,0,0.5
+--hide@ow_angle:ow_mode==0
+--hide@ow_angle:ow_mode==2
+--hide@ow_angle:ow_mode==5
 --track@ow_cx:中心X,-2000,2000,0,0.5
+--hide@ow_cx:ow_mode==5
 --track@ow_cy:中心Y,-2000,2000,0,0.5
+--hide@ow_cy:ow_mode==5
 --trackgroup@ow_cx,ow_cy:OrgWarpCenter
 --check@ow_auto_time:時間連動,1
+--hide@ow_auto_time:ow_mode==0
+--hide@ow_auto_time:ow_mode==6
 --check@ow_anchor:アンカー,0
+--hide@ow_anchor:ow_mode==5
 --select@ow_bg_src:背景元=0,自画像=0,下層画面=1,共有槽=2
 --hide@ow_bg_src:ow_mode~=6
 --track@ow_bg_slot:背景槽,1,16,1,1
@@ -1623,42 +1640,74 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 --select@uv_disp_mode:変位型=0,移動=0,拡縮比率=1,回転=2
 --hide@uv_disp_mode:uv_sub~=2
 --track@uv_disp_x:変位X,-1000,1000,40,0.5
+--hide@uv_disp_x:uv_sub~=2
 --track@uv_disp_y:変位Y,-1000,1000,40,0.5
+--hide@uv_disp_y:uv_sub~=2
 --track@uv_rot:変位角,-360,360,0,0.5
+--hide@uv_rot:uv_sub~=2
 --track@uv_blur:地図暈し,0,40,0,0.5
 --hide@uv_blur:uv_sub==0
 --string@uv_cache_id:キー名,uv_map
---hide@uv_cache_id:uv_map_src~=0
 --check@uv_save_cache:UV保存,1
+--hide@uv_save_cache:uv_sub~=0
 --check@uv_preview:地図表示,0
 --hide@uv_preview:uv_sub==0
 --group@grp_tw:乱流設定,true
 --hide@grp_tw:ow_mode~=10
 --select@tw_mode:乱流種=0,Curl渦=0,Simplex=1,Worley=2,Gabor帯=3,液化流=4,MLS4点=5,等角レンズ=6,視差POM=7,頁めくり=8
 --track@tw_scale:規模,0.1,12,1.6,0.05
+--hide@tw_scale:tw_mode>3
 --track@tw_strength:強度,-200,200,32,0.5
+--hide@tw_strength:tw_mode==1
+--hide@tw_strength:tw_mode==2
+--hide@tw_strength:tw_mode==3
+--hide@tw_strength:tw_mode==6
+--hide@tw_strength:tw_mode==8
 --track@tw_speed:速度,-4,4,0.8,0.02
 --track@tw_seed:シード,0,9999,101,1
+--hide@tw_seed:tw_mode>3
 --group@grp_tw_n:乱流詳細,true
 --hide@grp_tw_n:ow_mode~=10
 --hide@grp_tw_n:tw_mode>4
 --select@tw_sub:派生型=0,基本=0,稜線帯=1,丸縁=2,侵食=3,折畳=4
+--hide@tw_sub:tw_mode==0
 --track@tw_oct:層数,1,7,4,1
+--hide@tw_oct:tw_mode>2
 --track@tw_wlv:重歪段,1,3,2,1
+--hide@tw_wlv:tw_mode~=0
 --check@tw_sdf:SDF障害,1
+--hide@tw_sdf:tw_mode~=0
 --track@tw_sdfr:障害幅,4,128,32,1
+--hide@tw_sdfr:tw_mode~=0
+--hide@tw_sdfr:tw_sdf==0
 --track@tw_blend:合成比,0,1,0.85,0.01
+--hide@tw_blend:tw_mode==0
+--hide@tw_blend:tw_mode==4
 --color@tw_col1:低色,0x0c1428
+--hide@tw_col1:tw_mode==0
+--hide@tw_col1:tw_mode==4
 --color@tw_col2:高色,0x55d8ff
+--hide@tw_col2:tw_mode==0
+--hide@tw_col2:tw_mode==4
 --group@grp_tw_w:変形詳細,true
 --hide@grp_tw_w:ow_mode~=10
 --hide@grp_tw_w:tw_mode<3
 --select@tw_subw:変形型=0,剛体通常=0,相似魚眼=1,擬似反転=2,螺旋=3
+--hide@tw_subw:tw_mode<5
+--hide@tw_subw:tw_mode>6
 --select@tw_resamp:補間=3,双線形=0,CR5=1,Lcz3=2,EWA=3
+--hide@tw_resamp:tw_mode<5
+--hide@tw_resamp:tw_mode>6
 --track@tw_pa:係数A,-2,2,0.35,0.01
+--hide@tw_pa:tw_mode<6
 --track@tw_pb:係数B,-2,2,0.25,0.01
+--hide@tw_pb:tw_mode==5
 --track@tw_pc:係数C,0.05,8,1.0,0.02
---value@tw_pins:4点座標,{0,0, 0,0, 0,0, 0,0}
+--hide@tw_pc:tw_mode==3
+--hide@tw_pc:tw_mode==5
+--hide@tw_pc:tw_mode==7
+--group
+--value@tw_pins:4点座標,{}
 --hide@tw_pins
 --[[pixelshader@organic_warps_hdr:
 Texture2D src   : register(t0);
@@ -1677,7 +1726,7 @@ cbuffer constant0 : register(b0) {
     float centerU;
     float centerV;
     float samplerMode;
-    float edgeMode;
+    float pad0;
     float useBgTex;
     float glassInv;
     float glassClip;
@@ -2155,7 +2204,7 @@ if om <= 6 then
         safe_num(ow_angle, -3600.0, 3600.0, 0.0) * DEG2RAD,
         0.5 + safe_num(ow_cx, -4000.0, 4000.0, 0.0) / w,
         0.5 + safe_num(ow_cy, -4000.0, 4000.0, 0.0) / h,
-        1.0, 1.0,
+        1.0, 0.0,
         use_bg, g_inv, g_clip, use_rect,
         u0, v0, du, dv
     }, "copy", "clamp")
@@ -2332,21 +2381,27 @@ elseif om == 10 and B then
             shutter_blur = 1.0, frame_seed = safe_int(obj.frame, 0, 1e6, 0)
         })
     elseif fxm == 5 and type(B.mls_deform) == "function" then
+        local rest = { { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.75, 0.75 }, { 0.25, 0.75 } }
+        local def_pts = {
+            -w * 0.25, -h * 0.25,
+             w * 0.25, -h * 0.25,
+             w * 0.25,  h * 0.25,
+            -w * 0.25,  h * 0.25
+        }
         local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
         local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
         if not is_filter and not is_saving and type(obj.setanchor) == "function" then
-            obj.setanchor("tw_pins", 4, "loop")
+            obj.setanchor("tw_pins", 4, "loop", "color", 0x33ff99, def_pts)
         end
-        local rest = { { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.75, 0.75 }, { 0.25, 0.75 } }
         local tgt = {}
         local amp = str * 0.0025
         local inv_w, inv_h = 1.0 / math_max_l(w, 1), 1.0 / math_max_l(h, 1)
-        local p_tbl = (type(tw_pins) == "table") and tw_pins or nil
+        local p_tbl = (type(tw_pins) == "table" and #tw_pins >= 8) and tw_pins or def_pts
         for i = 1, 4 do
-            local px = p_tbl and safe_num(p_tbl[2 * i - 1], -8192.0, 8192.0, 0.0) or 0.0
-            local py = p_tbl and safe_num(p_tbl[2 * i],     -8192.0, 8192.0, 0.0) or 0.0
-            local dx = px * inv_w + amp * math_sin(t * 1.3 + i * 1.57)
-            local dy = py * inv_h + amp * math_cos(t * 1.1 + i * 1.57)
+            local px = safe_num(p_tbl[2 * i - 1], -8192.0, 8192.0, def_pts[2 * i - 1])
+            local py = safe_num(p_tbl[2 * i],     -8192.0, 8192.0, def_pts[2 * i])
+            local dx = (px * inv_w + 0.5) - rest[i][1] + amp * math_sin(t * 1.3 + i * 1.57)
+            local dy = (py * inv_h + 0.5) - rest[i][2] + amp * math_cos(t * 1.1 + i * 1.57)
             tgt[i] = { rest[i][1] + dx, rest[i][2] + dy }
         end
         B.mls_deform("object", "object", rest, tgt, {
@@ -2395,9 +2450,9 @@ end
 --select@sd_mode:変形種=0,各辺伸縮=0,回転万華鏡=1,蝶3D=2,音多角形=3,方位ミラー=4
 --group@grp_es:各辺伸縮,true
 --hide@grp_es:sd_mode~=0
---track@es_top:上辺率,-400,400,100,0.5
+--track@es_top:上辺率,-400,400,75,0.5
 --track@es_right:右辺率,-400,400,100,0.5
---track@es_bot:下辺率,-400,400,100,0.5
+--track@es_bot:下辺率,-400,400,120,0.5
 --track@es_left:左辺率,-400,400,100,0.5
 --group@grp_es_c:辺中心,false
 --hide@grp_es_c:sd_mode~=0
@@ -2411,6 +2466,7 @@ end
 --track@kl_div:分割数,2,32,6,1
 --track@kl_off:位相角,-720,720,0,0.5
 --check@kl_link:回転連動,0
+--hide@kl_div:kl_link==1
 --track@kl_lang:連動角,5,180,30,0.5
 --hide@kl_lang:kl_link==0
 --track@kl_zoom:倍率,0.2,4,1,0.01
@@ -2570,15 +2626,15 @@ local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local mode = safe_int(sd_mode, 0, 4, 0)
-local cx = safe_num(sd_cx, -4000.0, 4000.0, 0.0)
-local cy = safe_num(sd_cy, -4000.0, 4000.0, 0.0)
+local cx = (mode == 2) and 0.0 or safe_num(sd_cx, -4000.0, 4000.0, 0.0)
+local cy = (mode == 2) and 0.0 or safe_num(sd_cy, -4000.0, 4000.0, 0.0)
 local hw, hh = w * 0.5, h * 0.5
 
 if mode == 0 then
     -- Edge-independent trapezoid/side stretch
-    local st = safe_num(es_top, -400.0, 400.0, 100.0) * 0.01
+    local st = safe_num(es_top, -400.0, 400.0, 75.0) * 0.01
     local sr = safe_num(es_right, -400.0, 400.0, 100.0) * 0.01
-    local sb = safe_num(es_bot, -400.0, 400.0, 100.0) * 0.01
+    local sb = safe_num(es_bot, -400.0, 400.0, 120.0) * 0.01
     local sl = safe_num(es_left, -400.0, 400.0, 100.0) * 0.01
     local pt = safe_num(es_pt, -100.0, 100.0, 0.0) * 0.01 * hw
     local pr = safe_num(es_pr, -100.0, 100.0, 0.0) * 0.01 * hh
@@ -2682,20 +2738,24 @@ elseif mode == 3 then
     local spec = {}
     local got_audio = false
     if type(obj.getaudio) == "function" then
-        local ok_a, buf, cnt = pcall(obj.getaudio, nil, "spectrum", n)
-        if ok_a and type(buf) == "table" and #buf >= n then
-            got_audio = true
-            local maxv = 0.0
-            for i = 1, n do
-                local v = safe_num(buf[i], 0.0, 1e7, 0.0)
-                if v > maxv then maxv = v end
-                spec[i] = v
-            end
-            if maxv > 1e-4 then
-                local inv = 1.0 / math_max(maxv, 2500.0)
-                for i = 1, n do spec[i] = math_min(1.5, spec[i] * inv) end
-            else
-                got_audio = false
+        local ok_a, cnt, _sr, buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", n)
+        if ok_a and type(buf) == "table" and type(cnt) == "number" and cnt > 0 then
+            local use_n = math_min(n, #buf, math_floor(cnt))
+            if use_n >= 1 then
+                got_audio = true
+                local maxv = 0.0
+                for i = 1, n do
+                    local bi = ((i - 1) % use_n) + 1
+                    local v = safe_num(buf[bi], 0.0, 1e7, 0.0)
+                    if v > maxv then maxv = v end
+                    spec[i] = v
+                end
+                if maxv > 1e-4 then
+                    local inv = 1.0 / math_max(maxv, 2500.0)
+                    for i = 1, n do spec[i] = math_min(1.5, spec[i] * inv) end
+                else
+                    got_audio = false
+                end
             end
         end
     end
@@ -2973,7 +3033,7 @@ if mode == 0 then
         local phase = TWO_PI * (t_sec / per) + ri * stg * 1.37 + hash31(ri, 3, 5, sd) * 0.5
         local gust_v = 1.0 + gust * (0.5 * math_sin(phase * 1.73 + 1.1) + 0.3 * math_sin(phase * 2.91))
         local sway_ang = max_ang * math_sin(phase) * gust_v
-        local prev_lx, prev_rx, prev_y, prev_v
+        local prev_lx, prev_rx, prev_ly, prev_ry, prev_v
         for k = 0, segs do
             local vf = k / segs
             local s_flex = bot_piv and (1.0 - vf) or vf
@@ -2994,14 +3054,14 @@ if mode == 0 then
             local ly = bend_y - hw * sa * 0.15
             local ry = bend_y + hw * sa * 0.15
             if k > 0 then
-                vn = vn + 1; verts[vn] = { prev_lx, prev_y, 0.0, 0.0, prev_v }
-                vn = vn + 1; verts[vn] = { prev_rx, prev_y, 0.0, 1.0, prev_v }
-                vn = vn + 1; verts[vn] = { rx,      ry,     0.0, 1.0, vf }
-                vn = vn + 1; verts[vn] = { prev_lx, prev_y, 0.0, 0.0, prev_v }
-                vn = vn + 1; verts[vn] = { rx,      ry,     0.0, 1.0, vf }
-                vn = vn + 1; verts[vn] = { lx,      ly,     0.0, 0.0, vf }
+                vn = vn + 1; verts[vn] = { prev_lx, prev_ly, 0.0, 0.0, prev_v }
+                vn = vn + 1; verts[vn] = { prev_rx, prev_ry, 0.0, 1.0, prev_v }
+                vn = vn + 1; verts[vn] = { rx,      ry,      0.0, 1.0, vf }
+                vn = vn + 1; verts[vn] = { prev_lx, prev_ly, 0.0, 0.0, prev_v }
+                vn = vn + 1; verts[vn] = { rx,      ry,      0.0, 1.0, vf }
+                vn = vn + 1; verts[vn] = { lx,      ly,      0.0, 0.0, vf }
             end
-            prev_lx, prev_rx, prev_y, prev_v = lx, rx, 0.5 * (ly + ry), vf
+            prev_lx, prev_rx, prev_ly, prev_ry, prev_v = lx, rx, ly, ry, vf
         end
     end
     if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
@@ -3148,13 +3208,15 @@ if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
 --track@jg_amp:振幅,0,200,32,0.5
 --track@jg_per:周期秒,0.05,5,0.45,0.01
 --track@jg_ang:方向角,-360,360,90,0.5
+--hide@jg_ang:jg_type==1
 --track@jg_damp:減衰率,0,10,1.8,0.05
---track@jg_atk:立上り,0,2,0.08,0.01
+--track@jg_atk:立上り,0,2,0,0.01
 --track@jg_fth:境界柔,2,120,24,0.5
 --check@jg_man:手動有効,0
 --track@jg_mt:手動秒,0,10,0.2,0.01
 --hide@jg_mt:jg_man==0
 --check@jg_inv:領域反転,0
+--group
 --check@im_guide:ピン表示,1
 --value@im_src:元座標,{}
 --hide@im_src
@@ -3618,9 +3680,9 @@ else
     local per = math_max(safe_num(jg_per, 0.05, 5.0, 0.45), 0.05)
     local ang = safe_num(jg_ang, -3600.0, 3600.0, 90.0) * DEG2RAD
     local dmp = safe_num(jg_damp, 0.0, 10.0, 1.8)
-    local atk = safe_num(jg_atk, 0.0, 2.0, 0.08)
+    local atk = safe_num(jg_atk, 0.0, 2.0, 0.0)
     local atk_env = (atk > 1e-4) and math_min(1.0, t_sec / atk) or 1.0
-    local osc = amp * atk_env * math_exp(-dmp * t_sec) * math_sin(TWO_PI * t_sec / per)
+    local osc = amp * atk_env * math_exp(-dmp * t_sec) * math_cos(TWO_PI * t_sec / per)
     local jdx, jdy = math_cos(ang) * osc, math_sin(ang) * osc
 
     local cx_p, cy_p = 0.0, 0.0
@@ -3657,6 +3719,7 @@ end
 --track@lb_slot:輝度槽,0,16,0,1
 --track@lb_scale:伸縮倍率,25,350,165,0.5
 --track@lb_extrude:体積押出,0,100,45,0.5
+--hide@lb_extrude:lb_mode==1
 --track@lb_blur:地図暈し,0,40,4,0.2
 --check@lb_inv:輝度反転,0
 --track@lb_cx:中心X,-2000,2000,0,0.5
@@ -3935,14 +3998,18 @@ end
 --group@grp_fl_ns:流体設定,true
 --hide@grp_fl_ns:fl_solver==3
 --track@fl_res:格子解像,64,512,256,16
+--hide@fl_res:fl_solver==2
 --track@fl_vort:渦度,0,80,18,0.5
 --track@fl_visc:粘性,0,0.05,0.0005,0.0001
 --track@fl_diss:減衰率,0.85,1.0,0.992,0.001
 --track@fl_piter:圧力反復,4,40,16,1
+--hide@fl_piter:fl_solver==1
 --group@grp_fl_em:発生源,true
 --select@fl_path:軌道=0,円周軌道=0,8の字=1,手動XY=2,対向噴流=3
 --track@fl_ex:位置X,-50,50,0,0.1
+--hide@fl_ex:fl_path~=2
 --track@fl_ey:位置Y,-50,50,0,0.1
+--hide@fl_ey:fl_path~=2
 --trackgroup@fl_ex,fl_ey:発生位置
 --track@fl_force:噴流力,0,600,180,1
 --hide@fl_force:fl_solver==3
@@ -3951,7 +4018,8 @@ end
 --color@fl_col2:副インク,0x22a8ff
 --track@fl_boost:HDR強調,0.2,8,2.2,0.05
 --hide@fl_boost:fl_solver==3
---check@fl_obs:輪郭障害,1
+--check@fl_obs:輪郭障害,0
+--hide@fl_obs:fl_solver==1
 --group@grp_fl_viz:表示合成,true
 --hide@grp_fl_viz:fl_solver==3
 --select@fl_viz:可視化=0,インク=0,速度場=1,渦度場=2
@@ -3960,6 +4028,86 @@ end
 --hide@grp_fl_gs:fl_solver~=3
 --select@fl_gs_pre:反応型=0,珊瑚=0,分裂=1,迷路=2,孤立波=3
 --track@fl_gs_stp:反復回数,1,16,6,1
+--[[pixelshader@ps_fluid_vis_comp:
+Texture2D origTex : register(t0);
+Texture2D dyeTex  : register(t1);
+Texture2D velTex  : register(t2);
+SamplerState smp  : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float vizMode;
+    float blendMode;
+    float col1R;
+    float col1G;
+    float col1B;
+    float col2R;
+    float col2G;
+    float col2B;
+    float pad0;
+    float pad1;
+};
+
+float san_fl(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_fluid_vis_comp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 invS = 1.0f / max(float2(width, height), float2(1.0f, 1.0f));
+    float4 orig = origTex.SampleLevel(smp, uv, 0.0f);
+    float oa = san_fl(orig.a, 0.0f, 1.0f);
+    float3 oPre = float3(san_fl(orig.r, 0.0f, 65000.0f), san_fl(orig.g, 0.0f, 65000.0f), san_fl(orig.b, 0.0f, 65000.0f));
+
+    uint vm = (uint)clamp(round(vizMode), 0.0f, 2.0f);
+    uint bm = (uint)clamp(round(blendMode), 0.0f, 2.0f);
+
+    float3 flRgb = float3(0.0f, 0.0f, 0.0f);
+    float flA = 0.0f;
+    if (vm == 0u) {
+        float4 d = dyeTex.SampleLevel(smp, uv, 0.0f);
+        flRgb = float3(san_fl(d.r, 0.0f, 65000.0f), san_fl(d.g, 0.0f, 65000.0f), san_fl(d.b, 0.0f, 65000.0f));
+        flA = saturate(max(san_fl(d.a, 0.0f, 1.0f), max(flRgb.r, max(flRgb.g, flRgb.b))));
+    } else if (vm == 1u) {
+        float2 v = velTex.SampleLevel(smp, uv, 0.0f).rg;
+        v = float2(san_fl(v.x, -65000.0f, 65000.0f), san_fl(v.y, -65000.0f, 65000.0f));
+        float spd = saturate(length(v) * 0.025f);
+        float dirMix = saturate(0.5f + 0.5f * (v.x / max(length(v), 1e-4f)));
+        flRgb = lerp(float3(col2R, col2G, col2B), float3(col1R, col1G, col1B), dirMix) * (spd * 1.6f);
+        flA = saturate(spd * 1.35f);
+    } else {
+        float2 vL = velTex.SampleLevel(smp, uv - float2(invS.x, 0.0f), 0.0f).rg;
+        float2 vR = velTex.SampleLevel(smp, uv + float2(invS.x, 0.0f), 0.0f).rg;
+        float2 vU = velTex.SampleLevel(smp, uv - float2(0.0f, invS.y), 0.0f).rg;
+        float2 vD = velTex.SampleLevel(smp, uv + float2(0.0f, invS.y), 0.0f).rg;
+        float curl = (vR.y - vL.y) - (vD.x - vU.x);
+        curl = san_fl(curl, -65000.0f, 65000.0f);
+        float mag = saturate(abs(curl) * 0.04f);
+        flRgb = ((curl >= 0.0f) ? float3(col1R, col1G, col1B) : float3(col2R, col2G, col2B)) * (mag * 1.8f);
+        flA = saturate(mag * 1.4f);
+    }
+
+    if (bm == 1u) {
+        return float4(flRgb, flA);
+    }
+    if (bm == 0u) {
+        float3 addRgb = float3(
+            san_fl(oPre.r + flRgb.r, 0.0f, 65000.0f),
+            san_fl(oPre.g + flRgb.g, 0.0f, 65000.0f),
+            san_fl(oPre.b + flRgb.b, 0.0f, 65000.0f)
+        );
+        return float4(addRgb, saturate(max(oa, flA)));
+    }
+    float outA = saturate(flA + oa * (1.0f - flA));
+    float3 outPre = flRgb + oPre * (1.0f - flA);
+    return float4(
+        san_fl(outPre.r, 0.0f, 65000.0f),
+        san_fl(outPre.g, 0.0f, 65000.0f),
+        san_fl(outPre.b, 0.0f, 65000.0f),
+        outA
+    );
+}
+]]
 
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -4032,6 +4180,28 @@ local bmode   = safe_int(fl_blend, 0, 2, 0)
 local gs_pre  = safe_int(fl_gs_pre, 0, 3, 0)
 local gs_stp  = safe_int(fl_gs_stp, 1, 16, 6)
 
+local function has_alpha_edges(buf_name)
+    local ok_f, ffi_l = pcall(require, "ffi")
+    if not ok_f or type(ffi_l) ~= "table" or type(obj.getpixeldata) ~= "function" then return false end
+    local ok_p, pdata, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
+    if not ok_p or not pdata or type(pw) ~= "number" or type(ph) ~= "number" or pw < 1 or ph < 1 then return false end
+    _G._AUL2_PIX_PIN = pdata
+    local ptr = ffi_l.cast("const uint8_t*", pdata)
+    local sx = math_max(1, math_floor(pw / 16))
+    local sy = math_max(1, math_floor(ph / 16))
+    local tot, opq = 0, 0
+    for y = 0, ph - 1, sy do
+        local row = y * pw * 4
+        for x = 0, pw - 1, sx do
+            tot = tot + 1
+            if ptr[row + x * 4 + 3] >= 128 then opq = opq + 1 end
+        end
+    end
+    _G._AUL2_PIX_PIN = nil
+    return tot > 0 and (opq / tot) < 0.98
+end
+local eff_obs = use_obs and has_alpha_edges("object")
+
 local t     = safe_num(obj.time, 0.0, 1e6, 0.0)
 local fps   = safe_num(obj.framerate, 1.0, 1000.0, 60.0)
 local dt    = 1.0 / fps
@@ -4079,7 +4249,7 @@ if solver == 3 then
         w = w, h = h, kind = "simplex2s", scale = 3.2, time = t * 0.15, octaves = 3,
         col1 = 0xff0000, col2 = 0x804000, blend = 1.0
     })
-    G.gray_scott_step("object", st_a, st_b, use_obs and mask_c or nil, {
+    G.gray_scott_step("object", st_a, st_b, eff_obs and mask_c or nil, {
         w = w, h = h, steps = gs_stp, dt = 1.0,
         feed = fk[1], kill = fk[2],
         seed_u = su, seed_v = sv, seed_r = srad, seed_active = true,
@@ -4089,7 +4259,7 @@ if solver == 3 then
 end
 
 if solver == 0 and type(G.has_gpu_native) == "function" and G.has_gpu_native() then
-    local ok_gpu = G.gpu_dispatch("fluid_step", {
+    local ok_gpu, backend = G.gpu_dispatch("fluid_step", {
         sim_id          = obj.effect_id or 1,
         dt              = dt,
         viscosity       = visc,
@@ -4105,9 +4275,9 @@ if solver == 0 and type(G.has_gpu_native) == "function" and G.has_gpu_native() t
         dye_boost       = dboost,
         blend           = (bmode == 1) and 1.0 or 0.85,
         reset           = (frame == 0),
-        use_obstacle    = use_obs,
+        use_obstacle    = eff_obs,
     })
-    if ok_gpu then return end
+    if ok_gpu and backend == "native_gpu" then return end
 end
 
 local nat = type(G.native) == "function" and G.native() or nil
@@ -4173,12 +4343,13 @@ if (solver == 1 or solver == 0) and nat and type(nat.fluid_create) == "function"
             end
         else
             obj.copybuffer("tempbuffer", "object")
-            local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
+            obj.copybuffer("cache:aul2_fl_bak", "object")
+            local pdata, pw, ph = obj.getpixeldata("object", "rgba")
             if pdata then
                 _G._AUL2_PIX_PIN = pdata
                 local ok_ex = pcall(nat.fluid_export_rgba, fh, pdata, pw, ph, vmode)
                 if ok_ex then
-                    obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+                    obj.putpixeldata("object", pdata, pw, ph, "rgba")
                 end
                 _G._AUL2_PIX_PIN = nil
                 if ok_ex then
@@ -4188,6 +4359,8 @@ if (solver == 1 or solver == 0) and nat and type(nat.fluid_create) == "function"
                     obj.setoption("blend", "none")
                     obj.setoption("drawtarget", "framebuffer")
                     obj.copybuffer("object", "tempbuffer")
+                else
+                    obj.copybuffer("object", "cache:aul2_fl_bak")
                 end
             end
         end
@@ -4201,20 +4374,18 @@ local dye_a, dye_b = "cache:aul2_fl_da", "cache:aul2_fl_db"
 local div_c, pr_a, pr_b = "cache:aul2_fl_div", "cache:aul2_fl_pa", "cache:aul2_fl_pb"
 
 obj.copybuffer(orig_c, "object")
-obj.clearbuffer(vel_a, w, h, 0x000000)
-obj.clearbuffer(vel_b, w, h, 0x000000)
-obj.clearbuffer(dye_a, w, h, 0x000000)
-obj.clearbuffer(dye_b, w, h, 0x000000)
-obj.clearbuffer(div_c, w, h, 0x000000)
-obj.clearbuffer(pr_a,  w, h, 0x000000)
-obj.clearbuffer(pr_b,  w, h, 0x000000)
+obj.clearbuffer(vel_a, w, h)
+obj.clearbuffer(vel_b, w, h)
+obj.clearbuffer(dye_a, w, h)
+obj.clearbuffer(dye_b, w, h)
+obj.clearbuffer(div_c, w, h)
+obj.clearbuffer(pr_a,  w, h)
+obj.clearbuffer(pr_b,  w, h)
 
 G.curl_turbulence_warp(vel_a, orig_c, {
     w = w, h = h, scale = 1.6, time = t * 0.6, octaves = 3, output_mode = 1
 })
-if bmode ~= 1 then
-    obj.copybuffer(dye_a, orig_c)
-end
+local vel_diss = math_max(0.80, 0.995 - visc * 3.0)
 local hlsl_iters = math_min(piter, 12)
 for step = 1, 3 do
     local sp_u, sp_v, sp_fx, sp_fy, sp_col, sp_act = su, sv, fx * 0.5, fy * 0.5, dye_hex, (step == 1)
@@ -4231,9 +4402,9 @@ for step = 1, 3 do
         vel_a = vel_a, vel_b = vel_b, dye_a = dye_a, dye_b = dye_b,
         div = div_c, pr_a = pr_a, pr_b = pr_b, obs = orig_c,
         dt = 2.0, maccormack = true,
-        use_obstacle = use_obs,
+        use_obstacle = eff_obs,
         vorticity = vort,
-        vel_dissipation = 0.985, dye_dissipation = diss,
+        vel_dissipation = vel_diss, dye_dissipation = diss,
         pressure_iters = hlsl_iters,
         splat_active = sp_act,
         splat_u = sp_u, splat_v = sp_v, splat_radius = srad,
@@ -4241,4 +4412,10 @@ for step = 1, 3 do
         dye_color = sp_col, dye_boost = dboost,
     })
 end
-obj.copybuffer("object", (vmode == 1) and vel_a or dye_a)
+if type(obj.pixelshader) == "function" then
+    obj.pixelshader("ps_fluid_vis_comp", "object", { orig_c, dye_a, vel_a }, {
+        w, h, vmode, bmode, r1, g1, b1, r2, g2, b2, 0.0, 0.0
+    }, "copy", "clamp")
+else
+    obj.copybuffer("object", (vmode == 1) and vel_a or dye_a)
+end

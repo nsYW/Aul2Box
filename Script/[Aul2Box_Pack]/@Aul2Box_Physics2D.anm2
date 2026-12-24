@@ -19,23 +19,32 @@
 --group@grp_dyn:物理設定,true
 --hide@grp_dyn:p2d_engine~=0
 --track@p2_mass:質量,0.05,500,1.0,0.05
+--hide@p2_mass:p2_btype~=0
 --track@p2_rest:反発係数,0,1,0.55,0.02
 --track@p2_fric:摩擦係数,0,2,0.45,0.02
 --track@p2_vx:初速X,-4000,4000,0,5
+--hide@p2_vx:p2_btype~=0
 --track@p2_vy:初速Y,-4000,4000,0,5
+--hide@p2_vy:p2_btype~=0
 --trackgroup@p2_vx,p2_vy:初速XY
 --track@p2_angvel:角速度,-1440,1440,0,2
+--hide@p2_angvel:p2_btype~=0
 --track@p2_gscale:重力倍率,-5,5,1.0,0.05
+--hide@p2_gscale:p2_btype~=0
 --track@p2_start_off:開始遅延,0,10000,0,1
+--hide@p2_start_off:p2_btype~=0
 --check@p2_apply_pos:位置反映,1
+--hide@p2_apply_pos:p2_btype~=0
 --check@p2_apply_rot:回転反映,1
+--hide@p2_apply_rot:p2_btype~=0
 --check@p2_debug:枠を表示,0
 --group@grp_xp_com:XPBD共通,true
 --hide@grp_xp_com:p2d_engine==0
 --track@xp_trig:開始時間,0,30,0.0,0.05
 --track@xp_grav:重力,-2000,3000,980,10
---track@xp_floor_y:床面Y,-1000,2000,360,5
 --check@xp_has_flr:床衝突,1
+--track@xp_floor_y:床面Y,-1000,2000,360,5
+--hide@xp_floor_y:xp_has_flr==0
 --track@xp_sub:反復数,1,12,6,1
 --group@grp_xp_vor:破砕設定,true
 --hide@grp_xp_vor:p2d_engine~=1
@@ -51,6 +60,7 @@
 --track@xp_ny:縦分割,4,32,10,1
 --track@xp_comp:伸縮柔度,0,0.02,0.0005,0.0001
 --track@xp_bcomp:曲げ柔度,0,0.05,0.003,0.0005
+--hide@xp_bcomp:p2d_engine~=2
 --track@xp_wind:風力,0,600,140,5
 
 local raw_type   = _G.type
@@ -461,8 +471,8 @@ if engine_mode >= 1 then
         _G._AU2_XPBD_CLOTH = _G._AU2_XPBD_CLOTH or {}
         _G._AU2_XPBD_CLOTH_SEQ = (_G._AU2_XPBD_CLOTH_SEQ or 0) + 1
         local inst_key = "c:" .. tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 0)
-        local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%s",
-            phys_mode, nx, ny, w_xp, h_xp, compliance, bend_comp, wind_str, grav, tostring(has_flr))
+        local sig = string.format("%d_%d_%d_%.1f_%.1f_%.5f_%.5f_%.1f_%.1f_%.1f_%s",
+            phys_mode, nx, ny, w_xp, h_xp, compliance, bend_comp, wind_str, grav, flr_y, tostring(has_flr))
         local entry = _G._AU2_XPBD_CLOTH[inst_key]
         local valid = entry and entry.h and (raw_type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
         if not valid or entry.sig ~= sig or (sim_frame == 0 and not is_ref) then
@@ -641,6 +651,15 @@ local b_sig = string.format("%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.1f;
     init_x, init_y, sx, sy, init_rz,
     ivx, ivy, iangvel, mass, fric, rest, gx, gy)
 
+local cur_scene = math_floor(safe_clamp(obj.scene_id, 0, 100000, 0))
+if world.last_reg_frame ~= frame or world.last_reg_scene ~= cur_scene then
+    world.frame_epoch = (world.frame_epoch or 0) + 1
+    world.last_reg_frame = frame
+    world.last_reg_scene = cur_scene
+end
+world.spec_seq = (world.spec_seq or 0) + 1
+local cur_epoch = world.frame_epoch or 1
+
 world.specs[body_id] = {
     id = body_id,
     body_type = nat_btype,
@@ -651,8 +670,32 @@ world.specs[body_id] = {
     vx = ivx, vy = ivy, angvel = iangvel,
     mass = mass, friction = fric, restitution = rest,
     gx = gx, gy = gy,
-    sig = b_sig
+    sig = b_sig,
+    scene_id = cur_scene,
+    epoch = cur_epoch,
+    seq = world.spec_seq
 }
+
+do
+    local live_cnt, oldest_id, oldest_seq = 0, nil, math_huge
+    for sid, sp in pairs(world.specs) do
+        if sid ~= body_id then
+            local stale = (raw_type(sp) ~= "table")
+                or (sp.scene_id ~= nil and sp.scene_id ~= cur_scene)
+                or (sp.epoch ~= nil and (cur_epoch - sp.epoch) > 2)
+            if stale then
+                world.specs[sid] = nil
+            else
+                live_cnt = live_cnt + 1
+                local sq = sp.seq or 0
+                if sq < oldest_seq then oldest_seq = sq; oldest_id = sid end
+            end
+        end
+    end
+    if live_cnt >= 256 and oldest_id ~= nil then
+        world.specs[oldest_id] = nil
+    end
+end
 
 local target_f = math_max(0, frame - eff_start)
 local states = local_step_world(world, target_f, fps)

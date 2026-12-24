@@ -78,6 +78,7 @@ return ((a * ratio + b) * ratio + m1) * ratio + x1
 
 @回転
 --label:ExEdit_Plus
+--twopoint
 --param:100
 local math_sqrt = math.sqrt
 local math_atan2 = math.atan2

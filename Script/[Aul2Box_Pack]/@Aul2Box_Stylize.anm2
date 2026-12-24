@@ -6,6 +6,7 @@
 --select@rf_preset:プリセット=0,ランダムラスター=0,ランダム色ずれ=1,Twitch抽動=2,ランダム帯変形=3,ランダム明滅拡大=4,カスタム閾値=5
 --track@rf_th1:閾値小,0,100,50,0.5
 --track@rf_th2:閾値大,0,100,90,0.5
+--hide@rf_th2:rf_preset==3
 --track@rf_intv:切替間隔,0,2,0,0.01
 --track@rf_seed:シード,0,9999,1,1
 --group@grp_rc:振幅方向,true
@@ -47,8 +48,11 @@
 --hide@grp_flk:rf_preset~=4
 --select@rf_fmode:明滅種=0,点滅=0,明滅波=1,拡大爆震=2,透明度+拡大=3
 --track@rf_fmina:最小透明,0,100,0,0.5
+--hide@rf_fmina:rf_fmode==2
 --track@rf_fz1:拡大小,50,400,120,1
+--hide@rf_fz1:rf_fmode<2
 --track@rf_fz2:拡大大,50,800,300,1
+--hide@rf_fz2:rf_fmode<2
 --select@rf_fdist:確率分布=0,一様=0,バースト=1,正弦明滅=2
 --track@rf_fper:明滅周期,0.05,10,1.2,0.05
 --group@grp_cust:カスタム,true
@@ -211,13 +215,9 @@ cbuffer constant0 : register(b0) {
     float chromaPx;
     float chromaType;
     float blurPx;
-    float waveLen;
     float phasePx;
-    float randMix;
     float frameVal;
     float seedVal;
-    float pad0;
-    float pad1;
 };
 
 float rr_san(float x, float lo, float hi) {
@@ -242,7 +242,7 @@ float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     float W = max(width, 1.0f);
     float H = max(height, 1.0f);
     float2 invSize = float2(1.0f / W, 1.0f / H);
-    int m = clamp((int)floor(mode + 0.5f), 0, 3);
+    int m = clamp((int)floor(mode + 0.5f), 0, 1);
     float ca = cos(dirAngRad);
     float sa = sin(dirAngRad);
     float2 dirV = float2(ca, sa);
@@ -252,23 +252,16 @@ float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     float2 rel = p - float2(W * 0.5f, H * 0.5f);
     float vCoord = dot(rel, perpV);
     float lh = max(lineH, 1.0f);
-    int stripI = (int)floor(vCoord / lh);
-    uint uStrip = (uint)(stripI + 65536);
     uint uFrm = (uint)max(floor(frameVal + 0.5f), 0.0f);
     uint uSd = (uint)max(floor(seedVal + 0.5f), 0.0f);
 
     float shiftPx = 0.0f;
-    if (m == 0 || m == 3) {
+    if (m == 0) {
         float arg = (vCoord * 6.2831853f / lh) + phasePx;
         int halfI = (int)floor(arg * 0.31830989f);
         uint uHalf = (uint)(halfI + 131072);
         float rAmp = rr_h01(uHalf, uFrm * 17u + 3u, uSd);
         shiftPx = ampPx * rAmp * sin(arg);
-    } else if (m == 2) {
-        float by = ((float)stripI + 0.5f) * lh;
-        float wv = sin((by + phasePx) * 6.2831853f / max(waveLen, 4.0f));
-        float rj = rr_h01(uStrip, uSd + 19u, uFrm / 2u + 7u) * 2.0f - 1.0f;
-        shiftPx = ampPx * lerp(wv, rj, saturate(randMix));
     }
 
     float2 baseUv = uv + dirV * shiftPx * invSize;
@@ -290,21 +283,52 @@ float4 ps_sty_random_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
     int ct = clamp((int)floor(chromaType + 0.5f), 0, 2);
     float4 cPos = rr_sample_safe(baseUv + cOff);
     float4 cNeg = rr_sample_safe(baseUv - cOff);
-    float4 outC = baseCol;
+    float a0 = baseCol.a, aP = cPos.a, aN = cNeg.a;
+    float outA = max(a0, max(aP, aN));
+    if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 bRgb = (a0 > 1e-5f) ? (baseCol.rgb / a0) : float3(0.0f, 0.0f, 0.0f);
+    float3 pRgb = (aP > 1e-5f) ? (cPos.rgb / aP) : float3(0.0f, 0.0f, 0.0f);
+    float3 nRgb = (aN > 1e-5f) ? (cNeg.rgb / aN) : float3(0.0f, 0.0f, 0.0f);
+    float3 outRgb = bRgb;
     if (ct == 0) {
-        outC.r = cPos.r;
-        outC.g = cNeg.g;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+        outRgb.r = pRgb.r;
+        outRgb.g = nRgb.g;
     } else if (ct == 1) {
-        outC.r = cPos.r;
-        outC.b = cNeg.b;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+        outRgb.r = pRgb.r;
+        outRgb.b = nRgb.b;
     } else {
-        outC.g = cPos.g;
-        outC.b = cNeg.b;
-        outC.a = max(baseCol.a, max(cPos.a, cNeg.a));
+        outRgb.g = pRgb.g;
+        outRgb.b = nRgb.b;
     }
-    return float4(rr_san(outC.r, 0.0f, 65000.0f), rr_san(outC.g, 0.0f, 65000.0f), rr_san(outC.b, 0.0f, 65000.0f), rr_san(outC.a, 0.0f, 1.0f));
+    float3 pre = clamp(outRgb, 0.0f, 65000.0f) * outA;
+    return float4(rr_san(pre.r, 0.0f, 65000.0f), rr_san(pre.g, 0.0f, 65000.0f), rr_san(pre.b, 0.0f, 65000.0f), rr_san(outA, 0.0f, 1.0f));
+}
+]]
+--[[pixelshader@ps_sty_rf_flt:
+Texture2D src    : register(t0);
+SamplerState smp : register(s0);
+
+cbuffer constant0 : register(b0) {
+    float alphaMul;
+    float zoomMul;
+    float pad0;
+    float pad1;
+};
+
+float rf_flt_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 ps_sty_rf_flt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float zm = max(zoomMul, 0.01f);
+    float am = saturate(alphaMul);
+    float2 suv = (uv - 0.5f) / zm + 0.5f;
+    float inB = (suv.x >= 0.0f && suv.x <= 1.0f && suv.y >= 0.0f && suv.y <= 1.0f) ? 1.0f : 0.0f;
+    float4 c = src.SampleLevel(smp, saturate(suv), 0.0f) * inB;
+    float a = rf_flt_san(c.a, 0.0f, 1.0f) * am;
+    if (a <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 pre = clamp(c.rgb * am, 0.0f, 65000.0f);
+    return float4(rf_flt_san(pre.r, 0.0f, 65000.0f), rf_flt_san(pre.g, 0.0f, 65000.0f), rf_flt_san(pre.b, 0.0f, 65000.0f), a);
 }
 ]]
 
@@ -431,7 +455,7 @@ if preset == 0 or preset == 1 then
         local phase_px = rf_rand_int(0, 628, -108, step_key, sd) * 0.01
         obj.pixelshader("ps_sty_random_raster", "object", "object", {
             w, h, 0.0, amp_px, lh, dir_rad, chroma_px, ct,
-            0.0, 240.0, phase_px, 0.0, step_key, sd, 0.0, 0.0
+            0.0, phase_px, step_key, sd
         }, "copy", "clamp")
     else
         local blur_r = safe_num(rf_blur, 0.0, 200.0, 0.0) * 0.01
@@ -454,7 +478,7 @@ if preset == 0 or preset == 1 then
         if has_ps then
             obj.pixelshader("ps_sty_random_raster", "object", "object", {
                 w, h, 1.0, amp_px, 5.0, cdir * DEG2RAD, amp_px, ct,
-                amp_px * blur_r, 240.0, 0.0, 0.0, step_key, sd, 0.0, 0.0
+                amp_px * blur_r, 0.0, step_key, sd
             }, "copy", "clamp")
         end
     end
@@ -494,6 +518,8 @@ elseif preset == 2 then
             end
             if not is_flt then
                 obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
+            elseif has_ps then
+                obj.pixelshader("ps_sty_rf_flt", "object", "object", { 1.0, 1.0 + a * 0.02, 0.0, 0.0 }, "copy", "clamp")
             end
         end
     end
@@ -545,6 +571,7 @@ elseif preset == 4 then
         r_roll = (1.0 - cos_env) * 100.0
     end
 
+    local flt_a, flt_z = 1.0, 1.0
     if fmode == 0 or fmode == 1 or fmode == 3 then
         local a_mul = 1.0
         if fmode == 1 or fdist == 2 then
@@ -557,6 +584,7 @@ elseif preset == 4 then
                 a_mul = (th2 <= th1 + 0.5) and min_a or (min_a + (1.0 - min_a) * 0.35)
             end
         end
+        flt_a = a_mul
         if not is_flt then
             obj.alpha = math_max(0.0, math_min(1.0, safe_num(obj.alpha, 0.0, 1.0, 1.0) * a_mul))
         end
@@ -578,9 +606,13 @@ elseif preset == 4 then
                 z_mul = rf_rand_int(lo_z, hi_z, -303 - idx_i * 7, step_key, sd) * 0.01
             end
         end
+        flt_z = z_mul
         if not is_flt then
             obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) * z_mul))
         end
+    end
+    if is_flt and has_ps and (math_abs(flt_a - 1.0) > 1e-4 or math_abs(flt_z - 1.0) > 1e-4) then
+        obj.pixelshader("ps_sty_rf_flt", "object", "object", { flt_a, flt_z, 0.0, 0.0 }, "copy", "clamp")
     end
 else
     -- Preset 5: Authentic Satsuki Threshold Custom Filter with optional 2-tier strength scaling
@@ -655,8 +687,9 @@ end
 --track@kake_layers:層数,1,4,4,1
 --track@kake_thresh:閾値補正,-0.5,0.5,0,0.01
 --color@kake_ink:インク色,0x111118
---color@kake_paper:用紙色,0xfaf7f0
 --check@kake_paper_a:用紙透過,0
+--color@kake_paper:用紙色,0xfaf7f0
+--hide@kake_paper:kake_paper_a~=0
 --check@kake_inv:明暗反転,0
 --group@grp_pt:点描設定,true
 --hide@grp_pt:st_mode~=2
@@ -666,8 +699,9 @@ end
 --track@pt_rough:粗さ,0.08,1.0,0.32,0.01
 --track@pt_lang:光源角,-180,180,-45,0.5
 --track@pt_gap:隙間,0,0.6,0.12,0.01
---color@pt_bg:背景色,0x0f1218
 --check@pt_bg_trans:背景透過,0
+--color@pt_bg:背景色,0x0f1218
+--hide@pt_bg:pt_bg_trans~=0
 --track@pt_seed:シード,0,9999,1,1
 --[[pixelshader@npr_kuw_tensor:
 Texture2D src : register(t0);
@@ -833,7 +867,7 @@ float4 npr_kuw_aniso(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
                 z = max(0.0f, -u.y + uxx); w[5] = z * z;
                 z = max(0.0f,  u.x + uyy); w[7] = z * z;
 
-                float g = exp(-3.125f * dot(v, v));
+                float g = exp(-3.125f * dot(v, v)) * sa;
                 [unroll]
                 for (int sec = 0; sec < 8; ++sec) {
                     float wk = w[sec] * g;
@@ -849,15 +883,17 @@ float4 npr_kuw_aniso(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float shMul = max(sharpness, 0.1f) * 100.0f;
     [unroll]
     for (int k2 = 0; k2 < 8; ++k2) {
-        float wTot = max(m[k2].w, 1e-6f);
-        float3 mean = m[k2].rgb / wTot;
-        float3 var = max(s[k2] / wTot - mean * mean, 0.0f);
-        float sigma2 = var.r + var.g + var.b;
-        float wt = 1.0f / (1.0f + pow(max(shMul * sigma2, 0.0f), qHalf));
-        outAcc += float4(mean * wt, wt);
+        if (m[k2].w > 1e-5f) {
+            float wTot = m[k2].w;
+            float3 mean = m[k2].rgb / wTot;
+            float3 var = max(s[k2] / wTot - mean * mean, 0.0f);
+            float sigma2 = var.r + var.g + var.b;
+            float wt = 1.0f / (1.0f + pow(max(shMul * sigma2, 0.0f), qHalf));
+            outAcc += float4(mean * wt, wt);
+        }
     }
 
-    float3 kuwRgb = outAcc.rgb / max(outAcc.w, 1e-5f);
+    float3 kuwRgb = (outAcc.w > 1e-5f) ? (outAcc.rgb / outAcc.w) : origRgb;
     float3 finalRgb = lerp(origRgb, kuwRgb, saturate(mixAmt));
     finalRgb = float3(
         ((asuint(finalRgb.x) & 0x7F800000u) != 0x7F800000u) ? clamp(finalRgb.x, -65000.0f, 65000.0f) : 0.0f,
@@ -872,8 +908,6 @@ Texture2D src    : register(t0);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
-    float width;
-    float height;
     float bri;
     float con;
     float spacing;
@@ -888,6 +922,8 @@ cbuffer constant0 : register(b0) {
     float papG;
     float papB;
     float flags;
+    float pad0;
+    float pad1;
 };
 
 float analytic_stripe(float coord, float period, float duty, float fw) {
@@ -1119,7 +1155,6 @@ elseif sm == 1 then
     local pr, pg, pb = unpack_rgb01(kake_paper)
     local flags = ((kake_inv and kake_inv ~= 0) and 1 or 0) + ((kake_paper_a and kake_paper_a ~= 0) and 2 or 0)
     obj.pixelshader("npr_kakeami", "object", "object", {
-        w, h,
         safe_num(kake_bri, 0.0, 200.0, 100.0) * 0.01,
         safe_num(kake_con, 0.0, 300.0, 150.0) * 0.01,
         safe_num(kake_dens, 2.0, 40.0, 8.0),
@@ -1129,7 +1164,7 @@ elseif sm == 1 then
         safe_num(kake_thresh, -0.5, 0.5, 0.0),
         ir, ig, ib,
         pr, pg, pb,
-        flags
+        flags, 0.0, 0.0
     }, "copy", "clamp")
 else
     local br, bg, bb = unpack_rgb01(pt_bg)
@@ -1159,17 +1194,21 @@ end
 --track@line_thresh:閾値,1,200,35,0.5
 --track@line_thick:線太さ,0.5,12,2.0,0.1
 --track@line_rough:揺らぎ,0,100,35,0.5
+--hide@line_rough:ln_mode<3
 --color@line_col:線色,0x14141c
---color@line_bg:背景色,0xffffff
---track@line_mix:元合成,0,100,0,0.5
 --check@line_trans:背景透過,0
+--color@line_bg:背景色,0xffffff
+--hide@line_bg:line_trans~=0
+--track@line_mix:元合成,0,100,0,0.5
 --track@line_seed:シード,0,9999,1,1
+--hide@line_seed:ln_mode<3
 --group@grp_dt:鉛筆設定,true
 --hide@grp_dt:ln_mode<5
 --hide@grp_dt:ln_mode>10
 --track@dt_sigma_s:空間σ,1,200,60,0.5
 --track@dt_sigma_r:範囲σ,0.01,1.0,0.25,0.01
 --track@dt_shade:陰影,0.01,0.5,0.05,0.005
+--hide@dt_shade:ln_mode>6
 --track@dt_mix:適用率,0,100,100,0.1
 --group@grp_dry:筆致設定,true
 --hide@grp_dry:ln_mode~=11
@@ -1226,6 +1265,21 @@ float sample_lum(float2 u, out float aOut) {
     return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
+float2 scharr_grad(float2 baseUv, float stepPx, float2 invSize) {
+    float aDum = 0.0f;
+    float tl = sample_lum(baseUv + float2(-stepPx, -stepPx) * invSize, aDum);
+    float tc = sample_lum(baseUv + float2(   0.0f, -stepPx) * invSize, aDum);
+    float tr = sample_lum(baseUv + float2( stepPx, -stepPx) * invSize, aDum);
+    float ml = sample_lum(baseUv + float2(-stepPx,    0.0f) * invSize, aDum);
+    float mr = sample_lum(baseUv + float2( stepPx,    0.0f) * invSize, aDum);
+    float bl = sample_lum(baseUv + float2(-stepPx,  stepPx) * invSize, aDum);
+    float bc = sample_lum(baseUv + float2(   0.0f,  stepPx) * invSize, aDum);
+    float br = sample_lum(baseUv + float2( stepPx,  stepPx) * invSize, aDum);
+    float gx = (3.0f * (tr - tl) + 10.0f * (mr - ml) + 3.0f * (br - bl)) * (1.0f / 16.0f);
+    float gy = (3.0f * (bl - tl) + 10.0f * (bc - tc) + 3.0f * (br - tr)) * (1.0f / 16.0f);
+    return float2(gx, gy);
+}
+
 float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(width, 1.0f);
     float H = max(height, 1.0f);
@@ -1243,7 +1297,24 @@ float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
         float inB = (wuv.x >= 0.0f && wuv.x <= 1.0f && wuv.y >= 0.0f && wuv.y <= 1.0f) ? 1.0f : 0.0f;
         float4 wc = src.SampleLevel(smp, saturate(wuv), 0.0f) * inB;
         float wa = ((asuint(wc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(wc.a) : 0.0f;
-        float3 wr = (wa > 1e-5f) ? clamp(wc.rgb / wa, -65000.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+        float3 wr = (wa > 1e-5f) ? clamp(wc.rgb / wa, 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+        float st = max(thick, 0.5f);
+        float aL = 0.0f, aR = 0.0f, aU = 0.0f, aD = 0.0f;
+        float lL = sample_lum(wuv + float2(-st, 0.0f) * invSize, aL);
+        float lR = sample_lum(wuv + float2( st, 0.0f) * invSize, aR);
+        float lU = sample_lum(wuv + float2( 0.0f, -st) * invSize, aU);
+        float lD = sample_lum(wuv + float2( 0.0f,  st) * invSize, aD);
+        float minA = min(wa, min(min(aL, aR), min(aU, aD)));
+        if (minA > 0.99f) {
+            float mag = length(float2((lR - lL) * 0.5f, (lD - lU) * 0.5f));
+            float th = max(thresh / 260.0f, 0.01f);
+            float lumaEdge = smoothstep(th * 0.45f, th * 1.45f, mag);
+            float3 lineRgb = float3(lineR, lineG, lineB);
+            float3 bgRgb = lerp(float3(bgR, bgG, bgB), wr, saturate(mixOrig));
+            float outA = (bgTrans > 0.5f) ? (wa * lumaEdge) : wa;
+            float3 outRgb = (bgTrans > 0.5f) ? lineRgb : lerp(bgRgb, lineRgb, lumaEdge);
+            return float4(clamp(outRgb, 0.0f, 65000.0f) * outA, outA);
+        }
         float edgeMask = smoothstep(0.05f, 0.95f, wa);
         float finalA = lerp(wa, step(saturate(thresh / 200.0f), wa), saturate(roughAmt * 0.008f));
         float3 finalRgb = lerp(wr, float3(lineR, lineG, lineB), saturate((1.0f - edgeMask) * (1.0f - mixOrig)));
@@ -1266,21 +1337,28 @@ float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float edgeVal = 0.0f;
     float stepPx = max(thick, 0.5f);
 
-    if (sm == 1u || sm == 2u) {
-        float aDum = 0.0f;
-        float tl = sample_lum(baseUv + float2(-stepPx, -stepPx) * invSize, aDum);
-        float tc = sample_lum(baseUv + float2(   0.0f, -stepPx) * invSize, aDum);
-        float tr = sample_lum(baseUv + float2( stepPx, -stepPx) * invSize, aDum);
-        float ml = sample_lum(baseUv + float2(-stepPx,    0.0f) * invSize, aDum);
-        float mr = sample_lum(baseUv + float2( stepPx,    0.0f) * invSize, aDum);
-        float bl = sample_lum(baseUv + float2(-stepPx,  stepPx) * invSize, aDum);
-        float bc = sample_lum(baseUv + float2(   0.0f,  stepPx) * invSize, aDum);
-        float br = sample_lum(baseUv + float2( stepPx,  stepPx) * invSize, aDum);
-        float gx = (3.0f * (tr - tl) + 10.0f * (mr - ml) + 3.0f * (br - bl)) * (1.0f / 16.0f);
-        float gy = (3.0f * (bl - tl) + 10.0f * (bc - tc) + 3.0f * (br - tr)) * (1.0f / 16.0f);
-        float mag = sqrt(gx * gx + gy * gy);
+    if (sm == 1u) {
+        float2 g = scharr_grad(baseUv, stepPx, invSize);
+        float mag = length(g);
         float th = max(thresh / 200.0f, 0.01f);
         edgeVal = smoothstep(th * 0.5f, th * 1.4f, mag);
+    } else if (sm == 2u) {
+        // Canny: Scharr gradient + Non-Maximum Suppression (NMS) + 2-threshold hysteresis along edge tangent
+        float2 g = scharr_grad(baseUv, stepPx, invSize);
+        float mag = length(g);
+        float2 gDir = (mag > 1e-5f) ? (g / mag) : float2(1.0f, 0.0f);
+        float2 tDir = float2(-gDir.y, gDir.x);
+        float mPos = length(scharr_grad(baseUv + gDir * stepPx * invSize, stepPx, invSize));
+        float mNeg = length(scharr_grad(baseUv - gDir * stepPx * invSize, stepPx, invSize));
+        float nms = (mag >= mPos - 1e-4f && mag >= mNeg - 1e-4f) ? 1.0f : 0.0f;
+        float hiTh = max(thresh / 200.0f, 0.015f);
+        float loTh = hiTh * 0.42f;
+        float strong = smoothstep(hiTh * 0.90f, hiTh * 1.15f, mag);
+        float mT1 = length(scharr_grad(baseUv + tDir * stepPx * invSize, stepPx, invSize));
+        float mT2 = length(scharr_grad(baseUv - tDir * stepPx * invSize, stepPx, invSize));
+        float nearStrong = max(smoothstep(hiTh * 0.85f, hiTh * 1.15f, mT1), smoothstep(hiTh * 0.85f, hiTh * 1.15f, mT2));
+        float weak = smoothstep(loTh * 0.85f, loTh * 1.15f, mag) * nearStrong;
+        edgeVal = nms * saturate(max(strong, weak));
     } else {
         float sig1 = max(stepPx * 0.65f, 0.45f);
         float sig2 = sig1 * 1.85f;
@@ -1367,7 +1445,38 @@ float4 npr_dt_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     float3 sm = acc / max(wSum, 1e-5f);
     uint modeIdx = (uint)clamp(floor(submode + 0.5f), 0.0f, 5.0f);
     float3 res = sm;
-    if (modeIdx == 3u) {
+    if (modeIdx == 4u || modeIdx == 5u) {
+        // Distinct Domain-Transform Recursive Filter (RF: exponential geodesic attenuation)
+        // vs Normalized Convolution (NC: box-kernel geodesic support)
+        float ratioSR = max(sigmaS, 1.0f) / max(sigmaR, 0.01f);
+        float dtStep = clamp(sigmaS * 0.06f, 1.0f, 6.0f);
+        float decayR = max(sigmaS * 0.35f, 1.5f);
+        float boxRad = 1.7320508f * decayR;
+        float3 dtAcc = rgb0;
+        float dtW = 1.0f;
+        static const float2 DIRS[4] = { float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f) };
+        [unroll]
+        for (int di = 0; di < 4; ++di) {
+            float3 prevRgb = rgb0;
+            float geoDist = 0.0f;
+            [unroll]
+            for (int k = 1; k <= 5; ++k) {
+                float4 sc = src.SampleLevel(smp, saturate(uv + DIRS[di] * ((float)k * dtStep) * invSize), 0.0f);
+                float sa = ((asuint(sc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(sc.a) : 0.0f;
+                float3 sr = (sa > 1e-5f) ? max(sc.rgb / sa, 0.0f) : prevRgb;
+                float dCol = abs(sr.r - prevRgb.r) + abs(sr.g - prevRgb.g) + abs(sr.b - prevRgb.b);
+                geoDist += dtStep + ratioSR * dCol * 0.3333333f;
+                float wk = (modeIdx == 4u)
+                    ? exp(-geoDist / decayR)
+                    : (1.0f - smoothstep(boxRad * 0.85f, boxRad * 1.15f, geoDist));
+                wk *= max(sa, 1e-4f);
+                dtAcc += sr * wk;
+                dtW += wk;
+                prevRgb = sr;
+            }
+        }
+        res = dtAcc / max(dtW, 1e-5f);
+    } else if (modeIdx == 3u) {
         res = clamp(sm + (rgb0 - sm) * 2.4f, 0.0f, 65000.0f);
     } else if (modeIdx == 2u) {
         float g = length(rgb0 - sm);
@@ -1546,6 +1655,7 @@ end
 --track@mos_border:境界幅,0,12,1.5,0.1
 --color@mos_bcol:境界色,0x10141c
 --track@mos_seed:シード,0,9999,1,1
+--hide@mos_seed:px_mode==4
 --[[pixelshader@npr_mosaic:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -1658,11 +1768,9 @@ float4 npr_mosaic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 
     float4 sc = src.SampleLevel(smp, saturate(samplePx * invSize), 0.0f);
     float sa = ((asuint(sc.a) & 0x7F800000u) != 0x7F800000u) ? saturate(sc.a) : 0.0f;
-    float origA = src.SampleLevel(smp, uv, 0.0f).a;
-    origA = ((asuint(origA) & 0x7F800000u) != 0x7F800000u) ? saturate(origA) : 0.0f;
-    float outA = max(sa, origA);
+    float outA = sa;
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 col = (sa > 1e-5f) ? clamp(max(sc.rgb / sa, 0.0f), 0.0f, 65000.0f) : float3(0.0f, 0.0f, 0.0f);
+    float3 col = clamp(max(sc.rgb / outA, 0.0f), 0.0f, 65000.0f);
     float3 outRgb = lerp(col, float3(bR, bG, bB), edgeMask);
     return float4(outRgb * outA, outA);
 }
@@ -1710,8 +1818,7 @@ float4 npr_honeycomb_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
     float sa = 0.0f;
     float3 col = sample_st_hc(bestC * sz * invS, sa);
-    float oa = safe_f(src.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
-    float outA = max(sa, oa);
+    float outA = sa;
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
     float bevelZone = 1.0f - smoothstep(0.0f, 0.16f, edgeDist);
@@ -1735,13 +1842,45 @@ cbuffer constant0 : register(b0) {
     float dirMode;
     float loThr;
     float hiThr;
+    float sortKey;
     float pad0;
     float pad1;
-    float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float eval_ps_key(float3 rgb, uint sk) {
+    float3 c = saturate(rgb);
+    if (sk == 0u) return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    if (sk == 1u) {
+        float l = 0.41222147f * c.r + 0.53633254f * c.g + 0.05144599f * c.b;
+        float m = 0.21190350f * c.r + 0.68069955f * c.g + 0.10739696f * c.b;
+        float s = 0.08830246f * c.r + 0.28171884f * c.g + 0.62997870f * c.b;
+        return saturate(0.21045426f * pow(max(l, 0.0f), 1.0f / 3.0f)
+                      + 0.79361779f * pow(max(m, 0.0f), 1.0f / 3.0f)
+                      - 0.00407205f * pow(max(s, 0.0f), 1.0f / 3.0f));
+    }
+    if (sk == 2u || sk == 3u) {
+        float mx = max(c.r, max(c.g, c.b));
+        float mn = min(c.r, min(c.g, c.b));
+        float d = mx - mn;
+        if (sk == 3u) return (mx > 1e-5f) ? (d / mx) : 0.0f;
+        if (d <= 1e-5f) return 0.0f;
+        float h = (mx == c.r) ? ((c.g - c.b) / d + (c.g < c.b ? 6.0f : 0.0f))
+                : ((mx == c.g) ? ((c.b - c.r) / d + 2.0f) : ((c.r - c.g) / d + 4.0f));
+        return frac(h / 6.0f);
+    }
+    if (sk == 4u) return c.r;
+    if (sk == 5u) return c.g;
+    if (sk == 6u) return c.b;
+    float l = pow(max(0.41222147f * c.r + 0.53633254f * c.g + 0.05144599f * c.b, 0.0f), 1.0f / 3.0f);
+    float m = pow(max(0.21190350f * c.r + 0.68069955f * c.g + 0.10739696f * c.b, 0.0f), 1.0f / 3.0f);
+    float s = pow(max(0.08830246f * c.r + 0.28171884f * c.g + 0.62997870f * c.b, 0.0f), 1.0f / 3.0f);
+    float okA = 1.97799850f * l - 2.42859220f * m + 0.45059371f * s;
+    float okB = 0.02590404f * l + 0.78277177f * m - 0.80867577f * s;
+    return saturate(sqrt(okA * okA + okB * okB) * 2.5f);
 }
 
 float4 npr_pixelsort_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -1749,25 +1888,28 @@ float4 npr_pixelsort_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
     float oa = safe_f(orig.a, 0.0f, 1.0f);
     if (oa <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    uint sk = (uint)clamp(round(sortKey), 0.0f, 7.0f);
     float3 rgb0 = max(orig.rgb / oa, 0.0f);
-    float lum0 = dot(rgb0, float3(0.2126f, 0.7152f, 0.0722f));
-    if (lum0 < loThr || lum0 > hiThr) return float4(safe_f(orig.r, 0.0f, 65000.0f), safe_f(orig.g, 0.0f, 65000.0f), safe_f(orig.b, 0.0f, 65000.0f), oa);
+    float key0 = eval_ps_key(rgb0, sk);
+    if (key0 < loThr || key0 > hiThr) return float4(safe_f(orig.r, 0.0f, 65000.0f), safe_f(orig.g, 0.0f, 65000.0f), safe_f(orig.b, 0.0f, 65000.0f), oa);
 
     uint dm = (uint)clamp(round(dirMode), 1.0f, 4.0f);
     float2 stepDir = (dm == 1u) ? float2(1.0f, 0.0f)
                    : ((dm == 2u) ? float2(-1.0f, 0.0f)
                    : ((dm == 3u) ? float2(0.0f, 1.0f) : float2(0.0f, -1.0f)));
     float4 best = orig;
-    float bestL = lum0;
+    float bestK = key0;
     [unroll]
     for (int k = 1; k <= 12; ++k) {
         float4 s = src.SampleLevel(smp, saturate(uv - stepDir * ((float)k * 2.0f) * invS), 0.0f);
         float sa = safe_f(s.a, 0.0f, 1.0f);
-        float3 sr = (sa > 1e-5f) ? max(s.rgb / sa, 0.0f) : float3(0.0f, 0.0f, 0.0f);
-        float sl = dot(sr, float3(0.2126f, 0.7152f, 0.0722f));
-        if (sl >= loThr && sl <= hiThr && sl > bestL) {
-            bestL = sl;
-            best = s;
+        if (sa > 1e-5f) {
+            float3 sr = max(s.rgb / sa, 0.0f);
+            float sl = eval_ps_key(sr, sk);
+            if (sl >= loThr && sl <= hiThr && sl > bestK) {
+                bestK = sl;
+                best = s;
+            }
         }
     }
     return float4(safe_f(best.r, 0.0f, 65000.0f), safe_f(best.g, 0.0f, 65000.0f), safe_f(best.b, 0.0f, 65000.0f), safe_f(best.a, 0.0f, 1.0f));
@@ -1841,7 +1983,7 @@ if pm == 0 then
     end
     if not done then
         obj.pixelshader("npr_pixelsort_gpu", "object", "object", {
-            w, h, dir, lo, hi, 0.0, 0.0, 0.0
+            w, h, dir, lo, hi, skey, 0.0, 0.0
         }, "copy", "clamp")
     end
 elseif pm <= 3 then
@@ -1873,11 +2015,19 @@ end
 --require:2003500
 --select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3
 --track@dig_intensity:強度,0,100,55,0.5
+--hide@dig_intensity:dg_mode==2
 --track@dig_scale:サイズ,1,64,8,0.2
+--hide@dig_scale:dg_mode==2
 --track@dig_quality:品質,1,100,15,1
+--hide@dig_quality:dg_mode~=2
 --track@dig_corrupt:破損率,0,100,25,0.5
+--hide@dig_corrupt:dg_mode~=3
 --track@dig_seed:シード,0,9999,1,1
+--hide@dig_seed:dg_mode==1
+--hide@dig_seed:dg_mode==2
 --check@dig_anim:時間連動,1
+--hide@dig_anim:dg_mode==1
+--hide@dig_anim:dg_mode==2
 --[[pixelshader@npr_pcg_glitch:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2246,8 +2396,7 @@ float4 npr_led_crt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float2 centerUv = (cellId + 0.5f) * sz * invS;
     float sa = 0.0f;
     float3 col = sample_st_led(centerUv, sa);
-    float oa = safe_f(src.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
-    float outA = max(sa, oa);
+    float outA = sa;
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
     float2 dC = abs(f - 0.5f);
@@ -2346,10 +2495,17 @@ end
 --track@cr_strength:強度,0,100,75,0.5
 --track@cr_scale:サイズ,1,40,4,0.2
 --track@cr_angle:角度,-180,180,-45,0.5
+--hide@cr_angle:cr_mode==1
+--hide@cr_angle:cr_mode>2
 --track@cr_detail:階調,1,16,6,0.5
+--hide@cr_detail:cr_mode==3
 --track@cr_mix:適用率,0,100,100,0.5
 --color@cr_col:輪郭色,0x10141c
+--hide@cr_col:cr_mode~=4
 --track@cr_seed:シード,0,9999,1,1
+--hide@cr_seed:cr_mode==0
+--hide@cr_seed:cr_mode==2
+--hide@cr_seed:cr_mode==4
 --[[pixelshader@npr_craft_gallery:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2584,15 +2740,22 @@ obj.pixelshader("npr_craft_gallery", "object", "object", {
 --select@pg_mode:表現=0,ペン画=0,ノート紙=1,木炭画=2,石膏塗=3,ラフ画線=4
 --track@pg_thresh:閾値,5,95,50,0.5
 --track@pg_len:線長,2,48,14,0.5
+--hide@pg_len:pg_mode==1
 --track@pg_ang:角度,-180,180,45,0.5
 --track@pg_bal:明暗比,0,100,50,0.5
+--hide@pg_bal:pg_mode==1
+--hide@pg_bal:pg_mode==3
 --track@pg_grain:きめ,0,100,45,0.5
+--hide@pg_grain:pg_mode>2
 --track@pg_relief:凹凸強,0,200,75,1
+--hide@pg_relief:pg_mode==0
 --track@pg_dirs:方向数,1,8,4,1
+--hide@pg_dirs:pg_mode~=4
 --color@pg_dark:暗部色,0x161820
 --color@pg_light:明部色,0xf6f2e8
 --track@pg_mix:元合成,0,100,0,0.5
 --track@pg_seed:シード,0,9999,1,1
+--hide@pg_seed:pg_mode==3
 --[[pixelshader@ps_pg_prep:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -2968,15 +3131,26 @@ obj.pixelshader("ps_pen_print_5", "object", { "object", aux_buf }, {
 --require:2003500
 --select@st_mode:方式=0,3帯伸縮=0,方向引伸=1,自動グリ=2,端クランプ=3
 --track@st_amt:伸度,0,400,65,0.5
+--hide@st_amt:st_mode==3
 --track@st_band:帯幅,1,100,22,0.2
+--hide@st_band:st_mode==1
+--hide@st_band:st_mode==2
 --track@st_pos:基準位置,-100,100,0,0.5
+--hide@st_pos:st_mode==2
 --track@st_bias:中心偏り,-100,100,0,0.5
+--hide@st_bias:st_mode==1
+--hide@st_bias:st_mode==2
 --track@st_ang:角度,-180,180,0,0.5
+--hide@st_ang:st_mode==3
 --select@st_side:伸方向=0,正方向=0,逆方向=1,両方向=2
+--hide@st_side:st_mode~=1
 --track@st_spd:自動速度,0,30,6,0.1
+--hide@st_spd:st_mode~=2
 --track@st_rate:発生率,0,100,55,0.5
+--hide@st_rate:st_mode~=2
 --check@st_guide:帯表示,0
 --track@st_seed:シード,0,9999,1,1
+--hide@st_seed:st_mode~=2
 --[[pixelshader@ps_pixel_stretch:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3174,11 +3348,16 @@ obj.pixelshader("ps_pixel_stretch", "object", "object", {
 --track@ct_thick:線太さ,0.4,8,1.5,0.1
 --track@ct_blur:前ぼかし,0,16,1.5,0.1
 --track@ct_zstep:Z段差,-200,200,16,0.5
+--hide@ct_zstep:ct_mode~=2
 --check@ct_rainbow:虹彩化,0
 --color@ct_c0:暗部色,0x102848
+--hide@ct_c0:ct_rainbow~=0
 --color@ct_c1:明部色,0x58f0ff
+--hide@ct_c1:ct_rainbow~=0
 --color@ct_bg:背景色,0x080c14
+--hide@ct_bg:ct_mode==2
 --check@ct_trans:背景透過,0
+--hide@ct_trans:ct_mode~=0
 --track@ct_mix:元合成,0,100,0,0.5
 --[[pixelshader@ps_ct_blur1d:
 Texture2D src : register(t0);
@@ -3362,6 +3541,7 @@ if mode == 2 then
     local n_slices = math_min(lv, 20)
     local z_step = safe_num(ct_zstep, -200.0, 200.0, 16.0)
     obj.copybuffer("cache:aul2_ct_src", "object")
+    if sm_buf == "object" then sm_buf = "cache:aul2_ct_src" end
     local half_s = (n_slices - 1) * 0.5
     for s = 0, n_slices - 1 do
         obj.pixelshader("ps_iso_contour", "object", { "cache:aul2_ct_src", sm_buf }, {
@@ -3395,6 +3575,7 @@ end
 --track@tt_bands:階調数,3,8,4,1
 --select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5
 --track@tt_slot:バス槽,1,16,1,1
+--hide@tt_slot:tt_pat~=4
 --track@tt_scale:模様径,2,64,8,0.2
 --track@tt_ang:模様角,-180,180,45,0.5
 --track@tt_pstr:模様濃さ,0,100,65,0.5
@@ -3709,7 +3890,17 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         col *= (1.0f - dY * float3(0.02f, 0.06f, 0.92f));
         col *= (1.0f - dK * 0.94f);
         dotCov = saturate(max(max(dC, dM), max(dY, dK)));
-        outRgb = saturate(col);
+        if (bgMode > 0.5f && bgMode < 1.5f) {
+            float invCov = 1.0f / max(dotCov, 1e-4f);
+            float3 pureInk = float3(1.0f, 1.0f, 1.0f);
+            pureInk *= (1.0f - saturate(dC * invCov) * float3(0.92f, 0.12f, 0.02f));
+            pureInk *= (1.0f - saturate(dM * invCov) * float3(0.06f, 0.90f, 0.14f));
+            pureInk *= (1.0f - saturate(dY * invCov) * float3(0.02f, 0.06f, 0.92f));
+            pureInk *= (1.0f - saturate(dK * invCov) * 0.94f);
+            outRgb = saturate(pureInk);
+        } else {
+            outRgb = saturate(col);
+        }
     } else if (hm == 4u) {
         float3 absC = saturate(1.0f - rgb);
         float w1 = saturate(m00 * absC.r + m01 * absC.g + m02 * absC.b);
@@ -3763,6 +3954,10 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     } else if (hm == 2u) {
         float ink = 1.0f - dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
         float d = halftone_line(pNorm, angleRad, cellFreq, ink, aa);
+        if (stagger > 0.5f) {
+            float d2 = halftone_line(pNorm, angleRad + 1.5707963f, cellFreq, max(ink - 0.35f, 0.0f) * 1.4f, aa);
+            d = max(d, d2);
+        }
         dotCov = d;
         outRgb = (bgMode > 0.5f && bgMode < 1.5f) ? inkCol : lerp(paper, inkCol, d);
     } else {
@@ -3772,7 +3967,12 @@ float4 ps_tt_halftone(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         float dG = halftone_pattern(pNorm, angleRad + 1.3089969f, cellFreq, rgb.g, aa, dotShape, stagger);
         float dB = halftone_pattern(pB, angleRad + 0.7853982f, cellFreq, rgb.b, aa, dotShape, stagger);
         dotCov = saturate(max(dR, max(dG, dB)));
-        outRgb = float3(dR, dG, dB);
+        float3 rgbDots = float3(dR, dG, dB);
+        if (bgMode < 0.5f) {
+            outRgb = lerp(paper, rgbDots, dotCov);
+        } else {
+            outRgb = (dotCov > 1e-4f) ? saturate(rgbDots / dotCov) : float3(0.0f, 0.0f, 0.0f);
+        }
     }
 
     float outA = oa;
@@ -3938,7 +4138,9 @@ end
 --track@lp_edge:辺追従,0,100,45,1
 --check@lp_wire:線表示,0
 --track@lp_wthick:線太さ,0.5,8,1.2,0.1
+--hide@lp_wthick:lp_wire==0
 --color@lp_wcol:線色,0x10141c
+--hide@lp_wcol:lp_wire==0
 --track@lp_seed:シード,0,9999,1,1
 --group@grp_sm:段差設定,true
 --hide@grp_sm:lp_mode~=1
@@ -3948,6 +4150,8 @@ end
 --track@lp_moy:縦ずれ,-200,200,0,0.5
 --select@lp_mstg:段差種=1,なし=0,横段=1,縦段=2,交互=3,階段=4
 --track@lp_mstep:段回数,2,8,2,1
+--hide@lp_mstep:lp_mstg==0
+--hide@lp_mstep:lp_mstg==3
 --check@lp_mbev:タイル風,1
 --group@grp_ca:色ずれ設定,true
 --hide@grp_ca:lp_mode~=2
@@ -3955,8 +4159,11 @@ end
 --track@lp_gx:緑X,-200,200,6,0.5
 --track@lp_gy:緑Y,-200,200,0,0.5
 --track@lp_bx:青X,-200,200,-6,0.5
+--hide@lp_bx:lp_cat==1
 --track@lp_by:青Y,-200,200,0,0.5
+--hide@lp_by:lp_cat==1
 --track@lp_cang:ずれ角,-180,180,0,0.5
+--hide@lp_cang:lp_cat==0
 --track@lp_chue:色相角,-180,180,0,0.5
 --track@lp_cstr:ずれ強,0,200,100,1
 --check@lp_cwrap:端ループ,0
@@ -4021,10 +4228,9 @@ float4 ps_step_mosaic(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
     float4 s = src.SampleLevel(smp, saturate(samplePx * invS), 0.0f);
     float sa = safe_f(s.a, 0.0f, 1.0f);
-    float oa = safe_f(src.SampleLevel(smp, uv, 0.0f).a, 0.0f, 1.0f);
-    float outA = max(sa, oa);
+    float outA = sa;
     if (outA <= 1e-5f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3 rgb = (sa > 1e-5f) ? saturate(s.rgb / max(sa, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    float3 rgb = saturate(s.rgb / max(outA, 1e-5f));
 
     if (tileBevel > 0.5f) {
         float edge = min(min(loc.x, 1.0f - loc.x), min(loc.y, 1.0f - loc.y));
@@ -4084,7 +4290,7 @@ float4 ps_chroma_detail(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
     if (caType > 0.5f) {
         // 3-axis symmetric RGB split rotated by angRad
-        float mag = max(length(float2(gxPx, gyPx)), 1.0f);
+        float mag = length(float2(gxPx, gyPx));
         offR = float2(cos(angRad), sin(angRad)) * mag;
         offG = float2(cos(angRad + 2.0943951f), sin(angRad + 2.0943951f)) * mag;
         offB = float2(cos(angRad - 2.0943951f), sin(angRad - 2.0943951f)) * mag;
@@ -4139,17 +4345,19 @@ float lanczos_w(float x) {
     return (sin(px) / px) * (sin(px * 0.33333333f) / (px * 0.33333333f));
 }
 
-float4 sample_filtered(float2 u, float2 sz, uint fm) {
+float4 sample_filtered(float2 u, float2 sz, float2 minUv, float2 maxUv, uint fm) {
     float4 res = float4(0.0f, 0.0f, 0.0f, 0.0f);
     if (fm == 0u) {
-        int2 ip = clamp(int2(floor(u * sz)), int2(0, 0), int2((int)sz.x - 1, (int)sz.y - 1));
+        float2 cu = clamp(u, minUv, maxUv);
+        int2 maxIp = clamp(int2(floor(maxUv * sz)), int2(0, 0), int2((int)sz.x - 1, (int)sz.y - 1));
+        int2 ip = clamp(int2(floor(cu * sz)), int2(0, 0), maxIp);
         res = src.Load(int3(ip, 0));
     } else if (fm == 1u) {
-        res = src.SampleLevel(smp, saturate(u), 0.0f);
+        res = src.SampleLevel(smp, clamp(u, minUv, maxUv), 0.0f);
     } else if (fm == 2u) {
         // 5-tap Catmull-Rom
         float2 invS = 1.0f / max(sz, float2(1.0f, 1.0f));
-        float2 p = u * sz;
+        float2 p = clamp(u, minUv, maxUv) * sz;
         float2 tc1 = floor(p - 0.5f) + 0.5f;
         float2 f = p - tc1;
         float2 f2 = f * f;
@@ -4162,15 +4370,15 @@ float4 sample_filtered(float2 u, float2 sz, uint fm) {
         float2 t0 = (tc1 - 1.0f) * invS;
         float2 t3 = (tc1 + 2.0f) * invS;
         float2 t12 = (tc1 + w2 / max(w12, float2(1e-5f, 1e-5f))) * invS;
-        res = src.SampleLevel(smp, saturate(float2(t12.x, t0.y)),  0.0f) * (w12.x * w0.y)
-            + src.SampleLevel(smp, saturate(float2(t0.x,  t12.y)), 0.0f) * (w0.x  * w12.y)
-            + src.SampleLevel(smp, saturate(float2(t12.x, t12.y)), 0.0f) * (w12.x * w12.y)
-            + src.SampleLevel(smp, saturate(float2(t3.x,  t12.y)), 0.0f) * (w3.x  * w12.y)
-            + src.SampleLevel(smp, saturate(float2(t12.x, t3.y)),  0.0f) * (w12.x * w3.y);
+        res = src.SampleLevel(smp, clamp(float2(t12.x, t0.y),  minUv, maxUv), 0.0f) * (w12.x * w0.y)
+            + src.SampleLevel(smp, clamp(float2(t0.x,  t12.y), minUv, maxUv), 0.0f) * (w0.x  * w12.y)
+            + src.SampleLevel(smp, clamp(float2(t12.x, t12.y), minUv, maxUv), 0.0f) * (w12.x * w12.y)
+            + src.SampleLevel(smp, clamp(float2(t3.x,  t12.y), minUv, maxUv), 0.0f) * (w3.x  * w12.y)
+            + src.SampleLevel(smp, clamp(float2(t12.x, t3.y),  minUv, maxUv), 0.0f) * (w12.x * w3.y);
     } else {
         // Lanczos-3 5x5 windowed sinc
         float2 invS = 1.0f / max(sz, float2(1.0f, 1.0f));
-        float2 p = u * sz - 0.5f;
+        float2 p = clamp(u, minUv, maxUv) * sz - 0.5f;
         float2 base = floor(p);
         float2 fracP = p - base;
         float4 acc = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -4181,7 +4389,7 @@ float4 sample_filtered(float2 u, float2 sz, uint fm) {
             [unroll]
             for (int dx = -2; dx <= 2; ++dx) {
                 float wt = wy * lanczos_w((float)dx - fracP.x);
-                float2 su = saturate((base + float2((float)dx, (float)dy) + 0.5f) * invS);
+                float2 su = clamp((base + float2((float)dx, (float)dy) + 0.5f) * invS, minUv, maxUv);
                 acc += src.SampleLevel(smp, su, 0.0f) * wt;
                 wSum += wt;
             }
@@ -4195,18 +4403,19 @@ float4 ps_resample_2pass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     uint fm = (uint)clamp(round(filterMode), 0.0f, 3.0f);
     float2 sSz = float2(max(srcW, 1.0f), max(srcH, 1.0f));
     float2 dSz = float2(max(dstW, 1.0f), max(dstH, 1.0f));
-    float2 mapUv = uv;
+    float2 halfPix = 0.5f / sSz;
     if (passType < 0.5f) {
         // Downsample pass into top-left [0..dstW, 0..dstH] sub-rect of cache
         if (pos.x > dSz.x + 1.0f || pos.y > dSz.y + 1.0f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-        mapUv = pos.xy / dSz;
-        float4 c = sample_filtered(mapUv, sSz, fm);
+        float2 mapUv = pos.xy / dSz;
+        float4 c = sample_filtered(mapUv, sSz, halfPix, float2(1.0f, 1.0f) - halfPix, fm);
         return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
     }
     // Upsample pass from top-left [0..dstW, 0..dstH] back to full canvas
     float2 subScale = dSz / sSz;
-    float2 subUv = clamp(uv * subScale, float2(0.0f, 0.0f), subScale - 0.5f / sSz);
-    float4 c = sample_filtered(subUv, sSz, fm);
+    float2 maxSub = max(halfPix, (dSz - 0.5f) / sSz);
+    float2 subUv = clamp(uv * subScale, halfPix, maxSub);
+    float4 c = sample_filtered(subUv, sSz, halfPix, maxSub, fm);
     return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
 }
 ]]
@@ -4523,6 +4732,7 @@ if mode == 0 then
         if (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0.0 then
             x1, y1, x2, y2 = x2, y2, x1, y1
         end
+        local tri_drawn = false
         if use_col_verts then
             local sr, sg, sb, sa = 0.0, 0.0, 0.0, 0.0
             for qi = 1, 7 do
@@ -4542,22 +4752,25 @@ if mode == 0 then
             if al > 1e-4 then
                 -- Subtle deterministic crystalline facet tilt for jewel-like depth
                 local f_tilt = 0.94 + 0.12 * hash01_lp(ia * 3 + ib * 7 + ic * 11, 19, sd)
-                local rr = math_min(1.0, sr * (1.0 / 255.0) * f_tilt)
-                local gg = math_min(1.0, sg * (1.0 / 255.0) * f_tilt)
-                local bb = math_min(1.0, sb * (1.0 / 255.0) * f_tilt)
+                local inv_sa = 1.0 / math_max(sa, 1e-4)
+                local rr = math_min(1.0, (sr * inv_sa) * f_tilt)
+                local gg = math_min(1.0, (sg * inv_sa) * f_tilt)
+                local bb = math_min(1.0, (sb * inv_sa) * f_tilt)
                 local pr, pg, pb = rr * al, gg * al, bb * al
                 verts[vn + 1] = { x0, y0, 0.0, pr, pg, pb, al }
                 verts[vn + 2] = { x1, y1, 0.0, pr, pg, pb, al }
                 verts[vn + 3] = { x2, y2, 0.0, pr, pg, pb, al }
                 vn = vn + 3
+                tri_drawn = true
             end
         else
             local uc = math_max(0.5, math_min(w - 0.5, (x0 + x1 + x2) * (1.0 / 3.0) + hw))
             local vc = math_max(0.5, math_min(h - 0.5, (y0 + y1 + y2) * (1.0 / 3.0) + hh))
             verts[#verts + 1] = { x0, y0, 0, x1, y1, 0, x2, y2, 0, x2, y2, 0, uc, vc, uc, vc, uc, vc, uc, vc }
+            tri_drawn = true
         end
 
-        if do_wire then
+        if do_wire and tri_drawn then
             local e0, e1, e2, e3, e4, e5 = ia, ib, ib, ic, ic, ia
             for e = 1, 3 do
                 local u, v

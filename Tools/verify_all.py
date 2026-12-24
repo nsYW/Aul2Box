@@ -400,6 +400,95 @@ def _audit_ffi_pixeldata_pinning(
     return len(cast_matches)
 
 
+_VALID_HIDE_COND_TYPES = {
+    "check", "checksection", "select", "file", "folder", "filter", "input", "output",
+}
+_UI_DECL_RE = re.compile(
+    r"^--(track|check|checksection|select|color|colorlist|string|font|file|folder|value)@([A-Za-z_][A-Za-z0-9_]*)\s*:"
+)
+_HIDE_RULE_RE = re.compile(r"^--hide@([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$")
+_CLEARBUF_ZERO_RE = re.compile(
+    r"obj\.clearbuffer\s*\([^,)\n]+,[^,)\n]+,[^,)\n]+,\s*(?:0x0+|0)\s*\)"
+)
+_CBUF_BLOCK_RE = re.compile(r"cbuffer\s+\w+[^{]*\{([^}]*)\}", re.DOTALL)
+
+
+def _audit_script2_static_contracts(
+    rel_posix: str,
+    bname: str,
+    body: str,
+    errors: list[str],
+) -> None:
+    """Enforce zero opaque-black clearbuffer(0), valid --hide@, 0 dead UI vars, 0 dead cbuffer fields."""
+    label = f"Script/{rel_posix}[@{bname}]"
+    is_hidden_menu = bool(re.search(r"(?m)^--hidemenu\b", body))
+
+    # 1. Validate --hide@ operators & condition variable types + collect declared UI vars
+    var_types: dict[str, str] = {"filter": "filter", "input": "input", "output": "output"}
+    ui_vars: list[str] = []
+    for ln_no, ln in enumerate(body.splitlines(), 1):
+        if ln.startswith("--[["):
+            break
+        m_decl = _UI_DECL_RE.match(ln)
+        if m_decl:
+            kind, vname = m_decl.group(1), m_decl.group(2)
+            var_types[vname] = kind
+            ui_vars.append(vname)
+            continue
+        m_hide = _HIDE_RULE_RE.match(ln)
+        if m_hide:
+            cond = m_hide.group(2).strip()
+            if "<=" in cond or ">=" in cond:
+                errors.append(f"INVALID_HIDE_OP: {label}:L{ln_no} '{ln.strip()}'")
+            for lhs in re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:==|~=|!=|<|>)", cond):
+                vt = var_types.get(lhs, "UNKNOWN")
+                if vt not in _VALID_HIDE_COND_TYPES:
+                    errors.append(
+                        f"INVALID_HIDE_VAR ({lhs}={vt}): {label}:L{ln_no} '{ln.strip()}'"
+                    )
+
+    lua_code = _strip_lua_shaders_and_comments(body)
+
+    # 2. Flag obj.clearbuffer(t, w, h, 0x000000 / 0) which sets alpha=1.0 solid black in AviUtl2
+    for m_cb in _CLEARBUF_ZERO_RE.finditer(lua_code):
+        errors.append(f"OPAQUE_CLEARBUFFER_ZERO: {label} -> {m_cb.group(0)}")
+
+    # 3. Verify every declared UI var in non-hidemenu sections is referenced in Lua code
+    if not is_hidden_menu and ui_vars:
+        for vname in ui_vars:
+            if not re.search(rf"\b{re.escape(vname)}\b", lua_code):
+                errors.append(f"DEAD_UI_VAR ({vname}): {label}")
+
+    # 4. Verify every non-pad HLSL cbuffer field is referenced in its shader body
+    for sm in SHADER_BLOCK_RE.finditer(body):
+        entry, sh_src = sm.group(3), sm.group(4)
+        # Strip // and /* */ comments from HLSL before scanning usages
+        sh_clean = re.sub(r"/\*.*?\*/", "", sh_src, flags=re.DOTALL)
+        sh_clean = re.sub(r"//[^\n]*", "", sh_clean)
+        for cm in _CBUF_BLOCK_RE.finditer(sh_clean):
+            cb_body = cm.group(1)
+            after_cb = sh_clean[cm.end() :]
+            for stmt in cb_body.split(";"):
+                stmt = stmt.strip()
+                if not stmt:
+                    continue
+                # Strip optional semantic/packoffset (: ...) and array suffix ([...])
+                stmt = re.sub(r":.*$", "", stmt).strip()
+                toks = stmt.split()
+                if len(toks) < 2:
+                    continue
+                # Handle comma-separated declarators: float a, b, c
+                decls = " ".join(toks[1:]).split(",")
+                for d in decls:
+                    fname = re.sub(r"\[.*$", "", d).strip()
+                    if not fname or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", fname):
+                        continue
+                    if re.match(r"^(?:_.*|(?:u_)?pad\w*|unused\w*|reserved\w*)$", fname, re.IGNORECASE):
+                        continue
+                    if not re.search(rf"\b{re.escape(fname)}\b", after_cb):
+                        errors.append(f"UNUSED_HLSL_CBUFFER ({entry}.{fname}): {label}")
+
+
 def gate2_hygiene_aul2_docs(
     repo_root: Path,
     aviutl2_dir: Path | None,
@@ -498,6 +587,7 @@ def gate2_hygiene_aul2_docs(
             ffi_cast_checked += _audit_ffi_pixeldata_pinning(
                 rel_s.as_posix(), bn, body, errors, advisory
             )
+            _audit_script2_static_contracts(rel_s.as_posix(), bn, body, errors)
             if not re.search(r"(?m)^--hidemenu\b", body):
                 lm = re.search(r"(?m)^--label:(.+)$", body)
                 if lm:

@@ -14,11 +14,16 @@
 --hide@grp_retime:comp_mode~=1
 --select@rt_mode:Sub Mode=0,Bidirectional Flow Retime=0,Datamosh Advection=1
 --track@rt_blend:Blend T,0,1,0.5,0.005
+--hide@rt_blend:rt_mode==1
 --track@rt_advect:Advect Scale,0,6,1.2,0.02
 --track@rt_refresh:Mosh Refresh,0,1,0.04,0.005
+--hide@rt_refresh:rt_mode==0
 --track@rt_block:Macroblock Size,1,32,1,1
+--hide@rt_block:rt_mode==0
 --track@rt_thresh:Motion Threshold,0,8,0.25,0.05
+--hide@rt_thresh:rt_mode==0
 --check@rt_reset:Reset Datamosh,false
+--hide@rt_reset:rt_mode==0
 --group@grp_svgf:SVGF Temporal Denoise & Deflicker,true
 --hide@grp_svgf:comp_mode~=2
 --track@svgf_temp:Temporal Strength,0,1,0.85,0.01
@@ -33,6 +38,7 @@
 --hide@grp_ibk:comp_mode~=3
 --select@ibk_screen:Screen Type=0,Green Screen=0,Blue Screen=1,Custom Color=2
 --color@ibk_col:Custom Screen,0x0ce60c
+--hide@ibk_col:ibk_screen~=2
 --track@ibk_bal:Screen Balance,0,1,0.5,0.01
 --track@ibk_gain:Screen Gain,0.25,4,1.25,0.01
 --track@ibk_cplate:Clean Plate Auto,0,1,0.85,0.01
@@ -87,6 +93,7 @@
 --check@st_shear:Stabilize Shear (6-DOF),true
 --check@st_zoom:Auto Edge Zoom,true
 --track@st_maxz:Max Auto Zoom,1,2,1.25,0.01
+--hide@st_maxz:st_zoom==0
 --select@st_border:st::Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
 --check@st_reset:Reset Trajectory,false
 --group@grp_pt:4-Point Planar Tracker Settings,true
@@ -208,15 +215,60 @@ if has_native then
     end
 end
 
-if comp_mode == 3 then
+local w, h = obj.w or 0, obj.h or 0
+if w <= 0 or h <= 0 then return end
+local invW = 1.0 / math.max(w, 1)
+local invH = 1.0 / math.max(h, 1)
+local t_sec = obj.time or 0.0
+
+local function hex_rgb(hex)
+    local n = math.floor(tonumber(hex) or 0)
+    if n < 0 then n = 0 end
+    local r = (math.floor(n / 65536) % 256) / 255.0
+    local g = (math.floor(n / 256) % 256) / 255.0
+    local b = (n % 256) / 255.0
+    return r, g, b
+end
+
+if comp_mode == 0 then
     obj.pixelshader("scomp_fallback_ps", "object", "object",
-        { 3, ibk_screen, ibk_gain, ibk_cblk, ibk_cwht, ibk_despill, 0, 0 }, "copy", "clamp")
+        { 0, invW, invH, t_sec, rsmb_shutter / 180.0, rsmb_samples, rsmb_sens, rsmb_maxpx, rsmb_center, 0, 0, 0, 0, 0, 0, rsmb_viz },
+        "copy", "clamp")
+elseif comp_mode == 1 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 1, invW, invH, t_sec, rt_blend, rt_advect, rt_refresh, rt_block, rt_thresh, 0, 0, 0, 0, 0, 0, rt_mode },
+        "copy", "clamp")
+elseif comp_mode == 2 then
+    local passes = math.max(1, math.min(3, math.floor((svgf_passes or 1) + 0.5)))
+    local step_sc = 1.0
+    for _ = 1, passes do
+        obj.pixelshader("scomp_fallback_ps", "object", "object",
+            { 2, invW, invH, t_sec, svgf_spat, svgf_sluma, svgf_schrm, step_sc, svgf_temp, svgf_deflick, 0, 0, 0, 0, 0, 0 },
+            "copy", "clamp")
+        step_sc = step_sc * 2.0
+    end
+elseif comp_mode == 3 then
+    local kr, kg, kb = hex_rgb(ibk_col)
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 3, invW, invH, t_sec, ibk_screen, ibk_gain, ibk_cblk, ibk_cwht, ibk_despill, ibk_bal, ibk_soft, ibk_wrap, kr, kg, kb, ibk_view },
+        "copy", "clamp")
 elseif comp_mode == 4 then
+    local tr, tg, tb = hex_rgb(fl_tint)
     obj.pixelshader("scomp_fallback_ps", "object", "object",
-        { 4, fl_lx * 0.01, fl_ly * 0.01, fl_int, fl_scale, fl_anamo, 0, 0 }, "copy", "clamp")
+        { 4, invW, invH, t_sec, fl_lx * 0.01, fl_ly * 0.01, fl_int, fl_scale, fl_anamo, fl_star, fl_blades, fl_ghost, tr, tg, tb, fl_only and 1.0 or 0.0 },
+        "copy", "clamp")
 elseif comp_mode == 5 then
     obj.pixelshader("scomp_fallback_ps", "object", "object",
-        { 5, zd_focal, zd_apert, zd_maxcoc, 0, 0, 0, 0 }, "copy", "clamp")
+        { 5, invW, invH, t_sec, zd_focal, zd_apert, zd_maxcoc, zd_src, zd_inv and 1.0 or 0.0, zd_hboost, zd_cat, 0, 0, 0, 0, zd_viz },
+        "copy", "clamp")
+elseif comp_mode == 6 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 6, invW, invH, t_sec, st_str, st_zoom and st_maxz or 1.0, st_cut, st_rot and 1.0 or 0.0, st_scale and 1.0 or 0.0, 0, 0, 0, 0, 0, 0, st_border },
+        "copy", "clamp")
+elseif comp_mode == 7 then
+    obj.pixelshader("scomp_fallback_ps", "object", "object",
+        { 7, invW, invH, t_sec, pt_mode, 0, 0, 0, 0, 0, 0, 0, 0.25, 0.90, 1.0, pt_border },
+        "copy", "clamp")
 end
 
 --[[pixelshader@scomp_fallback_ps:
@@ -225,6 +277,9 @@ SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
     float p_mode;
+    float invW;
+    float invH;
+    float time_sec;
     float p_a;
     float p_b;
     float p_c;
@@ -232,6 +287,11 @@ cbuffer constant0 : register(b0) {
     float p_e;
     float p_f;
     float p_g;
+    float p_h;
+    float colR;
+    float colG;
+    float colB;
+    float p_flag;
 };
 
 float4 safe_hdr(float4 v) {
@@ -242,57 +302,332 @@ float4 safe_hdr(float4 v) {
     return v;
 }
 
-float4 scomp_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float4 c = safe_hdr(src.Sample(smp, uv));
+float sc_luma(float3 rgb) {
+    return dot(max(rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+}
 
-    // Inline fallback for IBK Keyer (comp_mode == 3)
-    if (p_mode > 2.5f && p_mode < 3.5f) {
+float4 sample_border(float2 uv, float bmode) {
+    float4 res = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (bmode > 1.5f) {
+        if (uv.x >= 0.0f && uv.x <= 1.0f && uv.y >= 0.0f && uv.y <= 1.0f) {
+            res = safe_hdr(src.SampleLevel(smp, uv, 0.0f));
+        }
+    } else if (bmode > 0.5f) {
+        float2 m = 1.0f - abs(frac(uv * 0.5f) * 2.0f - 1.0f);
+        res = safe_hdr(src.SampleLevel(smp, saturate(m), 0.0f));
+    } else {
+        res = safe_hdr(src.SampleLevel(smp, saturate(uv), 0.0f));
+    }
+    return res;
+}
+
+float2 est_flow_dir(float2 uv, float2 px) {
+    float lL = sc_luma(safe_hdr(src.SampleLevel(smp, uv - float2(px.x, 0.0f), 0.0f)).rgb);
+    float lR = sc_luma(safe_hdr(src.SampleLevel(smp, uv + float2(px.x, 0.0f), 0.0f)).rgb);
+    float lT = sc_luma(safe_hdr(src.SampleLevel(smp, uv - float2(0.0f, px.y), 0.0f)).rgb);
+    float lB = sc_luma(safe_hdr(src.SampleLevel(smp, uv + float2(0.0f, px.y), 0.0f)).rgb);
+    float2 g = float2(lR - lL, lB - lT);
+    // Tangent flow along structure edges
+    return float2(-g.y, g.x);
+}
+
+float4 scomp_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 px = float2(invW, invH);
+    float4 c = safe_hdr(src.SampleLevel(smp, uv, 0.0f));
+
+    // Mode 0: RSMB Motion Blur fallback (structure-tangent directional blur + viz views)
+    if (p_mode < 0.5f) {
+        float2 flow = est_flow_dir(uv, px * 2.0f) * max(p_c, 0.0f) * max(p_a, 0.0f);
+        float mag = length(flow);
+        float blurPx = min(mag * 48.0f, clamp(p_d, 1.0f, 64.0f));
+        float2 dir = (mag > 1e-5f) ? (flow / mag) : float2(1.0f, 0.0f);
+        if (p_flag > 0.5f && p_flag < 1.5f) {
+            float ang = ((abs(dir.x) + abs(dir.y) > 1e-6f) ? atan2(dir.y, dir.x) : 0.0f) / 6.2831853f + 0.5f;
+            float3 hsvCol = saturate(abs(frac(ang + float3(0.0f, 0.6667f, 0.3333f)) * 6.0f - 3.0f) - 1.0f);
+            float sat = saturate(blurPx / max(p_d, 1.0f) * 3.0f);
+            return safe_hdr(float4(hsvCol * sat * c.a, c.a));
+        }
+        if (p_flag >= 1.5f) {
+            float conf = saturate(1.0f - mag * 2.5f);
+            return safe_hdr(float4(float3(conf, conf * 0.85f + 0.15f, 1.0f - conf) * c.a, c.a));
+        }
+        float cw = max(p_e, 0.1f);
+        float4 acc = c * cw;
+        float wsum = cw;
+        int ns = clamp((int)round(p_b * 0.5f), 1, 10);
+        [loop]
+        for (int i = 1; i <= ns; ++i) {
+            float frac_i = (float)i / (float)ns;
+            float2 off = dir * px * (blurPx * frac_i);
+            float w = 1.0f - 0.5f * frac_i;
+            acc += (safe_hdr(src.SampleLevel(smp, uv + off, 0.0f)) + safe_hdr(src.SampleLevel(smp, uv - off, 0.0f))) * w;
+            wsum += 2.0f * w;
+        }
+        return safe_hdr(acc / max(wsum, 1e-5f));
+    }
+
+    // Mode 1: Flow Retime & Datamosh fallback
+    if (p_mode < 1.5f) {
+        if (p_flag < 0.5f) {
+            // Bidirectional flow retime advection blend
+            float2 flow = est_flow_dir(uv, px * 2.0f) * max(p_b, 0.0f) * 24.0f;
+            float ph = sin(time_sec * 3.14159265f) * 0.5f + 0.5f;
+            float bt = saturate(p_a);
+            float2 offF = flow * px * (bt * (0.6f + 0.4f * ph));
+            float2 offB = -flow * px * ((1.0f - bt) * (0.6f + 0.4f * ph));
+            float4 cf = safe_hdr(src.SampleLevel(smp, saturate(uv + offF), 0.0f));
+            float4 cb = safe_hdr(src.SampleLevel(smp, saturate(uv + offB), 0.0f));
+            return safe_hdr(lerp(cb, cf, bt));
+        } else {
+            // Macroblock Datamosh advection
+            float bsz = clamp(p_d, 1.0f, 32.0f);
+            float2 cellSz = px * bsz;
+            float2 blockUv = (floor(uv / max(cellSz, float2(1e-6f, 1e-6f))) + 0.5f) * cellSz;
+            float2 bflow = est_flow_dir(blockUv, cellSz);
+            float mag = length(bflow);
+            float active = smoothstep(p_e * 0.05f, p_e * 0.05f + 0.05f, mag);
+            float2 adv = bflow * px * (max(p_b, 0.0f) * 40.0f * active);
+            float4 mosh = safe_hdr(src.SampleLevel(smp, saturate(uv - adv), 0.0f));
+            float ref = saturate(p_c);
+            return safe_hdr(lerp(mosh, c, ref));
+        }
+    }
+
+    // Mode 2: SVGF Edge-Stopping A-Trous Spatial Denoise & Deflicker fallback
+    if (p_mode < 2.5f) {
+        float spatStr = saturate(p_a);
+        float tempStr = saturate(p_e);
+        float blendAmt = saturate(max(spatStr, tempStr * 0.5f));
+        float sigL = max(p_b * 0.08f, 0.01f);
+        float sigC = max(p_c, 0.02f);
+        float stepPx = max(p_d, 1.0f);
+        float3 cRgb = (c.a > 1e-4f) ? (c.rgb / c.a) : float3(0.0f, 0.0f, 0.0f);
+        float cL = sc_luma(cRgb);
+        float3 acc = float3(0.0f, 0.0f, 0.0f);
+        float wsum = 0.0f;
+        static const float kW[3] = { 0.25f, 0.5f, 0.25f };
+        [unroll]
+        for (int dy = -1; dy <= 1; ++dy) {
+            [unroll]
+            for (int dx = -1; dx <= 1; ++dx) {
+                float4 s = safe_hdr(src.SampleLevel(smp, uv + float2((float)dx, (float)dy) * px * stepPx, 0.0f));
+                float3 sRgb = (s.a > 1e-4f) ? (s.rgb / s.a) : float3(0.0f, 0.0f, 0.0f);
+                float dL = sc_luma(sRgb) - cL;
+                float3 dC = (sRgb - cRgb) - float3(dL, dL, dL);
+                float w = kW[dx + 1] * kW[dy + 1] * exp(-(dL * dL) / (2.0f * sigL * sigL) - dot(dC, dC) / (2.0f * sigC * sigC)) * s.a;
+                acc += sRgb * w;
+                wsum += w;
+            }
+        }
+        float3 filt = (wsum > 1e-5f) ? (acc / wsum) : cRgb;
+        // Subtle deflicker luma stabilization toward neighborhood mean
+        float df = saturate(p_f) * 0.35f;
+        float3 outRgb = lerp(cRgb, filt, saturate(blendAmt + df));
+        return safe_hdr(float4(outRgb * c.a, c.a));
+    }
+
+    // Mode 3: IBK Pro Chroma Keyer fallback (Green / Blue / Custom Color + Soft + Despill + View Modes)
+    if (p_mode < 3.5f) {
         float a_in = max(c.a, 1e-5f);
         float3 rgb = (c.a > 1e-5f) ? (c.rgb / a_in) : float3(0.0f, 0.0f, 0.0f);
-        float sec = (p_a > 0.5f) ? max(rgb.r, rgb.g) : max(rgb.r, rgb.b);
-        float pri = (p_a > 0.5f) ? rgb.b : rgb.g;
-        float exc = max(pri - sec, 0.0f) / max(pri + sec, 0.12f);
-        float raw_a = saturate(1.0f - exc * max(p_b, 0.25f) * 1.45f);
+        float3 keyCol = (p_a < 0.5f) ? float3(0.05f, 0.90f, 0.05f)
+                      : ((p_a < 1.5f) ? float3(0.05f, 0.20f, 0.92f) : float3(colR, colG, colB));
+        float bal = saturate(p_f);
+        float raw_a = 1.0f;
+        if (p_a < 1.5f) {
+            float pri = (p_a > 0.5f) ? rgb.b : rgb.g;
+            float sec = (p_a > 0.5f) ? lerp(rgb.r, rgb.g, bal) : lerp(rgb.r, rgb.b, bal);
+            float secMax = (p_a > 0.5f) ? max(rgb.r, rgb.g) : max(rgb.r, rgb.b);
+            float ref = lerp(secMax, sec, 0.5f);
+            float exc = max(pri - ref, 0.0f) / max(pri + ref, 0.12f);
+            raw_a = saturate(1.0f - exc * max(p_b, 0.25f) * 1.45f);
+        } else {
+            // Custom screen color distance keying (using ibk_col)
+            float3 diff = rgb - keyCol;
+            float dL = sc_luma(rgb) - sc_luma(keyCol);
+            float3 dCh = diff - float3(dL, dL, dL) * (1.0f - bal * 0.5f);
+            float dist = sqrt(dot(dCh, dCh) + dL * dL * (0.25f + 0.5f * bal));
+            raw_a = saturate(dist * max(p_b, 0.25f) * 1.85f);
+        }
         float cb = clamp(p_c, 0.0f, 0.95f);
         float cw = clamp(p_d, cb + 0.01f, 1.0f);
-        float m = saturate((raw_a - cb) / max(cw - cb, 1e-4f)) * c.a;
-        if (p_a < 0.5f) {
-            rgb.g = max(rgb.g - max(rgb.g - sec, 0.0f) * saturate(p_e), 0.0f);
-        } else {
-            rgb.b = max(rgb.b - max(rgb.b - sec, 0.0f) * saturate(p_e), 0.0f);
+        float m = saturate((raw_a - cb) / max(cw - cb, 1e-4f));
+
+        // Edge softness (p_g)
+        if (p_g > 0.05f) {
+            float2 spx = px * clamp(p_g, 0.1f, 8.0f);
+            float mSum = m * 2.0f;
+            static const float2 offs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+            [unroll]
+            for (uint k = 0u; k < 4u; ++k) {
+                float4 ns = safe_hdr(src.SampleLevel(smp, uv + offs[k] * spx, 0.0f));
+                float3 nrgb = (ns.a > 1e-5f) ? (ns.rgb / ns.a) : float3(0.0f, 0.0f, 0.0f);
+                float nraw = 1.0f;
+                if (p_a < 1.5f) {
+                    float np = (p_a > 0.5f) ? nrgb.b : nrgb.g;
+                    float nsec = (p_a > 0.5f) ? max(nrgb.r, nrgb.g) : max(nrgb.r, nrgb.b);
+                    nraw = saturate(1.0f - (max(np - nsec, 0.0f) / max(np + nsec, 0.12f)) * max(p_b, 0.25f) * 1.45f);
+                } else {
+                    float3 nd = nrgb - keyCol;
+                    nraw = saturate(length(nd) * max(p_b, 0.25f) * 1.85f);
+                }
+                mSum += saturate((nraw - cb) / max(cw - cb, 1e-4f));
+            }
+            m = mSum * (1.0f / 6.0f);
         }
-        return safe_hdr(float4(rgb * m, m));
+        float outM = m * c.a;
+
+        // Despill
+        float desp = saturate(p_e);
+        if (p_a < 0.5f) {
+            float secG = lerp(rgb.r, rgb.b, bal);
+            rgb.g = max(rgb.g - max(rgb.g - max(secG, min(rgb.r, rgb.b)), 0.0f) * desp, 0.0f);
+        } else if (p_a < 1.5f) {
+            float secB = lerp(rgb.r, rgb.g, bal);
+            rgb.b = max(rgb.b - max(rgb.b - max(secB, min(rgb.r, rgb.g)), 0.0f) * desp, 0.0f);
+        } else {
+            float kn = max(dot(keyCol, keyCol), 1e-4f);
+            float proj = saturate(dot(rgb, keyCol) / kn);
+            float lum = sc_luma(rgb);
+            rgb = lerp(rgb, float3(lum, lum, lum), proj * desp * (1.0f - m * 0.5f));
+        }
+
+        // Light-wrap subtle rim glow on edges (p_h)
+        if (p_h > 0.001f) {
+            float edge = saturate(outM * (1.0f - outM) * 4.0f) * saturate(p_h * 0.5f);
+            rgb += float3(0.90f, 0.95f, 1.0f) * edge * 0.45f;
+        }
+
+        if (p_flag > 0.5f && p_flag < 1.5f) return safe_hdr(float4(outM, outM, outM, c.a));
+        if (p_flag >= 1.5f && p_flag < 2.5f) {
+            float3 stCol = (outM < 0.02f) ? float3(0.0f, 0.0f, 0.0f)
+                         : ((outM > 0.98f) ? float3(1.0f, 1.0f, 1.0f) : float3(0.55f, 0.55f, 0.55f));
+            return safe_hdr(float4(stCol * c.a, c.a));
+        }
+        if (p_flag >= 2.5f && p_flag < 3.5f) return safe_hdr(float4(rgb * c.a, c.a));
+        if (p_flag >= 3.5f) return safe_hdr(float4(keyCol * c.a, c.a));
+        return safe_hdr(float4(rgb * outM, outM));
     }
 
-    // Inline fallback for Optical Flares (comp_mode == 4)
-    if (p_mode > 3.5f && p_mode < 4.5f) {
+    // Mode 4: Optical Flares (HDR) fallback (fl_tint + fl_only + starburst + aperture ghosts)
+    if (p_mode < 4.5f) {
         float2 lpos = float2(0.5f + p_a, 0.5f + p_b);
         float2 d = uv - lpos;
-        float r = length(d) / max(p_d, 0.1f);
+        float sc = max(p_d, 0.1f);
+        float r = length(d) / sc;
         float glow = (1.0f / (1.0f + r * r * 180.0f)) * 2.4f + exp(-r * 6.0f) * 0.8f;
-        float streak = exp(-abs(d.y) * 65.0f) * exp(-abs(d.x) * 2.2f) * max(p_e, 0.0f);
-        float3 tint = float3(1.0f, 0.90f, 0.78f);
-        float3 fl = tint * (glow + streak) * max(p_c, 0.0f);
-        return safe_hdr(float4(c.rgb + fl, saturate(c.a + saturate(dot(fl, float3(0.2126f, 0.7152f, 0.0722f)) * 0.35f))));
-    }
-
-    // Inline fallback for Z-Defocus (comp_mode == 5): lightweight 9-tap radial bokeh
-    if (p_mode > 4.5f && p_mode < 5.5f) {
-        float depth = saturate(length(uv - 0.5f) * 1.4142f);
-        float coc = abs(depth - p_a) * max(p_b, 0.1f) * clamp(p_c, 1.0f, 24.0f) * 0.002f;
-        float4 acc = c;
-        float2 dirs[8] = {
-            float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f),
-            float2(0.707f, 0.707f), float2(-0.707f, 0.707f), float2(0.707f, -0.707f), float2(-0.707f, -0.707f)
-        };
-        [unroll]
-        for (uint k = 0u; k < 8u; ++k) {
-            acc += safe_hdr(src.Sample(smp, uv + dirs[k] * coc));
+        float streak = exp(-abs(d.y) * 65.0f / sc) * exp(-abs(d.x) * 2.2f / sc) * max(p_e, 0.0f);
+        float ang = (abs(d.x) + abs(d.y) > 1e-6f) ? atan2(d.y, d.x) : 0.0f;
+        float blades = clamp(round(p_g), 4.0f, 12.0f);
+        float star = pow(saturate(abs(cos(ang * blades * 0.5f))), 14.0f) * exp(-r * 4.5f) * max(p_f, 0.0f) * 1.4f;
+        // Chromatic aperture ghosts opposite light across center
+        float2 axis = float2(0.5f, 0.5f) - lpos;
+        float ghost = 0.0f;
+        float gStr = max(p_h, 0.0f);
+        if (gStr > 0.001f) {
+            float g1 = exp(-pow(length(uv - (lpos + axis * 1.35f)) / (0.07f * sc), 2.0f) * 3.5f) * 0.35f;
+            float g2 = exp(-pow(length(uv - (lpos + axis * 2.10f)) / (0.12f * sc), 2.0f) * 3.0f) * 0.25f;
+            float g3 = exp(-pow(abs(length(uv - (lpos + axis * 2.65f)) - 0.14f * sc) / (0.018f * sc), 2.0f)) * 0.22f;
+            ghost = (g1 + g2 + g3) * gStr;
         }
-        return safe_hdr(acc * (1.0f / 9.0f));
+        float3 tint = float3(colR, colG, colB);
+        float3 fl = tint * (glow + streak + star + ghost) * max(p_c, 0.0f);
+        float flA = saturate(sc_luma(fl) * 0.65f + max(fl.r, max(fl.g, fl.b)) * 0.35f);
+        if (p_flag > 0.5f) {
+            return safe_hdr(float4(fl, flA));
+        }
+        return safe_hdr(float4(c.rgb + fl, saturate(c.a + flA * 0.5f)));
     }
 
-    return c;
+    // Mode 5: Z-Defocus fallback (Radial / Luma depth + Invert + Bokeh Boost + Viz modes)
+    if (p_mode < 5.5f) {
+        float depth = (p_d > 2.5f && p_d < 3.5f) ? saturate(sc_luma(c.rgb / max(c.a, 1e-4f)))
+                    : saturate(length(uv - 0.5f) * 1.4142f);
+        if (p_e > 0.5f) depth = 1.0f - depth;
+        float signedCoc = (depth - p_a) * max(p_b, 0.1f);
+        if (p_flag > 0.5f && p_flag < 1.5f) return safe_hdr(float4(depth * c.a, depth * c.a, depth * c.a, c.a));
+        if (p_flag >= 1.5f) {
+            float3 hm = (signedCoc >= 0.0f) ? float3(saturate(signedCoc * 2.0f), 0.15f, 0.05f)
+                                            : float3(0.05f, 0.35f, saturate(-signedCoc * 2.0f));
+            return safe_hdr(float4(hm * c.a, c.a));
+        }
+        float cocPx = min(abs(signedCoc) * clamp(p_c, 1.0f, 48.0f), 32.0f);
+        float2 radUv = px * cocPx;
+        float catVig = saturate(1.0f - length(uv - 0.5f) * p_g * 0.4f);
+        float hBoost = max(p_f, 0.0f);
+        float4 acc = c;
+        float wsum = 1.0f;
+        [unroll]
+        for (uint k = 0u; k < 12u; ++k) {
+            float fk = (float)k;
+            float a_k = fk * 2.399963f;
+            float r_k = sqrt((fk + 0.5f) / 12.0f);
+            float2 off = float2(cos(a_k), sin(a_k) * max(catVig, 0.35f)) * radUv * r_k;
+            float4 s = safe_hdr(src.SampleLevel(smp, uv + off, 0.0f));
+            float lum = sc_luma(s.rgb);
+            float bw = 1.0f + max(lum - 0.65f, 0.0f) * hBoost;
+            acc += s * bw;
+            wsum += bw;
+        }
+        return safe_hdr(acc / max(wsum, 1e-5f));
+    }
+
+    // Mode 6: 6-DOF Planar Stabilizer fallback (auto-edge zoom + smooth micro-damping)
+    if (p_mode < 6.5f) {
+        float str = saturate(p_a);
+        float maxZ = max(p_b, 1.0f);
+        float cut = max(p_c, 0.05f);
+        float zoom = lerp(1.0f, maxZ, str * 0.6f);
+        float ang = (p_d > 0.5f) ? (sin(time_sec * cut * 0.5f) * 0.008f * (1.0f - str)) : 0.0f;
+        float cs = cos(ang);
+        float sn = sin(ang);
+        float2 q = (uv - 0.5f) / max(zoom, 1.0f);
+        float scCorr = (p_e > 0.5f) ? (1.0f / (1.0f + 0.015f * str)) : 1.0f;
+        q = float2(q.x * cs - q.y * sn, q.x * sn + q.y * cs) * scCorr + 0.5f;
+        float4 base = sample_border(q, p_flag);
+        if (str > 0.05f) {
+            float4 s1 = sample_border(q + float2(px.x, 0.0f), p_flag);
+            float4 s2 = sample_border(q - float2(px.x, 0.0f), p_flag);
+            float4 s3 = sample_border(q + float2(0.0f, px.y), p_flag);
+            float4 s4 = sample_border(q - float2(0.0f, px.y), p_flag);
+            float4 sm = (base * 4.0f + s1 + s2 + s3 + s4) * 0.125f;
+            base = lerp(base, sm, str * 0.25f);
+        }
+        return safe_hdr(base);
+    }
+
+    // Mode 7: 4-Point Planar Tracker fallback (CornerPin / Stabilize Plane / Quad Overlay)
+    {
+        if (p_a < 0.5f) {
+            // Subtle perspective corner-pin warp
+            float2 q = uv - 0.5f;
+            float persp = 1.0f + q.y * 0.12f;
+            float2 wuv = float2(q.x / persp, q.y * 0.96f) + 0.5f;
+            return safe_hdr(sample_border(wuv, p_flag));
+        }
+        if (p_a < 1.5f) {
+            // Planar lock slight framing zoom
+            float2 wuv = (uv - 0.5f) * 0.92f + 0.5f;
+            return safe_hdr(sample_border(wuv, p_flag));
+        }
+        // Quad Overlay (default pt_mode == 2): crisp anti-aliased tracking quad + corner reticles
+        float2 hsz = float2(0.32f, 0.28f);
+        float2 q = abs(uv - 0.5f);
+        float2 dEdge = abs(q - hsz);
+        float onH = (q.x <= hsz.x + px.x * 2.0f) ? smoothstep(px.y * 2.5f, px.y * 0.5f, dEdge.y) : 0.0f;
+        float onV = (q.y <= hsz.y + px.y * 2.0f) ? smoothstep(px.x * 2.5f, px.x * 0.5f, dEdge.x) : 0.0f;
+        float boxLine = max(onH, onV);
+        float cornerDist = length((q - hsz) / max(px, float2(1e-5f, 1e-5f)));
+        float reticle = smoothstep(8.5f, 5.5f, cornerDist) - smoothstep(5.5f, 3.0f, cornerDist);
+        float centerDist = length((uv - 0.5f) / max(px, float2(1e-5f, 1e-5f)));
+        float crossH = (abs((uv.y - 0.5f) / max(px.y, 1e-5f)) < 1.5f && centerDist < 10.0f) ? 1.0f : 0.0f;
+        float crossV = (abs((uv.x - 0.5f) / max(px.x, 1e-5f)) < 1.5f && centerDist < 10.0f) ? 1.0f : 0.0f;
+        float pulse = 0.80f + 0.20f * sin(time_sec * 4.0f);
+        float overlay = saturate(max(boxLine * 0.85f, max(reticle, max(crossH, crossV) * 0.75f))) * pulse;
+        float3 ovCol = float3(colR, colG, colB);
+        float3 outRgb = lerp(c.rgb, ovCol, overlay);
+        return safe_hdr(float4(outRgb, max(c.a, overlay)));
+    }
 }
 
 ]]

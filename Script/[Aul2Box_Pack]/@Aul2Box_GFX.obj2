@@ -5,7 +5,9 @@
 --track@ik_w:画面幅,64,4096,1280,8
 --track@ik_h:画面高,64,4096,720,8
 --trackgroup@ik_w,ik_h:画面WH
+--check@ik_auto:自動展開,0
 --track@ik_prog:広がり,0,100,75,0.5
+--hide@ik_prog:ik_auto==1
 --track@ik_drops:飛沫数,4,48,20,1
 --track@ik_rad:主半径,20,600,145,1
 --track@ik_sm:粘性融合,2,120,28,0.5
@@ -14,6 +16,7 @@
 --color@ik_c1:主カラー,0x38bdf8
 --color@ik_c2:縁カラー,0xf43f5e
 --track@ik_spd:速度,-5,5,1.0,0.05
+--hide@ik_spd:ik_auto==0
 --track@ik_seed:シード,1,9999,2026,1
 
 --[[pixelshader@ps_gfx_ink:
@@ -108,12 +111,12 @@ end
 
 local w = math_floor(safe_clamp(ik_w, 64, 4096, 1280) + 0.5)
 local h = math_floor(safe_clamp(ik_h, 64, 4096, 720) + 0.5)
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local spd = safe_clamp(ik_spd, -5.0, 5.0, 1.0)
     local t = safe_clamp(obj.time, 0.0, 1e6, 0.0) * spd
     local pr = safe_clamp(ik_prog, 0.0, 100.0, 75.0) * 0.01
-    if math_abs(spd) > 1e-3 and pr > 0.99 then pr = math_min(1.0, math_abs(t) * 1.35) end
+    if ik_auto ~= 0 then pr = math_min(1.0, 0.22 + math_abs(t) * 1.15) end
     local c1r, c1g, c1b = hex_rgb01(ik_c1)
     local c2r, c2g, c2b = hex_rgb01(ik_c2)
     obj.pixelshader("ps_gfx_ink", "object", nil, {
@@ -137,6 +140,7 @@ end
 --track@pa_spr:拡散範囲,20,1200,420,1
 --track@pa_curl:気流揺れ,0,200,75,1
 --track@pa_grav:重力偏移,-400,400,90,1
+--hide@pa_grav:pa_sub~=1
 --color@pa_c1:主カラー,0x38bdf8
 --color@pa_c2:副カラー,0xf43f5e
 --track@pa_spd:速度,-5,5,1.0,0.05
@@ -205,7 +209,7 @@ local c1r, c1g, c1b = hex_rgb01(pa_c1)
 local c2r, c2g, c2b = hex_rgb01(pa_c2)
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 
 local tris, tn = {}, 0
 if sub == 0 then
@@ -290,7 +294,9 @@ obj.setoption("drawtarget", "framebuffer")
 --track@ar_th:軸太さ,2,120,22,0.5
 --track@ar_hd:矢頭幅,8,200,56,0.5
 --track@ar_bend:湾曲角度,-180,180,45,0.5
+--hide@ar_bend:ar_sub==4
 --track@ar_tap:テーパー,0,95,25,1
+--hide@ar_tap:ar_sub==4
 --track@ar_dash:破線間隔,0,120,0,1
 --color@ar_c1:始点色,0x38bdf8
 --color@ar_c2:終点色,0xf43f5e
@@ -423,7 +429,7 @@ local function hex_rgb01(col)
 end
 
 local w, h = math_floor(safe_clamp(ar_w, 64, 4096, 1280) + 0.5), math_floor(safe_clamp(ar_h, 64, 4096, 720) + 0.5)
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local c1r, c1g, c1b = hex_rgb01(ar_c1)
     local c2r, c2g, c2b = hex_rgb01(ar_c2)
@@ -446,8 +452,11 @@ end
 --track@mh_rad:外周半径,40,1000,260,1
 --track@mh_pts:星角数,3,16,6,1
 --track@mh_step:星型段,1,7,2,1
+--hide@mh_step:mh_sub==1
 --check@mh_dual:逆転二重,1
+--hide@mh_dual:mh_sub==1
 --track@mh_rings:リング数,1,6,3,1
+--hide@mh_rings:mh_sub==1
 --track@mh_sw:線幅,1,24,3.5,0.2
 --track@mh_lock:収束率,0,100,85,0.5
 --track@mh_glow:発光強度,0,5,1.6,0.05
@@ -458,9 +467,13 @@ end
 --hide@grp_mht:mh_sub~=0
 --check@mh_ton:輪文字有,0
 --string@mh_txt:輪文字,AUL2BOX MAGIC CIRCLE 2026
+--hide@mh_txt:mh_ton==0
 --font@mh_font:フォント,Meiryo
+--hide@mh_font:mh_ton==0
 --track@mh_tsz:文字寸,8,120,24,1
+--hide@mh_tsz:mh_ton==0
 --track@mh_trad:文字半径,20,120,94,0.5
+--hide@mh_trad:mh_ton==0
 
 --[[pixelshader@ps_gfx_magichud:
 cbuffer constant0 : register(b0) {
@@ -619,7 +632,7 @@ local lock_v = safe_clamp(mh_lock, 0, 100, 85) * 0.01
 local t_val = safe_clamp(obj.time, 0.0, 1e6, 0.0) * safe_clamp(mh_spd, -5, 5, 1.0)
 local want_txt = (sub_m == 0) and (mh_ton ~= 0) and (raw_type(mh_txt) == "string") and (mh_txt ~= "")
 
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local c1r, c1g, c1b = hex_rgb01(mh_c1)
     local c2r, c2g, c2b = hex_rgb01(mh_c2)
@@ -637,7 +650,7 @@ if want_txt and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "f
     local chars = split_utf8(mh_txt)
     if #chars > 0 then
         obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h, 0x000000)
+        obj.clearbuffer("tempbuffer", w, h)
         obj.draw()
         local fname = (raw_type(mh_font) == "string" and mh_font ~= "") and mh_font or "Meiryo"
         local tsz = math_floor(safe_clamp(mh_tsz, 8, 120, 24) + 0.5)
@@ -672,15 +685,21 @@ end
 --track@jp_sc:タイル幅,12,400,72,1
 --track@jp_ang:回転角度,-180,180,0,0.5
 --track@jp_duty:線幅比率,5,95,45,0.5
+--hide@jp_duty:jp_pat<3
 --track@jp_sx:スクロールX,-400,400,0,1
 --track@jp_sy:スクロールY,-400,400,0,1
 --trackgroup@jp_sx,jp_sy:移動XY
 --color@jp_c1:主カラー,0x38bdf8
 --color@jp_c2:副カラー,0xf43f5e
+--hide@jp_c2:jp_pat==5
+--hide@jp_c2:jp_pat==6
 --color@jp_c3:背景色,0x0f172a
+--hide@jp_c3:jp_pat<2
 --color@jp_c4:細線色,0xfef08a
+--hide@jp_c4:jp_pat~=4
 --check@jp_bg_trans:背景透過,0
 --check@jp_alt:交互型,0
+--hide@jp_alt:jp_pat~=2
 
 --[[pixelshader@ps_gfx_jppat:
 cbuffer constant0 : register(b0) {
@@ -788,17 +807,34 @@ float4 ps_gfx_jppat(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
         float warpOnTop = (twillPhase < 0.5f) ? 1.0f : 0.0f;
         float w1 = dt * 0.34f;
         float w2 = dt * 0.14f;
+        bool warpHit = false;
         float3 warpCol = c3;
-        if (abs(f.x - 0.5f) < w1) warpCol = c1;
-        if (abs(f.x - 0.16f) < w2 || abs(f.x - 0.84f) < w2) warpCol = c2;
-        if (abs(f.x - 0.5f) < 0.025f || abs(f.x - 0.04f) < 0.020f || abs(f.x - 0.96f) < 0.020f) warpCol = c4;
+        if (abs(f.x - 0.5f) < w1) { warpCol = c1; warpHit = true; }
+        if (abs(f.x - 0.16f) < w2 || abs(f.x - 0.84f) < w2) { warpCol = c2; warpHit = true; }
+        if (abs(f.x - 0.5f) < 0.025f || abs(f.x - 0.04f) < 0.020f || abs(f.x - 0.96f) < 0.020f) { warpCol = c4; warpHit = true; }
+        bool weftHit = false;
         float3 weftCol = c3;
-        if (abs(f.y - 0.5f) < w1) weftCol = c1;
-        if (abs(f.y - 0.16f) < w2 || abs(f.y - 0.84f) < w2) weftCol = c2;
-        if (abs(f.y - 0.5f) < 0.025f || abs(f.y - 0.04f) < 0.020f || abs(f.y - 0.96f) < 0.020f) weftCol = c4;
-        float isBg = (abs(f.x - 0.5f) >= w1 && abs(f.x - 0.16f) >= w2 && abs(f.x - 0.84f) >= w2 && abs(f.y - 0.5f) >= w1 && abs(f.y - 0.16f) >= w2 && abs(f.y - 0.84f) >= w2) ? 1.0f : 0.0f;
-        col = lerp(weftCol, warpCol, 0.20f + 0.60f * warpOnTop);
-        fgMask = 1.0f - isBg;
+        if (abs(f.y - 0.5f) < w1) { weftCol = c1; weftHit = true; }
+        if (abs(f.y - 0.16f) < w2 || abs(f.y - 0.84f) < w2) { weftCol = c2; weftHit = true; }
+        if (abs(f.y - 0.5f) < 0.025f || abs(f.y - 0.04f) < 0.020f || abs(f.y - 0.96f) < 0.020f) { weftCol = c4; weftHit = true; }
+        if (bgTrans > 0.5f) {
+            if (warpHit && weftHit) {
+                col = lerp(weftCol, warpCol, 0.20f + 0.60f * warpOnTop);
+                fgMask = 1.0f;
+            } else if (warpHit) {
+                col = warpCol;
+                fgMask = 1.0f;
+            } else if (weftHit) {
+                col = weftCol;
+                fgMask = 1.0f;
+            } else {
+                col = float3(0.0f, 0.0f, 0.0f);
+                fgMask = 0.0f;
+            }
+        } else {
+            col = lerp(weftCol, warpCol, 0.20f + 0.60f * warpOnTop);
+            fgMask = 1.0f;
+        }
     } else if (pat == 5) {
         float2 s = float2(1.0f, 1.7320508f);
         float2 a1 = frac(q / s) * s - s * 0.5f, a2 = frac((q + s * 0.5f) / s) * s - s * 0.5f;
@@ -843,7 +879,7 @@ local function hex_rgb01(col)
 end
 
 local w, h = math_floor(safe_clamp(jp_w, 64, 4096, 1280) + 0.5), math_floor(safe_clamp(jp_h, 64, 4096, 720) + 0.5)
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
     local c1r, c1g, c1b = hex_rgb01(jp_c1)
@@ -871,15 +907,27 @@ end
 --track@fr_bh:枠の高,40,1800,360,1
 --trackgroup@fr_bw,fr_bh:枠WH
 --track@fr_th:線幅,1,48,5,0.5
+--hide@fr_th:fr_sub==1
 --track@fr_pit:間隔,4,240,32,0.5
+--hide@fr_pit:fr_sub==1
+--hide@fr_pit:fr_sub==3
 --track@fr_wob:揺らぎ,0,100,24,0.5
+--hide@fr_wob:fr_sub>3
 --track@fr_bga:背景濃さ,0,100,0,1
+--hide@fr_bga:fr_sub==3
 --color@fr_c1:主カラー,0x38bdf8
 --color@fr_c2:強調色,0xf43f5e
+--hide@fr_c2:fr_sub==0
+--hide@fr_c2:fr_sub==2
 --color@fr_c3:背景色,0x0f172a
+--hide@fr_c3:fr_sub==3
 --track@fr_spd:アニメ速度,-5,5,1.0,0.05
+--hide@fr_spd:fr_sub>3
 --track@fr_seed:シード,1,9999,2026,1
+--hide@fr_seed:fr_sub<2
+--hide@fr_seed:fr_sub>3
 --string@fr_code:コード字,AUL2BOX-2026
+--hide@fr_code:fr_sub~=1
 
 --[[pixelshader@ps_gfx_frames:
 cbuffer constant0 : register(b0) {
@@ -912,7 +960,6 @@ cbuffer constant0 : register(b0) {
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
 }
-float hash11_fl(float p, float sd) { return frac(sin(p * 127.1f + sd * 311.7f) * 43758.5453f); }
 float sdRoundBox_fl(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + r;
     return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - r;
@@ -946,19 +993,6 @@ float4 ps_gfx_frames(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
             : ((p.x >= 0.0f) ? (2.0f * bw + (p.y + bh)) : (4.0f * bw + 2.0f * bh + (bh - p.y)));
         float dashM = (frac((perimPos - t * pitch * 2.5f) / pitch) < 0.56f) ? 1.0f : 0.0f;
         strokeA = (1.0f - smoothstep(-0.85f, 0.85f, abs(dBox) - th * 0.5f)) * dashM;
-    } else if (st == 1) {
-        if (sdRoundBox_fl(p, float2(bw, bh), 4.0f) < 0.0f) {
-            fillA = bgA;
-            float u = (p.x + bw) / (2.0f * bw), v = (p.y + bh) / (2.0f * bh);
-            if (u > 0.05f && u < 0.95f && v > 0.08f && v < 0.92f) {
-                float idx = floor((p.x + bw) / max(th * 0.9f, 2.0f));
-                float isGuard = (u < 0.08f || u > 0.92f || abs(u - 0.5f) < 0.015f) ? 1.0f : 0.0f;
-                float barOn = (isGuard > 0.5f) ? ((frac(idx * 0.5f) < 0.5f) ? 1.0f : 0.0f) : ((hash11_fl(idx, sd) > 0.42f) ? 1.0f : 0.0f);
-                if (v < ((isGuard > 0.5f) ? 0.92f : 0.82f)) strokeA = barOn;
-            }
-            float laser = exp(-abs(p.y - sin(t * 2.4f) * bh * 0.72f) * 0.45f) * saturate(wob * 0.02f);
-            if (laser > 0.05f) { lineCol = lerp(c1, c2, saturate(laser * 1.5f)); strokeA = max(strokeA, laser); }
-        }
     } else if (st == 2) {
         float ang = (abs(p.x) + abs(p.y) > 1e-5f) ? atan2(p.y, p.x) : 0.0f;
         float disp = (sin(ang * 7.0f + t * 2.5f + sd) * 0.5f + cos(ang * 13.0f - t * 1.9f + sd * 1.7f) * 0.35f + sin(ang * 23.0f + sd * 3.1f) * 0.15f) * (wob * 0.32f);
@@ -1073,7 +1107,7 @@ if sub_f == 1 then
     local t_val = safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
 
     obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.clearbuffer("tempbuffer", w, h)
     local verts, vn = {}, 0
     local function push_rect(x0, y0, x1, y1, r, g, b, a)
         local pr, pg, pb = r * a, g * a, b * a
@@ -1106,7 +1140,7 @@ if sub_f == 1 then
     return
 end
 
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     obj.pixelshader("ps_gfx_frames", "object", nil, {
         w, h, sub_f,
@@ -1299,7 +1333,7 @@ if main_n >= 2 and n_br > 0 then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 for i = 1, #segs do
     local s = segs[i]
@@ -1327,6 +1361,7 @@ end
 --select@wg_dial:文字盤=0,目盛のみ=0,算用数字=1,漢数字=2,大ローマ=3,小ローマ=4,大字=5,干支前=6,干支後=7,ひらがな=8,点印=9
 --hide@wg_dial:wg_style==1
 --check@wg_stepsec:ステップ秒,0
+--hide@wg_stepsec:wg_style==1
 --track@wg_toff:時刻秒,0,86400,36610,1
 --group@grp_wg_val:数値設定,true
 --hide@grp_wg_val:wg_sub==0
@@ -1351,9 +1386,12 @@ end
 --group@grp_wg_vis:表示配色,true
 --track@wg_sc:表示幅,60,1200,320,1
 --track@wg_prog:進行度,0,100,100,0.5
+--hide@wg_prog:wg_sub==0
 --color@wg_c1:主カラー,0x38bdf8
 --color@wg_c2:副カラー,0xf43f5e
 --color@wg_c3:背景色,0x0f172a
+--hide@wg_c3:wg_sub==1
+--hide@wg_c3:wg_sub==2
 
 --[[pixelshader@ps_gfx_clkchart:
 cbuffer constant0 : register(b0) {
@@ -1700,7 +1738,7 @@ local has_ps = (raw_type(obj.pixelshader) == "function")
 local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 
 if sub == 0 or sub == 1 then
-    obj.clearbuffer("object", w, h, 0x000000)
+    obj.clearbuffer("object", w, h)
     if has_ps then
         obj.pixelshader("ps_gfx_clkchart", "object", nil, {
             w, h, (sub == 0) and 0.0 or 1.0, st, sc, safe_clamp(wg_toff, 0, 86400, 36610) + t, pr,
@@ -1711,7 +1749,7 @@ if sub == 0 or sub == 1 then
     end
     if sub == 0 and (st == 0 or st == 2) and dial_m >= 1 then
         obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h, 0x000000)
+        obj.clearbuffer("tempbuffer", w, h)
         obj.draw()
         local R = math_max(sc * 0.5, 20.0)
         local dial_r = R * 0.68
@@ -1748,77 +1786,149 @@ elseif sub == 2 then
     local rounds = math_max(1, math_ceil(math_log(n_teams) / math_log(2.0)))
     local win_team = (math_floor(safe_clamp(wg_v2, 0, 99, 0) + 0.5) % n_teams) + 1
     obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.clearbuffer("tempbuffer", w, h)
     local verts, vn = {}, 0
     local tw, th = math_min(w * 0.84, sc * 2.1), math_min(h * 0.80, sc * 1.25)
     local x_left, y_top = -tw * 0.5, -th * 0.5
     local col_step, base_lw = tw / (rounds + 0.6), math_max(2.0, sc * 0.011)
 
-    local function build_tree(lo, hi, depth)
-        if lo == hi then
-            local pos = y_top + (lo - 0.5) * (th / n_teams)
-            return { leaf = true, team = lo, y = pos, depth = depth, has_win = (lo == win_team) }
-        end
-        local mid = lo + math_ceil((hi - lo + 1) * 0.5) - 1
-        local left = build_tree(lo, mid, depth - 1)
-        local right = build_tree(mid + 1, hi, depth - 1)
-        return {
-            leaf = false, left = left, right = right, depth = depth,
-            y = 0.5 * (left.y + right.y), has_win = left.has_win or right.has_win
-        }
-    end
-    local root = build_tree(1, n_teams, rounds)
+    if st == 2 then
+        -- Symmetric dual-side championship bracket meeting at center final
+        local left_n = math_ceil(n_teams * 0.5)
+        local right_n = math_max(1, n_teams - left_n)
+        local sub_rounds = math_max(1, rounds - 1)
+        local half_w = tw * 0.44
+        local s_step = half_w / (sub_rounds + 0.5)
 
-    local function map_pt(u, v)
-        if st == 1 then
-            return (v - y_top) / th * tw - tw * 0.5, (u - x_left) / tw * th - th * 0.5
+        local function build_side(lo, hi, depth, base_lo, cnt_side)
+            if lo == hi then
+                local pos = y_top + (lo - base_lo + 0.5) * (th / cnt_side)
+                return { leaf = true, team = lo, y = pos, depth = depth, has_win = (lo == win_team) }
+            end
+            local mid = lo + math_ceil((hi - lo + 1) * 0.5) - 1
+            local l = build_side(lo, mid, depth - 1, base_lo, cnt_side)
+            local r = build_side(mid + 1, hi, depth - 1, base_lo, cnt_side)
+            return { leaf = false, left = l, right = r, depth = depth, y = 0.5 * (l.y + r.y), has_win = l.has_win or r.has_win }
         end
-        return u, v
-    end
-    local function seg_t(u0, v0, u1, v1, lw_s, r, g, b)
-        local ax, ay = map_pt(u0, v0)
-        local bx, by = map_pt(u1, v1)
-        vn = push_seg_quad(verts, vn, ax, ay, bx, by, lw_s, r, g, b, 1.0)
-    end
-    local function draw_node(node, parent_round)
-        if node.leaf then
-            local x0 = x_left
-            local x1 = x_left + parent_round * col_step
-            local r_p = math_max(0.0, math_min(1.0, pr * (rounds + 0.5)))
-            local xm = x0 + (x1 - x0) * r_p
-            local rr, gg, bb = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
-            seg_t(x0, node.y, xm, node.y, node.has_win and base_lw * 1.35 or base_lw, rr, gg, bb)
-            return
-        end
-        local my_round = node.depth
-        draw_node(node.left, my_round)
-        draw_node(node.right, my_round)
-        local r_idx = my_round - 1
-        local r_prog = math_max(0.0, math_min(1.0, pr * rounds - r_idx))
-        if r_prog > 1e-4 then
-            local xr = x_left + my_round * col_step
-            local ya, yb, ym = node.left.y, node.right.y, node.y
-            local wa, wb = node.left.has_win, node.right.has_win
-            local ra, ga, ba = wa and c2r or c1r, wa and c2g or c1g, wa and c2b or c1b
-            local rb, gb, bb = wb and c2r or c1r, wb and c2g or c1g, wb and c2b or c1b
-            local vf = math_min(1.0, r_prog * 1.35)
-            seg_t(xr, ya, xr, ya + (ym - ya) * vf, wa and base_lw * 1.35 or base_lw, ra, ga, ba)
-            seg_t(xr, yb, xr, yb + (ym - yb) * vf, wb and base_lw * 1.35 or base_lw, rb, gb, bb)
-            if r_prog > 0.45 then
-                local hf = math_min(1.0, (r_prog - 0.45) / 0.55)
-                local next_x = (parent_round > my_round) and (x_left + parent_round * col_step) or (xr + col_step * 0.55)
-                local rw, gw, bw_c = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
-                seg_t(xr, ym, xr + (next_x - xr) * hf, ym, node.has_win and base_lw * 1.4 or base_lw, rw, gw, bw_c)
+
+        local function draw_side(node, parent_r, dir)
+            local x_edge = -dir * tw * 0.5
+            if node.leaf then
+                local x0 = x_edge
+                local x1 = x_edge + dir * parent_r * s_step
+                local r_p = math_max(0.0, math_min(1.0, pr * (rounds + 0.5)))
+                local xm = x0 + (x1 - x0) * r_p
+                local rr, gg, bb = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
+                vn = push_seg_quad(verts, vn, x0, node.y, xm, node.y, node.has_win and base_lw * 1.35 or base_lw, rr, gg, bb, 1.0)
+                return
+            end
+            local my_r = node.depth
+            draw_side(node.left, my_r, dir)
+            draw_side(node.right, my_r, dir)
+            local r_prog = math_max(0.0, math_min(1.0, pr * rounds - (my_r - 1)))
+            if r_prog > 1e-4 then
+                local xr = x_edge + dir * my_r * s_step
+                local ya, yb, ym = node.left.y, node.right.y, node.y
+                local wa, wb = node.left.has_win, node.right.has_win
+                local ra, ga, ba = wa and c2r or c1r, wa and c2g or c1g, wa and c2b or c1b
+                local rb, gb, bb = wb and c2r or c1r, wb and c2g or c1g, wb and c2b or c1b
+                local vf = math_min(1.0, r_prog * 1.35)
+                vn = push_seg_quad(verts, vn, xr, ya, xr, ya + (ym - ya) * vf, wa and base_lw * 1.35 or base_lw, ra, ga, ba, 1.0)
+                vn = push_seg_quad(verts, vn, xr, yb, xr, yb + (ym - yb) * vf, wb and base_lw * 1.35 or base_lw, rb, gb, bb, 1.0)
+                if r_prog > 0.45 then
+                    local hf = math_min(1.0, (r_prog - 0.45) / 0.55)
+                    local next_x = (parent_r > my_r) and (x_edge + dir * parent_r * s_step) or (x_edge + dir * (half_w))
+                    local rw, gw, bw_c = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
+                    vn = push_seg_quad(verts, vn, xr, ym, xr + (next_x - xr) * hf, ym, node.has_win and base_lw * 1.4 or base_lw, rw, gw, bw_c, 1.0)
+                end
             end
         end
+
+        local l_root = build_side(1, left_n, sub_rounds, 1, left_n)
+        local r_root = build_side(left_n + 1, n_teams, sub_rounds, left_n + 1, right_n)
+        draw_side(l_root, sub_rounds, 1.0)
+        draw_side(r_root, sub_rounds, -1.0)
+
+        local fin_p = math_max(0.0, math_min(1.0, pr * rounds - (rounds - 1)))
+        if fin_p > 1e-4 then
+            local lx_f, rx_f = -tw * 0.5 + half_w, tw * 0.5 - half_w
+            local ym = 0.5 * (l_root.y + r_root.y)
+            local lr_w, lg_w, lb_w = l_root.has_win and c2r or c1r, l_root.has_win and c2g or c1g, l_root.has_win and c2b or c1b
+            local rr_w, rg_w, rb_w = r_root.has_win and c2r or c1r, r_root.has_win and c2g or c1g, r_root.has_win and c2b or c1b
+            vn = push_seg_quad(verts, vn, lx_f, l_root.y, lx_f + (0.0 - lx_f) * fin_p, ym, l_root.has_win and base_lw * 1.45 or base_lw, lr_w, lg_w, lb_w, 1.0)
+            vn = push_seg_quad(verts, vn, rx_f, r_root.y, rx_f + (0.0 - rx_f) * fin_p, ym, r_root.has_win and base_lw * 1.45 or base_lw, rr_w, rg_w, rb_w, 1.0)
+            if fin_p > 0.5 then
+                local cf = (fin_p - 0.5) * 2.0
+                vn = push_seg_quad(verts, vn, 0.0, ym, 0.0, ym - math_max(24.0, th * 0.16) * cf, base_lw * 1.55, c2r, c2g, c2b, 1.0)
+            end
+        end
+    else
+        local function build_tree(lo, hi, depth)
+            if lo == hi then
+                local pos = y_top + (lo - 0.5) * (th / n_teams)
+                return { leaf = true, team = lo, y = pos, depth = depth, has_win = (lo == win_team) }
+            end
+            local mid = lo + math_ceil((hi - lo + 1) * 0.5) - 1
+            local left = build_tree(lo, mid, depth - 1)
+            local right = build_tree(mid + 1, hi, depth - 1)
+            return {
+                leaf = false, left = left, right = right, depth = depth,
+                y = 0.5 * (left.y + right.y), has_win = left.has_win or right.has_win
+            }
+        end
+        local root = build_tree(1, n_teams, rounds)
+
+        local function map_pt(u, v)
+            if st == 1 then
+                return (v - y_top) / th * tw - tw * 0.5, (u - x_left) / tw * th - th * 0.5
+            end
+            return u, v
+        end
+        local function seg_t(u0, v0, u1, v1, lw_s, r, g, b)
+            local ax, ay = map_pt(u0, v0)
+            local bx, by = map_pt(u1, v1)
+            vn = push_seg_quad(verts, vn, ax, ay, bx, by, lw_s, r, g, b, 1.0)
+        end
+        local function draw_node(node, parent_round)
+            if node.leaf then
+                local x0 = x_left
+                local x1 = x_left + parent_round * col_step
+                local r_p = math_max(0.0, math_min(1.0, pr * (rounds + 0.5)))
+                local xm = x0 + (x1 - x0) * r_p
+                local rr, gg, bb = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
+                seg_t(x0, node.y, xm, node.y, node.has_win and base_lw * 1.35 or base_lw, rr, gg, bb)
+                return
+            end
+            local my_round = node.depth
+            draw_node(node.left, my_round)
+            draw_node(node.right, my_round)
+            local r_idx = my_round - 1
+            local r_prog = math_max(0.0, math_min(1.0, pr * rounds - r_idx))
+            if r_prog > 1e-4 then
+                local xr = x_left + my_round * col_step
+                local ya, yb, ym = node.left.y, node.right.y, node.y
+                local wa, wb = node.left.has_win, node.right.has_win
+                local ra, ga, ba = wa and c2r or c1r, wa and c2g or c1g, wa and c2b or c1b
+                local rb, gb, bb = wb and c2r or c1r, wb and c2g or c1g, wb and c2b or c1b
+                local vf = math_min(1.0, r_prog * 1.35)
+                seg_t(xr, ya, xr, ya + (ym - ya) * vf, wa and base_lw * 1.35 or base_lw, ra, ga, ba)
+                seg_t(xr, yb, xr, yb + (ym - yb) * vf, wb and base_lw * 1.35 or base_lw, rb, gb, bb)
+                if r_prog > 0.45 then
+                    local hf = math_min(1.0, (r_prog - 0.45) / 0.55)
+                    local next_x = (parent_round > my_round) and (x_left + parent_round * col_step) or (xr + col_step * 0.55)
+                    local rw, gw, bw_c = node.has_win and c2r or c1r, node.has_win and c2g or c1g, node.has_win and c2b or c1b
+                    seg_t(xr, ym, xr + (next_x - xr) * hf, ym, node.has_win and base_lw * 1.4 or base_lw, rw, gw, bw_c)
+                end
+            end
+        end
+        draw_node(root, rounds)
     end
-    draw_node(root, rounds)
     if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 elseif sub == 3 then
     local win_w, win_h = sc * 1.65, sc * 1.05
-    obj.clearbuffer("object", w, h, 0x000000)
+    obj.clearbuffer("object", w, h)
     if has_ps then
         obj.pixelshader("ps_gfx_oswin", "object", nil, {
             w, h, st, win_w, win_h, pr, c1r, c1g, c1b, c2r, c2g, c2b, c3r, c3g, c3b,
@@ -1827,7 +1937,7 @@ elseif sub == 3 then
     end
     if pr > 0.25 and raw_type(wg_txt) == "string" and wg_txt ~= "" and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "function" then
         obj.setoption("drawtarget", "tempbuffer", w, h)
-        obj.clearbuffer("tempbuffer", w, h, 0x000000)
+        obj.clearbuffer("tempbuffer", w, h)
         obj.draw()
         local pr_s = pr * pr * (3.0 - 2.0 * pr)
         local bh = math_max(win_h * 0.5 * (0.2 + 0.8 * pr_s), 30.0)
@@ -1847,7 +1957,7 @@ else
     local n_chars = #txt
     if n_chars <= 0 then return end
     obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.clearbuffer("tempbuffer", w, h)
     local dot_p = math_max(4.0, math_min(48.0, sc / 14.0))
     local dot_r = dot_p * ((st == 1) and 0.45 or 0.38)
     local char_w = dot_p * 6.0
@@ -1890,16 +2000,32 @@ end
 --trackgroup@op_w,op_h:画面WH
 --select@op_mode:種別=0,きらり=0,虹輪=1,木漏れ日=2,ホログラム=3,老画ノイズ=4,日の出=5
 --track@op_rad:半径寸,10,1200,260,1
+--hide@op_rad:op_mode==3
+--hide@op_rad:op_mode==4
 --track@op_wid:幅太さ,2,600,68,1
+--hide@op_wid:op_mode==2
+--hide@op_wid:op_mode==3
 --track@op_div:分割数,2,64,16,1
+--hide@op_div:op_mode==0
+--hide@op_div:op_mode==1
+--hide@op_div:op_mode==4
 --track@op_blur:ぼかし,0,100,40,0.5
+--hide@op_blur:op_mode==4
 --track@op_th:強度閾,0,100,55,0.5
+--hide@op_th:op_mode==5
 --track@op_ang:角度,-360,360,0,0.5
+--hide@op_ang:op_mode==1
+--hide@op_ang:op_mode==4
 --track@op_spd:速度,-5,5,1.0,0.05
+--hide@op_spd:op_mode==1
 --color@op_c1:主カラー,0xfff6d6
 --color@op_c2:副カラー,0x38bdf8
+--hide@op_c2:op_mode==1
 --check@op_bg:背景透過,1
+--hide@op_bg:op_mode<3
 --track@op_seed:シード,1,9999,2026,1
+--hide@op_seed:op_mode==1
+--hide@op_seed:op_mode==5
 
 --[[pixelshader@ps_gfx_optical:
 cbuffer constant0 : register(b0) {
@@ -2089,7 +2215,7 @@ end
 
 local w = math_floor(safe_clamp(op_w, 64, 4096, 1280) + 0.5)
 local h = math_floor(safe_clamp(op_h, 64, 4096, 720) + 0.5)
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local c1r, c1g, c1b = hex_rgb01(op_c1)
     local c2r, c2g, c2b = hex_rgb01(op_c2)
@@ -2150,6 +2276,7 @@ end
 --color@dg_c1:主カラー,0x38bdf8
 --color@dg_c2:副カラー,0xf43f5e
 --check@dg_multi:多色化,1
+--hide@dg_c2:dg_multi==0
 
 --[[pixelshader@ps_gfx_dynline:
 cbuffer constant0 : register(b0) {
@@ -2283,7 +2410,7 @@ local function mix_col(u)
 end
 
 if mode == 0 then
-    obj.clearbuffer("object", w, h, 0x000000)
+    obj.clearbuffer("object", w, h)
     if raw_type(obj.pixelshader) == "function" then
         obj.pixelshader("ps_gfx_dynline", "object", nil, {
             w, h, math_min(cnt, 48), lw, ang, jit, t, sd, c1r, c1g, c1b, c2r, c2g, c2b,
@@ -2294,7 +2421,7 @@ if mode == 0 then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_seg(x0, y0, x1, y1, hw, r, g, b, a)
     local dx, dy = x1 - x0, y1 - y0
@@ -2347,7 +2474,7 @@ if mode == 1 then
 elseif mode == 2 then
     local walkers = math_min(cnt, 28)
     local trail_n = math_max(6, math_min(48, math_floor(gap + 0.5)))
-    local cur_step = math_max(0, math_floor(math_abs(t) * 24.0))
+    local cur_step = math_floor(math_abs(t) * 24.0) + trail_n
     local step_len = math_max(4.0, sz * 0.08)
     for wi = 1, walkers do
         local cr, cg, cb = mix_col((wi - 1) / math_max(walkers - 1, 1))
@@ -2500,7 +2627,10 @@ obj.setoption("drawtarget", "framebuffer")
 --trackgroup@ui_bw,ui_bh:部品WH
 --track@ui_rad:角丸径,0,400,24,0.5
 --track@ui_lw:線幅,0,80,0,0.5
+--hide@ui_lw:ui_mode==2
+--hide@ui_lw:ui_mode==3
 --track@ui_gloss:光沢強,0,100,72,1
+--hide@ui_gloss:ui_mode<2
 --color@ui_c1:主カラー,0x2563eb
 --color@ui_c2:副カラー,0x38bdf8
 --color@ui_tcol:文字色,0xffffff
@@ -2567,10 +2697,13 @@ float4 ps_gfx_uiprim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     } else if (st == 1) {
         c1 *= 1.15f;
         c2 *= 1.18f;
+    } else if (st == 2) {
+        c1 *= 0.84f;
+        c2 *= 0.84f;
     }
 
     float2 p = pos.xy - float2(W * 0.5f, H * 0.5f);
-    if (mode == 4 && st == 2) p -= float2(0.0f, 2.0f);
+    if (st == 2) p -= float2(0.0f, 2.0f);
     float3 outRgb = c1;
     float outA = 0.0f;
 
@@ -2588,7 +2721,8 @@ float4 ps_gfx_uiprim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     } else if (mode == 2) {
         float rPill = max(rad, bh);
         float d = sdRoundBox_ui(p, float2(bw, bh), rPill);
-        float shad = exp(-max(sdRoundBox_ui(p - float2(0.0f, 8.0f), float2(bw, bh), rPill), 0.0f) * 0.08f) * 0.42f * step(0.0f, d);
+        float shadOff2 = (st == 2) ? 2.5f : 8.0f;
+        float shad = exp(-max(sdRoundBox_ui(p - float2(0.0f, shadOff2), float2(bw, bh), rPill), 0.0f) * 0.08f) * 0.42f * step(0.0f, d);
         float bodyA = 1.0f - smoothstep(-0.9f, 0.9f, d);
         float ny = saturate((p.y + bh) / max(2.0f * bh, 1.0f));
         float3 baseC = lerp(c1 * 0.55f, c2 * 1.15f, pow(ny, 1.35f));
@@ -2605,7 +2739,8 @@ float4 ps_gfx_uiprim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     } else if (mode == 3) {
         float rLbl = min(rad, bh);
         float d = sdRoundBox_ui(p, float2(bw, bh), rLbl);
-        float shad = exp(-max(sdRoundBox_ui(p - float2(0.0f, 5.0f), float2(bw, bh), rLbl), 0.0f) * 0.14f) * 0.35f * step(0.0f, d);
+        float shadOff3 = (st == 2) ? 1.5f : 5.0f;
+        float shad = exp(-max(sdRoundBox_ui(p - float2(0.0f, shadOff3), float2(bw, bh), rLbl), 0.0f) * 0.14f) * 0.35f * step(0.0f, d);
         float bodyA = 1.0f - smoothstep(-0.85f, 0.85f, d);
         float nx = saturate((p.x + bw) / max(2.0f * bw, 1.0f));
         float ny = saturate((p.y + bh) / max(2.0f * bh, 1.0f));
@@ -2664,7 +2799,7 @@ local w = math_floor(safe_clamp(ui_w, 64, 4096, 1280) + 0.5)
 local h = math_floor(safe_clamp(ui_h, 64, 4096, 720) + 0.5)
 local m_id = math_floor(safe_clamp(ui_mode, 0, 4, 0) + 0.5)
 local s_id = math_floor(safe_clamp(ui_state, 0, 3, 0) + 0.5)
-obj.clearbuffer("object", w, h, 0x000000)
+obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local c1r, c1g, c1b = hex_rgb01(ui_c1)
     local c2r, c2g, c2b = hex_rgb01(ui_c2)
@@ -2677,14 +2812,14 @@ if raw_type(obj.pixelshader) == "function" then
 end
 if raw_type(ui_txt) == "string" and ui_txt ~= "" and raw_type(obj.setfont) == "function" and raw_type(obj.load) == "function" then
     obj.setoption("drawtarget", "tempbuffer", w, h)
-    obj.clearbuffer("tempbuffer", w, h, 0x000000)
+    obj.clearbuffer("tempbuffer", w, h)
     obj.draw()
     local fname = (raw_type(ui_font) == "string" and ui_font ~= "") and ui_font or "Meiryo"
     local fsz = math_floor(safe_clamp(ui_tsz, 10, 160, 34) + 0.5)
     local tcol = math_floor(safe_clamp(tonumber(ui_tcol), 0, 16777215, 0xffffff))
     pcall(obj.setfont, fname, fsz, 0, tcol)
     if pcall(obj.load, "text", ui_txt:sub(1, 64)) then
-        obj.draw(0, (m_id == 4 and s_id == 2) and 2.0 or 0.0, 0, 1.0, (s_id == 3) and 0.55 or 1.0)
+        obj.draw(0, (s_id == 2) and 2.0 or 0.0, 0, 1.0, (s_id == 3) and 0.55 or 1.0)
     end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
@@ -2700,13 +2835,21 @@ end
 --select@kn_mode:運動種=0,転がる2D=0,転がる3D=1,弾む球=2,なめくじ=3
 --track@kn_sz:サイズ,12,600,90,1
 --track@kn_sides:角数,3,16,5,1
+--hide@kn_sides:kn_mode>1
 --track@kn_thick:厚み幅,8,400,72,1
+--hide@kn_thick:kn_mode==0
+--hide@kn_thick:kn_mode==2
 --track@kn_spd:進行速度,-500,500,140,1
 --track@kn_slope:斜面角,-60,60,0,0.5
+--hide@kn_slope:kn_mode>1
 --track@kn_grav:重力,100,4000,1400,10
+--hide@kn_grav:kn_mode~=2
 --track@kn_rest:反発率,10,98,82,1
+--hide@kn_rest:kn_mode~=2
 --track@kn_trail:残像数,0,48,16,1
+--hide@kn_trail:kn_mode~=2
 --track@kn_lw:線幅率,0,100,0,1
+--hide@kn_lw:kn_mode~=0
 --color@kn_c1:主カラー,0x38bdf8
 --color@kn_c2:副カラー,0xf43f5e
 --track@kn_seed:シード,1,9999,2026,1
@@ -2747,12 +2890,15 @@ local grav  = safe_clamp(kn_grav, 100, 4000, 1400)
 local rest  = safe_clamp(kn_rest, 10, 98, 82) * 0.01
 local trail = math_floor(safe_clamp(kn_trail, 0, 48, 16) + 0.5)
 local lw_f  = safe_clamp(kn_lw, 0, 100, 0) * 0.01
+local sd    = math_floor(safe_clamp(kn_seed, 1, 9999, 2026) + 0.5)
+local sd_u1 = (math_sin(sd * 127.1 + 31.7) * 43758.5453123) % 1.0
+local sd_u2 = (math_sin(sd * 311.7 + 73.3) * 43758.5453123) % 1.0
 local t     = safe_clamp(obj.time, 0, 1e6, 0)
 local c1r, c1g, c1b = hex_rgb01(kn_c1)
 local c2r, c2g, c2b = hex_rgb01(kn_c2)
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -2792,7 +2938,7 @@ if mode == 0 or mode == 1 then
     local half_sec = math_pi / N
     local edge_l = 2.0 * R * math_sin(half_sec)
     local span_w = w * 0.84
-    local dist = (spd * t) % math_max(span_w, edge_l)
+    local dist = (spd * t + sd_u1 * edge_l * 4.0) % math_max(span_w, edge_l)
     local step_pos = (dist - span_w * 0.5) / math_max(edge_l, 1.0)
     local cx0, cy0, total_rot = rolling_center_and_angle(R, N, step_pos)
     local ground_y = h * 0.24
@@ -2879,8 +3025,8 @@ elseif mode == 2 then
     local R = math_min(sz * 0.5, math_min(bw, bh) * 0.45)
     local sub_dt = 1.0 / 120.0
     local steps = math_min(math_floor(t / sub_dt + 0.5), 4800)
-    local px, py = -bw * 0.72, -bh * 0.65
-    local vx, vy = spd * 2.4, -180.0
+    local px, py = -bw * (0.45 + 0.35 * sd_u1), -bh * (0.35 + 0.40 * sd_u2)
+    local vx, vy = spd * (2.0 + 0.8 * sd_u1), -120.0 - 160.0 * sd_u2
     local sq_x, sq_y = 1.0, 1.0
     local hist = {}
     for st = 1, steps do
@@ -2931,8 +3077,8 @@ else
     local segs = 48
     local body_len = math_max(120.0, sz * 4.2)
     local base_h = math_max(12.0, thick * 0.55)
-    local phase = t * (spd * 0.045)
-    local crawl_x = ((spd * 0.45 * t + w * 0.5) % w) - w * 0.5
+    local phase = t * (spd * 0.045) + sd_u1 * TWO_PI
+    local crawl_x = ((spd * 0.45 * t + sd_u2 * w + w * 0.5) % w) - w * 0.5
     local prev_tx, prev_ty, prev_bx, prev_by = nil, nil, nil, nil
     for i = 0, segs do
         local u = i / segs
@@ -2969,17 +3115,23 @@ obj.setoption("drawtarget", "framebuffer")
 --select@sq_order:出現順=0,順方向=0,逆方向=1,中央発=2,乱数順=3
 --track@sq_prog:進行度,0,100,85,0.5
 --track@sq_rows:行数層,1,16,4,1
+--hide@sq_rows:sq_mode==2
 --track@sq_cols:列数個,1,32,8,1
+--hide@sq_cols:sq_mode==3
 --track@sq_bw:幅寸,8,400,56,1
 --track@sq_bh:高寸,8,400,56,1
+--hide@sq_bh:sq_mode==3
 --trackgroup@sq_bw,sq_bh:要素WH
 --track@sq_gap:隙間,0,200,18,0.5
 --track@sq_ang:角度,-360,360,0,0.5
 --track@sq_delay:遅延率,0,90,45,0.5
 --track@sq_lw:線幅率,0,100,0,1
+--hide@sq_lw:sq_mode==1
+--hide@sq_lw:sq_mode==2
 --color@sq_c1:主カラー,0x38bdf8
 --color@sq_c2:副カラー,0xf43f5e
 --track@sq_seed:シード,1,9999,2026,1
+--hide@sq_seed:sq_order~=3
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -3043,7 +3195,7 @@ local function item_prog(idx, total)
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -3188,9 +3340,13 @@ obj.setoption("drawtarget", "framebuffer")
 --track@sc_step:標本粗さ,1,16,4,1
 --track@sc_bga:背景濃さ,0,100,82,1
 --check@sc_luma:輝度表示,1
+--hide@sc_luma:sc_mode==2
 --check@sc_r:赤表示,1
+--hide@sc_r:sc_mode==2
 --check@sc_g:緑表示,1
+--hide@sc_g:sc_mode==2
 --check@sc_b:青表示,1
+--hide@sc_b:sc_mode==2
 --check@sc_grid:目盛表示,1
 
 --[[computeshader@cs_gfx_scope_hist:
@@ -3515,14 +3671,39 @@ local gain  = safe_clamp(sc_gain, 0.2, 10.0, 1.6)
 local step  = math_floor(safe_clamp(sc_step, 1, 16, 4) + 0.5)
 local bga   = safe_clamp(sc_bga, 0, 100, 82) * 0.01
 
-local src_name = (src_m == 0) and "framebuffer" or ("cache:aul2_buf_" .. tostring(slot))
+local src_name = "framebuffer"
+local bus_meta = nil
+if src_m == 1 then
+    local bus = _G._AUL2_BUS
+    bus_meta = (raw_type(bus) == "table" and raw_type(bus.buffers) == "table") and bus.buffers[slot] or nil
+    src_name = (raw_type(bus_meta) == "table" and raw_type(bus_meta.name) == "string" and bus_meta.name ~= "")
+        and bus_meta.name or ("cache:aul2_bus_" .. tostring(slot))
+end
 
 -- Fast GPU Compute Shader path (zero PCIe VRAM->RAM readback, full 4K performance)
 if raw_type(obj.computeshader) == "function" and raw_type(obj.pixelshader) == "function" and raw_type(obj.copybuffer) == "function" then
     local ok_src = pcall(obj.copybuffer, "cache:aul2_sc_src", src_name)
+    if not ok_src and src_m == 1 then
+        ok_src = pcall(obj.copybuffer, "cache:aul2_sc_src", "cache:aul2_buf_" .. tostring(slot))
+    end
     if ok_src then
         local sw_est = safe_clamp(obj.screen_w, 64.0, 8192.0, 1920.0)
         local sh_est = safe_clamp(obj.screen_h, 64.0, 8192.0, 1080.0)
+        if src_m == 1 then
+            local got_dim = false
+            if pcall(obj.copybuffer, "object", "cache:aul2_sc_src") and raw_type(obj.getpixel) == "function" then
+                local bw, bh = obj.getpixel()
+                if raw_type(bw) == "number" and raw_type(bh) == "number" and bw >= 1 and bh >= 1 then
+                    sw_est = safe_clamp(bw, 16.0, 8192.0, sw_est)
+                    sh_est = safe_clamp(bh, 16.0, 8192.0, sh_est)
+                    got_dim = true
+                end
+            end
+            if not got_dim and raw_type(bus_meta) == "table" then
+                sw_est = safe_clamp(bus_meta.w, 16.0, 8192.0, sw_est)
+                sh_est = safe_clamp(bus_meta.h, 16.0, 8192.0, sh_est)
+            end
+        end
         local norm_samples = math_max(64.0, (sw_est / step) * (sh_est / step))
         local ok_cs = false
         if mode == 0 then
@@ -3634,7 +3815,7 @@ if sample_cnt == 0 then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_rect(x0, y0, x1, y1, r, g, b, a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -3770,7 +3951,9 @@ obj.setoption("drawtarget", "framebuffer")
 --check@tb_bgtr:背景透過,0
 --color@tb_lc:線色,0x94a3b8
 --color@tb_hc:見出色,0x1e3a5f
+--hide@tb_hc:tb_hfill==0
 --color@tb_bgc:背景色,0x0f172a
+--hide@tb_bgc:tb_bgtr==1
 --track@tb_slot:共有槽,1,16,1,1
 
 local raw_type   = _G.type
@@ -3862,7 +4045,7 @@ if raw_type(tb_slash) == "string" and tb_slash ~= "" then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_rect(x0, y0, x1, y1, r, g, b, a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -3972,18 +4155,23 @@ _G._AUL2_BUS.table_cells.latest = cells
 --track@sg_sub:副種別,0,4,0,1
 --hide@sg_sub:sg_mode==0
 --hide@sg_sub:sg_mode==1
+--hide@sg_sub:sg_mode==2
 --track@sg_p1:くびれ,0,100,55,0.5
 --hide@sg_p1:sg_mode==0
 --hide@sg_p1:sg_mode==4
 --track@sg_p2:幅比率,5,100,34,0.5
 --hide@sg_p2:sg_mode==0
+--hide@sg_p2:sg_mode==1
 --hide@sg_p2:sg_mode==4
 --track@sg_rot:回転角,-360,360,0,0.5
 --value@sg_pts:頂点座標,{}
 --hide@sg_pts:sg_mode~=0
 --group@grp_sg_col:配色設定,false
+--hide@grp_sg_col:sg_mode==3
 --color@sg_c1:主カラー,0x38bdf8
+--hide@sg_c1:sg_mode==3
 --color@sg_c2:副カラー,0xf43f5e
+--hide@sg_c2:sg_mode==3
 --color@sg_c3:背景色,0x0f172a
 --hide@sg_c3:sg_mode~=4
 --track@sg_seed:シード,1,9999,2026,1
@@ -4177,7 +4365,7 @@ if mode == 1 or mode == 2 or mode == 3 then
         { 0, 0, 0, 1}, { 0, 0, 0,-1}, { 0, 0, 0, 0}
     }
     local cfg = JIG22[var_i] or JIG22[1]
-    obj.clearbuffer("object", w, h, 0x000000)
+    obj.clearbuffer("object", w, h)
     if raw_type(obj.pixelshader) == "function" then
         obj.pixelshader("ps_gfx_shape3", "object", nil, {
             w, h, mode - 1, sz, cfg[1], cfg[2], cfg[3], cfg[4], p1_v, p2_v, rot_r,
@@ -4188,7 +4376,7 @@ if mode == 1 or mode == 2 or mode == 3 then
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -4213,21 +4401,22 @@ local function push_disc(cx, cy, rad, segs, r, g, b, a)
 end
 
 if mode == 0 then
-    local pts = {}
-    local raw_pts = (raw_type(sg_pts) == "table") and sg_pts or {}
-    if #raw_pts < n_v * 2 then
-        raw_pts = {}
-        for i = 0, n_v - 1 do
-            local a = (i / n_v) * TWO_PI - math_pi * 0.5
-            raw_pts[i * 2 + 1] = math_cos(a) * sz * 0.72
-            raw_pts[i * 2 + 2] = math_sin(a) * sz * 0.72
-        end
+    local def_pts = {}
+    for i = 0, n_v - 1 do
+        local a = (i / n_v) * TWO_PI - math_pi * 0.5
+        def_pts[i * 2 + 1] = math_cos(a) * sz * 0.72
+        def_pts[i * 2 + 2] = math_sin(a) * sz * 0.72
     end
     if raw_type(obj.setanchor) == "function" then
-        pcall(obj.setanchor, "sg_pts", n_v, "loop")
+        pcall(obj.setanchor, "sg_pts", n_v, "loop", def_pts)
     end
+    local raw_pts = (raw_type(sg_pts) == "table" and #sg_pts >= n_v * 2) and sg_pts or def_pts
+    local pts = {}
     for i = 1, n_v do
-        pts[i] = { safe_clamp(raw_pts[i * 2 - 1], -2000, 2000, 0), safe_clamp(raw_pts[i * 2], -2000, 2000, 0) }
+        pts[i] = {
+            safe_clamp(raw_pts[i * 2 - 1], -2000, 2000, def_pts[i * 2 - 1]),
+            safe_clamp(raw_pts[i * 2],     -2000, 2000, def_pts[i * 2])
+        }
     end
     local area = 0.0
     for i = 1, n_v do
@@ -4507,19 +4696,26 @@ obj.setoption("drawtarget", "framebuffer")
 --file@sf_path:シート
 --select@sf_mode:入力種=0,文字列=0,数値HUD=1
 --string@sf_txt:文字列,SCORE 012345
+--hide@sf_txt:sf_mode==1
 --track@sf_num:数値,-999999,999999,1234,0.01
+--hide@sf_num:sf_mode==0
 --track@sf_intd:整数桁,1,12,6,1
+--hide@sf_intd:sf_mode==0
 --track@sf_decd:小数桁,0,4,0,1
+--hide@sf_decd:sf_mode==0
 --check@sf_zpad:ゼロ埋め,1
+--hide@sf_zpad:sf_mode==0
 --track@sf_cols:列数,1,32,16,1
 --track@sf_rows:行数,1,32,6,1
 --select@sf_map:文字表=0,ASCII32=0,数字09=1,英大AZ=2,カスタム=3
 --string@sf_cmap:配列文字,0123456789:.-+
+--hide@sf_cmap:sf_map~=3
 --track@sf_sz:文字寸法,8,400,64,1
 --track@sf_kern:字間,-100,200,0,0.5
 --select@sf_align:揃え=1,左揃え=0,中央=1,右揃え=2
 --check@sf_tint:着色有効,0
 --color@sf_col:文字色,0x38bdf8
+--hide@sf_col:sf_tint==0
 
 --[[pixelshader@ps_gfx_sprtint:
 Texture2D src    : register(t0);
@@ -4637,7 +4833,7 @@ elseif align == 2 then start_x = cw_out * 0.5 - total_w + sz * 0.5 - 8.0
 else start_x = -total_w * 0.5 + sz * 0.5 end
 
 obj.setoption("drawtarget", "tempbuffer", cw_out, ch_out)
-obj.clearbuffer("tempbuffer", cw_out, ch_out, 0x000000)
+obj.clearbuffer("tempbuffer", cw_out, ch_out)
 
 if loaded_img then
     local cell_w, cell_h = sw / cols, sh / rows
@@ -4783,7 +4979,7 @@ else
 end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function rect(x0, y0, x1, y1, r, g, b, a)
     local pr, pg, pb = r * a, g * a, b * a
@@ -4911,12 +5107,17 @@ obj.setoption("drawtarget", "framebuffer")
 --select@ms_mode:補助種=0,カメラ補助線=0,分度器=1,両方表示=2
 --track@ms_sz:サイズ,80,2000,420,2
 --track@ms_div:格子数,2,32,10,1
+--hide@ms_div:ms_mode==1
 --track@ms_lw:線幅,1,12,2.2,0.2
 --track@ms_alpha:不透明,5,100,78,1
 --track@ms_pitch:俯角,-85,85,24,0.5
+--hide@ms_pitch:ms_mode==1
 --track@ms_yaw:旋回角,-180,180,32,0.5
+--hide@ms_yaw:ms_mode==1
 --track@ms_a1:基準角1,-360,360,0,0.5
+--hide@ms_a1:ms_mode==0
 --track@ms_a2:計測角2,-360,360,45,0.5
+--hide@ms_a2:ms_mode==0
 --check@ms_hide_exp:出力非表示,1
 
 local raw_type   = _G.type
@@ -4943,7 +5144,7 @@ end
 if ms_hide_exp ~= 0 and obj and raw_type(obj.getinfo) == "function" then
     local ok_sv, is_saving = pcall(obj.getinfo, "saving")
     if ok_sv and is_saving then
-        obj.clearbuffer("object", 4, 4, 0x000000)
+        obj.clearbuffer("object", 4, 4)
         return
     end
 end
@@ -4961,7 +5162,7 @@ local a1_d  = safe_clamp(ms_a1, -360, 360, 0)
 local a2_d  = safe_clamp(ms_a2, -360, 360, 45)
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h, 0x000000)
+obj.clearbuffer("tempbuffer", w, h)
 local verts, vn = {}, 0
 local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
     local pr, pg, pb = r * a, g * a, b * a

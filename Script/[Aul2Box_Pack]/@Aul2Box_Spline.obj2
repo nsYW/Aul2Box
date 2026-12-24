@@ -39,6 +39,7 @@
 --track@tm_cap_size:先端倍率,0.5,8,2.6,0.1
 --check@tm_markers:頂点表示,0
 --track@tm_marker_sz:頂点半径,2,80,10,0.5
+--hide@tm_marker_sz:tm_markers==0
 --track@tm_noise_amp:揺らぎ幅,0,300,0,0.5
 --track@tm_noise_freq:揺らぎ密,0.5,24,4.0,0.1
 --track@tm_noise_spd:揺らぎ速,-10,10,1.5,0.05
@@ -157,17 +158,61 @@ end
 local ctype = math_floor(safe_clamp(curve_type, 0, 3, 0))
 local n_ctrl = math_floor(safe_clamp(pt_count, 2, 16, 4))
 local is_3d, is_loop = (anchor_3d ~= 0), (closed_loop ~= 0)
+local stride = is_3d and 3 or 2
+_G._AU2_SPLINE_STRIDE = _G._AU2_SPLINE_STRIDE or {}
+local skey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)))
+local prev_stride = _G._AU2_SPLINE_STRIDE[skey]
+local cur_tbl = (raw_type(pts) == "table") and pts or nil
+if not prev_stride and cur_tbl then
+    if #cur_tbl == n_ctrl * 3 then prev_stride = 3
+    elseif #cur_tbl == n_ctrl * 2 then prev_stride = 2
+    else prev_stride = (#cur_tbl % 3 == 0 and #cur_tbl % 2 ~= 0) and 3 or stride end
+end
+prev_stride = prev_stride or stride
+local def_pts = {}
+for i = 1, n_ctrl do
+    local fx = ((i - 1) / math_max(1, n_ctrl - 1) - 0.5) * 600.0
+    local px_i, py_i, pz_i = fx, 0.0, 0.0
+    if cur_tbl then
+        local s_use = (#cur_tbl == n_ctrl * stride) and stride
+                      or ((#cur_tbl == n_ctrl * 3) and 3
+                      or ((#cur_tbl == n_ctrl * 2) and 2 or prev_stride))
+        local bi = (i - 1) * s_use
+        if cur_tbl[bi + 1] ~= nil and cur_tbl[bi + 2] ~= nil then
+            px_i = safe_num(cur_tbl[bi + 1], fx)
+            py_i = safe_num(cur_tbl[bi + 2], 0.0)
+            if is_3d and s_use == 3 and cur_tbl[bi + 3] ~= nil then
+                pz_i = safe_num(cur_tbl[bi + 3], 0.0)
+            end
+        end
+    end
+    local oi = (i - 1) * stride
+    def_pts[oi + 1] = px_i
+    def_pts[oi + 2] = py_i
+    if is_3d then def_pts[oi + 3] = pz_i end
+end
+if prev_stride ~= stride and cur_tbl then
+    for k = #cur_tbl, 1, -1 do cur_tbl[k] = nil end
+    for k = 1, #def_pts do cur_tbl[k] = def_pts[k] end
+end
+do
+    local cnt, k0 = 0, nil
+    for k in pairs(_G._AU2_SPLINE_STRIDE) do cnt = cnt + 1; if k ~= skey and not k0 then k0 = k end end
+    if cnt >= 64 and k0 then _G._AU2_SPLINE_STRIDE[k0] = nil end
+    _G._AU2_SPLINE_STRIDE[skey] = stride
+end
 if raw_type(obj.setanchor) == "function" then
-    local got = is_3d and obj.setanchor("pts", n_ctrl, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8)
-                      or  obj.setanchor("pts", n_ctrl, is_loop and "loop" or "line", "color", 0x38bdf8)
+    local got = is_3d and obj.setanchor("pts", n_ctrl, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8, def_pts)
+                      or  obj.setanchor("pts", n_ctrl, is_loop and "loop" or "line", "color", 0x38bdf8, def_pts)
     if raw_type(got) == "number" and got == got and got >= 2 then n_ctrl = math_min(16, math_floor(got)) end
 end
-local cx, cy, cz, stride = {}, {}, {}, is_3d and 3 or 2
+local src_pts = (raw_type(pts) == "table" and #pts >= n_ctrl * stride) and pts or def_pts
+local cx, cy, cz = {}, {}, {}
 for i = 1, n_ctrl do
     local base = (i - 1) * stride
-    cx[i] = (raw_type(pts) == "table" and safe_num(pts[base + 1], ((i - 1)/math_max(1, n_ctrl - 1) - 0.5)*600.0)) or ((i - 1)/math_max(1, n_ctrl - 1) - 0.5)*600.0
-    cy[i] = (raw_type(pts) == "table" and safe_num(pts[base + 2], 0.0)) or 0.0
-    cz[i] = is_3d and ((raw_type(pts) == "table" and safe_num(pts[base + 3], 0.0)) or 0.0) or 0.0
+    cx[i] = safe_num(src_pts[base + 1], ((i - 1)/math_max(1, n_ctrl - 1) - 0.5)*600.0)
+    cy[i] = safe_num(src_pts[base + 2], 0.0)
+    cz[i] = is_3d and safe_num(src_pts[base + 3], 0.0) or 0.0
 end
 
 local eval_curve, nurbs_arclut
@@ -181,17 +226,69 @@ if ctype == 3 and B and B.nurbs then
     eval_curve = function(u) return nurbs_obj:eval(u) end
 elseif ctype == 1 or ctype == 3 then
     if n_ctrl == 2 then
-        eval_curve = function(u) return cx[1]+(cx[2]-cx[1])*u, cy[1]+(cy[2]-cy[1])*u, cz[1]+(cz[2]-cz[1])*u end
+        if is_loop then
+            local dx, dy, dz = cx[2] - cx[1], cy[2] - cy[1], cz[2] - cz[1]
+            local dl = math_sqrt(dx*dx + dy*dy + dz*dz)
+            local px_o, py_o = (dl > 1e-4) and (-dy * 0.35) or 0.0, (dl > 1e-4) and (dx * 0.35) or 0.0
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    local h1x, h1y, h1z = cx[1]+dx*0.33+px_o, cy[1]+dy*0.33+py_o, cz[1]+dz*0.33
+                    local h2x, h2y, h2z = cx[1]+dx*0.67+px_o, cy[1]+dy*0.67+py_o, cz[1]+dz*0.67
+                    return b0*cx[1]+b1*h1x+b2*h2x+b3*cx[2], b0*cy[1]+b1*h1y+b2*h2y+b3*cy[2], b0*cz[1]+b1*h1z+b2*h2z+b3*cz[2]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    local h1x, h1y, h1z = cx[1]+dx*0.67-px_o, cy[1]+dy*0.67-py_o, cz[1]+dz*0.67
+                    local h2x, h2y, h2z = cx[1]+dx*0.33-px_o, cy[1]+dy*0.33-py_o, cz[1]+dz*0.33
+                    return b0*cx[2]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[2]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[2]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u) return cx[1]+(cx[2]-cx[1])*u, cy[1]+(cy[2]-cy[1])*u, cz[1]+(cz[2]-cz[1])*u end
+        end
     elseif n_ctrl == 3 then
-        eval_curve = function(u)
-            local om = 1-u; local b0, b1, b2 = om*om, 2*om*u, u*u
-            return b0*cx[1]+b1*cx[2]+b2*cx[3], b0*cy[1]+b1*cy[2]+b2*cy[3], b0*cz[1]+b1*cz[2]+b2*cz[3]
+        if is_loop then
+            local h1x, h1y, h1z = cx[3]+(cx[3]-cx[2])*(2.0/3.0), cy[3]+(cy[3]-cy[2])*(2.0/3.0), cz[3]+(cz[3]-cz[2])*(2.0/3.0)
+            local h2x, h2y, h2z = cx[1]-(cx[2]-cx[1])*(2.0/3.0), cy[1]-(cy[2]-cy[1])*(2.0/3.0), cz[1]-(cz[2]-cz[1])*(2.0/3.0)
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local b0, b1, b2 = om*om, 2*om*f, f*f
+                    return b0*cx[1]+b1*cx[2]+b2*cx[3], b0*cy[1]+b1*cy[2]+b2*cy[3], b0*cz[1]+b1*cz[2]+b2*cz[3]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[3]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[3]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[3]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u)
+                local om = 1-u; local b0, b1, b2 = om*om, 2*om*u, u*u
+                return b0*cx[1]+b1*cx[2]+b2*cx[3], b0*cy[1]+b1*cy[2]+b2*cy[3], b0*cz[1]+b1*cz[2]+b2*cz[3]
+            end
         end
     elseif n_ctrl == 4 then
-        eval_curve = function(u)
-            local om = 1-u; local om2, u2 = om*om, u*u
-            local b0, b1, b2, b3 = om2*om, 3*om2*u, 3*om*u2, u2*u
-            return b0*cx[1]+b1*cx[2]+b2*cx[3]+b3*cx[4], b0*cy[1]+b1*cy[2]+b2*cy[3]+b3*cy[4], b0*cz[1]+b1*cz[2]+b2*cz[3]+b3*cz[4]
+        if is_loop then
+            local h1x, h1y, h1z = 2*cx[4]-cx[3], 2*cy[4]-cy[3], 2*cz[4]-cz[3]
+            local h2x, h2y, h2z = 2*cx[1]-cx[2], 2*cy[1]-cy[2], 2*cz[1]-cz[2]
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[1]+b1*cx[2]+b2*cx[3]+b3*cx[4], b0*cy[1]+b1*cy[2]+b2*cy[3]+b3*cy[4], b0*cz[1]+b1*cz[2]+b2*cz[3]+b3*cz[4]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[4]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[4]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[4]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u)
+                local om = 1-u; local om2, u2 = om*om, u*u
+                local b0, b1, b2, b3 = om2*om, 3*om2*u, 3*om*u2, u2*u
+                return b0*cx[1]+b1*cx[2]+b2*cx[3]+b3*cx[4], b0*cy[1]+b1*cy[2]+b2*cy[3]+b3*cy[4], b0*cz[1]+b1*cz[2]+b2*cz[3]+b3*cz[4]
+            end
         end
     else
         local segs = is_loop and n_ctrl or (n_ctrl - 1)
@@ -417,6 +514,7 @@ if show_mk then
     end
 end
 
+if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
@@ -655,12 +753,12 @@ if math_abs(twist_rad) > 1e-6 then
     local pga_on = (use_pga_twist ~= 0) and B and B.pga
     for i = 0, divs do
         local frac = i / divs
+        local ang = twist_rad * frac
         if pga_on then
-            local mi = B.pga.sclerp(B.pga.identity(), B.pga.from_axis_angle_trans(tx[i], ty[i], tz[i], twist_rad, 0, 0, 0), frac)
+            local mi = B.pga.from_axis_angle_trans(tx[i], ty[i], tz[i], ang, 0, 0, 0)
             rx[i], ry[i], rz[i] = mi:transform_dir(rx[i], ry[i], rz[i])
             bx[i], by[i], bz[i] = mi:transform_dir(bx[i], by[i], bz[i])
         else
-            local ang = twist_rad * frac
             local ca, sa = math_cos(ang), math_sin(ang)
             local nrx, nry, nrz = rx[i]*ca + bx[i]*sa, ry[i]*ca + by[i]*sa, rz[i]*ca + bz[i]*sa
             local nbx, nby, nbz = -rx[i]*sa + bx[i]*ca, -ry[i]*sa + by[i]*ca, -rz[i]*sa + bz[i]*ca
@@ -729,9 +827,18 @@ else
                       px[j]+n10x*w1, py[j]+n10y*w1, pz[j]+n10z*w1, math_min(1,cr_arr[j]*s10), math_min(1,cg_arr[j]*s10), math_min(1,cb_arr[j]*s10),
                       px[j]+n11x*w1, py[j]+n11y*w1, pz[j]+n11z*w1, math_min(1,cr_arr[j]*s11), math_min(1,cg_arr[j]*s11), math_min(1,cb_arr[j]*s11),
                       px[i]+n01x*w0, py[i]+n01y*w0, pz[i]+n01z*w0, math_min(1,cr_arr[i]*s01), math_min(1,cg_arr[i]*s01), math_min(1,cb_arr[i]*s01))
+            if h_amt > 0.01 then
+                local hw0, hw1 = w0 * h_sc, w1 * h_sc
+                push_halo(px[i]+n00x*hw0, py[i]+n00y*hw0, pz[i]+n00z*hw0,
+                          px[j]+n10x*hw1, py[j]+n10y*hw1, pz[j]+n10z*hw1,
+                          px[j]+n11x*hw1, py[j]+n11y*hw1, pz[j]+n11z*hw1,
+                          px[i]+n01x*hw0, py[i]+n01y*hw0, pz[i]+n01z*hw0,
+                          (cr_arr[i]+cr_arr[j])*0.5, (cg_arr[i]+cg_arr[j])*0.5, (cb_arr[i]+cb_arr[j])*0.5, math_min(0.65, 0.18*h_amt))
+            end
         end
     end
 end
+if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
@@ -741,6 +848,7 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --require:2003500
 --select@src_mode:軌跡源=0,自動追尾=0,目標バス=1,軌道生成=2
 --track@bus_slot:目標枠,1,16,1,1
+--hide@bus_slot:src_mode~=1
 --track@trail_len:履歴長,4,120,36,1
 --track@head_w:先端太さ,1,200,22,0.5
 --track@tail_w:末尾太さ,0,100,1.5,0.5
@@ -748,7 +856,9 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --track@halo_amt:発光量,0,2,0.75,0.05
 --track@halo_sc:発光幅,1.2,6,2.4,0.1
 --track@orb_rad:軌道半径,20,1200,220,1
+--hide@orb_rad:src_mode~=2
 --track@orb_spd:軌道速度,-10,10,2.2,0.05
+--hide@orb_spd:src_mode~=2
 --track@jitter_amp:揺らぎ幅,0,120,0,0.5
 --colorlist@trail_cols:先端色|末尾色,0x38bdf8|0xf472b6,6,position
 --check@head_dot:先端丸,1
@@ -860,17 +970,29 @@ else
         cz = safe_clamp(obj.z, -1e6, 1e6, 0.0) + safe_clamp(obj.oz, -1e6, 1e6, 0.0)
     end
     _G._AU2_TRAIL_HIST = _G._AU2_TRAIL_HIST or {}
-    local key = tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
+    _G._AU2_TRAIL_SEQ = (_G._AU2_TRAIL_SEQ or 0) + 1
+    local key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. tostring(obj.id or 0)
     local st = _G._AU2_TRAIL_HIST[key]
     if not st or frame == 0 or frame < st.last_frame or (frame - st.last_frame) > 120 then
-        st = { last_frame = frame, pts = { { cx, cy, cz } } }
+        local n_live, old_k, old_s = 0, nil, math.huge
+        for hk, hv in pairs(_G._AU2_TRAIL_HIST) do
+            if hk ~= key then
+                n_live = n_live + 1
+                local hs = (type(hv) == "table" and hv.seq) or 0
+                if hs < old_s then old_s = hs; old_k = hk end
+            end
+        end
+        if n_live >= 32 and old_k then _G._AU2_TRAIL_HIST[old_k] = nil end
+        st = { last_frame = frame, pts = { { cx, cy, cz } }, seq = _G._AU2_TRAIL_SEQ }
         _G._AU2_TRAIL_HIST[key] = st
     elseif frame > st.last_frame then
         table.insert(st.pts, 1, { cx, cy, cz })
         while #st.pts > n_len do table.remove(st.pts) end
         st.last_frame = frame
+        st.seq = _G._AU2_TRAIL_SEQ
     else
         st.pts[1] = { cx, cy, cz }
+        st.seq = _G._AU2_TRAIL_SEQ
     end
     local ox_b = (mode == 0) and cx or 0.0
     local oy_b = (mode == 0) and cy or 0.0
@@ -955,6 +1077,7 @@ if head_dot ~= 0 then
     end
 end
 
+if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
@@ -1172,7 +1295,11 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --hide@tl_billb:tl_draw==0
 --group@grp_tl_fx:渦巻・ジグザグ・点線,false
 --track@tl_sp_turns:回転/波数,0.5,20,3,0.1
+--hide@tl_sp_turns:tl_mode<3
+--hide@tl_sp_turns:tl_mode>4
 --track@tl_sp_amp:振幅/半径,1,600,60,1
+--hide@tl_sp_amp:tl_mode<3
+--hide@tl_sp_amp:tl_mode>4
 --track@tl_dash:点線間隔,0,100,0,0.5
 --track@tl_dgap:隙間割合%,5,95,45,1
 --group@grp_tl_tail:尾ブレ・重ね複製,false
@@ -1251,7 +1378,18 @@ local cur_t    = safe_num(obj.time, 0.0, 1e6, 0.0)
 local stride = is3d and 3 or 2
 local def_pts = {}
 local cur_tbl = (raw_type(tl_pts) == "table") and tl_pts or nil
-local prev_stride = (cur_tbl and (#cur_tbl % 3 == 0) and (#cur_tbl % 2 ~= 0)) and 3 or 2
+_G._AU2_TL_STRIDE = _G._AU2_TL_STRIDE or {}
+local tl_skey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)))
+local stored_stride = _G._AU2_TL_STRIDE[tl_skey]
+local prev_stride
+if cur_tbl then
+    if #cur_tbl == npts * 3 then prev_stride = 3
+    elseif #cur_tbl == npts * 2 then prev_stride = 2
+    elseif stored_stride == 3 or stored_stride == 2 then prev_stride = stored_stride
+    else prev_stride = (#cur_tbl % 3 == 0 and #cur_tbl % 2 ~= 0) and 3 or 2 end
+else
+    prev_stride = stored_stride or stride
+end
 for i = 1, npts do
     local u = (npts > 1) and ((i - 1) / (npts - 1)) or 0.5
     local fx = -320.0 + u * 640.0
@@ -1259,19 +1397,13 @@ for i = 1, npts do
     local fz = is3d and (math_cos(u * math_pi * 2.0) * 100.0) or 0.0
     local px, py, pz = fx, fy, fz
     if cur_tbl then
-        local bi = (i - 1) * stride
-        if #cur_tbl == npts * stride then
-            px = safe_num(cur_tbl[bi + 1], -8000.0, 8000.0, fx)
-            py = safe_num(cur_tbl[bi + 2], -8000.0, 8000.0, fy)
-            if is3d then pz = safe_num(cur_tbl[bi + 3], -8000.0, 8000.0, fz) end
-        else
-            local pi = (i - 1) * prev_stride
-            if cur_tbl[pi + 1] ~= nil and cur_tbl[pi + 2] ~= nil then
-                px = safe_num(cur_tbl[pi + 1], -8000.0, 8000.0, fx)
-                py = safe_num(cur_tbl[pi + 2], -8000.0, 8000.0, fy)
-                if is3d and prev_stride == 3 and cur_tbl[pi + 3] ~= nil then
-                    pz = safe_num(cur_tbl[pi + 3], -8000.0, 8000.0, fz)
-                end
+        local s_use = (#cur_tbl == npts * stride) and stride or prev_stride
+        local pi = (i - 1) * s_use
+        if cur_tbl[pi + 1] ~= nil and cur_tbl[pi + 2] ~= nil then
+            px = safe_num(cur_tbl[pi + 1], -8000.0, 8000.0, fx)
+            py = safe_num(cur_tbl[pi + 2], -8000.0, 8000.0, fy)
+            if is3d and s_use == 3 and cur_tbl[pi + 3] ~= nil then
+                pz = safe_num(cur_tbl[pi + 3], -8000.0, 8000.0, fz)
             end
         end
     end
@@ -1279,6 +1411,16 @@ for i = 1, npts do
     def_pts[oi + 1] = px
     def_pts[oi + 2] = py
     if is3d then def_pts[oi + 3] = pz end
+end
+if prev_stride ~= stride and cur_tbl then
+    for k = #cur_tbl, 1, -1 do cur_tbl[k] = nil end
+    for k = 1, #def_pts do cur_tbl[k] = def_pts[k] end
+end
+do
+    local cnt, k0 = 0, nil
+    for k in pairs(_G._AU2_TL_STRIDE) do cnt = cnt + 1; if k ~= tl_skey and not k0 then k0 = k end end
+    if cnt >= 64 and k0 then _G._AU2_TL_STRIDE[k0] = nil end
+    _G._AU2_TL_STRIDE[tl_skey] = stride
 end
 
 if raw_type(obj.setanchor) == "function" then
@@ -1472,15 +1614,15 @@ _G._AUL2_BUS.trackline[slot] = {
     frame = safe_int(obj.frame, 0, 1e8, 0),
 }
 
-if #vis_pts < 2 then return end
+if #vis_pts < 2 then obj.alpha = 0.0; return end
 
 local function eval_width(frac)
-    if frac >= 0.5 then
-        local k = (frac - 0.5) * 2.0
-        return wm + (w0 - wm) * k
-    else
+    if frac <= 0.5 then
         local k = frac * 2.0
-        return w1 + (wm - w1) * k
+        return w0 + (wm - w0) * k
+    else
+        local k = (frac - 0.5) * 2.0
+        return wm + (w1 - wm) * k
     end
 end
 
@@ -1550,32 +1692,77 @@ if draw_m == 0 or draw_m == 2 then
     end
     if vn >= 4 then
         obj.drawpoly(verts, 4, 1.0)
+    elseif draw_m == 0 then
+        obj.alpha = 0.0
     end
 end
 
 if draw_m == 1 or draw_m == 2 then
     local base_sz = math_max(4, math_min(256, math_floor(math_max(w0, math_max(wm, w1)) * 2.0 + 0.5)))
-    local col_hex = math_floor(safe_num(tonumber(tl_col1), 0, 16777215, 0x38bdf8))
-    if raw_type(obj.load) == "function" then
-        obj.load("figure", fig_name, col_hex, base_sz)
+    local function pack_hex(rr, gg, bb)
+        local ri = math_max(0, math_min(255, math_floor(rr * 255.0 + 0.5)))
+        local gi = math_max(0, math_min(255, math_floor(gg * 255.0 + 0.5)))
+        local bi = math_max(0, math_min(255, math_floor(bb * 255.0 + 0.5)))
+        return ri * 65536 + gi * 256 + bi
+    end
+    local last_hex = -1
+    local function ensure_fig(hex_c)
+        if hex_c ~= last_hex and raw_type(obj.load) == "function" then
+            obj.load("figure", fig_name, hex_c, base_sz)
+            last_hex = hex_c
+        end
     end
     if billb and raw_type(obj.setoption) == "function" then
         obj.setoption("billboard", 3)
     end
     local stride_s = (draw_m == 2) and math_max(1, math_floor(#vis_pts / 16)) or 1
-    for i = 1, #vis_pts, stride_s do
-        local p = vis_pts[i]
-        if is_dash_on(p.sf) then
-            local wcur = eval_width(p.t) * ((draw_m == 2) and 1.35 or 1.0)
-            local sc = math_max(0.02, wcur / math_max(base_sz, 1.0))
-            local ca = math_max(0.0, math_min(1.0, (1.0 - afade) + afade * p.t))
-            local rz = (not billb) and (math_atan2(p.ty, p.tx) * (180.0 / math_pi)) or 0.0
-            obj.draw(p.x, p.y, p.z, sc, ca, 0.0, 0.0, rz)
+    local stamps_drawn = 0
+    for ci = 1, copies do
+        local c_ang0 = (copies > 1) and ((ci - 1) / copies * 2.0 * math_pi) or 0.0
+        local c_rad  = (copies > 1) and spread or 0.0
+        local nx, ny, nz = 0.0, 1.0, 0.0
+        local bx, by, bz = 0.0, 0.0, 1.0
+        for i = 1, #vis_pts do
+            local p = vis_pts[i]
+            local tx, ty, tz = p.tx, p.ty, p.tz
+            if i == 1 then
+                local ux, uy, uz = 0.0, 0.0, 1.0
+                if math_abs(tz) > 0.92 then ux, uy, uz = 0.0, 1.0, 0.0 end
+                nx, ny, nz = norm3(cross3(tx, ty, tz, ux, uy, uz))
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            else
+                local dotn = nx * tx + ny * ty + nz * tz
+                nx, ny, nz = norm3(nx - tx * dotn, ny - ty * dotn, nz - tz * dotn)
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            end
+            if ((i - 1) % stride_s) == 0 and is_dash_on(p.sf) then
+                local ang_c = c_ang0 + p.t * twist_r
+                local cc, cs = math_cos(ang_c), math_sin(ang_c)
+                local px = p.x + (nx * cc + bx * cs) * c_rad
+                local py = p.y + (ny * cc + by * cs) * c_rad
+                local pz = p.z + (nz * cc + bz * cs) * c_rad
+                local qt = math_floor(p.t * 31.0 + 0.5) / 31.0
+                local cr = r2 + (r1 - r2) * qt
+                local cg = g2 + (g1 - g2) * qt
+                local cb = b2 + (b1 - b2) * qt
+                ensure_fig(pack_hex(cr, cg, cb))
+                local wcur = eval_width(p.t) * ((draw_m == 2) and 1.35 or 1.0)
+                local sc = math_max(0.02, wcur / math_max(base_sz, 1.0))
+                local ca = math_max(0.0, math_min(1.0, (1.0 - afade) + afade * p.t))
+                local rz = (not billb) and (math_atan2(p.ty, p.tx) * (180.0 / math_pi)) or 0.0
+                obj.draw(px, py, pz, sc, ca, 0.0, 0.0, rz)
+                stamps_drawn = stamps_drawn + 1
+            end
         end
     end
     if draw_m == 2 then
         local ph = vis_pts[#vis_pts]
-        local sc_h = math_max(0.05, (w0 * 1.8) / math_max(base_sz, 1.0))
+        ensure_fig(pack_hex(r1, g1, b1))
+        local sc_h = math_max(0.05, (math_max(w1, 4.0) * 1.8) / math_max(base_sz, 1.0))
         obj.draw(ph.x, ph.y, ph.z, sc_h, 1.0, 0.0, 0.0, 0.0)
+        stamps_drawn = stamps_drawn + 1
+    end
+    if draw_m == 1 and stamps_drawn == 0 then
+        obj.alpha = 0.0
     end
 end

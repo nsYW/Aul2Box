@@ -14,7 +14,7 @@
 --track@tint:色被り,-1,1,0,0.02
 --select@tonemap:トーン=1,なし=0,AgX=1,AgX強=2,PBR中立=3,ACES=4,Reinh=5
 --select@cc_look:ルック=0,標準=0,青橙映画=1,銀塩暖色=2,銀残し=3,電脳蛍光=4
---track@cc_look_str:ルック強,0,100,0,0.5
+--track@cc_look_str:ルック強,0,100,75,0.5
 --hide@cc_look_str:cc_look==0
 --group@grp_lgg:三点色調,false
 --hide@grp_lgg:cc_preset~=0
@@ -25,11 +25,17 @@
 --hide@grp_fx_bloom:cc_preset~=1
 --check@fx_en_bloom:発光有効,1
 --track@fx_bl_int:発光強度,0,4,0.75,0.02
+--hide@fx_bl_int:fx_en_bloom==0
 --track@fx_bl_thresh:発光閾値,0,4,0.75,0.02
+--hide@fx_bl_thresh:fx_en_bloom==0
 --track@fx_bl_knee:ソフト膝,0.05,1.5,0.5,0.02
+--hide@fx_bl_knee:fx_en_bloom==0
 --track@fx_bl_rad:拡散半径,0.5,4,1.4,0.05
+--hide@fx_bl_rad:fx_en_bloom==0
 --track@fx_bl_levels:段数,1,6,5,1
+--hide@fx_bl_levels:fx_en_bloom==0
 --color@fx_bl_tint:発光色,0xffffff
+--hide@fx_bl_tint:fx_en_bloom==0
 --check@fx_gpu_fast:GPU優先,1
 --group@grp_fx_disp:分光収差,true
 --hide@grp_fx_disp:cc_preset~=1
@@ -41,6 +47,7 @@
 --select@fx_tm_mode:トーン=0,AgX=0,PBR中立=1,ACES=2,Reinh=3,調色のみ=4
 --track@fx_exp_ev:露出EV,-4,4,0.0,0.05
 --track@fx_punchy:AgX強さ,0,1,0.35,0.02
+--hide@fx_punchy:fx_tm_mode~=0
 --track@fx_ok_l:明度L,-0.5,0.5,0.0,0.01
 --track@fx_ok_c:彩度C,0,2.5,1.05,0.01
 --track@fx_ok_h:色相H,-180,180,0.0,0.5
@@ -52,36 +59,70 @@
 --hide@grp_fx_lut:cc_preset~=1
 --select@fx_lut_mode:LUT種=0,なし=0,Cube読込=1,青橙映画=2,映画銀塩=3,電脳蛍光=4,参考転写=5
 --file@fx_lut_file:LUT/参考
+--hide@fx_lut_file:fx_lut_mode==0
+--hide@fx_lut_file:fx_lut_mode==2
+--hide@fx_lut_file:fx_lut_mode==3
+--hide@fx_lut_file:fx_lut_mode==4
 --track@fx_lut_str:LUT強度,0,1,0.75,0.01
+--hide@fx_lut_str:fx_lut_mode==0
 --check@fx_en_dither:帯縞低減,1
 --track@fx_grain:粒子強度,0,100,0,0.5
+--track@fx_grain_seed:粒子種,0,9999,1,1
 --check@fx_en_kuw:前段油彩,0
+--track@fx_kuw_rad:油彩半径,1,8,5,0.5
+--hide@fx_kuw_rad:fx_en_kuw==0
+--track@fx_kuw_sharp:油彩鋭さ,1,20,8,0.5
+--hide@fx_kuw_sharp:fx_en_kuw==0
+--track@fx_kuw_ecc:油彩離心,0.25,2.5,1.0,0.05
+--hide@fx_kuw_ecc:fx_en_kuw==0
 --group@grp_cp_main:定番色調,true
 --hide@grp_cp_main:cc_preset~=2
 --select@cp_preset:種別=0,銀残し=0,金属=1,黄金=2,三色調=3,パステル=4,S字曲線=5,ネオン=6,暗部復元=7,RGB行列=8,特定色残=9,熱分布A=10,熱分布B=11,RGB分解=12,RGB加減乗=13,階調化=14,ソラライズ=15
 --track@cp_strength:強度,0,100,100,0.5
 --track@cp_param1:調整1,-100,100,0,0.5
+--hide@cp_param1:cp_preset==10
+--hide@cp_param1:cp_preset==11
 --track@cp_param2:調整2,-100,100,0,0.5
+--hide@cp_param2:cp_preset==12
 --track@cp_param3:調整3,-100,100,0,0.5
---select@cp_rgb_op:RGB合成=0,加算減算=0,乗算着色=1,重畳合成=2,画面合成=3
+--hide@cp_param3:cp_preset==1
+--hide@cp_param3:cp_preset==2
+--hide@cp_param3:cp_preset==3
+--hide@cp_param3:cp_preset==5
+--hide@cp_param3:cp_preset==6
+--hide@cp_param3:cp_preset==12
+--select@cp_rgb_op:RGB合成=1,加算減算=0,乗算着色=1,重畳合成=2,画面合成=3
 --hide@cp_rgb_op:cp_preset~=13
 --color@cp_col_dark:暗部色,0x141e38
+--hide@cp_col_dark:cp_preset~=3
 --color@cp_col_mid:中間色,0xd86048
+--hide@cp_col_mid:cp_preset<3
+--hide@cp_col_mid:cp_preset==5
+--hide@cp_col_mid:cp_preset==7
+--hide@cp_col_mid:cp_preset==8
+--hide@cp_col_mid:cp_preset==10
+--hide@cp_col_mid:cp_preset==11
+--hide@cp_col_mid:cp_preset==12
+--hide@cp_col_mid:cp_preset>13
 --color@cp_col_light:明部色,0xfff0cc
+--hide@cp_col_light:cp_preset<3
+--hide@cp_col_light:cp_preset==4
+--hide@cp_col_light:cp_preset==5
+--hide@cp_col_light:cp_preset>6
 --group@grp_mat:RGB行列,true
 --hide@grp_mat:cc_preset~=2
 --hide@grp_mat:cp_preset~=8
---track@cp_m00:赤←赤,-300,300,100,1
---track@cp_m01:赤←緑,-300,300,0,1
---track@cp_m02:赤←青,-300,300,0,1
+--track@cp_m00:赤←赤,-300,300,110,1
+--track@cp_m01:赤←緑,-300,300,4,1
+--track@cp_m02:赤←青,-300,300,-4,1
 --track@cp_m03:赤補正,-100,100,0,0.5
 --track@cp_m10:緑←赤,-300,300,0,1
 --track@cp_m11:緑←緑,-300,300,100,1
 --track@cp_m12:緑←青,-300,300,0,1
 --track@cp_m13:緑補正,-100,100,0,0.5
---track@cp_m20:青←赤,-300,300,0,1
---track@cp_m21:青←緑,-300,300,0,1
---track@cp_m22:青←青,-300,300,100,1
+--track@cp_m20:青←赤,-300,300,-4,1
+--track@cp_m21:青←緑,-300,300,4,1
+--track@cp_m22:青←青,-300,300,90,1
 --track@cp_m23:青補正,-100,100,0,0.5
 --group@grp_spl:分解設定,true
 --hide@grp_spl:cc_preset~=2
@@ -93,14 +134,29 @@
 --select@du_mode:種別=0,デュオトーン=0,単色着色=1,セピア=2,色反転=3,三色調=4,HSL色調=5
 --track@du_strength:強度,0,100,100,0.5
 --color@du_col_a:暗部色,0x121c36
+--hide@du_col_a:du_mode==1
+--hide@du_col_a:du_mode==2
+--hide@du_col_a:du_mode==3
+--hide@du_col_a:du_mode==5
 --color@du_col_b:明部色,0xffe8c2
+--hide@du_col_b:du_mode==2
+--hide@du_col_b:du_mode==3
+--hide@du_col_b:du_mode==5
 --color@du_col_m:中間色,0xd86048
 --hide@du_col_m:du_mode~=4
---track@du_hue:色相,-180,180,0,0.5
+--track@du_hue:色相,-180,180,15,0.5
+--hide@du_hue:du_mode~=5
 --track@du_sat:彩度,-100,100,0,0.5
+--hide@du_sat:du_mode==3
+--hide@du_sat:du_mode==4
 --track@du_lum:明度,-100,100,0,0.5
+--hide@du_lum:du_mode==4
 --track@du_con:対比,-100,100,0,0.5
 --track@du_mid:中間点,-100,100,0,0.5
+--hide@du_mid:du_mode==1
+--hide@du_mid:du_mode==2
+--hide@du_mid:du_mode==3
+--hide@du_mid:du_mode==5
 --check@du_inv_luma:明度のみ,0
 --hide@du_inv_luma:du_mode~=3
 --group@grp_bus:バス設定,false
@@ -108,14 +164,20 @@
 --hide@grp_bus:cc_preset>3
 --check@cp_use_bus:バス連動,0
 --track@cp_bus_ch:バスCH,1,8,1,1
+--hide@cp_bus_ch:cp_use_bus==0
 --track@cp_bus_mix:バス強度,0,100,50,0.5
+--hide@cp_bus_mix:cp_use_bus==0
 --group@grp_kuw:異方クワハラ,true
 --hide@grp_kuw:cc_preset~=4
 --check@kuw_en:油彩有効,1
 --track@kuw_rad:筆半径,1,8,5,0.5
+--hide@kuw_rad:kuw_en==0
 --track@kuw_sharp:輪郭鋭さ,1,20,8,0.5
+--hide@kuw_sharp:kuw_en==0
 --track@kuw_ecc:異方離心,0.25,2.5,1.0,0.05
+--hide@kuw_ecc:kuw_en==0
 --check@kuw_gpu:GPU優先,1
+--hide@kuw_gpu:kuw_en==0
 --group@grp_grn:フィルム粒子,true
 --hide@grp_grn:cc_preset~=4
 --track@grn_str:粒子強度,0,100,35,0.5
@@ -689,8 +751,8 @@ float4 adv_color_ops(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     uint opi = (uint)clamp(round(op), 0.0f, 6.0f);
 
     if (opi == 0u) {
-        float shAmt = p1 * 0.01f;
-        float hiAmt = p2 * 0.01f;
+        float shAmt = 0.35f + p1 * 0.01f;
+        float hiAmt = 0.25f + p2 * 0.01f;
         float satBoost = 1.0f + p3 * 0.01f;
         float3 lin = srgb_to_lin(rgb);
         float luma = dot(lin, float3(0.2126f, 0.7152f, 0.0722f));
@@ -835,6 +897,8 @@ float4 ps_cinema_film_grain(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
 local DEG2RAD    = math.pi / 180.0
 
 local function safe_num(x, lo, hi, def)
@@ -931,7 +995,7 @@ local function run_preset_agx()
         safe_num(tint, -2.0, 2.0, 0.0),
         safe_int(tonemap, 0, 5, 1),
         safe_int(cc_look, 0, 4, 0),
-        lr, lg, lb, safe_num(cc_look_str, 0.0, 100.0, 0.0) * 0.01,
+        lr, lg, lb, safe_num(cc_look_str, 0.0, 100.0, 75.0) * 0.01,
         gr, gg, gb, 0.0,
         nr, ng, nb, 0.0
     }, "copy", "dot")
@@ -961,9 +1025,9 @@ local function run_preset_gfxcore_post(w, h)
     if fx_en_kuw and fx_en_kuw ~= 0 then
         local kopts = {
             w = w, h = h,
-            radius = safe_num(kuw_rad, 1.0, 8.0, 5.0),
-            sharpness = safe_num(kuw_sharp, 1.0, 20.0, 8.0),
-            eccentricity = safe_num(kuw_ecc, 0.25, 2.5, 1.0),
+            radius = safe_num(fx_kuw_rad, 1.0, 8.0, 5.0),
+            sharpness = safe_num(fx_kuw_sharp, 1.0, 20.0, 8.0),
+            eccentricity = safe_num(fx_kuw_ecc, 0.25, 2.5, 1.0),
             q_power = 8.0
         }
         if use_gpu and type(G.gpu_dispatch) == "function" then
@@ -976,10 +1040,21 @@ local function run_preset_gfxcore_post(w, h)
     -- 2. Dual-Filter Kawase HDR Bloom
     local bl_i = safe_num(fx_bl_int, 0.0, 4.0, 0.75)
     if fx_en_bloom and fx_en_bloom ~= 0 and bl_i > 0.001 then
+        local bl_lv = safe_int(fx_bl_levels, 1, 6, 5)
+        local bl_rd = safe_num(fx_bl_rad, 0.5, 4.0, 1.4)
+        local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+        if not is_filter then
+            local pad = math_floor(math_min(320.0, math_max(16.0, bl_rd * (2 ^ (bl_lv - 1)) * 2.5)) + 0.5)
+            if pad > 0 then
+                obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+                w, h = obj.w, obj.h
+                if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+            end
+        end
         local bopts = {
             w = w, h = h,
-            levels = safe_int(fx_bl_levels, 1, 6, 5),
-            radius = safe_num(fx_bl_rad, 0.5, 4.0, 1.4),
+            levels = bl_lv,
+            radius = bl_rd,
             threshold = safe_num(fx_bl_thresh, 0.0, 4.0, 0.75),
             soft_knee = safe_num(fx_bl_knee, 0.05, 1.5, 0.5),
             intensity = bl_i,
@@ -1055,7 +1130,7 @@ local function run_preset_gfxcore_post(w, h)
                     local ok_ot, lut_h = pcall(nat.color_transfer_wasserstein, sdata, sw, sh, rdata, rw, rh, 20)
                     if ok_ot and lut_h then
                         local N = 33
-                        obj.clearbuffer("tempbuffer", N * N, N, 0x000000)
+                        obj.clearbuffer("tempbuffer", N * N, N)
                         local st_data, st_w, st_h = obj.getpixeldata("tempbuffer", "rgba")
                         if st_data and pcall(nat.lut3d_export_strip, lut_h, st_data, st_w, st_h) then
                             obj.putpixeldata("tempbuffer", st_data, st_w, st_h, "rgba")
@@ -1095,7 +1170,7 @@ local function run_preset_gfxcore_post(w, h)
     local fg_s = safe_num(fx_grain, 0.0, 100.0, 0.0) * 0.01
     if fg_s > 0.001 then
         obj.pixelshader("ps_cinema_film_grain", "object", "object", {
-            w, h, fg_s, 1.5, 0.35, 0.0, safe_num(obj.frame, 0.0, 1e6, 0.0), 1.0
+            w, h, fg_s, 1.5, 0.35, 0.0, safe_num(obj.frame, 0.0, 1e6, 0.0), safe_int(fx_grain_seed, 0, 9999, 1)
         }, "copy", "dot")
     end
     if fx_en_dither and fx_en_dither ~= 0 and type(G.dither_bluenoise) == "function" then
@@ -1134,7 +1209,7 @@ local function run_preset_classic(w, h)
     else
         -- Presets 7..13 mapped to adv_color_ops ops 0..6
         local op_id = pid - 7
-        local spl_v = (op_id == 6) and safe_int(cp_rgb_op, 0, 3, 0) or safe_int(cp_spl_ch, 0, 2, 0)
+        local spl_v = (op_id == 6) and safe_int(cp_rgb_op, 0, 3, 1) or safe_int(cp_spl_ch, 0, 2, 0)
         obj.pixelshader("adv_color_ops", "object", "object", {
             op_id,
             safe_num(cp_param1, -100.0, 100.0, 0.0),
@@ -1143,12 +1218,12 @@ local function run_preset_classic(w, h)
             mr, mg, mb, pstr,
             use_bus, bmix, br, bg,
             bb, spl_v, (cp_spl_a and cp_spl_a ~= 0) and 1.0 or 0.0, 0.0,
-            safe_num(cp_m00, -300.0, 300.0, 100.0) * 0.01, safe_num(cp_m01, -300.0, 300.0, 0.0) * 0.01,
-            safe_num(cp_m02, -300.0, 300.0, 0.0) * 0.01, safe_num(cp_m03, -100.0, 100.0, 0.0) * 0.01,
+            safe_num(cp_m00, -300.0, 300.0, 110.0) * 0.01, safe_num(cp_m01, -300.0, 300.0, 4.0) * 0.01,
+            safe_num(cp_m02, -300.0, 300.0, -4.0) * 0.01, safe_num(cp_m03, -100.0, 100.0, 0.0) * 0.01,
             safe_num(cp_m10, -300.0, 300.0, 0.0) * 0.01, safe_num(cp_m11, -300.0, 300.0, 100.0) * 0.01,
             safe_num(cp_m12, -300.0, 300.0, 0.0) * 0.01, safe_num(cp_m13, -100.0, 100.0, 0.0) * 0.01,
-            safe_num(cp_m20, -300.0, 300.0, 0.0) * 0.01, safe_num(cp_m21, -300.0, 300.0, 0.0) * 0.01,
-            safe_num(cp_m22, -300.0, 300.0, 100.0) * 0.01, safe_num(cp_m23, -100.0, 100.0, 0.0) * 0.01
+            safe_num(cp_m20, -300.0, 300.0, -4.0) * 0.01, safe_num(cp_m21, -300.0, 300.0, 4.0) * 0.01,
+            safe_num(cp_m22, -300.0, 300.0, 90.0) * 0.01, safe_num(cp_m23, -100.0, 100.0, 0.0) * 0.01
         }, "copy", "dot")
     end
 end
@@ -1161,7 +1236,7 @@ local function run_preset_duotone(w, h)
     local mr, mg, mb = hex_to_rgb(du_col_m)
     local use_bus, bmix, bus_r, bus_g, bus_b = get_bus_state(mr, mg, mb)
 
-    local hue_n = safe_num(du_hue, -180.0, 180.0, 0.0) / 180.0
+    local hue_n = safe_num(du_hue, -180.0, 180.0, 15.0) / 180.0
     local sat_n = safe_num(du_sat, -100.0, 100.0, 0.0) * 0.01
     local lum_n = safe_num(du_lum, -100.0, 100.0, 0.0) * 0.01
     local con_n = safe_num(du_con, -100.0, 100.0, 0.0) * 0.01
@@ -1256,6 +1331,26 @@ end
 --filter
 --select@g_mode:方式=0,輝度地図=0,線形空間=1,放射空間=2,円錐空間=3,四隅補間=4,虹色空間=5,三色調=6,四色調=7,色彩循環=8
 --track@grad_steps:段数,0,64,0,1
+--select@grad_space:色空間=0,Oklab=0,Oklch=1,リニア=2
+--hide@grad_space:g_mode==1
+--hide@grad_space:g_mode==2
+--hide@grad_space:g_mode==3
+--hide@grad_space:g_mode==4
+--hide@grad_space:g_mode==5
+--track@grad_shift:位相,-2,2,0,0.01
+--hide@grad_shift:g_mode==1
+--hide@grad_shift:g_mode==2
+--hide@grad_shift:g_mode==3
+--hide@grad_shift:g_mode==4
+--hide@grad_shift:g_mode==6
+--hide@grad_shift:g_mode==7
+--track@grad_repeat:反復,0.25,10,1,0.05
+--hide@grad_repeat:g_mode==1
+--hide@grad_repeat:g_mode==2
+--hide@grad_repeat:g_mode==3
+--hide@grad_repeat:g_mode==4
+--hide@grad_repeat:g_mode==6
+--hide@grad_repeat:g_mode==7
 --group@grp_map:地図設定,true
 --hide@grp_map:g_mode==1
 --hide@grp_map:g_mode==2
@@ -1265,28 +1360,40 @@ end
 --hide@grp_map:g_mode==6
 --hide@grp_map:g_mode==7
 --colorlist@grad_cols:配色1|配色2|配色3,0x101830|0xd05040|0xfff2d0,8,position
---select@grad_space:色空間=0,Oklab=0,Oklch=1,リニア=2
---track@grad_shift:位相,-2,2,0,0.01
---track@grad_repeat:反復,0.25,10,1,0.05
 --track@grad_spd:循環速,-4,4,0.5,0.02
+--hide@grad_spd:g_mode~=8
 --track@grad_mix:適用率,0,100,100,0.5
 --group@grp_sp:空間設定,true
 --hide@grp_sp:g_mode==0
 --hide@grp_sp:g_mode==8
 --track@gr2_angle:角度,-360,360,0,0.5
+--hide@gr2_angle:g_mode==2
+--hide@gr2_angle:g_mode>5
 --track@gr2_cx:中心X,-2000,2000,0,0.5
+--hide@gr2_cx:g_mode>5
 --track@gr2_cy:中心Y,-2000,2000,0,0.5
+--hide@gr2_cy:g_mode>5
 --trackgroup@gr2_cx,gr2_cy:Grad2Center
 --track@gr2_scale:倍率,10,400,100,0.5
+--hide@gr2_scale:g_mode==7
 --track@gr2_count:色数,2,4,3,1
+--hide@gr2_count:g_mode>3
 --color@gr2_c0:色1,0x1a2a6c
+--hide@gr2_c0:g_mode==5
 --color@gr2_c1:色2,0xb21f1f
+--hide@gr2_c1:g_mode==5
 --color@gr2_c2:色3,0xfdbb2d
+--hide@gr2_c2:g_mode==5
 --color@gr2_c3:色4,0x43cea2
+--hide@gr2_c3:g_mode==5
+--hide@gr2_c3:g_mode==6
 --select@gr2_blend:合成=0,通常=0,乗算=1,画面=2,重畳=3,軟光=4
+--hide@gr2_blend:g_mode>5
 --track@gr2_opacity:不透明,0,100,100,0.5
 --check@gr2_keep_alpha:α保持,1
+--hide@gr2_keep_alpha:g_mode>5
 --check@gr2_anchor:アンカー,0
+--hide@gr2_anchor:g_mode>5
 --[[pixelshader@gradmap_oklab:
 Texture2D src : register(t0);
 
@@ -1904,7 +2011,7 @@ if sub == 4 and type(lut_ref_img) == "string" and lut_ref_img ~= ""
             local ok_ot, lut_h = pcall(nat.color_transfer_wasserstein, sdata, sw, sh, rdata, rw, rh, 20)
             if ok_ot and lut_h then
                 local N = 33
-                obj.clearbuffer("tempbuffer", N * N, N, 0x000000)
+                obj.clearbuffer("tempbuffer", N * N, N)
                 local st_data, st_w, st_h = obj.getpixeldata("tempbuffer", "rgba")
                 if st_data and pcall(nat.lut3d_export_strip, lut_h, st_data, st_w, st_h) then
                     obj.putpixeldata("tempbuffer", st_data, st_w, st_h, "rgba")
@@ -1973,14 +2080,18 @@ end
 --select@quant_algo:方式=0,GPU減色=0,Wu減色=1,KMeans=2
 --track@quant_levels:階調数,2,64,8,1
 --track@quant_dither:ディザ,0,100,25,0.5
+--hide@quant_dither:quant_algo>0
 --group@grp_m:形態設定,true
 --hide@grp_m:qm_mode==0
 --select@mp_shape:形状=0,矩形=0,十字=1,楕円=2
+--hide@mp_shape:qm_mode==8
 --track@mp_rx:半径X,0,48,3,1
 --track@mp_ry:半径Y,0,48,3,1
 --track@mp_adapt_c:補正C,-50,50,4,0.5
+--hide@mp_adapt_c:qm_mode~=8
 --track@mp_mix:適用率,0,100,100,0.5
 --check@mp_use_native:高速演算,1
+--hide@mp_use_native:qm_mode==8
 --[[pixelshader@quant_oklab_gpu:
 Texture2D src : register(t0);
 
@@ -2106,9 +2217,11 @@ float4 morph_adapt_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     if (op == 2u) {
         float4 a = texA.Load(int3(ip, 0));
         float4 b = texB.Load(int3(ip, 0));
-        float oa = safe_f(b.a, 0.0f, 1.0f);
-        float3 ra = (a.a > 1e-5f) ? max(a.rgb / max(a.a, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
-        float3 rb = (oa > 1e-5f) ? max(b.rgb / max(oa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float aa = safe_f(a.a, 0.0f, 1.0f);
+        float ba = safe_f(b.a, 0.0f, 1.0f);
+        float oa = max(aa, ba);
+        float3 ra = (aa > 1e-5f) ? max(a.rgb / max(aa, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
+        float3 rb = (ba > 1e-5f) ? max(b.rgb / max(ba, 1e-5f), 0.0f) : float3(0.0f, 0.0f, 0.0f);
         float3 diff = max(ra - rb, 0.0f) * oa;
         return float4(safe_f(diff.r, 0.0f, 65000.0f), safe_f(diff.g, 0.0f, 65000.0f), safe_f(diff.b, 0.0f, 65000.0f), oa);
     }
@@ -2333,11 +2446,19 @@ end
 --filter
 --select@dith_algo:方式=0,IGN=0,R2乱数=1,Bayer=2,誤差拡散=3,大津自動=4,固定閾値=5,STBN=6,最小誤差=7,平均自動=8,割合自動=9,ノイズ二値=10
 --select@dith_ch:対象=0,輝度二色=0,RGB独立=1,RGBA独立=2
+--hide@dith_ch:dith_algo==10
 --track@dith_thresh:閾値,0,100,50,0.5
+--hide@dith_thresh:dith_algo==4
+--hide@dith_thresh:dith_algo==7
+--hide@dith_thresh:dith_algo==8
 --color@dith_col_dark:暗部色,0x000000
+--hide@dith_col_dark:dith_ch~=0
 --color@dith_col_light:明部色,0xffffff
+--hide@dith_col_light:dith_ch~=0
 --track@dith_bits:階調数,1,16,1,1
+--hide@dith_bits:dith_algo==10
 --check@dith_dark_a:暗部透過,0
+--hide@dith_dark_a:dith_ch~=0
 --group@grp_ed:拡散核設定,true
 --hide@grp_ed:dith_algo~=3
 --select@dith_ed_k:拡散核=0,FS標準=0,Atkinson=1,Jarvis=2,Stucki=3,高速自動=4
@@ -2778,6 +2899,7 @@ float4 dither_binarize_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -3156,8 +3278,10 @@ local dark_a = (dith_dark_a and dith_dark_a ~= 0)
 local wipe_v = safe_num(dith_wipe, 0.0, 100.0, 0.0) * 0.01
 local wang_r = safe_num(dith_wang, -360.0, 360.0, 0.0) * DEG2RAD
 local done_nat = false
+local is_def_col = (safe_int(dith_col_dark, 0, 16777215, 0) == 0) and (safe_int(dith_col_light, 0, 16777215, 0xffffff) == 0xffffff)
+local is_def_th  = (math_abs(th - 50.0) <= 0.25)
 
-if algo == 6 and ch_m == 0 and wipe_v <= 1e-4 and not dark_a and B and type(B.dither_stbn) == "function" then
+if algo == 6 and ch_m == 0 and lv > 1 and is_def_col and is_def_th and wipe_v <= 1e-4 and not dark_a and B and type(B.dither_stbn) == "function" then
     local ok_s = pcall(B.dither_stbn, "object", "object", {
         w = w, h = h,
         bits = safe_int(lv + 1, 2, 12, 2),
@@ -3168,7 +3292,7 @@ if algo == 6 and ch_m == 0 and wipe_v <= 1e-4 and not dark_a and B and type(B.di
     if ok_s then done_nat = true end
 elseif algo == 3 then
     local ed_k = safe_int(dith_ed_k, 0, 4, 0)
-    if ed_k == 4 and ch_m == 0 and wipe_v <= 1e-4 and not dark_a then
+    if ed_k == 4 and ch_m == 0 and lv > 1 and is_def_col and is_def_th and wipe_v <= 1e-4 and not dark_a then
         local nat = B and type(B.core) == "function" and B.core() or nil
         if nat and type(nat.dither_ostromoukhov) == "function" then
             local data, pw, ph = obj.getpixeldata("object", "rgba")
@@ -3369,6 +3493,16 @@ local rw = safe_num(hal_red, 0.0, 2.0, 1.0)
 local gw = safe_num(hal_green, 0.0, 1.0, 0.34)
 local lin = (hal_srgb and hal_srgb ~= 0)
 
+local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+if not is_filter and hi > 1e-4 then
+    local pad = math.floor(math.min(160.0, math.max(ri, ro) * 1.5) + 0.5)
+    if pad > 0 then
+        obj.effect("領域拡張", "上", pad, "下", pad, "左", pad, "右", pad)
+        w, h = obj.w, obj.h
+        if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+    end
+end
+
 local B = safe_require("aul2box")
 if B and type(B.film_halation) == "function" then
     local ok = pcall(B.film_halation, "object", "object", {
@@ -3397,9 +3531,9 @@ obj.pixelshader("halation_local_ps", "object", "object", {
 --hide@grp_crv:tc_mode~=0
 --select@tc_ch:対象=0,RGB全=0,赤=1,緑=2,青=3
 --track@tc_y0:黒点Y,0,100,0,0.5
---track@tc_y1:暗部Y,0,100,25,0.5
+--track@tc_y1:暗部Y,0,100,20,0.5
 --track@tc_y2:中間Y,0,100,50,0.5
---track@tc_y3:明部Y,0,100,75,0.5
+--track@tc_y3:明部Y,0,100,80,0.5
 --track@tc_y4:白点Y,0,100,100,0.5
 --track@tc_bias:凹凸,-50,50,0,0.5
 --group@grp_img:画像曲線,true
@@ -3420,7 +3554,7 @@ obj.pixelshader("halation_local_ps", "object", "object", {
 --track@tc_smt:滑らか,0,100,75,0.5
 --group@grp_gam:ガンマ値,true
 --hide@grp_gam:tc_mode~=3
---track@tc_ga:全体γ,0.05,10,1.0,0.01
+--track@tc_ga:全体γ,0.05,10,1.20,0.01
 --track@tc_gr:赤γ,0.05,10,1.0,0.01
 --track@tc_gg:緑γ,0.05,10,1.0,0.01
 --track@tc_gb:青γ,0.05,10,1.0,0.01
@@ -3657,28 +3791,41 @@ float4 ps_tone_curve_suite(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
                 outRgb = gCol;
                 outA = 1.0f;
             }
-        } else if (m == 0u || m == 2u || m == 4u || m == 5u) {
+        } else if (m == 0u || m == 2u || m == 3u || m == 4u || m == 5u) {
             float boxSz = clamp(min(width, height) * 0.28f, 64.0f, 220.0f);
             float2 boxOrg = float2(width - boxSz - 16.0f, height - boxSz - 16.0f);
             float2 rel = (pos.xy - boxOrg) / max(boxSz, 1.0f);
             if (rel.x >= 0.0f && rel.x <= 1.0f && rel.y >= 0.0f && rel.y <= 1.0f) {
                 float gx = rel.x;
                 float gy = 1.0f - rel.y;
-                float cy = gx;
-                if (m == 0u) cy = eval_lut64(gx);
-                else if (m == 2u) cy = eval_ext_contrast(gx, p1, p2, p3, p4);
-                else if (m == 4u) cy = eval_metal_inv(gx, p1, p2);
-                else {
-                    float dd = (gx - p1) / max(p2, 0.02f);
-                    cy = saturate(max(0.0f, p3 * (1.0f - dd * dd)));
-                }
                 float3 hudBg = float3(0.06f, 0.08f, 0.12f);
                 float grid = (abs(frac(gx * 4.0f) - 0.5f) > 0.47f || abs(frac(gy * 4.0f) - 0.5f) > 0.47f) ? 0.20f : 0.0f;
                 float diag = (abs(gy - gx) < 0.012f) ? 0.25f : 0.0f;
-                float curve = 1.0f - smoothstep(0.012f, 0.026f, abs(gy - cy));
                 float border = (rel.x < 0.015f || rel.x > 0.985f || rel.y < 0.015f || rel.y > 0.985f) ? 0.7f : 0.0f;
                 float3 hCol = hudBg + grid + diag;
-                hCol = lerp(hCol, float3(0.28f, 0.92f, 1.0f), curve);
+                if (m == 3u) {
+                    float gAll = max(gamAll, 0.05f);
+                    float cyR = saturate(pow(max(gx, 0.0f), 1.0f / max(gamR * gAll, 0.02f)));
+                    float cyG = saturate(pow(max(gx, 0.0f), 1.0f / max(gamG * gAll, 0.02f)));
+                    float cyB = saturate(pow(max(gx, 0.0f), 1.0f / max(gamB * gAll, 0.02f)));
+                    float cR = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyR));
+                    float cG = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyG));
+                    float cB = 1.0f - smoothstep(0.010f, 0.022f, abs(gy - cyB));
+                    hCol = lerp(hCol, float3(1.0f, 0.30f, 0.30f), cR * 0.85f);
+                    hCol = lerp(hCol, float3(0.30f, 1.0f, 0.40f), cG * 0.85f);
+                    hCol = lerp(hCol, float3(0.35f, 0.65f, 1.0f), cB * 0.85f);
+                } else {
+                    float cy = gx;
+                    if (m == 0u) cy = eval_lut64(gx);
+                    else if (m == 2u) cy = eval_ext_contrast(gx, p1, p2, p3, p4);
+                    else if (m == 4u) cy = eval_metal_inv(gx, p1, p2);
+                    else {
+                        float dd = (gx - p1) / max(p2, 0.02f);
+                        cy = saturate(max(0.0f, p3 * (1.0f - dd * dd)));
+                    }
+                    float curve = 1.0f - smoothstep(0.012f, 0.026f, abs(gy - cy));
+                    hCol = lerp(hCol, float3(0.28f, 0.92f, 1.0f), curve);
+                }
                 hCol = lerp(hCol, float3(0.75f, 0.80f, 0.90f), border);
                 outRgb = lerp(outRgb, hCol, 0.85f);
                 outA = max(outA, 0.88f);
@@ -3773,9 +3920,9 @@ local hud_f = (not is_saving and tc_hud and tc_hud ~= 0) and 1.0 or 0.0
 
 local lut = build_pchip_lut64(
     safe_num(tc_y0, 0.0, 100.0, 0.0) * 0.01,
-    safe_num(tc_y1, 0.0, 100.0, 25.0) * 0.01,
+    safe_num(tc_y1, 0.0, 100.0, 20.0) * 0.01,
     safe_num(tc_y2, 0.0, 100.0, 50.0) * 0.01,
-    safe_num(tc_y3, 0.0, 100.0, 75.0) * 0.01,
+    safe_num(tc_y3, 0.0, 100.0, 80.0) * 0.01,
     safe_num(tc_y4, 0.0, 100.0, 100.0) * 0.01,
     safe_num(tc_bias, -50.0, 50.0, 0.0)
 )
@@ -3827,7 +3974,7 @@ end
 local cb = {
     w, h, mode, safe_int(tc_ch, 0, 3, 0),
     hud_f, mix_v, p1, p2,
-    p3, p4, safe_num(tc_ga, 0.05, 10.0, 1.0), safe_num(tc_gr, 0.05, 10.0, 1.0),
+    p3, p4, safe_num(tc_ga, 0.05, 10.0, 1.2), safe_num(tc_gr, 0.05, 10.0, 1.0),
     safe_num(tc_gg, 0.05, 10.0, 1.0), safe_num(tc_gb, 0.05, 10.0, 1.0), ax0_u, ay0_v,
     ax1_u, ay1_v, safe_int(tc_msty, 0, 2, 0), 0.0
 }
@@ -3845,17 +3992,17 @@ obj.pixelshader("ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "cop
 --track@cm_mix:適用率,0,100,100,0.5
 --group@grp_mx:行列設定,true
 --hide@grp_mx:cm_mode~=0
---track@cm_m00:赤←赤,-300,300,100,1
---track@cm_m01:赤←緑,-300,300,0,1
---track@cm_m02:赤←青,-300,300,0,1
+--track@cm_m00:赤←赤,-300,300,110,1
+--track@cm_m01:赤←緑,-300,300,4,1
+--track@cm_m02:赤←青,-300,300,-4,1
 --track@cm_m03:赤補正,-100,100,0,0.5
 --track@cm_m10:緑←赤,-300,300,0,1
 --track@cm_m11:緑←緑,-300,300,100,1
 --track@cm_m12:緑←青,-300,300,0,1
 --track@cm_m13:緑補正,-100,100,0,0.5
---track@cm_m20:青←赤,-300,300,0,1
---track@cm_m21:青←緑,-300,300,0,1
---track@cm_m22:青←青,-300,300,100,1
+--track@cm_m20:青←赤,-300,300,-4,1
+--track@cm_m21:青←緑,-300,300,4,1
+--track@cm_m22:青←青,-300,300,90,1
 --track@cm_m23:青補正,-100,100,0,0.5
 --check@cm_mono:単色出力,0
 --group@grp_bw:6軸白黒,true
@@ -3883,9 +4030,9 @@ obj.pixelshader("ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "cop
 --check@cm_smk:領域確認,0
 --group@grp_sh:CH入替,true
 --hide@grp_sh:cm_mode~=3
---select@cm_chr:出力R=0,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--select@cm_chr:出力R=2,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
 --select@cm_chg:出力G=1,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
---select@cm_chb:出力B=2,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--select@cm_chb:出力B=0,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
 --select@cm_cha:出力A=3,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
 --group@grp_bp:帯域閾値,true
 --hide@grp_bp:cm_mode~=4
@@ -3913,8 +4060,8 @@ cbuffer constant0 : register(b0) {
     float p2;
     float p3;
     float p4;
-    float p5;
-    float p6;
+    float pad0;
+    float pad1;
     float m00; float m01; float m02; float m03;
     float m10; float m11; float m12; float m13;
     float m20; float m21; float m22; float m23;
@@ -4110,7 +4257,7 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local mode = safe_int(cm_mode, 0, 5, 0)
 local mix_v = safe_num(cm_mix, 0.0, 100.0, 100.0) * 0.01
-local p1, p2, p3, p4, p5, p6 = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+local p1, p2, p3, p4 = 0.0, 0.0, 0.0, 0.0
 local m00, m01, m02, m03 = 1.0, 0.0, 0.0, 0.0
 local m10, m11, m12, m13 = 0.0, 1.0, 0.0, 0.0
 local m20, m21, m22, m23 = 0.0, 0.0, 1.0, 0.0
@@ -4119,17 +4266,17 @@ local c2r, c2g, c2b = 1.0, 1.0, 1.0
 local flagA, flagB = 0.0, 0.0
 
 if mode == 0 then
-    m00 = safe_num(cm_m00, -300.0, 300.0, 100.0) * 0.01
-    m01 = safe_num(cm_m01, -300.0, 300.0, 0.0) * 0.01
-    m02 = safe_num(cm_m02, -300.0, 300.0, 0.0) * 0.01
+    m00 = safe_num(cm_m00, -300.0, 300.0, 110.0) * 0.01
+    m01 = safe_num(cm_m01, -300.0, 300.0, 4.0) * 0.01
+    m02 = safe_num(cm_m02, -300.0, 300.0, -4.0) * 0.01
     m03 = safe_num(cm_m03, -100.0, 100.0, 0.0) * 0.01
     m10 = safe_num(cm_m10, -300.0, 300.0, 0.0) * 0.01
     m11 = safe_num(cm_m11, -300.0, 300.0, 100.0) * 0.01
     m12 = safe_num(cm_m12, -300.0, 300.0, 0.0) * 0.01
     m13 = safe_num(cm_m13, -100.0, 100.0, 0.0) * 0.01
-    m20 = safe_num(cm_m20, -300.0, 300.0, 0.0) * 0.01
-    m21 = safe_num(cm_m21, -300.0, 300.0, 0.0) * 0.01
-    m22 = safe_num(cm_m22, -300.0, 300.0, 100.0) * 0.01
+    m20 = safe_num(cm_m20, -300.0, 300.0, -4.0) * 0.01
+    m21 = safe_num(cm_m21, -300.0, 300.0, 4.0) * 0.01
+    m22 = safe_num(cm_m22, -300.0, 300.0, 90.0) * 0.01
     m23 = safe_num(cm_m23, -100.0, 100.0, 0.0) * 0.01
     flagA = (cm_mono and cm_mono ~= 0) and 1.0 or 0.0
 elseif mode == 1 then
@@ -4171,14 +4318,14 @@ end
 
 obj.pixelshader("ps_color_domain_mixer", "object", "object", {
     mode, mix_v, p1, p2,
-    p3, p4, p5, p6,
+    p3, p4, 0.0, 0.0,
     m00, m01, m02, m03,
     m10, m11, m12, m13,
     m20, m21, m22, m23,
     c1r, c1g, c1b, flagA,
     c2r, c2g, c2b, flagB,
-    safe_int(cm_chr, 0, 12, 0), safe_int(cm_chg, 0, 12, 1),
-    safe_int(cm_chb, 0, 12, 2), safe_int(cm_cha, 0, 12, 3)
+    safe_int(cm_chr, 0, 12, 2), safe_int(cm_chg, 0, 12, 1),
+    safe_int(cm_chb, 0, 12, 0), safe_int(cm_cha, 0, 12, 3)
 }, "copy", "dot")
 
 @自動補正
@@ -4358,13 +4505,16 @@ void cs_auto_hist(uint3 gtid : SV_GroupThreadID) {
     }
     GroupMemoryBarrierWithGroupSync();
 
+    float idv = (float)tid * (1.0f / 255.0f);
     if (total <= 0.5f) {
-        float idv = (float)tid * (1.0f / 255.0f);
         outCdf[uint2(tid, 0u)] = float4(idv, idv, idv, 1.0f);
     } else {
-        float lutR = saturate((gCdfR[tid] - gMinCdf[0]) / max(gCdfR[255u] - gMinCdf[0], 1e-6f));
-        float lutG = (em == 2u) ? saturate((gCdfG[tid] - gMinCdf[1]) / max(gCdfG[255u] - gMinCdf[1], 1e-6f)) : lutR;
-        float lutB = (em == 2u) ? saturate((gCdfB[tid] - gMinCdf[2]) / max(gCdfB[255u] - gMinCdf[2], 1e-6f)) : lutR;
+        float spanR = gCdfR[255u] - gMinCdf[0];
+        float spanG = gCdfG[255u] - gMinCdf[1];
+        float spanB = gCdfB[255u] - gMinCdf[2];
+        float lutR = (spanR < 1e-4f) ? idv : saturate((gCdfR[tid] - gMinCdf[0]) / spanR);
+        float lutG = (em == 2u) ? ((spanG < 1e-4f) ? idv : saturate((gCdfG[tid] - gMinCdf[1]) / spanG)) : lutR;
+        float lutB = (em == 2u) ? ((spanB < 1e-4f) ? idv : saturate((gCdfB[tid] - gMinCdf[2]) / spanB)) : lutR;
         outCdf[uint2(tid, 0u)] = float4(lutR, lutG, lutB, 1.0f);
     }
 }
@@ -4677,9 +4827,14 @@ local function hist_to_cdf_lut(hist, total, clip_frac)
         cdf[i] = acc
         if cdf_min < 0.0 and acc > 0.0 then cdf_min = acc end
     end
-    local denom = math_max(acc - math_max(cdf_min, 0.0), 1e-6)
+    local min_c = math_max(cdf_min, 0.0)
+    local span = acc - min_c
+    if span < 1e-4 then
+        for i = 0, 255 do lut[i + 1] = i / 255.0 end
+        return lut
+    end
     for i = 0, 255 do
-        local v = (cdf[i] - math_max(cdf_min, 0.0)) / denom
+        local v = (cdf[i] - min_c) / span
         lut[i + 1] = math_max(0.0, math_min(1.0, v))
     end
     return lut
@@ -4814,7 +4969,9 @@ end
 --filter
 --select@am_role:動作=0,自動馴染=0,背景取得=1,バス適応=2
 --track@am_slot:バス槽,1,8,1,1
+--hide@am_slot:am_role==0
 --track@am_buf:参照槽,0,16,0,1
+--hide@am_buf:am_role~=0
 --group@grp_adapt:馴染み設定,true
 --hide@grp_adapt:am_role==1
 --track@am_mix:馴染み率,0,100,45,0.5
@@ -4848,35 +5005,49 @@ float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
 }
 
-float sample_inva(float2 u, float isFirst) {
+float sample_lum_am(float2 u) {
+    float4 c = src.SampleLevel(smp, saturate(u), 0.0f);
+    float a = safe_f(c.a, 0.0f, 1.0f);
+    float3 rgb = (a > 1e-5f) ? saturate(c.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
+    return dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float3 sample_edge3(float2 u, float isFirst, float2 texel) {
     if (u.x < 0.0f || u.x > 1.0f || u.y < 0.0f || u.y > 1.0f) {
-        return 1.0f;
+        return float3(1.0f, 0.0f, 1.0f);
     }
     float4 c = src.SampleLevel(smp, u, 0.0f);
     if (isFirst > 0.5f) {
-        return 1.0f - safe_f(c.a, 0.0f, 1.0f);
+        float a = safe_f(c.a, 0.0f, 1.0f);
+        float gx = sample_lum_am(u + float2(texel.x, 0.0f)) - sample_lum_am(u - float2(texel.x, 0.0f));
+        float gy = sample_lum_am(u + float2(0.0f, texel.y)) - sample_lum_am(u - float2(0.0f, texel.y));
+        float edge = saturate(length(float2(gx, gy)) * 2.5f);
+        return float3(1.0f - a, edge, a);
     }
-    return safe_f(c.r, 0.0f, 1.0f);
+    return float3(safe_f(c.r, 0.0f, 1.0f), safe_f(c.g, 0.0f, 1.0f), safe_f(c.b, 0.0f, 1.0f));
 }
 
 float4 ps_amb_alpha_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint tw = 1u, th = 1u;
+    src.GetDimensions(tw, th);
+    float2 texel = 1.0f / float2((float)max(tw, 1u), (float)max(th, 1u));
     float sig = max(sigma, 0.5f);
     int rad = min((int)ceil(sig * 2.2f), 20);
     float stride = max((sig * 2.2f) / (float)max(rad, 1), 1.0f);
     float inv2s2 = 0.5f / (sig * sig);
     float2 stepUv = float2(dirX, dirY) * stride;
-    float acc = sample_inva(uv, firstPass);
+    float3 acc = sample_edge3(uv, firstPass, texel);
     float wSum = 1.0f;
     [loop]
     for (int i = 1; i <= rad; ++i) {
         float fi = (float)i * stride;
         float w = exp(-fi * fi * inv2s2);
-        acc += (sample_inva(uv + stepUv * (float)i, firstPass)
-              + sample_inva(uv - stepUv * (float)i, firstPass)) * w;
+        acc += (sample_edge3(uv + stepUv * (float)i, firstPass, texel)
+              + sample_edge3(uv - stepUv * (float)i, firstPass, texel)) * w;
         wSum += 2.0f * w;
     }
-    float v = safe_f(acc / max(wSum, 1e-5f), 0.0f, 1.0f);
-    return float4(v, v, v, 1.0f);
+    float3 v = acc / max(wSum, 1e-5f);
+    return float4(safe_f(v.x, 0.0f, 1.0f), safe_f(v.y, 0.0f, 1.0f), safe_f(v.z, 0.0f, 1.0f), 1.0f);
 }
 ]]
 --[[pixelshader@ps_amb_harmonize:
@@ -4981,9 +5152,13 @@ float4 ps_amb_harmonize(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     float2 newAB = lerp(labFg.yz, labFg.yz * 0.55f + labAmb.yz * (0.65f + 0.55f * env), saturate(mixAmt));
     float3 harm = saturate(lin_to_srgb(oklab_to_lin(float3(newL, newAB.x, newAB.y))));
 
-    // Automatic Edge Light-Wrap Backlight
+    // Automatic Edge Light-Wrap Backlight (with luminance-edge fallback on opaque footage)
     if (rimInt > 1e-4f) {
-        float wrapMask = saturate(rimTex.Load(int3(ip, 0)).r * 1.85f);
+        float4 rimS = rimTex.Load(int3(ip, 0));
+        float alphaWrap = saturate(safe_f(rimS.r, 0.0f, 1.0f) * 1.85f);
+        float lumaWrap  = saturate(safe_f(rimS.g, 0.0f, 1.0f) * 2.20f);
+        float opaqueW   = smoothstep(0.95f, 0.995f, safe_f(rimS.b, 0.0f, 1.0f));
+        float wrapMask  = max(alphaWrap, lumaWrap * opaqueW * 0.75f);
         wrapMask = wrapMask * wrapMask;
         float3 wrapCol = float3(rimR, rimG, rimB);
         if (useCustomRim < 0.5f && hasBgTex > 0.5f) {
@@ -5156,6 +5331,21 @@ else
         bg_tex = src_bg
         has_bg_tex = 1.0
         local ar, ag, ab, hhr, hhg, hhb = sample_ambient_stats_ffi(src_bg)
+        if ar then
+            ambR, ambG, ambB, hiR, hiG, hiB = ar, ag, ab, hhr, hhg, hhb
+        end
+    elseif is_filter and type(_G._AUL2_BUS.ambient[slot]) == "table" then
+        local st_f = _G._AUL2_BUS.ambient[slot]
+        ambR = safe_num(st_f.r, 0.0, 1.0, 0.5)
+        ambG = safe_num(st_f.g, 0.0, 1.0, 0.5)
+        ambB = safe_num(st_f.b, 0.0, 1.0, 0.5)
+        hiR  = safe_num(st_f.hr, 0.0, 1.0, 0.9)
+        hiG  = safe_num(st_f.hg, 0.0, 1.0, 0.88)
+        hiB  = safe_num(st_f.hb, 0.0, 1.0, 0.85)
+    elseif is_filter and type(_G._AUL2_BUS.buffers) == "table" and type(_G._AUL2_BUS.buffers[1]) == "table" and type(_G._AUL2_BUS.buffers[1].name) == "string" then
+        bg_tex = _G._AUL2_BUS.buffers[1].name
+        has_bg_tex = 1.0
+        local ar, ag, ab, hhr, hhg, hhb = sample_ambient_stats_ffi(bg_tex)
         if ar then
             ambR, ambG, ambB, hiR, hiG, hiB = ar, ag, ab, hhr, hhg, hhb
         end

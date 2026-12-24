@@ -9,6 +9,7 @@
 --hide@grp_svg:vec_mode~=0
 --file@vec_file:ベクターファイル (.svg / .json)
 --select@svg_preset:内蔵プリセット (ファイル未指定時)=0,スターバッジ (グラデーション)=0,オービットリング (Trim動作)=1,コンパスエンブレム (破線)=2
+--hide@svg_preset:vec_file~=0
 --track@svg_trim_s:svg::トリム開始 (%),0,100,0,0.1
 --track@svg_trim_e:svg::トリム終了 (%),0,100,100,0.1
 --track@svg_trim_o:svg::トリムオフセット (%),-100,100,0,0.1
@@ -21,18 +22,21 @@
 --track@svg_wfreq:svg::ウィグル周波数,0.1,20,3,0.1
 --track@svg_speed:再生速度,-5,5,1,0.02
 --select@svg_loop:ループモード=0,ループ=0,ピンポン=1,クランプ=2,手動時間=3
+--hide@svg_speed:svg_loop==3
 --track@svg_man_t:手動時間 (秒),0,600,0,0.01
+--hide@svg_man_t:svg_loop~=3
 --track@svg_scale:svg::拡大率,0.05,20,1,0.01
 --track@svg_rot:svg::回転角度,-3600,3600,0,0.5
 --track@svg_hdr:svg::HDR発光ブースト,0.1,16,1,0.05
 --group@grp_txt:DirectWrite & MTSDF タイポグラフィ設定,true
 --hide@grp_txt:vec_mode~=1
 --text@txt_body:テキスト,AviUtl2 TextVec\nMTSDF Typography
---string@txt_font:フォント名,Segoe UI
+--font@txt_font:フォント名,Segoe UI
 --select@txt_align:行揃え=1,左揃え=0,中央揃え=1,右揃え=2
 --check@txt_vert:縦書き (CJK),0
 --check@txt_wrap:折り返し (Word Wrap),0
 --track@txt_box_w:折り返し幅,0,4096,0,8
+--hide@txt_box_w:txt_wrap==0
 --track@txt_weight:ウェイト (wght),100,900,400,10
 --track@txt_wdth:字幅軸 (wdth),50,200,100,1
 --track@txt_slant:傾斜 (slnt),-20,20,0,0.5
@@ -68,8 +72,13 @@
 --track@shp_w:図形幅,16,2048,340,1
 --track@shp_h:図形高,16,2048,340,1
 --track@shp_rad:角丸半径,0,512,36,1
+--hide@shp_rad:shp_type~=0
 --track@shp_pts:頂点数,3,32,5,1
+--hide@shp_pts:shp_type==0
+--hide@shp_pts:shp_type==3
 --track@shp_inner:内側比率,0.1,0.95,0.45,0.01
+--hide@shp_inner:shp_type==0
+--hide@shp_inner:shp_type==2
 --track@shp_trim_s:shp::トリム開始 (%),0,100,0,0.1
 --track@shp_trim_e:shp::トリム終了 (%),0,100,100,0.1
 --track@shp_trim_o:shp::トリムオフセット (%),-100,100,0,0.1
@@ -82,9 +91,14 @@
 --track@shp_wspd:ウィグル速度,-10,10,1.5,0.05
 --select@shp_fill_m:塗りつぶし=1,単色=0,線形グラデーション=1,放射グラデーション=2,塗りなし=3
 --color@shp_fc1:塗りカラー1,0x2ea6ff
+--hide@shp_fc1:shp_fill_m==3
 --color@shp_fc2:塗りカラー2,0xf23d9e
+--hide@shp_fc2:shp_fill_m==0
+--hide@shp_fc2:shp_fill_m==3
 --track@shp_gang:グラデーション角度,-360,360,45,1
+--hide@shp_gang:shp_fill_m~=1
 --track@shp_fop:塗り不透明度,0,1,0.85,0.01
+--hide@shp_fop:shp_fill_m==3
 --track@shp_str_w:ストローク幅,0,100,12,0.5
 --color@shp_str_c:ストローク色,0xfff5d1
 --track@shp_str_hdr:ストロークHDR発光,0.1,16,2,0.05
@@ -246,8 +260,8 @@ if mod and type(obj.effect) == "function" then
     end
 end
 
--- Clean Inline HLSL SDF Fallback when TextVec.aux2 is absent
-if not dispatched and type(obj.pixelshader) == "function" then
+-- Clean Inline Fallback when TextVec.aux2 is absent
+if not dispatched then
     local function hex_rgb(c)
         local n = math_floor(c or 0)
         local r = (math_floor(n / 65536) % 256) / 255.0
@@ -256,92 +270,389 @@ if not dispatched and type(obj.pixelshader) == "function" then
         return r, g, b
     end
 
-    local c1r, c1g, c1b = hex_rgb(shp_fc1 or 0x2ea6ff)
-    local c2r, c2g, c2b = hex_rgb(shp_fc2 or 0xf23d9e)
-    local rot_deg = (vec_mode == 0) and (svg_rot or 0.0) or ((vec_mode == 1) and (txt_rot or 0.0) or (shp_rot or 0.0))
-    local te = (vec_mode == 0) and (svg_trim_e or 100.0) or ((vec_mode == 2) and (shp_trim_e or 100.0) or 100.0)
-    local hdr = (vec_mode == 0) and (svg_hdr or 1.0) or ((vec_mode == 1) and (txt_hdr or 1.1) or (shp_str_hdr or 1.5))
-
     if vec_mode == 1 then
-        c1r, c1g, c1b = hex_rgb(txt_fill or 0xffffff)
-        c2r, c2g, c2b = hex_rgb(txt_glow_c or 0x44aaff)
-    end
+        -- Real typography fallback using AviUtl2 obj.setfont + obj.load("text", ...)
+        local body = (type(txt_body) == "string" and txt_body ~= "") and txt_body or "TextVec"
+        body = body:gsub("\\n", "\n")
+        local prog = math_max(0.0, math_min(1.0, txt_an_prog or 1.0))
+        local alp = math_max(0.0, math_min(1.0, txt_an_alp or 1.0)) * prog
+        if alp <= 0.001 then
+            obj.clearbuffer("object", w, h)
+            return
+        end
+        local font_name = (type(txt_font) == "string" and txt_font ~= "") and txt_font or "Segoe UI"
+        local font_sz = math_max(12, math_min(512, math_floor((txt_size or 72) + 0.5)))
+        local out_w = txt_out_w or 0
+        local sh_op = txt_sh_op or 0
+        local deco_type = 0
+        local deco_col = txt_out_c1 or 0x182438
+        if out_w >= 4.0 then
+            deco_type = 5
+            deco_col = txt_out_c1 or 0x182438
+        elseif out_w >= 0.5 then
+            deco_type = 3
+            deco_col = txt_out_c1 or 0x182438
+        elseif sh_op >= 0.1 then
+            deco_type = 1
+            deco_col = txt_sh_c or 0x000000
+        end
+        local is_bold = ((txt_weight or 400) >= 600)
+        local is_italic = (math.abs(txt_slant or 0) >= 4.0)
+        local char_sp = math_floor((txt_track or 0) + 0.5)
+        local line_sp = math_floor(((txt_lspace or 1.2) - 1.0) * font_sz + 0.5)
+        local is_vert = (txt_vert == 1 or txt_vert == true)
+        local align_code = is_vert and 13 or ((txt_align == 0 and 3) or (txt_align == 2 and 5) or 4)
+        obj.setfont(font_name, font_sz, deco_type, txt_fill or 0xffffff, deco_col, is_bold, is_italic, char_sp, line_sp)
+        obj.load("text", body, 0, 0, align_code)
 
-    obj.pixelshader(
-        "svec_fallback",
-        "object",
-        {},
-        {
-            vec_mode or 0, t, w / math_max(h, 1), te,
-            c1r, c1g, c1b, c2r,
-            c2g, c2b, rot_deg * 0.0174532925, hdr
-        },
-        "copy",
-        "clamp"
-    )
+        local zm = math_max(0.01, (txt_zoom or 100.0) * 0.01 * (txt_an_scl or 1.0))
+        local rot_d = (txt_rot or 0.0) + (txt_an_rot or 0.0) * (1.0 - prog)
+        local ox = (txt_an_dx or 0.0) * (1.0 - prog)
+        local oy = (txt_an_dy or 0.0) * (1.0 - prog)
+
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.setoption("blend", 0)
+        obj.draw(ox, oy, 0, zm, alp, 0, 0, rot_d)
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+
+        if type(obj.pixelshader) == "function" then
+            local gr, gg, gb = hex_rgb(txt_glow_c or 0x44aaff)
+            local sr, sg, sb = hex_rgb(txt_sh_c or 0x000000)
+            obj.pixelshader(
+                "svec_text_fx",
+                "object",
+                "object",
+                {
+                    1.0 / math_max(w, 1), 1.0 / math_max(h, 1), txt_hdr or 1.1, txt_glow_r or 0.0,
+                    txt_glow_i or 0.0, gr, gg, gb,
+                    txt_sh_op or 0.0, txt_sh_dx or 0.0, txt_sh_dy or 0.0, sr,
+                    sg, sb, 0.0, 0.0
+                },
+                "copy",
+                "clamp"
+            )
+        end
+    elseif type(obj.pixelshader) == "function" then
+        local c1r, c1g, c1b
+        local c2r, c2g, c2b
+        local scr, scg, scb
+        local prim_type, trim_s, trim_e, trim_o, rot_deg, hdr, scale_v
+        local size_w_n, size_h_n, rad_n, pts_n, inner_r, fill_m, grad_ang, fill_op, str_w_n
+        local wamp, wfreq, wspd, anim_t
+
+        if vec_mode == 0 then
+            local pr = math_floor((svg_preset or 0) + 0.5)
+            if pr == 1 then
+                prim_type = 3 -- Orbit Ring
+                c1r, c1g, c1b = 0.16, 0.85, 1.00
+                c2r, c2g, c2b = 0.58, 0.32, 1.00
+                scr, scg, scb = 0.88, 0.98, 1.00
+                pts_n, inner_r = 6.0, 0.72
+            elseif pr == 2 then
+                prim_type = 4 -- Compass Emblem
+                c1r, c1g, c1b = 1.00, 0.78, 0.24
+                c2r, c2g, c2b = 0.96, 0.32, 0.28
+                scr, scg, scb = 1.00, 0.96, 0.82
+                pts_n, inner_r = 8.0, 0.42
+            else
+                prim_type = 1 -- Star Badge
+                c1r, c1g, c1b = 0.22, 0.68, 1.00
+                c2r, c2g, c2b = 0.95, 0.28, 0.62
+                scr, scg, scb = 1.00, 0.96, 0.85
+                pts_n, inner_r = 5.0, 0.45
+            end
+            local lp = math_floor((svg_loop or 0) + 0.5)
+            anim_t = (lp == 3) and (svg_man_t or 0.0) or (t * (svg_speed or 1.0))
+            trim_s = svg_trim_s or 0.0
+            trim_e = svg_trim_e or 100.0
+            trim_o = svg_trim_o or 0.0
+            rot_deg = svg_rot or 0.0
+            hdr = svg_hdr or 1.0
+            scale_v = math_max(0.05, svg_scale or 1.0)
+            size_w_n, size_h_n, rad_n = 0.58, 0.58, 0.08
+            fill_m, grad_ang, fill_op = 1.0, 45.0, 0.90
+            str_w_n = math_max(0.0, 0.018 * (svg_sw_scale or 1.0))
+            wamp = (svg_wamp or 0.0) / math_max(h, 1)
+            wfreq = svg_wfreq or 3.0
+            wspd = 1.5
+        else
+            prim_type = math_floor((shp_type or 1) + 0.5)
+            c1r, c1g, c1b = hex_rgb(shp_fc1 or 0x2ea6ff)
+            c2r, c2g, c2b = hex_rgb(shp_fc2 or 0xf23d9e)
+            scr, scg, scb = hex_rgb(shp_str_c or 0xfff5d1)
+            anim_t = t
+            trim_s = shp_trim_s or 0.0
+            trim_e = shp_trim_e or 100.0
+            trim_o = shp_trim_o or 0.0
+            rot_deg = shp_rot or 0.0
+            hdr = shp_str_hdr or 2.0
+            scale_v = math_max(0.05, shp_scale or 1.0)
+            size_w_n = math_max(0.02, (shp_w or 340.0) / math_max(h, 1))
+            size_h_n = math_max(0.02, (shp_h or 340.0) / math_max(h, 1))
+            rad_n = math_max(0.0, (shp_rad or 36.0) / math_max(h, 1))
+            pts_n = math_max(3.0, math_min(32.0, math_floor((shp_pts or 5) + 0.5)))
+            inner_r = math_max(0.08, math_min(0.95, shp_inner or 0.45))
+            fill_m = shp_fill_m or 1.0
+            grad_ang = (shp_gang or 45.0) * 0.0174532925
+            fill_op = shp_fop or 0.85
+            str_w_n = math_max(0.0, (shp_str_w or 12.0) / math_max(h, 1))
+            wamp = (shp_wamp or 0.0) / math_max(h, 1)
+            wfreq = shp_wfreq or 4.0
+            wspd = shp_wspd or 1.5
+        end
+
+        obj.pixelshader(
+            "svec_fallback",
+            "object",
+            {},
+            {
+                prim_type, anim_t, w / math_max(h, 1), scale_v,
+                size_w_n, size_h_n, rad_n, pts_n,
+                inner_r, trim_s, trim_e, trim_o,
+                rot_deg * 0.0174532925, hdr, fill_m, grad_ang,
+                fill_op, str_w_n, wamp, wfreq,
+                wspd, c1r, c1g, c1b,
+                c2r, c2g, c2b, scr,
+                scg, scb, 0.0, 0.0
+            },
+            "copy",
+            "clamp"
+        )
+    end
 end
+
+--[[pixelshader@svec_text_fx:
+Texture2D src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float invW;
+    float invH;
+    float hdrBoost;
+    float glowRad;
+    float glowInt;
+    float glowR;
+    float glowG;
+    float glowB;
+    float shOp;
+    float shDx;
+    float shDy;
+    float shR;
+    float shG;
+    float shB;
+    float pad0;
+    float pad1;
+};
+
+float svt_safe(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float4 svec_text_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 px = float2(invW, invH);
+    float4 base = src.SampleLevel(smp, uv, 0.0f);
+    float3 outRgb = max(base.rgb, 0.0f) * max(hdrBoost, 0.1f);
+    float outA = saturate(base.a);
+
+    // Drop shadow behind text
+    if (shOp > 0.005f) {
+        float2 shUv = uv - float2(shDx, shDy) * px;
+        float shA = src.SampleLevel(smp, shUv, 0.0f).a * saturate(shOp);
+        float invA = 1.0f - outA;
+        outRgb += float3(shR, shG, shB) * shA * invA;
+        outA = saturate(outA + shA * invA);
+    }
+
+    // Soft HDR glow around glyph alpha
+    if (glowRad > 0.2f && glowInt > 0.005f) {
+        float gAcc = 0.0f;
+        float r = clamp(glowRad, 0.5f, 32.0f);
+        [unroll]
+        for (uint i = 0u; i < 8u; ++i) {
+            float ang = (float)i * 0.78539816f;
+            float2 d = float2(cos(ang), sin(ang)) * px * r;
+            gAcc += src.SampleLevel(smp, uv + d, 0.0f).a * 0.5f;
+            gAcc += src.SampleLevel(smp, uv + d * 0.5f, 0.0f).a;
+        }
+        float gMask = saturate(gAcc * (1.0f / 12.0f));
+        float3 gl = float3(glowR, glowG, glowB) * gMask * max(glowInt, 0.0f) * 0.55f;
+        outRgb += gl * (1.0f - base.a * 0.65f);
+        outA = saturate(max(outA, gMask * saturate(glowInt * 0.5f)));
+    }
+
+    return float4(
+        svt_safe(outRgb.r, 0.0f, 65000.0f),
+        svt_safe(outRgb.g, 0.0f, 65000.0f),
+        svt_safe(outRgb.b, 0.0f, 65000.0f),
+        svt_safe(outA, 0.0f, 1.0f)
+    );
+}
+
+]]
 
 --[[pixelshader@svec_fallback:
 cbuffer constant0 : register(b0) {
-    float mode;
+    float primType;
     float time_sec;
     float aspect;
-    float trim_end;
+    float scaleVal;
+    float sizeW;
+    float sizeH;
+    float cornerRad;
+    float numPts;
+    float innerRatio;
+    float trimStart;
+    float trimEnd;
+    float trimOff;
+    float rot_rad;
+    float hdr_boost;
+    float fillMode;
+    float gradAng;
+    float fillOp;
+    float strokeW;
+    float wiggleAmp;
+    float wiggleFreq;
+    float wiggleSpd;
     float col1_r;
     float col1_g;
     float col1_b;
     float col2_r;
     float col2_g;
     float col2_b;
-    float rot_rad;
-    float hdr_boost;
+    float str_r;
+    float str_g;
+    float str_b;
+    float pad0;
+    float pad1;
 };
+
+static const float SVF_PI = 3.14159265358979323846f;
+static const float SVF_TWO_PI = 6.28318530717958647692f;
 
 float svf_safe(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
 }
 
-float svf_sd_star5(float2 p, float r, float rf) {
-    const float2 k1 = float2(0.80901699f, -0.58778525f);
-    const float2 k2 = float2(-k1.x, k1.y);
-    p.x = abs(p.x);
-    p -= 2.0f * max(dot(k1, p), 0.0f) * k1;
-    p -= 2.0f * max(dot(k2, p), 0.0f) * k2;
-    p.x = abs(p.x);
-    p.y -= r;
-    float2 ba = rf * float2(-k1.y, k1.x) - float2(0.0f, 1.0f);
-    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0f, r);
-    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+float svf_sd_round_box(float2 p, float2 b, float r) {
+    float rr = min(r, min(b.x, b.y));
+    float2 q = abs(p) - b + rr;
+    return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - rr;
+}
+
+float svf_sd_ngon(float2 p, float r, float n) {
+    float nf = max(n, 3.0f);
+    float an = SVF_PI / nf;
+    float he = r * cos(an);
+    float ang = (abs(p.x) + abs(p.y) > 1e-7f) ? atan2(p.x, -p.y) : 0.0f;
+    float sec = floor(ang / (2.0f * an) + 0.5f) * (2.0f * an);
+    float cs = cos(sec);
+    float sn = sin(sec);
+    float2 q = float2(cs * p.x + sn * p.y, -sn * p.x + cs * p.y);
+    float halfSide = r * sin(an);
+    float2 edge = float2(max(abs(q.x) - halfSide, 0.0f), -q.y - he);
+    return (edge.y > 0.0f || edge.x > 0.0f) ? length(max(edge, 0.0f)) : max(abs(q.x) - halfSide, edge.y);
+}
+
+float svf_sd_star(float2 p, float r, float n, float innerR) {
+    float nf = max(n, 3.0f);
+    float an = SVF_PI / nf;
+    float ang = (abs(p.x) + abs(p.y) > 1e-7f) ? atan2(p.x, -p.y) : 0.0f;
+    float a = frac((ang + an) / (2.0f * an)) * (2.0f * an) - an;
+    float lenP = length(p);
+    float2 q = float2(abs(sin(a)), cos(a)) * lenP;
+    float2 p0 = float2(0.0f, r);
+    float2 p1 = float2(sin(an), cos(an)) * (r * clamp(innerR, 0.08f, 0.95f));
+    float2 e = p1 - p0;
+    float2 w = q - p0;
+    float h = saturate(dot(w, e) / max(dot(e, e), 1e-6f));
+    float2 d = w - e * h;
+    float s = sign(w.x * e.y - w.y * e.x);
+    return length(d) * ((s >= 0.0f) ? 1.0f : -1.0f);
+}
+
+float svf_sd_gear(float2 p, float r, float n, float innerR) {
+    float nf = max(n, 3.0f);
+    float ang = (abs(p.x) + abs(p.y) > 1e-7f) ? atan2(p.y, p.x) : 0.0f;
+    float teeth = smoothstep(-0.35f, 0.35f, cos(ang * nf));
+    float outerR = lerp(r * clamp(innerR + 0.25f, 0.35f, 0.95f), r, teeth);
+    float dOuter = length(p) - outerR;
+    float dHole = (r * clamp(innerR * 0.55f, 0.06f, 0.55f)) - length(p);
+    return max(dOuter, dHole);
 }
 
 float4 svec_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float2 p = float2((uv.x - 0.5f) * max(aspect, 0.5f), uv.y - 0.5f);
+    float2 p = float2((uv.x - 0.5f) * max(aspect, 0.5f), uv.y - 0.5f) / max(scaleVal, 0.05f);
     float cs = cos(rot_rad);
     float sn = sin(rot_rad);
     float2 rp = float2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
 
+    float ang = (abs(rp.x) + abs(rp.y) > 1e-7f) ? atan2(rp.y, rp.x) : 0.0f;
+    float wig = sin(ang * max(wiggleFreq, 0.1f) + time_sec * wiggleSpd) * wiggleAmp;
+
+    float2 hsz = max(float2(sizeW, sizeH) * 0.5f, float2(0.01f, 0.01f));
+    float2 ep = rp / float2(max(hsz.x / max(hsz.y, 1e-4f), 0.1f), 1.0f);
+    float rad = hsz.y;
+
     float d = 0.0f;
-    if (mode < 0.5f) {
-        d = svf_sd_star5(rp, 0.32f, 0.45f);
-    } else if (mode < 1.5f) {
-        float2 q = abs(rp) - float2(0.32f, 0.14f);
-        d = length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - 0.04f;
+    if (primType < 0.5f) {
+        // 0: Rounded Rectangle
+        d = svf_sd_round_box(rp, hsz, cornerRad) + wig;
+    } else if (primType < 1.5f) {
+        // 1: N-Point Star
+        d = svf_sd_star(ep, rad, numPts, innerRatio) + wig;
+    } else if (primType < 2.5f) {
+        // 2: Regular N-gon
+        d = svf_sd_ngon(ep, rad, numPts) + wig;
+    } else if (primType < 3.5f) {
+        // 3: Ring / Donut
+        float rOuter = rad;
+        float rInner = rad * clamp(innerRatio, 0.08f, 0.95f);
+        float rMid = 0.5f * (rOuter + rInner);
+        float rHalf = max(0.5f * (rOuter - rInner), 0.005f);
+        d = abs(length(ep) - rMid) - rHalf + wig;
     } else {
-        float ring = abs(length(rp) - 0.28f) - 0.055f;
-        d = ring;
+        // 4: Gear / Burst
+        d = svf_sd_gear(ep, rad, numPts, innerRatio) + wig;
     }
 
-    float ang01 = frac(((abs(rp.x) + abs(rp.y) > 1e-7f) ? atan2(rp.y, rp.x) : 0.0f) / 6.2831853f + 0.5f);
-    float trim_mask = (ang01 <= saturate(trim_end * 0.01f)) ? 1.0f : 0.0f;
+    // Trim mask with strict guard against trimEnd <= 0.001 seam artifact
+    float tStart = saturate(trimStart * 0.01f);
+    float tEnd   = saturate(trimEnd * 0.01f);
+    float tLo = min(tStart, tEnd);
+    float tHi = max(tStart, tEnd);
+    float tSpan = tHi - tLo;
+    float trim_mask = 0.0f;
+    if (tEnd > 0.001f && tSpan > 0.001f) {
+        float ang01 = frac(ang / SVF_TWO_PI + 0.5f - trimOff * 0.01f);
+        if (tSpan >= 0.999f) {
+            trim_mask = 1.0f;
+        } else {
+            trim_mask = (ang01 >= tLo && ang01 <= tHi) ? 1.0f : 0.0f;
+        }
+    }
+
     float aa = max(fwidth(d), 0.002f);
-    float cov = saturate(0.5f - d / aa) * trim_mask;
-    float edge = saturate(1.0f - abs(d) / (aa * 3.5f)) * trim_mask;
+    float cov = (fillMode < 2.5f) ? (saturate(0.5f - d / aa) * saturate(fillOp) * trim_mask) : 0.0f;
+    float sw = max(strokeW * 0.5f, 0.0f);
+    float edge = (sw > 1e-4f) ? (saturate((sw - abs(d)) / aa + 0.5f) * trim_mask) : 0.0f;
 
     float3 c1 = float3(col1_r, col1_g, col1_b);
     float3 c2 = float3(col2_r, col2_g, col2_b);
-    float3 fill_rgb = lerp(c1, c2, saturate(uv.x * 0.7f + uv.y * 0.3f));
-    float3 rgb = (fill_rgb * cov + float3(1.0f, 0.96f, 0.85f) * edge * 1.4f) * max(hdr_boost, 0.1f);
-    float a = saturate(max(cov, edge));
+    float3 fill_rgb = c1;
+    if (fillMode > 0.5f && fillMode < 1.5f) {
+        float2 gdir = float2(cos(gradAng), sin(gradAng));
+        float gt = saturate(dot(rp / max(rad * 2.0f, 0.05f), gdir) + 0.5f);
+        fill_rgb = lerp(c1, c2, gt);
+    } else if (fillMode >= 1.5f && fillMode < 2.5f) {
+        float gt = saturate(length(ep) / max(rad, 0.05f));
+        fill_rgb = lerp(c1, c2, gt);
+    }
+
+    // Subtle time-coupled shimmer on HDR stroke so time_sec is always active
+    float shimmer = 0.92f + 0.08f * sin(time_sec * 2.5f + ang * 2.0f);
+    float3 str_rgb = float3(str_r, str_g, str_b) * max(hdr_boost, 0.1f) * shimmer;
+    float3 rgb = fill_rgb * cov * (1.0f - edge) + str_rgb * edge;
+    float a = saturate(cov + edge * (1.0f - cov));
     return float4(
         svf_safe(rgb.r, 0.0f, 65000.0f),
         svf_safe(rgb.g, 0.0f, 65000.0f),

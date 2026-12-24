@@ -5,12 +5,20 @@
 --select@gc_role:動作=1,送信のみ=0,送信と表示=1,受信再着色=2
 --track@gc_ch:バス番号,1,16,1,1
 --track@gc_pts_n:取色点数,1,8,4,1
+--hide@gc_pts_n:gc_role==2
 --track@gc_pal_k:抽出色数,2,8,5,1
+--hide@gc_pal_k:gc_role==2
 --value@gc_pts:取色座標,{-160,-80,160,-80,-160,80,160,80,0,-120,0,120,-220,0,220,0}
+--hide@gc_pts:gc_role==2
 --select@gc_recolor:着色方式=2,平均色=0,最近傍置換=1,階調マップ=2,二色調=3
+--hide@gc_recolor:gc_role~=2
 --track@gc_mix:適用率,0,100,85,0.5
+--hide@gc_mix:gc_role~=2
 --track@gc_lpow:輝度曲線,0.25,4.0,1.0,0.02
+--hide@gc_lpow:gc_role~=2
+--hide@gc_lpow:gc_recolor==1
 --track@gc_swh:帯の高さ,16,160,44,2
+--hide@gc_swh:gc_role~=1
 
 --[[pixelshader@ps_pc_recolor_bus:
 Texture2D src    : register(t0);
@@ -375,14 +383,18 @@ end
 --track@md_sz:点サイズ,1,36,6.5,0.2
 --select@md_shape:点形状=0,発光円=0,くっきり円=1,四角=2,ダイヤ=3
 --track@md_rad:目標半径,40,1200,260,2
+--hide@md_rad:md_target==0
 --track@md_zarch:Zアーチ,0,1000,180,2
 --track@md_noise:乱流幅,0,600,65,1
 --track@md_roty:Y回転,-360,360,25,0.5
 --check@md_border:輪郭のみ,0
 --check@md_link:連結線有,0
 --track@md_ldist:連結距離,16,360,90,2
+--hide@md_ldist:md_link==0
 --track@md_lw:線幅,0.4,8,1.5,0.1
+--hide@md_lw:md_link==0
 --track@md_lmax:最大本数,1,6,3,1
+--hide@md_lmax:md_link==0
 --track@md_blendorg:元画混合,0,100,0,1
 --track@md_pad:余白,0,800,180,8
 --track@md_seed:シード,1,9999,1024,1
@@ -826,8 +838,11 @@ obj.setoption("drawtarget", "framebuffer")
 --track@gv_rz:回転Z,-180,180,0,0.5
 --trackgroup@gv_rx,gv_ry,gv_rz:回転XYZ
 --track@gv_lw:線の太さ,0.4,10,1.6,0.1
+--hide@gv_lw:gv_style==2
 --track@gv_dr:点サイズ,0.5,16,3.2,0.1
+--hide@gv_dr:gv_style==1
 --track@gv_lr:連結距離,16,300,72,1
+--hide@gv_lr:gv_style~=3
 --track@gv_fog:深度霞,0,3000,1200,10
 --track@gv_pad:余白,0,800,160,8
 --track@gv_seed:シード,1,9999,303,1
@@ -1071,10 +1086,14 @@ obj.setoption("drawtarget", "framebuffer")
 --select@ma_tile:模様種別=5,リング=0,ダイヤ=1,ブロック=2,枠タイル=3,クロス=4,自動混合=5,写真フォルダ=6,多重モザイク=7
 --track@ma_size:タイル幅,4,128,20,1
 --track@ma_gap:目地幅,0,40,8,0.5
+--hide@ma_gap:ma_tile==7
 --track@ma_bevel:立体感,0,1,0.45,0.02
+--hide@ma_bevel:ma_tile>5
 --track@ma_quant:階調数,0,16,0,1
+--hide@ma_quant:ma_tile==6
 --track@ma_orig:原画混合,0,100,18,0.5
 --color@ma_grout:目地色,0x111827
+--hide@ma_grout:ma_tile==7
 --folder@ma_dir:写真フォルダ
 --hide@ma_dir:ma_tile~=6
 --track@ma_tcap:読込上限,4,48,24,1
@@ -1086,6 +1105,7 @@ obj.setoption("drawtarget", "framebuffer")
 --check@ma_padd:加算合成,0
 --hide@ma_padd:ma_tile~=7
 --track@ma_seed:シード,1,9999,404,1
+--hide@ma_seed:ma_tile~=7
 
 --[[pixelshader@ps_pc_mosaic_art:
 Texture2D src    : register(t0);
@@ -1427,6 +1447,7 @@ if t_mode == 6 then
         local n_tiles = #tiles
         local buckets = {}
         for ti = 1, n_tiles do buckets[ti] = {} end
+        local grout_verts, gvn = {}, 0
 
         for gy = 0, rows - 1 do
             local y0 = gy * ts_i
@@ -1442,6 +1463,16 @@ if t_mode == 6 then
                     r, g, b, a = src_ptr[o] / 255.0, src_ptr[o + 1] / 255.0, src_ptr[o + 2] / 255.0, src_ptr[o + 3] / 255.0
                 end
                 if a > 0.04 then
+                    if gap_px > 0.25 then
+                        local pr, pg, pb = gr * a, gg * a, gb * a
+                        local gx0, gx1 = x0 - hw, x1 - hw
+                        local gy0, gy1 = y0 - hh, y1 - hh
+                        grout_verts[gvn + 1] = { gx0, gy0, 0.0, pr, pg, pb, a }
+                        grout_verts[gvn + 2] = { gx1, gy0, 0.0, pr, pg, pb, a }
+                        grout_verts[gvn + 3] = { gx1, gy1, 0.0, pr, pg, pb, a }
+                        grout_verts[gvn + 4] = { gx0, gy1, 0.0, pr, pg, pb, a }
+                        gvn = gvn + 4
+                    end
                     local best_i, best_d = 1, 1e30
                     if use_ok then
                         local cL, ca, cb = rgb_to_oklab_fast(r, g, b)
@@ -1478,11 +1509,8 @@ if t_mode == 6 then
         src_ptr, src_pin, _G._AUL2_PIX_PIN = nil, nil, nil
         obj.setoption("drawtarget", "tempbuffer", w, h)
         obj.clearbuffer("tempbuffer", w, h)
-        if gap_px > 0.25 then
-            obj.drawpoly({
-                { -hw, -hh, 0.0, gr, gg, gb, 1.0 }, { hw, -hh, 0.0, gr, gg, gb, 1.0 },
-                {  hw,  hh, 0.0, gr, gg, gb, 1.0 }, { -hw,  hh, 0.0, gr, gg, gb, 1.0 }
-            }, 4)
+        if gvn >= 4 then
+            obj.drawpoly(grout_verts, 4)
         end
         for ti = 1, n_tiles do
             local bkt = buckets[ti]
@@ -1533,6 +1561,8 @@ end
 --select@p3_ch:連動成分=2,色相H=0,彩度S=1,輝度L=2,透過A=3,横位置U=4,縦位置V=5,放射W=6,乱数R=7
 --track@p3_disp:成分変位,-600,600,140,2
 --track@p3_scdrv:成分拡縮,-100,200,35,1
+--hide@p3_scdrv:p3_mode==1
+--hide@p3_scdrv:p3_mode==3
 --track@p3_twx:捻りX,-360,360,0,1
 --track@p3_twy:捻りY,-360,360,0,1
 --track@p3_twz:捻りZ,-360,360,0,1
@@ -1569,32 +1599,39 @@ end
 --track@ret_depth:押出高さ,4,400,110,2
 --track@ret_light:陰影強度,0,2,1.15,0.02
 --check@ret_cull:隣接省略,1
+--hide@ret_cull:ret_style~=0
 --group@grp_p3_ex:押出設定,true
 --hide@grp_p3_ex:p3_preset~=3
 --select@ex_method:押出法=0,自動(高速)=0,多層スタック=1
 --track@ex_depth:厚み,1,1200,80,1
 --track@ex_slices:層数,4,64,16,1
+--hide@ex_slices:ex_method==0
 --track@ex_light:側面陰影,0,100,55,1
 --track@ex_bevel:面取率,0,30,6,0.5
---group@grp_p3_rot:回転と光,true
---track@p3_rx:回転X,-180,180,22,0.5
---track@p3_ry:回転Y,-180,180,-24,0.5
---track@p3_rz:回転Z,-180,180,0,0.5
---trackgroup@p3_rx,p3_ry,p3_rz:回転XYZ
---track@p3_spec:光沢反射,0,200,65,1
---hide@p3_spec:p3_preset>1
---track@p3_dof:被写界,0,100,0,1
---hide@p3_dof:p3_preset~=0
---track@p3_foc:焦点Z,-1000,1000,0,2
---hide@p3_foc:p3_preset~=0
---track@p3_fog:深度霞,0,3000,1400,10
---hide@p3_fog:p3_preset==3
 --group@grp_p3_out:出力設定,false
 --check@p3_cam3d:3D直描,0
 --track@p3_pad:余白,0,800,180,8
 --hide@p3_pad:p3_cam3d==1
 --track@p3_seed:シード,1,9999,808,1
 --hide@p3_seed:p3_preset>1
+--group@grp_p3_rot:回転と光,true
+--track@p3_rx:回転X,-180,180,22,0.5
+--hide@p3_rx:p3_cam3d==1
+--track@p3_ry:回転Y,-180,180,-24,0.5
+--hide@p3_ry:p3_cam3d==1
+--track@p3_rz:回転Z,-180,180,0,0.5
+--hide@p3_rz:p3_cam3d==1
+--trackgroup@p3_rx,p3_ry,p3_rz:回転XYZ
+--track@p3_spec:光沢反射,0,200,65,1
+--hide@p3_spec:p3_preset>1
+--track@p3_dof:被写界,0,100,0,1
+--hide@p3_dof:p3_preset~=0
+--hide@p3_dof:p3_mode==3
+--track@p3_foc:焦点Z,-1000,1000,0,2
+--hide@p3_foc:p3_preset~=0
+--hide@p3_foc:p3_mode==3
+--track@p3_fog:深度霞,0,3000,1400,10
+--hide@p3_fog:p3_preset==3
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -2047,7 +2084,7 @@ local function run_shatter_3d(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_px
                 end
             end
         end
-        if qn >= 4 then obj.drawpoly(qverts, 4, 1.0) end
+        if qn >= 4 then obj.drawpoly(qverts, 4, 1.0) elseif cam3d then obj.alpha = 0.0 end
         if prev_cull ~= nil then obj.setoption("culling", prev_cull) end
     else
         -- Textured 3D quad (kind==0) or triangle (kind==1) shards quantized into 4 alpha buckets
@@ -2095,11 +2132,14 @@ local function run_shatter_3d(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_px
                 end
             end
         end
+        local drew_sh = false
         for bi = 1, 4 do
             if bcounts[bi] >= vstride then
                 obj.drawpoly(buckets[bi], vstride, balphas[bi])
+                drew_sh = true
             end
         end
+        if not drew_sh and cam3d then obj.alpha = 0.0 end
     end
 
     if not cam3d then
@@ -2151,10 +2191,14 @@ local function run_retro_25d(w, h, qw, qx, qy, qz, fog_d, cam3d, pad_px, lx, ly,
                     ext = 4.0 + lum * vox_h
                 end
                 local cx, cy = px - hw, py - hh
-                local _, _, cz_rot = quat_rot(qw, qx, qy, qz, cx, cy, is_1px and 0.0 or (-ext * 0.5))
-                local fog_f = (fog_d > 1.0 and cz_rot > 0.0) and sat01(1.0 - cz_rot / fog_d) or 1.0
+                local cz_local = is_1px and 0.0 or (-ext * 0.5)
+                local cz_fog = cz_local
+                if not cam3d then
+                    _, _, cz_fog = quat_rot(qw, qx, qy, qz, cx, cy, cz_local)
+                end
+                local fog_f = (fog_d > 1.0 and cz_fog > 0.0) and sat01(1.0 - cz_fog / fog_d) or 1.0
                 cn = cn + 1
-                cubes[cn] = { cx = cx, cy = cy, gx = gx, gy = gy, ext = ext, z = cz_rot, r = r, g = g, b = b, a = sat01(a * fog_f) }
+                cubes[cn] = { cx = cx, cy = cy, gx = gx, gy = gy, ext = ext, z = cz_fog, r = r, g = g, b = b, a = sat01(a * fog_f) }
                 if occ then occ[gy * cols + gx + 1] = true end
             end
         end
@@ -2231,7 +2275,12 @@ local function run_retro_25d(w, h, qw, qx, qy, qz, fog_d, cam3d, pad_px, lx, ly,
     end
 
     if cam3d then
-        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+        if vn >= 4 then
+            obj.drawpoly(verts, 4, 1.0)
+        else
+            obj.alpha = 0.0
+            return
+        end
     else
         local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
         local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
@@ -2253,17 +2302,18 @@ local function run_extrude_stack(w, h, qw, qx, qy, qz, cam3d, pad_px)
     local persp     = 1150.0
 
     local function xform_pt(vx, vy, vz)
+        if cam3d then return vx, vy, vz end
         local rx, ry, rz = quat_rot(qw, qx, qy, qz, vx, vy, vz)
-        if cam3d then return rx, ry, rz end
         local sc = persp / math_max(120.0, persp + rz)
         return rx * sc, ry * sc, 0.0
     end
 
-    local function make_cap(cz)
-        local p0x, p0y, p0z = xform_pt(-hw, -hh, cz)
-        local p1x, p1y, p1z = xform_pt( hw, -hh, cz)
-        local p2x, p2y, p2z = xform_pt( hw,  hh, cz)
-        local p3x, p3y, p3z = xform_pt(-hw,  hh, cz)
+    local function make_cap(cz, cap_sc)
+        local sc = cap_sc or 1.0
+        local p0x, p0y, p0z = xform_pt(-hw * sc, -hh * sc, cz)
+        local p1x, p1y, p1z = xform_pt( hw * sc, -hh * sc, cz)
+        local p2x, p2y, p2z = xform_pt( hw * sc,  hh * sc, cz)
+        local p3x, p3y, p3z = xform_pt(-hw * sc,  hh * sc, cz)
         return {
             { p0x, p0y, p0z, 0.0, 0.0 },
             { p1x, p1y, p1z, 1.0, 0.0 },
@@ -2281,7 +2331,8 @@ local function run_extrude_stack(w, h, qw, qx, qy, qz, cam3d, pad_px)
         local ok_pd, data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
         if ok_pd and data and raw_type(pw) == "number" and raw_type(ph) == "number" and pw >= 1 and ph >= 1 then
             _G._AUL2_PIX_PIN = data
-            local ok_e, r1, r2, r3, r4, r5 = pcall(nat.extrude_3d, data, pw, ph, depth, 128.0, 0.0, 100.0, 0.75, 45.0, 0.0, 0.0, -1024.0)
+            local bev_px = bev_amt * math_min(depth * 0.5, 24.0)
+            local ok_e, r1, r2, r3, r4, r5 = pcall(nat.extrude_3d, data, pw, ph, depth, 128.0, bev_px, light_amt * 100.0, 0.75, 45.0, 0.0, 0.0, -1024.0)
             _G._AUL2_PIX_PIN = nil
             data = nil
             if ok_e and r1 then
@@ -2315,19 +2366,23 @@ local function run_extrude_stack(w, h, qw, qx, qy, qz, cam3d, pad_px)
                         end
                     end
                     local hz = depth * 0.5
-                    local _, _, fz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, -hz)
-                    local _, _, bz = quat_rot(qw, qx, qy, qz, 0.0, 0.0,  hz)
+                    local fz, bz = -hz, hz
+                    if not cam3d then
+                        _, _, fz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, -hz)
+                        _, _, bz = quat_rot(qw, qx, qy, qz, 0.0, 0.0,  hz)
+                    end
                     local z1 = (bz >= fz) and hz or -hz
                     local z2 = (bz >= fz) and -hz or hz
+                    local cap_sc = 1.0 - bev_amt * 0.35
                     if not cam3d then
                         obj.copybuffer("cache:aul2_p3_ex", "object")
                         obj.setoption("drawtarget", "tempbuffer", tw, th)
                         obj.clearbuffer("tempbuffer", tw, th)
                         obj.copybuffer("object", "cache:aul2_p3_ex")
                     end
-                    obj.drawpoly(make_cap(z1), 4, 1.0)
+                    obj.drawpoly(make_cap(z1, cap_sc), 4, 1.0)
                     if sv >= 4 then obj.drawpoly(side_verts, 4, math_max(0.2, 1.0 - light_amt * 0.18)) end
-                    obj.drawpoly(make_cap(z2), 4, 1.0)
+                    obj.drawpoly(make_cap(z2, cap_sc), 4, 1.0)
                     if not cam3d then
                         obj.copybuffer("object", "tempbuffer")
                         obj.setoption("drawtarget", "framebuffer")
@@ -2343,7 +2398,10 @@ local function run_extrude_stack(w, h, qw, qx, qy, qz, cam3d, pad_px)
         local stack_v, svn = {}, 0
         local front_v, fvn = {}, 0
         local hz = depth * 0.5
-        local _, _, dir_z = quat_rot(qw, qx, qy, qz, 0.0, 0.0, 1.0)
+        local dir_z = 1.0
+        if not cam3d then
+            _, _, dir_z = quat_rot(qw, qx, qy, qz, 0.0, 0.0, 1.0)
+        end
         local s0   = (dir_z >= 0.0) and (slices - 1) or 0
         local s1   = (dir_z >= 0.0) and 0 or (slices - 1)
         local sinc = (dir_z >= 0.0) and -1 or 1
@@ -2579,7 +2637,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
                 end
             end
         end
-        if tvn >= 4 then obj.drawpoly(tverts, 4, 1.0) end
+        if tvn >= 4 then obj.drawpoly(tverts, 4, 1.0) elseif cam3d then obj.alpha = 0.0 end
     elseif mode_id == 1 then
         local tris, tn = {}, 0
         local fverts, fvn = {}, 0
@@ -2618,7 +2676,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
                 tr.a.x, tr.a.y, tr.a.z, tr.b.x, tr.b.y, tr.b.z, tr.c.x, tr.c.y, tr.c.z,
                 tr.r, tr.g, tr.b_c, tr.al)
         end
-        if fvn >= 3 then obj.drawpoly(fverts, 3, 1.0) end
+        if fvn >= 3 then obj.drawpoly(fverts, 3, 1.0) elseif cam3d then obj.alpha = 0.0 end
     elseif mode_id == 2 then
         local lverts, ln = {}, 0
         local n_lim = math_min(an, 340)
@@ -2649,7 +2707,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
             lverts[ln + 4] = { nd.x - rr, nd.y + rr, nd.z, pr, pg, pb, nd.a }
             ln = ln + 4
         end
-        if ln >= 4 then obj.drawpoly(lverts, 4, 1.0) end
+        if ln >= 4 then obj.drawpoly(lverts, 4, 1.0) elseif cam3d then obj.alpha = 0.0 end
     else
         -- Mode 0: True 6-face Blinn-Phong lit 3D voxel cubes
         if not cam3d and an > 1 then
@@ -2789,7 +2847,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
                 end
             end
         end
-        if qn >= 4 then obj.drawpoly(qverts, 4, 1.0) end
+        if qn >= 4 then obj.drawpoly(qverts, 4, 1.0) elseif cam3d then obj.alpha = 0.0 end
         if prev_cull ~= nil then obj.setoption("culling", prev_cull) end
     end
 

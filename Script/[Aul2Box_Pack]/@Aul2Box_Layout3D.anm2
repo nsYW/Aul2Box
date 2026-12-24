@@ -60,22 +60,36 @@
 --check@ds_flip:内層逆向,1
 --group:姿勢と色,true
 --check@align_normal:法線整列,1
+--hide@align_normal:layout==3
 --track@rot_x:全体RX,-3600,3600,0,0.5
 --track@rot_y:全体RY,-3600,3600,0,0.5
 --track@rot_z:全体RZ,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:全体回転
 --track@inc_rx:増分RX,-360,360,0,0.5
+--hide@inc_rx:layout==3
 --track@inc_ry:増分RY,-360,360,0,0.5
+--hide@inc_ry:layout==3
 --track@inc_rz:増分RZ,-360,360,0,0.5
+--hide@inc_rz:layout==3
 --trackgroup@inc_rx,inc_ry,inc_rz:増分回転
 --track@stagger:時差遅延,0,100,0,0.5
+--hide@stagger:layout==3
 --track@anim_prog:展開進行,0,100,100,0.5
 --track@scale_falloff:距離縮小,0,100,0,0.5
+--hide@scale_falloff:layout==3
 --track@depth_fog:深度霧,0,4000,0,10
+--hide@depth_fog:layout==3
 --check@use_oklab_grad:色グラデ,0
+--hide@use_oklab_grad:layout==3
 --color@col_start:始点色,0x38bdf8
+--hide@col_start:layout==3
+--hide@col_start:use_oklab_grad==0
 --color@col_end:終点色,0xf472b6
+--hide@col_end:layout==3
+--hide@col_end:use_oklab_grad==0
 --track@col_mix:色合成,0,100,60,0.5
+--hide@col_mix:layout==3
+--hide@col_mix:use_oklab_grad==0
 
 --[[pixelshader@sp3d_oklab_tint_arr:
 Texture2D src    : register(t0);
@@ -247,9 +261,13 @@ if cur_layout == 3 then
             }
             for k = 1, 4 do
                 local vx, vy, vz = p[k][1], p[k][2], p[k][3]
-                if is_horiz then vx, vy = vy, -vx end
+                local tu, tv = p[k][4], p[k][5]
+                if is_horiz then
+                    vx, vy = vy, -vx
+                    tu, tv = tv, 1.0 - tu
+                end
                 vx, vy, vz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, vx, vy, vz)
-                vn = vn + 1; verts[vn] = { vx, vy, vz, p[k][4], p[k][5] }
+                vn = vn + 1; verts[vn] = { vx, vy, vz, tu, tv }
             end
         end
     end
@@ -464,8 +482,11 @@ end
 --track@depth_fog:深度霧,0,4000,0,10
 --check@use_oklab_grad:色グラデ,0
 --color@col_start:始点色,0x38bdf8
+--hide@col_start:use_oklab_grad==0
 --color@col_end:終点色,0xf472b6
+--hide@col_end:use_oklab_grad==0
 --track@col_mix:色合成,0,100,60,0.5
+--hide@col_mix:use_oklab_grad==0
 
 --[[pixelshader@sp3d_oklab_tint_hel:
 Texture2D src    : register(t0);
@@ -651,16 +672,35 @@ if mode == 0 then
 elseif mode == 1 then
     local pn = math_floor(safe_clamp(sp_pnum, 2, 12, 4))
     local is_loop = (sp_loop ~= 0)
+    local def_pts = {}
+    local base4 = { -320, 60, 0, -120, -140, 120, 120, 140, -120, 320, -60, 0 }
+    for i = 1, pn do
+        local b = (i - 1) * 3
+        if i <= 4 then
+            def_pts[b + 1], def_pts[b + 2], def_pts[b + 3] = base4[b + 1], base4[b + 2], base4[b + 3]
+        else
+            local t = (i - 1) / math_max(1, pn - 1)
+            def_pts[b + 1] = (t - 0.5) * 640.0
+            def_pts[b + 2] = math_sin(t * TWO_PI) * 140.0
+            def_pts[b + 3] = math_cos(t * TWO_PI) * 120.0
+        end
+    end
+    if raw_type(sp_pts) ~= "table" then sp_pts = {} end
+    for i = 1, pn * 3 do
+        if raw_type(sp_pts[i]) ~= "number" or sp_pts[i] ~= sp_pts[i] then
+            sp_pts[i] = def_pts[i]
+        end
+    end
     if sp_anchor ~= 0 and raw_type(obj.setanchor) == "function" then
-        local got = obj.setanchor("sp_pts", pn, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8)
+        local got = obj.setanchor("sp_pts", pn, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8, def_pts)
         if raw_type(got) == "number" and got == got and got >= 2 then pn = math_min(12, math_floor(got)) end
     end
     local cx, cy, cz = {}, {}, {}
     for i = 1, pn do
         local base = (i - 1) * 3
-        cx[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 1], ((i - 1) / math_max(1, pn - 1) - 0.5) * 640.0)) or ((i - 1) / math_max(1, pn - 1) - 0.5) * 640.0
-        cy[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 2], 0.0)) or 0.0
-        cz[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 3], 0.0)) or 0.0
+        cx[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 1], def_pts[base + 1] or 0.0)) or (def_pts[base + 1] or 0.0)
+        cy[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 2], def_pts[base + 2] or 0.0)) or (def_pts[base + 2] or 0.0)
+        cz[i] = (raw_type(sp_pts) == "table" and safe_num(sp_pts[base + 3], def_pts[base + 3] or 0.0)) or (def_pts[base + 3] or 0.0)
     end
     local segs = is_loop and pn or (pn - 1)
     local function getp(k)
@@ -689,7 +729,7 @@ elseif mode == 1 then
     local slide = safe_clamp(sp_slide, -200.0, 200.0, 0.0) * 0.01
     local sampled = {}
     for i = 0, cnt - 1 do
-        local u = (cnt > 1) and (i / (cnt - 1)) or 0.0
+        local u = is_loop and (i / cnt) or ((cnt > 1) and (i / (cnt - 1)) or 0.0)
         local px, py, pz = eval_sp(u + slide)
         sampled[i + 1] = { px, py, pz, u }
     end
@@ -786,8 +826,13 @@ end
 --select@pm_shape:立体形状=0,立方体=0,球体=1,円柱=2,円錐=3,トーラス=4,全天球=5
 --track@pm_size:基本寸法,10,6000,240,1
 --track@pm_height:高さ倍率,10,400,100,0.5
+--hide@pm_height:pm_shape==5
 --track@pm_segs:周分割,6,72,28,1
+--hide@pm_segs:pm_shape==0
 --track@pm_rings:縦分割,4,48,18,1
+--hide@pm_rings:pm_shape==0
+--hide@pm_rings:pm_shape==2
+--hide@pm_rings:pm_shape==3
 --track@pm_u_rep:横反復,0.25,8,1,0.05
 --track@pm_v_rep:縦反復,0.25,8,1,0.05
 --check@pm_double:両面描画,0
@@ -797,6 +842,7 @@ end
 --track@rot_z:全体RZ,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:全体回転
 
+local math_ceil  = math.ceil
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_max   = math.max
@@ -849,6 +895,7 @@ local qw, qx, qy, qz = quat_from_euler_deg(
 )
 local rad = psize * prog
 local verts, vn = {}, 0
+local double_sided = (pm_double ~= 0)
 
 local function emit_quad(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, x3, y3, z3, u3, v3, inv_wind)
     local rx0, ry0, rz0 = quat_rot(qw, qx, qy, qz, x0, y0, z0)
@@ -866,6 +913,19 @@ local function emit_quad(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2,
         vn = vn + 1; verts[vn] = { rx2, ry2, rz2, u2, v2 }
         vn = vn + 1; verts[vn] = { rx3, ry3, rz3, u3, v3 }
     end
+    if double_sided then
+        if inv_wind then
+            vn = vn + 1; verts[vn] = { rx0, ry0, rz0, u0, v0 }
+            vn = vn + 1; verts[vn] = { rx1, ry1, rz1, u1, v1 }
+            vn = vn + 1; verts[vn] = { rx2, ry2, rz2, u2, v2 }
+            vn = vn + 1; verts[vn] = { rx3, ry3, rz3, u3, v3 }
+        else
+            vn = vn + 1; verts[vn] = { rx3, ry3, rz3, u3, v3 }
+            vn = vn + 1; verts[vn] = { rx2, ry2, rz2, u2, v2 }
+            vn = vn + 1; verts[vn] = { rx1, ry1, rz1, u1, v1 }
+            vn = vn + 1; verts[vn] = { rx0, ry0, rz0, u0, v0 }
+        end
+    end
 end
 
 local function tile_uv(a, b, rep)
@@ -874,9 +934,22 @@ local function tile_uv(a, b, rep)
     return math_max(0.0, sa - base), math_min(1.0, sb - base)
 end
 
+local function rep_spans(rep)
+    local n = math_max(1, math_ceil(rep - 1e-6))
+    local spans = {}
+    for i = 0, n - 1 do
+        local f0 = i / rep
+        local f1 = math_min(1.0, (i + 1) / rep)
+        local t1 = math_min(1.0, (f1 - f0) * rep)
+        spans[i + 1] = { f0, f1, 0.0, t1 }
+    end
+    return spans
+end
+
 if shp == 0 then
     local sx, sy, sz = rad * 0.5, rad * 0.5 * hmul, rad * 0.5
-    local u1, v1 = math_min(1.0, u_rep), math_min(1.0, v_rep)
+    local u_spans = rep_spans(u_rep)
+    local v_spans = rep_spans(v_rep)
     local faces = {
         { { -sx, -sy, -sz }, {  sx, -sy, -sz }, {  sx,  sy, -sz }, { -sx,  sy, -sz } },
         { {  sx, -sy,  sz }, { -sx, -sy,  sz }, { -sx,  sy,  sz }, {  sx,  sy,  sz } },
@@ -885,13 +958,26 @@ if shp == 0 then
         { { -sx, -sy,  sz }, {  sx, -sy,  sz }, {  sx, -sy, -sz }, { -sx, -sy, -sz } },
         { { -sx,  sy, -sz }, {  sx,  sy, -sz }, {  sx,  sy,  sz }, { -sx,  sy,  sz } },
     }
+    local function blerp_face(f, s, t)
+        local ms, mt = 1.0 - s, 1.0 - t
+        local w00, w10, w11, w01 = ms * mt, s * mt, s * t, ms * t
+        return f[1][1]*w00 + f[2][1]*w10 + f[3][1]*w11 + f[4][1]*w01,
+               f[1][2]*w00 + f[2][2]*w10 + f[3][2]*w11 + f[4][2]*w01,
+               f[1][3]*w00 + f[2][3]*w10 + f[3][3]*w11 + f[4][3]*w01
+    end
     for fi = 1, 6 do
         local f = faces[fi]
-        emit_quad(f[1][1], f[1][2], f[1][3], 0.0, 0.0, f[2][1], f[2][2], f[2][3], u1, 0.0,
-                  f[3][1], f[3][2], f[3][3], u1, v1, f[4][1], f[4][2], f[4][3], 0.0, v1, false)
-        if pm_double ~= 0 then
-            emit_quad(f[1][1], f[1][2], f[1][3], 0.0, 0.0, f[2][1], f[2][2], f[2][3], u1, 0.0,
-                      f[3][1], f[3][2], f[3][3], u1, v1, f[4][1], f[4][2], f[4][3], 0.0, v1, true)
+        for iv = 1, #v_spans do
+            local vs = v_spans[iv]
+            for iu = 1, #u_spans do
+                local us = u_spans[iu]
+                local x0, y0, z0 = blerp_face(f, us[1], vs[1])
+                local x1, y1, z1 = blerp_face(f, us[2], vs[1])
+                local x2, y2, z2 = blerp_face(f, us[2], vs[2])
+                local x3, y3, z3 = blerp_face(f, us[1], vs[2])
+                emit_quad(x0, y0, z0, us[3], vs[3], x1, y1, z1, us[4], vs[3],
+                          x2, y2, z2, us[4], vs[4], x3, y3, z3, us[3], vs[4], false)
+            end
         end
     end
 elseif shp == 1 or shp == 5 then
@@ -915,26 +1001,43 @@ elseif shp == 1 or shp == 5 then
     end
 elseif shp == 2 then
     local R, hh_c = rad * 0.65, rad * hmul
-    for si = 0, segs - 1 do
-        local u_a, u_b = si / segs, (si + 1) / segs
+    local v_spans = rep_spans(v_rep)
+    local c_segs = math_max(segs, math_ceil(u_rep) * 2)
+    for si = 0, c_segs - 1 do
+        local u_a, u_b = si / c_segs, (si + 1) / c_segs
         local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
         local x0, z0, x1, z1 = R * math_cos(th0), R * math_sin(th0), R * math_cos(th1), R * math_sin(th1)
         local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
-        local tv1 = math_min(1.0, v_rep)
-        emit_quad(x0, -hh_c, z0, tu0, 0.0, x1, -hh_c, z1, tu1, 0.0, x1, hh_c, z1, tu1, tv1, x0, hh_c, z0, tu0, tv1, false)
+        for iv = 1, #v_spans do
+            local vs = v_spans[iv]
+            local y0 = -hh_c + 2.0 * hh_c * vs[1]
+            local y1 = -hh_c + 2.0 * hh_c * vs[2]
+            emit_quad(x0, y0, z0, tu0, vs[3], x1, y0, z1, tu1, vs[3], x1, y1, z1, tu1, vs[4], x0, y1, z0, tu0, vs[4], false)
+        end
         local cu0, cv0, cu1, cv1 = 0.5 + 0.5*math_cos(th0), 0.5 + 0.5*math_sin(th0), 0.5 + 0.5*math_cos(th1), 0.5 + 0.5*math_sin(th1)
         emit_quad(0.0, -hh_c, 0.0, 0.5, 0.5, x1, -hh_c, z1, cu1, cv1, x0, -hh_c, z0, cu0, cv0, 0.0, -hh_c, 0.0, 0.5, 0.5, false)
         emit_quad(0.0,  hh_c, 0.0, 0.5, 0.5, x0,  hh_c, z0, cu0, cv0, x1,  hh_c, z1, cu1, cv1, 0.0,  hh_c, 0.0, 0.5, 0.5, false)
     end
 elseif shp == 3 then
     local R, hh_c = rad * 0.72, rad * hmul
-    for si = 0, segs - 1 do
-        local u_a, u_b = si / segs, (si + 1) / segs
+    local v_spans = rep_spans(v_rep)
+    local c_segs = math_max(segs, math_ceil(u_rep) * 2)
+    for si = 0, c_segs - 1 do
+        local u_a, u_b = si / c_segs, (si + 1) / c_segs
         local th0, th1 = u_a * TWO_PI, u_b * TWO_PI
         local x0, z0, x1, z1 = R * math_cos(th0), R * math_sin(th0), R * math_cos(th1), R * math_sin(th1)
         local tu0, tu1 = tile_uv(u_a, u_b, u_rep)
-        local tum, tv1 = 0.5 * (tu0 + tu1), math_min(1.0, v_rep)
-        emit_quad(0.0, -hh_c, 0.0, tum, 0.0, 0.0, -hh_c, 0.0, tum, 0.0, x1, hh_c, z1, tu1, tv1, x0, hh_c, z0, tu0, tv1, false)
+        local tum = 0.5 * (tu0 + tu1)
+        for iv = 1, #v_spans do
+            local vs = v_spans[iv]
+            local f0, f1 = vs[1], vs[2]
+            local y0 = -hh_c + 2.0 * hh_c * f0
+            local y1 = -hh_c + 2.0 * hh_c * f1
+            local u0t = (f0 <= 1e-6) and tum or tu0
+            local u1t = (f0 <= 1e-6) and tum or tu1
+            emit_quad(x0 * f0, y0, z0 * f0, u0t, vs[3], x1 * f0, y0, z1 * f0, u1t, vs[3],
+                      x1 * f1, y1, z1 * f1, tu1, vs[4], x0 * f1, y1, z0 * f1, tu0, vs[4], false)
+        end
         local cu0, cv0, cu1, cv1 = 0.5 + 0.5*math_cos(th0), 0.5 + 0.5*math_sin(th0), 0.5 + 0.5*math_cos(th1), 0.5 + 0.5*math_sin(th1)
         emit_quad(0.0, hh_c, 0.0, 0.5, 0.5, x0, hh_c, z0, cu0, cv0, x1, hh_c, z1, cu1, cv1, 0.0, hh_c, 0.0, 0.5, 0.5, false)
     end
@@ -1002,16 +1105,20 @@ end
 --select@bz_mode:方式=1,2次移動=0,3次移動=1,多段移動=2,文字整列=3
 --track@bz_prog:進行度,0,100,0,0.1
 --check@bz_auto:時間連動,1
+--hide@bz_prog:bz_auto==1
 --check@bz_arc:等速補間,1
 --check@bz_tan:進行向き,0
 --track@bz_npts:点数,3,8,4,1
+--hide@bz_npts:bz_mode~=2
 --value@bz_pts:制御点,{-300,80,0,-120,-160,0,120,-160,0,300,80,0,-200,120,0,0,-120,0,200,120,0,360,0,0}
 --track@bz_z1:始点Z,-2000,2000,0,1
 --track@bz_z2:制御Z,-2000,2000,0,1
 --track@bz_z3:終点Z,-2000,2000,0,1
---track@bz_span:文字幅,10,200,100,0.5
+--track@bz_span:文字幅,10,200,60,0.5
+--hide@bz_span:bz_mode~=3
 --check@bz_guide:補助線,1
 --color@bz_gcol:線色,0x38bdf8
+--hide@bz_gcol:bz_guide==0
 
 local raw_type   = _G.type
 local math_atan2 = math.atan2
@@ -1143,10 +1250,14 @@ local s_eval = p_base
 if mode == 3 then
     local idx = math_floor(safe_num(obj.index, 0, 100000, 0))
     local num = math_max(1, math_floor(safe_num(obj.num, 1, 100000, 1)))
-    local span = safe_num(bz_span, 10.0, 200.0, 100.0) * 0.01
-    local char_u = (num > 1) and ((idx / (num - 1)) * span) or 0.5
-    local slide = auto_on and (p_base - 0.5) * (1.0 - span) or (safe_num(bz_prog, 0.0, 100.0, 0.0) * 0.01 - 0.5)
-    s_eval = math_max(0.0, math_min(1.0, char_u + slide))
+    local span = safe_num(bz_span, 10.0, 200.0, 60.0) * 0.01
+    if num > 1 then
+        local char_u = (idx / (num - 1)) * span
+        local slide = (1.0 - span) * p_base
+        s_eval = math_max(0.0, math_min(1.0, char_u + slide))
+    else
+        s_eval = math_max(0.0, math_min(1.0, p_base))
+    end
 end
 
 local u_eval = arc_on and arc_to_u(s_eval) or math_max(0.0, math_min(1.0, s_eval))
@@ -1212,21 +1323,29 @@ end
 --require:2003500
 --select@sq_layout:配置種別=0,格子配列=0,円形配列=1,乱数散乱=2,球状配列=3
 --select@sq_src:素材元=0,現オブジェクト=0,動画ファイル=1,連番画像=2
---file@sq_file:素材指定
+--group@grp_sq_grid:格子設定,true
+--hide@grp_sq_grid:sq_layout~=0
 --track@sq_nx:横個数,1,16,4,1
 --track@sq_ny:縦個数,1,16,3,1
---track@sq_cnt:総個数,1,120,16,1
---track@sq_rad:半径範囲,10,3000,280,1
 --track@sq_sx:横間隔,10,2000,180,1
 --track@sq_sy:縦間隔,10,2000,140,1
 --trackgroup@sq_sx,sq_sy:間隔XY
 --track@sq_stag:段違い,0,100,0,1
+--group@grp_sq_rad:空間配置,true
+--hide@grp_sq_rad:sq_layout==0
+--track@sq_cnt:総個数,1,120,16,1
+--track@sq_rad:半径範囲,10,3000,280,1
+--check@sq_face:法線整列,1
+--group@grp_sq_src:素材再生,true
+--hide@grp_sq_src:sq_src==0
+--file@sq_file:素材指定
 --track@sq_ph:位相ずれ,0,60,0.25,0.01
 --track@sq_spd:再生速度,-400,400,100,1
---track@sq_scale:個別拡大,5,300,65,0.5
 --track@sq_seqn:連番枚数,1,10000,24,1
+--hide@sq_seqn:sq_src~=2
 --check@sq_randph:位相乱数,0
---check@sq_face:法線整列,1
+--group:共通設定,true
+--track@sq_scale:個別拡大,5,300,65,0.5
 --track@sq_seed:シード,1,9999,101,1
 
 local raw_type   = _G.type
@@ -1304,6 +1423,7 @@ local rndph = (sq_randph ~= 0)
 local face  = (sq_face ~= 0)
 local sd    = math_floor(safe_clamp(sq_seed, 1, 9999, 101) + 0.5)
 local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local fps   = safe_clamp(obj.framerate, 1.0, 240.0, 30.0)
 
 local fpath = sanitize_path(sq_file)
 local nat   = B and B.core() or nil
@@ -1383,7 +1503,7 @@ for ci = 1, #cells do
         local tm = (t_cell % mov_dur + mov_dur) % mov_dur
         if pcall(obj.load, "movie", fpath, tm) then drew_ext = true end
     elseif src_m == 2 and seq_pre and seq_dig and seq_ext then
-        local fi = math_floor(t_cell * 30.0) % seqn
+        local fi = math_floor(t_cell * fps) % seqn
         if fi < 0 then fi = fi + seqn end
         local spath = seq_pre .. str_format("%0" .. tostring(seq_len) .. "d", seq_base + fi) .. seq_ext
         if nat and raw_type(nat.load_image_wic) == "function" then
@@ -1391,7 +1511,7 @@ for ci = 1, #cells do
             if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
                 local dw, dh = math_max(1, math_min(4096, math_floor(sw))), math_max(1, math_min(4096, math_floor(sh)))
                 obj.setoption("drawtarget", "tempbuffer", dw, dh)
-                obj.clearbuffer("tempbuffer", dw, dh, 0x000000)
+                obj.clearbuffer("tempbuffer", dw, dh)
                 local dst, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
                 if dst and pw == dw and ph == dh then
                     local ok_l, ok_px = pcall(nat.load_image_wic, spath, dst, dw, dh)
@@ -1422,16 +1542,24 @@ end
 --select@co_mode:機能種別=0,単層円軌道=0,多角柱UV=1,円筒UV=2,球面UV=3
 --select@co_axis:軌道軸=1,X軸=0,Y軸=1,Z軸=2
 --select@co_face:向き=1,回転なし=0,外向き=1,内向き=2,接線向=3
+--hide@co_face:co_mode~=0
 --track@co_rad:半径,-4000,4000,260,1
 --track@co_ang:角度,-3600,3600,0,0.5
 --track@co_spd:自動角速,-720,720,0,0.5
 --track@co_pitch:軸進み,-2000,2000,0,1
+--hide@co_pitch:co_mode~=0
 --track@co_sides:分割数,3,72,12,1
+--hide@co_sides:co_mode==0
 --track@co_rings:縦分割,1,48,8,1
+--hide@co_rings:co_mode==0
 --track@co_arc:展開角,10,360,360,0.5
 --track@co_twist:捻り角,-720,720,0,0.5
+--hide@co_twist:co_mode==0
+--hide@co_twist:co_mode==3
 --track@co_gap:隙間,-200,200,0,0.5
+--hide@co_gap:co_mode~=1
 --check@co_inward:内面貼付,0
+--hide@co_inward:co_mode==0
 
 local raw_type   = _G.type
 local math_cos   = math.cos

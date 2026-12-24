@@ -233,9 +233,13 @@ else
 	t = (dur - obj.time + obj.rand(0, 100, obj.index, 0) * obj.track1 * 0.01) / dur
 	v = -obj.track2
 end
+if t >= 1.0 then
+	obj.alpha = 0
+	return
+end
 if t > 0 then
 	if obj.check0 then t = t * t end
-	obj.alpha = math.cos(t * (math.pi * 0.5))
+	obj.alpha = obj.alpha * math.cos(t * (math.pi * 0.5))
 	obj.oy = obj.oy + v * t
 end
 
@@ -623,21 +627,45 @@ end
 @簡易変形
 --label:ExEdit_Plus
 --track0:時間経過,0,100,0
---dialog:座標,pos={-100,-100,100,-100,100,100,-100,100};分割数,div=8;描画方法(0～4),mode=1;
-local math_min, math_max, math_ceil = math.min, math.max, math.ceil
+--group:詳細設定,false
+--track@div:分割数,1,100,16,1
+--select@mode:描画方法=1,三角形(AA無効)=0,三角形(AA有効)=1,四角形(AA無効)=2,四角形(AA有効)=3
+--value@pos:座標,{}
+local math_min, math_max, math_ceil, math_floor = math.min, math.max, math.ceil, math.floor
 local use_aa_border = (mode % 2) ~= 0
-local use_quad = (math.floor(mode * 0.5) % 2) ~= 0
+local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
+local ow, oh = obj.w * 0.5, obj.h * 0.5
+if type(pos) ~= "table" then pos = {} end
+local init
 if obj.getoption("track_mode", 0) == 0 then
-	obj.setanchor("pos", 4, "loop")
+	if #pos == 16 then
+		init = { pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8] }
+	else
+		init = { -ow, -oh, ow, -oh, ow, oh, -ow, oh }
+	end
+	if #pos ~= #init then pos = init end
+	obj.setanchor("pos", 4, init, "loop")
+	for i = 1, 8 do
+		if type(pos[i]) ~= "number" or pos[i] ~= pos[i] then pos[i] = init[i] end
+	end
 else
-	obj.setanchor("pos", 8, "loop", "inout")
+	if #pos == 8 then
+		init = { pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8], -ow, -oh, ow, -oh, ow, oh, -ow, oh }
+	else
+		init = { -ow, -oh, ow, -oh, ow, oh, -ow, oh, -ow, -oh, ow, -oh, ow, oh, -ow, oh }
+	end
+	if #pos ~= #init then pos = init end
+	obj.setanchor("pos", 8, init, "loop", "inout")
+	for i = 1, 16 do
+		if type(pos[i]) ~= "number" or pos[i] ~= pos[i] then pos[i] = init[i] end
+	end
 	local s = obj.track0 * 0.01
 	for i = 1, 8 do
 		pos[i] = pos[i] + (pos[i + 8] - pos[i]) * s
 	end
 end
-local d = div
-if d < 1 then d = 1 elseif d > 50 then d = 50 end
+local d = math_floor(div)
+if d < 1 then d = 1 elseif d > 100 then d = 100 end
 
 local sx = math_min(pos[1], pos[3], pos[5], pos[7])
 local ex = math_max(pos[1], pos[3], pos[5], pos[7])
@@ -657,7 +685,6 @@ end
 obj.setoption("drawtarget", "tempbuffer", bw, bh)
 obj.setoption("blend", "alpha_add")
 
-local w, h = obj.getpixel()
 local inv_d = 1.0 / d
 local px0, py0, px1, py1, px2, py2, px3, py3 = pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8]
 local dlx, dly = (px3 - px0) * inv_d, (py3 - py0) * inv_d
@@ -698,35 +725,62 @@ for y = 1, d do
 		end
 	end
 end
+obj.setoption("antialias", use_aa_border and 1 or 0)
 if vn > 0 then obj.drawpoly(verts, use_quad and 4 or 3) end
+obj.setoption("antialias", 1)
 obj.setoption("blend", "none")
 obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
 obj.cx = obj.cx - sx
 obj.cy = obj.cy - sy
+obj.setoption("focus_mode", "no_resize")
 
 @簡易変形(カメラ制御)
 --label:ExEdit_Plus
 --track0:時間経過,0,100,0
---dialog:座標,pos={-100,-100,0,100,-100,0,100,100,0,-100,100,0};分割数,div=16;描画方法(0～4),mode=1;
+--group:詳細設定,false
+--track@div:分割数,1,100,16,1
+--select@mode:描画方法=1,三角形(AA無効)=0,三角形(AA有効)=1,四角形(AA無効)=2,四角形(AA有効)=3
+--value@pos:座標,{}
+local math_floor = math.floor
 local use_aa_border = (mode % 2) ~= 0
-local use_quad = (math.floor(mode * 0.5) % 2) ~= 0
+local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
+local ow, oh = obj.w * 0.5, obj.h * 0.5
+if type(pos) ~= "table" then pos = {} end
+local init
 if obj.getoption("track_mode", 0) == 0 then
-	obj.setanchor("pos", 4, "loop", "xyz")
+	if #pos == 24 then
+		init = { pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8], pos[9], pos[10], pos[11], pos[12] }
+	else
+		init = { -ow, -oh, 0, ow, -oh, 0, ow, oh, 0, -ow, oh, 0 }
+	end
+	if #pos ~= #init then pos = init end
+	obj.setanchor("pos", 4, init, "loop", "xyz")
+	for i = 1, 12 do
+		if type(pos[i]) ~= "number" or pos[i] ~= pos[i] then pos[i] = init[i] end
+	end
 else
-	obj.setanchor("pos", 8, "loop", "xyz", "inout")
+	if #pos == 12 then
+		init = { pos[1], pos[2], pos[3], pos[4], pos[5], pos[6], pos[7], pos[8], pos[9], pos[10], pos[11], pos[12], -ow, -oh, 0, ow, -oh, 0, ow, oh, 0, -ow, oh, 0 }
+	else
+		init = { -ow, -oh, 0, ow, -oh, 0, ow, oh, 0, -ow, oh, 0, -ow, -oh, 0, ow, -oh, 0, ow, oh, 0, -ow, oh, 0 }
+	end
+	if #pos ~= #init then pos = init end
+	obj.setanchor("pos", 8, init, "loop", "xyz", "inout")
+	for i = 1, 24 do
+		if type(pos[i]) ~= "number" or pos[i] ~= pos[i] then pos[i] = init[i] end
+	end
 	local s = obj.track0 * 0.01
 	for i = 1, 12 do
 		pos[i] = pos[i] + (pos[i + 12] - pos[i]) * s
 	end
 end
-local d = div
-if d < 1 then d = 1 elseif d > 50 then d = 50 end
+local d = math_floor(div)
+if d < 1 then d = 1 elseif d > 100 then d = 100 end
 
 obj.effect()
-local w, h = obj.w, obj.h
 local inv_d = 1.0 / d
-local zoom = obj.getvalue("zoom") * 0.01
+local zoom = 1.0 -- AviUtl2 drawpoly() already applies obj.zoom
 local px0, py0, pz0 = pos[1] * zoom, pos[2] * zoom, pos[3]
 local px1, py1, pz1 = pos[4] * zoom, pos[5] * zoom, pos[6]
 local px2, py2, pz2 = pos[7] * zoom, pos[8] * zoom, pos[9]
@@ -769,7 +823,10 @@ for y = 1, d do
 		end
 	end
 end
+obj.setoption("antialias", use_aa_border and 1 or 0)
 if vn > 0 then obj.drawpoly(verts, use_quad and 4 or 3) end
+obj.setoption("antialias", 1)
+obj.setoption("focus_mode", "fixed_size")
 
 @リール回転
 --label:ExEdit_Plus
@@ -922,7 +979,7 @@ obj.setoption("blend", "none")
 obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
 if mask ~= 0 then
-	obj.effect("マスク", "サイズ", bh, "マスクの種類", 1)
+	obj.effect("マスク", "サイズ", bh, "type", 1)
 end
 if rsync ~= 0 then
 	obj.rz = obj.rz + obj.track3
@@ -972,7 +1029,11 @@ if obj.getoption("multi_object") then
 end
 obj.effect()
 local n = num
-if n < 1 then return end
+if n < 1 then
+	obj.alpha = 0
+	obj.setoption("focus_mode", "fixed_size")
+	return
+end
 local half_n1 = (n + 1) * 0.5
 local step_r = (tr0 / (50.0 * n)) * math_pi
 local base_r = (tr2 / 180.0) * math_pi
@@ -1027,6 +1088,11 @@ if obj.getoption("multi_object") then
 	end
 	obj.ox, obj.oy, obj.oz = 0, 0, 0
 else
+	if num <= 0 then
+		obj.alpha = 0
+		obj.setoption("focus_mode", "fixed_size")
+		return
+	end
 	start = 1
 	step = 1
 end
