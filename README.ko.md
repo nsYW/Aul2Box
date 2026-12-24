@@ -35,7 +35,7 @@ Aul2Box의 네이티브 D3D11 FP16 및 HLSL 5.0 파이프라인이 GPU에서 직
 | **보안 · ABI 견고성** | `/MT` 정적 링크 · CFG · CETCOMPAT · ASLR · DEP 10/10 적용, 후킹 0건, 악성 입력 퍼징 **252/252 PASS**(크래시 0 · D3D11 Debug 경고 0 · COM 누수 0) |
 | **통합 Script2 코어** | `Script/aul2box.lua`(**25개 섹션 · 269개 최상위 심볼**: `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / 36 `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d` 신규 탑재) + `@Aul2Box_Shader.anm2`(**11섹션 · 58개 HLSL 5.0**, `@SDF_IQ2D` 포함) |
 | **사용자 Script2 스위트** | **38개 파일 / 249개 선택 항목**(전체 39 Script2 · **260** 효과 키: `[Aul2Box_Pack]` 26파일·187 통합 프리셋 섹션 + `[ExEdit_Plus]` 5파일·55섹션 + 플러그인 연동 스크립트 7개) |
-| **엄격 HLSL 5.0 준수** | 전체 39개 Script2 파일 합계 **288**개 인라인 HLSL 5.0 셰이더(**283** `ps_5_0` + **5** `cs_5_0`, 전체 합계 **419**개 GPU 셰이더), `fxc.exe /WX /Ges /O3` 전건 0 오류 · 0 경고 |
+| **엄격 HLSL 5.0 준수** | 전체 39개 Script2 파일 합계 **292**개 인라인 HLSL 5.0 셰이더(**287** `ps_5_0` + **5** `cs_5_0`, 전체 합계 **423**개 GPU 셰이더), `fxc.exe /WX /Ges /O3` 전건 0 오류 · 0 경고 |
 | **플러그인 간 공유 버스 v2.0** | `NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0 & `d3d11_state_guard.hpp`로 Depth / Normal / Matte / Flow / STBN / 3D LUT · `Aul2AovMeta` · `Aul2AudioLiveBus` · 논블로킹 `Aul2GpuTimerRing`을 **0바이트 PCIe 복사**로 공유 |
 
 ### 대표 워크플로

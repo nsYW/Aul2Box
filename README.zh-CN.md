@@ -31,13 +31,13 @@
 
 1. **`Script/aul2box.lua`（`local B = require("aul2box")`）** — 统一 **25 分区 / 269 个顶层符号** LuaJIT 2.1 核心库，整合 NaN 安全数学、3D 向量/四元数/双四元数/自动微分对偶数、3D 射影几何代数 `R_{3,0,1}` 马达 (`B.pga`)、Oklab/Oklch/JzAzBz/CIEDE2000 与 AgX/PBR Neutral 色调映射、Bishop RMF (`B.bishop_frame`)、GL5 有理 NURBS (`B.nurbs`)、欧拉螺线 (`B.clothoid`)、AE 级解析弹簧 (`B.spring`)、60+ 缓动、Philox/PCG32/IGN/R2/OpenSimplex2S/旋度/Worley 噪波、2D MLS-MPM (`B.mpm`)、零 GC 内存池与分析器 (`B.opt`)、跨层与创作模块（`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly`），以及**完整 2D 动态图形套件**：`B.vec2`、`B.mat2d`（含变换栈）、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、**36** 个 `B.sdf` IQ 2D 图元与 CSG/域算子、`B.mixbox` Kubelka-Munk 光谱颜料混色、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`（Flexbox/Grid/Anchor）、`B.geom2d_extra`（可见多边形、Truchet、Penrose、次级运动）与 `B.phys2d`。
 2. **`Script/aul2box_core.mod2`** — 统一 x64 C++20/AVX2 原生脚本模块（**211** 个导出函数 = 原 `183` + 新增 `28` 个 2D 矢量/视觉/物理/生成导出，经 `obj.module("aul2box_core")` / `B.core()` 惰性绑定），**零链接** Lua DLL 符号，在 LuaJIT 2.1 与 `--script:lua` (Lua 5.1) 双 VM 下完全一致运行。
-3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**11** 个 `--hidemenu` 分节、**58** 个内嵌着色器，含新增 `@SDF_IQ2D`；全套件 **39** 份 Script2 文件共内嵌 **288** 个 HLSL 5.0 着色器 = **283** 个 `ps_5_0` + **5** 个 `cs_5_0`，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
+3. **`Script/@Aul2Box_Shader.anm2`** — 统一隐藏 HLSL 5.0 着色器库（**11** 个 `--hidemenu` 分节、**58** 个内嵌着色器，含新增 `@SDF_IQ2D`；全套件 **39** 份 Script2 文件共内嵌 **292** 个 HLSL 5.0 着色器 = **287** 个 `ps_5_0` + **5** 个 `cs_5_0`，100% 通过 `fxc.exe /WX /Ges /O3` 且具备 IEEE-754 有限值防护）。
 
 ---
 
 ## 9 大原生 `.aux2` 插件与跨插件零拷贝 GPU 总线（v2.0）
 
-全部 **10** 个 x64 原生二进制（`aul2box_core.mod2` + 9 个 `.aux2` 插件）共导出 **289** 个脚本函数（`aul2box_core.mod2` 211 个 + 9 个 `.aux2` 共 78 个）并内置 **131** 组预编译 DXBC 着色器（全套件合计 **419** 个 GPU 着色器）。插件间通过纯头文件 [`NativeSrc/PublicSDK/aul2box_bus.hpp`](NativeSrc/PublicSDK/aul2box_bus.hpp) v2.0 与 [`NativeSrc/PublicSDK/d3d11_state_guard.hpp`](NativeSrc/PublicSDK/d3d11_state_guard.hpp) 直接共享显存纹理、AOV 元数据（`Aul2AovMeta`）、实时音频 MIR（`Aul2AudioLiveBus`）与非阻塞 GPU 硬件时间戳（`Aul2GpuTimerRing`）：
+全部 **10** 个 x64 原生二进制（`aul2box_core.mod2` + 9 个 `.aux2` 插件）共导出 **289** 个脚本函数（`aul2box_core.mod2` 211 个 + 9 个 `.aux2` 共 78 个）并内置 **131** 组预编译 DXBC 着色器（全套件合计 **423** 个 GPU 着色器）。插件间通过纯头文件 [`NativeSrc/PublicSDK/aul2box_bus.hpp`](NativeSrc/PublicSDK/aul2box_bus.hpp) v2.0 与 [`NativeSrc/PublicSDK/d3d11_state_guard.hpp`](NativeSrc/PublicSDK/d3d11_state_guard.hpp) 直接共享显存纹理、AOV 元数据（`Aul2AovMeta`）、实时音频 MIR（`Aul2AudioLiveBus`）与非阻塞 GPU 硬件时间戳（`Aul2GpuTimerRing`）：
 
 | 二进制文件 | 脚本模块名 | 导出数 | 内置 DXBC | 核心能力与最新升级 |
 |---|---|---:|---:|---|
@@ -80,7 +80,7 @@
 
 ## 全量重写 Script2 生态（38 份用户脚本 / 249 个可选项 + 20 份 `.aul2` 语言包）
 
-全部脚本严格满足 AviUtl2 至多 1 级子目录规范（`Script/<子目录>/*.{anm2,obj2,tra2,cam2,scn2}`）、UTF-8 无 BOM，全量通过真实 `luaJIT.dll` 与 `fxc.exe /WX /Ges /O3` 校验（**39** 份 Script2 文件共内嵌 **288** 个 HLSL 5.0 着色器 = **283** 个 `ps_5_0` + **5** 个 `cs_5_0`）：
+全部脚本严格满足 AviUtl2 至多 1 级子目录规范（`Script/<子目录>/*.{anm2,obj2,tra2,cam2,scn2}`）、UTF-8 无 BOM，全量通过真实 `luaJIT.dll` 与 `fxc.exe /WX /Ges /O3` 校验（**39** 份 Script2 文件共内嵌 **292** 个 HLSL 5.0 着色器 = **287** 个 `ps_5_0` + **5** 个 `cs_5_0`）：
 
 - **`Script/[Aul2Box_Pack]/` — 26 个 `@Aul2Box_*` 套件 / 187 个「核心引擎 + 预设」统一 `@Section` 子脚本**，覆盖 AviUtl2 全部 **5** 大脚本类别（**16** `.anm2` / **134** 节、**7** `.obj2` / **39** 节、**1** `.scn2` / **6** 节、**1** `.cam2` / **4** 节、**1** `.tra2` / **4** 节），全面采用 `--select` + `--group@` + `--hide@` 动态参数 UI，将所有旗舰 HDR / GPU / 物理引擎收敛至单一统一菜单（零双菜单冗余、零能力折损），完整覆盖 **1,277 项经典 AviUtl1 审计脚本工作流**，核心亮点包括：
   - **16 节可堆叠 `rikky` 风格粒子管线（`@Aul2Box_Particle.anm2`）**：由 `@粒子本体`（勾选 `待機合成`）起手，自由叠加 12 种修饰器（`@発生パス`、`@寿命と表裏`、`@回転と向`、`@風と乱流`、`@集結と引力`、`@衝突バウンド`、`@変色と音`、`@軌跡と線`、`@粒子分裂`、`@粒子素材`、`@粒子衛星`、`@粒子時間場`），最后由 `@粒子出力` 统一渲染；另含独立 `@粒子化崩解` 与 `@格子粒子`。

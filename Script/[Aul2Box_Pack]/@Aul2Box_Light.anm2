@@ -318,45 +318,416 @@ else
 end
 
 @プラズマ弧
---information:Aul2Box プラズマ弧 (SDF輪郭プラズマ・電撃アーク)
+--information:Aul2Box プラズマ弧 (自動輪郭プラズマ・2点電撃アーク・プラズマリング)
 --label:Aul2Box\光とGI
 --filter
 --require:2003500
+--select@sb_mode:方式=0,自動輪郭プラズマ=0,2点電撃アーク=1,プラズマリング=2
 --track@sb_core_w:コア幅,0.5,32,3.5,0.2
 --track@sb_glow_r:拡散幅,2,160,32,0.5
---track@sb_int:発光強度,0,8,2.2,0.05
+--track@sb_int:発光強度,0,8,2.4,0.05
 --track@sb_flicker:明滅量,0,1,0.35,0.02
 --track@sb_nscale:乱流周波,0.005,0.15,0.035,0.002
---track@sb_namp:歪み幅,0,48,12,0.5
+--track@sb_namp:歪み幅,0,64,14,0.5
 --color@sb_core_col:コア色,0xe0f8ff
 --color@sb_glow_col:外周色,0x2288ff
 --select@sb_comp:合成方式=0,元画加算=0,単体出力=1
+--group@grp_sb_ct:輪郭抽出設定,true
+--hide@grp_sb_ct:sb_mode~=0
+--select@sb_src:輪郭ソース=0,自動(α+輝度)=0,α輪郭のみ=1,輝度エッジ=2
+--track@sb_eth:エッジ閾値,0.02,0.9,0.18,0.01
+--check@sb_expand:領域自動拡張,1
+--track@sb_bolts:アーク本数,1,6,3,1
+--hide@sb_bolts:sb_mode==0
+--group@grp_sb_arc:電撃アーク設定,true
+--hide@grp_sb_arc:sb_mode~=1
+--track@sb_ax:始点X,-2000,2000,-220,1
+--track@sb_ay:始点Y,-2000,2000,0,1
+--trackgroup@sb_ax,sb_ay:始点位置
+--track@sb_bx:終点X,-2000,2000,220,1
+--track@sb_by:終点Y,-2000,2000,0,1
+--trackgroup@sb_bx,sb_by:終点位置
+--track@sb_branch:枝分かれ,0,1,0.45,0.02
+--group@grp_sb_ring:プラズマリング設定,true
+--hide@grp_sb_ring:sb_mode~=2
+--track@sb_cx:中心X,-2000,2000,0,1
+--track@sb_cy:中心Y,-2000,2000,0,1
+--trackgroup@sb_cx,sb_cy:中心位置
+--track@sb_rad:リング半径,10,1200,180,1
+--track@sb_aspect:扁平率,0.1,3,1.0,0.02
 
-local function load_aul2box()
-    local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
-        ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
-    end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
-end
+--[[pixelshader@ps_plasma_seed:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float srcMode;
+    float edgeThresh;
+};
 
-local G = load_aul2box()
-if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
+float pl_luma(float3 c) {
+    return dot(max(c, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+float4 ps_plasma_seed(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+
+    int2 pL = int2(max(0, ip.x - 1), ip.y);
+    int2 pR = int2(min(W - 1, ip.x + 1), ip.y);
+    int2 pU = int2(ip.x, max(0, ip.y - 1));
+    int2 pD = int2(ip.x, min(H - 1, ip.y + 1));
+
+    float4 cC = src.Load(int3(ip, 0));
+    float4 cL = src.Load(int3(pL, 0));
+    float4 cR = src.Load(int3(pR, 0));
+    float4 cU = src.Load(int3(pU, 0));
+    float4 cD = src.Load(int3(pD, 0));
+
+    float aC = saturate(cC.a);
+    bool inside = (aC >= 0.35f);
+    bool alphaEdge = ((cL.a >= 0.35f) != inside) || ((cR.a >= 0.35f) != inside) ||
+                     ((cU.a >= 0.35f) != inside) || ((cD.a >= 0.35f) != inside);
+
+    // Unpremultiply luminance for crisp Scharr-like image edge detection on opaque video/photos
+    float lL = pl_luma(cL.rgb / max(cL.a, 0.05f));
+    float lR = pl_luma(cR.rgb / max(cR.a, 0.05f));
+    float lU = pl_luma(cU.rgb / max(cU.a, 0.05f));
+    float lD = pl_luma(cD.rgb / max(cD.a, 0.05f));
+    float3 dX = (cR.rgb / max(cR.a, 0.05f)) - (cL.rgb / max(cL.a, 0.05f));
+    float3 dY = (cD.rgb / max(cD.a, 0.05f)) - (cU.rgb / max(cU.a, 0.05f));
+    float grad = max(length(float2(lR - lL, lD - lU)), 0.55f * sqrt(dot(dX, dX) + dot(dY, dY)));
+    bool lumaEdge = (aC > 0.1f) && (grad >= max(edgeThresh, 0.02f));
+
+    // On completely opaque full-rect shapes with zero internal edges, seed the crisp frame border
+    bool isBorder = inside && (ip.x <= 1 || ip.x >= W - 2 || ip.y <= 1 || ip.y >= H - 2);
+
+    bool isEdge = false;
+    if (srcMode < 0.5f) {
+        isEdge = alphaEdge || lumaEdge || isBorder;
+    } else if (srcMode < 1.5f) {
+        isEdge = alphaEdge || isBorder;
+    } else {
+        isEdge = lumaEdge || alphaEdge;
+    }
+
+    float flag = isEdge ? 1.0f : 0.0f;
+    return float4(0.0f, 0.0f, flag, 1.0f);
+}
+]]
+
+--[[pixelshader@ps_plasma_jfa:
+Texture2D prevJfa : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float stepPx;
+    float pad0;
+};
+
+float4 ps_plasma_jfa(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    int st = max(1, (int)stepPx);
+
+    bool found = false;
+    float bestD2 = 1.0e20f;
+    float2 bestVec = float2(0.0f, 0.0f);
+
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy) {
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx) {
+            int2 np = ip + int2(dx * st, dy * st);
+            if (np.x >= 0 && np.y >= 0 && np.x < W && np.y < H) {
+                float4 cn = prevJfa.Load(int3(np, 0));
+                if (cn.b > 0.5f) {
+                    float2 cand = cn.rg + float2((float)(dx * st), (float)(dy * st));
+                    float d2 = dot(cand, cand);
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestVec = cand;
+                        found = true;
+                    }
+                }
+            }
+        }
+    }
+
+    bestVec = ((asuint(bestVec.x) & 0x7F800000u) != 0x7F800000u) && ((asuint(bestVec.y) & 0x7F800000u) != 0x7F800000u)
+        ? clamp(bestVec, -65000.0f, 65000.0f) : float2(0.0f, 0.0f);
+    return float4(bestVec.x, bestVec.y, found ? 1.0f : 0.0f, 1.0f);
+}
+]]
+
+--[[pixelshader@ps_plasma_contour:
+Texture2D srcTex : register(t0);
+Texture2D jfaTex : register(t1);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float time;
+    float coreW;
+    float glowSpread;
+    float intensity;
+    float flickerAmp;
+    float noiseScale;
+    float noiseAmp;
+    float compMode;
+    float cR;
+    float cG;
+    float cB;
+    float gR;
+    float gG;
+    float gB;
+};
+
+float pc_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float pc_hash(float2 p) {
+    return frac(sin(dot(p, float2(127.1f, 311.7f))) * 43758.5453f);
+}
+
+float pc_noise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(pc_hash(i), pc_hash(i + float2(1.0f, 0.0f)), f.x),
+                lerp(pc_hash(i + float2(0.0f, 1.0f)), pc_hash(i + float2(1.0f, 1.0f)), f.x), f.y);
+}
+
+float pc_fbm(float2 p) {
+    float v = 0.0f, a = 0.5f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        v += a * pc_noise(p);
+        p = float2(p.x * 1.68f - p.y * 1.22f, p.x * 1.22f + p.y * 1.68f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float pc_jfa_dist(float2 q, int W, int H) {
+    float2 qClamped = clamp(q, float2(0.0f, 0.0f), float2((float)(W - 1), (float)(H - 1)));
+    int2 qi = int2(floor(qClamped));
+    float2 fracOff = qClamped - (float2(qi) + 0.5f);
+    float4 jf = jfaTex.Load(int3(qi, 0));
+    return (jf.b > 0.5f) ? length(jf.rg - fracOff) : 9999.0f;
+}
+
+float4 ps_plasma_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 src = srcTex.Load(int3(ip, 0));
+    float4 jf0 = jfaTex.Load(int3(ip, 0));
+
+    float d0 = (jf0.b > 0.5f) ? length(jf0.rg) : 9999.0f;
+    float2 p = pos.xy * max(noiseScale, 0.002f);
+    float n1 = pc_fbm(p + float2(time * 2.6f, -time * 2.1f));
+    float n2 = pc_fbm(p * 1.9f + float2(-time * 3.4f, time * 2.8f) + float2(17.3f, 9.1f));
+    float n3 = pc_fbm(p * 2.8f - float2(time * 4.5f, time * 3.7f) + float2(5.7f, 23.4f));
+    float ridge = 1.0f - abs(n3 * 2.0f - 1.0f);
+
+    // 2D domain-warped sub-pixel JFA distance: continuous dual electric filaments with zero dropouts
+    float2 warp1 = float2(n1 - 0.5f, n2 - 0.5f) * (noiseAmp * 1.45f);
+    float2 warp2 = float2(n2 - 0.5f, n3 - 0.5f) * (noiseAmp * 2.15f);
+    float d1 = pc_jfa_dist(pos.xy + warp1, W, H);
+    float d2 = pc_jfa_dist(pos.xy + warp2, W, H);
+    float dGlow = min(d1, lerp(d0, d1, 0.55f));
+
+    float flick = 1.0f + clamp(flickerAmp, 0.0f, 1.0f) * (pc_noise(float2(time * 22.0f, n1 * 5.0f)) * 2.0f - 1.0f);
+    float cw = max(coreW, 0.5f);
+    float gs = max(glowSpread, 1.0f);
+
+    float core1 = exp(-(d1 * d1) / max(cw * cw * 0.65f, 0.25f));
+    float core2 = exp(-(d2 * d2) / max(cw * cw * 0.35f, 0.20f)) * (0.45f + 0.55f * ridge) * 0.65f;
+    float midG  = exp(-d1 / max(gs * 0.38f, 1.0f));
+    float farG  = 1.0f / (1.0f + (dGlow / gs) * (dGlow / gs) * 3.0f);
+
+    float3 plasma = (float3(cR, cG, cB) * ((core1 + core2) * 2.35f)
+                   + float3(gR, gG, gB) * (midG * 1.25f + farG * 0.60f * (0.65f + 0.7f * ridge)))
+                  * (max(intensity, 0.0f) * flick);
+
+    float oa = pc_san(src.a, 0.0f, 1.0f);
+    float3 sRgb = float3(pc_san(src.r, 0.0f, 65000.0f), pc_san(src.g, 0.0f, 65000.0f), pc_san(src.b, 0.0f, 65000.0f));
+    float3 outRgb = (compMode < 0.5f) ? (sRgb + plasma) : plasma;
+    float pCov = saturate(max(plasma.r, max(plasma.g, plasma.b)));
+    float outA = (compMode < 0.5f) ? saturate(max(oa, pCov)) : pCov;
+    return float4(pc_san(outRgb.r, 0.0f, 65000.0f), pc_san(outRgb.g, 0.0f, 65000.0f), pc_san(outRgb.b, 0.0f, 65000.0f), outA);
+}
+]]
+
+--[[pixelshader@ps_plasma_bolt:
+Texture2D srcTex : register(t0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float mode;
+    float time;
+    float ax;
+    float ay;
+    float bx;
+    float by;
+    float coreW;
+    float glowSpread;
+    float intensity;
+    float flickerAmp;
+    float noiseScale;
+    float noiseAmp;
+    float bolts;
+    float branchAmt;
+    float ringRad;
+    float ringAspect;
+    float compMode;
+    float cR;
+    float cG;
+    float cB;
+    float gR;
+    float gG;
+    float gB;
+    float pad0;
+    float pad1;
+    float pad2;
+};
+
+float pb_san(float x, float lo, float hi) {
+    return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
+}
+
+float pb_hash1(float n) {
+    return frac(sin(n * 127.1f + 311.7f) * 43758.5453f);
+}
+
+float pb_noise1(float x) {
+    float i = floor(x);
+    float f = frac(x);
+    f = f * f * (3.0f - 2.0f * f);
+    return lerp(pb_hash1(i), pb_hash1(i + 1.0f), f);
+}
+
+float pb_fbm1(float x) {
+    float v = 0.0f, a = 0.5f;
+    [unroll]
+    for (int i = 0; i < 5; ++i) {
+        v += a * (pb_noise1(x) * 2.0f - 1.0f);
+        x = x * 2.07f + 13.7f;
+        a *= 0.52f;
+    }
+    return v;
+}
+
+float4 ps_plasma_bolt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int W = max(1, (int)width);
+    int H = max(1, (int)height);
+    int2 ip = clamp(int2(pos.xy), int2(0, 0), int2(W - 1, H - 1));
+    float4 src = srcTex.Load(int3(ip, 0));
+
+    float2 rel = pos.xy - float2(width * 0.5f, height * 0.5f);
+    float cw = max(coreW, 0.5f);
+    float gs = max(glowSpread, 1.0f);
+    int nBolts = clamp((int)floor(bolts + 0.5f), 1, 6);
+    float nFreq = max(noiseScale * 180.0f, 1.0f);
+    float nAmp = max(noiseAmp * 2.2f, 0.5f);
+    float tStep = floor(time * 24.0f) * 0.43f + time * 3.5f;
+
+    float coreSum = 0.0f;
+    float glowSum = 0.0f;
+
+    if (mode < 1.5f) {
+        // Mode 1: Point-to-Point crackling multi-strand electric lightning arc + branches
+        float2 pA = float2(ax, ay);
+        float2 pB = float2(bx, by);
+        float2 ab = pB - pA;
+        float abLen = max(length(ab), 1.0f);
+        float2 dir = ab / abLen;
+        float2 perp = float2(-dir.y, dir.x);
+        float2 q = rel - pA;
+        float u = dot(q, dir) / abLen;
+        float v = dot(q, perp);
+        float uClamped = saturate(u);
+        float endDist = length(q - ab * uClamped);
+        float env = sin(uClamped * 3.14159265f);
+        float outSeg = (u < 0.0f || u > 1.0f) ? endDist : 0.0f;
+
+        [loop]
+        for (int bi = 0; bi < nBolts; ++bi) {
+            float fb = (float)bi;
+            float seedOff = fb * 37.3f + tStep * (1.0f + 0.25f * fb);
+            float disp = pb_fbm1(uClamped * nFreq * (1.0f + 0.2f * fb) + seedOff) * nAmp * (0.85f + 0.3f * fb) * env;
+            float dLine = (u >= 0.0f && u <= 1.0f) ? abs(v - disp) : endDist;
+            float bScale = (bi == 0) ? 1.0f : (0.58f / (0.75f + 0.35f * fb));
+            float wCur = cw * ((bi == 0) ? 1.0f : 0.65f);
+            coreSum += exp(-(dLine * dLine) / max(wCur * wCur * 0.55f, 0.2f)) * bScale;
+            glowSum += (exp(-dLine / max(gs * 0.35f, 1.0f)) * 0.85f + 0.35f / (1.0f + (dLine / gs) * (dLine / gs) * 3.2f)) * bScale;
+        }
+
+        // Procedural forked lightning branches shooting off main bolt
+        if (branchAmt > 0.01f && u > 0.08f && u < 0.92f) {
+            [unroll]
+            for (int ki = 0; ki < 3; ++ki) {
+                float fk = (float)ki;
+                float u0 = 0.22f + fk * 0.26f + (pb_hash1(fk * 19.1f + floor(time * 12.0f)) - 0.5f) * 0.14f;
+                float side = (ki == 1) ? -1.0f : 1.0f;
+                float bLen = (0.14f + 0.16f * branchAmt) * abLen;
+                float du = (u - u0) * abLen;
+                if (du >= 0.0f && du <= bLen) {
+                    float bt = du / max(bLen, 1.0f);
+                    float rootV = pb_fbm1(u0 * nFreq + tStep) * nAmp * 0.85f * sin(u0 * 3.14159265f);
+                    float targetV = rootV + side * (du * 0.58f + pb_fbm1(bt * nFreq * 0.6f + fk * 51.7f + tStep) * nAmp * 0.55f * bt);
+                    float dBr = abs(v - targetV);
+                    float fade = (1.0f - bt) * branchAmt;
+                    coreSum += exp(-(dBr * dBr) / max(cw * cw * 0.22f, 0.15f)) * fade * 0.85f;
+                    glowSum += exp(-dBr / max(gs * 0.22f, 1.0f)) * fade * 0.55f;
+                }
+            }
+        }
+        // Soft endpoint corona glow
+        float dEndA = length(rel - pA);
+        float dEndB = length(rel - pB);
+        glowSum += (exp(-dEndA / max(gs * 0.4f, 2.0f)) + exp(-dEndB / max(gs * 0.4f, 2.0f))) * 0.45f;
+        coreSum += (exp(-(dEndA * dEndA) / max(cw * cw * 3.0f, 2.0f)) + exp(-(dEndB * dEndB) / max(cw * cw * 3.0f, 2.0f))) * 0.55f;
+        coreSum *= exp(-outSeg / max(cw * 2.0f, 1.0f));
+    } else {
+        // Mode 2: Crackling Plasma Energy Ring / Portal Aura
+        float2 q = rel - float2(ax, ay);
+        q.y /= max(ringAspect, 0.1f);
+        float r = length(q);
+        float ang = atan2(q.y, q.x);
+        float ca = cos(ang), sa = sin(ang);
+        float rad = max(ringRad, 8.0f);
+
+        [loop]
+        for (int bi = 0; bi < nBolts; ++bi) {
+            float fb = (float)bi;
+            float rFreq = max(noiseScale * 60.0f, 0.8f);
+            float ph1 = (ca * 3.1f + sa * 2.7f) * rFreq + fb * 19.3f + tStep * (0.9f + 0.22f * fb);
+            float ph2 = (ca * 2.3f - sa * 3.7f) * rFreq * 1.35f + fb * 41.7f - tStep * (0.75f + 0.18f * fb);
+            float disp = (pb_fbm1(ph1) * 0.62f + pb_fbm1(ph2) * 0.52f) * nAmp * (0.65f + 0.25f * fb);
+            float dRing = abs(r - (rad + disp));
+            float bScale = (bi == 0) ? 1.0f : (0.55f / (0.75f + 0.35f * fb));
+            float wCur = cw * ((bi == 0) ? 1.0f : 0.65f);
+            coreSum += exp(-(dRing * dRing) / max(wCur * wCur * 0.6f, 0.2f)) * bScale;
+            glowSum += (exp(-dRing / max(gs * 0.38f, 1.0f)) * 0.85f + 0.35f / (1.0f + (dRing / gs) * (dRing / gs) * 3.0f)) * bScale;
+        }
+    }
+
+    float flick = 1.0f + clamp(flickerAmp, 0.0f, 1.0f) * (pb_noise1(time * 26.0f) * 2.0f - 1.0f);
+    float3 plasma = (float3(cR, cG, cB) * (coreSum * 2.5f) + float3(gR, gG, gB) * (glowSum * 1.2f))
+                  * (max(intensity, 0.0f) * flick);
+
+    float oa = pb_san(src.a, 0.0f, 1.0f);
+    float3 sRgb = float3(pb_san(src.r, 0.0f, 65000.0f), pb_san(src.g, 0.0f, 65000.0f), pb_san(src.b, 0.0f, 65000.0f));
+    float3 outRgb = (compMode < 0.5f) ? (sRgb + plasma) : plasma;
+    float pCov = saturate(max(plasma.r, max(plasma.g, plasma.b)));
+    float outA = (compMode < 0.5f) ? saturate(max(oa, pCov)) : pCov;
+    return float4(pb_san(outRgb.r, 0.0f, 65000.0f), pb_san(outRgb.g, 0.0f, 65000.0f), pb_san(outRgb.b, 0.0f, 65000.0f), outA);
+}
+]]
 
 local function safe_clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
@@ -364,22 +735,93 @@ local function safe_clamp(x, lo, hi, def)
     return x
 end
 
+local function hex_rgb(c, def)
+    local v = math.floor(safe_clamp(c, 0, 16777215, def))
+    return (math.floor(v / 65536) % 256) / 255.0, (math.floor(v / 256) % 256) / 255.0, (v % 256) / 255.0
+end
+
 local w, h = safe_clamp(obj.w, 0, 16384, 0), safe_clamp(obj.h, 0, 16384, 0)
 if w <= 0 or h <= 0 then return end
+if type(obj.pixelshader) ~= "function" then return end
 
-G.saber_plasma_sdf("object", "object", {
-    w = w, h = h,
-    time           = safe_clamp(obj.time, 0.0, 1e6, 0.0),
-    core_width     = safe_clamp(sb_core_w, 0.5, 32.0, 3.5),
-    glow_spread    = safe_clamp(sb_glow_r, 2.0, 160.0, 32.0),
-    intensity      = safe_clamp(sb_int, 0.0, 8.0, 2.2),
-    flicker_amp    = safe_clamp(sb_flicker, 0.0, 1.0, 0.35),
-    noise_scale    = safe_clamp(sb_nscale, 0.005, 0.15, 0.035),
-    noise_amp      = safe_clamp(sb_namp, 0.0, 48.0, 12.0),
-    core_color     = math.floor(safe_clamp(sb_core_col, 0, 16777215, 0xe0f8ff)),
-    glow_color     = math.floor(safe_clamp(sb_glow_col, 0, 16777215, 0x2288ff)),
-    composite_mode = math.floor(safe_clamp(sb_comp, 0, 1, 0)),
-})
+local mode    = math.floor(safe_clamp(sb_mode, 0, 2, 0) + 0.5)
+local core_w  = safe_clamp(sb_core_w, 0.5, 32.0, 3.5)
+local glow_r  = safe_clamp(sb_glow_r, 2.0, 160.0, 32.0)
+local inten   = safe_clamp(sb_int, 0.0, 8.0, 2.4)
+local flick   = safe_clamp(sb_flicker, 0.0, 1.0, 0.35)
+local nscale  = safe_clamp(sb_nscale, 0.005, 0.15, 0.035)
+local namp    = safe_clamp(sb_namp, 0.0, 64.0, 14.0)
+local cR, cG, cB = hex_rgb(sb_core_col, 0xe0f8ff)
+local gR, gG, gB = hex_rgb(sb_glow_col, 0x2288ff)
+local comp_m  = math.floor(safe_clamp(sb_comp, 0, 1, 0) + 0.5)
+local cur_t   = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local is_flt  = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+
+if mode == 0 then
+    -- Auto-expand non-filter objects so plasma glow bursts cleanly outside text/logos/circles
+    if (not is_flt) and sb_expand and sb_expand ~= 0 and type(obj.effect) == "function" then
+        local pad = math.min(96, math.floor(glow_r + namp + 4.0))
+        local max_px = math.max(0, math.floor((8192 - w) * 0.5))
+        local max_py = math.max(0, math.floor((8192 - h) * 0.5))
+        local px = math.min(pad, max_px)
+        local py = math.min(pad, max_py)
+        if px > 0 or py > 0 then
+            obj.effect("領域拡張", "上", py, "下", py, "左", px, "右", px)
+            local nw, nh = obj.w, obj.h
+            if type(nw) == "number" and type(nh) == "number" and nw > 0 and nh > 0 then
+                w, h = nw, nh
+            end
+        end
+    end
+
+    local src_m = math.floor(safe_clamp(sb_src, 0, 2, 0) + 0.5)
+    local eth   = safe_clamp(sb_eth, 0.02, 0.9, 0.18)
+    local ping, pong = "cache:aul2_pl_a", "cache:aul2_pl_b"
+    obj.copybuffer(ping, "object")
+    obj.copybuffer(pong, "object")
+    obj.pixelshader("ps_plasma_seed", ping, "object", { w, h, src_m, eth }, "copy", "dot")
+
+    -- Local JFA up to max(glow_r + namp + 16, 128) px reach (fast, zero external shader dependency)
+    local reach = math.min(math.max(w, h), math.max(128, math.floor(glow_r * 2.5 + namp * 2.0)))
+    local step_px = 1
+    while step_px * 2 <= reach do step_px = step_px * 2 end
+    local cur_src, cur_dst = ping, pong
+    while step_px >= 1 do
+        obj.pixelshader("ps_plasma_jfa", cur_dst, cur_src, { w, h, step_px, 0.0 }, "copy", "dot")
+        cur_src, cur_dst = cur_dst, cur_src
+        step_px = math.floor(step_px * 0.5)
+    end
+    obj.pixelshader("ps_plasma_contour", "object", { "object", cur_src }, {
+        w, h, cur_t, core_w, glow_r, inten, flick, nscale, namp, comp_m,
+        cR, cG, cB, gR, gG, gB
+    }, "copy", "clamp")
+else
+    local ax_v, ay_v
+    if mode == 1 then
+        pcall(function() obj.setanchor("sb_ax,sb_ay,sb_bx,sb_by", 0) end)
+        ax_v = safe_clamp(sb_ax, -2000.0, 2000.0, -220.0)
+        ay_v = safe_clamp(sb_ay, -2000.0, 2000.0, 0.0)
+    else
+        pcall(function() obj.setanchor("sb_cx,sb_cy", 0) end)
+        ax_v = safe_clamp(sb_cx, -2000.0, 2000.0, 0.0)
+        ay_v = safe_clamp(sb_cy, -2000.0, 2000.0, 0.0)
+    end
+    local bx_v = safe_clamp(sb_bx, -2000.0, 2000.0, 220.0)
+    local by_v = safe_clamp(sb_by, -2000.0, 2000.0, 0.0)
+    local b_cnt = math.floor(safe_clamp(sb_bolts, 1, 6, 3) + 0.5)
+    local br_v  = safe_clamp(sb_branch, 0.0, 1.0, 0.45)
+    local r_rad = safe_clamp(sb_rad, 10.0, 1200.0, 180.0)
+    local r_asp = safe_clamp(sb_aspect, 0.1, 3.0, 1.0)
+    obj.pixelshader("ps_plasma_bolt", "object", "object", {
+        w, h, mode, cur_t,
+        ax_v, ay_v, bx_v, by_v,
+        core_w, glow_r, inten, flick,
+        nscale, namp, b_cnt, br_v,
+        r_rad, r_asp, comp_m, cR,
+        cG, cB, gR, gG,
+        gB, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
 
 @光学フレア
 --information:Aul2Box 光とGI: 統合光学レンズフレア・アナモフィック光条・2.5D法線PBR再照明・グロー再照明・鏡面SSR v4.1
