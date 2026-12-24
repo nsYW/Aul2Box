@@ -384,17 +384,18 @@ def _audit_ffi_pixeldata_pinning(
                     f"UNPINNED_FFI_PIXELDATA_SCOPE: {label}:L{idx + 1} drops getpixeldata userdata without _G._AUL2_PIX_PIN or putpixeldata"
                 )
 
-    # Advisory check: verify each individual cast variable has its own pin/putpixeldata (not just a sibling buffer)
+    # Hard check: verify each individual cast variable has its own explicit _G._AUL2_PIX_PIN (scalar or table)
     for m in cast_matches:
         var = m.group(1) or m.group(2)
         if not var:
             continue
-        var_pinned = bool(re.search(rf"_G\._AUL2_PIX_PIN\s*=\s*{re.escape(var)}\b", lua_code))
-        var_put = bool(re.search(rf"putpixeldata\s*\([^)]*\b{re.escape(var)}\b", lua_code))
+        var_pinned = bool(
+            re.search(rf"_G\._AUL2_PIX_PIN\s*=\s*(?:{re.escape(var)}\b|\{{[^}}]*\b{re.escape(var)}\b[^}}]*\}})", lua_code)
+        )
         # Skip function parameters passed in from a caller-held pcall frame
         is_fn_param = bool(re.search(rf"function\s+[A-Za-z0-9_.:]*\s*\([^)]*\b{re.escape(var)}\b[^)]*\)", lua_code))
-        if not (var_pinned or var_put or is_fn_param):
-            advisory.append(f"FFI_PIX_VAR_UNPINNED ({var}): {label}")
+        if not (var_pinned or is_fn_param):
+            errors.append(f"FFI_PIX_VAR_UNPINNED ({var}): {label}")
 
     return len(cast_matches)
 
@@ -478,6 +479,7 @@ def gate2_hygiene_aul2_docs(
 
     eff_key_count = 0
     ffi_cast_checked = 0
+    all_script_labels: set[str] = set()
     for p in sorted(script_dir.rglob("*")):
         if not p.is_file():
             continue
@@ -491,10 +493,19 @@ def gate2_hygiene_aul2_docs(
         txt = p.read_text(encoding="utf-8", errors="replace")
         stem = p.stem
         blocks = split_bundle(txt, stem)
+        pack_labels: set[str] = set()
         for bn, body in blocks:
             ffi_cast_checked += _audit_ffi_pixeldata_pinning(
                 rel_s.as_posix(), bn, body, errors, advisory
             )
+            if not re.search(r"(?m)^--hidemenu\b", body):
+                lm = re.search(r"(?m)^--label:(.+)$", body)
+                if lm:
+                    lab = lm.group(1).strip()
+                    pack_labels.add(lab)
+                    all_script_labels.add(lab)
+        if len(pack_labels) > 1:
+            errors.append(f"SPLIT_PACK_LABELS: Script/{rel_s.as_posix()} -> {sorted(pack_labels)}")
         if stem.startswith("@"):
             fstem = stem[1:]
             keys = [f"{bn}@{fstem}" for bn, _ in blocks]
@@ -510,13 +521,22 @@ def gate2_hygiene_aul2_docs(
             else:
                 seen_keys[pair] = rel_s.as_posix()
 
-    # Lint all .aul2 localization files
+    # Also audit aul2box.lua for FFI pixeldata pinning
+    core_lua = script_dir / "aul2box.lua"
+    if core_lua.is_file():
+        ffi_cast_checked += _audit_ffi_pixeldata_pinning(
+            "aul2box.lua", "aul2box.lua", core_lua.read_text(encoding="utf-8", errors="replace"), errors, advisory
+        )
+
+    # Lint all .aul2 localization files & verify 100% --label: translation coverage in [Effect]
     lang_dir = repo_root / "Language"
     aul2_files = sorted(lang_dir.glob("*.aul2")) if (lang_dir.is_dir() and not skip_docs) else []
     aul2_sections = 0
+    effect_keys_by_lang: dict[str, set[str]] = {p: set() for p in LANG_PREFIXES}
     for lf in aul2_files:
         if lf.name in BASE_LANG_FILENAMES:
             errors.append(f"BASE_AUL2_OVERWRITE: Language/{lf.name}")
+        lang_pfx = next((p for p in LANG_PREFIXES if lf.name.startswith(p + ".")), None)
         txt = lf.read_text(encoding="utf-8", errors="replace")
         cur_sec: str | None = None
         sec_keys: set[str] = set()
@@ -537,8 +557,15 @@ def gate2_hygiene_aul2_docs(
                 if k in sec_keys:
                     errors.append(f"AUL2_DUP_KEY: {lf.name}:{ln_no} [{cur_sec}] {k}")
                 sec_keys.add(k)
+                if cur_sec == "Effect" and lang_pfx:
+                    effect_keys_by_lang[lang_pfx].add(k)
             else:
                 errors.append(f"AUL2_BAD_LINE: {lf.name}:{ln_no}: {ln[:40]}")
+    if aul2_files:
+        for lp in LANG_PREFIXES:
+            for lab in sorted(all_script_labels):
+                if lab not in effect_keys_by_lang[lp]:
+                    errors.append(f"UNTRANSLATED_LABEL ({lp}): [Effect] missing '{lab}'")
 
     # Markdown relative link & anchor verification
     md_files = (

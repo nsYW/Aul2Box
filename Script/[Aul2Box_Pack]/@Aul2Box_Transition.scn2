@@ -398,6 +398,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
             }, "copy", "clamp")
             local ok_g, ptr, pw, ph = pcall(obj.getpixeldata, mname, "rgba")
             if ok_g and ptr and pw == gw and ph == gh then
+                _G._AUL2_PIX_PIN = ptr
                 local u8 = ffi.cast("uint8_t*", ptr)
                 local cur_row = ffi.new("float[?]", gw + 2)
                 local nxt_row = ffi.new("float[?]", gw + 2)
@@ -436,6 +437,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
                     end
                 end
                 obj.putpixeldata(mname, ptr, gw, gh, "rgba")
+                _G._AUL2_PIX_PIN = nil
                 obj.pixelshader("scn_fs_apply", "object", { buf_a, buf_b, mname }, {
                     0.0, 0.0, 0.0, 0.0
                 }, "copy", "dot")

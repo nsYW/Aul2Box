@@ -4793,6 +4793,7 @@ do
         obj.clearbuffer("tempbuffer", N * N, N, 0x000000)
         local pdata, pw, ph = obj.getpixeldata("tempbuffer", "rgba")
         if pdata and HAS_FFI then
+            _G._AUL2_PIX_PIN = pdata
             local ptr = ffi.cast("uint8_t*", pdata)
             local d, k = lut.data, 1
             for bi = 0, N - 1 do
@@ -4809,6 +4810,7 @@ do
                 end
             end
             obj.putpixeldata("tempbuffer", pdata, pw, ph, "rgba")
+            _G._AUL2_PIX_PIN = nil
         else
             local nat = B.core()
             if nat and raw_type(nat.lut3d_fill_strip) == "function" and pdata then

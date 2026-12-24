@@ -1,6 +1,6 @@
 @パペット
 --information:Aul2Box Lens: パペットピン変形 (2〜12ピン・剛性重み・ピン深度重畳ソート・Native/GPU MLS) v3.2
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --require:2003500
 --track@pp_count:ピン数,2,12,4,1
 --select@pp_model:変形方式=0,剛体=0,相似=1,弾性=2
@@ -495,7 +495,7 @@ end
 
 @レンズ歪み
 --information:Aul2Box Lens: Brown-Conrady・魚眼・光学補償・極座標・7波長色収差・ビネット v3.0
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@ln_mode:種類=0,通常歪=0,魚眼=1,光学補正=2,極座標=3
@@ -906,7 +906,7 @@ end
 
 @四点透視
 --information:Aul2Box Lens: DLTホモグラフィ四点透視ピン補正 v3.0
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@sampler:補間=1,双線形=0,CR5=1,Lcz3=2,RGSS=3,EWA=4
@@ -1199,7 +1199,7 @@ obj.pixelshader("dlt_homography", "object", "object", {
 
 @等角変形
 --information:Aul2Box Lens: 解析SampleGrad メビウス変換・Droste渦巻・ポアンカレ双曲円板 v3.0
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@cf_mode:種類=0,メビウス=0,渦巻=1,双曲円板=2
@@ -1415,7 +1415,7 @@ end
 
 @タイル配置
 --information:Aul2Box Lens: AEモーションタイル & 4方向シームレスミラー v3.0
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --track@mt_cx:中心X,-2000,2000,0,0.5
@@ -1569,7 +1569,7 @@ obj.pixelshader("motion_tile_hdr", "object", "cache:aul2_mt_src", {
 
 @光学波紋
 --information:Aul2Box Lens: 猫目ボケ・慣性揺れ・UV変位・硝子球・波紋・乱流ワープ(OpenSimplex2S/Curl/Gabor/Phasor/POM/頁) v3.3
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@ow_mode:種類=0,ピンチ=0,ぷよ揺れ=1,波紋495=2,曲面巻=3,巻物=4,光学迷彩=5,硝子球=6,猫目ボケ=7,慣性揺れ=8,UV変位=9,乱流ワープ=10
@@ -2390,7 +2390,7 @@ end
 
 @伸縮と変形
 --information:Aul2Box Lens: 各辺伸縮・回転万華鏡(GPU)・3D蝶羽ばたき・音多角形変形・360度方位ミラー(GPU) v3.2
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --require:2003500
 --select@sd_mode:変形種=0,各辺伸縮=0,回転万華鏡=1,蝶3D=2,音多角形=3,方位ミラー=4
 --group@grp_es:各辺伸縮,true
@@ -2751,7 +2751,7 @@ end
 
 @風揺れ布
 --information:Aul2Box Lens: 振り子風揺れ＋横反復・4辺固定3D Simplex-fBm旗なびき(法線照明)・格子揺らぎ(GPU) v3.2
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --require:2003500
 --select@wc_mode:揺れ種=0,風揺れ=0,3D旗なびき=1,格子揺らぎ=2
 --group@grp_wd:風揺れ,true
@@ -3125,7 +3125,7 @@ if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
 
 @画像モーフ
 --information:Aul2Box Lens: 双方向MLS2D画像モーフ・多角網3D変形・多角境界弾性ぷるん(GPU) v3.2
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --require:2003500
 --select@im_mode:変形種=0,2Dモーフ=0,多角網変形=1,弾性ぷるん=2
 --track@im_prog:進行度,0,100,50,0.2
@@ -3650,7 +3650,7 @@ end
 
 @輝度伸縮光
 --information:Aul2Box Lens: GPU HLSL 輝度駆動放射伸縮押出 ＋ 体積光の壁投影 (輝度マップ連動) v3.2
---label:Aul2Box\レンズ変形
+--label:Aul2Box\変形
 --filter
 --require:2003500
 --select@lb_mode:演出種=0,輝度伸縮=0,光の壁=1,複合演出=2

@@ -2030,7 +2030,7 @@ elseif mode == 1 then
 else
     local sc_mod = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
     if not sc_mod or raw_type(sc_mod.ccl_label) ~= "function" then return end
-    local d, pw, ph = obj.getpixeldata("object")
+    local d, pw, ph = obj.getpixeldata("object", "rgba")
     if not d or pw <= 0 or ph <= 0 then return end
     local ath = math_floor(safe_clamp(ccl_ath, 1, 255, 16))
     local conn = (math_floor(safe_clamp(ccl_conn, 4, 8, 8)) >= 8) and 8 or 4
@@ -2059,8 +2059,9 @@ else
         local bw, bh = x1 - x0 + 1, y1 - y0 + 1
         if bw > 0 and bh > 0 and x0 >= 0 and y0 >= 0 and x1 < pw and y1 < ph then
             obj.setoption("drawtarget", "tempbuffer", bw, bh)
-            local td = obj.getpixeldata("tempbuffer")
+            local td = obj.getpixeldata("tempbuffer", "rgba")
             if td then
+                _G._AUL2_PIX_PIN = { d, td }
                 local dst_u32 = ffi.cast("uint32_t*", td)
                 for ly = 0, bh - 1 do
                     local sy_off, dy_off = (y0 + ly) * pw, ly * bw
@@ -2069,7 +2070,8 @@ else
                         dst_u32[dy_off + lx] = (labels[sy_off + sx + 1] == ci) and src_u32[sy_off + sx] or 0
                     end
                 end
-                obj.putpixeldata("tempbuffer", td, bw, bh)
+                obj.putpixeldata("tempbuffer", td, bw, bh, "rgba")
+                _G._AUL2_PIX_PIN = d
                 obj.copybuffer("object", "tempbuffer")
                 obj.setoption("drawtarget", "framebuffer")
                 local cx, cy = x0 + bw * 0.5 - hw, y0 + bh * 0.5 - hh

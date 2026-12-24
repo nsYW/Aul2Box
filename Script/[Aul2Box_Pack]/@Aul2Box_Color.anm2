@@ -2962,12 +2962,13 @@ local function run_error_diffusion_ffi(buf_name, kernel_id, ch_mode, lv, th01, d
     local ok_g, data, pw, ph = pcall(obj.getpixeldata, buf_name, "rgba")
     if not ok_g or not data or not pw or not ph or pw <= 0 or ph <= 0 then return false end
     if pw * ph > 1048576 then return false end
+    _G._AUL2_PIX_PIN = data
     local px = ffi.cast("uint8_t*", data)
     local row_len = pw + 4
     local ch_cnt = (ch_mode == 0 and lv <= 1) and 1 or 3
     local row_stride = row_len * ch_cnt
     local ok_b, err_buf = pcall(ffi.new, "float[?]", 3 * row_stride)
-    if not ok_b or not err_buf then return false end
+    if not ok_b or not err_buf then _G._AUL2_PIX_PIN = nil; return false end
 
     local dr8, dg8, db8 = dr * 255.0, dg * 255.0, db * 255.0
     local lr8, lg8, lb8 = lr * 255.0, lg * 255.0, lb * 255.0
@@ -3137,6 +3138,7 @@ local function run_error_diffusion_ffi(buf_name, kernel_id, ch_mode, lv, th01, d
         end
     end
     obj.putpixeldata(buf_name, data, pw, ph, "rgba")
+    _G._AUL2_PIX_PIN = nil
     return true
 end
 

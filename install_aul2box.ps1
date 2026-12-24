@@ -364,6 +364,24 @@ foreach ($pref in $LangPrefixes) {
     }
 }
 
+# 5. Migrate stale cached menu label (Aul2Box\LensDeform -> Aul2Box\Deform) in aviutl2.ini when AviUtl2 is closed
+$iniPath = Join-Path $DataDir "aviutl2.ini"
+if (Test-Path -LiteralPath $iniPath) {
+    $oldLbl = "label=Aul2Box\" + (-join [char[]]@(0x30EC,0x30F3,0x30BA,0x5909,0x5F62))
+    $newLbl = "label=Aul2Box\" + (-join [char[]]@(0x5909,0x5F62))
+    $iniRaw = [System.IO.File]::ReadAllText($iniPath, (New-Object System.Text.UTF8Encoding($false)))
+    if ($iniRaw.Contains($oldLbl)) {
+        $running = Get-Process -Name "aviutl2" -ErrorAction SilentlyContinue
+        if ($running) {
+            Write-Warning "AviUtl2 is currently running; close AviUtl2 and re-run install_aul2box.ps1 to merge cached legacy lens-deform labels into Deform in aviutl2.ini."
+        } else {
+            $iniNew = $iniRaw.Replace($oldLbl, $newLbl)
+            [System.IO.File]::WriteAllText($iniPath, $iniNew, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host "[Aul2Box] Migrated cached legacy deform labels in aviutl2.ini."
+        }
+    }
+}
+
 # Write manifest for clean -Uninstall
 $manifestObj = [ordered]@{
     schema_version = 1
