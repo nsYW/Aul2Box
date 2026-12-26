@@ -32,6 +32,9 @@ CASES = {
     "split": ("Motion.anm2", "分割登場"),
     "scroll": ("Motion.anm2", "巻物と渦3D"),
     "burst": ("Motion.anm2", "弾幕と追向"),
+    "pieces": ("Motion.anm2", "形状分割"),
+    "stretch": ("Stylize.anm2", "引き延ばし"),
+    "tunnel": ("Model3D.obj2", "3Dトンネル"),
     "text_fx": ("Text.anm2", "TA定番演出"),
     "variable": ("Utility.anm2", "可変動画"),
     "brush": ("Mask.anm2", "筆跡マスク"),
@@ -77,6 +80,74 @@ local function sample()
     return o
 end
 do
+    local lib=require("aul2box")
+    local function area(x,y,z)
+        return (y[1]-x[1])*(z[2]-x[2])-(z[1]-x[1])*(y[2]-x[2])
+    end
+    for shape,count in ipairs({24,6,4,48,24,24,24}) do
+        local pieces=lib.split_geometry(961,541,shape-1,6,4,123)
+        assert(#pieces==count)
+        local total=0
+        for _,p in ipairs(pieces) do
+            for i=1,#p.verts,3 do
+                total=total+math.abs(area(p.verts[i],p.verts[i+1],p.verts[i+2]))/2
+            end
+            for _,v in ipairs(p.verts) do
+                assert(math.abs(v[1]+p.x+480.5-961*v[4])<1e-6)
+                assert(math.abs(v[2]+p.y+270.5-541*v[5])<1e-6)
+            end
+        end
+        assert(math.abs(total-961*541)<1e-5,"piece coverage "..shape)
+    end
+    local o,n=sample(),0
+    o.w,o.h,o.ox,o.oy=960,540,10,-5
+    o.multiobject=function(count,fn)
+        for i=0,count-1 do o.index=i; fn() end
+    end
+    o.drawpoly=function(v,k) assert(#v%3==0 and k==3); n=n+1 end
+    run("pieces",o,{pc_shape=4})
+    assert(n==24 and o.ox==10 and o.oy==-5)
+    local graph=lib.plexus_graph(.5)
+    local function point(i) return i%2,math.floor(i/2),0,1,1,1,1 end
+    graph.link(1,2,.75); graph.link(2,3,1)
+    assert(graph.draw(o,point)==0)
+    graph.link(3,1,1)
+    o.drawpoly=function(v,k) assert(#v==3 and k==3 and v[1][7]==.375) end
+    assert(graph.draw(o,point)==1)
+    for _,opt in ipairs({{0,1,374,175,-67,20},{1,1,374,175,67,-20},{2,1,376,175,0,0},
+                           {0,0,240,135,0,0},{0,1,240,135,0,0,true}}) do
+        local s=sample()
+        s.w,s.h,s.cx,s.cy=240,135,7,-4
+        local w,h=s.w,s.h
+        s.getinfo=function(k)
+            if k=="filter" then return opt[7] or false end
+            if k=="image_max" then return 4096,4096 end
+        end
+        s.clearbuffer=function(_,x,y) w,h=x,y end
+        s.pixelshader=function(name,_,src,c)
+            assert(name=="ps_pixel_stretch" and src=="object" and c[1]==240 and c[2]==135)
+        end
+        run("stretch",s,{st_mode=1,st_amt=52,st_pos=10,st_ang=-16,st_side=opt[1],st_expand=opt[2]})
+        assert(w==opt[3] and h==opt[4] and s.cx==7+opt[5] and s.cy==-4+opt[6],w.."x"..h)
+    end
+    for _,t in ipairs({0,.01,.81,.8334,1.64}) do
+        local s,covered=sample(),{}
+        s.time=t
+        s.drawpoly=function(verts,kind)
+            assert(kind==3)
+            for i=1,#verts,3 do
+                local a,b,c=verts[i],verts[i+1],verts[i+2]
+                for k,p in ipairs({{-479,-269},{479,-269},{479,269},{-479,269}}) do
+                    if not covered[k] then
+                        local u,v,w=area(a,b,p),area(b,c,p),area(c,a,p)
+                        covered[k]=(math.min(u,v,w)>=0 or math.max(u,v,w)<=0)
+                    end
+                end
+            end
+        end
+        run("tunnel",s,{tn_w=960,tn_h=540,tn_rad=120,tn_fov=110,tn_segz=4,tn_emit=0})
+        for i=1,4 do assert(covered[i],"near wall missing at "..t) end
+    end
     local function mesh(key,settings)
         local o,verts=sample(),{}
         o.w,o.h,o.screen_w,o.screen_h=320,180,320,180
@@ -120,7 +191,7 @@ do
             o.frame,o.time,o.screen_w,o.screen_h=0,0,1280,720
             o.getpixel=function() return 1280,720 end
             o.draw=function(x,y,_,s) count=count+1; scale=s; radius=math.sqrt(x*x+y*y) end
-            options.dm_mode=mode
+            options.dm_mode,options.dm_loop=mode,0
             run("burst",o,options)
             assert(count==32)
             return scale,radius
@@ -129,6 +200,18 @@ do
         assert(zoom>0 and zoom<1 and r>0)
         zoom,r=first({dm_radius=0,dm_size=100})
         assert(zoom==1 and r==0)
+    end
+    for _,time in ipairs({0,1.5,8.75,100}) do
+        local o,count,radii=sample(),0,{}
+        o.time,o.screen_w,o.screen_h=time,960,540
+        o.draw=function(x,y,z,s,a)
+            local r=math.sqrt(x*x+y*y)
+            assert(r<=270 and a>0 and a<=1)
+            count=count+1
+            if count%32==1 then radii[#radii+1]=r end
+        end
+        run("burst",o,{dm_mode=1})
+        assert(count==96 and radii[1]~=radii[2] and radii[2]~=radii[3])
     end
     local o=sample()
     o.getvalue=function(k,t) return k=="z" and 50*t or 0 end
@@ -238,6 +321,9 @@ do
 end
 do
     local lib=require("aul2box")
+    local pcm={-32768,16384,32767}
+    local unit=lib.unit_pcm(pcm,2)
+    assert(#unit==2 and unit[1]==-1 and unit[2]==0.5 and pcm[2]==16384)
     local buf={10,20,30,40}
     local full,n,sr,view=lib.read_audio_block(function()return 2,48000,buf end,"pcm",2048)
     assert(full and n==2 and sr==48000 and #view==2 and #buf==4 and view[2]==20)

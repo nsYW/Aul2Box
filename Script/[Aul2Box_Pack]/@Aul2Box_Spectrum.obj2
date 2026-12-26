@@ -6,6 +6,7 @@
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
+--file@vis_file:参照音声
 --track@vis_gain:高さ倍率,0.1,10,1.8,0.05
 --track@vis_decay:平滑減衰,0.05,0.98,0.78,0.01
 --hide@vis_decay:bar_mode>3
@@ -110,9 +111,9 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
-    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
-    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+    return G.read_audio_block(obj.getaudio, kind, limit, source)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
@@ -173,13 +174,14 @@ end
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
 local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
 _G._AU2_VIS_BAR = _G._AU2_VIS_BAR or {}
 _G._AU2_VIS_BAR_SEQ = (_G._AU2_VIS_BAR_SEQ or 0) + 1
 local sr_sig = math_floor(sr + 0.5)
-local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
+local vkey = source .. ":" .. tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_BAR[vkey]
 local first, duration = obj.frame_s or 0, obj.totalframe or 0
@@ -814,6 +816,7 @@ end
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
+--file@vis_file:参照音声
 --track@vis_gain:高さ倍率,0.1,10,1.8,0.05
 --track@vis_decay:平滑減衰,0.05,0.98,0.78,0.01
 --colorlist@vis_cols:低域色|中域色|高域色,0x38bdf8|0xa855f7|0xf43f5e,6,position
@@ -894,9 +897,9 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
-    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
-    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+    return G.read_audio_block(obj.getaudio, kind, limit, source)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
@@ -945,13 +948,14 @@ end
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
 local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
 _G._AU2_VIS_RING = _G._AU2_VIS_RING or {}
 _G._AU2_VIS_RING_SEQ = (_G._AU2_VIS_RING_SEQ or 0) + 1
 local sr_sig = math_floor(sr + 0.5)
-local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
+local vkey = source .. ":" .. tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_RING[vkey]
 local first, duration = obj.frame_s or 0, obj.totalframe or 0
@@ -1213,6 +1217,7 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --track@canvas_w:出力幅,256,3840,1280,8
 --track@canvas_h:出力高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:出力寸法
+--file@vis_file:参照音声
 --track@vis_gain:振幅倍率,0.1,10,1.8,0.05
 --colorlist@vis_cols:始点色|中間色|終点色,0x38bdf8|0xa855f7|0xf43f5e,6,position
 --check@vis_mirror:鏡像対称,1
@@ -1287,9 +1292,9 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
-    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
-    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+    return G.read_audio_block(obj.getaudio, kind, limit, source)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
@@ -1349,7 +1354,7 @@ local has_pcm = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 
 _G._AU2_VIS_OSC = _G._AU2_VIS_OSC or {}
 _G._AU2_VIS_OSC_SEQ = (_G._AU2_VIS_OSC_SEQ or 0) + 1
-local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)))
+local vkey = source .. ":" .. tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)))
 local vst = _G._AU2_VIS_OSC[vkey]
 local first, duration = obj.frame_s or 0, obj.totalframe or 0
 if not vst or first ~= vst.first or duration ~= vst.duration or frame < vst.last_frame or
@@ -1507,6 +1512,7 @@ if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object"
 --track@v3_w:出力幅,256,3840,1280,8
 --track@v3_h:出力高,256,2160,720,8
 --trackgroup@v3_w,v3_h:出力寸法
+--file@vis_file:参照音声
 --track@v3_gain:音量倍率,0.1,10,2.0,0.05
 --track@v3_decay:平滑減衰,0.05,0.98,0.76,0.01
 --track@v3_res:解像度,8,72,28,1
@@ -1596,9 +1602,9 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
-    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
-    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+    return G.read_audio_block(obj.getaudio, kind, limit, source)
 end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
@@ -1655,13 +1661,14 @@ end
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
 local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
 _G._AU2_VIS_3D = _G._AU2_VIS_3D or {}
 _G._AU2_VIS_3D_SEQ = (_G._AU2_VIS_3D_SEQ or 0) + 1
 local sr_sig = math_floor(sr + 0.5)
-local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
+local vkey = source .. ":" .. tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_3D[vkey]
 local first, duration = obj.frame_s or 0, obj.totalframe or 0

@@ -443,8 +443,8 @@ end
 
 -- Respect the returned count even when a host reuses a larger buffer.
 -- Never edit host-owned samples or feed stale tail data into native MIR.
-function B.read_audio_block(reader, kind, limit)
-    local ok, n, rate, buf = pcall(reader, nil, "audiobuffer", kind, limit)
+function B.read_audio_block(reader, kind, limit, source)
+    local ok, n, rate, buf = pcall(reader, nil, source or "audiobuffer", kind, limit)
     if not ok or raw_type(buf) ~= "table" or raw_type(n) ~= "number" or
        not (n >= 1 and n < math.huge) then return false, 0 end
     n = math_min(math_floor(n), #buf, limit)
@@ -463,6 +463,14 @@ function B.read_audio_block(reader, kind, limit)
         if copy then copy[i] = x end
     end
     return true, n, rate, copy or buf
+end
+
+-- AviUtl2 supplies signed 16-bit amplitude, whereas CQT and its Lua fallback
+-- consume unit amplitude. Preserve the raw host block for other audio readers.
+function B.unit_pcm(buf, count)
+    local out = {}
+    for i = 1, count do out[i] = buf[i] / 32768.0 end
+    return out
 end
 
 function B.audio_native()
@@ -11559,6 +11567,1911 @@ function B.draw_split_tiles(o, w, h, count, transform)
     end
     flush()
     if not drawn then o.alpha = 0.0 end
+end
+
+function B.text_anim(obj, cfg)
+
+
+    local G = B
+    if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
+    local EASE = G.easing
+
+    local math_abs   = math.abs
+    local math_atan2 = math.atan2
+    local math_cos   = math.cos
+    local math_exp   = math.exp
+    local math_floor = math.floor
+    local math_max   = math.max
+    local math_min   = math.min
+    local math_pi    = math.pi
+    local math_sin   = math.sin
+    local math_sqrt  = math.sqrt
+    local TWO_PI     = 2.0 * math_pi
+    local DEG2RAD    = math_pi / 180.0
+    local RAD2DEG    = 180.0 / math_pi
+
+    local function safe_clamp(x, lo, hi, def)
+        if type(x) ~= "number" or not (x >= -1e300 and x <= 1e300) then return def end
+        if not (x >= lo) then return lo end
+        if not (x <= hi) then return hi end
+        return x
+    end
+
+    local function sat01(x)
+        if not (x >= 0.0) then return 0.0 end
+        if not (x <= 1.0) then return 1.0 end
+        return x
+    end
+
+    local function safe_rgb(col, def_hex)
+        local c = math_floor(safe_clamp(col, 0, 16777215, def_hex or 0x38bdf8))
+        return G.hex_to_rgb(c)
+    end
+
+    local function eval_pole_zero(u, f_hz, z_damp, r_resp)
+        if u <= 0.0 then return 0.0 end
+        local w0 = TWO_PI * math_max(f_hz, 0.05)
+        local z  = math_max(z_damp, 0.01)
+        local rv = r_resp or 0.0
+        local zw = z * w0
+        if math_abs(z - 1.0) < 1e-5 then
+            local e = math_exp(-w0 * u)
+            return 1.0 - e * (1.0 + (1.0 - rv) * w0 * u)
+        elseif z < 1.0 then
+            local sq = math_sqrt(1.0 - z * z)
+            local wd = w0 * sq
+            local e  = math_exp(-zw * u)
+            local k  = (z * (1.0 - rv)) / sq
+            return 1.0 - e * (math_cos(wd * u) + k * math_sin(wd * u))
+        else
+            local g = w0 * math_sqrt(z * z - 1.0)
+            local p1 = -zw + g
+            local p2 = -zw - g
+            local rz = rv * zw
+            local inv_dp = 1.0 / (p2 - p1)
+            return 1.0 - ((p2 + rz) * math_exp(p1 * u) - (p1 + rz) * math_exp(p2 * u)) * inv_dp
+        end
+    end
+
+    local function poyoyon_eval(iv, frc)
+        local n = frc * 2.0 + 1.0
+        if n <= 1.0 then
+            return iv * iv
+        elseif iv > 1.0 - 1.0 / n then
+            return 1.0 - (1.0 - iv) * n
+        else
+            local q = iv * n / (n - 1.0)
+            return math_sin((q - 1.0) * (n - 1.0) * math_pi) * q * 0.4 / (1.0 + (1.0 - q) * 3.0)
+        end
+    end
+
+    local function get_order_rank(ci, total_n, ord, seed_v)
+        if total_n <= 1 then return 0 end
+        if ord == 1 then
+            return (total_n - 1) - ci
+        elseif ord == 2 then
+            local mid = (total_n - 1) * 0.5
+            return math_abs(ci - mid) * 2.0
+        elseif ord == 3 then
+            local perm = {}
+            for k = 0, total_n - 1 do perm[k + 1] = k end
+            for k = total_n - 1, 1, -1 do
+                local r = G.philox4x32(k + 1, seed_v, 53, 97, 13, 29)
+                local j = math_floor(r * (k + 1))
+                if j > k then j = k end
+                perm[k + 1], perm[j + 1] = perm[j + 1], perm[k + 1]
+            end
+            return perm[ci + 1] or ci
+        elseif ord == 4 then
+            local mid = (total_n - 1) * 0.5
+            return (mid - math_abs(ci - mid)) * 2.0
+        elseif ord == 5 then
+            local u0 = G.philox4x32(ci + 1, seed_v, 19, 37, 5, 11)
+            return u0 * (total_n - 1)
+        end
+        return ci
+    end
+
+    local function run_cat_0()
+        local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+        local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+        local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+        local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+        local totalt = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 1.0), 0.01)
+        local sd = math_floor(safe_clamp(cfg.ta_seed, 1, 99999, 100))
+
+        obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+
+        local p_id = math_floor(safe_clamp(cfg.preset, 0, 26, 0))
+        local prog = safe_clamp(cfg.progress, 0.0, 100.0, 100.0)
+        local cdel = safe_clamp(cfg.char_delay, 0.0, 2.0, 0.04)
+        local cord = math_floor(safe_clamp(cfg.char_order, 0, 5, 0))
+        local adur = safe_clamp(cfg.auto_dur, 0.05, 10.0, 0.85)
+        local start_del = safe_clamp(cfg.m0_start, 0.0, 30.0, 0.0)
+        local sync_fin = (safe_clamp(cfg.m0_sync, 0, 1, 0) >= 0.5)
+        local odur = safe_clamp(cfg.out_dur, 0.0, 10.0, 0.0)
+        local oflip = (safe_clamp(cfg.out_flip, 0, 1, 1) >= 0.5)
+        local swait = safe_clamp(cfg.spin_wait, 0.0, 10.0, 0.0)
+        local svel  = safe_clamp(cfg.spin_vel, -1440.0, 1440.0, 360.0)
+        local sdist = safe_clamp(cfg.spin_dist, 0.0, 2000.0, 0.0)
+        local sang  = safe_clamp(cfg.spin_ang, -360.0, 360.0, 0.0)
+        local sang_rnd = (safe_clamp(cfg.spin_ang_rnd, 0, 1, 0) >= 0.5)
+        local sconst = (safe_clamp(cfg.spin_const, 0, 1, 0) >= 0.5)
+        local sx_on = (safe_clamp(cfg.spin_x, 0, 1, 0) >= 0.5) and 1.0 or 0.0
+        local sy_on = (safe_clamp(cfg.spin_y, 0, 1, 0) >= 0.5) and 1.0 or 0.0
+        local sz_on = (safe_clamp(cfg.spin_z, 0, 1, 1) >= 0.5) and 1.0 or 0.0
+        local amp  = safe_clamp(cfg.p6_amp, 0.0, 1000.0, 140.0)
+        local spd  = safe_clamp(cfg.p6_speed, 0.1, 10.0, 1.0)
+        local pad  = safe_clamp(cfg.p6_pad, 0.0, 200.0, 16.0)
+        local bg_a = safe_clamp(cfg.p6_alpha_bg, 0.0, 100.0, 85.0) * 0.01
+        local rev  = (safe_clamp(cfg.p6_reverse, 0, 1, 0) >= 0.5)
+        local use_tp = (safe_clamp(cfg.use_time_prog, 0, 1, 1) >= 0.5)
+        local df   = safe_clamp(cfg.dyn_f, 0.2, 12.0, 2.4)
+        local dz   = safe_clamp(cfg.dyn_z, 0.05, 2.5, 0.55)
+        local dr   = safe_clamp(cfg.dyn_r, -3.0, 3.0, 0.4)
+        local c1r, c1g, c1b = safe_rgb(cfg.p6_col1, 0xfacc15)
+        local c2r, c2g, c2b = safe_rgb(cfg.p6_col2, 0xec4899)
+        local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
+        local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+        local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
+
+        local rank = get_order_rank(idx, num, cord, sd)
+        local max_rank = math_max(num - 1, 0)
+        local delay_t = rank * cdel
+        local t_eff = math_max(0.0, t - start_del)
+
+        local local_t, local_u
+        if use_tp then
+            local dur = math_max(adur / spd, 0.05)
+            if sync_fin and max_rank > 0 then
+                local end_t = dur + max_rank * cdel
+                local c_dur = math_max(0.05, end_t - delay_t)
+                local_t = t_eff * spd - delay_t
+                local_u = G.saturate(local_t / c_dur)
+            else
+                local_t = t_eff * spd - delay_t
+                local_u = G.saturate(local_t / dur)
+            end
+        else
+            local p01 = G.saturate(prog * 0.01)
+            local total_span = 1.0 + max_rank * cdel
+            if sync_fin and max_rank > 0 then
+                local c_span = math_max(0.05, total_span - delay_t)
+                local_t = (p01 * total_span - delay_t) / c_span
+                local_u = G.saturate(local_t)
+            else
+                local_t = p01 * total_span - delay_t
+                local_u = G.saturate(local_t)
+            end
+        end
+
+        local u = local_u
+        local lt = local_t
+        local io_sgn = 1.0
+        local is_exit_phase = false
+        if rev then
+            if use_tp then
+                local rem = (totalt - t) * spd - delay_t
+                local dur = math_max(adur / spd, 0.05)
+                local c_dur = (sync_fin and max_rank > 0) and math_max(0.05, dur + max_rank * cdel - delay_t) or dur
+                u = G.saturate(rem / c_dur)
+                lt = rem
+                is_exit_phase = true
+            else
+                u = 1.0 - u
+                is_exit_phase = true
+            end
+        elseif odur > 0.005 and use_tp then
+            local dur_o = math_max(odur / spd, 0.05)
+            local c_duro = (sync_fin and max_rank > 0) and math_max(0.05, dur_o + max_rank * cdel - delay_t) or dur_o
+            local rem_o = (totalt - t) * spd - delay_t
+            local u_out = G.saturate(rem_o / c_duro)
+            if u_out < u then
+                u = u_out
+                lt = rem_o
+                is_exit_phase = true
+                if oflip then io_sgn = -1.0 end
+            end
+        end
+
+        local u_global = use_tp
+            and G.saturate((t_eff * spd) / math_max(adur + max_rank * cdel, 0.05))
+            or G.saturate(prog * 0.01)
+        if rev then u_global = 1.0 - u_global end
+
+        local u_norm = (num > 1) and (idx / (num - 1)) or 0.5
+        local r0, r1, r2, r3 = G.philox4x32(idx + 1, sd, p_id + 13, 41, 7, 19)
+
+        if p_id == 25 then
+            local ez = math_floor(safe_clamp(cfg.m0_ease, 0, 41, 0))
+            local e_val
+            if ez == 0 then
+                if u <= 0.0 then
+                    e_val = 0.0
+                elseif u >= 1.0 and (rev or not use_tp) then
+                    e_val = 1.0
+                else
+                    local sim_u = (use_tp and not rev) and math_max(0.0, lt / math_max(adur / spd, 0.05)) or u
+                    e_val = eval_pole_zero(sim_u, df, dz, dr)
+                end
+            elseif EASE and type(EASE[ez]) == "function" then
+                e_val = EASE[ez](u, 0.0, 1.0, 1.0)
+            else
+                e_val = u * u * (3.0 - 2.0 * u)
+            end
+            local inv = 1.0 - e_val
+            local alt_on = (safe_clamp(cfg.m0_alt_xy, 0, 1, 0) >= 0.5)
+            local alt_s = (alt_on and ((idx % 2) == 1)) and -1.0 or 1.0
+            local use_out = is_exit_phase and (safe_clamp(cfg.m0_out_sep, 0, 1, 0) >= 0.5)
+            local tx_i = use_out and safe_clamp(cfg.m0_oox, -2000.0, 2000.0, 0.0) or (safe_clamp(cfg.m0_ox, -2000.0, 2000.0, 0.0) * io_sgn)
+            local ty_i = use_out and safe_clamp(cfg.m0_ooy, -2000.0, 2000.0, -64.0) or (safe_clamp(cfg.m0_oy, -2000.0, 2000.0, 64.0) * io_sgn)
+            local tz_i = use_out and safe_clamp(cfg.m0_ooz, -2000.0, 2000.0, 0.0) or (safe_clamp(cfg.m0_oz, -2000.0, 2000.0, 0.0) * io_sgn)
+            local rx_i = use_out and safe_clamp(cfg.m0_orx, -720.0, 720.0, 0.0) or (safe_clamp(cfg.m0_rx, -720.0, 720.0, 0.0) * io_sgn)
+            local ry_i = use_out and safe_clamp(cfg.m0_ory, -720.0, 720.0, 0.0) or (safe_clamp(cfg.m0_ry, -720.0, 720.0, 0.0) * io_sgn)
+            local rz_i = use_out and safe_clamp(cfg.m0_orz, -720.0, 720.0, 24.0) or (safe_clamp(cfg.m0_rz, -720.0, 720.0, -24.0) * io_sgn)
+            local sc_i = use_out and safe_clamp(cfg.m0_oscale, 0.0, 400.0, 55.0) or safe_clamp(cfg.m0_scale, 0.0, 400.0, 55.0)
+            obj.ox = obj.ox + tx_i * inv * alt_s
+            obj.oy = obj.oy + ty_i * inv * alt_s
+            obj.oz = obj.oz + tz_i * inv
+            local sc = math_max(G.lerp(sc_i * 0.01, 1.0, e_val), 0.0)
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.rx = (obj.rx or 0.0) + rx_i * inv
+            obj.ry = (obj.ry or 0.0) + ry_i * inv
+            obj.rz = (obj.rz or 0.0) + rz_i * inv * alt_s
+            if safe_clamp(cfg.m0_fade, 0, 1, 1) >= 0.5 then
+                obj.alpha = (obj.alpha or 1.0) * G.saturate(e_val)
+            end
+            return
+        elseif p_id == 26 then
+            local cur_sh = math_floor(safe_clamp(cfg.m1_cursor, 0, 3, 0))
+            local blink = safe_clamp(cfg.m1_blink, 0.0, 12.0, 2.5)
+            local pop_v = safe_clamp(cfg.m1_pop, 100.0, 250.0, 128.0)
+            local exact_pos = u_global * num
+            local revealed_cnt = math_floor(exact_pos)
+            local active_idx = math_min(num - 1, revealed_cnt)
+            if idx > revealed_cnt then
+                obj.alpha = 0.0
+                return
+            end
+            local char_age = math_max(0.0, exact_pos - idx)
+            local pop_e = eval_pole_zero(math_min(char_age * 0.45, 2.0), df * 1.3, dz, dr)
+            local pop_sc = G.lerp(pop_v * 0.01, 1.0, G.clamp(pop_e, 0.0, 1.35))
+            if idx == revealed_cnt and u_global < 1.0 then
+                obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, exact_pos - revealed_cnt)
+            end
+            obj.sx = (obj.sx or 1.0) * math_max(pop_sc, 0.01)
+            obj.sy = (obj.sy or 1.0) * math_max(pop_sc, 0.01)
+            if cur_sh ~= 3 and idx == active_idx and ow > 0 and oh > 0 then
+                local blink_on = (blink <= 0.01) or (math_sin(t * blink * TWO_PI) >= 0.0)
+                if blink_on then
+                    local cw, ch = math_max(ow, 12), math_max(oh, 16)
+                    obj.effect()
+                    obj.draw()
+                    local x0, y0, x1, y1
+                    if cur_sh == 0 then
+                        x0 = cw * 0.55; x1 = cw * 0.55 + math_max(ch * 0.48, 12)
+                        y0 = ch * 0.34; y1 = ch * 0.48
+                    elseif cur_sh == 1 then
+                        x0 = cw * 0.56; x1 = cw * 0.56 + math_max(ch * 0.1, 3.5)
+                        y0 = -ch * 0.46; y1 = ch * 0.46
+                    else
+                        x0 = cw * 0.55; x1 = cw * 0.55 + math_max(ch * 0.52, 14)
+                        y0 = -ch * 0.44; y1 = ch * 0.44
+                    end
+                    local cr, cg, cb = c1r * 0.95, c1g * 0.95, c1b * 0.95
+                    obj.drawpoly({
+                        { x0, y0, 0, cr, cg, cb, 0.95 }, { x1, y0, 0, cr, cg, cb, 0.95 }, { x1, y1, 0, cr, cg, cb, 0.95 },
+                        { x0, y0, 0, cr, cg, cb, 0.95 }, { x1, y1, 0, cr, cg, cb, 0.95 }, { x0, y1, 0, cr, cg, cb, 0.95 },
+                    }, 3)
+                end
+            end
+            return
+        end
+
+        if p_id == 0 then
+            local e = eval_pole_zero(u, df * 1.15 * spd, math_min(dz, 0.42), 0.75)
+            local squash = 1.0 + math_sin(u * math_pi * 2.5) * (1.0 - u) * 0.28
+            local sc = math_max(0.0, e)
+            obj.sx = (obj.sx or 1.0) * sc * squash
+            obj.sy = (obj.sy or 1.0) * sc / math_max(squash, 0.35)
+            obj.oy = obj.oy + (1.0 - e) * amp * 0.35
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.18, u)
+        elseif p_id == 1 then
+            local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+            local dist = math_max(amp * 0.5, oh * 0.8 + 12.0)
+            obj.oy = obj.oy + (1.0 - e) * dist * 0.35
+            if has_ps then
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 0.0, e, 1.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.04
+                }, "copy", "clamp")
+            else
+                obj.alpha = (obj.alpha or 1.0) * e
+            end
+        elseif p_id == 2 then
+            local b_val
+            if u < 0.52 then
+                local p = u / 0.52; b_val = p * p
+            elseif u < 0.78 then
+                local p = (u - 0.52) / 0.26; b_val = 1.0 - 0.24 * math_sin(p * math_pi)
+            elseif u < 0.92 then
+                local p = (u - 0.78) / 0.14; b_val = 1.0 - 0.08 * math_sin(p * math_pi)
+            else
+                local p = (u - 0.92) / 0.08; b_val = 1.0 - 0.02 * math_sin(p * math_pi)
+            end
+            obj.oy = obj.oy - (1.0 - b_val) * amp * 1.6
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.15, u)
+        elseif p_id == 3 then
+            local e = G.smootherstep(0.0, 1.0, u)
+            local inv = 1.0 - e
+            local ang = r0 * TWO_PI
+            local dist = amp * (0.55 + 0.95 * r1)
+            obj.ox = obj.ox + math_cos(ang) * dist * inv
+            obj.oy = obj.oy + math_sin(ang) * dist * inv
+            obj.oz = obj.oz + (r2 - 0.5) * amp * 1.6 * inv
+            obj.rz = (obj.rz or 0.0) + (r3 - 0.5) * 360.0 * inv
+            local sc = G.lerp(0.25 + 0.75 * r1, 1.0, e)
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.3, u)
+        elseif p_id == 4 then
+            local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+            local inv = 1.0 - e
+            local ang = inv * TWO_PI * 1.5 + u_norm * TWO_PI + r0 * 0.5
+            local rad = amp * 1.25 * inv
+            obj.ox = obj.ox + math_cos(ang) * rad
+            obj.oy = obj.oy + math_sin(ang) * rad
+            obj.rz = (obj.rz or 0.0) + inv * 360.0
+            local sc = math_max(0.01, G.lerp(0.15, 1.0, e))
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, u)
+        elseif p_id == 5 then
+            local exact_pos = u_global * num
+            local rev_cnt = math_floor(exact_pos)
+            if num > 1 and idx > rev_cnt then
+                obj.alpha = 0.0
+                return
+            end
+            if num <= 1 and has_ps then
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 0.0, u_global, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.005
+                }, "copy", "clamp")
+            end
+            if (math_sin(t * 2.8 * spd * TWO_PI) >= 0.0) and ((num == 1) or (idx == math_min(num - 1, rev_cnt))) and ow > 0 and oh > 0 then
+                obj.effect()
+                obj.draw()
+                local cx0 = (num == 1) and ((u_global - 0.5) * ow + 4.0) or (ow * 0.54)
+                local cx1 = cx0 + math_max(oh * 0.14, 4.0)
+                local cy0, cy1 = -oh * 0.45, oh * 0.45
+                local cr, cg, cb = c1r * 0.95, c1g * 0.95, c1b * 0.95
+                obj.drawpoly({
+                    { cx0, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy1, 0, cr, cg, cb, 0.95 },
+                    { cx0, cy0, 0, cr, cg, cb, 0.95 }, { cx1, cy1, 0, cr, cg, cb, 0.95 }, { cx0, cy1, 0, cr, cg, cb, 0.95 },
+                }, 3)
+            end
+        elseif p_id == 6 then
+            if u <= 1e-4 then obj.alpha = 0.0; return end
+            if u < 0.999 and has_ps then
+                local cyc = math_floor(u * 10.0 * spd)
+                local amt = (1.0 - G.smoothstep(0.65, 1.0, u)) * 0.95
+                obj.pixelshader("ps_ta_preset_glitch", "object", "object", {
+                    ow, oh, amt, cyc, 1.0, 2.0, sd + idx * 17, 0.0
+                }, "copy", "clip")
+                if u < 0.85 and ow > 0 and oh > 0 then
+                    obj.effect(); obj.draw()
+                    local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
+                    local ur, ug, ub = c1r * 0.9, c1g * 0.9, c1b * 0.9
+                    obj.drawpoly({
+                        { ux0, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy1, 0, ur, ug, ub, 0.9 },
+                        { ux0, uy0, 0, ur, ug, ub, 0.9 }, { ux1, uy1, 0, ur, ug, ub, 0.9 }, { ux0, uy1, 0, ur, ug, ub, 0.9 },
+                    }, 3)
+                end
+            end
+        elseif p_id == 7 then
+            if u <= 1e-4 then obj.alpha = 0.0; return end
+            if u < 0.999 and has_ps then
+                local cyc = math_floor(u * 18.0 * spd)
+                local amt = 1.0 - G.smoothstep(0.45, 1.0, u)
+                obj.pixelshader("ps_ta_preset_glitch", "object", "object", {
+                    ow, oh, amt, cyc, 2.0, 5.5, sd + idx * 53, 0.0
+                }, "copy", "clip")
+            end
+        elseif p_id == 8 then
+            local e = G.smootherstep(0.0, 1.0, u_global)
+            local pair_dir = (num == 1 or (idx % 2) == 0) and 1.0 or -1.0
+            local swap_w = math_max(amp * 0.45, ow * 0.85)
+            local arc = math_sin(e * math_pi) * (rev and -1.0 or 1.0)
+            obj.ox = obj.ox + pair_dir * swap_w * arc
+            obj.oy = obj.oy - pair_dir * swap_w * 0.45 * arc
+            obj.rz = (obj.rz or 0.0) + pair_dir * 18.0 * arc
+        elseif p_id == 9 then
+            local ph = u_norm * TWO_PI * 1.5 + t * 3.0 * spd
+            local env = use_tp and 1.0 or G.saturate(prog * 0.01)
+            obj.oy = obj.oy + math_sin(ph) * amp * 0.35 * env
+            obj.rz = (obj.rz or 0.0) + math_cos(ph) * 14.0 * env
+        elseif p_id == 10 then
+            local env = use_tp and 1.0 or G.saturate(prog * 0.01)
+            local rad = math_max(amp * 1.6, 80.0)
+            local ang = (u_norm - 0.5) * math_pi * 0.95 - math_pi * 0.5 + math_sin(t * spd) * 0.08
+            obj.ox = obj.ox + (math_cos(ang) * rad - obj.ox) * env
+            obj.oy = obj.oy + ((math_sin(ang) + 1.0) * rad - obj.oy) * env
+            obj.rz = (obj.rz or 0.0) + ((ang + math_pi * 0.5) * RAD2DEG) * env
+        elseif p_id == 11 then
+            local env = use_tp and 1.0 or G.saturate(prog * 0.01)
+            local vel3 = safe_clamp(cfg.p11_vel, 0.0, 1000.0, 0.0)
+            local stp_s = safe_clamp(cfg.p11_step, 0.0, 5.0, 0.0)
+            local z3_r = safe_clamp(cfg.p11_zamp, 0.0, 100.0, 0.0) * 0.01
+            local alp_r = safe_clamp(cfg.p11_alp, 0.0, 100.0, 0.0) * 0.01
+            local tick_id = (stp_s > 0.005) and math_floor(t_eff / stp_s) or 0
+            local t_vel = (stp_s > 0.005) and (tick_id * stp_s) or t_eff
+            local q0, q1, q2, q3 = G.philox4x32(idx + 1, sd + tick_id * 131, 91, 17, 23, 5)
+            local q4, q5, q6, q7 = G.philox4x32(idx + 1, sd + tick_id * 197, 37, 61, 43, 11)
+            obj.ox = obj.ox + ((q0 - 0.5) * amp * 1.4 + (q4 - 0.5) * vel3 * t_vel) * env
+            obj.oy = obj.oy + ((q1 - 0.5) * amp * 1.1 + (q5 - 0.5) * vel3 * t_vel) * env
+            obj.oz = obj.oz + ((q6 - 0.5) * amp * 2.2 * z3_r + (q7 - 0.5) * vel3 * t_vel * z3_r) * env
+            obj.rx = (obj.rx or 0.0) + (q4 - 0.5) * 180.0 * z3_r * env
+            obj.ry = (obj.ry or 0.0) + (q5 - 0.5) * 180.0 * z3_r * env
+            obj.rz = (obj.rz or 0.0) + (q2 - 0.5) * 56.0 * env
+            local sc = math_max(0.25, 1.0 + (q3 - 0.5) * 0.75 * env)
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            if alp_r > 1e-4 then
+                obj.alpha = (obj.alpha or 1.0) * G.saturate(1.0 - q7 * alp_r * env)
+            end
+        elseif p_id == 12 then
+            local e = eval_pole_zero(u, df * 1.2, 0.55, 0.4)
+            obj.rz = (obj.rz or 0.0) + (r0 - 0.5) * 24.0
+            local sc = math_max(0.05, G.lerp(0.6, 0.85 + 0.35 * r1, e))
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.oy = obj.oy + (r2 - 0.5) * math_min(amp * 0.16, 22.0)
+            if has_ps then
+                local ep = math_floor(math_max(4, math_min(100, pad)))
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                ow, oh = obj.w or ow, obj.h or oh
+                local br, bg, bb = G.lerp_oklab(c1r, c1g, c1b, c2r, c2g, c2b, r3)
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 4.0, e, 1.0, br, bg, bb, 0.08, 0.08, 0.1, bg_a
+                }, "copy", "clamp")
+            end
+        elseif p_id == 13 then
+            local wipe_u = (num > 1) and u or u_global
+            if has_ps then
+                local ep = math_floor(math_max(2, math_min(60, pad * 0.6)))
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                ow, oh = obj.w or ow, obj.h or oh
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 2.0, wipe_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+                }, "copy", "clamp")
+            end
+        elseif p_id == 14 then
+            local sweep_u = (num > 1) and u or u_global
+            if has_ps then
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 1.0, sweep_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.06
+                }, "copy", "clamp")
+            end
+        elseif p_id == 15 then
+            local scroll_u = use_tp and (t / totalt) or (prog * 0.01)
+            if rev then scroll_u = 1.0 - scroll_u end
+            local span_h = math_max(amp * 5.0, (obj.screen_h or 1080) + oh + 120.0)
+            obj.oy = obj.oy + (0.5 - scroll_u) * span_h * spd
+        elseif p_id == 16 then
+            local e = eval_pole_zero(u, df, dz, dr)
+            if has_ps then
+                local ep = math_floor(math_max(4, math_min(160, pad)))
+                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                ow, oh = obj.w or ow, obj.h or oh
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 4.0, G.saturate(e), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+                }, "copy", "clamp")
+            end
+        elseif p_id == 17 then
+            local e = eval_pole_zero(u, df * 1.05 * spd, dz, dr)
+            local inv = 1.0 - e
+            obj.ry = (obj.ry or 0.0) + 180.0 * inv
+            obj.rx = (obj.rx or 0.0) + 35.0 * inv
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.25, u)
+        elseif p_id == 18 then
+            local sim_u = (use_tp and not rev) and math_max(0.0, lt / math_max(adur / spd, 0.05)) or u
+            local e = eval_pole_zero(sim_u, df * 1.45 * spd, math_min(dz, 0.28), 0.9)
+            local inv = 1.0 - e
+            obj.oy = obj.oy + amp * 0.95 * inv
+            obj.rz = (obj.rz or 0.0) - 32.0 * inv
+            local sc = math_max(0.01, G.lerp(0.35, 1.0, e))
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.14, u)
+        elseif p_id == 19 then
+            local e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u)
+            local inv = 1.0 - e
+            local sc = math_max(0.05, G.lerp(1.0 + amp * 0.008, 1.0, e))
+            obj.sx = (obj.sx or 1.0) * sc
+            obj.sy = (obj.sy or 1.0) * sc
+            obj.alpha = (obj.alpha or 1.0) * e
+            if has_ps and inv > 0.01 then
+                obj.pixelshader("ps_ta_preset_fx", "object", "object", {
+                    ow, oh, 3.0, inv, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, math_min(1.0, amp / 200.0)
+                }, "copy", "clamp")
+            end
+        elseif p_id == 20 then
+            local fly_ang = (sang_rnd and (r0 * 360.0) or sang) * DEG2RAD
+            local fly_cx, fly_cy = math_cos(fly_ang) * sdist, math_sin(fly_ang) * sdist
+            local signed_rv = (math_abs(svel) > 1e-3) and (svel * spd) or math_max(45.0, amp * 2.4 * spd)
+            if sconst and use_tp then
+                local ta = math_max(0.05, math_abs(360.0 / math_max(math_abs(signed_rv), 1.0)))
+                local ts = t_eff - swait
+                local i_spin
+                if is_exit_phase then
+                    local rem_s = (totalt - t) - swait
+                    i_spin = (ta - rem_s + rank * cdel) / ta
+                else
+                    i_spin = (ta - ts + rank * cdel) / ta
+                end
+                if i_spin > 0.0 then
+                    if i_spin > 1.0 then
+                        obj.alpha = (obj.alpha or 1.0) * G.saturate(1.0 - (i_spin - 1.0) * 2.5)
+                    end
+                    obj.ox = obj.ox + fly_cx * i_spin * io_sgn
+                    obj.oy = obj.oy + fly_cy * i_spin * io_sgn
+                    obj.rx = (obj.rx or 0.0) + signed_rv * i_spin * sx_on * io_sgn
+                    obj.ry = (obj.ry or 0.0) + signed_rv * i_spin * sy_on * io_sgn
+                    obj.rz = (obj.rz or 0.0) + signed_rv * i_spin * sz_on * io_sgn
+                end
+            else
+                local e = 1.0 - (1.0 - u) ^ 4
+                local inv = 1.0 - e
+                local spin_sgn = (signed_rv < 0.0) and -1.0 or 1.0
+                local spin_deg = math_max(180.0, math_abs(signed_rv) * 1.5) * spin_sgn
+                obj.ox = obj.ox + fly_cx * inv * io_sgn
+                obj.oy = obj.oy + fly_cy * inv * io_sgn
+                obj.rx = (obj.rx or 0.0) + spin_deg * inv * sx_on * io_sgn
+                obj.ry = (obj.ry or 0.0) + spin_deg * inv * sy_on * io_sgn
+                obj.rz = (obj.rz or 0.0) + spin_deg * inv * sz_on * io_sgn
+                local sc = math_max(0.01, G.lerp(0.2, 1.0, e))
+                obj.sx = (obj.sx or 1.0) * sc
+                obj.sy = (obj.sy or 1.0) * sc
+                obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.2, u)
+            end
+        elseif p_id == 21 then
+            local pw21 = safe_clamp(cfg.p21_pow, 0.5, 6.0, 3.0)
+            local e = 1.0 - ((1.0 - u) ^ pw21)
+            local piv21 = safe_clamp(cfg.p21_piv, -100.0, 100.0, 0.0) * 0.01
+            local rel_pos = ((u_norm - 0.5) * 2.0) - piv21
+            local delta_k = rel_pos * amp * 1.8 * (1.0 - e)
+            if safe_clamp(cfg.p21_vert, 0, 1, 0) >= 0.5 then
+                obj.oy = obj.oy + delta_k
+            else
+                obj.ox = obj.ox + delta_k
+            end
+            if safe_clamp(cfg.p21_fade, 0, 1, 1) >= 0.5 then
+                obj.alpha = (obj.alpha or 1.0) * e
+            end
+        elseif p_id == 22 then
+            local damp = math_exp(-t * 0.45)
+            local swing = math_sin(t * 2.6 * spd + r0 * TWO_PI) * (0.25 + 0.75 * damp) * 22.0
+            local drop = (1.0 - eval_pole_zero(u, df * 0.9, 0.48, 0.5)) * amp * 1.4
+            obj.oy = obj.oy - drop
+            obj.rz = (obj.rz or 0.0) + swing
+            obj.alpha = (obj.alpha or 1.0) * G.smoothstep(0.0, 0.15, u)
+        elseif p_id == 23 then
+            local env = use_tp and 1.0 or G.saturate(prog * 0.01)
+            local ph = u_norm * TWO_PI * 1.25 + t * 2.2 * spd
+            local oz_v = math_sin(ph) * amp * 1.1 * env
+            obj.oz = obj.oz + oz_v
+            obj.oy = obj.oy + math_cos(ph * 0.8) * amp * 0.35 * env
+            obj.ry = (obj.ry or 0.0) + math_cos(ph) * 32.0 * env
+            obj.alpha = (obj.alpha or 1.0) * G.clamp(1.0 - math_max(0.0, oz_v) / math_max(amp * 2.2, 120.0), 0.25, 1.0)
+        else
+            local su = use_tp and (t / totalt) or (prog * 0.01)
+            if rev then su = 1.0 - su end
+            local span_w = math_max(amp * 6.0, (obj.screen_w or 1920) + ow + 160.0)
+            local row_dir = (num == 1 or (idx % 2) == 0) and 1.0 or -1.0
+            obj.ox = obj.ox + (0.5 - su) * span_w * spd * row_dir
+        end
+    end
+
+    local function hash01_ext(i, salt, sd)
+        if G and type(G.philox4x32) == "function" then
+            return (G.philox4x32(i + 1, sd, salt + 17, 41, 7, 19))
+        end
+        local v = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+        return v - math_floor(v)
+    end
+
+    local function calc_rank6(ci, n, ord, sd)
+        if n <= 1 then return 0.0 end
+        if ord == 1 then return (n - 1) - ci
+        elseif ord == 2 then
+            local perm = {}
+            for k = 0, n - 1 do perm[k + 1] = k end
+            for k = n - 1, 1, -1 do
+                local j = math_floor(hash01_ext(k, 31, sd) * (k + 1))
+                if j > k then j = k end
+                perm[k + 1], perm[j + 1] = perm[j + 1], perm[k + 1]
+            end
+            return perm[ci + 1] or ci
+        elseif ord == 3 then
+            return hash01_ext(ci, 59, sd) * (n - 1)
+        elseif ord == 4 then
+            return math_abs((n - 1) * 0.5 - ci)
+        elseif ord == 5 then
+            local mid = (n - 1) * 0.5
+            return mid - math_abs(mid - ci)
+        end
+        return ci
+    end
+
+    local function run_cat_1()
+        local mode = math_floor(safe_clamp(cfg.tx_mode, 0, 9, 0))
+        local dur_v = safe_clamp(cfg.tx_dur, -5.0, 5.0, 0.55)
+        if math_abs(dur_v) < 0.01 then dur_v = (dur_v < 0.0) and -0.01 or 0.01 end
+        local step_v = safe_clamp(cfg.tx_step, 0.0, 5.0, 0.08)
+        local ord_v = math_floor(safe_clamp(cfg.tx_ord, 0, 5, 0))
+        local sync_on = (safe_clamp(cfg.tx_sync, 0, 1, 0) >= 0.5)
+        local sd = math_floor(safe_clamp(cfg.tx_seed, 1, 99999, 101))
+
+        local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+        local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+        local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+        local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+        local totalt = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 1.0), 0.01)
+        local fps = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
+        local cur_frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+        local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
+        local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+        local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
+
+        obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+
+        local rank = calc_rank6(idx, num, ord_v, sd)
+        local tb = sync_on and (step_v / math_max(num, 1)) or step_v
+
+        local function calc_rem(rk)
+            local t_a = sync_on and (dur_v * (1.0 - rk / math_max(num, 1))) or dur_v
+            if math_abs(t_a) < 0.005 then t_a = (t_a < 0.0) and -0.005 or 0.005 end
+            if t_a < 0.0 then
+                return (t_a - num * tb - t + totalt + rk * tb) / t_a
+            else
+                return (t_a - t + rk * tb) / t_a
+            end
+        end
+
+        if mode == 0 then
+            -- Split-slice entry
+            local iv = calc_rem(rank)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local d2 = iv * iv * safe_clamp(cfg.tx_sp_dist, 0.0, 2000.0, 480.0)
+                local bpx = iv * safe_clamp(cfg.tx_sp_blur, 0.0, 120.0, 36.0)
+                local is_h = (safe_clamp(cfg.tx_sp_h, 0, 1, 0) >= 0.5)
+                if has_ps and bpx > 0.4 then
+                    local ep = math_floor(math_min(160, math_max(4, bpx * 1.1)))
+                    if is_h then
+                        obj.effect("領域拡張", "左", ep, "右", ep)
+                    else
+                        obj.effect("領域拡張", "上", ep, "下", ep)
+                    end
+                    ow, oh = obj.w or ow, obj.h or oh
+                    obj.pixelshader("ps_ta_ext_dirblur", "object", "object", {
+                        ow, oh, bpx, is_h and 0.0 or (math_pi * 0.5), 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clip")
+                end
+                local a_c = sat01(1.0 - iv * 0.65)
+                obj.effect()
+                if is_h then
+                    obj.draw( d2, 0.0, 0.0, 1.0, a_c)
+                    obj.draw(-d2, 0.0, 0.0, 1.0, a_c)
+                else
+                    obj.draw(0.0,  d2, 0.0, 1.0, a_c)
+                    obj.draw(0.0, -d2, 0.0, 1.0, a_c)
+                end
+            end
+            return
+        elseif mode == 1 then
+            -- Yin-Yang orbit convergence
+            local mid = (num - 1) * 0.5
+            local rk_yy = (ord_v == 0) and (mid - math_abs(mid - idx)) or rank
+            local iv = calc_rem(rk_yy)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local pw = safe_clamp(cfg.tx_yy_pow, 0.5, 5.0, 2.0)
+                local p = iv ^ pw
+                local ang = safe_clamp(cfg.tx_yy_rot, -1440.0, 1440.0, 360.0) * p * DEG2RAD
+                local ca, sa = math_cos(ang), math_sin(ang)
+                local ox0, oy0 = obj.ox, obj.oy
+                local rx = ox0 * (1.0 - p)
+                local ry = oy0 * (1.0 - p)
+                obj.ox = rx * ca - ry * sa
+                obj.oy = rx * sa + ry * ca
+                if safe_clamp(cfg.tx_yy_self, 0, 1, 1) >= 0.5 then
+                    obj.rz = (obj.rz or 0.0) + ang * RAD2DEG
+                end
+                obj.alpha = (obj.alpha or 1.0) * sat01(1.0 - p)
+            end
+            return
+        elseif mode == 2 then
+            -- Real-glyph scramble via obj.load("text", ...) OR frame cache bus
+            local iv = calc_rem(rank)
+            local step_f = math_max(1, math_floor(safe_clamp(cfg.tx_rn_f, 1, 30, 3)))
+            local real_g = (safe_clamp(cfg.tx_real_glyph, 0, 1, 0) >= 0.5)
+            local key = tostring(obj.layer or 0) .. "_" .. tostring(obj.effect_id or 1)
+            _G._AUL2_BUS = _G._AUL2_BUS or {}
+            _G._AUL2_BUS.ta_glyphs = _G._AUL2_BUS.ta_glyphs or {}
+            local slot = _G._AUL2_BUS.ta_glyphs[key]
+            if not slot or slot.num ~= num then
+                slot = { num = num, ready = {} }
+                _G._AUL2_BUS.ta_glyphs[key] = slot
+            end
+            local my_cache = "cache:aul2_ta_rn_" .. key .. "_" .. tostring(idx)
+            if not real_g and ow > 0 and oh > 0 then
+                pcall(obj.copybuffer, my_cache, "object")
+                slot.ready[idx] = true
+            end
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                if real_g then
+                    local pool_s = (type(cfg.tx_rn_chars) == "string" and cfg.tx_rn_chars ~= "") and cfg.tx_rn_chars or "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                    local chars_p = {}
+                    local ci_p, plen = 1, #pool_s
+                    while ci_p <= plen do
+                        local b = pool_s:byte(ci_p)
+                        local stp = (b >= 0xF0) and 4 or ((b >= 0xE0) and 3 or ((b >= 0xC0) and 2 or 1))
+                        chars_p[#chars_p + 1] = pool_s:sub(ci_p, ci_p + stp - 1)
+                        ci_p = ci_p + stp
+                    end
+                    if #chars_p > 0 then
+                        local tick_r = math_floor(cur_frame / step_f)
+                        local pi = (math_floor(hash01_ext(idx + tick_r * 13, 67, sd) * #chars_p) % #chars_p) + 1
+                        local f_rn = (type(cfg.tx_rn_font) == "string" and cfg.tx_rn_font ~= "") and cfg.tx_rn_font or "Meiryo"
+                        local c_rn = math_floor(safe_clamp(tonumber(cfg.tx_rn_col), 0, 16777215, 0xffffff))
+                        local sz_rn = math_max(16, math_min(512, math_floor(math_max(ow, oh, 48))))
+                        if type(obj.setfont) == "function" then
+                            pcall(obj.setfont, f_rn, sz_rn, 0, c_rn, 0x000000)
+                        end
+                        pcall(obj.load, "text", chars_p[pi])
+                    end
+                elseif num > 1 then
+                    local pick = (math_floor(cur_frame / step_f) + idx * 3 + sd) % num
+                    if slot.ready[pick] then
+                        pcall(obj.copybuffer, "object", "cache:aul2_ta_rn_" .. key .. "_" .. tostring(pick))
+                    end
+                end
+                local dy = safe_clamp(cfg.tx_rn_dy, -600.0, 600.0, 32.0)
+                local sc0 = safe_clamp(cfg.tx_rn_sc, 10.0, 300.0, 100.0) * 0.01
+                local sc = sc0 + (1.0 - sc0) * (1.0 - iv)
+                obj.oy = obj.oy + dy * iv * iv
+                obj.sx = (obj.sx or 1.0) * math_max(0.01, sc)
+                obj.sy = (obj.sy or 1.0) * math_max(0.01, sc)
+                if safe_clamp(cfg.tx_rn_fade, 0, 1, 1) >= 0.5 then
+                    obj.alpha = (obj.alpha or 1.0) * sat01(1.0 - iv * iv)
+                end
+            end
+            return
+        elseif mode == 3 then
+            -- Bouncy squash-stretch (poyoyon)
+            local iv = calc_rem(rank)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local frc = safe_clamp(cfg.tx_py_frc, 0.0, 8.0, 2.2)
+                local amp = safe_clamp(cfg.tx_py_amp, 0.0, 200.0, 100.0) * 0.01
+                local pol = math_floor(safe_clamp(cfg.tx_py_pol, 0, 4, 0))
+                local bv = poyoyon_eval(iv, frc)
+                local px, py = 1.0, 1.0
+                if pol == 1 then px, py = 0.0, 1.0
+                elseif pol == 2 then px, py = 1.0, 0.0
+                elseif pol == 3 then px, py = -1.0, 1.0
+                elseif pol == 4 then px, py = 1.0, -1.0 end
+                obj.sx = (obj.sx or 1.0) * math_max(0.01, 1.0 - bv * px * amp)
+                obj.sy = (obj.sy or 1.0) * math_max(0.01, 1.0 - bv * py * amp)
+            end
+            return
+        elseif mode == 4 then
+            -- Stand-up 3D hinge
+            local iv = calc_rem(rank)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local frc = safe_clamp(cfg.tx_su_frc, 0.0, 8.0, 2.0)
+                local base_ang = safe_clamp(cfg.tx_su_ang, -180.0, 180.0, 90.0)
+                local bv = poyoyon_eval(iv, frc)
+                local rad = bv * base_ang * DEG2RAD
+                obj.rx = (obj.rx or 0.0) - bv * base_ang
+                obj.oy = obj.oy + oh * (1.0 - math_cos(rad)) * 0.5
+                obj.oz = obj.oz + oh * math_sin(rad) * 0.5
+            end
+            return
+        elseif mode == 5 then
+            -- Bead-chain follow
+            local dir_deg = safe_clamp(cfg.tx_bd_dir, -360.0, 360.0, 0.0)
+            local spread = safe_clamp(cfg.tx_bd_ang, 0.0, 360.0, 48.0)
+            local sp_r = safe_clamp(cfg.tx_bd_sp, 10.0, 300.0, 95.0) * 0.01
+            local min_sc = safe_clamp(cfg.tx_bd_min, 20.0, 100.0, 65.0) * 0.01
+            local do_rot = (safe_clamp(cfg.tx_bd_rot, 0, 1, 1) >= 0.5)
+            local base_step = math_max(ow, oh, 24.0) * sp_r
+            local cx, cy = 0.0, 0.0
+            local prev_sc = min_sc + (1.0 - min_sc) * hash01_ext(0, 71, sd)
+            local my_ang = dir_deg
+            local my_sc = prev_sc
+            for j = 1, idx do
+                local j_sc = min_sc + (1.0 - min_sc) * hash01_ext(j, 71, sd)
+                local a_j = dir_deg + (hash01_ext(j, 73, sd) - 0.5) * spread
+                local rad = a_j * DEG2RAD
+                local dl = base_step * 0.5 * (prev_sc + j_sc)
+                cx = cx + math_cos(rad) * dl
+                cy = cy + math_sin(rad) * dl
+                prev_sc = j_sc
+                my_sc = j_sc
+                my_ang = a_j
+            end
+            obj.ox = cx
+            obj.oy = cy
+            obj.sx = (obj.sx or 1.0) * my_sc
+            obj.sy = (obj.sy or 1.0) * my_sc
+            if do_rot then
+                obj.rz = (obj.rz or 0.0) + my_ang
+            end
+            return
+        elseif mode == 6 then
+            -- Trail ribbon along layer's own keyframed XY path
+            local use_tm = (safe_clamp(cfg.tx_tr_tm, 0, 1, 1) >= 0.5)
+            local pos_r = use_tm and (t / totalt) or (safe_clamp(cfg.tx_tr_pos, 0.0, 100.0, 50.0) * 0.01)
+            local tr_sp = safe_clamp(cfg.tx_tr_sp, 0.0, 5.0, 0.12)
+            local hide_ends = (safe_clamp(cfg.tx_tr_hid, 0, 1, 1) >= 0.5)
+            local ts = pos_r * (totalt + math_max(num - 1, 0) * tr_sp) - idx * tr_sp
+            if ts < 0.0 or ts > totalt then
+                if hide_ends then obj.alpha = 0.0; return end
+                ts = safe_clamp(ts, 0.0, totalt, 0.0)
+            end
+            local dt = 1.0 / fps
+            local bx = safe_clamp(obj.getvalue("x"), -1e6, 1e6, 0.0)
+            local by = safe_clamp(obj.getvalue("y"), -1e6, 1e6, 0.0)
+            local x0 = safe_clamp(obj.getvalue("x", ts), -1e6, 1e6, bx)
+            local y0 = safe_clamp(obj.getvalue("y", ts), -1e6, 1e6, by)
+            local x1 = safe_clamp(obj.getvalue("x", math_min(totalt, ts + dt)), -1e6, 1e6, x0)
+            local y1 = safe_clamp(obj.getvalue("y", math_min(totalt, ts + dt)), -1e6, 1e6, y0)
+            obj.ox = x0 - bx
+            obj.oy = y0 - by
+            local dx, dy = x1 - x0, y1 - y0
+            if math_abs(dx) + math_abs(dy) > 1e-4 then
+                obj.rz = (obj.rz or 0.0) + math_atan2(dy, dx) * RAD2DEG
+            end
+            return
+        elseif mode == 7 then
+            -- Custom index-order entry
+            local seq_s = (type(cfg.tx_cu_seq) == "string") and cfg.tx_cu_seq or ""
+            local order_list = {}
+            if seq_s:find(",") then
+                for tok in seq_s:gmatch("[^,%s]+") do
+                    local v = tonumber(tok)
+                    if v then order_list[#order_list + 1] = math_floor(v) end
+                end
+            else
+                local clean = seq_s:gsub("%s+", "")
+                for p = 1, #clean, 2 do
+                    local v = tonumber(clean:sub(p, p + 1))
+                    if v then order_list[#order_list + 1] = math_floor(v) end
+                end
+            end
+            local rk_cu = idx
+            for pos_k = 1, #order_list do
+                if order_list[pos_k] == idx then
+                    rk_cu = pos_k - 1
+                    break
+                end
+            end
+            local iv = calc_rem(rk_cu)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local pw = safe_clamp(cfg.tx_cu_pw, 0.5, 5.0, 2.0)
+                local p = iv ^ pw
+                obj.ox = obj.ox + safe_clamp(cfg.tx_cu_dx, -2000.0, 2000.0, 0.0) * p
+                obj.oy = obj.oy + safe_clamp(cfg.tx_cu_dy, -2000.0, 2000.0, 80.0) * p
+                obj.oz = obj.oz + safe_clamp(cfg.tx_cu_dz, -2000.0, 2000.0, 0.0) * p
+                obj.rx = (obj.rx or 0.0) + safe_clamp(cfg.tx_cu_rx, -720.0, 720.0, 0.0) * p
+                obj.ry = (obj.ry or 0.0) + safe_clamp(cfg.tx_cu_ry, -720.0, 720.0, 0.0) * p
+                obj.rz = (obj.rz or 0.0) + safe_clamp(cfg.tx_cu_rz, -720.0, 720.0, -30.0) * p
+                local sc0 = safe_clamp(cfg.tx_cu_sc, 0.0, 400.0, 60.0) * 0.01
+                local sc = math_max(0.01, sc0 + (1.0 - sc0) * (1.0 - p))
+                obj.sx = (obj.sx or 1.0) * sc
+                obj.sy = (obj.sy or 1.0) * sc
+                if safe_clamp(cfg.tx_cu_fade, 0, 1, 1) >= 0.5 then
+                    obj.alpha = (obj.alpha or 1.0) * sat01(1.0 - p)
+                end
+            end
+            return
+        elseif mode == 8 then
+            -- Line-by-line slicer
+            if ow <= 0 or oh <= 0 then return end
+            local lsub = math_floor(safe_clamp(cfg.tx_ln_sub, 0, 2, 0))
+            local lcnt = math_max(1, math_floor(safe_clamp(cfg.tx_ln_cnt, 1, 128, 3)))
+            local amp = safe_clamp(cfg.tx_ln_amp, 0.0, 1500.0, 180.0)
+            local spd = safe_clamp(cfg.tx_ln_spd, 0.1, 10.0, 1.0)
+            local sdir_m = math_floor(safe_clamp(cfg.tx_ln_sdir, 0, 2, 0))
+            local zamp = safe_clamp(cfg.tx_ln_z, 0.0, 1200.0, 120.0)
+            local hw, hh = ow * 0.5, oh * 0.5
+            local strip_h = oh / lcnt
+            local drawn_q = 0
+            obj.effect()
+            for li = 0, lcnt - 1 do
+                local y0 = -hh + li * strip_h
+                local y1 = y0 + strip_h
+                local v0, v1 = li / lcnt, (li + 1) / lcnt
+                local dx, dy, dz, a_l, sc_l = 0.0, 0.0, 0.0, 1.0, 1.0
+                if lsub == 0 then
+                    local rk_l = calc_rank6(li, lcnt, ord_v, sd)
+                    local tb_l = sync_on and (step_v / math_max(lcnt, 1)) or step_v
+                    local t_a = sync_on and (dur_v * (1.0 - rk_l / math_max(lcnt, 1))) or dur_v
+                    if math_abs(t_a) < 0.005 then t_a = (t_a < 0.0) and -0.005 or 0.005 end
+                    local iv = (t_a < 0.0) and ((t_a - lcnt * tb_l - t + totalt + rk_l * tb_l) / t_a) or ((t_a - t + rk_l * tb_l) / t_a)
+                    if iv >= 1.0 then
+                        a_l = 0.0
+                    elseif iv > 0.0 then
+                        local p = iv * iv
+                        dy = amp * p
+                        dz = zamp * p
+                        a_l = sat01(1.0 - p)
+                    end
+                elseif lsub == 1 then
+                    local h0, h1, h2 = hash01_ext(li, 11, sd), hash01_ext(li, 13, sd), hash01_ext(li, 17, sd)
+                    dx = (h0 - 0.5) * amp * 2.0 + (h1 - 0.5) * 40.0 * spd * t
+                    dy = (h1 - 0.5) * amp * 0.8
+                    dz = (h2 - 0.5) * zamp * 2.0
+                    sc_l = 0.65 + 0.55 * h0
+                else
+                    local h0, h1 = hash01_ext(li, 23, sd), hash01_ext(li, 29, sd)
+                    local dir_s
+                    if sdir_m == 1 then dir_s = 1.0
+                    elseif sdir_m == 2 then dir_s = -1.0
+                    else dir_s = ((li % 2) == 0) and 1.0 or -1.0 end
+                    local span_w = math_max(ow + (obj.screen_w or 1920) * 0.5, amp * 4.0)
+                    local u_s = ((t * spd * (0.45 + 0.55 * h0)) % 1.0) - 0.5
+                    dx = u_s * span_w * dir_s
+                    dz = (h1 - 0.5) * zamp
+                end
+                if a_l > 1e-3 then
+                    local cy = (y0 + y1) * 0.5
+                    local hsh = strip_h * 0.5 * sc_l
+                    local hsw = hw * sc_l
+                    obj.drawpoly({
+                        { dx - hsw, cy + dy - hsh, dz, 0.0, v0 },
+                        { dx + hsw, cy + dy - hsh, dz, 1.0, v0 },
+                        { dx + hsw, cy + dy + hsh, dz, 1.0, v1 },
+                        { dx - hsw, cy + dy + hsh, dz, 0.0, v1 },
+                    }, 4, a_l)
+                    drawn_q = drawn_q + 1
+                end
+            end
+            if drawn_q == 0 then obj.alpha = 0.0 end
+            return
+        else
+            -- Mode 9: 1-axis / arbitrary-angle directional blur entry
+            local iv = calc_rem(rank)
+            if iv > 0.0 then
+                if iv >= 1.0 then obj.alpha = 0.0; return end
+                local p = iv * iv
+                local is_v = (safe_clamp(cfg.tx_ax_v, 0, 1, 0) >= 0.5)
+                local bpx = p * safe_clamp(cfg.tx_ax_blur, 0.0, 180.0, 54.0)
+                local str = 1.0 + p * (safe_clamp(cfg.tx_ax_str, 1.0, 6.0, 2.8) - 1.0)
+                local fly = p * safe_clamp(cfg.tx_ax_fly, -2000.0, 2000.0, 0.0)
+                local ax_ang = safe_clamp(cfg.tx_ax_ang, -360.0, 360.0, 0.0)
+                local use_ang = (math_abs(ax_ang) > 1e-3)
+                local rad_ax = use_ang and (ax_ang * DEG2RAD) or (is_v and (math_pi * 0.5) or 0.0)
+                if use_ang then
+                    local ca, sa = math_cos(rad_ax), math_sin(rad_ax)
+                    obj.ox = obj.ox + ca * fly
+                    obj.oy = obj.oy + sa * fly
+                    local sx_f = 1.0 + (str - 1.0) * math_abs(ca)
+                    local sy_f = 1.0 + (str - 1.0) * math_abs(sa)
+                    obj.sx = (obj.sx or 1.0) * sx_f
+                    obj.sy = (obj.sy or 1.0) * sy_f
+                elseif is_v then
+                    obj.sy = (obj.sy or 1.0) * str
+                    obj.sx = (obj.sx or 1.0) / math_max(0.35, 1.0 + p * 0.65)
+                    obj.oy = obj.oy + fly
+                else
+                    obj.sx = (obj.sx or 1.0) * str
+                    obj.sy = (obj.sy or 1.0) / math_max(0.35, 1.0 + p * 0.65)
+                    obj.ox = obj.ox + fly
+                end
+                if safe_clamp(cfg.tx_ax_fade, 0, 1, 1) >= 0.5 then
+                    obj.alpha = (obj.alpha or 1.0) * sat01(1.0 - p)
+                end
+                if has_ps and bpx > 0.4 then
+                    local ep = math_floor(math_min(160, math_max(4, bpx * 1.1)))
+                    if use_ang then
+                        local ex = math_floor(math_max(4, ep * math_abs(math_cos(rad_ax))))
+                        local ey = math_floor(math_max(4, ep * math_abs(math_sin(rad_ax))))
+                        obj.effect("領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
+                    elseif is_v then
+                        obj.effect("領域拡張", "上", ep, "下", ep)
+                    else
+                        obj.effect("領域拡張", "左", ep, "右", ep)
+                    end
+                    ow, oh = obj.w or ow, obj.h or oh
+                    obj.pixelshader("ps_ta_ext_dirblur", "object", "object", {
+                        ow, oh, bpx, rad_ax, 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clip")
+                end
+            end
+        end
+    end
+
+    local function hash01_fl(i, salt, sd)
+        if G and type(G.philox4x32) == "function" then
+            return (G.philox4x32(i + 1, sd, salt + 19, 43, 11, 23))
+        end
+        local v = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+        return v - math_floor(v)
+    end
+
+    local function run_cat_2()
+        local mode = math_floor(safe_clamp(cfg.fl_mode, 0, 5, 0))
+        local prog = sat01(safe_clamp(cfg.fl_prog, 0.0, 100.0, 100.0) * 0.01)
+        local del_w = sat01(safe_clamp(cfg.fl_del, 0.0, 100.0, 0.0) * 0.01)
+        local ord_v = math_floor(safe_clamp(cfg.fl_ord, 0, 5, 0))
+        local kx = safe_clamp(cfg.fl_kx, -400.0, 400.0, 100.0) * 0.01
+        local ky = safe_clamp(cfg.fl_ky, -400.0, 400.0, 100.0) * 0.01
+        local i0 = math_floor(safe_clamp(cfg.fl_i0, 0, 500, 0))
+        local cnt_w = math_max(1, math_floor(safe_clamp(cfg.fl_cnt, 1, 500, 16)))
+        local is_add = (safe_clamp(cfg.fl_add, 0, 1, 1) >= 0.5)
+        local sd = math_floor(safe_clamp(cfg.fl_seed, 1, 99999, 505))
+
+        local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
+        local raw_num = safe_clamp(obj.num, 0, 100000, 1)
+        local num = (raw_num <= 0) and 1 or math_floor(raw_num)
+        local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
+        local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
+
+        obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        obj.oz = safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+
+        local rank = idx
+        if num > 1 then
+            if ord_v == 1 then rank = (num - 1) - idx
+            elseif ord_v == 2 then rank = math_abs((num - 1) * 0.5 - idx) * 2.0
+            elseif ord_v == 3 then rank = hash01_fl(idx, 5, sd) * (num - 1)
+            elseif ord_v == 4 then local m = (num - 1) * 0.5; rank = (m - math_abs(m - idx)) * 2.0
+            elseif ord_v == 5 then rank = hash01_fl(idx, 9, sd) * (num - 1) end
+        end
+        local rn = (num > 1) and (rank / (num - 1)) or 0.0
+        local span = math_max(0.05, 1.0 - del_w * 0.85)
+        local u_loc = sat01((prog - rn * (1.0 - span)) / span)
+        local e_loc = u_loc * u_loc * (3.0 - 2.0 * u_loc)
+
+        if mode == 0 then
+            -- Per-char draggable anchors + kerning (up to 32 anchors + zoom-linked compensation)
+            local anc_n = math_min(32, math_max(1, math_min(num, cnt_w)))
+            if idx == 0 and type(obj.setanchor) == "function" then
+                pcall(function() obj.setanchor("fl_pts", anc_n, "small", "color", 0xfacc15) end)
+            end
+            local zcomp = (safe_clamp(cfg.fl_zcomp, 0, 1, 0) >= 0.5)
+            local z_fac = 1.0
+            if zcomp then
+                local zv = (type(obj.getvalue) == "function") and safe_clamp(obj.getvalue("zoom"), 1.0, 5000.0, 100.0) or 100.0
+                local sx_c = safe_clamp(obj.sx, 0.01, 100.0, 1.0)
+                z_fac = math_max(0.05, (zv * 0.01) * sx_c)
+            end
+            obj.ox = obj.ox * kx * z_fac
+            obj.oy = obj.oy * ky * z_fac
+            local rel = idx - i0
+            if rel >= 0 and rel < anc_n and type(cfg.fl_pts) == "table" then
+                local ax = safe_clamp(tonumber(cfg.fl_pts[rel * 2 + 1]), -4000, 4000, obj.ox)
+                local ay = safe_clamp(tonumber(cfg.fl_pts[rel * 2 + 2]), -4000, 4000, obj.oy)
+                obj.ox = obj.ox + (ax - obj.ox) * e_loc
+                obj.oy = obj.oy + (ay - obj.oy) * e_loc
+            end
+        elseif mode == 1 then
+            -- Arithmetic index stepper
+            local step_i = idx * e_loc
+            local dx = safe_clamp(cfg.fl_dx, -500.0, 500.0, 0.0) * step_i
+            local dy = safe_clamp(cfg.fl_dy, -500.0, 500.0, 0.0) * step_i
+            local dz = safe_clamp(cfg.fl_dz, -500.0, 500.0, 0.0) * step_i
+            local rx = safe_clamp(cfg.fl_rx, -360.0, 360.0, 0.0) * step_i
+            local ry = safe_clamp(cfg.fl_ry, -360.0, 360.0, 0.0) * step_i
+            local rz = safe_clamp(cfg.fl_rz, -360.0, 360.0, 0.0) * step_i
+            local dzm = safe_clamp(cfg.fl_dzm, -100.0, 200.0, 0.0) * 0.01 * step_i
+            local dal = safe_clamp(cfg.fl_dal, -100.0, 100.0, 0.0) * 0.01 * step_i
+            if is_add then
+                obj.ox = obj.ox + dx
+                obj.oy = obj.oy + dy
+                obj.oz = obj.oz + dz
+                obj.rx = (obj.rx or 0.0) + rx
+                obj.ry = (obj.ry or 0.0) + ry
+                obj.rz = (obj.rz or 0.0) + rz
+                obj.sx = (obj.sx or 1.0) * math_max(0.01, 1.0 + dzm)
+                obj.sy = (obj.sy or 1.0) * math_max(0.01, 1.0 + dzm)
+                obj.alpha = (obj.alpha or 1.0) * sat01(1.0 + dal)
+            else
+                obj.ox, obj.oy, obj.oz = dx, dy, dz
+                obj.rx, obj.ry, obj.rz = rx, ry, rz
+                local sc = math_max(0.01, 1.0 + dzm)
+                obj.sx, obj.sy = sc, sc
+                obj.alpha = sat01(1.0 + dal)
+            end
+        elseif mode == 2 then
+            -- 4-corner / random pivot anchor with position compensation
+            local piv = math_floor(safe_clamp(cfg.fl_piv, 0, 5, 0))
+            local cid
+            if piv == 0 then cid = math_floor(hash01_fl(idx, 23, sd) * 4.0) % 4
+            elseif piv == 1 then cid = idx % 4
+            else cid = piv - 2 end
+            local sx_p = ((cid == 0) or (cid == 2)) and -0.5 or 0.5
+            local sy_p = ((cid == 0) or (cid == 1)) and -0.5 or 0.5
+            local pcx, pcy = ow * sx_p * e_loc, oh * sy_p * e_loc
+            obj.cx = (obj.cx or 0.0) + pcx
+            obj.cy = (obj.cy or 0.0) + pcy
+            obj.ox = obj.ox + pcx
+            obj.oy = obj.oy + pcy
+        elseif mode == 3 then
+            -- Delayed scalar bus publication
+            local slot_id = math_floor(safe_clamp(cfg.fl_slot, 1, 8, 1))
+            local va = safe_clamp(cfg.fl_va, -1000.0, 1000.0, 0.0) * e_loc
+            local vb = safe_clamp(cfg.fl_vb, -1000.0, 1000.0, 0.0) * e_loc
+            local vc = safe_clamp(cfg.fl_vc, -1000.0, 1000.0, 0.0) * e_loc
+            _G._AUL2_BUS = _G._AUL2_BUS or {}
+            _G._AUL2_BUS.dt = _G._AUL2_BUS.dt or {}
+            local f_now = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+            local st = _G._AUL2_BUS.dt[slot_id]
+            if not st or st.frame ~= f_now then
+                st = { frame = f_now }
+                _G._AUL2_BUS.dt[slot_id] = st
+            end
+            st[idx] = { a = va, b = vb, c = vc, u = e_loc }
+        elseif mode == 4 then
+            -- Rigid-group 3D pivot scale/rotation + per-char independent scale/rotation
+            local gsc = safe_clamp(cfg.fl_gsc, 5.0, 500.0, 100.0) * 0.01
+            local isc = safe_clamp(cfg.fl_isc, 5.0, 500.0, 100.0) * 0.01
+            local irz = safe_clamp(cfg.fl_irz, -720.0, 720.0, 0.0)
+            local rx_d = safe_clamp(cfg.fl_rx, -360.0, 360.0, 0.0) * e_loc
+            local ry_d = safe_clamp(cfg.fl_ry, -360.0, 360.0, 0.0) * e_loc
+            local rz_d = safe_clamp(cfg.fl_rz, -360.0, 360.0, 0.0) * e_loc
+            local x, y, z = obj.ox * gsc, obj.oy * gsc, obj.oz * gsc
+            local cz, sz = math_cos(rz_d * DEG2RAD), math_sin(rz_d * DEG2RAD)
+            x, y = x * cz - y * sz, x * sz + y * cz
+            local cx, sx = math_cos(rx_d * DEG2RAD), math_sin(rx_d * DEG2RAD)
+            y, z = y * cx - z * sx, y * sx + z * cx
+            local cy, sy = math_cos(ry_d * DEG2RAD), math_sin(ry_d * DEG2RAD)
+            x, z = x * cy + z * sy, -x * sy + z * cy
+            obj.ox, obj.oy, obj.oz = x, y, z
+            obj.rx = (obj.rx or 0.0) + rx_d
+            obj.ry = (obj.ry or 0.0) + ry_d
+            obj.rz = (obj.rz or 0.0) + rz_d + irz * e_loc
+            local tot_sc = math_max(0.01, gsc * (1.0 + (isc - 1.0) * e_loc))
+            obj.sx = (obj.sx or 1.0) * tot_sc
+            obj.sy = (obj.sy or 1.0) * tot_sc
+        else
+            -- Circular / Arc placement
+            local rad = safe_clamp(cfg.fl_rad, 10.0, 2000.0, 220.0)
+            local span_deg = safe_clamp(cfg.fl_span, -720.0, 720.0, 360.0)
+            local ang0_deg = safe_clamp(cfg.fl_ang0, -360.0, 360.0, -90.0)
+            local do_tan = (safe_clamp(cfg.fl_tan, 0, 1, 1) >= 0.5)
+            local frac = (math_abs(math_abs(span_deg) - 360.0) < 1e-3)
+                and (idx / math_max(num, 1))
+                or ((num > 1) and (idx / (num - 1)) or 0.5)
+            local ang_deg = ang0_deg + frac * span_deg
+            local ang_rad = ang_deg * DEG2RAD
+            local tx = math_cos(ang_rad) * rad
+            local ty = math_sin(ang_rad) * rad
+            obj.ox = obj.ox + (tx - obj.ox) * e_loc
+            obj.oy = obj.oy + (ty - obj.oy) * e_loc
+            if do_tan then
+                obj.rz = (obj.rz or 0.0) + (ang_deg + 90.0) * e_loc
+            end
+        end
+    end
+
+    local cat = math_floor(safe_clamp(cfg.ta_cat, 0, 2, 0))
+    if cat == 0 then
+        run_cat_0()
+    elseif cat == 1 then
+        run_cat_1()
+    else
+        run_cat_2()
+    end
+end
+
+function B.split_entry(obj, cfg)
+    local raw_type   = _G.type
+    local math_abs   = math.abs
+    local math_atan2 = math.atan2
+    local math_cos   = math.cos
+    local math_floor = math.floor
+    local math_max   = math.max
+    local math_min   = math.min
+    local math_sin   = math.sin
+    local math_sqrt  = math.sqrt
+    local DEG2RAD    = math.pi / 180.0
+
+    local function safe_num(v, lo, hi, def)
+        if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+        if not (v >= lo) then return lo end
+        if not (v <= hi) then return hi end
+        return v
+    end
+
+
+
+    local function h01_sp(a, b, sd)
+        local h = ((a % 32749) * 1597 + (b % 32749) * 3571 + (sd % 32749) * 7919) % 32749
+        h = (h * h + h * 251 + 17) % 32749
+        return h / 32749.0
+    end
+
+    local w, h = obj.w, obj.h
+    if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+
+    local mode  = math_floor(safe_num(cfg.sp_mode, 0, 4, 0))
+    local dur   = safe_num(cfg.sp_dur, -5.0, 5.0, 0.8)
+    local step  = safe_num(cfg.sp_step, 0.0, 5.0, 0.08)
+    local n     = math_floor(safe_num(cfg.sp_div, 1, 200, 8))
+    local ord   = math_floor(safe_num(cfg.sp_ord, 0, 4, 0))
+    local vdir  = (safe_num(cfg.sp_vdir, 0, 1, 0) >= 0.5)
+    local vcut  = (safe_num(cfg.sp_vcut, 0, 1, 0) >= 0.5)
+    local alt   = (safe_num(cfg.sp_alt, 0, 1, 0) >= 0.5)
+    local pwr   = safe_num(cfg.sp_pow, 1.0, 5.0, 2.0)
+    local dist_r = safe_num(cfg.sp_dist, 0.0, 400.0, 100.0) * 0.01
+    local rot_d = safe_num(cfg.sp_rot, -720.0, 720.0, 180.0)
+    local ang_d = safe_num(cfg.sp_ang, -360.0, 360.0, 0.0)
+    local scat  = safe_num(cfg.sp_scat, 0.0, 360.0, 60.0)
+    local z_off = safe_num(cfg.sp_z, -2000.0, 2000.0, 0.0)
+    local asp_w = safe_num(cfg.sp_asp, -100.0, 100.0, 0.0) * 0.01
+    local fade  = (safe_num(cfg.sp_fade, 0, 1, 1) >= 0.5)
+    local sd    = math_floor(safe_num(cfg.sp_seed, 0, 99999, 1))
+
+    local cur_t = safe_num(obj.time, 0.0, 1e6, 0.0)
+    local tot_t = math_max(1e-4, safe_num(obj.totaltime, 1e-4, 1e6, 1.0))
+    local frm   = math_floor(safe_num(obj.frame, 0, 1e7, 0))
+    local tot_f = math_floor(safe_num(obj.totalframe, 1, 1e7, 60))
+    local fps   = safe_num(obj.framerate, 1.0, 240.0, 60.0)
+
+    -- Mode 3: Strobe entry & exit
+    if mode == 3 then
+        local cad = math_max(1, math_min(30, n))
+        local in_f = math_floor(math_abs(dur) * fps + 0.5)
+        local out_f = math_floor(step * fps + 0.5)
+        local hide = false
+        if in_f > 0 and frm <= in_f then
+            if alt then
+                hide = (h01_sp(math_floor(frm / cad), 19, sd) > (frm / math_max(1, in_f)))
+            else
+                hide = (math_floor(frm / cad) % 2 == 1)
+            end
+        end
+        if out_f > 0 and (tot_f - frm) <= out_f then
+            if alt then
+                hide = hide or (h01_sp(math_floor(frm / cad), 29, sd) > ((tot_f - frm) / math_max(1, out_f)))
+            else
+                hide = hide or (math_floor(frm / cad) % 2 == 0)
+            end
+        end
+        if hide then obj.alpha = 0.0 end
+        return
+    end
+
+    if math_abs(dur) <= 1e-5 then return end
+
+    local sw = safe_num(obj.screen_w, 64, 16384, w)
+    local sh = safe_num(obj.screen_h, 64, 16384, h)
+    local hw, hh = w * 0.5, h * 0.5
+    local is_exit = (dur < 0.0)
+    local abs_dur = math_abs(dur)
+
+    local function order_u(i, total)
+        if total <= 1 then return 0.0 end
+        local lin = i / (total - 1)
+        if ord == 1 then return 1.0 - lin
+        elseif ord == 2 then return math_abs(lin - 0.5) * 2.0
+        elseif ord == 3 then return 1.0 - math_abs(lin - 0.5) * 2.0
+        elseif ord == 4 then return h01_sp(i + 1, 17, sd)
+        end
+        return lin
+    end
+
+    local function eval_r(delay_s, max_delay)
+        local r
+        if is_exit then
+            r = (cur_t - (tot_t - abs_dur - max_delay + delay_s)) / abs_dur
+        else
+            r = (abs_dur + delay_s - cur_t) / abs_dur
+        end
+        if r <= 0.0 then return 0.0 end
+        if r >= 1.0 then return 1.0 end
+        return r ^ pwr
+    end
+
+    if mode == 4 then
+        local tiles = math_floor(safe_num(cfg.sp_tiles, 1, 64, 8))
+        local max_d = step * (tiles - 1)
+        if (not is_exit and cur_t >= abs_dur + max_d) or (is_exit and cur_t <= tot_t - abs_dur - max_d) then return end
+        local dx = safe_num(cfg.sp_dx, -400, 400, 0) * sw * 0.01
+        local dy = safe_num(cfg.sp_dy, -400, 400, -100) * sh * 0.01
+        local zoom = safe_num(cfg.sp_zoom, 0, 400, 100) * 0.01
+        local rx = safe_num(cfg.sp_rx, -720, 720, 0)
+        local ry = safe_num(cfg.sp_ry, -720, 720, 0)
+        local rz = safe_num(cfg.sp_rz, -720, 720, 0)
+
+        B.draw_split_tiles(obj, w, h, tiles, function(i, j, nx, ny)
+            local u = order_u(i+j, nx+ny-1)
+            if ord == 4 then u = h01_sp(j*nx+i+1, 53, sd)
+            elseif ord == 2 or ord == 3 then
+                local x, y = 2*i-nx+1, 2*j-ny+1
+                local radius = math_sqrt(x*x+y*y)
+                local rmin = math_sqrt((nx+1)%2 + (ny+1)%2)
+                local rmax = math_sqrt((nx-1)^2 + (ny-1)^2)
+                u = (radius-rmin) / math_max(1e-6, rmax-rmin)
+                if ord == 3 and rmax > rmin then u = 1.0-u end
+            end
+            local r = eval_r(u * max_d, max_d)
+            return dx*r, dy*r, z_off*r, 1+(zoom-1)*r, rx*r, ry*r, rz*r, fade and (1-r) or 1
+        end)
+    elseif mode == 0 then
+        -- Slice split entry/exit
+        local max_d = step * math_max(0, n - 1)
+        local verts, vn = {}, 0
+        local drawn = false
+        for i = 0, n - 1 do
+            local u_ord = order_u(i, n)
+            local r = eval_r(u_ord * max_d, max_d)
+            local al = fade and (1.0 - r) or 1.0
+            if al > 1e-4 then
+                local sgn = (alt and (i % 2 == 1)) and -1.0 or 1.0
+                local ox = (not vdir) and (sw * dist_r * r * sgn) or 0.0
+                local oy = vdir and (sh * dist_r * r * sgn) or 0.0
+                local oz = z_off * r
+                local x0, y0, x1, y1, u0, v0, u1, v1
+                if vcut then
+                    u0, u1 = i / n, (i + 1) / n
+                    v0, v1 = 0.0, 1.0
+                    x0, x1 = -hw + u0 * w + ox, -hw + u1 * w + ox
+                    y0, y1 = -hh + oy, hh + oy
+                else
+                    u0, u1 = 0.0, 1.0
+                    v0, v1 = i / n, (i + 1) / n
+                    x0, x1 = -hw + ox, hw + ox
+                    y0, y1 = -hh + v0 * h + oy, -hh + v1 * h + oy
+                end
+                if fade then
+                    obj.drawpoly({
+                        { x0, y0, oz, u0, v0 }, { x1, y0, oz, u1, v0 },
+                        { x1, y1, oz, u1, v1 }, { x0, y1, oz, u0, v1 }
+                    }, 4, al)
+                    drawn = true
+                else
+                    verts[vn + 1] = { x0, y0, oz, u0, v0 }
+                    verts[vn + 2] = { x1, y0, oz, u1, v0 }
+                    verts[vn + 3] = { x1, y1, oz, u1, v1 }
+                    verts[vn + 4] = { x0, y1, oz, u0, v1 }
+                    vn = vn + 4
+                end
+            end
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if not drawn then obj.alpha = 0.0 end
+    elseif mode == 1 then
+        -- 3D per-strip pivot rotation entry/exit
+        local max_d = step * math_max(0, n - 1)
+        local verts, vn = {}, 0
+        local drawn = false
+        for i = 0, n - 1 do
+            local u_ord = order_u(i, n)
+            local r = eval_r(u_ord * max_d, max_d)
+            local al = fade and (1.0 - r) or 1.0
+            if al > 1e-4 then
+                local sgn = (alt and (i % 2 == 1)) and -1.0 or 1.0
+                local rad = rot_d * r * sgn * DEG2RAD
+                local ca, sa = math_cos(rad), math_sin(rad)
+                local oz = z_off * r
+                local q0, q1, q2, q3
+                if vcut then
+                    local u0, u1 = i / n, (i + 1) / n
+                    local x0, x1 = -hw + u0 * w, -hw + u1 * w
+                    local xc = (x0 + x1) * 0.5
+                    local lx0, lx1 = x0 - xc, x1 - xc
+                    local rx0, rz0 = lx0 * ca, lx0 * sa
+                    local rx1, rz1 = lx1 * ca, lx1 * sa
+                    q0 = { xc + rx0, -hh, oz + rz0, u0, 0.0 }
+                    q1 = { xc + rx1, -hh, oz + rz1, u1, 0.0 }
+                    q2 = { xc + rx1,  hh, oz + rz1, u1, 1.0 }
+                    q3 = { xc + rx0,  hh, oz + rz0, u0, 1.0 }
+                else
+                    local v0, v1 = i / n, (i + 1) / n
+                    local y0, y1 = -hh + v0 * h, -hh + v1 * h
+                    local yc = (y0 + y1) * 0.5
+                    local ly0, ly1 = y0 - yc, y1 - yc
+                    local ry0, rz0 = ly0 * ca, -ly0 * sa
+                    local ry1, rz1 = ly1 * ca, -ly1 * sa
+                    q0 = { -hw, yc + ry0, oz + rz0, 0.0, v0 }
+                    q1 = {  hw, yc + ry0, oz + rz0, 1.0, v0 }
+                    q2 = {  hw, yc + ry1, oz + rz1, 1.0, v1 }
+                    q3 = { -hw, yc + ry1, oz + rz1, 0.0, v1 }
+                end
+                if fade then
+                    obj.drawpoly({ q0, q1, q2, q3 }, 4, al)
+                    drawn = true
+                else
+                    verts[vn + 1] = q0; verts[vn + 2] = q1; verts[vn + 3] = q2; verts[vn + 4] = q3
+                    vn = vn + 4
+                end
+            end
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if not drawn then obj.alpha = 0.0 end
+    else
+        -- N x N 2D tile grid scatter/vortex entry/exit with per-tile aspect warp
+        local gn = math_max(1, math_min(32, n))
+        local cw, ch = w / gn, h / gn
+        local diag = math_sqrt(sw * sw + sh * sh) * dist_r
+        local max_d = (step > 1e-4) and (step * math_min(gn, 16)) or (abs_dur * 0.65)
+        local verts, vn = {}, 0
+        local drawn = false
+        for gy = 0, gn - 1 do
+            local v0, v1 = gy / gn, (gy + 1) / gn
+            local ty0, ty1 = -hh + v0 * h, -hh + v1 * h
+            local yc = (ty0 + ty1) * 0.5
+            for gx = 0, gn - 1 do
+                local u0, u1 = gx / gn, (gx + 1) / gn
+                local tx0, tx1 = -hw + u0 * w, -hw + u1 * w
+                local xc = (tx0 + tx1) * 0.5
+                local tid = gy * gn + gx
+                local du
+                if ord == 0 then du = (gx + gy) / math_max(1, (gn - 1) * 2)
+                elseif ord == 1 then du = 1.0 - (gx + gy) / math_max(1, (gn - 1) * 2)
+                elseif ord == 2 then
+                    local nx = (gn > 1) and (gx / (gn - 1) - 0.5) or 0.0
+                    local ny = (gn > 1) and (gy / (gn - 1) - 0.5) or 0.0
+                    du = math_min(1.0, math_sqrt(nx * nx + ny * ny) * 1.42)
+                elseif ord == 3 then
+                    local nx = (gn > 1) and (gx / (gn - 1) - 0.5) or 0.0
+                    local ny = (gn > 1) and (gy / (gn - 1) - 0.5) or 0.0
+                    du = 1.0 - math_min(1.0, math_sqrt(nx * nx + ny * ny) * 1.42)
+                else
+                    du = h01_sp(tid + 1, 53, sd)
+                end
+                local r = eval_r(du * max_d, max_d)
+                local al = fade and (1.0 - r) or 1.0
+                if al > 1e-4 then
+                    local bun = (h01_sp(tid + 1, 61, sd) - 0.5) * scat
+                    local a_rad = (ang_d + bun) * DEG2RAD
+                    local ox = math_sin(a_rad) * diag * r
+                    local oy = -math_cos(a_rad) * diag * r
+                    local oz = z_off * r
+                    local rz_rad = rot_d * r * DEG2RAD
+                    local ca, sa = math_cos(rz_rad), math_sin(rz_rad)
+                    local sx_t = math_max(0.05, 1.0 + asp_w * r)
+                    local sy_t = math_max(0.05, 1.0 - asp_w * r)
+                    local hcw, hch = cw * 0.5 * sx_t, ch * 0.5 * sy_t
+                    local cx, cy = xc + ox, yc + oy
+                    local p0 = { cx + (-hcw * ca + hch * sa), cy + (-hcw * sa - hch * ca), oz, u0, v0 }
+                    local p1 = { cx + ( hcw * ca + hch * sa), cy + ( hcw * sa - hch * ca), oz, u1, v0 }
+                    local p2 = { cx + ( hcw * ca - hch * sa), cy + ( hcw * sa + hch * ca), oz, u1, v1 }
+                    local p3 = { cx + (-hcw * ca - hch * sa), cy + (-hcw * sa + hch * ca), oz, u0, v1 }
+                    if fade then
+                        obj.drawpoly({ p0, p1, p2, p3 }, 4, al)
+                        drawn = true
+                    else
+                        verts[vn + 1] = p0; verts[vn + 2] = p1; verts[vn + 3] = p2; verts[vn + 4] = p3
+                        vn = vn + 4
+                    end
+                end
+            end
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if not drawn then obj.alpha = 0.0 end
+    end
+end
+
+function B.classic_entry(obj, cfg)
+    local raw_type   = _G.type
+    local math_abs   = math.abs
+    local math_atan2 = math.atan2
+    local math_cos   = math.cos
+    local math_exp   = math.exp
+    local math_floor = math.floor
+    local math_max   = math.max
+    local math_min   = math.min
+    local math_pi    = math.pi
+    local math_sin   = math.sin
+    local math_sqrt  = math.sqrt
+    local DEG2RAD    = math_pi / 180.0
+    local TWO_PI     = math_pi * 2.0
+
+
+
+
+    local function safe_clamp(v, lo, hi, def)
+        if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+        if not (v >= lo) then return lo end
+        if not (v <= hi) then return hi end
+        return v
+    end
+    local function sat01(x)
+        if not (x >= 0.0) then return 0.0 end
+        if not (x <= 1.0) then return 1.0 end
+        return x
+    end
+    local function smoothstep01(x) local t = sat01(x); return t * t * (3.0 - 2.0 * t) end
+    local function hex_rgb01(col)
+        local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+        return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+    end
+    local function hash01(i, salt, sd)
+        if B and raw_type(B.philox4x32) == "function" then return (B.philox4x32(i, salt, sd, 17, 101, 202)) end
+        local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+        return x - math_floor(x)
+    end
+    local function spring_step01(u, freq, zeta, r)
+        if B and B.spring and raw_type(B.spring.unit_step) == "function" then return B.spring.unit_step(u, freq, zeta, r, true) end
+        local t = sat01(u)
+        if t <= 0.0 then return 0.0 end
+        if t >= 1.0 then return 1.0 end
+        local w = TWO_PI * math_max(freq, 0.2)
+        local z = math_max(zeta, 0.05)
+        if z < 0.99 then
+            local sq = math_sqrt(1.0 - z * z)
+            return 1.0 - math_exp(-z * w * t) * (math_cos(w * sq * t) + (z / sq) * math_sin(w * sq * t))
+        end
+        return 1.0 - math_exp(-w * t) * (1.0 + w * t)
+    end
+
+    local w, h = obj.w, obj.h
+    if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+    local cur_t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local tot_t = safe_clamp(obj.totaltime, 0.0, 1e6, 1.0)
+    local dur   = safe_clamp(cfg.km_dur, 0.05, 10.0, 0.75)
+    local dir_m = math_floor(safe_clamp(cfg.km_dir, 0, 2, 0) + 0.5)
+    local prog
+    if cfg.km_auto ~= 0 then
+        local p_in = sat01(cur_t / dur)
+        local p_out = (tot_t > 1e-4) and sat01((tot_t - cur_t) / dur) or 1.0
+        prog = (dir_m == 0) and p_in or ((dir_m == 1) and p_out or math_min(p_in, p_out))
+    else
+        local p = safe_clamp(cfg.km_prog, 0.0, 100.0, 45.0) * 0.01
+        prog = (dir_m == 1) and (1.0 - p) or ((dir_m == 2) and (1.0 - math_abs(p * 2.0 - 1.0)) or p)
+    end
+
+    local pr      = math_floor(safe_clamp(cfg.km_type, 0, 6, 0) + 0.5)
+    local amp     = safe_clamp(cfg.km_amp, 0.0, 400.0, 100.0) * 0.01
+    local freq    = safe_clamp(cfg.km_freq, 1.0, 64.0, 8.0)
+    local damp    = safe_clamp(cfg.km_damp, 0.05, 2.5, 0.38)
+    local ang_deg = safe_clamp(cfg.km_ang, -360.0, 360.0, 0.0)
+    local ang_rad = ang_deg * DEG2RAD
+    local axis_m  = math_floor(safe_clamp(cfg.km_axis, 0, 3, 0) + 0.5)
+    local cr, cg, cb = hex_rgb01(cfg.km_col)
+    local glow_v  = safe_clamp(cfg.km_glow, 0.0, 5.0, 1.4)
+    local seed_v  = math_floor(safe_clamp(cfg.km_seed, 1, 9999, 101) + 0.5)
+    local hw, hh  = w * 0.5, h * 0.5
+    local has_ps  = (raw_type(obj.pixelshader) == "function")
+
+    if pr == 5 then
+        -- Periodic Looping Transform with Dwell/Wait (loop + wait + double-wait)
+        local lp_t   = safe_clamp(cfg.km_lp_t, 0.05, 20.0, 1.0)
+        local lp_w   = math_min(safe_clamp(cfg.km_lp_w, 0.0, 20.0, 0.2), lp_t - 1e-4)
+        local lp_st  = safe_clamp(cfg.km_lp_st, 0.0, 60.0, 0.0)
+        local lp_w2  = (cfg.km_lp_w2 ~= 0)
+        local active = math_max(lp_t - lp_w, 1e-4)
+        local t_rel  = math_max(cur_t - lp_st, 0.0)
+        local r = 0.0
+        if not lp_w2 then
+            local t0 = t_rel % lp_t
+            if t0 <= active and t0 > 0.0 then
+                r = math_sin(math_pi * (t0 / active))
+            end
+        else
+            local t1 = t_rel % (2.0 * lp_t)
+            local t0 = t_rel % lp_t
+            if t1 <= active then
+                r = math_sin(math_pi * 0.5 * (t0 / active))
+            elseif t1 <= lp_t then
+                r = 1.0
+            elseif t1 <= (2.0 * lp_t - lp_w) then
+                r = 1.0 - math_sin(math_pi * 0.5 * (t0 / active))
+            else
+                r = 0.0
+            end
+        end
+        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_x, -2000.0, 2000.0, 0.0) * r
+        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_y, -2000.0, 2000.0, 0.0) * r
+        obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_z, -2000.0, 2000.0, 0.0) * r
+        obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_rx, -720.0, 720.0, 0.0) * r
+        obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_ry, -720.0, 720.0, 0.0) * r
+        obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + safe_clamp(cfg.km_lp_rz, -720.0, 720.0, 0.0) * r
+        local zm_mul = math_max(0.01, 1.0 + safe_clamp(cfg.km_lp_zm, -100.0, 800.0, 50.0) * 0.01 * r)
+        obj.zoom = safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * zm_mul
+        obj.aspect = safe_clamp(safe_clamp(obj.aspect, -0.99, 0.99, 0.0) + safe_clamp(cfg.km_lp_asp, -100.0, 100.0, 0.0) * 0.01 * r, -0.99, 0.99, 0.0)
+        return
+    elseif pr == 6 then
+        -- Deterministic +/-Frame Intro/Outro Fade coupled with Dir-Blur / Zoom+Radial / Mosaic / Monocolor
+        local fx_m  = math_floor(safe_clamp(cfg.km_fd_fx, 0, 3, 0) + 0.5)
+        local fr_v  = math_floor(safe_clamp(cfg.km_fd_fr, -500, 500, 15) + 0.5)
+        local pct   = safe_clamp(cfg.km_fd_pct, 1.0, 100.0, 100.0) * 0.01
+        local str_v = safe_clamp(cfg.km_fd_str, 0.0, 1000.0, 80.0)
+        local f_ang = safe_clamp(cfg.km_fd_ang, -360.0, 360.0, 0.0) * DEG2RAD
+        local f_zm  = safe_clamp(cfg.km_fd_zm, -100.0, 1000.0, 250.0) * 0.01
+        local fcr, fcg, fcb = hex_rgb01(cfg.km_fd_col)
+        local cur_f = safe_clamp(obj.frame, 0.0, 1e7, 0.0)
+        local tot_f = math_max(1.0, safe_clamp(obj.totalframe, 1.0, 1e7, 60.0))
+        local t_fd, t_eff = 0.0, 0.0
+        local abs_f = math_abs(fr_v)
+        if fr_v > 0 and cur_f < abs_f then
+            local rem = abs_f - cur_f
+            t_fd  = sat01(rem / abs_f)
+            t_eff = sat01(rem / math_max(abs_f * pct, 1e-4))
+        elseif fr_v < 0 then
+            local tail = tot_f - cur_f
+            if tail < abs_f then
+                local rem = abs_f - tail
+                t_fd  = sat01(rem / abs_f)
+                t_eff = sat01(rem / math_max(abs_f * pct, 1e-4))
+            end
+        end
+        if t_fd > 1e-5 then
+            obj.alpha = safe_clamp(obj.alpha, 0.0, 1.0, 1.0) * (1.0 - t_fd)
+            if fx_m == 1 then
+                obj.zoom = math_max(0.01, safe_clamp(obj.zoom, 0.01, 100.0, 1.0) + f_zm * t_fd)
+            end
+            if has_ps and t_eff > 1e-5 and str_v > 1e-4 then
+                obj.pixelshader("ps_mot_fade_fx", "object", "object", {
+                    w, h, fx_m, str_v * t_eff, f_ang, fcr, fcg, fcb
+                }, "copy", "clamp")
+            end
+        end
+        return
+    end
+
+    if pr == 0 then
+        if has_ps then
+            obj.pixelshader("ps_mot_crt_tv", "object", "object", { w, h, prog, glow_v, cr, cg, cb, math_min(amp, 1.0) }, "copy", "clamp")
+        else
+            local sx = math_max(smoothstep01(prog / 0.42), 0.01)
+            local sy = math_max(smoothstep01((prog - 0.36) / 0.60), 0.01)
+            obj.drawpoly({ { -hw * sx, -hh * sy, 0, 0, 0 }, { hw * sx, -hh * sy, 0, 1, 0 }, { hw * sx, hh * sy, 0, 1, 1 }, { -hw * sx, hh * sy, 0, 0, 1 } }, 4, sat01(prog * 2.5))
+        end
+    elseif pr == 1 then
+        local sp_f = math_max(0.8, freq * 0.35)
+        local s_main = spring_step01(prog, sp_f, damp, 0.35)
+        local s_sq = spring_step01(prog, sp_f * 1.15, math_max(damp * 0.72, 0.08), -0.45)
+        local st = 1.0 + (s_sq - s_main) * 0.55 * amp
+        local sx, sy = math_max(0.01, s_main * st), math_max(0.01, s_main / math_max(st, 0.25))
+        if axis_m == 1 then sx, sy = sy, sx end
+        local sl = (1.0 - s_main) * (math_min(w, h) * 0.35 * amp)
+        local ox, oy = math_cos(ang_rad) * sl, math_sin(ang_rad) * sl
+        obj.drawpoly({ { ox - hw * sx, oy - hh * sy, 0, 0, 0 }, { ox + hw * sx, oy - hh * sy, 0, 1, 0 }, { ox + hw * sx, oy + hh * sy, 0, 1, 1 }, { ox - hw * sx, oy + hh * sy, 0, 0, 1 } }, 4, sat01(prog * 4.0))
+    elseif pr == 2 then
+        local e = smoothstep01(prog)
+        local env = math_sin(e * math_pi)
+        local st, cp = 1.0 + env * 1.45 * amp, 1.0 / math_max(1.0 + env * 0.45 * amp, 0.2)
+        local sx, sy = e * st, e * cp
+        if axis_m == 1 then sx, sy = e * cp, e * st end
+        local sh = (1.0 - e) * (w * 0.65 * amp)
+        local ox, oy = -math_cos(ang_rad) * sh, -math_sin(ang_rad) * sh
+        obj.drawpoly({ { ox - hw * sx, oy - hh * sy, 0, 0, 0 }, { ox + hw * sx, oy - hh * sy, 0, 1, 0 }, { ox + hw * sx, oy + hh * sy, 0, 1, 1 }, { ox - hw * sx, oy + hh * sy, 0, 0, 1 } }, 4, sat01(prog * 3.0))
+    elseif pr == 3 then
+        local n = math_max(2, math_min(64, math_floor(freq + 0.5)))
+        local horiz = (axis_m == 0 or axis_m == 2)
+        local verts, vn = {}, 0
+        local slide_dist = (horiz and w or h) * 0.85 * amp
+        if cfg.km_cut == 1 then
+            if prog >= 1.0 then return end
+            local zoom = safe_clamp(cfg.km_tile_zoom, 0, 400, 100) * 0.01
+            local rot = safe_clamp(cfg.km_tile_rot, -720, 720, 0)
+            B.draw_split_tiles(obj, w, h, n, function(i, j, nx, ny)
+                local delay = hash01(j * nx + i, 81, seed_v) * 0.45
+                if axis_m == 3 then
+                    local x, y = (i + 0.5) / nx - 0.5, (j + 0.5) / ny - 0.5
+                    delay = math_sqrt(x*x + y*y) * 0.64
+                end
+                local p = sat01((prog - delay) / (1.0 - delay))
+                local r = (1.0 - p) ^ 3
+                local sign = (axis_m == 2 and (i+j) % 2 == 1) and -1.0 or 1.0
+                local d = slide_dist * r * sign
+                return horiz and d or 0, horiz and 0 or d, 0, 1 + (zoom-1)*r, 0, 0, rot*r, 1-r
+            end)
+            return
+        end
+        for i = 0, n - 1 do
+            local u_idx = (n > 1) and (i / (n - 1)) or 0.0
+            local delay = (axis_m == 3) and (math_abs(u_idx - 0.5) * 0.9) or (u_idx * 0.45)
+            local lp = sat01((prog - delay) / math_max(1.0 - delay, 0.15))
+            local e = 1.0 - (1.0 - lp) * (1.0 - lp) * (1.0 - lp)
+            local off = (1.0 - e) * slide_dist * ((axis_m == 2 and (i % 2 == 1)) and -1.0 or 1.0)
+            if lp > 1e-4 then
+                if horiz then
+                    local v0, v1 = i / n, (i + 1) / n
+                    local y0, y1 = -hh + v0 * h, -hh + v1 * h
+                    verts[vn + 1] = { -hw + off, y0, 0, 0, v0 }; verts[vn + 2] = { hw + off, y0, 0, 1, v0 }
+                    verts[vn + 3] = { hw + off, y1, 0, 1, v1 }; verts[vn + 4] = { -hw + off, y1, 0, 0, v1 }
+                else
+                    local u0, u1 = i / n, (i + 1) / n
+                    local x0, x1 = -hw + u0 * w, -hw + u1 * w
+                    verts[vn + 1] = { x0, -hh + off, 0, u0, 0 }; verts[vn + 2] = { x1, -hh + off, 0, u1, 0 }
+                    verts[vn + 3] = { x1, hh + off, 0, u1, 1 }; verts[vn + 4] = { x0, hh + off, 0, u0, 1 }
+                end
+                vn = vn + 4
+            end
+        end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) else obj.alpha = 0.0; return end
+    else
+        local step_fps = math_max(1.0, math_min(60.0, freq))
+        local step_idx = math_floor(cur_t * step_fps + 0.0001) + math_floor(safe_clamp(obj.index, 0, 10000, 0)) * 31
+        obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + (hash01(step_idx, 1, seed_v) * 2.0 - 1.0) * 26.0 * amp * prog
+        obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + (hash01(step_idx, 2, seed_v) * 2.0 - 1.0) * 26.0 * amp * prog
+        obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + (hash01(step_idx, 3, seed_v) * 2.0 - 1.0) * 14.0 * amp * prog + ang_deg * (1.0 - prog)
+        obj.zoom = safe_clamp(obj.zoom, 0.01, 100.0, 1.0) * math_max(0.05, 1.0 + (hash01(step_idx, 4, seed_v) * 2.0 - 1.0) * 0.14 * amp * prog)
+    end
+end
+
+-- Source-space pieces are cached independently of the timeline. Opposite
+-- sides of a jigsaw boundary share the same samples in reverse order.
+do
+    local tabs = {
+        {.39,0},{.425,.03},{.40,.09},{.405,.14},{.44,.18},{.5,.195},
+        {.56,.18},{.595,.14},{.60,.09},{.575,.03},{.61,0}
+    }
+    local last_key, last_pieces
+    function B.split_geometry(w,h,kind,nx,ny,seed)
+        nx,ny = math.min(nx,w),math.min(ny,h)
+        if kind == 1 then ny = 1 elseif kind == 2 then nx = 1 end
+        local key = table.concat({w,h,kind,nx,ny,seed},":")
+        if key == last_key then return last_pieces end
+        local pieces = {}
+        local function piece(points)
+            local x0,y0,x1,y1 = w,h,0,0
+            local xy = {}
+            for k,p in ipairs(points) do
+                x0,y0 = math.min(x0,p[1]),math.min(y0,p[2])
+                x1,y1 = math.max(x1,p[1]),math.max(y1,p[2])
+                xy[2*k-1],xy[2*k] = p[1],p[2]
+            end
+            x0,y0 = math.floor(x0),math.floor(y0)
+            x1,y1 = math.ceil(x1),math.ceil(y1)
+            if x0>=x1 or y0>=y1 then return end
+            local cx,cy = (x0+x1)*.5,(y0+y1)*.5
+            local verts = {}
+            for i,k in ipairs(B.earcut(xy)) do
+                local x,y = points[k][1],points[k][2]
+                verts[i] = {x-cx,y-cy,0,x/w,y/h}
+            end
+            if #verts>0 then
+                pieces[#pieces+1] = {x=cx-w*.5,y=cy-h*.5,w=x1-x0,h=y1-y0,verts=verts}
+            end
+        end
+        local function rand(i,j)
+            local v = math.sin(i*127.1+j*311.7+seed*74.7)*43758.5453123
+            return v-math.floor(v)
+        end
+        if kind==5 or kind==6 then
+            local sites = {}
+            for j=0,ny-1 do
+                for i=0,nx-1 do
+                    local x,y = i+.5,j+.5
+                    if kind==5 then
+                        x,y = i+.1+.8*rand(i,j),j+.1+.8*rand(i+999,j)
+                    else
+                        x = x + ((j%2)-.5)*.5
+                    end
+                    sites[#sites+1] = {x*w/nx,y*h/ny}
+                end
+            end
+            for i,a in ipairs(sites) do
+                local cell = {{0,0},{w,0},{w,h},{0,h}}
+                for j,b in ipairs(sites) do
+                    if i~=j then
+                        local mx,my = (a[1]+b[1])*.5,(a[2]+b[2])*.5
+                        cell = B.clip_polygon_halfplane(cell,mx,my,mx+a[2]-b[2],my+b[1]-a[1])
+                    end
+                end
+                piece(cell)
+            end
+        else
+            local span = math.min(math.floor(w/nx),math.floor(h/ny))
+            for j=0,ny-1 do
+                for i=0,nx-1 do
+                    local x0,x1 = math.floor(i*w/nx),math.floor((i+1)*w/nx)
+                    local y0,y1 = math.floor(j*h/ny),math.floor((j+1)*h/ny)
+                    local a,b,c,d = {x0,y0},{x1,y0},{x1,y1},{x0,y1}
+                    if kind==3 then
+                        if (i+j)%2==0 then piece({a,b,c}); piece({a,c,d})
+                        else piece({a,b,d}); piece({b,c,d}) end
+                    elseif kind==4 then
+                        local pts = {}
+                        local function edge(p,q,reverse,inner,sign)
+                            pts[#pts+1] = reverse and q or p
+                            if not inner then return end
+                            for k=1,#tabs do
+                                local tab = tabs[reverse and (#tabs+1-k) or k]
+                                local delta = span*tab[2]*(sign<.5 and -1 or 1)
+                                pts[#pts+1] = {
+                                    p[1]+(q[1]-p[1])*tab[1]+(p[1]==q[1] and delta or 0),
+                                    p[2]+(q[2]-p[2])*tab[1]+(p[2]==q[2] and delta or 0)
+                                }
+                            end
+                        end
+                        edge(a,b,false,j>0,rand(i,j))
+                        edge(b,c,false,i+1<nx,rand(i+1000,j))
+                        edge(d,c,true,j+1<ny,rand(i,j+1))
+                        edge(a,d,true,i>0,rand(i+999,j))
+                        piece(pts)
+                    else
+                        piece({a,b,c,d})
+                    end
+                end
+            end
+        end
+        last_key,last_pieces = key,pieces
+        return pieces
+    end
+
+    function B.split_objects(o,kind,nx,ny,seed,spacing)
+        if o.getinfo("filter") or o.w<1 or o.h<1 then return end
+        local pieces = B.split_geometry(o.w,o.h,kind,nx,ny,seed)
+        if #pieces<=1 then return end
+        local ox,oy = o.ox,o.oy
+        local src = "cache:aul2_pieces_"..tostring(o.effect_id or 0)
+        o.copybuffer(src,"object")
+        o.multiobject(#pieces,function()
+            local p = pieces[o.index+1]
+            o.copybuffer("object",src)
+            o.setoption("drawtarget","tempbuffer",p.w,p.h)
+            o.drawpoly(p.verts,3,1)
+            o.copybuffer("object","tempbuffer")
+            o.setoption("drawtarget","framebuffer")
+            o.ox,o.oy = ox+p.x*spacing,oy+p.y*spacing
+        end)
+        o.ox,o.oy = ox,oy
+    end
+end
+
+-- Graph edges are stored once, from the smaller index to the larger.
+-- Emit only closed triangles, never an all-pairs fan across a gap.
+function B.plexus_graph(opacity)
+    if opacity <= 0 then return nil end
+    local adj, nodes = {}, {}
+    local graph = {}
+    function graph.link(i,j,strength)
+        if i==j or strength<=0 then return end
+        if i>j then i,j=j,i end
+        if not adj[i] then adj[i]={}; nodes[#nodes+1]=i end
+        adj[i][j]=strength
+    end
+    function graph.draw(o,point)
+        local tris, cache = {}, {}
+        local function vertex(i)
+            if not cache[i] then cache[i]={point(i)} end
+            return cache[i]
+        end
+        local function append(p,al)
+            local a=al*(p[7] or 1)
+            tris[#tris+1]={p[1],p[2],p[3],p[4]*a,p[5]*a,p[6]*a,a}
+        end
+        for _,i in ipairs(nodes) do
+            local row=adj[i]
+            for j,ab in pairs(row) do
+                if adj[j] then
+                    for k,bc in pairs(adj[j]) do
+                        local ac=row[k]
+                        if ac and #tris<65532 then
+                            local a,b,c=vertex(i),vertex(j),vertex(k)
+                            local area=(b[1]-a[1])*(c[2]-a[2])-(c[1]-a[1])*(b[2]-a[2])
+                            if math.abs(area)>1e-5 then
+                                local alpha=opacity*math.min(ab,ac,bc)
+                                append(a,alpha); append(b,alpha); append(c,alpha)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if #tris>0 then o.drawpoly(tris,3,1) end
+        return #tris/3
+    end
+    return graph
 end
 
 return B

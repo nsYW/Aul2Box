@@ -528,6 +528,15 @@ apply_bloom(0.25)
 --hide@pl_coh:pl_mode>1
 --track@pl_speed:群衆速度,0,400,90,1
 --track@pl_line_w:線太さ,0.5,12,2.0,0.1
+--track@pl_fill:三角面濃度,0,100,0,0.5
+--hide@pl_fill:pl_mode==1
+--hide@pl_fill:pl_mode==3
+--check@pl_nodes:点表示,1
+--hide@pl_nodes:pl_mode==1
+--hide@pl_nodes:pl_mode==3
+--check@pl_edges:線表示,1
+--hide@pl_edges:pl_mode==1
+--hide@pl_edges:pl_mode==3
 --colorlist@pl_cols:色1|色2,0x38bdf8|0xf472b6,5,position
 --check@pl_glow:発光暈し,1
 --track@pl_seed:乱数種,1,9999,2026,1
@@ -608,6 +617,9 @@ local sd = math_floor(safe_clamp(pl_seed, 1, 999999, 2026))
 local hw, hh, hd = w * 0.46, h * 0.46, math_min(w, h) * 0.25
 
 local pl_m = math_floor(safe_clamp(pl_mode, 0, 3, 0))
+local faces = G.plexus_graph(safe_clamp(pl_fill,0,100,0) * .01)
+local show_nodes = pl_nodes and pl_nodes ~= 0
+local show_edges = pl_edges and pl_edges ~= 0
 if pl_m == 1 then
     local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
     local solid = math_floor(safe_clamp(pl_solid, 0, 4, 0))
@@ -792,7 +804,8 @@ elseif pl_m == 2 then
                                     local fade = (1.0 - math_sqrt(d2) / rad) * math_min(a0, f_a[j])
                                     local a = fade * 0.88
                                     local len2 = math_sqrt(dx * dx + dy * dy)
-                                    if len2 > 1e-4 and a > 0.02 then
+                                    if faces then faces.link(i,j,fade) end
+                                    if show_edges and len2 > 1e-4 and a > 0.02 then
                                         local nx, ny = (-dy / len2) * half_w, (dx / len2) * half_w
                                         local r1, g1, b1 = eval_colorlist(pl_cols, f_u[j], 0xf472b6)
                                         local v0a = { x0 - nx, y0 - ny, z0, r0 * a, g0 * a, b0 * a, a }
@@ -810,7 +823,7 @@ elseif pl_m == 2 then
                 end
             end
         end
-        if #verts + 6 <= MAX_VERTS then
+        if show_nodes and #verts + 6 <= MAX_VERTS then
             local na = a0 * 0.96
             local nr = node_r * (0.65 + 0.55 * a0)
             verts[#verts + 1] = { x0, y0 - nr, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
@@ -821,6 +834,9 @@ elseif pl_m == 2 then
             verts[#verts + 1] = { x0 - nr, y0, z0, r0 * 1.25 * na, g0 * 1.25 * na, b0 * 1.25 * na, na }
         end
     end
+    if faces then faces.draw(obj,function(i)
+        return f_px[i],f_py[i],f_pz[i],eval_colorlist(pl_cols,f_u[i],0x38bdf8)
+    end) end
     if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
@@ -1068,7 +1084,8 @@ local function link_cb(j)
     if d2 < rad2 and d2 > 1e-4 then
         local fade = 1.0 - math_sqrt(d2) / rad
         local a, len2 = fade * fade * 0.85, math_sqrt(dx*dx + dy*dy)
-        if len2 > 1e-4 then
+        if faces then faces.link(l_i,j,fade) end
+        if show_edges and len2 > 1e-4 then
             local nx, ny = (-dy/len2)*half_w, (dx/len2)*half_w
             local r1, g1, b1 = eval_colorlist(pl_cols, cu[j], 0xf472b6)
             local v0a, v0b = { l_x0-nx, l_y0-ny, l_z0, l_r0*a, l_g0*a, l_b0*a, a }, { l_x0+nx, l_y0+ny, l_z0, l_r0*a, l_g0*a, l_b0*a, a }
@@ -1083,7 +1100,7 @@ for i = 1, n_nodes do
     l_i, l_x0, l_y0, l_z0, l_links = i, px[i], py[i], pz[i], 0
     l_r0, l_g0, l_b0 = eval_colorlist(pl_cols, cu[i], 0x38bdf8)
     grid:query_radius(l_x0, l_y0, rad, link_cb, l_z0)
-    if #verts + 6 <= MAX_VERTS then
+    if show_nodes and #verts + 6 <= MAX_VERTS then
         local na = 0.95
         verts[#verts+1] = { l_x0, l_y0-node_r, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
         verts[#verts+1] = { l_x0+node_r, l_y0, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
@@ -1093,6 +1110,9 @@ for i = 1, n_nodes do
         verts[#verts+1] = { l_x0-node_r, l_y0, l_z0, l_r0*na, l_g0*na, l_b0*na, na }
     end
 end
+if faces then faces.draw(obj,function(i)
+    return px[i],py[i],pz[i],eval_colorlist(pl_cols,cu[i],0x38bdf8)
+end) end
 if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")

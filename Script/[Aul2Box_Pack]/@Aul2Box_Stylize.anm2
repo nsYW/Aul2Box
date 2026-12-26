@@ -3723,6 +3723,8 @@ obj.pixelshader("ps_pen_print_5", "object", { "object", aux_buf }, {
 --hide@st_ang:st_mode==3
 --select@st_side:伸方向=0,正方向=0,逆方向=1,両方向=2
 --hide@st_side:st_mode~=1
+--check@st_expand:範囲拡張,1
+--hide@st_expand:st_mode~=1
 --track@st_spd:自動速度,0,30,6,0.1
 --hide@st_spd:st_mode~=2
 --track@st_rate:発生率,0,100,55,0.5
@@ -3746,7 +3748,8 @@ cbuffer constant0 : register(b0) {
     float sideMode;
     float showGuide;
     float autoGate;
-    float pad0;
+    float expanded;
+    float2 origin;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -3762,6 +3765,7 @@ float4 sample_bounds(float2 u) {
 float4 ps_pixel_stretch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float W = max(width, 1.0f);
     float H = max(height, 1.0f);
+    if (expanded > 0.5f) uv = (pos.xy - origin) / float2(W, H);
     float aspect = W / H;
     float2 asV = float2(aspect, 1.0f);
     uint m = (uint)clamp(round(stMode), 0.0f, 3.0f);
@@ -3849,7 +3853,7 @@ float4 ps_pixel_stretch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     }
 
     float4 col = sample_bounds(srcUv);
-    if (showGuide > 0.5f && inBandGuide) {
+    if (showGuide > 0.5f && inBandGuide && (expanded < 0.5f || col.a > 0.0f)) {
         col.rgb = lerp(col.rgb, float3(0.2f, 0.95f, 0.85f) * max(col.a, 0.7f), 0.35f);
         col.a = max(col.a, 0.45f);
     }
@@ -3910,11 +3914,42 @@ if mode == 2 then
     end
 end
 
-obj.pixelshader("ps_pixel_stretch", "object", "object", {
+local angle = ang_d * DEG2RAD
+local left, top, right, bottom = 0, 0, 0, 0
+if mode == 1 and amt > 0 and st_expand and st_expand ~= 0 and not obj.getinfo("filter") then
+    local c, s = math.cos(angle), math.sin(angle)
+    local span = math.max(math.abs(c) * w + math.abs(s) * h, h * 0.2)
+    local max_w, max_h = obj.getinfo("image_max")
+    local function padding(component, room)
+        -- Even margins keep the source on the same pixel grid for asymmetric stretches.
+        local d = component * span * amt
+        room = math.max(0, room)
+        if side_m == 2 then
+            local p = math.min(math.floor(room / 4), math.ceil(math.abs(d) / 4 - 1e-6)) * 2
+            return p, p
+        end
+        local p = math.min(math.floor(room / 2), math.ceil(math.abs(d) / 2 - 1e-6)) * 2
+        if (side_m == 0 and d < 0) or (side_m == 1 and d > 0) then return p, 0 end
+        return 0, p
+    end
+    left, right = padding(c, max_w - w)
+    top, bottom = padding(s, max_h - h)
+end
+
+local expand = left + top + right + bottom > 0
+local dst = expand and "cache:aul2_st_out" or "object"
+if expand then obj.clearbuffer(dst, w + left + right, h + top + bottom) end
+obj.pixelshader("ps_pixel_stretch", dst, "object", {
     w, h, mode, amt,
-    band, pos_v, bias_v, ang_d * DEG2RAD,
-    side_m, (st_guide and st_guide ~= 0) and 1.0 or 0.0, gate, 0.0
+    band, pos_v, bias_v, angle,
+    side_m, (st_guide and st_guide ~= 0) and 1.0 or 0.0, gate, expand and 1.0 or 0.0,
+    left, top
 }, "copy", "clamp")
+if expand then
+    obj.copybuffer("object", dst)
+    obj.cx = obj.cx + (left - right) * 0.5
+    obj.cy = obj.cy + (top - bottom) * 0.5
+end
 
 @等高線
 --information:Aul2Box Stylize: 勾配正規化アンチエイリアス等高線・段彩地形図・3D Z積層テラス v4.0

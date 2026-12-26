@@ -717,17 +717,41 @@ int wmain(int argc, wchar_t** argv) {
 
         CHECK(f_scopes->func_proc_video(&fpv), "Direct filter 'ColorIO GPU Scopes' executed");
 
-        // Triple-buffered async staging ring (D3D11_MAP_FLAG_DO_NOT_WAIT): submit frames & flush to let ring reap without stall
-        bool scopes_disp_ok = true;
-        for (int sf = 0; sf < 5; ++sf) {
+        auto query = [&](D3D11_QUERY kind) {
+            ComPtr<ID3D11Query> q;
+            D3D11_QUERY_DESC desc{kind, 0};
+            raw_dev->CreateQuery(&desc, q.GetAddressOf());
+            return q;
+        };
+        using Clock = std::chrono::steady_clock;
+        auto wait = [&](ID3D11Query* q, auto& data) {
+            const auto limit = Clock::now() + std::chrono::seconds(10);
+            HRESULT hr;
+            do {
+                hr = raw_ctx->GetData(q, &data, sizeof(data), 0);
+            } while (hr == S_FALSE && Clock::now() < limit);
+            return hr == S_OK;
+        };
+
+        auto submit_bars = [&] {
             g_call = MockModCall{};
             g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
             fn_prep_scopes(&mp);
-            if (!(g_call.res_int > 0 && dispatch_token(g_call.res_int))) scopes_disp_ok = false;
-            raw_ctx->Flush();
-            Sleep(2);
+            return g_call.res_int > 0 && dispatch_token(g_call.res_int);
+        };
+        bool scopes_disp_ok = true;
+        for (int sf = 0; sf < 4; ++sf) {
+            if (!submit_bars()) scopes_disp_ok = false;
         }
-        CHECK(scopes_disp_ok, "Dispatched Async Ring GPU Scopes via ColorIO::Dispatch (zero blocking stalls)");
+        // The next dispatch reaps completed slots. Flush alone does not signal completion on WARP.
+        auto bars_done = query(D3D11_QUERY_EVENT);
+        BOOL ready = FALSE;
+        if (bars_done) {
+            raw_ctx->End(bars_done.Get());
+            raw_ctx->Flush();
+        }
+        CHECK(bars_done && wait(bars_done.Get(), ready) && ready, "Completed asynchronous scope staging copies");
+        CHECK(submit_bars() && scopes_disp_ok, "Dispatched and reaped Async Ring GPU Scopes via ColorIO::Dispatch");
 
         g_call = MockModCall{};
         fn_scope_stats(&mp);
@@ -789,21 +813,6 @@ int wmain(int argc, wchar_t** argv) {
                     g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
                     fn_prep_scopes(&mp);
                     dispatch_token(g_call.res_int);
-                };
-                auto query = [&](D3D11_QUERY kind) {
-                    ComPtr<ID3D11Query> q;
-                    D3D11_QUERY_DESC desc{kind, 0};
-                    raw_dev->CreateQuery(&desc, q.GetAddressOf());
-                    return q;
-                };
-                using Clock = std::chrono::steady_clock;
-                auto wait = [&](ID3D11Query* q, auto& data) {
-                    const auto limit = Clock::now() + std::chrono::seconds(10);
-                    HRESULT hr;
-                    do {
-                        hr = raw_ctx->GetData(q, &data, sizeof(data), 0);
-                    } while (hr == S_FALSE && Clock::now() < limit);
-                    return hr == S_OK;
                 };
                 auto disjoint = query(D3D11_QUERY_TIMESTAMP_DISJOINT);
                 auto start = query(D3D11_QUERY_TIMESTAMP);

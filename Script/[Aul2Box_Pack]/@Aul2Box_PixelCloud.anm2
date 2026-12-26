@@ -2022,6 +2022,9 @@ end
 --track@p3_lw:線幅,0.4,8,1.5,0.1
 --track@p3_lr:連結距離,16,280,68,1
 --track@p3_lprog:線進行,0,100,100,0.5
+--track@p3_fill:三角面濃度,0,100,0,0.5
+--check@p3_nodes:点表示,1
+--check@p3_edges:線表示,1
 --group@grp_p3_sh:破片設定,true
 --hide@grp_p3_sh:p3_preset~=1
 --select@sh_kind:破片形=2,四角板=0,三角片=1,立体塊=2
@@ -3208,10 +3211,41 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
         if fvn >= 3 then obj.drawpoly(fverts, 3, 1.0) elseif cam3d then obj.alpha = 0.0 end
     elseif mode_id == 2 then
         local lverts, ln = {}, 0
+        local face_alpha = safe_clamp(p3_fill,0,100,0) * .01
+        local show_edges = p3_edges and p3_edges ~= 0
+        local show_nodes = p3_nodes and p3_nodes ~= 0
         local n_lim = math_min(an, 340)
         local r2_max = link_r * link_r
         local e_idx = 0
-        if lprog_u > 1e-4 then
+        local face_count = 0
+        if face_alpha > 0 and lprog_u > 1e-4 then
+            local faces = B.plexus_graph(face_alpha * lprog_u)
+            local function edge(i,j)
+                local a,b = grid[i],grid[j]
+                if not a or not b then return end
+                local d = math_sqrt((a.wx-b.wx)^2+(a.wy-b.wy)^2+(a.wz-b.wz)^2)
+                if d>=link_r or d<1e-5 then return end
+                local f = 1-d/link_r
+                faces.link(i,j,f)
+                if show_edges then
+                    ln = push_line_quad(lverts,ln,a.x,a.y,a.z,
+                        a.x+(b.x-a.x)*lprog_u,a.y+(b.y-a.y)*lprog_u,a.z+(b.z-a.z)*lprog_u,
+                        line_hw*a.psc,(a.r+b.r)*.5,(a.g+b.g)*.5,(a.b+b.b)*.5,math_min(a.a,b.a)*f*.78)
+                end
+            end
+            for j=0,rows-1 do
+                for i=0,cols-1 do
+                    local k = j*cols+i+1
+                    if i+1<cols then edge(k,k+1) end
+                    if j+1<rows then edge(k,k+cols) end
+                    if i+1<cols and j+1<rows then edge(k,k+cols+1) end
+                end
+            end
+            face_count = faces.draw(obj,function(i)
+                local v = grid[i]
+                return v.x,v.y,v.z,v.r,v.g,v.b,v.a
+            end)
+        elseif show_edges and lprog_u > 1e-4 then
             for i = 1, n_lim do
                 local a = active[i]
                 local links = 0
@@ -3237,7 +3271,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
                 end
             end
         end
-        for i = 1, an do
+        for i = 1, show_nodes and an or 0 do
             local nd = active[i]
             local rr = math_max(0.8, step * 0.22 * nd.sc * nd.psc)
             local pr, pg, pb = nd.r * nd.a, nd.g * nd.a, nd.b * nd.a
@@ -3247,7 +3281,7 @@ local function run_voxel_expand(w, h, qw, qx, qy, qz, spec_s, fog_d, cam3d, pad_
             lverts[ln + 4] = { nd.x - rr, nd.y + rr, nd.z, pr, pg, pb, nd.a }
             ln = ln + 4
         end
-        if ln >= 4 then obj.drawpoly(lverts, 4, 1.0) elseif cam3d then obj.alpha = 0.0 end
+        if ln >= 4 then obj.drawpoly(lverts, 4, 1.0) elseif cam3d and face_count==0 then obj.alpha = 0.0 end
     elseif mode_id == 4 then
         -- Mode 4: Figure Dots (円/四角/菱/星/枠線 — [93] GetColor-V2R / [テツ] @ドット化)
         if not cam3d and an > 1 then tbl_sort(active, sort_desc_rz) end

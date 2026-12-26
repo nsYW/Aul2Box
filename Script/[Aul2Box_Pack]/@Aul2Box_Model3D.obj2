@@ -1782,7 +1782,15 @@ local major_r = math_max(rad * 1.45, depth * 0.36)
 local minor_r = rad * 0.44
 local cam_offset_z = (shape == 0) and 40.0 or (major_r + minor_r * 2.6)
 
-for iz = 0, nz do
+-- Keep the rolling wall past the eye. A ring can still cover a corner when its
+-- index wraps, especially with a small radius, wide lens or tilted camera.
+local first_ring = 0
+if shape == 0 and not cam3d_t then
+    local tilt = math_sqrt(sx*sx + cx*cx*sy*sy)
+    local reach = 130 + tilt * (rad + wamp * 0.22 + jit)
+    first_ring = -math.min(96, math.ceil(reach * nz / depth))
+end
+for iz = first_ring, nz do
     local u_raw = (iz - scroll_f) / nz
     local u = (shape == 0) and ((iz - scroll_f) / nz) or ((iz / nz) + scroll * 0.15)
     local cell_id = (shape == 1) and (iz % nz) or (iz + scroll_i)
@@ -1817,21 +1825,22 @@ for iz = 0, nz do
         local rxv, ryv, rzv = rot_cam(wx, wy, wz - ((shape == 0) and 0.0 or cam_offset_z))
         grid_x[idx_v] = rxv
         grid_y[idx_v] = ryv
-        grid_z[idx_v] = rzv + ((shape == 0) and cam_offset_z or cam_offset_z)
+        grid_z[idx_v] = rzv + cam_offset_z
     end
 end
 
+local near = math_min(1, focal * 8 / math_sqrt(w*w + h*h))
 local function proj(x, y, z)
-    if z <= 18.0 then return nil, nil, z end
+    if z < near then return nil end
     local s = focal / z
-    return x * s, y * s, z
+    return x * s, y * s
 end
 
 local function facet_color(iz, ir, nz_f, nr_f, cell_id)
     local u = 0.5
     if cmode == 0 then return c1r, c1g, c1b
     elseif cmode == 1 then u = ir / nr_f
-    elseif cmode == 2 then u = iz / nz_f
+    elseif cmode == 2 then u = math_max(0, iz / nz_f)
     elseif cmode == 3 then u = ((cell_id + ir) % 2 == 0) and 0.0 or 1.0
     else u = hash01(cell_id * 17 + ir, sd, 91) end
     return c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
@@ -1966,7 +1975,45 @@ local function push_line_item(z_avg, x0, y0, x1, y1, r, g, b, a, half_w)
     push_tri_flat(z_avg, 1, ax, ay, cx_l, cy_l, dx_l, dy_l, pr, pg, pb, a)
 end
 
-for iz = 0, nz - 1 do
+-- Intersect in camera space, always from the visible endpoint so adjacent
+-- triangles generate the same screen coordinate on a shared edge.
+local function intersection(i, j)
+    local t = (grid_z[i] - near) / (grid_z[i] - grid_z[j])
+    return (grid_x[i] + (grid_x[j] - grid_x[i]) * t) * (focal / near),
+           (grid_y[i] + (grid_y[j] - grid_y[i]) * t) * (focal / near)
+end
+
+local function push_face(z, i,j,k, ax,ay,bx,by,cx0,cy0, r,g,b,a)
+    if ax and bx and cx0 then
+        push_tri_flat(z,0,ax,ay,bx,by,cx0,cy0,r,g,b,a)
+        return
+    end
+    if not (ax or bx or cx0) then return end
+    -- Rotate vertex order so the first endpoint is visible and the last hidden.
+    if bx and not ax then
+        i,j,k, ax,ay,bx,by,cx0,cy0 = j,k,i, bx,by,cx0,cy0,ax,ay
+    elseif cx0 and not bx then
+        i,j,k, ax,ay,bx,by,cx0,cy0 = k,i,j, cx0,cy0,ax,ay,bx,by
+    end
+    local ex,ey = intersection(i,k)
+    if bx then
+        local dx,dy = intersection(j,k)
+        push_tri_flat(z,0,ax,ay,bx,by,dx,dy,r,g,b,a)
+        push_tri_flat(z,0,ax,ay,dx,dy,ex,ey,r,g,b,a)
+    else
+        bx,by = intersection(i,j)
+        push_tri_flat(z,0,ax,ay,bx,by,ex,ey,r,g,b,a)
+    end
+end
+
+local function push_edge(z,i,j,ax,ay,bx,by,r,g,b,a,hw)
+    if not (ax or bx) then return end
+    if not ax then ax,ay = intersection(j,i)
+    elseif not bx then bx,by = intersection(i,j) end
+    push_line_item(z,ax,ay,bx,by,r,g,b,a,hw)
+end
+
+for iz = first_ring, nz - 1 do
     local cell_id = (shape == 1) and (iz % nz) or (iz + scroll_i)
     for ir = 0, nr - 1 do
         local i00 = iz * stride + ir + 1
@@ -1981,8 +2028,8 @@ for iz = 0, nz - 1 do
         local sx1, sy1 = proj(x10, y10, z10)
         local sx2, sy2 = proj(x11, y11, z11)
         local sx3, sy3 = proj(x01, y01, z01)
-        if sx0 and sx1 and sx2 and sx3 then
-            local z_avg = 0.25 * (z00 + z10 + z11 + z01)
+        if sx0 or (dmode ~= 3 and (sx1 or sx2 or sx3)) then
+            local z_avg = math_max(near, 0.25 * (z00 + z10 + z11 + z01))
             local fog_f = 1.0 - math_exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
             fog_f = math_max(0.0, math_min(1.0, fog_f * fog_k))
             local br, bg, bb = facet_color(iz, ir, nz, nr, cell_id)
@@ -2021,8 +2068,8 @@ for iz = 0, nz - 1 do
                     local b = math_min(1.8, bb * shade + spec + bb * rim) * (1.0 - fog_f) + fgb * fog_f
                     local a = math_max(0.10, 1.0 - fog_f * 0.65)
                     local pr, pg, pb = r * a, g * a, b * a
-                    push_tri_flat(z_avg, 0, sx0, sy0, sx1, sy1, sx2, sy2, pr, pg, pb, a)
-                    push_tri_flat(z_avg, 0, sx0, sy0, sx2, sy2, sx3, sy3, pr, pg, pb, a)
+                    push_face(z_avg, i00, i10, i11, sx0, sy0, sx1, sy1, sx2, sy2, pr, pg, pb, a)
+                    push_face(z_avg, i00, i11, i01, sx0, sy0, sx2, sy2, sx3, sy3, pr, pg, pb, a)
                 end
                 if dmode == 1 or dmode == 2 then
                     local wr = (dmode == 2) and math_min(1.9, br * 1.38 + 0.28) or br
@@ -2033,8 +2080,8 @@ for iz = 0, nz - 1 do
                     local b = wb * (1.0 - fog_f) + fgb * fog_f
                     local a = math_max(0.08, 0.95 * (1.0 - fog_f * 0.82))
                     local hw_l = math_max(0.45, lw * 0.5 * math_min(1.6, focal / math_max(z_avg, 120.0) * 0.55))
-                    push_line_item(z_avg, sx0, sy0, sx1, sy1, r, g, b, a, hw_l)
-                    push_line_item(z_avg, sx0, sy0, sx3, sy3, r, g, b, a, hw_l)
+                    push_edge(z_avg, i00, i10, sx0, sy0, sx1, sy1, r, g, b, a, hw_l)
+                    push_edge(z_avg, i00, i01, sx0, sy0, sx3, sy3, r, g, b, a, hw_l)
                 end
             end
         end
