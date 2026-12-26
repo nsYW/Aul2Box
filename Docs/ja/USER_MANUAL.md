@@ -51,7 +51,6 @@ _Aul2Box_AviUtl2/
 ├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 全スクリプト群 + GfxCore 軽量パッケージ
 ├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 全 9 原生プラグイン + コアエンジン + 伴生 7 本
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # ゼロフック高速化 + 監視ドック + CLI 単体
-├── install_aul2box.ps1 / build_all.ps1       # ワンクリック導入 & 統合 CMake + Ninja ビルド
 ├── Examples/                                 # 即開けるデモ .aup2 3 本（01_2D / 02_HDR / 03_3D）
 ├── Plugin/                                 # 9 ネイティブ x64 .aux2（87 関数 / 内蔵 DXBC 136 本）
 │   ├── AudioKit/AudioKit.aux2
@@ -81,7 +80,7 @@ _Aul2Box_AviUtl2/
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── Tools/                                  # build_all.ps1 / verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
 ├── NativeSrc/                              # 全 10 モジュール C++20 ソース & PublicSDK v2.0
 └── Docs/                                   # 多言語マニュアル・API リファレンス・開発ガイド・assets/
 ```
@@ -101,9 +100,7 @@ AviUtl2 は起動時に以下の条件でユーザーデータフォルダを決
 
 > **最重要ディレクトリ階層ルール**：AviUtl2 が自動スキャンするのは `Plugin\`・`Script\`・`Font\`・`Alias\` の **ルート直下と第 1 階層サブフォルダのみ** です（例：`Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` は認識されますが、`Script\MyFolder\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` は無視されます）。手動配置の際は階層を深くしすぎないようご注意ください。
 
-### 2.2 ワンクリック導入（`install_aul2box.ps1`）と 4 段階 `.au2pkg.zip` の選び方
-
-**ワンクリック導入スクリプト**：リポジトリ直下の `.\install_aul2box.ps1`（または `install_aul2box.bat`）を実行すると、AviUtl2 のデータフォルダを自動検出し、既存ファイルをバックアップしたうえで安全に配置します（`-Tier Complete|Core|Studio|PerfOpt`・`-DevLink`・`-Uninstall` 対応）。導入後は [`Examples/01_2D_MotionGraphics_Showcase.aup2`](../../Examples/01_2D_MotionGraphics_Showcase.aup2)・[`02_HDR_Cinema_Color_Lighting.aup2`](../../Examples/02_HDR_Cinema_Color_Lighting.aup2)・[`03_3D_Particles_Voxel_Audio.aup2`](../../Examples/03_3D_Particles_Voxel_Audio.aup2) を AviUtl2 で直接開いてすぐ体験できます。
+### 2.2 `.au2pkg.zip` パッケージの選び方
 
 **ドラッグ＆ドロップ `.au2pkg.zip`**：全 4 種は公式 8 トップディレクトリ規則と `uninstallSubFolderFile=1` に準拠しています。[GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) からダウンロードし、**AviUtl2 ウィンドウへ直接ドラッグ＆ドロップ**して再起動してください：
 
@@ -382,7 +379,7 @@ Python 3.9+ で実行できます（VS Code LuaLS 補完はルート `.luarc.jso
 # 0. リポジトリ統合検証 & 同期監査 & ワンコマンド CMake + Ninja ビルド
 python Tools/verify_all.py
 python Tools/au2_sync_check.py
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 1. Script2 全体の静的監査＋実機 fxc.exe (/WX /Ges /O3) シェーダー検証
 python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"

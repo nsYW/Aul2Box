@@ -51,7 +51,6 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 ├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 核心脚本与 GfxCore 包
 ├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 9 原生插件 + 核心引擎包
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 零 Hook 性能加速与监控包
-├── install_aul2box.ps1 / build_all.ps1      # 一键安装器 & 统一 CMake + Ninja 构建脚本
 ├── Examples/                                # 开箱即用演示工程 .aup2（01_2D / 02_HDR / 03_3D）
 ├── Plugin/                                 # 9 个原生 x64 .aux2 插件（87 导出 / 136 组内置 DXBC）
 │   ├── AudioKit/AudioKit.aux2
@@ -81,7 +80,7 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── Tools/                                  # build_all.ps1 / verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
 ├── NativeSrc/                              # 10 个原生模块完整 C++20 源码与 PublicSDK v2.0
 └── Docs/                                   # 多语种说明书、API 参考、脚本开发指南与渲染画廊 assets/
     ├── zh-CN/
@@ -107,9 +106,7 @@ AviUtl2 启动时按如下规则确定用户数据目录（即 `%AppData%`）：
 
 > **关键目录层级规则**：AviUtl2 对 `Plugin\`、`Script\`、`Font\`、`Alias\` 仅自动扫描**根目录与 1 级子目录**（例如 `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` 有效，但 `Script\A\B\Foo.anm2` 不会被发现）。请勿在手动拷贝时多嵌套一层文件夹。
 
-### 2.2 一键安装器（`install_aul2box.ps1`）与 4 份 `.au2pkg.zip` 安装包选择指南
-
-**一键 PowerShell 安装器**：在仓库根目录执行 `.\install_aul2box.ps1`（或双击 `install_aul2box.bat`），可自动识别 `C:\ProgramData\aviutl2` 或便携版 `data\`、覆盖前时间戳备份、绝不触碰第三方插件及 AviUtl2 基础语言文件；支持 `-Tier Complete|Core|Studio|PerfOpt`、`-TargetDir <路径>`、`-DevLink`（开发者 NTFS 目录联接）与 `-Uninstall`（按清单干净卸载）。
+### 2.2 选择 `.au2pkg.zip` 安装包
 
 **拖放式 `.au2pkg.zip` 发行包**：全部 4 份包严格遵循 AviUtl2 官方 8 顶层目录与 `uninstallSubFolderFile=1` 规范。前往 [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases) 下载后，**直接将 `.au2pkg.zip` 拖放到 AviUtl2 主窗口**，按弹窗确认并重启即可完成安装或覆盖升级：
 
@@ -614,7 +611,7 @@ python Tools/verify_all.py
 python Tools/au2_sync_check.py
 
 # 0b. 统一 CMake + Ninja 一键编译全部 10 个原生 x64 二进制并运行 CTest
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 1. 审计指定目录或单个 Script2 脚本（含真实 fxc.exe /WX /Ges /O3 编译检查）
 python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"

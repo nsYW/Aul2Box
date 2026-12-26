@@ -722,9 +722,9 @@ $env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # ご自身の AviUtl2 フォル�
 python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 
 # Step 4: ワンコマンド統合 CMake + Ninja ビルド（VS 2022/2026・fxc.exe・Ninja を自動検出）
-.\build_all.ps1
-.\build_all.ps1 -RunTests
-.\build_all.ps1 -Target CompKit
+.\Tools\build_all.ps1
+.\Tools\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -Target CompKit
 ```
 
 ### VS Code LuaLS 補完セットアップ（`Tools/LuaLS/`）

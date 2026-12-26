@@ -49,7 +49,6 @@ _Aul2Box_AviUtl2/
 ├── Aul2Box_Core_v1.0.0.au2pkg.zip           # 전체 스크립트 + GfxCore 경량 패키지
 ├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # 9종 네이티브 플러그인 + 코어 엔진 + 연동 7종
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 제로 훅 성능 가속 + 모니터 도킹 창 + CLI 단독
-├── install_aul2box.ps1 / build_all.ps1       # 원클릭 설치 & 통합 CMake + Ninja 빌더
 ├── Examples/                                 # 바로 열 수 있는 데모 .aup2 3종(01_2D / 02_HDR / 03_3D)
 ├── Plugin/                                 # 9종 네이티브 x64 .aux2 (87 익스포트 / 내장 DXBC 136개)
 │   ├── AudioKit/AudioKit.aux2
@@ -79,7 +78,7 @@ _Aul2Box_AviUtl2/
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── Tools/                                  # build_all.ps1 / verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
 ├── NativeSrc/                              # 10개 모듈 C++20 전체 소스 및 PublicSDK v2.0
 └── Docs/                                   # 다국어 매뉴얼 · API 레퍼런스 · 제작 가이드 · assets/
 ```
@@ -97,9 +96,7 @@ _Aul2Box_AviUtl2/
 
 > **핵심 폴더 깊이 규칙**：AviUtl2는 `Plugin\`, `Script\`, `Font\`, `Alias\`의 **루트 및 1단계 하위 폴더까지만** 자동 인식합니다(예: `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2`는 인식되지만 `Script\A\B\Foo.anm2`는 무시됨). 수동 복사 시 폴더가 이중 중첩되지 않도록 주의하세요.
 
-### 2.2 원클릭 설치(`install_aul2box.ps1`) 및 4종 `.au2pkg.zip` 패키지 선택 가이드
-
-**원클릭 설치 스크립트**: 저장소 루트에서 `.\install_aul2box.ps1`(또는 `install_aul2box.bat`)을 실행하면 AviUtl2 데이터 폴더를 자동 감지해 백업 후 안전하게 설치합니다(`-Tier Complete|Core|Studio|PerfOpt`, `-DevLink`, `-Uninstall` 지원). 설치 후 [`Examples/01_2D_MotionGraphics_Showcase.aup2`](../../Examples/01_2D_MotionGraphics_Showcase.aup2), [`02_HDR_Cinema_Color_Lighting.aup2`](../../Examples/02_HDR_Cinema_Color_Lighting.aup2), [`03_3D_Particles_Voxel_Audio.aup2`](../../Examples/03_3D_Particles_Voxel_Audio.aup2)를 AviUtl2에서 바로 열어 체험할 수 있습니다.
+### 2.2 `.au2pkg.zip` 설치 패키지 선택
 
 **드래그 앤 드롭 `.au2pkg.zip`**: 4종 패키지 모두 AviUtl2 공식 8대 최상위 디렉터리 규칙과 `uninstallSubFolderFile=1` 규격을 준수합니다. [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases)에서 내려받아 **AviUtl2 메인 창으로 드래그 앤 드롭**한 뒤 재시작하세요:
 
@@ -373,7 +370,7 @@ Python 3.9+ 환경에서 실행할 수 있습니다(VS Code LuaLS 자동 완성�
 # 0. 저장소 일괄 검증 · 동기화 감사 · 원커맨드 CMake + Ninja 통합 빌드
 python Tools/verify_all.py
 python Tools/au2_sync_check.py
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 1. Script2 정적 감사 + 실제 fxc.exe (/WX /Ges /O3) 셰이더 컴파일 검증
 python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    1-Click End-User Installer, Uninstaller & Developer Junction Deployer for Aul2Box (AviUtl2).
+    Install or remove Aul2Box from a built checkout.
 .DESCRIPTION
     Auto-detects AviUtl2's application data directory (C:\ProgramData\aviutl2 or a portable
     `data\` folder via -TargetDir), safely backs up existing Aul2Box files without touching
@@ -25,10 +25,10 @@
 .PARAMETER NoBackup
     Skip creating a timestamped backup under <TargetDir>\Backup\ before overwriting.
 .EXAMPLE
-    .\install_aul2box.ps1
-    .\install_aul2box.ps1 -Tier Core -TargetDir "C:\Apps\AviUtl2\data"
-    .\install_aul2box.ps1 -DevLink
-    .\install_aul2box.ps1 -Uninstall
+    .\Tools\install_aul2box.ps1
+    .\Tools\install_aul2box.ps1 -Tier Core -TargetDir "C:\Apps\AviUtl2\data"
+    .\Tools\install_aul2box.ps1 -DevLink
+    .\Tools\install_aul2box.ps1 -Uninstall
 #>
 [CmdletBinding()]
 param(
@@ -43,7 +43,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoRoot = $PSScriptRoot
+$RepoRoot = Split-Path -Parent $PSScriptRoot
 $ManifestName = "aul2box_install_manifest.json"
 # Build CJK language prefixes from Unicode code points so UTF-8 no-BOM works identically in PowerShell 5.1 & 7+
 $LangZhCN = (-join ([char[]]@(0x7B80, 0x4F53, 0x4E2D, 0x6587)))
@@ -362,7 +362,7 @@ if (Test-Path -LiteralPath $iniPath) {
     if ($iniRaw.Contains($oldLbl)) {
         $running = Get-Process -Name "aviutl2" -ErrorAction SilentlyContinue
         if ($running) {
-            Write-Warning "AviUtl2 is currently running; close AviUtl2 and re-run install_aul2box.ps1 to merge cached legacy lens-deform labels into Deform in aviutl2.ini."
+            Write-Warning "Close AviUtl2 and run Tools\install_aul2box.ps1 again to refresh the cached Deform menu label."
         } else {
             $iniNew = $iniRaw.Replace($oldLbl, $newLbl)
             [System.IO.File]::WriteAllText($iniPath, $iniNew, (New-Object System.Text.UTF8Encoding($false)))

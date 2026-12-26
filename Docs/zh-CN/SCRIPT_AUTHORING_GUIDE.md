@@ -871,19 +871,19 @@ $env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # 按本机 AviUtl2 安装目录�
 python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 ```
 
-### 第 4 步：统一 CMake + Ninja 一键原生构建（`build_all.ps1`）
+### 第 4 步：统一 CMake + Ninja 一键原生构建（`Tools/build_all.ps1`）
 
 零本机硬编码路径——通过 `vswhere.exe` 自动发现 Visual Studio 2022/2026、Windows SDK `fxc.exe`、CMake 与 Ninja，一键并行编译全部 **10** 个原生 x64 二进制并执行 CTest：
 
 ```powershell
 # 全量并行 Release 构建（自动同步 aul2box_core.mod2 与 9 个 .aux2 插件）
-.\build_all.ps1
+.\Tools\build_all.ps1
 
 # 构建并运行全部原生 CTest 单元测试套件
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 增量单独重建指定插件目标
-.\build_all.ps1 -Target CompKit
+.\Tools\build_all.ps1 -Target CompKit
 ```
 
 ### 第 5 步：VS Code LuaLS 智能补全配置（`Tools/LuaLS/`）

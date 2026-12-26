@@ -51,7 +51,6 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 ├── Aul2Box_Core_v1.0.0.au2pkg.zip           # Core Script2 suite + GfxCore package
 ├── Aul2Box_Studio_v1.0.0.au2pkg.zip         # All 9 native .aux2 plugins + core engine
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # Zero-hook performance & monitor package
-├── install_aul2box.ps1 / build_all.ps1      # 1-Click Installer & Unified CMake + Ninja Builder
 ├── Examples/                                # Ready-to-open demo .aup2 projects (01_2D / 02_HDR / 03_3D)
 ├── Plugin/                                 # 9 native x64 .aux2 plugins (87 exports / 136 embedded DXBC)
 │   ├── AudioKit/AudioKit.aux2
@@ -81,7 +80,7 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 │   ├── 简体中文.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   ├── English.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
 │   └── 한국어.{Aul2Box_Pack,Aul2Box_Plugins,ExEdit_Plus,GfxCore,PerfOpt}.aul2
-├── Tools/                                  # verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
+├── Tools/                                  # build_all.ps1 / verify_all.py / au2_sync_check.py / perfopt_cli.py / LuaLS/
 ├── NativeSrc/                              # Full C++20 source for all 10 binaries + PublicSDK v2.0
 └── Docs/                                   # Multi-language manuals, API reference, authoring guide & assets/
     ├── en/
@@ -107,9 +106,7 @@ AviUtl2 resolves its user data directory (`%AppData%`) at startup as follows:
 
 > **Subfolder Depth Rule**: AviUtl2 scans only the **root and 1st-level subfolders** inside `Plugin\`, `Script\`, `Font\`, and `Alias\` (e.g., `Script\[Aul2Box_Pack]\@Aul2Box_Blur.anm2` is loaded, whereas `Script\A\B\Foo.anm2` is silently ignored). Never nest an extra folder when installing manually.
 
-### 2.2 Choosing Among 1-Click Install (`install_aul2box.ps1`) & 4 `.au2pkg.zip` Release Tiers
-
-**1-Click PowerShell Installer**: Run `.\install_aul2box.ps1` (or double-click `install_aul2box.bat`) from a repository clone to auto-detect `C:\ProgramData\aviutl2` or portable `data\`, back up previous Aul2Box files, and install safely without touching third-party plugins or AviUtl2's base language files. Supports `-Tier Complete|Core|Studio|PerfOpt`, `-TargetDir <path>`, `-DevLink` (NTFS junctions for live script edits), and `-Uninstall` (manifest-tracked removal).
+### 2.2 Choosing an `.au2pkg.zip` package
 
 **Drag-and-Drop `.au2pkg.zip` Packages**: All 4 packages strictly conform to AviUtl2's 8 official root directories and `uninstallSubFolderFile=1`. Download from [GitHub Releases (`https://github.com/nsYW/Aul2Box/releases`)](https://github.com/nsYW/Aul2Box/releases), **drag-and-drop your chosen `.au2pkg.zip` directly onto the AviUtl2 window**, confirm the prompt, and restart AviUtl2 to install or upgrade in place:
 
@@ -613,7 +610,7 @@ Open View → **`PerfOpt Performance Monitor`** inside AviUtl2:
 
 > For an on-canvas telemetry overlay or live LuaJIT Trace/NYI abort diagnostics, attach `Script\[PerfOpt]\PerfOpt_ProfilerHUD.anm2` to an upper filter object.
 
-### 5.2 Offline Verification, Unified Build & Auditing (`verify_all.py`, `build_all.ps1`, `perfopt_cli.py`)
+### 5.2 Offline Verification, Unified Build & Auditing (`verify_all.py`, `Tools/build_all.ps1`, `perfopt_cli.py`)
 
 Requires Python 3.9+ (installed at `Plugin\PerfOpt\Tools\perfopt_cli.py` in release packages, or under `Tools/` in this repo):
 
@@ -623,7 +620,7 @@ python Tools/verify_all.py
 python Tools/au2_sync_check.py
 
 # 0b. One-command unified CMake + Ninja build for all 10 native x64 binaries + CTest
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 1. Audit Script2 files (including real fxc.exe /WX /Ges /O3 shader compilation)
 python Tools/perfopt_cli.py audit-scripts "C:\ProgramData\aviutl2\Script"

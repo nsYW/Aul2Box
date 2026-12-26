@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **Unified Portable CMake + Ninja Build System**:
-  - Root [`CMakeLists.txt`](CMakeLists.txt), [`build_all.ps1`](build_all.ps1), [`build_all.bat`](build_all.bat), and per-target `NativeSrc/*/CMakeLists.txt` with zero hardcoded workstation paths (`vswhere.exe` + Windows SDK `fxc.exe` auto-discovery).
+  - Root [`CMakeLists.txt`](CMakeLists.txt), [`Tools/build_all.ps1`](Tools/build_all.ps1), and per-target `NativeSrc/*/CMakeLists.txt` with zero hardcoded workstation paths (`vswhere.exe` + Windows SDK `fxc.exe` auto-discovery).
   - Vendored official MIT-licensed `aviutl2_sdk` headers under [`ThirdParty/aviutl2_sdk/`](ThirdParty/aviutl2_sdk/) with `-DAVIUTL2_SDK_DIR=...` override support.
   - Full CTest integration (`-DAUL2_BUILD_TESTS=ON`) covering all 10 native unit and D3D11 suites (with automatic `D3D_DRIVER_TYPE_WARP` fallback for headless CI runners).
 - **10 Hardened Native x64 Binaries (`RequiredVersion() == 2003500`, `/W4 /WX /MT /GS /sdl /guard:cf /CETCOMPAT`, zero binary hooks)**:
@@ -34,7 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **4-Language Differential Localization, Creator DX & Release Tooling**:
   - **20** `.aul2` localization packs (`Default`, `English`, `简体中文`, `한국어` x 5 packs) + complete 4-language manuals, API references, authoring guides, and classic migration guides under `Docs/{en,zh-CN,ja,ko}/`.
   - VS Code LuaLS type stubs ([`.luarc.json`](.luarc.json), `Tools/LuaLS/{aul2box,aviutl2}.meta.lua`), 3 validated `.aup2` demos under [`Examples/`](Examples/), and GPU-rendered showcase gallery under `Docs/assets/`.
-  - [`Tools/package_au2pkg.py`](Tools/package_au2pkg.py), [`Tools/au2_sync_check.py`](Tools/au2_sync_check.py), [`Tools/verify_all.py`](Tools/verify_all.py) + [`Tools/headless_shader_test.cpp`](Tools/headless_shader_test.cpp), [`Tools/perfopt_cli.py`](Tools/perfopt_cli.py), 1-click [`install_aul2box.ps1`](install_aul2box.ps1) / [`install_aul2box.bat`](install_aul2box.bat), and GitHub Actions CI/Release workflows.
+  - [`Tools/package_au2pkg.py`](Tools/package_au2pkg.py), [`Tools/au2_sync_check.py`](Tools/au2_sync_check.py), [`Tools/verify_all.py`](Tools/verify_all.py) + [`Tools/headless_shader_test.cpp`](Tools/headless_shader_test.cpp), [`Tools/perfopt_cli.py`](Tools/perfopt_cli.py), [`Tools/install_aul2box.ps1`](Tools/install_aul2box.ps1), and GitHub Actions CI/Release workflows.
 
 ### Fixed & Restored (Full Source Audit Remediation)
 - **Systemic Bug Remediation Across All 38 User Script2 Files**:

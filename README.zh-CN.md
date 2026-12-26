@@ -166,12 +166,11 @@ NVIDIA GeForce RTX 50 系列 · 32.0.16.2147 · MSVC 19.52 x64 Release · D3D11 
 
 ```text
 Aul2Box/
-├── build_all.ps1
 ├── Examples/      *.aup2
 ├── Plugin/        *.aux2
 ├── Script/        aul2box.lua · aul2box_core.mod2 · @Aul2Box_Shader.anm2
 ├── Language/      *.aul2
-├── Tools/         LuaLS/ · verify_all.py · package_au2pkg.py
+├── Tools/         LuaLS/ · build_all.ps1 · verify_all.py · package_au2pkg.py
 ├── NativeSrc/     PublicSDK/ · Samples/
 └── Docs/          zh-CN/ · en/ · ja/ · ko/
 ```
@@ -180,7 +179,7 @@ Aul2Box/
 - **VS Code LuaLS 智能补全（`Tools/LuaLS/`）**：仓库根目录已预置 `.luarc.json`（指向 `Tools/LuaLS/aviutl2.meta.lua` 与 `Tools/LuaLS/aul2box.meta.lua`），用 VS Code 打开即可获得 `obj.*`、`B.*`、`aul2box_core` 与全部 9 个 `.aux2` 模块的悬停提示与类型校验。
 
 ```powershell
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 python Tools/verify_all.py --warp --require-luajit
 python Tools/test_compat.py
 python Tools/au2_sync_check.py

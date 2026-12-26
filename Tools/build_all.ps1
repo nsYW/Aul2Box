@@ -1,14 +1,13 @@
 <#
 .SYNOPSIS
-    Zero-hardcoded-path one-command CMake + Ninja / MSBuild builder for Aul2Box.
+    Build Aul2Box with CMake and Ninja or MSBuild.
 .DESCRIPTION
-    Auto-discovers Visual Studio 2022/2026/Build Tools (via vswhere.exe), Windows SDK
-    fxc.exe, CMake, and Ninja on any Windows x64 machine, then compiles all 131 HLSL 5.0
-    shaders and all 10 hardened native x64 binaries (aul2box_core.mod2 + 9 .aux2 plugins).
+    Discovers the Windows x64 build tools and compiles the shaders and native modules.
+    Relative build directories are resolved from the repository root.
 .EXAMPLE
-    .\build_all.ps1
-    .\build_all.ps1 -NoStageOutputs -RunTests
-    .\build_all.ps1 -Target TextVec -UpdateInTreeDxbc
+    .\Tools\build_all.ps1
+    .\Tools\build_all.ps1 -NoStageOutputs -RunTests
+    .\Tools\build_all.ps1 -Target TextVec -UpdateInTreeDxbc
 #>
 [CmdletBinding()]
 param(
@@ -29,7 +28,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoRoot = $PSScriptRoot
+$RepoRoot = Split-Path -Parent $PSScriptRoot
 if ([System.IO.Path]::IsPathRooted($BuildDir)) {
     $BuildPath = $BuildDir
 } else {

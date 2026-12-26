@@ -166,12 +166,11 @@ NVIDIA GeForce RTX 50 시리즈 · 32.0.16.2147 · MSVC 19.52 x64 Release · D3D
 
 ```text
 Aul2Box/
-├── build_all.ps1
 ├── Examples/      *.aup2
 ├── Plugin/        *.aux2
 ├── Script/        aul2box.lua · aul2box_core.mod2 · @Aul2Box_Shader.anm2
 ├── Language/      *.aul2
-├── Tools/         LuaLS/ · verify_all.py · package_au2pkg.py
+├── Tools/         LuaLS/ · build_all.ps1 · verify_all.py · package_au2pkg.py
 ├── NativeSrc/     PublicSDK/ · Samples/
 └── Docs/          zh-CN/ · en/ · ja/ · ko/
 ```
@@ -180,7 +179,7 @@ Aul2Box/
 - **VS Code LuaLS 자동 완성(`Tools/LuaLS/`)**: 루트 `.luarc.json`이 기본 구성되어 있어 VS Code로 열면 `obj.*`, `B.*`, `aul2box_core`, 9종 `.aux2` 모듈의 자동 완성과 타입 검사가 즉시 활성화됩니다.
 
 ```powershell
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 python Tools/verify_all.py --warp --require-luajit
 python Tools/test_compat.py
 python Tools/au2_sync_check.py

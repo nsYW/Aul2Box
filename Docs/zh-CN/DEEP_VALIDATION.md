@@ -57,7 +57,7 @@ Windows x64，MSVC 19.52，Ninja，RTX 50 系列，D3D11。每组预热 3 次，
 从仓库根目录运行，`$baseline` 指向可信的上一版源码根目录，包含 `Script` 和 `Examples`。将 `LUAJIT_DLL` 环境变量指向本地宿主 LuaJIT 库。每次对照使用新的输出目录。
 
 ~~~powershell
-.\build_all.ps1 -BuildDir build_cmake_check -Generator Ninja -NoStageOutputs -RunTests
+.\Tools\build_all.ps1 -BuildDir build_cmake_check -Generator Ninja -NoStageOutputs -RunTests
 python Tools/test_dxbc.py build_cmake_check
 python Tools/verify_all.py --require-luajit
 python Tools/verify_all.py --require-luajit --warp

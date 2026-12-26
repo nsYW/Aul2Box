@@ -26,7 +26,7 @@ body:
         - Aul2Box Core (.au2pkg.zip)
         - Aul2Box Studio (.au2pkg.zip)
         - Aul2Box PerfOpt (.au2pkg.zip)
-        - Built from source (CMake / build_all.ps1)
+        - Built from source (CMake / Tools/build_all.ps1)
     validations:
       required: true
 

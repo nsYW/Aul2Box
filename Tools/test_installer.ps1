@@ -1,6 +1,6 @@
 # Run after staging the ten binaries. All targets are brand new scratch directories.
 $ErrorActionPreference = 'Stop'
-$installer = Join-Path $PSScriptRoot '..\install_aul2box.ps1'
+$installer = Join-Path $PSScriptRoot 'install_aul2box.ps1'
 $tiers = 'Core','PerfOpt','Studio','Complete'
 foreach ($a in $tiers) {
     foreach ($b in $tiers) {

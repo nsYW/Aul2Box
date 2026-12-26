@@ -869,19 +869,19 @@ $env:AVIUTL2_DIR = "C:\Program Files\AviUtl2"  # Adjust to your AviUtl2 folder (
 python -c "import ctypes, os, sys; dll=os.path.join(os.environ['AVIUTL2_DIR'],'luaJIT.dll'); lj=ctypes.CDLL(dll); lj.luaL_newstate.restype=ctypes.c_void_p; lj.luaL_loadbuffer.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p]; lj.luaL_loadbuffer.restype=ctypes.c_int; L=lj.luaL_newstate(); raw=open(sys.argv[1],'rb').read(); rc=lj.luaL_loadbuffer(L,raw,len(raw),b'@check'); print('PASS' if rc==0 else f'FAIL rc={rc}'); sys.exit(rc)" "MyPack/Demo_PGABishopRibbon.obj2"
 ```
 
-### Step 4: Unified CMake + Ninja Native Build (`build_all.ps1`)
+### Step 4: Unified CMake + Ninja Native Build (`Tools/build_all.ps1`)
 
 Zero hardcoded paths — auto-discovers Visual Studio 2022/2026 (`vswhere.exe`), Windows SDK `fxc.exe`, CMake, and Ninja to build all **10** native x64 binaries and run CTest:
 
 ```powershell
 # Full parallel Release build (stages aul2box_core.mod2 + 9 .aux2 plugins)
-.\build_all.ps1
+.\Tools\build_all.ps1
 
 # Build and execute the native CTest verification suite
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # Incremental rebuild of a single plugin target
-.\build_all.ps1 -Target CompKit
+.\Tools\build_all.ps1 -Target CompKit
 ```
 
 ### Step 5: VS Code LuaLS Autocomplete Setup (`Tools/LuaLS/`)

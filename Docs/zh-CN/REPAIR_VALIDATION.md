@@ -53,7 +53,7 @@
 在仓库根目录的 PowerShell 中运行。LuaJIT 可通过 `LUAJIT_DLL` 或 `AVIUTL2_DIR` 指定。安装器测试只使用临时目录。
 
 ~~~powershell
-.\build_all.ps1 -BuildDir build_cmake_check -Generator Ninja -RunTests
+.\Tools\build_all.ps1 -BuildDir build_cmake_check -Generator Ninja -RunTests
 python Tools/test_dxbc.py build_cmake_check
 python Tools/lua_sources.py --check
 python Tools/test_layer_bus.py

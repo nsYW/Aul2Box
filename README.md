@@ -166,12 +166,11 @@ If `data\` exists beside `aviutl2.exe`, AviUtl2 uses that portable directory. Ot
 
 ```text
 Aul2Box/
-├── build_all.ps1
 ├── Examples/      *.aup2
 ├── Plugin/        *.aux2
 ├── Script/        aul2box.lua · aul2box_core.mod2 · @Aul2Box_Shader.anm2
 ├── Language/      *.aul2
-├── Tools/         LuaLS/ · verify_all.py · package_au2pkg.py
+├── Tools/         LuaLS/ · build_all.ps1 · verify_all.py · package_au2pkg.py
 ├── NativeSrc/     PublicSDK/ · Samples/
 └── Docs/          zh-CN/ · en/ · ja/ · ko/
 ```
@@ -180,7 +179,7 @@ Aul2Box/
 - **VS Code LuaLS Autocomplete (`Tools/LuaLS/`)**: Open this repository directly in VS Code with the LuaLS extension (`.luarc.json` is pre-configured for `Tools/LuaLS/aviutl2.meta.lua` & `Tools/LuaLS/aul2box.meta.lua`) for full hover docs and type checking on `obj.*`, `B.*`, `aul2box_core`, and all 9 `.aux2` modules.
 
 ```powershell
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 python Tools/verify_all.py --warp --require-luajit
 python Tools/test_compat.py
 python Tools/au2_sync_check.py

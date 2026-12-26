@@ -35,17 +35,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pefile
 
-      - name: Configure CMake + Ninja (All 10 Native Binaries + Tests)
+      - name: Build native modules and tests with Ninja
         shell: pwsh
-        run: |
-          cmake -S . -B build_ci -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DAUL2_STAGE_OUTPUTS=ON `
-            -DAUL2_BUILD_TESTS=ON
-
-      - name: Build All 10 Native Binaries & Test Suites
-        shell: pwsh
-        run: cmake --build build_ci --parallel
+        run: ./Tools/build_all.ps1 -Generator Ninja -BuildDir build_ci
 
       - name: Run Native CTest Suite (CPU + D3D11 WARP)
         shell: pwsh

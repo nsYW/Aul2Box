@@ -18,7 +18,7 @@ Thank you for your interest in contributing to **Aul2Box** for AviUtl ExEdit2 (A
 
 ```powershell
 # 1. Configure & build all 10 native binaries + test suites in parallel
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 
 # 2. Run the full 4-gate verification & headless D3D11 visual regression suite
 python Tools\verify_all.py
@@ -31,13 +31,13 @@ python Tools\perfopt_cli.py audit-binaries Script\aul2box_core.mod2
 python Tools\package_au2pkg.py --version v1.0.0 --out-dir dist --sha256
 
 # 5. Live-link your Git clone into AviUtl2 for instant hot-reload script development
-.\install_aul2box.ps1 -DevLink
+.\Tools\install_aul2box.ps1 -DevLink
 ```
 
 To build a single plugin quickly during iteration:
 
 ```powershell
-.\build_all.ps1 -Target ParticleFX
+.\Tools\build_all.ps1 -Target ParticleFX
 ```
 
 ---
@@ -68,7 +68,7 @@ To build a single plugin quickly during iteration:
 ## 4. Pull Request Checklist
 
 Before opening a pull request, confirm:
-- [ ] `.\build_all.ps1 -RunTests` builds with 0 warnings and all CTest suites pass.
+- [ ] `.\Tools\build_all.ps1 -RunTests` builds with 0 warnings and all CTest suites pass.
 - [ ] `python Tools\verify_all.py` reports `OVERALL=ALL PASS`.
 - [ ] `python Tools\package_au2pkg.py --version v0.0.0-dev --out-dir dist` validates all 4 tiers with `errors=0 | warnings=0` (do not commit generated `*.au2pkg.zip` or `*.aux2`/`*.mod2` binaries).
 - [ ] Any new user-facing controls are added to all 4 `.aul2` language packs and documented.

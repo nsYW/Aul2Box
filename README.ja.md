@@ -166,12 +166,11 @@ NVIDIA GeForce RTX 50 シリーズ · 32.0.16.2147 · MSVC 19.52 x64 Release · 
 
 ```text
 Aul2Box/
-├── build_all.ps1
 ├── Examples/      *.aup2
 ├── Plugin/        *.aux2
 ├── Script/        aul2box.lua · aul2box_core.mod2 · @Aul2Box_Shader.anm2
 ├── Language/      *.aul2
-├── Tools/         LuaLS/ · verify_all.py · package_au2pkg.py
+├── Tools/         LuaLS/ · build_all.ps1 · verify_all.py · package_au2pkg.py
 ├── NativeSrc/     PublicSDK/ · Samples/
 └── Docs/          zh-CN/ · en/ · ja/ · ko/
 ```
@@ -180,7 +179,7 @@ Aul2Box/
 - **VS Code LuaLS 補完（`Tools/LuaLS/`）**：ルート `.luarc.json` が設定済みのため、VS Code で開くだけで `obj.*`・`B.*`・`aul2box_core`・全 9 `.aux2` の補完と型検査が動作します。
 
 ```powershell
-.\build_all.ps1 -RunTests
+.\Tools\build_all.ps1 -RunTests
 python Tools/verify_all.py --warp --require-luajit
 python Tools/test_compat.py
 python Tools/au2_sync_check.py
