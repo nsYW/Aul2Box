@@ -13410,11 +13410,24 @@ do
 
     function B.split_objects(o,kind,nx,ny,seed,spacing)
         if o.getinfo("filter") or o.w<1 or o.h<1 then return end
-        local pieces = B.split_geometry(o.w,o.h,kind,nx,ny,seed)
+        local w,h = o.w,o.h
+        -- Match the composition's pixel-center grid once, before independent
+        -- pieces can filter the same translucent edge against transparent black.
+        local max_w,max_h = o.getinfo("image_max")
+        local tw = w < max_w and w+(w-o.screen_w)%2 or w
+        local th = h < max_h and h+(h-o.screen_h)%2 or h
+        local pieces = B.split_geometry(tw,th,kind,math.min(w,nx),math.min(h,ny),seed)
         if #pieces<=1 then return end
         local ox,oy = o.ox,o.oy
         local src = "cache:aul2_pieces_"..tostring(o.effect_id or 0)
-        o.copybuffer(src,"object")
+        if w~=tw or h~=th then
+            o.setoption("drawtarget","tempbuffer",tw,th)
+            o.draw()
+            o.copybuffer(src,"tempbuffer")
+            o.setoption("drawtarget","framebuffer")
+        else
+            o.copybuffer(src,"object")
+        end
         o.multiobject(#pieces,function()
             local p = pieces[o.index+1]
             o.copybuffer("object",src)

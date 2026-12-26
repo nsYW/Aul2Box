@@ -107,6 +107,17 @@ do
     o.drawpoly=function(v,k) assert(#v%3==0 and k==3); n=n+1 end
     run("pieces",o,{pc_shape=4})
     assert(n==24 and o.ox==10 and o.oy==-5)
+    for _,width in ipairs({422,423}) do
+        local tile,aligned=sample(),0
+        tile.w,tile.h,tile.screen_w,tile.screen_h=width,width,960,540
+        tile.multiobject=function(count) assert(count==24) end
+        tile.draw=function() aligned=aligned+1 end
+        tile.setoption=function(key,dst,w,h)
+            if dst=="tempbuffer" then assert(w==424 and h==424) end
+        end
+        run("pieces",tile,{pc_shape=4})
+        assert(aligned==width%2)
+    end
     local graph=lib.plexus_graph(.5)
     local function point(i) return i%2,math.floor(i/2),0,1,1,1,1 end
     graph.link(1,2,.75); graph.link(2,3,1)
