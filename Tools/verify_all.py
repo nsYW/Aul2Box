@@ -14,7 +14,7 @@ Runs 4 complete, self-contained verification gates with zero external scratch de
            0 duplicate global AviUtl2 effect keys, FFI pixeldata GC-pinning safety,
            20/20 .aul2 localization lint, and 0 broken relative Markdown links/anchors
            across all .md docs.
-  Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 249 User @Sections:
+  Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz Across ALL User @Sections:
            Loads luaJIT.dll (via --luajit, LUAJIT_DLL, AVIUTL2_DIR, or auto-discovery),
            executes `aul2box.lua` core unit tests (0 global leaks), and runs EVERY
            single user @Section across 3 frames (normal, frame=0 boundary, and
@@ -22,7 +22,7 @@ Runs 4 complete, self-contained verification gates with zero external scratch de
            mock host.
   Gate 4 — Headless D3D11 Visual Shader Regression Suite (`Tools/headless_shader_test.cpp`):
            Compiles `Tools/headless_shader_test.cpp` under MSVC `/W4 /WX` in a temporary
-           directory, renders 30 flagship HLSL pixel & compute shaders over a rich
+           directory, renders the flagship HLSL pixel & compute shaders over a rich
            128x128 RGBA16F checkerboard+gradient+HDR+alpha test card on HW or WARP
            D3D11 Debug Layer, and asserts 0 NaN/Inf pixels, valid dynamic range,
            alpha preservation, 0 D3D11 Debug Layer warnings/errors, and ctx_rc=0/dev_rc=0.
@@ -429,6 +429,14 @@ def _audit_script2_static_contracts(
     for ln_no, ln in enumerate(body.splitlines(), 1):
         if ln.startswith("--[["):
             break
+        # Movement parameters use slash-separated choices and a single comma
+        # before the default. A Lua syntax check cannot catch malformed menus.
+        if ln.startswith("--param:") and "/select/" in ln:
+            choices, sep, default = ln.split("/select/", 1)[1].partition(",")
+            values = [entry.partition("=")[2].strip() for entry in choices.split("/")]
+            if (not sep or "," in default or "" in values or default.strip() not in values
+                    or len(values) != len(set(values))):
+                errors.append(f"INVALID_PARAM_SELECT {label}:{ln_no} {ln}")
         m_decl = _UI_DECL_RE.match(ln)
         if m_decl:
             kind, vname = m_decl.group(1), m_decl.group(2)
@@ -506,9 +514,17 @@ def gate2_hygiene_aul2_docs(
     skip_dirs = {".git", "build_obj", "build_cmake", "ThirdParty", "__pycache__"}
 
     files_checked = 0
-    for p in sorted(repo_root.rglob("*")):
-        if not p.is_file():
-            continue
+    # Ignore CMake output at any depth, including user-selected build directories.
+    def source_files():
+        for root, dirs, files in os.walk(repo_root):
+            if "CMakeCache.txt" in files and Path(root) != repo_root:
+                dirs.clear()
+                continue
+            dirs[:] = sorted(d for d in dirs if d not in skip_dirs)
+            for name in sorted(files):
+                yield Path(root) / name
+
+    for p in source_files():
         rel = p.relative_to(repo_root)
         if any(part in skip_dirs for part in rel.parts):
             continue
@@ -569,6 +585,7 @@ def gate2_hygiene_aul2_docs(
     eff_key_count = 0
     ffi_cast_checked = 0
     all_script_labels: set[str] = set()
+    project_controls: dict[str, set[str]] = {}
     for p in sorted(script_dir.rglob("*")):
         if not p.is_file():
             continue
@@ -584,6 +601,11 @@ def gate2_hygiene_aul2_docs(
         blocks = split_bundle(txt, stem)
         pack_labels: set[str] = set()
         for bn, body in blocks:
+            if stem.startswith("@"):
+                project_controls[bn + stem] = set(re.findall(
+                    r"(?m)^--(?:track|select|check|value|color|file|font|text|button|figure|dialog|anchor)@[^:\n]+:([^,=\n]+)",
+                    body,
+                ))
             ffi_cast_checked += _audit_ffi_pixeldata_pinning(
                 rel_s.as_posix(), bn, body, errors, advisory
             )
@@ -612,6 +634,27 @@ def gate2_hygiene_aul2_docs(
                 seen_keys[pair] = rel_s.as_posix()
 
     # Also audit aul2box.lua for FFI pixeldata pinning
+    # A label can still exist in a translation file after being retired from
+    # the actual effect. Check bundled sample projects against live headers.
+    for project in sorted((repo_root / "Examples").glob("*.aup2")):
+        contents = project.read_text(encoding="utf-8-sig")
+        for track in re.findall(r"(?m)^[^=\n]+=.*@Aul2Box_Ease,([^\n]+)$", contents):
+            # Only the first parameter follows the movement name directly.
+            # More comma-delimited entries here make AviUtl2 discard the movement.
+            if "," in track.partition("|")[0]:
+                errors.append(f"EXAMPLE_MOVEMENT: {project.name} -> {track}")
+        for section in re.split(r"(?m)^\[.+\]$", contents):
+            name = re.search(r"(?m)^effect\.name=(.+@Aul2Box_\S+)$", section)
+            if not name:
+                continue
+            effect = name[1]
+            if effect not in project_controls:
+                errors.append(f"EXAMPLE_EFFECT: {project.name} -> {effect}")
+                continue
+            for label in re.findall(r"(?m)^([^=\n]+)=", section):
+                if not label.startswith("effect.") and label not in project_controls[effect]:
+                    errors.append(f"EXAMPLE_CONTROL: {project.name} -> {effect} -> {label}")
+
     core_lua = script_dir / "aul2box.lua"
     if core_lua.is_file():
         ffi_cast_checked += _audit_ffi_pixeldata_pinning(
@@ -722,7 +765,7 @@ def gate2_hygiene_aul2_docs(
 
 
 # =============================================================================
-# Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz of ALL 249 User @Sections
+# Gate 3 — Live LuaJIT Execution & NaN/Inf Fuzz of ALL User @Sections
 # =============================================================================
 class LuaJITVM:
     def __init__(self, dll_path: Path):
@@ -799,11 +842,12 @@ def _parse_header_bindings(body: str, fuzz_mode: int) -> tuple[str, list[str]]:
         if ln.startswith("--[["):
             break
 
-        # --track@var:label,min,max,def,...
-        m = re.match(r"^--track@([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$", ln)
+        # The numbered ExEdit controls belong to obj. Named Script2 controls
+        # live in the section environment. Use the declared range in both.
+        m = re.match(r"^--track(?:@([A-Za-z_][A-Za-z0-9_]*)|([0-9]+))\s*:(.*)$", ln)
         if m:
-            var = m.group(1)
-            parts = [x.strip() for x in m.group(2).split(",")]
+            var = m.group(1) or f"obj.track{m.group(2)}"
+            parts = [x.strip() for x in m.group(3).split(",")]
             def_v = parts[3] if len(parts) >= 4 else (parts[1] if len(parts) >= 2 else "0")
             try:
                 num_def = float(def_v)
@@ -822,6 +866,17 @@ def _parse_header_bindings(body: str, fuzz_mode: int) -> tuple[str, list[str]]:
                 fuzz_idx += 1
             inits.append(f"{var} = {val_expr}")
             track_names.append(var)
+            continue
+
+        # Legacy numbered checkboxes are boolean even with integer defaults.
+        m = re.match(r"^--check(\d+):[^,]+,([^,]+)", ln)
+        if m:
+            enabled = m.group(2).strip() in ("1", "true")
+            inits.append(f"obj.check{m.group(1)} = {str(enabled).lower()}")
+            continue
+        m = re.match(r"^--color:\s*(0x[0-9a-fA-F]+|\d+|nil)\s*$", ln)
+        if m:
+            inits.append(f"color = {m.group(1)}")
             continue
 
         # --check@var:label,def
@@ -989,9 +1044,10 @@ local function make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks)
     o.pixelshader = function(...) return true end
     o.computeshader = function(...) return true end
     o.putpixeldata = function(...) return true end
-    o.getpixeldata = function(...) return _pix_buf, _pix_w, _pix_h end
+    o.getpixeldata = function(...) return _pix_buf, o.w, o.h end
     o.getpixel = function(x, y, typ)
-        if typ == "rgb" then return 180, 140, 220, 255 end
+        if x == nil and y == nil then return o.w, o.h end
+        if typ == "rgb" then return 180, 140, 220, 1.0 end
         return 0xb48cdc, 1.0
     end
     o.getaudio = function(buf, a, b, n)
@@ -1012,7 +1068,7 @@ local function make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks)
         if key == "frame_max" then return 600 end
         if key == "layer_max" then return 32 end
         if key == "origin_scene_id" or key == "rendering_id" then return 0 end
-        if key == "reference_frame" then return frame end
+        if key == "reference_frame" then return o.is_reference == true end
         return 0
     end
     o.getoption = function(key)
@@ -1100,7 +1156,18 @@ local function make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks)
     o.interpolation = function(t, x0, x1, x2, x3)
         return (tonumber(x1) or 0) * (1 - (tonumber(t) or 0)) + (tonumber(x2) or 0) * (tonumber(t) or 0)
     end
-    o.module = function(name) return nil end
+    -- Only provide the GPU token protocol, never fake CPU/native math.
+    local bridge = setmetatable({{
+        dispatch_status = function(id)
+            assert(id == 57, "unknown dispatch token")
+            return 1
+        end
+    }}, {{__index=function(_, k)
+        if k:match("^prepare_") then return function(...) return 57 end end
+    end}})
+    o.module = function(name)
+        if frame == 19 and name ~= "aul2box_core" then return bridge end
+    end
     o.data = function(name) return ffi.new("uint8_t[64]"), 64 end
     o.multiobject = function(fn)
         if type(fn) == "function" then fn(0, 1) end
@@ -1111,6 +1178,101 @@ end
 
 _G.__aul2_make_obj = make_obj
 """
+
+
+def _example_keyframes(repo_root: Path, effects: dict[str, str]):
+    """Bind saved values at keys only. Interpolation between keys belongs to the host."""
+    for project in sorted((repo_root / "Examples").glob("*.aup2")):
+        text = project.read_text(encoding="utf-8-sig")
+        blocks = re.split(r"(?m)^\[([^\]]+)\]$", text)
+        sections = dict(zip(blocks[1::2], blocks[2::2]))
+        scene = dict(re.findall(r"(?m)^([^=\n]+)=(.*)$", sections["scene.0"]))
+        fps = int(scene["video.rate"]) / int(scene.get("video.scale", 1))
+        for section, block in sections.items():
+            controls = dict(re.findall(r"(?m)^([^=\n]+)=(.*)$", block))
+            name = controls.get("effect.name", "")
+            if "@Aul2Box_" not in name:
+                continue
+            body = effects[name]
+            obj = sections[section.split(".")[0]]
+            frames = [int(x) for x in re.search(r"(?m)^frame=(.+)$", obj)[1].split(",")]
+            duration = frames[-1] - frames[0] + 1
+            header = {label: (kind, var, spec) for kind, var, label, spec in re.findall(
+                r"(?m)^--(track|check|color|select|value)@(\w+):([^,=\n]+)(.*)$", body)}
+            defaults, _ = _parse_header_bindings(body, 0)
+            for j, frame in enumerate(frames):
+                label = f"{project.stem}/{section}/{name}/{frame}"
+                lines = [defaults, f"obj.framerate = {fps!r}"]
+                for key, val in controls.items():
+                    if key.startswith("effect."):
+                        continue
+                    kind, var, spec = header[key]
+                    if kind == "track":
+                        nums = val.split(",")
+                        value = repr(float(nums[j if len(nums)>1 else 0]))
+                    elif kind == "check":
+                        if val not in ("0", "1"):
+                            raise ValueError(f"{label} invalid check {val}")
+                        value = val
+                    elif kind == "select":
+                        options = dict(re.findall(r",([^,=]+)=(-?\d+)", spec))
+                        if val not in options:
+                            raise ValueError(f"{label} unknown option {key}={val}")
+                        value = options[val]
+                    elif kind == "color":
+                        value = str(int(val, 16))
+                    else:
+                        if not re.fullmatch(r"\{[-+0-9., ]+\}", val):
+                            raise ValueError(f"{label} unsupported numeric array")
+                        value = "{" + ",".join(repr(float(x)) for x in val[1:-1].split(",")) + "}"
+                    lines.append(f"{var} = {value}")
+                yield label, body, "\n".join(lines), frame-frames[0], duration, fps
+
+
+def _exercise_examples(repo_root: Path, effects: dict[str, str], vm: LuaJITVM) -> dict[str, str]:
+    trace = {}
+    # Record observable commands and transforms, without addresses or wall clock data.
+    hook = """
+local count, sig = 0, 0
+for _,key in ipairs({"draw","drawpoly","pixelshader","computeshader","load","effect","copybuffer"}) do
+    local original = obj[key]
+    if type(original)=="function" then
+        obj[key]=function(...)
+            count=count+1
+            sig=(sig*131+#key)%2147483647
+            for j=1,select("#",...) do
+                local v=select(j,...)
+                if type(v)=="number" then
+                    assert(v==v and math.abs(v)<math.huge, "nonfinite command")
+                    sig=(sig*131+math.floor(v*4096))%2147483647
+                elseif type(v)=="string" then
+                    for k=1,#v do sig=(sig*131+v:byte(k))%2147483647 end
+                end
+            end
+            return original(...)
+        end
+    end
+end
+obj.__example_stats=function() return count,sig end
+"""
+    for label, body, prelude, local_frame, length, fps in _example_keyframes(repo_root, effects):
+        script = (
+            f'local ok,err=__aul2_exec_section("{_lua_escape(body)}",'
+            f'"{_lua_escape(prelude+hook)}","{_lua_escape(label)}",'
+            f'{local_frame},{length},{local_frame/fps},{length/fps},false)\n'
+            'assert(ok,err)\nlocal count,sig=obj.__example_stats()\n'
+            'local stats={count,sig}\n'
+            'for _,key in ipairs({"x","y","z","rx","ry","rz","zoom","alpha","w","h"}) do\n'
+            '    local v=tonumber(obj[key]) or 0\n'
+            '    assert(v==v and math.abs(v)<math.huge,"nonfinite transform")\n'
+            '    stats[#stats+1]=string.format("%.8g",v)\n'
+            'end\nreturn table.concat(stats,",")'
+        )
+        ok, result = vm.run(script, label)
+        if not ok:
+            raise ValueError(f"{label} {result}")
+        trace[label] = result
+    return trace
 
 
 def gate3_luajit_all_sections(repo_root: Path, luajit_arg: Path | None, require_luajit: bool) -> dict[str, Any]:
@@ -1127,6 +1289,8 @@ def gate3_luajit_all_sections(repo_root: Path, luajit_arg: Path | None, require_
     errors: list[str] = []
     sections_run = 0
     fuzz_runs = 0
+    effects = {}
+    trace = {}
 
     try:
         # 0. Initialize mock host and preload aul2box.lua directly from Python (Unicode-path safe!)
@@ -1155,6 +1319,13 @@ _G.obj = __aul2_make_obj(15, 60, 0.5, 2.0, false)
 local B = require("aul2box")
 assert(type(B) == "table", "aul2box module did not return table")
 assert(type(B.bus) == "table", "B.bus missing")
+for _,nits in ipairs({203,4000}) do
+    for _,rgb in ipairs({{1,0,0},{0,1,0},{0,0,1},{.35,.12,.92}}) do
+        local j,a,b=B.rgb_to_jzazbz(rgb[1],rgb[2],rgb[3],nits)
+        local r,g,bl=B.jzazbz_to_rgb(j,a,b,nits)
+        assert(math.max(math.abs(r-rgb[1]),math.abs(g-rgb[2]),math.abs(bl-rgb[3]))<1e-6,"JzAzBz round trip")
+    end
+end
 assert(type(B.caps) == "function", "B.caps missing")
 assert(type(B.harmony) == "table", "B.harmony missing")
 assert(type(B.utf8) == "table", "B.utf8 missing")
@@ -1162,6 +1333,17 @@ assert(type(B.time) == "table", "B.time missing")
 assert(type(B.poly) == "table", "B.poly missing")
 assert(type(B.pga) == "table", "B.pga missing")
 assert(type(B.spring) == "table", "B.spring missing")
+local module = {dispatch_status = function(id) return id end}
+assert(B.check_dispatch(module, 1, true))
+assert(B.check_dispatch({}, 2, true) and not B.check_dispatch({}, 1, false))
+assert(not B.check_dispatch(module, 0, true) and not B.check_dispatch(module, 2, true))
+assert(not pcall(B.check_dispatch, module, 3, true))
+local args = B.native_params({opacity=0, scale=1})
+assert(args.opacity == 0 and args.has_opacity == 1 and not args.has_scale)
+local a = B.DualQuat.from_rt(B.quat(1,0,0,0), 0,0,0)
+local b = B.DualQuat.from_rt(B.quat(math.sqrt(0.5),0,0,math.sqrt(0.5)), 1,-1,0)
+local x,y,z = B.DualQuat.sclerp(a,b,0.5):transform_point(1,0,0)
+assert(math.abs(x-1)+math.abs(y)+math.abs(z)<1e-10, "Lua screw axis drift")
 assert(B.utf8.len("AviUtl2漢字テスト") == 12, "B.utf8.len failed")
 local leaks = {}
 for k in pairs(_G) do
@@ -1175,7 +1357,7 @@ return "unit_ok"
         if not ok:
             errors.append(f"aul2box.lua unit test failed: {msg}")
 
-        # 2. Collect ALL 249 user @Sections across all 39 Script2 files
+        # 2. Collect all visible sections across Script2 files
         s2_files = sorted(
             p for p in script_dir.rglob("*")
             if p.is_file() and p.suffix.lower() in SCRIPT2_EXTS
@@ -1188,6 +1370,11 @@ function _G.__aul2_exec_section(src_code, prelude_code, chunk_name, frame, total
     local env = setmetatable({
         obj = __aul2_make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks),
     }, { __index = _G })
+    if frame == 17 then
+        env.obj.w, env.obj.h, env.obj.is_reference = 63, 61, true
+    end
+    -- The shared library resolves obj via _G, the section through its own env.
+    _G.obj = env.obj
     if prelude_code and #prelude_code > 0 then
         local pf, perr = loadstring(prelude_code, chunk_name .. ":prelude")
         if not pf then return false, "PRELUDE_LOAD: " .. tostring(perr) end
@@ -1210,19 +1397,34 @@ return "helper_ok"
             errors.append(f"Failed to register section runner: {msg_h}")
             return {"ok": False, "skipped": False, "dll": str(dll), "sections_run": 0, "fuzz_runs": 0, "errors": errors}
 
-        # Execute every user @Section across 3 frames: normal, boundary (frame=0), and NaN/Inf fuzz
+        # Normal, boundary, NaN/Inf fuzz, odd reference and token bridge.
         for sf in s2_files:
             rel = sf.relative_to(script_dir).as_posix()
             txt = sf.read_text(encoding="utf-8", errors="replace")
             for bname, body in split_bundle(txt, sf.stem):
                 if re.search(r"(?m)^--hidemenu\b", body):
                     continue
+                effects[bname + sf.stem] = body
                 sections_run += 1
                 chunk_label = f"{rel}[@{bname}]"
+                # The mock initializes globals. Also compile with local control bindings,
+                # which count against LuaJIT's 200 locals and 60 captured variables.
+                controls = re.findall(
+                    r"^--(?:track|check|select|color|file|value|text|string)@(\w+):", body, re.MULTILINE
+                )
+                if controls:
+                    wrapped = "local " + ",".join(controls) + "\n" + body
+                    raw = wrapped.encode("utf-8")
+                    rc = vm.lib.luaL_loadbuffer(vm.L, raw, len(raw), chunk_label.encode("utf-8"))
+                    if rc:
+                        errors.append(f"Host control bindings {chunk_label}: {vm._pop_str(rc)}")
+                    vm.lib.lua_settop(vm.L, 0)
                 for mode, frame_args in (
                     (0, (15, 60, 0.5, 2.0, "false")),
                     (1, (0, 60, 0.0, 2.0, "false")),
                     (2, (30, 60, 1.0, 2.0, "true")),
+                    (0, (17, 60, 17 / 30, 2.0, "false")),
+                    (0, (19, 60, 19 / 30, 2.0, "false")),
                 ):
                     prelude, _ = _parse_header_bindings(body, mode)
                     # Pass code safely via Lua long brackets with non-colliding '=' depth
@@ -1242,18 +1444,25 @@ return "helper_ok"
                     ok_s, msg_s = vm.run(call_lua, chunk_label)
                     fuzz_runs += 1
                     if not ok_s:
-                        mode_lbl = ("default", "boundary", "nan_inf_fuzz")[mode]
+                        mode_lbl = "odd_reference" if frame_args[0] == 17 else ("default", "boundary", "nan_inf_fuzz")[mode]
                         errors.append(f"{chunk_label} ({mode_lbl}): {msg_s}")
                         break
+        try:
+            trace = _exercise_examples(repo_root, effects, vm)
+            if len(trace) < 45:
+                errors.append("Expected all three example projects and at least 45 saved keyframes")
+        except (ValueError, KeyError, IndexError) as exc:
+            errors.append(f"Example keyframes: {exc}")
     finally:
         vm.close()
 
     return {
-        "ok": len(errors) == 0 and sections_run >= 249,
+        "ok": len(errors) == 0 and sections_run >= 257 and fuzz_runs == 5 * sections_run,
         "skipped": False,
         "dll": str(dll),
         "sections_run": sections_run,
         "fuzz_runs": fuzz_runs,
+        "example_trace": trace,
         "errors": errors,
     }
 
@@ -1261,8 +1470,22 @@ return "helper_ok"
 # =============================================================================
 # Gate 4 — Headless D3D11 Visual Shader Regression Runner (C++20 /W4 /WX)
 # =============================================================================
-def gate4_headless_d3d11_visual(repo_root: Path, force_warp: bool) -> dict[str, Any]:
-    cpp_path = repo_root / "Tools" / "headless_shader_test.cpp"
+EXPECTED_VISUAL_CASES = sorted("""
+jfa_seed rc_prepare god_rays caustics
+perlin_worley simplex2s_fbm dither_bluenoise conformal_lens
+kawase_down tonemap_color spectral_ca kuwahara_tensor
+auto_normal relight_pbr ssr_2d gtao_25d
+curl_warp page_curl cas_sharpen_local glint_local_ps
+polygon_bokeh_hdr motion_blur_hdr ep_bilateral_gpu npr_vhs_local
+npr_led_crt cs_dither_hist cs_auto_hist cs_gfx_scope_hist
+cs_gfx_scope_wf cs_gfx_scope_vs alpha_halftone_mask
+ps_polygon_coverage ps_polygon_coverage
+ps_polygon_coverage ps_polygon_coverage
+""".split())
+
+
+def gate4_headless_d3d11_visual(repo_root: Path, force_warp: bool, capture: Path | None = None) -> dict[str, Any]:
+    cpp_path = Path(__file__).with_name("headless_shader_test.cpp").resolve()
     if not cpp_path.is_file():
         return {"ok": False, "error": f"Missing {cpp_path}"}
 
@@ -1302,6 +1525,9 @@ def gate4_headless_d3d11_visual(repo_root: Path, force_warp: bool) -> dict[str, 
         run_args = [str(exe_p), "--repo", str(repo_root)]
         if force_warp:
             run_args.append("--warp")
+        if capture is not None:
+            capture.mkdir(parents=True, exist_ok=False)
+            run_args.extend(["--capture", str(capture)])
         rr = subprocess.run(
             run_args,
             capture_output=True,
@@ -1313,10 +1539,14 @@ def gate4_headless_d3d11_visual(repo_root: Path, force_warp: bool) -> dict[str, 
         m_pass = re.search(r"PASSED=(\d+)\s+FAILED=(\d+)", out)
         passed = int(m_pass.group(1)) if m_pass else 0
         failed = int(m_pass.group(2)) if m_pass else -1
+        actual = re.findall(r"\[PASS\]\s+(?:PS|CS)\s+(\S+)", out)
+        if sorted(actual) != EXPECTED_VISUAL_CASES:
+            out += f"\nVisual case mismatch: {sorted(actual)} vs {EXPECTED_VISUAL_CASES}"
         ok = (
             rr.returncode == 0
             and failed == 0
-            and passed >= 20
+            and passed == len(actual) == len(EXPECTED_VISUAL_CASES)
+            and sorted(actual) == EXPECTED_VISUAL_CASES
             and "D3D11 Debug Layer: errors=0, warnings=0" in out
             and "Final COM RefCounts: ctx_rc=0, dev_rc=0" in out
         )
@@ -1340,7 +1570,7 @@ def main(argv: list[str] | None = None) -> int:
         "--luajit",
         type=Path,
         default=None,
-        help="Optional explicit path to luaJIT.dll for live 249-section execution & fuzzing.",
+        help="Optional explicit path to luaJIT.dll for live Script2 execution & fuzzing.",
     )
     parser.add_argument(
         "--aviutl2-dir",
@@ -1409,7 +1639,7 @@ def main(argv: list[str] | None = None) -> int:
     if not g2["ok"]:
         overall_ok = False
 
-    print("\n=== [Gate 3] Live LuaJIT Execution & NaN/Inf Fuzz Across ALL 249 User @Sections ===")
+    print("\n=== [Gate 3] Live LuaJIT Execution & NaN/Inf Fuzz Across ALL User @Sections ===")
     g3 = gate3_luajit_all_sections(repo_root, args.luajit, args.require_luajit)
     if g3.get("skipped"):
         status = "SKIP" if g3["ok"] else "FAIL"
@@ -1418,23 +1648,24 @@ def main(argv: list[str] | None = None) -> int:
             overall_ok = False
     else:
         print(
-            f"  LuaJIT sections executed={g3['sections_run']} | Total runs (default+boundary+NaN/Inf fuzz)="
+            f"  LuaJIT sections executed={g3['sections_run']} | Total runs (default+boundary+NaN/Inf fuzz+odd reference+module)="
             f"{g3['fuzz_runs']} | Errors={len(g3['errors'])} -> {'PASS' if g3['ok'] else 'FAIL'}"
         )
+        print(f"  Saved example keyframes executed={len(g3.get('example_trace', {}))}")
         for e in g3["errors"][:20]:
             print(f"    [ERR] {e}")
         if not g3["ok"]:
             overall_ok = False
 
     if not args.skip_visual:
-        print("\n=== [Gate 4] Headless D3D11 Visual Shader Regression Suite (30 Flagship PS+CS) ===")
+        print(f"\n=== [Gate 4] Headless D3D11 Visual Shader Regression Suite ({len(EXPECTED_VISUAL_CASES)} PS+CS cases) ===")
         g4 = gate4_headless_d3d11_visual(repo_root, args.warp)
         if "error" in g4:
             print(f"  [FAIL] {g4['error']}")
             overall_ok = False
         else:
             for ln in g4["output"].splitlines():
-                if ln.startswith(("===", "  Driver=", "  D3D11", "  Final COM", "  [FAIL]")):
+                if ln.startswith(("===", "  [INFO]", "  Driver=", "  D3D11", "  Final COM", "  [FAIL]")):
                     print(ln)
             print(f"  Visual regression: PASSED={g4['passed']} FAILED={g4['failed']} -> {'PASS' if g4['ok'] else 'FAIL'}")
             if not g4["ok"]:

@@ -180,6 +180,9 @@ struct RenderRequest {
     std::wstring       motion_path;            // Optional .vmd Vocaloid Motion Data file
     std::wstring       hdri_path;              // Optional .hdr / .exr equirectangular IBL map
     bool               auto_normalize = true;
+    bool               sort_transparent = false;
+    bool               weighted_oit = false;
+    bool               exact_oit = false;
     bool               ground_plane   = true;
     bool               shadow_catcher = false; // Shadow Catcher ground plane for live video compositing
     float              shadow_catcher_opacity = 0.78f;

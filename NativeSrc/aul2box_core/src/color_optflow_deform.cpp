@@ -166,9 +166,9 @@ static inline void jzazbz_to_linrgb(double Jz, double az, double bz, double ref_
     double Y = (Yp + (cg - 1.0) * X) / cg;
     double inv_n = 1.0 / std::max(ref_nits, 1e-3);
     X *= inv_n; Y *= inv_n; Z *= inv_n;
-    r =  3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z;
-    g = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z;
-    b =  0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z;
+    r =  3.2404548360214087 * X - 1.5371388501025751 * Y - 0.498531546868481 * Z;
+    g = -0.9692663898756538 * X + 1.876010928842491 * Y + 0.041556082346673545 * Z;
+    b =  0.05564341960421367 * X - 0.20402585426769818 * Y + 1.057225162457929 * Z;
 }
 
 static double ciede2000_exact(double L1, double a1, double b1, double L2, double a2, double b2) noexcept {
@@ -1362,6 +1362,119 @@ void mod_ewa_warp_rgba(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
+// Each axis has at most 6 * max(input,output) + O(output) taps.
+// Legacy weights retain the old float coordinates and accumulation order.
+struct ResizeAxis {
+    struct Tap { int index; float weight; };
+    std::vector<Tap> taps;
+    std::vector<int> start;
+    ResizeAxis(int source, int target, bool filtered) : start(target+1) {
+        taps.reserve(7*std::max(source,target));
+        float scale = filtered ? std::max(1.f,float(source)/target) : 1.f;
+        for (int x=0; x<target; ++x) {
+            start[x] = static_cast<int>(taps.size());
+            float u = (x+.5f)*source/target-.5f;
+            const int radius = static_cast<int>(std::ceil(3*scale));
+            int base = static_cast<int>(std::floor(u));
+            double sum=0;
+            for (int k=base-radius+1; k<=base+radius; ++k) {
+                float weight = lanczos3((u-k)/scale);
+                int idx = std::clamp(k,0,source-1);
+                if (filtered && static_cast<int>(taps.size())>start[x] && taps.back().index==idx)
+                    taps.back().weight += weight;
+                else taps.push_back({idx,weight});
+                sum += weight;
+            }
+            if (filtered) for (int j=start[x];j<static_cast<int>(taps.size());++j)
+                taps[j].weight = static_cast<float>(taps[j].weight/sum);
+        }
+        start[target] = static_cast<int>(taps.size());
+    }
+};
+
+static inline __m128 unpack_pixel(const PIXEL_RGBA& px) noexcept {
+    static_assert(sizeof(PIXEL_RGBA)==4);
+    int word;
+    std::memcpy(&word,&px,sizeof(word));
+    auto zero = _mm_setzero_si128();
+    auto lanes = _mm_unpacklo_epi8(_mm_cvtsi32_si128(word),zero);
+    return _mm_cvtepi32_ps(_mm_unpacklo_epi16(lanes,zero));
+}
+
+static inline PIXEL_RGBA pack_pixel(__m128 sum, float factor) noexcept {
+    alignas(16) float channels[4];
+    _mm_store_ps(channels,_mm_mul_ps(sum,_mm_set1_ps(factor)));
+    return {float_to_u8(channels[0]),float_to_u8(channels[1]),float_to_u8(channels[2]),float_to_u8(channels[3])};
+}
+
+static void resize_lanczos(const PIXEL_RGBA* src, PIXEL_RGBA* dst, int sw, int sh, int dw, int dh, bool aa) {
+    const ResizeAxis xs(sw,dw,aa), ys(sh,dh,aa);
+    g_pool.parallel_for(dh,8,[&](int y0,int y1) {
+        // Keep the existing 6x6 path bit compatible, including its rounding at half levels.
+        if (!aa) {
+            for (int y=y0;y<y1;++y) for (int x=0;x<dw;++x) {
+                auto sum = _mm_setzero_ps();
+                float total = 0;
+                for (int j=ys.start[y];j<ys.start[y+1];++j) {
+                    const auto& v=ys.taps[j];
+                    const auto row=src+v.index*sw;
+                    for (int k=xs.start[x];k<xs.start[x+1];++k) {
+                        const auto& u=xs.taps[k];
+                        const float wt=v.weight*u.weight;
+                        total+=wt;
+                        sum=_mm_add_ps(sum,_mm_mul_ps(unpack_pixel(row[u.index]),_mm_set1_ps(wt)));
+                    }
+                }
+                dst[y*dw+x]=pack_pixel(sum,1.f/(total*255.f));
+            }
+            return;
+        }
+
+        // Reduce along the more strongly minified axis first. Only a scanline
+        // and a small cache are live per worker, even for very wide kernels.
+        const bool vertical = int64_t(sw)*dh < int64_t(sh)*dw;
+        constexpr int slots = 16;
+        std::array<int,slots> tag;
+        tag.fill(-1);
+        std::vector<__m128> cache(vertical ? 0 : slots*dw);
+        std::vector<__m128> row(vertical ? sw : dw);
+        auto horizontal = [&](int x, auto read) {
+            auto sum = _mm_setzero_ps();
+            for(int k=xs.start[x];k<xs.start[x+1];++k) {
+                const auto& u=xs.taps[k];
+                sum=_mm_add_ps(sum,_mm_mul_ps(read(u.index),_mm_set1_ps(u.weight)));
+            }
+            return sum;
+        };
+        for (int y=y0;y<y1;++y) {
+            std::fill(row.begin(),row.end(),_mm_setzero_ps());
+            for(int j=ys.start[y];j<ys.start[y+1];++j) {
+                const auto& v=ys.taps[j];
+                const auto line=src+v.index*sw;
+                const auto weight=_mm_set1_ps(v.weight);
+                if (vertical) {
+                    for(int x=0;x<sw;++x)
+                        row[x]=_mm_add_ps(row[x],_mm_mul_ps(unpack_pixel(line[x]),weight));
+                } else {
+                    const int slot=v.index%slots;
+                    auto tmp=cache.data()+slot*dw;
+                    if(tag[slot]!=v.index) {
+                        for(int x=0;x<dw;++x)
+                            tmp[x]=horizontal(x,[&](int u){return unpack_pixel(line[u]);});
+                        tag[slot]=v.index;
+                    }
+                    for(int x=0;x<dw;++x)
+                        row[x]=_mm_add_ps(row[x],_mm_mul_ps(tmp[x],weight));
+                }
+            }
+            for(int x=0;x<dw;++x) {
+                auto sum=vertical ? horizontal(x,[&](int u){return row[u];}) : row[x];
+                dst[y*dw+x]=pack_pixel(sum,1.f/255.f);
+            }
+        }
+    });
+}
+
 void mod_lanczos3_resize_rgba(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     auto* src = static_cast<const PIXEL_RGBA*>(p->get_param_data(0));
@@ -1371,15 +1484,15 @@ void mod_lanczos3_resize_rgba(SCRIPT_MODULE_PARAM* p) {
     if (!validate_image_ptr_dims(src, sw, sh) || !validate_image_ptr_dims(dst, dw, dh)) {
         p->set_error("gfxlib: invalid Lanczos3 resize buffers"); return;
     }
-    g_pool.parallel_for(dh, 8, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            float sy = (y + 0.5f) * sh / dh - 0.5f;
-            for (int x = 0; x < dw; ++x) {
-                float sx = (x + 0.5f) * sw / dw - 0.5f;
-                dst[static_cast<size_t>(y) * dw + x] = sample_lanczos3(src, sw, sh, sx, sy);
-            }
-        }
-    });
+    const bool antialias = param_bool(p,6,false);
+    const auto from=reinterpret_cast<uintptr_t>(src), to=reinterpret_cast<uintptr_t>(dst);
+    const bool overlap = from<=to ? to-from < size_t(sw)*sh*sizeof(*src) : from-to < size_t(dw)*dh*sizeof(*dst);
+    std::vector<PIXEL_RGBA> copy;
+    if (overlap) {
+        copy.assign(src,src+size_t(sw)*sh);
+        src=copy.data();
+    }
+    resize_lanczos(src,dst,sw,sh,dw,dh,antialias);
     p->push_result_boolean(true);
     AU2_ABI_END(p)
 }

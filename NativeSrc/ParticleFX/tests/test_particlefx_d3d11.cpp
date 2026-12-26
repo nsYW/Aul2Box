@@ -942,6 +942,30 @@ int wmain(int argc, wchar_t** argv) {
             };
 
             int sim_id = 800 + mat;
+            if(mat==2){
+                std::vector<Pixel4f> blank(kSmW*kSmH,{0,0,0,0});
+                auto go=[&](int fr){
+                    upload_fp16(raw_ctx,sm_tex.Get(),kSmW,kSmH,blank);
+                    int tok=enqueue_mpm(sim_id,16384.0,fr==0);
+                    CHECK(dispatch_token(tok,sm_tex.Get(),kSmW,kSmH,fr,fr/60.0), "MPM replay dispatch");
+                };
+                auto grab=[&](){return readback_fp16(raw_ctx,sm_tex.Get(),sm_staging.Get(),kSmW,kSmH);};
+                for(int target:{90,120}){
+                    for(int j=0;j<=target;++j)go(j);
+                    auto seq=grab();
+                    go(0);go(target);
+                    auto jump=grab();
+                    float mx=0;double sum=0;
+                    for(size_t i=0;i<seq.size();++i){
+                        float d=std::abs(seq[i].r-jump[i].r);
+                        mx=(std::max)(mx,d);
+                        sum+=d;
+                    }
+                    std::printf("MPM seq vs jump f%d max_R=%.8f mae_R=%.8f\n",target,mx,sum/seq.size());
+                    CHECK(mx < 0.01f, "MPM replay past old catch-up cap");
+                }
+            }
+
             int tok0 = enqueue_mpm(sim_id, 16384.0, true);
             CHECK(tok0 > 0 && dispatch_token(tok0, sm_tex.Get(), kSmW, kSmH, 0, 0.0),
                   (std::string("MLS-MPM [") + mat_names[mat] + "] frame 0 init").c_str());
@@ -1039,6 +1063,22 @@ int wmain(int argc, wchar_t** argv) {
             }
             auto f12_melt = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
             auto st_melt  = analyze_hdr(f12_melt, 0.05f);
+            // Rebuild the live sample list with the same seed and input. A GPU
+            // atomic append can change every particle even on the same device.
+            upload_fp16(raw_ctx, sm_tex.Get(), kSmW, kSmH, melt_src);
+            dispatch_token(enqueue_melt(true), sm_tex.Get(), kSmW, kSmH, 0, 0.0);
+            auto again = readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            auto identical = [](const auto& a, const auto& b) {
+                if (a.empty() || a.size()!=b.size()) return false;
+                for (size_t i=0;i<a.size();++i)
+                    if (a[i].r!=b[i].r || a[i].g!=b[i].g || a[i].b!=b[i].b || a[i].a!=b[i].a) return false;
+                return true;
+            };
+            CHECK(identical(f0_melt,again),"Fixed-seed live emitter repeats every initial pixel");
+            for (int fr=1;fr<=12;++fr)
+                dispatch_token(enqueue_melt(false), sm_tex.Get(), kSmW, kSmH, fr, double(fr)/60.0);
+            again=readback_fp16(raw_ctx, sm_tex.Get(), sm_staging.Get(), kSmW, kSmH);
+            CHECK(identical(f12_melt,again),"Fixed-seed live MLS-MPM repeats after 12 simulation frames");
 
             double lr0 = 0.0, lg0 = 0.0, rr0 = 0.0, rg0 = 0.0;
             for (uint32_t y = 20; y < 56; ++y) {

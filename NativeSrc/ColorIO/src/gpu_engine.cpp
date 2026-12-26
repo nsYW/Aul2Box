@@ -1,9 +1,9 @@
 #include "gpu_engine.hpp"
 #include "scope_window.hpp"
 
-#include "../shaders/generated/aces_log_grade_dxbc.hpp"
-#include "../shaders/generated/scopes_clear_dxbc.hpp"
-#include "../shaders/generated/gpu_scopes_dxbc.hpp"
+#include "aces_log_grade_dxbc.hpp"
+#include "scopes_clear_dxbc.hpp"
+#include "gpu_scopes_dxbc.hpp"
 
 namespace scio {
 
@@ -512,7 +512,10 @@ bool ColorGpuEngine::run_aces_grade_locked(
     cb.hvs1[0]  = clamp_f(p.hvs[4], -1.0f, 2.0f);
     cb.hvs1[1]  = clamp_f(p.hvs[5], -1.0f, 2.0f);
     cb.hvs1[2]  = clamp_f(p.mix,     0.0f, 1.0f);
+    cb.lut_flags[2] = p.legacy_peak ? 1u : 0u;
     cb.hvs1[3]  = clamp_f(p.peak_nits, 100.0f, 10000.0f);
+    if (p.legacy_peak && cb.hvs1[3] <= 105.0f &&
+        (p.odt_mode == 5 || p.odt_mode == 7 || p.odt_mode == 9)) cb.hvs1[3] = 1000.0f;
 
     if (lut_ready && m_lut3d.srv) {
         cb.lut_dmin[0]  = m_lut3d.domain_min[0];

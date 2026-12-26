@@ -5084,14 +5084,14 @@ end
 --select@lp_mode:方式=0,低ポリ三角=0,段差モザ=1,色ずれ詳細=2,再標本モザ=3,エンボスタイル=4
 --group@grp_lp:低ポリ設定,true
 --hide@grp_lp:lp_mode~=0
---track@lp_pts:頂点数,16,900,180,2
+--track@lp_pts:頂点数,1,10000,180,1
 --track@lp_edge:辺追従,0,100,45,1
 --check@lp_wire:線表示,0
 --track@lp_wthick:線太さ,0.5,8,1.2,0.1
 --hide@lp_wthick:lp_wire==0
 --color@lp_wcol:線色,0x10141c
 --hide@lp_wcol:lp_wire==0
---track@lp_seed:シード,0,9999,1,1
+--track@lp_seed:シード,0,10000,1,1
 --group@grp_sm:段差設定,true
 --hide@grp_sm:lp_mode~=1
 --track@lp_mw:横幅,2,1000,24,0.5
@@ -5622,9 +5622,9 @@ local mode = safe_int(lp_mode, 0, 4, 0)
 
 if mode == 0 then
     -- Delaunay Low-Poly Triangulation: deterministic frame-coherent seeds + 7-point Gaussian interior sampling (zero 1px flicker!)
-    local n_pts = safe_int(lp_pts, 16, 900, 180)
+    local n_pts = safe_int(lp_pts, 1, 10000, 180)
     local edge_w = safe_num(lp_edge, 0.0, 100.0, 45.0) * 0.01
-    local sd = safe_int(lp_seed, 0, 9999, 1)
+    local sd = safe_int(lp_seed, 0, 10000, 1)
     local hw, hh = w * 0.5, h * 0.5
 
     local p8, pw, ph, p8_pin = nil, 0, 0, nil
@@ -5655,7 +5655,7 @@ if mode == 0 then
     else
         local cnt = 0
         -- 4 corners + deterministic border anchors so entire canvas is triangulated cleanly
-        local b_steps = math_max(2, math_min(16, math_floor(math_sqrt(n_pts) * 0.45)))
+        local b_steps = n_pts < 8 and 1 or math_max(2, math_min(16, math_floor(math_sqrt(n_pts) * 0.45)))
         for i = 0, b_steps do
             local t = i / b_steps
             cnt = cnt + 1; px[cnt] = -hw + t * w; py[cnt] = -hh
@@ -5671,7 +5671,7 @@ if mode == 0 then
         -- Gently relaxed toward local smoothed 3x3 edge gradient peaks within each cell (eliminates frame-to-frame jump!)
         local need = math_max(4, n_pts - cnt)
         local cols = math_max(2, math_floor(math_sqrt(need * (w / math_max(h, 1.0))) + 0.5))
-        local rows = math_max(2, math_floor((need / cols) + 0.5))
+        local rows = math_max(2, math.ceil(need / cols))
         local cw = w / cols
         local ch = h / rows
         local r2_a1, r2_a2 = 0.7548776662466927, 0.5698402909980532

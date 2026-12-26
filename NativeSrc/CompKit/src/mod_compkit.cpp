@@ -1,4 +1,6 @@
 #include "common_compkit.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_comp_engine.hpp"
 
@@ -30,28 +32,20 @@ int arg_i(SCRIPT_MODULE_PARAM* p, int idx, int def) noexcept {
     return p->get_param_int(idx);
 }
 
-float tbl_f_pos(SCRIPT_MODULE_PARAM* p, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(0, key);
-    return (std::isfinite(v) && v != 0.0) ? static_cast<float>(v) : def;
+float tbl_f_default(SCRIPT_MODULE_PARAM* p, const char* key, float def) noexcept {
+    return aul2_params::number(p, 0, key, def);
 }
 
 float tbl_f_any(SCRIPT_MODULE_PARAM* p, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(0, key);
-    return std::isfinite(v) ? static_cast<float>(v) : def;
+    return aul2_params::table_float(p, 0, key, def);
 }
 
 int tbl_i_any(SCRIPT_MODULE_PARAM* p, const char* key, int def) noexcept {
-    if (!p || !p->get_param_table_int) return def;
-    return p->get_param_table_int(0, key);
+    return aul2_params::table_int(p, 0, key, def);
 }
 
 bool tbl_b_any(SCRIPT_MODULE_PARAM* p, const char* key, bool def) noexcept {
-    if (!p) return def;
-    if (p->get_param_table_boolean) return p->get_param_table_boolean(0, key);
-    if (p->get_param_table_int)     return p->get_param_table_int(0, key) != 0;
-    return def;
+    return aul2_params::table_bool(p, 0, key, def);
 }
 
 void unpack_hex(int hex, float& r, float& g, float& b) noexcept {
@@ -79,9 +73,9 @@ void mod_prepare_rsmb(SCRIPT_MODULE_PARAM* p) {
         cmd.rsmb.shutter_angle = tbl_f_any(p, "shutter_angle", 180.0f);
         cmd.rsmb.samples       = tbl_i_any(p, "samples", 12);
         if (cmd.rsmb.samples <= 0) cmd.rsmb.samples = 12;
-        cmd.rsmb.sensitivity   = tbl_f_pos(p, "sensitivity", 1.0f);
-        cmd.rsmb.max_blur_px   = tbl_f_pos(p, "max_blur_px", 64.0f);
-        cmd.rsmb.center_weight = tbl_f_pos(p, "center_weight", 1.0f);
+        cmd.rsmb.sensitivity   = tbl_f_default(p, "sensitivity", 1.0f);
+        cmd.rsmb.max_blur_px   = tbl_f_default(p, "max_blur_px", 64.0f);
+        cmd.rsmb.center_weight = tbl_f_default(p, "center_weight", 1.0f);
         cmd.rsmb.viz_mode      = tbl_i_any(p, "viz_mode", 0);
         int inst = tbl_i_any(p, "instance_id", 0);
         if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
@@ -104,9 +98,9 @@ void mod_prepare_retime_mosh(SCRIPT_MODULE_PARAM* p) {
     if (is_arg0_table(p)) {
         cmd.retime.mode          = tbl_i_any(p, "mode", 0);
         cmd.retime.blend_t       = tbl_f_any(p, "blend_t", 0.5f);
-        cmd.retime.advect_scale  = tbl_f_pos(p, "advect_scale", 1.2f);
+        cmd.retime.advect_scale  = tbl_f_default(p, "advect_scale", 1.2f);
         cmd.retime.refresh_rate  = tbl_f_any(p, "refresh_rate", 0.04f);
-        cmd.retime.block_size    = tbl_f_pos(p, "block_size", 1.0f);
+        cmd.retime.block_size    = tbl_f_default(p, "block_size", 1.0f);
         cmd.retime.motion_thresh = tbl_f_any(p, "motion_thresh", 0.25f);
         cmd.retime.reset_mosh    = tbl_b_any(p, "reset_mosh", false);
         int inst = tbl_i_any(p, "instance_id", 0);
@@ -129,14 +123,14 @@ void mod_prepare_svgf(SCRIPT_MODULE_PARAM* p) {
     CompGpuCommand cmd{};
     cmd.op = CompOp::SvgfDenoise;
     if (is_arg0_table(p)) {
-        cmd.svgf.temporal_strength = tbl_f_pos(p, "temporal_strength", 0.85f);
-        cmd.svgf.clamp_sigma       = tbl_f_pos(p, "clamp_sigma", 1.75f);
+        cmd.svgf.temporal_strength = tbl_f_default(p, "temporal_strength", 0.85f);
+        cmd.svgf.clamp_sigma       = tbl_f_default(p, "clamp_sigma", 1.75f);
         cmd.svgf.spatial_strength  = tbl_f_any(p, "spatial_strength", 0.75f);
-        cmd.svgf.sigma_luma        = tbl_f_pos(p, "sigma_luma", 3.5f);
-        cmd.svgf.sigma_chroma      = tbl_f_pos(p, "sigma_chroma", 0.18f);
+        cmd.svgf.sigma_luma        = tbl_f_default(p, "sigma_luma", 3.5f);
+        cmd.svgf.sigma_chroma      = tbl_f_default(p, "sigma_chroma", 0.18f);
         cmd.svgf.deflicker         = tbl_f_any(p, "deflicker", 0.35f);
         cmd.svgf.atrous_passes     = tbl_i_any(p, "atrous_passes", 3);
-        cmd.svgf.max_history       = tbl_f_pos(p, "max_history", 16.0f);
+        cmd.svgf.max_history       = tbl_f_default(p, "max_history", 16.0f);
         int inst = tbl_i_any(p, "instance_id", 0);
         if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     } else {
@@ -170,17 +164,17 @@ void mod_prepare_ibk_key(SCRIPT_MODULE_PARAM* p) {
                 cmd.ibk.screen_r = sr; cmd.ibk.screen_g = sg; cmd.ibk.screen_b = sb;
             }
         }
-        cmd.ibk.screen_balance = tbl_f_pos(p, "screen_balance", 0.50f);
-        cmd.ibk.screen_gain    = tbl_f_pos(p, "screen_gain", 1.25f);
-        cmd.ibk.clean_plate    = tbl_f_pos(p, "clean_plate", 0.85f);
+        cmd.ibk.screen_balance = tbl_f_default(p, "screen_balance", 0.50f);
+        cmd.ibk.screen_gain    = tbl_f_default(p, "screen_gain", 1.25f);
+        cmd.ibk.clean_plate    = tbl_f_default(p, "clean_plate", 0.85f);
         cmd.ibk.clip_black     = tbl_f_any(p, "clip_black", 0.10f);
-        cmd.ibk.clip_white     = tbl_f_pos(p, "clip_white", 0.88f);
+        cmd.ibk.clip_white     = tbl_f_default(p, "clip_white", 0.88f);
         cmd.ibk.edge_softness  = tbl_f_any(p, "edge_softness", 1.0f);
-        cmd.ibk.despill        = tbl_f_pos(p, "despill", 0.90f);
+        cmd.ibk.despill        = tbl_f_default(p, "despill", 0.90f);
         cmd.ibk.edge_extend    = tbl_f_any(p, "edge_extend", 0.55f);
         cmd.ibk.choke          = tbl_f_any(p, "choke", 0.0f);
         cmd.ibk.light_wrap     = tbl_f_any(p, "light_wrap", 0.25f);
-        cmd.ibk.wrap_radius    = tbl_f_pos(p, "wrap_radius", 6.0f);
+        cmd.ibk.wrap_radius    = tbl_f_default(p, "wrap_radius", 6.0f);
         int whex = tbl_i_any(p, "wrap_hex", 0);
         if (whex > 0) unpack_hex(whex, cmd.ibk.wrap_r, cmd.ibk.wrap_g, cmd.ibk.wrap_b);
         cmd.ibk.capture_bg     = tbl_b_any(p, "capture_bg", false);
@@ -225,7 +219,7 @@ void mod_prepare_bezier_roto(SCRIPT_MODULE_PARAM* p) {
         for (int s = 0; s < sc; ++s) {
             char key[48] = {};
             std::snprintf(key, sizeof(key), "s%d_rad", s);
-            float rad = tbl_f_pos(p, key, (s == 0) ? 0.30f : 0.14f);
+            float rad = tbl_f_default(p, key, (s == 0) ? 0.30f : 0.14f);
             std::snprintf(key, sizeof(key), "s%d_cx", s);
             float cx = tbl_f_any(p, key, 0.0f);
             std::snprintf(key, sizeof(key), "s%d_cy", s);
@@ -246,9 +240,9 @@ void mod_prepare_bezier_roto(SCRIPT_MODULE_PARAM* p) {
             rd.shapes[s].feather_outer = (fo >= 0.0f) ? fo : cmd.roto.feather_outer;
 
             std::snprintf(key, sizeof(key), "s%d_ef0", s);
-            float ef0 = tbl_f_pos(p, key, 1.0f);
+            float ef0 = tbl_f_default(p, key, 1.0f);
             std::snprintf(key, sizeof(key), "s%d_ef2", s);
-            float ef2 = tbl_f_pos(p, key, 1.0f);
+            float ef2 = tbl_f_default(p, key, 1.0f);
             rd.shapes[s].nodes[0].edge_feather = ef0;
             if (nc > 2) rd.shapes[s].nodes[2].edge_feather = ef2;
         }
@@ -266,7 +260,7 @@ void mod_prepare_planar_track(SCRIPT_MODULE_PARAM* p) {
         cmd.planar.output_mode = clamp_i(tbl_i_any(p, "output_mode", 2), 0, 2);
         cmd.planar.border_mode = clamp_i(tbl_i_any(p, "border_mode", 0), 0, 2);
         cmd.planar.reset_track = tbl_b_any(p, "reset_track", false);
-        float qrad = tbl_f_pos(p, "quad_radius", 0.25f);
+        float qrad = tbl_f_default(p, "quad_radius", 0.25f);
         cmd.planar.quad.corners[0][0] = -qrad; cmd.planar.quad.corners[0][1] = -qrad;
         cmd.planar.quad.corners[1][0] =  qrad; cmd.planar.quad.corners[1][1] = -qrad;
         cmd.planar.quad.corners[2][0] =  qrad; cmd.planar.quad.corners[2][1] =  qrad;
@@ -291,8 +285,8 @@ void mod_prepare_optical_flares(SCRIPT_MODULE_PARAM* p) {
     if (is_arg0_table(p)) {
         cmd.flare.light_x     = tbl_f_any(p, "light_x", 0.25f);
         cmd.flare.light_y     = tbl_f_any(p, "light_y", -0.20f);
-        cmd.flare.intensity   = tbl_f_pos(p, "intensity", 1.25f);
-        cmd.flare.scale       = tbl_f_pos(p, "scale", 1.0f);
+        cmd.flare.intensity   = tbl_f_default(p, "intensity", 1.25f);
+        cmd.flare.scale       = tbl_f_default(p, "scale", 1.0f);
         cmd.flare.chroma_disp = tbl_f_any(p, "chroma_disp", 0.45f);
         cmd.flare.anamorphic  = tbl_f_any(p, "anamorphic", 0.85f);
         cmd.flare.starburst   = tbl_f_any(p, "starburst", 0.90f);
@@ -330,16 +324,16 @@ void mod_prepare_z_defocus(SCRIPT_MODULE_PARAM* p) {
     if (is_arg0_table(p)) {
         cmd.zdefocus.depth_source     = tbl_i_any(p, "depth_source", 0);
         cmd.zdefocus.focal_depth      = tbl_f_any(p, "focal_depth", 0.25f);
-        cmd.zdefocus.aperture         = tbl_f_pos(p, "aperture", 2.0f);
-        cmd.zdefocus.max_coc          = tbl_f_pos(p, "max_coc", 18.0f);
+        cmd.zdefocus.aperture         = tbl_f_default(p, "aperture", 2.0f);
+        cmd.zdefocus.max_coc          = tbl_f_default(p, "max_coc", 18.0f);
         cmd.zdefocus.blades           = tbl_i_any(p, "blades", 6);
         cmd.zdefocus.blade_rot        = tbl_f_any(p, "blade_rot", 0.0f);
         cmd.zdefocus.highlight_boost  = tbl_f_any(p, "highlight_boost", 0.85f);
-        cmd.zdefocus.depth_scale      = tbl_f_pos(p, "depth_scale", 5.0f);
+        cmd.zdefocus.depth_scale      = tbl_f_default(p, "depth_scale", 5.0f);
         cmd.zdefocus.invert_depth     = tbl_b_any(p, "invert_depth", false);
         cmd.zdefocus.viz_mode         = tbl_i_any(p, "viz_mode", 0);
         cmd.zdefocus.catseye_strength = tbl_f_any(p, "catseye", 0.0f);
-        cmd.zdefocus.barrel_ratio     = tbl_f_pos(p, "barrel_ratio", 1.05f);
+        cmd.zdefocus.barrel_ratio     = tbl_f_default(p, "barrel_ratio", 1.05f);
     } else {
         cmd.zdefocus.depth_source     = arg_i(p, 0, 0);
         cmd.zdefocus.focal_depth      = arg_f(p, 1, 0.25f);
@@ -361,14 +355,14 @@ void mod_prepare_stabilizer(SCRIPT_MODULE_PARAM* p) {
     CompGpuCommand cmd{};
     cmd.op = CompOp::PlanarStabilizer;
     if (is_arg0_table(p)) {
-        cmd.stab.strength      = tbl_f_pos(p, "strength", 0.85f);
-        cmd.stab.min_cutoff    = tbl_f_pos(p, "min_cutoff", 0.45f);
+        cmd.stab.strength      = tbl_f_default(p, "strength", 0.85f);
+        cmd.stab.min_cutoff    = tbl_f_default(p, "min_cutoff", 0.45f);
         cmd.stab.beta          = tbl_f_any(p, "beta", 0.05f);
         cmd.stab.stab_rotation = tbl_b_any(p, "stab_rotation", true);
         cmd.stab.stab_scale    = tbl_b_any(p, "stab_scale", false);
         cmd.stab.stab_shear    = tbl_b_any(p, "stab_shear", true);
         cmd.stab.auto_zoom     = tbl_b_any(p, "auto_zoom", true);
-        cmd.stab.max_zoom      = tbl_f_pos(p, "max_zoom", 1.25f);
+        cmd.stab.max_zoom      = tbl_f_default(p, "max_zoom", 1.25f);
         cmd.stab.border_mode   = tbl_i_any(p, "border_mode", 0);
         cmd.stab.reset_track   = tbl_b_any(p, "reset_track", false);
         int inst = tbl_i_any(p, "instance_id", 0);
@@ -389,10 +383,10 @@ void mod_prepare_smartvector_uv(SCRIPT_MODULE_PARAM* p) {
     cmd.op = CompOp::SmartVectorUv;
     if (is_arg0_table(p)) {
         cmd.smartvec.output_mode     = tbl_i_any(p, "output_mode", 0);
-        cmd.smartvec.occ_sigma       = tbl_f_pos(p, "occ_sigma", 1.5f);
-        cmd.smartvec.blend           = tbl_f_pos(p, "blend", 1.0f);
-        cmd.smartvec.bilateral_sigma = tbl_f_pos(p, "bilateral_sigma", 0.12f);
-        cmd.smartvec.uv_decay        = tbl_f_pos(p, "uv_decay", 0.995f);
+        cmd.smartvec.occ_sigma       = tbl_f_default(p, "occ_sigma", 1.5f);
+        cmd.smartvec.blend           = tbl_f_default(p, "blend", 1.0f);
+        cmd.smartvec.bilateral_sigma = tbl_f_default(p, "bilateral_sigma", 0.12f);
+        cmd.smartvec.uv_decay        = tbl_f_default(p, "uv_decay", 0.995f);
         cmd.smartvec.use_lighting    = tbl_b_any(p, "use_lighting", true);
         cmd.smartvec.reset_ref       = tbl_b_any(p, "reset_ref", false);
         int inst = tbl_i_any(p, "instance_id", 0);
@@ -420,8 +414,8 @@ void mod_prepare_laplacian_blend(SCRIPT_MODULE_PARAM* p) {
         cmd.laplacian.levels      = (lv >= 2) ? lv : 5;
         cmd.laplacian.param0      = tbl_f_any(p, "param0", 0.50f);
         cmd.laplacian.param1      = tbl_f_any(p, "param1", 0.50f);
-        cmd.laplacian.param2      = tbl_f_pos(p, "param2", 0.30f);
-        cmd.laplacian.param3      = tbl_f_pos(p, "param3", 0.08f);
+        cmd.laplacian.param2      = tbl_f_default(p, "param2", 0.30f);
+        cmd.laplacian.param3      = tbl_f_default(p, "param3", 0.08f);
         int bhex = tbl_i_any(p, "bg_hex", 0);
         if (bhex > 0) {
             unpack_hex(bhex, cmd.laplacian.bg_r, cmd.laplacian.bg_g, cmd.laplacian.bg_b);
@@ -520,6 +514,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 }
 
 SCRIPT_MODULE_FUNCTION g_scomp_functions[] = {
+    { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_rsmb",            &mod_prepare_rsmb            },
     { L"prepare_retime_mosh",     &mod_prepare_retime_mosh     },
     { L"prepare_svgf",            &mod_prepare_svgf            },

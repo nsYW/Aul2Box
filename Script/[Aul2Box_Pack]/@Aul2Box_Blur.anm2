@@ -1562,6 +1562,7 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     if sl >= 1 then
         local bus = _G._AUL2_BUS
         local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
+        if meta and meta.matches and not meta.matches(meta, obj) then meta = nil end
         if type(meta) == "table" and type(meta.name) == "string" then
             depth_buf = meta.name
         end
@@ -3103,10 +3104,12 @@ end
 --track@kb_strength:強度,0,400,100,1
 --track@kb_radius:半径,0.5,8,1.0,0.1
 --hide@kb_radius:kb_preset==8
---track@kb_bx:箱幅X,1,200,12,1
+--track@kb_bx:箱幅X,1,300,12,1
 --hide@kb_bx:kb_preset~=8
---track@kb_by:箱高Y,1,200,12,1
+--track@kb_by:箱高Y,1,300,12,1
 --hide@kb_by:kb_preset~=8
+--check@kb_symmetric:旧対称サンプル,0
+--hide@kb_symmetric:kb_preset~=8
 --check@kb_unnorm:非正規化加算,0
 --hide@kb_unnorm:kb_preset~=8
 --track@kb_angle:角度,-180,180,0,0.5
@@ -3257,7 +3260,7 @@ cbuffer constant0 : register(b0) {
     float gain;
     float bias;
     float linearPhase;
-    float pad0;
+    float legacySymmetric;
 };
 
 float safe_bx(float x, float lo, float hi) {
@@ -3291,8 +3294,8 @@ float4 sample_bx(float2 uv, bool doIn) {
 float4 ps_box_blur_1d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     bool doIn = (linearPhase > 0.5f && linearPhase < 1.5f) || (linearPhase > 2.5f);
     bool doOut = (linearPhase > 1.5f);
-    float span = clamp(boxSpan, 1.0f, 200.0f);
-    int rad = clamp((int)floor((span - 1.0f) * 0.5f + 0.5f), 0, 100);
+    int span = (int)clamp(round(boxSpan), 1.0f, 300.0f);
+    int rad = (span - 1) >> 1;
     float2 stepUv = float2(dirX, dirY);
 
     float4 acc = sample_bx(uv, doIn);
@@ -3304,6 +3307,16 @@ float4 ps_box_blur_1d(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
         cnt += 2.0f;
     }
 
+    // Even kernels anchor at floor(span / 2), as in a discrete box filter.
+    if ((span & 1) == 0) {
+        float2 endOffset = stepUv * (float)(rad + 1);
+        acc += sample_bx(uv - endOffset, doIn);
+        cnt += 1.0f;
+        if (legacySymmetric > 0.5f) {
+            acc += sample_bx(uv + endOffset, doIn);
+            cnt += 1.0f;
+        }
+    }
     float outA = safe_bx(acc.a / max(cnt, 1.0f), 0.0f, 1.0f);
     float3 rgb;
     if (unnormMode > 0.5f) {
@@ -3371,8 +3384,9 @@ local pid      = safe_int(kb_preset, 0, 8, 0)
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b6_orig", "object") end
 
 if pid == 8 then
-    local bx = safe_num(kb_bx, 1.0, 200.0, 12.0)
-    local by = safe_num(kb_by, 1.0, 200.0, 12.0)
+    local bx = safe_num(kb_bx, 1.0, 300.0, 12.0)
+    local by = safe_num(kb_by, 1.0, 300.0, 12.0)
+    local symmetric = (kb_symmetric and kb_symmetric ~= 0) and 1.0 or 0.0
     local unnorm = (kb_unnorm and kb_unnorm ~= 0) and 1.0 or 0.0
     local str = safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01
     local b_val = safe_num(kb_bias, -1.0, 1.0, 0.0)
@@ -3380,10 +3394,10 @@ if pid == 8 then
     local p2_lin = (lin_flag > 0.5) and 2.0 or 0.0
     obj.copybuffer("cache:aul2_kb_tmp", "object")
     obj.pixelshader("ps_box_blur_1d", "cache:aul2_kb_tmp", "object", {
-        1.0 / w, 0.0, bx, unnorm, (unnorm > 0.5) and 1.0 or str, 0.0, p1_lin, 0.0
+        1.0 / w, 0.0, bx, unnorm, (unnorm > 0.5) and 1.0 or str, 0.0, p1_lin, symmetric
     }, "copy", "clamp")
     obj.pixelshader("ps_box_blur_1d", "object", "cache:aul2_kb_tmp", {
-        0.0, 1.0 / h, by, unnorm, str, b_val, p2_lin, 0.0
+        0.0, 1.0 / h, by, unnorm, str, b_val, p2_lin, symmetric
     }, "copy", "clamp")
 else
     obj.pixelshader("custom_kernel_hdr", "object", "object", {

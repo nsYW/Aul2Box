@@ -1,0 +1,199 @@
+@旧画像処理
+--information:Aul2Box Classic | Median・Sobel・Laplacian・Mean Shift・Canny
+--label:Aul2Box\クラシック
+--require:2003500
+--filter
+--select@cv_kind:処理=0,メディアンブラー=0,ソーベル=1,ラプラシアン=2,MeanShift=3,Canny=4,ボックスブラー=5,ガウシアンブラー=6,二値化=7,適応的二値化=8,バイラテラルフィルター=9
+--track@cv_radius:半径,0,50,5,1
+--hide@cv_radius:cv_kind~=0
+--track@cv_size:カーネル,1,4,1,1
+--hide@cv_size:cv_kind==0
+--hide@cv_size:cv_kind>2
+--track@cv_scale:強さ,1,1000,100,1
+--hide@cv_scale:cv_kind==0
+--hide@cv_scale:cv_kind>2
+--track@cv_bias:閾値,-1000,1000,0,1
+--hide@cv_bias:cv_kind==0
+--hide@cv_bias:cv_kind>2
+--check@cv_rgb:RGBで抽出,0
+--hide@cv_rgb:cv_kind==0
+--hide@cv_rgb:cv_kind==3
+--check@cv_x:X方向,1
+--hide@cv_x:cv_kind~=1
+--check@cv_y:Y方向,1
+--hide@cv_y:cv_kind~=1
+--track@cv_range:空間半径,1,20,10,1
+--hide@cv_range:cv_kind~=3
+--track@cv_color:色半径,1,50,10,1
+--hide@cv_color:cv_kind~=3
+--track@cv_level:レベル,0,5,1,1
+--hide@cv_level:cv_kind~=3
+--track@cv_lo:弱閾値,1,10000,60,1
+--hide@cv_lo:cv_kind~=4
+--track@cv_hi:強閾値,1,10000,180,1
+--hide@cv_hi:cv_kind~=4
+--track@cv_blur:平滑回数,1,3,1,1
+--hide@cv_blur:cv_kind~=4
+--hide@cv_rgb:cv_kind>4
+--check@cv_legacy:旧DLL演算,0
+--hide@cv_legacy:cv_kind>4
+--track@cv_bw:横,1,300,10,1
+--hide@cv_bw:cv_kind~=5
+--track@cv_bh:縦,1,300,10,1
+--hide@cv_bh:cv_kind~=5
+--check@cv_sum:合計値,0
+--hide@cv_sum:cv_kind~=5
+--track@cv_gw:サイズ横,1,50,3,1
+--hide@cv_gw:cv_kind~=6
+--track@cv_gh:サイズ縦,1,50,3,1
+--hide@cv_gh:cv_kind~=6
+--track@cv_sx:ブラー横,0,50,0,1
+--hide@cv_sx:cv_kind~=6
+--track@cv_sy:ブラー縦,0,50,0,1
+--hide@cv_sy:cv_kind~=6
+--track@cv_type:タイプ,0,4,0,1
+--hide@cv_type:cv_kind~=7
+--check@cv_otsu:大津手法で自動閾値,0
+--hide@cv_otsu:cv_kind~=7
+--track@cv_cut:二値閾値,0,255,0,1
+--hide@cv_cut:cv_kind<7
+--hide@cv_cut:cv_kind>8
+--track@cv_window:局所半径,1,50,1,1
+--hide@cv_window:cv_kind~=8
+--check@cv_gaussian:ガウス加重,0
+--hide@cv_gaussian:cv_kind~=8
+--check@cv_inverse:反転,0
+--hide@cv_inverse:cv_kind~=8
+--track@cv_diam:直径,0,30,10,1
+--hide@cv_diam:cv_kind~=9
+--track@cv_rsigma:範囲,1,300,100,1
+--hide@cv_rsigma:cv_kind~=9
+--track@cv_ssigma:距離半径,1,30,5,1
+--hide@cv_ssigma:cv_kind~=9
+local function finite(x, lo, hi, fallback)
+    if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
+    return math.max(lo,math.min(hi,x))
+end
+local ok, B = pcall(require, "aul2box")
+if not ok then
+    local orig = package.path
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    package.path = orig .. ";" .. dir .. "\\..\\?.lua"
+    ok, B = pcall(require, "aul2box")
+    package.path = orig
+end
+if not ok or type(B) ~= "table" then return end
+local nat = B.core()
+if not nat or type(nat.classic_filter) ~= "function" then return end
+local op = math.floor(finite(cv_kind,0,9,0))
+local function flag(v) return v ~= nil and v ~= false and v ~= 0 end
+local data,w,h = obj.getpixeldata("object","rgba")
+if not data or not w or not h or w<1 or h<1 then return end
+local done
+local legacy = flag(cv_legacy)
+if op==9 then
+    done = nat.classic_filter(data,w,h,10,finite(cv_diam,0,30,10),finite(cv_rsigma,1,300,100),finite(cv_ssigma,1,30,5))
+elseif op==8 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_window,1,50,1),flag(cv_gaussian) and 1 or 0,
+        flag(cv_inverse) and 1 or 0,finite(cv_cut,0,255,0))
+elseif op==7 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_type,0,4,0),flag(cv_otsu),finite(cv_cut,0,255,0))
+elseif op==6 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_gw,1,50,3),finite(cv_gh,1,50,3),
+        finite(cv_sx,0,50,0),finite(cv_sy,0,50,0))
+elseif op==5 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_bw,1,300,10),finite(cv_bh,1,300,10),flag(cv_sum) and 1 or 0)
+elseif op==4 and legacy then
+    done = nat.classic_filter(data,w,h,op,finite(cv_blur,1,3,1),flag(cv_rgb),finite(cv_lo,1,10000,60),finite(cv_hi,1,10000,180))
+elseif op==4 then
+    -- Scharr is normalized to [0,1], the legacy UI uses an 8-bit derivative scale.
+    local factor = 1020 * 16^(finite(cv_blur,1,3,1)-1)
+    done = nat.canny_edges_2d(data,w,h,finite(cv_lo,1,10000,60)/factor,
+        finite(cv_hi,1,10000,180)/factor,data,finite(cv_blur,1,3,1),flag(cv_rgb),true)
+elseif op==3 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_range,1,20,10),finite(cv_color,1,50,10),finite(cv_level,0,5,1),0,0,0,legacy)
+elseif op==0 then
+    done = nat.classic_filter(data,w,h,op,finite(cv_radius,0,50,5),0,0,0,0,0,legacy)
+else
+    done = nat.classic_filter(data,w,h,op,finite(cv_size,1,4,1),flag(cv_rgb),flag(cv_x),flag(cv_y),
+        finite(cv_scale,1,1000,100)*0.01,finite(cv_bias,-1000,1000,0),legacy)
+end
+if done then obj.putpixeldata("object",data,w,h,"rgba") end
+
+@減色パレット
+--information:Aul2Box Classic | Grid sampler for the next palette application
+--label:Aul2Box\クラシック
+--require:2003500
+--track@pal_count:色数,1,512,16,1
+--track@pal_nx:X分割,1,32,4,1
+--track@pal_ny:Y分割,1,32,4,1
+--check@pal_guide:位置表示,0
+local function finite(x, lo, hi, fallback)
+    if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
+    return math.max(lo,math.min(hi,x))
+end
+local ok, B = pcall(require, "aul2box")
+if not ok then
+    local orig = package.path
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    package.path = orig .. ";" .. dir .. "\\..\\?.lua"
+    ok, B = pcall(require, "aul2box")
+    package.path = orig
+end
+if not ok or type(B) ~= "table" then return end
+local n=math.floor(finite(pal_count,1,512,16))
+local nx,ny=math.floor(finite(pal_nx,1,32,4)),math.floor(finite(pal_ny,1,32,4))
+local w,h=obj.w,obj.h
+if not w or not h or w<1 or h<1 then return end
+local colors={}
+for i=0,math.min(n,nx*ny)-1 do
+    local x=math.floor((i%nx+0.5)*w/nx)
+    local y=math.floor((math.floor(i/nx)+0.5)*h/ny)
+    colors[i+1]=math.floor(finite(obj.getpixel(x,y,"col"),0,16777215,0))
+end
+if not (B.bus and B.bus.stamp_render) then return end
+B.classic_palette=B.bus.stamp_render({colors=colors},obj)
+_G.ClusterReductionIdxC_T={N=#colors,T=colors}
+if pal_guide and pal_guide~=0 then
+    obj.copybuffer("tempbuffer","object")
+    obj.setoption("drawtarget","tempbuffer")
+    obj.load("figure","四角形",0xff0000,6,1)
+    for i=0,#colors-1 do
+        obj.draw((i%nx+0.5)*w/nx-w/2,(math.floor(i/nx)+0.5)*h/ny-h/2)
+    end
+    obj.copybuffer("object","tempbuffer")
+    obj.setoption("drawtarget","framebuffer")
+end
+
+@相対座標共有
+--information:Aul2Box Classic | DPX / DPY / DPZ / DPRX / DPRY / DPRZ
+--label:Aul2Box\クラシック
+--require:2003500
+--track@relative_layer:対象レイヤー,1,1000,1,1
+local function finite(x, lo, hi, fallback)
+    if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
+    return math.max(lo,math.min(hi,x))
+end
+local target="layer"..math.floor(finite(relative_layer,1,1000,1)).."."
+local layer=obj.layer or 1
+local function val(k,def)
+    local ok,x=pcall(obj.getvalue,k)
+    return ok and finite(x,-1e9,1e9,def) or def
+end
+local z=val(target.."zoom",100)*0.01
+if math.abs(z)<1e-8 then z=1 end
+for _,k in ipairs({"x","y","z","rx","ry","rz"}) do
+    local name="DP"..k:upper()
+    local tbl=type(_G[name])=="table" and _G[name] or {}
+    tbl[layer]=(val(k,0)-val(target..k,0))/(#k==1 and z or 1)
+    _G[name]=tbl
+end
+
+@剥ぎコラ
+--information:Aul2Box Classic | 旧版のエイプリルフール表示
+--label:Aul2Box\クラシック
+--require:2003500
+-- The original plug-in displays a fixed April Fools message for every track setting.
+obj.setfont("",50,4)
+obj.load("text","4月1日(エプリルフール)って残酷です")
+obj.draw()

@@ -1,12 +1,14 @@
 # Aul2Box API 레퍼런스 (LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK)
 
+> 아래 색인은 v1.0.0의 번호를 유지합니다. RC4의 스크립트 파일 2개, 메뉴 7개 및 네이티브 함수 2개 추가 사항은 [이전 안내서(중국어)](../zh-CN/CLASSIC_COMPATIBILITY.md)를 참고하세요.
+
 > [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **Aul2Box(`_Aul2Box_AviUtl2`)**가 제공하는 4대 개발자 인터페이스의 완전 레퍼런스입니다. 모든 함수명 · 인자 · 반환값 · 셰이더 레이아웃 · C ABI 심볼은 실제 소스 코드와 라이브 바이너리에서 직접 검증되었습니다.
-> 1. **`Script/aul2box.lua`**(`local B = require("aul2box")`): **25개 섹션 · 269개 최상위 심볼**(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 및 신규 2D 수학 · 베지에 · SDF · 분광 혼색 · 레이아웃 · 네이티브 연동 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`)
+> 1. **`Script/aul2box.lua`**(`local B = require("aul2box")`): **25개 섹션 · 271개 최상위 심볼**(`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` 및 신규 2D 수학 · 베지에 · SDF · 분광 혼색 · 레이아웃 · 네이티브 연동 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`·`B.obb2`·`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`)
 > 2. **`Script/aul2box_core.mod2`**(`obj.module("aul2box_core")`): C++20 / AVX2 네이티브 익스포트 전체 **211**개 함수(기존 `183` + 신규 2D 벡터/비전/물리/생성 `28`)
 > 3. **`Script/@Aul2Box_Shader.anm2`**: `--hidemenu` 전체 **11섹션 / 58개 HLSL 5.0 셰이더**(신규 `@SDF_IQ2D` 5개 포함) 및 `cbuffer constant0` float별 레이아웃
-> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **78**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
+> 4. **9종 네이티브 `.aux2` 플러그인**: `obj.module(...)` 전체 **87**개 Lua 브리지 · `::Dispatch` 제로 카피 호출 · **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 및 **`d3d11_state_guard.hpp`**
 
 ---
 
@@ -27,7 +29,7 @@
   - [1.12 2D 수학 · 베지에 · IQ SDF · 분광 혼색 · 자동 레이아웃 · 확장 2D 기하 및 네이티브 연동](#112-2d-수학--베지에--iq-sdf--분광-혼색--자동-레이아웃--확장-2d-기하-및-네이티브-연동)
 - [Section 2 — `obj.module("aul2box_core")` 전체 211개 C++20/AVX2 네이티브 함수](#section-2--objmoduleaul2box_core-전체-211개-c20avx2-네이티브-함수)
 - [Section 3 — `@Aul2Box_Shader.anm2` 전체 58개 HLSL 5.0 셰이더 명세](#section-3--aul2box_shaderanm2-전체-58개-hlsl-50-셰이더-명세)
-- [Section 4 — 9종 `.aux2` Lua 브리지(78개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지78개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
+- [Section 4 — 9종 `.aux2` Lua 브리지(87개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`](#section-4--9종-aux2-lua-브리지87개-익스포트-aul2box_bushpp-v20-및-d3d11stateguard)
 
 ---
 
@@ -401,7 +403,7 @@ local B = load_aul2box()
 |---:|---|---|---|
 | 29–41 | `particle_create` / `particle_emit` / `particle_add_field` / `particle_clear_fields` / `particle_set_sdf_collider` / `particle_step_frame` / `particle_boids_step` / `particle_sph_step` / `particle_sort_depth` / `particle_build_ribbons` / `particle_get_stats` / `particle_state_hash` / `particle_render_rgba` | SoA 파티클 생성 · 발사 · 7종 역장 · EDT 충돌 · 결정론 스텝 · Boids/SPH · 깊이 정렬 · Bishop 리본 · 통계/해시 · RGBA 렌더 | 10만급 결정론 AVX2 파티클 엔진 |
 | 42–47 | `fluid_create` / `fluid_inject` / `fluid_set_obstacle` / `fluid_step_frame` / `fluid_export_rgba` / `fluid_get_stats` | 16..1024 격자 유체 생성 · 속도/염료 주입 · 장애물 · 스텝 · 염료/속도/와도 출력 | 2D MacCormack 나비에-스토크스 유체 |
-| 48–56 | `xpbd_create` / `xpbd_add_rigid` / `xpbd_add_cloth` / `xpbd_add_softbody` / `xpbd_fracture_voronoi` / `xpbd_step_frame` / `xpbd_get_rigid` / `xpbd_get_cloth_verts` / `xpbd_state_hash` | 강체 · 천 · 사면체 연체 · Voronoi 파쇄 · 결정론 스텝 · 상태 추출 | 통합 XPBD 물리 월드 |
+| 48–56 | `xpbd_create` / `xpbd_add_rigid` / `xpbd_add_cloth` / `xpbd_add_softbody` / `xpbd_fracture_voronoi` / `xpbd_step_frame` / `xpbd_get_rigid` / `xpbd_get_cloth_verts` / `xpbd_state_hash` | 강체 · 천 · 2D 삼각형 연체 · Voronoi 파쇄 · 결정론 스텝 · 상태 추출 | 통합 XPBD 물리 월드 |
 
 ### 2.4 색채 과학 · 톤매핑 · 3D LUT · Wasserstein 색 전이(20개)
 | # | 함수명 | 인자 | 반환값 · 설명 |
@@ -415,7 +417,7 @@ local B = load_aul2box()
 |---:|---|---|---|
 | 77–80 | `flow_dis_compute` / `flow_sample` / `flow_stats` / `flow_warp_rgba` | 다중 스케일 DIS 2D 광류 | 광류 계산 · 샘플링 · 평균 드리프트 · 워핑 |
 | 81–84 | `mls_deform_points` / `mls_warp_rgba` / `arap_create` / `arap_solve` | MLS(강체/유사/아핀) · ARAP Cholesky | 점군 및 이미지 강체 보존 변형 |
-| 85–89 | `ewa_warp_rgba` / `lanczos3_resize_rgba` / `edt_exact` / `sdf_sample` / `dither_ostromoukhov` | 호모그래피 EWA · Lanczos-3 · $O(N)$ EDT · SDF 샘플 · Ostromoukhov | 고품질 리샘플링 · 엄밀 거리장 · 무아티팩트 오차 확산 |
+| 85–89 | `ewa_warp_rgba` / `lanczos3_resize_rgba` / `edt_exact` / `sdf_sample` / `dither_ostromoukhov` | 호모그래피 EWA · Lanczos-3 (antialias=false) · $O(N)$ EDT · SDF 샘플 · Ostromoukhov | 고품질 리샘플링 · 엄밀 거리장 · 무아티팩트 오차 확산 |
 
 ### 2.6 노이즈 · 난류 · Biot-Savart 와사 · PRNG(19개)
 | # | 함수명 | 인자 | 반환값 · 설명 |
@@ -437,7 +439,7 @@ local B = load_aul2box()
 ### 2.8 오디오 FFT · MIR(4개)
 | # | 함수명 | 인자 | 반환값 · 설명 |
 |---:|---|---|---|
-| 133–136 | `audio_fft` / `audio_mir_create` / `audio_cqt` / `audio_analyze` | PCM 배열 · 샘플레이트 | 실수 FFT(Hann/Hamming/Blackman) · 84음계 CQT + 12크로마 · 9지표 MIR |
+| 133–136 | `audio_fft` / `audio_mir_create` / `audio_cqt` / `audio_analyze` | PCM 배열 · 샘플레이트 | 실수 FFT(Hann/Blackman–Harris/Rectangular, amplitude=false) · 84음계 CQT + 12크로마 · 9지표 MIR |
 
 ### 2.9 폰트 윤곽 · MSDF · 그래프 레이아웃(5개)
 | # | 함수명 | 인자 | 반환값 · 설명 |
@@ -615,7 +617,7 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 
 ---
 
-## Section 4 — 9종 `.aux2` Lua 브리지(78개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`
+## Section 4 — 9종 `.aux2` Lua 브리지(87개 익스포트), `aul2box_bus.hpp` v2.0 및 `D3D11StateGuard`
 
 ### 4.1 2단계 제로 카피 디스패치 패턴(`::Dispatch`)
 
@@ -631,17 +633,19 @@ if mod then
 end
 ```
 
-### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 78개)
+### 4.2 9종 `.aux2` 플러그인 Lua 익스포트 전체 목록(총 87개)
 
-1. **`obj.module("PerfOpt")`(16개 · `PerfOpt::Dispatch`)**: `qpc_us`, `record_metric`, `record_alert`, `get_metrics`, `prepare_fast_blur`, `prepare_fast_glow`, `prepare_fast_outline`, `prepare_anime4k`, `prepare_cas`, `prepare_oklab_key`, `prepare_noise_grain`, `prepare_stats`, `get_last_stats`, `get_last_histogram`, `purge_caches`, `get_capabilities`.
-2. **`obj.module("CompKit")`(13개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`(McGuire 타일 최대 속도 RSMB), `prepare_retime_mosh`(양방향 광류 보간/Datamosh), `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`(다중 스플라인 베지에 Roto), `prepare_planar_track`(4점 평면 호모그래피 추적), `prepare_optical_flares`, `prepare_z_defocus`(Depth-Peel Z-Defocus), `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
-3. **`obj.module("GfxCore_GPU")`(10개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
-4. **`obj.module("ParticleFX")`(6개 · `ParticleFX::Dispatch`)**: `prepare_particles`(100만 Radix 정렬 + 깊이 충돌), `prepare_clouds`, `prepare_fire_smoke`(화염/폭발/연기/깊이 안개), `prepare_mpm_2d`(256² RGB 픽셀 멜팅 MLS-MPM), `clear_cache`, `get_capabilities`.
-5. **`obj.module("AudioKit_Bridge")`(5개 · `::Dispatch` 없음)**: `soundregister(path[, layer, frame, length])`, `analyze_wav_beats(path[, fps=60])`, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`(실시간 MIR · EBU R128 LUFS · True Peak 스냅샷), `get_capabilities`.
-6. **`obj.module("Mesh3D")`(5개 · `Mesh3D::Dispatch`)**: `prepare_render(opts_tbl)`(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` · HDRI IBL · PCSS · Shadow Catcher · XeGTAO · 512본/VMD/모프), `preload_mesh`, `get_mesh_info`, `clear_cache`, `get_capabilities`.
-7. **`obj.module("TextVec")`(6개 · `TextVec::Dispatch`)**: `prepare_svg_lottie(opts_tbl)`(SVG2/Lottie v2), `prepare_mtsdf_text(opts_tbl)`(세로 CJK · COLRv1 · LRU 아틀라스), `prepare_shape(opts_tbl)`, `get_file_info`, `clear_cache`, `get_capabilities`.
-8. **`obj.module("SmartFX")`(9개 · `SmartFX::Dispatch`)**: `prepare_anime4k(..., [onnx_path])`(4K 타일 SR), `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`(RVM/SAM2), `prepare_denoise(..., [onnx_path])`, `prepare_frame_interp(tbl \| timestep, reset_history[, onnx_path])`(RIFE), `prepare_inpaint(tbl \| ...[, onnx_path])`(LaMa), `inspect_model(onnx_path)`, `clear_cache`, `get_capabilities`.
-9. **`obj.module("ColorIO")`(8개 · `ColorIO::Dispatch`)**: `prepare_aces_grade(...)`(ACES 2.0 / 10 Log IDT × 7 ODT / `.cube` 3D LUT), `prepare_scopes`, `get_last_scope_stats`, `get_project_prefs`, `set_exr_aov_layer(layer_name)`, `list_exr_layers(path_utf8)`, `clear_cache`, `get_capabilities`.
+GPU 모듈 8개에 `dispatch_status(token)`이 추가되었습니다. `obj.effect` 직후 조회합니다. 0은 알 수 없음, 1은 제출됨, 2는 실행 안 됨, 3은 일부 쓰기 가능성이 있으므로 재적용하지 마세요. GfxCore_GPU의 `fluid_frame(id, width, height, paired, multigrid=false)`는 마지막 계산 프레임을 반환하며 초기값은 −1입니다.
+
+1. **`obj.module("PerfOpt")`(17개 · `PerfOpt::Dispatch`)**: `qpc_us`, `record_metric`, `record_alert`, `get_metrics`, `prepare_fast_blur`, `prepare_fast_glow`, `prepare_fast_outline`, `prepare_anime4k`, `prepare_cas`, `prepare_oklab_key`, `prepare_noise_grain`, `prepare_stats`, `get_last_stats`, `get_last_histogram`, `purge_caches`, `get_capabilities`.
+2. **`obj.module("CompKit")`(14개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`(McGuire 타일 최대 속도 RSMB), `prepare_retime_mosh`(양방향 광류 보간/Datamosh), `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`(다중 스플라인 베지에 Roto), `prepare_planar_track`(4점 평면 호모그래피 추적), `prepare_optical_flares`, `prepare_z_defocus`(Depth-Peel Z-Defocus), `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
+3. **`obj.module("GfxCore_GPU")`(12개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
+4. **`obj.module("ParticleFX")`(7개 · `ParticleFX::Dispatch`)**: `prepare_particles`(100만 Radix 정렬 + 깊이 충돌), `prepare_clouds`, `prepare_fire_smoke`(화염/폭발/연기/깊이 안개), `prepare_mpm_2d`(256² RGB 픽셀 멜팅 MLS-MPM), `clear_cache`, `get_capabilities`.
+5. **`obj.module("AudioKit_Bridge")`(6개 · `::Dispatch` 없음)**: `soundregister(path[, layer, frame, length])`, `analyze_wav_beats(path[, fps=60])`, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`(실시간 MIR · EBU R128 LUFS · True Peak 스냅샷), `get_capabilities`.
+6. **`obj.module("Mesh3D")`(6개 · `Mesh3D::Dispatch`)**: `prepare_render(opts_tbl)`(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` · HDRI IBL · `weighted_oit` / `exact_oit` · PCSS · Shadow Catcher · XeGTAO · 512본/VMD/모프), `preload_mesh`, `get_mesh_info`, `clear_cache`, `get_capabilities`.
+7. **`obj.module("TextVec")`(7개 · `TextVec::Dispatch`)**: `prepare_svg_lottie(opts_tbl)`(SVG2/Lottie v2), `prepare_mtsdf_text(opts_tbl)`(세로 CJK · COLRv1 · LRU 아틀라스), `prepare_shape(opts_tbl)`, `get_file_info`, `clear_cache`, `get_capabilities`.
+8. **`obj.module("SmartFX")`(10개 · `SmartFX::Dispatch`)**: `prepare_anime4k(..., [onnx_path])`(4K 타일 SR), `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`(RVM/SAM2), `prepare_denoise(..., [onnx_path])`, `prepare_frame_interp(tbl \| timestep, reset_history[, onnx_path])`(RIFE), `prepare_inpaint(tbl \| ...[, onnx_path])`(LaMa), `inspect_model(onnx_path)`, `clear_cache`, `get_capabilities`.
+9. **`obj.module("ColorIO")`(9개 · `ColorIO::Dispatch`)**: `prepare_aces_grade(...)`(ACES 2.0 / 10 Log IDT × 7 ODT / `.cube` 3D LUT), `prepare_scopes`, `get_last_scope_stats`, `get_project_prefs`, `set_exr_aov_layer(layer_name)`, `list_exr_layers(path_utf8)`, `clear_cache`, `get_capabilities`.
 
 ---
 

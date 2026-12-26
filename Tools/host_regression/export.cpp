@@ -1,0 +1,129 @@
+// Test-only AviUtl2 SDK output client. Built outside the distributed plugins.
+#include <windows.h>
+#include <cstdint>
+#include <cstdio>
+#include <atomic>
+
+#include <string>
+#include <filesystem>
+#include <memory>
+#include "plugin2.h"
+#include "output2.h"
+
+namespace {
+namespace fs = std::filesystem;
+EDIT_HANDLE* edit = nullptr;
+fs::path root;
+OUTPUT_PLUGIN_TABLE output{};
+std::atomic<int> finished{0};
+std::atomic<int> phase{0};
+
+FILE* open_file(const wchar_t* path,const wchar_t* mode) {
+    FILE* f=nullptr;
+    return _wfopen_s(&f,path,mode)==0 ? f : nullptr;
+}
+
+void log(const char* text, int n=0) {
+    if (auto f=open_file((root/L"events.txt").c_str(),L"ab")) {
+        std::fprintf(f,"%s %d\n",text,n);
+        std::fclose(f);
+    }
+}
+
+bool capture(OUTPUT_INFO* o) {
+    using File = std::unique_ptr<FILE,decltype(&std::fclose)>;
+    log("video_frames",o->n);
+    log("width",o->w); log("height",o->h);
+    log("rate",o->rate); log("scale",o->scale);
+    log("audio_rate",o->audio_rate); log("channels",o->audio_ch); log("samples",o->audio_n);
+    if (!(o->flag & OUTPUT_INFO::FLAG_VIDEO) || !o->savefile || o->w<=0 || o->h<=0 || o->w%4 || o->n<=0)
+        return false;
+    File pixels(open_file(o->savefile,L"wb"),&std::fclose);
+    if (!pixels) return false;
+    const size_t size=size_t(o->w)*o->h*3;
+    for(int i=0;i<o->n;++i) {
+        if(o->func_is_abort()) return false;
+        const void* p=o->func_get_video(i,BI_RGB);
+        if(!p || std::fwrite(p,1,size,pixels.get())!=size) return false;
+        if(i%30==0) { log("frame",i); o->func_rest_time_disp(i,o->n); }
+    }
+    if(std::fclose(pixels.release())) return false;
+    if ((o->flag & OUTPUT_INFO::FLAG_AUDIO) && o->audio_n>0) {
+        File audio(open_file((root/L"audio.pcm").c_str(),L"wb"),&std::fclose);
+        if(!audio) return false;
+        for(int i=0;i<o->audio_n;) {
+            const int count=(std::min)(48000,o->audio_n-i);
+            int got=0;
+            const void* p=o->func_get_audio(i,count,&got,1);
+            if(!p || got<=0 || got>count) return false;
+            const auto bytes=size_t(got)*2*o->audio_ch;
+            if(std::fwrite(p,1,bytes,audio.get())!=bytes) return false;
+            i+=got;
+        }
+        if(std::fclose(audio.release())) return false;
+    }
+    log("complete",o->n);
+    return true;
+}
+
+bool run(OUTPUT_INFO* info) {
+    bool ok=false;
+    try { ok=capture(info); } catch(...) { ok=false; }
+    finished.store(ok?1:-1);
+    return ok;
+}
+
+void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD) {
+    if(phase==0) {
+        phase=-1;
+        EDIT_INFO info{};
+        edit->get_edit_info(&info,sizeof(info));
+        log("last_frame",info.frame_max);
+        if (info.frame_max!=599 || info.width!=1920 || info.height!=1080) {
+            log("scene_failed"); return;
+        }
+        edit->enum_module_info(nullptr,[](void*,MODULE_INFO* m){
+            if (m->type!=MODULE_INFO::TYPE_SCRIPT_TRACK || !m->name) return;
+            char name[512]={};
+            if (WideCharToMultiByte(CP_UTF8,0,m->name,-1,name,sizeof(name),nullptr,nullptr)>0) {
+                if (auto f=open_file((root/L"tracks.txt").c_str(),L"ab")) {
+                    std::fprintf(f,"%s\n",name); std::fclose(f);
+                }
+            }
+        });
+        log("snapshot",edit->save_project_file((root/L"normalized.aup2").c_str()));
+        log("export_request");
+        if(!edit->output_file((root/L"frames.bgr").c_str(),output.name,nullptr,nullptr)) {
+            log("output_failed"); return;
+        }
+        log("started");
+        phase=2;
+    } else if(phase==2 && finished.load()!=0 && edit->get_edit_state()==EDIT_HANDLE::EDIT_STATE_EDIT) {
+        KillTimer(nullptr,timer);
+        log("closed_output",finished.load());
+        PostMessageW(edit->get_host_app_window(),WM_CLOSE,0,0);
+    }
+}
+}
+
+extern "C" __declspec(dllexport) DWORD RequiredVersion() { return 2012300; }
+
+extern "C" __declspec(dllexport) void RegisterPlugin(HOST_APP_TABLE* app) {
+    wchar_t path[32768]={};
+    if(!GetModuleFileNameW(nullptr,path,32768)) return;
+    root=fs::path(path).parent_path();
+    // Only activate in a newly prepared, dedicated portable host.
+    if(!GetEnvironmentVariableW(L"AUL2_QA_PORTABLE",nullptr,0) ||
+       !fs::is_regular_file(root/L"qa.marker") || !fs::is_directory(root/L"data") ||
+       !fs::is_regular_file(root/L"project.aup2") || fs::exists(root/L"frames.bgr")) return;
+    log("registered");
+    output.flag=OUTPUT_PLUGIN_TABLE::FLAG_VIDEO|OUTPUT_PLUGIN_TABLE::FLAG_AUDIO;
+    output.name=L"Aul2Box QA RGB";
+    output.filefilter=L"Lossless BGR (*.bgr)\0*.bgr\0";
+    output.information=L"Aul2Box export regression";
+    output.func_output=run;
+    app->register_output_plugin(&output);
+    edit=app->create_edit_handle();
+    log("edit_ready",edit && edit->output_file && edit->get_edit_info);
+    if(!edit || !SetTimer(nullptr,0,4500,&tick)) log("init_failed");
+}

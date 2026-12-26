@@ -45,7 +45,7 @@ if errorlevel 1 (
 
 echo.
 echo === [2/4] Compiling Hardened GfxCore.aux2 ===
-cl /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /wd4100 /wd4828 ^
+cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /wd4100 /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    src\plugin_main.cpp ^
@@ -72,7 +72,7 @@ if errorlevel 1 (
 
 echo.
 echo === [4/4] Building and Running Live D3D11 Verification Suite (test_gfxcore_d3d11.exe) ===
-cl /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /wd4100 /wd4828 ^
+cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /wd4100 /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    tests\test_gfxcore_d3d11.cpp ^

@@ -9,3 +9,4 @@ EXPORTS
     Mesh3D_GetLastDepthSRV
     Mesh3D_GetLastNormalSRV
     Aul2Box_GetAovMeta
+    Aul2Box_AcquireDepth

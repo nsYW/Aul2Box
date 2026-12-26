@@ -26,6 +26,7 @@ Reset Stats=統計をリセット
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=PerfOpt 高速GPUブラー
 Radius=半径
+Legacy radius=従来の半径
 Aspect=縦横比
 Quality=品質モード
 Auto (LDS Gauss / Kawase)=自動 (LDSガウス / Kawase)
@@ -46,6 +47,7 @@ Threshold=しきい値
 Soft Knee=ソフトニー
 Intensity=強度
 Radius=半径
+Legacy radius=従来の半径
 Blend Mode=合成モード
 Linear HDR Additive=リニアHDR加算
 Soft Screen=ソフトスクリーン

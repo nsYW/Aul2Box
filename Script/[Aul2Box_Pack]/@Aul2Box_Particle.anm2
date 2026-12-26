@@ -1906,6 +1906,16 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@po_sfreq:po_sub==0
 --track@po_hook_id:カスタムHook,0,999,0,1
 --check@po_sort:深度ソート,1
+--track@po_custom_id:外部素材番号,0,999,0,1
+--track@po_effect_id:外部効果番号,0,999,0,1
+--track@po_arg1:素材値1,-9999,9999,0,0.01
+--track@po_arg2:素材値2,-9999,9999,0,0.01
+--track@po_arg3:素材値3,-9999,9999,0,1
+--check@po_relative:相対時間,1
+--value@po_args:素材設定,{0,0,0,0,0,0,0,0}
+--value@po_ranges:効果乱数範囲,{}
+--color@po_col1:素材色1,0xffffff
+--color@po_col2:素材色2,0xffffff
 --select@po_blend:合成法=0,通常=0,加算=1,スクリーン=2,乗算=3
 --select@po_tgt:出力先=0,仮想緩衝=0,3D直描=1
 --track@po_pad:余白,0,1200,320,8
@@ -2585,22 +2595,32 @@ local function sim_particles()
             vx = vx_v or 0.0, vy = vy_v or 0.0, vz = vz_v or 0.0, kill = false
         }
         if hook_fn then
-            local orx, ory, orz = it.rx, it.ry, it.rz
-            local ok_h = pcall(hook_fn, it, hook_ctx)
-            if ok_h then
-                if it.kill or not (it.sc and it.sc > 1e-3) or not (it.a and it.a > 1e-3) then return end
-                it.x = safe_clamp(it.x, -1e6, 1e6, px)
-                it.y = safe_clamp(it.y, -1e6, 1e6, py)
-                it.z = safe_clamp(it.z, -1e6, 1e6, pz)
-                it.sc = safe_clamp(it.sc, 1e-3, 100.0, sc)
-                it.a = sat01(safe_clamp(it.a, 0.0, 1.0, alpha))
-                if it.rx ~= orx or it.ry ~= ory or it.rz ~= orz then
-                    it.qw, it.qx, it.qy, it.qz = quat_from_euler(
-                        safe_clamp(it.rx, -1e5, 1e5, orx),
-                        safe_clamp(it.ry, -1e5, 1e5, ory),
-                        safe_clamp(it.rz, -1e5, 1e5, orz))
-                    it.roll = it.rz
+            -- A throwing hook must not leave a half-mutated simulation record.
+            local candidate = {}
+            for k,v in pairs(it) do candidate[k] = v end
+            if pcall(hook_fn, candidate, hook_ctx) then
+                if candidate.kill then return end
+                local scale = safe_clamp(candidate.sc, 0, 100, sc)
+                local opacity = safe_clamp(candidate.a, 0, 1, alpha)
+                if scale <= 1e-3 or opacity <= 1e-3 then return end
+                candidate.sc, candidate.a = scale, opacity
+                candidate.x = safe_clamp(candidate.x, -1e6, 1e6, px)
+                candidate.y = safe_clamp(candidate.y, -1e6, 1e6, py)
+                candidate.z = safe_clamp(candidate.z, -1e6, 1e6, pz)
+                candidate.rx = safe_clamp(candidate.rx, -1e5, 1e5, it.rx)
+                candidate.ry = safe_clamp(candidate.ry, -1e5, 1e5, it.ry)
+                candidate.rz = safe_clamp(candidate.rz, -1e5, 1e5, it.rz)
+                if candidate.rx ~= it.rx or candidate.ry ~= it.ry or candidate.rz ~= it.rz then
+                    candidate.qw, candidate.qx, candidate.qy, candidate.qz = quat_from_euler(
+                        candidate.rx, candidate.ry, candidate.rz)
+                    candidate.roll = candidate.rz
                 end
+                for k,v in pairs(it) do
+                    if raw_type(v) == "number" then
+                        candidate[k] = safe_clamp(candidate[k], -1e12, 1e12, v)
+                    end
+                end
+                it = candidate
             end
         end
         pcnt = pcnt + 1
@@ -3356,6 +3376,69 @@ end
 
 local function render_particles(plist, pcnt)
     if pcnt <= 0 then return end
+    local source = B and B.particle_sources and B.particle_sources[math_floor(safe_clamp(po_custom_id,0,999,0))]
+    local effect = B and B.particle_effects and B.particle_effects[math_floor(safe_clamp(po_effect_id,0,999,0))]
+    if source or effect then
+        local original = "cache:aul2_custom_" .. tostring(pid)
+        obj.copybuffer(original,"object")
+        local args = {po_arg1,po_arg2,po_arg3}
+        local fields = {"ox","oy","oz","rx","ry","rz","cx","cy","cz",
+                        "zoom","aspect","sx","sy","sz","alpha"}
+        local saved = {}
+        for _,k in ipairs(fields) do saved[k] = obj[k] end
+        local options = {"blend","billboard","culling","drawtarget"}
+        local saved_opts = {}
+        for _,k in ipairs(options) do saved_opts[k] = obj.getoption(k) end
+        local function restore()
+            for _,k in ipairs(fields) do
+                if saved[k] ~= nil and obj[k] ~= saved[k] then obj[k] = saved[k] end
+            end
+            for _,k in ipairs(options) do
+                if saved_opts[k] ~= nil and obj.getoption(k) ~= saved_opts[k] then
+                    obj.setoption(k,saved_opts[k])
+                end
+            end
+        end
+        local rad_to_deg = 180 / math_pi
+        for i=1,pcnt do
+            local particle = plist[i]
+            local t = (po_relative and po_relative~=0) and particle.age or C.t_now
+            local values = {}
+            if raw_type(po_args)=="table" then
+                for k,v in pairs(po_args) do values[k]=v end
+            end
+            local ctx = {time=t,frame=math_floor(t*(pipe.fps or 30)+0.5),age=particle.age_u,
+                id=particle.id,values=values,colors={po_col1,po_col2},random={}}
+            for k=1,3 do
+                local ok,value=pcall(obj.getvalue,"track.po_arg"..k,t)
+                ctx["track"..k]=safe_clamp(ok and value or args[k],-9999,9999,0)
+            end
+            if raw_type(po_ranges)=="table" then
+                for k=1,math_min(16,#po_ranges) do
+                    local range=po_ranges[k]
+                    if raw_type(range)=="table" then
+                        local lo,hi=safe_clamp(range[1],-1e6,1e6,0),safe_clamp(range[2],-1e6,1e6,0)
+                        local u=B.rand01(C.sd,particle.id,k)
+                        ctx.random[k]=lo+(hi-lo)*u
+                    end
+                end
+            end
+            obj.copybuffer("object",original)
+            local ok = not source or pcall(source,obj,ctx)
+            if ok and effect then ok = pcall(effect,obj,ctx) end
+            if not ok then
+                obj.copybuffer("object",original)
+                restore()
+            elseif saved_opts.drawtarget and obj.getoption("drawtarget") ~= saved_opts.drawtarget then
+                obj.setoption("drawtarget",saved_opts.drawtarget)
+            end
+            obj.draw(particle.x,particle.y,particle.z,particle.sc,particle.a,
+                particle.rx*rad_to_deg,particle.ry*rad_to_deg,particle.rz*rad_to_deg)
+            if ok then restore() end
+        end
+        obj.copybuffer("object",original)
+        return
+    end
     local srcm = C.srcm
     local src_mode = srcm and srcm.type or -1
     local cut_sh = (srcm and srcm.cut_shape) or 0

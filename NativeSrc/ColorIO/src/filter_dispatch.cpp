@@ -1,4 +1,5 @@
 #include "common_colorio.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -30,6 +31,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) return true;
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     ColorGpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
@@ -38,7 +40,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!tex) return true;
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    receipt.status = aul2_dispatch::failed;
+    receipt.complete(g_gpu_engine->execute_command(tex, frame, cmd));
     return true;
     SCIO_FILTER_CATCH(true)
 }
@@ -129,6 +132,7 @@ FILTER_ITEM_TRACK  g_aces_svl_sh = { L"SatVsLum::Shadow Roll-off",   0.0,  -1.0,
 FILTER_ITEM_TRACK  g_aces_svl_hi = { L"SatVsLum::Highlight Roll-off",0.0,  -1.0,  1.0, 0.01 };
 FILTER_ITEM_GROUP  g_grp_end     = { L"" };
 
+FILTER_ITEM_CHECK g_aces_legacy = { L"Legacy HDR peak and chroma", true };
 void* g_aces_items[] = {
     &g_grp_io, &g_aces_idt, &g_aces_odt, &g_aces_nits, &g_aces_mix,
     &g_grp_lut, &g_aces_lut_f, &g_aces_lut_s, &g_aces_lut_sp,
@@ -141,7 +145,7 @@ void* g_aces_items[] = {
     &g_grp_curves,
     &g_aces_hvh_r, &g_aces_hvh_y, &g_aces_hvh_g, &g_aces_hvh_c, &g_aces_hvh_b, &g_aces_hvh_m,
     &g_aces_hvs_r, &g_aces_hvs_y, &g_aces_hvs_g, &g_aces_hvs_c, &g_aces_hvs_b, &g_aces_hvs_m,
-    &g_aces_svl_sh, &g_aces_svl_hi,
+    &g_aces_svl_sh, &g_aces_svl_hi, &g_aces_legacy,
     &g_grp_end,
     nullptr
 };
@@ -156,6 +160,7 @@ bool proc_video_aces_grade(FILTER_PROC_VIDEO* video) {
     cmd.op                 = ColorOp::AcesLogGrade;
     cmd.aces.idt_mode      = clamp_i(g_aces_idt.value, 0, 9);
     cmd.aces.odt_mode      = clamp_i(g_aces_odt.value, 0, static_cast<int>(kMaxOdtMode));
+    cmd.aces.legacy_peak   = g_aces_legacy.value;
     cmd.aces.peak_nits     = clamp_f(safe_finite_f(g_aces_nits.value, 100.0f), 100.0f, 10000.0f);
     cmd.aces.mix           = safe_finite_f(g_aces_mix.value, 1.0f);
     if (g_aces_lut_f.value && g_aces_lut_f.value[0] != L'\0') {

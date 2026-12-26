@@ -27,6 +27,7 @@ Reset Stats=통계 초기화
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=PerfOpt 고속 GPU 블러
 Radius=반경
+Legacy radius=기존 반경
 Aspect=종횡비
 Quality=품질 모드
 Auto (LDS Gauss / Kawase)=자동 (LDS 가우스 / Kawase)
@@ -47,6 +48,7 @@ Threshold=임계값
 Soft Knee=소프트 니
 Intensity=강도
 Radius=반경
+Legacy radius=기존 반경
 Blend Mode=합성 모드
 Linear HDR Additive=리니어 HDR 가산
 Soft Screen=소프트 스크린

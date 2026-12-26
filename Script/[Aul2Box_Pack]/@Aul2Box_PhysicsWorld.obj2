@@ -7,6 +7,22 @@
 --track@canvas_h:画面高,256,2160,720,8
 --trackgroup@canvas_w,canvas_h:画面WH
 --track@px_scale:縮尺,10,500,100,2
+--group@ap21:一括設定,false
+--check@ap_acc:一括加速度,0
+--track@ap_ax:一括加速X,-1000,1000,0,0.1
+--hide@ap_ax:ap_acc==0
+--track@ap_ay:一括加速Y,-1000,1000,9.8,0.1
+--hide@ap_ay:ap_acc==0
+--check@ap_den:一括密度,0
+--track@ap_density:密度,0.001,1000,1,0.001
+--hide@ap_density:ap_den==0
+--check@ap_friction:一括摩擦,0
+--track@ap_f:摩擦係数,0,2,0.5,0.01
+--hide@ap_f:ap_friction==0
+--check@ap_bounce:一括反発,0
+--track@ap_b:反発係数,0,1,0.8,0.01
+--hide@ap_b:ap_bounce==0
+--group@ap_world:重力設定,true
 --track@grav_x:重力X,-50,50,0,0.2
 --track@grav_y:重力Y,-50,50,9.8,0.2
 --trackgroup@grav_x,grav_y:重力XY
@@ -501,7 +517,18 @@ if raw_type(world) ~= "table" then
     _G._AUL2_BUS.phys2d[wid] = world
 end
 
+local function selected(on,x,lo,hi,def)
+    if on and on ~= 0 then return safe_clamp(x,lo,hi,def) end
+end
+local common = {
+    ax=selected(ap_acc,ap_ax,-1000,1000,0), ay=selected(ap_acc,ap_ay,-1000,1000,9.8),
+    density=selected(ap_den,ap_density,0.001,1000,1),
+    friction=selected(ap_friction,ap_f,0,2,0.5), bounce=selected(ap_bounce,ap_b,0,1,0.8)
+}
+cfg_sig = cfg_sig .. string.format("|%.8g:%.8g:%.8g:%.8g:%.8g",common.ax or -1001,common.ay or -1001,
+    common.density or -1,common.friction or -1,common.bounce or -1)
 world.cfg = {
+    common = common, scene_id = obj.scene_id or 0,
     world_id = wid, scale = scale, gx = gx, gy = gy,
     substeps = sub_n, start_frame = st_f,
     wall_fric = w_fric, wall_rest = w_rest,

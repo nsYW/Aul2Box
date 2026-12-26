@@ -436,6 +436,26 @@ std::vector<ShaderCase> build_flagship_cases() {
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "npr_led_crt", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 4.0f, 0.35f, 0.25f, 1.0f, 0.95f, 0.90f } });
 
+    // Uniform alpha in the central 64x64 area drives d=0.25 (feather=0).
+    cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Mask.anm2", "alpha_halftone_mask", false, true, true, 0, 0, 0, 0, 0,
+        { W,H,0,5, 16,0,0,0.25f/1.15f, 0,0,0,0, 0,0,0,0, 1,0,0,1 } });
+    cases.back().cbuf.resize(36);
+
+    for (float count : {4.f, -4.f}) {
+        cases.push_back({ "[ExEdit_Plus]/@ExEdit_Plus.obj2", "ps_polygon_coverage", false, true, true, 0, 0, 0, 0, 0,
+            { W/2+0.25f, H/2-0.375f, 2.5f, count, -20,-15, 20,-15, 20,15, -20,15 } });
+        cases.back().cbuf.resize(40);
+    }
+    // Two half-transparent concave contours over a translucent background.
+    // Include a repeated vertex (zero-length segment) and a subpixel origin.
+    for (float count : {7.f,-7.f}) {
+        cases.push_back({ "[ExEdit_Plus]/@ExEdit_Plus.obj2", "ps_polygon_coverage", false, true, true, 0, 0, 0, 0, 0,
+            { W/2-0.1875f,H/2+0.3125f,1.4375f,count,
+              -32,-24, 28,-10, 28,-10, 8,-3, 21,22, -13,10, -32,19 } });
+        cases.back().cbuf.resize(40);
+        cases.back().cbuf[36] = 1;
+    }
+
     // --- All 5 Flagship Compute Shaders ([Aul2Box_Pack]) ---
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Color.anm2", "cs_dither_hist", true, false, false, 16u, 1u, 1u, 1u, 1u,
         { W, H, 1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f } });
@@ -460,14 +480,27 @@ std::vector<ShaderCase> build_flagship_cases() {
 int main(int argc, char** argv) {
     fs::path repo_root = fs::current_path();
     bool force_warp = false;
+    fs::path capture;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--repo") == 0 && i + 1 < argc) {
             repo_root = fs::path(argv[++i]);
+        } else if (std::strcmp(argv[i], "--capture") == 0 && i + 1 < argc) {
+            capture = fs::path(argv[++i]);
         } else if (std::strcmp(argv[i], "--warp") == 0) {
             force_warp = true;
         }
     }
 
+    auto save_frame = [&](const char* name, const D3D11_MAPPED_SUBRESOURCE& map, uint32_t w, uint32_t h) {
+        if (capture.empty()) return true;
+        std::ofstream file(capture / (std::string(name)+".rgba16f"),std::ios::binary);
+        file.write(reinterpret_cast<const char*>(&w),sizeof(w));
+        file.write(reinterpret_cast<const char*>(&h),sizeof(h));
+        for (uint32_t y=0; y<h; ++y)
+            file.write(static_cast<const char*>(map.pData) + y*map.RowPitch, w*8);
+        file.close();
+        return file.good();
+    };
     const fs::path script_root = repo_root / "Script";
     if (!fs::exists(script_root / "@Aul2Box_Shader.anm2")) {
         std::fprintf(stderr, "[FAIL] Script/@Aul2Box_Shader.anm2 not found under repo: %s\n",
@@ -566,6 +599,26 @@ int main(int argc, char** argv) {
             !create_rgba16f_srv_tex(raw_dev, kTestW, kTestH, card1, tex1, srv1) ||
             !create_rgba16f_srv_tex(raw_dev, kTestW, kTestH, card0, tex2, srv2)) {
             std::fprintf(stderr, "[FAIL] Failed to create RGBA16F input test textures\n");
+            ++failures;
+        }
+
+        constexpr float foreground[] = {0.375f,0.0625f,0.125f,0.5f};
+        constexpr float background[] = {0.0625f,0.125f,0.1875f,0.25f};
+        std::vector<uint16_t> ink(4);
+        for (int i=0;i<4;++i) ink[i]=f32_to_f16(foreground[i]);
+        ComPtr<ID3D11Texture2D> ink_tex;
+        ComPtr<ID3D11ShaderResourceView> ink_srv;
+        ComPtr<ID3D11BlendState> over;
+        D3D11_BLEND_DESC blend{};
+        auto& rt=blend.RenderTarget[0];
+        rt.BlendEnable=TRUE;
+        rt.SrcBlend=rt.SrcBlendAlpha=D3D11_BLEND_ONE;
+        rt.DestBlend=rt.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;
+        rt.BlendOp=rt.BlendOpAlpha=D3D11_BLEND_OP_ADD;
+        rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (!create_rgba16f_srv_tex(raw_dev,1,1,ink,ink_tex,ink_srv) ||
+            FAILED(raw_dev->CreateBlendState(&blend,over.GetAddressOf()))) {
+            std::fprintf(stderr, "[FAIL] Cannot set up source-over reference\n");
             ++failures;
         }
 
@@ -685,11 +738,12 @@ int main(int argc, char** argv) {
                 }
 
                 const float clear_col[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                raw_ctx->ClearRenderTargetView(rtv.Get(), clear_col);
+                const bool composite = std::strcmp(sc.entry, "ps_polygon_coverage")==0 && sc.cbuf[36]>0;
+                raw_ctx->ClearRenderTargetView(rtv.Get(), composite ? background : clear_col);
 
                 D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(kTestW), static_cast<float>(kTestH), 0.0f, 1.0f };
                 ID3D11RenderTargetView* rtvs[1] = { rtv.Get() };
-                ID3D11ShaderResourceView* srvs[3] = { srv0.Get(), srv1.Get(), srv2.Get() };
+                ID3D11ShaderResourceView* srvs[3] = { composite ? ink_srv.Get() : srv0.Get(), srv1.Get(), srv2.Get() };
                 ID3D11SamplerState* samps[1] = { sampler0.Get() };
                 ID3D11Buffer* cbs[1] = { cbuf.Get() };
 
@@ -697,7 +751,7 @@ int main(int argc, char** argv) {
                 raw_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 raw_ctx->RSSetViewports(1, &vp);
                 raw_ctx->OMSetRenderTargets(1, rtvs, nullptr);
-                raw_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+                raw_ctx->OMSetBlendState(composite ? over.Get() : nullptr, nullptr, 0xFFFFFFFFu);
                 raw_ctx->VSSetShader(fs_vs.Get(), nullptr, 0);
                 raw_ctx->PSSetShader(ps.Get(), nullptr, 0);
                 raw_ctx->PSSetShaderResources(0, 3, srvs);
@@ -719,6 +773,64 @@ int main(int argc, char** argv) {
                 if (SUCCEEDED(raw_ctx->Map(ps_stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), kTestW, kTestH, mapped.RowPitch);
+                    exec_ok = exec_ok && save_frame(sc.entry, mapped, kTestW, kTestH);
+                    if (std::strcmp(sc.entry, "alpha_halftone_mask") == 0) {
+                        double sum = 0;
+                        for (unsigned y = 32; y < 96; ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (unsigned x = 32; x < 96; ++x) sum += f16_to_f32(row[4*x+3]);
+                        }
+                        std::printf("  [INFO] 25%% dot coverage: %.6f\n", sum/4096);
+                        exec_ok = exec_ok && std::abs(sum/4096 - 0.25) < 0.015;
+                    }
+                    if (std::strcmp(sc.entry, "ps_polygon_coverage") == 0) {
+                        // Brute force in double precision, without shader tile rejection.
+                        const auto hit = [&](double x, double y) {
+                            if (!composite) {
+                                const double dx=std::abs(x)-20,dy=std::abs(y)-15;
+                                const double d=std::hypot(std::max(dx,0.),std::max(dy,0.))
+                                    + std::min(0.,std::max(dx,dy));
+                                return (sc.cbuf[3] < 0 ? d : std::abs(d)) <= sc.cbuf[2];
+                            }
+                            bool inside=false;
+                            const int n=static_cast<int>(std::abs(sc.cbuf[3]));
+                            for (int a=n-1,b=0;b<n;a=b++) {
+                                const double ax=sc.cbuf[4+2*a],ay=sc.cbuf[5+2*a];
+                                const double bx=sc.cbuf[4+2*b],by=sc.cbuf[5+2*b];
+                                const double u=bx-ax,v=by-ay,len2=u*u+v*v;
+                                if ((ay>y)!=(by>y) && x<ax+u*(y-ay)/v) inside=!inside;
+                                const double t=len2 ? std::clamp(((x-ax)*u+(y-ay)*v)/len2,0.,1.) : 0;
+                                const double dx=x-ax-u*t,dy=y-ay-v*t;
+                                if (dx*dx+dy*dy<=sc.cbuf[2]*sc.cbuf[2]) return true;
+                            }
+                            return sc.cbuf[3]<0 && inside;
+                        };
+                        const int grid=composite ? 16 : 8;
+                        const auto mid = ((kTestH/2)*kTestW + kTestW/2)*4;
+                        double peak = 0.0;
+                        unsigned partial = 0;
+                        for (unsigned y = 0; y < kTestH; ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (unsigned x = 0; x < kTestW; ++x) {
+                                unsigned hits = 0;
+                                for (int i=0;i<grid*grid;++i)
+                                    hits += hit(x + ((i%grid)+0.5)/grid-sc.cbuf[0],
+                                                y + ((i/grid)+0.5)/grid-sc.cbuf[1]);
+                                const double coverage=double(hits)/(grid*grid);
+                                if (coverage>0 && coverage<1) ++partial;
+                                for (int c=0;c<4;++c) {
+                                    const double want = composite
+                                        ? foreground[c]*coverage+background[c]*(1-foreground[3]*coverage)
+                                        : f16_to_f32(card0[mid+c])*coverage;
+                                    peak = std::max(peak,std::abs(f16_to_f32(row[4*x+c])-want));
+                                }
+                            }
+                        }
+                        std::printf("  [INFO] polygon partial=%u max RGBA error=%.8f\n",partial,peak);
+                        exec_ok = exec_ok && partial > 100 && peak <= 0.0005;
+                    }
                     raw_ctx->Unmap(ps_stage.Get(), 0);
                 } else {
                     exec_ok = false;
@@ -784,6 +896,21 @@ int main(int argc, char** argv) {
                 if (SUCCEEDED(raw_ctx->Map(cs_stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), sc.uav_w, sc.uav_h, mapped.RowPitch);
+                    exec_ok = exec_ok && save_frame(sc.entry, mapped, sc.uav_w, sc.uav_h);
+                    // This fixture uses one shared luma CDF. Check every bin,
+                    // including its normalization and channel replication.
+                    if (std::strcmp(sc.entry, "cs_auto_hist") == 0) {
+                        const auto* row = static_cast<const uint16_t*>(mapped.pData);
+                        float last = 0;
+                        for (uint32_t x = 0; x < sc.uav_w; ++x) {
+                            const float v = f16_to_f32(row[4*x]);
+                            exec_ok = exec_ok && v >= last && v <= 1.0f &&
+                                row[4*x] == row[4*x+1] && row[4*x] == row[4*x+2] &&
+                                f16_to_f32(row[4*x+3]) == 1.0f;
+                            last = v;
+                        }
+                        exec_ok = exec_ok && f16_to_f32(row[0]) == 0 && last == 1;
+                    }
                     raw_ctx->Unmap(cs_stage.Get(), 0);
                 } else {
                     exec_ok = false;

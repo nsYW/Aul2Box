@@ -267,11 +267,15 @@ if not st then
 else
     st.seq = _G._AU2_AUDIO_REACT_SEQ
 end
-local frame_changed = (frame ~= st.last_frame)
+-- A trimmed clip can reuse the same effect ID and local frame number.
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+local new_range = first ~= st.first or duration ~= st.duration
+local frame_changed = new_range or (frame ~= st.last_frame)
+if not is_ref and new_range then st.first, st.duration = first, duration end
 local param_sig = string.format("%d:%.3f:%.3f:%d:%.3f:%d:%d:%.4f:%.4f:%d:%.3f:%.3f:%.3f",
     bmode, cnote, cspan, cpc, bdec, (beat_bpm_sync ~= 0) and 1 or 0, eband, sv, thv, (use_log ~= 0) and 1 or 0, df, dz, dr)
 local param_changed = (param_sig ~= st.last_sig)
-local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+local is_seek = frame_changed and (not is_ref) and (new_range or frame ~= st.last_frame + 1 or frame == 0)
 
 local energy = st.last_val
 if frame_changed or param_changed or not st.f_bins84 then
@@ -280,6 +284,11 @@ if frame_changed or param_changed or not st.f_bins84 then
         eff_seek = is_seek
         if not is_ref then
             if is_seek then
+                -- The native analyser also owns an onset/envelope history.
+                if st.mir_h and nat and type(nat.destroy) == "function" then
+                    pcall(nat.destroy, st.mir_h)
+                end
+                st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
                 st.prev_bins = {}
                 st.prev_onset_env = 0.0
                 st.onset_env = 0.0
@@ -300,9 +309,13 @@ if frame_changed or param_changed or not st.f_bins84 then
 
     local bins84, chroma12, nat_res, pcm_rms, used_native
     if frame_changed or not st.f_bins84 then
-        local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
-        local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+        local function block(kind, limit)
+            if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+            return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+        end
+        local ok_p, n_pcm, rate_p, pcm_buf = block("pcm", 2048)
+        local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
+        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0
         local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
         local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
         local sr_sig = math_floor(sr + 0.5)
@@ -331,7 +344,7 @@ if frame_changed or param_changed or not st.f_bins84 then
                     if type(ch12) == "table" and #ch12 >= 12 then chroma12 = ch12 end
                     used_native = true
                 end
-                if type(nat.audio_analyze) == "function" then
+                if not is_ref and type(nat.audio_analyze) == "function" then
                     local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
                     if ok_a and type(res) == "table" then nat_res = res end
                 end
@@ -590,10 +603,14 @@ else
     st.seq = _G._AU2_AUDIO_BUS_SEQ
     if type(st.hist_ring) ~= "table" then st.hist_ring = {} end
 end
-local frame_changed = (frame ~= st.last_frame)
+-- A trimmed clip can reuse the same effect ID and local frame number.
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+local new_range = first ~= st.first or duration ~= st.duration
+local frame_changed = new_range or (frame ~= st.last_frame)
+if not is_ref and new_range then st.first, st.duration = first, duration end
 local param_sig = string.format("%.4f:%.3f:%.1f:%.1f:%d:%d", sv, bdec, fmin_hz, fmax_hz, foff, (beat_bpm_sync ~= 0) and 1 or 0)
 local param_changed = (param_sig ~= st.last_sig)
-local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+local is_seek = frame_changed and (not is_ref) and (new_range or frame ~= st.last_frame + 1 or frame == 0)
 
 local out_bus_data = st.bus_data
 if frame_changed or param_changed or not st.f_bins84 then
@@ -602,6 +619,12 @@ if frame_changed or param_changed or not st.f_bins84 then
         eff_seek = is_seek
         if not is_ref then
             if is_seek then
+                -- The native analyser also owns an onset/envelope history.
+                if st.mir_h and nat and type(nat.destroy) == "function" then
+                    pcall(nat.destroy, st.mir_h)
+                end
+                st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
+                st.hist_ring = {}
                 st.prev_bins = {}
                 st.prev_onset_env = 0.0
                 st.onset_env = 0.0
@@ -619,9 +642,13 @@ if frame_changed or param_changed or not st.f_bins84 then
 
     local bins84, nat_res, pcm_rms, pcm_peak, used_native, cur_spec, cur_sr
     if frame_changed or not st.f_bins84 then
-        local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
-        local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
+        local function block(kind, limit)
+            if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+            return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+        end
+        local ok_p, n_pcm, rate_p, pcm_buf = block("pcm", 2048)
+        local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
+        local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0
         local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
         local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
         local sr_sig = math_floor(sr + 0.5)
@@ -647,7 +674,7 @@ if frame_changed or param_changed or not st.f_bins84 then
             if st.mir_h then
                 local ok_q, b84 = pcall(nat.audio_cqt, st.mir_h, pcm_buf, sr)
                 if ok_q and type(b84) == "table" and #b84 >= 84 then bins84 = b84; used_native = true end
-                if type(nat.audio_analyze) == "function" then
+                if not is_ref and type(nat.audio_analyze) == "function" then
                     local ok_a, res = pcall(nat.audio_analyze, st.mir_h, pcm_buf, sr, dt)
                     if ok_a and type(res) == "table" then nat_res = res end
                 end
@@ -796,7 +823,7 @@ if frame_changed or param_changed or not st.f_bins84 then
     }
     if not is_ref then
         st.hist_ring[frame] = cur_snap
-        if frame > 96 then st.hist_ring[frame - 96] = nil end
+        if frame >= 96 then st.hist_ring[frame - 96] = nil end
         st.last_sig = param_sig
     end
 
@@ -835,6 +862,11 @@ end
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.audio = _G._AUL2_BUS.audio or {}
 _G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0, treble = 0, beat = 0, bpm_pulse = 0, energy = 0, custom_band = 0, spectrum64 = {}, fmin = fmin_hz, fmax = fmax_hz, foff = foff, frame = frame }
+-- Keep the publication time separate from the selected history frame.
+-- A delayed sample is still valid for the current scene frame.
+local published = _G._AUL2_BUS.audio[ch]
+published.scene_id = obj.scene_id
+published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + frame) or nil
 
 @画像波形
 --information:Aul2Box 画像波形 (自レイヤー画像UV切出し 2DブロックVU/3D立体棒/3D円筒ロール音声スペクトラム)
@@ -905,7 +937,9 @@ local n_bins = (mode == 0 and dir >= 2) and hdiv or wdiv
 if n_bins < 2 then n_bins = 2 end
 
 local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", math_max(64, n_bins * 4))
-local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 4
+local ns = ok_s and type(spec_buf) == "table" and type(n_spec) == "number" and n_spec > 0
+    and math.min(#spec_buf, math_floor(n_spec), math_max(64, n_bins * 4)) or 0
+local has_spec = ns >= 4
 
 local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 _G._AU2_IMG_WAVE = _G._AU2_IMG_WAVE or {}
@@ -928,10 +962,13 @@ if not st or st.n ~= n_bins then
 else
     st.seq = _G._AU2_IMG_WAVE_SEQ
 end
-local frame_changed = (frame ~= st.last_frame)
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+local new_range = first ~= st.first or duration ~= st.duration
+if not is_ref then st.first, st.duration = first, duration end
+local frame_changed = new_range or frame ~= st.last_frame
 local param_sig = string.format("%.4f:%.4f:%d", gain, decay, (iw_mirror ~= 0) and 1 or 0)
 local param_changed = (param_sig ~= st.last_sig)
-local is_seek = frame_changed and (not is_ref) and (frame < st.last_frame or frame > st.last_frame + 2 or frame == 0)
+local is_seek = frame_changed and (not is_ref) and (new_range or frame ~= st.last_frame + 1 or frame == 0)
 
 local levels_use = st.levels
 if frame_changed or param_changed then
@@ -951,7 +988,7 @@ if frame_changed or param_changed then
     else
         eff_seek = (st.was_seek == true)
     end
-    local ns = has_spec and #spec_buf or 0
+    if not has_spec then ns = 0 end
     if is_ref then levels_use = {} end
     for i = 1, n_bins do
         local u = (i - 1) / math_max(n_bins - 1, 1)

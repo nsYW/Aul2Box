@@ -444,6 +444,30 @@ function B.gpu_native()
     return _gpu_mod
 end
 
+-- Respect the returned count even when a host reuses a larger buffer.
+-- Never edit host-owned samples or feed stale tail data into native MIR.
+function B.read_audio_block(reader, kind, limit)
+    local ok, n, rate, buf = pcall(reader, nil, "audiobuffer", kind, limit)
+    if not ok or raw_type(buf) ~= "table" or raw_type(n) ~= "number" or
+       not (n >= 1 and n < math.huge) then return false, 0 end
+    n = math_min(math_floor(n), #buf, limit)
+    if n == 0 then return false, 0 end
+    if raw_type(rate) ~= "number" or not (rate > 0 and rate < math.huge) then rate = nil end
+    local copy = n ~= #buf and {} or nil
+    for i = 1, n do
+        local x = buf[i]
+        if raw_type(x) ~= "number" or x ~= x or math_abs(x) == math.huge then
+            if not copy then
+                copy = {}
+                for j = 1, i-1 do copy[j] = buf[j] end
+            end
+            x = 0
+        end
+        if copy then copy[i] = x end
+    end
+    return true, n, rate, copy or buf
+end
+
 function B.audio_native()
     if not _audio_probed then
         _audio_probed = true
@@ -763,7 +787,15 @@ do
         end
         return B.dual_quat(B.quat(rw, rx, ry, rz), B.quat(dw, dx, dy, dz)):normalize()
     end
-    function DualQuat.sclerp(a, b, t)
+    function DualQuat.sclerp(a, b, t, legacy)
+        if legacy ~= true and legacy ~= 1 then
+            local function motor(q)
+                local r, d = q.r, q.d
+                return B.pga.normalize(B.pga.new(r.w, -r.x, -r.y, -r.z, -d.x, -d.y, -d.z, -d.w))
+            end
+            local m = B.pga.sclerp(motor(a), motor(b), t)
+            return B.dual_quat(B.quat(m.s, -m.e23, -m.e31, -m.e12), B.quat(-m.e0123, -m.e01, -m.e02, -m.e03))
+        end
         local r = Quat.slerp(a.r, b.r, t)
         local ax, ay, az = a:translation()
         local bx, by, bz = b:translation()
@@ -1245,9 +1277,9 @@ do
         local Z  = -0.0909828109828475 * L - 0.3127282905230739 * M + 1.5227665613052603 * S
         local X = (Xp + (JZ_B - 1.0) * Z) / JZ_B
         local Y = (Yp + (JZ_G - 1.0) * X) / JZ_G
-        local rl = ( 3.24096994 * X - 1.53738318 * Y - 0.49861076 * Z) / nits
-        local gl = (-0.96924364 * X + 1.87596750 * Y + 0.04155506 * Z) / nits
-        local bl = ( 0.05563008 * X - 0.20397696 * Y + 1.05697151 * Z) / nits
+        local rl = ( 3.240969956886719 * X - 1.5373831848246124 * Y - 0.4986107617124822 * Z) / nits
+        local gl = (-0.9692436579718211 * X + 1.8759675106107703 * Y + 0.04155505340627138 * Z) / nits
+        local bl = ( 0.05563007807401523 * X - 0.20397695869364033 * Y + 1.0569715179397963 * Z) / nits
         return saturate(lin_ch_to_srgb(rl)), saturate(lin_ch_to_srgb(gl)), saturate(lin_ch_to_srgb(bl))
     end
 
@@ -4029,6 +4061,55 @@ do
         return max_safe(1, math_floor(safe_num(w, 1920))), max_safe(1, math_floor(safe_num(h, 1080)))
     end
 
+    -- Only synthesize samples for discontinuities. Sequential renders carry
+    -- their own source and do not allocate a timeline table.
+    local function use_multigrid(params)
+        return params.multigrid == true and params.paired == true and params.use_obstacle == false
+    end
+
+    local function fluid_history(gn, params, id, boost)
+        if raw_type(params.source_at) ~= "function" then return nil end
+        local f = obj.frame or 0
+        if f <= 0 or raw_type(gn.fluid_frame) ~= "function" then return nil end
+        -- Size changes, GPU cache evictions and mode switches invalidate the
+        -- native simulation even if the previous Lua dispatch succeeded.
+        local w, h = obj.getpixel()
+        local last = params.reset and -1 or gn.fluid_frame(id, w, h, params.paired == true, use_multigrid(params))
+        if f == last or (last and f == last + 1) then return nil end
+        if f > 1000000 then error("fluid replay exceeds the module's input range") end
+        local samples = {}
+        for i = 0, f - 1 do
+            local u, v, x, y, r, g, b = params.source_at(i)
+            r, g, b = B.hex_to_rgb(B.rgb_to_hex(r, g, b))
+            local n = 7 * i
+            samples[n+1], samples[n+2], samples[n+3], samples[n+4] = u, v, x, y
+            samples[n+5], samples[n+6], samples[n+7] = r * boost, g * boost, b * boost
+        end
+        return samples
+    end
+
+    -- A successful Lua call alone does not establish native submission.
+    -- Old modules have no receipt API. Keep their original behavior.
+    function B.check_dispatch(mod, token, ok)
+        if not ok then return false end
+        if raw_type(mod.dispatch_status) ~= "function" then return true end
+        local queried, status = pcall(mod.dispatch_status, token)
+        if queried and status == 1 then return true end
+        B.last_dispatch_error = {token=token, status=queried and status or -1}
+        if status == 3 then error("Native render failed after submission began", 2) end
+        return false
+    end
+
+    -- Mark only explicit zeros. The SDK cannot distinguish absent numeric keys.
+    function B.native_params(req)
+        local flags = {}
+        for key, value in pairs(req) do
+            if value == 0 and raw_type(key) == "string" then flags["has_" .. key] = 1 end
+        end
+        for flag in pairs(flags) do req[flag] = 1 end
+        return req
+    end
+
     function B.gpu_dispatch(op, params)
         params = params or {}
         local target = params.target or "object"
@@ -4067,7 +4148,9 @@ do
                     params.splat_u or 0.5, params.splat_v or 0.5,
                     params.splat_fx or 0.0, params.splat_fy or -120.0,
                     params.splat_radius or 0.05, dR * boost, dG * boost, dB * boost,
-                    params.blend or 1.0, params.reset and true or false, params.use_obstacle ~= false)
+                    params.blend or 1.0, params.reset and true or false, params.use_obstacle ~= false,
+                    params.paired == true, fluid_history(gn, params, params.sim_id or obj.effect_id or 1, boost),
+                    use_multigrid(params))
             elseif (op == "agx_tonemap" or op == "AgxLut3dSpectral") and raw_type(gn.prepare_agx_spectral) == "function" then
                 tok = gn.prepare_agx_spectral(
                     params.lut_slot or 0, params.lut_strength or 0.0, params.exposure_ev or 0.0,
@@ -4083,7 +4166,9 @@ do
             end
             if tok and tok > 0 then
                 local ok_e = pcall(obj.effect, "GfxCore::Dispatch", "token", tok)
-                if ok_e then return true, "native_gpu" end
+                if B.check_dispatch(gn, tok, ok_e) then
+                    return true, "native_gpu"
+                end
             end
         end
         if op == "jfa_sdf" or op == "JfaSdf" then return B.jfa_sdf(target, src, params), "hlsl"
@@ -5628,7 +5713,7 @@ do
                                    or ((radius > 1e-6) and ((rx >= ry) and (1.0 - ry / radius) or (rx / radius - 1.0)) or 0.0)
                     local quality = clamp(math_floor(safe_num(params.quality or params.mode, 0)), 0, 2)
                     local keep_alpha = (params.keep_alpha == nil) and true or (params.keep_alpha ~= false and params.keep_alpha ~= 0)
-                    tok = fn(radius, aspect, quality, keep_alpha)
+                    tok = fn(radius, aspect, quality, keep_alpha, params.legacy_radius == true or params.legacy_radius == 1)
                 end
             elseif (op == "glow" or op == "fast_glow") then
                 local fn = nat.prepare_fast_glow
@@ -5637,7 +5722,8 @@ do
                     tok = fn(safe_num(params.threshold, 0.75), safe_num(params.soft_knee, 0.5),
                         safe_num(params.intensity, 1.0), safe_num(params.radius, 16.0),
                         clamp(math_floor(safe_num(params.blend_mode or params.mode, 0)), 0, 2),
-                        r, g, b, clamp(safe_num(params.anamorphic, 0.0), -1.0, 1.0))
+                        r, g, b, clamp(safe_num(params.anamorphic, 0.0), -1.0, 1.0),
+                        params.legacy_radius == true or params.legacy_radius == 1)
                 end
             elseif (op == "outline" or op == "fast_outline" or op == "shadow") then
                 local fn = nat.prepare_fast_outline
@@ -5685,7 +5771,7 @@ do
             end
             if tok and tok > 0 then
                 local ok_e = pcall(obj.effect, "PerfOpt::Dispatch", "token", tok)
-                if ok_e then
+                if B.check_dispatch(nat, tok, ok_e) then
                     if (op == "stats" or op == "luma_stats" or op == "histogram" or op == "bbox") and raw_type(nat.get_last_stats) == "function" then
                         local ok_s, res = pcall(nat.get_last_stats)
                         if ok_s then return true, "perfopt_native", res end
@@ -5980,6 +6066,26 @@ do
         end
         sub[key] = val
         return val
+    end
+
+    -- Object-local frame numbers cannot identify a render shared by two layers.
+    -- Do not capture the producing obj in a stored record.
+    local function render_frame(o)
+        return math_floor(safe_num(o.originframe, safe_num(o.frame_s,0) + safe_num(o.frame,0)))
+    end
+
+    local function matches_render(record, o)
+        return record.scene == (o.scene_id or 0) and record.frame == render_frame(o)
+            and record.batch == (o.getinfo and o.getinfo("rendering_id") or 0)
+            and record.reference == (o.getinfo and o.getinfo("reference_frame") == true or false)
+    end
+
+    function bus.stamp_render(record, o)
+        record.scene, record.frame = o.scene_id or 0, render_frame(o)
+        record.batch = o.getinfo and o.getinfo("rendering_id") or 0
+        record.reference = o.getinfo and o.getinfo("reference_frame") == true or false
+        record.matches = matches_render
+        return record
     end
 
     function bus.raw()
@@ -11384,6 +11490,18 @@ do
         }, "copy", "clamp")
         return true
     end
+end
+
+-- Particle callbacks are registered by local scripts, never loaded from project text.
+-- A source prepares an object texture, an effect modifies it before the particle draw.
+B.particle_sources = {}
+B.particle_effects = {}
+function B.register_particle(kind, id, callback)
+    local list = kind == "source" and B.particle_sources or kind == "effect" and B.particle_effects
+    if not list or type(id) ~= "number" or id % 1 ~= 0 or id < 1 or id > 999 then return false end
+    if callback ~= nil and type(callback) ~= "function" then return false end
+    list[id] = callback
+    return true
 end
 
 return B

@@ -1,4 +1,6 @@
 #include "common_mesh3d.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "scene_types.hpp"
 #include "gpu_renderer.hpp"
 
@@ -400,6 +402,7 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
 
     apply_aviutl2_camera_and_group_sync(video, req);
 
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     bool ok = g_gpu_renderer->render(tex, req);
 
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
@@ -438,6 +441,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     RenderRequest req{};
     if (!g_cmd_queue->consume(tok, req)) return true;
@@ -459,7 +463,9 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     }
     apply_aviutl2_camera_and_group_sync(video, req);
 
-    g_gpu_renderer->render(tex, req);
+    receipt.status = aul2_dispatch::failed;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    receipt.complete(g_gpu_renderer->render(tex, req));
     return true;
     S3D_FILTER_CATCH(true)
 }

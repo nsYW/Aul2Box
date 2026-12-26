@@ -27,6 +27,7 @@ Reset Stats=重置统计数据
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=高速模糊
 Radius=模糊半径
+Legacy radius=旧版半径
 Aspect=纵横比
 Quality=质量模式
 Auto (LDS Gauss / Kawase)=自动 (LDS 高斯 / Kawase 金字塔)
@@ -47,6 +48,7 @@ Threshold=高光阈值
 Soft Knee=柔膝过渡
 Intensity=辉光强度
 Radius=扩散半径
+Legacy radius=旧版半径
 Blend Mode=混合模式
 Linear HDR Additive=线性 HDR 加法叠加
 Soft Screen=柔和滤色 (Screen)

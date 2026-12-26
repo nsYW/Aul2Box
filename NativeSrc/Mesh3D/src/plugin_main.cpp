@@ -172,6 +172,13 @@ extern "C" ID3D11ShaderResourceView* Mesh3D_GetLastNormalSRV() {
     }
 }
 
+extern "C" ID3D11ShaderResourceView* Aul2Box_AcquireDepth(
+        ID3D11Device* dev, const Aul2RenderStamp* stamp, Aul2DepthInfo* info) {
+    try {
+        return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->acquire_depth(dev, stamp, info) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->get_aov_meta(channel_id, out_meta) : false;

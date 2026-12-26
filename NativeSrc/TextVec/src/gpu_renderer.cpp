@@ -4,14 +4,14 @@
 #include <chrono>
 #include <unordered_set>
 
-#include "../shaders/generated/vec_tri_vs_dxbc.hpp"
-#include "../shaders/generated/vec_tri_ps_dxbc.hpp"
-#include "../shaders/generated/mtsdf_gen_dxbc.hpp"
-#include "../shaders/generated/mtsdf_correct_dxbc.hpp"
-#include "../shaders/generated/mtsdf_render_vs_dxbc.hpp"
-#include "../shaders/generated/mtsdf_render_ps_dxbc.hpp"
-#include "../shaders/generated/fullscreen_vs_dxbc.hpp"
-#include "../shaders/generated/blit_ps_dxbc.hpp"
+#include "vec_tri_vs_dxbc.hpp"
+#include "vec_tri_ps_dxbc.hpp"
+#include "mtsdf_gen_dxbc.hpp"
+#include "mtsdf_correct_dxbc.hpp"
+#include "mtsdf_render_vs_dxbc.hpp"
+#include "mtsdf_render_ps_dxbc.hpp"
+#include "fullscreen_vs_dxbc.hpp"
+#include "blit_ps_dxbc.hpp"
 
 namespace textvec {
 

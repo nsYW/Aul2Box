@@ -2,20 +2,25 @@
 #include "mesh_loaders.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
-#include "../shaders/generated/pbr_shadow_vs_dxbc.hpp"
-#include "../shaders/generated/pbr_shadow_ps_dxbc.hpp"
-#include "../shaders/generated/pbr_main_vs_dxbc.hpp"
-#include "../shaders/generated/pbr_main_ps_dxbc.hpp"
-#include "../shaders/generated/wireframe_ps_dxbc.hpp"
-#include "../shaders/generated/fullscreen_vs_dxbc.hpp"
-#include "../shaders/generated/blit_ps_dxbc.hpp"
-#include "../shaders/generated/ibl_equirect_cs_dxbc.hpp"
-#include "../shaders/generated/ibl_irrad_cs_dxbc.hpp"
-#include "../shaders/generated/ibl_prefilter_cs_dxbc.hpp"
-#include "../shaders/generated/ibl_brdf_lut_cs_dxbc.hpp"
-#include "../shaders/generated/msaa_resolve_cs_dxbc.hpp"
-#include "../shaders/generated/xegtao_main_cs_dxbc.hpp"
-#include "../shaders/generated/xegtao_apply_cs_dxbc.hpp"
+#include "pbr_shadow_vs_dxbc.hpp"
+#include "pbr_shadow_ps_dxbc.hpp"
+#include "pbr_main_vs_dxbc.hpp"
+#include "pbr_main_ps_dxbc.hpp"
+#include "wireframe_ps_dxbc.hpp"
+#include "fullscreen_vs_dxbc.hpp"
+#include "blit_ps_dxbc.hpp"
+#include "oit_weighted_dxbc.hpp"
+#include "oit_collect_dxbc.hpp"
+#include "oit_sorted_dxbc.hpp"
+#include "oit_resolve_dxbc.hpp"
+#include "oit_resolve_ms_dxbc.hpp"
+#include "ibl_equirect_cs_dxbc.hpp"
+#include "ibl_irrad_cs_dxbc.hpp"
+#include "ibl_prefilter_cs_dxbc.hpp"
+#include "ibl_brdf_lut_cs_dxbc.hpp"
+#include "msaa_resolve_cs_dxbc.hpp"
+#include "xegtao_main_cs_dxbc.hpp"
+#include "xegtao_apply_cs_dxbc.hpp"
 
 namespace mesh3d {
 
@@ -498,6 +503,8 @@ void GpuRenderer::release_ibl_resources_locked() {
 }
 
 void GpuRenderer::release_rt_resources_locked() {
+    m_oit = {};
+    m_lists = {};
     m_msaa_color_rtv.Reset();
     m_msaa_color.Reset();
     m_msaa_depth_lin_srv.Reset();
@@ -855,6 +862,149 @@ bool GpuRenderer::ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderReques
     return true;
 }
 
+// The working set is bounded independently of the output dimensions.
+// A tile that needs more nodes is split and redrawn before compositing.
+static constexpr uint32_t kTileSide=1024;
+
+bool GpuRenderer::ensure_lists_locked() {
+    if (m_lists.gather) return true;
+    FragmentLists next;
+    const uint32_t pixels=(std::min)(m_rt_width,kTileSide)*(std::min)(m_rt_height,kTileSide);
+    const uint32_t heads=1+pixels*m_msaa_samples;
+    next.capacity=(std::clamp)(pixels*m_msaa_samples*4u,65536u,4194304u);
+    if (FAILED(m_device->CreatePixelShader(g_oit_collect_dxbc,sizeof(g_oit_collect_dxbc),nullptr,&next.gather)) ||
+        FAILED(m_device->CreatePixelShader(g_oit_sorted_dxbc,sizeof(g_oit_sorted_dxbc),nullptr,&next.composite))) return false;
+    auto structured=[&](int i, UINT count, UINT stride, ID3D11Buffer** buffer) {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth=count*stride;
+        bd.StructureByteStride=stride;
+        bd.BindFlags=D3D11_BIND_UNORDERED_ACCESS|D3D11_BIND_SHADER_RESOURCE;
+        bd.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        return SUCCEEDED(m_device->CreateBuffer(&bd,nullptr,buffer)) &&
+               SUCCEEDED(m_device->CreateUnorderedAccessView(*buffer,nullptr,&next.uav[i])) &&
+               SUCCEEDED(m_device->CreateShaderResourceView(*buffer,nullptr,&next.srv[i]));
+    };
+    if (!structured(0,heads,4,&next.heads) || !structured(1,next.capacity,24,&next.nodes)) return false;
+    D3D11_BUFFER_DESC desc{};
+    desc.ByteWidth=32;
+    desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(m_device->CreateBuffer(&desc,nullptr,&next.constants))) return false;
+    desc.ByteWidth=4;
+    desc.BindFlags=0;
+    desc.Usage=D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    if (FAILED(m_device->CreateBuffer(&desc,nullptr,&next.count))) return false;
+    m_rt_bytes+=heads*4ULL+next.capacity*24ULL+36;
+    m_lists=std::move(next);
+    return true;
+}
+
+bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& model,
+        const XMMATRIX& world, const RenderRequest& req, bool skin, uint32_t bones, int& draws) {
+    struct Rect { UINT x,y,w,h; };
+    std::vector<Rect> pending;
+    for(UINT y=0;y<m_rt_height;y+=kTileSide) for(UINT x=0;x<m_rt_width;x+=kTileSide)
+        pending.push_back({x,y,(std::min)(kTileSide,m_rt_width-x),(std::min)(kTileSide,m_rt_height-y)});
+    auto& lists=m_lists;
+    const UINT zero[4]={};
+    const float blend[4]={};
+    D3D11_VIEWPORT whole{0,0,float(m_rt_width),float(m_rt_height),0,1};
+    ID3D11UnorderedAccessView* outputs[]={lists.uav[0].Get(),lists.uav[1].Get()};
+    ID3D11UnorderedAccessView* empty[2]={};
+    ID3D11ShaderResourceView* inputs[]={lists.srv[0].Get(),lists.srv[1].Get()};
+    ID3D11ShaderResourceView* none[2]={};
+    ctx->PSSetConstantBuffers(5,1,lists.constants.GetAddressOf());
+    while (!pending.empty()) {
+        const Rect r=pending.back();
+        pending.pop_back();
+        const UINT tile[]={r.x,r.y,r.w,r.h,m_msaa_samples,lists.capacity,0,0};
+        ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,tile,0,0);
+        ctx->ClearUnorderedAccessViewUint(outputs[0],zero);
+        ctx->OMSetRenderTargetsAndUnorderedAccessViews(0,nullptr,m_msaa_dsv.Get(),0,2,outputs,nullptr);
+        ctx->OMSetDepthStencilState(m_ds_blend.Get(),0);
+        ctx->RSSetViewports(1,&whole);
+        ctx->IASetInputLayout(m_input_layout.Get());
+        ctx->VSSetShader(m_vs_main.Get(),nullptr,0);
+        ctx->PSSetShader(lists.gather.Get(),nullptr,0);
+        const int n=draw_model_main_locked(ctx,model,world,req,false,false,skin,bones,true);
+        draws+=n;
+        ctx->OMSetRenderTargetsAndUnorderedAccessViews(0,nullptr,nullptr,0,2,empty,nullptr);
+        if (!n) break;
+        // Only four bytes cross the bus. Never combine an incomplete list.
+        D3D11_BOX box{0,0,0,4,1,1};
+        ctx->CopySubresourceRegion(lists.count.Get(),0,0,0,0,lists.heads.Get(),0,&box);
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (FAILED(ctx->Map(lists.count.Get(),0,D3D11_MAP_READ,0,&map))) return false;
+        const UINT count=*static_cast<const UINT*>(map.pData);
+        ctx->Unmap(lists.count.Get(),0);
+        if (count==0) continue;
+        if (count>lists.capacity) {
+            if (r.w==1 && r.h==1) return false;
+            if (r.w>=r.h) {
+                pending.push_back({r.x,r.y,r.w/2,r.h});
+                pending.push_back({r.x+r.w/2,r.y,r.w-r.w/2,r.h});
+            } else {
+                pending.push_back({r.x,r.y,r.w,r.h/2});
+                pending.push_back({r.x,r.y+r.h/2,r.w,r.h-r.h/2});
+            }
+            continue;
+        }
+        D3D11_VIEWPORT vp{float(r.x),float(r.y),float(r.w),float(r.h),0,1};
+        ctx->RSSetViewports(1,&vp);
+        ctx->RSSetState(m_rs_cull_none.Get());
+        ctx->IASetInputLayout(nullptr);
+        ctx->VSSetShader(m_vs_fullscreen.Get(),nullptr,0);
+        ctx->PSSetShader(lists.composite.Get(),nullptr,0);
+        ctx->PSSetShaderResources(0,2,inputs);
+        ctx->OMSetDepthStencilState(m_ds_none.Get(),0);
+        ctx->OMSetBlendState(m_bs_premul_alpha.Get(),blend,0xffffffffu);
+        ctx->OMSetRenderTargets(1,m_msaa_color_rtv.GetAddressOf(),nullptr);
+        ctx->Draw(3,0);
+        ++draws;
+        ctx->PSSetShaderResources(0,2,none);
+    }
+    ctx->RSSetViewports(1,&whole);
+    return true;
+}
+
+bool GpuRenderer::ensure_oit_locked() {
+    if (m_oit.blend) return true;
+    // Keep the feature lazy. Failure must not publish a partial target set.
+    Transparency next;
+    const bool ms = m_msaa_samples>1;
+    if (FAILED(m_device->CreatePixelShader(g_oit_weighted_dxbc,sizeof(g_oit_weighted_dxbc),nullptr,&next.accumulate)) ||
+        FAILED(m_device->CreatePixelShader(ms ? g_oit_resolve_ms_dxbc : g_oit_resolve_dxbc,
+            ms ? sizeof(g_oit_resolve_ms_dxbc) : sizeof(g_oit_resolve_dxbc),nullptr,&next.resolve))) return false;
+
+    D3D11_BLEND_DESC bd{};
+    bd.IndependentBlendEnable=TRUE;
+    auto& sum=bd.RenderTarget[0];
+    sum.BlendEnable=TRUE;
+    sum.SrcBlend=sum.SrcBlendAlpha=sum.DestBlend=sum.DestBlendAlpha=D3D11_BLEND_ONE;
+    sum.BlendOp=sum.BlendOpAlpha=D3D11_BLEND_OP_ADD;
+    sum.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+    auto& reveal=bd.RenderTarget[1];
+    reveal=sum;
+    reveal.SrcBlend=reveal.SrcBlendAlpha=D3D11_BLEND_ZERO;
+    reveal.DestBlend=D3D11_BLEND_INV_SRC_COLOR;
+    reveal.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_RED;
+    if (FAILED(m_device->CreateBlendState(&bd,&next.blend))) return false;
+
+    D3D11_TEXTURE2D_DESC td{};
+    m_msaa_color->GetDesc(&td);
+    td.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+    for (int j=0;j<2;++j) {
+        td.Format=j==0 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R32_FLOAT;
+        ComPtr<ID3D11Texture2D> target;
+        if (FAILED(m_device->CreateTexture2D(&td,nullptr,&target)) ||
+            FAILED(m_device->CreateRenderTargetView(target.Get(),nullptr,&next.rtv[j])) ||
+            FAILED(m_device->CreateShaderResourceView(target.Get(),nullptr,&next.srv[j]))) return false;
+    }
+    m_oit=std::move(next);
+    m_rt_bytes+=uint64_t(td.Width)*td.Height*td.SampleDesc.Count*12;
+    return true;
+}
+
 bool GpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0 || width > kMaxCanvasDim || height > kMaxCanvasDim) return false;
     if (m_rt_width == width && m_rt_height == height && m_msaa_color_rtv && m_msaa_dsv &&
@@ -1074,6 +1224,28 @@ bool GpuRenderer::upload_model_to_gpu_locked(ID3D11DeviceContext* ctx, const Cpu
     out.vb_dynamic = has_morphs;
     out.materials  = cpu.materials;
     out.submeshes  = cpu.submeshes;
+    // Static bind-pose bounds. Transparent ordering is optional, keeping the
+    // original material order for authored models that rely on it.
+    out.submesh_centers.clear();
+    if (cpu.submeshes.size() > 1) {
+        out.submesh_centers.reserve(cpu.submeshes.size());
+        for (const auto& sub : cpu.submeshes) {
+            XMVECTOR lo = XMVectorReplicate(FLT_MAX);
+            XMVECTOR hi = XMVectorReplicate(-FLT_MAX);
+            const size_t end = (std::min)(cpu.indices.size(), size_t(sub.index_offset) + sub.index_count);
+            for (size_t i = sub.index_offset; i < end; ++i) {
+                const auto index = cpu.indices[i];
+                if (index >= cpu.vertices.size()) continue;
+                const auto* xyz = cpu.vertices[index].pos;
+                const auto pt = XMVectorSet(xyz[0], xyz[1], xyz[2], 1.0f);
+                lo = XMVectorMin(lo, pt);
+                hi = XMVectorMax(hi, pt);
+            }
+            XMFLOAT3 mid{};
+            XMStoreFloat3(&mid, XMVectorLerp(lo, hi, 0.5f));
+            out.submesh_centers.push_back(mid);
+        }
+    }
     out.skeleton   = cpu.skeleton;
     if (has_morphs) {
         out.morph_targets = cpu.morph_targets;
@@ -1294,7 +1466,7 @@ int GpuRenderer::draw_model_main_locked(
     bool is_shadow_catcher,
     bool use_skinning,
     uint32_t bone_count,
-    bool alpha_blend_pass)
+    bool alpha_blend_pass, const XMMATRIX* view)
 {
     CBObject cbo{};
     XMStoreFloat4x4(&cbo.world, world);
@@ -1317,13 +1489,30 @@ int GpuRenderer::draw_model_main_locked(
     const bool is_wire = (req.shading_mode == 1);
     int draws = 0;
 
-    for (const auto& sub : model.submeshes) {
+    std::vector<std::pair<float, size_t>> order;
+    if (view && req.sort_transparent && alpha_blend_pass && !model.submesh_centers.empty()) {
+        const XMMATRIX world_view = world * *view;
+        order.reserve(model.submesh_centers.size());
+        for (size_t i = 0; i < model.submesh_centers.size(); ++i) {
+            const auto c = XMLoadFloat3(&model.submesh_centers[i]);
+            const float z = XMVectorGetZ(XMVector3TransformCoord(c, world_view));
+            order.emplace_back(std::isfinite(z) ? z : 0.0f, i);
+        }
+        // Right-handed view: smaller Z is farther. Index breaks ties deterministically.
+        std::sort(order.begin(), order.end());
+    }
+    for (size_t i = 0; i < model.submeshes.size(); ++i) {
+        const auto& sub = model.submeshes[order.empty() ? i : order[i].second];
         if (sub.index_count < 3) continue;
         const auto& mat = (sub.material_index >= 0 && static_cast<size_t>(sub.material_index) < model.materials.size())
             ? model.materials[static_cast<size_t>(sub.material_index)]
             : model.materials[0];
 
-        bool sub_is_blend = is_shadow_catcher || (mat.alpha_mode == AlphaMode::Blend) || (!is_ground && req.opacity < 0.995f);
+        // The legacy cutoff writes depth and loses all rear contributions.
+        // Keep that behavior outside the opt-in PBR fragment-list path.
+        const float opaque_at = (req.exact_oit && req.shading_mode == 0) ? 1.0f : 0.995f;
+        const bool sub_is_blend = is_shadow_catcher || (mat.alpha_mode == AlphaMode::Blend) ||
+                                  (!is_ground && req.opacity < opaque_at);
         if (sub_is_blend != alpha_blend_pass) continue;
 
         CBMaterial cbm{};
@@ -1445,6 +1634,11 @@ bool GpuRenderer::render(ID3D11Texture2D* target_tex, const RenderRequest& req) 
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     if (!ensure_device_locked(dev.Get())) return false;
     if (!ensure_render_targets_locked(target_desc.Width, target_desc.Height)) return false;
+
+    const bool sorted = req.exact_oit && req.shading_mode==0;
+    const bool weighted = !sorted && req.weighted_oit && req.shading_mode==0;
+    if (sorted && !ensure_lists_locked()) return false;
+    if (weighted && !ensure_oit_locked()) return false;
 
     // Acquire Canonical Full-Pipeline RAII State Guard
     D3D11StateGuard guard(ctx.Get());
@@ -1761,7 +1955,39 @@ bool GpuRenderer::render(ID3D11Texture2D* target_tex, const RenderRequest& req) 
         if (ground_model && use_shadow_catcher) {
             total_draws += draw_model_main_locked(ctx.Get(), *ground_model, ground_world, req, true, true, false, 0, true);
         }
-        total_draws += draw_model_main_locked(ctx.Get(), *model, model_world, req, false, false, use_skinning, dq.active_bones, true);
+        if (sorted) {
+            if (!draw_sorted_locked(ctx.Get(),*model,model_world,req,use_skinning,dq.active_bones,total_draws)) {
+                guard.unbind_hazards();
+                if (timer_started) m_gpu_timer.end(ctx.Get());
+                return false;
+            }
+        } else if (!weighted) {
+            total_draws += draw_model_main_locked(ctx.Get(), *model, model_world, req, false, false, use_skinning, dq.active_bones, true, &view);
+        } else {
+            const float one[4]={1,1,1,1};
+            ID3D11RenderTargetView* targets[]={m_oit.rtv[0].Get(),m_oit.rtv[1].Get()};
+            ctx->ClearRenderTargetView(targets[0],bf);
+            ctx->ClearRenderTargetView(targets[1],one);
+            ctx->OMSetRenderTargets(2,targets,m_msaa_dsv.Get());
+            ctx->OMSetBlendState(m_oit.blend.Get(),bf,0xFFFFFFFFu);
+            ctx->PSSetShader(m_oit.accumulate.Get(),nullptr,0);
+            int layers = draw_model_main_locked(ctx.Get(),*model,model_world,req,false,false,use_skinning,dq.active_bones,true);
+            total_draws+=layers;
+            if (layers>0) {
+                ctx->OMSetRenderTargets(1,m_msaa_color_rtv.GetAddressOf(),nullptr);
+                ctx->OMSetDepthStencilState(m_ds_none.Get(),0);
+                ctx->OMSetBlendState(m_bs_premul_alpha.Get(),bf,0xFFFFFFFFu);
+                ctx->RSSetState(m_rs_cull_none.Get());
+                ctx->IASetInputLayout(nullptr);
+                ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                ctx->VSSetShader(m_vs_fullscreen.Get(),nullptr,0);
+                ctx->PSSetShader(m_oit.resolve.Get(),nullptr,0);
+                ID3D11ShaderResourceView* inputs[]={m_oit.srv[0].Get(),m_oit.srv[1].Get()};
+                ctx->PSSetShaderResources(m_msaa_samples>1 ? 2 : 0,2,inputs);
+                ctx->Draw(3,0);
+                ++total_draws;
+            }
+        }
 
         guard.unbind_hazards();
     }
@@ -1891,6 +2117,7 @@ bool GpuRenderer::render(ID3D11Texture2D* target_tex, const RenderRequest& req) 
 
     // Update AOV Bus v2 Metadata
     m_last_aov_meta.struct_size = static_cast<uint32_t>(sizeof(Aul2AovMeta));
+    m_depth_stamp = aul2box_bus::current_render;
     m_last_aov_meta.frame_id    = ++m_frame_counter;
     m_last_aov_meta.width       = target_desc.Width;
     m_last_aov_meta.height      = target_desc.Height;
@@ -1974,6 +2201,20 @@ void GpuRenderer::shutdown() {
         std::lock_guard<std::mutex> lk(m_gpu_mtx);
         release_device_resources_locked();
     }
+}
+
+ID3D11ShaderResourceView* GpuRenderer::acquire_depth(
+        ID3D11Device* dev, const Aul2RenderStamp* wanted, Aul2DepthInfo* out) const {
+    if (!out || out->struct_size < sizeof(*out) || !dev) return nullptr;
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (dev != m_device.Get() || !m_resolved_depth_srv || !aul2box_bus::same_render(m_depth_stamp, wanted)) return nullptr;
+    if (!(m_last_aov_meta.flags & aul2box_bus::kAovFlagValid)) return nullptr;
+    out->meta = m_last_aov_meta;
+    out->encoding = 1;
+    out->stamp = m_depth_stamp;
+    auto* result = m_resolved_depth_srv.Get();
+    result->AddRef();
+    return result;
 }
 
 ID3D11ShaderResourceView* GpuRenderer::get_last_depth_srv() const noexcept {

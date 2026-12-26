@@ -126,10 +126,36 @@ void KWeightFilter::configure(int sample_rate) noexcept {
     }
 }
 
+static const double absolute_gate = std::pow(10.0, (-70.0 + 0.691) / 10.0);
+
+void DynamicsState::meter_block(double z) noexcept {
+    if (!(z > absolute_gate)) return;
+    const auto bucket = [](double energy) {
+        return size_t(std::clamp(int(1000.0 * std::log10(energy / absolute_gate)), 0, 13999));
+    };
+    auto& b = integrated_bins_[bucket(z)];
+    b.sum += z;
+    ++b.count;
+    integ_energy_sum_ += z;
+    ++integ_block_count_;
+    const double gate = std::max(absolute_gate, 0.1 * integ_energy_sum_ / double(integ_block_count_));
+    double energy = 0;
+    uint64_t count = 0;
+    // Only blocks in the 0.01 LU bin straddling the gate need approximation.
+    for (size_t i = bucket(gate); i < integrated_bins_.size(); ++i) {
+        const auto& bin = integrated_bins_[i];
+        if (bin.sum > double(bin.count)*gate) {
+            energy += bin.sum;
+            count += bin.count;
+        }
+    }
+    integrated_lufs_ = count ? -0.691 + 10.0 * std::log10(energy / double(count)) : -70;
+}
+
 static double compute_bs1770_gated_lufs(const std::vector<double>& block_z) noexcept {
     if (block_z.empty()) return -70.0;
 
-    const double abs_thresh = std::pow(10.0, (-70.0 + 0.691) / 10.0);
+    const double abs_thresh = absolute_gate;
     double sum_abs = 0.0;
     size_t cnt_abs = 0;
     for (double z : block_z) {
@@ -304,6 +330,7 @@ void DynamicsState::reset(int sample_rate) noexcept {
     ring_100ms_filled_ = 0;
     integ_energy_sum_  = 0.0;
     integ_block_count_ = 0;
+    integrated_bins_.assign(14000, EnergyBin{});
     momentary_lufs_    = -70.0;
     short_term_lufs_   = -70.0;
     integrated_lufs_   = -70.0;
@@ -318,6 +345,7 @@ void DynamicsState::reset(int sample_rate) noexcept {
     la_seq_ = 0;
     la_pos_ = 0;
     la_len_ = std::clamp(static_cast<int>(std::lround(0.003 * sr)), 1, kMaxLookahead - 1);
+    post_hist_l_.fill(0); post_hist_r_.fill(0);
     tp_hist_l_.fill(0.0f);
     tp_hist_r_.fill(0.0f);
     lim_gain_ = 1.0;
@@ -490,13 +518,8 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
                 short_term_lufs_ = (st_z > 1.0e-12) ? (-0.691 + 10.0 * std::log10(st_z)) : -70.0;
                 dynamic_range_lu_ = (active_hops >= 2) ? clamp_d(hi_lufs - lo_lufs, 0.0, 40.0) : 0.0;
 
-                const double abs_gate = std::pow(10.0, (-70.0 + 0.691) / 10.0);
-                if (z > abs_gate) {
-                    integ_energy_sum_ += z;
-                    ++integ_block_count_;
-                    const double iz = integ_energy_sum_ / static_cast<double>(integ_block_count_);
-                    integrated_lufs_ = -0.691 + 10.0 * std::log10(std::max(iz, 1.0e-12));
-                }
+                if (m_cnt == 4) meter_block(m_z);
+                else integrated_lufs_ = momentary_lufs_;
             }
 
             if (p.lufs_enable) {
@@ -538,11 +561,14 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
         simd_true_peak_4x_fir12_block(tp_pad_r_.data(), n, tbl.phase1, tbl.phase2, tbl.phase3, tp_pk_r_.data());
     }
 
-    const int desired_la = std::clamp(
+    // A 12-tap interpolator sees a sample in eleven subsequent windows.
+    // Keep that minimum causal delay even at nominal zero lookahead.
+    const int desired_la = !p.limiter_enable ? 0 : std::clamp(
         static_cast<int>(std::lround(clamp_d(p.lookahead_ms, 0.0, 10.0) * 0.001 * fs)),
-        0, kMaxLookahead - 1);
+        11, kMaxLookahead - 1);
     if (desired_la != la_len_) {
         la_len_ = desired_la;
+        lim_gain_ = 1.0;
         la_l_.fill(0.0f);
         la_r_.fill(0.0f);
         la_max_dq_.clear();
@@ -552,10 +578,8 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
 
     const double ceiling_lin = db_to_lin(clamp_d(p.ceiling_db, -6.0, 0.0));
     const double lim_rel_c   = std::exp(-1.0 / (0.060 * fs));
-    const double lim_atk_c   = (la_len_ > 1) ? std::exp(-3.0 / static_cast<double>(la_len_)) : 0.0;
     const float  c_f         = static_cast<float>(ceiling_lin);
 
-    float block_max_tp = 0.0f;
     for (int i = 0; i < n; ++i) {
         float out_l = l[i];
         float out_r = stereo ? r[i] : out_l;
@@ -575,7 +599,7 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
                 la_pos_ = (la_pos_ + 1) % la_len_;
 
                 // O(1) amortized monotonic deque sliding-window maximum!
-                window_pk = la_max_dq_.push_and_max(++la_seq_, cur_tp, static_cast<uint64_t>(la_len_));
+                window_pk = la_max_dq_.push_and_max(++la_seq_, cur_tp, static_cast<uint64_t>(la_len_ + 1));
             }
 
             const float inst_pk = std::max(std::fabs(delayed_l), std::fabs(delayed_r));
@@ -585,30 +609,34 @@ void DynamicsState::process_block(float* l, float* r, int n, int sample_rate, co
                                            ? (ceiling_lin / static_cast<double>(eff_pk))
                                            : 1.0;
 
-            lim_gain_ = (target_gain < lim_gain_)
-                            ? (lim_atk_c * lim_gain_ + (1.0 - lim_atk_c) * target_gain)
-                            : (lim_rel_c * lim_gain_ + (1.0 - lim_rel_c) * target_gain);
-
-            const double max_safe_gain = (inst_pk > c_f && inst_pk > 1.0e-12f)
-                                             ? (ceiling_lin / static_cast<double>(inst_pk))
-                                             : 1.0;
-            const double final_g = std::min(lim_gain_, max_safe_gain);
+            // Attack inside the lookahead window, never slew through a peak.
+            // Release cannot exceed the gain permitted by the current window.
+            lim_gain_ = std::min(target_gain, lim_rel_c * lim_gain_ + (1.0 - lim_rel_c)*target_gain);
+            const double final_g = lim_gain_;
             const double cur_gr  = -lin_to_db(final_g);
             if (cur_gr > max_gr_db) max_gr_db = cur_gr;
 
             out_l = std::clamp(static_cast<float>(static_cast<double>(delayed_l) * final_g), -c_f, c_f);
             out_r = std::clamp(static_cast<float>(static_cast<double>(delayed_r) * final_g), -c_f, c_f);
 
-            const float post_tp = std::min(c_f, static_cast<float>(static_cast<double>(cur_tp) * final_g));
-            if (post_tp > block_max_tp) block_max_tp = post_tp;
-        } else {
-            if (cur_tp > block_max_tp) block_max_tp = cur_tp;
         }
 
         l[i] = sanitize_output_sample(out_l);
         if (stereo) r[i] = sanitize_output_sample(out_r);
     }
 
+    // Meter the actual delayed output with independent FIR history, including
+    // block boundaries. Never clamp telemetry to the requested ceiling.
+    auto measure_output = [&](const float* samples, auto& hist) {
+        auto* buf = tp_pad_l_.data();
+        std::memcpy(buf, hist.data(), 11 * sizeof(float));
+        std::memcpy(buf+11, samples, size_t(n)*sizeof(float));
+        std::memcpy(hist.data(), buf+n, 11 * sizeof(float));
+        simd_true_peak_4x_fir12_block(buf, n, tbl.phase1, tbl.phase2, tbl.phase3, tp_pk_l_.data());
+        return *std::max_element(tp_pk_l_.begin(),tp_pk_l_.begin()+n);
+    };
+    float block_max_tp = measure_output(l,post_hist_l_);
+    if (stereo) block_max_tp = std::max(block_max_tp,measure_output(r,post_hist_r_));
     true_peak_dbtp_    = lin_to_db(static_cast<double>(block_max_tp));
     gain_reduction_db_ = clamp_d(max_gr_db, 0.0, 48.0);
 }

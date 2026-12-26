@@ -937,6 +937,26 @@ local rrx, rry, rrz = vec3_norm(vec3_cross(0.0, -1.0, 0.0, nfx, nfy, nfz))
 local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
 cam.ux, cam.uy, cam.uz = nux, nuy, nuz
 obj.setoption("camera_param", cam)
+local function load_aul2box()
+    local ok, m = pcall(require, "aul2box")
+    if ok and m then return m end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, m = pcall(require, "aul2box")
+    package.path = old_path
+    return (ok and m) or nil
+end
+
+local B = load_aul2box()
+if B and B.bus and B.bus.stamp_render then
+    local bus = B.bus.raw()
+    bus.camera_info = bus.camera_info or {}
+    bus.camera_info[obj.layer or 1] = B.bus.stamp_render({
+        camera={x=cam.x,y=cam.y,z=cam.z,tx=tx,ty=ty,tz=tz,d=cam.d}
+    }, obj)
+end
 
 @自動追従
 --information:Aul2Box 自動追従 (独立遅延・多点巡回ツアー・ロール継承・カメラ状態保存/読込)

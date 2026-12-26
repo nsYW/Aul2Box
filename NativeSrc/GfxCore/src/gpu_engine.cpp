@@ -1,19 +1,19 @@
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
-#include "../shaders/generated/jfa_seed_dxbc.hpp"
-#include "../shaders/generated/jfa_step_dxbc.hpp"
-#include "../shaders/generated/jfa_sdf_dxbc.hpp"
-#include "../shaders/generated/rc_2d_cascade_dxbc.hpp"
-#include "../shaders/generated/rc_2d_resolve_dxbc.hpp"
-#include "../shaders/generated/kawase_down_dxbc.hpp"
-#include "../shaders/generated/kawase_up_dxbc.hpp"
-#include "../shaders/generated/kuwahara_tensor_h_dxbc.hpp"
-#include "../shaders/generated/kuwahara_tensor_v_dxbc.hpp"
-#include "../shaders/generated/kuwahara_aniso_dxbc.hpp"
-#include "../shaders/generated/fluid_maccormack_dxbc.hpp"
-#include "../shaders/generated/fluid_vorticity_proj_dxbc.hpp"
-#include "../shaders/generated/agx_lut3d_spectral_dxbc.hpp"
+#include "jfa_seed_dxbc.hpp"
+#include "jfa_step_dxbc.hpp"
+#include "jfa_sdf_dxbc.hpp"
+#include "rc_2d_cascade_dxbc.hpp"
+#include "rc_2d_resolve_dxbc.hpp"
+#include "kawase_down_dxbc.hpp"
+#include "kawase_up_dxbc.hpp"
+#include "kuwahara_tensor_h_dxbc.hpp"
+#include "kuwahara_tensor_v_dxbc.hpp"
+#include "kuwahara_aniso_dxbc.hpp"
+#include "fluid_maccormack_dxbc.hpp"
+#include "fluid_vorticity_proj_dxbc.hpp"
+#include "agx_lut3d_spectral_dxbc.hpp"
 
 namespace gfxcore {
 
@@ -141,7 +141,7 @@ struct alignas(16) CBFluidProj {
     float    dt;
     float    vorticity;
     float    viscosity;
-    float    pad0;
+    uint32_t paired;
 };
 static_assert(sizeof(CBFluidProj) == 32 && sizeof(CBFluidProj) % 16 == 0);
 
@@ -372,6 +372,22 @@ void GpuEngine::shutdown() {
 uint64_t GpuEngine::vram_used_bytes() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     return m_vram_used_bytes;
+}
+
+static void fluid_dimensions(uint32_t& sw, uint32_t& sh) {
+    while (sw > 1024u || sh > 1024u) {
+        sw = (std::max)(16u, sw >> 1u);
+        sh = (std::max)(16u, sh >> 1u);
+    }
+}
+
+int GpuEngine::fluid_frame(int64_t id, uint32_t w, uint32_t h, bool paired, bool multigrid) const {
+    fluid_dimensions(w, h);
+    std::lock_guard<std::mutex> lock(m_gpu_mtx);
+    const auto it = m_fluid_sims.find(id);
+    if (it == m_fluid_sims.end()) return -1;
+    const auto& state = *it->second;
+    return state.width == w && state.height == h && state.paired == paired && state.multigrid == multigrid ? state.last_frame : -1;
 }
 
 int GpuEngine::active_fluid_count() const {
@@ -1323,10 +1339,7 @@ GpuEngine::FluidSimState* GpuEngine::get_or_create_fluid_locked(
     ID3D11DeviceContext* ctx, int64_t sim_id, uint32_t w, uint32_t h, bool force_reset) {
     uint32_t sw = w;
     uint32_t sh = h;
-    while (sw > 1024u || sh > 1024u) {
-        sw = (std::max)(16u, sw >> 1u);
-        sh = (std::max)(16u, sh >> 1u);
-    }
+    fluid_dimensions(sw, sh);
 
     ++m_tick;
     auto it = m_fluid_sims.find(sim_id);
@@ -1416,6 +1429,14 @@ bool GpuEngine::run_fluid_step_locked(
         ~ScopedFluidUse() noexcept { if (s) s->in_use = false; }
     } fluid_pin(st);
 
+    if (st->paired != p.paired || st->multigrid != p.multigrid) {
+        clear_fluid_gpu_locked(ctx, st);
+        st->snapshots.clear();
+        st->snap_bytes = 0;
+        st->last_frame = -1;
+        st->paired = p.paired;
+        st->multigrid = p.multigrid;
+    }
     // Opportunistically harvest any completed async staging ring slots (ZERO stall!)
     harvest_fluid_snapshots_nonblocking_locked(ctx, st);
 
@@ -1423,44 +1444,12 @@ bool GpuEngine::run_fluid_step_locked(
     const uint32_t sh = st->height;
     const float dt = clamp_f(p.dt, 0.0005f, 0.1f);
 
-    bool need_step = true;
-    int  steps_to_run = 1;
-    int  start_step_frame = safe_frame;
-
-    if (!explicit_reset && st->last_frame == safe_frame && safe_frame >= 0) {
-        need_step = false;
-        steps_to_run = 0;
-    } else if (!explicit_reset && safe_frame < st->last_frame) {
-        if (restore_fluid_snapshot_locked(ctx, st, safe_frame)) {
-            if (st->last_frame == safe_frame) {
-                need_step = false;
-                steps_to_run = 0;
-            } else {
-                steps_to_run = (std::min)(safe_frame - st->last_frame, FluidSimState::kSnapInterval);
-                start_step_frame = safe_frame - steps_to_run + 1;
-            }
-        } else {
-            clear_fluid_gpu_locked(ctx, st);
-            st->last_frame = -1;
-            steps_to_run = (safe_frame == 0) ? 1 : (std::min)(safe_frame + 1, FluidSimState::kSnapInterval);
-            start_step_frame = safe_frame - steps_to_run + 1;
-        }
-    } else if (safe_frame == 0 && (explicit_reset || st->last_frame != 0)) {
+    if (safe_frame < st->last_frame && !restore_fluid_snapshot_locked(ctx, st, safe_frame)) {
         clear_fluid_gpu_locked(ctx, st);
-        st->snapshots.clear();
-        st->snap_bytes = 0;
         st->last_frame = -1;
-        steps_to_run = 1;
-        start_step_frame = 0;
-    } else if (st->last_frame >= 0 && safe_frame > st->last_frame + 1) {
-        steps_to_run = (std::min)(safe_frame - st->last_frame, FluidSimState::kSnapInterval);
-        start_step_frame = safe_frame - steps_to_run + 1;
-    } else {
-        steps_to_run = 1;
-        start_step_frame = safe_frame;
     }
-
-    if (need_step && steps_to_run > 0) {
+    // A cold seek must include the initial splat (frame zero).
+    if (st->last_frame < safe_frame) {
         ScopedTex sdf_obs;
         ID3D11ShaderResourceView* obs_srv = nullptr;
         uint32_t use_obs = 0u;
@@ -1480,6 +1469,15 @@ bool GpuEngine::run_fluid_step_locked(
         ScopedTex tmp0 = acquire_tex_locked(sw, sh, DXGI_FORMAT_R16G16B16A16_FLOAT);
         ScopedTex tmp1 = acquire_tex_locked(sw, sh, DXGI_FORMAT_R16G16B16A16_FLOAT);
         if (!tmp0 || !tmp1) return false;
+
+        // Coarse correction is only valid on an unmasked, even rectangular grid.
+        // Reserve the three pooled textures once for the entire replay.
+        ScopedTex residual, correction[2];
+        if (p.multigrid && !use_obs && !(sw%2) && !(sh%2) && sw>=16 && sh>=16 && p.pressure_iters>=12) {
+            residual = acquire_tex_locked(sw/2, sh/2, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            for (auto& t : correction) t = acquire_tex_locked(sw/2, sh/2, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            if (!residual || !correction[0] || !correction[1]) return false;
+        }
 
         auto advect_maccormack = [&](ID3D11ShaderResourceView* vel_srv,
                                      ID3D11ShaderResourceView* field_in_srv,
@@ -1515,8 +1513,8 @@ bool GpuEngine::run_fluid_step_locked(
             }
         };
 
-        for (int step_i = 0; step_i < steps_to_run; ++step_i) {
-            const int cur_f = start_step_frame + step_i;
+        while (st->last_frame < safe_frame) {
+            const int cur_f = st->last_frame + 1;
 
             {
                 int vi = st->vel_idx;
@@ -1538,6 +1536,14 @@ bool GpuEngine::run_fluid_step_locked(
                 cb.splat_dye[1] = clamp_f(p.dye_g, 0.0f, 100.0f);
                 cb.splat_dye[2] = clamp_f(p.dye_b, 0.0f, 100.0f);
                 cb.splat_dye[3] = 1.0f;
+                if (p.replay && cur_f < safe_frame && size_t(cur_f) < p.replay->size()) {
+                    const auto& f = (*p.replay)[cur_f];
+                    cb.splat_x = clamp_f(f.u, 0, 1); cb.splat_y = clamp_f(f.v, 0, 1);
+                    cb.splat_fx = clamp_f(f.fx, -4000, 4000); cb.splat_fy = clamp_f(f.fy, -4000, 4000);
+                    cb.splat_dye[0] = clamp_f(f.r, 0, 100);
+                    cb.splat_dye[1] = clamp_f(f.g, 0, 100);
+                    cb.splat_dye[2] = clamp_f(f.b, 0, 100);
+                }
 
                 ID3D11ShaderResourceView*  srvs[1] = { st->vel_srv[vi].Get() };
                 ID3D11UnorderedAccessView* uavs[1] = { st->vel_uav[vn].Get() };
@@ -1576,11 +1582,19 @@ bool GpuEngine::run_fluid_step_locked(
                 st->vel_idx = vn;
             }
 
+            auto advect_velocity = [&]() {
+                int vi = st->vel_idx;
+                int vn = 1 - vi;
+                advect_maccormack(st->vel_srv[vi].Get(), st->vel_srv[vi].Get(), st->vel_uav[vn].Get(), 0.995f);
+                st->vel_idx = vn;
+            };
+            if (p.paired) advect_velocity();
             {
                 int vi = st->vel_idx;
                 CBFluidProj cb{};
                 cb.width        = sw;
                 cb.height       = sh;
+                cb.paired       = p.paired ? 1u : 0u;
                 cb.pass_mode    = 2u;
                 cb.use_obstacle = use_obs;
                 cb.dt           = dt;
@@ -1589,15 +1603,39 @@ bool GpuEngine::run_fluid_step_locked(
                 ID3D11UnorderedAccessView* uavs_d[1] = { st->div_uav.Get() };
                 dispatch_cs_locked(ctx, guard, m_cs_fluid_proj.Get(), &cb, sizeof(cb), srvs_d, 3, uavs_d, 1, sw, sh, true);
 
-                int iters = clamp_i(p.pressure_iters, 4, 48);
-                cb.pass_mode = 3u;
-                for (int k = 0; k < iters; ++k) {
+                const int iters = clamp_i(p.pressure_iters, 4, 48);
+                auto pressure_pass = [&](unsigned mode, bool coarse, ID3D11ShaderResourceView* a,
+                                         ID3D11ShaderResourceView* b, ID3D11UnorderedAccessView* dest) {
+                    cb.pass_mode = mode;
+                    cb.width = coarse ? sw/2 : sw;
+                    cb.height = coarse ? sh/2 : sh;
+                    ID3D11ShaderResourceView* views[] = {a,b,obs_srv};
+                    dispatch_cs_locked(ctx,guard,m_cs_fluid_proj.Get(),&cb,sizeof(cb),views,3,&dest,1,cb.width,cb.height,true);
+                };
+                auto fine = [&](int steps) {
+                    for (int k=0; k<steps; ++k) {
+                        int pi = st->press_idx;
+                        pressure_pass(3,false,st->press_srv[pi].Get(),st->div_srv.Get(),st->press_uav[1-pi].Get());
+                        st->press_idx = 1-pi;
+                    }
+                };
+                if (residual) {
+                    // Keep the dispatch count fixed. Smooth both sides of the correction.
+                    fine(3);
                     int pi = st->press_idx;
-                    int pn = 1 - pi;
-                    ID3D11ShaderResourceView*  srvs_p[3] = { st->press_srv[pi].Get(), st->div_srv.Get(), obs_srv };
-                    ID3D11UnorderedAccessView* uavs_p[1] = { st->press_uav[pn].Get() };
-                    dispatch_cs_locked(ctx, guard, m_cs_fluid_proj.Get(), &cb, sizeof(cb), srvs_p, 3, uavs_p, 1, sw, sh, true);
-                    st->press_idx = pn;
+                    pressure_pass(5,true,st->press_srv[pi].Get(),st->div_srv.Get(),residual->uav.Get());
+                    const float zero[4]={};
+                    ctx->ClearUnorderedAccessViewFloat(correction[0]->uav.Get(),zero);
+                    int cur=0;
+                    for (int k=0; k<iters-8; ++k) {
+                        pressure_pass(3,true,correction[cur]->srv.Get(),residual->srv.Get(),correction[1-cur]->uav.Get());
+                        cur=1-cur;
+                    }
+                    pressure_pass(6,false,st->press_srv[pi].Get(),correction[cur]->srv.Get(),st->press_uav[1-pi].Get());
+                    st->press_idx = 1-pi;
+                    fine(3);
+                } else {
+                    fine(iters);
                 }
 
                 int vn = 1 - vi;
@@ -1608,12 +1646,7 @@ bool GpuEngine::run_fluid_step_locked(
                 st->vel_idx = vn;
             }
 
-            {
-                int vi = st->vel_idx;
-                int vn = 1 - vi;
-                advect_maccormack(st->vel_srv[vi].Get(), st->vel_srv[vi].Get(), st->vel_uav[vn].Get(), 0.995f);
-                st->vel_idx = vn;
-            }
+            if (!p.paired) advect_velocity();
             {
                 int di = st->dye_idx;
                 int dn = 1 - di;

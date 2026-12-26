@@ -152,6 +152,7 @@ endif()
 string(SUBSTRING "${_raw}" ${_pos} -1 _decl)
 string(REPLACE "${_needle}" "inline constexpr unsigned char ${VAR}[]" _decl "${_decl}")
 string(STRIP "${_decl}" _decl)
+string(REGEX REPLACE "[ \t]+\n" "\n" _decl "${_decl}")
 
 get_filename_component(_src_name "${SRC}" NAME)
 set(_content
@@ -254,9 +255,7 @@ set(AUL2_COMMON_LINK_OPTIONS
 macro(aul2_compile_hlsl _target _hlsl_rel _profile _entry _var_name _out_hpp_name)
     set(_src_abs "${CMAKE_CURRENT_SOURCE_DIR}/${_hlsl_rel}")
     set(_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders/generated")
-    set(_src_mirror_dir "${CMAKE_CURRENT_BINARY_DIR}/src")
     file(MAKE_DIRECTORY "${_gen_dir}")
-    file(MAKE_DIRECTORY "${_src_mirror_dir}")
 
     set(_build_out "${_gen_dir}/${_out_hpp_name}")
     if(AUL2_UPDATE_IN_TREE_DXBC)
@@ -294,11 +293,33 @@ macro(aul2_compile_hlsl _target _hlsl_rel _profile _entry _var_name _out_hpp_nam
     target_sources(${_target} PRIVATE "${_build_out}")
     target_include_directories(${_target} PRIVATE
         "${_gen_dir}"
-        "${_src_mirror_dir}"
     )
 endmacro()
 
+# Localized MSVC /showIncludes can be unreadable to Ninja when the terminal
+# and compiler use different code pages. Keep project inputs explicit even then.
+function(aul2_project_dependencies target plugin)
+    if(NOT CMAKE_GENERATOR MATCHES "Ninja")
+        return()
+    endif()
+    file(GLOB headers CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+        "${CMAKE_SOURCE_DIR}/NativeSrc/PublicSDK/*.hpp" "${AVIUTL2_SDK_DIR}/*.h")
+    get_target_property(inputs ${plugin} SOURCES)
+    list(FILTER inputs INCLUDE REGEX "_dxbc[.]hpp$")
+    get_target_property(sources ${target} SOURCES)
+    foreach(source IN LISTS sources)
+        if(source MATCHES "[.]cpp$")
+            set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${headers}")
+            if(source MATCHES "(gpu_.*|test_.*)[.]cpp$")
+                set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${inputs}")
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
 function(aul2_configure_native_binary _target _suffix _stage_dest)
+    aul2_project_dependencies(${_target} ${_target})
     set_target_properties(${_target} PROPERTIES
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED ON
@@ -353,6 +374,8 @@ function(aul2_add_native_test _test_name _plugin_target _src_file)
         /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OPT:REF /OPT:ICF /INCREMENTAL:NO
     )
     add_dependencies(${_test_name} ${_plugin_target})
+    aul2_project_dependencies(${_test_name} ${_plugin_target})
+    target_include_directories(${_test_name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders/generated")
 
     if(_T_PASS_DLL_ARG STREQUAL "FALSE")
         add_test(NAME ${_test_name}
@@ -382,3 +405,9 @@ add_subdirectory(NativeSrc/ParticleFX)
 add_subdirectory(NativeSrc/PerfOpt)
 add_subdirectory(NativeSrc/SmartFX)
 add_subdirectory(NativeSrc/TextVec)
+
+if(AUL2_BUILD_TESTS)
+    aul2_add_native_test(test_params GfxCore NativeSrc/PublicSDK/tests/test_params.cpp PASS_DLL_ARG FALSE)
+    aul2_add_native_test(test_state_guard GfxCore NativeSrc/PublicSDK/tests/test_state_guard.cpp
+        PASS_DLL_ARG FALSE LIBS d3d11)
+endif()

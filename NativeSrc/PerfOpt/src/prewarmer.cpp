@@ -1,4 +1,5 @@
 #include "prewarmer.hpp"
+#include "prewarm_media.hpp"
 #include "memory_governor.hpp"
 #include "telemetry_hub.hpp"
 
@@ -9,7 +10,7 @@ namespace {
 struct LookaheadScanCtx {
     EDIT_INFO                 info{};
     int                       end_frame = 0;
-    std::vector<std::wstring> media_paths;
+    std::vector<std::pair<std::wstring, MediaKind>> media_paths;
 };
 
 void lookahead_read_cb(void* param, EDIT_SECTION* edit) {
@@ -50,9 +51,13 @@ void lookahead_read_cb(void* param, EDIT_SECTION* edit) {
                     if (p_utf8 && p_utf8[0] != '\0') {
                         std::string copy(p_utf8);
                         std::wstring w = utf8_to_wide(copy.c_str());
-                        if (!w.empty() &&
-                            std::find(ctx->media_paths.begin(), ctx->media_paths.end(), w) == ctx->media_paths.end()) {
-                            ctx->media_paths.push_back(std::move(w));
+                        if (w.empty()) continue;
+                        const auto kind = prewarm_kind(edit->get_effect_name ? edit->get_effect_name(eh) : nullptr, w);
+                        if (kind == MediaKind::unknown) continue;
+                        auto item = std::make_pair(std::move(w), kind);
+                        auto& paths = ctx->media_paths;
+                        if (std::find(paths.begin(), paths.end(), item) == paths.end()) {
+                            paths.push_back(std::move(item));
                         }
                     }
                 }
@@ -60,15 +65,6 @@ void lookahead_read_cb(void* param, EDIT_SECTION* edit) {
         }
     } catch (...) {
     }
-}
-
-bool is_image_ext(const std::wstring& path) {
-    size_t dot = path.find_last_of(L'.');
-    if (dot == std::wstring::npos) return false;
-    std::wstring ext = path.substr(dot + 1);
-    for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
-    return ext == L"png" || ext == L"jpg" || ext == L"jpeg" || ext == L"webp" ||
-           ext == L"bmp" || ext == L"tga" || ext == L"tif" || ext == L"tiff";
 }
 
 }
@@ -172,7 +168,7 @@ void AsyncPrewarmer::run_prewarm_batch() {
         return;
     }
 
-    for (const auto& path : scan.media_paths) {
+    for (const auto& [path, kind] : scan.media_paths) {
         {
             std::lock_guard<std::mutex> lk(m_mtx);
             if (m_stop || m_dirty) return;
@@ -195,20 +191,8 @@ void AsyncPrewarmer::run_prewarm_batch() {
             continue;
         }
 
-        if (is_image_ext(path)) {
-            if (g_cache->get_image_file_cache) {
-                auto ref = g_cache->get_image_file_cache(path.c_str());
-                if (ref && g_telemetry) {
-                    g_telemetry->note_prewarm_item();
-                }
-            }
-        } else {
-            if (g_cache->get_video_file_info) {
-                VIDEO_INFO vi{};
-                if (g_cache->get_video_file_info(path.c_str(), &vi, sizeof(vi)) && g_telemetry) {
-                    g_telemetry->note_prewarm_item();
-                }
-            }
+        if (prewarm_file(*g_cache, kind, path.c_str()) && g_telemetry) {
+            g_telemetry->note_prewarm_item();
         }
     }
 }

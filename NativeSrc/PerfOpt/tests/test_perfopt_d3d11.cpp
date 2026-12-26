@@ -41,6 +41,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "../src/prewarm_media.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -426,6 +427,35 @@ int wmain(int argc, wchar_t** argv) {
     std::wprintf(L"=== PerfOpt.aux2 Live Hardware D3D11 Verification Harness ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
 
+    {
+        using namespace sopt;
+        static int audio_calls = 0, video_calls = 0;
+        CACHE_HANDLE cache{};
+        cache.get_audio_file_info = [](LPCWSTR, AUDIO_INFO* info, int size) {
+            ++audio_calls;
+            return info && size == sizeof(AUDIO_INFO);
+        };
+        cache.get_video_file_info = [](LPCWSTR, VIDEO_INFO* info, int size) {
+            ++video_calls;
+            return info && size == sizeof(VIDEO_INFO);
+        };
+        auto warm = [&](LPCWSTR effect, LPCWSTR path) {
+            return prewarm_file(cache, prewarm_kind(effect, path), path);
+        };
+        CHECK(warm(L"音声ファイル", L"tiny.wav") && warm(nullptr, L"音声.WaV") &&
+              warm(L"音声ファイル", L"clip.mp4") && warm(L"音声ファイル", L"no_extension") &&
+              audio_calls == 4 && video_calls == 0, "Audio prefetch uses only the audio decoder");
+        CHECK(warm(L"動画ファイル", L"clip.mp4") && warm(nullptr, L"clip.AVI") &&
+              video_calls == 2, "Video handles remain available for the same container");
+        CHECK(prewarm_kind(nullptr, L"still.PNG") == MediaKind::image &&
+              !warm(L"Custom", L"test.cube") && !warm(nullptr, L"dir.mp4/unknown"),
+              "Image and unrelated parameters never enter the video decoder");
+        cache.get_audio_file_info = nullptr;
+        CHECK(!warm(nullptr, L"tiny.wav") && video_calls == 2, "Missing audio API has no video fallback");
+        cache.get_audio_file_info = [](LPCWSTR, AUDIO_INFO*, int) { return false; };
+        CHECK(!warm(nullptr, L"tiny.wav") && video_calls == 2, "Failed audio read has no video fallback");
+    }
+
     ID3D11Device*        raw_dev = nullptr;
     ID3D11DeviceContext* raw_ctx = nullptr;
     D3D_FEATURE_LEVEL    fl{};
@@ -652,6 +682,185 @@ int wmain(int argc, wchar_t** argv) {
         return f_disp->func_proc_video(&fpv);
     };
 
+    // Host views may be missing independently. Compare every FP16 bit against
+    // the copy-only path, including odd edge groups and a bound host RTV.
+    {
+        auto blur = find_mod_fn(L"prepare_fast_blur");
+        auto compare_paths = [&](bool keep) -> bool {
+            constexpr UINT w=1921, h=1081, stride=w*4;
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width=w; td.Height=h;
+            td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
+            td.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+            td.Usage=D3D11_USAGE_STAGING;
+            td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+            ComPtr<ID3D11Texture2D> staging;
+            if (FAILED(raw_dev->CreateTexture2D(&td,nullptr,&staging))) return false;
+            td.Usage=D3D11_USAGE_DEFAULT;
+            td.CPUAccessFlags=0;
+            std::vector<uint16_t> src(stride*h), ref(stride*h);
+            for (UINT i=0; i<w*h; ++i) {
+                src[4*i]=float_to_half(float(i%77)/39);
+                src[4*i+1]=float_to_half(float(i%31)/40);
+                src[4*i+2]=float_to_half(float(i%7)/10);
+                src[4*i+3]=float_to_half(float(1+i%64)/64);
+            }
+            D3D11_SUBRESOURCE_DATA init{src.data(),stride*2,0};
+            for (UINT flags=0; flags<4; ++flags) {
+                td.BindFlags=D3D11_BIND_RENDER_TARGET;
+                if (flags&1) td.BindFlags|=D3D11_BIND_SHADER_RESOURCE;
+                if (flags&2) td.BindFlags|=D3D11_BIND_UNORDERED_ACCESS;
+                ComPtr<ID3D11Texture2D> target;
+                ComPtr<ID3D11RenderTargetView> rtv,bound;
+                if (FAILED(raw_dev->CreateTexture2D(&td,&init,&target)) ||
+                    FAILED(raw_dev->CreateRenderTargetView(target.Get(),nullptr,&rtv))) return false;
+                raw_ctx->OMSetRenderTargets(1,rtv.GetAddressOf(),nullptr);
+                g_active_obj_tex=target.Get();
+                obj.width=w; obj.height=h;
+                g_call=MockModCall{};
+                g_call.num_args={7.25,-.33,1.,keep ? 1. : 0.};
+                blur(&mp);
+                const bool ok=g_call.res_int>0 && dispatch_token(g_call.res_int,72+flags);
+                raw_ctx->OMGetRenderTargets(1,&bound,nullptr);
+                raw_ctx->OMSetRenderTargets(0,nullptr,nullptr);
+                g_active_obj_tex=hdr_tex.Get();
+                obj.width=kW; obj.height=kH;
+                if (!ok || bound.Get()!=rtv.Get()) return false;
+                raw_ctx->CopyResource(staging.Get(),target.Get());
+                D3D11_MAPPED_SUBRESOURCE map{};
+                if (FAILED(raw_ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&map))) return false;
+                bool same=true;
+                for (UINT y=0;y<h;++y) {
+                    auto row=static_cast<const BYTE*>(map.pData)+y*map.RowPitch;
+                    if (!flags) std::memcpy(ref.data()+y*stride,row,stride*2);
+                    else if (std::memcmp(ref.data()+y*stride,row,stride*2)) same=false;
+                }
+                raw_ctx->Unmap(staging.Get(),0);
+                if (!same) return false;
+            }
+            if (keep) for (UINT i=3;i<stride*h;i+=4) if (src[i]!=ref[i]) return false;
+            return ref!=src;
+        };
+        CHECK(blur && compare_paths(false),"Direct Gaussian and all fallback views match bitwise and restore the RTV");
+        CHECK(blur && compare_paths(true),"Keep Alpha preserves every FP16 alpha across all four host view combinations");
+    }
+
+    const bool tail_bench=argc>2 && std::wcscmp(argv[2],L"--tail-bench")==0;
+    if (tail_bench || (argc>2 && std::wcscmp(argv[2],L"--blur-bench")==0)) {
+        const int count=tail_bench ? 120 : 20;
+        auto fn_blur = find_mod_fn(L"prepare_fast_blur");
+        auto measure = [&](int w,int h,int radius) -> bool {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width=w; td.Height=h;
+            td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
+            td.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+            td.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET|D3D11_BIND_UNORDERED_ACCESS;
+            ComPtr<ID3D11Texture2D> target,source,readback;
+            if (FAILED(raw_dev->CreateTexture2D(&td,nullptr,&target)) ||
+                FAILED(raw_dev->CreateTexture2D(&td,nullptr,&source))) return false;
+            std::vector<uint16_t> line(w*4);
+            for(int y=0;y<h;++y) {
+                for(int x=0;x<w;++x) {
+                    line[4*x]=float_to_half(float((x+3*y)%383)/127);
+                    line[4*x+1]=float_to_half(float((x^y)&255)/255);
+                    line[4*x+2]=float_to_half(float(y&255)/255);
+                    line[4*x+3]=float_to_half(1.f);
+                }
+                D3D11_BOX box{0,UINT(y),0,UINT(w),UINT(y+1),1};
+                raw_ctx->UpdateSubresource(source.Get(),0,&box,line.data(),w*8,0);
+            }
+            g_active_obj_tex=target.Get();
+            obj.width=w; obj.height=h;
+            ComPtr<ID3D11Query> disjoint,q0,q1;
+            D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT,0};
+            if (FAILED(raw_dev->CreateQuery(&desc,&disjoint))) return false;
+            desc.Query=D3D11_QUERY_TIMESTAMP;
+            if (FAILED(raw_dev->CreateQuery(&desc,&q0)) || FAILED(raw_dev->CreateQuery(&desc,&q1))) return false;
+            std::vector<double> times;
+            for(int n=(tail_bench ? -12 : -3);n<count;++n) {
+                raw_ctx->CopyResource(target.Get(),source.Get());
+                g_call=MockModCall{};
+                g_call.num_args={double(radius),0.0,1.0,0.0};
+                fn_blur(&mp);
+                raw_ctx->Begin(disjoint.Get());
+                raw_ctx->End(q0.Get());
+                const bool ok=g_call.res_int>0 && dispatch_token(g_call.res_int,100+n);
+                raw_ctx->End(q1.Get());
+                raw_ctx->End(disjoint.Get());
+                if (!ok) return false;
+                auto wait=[&](ID3D11Query* q,void* data,UINT bytes) {
+                    const auto limit=GetTickCount64()+10000;
+                    HRESULT rc=S_FALSE;
+                    while ((rc=raw_ctx->GetData(q,data,bytes,0))==S_FALSE && GetTickCount64()<limit) Sleep(0);
+                    return rc==S_OK;
+                };
+                D3D11_QUERY_DATA_TIMESTAMP_DISJOINT stamp{};
+                UINT64 begin=0,end=0;
+                if (!wait(disjoint.Get(),&stamp,sizeof(stamp)) || stamp.Disjoint || !stamp.Frequency ||
+                    !wait(q0.Get(),&begin,sizeof(begin)) || !wait(q1.Get(),&end,sizeof(end)) || end<=begin) return false;
+                if (n>=0) times.push_back(1000.0*double(end-begin)/double(stamp.Frequency));
+            }
+            td.Usage=D3D11_USAGE_STAGING;
+            td.BindFlags=0;
+            td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+            if (FAILED(raw_dev->CreateTexture2D(&td,nullptr,&readback))) return false;
+            raw_ctx->CopyResource(readback.Get(),target.Get());
+            D3D11_MAPPED_SUBRESOURCE map{};
+            if (FAILED(raw_ctx->Map(readback.Get(),0,D3D11_MAP_READ,0,&map))) return false;
+            uint64_t hash=14695981039346656037ULL;
+            for(int y=0;y<h;++y) {
+                auto row=reinterpret_cast<const uint16_t*>(static_cast<const BYTE*>(map.pData)+y*map.RowPitch);
+                for(int x=0;x<w*4;++x) hash=(hash^row[x])*1099511628211ULL;
+            }
+            raw_ctx->Unmap(readback.Get(),0);
+            if (tail_bench) {
+                for (double ms:times) std::printf("[SAMPLE] %.8f\n",ms);
+            }
+            std::sort(times.begin(),times.end());
+            std::printf("[GPU] %dx%d radius=%d n=%d p50=%.5f p95=%.5f p99=%.5f ms hash=%llu\n",
+                w,h,radius,count,.5*(times[count/2-1]+times[count/2]),times[count*95/100-1],
+                times[(count*99+99)/100-1],static_cast<unsigned long long>(hash));
+            return true;
+        };
+        for(int w:{1920,3840,7680}) for(int radius:{8,24}) {
+            if (tail_bench && (w!=7680 || radius!=8)) continue;
+            const bool ok=measure(w,w*9/16,radius);
+            g_active_obj_tex=hdr_tex.Get();
+            obj.width=kW; obj.height=kH;
+            CHECK(ok,"GPU timing & readback");
+        }
+    }
+
+    {
+        auto testRadius = [&](int mode, double rad) {
+            upload_fp16(raw_ctx, hdr_tex.Get(), make_hdr_test_scene(false));
+            g_call = MockModCall{};
+            if(mode==3){
+                g_call.num_args={0.8,0.5,1.5,rad,0.0,1.0,0.9,0.7,0.0};
+                find_mod_fn(L"prepare_fast_glow")(&mp);
+            }else{
+                g_call.num_args={rad,0.0,(double)mode,0.0};
+                find_mod_fn(L"prepare_fast_blur")(&mp);
+            }
+            CHECK(g_call.res_int>0 && dispatch_token(g_call.res_int,1),"radius test");
+            return readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+        };
+        auto compare=[&](int m1,double r1,int m2,double r2){
+            auto a=testRadius(m1,r1), b=testRadius(m2,r2);
+            float diff=0;
+            for(size_t i=0;i<a.size();++i){
+                diff=(std::max)(diff,std::abs(a[i].r-b[i].r));
+            }
+            std::printf("modes %d/%d radii %.2f/%.2f max_diff_red %.8f\n",m1,m2,r1,r2,diff);
+            return diff;
+        };
+        CHECK(compare(1,24,1,500)>0.001f, "Wide Gaussian kernel responds");
+        CHECK(compare(1,0,2,0)==0, "Zero radius bypass");
+        CHECK(compare(3,64,3,200)>0, "Glow supports larger radii");
+        const float delta=compare(3,16,3,31.5);
+        CHECK(delta>0 && compare(3,31.5,3,32)<delta, "Continuous glow across octave boundary");
+    }
+
     {
         auto fn_blur = find_mod_fn(L"prepare_fast_blur");
         CHECK(fn_blur != nullptr, "Resolved prepare_fast_blur");
@@ -660,7 +869,7 @@ int wmain(int argc, wchar_t** argv) {
         g_call = MockModCall{};
         g_call.num_args = { 8.0, 0.0, 1.0, 0.0 };
         fn_blur(&mp);
-        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastBlur (16x16 LDS Gaussian)");
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 0), "Dispatched FastBlur (32x8 / 8x32 LDS Gaussian)");
         auto out_g = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
         auto st_g  = analyze_output(out_g, base_scene);
         float edge_bleed = out_g[64 * kW + 22].r;

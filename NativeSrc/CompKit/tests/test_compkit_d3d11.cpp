@@ -809,6 +809,28 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(nf_rt == 0 && err_flow < err_dissolve * 0.65,
                   "Flow Retime midpoint strictly beats naive cross-dissolve with non_finite==0");
 
+            {
+                auto go=[&](int fr,float level,int instance){
+                    std::vector<Pixel4f> frameImg(kW*kH,{level,level,level,1});
+                    g_call=MockModCall{};
+                    g_call.arg0_is_table=true;
+                    g_call.tbl_num["mode"]=0;
+                    g_call.tbl_num["blend_t"]=0.5;
+                    g_call.tbl_num["instance_id"]=instance;
+                    upload_fp16(raw_ctx,hdr_tex.Get(),kW,kH,frameImg);
+                    fn_prep_retime(&mp);
+                    CHECK(g_call.res_int>0 && dispatch_tok(g_call.res_int,fr),"retime probe");
+                    auto img=readback_fp16(raw_ctx,hdr_tex.Get(),stg_tex.Get(),kW,kH);
+                    return img[kW*(kH/2)+kW/2].r;
+                };
+                go(9,0.2f,2501);
+                const float forward=go(10,0.5f,2501);
+                go(11,0.8f,2501);
+                CHECK(std::abs(forward-0.35f)<0.002f && go(10,0.5f,2501)==forward, "Reverse retime uses cached predecessor");
+                go(8,0.1f,2502);
+                CHECK(std::abs(go(10,0.5f,2502)-0.5f)<0.002f,"Retime gap bypasses unrelated frames");
+            }
+
             void* ud_mosh = f_retime->func_create(2002);
             fpv.userdata = ud_mosh;
             auto* sel_m = find_select_item(f_retime, L"Mode");

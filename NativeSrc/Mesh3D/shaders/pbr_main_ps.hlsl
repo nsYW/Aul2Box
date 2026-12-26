@@ -190,39 +190,8 @@ float3 apply_tonemap_linear(float3 hdr_rgb, uint mode) {
     return max(hdr_rgb, 0.0);
 }
 
-PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
-    PixelOutMRT pout;
-
-    float3 N_geom = normalize(pin.world_normal);
-    if (!is_front_face) {
-        N_geom = -N_geom;
-    }
-
-    uint frame_idx = (uint)max(g_render_params.y, 0.0);
-
-    // Shadow Catcher Ground Plane: premultiplied-alpha contact shadow over live AviUtl2 video
-    if (g_obj_flags.w != 0u) {
-        float shadow = 1.0;
-        if (g_light_count.x > 0u && g_lights[0].spot_outer_flags.y > 0.5) {
-            float3 L0 = normalize(g_lights[0].pos_or_dir_type.xyz);
-            float NdotL0 = max(dot(N_geom, L0), 0.1);
-            float4 shadow_coord = pin.light_pos;
-            if (g_shadow_params.w > 0.0) {
-                float3 offset_wp = pin.world_pos + N_geom * (g_shadow_params.w * (1.0 - saturate(NdotL0)));
-                shadow_coord = mul(g_light_view_proj, float4(offset_wp, 1.0));
-            }
-            shadow = sample_shadow_pcss(shadow_coord, NdotL0, pin.clip_pos.xy, frame_idx);
-        }
-        // Smooth radial vignette so ground plane borders dissolve invisibly into live footage
-        float2 centered_uv = pin.uv * 0.5 - 1.0;
-        float  edge_fade   = 1.0 - smoothstep(0.65, 0.98, length(centered_uv));
-        float  shadow_a    = saturate((1.0 - shadow) * saturate(g_pcss_ao_params.y) * edge_fade);
-        pout.color        = s3d_sanitize_hdr_color(float4(0.0, 0.0, 0.0, shadow_a));
-        pout.linear_depth = (shadow_a > 0.01) ? s3d_sanitize_depth(pin.view_depth_p.x) : 1e6;
-        pout.world_normal = (shadow_a > 0.01) ? float4(N_geom, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
-        return pout;
-    }
-
+PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint frame_idx) {
+    PixelOutMRT pout = (PixelOutMRT)0;
     float4 albedo_sample = g_tex_albedo.Sample(g_samp_pbr, pin.uv);
     float3 albedo_lin = (g_mat_flags.x != 0u) ? s3d_srgb_to_linear(albedo_sample.rgb) : float3(1.0, 1.0, 1.0);
     float  alpha      = g_base_color.a * ((g_mat_flags.x != 0u) ? albedo_sample.a : 1.0) * pin.color.a;
@@ -421,4 +390,81 @@ PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
     pout.linear_depth = s3d_sanitize_depth(pin.view_depth_p.x);
     pout.world_normal = float4(N, 1.0);
     return pout;
+}
+
+PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
+    PixelOutMRT pout;
+
+    float3 N_geom = normalize(pin.world_normal);
+    if (!is_front_face) {
+        N_geom = -N_geom;
+    }
+
+    uint frame_idx = (uint)max(g_render_params.y, 0.0);
+
+    // Shadow Catcher Ground Plane: premultiplied-alpha contact shadow over live AviUtl2 video
+    if (g_obj_flags.w != 0u) {
+        float shadow = 1.0;
+        if (g_light_count.x > 0u && g_lights[0].spot_outer_flags.y > 0.5) {
+            float3 L0 = normalize(g_lights[0].pos_or_dir_type.xyz);
+            float NdotL0 = max(dot(N_geom, L0), 0.1);
+            float4 shadow_coord = pin.light_pos;
+            if (g_shadow_params.w > 0.0) {
+                float3 offset_wp = pin.world_pos + N_geom * (g_shadow_params.w * (1.0 - saturate(NdotL0)));
+                shadow_coord = mul(g_light_view_proj, float4(offset_wp, 1.0));
+            }
+            shadow = sample_shadow_pcss(shadow_coord, NdotL0, pin.clip_pos.xy, frame_idx);
+        }
+        // Smooth radial vignette so ground plane borders dissolve invisibly into live footage
+        float2 centered_uv = pin.uv * 0.5 - 1.0;
+        float  edge_fade   = 1.0 - smoothstep(0.65, 0.98, length(centered_uv));
+        float  shadow_a    = saturate((1.0 - shadow) * saturate(g_pcss_ao_params.y) * edge_fade);
+        pout.color        = s3d_sanitize_hdr_color(float4(0.0, 0.0, 0.0, shadow_a));
+        pout.linear_depth = (shadow_a > 0.01) ? s3d_sanitize_depth(pin.view_depth_p.x) : 1e6;
+        pout.world_normal = (shadow_a > 0.01) ? float4(N_geom, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
+        return pout;
+    }
+
+    return shade_model(pin, is_front_face, N_geom, frame_idx);
+}
+
+// Weighted blended order-independent transparency. Depth affects the color
+// estimate only. Transmittance is the product of (1-alpha) at each sample.
+struct WeightedOutput {
+    float4 accumulation : SV_Target0;
+    float opacity : SV_Target1;
+};
+
+WeightedOutput ps_weighted(MainVSOut pin, bool front : SV_IsFrontFace) {
+    float3 normal = normalize(pin.world_normal) * (front ? 1.0 : -1.0);
+    PixelOutMRT fragment = shade_model(pin, front, normal, (uint)max(g_render_params.y, 0.0));
+    float alpha = saturate(fragment.color.a);
+    float weight = max(0.001, (0.05 + 0.95*alpha*alpha) / (1.0 + abs(pin.view_depth_p.x)));
+    WeightedOutput result;
+    result.accumulation = fragment.color * weight;
+    result.opacity = alpha;
+    return result;
+}
+
+#include "oit_lists.hlsli"
+RWStructuredBuffer<uint> heads : register(u0);
+RWStructuredBuffer<Layer> layers : register(u1);
+
+// The opaque depth buffer stays read-only. Only covered, visible samples
+// enter this list; no transparent fragment suppresses a later fragment.
+[earlydepthstencil]
+void ps_collect(MainVSOut pin, bool front : SV_IsFrontFace, uint sample_id : SV_SampleIndex) {
+    uint2 pixel=uint2(pin.clip_pos.xy);
+    if (any(pixel-origin>=extent)) return;
+    float3 normal=normalize(pin.world_normal)*(front ? 1.0:-1.0);
+    PixelOutMRT fragment=shade_model(pin,front,normal,(uint)max(g_render_params.y,0.0));
+    if (fragment.color.a<=0.0) return;
+    uint slot;
+    InterlockedAdd(heads[0],1,slot);
+    if (slot>=capacity) return;
+    Layer node;
+    node.rgba=fragment.color;
+    node.depth=pin.clip_pos.z;
+    InterlockedExchange(heads[head_index(pixel,sample_id)],slot+1,node.next);
+    layers[slot]=node;
 }

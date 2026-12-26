@@ -46,6 +46,7 @@ public:
 
     uint64_t vram_used_bytes() const;
     int      active_fluid_count() const;
+    int      fluid_frame(int64_t id, uint32_t w, uint32_t h, bool paired, bool multigrid) const;
     int      loaded_lut_count() const;
     uint32_t last_rc_cascades() const noexcept;
     ID3D11ShaderResourceView* get_stbn_srv() const noexcept;
@@ -123,6 +124,8 @@ private:
         uint64_t bytes      = 0;
         uint64_t last_tick  = 0;
         int      last_frame = -1;
+        bool     paired = false;
+        bool     multigrid = false;
         bool     in_use     = false;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           vel_tex[2];

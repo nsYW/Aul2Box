@@ -1,12 +1,14 @@
 # Aul2Box 扩展函数库完整参考手册
 
+> 以下索引保留 v1.0.0 的编号。RC4 新增 2 份脚本、7 个菜单入口和 2 个原生导出，详见[迁移与验证说明](CLASSIC_COMPATIBILITY.md)。
+
 > [English](../en/API_REFERENCE.md) | **简体中文** | [日本語](../ja/API_REFERENCE.md) | [한국어](../ko/API_REFERENCE.md) | [项目主页](../../README.zh-CN.md) | [用户说明书](USER_MANUAL.md) | [脚本开发指南](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > 本文档为 **Aul2Box (`_Aul2Box_AviUtl2`)** 的全量开发者参考手册，涵盖四大权威编程接口：
-> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 269 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
+> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 271 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
 > 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **211** 个 C++20/AVX2 原生脚本导出（原 `183` + 新增 `28` 个 2D 矢量/视觉/物理/生成导出）
 > 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **11 个 `--hidemenu` 分段 / 58 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
-> 4. **9 个 `.aux2` 原生插件**全部 **78** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 4. **9 个 `.aux2` 原生插件**全部 **87** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -37,7 +39,7 @@
   - [1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度](#122-统一-2d-原生核心封装bphys2d视觉ikai生成与-sdf_iq2d-gpu-调度)
 - [Section 2 — `obj.module("aul2box_core")` 全量 211 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-211-个-c20avx2-原生函数索引)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-58-个内置-hlsl-50-着色器接口表)
-- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（78 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口78-导出aul2box_bushpp-v20-与-d3d11stateguard)
+- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（87 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口87-导出aul2box_bushpp-v20-与-d3d11stateguard)
 
 ---
 
@@ -683,7 +685,7 @@ local B = load_aul2box()
 | 48 | `xpbd_create` | `(gx=0, gy=980, gz=0, floor_y=500, has_floor=true)` | `handle`；创建统一 XPBD 扩展位置动力学物理世界 |
 | 49 | `xpbd_add_rigid` | `(h, px,py,pz, vx,vy,vz, mass=1, radius=10, restitution=0.4)` | `int rigid_id`；添加球形刚体 |
 | 50 | `xpbd_add_cloth` | `(h, nx=10, ny=10, width=200, height=200, compliance=1e-6, bend_comp=1e-3)` | `int base_idx, int vert_count`；添加矩形布料网格（含距离与弯曲约束） |
-| 51 | `xpbd_add_softbody` | `(h, verts_xyz, tets_idx, compliance=1e-4)` | `int base_idx`；添加四面体弹性软体 |
+| 51 | `xpbd_add_softbody` | `(h, verts_xy, tris_idx, compliance=1e-4)` | `int base_idx`；添加二维三角网格弹性软体 |
 | 52 | `xpbd_fracture_voronoi` | `(h, width=400, height=400, num_sites=24, imp_x=0, imp_y=0, force=300, seed=101)` | `int spawned`；从冲击点生成 Voronoi 破碎刚体碎片 |
 | 53 | `xpbd_step_frame` | `(h, target_frame, fps=60, substeps=6)` | `int cur_frame`；确定性步进物理世界（`substeps ∈ [1,16]`） |
 | 54 | `xpbd_get_rigid` | `(h, rigid_id)` | `double[10]`；获取刚体位置、姿态四元数与速度状态 |
@@ -732,7 +734,7 @@ local B = load_aul2box()
 | 83 | `arap_create` | `(verts_xy, tris_idx, pin_indices)` | `handle`；预分解 2D As-Rigid-As-Possible Cholesky 刚性变形求解器 |
 | 84 | `arap_solve` | `(h, target_xy, iters=6)` | `double[] verts_xy`；迭代求解 ARAP 变形顶点（`iters ∈ [1,20]`） |
 | 85 | `ewa_warp_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, H9)` | `bool`；基于 3×3 单应矩阵 `H9` 的各向异性椭圆加权平均（EWA）抗锯齿重采样 |
-| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh)` | `bool`；高精度分离 Lanczos-3 缩放 |
+| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, antialias=false)` | `bool`；高精度分离 Lanczos-3 缩放 |
 | 87 | `edt_exact` | `(src_rgba, w, h, alpha_thresh=128)` | `handle`；Felzenszwalb-Huttenlocher $O(N)$ 精确欧氏有符号距离场（EDT） |
 | 88 | `sdf_sample` | `(h, x, y)` | `dist, nx, ny`；采样精确有符号距离与单位外法线 |
 | 89 | `dither_ostromoukhov` | `(rgba, w, h, levels=2)` | `bool`；Ostromoukhov 可变系数无虫纹误差扩散抖动（`levels ∈ [2,64]`） |
@@ -784,7 +786,7 @@ local B = load_aul2box()
 | 121 | `hilbert3d_encode` | `(x, y, z)` | `double code`；30-bit 3D Hilbert 空间填充曲线编码 |
 | 122 | `quat_slerp` | `(ax,ay,az,aw, bx,by,bz,bw, t=0.5)` | `qx, qy, qz, qw`；四元数球面插值（注意 `x,y,z,w` 序） |
 | 123 | `quat_squad` | `(q4_16doubles, t=0.5)` | `qx, qy, qz, qw`；4 四元数 $C^1$ 球面三次样条插值（SQUAD） |
-| 124 | `dual_quat_sclerp` | `(dq_a8, dq_b8, t=0.5)` | `double[8]`；双四元数 ScLERP 螺旋插值 |
+| 124 | `dual_quat_sclerp` | `(dq_a8, dq_b8, t=0.5, legacy=0)` | `double[8]`；双四元数 ScLERP 螺旋插值 |
 | 125 | `dual_num_eval` | `(op="sin", a, da=1, b=0, db=0)` | `val, dval`；对偶数单/二元自动微分算子求值 |
 | 126 | `svd3x3` | `(mat9)` | `double[9] U, double[3] S, double[9] V`；3×3 奇异值分解 |
 | 127 | `eigen_sym3x3` | `(mat9)` | `double[3] vals, double[9] vecs`；3×3 对称矩阵特征值/特征向量 |
@@ -800,7 +802,7 @@ local B = load_aul2box()
 
 | # | 函数名 | 参数 | 返回值与说明 |
 |---:|---|---|---|
-| 133 | `audio_fft` | `(pcm_arr, win_kind=0)` | `double[] mag, double[] phase`；实数 FFT 频谱幅度与相位（`win_kind`: `0`=Hann / `1`=Hamming / `2`=Blackman） |
+| 133 | `audio_fft` | `(pcm_arr, win_kind=0, amplitude=false)` | `double[] mag, double[] phase`；实数 FFT 频谱幅度与相位（`win_kind`: `0`=Hann / `1`=Blackman–Harris / `2`=Rectangular） |
 | 134 | `audio_mir_create` | `(sample_rate=48000)` | `handle`；创建带状态历史缓冲的音乐信息检索（MIR）上下文 |
 | 135 | `audio_cqt` | `(h, pcm_arr[, sr])` | `double[84] cqt_bins, double[12] chroma`；84 音阶十二平均律常数 Q 变换与 12 音级色度图 |
 | 136 | `audio_analyze` | `(h, pcm_arr[, sr, dt=1/60])` | `table`（9 键：3 频段能量、频谱通量、鼓点瞬态、RMS、质心等） |
@@ -1059,7 +1061,7 @@ obj.pixelshader(
 
 ---
 
-## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（78 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
+## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（87 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
 
 ### 4.1 两段式零拷贝 `::Dispatch` 调度范式
 
@@ -1086,9 +1088,11 @@ end
 
 ---
 
-### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 78 个）
+### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 87 个）
 
-#### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2`（16 个导出，调度滤镜 `PerfOpt::Dispatch`）
+8 个 GPU 模块均追加 `dispatch_status(token)`。在 `obj.effect` 后立即查询。0 为未知，1 为已提交，2 为未执行，3 为可能已部分写入，遇 3 请勿重复应用。GfxCore_GPU 另提供 `fluid_frame(id, width, height, paired, multigrid=false)`，返回已模拟到的帧，冷启动返回 −1。
+
+#### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2`（17 个导出，调度滤镜 `PerfOpt::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
@@ -1096,8 +1100,8 @@ end
 | `record_metric(name, us, gc_kb, draws, readbacks)` | `bool`；上报自定义性能样本至停靠监控面板 |
 | `record_alert(severity, text)` | `bool`；写入性能预警记录（`severity`: `0..2`） |
 | `get_metrics()` | `table { fps_est, last_us, ema_us, p95_us, max_us, vram_used_mb, vram_budget_mb, ram_mb, pool_kb, evictions, cache_gen, total_draws, total_readbacks, alert_count, pressure_level, shader_count }` |
-| `prepare_fast_blur(radius=8, aspect=0, quality=0, keep_alpha=false)` | `int token`；LDS 分离高斯 / Dual-Kawase 高速模糊（`quality`: `0..2`） |
-| `prepare_fast_glow(threshold=0.8, soft_knee=0.5, intensity=1.0, radius=24, blend_mode=0, tint_r=1, tint_g=1, tint_b=1, anamorphic=0)` | `int token`；Karis 防闪烁 HDR 辉光 |
+| `prepare_fast_blur(radius=8, aspect=0, quality=0, keep_alpha=false, legacy_radius=false)` | `int token`；LDS 分离高斯 / Dual-Kawase 高速模糊（`quality`: `0..2`） |
+| `prepare_fast_glow(threshold=0.8, soft_knee=0.5, intensity=1.0, radius=24, blend_mode=0, tint_r=1, tint_g=1, tint_b=1, anamorphic=0, legacy_radius=false)` | `int token`；Karis 防闪烁 HDR 辉光 |
 | `prepare_fast_outline(ol_w=6, ol_r=1, ol_g=1, ol_b=1, ol_a=1, sh_x=8, sh_y=8, sh_blur=10, sh_r=0, sh_g=0, sh_b=0, sh_a=0.65, alpha_thresh=0.5)` | `int token`；JFA+1 $O(\log N)$ 精确欧氏描边与投影 |
 | `prepare_anime4k(scale=1, filter_mode=0, strength=0.75, line_thin=0.25, anti_ring=0.85, cas_hdr=true)` | `int token`；缩放与 Anime4K/CAS 增强（`filter_mode`: `0..3`） |
 | `prepare_cas(strength=0.85, hdr_mode=true, scale=1.0)` | `int token`；FidelityFX CAS 对比度自适应锐化快捷入口 |
@@ -1109,7 +1113,7 @@ end
 | `purge_caches()` | `bool`；立即释放 `PerfOpt` 显存池并广播协同回收 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, pool_kb, has_hidemenu, has_read_section, has_event_listener, has_d3d_device, zero_copy_hdr }` |
 
-#### 2. `obj.module("CompKit")` — `CompKit.aux2`（13 个导出，调度滤镜 `CompKit::Dispatch`）
+#### 2. `obj.module("CompKit")` — `CompKit.aux2`（14 个导出，调度滤镜 `CompKit::Dispatch`）
 
 > 所有 `prepare_*` 均同时支持**单参数命名表 `{ ... }`** 与**位置参数**两种传参方式。
 
@@ -1129,12 +1133,12 @@ end
 | `clear_cache()` | `int freed_kb`；清理光流/SVGF 历史帧与临时纹理池 |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（10 个导出，调度滤镜 `GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（12 个导出，调度滤镜 `GfxCore::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
 | `prepare_radiance_cascades(num_cascades, interval_base, gi_intensity, emission_boost, absorption, amb_r, amb_g, amb_b, luma_thresh)` | `int token`；2D Radiance Cascades 零拷贝全局光照 |
-| `prepare_fluid_step(sim_id, dt, viscosity, vorticity, dissipation, pressure_iters, splat_x, splat_y, splat_fx, splat_fy, splat_radius, dye_r, dye_g, dye_b, blend, reset, use_src_obstacle)` | `int token`；持久化显存 2D MacCormack 纳维-斯托克斯流体步进 |
+| `prepare_fluid_step(sim_id, dt, viscosity, vorticity, dissipation, pressure_iters, splat_x, splat_y, splat_fx, splat_fy, splat_radius, dye_r, dye_g, dye_b, blend, reset, use_src_obstacle, paired=false, splat_history=nil, multigrid=false)` | `int token`；持久化显存 2D MacCormack 纳维-斯托克斯流体步进 |
 | `prepare_kawase_bloom(threshold, soft_knee, intensity, radius, mip_levels, scatter, tint_r, tint_g, tint_b)` | `int token`；Jimenez 13-Tap 6-Mip 抗闪烁辉光 |
 | `prepare_kuwahara(radius, sharpness, eccentricity, alpha_aniso)` | `int token`；Kyprianidis 各向异性 8 扇区 Kuwahara 油画 |
 | `prepare_jfa_sdf(alpha_thresh, max_dist, output_mode, glow_strength, outline_width, glow_r, glow_g, glow_b)` | `int token`；JFA+1 欧氏 SDF 距离场与霓虹轮廓 |
@@ -1144,7 +1148,7 @@ end
 | `clear_vram_cache()` | `bool`；清空所有持久流体状态与显存池 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, vram_used_kb, active_fluid_sims, loaded_luts, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr }` |
 
-#### 4. `obj.module("ParticleFX")` — `ParticleFX.aux2`（6 个导出，调度滤镜 `ParticleFX::Dispatch`）
+#### 4. `obj.module("ParticleFX")` — `ParticleFX.aux2`（7 个导出，调度滤镜 `ParticleFX::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
@@ -1155,7 +1159,7 @@ end
 | `clear_cache()` | `bool`；释放持久化 GPU 粒子/MPM 显存缓冲 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_particles, max_vram_mb, vram_used_kb, active_particle_sims, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr, external_depth_linked, has_mpm_2d }` |
 
-#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2`（5 个导出，无 `::Dispatch`）
+#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2`（6 个导出，无 `::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
@@ -1165,17 +1169,17 @@ end
 | `live_bus()` | `table { frame_id, rms, peak, lufs_momentary, lufs_short, lufs_integrated, true_peak_dbtp, true_peak_hold_dbtp, gain_reduction_db, bass, mid, treble, beat, onset, bpm, pitch_hz, ... }`；零拷贝实时音频 MIR 与 EBU R128 响度快照 |
 | `get_capabilities()` | `table { api_version, host_version, avx2_enabled, has_cache_handle, has_edit_handle, msg_window_ready, filter_count, edit_menu_count, soundregister_queued, soundregister_applied }` |
 
-#### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2`（5 个导出，调度滤镜 `Mesh3D::Dispatch`）
+#### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2`（6 个导出，调度滤镜 `Mesh3D::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
-| `prepare_render(opts_tbl)` | `int token`；接收配置表渲染硬件 4×MSAA PBR 场景。常用键：`width`, `height`, `model_type` (`0..5`), `model_path` (`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`), `ground_plane`, `shading_mode` (`0..5`), `tx`/`ty`/`tz`, `rx`/`ry`/`rz`, `scale`, `anim_time`, `anim_clip`, `dq_twist`, `sync_camera`, `cam_scale`, `cam_yaw`/`cam_pitch`/`cam_dist`/`cam_fov`（或显式 `cam_x/y/z`, `target_x/y/z`, `cam_roll`）, `albedo_hex`/`metallic`/`roughness`/`anisotropy`/`clearcoat`/`iridescence`/`film_nm`, `key_azim`/`key_elev`/`key_intensity`/`key_hex`, `rim_intensity`/`rim_hex`, `ibl_intensity`, `cast_shadows`, `tonemap`, `exposure_ev` |
+| `prepare_render(opts_tbl)` | `int token`；接收配置表渲染硬件 4×MSAA PBR 场景。常用键：`width`, `height`, `model_type` (`0..5`), `model_path` (`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`), `ground_plane`, `sort_transparent`, `weighted_oit`, `exact_oit`, `shading_mode` (`0..5`), `tx`/`ty`/`tz`, `rx`/`ry`/`rz`, `scale`, `anim_time`, `anim_clip`, `dq_twist`, `sync_camera`, `cam_scale`, `cam_yaw`/`cam_pitch`/`cam_dist`/`cam_fov`（或显式 `cam_x/y/z`, `target_x/y/z`, `cam_roll`）, `albedo_hex`/`metallic`/`roughness`/`anisotropy`/`clearcoat`/`iridescence`/`film_nm`, `key_azim`/`key_elev`/`key_intensity`/`key_hex`, `rim_intensity`/`rim_hex`, `ibl_intensity`, `cast_shadows`, `tonemap`, `exposure_ev` |
 | `preload_mesh(path_utf8)` | `bool`；提前解析并缓存外部 3D 模型至内存/显存 |
 | `get_mesh_info(path_utf8)` | `table { vertices, indices, triangles, submeshes, materials, textures, bones, animations, valid }` |
 | `clear_cache()` | `bool`；释放已缓存的 3D 模型与 MSAA/Shadow 渲染目标 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, shadow_map_size, max_bones, cached_models, vram_used_kb, queue_pending, has_hidemenu, has_depth_export, hardware_pbr }` |
 
-#### 7. `obj.module("TextVec")` — `TextVec.aux2`（6 个导出，调度滤镜 `TextVec::Dispatch`）
+#### 7. `obj.module("TextVec")` — `TextVec.aux2`（7 个导出，调度滤镜 `TextVec::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
@@ -1186,7 +1190,7 @@ end
 | `clear_cache()` | `bool`；释放 MTSDF 字形图集与矢量文件缓存 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, dwrite_available, varfont_available, colr_available, mtsdf_tile_size, has_hidemenu, has_file_drop, vram_used_kb, cached_glyphs, cached_files }` |
 
-#### 8. `obj.module("SmartFX")` — `SmartFX.aux2`（9 个导出，调度滤镜 `SmartFX::Dispatch`）
+#### 8. `obj.module("SmartFX")` — `SmartFX.aux2`（10 个导出，调度滤镜 `SmartFX::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
@@ -1200,11 +1204,11 @@ end
 | `clear_cache()` | `bool`；释放共享深度/法线/抠像纹理与 DirectML/ONNX 会话缓存 |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, has_directml, has_ort, has_dml_ep, ort_api_version, cached_sessions, max_vram_mb, vram_used_kb, has_hidemenu, queue_capacity, queue_pending, has_depth_srv, has_normal_srv, has_matte_srv, zero_copy_hdr }` |
 
-#### 9. `obj.module("ColorIO")` — `ColorIO.aux2`（8 个导出，调度滤镜 `ColorIO::Dispatch`）
+#### 9. `obj.module("ColorIO")` — `ColorIO.aux2`（9 个导出，调度滤镜 `ColorIO::Dispatch`）
 
 | 函数签名 | 返回值与说明 |
 |---|---|
-| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`；37 参 ACES 2.0 / 10 Log IDT / Bradford WB / LGG / 6 扇区曲线 / `.cube` 3D LUT / 7 ODT 调色管线 |
+| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1, offset_r,g,b,m, peak_nits=1000, lut_path, lut_strength=0, lut_space=0, legacy_peak=0)` | `int token`；37 参 ACES 2.0 / 10 Log IDT / Bradford WB / LGG / 6 扇区曲线 / `.cube` 3D LUT / 7 ODT 调色管线 |
 | `prepare_scopes(use_oklab_vec=false, is_linear=false, hdr_ceil=1.25, stride=1, display_mode=-1)` | `int token`；驱动停靠窗「视频示波器」采集当前帧（4 路 LDS GPU 原子直方图） |
 | `get_last_scope_stats()` | `table { valid, total_pixels, hdr_over100_pixels, clip_zero_pixels, non_finite_pixels, max_luma, max_r, max_g, max_b, mean_luma, waveform_nonzero, parade_r_nonzero, parade_g_nonzero, parade_b_nonzero, vector_nonzero, cie_nonzero }` |
 | `get_project_prefs()` | `table { default_idt, default_odt, scope_mode, scope_vector_oklab, exr_compression, exr_half_float }` |

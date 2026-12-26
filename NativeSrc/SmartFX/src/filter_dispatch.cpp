@@ -1,4 +1,6 @@
 #include "common_smartfx.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -42,6 +44,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     AiCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
@@ -50,7 +53,9 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!tex) return true;
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    receipt.status = aul2_dispatch::failed;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    receipt.complete(g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0));
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -97,7 +102,8 @@ bool proc_video_anime4k(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -174,7 +180,8 @@ bool proc_video_depth_relight(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -243,7 +250,8 @@ bool proc_video_matting(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -284,7 +292,8 @@ bool proc_video_denoise(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -316,7 +325,8 @@ bool proc_video_frame_interp(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }
@@ -367,7 +377,8 @@ bool proc_video_inpaint(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    g_gpu_engine->execute_command(tex, frame, cmd, video->object ? video->object->effect_id : 0);
     return true;
     SAI_FILTER_CATCH(true)
 }

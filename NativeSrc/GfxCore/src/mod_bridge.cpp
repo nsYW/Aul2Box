@@ -1,4 +1,6 @@
 #include "common_gfxcore.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -12,56 +14,30 @@ namespace gfxcore {
 
 namespace {
 
+using Args = aul2_params::Arguments<g_host_version, kVerParamType>;
+
 bool is_param_table(SCRIPT_MODULE_PARAM* p, int idx) noexcept {
-    if (!p || !p->get_param_num || idx >= p->get_param_num()) return false;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        return p->get_param_type(idx) == PARAM_TYPE::TABLE;
-    }
-    return false;
+    return Args::table(p,idx);
 }
 
 float arg_f(SCRIPT_MODULE_PARAM* p, int idx, float def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_double) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-    }
-    return safe_finite_f(p->get_param_double(idx), def);
+    return Args::numeric(p,idx) && p->get_param_double ? safe_finite_f(p->get_param_double(idx), def) : def;
 }
 
 int arg_i(SCRIPT_MODULE_PARAM* p, int idx, int def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_int) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-    }
-    return p->get_param_int(idx);
+    return Args::integer(p,idx,def);
 }
 
 bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
-    if (!p || !p->get_param_num) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-        if (t == PARAM_TYPE::BOOLEAN && p->get_param_boolean) return p->get_param_boolean(idx);
-    }
-    if (p->get_param_int) return p->get_param_int(idx) != 0;
-    return def;
+    return Args::boolean(p,idx,def);
 }
 
 float tbl_f(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(idx, key);
-    if (!std::isfinite(v)) return def;
-    return static_cast<float>(v);
+    return aul2_params::table_float(p, idx, key, def);
 }
 
 int tbl_i(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
-    if (!p || !p->get_param_table_int) return def;
-    return p->get_param_table_int(idx, key);
+    return aul2_params::table_int(p, idx, key, def);
 }
 
 void push_enqueued(SCRIPT_MODULE_PARAM* p, const GpuCommand& cmd) {
@@ -134,6 +110,18 @@ void mod_prepare_fluid_step(SCRIPT_MODULE_PARAM* p) {
     f.blend            = clamp_f(arg_f(p, 14, f.blend), 0.0f, 8.0f);
     f.reset            = arg_b(p, 15, f.reset);
     f.use_src_obstacle = arg_b(p, 16, f.use_src_obstacle);
+    f.paired = arg_b(p, 17, false);
+    f.multigrid = f.paired && !f.use_src_obstacle && arg_b(p, 19, false);
+    if (is_param_table(p, 18) && p->get_param_array_num && p->get_param_array_double) {
+        const int n = p->get_param_array_num(18);
+        if (n < 0 || n > 7 * 1000000 || n % 7) { p->set_error("Invalid splat replay"); return; }
+        auto data = std::make_shared<std::vector<FluidStepParams::Splat>>();
+        data->reserve(n/7);
+        auto get = [&](int i) { return safe_finite_f(p->get_param_array_double(18, i), 0); };
+        for (int i = 0; i < n; i += 7)
+            data->push_back({get(i),get(i+1),get(i+2),get(i+3),get(i+4),get(i+5),get(i+6)});
+        f.replay = std::move(data);
+    }
 
     push_enqueued(p, cmd);
     AU2_MOD_CATCH(p)
@@ -328,7 +316,18 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_CATCH(p)
 }
 
+void mod_fluid_frame(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    const int w = arg_i(p, 1, 0), h = arg_i(p, 2, 0);
+    p->push_result_int(g_gpu_engine && w > 0 && h > 0
+        ? g_gpu_engine->fluid_frame(arg_i(p, 0, 1), uint32_t(w), uint32_t(h), arg_b(p, 3, false), arg_b(p, 4, false)) : -1);
+    AU2_MOD_CATCH(p)
+}
+
 SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
+    { L"fluid_frame", &mod_fluid_frame },
+    { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_radiance_cascades", &mod_prepare_radiance_cascades },
     { L"prepare_fluid_step",        &mod_prepare_fluid_step },
     { L"prepare_kawase_bloom",      &mod_prepare_kawase_bloom },

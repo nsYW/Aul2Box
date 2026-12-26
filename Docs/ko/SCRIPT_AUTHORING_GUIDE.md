@@ -1,5 +1,7 @@
 # AviUtl2 + Aul2Box Script2 제작 · 최적화 실전 가이드
 
+> 아래 색인은 v1.0.0의 번호를 유지합니다. RC4의 스크립트 파일 2개, 메뉴 7개 및 네이티브 함수 2개 추가 사항은 [이전 안내서(중국어)](../zh-CN/CLASSIC_COMPATIBILITY.md)를 참고하세요.
+
 > [English](../en/SCRIPT_AUTHORING_GUIDE.md) | [简体中文](../zh-CN/SCRIPT_AUTHORING_GUIDE.md) | [日本語](../ja/SCRIPT_AUTHORING_GUIDE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [API 레퍼런스](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **AviUtl ExEdit2(AviUtl2 / LuaJIT 2.1 / D3D11 FP16 프리멀티플라이드 선형 HDR)** 및 **Aul2Box** 위에서 크래시 제로 · GC 스터터 제로 · 엄격 HLSL 5.0 준수 Script2 스크립트를 작성하기 위한 실전 가이드입니다.

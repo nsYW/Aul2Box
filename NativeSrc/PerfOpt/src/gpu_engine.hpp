@@ -113,14 +113,14 @@ private:
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView>& out_uav);
 
     bool upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t size_bytes);
-    void dispatch_cs_locked(
+    [[nodiscard]] bool dispatch_cs_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ComputeShader* cs,
         const void* cb_data, size_t cb_size,
         ID3D11ShaderResourceView* const* srvs, UINT num_srvs,
         ID3D11UnorderedAccessView* const* uavs, UINT num_uavs,
         uint32_t width, uint32_t height,
-        bool bind_sampler);
+        bool bind_sampler, uint32_t group_x = 16, uint32_t group_y = 16);
 
     bool run_fast_blur_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,

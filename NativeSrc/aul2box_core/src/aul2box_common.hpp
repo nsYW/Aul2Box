@@ -1139,6 +1139,8 @@ void mod_prime_sieve(SCRIPT_MODULE_PARAM* p);
 void mod_clipboard_get(SCRIPT_MODULE_PARAM* p);
 void mod_clipboard_set(SCRIPT_MODULE_PARAM* p);
 void mod_ccl_label(SCRIPT_MODULE_PARAM* p);
+void mod_palette_quantize(SCRIPT_MODULE_PARAM* p);
+void mod_classic_filter(SCRIPT_MODULE_PARAM* p);
 void mod_kmeans_oklab(SCRIPT_MODULE_PARAM* p);
 
 // Group K: Frontier 2D MLS-MPM Continuum Physics (frontier_mpm.cpp)

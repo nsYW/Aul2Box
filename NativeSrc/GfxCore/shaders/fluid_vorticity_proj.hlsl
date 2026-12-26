@@ -10,7 +10,7 @@ cbuffer CBFluidProj : register(b0) {
     float g_dt;
     float g_vorticity;
     float g_viscosity;
-    float g_pad0;
+    uint g_paired;
 };
 
 Texture2D<float4>   g_tex0       : register(t0);
@@ -21,6 +21,12 @@ RWTexture2D<float4> g_out        : register(u0);
 
 float4 load_c(Texture2D<float4> tex, int2 p, int2 max_xy) {
     return au2_sanitize_hdr(tex.Load(int3(clamp(p, int2(0, 0), max_xy), 0)));
+}
+
+bool fluid_cell(int2 q, int2 hi) {
+    if (any(q < 0) || any(q > hi)) return false;
+    if (!g_use_obstacle) return true;
+    return g_sdf_obs.SampleLevel(g_samp_clamp, (float2(q)+0.5)/float2(hi+1), 0.0) >= -0.5;
 }
 
 [numthreads(8, 8, 1)]
@@ -75,6 +81,57 @@ void csmain(uint3 tid : SV_DispatchThreadID) {
         vel = lerp(vel, v_avg, visc_blend) + f_vort * g_dt;
         vel = clamp(vel, -2000.0, 2000.0);
         g_out[tid.xy] = au2_sanitize_hdr(float4(vel, 0.0, 0.0));
+        return;
+    }
+
+    // Face fluxes point right/up. Backward divergence times forward gradient
+    // gives precisely the pressure stencil, including closed solid faces.
+    if (g_paired && g_pass_mode == 5u) {
+        // Restrict r = b - Laplacian(p). Averaging a 2x2 cell and multiplying
+        // by the squared grid spacing (2h)^2 leaves the sum of residuals.
+        int2 hi = 2*max_xy + 1;
+        float residual = 0;
+        [unroll] for (int y=0; y<2; ++y) {
+            [unroll] for (int x=0; x<2; ++x) {
+                int2 q = 2*p + int2(x,y);
+                float c = load_c(g_tex0,q,hi).x;
+                // Fluxes through the four interior faces cancel in the sum.
+                residual += load_c(g_tex1,q,hi).x
+                          + (c-load_c(g_tex0,q+int2(2*x-1,0),hi).x)
+                          + (c-load_c(g_tex0,q+int2(0,2*y-1),hi).x);
+            }
+        }
+        g_out[tid.xy] = au2_sanitize_hdr(float4(residual,0,0,0));
+        return;
+    }
+    if (g_paired && g_pass_mode == 6u) {
+        float correction = g_tex1.SampleLevel(g_samp_clamp,uv,0).x;
+        g_out[tid.xy] = au2_sanitize_hdr(float4(load_c(g_tex0,p,max_xy).x+correction,0,0,0));
+        return;
+    }
+    if (g_paired && g_pass_mode >= 2u) {
+        if (is_solid) { g_out[tid.xy] = 0; return; }
+        int2 l = p-int2(1,0), r = p+int2(1,0), b = p-int2(0,1), t = p+int2(0,1);
+        float4 openFace = float4(fluid_cell(l,max_xy), fluid_cell(r,max_xy),
+                                 fluid_cell(b,max_xy), fluid_cell(t,max_xy));
+        float2 c = load_c(g_tex0,p,max_xy).xy;
+        float4 result = 0;
+        if (g_pass_mode == 2u) {
+            result.x = dot(openFace, float4(-load_c(g_tex0,l,max_xy).x, c.x,
+                                            -load_c(g_tex0,b,max_xy).y, c.y));
+        } else if (g_pass_mode == 3u) {
+            float4 neighbor = float4(load_c(g_tex0,l,max_xy).x, load_c(g_tex0,r,max_xy).x,
+                                     load_c(g_tex0,b,max_xy).x, load_c(g_tex0,t,max_xy).x);
+            float count = dot(openFace, float4(1,1,1,1));
+            float rhs = dot(openFace, neighbor) - load_c(g_tex1,p,max_xy).x;
+            // Weighted Jacobi damps the alternating pressure mode.
+            result.x = count > 0 ? lerp(c.x, rhs / max(1.0, count), 2.0/3.0) : 0;
+        } else {
+            float2 grad = float2(load_c(g_tex1,r,max_xy).x, load_c(g_tex1,t,max_xy).x)
+                        - load_c(g_tex1,p,max_xy).x;
+            result.xy = (c-grad) * openFace.yw;
+        }
+        g_out[tid.xy] = au2_sanitize_hdr(result);
         return;
     }
 

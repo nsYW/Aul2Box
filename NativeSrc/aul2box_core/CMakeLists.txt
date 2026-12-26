@@ -25,7 +25,9 @@ target_link_libraries(aul2box_core PRIVATE
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_aul2box_core.cpp")
     aul2_add_native_test(test_aul2box_core aul2box_core test_aul2box_core.cpp
-        PASS_DLL_ARG FALSE
         LIBS kernel32 user32 gdi32 ole32 oleaut32
     )
+    set_property(SOURCE test_aul2box_core.cpp APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_properties.hpp")
+    set_tests_properties(test_aul2box_core PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()

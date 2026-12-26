@@ -103,22 +103,23 @@
 --check@pt_reset:Reset Tracking,false
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local params = B and B.native_params or function(t) return t end
 local ok_mod, sc = pcall(obj.module, "CompKit")
 local has_native = (ok_mod and type(sc) == "table" and type(sc.prepare_rsmb) == "function")
 
 if has_native then
     local tok = 0
     if comp_mode == 0 then
-        tok = sc.prepare_rsmb({
+        tok = sc.prepare_rsmb(params({
             shutter_angle = rsmb_shutter,
             samples       = rsmb_samples,
             sensitivity   = rsmb_sens,
             max_blur_px   = rsmb_maxpx,
             center_weight = rsmb_center,
             viz_mode      = rsmb_viz,
-        })
+        }))
     elseif comp_mode == 1 then
-        tok = sc.prepare_retime_mosh({
+        tok = sc.prepare_retime_mosh(params({
             mode          = rt_mode,
             blend_t       = rt_blend,
             advect_scale  = rt_advect,
@@ -126,9 +127,9 @@ if has_native then
             block_size    = rt_block,
             motion_thresh = rt_thresh,
             reset_mosh    = rt_reset,
-        })
+        }))
     elseif comp_mode == 2 then
-        tok = sc.prepare_svgf({
+        tok = sc.prepare_svgf(params({
             temporal_strength = svgf_temp,
             clamp_sigma       = svgf_clamp,
             spatial_strength  = svgf_spat,
@@ -137,9 +138,9 @@ if has_native then
             deflicker         = svgf_deflick,
             atrous_passes     = svgf_passes,
             max_history       = svgf_maxh,
-        })
+        }))
     elseif comp_mode == 3 then
-        tok = sc.prepare_ibk_key({
+        tok = sc.prepare_ibk_key(params({
             screen_type    = ibk_screen,
             screen_hex     = ibk_col,
             screen_balance = ibk_bal,
@@ -155,9 +156,9 @@ if has_native then
             wrap_radius    = ibk_wrad,
             wrap_hex       = ibk_wcol,
             view_mode      = ibk_view,
-        })
+        }))
     elseif comp_mode == 4 then
-        tok = sc.prepare_optical_flares({
+        tok = sc.prepare_optical_flares(params({
             light_x     = fl_lx * 0.01,
             light_y     = fl_ly * 0.01,
             intensity   = fl_int,
@@ -172,9 +173,9 @@ if has_native then
             dirt_str    = fl_dirt,
             tint_hex    = fl_tint,
             flare_only  = fl_only,
-        })
+        }))
     elseif comp_mode == 5 then
-        tok = sc.prepare_z_defocus({
+        tok = sc.prepare_z_defocus(params({
             depth_source    = zd_src,
             invert_depth    = zd_inv,
             focal_depth     = zd_focal,
@@ -187,9 +188,9 @@ if has_native then
             barrel_ratio    = zd_barrel,
             depth_scale     = zd_dscale,
             viz_mode        = zd_viz,
-        })
+        }))
     elseif comp_mode == 6 and type(sc.prepare_stabilizer) == "function" then
-        tok = sc.prepare_stabilizer({
+        tok = sc.prepare_stabilizer(params({
             strength      = st_str,
             min_cutoff    = st_cut,
             beta          = st_beta,
@@ -200,18 +201,18 @@ if has_native then
             max_zoom      = st_maxz,
             border_mode   = st_border,
             reset_track   = st_reset,
-        })
+        }))
     elseif comp_mode == 7 and type(sc.prepare_planar_track) == "function" then
-        tok = sc.prepare_planar_track({
+        tok = sc.prepare_planar_track(params({
             output_mode = pt_mode,
             border_mode = pt_border,
             reset_track = pt_reset,
-        })
+        }))
     end
 
     if type(tok) == "number" and tok > 0 then
-        obj.effect("CompKit::Dispatch", "token", tok)
-        return
+        local ok = pcall(obj.effect, "CompKit::Dispatch", "token", tok)
+        if ok and (not B or not B.check_dispatch or B.check_dispatch(sc, tok, ok)) then return end
     end
 end
 

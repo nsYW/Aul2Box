@@ -1,4 +1,6 @@
 #include "common_mesh3d.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_params.hpp"
 #include "scene_types.hpp"
 #include "gpu_renderer.hpp"
 
@@ -12,12 +14,10 @@ namespace mesh3d {
 
 namespace {
 
+using Args = aul2_params::Arguments<g_host_version, kVerParamType>;
+
 bool is_param_table(SCRIPT_MODULE_PARAM* p, int idx) noexcept {
-    if (!p || !p->get_param_num || idx >= p->get_param_num()) return false;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        return p->get_param_type(idx) == PARAM_TYPE::TABLE;
-    }
-    return true;
+    return Args::table(p,idx,true);
 }
 
 bool has_table_str(SCRIPT_MODULE_PARAM* p, int idx, const char* key, std::string& out) {
@@ -28,33 +28,20 @@ bool has_table_str(SCRIPT_MODULE_PARAM* p, int idx, const char* key, std::string
     return true;
 }
 
-float tbl_f_pos(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(idx, key);
-    if (!std::isfinite(v) || v == 0.0) return def;
-    return static_cast<float>(v);
+float tbl_f_default(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
+    return aul2_params::number(p, idx, key, def);
 }
 
 float tbl_f_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(idx, key);
-    return std::isfinite(v) ? static_cast<float>(v) : def;
+    return aul2_params::table_float(p, idx, key, def);
 }
 
 int tbl_i_any(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
-    if (!p || !p->get_param_table_int) return def;
-    return p->get_param_table_int(idx, key);
+    return aul2_params::table_int(p, idx, key, def);
 }
 
 bool tbl_b_opt(SCRIPT_MODULE_PARAM* p, int idx, const char* key, bool def) noexcept {
-    if (!p) return def;
-    if (p->get_param_table_boolean) {
-        return p->get_param_table_boolean(idx, key);
-    }
-    if (p->get_param_table_int) {
-        return p->get_param_table_int(idx, key) != 0;
-    }
-    return def;
+    return aul2_params::table_bool(p, idx, key, def);
 }
 
 void unpack_hex_rgb(int hex, float rgb[3]) noexcept {
@@ -96,11 +83,14 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
 
         int no_norm = tbl_i_any(p, 0, "no_normalize", 0);
         req.auto_normalize = (no_norm == 0);
+        req.exact_oit = tbl_b_opt(p, 0, "exact_oit", false);
+        req.weighted_oit = tbl_b_opt(p, 0, "weighted_oit", false);
+        req.sort_transparent = tbl_b_opt(p, 0, "sort_transparent", false);
         req.ground_plane   = tbl_b_opt(p, 0, "ground_plane", true);
         req.shadow_catcher = tbl_b_opt(p, 0, "shadow_catcher", false);
-        req.shadow_catcher_opacity = clamp_f(tbl_f_pos(p, 0, "shadow_catcher_opacity", 0.78f), 0.0f, 1.0f);
+        req.shadow_catcher_opacity = clamp_f(tbl_f_default(p, 0, "shadow_catcher_opacity", 0.78f), 0.0f, 1.0f);
         float gy = tbl_f_any(p, 0, "ground_y", -1.35f);
-        if (gy != 0.0f) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
+        if (gy != 0.0f || tbl_f_any(p, 0, "has_ground_y", 0) == 1) req.ground_y = clamp_f(gy, -50.0f, 50.0f);
 
         req.shading_mode = clamp_i(tbl_i_any(p, 0, "shading_mode", 0), 0, 5);
 
@@ -110,7 +100,7 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.rx    = clamp_f(tbl_f_any(p, 0, "rx", 0.0f), -3600.0f, 3600.0f);
         req.ry    = clamp_f(tbl_f_any(p, 0, "ry", 0.0f), -3600.0f, 3600.0f);
         req.rz    = clamp_f(tbl_f_any(p, 0, "rz", 0.0f), -3600.0f, 3600.0f);
-        req.scale = clamp_f(tbl_f_pos(p, 0, "scale", 1.0f), 0.01f, 50.0f);
+        req.scale = clamp_f(tbl_f_default(p, 0, "scale", 1.0f), 0.01f, 50.0f);
 
         req.anim_time    = tbl_f_any(p, 0, "anim_time", 0.0f);
         req.anim_clip    = (std::max)(0, tbl_i_any(p, 0, "anim_clip", 0));
@@ -119,11 +109,11 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.morph_weight = clamp_f(tbl_f_any(p, 0, "morph_weight", 0.0f), 0.0f, 1.0f);
 
         req.sync_au2_camera = tbl_b_opt(p, 0, "sync_camera", false);
-        req.au2_cam_scale   = clamp_f(tbl_f_pos(p, 0, "cam_scale", 256.0f), 16.0f, 4096.0f);
+        req.au2_cam_scale   = clamp_f(tbl_f_default(p, 0, "cam_scale", 256.0f), 16.0f, 4096.0f);
         req.cam_yaw_deg     = tbl_f_any(p, 0, "cam_yaw", 25.0f);
         req.cam_pitch_deg   = clamp_f(tbl_f_any(p, 0, "cam_pitch", 18.0f), -88.0f, 88.0f);
-        req.cam_dist        = clamp_f(tbl_f_pos(p, 0, "cam_dist", 4.2f), 0.25f, 100.0f);
-        req.cam_fov_deg     = clamp_f(tbl_f_pos(p, 0, "cam_fov", 45.0f), 10.0f, 130.0f);
+        req.cam_dist        = clamp_f(tbl_f_default(p, 0, "cam_dist", 4.2f), 0.25f, 100.0f);
+        req.cam_fov_deg     = clamp_f(tbl_f_default(p, 0, "cam_fov", 45.0f), 10.0f, 130.0f);
         if (tbl_b_opt(p, 0, "use_explicit_cam", false)) {
             req.use_explicit_cam = true;
             req.cam_pos[0]    = tbl_f_any(p, 0, "cam_x", 0.0f);
@@ -137,7 +127,7 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
 
         req.override_material = (req.model_type != ProceduralMeshType::External) || tbl_b_opt(p, 0, "override_material", false);
         int ahex = tbl_i_any(p, 0, "albedo_hex", -1);
-        if (ahex > 0) {
+        if (ahex > 0 || (ahex == 0 && tbl_f_any(p, 0, "has_albedo_hex", 0) == 1)) {
             unpack_hex_rgb(ahex, req.albedo_rgb);
         } else {
             float ar = tbl_f_any(p, 0, "albedo_r", 0.0f);
@@ -149,20 +139,20 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
                 req.albedo_rgb[2] = clamp_f(ab, 0.0f, 1.0f);
             }
         }
-        req.opacity             = clamp_f(tbl_f_pos(p, 0, "opacity", 1.0f), 0.0f, 1.0f);
+        req.opacity             = clamp_f(tbl_f_default(p, 0, "opacity", 1.0f), 0.0f, 1.0f);
         req.metallic            = clamp_f(tbl_f_any(p, 0, "metallic", 0.85f), 0.0f, 1.0f);
-        req.roughness           = clamp_f(tbl_f_pos(p, 0, "roughness", 0.22f), 0.045f, 1.0f);
+        req.roughness           = clamp_f(tbl_f_default(p, 0, "roughness", 0.22f), 0.045f, 1.0f);
         req.anisotropy          = clamp_f(tbl_f_any(p, 0, "anisotropy", 0.0f), -0.95f, 0.95f);
         req.clearcoat           = clamp_f(tbl_f_any(p, 0, "clearcoat", 0.0f), 0.0f, 1.0f);
-        req.clearcoat_roughness = clamp_f(tbl_f_pos(p, 0, "clearcoat_roughness", 0.12f), 0.045f, 1.0f);
+        req.clearcoat_roughness = clamp_f(tbl_f_default(p, 0, "clearcoat_roughness", 0.12f), 0.045f, 1.0f);
         req.iridescence         = clamp_f(tbl_f_any(p, 0, "iridescence", 0.0f), 0.0f, 1.0f);
-        req.film_thickness_nm   = clamp_f(tbl_f_pos(p, 0, "film_nm", 480.0f), 100.0f, 1200.0f);
-        req.iridescence_ior     = clamp_f(tbl_f_pos(p, 0, "iridescence_ior", 1.30f), 1.05f, 2.5f);
-        req.normal_strength     = clamp_f(tbl_f_pos(p, 0, "normal_strength", 1.0f), 0.0f, 3.0f);
-        req.emissive_boost      = clamp_f(tbl_f_pos(p, 0, "emissive_boost", 1.0f), 0.0f, 16.0f);
+        req.film_thickness_nm   = clamp_f(tbl_f_default(p, 0, "film_nm", 480.0f), 100.0f, 1200.0f);
+        req.iridescence_ior     = clamp_f(tbl_f_default(p, 0, "iridescence_ior", 1.30f), 1.05f, 2.5f);
+        req.normal_strength     = clamp_f(tbl_f_default(p, 0, "normal_strength", 1.0f), 0.0f, 3.0f);
+        req.emissive_boost      = clamp_f(tbl_f_default(p, 0, "emissive_boost", 1.0f), 0.0f, 16.0f);
 
         req.key_azim_deg   = tbl_f_any(p, 0, "key_azim", 42.0f);
-        req.key_elev_deg   = clamp_f(tbl_f_pos(p, 0, "key_elev", 42.0f), -45.0f, 89.0f);
+        req.key_elev_deg   = clamp_f(tbl_f_default(p, 0, "key_elev", 42.0f), -45.0f, 89.0f);
         // Allow explicit key_intensity == 0 when key_off is set or value is strictly negative
         if (tbl_b_opt(p, 0, "key_off", false)) {
             req.key_intensity = 0.0f;
@@ -170,28 +160,28 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
             float ki = tbl_f_any(p, 0, "key_intensity", -1.0f);
             req.key_intensity = (ki > 0.0f) ? clamp_f(ki, 0.0f, 32.0f) : ((ki < 0.0f) ? 3.8f : 0.0f);
             // Preserve legacy behavior: omitted table key returns 0.0 in AviUtl2 mock/host; check if key_intensity was omitted by checking rim/ibl
-            if (ki == 0.0f && !tbl_b_opt(p, 0, "ibl_only", false)) {
+            if (ki == 0.0f && tbl_f_any(p, 0, "has_key_intensity", 0) != 1 && !tbl_b_opt(p, 0, "ibl_only", false)) {
                 // Check if caller passed key_intensity=0 explicitly via ibl_intensity>0 & rim_intensity==0? Keep safe default if neither set
                 req.key_intensity = (tbl_f_any(p, 0, "key_elev", 0.0f) == 0.0f && tbl_f_any(p, 0, "ibl_intensity", 0.0f) > 0.0f) ? 0.0f : 3.8f;
             }
         }
         int khex = tbl_i_any(p, 0, "key_hex", 0);
-        if (khex > 0) unpack_hex_rgb(khex, req.key_rgb);
+        if (khex > 0 || (khex == 0 && tbl_f_any(p, 0, "has_key_hex", 0) == 1)) unpack_hex_rgb(khex, req.key_rgb);
 
         req.rim_intensity  = clamp_f(tbl_f_any(p, 0, "rim_intensity", 0.0f), 0.0f, 32.0f);
         int rhex = tbl_i_any(p, 0, "rim_hex", 0);
-        if (rhex > 0) unpack_hex_rgb(rhex, req.rim_rgb);
+        if (rhex > 0 || (rhex == 0 && tbl_f_any(p, 0, "has_rim_hex", 0) == 1)) unpack_hex_rgb(rhex, req.rim_rgb);
 
         req.spot_enable    = tbl_b_opt(p, 0, "spot_enable", false);
-        req.spot_intensity = clamp_f(tbl_f_pos(p, 0, "spot_intensity", 4.0f), 0.0f, 32.0f);
-        req.ibl_intensity  = clamp_f(tbl_f_pos(p, 0, "ibl_intensity", 0.85f), 0.0f, 16.0f);
+        req.spot_intensity = clamp_f(tbl_f_default(p, 0, "spot_intensity", 4.0f), 0.0f, 32.0f);
+        req.ibl_intensity  = clamp_f(tbl_f_default(p, 0, "ibl_intensity", 0.85f), 0.0f, 16.0f);
         req.ibl_rot_deg    = tbl_f_any(p, 0, "ibl_rot", 0.0f);
 
         req.cast_shadows    = tbl_b_opt(p, 0, "cast_shadows", true);
-        req.shadow_bias     = clamp_f(tbl_f_pos(p, 0, "shadow_bias", 0.0015f), 0.0001f, 0.05f);
-        req.shadow_softness = clamp_f(tbl_f_pos(p, 0, "shadow_softness", 0.015f), 0.001f, 0.08f);
+        req.shadow_bias     = clamp_f(tbl_f_default(p, 0, "shadow_bias", 0.0015f), 0.0001f, 0.05f);
+        req.shadow_softness = clamp_f(tbl_f_default(p, 0, "shadow_softness", 0.015f), 0.001f, 0.08f);
         req.ao_strength     = clamp_f(tbl_f_any(p, 0, "ao_strength", 0.0f), 0.0f, 2.0f);
-        req.ao_radius       = clamp_f(tbl_f_pos(p, 0, "ao_radius", 0.45f), 0.05f, 4.0f);
+        req.ao_radius       = clamp_f(tbl_f_default(p, 0, "ao_radius", 0.45f), 0.05f, 4.0f);
         req.tonemap_mode    = clamp_i(tbl_i_any(p, 0, "tonemap", 2), 0, 4);
         req.exposure_ev     = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
     }
@@ -303,6 +293,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 }
 
 SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
+    { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_render",   &mod_prepare_render },
     { L"preload_mesh",     &mod_preload_mesh },
     { L"get_mesh_info",    &mod_get_mesh_info },

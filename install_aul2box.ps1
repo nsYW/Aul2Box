@@ -84,22 +84,6 @@ function Test-IsReparsePoint {
     return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
-function Remove-SafePath {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    if (Test-IsReparsePoint -Path $Path) {
-        # Remove junction/symlink cleanly WITHOUT deleting target repository contents!
-        $item = Get-Item -LiteralPath $Path -Force
-        if ($item.PSIsContainer) {
-            [System.IO.Directory]::Delete($Path, $false)
-        } else {
-            [System.IO.File]::Delete($Path)
-        }
-    } else {
-        Remove-Item -LiteralPath $Path -Recurse -Force
-    }
-}
-
 function Backup-ExistingFile {
     param(
         [string]$FilePath,
@@ -169,199 +153,204 @@ function Get-TierPlan {
 
 $DataDir = Resolve-AviUtl2DataDir -ExplicitDir $TargetDir
 $ManifestPath = Join-Path $DataDir $ManifestName
+$BackupDir = Join-Path $DataDir ("Backup\Aul2Box_" + (Get-Date -Format "yyyyMMdd_HHmmss_ffff"))
+$owned = @{}
+$pending = @{}
+$links = @{}
+$all = Get-TierPlan "Complete"
+$groups = @($all.Plugins | ForEach-Object { "Plugin\$_" }) + @($all.ScriptDirs | ForEach-Object { "Script\$_" })
 
-if ($Uninstall) {
-    Write-Host "[Aul2Box] Uninstalling Aul2Box from: $DataDir"
-    $removed = 0
-    if (Test-Path -LiteralPath $ManifestPath) {
-        $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($rel in $manifest.entries) {
-            $leaf = Split-Path -Leaf $rel
-            if ($BaseLangNames -contains $leaf) { continue }
-            $full = Join-Path $DataDir $rel
-            if (Test-Path -LiteralPath $full) {
-                Remove-SafePath -Path $full
-                $removed++
-            }
-        }
-        Remove-Item -LiteralPath $ManifestPath -Force
-        Write-Host "[Aul2Box] Removed $removed Aul2Box-managed entry/entries via install manifest."
-    } else {
-        Write-Host "[Aul2Box] No install manifest found; removing known Aul2Box directories/files safely..."
-        $plan = Get-TierPlan -SelectedTier "Complete"
-        foreach ($p in $plan.Plugins) {
-            $d = Join-Path $DataDir "Plugin\$p"
-            if (Test-Path -LiteralPath $d) { Remove-SafePath -Path $d; $removed++ }
-        }
-        foreach ($sf in $plan.ScriptFiles) {
-            $f = Join-Path $DataDir "Script\$sf"
-            if (Test-Path -LiteralPath $f) { Remove-SafePath -Path $f; $removed++ }
-        }
-        foreach ($sd in ($plan.ScriptDirs + $plan.LegacyScriptDirs)) {
-            $d = Join-Path $DataDir "Script\$sd"
-            if (Test-Path -LiteralPath $d) { Remove-SafePath -Path $d; $removed++ }
-        }
-        foreach ($pref in $LangPrefixes) {
-            foreach ($pack in $plan.LangPacks) {
-                $lf = Join-Path $DataDir "Language\$pref.$pack.aul2"
-                if (Test-Path -LiteralPath $lf) { Remove-SafePath -Path $lf; $removed++ }
-            }
-        }
-        Write-Host "[Aul2Box] Removed $removed known Aul2Box item(s). Third-party plugins & base .aul2 untouched."
+# Only relative paths below supported component roots. Never traverse junctions.
+function Get-ManagedPath([string]$Rel) {
+    $parts = $Rel.Split('\')
+    if ($parts.Count -lt 2 -or $parts[0] -notin @("Plugin","Script","Language") -or
+        $Rel -match '[:/]|(^|\\)\.{0,2}(\\|$)|[. ](\\|$)' -or $parts[-1] -in $BaseLangNames) {
+        throw "Invalid component path: $Rel"
     }
-    Write-Host "[Aul2Box] Uninstall complete. Restart AviUtl2 if it is currently running."
+    if ($parts[0] -eq 'Language') {
+        if ($parts.Count -ne 2 -or $parts[1] -notmatch '^(.+)\.([^.]+)\.aul2$' -or
+            $Matches[1] -notin $LangPrefixes -or $Matches[2] -notin $all.LangPacks) { throw "Unknown language: $Rel" }
+    } elseif ("$($parts[0])\$($parts[1])" -notin $groups -and
+              !($parts.Count -eq 2 -and $parts[0] -eq "Script" -and $parts[1] -in $all.ScriptFiles)) {
+        throw "Unknown component: $Rel"
+    }
+    $d = $DataDir
+    foreach ($part in $parts) {
+        if (Test-IsReparsePoint $d) { throw "Refusing to traverse a link: $d" }
+        $d = Join-Path $d $part
+    }
+    return $d
+}
+
+function Get-FileDigest([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Test-ManagedEntry($Record) {
+    $path = Get-ManagedPath $Record.path
+    if (!(Test-Path -LiteralPath $path)) { return $false }
+    if ($Record.kind -eq 'link') {
+        return ($Record.path -in $groups -and (Test-IsReparsePoint $path) -and
+            ([string](Get-Item -LiteralPath $path -Force).Target -eq $Record.target))
+    }
+    return ($Record.kind -eq 'file' -and !(Test-IsReparsePoint $path) -and
+        (Test-Path -LiteralPath $path -PathType Leaf) -and (Get-FileDigest $path) -eq $Record.sha256)
+}
+
+function Publish-Manifest {
+    $json = [ordered]@{
+        schema_version = 2
+        entries = @($owned.Values | Sort-Object path)
+        updated_at = (Get-Date -Format "o")
+    } | ConvertTo-Json -Depth 5
+    $tmp = "$ManifestPath.$([guid]::NewGuid()).tmp"
+    [IO.File]::WriteAllText($tmp, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    if ([IO.File]::Exists($ManifestPath)) { [IO.File]::Replace($tmp, $ManifestPath, "$tmp.previous"); [IO.File]::Delete("$tmp.previous") }
+    else { [IO.File]::Move($tmp, $ManifestPath) }
+}
+
+function Remove-ManagedEntry($Record) {
+    $p = Get-ManagedPath $Record.path
+    if (Test-ManagedEntry $Record) {
+        if ($Record.kind -eq 'link') { [IO.Directory]::Delete($p, $false) }
+        else { [IO.File]::Delete($p) }
+        $dir = Split-Path $p -Parent
+        while ((Split-Path $dir -Parent) -ne $DataDir -and $dir -ne $DataDir) {
+            if (!(Test-Path -LiteralPath $dir) -or (Test-IsReparsePoint $dir) -or
+                @(Get-ChildItem -LiteralPath $dir -Force).Count -gt 0) { break }
+            [IO.Directory]::Delete($dir, $false)
+            $dir = Split-Path $dir -Parent
+        }
+    } elseif (Test-Path -LiteralPath $p) { Write-Warning "Preserving changed item: $p" }
+    $owned.Remove($Record.path)
+}
+
+if (Test-IsReparsePoint $ManifestPath) { throw 'Refusing a linked manifest.' }
+if (Test-Path -LiteralPath $ManifestPath) {
+    $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($manifest.schema_version -eq 2) {
+        foreach ($r in $manifest.entries) { $null = Get-ManagedPath $r.path; $owned[$r.path] = $r }
+    } elseif ($manifest.schema_version -eq 1) {
+        # Legacy manifests claim entire folders. Adopt only proven package files.
+        foreach ($rel in $manifest.entries) {
+            $p = Get-ManagedPath $rel
+            $src = Join-Path $RepoRoot $rel
+            if (Test-IsReparsePoint $p) {
+                if ($manifest.dev_link -and $rel -in $groups -and [string](Get-Item -LiteralPath $p -Force).Target -eq $src) {
+                    $owned[$rel] = @{path=$rel; kind='link'; target=$src}
+                }
+                continue
+            }
+            $candidates = @($rel)
+            if ($rel -in $groups) {
+                if (!$rel.StartsWith('Script\') -or !(Test-Path -LiteralPath $src)) { continue }
+                $candidates = @(Get-ChildItem -LiteralPath $src -File | ForEach-Object { "$rel\$($_.Name)" })
+            }
+            foreach ($key in $candidates) {
+                $file = Join-Path $RepoRoot $key
+                if (Test-Path -LiteralPath $file -PathType Leaf) {
+                    $r = @{path=$key; kind='file'; sha256=(Get-FileDigest $file)}
+                    if (Test-ManagedEntry $r) { $owned[$key] = $r }
+                    else { Write-Warning "Unverified legacy file preserved: $key" }
+                }
+            }
+        }
+    } else { throw "Unsupported manifest version." }
+} elseif ($Uninstall) {
+    Write-Warning 'No ownership manifest. No files removed.'
+    foreach ($key in $groups) { if (Test-Path -LiteralPath (Get-ManagedPath $key)) { Write-Host "Review: $key" } }
     exit 0
 }
 
-# Validate source repo layout
-if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "Script\aul2box.lua"))) {
-    throw "Repository Script\aul2box.lua not found under '$RepoRoot'."
+if ($Uninstall) {
+    foreach ($r in @($owned.Values)) { Remove-ManagedEntry $r }
+    [IO.File]::Delete($ManifestPath)
+    Write-Host 'Uninstall complete. Modified and untracked files are preserved.'
+    exit 0
 }
 
-$plan = Get-TierPlan -SelectedTier $Tier
-$timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-$BackupDir = Join-Path $DataDir "Backup\Aul2Box_$timestamp"
-
-foreach ($sub in @("Plugin", "Script", "Language")) {
-    $d = Join-Path $DataDir $sub
-    if (-not (Test-Path -LiteralPath $d)) {
-        New-Item -ItemType Directory -Path $d -Force | Out-Null
-    }
+# Tiers are additive. A later install cannot orphan other tiers or shared dependencies.
+$plan = Get-TierPlan $Tier
+foreach ($plugin in $plan.Plugins) {
+    $group = "Plugin\$plugin"
+    $file = "$group\$plugin.aux2"
+    if (!(Test-Path -LiteralPath (Join-Path $RepoRoot $file) -PathType Leaf)) { throw "Build first: $file" }
+    if ($DevLink) { $links[$group] = Join-Path $RepoRoot $group }
+    else { $pending[$file] = Join-Path $RepoRoot $file }
 }
-
-$installedEntries = New-Object System.Collections.Generic.List[string]
-$missingBinaries = New-Object System.Collections.Generic.List[string]
-
-Write-Host "[Aul2Box] Installing tier '$Tier' ($(if ($DevLink) { 'DevLink Junction Mode' } else { 'Copy Mode' })) -> $DataDir"
-
-# 1. Plugins (Plugin/<Name>/<Name>.aux2)
-foreach ($p in $plan.Plugins) {
-    $srcDir = Join-Path $RepoRoot "Plugin\$p"
-    $srcAux = Join-Path $srcDir "$p.aux2"
-    if (-not (Test-Path -LiteralPath $srcAux)) {
-        $missingBinaries.Add("Plugin\$p\$p.aux2")
-        continue
-    }
-    $dstDir = Join-Path $DataDir "Plugin\$p"
-    if ($DevLink) {
-        if (Test-Path -LiteralPath $dstDir) {
-            if (-not (Test-IsReparsePoint -Path $dstDir)) {
-                Backup-ExistingFile -FilePath (Join-Path $dstDir "$p.aux2") -DataRoot $DataDir -BackupRoot $BackupDir
-            }
-            Remove-SafePath -Path $dstDir
-        }
-        $null = cmd /c "mklink /J `"$dstDir`" `"$srcDir`""
-        if ($LASTEXITCODE -ne 0) { throw "Failed to create NTFS junction: $dstDir -> $srcDir" }
-        $installedEntries.Add("Plugin\$p")
-    } else {
-        if (-not (Test-Path -LiteralPath $dstDir)) {
-            New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
-        }
-        $dstAux = Join-Path $dstDir "$p.aux2"
-        Backup-ExistingFile -FilePath $dstAux -DataRoot $DataDir -BackupRoot $BackupDir
-        Copy-Item -LiteralPath $srcAux -Destination $dstAux -Force
-        $installedEntries.Add("Plugin\$p\$p.aux2")
-        $installedEntries.Add("Plugin\$p")
-    }
+if ($plan.CopyCli -and !$DevLink) { $pending['Plugin\PerfOpt\Tools\perfopt_cli.py'] = Join-Path $RepoRoot 'Tools\perfopt_cli.py' }
+foreach ($name in $plan.ScriptFiles) { $pending["Script\$name"] = Join-Path $RepoRoot "Script\$name" }
+foreach ($name in $plan.ScriptDirs) {
+    $group = "Script\$name"
+    $dir = Join-Path $RepoRoot $group
+    if (!(Test-Path -LiteralPath $dir -PathType Container)) { throw "Missing $dir" }
+    if ($DevLink) { $links[$group] = $dir }
+    else { foreach ($f in Get-ChildItem -LiteralPath $dir -File) { $pending["$group\$($f.Name)"] = $f.FullName } }
 }
-
-# Optional perfopt_cli.py inside Plugin\PerfOpt\Tools\
-if ($plan.CopyCli -and -not $DevLink) {
-    $srcCli = Join-Path $RepoRoot "Tools\perfopt_cli.py"
-    if (Test-Path -LiteralPath $srcCli) {
-        $dstTools = Join-Path $DataDir "Plugin\PerfOpt\Tools"
-        if (-not (Test-Path -LiteralPath $dstTools)) {
-            New-Item -ItemType Directory -Path $dstTools -Force | Out-Null
-        }
-        $dstCli = Join-Path $dstTools "perfopt_cli.py"
-        Copy-Item -LiteralPath $srcCli -Destination $dstCli -Force
-        $installedEntries.Add("Plugin\PerfOpt\Tools\perfopt_cli.py")
-    }
-}
-
-# 2. Root Script files (aul2box.lua, aul2box_core.mod2, @Aul2Box_Shader.anm2)
-foreach ($sf in $plan.ScriptFiles) {
-    $srcFile = Join-Path $RepoRoot "Script\$sf"
-    if (-not (Test-Path -LiteralPath $srcFile)) {
-        if ($sf.EndsWith(".mod2")) {
-            $missingBinaries.Add("Script\$sf")
-            continue
-        }
-        throw "Required script file missing: $srcFile"
-    }
-    $dstFile = Join-Path $DataDir "Script\$sf"
-    Backup-ExistingFile -FilePath $dstFile -DataRoot $DataDir -BackupRoot $BackupDir
-    if (Test-IsReparsePoint -Path $dstFile) { Remove-SafePath -Path $dstFile }
-    Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
-    $installedEntries.Add("Script\$sf")
-}
-
-# 3. Script subfolders ([Aul2Box_Pack], [ExEdit_Plus], plugin companions)
-foreach ($sd in $plan.ScriptDirs) {
-    $srcSub = Join-Path $RepoRoot "Script\$sd"
-    if (-not (Test-Path -LiteralPath $srcSub)) {
-        throw "Required script folder missing: $srcSub"
-    }
-    $dstSub = Join-Path $DataDir "Script\$sd"
-    if ($DevLink) {
-        if (Test-Path -LiteralPath $dstSub) {
-            if (-not (Test-IsReparsePoint -Path $dstSub)) {
-                foreach ($f in (Get-ChildItem -LiteralPath $dstSub -File)) {
-                    Backup-ExistingFile -FilePath $f.FullName -DataRoot $DataDir -BackupRoot $BackupDir
-                }
-            }
-            Remove-SafePath -Path $dstSub
-        }
-        $null = cmd /c "mklink /J `"$dstSub`" `"$srcSub`""
-        if ($LASTEXITCODE -ne 0) { throw "Failed to create NTFS junction: $dstSub -> $srcSub" }
-        $installedEntries.Add("Script\$sd")
-    } else {
-        if (Test-IsReparsePoint -Path $dstSub) { Remove-SafePath -Path $dstSub }
-        if (-not (Test-Path -LiteralPath $dstSub)) {
-            New-Item -ItemType Directory -Path $dstSub -Force | Out-Null
-        }
-        foreach ($f in (Get-ChildItem -LiteralPath $srcSub -File)) {
-            $dstF = Join-Path $dstSub $f.Name
-            Backup-ExistingFile -FilePath $dstF -DataRoot $DataDir -BackupRoot $BackupDir
-            Copy-Item -LiteralPath $f.FullName -Destination $dstF -Force
-        }
-        $installedEntries.Add("Script\$sd")
-    }
-}
-
-# 3b. Safe legacy-upgrade cleanup (Complete / Core):
-#     If obsolete pre-consolidation Script\[Aul2Box_FX] exists from an earlier install,
-#     back up any regular files (unless -NoBackup) and remove it via -LiteralPath so
-#     AviUtl2 does not display stale duplicate menu entries. Never touches third-party assets.
-foreach ($lsd in $plan.LegacyScriptDirs) {
-    $legacyDir = Join-Path $DataDir "Script\$lsd"
-    if (Test-Path -LiteralPath $legacyDir) {
-        if (-not (Test-IsReparsePoint -Path $legacyDir)) {
-            foreach ($lf in @(Get-ChildItem -LiteralPath $legacyDir -File -Recurse)) {
-                if ($null -ne $lf) {
-                    Backup-ExistingFile -FilePath $lf.FullName -DataRoot $DataDir -BackupRoot $BackupDir
-                }
-            }
-        }
-        Remove-SafePath -Path $legacyDir
-        Write-Host "[Aul2Box] Cleaned up obsolete pre-consolidation folder (merged into [Aul2Box_Pack]): Script\$lsd"
-    }
-}
-
-# 4. Differential 4-language .aul2 packs (NEVER touches base Default/English/zh-CN/ko .aul2!)
 foreach ($pref in $LangPrefixes) {
     foreach ($pack in $plan.LangPacks) {
-        $fname = "$pref.$pack.aul2"
-        if ($BaseLangNames -contains $fname) { continue }
-        $srcLang = Join-Path $RepoRoot "Language\$fname"
-        if (-not (Test-Path -LiteralPath $srcLang)) {
-            throw "Required language pack missing: $srcLang"
-        }
-        $dstLang = Join-Path $DataDir "Language\$fname"
-        Backup-ExistingFile -FilePath $dstLang -DataRoot $DataDir -BackupRoot $BackupDir
-        Copy-Item -LiteralPath $srcLang -Destination $dstLang -Force
-        $installedEntries.Add("Language\$fname")
+        $rel = "Language\$pref.$pack.aul2"
+        $pending[$rel] = Join-Path $RepoRoot $rel
     }
+}
+foreach ($src in $pending.Values) { if (!(Test-Path -LiteralPath $src -PathType Leaf)) { throw "Missing $src" } }
+if (Test-IsReparsePoint (Join-Path $DataDir 'Backup')) { throw 'Refusing a linked backup directory.' }
+[void][IO.Directory]::CreateDirectory($DataDir)
+$selected = @($plan.Plugins | ForEach-Object { "Plugin\$_" }) + @($plan.ScriptDirs | ForEach-Object { "Script\$_" })
+foreach ($group in $selected) {
+    $dir = Get-ManagedPath $group
+    if (Test-IsReparsePoint $dir) {
+        if (!$owned.ContainsKey($group) -or !(Test-ManagedEntry $owned[$group])) { throw "Unmanaged link: $dir" }
+    } elseif ($DevLink -and (Test-Path -LiteralPath $dir)) {
+        foreach ($f in Get-ChildItem -LiteralPath $dir -Force -Recurse) {
+            $rel = $f.FullName.Substring($DataDir.Length + 1)
+            if ((Test-IsReparsePoint $f.FullName) -or (!$f.PSIsContainer -and
+                (!$owned.ContainsKey($rel) -or !(Test-ManagedEntry $owned[$rel])))) { throw "Cannot replace local content with a link: $rel" }
+        }
+    }
+}
+# Checkpoint completed changes even if a later copy fails (e.g. a locked DLL).
+try {
+    foreach ($group in $selected) {
+        $dir = Get-ManagedPath $group
+        if ($owned.ContainsKey($group)) { Remove-ManagedEntry $owned[$group] }
+        if ($DevLink) {
+            foreach ($r in @($owned.Values)) {
+                if ($r.path.StartsWith("$group\", [StringComparison]::OrdinalIgnoreCase)) { Remove-ManagedEntry $r }
+            }
+            if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
+            [void][IO.Directory]::CreateDirectory((Split-Path $dir -Parent))
+            New-Item -ItemType Junction -Path $dir -Target $links[$group] -ErrorAction Stop | Out-Null
+            $owned[$group] = @{path=$group; kind='link'; target=$links[$group]}
+        }
+    }
+    foreach ($rel in $pending.Keys) {
+        $dst = Get-ManagedPath $rel
+        if (Test-IsReparsePoint $dst) { throw "Unexpected link: $rel" }
+        $digest = Get-FileDigest $pending[$rel]
+        [void][IO.Directory]::CreateDirectory((Split-Path $dst -Parent))
+        if ([IO.File]::Exists($dst)) {
+            if ($owned.ContainsKey($rel) -and !(Test-ManagedEntry $owned[$rel])) {
+                Write-Warning "Preserving local modification: $rel"
+                continue
+            }
+            if (!$owned.ContainsKey($rel) -and $NoBackup -and (Get-FileDigest $dst) -ne $digest) {
+                throw "Unmanaged file requires backup: $rel"
+            }
+            Backup-ExistingFile $dst $DataDir $BackupDir
+        }
+        $tmp = "$dst.$([guid]::NewGuid()).tmp"
+        try {
+            [IO.File]::Copy($pending[$rel], $tmp)
+            if ((Get-FileDigest $tmp) -ne $digest) { throw "Copy verification failed: $rel" }
+            if ([IO.File]::Exists($dst)) { [IO.File]::Replace($tmp, $dst, "$tmp.previous"); [IO.File]::Delete("$tmp.previous") }
+            else { [IO.File]::Move($tmp, $dst) }
+        } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+        $owned[$rel] = @{path=$rel; kind='file'; sha256=$digest}
+    }
+} finally { Publish-Manifest }
+foreach ($name in $plan.LegacyScriptDirs) {
+    if (Test-Path -LiteralPath (Join-Path $DataDir "Script\$name")) { Write-Warning "Review obsolete scripts manually: $name" }
 }
 
 # 5. Migrate stale cached menu label (Aul2Box\LensDeform -> Aul2Box\Deform) in aviutl2.ini when AviUtl2 is closed
@@ -382,27 +371,4 @@ if (Test-Path -LiteralPath $iniPath) {
     }
 }
 
-# Write manifest for clean -Uninstall
-$manifestObj = [ordered]@{
-    schema_version = 1
-    tier           = $Tier
-    dev_link       = [bool]$DevLink
-    installed_at   = (Get-Date -Format "o")
-    entries        = ($installedEntries | Select-Object -Unique)
-}
-$manifestJson = $manifestObj | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($ManifestPath, $manifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
-
-if ($missingBinaries.Count -gt 0) {
-    Write-Warning "Some native binaries were not present in the repo checkout (run .\build_all.bat first or download a release .au2pkg.zip):"
-    foreach ($mb in $missingBinaries) {
-        Write-Warning "  - Missing: $mb"
-    }
-}
-
-Write-Host "[Aul2Box] Installation complete! Installed $($installedEntries.Count) item(s) to: $DataDir"
-if (Test-Path -LiteralPath $BackupDir) {
-    Write-Host "[Aul2Box] Previous Aul2Box files backed up to: $BackupDir"
-}
-Write-Host "[Aul2Box] Restart AviUtl2 to load the updated plugins, scripts, and language packs."
-exit 0
+Write-Host "Installation complete. Tracking $($owned.Count) entries in $DataDir."

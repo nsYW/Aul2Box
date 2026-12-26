@@ -935,6 +935,33 @@ int wmain(int argc, wchar_t** argv) {
               "Smart Matting isolated fg disk cleanly & published Matte SRV + Aul2AovMeta");
     }
 
+    {
+        auto fn_rife = find_mod_fn(L"prepare_frame_interp");
+        auto run = [&](int eid,int fr,float value,bool reset) {
+            obj.effect_id=eid;
+            std::vector<Pixel4f> img(kW*kH, {value,value,value,1.0f});
+            upload_fp16(raw_ctx,hdr_tex.Get(),img);
+            g_call=MockModCall{};
+            g_call.num_args={0.25,0.0,reset ? 1.0 : 0.0};
+            g_call.str_args[1]="";
+            fn_rife(&mp);
+            CHECK(g_call.res_int>0 && dispatch_token(g_call.res_int,fr),"interp test");
+            auto output=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+            return output[(kH/2)*kW+kW/2].r;
+        };
+        run(101,30,0.2f,true);
+        scene.flag = SCENE_INFO::FLAG_REFERENCE_FRAME;
+        CHECK(std::abs(run(101,31,0.8f,false)-0.8f)<0.002f, "Reference frames do not sample primary history");
+        scene.flag = 0;
+        scene.id = 91;
+        CHECK(std::abs(run(101,31,0.8f,false)-0.8f)<0.002f, "No cross-scene history");
+        scene.id = 0;
+        CHECK(std::abs(run(202,31,0.8f,false)-0.8f)<0.002f, "No foreign history");
+        CHECK(std::abs(run(101,31,0.8f,false)-0.35f)<0.002f, "Interleaved owner retained");
+        CHECK(std::abs(run(101,31,0.8f,false)-0.35f)<0.002f, "Repeat same interpolation");
+        obj.effect_id=101;
+    }
+
     // === TEST 4: Joint Denoise ===
     {
         auto fn_den = find_mod_fn(L"prepare_denoise");

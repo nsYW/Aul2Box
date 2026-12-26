@@ -202,7 +202,7 @@ private:
     void save_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimState& sim, int frame);
     bool restore_nearest_mpm_snapshot_locked(ID3D11DeviceContext* ctx, MpmSimState& sim, int target_frame);
 
-    void collect_layer_pixels_locked(
+    bool collect_layer_pixels_locked(
         ID3D11DeviceContext* ctx,
         D3D11StateGuard& guard,
         ID3D11ShaderResourceView* src_srv,

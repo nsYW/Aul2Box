@@ -363,6 +363,31 @@ static bool read_motor_param(SCRIPT_MODULE_PARAM* p, int idx, Motor& out) {
 
 }
 
+// Hamilton xyzw dual quaternions use the opposite bivector signs to PGA.
+void mod_dual_quat_sclerp(SCRIPT_MODULE_PARAM* p) {
+    AU2_ABI_BEGIN
+    auto a = param_array_doubles(p, 0, 8), b = param_array_doubles(p, 1, 8);
+    if (a.size() != 8 || b.size() != 8) { p->set_error("dual_quat_sclerp requires two 8-element arrays"); return; }
+    const auto motor = [](const auto& q) {
+        return pga::Motor{q[3],-q[0],-q[1],-q[2],-q[4],-q[5],-q[6],-q[7]};
+    };
+    const double t = safe_clamp(param_dbl(p, 2, 0.5), 0.0, 1.0, 0.5);
+    auto m = pga::sclerp(motor(a), motor(b), t);
+    if (param_int(p, 3, 0) == 1) {
+        // Compatibility: slerp rotation but interpolate translation separately.
+        const auto translation = [](pga::Motor q) {
+            q = pga::normalize_study(q);
+            return pga::mul(q, {q.s,-q.a1,-q.a2,-q.a3,0,0,0,0});
+        };
+        auto x = translation(motor(a)), y = translation(motor(b));
+        m = pga::mul({1,0,0,0,std::lerp(x.b1,y.b1,t),std::lerp(x.b2,y.b2,t),std::lerp(x.b3,y.b3,t),0},
+                     {m.s,m.a1,m.a2,m.a3,0,0,0,0});
+    }
+    double out[8] = {-m.a1,-m.a2,-m.a3,m.s,-m.b1,-m.b2,-m.b3,-m.p};
+    p->push_result_array_double(out, 8);
+    AU2_ABI_END(p)
+}
+
 void mod_pga_sclerp(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     pga::Motor m0, m1;

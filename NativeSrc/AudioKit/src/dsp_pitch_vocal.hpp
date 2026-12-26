@@ -33,6 +33,7 @@ public:
 
     PitchVocalState();
     void reset(int sample_rate);
+    int latency_samples() const noexcept { return win_len_ + delta_max_ + 8; }
     void process_block(float* l, float* r, int n, int sample_rate, const PitchVocalParams& p);
 
 private:
@@ -46,7 +47,7 @@ private:
     std::vector<float> ola_l_;
     std::vector<float> ola_r_;
     std::vector<float> prev_tpl_;
-    double in_cursor_     = 0.0;
+    int64_t input_count_ = 0;
     size_t ola_ready_     = 0;
     double resamp_phase_  = 0.0;
     bool   wsola_primed_  = false;

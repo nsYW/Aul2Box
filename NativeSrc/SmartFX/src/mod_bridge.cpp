@@ -1,4 +1,6 @@
 #include "common_smartfx.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -12,44 +14,22 @@ namespace sai {
 
 namespace {
 
+using Args = aul2_params::Arguments<g_host_version, kVerParamType, true>;
+
 bool is_param_table(SCRIPT_MODULE_PARAM* p, int idx) noexcept {
-    if (!p || !p->get_param_num || idx >= p->get_param_num()) return false;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        return p->get_param_type(idx) == PARAM_TYPE::TABLE;
-    }
-    return false;
+    return Args::table(p,idx);
 }
 
 float arg_f(SCRIPT_MODULE_PARAM* p, int idx, float def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_double) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE || t == PARAM_TYPE::STRING) return def;
-    }
-    return safe_finite_f(p->get_param_double(idx), def);
+    return Args::numeric(p,idx) && p->get_param_double ? safe_finite_f(p->get_param_double(idx), def) : def;
 }
 
 int arg_i(SCRIPT_MODULE_PARAM* p, int idx, int def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_int) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE || t == PARAM_TYPE::STRING) return def;
-    }
-    return p->get_param_int(idx);
+    return Args::integer(p,idx,def);
 }
 
 bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
-    if (!p || !p->get_param_num) return def;
-    if (idx >= p->get_param_num()) return def;
-    if (g_host_version.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-        if (t == PARAM_TYPE::BOOLEAN && p->get_param_boolean) return p->get_param_boolean(idx);
-    }
-    if (p->get_param_int) return p->get_param_int(idx) != 0;
-    return def;
+    return Args::boolean(p,idx,def);
 }
 
 std::wstring arg_wstr(SCRIPT_MODULE_PARAM* p, int idx) {
@@ -63,15 +43,11 @@ std::wstring arg_wstr(SCRIPT_MODULE_PARAM* p, int idx) {
 }
 
 float tbl_f(SCRIPT_MODULE_PARAM* p, int idx, const char* key, float def) noexcept {
-    if (!p || !p->get_param_table_double) return def;
-    double v = p->get_param_table_double(idx, key);
-    if (!std::isfinite(v)) return def;
-    return static_cast<float>(v);
+    return aul2_params::table_float(p, idx, key, def);
 }
 
 int tbl_i(SCRIPT_MODULE_PARAM* p, int idx, const char* key, int def) noexcept {
-    if (!p || !p->get_param_table_int) return def;
-    return p->get_param_table_int(idx, key);
+    return aul2_params::table_int(p, idx, key, def);
 }
 
 std::wstring tbl_wstr(SCRIPT_MODULE_PARAM* p, int idx, const char* key) {
@@ -428,6 +404,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 }
 
 SCRIPT_MODULE_FUNCTION g_sai_mod_functions[] = {
+    { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_anime4k",       &mod_prepare_anime4k },
     { L"prepare_depth_relight", &mod_prepare_depth_relight },
     { L"prepare_matting",       &mod_prepare_matting },

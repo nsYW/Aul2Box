@@ -1,4 +1,5 @@
 #include "common_opt.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -39,6 +40,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) return true;
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     OptGpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
@@ -47,7 +49,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!tex) return true;
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    receipt.status = aul2_dispatch::failed;
+    receipt.complete(g_gpu_engine->execute_command(tex, frame, cmd));
     return true;
     SOPT_FILTER_CATCH(true)
 }
@@ -64,7 +67,10 @@ FILTER_ITEM_TRACK  g_blur_aspect     = { L"Aspect",     0.0,  -1.0,  1.0,   0.01
 FILTER_ITEM_SELECT g_blur_quality    = { L"Quality",    0,     g_blur_qual_opts  };
 FILTER_ITEM_CHECK  g_blur_keep_alpha = { L"Keep Alpha", false                    };
 
-void* g_blur_items[] = { &g_blur_radius, &g_blur_aspect, &g_blur_quality, &g_blur_keep_alpha, nullptr };
+FILTER_ITEM_CHECK g_blur_legacy = { L"Legacy radius", false };
+FILTER_ITEM_CHECK g_glow_legacy = { L"Legacy radius", false };
+
+void* g_blur_items[] = { &g_blur_radius, &g_blur_aspect, &g_blur_quality, &g_blur_keep_alpha, &g_blur_legacy, nullptr };
 
 bool proc_video_fast_blur(FILTER_PROC_VIDEO* video) {
     SOPT_FILTER_TRY
@@ -77,6 +83,7 @@ bool proc_video_fast_blur(FILTER_PROC_VIDEO* video) {
     cmd.blur.radius     = safe_finite_f(g_blur_radius.value, 8.0f);
     cmd.blur.aspect     = safe_finite_f(g_blur_aspect.value, 0.0f);
     cmd.blur.quality    = clamp_i(g_blur_quality.value, 0, 2);
+    cmd.blur.legacy_radius = g_blur_legacy.value;
     cmd.blur.keep_alpha = g_blur_keep_alpha.value;
 
     g_gpu_engine->execute_command(tex, video->object ? video->object->frame : 0, cmd);
@@ -101,7 +108,7 @@ FILTER_ITEM_TRACK  g_glow_anamo   = { L"Anamorphic", 0.0,  -1.0,  1.0,   0.01 };
 
 void* g_glow_items[] = {
     &g_glow_thresh, &g_glow_knee, &g_glow_int, &g_glow_radius,
-    &g_glow_blend, &g_glow_tint, &g_glow_anamo, nullptr
+    &g_glow_blend, &g_glow_tint, &g_glow_anamo, &g_glow_legacy, nullptr
 };
 
 bool proc_video_fast_glow(FILTER_PROC_VIDEO* video) {
@@ -115,6 +122,7 @@ bool proc_video_fast_glow(FILTER_PROC_VIDEO* video) {
     cmd.glow.threshold  = safe_finite_f(g_glow_thresh.value, 0.80f);
     cmd.glow.soft_knee  = safe_finite_f(g_glow_knee.value, 0.50f);
     cmd.glow.intensity  = safe_finite_f(g_glow_int.value, 1.00f);
+    cmd.glow.legacy_radius = g_glow_legacy.value;
     cmd.glow.radius     = safe_finite_f(g_glow_radius.value, 24.0f);
     cmd.glow.blend_mode = clamp_i(g_glow_blend.value, 0, 2);
     cmd.glow.tint_r     = static_cast<float>(g_glow_tint.value.r) / 255.0f;

@@ -2,23 +2,23 @@
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
-#include "../shaders/generated/pt_init_dxbc.hpp"
-#include "../shaders/generated/pt_layer_collect_dxbc.hpp"
-#include "../shaders/generated/pt_emit_layer_rgb_dxbc.hpp"
-#include "../shaders/generated/pt_step_dxbc.hpp"
-#include "../shaders/generated/pt_snap_pack_dxbc.hpp"
-#include "../shaders/generated/pt_snap_unpack_dxbc.hpp"
-#include "../shaders/generated/pt_radix_hist_dxbc.hpp"
-#include "../shaders/generated/pt_radix_scan_blk_dxbc.hpp"
-#include "../shaders/generated/pt_radix_scan_spn_dxbc.hpp"
-#include "../shaders/generated/pt_radix_scatter_dxbc.hpp"
-#include "../shaders/generated/pt_draw_vs_dxbc.hpp"
-#include "../shaders/generated/pt_draw_ps_dxbc.hpp"
-#include "../shaders/generated/vol_clouds_half_dxbc.hpp"
-#include "../shaders/generated/vol_clouds_up_dxbc.hpp"
-#include "../shaders/generated/vol_fire_smoke_dxbc.hpp"
-#include "../shaders/generated/vol_fog_rays_dxbc.hpp"
-#include "../shaders/generated/mpm_2d_dxbc.hpp"
+#include "pt_init_dxbc.hpp"
+#include "pt_layer_collect_dxbc.hpp"
+#include "pt_emit_layer_rgb_dxbc.hpp"
+#include "pt_step_dxbc.hpp"
+#include "pt_snap_pack_dxbc.hpp"
+#include "pt_snap_unpack_dxbc.hpp"
+#include "pt_radix_hist_dxbc.hpp"
+#include "pt_radix_scan_blk_dxbc.hpp"
+#include "pt_radix_scan_spn_dxbc.hpp"
+#include "pt_radix_scatter_dxbc.hpp"
+#include "pt_draw_vs_dxbc.hpp"
+#include "pt_draw_ps_dxbc.hpp"
+#include "vol_clouds_half_dxbc.hpp"
+#include "vol_clouds_up_dxbc.hpp"
+#include "vol_fire_smoke_dxbc.hpp"
+#include "vol_fog_rays_dxbc.hpp"
+#include "mpm_2d_dxbc.hpp"
 
 namespace volfx {
 
@@ -686,7 +686,8 @@ bool VolGpuEngine::ensure_emit_collector_locked() {
     }
 
     const uint64_t sample_bytes = static_cast<uint64_t>(kMaxEmitSamples) * kEmitSampleBytes;
-    const uint64_t cnt_bytes    = 16ULL;
+    constexpr UINT words = 1 + 512; // total followed by one count per sample row
+    constexpr uint64_t cnt_bytes = words * sizeof(uint32_t);
     const uint64_t total_b      = sample_bytes + cnt_bytes;
     evict_vram_to_budget_locked(total_b);
 
@@ -731,14 +732,14 @@ bool VolGpuEngine::ensure_emit_collector_locked() {
         srvd.Format                = DXGI_FORMAT_R32_TYPELESS;
         srvd.ViewDimension         = D3D11_SRV_DIMENSION_BUFFEREX;
         srvd.BufferEx.FirstElement = 0;
-        srvd.BufferEx.NumElements  = 4u;
+        srvd.BufferEx.NumElements  = words;
         srvd.BufferEx.Flags        = D3D11_BUFFEREX_SRV_FLAG_RAW;
 
         D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
         uavd.Format              = DXGI_FORMAT_R32_TYPELESS;
         uavd.ViewDimension       = D3D11_UAV_DIMENSION_BUFFER;
         uavd.Buffer.FirstElement = 0;
-        uavd.Buffer.NumElements  = 4u;
+        uavd.Buffer.NumElements  = words;
         uavd.Buffer.Flags        = D3D11_BUFFER_UAV_FLAG_RAW;
 
         if (FAILED(m_device->CreateBuffer(&bd, nullptr, m_emit_counter_buf.GetAddressOf())) ||
@@ -759,7 +760,7 @@ bool VolGpuEngine::ensure_emit_collector_locked() {
     return true;
 }
 
-void VolGpuEngine::collect_layer_pixels_locked(
+bool VolGpuEngine::collect_layer_pixels_locked(
     ID3D11DeviceContext* ctx,
     D3D11StateGuard& guard,
     ID3D11ShaderResourceView* src_srv,
@@ -768,7 +769,7 @@ void VolGpuEngine::collect_layer_pixels_locked(
 
     out_gw = (std::min)(src_w, 512u);
     out_gh = (std::min)(src_h, 512u);
-    if (!ensure_emit_collector_locked() || !src_srv || out_gw == 0u || out_gh == 0u) return;
+    if (!ensure_emit_collector_locked() || !src_srv || out_gw == 0u || out_gh == 0u) return false;
 
     const UINT zeros[4] = { 0u, 0u, 0u, 0u };
     guard.unbind_compute_io();
@@ -779,7 +780,7 @@ void VolGpuEngine::collect_layer_pixels_locked(
     cb.src_h             = src_h;
     cb.cam_right_grid[3] = static_cast<float>(out_gw);
     cb.cam_up_grid[3]    = static_cast<float>(out_gh);
-    if (!update_cb_locked(ctx, &cb, sizeof(cb))) return;
+    if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
     ID3D11Buffer* cb0 = m_cb_dynamic.Get();
     ID3D11SamplerState* samp0 = m_samp_linear_clamp.Get();
@@ -792,8 +793,16 @@ void VolGpuEngine::collect_layer_pixels_locked(
     ctx->CSSetSamplers(0, 1, &samp0);
     ctx->CSSetShaderResources(0, 1, &src_srv);
     ctx->CSSetUnorderedAccessViews(0, 4, uavs, nullptr);
-    ctx->Dispatch(div_ceil_u32(out_gw, 8u), div_ceil_u32(out_gh, 8u), 1u);
+    ctx->Dispatch(1, out_gh, 1); // Count live pixels by row.
+    cb.particle_count = 1; // Select the stable scatter pass with the same inputs.
+    if (!update_cb_locked(ctx, &cb, sizeof(cb))) {
+        guard.unbind_compute_io();
+        return false;
+    }
+    ctx->Dispatch(1, out_gh, 1);
     guard.unbind_compute_io();
+    return true;
+
 }
 
 void VolGpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
@@ -1271,29 +1280,17 @@ bool VolGpuEngine::run_radix_sort_locked(
 VolGpuEngine::ExternalDepthRef VolGpuEngine::discover_external_depth_srv_locked(ID3D11Device* dev) const noexcept {
     ExternalDepthRef out{};
     if (!dev) return out;
-    if (auto s = aul2box_bus::acquire_3d_depth_srv(dev)) {
-        out.srv.Attach(s.detach());
-        out.source_type = 1u; // Mesh3D linear meters
-        Aul2AovMeta meta{};
-        if (aul2box_bus::get_3d_aov_meta(&meta) && (meta.flags & aul2box_bus::kAovFlagValid) != 0u) {
-            if (meta.depth_near > 0.0f && meta.depth_far > meta.depth_near) {
-                out.near_z = meta.depth_near;
-                out.far_z  = meta.depth_far;
-            }
+    for (bool mesh : {true, false}) {
+        Aul2DepthInfo info{};
+        auto ref = aul2box_bus::acquire_render_depth(dev, mesh, info);
+        if (!ref) continue;
+        out.srv.Attach(ref.detach());
+        out.source_type = info.encoding;
+        if (info.meta.depth_near > 0 && info.meta.depth_far > info.meta.depth_near) {
+            out.near_z = info.meta.depth_near;
+            out.far_z = info.meta.depth_far;
         }
-        return out;
-    }
-    if (auto s = aul2box_bus::acquire_ai_depth_srv(dev)) {
-        out.srv.Attach(s.detach());
-        out.source_type = 2u; // SmartFX normalized (near=1..far=0)
-        Aul2AovMeta meta{};
-        if (aul2box_bus::get_ai_aov_meta(&meta) && (meta.flags & aul2box_bus::kAovFlagValid) != 0u) {
-            if (meta.depth_near > 0.0f && meta.depth_far > meta.depth_near) {
-                out.near_z = meta.depth_near;
-                out.far_z  = meta.depth_far;
-            }
-        }
-        return out;
+        break;
     }
     return out;
 }
@@ -1350,8 +1347,8 @@ bool VolGpuEngine::run_particles_locked(
     }
 
     if (need_layer_rgb && src_w > 0u && src_h > 0u) {
-        collect_layer_pixels_locked(ctx, guard, src_srv, src_w, src_h, collect_gw, collect_gh);
-        ++out_draws;
+        if (!collect_layer_pixels_locked(ctx, guard, src_srv, src_w, src_h, collect_gw, collect_gh)) return false;
+        out_draws += 2;
     } else if (ensure_emit_collector_locked()) {
         const UINT zeros[4] = { 0u, 0u, 0u, 0u };
         ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
@@ -1482,11 +1479,8 @@ bool VolGpuEngine::run_particles_locked(
         ++out_draws;
     }
 
-    const int kMaxCatchupSteps = 120;
-    int start_f = sim->last_frame + 1;
-    if (target_frame - start_f + 1 > kMaxCatchupSteps) {
-        start_f = target_frame - kMaxCatchupSteps + 1;
-    }
+    // Do not label a partial simulation as the requested frame.
+    const int64_t start_f = int64_t(sim->last_frame) + 1;
 
     ID3D11ShaderResourceView* step_srvs[4] = {
         src_srv,
@@ -1505,7 +1499,8 @@ bool VolGpuEngine::run_particles_locked(
         ID3D11UnorderedAccessView* uavs[2] = { sim->pt_uav.Get(), sim->sort_uav[0].Get() };
         ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
 
-        for (int f = start_f; f <= target_frame; ++f) {
+        for (int64_t step = start_f; step <= target_frame; ++step) {
+            const int f = static_cast<int>(step);
             CBParticleStep step_cb = fill_step_cb(f, fixed_dt);
             if (!update_cb_locked(ctx, &step_cb, sizeof(step_cb))) {
                 guard.unbind_compute_io();
@@ -2128,8 +2123,8 @@ bool VolGpuEngine::run_mpm_2d_locked(
     uint32_t collect_gw = 1u;
     uint32_t collect_gh = 1u;
     if (need_init && p.emitter_shape == 3 && has_real_src) {
-        collect_layer_pixels_locked(ctx, guard, effective_src, w, h, collect_gw, collect_gh);
-        ++out_draws;
+        if (!collect_layer_pixels_locked(ctx, guard, effective_src, w, h, collect_gw, collect_gh)) return false;
+        out_draws += 2;
     } else if (need_init && ensure_emit_collector_locked()) {
         const UINT zeros[4] = { 0u, 0u, 0u, 0u };
         ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
@@ -2200,11 +2195,8 @@ bool VolGpuEngine::run_mpm_2d_locked(
         ++out_draws;
     }
 
-    const int kMaxCatchup = 90;
-    int start_f = sim->last_frame + 1;
-    if (target_frame - start_f + 1 > kMaxCatchup) {
-        start_f = target_frame - kMaxCatchup + 1;
-    }
+    // Do not label a partial simulation as the requested frame.
+    const int64_t start_f = int64_t(sim->last_frame) + 1;
 
     if (start_f <= target_frame) {
         guard.unbind_compute_io();
@@ -2216,7 +2208,8 @@ bool VolGpuEngine::run_mpm_2d_locked(
         };
         ctx->CSSetUnorderedAccessViews(0, 3, sim_uavs, nullptr);
 
-        for (int f = start_f; f <= target_frame; ++f) {
+        for (int64_t step = start_f; step <= target_frame; ++step) {
+            const int f = static_cast<int>(step);
             cb.step_index = static_cast<uint32_t>(f);
             if (!update_cb_locked(ctx, &cb, sizeof(cb))) {
                 guard.unbind_compute_io();

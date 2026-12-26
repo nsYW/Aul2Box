@@ -276,6 +276,27 @@ bool GpuEngine::inspect_model_spec(const std::wstring& model_path, OrtModelSpec&
     return m_ort.prepare_model(model_path, m_device.Get(), 512u, 512u, true, 512u, out_spec);
 }
 
+ID3D11ShaderResourceView* GpuEngine::acquire_depth(
+        ID3D11Device* dev, const Aul2RenderStamp* wanted, Aul2DepthInfo* out) const {
+    if (!out || out->struct_size < sizeof(*out) || !dev) return nullptr;
+    std::lock_guard<std::mutex> lk(m_gpu_mtx);
+    if (dev != m_device.Get() || !m_shared_depth.srv || !aul2box_bus::same_render(m_depth_stamp, wanted)) return nullptr;
+    if (!m_shared_depth.valid) return nullptr;
+    out->meta = {};
+    out->meta.struct_size = sizeof(out->meta);
+    out->meta.frame_id = m_shared_depth.frame_id;
+    out->meta.width = m_shared_depth.width;
+    out->meta.height = m_shared_depth.height;
+    out->meta.flags = aul2box_bus::kAovFlagValid | aul2box_bus::kAovFlagHasDepth;
+    out->meta.depth_far = 1;
+    fill_identity_4x4(out->meta.view_proj);
+    out->encoding = 2;
+    out->stamp = m_depth_stamp;
+    auto* result = m_shared_depth.srv.Get();
+    result->AddRef();
+    return result;
+}
+
 ID3D11ShaderResourceView* GpuEngine::get_last_depth_srv() const {
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     if (ID3D11ShaderResourceView* p = m_shared_depth.srv.Get()) {
@@ -384,14 +405,7 @@ void GpuEngine::clear_transient_buffers_locked() {
     release_staging_ring_locked(m_staging_in[0]);
     release_staging_ring_locked(m_staging_in[1]);
     release_staging_ring_locked(m_staging_out);
-    release_shared_surface_locked(m_hist_depth);
-    release_shared_surface_locked(m_hist_depth_guide);
-    release_shared_surface_locked(m_hist_matte);
-    release_shared_surface_locked(m_hist_matte_guide);
-    release_shared_surface_locked(m_rife_prev_frame);
-    m_hist_depth_frame     = -1000000;
-    m_hist_matte_frame     = -1000000;
-    m_rife_prev_idx        = -1000000;
+    for (auto& slot : m_history) drop_history_locked(slot);
     m_depth_ema_last_frame = -1000000;
 }
 
@@ -425,8 +439,7 @@ uint64_t GpuEngine::evict_vram(int pressure_level) {
             release_staging_ring_locked(m_staging_in[0]);
             release_staging_ring_locked(m_staging_in[1]);
             release_staging_ring_locked(m_staging_out);
-            release_shared_surface_locked(m_rife_prev_frame);
-            m_rife_prev_idx = -1000000;
+            // Keep live histories during a soft scratch eviction.
         }
         freed += (before >= m_vram_used_bytes) ? (before - m_vram_used_bytes) : 0ULL;
         m_pending_flush.store(true, std::memory_order_release);
@@ -642,7 +655,51 @@ void GpuEngine::evict_vram_to_budget_locked(uint64_t incoming_bytes) {
     }
 }
 
-bool GpuEngine::ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, uint32_t h) {
+void GpuEngine::drop_history_locked(History& h) {
+    release_shared_surface_locked(h.prev);
+    release_shared_surface_locked(h.next);
+    release_shared_surface_locked(h.prev_guide);
+    release_shared_surface_locked(h.next_guide);
+    h = {};
+}
+
+GpuEngine::History& GpuEngine::history_locked(AiOp op, int frame, uint32_t w, uint32_t h,
+                                             const std::wstring& model, bool reset) {
+    History* chosen = &m_history[0];
+    for (auto& slot : m_history) {
+        if (slot.op == op && slot.owner == m_owner) { chosen = &slot; break; }
+        if (slot.tick < chosen->tick) chosen = &slot;
+    }
+    History& slot = *chosen;
+    if (reset || slot.op != op || slot.owner != m_owner || slot.model != model ||
+        slot.format != m_input_format || slot.next.width != w || slot.next.height != h ||
+        (slot.frame != frame && int64_t(slot.frame) + 1 != frame)) {
+        drop_history_locked(slot);
+        slot.op = op;
+        slot.owner = m_owner;
+        slot.model = model;
+        slot.format = m_input_format;
+    } else if (slot.frame != frame) {
+        std::swap(slot.prev, slot.next);
+        std::swap(slot.prev_guide, slot.next_guide);
+    }
+    slot.tick = ++m_tick;
+    slot.frame = frame;
+    slot.next.valid = slot.next_guide.valid = false;
+    const uint64_t needed = uint64_t(w) * h *
+        ((op == AiOp::FrameInterp ? 0u : 8u) + bytes_per_pixel(m_input_format));
+    while (m_vram_used_bytes + needed > kDefaultMaxVramBytes) {
+        History* victim = nullptr;
+        for (auto& old : m_history) {
+            if (&old != chosen && old.tick && (!victim || old.tick < victim->tick)) victim = &old;
+        }
+        if (!victim) break;
+        drop_history_locked(*victim);
+    }
+    return slot;
+}
+
+bool GpuEngine::ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, uint32_t h, DXGI_FORMAT fmt) {
     if (surf.tex && surf.srv && surf.uav && surf.width == w && surf.height == h) {
         return true;
     }
@@ -651,13 +708,13 @@ bool GpuEngine::ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, ui
     uint64_t pixels = 0;
     uint64_t bytes  = 0;
     if (!checked_mul_u64(w, h, pixels) || pixels > kMaxTexturePixels ||
-        !checked_mul_u64(pixels, bytes_per_pixel(DXGI_FORMAT_R16G16B16A16_FLOAT), bytes)) {
+        !checked_mul_u64(pixels, bytes_per_pixel(fmt), bytes)) {
         return false;
     }
 
     evict_vram_to_budget_locked(bytes);
 
-    if (!create_tex2d_srv_uav(m_device.Get(), w, h, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    if (!create_tex2d_srv_uav(m_device.Get(), w, h, fmt,
                               surf.tex, surf.srv, surf.uav)) {
         release_shared_surface_locked(surf);
         return false;
@@ -1386,12 +1443,11 @@ bool GpuEngine::run_depth_relight_locked(
     // Edge-Aware Bilateral/Guided Temporal Stabilization (eliminates frame-to-frame depth & normal flicker!)
     ID3D11ShaderResourceView* depth_for_refine = depth_a->srv.Get();
     const float stab_str = clamp_f(p.temporal_stab, 0.0f, 0.90f);
+    auto& hist = history_locked(AiOp::DepthRelight, frame, w, h, p.onnx_path, false);
     if (stab_str > 0.001f &&
-        ensure_shared_surface_locked(m_hist_depth, w, h) &&
-        ensure_shared_surface_locked(m_hist_depth_guide, w, h)) {
-        const bool seq_valid = m_hist_depth.valid && m_hist_depth_guide.valid &&
-                               (frame == m_hist_depth_frame + 1) &&
-                               (m_hist_depth.width == w && m_hist_depth.height == h);
+        ensure_shared_surface_locked(hist.next, w, h) &&
+        ensure_shared_surface_locked(hist.next_guide, w, h, m_input_format)) {
+        const bool seq_valid = hist.prev.valid && hist.prev_guide.valid;
         CBTemporalStab cb_t{};
         cb_t.width         = w;
         cb_t.height        = h;
@@ -1404,25 +1460,24 @@ bool GpuEngine::run_depth_relight_locked(
 
         ID3D11ShaderResourceView*  tsrvs[4] = {
             src_srv,
-            seq_valid ? m_hist_depth_guide.srv.Get() : src_srv,
+            seq_valid ? hist.prev_guide.srv.Get() : src_srv,
             depth_a->srv.Get(),
-            seq_valid ? m_hist_depth.srv.Get() : depth_a->srv.Get()
+            seq_valid ? hist.prev.srv.Get() : depth_a->srv.Get()
         };
         ID3D11UnorderedAccessView* tuavs[1] = { depth_b->uav.Get() };
         dispatch_cs_2d_locked(ctx, guard, m_cs_temporal_stab.Get(), &cb_t, sizeof(cb_t),
                               tsrvs, 4, tuavs, 1, w, h, false);
 
         // Persist stabilized depth + RGB guide for next frame
-        ctx->CopySubresourceRegion(m_hist_depth.tex.Get(), 0, 0, 0, 0, depth_b->tex.Get(), 0, nullptr);
+        ctx->CopySubresourceRegion(hist.next.tex.Get(), 0, 0, 0, 0, depth_b->tex.Get(), 0, nullptr);
         ID3D11Resource* src_res = nullptr;
         src_srv->GetResource(&src_res);
         if (src_res) {
-            ctx->CopySubresourceRegion(m_hist_depth_guide.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
+            ctx->CopySubresourceRegion(hist.next_guide.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
             src_res->Release();
         }
-        m_hist_depth.valid       = true;
-        m_hist_depth_guide.valid = true;
-        m_hist_depth_frame       = frame;
+        hist.next.valid       = true;
+        hist.next_guide.valid = true;
         depth_for_refine         = depth_b->srv.Get();
     }
 
@@ -1454,6 +1509,7 @@ bool GpuEngine::run_depth_relight_locked(
                           ref_srvs, 2, ref_uavs, 2, w, h, false);
 
     m_shared_depth.frame_id  = static_cast<uint64_t>(frame >= 0 ? frame : 0);
+    m_depth_stamp = aul2box_bus::current_render;
     m_shared_depth.valid     = true;
     m_shared_normal.frame_id = static_cast<uint64_t>(frame >= 0 ? frame : 0);
     m_shared_normal.valid    = true;
@@ -1513,7 +1569,8 @@ bool GpuEngine::run_matting_locked(
         OrtRunExtras ex{};
         ex.frame               = frame;
         ex.prefer_matte_output = true;
-        ex.reset_recurrent     = p.reset_recurrent;
+        ex.reset_recurrent     = p.reset_recurrent || m_matte_owner != m_owner;
+        m_matte_owner = m_owner;
         ex.downsample_ratio    = p.downsample_ratio;
         ex.use_prompt          = p.use_prompt;
         ex.prompt_x            = clamp_f(p.prompt_x, 0.0f, 1.0f);
@@ -1534,13 +1591,11 @@ bool GpuEngine::run_matting_locked(
     // Stage 2.5: Edge-Aware Bilateral Temporal Stabilization for rock-steady anti-flicker mattes!
     ID3D11ShaderResourceView* matte_for_guided = coarse_tex->srv.Get();
     const float stab_str = clamp_f(p.temporal_stab, 0.0f, 0.90f);
+    auto& hist = history_locked(AiOp::SmartMatting, frame, w, h, p.onnx_path, p.reset_recurrent);
     if (stab_str > 0.001f &&
-        ensure_shared_surface_locked(m_hist_matte, w, h) &&
-        ensure_shared_surface_locked(m_hist_matte_guide, w, h)) {
-        const bool seq_valid = m_hist_matte.valid && m_hist_matte_guide.valid &&
-                               !p.reset_recurrent &&
-                               (frame == m_hist_matte_frame + 1) &&
-                               (m_hist_matte.width == w && m_hist_matte.height == h);
+        ensure_shared_surface_locked(hist.next, w, h) &&
+        ensure_shared_surface_locked(hist.next_guide, w, h, m_input_format)) {
+        const bool seq_valid = hist.prev.valid && hist.prev_guide.valid;
         CBTemporalStab cb_t{};
         cb_t.width         = w;
         cb_t.height        = h;
@@ -1553,24 +1608,23 @@ bool GpuEngine::run_matting_locked(
 
         ID3D11ShaderResourceView*  tsrvs[4] = {
             src_srv,
-            seq_valid ? m_hist_matte_guide.srv.Get() : src_srv,
+            seq_valid ? hist.prev_guide.srv.Get() : src_srv,
             coarse_tex->srv.Get(),
-            seq_valid ? m_hist_matte.srv.Get() : coarse_tex->srv.Get()
+            seq_valid ? hist.prev.srv.Get() : coarse_tex->srv.Get()
         };
         ID3D11UnorderedAccessView* tuavs[1] = { stab_tex->uav.Get() };
         dispatch_cs_2d_locked(ctx, guard, m_cs_temporal_stab.Get(), &cb_t, sizeof(cb_t),
                               tsrvs, 4, tuavs, 1, w, h, false);
 
-        ctx->CopySubresourceRegion(m_hist_matte.tex.Get(), 0, 0, 0, 0, stab_tex->tex.Get(), 0, nullptr);
+        ctx->CopySubresourceRegion(hist.next.tex.Get(), 0, 0, 0, 0, stab_tex->tex.Get(), 0, nullptr);
         ID3D11Resource* src_res = nullptr;
         src_srv->GetResource(&src_res);
         if (src_res) {
-            ctx->CopySubresourceRegion(m_hist_matte_guide.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
+            ctx->CopySubresourceRegion(hist.next_guide.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
             src_res->Release();
         }
-        m_hist_matte.valid       = true;
-        m_hist_matte_guide.valid = true;
-        m_hist_matte_frame       = frame;
+        hist.next.valid       = true;
+        hist.next_guide.valid = true;
         matte_for_guided         = stab_tex->srv.Get();
     }
 
@@ -1644,14 +1698,10 @@ bool GpuEngine::run_frame_interp_locked(
     uint32_t w, uint32_t h, int frame, const FrameInterpParams& p) {
     if (!src_srv || !dst_uav) return false;
 
-    if (!ensure_shared_surface_locked(m_rife_prev_frame, w, h)) {
-        return false;
-    }
-
-    const bool has_prev = m_rife_prev_frame.valid && !p.reset_history &&
-                          (frame == m_rife_prev_idx + 1) &&
-                          (m_rife_prev_frame.width == w && m_rife_prev_frame.height == h);
-    ID3D11ShaderResourceView* img0_srv = has_prev ? m_rife_prev_frame.srv.Get() : src_srv;
+    auto& hist = history_locked(AiOp::FrameInterp, frame, w, h, p.onnx_path, p.reset_history);
+    if (!ensure_shared_surface_locked(hist.next, w, h, m_input_format)) return false;
+    const bool has_prev = hist.prev.valid;
+    ID3D11ShaderResourceView* img0_srv = has_prev ? hist.prev.srv.Get() : src_srv;
     ID3D11ShaderResourceView* img1_srv = src_srv;
 
     bool used_onnx = false;
@@ -1681,10 +1731,9 @@ bool GpuEngine::run_frame_interp_locked(
     ID3D11Resource* src_res = nullptr;
     src_srv->GetResource(&src_res);
     if (src_res) {
-        ctx->CopySubresourceRegion(m_rife_prev_frame.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
+        ctx->CopySubresourceRegion(hist.next.tex.Get(), 0, 0, 0, 0, src_res, 0, nullptr);
         src_res->Release();
-        m_rife_prev_frame.valid = true;
-        m_rife_prev_idx         = frame;
+        hist.next.valid = true;
     }
     return true;
 }
@@ -1750,7 +1799,7 @@ bool GpuEngine::run_inpaint_locked(
     return true;
 }
 
-bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCommand& cmd) {
+bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCommand& cmd, int64_t owner) {
     if (!obj_tex || cmd.op == AiOp::None) return true;
 
     const double cpu_t0_us = qpc_now_us();
@@ -1824,6 +1873,13 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCom
             return false;
         }
 
+        const auto& stamp = aul2box_bus::current_render;
+        m_owner = {owner, stamp.object_id, stamp.scene_id, stamp.reference};
+        m_input_format = work_fmt;
+        if (cmd.op == AiOp::DepthRelight && m_depth_owner != m_owner) {
+            m_depth_owner = m_owner;
+            m_depth_ema_last_frame = -1000000;
+        }
         m_frame_dispatches = 0;
         m_frame_readbacks  = 0;
 

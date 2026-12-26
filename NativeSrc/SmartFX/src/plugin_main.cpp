@@ -189,6 +189,13 @@ extern "C" ID3D11ShaderResourceView* SmartFX_GetLastMatteSRV() {
     }
 }
 
+extern "C" ID3D11ShaderResourceView* Aul2Box_AcquireDepth(
+        ID3D11Device* dev, const Aul2RenderStamp* stamp, Aul2DepthInfo* info) {
+    try {
+        return sai::g_gpu_engine ? sai::g_gpu_engine->acquire_depth(dev, stamp, info) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return sai::g_gpu_engine ? sai::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;

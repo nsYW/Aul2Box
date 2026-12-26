@@ -1436,7 +1436,10 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --require:2003500
 --select@tl_mode:軌道種別=0,CR曲線=0,直線折れ=1,3次ベジェ=2,渦巻き=3,ジグザグ=4,環状ループ=5,直角折線=6
 --select@tl_draw:描画形式=0,連続リボン=0,図形スタンプ=1,リボン+点=2
---track@tl_npts:頂点数,2,16,4,1
+--track@tl_npts:頂点数,2,64,4,1
+--track@tl_extra:追加頂点数,0,16,0,1
+--value@tl_append:追加座標,{}
+--hide@tl_append
 --check@tl_3d:3Dモード,0
 --track@tl_prog:表示位置%,0,100,100,0.1
 --track@tl_len:全長%,1,100,100,0.1
@@ -1511,7 +1514,7 @@ end
 
 local mode     = safe_int(tl_mode, 0, 6, 0)
 local draw_m   = safe_int(tl_draw, 0, 2, 0)
-local npts     = safe_int(tl_npts, 2, 16, 4)
+local npts     = safe_int(tl_npts, 2, 64, 4)
 local is3d     = (tl_3d and tl_3d ~= 0)
 local prog     = safe_num(tl_prog, 0.0, 100.0, 100.0) * 0.01
 local win_len  = safe_num(tl_len, 1.0, 100.0, 100.0) * 0.01
@@ -1610,6 +1613,27 @@ for i = 1, npts do
         safe_num(src_pts[oi + 2], -8000.0, 8000.0, def_pts[oi + 2]),
         is3d and safe_num(src_pts[oi + 3], -8000.0, 8000.0, def_pts[oi + 3] or 0.0) or 0.0,
     }
+end
+
+local extra = safe_int(tl_extra, 0, 16, 0)
+if extra > 0 then
+    local init = {}
+    for i=1,extra do
+        for k=1,stride do
+            local j=(i-1)*stride+k
+            init[j]=safe_num(raw_type(tl_append)=="table" and tl_append[j] or nil, -8000, 8000,
+                cp[npts][k] + (k==1 and 30*i or 0))
+        end
+    end
+    if raw_type(obj.setanchor)=="function" then
+        if is3d then obj.setanchor("tl_append",extra,"line","xyz","color",0xf6b330,init)
+        else obj.setanchor("tl_append",extra,"line","color",0xf6b330,init) end
+    end
+    for i=1,extra do
+        local j=(i-1)*stride
+        cp[npts+i]={init[j+1],init[j+2],is3d and init[j+3] or 0}
+    end
+    npts=npts+extra
 end
 
 local function eval_cr(p0, p1, p2, p3, t)

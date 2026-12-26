@@ -2951,4 +2951,29 @@ for i = 1, 8 do
     end
 end
 
+local function load_aul2box()
+    local ok, m = pcall(require, "aul2box")
+    if ok and m then return m end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, m = pcall(require, "aul2box")
+    package.path = old_path
+    return (ok and m) or nil
+end
+
+local B = load_aul2box()
+if B and B.bus and B.bus.stamp_render then
+    local bus_info = B.bus.raw()
+    bus_info.material_info = bus_info.material_info or {}
+    local light = lights[1] or {}
+    local function ch(v) return math.floor(safe_num(v,0,1,1)*255+0.5) end
+    bus_info.material_info[obj.layer or 1] = B.bus.stamp_render({
+        diff=safe_num(m3_diff,0,200,100),ambient=safe_num(m3_amb,0,100,22),
+        spec=safe_num(m3_spec,0,400,110),shin=safe_num(m3_shin,1,256,36),
+        metal=safe_num(m3_metal,0,100,25),rough=safe_num(m3_rough,5,100,28),
+        colors={ch(light.r)*65536+ch(light.g)*256+ch(light.b),safe_num(m3_shcol,0,16777215,0),safe_num(m3_gtint,0,16777215,16777215)}
+    }, obj)
+end
 obj.pixelshader("ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")

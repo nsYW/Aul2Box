@@ -62,6 +62,7 @@
 --check@send_scopes:Send Frame to Video Scopes Window,false
 --select@scope_vec:Vectorscope Space=0,Rec.709 Cb/Cr=0,Oklab a/b=1
 --hide@scope_vec:send_scopes==0
+--check@legacy_peak:Legacy HDR peak and chroma,true
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
 local raw_type = type
@@ -96,10 +97,11 @@ if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grad
         peak_nits,
         has_lut and lut_file or "",
         has_lut and lut_str or 0.0,
-        lut_space
+        lut_space, (legacy_peak == false or legacy_peak == 0) and 0 or 1
     )
     if ok_p and raw_type(tok) == "number" and tok > 0 then
         local ok_e = pcall(obj.effect, "ColorIO::Dispatch", "token", tok)
+        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
         if ok_e then
             dispatched = true
         end

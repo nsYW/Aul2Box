@@ -1,4 +1,5 @@
 #include "common_gfxcore.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -40,6 +41,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (tok <= 0) {
         return true;
     }
+    aul2_dispatch::Receipt receipt(tok);
 
     GpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) {
@@ -52,7 +54,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     }
 
     int frame = (video->object) ? video->object->frame : 0;
-    g_gpu_engine->execute_command(tex, frame, cmd);
+    receipt.status = aul2_dispatch::failed;
+    receipt.complete(g_gpu_engine->execute_command(tex, frame, cmd));
     return true;
     AU2_FILTER_CATCH(true)
 }

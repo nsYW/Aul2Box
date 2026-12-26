@@ -1,5 +1,7 @@
 # AviUtl2 + Aul2Box Script Authoring & Performance Guide
 
+> The following index uses v1.0.0 numbering. RC4 adds two script files, seven menu entries and two native exports. See the [migration notes in Chinese](../zh-CN/CLASSIC_COMPATIBILITY.md).
+
 > **English** | [简体中文](../zh-CN/SCRIPT_AUTHORING_GUIDE.md) | [日本語](../ja/SCRIPT_AUTHORING_GUIDE.md) | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [API Reference](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > Practical developer handbook for authoring high-performance, crash-free, zero-GC Script2 effects on **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** and **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)**.

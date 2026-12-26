@@ -684,7 +684,7 @@ float3 odt_aces2_jmh(float3 ap1, uint target_gamut, float peak_nits) {
         if (r > thr) {
             float d = r - thr;
             float s = 1.0f - thr;
-            r_out = thr + s * (d / (d + s * 1.15f));
+            r_out = thr + s * (d / (d + s * (g_lut_flags.z ? 1.15f : 1.0f)));
         }
         float ratio = r_out / max(r, 1e-5f);
         float J_focus = lerp(J_cusp, J_ts, 0.30f);
@@ -750,7 +750,7 @@ float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
     }
     if (mode == 5u) {
         // Rec.2100 PQ (ST.2084): ACES 2.0 JMh HDR DRT targeting Rec.2020 -> PQ OETF
-        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        float hdr_peak = peak_nits;
         float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak);
         return float3(odt_pq_ch(r2020.r), odt_pq_ch(r2020.g), odt_pq_ch(r2020.b));
     }
@@ -761,7 +761,7 @@ float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
     }
     if (mode == 7u) {
         // Rec.2100 HLG: ACES 2.0 JMh HDR DRT targeting Rec.2020 -> HLG OETF
-        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        float hdr_peak = peak_nits;
         float3 r2020 = odt_aces2_jmh(ap1, 2u, hdr_peak) * (100.0f / hdr_peak);
         return float3(odt_hlg_ch(r2020.r), odt_hlg_ch(r2020.g), odt_hlg_ch(r2020.b));
     }
@@ -771,7 +771,7 @@ float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
     }
     if (mode == 9u) {
         // Real ACES 2.0 CAM16/JMh HDR DRT -> Rec.2020 Linear (1.0 = 100 nits)
-        float hdr_peak = (peak_nits > 105.0f) ? peak_nits : 1000.0f;
+        float hdr_peak = peak_nits;
         return odt_aces2_jmh(ap1, 2u, hdr_peak);
     }
     return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);

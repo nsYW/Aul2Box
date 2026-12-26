@@ -1,0 +1,327 @@
+"""Exercise declared Script2 menu choices and record whether each variable was actually read."""
+
+import argparse
+import csv
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from verify_all import (
+    SCRIPT2_EXTS,
+    LuaJITVM,
+    _build_mock_host_lua,
+    _parse_header_bindings,
+    find_luajit_dll,
+    split_bundle,
+)
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("report", type=Path)
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1] / "Script"
+
+
+def read(p):
+    return p.read_text(encoding="utf-8-sig")
+
+
+N = {}
+for p in sorted(root.rglob("*")):
+    if p.suffix.lower() in SCRIPT2_EXTS:
+        for title, source in split_bundle(read(p), p.stem):
+            N[len(N) + 1] = (p.relative_to(root), title, 0, source)
+vm = LuaJITVM(find_luajit_dll(None))
+
+
+def quote(s):
+    k = "===="
+    while "]" + k + "]" in s:
+        k += "="
+    return "[" + k + "[\n" + s + "\n]" + k + "]"
+
+
+def must(s):
+    ok, msg = vm.run(s)
+    if not ok:
+        raise RuntimeError(msg)
+    return msg
+
+
+must(
+    _build_mock_host_lua(root)
+    + '\npackage.preload["aul2box"]=assert(loadstring('
+    + quote(read(root / "aul2box.lua"))
+    + '))\nreturn "ok"'
+)
+must(r"""
+io.open=function() return nil end
+function prepare(src,pre)
+  testfn=assert(loadstring(src))
+  initialize=assert(loadstring(pre))
+end
+function testcase(key,val,extra,profile)
+  local obj=__aul2_make_obj(15,60,.5,2,false)
+  local hits=0
+  local env={obj=obj}
+  local mt={__index=_G}
+  setmetatable(env,mt)
+  _G.obj=obj
+  setfenv(initialize,env)()
+  if extra then for k,v in pairs(extra) do env[k]=v end end
+  if key~='-' then
+    rawset(env,key,nil)
+    mt.__index=function(_,k)
+      if k==key then hits=hits+1;return val end
+      return _G[k]
+    end
+  end
+  local trace={}
+  local function note(key) trace[key]=(trace[key] or 0)+1 end
+  local B=require("aul2box")
+  local original=B.core
+  local open=io.open
+  local original_state={}
+  for k,v in pairs(obj) do if type(v)=="number" then original_state[k]=v end end
+  local bus=_G._AUL2_BUS
+  if profile then
+    io.open=function() note("blocked_io");return nil end
+    for _,name in ipairs({"effect","draw","drawpoly","load","pixelshader","putpixeldata","copybuffer"}) do
+      local k,fn=name,obj[name]
+      obj[k]=function(...) note(k);return fn(...) end
+    end
+    local gv=obj.getvalue
+    obj.getvalue=function(k,t,...)
+      if k=="x" then return (t or .5)*350 end
+      return gv(k,t,...)
+    end
+    local fixture={}
+    for _,k in ipairs({"pbr_scene_create","pbr_add_light","pbr_set_camera","pbr_set_ibl_sh","pbr_add_mesh",
+        "pbr_set_material","pbr_add_primitive","pbr_render","destroy","classic_filter","canny_edges_2d"}) do
+      local name=k
+      fixture[k]=function(...) note(name);return 1 end
+    end
+    fixture.dir_list=function() note("dir_list");return {"a.png","b.png","c.png"} end
+    fixture.ccl_label=function() note("ccl_label");return nil end
+    B.core=function() return fixture end
+    local bridge=__aul2_make_obj(19,60,.5,2,false).module
+    obj.module=function(name)
+      if name=="aul2box_core" then return fixture end
+      local mod=bridge(name)
+      return setmetatable({},{__index=function(_,k)
+        local fn=mod[k]
+        if fn then return function(...) note(k);return fn(...) end end
+      end})
+    end
+    _G._AU2_DIR_CACHE=nil
+    _G._AU2_PNG_SAVED=nil
+    if profile=="particle" then
+      _G._AUL2_BUS={}
+      local penv=setmetatable({obj=obj},{__index=_G})
+      setfenv(emit,penv)()
+      assert(_G._AUL2_BUS.particle_pipe[obj.id],"emitter did not populate particle bus")
+      trace={}
+    end
+  end
+  local ok,err=pcall(setfenv(testfn,env))
+  if profile=="particle" then
+    local pipe=_G._AUL2_BUS.particle_pipe[obj.id]
+    if pipe then
+      for k,v in pairs(pipe) do if type(v)=="table" then note("pipe."..k) end end
+    end
+  end
+  for k,v in pairs(original_state) do if obj[k]~=v then note("state."..k) end end
+  io.open=open
+  B.core=original
+  _G._AUL2_BUS=bus
+  if not ok then error(err) end
+  for _,k in ipairs({"x","y","z","zoom","alpha","w","h"}) do
+    local n=tonumber(obj[k]) or 0
+    assert(n==n and math.abs(n)<math.huge,"nonfinite transform")
+  end
+  local names={}
+  for k in pairs(trace) do names[#names+1]=k end
+  table.sort(names)
+  return hits.."|"..table.concat(names,";")
+end
+return "ok"
+""")
+# Valid host prerequisites for selectors behind an early return. These
+# settings never supply the control under test. The script must read it.
+PROFILES = {
+    "動感ブラー": {"*": "mb_preset=3,ab_chroma=110"},
+    "旧画像処理": {"*": "cv_legacy=1"},
+    "シネマ調色": {"cp_rgb_op": "cc_preset=2,cp_preset=13", "cp_spl_ch": "cc_preset=2,cp_preset=12"},
+    "燃焼と溶解": {"*": "bm_mode=2"},
+    "3Dモデル": {"*": "fmt_mode=2,sync_cam=0,render_style=0,res_w=64,res_h=64"},
+    "TA定番演出": {
+        "tx_py_pol": "ta_cat=1,tx_mode=3",
+        "tx_ln_sub": "ta_cat=1,tx_mode=8",
+        "tx_ln_sdir": "ta_cat=1,tx_mode=8,tx_ln_sub=2",
+        "fl_piv": "ta_cat=2,fl_mode=2",
+    },
+    "可変動画": {"vm_src": 'vm_file="fixture.avi"', "vm_loop": 'vm_file="fixture001.png",vm_src=1'},
+    "画像入出力": {
+        "io_ext": 'io_op=1,io_dir="frames"',
+        "io_loop": 'io_op=1,io_dir="frames",io_ext=1',
+        "io_bpp": 'io_en=1,io_op=3,io_out="test.bmp",io_smod=1',
+        "io_smod": 'io_en=1,io_op=3,io_out="test.bmp",io_tgtf=15',
+    },
+    "ColorIO_ACES": {"*": 'send_scopes=true,lut_file="test.cube"'},
+    "Mesh3D_HardwarePBR": {"*": 'model_file="model.obj",sync_camera=false'},
+    "ParticleFX_GPU": {"*": "vol_mode=0", "fs_submode": "vol_mode=2"},
+    "TextVec_Motion": {"*": "vec_mode=2"},
+    "粒子素材": {"pm_cut_shape": "pm_type=2", "pm_solid": "pm_type=3", "pm_vkey": "pm_type=5"},
+}
+PARTICLE = {n for p, n, _, _ in N.values() if p.name == "@Aul2Box_Particle.anm2" and n != "粒子本体"}
+controls_with_fixture = {
+    "ab_ctype",
+    "cv_kind",
+    "cp_rgb_op",
+    "cp_spl_ch",
+    "ccl_conn",
+    "tonemap",
+    "po_blend",
+    "po_sub",
+    "po_tgt",
+    "ps_mode",
+    "pt_edir",
+    "pt_mode",
+    "pt_target",
+    "pm_cut_shape",
+    "pm_pick",
+    "pm_solid",
+    "pm_type",
+    "pm_vkey",
+    "sat_mode",
+    "fl_piv",
+    "tx_ln_sdir",
+    "tx_ln_sub",
+    "tx_py_pol",
+    "vm_loop",
+    "vm_src",
+    "io_bpp",
+    "io_ext",
+    "io_loop",
+    "io_smod",
+    "lut_space",
+    "scope_vec",
+    "ground_mode",
+    "model_type",
+    "shading_mode",
+    "fs_submode",
+    "pt_attractor",
+    "pt_blend",
+    "pt_emitter",
+    "pt_shape",
+    "shp_cap",
+    "shp_join",
+}
+emitter = next(s for _, n, _, s in N.values() if n == "粒子本体")
+emitter_init, _ = _parse_header_bindings(emitter, 0)
+must("emit=assert(loadstring(" + quote(emitter_init + "\n" + emitter) + "))\nreturn 'ok'")
+
+results = []
+with args.report.open("x", encoding="utf-8-sig", newline="") as f:
+    w = csv.writer(f)
+    w.writerow(
+        [
+            "新编号",
+            "新版相对路径",
+            "入口",
+            "控件",
+            "选项",
+            "传入值",
+            "联动设置",
+            "前置条件",
+            "下游调用",
+            "脚本读变量次数",
+            "执行结果",
+        ]
+    )
+    for i, (p, n, l, s) in N.items():
+        body = "\n".join(x for x in s.splitlines() if not x.startswith("@"))
+        init, _ = _parse_header_bindings(body, 0)
+        must("prepare(" + quote(body) + "," + quote(init) + ')\nreturn "ok"')
+        trials = [("-", "默认选项", "0")]
+        for k, t in re.findall(r"(?m)^--select@(\w+):(.+)", body):
+            for pair in t.split(",")[1:]:
+                txt, num = pair.rsplit("=", 1)
+                assert re.fullmatch(r"[-+.\d]+", num.strip()), (i, k, pair)
+                trials.append((k, txt, num.strip()))
+
+        def execute(k, t, num, opts="", profile=None, *, i=i, p=p, n=n):
+            flag = f'"{profile}"' if profile else "nil"
+            ok, msg = vm.run('return testcase("' + k + '",' + num + ",{" + opts + "}," + flag + ")")
+            msg, _, output = msg.partition("|")
+            record = [
+                i,
+                str(p),
+                n,
+                k,
+                t,
+                num,
+                opts,
+                profile or "",
+                output,
+                msg if ok else "",
+                "OK" if ok else msg[:168],
+            ]
+            w.writerow(record)
+            results.append(record)
+            return ok and int(msg) > 0
+
+        missing = defaultdict(list)
+        for k, t, num in trials:
+            if not execute(k, t, num) and k != "-":
+                if n in PARTICLE or (n in PROFILES and k in controls_with_fixture):
+                    setup = PROFILES.get(n, {})
+                    opts = setup.get(k, setup.get("*", ""))
+                    profile = "particle" if n in PARTICLE else "fixture"
+                    if execute(k, t, num, opts, profile):
+                        continue
+                missing[k].append((t, num))
+        # Probe each controlling mode only once, then apply successful settings to its children.
+        core = sorted(set(missing))
+        modes = defaultdict(list)
+        for k, t, num in trials[1:]:
+            modes[k].append(num)
+        checks = re.findall(r"(?m)^--check@([a-zA-Z_]\w*):.+?,([01])\s*$", body)
+        todo = list(modes)
+        for key in core:
+            t, num = missing[key][0]
+            prior = todo[: todo.index(key)]
+            options = [k + "=" + v for k in prior for v in modes[k]]
+            options.extend(k + "=" + str(1 - int(v)) for k, v in checks)
+            options += (
+                [
+                    k + "=" + str(1 - int(v)) + "," + prior[0] + "=" + m
+                    for k, v in checks[:4]
+                    for m in modes[prior[0]][:10]
+                ]
+                if prior
+                else []
+            )
+            for ch in options:
+                if execute(key, t, num, ch):
+                    for txt, val in missing[key][1:]:
+                        execute(key, txt, val, ch)
+                    break
+        f.flush()
+print(
+    "read options",
+    len({(r[0], r[3], r[4], r[5]) for r in results if r[-1] == "OK" and r[-2] != "0" and r[3] != "-"}),
+)
+print(
+    "runs",
+    len(results),
+    "OK",
+    sum(r[-1] == "OK" for r in results),
+    "not read",
+    sum(r[-2] == "0" and r[3] != "-" for r in results),
+)
+print(Counter((r[0], r[-1][:100]) for r in results if r[-1] != "OK").most_common(12))
+expected = {(r[0], r[3], r[4], r[5]) for r in results if r[3] != "-"}
+seen = {(r[0], r[3], r[4], r[5]) for r in results if r[-1] == "OK" and int(r[-2]) > 0}
+print("distinct unread", len(expected - seen))
+vm.close()
+raise SystemExit(int(any(r[-1] != "OK" for r in results) or bool(expected - seen)))

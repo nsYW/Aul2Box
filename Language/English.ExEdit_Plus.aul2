@@ -51,6 +51,7 @@ SubLanguage=Default
 加減速=EaseInOut
 
 [ランダム間隔で落ちながら登場@ExEdit_Plus]
+旧透明度=Legacy opacity
 ランダム間隔で落ちながら登場@ExEdit_Plus=FromAbove@ExEdit_Plus
 時間=Time
 間隔=Interval
@@ -129,6 +130,7 @@ SubLanguage=Default
 点滅間隔を一定にする=FixedBlinkInterval
 
 [簡易変形@ExEdit_Plus]
+旧初期座標=Legacy anchors
 簡易変形@ExEdit_Plus=Transformation@ExEdit_Plus
 時間経過=TimePassage
 座標=Position
@@ -142,6 +144,8 @@ SubLanguage=Default
 四角形(AA有効)=Quad (AA On)
 
 [簡易変形(カメラ制御)@ExEdit_Plus]
+旧フィルタ順=Classic filter order
+旧初期座標=Legacy anchors
 簡易変形(カメラ制御)@ExEdit_Plus=Transformation(Camera)@ExEdit_Plus
 時間経過=TimePassage
 座標=Position
@@ -256,6 +260,7 @@ SubLanguage=Default
 光輪ｽｸﾘｰﾝ合成=HaloScreenComposition
 
 [雲@ExEdit_Plus]
+旧3層ノイズ=Classic three-layer noise
 雲@ExEdit_Plus=Cloud@ExEdit_Plus
 速度=Speed
 方向=Direction
@@ -305,6 +310,7 @@ SubLanguage=Default
 単一オブジェクト化=SingleObject
 
 [ランダム小物配置(カメラ制御)@ExEdit_Plus]
+旧配置=Classic placement
 ランダム小物配置(カメラ制御)@ExEdit_Plus=RandomItem(Camera)@ExEdit_Plus
 数=Num
 範囲=Range
@@ -335,6 +341,10 @@ SubLanguage=Default
 ライン幅=LineSize
 
 [多角形@ExEdit_Plus]
+高精度境界=High precision edges
+境界16倍=16x16 edge sampling
+境界を通常合成=Normal blend for edges
+旧走査線近似=Legacy scanline approximation
 多角形@ExEdit_Plus=Polygon@ExEdit_Plus
 ライン幅=LineSize
 頂点数=Vertices Count
@@ -347,6 +357,7 @@ SubLanguage=Default
 簡易塗り潰し=Simple Fill
 
 [周辺ボケ光量@ExEdit_Plus]
+旧拡張幅=Legacy padding
 周辺ボケ光量@ExEdit_Plus=BokehLightAmount@ExEdit_Plus
 ボケ=Bokeh
 光量=LightLevel
@@ -410,6 +421,7 @@ SubLanguage=Default
 ディレイ時間=DelayTime
 
 [図形で隠す@ExEdit_Plus]
+旧着色順=Classic tint order
 図形で隠す@ExEdit_Plus=Figure Hide@ExEdit_Plus
 方向=Direction
 拡大率=Zoom
@@ -423,6 +435,7 @@ SubLanguage=Default
 エッジ高さ=EdgeHeight
 
 [図形で隠す(放射)@ExEdit_Plus]
+旧着色順=Classic tint order
 図形で隠す(放射)@ExEdit_Plus=Figure Hide (Radial)@ExEdit_Plus
 拡大率=Zoom
 色=Color
@@ -441,6 +454,7 @@ SubLanguage=Default
 奥行き=Depth
 
 [リール回転(シーン)@ExEdit_Plus]
+旧描画順=Classic draw order
 リール回転(シーン)@ExEdit_Plus=Reel Spin (Scene)@ExEdit_Plus
 回転数=RotateNum
 ブラー=Blur

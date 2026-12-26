@@ -51,6 +51,7 @@ SubLanguage=English,Default
 加減速=缓动
 
 [ランダム間隔で落ちながら登場@ExEdit_Plus]
+旧透明度=旧版透明度
 ランダム間隔で落ちながら登場@ExEdit_Plus=随机间隔降落入场@ExEdit_Plus
 時間=时间
 間隔=间隔
@@ -129,6 +130,7 @@ SubLanguage=English,Default
 点滅間隔を一定にする=固定闪烁间隔
 
 [簡易変形@ExEdit_Plus]
+旧初期座標=旧版初始坐标
 簡易変形@ExEdit_Plus=简易变形@ExEdit_Plus
 時間経過=经过时间
 座標=坐标
@@ -142,6 +144,8 @@ SubLanguage=English,Default
 四角形(AA有効)=四边形(开启AA)
 
 [簡易変形(カメラ制御)@ExEdit_Plus]
+旧フィルタ順=旧版滤镜顺序
+旧初期座標=旧版初始坐标
 簡易変形(カメラ制御)@ExEdit_Plus=简易变形(摄像机控制)@ExEdit_Plus
 時間経過=经过时间
 座標=坐标
@@ -256,6 +260,7 @@ SubLanguage=English,Default
 光輪ｽｸﾘｰﾝ合成=光环滤色混合
 
 [雲@ExEdit_Plus]
+旧3層ノイズ=旧版三层噪声
 雲@ExEdit_Plus=云@ExEdit_Plus
 速度=速度
 方向=方向
@@ -305,6 +310,7 @@ SubLanguage=English,Default
 単一オブジェクト化=物件独立化
 
 [ランダム小物配置(カメラ制御)@ExEdit_Plus]
+旧配置=旧版排列
 ランダム小物配置(カメラ制御)@ExEdit_Plus=零碎随机分布(摄像机控制)@ExEdit_Plus
 数=数量
 範囲=范围
@@ -335,6 +341,10 @@ SubLanguage=English,Default
 ライン幅=线条宽度
 
 [多角形@ExEdit_Plus]
+高精度境界=高精度边缘
+境界16倍=16×16 边缘采样
+境界を通常合成=边缘使用普通合成
+旧走査線近似=近似旧版扫描线
 多角形@ExEdit_Plus=多边形@ExEdit_Plus
 ライン幅=线条宽度
 頂点数=顶点数
@@ -347,6 +357,7 @@ SubLanguage=English,Default
 簡易塗り潰し=简易填充
 
 [周辺ボケ光量@ExEdit_Plus]
+旧拡張幅=旧版扩边
 周辺ボケ光量@ExEdit_Plus=朦胧光晕@ExEdit_Plus
 ボケ=朦胧
 光量=发光度
@@ -410,6 +421,7 @@ SubLanguage=English,Default
 ディレイ時間=延迟时间
 
 [図形で隠す@ExEdit_Plus]
+旧着色順=旧版着色顺序
 図形で隠す@ExEdit_Plus=图形掩盖@ExEdit_Plus
 方向=方向
 拡大率=缩放率
@@ -423,6 +435,7 @@ SubLanguage=English,Default
 エッジ高さ=边缘高度
 
 [図形で隠す(放射)@ExEdit_Plus]
+旧着色順=旧版着色顺序
 図形で隠す(放射)@ExEdit_Plus=图形掩盖(放射)@ExEdit_Plus
 拡大率=缩放率
 色=颜色
@@ -441,6 +454,7 @@ SubLanguage=English,Default
 奥行き=深度
 
 [リール回転(シーン)@ExEdit_Plus]
+旧描画順=旧版绘制顺序
 リール回転(シーン)@ExEdit_Plus=胶片滚动(转场)@ExEdit_Plus
 回転数=旋转数
 ブラー=模糊

@@ -47,7 +47,7 @@ python "%AU2KIT%" hlsl-embed "%SH_DIR%\mpm_2d.hlsl"         -o "%GEN_DIR%\mpm_2d
 
 echo.
 echo === [2/4] Compiling Hardened ParticleFX.aux2 (/W4 /WX /GS /sdl /guard:cf /CETCOMPAT /arch:SSE2) ===
-cl /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /WX /wd4828 ^
+cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /WX /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    src\plugin_main.cpp ^
@@ -66,7 +66,7 @@ if errorlevel 1 goto :fail
 
 echo.
 echo === [4/4] Building and Running Live Hardware D3D11 Verification Suite (test_particlefx_d3d11.exe) ===
-cl /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /WX /wd4828 ^
+cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /WX /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    tests\test_particlefx_d3d11.cpp ^

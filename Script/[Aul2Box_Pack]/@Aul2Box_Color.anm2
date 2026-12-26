@@ -2669,23 +2669,44 @@ end
 --select@qm_mode:処理=0,減色=0,膨張=1,収縮=2,開処理=3,閉処理=4,輪郭勾配=5,白帽抽出=6,黒帽抽出=7,適応二値=8,RGB別膨張収縮=9
 --group@grp_q:減色設定,true
 --hide@grp_q:qm_mode~=0
---select@quant_algo:方式=0,GPU減色=0,Wu減色=1,KMeans=2
---track@quant_levels:階調数,2,64,8,1
+--select@quant_algo:方式=0,GPU減色=0,Wu減色=1,KMeans=2,メディアンカット=3,パレット適用=4
+--track@quant_levels:階調数,1,64,8,1
+--track@km_high:上限輝度,0,255,255,1
+--hide@km_high:quant_algo~=2
+--track@km_low:下限輝度,0,255,0,1
+--hide@km_low:quant_algo~=2
+--check@km_classic:旧クラスタ演算,0
+--hide@km_classic:quant_algo~=2
+--check@km_replay:旧乱数をフレーム同期,0
+--hide@km_replay:quant_algo~=2
+--hide@km_replay:km_classic==0
+--track@km_start:旧乱数の開始位置,0,10000000,0,1
+--hide@km_start:quant_algo~=2
+--hide@km_start:km_classic==0
+--hide@quant_levels:quant_algo>2
+--track@mc_count:MC色数,0,500,16,1
+--hide@mc_count:quant_algo~=3
+--track@mc_cluster:CL色数,0,500,0,1
+--hide@mc_cluster:quant_algo~=3
+--string@mc_fixed:指定色RGB,
+--hide@mc_fixed:quant_algo<3
 --track@quant_dither:ディザ,0,100,25,0.5
 --hide@quant_dither:quant_algo>0
 --group@grp_m:形態設定,true
 --hide@grp_m:qm_mode==0
 --select@mp_shape:形状=0,矩形=0,十字=1,楕円=2
 --hide@mp_shape:qm_mode==8
+--track@mp_passes:処理回数,1,5,1,1
+--hide@mp_passes:qm_mode==8
 --track@mp_rx:半径X,0,48,3,1
 --hide@mp_rx:qm_mode==9
 --track@mp_ry:半径Y,0,48,3,1
 --hide@mp_ry:qm_mode==9
---track@mp_r:赤膨張収縮,-48,48,4,1
+--track@mp_r:赤膨張収縮,-100,100,4,1
 --hide@mp_r:qm_mode~=9
---track@mp_g:緑膨張収縮,-48,48,0,1
+--track@mp_g:緑膨張収縮,-100,100,0,1
 --hide@mp_g:qm_mode~=9
---track@mp_b:青膨張収縮,-48,48,-4,1
+--track@mp_b:青膨張収縮,-100,100,-4,1
 --hide@mp_b:qm_mode~=9
 --select@mp_adapt_m:局所平均=0,平均(Mean)=0,ガウス(Gauss)=1
 --hide@mp_adapt_m:qm_mode~=8
@@ -2696,7 +2717,9 @@ end
 --track@mp_mix:適用率,0,100,100,0.5
 --check@mp_use_native:高速演算,1
 --hide@mp_use_native:qm_mode==8
---hide@mp_use_native:qm_mode==9
+--check@mp_classic:旧DLL演算,0
+--hide@mp_classic:qm_mode==8
+--hide@mp_classic:qm_mode==0
 --[[pixelshader@quant_oklab_gpu:
 Texture2D src : register(t0);
 
@@ -2987,14 +3010,65 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local B = safe_require("aul2box")
 local nat = B and type(B.core) == "function" and B.core() or nil
 local qm = safe_int(qm_mode, 0, 9, 0)
+local passes = safe_int(mp_passes, 1, 5, 1)
+local mp_legacy = mp_classic ~= nil and mp_classic ~= 0 and mp_classic ~= false
+local function native_morph(rx, ry, op, shape, channels)
+    if not (nat and type(nat.morph_2d) == "function") then return false end
+    local data, pw, ph = obj.getpixeldata("object", "rgba")
+    if not data or not pw or not ph or pw <= 0 or ph <= 0 then return false end
+    local ok, changed = pcall(nat.morph_2d, data, pw, ph, rx, ry, op, shape, passes, channels or {}, mp_legacy)
+    if not ok or not changed then return false end
+    obj.putpixeldata("object", data, pw, ph, "rgba")
+    return true
+end
 
 if qm == 0 then
-    local lv = safe_int(quant_levels, 2, 64, 8)
-    local algo = safe_int(quant_algo, 0, 2, 0)
+    local algo = safe_int(quant_algo, 0, 4, 0)
+    local lv = safe_int(quant_levels, algo == 0 and 2 or 1, 64, 8)
     local done_nat = false
-    if (algo == 1 or algo == 2) and nat and type(nat.kmeans_oklab) == "function" then
+    if algo > 0 and nat then
         local data, pw, ph = obj.getpixeldata("object", "rgba")
-        if data and pcall(nat.kmeans_oklab, data, pw, ph, lv, (algo == 1) and 12 or 20) then
+        local ok, pal
+        if data and algo == 2 and (km_classic == 1 or km_classic == true) and type(nat.classic_filter) == "function" then
+            local k = math.min(lv,32)
+            -- Jump from the initial state, independent of preview order or concurrent renders.
+            -- For varying palette sizes, animate km_start with replay off.
+            local position = safe_int(km_start,0,10000000,0)
+            if km_replay == 1 or km_replay == true then
+                position = position + safe_int(obj.frame,0,2147483647,0) * (1 + 6*(k-1))
+            end
+            local applied, changed = pcall(nat.classic_filter, data, pw, ph, 9, k,
+                safe_int(km_low,0,255,0), safe_int(km_high,0,255,255), position)
+            if applied and changed then
+                obj.putpixeldata("object", data, pw, ph, "rgba")
+                return
+            end
+        end
+        if data and algo == 2 and type(nat.kmeans_oklab) == "function" then
+            ok, pal = pcall(nat.kmeans_oklab, data, pw, ph, lv, 20, true, safe_int(km_low,0,255,0), safe_int(km_high,0,255,255))
+        elseif data and type(nat.palette_quantize) == "function" and algo ~= 2 then
+            local fixed, count, cl = {}, lv, 0
+            if algo >= 3 then
+                count = safe_int(mc_count, 0, 500, 16)
+                cl = safe_int(mc_cluster, 0, 500, 0)
+                for token in tostring(mc_fixed or ""):gmatch("[0-9a-fA-F]+") do
+                    if #token == 6 and #fixed < 512 then fixed[#fixed+1] = tonumber(token, 16) end
+                end
+                if algo == 4 then
+                    count, cl = 0, 0
+                    local slot = B.classic_palette
+                    if slot and slot.matches and slot:matches(obj) then
+                        fixed = slot.colors
+                        B.classic_palette = nil
+                        _G.ClusterReductionIdxC_T = nil
+                    end
+                    if #fixed == 0 then return end
+                end
+                if count == 0 and cl == 0 and #fixed == 0 then return end
+            end
+            ok, pal = pcall(nat.palette_quantize, data, pw, ph, count, algo >= 3, true, fixed, cl)
+        end
+        if ok and type(pal) == "table" and #pal >= 3 then
             obj.putpixeldata("object", data, pw, ph, "rgba")
             done_nat = true
         end
@@ -3006,14 +3080,32 @@ if qm == 0 then
     end
 elseif qm == 9 then
     local msh = safe_int(mp_shape, 0, 2, 0)
-    local mr = safe_int(mp_r, -48, 48, 4)
-    local mg = safe_int(mp_g, -48, 48, 0)
-    local mb = safe_int(mp_b, -48, 48, -4)
+    local mr = safe_int(mp_r, -100, 100, 4)
+    local mg = safe_int(mp_g, -100, 100, 0)
+    local mb = safe_int(mp_b, -100, 100, -4)
     local mmix = safe_num(mp_mix, 0.0, 100.0, 100.0) * 0.01
     if mmix <= 1e-4 then return end
-    obj.pixelshader("morph_adapt_gpu", "object", { "object", "object" }, {
-        w, h, 5.0, msh, 0.0, 0.0, 0.0, mmix, mr, mg, mb, 0.0
-    }, "copy", "clamp")
+    -- Older cores do not understand signed radii. Only use this ABI with the new core.
+    if (mp_legacy or passes > 1 or (mp_use_native and mp_use_native ~= 0)) and nat and nat.classic_filter then
+        if mmix < 0.999 then obj.copybuffer("cache:aul2_mp_orig", "object") end
+        if native_morph(0, 0, 0, msh, {mr,mg,mb}) then
+            if mmix < 0.999 then
+                obj.pixelshader("morph_adapt_gpu", "object", { "object", "cache:aul2_mp_orig" },
+                    { w,h,4.0,0,0,0,0,mmix,0,0,0,0 }, "copy", "dot")
+            end
+            return
+        end
+    end
+    if passes > 1 and mmix < 0.999 then obj.copybuffer("cache:aul2_mp_orig","object") end
+    for pass=1,passes do
+        obj.pixelshader("morph_adapt_gpu", "object", { "object", "object" }, {
+            w, h, 5.0, msh, 0.0, 0.0, 0.0, passes == 1 and mmix or 1.0, mr, mg, mb, 0.0
+        }, "copy", "clamp")
+    end
+    if passes > 1 and mmix < 0.999 then
+        obj.pixelshader("morph_adapt_gpu", "object", { "object", "cache:aul2_mp_orig" },
+            {w,h,4.0,0,0,0,0,mmix,0,0,0,0},"copy","dot")
+    end
 else
     local mop = qm - 1
     local msh = safe_int(mp_shape, 0, 2, 0)
@@ -3031,14 +3123,8 @@ else
     if need_blend then
         obj.copybuffer("cache:aul2_mp_orig", "object")
     end
-    if mop <= 6 and mp_use_native and mp_use_native ~= 0 and nat and type(nat.morph_2d) == "function" then
-        local data, pw, ph = obj.getpixeldata("object", "rgba")
-        if data and pw and ph and pw > 0 and ph > 0 then
-            if pcall(nat.morph_2d, data, pw, ph, mrx, mry, mop, msh) then
-                obj.putpixeldata("object", data, pw, ph, "rgba")
-                done_nat = true
-            end
-        end
+    if mop <= 6 and (mp_legacy or passes > 1 or (mp_use_native and mp_use_native ~= 0)) then
+        done_nat = native_morph(mrx, mry, mop, msh)
     end
     if not done_nat then
         if mop == 7 then
@@ -4906,6 +4992,7 @@ if mode == 1 then
     if sl >= 1 then
         local bus = _G._AUL2_BUS
         local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
+        if meta and meta.matches and not meta.matches(meta, obj) then meta = nil end
         if meta and type(meta.name) == "string" then
             ref_buf = meta.name
         end

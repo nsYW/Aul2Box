@@ -29,6 +29,9 @@ aul2_add_native_test(test_textvec_d3d11 TextVec tests/test_textvec_d3d11.cpp
     LIBS d3d11 dxgi
 )
 if(TARGET test_textvec_d3d11)
+    aul2_add_native_test(test_winding TextVec tests/test_winding.cpp PASS_DLL_ARG FALSE)
+    target_sources(test_winding PRIVATE src/vector_tess.cpp)
+    target_include_directories(test_winding PRIVATE src)
     target_include_directories(test_textvec_d3d11 PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/shaders/generated"
         "${CMAKE_CURRENT_BINARY_DIR}/src"

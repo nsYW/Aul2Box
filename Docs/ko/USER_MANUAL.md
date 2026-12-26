@@ -1,5 +1,7 @@
 # Aul2Box 사용자 매뉴얼 (AviUtl2 완벽 가이드)
 
+> 아래 색인은 v1.0.0의 번호를 유지합니다. RC4의 스크립트 파일 2개, 메뉴 7개 및 네이티브 함수 2개 추가 사항은 [이전 안내서(중국어)](../zh-CN/CLASSIC_COMPATIBILITY.md)를 참고하세요.
+
 > [English](../en/USER_MANUAL.md) | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [API 레퍼런스](API_REFERENCE.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **AviUtl ExEdit2(AviUtl2 / x64 / LuaJIT 2.1 / D3D11 FP16 프리멀티플라이드 선형 HDR)** 환경을 위해 완전히 새롭게 재구축한 통합 Script2 스위트 · HLSL 5.0 셰이더 라이브러리 · 9종 네이티브 `.aux2` 플러그인의 종합 사용 설명서입니다.
@@ -49,7 +51,7 @@ _Aul2Box_AviUtl2/
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 제로 훅 성능 가속 + 모니터 도킹 창 + CLI 단독
 ├── install_aul2box.ps1 / build_all.ps1       # 원클릭 설치 & 통합 CMake + Ninja 빌더
 ├── Examples/                                 # 바로 열 수 있는 데모 .aup2 3종(01_2D / 02_HDR / 03_3D)
-├── Plugin/                                 # 9종 네이티브 x64 .aux2 (78 익스포트 / 내장 DXBC 131개)
+├── Plugin/                                 # 9종 네이티브 x64 .aux2 (87 익스포트 / 내장 DXBC 136개)
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -60,7 +62,7 @@ _Aul2Box_AviUtl2/
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
 ├── Script/                                 # 통합 코어 3종 + 38개 사용자 Script2 (39 Script2 / 331 HLSL: 326 PS + 5 CS)
-│   ├── aul2box.lua                          # 통합 LuaJIT 2.1 라이브러리 (25개 섹션 / 269 심볼)
+│   ├── aul2box.lua                          # 통합 LuaJIT 2.1 라이브러리 (25개 섹션 / 271 심볼)
 │   ├── aul2box_core.mod2                    # 통합 C++20/AVX2 스크립트 모듈 (211개 익스포트)
 │   ├── @Aul2Box_Shader.anm2                 # 통합 비공개 HLSL 5.0 라이브러리 (11섹션 / 58개 셰이더)
 │   ├── [Aul2Box_Pack]/                      # 26개 @Aul2Box_* 통합 팩 (195개 통합 프리셋 @Section)
@@ -256,7 +258,7 @@ flowchart LR
 
 ## 4. 전체 38개 사용자 Script2(257개 선택 항목) 완전 카탈로그
 
-`Script/` 폴더에는 숨김 셰이더 라이브러리 `@Aul2Box_Shader.anm2`(11섹션·58개 셰이더) 외에도 **38개 파일 · 총 257개의 선택 가능한 Script2 항목**(전체 39개 Script2 · **268** 효과 키 · 합계 **331**개 인라인 HLSL 5.0 셰이더 = **326** `ps_5_0` + **5** `cs_5_0`, 네이티브 내장 DXBC **131**개 포함 총 **462**개 GPU 셰이더)이 수록되어 있습니다. 모든 플래그십 HDR / GPU / 물리 / 오디오 MIR 엔진은 `--select` + `--group@` + `--hide@` 동적 UI로 `[Aul2Box_Pack]`에 단일 통합되어 이중 메뉴와 기능 손실이 전혀 없습니다.
+`Script/` 폴더에는 숨김 셰이더 라이브러리 `@Aul2Box_Shader.anm2`(11섹션·58개 셰이더) 외에도 **38개 파일 · 총 257개의 선택 가능한 Script2 항목**(전체 39개 Script2 · **268** 효과 키 · 합계 **331**개 인라인 HLSL 5.0 셰이더 = **326** `ps_5_0` + **5** `cs_5_0`, 네이티브 내장 DXBC **136**개 포함 총 **467**개 GPU 셰이더)이 수록되어 있습니다. 모든 플래그십 HDR / GPU / 물리 / 오디오 MIR 엔진은 `--select` + `--group@` + `--hide@` 동적 UI로 `[Aul2Box_Pack]`에 단일 통합되어 이중 메뉴와 기능 손실이 전혀 없습니다.
 
 - **`[Aul2Box_Pack]`**: **26파일 · 195개 통합 프리셋 `@Section` 서브 스크립트**(애니메이션 효과 `.anm2` 16파일/**139**섹션, 커스텀 오브젝트 `.obj2` 7파일/**41**섹션, 장면 전환 `.scn2` 1파일/**6**섹션, 카메라 제어 `.cam2` 1파일/**4**섹션, 트랙바 이징 `.tra2` 1파일/**5**섹션)
 - **`[ExEdit_Plus]`**: **5파일 · 55개 서브 스크립트**(`.anm2` 25, `.obj2` 15, `.cam2` 3, `.scn2` 10, `.tra2` 2)

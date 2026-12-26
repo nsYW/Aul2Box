@@ -42,8 +42,8 @@
 #include "filter2.h"
 #include "plugin2.h"
 
-#include "../shaders/generated/vec_tri_vs_dxbc.hpp"
-#include "../shaders/generated/vec_tri_ps_dxbc.hpp"
+#include "vec_tri_vs_dxbc.hpp"
+#include "vec_tri_ps_dxbc.hpp"
 
 using Microsoft::WRL::ComPtr;
 

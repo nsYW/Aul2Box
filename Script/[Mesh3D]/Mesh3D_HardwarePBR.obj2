@@ -69,8 +69,12 @@
 --track@ao_strength:XeGTAO Strength,0,2,0.65,0.02
 --select@tonemap:Tonemap=2,Linear HDR=0,Troy Sobotka AgX=1,AgX Punchy=2,Khronos PBR Neutral=3,ACES Filmic=4
 --track@exposure_ev:Exposure (EV),-6,6,0,0.05
+--check@sort_transparent:Sort transparent submeshes,false
+--check@weighted_oit:Weighted blended transparency,false
+--check@exact_oit:Per-sample depth-sorted transparency,false
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local params = B and B.native_params or function(t) return t end
 local w = math.max(64, math.min(4096, math.floor(canvas_w)))
 local h = math.max(64, math.min(4096, math.floor(canvas_h)))
 
@@ -99,6 +103,9 @@ local req = {
     model_path          = use_external and model_file or "",
     motion_path         = has_vmd and motion_file or "",
     hdri_path           = has_hdri and hdri_file or "",
+    exact_oit           = exact_oit == 1 or exact_oit == true,
+    weighted_oit        = weighted_oit == 1 or weighted_oit == true,
+    sort_transparent    = sort_transparent == 1 or sort_transparent == true,
     ground_plane        = (ground_mode == 1),
     shadow_catcher      = (ground_mode == 2),
     shading_mode        = shading_mode,
@@ -144,7 +151,8 @@ local req = {
     exposure_ev         = exposure_ev,
 }
 
-local tok = s3d.prepare_render(req)
+local tok = s3d.prepare_render(params(req))
 if type(tok) == "number" and tok > 0 then
-    obj.effect("Mesh3D::Dispatch", "token", tok)
+    local ok = pcall(obj.effect, "Mesh3D::Dispatch", "token", tok)
+    if B and B.check_dispatch and not B.check_dispatch(s3d, tok, ok) then error("Mesh3D dispatch unavailable") end
 end

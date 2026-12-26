@@ -1,39 +1,39 @@
 #include "gpu_comp_engine.hpp"
 
-#include "../shaders/generated/cs_luma_extract_dxbc.hpp"
-#include "../shaders/generated/cs_pyramid_down_dxbc.hpp"
-#include "../shaders/generated/cs_flow_lk_refine_dxbc.hpp"
-#include "../shaders/generated/cs_flow_smooth_dxbc.hpp"
-#include "../shaders/generated/cs_flow_reduce_dxbc.hpp"
-#include "../shaders/generated/cs_planar_track_sample_dxbc.hpp"
-#include "../shaders/generated/cs_rsmb_tile_max_dxbc.hpp"
-#include "../shaders/generated/cs_rsmb_neighbor_max_dxbc.hpp"
-#include "../shaders/generated/cs_rsmb_blur_dxbc.hpp"
-#include "../shaders/generated/cs_flow_retime_mosh_dxbc.hpp"
-#include "../shaders/generated/cs_planar_warp_dxbc.hpp"
-#include "../shaders/generated/cs_svgf_temporal_dxbc.hpp"
-#include "../shaders/generated/cs_svgf_atrous_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_cleanplate_init_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_cleanplate_stack_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_matte_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_edge_extend_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_gauss_h_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_gauss_v_dxbc.hpp"
-#include "../shaders/generated/cs_ibk_refine_wrap_dxbc.hpp"
-#include "../shaders/generated/cs_bezier_roto_dxbc.hpp"
-#include "../shaders/generated/cs_optical_flares_dxbc.hpp"
-#include "../shaders/generated/cs_zdefocus_coc_dxbc.hpp"
-#include "../shaders/generated/cs_zdefocus_tile_coc_dxbc.hpp"
-#include "../shaders/generated/cs_zdefocus_dilate_coc_dxbc.hpp"
-#include "../shaders/generated/cs_zdefocus_bokeh_dxbc.hpp"
-#include "../shaders/generated/cs_smartvector_init_dxbc.hpp"
-#include "../shaders/generated/cs_smartvector_advect_dxbc.hpp"
-#include "../shaders/generated/cs_smartvector_resolve_dxbc.hpp"
-#include "../shaders/generated/cs_lap_prep_inputs_dxbc.hpp"
-#include "../shaders/generated/cs_lap_reduce_h_dxbc.hpp"
-#include "../shaders/generated/cs_lap_reduce_v_dxbc.hpp"
-#include "../shaders/generated/cs_lap_blend_band_dxbc.hpp"
-#include "../shaders/generated/cs_lap_reconstruct_dxbc.hpp"
+#include "cs_luma_extract_dxbc.hpp"
+#include "cs_pyramid_down_dxbc.hpp"
+#include "cs_flow_lk_refine_dxbc.hpp"
+#include "cs_flow_smooth_dxbc.hpp"
+#include "cs_flow_reduce_dxbc.hpp"
+#include "cs_planar_track_sample_dxbc.hpp"
+#include "cs_rsmb_tile_max_dxbc.hpp"
+#include "cs_rsmb_neighbor_max_dxbc.hpp"
+#include "cs_rsmb_blur_dxbc.hpp"
+#include "cs_flow_retime_mosh_dxbc.hpp"
+#include "cs_planar_warp_dxbc.hpp"
+#include "cs_svgf_temporal_dxbc.hpp"
+#include "cs_svgf_atrous_dxbc.hpp"
+#include "cs_ibk_cleanplate_init_dxbc.hpp"
+#include "cs_ibk_cleanplate_stack_dxbc.hpp"
+#include "cs_ibk_matte_dxbc.hpp"
+#include "cs_ibk_edge_extend_dxbc.hpp"
+#include "cs_ibk_gauss_h_dxbc.hpp"
+#include "cs_ibk_gauss_v_dxbc.hpp"
+#include "cs_ibk_refine_wrap_dxbc.hpp"
+#include "cs_bezier_roto_dxbc.hpp"
+#include "cs_optical_flares_dxbc.hpp"
+#include "cs_zdefocus_coc_dxbc.hpp"
+#include "cs_zdefocus_tile_coc_dxbc.hpp"
+#include "cs_zdefocus_dilate_coc_dxbc.hpp"
+#include "cs_zdefocus_bokeh_dxbc.hpp"
+#include "cs_smartvector_init_dxbc.hpp"
+#include "cs_smartvector_advect_dxbc.hpp"
+#include "cs_smartvector_resolve_dxbc.hpp"
+#include "cs_lap_prep_inputs_dxbc.hpp"
+#include "cs_lap_reduce_h_dxbc.hpp"
+#include "cs_lap_reduce_v_dxbc.hpp"
+#include "cs_lap_blend_band_dxbc.hpp"
+#include "cs_lap_reconstruct_dxbc.hpp"
 
 namespace scomp {
 
@@ -270,31 +270,6 @@ struct alignas(16) CBLaplacian {
 };
 static_assert(sizeof(CBLaplacian) == 64 && (sizeof(CBLaplacian) % 16) == 0);
 
-using FnGetExternalSRV = ID3D11ShaderResourceView* (*)();
-
-ComPtr<ID3D11ShaderResourceView> resolve_plugin_srv_same_device(
-    ID3D11Device* dev, const wchar_t* dll_name, const char* export_name) noexcept {
-    if (!dev || !dll_name || !export_name) return nullptr;
-    HMODULE hm = GetModuleHandleW(dll_name);
-    if (!hm) return nullptr;
-    auto fn = reinterpret_cast<FnGetExternalSRV>(GetProcAddress(hm, export_name));
-    if (!fn) return nullptr;
-    ComPtr<ID3D11ShaderResourceView> srv;
-    try {
-        // Bus ABI v1.1+: producer returns an owning (AddRef'd under lock) SRV; adopt without double-AddRef!
-        srv.Attach(fn());
-    } catch (...) {
-        return nullptr;
-    }
-    if (!srv) return nullptr;
-    ComPtr<ID3D11Device> srv_dev;
-    srv->GetDevice(srv_dev.GetAddressOf());
-    if (srv_dev.Get() != dev) {
-        return nullptr;
-    }
-    return srv;
-}
-
 } // namespace
 
 uint64_t CompGpuEngine::vram_used_bytes() const {
@@ -334,20 +309,23 @@ bool CompGpuEngine::get_last_planar_corners(float out_corners[4][2]) const noexc
     return true;
 }
 
-void CompGpuEngine::release_instance(uint64_t instance_key) {
-    if (instance_key == 0ULL) return;
+void CompGpuEngine::release_instance(uint64_t uid) {
+    if (uid == 0ULL) return;
+    const auto belongs = [uid](uint64_t key) {
+        return (key & (kCreated | kUidMask)) == (kCreated | (uid & kUidMask));
+    };
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     for (uint32_t i = 0; i < kReduceRingSlots; ++i) {
-        if (m_reduce_ring[i].owner_key == instance_key) {
+        if (belongs(m_reduce_ring[i].owner_key)) {
             m_reduce_ring[i].pending   = false;
             m_reduce_ring[i].owner_key = 0;
         }
     }
-    auto it = m_instances.find(instance_key);
-    if (it != m_instances.end()) {
+    for (auto it = m_instances.begin(); it != m_instances.end();) {
+        if (!belongs(it->first)) { ++it; continue; }
         uint64_t b = it->second->total_bytes();
         m_vram_used_bytes = (m_vram_used_bytes >= b) ? (m_vram_used_bytes - b) : 0ULL;
-        m_instances.erase(it);
+        it = m_instances.erase(it);
         if (b > 0ULL) {
             m_pending_flush.store(true, std::memory_order_release);
         }
@@ -887,7 +865,7 @@ CompGpuEngine::TemporalInstance* CompGpuEngine::prepare_temporal_frame_locked(
     ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
     ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
     uint64_t instance_key, uint32_t w, uint32_t h, int frame,
-    bool& out_has_prev, bool& out_same_frame) {
+    bool& out_has_prev, bool& out_same_frame, bool keep_older) {
 
     out_has_prev   = false;
     out_same_frame = false;
@@ -918,11 +896,19 @@ CompGpuEngine::TemporalInstance* CompGpuEngine::prepare_temporal_frame_locked(
 
     if (cur_slot.valid && cur_slot.frame == frame) {
         out_same_frame = true;
-        out_has_prev   = prev_slot.valid;
-    } else if (cur_slot.valid && std::abs(frame - cur_slot.frame) <= 2) {
+        out_has_prev   = prev_slot.valid && int64_t(prev_slot.frame) + 1 == frame;
+    } else if (keep_older && prev_slot.valid && prev_slot.frame == frame &&
+               inst.older.valid && int64_t(inst.older.frame) + 1 == frame) {
+        // The current input is refreshed below. Never feed a future frame to flow.
+        std::swap(prev_slot, inst.older);
+        inst.older.valid = false;
+        out_has_prev = true;
+    } else if (cur_slot.valid && int64_t(cur_slot.frame) + 1 == frame) {
+        if (keep_older && prev_slot.valid) std::swap(prev_slot, inst.older);
         inst.curr_idx = 1 - inst.curr_idx;
         out_has_prev  = true;
     } else {
+        inst.older.valid = false;
         inst.slots[0].valid = false;
         inst.slots[1].valid = false;
         inst.mosh_valid     = false;
@@ -1284,7 +1270,7 @@ bool CompGpuEngine::run_retime_mosh_locked(
     uint64_t inst_key, uint32_t w, uint32_t h, int frame, const RetimeMoshParams& p) {
 
     bool has_prev = false, same_frame = false;
-    TemporalInstance* inst = prepare_temporal_frame_locked(ctx, guard, src_tex, src_srv, inst_key, w, h, frame, has_prev, same_frame);
+    TemporalInstance* inst = prepare_temporal_frame_locked(ctx, guard, src_tex, src_srv, inst_key, w, h, frame, has_prev, same_frame, p.mode == 0);
     if (!inst) return false;
 
     if (!compute_optical_flow_locked(ctx, guard, *inst, has_prev, w, h, frame)) return false;
@@ -2033,16 +2019,15 @@ ComPtr<ID3D11ShaderResourceView> CompGpuEngine::probe_external_depth_srv_locked(
         return nullptr;
     }
 
-    if (requested_source == 0 || requested_source == 1) {
-        if (auto s3d_srv = resolve_plugin_srv_same_device(dev, L"Mesh3D.aux2", "Mesh3D_GetLastDepthSRV")) {
-            out_depth_mode = 1u;
-            return s3d_srv;
-        }
-    }
-    if (requested_source == 0 || requested_source == 2) {
-        if (auto sai_srv = resolve_plugin_srv_same_device(dev, L"SmartFX.aux2", "SmartFX_GetLastDepthSRV")) {
-            out_depth_mode = 2u;
-            return sai_srv;
+    for (int source : {1, 2}) {
+        if (requested_source != 0 && requested_source != source) continue;
+        Aul2DepthInfo info{};
+        auto ref = aul2box_bus::acquire_render_depth(dev, source == 1, info);
+        if (ref) {
+            out_depth_mode = info.encoding;
+            ComPtr<ID3D11ShaderResourceView> depth;
+            depth.Attach(ref.detach());
+            return depth;
         }
     }
 
@@ -2467,7 +2452,8 @@ bool CompGpuEngine::execute_command(
     dev->GetImmediateContext(ctx.GetAddressOf());
     if (!ctx) return false;
 
-    const uint64_t eff_key = (cmd.instance_override != 0ULL) ? cmd.instance_override : instance_key;
+    const uint64_t base_key = (cmd.instance_override != 0ULL) ? cmd.instance_override : instance_key;
+    const uint64_t eff_key = base_key | (aul2box_bus::current_render.reference ? kReference : 0ULL);
 
     std::lock_guard<std::mutex> lk(m_gpu_mtx);
     if (!ensure_device_locked(dev.Get())) {

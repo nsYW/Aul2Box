@@ -110,6 +110,10 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local function block(kind, limit)
+    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
 local math_abs, math_cos, math_exp, math_floor, math_huge, math_log, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.huge, math.log, math.max, math.min, math.pi, math.sin, math.sqrt
@@ -166,8 +170,8 @@ local function eval_palette(u)
     return G.hex_to_rgb(pal_stops[n].col)
 end
 
-local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
+local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
@@ -178,7 +182,13 @@ local sr_sig = math_floor(sr + 0.5)
 local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_BAR[vkey]
-if not vst or frame < vst.last_frame or frame == 0 then
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+if not vst or first ~= vst.first or duration ~= vst.duration or frame < vst.last_frame or
+   frame > vst.last_frame + 1 or frame == 0 then
+    -- A discontinuity must not inherit the previous clip's onset state.
+    if vst and vst.mir_h and nat and type(nat.destroy) == "function" then
+        pcall(nat.destroy, vst.mir_h)
+    end
     local n_live, oldest_k, oldest_seq = 0, nil, math_huge
     for k, v in pairs(_G._AU2_VIS_BAR) do
         if k ~= vkey then
@@ -192,11 +202,8 @@ if not vst or frame < vst.last_frame or frame == 0 then
         if type(ev) == "table" and ev.mir_h and nat and type(nat.destroy) == "function" then pcall(nat.destroy, ev.mir_h) end
         _G._AU2_VIS_BAR[oldest_k] = nil
     end
-    local prev_h = vst and vst.mir_h or nil
-    local prev_gc = vst and vst.mir_gc or nil
-    local prev_sr = vst and vst.mir_sr or 0
     vst = {
-        last_frame = -1, mir_h = prev_h, mir_gc = prev_gc, mir_sr = prev_sr,
+        last_frame = -1, mir_h = nil, mir_gc = nil, mir_sr = 0,
         smooth84 = {}, oe84 = {}, peak84 = {}, peak_vel = {}, peak_wait = {}, prev_log = {},
         flux_env = 0.0, history = {}, seq = _G._AU2_VIS_BAR_SEQ
     }
@@ -204,6 +211,7 @@ if not vst or frame < vst.last_frame or frame == 0 then
         vst.smooth84[i], vst.peak84[i], vst.peak_vel[i], vst.peak_wait[i], vst.prev_log[i] = 0.0, 0.0, 0.0, 0, 0.0
         vst.oe84[i] = G.one_euro_new(oe_fmin, 0.08, 1.0, 0.0)
     end
+    vst.first, vst.duration = first, duration
     _G._AU2_VIS_BAR[vkey] = vst
 else
     vst.seq = _G._AU2_VIS_BAR_SEQ
@@ -882,6 +890,10 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local function block(kind, limit)
+    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
 local math_abs, math_cos, math_exp, math_floor, math_log, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.log, math.max, math.min, math.pi, math.sin, math.sqrt
@@ -926,8 +938,8 @@ local function eval_palette(u)
     return G.hex_to_rgb(pal_stops[n].col)
 end
 
-local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
+local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
@@ -938,7 +950,13 @@ local sr_sig = math_floor(sr + 0.5)
 local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_RING[vkey]
-if not vst or frame < vst.last_frame or frame == 0 then
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+if not vst or first ~= vst.first or duration ~= vst.duration or frame < vst.last_frame or
+   frame > vst.last_frame + 1 or frame == 0 then
+    -- A discontinuity must not inherit the previous clip's onset state.
+    if vst and vst.mir_h and nat and type(nat.destroy) == "function" then
+        pcall(nat.destroy, vst.mir_h)
+    end
     local n_live, oldest_k, oldest_seq = 0, nil, math.huge
     for k, v in pairs(_G._AU2_VIS_RING) do
         if k ~= vkey then
@@ -954,13 +972,12 @@ if not vst or frame < vst.last_frame or frame == 0 then
     end
     vst = {
         last_frame = -1,
-        mir_h = vst and vst.mir_h or nil,
-        mir_gc = vst and vst.mir_gc or nil,
-        mir_sr = vst and vst.mir_sr or 0,
+        mir_h = nil, mir_gc = nil, mir_sr = 0,
         smooth84 = {}, peak84 = {}, peak_vel = {}, prev_log = {}, flux_env = 0.0,
         seq = _G._AU2_VIS_RING_SEQ
     }
     for i = 1, 84 do vst.smooth84[i], vst.peak84[i], vst.peak_vel[i], vst.prev_log[i] = 0, 0, 0, 0 end
+    vst.first, vst.duration = first, duration
     _G._AU2_VIS_RING[vkey] = vst
 else
     vst.seq = _G._AU2_VIS_RING_SEQ
@@ -1265,6 +1282,10 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local function block(kind, limit)
+    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
 local math_abs, math_exp, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.exp, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
@@ -1318,14 +1339,16 @@ local function eval_palette(u)
     return G.hex_to_rgb(pal_stops[n].col)
 end
 
-local ok_p, n_pcm, _, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+local ok_p, n_pcm, _, pcm_buf = block("pcm", 2048)
 local has_pcm = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 
 _G._AU2_VIS_OSC = _G._AU2_VIS_OSC or {}
 _G._AU2_VIS_OSC_SEQ = (_G._AU2_VIS_OSC_SEQ or 0) + 1
 local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)))
 local vst = _G._AU2_VIS_OSC[vkey]
-if not vst or frame < vst.last_frame or frame == 0 then
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+if not vst or first ~= vst.first or duration ~= vst.duration or frame < vst.last_frame or
+   frame > vst.last_frame + 1 or frame == 0 then
     local n_live, oldest_k, oldest_seq = 0, nil, math.huge
     for k, v in pairs(_G._AU2_VIS_OSC) do
         if k ~= vkey then
@@ -1336,6 +1359,7 @@ if not vst or frame < vst.last_frame or frame == 0 then
     end
     if n_live >= 32 and oldest_k then _G._AU2_VIS_OSC[oldest_k] = nil end
     vst = { last_frame = -1, wave_history = {}, seq = _G._AU2_VIS_OSC_SEQ }
+    vst.first, vst.duration = first, duration
     _G._AU2_VIS_OSC[vkey] = vst
 else
     vst.seq = _G._AU2_VIS_OSC_SEQ
@@ -1568,6 +1592,10 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local function block(kind, limit)
+    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+end
 if not G then error("Aul2Box_Spectrum: aul2box.lua が見つかりません") end
 
 local math_abs, math_cos, math_exp, math_floor, math_log, math_max, math_min, math_pi, math_sin, math_sqrt = math.abs, math.cos, math.exp, math.floor, math.log, math.max, math.min, math.pi, math.sin, math.sqrt
@@ -1620,8 +1648,8 @@ local function eval_palette(u)
     return G.hex_to_rgb(pal_stops[n].col)
 end
 
-local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
+local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
+local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
@@ -1632,7 +1660,13 @@ local sr_sig = math_floor(sr + 0.5)
 local vkey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1))) .. ":" .. tostring(sr_sig)
 local nat = G.native()
 local vst = _G._AU2_VIS_3D[vkey]
-if not vst or frame < vst.last_frame or frame == 0 then
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+if not vst or first ~= vst.first or duration ~= vst.duration or frame < vst.last_frame or
+   frame > vst.last_frame + 1 or frame == 0 then
+    -- A discontinuity must not inherit the previous clip's onset state.
+    if vst and vst.mir_h and nat and type(nat.destroy) == "function" then
+        pcall(nat.destroy, vst.mir_h)
+    end
     local n_live, oldest_k, oldest_seq = 0, nil, math.huge
     for k, v in pairs(_G._AU2_VIS_3D) do
         if k ~= vkey then
@@ -1648,13 +1682,12 @@ if not vst or frame < vst.last_frame or frame == 0 then
     end
     vst = {
         last_frame = -1,
-        mir_h = vst and vst.mir_h or nil,
-        mir_gc = vst and vst.mir_gc or nil,
-        mir_sr = vst and vst.mir_sr or 0,
+        mir_h = nil, mir_gc = nil, mir_sr = 0,
         smooth84 = {}, prev_log = {}, flux_env = 0.0, history = {},
         seq = _G._AU2_VIS_3D_SEQ
     }
     for i = 1, 84 do vst.smooth84[i], vst.prev_log[i] = 0.0, 0.0 end
+    vst.first, vst.duration = first, duration
     _G._AU2_VIS_3D[vkey] = vst
 else
     vst.seq = _G._AU2_VIS_3D_SEQ

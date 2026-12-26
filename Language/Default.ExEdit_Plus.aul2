@@ -50,6 +50,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 加減速=加減速
 
 [ランダム間隔で落ちながら登場@ExEdit_Plus]
+旧透明度=旧透明度
 ランダム間隔で落ちながら登場@ExEdit_Plus=ランダム間隔で落ちながら登場@ExEdit_Plus
 時間=時間
 間隔=間隔
@@ -128,6 +129,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 点滅間隔を一定にする=点滅間隔を一定にする
 
 [簡易変形@ExEdit_Plus]
+旧初期座標=旧初期座標
 簡易変形@ExEdit_Plus=簡易変形@ExEdit_Plus
 時間経過=時間経過
 座標=座標
@@ -141,6 +143,8 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 四角形(AA有効)=四角形(AA有効)
 
 [簡易変形(カメラ制御)@ExEdit_Plus]
+旧フィルタ順=旧フィルタ順
+旧初期座標=旧初期座標
 簡易変形(カメラ制御)@ExEdit_Plus=簡易変形(カメラ制御)@ExEdit_Plus
 時間経過=時間経過
 座標=座標
@@ -255,6 +259,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 光輪ｽｸﾘｰﾝ合成=光輪ｽｸﾘｰﾝ合成
 
 [雲@ExEdit_Plus]
+旧3層ノイズ=旧3層ノイズ
 雲@ExEdit_Plus=雲@ExEdit_Plus
 速度=速度
 方向=方向
@@ -304,6 +309,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 単一オブジェクト化=単一オブジェクト化
 
 [ランダム小物配置(カメラ制御)@ExEdit_Plus]
+旧配置=旧配置
 ランダム小物配置(カメラ制御)@ExEdit_Plus=ランダム小物配置(カメラ制御)@ExEdit_Plus
 数=数
 範囲=範囲
@@ -334,6 +340,10 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 ライン幅=ライン幅
 
 [多角形@ExEdit_Plus]
+高精度境界=高精度境界
+境界16倍=境界16倍
+境界を通常合成=境界を通常合成
+旧走査線近似=旧走査線近似
 多角形@ExEdit_Plus=多角形@ExEdit_Plus
 ライン幅=ライン幅
 頂点数=頂点数
@@ -346,6 +356,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 簡易塗り潰し=簡易塗り潰し
 
 [周辺ボケ光量@ExEdit_Plus]
+旧拡張幅=旧拡張幅
 周辺ボケ光量@ExEdit_Plus=周辺ボケ光量@ExEdit_Plus
 ボケ=ボケ
 光量=光量
@@ -409,6 +420,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 ディレイ時間=ディレイ時間
 
 [図形で隠す@ExEdit_Plus]
+旧着色順=旧着色順
 図形で隠す@ExEdit_Plus=図形で隠す@ExEdit_Plus
 方向=方向
 拡大率=拡大率
@@ -422,6 +434,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 エッジ高さ=エッジ高さ
 
 [図形で隠す(放射)@ExEdit_Plus]
+旧着色順=旧着色順
 図形で隠す(放射)@ExEdit_Plus=図形で隠す(放射)@ExEdit_Plus
 拡大率=拡大率
 色=色
@@ -440,6 +453,7 @@ Information=Aul2Box AviUtl2 [ExEdit_Plus] クラシック補完スクリプト�
 奥行き=奥行き
 
 [リール回転(シーン)@ExEdit_Plus]
+旧描画順=旧描画順
 リール回転(シーン)@ExEdit_Plus=リール回転(シーン)@ExEdit_Plus
 回転数=回転数
 ブラー=ブラー

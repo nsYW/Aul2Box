@@ -1,4 +1,5 @@
 #include "common_textvec.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "vector_types.hpp"
 #include "gpu_renderer.hpp"
 
@@ -442,6 +443,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     VectorRequest req{};
     if (!g_cmd_queue->consume(tok, req)) return true;
@@ -465,7 +467,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
         req.frame_index = video->object->frame;
     }
 
-    g_gpu_renderer->render(tex, req);
+    receipt.status = aul2_dispatch::failed;
+    receipt.complete(g_gpu_renderer->render(tex, req));
     return true;
     SVEC_FILTER_CATCH(true)
 }

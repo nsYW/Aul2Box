@@ -1,6 +1,6 @@
 # Aul2Box Showcase Projects (`.aup2`)
 
-Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **zero external media files**. Every scene is constructed purely from built-in AviUtl2 Shape/Text objects, consolidated `[Aul2Box_Pack]` Script2 suites (26 files / 187 `@Sections`, part of the 38 user Script2 files / 249 selectable items / 292 embedded HLSL shaders), and native Aul2Box `.aux2` GPU plugins (9 hubs / 131 precompiled DXBC shaders; 423 GPU shaders total, `1920x1080`, `60 fps`, `48 kHz`).
+Ready-to-open **AviUtl ExEdit2 (AviUtl2)** demonstration projects requiring **zero external media files**. Every scene is constructed purely from built-in AviUtl2 Shape/Text objects, consolidated `[Aul2Box_Pack]` Script2 suites (26 files / 195 `@Sections`, part of the 38 user Script2 files / 257 selectable items / 331 embedded HLSL shaders), and native Aul2Box `.aux2` GPU plugins (9 hubs / 131 precompiled DXBC shaders; 462 GPU shaders total, `1920x1080`, `60 fps`, `48 kHz`).
 
 ## Prerequisites
 

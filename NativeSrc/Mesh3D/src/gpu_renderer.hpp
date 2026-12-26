@@ -9,6 +9,8 @@ namespace mesh3d {
 
 class GpuRenderer {
 public:
+    ID3D11ShaderResourceView* acquire_depth(ID3D11Device*, const Aul2RenderStamp*, Aul2DepthInfo*) const;
+
     GpuRenderer() = default;
     ~GpuRenderer() = default; // shutdown() MUST be called explicitly in UninitializePlugin()!
 
@@ -33,6 +35,7 @@ public:
     int      msaa_sample_count() const noexcept;
 
 private:
+    Aul2RenderStamp m_depth_stamp{};
     static constexpr uint32_t kIblEnvSize    = 256u;
     static constexpr uint32_t kIblIrradSize  = 32u;
     static constexpr uint32_t kIblSpecSize   = 128u;
@@ -65,6 +68,7 @@ private:
     };
 
     struct GpuModel {
+        std::vector<DirectX::XMFLOAT3> submesh_centers;
         FileStamp                               stamp{};
         uint64_t                                last_tick = 0;
         uint64_t                                vram_bytes = 0;
@@ -92,6 +96,11 @@ private:
     void release_device_resources_locked();
     void release_rt_resources_locked();
     void release_ibl_resources_locked();
+    bool ensure_oit_locked();
+    bool ensure_lists_locked();
+    bool draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& model,
+        const DirectX::XMMATRIX& world, const RenderRequest& req, bool skin,
+        uint32_t bones, int& draws);
     bool ensure_render_targets_locked(uint32_t width, uint32_t height);
     bool create_default_textures_locked();
     bool create_shadow_map_locked();
@@ -115,7 +124,7 @@ private:
         bool is_shadow_catcher,
         bool use_skinning,
         uint32_t bone_count,
-        bool alpha_blend_pass);
+        bool alpha_blend_pass, const DirectX::XMMATRIX* view = nullptr);
 
     mutable std::mutex m_gpu_mtx;
     mutable std::mutex m_cpu_mtx;
@@ -204,6 +213,19 @@ private:
     // Render targets & resolved AOV / XeGTAO buffers
     uint32_t m_rt_width     = 0;
     uint32_t m_rt_height    = 0;
+    struct FragmentLists {
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav[2];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
+        uint32_t capacity=0;
+    } m_lists;
+    struct Transparency {
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> accumulate, resolve;
+        Microsoft::WRL::ComPtr<ID3D11BlendState> blend;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv[2];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
+    } m_oit;
     uint32_t m_msaa_samples = 4;
     uint64_t m_rt_bytes     = 0;
 

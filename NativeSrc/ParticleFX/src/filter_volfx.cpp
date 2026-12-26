@@ -1,4 +1,6 @@
 #include "common_volfx.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
@@ -206,6 +208,7 @@ bool proc_video_particles(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     return g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     VOLFX_FILTER_CATCH(false)
 }
@@ -283,6 +286,7 @@ bool proc_video_layer_dissolve(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     return true;
     VOLFX_FILTER_CATCH(true)
@@ -359,6 +363,7 @@ bool proc_video_clouds(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     return g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     VOLFX_FILTER_CATCH(false)
 }
@@ -441,6 +446,7 @@ bool proc_video_fire_smoke(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     return true;
     VOLFX_FILTER_CATCH(true)
@@ -531,6 +537,7 @@ bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
     return true;
     VOLFX_FILTER_CATCH(true)
@@ -563,6 +570,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     VolCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
@@ -588,7 +596,9 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
-    g_gpu_engine->execute_command(tex, frame, obj_time, cmd);
+    receipt.status = aul2_dispatch::failed;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    receipt.complete(g_gpu_engine->execute_command(tex, frame, obj_time, cmd));
     return true;
     VOLFX_FILTER_CATCH(true)
 }

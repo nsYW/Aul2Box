@@ -176,6 +176,9 @@ end
 --check@pr_erase:下地消,0
 --value@pr_pts:頂点座標,{}
 --hide@pr_pts
+--group:網点
+--check@dot_coverage:円の面積補正,0
+--hide@dot_coverage:hm_preset==2 or (hm_preset==0 and ht_shape~=0) or (hm_preset==1 and pm_shape~=3)
 --[[pixelshader@alpha_halftone_mask:
 Texture2D src     : register(t0);
 Texture2D lumaTex : register(t1);
@@ -201,8 +204,18 @@ cbuffer constant0 : register(b0) {
     float seedVal;
     float pad1;
     float pad2;
-    float pad3;
+    float areaMode;
+    float4 radii[4];
 };
+
+float disk_radius(float d, float legacyMax) {
+    if (areaMode < 0.5f || d >= 1.0f) return sqrt(d) * legacyMax;
+    if (d <= 0.7853981634f) return sqrt(d * 0.3183098862f);
+    float u = 15.0f * sqrt(saturate((1.0f - d) / 0.2146018366f));
+    uint i = min((uint)u, 14u);
+    uint j = i + 1u;
+    return lerp(radii[i >> 2][i & 3u], radii[j >> 2][j & 3u], u - (float)i);
+}
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
@@ -352,7 +365,7 @@ float4 alpha_halftone_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
                 if (dn <= 0.0005f) {
                     continue;
                 }
-                float rad = sqrt(dn) * maxR;
+                float rad = sh == 0u ? disk_radius(dn, maxR) : sqrt(dn) * maxR;
                 float sdf = length(fLoc);
                 if (sh == 7u) {
                     float ang = (abs(fLoc.x) + abs(fLoc.y) > 1e-6f) ? atan2(fLoc.y, fLoc.x) : 0.0f;
@@ -487,8 +500,18 @@ cbuffer constant0 : register(b0) {
     float lumaChannel;
     float pad0;
     float pad1;
-    float pad2;
+    float areaMode;
+    float4 radii[4];
 };
+
+float disk_radius(float d, float legacyMax) {
+    if (areaMode < 0.5f || d >= 1.0f) return sqrt(d) * legacyMax;
+    if (d <= 0.7853981634f) return sqrt(d * 0.3183098862f);
+    float u = 15.0f * sqrt(saturate((1.0f - d) / 0.2146018366f));
+    uint i = min((uint)u, 14u);
+    uint j = i + 1u;
+    return lerp(radii[i >> 2][i & 3u], radii[j >> 2][j & 3u], u - (float)i);
+}
 
 float safe_f(float x, float lo, float hi) {
     return ((asuint(x) & 0x7F800000u) == 0x7F800000u) ? 0.0f : clamp(x, lo, hi);
@@ -630,7 +653,7 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
                     float2 fLoc = rp - nCtrRp;
                     if (dot(fLoc, fLoc) > rejectSq) continue;
                     float lt = eval_pm_cell_lt(nId, nCtrRp, ctr, ca1, sa1, sz, Wf, Hf, W, H, od, dDir, dirSpan, maxD, p, stg, span);
-                    float holeR = sqrt(max(1.0f - lt, 0.0f)) * maxRCirc;
+                    float holeR = disk_radius(saturate(1.0f - lt), maxRCirc);
                     float hM = (lt >= 0.9995f) ? 0.0f : (1.0f - smoothstep(holeR - aa, holeR + aa, length(fLoc)));
                     holeUnion = max(holeUnion, hM);
                     float inDisc = 1.0f - smoothstep(maxRCirc - aa, maxRCirc + aa, length(fLoc));
@@ -655,13 +678,13 @@ float4 ps_poly_mosaic_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
                     float inDisc = 1.0f - smoothstep(maxRCirc - aa, maxRCirc + aa, dist);
                     float mn = 0.0f;
                     if (ap == 0u) {
-                        float rad = sqrt(lt) * maxRCirc;
+                        float rad = disk_radius(lt, maxRCirc);
                         mn = 1.0f - smoothstep(rad - aa, rad + aa, dist);
                     } else if (ap == 2u) {
                         float fadeCurve = lerp(lt, lt * lt * (3.0f - 2.0f * lt), saturate(softAmt * 2.0f + 0.15f));
                         mn = fadeCurve * inDisc;
                     } else if (ap == 3u) {
-                        float rad = sqrt(lt) * maxRCirc;
+                        float rad = disk_radius(lt, maxRCirc);
                         mn = (1.0f - smoothstep(rad - aa, rad + aa, dist)) * lt;
                     } else if (ap == 5u) {
                         float flipW = max(sin(lt * 1.57079633f) * maxRCirc, 0.0f);
@@ -1229,6 +1252,37 @@ local function resolve_luma_slot(slot, probe_key)
     return false, cname, 0
 end
 
+-- Invert disk area clipped to the staggered lattice Voronoi cell. Each
+-- of the three pairs of sides removes two caps up to the covering radius.
+-- Tabulate only the overlapping tail, dense near full coverage.
+local function dot_args(args, shift, circle)
+    local n = #args
+    local enabled = circle and (dot_coverage == true or dot_coverage == 1)
+    args[n] = enabled and 1 or 0
+    if not enabled then
+        for i=1,16 do args[n+i] = 0 end
+        return args
+    end
+    local function cap(r, h)
+        if r <= h then return 0 end
+        return r*r*math.acos(h/r) - h*math.sqrt(r*r-h*h)
+    end
+    local a = 0.5*math.sqrt(1+shift*shift)
+    local b = 0.5*math.sqrt(1+(1-shift)^2)
+    args[n+1], args[n+16] = 2*a*b, 0.5
+    for k=1,14 do
+        local target = 1-(1-math.pi*0.25)*(k/15)^2
+        local lo, hi = 0.5, args[n+k]
+        for _=1,16 do
+            local r = (lo+hi)*0.5
+            local area = math.pi*r*r - 2*(cap(r,0.5)+cap(r,a)+cap(r,b))
+            if area < target then lo = r else hi = r end
+        end
+        args[n+1+k] = (lo+hi)*0.5
+    end
+    return args
+end
+
 local function run_halftone(w, h)
     local sh   = safe_int(ht_shape, 0, 7, 0)
     local drv  = safe_int(ht_driver, 0, 6, 0)
@@ -1249,24 +1303,24 @@ local function run_halftone(w, h)
     if drv == 3 or drv == 4 then
         local has_luma, cname, lch = resolve_luma_slot(slot, "cache:__aul2_luma_probe")
         if has_luma then
-            local ok = pcall(obj.pixelshader, "alpha_halftone_mask", "object", { "object", cname }, {
+            local ok = pcall(obj.pixelshader, "alpha_halftone_mask", "object", { "object", cname }, dot_args({
                 w, h, sh, drv,
                 pit, pang, gang, prog,
                 fth, inv, 1.0, lch,
                 sx, sy, brk, rnd,
                 sd, 0.0, 0.0, 0.0
-            }, "copy", "clamp")
+            }, brk, sh == 0), "copy", "clamp")
             if ok then done = true end
         end
     end
     if not done then
-        obj.pixelshader("alpha_halftone_mask", "object", { "object", "object" }, {
+        obj.pixelshader("alpha_halftone_mask", "object", { "object", "object" }, dot_args({
             w, h, sh, drv,
             pit, pang, gang, prog,
             fth, inv, 0.0, 0.0,
             sx, sy, brk, rnd,
             sd, 0.0, 0.0, 0.0
-        }, "copy", "clamp")
+        }, brk, sh == 0), "copy", "clamp")
     end
 end
 
@@ -1302,26 +1356,26 @@ local function run_poly_mosaic(w, h)
     if od == 3 then
         local has_luma, cname, lch = resolve_luma_slot(slot, "cache:__aul2_pm_probe")
         if has_luma then
-            local ok = pcall(obj.pixelshader, "ps_poly_mosaic_mask", "object", { "object", cname }, {
+            local ok = pcall(obj.pixelshader, "ps_poly_mosaic_mask", "object", { "object", cname }, dot_args({
                 w, h, sh, ap,
                 od, prog, cell, a1,
                 a2, dirA, brk, sx,
                 sy, stg, sft, rnd,
                 sd, rord, inv, 1.0,
                 lch, 0.0, 0.0, 0.0
-            }, "copy", "clamp")
+            }, brk, sh == 3), "copy", "clamp")
             if ok then done = true end
         end
     end
     if not done then
-        obj.pixelshader("ps_poly_mosaic_mask", "object", { "object", "object" }, {
+        obj.pixelshader("ps_poly_mosaic_mask", "object", { "object", "object" }, dot_args({
             w, h, sh, ap,
             od, prog, cell, a1,
             a2, dirA, brk, sx,
             sy, stg, sft, rnd,
             sd, rord, inv, 0.0,
             0.0, 0.0, 0.0, 0.0
-        }, "copy", "clamp")
+        }, brk, sh == 3), "copy", "clamp")
     end
 end
 
@@ -2476,6 +2530,7 @@ if ck == 0 then
             local sl = safe_int(ov_slot, 1, 16, 1)
             local bus = _G._AUL2_BUS
             local bmeta = (type(bus) == "table" and type(bus.buffers) == "table") and bus.buffers[sl] or nil
+            if bmeta and bmeta.matches and not bmeta.matches(bmeta, obj) then return end
             local sname = (type(bmeta) == "table" and type(bmeta.name) == "string") and bmeta.name or ("cache:aul2_bus_" .. tostring(sl))
             if obj.copybuffer("cache:__aul2_blend_bg", sname) then
                 bg_buf = "cache:__aul2_blend_bg"
@@ -5366,6 +5421,7 @@ elseif ref_m == 1 then
     local sl = safe_int(bd_slot, 1, 16, 1)
     local bus = _G._AUL2_BUS
     local bmeta = (type(bus) == "table" and type(bus.buffers) == "table") and bus.buffers[sl] or nil
+    if bmeta and bmeta.matches and not bmeta.matches(bmeta, obj) then return end
     local sname = (type(bmeta) == "table" and type(bmeta.name) == "string") and bmeta.name or ("cache:aul2_bus_" .. tostring(sl))
     if obj.copybuffer("cache:__aul2_bd_probe", sname) then
         bg_buf = "cache:__aul2_bd_probe"

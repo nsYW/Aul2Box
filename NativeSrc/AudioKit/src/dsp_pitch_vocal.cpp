@@ -22,12 +22,14 @@ void PitchVocalState::init_wsola_window(int sample_rate) {
 
 void PitchVocalState::reset(int sample_rate) {
     init_wsola_window(sample_rate);
-    in_l_.assign(static_cast<size_t>(delta_max_), 0.0f);
-    in_r_.assign(static_cast<size_t>(delta_max_), 0.0f);
-    ola_l_.assign(static_cast<size_t>(win_len_), 0.0f);
-    ola_r_.assign(static_cast<size_t>(win_len_), 0.0f);
-    prev_tpl_.assign(static_cast<size_t>(win_len_), 0.0f);
-    in_cursor_    = static_cast<double>(delta_max_);
+    // Four windows, power of two. No allocation or shifting on the audio path.
+    const size_t capacity = size_t(win_len_) * 4;
+    in_l_.assign(capacity, 0.0f);
+    in_r_.assign(capacity, 0.0f);
+    ola_l_.assign(capacity, 0.0f);
+    ola_r_.assign(capacity, 0.0f);
+    prev_tpl_.assign(size_t(hop_s_), 0.0f);
+    input_count_ = 0;
     ola_ready_    = 0;
     resamp_phase_ = 0.0;
     wsola_primed_ = false;
@@ -43,15 +45,9 @@ void PitchVocalState::reset(int sample_rate) {
 }
 
 static inline float catmull_rom(const std::vector<float>& buf, double pos) noexcept {
-    const size_t n = buf.size();
-    if (n == 0) return 0.0f;
-    int i1 = static_cast<int>(std::floor(pos));
-    float t = static_cast<float>(pos - static_cast<double>(i1));
-    auto at = [&](int idx) noexcept -> float {
-        if (idx < 0) return buf[0];
-        if (static_cast<size_t>(idx) >= n) return buf[n - 1];
-        return buf[static_cast<size_t>(idx)];
-    };
+    const int64_t i1 = static_cast<int64_t>(std::floor(pos));
+    const float t = static_cast<float>(pos - double(i1));
+    auto at = [&](int64_t i) noexcept { return buf[size_t(i) & (buf.size()-1)]; };
     float y0 = at(i1 - 1);
     float y1 = at(i1);
     float y2 = at(i1 + 1);
@@ -63,145 +59,64 @@ static inline float catmull_rom(const std::vector<float>& buf, double pos) noexc
 }
 
 void PitchVocalState::process_wsola(float* l, float* r, int n, double ratio, bool stereo) {
-    const size_t old_sz = in_l_.size();
-    in_l_.resize(old_sz + static_cast<size_t>(n));
-    in_r_.resize(old_sz + static_cast<size_t>(n));
-    std::memcpy(in_l_.data() + old_sz, l, static_cast<size_t>(n) * sizeof(float));
-    if (stereo) {
-        std::memcpy(in_r_.data() + old_sz, r, static_cast<size_t>(n) * sizeof(float));
-    } else {
-        std::memcpy(in_r_.data() + old_sz, l, static_cast<size_t>(n) * sizeof(float));
-    }
-
-    // Cap input backlog to prevent unbounded memory growth under sustained large blocks
-    const size_t max_in_backlog = std::clamp<size_t>(
-        static_cast<size_t>(win_len_) * 32u + static_cast<size_t>(n) * 2u,
-        32768u, 4194304u);
-    if (in_l_.size() > max_in_backlog) {
-        const size_t excess = in_l_.size() - max_in_backlog;
-        in_l_.erase(in_l_.begin(), in_l_.begin() + static_cast<std::ptrdiff_t>(excess));
-        in_r_.erase(in_r_.begin(), in_r_.begin() + static_cast<std::ptrdiff_t>(excess));
-        in_cursor_ = std::max(static_cast<double>(delta_max_), in_cursor_ - static_cast<double>(excess));
-    }
-
-    const double ha = static_cast<double>(hop_s_) / ratio;
-    const size_t need_ola = static_cast<size_t>(std::ceil(resamp_phase_ + static_cast<double>(n) * ratio)) + 8u;
-
-    // Synthesize WSOLA time-stretched frames; scale guard proportionally to block size n
-    const int max_guard = std::clamp(
-        static_cast<int>(std::ceil((static_cast<double>(n) * ratio) / static_cast<double>(std::max(1, hop_s_)))) + 16,
-        64, 8192);
-    int guard = 0;
-    while (ola_ready_ < need_ola && guard++ < max_guard) {
-        const int nominal = static_cast<int>(std::llround(in_cursor_));
-        if (nominal < 0) break;
-        if (static_cast<size_t>(nominal + delta_max_ + win_len_) > in_l_.size()) {
-            break;
-        }
-
-        int best_d = 0;
-        if (wsola_primed_) {
-            double tpl_energy = 0.0;
-            for (int i = 0; i < win_len_; i += 4) {
-                double v = static_cast<double>(prev_tpl_[static_cast<size_t>(i)]);
-                tpl_energy += v * v;
-            }
-            if (tpl_energy > 1.0e-10) {
-                int lo_d = std::max(-delta_max_, -nominal);
-                int hi_d = delta_max_;
-                auto eval_ncc = [&](int d, int stride) noexcept -> double {
-                    const int base = nominal + d;
-                    double dot = 0.0, ene = 0.0;
-                    for (int i = 0; i < win_len_; i += stride) {
-                        double s = 0.5 * (static_cast<double>(in_l_[static_cast<size_t>(base + i)])
-                                        + static_cast<double>(in_r_[static_cast<size_t>(base + i)]));
-                        double t = static_cast<double>(prev_tpl_[static_cast<size_t>(i)]);
-                        dot += s * t;
-                        ene += s * s;
-                    }
-                    if (ene <= 1.0e-12) return -1.0;
-                    return dot / std::sqrt(ene * tpl_energy);
-                };
-
-                double best_score = -2.0;
-                for (int d = lo_d; d <= hi_d; d += 4) {
-                    double sc = eval_ncc(d, 4);
-                    if (sc > best_score) {
-                        best_score = sc;
-                        best_d = d;
-                    }
-                }
-                int fine_lo = std::max(lo_d, best_d - 3);
-                int fine_hi = std::min(hi_d, best_d + 3);
-                best_score = -2.0;
-                for (int d = fine_lo; d <= fine_hi; ++d) {
-                    double sc = eval_ncc(d, 2);
-                    if (sc > best_score) {
-                        best_score = sc;
-                        best_d = d;
-                    }
-                }
-            }
-        }
-
-        const int best_pos = std::max(0, nominal + best_d);
-        if (ola_l_.size() < ola_ready_ + static_cast<size_t>(win_len_) + static_cast<size_t>(hop_s_)) {
-            const size_t target_sz = ola_ready_ + static_cast<size_t>(win_len_) + static_cast<size_t>(hop_s_);
-            ola_l_.resize(target_sz, 0.0f);
-            ola_r_.resize(target_sz, 0.0f);
-        }
-
-        for (int i = 0; i < win_len_; ++i) {
-            const float w = hann_[static_cast<size_t>(i)];
-            ola_l_[ola_ready_ + static_cast<size_t>(i)] += in_l_[static_cast<size_t>(best_pos + i)] * w;
-            ola_r_[ola_ready_ + static_cast<size_t>(i)] += in_r_[static_cast<size_t>(best_pos + i)] * w;
-        }
-        ola_ready_ += static_cast<size_t>(hop_s_);
-
-        const size_t nat_pos = static_cast<size_t>(best_pos + hop_s_);
-        for (int i = 0; i < win_len_; ++i) {
-            size_t idx = nat_pos + static_cast<size_t>(i);
-            if (idx < in_l_.size()) {
-                prev_tpl_[static_cast<size_t>(i)] = 0.5f * (in_l_[idx] + in_r_[idx]);
-            } else {
-                prev_tpl_[static_cast<size_t>(i)] = 0.0f;
-            }
-        }
-        wsola_primed_ = true;
-        in_cursor_ += ha;
-
-        const int keep_margin = delta_max_ + win_len_;
-        if (in_cursor_ > static_cast<double>(keep_margin + 2048)) {
-            const size_t drop = static_cast<size_t>(std::floor(in_cursor_)) - static_cast<size_t>(keep_margin);
-            if (drop > 0 && drop < in_l_.size()) {
-                in_l_.erase(in_l_.begin(), in_l_.begin() + static_cast<std::ptrdiff_t>(drop));
-                in_r_.erase(in_r_.begin(), in_r_.begin() + static_cast<std::ptrdiff_t>(drop));
-                in_cursor_ -= static_cast<double>(drop);
-            }
-        }
-    }
-
+    const size_t mask = in_l_.size()-1;
     for (int i = 0; i < n; ++i) {
-        if (ola_ready_ >= 4u && resamp_phase_ + 2.0 < static_cast<double>(ola_ready_)) {
-            l[i] = sanitize_output_sample(catmull_rom(ola_l_, resamp_phase_));
-            if (stereo) {
-                r[i] = sanitize_output_sample(catmull_rom(ola_r_, resamp_phase_));
+        const size_t write = size_t(input_count_) & mask;
+        in_l_[write] = l[i];
+        in_r_[write] = stereo ? r[i] : l[i];
+        const int64_t now = input_count_++ - latency_samples();
+        if (now < 0) {
+            l[i] = 0;
+            if (stereo) r[i] = 0;
+            continue;
+        }
+        // Emit only complete overlap regions. The two additional samples
+        // belong to the Catmull-Rom interpolator, not the next host block.
+        while (resamp_phase_ + 2 >= double(ola_ready_)) {
+            const int64_t nominal = now + std::llround((double(ola_ready_) - resamp_phase_) / ratio);
+            int offset = 0;
+            if (wsola_primed_) {
+                const auto ncc = [&](int d, int stride) {
+                    double dot = 0, aa = 0, bb = 0;
+                    for (int j = 0; j < hop_s_; j += stride) {
+                        const size_t k = size_t(nominal + d + j) & mask;
+                        const double a = 0.5*(in_l_[k]+in_r_[k]), b = prev_tpl_[j];
+                        dot += a*b;
+                        aa += a*a;
+                        bb += b*b;
+                    }
+                    return aa*bb > 1e-20 ? dot / std::sqrt(aa*bb) : 0.0;
+                };
+                for (int stride : {4, 1}) {
+                    int radius = stride == 4 ? delta_max_ : 3;
+                    int lo = std::max(-delta_max_, offset-radius);
+                    int hi = std::min(delta_max_, offset+radius);
+                    double best = ncc(offset,stride);
+                    for (int d = lo; d <= hi; d += stride) {
+                        const double score = ncc(d,stride);
+                        if (score > best) { offset = d; best = score; }
+                    }
+                }
             }
-            resamp_phase_ += ratio;
-        } else {
-            l[i] = 0.0f;
-            if (stereo) r[i] = 0.0f;
+            for (int j = 0; j < win_len_; ++j) {
+                const size_t src = size_t(nominal + offset + j) & mask;
+                const size_t dst = (ola_ready_ + j) & mask;
+                const float w = hann_[j];
+                if (j < hop_s_) {
+                    ola_l_[dst] += w*in_l_[src];
+                    ola_r_[dst] += w*in_r_[src];
+                } else {
+                    ola_l_[dst] = w*in_l_[src];
+                    ola_r_[dst] = w*in_r_[src];
+                    prev_tpl_[j-hop_s_] = 0.5f*(in_l_[src]+in_r_[src]);
+                }
+            }
+            wsola_primed_ = true;
+            ola_ready_ += size_t(hop_s_);
         }
-    }
-
-    if (resamp_phase_ > 2048.0) {
-        const size_t drop = static_cast<size_t>(std::floor(resamp_phase_)) - 4u;
-        if (drop > 0 && drop <= ola_ready_ && drop < ola_l_.size()) {
-            ola_l_.erase(ola_l_.begin(), ola_l_.begin() + static_cast<std::ptrdiff_t>(drop));
-            ola_r_.erase(ola_r_.begin(), ola_r_.begin() + static_cast<std::ptrdiff_t>(drop));
-            ola_ready_    -= drop;
-            resamp_phase_ -= static_cast<double>(drop);
-        }
+        l[i] = sanitize_output_sample(catmull_rom(ola_l_,resamp_phase_));
+        if (stereo) r[i] = sanitize_output_sample(catmull_rom(ola_r_,resamp_phase_));
+        resamp_phase_ += ratio;
     }
 }
 

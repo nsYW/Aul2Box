@@ -518,6 +518,8 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
     { L"clipboard_get",             mod_clipboard_get },
     { L"clipboard_set",             mod_clipboard_set },
     { L"ccl_label",                 mod_ccl_label },
+    { L"palette_quantize",          mod_palette_quantize },
+    { L"classic_filter",          mod_classic_filter },
     { L"kmeans_oklab",              mod_kmeans_oklab },
 
     // Group K: Frontier 2D MLS-MPM Continuum Physics

@@ -1178,15 +1178,40 @@ void mod_canny_edges_2d(SCRIPT_MODULE_PARAM* p) {
         p->set_error("aul2box_core: invalid buffer for canny_edges_2d");
         return;
     }
-    if (lo_th > 1.0 || hi_th > 1.0) { lo_th /= 255.0; hi_th /= 255.0; }
+    if (p->get_param_num() < 9 && (lo_th > 1.0 || hi_th > 1.0)) { lo_th /= 255.0; hi_th /= 255.0; }
     if (lo_th > hi_th) std::swap(lo_th, hi_th);
 
     const size_t N = static_cast<size_t>(w) * static_cast<size_t>(h);
-    std::vector<float> gray(N), smooth(N), gx(N), gy(N), mag(N);
-    for (size_t i = 0; i < N; ++i) gray[i] = rgba_luma01(pix[i]);
-    gauss5_blur(gray.data(), smooth.data(), w, h);
-    scharr_grad(smooth.data(), gx.data(), gy.data(), w, h);
-    for (size_t i = 0; i < N; ++i) mag[i] = std::hypot(gx[i], gy[i]);
+    const int passes = std::clamp(param_int(p, 6, 1), 1, 3);
+    const bool rgb = param_bool(p, 7, false);
+    const bool preserve_alpha = param_bool(p, 8, false);
+    std::vector<float> gray(N), smooth(N), gx(N), gy(N), mag(N, 0.f);
+    // Keep the strongest channel's gradient direction as well as its magnitude.
+    auto channel = [&](int c) {
+        for (size_t i = 0; i < N; ++i) {
+            const auto& v = pix[i];
+            gray[i] = !rgb ? rgba_luma01(v) : (c == 0 ? v.r : (c == 1 ? v.g : v.b)) / 255.0f;
+        }
+        for (int pass = 1; pass < passes; ++pass) {
+            gauss5_blur(gray.data(), smooth.data(), w, h);
+            gray.swap(smooth);
+        }
+        gauss5_blur(gray.data(), smooth.data(), w, h);
+        if (c == 0) {
+            scharr_grad(smooth.data(), gx.data(), gy.data(), w, h);
+            for (size_t i = 0; i < N; ++i) mag[i] = std::hypot(gx[i], gy[i]);
+        } else {
+            std::vector<float> other_y(N);
+            scharr_grad(smooth.data(), gray.data(), other_y.data(), w, h);
+            for (size_t i = 0; i < N; ++i) {
+                const float m = std::hypot(gray[i], other_y[i]);
+                if (m > mag[i]) {mag[i] = m; gx[i] = gray[i]; gy[i] = other_y[i];}
+            }
+        }
+
+    };
+    channel(0);
+    if (rgb) { channel(1); channel(2); }
 
     // Sub-pixel interpolated Non-Maximum Suppression along exact gradient direction
     auto sample_mag = [&](float fx, float fy) noexcept -> float {
@@ -1254,11 +1279,12 @@ void mod_canny_edges_2d(SCRIPT_MODULE_PARAM* p) {
 
     int edge_count = 0;
     for (size_t i = 0; i < N; ++i) {
+        const uint8_t alpha = preserve_alpha ? pix[i].a : static_cast<uint8_t>(255);
         if (state[i] == 2) {
-            dst[i] = {255, 255, 255, 255};
+            dst[i] = {255, 255, 255, alpha};
             ++edge_count;
         } else {
-            dst[i] = {0, 0, 0, 255};
+            dst[i] = {0, 0, 0, alpha};
         }
     }
     p->push_result_int(edge_count);

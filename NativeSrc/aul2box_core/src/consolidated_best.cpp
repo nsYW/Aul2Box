@@ -726,7 +726,7 @@ static void morph_pass_rgba(const PIXEL_RGBA* src, PIXEL_RGBA* dst, int w, int h
         for (int dy = 0; dy <= ry; ++dy) {
             double fy = (ry > 0) ? (static_cast<double>(dy) / ry) : 0.0;
             double rem = std::max(0.0, 1.0 - fy * fy);
-            row_hw[static_cast<size_t>(dy)] = static_cast<int>(std::floor(rx * std::sqrt(rem) + 1e-6));
+            row_hw[static_cast<size_t>(dy)] = static_cast<int>(std::floor(rx * std::sqrt(rem) + (shape == 3 ? 0.5 : 1e-6)));
         }
         std::vector<PIXEL_RGBA> src_copy;
         if (src == dst) { src_copy.assign(src, src + n); src = src_copy.data(); }
@@ -1646,48 +1646,68 @@ void mod_morph_2d(SCRIPT_MODULE_PARAM* p) {
     int ry = std::clamp(param_int(p, 4, rx), 0, 128);
     int op = std::clamp(param_int(p, 5, 0), 0, 6);
     int shape = std::clamp(param_int(p, 6, 0), 0, 2);
+    const bool legacy = param_bool(p, 9, false);
+    if (legacy && shape == 2) shape = 3; // rounded ellipse spans in the v1 DLL
 
     const size_t n = static_cast<size_t>(w) * h;
     std::vector<PIXEL_RGBA> orig(data, data + n);
     std::vector<PIXEL_RGBA> tmp(n);
 
-    if (op == 0) {
-        morph_pass_rgba<true>(orig.data(), data, w, h, rx, ry, shape);
-    } else if (op == 1) {
-        morph_pass_rgba<false>(orig.data(), data, w, h, rx, ry, shape);
-    } else if (op == 2) {
-        morph_pass_rgba<false>(orig.data(), tmp.data(), w, h, rx, ry, shape);
-        morph_pass_rgba<true>(tmp.data(), data, w, h, rx, ry, shape);
-    } else if (op == 3) {
-        morph_pass_rgba<true>(orig.data(), tmp.data(), w, h, rx, ry, shape);
-        morph_pass_rgba<false>(tmp.data(), data, w, h, rx, ry, shape);
-    } else if (op == 4) {
-        std::vector<PIXEL_RGBA> dil(n), ero(n);
-        morph_pass_rgba<true>(orig.data(), dil.data(), w, h, rx, ry, shape);
-        morph_pass_rgba<false>(orig.data(), ero.data(), w, h, rx, ry, shape);
-        for (size_t i = 0; i < n; ++i) {
-            data[i].r = static_cast<uint8_t>(std::max(0, int(dil[i].r) - int(ero[i].r)));
-            data[i].g = static_cast<uint8_t>(std::max(0, int(dil[i].g) - int(ero[i].g)));
-            data[i].b = static_cast<uint8_t>(std::max(0, int(dil[i].b) - int(ero[i].b)));
-            data[i].a = orig[i].a;
+    const int iterations = std::clamp(param_int(p, 7, 1), 1, 5);
+    const auto channels = param_array_ints(p, 8, 3);
+    if (channels.size() == 3) {
+        // Independent signed radii. A zero radius leaves that channel untouched.
+        std::vector<PIXEL_RGBA> filtered(n);
+        for (int c = 0; c < 3; ++c) {
+            const int r = std::clamp(channels[c], -100, 100);
+            if (!r) continue;
+            const PIXEL_RGBA* from = orig.data();
+            for (int pass = 0; pass < iterations; ++pass) {
+                auto* to = pass % 2 ? tmp.data() : filtered.data();
+                if (r > 0) morph_pass_rgba<true>(from, to, w, h, r, r, shape);
+                else morph_pass_rgba<false>(from, to, w, h, -r, -r, shape);
+                from = to;
+            }
+            for (size_t i = 0; i < n; ++i) {
+                if (c == 0) data[i].r = from[i].r;
+                if (c == 1) data[i].g = from[i].g;
+                if (c == 2) data[i].b = from[i].b;
+            }
         }
-    } else if (op == 5) {
-        morph_pass_rgba<false>(orig.data(), tmp.data(), w, h, rx, ry, shape);
-        morph_pass_rgba<true>(tmp.data(), data, w, h, rx, ry, shape);
-        for (size_t i = 0; i < n; ++i) {
-            data[i].r = static_cast<uint8_t>(std::max(0, int(orig[i].r) - int(data[i].r)));
-            data[i].g = static_cast<uint8_t>(std::max(0, int(orig[i].g) - int(data[i].g)));
-            data[i].b = static_cast<uint8_t>(std::max(0, int(orig[i].b) - int(data[i].b)));
-            data[i].a = orig[i].a;
+        p->push_result_boolean(true);
+        return;
+    }
+
+    // Iterations apply to each primitive, e.g. open = min^n followed by max^n.
+    auto run = [&](bool dilate, const PIXEL_RGBA* from, PIXEL_RGBA* dst) {
+        for (int pass = 0; pass < iterations; ++pass) {
+            auto* to = (iterations - pass) % 2 ? dst : tmp.data();
+            if (dilate) morph_pass_rgba<true>(from, to, w, h, rx, ry, shape);
+            else morph_pass_rgba<false>(from, to, w, h, rx, ry, shape);
+            from = to;
         }
+    };
+    if (op <= 1) {
+        run(op == 0, orig.data(), data);
     } else {
-        morph_pass_rgba<true>(orig.data(), tmp.data(), w, h, rx, ry, shape);
-        morph_pass_rgba<false>(tmp.data(), data, w, h, rx, ry, shape);
-        for (size_t i = 0; i < n; ++i) {
-            data[i].r = static_cast<uint8_t>(std::max(0, int(data[i].r) - int(orig[i].r)));
-            data[i].g = static_cast<uint8_t>(std::max(0, int(data[i].g) - int(orig[i].g)));
-            data[i].b = static_cast<uint8_t>(std::max(0, int(data[i].b) - int(orig[i].b)));
-            data[i].a = orig[i].a;
+        std::vector<PIXEL_RGBA> mid(n);
+        if (op == 4) {
+            run(true, orig.data(), mid.data());
+            run(false, orig.data(), data);
+        } else {
+            const bool close = op == 3 || op == 6;
+            run(close, orig.data(), mid.data());
+            run(!close, mid.data(), data);
+        }
+        if (op >= 4) {
+            for (size_t i = 0; i < n; ++i) {
+                const auto a = op == 4 ? mid[i] : (op == 5 ? orig[i] : data[i]);
+                const auto b = op == 6 ? orig[i] : data[i];
+                data[i] = {static_cast<uint8_t>(std::max(0, a.r - b.r)),
+                           static_cast<uint8_t>(std::max(0, a.g - b.g)),
+                           static_cast<uint8_t>(std::max(0, a.b - b.b)),
+                           legacy ? static_cast<uint8_t>(std::max(0, a.a - b.a)) : orig[i].a};
+            }
         }
     }
     p->push_result_boolean(true);
@@ -2412,15 +2432,24 @@ void mod_kmeans_oklab(SCRIPT_MODULE_PARAM* p) {
     std::vector<float> L(n), A(n), B(n);
     active_simd().rgba_to_oklab_batch(data, static_cast<int>(n), L.data(), A.data(), B.data());
 
+    int low = std::clamp(param_int(p, 6, 0), 0, 255);
+    int high = std::clamp(param_int(p, 7, 255), 0, 255);
+    if (low > high) std::swap(low, high);
+    auto eligible = [low, high](PIXEL_RGBA px) {
+        const int y = (54*px.r + 183*px.g + 19*px.b + 128) >> 8;
+        return px.a && y >= low && y <= high;
+    };
     // Deterministic subsampling for clustering (up to 16384 visible pixels)
     std::vector<size_t> samples;
     size_t step = std::max<size_t>(1, n / 16384u);
     samples.reserve(std::min<size_t>(n, 16384u));
     for (size_t i = 0; i < n; i += step) {
-        if (data[i].a > 0) samples.push_back(i);
+        if (eligible(data[i])) samples.push_back(i);
     }
     if (samples.empty()) {
-        for (size_t i = 0; i < n; i += step) samples.push_back(i);
+        for (size_t i = 0; i < n && samples.size() < 16384; ++i)
+            if (eligible(data[i])) samples.push_back(i);
+        if (samples.empty()) samples.push_back(0);
     }
     int ns = static_cast<int>(samples.size());
     K = std::min(K, std::max(1, ns));
@@ -2497,6 +2526,7 @@ void mod_kmeans_oklab(SCRIPT_MODULE_PARAM* p) {
                         if (d2 < bd) { bd = d2; best = k; }
                     }
                     uint8_t orig_a = data[idx].a;
+                    if (!eligible(data[idx])) continue;
                     data[idx] = pal[static_cast<size_t>(best)];
                     data[idx].a = orig_a;
                 }

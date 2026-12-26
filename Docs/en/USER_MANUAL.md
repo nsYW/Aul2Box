@@ -1,5 +1,7 @@
 # Aul2Box User Manual
 
+> The following index uses v1.0.0 numbering. RC4 adds two script files, seven menu entries and two native exports. See the [migration notes in Chinese](../zh-CN/CLASSIC_COMPATIBILITY.md).
+
 > **English** | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [Repository Home](../../README.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > Complete unified rewritten Script2 suite, HLSL 5.0 GPU shader library, and 9 native `.aux2` plugins for **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 Linear HDR)**.
@@ -51,7 +53,7 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # Zero-hook performance & monitor package
 ├── install_aul2box.ps1 / build_all.ps1      # 1-Click Installer & Unified CMake + Ninja Builder
 ├── Examples/                                # Ready-to-open demo .aup2 projects (01_2D / 02_HDR / 03_3D)
-├── Plugin/                                 # 9 native x64 .aux2 plugins (78 exports / 131 embedded DXBC)
+├── Plugin/                                 # 9 native x64 .aux2 plugins (87 exports / 136 embedded DXBC)
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -62,7 +64,7 @@ _Aul2Box_AviUtl2/                            # Complete AviUtl2 rewrite delivery
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
 ├── Script/                                 # Unified core + 38 user scripts (39 Script2 / 331 HLSL: 326 PS + 5 CS)
-│   ├── aul2box.lua                          # Unified LuaJIT 2.1 core library (25 sections / 269 symbols)
+│   ├── aul2box.lua                          # Unified LuaJIT 2.1 core library (25 sections / 271 symbols)
 │   ├── aul2box_core.mod2                    # Unified x64 C++20/AVX2 native script module (211 exports)
 │   ├── @Aul2Box_Shader.anm2                 # Unified hidden HLSL 5.0 shader library (11 sections / 58 shaders)
 │   ├── [Aul2Box_Pack]/                      # 26 @Aul2Box_* bundles / 195 unified preset-driven @ sub-scripts (all 5 categories)
@@ -321,7 +323,7 @@ Measured on **NVIDIA GeForce RTX 5090 / 24-Thread x64** (Hardware D3D11 Feature 
 
 ## 4. Complete Index of All 38 User Scripts (26 `@Aul2Box_*` / 195 `@` Sub-Scripts, 257 Items)
 
-All **38 user scripts** (**257** user-selectable Script2 items / **268** total effect keys including hidden `Script/@Aul2Box_Shader.anm2`, totaling **39 Script2 files and 331 embedded HLSL 5.0 shaders = 326 `ps_5_0` + 5 `cs_5_0`**, plus **131** precompiled native DXBC = **462** total GPU shaders) are organized into 3 clean suites (all former standalone HDR/GPU/physics FX engines are fully absorbed into `[Aul2Box_Pack]` under `--select` + `--group@` + `--hide@` dynamic UI — zero dual menus, zero capability loss):
+All **38 user scripts** (**257** user-selectable Script2 items / **268** total effect keys including hidden `Script/@Aul2Box_Shader.anm2`, totaling **39 Script2 files and 331 embedded HLSL 5.0 shaders = 326 `ps_5_0` + 5 `cs_5_0`**, plus **136** precompiled native DXBC = **467** total GPU shaders) are organized into 3 clean suites (all former standalone HDR/GPU/physics FX engines are fully absorbed into `[Aul2Box_Pack]` under `--select` + `--group@` + `--hide@` dynamic UI — zero dual menus, zero capability loss):
 - **`[Aul2Box_Pack]\`**: **26 `@Aul2Box_*` multi-section bundles / 195 unified preset-driven `@Section` sub-scripts** across all 5 AviUtl2 categories (**16** `.anm2` / **139** `@`, **7** `.obj2` / **41** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **5** `@`), using concise Japanese base `@Section` names & compact labels automatically translated via the 20-file 4-language `.aul2` pack set.
 - **`[ExEdit_Plus]\`**: **5 classic ExEdit extension packs** (**55** classic sub-scripts).
 - **Native Plugin Companions**: **7 scripts** (4 `.anm2` + 3 `.obj2`).

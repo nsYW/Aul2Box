@@ -1,5 +1,7 @@
 # AviUtl2 + Aul2Box 脚本编写与性能优化实战指南
 
+> 以下索引保留 v1.0.0 的编号。RC4 新增 2 份脚本、7 个菜单入口和 2 个原生导出，详见[迁移与验证说明](CLASSIC_COMPATIBILITY.md)。
+
 > [English](../en/SCRIPT_AUTHORING_GUIDE.md) | **简体中文** | [日本語](../ja/SCRIPT_AUTHORING_GUIDE.md) | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [项目主页](../../README.zh-CN.md) | [用户说明书](USER_MANUAL.md) | [API 参考手册](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > 本指南面向希望基于 **AviUtl ExEdit2 (AviUtl2, LuaJIT 2.1 / D3D11 FP16)** 与 **Aul2Box (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`)** 开发高性能、零崩溃、零 GC 抖动 Script2 脚本的开发者。

@@ -4492,6 +4492,7 @@ local bus_meta = nil
 if src_m == 1 then
     local bus = _G._AUL2_BUS
     bus_meta = (raw_type(bus) == "table" and raw_type(bus.buffers) == "table") and bus.buffers[slot] or nil
+    if bus_meta and bus_meta.matches and not bus_meta.matches(bus_meta, obj) then return end
     src_name = (raw_type(bus_meta) == "table" and raw_type(bus_meta.name) == "string" and bus_meta.name ~= "")
         and bus_meta.name or ("cache:aul2_bus_" .. tostring(slot))
 end
@@ -4754,8 +4755,13 @@ obj.setoption("drawtarget", "framebuffer")
 --track@tb_tw:表幅,60,3600,880,2
 --track@tb_th:表高,60,2000,480,2
 --trackgroup@tb_tw,tb_th:表寸法
---track@tb_cols:列数,1,16,4,1
---track@tb_rows:行数,1,16,4,1
+--track@tb_cols:列数,1,100,4,1
+--track@tb_rows:行数,1,100,4,1
+--track@tb_pins:制御点数,0,16,0,1
+--track@tb_snapx:スナップX,1,500,30,1
+--track@tb_snapy:スナップY,1,500,30,1
+--value@tb_pos:制御座標,{-30,-80,80,-80,-140,74,-130,0}
+--hide@tb_pos
 --track@tb_lw:線幅,1,24,3,0.5
 --track@tb_hdr_r:1行高比,20,300,130,1
 --track@tb_hdr_c:1列幅比,20,300,120,1
@@ -4811,8 +4817,8 @@ local w     = math_floor(safe_clamp(tb_w, 64, 4096, 1280) + 0.5)
 local h     = math_floor(safe_clamp(tb_h, 64, 4096, 720) + 0.5)
 local tw    = safe_clamp(tb_tw, 60, 3600, 880)
 local th    = safe_clamp(tb_th, 60, 2000, 480)
-local cols  = math_floor(safe_clamp(tb_cols, 1, 16, 4) + 0.5)
-local rows  = math_floor(safe_clamp(tb_rows, 1, 16, 4) + 0.5)
+local cols  = math_floor(safe_clamp(tb_cols, 1, 100, 4) + 0.5)
+local rows  = math_floor(safe_clamp(tb_rows, 1, 100, 4) + 0.5)
 local lw    = safe_clamp(tb_lw, 1, 24, 3)
 local hdr_r = safe_clamp(tb_hdr_r, 20, 300, 130) * 0.01
 local hdr_c = safe_clamp(tb_hdr_c, 20, 300, 120) * 0.01
@@ -4827,6 +4833,29 @@ local xs, ys = { -tw * 0.5 }, { -th * 0.5 }
 for c = 1, cols do xs[c + 1] = xs[c] + tw * cw_rat[c] end
 for r = 1, rows do ys[r + 1] = ys[r] + th * rh_rat[r] end
 
+local pins=math_floor(safe_clamp(tb_pins,0,16,0)+0.5)
+if pins>0 then
+    local init={}
+    for i=1,pins do
+        init[2*i-1]=safe_clamp(raw_type(tb_pos)=="table" and tb_pos[2*i-1] or nil,-8192,8192,i*30)
+        init[2*i]=safe_clamp(raw_type(tb_pos)=="table" and tb_pos[2*i] or nil,-8192,8192,i*30)
+    end
+    if raw_type(obj.setanchor)=="function" then obj.setanchor("tb_pos",pins,init) end
+    local function snapped(axis,unit)
+        local coords,used={},{}
+        for i=1,pins do
+            local v=math_floor(init[(i-1)*2+axis]/unit+0.5)*unit
+            if not used[v] then coords[#coords+1]=v; used[v]=true end
+        end
+        table.sort(coords)
+        return coords
+    end
+    local ax,ay=snapped(1,safe_clamp(tb_snapx,1,500,30)),snapped(2,safe_clamp(tb_snapy,1,500,30))
+    if #ax>1 and #ay>1 then
+        xs,ys,cols,rows=ax,ay,#ax-1,#ay-1
+        tw,th=xs[cols+1]-xs[1],ys[rows+1]-ys[1]
+    end
+end
 local hide_v, hide_h = {}, {}
 local merges = {}
 if raw_type(tb_merge) == "string" and tb_merge ~= "" then
@@ -4840,10 +4869,10 @@ if raw_type(tb_merge) == "string" and tb_merge ~= "" then
             c1, c2 = math_max(1, math_min(cols, c1)), math_max(1, math_min(cols, c2))
             merges[#merges + 1] = { r1, c1, r2, c2 }
             for r = r1, r2 do
-                for c = c1, c2 - 1 do hide_v[r * 32 + c] = true end
+                for c = c1, c2 - 1 do hide_v[r * (cols + 1) + c] = true end
             end
             for r = r1, r2 - 1 do
-                for c = c1, c2 do hide_h[r * 32 + c] = true end
+                for c = c1, c2 do hide_h[r * (cols + 1) + c] = true end
             end
         end
     end
@@ -4897,14 +4926,14 @@ push_rect(xs[cols + 1] - hw_l, ys[1] - hw_l, xs[cols + 1] + hw_l, ys[rows + 1] +
 
 for r = 1, rows do
     for c = 1, cols - 1 do
-        if not hide_v[r * 32 + c] then
+        if not hide_v[r * (cols + 1) + c] then
             push_rect(xs[c + 1] - hw_l, ys[r], xs[c + 1] + hw_l, ys[r + 1], lr, lg, lb, 1.0)
         end
     end
 end
 for r = 1, rows - 1 do
     for c = 1, cols do
-        if not hide_h[r * 32 + c] then
+        if not hide_h[r * (cols + 1) + c] then
             push_rect(xs[c], ys[r + 1] - hw_l, xs[c + 1], ys[r + 1] + hw_l, lr, lg, lb, 1.0)
         end
     end
@@ -4923,7 +4952,13 @@ for si = 1, #slashes do
     end
 end
 
-if vn >= 3 then obj.drawpoly(verts, 3) end
+if vn > 12000 then
+    for first=1,vn,12000 do
+        local batch={}
+        for i=first,math_min(first+11999,vn) do batch[#batch+1]=verts[i] end
+        obj.drawpoly(batch,3)
+    end
+elseif vn >= 3 then obj.drawpoly(verts, 3) end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
@@ -6227,7 +6262,9 @@ local clip_pal = {
     { c2r, c2g, c2b }
 }
 local ok_s, n_spec, _, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 128)
-local has_spec = ok_s and raw_type(spec_buf) == "table" and (n_spec or 0) >= 8
+local spec_count = ok_s and raw_type(spec_buf) == "table" and raw_type(n_spec) == "number" and n_spec > 0
+    and math_min(#spec_buf, math_floor(n_spec), 128) or 0
+local has_spec = spec_count >= 8
 
 local row_h = tl_h / layers
 for li = 0, layers - 1 do
@@ -6243,8 +6280,8 @@ for li = 0, layers - 1 do
         -- ExeditWindow Audio: Live Audio-Spectrum Expanding Timeline Clip Bars per Layer
         local lv
         if has_spec then
-            local b0 = math_max(1, math_min(#spec_buf, math_floor((li / layers) * #spec_buf * 0.7) + 1))
-            local b1 = math_min(#spec_buf, b0 + 3)
+            local b0 = math_max(1, math_min(spec_count, math_floor((li / layers) * spec_count * 0.7) + 1))
+            local b1 = math_min(spec_count, b0 + 3)
             local acc = 0.0
             for k = b0, b1 do acc = acc + (spec_buf[k] or 0.0) end
             lv = math_min(1.0, (acc / (b1 - b0 + 1)) * 0.0055)
@@ -6272,7 +6309,7 @@ for li = 0, layers - 1 do
             for bi = 0, bars - 1 do
                 local lv
                 if has_spec then
-                    local idx = math_max(1, math_min(#spec_buf, math_floor((bi / bars) * #spec_buf) + 1))
+                    local idx = math_max(1, math_min(spec_count, math_floor((bi / bars) * spec_count) + 1))
                     lv = math_min(1.0, (spec_buf[idx] or 0.0) * 0.004)
                 else
                     lv = 0.18 + 0.75 * math_abs(math_sin(bi * 0.38 + t * 4.0 + sd) * math_sin(bi * 0.13 - t * 1.7))

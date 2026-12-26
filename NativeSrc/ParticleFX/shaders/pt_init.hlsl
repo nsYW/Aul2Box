@@ -40,34 +40,54 @@ cbuffer CBParticleInit : register(b0) {
 
 static const uint kMaxEmitSamples = 262144u;
 
-[numthreads(8, 8, 1)]
+// One workgroup per row, one lane per column (both axes capped at 512).
+// Pass 0 counts live samples by row. Pass 1 scans both dimensions in parallel.
+// Row-major ranks make the Philox seed independent of hardware scheduling.
+groupshared uint2 scan_rows[1024];
+[numthreads(512, 1, 1)]
 void cs_layer_collect(uint3 dtid : SV_DispatchThreadID) {
     uint gw = max((uint)(cam_right_grid.w + 0.5f), 1u);
     uint gh = max((uint)(cam_up_grid.w + 0.5f), 1u);
-    if (dtid.x >= gw || dtid.y >= gh || src_w == 0u || src_h == 0u) return;
-
-    float2 uv = (float2(dtid.xy) + 0.5f) / float2((float)gw, (float)gh);
-    int px = clamp((int)(uv.x * (float)src_w), 0, (int)src_w - 1);
-    int py = clamp((int)(uv.y * (float)src_h), 0, (int)src_h - 1);
-
-    float4 c = au2_sanitize_hdr_color(g_src_tex.Load(int3(px, py, 0)));
-    if (c.a <= 0.05f) {
-        c = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_linear, uv, 0.0f));
+    uint x = dtid.x;
+    uint y = dtid.y;
+    float2 uv = (float2(dtid.xy) + 0.5f) / float2(gw, gh);
+    float4 c = 0;
+    if (x < gw) {
+        uint2 px = min((uint2)(uv * float2(src_w, src_h)), uint2(src_w-1, src_h-1));
+        c = au2_sanitize_hdr_color(g_src_tex.Load(int3(px, 0)));
+        if (c.a <= 0.05f)
+            c = au2_sanitize_hdr_color(g_src_tex.SampleLevel(g_samp_linear, uv, 0.0f));
     }
+
+    // Word 0 is the public total. Words 1..512 hold the row counts.
+    const bool emit = particle_count != 0;
+    uint preceding = 0;
+    if (emit && x < y) preceding = g_emit_cnt_rw.Load(4u * (1u + x));
+    uint2 prefix = uint2(c.a > 0.05f ? 1u : 0u, preceding);
+    uint base = 0;
+    // Ping-pong storage avoids a read/write race between neighboring lanes.
+    [unroll] for (uint d=1; d<512; d*=2) {
+        scan_rows[base+x] = prefix;
+        GroupMemoryBarrierWithGroupSync();
+        if (x >= d) prefix += scan_rows[base+x-d];
+        base ^= 512;
+    }
+    scan_rows[base+x] = prefix;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 row = scan_rows[base+511];
+    if (!emit) {
+        if (x == 0) g_emit_cnt_rw.Store(4u*(1u+y),row.x);
+        return;
+    }
+    if (x == 0 && y+1 == gh) g_emit_cnt_rw.Store(0, row.x+row.y);
     if (c.a <= 0.05f) return;
-
-    float3 rgb = c.rgb / max(c.a, 1e-4f);
-    rgb = clamp(rgb, 0.0f, 65000.0f);
-
-    uint slot = 0u;
-    g_emit_cnt_rw.InterlockedAdd(0u, 1u, slot);
-    if (slot < kMaxEmitSamples) {
-        LayerEmitSample s;
-        s.uv   = uv;
-        s.rg_h = sv_pack_half2(rgb.r, rgb.g);
-        s.ba_h = sv_pack_half2(rgb.b, c.a);
-        g_emit_out[slot] = s;
-    }
+    uint slot = row.y + prefix.x - 1;
+    float3 rgb = clamp(c.rgb / max(c.a, 1e-4f), 0.0f, 65000.0f);
+    LayerEmitSample s;
+    s.uv   = uv;
+    s.rg_h = sv_pack_half2(rgb.r, rgb.g);
+    s.ba_h = sv_pack_half2(rgb.b, c.a);
+    g_emit_out[slot] = s;
 }
 
 [numthreads(256, 1, 1)]

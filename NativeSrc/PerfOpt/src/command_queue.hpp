@@ -16,6 +16,7 @@ enum class OptOp : uint32_t {
 };
 
 struct FastBlurParams {
+    bool legacy_radius = false;
     float radius     = 8.0f;
     float aspect     = 0.0f;
     int   quality    = 0;
@@ -23,6 +24,7 @@ struct FastBlurParams {
 };
 
 struct FastGlowParams {
+    bool legacy_radius = false;
     float threshold   = 0.80f;
     float soft_knee   = 0.50f;
     float intensity   = 1.00f;

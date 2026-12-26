@@ -1,5 +1,7 @@
 # AviUtl2 + Aul2Box Script2 開発・最適化実践ガイド
 
+> 以下の索引は v1.0.0 の番号を使用しています。RC4 で追加したスクリプト 2 ファイル、メニュー 7 項目、ネイティブ関数 2 つについては[移行ガイド（中国語）](../zh-CN/CLASSIC_COMPATIBILITY.md)をご覧ください。
+
 > [English](../en/SCRIPT_AUTHORING_GUIDE.md) | [简体中文](../zh-CN/SCRIPT_AUTHORING_GUIDE.md) | **日本語** | [한국어](../ko/SCRIPT_AUTHORING_GUIDE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [API リファレンス](API_REFERENCE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **AviUtl ExEdit2（AviUtl2 / LuaJIT 2.1 / D3D11 FP16 プレマルチプライド リニア HDR）** と **Aul2Box** を土台に、クラッシュゼロ・GC 引っかかりゼロ・厳格 HLSL 準拠の Script2 スクリプトを開発するための実践マニュアルです。

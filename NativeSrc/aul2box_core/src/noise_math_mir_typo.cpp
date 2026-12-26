@@ -228,11 +228,14 @@ void curl_noise_3d_eval(float x, float y, float z, uint32_t seed, float freq,
 }
 
 void eigen_sym_3x3(const double A_in[9], double evals[3], double evecs[9]) noexcept {
+    double scale = 0;
+    for (int i = 0; i < 9; ++i) scale = std::max(scale, std::abs(A_in[i]));
     double A[3][3] = {
         {A_in[0], A_in[1], A_in[2]},
         {A_in[3], A_in[4], A_in[5]},
         {A_in[6], A_in[7], A_in[8]}
     };
+    if (scale > 0) for (auto& row : A) for (double& v : row) v /= scale;
     double V[3][3] = {{1,0,0}, {0,1,0}, {0,0,1}};
     for (int sweep = 0; sweep < 25; ++sweep) {
         double off = std::fabs(A[0][1]) + std::fabs(A[0][2]) + std::fabs(A[1][2]);
@@ -269,39 +272,75 @@ void eigen_sym_3x3(const double A_in[9], double evals[3], double evecs[9]) noexc
     if (d[ord[1]] < d[ord[2]]) std::swap(ord[1], ord[2]);
     if (d[ord[0]] < d[ord[1]]) std::swap(ord[0], ord[1]);
     for (int j = 0; j < 3; ++j) {
-        evals[j] = d[ord[j]];
+        evals[j] = d[ord[j]] * scale;
         for (int i = 0; i < 3; ++i) evecs[i * 3 + j] = V[i][ord[j]];
     }
 }
 
-void svd_3x3(const double A[9], double U[9], double S[3], double V[9]) noexcept {
-    double AtA[9] = {};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k)
-                AtA[i * 3 + j] += A[k * 3 + i] * A[k * 3 + j];
-
-    double evals[3];
-    eigen_sym_3x3(AtA, evals, V);
-    double detV = V[0] * (V[4] * V[8] - V[5] * V[7])
-                - V[1] * (V[3] * V[8] - V[5] * V[6])
-                + V[2] * (V[3] * V[7] - V[4] * V[6]);
-    if (detV < 0.0) { V[2] = -V[2]; V[5] = -V[5]; V[8] = -V[8]; }
-
-    double B[9] = {};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            for (int k = 0; k < 3; ++k)
-                B[i * 3 + j] += A[i * 3 + k] * V[k * 3 + j];
-
-    for (int j = 0; j < 3; ++j) {
-        S[j] = std::sqrt(std::max(0.0, evals[j]));
+// One-sided Jacobi: avoid squaring the condition number in both SVD and DLT.
+// Input is row-major and column-scaled only by a common normalization.
+template<int N>
+static void orthogonalize_columns(double* a, int rows, double* v, double* sigma) noexcept {
+    std::fill_n(v, N*N, 0.0);
+    for (int i = 0; i < N; ++i) v[i*N+i] = 1;
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    for (int sweep = 0; sweep < 48; ++sweep) {
+        bool rotated = false;
+        for (int p = 0; p < N; ++p) for (int q = p+1; q < N; ++q) {
+            double pp = 0, qq = 0, pq = 0;
+            for (int i = 0; i < rows; ++i) {
+                const double x = a[i*N+p], y = a[i*N+q];
+                pp += x*x; qq += y*y; pq += x*y;
+            }
+            if (std::abs(pq) <= 8*eps*std::sqrt(pp)*std::sqrt(qq) || pp == 0 || qq == 0) continue;
+            const double delta = qq - pp;
+            const double t = 2*pq / (delta + std::copysign(std::hypot(delta, 2*pq), delta));
+            const double c = 1/std::hypot(1.0, t), s = t*c;
+            const auto rotate = [&](double* m, int n) {
+                for (int i = 0; i < n; ++i) {
+                    double& x = m[i*N+p];
+                    double& y = m[i*N+q];
+                    const double nx = c*x - s*y;
+                    y = s*x + c*y;
+                    x = nx;
+                }
+            };
+            rotate(a, rows);
+            rotate(v, N);
+            rotated = true;
+        }
+        if (!rotated) break;
     }
-    auto col_norm = [&](int c) noexcept {
-        return std::sqrt(B[0 * 3 + c] * B[0 * 3 + c] + B[1 * 3 + c] * B[1 * 3 + c] + B[2 * 3 + c] * B[2 * 3 + c]);
-    };
+    for (int j = 0; j < N; ++j) {
+        double n = 0;
+        for (int i = 0; i < rows; ++i) n += a[i*N+j]*a[i*N+j];
+        sigma[j] = std::sqrt(n);
+    }
+    for (int j = 0; j < N; ++j) {
+        int k = j;
+        for (int i = j+1; i < N; ++i) if (sigma[i] > sigma[k]) k = i;
+        if (k == j) continue;
+        std::swap(sigma[j],sigma[k]);
+        // Signed swaps keep det(V) positive, as expected by Kabsch.
+        const auto exchange = [&](double* m, int n) {
+            for (int i = 0; i < n; ++i) {
+                std::swap(m[i*N+j], m[i*N+k]);
+                m[i*N+k] = -m[i*N+k];
+            }
+        };
+        exchange(a, rows);
+        exchange(v, N);
+    }
+}
+
+void svd_3x3(const double A[9], double U[9], double S[3], double V[9]) noexcept {
+    double scale = 0, B[9];
+    for (int i = 0; i < 9; ++i) scale = std::max(scale, std::abs(A[i]));
+    for (int i = 0; i < 9; ++i) B[i] = scale > 0 ? A[i]/scale : 0;
+    orthogonalize_columns<3>(B, 3, V, S);
+    auto col_norm = [&](int i) { return S[i]; };
     double n0 = col_norm(0);
-    if (n0 > 1e-12) {
+    if (n0 > 0.0) {
         for (int i = 0; i < 3; ++i) U[i * 3 + 0] = B[i * 3 + 0] / n0;
     } else {
         U[0] = 1; U[3] = 0; U[6] = 0;
@@ -309,7 +348,7 @@ void svd_3x3(const double A[9], double U[9], double S[3], double V[9]) noexcept 
     double dp = U[0] * B[1] + U[3] * B[4] + U[6] * B[7];
     double u1[3] = {B[1] - dp * U[0], B[4] - dp * U[3], B[7] - dp * U[6]};
     double n1 = std::sqrt(u1[0] * u1[0] + u1[1] * u1[1] + u1[2] * u1[2]);
-    if (n1 > 1e-12) {
+    if (n1 > 8 * std::numeric_limits<double>::epsilon()) {
         U[1] = u1[0] / n1; U[4] = u1[1] / n1; U[7] = u1[2] / n1;
     } else {
         double t[3] = {std::fabs(U[0]) < 0.9 ? 1.0 : 0.0, std::fabs(U[0]) < 0.9 ? 0.0 : 1.0, 0.0};
@@ -324,11 +363,12 @@ void svd_3x3(const double A[9], double U[9], double S[3], double V[9]) noexcept 
         U[0] * U[4] - U[3] * U[1]
     };
     double align = c2[0] * B[2] + c2[1] * B[5] + c2[2] * B[8];
-    if (align < 0.0 && S[2] > 1e-12) {
+    if (align < 0.0) {
         U[2] = -c2[0]; U[5] = -c2[1]; U[8] = -c2[2];
     } else {
         U[2] = c2[0];  U[5] = c2[1];  U[8] = c2[2];
     }
+    for (int i = 0; i < 3; ++i) S[i] *= scale;
 }
 
 void compute_bishop_rmf(const std::vector<Vec3>& pts, const Vec3& init_up,
@@ -926,47 +966,6 @@ static void generate_msdf_from_contours(const std::vector<PolyContour>& contours
 }
 
 // 9x9 Symmetric Jacobi Eigensolver (for exact Hartley DLT Homography smallest singular vector)
-static void smallest_eigenvector_sym_9x9(const double M_in[81], double out_v[9]) noexcept {
-    double A[9][9], V[9][9];
-    for (int i = 0; i < 9; ++i)
-        for (int j = 0; j < 9; ++j) {
-            A[i][j] = M_in[i * 9 + j];
-            V[i][j] = (i == j) ? 1.0 : 0.0;
-        }
-    for (int sweep = 0; sweep < 40; ++sweep) {
-        double off = 0.0;
-        for (int p = 0; p < 9; ++p)
-            for (int q = p + 1; q < 9; ++q) off += std::fabs(A[p][q]);
-        if (off < 1e-14) break;
-        for (int p = 0; p < 9; ++p) {
-            for (int q = p + 1; q < 9; ++q) {
-                double apq = A[p][q];
-                if (std::fabs(apq) < 1e-16) continue;
-                double tau = (A[q][q] - A[p][p]) / (2.0 * apq);
-                double t = (tau >= 0.0) ? (1.0 / (tau + std::sqrt(1.0 + tau * tau)))
-                                        : (-1.0 / (-tau + std::sqrt(1.0 + tau * tau)));
-                double c = 1.0 / std::sqrt(1.0 + t * t), s = t * c;
-                A[p][p] -= t * apq;
-                A[q][q] += t * apq;
-                A[p][q] = A[q][p] = 0.0;
-                for (int r = 0; r < 9; ++r) {
-                    if (r != p && r != q) {
-                        double arp = A[r][p], arq = A[r][q];
-                        A[r][p] = A[p][r] = c * arp - s * arq;
-                        A[r][q] = A[q][r] = s * arp + c * arq;
-                    }
-                    double vrp = V[r][p], vrq = V[r][q];
-                    V[r][p] = c * vrp - s * vrq;
-                    V[r][q] = s * vrp + c * vrq;
-                }
-            }
-        }
-    }
-    int best = 0;
-    for (int i = 1; i < 9; ++i) if (A[i][i] < A[best][best]) best = i;
-    for (int i = 0; i < 9; ++i) out_v[i] = V[i][best];
-}
-
 static void sse2_simplex2s_2d_batch(const float* x, const float* y, int n, uint32_t seed,
                                     float* out_v, float* out_dx, float* out_dy) noexcept {
     for (int i = 0; i < n; ++i) {
@@ -1698,7 +1697,27 @@ void mod_ot_sinkhorn(SCRIPT_MODULE_PARAM* p) {
     if (na > 256 || nb > 256) { p->set_error("gfxlib: Sinkhorn max 256 points (use morph_hilbert_match for large N)"); return; }
 
     std::vector<double> C(static_cast<size_t>(na) * nb);
-    double cmax = 1e-12;
+    // Remove common offsets that could mask variation in the other axis.
+    // Only translate where subtraction is safe (same sign or moderate origin).
+    for (int axis=0;axis<2;++axis) {
+        const double origin=pa[axis];
+        double bound=(std::numeric_limits<double>::max)()/2;
+        bool safe=true;
+        for (auto* points : {&pa,&pb}) for (size_t j=axis;j<points->size();j+=2) {
+            const double v=(*points)[j];
+            if (std::signbit(v)!=std::signbit(origin) && (std::abs(v)>bound || std::abs(origin)>bound)) safe=false;
+        }
+        if (safe) for (auto* points : {&pa,&pb}) for (size_t j=axis;j<points->size();j+=2)
+            (*points)[j]-=origin;
+    }
+    // Scale by an exact power of two before subtracting or squaring.
+    double peak = 0;
+    for (double x : pa) peak = std::max(peak, std::abs(x));
+    for (double x : pb) peak = std::max(peak, std::abs(x));
+    const int exponent = peak ? std::ilogb(peak) : 0;
+    for (double& x : pa) x = std::scalbn(x, -exponent);
+    for (double& x : pb) x = std::scalbn(x, -exponent);
+    double cmax = 0;
     for (int i = 0; i < na; ++i) {
         for (int j = 0; j < nb; ++j) {
             double dx = pa[2 * i] - pb[2 * j], dy = pa[2 * i + 1] - pb[2 * j + 1];
@@ -1707,7 +1726,33 @@ void mod_ot_sinkhorn(SCRIPT_MODULE_PARAM* p) {
             if (c > cmax) cmax = c;
         }
     }
-    for (double& c : C) c /= cmax;
+    if (cmax > 0) for (double& c : C) c /= cmax;
+
+    // On normalized costs, eps >= .01 bounds exp(-cost/eps) below by
+    // exp(-100). Compute it once and use contiguous matrix-vector products.
+    // Small regularizers retain the log-sum-exp solver below.
+    if (eps >= 0.01) {
+        for (double& x : C) x = std::exp(-x/eps);
+        std::vector<double> u(na), v(nb,1.0);
+        for (int step=0;step<iters;++step) {
+            for (int i=0;i<na;++i) {
+                const auto row=C.data()+i*nb;
+                double sum=0;
+                for(int j=0;j<nb;++j) sum+=row[j]*v[j];
+                u[i]=(1.0/na)/sum;
+            }
+            std::fill(v.begin(),v.end(),0.0);
+            for (int i=0;i<na;++i) {
+                const auto row=C.data()+i*nb;
+                for(int j=0;j<nb;++j) v[j]+=row[j]*u[i];
+            }
+            for (double& x:v) x=(1.0/nb)/x;
+        }
+        for (int i=0;i<na;++i)
+            for(int j=0;j<nb;++j) C[i*nb+j]*=u[i]*v[j];
+        p->push_result_array_double(C.data(),na*nb);
+        return;
+    }
 
     std::vector<double> f(na, 0.0), g(nb, 0.0);
     double log_a = std::log(1.0 / na), log_b = std::log(1.0 / nb);
@@ -1826,25 +1871,6 @@ void mod_quat_squad(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-void mod_dual_quat_sclerp(SCRIPT_MODULE_PARAM* p) {
-    AU2_ABI_BEGIN
-    auto a_arr = param_array_doubles(p, 0, 8);
-    auto b_arr = param_array_doubles(p, 1, 8);
-    float t = static_cast<float>(safe_clamp(param_dbl(p, 2, 0.5), 0.0, 1.0, 0.5));
-    if (a_arr.size() < 8 || b_arr.size() < 8) { p->set_error("gfxlib: dual_quat_sclerp requires two 8-double DQs"); return; }
-    DualQuat qa{{float(a_arr[0]), float(a_arr[1]), float(a_arr[2]), float(a_arr[3])},
-                {float(a_arr[4]), float(a_arr[5]), float(a_arr[6]), float(a_arr[7])}};
-    DualQuat qb{{float(b_arr[0]), float(b_arr[1]), float(b_arr[2]), float(b_arr[3])},
-                {float(b_arr[4]), float(b_arr[5]), float(b_arr[6]), float(b_arr[7])}};
-    qa = qa.normalized(); qb = qb.normalized();
-    Quat r_out = quat_slerp_impl(qa.r, qb.r, t);
-    Vec3 t_out = lerp(qa.translation(), qb.translation(), t);
-    DualQuat res = DualQuat::from_rot_trans(r_out, t_out);
-    double out[8] = {res.r.x, res.r.y, res.r.z, res.r.w, res.d.x, res.d.y, res.d.z, res.d.w};
-    p->push_result_array_double(out, 8);
-    AU2_ABI_END(p)
-}
-
 void mod_dual_num_eval(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     std::string op = param_str(p, 0, "sin");
@@ -1904,7 +1930,7 @@ void mod_homography_dlt(SCRIPT_MODULE_PARAM* p) {
         double mean_d = 0;
         for (int i = 0; i < n; ++i) mean_d += std::hypot(pts[2 * i] - cx, pts[2 * i + 1] - cy);
         mean_d /= n;
-        double s = (mean_d > 1e-12) ? (std::sqrt(2.0) / mean_d) : 1.0;
+        double s = (mean_d > 0.0) ? (std::sqrt(2.0) / mean_d) : 1.0;
         out.resize(pts.size());
         for (int i = 0; i < n; ++i) {
             out[2 * i]     = (pts[2 * i]     - cx) * s;
@@ -1920,19 +1946,33 @@ void mod_homography_dlt(SCRIPT_MODULE_PARAM* p) {
     normalize_pts(src, ns, Ts);
     normalize_pts(dst, nd, Td);
 
-    double AtA[81] = {};
+    std::vector<double> design(static_cast<size_t>(n) * 18);
     for (int i = 0; i < n; ++i) {
         double x = ns[2 * i], y = ns[2 * i + 1];
         double u = nd[2 * i], v = nd[2 * i + 1];
         double r0[9] = {-x, -y, -1,  0,  0,  0, u * x, u * y, u};
         double r1[9] = { 0,  0,  0, -x, -y, -1, v * x, v * y, v};
-        for (int a = 0; a < 9; ++a)
-            for (int b = 0; b < 9; ++b)
-                AtA[a * 9 + b] += r0[a] * r0[b] + r1[a] * r1[b];
+        std::copy_n(r0, 9, design.data()+18*i);
+        std::copy_n(r1, 9, design.data()+18*i+9);
     }
-
-    double h[9];
-    smallest_eigenvector_sym_9x9(AtA, h);
+    double h[9], V[81], sig[9];
+    orthogonalize_columns<9>(design.data(), 2*n, V, sig);
+    if (!(sig[7] - sig[8] > sig[0] * 1e-12)) {
+        p->set_error("homography_dlt: no unique projective solution");
+        return;
+    }
+    for (int i = 0; i < 9; ++i) h[i] = V[9*i+8];
+    const double det = h[0]*(h[4]*h[8]-h[5]*h[7]) - h[1]*(h[3]*h[8]-h[5]*h[6]) + h[2]*(h[3]*h[7]-h[4]*h[6]);
+    if (!(std::abs(det) > 1e-14)) { p->set_error("homography_dlt: singular transform"); return; }
+    for (int i = 0; i < n; ++i) {
+        const double x = ns[2*i], y = ns[2*i+1], u = nd[2*i], v = nd[2*i+1];
+        const double w = h[6]*x+h[7]*y+h[8];
+        const double iw = (h[3]*h[7]-h[4]*h[6])*u + (h[1]*h[6]-h[0]*h[7])*v + h[0]*h[4]-h[1]*h[3];
+        if (!(std::abs(w) > 1e-13 && std::abs(iw) > 1e-13)) {
+            p->set_error("homography_dlt: point at infinity");
+            return;
+        }
+    }
 
     double Td_inv[9] = {
         1.0 / Td[0], 0.0, -Td[2] / Td[0],
@@ -1951,6 +1991,7 @@ void mod_homography_dlt(SCRIPT_MODULE_PARAM* p) {
         double inv = 1.0 / H[8];
         for (double& v : H) v *= inv;
     }
+    for (double v : H) if (!std::isfinite(v)) { p->set_error("homography_dlt: invalid scale"); return; }
     p->push_result_array_double(H, 9);
     AU2_ABI_END(p)
 }
@@ -1964,16 +2005,35 @@ void mod_kabsch_align(SCRIPT_MODULE_PARAM* p) {
         p->set_error("gfxlib: kabsch_align requires >=3 matching 3D points"); return;
     }
     int n = static_cast<int>(pa.size() / 3);
-    double ca[3] = {}, cb[3] = {};
-    for (int i = 0; i < n; ++i)
-        for (int c = 0; c < 3; ++c) { ca[c] += pa[3 * i + c]; cb[c] += pb[3 * i + c]; }
-    for (int c = 0; c < 3; ++c) { ca[c] /= n; cb[c] /= n; }
+    // Center relative to the first point to preserve a small cloud far from the origin.
+    auto center = [n](std::vector<double>& points, double mean[3]) {
+        double max_coord = 0;
+        for (double x : points) max_coord = std::max(max_coord, std::abs(x));
+        int e = max_coord ? std::ilogb(max_coord) : 0;
+        for (double& x : points) x = std::scalbn(x, -e);
+        for (int c = 0; c < 3; ++c) {
+            const double origin = points[c];
+            double sum = 0, err = 0;
+            for (int i = 0; i < n; ++i) {
+                double& v = points[3*i+c];
+                v -= origin;
+                const double term = v - err, next = sum + term;
+                err = (next - sum) - term;
+                sum = next;
+            }
+            mean[c] = origin + sum / n;
+            for (int i = 0; i < n; ++i) points[3*i+c] -= sum / n;
+        }
+        return e;
+    };
+    double ca[3], cb[3];
+    const int ea = center(pa, ca), eb = center(pb, cb);
 
     double H[9] = {};
     double var_a = 0.0;
     for (int i = 0; i < n; ++i) {
-        double ax[3] = {pa[3 * i] - ca[0], pa[3 * i + 1] - ca[1], pa[3 * i + 2] - ca[2]};
-        double bx[3] = {pb[3 * i] - cb[0], pb[3 * i + 1] - cb[1], pb[3 * i + 2] - cb[2]};
+        const double* ax = &pa[3*i];
+        const double* bx = &pb[3*i];
         var_a += ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2];
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
@@ -1997,12 +2057,17 @@ void mod_kabsch_align(SCRIPT_MODULE_PARAM* p) {
         mul3(V, Ut, R);
     }
     double scale = 1.0;
-    if (allow_scale && var_a > 1e-12) {
-        scale = (S[0] + S[1] + sgn * S[2]) / var_a;
-    }
+    const bool fit = allow_scale && var_a > 0;
+    const double ratio = fit ? (S[0] + S[1] + sgn * S[2]) / var_a : 1;
+    if (fit) scale = std::scalbn(ratio, eb - ea);
     double t[3];
     for (int i = 0; i < 3; ++i) {
-        t[i] = cb[i] - scale * (R[i * 3 + 0] * ca[0] + R[i * 3 + 1] * ca[1] + R[i * 3 + 2] * ca[2]);
+        double rca = R[i*3]*ca[0] + R[i*3+1]*ca[1] + R[i*3+2]*ca[2];
+        t[i] = fit ? std::scalbn(cb[i] - ratio * rca, eb)
+                   : std::scalbn(cb[i], eb) - std::scalbn(rca, ea);
+        if (!std::isfinite(t[i]) || !std::isfinite(scale)) {
+            p->set_error("kabsch_align: transform outside numeric range"); return;
+        }
     }
     p->push_result_array_double(R, 9);
     p->push_result_array_double(t, 3);
@@ -2041,45 +2106,35 @@ void mod_savgol_filter(SCRIPT_MODULE_PARAM* p) {
     if (arr.empty()) { p->push_result_array_double(nullptr, 0); return; }
 
     int m = win / 2;
-    int P = deg + 1;
-    std::vector<double> M(static_cast<size_t>(P) * P, 0.0);
-    for (int i = -m; i <= m; ++i) {
-        double p_pow[8]; p_pow[0] = 1.0;
-        for (int k = 1; k < P; ++k) p_pow[k] = p_pow[k - 1] * i;
-        for (int r = 0; r < P; ++r)
-            for (int c = 0; c < P; ++c) M[r * P + c] += p_pow[r] * p_pow[c];
-    }
-    std::vector<double> rhs(P, 0.0);
-    double fact = 1.0; for (int k = 2; k <= deriv; ++k) fact *= k;
-    rhs[deriv] = fact;
-    for (int col = 0; col < P; ++col) {
-        int piv = col;
-        for (int r = col + 1; r < P; ++r) if (std::fabs(M[r * P + col]) > std::fabs(M[piv * P + col])) piv = r;
-        for (int c = col; c < P; ++c) std::swap(M[col * P + c], M[piv * P + c]);
-        std::swap(rhs[col], rhs[piv]);
-        double diag = std::max(std::fabs(M[col * P + col]), 1e-14) * (M[col * P + col] < 0 ? -1.0 : 1.0);
-        for (int c = col; c < P; ++c) M[col * P + c] /= diag;
-        rhs[col] /= diag;
-        for (int r = 0; r < P; ++r) {
-            if (r == col) continue;
-            double f = M[r * P + col];
-            for (int c = col; c < P; ++c) M[r * P + c] -= f * M[col * P + c];
-            rhs[r] -= f * rhs[col];
+    // Project onto discrete monic orthogonal polynomials on [-1,1].
+    // Symmetry removes the diagonal term in the three-term recurrence.
+    double basis[7][51] = {}, norms[7] = {}, derivatives[7][7] = {}, w[51] = {};
+    derivatives[0][0] = 1;
+    for (int k = 0; k <= deg; ++k) {
+        const double beta = k < 2 ? 0 : norms[k-1]/norms[k-2];
+        for (int j = 0; j < win; ++j) {
+            const double x = double(j-m)/m;
+            double v = k ? x * basis[k-1][j] : 1;
+            if (k >= 2) v -= beta * basis[k-2][j];
+            basis[k][j] = v;
+            norms[k] += v*v;
         }
-    }
-    std::vector<double> w(win);
-    for (int i = -m; i <= m; ++i) {
-        double acc = 0.0, pw = 1.0;
-        for (int k = 0; k < P; ++k) { acc += rhs[k] * pw; pw *= i; }
-        w[i + m] = acc;
+        if (k) for (int j = 0; j <= k; ++j) {
+            // Derivatives in sample units, evaluated at the center.
+            if (j) derivatives[k][j] = (double(j)/m) * derivatives[k-1][j-1];
+            if (k >= 2) derivatives[k][j] -= beta * derivatives[k-2][j];
+        }
+        const double factor = derivatives[k][deriv]/norms[k];
+        for (int j = 0; j < win; ++j) w[j] += factor*basis[k][j];
     }
     int n = static_cast<int>(arr.size());
     std::vector<double> out(n);
     for (int i = 0; i < n; ++i) {
-        double s = 0.0;
-        for (int k = -m; k <= m; ++k) {
-            int idx = std::clamp(i + k, 0, n - 1);
-            s += arr[idx] * w[k + m];
+        // Pair symmetric samples. Subtract DC before differentiation.
+        double s = deriv ? 0 : arr[i];
+        for (int j = 1; j <= m; ++j) {
+            double lo = arr[std::max(i-j,0)], hi = arr[std::min(i+j,n-1)];
+            s += w[m+j] * ((deriv & 1) ? hi-lo : (lo-arr[i])+(hi-arr[i]));
         }
         out[i] = s;
     }
@@ -2096,11 +2151,15 @@ void mod_audio_fft(SCRIPT_MODULE_PARAM* p) {
     if (n < 16) n = 16;
     std::vector<float> re(n, 0.0f), im(n, 0.0f);
     int copy_n = std::min(n, static_cast<int>(pcm.size()));
+    const bool amplitude = param_bool(p, 2, false);
+    double window_sum = 0;
     for (int i = 0; i < copy_n; ++i) {
         double w = 1.0;
         double th = TAU_D * i / std::max(1, copy_n - 1);
         if (win_kind == 0) w = 0.5 * (1.0 - std::cos(th));
         else if (win_kind == 1) w = 0.35875 - 0.48829 * std::cos(th) + 0.14128 * std::cos(2 * th) - 0.01168 * std::cos(3 * th);
+        if (amplitude && copy_n < 3) w = 1;
+        window_sum += w;
         re[i] = static_cast<float>(pcm[i] * w);
     }
     fft_radix2_inplace(re.data(), im.data(), n, false);
@@ -2108,7 +2167,10 @@ void mod_audio_fft(SCRIPT_MODULE_PARAM* p) {
     std::vector<double> mag(half), phase(half);
     double inv_n = 2.0 / n;
     for (int i = 0; i < half; ++i) {
-        mag[i]   = std::hypot(re[i], im[i]) * inv_n;
+        // DC and Nyquist have no conjugate partner in a one-sided spectrum.
+        const double gain = amplitude && window_sum > 0
+            ? (i == 0 || i == n/2 ? 1.0 : 2.0) / window_sum : inv_n;
+        mag[i]   = std::hypot(re[i], im[i]) * gain;
         phase[i] = std::atan2(im[i], re[i]);
     }
     p->push_result_array_double(mag.data(), half);

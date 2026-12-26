@@ -222,6 +222,7 @@ end
 --track1:間隔,0,5,1
 --track2:距離,0,1000,400
 --check0:加減速,1
+--check@classic_alpha:旧透明度,0
 local dur = obj.track0
 local t, v
 if dur == 0 then
@@ -233,13 +234,14 @@ else
 	t = (dur - obj.time + obj.rand(0, 100, obj.index, 0) * obj.track1 * 0.01) / dur
 	v = -obj.track2
 end
-if t >= 1.0 then
+local overwrite = classic_alpha and classic_alpha ~= 0
+if t >= 1.0 and not overwrite then
 	obj.alpha = 0
 	return
 end
 if t > 0 then
 	if obj.check0 then t = t * t end
-	obj.alpha = obj.alpha * math.cos(t * (math.pi * 0.5))
+	obj.alpha = (overwrite and 1.0 or obj.alpha) * math.cos(t * (math.pi * 0.5))
 	obj.oy = obj.oy + v * t
 end
 
@@ -630,11 +632,13 @@ end
 --group:詳細設定,false
 --track@div:分割数,1,100,16,1
 --select@mode:描画方法=1,三角形(AA無効)=0,三角形(AA有効)=1,四角形(AA無効)=2,四角形(AA有効)=3
+--check@classic_corners:旧初期座標,0
 --value@pos:座標,{}
 local math_min, math_max, math_ceil, math_floor = math.min, math.max, math.ceil, math.floor
 local use_aa_border = (mode % 2) ~= 0
 local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
 local ow, oh = obj.w * 0.5, obj.h * 0.5
+if classic_corners and classic_corners ~= 0 then ow, oh = 100, 100 end
 if type(pos) ~= "table" then pos = {} end
 local init
 if obj.getoption("track_mode", 0) == 0 then
@@ -741,11 +745,14 @@ obj.setoption("focus_mode", "no_resize")
 --group:詳細設定,false
 --track@div:分割数,1,100,16,1
 --select@mode:描画方法=1,三角形(AA無効)=0,三角形(AA有効)=1,四角形(AA無効)=2,四角形(AA有効)=3
+--check@classic_corners:旧初期座標,0
 --value@pos:座標,{}
+--check@classic_filter_order:旧フィルタ順,0
 local math_floor = math.floor
 local use_aa_border = (mode % 2) ~= 0
 local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
 local ow, oh = obj.w * 0.5, obj.h * 0.5
+if classic_corners and classic_corners ~= 0 then ow, oh = 100, 100 end
 if type(pos) ~= "table" then pos = {} end
 local init
 if obj.getoption("track_mode", 0) == 0 then
@@ -778,7 +785,8 @@ end
 local d = math_floor(div)
 if d < 1 then d = 1 elseif d > 100 then d = 100 end
 
-obj.effect()
+-- In the original camera variant drawpoly consumed the source directly.
+if not classic_filter_order or classic_filter_order == 0 then obj.effect() end
 local inv_d = 1.0 / d
 local zoom = 1.0 -- AviUtl2 drawpoly() already applies obj.zoom
 local px0, py0, pz0 = pos[1] * zoom, pos[2] * zoom, pos[3]

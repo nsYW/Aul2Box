@@ -1,12 +1,14 @@
 # Aul2Box Complete API Reference Manual
 
+> The following index uses v1.0.0 numbering. RC4 adds two script files, seven menu entries and two native exports. See the [migration notes in Chinese](../zh-CN/CLASSIC_COMPATIBILITY.md).
+
 > **English** | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | [한국어](../ko/API_REFERENCE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > Complete developer reference for **Aul2Box (`_Aul2Box_AviUtl2`)**, covering all four canonical programming interfaces:
-> 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 269 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
+> 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 271 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
 > 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **211** C++20/AVX2 native script exports (`183` core + `28` 2D vector/vision/physics/generation)
 > 3. **`Script/@Aul2Box_Shader.anm2`** — All **11 `--hidemenu` sections / 58 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
-> 4. **All 9 `.aux2` Native Plugins** — All **78** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 4. **All 9 `.aux2` Native Plugins** — All **87** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -37,7 +39,7 @@
   - [1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch](#122-unified-2d-native-core-wrappers-bphys2d-2d-cvikaigen--sdf_iq2d-gpu-dispatch)
 - [Section 2 — `obj.module("aul2box_core")` All 211 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-211-c20avx2-native-exports)
 - [Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-58-embedded-hlsl-50-shaders)
-- [Section 4 — All 9 `.aux2` Plugin Bridges (78 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-78-exports-aul2box_bushpp-v20--d3d11stateguard)
+- [Section 4 — All 9 `.aux2` Plugin Bridges (87 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-87-exports-aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -682,7 +684,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 | 48 | `xpbd_create` | `(gx=0, gy=980, gz=0, floor_y=500, has_floor=true)` | `handle`; creates unified Extended Position Based Dynamics (XPBD) world |
 | 49 | `xpbd_add_rigid` | `(h, px,py,pz, vx,vy,vz, mass=1, radius=10, restitution=0.4)` | `int rigid_id`; adds rigid sphere body |
 | 50 | `xpbd_add_cloth` | `(h, nx=10, ny=10, width=200, height=200, compliance=1e-6, bend_comp=1e-3)` | `int base_idx, int vert_count`; adds rectangular cloth mesh (stretch + bending) |
-| 51 | `xpbd_add_softbody` | `(h, verts_xyz, tets_idx, compliance=1e-4)` | `int base_idx`; adds tetrahedral elastic soft body |
+| 51 | `xpbd_add_softbody` | `(h, verts_xy, tris_idx, compliance=1e-4)` | `int base_idx`; adds a 2D elastic triangle mesh |
 | 52 | `xpbd_fracture_voronoi` | `(h, width=400, height=400, num_sites=24, imp_x=0, imp_y=0, force=300, seed=101)` | `int spawned`; spawns Voronoi fracture rigid shards from impact point |
 | 53 | `xpbd_step_frame` | `(h, target_frame, fps=60, substeps=6)` | `int cur_frame`; deterministic physics step (`substeps ∈ [1,16]`) |
 | 54 | `xpbd_get_rigid` | `(h, rigid_id)` | `double[10]`; rigid body position, quaternion orientation, and velocity |
@@ -731,7 +733,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 | 83 | `arap_create` | `(verts_xy, tris_idx, pin_indices)` | `handle`; pre-factored Cholesky 2D As-Rigid-As-Possible deformation solver |
 | 84 | `arap_solve` | `(h, target_xy, iters=6)` | `double[] verts_xy`; iterative ARAP solve (`iters ∈ [1,20]`) |
 | 85 | `ewa_warp_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, H9)` | `bool`; anisotropic Elliptical Weighted Average (EWA) homography resampling |
-| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh)` | `bool`; separable Lanczos-3 resize |
+| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, antialias=false)` | `bool`; separable Lanczos-3 resize |
 | 87 | `edt_exact` | `(src_rgba, w, h, alpha_thresh=128)` | `handle`; Felzenszwalb-Huttenlocher $O(N)$ exact Euclidean signed distance transform |
 | 88 | `sdf_sample` | `(h, x, y)` | `dist, nx, ny`; samples exact signed distance and unit outward normal |
 | 89 | `dither_ostromoukhov` | `(rgba, w, h, levels=2)` | `bool`; Ostromoukhov variable-coefficient error-diffusion dithering (`levels ∈ [2,64]`) |
@@ -783,7 +785,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 | 121 | `hilbert3d_encode` | `(x, y, z)` | `double code`; 30-bit 3D Hilbert space-filling code |
 | 122 | `quat_slerp` | `(ax,ay,az,aw, bx,by,bz,bw, t=0.5)` | `qx, qy, qz, qw`; quaternion SLERP (note `x,y,z,w` order) |
 | 123 | `quat_squad` | `(q4_16doubles, t=0.5)` | `qx, qy, qz, qw`; $C^1$ spherical cubic quaternion spline (SQUAD) |
-| 124 | `dual_quat_sclerp` | `(dq_a8, dq_b8, t=0.5)` | `double[8]`; dual-quaternion ScLERP |
+| 124 | `dual_quat_sclerp` | `(dq_a8, dq_b8, t=0.5, legacy=0)` | `double[8]`; dual-quaternion ScLERP |
 | 125 | `dual_num_eval` | `(op="sin", a, da=1, b=0, db=0)` | `val, dval`; dual-number unary/binary AD operator |
 | 126 | `svd3x3` | `(mat9)` | `double[9] U, double[3] S, double[9] V`; 3×3 singular value decomposition |
 | 127 | `eigen_sym3x3` | `(mat9)` | `double[3] vals, double[9] vecs`; 3×3 symmetric eigendecomposition |
@@ -799,7 +801,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 | # | Function | Parameters | Return & Description |
 |---:|---|---|---|
-| 133 | `audio_fft` | `(pcm_arr, win_kind=0)` | `double[] mag, double[] phase`; real FFT (`0`=Hann / `1`=Hamming / `2`=Blackman) |
+| 133 | `audio_fft` | `(pcm_arr, win_kind=0, amplitude=false)` | `double[] mag, double[] phase`; real FFT (`0`=Hann / `1`=Blackman–Harris / `2`=Rectangular) |
 | 134 | `audio_mir_create` | `(sample_rate=48000)` | `handle`; stateful MIR analysis context |
 | 135 | `audio_cqt` | `(h, pcm_arr[, sr])` | `double[84] cqt_bins, double[12] chroma`; 84-bin 12-TET CQT + 12-pitch chromagram |
 | 136 | `audio_analyze` | `(h, pcm_arr[, sr, dt=1/60])` | `table` (9 keys: 3-band energy, spectral flux, beat onset, RMS, centroid, ...) |
@@ -1058,7 +1060,7 @@ obj.pixelshader(
 
 ---
 
-## Section 4 — All 9 `.aux2` Plugin Bridges (78 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
+## Section 4 — All 9 `.aux2` Plugin Bridges (87 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
 
 ### 4.1 Two-Stage Zero-Copy `::Dispatch` Pattern
 
@@ -1085,9 +1087,11 @@ end
 
 ---
 
-### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (78 Exports)
+### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (87 Exports)
 
-#### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2` (16 exports, dispatch `PerfOpt::Dispatch`)
+All eight GPU modules also export `dispatch_status(token)`. Query it immediately after `obj.effect`. Values 0, 1, 2 and 3 mean unknown, submitted, unavailable and possibly partially written. Avoid applying the effect twice after status 3. GfxCore_GPU also exposes `fluid_frame(id, width, height, paired, multigrid=false)`, returning the last simulated frame or −1 for a cold state.
+
+#### 1. `obj.module("PerfOpt")` — `PerfOpt.aux2` (17 exports, dispatch `PerfOpt::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
@@ -1095,8 +1099,8 @@ end
 | `record_metric(name, us, gc_kb, draws, readbacks)` | `bool`; pushes a custom timing sample to the Performance Monitor dock |
 | `record_alert(severity, text)` | `bool`; logs a performance alert (`severity`: `0..2`) |
 | `get_metrics()` | `table { fps_est, last_us, ema_us, p95_us, max_us, vram_used_mb, vram_budget_mb, ram_mb, pool_kb, evictions, cache_gen, total_draws, total_readbacks, alert_count, pressure_level, shader_count }` |
-| `prepare_fast_blur(radius=8, aspect=0, quality=0, keep_alpha=false)` | `int token`; LDS separable Gaussian / Dual-Kawase blur (`quality`: `0..2`) |
-| `prepare_fast_glow(threshold=0.8, soft_knee=0.5, intensity=1.0, radius=24, blend_mode=0, tint_r=1, tint_g=1, tint_b=1, anamorphic=0)` | `int token`; Karis anti-flicker HDR glow |
+| `prepare_fast_blur(radius=8, aspect=0, quality=0, keep_alpha=false, legacy_radius=false)` | `int token`; LDS separable Gaussian / Dual-Kawase blur (`quality`: `0..2`) |
+| `prepare_fast_glow(threshold=0.8, soft_knee=0.5, intensity=1.0, radius=24, blend_mode=0, tint_r=1, tint_g=1, tint_b=1, anamorphic=0, legacy_radius=false)` | `int token`; Karis anti-flicker HDR glow |
 | `prepare_fast_outline(ol_w=6, ol_r=1, ol_g=1, ol_b=1, ol_a=1, sh_x=8, sh_y=8, sh_blur=10, sh_r=0, sh_g=0, sh_b=0, sh_a=0.65, alpha_thresh=0.5)` | `int token`; JFA+1 $O(\log N)$ exact Euclidean outline & shadow |
 | `prepare_anime4k(scale=1, filter_mode=0, strength=0.75, line_thin=0.25, anti_ring=0.85, cas_hdr=true)` | `int token`; resize & Anime4K/CAS enhancement (`filter_mode`: `0..3`) |
 | `prepare_cas(strength=0.85, hdr_mode=true, scale=1.0)` | `int token`; FidelityFX CAS contrast-adaptive sharpening shortcut |
@@ -1108,7 +1112,7 @@ end
 | `purge_caches()` | `bool`; releases `PerfOpt` VRAM pools and broadcasts cooperative eviction |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, pool_kb, has_hidemenu, has_read_section, has_event_listener, has_d3d_device, zero_copy_hdr }` |
 
-#### 2. `obj.module("CompKit")` — `CompKit.aux2` (13 exports, dispatch `CompKit::Dispatch`)
+#### 2. `obj.module("CompKit")` — `CompKit.aux2` (14 exports, dispatch `CompKit::Dispatch`)
 
 > All `prepare_*` functions accept either a **single named-key table `{ ... }`** or **positional arguments**.
 
@@ -1128,12 +1132,12 @@ end
 | `clear_cache()` | `int freed_kb`; clears flow/SVGF history and transient pools |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (10 exports, dispatch `GfxCore::Dispatch`)
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (12 exports, dispatch `GfxCore::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
 | `prepare_radiance_cascades(num_cascades, interval_base, gi_intensity, emission_boost, absorption, amb_r, amb_g, amb_b, luma_thresh)` | `int token`; zero-copy 2D Radiance Cascades GI |
-| `prepare_fluid_step(sim_id, dt, viscosity, vorticity, dissipation, pressure_iters, splat_x, splat_y, splat_fx, splat_fy, splat_radius, dye_r, dye_g, dye_b, blend, reset, use_src_obstacle)` | `int token`; persistent VRAM 2D MacCormack Navier-Stokes fluid step |
+| `prepare_fluid_step(sim_id, dt, viscosity, vorticity, dissipation, pressure_iters, splat_x, splat_y, splat_fx, splat_fy, splat_radius, dye_r, dye_g, dye_b, blend, reset, use_src_obstacle, paired=false, splat_history=nil, multigrid=false)` | `int token`; persistent VRAM 2D MacCormack Navier-Stokes fluid step |
 | `prepare_kawase_bloom(threshold, soft_knee, intensity, radius, mip_levels, scatter, tint_r, tint_g, tint_b)` | `int token`; Jimenez 13-Tap 6-Mip anti-flicker bloom |
 | `prepare_kuwahara(radius, sharpness, eccentricity, alpha_aniso)` | `int token`; Kyprianidis 8-sector anisotropic Kuwahara oil painting |
 | `prepare_jfa_sdf(alpha_thresh, max_dist, output_mode, glow_strength, outline_width, glow_r, glow_g, glow_b)` | `int token`; JFA+1 Euclidean SDF & neon contour |
@@ -1143,7 +1147,7 @@ end
 | `clear_vram_cache()` | `bool`; clears all persistent fluid states and VRAM pools |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_vram_mb, vram_used_kb, active_fluid_sims, loaded_luts, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr }` |
 
-#### 4. `obj.module("ParticleFX")` — `ParticleFX.aux2` (6 exports, dispatch `ParticleFX::Dispatch`)
+#### 4. `obj.module("ParticleFX")` — `ParticleFX.aux2` (7 exports, dispatch `ParticleFX::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
@@ -1154,7 +1158,7 @@ end
 | `clear_cache()` | `bool`; frees persistent GPU particle & MPM VRAM buffers |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, max_particles, max_vram_mb, vram_used_kb, active_particle_sims, has_hidemenu, queue_capacity, queue_pending, zero_copy_hdr, external_depth_linked, has_mpm_2d }` |
 
-#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2` (5 exports, no `::Dispatch`)
+#### 5. `obj.module("AudioKit_Bridge")` — `AudioKit.aux2` (6 exports, no `::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
@@ -1164,17 +1168,17 @@ end
 | `live_bus()` | `table { frame_id, rms, peak, lufs_momentary, lufs_short, lufs_integrated, true_peak_dbtp, true_peak_hold_dbtp, gain_reduction_db, bass, mid, treble, beat, onset, bpm, pitch_hz, ... }`; zero-copy real-time audio MIR & EBU R128 loudness snapshot |
 | `get_capabilities()` | `table { api_version, host_version, avx2_enabled, has_cache_handle, has_edit_handle, msg_window_ready, filter_count, edit_menu_count, soundregister_queued, soundregister_applied }` |
 
-#### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2` (5 exports, dispatch `Mesh3D::Dispatch`)
+#### 6. `obj.module("Mesh3D")` — `Mesh3D.aux2` (6 exports, dispatch `Mesh3D::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
-| `prepare_render(opts_tbl)` | `int token`; renders hardware 4×MSAA PBR scene. Common keys: `width`, `height`, `model_type` (`0..5`), `model_path` (`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`), `ground_plane`, `shading_mode` (`0..5`), `tx`/`ty`/`tz`, `rx`/`ry`/`rz`, `scale`, `anim_time`, `anim_clip`, `dq_twist`, `sync_camera`, `cam_scale`, `cam_yaw`/`cam_pitch`/`cam_dist`/`cam_fov` (or `cam_x/y/z`, `target_x/y/z`, `cam_roll`), `albedo_hex`/`metallic`/`roughness`/`anisotropy`/`clearcoat`/`iridescence`/`film_nm`, `key_azim`/`key_elev`/`key_intensity`/`key_hex`, `rim_intensity`/`rim_hex`, `ibl_intensity`, `cast_shadows`, `tonemap`, `exposure_ev` |
+| `prepare_render(opts_tbl)` | `int token`; renders hardware 4×MSAA PBR scene. Common keys: `width`, `height`, `model_type` (`0..5`), `model_path` (`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`), `ground_plane`, `sort_transparent`, `weighted_oit`, `exact_oit`, `shading_mode` (`0..5`), `tx`/`ty`/`tz`, `rx`/`ry`/`rz`, `scale`, `anim_time`, `anim_clip`, `dq_twist`, `sync_camera`, `cam_scale`, `cam_yaw`/`cam_pitch`/`cam_dist`/`cam_fov` (or `cam_x/y/z`, `target_x/y/z`, `cam_roll`), `albedo_hex`/`metallic`/`roughness`/`anisotropy`/`clearcoat`/`iridescence`/`film_nm`, `key_azim`/`key_elev`/`key_intensity`/`key_hex`, `rim_intensity`/`rim_hex`, `ibl_intensity`, `cast_shadows`, `tonemap`, `exposure_ev` |
 | `preload_mesh(path_utf8)` | `bool`; pre-parses and caches an external 3D mesh |
 | `get_mesh_info(path_utf8)` | `table { vertices, indices, triangles, submeshes, materials, textures, bones, animations, valid }` |
 | `clear_cache()` | `bool`; frees cached meshes and MSAA/Shadow targets |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, shadow_map_size, max_bones, cached_models, vram_used_kb, queue_pending, has_hidemenu, has_depth_export, hardware_pbr }` |
 
-#### 7. `obj.module("TextVec")` — `TextVec.aux2` (6 exports, dispatch `TextVec::Dispatch`)
+#### 7. `obj.module("TextVec")` — `TextVec.aux2` (7 exports, dispatch `TextVec::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
@@ -1185,7 +1189,7 @@ end
 | `clear_cache()` | `bool`; releases MTSDF glyph atlas and vector file cache |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, msaa_samples, dwrite_available, varfont_available, colr_available, mtsdf_tile_size, has_hidemenu, has_file_drop, vram_used_kb, cached_glyphs, cached_files }` |
 
-#### 8. `obj.module("SmartFX")` — `SmartFX.aux2` (9 exports, dispatch `SmartFX::Dispatch`)
+#### 8. `obj.module("SmartFX")` — `SmartFX.aux2` (10 exports, dispatch `SmartFX::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
@@ -1199,11 +1203,11 @@ end
 | `clear_cache()` | `bool`; frees shared depth/normal/matte textures and DirectML/ONNX sessions |
 | `get_capabilities()` | `table { api_version, host_version, shader_count, has_directml, has_ort, has_dml_ep, ort_api_version, cached_sessions, max_vram_mb, vram_used_kb, has_hidemenu, queue_capacity, queue_pending, has_depth_srv, has_normal_srv, has_matte_srv, zero_copy_hdr }` |
 
-#### 9. `obj.module("ColorIO")` — `ColorIO.aux2` (8 exports, dispatch `ColorIO::Dispatch`)
+#### 9. `obj.module("ColorIO")` — `ColorIO.aux2` (9 exports, dispatch `ColorIO::Dispatch`)
 
 | Signature | Return & Description |
 |---|---|
-| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1)` | `int token`; 37-param ACES 2.0 / 10 Log IDTs / Bradford WB / LGG / 6-sector curves / `.cube` 3D LUT / 7 ODTs |
+| `prepare_aces_grade(idt=0, odt=2, ev=0, temp=0, tint=0, contrast=1, sh=0, mid=0, hi=0, sat=1, lift_r,g,b,m, gam_r,g,b,m, gain_r,g,b,m, hvh[0..5], hvs[0..5], sat_sh=0, sat_hi=0, mix=1, offset_r,g,b,m, peak_nits=1000, lut_path, lut_strength=0, lut_space=0, legacy_peak=0)` | `int token`; ACES 2.0 / 10 Log IDTs / Bradford WB / LGG / 6-sector curves / `.cube` 3D LUT / 7 ODTs |
 | `prepare_scopes(use_oklab_vec=false, is_linear=false, hdr_ceil=1.25, stride=1, display_mode=-1)` | `int token`; drives the `ColorIO Video Scopes` dock via 4-way LDS GPU atomic histograms |
 | `get_last_scope_stats()` | `table { valid, total_pixels, hdr_over100_pixels, clip_zero_pixels, non_finite_pixels, max_luma, max_r, max_g, max_b, mean_luma, waveform_nonzero, parade_r_nonzero, parade_g_nonzero, parade_b_nonzero, vector_nonzero, cie_nonzero }` |
 | `get_project_prefs()` | `table { default_idt, default_odt, scope_mode, scope_vector_oklab, exr_compression, exr_half_float }` |

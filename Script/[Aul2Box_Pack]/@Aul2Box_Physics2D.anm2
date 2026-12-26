@@ -873,6 +873,24 @@ local nat_btype = (btype_ui == 0) and 1 or 2
 local nat_shape = shape_ui + 1
 local gx = (cfg.gx or 0.0) * gscale + pax
 local gy = (cfg.gy or 9.8) * gscale + pay
+local common = cfg.common
+if common and cfg.scene_id == (obj.scene_id or 0) then
+    -- Walls are planes in the world configuration, never body specifications.
+    fric = common.friction or fric
+    rest = common.bounce or rest
+    if nat_btype == 1 then
+        gx,gy = common.ax or gx,common.ay or gy
+        if common.density then
+            local r = math_min(sx,sy)*0.5
+            local area = sx*sy
+            if shape_ui==1 then area=math.pi*r*r
+            elseif shape_ui==2 then area=area-(4-math.pi)*(r*0.4)^2
+            elseif shape_ui==3 then area=area-(4-math.pi)*r*r
+            elseif shape_ui==4 then area=area*0.5 end
+            mass=safe_clamp(common.density*area/((cfg.scale or 100)^2),0.001,1e6,1)
+        end
+    end
+end
 local kin_mode = (btype_ui >= 3) and btype_ui or 0
 local spec_px = (kin_mode == 3) and (init_x + orb_rx) or init_x
 local spec_py = init_y
@@ -882,6 +900,7 @@ local b_sig = string.format("%d:%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.
     init_x, init_y, sx, sy, init_rz,
     ivx, ivy, iangvel, mass, fric, rest, gx, gy, orb_ang_w, orb_rx, orb_ry, spin_w)
 
+if common and common.density then b_sig=b_sig..string.format("|%.10g",mass) end
 local cur_scene = math_floor(safe_clamp(obj.scene_id, 0, 100000, 0))
 if world.last_reg_frame ~= frame or world.last_reg_scene ~= cur_scene then
     world.frame_epoch = (world.frame_epoch or 0) + 1

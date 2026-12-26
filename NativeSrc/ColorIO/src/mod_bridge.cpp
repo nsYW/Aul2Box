@@ -1,4 +1,6 @@
 #include "common_colorio.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 #include "hdr_codecs.hpp"
@@ -8,33 +10,18 @@ namespace scio {
 
 namespace {
 
+using Args = aul2_params::Arguments<g_host_ver, kVerParamType>;
+
 float arg_f(SCRIPT_MODULE_PARAM* p, int idx, float def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_double || idx >= p->get_param_num()) return def;
-    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-    }
-    return safe_finite_f(p->get_param_double(idx), def);
+    return Args::numeric(p,idx) && p->get_param_double ? safe_finite_f(p->get_param_double(idx), def) : def;
 }
 
 int arg_i(SCRIPT_MODULE_PARAM* p, int idx, int def) noexcept {
-    if (!p || !p->get_param_num || !p->get_param_int || idx >= p->get_param_num()) return def;
-    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-    }
-    return p->get_param_int(idx);
+    return Args::integer(p,idx,def);
 }
 
 bool arg_b(SCRIPT_MODULE_PARAM* p, int idx, bool def) noexcept {
-    if (!p || !p->get_param_num || idx >= p->get_param_num()) return def;
-    if (g_host_ver.load(std::memory_order_relaxed) >= kVerParamType && p->get_param_type) {
-        PARAM_TYPE t = p->get_param_type(idx);
-        if (t == PARAM_TYPE::NIL || t == PARAM_TYPE::NONE) return def;
-        if (t == PARAM_TYPE::BOOLEAN && p->get_param_boolean) return p->get_param_boolean(idx);
-    }
-    if (p->get_param_int) return p->get_param_int(idx) != 0;
-    return def;
+    return Args::boolean(p,idx,def);
 }
 
 std::string arg_s(SCRIPT_MODULE_PARAM* p, int idx) {
@@ -101,7 +88,9 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     cmd.aces.offset_g      = clamp_f(arg_f(p, 38, 0.0f), -1.0f, 1.0f);
     cmd.aces.offset_b      = clamp_f(arg_f(p, 39, 0.0f), -1.0f, 1.0f);
     cmd.aces.offset_master = clamp_f(arg_f(p, 40, 0.0f), -1.0f, 1.0f);
-    cmd.aces.peak_nits     = clamp_f(arg_f(p, 41, 100.0f), 100.0f, 10000.0f);
+    // Missing peak on pre-v2 calls retains automatic HDR. Explicit numbers are literal.
+    cmd.aces.legacy_peak   = arg_i(p, 45, 0) != 0;
+    cmd.aces.peak_nits     = clamp_f(arg_f(p, 41, 1000.0f), 100.0f, 10000.0f);
 
     std::string lut_utf8   = arg_s(p, 42);
     if (!lut_utf8.empty()) {
@@ -221,7 +210,8 @@ void mod_get_last_scope_stats(SCRIPT_MODULE_PARAM* p) {
         "parade_g_nonzero",
         "parade_b_nonzero",
         "vector_nonzero",
-        "cie_nonzero"
+        "cie_nonzero",
+        "frame_seq"
     };
     double vals[] = {
         s.valid ? 1.0 : 0.0,
@@ -239,7 +229,8 @@ void mod_get_last_scope_stats(SCRIPT_MODULE_PARAM* p) {
         static_cast<double>(pg_nz),
         static_cast<double>(pb_nz),
         static_cast<double>(vec_nz),
-        static_cast<double>(cie_nz)
+        static_cast<double>(cie_nz),
+        static_cast<double>(s.frame_seq)
     };
     p->push_result_table_double(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SCIO_MOD_CATCH(p)
@@ -296,6 +287,7 @@ void mod_list_exr_layers(SCRIPT_MODULE_PARAM* p) {
 }
 
 SCRIPT_MODULE_FUNCTION g_scio_mod_functions[] = {
+    { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_aces_grade",   &mod_prepare_aces_grade },
     { L"prepare_scopes",       &mod_prepare_scopes },
     { L"get_capabilities",     &mod_get_capabilities },

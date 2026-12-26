@@ -507,6 +507,26 @@ int wmain(int argc, wchar_t** argv) {
     };
 
     {
+        float last = 0;
+        for(double nits:{100.,105.,106.,110.,1000.}){
+            auto img=make_uniform_poisoned(16.f,16.f,16.f,1.f);
+            upload_fp16(raw_ctx,hdr_tex.Get(),img);
+            g_call=MockModCall{};
+            g_call.num_args={0.,9.,0.,0.,0.,1.,0.,0.,0.,1.,
+                0.,0.,0.,0.,1.,1.,1.,1.,1.,1.,1.,1.,
+                0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,1.,
+                0.,0.,0.,0.,nits};
+            fn_prep_aces(&mp);
+            CHECK(g_call.res_int>0 && dispatch_token(g_call.res_int),"hdr peak test");
+            auto out=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+            float channel = out[64*kW+64].r;
+            CHECK(channel >= last && (nits > 110 || channel < 1.1f), "Literal HDR peak has no 105 nit discontinuity");
+            last = channel;
+            std::printf("nits=%.0f out_r=%.6f\n",nits,out[64*kW+64].r);
+        }
+    }
+
+    {
         struct IdtCase {
             int         idt;
             const char* name;
@@ -774,24 +794,84 @@ int wmain(int argc, wchar_t** argv) {
                 raw_ctx->UpdateSubresource(tex1080.Get(), 0, nullptr, bars1080.data(), 1920u * 8u, 0);
                 g_active_obj_tex = tex1080.Get();
                 obj.width = 1920; obj.height = 1080;
-                // Warmup
-                g_call = MockModCall{}; g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
-                fn_prep_scopes(&mp); dispatch_token(g_call.res_int);
-                auto t0 = std::chrono::high_resolution_clock::now();
-                constexpr int kIters = 10;
-                for (int it = 0; it < kIters; ++it) {
-                    g_call = MockModCall{}; g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
-                    fn_prep_scopes(&mp); dispatch_token(g_call.res_int);
+                auto submit = [&] {
+                    g_call = MockModCall{};
+                    g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
+                    fn_prep_scopes(&mp);
+                    dispatch_token(g_call.res_int);
+                };
+                auto query = [&](D3D11_QUERY kind) {
+                    ComPtr<ID3D11Query> q;
+                    D3D11_QUERY_DESC desc{kind, 0};
+                    raw_dev->CreateQuery(&desc, q.GetAddressOf());
+                    return q;
+                };
+                using Clock = std::chrono::steady_clock;
+                auto wait = [&](ID3D11Query* q, auto& data) {
+                    const auto limit = Clock::now() + std::chrono::seconds(10);
+                    HRESULT hr;
+                    do {
+                        hr = raw_ctx->GetData(q, &data, sizeof(data), 0);
+                    } while (hr == S_FALSE && Clock::now() < limit);
+                    return hr == S_OK;
+                };
+                auto disjoint = query(D3D11_QUERY_TIMESTAMP_DISJOINT);
+                auto start = query(D3D11_QUERY_TIMESTAMP);
+                auto end = query(D3D11_QUERY_TIMESTAMP);
+                auto done = query(D3D11_QUERY_EVENT);
+                const bool timestamps = disjoint && start && end;
+                constexpr int warmup = 4, count = 32;
+                std::vector<double> cpu, gpu, total;
+                double last_seq = -1;
+                for (int it = -warmup; done && it < count; ++it) {
+                    if (timestamps) {
+                        raw_ctx->Begin(disjoint.Get());
+                        raw_ctx->End(start.Get());
+                    }
+                    const auto t0 = Clock::now();
+                    submit();
+                    const auto t1 = Clock::now();
+                    if (timestamps) {
+                        raw_ctx->End(end.Get());
+                        raw_ctx->End(disjoint.Get());
+                    }
+                    raw_ctx->End(done.Get());
+                    BOOL finished = FALSE;
+                    if (!wait(done.Get(), finished) || !finished) break;
+                    // The non-blocking ring is harvested by the next dispatch.
+                    submit();
+                    g_call = MockModCall{};
+                    fn_scope_stats(&mp);
+                    const auto t2 = Clock::now();
+                    const auto seq = g_call.res_table_double.at("frame_seq");
+                    if (seq <= last_seq) break;
+                    last_seq = seq;
+                    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d{};
+                    UINT64 a = 0, b = 0;
+                    if (timestamps && (!wait(disjoint.Get(), d) || !wait(start.Get(), a) || !wait(end.Get(), b))) break;
+                    if (it < 0) continue;
+                    cpu.push_back(std::chrono::duration<double, std::milli>(t1-t0).count());
+                    total.push_back(std::chrono::duration<double, std::milli>(t2-t0).count());
+                    if (timestamps && !d.Disjoint && d.Frequency && b >= a) {
+                        gpu.push_back(1000.0 * double(b-a) / double(d.Frequency));
+                    }
                 }
-                auto t1 = std::chrono::high_resolution_clock::now();
-                double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / kIters;
-                raw_ctx->Flush(); Sleep(5);
-                g_call = MockModCall{}; g_call.num_args = { 0.0, 0.0, 1.5, 1.0, 0.0 };
-                fn_prep_scopes(&mp); dispatch_token(g_call.res_int);
-                g_call = MockModCall{}; fn_scope_stats(&mp);
+                auto report = [](const char* label, std::vector<double>& values) {
+                    if (values.empty()) {
+                        std::printf("  [BENCH] ColorIO %s unavailable\n", label);
+                        return;
+                    }
+                    std::sort(values.begin(), values.end());
+                    std::printf("  [BENCH] 1080p ColorIO %s stride=1 warmup=4 n=%zu P50=%.4f P95=%.4f ms\n",
+                                label, values.size(), values[(values.size()-1)/2], values[(values.size()*95-1)/100]);
+                };
+                report("CPU submit", cpu);
+                report("GPU timestamps", gpu);
+                report("wall incl. sync + next dispatch + scope readback", total);
+                CHECK(total.size() == count, "All synchronized 1080p scope snapshots advanced");
+                g_call = MockModCall{};
+                fn_scope_stats(&mp);
                 const auto& st1080 = g_call.res_table_double;
-                std::printf("  [BENCH] 1080p ColorIO Async Ring 4-Way LDS GPU Scopes (stride=1, %.0f px): %.3f ms/frame\n",
-                            st1080.at("total_pixels"), ms);
                 CHECK(st1080.at("total_pixels") == 1920.0 * 1080.0 && st1080.at("waveform_nonzero") >= 32.0,
                       "1080p stride-1 4-Way LDS GPU Scopes exact pixel count (2,073,600) verified");
                 g_active_obj_tex = hdr_tex.Get();

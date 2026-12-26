@@ -37,7 +37,11 @@ public:
     bool execute_command(ID3D11Texture2D* obj_tex, uint64_t instance_key, int frame, double fps, const CompGpuCommand& cmd);
 
     // Thread-safe instance cleanup called from func_destroy (never touches D3D11DeviceContext directly!)
-    void release_instance(uint64_t instance_key);
+    // Low 48 bits are the creation UID, above it the operation and reference flag.
+    static constexpr uint64_t kUidMask = (1ULL << 48) - 1;
+    static constexpr uint64_t kCreated = 1ULL << 63;
+    static constexpr uint64_t kReference = 1ULL << 62;
+    void release_instance(uint64_t uid);
 
     // Thread-safe full VRAM cache clear (arms flush_vram_reclaim on next RenderVideoWorker frame!)
     uint64_t request_purge();
@@ -155,6 +159,7 @@ private:
         int      curr_idx  = 0;
 
         FrameSlot slots[2];
+        FrameSlot older; // Optional predecessor for one-frame reverse retiming.
 
         GpuTex mosh_accum;
         bool   mosh_valid = false;
@@ -185,7 +190,7 @@ private:
         double planar_corners[4][2]{};
 
         uint64_t total_bytes() const noexcept {
-            return slots[0].total_bytes() + slots[1].total_bytes() +
+            return older.total_bytes() + slots[0].total_bytes() + slots[1].total_bytes() +
                    mosh_accum.bytes +
                    svgf_color[0].bytes + svgf_color[1].bytes +
                    svgf_moments[0].bytes + svgf_moments[1].bytes +
@@ -197,6 +202,7 @@ private:
         void reset_all() noexcept {
             slots[0].reset();
             slots[1].reset();
+            older.reset();
             mosh_accum.reset();
             mosh_valid = false;
             svgf_color[0].reset();
@@ -245,7 +251,7 @@ private:
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         uint64_t instance_key, uint32_t w, uint32_t h, int frame,
-        bool& out_has_prev, bool& out_same_frame);
+        bool& out_has_prev, bool& out_same_frame, bool keep_older = false);
 
     bool compute_flow_pair_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,

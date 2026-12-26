@@ -1,5 +1,7 @@
 # Aul2Box 用户使用说明书
 
+> 以下索引保留 v1.0.0 的编号。RC4 新增 2 份脚本、7 个菜单入口和 2 个原生导出，详见[迁移与验证说明](CLASSIC_COMPATIBILITY.md)。
+
 > [English](../en/USER_MANUAL.md) | **简体中文** | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [项目主页](../../README.zh-CN.md) | [API 参考手册](API_REFERENCE.md) | [脚本开发指南](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > 面向 **AviUtl ExEdit2 (AviUtl2, x64 / LuaJIT 2.1 / D3D11 FP16 线性 HDR)** 的统一重写脚本、GPU 着色器库与 9 大原生 `.aux2` 插件全量工具箱。
@@ -51,7 +53,7 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # 零 Hook 性能加速与监控包
 ├── install_aul2box.ps1 / build_all.ps1      # 一键安装器 & 统一 CMake + Ninja 构建脚本
 ├── Examples/                                # 开箱即用演示工程 .aup2（01_2D / 02_HDR / 03_3D）
-├── Plugin/                                 # 9 个原生 x64 .aux2 插件（78 导出 / 131 组内置 DXBC）
+├── Plugin/                                 # 9 个原生 x64 .aux2 插件（87 导出 / 136 组内置 DXBC）
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -62,7 +64,7 @@ _Aul2Box_AviUtl2/                            # AviUtl2 完整重写版交付根�
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
 ├── Script/                                 # 统一核心库 + 38 个用户脚本（共 39 份 Script2 / 331 HLSL：326 PS + 5 CS）
-│   ├── aul2box.lua                          # 统一 LuaJIT 2.1 核心库 (25 分区 / 269 顶层符号)
+│   ├── aul2box.lua                          # 统一 LuaJIT 2.1 核心库 (25 分区 / 271 顶层符号)
 │   ├── aul2box_core.mod2                    # 统一 x64 C++20/AVX2 原生脚本模块 (211 导出)
 │   ├── @Aul2Box_Shader.anm2                 # 统一隐藏 HLSL 5.0 着色器库 (11 节 / 58 着色器)
 │   ├── [Aul2Box_Pack]/                      # 26 个 @Aul2Box_* 精炼套件 / 195 个统一预设驱动 @ 子脚本（覆盖全部 5 大类）
@@ -312,7 +314,7 @@ flowchart LR
 
 ## 4. 全部 38 个用户脚本速查手册（257 项：含 26 个 `@Aul2Box_*` / 195 个 `@` 子脚本）
 
-全部 **38 个用户脚本**（**257** 个可选 Script2 项目 / **268** 个总效果键，另含 1 份隐藏公共着色器库 `Script/@Aul2Box_Shader.anm2`，共 **39 份 Script2 文件、331 个内嵌 HLSL 5.0 着色器 = 326 `ps_5_0` + 5 `cs_5_0`**，叠加上 9 大插件 **131** 组预编译 DXBC 共 **462** 组 GPU 着色器）收敛为 3 大清爽套件（原全部独立旗舰 HDR / GPU / 物理 / MIR 引擎已全部吸收进 `[Aul2Box_Pack]`，通过 `--select` + `--group@` + `--hide@` 动态 UI 一站调度，零双菜单冗余、零能力折损）：
+全部 **38 个用户脚本**（**257** 个可选 Script2 项目 / **268** 个总效果键，另含 1 份隐藏公共着色器库 `Script/@Aul2Box_Shader.anm2`，共 **39 份 Script2 文件、331 个内嵌 HLSL 5.0 着色器 = 326 `ps_5_0` + 5 `cs_5_0`**，叠加上 9 大插件 **136** 组预编译 DXBC 共 **467** 组 GPU 着色器）收敛为 3 大清爽套件（原全部独立旗舰 HDR / GPU / 物理 / MIR 引擎已全部吸收进 `[Aul2Box_Pack]`，通过 `--select` + `--group@` + `--hide@` 动态 UI 一站调度，零双菜单冗余、零能力折损）：
 - **`[Aul2Box_Pack]\`**：**26 个 `@Aul2Box_*` 多节精炼包 / 195 个「核心引擎 + 预设」统一 `@Section` 子脚本**（16 `.anm2` / **139** 节、7 `.obj2` / **41** 节、1 `.scn2` / **6** 节、1 `.cam2` / **4** 节、1 `.tra2` / **5** 节），以精炼日语 `@` 节名与短控件标签为基准，配合 20 份 4 语种 `.aul2` 实时翻译。
 - **`[ExEdit_Plus]\`**：**5 个扩展编辑补全套件**（共 **55 个经典子脚本**）。
 - **原生插件伴生脚本**：**7 个**（4 `.anm2` + 3 `.obj2`）。

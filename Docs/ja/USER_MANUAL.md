@@ -1,5 +1,7 @@
 # Aul2Box ユーザーマニュアル（AviUtl2 / 拡張編集2 完全ガイド）
 
+> 以下の索引は v1.0.0 の番号を使用しています。RC4 で追加したスクリプト 2 ファイル、メニュー 7 項目、ネイティブ関数 2 つについては[移行ガイド（中国語）](../zh-CN/CLASSIC_COMPATIBILITY.md)をご覧ください。
+
 > [English](../en/USER_MANUAL.md) | [简体中文](../zh-CN/USER_MANUAL.md) | **日本語** | [한국어](../ko/USER_MANUAL.md) | [README に戻る](../../README.ja.md) | [API リファレンス](API_REFERENCE.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **AviUtl ExEdit2（AviUtl2 / x64 / LuaJIT 2.1 / D3D11 FP16 プレマルチプライド リニア HDR）** のために完全再構築された統合 Script2 スイート・HLSL 5.0 シェーダーライブラリ・9 大ネイティブ `.aux2` プラグインの総合取扱説明書です。
@@ -51,7 +53,7 @@ _Aul2Box_AviUtl2/
 ├── Aul2Box_PerfOpt_v1.0.0.au2pkg.zip        # ゼロフック高速化 + 監視ドック + CLI 単体
 ├── install_aul2box.ps1 / build_all.ps1       # ワンクリック導入 & 統合 CMake + Ninja ビルド
 ├── Examples/                                 # 即開けるデモ .aup2 3 本（01_2D / 02_HDR / 03_3D）
-├── Plugin/                                 # 9 ネイティブ x64 .aux2（78 関数 / 内蔵 DXBC 131 本）
+├── Plugin/                                 # 9 ネイティブ x64 .aux2（87 関数 / 内蔵 DXBC 136 本）
 │   ├── AudioKit/AudioKit.aux2
 │   ├── ColorIO/ColorIO.aux2
 │   ├── CompKit/CompKit.aux2
@@ -62,7 +64,7 @@ _Aul2Box_AviUtl2/
 │   ├── SmartFX/SmartFX.aux2
 │   └── TextVec/TextVec.aux2
 ├── Script/                                 # 統一コア 3 点 + 38 ユーザー Script2（39 Script2 / 331 HLSL: 326 PS + 5 CS）
-│   ├── aul2box.lua                          # 統一 LuaJIT 2.1 ライブラリ (25 セクション / 269 シンボル)
+│   ├── aul2box.lua                          # 統一 LuaJIT 2.1 ライブラリ (25 セクション / 271 シンボル)
 │   ├── aul2box_core.mod2                    # 統一 C++20/AVX2 スクリプトモジュール (211 関数)
 │   ├── @Aul2Box_Shader.anm2                 # 統一非表示 HLSL 5.0 ライブラリ (11 節 / 58 シェーダー)
 │   ├── [Aul2Box_Pack]/                      # 全 26 @Aul2Box_* パック（日本語ベース 195 統合プリセット節）
@@ -267,7 +269,7 @@ flowchart LR
 
 ## 4. 全 38 ユーザー Script2（257 選択項目）完全カタログ
 
-`Script/` 配下には非表示の `@Aul2Box_Shader.anm2`（11 節・58 シェーダー）に加え、**全 38 ファイル・257 個の選択可能 Script2 項目**（全 39 Script2・**268** 効果キー・合計 **331** HLSL 5.0 シェーダー = **326** `ps_5_0` ＋ **5** `cs_5_0`、ネイティブ内蔵 DXBC **131** 本と合わせ **462** 本の GPU シェーダー）を収録しています。すべてのフラッグシップ HDR / GPU / 物理 / 音声 MIR 機能は `--select`＋`--group@`＋`--hide@` 動的 UI で `[Aul2Box_Pack]` に完全統合され、二重メニューなし・機能劣化なしで扱えます。
+`Script/` 配下には非表示の `@Aul2Box_Shader.anm2`（11 節・58 シェーダー）に加え、**全 38 ファイル・257 個の選択可能 Script2 項目**（全 39 Script2・**268** 効果キー・合計 **331** HLSL 5.0 シェーダー = **326** `ps_5_0` ＋ **5** `cs_5_0`、ネイティブ内蔵 DXBC **136** 本と合わせ **467** 本の GPU シェーダー）を収録しています。すべてのフラッグシップ HDR / GPU / 物理 / 音声 MIR 機能は `--select`＋`--group@`＋`--hide@` 動的 UI で `[Aul2Box_Pack]` に完全統合され、二重メニューなし・機能劣化なしで扱えます。
 
 - **`[Aul2Box_Pack]`**：**26 ファイル・195 統合プリセット `@Section` サブスクリプト**（`.anm2` 16 本/**139** 節、`.obj2` 7 本/**41** 節、`.scn2` 1 本/**6** 節、`.cam2` 1 本/**4** 節、`.tra2` 1 本/**5** 節）
 - **`[ExEdit_Plus]`**：**5 ファイル・55 サブスクリプト**（`.anm2` 25 節、`.obj2` 15 節、`.cam2` 3 節、`.scn2` 10 節、`.tra2` 2 節）

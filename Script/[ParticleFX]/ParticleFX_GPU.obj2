@@ -226,6 +226,7 @@ if mod and type(obj.effect) == "function" then
 
     if tok and tok > 0 then
         local ok_e = pcall(obj.effect, "ParticleFX::Dispatch", "token", tok, "token_str", tostring(tok))
+        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
         if ok_e then
             dispatched = true
         end

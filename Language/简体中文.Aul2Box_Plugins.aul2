@@ -491,6 +491,9 @@ AgX Punchy=AgX 浓郁对比
 Khronos PBR Neutral=Khronos PBR 中性色
 ACES Filmic=ACES 电影曲线
 Exposure (EV)=曝光补偿 (EV)
+Sort transparent submeshes=透明子网格按视深排序
+Weighted blended transparency=加权混合透明（近似）
+Per-sample depth-sorted transparency=逐采样点深度排序透明合成（高开销）
 Lighting / IBL / PCSS / XeGTAO=照明与影/AO
 
 [Tips.Mesh3D_HardwarePBR]
@@ -1793,6 +1796,7 @@ Mix=总体混合强度
 3D LUT File (.cube)=3D LUT文件
 LUT Strength=LUT 强度
 LUT Space=LUT 空间
+Legacy HDR peak and chroma=旧版 HDR 峰值与色度
 Post-ODT (Display / Creative)=ODT后 (风格)
 Pre-ODT (ACEScct Working)=ODT前 (ACEScct)
 2. Primary Grading & Tone=2. 一级调色与影调平衡
@@ -1914,6 +1918,7 @@ Mix=总体混合强度
 3D LUT File (.cube)=3D LUT文件
 LUT Strength=LUT 强度
 LUT Space=LUT 空间
+Legacy HDR peak and chroma=旧版 HDR 峰值与色度
 Post-ODT (Display / Creative)=ODT后 (风格)
 Pre-ODT (ACEScct Working)=ODT前 (ACEScct)
 2. Primary Grading & Tone=2. 一级调色与影调平衡

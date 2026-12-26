@@ -27,6 +27,7 @@ Reset Stats=Reset Stats
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=PerfOpt Fast Blur
 Radius=Radius
+Legacy radius=Legacy radius
 Aspect=Aspect
 Quality=Quality
 Auto (LDS Gauss / Kawase)=Auto (LDS Gauss / Kawase)
@@ -47,6 +48,7 @@ Threshold=Threshold
 Soft Knee=Soft Knee
 Intensity=Intensity
 Radius=Radius
+Legacy radius=Legacy radius
 Blend Mode=Blend Mode
 Linear HDR Additive=Linear HDR Additive
 Soft Screen=Soft Screen

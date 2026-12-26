@@ -48,6 +48,7 @@ struct AcesGradeParams {
     float sat_highlight  = 0.0f;
     float mix            = 1.0f;
 
+    bool         legacy_peak = false;
     float        peak_nits    = 100.0f; // SDR=100, HDR PQ/HLG=1000..4000
     std::wstring lut_path;              // Optional Adobe .cube 3D LUT file path
     float        lut_strength = 0.0f;   // 0..1

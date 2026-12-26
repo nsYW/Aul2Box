@@ -79,6 +79,10 @@ struct FluidStepParams {
     float   blend            = 1.0f;
     bool    reset            = false;
     bool    use_src_obstacle = true;
+    bool    paired = false;
+    bool    multigrid = false;
+    struct Splat { float u, v, fx, fy, r, g, b; };
+    std::shared_ptr<const std::vector<Splat>> replay;
 };
 
 struct AgxSpectralParams {
@@ -176,7 +180,7 @@ public:
         if (!slot.active || slot.token != token) {
             return false;
         }
-        out = slot.cmd;
+        out = std::move(slot.cmd);
         slot.active = false;
         slot.token  = 0;
         return true;
@@ -185,6 +189,7 @@ public:
     void clear() {
         std::lock_guard<std::mutex> lk(m_mtx);
         for (auto& s : m_slots) {
+            s.cmd = {};
             s.active = false;
             s.token  = 0;
         }

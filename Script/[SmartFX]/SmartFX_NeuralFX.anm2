@@ -155,6 +155,7 @@ if use_aux2 and raw_type(obj.effect) == "function" then
 
         if raw_type(tok) == "number" and tok > 0 then
             local ok_e = pcall(obj.effect, "SmartFX::Dispatch", "token", tok)
+            if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
             if ok_e then return end
         end
     end

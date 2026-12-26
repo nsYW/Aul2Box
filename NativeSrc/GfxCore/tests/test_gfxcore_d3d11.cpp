@@ -38,6 +38,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
+#include "fluid_vorticity_proj_dxbc.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -310,6 +311,134 @@ ImageStats analyze_output(const std::vector<Pixel4f>& out, const std::vector<Pix
     return st;
 }
 
+// Exercise the compiled pressure kernels on a quarter-wave mode with a
+// vertical obstacle. Recompute the residual on the CPU from the output flux.
+bool check_projection(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    struct Surface {
+        ComPtr<ID3D11Texture2D> tex;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        ComPtr<ID3D11UnorderedAccessView> uav;
+    } vel, obstacle, div, pressure[2], projected, coarse[2], residual;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = kW;
+    td.Height = kH;
+    td.ArraySize = td.MipLevels = td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+    for (Surface* s : {&vel, &obstacle, &div, &pressure[0], &pressure[1], &projected}) {
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &s->tex)) ||
+            FAILED(dev->CreateShaderResourceView(s->tex.Get(), nullptr, &s->srv)) ||
+            FAILED(dev->CreateUnorderedAccessView(s->tex.Get(), nullptr, &s->uav))) return false;
+    }
+    auto half=td;
+    half.Width/=2;
+    half.Height/=2;
+    for (Surface* s : {&coarse[0], &coarse[1], &residual}) {
+        if (FAILED(dev->CreateTexture2D(&half,nullptr,&s->tex)) ||
+            FAILED(dev->CreateShaderResourceView(s->tex.Get(),nullptr,&s->srv)) ||
+            FAILED(dev->CreateUnorderedAccessView(s->tex.Get(),nullptr,&s->uav))) return false;
+    }
+    td.BindFlags = 0;
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> stage;
+    ComPtr<ID3D11ComputeShader> cs;
+    ComPtr<ID3D11Buffer> cb;
+    ComPtr<ID3D11SamplerState> sampler;
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = 32;
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(dev->CreateTexture2D(&td, nullptr, &stage)) ||
+        FAILED(dev->CreateBuffer(&bd, nullptr, &cb)) ||
+        FAILED(dev->CreateSamplerState(&sd, &sampler)) ||
+        FAILED(dev->CreateComputeShader(g_fluid_vorticity_proj_cs_dxbc,
+                sizeof(g_fluid_vorticity_proj_cs_dxbc), nullptr, &cs))) return false;
+
+    std::vector<Pixel4f> data(kW * kH);
+    upload_fp16(ctx, pressure[0].tex.Get(), data);
+    for (unsigned i = 0; i < data.size(); ++i) data[i].r = i%kW == 64 ? -1.f : 1.f;
+    upload_fp16(ctx, obstacle.tex.Get(), data);
+    const float wave[] = {1.f, 0.f, -1.f, 0.f};
+    for (unsigned i = 0; i < data.size(); ++i) data[i].r = wave[i%4];
+    upload_fp16(ctx, vel.tex.Get(), data);
+    ctx->CSSetShader(cs.Get(), nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, cb.GetAddressOf());
+    ctx->CSSetSamplers(0, 1, sampler.GetAddressOf());
+    unsigned mask=1;
+    auto run = [&](unsigned mode, Surface& a, Surface& b, Surface& out, unsigned scale=1) {
+        const unsigned constants[] = {kW/scale, kH/scale, mode, mask, 0, 0, 0, 1};
+        ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
+        ID3D11ShaderResourceView* inputs[] = {a.srv.Get(), b.srv.Get(), obstacle.srv.Get()};
+        ctx->CSSetShaderResources(0, 3, inputs);
+        ctx->CSSetUnorderedAccessViews(0, 1, out.uav.GetAddressOf(), nullptr);
+        ctx->Dispatch(kW/8/scale, kH/8/scale, 1);
+        ID3D11ShaderResourceView* empty[3]{};
+        ID3D11UnorderedAccessView* none = nullptr;
+        ctx->CSSetShaderResources(0, 3, empty);
+        ctx->CSSetUnorderedAccessViews(0, 1, &none, nullptr);
+    };
+    run(2, vel, vel, div);
+    for (int k = 0; k < 48; ++k) run(3, pressure[k%2], div, pressure[1-k%2]);
+    run(4, vel, pressure[0], projected);
+
+    auto before = readback_fp16(ctx, div.tex.Get(), stage.Get());
+    auto after = readback_fp16(ctx, projected.tex.Get(), stage.Get());
+    double init = 0, final_sq = 0, flux = 0;
+    for (unsigned i = 0; i < data.size(); ++i) {
+        const auto x = i%kW, y = i/kW;
+        const auto v = after[i];
+        if (x == 63 || x == 64 || x == kW-1) flux += std::abs(v.r);
+        if (x == 64 || y == kH-1) flux += std::abs(v.g);
+        const double d = v.r + v.g - (x ? after[i-1].r : 0) - (y ? after[i-kW].g : 0);
+        init += double(before[i].r)*before[i].r;
+        final_sq += d*d;
+    }
+    std::printf("  [INFO] Paired projection L2=%.6f -> %.6f boundary flux=%.8f\n",
+                std::sqrt(init), std::sqrt(final_sq), flux);
+    // Compare equal dispatch counts on a smooth sine wave (zero boundary flux).
+    mask=0;
+    for (unsigned j=0;j<data.size();++j)
+        data[j].r=float(std::sin((j%kW+1)*3.141592653589793/16));
+    upload_fp16(ctx,vel.tex.Get(),data);
+    run(2,vel,vel,div);
+    const float zeros[4]={};
+    auto measure=[&](bool two_levels) {
+        ctx->ClearUnorderedAccessViewFloat(pressure[0].uav.Get(),zeros);
+        int cur=0;
+        auto smooth=[&](int n) {
+            for(int k=0;k<n;++k) {
+                run(3,pressure[cur],div,pressure[1-cur]);
+                cur=1-cur;
+            }
+        };
+        if (two_levels) {
+            smooth(3);
+            run(5,pressure[cur],div,residual,2);
+            ctx->ClearUnorderedAccessViewFloat(coarse[0].uav.Get(),zeros);
+            for(int k=0;k<16;++k) run(3,coarse[k%2],residual,coarse[1-k%2],2);
+            run(6,pressure[cur],coarse[0],pressure[1-cur]);
+            cur=1-cur;
+            smooth(3);
+        } else smooth(24);
+        run(4,vel,pressure[cur],projected);
+        auto field=readback_fp16(ctx,projected.tex.Get(),stage.Get());
+        double norm=0;
+        for(unsigned j=0;j<field.size();++j) {
+            const double r=field[j].r+field[j].g-(j%kW ? field[j-1].r:0)-(j>=kW ? field[j-kW].g:0);
+            norm+=r*r;
+        }
+        return std::sqrt(norm);
+    };
+    const double single=measure(false), multi=measure(true);
+    std::printf("  [INFO] L2 divergence at 24 passes: fine=%.6f coarse=%.6f\n",single,multi);
+    ctx->ClearState();
+    return init > 10000 && final_sq < init*0.0004 && flux == 0 && single>1 && multi < single*.86;
+}
+
 int g_failures = 0;
 #define CHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -362,6 +491,7 @@ int wmain(int argc, wchar_t** argv) {
     std::printf("  [INFO] D3D11 Driver=%s | FeatureLevel=0x%X | DebugLayer=%s\n",
                 driver_name, static_cast<unsigned>(fl), debug_layer ? "ON" : "OFF");
 
+    CHECK(check_projection(raw_dev, raw_ctx), "Paired pressure projection reduces divergence and closes solid faces");
     HMODULE hmod = LoadLibraryW(dll_path);
     CHECK(hmod != nullptr, "LoadLibraryW(GfxCore.aux2)");
     if (!hmod) return 1;
@@ -501,6 +631,15 @@ int wmain(int argc, wchar_t** argv) {
         fn_jfa(&mp);
         CHECK(g_call.res_int > 0, "prepare_jfa_sdf(mode=1) returned positive token");
         CHECK(dispatch_token(g_call.res_int, 0), "GfxCore::Dispatch executed jfa_sdf(mode=1)");
+        const int dispatched = g_call.res_int;
+        auto status = find_mod_fn(L"dispatch_status");
+        CHECK(status != nullptr, "Native receipt API");
+        g_call.num_args = {double(dispatched)};
+        status(&mp);
+        CHECK(g_call.res_int == 1, "Successful command receipt");
+        dispatch_token(dispatched, 0);
+        status(&mp);
+        CHECK(g_call.res_int == 2, "Expired token cannot claim success");
         auto out_raw = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
         auto st_raw  = analyze_output(out_raw, base_scene);
         float sd_inside  = out_raw[64 * kW + 40].r;
@@ -638,11 +777,18 @@ int wmain(int argc, wchar_t** argv) {
         auto fn_fl = find_mod_fn(L"prepare_fluid_step");
         CHECK(fn_fl != nullptr, "Resolved prepare_fluid_step");
 
+        upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
+        g_call = MockModCall{};
+        g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0, 1.0 };
+        fn_fl(&mp);
+        CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 16),"Fluid new instance starts at 16");
+        auto direct16 = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+
         std::vector<Pixel4f> f0_out, f4_out;
         for (int fr = 0; fr < 5; ++fr) {
             upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
             g_call = MockModCall{};
-            g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, (fr == 0 ? 1.0 : 0.0), 0.0 };
+            g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, (fr == 0 ? 1.0 : 0.0), 0.0, 1.0 };
             fn_fl(&mp);
             CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, fr),
                   fr == 0 ? "Fluid step frame 0 executed" : "Fluid step frame advanced");
@@ -661,24 +807,59 @@ int wmain(int argc, wchar_t** argv) {
         for (int fr = 5; fr <= 18; ++fr) {
             upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
             g_call = MockModCall{};
-            g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0 };
+            g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0, 1.0 };
             fn_fl(&mp);
             dispatch_token(g_call.res_int, fr);
             if (fr == 16) f16_orig = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
         }
         upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
         g_call = MockModCall{};
-        g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0 };
+        g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0, 1.0 };
         fn_fl(&mp);
         dispatch_token(g_call.res_int, 16);
         f16_scrub = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
 
         upload_fp16(raw_ctx, hdr_tex.Get(), base_scene);
         g_call = MockModCall{};
-        g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0 };
+        g_call.num_args = { 7.0, 0.03, 0.0005, 18.0, 0.995, 16.0, 0.5, 0.75, 0.0, -400.0, 0.08, 3.0, 1.0, 0.3, 1.0, 0.0, 0.0, 1.0 };
         fn_fl(&mp);
         dispatch_token(g_call.res_int, 16);
         f16_same = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+
+        float e0=0,e16=0;
+        for(size_t i=0;i<direct16.size();++i){
+            e0=(std::max)(e0,std::abs(direct16[i].r-f0_out[i].r));
+            e16=(std::max)(e16,std::abs(direct16[i].r-f16_orig[i].r));
+        }
+        std::printf("Fluid new16 vs seq0 max_R=%.6f vs seq16 max_R=%.6f\n",e0,e16);
+
+        CHECK(e16 < 0.01f && e0 > e16, "Cold replay matches sequential fluid");
+
+        auto cursor = find_mod_fn(L"fluid_frame");
+        CHECK(cursor != nullptr, "Fluid replay cursor API");
+        if (cursor) {
+            g_call = MockModCall{};
+            g_call.num_args = {7, kW, kH, 1};
+            cursor(&mp);
+            CHECK(g_call.res_int == 16, "Native cursor follows restored state");
+            g_call.num_args[1] = kW + 1;
+            cursor(&mp);
+            CHECK(g_call.res_int == -1, "Discard cursor after resize");
+            g_call.num_args = {7, kW, kH, 0};
+            cursor(&mp);
+            CHECK(g_call.res_int == -1, "Discard cursor after solver change");
+            g_call.num_args={7,kW,kH,1,1};
+            cursor(&mp);
+            CHECK(g_call.res_int==-1,"Coarse solver invalidates previous pressure history");
+            upload_fp16(raw_ctx,hdr_tex.Get(),base_scene);
+            g_call = MockModCall{};
+            g_call.num_args={7,.03,.0005,18,.995,24,.5,.75,0,-400,.08,3,1,.3,1,0,0,1,0,1};
+            fn_fl(&mp);
+            CHECK(g_call.res_int>0 && dispatch_token(g_call.res_int,3),"Two-level projection through plugin");
+            g_call.num_args={7,kW,kH,1,1};
+            cursor(&mp);
+            CHECK(g_call.res_int==3,"Replay cursor after coarse correction");
+        }
 
         float max_scrub_err = 0.0f, max_same_err = 0.0f;
         for (size_t i = 0; i < f16_orig.size(); ++i) {

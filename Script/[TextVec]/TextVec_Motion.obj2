@@ -108,6 +108,7 @@
 --track@shp_rot:shp::回転角度,-3600,3600,0,0.5
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local params = B and B.native_params or function(t) return t end
 local math_max = math.max
 local math_min = math.min
 local math_floor = math.floor
@@ -158,7 +159,7 @@ if mod and type(obj.effect) == "function" then
             rotate          = svg_rot or 0.0,
             hdr_boost       = svg_hdr or 1.0,
         }
-        local ok_p, res_p = pcall(mod.prepare_svg_lottie, req)
+        local ok_p, res_p = pcall(mod.prepare_svg_lottie, params(req))
         if ok_p and type(res_p) == "number" and res_p > 0 then
             tok = res_p
         end
@@ -205,7 +206,7 @@ if mod and type(obj.effect) == "function" then
             shadow_dy      = txt_sh_dy or 8.0,
             shadow_hex     = txt_sh_c or 0x000000,
         }
-        local ok_t, res_t = pcall(mod.prepare_mtsdf_text, req)
+        local ok_t, res_t = pcall(mod.prepare_mtsdf_text, params(req))
         if ok_t and type(res_t) == "number" and res_t > 0 then
             tok = res_t
         end
@@ -246,7 +247,7 @@ if mod and type(obj.effect) == "function" then
             scale         = shp_scale or 1.0,
             rotate        = shp_rot or 0.0,
         }
-        local ok_s, res_s = pcall(mod.prepare_shape, req)
+        local ok_s, res_s = pcall(mod.prepare_shape, params(req))
         if ok_s and type(res_s) == "number" and res_s > 0 then
             tok = res_s
         end
@@ -254,6 +255,7 @@ if mod and type(obj.effect) == "function" then
 
     if tok and tok > 0 then
         local ok_e = pcall(obj.effect, "TextVec::Dispatch", "token", tok, "token_str", tostring(tok))
+        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
         if ok_e then
             dispatched = true
         end

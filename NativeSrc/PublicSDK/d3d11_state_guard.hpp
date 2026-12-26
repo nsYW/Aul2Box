@@ -1,20 +1,10 @@
 #pragma once
 // Canonical Full-Pipeline RAII Direct3D 11 Immediate Context State Guard for Aul2Box.
 //
-// Saves and restores ALL Graphics & Compute pipeline stages so AviUtl2's host
-// D3D11 ImmediateContext bindings and shadow state remain 100% intact across
-// every filter's proc_video() execution, with zero D3D11 Debug Layer hazards
-// and zero COM refcount leaks.
-//
-// Covered stages (strict superset across all Aul2Box GPU plugins):
-//  - IA : InputLayout, VertexBuffers (0..3), IndexBuffer, PrimitiveTopology
-//  - VS : VertexShader, ConstantBuffers (0..7), ShaderResources (0..15), Samplers (0..7)
-//  - GS / HS / DS : Shaders saved & unbound during plugin work, restored on exit
-//  - PS : PixelShader, ConstantBuffers (0..7), ShaderResources (0..15), Samplers (0..7)
-//  - CS : ComputeShader, ConstantBuffers (0..7), ShaderResources (0..15),
-//         UnorderedAccessViews (0..7, keeping append/consume counters), Samplers (0..7)
-//  - RS : RasterizerState, Viewports (all 16), ScissorRects (all 16)
-//  - OM : RenderTargets (0..7) + DepthStencilView, BlendState, DepthStencilState
+// Stores shader classes, bindings of all six SRV stages, CS/OM UAVs and the
+// fixed-function state modified by the plugins. Stream output, predication
+// and D3D11.1 constant buffer subranges must not be changed by a plugin.
+// Keep full SRV capture separate from the small intra-dispatch barrier.
 //
 // Safety rule:
 //  NEVER call ID3D11DeviceContext::ClearState() on AviUtl2's shared immediate context.
@@ -35,16 +25,20 @@ namespace aul2box_bus {
 
 class D3D11StateGuard {
 public:
-    static constexpr UINT kMaxVBs      = 4;
+    static constexpr UINT kMaxVBs      = D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT;
     static constexpr UINT kMaxCBs      = 8;
-    static constexpr UINT kMaxSRVs     = 16;
-    static constexpr UINT kMaxUAVs     = 8;
+    static constexpr UINT kMaxSRVs     = D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
+    static constexpr UINT kMaxUAVs     = 64;
     static constexpr UINT kMaxSamplers = 8;
     static constexpr UINT kMaxRTVs     = 8;
 
     explicit D3D11StateGuard(ID3D11DeviceContext* ctx) noexcept
         : m_ctx(ctx) {
         if (!m_ctx) return;
+
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        m_ctx->GetDevice(device.GetAddressOf());
+        if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1) m_uav_count = kMaxUAVs;
 
         // Input Assembler
         m_ctx->IAGetInputLayout(m_ia_layout.GetAddressOf());
@@ -58,8 +52,7 @@ public:
 
         // Vertex Shader
         {
-            UINT num_ci = 0;
-            m_ctx->VSGetShader(m_vs.GetAddressOf(), nullptr, &num_ci);
+            m_ctx->VSGetShader(m_vs.GetAddressOf(), m_vs_ci.refs, &m_vs_ci.count);
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             m_ctx->VSGetConstantBuffers(0, kMaxCBs, raw_cbs);
             for (UINT i = 0; i < kMaxCBs; ++i) m_vs_cbs[i].Attach(raw_cbs[i]);
@@ -75,18 +68,14 @@ public:
 
         // Geometry / Hull / Domain Shaders
         {
-            UINT num_ci = 0;
-            m_ctx->GSGetShader(m_gs.GetAddressOf(), nullptr, &num_ci);
-            num_ci = 0;
-            m_ctx->HSGetShader(m_hs.GetAddressOf(), nullptr, &num_ci);
-            num_ci = 0;
-            m_ctx->DSGetShader(m_ds.GetAddressOf(), nullptr, &num_ci);
+            m_ctx->GSGetShader(m_gs.GetAddressOf(), m_gs_ci.refs, &m_gs_ci.count);
+            m_ctx->HSGetShader(m_hs.GetAddressOf(), m_hs_ci.refs, &m_hs_ci.count);
+            m_ctx->DSGetShader(m_ds.GetAddressOf(), m_ds_ci.refs, &m_ds_ci.count);
         }
 
         // Pixel Shader
         {
-            UINT num_ci = 0;
-            m_ctx->PSGetShader(m_ps.GetAddressOf(), nullptr, &num_ci);
+            m_ctx->PSGetShader(m_ps.GetAddressOf(), m_ps_ci.refs, &m_ps_ci.count);
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             m_ctx->PSGetConstantBuffers(0, kMaxCBs, raw_cbs);
             for (UINT i = 0; i < kMaxCBs; ++i) m_ps_cbs[i].Attach(raw_cbs[i]);
@@ -102,8 +91,7 @@ public:
 
         // Compute Shader
         {
-            UINT num_ci = 0;
-            m_ctx->CSGetShader(m_cs.GetAddressOf(), nullptr, &num_ci);
+            m_ctx->CSGetShader(m_cs.GetAddressOf(), m_cs_ci.refs, &m_cs_ci.count);
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             m_ctx->CSGetConstantBuffers(0, kMaxCBs, raw_cbs);
             for (UINT i = 0; i < kMaxCBs; ++i) m_cs_cbs[i].Attach(raw_cbs[i]);
@@ -113,7 +101,7 @@ public:
             for (UINT i = 0; i < kMaxSRVs; ++i) m_cs_srvs[i].Attach(raw_srvs[i]);
 
             ID3D11UnorderedAccessView* raw_uavs[kMaxUAVs] = {};
-            m_ctx->CSGetUnorderedAccessViews(0, kMaxUAVs, raw_uavs);
+            m_ctx->CSGetUnorderedAccessViews(0, m_uav_count, raw_uavs);
             for (UINT i = 0; i < kMaxUAVs; ++i) {
                 if (raw_uavs[i]) m_had_cs_uavs = true;
                 m_cs_uavs[i].Attach(raw_uavs[i]);
@@ -124,6 +112,21 @@ public:
             for (UINT i = 0; i < kMaxSamplers; ++i) m_cs_samplers[i].Attach(raw_samps[i]);
         }
 
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            m_ctx->GSGetShaderResources(0, kMaxSRVs, views);
+            for (UINT i = 0; i < kMaxSRVs; ++i) m_gs_srvs[i].Attach(views[i]);
+        }
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            m_ctx->HSGetShaderResources(0, kMaxSRVs, views);
+            for (UINT i = 0; i < kMaxSRVs; ++i) m_hs_srvs[i].Attach(views[i]);
+        }
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            m_ctx->DSGetShaderResources(0, kMaxSRVs, views);
+            for (UINT i = 0; i < kMaxSRVs; ++i) m_ds_srvs[i].Attach(views[i]);
+        }
         // Rasterizer
         m_ctx->RSGetState(m_rs_state.GetAddressOf());
         m_num_viewports = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
@@ -135,6 +138,9 @@ public:
         {
             ID3D11RenderTargetView* raw_rtvs[kMaxRTVs] = {};
             m_ctx->OMGetRenderTargets(kMaxRTVs, raw_rtvs, m_om_dsv.GetAddressOf());
+            ID3D11UnorderedAccessView* raw_om[kMaxUAVs]{};
+            m_ctx->OMGetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, raw_om);
+            for (UINT i = 0; i < m_uav_count; ++i) m_om_uavs[i].Attach(raw_om[i]);
             for (UINT i = 0; i < kMaxRTVs; ++i) m_om_rtvs[i].Attach(raw_rtvs[i]);
         }
         m_ctx->OMGetBlendState(m_om_blend.GetAddressOf(), m_om_blend_factor, &m_om_sample_mask);
@@ -151,13 +157,15 @@ public:
     // Unbind all potential RTV/DSV/UAV/SRV hazards and optional shader stages.
     void unbind_hazards() noexcept {
         if (!m_ctx) return;
-        ID3D11RenderTargetView*    null_rtvs[kMaxRTVs] = {};
         ID3D11ShaderResourceView*  null_srvs[kMaxSRVs] = {};
         ID3D11UnorderedAccessView* null_uavs[kMaxUAVs] = {};
 
-        m_ctx->OMSetRenderTargets(kMaxRTVs, null_rtvs, nullptr);
-        m_ctx->CSSetUnorderedAccessViews(0, kMaxUAVs, null_uavs, nullptr);
+        m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 0, m_uav_count, null_uavs, nullptr);
+        m_ctx->CSSetUnorderedAccessViews(0, m_uav_count, null_uavs, nullptr);
         m_ctx->CSSetShaderResources(0, kMaxSRVs, null_srvs);
+        m_ctx->GSSetShaderResources(0, kMaxSRVs, null_srvs);
+        m_ctx->HSSetShaderResources(0, kMaxSRVs, null_srvs);
+        m_ctx->DSSetShaderResources(0, kMaxSRVs, null_srvs);
         m_ctx->VSSetShaderResources(0, kMaxSRVs, null_srvs);
         m_ctx->PSSetShaderResources(0, kMaxSRVs, null_srvs);
 
@@ -175,10 +183,10 @@ public:
     // Lightweight barrier between consecutive Compute passes.
     void unbind_compute_io() noexcept {
         if (!m_ctx) return;
-        ID3D11UnorderedAccessView* null_uavs[kMaxUAVs] = {};
-        ID3D11ShaderResourceView*  null_srvs[kMaxSRVs] = {};
-        m_ctx->CSSetUnorderedAccessViews(0, kMaxUAVs, null_uavs, nullptr);
-        m_ctx->CSSetShaderResources(0, kMaxSRVs, null_srvs);
+        ID3D11UnorderedAccessView* null_uavs[8] = {};
+        ID3D11ShaderResourceView*  null_srvs[16] = {};
+        m_ctx->CSSetUnorderedAccessViews(0, 8, null_uavs, nullptr);
+        m_ctx->CSSetShaderResources(0, 16, null_srvs);
     }
 
     // Safely detach plugin views and flush command queue for VRAM reclamation.
@@ -201,7 +209,12 @@ public:
         {
             ID3D11RenderTargetView* raw_rtvs[kMaxRTVs] = {};
             for (UINT i = 0; i < kMaxRTVs; ++i) raw_rtvs[i] = m_om_rtvs[i].Get();
-            m_ctx->OMSetRenderTargets(kMaxRTVs, raw_rtvs, m_om_dsv.Get());
+            UINT count = kMaxRTVs;
+            while (count && !raw_rtvs[count-1]) --count;
+            ID3D11UnorderedAccessView* uavs[kMaxUAVs]{};
+            for (UINT i = count; i < m_uav_count; ++i) uavs[i] = m_om_uavs[i].Get();
+            m_ctx->OMSetRenderTargetsAndUnorderedAccessViews(count, raw_rtvs, m_om_dsv.Get(),
+                count, m_uav_count-count, count < m_uav_count ? uavs+count : nullptr, nullptr);
         }
         m_ctx->OMSetBlendState(m_om_blend.Get(), m_om_blend_factor, m_om_sample_mask);
         m_ctx->OMSetDepthStencilState(m_om_dss.Get(), m_om_stencil_ref);
@@ -217,7 +230,7 @@ public:
         m_ctx->IASetPrimitiveTopology(m_ia_topology);
 
         // Restore Vertex Shader
-        m_ctx->VSSetShader(m_vs.Get(), nullptr, 0);
+        m_ctx->VSSetShader(m_vs.Get(), m_vs_ci.refs, m_vs_ci.count);
         {
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             for (UINT i = 0; i < kMaxCBs; ++i) raw_cbs[i] = m_vs_cbs[i].Get();
@@ -233,12 +246,12 @@ public:
         }
 
         // Restore Geometry / Hull / Domain Shaders
-        m_ctx->GSSetShader(m_gs.Get(), nullptr, 0);
-        m_ctx->HSSetShader(m_hs.Get(), nullptr, 0);
-        m_ctx->DSSetShader(m_ds.Get(), nullptr, 0);
+        m_ctx->GSSetShader(m_gs.Get(), m_gs_ci.refs, m_gs_ci.count);
+        m_ctx->HSSetShader(m_hs.Get(), m_hs_ci.refs, m_hs_ci.count);
+        m_ctx->DSSetShader(m_ds.Get(), m_ds_ci.refs, m_ds_ci.count);
 
         // Restore Pixel Shader
-        m_ctx->PSSetShader(m_ps.Get(), nullptr, 0);
+        m_ctx->PSSetShader(m_ps.Get(), m_ps_ci.refs, m_ps_ci.count);
         {
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             for (UINT i = 0; i < kMaxCBs; ++i) raw_cbs[i] = m_ps_cbs[i].Get();
@@ -254,7 +267,7 @@ public:
         }
 
         // Restore Compute Shader
-        m_ctx->CSSetShader(m_cs.Get(), nullptr, 0);
+        m_ctx->CSSetShader(m_cs.Get(), m_cs_ci.refs, m_cs_ci.count);
         {
             ID3D11Buffer* raw_cbs[kMaxCBs] = {};
             for (UINT i = 0; i < kMaxCBs; ++i) raw_cbs[i] = m_cs_cbs[i].Get();
@@ -266,12 +279,9 @@ public:
 
             if (m_had_cs_uavs) {
                 ID3D11UnorderedAccessView* raw_uavs[kMaxUAVs] = {};
-                UINT keep_counts[kMaxUAVs] = {
-                    0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
-                    0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu
-                };
+
                 for (UINT i = 0; i < kMaxUAVs; ++i) raw_uavs[i] = m_cs_uavs[i].Get();
-                m_ctx->CSSetUnorderedAccessViews(0, kMaxUAVs, raw_uavs, keep_counts);
+                m_ctx->CSSetUnorderedAccessViews(0, m_uav_count, raw_uavs, nullptr);
             }
 
             ID3D11SamplerState* raw_samps[kMaxSamplers] = {};
@@ -279,6 +289,21 @@ public:
             m_ctx->CSSetSamplers(0, kMaxSamplers, raw_samps);
         }
 
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            for (UINT i = 0; i < kMaxSRVs; ++i) views[i] = m_gs_srvs[i].Get();
+            m_ctx->GSSetShaderResources(0, kMaxSRVs, views);
+        }
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            for (UINT i = 0; i < kMaxSRVs; ++i) views[i] = m_hs_srvs[i].Get();
+            m_ctx->HSSetShaderResources(0, kMaxSRVs, views);
+        }
+        {
+            ID3D11ShaderResourceView* views[kMaxSRVs]{};
+            for (UINT i = 0; i < kMaxSRVs; ++i) views[i] = m_ds_srvs[i].Get();
+            m_ctx->DSSetShaderResources(0, kMaxSRVs, views);
+        }
         // Restore Rasterizer
         m_ctx->RSSetState(m_rs_state.Get());
         m_ctx->RSSetViewports(m_num_viewports, m_num_viewports > 0 ? m_viewports : nullptr);
@@ -286,6 +311,17 @@ public:
     }
 
 private:
+    struct ShaderClasses {
+        ID3D11ClassInstance* refs[D3D11_SHADER_MAX_INTERFACES]{};
+        UINT count = D3D11_SHADER_MAX_INTERFACES;
+        ~ShaderClasses() { for (auto* ref : refs) if (ref) ref->Release(); }
+    };
+    ShaderClasses m_vs_ci, m_hs_ci, m_ds_ci, m_gs_ci, m_ps_ci, m_cs_ci;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_gs_srvs[kMaxSRVs];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_hs_srvs[kMaxSRVs];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_ds_srvs[kMaxSRVs];
+    UINT m_uav_count = D3D11_PS_CS_UAV_REGISTER_COUNT;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_om_uavs[kMaxUAVs];
     ID3D11DeviceContext* m_ctx = nullptr;
 
     Microsoft::WRL::ComPtr<ID3D11InputLayout> m_ia_layout;

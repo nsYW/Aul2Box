@@ -1,4 +1,6 @@
 #include "common_compkit.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_comp_engine.hpp"
 
@@ -56,12 +58,13 @@ uint64_t derive_instance_key(FILTER_PROC_VIDEO* video, uint64_t op_tag) noexcept
     if (video && g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
         auto* inst = static_cast<CompInstanceData*>(video->userdata);
         if (inst->uid != 0ULL) {
-            return (op_tag << 48) ^ inst->uid;
+            return CompGpuEngine::kCreated | (op_tag << 48) | (inst->uid & CompGpuEngine::kUidMask);
         }
     }
     uint64_t oid = (video && video->object) ? static_cast<uint64_t>(video->object->id) : 0ULL;
     uint64_t eid = (video && video->object) ? static_cast<uint64_t>(video->object->effect_id) : 0ULL;
     uint64_t h   = (op_tag << 48) ^ (oid * 0x9E3779B97F4A7C15ULL) ^ (eid * 0xBF58476D1CE4E5B9ULL);
+    h &= ~(CompGpuEngine::kCreated | CompGpuEngine::kReference);
     return (h == 0ULL) ? (op_tag | 1ULL) : h;
 }
 
@@ -110,6 +113,7 @@ bool proc_video_rsmb(FILTER_PROC_VIDEO* video) {
     cmd.rsmb.viz_mode      = clamp_i(g_rsmb_viz.value, 0, 2);
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 1ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -154,6 +158,7 @@ bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     cmd.retime.reset_mosh    = g_rt_reset.value;
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 2ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -194,6 +199,7 @@ bool proc_video_svgf(FILTER_PROC_VIDEO* video) {
     cmd.svgf.max_history       = safe_finite_f(g_svgf_maxh.value, 16.0f);
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 3ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -245,6 +251,7 @@ bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     cmd.stab.reset_track   = g_stab_reset.value;
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 4ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -322,6 +329,7 @@ bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
     cmd.ibk.view_mode      = clamp_i(g_ibk_view.value, 0, 4);
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 5ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -521,6 +529,7 @@ bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
     cmd.roto.shape             = *d;
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 6ULL), frame, derive_fps(video), cmd);
 
     publish_bezier_roto_anchors(video, *d, static_cast<int>(td.Width), static_cast<int>(td.Height));
@@ -592,6 +601,7 @@ bool proc_video_planar_track(FILTER_PROC_VIDEO* video) {
     cmd.planar.quad        = *q;
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 9ULL), frame, derive_fps(video), cmd);
 
     const DWORD ver = g_host_version.load(std::memory_order_relaxed);
@@ -692,6 +702,7 @@ bool proc_video_optical_flares(FILTER_PROC_VIDEO* video) {
     cmd.flare.flare_only  = g_flare_only.value;
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 7ULL), frame, derive_fps(video), cmd);
 
     const DWORD ver = g_host_version.load(std::memory_order_relaxed);
@@ -767,6 +778,7 @@ bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
     cmd.zdefocus.viz_mode         = clamp_i(g_zdef_viz.value, 0, 2);
 
     const int frame = video->object ? video->object->frame : 0;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     g_gpu_engine->execute_command(tex, derive_instance_key(video, 8ULL), frame, derive_fps(video), cmd);
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -799,6 +811,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) return true;
     int32_t tok = parse_dispatch_token();
     if (tok <= 0) return true;
+    aul2_dispatch::Receipt receipt(tok);
 
     CompGpuCommand cmd{};
     if (!g_cmd_queue->consume(tok, cmd)) return true;
@@ -808,7 +821,9 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     const int frame = video->object ? video->object->frame : 0;
     const uint64_t inst_key = derive_instance_key(video, 0x10ULL + static_cast<uint64_t>(cmd.op));
-    g_gpu_engine->execute_command(tex, inst_key, frame, derive_fps(video), cmd);
+    receipt.status = aul2_dispatch::failed;
+    aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    receipt.complete(g_gpu_engine->execute_command(tex, inst_key, frame, derive_fps(video), cmd));
     return true;
     SCOMP_FILTER_CATCH(true)
 }

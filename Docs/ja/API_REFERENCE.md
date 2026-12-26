@@ -1,12 +1,14 @@
 # Aul2Box API リファレンス（LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK）
 
+> 以下の索引は v1.0.0 の番号を使用しています。RC4 で追加したスクリプト 2 ファイル、メニュー 7 項目、ネイティブ関数 2 つについては[移行ガイド（中国語）](../zh-CN/CLASSIC_COMPATIBILITY.md)をご覧ください。
+
 > [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | **日本語** | [한국어](../ko/API_REFERENCE.md) | [README に戻る](../../README.ja.md) | [ユーザーマニュアル](USER_MANUAL.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
 >
 > **Aul2Box（`_Aul2Box_AviUtl2`）** が提供する 4 大開発者インターフェースの完全リファレンスです。すべての関数名・引数・戻り値・シェーダーレイアウト・C ABI シンボルは実ソースおよびバイナリから直接検証済みです。
-> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）：**25 セクション・269 トップレベルシンボル**（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` に加え、新搭載の 2D 数学・ベジェ・SDF・分光混色・レイアウト・ネイティブ群 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`・`B.obb2`・`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`）
+> 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）：**25 セクション・271 トップレベルシンボル**（`B.opt` / `B.pga` / `B.mpm` / `B.bus` / `B.caps` / `B.harmony` / `B.utf8` / `B.time` / `B.poly` に加え、新搭載の 2D 数学・ベジェ・SDF・分光混色・レイアウト・ネイティブ群 `B.vec2` / `B.mat2d` / `B.mat3` / `B.aabb2`・`B.obb2`・`B.rect` / `B.bezier2` / `B.hobby_curve` / `B.sdf` / `B.mixbox` / `B.oklch_gamut_clip` / `B.blend2d` / `B.layout2d` / `B.geom2d_extra` / `B.phys2d`）
 > 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）：C++20 / AVX2 ネイティブエクスポート全 **211** 関数（既存 `183` ＋新規 2D ベクター・ビジョン・物理・生成 `28`）
 > 3. **`Script/@Aul2Box_Shader.anm2`**：`--hidemenu` 全 **11 節 / 58 本の HLSL 5.0 シェーダー**（新規 `@SDF_IQ2D` 5 本含む）および `cbuffer constant0` 逐 float レイアウト
-> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **78** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
+> 4. **9 ネイティブ `.aux2` プラグイン**：`obj.module(...)` 全 **87** Lua ブリッジ・`::Dispatch` ゼロコピー起動・**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**＆**`d3d11_state_guard.hpp`**
 
 ---
 
@@ -27,7 +29,7 @@
   - [1.12 2D 数学・ベジェ・IQ SDF・分光混色・自動レイアウト・拡張 2D 幾何＆ネイティブ連携](#112-2d-数学ベジェiq-sdf分光混色自動レイアウト拡張-2d-幾何ネイティブ連携)
 - [Section 2 — `obj.module("aul2box_core")` 全 211 C++20/AVX2 ネイティブ関数](#section-2--objmoduleaul2box_core-全-211-c20avx2-ネイティブ関数)
 - [Section 3 — `@Aul2Box_Shader.anm2` 全 58 HLSL 5.0 シェーダー仕様](#section-3--aul2box_shaderanm2-全-58-hlsl-50-シェーダー仕様)
-- [Section 4 — 9 `.aux2` Lua ブリッジ（全 78 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-78-関数aul2box_bushpp-v20--d3d11stateguard)
+- [Section 4 — 9 `.aux2` Lua ブリッジ（全 87 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`](#section-4--9-aux2-lua-ブリッジ全-87-関数aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -445,7 +447,7 @@ local B = load_aul2box()
 | 48 | `xpbd_create` | `(gx=0, gy=980, gz=0, floor_y=500, has_floor=true)` | `handle`；統一 XPBD 物理ワールド |
 | 49 | `xpbd_add_rigid` | `(h, px,py,pz, vx,vy,vz, mass=1, radius=10, restitution=0.4)` | `int rigid_id`；球形剛体追加 |
 | 50 | `xpbd_add_cloth` | `(h, nx=10, ny=10, width=200, height=200, compliance=1e-6, bend_comp=1e-3)` | `int base_idx, int vert_count`；矩形布メッシュ追加 |
-| 51 | `xpbd_add_softbody` | `(h, verts_xyz, tets_idx, compliance=1e-4)` | `int base_idx`；四面体ソフトボディ追加 |
+| 51 | `xpbd_add_softbody` | `(h, verts_xy, tris_idx, compliance=1e-4)` | `int base_idx`；2D 三角形メッシュのソフトボディを追加 |
 | 52 | `xpbd_fracture_voronoi` | `(h, width=400, height=400, num_sites=24, imp_x=0, imp_y=0, force=300, seed=101)` | `int spawned`；Voronoi 破砕片生成 |
 | 53 | `xpbd_step_frame` | `(h, target_frame, fps=60, substeps=6)` | `int cur_frame`；決定論ステップ（`substeps ∈ [1,16]`） |
 | 54 | `xpbd_get_rigid` | `(h, rigid_id)` | `double[10]`；剛体位置・四元数・速度 |
@@ -490,7 +492,7 @@ local B = load_aul2box()
 | 83 | `arap_create` | `(verts_xy, tris_idx, pin_indices)` | `handle`；2D ARAP Cholesky 事前分解 |
 | 84 | `arap_solve` | `(h, target_xy, iters=6)` | `double[] verts_xy`（`iters ∈ [1,20]`） |
 | 85 | `ewa_warp_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, H9)` | `bool`；ホモグラフィ EWA 抗エリアシング変換 |
-| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh)` | `bool`；分離 Lanczos-3 拡大縮小 |
+| 86 | `lanczos3_resize_rgba` | `(src_rgba, dst_rgba, sw, sh, dw, dh, antialias=false)` | `bool`；分離 Lanczos-3 拡大縮小 |
 | 87 | `edt_exact` | `(src_rgba, w, h, alpha_thresh=128)` | `handle`；Felzenszwalb-Huttenlocher $O(N)$ 厳密 EDT |
 | 88 | `sdf_sample` | `(h, x, y)` | `dist, nx, ny`；符号付き距離＆外向き単位法線 |
 | 89 | `dither_ostromoukhov` | `(rgba, w, h, levels=2)` | `bool`；Ostromoukhov 誤差拡散（`levels ∈ [2,64]`） |
@@ -527,7 +529,7 @@ local B = load_aul2box()
 
 | # | 関数名 | 引数 | 戻り値・説明 |
 |---:|---|---|---|
-| 133 | `audio_fft` | `(pcm_arr, win_kind=0)` | `double[] mag, double[] phase`（`0`=Hann / `1`=Hamming / `2`=Blackman） |
+| 133 | `audio_fft` | `(pcm_arr, win_kind=0, amplitude=false)` | `double[] mag, double[] phase`（`0`=Hann / `1`=Blackman–Harris / `2`=Rectangular） |
 | 134 | `audio_mir_create` | `(sample_rate=48000)` | `handle`；MIR 解析コンテキスト |
 | 135 | `audio_cqt` | `(h, pcm_arr[, sr])` | `double[84] cqt_bins, double[12] chroma` |
 | 136 | `audio_analyze` | `(h, pcm_arr[, sr, dt=1/60])` | `table`（3 帯域・スペクトルフラックス・オンセット・RMS・重心等 9 キー） |
@@ -718,7 +720,7 @@ obj.pixelshader("entry@Section@Aul2Box_Shader", dst, resources, constants, blend
 
 ---
 
-## Section 4 — 9 `.aux2` Lua ブリッジ（全 78 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`
+## Section 4 — 9 `.aux2` Lua ブリッジ（全 87 関数）、`aul2box_bus.hpp` v2.0 ＆ `D3D11StateGuard`
 
 ### 4.1 ゼロコピー 2 段ディスパッチ定型（`::Dispatch`）
 
@@ -734,15 +736,17 @@ if mod then
 end
 ```
 
-### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 78 関数）
+### 4.2 全 9 `.aux2` プラグイン Lua エクスポート一覧（計 87 関数）
 
-#### 1. `obj.module("PerfOpt")`（16 関数・`PerfOpt::Dispatch`）
+GPU 8 モジュールには `dispatch_status(token)` が追加されました。`obj.effect` 直後に確認します。0 は不明、1 は投入済み、2 は未実行、3 は部分的な書き込みの可能性があるため再適用を避けます。GfxCore_GPU の `fluid_frame(id, width, height, paired, multigrid=false)` は最終計算フレームを返し、初期状態では −1 です。
+
+#### 1. `obj.module("PerfOpt")`（17 関数・`PerfOpt::Dispatch`）
 | 関数 | 概要 |
 |---|---|
 | `qpc_us()` | 単調高精度 QPC マイクロ秒時刻 |
 | `record_metric(name, us, gc_kb, draws, readbacks)` / `record_alert(severity, text)` | パフォーマンスドックへ計測値・警告を送信 |
 | `get_metrics()` | `fps_est, last_us, ema_us, p95_us, max_us, vram_used_mb, vram_budget_mb, ram_mb, pool_kb, evictions, cache_gen, total_draws, total_readbacks, alert_count, pressure_level, shader_count` |
-| `prepare_fast_blur(radius, aspect, quality, keep_alpha)` | LDS 分離ガウシアン / Dual-Kawase |
+| `prepare_fast_blur(radius, aspect, quality, keep_alpha, legacy_radius)` | LDS 分離ガウシアン / Dual-Kawase |
 | `prepare_fast_glow(threshold, soft_knee, intensity, radius, blend_mode, tint_r,g,b, anamorphic)` | Karis 抗点滅 HDR グロー |
 | `prepare_fast_outline(ol_w, ol_r,g,b,a, sh_x,sh_y,sh_blur, sh_r,g,b,a, alpha_thresh)` | JFA+1 $O(\log N)$ 縁取り＆影 |
 | `prepare_anime4k(scale, filter_mode, strength, line_thin, anti_ring, cas_hdr)` / `prepare_cas(strength, hdr_mode, scale)` | Anime4K-v4 / Lanczos-3 / FidelityFX CAS |
@@ -751,28 +755,28 @@ end
 | `prepare_stats(alpha_thresh)` / `get_last_stats()` / `get_last_histogram()` | 1.2 KB GPU 輝度・BBox・256 ビンヒストグラム計算 |
 | `purge_caches()` / `get_capabilities()` | VRAM プール解放＆協調通知 / 能力テーブル |
 
-#### 2. `obj.module("CompKit")`（13 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
+#### 2. `obj.module("CompKit")`（14 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
 `prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`, `prepare_planar_track`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
 
-#### 3. `obj.module("GfxCore_GPU")`（10 関数・`GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")`（12 関数・`GfxCore::Dispatch`）
 `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`。
 
-#### 4. `obj.module("ParticleFX")`（6 関数・`ParticleFX::Dispatch`）
+#### 4. `obj.module("ParticleFX")`（7 関数・`ParticleFX::Dispatch`）
 `prepare_particles`（最大 1,048,576 Radix ソート＋深度衝突粒子）, `prepare_clouds`, `prepare_fire_smoke`（炎/爆発/煙/深度霧）, `prepare_mpm_2d`（256² RGB ピクセル融解対応 GPU 2D MLS-MPM）, `clear_cache`, `get_capabilities`。
 
-#### 5. `obj.module("AudioKit_Bridge")`（5 関数・`::Dispatch` なし）
+#### 5. `obj.module("AudioKit_Bridge")`（6 関数・`::Dispatch` なし）
 `soundregister(path_utf8[, layer, frame, length])`, `analyze_wav_beats(path_utf8[, fps=60])`（`.bpm`, `.phase_sec`, `.beat_frames`, `.onset_frames` 等）, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`（リアルタイム MIR・EBU R128 LUFS・True Peak スナップショット）, `get_capabilities`。
 
-#### 6. `obj.module("Mesh3D")`（5 関数・`Mesh3D::Dispatch`）
-`prepare_render(opts_tbl)`（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`＋5 形状・HDRI IBL・PCSS・Shadow Catcher・XeGTAO・512 ボーン/VMD/モーフ）, `preload_mesh(path_utf8)`, `get_mesh_info(path_utf8)`, `clear_cache`, `get_capabilities`。
+#### 6. `obj.module("Mesh3D")`（6 関数・`Mesh3D::Dispatch`）
+`prepare_render(opts_tbl)`（`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx`＋5 形状・HDRI IBL・`weighted_oit` / `exact_oit`・PCSS・Shadow Catcher・XeGTAO・512 ボーン/VMD/モーフ）, `preload_mesh(path_utf8)`, `get_mesh_info(path_utf8)`, `clear_cache`, `get_capabilities`。
 
-#### 7. `obj.module("TextVec")`（6 関数・`TextVec::Dispatch`）
+#### 7. `obj.module("TextVec")`（7 関数・`TextVec::Dispatch`）
 `prepare_svg_lottie(opts_tbl)`（SVG2 / Lottie v2）, `prepare_mtsdf_text(opts_tbl)`（縦書き CJK・COLRv1・LRU アトラス）, `prepare_shape(opts_tbl)`, `get_file_info(path_utf8)`, `clear_cache`, `get_capabilities`。
 
-#### 8. `obj.module("SmartFX")`（9 関数・`SmartFX::Dispatch`）
+#### 8. `obj.module("SmartFX")`（10 関数・`SmartFX::Dispatch`）
 `prepare_anime4k(..., [onnx_path])`（4K タイル SR 対応）, `prepare_depth_relight(..., [onnx_path])`, `prepare_matting(..., [onnx_path])`（RVM / SAM2 対応）, `prepare_denoise(..., [onnx_path])`, `prepare_frame_interp(tbl \| timestep, reset_history[, onnx_path])`（RIFE 補間）, `prepare_inpaint(tbl \| ...[, onnx_path])`（LaMa 消去修復）, `inspect_model(onnx_path)`, `clear_cache`, `get_capabilities`。
 
-#### 9. `obj.module("ColorIO")`（8 関数・`ColorIO::Dispatch`）
+#### 9. `obj.module("ColorIO")`（9 関数・`ColorIO::Dispatch`）
 `prepare_aces_grade(...)`（ACES 2.0 / 10 Log IDT × 7 ODT / `.cube` 3D LUT / 6 扇区カーブ）, `prepare_scopes(use_oklab_vec, is_linear, hdr_ceil, stride, display_mode)`, `get_last_scope_stats()`, `get_project_prefs()`, `set_exr_aov_layer(layer_name)`, `list_exr_layers(path_utf8)`, `clear_cache`, `get_capabilities`。
 
 ---

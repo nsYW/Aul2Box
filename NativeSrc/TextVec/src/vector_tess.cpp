@@ -76,21 +76,6 @@ float signed_area_poly(const std::vector<Vec2>& pts) noexcept {
     return static_cast<float>(0.5 * a);
 }
 
-int point_winding(Vec2 p, const std::vector<Vec2>& poly) noexcept {
-    int wn = 0;
-    const size_t n = poly.size();
-    for (size_t i = 0, j = n - 1; i < n; j = i++) {
-        Vec2 a = poly[j];
-        Vec2 b = poly[i];
-        if (a.y <= p.y) {
-            if (b.y > p.y && cross2(b - a, p - a) > 0.0f) ++wn;
-        } else {
-            if (b.y <= p.y && cross2(b - a, p - a) < 0.0f) --wn;
-        }
-    }
-    return wn;
-}
-
 bool point_in_poly_eo(Vec2 p, const std::vector<Vec2>& poly) noexcept {
     bool inside = false;
     const size_t n = poly.size();
@@ -1069,62 +1054,58 @@ void triangulate_polygons_earcut(
         float                    abs_area = 0.0f;
         float                    signed_area = 0.0f;
         int                      parent = -1;
-        int                      depth = 0;
-        bool                     is_hole = false;
+        int winding = 0;
+        bool is_hole = false, boundary = false;
+        Vec2 lo{}, hi{};
+        std::vector<size_t> holes;
     };
-
     std::vector<RingInfo> rings;
     rings.reserve(contours.size());
     for (const auto& c : contours) {
         if (c.pts.size() < 3) continue;
-        bool all_finite = true;
-        for (const auto& pt : c.pts) {
-            if (!std::isfinite(pt.x) || !std::isfinite(pt.y)) {
-                all_finite = false;
-                break;
-            }
+        const float area = signed_area_poly(c.pts);
+        if (!std::isfinite(area) || area == 0) continue;
+        RingInfo r;
+        r.pts = &c.pts;
+        r.abs_area = std::abs(area);
+        r.signed_area = area;
+        r.lo = r.hi = c.pts.front();
+        for (auto q : c.pts) {
+            r.lo.x = std::min(r.lo.x, q.x); r.lo.y = std::min(r.lo.y, q.y);
+            r.hi.x = std::max(r.hi.x, q.x); r.hi.y = std::max(r.hi.y, q.y);
         }
-        if (!all_finite) continue;
-        float sa = signed_area_poly(c.pts);
-        if (!std::isfinite(sa) || std::abs(sa) < 1e-4f) continue;
-        rings.push_back({ &c.pts, std::abs(sa), sa, -1, 0, false });
+        rings.push_back(std::move(r));
     }
-    if (rings.empty()) return;
-
-    std::sort(rings.begin(), rings.end(), [](const RingInfo& a, const RingInfo& b) {
+    std::stable_sort(rings.begin(), rings.end(), [](const RingInfo& a, const RingInfo& b) {
         return a.abs_area > b.abs_area;
     });
-
+    // For non-intersecting contours the smallest enclosing ring is the parent.
+    // A 1 -> 2 winding transition changes no pixels. Neither triangulate that
+    // boundary nor let it swallow a descendant that really is a hole.
     for (size_t i = 0; i < rings.size(); ++i) {
-        Vec2 sample = (*rings[i].pts)[0];
-        int wind_sum = 0;
-        for (int j = static_cast<int>(i) - 1; j >= 0; --j) {
-            bool inside = point_in_poly_eo(sample, *rings[static_cast<size_t>(j)].pts);
-            if (inside) {
-                if (rings[i].parent == -1) {
-                    rings[i].parent = j;
-                    rings[i].depth  = rings[static_cast<size_t>(j)].depth + 1;
-                }
-                wind_sum += point_winding(sample, *rings[static_cast<size_t>(j)].pts);
-            }
+        auto& r = rings[i];
+        int outside = 0;
+        for (int j = int(i)-1; j >= 0; --j) {
+            const auto& a = rings[j];
+            if (r.lo.x < a.lo.x || r.lo.y < a.lo.y || r.hi.x > a.hi.x || r.hi.y > a.hi.y) continue;
+            if (!point_in_poly_eo(r.pts->front(), *a.pts)) continue;
+            outside = a.winding;
+            r.parent = a.boundary ? j : a.parent;
+            break;
         }
-        if (fill_rule == FillRule::EvenOdd) {
-            rings[i].is_hole = ((rings[i].depth & 1) != 0);
-        } else {
-            int self_dir = (rings[i].signed_area >= 0.0f) ? 1 : -1;
-            rings[i].is_hole = (rings[i].parent != -1) && (wind_sum != 0) && ((wind_sum > 0) != (self_dir > 0));
-        }
+        r.winding = fill_rule == FillRule::EvenOdd ? (outside ^ 1)
+                                                    : outside + (r.signed_area > 0 ? 1 : -1);
+        r.boundary = (outside == 0) != (r.winding == 0);
+        r.is_hole = r.boundary && r.winding == 0;
+        if (r.is_hole && r.parent >= 0) rings[r.parent].holes.push_back(i);
     }
 
     EarcutSolver solver;
     for (size_t i = 0; i < rings.size(); ++i) {
-        if (rings[i].is_hole) continue;
+        if (!rings[i].boundary || rings[i].is_hole) continue;
         std::vector<std::vector<Vec2>> holes;
-        for (size_t k = i + 1; k < rings.size(); ++k) {
-            if (rings[k].is_hole && rings[k].parent == static_cast<int>(i)) {
-                holes.push_back(*rings[k].pts);
-            }
-        }
+        holes.reserve(rings[i].holes.size());
+        for (size_t k : rings[i].holes) holes.push_back(*rings[k].pts);
         solver.triangulate(*rings[i].pts, holes, out_verts, out_indices);
     }
 }

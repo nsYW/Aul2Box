@@ -94,7 +94,8 @@ struct ParticleSimResource : IManagedResource {
         cp(age, s.age);  cp(inv_life, s.inv_life); cp(size, s.size);
         cp(col_r, s.r);  cp(col_g, s.g);  cp(col_b, s.b); cp(col_a, s.a);
         s.seed.assign(seed.ptr, seed.ptr + alive);
-        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.pop_front();
+        // Retain frame zero even on very long timelines.
+        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.erase(snapshots.begin() + 1);
         snapshots.push_back(std::move(s));
     }
 
@@ -384,7 +385,8 @@ struct FluidSimResource : IManagedResource {
             snapshots.pop_back();
         }
         FluidSnapshot s{current_frame, u, v, dye_r, dye_g, dye_b, p};
-        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.pop_front();
+        // Retain frame zero even on very long timelines.
+        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.erase(snapshots.begin() + 1);
         snapshots.push_back(std::move(s));
     }
 
@@ -638,7 +640,8 @@ struct XPBDWorldResource : IManagedResource {
             snapshots.pop_back();
         }
         XPBDSnapshot s{current_frame, rigids, verts};
-        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.pop_front();
+        // Retain frame zero even on very long timelines.
+        if (snapshots.size() >= MAX_SNAPSHOTS) snapshots.erase(snapshots.begin() + 1);
         snapshots.push_back(std::move(s));
     }
 
@@ -970,11 +973,11 @@ void mod_particle_step_frame(SCRIPT_MODULE_PARAM* p) {
 
     if (ps->snapshots.empty()) ps->save_snapshot();
     if (target_frame < ps->current_frame) {
-        ps->restore_nearest(target_frame);
+        if (!ps->restore_nearest(target_frame)) { p->set_error("Particle history unavailable"); return; }
     }
-    int max_catchup = 180;
+    const int max_catchup = std::max(0, param_int(p, 4, 0)); // zero means exact
     int steps = 0;
-    while (ps->current_frame < target_frame && steps < max_catchup) {
+    while (ps->current_frame < target_frame && (!max_catchup || steps < max_catchup)) {
         ps->step_once(dt, substeps);
         ++steps;
     }
@@ -1510,9 +1513,13 @@ void mod_fluid_step_frame(SCRIPT_MODULE_PARAM* p) {
     int target = std::max(0, param_int(p, 1, fl->current_frame + 1));
     float fps = static_cast<float>(safe_clamp(param_dbl(p, 2, 60.0), 1.0, 1000.0, 60.0));
     float dt = 1.0f / fps;
-    if (target < fl->current_frame) fl->restore_nearest(target);
+    if (target < fl->current_frame && !fl->restore_nearest(target)) {
+        p->set_error("Simulation history unavailable");
+        return;
+    }
+    const int budget = std::max(0, param_int(p, 3, 0));
     int steps = 0;
-    while (fl->current_frame < target && steps < 180) {
+    while (fl->current_frame < target && (!budget || steps < budget)) {
         fl->step_once(dt);
         ++steps;
     }
@@ -1783,9 +1790,13 @@ void mod_xpbd_step_frame(SCRIPT_MODULE_PARAM* p) {
     float fps = static_cast<float>(safe_clamp(param_dbl(p, 2, 60.0), 1.0, 1000.0, 60.0));
     int substeps = std::clamp(param_int(p, 3, 6), 1, 16);
     float dt = 1.0f / fps;
-    if (target < w->current_frame) w->restore_nearest(target);
+    if (target < w->current_frame && !w->restore_nearest(target)) {
+        p->set_error("Simulation history unavailable");
+        return;
+    }
+    const int budget = std::max(0, param_int(p, 4, 0));
     int steps = 0;
-    while (w->current_frame < target && steps < 180) {
+    while (w->current_frame < target && (!budget || steps < budget)) {
         w->step_once(dt, substeps);
         ++steps;
     }

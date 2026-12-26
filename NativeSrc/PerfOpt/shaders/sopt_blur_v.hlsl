@@ -21,17 +21,21 @@ RWTexture2D<float4> g_dst  : register(u0);
 SamplerState        g_samp : register(s0);
 
 static const uint GAUSS_MAX_R = 24u;
-groupshared float4 s_col_tile[64][16];
+groupshared float4 s_col_tile[80][8];
 
-[numthreads(16, 16, 1)]
+[numthreads(8, 32, 1)]
 void cs_gauss_v(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, uint3 grp : SV_GroupID) {
-    int base_y = (int)(grp.y * 16u) - (int)GAUSS_MAX_R;
+    // A 32-pixel span has one halo on each side. Most radii fit in
+    // two cooperative loads per lane; only the outer ring needs a third.
+    const uint halo = g_radius <= 8.0 ? 8u : (g_radius <= 16.0 ? 16u : GAUSS_MAX_R);
+    int base_y = (int)(grp.y * 32u) - (int)halo;
     int sx     = clamp((int)gid.x, 0, max((int)g_src_w - 1, 0));
     int max_y  = max((int)g_src_h - 1, 0);
 
     [unroll]
-    for (uint k = 0u; k < 4u; ++k) {
-        uint ly = gtid.y + k * 16u;
+    for (uint k = 0u; k < 3u; ++k) {
+        uint ly = gtid.y + k * 32u;
+        if (ly >= 32u + 2u*halo) continue;
         int  sy = clamp(base_y + (int)ly, 0, max_y);
         s_col_tile[ly][gtid.x] = au2_sanitize_hdr_color(g_src.Load(int3(sx, sy, 0)));
     }
@@ -41,7 +45,7 @@ void cs_gauss_v(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, 
     if (gid.x >= g_dst_w || gid.y >= g_dst_h) return;
 
     int r = clamp((int)ceil(g_radius), 0, (int)GAUSS_MAX_R);
-    uint center_ly = gtid.y + GAUSS_MAX_R;
+    uint center_ly = gtid.y + halo;
 
     float4 out_c;
     if (r == 0 || g_sigma < 1e-4) {
@@ -59,6 +63,24 @@ void cs_gauss_v(uint3 gid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, 
             float4 c_pos = s_col_tile[(uint)((int)center_ly + d)][gtid.x];
             acc  += (c_neg + c_pos) * w;
             wsum += 2.0 * w;
+        }
+        // The central 49 taps use LDS. Pair the tail taps with linear
+        // filtering, using their weighted centroid so the discrete sum is exact.
+        if (g_radius > 24.0) {
+            float2 inv_size = 1.0 / float2(g_src_w, g_src_h);
+            float2 uv = (float2(gid.xy) + 0.5) * inv_size;
+            [loop]
+            for (int i = 25; i <= (int)ceil(g_radius); i += 2) {
+                float2 x = float2(i, i+1);
+                float2 wt = exp(-x*x*inv_2sig2) * saturate(g_radius-x+1.0);
+                float wpair = wt.x + wt.y;
+                float dist = x.x + wt.y / max(wpair, SOPT_EPS);
+                float2 offset = float2(0,dist) * inv_size;
+                float4 neg = au2_sanitize_hdr_color(g_src.SampleLevel(g_samp, uv-offset, 0));
+                float4 pos = au2_sanitize_hdr_color(g_src.SampleLevel(g_samp, uv+offset, 0));
+                acc += (neg+pos)*wpair;
+                wsum += 2*wpair;
+            }
         }
         out_c = acc / max(wsum, SOPT_EPS);
     }

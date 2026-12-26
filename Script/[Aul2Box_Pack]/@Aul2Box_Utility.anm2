@@ -585,7 +585,7 @@ end
 --track@io_nonce:再保存番号,0,999,0,1
 --select@io_bpp:BMP色深度=0,24bitRGB=0,32bitRGBA=1
 --hide@io_bpp:io_op~=3
---track@io_jpg_q:JPG品質,1,100,90,1
+--track@io_jpg_q:JPG品質,0,100,90,1
 --hide@io_jpg_q:io_op~=4
 
 local raw_type   = _G.type
@@ -713,8 +713,8 @@ local function save_jpg_rgba(data, pw, ph, out_path, quality)
     if raw_type(io) ~= "table" or raw_type(io.open) ~= "function" then return false end
     local ok_ffi, ffi = pcall(require, "ffi")
     if not ok_ffi or not ffi then return false end
-    local q = math_floor(safe_clamp(quality, 1, 100, 90) + 0.5)
-    local sf = (q < 50) and math_floor(5000 / q) or (200 - q * 2)
+    local q = math_floor(safe_clamp(quality, 0, 100, 90) + 0.5)
+    local sf = (q < 50) and math_floor(5000 / math.max(1, q)) or (200 - q * 2)
     local ZZ = {
          0,  1,  5,  6, 14, 15, 27, 28,  2,  4,  7, 13, 16, 26, 29, 42,
          3,  8, 12, 17, 25, 30, 41, 43,  9, 11, 18, 24, 31, 40, 44, 53,

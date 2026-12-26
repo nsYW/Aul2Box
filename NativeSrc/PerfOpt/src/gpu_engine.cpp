@@ -3,22 +3,22 @@
 #include "telemetry_hub.hpp"
 #include "memory_governor.hpp"
 
-#include "../shaders/generated/sopt_blur_h_dxbc.hpp"
-#include "../shaders/generated/sopt_blur_v_dxbc.hpp"
-#include "../shaders/generated/sopt_kawase_down_dxbc.hpp"
-#include "../shaders/generated/sopt_kawase_up_dxbc.hpp"
-#include "../shaders/generated/sopt_glow_extract_dxbc.hpp"
-#include "../shaders/generated/sopt_glow_compose_dxbc.hpp"
-#include "../shaders/generated/sopt_jfa_seed_dxbc.hpp"
-#include "../shaders/generated/sopt_jfa_step_dxbc.hpp"
-#include "../shaders/generated/sopt_jfa_compose_dxbc.hpp"
-#include "../shaders/generated/sopt_resize_dxbc.hpp"
-#include "../shaders/generated/sopt_anime4k_dxbc.hpp"
-#include "../shaders/generated/sopt_cas_dxbc.hpp"
-#include "../shaders/generated/sopt_oklab_key_dxbc.hpp"
-#include "../shaders/generated/sopt_matte_refine_dxbc.hpp"
-#include "../shaders/generated/sopt_noise_grain_dxbc.hpp"
-#include "../shaders/generated/sopt_reduce_stats_dxbc.hpp"
+#include "sopt_blur_h_dxbc.hpp"
+#include "sopt_blur_v_dxbc.hpp"
+#include "sopt_kawase_down_dxbc.hpp"
+#include "sopt_kawase_up_dxbc.hpp"
+#include "sopt_glow_extract_dxbc.hpp"
+#include "sopt_glow_compose_dxbc.hpp"
+#include "sopt_jfa_seed_dxbc.hpp"
+#include "sopt_jfa_step_dxbc.hpp"
+#include "sopt_jfa_compose_dxbc.hpp"
+#include "sopt_resize_dxbc.hpp"
+#include "sopt_anime4k_dxbc.hpp"
+#include "sopt_cas_dxbc.hpp"
+#include "sopt_oklab_key_dxbc.hpp"
+#include "sopt_matte_refine_dxbc.hpp"
+#include "sopt_noise_grain_dxbc.hpp"
+#include "sopt_reduce_stats_dxbc.hpp"
 
 namespace sopt {
 
@@ -612,20 +612,20 @@ bool OptGpuEngine::upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, 
     return true;
 }
 
-void OptGpuEngine::dispatch_cs_locked(
+bool OptGpuEngine::dispatch_cs_locked(
     ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
     ID3D11ComputeShader* cs,
     const void* cb_data, size_t cb_size,
     ID3D11ShaderResourceView* const* srvs, UINT num_srvs,
     ID3D11UnorderedAccessView* const* uavs, UINT num_uavs,
     uint32_t width, uint32_t height,
-    bool bind_sampler) {
-    if (!ctx || !cs || width == 0 || height == 0) return;
+    bool bind_sampler, uint32_t group_x, uint32_t group_y) {
+    if (!ctx || !cs || width == 0 || height == 0) return false;
 
     guard.unbind_compute_io();
 
     if (cb_data && cb_size > 0) {
-        if (!upload_cb_locked(ctx, cb_data, cb_size)) return;
+        if (!upload_cb_locked(ctx, cb_data, cb_size)) return false;
         ID3D11Buffer* cbs[1] = { m_cb_dynamic.Get() };
         ctx->CSSetConstantBuffers(0, 1, cbs);
     }
@@ -643,9 +643,10 @@ void OptGpuEngine::dispatch_cs_locked(
     }
 
     ctx->CSSetShader(cs, nullptr, 0);
-    ctx->Dispatch(div_ceil_u32(width, 16u), div_ceil_u32(height, 16u), 1u);
+    ctx->Dispatch(div_ceil_u32(width, group_x), div_ceil_u32(height, group_y), 1u);
     ++m_frame_dispatches;
     guard.unbind_compute_io();
+    return true;
 }
 
 bool OptGpuEngine::run_fast_blur_locked(
@@ -661,8 +662,8 @@ bool OptGpuEngine::run_fast_blur_locked(
     const bool use_kawase = (p.quality == 2) || (p.quality == 0 && radius > 24.0f && w >= 16 && h >= 16);
 
     if (!use_kawase) {
-        const float eff_rx = (std::min)(rx, 24.0f);
-        const float eff_ry = (std::min)(ry, 24.0f);
+        const float eff_rx = p.legacy_radius ? (std::min)(rx, 24.0f) : rx;
+        const float eff_ry = p.legacy_radius ? (std::min)(ry, 24.0f) : ry;
         ScopedTex mid = acquire_tex_locked(w, h, DXGI_FORMAT_R16G16B16A16_FLOAT);
         if (!mid) return false;
 
@@ -678,7 +679,7 @@ bool OptGpuEngine::run_fast_blur_locked(
         cbh.keep_alpha = 0u;
         ID3D11ShaderResourceView*  srvs_h[2] = { src_srv, src_srv };
         ID3D11UnorderedAccessView* uavs_h[1] = { mid->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_blur_h.Get(), &cbh, sizeof(cbh), srvs_h, 2, uavs_h, 1, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_blur_h.Get(), &cbh, sizeof(cbh), srvs_h, 2, uavs_h, 1, w, h, true, 32, 8)) return false;
 
         CBBlur cbv{};
         cbv.dst_w      = w;
@@ -690,10 +691,9 @@ bool OptGpuEngine::run_fast_blur_locked(
         cbv.aniso_x    = 1.0f;
         cbv.aniso_y    = 1.0f;
         cbv.keep_alpha = p.keep_alpha ? 1u : 0u;
-        ID3D11ShaderResourceView*  srvs_v[2] = { mid->srv.Get(), src_srv };
+        ID3D11ShaderResourceView*  srvs_v[2] = { mid->srv.Get(), p.keep_alpha ? src_srv : nullptr };
         ID3D11UnorderedAccessView* uavs_v[1] = { dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_blur_v.Get(), &cbv, sizeof(cbv), srvs_v, 2, uavs_v, 1, w, h, false);
-        return true;
+        return dispatch_cs_locked(ctx, guard, m_cs_blur_v.Get(), &cbv, sizeof(cbv), srvs_v, 2, uavs_v, 1, w, h, true, 8, 32);
     }
 
     const int levels = clamp_i(static_cast<int>(std::floor(std::log2((std::max)(radius, 2.0f)))) - 1, 1, 6);
@@ -726,7 +726,7 @@ bool OptGpuEngine::run_fast_blur_locked(
         cbd.keep_alpha = 0u;
         ID3D11ShaderResourceView*  srvs[2] = { cur_srv, src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { dst_mip->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_kawase_down.Get(), &cbd, sizeof(cbd), srvs, 2, uavs, 1, next_w, next_h, true);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_kawase_down.Get(), &cbd, sizeof(cbd), srvs, 2, uavs, 1, next_w, next_h, true)) return false;
 
         cur_srv = dst_mip->srv.Get();
         cur_w   = next_w;
@@ -759,7 +759,7 @@ bool OptGpuEngine::run_fast_blur_locked(
         cbu.keep_alpha = (is_final && p.keep_alpha) ? 1u : 0u;
         ID3D11ShaderResourceView*  srvs[2] = { cur_srv, src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { target_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_kawase_up.Get(), &cbu, sizeof(cbu), srvs, 2, uavs, 1, dst_w, dst_h, true);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_kawase_up.Get(), &cbu, sizeof(cbu), srvs, 2, uavs, 1, dst_w, dst_h, true)) return false;
 
         if (!is_final) {
             cur_srv = up_tmp->srv.Get();
@@ -778,7 +778,14 @@ bool OptGpuEngine::run_fast_glow_locked(
     uint32_t w, uint32_t h, const FastGlowParams& p) {
 
     const float radius  = clamp_f(p.radius, 1.0f, 200.0f);
-    const int   levels  = clamp_i(static_cast<int>(std::floor(std::log2((std::max)(radius, 4.0f)))), 2, 6);
+    // Fractional octaves fade in just the last coarse layer. At each
+    // boundary its contribution starts at zero, keeping DC gain unchanged.
+    const float octave = std::log2(radius);
+    const int levels = p.legacy_radius ? clamp_i(int(std::floor(octave)), 2, 6)
+                                         : clamp_i(int(std::ceil(octave)), 2, 8);
+    const float fraction = p.legacy_radius ? 1.0f :
+        clamp_f((octave - float(levels - 1)) / (levels == 2 ? 2.0f : 1.0f)
+                + (levels == 2 ? 0.5f : 0.0f), 0.0f, 1.0f);
     const float anamo   = clamp_f(p.anamorphic, -1.0f, 1.0f);
     const float aniso_x = (anamo >= 0.0f) ? (1.0f + anamo * 2.0f) : (std::max)(1.0f + anamo * 0.85f, 0.15f);
     const float aniso_y = (anamo <= 0.0f) ? (1.0f - anamo * 2.0f) : (std::max)(1.0f - anamo * 0.85f, 0.15f);
@@ -811,7 +818,7 @@ bool OptGpuEngine::run_fast_glow_locked(
 
     ID3D11ShaderResourceView*  srvs0[2] = { src_srv, src_srv };
     ID3D11UnorderedAccessView* uavs0[1] = { mip0->uav.Get() };
-    dispatch_cs_locked(ctx, guard, m_cs_glow_extract.Get(), &cb_ext, sizeof(cb_ext), srvs0, 2, uavs0, 1, w0, h0, true);
+    if (!dispatch_cs_locked(ctx, guard, m_cs_glow_extract.Get(), &cb_ext, sizeof(cb_ext), srvs0, 2, uavs0, 1, w0, h0, true)) return false;
     mips.push_back(std::move(mip0));
 
     for (int i = 1; i < levels; ++i) {
@@ -832,7 +839,7 @@ bool OptGpuEngine::run_fast_glow_locked(
         cbd.aniso_y = aniso_y;
         ID3D11ShaderResourceView*  srvs[2] = { prev->srv.Get(), prev->srv.Get() };
         ID3D11UnorderedAccessView* uavs[1] = { m->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_kawase_down.Get(), &cbd, sizeof(cbd), srvs, 2, uavs, 1, nw, nh, true);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_kawase_down.Get(), &cbd, sizeof(cbd), srvs, 2, uavs, 1, nw, nh, true)) return false;
         mips.push_back(std::move(m));
     }
 
@@ -849,10 +856,10 @@ bool OptGpuEngine::run_fast_glow_locked(
         cbm.src_w      = fine->width;
         cbm.src_h      = fine->height;
         cbm.blend_mode = 3u;
-        cbm.scatter    = 0.68f;
+        cbm.scatter    = 0.68f * (i == levels-2 ? fraction : 1.0f);
         ID3D11ShaderResourceView*  srvs[2] = { fine->srv.Get(), coarse_srv };
         ID3D11UnorderedAccessView* uavs[1] = { merged->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_glow_compose.Get(), &cbm, sizeof(cbm), srvs, 2, uavs, 1, fine->width, fine->height, true);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_glow_compose.Get(), &cbm, sizeof(cbm), srvs, 2, uavs, 1, fine->width, fine->height, true)) return false;
 
         coarse_srv  = merged->srv.Get();
         prev_merged = std::move(merged);
@@ -866,8 +873,7 @@ bool OptGpuEngine::run_fast_glow_locked(
     cbf.blend_mode = static_cast<uint32_t>(clamp_i(p.blend_mode, 0, 2));
     ID3D11ShaderResourceView*  srvs_f[2] = { src_srv, coarse_srv };
     ID3D11UnorderedAccessView* uavs_f[1] = { dst_uav };
-    dispatch_cs_locked(ctx, guard, m_cs_glow_compose.Get(), &cbf, sizeof(cbf), srvs_f, 2, uavs_f, 1, w, h, true);
-    return true;
+    return dispatch_cs_locked(ctx, guard, m_cs_glow_compose.Get(), &cbf, sizeof(cbf), srvs_f, 2, uavs_f, 1, w, h, true);
 }
 
 bool OptGpuEngine::run_fast_outline_locked(
@@ -900,7 +906,7 @@ bool OptGpuEngine::run_fast_outline_locked(
     {
         ID3D11ShaderResourceView*  srvs[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { seed_a->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_jfa_seed.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_jfa_seed.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false)) return false;
     }
 
     // Pass 2: JFA+1 jump passes (only as far as max needed reach, capped to max(w, h)!)
@@ -916,7 +922,7 @@ bool OptGpuEngine::run_fast_outline_locked(
         cb.step = step;
         ID3D11ShaderResourceView*  srvs[2] = { nullptr, cur_in->srv.Get() };
         ID3D11UnorderedAccessView* uavs[1] = { cur_out->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_jfa_step.Get(), &cb, sizeof(cb), srvs, 2, uavs, 1, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_jfa_step.Get(), &cb, sizeof(cb), srvs, 2, uavs, 1, w, h, false)) return false;
         std::swap(cur_in, cur_out);
         step >>= 1u;
     }
@@ -925,14 +931,14 @@ bool OptGpuEngine::run_fast_outline_locked(
         cb.step = 1u;
         ID3D11ShaderResourceView*  srvs[2] = { nullptr, cur_in->srv.Get() };
         ID3D11UnorderedAccessView* uavs[1] = { cur_out->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_jfa_step.Get(), &cb, sizeof(cb), srvs, 2, uavs, 1, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_jfa_step.Get(), &cb, sizeof(cb), srvs, 2, uavs, 1, w, h, false)) return false;
         std::swap(cur_in, cur_out);
     }
 
     {
         ID3D11ShaderResourceView*  srvs[2] = { src_srv, cur_in->srv.Get() };
         ID3D11UnorderedAccessView* uavs[2] = { nullptr, dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_jfa_compose.Get(), &cb, sizeof(cb), srvs, 2, uavs, 2, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_jfa_compose.Get(), &cb, sizeof(cb), srvs, 2, uavs, 2, w, h, false)) return false;
     }
 
     return true;
@@ -961,17 +967,15 @@ bool OptGpuEngine::run_resize_anime4k_locked(
             if (!mid) return false;
             ID3D11ShaderResourceView*  srvs1[1] = { src_srv };
             ID3D11UnorderedAccessView* uavs1[1] = { mid->uav.Get() };
-            dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs1, 1, uavs1, 1, w, h, true);
+            if (!dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs1, 1, uavs1, 1, w, h, true)) return false;
 
             ID3D11ShaderResourceView*  srvs2[1] = { mid->srv.Get() };
             ID3D11UnorderedAccessView* uavs2[1] = { dst_uav };
-            dispatch_cs_locked(ctx, guard, m_cs_cas.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
-            return true;
+            return dispatch_cs_locked(ctx, guard, m_cs_cas.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
         }
         ID3D11ShaderResourceView*  srvs[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_cas.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
-        return true;
+        return dispatch_cs_locked(ctx, guard, m_cs_cas.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
     }
 
     const bool do_resize = (std::abs(cb.scale - 1.0f) > 1e-4f) || (cb.a4k_strength <= 1e-4f);
@@ -983,25 +987,22 @@ bool OptGpuEngine::run_resize_anime4k_locked(
 
         ID3D11ShaderResourceView*  srvs1[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs1[1] = { mid->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs1, 1, uavs1, 1, w, h, true);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs1, 1, uavs1, 1, w, h, true)) return false;
 
         ID3D11ShaderResourceView*  srvs2[1] = { mid->srv.Get() };
         ID3D11UnorderedAccessView* uavs2[1] = { dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_anime4k.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
-        return true;
+        return dispatch_cs_locked(ctx, guard, m_cs_anime4k.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
     }
 
     if (do_a4k) {
         ID3D11ShaderResourceView*  srvs[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_anime4k.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
-        return true;
+        return dispatch_cs_locked(ctx, guard, m_cs_anime4k.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
     }
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-    dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, true);
-    return true;
+    return dispatch_cs_locked(ctx, guard, m_cs_resize.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, true);
 }
 
 bool OptGpuEngine::run_oklab_key_locked(
@@ -1032,18 +1033,16 @@ bool OptGpuEngine::run_oklab_key_locked(
         cb1.view_matte = 0u;
         ID3D11ShaderResourceView*  srvs1[1] = { src_srv };
         ID3D11UnorderedAccessView* uavs1[1] = { mid->uav.Get() };
-        dispatch_cs_locked(ctx, guard, m_cs_oklab_key.Get(), &cb1, sizeof(cb1), srvs1, 1, uavs1, 1, w, h, false);
+        if (!dispatch_cs_locked(ctx, guard, m_cs_oklab_key.Get(), &cb1, sizeof(cb1), srvs1, 1, uavs1, 1, w, h, false)) return false;
 
         ID3D11ShaderResourceView*  srvs2[1] = { mid->srv.Get() };
         ID3D11UnorderedAccessView* uavs2[1] = { dst_uav };
-        dispatch_cs_locked(ctx, guard, m_cs_matte_refine.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
-        return true;
+        return dispatch_cs_locked(ctx, guard, m_cs_matte_refine.Get(), &cb, sizeof(cb), srvs2, 1, uavs2, 1, w, h, false);
     }
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-    dispatch_cs_locked(ctx, guard, m_cs_oklab_key.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
-    return true;
+    return dispatch_cs_locked(ctx, guard, m_cs_oklab_key.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
 }
 
 bool OptGpuEngine::run_noise_grain_locked(
@@ -1065,8 +1064,7 @@ bool OptGpuEngine::run_noise_grain_locked(
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
-    dispatch_cs_locked(ctx, guard, m_cs_noise_grain.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
-    return true;
+    return dispatch_cs_locked(ctx, guard, m_cs_noise_grain.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
 }
 
 bool OptGpuEngine::run_reduce_stats_locked(
@@ -1087,7 +1085,7 @@ bool OptGpuEngine::run_reduce_stats_locked(
 
     ID3D11ShaderResourceView*  srvs[1] = { src_srv };
     ID3D11UnorderedAccessView* uavs[1] = { m_stats_uav.Get() };
-    dispatch_cs_locked(ctx, guard, m_cs_reduce_stats.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false);
+    if (!dispatch_cs_locked(ctx, guard, m_cs_reduce_stats.Get(), &cb, sizeof(cb), srvs, 1, uavs, 1, w, h, false)) return false;
 
     ctx->CopyResource(m_stats_staging.Get(), m_stats_buf.Get());
 
@@ -1139,6 +1137,7 @@ bool OptGpuEngine::run_reduce_stats_locked(
 
 bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const OptGpuCommand& cmd) {
     if (!obj_tex || cmd.op == OptOp::None) return false;
+    if (cmd.op == OptOp::FastBlur && cmd.blur.radius <= 0 && !cmd.blur.legacy_radius) return true;
 
     const double t0 = g_telemetry ? g_telemetry->qpc_us() : 0.0;
 
@@ -1202,41 +1201,58 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
             ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
             ok = run_reduce_stats_locked(ctx.Get(), state_guard, src_ring->srv.Get(), desc.Width, desc.Height, cmd.stats);
         } else {
-            // Pooled size-keyed transient UAV/SRV texture cache ring eliminates per-frame DirectUAV churn
-            // AND holds zero COM references on AviUtl2's host obj_tex!
-            ScopedTex src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
-            ScopedTex dst_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
-            if (!src_ring || !dst_ring) {
+            // For large FP16 Gaussians the intermediate separates all source reads
+            // from the final write. Keep Alpha still needs the original in pass 2.
+            // Use short-lived views only. Never pin a host texture in our pool.
+            const bool direct = cmd.op == OptOp::FastBlur && cmd.blur.quality != 2 &&
+                cmd.blur.radius <= 24.f && pixels >= 1920ull * 1080 &&
+                desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && desc.MipLevels == 1 &&
+                desc.Usage == D3D11_USAGE_DEFAULT;
+            ComPtr<ID3D11ShaderResourceView> input;
+            ComPtr<ID3D11UnorderedAccessView> output;
+            if (direct) {
+                if (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE)
+                    dev->CreateShaderResourceView(obj_tex, nullptr, input.GetAddressOf());
+                if ((!input || !cmd.blur.keep_alpha) && (desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS))
+                    dev->CreateUnorderedAccessView(obj_tex, nullptr, output.GetAddressOf());
+                if (input || output) state_guard.unbind_hazards();
+            }
+            // Each side falls back independently when a view is unavailable.
+            ScopedTex src_ring, dst_ring;
+            if (!input) src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+            if (!output) dst_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+            if ((!input && !src_ring) || (!output && !dst_ring)) {
                 if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
                 return false;
             }
-            ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-
-            ID3D11UnorderedAccessView* dst_uav = dst_ring->uav.Get();
+            if (src_ring)
+                ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+            auto* src_srv = input ? input.Get() : src_ring->srv.Get();
+            auto* dst_uav = output ? output.Get() : dst_ring->uav.Get();
 
             switch (cmd.op) {
                 case OptOp::FastBlur:
-                    ok = run_fast_blur_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_fast_blur_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                               desc.Width, desc.Height, cmd.blur);
                     break;
                 case OptOp::FastGlow:
-                    ok = run_fast_glow_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_fast_glow_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                               desc.Width, desc.Height, cmd.glow);
                     break;
                 case OptOp::FastOutline:
-                    ok = run_fast_outline_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_fast_outline_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                                  desc.Width, desc.Height, cmd.outline);
                     break;
                 case OptOp::ResizeAnime4K:
-                    ok = run_resize_anime4k_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_resize_anime4k_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                                    desc.Width, desc.Height, cmd.a4k);
                     break;
                 case OptOp::OklabKey:
-                    ok = run_oklab_key_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_oklab_key_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                               desc.Width, desc.Height, cmd.key);
                     break;
                 case OptOp::NoiseGrain:
-                    ok = run_noise_grain_locked(ctx.Get(), state_guard, src_ring->srv.Get(), dst_uav,
+                    ok = run_noise_grain_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                                 desc.Width, desc.Height, frame, cmd.noise);
                     break;
                 default:
@@ -1244,7 +1260,7 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
                     break;
             }
 
-            if (ok) {
+            if (ok && dst_ring) {
                 state_guard.unbind_compute_io();
                 ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, dst_ring->tex.Get(), 0, nullptr);
             }

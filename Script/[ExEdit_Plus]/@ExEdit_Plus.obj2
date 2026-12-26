@@ -233,6 +233,7 @@ obj.setoption("focus_mode", "fixed_size")
 --track2:濃さ,0,100,50
 --track3:傾き,0,90,0
 --dialog:色/col,col=0xffffff;空気遠近,pers=100;形状,freq=4;変化速度,trans=1;解像度,res=30;位置補正,adjust=25
+--check@classic_cloud:旧3層ノイズ,0
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -263,7 +264,7 @@ local vy2 = sin_d * sp_x + cos_d * sp_y * 1.5
 local vx3 = -sin_d * sp_y
 local vy3 = cos_d * sp_y
 
-if obj.pixelshader and obj.clearbuffer then
+if (not classic_cloud or classic_cloud == 0) and obj.pixelshader and obj.clearbuffer then
 	local max_w, max_h = obj.getinfo("image_max")
 	max_w = max_w or 4096
 	max_h = max_h or 4096
@@ -669,6 +670,9 @@ end
 --track2:サイズ,1,1000,20
 --track3:形状,0,6,0,1
 --dialog:色/col,color=0xffffff;回転速度,rot=50;ランダム色/chk,rc=0;
+--check@classic_scatter:旧配置,0
+local legacy = classic_scatter and classic_scatter ~= 0
+local random_color = rc == true or rc == 1
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
 local math_sin = math.sin
@@ -707,9 +711,9 @@ if sz_item ~= sz_item or sz_item == math.huge or sz_item == -math.huge or sz_ite
 if mode >= 1 and mode <= 3 then
 	obj.load("figure", f_name[mode], color, sz_item)
 	obj.effect()
-	if rc == 1 then obj.copybuffer("cache:ex_rnd_fig", "object") end
+	if random_color then obj.copybuffer("cache:ex_rnd_fig", "object") end
 	for i = 0, count do
-		if rc == 1 then rndcol(i) end
+		if random_color then rndcol(i) end
 		local x, y, z = r_signed(i, 0), r_signed(i, 1), r_signed(i, 2)
 		local rx = (x + r_pos(i, 3) * rot_s) % 360
 		local ry = (y + r_pos(i, 4) * rot_s) % 360
@@ -719,10 +723,10 @@ if mode >= 1 and mode <= 3 then
 elseif mode == 4 then
 	obj.load("figure", "四角形", color, sz_item)
 	obj.effect()
-	if rc == 1 then obj.copybuffer("cache:ex_rnd_fig", "object") end
+	if random_color then obj.copybuffer("cache:ex_rnd_fig", "object") end
 	local w, h = obj.w, obj.h
 	for i = 0, count do
-		if rc == 1 then rndcol(i) end
+		if random_color then rndcol(i) end
 		local x, y, z = r_signed(i, 0), r_signed(i, 1), r_signed(i, 2)
 		obj.rx = (x + r_pos(i, 3) * rot_s) % 360
 		obj.ry = (y + r_pos(i, 4) * rot_s) % 360
@@ -737,7 +741,7 @@ elseif mode == 4 then
 elseif mode == 5 then
 	obj.load("figure", "四角形", color, 1)
 	obj.effect()
-	if rc == 1 then obj.copybuffer("cache:ex_rnd_fig", "object") end
+	if random_color then obj.copybuffer("cache:ex_rnd_fig", "object") end
 	obj.setoption("culling", 1)
 	local ow, oh = obj.w, obj.h
 	local r = sz_item * 0.5
@@ -750,7 +754,7 @@ elseif mode == 5 then
 		{ -r, r, r, -r, r, -r, r, r, -r, r, r, r, 0, 0, ow, 0, ow, oh, 0, oh },
 	}
 	for i = 0, count do
-		if rc == 1 then rndcol(i) end
+		if random_color then rndcol(i) end
 		local x, y, z = r_signed(i, 0), r_signed(i, 1), r_signed(i, 2)
 		obj.rx = (x + r_pos(i, 3) * rot_s) % 360
 		obj.ry = (y + r_pos(i, 4) * rot_s) % 360
@@ -762,7 +766,7 @@ elseif mode == 5 then
 elseif mode == 6 then
 	obj.load("figure", "四角形", color, 1)
 	obj.effect()
-	if rc == 1 then obj.copybuffer("cache:ex_rnd_fig", "object") end
+	if random_color then obj.copybuffer("cache:ex_rnd_fig", "object") end
 	obj.setoption("culling", 1)
 	local ow, oh = obj.w, obj.h
 	local r = sz_item * 0.25
@@ -778,7 +782,7 @@ elseif mode == 6 then
 		{ r, -r, 0, r, r, 0, 0, 0, -r2, 0, 0, -r2, 0, 0, ow, 0, ow, oh, 0, oh },
 	}
 	for i = 0, count do
-		if rc == 1 then rndcol(i) end
+		if random_color then rndcol(i) end
 		local x, y, z = r_signed(i, 0), r_signed(i, 1), r_signed(i, 2)
 		obj.rx = x % 360
 		obj.ry = y % 360
@@ -792,15 +796,21 @@ else
 	obj.effect("凸エッジ", "幅", sz_item * 0.5, "高さ", 0.8)
 	obj.setoption("billboard", 3)
 	obj.effect()
-	if rc == 1 then obj.copybuffer("cache:ex_rnd_fig", "object") end
+	if random_color then obj.copybuffer("cache:ex_rnd_fig", "object") end
 	for i = 0, count do
-		if rc == 1 then rndcol(i) end
-		local rz = (rot_s ~= 0) and ((r_pos(i, 5) * rot_s) % 360) or 0
-		obj.draw(r_signed(i, 0) * range, r_signed(i, 1) * range, r_signed(i, 2) * range, 1, 1, 0, 0, rz)
+		if random_color then rndcol(i) end
+		if legacy then
+			obj.draw(r_signed(i, 0) * range, r_signed(i, 1) * range, r_signed(i, 2) * range)
+		else
+			local rz = (rot_s ~= 0) and ((r_pos(i, 5) * rot_s) % 360) or 0
+			obj.draw(r_signed(i, 0) * range, r_signed(i, 1) * range, r_signed(i, 2) * range, 1, 1, 0, 0, rz)
+		end
 	end
 end
-obj.ox, obj.oy, obj.oz = 0, 0, 0
-obj.setoption("focus_mode", "fixed_size")
+if not legacy then
+	obj.ox, obj.oy, obj.oz = 0, 0, 0
+	obj.setoption("focus_mode", "fixed_size")
+end
 
 @ライン(移動軌跡)
 --label:ExEdit_Plus
@@ -967,7 +977,221 @@ obj.rz = 90.0 + r * obj.track1 * 0.01
 --track1:頂点数,2,16,3,1
 --track2:固定ｻｲｽﾞ,0,2000,0,1
 --track3:縦横比,-100,100,0
---dialog:色/col,col=0xffffff;座標,pos={0,-150,130,75,-130,75};繰り返し描画数,r_num=nil;繰り返し分周,r_frq=nil;簡易塗り潰し/chk,fill=0;
+--dialog:色/col,col=0xffffff;座標,pos={0,-150,130,75,-130,75};繰り返し描画数,r_num=nil;繰り返し分周,r_frq=nil;簡易塗り潰し/chk,fill=0;高精度境界/chk,edge_aa=0;境界16倍/chk,edge_fine=0;境界を通常合成/chk,edge_over=0;旧走査線近似/chk,edge_scan=0;
+--[[pixelshader@ps_polygon_coverage:
+Texture2D<float4> ink : register(t0);
+cbuffer polygon : register(b0) {
+    float2 center;
+    float radius;
+    float count;
+    float4 vertex[8];
+    float fine;
+};
+float2 vertex_at(int i) {
+    float4 v = vertex[i >> 1];
+    return (i & 1) ? v.zw : v.xy;
+}
+// Union of round-capped strokes and an optional even-odd interior.
+// The sign of count selects the fill rule without an extra control vector.
+float boundary(float2 p, int n) {
+    float2 a = vertex_at(n - 1);
+    float d2 = 1e30f;
+    bool inside = false;
+    [loop] for (int i = 0; i < n; ++i) {
+        float2 b = vertex_at(i);
+        float2 ab = b - a;
+        float2 ap = p - a;
+        float t = saturate(dot(ap, ab) / max(dot(ab, ab), 1e-15f));
+        float2 delta = ap - ab * t;
+        d2 = min(d2, dot(delta, delta));
+        if ((a.y > p.y) != (b.y > p.y)) {
+            float cross_z = ab.x * ap.y - ab.y * ap.x;
+            if ((cross_z > 0) == (ab.y > 0)) inside = !inside;
+        }
+        a = b;
+    }
+    return (count < 0 && inside ? -1.0f : 1.0f) * sqrt(d2) - radius;
+}
+// Legacy scan conversion. Steep edges used a horizontal span at the
+// beginning of a scanline. Shallow edges span two neighbouring rows.
+// Keep this separate from geometric area coverage.
+// Clip a scanline to the projected strip. A shallow boundary moves
+// more than one column per row. The first left pixel gets a partial
+// ramp, while the final right pixel is clipped after interpolation.
+float row_span(float x, float lo, float hi, float next_l, float next_r, float dl, float dr) {
+    float left = saturate(x + 1 - lo);
+    float right = saturate(hi - x);
+    // An outward edge starting exactly on a column can cover that
+    // whole column even when the turn clips its far end by a subpixel.
+    bool aligned = dl < 0 && abs(lo-round(lo)) < 1.0f/4096.0f;
+    if (abs(dl) > 1.0f && abs(next_l-lo) > (aligned ? 1.0f-1.0f/256.0f : 1.0f)) {
+        float edge = lo+min(dl,0.0f);
+        float first = floor(edge);
+        left = saturate((x + 0.5f - edge) / abs(dl));
+        if (x == first) left = (1 - frac(edge)) * 0.5f / abs(dl);
+        if (x < floor(min(next_l,lo))) left = 0;
+        else if (x < min(next_l,lo) && x > first) {
+            float cut = min(next_l,lo)-x;
+            left = saturate(left+cut/abs(dl))*(1-cut);
+        }
+    }
+    if (abs(dr) > 1.0f && abs(next_r-hi) > 1.0f) {
+        float near_x = hi+min(dr,0.0f);
+        float far_x = max(next_r,hi);
+        float first = floor(near_x) + 1.0f;
+        float start = first + min(frac(near_x) - 0.5f,0.0f);
+        if (abs(near_x-round(near_x)) < 1.0f/4096.0f) start = round(near_x);
+        float a = 1 + (start - x) / abs(dr);
+        right = saturate(a) * saturate(far_x - x);
+    }
+    return min(left,right);
+}
+float stroke_span(float2 p,float2 a,float2 b,float2 v,float len2) {
+    float inv = rsqrt(len2);
+    float2 t = v * inv;
+    float2 u = abs(t);
+    float2 xy = floor(p);
+    if (min(u.x,u.y) < 1e-6f) {
+        float2 thick = radius * u.yx;
+        float2 lo = min(a,b)-thick;
+        float2 hi = max(a,b)+thick;
+        return saturate(min(hi.x,xy.x+1) - max(lo.x,xy.x)) *
+               saturate(min(hi.y,xy.y+1) - max(lo.y,xy.y));
+    }
+    float min_y = min(a.y,b.y) - radius*u.x;
+    float max_y = max(a.y,b.y) + radius*u.x;
+    if (xy.y+1 <= min_y || xy.y >= max_y) return 0;
+    // Intersect the two parallel sides with the two end planes.
+    // Each contributes one interval on the current and next scanlines.
+    float dy = xy.y - a.y;
+    float side = t.x/t.y;
+    float end = -t.y/t.x;
+    float mid = a.x + dy * side;
+    float half_x = radius/u.y;
+    float2 ends = float2(a.x,b.x) + (xy.y - float2(a.y,b.y)) * end;
+    float2 low = float2(mid-half_x, min(ends.x,ends.y));
+    float2 high = float2(mid+half_x, max(ends.x,ends.y));
+    // Break near-ties at a vertex consistently from either direction.
+    // Take the incoming edge at a turn. Do not move a positive row
+    // tie by more than a subpixel on nearly horizontal segments.
+    float delta = (side-end)/4096.0f;
+    if (xy.y >= 0 && abs(delta) > 1.0f/512.0f) delta = 0;
+    float dl = low.x - delta > low.y ? side : end;
+    float dr = high.x - (xy.y < 0 ? delta : 0) < high.y ? side : end;
+    float2 ls = low+float2(side,end), hs = high+float2(side,end);
+    float l = max(low.x,low.y), r = min(high.x,high.y);
+    float nl = max(ls.x,ls.y), nr = min(hs.x,hs.y);
+    // Include extrema that lie strictly between the two row samples.
+    float turn = sign(t.x*t.y) * radius*u.x;
+    float left_y = (a.x < b.x ? a.y : b.y) + turn;
+    float right_y = (a.x > b.x ? a.y : b.y) - turn;
+    if (xy.y < left_y && xy.y+1 > left_y) nl = min(a.x,b.x)-radius*u.y;
+    if (xy.y < right_y && xy.y+1 > right_y) nr = max(a.x,b.x)+radius*u.y;
+    // At an outward turn the ramp ends on the vertex, not on
+    // the extrapolated edge. Use the actual span for interpolation.
+    if (dl < 0 && nl < l && nl-(l+dl) < 1) dl = nl-l;
+    if (dr > 0 && nr > r && r+dr-nr < 1) dr = nr-r;
+    // Normalize the ramp within the portion of the row that exists.
+    // Multiplying by the height afterwards keeps narrow tips fractional.
+    if (xy.y < min_y) {
+        float top = a.y<b.y ? a.x+sign(t.y*t.x)*radius*u.y : b.x+sign(t.y*t.x)*radius*u.y;
+        float k = xy.y+1-min_y;
+        l = top; r = top;
+        dl = min(side,end); dr = max(side,end);
+        if (k*max(-dl,dr) < 1.0f) return 0;
+        // A thin strip can turn twice in its first row. Never
+        // extend either ramp past the projected end of the strip.
+        nl = max(nl,l+k*dl); nr = min(nr,r+k*dr);
+        if (dr <= 1 && (-dl)*(1-k) < 1) {
+            float ramp = row_span(xy.x,l-(1-k)*dl,r+1,nl,nr,dl,dr);
+            return min(k,ramp)*saturate(r-xy.x);
+        }
+        return k*row_span(xy.x,l,r,nl,nr,k*dl,k*dr);
+    }
+    if (xy.y+1 > max_y) {
+        float bottom = a.y>b.y ? a.x-sign(t.y*t.x)*radius*u.y : b.x-sign(t.y*t.x)*radius*u.y;
+        nl=nr=bottom;
+        float tail = max_y-xy.y;
+        if (r-l <= 2.0f) return tail*row_span(xy.x,l,r,nl,nr,nl-l,nr-r);
+        return tail*row_span(xy.x,l,r,nl,nr,tail*dl,tail*dr);
+    }
+    return row_span(xy.x,l,r,nl,nr,dl,dr);
+}
+float scan_coverage(float2 p, int n) {
+    // The 4x stamp loses about a quarter pixel at its rim. The
+    // curvature correction and filter width are estimated from isolated
+    // disc renders, independent of the polygon's angles and orientation.
+    float curvature = rcp(max(radius,1.0f));
+    float bevel = 0.25f + 0.107f*curvature + 0.04f*saturate(3.0f-2*radius);
+    float blur = 0.695f + 0.052f*curvature;
+    float2 a = vertex_at(n-1);
+    float coverage = 0;
+    bool inside = false;
+    [loop] for (int i=0; i<n; ++i) {
+        float2 b = vertex_at(i);
+        float2 v = b-a;
+        float2 q = p-a;
+        float len2 = dot(v,v);
+        float cross_z = v.x*q.y-v.y*q.x;
+        if ((a.y > p.y) != (b.y > p.y) && ((cross_z > 0) == (v.y > 0))) inside = !inside;
+        if (any(max(min(a,b)-p,p-max(a,b)) > radius+1.0f)) { a=b; continue; }
+        // Draw the finite stamp as a textured quad. Its first sample
+        // is clamped; the last sample is interpolated toward the rim.
+        // Partial rows and columns clip independently at a corner.
+        float2 crop = saturate(radius+0.5f-abs(q));
+        float2 sample_q = max(q, 0.5f-radius) - 0.16f*saturate(q+0.5f-radius);
+        float cap = crop.x*crop.y*smoothstep(-blur,blur,radius-bevel-length(sample_q));
+        // Repeated strokes in alpha_mix accumulate as source-over.
+        // The common ink makes the order immaterial here.
+        if (len2 > 1e-12f) {
+            float span = stroke_span(p,a,b,v,len2);
+            coverage += (1-coverage)*span;
+        }
+        coverage += (1-coverage)*cap;
+        if (coverage >= 1) return 1;
+        a=b;
+    }
+    if (count < 0 && inside) return 1;
+    return coverage;
+}
+float4 ps_polygon_coverage(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    int n = clamp((int)abs(count), 2, 16);
+    float2 p = pos.xy - center;
+    uint w,h;
+    ink.GetDimensions(w,h);
+    float4 color = ink.Load(int3(w/2,h/2,0));
+    [branch] if (fine > 1.5f) return color * scan_coverage(p,n);
+    float d = boundary(p,n);
+    if (d > 0.707107f) return 0;
+    float coverage = 1;
+    [branch] if (d > -0.707107f) {
+        int hits = 0;
+        [branch] if (fine > 0) {
+            // A signed distance can change at most by the distance travelled.
+            // Each tile encloses 4x4 sample centers within 3*sqrt(2)/32.
+            [loop] for (int tile = 0; tile < 16; ++tile) {
+                float2 q = p + (float2(tile & 3, tile >> 2) - 1.5f) * 0.25f;
+                float sd = boundary(q,n);
+                if (sd < -0.13259f) hits += 16;
+                else if (sd <= 0.13259f) {
+                    [loop] for (int k = 0; k < 16; ++k) {
+                        float2 s = (float2(k & 3, k >> 2) - 1.5f) * 0.0625f;
+                        if (boundary(q + s,n) <= 0) ++hits;
+                    }
+                }
+            }
+            coverage = hits * (1.0f/256.0f);
+        } else {
+            [loop] for (int j = 0; j < 64; ++j) {
+                float2 q = (float2(j & 7, j >> 3) - 3.5f) * 0.125f;
+                if (boundary(p + q,n) <= 0) ++hits;
+            }
+            coverage = hits * (1.0f/64.0f);
+        }
+    }
+    return color * coverage;
+}
+]]
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
 local math_sin = math.sin
@@ -1041,7 +1265,31 @@ if h > 4096 then h = 4096 end
 obj.setoption("drawtarget", "tempbuffer", w * 2, h * 2)
 obj.load("figure", "四角形", col, 1)
 
-if fill == 1 and n >= 3 then
+local solid = fill == 1 or fill == true
+local resolved = false
+local scan = edge_scan == 1 or edge_scan == true
+local fine = edge_fine == 1 or edge_fine == true
+if (scan or fine or edge_aa == 1 or edge_aa == true) and n <= 16 and type(obj.pixelshader) == "function" then
+	-- Work in the host's ink color space. Geometric AA covers the union
+	-- once, while the scanline option accumulates strokes and round joins.
+	local args = {w,h,l,(solid and n >= 3) and -n or n}
+	for i = 1,32 do args[4+i] = i <= n*2 and pos[i] or 0 end
+	args[37],args[38],args[39],args[40] = scan and 2 or (fine and 1 or 0),0,0,0
+	local ok, result = pcall(obj.pixelshader, "ps_polygon_coverage", "tempbuffer", "object", args, "copy", "dot")
+	resolved = ok and result ~= false
+end
+if not resolved then
+-- Normal blending is a testable alternative for the undocumented v1
+-- alpha_mix. Preserve v1 face order and implicit texture coordinates here.
+local over = edge_over == 1 or edge_over == true
+local function faces(vertices, size)
+	if not over then return obj.drawpoly(vertices, size) end
+	for j = 1,#vertices,size do
+		local a,b,c,d = vertices[j],vertices[j+1],vertices[j+2],vertices[j+size-1]
+		obj.drawpoly(a[1],a[2],0,b[1],b[2],0,c[1],c[2],0,d[1],d[2],0)
+	end
+end
+if solid and n >= 3 then
 	obj.setoption("blend", "alpha_add")
 	local tris = nil
 	if ok_mlib and mlib.earcut then
@@ -1078,10 +1326,10 @@ if fill == 1 and n >= 3 then
 			x0, y0 = x1, y1
 		end
 	end
-	if fvn >= 3 then obj.drawpoly(fverts, 3) end
+	if fvn >= 3 then faces(fverts, 3) end
 end
 
-obj.setoption("blend", "alpha_max")
+obj.setoption("blend", over and "none" or "alpha_max")
 local everts, evn = {}, 0
 local x0, y0 = pos[(n - 1) * 2 + 1], pos[(n - 1) * 2 + 2]
 for i = 0, n - 1 do
@@ -1100,7 +1348,7 @@ for i = 0, n - 1 do
 	end
 	x0, y0 = x1, y1
 end
-if evn >= 4 then obj.drawpoly(everts, 4) end
+if evn >= 4 then faces(everts, 4) end
 obj.load("figure", "円", col, l * 8)
 local cverts, cvn = {}, 0
 for i = 0, n - 1 do
@@ -1111,10 +1359,25 @@ for i = 0, n - 1 do
 	cverts[cvn + 4] = { px - l, py + l, 0, 0, 1 }
 	cvn = cvn + 4
 end
-if cvn >= 4 then obj.drawpoly(cverts, 4) end
+if cvn >= 4 then faces(cverts, 4) end
+end
 obj.setoption("blend", "none")
 obj.setoption("drawtarget", "framebuffer")
 obj.load("tempbuffer")
+-- Quantize opacity only for the legacy scanline path.
+if resolved and scan then
+	local opacity = obj.getvalue("alpha")
+	if type(opacity) == "number" and opacity > 0 and opacity < 1 then
+		-- Approximate the measured V1 rounding bias between dark and
+		-- light ink. Interpolate the two 8-bit endpoints by ink luma.
+		local level = math.floor(opacity * 256 + 0.5)
+		local ink = tonumber(col) or 0xffffff
+		local y = (299 * (math.floor(ink / 65536) % 256) +
+		           587 * (math.floor(ink / 256) % 256) + 114 * (ink % 256)) / 255000
+		local target = math.max(0, math.min(255, level - 1 + y)) / 255
+		obj.alpha = obj.alpha * (target / opacity)
+	end
+end
 if rn > 1 then
 	local rmax = math.min(4096, math_ceil(math_sqrt(w * w + h * h)))
 	obj.setoption("drawtarget", "tempbuffer", rmax * 2, rmax * 2)
@@ -1134,7 +1397,7 @@ end
 --track2:半径,0,200,100
 --track3:境界,0,200,150
 --check0:色ずれ,0
---dialog:縦横比補正/chk,adjust=0;光の強さ,bokeh=8;色ずれ量,colshf=50;
+--dialog:縦横比補正/chk,adjust=0;光の強さ,bokeh=8;色ずれ量,colshf=50;旧拡張幅/chk,classic_extent=0;
 local ox = obj.getvalue("x")
 local oy = obj.getvalue("y")
 obj.load("framebuffer")
@@ -1157,9 +1420,12 @@ local range = math.min(2000, math.sqrt(w * w + h * h) * t0_bk * 0.0001)
 if range > 0 then
 	if obj.check0 then
 		local cs = math.min(2000, math.max(1, range * (colshf or 50) * 0.01))
-		local ext = math.min(4000, cs + range)
+		local legacy = classic_extent == 1 or classic_extent == true
+		local ext = legacy and cs or math.min(4000, cs + range)
 		obj.effect("領域拡張", "左", ext, "右", ext, "塗りつぶし", 1)
-		obj.effect("色ずれ", "ずれ幅", cs, "角度", 90)
+		if not legacy or not pcall(obj.effect, "色ずれ", "サイズ固定", 1, "ずれ幅", cs, "角度", 90) then
+			obj.effect("色ずれ", "ずれ幅", cs, "角度", 90)
+		end
 	end
 	obj.effect("ぼかし", "サイズ固定", 1, "範囲", range, "光の強さ", bokeh)
 end

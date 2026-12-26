@@ -2,7 +2,7 @@
 ; UTF-8 without BOM, LF
 
 [Language]
-Information=Aul2Box_Pack Modular Script Suite v1.0.0 English Localization Pack (26 Files / 195 Sub-Scripts + Full Tooltips)
+Information=Aul2Box_Pack Modular Script Suite v1.0.0 English Localization Pack (28 Files / 202 Sub-Scripts + Full Tooltips)
 SubLanguage=Default
 
 [音リアクト@Aul2Box_Audio]
@@ -503,6 +503,7 @@ Y拡散=Toggles Spread Y on or off for Edge-Aware Blur.
 サイズ保持=Toggles Keep Size on or off for Edge-Aware Blur.
 
 [畳み込み核@Aul2Box_Blur]
+旧対称サンプル=Legacy symmetric taps
 畳み込み核@Aul2Box_Blur=Convolution
 種類=Mode
 鮮鋭3x3=Sharp 3x3
@@ -1201,6 +1202,18 @@ LUT=Path to an external .cube 3D LUT file applied with tetrahedral interpolation
 強度=Adjusts Strength for 3D LUT & Match (range: 0 to 100, default: 85).
 
 [減色と形態@Aul2Box_Color]
+旧乱数をフレーム同期=Sync legacy RNG to frame
+旧乱数の開始位置=Legacy RNG offset
+旧クラスタ演算=Legacy clustering
+旧DLL演算=Legacy DLL math
+メディアンカット=Median cut
+パレット適用=Apply palette
+上限輝度=Max luma
+下限輝度=Min luma
+MC色数=MC colors
+CL色数=Cluster colors
+指定色RGB=Fixed RGB hex
+処理回数=Iterations
 減色と形態@Aul2Box_Color=Quant & Morph
 処理=Process
 減色=Quantize
@@ -1766,6 +1779,8 @@ effect.name=Samples background or shared bus ambiance for Oklab color assimilati
 枠表示=Toggles Show Box on or off for Env Match & Wrap.
 
 [解析補間@Aul2Box_Ease]
+旧二択乱数=Classic Binary Random
+旧閾値移動=Classic Threshold Motion
 解析補間@Aul2Box_Ease=Analytic Ease
 補間種=Interp Mode
 Penner=Penner
@@ -1798,6 +1813,8 @@ effect.name=Track easing engine with 41 Penner curves, centripetal Catmull-Rom, 
 前区間結合=Toggles Chain Prev Seg on or off for Analytic Ease.
 
 [物理バネ@Aul2Box_Ease]
+旧スプリング=Classic Spring
+旧ふらふら=Classic Wobble
 物理バネ@Aul2Box_Ease=Spring Ease
 周波数=Frequency
 減衰比=Damping
@@ -1816,6 +1833,7 @@ effect.name=Analytic 2x2 matrix-exponential spring easing (C1 endpoint closure) 
 弾み型=Select Spring Type for Spring Ease: Mat Spring / Jelly Boing.
 
 [ベジェ速度@Aul2Box_Ease]
+旧ベジェ連動=Legacy Bezier link
 ベジェ速度@Aul2Box_Ease=Bezier Speed
 方式=Mode
 AE速度=AE Speed
@@ -1839,6 +1857,7 @@ effect.name=Track easing combining velocity-influence ramps, high-precision cubi
 軌道番号=Sets the Track Slot parameter for Bezier Speed (default: 0).
 
 [間引と音連動@Aul2Box_Ease]
+旧音声連動=Legacy audio link
 間引と音連動@Aul2Box_Ease=Step & Audio
 動作種=Mode
 コマ落=Posterize
@@ -2935,6 +2954,10 @@ effect.name=Real-time video analysis scopes displaying RGB/luma histogram, wavef
 共有槽=Shared cache slot number (1 to 16) to sample for scope analysis.
 
 [テーブル罫線@Aul2Box_GFX]
+制御点数=Grid pins
+スナップX=Snap X
+スナップY=Snap Y
+制御座標=Control points
 テーブル罫線@Aul2Box_GFX=Table Grid
 画面幅=Width
 画面高=Height
@@ -5030,6 +5053,9 @@ HDR強調=HDR Boost
 迷路=Maze
 孤立波=Solitons
 反復回数=Iterations
+GPU=GPU
+整合圧力投影=Matched pressure projection
+二層圧力補正（障害物なし）=Two-level pressure correction (no obstacles)
 
 [Tips.流体反応@Aul2Box_Lens]
 effect.name=2D MacCormack Navier-Stokes fluid ink/smoke simulation (auto GPU/deterministic CPU with alpha-contour SDF obstacles) and 4-preset Gray-Scott reaction-diffusion generator.
@@ -5611,6 +5637,7 @@ effect.name=Saves the current layer's luma, RGB channel, or alpha into zero-copy
 パターン位置=Pattern Offset
 段ずれ=Row Offset
 抜反転=Invert Cut
+円の面積補正=Calibrate circle area
 モザイク基本=Mosaic Base
 形状種=Shape Kind
 円抜=Circle Cut
@@ -8080,6 +8107,16 @@ Z深度=Adjusts Z Depth for Grid Particles (range: 0 to 1200, default: 180).
 シード=Adjusts Seed for Grid Particles (range: 1 to 9999, default: 777).
 
 [粒子出力@Aul2Box_Particle]
+外部素材番号=Custom source ID
+外部効果番号=Custom effect ID
+素材値1=Source value 1
+素材値2=Source value 2
+素材値3=Source value 3
+相対時間=Relative time
+素材設定=Source settings
+効果乱数範囲=Effect random ranges
+素材色1=Source color 1
+素材色2=Source color 2
 粒子出力@Aul2Box_Particle=Particle Output
 子アニメ=Sub Anim
 なし=None
@@ -8453,6 +8490,17 @@ effect.name=Unified 2D physics engine combining multi-layer 2D rigid-body simula
 下地不透明%=Adjusts Ground Alpha % for 2D Rigid Body (range: 0 to 100, default: 85).
 
 [2D物理場@Aul2Box_PhysicsWorld]
+一括設定=Body overrides
+一括加速度=Override acceleration
+一括加速X=Acceleration X
+一括加速Y=Acceleration Y
+一括密度=Override density
+密度=Density
+一括摩擦=Override friction
+摩擦係数=Friction
+一括反発=Override bounce
+反発係数=Restitution
+重力設定=Gravity
 2D物理場@Aul2Box_PhysicsWorld=2D Physics World
 物理場ID=World ID
 画面幅=Width
@@ -9142,6 +9190,9 @@ GPU優先=Prefer GPU
 波紋比率%=Ripple Ratio %
 波紋径=Ripple Rad
 波紋速度=Ripple Speed
+GPU=GPU
+整合圧力投影=Matched pressure projection
+二層圧力補正（障害物なし）=Two-level pressure correction (no obstacles)
 
 [Tips.流体と波紋@Aul2Box_Sim]
 effect.name=6 procedural simulation generators: 2D MacCormack smoke fluid, wave interference, iridescent bubbles, 3D snow/rain, and speed lines.
@@ -12479,6 +12530,8 @@ effect.name=Time-integrated variable-speed video and image-sequence player suppo
 速度積分=Integrates the speed curve over time to compute playback position for smooth speed ramps and reverse playback.
 
 [Trackingライン@Aul2Box_Spline]
+追加頂点数=Extra vertices
+追加座標=Extra points
 Trackingライン@Aul2Box_Spline=Tracking Line (2D/3D)
 軌道種別=Curve Mode
 CR曲線=Catmull-Rom
@@ -12931,6 +12984,7 @@ effect.name=Publishes a CSV list of midpoint indices to ignore and an interpolat
 Penner番号=Adjusts Penner ID for Midpoint Ignore Config (range: 1 to 41, default: 12).
 
 [Effect]
+Aul2Box\クラシック=Aul2Box\Classic
 Aul2Box=Aul2Box
 Aul2Box\粒子=Aul2Box\Particles
 Aul2Box\取色点群=Aul2Box\Color & Dots
@@ -13152,3 +13206,100 @@ XY微調整@Aul2Box_Utility=XY Transform
 4対3端埋め@Aul2Box_Utility=Pillarbox Fill
 可変動画@Aul2Box_Utility=Var-Speed Video
 中点無視設定@Aul2Box_Utility=Midpoint Ignore Config
+
+[旧画像処理@Aul2Box_Classic]
+バイラテラルフィルター=Bilateral filter
+直径=Diameter
+範囲=Range sigma
+距離半径=Spatial sigma
+旧DLL演算=Legacy DLL math
+ボックスブラー=Box blur
+ガウシアンブラー=Gaussian blur
+二値化=Threshold
+適応的二値化=Adaptive threshold
+横=Width
+縦=Height
+合計値=Sum only
+サイズ横=Horizontal size
+サイズ縦=Vertical size
+ブラー横=Sigma X
+ブラー縦=Sigma Y
+タイプ=Type
+大津手法で自動閾値=Otsu threshold
+二値閾値=Threshold value
+局所半径=Local radius
+ガウス加重=Gaussian weights
+反転=Invert
+処理=Filter
+メディアンブラー=Median
+ソーベル=Sobel
+ラプラシアン=Laplacian
+半径=Radius
+カーネル=Kernel radius
+強さ=Strength
+閾値=Threshold
+RGBで抽出=RGB channels
+X方向=X axis
+Y方向=Y axis
+空間半径=Spatial radius
+色半径=Color radius
+レベル=Pyramid levels
+弱閾値=Low threshold
+強閾値=High threshold
+平滑回数=Smoothing passes
+旧画像処理@Aul2Box_Classic=Classic image filters
+
+[減色パレット@Aul2Box_Classic]
+色数=Colors
+X分割=Columns
+Y分割=Rows
+位置表示=Show samples
+減色パレット@Aul2Box_Classic=Sample palette
+
+[相対座標共有@Aul2Box_Classic]
+対象レイヤー=Target layer
+相対座標共有@Aul2Box_Classic=Share relative position
+
+[色変換RGB@Aul2Box_Classic]
+サイズ=Size
+タイプ=Style
+色=Color
+色変換RGB@Aul2Box_Classic=Hex color text
+
+[旧図形@Aul2Box_Classic]
+図形=Shape
+AviUtlアイコン=AviUtl icon
+マウスポインタ=Pointer
+小屋=House
+律部屋テーブル=Table
+ティーカップ=Teacup
+サイズ=Size
+本体色=Main color
+補助色=Secondary
+屋根色=Roof color
+横幅比=Width ratio
+奥行き=Depth
+屋根角度=Roof angle
+厚さ補正=Thickness
+脚長補正=Leg height
+水面高さ=Liquid level
+透明度=Transparency
+カップ間隔=Saucer gap
+分割数=Segments
+取っ手幅=Handle width
+ティー色=Tea color
+旧図形@Aul2Box_Classic=Classic shapes
+
+[カメラ材質情報@Aul2Box_Classic]
+表示=Display
+平行カメラ情報=Parallel camera
+球体材質情報=Sphere material
+対象レイヤー=Target layer
+文字サイズ=Font size
+四角形サイズ=Swatch size
+文字色=Text color
+軽量化=Compact
+カメラ材質情報@Aul2Box_Classic=Camera and material info
+
+[剥ぎコラ@Aul2Box_Classic]
+剥ぎコラ@Aul2Box_Classic=April Fools message

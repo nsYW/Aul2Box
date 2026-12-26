@@ -491,6 +491,9 @@ AgX Punchy=AgX 펀치
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES 필름
 Exposure (EV)=노출 (EV)
+Sort transparent submeshes=반투명 서브메시 깊이 정렬
+Weighted blended transparency=가중 혼합 투명도 (근사)
+Per-sample depth-sorted transparency=샘플별 깊이 정렬 투명 합성 (높은 부하)
 Lighting / IBL / PCSS / XeGTAO=조명/IBL/AO
 
 [Tips.Mesh3D_HardwarePBR]
@@ -1793,6 +1796,7 @@ Mix=혼합비
 3D LUT File (.cube)=3D LUT파일
 LUT Strength=LUT 강도
 LUT Space=LUT 공간
+Legacy HDR peak and chroma=기존 HDR 피크 및 채도
 Post-ODT (Display / Creative)=ODT후 (표시)
 Pre-ODT (ACEScct Working)=ODT전 (작업)
 2. Primary Grading & Tone=2. 기본 색보정·톤
@@ -1914,6 +1918,7 @@ Mix=혼합비
 3D LUT File (.cube)=3D LUT파일
 LUT Strength=LUT 강도
 LUT Space=LUT 공간
+Legacy HDR peak and chroma=기존 HDR 피크 및 채도
 Post-ODT (Display / Creative)=ODT후 (표시)
 Pre-ODT (ACEScct Working)=ODT전 (작업)
 2. Primary Grading & Tone=2. 기본 색보정·톤

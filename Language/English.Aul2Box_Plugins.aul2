@@ -491,6 +491,9 @@ AgX Punchy=AgX Punchy
 Khronos PBR Neutral=Khronos PBR Neutral
 ACES Filmic=ACES Filmic
 Exposure (EV)=Exposure (EV)
+Sort transparent submeshes=Sort transparent submeshes
+Weighted blended transparency=Weighted blended transparency (approximate)
+Per-sample depth-sorted transparency=Per-sample depth-sorted transparency (high cost)
 Lighting / IBL / PCSS / XeGTAO=Light/IBL/AO
 
 [Tips.Mesh3D_HardwarePBR]
@@ -1793,6 +1796,7 @@ Mix=Mix
 3D LUT File (.cube)=3D LUT (.cube)
 LUT Strength=LUT Strength
 LUT Space=LUT Space
+Legacy HDR peak and chroma=Legacy HDR peak and chroma
 Post-ODT (Display / Creative)=Post-ODT
 Pre-ODT (ACEScct Working)=Pre-ODT ACEScct
 2. Primary Grading & Tone=2. Primary Grading & Tone
@@ -1914,6 +1918,7 @@ Mix=Mix
 3D LUT File (.cube)=3D LUT (.cube)
 LUT Strength=LUT Strength
 LUT Space=LUT Space
+Legacy HDR peak and chroma=Legacy HDR peak and chroma
 Post-ODT (Display / Creative)=Post-ODT
 Pre-ODT (ACEScct Working)=Pre-ODT ACEScct
 2. Primary Grading & Tone=2. Primary Grading & Tone

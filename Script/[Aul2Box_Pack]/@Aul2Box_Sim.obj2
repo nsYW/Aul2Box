@@ -324,7 +324,7 @@ if nat and type(nat.particle_create) == "function" and type(nat.particle_render_
     end
     local ps = entry.h
     if att == 7 and type(nat.particle_boids_step) == "function" then
-        local catchup = math_min(math_max(0, target_f - (entry.last_frame or 0)), 180)
+        local catchup = math_max(0, target_f - (entry.last_frame or 0))
         local sub_dt = (1.0 / fps) / math_max(1, sub_n)
         local r_sep = 12.0 + cstr * 0.12
         local r_ali = 28.0 + cstr * 0.25
@@ -335,7 +335,7 @@ if nat and type(nat.particle_create) == "function" and type(nat.particle_render_
         end
         entry.last_frame = target_f
     elseif att == 8 and type(nat.particle_sph_step) == "function" then
-        local catchup = math_min(math_max(0, target_f - (entry.last_frame or 0)), 180)
+        local catchup = math_max(0, target_f - (entry.last_frame or 0))
         local sub_dt = (1.0 / fps) / math_max(1, sub_n)
         local sph_k = 30.0 + cstr * 0.6
         for _ = 1, catchup do
@@ -345,8 +345,7 @@ if nat and type(nat.particle_create) == "function" and type(nat.particle_render_
         end
         entry.last_frame = target_f
     else
-        nat.particle_step_frame(ps, target_f, fps, sub_n)
-        entry.last_frame = target_f
+        entry.last_frame = nat.particle_step_frame(ps, target_f, fps, sub_n)
     end
 
     local ang = t * orbit_deg * DEG2RAD
@@ -1149,6 +1148,11 @@ if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, lev
 --hide@wx_rip_sz:fx_kind~=4
 --track@wx_rip_spd:波紋速度,0.2,6,1.6,0.05
 --hide@wx_rip_spd:fx_kind~=4
+--group@fl_precision:GPU,true
+--check@fl_paired:整合圧力投影,0
+--hide@fl_paired:fx_kind~=0
+--check@fl_multigrid:二層圧力補正（障害物なし）,0
+--hide@fl_multigrid:fx_kind~=0 or fl_paired==0
 
 --[[pixelshader@ps_speed_ripple:
 cbuffer constant0 : register(b0) {
@@ -1376,6 +1380,11 @@ if kind == 0 then
     local r2, g2, b2 = G.hex_to_rgb(math_floor(safe_clamp(fl_dye2, 0, 16777215, 0xf43f5e)))
     local dr, dg, db = G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5 + 0.5 * math_sin(t * 1.3 * fspd))
     local dye_hex = G.rgb_to_hex(dr, dg, db)
+    local function source_at(f)
+        local ft = t + (f - frame) / fps
+        local vx = math_sin(ft * 2.4 * fspd) * 90.0 * fspd
+        return su, sv, vx, fy, G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5 + 0.5 * math_sin(ft * 1.3 * fspd))
+    end
 
     if fl_use_gpu ~= 0 and G.has_gpu_native() then
         local ok_gpu = G.gpu_dispatch("fluid_step", {
@@ -1383,6 +1392,8 @@ if kind == 0 then
             dye_dissipation = 0.992, pressure_iters = 18, splat_u = su, splat_v = sv,
             splat_fx = fx, splat_fy = fy, splat_radius = frad, dye_color = dye_hex,
             dye_boost = 2.2, blend = 1.0, reset = (frame == 0), use_obstacle = false,
+            multigrid = fl_multigrid == 1 or fl_multigrid == true,
+            paired = fl_paired == 1 or fl_paired == true, source_at = source_at,
         })
         if ok_gpu then return end
     end
@@ -1395,15 +1406,19 @@ if kind == 0 then
         local sig = tostring(gw) .. "_" .. tostring(gh) .. "_" .. tostring(math_floor(fvis * 100000)) .. "_" .. tostring(math_floor(fvrt * 10))
         local entry = _G._AU2_FLUID[inst_key]
         local valid = (type(entry) == "table" and entry.h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(entry.h))
-        if not valid or entry.sig ~= sig or frame == 0 then
+        if not valid or entry.sig ~= sig or frame < (entry.last_frame or -1) then
             if type(entry) == "table" and entry.h and type(nat.destroy) == "function" then pcall(nat.destroy, entry.h) end
             local fh = nat.fluid_create(gw, gh, fvis, fvrt, 0.992)
             local gc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, fh)) or nil
             entry = { h = fh, gc = gc, sig = sig }
             _G._AU2_FLUID[inst_key] = entry
         end
-        nat.fluid_inject(entry.h, su * gw, sv * gh, fx * 0.28, fy * 0.28, dr * 2.2, dg * 2.2, db * 2.2, frad * gw)
-        nat.fluid_step_frame(entry.h, frame, fps / math_max(fspd, 0.1))
+        -- Replay the animated source at its own time, never inject a frame twice.
+        for f = (entry.last_frame or -1) + 1, frame do
+            local _, _, vx, _, rr, gg, bb = source_at(f)
+            nat.fluid_inject(entry.h, su * gw, sv * gh, vx * 0.28, fy * 0.28, rr * 2.2, gg * 2.2, bb * 2.2, frad * gw)
+            entry.last_frame = nat.fluid_step_frame(entry.h, f, fps / math_max(fspd, 0.1))
+        end
         local pdata, pw, ph = obj.getpixeldata("object", "rgba")
         if pdata then nat.fluid_export_rgba(entry.h, pdata, pw, ph, 0); obj.putpixeldata("object", pdata, pw, ph, "rgba") end
         return

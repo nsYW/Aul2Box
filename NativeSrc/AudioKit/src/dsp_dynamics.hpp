@@ -155,6 +155,7 @@ public:
 
     double last_momentary_lufs() const noexcept { return momentary_lufs_; }
     double last_short_term_lufs() const noexcept { return short_term_lufs_; }
+    int lookahead_samples() const noexcept { return la_len_; }
     double last_integrated_lufs() const noexcept { return integrated_lufs_; }
     DynamicsTelemetry last_telemetry() const noexcept {
         return { momentary_lufs_, short_term_lufs_, integrated_lufs_, true_peak_dbtp_, gain_reduction_db_, dynamic_range_lu_ };
@@ -177,7 +178,11 @@ private:
     int    ring_100ms_pos_    = 0;
     int    ring_100ms_filled_ = 0;
     double integ_energy_sum_  = 0.0;
-    int    integ_block_count_ = 0;
+    uint64_t integ_block_count_ = 0;
+    // Overlapping 400 ms blocks. Bin only the threshold comparison, never energy.
+    struct EnergyBin { double sum = 0; uint64_t count = 0; };
+    std::vector<EnergyBin> integrated_bins_;
+    void meter_block(double z) noexcept;
     double momentary_lufs_    = -70.0;
     double short_term_lufs_   = -70.0;
     double integrated_lufs_   = -70.0;
@@ -187,15 +192,16 @@ private:
     double lufs_gain_lin_     = 1.0;
 
     // O(1) Monotonic Deque Lookahead + 48-tap 4x Polyphase BS.1770-4 True-Peak Limiter
-    static constexpr int kMaxLookahead = 512;
+    static constexpr int kMaxLookahead = 4096; // 10 ms even at 384 kHz
     std::array<float, kMaxLookahead> la_l_{};
     std::array<float, kMaxLookahead> la_r_{};
-    MonoDequeMax<1024>               la_max_dq_;
+    MonoDequeMax<8192>               la_max_dq_;
     uint64_t                         la_seq_ = 0;
     int                              la_pos_ = 0;
     int                              la_len_ = 144;
     std::array<float, 11>            tp_hist_l_{};
     std::array<float, 11>            tp_hist_r_{};
+    std::array<float, 11>            post_hist_l_{}, post_hist_r_{};
     std::vector<float>               tp_pad_l_;
     std::vector<float>               tp_pad_r_;
     std::vector<float>               tp_pk_l_;

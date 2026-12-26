@@ -48,8 +48,8 @@
 #include "plugin2.h"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
-#include "../shaders/generated/pbr_main_vs_dxbc.hpp"
-#include "../shaders/generated/pbr_main_ps_dxbc.hpp"
+#include "pbr_main_vs_dxbc.hpp"
+#include "pbr_main_ps_dxbc.hpp"
 
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
@@ -1259,6 +1259,39 @@ int wmain(int argc, wchar_t** argv) {
     fpv256.set_image_data      = &mock_set_image_data;
     g_active_tex               = tex_256.Get();
 
+    {
+        sc256.id = 41;
+        sc256.rendering_id = 7001;
+        ob256.origin_frame = 123;
+        auto run=[&](double opacity,double ibl) {
+            g_call=MockModCall{};
+            g_call.arg0_is_table=true;
+            g_call.tbl_num["model_type"]=0;
+            g_call.tbl_bool["ground_plane"]=false;
+            g_call.tbl_num["cam_dist"]=4.2;
+            g_call.tbl_num["opacity"]=opacity;
+            g_call.tbl_num["ibl_intensity"]=ibl;
+            g_call.tbl_num["has_opacity"]=g_call.tbl_num["has_ibl_intensity"]=1;
+            fn_prep(&mp);
+            disp_tok_track->value=static_cast<double>(g_call.res_int);
+            CHECK(g_call.res_int>0 && f_disp->func_proc_video(&fpv256),"mesh probe");
+            auto pixels=readback_fp16(raw_ctx,tex_256.Get(),stg_256.Get(),kSW,kSH);
+            auto c=pixels[kSW*(kSH/2)+kSW/2];
+            return c;
+        };
+        CHECK(run(0.,0.85).a<0.001f && run(0.01,0.85).a>0.009f, "Explicit zero opacity and fade-in");
+        CHECK(run(1.,0.).r<run(1.,0.85).r, "Zero IBL stays off");
+        Aul2RenderStamp wanted{7001, 0, 0, 41, 123, 0, 1};
+        Aul2DepthInfo info{};
+        auto depth = aul2box_bus::acquire_depth_at(aul2box_bus::kModMesh3D, raw_dev, wanted, info);
+        CHECK(depth && info.encoding == 1 && info.stamp.valid && info.meta.width == kSW, "Depth with matching render stamp");
+        ++wanted.rendering_id;
+        CHECK(!aul2box_bus::acquire_depth_at(aul2box_bus::kModMesh3D, raw_dev, wanted, info), "Reject stale depth");
+        --wanted.rendering_id;
+        ++wanted.scene_id;
+        CHECK(!aul2box_bus::acquire_depth_at(aul2box_bus::kModMesh3D, raw_dev, wanted, info), "Reject depth from another scene");
+    }
+
     // 2. Custom Min-Depth MSAA Resolve Proof (ZERO averaged silhouette depth pixels!)
     {
         g_call = MockModCall{};
@@ -1533,6 +1566,99 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring obj_path;
     CHECK(write_synthetic_obj(test_dir, obj_path), "Generated UTF-8 Chinese-path .obj + .mtl + PNG texture");
     test_external_model("OBJ+MTL (CJK Path)", obj_path, 0, 0, 1, 0);
+
+    {
+        // Identical two-layer geometry with reversed material declaration order.
+        auto layers = [&](bool reverse, double yaw, bool intersect=false, int mode=0) {
+            const std::wstring stem = std::to_wstring(mode)+(intersect ? (reverse ? L"cross_b" : L"cross_a") : (reverse ? L"layers_b" : L"layers_a"));
+            const auto path = test_dir + L"\\" + stem;
+            const std::string red = mode==5 ? "newmtl R\nKd 1 0 0\nd 1\n" : mode==4 ? "newmtl R\nKd 1 0 0\nd 0.05\n" : "newmtl R\nKd 1 0 0\nd 0.5\n";
+            const std::string blue = mode==5 ? "newmtl B\nKd 0 0 1\nd 1\n" : "newmtl B\nKd 0 0 1\nd 0.5\n";
+            const std::string mtl = reverse ? blue + red : red + blue;
+            const std::string geometry = intersect ?
+                "v -1 -1 0.5\nv 1 -1 -0.5\nv 1 1 -0.5\nv -1 1 0.5\n"
+                "v -1 -1 -0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 -0.5\n" :
+                "v -1 -1 0.2\nv 1 -1 0.2\nv 1 1 0.2\nv -1 1 0.2\n"
+                "v -1 -1 -0.2\nv 1 -1 -0.2\nv 1 1 -0.2\nv -1 1 -0.2\n";
+            const std::string front="usemtl R\nf 1 2 3 4\nf 4 3 2 1\n";
+            const std::string back="usemtl B\nf 5 6 7 8\nf 8 7 6 5\n";
+            std::string dense="usemtl R\n";
+            if(mode==4) for(int j=0;j<32;++j) dense+="f 1 2 3 4\nf 4 3 2 1\n";
+            const std::string geo="mtllib "+wide_to_utf8(stem)+".mtl\n"+geometry+
+                (mode==4 ? dense : mode==2 ? front : mode==3 ? back : intersect && reverse ? back+front : front+back);
+            CHECK(write_binary_w(path + L".mtl", mtl.data(), mtl.size()) &&
+                  write_binary_w(path + L".obj", geo.data(), geo.size()), "Write transparent planes");
+            g_call = MockModCall{};
+            g_call.arg0_is_table = true;
+            g_call.tbl_str["model_path"] = wide_to_utf8(path + L".obj");
+            g_call.tbl_bool["ground_plane"] = false;
+            g_call.tbl_bool["override_material"] = false;
+            g_call.tbl_bool["sort_transparent"] = !intersect;
+            g_call.tbl_bool["weighted_oit"] = intersect && mode==0;
+            g_call.tbl_bool["exact_oit"] = mode==1 || mode==4 || mode==5;
+            if (mode==5) g_call.tbl_num["opacity"] = .997;
+            g_call.tbl_num["cam_yaw"] = yaw;
+            g_call.tbl_num["cam_dist"] = 4.0;
+            fn_prep(&mp);
+            disp_tok_track->value = static_cast<double>(g_call.res_int);
+            CHECK(f_disp->func_proc_video(&fpv256), "Render transparent planes");
+            auto pix = readback_fp16(raw_ctx, tex_256.Get(), stg_256.Get(), kSW, kSH);
+            DeleteFileW((path + L".obj").c_str());
+            DeleteFileW((path + L".mtl").c_str());
+            return pix;
+        };
+        for (double yaw : {0., 180.}) {
+            auto a = layers(false, yaw)[kSW*(kSH/2)+kSW/2], b = layers(true, yaw)[kSW*(kSH/2)+kSW/2];
+            std::printf("  [INFO] Layers %.0f: %.4f %.4f %.4f vs %.4f %.4f %.4f\n", yaw, a.r,a.b,a.a,b.r,b.b,b.a);
+            CHECK(a.a > 0.74f && a.a < 0.76f && std::abs(a.r-b.r)+std::abs(a.b-b.b)<0.003f,
+                  "Transparent compositing independent of material declaration order");
+            auto c=layers(false,yaw,true), d=layers(true,yaw,true);
+            float max_diff=0;
+            int overlaps=0;
+            double energy=0;
+            for(size_t j=0;j<c.size();++j) {
+                if(std::abs(c[j].a-.75f)<.002f) { ++overlaps; energy+=c[j].r+c[j].b; }
+                max_diff=(std::max)(max_diff,std::abs(c[j].r-d[j].r)+std::abs(c[j].g-d[j].g)+std::abs(c[j].b-d[j].b)+std::abs(c[j].a-d[j].a));
+            }
+            std::printf("  [INFO] Weighted crossing planes %.0f: pixels=%d max difference=%.6f\n",yaw,overlaps,max_diff);
+            CHECK(overlaps>100 && energy>1 && max_diff<.005f,"Weighted crossing planes insensitive to face and material order");
+            auto forward=layers(false,yaw,true,1), reversed=layers(true,yaw,true,1);
+            auto red_only=layers(false,yaw,true,2), blue_only=layers(false,yaw,true,3);
+            int red_front=0,blue_front=0,correct=0;
+            float difference=0;
+            for(size_t j=0;j<forward.size();++j) {
+                auto v=forward[j], r=red_only[j], blue_px=blue_only[j], u=reversed[j];
+                difference=(std::max)(difference,std::abs(v.r-u.r)+std::abs(v.g-u.g)+std::abs(v.b-u.b)+std::abs(v.a-u.a));
+                if(std::abs(r.a-.5f)>.001f || std::abs(blue_px.a-.5f)>.001f) continue;
+                auto over=[&](Pixel4f a0,Pixel4f a1) {
+                    return std::abs(v.r-a0.r-.5f*a1.r)+std::abs(v.g-a0.g-.5f*a1.g)+
+                           std::abs(v.b-a0.b-.5f*a1.b)+std::abs(v.a-.75f);
+                };
+                float rb=over(r,blue_px),br=over(blue_px,r);
+                if((std::min)(rb,br)<.003f) {
+                    ++correct;
+                    if(rb<br) ++red_front; else ++blue_front;
+                }
+            }
+            std::printf("  [INFO] Sorted OIT %.0f: max delta=%.7f R/B in front=%d/%d matched=%d of %d\n",
+                yaw,difference,red_front,blue_front,correct,overlaps);
+            CHECK(difference<.001f && red_front>500 && blue_front>500 && correct>overlaps*.96,
+                  "Per-sample depth order and premultiplied source-over");
+        }
+        const auto near_opaque=layers(false,0.,false,5);
+        CHECK(std::abs(near_opaque[kSW*kSH/2+kSW/2].a-(1.f-.003f*.003f))<.0006f,
+              "Exact OIT retains the rear layer above the legacy opacity cutoff");
+        const auto dense=layers(false,0.,true,4);
+        const float expected=1.f-std::pow(.95f,32.f);
+        int covered=0;
+        for(const auto& v:dense) {
+            if(std::abs(v.a-expected)<.001f) ++covered;
+        }
+        std::printf("  [INFO] 32 coincident layers, covered=%d alpha=%.6f expected=%.6f\n",
+                    covered,dense[kSW*kSH/2+kSW/2].a,expected);
+        CHECK(covered>kSW*kSH/8 && std::abs(dense[kSW*kSH/2+kSW/2].a-expected)<.001f,
+              "Dense OIT tiles split without dropping coincident layers");
+    }
 
     std::wstring pmx_path = test_dir + L"\\テストモデル_300ボーン.pmx";
     std::wstring vmd_path = test_dir + L"\\ダンス_モーション.vmd";

@@ -20,6 +20,8 @@ using aul2box_bus::D3D11StateGuard;
 // - Publishes cross-plugin zero-copy shared VRAM SRVs & Aul2AovMeta (Depth, Normal, Matte)!
 class GpuEngine {
 public:
+    ID3D11ShaderResourceView* acquire_depth(ID3D11Device*, const Aul2RenderStamp*, Aul2DepthInfo*) const;
+
     static constexpr uint32_t kShaderCount      = 21;
     static constexpr uint32_t kDynamicCbBytes   = 4096;
     static constexpr uint32_t kStagingRingSlots = 3;
@@ -30,7 +32,7 @@ public:
     GpuEngine(const GpuEngine&) = delete;
     GpuEngine& operator=(const GpuEngine&) = delete;
 
-    bool execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCommand& cmd);
+    bool execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCommand& cmd, int64_t owner);
 
     // Cooperative VRAM eviction (PerfOpt v2 callback) & full host clear_cache purge
     uint64_t evict_vram(int pressure_level);
@@ -58,6 +60,7 @@ public:
     bool inspect_model_spec(const std::wstring& model_path, OrtModelSpec& out_spec);
 
 private:
+    Aul2RenderStamp m_depth_stamp{};
     struct PoolTexture {
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           tex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  srv;
@@ -149,7 +152,8 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& out_srv,
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView>& out_uav);
 
-    bool ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, uint32_t h);
+    bool ensure_shared_surface_locked(SharedSurface& surf, uint32_t w, uint32_t h,
+                                      DXGI_FORMAT fmt = DXGI_FORMAT_R16G16B16A16_FLOAT);
     void release_shared_surface_locked(SharedSurface& surf);
     bool ensure_staging_ring_locked(PackedStagingRing& ring, uint32_t elem_count, bool is_fp16, bool staging_read);
     void release_staging_ring_locked(PackedStagingRing& ring);
@@ -277,17 +281,28 @@ private:
     SharedSurface m_shared_normal;
     SharedSurface m_shared_matte;
 
-    // Temporal stabilization & RIFE history surfaces
-    SharedSurface m_hist_depth;
-    SharedSurface m_hist_depth_guide;
-    int           m_hist_depth_frame = -1000000;
-
-    SharedSurface m_hist_matte;
-    SharedSurface m_hist_matte_guide;
-    int           m_hist_matte_frame = -1000000;
-
-    SharedSurface m_rife_prev_frame;
-    int           m_rife_prev_idx = -1000000;
+    // Publish AOVs separately. Never advance history twice at the same time.
+    struct HistoryOwner {
+        int64_t effect = 0, object = 0;
+        int32_t scene = 0;
+        uint32_t reference = 0;
+        bool operator==(const HistoryOwner&) const = default;
+    };
+    struct History {
+        AiOp op = AiOp::None;
+        HistoryOwner owner{};
+        int frame = -1;
+        uint64_t tick = 0;
+        std::wstring model;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        SharedSurface prev, next, prev_guide, next_guide;
+    };
+    History m_history[8];
+    HistoryOwner m_owner{}, m_depth_owner{}, m_matte_owner{};
+    DXGI_FORMAT m_input_format = DXGI_FORMAT_UNKNOWN;
+    void drop_history_locked(History& h);
+    History& history_locked(AiOp op, int frame, uint32_t w, uint32_t h,
+                            const std::wstring& model, bool reset);
 
     // Fallback 3-slot async staging rings (used only when D3D12/DML zero-copy interop isn't available)
     PackedStagingRing m_staging_in[2];

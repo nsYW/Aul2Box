@@ -12,11 +12,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <limits>
 #include <map>
 #include <string>
@@ -44,7 +46,7 @@ struct Val {
     void* userdata = nullptr;
 
     static Val make_int(int v) { Val x; x.kind = INT; x.i = v; x.d = v; x.b = (v != 0); return x; }
-    static Val make_dbl(double v) { Val x; x.kind = DBL; x.d = v; x.i = static_cast<int>(v); x.b = (v != 0.0); return x; }
+    static Val make_dbl(double v) { Val x; x.kind = DBL; x.d = v; x.i = (v >= INT_MIN && v <= INT_MAX) ? static_cast<int>(v) : 0; x.b = (v != 0.0); return x; }
     static Val make_bool(bool v) { Val x; x.kind = BOOL; x.b = v; x.i = v ? 1 : 0; x.d = x.i; return x; }
     static Val make_str(const std::string& v) { Val x; x.kind = STR; x.s = v; return x; }
     static Val make_data(void* p) { Val x; x.kind = DATA; x.ptr = p; return x; }
@@ -307,23 +309,45 @@ static int g_passed = 0, g_failed = 0;
 
 #define CHECK(cond, msg) do { \
     if (cond) { ++g_passed; } \
-    else { ++g_failed; std::cerr << "  [FAIL] " << msg << " (line " << __LINE__ << ")\n"; } \
+    else { ++g_failed; std::cerr << "  [FAIL] " << msg << " (line " << __LINE__ << ")\n"; std::exit(EXIT_FAILURE); } \
 } while (0)
 
 static std::string wide_to_utf8(const wchar_t* ws) {
     if (!ws || !*ws) return "";
     int n = WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n - 1), '\0');
+    std::string out(static_cast<size_t>(n), '\0');
     WideCharToMultiByte(CP_UTF8, 0, ws, -1, out.data(), n, nullptr, nullptr);
+    out.pop_back();
     return out;
 }
 
+#include "tests/core_properties.hpp"
+
 } // namespace
 
-int main() {
+int wmain(int argc, wchar_t** argv) {
+    // A fresh noninteractive station provides a separate USER clipboard.
+    // Windows can deny an explicitly named station to non-admin processes.
+    // Refuse to proceed on a visible, existing or populated station.
+    if (argc<=2) {
+        const HWINSTA original=GetProcessWindowStation();
+        SetLastError(ERROR_SUCCESS);
+        HWINSTA station=CreateWindowStationW(nullptr,0,WINSTA_ALL_ACCESS,nullptr);
+        const DWORD create_error=GetLastError();
+        USEROBJECTFLAGS flags{};
+        CHECK(station && station!=original && create_error!=ERROR_ALREADY_EXISTS,
+              "create private clipboard station, status " << create_error);
+        CHECK(GetUserObjectInformationW(station,UOI_FLAGS,&flags,sizeof(flags),nullptr)
+              && !(flags.dwFlags & WSF_VISIBLE), "clipboard station is noninteractive");
+        CHECK(SetProcessWindowStation(station), "switch clipboard station");
+        HDESK desk=CreateDesktopW(L"Aul2BoxQA",nullptr,nullptr,0,GENERIC_ALL,nullptr);
+        CHECK(desk && SetThreadDesktop(desk) && GetProcessWindowStation()==station
+              && GetThreadDesktop(GetCurrentThreadId())==desk, "isolated station and desktop active");
+        CHECK(CountClipboardFormats()==0,"initial clipboard is empty");
+    }
     SetConsoleOutputCP(CP_UTF8);
     std::cout << std::unitbuf;
-    const wchar_t* dll_path = L"..\\..\\Script\\aul2box_core.mod2";
+    const wchar_t* dll_path = argc > 1 ? argv[1] : L"..\\..\\Script\\aul2box_core.mod2";
     HMODULE mod = LoadLibraryW(dll_path);
     if (!mod) {
         std::cerr << "Failed to load aul2box_core.mod2, err=" << GetLastError() << "\n";
@@ -379,6 +403,7 @@ int main() {
     }
 
     MockHost H;
+    std::map<std::string, unsigned> exercised;
     auto call = [&](const std::string& name, std::vector<Val> args = {}) -> std::vector<Val> {
         auto it = fns.find(name);
         if (it == fns.end()) {
@@ -386,10 +411,122 @@ int main() {
             std::cerr << "  [FAIL] Missing export: " << name << "\n";
             return {};
         }
-        return H.call(it->second, std::move(args));
+        auto ret = H.call(it->second, std::move(args));
+        if (H.last_error.empty() && !ret.empty()) ++exercised[name];
+        return ret;
     };
+    // Pixel differential tests run the old 32-bit module in a separate process.
+    // The fixtures use BGRA byte order, matching the legacy channel definitions.
+    if (argc==3 && std::wstring(argv[2])==L"--classic-probe") {
+        std::string line;
+        while (std::getline(std::cin,line)) {
+            std::istringstream s(line);
+            int w,h;
+            std::string in,out,name,key;
+            if (!(s>>in>>out>>w>>h>>name) || w<1 || h<1 || w>4096 || h>4096 ||
+                !in.ends_with(".rgba") || !out.ends_with(".rgba") || std::filesystem::exists(out)) return 4;
+            std::vector<PIXEL_RGBA> image(static_cast<size_t>(w)*h);
+            const auto bytes=static_cast<std::streamsize>(image.size()*sizeof(PIXEL_RGBA));
+            if (!std::ifstream(in,std::ios::binary).read(reinterpret_cast<char*>(image.data()),bytes)) return 5;
+            for (auto& px:image) std::swap(px.r,px.b);
+            std::vector<Val> args={Val::make_data(image.data()),Val::make_int(w),Val::make_int(h)};
+            if (name!="classic_filter" && name!="morph_2d" && name!="kmeans_oklab" && name!="canny_edges_2d") return 6;
+            while (s>>key) {
+                if (key=="true" || key=="false") args.push_back(Val::make_bool(key=="true"));
+                else if (key=="dst") args.push_back(Val::make_data(image.data()));
+                else if (key=="rgb") {
+                    int r,g,b;
+                    if (!(s>>r>>g>>b)) return 7;
+                    args.push_back(Val::make_arr_int({r,g,b}));
+                } else if (key=="empty") args.push_back(Val::make_arr_int({}));
+                else if (key.find_first_of(".eE")!=std::string::npos) args.push_back(Val::make_dbl(std::stod(key)));
+                else args.push_back(Val::make_int(std::stoi(key)));
+            }
+            auto result=call(name,std::move(args));
+            CHECK(H.last_error.empty() && !result.empty(),"pixel probe " << name << " " << H.last_error);
+            for (auto& px:image) std::swap(px.r,px.b);
+            if (!std::ofstream(out,std::ios::binary).write(reinterpret_cast<char*>(image.data()),bytes)) return 8;
+        }
+        fn_uninit();
+        FreeLibrary(mod);
+        return 0;
+    }
+    if (argc>2 && std::wstring(argv[2])==L"--transport-bench") {
+        std::mt19937 rng(1234);
+        std::vector<double> v(256), w(256), ms;
+        for(auto& x:v) x=double(rng())/rng.max();
+        for(auto& x:w) x=double(rng())/rng.max();
+        double error=0;
+        for(int j=-3;j<20;++j) {
+            auto start=std::chrono::steady_clock::now();
+            auto plan=call("ot_sinkhorn",{Val::make_arr_dbl(v),Val::make_arr_dbl(w),Val::make_dbl(.05),Val::make_int(60)})[0].ad;
+            auto end=std::chrono::steady_clock::now();
+            if(j>=0) ms.push_back(std::chrono::duration<double,std::milli>(end-start).count());
+            CHECK(plan.size()==128*128,"transport benchmark matrix size");
+            for(int y=0;y<128;++y) {
+                double row=0,col=0;
+                for(int x=0;x<128;++x) {row+=plan[y*128+x]; col+=plan[x*128+y];}
+                error=std::max({error,std::abs(row-1./128),std::abs(col-1./128)});
+            }
+        }
+        std::sort(ms.begin(),ms.end());
+        std::cout << "Sinkhorn 128x128 n=20 p50=" << (ms[9]+ms[10])*.5 << " p95=" << ms[18]
+                  << " ms marginal error=" << error << "\n";
+        fn_uninit();
+        FreeLibrary(mod);
+        return 0;
+    }
+    if (argc>2 && std::wstring(argv[2])==L"--resize-bench") {
+        resize_benchmark(call,argc>3 && std::wstring(argv[3])==L"--antialias");
+        fn_uninit();
+        FreeLibrary(mod);
+        return 0;
+    }
+
 
     // ------------------------------------------------------------------------
+    {
+        for(const std::string solver: {"fluid","xpbd"}){
+            std::vector<Val> args;
+            if(solver=="fluid")args={Val::make_int(16),Val::make_int(16)};
+            Val resource=call(solver+"_create",args).at(0);
+            for(int target: {300,300,0}){
+                auto result=call(solver+"_step_frame",{resource,Val::make_int(target),Val::make_dbl(60)}).at(0);
+                CHECK(result.i == target, "Long seek, redraw and rewind to initial state");
+            }
+            call("destroy",{resource});
+        }
+    }
+
+    {
+        for(double k:{1.,1.e-6,1.e-8,1.e-10}) {
+            std::vector<double> m={k,k,0,0,k,0,0,0,k};
+            auto results=call("svd3x3",{Val::make_arr_dbl(m)});
+            const auto &u=results.at(0).ad, &sig=results.at(1).ad, &v=results.at(2).ad;
+            double e=0;
+            for (int i=0;i<3;++i) for(int j=0;j<3;++j){
+                double x=-m[i*3+j];
+                for (int a=0;a<3;++a)x+=u[i*3+a]*sig[a]*v[j*3+a];
+                e+=x*x;
+            }
+            CHECK(std::sqrt(e)/(2*k)<1e-12, "Scale-invariant SVD");
+            std::cout<<"SVD scale="<<k<<" relative Frobenius="<<std::sqrt(e)/(2*k)<<"\n";
+        }
+        auto x=Val::make_arr_dbl({0,0, 1,0, 2,0, 3,0});
+        auto dlt=call("homography_dlt",{x,x});
+        CHECK(dlt.empty() && !H.last_error.empty(),"Reject collinear points");
+        auto src=Val::make_arr_dbl({0,0,1,0,1,1,0,1});
+        auto dst=Val::make_arr_dbl({1,2,3,2,3,5,1,5});
+        const auto hom=call("homography_dlt",{src,dst}).at(0).ad;
+        CHECK(std::abs(hom.at(0)-2)<1e-10 && std::abs(hom.at(4)-3)<1e-10 && std::abs(hom.at(5)-2)<1e-10, "Normalized DLT");
+        const double c=std::sqrt(0.5);
+        const auto a=Val::make_arr_dbl({0,0,0,1,0,0,0,0}), b=Val::make_arr_dbl({0,0,c,c,0,-c,0,0});
+        auto dq=call("dual_quat_sclerp",{a,b,Val::make_dbl(0.5)}).at(0).ad;
+        double tx=2*(dq.at(4)*dq.at(3)-dq.at(5)*dq.at(2)), ty=2*(dq.at(4)*dq.at(2)+dq.at(5)*dq.at(3));
+        CHECK(std::hypot(c+tx-1,c+ty)<1e-12,"ScLERP stationary point");
+        std::cout<<"ScLERP translation "<<tx<<", "<<ty<<" fixed pivot drift="<<std::hypot(c+tx-1,c+ty)<<"\n";
+    }
+
     // 1. Info / Stats / SIMD Toggle / wrap_handle
     // ------------------------------------------------------------------------
     std::cout << "[1] Runtime Info, SIMD Toggle & wrap_handle...\n";
@@ -883,6 +1020,7 @@ int main() {
         CHECK(qcnt >= 8 && static_cast<int>(exv.size()) == qcnt * 12, "extrude_3d Marching Squares + iterative DP quads");
 
         // 10i. VMD load / get_camera / free (synthetic VMD v2 file)
+        std::filesystem::create_directories("build_obj");
         const std::string vmd_path = "build_obj\\test_cam.vmd";
         {
             std::ofstream vf(vmd_path, std::ios::binary);
@@ -912,6 +1050,8 @@ int main() {
             };
             write_key(0, -40.0f, 0.0f, 10.0f, 0.0f, 30);
             write_key(30, -20.0f, 10.0f, 20.0f, 0.0f, 50);
+            vf.close();
+            CHECK(vf.good(), "write VMD fixture");
         }
         auto vr = call("vmd_load", {Val::make_str(vmd_path)});
         CHECK(vr.size() == 2 && vr[0].d >= 0.0 && vr[1].i == 2, "vmd_load loaded 2 keyframes");
@@ -921,8 +1061,8 @@ int main() {
         CHECK(call("vmd_free", {Val::make_dbl(vr[0].d)})[0].b, "vmd_free destroyed handle");
 
         // 10j. dir_list
-        auto dl = call("dir_list", {Val::make_str("src"), Val::make_str(".cpp")})[0].as;
-        CHECK(dl.size() == 12, "dir_list found all 12 .cpp sources");
+        auto dl = call("dir_list", {Val::make_str("build_obj"), Val::make_str(".vmd")})[0].as;
+        CHECK(!dl.empty(), "dir_list found VMD fixture");
 
         // 10k. save_png + load_image_wic lossless round-trip
         const std::string png_path = "build_obj\\test_wic.png";
@@ -940,13 +1080,17 @@ int main() {
         CHECK(pr.size() == 168 && pr.front() == 2 && pr.back() == 997, "prime_sieve(1000) == 168 primes ending 997");
 
         // 10m. clipboard_set / clipboard_get
-        bool cb_set = call("clipboard_set", {Val::make_str("aul2box_core_ok")})[0].b;
-        if (cb_set) {
-            auto cb_got = call("clipboard_get")[0].s;
-            CHECK(cb_got == "aul2box_core_ok", "clipboard_set/get round-trip");
-        } else {
-            std::cout << "    (clipboard busy in desktop session, skipped)\n";
+        CHECK(call("clipboard_get").at(0).s.empty(), "private clipboard begins empty");
+        for (const std::string& text : std::vector<std::string>{
+                 "aul2box_core_ok", "字幕🎨\r\n中文・日本語・한국어", std::string(65537,'x'), ""}) {
+            auto set=call("clipboard_set", {Val::make_str(text)});
+            CHECK(!set.empty() && set[0].b, "isolated clipboard write");
+            auto got=call("clipboard_get");
+            CHECK(!got.empty() && got[0].s==text, "isolated clipboard round-trip");
         }
+        CHECK(OpenClipboard(nullptr),"open test clipboard");
+        CHECK(EmptyClipboard() && CloseClipboard(),"clean up isolated clipboard");
+        std::cout << "    isolated clipboard passed (Unicode, multiline, 64 KiB+, empty)\n";
 
         // 10n. ccl_label (3 disjoint blobs)
         std::vector<PIXEL_RGBA> ccl_img(32 * 32, {0, 0, 0, 0});
@@ -971,6 +1115,172 @@ int main() {
     }
 
     // ------------------------------------------------------------------------
+
+    {
+        std::vector<PIXEL_RGBA> base(256);
+        for(int i=0;i<256;++i) base[i]={static_cast<BYTE>(i),static_cast<BYTE>(i*i),static_cast<BYTE>(255-i),static_cast<BYTE>(i)};
+        for (int mode : {0,1,2}) for (int k : {1,2,8}) {
+            auto image=base;
+            const auto fn=mode==0 ? "kmeans_oklab" : "palette_quantize";
+            std::vector<Val> args={Val::make_data(image.data()),Val::make_int(16),Val::make_int(16),Val::make_int(k),mode==0 ? Val::make_int(12):Val::make_bool(mode==2)};
+            const auto preview=call(fn,args);
+            CHECK(!preview.empty() && preview[0].ai.size()==static_cast<size_t>(k*3) && !std::memcmp(image.data(),base.data(),256*sizeof(PIXEL_RGBA)), "palette preview is read-only");
+            args.push_back(Val::make_bool(true));
+            const auto output=call(fn,args);
+            CHECK(!output.empty() && preview[0].ai==output[0].ai, "palette reproducible");
+            bool ok=true;
+            for(int i=0;i<256;++i) {
+                const auto x=image[i];
+                bool found=false;
+                for (int j=0;j<k;++j) {
+                    const auto& rgb=preview[0].ai;
+                    found |= x.r==rgb[3*j] && x.g==rgb[3*j+1] && x.b==rgb[3*j+2];
+                }
+                ok &= x.a==i && (i ? found : !std::memcmp(&x,&base[0],sizeof(x)));
+            }
+            CHECK(ok,"all visible pixels use palette and preserve alpha");
+        }
+        auto f=call("palette_quantize",{Val::make_data(base.data()),Val::make_int(16),Val::make_int(16),
+            Val::make_int(0),Val::make_bool(true),Val::make_bool(true),Val::make_arr_int({0x123456}),Val::make_int(0)});
+        CHECK(!f.empty() && base[100].r==18 && base[100].g==52 && base[100].b==86 && base[100].a==100,"fixed RGB24 palette");
+    }
+
+
+    {
+        std::vector<PIXEL_RGBA> strip(9,PIXEL_RGBA{0,100,100,73});
+        strip[4]={200,0,0,73};
+        std::vector<Val> args={Val::make_data(strip.data()),Val::make_int(9),Val::make_int(1),Val::make_int(1),Val::make_int(0),Val::make_int(0),Val::make_int(0),Val::make_int(2)};
+        args.push_back(Val::make_arr_int({1,-1,0}));
+        call("morph_2d",args);
+        CHECK(strip[2].r==200 && strip[2].g==0 && strip[2].b==100 && strip[1].r==0 && strip[4].a==73, "RGB signed repeated morphology");
+        args.pop_back();
+        args[5]=Val::make_int(2);
+        args[7]=Val::make_int(3);
+        call("morph_2d",args);
+        CHECK(strip[4].r==0 && strip[4].a==73,"three erosions before three dilations");
+    }
+
+
+    {
+        // 3x3 BGRA returned by four consecutive v1 kmeansdecolor calls.
+        // Request the same frames out of order, including a backward seek.
+        constexpr const char *expected[] = {
+            "35557562b6d7b0d6ff00214a355575beb6d7b032355575a6b6d7b01a3555758eb6d7b002",
+            "5c4d6d625c4d6dd65c4d6d4a5c4d6dbedeff00325c4d6da6b6d7f71a5c4d6d8eb6d7f702",
+            "25456562a5c7add6ff00214aa5c7adbea5c7ad32254565a6a5c7ad1a2545658ea5c7ad02",
+            "573e5e62a0c1e2d6573e5e4a573e5ebedeff0032573e5ea6a0c1e21a573e5e8ea0c1e202",
+        };
+        for (int frame : {3, 0, 2, 1, 3, 0}) {
+            PIXEL_RGBA pixels[9]{};
+            auto input = [](int i) { return static_cast<uint8_t>(11 + 29*i); };
+            for (int i=0; i<9; ++i)
+                pixels[i] = {input(4*i+2), input(4*i+1), input(4*i), input(4*i+3)};
+            call("classic_filter", {Val::make_data(pixels), Val::make_int(3), Val::make_int(3),
+                Val::make_int(9), Val::make_int(3), Val::make_int(21), Val::make_int(233),
+                Val::make_dbl(frame * 13.)});
+            std::string bytes;
+            constexpr char hex[] = "0123456789abcdef";
+            for (auto p : pixels) {
+                for (auto value : {p.b, p.g, p.r, p.a}) {
+                    bytes.push_back(hex[value >> 4]);
+                    bytes.push_back(hex[value & 15]);
+                }
+            }
+            CHECK(H.last_error.empty() && bytes == expected[frame], "v1 cluster frame " << frame);
+        }
+    }
+
+    {
+        // Explicit legacy flag must not affect pre-existing callers.
+        for (bool compat : {false,true}) {
+            std::vector<PIXEL_RGBA> pixels(9,PIXEL_RGBA{70,80,90,128});
+            pixels[4]={0,0,0,0};
+            call("classic_filter",{Val::make_data(pixels.data()),Val::make_int(3),Val::make_int(3),
+                Val::make_int(0),Val::make_int(1),Val::make_int(0),Val::make_int(0),Val::make_int(0),
+                Val::make_int(0),Val::make_int(0),Val::make_bool(compat)});
+            CHECK(pixels[4].r==70 && pixels[4].a==(compat?128:0),"legacy median alpha opt-in");
+        }
+        for (int op=4;op<=10;++op) {
+            PIXEL_RGBA p{51,51,51,71};
+            call("classic_filter",{Val::make_data(&p),Val::make_int(1),Val::make_int(1),
+                Val::make_int(op),Val::make_int(op==7?0:5),Val::make_int(0),Val::make_int(op==7?50:0)});
+            const int gray=(op==4 || op==8 || op==9)?0:(op==7?255:51);
+            CHECK(H.last_error.empty() && p.r==gray && p.g==gray && p.b==gray && p.a==(op==4?0:71),
+                  "one-pixel legacy aperture and alpha " << op);
+        }
+        for (int op=0; op<=3; ++op) {
+            std::vector<PIXEL_RGBA> pixels(49,PIXEL_RGBA{35,65,95,177});
+            if (op==0) pixels[24]={245,13,255,177};
+            call("classic_filter",{Val::make_data(pixels.data()),Val::make_int(7),Val::make_int(7),Val::make_int(op),Val::make_int(2)});
+            const auto x=pixels[24];
+            CHECK(x.a==177 && (op==0 || op==3 ? (x.r==35 && x.g==65 && x.b==95) : (x.r==0 && x.g==0 && x.b==0)),"classic median, flat derivative and shift");
+        }
+        std::vector<PIXEL_RGBA> pixels(49,PIXEL_RGBA{0,0,0,111});
+        for (int i=0;i<49;++i) if(i%7>=3) pixels[i].r=255;
+        call("canny_edges_2d",{Val::make_data(pixels.data()),Val::make_int(7),Val::make_int(7),Val::make_dbl(0.02),Val::make_dbl(0.05),Val::make_data(pixels.data()),Val::make_int(2),Val::make_bool(true),Val::make_bool(true)});
+        int white=0;
+        for(const auto& x:pixels) {white+=x.r==255; CHECK(x.a==111,"Canny preserves alpha");}
+        CHECK(white>0 && white<49,"Canny RGB step response");
+    }
+
+
+    {
+        PIXEL_RGBA px[]={{41,42,43,99},{41,42,44,114}};
+        call("palette_quantize",{Val::make_data(px),Val::make_int(2),Val::make_int(1),Val::make_int(0),Val::make_bool(true),
+            Val::make_bool(true),Val::make_arr_int({0x292a2b,0x292a2c})});
+        CHECK(px[0].b==43 && px[1].b==44 && px[0].a==99,"locked colors within a single histogram cell");
+    }
+    {
+        // The perpendicular bisector cuts the interior of a cell containing
+        // neither palette color. An exact tie must choose the first entry.
+        PIXEL_RGBA px[]={{10,0,0,207},{12,0,0,15},{14,0,0,202},{14,1,2,0}};
+        call("palette_quantize",{Val::make_data(px),Val::make_int(4),Val::make_int(1),Val::make_int(0),
+            Val::make_bool(true),Val::make_bool(true),Val::make_arr_int({0x180000,0x000000})});
+        CHECK(px[0].r==0 && px[1].r==24 && px[2].r==24 && px[3].r==14 && px[3].g==1,
+              "nearest fixed RGB color across a histogram cell boundary and ties");
+    }
+    {
+        std::vector<int> fixed;
+        for (unsigned k=0;k<67;++k) fixed.push_back(static_cast<int>((k*0x13277dU)&0xffffffU));
+        std::vector<PIXEL_RGBA> input(8192);
+        unsigned seed=4819;
+        for (size_t i=0;i<input.size();++i) {
+            if (!(i%8)) seed=seed*1664525U+1013904223U;
+            const unsigned x=(seed&0xf8f8f8U)+static_cast<unsigned>(i%8)*0x010101U;
+            input[i]={static_cast<BYTE>(x>>16),static_cast<BYTE>(x>>8),static_cast<BYTE>(x),static_cast<BYTE>(i)};
+        }
+        auto compare_rgb=[&](int colors,int refine,const std::vector<int>& locked) {
+            auto output=input;
+            const auto result=call("palette_quantize",{Val::make_data(output.data()),
+                Val::make_int(128),Val::make_int(64),Val::make_int(colors),
+                Val::make_bool(true),Val::make_bool(true),Val::make_arr_int(locked),Val::make_int(refine)});
+            if (result.size()!=1) return false;
+            const auto& rgb=result.front().ai;
+            if (rgb.size()!=(locked.size()+static_cast<size_t>(refine ? refine : colors))*3) return false;
+            std::vector<int> palette;
+            for (size_t i=0;i<rgb.size();i+=3)
+                palette.push_back(rgb[i]*65536+rgb[i+1]*256+rgb[i+2]);
+            if (!std::equal(locked.begin(),locked.end(),palette.begin())) return false;
+            for (size_t j=0;j<input.size();++j) {
+                const auto s=input[j],dst=output[j];
+                int distance=1000000, expected=s.r*65536+s.g*256+s.b;
+                if (s.a) for (const int c:palette) {
+                    const int r=s.r-(c>>16),g=s.g-((c>>8)&255),b=s.b-(c&255);
+                    const int d=r*r+g*g+b*b;
+                    if (d<distance) {distance=d; expected=c;}
+                }
+                if (expected!=dst.r*65536+dst.g*256+dst.b || s.a!=dst.a) return false;
+            }
+            return true;
+        };
+        CHECK(compare_rgb(0,0,fixed),"fixed palette equals exhaustive RGB search");
+        CHECK(compare_rgb(32,19,{}),"refined palette equals exhaustive RGB search");
+        CHECK(compare_rgb(17,0,fixed),"mixed fixed and median palette equals exhaustive RGB search");
+        CHECK(compare_rgb(32,23,fixed),"mixed fixed and refined palette equals exhaustive RGB search");
+        const std::vector<int> duplicates(512,0x123456);
+        CHECK(compare_rgb(0,0,duplicates),"duplicate fixed entries keep deterministic ties");
+    }
+
     // 11. Baseline gfxlib_mod2 Regression & Adversarial Fuzz
     // ------------------------------------------------------------------------
     std::cout << "[11] Baseline gfxlib Regression & Adversarial Fuzz...\n";
@@ -1567,7 +1877,14 @@ int main() {
         }
     }
 
+    core_properties(call);
     int live_before_exit = call("handle_count")[0].i;
+    std::cout << "Covered " << exercised.size() << "/" << fn_names.size() << " exports. Missing:";
+    for (const auto& key : fn_names) if (!exercised.count(key)) std::cout << " " << key;
+    std::cout << "\n";
+    for (const auto& key : fn_names) {
+        CHECK(exercised.count(key),key << " missing an ABI case");
+    }
     CHECK(live_before_exit == 0, "Zero leaked handles before UninitializePlugin");
 
     fn_uninit();

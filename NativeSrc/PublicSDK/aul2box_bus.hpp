@@ -66,6 +66,19 @@ struct Aul2AovMeta {
     double   gpu_time_ms;
 };
 
+// Separate ABI so v1/v2 clients keep their original layout and frame_id semantics.
+struct Aul2RenderStamp {
+    int64_t rendering_id, effect_id, object_id;
+    int32_t scene_id, origin_frame;
+    uint32_t reference, valid;
+};
+struct Aul2DepthInfo {
+    uint32_t struct_size;
+    uint32_t encoding; // 1 = linear metres, 2 = normalized inverse depth
+    Aul2RenderStamp stamp;
+    Aul2AovMeta meta;
+};
+
 struct Aul2AudioLiveBus {
     uint32_t struct_size;
     uint64_t frame_id;
@@ -297,6 +310,68 @@ inline ScopedSrvRef query_srv_for_device(
         if (!same) {
             return {}; // ~ScopedSrvRef() releases ref deterministically
         }
+    }
+    return ref;
+}
+
+using AcquireDepthFn = ID3D11ShaderResourceView* (*)(ID3D11Device*, const Aul2RenderStamp*, Aul2DepthInfo*);
+
+inline bool same_render(const Aul2RenderStamp& actual, const Aul2RenderStamp* wanted) noexcept {
+    if (!wanted || !wanted->valid) return true;
+    return actual.valid && actual.scene_id == wanted->scene_id &&
+        actual.rendering_id == wanted->rendering_id && actual.origin_frame == wanted->origin_frame &&
+        actual.reference == wanted->reference &&
+        (!wanted->effect_id || actual.effect_id == wanted->effect_id) &&
+        (!wanted->object_id || actual.object_id == wanted->object_id);
+}
+
+// Filter callbacks and engine execute synchronously on the same thread.
+// Nesting restores the enclosing stamp; no pointers into host memory survive.
+inline thread_local Aul2RenderStamp current_render{};
+class RenderScope {
+    Aul2RenderStamp saved = current_render;
+public:
+    template<class Video>
+    RenderScope(const Video* video, uint32_t host) noexcept {
+        current_render = {};
+        if (host >= 2011400 && video && video->scene && video->object) {
+            const auto& s = *video->scene;
+            const auto& o = *video->object;
+            current_render = {s.rendering_id, o.effect_id, o.id, s.id, o.origin_frame,
+                              s.is_reference_frame() ? 1u : 0u, 1u};
+        }
+    }
+    ~RenderScope() { current_render = saved; }
+};
+
+// Producer holds its engine lock across validation, AddRef and metadata copy.
+// Callers needing a particular layer may also specify object_id or effect_id.
+inline ScopedSrvRef acquire_depth_at(const wchar_t* module, ID3D11Device* dev,
+                                     const Aul2RenderStamp& stamp, Aul2DepthInfo& info) noexcept {
+    info = {};
+    info.struct_size = sizeof(info);
+    auto fn = resolve_symbol<AcquireDepthFn>(module, "Aul2Box_AcquireDepth");
+    if (!fn || !dev) return {};
+    return ScopedSrvRef::attach(fn(dev, &stamp, &info));
+}
+
+inline ScopedSrvRef acquire_render_depth(ID3D11Device* dev, bool mesh, Aul2DepthInfo& info) noexcept {
+    const auto* module = mesh ? kModMesh3D : kModSmartFX;
+    Aul2RenderStamp stamp = current_render;
+    stamp.effect_id = stamp.object_id = 0;
+    if (resolve_symbol<AcquireDepthFn>(module, "Aul2Box_AcquireDepth")) {
+        return acquire_depth_at(module, dev, stamp, info);
+    }
+    // Legacy producers have no scene clock. Keep their old behavior only on
+    // hosts without a render identity, or for a direct v1 consumer.
+    if (stamp.valid && stamp.rendering_id != 0) return {};
+    info = {};
+    auto ref = query_srv_for_device(module, mesh ? kSym3DDepthSRV : kSymAIDepthSRV, dev);
+    if (ref) {
+        auto get = resolve_symbol<GetAovMetaFn>(module, kSymGetAovMeta);
+        info.meta.struct_size = sizeof(info.meta);
+        if (get) get(kAovChannelDepth, &info.meta);
+        info.encoding = mesh ? 1u : 2u;
     }
     return ref;
 }

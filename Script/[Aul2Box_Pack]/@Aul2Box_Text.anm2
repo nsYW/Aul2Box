@@ -635,7 +635,14 @@ local function get_order_rank(ci, total_n, ord, seed_v)
     return ci
 end
 
-local function run_cat_0()
+-- AviUtl2 binds named controls as locals. Pass the first control groups
+-- directly to keep each category below LuaJIT's 60 captured variable limit.
+local function run_cat_0(
+    preset, use_time_prog, progress, char_delay, char_order, auto_dur,
+    m0_start, m0_sync, p6_amp, p6_speed, p6_pad, p6_col1,
+    p6_col2, p6_alpha_bg, p6_reverse, out_dur, out_flip, spin_wait,
+    spin_vel, spin_dist, spin_ang, spin_ang_rnd, spin_const, spin_x,
+    spin_y, spin_z, p11_vel, p11_step, p11_zamp, p11_alp)
     local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
     local raw_num = safe_clamp(obj.num, 0, 100000, 1)
     local num = (raw_num <= 0) and 1 or math_floor(raw_num)
@@ -1168,7 +1175,12 @@ local function calc_rank6(ci, n, ord, sd)
     return ci
 end
 
-local function run_cat_1()
+local function run_cat_1(
+    tx_mode, tx_dur, tx_step, tx_ord, tx_sync, tx_seed,
+    tx_sp_dist, tx_sp_blur, tx_sp_h, tx_yy_rot, tx_yy_pow, tx_yy_self,
+    tx_rn_f, tx_rn_dy, tx_rn_sc, tx_rn_fade, tx_real_glyph, tx_rn_chars,
+    tx_rn_col, tx_py_frc, tx_py_amp, tx_py_pol, tx_su_frc, tx_su_ang,
+    tx_bd_dir, tx_bd_ang, tx_bd_sp, tx_bd_min, tx_bd_rot)
     local mode = math_floor(safe_clamp(tx_mode, 0, 9, 0))
     local dur_v = safe_clamp(tx_dur, -5.0, 5.0, 0.55)
     if math_abs(dur_v) < 0.01 then dur_v = (dur_v < 0.0) and -0.01 or 0.01 end
@@ -1731,9 +1743,19 @@ end
 
 local cat = math_floor(safe_clamp(ta_cat, 0, 2, 0))
 if cat == 0 then
-    run_cat_0()
+    run_cat_0(
+    preset, use_time_prog, progress, char_delay, char_order, auto_dur,
+    m0_start, m0_sync, p6_amp, p6_speed, p6_pad, p6_col1,
+    p6_col2, p6_alpha_bg, p6_reverse, out_dur, out_flip, spin_wait,
+    spin_vel, spin_dist, spin_ang, spin_ang_rnd, spin_const, spin_x,
+    spin_y, spin_z, p11_vel, p11_step, p11_zamp, p11_alp)
 elseif cat == 1 then
-    run_cat_1()
+    run_cat_1(
+    tx_mode, tx_dur, tx_step, tx_ord, tx_sync, tx_seed,
+    tx_sp_dist, tx_sp_blur, tx_sp_h, tx_yy_rot, tx_yy_pow, tx_yy_self,
+    tx_rn_f, tx_rn_dy, tx_rn_sc, tx_rn_fade, tx_real_glyph, tx_rn_chars,
+    tx_rn_col, tx_py_frc, tx_py_amp, tx_py_pol, tx_su_frc, tx_su_ang,
+    tx_bd_dir, tx_bd_ang, tx_bd_sp, tx_bd_min, tx_bd_rot)
 else
     run_cat_2()
 end
@@ -2016,6 +2038,10 @@ local function load_aul2box()
 end
 
 local G = load_aul2box()
+local function block(kind, limit)
+    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
+    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
+end
 if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
 
 local math_exp   = math.exp
@@ -2119,7 +2145,9 @@ local function release_mir_handle(st, nat_mod)
     st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
 end
 
-if not ast or (ast.frame ~= cur_frame and not is_ref_frame) then
+local first, duration = obj.frame_s or 0, obj.totalframe or 0
+local trimmed = ast and (first ~= ast.first or duration ~= ast.duration)
+if not ast or ((trimmed or ast.frame ~= cur_frame) and not is_ref_frame) then
     local nat = G.native()
     if not ast then
         local n_live, oldest_k, oldest_seq = 0, nil, math.huge
@@ -2139,13 +2167,16 @@ if not ast or (ast.frame ~= cur_frame and not is_ref_frame) then
     else
         ast.seq = _G._AUL2_BUS.ta_audio_seq
     end
-    if cur_frame < ast.frame or cur_frame == 0 then
+    ast.first, ast.duration = first, duration
+    if trimmed or cur_frame ~= ast.frame + 1 or cur_frame == 0 then
+        release_mir_handle(ast, nat)
+        ast.bins84, ast.sub, ast.kick, ast.mid, ast.high = {}, 0, 0, 0, 0
         ast.dyn = G.dynamics2_new(df, dz, dr, 0.0)
     end
     ast.frame = cur_frame
 
-    local ok_p, n_pcm, rate_p, pcm_buf = pcall(obj.getaudio, nil, "audiobuffer", "pcm", 2048)
-    local ok_s, n_spec, rate_s, spec_buf = pcall(obj.getaudio, nil, "audiobuffer", "spectrum", 512)
+    local ok_p, n_pcm, rate_p, pcm_buf = block("pcm", 2048)
+    local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 512)
     local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
     local sr_sig = math_floor(sr + 0.5)
 
