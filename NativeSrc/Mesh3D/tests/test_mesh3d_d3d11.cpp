@@ -30,6 +30,7 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/tests/d3d11_test_device.hpp"
 
 #include "pbr_main_vs_dxbc.hpp"
 #include "pbr_main_ps_dxbc.hpp"
@@ -858,50 +859,16 @@ FILTER_ITEM_SELECT* find_select_item(FILTER_PLUGIN_TABLE* ft, const wchar_t* nam
 
 int wmain(int argc, wchar_t** argv) {
     const wchar_t* dll_path = (argc >= 2) ? argv[1] : L"Mesh3D.aux2";
-    std::wprintf(L"=== Mesh3D.aux2 v1.0.0 Live Hardware D3D11 Verification Suite ===\n");
+    std::wprintf(L"=== Mesh3D.aux2 v1.0.0 D3D11 Verification Suite ===\n");
     std::wprintf(L"Target DLL: %ls\n", dll_path);
 
-    ID3D11Device*        raw_dev = nullptr;
-    ID3D11DeviceContext* raw_ctx = nullptr;
-    D3D_FEATURE_LEVEL    fl{};
-    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
-    const char* driver_name = "HARDWARE";
-    bool debug_layer = false;
-
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
-                                   D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
-    if (SUCCEEDED(hr)) {
-        debug_layer = true;
-    } else {
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                               D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
-                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
-    }
-    if (FAILED(hr)) {
-        driver_name = "WARP";
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-                               D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG, levels, 2,
-                               D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
-        if (SUCCEEDED(hr)) debug_layer = true;
-        else hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-                                    D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
-                                    D3D11_SDK_VERSION, &raw_dev, &fl, &raw_ctx);
-    }
-    CHECK(SUCCEEDED(hr) && raw_dev && raw_ctx, "Created real D3D11 device & immediate context");
-    if (FAILED(hr) || !raw_dev || !raw_ctx) return 1;
-
-    {
-        ComPtr<IDXGIDevice> dxgi_dev;
-        ComPtr<IDXGIAdapter> adapter;
-        DXGI_ADAPTER_DESC desc{};
-        if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(dxgi_dev.GetAddressOf()))) &&
-            SUCCEEDED(dxgi_dev->GetAdapter(adapter.GetAddressOf())) &&
-            SUCCEEDED(adapter->GetDesc(&desc))) {
-            std::wprintf(L"  [INFO] GPU Adapter=%ls | Driver=%hs | FL=0x%X | DebugLayer=%hs\n",
-                         desc.Description, driver_name, static_cast<unsigned>(fl), debug_layer ? "ON" : "OFF");
-        }
-    }
+    const bool force_warp = argc >= 3 && std::wcscmp(argv[2], L"--warp") == 0;
+    aul2::test::D3D11TestDevice test_device;
+    const bool created = test_device.create(force_warp);
+    CHECK(created, "Created D3D11 device and identified adapter");
+    if (!created) return 1;
+    auto* raw_dev = test_device.device.Get();
+    auto* raw_ctx = test_device.context.Get();
 
     HMODULE hmod = LoadLibraryW(dll_path);
     CHECK(hmod != nullptr, "LoadLibraryW(Mesh3D.aux2)");
@@ -1048,7 +1015,7 @@ int wmain(int argc, wchar_t** argv) {
         };
 
         CHECK(render_1080(true, 0), "Warm-up 1920x1080 4xMSAA + GPU IBL + 2048^2 PCSS + Min-Depth + XeGTAO");
-        render_1080(true, 1);
+        bool rendered = render_1080(true, 1);
 
         ComPtr<ID3D11Query> q_ev;
         D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 };
@@ -1067,15 +1034,19 @@ int wmain(int argc, wchar_t** argv) {
         constexpr int kBenchFrames = 20;
         auto t0 = std::chrono::high_resolution_clock::now();
         for (int i = 0; i < kBenchFrames; ++i) {
-            render_1080(true, i + 2);
+            rendered = render_1080(true, i + 2) && rendered;
         }
         sync_gpu();
         auto t1 = std::chrono::high_resolution_clock::now();
         double avg_ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / static_cast<double>(kBenchFrames);
         std::printf("  [BENCH] 1920x1080 4xMSAA PBR + Cubemap IBL + 2048^2 PCSS + Min-Depth + XeGTAO: %.3f ms/frame (%.1f FPS)\n",
                     avg_ms, 1000.0 / (std::max)(avg_ms, 0.001));
-        CHECK(avg_ms < 3.0 || std::strcmp(driver_name, "WARP") == 0,
-              "Hardware GPU 1920x1080 full pipeline frame time < 3.0 ms");
+        CHECK(rendered, "All 1080p full pipeline frames rendered");
+        if (test_device.software) {
+            std::puts("  [INFO] Software renderer: 3.0 ms hardware target is informational only");
+        } else {
+            CHECK(avg_ms < 3.0, "Hardware GPU 1920x1080 full pipeline frame time < 3.0 ms");
+        }
 
         auto img_sh = readback_fp16(raw_ctx, tex_1080.Get(), stg_1080.Get(), kW, kH);
         auto st_sh  = analyze_frame(img_sh);
@@ -1925,7 +1896,7 @@ int wmain(int argc, wchar_t** argv) {
         raw_ctx->ClearState();
         raw_ctx->Flush();
 
-        if (debug_layer) {
+        if (test_device.debug_layer) {
             ComPtr<ID3D11InfoQueue> iq;
             if (SUCCEEDED(raw_dev->QueryInterface(IID_PPV_ARGS(iq.GetAddressOf())))) {
                 UINT64 msg_cnt = iq->GetNumStoredMessages();
@@ -1951,9 +1922,9 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
 
-        ULONG ctx_rc = raw_ctx->Release();
+        ULONG ctx_rc = test_device.context.Reset();
         raw_ctx = nullptr;
-        ULONG dev_rc = raw_dev->Release();
+        ULONG dev_rc = test_device.device.Reset();
         raw_dev = nullptr;
         std::printf("  [INFO] Final Release refcounts: ctx_rc=%lu, dev_rc=%lu\n",
                     static_cast<unsigned long>(ctx_rc), static_cast<unsigned long>(dev_rc));
