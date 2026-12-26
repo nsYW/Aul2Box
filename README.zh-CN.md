@@ -13,7 +13,7 @@
 
 ---
 
-[第三轮宿主逐帧验证与兼容性说明](Docs/zh-CN/HOST_VALIDATION.md) · [第二轮深入验证与性能数据](Docs/zh-CN/DEEP_VALIDATION.md) · [第一轮修复、旧工程兼容开关与回归数据](Docs/zh-CN/REPAIR_VALIDATION.md)
+[第三轮宿主逐帧验证](Docs/zh-CN/HOST_VALIDATION.md) · [第二轮深入验证与性能数据](Docs/zh-CN/DEEP_VALIDATION.md)
 
 ## 实机 GPU 渲染画廊
 
@@ -29,7 +29,7 @@
 
 ## 核心统一架构
 
-所有数学、2D/3D 几何、色彩科学、缓动、零 GC 性能分析、HLSL 5.0 着色器与原生计算模块均收敛至**三大单一权威入口**（零重复核心库、零遗留桥接层）：
+所有数学、2D/3D 几何、色彩科学、缓动、零 GC 性能分析、HLSL 5.0 着色器与原生计算模块均收敛至**三大单一权威入口**（零重复核心库）：
 
 1. **`Script/aul2box.lua`（`local B = require("aul2box")`）** — 统一 **25 分区 / 274 个顶层符号** LuaJIT 2.1 核心库，整合 NaN 安全数学、3D 向量/四元数/双四元数/自动微分对偶数、3D 射影几何代数 `R_{3,0,1}` 马达 (`B.pga`)、Oklab/Oklch/JzAzBz/CIEDE2000 与 AgX/PBR Neutral 色调映射、Bishop RMF (`B.bishop_frame`)、GL5 有理 NURBS (`B.nurbs`)、欧拉螺线 (`B.clothoid`)、AE 级解析弹簧 (`B.spring`)、60+ 缓动、Philox/PCG32/IGN/R2/OpenSimplex2S/旋度/Worley 噪波、2D MLS-MPM (`B.mpm`)、零 GC 内存池与分析器 (`B.opt`)、跨层与创作模块（`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly`），以及**完整 2D 动态图形套件**：`B.vec2`、`B.mat2d`（含变换栈）、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、**36** 个 `B.sdf` IQ 2D 图元与 CSG/域算子、`B.mixbox` Kubelka-Munk 光谱颜料混色、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`（Flexbox/Grid/Anchor）、`B.geom2d_extra`（可见多边形、Truchet、Penrose、次级运动）与 `B.phys2d`。
 2. **`Script/aul2box_core.mod2`** — 统一 x64 C++20/AVX2 原生脚本模块（**213** 个导出函数 = 原 `183` + `2` 个经典图像处理接口 + `28` 个 2D 矢量/视觉/物理/生成导出，经 `obj.module("aul2box_core")` / `B.core()` 惰性绑定），**零链接** Lua DLL 符号，在 LuaJIT 2.1 与 `--script:lua` (Lua 5.1) 双 VM 下完全一致运行。
@@ -83,7 +83,7 @@ NVIDIA GeForce RTX 50 系列 · 32.0.16.2147 · MSVC 19.52 x64 Release · D3D11 
 
 全部脚本严格满足 AviUtl2 至多 1 级子目录规范（`Script/<子目录>/*.{anm2,obj2,tra2,cam2,scn2}`）、UTF-8 无 BOM，全量通过真实 `luaJIT.dll` 与 `fxc.exe /WX /Ges /O3` 校验（**41** 份 Script2 文件共内嵌 **331** 个 HLSL 5.0 着色器 = **326** 个 `ps_5_0` + **5** 个 `cs_5_0`）：
 
-- **`Script/[Aul2Box_Pack]/` — 28 个 `@Aul2Box_*` 套件 / 202 个「核心引擎 + 预设」统一 `@Section` 子脚本**，覆盖 AviUtl2 全部 **5** 大脚本类别（**17** `.anm2` / **143** 节、**8** `.obj2` / **44** 节、**1** `.scn2` / **6** 节、**1** `.cam2` / **4** 节、**1** `.tra2` / **5** 节），全面采用 `--select` + `--group@` + `--hide@` 动态参数 UI，将所有旗舰 HDR / GPU / 物理引擎收敛至单一统一菜单。旧工程的兼容范围与验证记录见[迁移说明](Docs/zh-CN/CLASSIC_COMPATIBILITY.md)。主要功能如下。
+- **`Script/[Aul2Box_Pack]/` — 28 个 `@Aul2Box_*` 套件 / 202 个「核心引擎 + 预设」统一 `@Section` 子脚本**，覆盖 AviUtl2 全部 **5** 大脚本类别（**17** `.anm2` / **143** 节、**8** `.obj2` / **44** 节、**1** `.scn2` / **6** 节、**1** `.cam2` / **4** 节、**1** `.tra2` / **5** 节），全面采用 `--select` + `--group@` + `--hide@` 动态参数 UI，将所有旗舰 HDR / GPU / 物理引擎收敛至单一统一菜单。主要功能如下。
   - **16 节可堆叠 `rikky` 风格粒子管线（`@Aul2Box_Particle.anm2`）**：由 `@粒子本体`（勾选 `待機合成`、支持 `個別ばらつき` 逐粒子微调）起手，自由叠加 12 种修饰器（`@発生パス`、`@寿命と表裏`、`@回転と向`、`@風と乱流`、`@集結と引力`、`@衝突バウンド`、`@変色と音`、`@軌跡と線`、`@粒子分裂`、`@粒子素材`［含 `動画素材`］、`@粒子衛星`、`@粒子時間場`），最后由 `@粒子出力`（全部 **18** 种粒子子动画 + `_G._AUL2_BUS.particle_hooks` 自定义 Hook `po_hook_id`）统一渲染；另含独立 `@粒子化崩解` 与 `@格子粒子`。
   - **零拷贝 GPU 亮度图 → 统一网点镂空与多边形遮罩引擎（`@Aul2Box_Mask.anm2`）**：`@輝度マップ保存` 将任意图层亮度/Alpha/RGB 存入 `cache:aul2_luma_1..16`（0 次 CPU 回读），供下游统一 `@ハーフトーン抜`（8 形状 `fwidth` 抗锯齿网点镂空 / 5 形状亮度图驱动多角马赛克遮罩 / 3–16 顶点多边形局部特效）与 `@図形マスク` 直接在显存采样；另含 `@高度合成`（48 种 HDR 混合 + BFS 透明油漆桶 + 市松棋盘透明 + 色抽出）、`@特殊クリップ`（含边界噪波虚化）、`@筆跡マスク`、`@背景差分抜` 与 `@滑らか縁取`。
   - **统一 HDR 全局光照、光学耀斑/重打光、电影调色、镜头散景/动感模糊与跨层总线引擎**：`@2D間接光`（全套 GfxCore Radiance Cascades GI + JFA SDF + 2.5D GTAO）、`@光学フレア`（光学镜头耀斑 / 宽银幕光条 / 2.5D PBR 法线重打光与虹彩 / 辉光重打光 / 棱镜光环）、`@シネマ調色`（AgX / GfxCore 电影后期 / 经典 RGB 色调 / 单色双色调 / 各向异性 Kuwahara 与颗粒）、`@レンズボケ`（薄透镜散景 / 3D 摄像机深度景深 / 移轴 / 深度图散景 / 自定义图像核散景）、`@動感ブラー`（方向 / 放射 / 旋转 / 轨迹自动速度模糊 / 单侧模糊）、`@画素3D展開`（6 面光照体素 / 3D 碎片散落 / 复古 2.5D 立体 / 多层深度挤出）、共享 3D 光源总线（`@3D光源` → `@3D材質光`）与扩展跨层协同总线（`@レイヤ連動駆動`、`@座標レイアウト槽`、`@バス追従配置`、`@共有バッファ` 60 帧环缓与复制链接、`@中点無視設定` → `@中点無視`）。
@@ -94,20 +94,9 @@ NVIDIA GeForce RTX 50 系列 · 32.0.16.2147 · MSVC 19.52 x64 Release · D3D11 
 
 ---
 
-## 一键安装与 4 份拖放即装 `.au2pkg.zip` 发行包
+## 安装方法
 
-### 方式一：一键 PowerShell 安装器（`install_aul2box.ps1`）
-自动探测 AviUtl2 数据目录（`C:\ProgramData\aviutl2` 或便携版 `data\`），覆盖前自动时间戳备份，绝不触碰第三方插件与 AviUtl2 基础语言文件，并支持开发者 NTFS 软链热重载（`-DevLink`）与清单级干净卸载（`-Uninstall`）：
-
-```powershell
-.\install_aul2box.ps1                      # 一键安装完整版（或双击 install_aul2box.bat）
-.\install_aul2box.ps1 -Tier Core           # 选择 Core / Studio / PerfOpt 分级
-.\install_aul2box.ps1 -DevLink             # 开发者模式：创建 NTFS 目录联接直接联动 Git 仓库
-.\install_aul2box.ps1 -Uninstall           # 仅精准移除清单记录的 Aul2Box 文件
-```
-
-### 方式二：从 [GitHub Releases](https://github.com/nsYW/Aul2Box/releases) 拖放安装 `.au2pkg.zip`
-下载所需版本，**直接将 `.au2pkg.zip` 拖放到 AviUtl2 主窗口**，按弹窗确认并重启即可完成安装或原地升级（全包声明 `uninstallSubFolderFile=1` 支持一键卸载）：
+从 [GitHub Releases](https://github.com/nsYW/Aul2Box/releases) 下载所需的 `.au2pkg.zip`，**将压缩包直接拖入 AviUtl2 主窗口**，按提示确认并重启。首次安装建议选择 **Complete**。
 
 | 发行包名称 | 包含核心组件 | 适用人群 |
 |---|---|---|

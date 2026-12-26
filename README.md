@@ -27,7 +27,7 @@ Real GPU-rendered outputs generated directly by Aul2Box's native D3D11 FP16 & HL
 
 ## Architecture Highlights
 
-All core math, 2D/3D geometry, color science, easing, zero-GC profiling, HLSL 5.0 shaders, and native compute modules converge into **three single canonical entry points** (zero duplicated core libraries, zero legacy shims):
+All core math, 2D/3D geometry, color science, easing, zero-GC profiling, HLSL 5.0 shaders, and native compute modules converge into **three single canonical entry points** (zero duplicated core libraries):
 
 1. **`Script/aul2box.lua` (`local B = require("aul2box")`)** — Unified **25-section / 274 top-level symbol** LuaJIT 2.1 core library covering NaN-safe math, 3D Vec3/Quat/DualQuat/Dual AD, 3D Projective Geometric Algebra `R_{3,0,1}` Motors (`B.pga`), Oklab/Oklch/JzAzBz/CIEDE2000 & AgX/PBR Neutral tone mapping, Bishop RMF (`B.bishop_frame`), GL5 rational NURBS (`B.nurbs`), Clothoids (`B.clothoid`), AE-grade analytical springs (`B.spring`), 60+ easings, Philox/PCG32/IGN/R2/OpenSimplex2S/Curl/Worley noise, 2D MLS-MPM (`B.mpm`), zero-GC pools & profiler (`B.opt`), cross-layer bus & creative helpers (`B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`), plus a **complete 2D Motion-Graphics Suite**: `B.vec2`, `B.mat2d` (with stack), `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, **36** `B.sdf` IQ 2D primitives & CSG/domain ops, `B.mixbox` Kubelka-Munk spectral pigment mixing, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d` (Flexbox/Grid/Anchor), `B.geom2d_extra` (visibility polygon, Truchet, Penrose, secondary motion), and `B.phys2d`.
 2. **`Script/aul2box_core.mod2`** — Unified x64 C++20/AVX2 native script module (**213** exported functions = `183` core + `2` classic filters + `28` new 2D vector/vision/physics/generation exports via `obj.module("aul2box_core")` / `B.core()`), linking **zero** Lua DLL symbols so it runs identically under both LuaJIT 2.1 and `--script:lua` (Lua 5.1).
@@ -81,7 +81,7 @@ Native kernel measurements exclude timeline playback, compositing outside the te
 
 All scripts strictly obey AviUtl2's maximum 1-level subfolder rule (`Script/<Folder>/*.{anm2,obj2,tra2,cam2,scn2}`), UTF-8 without BOM, and pass live `luaJIT.dll` + `fxc.exe /WX /Ges /O3` verification (**331** embedded HLSL 5.0 shaders = **326** `ps_5_0` + **5** `cs_5_0` across **41** Script2 files):
 
-- **`Script/[Aul2Box_Pack]/` — 28 `@Aul2Box_*` Bundles / 202 Unified Preset-Driven `@Section` Sub-Scripts** across all **5** AviUtl2 categories (**17** `.anm2` / **143** `@`, **8** `.obj2` / **44** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **5** `@`), adopting a "Core Engine + Preset" dynamic UI architecture (`--select` + `--group@` + `--hide@`) that unifies all flagship HDR/GPU/physics engines into one menu with selectable compatibility modes. See the [AviUtl1 migration notes in Chinese](Docs/zh-CN/CLASSIC_COMPATIBILITY.md) for tested cases and limitations.
+- **`Script/[Aul2Box_Pack]/` — 28 `@Aul2Box_*` Bundles / 202 Unified Preset-Driven `@Section` Sub-Scripts** across all **5** AviUtl2 categories (**17** `.anm2` / **143** `@`, **8** `.obj2` / **44** `@`, **1** `.scn2` / **6** `@`, **1** `.cam2` / **4** `@`, **1** `.tra2` / **5** `@`), adopting a "Core Engine + Preset" dynamic UI architecture (`--select` + `--group@` + `--hide@`) that unifies all flagship HDR/GPU/physics engines into one menu.
   - **16-Section Stackable `rikky`-Style Particle Pipeline (`@Aul2Box_Particle.anm2`)**: `@粒子本体` (deferred emit + per-particle jitter `個別ばらつき`) → stack any of 12 modifiers (`@発生パス`, `@寿命と表裏`, `@回転と向`, `@風と乱流`, `@集結と引力`, `@衝突バウンド`, `@変色と音`, `@軌跡と線`, `@粒子分裂`, `@粒子素材` incl. Video Source `動画素材`, `@粒子衛星`, `@粒子時間場`) → `@粒子出力` (all **18** sub-animations + `_G._AUL2_BUS.particle_hooks` custom hook `po_hook_id`), plus standalone `@粒子化崩解` & `@格子粒子`.
   - **Zero-Copy GPU Luma Map → Unified Halftone & Polygon Mask Engine (`@Aul2Box_Mask.anm2`)**: `@輝度マップ保存` (`cache:aul2_luma_1..16`) feeds unified `@ハーフトーン抜` (8-shape `fwidth`-antialiased Halftone Cutout / 5-shape Polygon Mosaic Mask w/ Luma Map / 3–16-vertex Polygon Local Effect) and `@図形マスク` directly in VRAM with 0 CPU readbacks, alongside `@高度合成` (48 HDR blends + BFS Transparent Bucket Fill + Checkerboard Alpha + Color Extract), `@特殊クリップ` (incl. Edge Noise Blur), `@筆跡マスク`, `@背景差分抜`, and `@滑らか縁取`.
   - **Unified HDR GI, Optical Flare/Relight, Cinema Post, Bokeh/Motion Blur, 3D Voxel & Cross-Layer Bus Engines**: `@2D間接光` (full GfxCore Radiance Cascades GI + JFA SDF + 2.5D GTAO), `@光学フレア` (Optical Lens Flare / Anamorphic / 2.5D PBR Relighting + Iridescence / Glow Relight / Prism Halo), `@シネマ調色` (AgX / GfxCore Cinema Post / Classic RGB / Mono-Duotone / Aniso Kuwahara & Grain), `@レンズボケ` (Thin-Lens Bokeh / Camera DOF / Tilt-Shift / Depth-Map Bokeh / Custom Image Kernel Bokeh), `@動感ブラー` (Directional / Radial / Rotational / Auto-Velocity Motion Blur / One-Side Blur), `@画素3D展開` (6-Face Lit Voxels / 3D Shatter / Retro 2.5D Extrude / Multi-Layer Depth Stack), shared 3D lighting bus (`@3D光源` → `@3D材質光`), and expanded cross-layer bus suite (`@レイヤ連動駆動`, `@座標レイアウト槽`, `@バス追従配置`, `@共有バッファ` 60-frame ring history & clone link, `@中点無視設定` → `@中点無視`).
@@ -92,20 +92,9 @@ All scripts strictly obey AviUtl2's maximum 1-level subfolder rule (`Script/<Fol
 
 ---
 
-## 1-Click Install & 4 Drag-and-Drop `.au2pkg.zip` Release Tiers
+## Installation
 
-### Option 1: 1-Click PowerShell Installer (`install_aul2box.ps1`)
-Auto-detects AviUtl2 (`C:\ProgramData\aviutl2` or portable `data\`), creates timestamped backups, preserves third-party plugins & base AviUtl2 language files, and supports live developer NTFS junctions (`-DevLink`) and manifest-tracked clean uninstall (`-Uninstall`):
-
-```powershell
-.\install_aul2box.ps1                      # 1-click Complete install (or double-click install_aul2box.bat)
-.\install_aul2box.ps1 -Tier Core           # Install Core / Studio / PerfOpt tier
-.\install_aul2box.ps1 -DevLink             # Developer mode: NTFS junctions to Git clone
-.\install_aul2box.ps1 -Uninstall           # Cleanly remove only Aul2Box manifest files
-```
-
-### Option 2: Drag-and-Drop `.au2pkg.zip` from [GitHub Releases](https://github.com/nsYW/Aul2Box/releases)
-Download your chosen tier and **drag-and-drop the `.au2pkg.zip` directly onto the AviUtl2 window**, confirm the prompt, and restart AviUtl2 (all 4 tiers declare `uninstallSubFolderFile=1` for one-click removal):
+Download an `.au2pkg.zip` package from [GitHub Releases](https://github.com/nsYW/Aul2Box/releases). **Drag the archive into the main AviUtl2 window**, confirm the installation, and restart AviUtl2. For a first installation, we recommend **Complete**.
 
 | Release Package | Included Components | Best For |
 |---|---|---|
