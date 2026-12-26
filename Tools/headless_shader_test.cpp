@@ -380,6 +380,14 @@ std::vector<ShaderCase> build_flagship_cases() {
     cases.push_back({ "@Aul2Box_Shader.anm2", "conformal_lens", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.0f, 0.25f, 0.08f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f } });
 
+    constexpr auto motion = "[Aul2Box_Pack]/@Aul2Box_Motion.anm2";
+    for (float angle : {0.55f, -0.55f}) {
+        cases.push_back({motion, "ps_mot_split_tear", false, true, true, 0,0,0,0,0,
+            {W,H,.45f,angle,52,.24f,12,0,0,101,.2f,.7f,1,1.6f,0,0},
+            angle > 0 ? "split_tear" : "split_tear_reverse"});
+    }
+    cases.push_back({motion, "ps_mot_sv_shade", false, true, true, 0,0,0,0,0,
+        {W,H,0,.55f,120,.35f,0,0,0,40,0,0}, "scroll_front"});
     constexpr auto lens = "[Aul2Box_Pack]/@Aul2Box_Lens.anm2";
     for (float aa : {0.0f, 1.0f}) {
         cases.push_back({lens, "conformal_local_ps", false, true, true, 0,0,0,0,0,
@@ -761,6 +769,8 @@ int main(int argc, char** argv) {
                 ID3D11RenderTargetView* rtvs[1] = { rtv.Get() };
                 ID3D11ShaderResourceView* srvs[3] = { composite ? ink_srv.Get() : srv0.Get(), srv1.Get(), srv2.Get() };
                 ID3D11SamplerState* samps[1] = { sampler0.Get() };
+                const bool tear = std::strcmp(sc.entry, "ps_mot_split_tear") == 0;
+                if (tear) srvs[0] = solid_srv.Get();
                 const bool conformal = std::strcmp(sc.entry, "conformal_local_ps") == 0;
                 const bool identity = conformal && sc.cbuf[2] == 0 && sc.cbuf[11] == 0;
                 if (conformal) {
@@ -807,6 +817,20 @@ int main(int argc, char** argv) {
                             static_cast<const uint8_t*>(mapped.pData)+(kTestH/2)*mapped.RowPitch);
                         exec_ok = exec_ok && mid[(kTestW/2)*4+3] == ink[3] &&
                                   st.alpha_pos_px > kTestW*kTestH/3 && st.alpha_pos_px < kTestW*kTestH*95/100;
+                    }
+                    if (tear) {
+                        // Bound the entire wavy seam, then check the untouched border on both sides.
+                        const float angle = sc.cbuf[3];
+                        const float limit = sc.cbuf[2]*sc.cbuf[4] + sc.cbuf[5]*kTestH*.08f*1.45f + 2.f;
+                        for (uint32_t y = 0; y < kTestH; ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (uint32_t x = 0; x < kTestW; ++x) {
+                                const float d = (y+.5f-kTestH*.5f)*std::cos(angle) - (x+.5f-kTestW*.5f)*std::sin(angle);
+                                if (std::abs(d) > limit && row[4*x+3] != ink[3]) exec_ok = false;
+                                if (std::abs(d) < 3.f && row[4*x+3] != 0) exec_ok = false;
+                            }
+                        }
                     }
                     if (std::strcmp(sc.entry, "alpha_halftone_mask") == 0) {
                         double sum = 0;

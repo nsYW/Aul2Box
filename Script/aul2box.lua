@@ -11518,4 +11518,47 @@ function B.register_particle(kind, id, callback)
     return true
 end
 
+-- Tile boundaries are shared in source pixels. Each local rotation is about
+-- the tile centre, so neither rotation nor scale changes its motion path.
+function B.draw_split_tiles(o, w, h, count, transform)
+    local size = math.max(1, math.ceil(math_max(w, h) / math_min(count, 64)))
+    local nx, ny = math.ceil(w / size), math.ceil(h / size)
+    local batch, drawn = {}, false
+    local function flush()
+        if #batch == 0 then return end
+        o.drawpoly(batch, 4, 1.0)
+        batch, drawn = {}, true
+    end
+    for j = 0, ny - 1 do
+        local t, b = j * size, math_min(h, (j + 1) * size)
+        local v0, v1 = t / h, b / h
+        for i = 0, nx - 1 do
+            local l, r = i * size, math_min(w, (i + 1) * size)
+            local dx, dy, dz, zoom, rx, ry, rz, alpha = transform(i, j, nx, ny)
+            if alpha > 1e-5 and zoom > 1e-5 then
+                local cx, cy = (l + r - w) * 0.5 + dx, (t + b - h) * 0.5 + dy
+                local a, b2, c = rx * DEG2RAD, ry * DEG2RAD, rz * DEG2RAD
+                local sx, sy, sz = math_sin(a), math_sin(b2), math_sin(c)
+                local ax, ay, az = math_cos(a), math_cos(b2), math_cos(c)
+                local hw, hh = (r - l) * 0.5 * zoom, (b - t) * 0.5 * zoom
+                local xx, xy, xz = hw * ay * az, hw * ay * sz, -hw * sy
+                local yx, yy, yz = hh * (sx * sy * az - ax * sz), hh * (sx * sy * sz + ax * az), hh * sx * ay
+                local u0, u1 = l / w, r / w
+                if alpha < 1.0 then flush() end
+                local n = #batch
+                batch[n+1] = {cx-xx-yx, cy-xy-yy, dz-xz-yz, u0,v0}
+                batch[n+2] = {cx+xx-yx, cy+xy-yy, dz+xz-yz, u1,v0}
+                batch[n+3] = {cx+xx+yx, cy+xy+yy, dz+xz+yz, u1,v1}
+                batch[n+4] = {cx-xx+yx, cy-xy+yy, dz-xz+yz, u0,v1}
+                if alpha < 1.0 then
+                    o.drawpoly(batch, 4, alpha)
+                    batch, drawn = {}, true
+                elseif #batch >= 1024 then flush() end
+            end
+        end
+    end
+    flush()
+    if not drawn then o.alpha = 0.0 end
+end
+
 return B

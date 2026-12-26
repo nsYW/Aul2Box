@@ -28,6 +28,10 @@ CASES = {
     "warp": ("Lens.anm2", "等角変形"),
     "parallax": ("LayerBus.anm2", "視差配置"),
     "orbit": ("Motion.anm2", "周回と軌道"),
+    "reveal": ("Motion.anm2", "定番登場"),
+    "split": ("Motion.anm2", "分割登場"),
+    "scroll": ("Motion.anm2", "巻物と渦3D"),
+    "burst": ("Motion.anm2", "弾幕と追向"),
     "text_fx": ("Text.anm2", "TA定番演出"),
     "variable": ("Utility.anm2", "可変動画"),
     "brush": ("Mask.anm2", "筆跡マスク"),
@@ -71,6 +75,65 @@ local function sample()
     local o=__aul2_make_obj(9,120,9/60,2,false)
     o.framerate=60
     return o
+end
+do
+    local function mesh(key,settings)
+        local o,verts=sample(),{}
+        o.w,o.h,o.screen_w,o.screen_h=320,180,320,180
+        o.getpixel=function() return o.w,o.h end
+        o.drawpoly=function(v,n)
+            assert(n==4 and #v%4==0)
+            for _,pt in ipairs(v) do verts[#verts+1]=pt end
+        end
+        run(key,o,settings)
+        return verts
+    end
+    local function block(settings)
+        settings.sp_mode,settings.sp_step,settings.sp_tiles=4,0,8
+        return mesh("split",settings)
+    end
+    local plain=block({sp_dy=0})
+    local move=block({})
+    local spin=block({sp_dy=0,sp_rz=90})
+    local scale=block({sp_dy=0,sp_zoom=0})
+    assert(#plain==8*5*4 and #move==#plain)
+    assert(plain[2][1]-plain[1][1]==40 and plain[4][2]-plain[1][2]==40)
+    assert(move[1][2]<plain[1][2] and move[1][2]==move[2][2])
+    assert(spin[1][2]~=spin[2][2] and math.abs(spin[1][1]+spin[3][1]+280)<1e-6)
+    assert(scale[2][1]-scale[1][1]<40 and scale[2][2]==scale[1][2])
+    assert(plain[#plain-1][4]==1 and plain[#plain-1][5]==1)
+    local classic=mesh("reveal",{km_type=3,km_cut=1,km_prog=80})
+    assert(#classic==#plain and #mesh("reveal",{km_type=3,km_prog=80})==8*4)
+    for _,ang in ipairs({0,45,90,180,270}) do
+        local o,allocated,points=sample(),{object=true},0
+        o.copybuffer=function(dst,src) assert(allocated[src]); allocated[dst]=true end
+        o.pixelshader=function(_,dst,src)
+            assert(allocated[dst] and allocated[src],"unsized roll buffer")
+        end
+        o.drawpoly=function(verts) points=points+#verts end
+        run("scroll",o,{sv_ang=ang,sv_bsrc=2,sv_rad=8,sv_prog=75})
+        assert(points>0 and allocated["cache:aul2_sv_front"])
+    end
+    for mode=0,1 do
+        local function first(options)
+            local o,count,scale,radius=sample(),0
+            o.frame,o.time,o.screen_w,o.screen_h=0,0,1280,720
+            o.getpixel=function() return 1280,720 end
+            o.draw=function(x,y,_,s) count=count+1; scale=s; radius=math.sqrt(x*x+y*y) end
+            options.dm_mode=mode
+            run("burst",o,options)
+            assert(count==32)
+            return scale,radius
+        end
+        local zoom,r=first({})
+        assert(zoom>0 and zoom<1 and r>0)
+        zoom,r=first({dm_radius=0,dm_size=100})
+        assert(zoom==1 and r==0)
+    end
+    local o=sample()
+    o.getvalue=function(k,t) return k=="z" and 50*t or 0 end
+    run("burst",o,{dm_mode=3,dm_pitch=1})
+    assert(math.abs(o.rx+90)<1e-6)
 end
 do
     for _,case in ipairs({

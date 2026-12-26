@@ -565,7 +565,7 @@ def gate2_hygiene_aul2_docs(
         ".aul2", ".md", ".py", ".yml", ".yaml", ".json",
         ".ps1", ".bat", ".cpp", ".hpp", ".h", ".hlsl", ".hlsli", ".txt", ".def",
     }
-    skip_dirs = {".git", "build_obj", "build_cmake", "ThirdParty", "__pycache__"}
+    skip_dirs = {".git", "build_obj", "build_cmake", "Release", "ThirdParty", "__pycache__"}
 
     files_checked = 0
     # Ignore CMake output at any depth, including user-selected build directories.
@@ -1533,6 +1533,7 @@ EXPECTED_VISUAL_CASES = sorted("""
 jfa_seed rc_prepare god_rays caustics
 perlin_worley simplex2s_fbm dither_bluenoise conformal_lens
 mobius mobius_aa droste droste_aa mobius_identity
+split_tear split_tear_reverse scroll_front
 kawase_down tonemap_color spectral_ca kuwahara_tensor
 auto_normal relight_pbr ssr_2d gtao_25d
 curl_warp page_curl cas_sharpen_local glint_local_ps

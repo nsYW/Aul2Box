@@ -19,6 +19,14 @@
 --hide@km_freq:km_type==0
 --hide@km_freq:km_type==2
 --hide@km_freq:km_type>4
+--select@km_cut:分割形状=0,帯状=0,正方形=1
+--hide@km_cut:km_type~=3
+--track@km_tile_zoom:開始倍率,0,400,100,1
+--hide@km_tile_zoom:km_type~=3
+--hide@km_tile_zoom:km_cut==0
+--track@km_tile_rot:個別回転,-720,720,0,1
+--hide@km_tile_rot:km_type~=3
+--hide@km_tile_rot:km_cut==0
 --track@km_damp:減衰弾性,0.05,2.5,0.38,0.01
 --hide@km_damp:km_type~=1
 --track@km_ang:角度,-360,360,0,0.5
@@ -221,8 +229,13 @@ local TWO_PI     = math_pi * 2.0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
 local B = load_aul2box()
 
@@ -399,6 +412,24 @@ elseif pr == 3 then
     local horiz = (axis_m == 0 or axis_m == 2)
     local verts, vn = {}, 0
     local slide_dist = (horiz and w or h) * 0.85 * amp
+    if km_cut == 1 then
+        if prog >= 1.0 then return end
+        local zoom = safe_clamp(km_tile_zoom, 0, 400, 100) * 0.01
+        local rot = safe_clamp(km_tile_rot, -720, 720, 0)
+        B.draw_split_tiles(obj, w, h, n, function(i, j, nx, ny)
+            local delay = hash01(j * nx + i, 81, seed_v) * 0.45
+            if axis_m == 3 then
+                local x, y = (i + 0.5) / nx - 0.5, (j + 0.5) / ny - 0.5
+                delay = math_sqrt(x*x + y*y) * 0.64
+            end
+            local p = sat01((prog - delay) / (1.0 - delay))
+            local r = (1.0 - p) ^ 3
+            local sign = (axis_m == 2 and (i+j) % 2 == 1) and -1.0 or 1.0
+            local d = slide_dist * r * sign
+            return horiz and d or 0, horiz and 0 or d, 0, 1 + (zoom-1)*r, 0, 0, rot*r, 1-r
+        end)
+        return
+    end
     for i = 0, n - 1 do
         local u_idx = (n > 1) and (i / (n - 1)) or 0.0
         local delay = (axis_m == 3) and (math_abs(u_idx - 0.5) * 0.9) or (u_idx * 0.45)
@@ -3377,13 +3408,15 @@ float4 ps_mot_split_tear(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     float infl = max(min(W, H) * 0.55f, gapH * 1.85f);
     float sgn = (dv >= 0.0f) ? 1.0f : -1.0f;
     float excess = max(absDv - gapH, 0.0f);
-    float compRatio = saturate(excess / max(infl, 1.0f));
-    float warpedAbs = gapH * (1.0f - (1.0f - compRatio) * (1.0f - compRatio)) + excess - gapH * (1.0f - compRatio);
-    float srcV = seamY + sgn * max(warpedAbs, 0.0f);
-    float2 srcPx = ctr + float2(uAlong * ca - srcV * sa, uAlong * sa + srcV * ca);
-    float2 suv = srcPx / float2(W, H);
-    if (suv.x < 0.0f || suv.x > 1.0f || suv.y < 0.0f || suv.y > 1.0f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-
+    // Shorten the inverse displacement where the seam crosses the image border.
+    float2 toward = sgn * float2(sa, -ca);
+    float2 dims = float2(W, H);
+    float2 margin = lerp(pos.xy, dims - pos.xy, step(0.0f, toward));
+    float2 travel = margin / max(abs(toward), 1e-6f);
+    float room = min(travel.x, travel.y);
+    float shift = gapH * (1.0f - smoothstep(0.0f, infl, excess));
+    shift *= saturate(room / max(absDv, 1.0f));
+    float2 suv = (pos.xy + toward * shift) / dims;
     float4 samp = src.SampleLevel(smp, suv, 0.0f);
     float sa_v = ((asuint(samp.a) & 0x7F800000u) != 0x7F800000u) ? saturate(samp.a) : 0.0f;
     float edgeAA = smoothstep(gapH - 1.0f, gapH + 1.5f, absDv);
@@ -4026,13 +4059,30 @@ else
 end
 
 @分割登場
---information:Aul2Box 分割登場 (スライス・3D回転・四角格子・明滅 入退場4種完備)
+--information:Aul2Box 分割登場 (帯・正方形・3D回転・四角散開・明滅)
 --label:Aul2Box\動き演出
 --require:2003500
---select@sp_mode:方式=0,スライス=0,回転=1,四角=2,明滅=3
+--select@sp_mode:方式=0,スライス=0,正方形=4,回転=1,四角=2,明滅=3
 --track@sp_dur:時間秒,-5,5,0.8,0.01
 --track@sp_step:間隔秒,0,5,0.08,0.01
 --track@sp_div:分割数,1,200,8,1
+--hide@sp_div:sp_mode==4
+--track@sp_tiles:長辺分割,1,64,8,1
+--hide@sp_tiles:sp_mode~=4
+--track@sp_dx:移動X率,-400,400,0,1
+--hide@sp_dx:sp_mode~=4
+--track@sp_dy:移動Y率,-400,400,-100,1
+--hide@sp_dy:sp_mode~=4
+--trackgroup@sp_dx,sp_dy:移動XY率
+--track@sp_zoom:開始倍率,0,400,100,1
+--hide@sp_zoom:sp_mode~=4
+--track@sp_rx:個別X回転,-720,720,0,1
+--hide@sp_rx:sp_mode~=4
+--track@sp_ry:個別Y回転,-720,720,0,1
+--hide@sp_ry:sp_mode~=4
+--track@sp_rz:個別Z回転,-720,720,0,1
+--hide@sp_rz:sp_mode~=4
+--trackgroup@sp_rx,sp_ry,sp_rz:個別回転
 --select@sp_ord:順序=0,順方向=0,逆方向=1,中央から=2,両端から=3,ランダム=4
 --hide@sp_ord:sp_mode==3
 --check@sp_vdir:縦移動,0
@@ -4041,14 +4091,17 @@ end
 --hide@sp_vcut:sp_mode>1
 --check@sp_alt:交互,0
 --hide@sp_alt:sp_mode==2
+--hide@sp_alt:sp_mode==4
 --track@sp_pow:加減速,1,5,2,0.1
 --hide@sp_pow:sp_mode==3
 --track@sp_dist:登場距離,0,400,100,1
 --hide@sp_dist:sp_mode==1
 --hide@sp_dist:sp_mode==3
+--hide@sp_dist:sp_mode==4
 --track@sp_rot:回転角,-720,720,180,1
 --hide@sp_rot:sp_mode==0
 --hide@sp_rot:sp_mode==3
+--hide@sp_rot:sp_mode==4
 --track@sp_ang:方向角,-360,360,0,0.5
 --hide@sp_ang:sp_mode~=2
 --track@sp_scat:散らばり,0,360,60,1
@@ -4079,6 +4132,17 @@ local function safe_num(v, lo, hi, def)
     return v
 end
 
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
+end
+
 local function h01_sp(a, b, sd)
     local h = ((a % 32749) * 1597 + (b % 32749) * 3571 + (sd % 32749) * 7919) % 32749
     h = (h * h + h * 251 + 17) % 32749
@@ -4088,7 +4152,7 @@ end
 local w, h = obj.getpixel()
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
 
-local mode  = math_floor(safe_num(sp_mode, 0, 3, 0))
+local mode  = math_floor(safe_num(sp_mode, 0, 4, 0))
 local dur   = safe_num(sp_dur, -5.0, 5.0, 0.8)
 local step  = safe_num(sp_step, 0.0, 5.0, 0.08)
 local n     = math_floor(safe_num(sp_div, 1, 200, 8))
@@ -4167,7 +4231,32 @@ local function eval_r(delay_s, max_delay)
     return r ^ pwr
 end
 
-if mode == 0 then
+if mode == 4 then
+    local tiles = math_floor(safe_num(sp_tiles, 1, 64, 8))
+    local max_d = step * (tiles - 1)
+    if (not is_exit and cur_t >= abs_dur + max_d) or (is_exit and cur_t <= tot_t - abs_dur - max_d) then return end
+    local dx = safe_num(sp_dx, -400, 400, 0) * sw * 0.01
+    local dy = safe_num(sp_dy, -400, 400, -100) * sh * 0.01
+    local zoom = safe_num(sp_zoom, 0, 400, 100) * 0.01
+    local rx = safe_num(sp_rx, -720, 720, 0)
+    local ry = safe_num(sp_ry, -720, 720, 0)
+    local rz = safe_num(sp_rz, -720, 720, 0)
+    local B = load_aul2box()
+    B.draw_split_tiles(obj, w, h, tiles, function(i, j, nx, ny)
+        local u = order_u(i+j, nx+ny-1)
+        if ord == 4 then u = h01_sp(j*nx+i+1, 53, sd)
+        elseif ord == 2 or ord == 3 then
+            local x, y = 2*i-nx+1, 2*j-ny+1
+            local radius = math_sqrt(x*x+y*y)
+            local rmin = math_sqrt((nx+1)%2 + (ny+1)%2)
+            local rmax = math_sqrt((nx-1)^2 + (ny-1)^2)
+            u = (radius-rmin) / math_max(1e-6, rmax-rmin)
+            if ord == 3 and rmax > rmin then u = 1.0-u end
+        end
+        local r = eval_r(u * max_d, max_d)
+        return dx*r, dy*r, z_off*r, 1+(zoom-1)*r, rx*r, ry*r, rz*r, fade and (1-r) or 1
+    end)
+elseif mode == 0 then
     -- Slice split entry/exit
     local max_d = step * math_max(0, n - 1)
     local verts, vn = {}, 0
@@ -5179,7 +5268,7 @@ cbuffer constant0 : register(b0) {
     float isInv;
     float passBack;
     float corrV;
-    float pad0;
+    float rollAngle;
     float openAng;
 };
 
@@ -5204,8 +5293,9 @@ float4 ps_mot_sv_shade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 
     if (modeId < 0.5f) {
         // Mode 0: Archimedean spiral scroll (front + back normal-based shading + roll contact shadow)
-        float span = (isVert > 0.5f) ? H : W;
-        float u = (isVert > 0.5f) ? uv.y : uv.x;
+        float2 axis = float2(cos(rollAngle), sin(rollAngle));
+        float span = dot(abs(axis), float2(W, H));
+        float u = 0.5f + dot((uv - 0.5f) * float2(W, H), axis) / span;
         float cutU = safe_sv(prog, 0.0f, 1.0f);
         float R = max(safe_sv(radD, 8.0f, 2000.0f), 8.0f);
         float dFlat = (isInv > 0.5f) ? ((u - cutU) * span) : ((cutU - u) * span);
@@ -5219,7 +5309,7 @@ float4 ps_mot_sv_shade(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
             float sgnDir = (isInv > 0.5f) ? 1.0f : -1.0f;
             float st = sin(th);
             float ct = cos(th);
-            float3 N = (isVert > 0.5f) ? float3(0.0f, st * sgnDir, -ct) : float3(st * sgnDir, 0.0f, -ct);
+            float3 N = float3(axis * (st * sgnDir), -ct);
             if (passBack > 0.5f) N = -N;
             float ndl = saturate(dot(N, L));
             float ndh = saturate(dot(N, Hv));
@@ -5495,7 +5585,9 @@ if mode == 3 then
 
 elseif mode == 0 then
     local Nw = math_max(8, math_min(160, div_n))
-    local use_arb = (math_abs(ang_u % 90.0) > 0.05)
+    local axis = eff_ang % 360.0
+    is_v = axis == 90.0
+    local use_arb = axis ~= 0.0 and not is_v
     local ca_r, sa_r = math_cos(eff_rad), math_sin(eff_rad)
     local span = use_arb and (2.0 * (math_abs(hw * ca_r) + math_abs(hh * sa_r))) or (is_v and h or w)
     local step = span / Nw
@@ -5524,6 +5616,32 @@ elseif mode == 0 then
         end
     end
 
+    local function prepare_roll(need_back)
+        local original = "cache:aul2_sv_orig"
+        obj.copybuffer(original, "object")
+        local function shade(target, source, back)
+            -- AviUtl2 uses the destination cache size for a shader pass.
+            obj.copybuffer(target, source)
+            if has_ps and shd > 1e-4 then
+                obj.pixelshader("ps_mot_sv_shade", target, source, {
+                    w, h, 0.0, prog, R, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0,
+                    back, corr, eff_rad, 0.0
+                }, "copy", "clamp")
+            end
+        end
+        shade("cache:aul2_sv_front", original, 0.0)
+        if need_back then
+            local source = original
+            if bsrc == 3 then
+                if obj.copybuffer("cache:aul2_sv_braw", resolve_sv_bcache()) ~= false then source = "cache:aul2_sv_braw" end
+            elseif bsrc == 4 and load_sv_bfile(sv_bfile, "cache:aul2_sv_braw") then
+                source = "cache:aul2_sv_braw"
+            end
+            shade("cache:aul2_sv_back", source, 1.0)
+        end
+    end
+
+    local saw_back = false
     if use_arb then
         local ext_a = span * 0.5
         local tx_a, ty_a = -sa_r, ca_r
@@ -5555,18 +5673,13 @@ elseif mode == 0 then
                     if kind == 2 and bsrc == 2 then uu = 1.0 - uu end
                     pts3[k] = { s_w * ca_r - t_loc * sa_r, s_w * sa_r + t_loc * ca_r, z_w, uu, vv }
                 end
+                if kind == 2 then saw_back = true end
                 sna = sna + 1
                 strips_a[sna] = { z = zsum / #poly, kind = kind, pts = pts3, lit = lit }
             end
         end
         if sna > 1 then tbl_sort(strips_a, sort_strips_desc_z) end
-        obj.copybuffer("cache:aul2_sv_orig", "object")
-        local b_ready = false
-        if bsrc == 3 then
-            b_ready = (obj.copybuffer("cache:aul2_sv_braw", resolve_sv_bcache()) ~= false)
-        elseif bsrc == 4 then
-            b_ready = load_sv_bfile(sv_bfile, "cache:aul2_sv_braw")
-        end
+        prepare_roll(saw_back)
         local idx_a = 1
         while idx_a <= sna do
             local k_run = strips_a[idx_a].kind
@@ -5589,8 +5702,7 @@ elseif mode == 0 then
                 idx_a = idx_a + 1
             end
             if bn >= 3 then
-                if k_run == 2 and b_ready then obj.copybuffer("object", "cache:aul2_sv_braw")
-                elseif k_run ~= 1 then obj.copybuffer("object", "cache:aul2_sv_orig") end
+                if k_run ~= 1 then obj.copybuffer("object", k_run == 2 and "cache:aul2_sv_back" or "cache:aul2_sv_front") end
                 obj.drawpoly(batch, 3, 1.0)
             end
         end
@@ -5638,29 +5750,14 @@ elseif mode == 0 then
                 end
             end
         end
+        if kind == 2 then saw_back = true end
         sn = sn + 1
         strips[sn] = { z = 0.5 * (z0 + z1), kind = kind, p0 = p0, p1 = p1, p2 = p2, p3 = p3, lit = lit }
     end
 
     if sn > 1 then tbl_sort(strips, sort_strips_desc_z) end
 
-    if has_ps then
-        obj.copybuffer("cache:aul2_sv_orig", "object")
-        obj.pixelshader("ps_mot_sv_shade", "cache:aul2_sv_front", "cache:aul2_sv_orig", {
-            w, h, 0.0, prog, R, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, 0.0, corr, 0.0, 0.0
-        }, "copy", "clamp")
-        if bsrc == 2 or bsrc == 3 or bsrc == 4 then
-            local b_in = "cache:aul2_sv_orig"
-            if bsrc == 3 then
-                if obj.copybuffer("cache:aul2_sv_braw", resolve_sv_bcache()) ~= false then b_in = "cache:aul2_sv_braw" end
-            elseif bsrc == 4 then
-                if load_sv_bfile(sv_bfile, "cache:aul2_sv_braw") then b_in = "cache:aul2_sv_braw" end
-            end
-            obj.pixelshader("ps_mot_sv_shade", "cache:aul2_sv_back", b_in, {
-                w, h, 0.0, prog, R, shd, is_v and 1.0 or 0.0, is_in and 1.0 or 0.0, 1.0, corr, 0.0, 0.0
-            }, "copy", "clamp")
-        end
-    end
+    prepare_roll(saw_back)
 
     -- Emit depth-sorted contiguous batches in exact back-to-front spiral order
     local idx = 1
@@ -5683,26 +5780,11 @@ elseif mode == 0 then
             idx = idx + 1
         end
         if bn >= 4 then
-            if k_run == 0 then
-                if has_ps then obj.copybuffer("object", "cache:aul2_sv_front") end
-                obj.drawpoly(batch, 4, 1.0)
-            elseif k_run == 1 then
-                obj.drawpoly(batch, 4, 1.0)
-            else
-                if has_ps then
-                    obj.copybuffer("object", "cache:aul2_sv_back")
-                elseif bsrc == 3 then
-                    pcall(obj.copybuffer, "object", resolve_sv_bcache())
-                elseif bsrc == 4 then
-                    if load_sv_bfile(sv_bfile, "cache:aul2_sv_braw") then
-                        obj.copybuffer("object", "cache:aul2_sv_braw")
-                    end
-                end
-                obj.drawpoly(batch, 4, 1.0)
-            end
+            if k_run ~= 1 then obj.copybuffer("object", k_run == 2 and "cache:aul2_sv_back" or "cache:aul2_sv_front") end
+            obj.drawpoly(batch, 4, 1.0)
         end
     end
-    if has_ps then obj.copybuffer("object", "cache:aul2_sv_orig") end
+    obj.copybuffer("object", "cache:aul2_sv_orig")
 
 elseif mode == 1 then
     -- Double-door 3D hinge opening with normal-based directional shading on BOTH front & back faces
@@ -6813,6 +6895,10 @@ end
 --label:Aul2Box\動き演出
 --require:2003500
 --select@dm_mode:動作種=0,放射弾幕=0,放射リング=1,BPM格子=2,進行方向向=3
+--track@dm_size:複製倍率,0,400,0,0.1
+--hide@dm_size:dm_mode==3
+--track@dm_radius:開始半径率,0,100,12,0.5
+--hide@dm_radius:dm_mode>1
 --track@dm_cnt:弾数個数,1,160,32,1
 --hide@dm_cnt:dm_mode>1
 --track@dm_spd:弾速,0,2000,260,1
@@ -6912,6 +6998,25 @@ local tot_t  = math_max(1e-4, safe_clamp(obj.totaltime, 1e-4, 1e6, 1.0))
 local fps    = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local frame  = math_floor(safe_clamp(obj.frame, 0, 1e7, 0) + 0.5)
 
+local zoom, radius = 1.0, 0.0
+if mode < 3 then
+    local w, h = obj.getpixel()
+    if not (w and h and w > 0 and h > 0) then return end
+    local sw = safe_clamp(obj.screen_w, 1, 32768, 1280)
+    local sh = safe_clamp(obj.screen_h, 1, 32768, 720)
+    local size = safe_clamp(dm_size, 0, 400, 0)
+    if size > 0 then
+        zoom = size * 0.01
+    elseif mode == 2 then
+        zoom = math_min(1, sw / (nx*w), sh / (ny*h))
+    else
+        zoom = math_min(1, math_max(16, math_min(sw,sh) * 0.05) / math_max(w,h))
+    end
+    if mode < 2 then
+        radius = safe_clamp(dm_radius, 0, 100, 12) * 0.01 * math_min(sw, sh)
+    end
+end
+
 if mode == 0 then
     local ox_w = safe_clamp(obj.x, -1e5, 1e5, 0.0)
     local oy_w = safe_clamp(obj.y, -1e5, 1e5, 0.0)
@@ -6920,15 +7025,17 @@ if mode == 0 then
     local lim_u = (ry_h * 0.5) + oy_w
     local lim_b = (ry_h * 0.5) - oy_w
 
+    local drawn = false
     for wi = 0, waves - 1 do
         local tb = t_now - wi * wint
         if tb >= 0.0 then
-            local base_rot = swirl * wi * 0.5
+            local base_rot = swirl * wi * wint
+            local dist = radius + tb * spd
             for i = 1, cnt do
                 local r0 = (360.0 * i / cnt) + base_rot
                 local rad = r0 * DEG2RAD
-                local x = math_sin(rad) * tb * spd
-                local y = -math_cos(rad) * tb * spd
+                local x = math_sin(rad) * dist
+                local y = -math_cos(rad) * dist
                 local heading = r0
                 local alive = true
                 local bounces = 0
@@ -6970,19 +7077,22 @@ if mode == 0 then
                 end
                 if alive then
                     local s_ang = a_lock and 0.0 or heading
-                    obj.draw(x, y, 0.0, 1.0, 1.0, 0.0, 0.0, s_ang)
+                    drawn = true
+                    obj.draw(x, y, 0.0, zoom, 1.0, 0.0, 0.0, s_ang)
                 end
             end
         end
     end
+    if not drawn then obj.alpha = 0 end
 
 elseif mode == 1 then
     -- Concentric Multi-Wave Radial Ring Burst with Spiral Swirl
+    local drawn = false
     for wi = 0, waves - 1 do
         local tb = t_now - wi * wint
         if tb >= 0.0 then
-            local dist = tb * spd
-            local al = math_max(0.0, math_min(1.0, 1.0 - dist / math_max(rx_w, ry_h, 200.0)))
+            local dist = radius + tb * spd
+            local al = math_max(0.0, math_min(1.0, 1.0 - tb * spd / math_max(rx_w, ry_h, 200.0)))
             if al > 0.01 then
                 for i = 1, cnt do
                     local r0 = (360.0 * i / cnt) + swirl * tb + wi * (180.0 / cnt)
@@ -6990,11 +7100,13 @@ elseif mode == 1 then
                     local x = math_sin(rad) * dist
                     local y = -math_cos(rad) * dist
                     local s_ang = a_lock and 0.0 or r0
-                    obj.draw(x, y, 0.0, 1.0, al, 0.0, 0.0, s_ang)
+                    drawn = true
+                    obj.draw(x, y, 0.0, zoom, al, 0.0, 0.0, s_ang)
                 end
             end
         end
     end
+    if not drawn then obj.alpha = 0 end
 
 elseif mode == 2 then
     -- BPM-Synchronized Random Opacity Tiled Grid (native AviUtl2 multi-tempo bpm_list aware)
@@ -7047,8 +7159,8 @@ elseif mode == 2 then
         local f_per_beat = math_max(1.0, (60.0 * fps) / bpm)
         beat_i = math_floor(frame / f_per_beat)
     end
-    local sx = w * 0.65 + gap
-    local sy = h * 0.65 + gap
+    local sx = w * zoom * 0.65 + gap
+    local sy = h * zoom * 0.65 + gap
     for iy = 0, ny - 1 do
         local py = (iy - (ny - 1) * 0.5) * sy
         for ix = 0, nx - 1 do
@@ -7056,7 +7168,7 @@ elseif mode == 2 then
             local cid = iy * nx + ix + 1
             local al = hash01(cid, beat_i + 13, sd)
             if al > 0.01 then
-                obj.draw(px, py, 0.0, 1.0, al)
+                obj.draw(px, py, 0.0, zoom, al)
             end
         end
     end
@@ -7064,10 +7176,10 @@ elseif mode == 2 then
 else
     -- Automatic Motion-Velocity Facing (Forward/Central Finite Difference)
     local dt = look_f / fps
-    local t0, t1 = t_now, t_now + dt
-    if t1 > tot_t then
-        t0 = math_max(0.0, t_now - dt)
-        t1 = t_now
+    local last = math_max(0, tot_t - 1.0 / fps)
+    local t0, t1 = t_now, math_min(t_now + dt, last)
+    if t1 - t0 < 1e-6 then
+        t0, t1 = math_max(0.0, t_now - dt), t_now
     end
     local x0 = safe_gv("x", t0, safe_clamp(obj.x, -1e5, 1e5, 0.0))
     local y0 = safe_gv("y", t0, safe_clamp(obj.y, -1e5, 1e5, 0.0))
@@ -7079,12 +7191,11 @@ else
     local spd2 = dx * dx + dy * dy
     if spd2 > 1e-6 then
         obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + math_atan2(dy, dx) * RAD2DEG + a_off
-        if pitch3 then
-            local horz = math_sqrt(spd2)
-            obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) - math_atan2(dz, horz) * RAD2DEG
-        end
     else
         obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + rest_a
+    end
+    if pitch3 and spd2 + dz*dz > 1e-6 then
+        obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) - math_atan2(dz, math_sqrt(spd2)) * RAD2DEG
     end
 end
 
