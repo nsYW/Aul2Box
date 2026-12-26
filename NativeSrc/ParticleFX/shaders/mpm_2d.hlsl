@@ -135,9 +135,7 @@ void mpm_bspline_weights(float2 fx, out float2 w0, out float2 w1, out float2 w2)
     w2 = 0.5f * t2 * t2;
 }
 
-// =========================================================================
 // Kernel 1: Deterministic Philox4x32 Initialization + Live Image Pixel-Melt (cs_mpm_init)
-// =========================================================================
 Texture2D<float4>                 g_src_tex       : register(t0);
 StructuredBuffer<LayerEmitSample> g_emit_samples  : register(t1);
 ByteAddressBuffer                 g_emit_counter  : register(t2);
@@ -226,9 +224,7 @@ void cs_mpm_init(uint3 dtid : SV_DispatchThreadID) {
     g_pt_rw[idx] = p;
 }
 
-// =========================================================================
 // Kernel 2: Particle-to-Grid (cs_mpm_p2g) — All 4 Continuum Materials (Dynamic 128..256 Grid)
-// =========================================================================
 void mpm_p2g_atomic_add(uint node_idx, float2 mv, float mass) {
     uint base = node_idx * 12u;
     int  ix = (int)round(clamp(mv.x, -64.0f, 64.0f) * MPM_SCALE_MV);
@@ -387,9 +383,7 @@ void cs_mpm_p2g(uint3 dtid : SV_DispatchThreadID) {
     }
 }
 
-// =========================================================================
 // Kernel 3: Eulerian Grid Normalization, Forces & Obstacles (cs_mpm_grid)
-// =========================================================================
 [numthreads(64, 1, 1)]
 void cs_mpm_grid(uint3 dtid : SV_DispatchThreadID) {
     uint g_res_u = max(grid_res, 64u);
@@ -463,9 +457,7 @@ void cs_mpm_grid(uint3 dtid : SV_DispatchThreadID) {
     g_gvel_rw[nidx] = sv_isfinite2(vel) ? vel : float2(0.0f, 0.0f);
 }
 
-// =========================================================================
 // Kernel 4: Grid-to-Particle Advection & Deformation Update (cs_mpm_g2p)
-// =========================================================================
 [numthreads(64, 1, 1)]
 void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
     uint idx = dtid.x;
@@ -529,9 +521,7 @@ void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
     g_pt_rw[idx] = p;
 }
 
-// =========================================================================
 // Kernel 5: Continuum Particle Splat to Dynamic 256^2..512^2 Density+RGB Field
-// =========================================================================
 [numthreads(64, 1, 1)]
 void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
     uint idx = dtid.x;
@@ -604,9 +594,7 @@ void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
     }
 }
 
-// =========================================================================
 // Kernel 6: Shaded HDR Continuum Surface Resolve (cs_mpm_resolve)
-// =========================================================================
 ByteAddressBuffer   g_splat_ro : register(t3);
 RWTexture2D<float4> g_dst_tex  : register(u4);
 

@@ -925,9 +925,7 @@ bool GpuEngine::run_single_onnx_tile_locked(
         cb.box_y1 = box_rect[3];
     }
 
-    // -------------------------------------------------------------------------
     // PATH A: Zero-Copy D3D11<->D3D12 Shared NT-Handle DirectML GPU Execution!
-    // -------------------------------------------------------------------------
     if (spec.using_zerocopy) {
         OrtInteropSurfaceView in0_view{};
         if (m_ort.acquire_interop_input(m_device.Get(), 0u, in_elems, spec.in_is_fp16, in0_view)) {
@@ -1012,9 +1010,7 @@ bool GpuEngine::run_single_onnx_tile_locked(
         }
     }
 
-    // -------------------------------------------------------------------------
     // PATH B: Graceful Fallback — SIMD AVX2/F16C + 3-Slot Async Staging Ring
-    // -------------------------------------------------------------------------
     if (!ensure_staging_ring_locked(m_staging_in[0], in_elems, spec.in_is_fp16, true)) {
         return false;
     }

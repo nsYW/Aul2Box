@@ -1,20 +1,3 @@
-// Headless Live Hardware Direct3D 11 Verification Harness for Mesh3D.aux2 (v1.0.0)
-// Verifies:
-//  1. Real Hardware D3D11 Device (DebugLayer=ON) + Adapter telemetry
-//  2. All official .aux2 lifecycle exports + Mesh3D_GetLastDepthSRV + Mesh3D_GetLastNormalSRV + Aul2Box_GetAovMeta
-//  3. 1920x1080 4xMSAA Linear FP16 PBR + 2048^2 PCSS Shadow Map + GPU Nishita IBL + Min-Depth Resolve + XeGTAO (<3 ms target)
-//  4. Custom Min-Depth MSAA Resolve proof (0 averaged foreground/background silhouette depth values)
-//  5. Linear FP16 HDR Output proof (unclamped HDR > 1.5 in mode 0; linear tone-mapped output without double-sRGB)
-//  6. Custom .hdr (Radiance RGBE) HDRI upload -> GPU Cubemap Irradiance + GGX Specular Prefilter + 2D Split-Sum BRDF LUT
-//  7. Shadow Catcher ground plane (transparent unshadowed floor alpha==0, dark premul contact shadow alpha>0.25)
-//  8. Alpha-Cutout Masked Shadow Caster (glTF MASK quad with transparent center casts hollow shadow)
-//  9. XeGTAO Ground-Truth Horizon-Based AO (crevice darkening on BeveledGrid vs ao_strength=0)
-// 10. 512-Bone Skinning (300-bone PMX bound to bone #290) + PMX Vertex Morph + .vmd Cubic-Bezier Motion Playback
-// 11. Synthetic .glb (embedded PNG + 2-bone skin + animation + Morph Target blendshape) + UTF-8 CJK .obj/.mtl
-// 12. Direct "Mesh3D PBR Model" filter: FLAG_USERDATA, Live Camera Sync, get_group_matrix, ANCHOR_HANDLE 3D Gizmos, RGBA8 blit
-// 13. Full D3D11StateGuard sentinel restoration across IA/VS/PS/RS/OM
-// 14. ClearCache + UninitializePlugin() + FreeLibrary -> D3D11 Debug Layer 0 errors/warnings & ctx_rc==0, dev_rc==0!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

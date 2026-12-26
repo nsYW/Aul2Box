@@ -1,11 +1,9 @@
 #pragma once
 // Canonical Full-Pipeline RAII Direct3D 11 Immediate Context State Guard for Aul2Box.
-//
 // Stores shader classes, bindings of all six SRV stages, CS/OM UAVs and the
 // fixed-function state modified by the plugins. Stream output, predication
 // and D3D11.1 constant buffer subranges must not be changed by a plugin.
 // Keep full SRV capture separate from the small intra-dispatch barrier.
-//
 // Safety rule:
 //  NEVER call ID3D11DeviceContext::ClearState() on AviUtl2's shared immediate context.
 //  Use unbind_hazards() / unbind_compute_io() / flush_vram_reclaim() instead.

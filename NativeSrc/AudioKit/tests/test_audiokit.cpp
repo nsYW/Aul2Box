@@ -1,17 +1,3 @@
-// Comprehensive x64 C++ Verification Suite for AudioKit.aux2
-// Verifies:
-//  1. All .aux2 exports, version gating (2003500), 4 Audio DSP filters (FLAG_AUDIO|FLAG_USERDATA),
-//     4 Undo-safe Edit Menus, and AudioKit_Bridge script module
-//  2. Parametric EQ: 1 kHz +6 dB peak boost (~2.0x +/- 0.1 dB) + NaN/Inf sanitization -> 0.0
-//  3. LR4 Multiband Dynamics + ITU-R BS.1770-4 LUFS (-20 dBFS 1 kHz sine -> -20.0 LUFS +/- 0.5 dB)
-//     + True-Peak Lookahead Limiter strict < 0 dBFS peak cap on +12 dBFS overload
-//  4. 8-Ch Hadamard FDN Reverb: dense stereo tail, smooth decay, zero blowup/NaN over 48,000 samples
-//  5. WSOLA Pitch Shift (+12st: 440 Hz -> ~880 Hz, zero NaNs) + Mid/Side Vocal Isolation & Karaoke Remover (sub-bass preserved!)
-//  6. Synthetic 120.0 BPM Kick Track (48 kHz, 8s, 16 beats) -> Beat/BPM/Onset detector recovers 120.0 +/- 0.5 BPM & +/- 1 frame,
-//     plus Mock EDIT_SECTION verification of set_grid_bpm_list, set_mark_frame (beats & onsets), and create_object_section
-//  7. Real Undo-safe AudioKit_Bridge.soundregister UI-thread marshaling (PostMessageW from worker thread -> UI thread call_edit_section_param -> create_object_from_media_file)
-//  8. Dual Lua VM verification of _Aul2Box_AviUtl2\Script\aul2box.lua on BOTH luaJIT.dll and lua.dll
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

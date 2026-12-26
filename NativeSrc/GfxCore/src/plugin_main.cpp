@@ -175,7 +175,6 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&gfxcore::g_gfxcore_mod_table);
         }
 
-        // Register Hidden Zero-Copy Dispatch Filter + 2 Flagship HDR Filters
         // Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
         gfxcore::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= gfxcore::kVerHideMenu) {

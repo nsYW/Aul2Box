@@ -5494,7 +5494,6 @@ if mode == 3 then
     obj.copybuffer("object", "cache:aul2_sv_orig")
 
 elseif mode == 0 then
-    -- True 3D Archimedean spiral scroll curl (360-deg arbitrary roll angle + normal-lit front/back + back-to-front depth sort)
     local Nw = math_max(8, math_min(160, div_n))
     local use_arb = (math_abs(ang_u % 90.0) > 0.05)
     local ca_r, sa_r = math_cos(eff_rad), math_sin(eff_rad)
@@ -5778,7 +5777,6 @@ elseif mode == 1 then
     end
 
 else
-    -- True 3D Vortex Funnel Swirl Mesh with smooth radial blend + normal/depth lighting + back-to-front sort
     local nn = math_max(8, math_min(64, div_n))
     local rr_max = math_min(hw, hh)
     local depth = rad_d * prog * (is_in and -1.0 or 1.0)
@@ -6528,7 +6526,6 @@ if mode == 0 then
     local verts, vn = {}, 0
 
     if pat == 0 then
-        -- True 15-Puzzle Sliding Tile Shuffle with empty cell & elastic bounce
         local ntot = nx * ny
         local board = {}
         for i = 1, ntot do board[i] = i end
@@ -6913,7 +6910,6 @@ local fps    = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local frame  = math_floor(safe_clamp(obj.frame, 0, 1e7, 0) + 0.5)
 
 if mode == 0 then
-    -- True Radial Danmaku + 4-Wall Ricochet Emitter
     local ox_w = safe_clamp(obj.x, -1e5, 1e5, 0.0)
     local oy_w = safe_clamp(obj.y, -1e5, 1e5, 0.0)
     local lim_l = (rx_w * 0.5) + ox_w

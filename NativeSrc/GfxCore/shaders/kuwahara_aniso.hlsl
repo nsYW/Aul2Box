@@ -20,10 +20,8 @@ Texture2D<float4>   g_tensor     : register(t1);
 SamplerState        g_samp_clamp : register(s0);
 RWTexture2D<float4> g_dst        : register(u0);
 
-// ---------------------------------------------------------------------------
 // Pass 1: LDS-Tiled Scharr 3x3 Structure Tensor + Separable Horizontal 5-Tap Gaussian
 // 8x8 threadgroup loads 14x10 RGB tile -> ~2.19 global texture reads/pixel
-// ---------------------------------------------------------------------------
 groupshared float3 gs_rgb[10][14];
 groupshared float3 gs_ten[8][12];
 
@@ -84,11 +82,9 @@ void cs_tensor_h(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID,
     g_dst[tid.xy] = au2_sanitize_hdr(float4(t_h, 0.0f));
 }
 
-// ---------------------------------------------------------------------------
 // Pass 2: LDS-Tiled Separable Vertical 5-Tap Gaussian + Eigendecomposition
 // 8x8 threadgroup loads 8x12 tile -> 1.50 global texture reads/pixel
 // Outputs (cos_t, sin_t, aniso, 1.0)
-// ---------------------------------------------------------------------------
 groupshared float3 gs_ten_v[12][8];
 
 [numthreads(8, 8, 1)]
@@ -134,10 +130,8 @@ void cs_tensor_v(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID,
     g_dst[tid.xy] = float4(cos(phi_t), sin(phi_t), aniso, 1.0f);
 }
 
-// ---------------------------------------------------------------------------
 // Pass 3: Compact 8-Sector Adaptive Anisotropic Kuwahara Kernel (40+1+1 = 42 reads/px)
 // Stratified canonical unit-disk sampling mapped through SR^-1 with hardware bilinear filtering
-// ---------------------------------------------------------------------------
 static const float3 kDiskTaps[40] = {
     // Ring 1 (8 taps @ r = 0.36, aligned with 8 sector axes, area weight = 0.72)
     float3( 0.360000f,  0.000000f, 0.72f),

@@ -1,5 +1,4 @@
 // CompKit.aux2 - IBK Pro Chroma Keyer w/ Auto-Iterative Clean-Plate, Edge-Extend & True Separable Gaussian BG Light-Wrap (cs_5_0)
-// Entry points:
 //   cs_ibk_cleanplate_init  : Classifies confident screen pixels as spatially-varying clean-plate seeds
 //   cs_ibk_cleanplate_stack : Multi-scale jump-flood hole-fill generating per-pixel uneven lighting clean-plate
 //   cs_ibk_matte            : Per-pixel clean-plate IBK screen subtraction + luminance-preserving Oklab despill

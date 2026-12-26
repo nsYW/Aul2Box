@@ -1,15 +1,3 @@
-// Live Hardware Direct3D 11 (DebugLayer=ON) Verification & Benchmark Suite for ParticleFX.aux2
-// Verifies:
-//  1. All 7 official .aux2 lifecycle exports + RequiredVersion() == 2003500 + FLAG_HIDEMENU gating
-//  2. Script Module "ParticleFX" + 5 User-Facing .auf2 Plugins (FLAG_USERDATA) + ParticleFX::Dispatch + Aul2Box_GetAovMeta
-//  3. 262,144 & 1,048,576 GPU Particles + 1M Compressed GPU Snapshot Ring Determinism
-//  4. Live Input-Layer RGB + Alpha Texture Emission (logo dissolve preserves per-pixel RGB)
-//  5. GPU Depth-Buffer Collision (consumes SmartFX_GetLastDepthSRV via cross-DLL bus bridge)
-//  6. Fast 4-Pass 16-Bit GPU Histogram Radix Sort (back-to-front alpha ordering verification)
-//  7. Half-Res Bilateral-Upsampled 3D Volumetric Clouds + Fire/Explosion/God-Ray Fog
-//  8. 256x256 GPU 2D MLS-MPM Live Image RGB Pixel-Melting + All 4 Continuum Materials
-//  9. Unified PublicSDK D3D11StateGuard restoration + clear_cache + UninitializePlugin() -> 0 Debug warnings, 0 COM leaks!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

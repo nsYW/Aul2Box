@@ -89,9 +89,7 @@ static ContourD flat_to_contour(const std::vector<double>& flat) {
     return c;
 }
 
-// ============================================================================
 // Shared ContourList & SvgPathList Meta-Tables (Lua 1-based #res & res[i])
-// ============================================================================
 
 struct ContourListData {
     std::vector<std::vector<double>> contours;
@@ -367,11 +365,9 @@ static std::vector<ContourD> read_contours_param(SCRIPT_MODULE_PARAM* p, int idx
     return res;
 }
 
-// ============================================================================
 // 1. Robust Exact-Integer Planar Arrangement 2D Polygon Boolean Engine
 //    Supports Union / Intersect / Diff / XOR + EvenOdd / NonZero / Pos / Neg
 //    and arbitrary multi-contours, holes, islands, collinear overlaps & touches
-// ============================================================================
 
 struct RawSeg {
     IPt a, b;
@@ -801,11 +797,9 @@ static std::vector<ContourD> poly2d_boolean_impl(
     return result;
 }
 
-// ============================================================================
 // 2. Self-Intersection-Free Polygon Offset (Miter / Round / Bevel)
 //    Outset(P, d) = P U OutwardMargin(dP, d, join)
 //    Inset(P, r)  = P \ InwardMargin(dP, r, join)
-// ============================================================================
 
 static void append_join_wedge(std::vector<ContourD>& shapes, Pt2 v, Pt2 n1, Pt2 n2,
                               double r, int join_type, double miter_limit, double arc_tol,
@@ -927,9 +921,7 @@ static std::vector<ContourD> poly2d_offset_impl(
     }
 }
 
-// ============================================================================
 // 3. Iterative RDP Simplification
-// ============================================================================
 
 static double pt_seg_dist2(Pt2 p, Pt2 a, Pt2 b) noexcept {
     double abx = b.x - a.x, aby = b.y - a.y;
@@ -973,9 +965,7 @@ static ContourD rdp_open(const ContourD& pts, double eps) {
     return out;
 }
 
-// ============================================================================
 // 4. Exact Half-Plane Clipped Voronoi + Lloyd's Relaxation
-// ============================================================================
 
 static ContourD clip_poly_halfplane(const ContourD& poly, Pt2 p0, Pt2 normal_in) {
     // Keep points where dot(p - p0, normal_in) >= 0
@@ -1025,9 +1015,7 @@ static Pt2 polygon_centroid(const ContourD& c, Pt2 fallback) noexcept {
     return { cx / (3.0 * a2), cy / (3.0 * a2) };
 }
 
-// ============================================================================
 // 5. Kinetic Straight Skeleton Inset (Edge Collapse + Split Event Wavefront)
-// ============================================================================
 
 struct WaveNode {
     Pt2 p;
@@ -1215,9 +1203,7 @@ static std::vector<ContourD> straight_skeleton_inset_impl(const ContourD& input_
     return poly2d_boolean_impl(raw_out, {}, 0, 2);
 }
 
-// ============================================================================
 // 6. Full W3C SVG Path d="..." Parser + Adaptive De Casteljau Flattening
-// ============================================================================
 
 struct SvgSubpath {
     bool closed = false;
@@ -1502,9 +1488,7 @@ struct SvgScanner {
     }
 };
 
-// ============================================================================
 // 7. Variable-Width Stroke Expansion (Calligraphy / Tapered, Self-Intersection Free)
-// ============================================================================
 
 static void append_disk(std::vector<ContourD>& shapes, Pt2 c, double r, int segs = 16) {
     if (r < 1e-7) return;
@@ -1644,9 +1628,7 @@ static std::vector<ContourD> stroke_expand_impl(
     return poly2d_boolean_impl(pieces, {}, 0 /* Union */, 2 /* Positive */);
 }
 
-// ============================================================================
 // 8. Optimal 2D Shape Morph Matching (Arc-Length Resample + Min-L2 Cyclic Shift)
-// ============================================================================
 
 struct ShapeMorphData {
     std::vector<double> a;
@@ -1720,9 +1702,7 @@ static ContourD resample_closed_arclen(ContourD poly, int sample_n) {
     return out;
 }
 
-// ============================================================================
 // 9. Constrained Delaunay Triangulation (Earcut + Steiner + Lawson Edge Flips)
-// ============================================================================
 
 struct UndirEdge {
     int a, b;
@@ -2023,9 +2003,7 @@ static void cdt_triangulate_impl(
 
 } // anonymous namespace
 
-// ============================================================================
 // Exported SCRIPT_MODULE_FUNCTION Entry Points (Group M: 10 Exports)
-// ============================================================================
 
 void mod_poly2d_boolean(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN

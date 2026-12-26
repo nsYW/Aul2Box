@@ -132,7 +132,6 @@ static void ensure_singletons() {
     if (!g_prewarmer)  g_prewarmer  = new AsyncPrewarmer();
     if (!g_dock_panel) g_dock_panel = new PerfDockPanel();
 
-    // Register PerfOpt itself into its own v2 cooperative VRAM accounting & eviction bus!
     if (g_telemetry) {
         g_telemetry->register_consumer_v2("PerfOpt", aul2box_bus::kBusSdkVersion, &on_self_vram_evict, nullptr);
     }

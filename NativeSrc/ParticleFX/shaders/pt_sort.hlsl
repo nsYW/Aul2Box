@@ -1,6 +1,5 @@
 // ParticleFX.aux2 - Fast 4-Pass 4-Bit (16-Bit Key) GPU Histogram Radix Sort (cs_5_0)
 // Replaces 210-pass O(N log^2 N) Bitonic Sort with 16-dispatch O(N) stable Radix Sort up to 1,048,576 particles!
-// Entry points:
 //  - cs_radix_hist        : 256-elem tile 16-bucket LDS histogram -> bucket-major g_hist[b * num_groups + g]
 //  - cs_radix_scan_blocks : 256-elem block exclusive prefix scan + block total emission
 //  - cs_radix_scan_spine  : Single-group exclusive prefix scan over up to 256 block totals (covers full 1M particles!)

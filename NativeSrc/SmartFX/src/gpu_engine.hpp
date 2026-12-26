@@ -10,7 +10,6 @@ namespace sai {
 
 using aul2box_bus::D3D11StateGuard;
 
-// Central Direct3D 11 Zero-Copy GPU AI Visual Processing Engine (v1.0.0)
 // - Unified PublicSDK D3D11StateGuard + PerfOpt v2 Cooperative VRAM Bus + Aul2GpuTimerRing
 // - Zero-Copy D3D11<->D3D12 Shared NT-Handle DirectML Execution + GPU cs_pack_nchw/cs_unpack_nchw
 // - SIMD AVX2/F16C-accelerated 3-slot Async Staging Ring Fallback (zero scalar FP32<->FP16 loops!)

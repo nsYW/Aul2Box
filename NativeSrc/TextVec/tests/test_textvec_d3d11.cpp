@@ -1,17 +1,3 @@
-// Headless Live Hardware Direct3D 11 Verification Harness for TextVec.aux2
-// Verifies:
-//  1. Real Hardware D3D11 Device (DebugLayer=ON) + Adapter telemetry + ID3D11InfoQueue (0 warnings/errors)
-//  2. All 7 official .aux2 exports, 4 filters, 6 script module functions, clear_cache & file_drop handlers
-//  3. Real .svg file on UTF-8 Chinese path (测试_矢量.svg) w/ cubic Bezier + quad + elliptical arc + circle + linearGradient
-//     + Trim Paths 0% -> 50% -> 100% monotonic growth + transparent background + 0 non-finite pixels + RGBA8 fallback
-//  4. Real Lottie .json animation (动画_测试.json) w/ Null parent + keyframed position/rotation + Bezier easing + Trim Paths
-//     rendering distinctly at t=0.0s vs t=0.5s (frame_diff > 0.01, non_finite=0)
-//  5. IDWriteTextLayout Rich MTSDF Text ("AviUtl2 矢量✨") at Weight 400 vs Weight 800, 5x zoom, dual-outline + glow + shadow
-//     (Weight 800 strictly more filled pixels than Weight 400, razor-sharp edges, COLR emoji, non_finite=0)
-//  6. Direct user-facing .auf2 Media Objects + FLAG_USERDATA lifecycle
-//  7. Extended D3D11StateGuard sentinel restoration across IA/VS/PS/CS/RS/OM
-//  8. ClearCache + ClearState()/Flush() + UninitializePlugin() + FreeLibrary -> 0 Debug warnings/errors, ctx_rc==0, dev_rc==0!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -675,9 +661,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(g_call.res_table_int["cached_glyphs"] >= 8, "GPU MTSDF Atlas cached all glyphs (>= 8)");
     }
 
-    // =========================================================================
     // [V2-A] SVG 1.1/2 Mastery (<style>, <use>, <clipPath>, <mask>, <text>) + Static Geometry Cache
-    // =========================================================================
     {
         auto render_inline_svg = [&](const std::string& xml) -> std::vector<Pixel4f> {
             g_call = MockModCall{};
@@ -737,9 +721,7 @@ int wmain(int argc, wchar_t** argv) {
               "Static SVG hash-keyed geometry + immutable VB/IB cache: 1 tessellation, >= 2 cache hits across 3 identical frames");
     }
 
-    // =========================================================================
     // [V2-B] Lottie Engine Upgrade (Precomp ty=0, Track Mattes tt=1..2, Vector Mask, Repeater rp, Gradient gf/gs)
-    // =========================================================================
     std::wstring lottie_v2_path = asset_dir + L"\\lottie_v2_adv.json";
     std::wstring lottie_v2_inv_path = asset_dir + L"\\lottie_v2_inv.json";
     {
@@ -803,9 +785,7 @@ int wmain(int argc, wchar_t** argv) {
               "Lottie v2 Precomp + Track Matte (tt=1 vs tt=2) + Vector Mask + Repeater + Linear/Radial Gradients verified");
     }
 
-    // =========================================================================
     // [V2-C] DirectWrite Vertical CJK, Word-Wrap, Per-Character Animator & 560-Glyph LRU 2048 Atlas
-    // =========================================================================
     {
         auto measure_lit_bbox = [&](const std::vector<Pixel4f>& img, int& out_w, int& out_h) {
             int min_x = static_cast<int>(kW), max_x = -1, min_y = static_cast<int>(kH), max_y = -1;

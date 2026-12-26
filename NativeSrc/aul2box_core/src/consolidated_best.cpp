@@ -13,9 +13,7 @@ namespace sgfx {
 
 namespace {
 
-// ============================================================================
 // SSE2/Scalar Fallbacks for Consolidated + Frontier SIMD Kernels
-// ============================================================================
 
 static void sse2_pixel_sort_luma_mask(const uint8_t* rgba_bytes, size_t n,
                                       float lo_lum, float hi_lum, bool write_luma_key,
@@ -114,9 +112,7 @@ static void sse2_mpm_polar_jelly_batch(const float* f00, const float* f01, const
     }
 }
 
-// ============================================================================
 // 1. Unified Hardened GDI Glyph Extractor + Earcut Wrapper
-// ============================================================================
 
 struct Vec2d {
     double x = 0.0;
@@ -413,13 +409,9 @@ static void triangulate_rings_with_holes(const std::vector<std::vector<Vec2d>>& 
     }
 }
 
-// ============================================================================
 // 2. Hardened 2D Rigid-Body Physics Engine (shared via phys2d_internal.hpp)
-// ============================================================================
 
-// ============================================================================
 // 3. Hardened Pixel Sorter (AVX2 + 2-Pass 16-bit Radix Sort)
-// ============================================================================
 
 struct SortElem {
     uint16_t key;
@@ -499,9 +491,7 @@ static void compute_sort_mask_keys(const PIXEL_RGBA* src, size_t n, float lo, fl
     }
 }
 
-// ============================================================================
 // 4. Hardened Polyphase Resize (Lanczos-4 / Bicubic / Area / Bilinear / Nearest)
-// ============================================================================
 
 struct PolyTap {
     int start = 0;
@@ -638,9 +628,7 @@ static void resize_rgba_polyphase(const PIXEL_RGBA* src, int sw, int sh,
     });
 }
 
-// ============================================================================
 // 5. Separable Van Herk-Gil-Werman 2D Morphology
-// ============================================================================
 
 template <bool IsMax>
 static inline uint8_t vh_op(uint8_t a, uint8_t b) noexcept {
@@ -755,9 +743,7 @@ static void morph_pass_rgba(const PIXEL_RGBA* src, PIXEL_RGBA* dst, int w, int h
     }
 }
 
-// ============================================================================
 // 6. Puppet Deform (MLS Rigid/Similarity/Affine + Catmull-Rom Inverse Warp)
-// ============================================================================
 
 static Vec2d eval_mls_2d(Vec2d v, const std::vector<Vec2d>& p, const std::vector<Vec2d>& q,
                          int mode, double alpha) noexcept {
@@ -871,9 +857,7 @@ static PIXEL_RGBA sample_catmull_rom(const PIXEL_RGBA* src, int w, int h, float 
     };
 }
 
-// ============================================================================
 // 7. Extrude 3D (Marching Squares + Iterative Stack Douglas-Peucker)
-// ============================================================================
 
 struct ExtEdgeKey {
     int32_t x, y;
@@ -989,9 +973,7 @@ static META_METHOD_FUNCTION g_extrude3d_meta[] = {
     { nullptr,   nullptr }
 };
 
-// ============================================================================
 // 8. Hardened VMD Camera Resource
-// ============================================================================
 
 struct VmdCamKey {
     uint32_t frame = 0;
@@ -1054,9 +1036,7 @@ static bool read_f32_le(const std::string& b, size_t& off, float& out) noexcept 
     return true;
 }
 
-// ============================================================================
 // 9. RAII COM / WIC / Clipboard / FindFile Helpers (Zero windowscodecs.lib!)
-// ============================================================================
 
 struct ComScope {
     HRESULT hr;
@@ -1090,9 +1070,7 @@ struct GlobalLockGuard {
     ~GlobalLockGuard() noexcept { if (ptr && hg) GlobalUnlock(hg); }
 };
 
-// ============================================================================
 // 10. Connected-Component Labeling Result Meta-Table
-// ============================================================================
 
 struct CclResult {
     int num_labels = 0;
@@ -1136,9 +1114,7 @@ void register_sse2_extra_kernels(SimdKernels& k) noexcept {
     k.mpm_polar_jelly_batch = sse2_mpm_polar_jelly_batch;
 }
 
-// ============================================================================
 // Exported Group J Functions
-// ============================================================================
 
 void mod_glyph_extract(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN

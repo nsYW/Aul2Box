@@ -1,14 +1,3 @@
-// gfxlib.mod2 — Pillars 6, 7, 8, 9, 10:
-//   - OpenSimplex2S 2D/3D/4D w/ Analytical Derivatives, Curl Noise, Perlin-Worley,
-//     Smooth-Min Worley, Gabor, Phasor, Swiss/Jordan Turbulence, Biot-Savart
-//   - Horner Newton Cubic Bezier, Centripetal Catmull-Rom, TCB, 7-pt Gauss-Legendre
-//     Arc-Length, Bishop RMF, Exact Pole-Zero Second-Order Dynamics, One-Euro,
-//     FABRIK 2D/3D IK, Log-Domain Sinkhorn-Knopp OT, Morton/Hilbert Matching
-//   - 3x3 SVD, Jacobi Sym Eigen, Hartley DLT Homography + LM, Kabsch Procrustes,
-//     Joseph Kalman Filter, Savitzky-Golay, DualNumber AutoDiff, Quat/DualQuat
-//   - AVX2 FFT, 84-Bin 12-TET CQT + 12-Bin Chromagram + Spectral Flux Onset & BPM
-//   - DirectWrite / GDI Glyph Outlines + Wang Bezier Subdivision + Earcut + 3-Ch MSDF
-//   - Circle Packing, Lloyd Centroidal Voronoi, Fruchterman-Reingold Graph Layout
 #include "aul2box_common.hpp"
 #include <d2d1.h>
 #include <dwrite.h>

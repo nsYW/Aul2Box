@@ -1,8 +1,3 @@
-// gfxlib.mod2 — Pillar 3 & 5: Perceptual Color Science (Oklab/Oklch, JzAzBz,
-// CIEDE2000, AgX/PBR-Neutral/ACES), .cube 3D LUT + 6-Case Tetrahedral Sampler,
-// Sliced Wasserstein Optimal-Transport Color Transfer -> 33^3 LUT,
-// Coarse-to-Fine DIS Optical Flow, MLS Rigid/Similarity & ARAP Deformation,
-// EWA / Lanczos-3 Resampling, Felzenszwalb-Huttenlocher O(N) EDT & Ostromoukhov
 #include "aul2box_common.hpp"
 #include <fstream>
 #include <sstream>

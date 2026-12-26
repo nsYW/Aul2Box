@@ -4,7 +4,6 @@
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
 
-// Script Module Bridge ("SmartFX" v1.0.0)
 // NON-NEGOTIABLE SAFETY RULE:
 //   ZERO ID3D11Device / ID3D11DeviceContext calls anywhere in this file!
 //   Every prepare_* function validates Lua arguments, enqueues an AiCommand into CommandQueue,

@@ -1,5 +1,4 @@
 // SmartFX.aux2 - Edge-Aware Bilateral/Guided Temporal Anti-Flicker Stabilization + Video AI Fallbacks
-// Entry points:
 //  - cs_temporal_stab          : Edge-aware bilateral temporal filter with 3x3 variance clamping & disocclusion rejection
 //  - cs_frame_interp_fallback  : GPU bidirectional block-matching motion-compensated frame synthesis (RIFE fallback)
 //  - cs_inpaint_fallback       : GPU edge-aware multi-scale diffusion inpainting (LaMa fallback)

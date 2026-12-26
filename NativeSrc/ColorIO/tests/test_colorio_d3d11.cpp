@@ -1,13 +1,3 @@
-// Live Hardware Direct3D 11 + Native HDR Codec Verification Harness for ColorIO.aux2
-// Exercises:
-//  - All 8 official .aux2 exports + RequiredVersion() == 2003500
-//  - INPUT_PLUGIN_TABLE ('HF64'), OUTPUT_PLUGIN_TABLE (FLAG_IMAGE / 'HF64'), 3 FILTER_PLUGIN_TABLEs, SCRIPT_MODULE_TABLE ('ColorIO')
-//  - All 10 Cinema Camera IDT curves (S-Log3 0.410557 -> 0.18, PQ 100 nits -> 1.0, ARRI LogC4 -> 0.18, etc.) + 7 ODTs on poisoned FP16 HDR
-//  - GPU Scopes single-pass atomic compute kernel on HDR color bars -> non-zero Waveform/Parade/Vectorscope/CIE1931 + dock window WM_PAINT
-//  - Native EXR (Uncompressed & RLE), Radiance HDR (Adaptive RGBE), PFM Write->Read round-trip over Chinese UTF-8 filenames
-//  - PROJECT_FILE save/load round-trip + register_file_drop_handler + PublicSDK aul2box_bus.hpp (/W4 /WX!)
-//  - D3D11StateGuard + ClearState()+Flush() + UninitializePlugin() -> 0 D3D11 Debug Layer warnings/errors, ctx_rc==0, dev_rc==0!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

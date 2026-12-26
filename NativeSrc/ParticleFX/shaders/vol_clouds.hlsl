@@ -1,5 +1,4 @@
 // ParticleFX.aux2 - Half-Res Bilateral-Upsampled 3D Volumetric Nubis Clouds (cs_5_0)
-// Entry points:
 //  - cs_vol_clouds_half     : Half-resolution Nubis Perlin-Worley raymarch + dual-lobe HG + Beer-Powder + optical depth
 //  - cs_vol_clouds_upsample : Full-resolution analytical sky + depth/opacity-aware joint bilateral upsample + AgX HDR
 

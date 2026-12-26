@@ -8,9 +8,7 @@
 
 namespace sgfx {
 
-// ============================================================================
 // 1. Shewchuk Adaptive-Filter Robust Predicates (Hardware/Exact std::fma)
-// ============================================================================
 #pragma float_control(precise, on, push)
 #pragma fp_contract(off)
 namespace shewchuk {
@@ -243,9 +241,7 @@ double shewchuk_incircle(double ax, double ay, double bx, double by,
     return shewchuk::incircle(ax, ay, bx, by, cx, cy, dx, dy);
 }
 
-// ============================================================================
 // 2. 3D Projective Geometric Algebra (R_{3,0,1}) Motor Algebra & ScLERP
-// ============================================================================
 namespace pga {
 
 struct Motor {
@@ -478,9 +474,7 @@ void mod_incircle(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-// ============================================================================
 // 3. Generalized Winding Numbers (2D Jacobson atan2 & 3D Van Oosterom-Strackee)
-// ============================================================================
 void mod_winding_2d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     double px = param_dbl(p, 0, 0.0);
@@ -553,9 +547,7 @@ void mod_winding_3d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-// ============================================================================
 // 4. 0D Persistent Homology (Superlevel-Set LSD Radix Sort + Elder-Rule DSU)
-// ============================================================================
 void mod_persistence_filter_2d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     auto* data = static_cast<PIXEL_RGBA*>(p->get_param_data(0));
@@ -699,9 +691,7 @@ void mod_persistence_filter_2d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-// ============================================================================
 // 5. Keenan Crane Heat Method for Geodesic Distance (Log-Scale + 4-Level MG)
-// ============================================================================
 namespace {
 
 struct MgLevel {
@@ -1054,9 +1044,7 @@ void mod_geodesic_heat_2d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-// ============================================================================
 // 6. Hodge-Helmholtz 2D Spectral Decomposition (Packed-Complex Single-FFT)
-// ============================================================================
 namespace {
 
 struct HelmholtzHolder {
@@ -1213,9 +1201,7 @@ void mod_helmholtz_decompose_2d(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
-// ============================================================================
 // 7. Screened Poisson Exact 2D DCT-II Seamless Cloning (Makhoul + Bluestein)
-// ============================================================================
 namespace {
 
 // Bluestein arbitrary-length complex FFT in O(N log N) using our AVX2 fft_radix2_inplace!

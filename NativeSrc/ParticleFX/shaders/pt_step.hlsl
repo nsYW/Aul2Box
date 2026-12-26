@@ -1,5 +1,4 @@
 // ParticleFX.aux2 - GPU 1M-Particle Velocity Verlet Stepper + Depth-Buffer Collision + Compressed FP16 Snapshot Pack/Unpack (cs_5_0)
-// Entry points:
 //  - csmain            : Velocity Verlet + OpenSimplex2S Curl + 4 Strange Attractors + 3D Depth-Buffer Collision + Layer RGB Respawn
 //  - cs_pt_snap_pack   : Zero-stall GPU-side compressed snapshot packing (FP32 kinematics + FP16 attributes, 48 B/pt)
 //  - cs_pt_snap_unpack : Zero-stall GPU-side compressed snapshot restoration (bit-exact lossless for up to 1M particles!)

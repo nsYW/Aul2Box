@@ -75,9 +75,7 @@ double derive_fps(FILTER_PROC_VIDEO* video) noexcept {
     return 60.0;
 }
 
-// ============================================================================
 // 1. CompKit RSMB Motion Blur (McGuire 2012 TileMax + NeighborMax)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_rsmb_viz_opts[] = {
     { L"Final Motion Blur",       0 },
     { L"Motion Vectors (HSV)",    1 },
@@ -119,9 +117,7 @@ bool proc_video_rsmb(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 2. CompKit Flow Retime & Datamosh (True Bidirectional Optical-Flow Synthesis)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_retime_mode_opts[] = {
     { L"Optical Flow Retime (Bidir)", 0 },
     { L"Datamosh Velocity Advect",    1 },
@@ -164,9 +160,7 @@ bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 3. CompKit Temporal Denoise & Deflicker (SVGF)
-// ============================================================================
 FILTER_ITEM_TRACK g_svgf_temp   = { L"Temporal Strength", 0.85, 0.0,  1.0,  0.01 };
 FILTER_ITEM_TRACK g_svgf_clamp  = { L"Ghost Clamp Sigma", 1.75, 0.5,  4.0,  0.05 };
 FILTER_ITEM_TRACK g_svgf_spat   = { L"Spatial A-Trous",   0.75, 0.0,  1.0,  0.01 };
@@ -205,9 +199,7 @@ bool proc_video_svgf(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 4. CompKit Planar Stabilizer (Zero-Stall Async 6-DOF Affine/Homography)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_stab_border_opts[] = {
     { L"Clamp Edge",        0 },
     { L"Mirror Reflect",    1 },
@@ -257,9 +249,7 @@ bool proc_video_stabilizer(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 5. CompKit IBK Pro Chroma Keyer (Clean-Plate + Edge-Extend + Gaussian Light-Wrap)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_ibk_screen_opts[] = {
     { L"Green Screen",  0 },
     { L"Blue Screen",   1 },
@@ -335,9 +325,7 @@ bool proc_video_ibk(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 6. CompKit Bezier Roto Mask (Multi-Spline up to 8 Shapes + Boolean Ops + Planar Track Link)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_roto_view_opts[] = {
     { L"Apply Mask",              0 },
     { L"Mask Alpha Only",         1 },
@@ -537,9 +525,7 @@ bool proc_video_bezier_roto(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 7. CompKit 4-Point Planar Tracker (GPU Pyramid LK + 8-DOF Homography IRLS)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_pt_mode_opts[] = {
     { L"CornerPin Perspective Warp", 0 },
     { L"Stabilize Tracked Plane",    1 },
@@ -624,9 +610,7 @@ bool proc_video_planar_track(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 8. CompKit Optical Flares
-// ============================================================================
 FILTER_ITEM_TRACK g_flare_lx    = { L"Light X (%)",       25.0,  -150.0, 150.0, 0.5  };
 FILTER_ITEM_TRACK g_flare_ly    = { L"Light Y (%)",      -20.0,  -150.0, 150.0, 0.5  };
 FILTER_ITEM_TRACK g_flare_int   = { L"Intensity",         1.25,   0.0,   12.0,  0.02 };
@@ -718,9 +702,7 @@ bool proc_video_optical_flares(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 9. CompKit Z-Defocus (Multi-Layer Depth-Peel Bokeh + Cat's-Eye Optical Vignetting)
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM g_zdef_src_opts[] = {
     { L"Auto (Mesh3D / SmartFX / Radial)", 0 },
     { L"Mesh3D Shared Depth",             1 },
@@ -784,9 +766,7 @@ bool proc_video_z_defocus(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 10. CompKit::Dispatch (Hidden Script Bridge)
-// ============================================================================
 FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.0 };
 FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
 void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };

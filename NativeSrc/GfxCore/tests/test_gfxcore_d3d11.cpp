@@ -1,13 +1,3 @@
-// Headless Live Direct3D 11 Verification Harness for GfxCore.aux2
-// Exercises:
-//  - All official .aux2 lifecycle exports (RequiredVersion..RegisterPlugin..UninitializePlugin)
-//  - GfxCore_GPU script module (all prepare_* commands, set_lut3d, clear_vram_cache, get_capabilities)
-//  - GfxCore::Dispatch (FLAG_HIDEMENU verified) + GfxCore HDR Radiance GI + GfxCore HDR Cinematic Post
-//  - Real R16G16B16A16_FLOAT HDR texture execution on hardware GPU or WARP
-//  - NaN/Inf poison pixel sanitization proof across all 6 pipelines
-//  - D3D11StateGuard hazard-unbind & viewport restore verification
-//  - Deterministic clear_cache + UninitializePlugin() ZERO COM leak verification (final dev->Release() == 0)
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

@@ -1,5 +1,4 @@
 // CompKit.aux2 - Coarse-to-Fine Pyramidal Lucas-Kanade Optical Flow, 6-DOF Affine Reduction & 4-Point Planar Tracker Sampler (cs_5_0)
-// Entry points:
 //   cs_flow_lk_refine      : Inverse-compositional Gauss-Newton LK refinement + photometric/OOB confidence
 //   cs_flow_smooth         : Joint edge-preserving bilateral flow smoothing + divergence occlusion refinement
 //   cs_flow_reduce         : Parallel 16x16 LDS 6-DOF affine WLS normal-equation reduction (14 int32s = 56B, single-pass Cauchy IRLS)

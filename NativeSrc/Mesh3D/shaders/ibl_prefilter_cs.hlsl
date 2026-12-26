@@ -1,5 +1,4 @@
 // Mesh3D.aux2 - GPU HDRI / Nishita Sky Cubemap Prefilter & Split-Sum BRDF LUT Pipeline (cs_5_0)
-// Entry points:
 //   1. cs_equirect_to_cube   : Equirectangular HDRI (.hdr/.exr) -> CubeMap OR Analytical Nishita Physical HDR Sky
 //   2. cs_irradiance_cube    : Cosine-weighted diffuse irradiance convolution (normalized by 1/pi for white-furnace conservation)
 //   3. cs_prefilter_specular : GGX filtered importance sampling across roughness mip chain

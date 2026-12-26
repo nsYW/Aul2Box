@@ -1,20 +1,3 @@
-// Headless Live Hardware Direct3D 11 + DirectML Zero-Copy Verification Harness for SmartFX.aux2 v1.0.0
-// Exercises:
-//  1. All 7 official .aux2 lifecycle exports + 3 Shared VRAM SRV exports + Aul2Box_GetAovMeta (Bus SDK v2)
-//  2. Script module 'SmartFX' (prepare_anime4k, prepare_depth_relight, prepare_matting, prepare_denoise,
-//     prepare_frame_interp, prepare_inpaint, inspect_model, get_capabilities, clear_cache)
-//  3. Hidden 'SmartFX::Dispatch' (FLAG_HIDEMENU) + 6 User-Facing Zero-Copy AI Filters (21 embedded DXBC shaders)
-//  4. Live Hardware D3D11 (DebugLayer=ON) + NaN/+Inf/-Inf poison pixel immunity across every shader
-//  5. LIVE Zero-Copy D3D11<->D3D12 Shared NT-Handle DirectML GPU Execution (generated valid .onnx models!):
-//       - Single-image FP16 model (GPU cs_pack_nchw FP16 -> D3D12 DML -> cs_unpack_nchw FP16 round-trip)
-//       - RVM Multi-IO Recurrent model (src + r1i..r4i + downsample_ratio -> fgr + pha + r1o..r4o + auto-reset)
-//       - RIFE Dual-Frame model (img0 + img1 + timestep -> fractional frame interpolation)
-//       - SAM2 Prompt model (image + point_coords + point_labels -> anchor prompt matting)
-//       - LaMa Inpaint model (image + mask -> masked hole fill)
-//  6. 512px Overlap-Tiled 4K (3840x2160) Super-Resolution Hanning Blending Seam Verification
-//  7. Temporal EMA Percentile + Edge-Aware Bilateral Temporal Stabilization (cs_temporal_stab) Flicker Reduction
-//  8. Aul2GpuTimerRing non-blocking hardware GPU telemetry + PublicSDK D3D11StateGuard + clear_cache + ZERO COM LEAKS!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -97,9 +80,7 @@ float half_to_float(uint16_t h) {
     return f;
 }
 
-// ============================================================================
 // Minimal Standard ONNX Protobuf Builder (IR v7, Opset 13) for Live DML Tests!
-// ============================================================================
 namespace onnx_pb {
 
 using Bytes = std::vector<uint8_t>;

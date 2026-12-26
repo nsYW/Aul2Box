@@ -133,7 +133,6 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_script_module(&sai::g_sai_mod_table);
         }
 
-        // Register Hidden Zero-Copy Dispatch Bridge + 6 User-Facing Zero-Copy AI Filters
         // Gate FLAG_HIDEMENU strictly on host >= v2.1.10 (2011000)
         sai::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= sai::kVerHideMenu) {

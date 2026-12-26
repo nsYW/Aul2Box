@@ -1,15 +1,3 @@
-// Live Hardware Direct3D 11 Verification Harness for PerfOpt.aux2
-// Exercises:
-//  - All official .aux2 lifecycle exports + cooperative C-ABI memory bus
-//  - Dockable Win32 Performance Monitor creation, WM_SIZE, WM_PAINT, Audit/Purge/Reset buttons
-//  - Timeline Bottleneck Auditor via mock EDIT_HANDLE::call_read_section_param
-//  - Event listeners & Async Pre-Warmer lifecycle (including EDIT_STATE_SAVE pause)
-//  - PerfOpt script module: qpc_us, record_metric, get_metrics, all prepare_*, get_last_stats, purge_caches
-//  - All 6 zero-copy DXBC cs_5_0 fast-path filters + hidden PerfOpt::Dispatch (FLAG_HIDEMENU) on 128x128 FP16 HDR with NaN/+-Inf poison
-//  - sopt_reduce_stats 1.2 KB GPU parallel reduction: exact bbox, exact alpha pixel count, exact 256-bin histogram, exact HDR max/mean luma
-//  - D3D11StateGuard restoration across dispatches AND ClearState()+Flush() after purge_caches()
-//  - Deterministic UninitializePlugin(): dock window destroyed, D3D11 Debug Layer 0 errors/warnings, 0 COM leaks (ctx_rc==0, dev_rc==0)
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

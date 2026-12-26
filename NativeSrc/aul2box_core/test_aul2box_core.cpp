@@ -484,7 +484,6 @@ int wmain(int argc, wchar_t** argv) {
     }
 
 
-    // ------------------------------------------------------------------------
     {
         for(const std::string solver: {"fluid","xpbd"}){
             std::vector<Val> args;
@@ -528,7 +527,6 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // 1. Info / Stats / SIMD Toggle / wrap_handle
-    // ------------------------------------------------------------------------
     std::cout << "[1] Runtime Info, SIMD Toggle & wrap_handle...\n";
     {
         auto r = call("info");
@@ -548,9 +546,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(!call("is_valid", {Val::make_dbl(hdl)})[0].b, "wrap_handle __gc destroyed resource");
     }
 
-    // ------------------------------------------------------------------------
     // 2. MLS-MPM 4-Material Continuum Physics + SVD2x2 + Benchmark
-    // ------------------------------------------------------------------------
     std::cout << "[2] MLS-MPM 4-Material Physics, SVD2x2 & Benchmark...\n";
     {
         // 2a. 2x2 SVD accuracy over 500 random + edge-case matrices
@@ -666,9 +662,7 @@ int wmain(int argc, wchar_t** argv) {
         call("set_force_sse2", {Val::make_bool(false)});
     }
 
-    // ------------------------------------------------------------------------
     // 3. 3D PGA Motor ScLERP & AVX2 Batch Transform
-    // ------------------------------------------------------------------------
     std::cout << "[3] 3D PGA Motor ScLERP & AVX2 Batch Transform...\n";
     {
         // Identity motor m0 = [1, 0,0,0, 0,0,0, 0]
@@ -730,9 +724,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(max_pga_diff < 1e-5 && max_iso_err < 1e-4, "PGA AVX2 batch transform exact & rigid isometry");
     }
 
-    // ------------------------------------------------------------------------
     // 4. Shewchuk Robust Predicates (orient2d & incircle)
-    // ------------------------------------------------------------------------
     std::cout << "[4] Shewchuk Robust Predicates (orient2d & incircle)...\n";
     {
         // Classic catastrophic cancellation near-collinear test (1-ULP perturbation at 1.5 -> 1e-15)
@@ -756,9 +748,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(ic0 == 0.0 && ic_in > 0.0 && ic_out < 0.0, "Shewchuk incircle exact at 1e-15");
     }
 
-    // ------------------------------------------------------------------------
     // 5. Generalized Winding Numbers (2D & 3D)
-    // ------------------------------------------------------------------------
     std::cout << "[5] Generalized Winding Numbers (2D & 3D)...\n";
     {
         // Self-intersecting figure-8: left CCW loop around (-1,0), right CW loop around (+1,0)
@@ -800,9 +790,7 @@ int wmain(int argc, wchar_t** argv) {
               "winding_3d closed cube (1.0/0.0) & broken 5-face cube (5/6)");
     }
 
-    // ------------------------------------------------------------------------
     // 6. 0D Persistent Homology Topological Denoising
-    // ------------------------------------------------------------------------
     std::cout << "[6] 0D Persistent Homology (persistence_filter_2d)...\n";
     {
         std::vector<PIXEL_RGBA> img(64 * 64, {20, 20, 20, 255});
@@ -816,9 +804,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(img[32 * 64 + 32].r >= 230 && max_noise <= 25, "persistence_filter_2d pruned low-persistence noise & kept main peak");
     }
 
-    // ------------------------------------------------------------------------
     // 7. Keenan Crane Heat Method Geodesic Distance
-    // ------------------------------------------------------------------------
     std::cout << "[7] Keenan Crane Heat Method Geodesic (geodesic_heat_2d)...\n";
     {
         const int W = 64, H_img = 64;
@@ -839,9 +825,7 @@ int wmain(int argc, wchar_t** argv) {
               "geodesic_heat_2d wraps around obstacle wall (geodesic > Euclidean)");
     }
 
-    // ------------------------------------------------------------------------
     // 8. Hodge-Helmholtz 2D Spectral Decomposition
-    // ------------------------------------------------------------------------
     std::cout << "[8] Hodge-Helmholtz 2D Spectral Decomposition...\n";
     {
         const int W = 64, H_img = 64;
@@ -891,9 +875,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(max_recon < 1e-4 && rms_div < 1e-2 && rms_curl < 1e-2, "Hodge-Helmholtz exact decomposition & div/curl=0");
     }
 
-    // ------------------------------------------------------------------------
     // 9. Screened Poisson Exact 2D DCT-II Blending (Pow2 & Non-Pow2 97x63)
-    // ------------------------------------------------------------------------
     std::cout << "[9] Screened Poisson Exact 2D DCT-II (64x64 & 97x63)...\n";
     {
         for (auto [W, H_img] : std::vector<std::pair<int,int>>{{64, 64}, {97, 63}}) {
@@ -922,9 +904,7 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
-    // ------------------------------------------------------------------------
     // 10. Consolidated Best-of-Breed (Group J)
-    // ------------------------------------------------------------------------
     std::cout << "[10] Consolidated Best-of-Breed (Group J)...\n";
     {
         // 10a. glyph_extract
@@ -1114,8 +1094,6 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(kmr.size() == 2 && kmr[0].ai.size() == 12, "kmeans_oklab 4-cluster palette");
     }
 
-    // ------------------------------------------------------------------------
-
     {
         std::vector<PIXEL_RGBA> base(256);
         for(int i=0;i<256;++i) base[i]={static_cast<BYTE>(i),static_cast<BYTE>(i*i),static_cast<BYTE>(255-i),static_cast<BYTE>(i)};
@@ -1282,7 +1260,6 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // 11. Baseline gfxlib_mod2 Regression & Adversarial Fuzz
-    // ------------------------------------------------------------------------
     std::cout << "[11] Baseline gfxlib Regression & Adversarial Fuzz...\n";
     {
         // lut3d_create_identity + lut3d_export_strip + lut3d_fill_strip
@@ -1321,9 +1298,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(!H.last_error.empty(), "Fuzz: forged MPM handle rejected");
     }
 
-    // ------------------------------------------------------------------------
     // 12. Group M: 2D Vector, Polygons, Curves, Stroke, Morph & CDT
-    // ------------------------------------------------------------------------
     std::cout << "[12] Group M: 2D Vector, Polygons, SVG, Stroke, Morph & CDT...\n";
     {
         auto poly_area = [](const std::vector<double>& xy) -> double {
@@ -1482,10 +1457,8 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(std::fabs(tri_area_sum - 96.0) < 1e-4, "cdt_triangulate_2d exact area preservation (100 - 4 = 96)");
     }
 
-    // ------------------------------------------------------------------------
     // 13. Group N: 2D FFT, Phase Corr, Guided Filter, Canny, Features, RANSAC,
     //              Inpaint, Skeleton & Seam Carve
-    // ------------------------------------------------------------------------
     std::cout << "[13] Group N: 2D FFT, Vision, CV, Inpaint, Skeleton & Seam Carve...\n";
     {
         // 13a. fft2d_forward & fft2d_inverse (both pow2 32x32 and non-pow2 15x11!)
@@ -1700,10 +1673,8 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
-    // ------------------------------------------------------------------------
     // 14. Group O: Phys2D Joints + Raycast, 2-Bone IK, FABRIK, A*, ORCA,
     //              Blue Noise & WFC + Concurrent ThreadPool Stress
-    // ------------------------------------------------------------------------
     std::cout << "[14] Group O: Phys2D Joints/Raycast, IK, A*, ORCA, BlueNoise, WFC & Pool Stress...\n";
     {
         // 14a. phys2d_add_joint (distance pendulum pinned to world) + phys2d_raycast

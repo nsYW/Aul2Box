@@ -1,7 +1,3 @@
-// gfxlib.mod2 — Pillar 1: Tile-Based 8x8 Z-Buffered 3D PBR Rasterizer,
-// Dual-Quaternion Skinning, Procedural/OBJ/Bevel Geometry, Loop Subdivision,
-// Earcut Triangulation, Marching Squares, Poisson/Fibonacci & 16-Bin SAH BVH
-// (Compiled with /arch:SSE2; dispatches AVX2 color/span kernels via g_simd)
 #include "aul2box_common.hpp"
 #include <fstream>
 #include <sstream>

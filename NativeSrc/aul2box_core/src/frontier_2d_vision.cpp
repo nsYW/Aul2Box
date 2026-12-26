@@ -27,9 +27,7 @@ static inline uint8_t clamp_u8_f(float v) noexcept {
     return static_cast<uint8_t>(v + 0.5f);
 }
 
-// ============================================================================
 // O(1)-per-pixel Separable Sliding-Window Box Mean (double accumulator)
-// ============================================================================
 
 static void box_mean_2d(const float* src, float* dst, float* tmp, int w, int h, int r) {
     r = std::max(0, r);
@@ -85,9 +83,7 @@ static void box_mean_2d(const float* src, float* dst, float* tmp, int w, int h, 
     });
 }
 
-// ============================================================================
 // Separable 5-tap Gaussian [1,4,6,4,1]/16 & Scharr 3x3 Gradients
-// ============================================================================
 
 static void gauss5_blur(const float* src, float* dst, int w, int h) {
     std::vector<float> tmp(static_cast<size_t>(w) * h);
@@ -135,9 +131,7 @@ static void scharr_grad(const float* src, float* gx, float* gy, int w, int h) {
     });
 }
 
-// ============================================================================
 // Feature Detection Result Meta-Table: { {x, y, score}, ... }
-// ============================================================================
 
 struct FeaturePt {
     double x = 0.0, y = 0.0, score = 0.0;
@@ -197,9 +191,7 @@ static META_METHOD_FUNCTION g_feat_list_meta[] = {
     { nullptr,   nullptr }
 };
 
-// ============================================================================
 // RANSAC Homography Result Meta-Table: { H={9 floats}, inliers=count, ok=bool }
-// ============================================================================
 
 struct HomographyResData {
     double H[9] = {1,0,0, 0,1,0, 0,0,1};
@@ -435,9 +427,7 @@ static bool fit_affine_ls(const std::vector<double>& src, const std::vector<doub
     return true;
 }
 
-// ============================================================================
 // Skeleton Result Meta-Table (binary mask + polyline branches)
-// ============================================================================
 
 struct SkeletonResData {
     int w = 0, h = 0, pixel_count = 0;
@@ -538,9 +528,7 @@ static META_METHOD_FUNCTION g_skel_res_meta[] = {
     { nullptr,   nullptr }
 };
 
-// ============================================================================
 // Forward-Energy Seam Carving Helper (Rubinstein-Shamir-Avidan 2008)
-// ============================================================================
 
 static inline float px_diff(const PIXEL_RGBA& a, const PIXEL_RGBA& b) noexcept {
     return static_cast<float>(
@@ -738,9 +726,7 @@ static void run_fft2d_export(SCRIPT_MODULE_PARAM* p, bool inverse) {
 
 } // anonymous namespace
 
-// ============================================================================
 // Exported SCRIPT_MODULE_FUNCTION Entry Points (Group N: 10 Exports)
-// ============================================================================
 
 void mod_fft2d_forward(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN

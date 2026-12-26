@@ -245,7 +245,6 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             scio::g_edit_handle = host->create_edit_handle();
         }
 
-        // 1. Register Native HDR Input (.aui2) & Output (.auo2) Plugins ('HF64')
         if (host->register_input_plugin) {
             host->register_input_plugin(&scio::g_hdr_input_table);
         }
@@ -257,7 +256,6 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_output_plugin(&scio::g_hdr_output_table);
         }
 
-        // 2. Register Hidden ColorIO::Dispatch + ACES/Log Grading + GPU Scopes Filters
         scio::g_filter_dispatch.flag = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
         if (ver >= scio::kVerHideMenu) {
             scio::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;

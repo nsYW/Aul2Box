@@ -1,9 +1,7 @@
 #pragma once
 // Aul2Box AviUtl2 Public Inter-Plugin Shared VRAM, Telemetry & Cooperative Eviction Bus SDK (v2.0)
 // Header-only C++17/C++20, Zero External Dependencies, Zero Hard DLL Coupling
-//
 // 100% Backward-Compatible with Bus SDK v1.x (all v1 symbols, structs, and helpers preserved).
-//
 // Enables any Aul2Box or third-party AviUtl2 (.aux2 / .auf2 / .mod2) plugin to:
 //   1. Discover and acquire zero-copy D3D11 ShaderResourceViews across plugins:
 //        - GfxCore.aux2 : GfxCore_GetStbnSRV        (64x64x16 R8_UNORM STBN Texture3D)
@@ -32,7 +30,6 @@
 //                         PerfOpt_ReportGpuMetrics    (v2 optional)
 //   4. Measure true hardware D3D11 GPU milliseconds with zero pipeline stall using
 //      the triple-buffered non-blocking Aul2GpuTimerRing helper.
-//
 // Safety Guarantees:
 //   - Uses ONLY GetModuleHandleW + GetProcAddress (NEVER LoadLibraryW) so
 //     AviUtl2's .au2pkg hot-uninstall is never blocked by pinned module refs.
@@ -591,7 +588,6 @@ private:
 //  - Reads completed slots strictly via D3D11_ASYNC_GETDATA_DONOTFLUSH (never stalls!).
 //  - Automatically resets & re-creates queries if the host ID3D11Device pointer changes.
 //  - Zero COM refcount leaks: call reset() on device teardown / UninitializePlugin (also called in ~Aul2GpuTimerRing).
-//
 // 3-line usage inside any .aux2 plugin's proc_video():
 //   m_gpu_timer.begin(dev, ctx);
 //   ... dispatch shaders / draw calls ...

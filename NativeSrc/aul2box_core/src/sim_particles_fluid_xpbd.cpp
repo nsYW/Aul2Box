@@ -1,8 +1,3 @@
-// gfxlib.mod2 — Pillar 4: 100K+ 64B-Aligned SoA Particle Engine (AVX2 Curl,
-// 4-Pass LSD Radix Sort, JFA/EDT SDF Collisions, Lorenz/Aizawa/Thomas/Halvorsen
-// RK4 Attractors, Morton Spatial Hash Boids/WCSPH, Bishop RMF Ribbons),
-// Deterministic 2D MacCormack+Vorticity+SOR Navier-Stokes Fluid,
-// Unified XPBD 2D/3D Physics (Rigid, Cloth, Soft Body, Voronoi Fracture)
 #include "aul2box_common.hpp"
 #include <deque>
 

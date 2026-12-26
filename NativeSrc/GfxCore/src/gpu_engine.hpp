@@ -14,7 +14,6 @@ using aul2box_bus::D3D11StateGuard;
 
 void ensure_bus_registered() noexcept;
 
-// Central Direct3D 11 Zero-Copy HDR GPU Engine (v1.0.0)
 // - Exclusively executes D3D11 commands inside proc_video (RenderVideoWorker)
 // - NEVER stores a persistent ID3D11DeviceContext* across calls
 // - NEVER releases D3D11 COM objects inside static destructors or DllMain

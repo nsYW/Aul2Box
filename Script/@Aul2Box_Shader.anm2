@@ -198,10 +198,8 @@ float4 jfa_sdf(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float3 fxRgb = outCol * outMask + glowCol * glowFalloff;
     float fxA = saturate(max(outMask, saturate(glowFalloff * 0.5f)));
 
-    // Source-over: orig over outline+glow
     float3 compRgb = orig.rgb + fxRgb * (1.0f - saturate(orig.a));
     float compA = saturate(orig.a + fxA * (1.0f - saturate(orig.a)));
-    // Add glow bloom energy even over edges
     compRgb += glowCol * glowFalloff * 0.35f * (1.0f - saturate(orig.a) * 0.5f);
     return sgfx_san(float4(compRgb, compA));
 }
@@ -5237,7 +5235,6 @@ float isb_ign(float2 px, float fr) {
 float2 isb_wrap(float2 u, float wm) {
     if (wm < 0.5f) return saturate(u); // clamp
     if (wm < 1.5f) {
-        // Mirror / reflect wrap (eliminates black borders cleanly!)
         float2 p = u - 2.0f * floor(u * 0.5f);
         return (p > 1.0f) ? (2.0f - p) : p;
     }

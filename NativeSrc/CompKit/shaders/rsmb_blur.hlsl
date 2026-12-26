@@ -1,5 +1,4 @@
 // CompKit.aux2 - Multi-Scale McGuire 2012 TileMax + NeighborMax RSMB Motion Blur (cs_5_0)
-// Entry points:
 //   cs_rsmb_tile_max     : 16x16 LDS max-magnitude velocity reduction per tile
 //   cs_rsmb_neighbor_max : Multi-scale gapless Chebyshev tile dilation (strides 1, 2, 4 -> up to 224px blur)
 //   cs_rsmb_blur         : McGuire 2012 soft foreground/background depth-ordered reconstruction blur

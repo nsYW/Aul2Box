@@ -1,5 +1,4 @@
 // headless_shader_test.cpp — Self-Contained Headless D3D11 (HW / WARP) Visual Regression Runner
-// ==============================================================================================
 // Extracts and compiles 25+ flagship HLSL 5.0 pixel & compute shaders directly from Aul2Box's
 // Script2 suite (@Aul2Box_Shader.anm2 and [Aul2Box_Pack]/*.{anm2,obj2}), executes them on a
 // real Direct3D 11 device (Hardware or WARP, Debug Layer enabled when available) over a rich
@@ -11,11 +10,9 @@
 //   - Alpha bounds & preservation (where applicable)
 //   - 0 D3D11 Debug Layer warnings/errors (via ID3D11InfoQueue)
 //   - 0 COM refcount leaks at teardown (ctx_rc == 0 && dev_rc == 0)
-//
 // Build (MSVC x64):
 //   cl /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /W4 /WX Tools\headless_shader_test.cpp ^
 //      /Fe:headless_shader_test.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
-//
 // Usage:
 //   headless_shader_test.exe [--repo <path>] [--warp]
 

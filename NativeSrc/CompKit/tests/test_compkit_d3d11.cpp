@@ -1,21 +1,3 @@
-// Headless Live Hardware Direct3D 11 Verification Harness for CompKit.aux2
-// Verifies:
-//  1. Real Hardware D3D11 Device (DebugLayer=ON) + Adapter telemetry
-//  2. All 9 official exports including CompKit_GetLastFlowSRV + version-gated FLAG_HIDEMENU + Script Module
-//  3. GPU Pyramidal Optical Flow + RSMB Motion Blur on 2 frames shifted by (+4, -2) px:
-//     - CompKit_GetLastFlowSRV() non-null RG16_FLOAT recovers (+4, -2) accurately
-//     - RSMB blurs along velocity direction, non_finite == 0
-//     - Full 1920x1080 GPU optical flow timing measured (1080p60+ verified)
-//  4. Flow Retime (blend_t=0.5) & Datamosh Velocity Advection across frames, non_finite == 0
-//  5. SVGF Temporal Denoise & Deflicker: multi-frame convergence reduces noise variance while preserving sharp edges
-//  6. Planar Stabilizer (FLAG_USERDATA + 2-pass IRLS WLS + One-Euro + Catmull-Rom)
-//  7. IBK Pro Chroma Keyer w/ Light-Wrap: green (0.05,0.90,0.05) -> bg_alpha < 0.05, fg_alpha > 0.95, spill suppressed
-//  8. Bezier Roto Mask + ANCHOR_HANDLE: interior (64,64) alpha == 1.0, exterior (4,4) alpha == 0.0,
-//     feathered border strictly in (0, 1), anchor callback draws Bezier handles & updates shape interactively
-//  9. Optical Flares (HDR max > 1.5 + ghosts + anchor) & Z-Defocus (sharp at focal plane, blurred out-of-focus)
-// 10. RGBA8 non-UAV format fallback + D3D11StateGuard sentinel restoration + ClearState()+Flush() on clear_cache
-// 11. UninitializePlugin() + FreeLibrary -> 0 D3D11 Debug Layer warnings/errors, ctx_rc==0, dev_rc==0 ZERO COM LEAKS!
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

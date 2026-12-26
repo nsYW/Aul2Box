@@ -441,9 +441,7 @@ Mat2D parse_svg_transform(const std::string& s) {
     return res;
 }
 
-// ============================================================================
 // CSS <style> Rule Engine (tag, .class, #id, compound tag.class#id, comma list)
-// ============================================================================
 struct CssRule {
     std::string                                  tag;
     std::vector<std::string>                     classes;

@@ -14,9 +14,7 @@
 namespace sgfx {
 namespace {
 
-// ============================================================================
 // 1. 2D Raycast Result Meta-Table ({hit, t, hx, hy, nx, ny, body_id})
-// ============================================================================
 
 struct Raycast2DRes {
     bool hit = false;
@@ -139,9 +137,7 @@ static inline double wrap_pi(double a) noexcept {
     return a;
 }
 
-// ============================================================================
 // 2. Exact Van den Berg (2011) RVO2 / ORCA Linear Programming Solver
-// ============================================================================
 
 struct OrcaVec2 {
     double x = 0.0, y = 0.0;
@@ -248,10 +244,8 @@ static void linear_program3(const std::vector<OrcaLine>& lines, size_t begin_lin
     }
 }
 
-// ============================================================================
 // 3. Wave Function Collapse (Maxim Gumin Simple Tiled Model) Presets
 //    Directions: 0=N (y-1), 1=E (x+1), 2=S (y+1), 3=W (x-1)
-// ============================================================================
 
 struct WfcTileset {
     int num_tiles = 0;
@@ -384,9 +378,7 @@ static WfcTileset build_wfc_preset(int preset) {
 
 } // anonymous namespace
 
-// ============================================================================
 // Exported SCRIPT_MODULE_FUNCTION Entry Points (Group O: 8 Exports)
-// ============================================================================
 
 void mod_phys2d_add_joint(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN

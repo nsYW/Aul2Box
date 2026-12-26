@@ -1,5 +1,4 @@
 // ParticleFX.aux2 - GPU 1M-Particle Initializer & Live Input-Layer RGB Emission (cs_5_0)
-// Entry points:
 //  - cs_layer_collect  : GPU active-pixel compaction (samples non-transparent input pixels w/ exact unpremul RGB)
 //  - cs_emit_layer_rgb : Live 1M-particle RGB+Alpha layer emission (exact screen-to-world logo/character dissolve)
 //  - csmain            : Procedural emitters (Point Burst, 3D Box, Fibonacci Sphere, Torus Ring) + Layer fallback

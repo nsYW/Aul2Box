@@ -4,12 +4,6 @@
 
 namespace sopt {
 
-// Event-Driven Async Asset Pre-Warmer (AviUtl1 Pitfall #5 Hardened!)
-// - Subscribes to CHANGE_EDIT_FRAME, CHANGE_EDIT_SCENE, CHANGE_EDIT_STATE via register_event_listener.
-// - ZERO polling! ZERO D3D11 calls!
-// - Immediately pauses during EDIT_STATE_SAVE (export) or MemoryGovernor WARN/CRIT.
-// - Enforces a strict 250 ms circuit breaker so heavy media/disk I/O never freezes UI!
-// - Deterministically stops & joins in UninitializePlugin().
 class AsyncPrewarmer {
 public:
     static constexpr uint64_t kDebounceMs       = 150ULL;

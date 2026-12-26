@@ -1561,7 +1561,6 @@ float4 npr_lineart(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float3 origRgb = origS.rgb;
 
     if (sm == 4u) {
-        // True Rough Edge: roughens ONLY the outer alpha silhouette while preserving 100% crisp interior!
         float freq = 0.06f / max(thick * 0.25f, 0.15f);
         float2 p = pos.xy * freq + float2(timePhase * 1.9f, -timePhase * 1.3f);
         float nx = vnoise_ln(p, seedVal) * 0.65f + vnoise_ln(p * 2.13f, seedVal + 7.0f) * 0.35f - 0.5f;
@@ -5668,7 +5667,6 @@ if mode == 0 then
         end
 
         -- Deterministic frame-coherent stratified interior seeds (R2 low-discrepancy jitter)
-        -- Gently relaxed toward local smoothed 3x3 edge gradient peaks within each cell (eliminates frame-to-frame jump!)
         local need = math_max(4, n_pts - cnt)
         local cols = math_max(2, math_floor(math_sqrt(need * (w / math_max(h, 1.0))) + 0.5))
         local rows = math_max(2, math.ceil(need / cols))

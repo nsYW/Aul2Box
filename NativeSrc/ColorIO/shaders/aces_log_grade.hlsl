@@ -472,13 +472,11 @@ float3 sample_lut3d_tetrahedral(float3 rgb) {
     }
 }
 
-// ===========================================================================
 // Real ACES 2.0 CAM16 / Hellwig JMh Output Transform (DRT)
 //   1. AP1 -> XYZ_D60 -> CAM16/Hellwig JMh
 //   2. Michaelis-Menten Tone Scale (parametrized by peak_nits)
 //   3. Chroma Compression + Analytical 6-Edge Cusp-Directed Smooth Gamut Mapper
 //   4. Inverse CAM16/JMh -> XYZ_D60 -> Target Display RGB (Rec.709 / P3 / Rec.2020)
-// ===========================================================================
 
 float3 cam16_post_adapt3(float3 v) {
     float3 x = SC_CAM16_FL * abs(v) * 0.01f;

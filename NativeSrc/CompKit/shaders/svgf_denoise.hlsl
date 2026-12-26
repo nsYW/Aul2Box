@@ -1,5 +1,4 @@
 // CompKit.aux2 - Motion-Compensated SVGF Temporal Denoise & Exposure Deflicker (cs_5_0)
-// Entry points:
 //   cs_svgf_temporal : Motion-compensated reprojection + YCoCg 3x3 variance clamping (zero ghosting)
 //                      + adaptive EMA moments accumulation + temporal exposure deflicker
 //   cs_svgf_atrous   : Variance-guided 5x5 B3-spline edge-stopping A-Trous wavelet spatial filter

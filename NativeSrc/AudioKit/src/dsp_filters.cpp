@@ -143,9 +143,7 @@ bool run_planar_audio_filter(
     SAUDIO_FILTER_CATCH(true)
 }
 
-// ============================================================================
 // 1. 8-Band Fully Parametric Swept RBJ EQ + 24dB/oct Cut + Spectral Tilt
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM eq_band_type_opts[] = {
     { L"Bell",       0 },
     { L"Low Shelf",  1 },
@@ -254,9 +252,7 @@ bool proc_eq(FILTER_PROC_AUDIO* audio) {
     });
 }
 
-// ============================================================================
 // 2. LR4 Multiband Dynamics, Sidechain Ducking, LUFS & O(1) True-Peak Limiter
-// ============================================================================
 auto dyn_grp_xover  = FILTER_ITEM_GROUP(L"LR4 Crossover");
 auto dyn_x_lo       = FILTER_ITEM_TRACK(L"Low Split (Hz)",    200.0,   60.0,  600.0,  1.0);
 auto dyn_x_hi       = FILTER_ITEM_TRACK(L"High Split (Hz)",  2500.0, 1000.0, 8000.0, 10.0);
@@ -345,9 +341,7 @@ bool proc_dynamics(FILTER_PROC_AUDIO* audio) {
     }, true);
 }
 
-// ============================================================================
 // 3. Hadamard FDN & Zero-Latency FFT Partitioned Convolution Reverb
-// ============================================================================
 FILTER_ITEM_SELECT::ITEM rev_engine_opts[] = {
     { L"8-Ch Hadamard FDN", 0 },
     { L"FFT Convolution",   1 },
@@ -401,9 +395,7 @@ bool proc_reverb(FILTER_PROC_AUDIO* audio) {
     });
 }
 
-// ============================================================================
 // 4. WSOLA Pitch & Vocal Tools
-// ============================================================================
 auto pv_grp_pitch = FILTER_ITEM_GROUP(L"WSOLA Pitch Shift");
 auto pv_semi      = FILTER_ITEM_TRACK(L"Pitch (Semitones)",   0.0,  -12.0,    12.0, 0.1);
 auto pv_cents     = FILTER_ITEM_TRACK(L"Fine Detune (Cents)", 0.0, -100.0,   100.0, 1.0);
@@ -447,9 +439,7 @@ bool proc_pitch_vocal(FILTER_PROC_AUDIO* audio) {
     });
 }
 
-// ============================================================================
 // 5. STFT Ephraim-Malah Wiener Spectral De-Noise
-// ============================================================================
 auto dn_grp_main   = FILTER_ITEM_GROUP(L"STFT Spectral De-Noise");
 auto dn_reduction  = FILTER_ITEM_TRACK(L"Reduction (dB)",      12.0,   0.0,  36.0, 0.5);
 auto dn_sens       = FILTER_ITEM_TRACK(L"Sensitivity",          1.5,   0.5,   4.0, 0.05);

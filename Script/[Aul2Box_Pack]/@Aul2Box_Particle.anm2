@@ -1154,7 +1154,6 @@ local function hash01(i, salt, sd)
     return x - math_floor(x)
 end
 
--- Zero-pcall analytical divergence-free 3D curl noise (2-octave trigonometric-simplex potential)
 local function fast_curl3(x, y, z, sd, freq)
     local ax = x * freq + sd * 0.0173
     local ay = y * freq - sd * 0.0291
@@ -2249,7 +2248,6 @@ local function pcg_f(st)
     return st.s * 2.3283064365386963e-10
 end
 
--- Zero-pcall analytical divergence-free 3D curl noise (2-octave trigonometric-simplex potential)
 local function fast_curl3(x, y, z, sd, freq)
     local ax = x * freq + sd * 0.0173
     local ay = y * freq - sd * 0.0291

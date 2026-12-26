@@ -1,10 +1,3 @@
-// CompKit.aux2 - Shared HLSL 5.0 Compute Shader Library
-// Strict fxc /WX /Ges /O3 compliant:
-//  - IEEE-754 bitmask finiteness checks (zero X3577)
-//  - Pure uint integer div/mod (zero X3556)
-//  - Safe positive pow bases (zero X3571)
-//  - Explicit swizzles (zero X3206)
-
 #ifndef COMPKIT_COMMON_HLSLI
 #define COMPKIT_COMMON_HLSLI
 

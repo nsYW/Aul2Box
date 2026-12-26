@@ -1,5 +1,4 @@
 // CompKit.aux2 - Multi-Layer Depth-Peel Z-Defocus Bokeh w/ Tile CoC Dilation & Cat's-Eye Optical Vignetting (cs_5_0)
-// Entry points:
 //   cs_zdefocus_coc        : Computes (depth, signed_coc) from Mesh3D/SmartFX/Luma/Radial depth
 //   cs_zdefocus_tile_coc   : 8x8 LDS tile reduction for exact near-field CoC & depth bounds (no missed thin foreground!)
 //   cs_zdefocus_dilate_coc : Multi-scale gapless tile dilation covering full 48px max_coc
