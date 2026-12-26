@@ -1309,7 +1309,7 @@ obj.pixelshader("dlt_homography", "object", "object", {
 }, "copy", smp_str)
 
 @等角変形
---information:Aul2Box Lens: 解析SampleGrad メビウス変換・Droste渦巻・ポアンカレ双曲円板 v3.0
+--information:Aul2Box Lens: 解析SampleGrad メビウス変換・Droste渦巻・ポアンカレ双曲円板 v3.1
 --label:Aul2Box\変形
 --filter
 --require:2003500
@@ -1321,32 +1321,54 @@ obj.pixelshader("dlt_homography", "object", "object", {
 --trackgroup@center_x,center_y:ConfCenter
 --check@analytic_aa:解析AA,1
 --hide@analytic_aa:cf_mode==2
+--select@cf_edge:端処理=0,輪郭変形=0,繰り返し=1
+--hide@cf_edge:cf_mode==2
 --group@grp_mob:メビウス,true
 --hide@grp_mob:cf_mode~=0
 --track@mob_re_a:実部a,-4,4,1,0.01
+--hide@mob_re_a:cf_mode~=0
 --track@mob_im_a:虚部a,-4,4,0,0.01
+--hide@mob_im_a:cf_mode~=0
 --track@mob_re_b:実部b,-4,4,0,0.01
+--hide@mob_re_b:cf_mode~=0
 --track@mob_im_b:虚部b,-4,4,0,0.01
+--hide@mob_im_b:cf_mode~=0
 --track@mob_re_c:実部c,-4,4,0.35,0.01
+--hide@mob_re_c:cf_mode~=0
 --track@mob_im_c:虚部c,-4,4,0.15,0.01
+--hide@mob_im_c:cf_mode~=0
 --track@mob_ratio:適用率,0,100,100,0.5
+--hide@mob_ratio:cf_mode~=0
 --group@grp_dr:渦巻設定,true
 --hide@grp_dr:cf_mode~=1
 --track@droste_rep:位相,-4,4,0,0.01
+--hide@droste_rep:cf_mode~=1
 --track@droste_strand:螺旋数,-6,6,1,1
+--hide@droste_strand:cf_mode~=1
 --track@droste_r_in:内半径,0.05,0.9,0.25,0.005
+--hide@droste_r_in:cf_mode~=1
 --track@droste_r_out:外半径,0.15,1.5,1,0.005
+--hide@droste_r_out:cf_mode~=1
 --track@droste_angle:回転角,-360,360,0,0.5
+--hide@droste_angle:cf_mode~=1
 --group@grp_pc:双曲円板,true
 --hide@grp_pc:cf_mode~=2
 --track@pc_p:辺数p,3,12,7,1
+--hide@pc_p:cf_mode~=2
 --track@pc_q:次数q,3,12,3,1
+--hide@pc_q:cf_mode~=2
 --track@pc_zoom:倍率,0.2,4,1.0,0.02
+--hide@pc_zoom:cf_mode~=2
 --track@pc_rot:円板回転,-360,360,0,0.5
+--hide@pc_rot:cf_mode~=2
 --track@pc_pan_x:移動X,-0.85,0.85,0,0.01
+--hide@pc_pan_x:cf_mode~=2
 --track@pc_pan_y:移動Y,-0.85,0.85,0,0.01
+--hide@pc_pan_y:cf_mode~=2
 --track@pc_edge:境界幅,0,0.1,0.015,0.002
+--hide@pc_edge:cf_mode~=2
 --track@pc_parity:偶奇差,0,0.6,0.12,0.01
+--hide@pc_parity:cf_mode~=2
 --[[pixelshader@conformal_local_ps:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1364,6 +1386,9 @@ cbuffer constant0 : register(b0) {
     float p4;
     float p5;
     float p6;
+    float analyticAA;
+    float repeatEdge;
+    float2 pad;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1382,54 +1407,81 @@ float2 cexp_c(float2 z) {
     return exp(clamp(z.x, -12.0f, 12.0f)) * float2(cos(z.y), sin(z.y));
 }
 
-float4 conformal_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
-    float aspect = max(width, 1.0f) / max(height, 1.0f);
-    float2 ctr = float2(centerU, centerV);
-    float2 z = (uv - ctr) * float2(aspect, 1.0f) * 2.0f;
-    float2 srcUv = uv;
-    float mask = 1.0f;
+float2 droste_map(float2 z, out float2 power) {
+    float inner = clamp(p2, 0.05f, 0.9f);
+    float outer = max(p3, inner + 0.08f);
+    float period = log(outer / inner);
+    float strands = round(p1);
+    power = float2(max(abs(strands), 1.0f), -sign(strands) * period / 6.28318530718f);
+    float2 v = cmul(z, float2(cos(p4), sin(p4)));
+    float2 w = cmul(power, clog_c(v)) + float2(p0 * period * 0.25f, 0.0f);
+    // In outline mode the outermost spiral ends at the source boundary.
+    if (repeatEdge > 0.5f || w.x < 0.0f)
+        w.x -= period * floor(w.x / period);
+    else
+        w.x += period;
+    return cexp_c(w) * inner;
+}
 
+float4 conformal_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 dims = max(float2(width, height), 1.0f);
+    float2 scale = float2(dims.x / dims.y, 1.0f) * 2.0f;
+    float2 ctr = float2(centerU, centerV);
+    float2 z = (uv - ctr) * scale;
+    float2 outZ = z, deriv = float2(1.0f, 0.0f);
     if (mode < 0.5f) {
-        float2 w = cdiv(cmul(float2(p0, p1), z) + float2(p2, p3), cmul(float2(p4, p5), z) + float2(1.0f, 0.0f));
-        float2 outZ = lerp(z, w, saturate(p6));
-        srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+        float2 a = float2(p0, p1), b = float2(p2, p3), c = float2(p4, p5);
+        float2 den = cmul(c, z) + float2(1.0f, 0.0f);
+        float2 f = cdiv(cmul(a, z) + b, den);
+        float t = saturate(p6);
+        outZ = lerp(z, f, t);
+        deriv = lerp(float2(1.0f, 0.0f), cdiv(a - cmul(c, f), den), t);
     } else if (mode < 1.5f) {
-        float r1 = clamp(p2, 0.05f, 0.9f);
-        float r2 = max(p3, r1 + 0.1f);
-        float logRatio = log(r2 / r1);
-        float2 lg = clog_c(z / r1);
-        float twoPi = 6.28318530718f;
-        float2 alpha = float2(logRatio, twoPi * p1) / twoPi;
-        float2 w = cmul(lg, float2(alpha.y, alpha.x)) + float2(p0 * logRatio, p4);
-        w.x = fmod(w.x, logRatio);
-        if (w.x < 0.0f) w.x += logRatio;
-        float2 outZ = cexp_c(w) * r1;
-        srcUv = (outZ * 0.5f) / float2(aspect, 1.0f) + ctr;
+        float2 power;
+        outZ = droste_map(z, power);
+        deriv = cdiv(cmul(outZ, power), z);
+        ctr = float2(0.5f, 0.5f);
     } else {
-        float r2 = dot(z, z);
-        if (r2 >= 1.0f) {
-            mask = 0.0f;
-        } else {
-            float ca = cos(p3);
-            float sa = sin(p3);
-            float2 zr = float2(z.x * ca - z.y * sa, z.x * sa + z.y * ca) / max(p2, 0.2f);
-            float2 pan = float2(p4, p5);
-            float2 num = zr - pan;
-            float2 den = float2(1.0f, 0.0f) - cmul(float2(pan.x, -pan.y), zr);
-            float2 q = cdiv(num, den);
-            srcUv = q * 0.5f + 0.5f;
-        }
+        if (dot(z, z) >= 1.0f) return 0.0f;
+        float2 zr = cmul(z, float2(cos(p3), sin(p3))) / max(p2, 0.2f);
+        float2 den = float2(1.0f, 0.0f) - cmul(float2(p4, -p5), zr);
+        return src.SampleLevel(smp, frac(cdiv(zr - float2(p4, p5), den) * 0.5f + 0.5f), 0.0f);
     }
 
-    float4 c = src.SampleLevel(smp, frac(srcUv), 0.0f) * mask;
-    return float4(safe_f(c.r, 0.0f, 65000.0f), safe_f(c.g, 0.0f, 65000.0f), safe_f(c.b, 0.0f, 65000.0f), safe_f(c.a, 0.0f, 1.0f));
+    float2 srcUv = outZ / scale + ctr;
+    float4 col;
+    if (analyticAA > 0.5f) {
+        float2 dx = clamp(deriv * (2.0f / dims.y) / scale, -0.5f, 0.5f);
+        float2 dy = clamp(float2(-deriv.y, deriv.x) * (2.0f / dims.y) / scale, -0.5f, 0.5f);
+        // AviUtl2 object textures can have just one mip level.
+        if (mode > 0.5f && dot(z, z) * dims.y * dims.y < 64.0f) {
+            // A linear footprint crosses multiple spiral turns near the logarithmic pole.
+            float2 off = 0.5f / dims.y;
+            float2 power;
+            float2 q0 = droste_map(z + off, power) / scale + ctr;
+            float2 q1 = droste_map(z - off, power) / scale + ctr;
+            off.y = -off.y;
+            float2 q2 = droste_map(z + off, power) / scale + ctr;
+            float2 q3 = droste_map(z - off, power) / scale + ctr;
+            col = (src.SampleLevel(smp, q0, 0) + src.SampleLevel(smp, q1, 0)
+                 + src.SampleLevel(smp, q2, 0) + src.SampleLevel(smp, q3, 0)) * 0.25f;
+        } else if (dot(deriv, deriv) > 1.1f) {
+            float2 u = (dx + dy) * 0.25f, v = (dx - dy) * 0.25f;
+            col = (src.SampleGrad(smp, srcUv + u, dx, dy) + src.SampleGrad(smp, srcUv - u, dx, dy)
+                 + src.SampleGrad(smp, srcUv + v, dx, dy) + src.SampleGrad(smp, srcUv - v, dx, dy)) * 0.25f;
+        } else {
+            col = src.SampleGrad(smp, srcUv, dx, dy);
+        }
+    } else {
+        col = src.SampleLevel(smp, srcUv, 0.0f);
+    }
+    return float4(safe_f(col.r, 0.0f, 65000.0f), safe_f(col.g, 0.0f, 65000.0f),
+                  safe_f(col.b, 0.0f, 65000.0f), safe_f(col.a, 0.0f, 1.0f));
 }
 ]]
 
-local math_atan2 = math.atan2
 local math_floor = math.floor
 local math_max   = math.max
-local math_sqrt  = math.sqrt
 local DEG2RAD    = math.pi / 180.0
 
 local function safe_num(x, lo, hi, def)
@@ -1462,11 +1514,12 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local B = safe_require("aul2box")
 local cm = safe_int(cf_mode, 0, 2, 0)
 local cu = 0.5 + safe_num(center_x, -4000.0, 4000.0, 0.0) / w
 local cv = 0.5 + safe_num(center_y, -4000.0, 4000.0, 0.0) / h
-local use_aa = (analytic_aa and analytic_aa ~= 0)
+local aa = (analytic_aa and analytic_aa ~= 0) and 1 or 0
+local edge = safe_int(cf_edge, 0, 1, 0)
+local sampler = edge == 1 and "loop" or "clip"
 
 if cm == 0 then
     local ra = safe_num(mob_re_a, -4.0, 4.0, 1.0)
@@ -1476,37 +1529,21 @@ if cm == 0 then
     local rc = safe_num(mob_re_c, -4.0, 4.0, 0.35)
     local ic = safe_num(mob_im_c, -4.0, 4.0, 0.15)
     local rt = safe_num(mob_ratio, 0.0, 100.0, 100.0) * 0.01
-    if use_aa and B and type(B.conformal_mobius_droste) == "function" then
-        local ok = pcall(B.conformal_mobius_droste, "object", "object", {
-            w = w, h = h, mode = 1, r1 = 0.25, r2 = 0.85, branches = 1.0, twists = 0.0,
-            zoom = safe_num(math_sqrt(ra * ra + ia * ia), 0.1, 4.0, 1.0),
-            rot_deg = math_atan2(ia, ra) / DEG2RAD,
-            shift_x = (cu - 0.5) * 2.0 + (rb * 0.5 + rc * 0.35) * rt,
-            shift_y = (cv - 0.5) * 2.0 + (ib * 0.5 + ic * 0.35) * rt,
-            time = rt
-        })
-        if ok then return end
-    end
+    if rt == 0 then return end
     obj.pixelshader("conformal_local_ps", "object", "object", {
-        w, h, 0.0, cu, cv, ra, ia, rb, ib, rc, ic, rt
-    }, "copy", "loop")
+        w, h, 0.0, cu, cv, ra, ia, rb, ib, rc, ic, rt, aa, edge, 0, 0
+    }, "copy", sampler)
 elseif cm == 1 then
     local rep = safe_num(droste_rep, -4.0, 4.0, 0.0)
     local st  = safe_num(droste_strand, -6.0, 6.0, 1.0)
-    local ri  = safe_num(droste_r_in, 0.05, 0.89, 0.25)
-    local ro  = math_max(safe_num(droste_r_out, 0.15, 1.5, 1.0), ri + 0.06)
+    local ri  = safe_num(droste_r_in, 0.05, 0.9, 0.25)
+    local ro  = math_max(safe_num(droste_r_out, 0.15, 1.5, 1.0), ri + 0.08)
     local ang = safe_num(droste_angle, -3600.0, 3600.0, 0.0)
-    if use_aa and B and type(B.conformal_mobius_droste) == "function" then
-        local ok = pcall(B.conformal_mobius_droste, "object", "object", {
-            w = w, h = h, mode = 0, r1 = ri, r2 = ro, branches = st, twists = 1.0,
-            zoom = 1.0, rot_deg = ang, shift_x = (cu - 0.5) * 2.0, shift_y = (cv - 0.5) * 2.0, time = rep
-        })
-        if ok then return end
-    end
     obj.pixelshader("conformal_local_ps", "object", "object", {
-        w, h, 1.0, cu, cv, rep, st, ri, ro, ang * DEG2RAD, 0.0, 0.0
-    }, "copy", "loop")
+        w, h, 1.0, cu, cv, rep, st, ri, ro, ang * DEG2RAD, 0.0, 0.0, aa, edge, 0, 0
+    }, "copy", sampler)
 else
+    local B = safe_require("aul2box")
     local pp = safe_int(pc_p, 3, 12, 7)
     local qq = safe_int(pc_q, 3, 12, 3)
     local zm = safe_num(pc_zoom, 0.2, 4.0, 1.0)
@@ -1514,15 +1551,15 @@ else
     local px = safe_num(pc_pan_x, -0.85, 0.85, 0.0)
     local py = safe_num(pc_pan_y, -0.85, 0.85, 0.0)
     if B and type(B.conformal_poincare_tile) == "function" then
-        local ok = pcall(B.conformal_poincare_tile, "object", "object", {
+        local ok, applied = pcall(B.conformal_poincare_tile, "object", "object", {
             w = w, h = h, p = pp, q = qq, zoom = zm, rot_deg = rt, pan_x = px, pan_y = py,
             edge_width = safe_num(pc_edge, 0.0, 0.1, 0.015),
             parity_tint = safe_num(pc_parity, 0.0, 0.6, 0.12)
         })
-        if ok then return end
+        if ok and applied then return end
     end
     obj.pixelshader("conformal_local_ps", "object", "object", {
-        w, h, 2.0, 0.5, 0.5, pp, qq, zm, rt * DEG2RAD, px, py, 0.0
+        w, h, 2.0, 0.5, 0.5, pp, qq, zm, rt * DEG2RAD, px, py, 0.0, 0, 1, 0, 0
     }, "copy", "loop")
 end
 

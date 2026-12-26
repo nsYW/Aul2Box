@@ -6026,6 +6026,9 @@ elseif mode == 2 then
             local x2, y2 = eval_wander(i, t_now + dt_s)
             if math_abs(x2 - x) + math_abs(y2 - y) > 1e-4 then
                 rrz = math_atan2(y2 - y, x2 - x) * RAD2DEG + 90.0
+                if rng_v < 180.0 then
+                    rrz = math_max(-rng_v, math_min(rng_v, (rrz + 180.0) % 360.0 - 180.0))
+                end
             end
         else
             rrz = (hash01(i, 23, sd) * 2.0 - 1.0) * rng_v * 0.5

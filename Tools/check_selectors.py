@@ -17,6 +17,7 @@ from verify_all import (
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("report", type=Path)
+parser.add_argument("--checks", action="store_true", help="Also exercise both states of default-on checkboxes")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1] / "Script"
 
@@ -51,13 +52,13 @@ must(
     _build_mock_host_lua(root)
     + '\npackage.preload["aul2box"]=assert(loadstring('
     + quote(read(root / "aul2box.lua"))
-    + '))\nreturn "ok"'
+    + ', "@aul2box.lua"))\nreturn "ok"'
 )
 must(r"""
 io.open=function() return nil end
-function prepare(src,pre)
-  testfn=assert(loadstring(src))
-  initialize=assert(loadstring(pre))
+function prepare(src,pre,id)
+  testfn=assert(loadstring(src,"@selector-"..id))
+  initialize=assert(loadstring(pre,"@defaults-"..id))
 end
 function testcase(key,val,extra,profile)
   local obj=__aul2_make_obj(15,60,.5,2,false)
@@ -101,6 +102,7 @@ function testcase(key,val,extra,profile)
       fixture[k]=function(...) note(name);return 1 end
     end
     fixture.dir_list=function() note("dir_list");return {"a.png","b.png","c.png"} end
+    fixture.load_image_wic=function() note("load_image_wic");return true,32,48 end
     fixture.ccl_label=function() note("ccl_label");return nil end
     B.core=function() return fixture end
     local bridge=__aul2_make_obj(19,60,.5,2,false).module
@@ -114,7 +116,14 @@ function testcase(key,val,extra,profile)
     end
     _G._AU2_DIR_CACHE=nil
     _G._AU2_PNG_SAVED=nil
-    if profile=="particle" then
+    if profile=="export" then
+      local info=obj.getinfo
+      obj.getinfo=function(k) if k=="saving" then return true end;return info(k) end
+    end
+    if profile=="particle_clock" then
+      assert(B.register_particle("effect",8,function() note("particle_effect") end))
+    end
+    if profile=="particle" or profile=="particle_clock" then
       _G._AUL2_BUS={}
       local penv=setmetatable({obj=obj},{__index=_G})
       setfenv(emit,penv)()
@@ -123,6 +132,8 @@ function testcase(key,val,extra,profile)
     end
   end
   local ok,err=pcall(setfenv(testfn,env))
+  if B.opt then B.opt.trace_audit_stop() end
+  if profile=="particle_clock" then B.register_particle("effect",8,nil) end
   if profile=="particle" then
     local pipe=_G._AUL2_BUS.particle_pipe[obj.id]
     if pipe then
@@ -216,11 +227,33 @@ controls_with_fixture = {
     "shp_cap",
     "shp_join",
 }
+CHECK_PROFILES = {
+    "旧画像処理": ("cv_kind=1", "fixture"),
+    "伸縮と変形": ("sd_mode=3,ap_manual=1", "fixture"),
+    "3Dモデル": ("fmt_mode=2,sync_cam=0,render_style=0,res_w=64,res_h=64", "fixture"),
+    "基本3D立体": ("prim_kind=0,wireframe=0", "fixture"),
+    "粒子出力": ("po_effect_id=8", "particle_clock"),
+    "スロット切替": ('sl_dir="frames",sl_mode=1', "fixture"),
+    "CompKit_ProFX": ("comp_mode=6", "fixture"),
+    "Mesh3D_HardwarePBR": ('model_file="model.obj"', "fixture"),
+    "ParticleFX_GPU": ("vol_mode=3", "fixture"),
+    "PerfOpt_ProfilerHUD": ("", "export"),
+    "高度合成": ("comp_kind=1,alpha_op=7", None),
+    "可変動画": ('vm_file="fixture.avi"', "fixture"),
+}
+CHECK_BRANCHES = {
+    "tx_tr_tm": "ta_cat=1,tx_mode=6",
+    "tx_tr_hid": "ta_cat=1,tx_mode=6",
+    "tx_cu_fade": "ta_cat=1,tx_mode=7,tx_dur=2",
+    "tx_ax_fade": "ta_cat=1,tx_mode=9,tx_dur=2",
+    "fl_tan": "ta_cat=2,fl_mode=5",
+}
 emitter = next(s for _, n, _, s in N.values() if n == "粒子本体")
 emitter_init, _ = _parse_header_bindings(emitter, 0)
 must("emit=assert(loadstring(" + quote(emitter_init + "\n" + emitter) + "))\nreturn 'ok'")
 
 results = []
+check_count = 0
 with args.report.open("x", encoding="utf-8-sig", newline="") as f:
     w = csv.writer(f)
     w.writerow(
@@ -241,7 +274,7 @@ with args.report.open("x", encoding="utf-8-sig", newline="") as f:
     for i, (p, n, l, s) in N.items():
         body = "\n".join(x for x in s.splitlines() if not x.startswith("@"))
         init, _ = _parse_header_bindings(body, 0)
-        must("prepare(" + quote(body) + "," + quote(init) + ')\nreturn "ok"')
+        must("prepare(" + quote(body) + "," + quote(init) + f',{i})\nreturn "ok"')
         trials = [("-", "默认选项", "0")]
         for k, t in re.findall(r"(?m)^--select@(\w+):(.+)", body):
             for pair in t.split(",")[1:]:
@@ -306,7 +339,25 @@ with args.report.open("x", encoding="utf-8-sig", newline="") as f:
                     for txt, val in missing[key][1:]:
                         execute(key, txt, val, ch)
                     break
+        if args.checks:
+            options = [("", None)]
+            if n in CHECK_PROFILES:
+                options.append(CHECK_PROFILES[n])
+            options.extend((k + "=" + val, None) for k, _, val in trials[1:])
+            options.append(("", "particle" if n in PARTICLE else "fixture"))
+            for key, default in re.findall(r"(?m)^--check@(\w+):[^,\n]+,(1|true)\s*$", body):
+                check_count += 1
+                candidates = [(CHECK_BRANCHES[key], None)] if key in CHECK_BRANCHES else options
+                for opts, profile in candidates:
+                    if execute(key, "on", default, opts, profile):
+                        off = "0" if default == "1" else "false"
+                        execute(key, "off", off, opts, profile)
+                        break
+                else:
+                    print("unreached checkbox", n, key)
         f.flush()
+if args.checks:
+    print("default-on checkboxes", check_count)
 print(
     "read options",
     len({(r[0], r[3], r[4], r[5]) for r in results if r[-1] == "OK" and r[-2] != "0" and r[3] != "-"}),

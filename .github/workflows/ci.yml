@@ -75,6 +75,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python Tools/test_compat.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python Tools/check_selectors.py "$env:RUNNER_TEMP/selectors-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT.csv" --checks
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python Tools/verify_all.py --warp --require-luajit
 
       - name: Check installer file ownership and tier changes

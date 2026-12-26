@@ -1480,7 +1480,7 @@ end
 --track@px_cx:仮想視X,-2000,2000,0,1
 --track@px_cy:仮想視Y,-2000,2000,0,1
 --trackgroup@px_cx,px_cy:仮想視点
---check@px_auto:見かけ維持,1
+--check@px_auto:見かけ維持,0
 --check@px_cam_basis:カメラ軸投影,1
 --track@px_camd:焦点距離,200,4000,1024,4
 --track@px_fog:遠景霞,0,6000,0,10
@@ -1518,7 +1518,7 @@ local pseed  = math_floor(safe_clamp(px_seed, 0, 99999, 1))
 local str    = safe_clamp(px_str, 0.0, 300.0, 100.0) * 0.01
 local vcam_x = safe_clamp(px_cx, -4000.0, 4000.0, 0.0)
 local vcam_y = safe_clamp(px_cy, -4000.0, 4000.0, 0.0)
-local autosc = (safe_clamp(px_auto, 0, 1, 1) >= 0.5)
+local autosc = (safe_clamp(px_auto, 0, 1, 0) >= 0.5)
 local use_cb = (safe_clamp(px_cam_basis, 0, 1, 1) >= 0.5)
 local ref_d  = safe_clamp(px_camd, 200.0, 4000.0, 1024.0)
 local fog_d  = safe_clamp(px_fog, 0.0, 6000.0, 0.0)

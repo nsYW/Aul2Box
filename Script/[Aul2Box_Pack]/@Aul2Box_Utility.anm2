@@ -2099,7 +2099,9 @@ obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_
 --group@grp_vm_seq:連番設定,true
 --hide@grp_vm_seq:vm_src~=1
 --track@vm_seqfps:連番FPS,1,120,30,0.5
+--hide@vm_seqfps:vm_src~=1
 --track@vm_seqcnt:連番枚数,1,100000,100,1
+--hide@vm_seqcnt:vm_src~=1
 
 --[[pixelshader@ps_utl_vm_alpha:
 Texture2D src    : register(t0);
@@ -2188,16 +2190,20 @@ local cur_t = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
 
 local pos_sec = start0
 if do_intg and raw_type(obj.getvalue) == "function" and cur_f > 0 then
+    local ok, current = pcall(obj.getvalue, "track.vm_speed")
+    do_intg = ok and raw_type(current) == "number" and math.abs(current * 0.01 - spd0) < 1e-5
+else
+    do_intg = false
+end
+if do_intg then
     local stride = (cur_f > 1800) and math_ceil(cur_f / 1800) or 1
     local accum = 0.0
     for fi = 0, cur_f - 1, stride do
-        local ts = (fi + stride * 0.5) / fps
+        local count = math_min(stride, cur_f - fi)
+        local ts = (fi + count * 0.5) / fps
         local ok_v, sv = pcall(obj.getvalue, "track.vm_speed", ts)
-        if not (ok_v and raw_type(sv) == "number") then
-            ok_v, sv = pcall(obj.getvalue, "vm_speed", ts)
-        end
         local v_eff = (ok_v and raw_type(sv) == "number" and sv >= -1000.0 and sv <= 1000.0) and (sv * 0.01) or spd0
-        local rem = math_min(stride, cur_f - fi) / fps
+        local rem = count / fps
         accum = accum + v_eff * rem
     end
     pos_sec = start0 + accum + 0.5 * acc * cur_t * cur_t

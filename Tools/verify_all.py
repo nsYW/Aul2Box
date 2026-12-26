@@ -497,6 +497,60 @@ def _audit_script2_static_contracts(
                         errors.append(f"UNUSED_HLSL_CBUFFER ({entry}.{fname}): {label}")
 
 
+def _audit_readmes(root: Path, errors: list[str]) -> None:
+    """Check localized structure and published counts against the actual distribution."""
+    sources = [p for p in (root / "Script").rglob("*") if p.suffix.lower() in SCRIPT2_EXTS]
+    shaders = [m[2] for p in sources for m in SHADER_BLOCK_RE.finditer(p.read_text(encoding="utf-8"))]
+    native = {}
+    for folder in (root / "NativeSrc").iterdir():
+        exports = 0
+        for src in (folder / "src").glob("*.cpp"):
+            for table in re.findall(r"SCRIPT_MODULE_FUNCTION\s+\w+\s*\[\s*\]\s*=\s*\{(.*?)\n\};",
+                                    src.read_text(encoding="utf-8"), re.S):
+                exports += len(re.findall(r'\{\s*L?"', table))
+        if exports:
+            headers = (folder / "shaders/generated").glob("*_dxbc.hpp")
+            native[folder.name] = (exports, sum(h.name != "mpm_2d_dxbc.hpp" for h in headers))
+    dxbc = sum(pair[1] for pair in native.values())
+    baseline = None
+    for suffix, locale in [("", "en"), (".zh-CN", "zh-CN"), (".ja", "ja"), (".ko", "ko")]:
+        path = root / f"README{suffix}.md"
+        if not path.is_file():
+            errors.append(f"MISSING_README: {path.name}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        rows = [line.split("|") for line in lines if line.startswith("| `Plugin/") or line.startswith("| `Script/")]
+        listed = {}
+        for row in rows:
+            if len(row) < 7 or not row[3].strip().isdigit() or not row[4].strip().split(" ")[0].isdigit():
+                errors.append(f"BAD_NATIVE_ROW: {path.name} {row[1]}")
+                continue
+            listed[Path(row[1].strip(" `")).stem] = (int(row[3]), int(row[4].strip().split(" ")[0]))
+        if not native or listed != native:
+            errors.append(f"README_NATIVE: {path.name} {set(listed.items()) ^ set(native.items())}")
+        for value in (len(shaders), shaders.count("pixelshader"), shaders.count("computeshader"),
+                      sum(pair[0] for pair in native.values()), dxbc, dxbc + len(shaders)):
+            if f"**{value}**" not in text:
+                errors.append(f"README_COUNT: {path.name} missing {value}")
+        local = text.replace(f"Docs/{locale}/", "Docs/@/")
+        local = re.sub(r"Docs/(?:@|zh-CN)/([A-Z_]+_VALIDATION.md)", r"Docs/zh-CN/\1", local)
+        structure = {
+            "headings": re.findall(r"^(#+) ", text, re.M),
+            "links": sorted(re.findall(r"\]\((?!https?://)([^)]+)\)", local)),
+            "tables": [len(re.findall(r"^\|", section, re.M)) for section in text.split("\n## ")],
+            "packages": re.findall(r"Aul2Box_\w+_v[\d.]+au2pkg\.zip", text),
+            "benchmarks": re.findall(r"\| ([\d.]+(?: / [\d.]+)?) ms \|", text),
+            "examples": re.findall(r"```(?:text|powershell)\n.*?```", text, re.S),
+            "diagram": re.findall(r"^ +([a-zA-Z]+) (?:-->|-\.->)(?:\|.*?\|)? (\w+)", text, re.M),
+        }
+        if baseline is None:
+            baseline = structure
+        for key, content in structure.items():
+            if not content or content != baseline[key]:
+                errors.append(f"README_MISMATCH: {path.name} {key}")
+
+
 def gate2_hygiene_aul2_docs(
     repo_root: Path,
     aviutl2_dir: Path | None,
@@ -701,6 +755,8 @@ def gate2_hygiene_aul2_docs(
                     errors.append(f"UNTRANSLATED_LABEL ({lp}): [Effect] missing '{lab}'")
 
     # Markdown relative link & anchor verification
+    if not skip_docs:
+        _audit_readmes(repo_root, errors)
     md_files = (
         sorted(
             p for p in repo_root.rglob("*.md")
@@ -1097,6 +1153,9 @@ local function make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks)
         if type(name) == "string" then
             local env = getfenv(2)
             local tbl = env and env[name]
+            -- A supplied default path is displayed, not written back until the user moves an anchor.
+            local points = nargs > 0 and select(nargs, ...)
+            if type(points) == "table" and #points >= need then return cnt end
             if type(tbl) ~= "table" then
                 tbl = {{}}
                 if env then env[name] = tbl end
@@ -1473,6 +1532,7 @@ return "helper_ok"
 EXPECTED_VISUAL_CASES = sorted("""
 jfa_seed rc_prepare god_rays caustics
 perlin_worley simplex2s_fbm dither_bluenoise conformal_lens
+mobius mobius_aa droste droste_aa mobius_identity
 kawase_down tonemap_color spectral_ca kuwahara_tensor
 auto_normal relight_pbr ssr_2d gtao_25d
 curl_warp page_curl cas_sharpen_local glint_local_ps

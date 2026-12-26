@@ -4237,7 +4237,7 @@ end
 --select@ht_rep_fig:置換図形=0,円=0,四角形=1,三角形=2,五角形=3,六角形=4,星型=5
 --hide@ht_rep_fig:tt_mode~=4
 --track@ht_rep_rot:図形回転,-360,360,0,0.5
---check@ht_keep_col:元色保持,1
+--check@ht_keep_col:元色保持,0
 --check@ht_inv:明暗α反転,0
 --group:色と合成,true
 --color@tt_ink:インク色,0x14141c

@@ -65,7 +65,7 @@
 --hide@spin_ang:preset~=20
 --check@spin_ang_rnd:飛来角乱数,0
 --hide@spin_ang_rnd:preset~=20
---check@spin_const:等速停止,1
+--check@spin_const:等速停止,0
 --hide@spin_const:preset~=20
 --check@spin_x:X軸回転,0
 --hide@spin_x:preset~=20
@@ -668,7 +668,7 @@ local function run_cat_0(
     local sdist = safe_clamp(spin_dist, 0.0, 2000.0, 0.0)
     local sang  = safe_clamp(spin_ang, -360.0, 360.0, 0.0)
     local sang_rnd = (safe_clamp(spin_ang_rnd, 0, 1, 0) >= 0.5)
-    local sconst = (safe_clamp(spin_const, 0, 1, 1) >= 0.5)
+    local sconst = (safe_clamp(spin_const, 0, 1, 0) >= 0.5)
     local sx_on = (safe_clamp(spin_x, 0, 1, 0) >= 0.5) and 1.0 or 0.0
     local sy_on = (safe_clamp(spin_y, 0, 1, 0) >= 0.5) and 1.0 or 0.0
     local sz_on = (safe_clamp(spin_z, 0, 1, 1) >= 0.5) and 1.0 or 0.0
@@ -953,7 +953,7 @@ local function run_cat_0(
         local e = G.smootherstep(0.0, 1.0, u_global)
         local pair_dir = (num == 1 or (idx % 2) == 0) and 1.0 or -1.0
         local swap_w = math_max(amp * 0.45, ow * 0.85)
-        local arc = math_sin(e * math_pi)
+        local arc = math_sin(e * math_pi) * (rev and -1.0 or 1.0)
         obj.ox = obj.ox + pair_dir * swap_w * arc
         obj.oy = obj.oy - pair_dir * swap_w * 0.45 * arc
         obj.rz = (obj.rz or 0.0) + pair_dir * 18.0 * arc

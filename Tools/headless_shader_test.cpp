@@ -222,6 +222,7 @@ struct ShaderCase {
     uint32_t    disp_y;
     uint32_t    disp_z;
     std::vector<float> cbuf;
+    const char* case_name = nullptr;
 };
 
 // Fullscreen triangle vertex shader matching AviUtl2 pixelshader signature (SV_Position + TEXCOORD)
@@ -378,6 +379,16 @@ std::vector<ShaderCase> build_flagship_cases() {
 
     cases.push_back({ "@Aul2Box_Shader.anm2", "conformal_lens", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.0f, 0.25f, 0.08f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f } });
+
+    constexpr auto lens = "[Aul2Box_Pack]/@Aul2Box_Lens.anm2";
+    for (float aa : {0.0f, 1.0f}) {
+        cases.push_back({lens, "conformal_local_ps", false, true, true, 0,0,0,0,0,
+            {W,H,0,.5f,.5f,1,0,0,0,.35f,.15f,1,aa,0,0,0}, aa > 0 ? "mobius_aa" : "mobius"});
+        cases.push_back({lens, "conformal_local_ps", false, true, true, 0,0,0,0,0,
+            {W,H,1,.5f,.5f,0,1,.25f,1,0,0,0,aa,0,0,0}, aa > 0 ? "droste_aa" : "droste"});
+    }
+    cases.push_back({lens, "conformal_local_ps", false, true, true, 0,0,0,0,0,
+        {W,H,0,.5f,.5f,1,0,0,0,.35f,.15f,0,1,0,0,0}, "mobius_identity"});
 
     cases.push_back({ "@Aul2Box_Shader.anm2", "kawase_down", false, true, true, 0, 0, 0, 0, 0,
         { 1.0f / W, 1.0f / H, 1.5f, 0.0f, 0.5f, 0.2f, 32.0f, 0.0f } });
@@ -620,8 +631,13 @@ int main(int argc, char** argv) {
         }
 
         // Linear clamp sampler (s0)
-        ComPtr<ID3D11SamplerState> sampler0;
+        ComPtr<ID3D11SamplerState> sampler0, clip_sampler;
+        ComPtr<ID3D11Texture2D> solid_tex;
+        ComPtr<ID3D11ShaderResourceView> solid_srv;
         {
+            auto solid = card0;
+            for (size_t i = 0; i < solid.size(); ++i) solid[i] = ink[i % 4];
+            if (!create_rgba16f_srv_tex(raw_dev, kTestW, kTestH, solid, solid_tex, solid_srv)) return 1;
             D3D11_SAMPLER_DESC sd{};
             sd.Filter         = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
             sd.AddressU       = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -633,6 +649,8 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "[FAIL] CreateSamplerState failed\n");
                 ++failures;
             }
+            sd.AddressU = sd.AddressV = D3D11_TEXTURE_ADDRESS_BORDER;
+            if (FAILED(raw_dev->CreateSamplerState(&sd, clip_sampler.GetAddressOf()))) return 1;
         }
 
         // Output RTV + staging texture for Pixel Shaders (128x128 RGBA16F)
@@ -724,6 +742,7 @@ int main(int argc, char** argv) {
 
             ImageStats st{};
             bool exec_ok = true;
+            const char* case_name = sc.case_name ? sc.case_name : sc.entry;
 
             if (!sc.is_compute) {
                 ComPtr<ID3D11PixelShader> ps;
@@ -742,6 +761,12 @@ int main(int argc, char** argv) {
                 ID3D11RenderTargetView* rtvs[1] = { rtv.Get() };
                 ID3D11ShaderResourceView* srvs[3] = { composite ? ink_srv.Get() : srv0.Get(), srv1.Get(), srv2.Get() };
                 ID3D11SamplerState* samps[1] = { sampler0.Get() };
+                const bool conformal = std::strcmp(sc.entry, "conformal_local_ps") == 0;
+                const bool identity = conformal && sc.cbuf[2] == 0 && sc.cbuf[11] == 0;
+                if (conformal) {
+                    if (!identity) srvs[0] = solid_srv.Get();
+                    samps[0] = clip_sampler.Get();
+                }
                 ID3D11Buffer* cbs[1] = { cbuf.Get() };
 
                 raw_ctx->IASetInputLayout(nullptr);
@@ -770,7 +795,19 @@ int main(int argc, char** argv) {
                 if (SUCCEEDED(raw_ctx->Map(ps_stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), kTestW, kTestH, mapped.RowPitch);
-                    exec_ok = exec_ok && save_frame(sc.entry, mapped, kTestW, kTestH);
+                    exec_ok = exec_ok && save_frame(case_name, mapped, kTestW, kTestH);
+                    if (identity) {
+                        for (unsigned y=0; y<kTestH; ++y) {
+                            const auto* row=static_cast<const uint8_t*>(mapped.pData)+y*mapped.RowPitch;
+                            if (std::memcmp(row, &card0[y*kTestW*4], kTestW*8) != 0) exec_ok=false;
+                        }
+                    } else if (conformal) {
+                        // A nonempty solid must keep its center and expose a transparent outline.
+                        const auto* mid = reinterpret_cast<const uint16_t*>(
+                            static_cast<const uint8_t*>(mapped.pData)+(kTestH/2)*mapped.RowPitch);
+                        exec_ok = exec_ok && mid[(kTestW/2)*4+3] == ink[3] &&
+                                  st.alpha_pos_px > kTestW*kTestH/3 && st.alpha_pos_px < kTestW*kTestH*95/100;
+                    }
                     if (std::strcmp(sc.entry, "alpha_halftone_mask") == 0) {
                         double sum = 0;
                         for (unsigned y = 32; y < 96; ++y) {
@@ -931,7 +968,7 @@ int main(int argc, char** argv) {
                 std::printf(
                     "  [PASS] %-4s %-22s | lit=%6llu | rgb=[%6.3f, %6.3f] | a=[%.3f, %.3f] | nan=%llu inf=%llu\n",
                     sc.is_compute ? "CS" : "PS",
-                    sc.entry,
+                    case_name,
                     static_cast<unsigned long long>(st.lit_px),
                     st.min_rgb, st.max_rgb, st.min_a, st.max_a,
                     static_cast<unsigned long long>(st.nan_count),
@@ -943,7 +980,7 @@ int main(int argc, char** argv) {
                     "  [FAIL] %-4s %-22s | exec=%d finite=%d energy=%d range=%d alpha=%d dbg=%d | "
                     "lit=%llu rgb=[%.3f, %.3f] a=[%.3f, %.3f] nan=%llu inf=%llu\n",
                     sc.is_compute ? "CS" : "PS",
-                    sc.entry,
+                    case_name,
                     exec_ok ? 1 : 0, finite_ok ? 1 : 0, energy_ok ? 1 : 0,
                     range_ok ? 1 : 0, alpha_ok ? 1 : 0, dbg_ok ? 1 : 0,
                     static_cast<unsigned long long>(st.lit_px),

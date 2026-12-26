@@ -2322,6 +2322,46 @@ do
         return st.x_hat
     end
 
+    -- A paused preview can render a frame repeatedly. Always filter from
+    -- the previous frame, without advancing peak decay or the One Euro state.
+    local spectrum_fields = {"smooth84", "prev_log", "peak84", "peak_vel", "peak_wait"}
+    function B.spectrum_begin_frame(st, frame)
+        local prev = st.before_frame
+        local replay = frame == st.last_frame and prev ~= nil
+        if not prev then
+            prev = {x = {}, dx = {}}
+            st.before_frame = prev
+        end
+        local src, dst = st, prev
+        if replay then src, dst = prev, st end
+        dst.flux_env = src.flux_env
+        for k = 1, #spectrum_fields do
+            local key = spectrum_fields[k]
+            local a = src[key]
+            if a then
+                local b = dst[key] or {}
+                dst[key] = b
+                for i = 1, 84 do b[i] = a[i] end
+            end
+        end
+        if st.oe84 then
+            for i = 1, 84 do
+                local oe = st.oe84[i]
+                if replay then oe.x_hat, oe.dx_hat = prev.x[i], prev.dx[i]
+                else prev.x[i], prev.dx[i] = oe.x_hat, oe.dx_hat end
+            end
+        end
+    end
+
+    function B.spectrum_push(history, snapshot, limit, replay)
+        if replay then
+            history[1] = snapshot
+        else
+            table.insert(history, 1, snapshot)
+            if #history > limit then table.remove(history) end
+        end
+    end
+
     function B.fabrik_solve(joints, target, iters, tol, pole)
         local n = #(joints or {})
         if n < 2 then return joints end

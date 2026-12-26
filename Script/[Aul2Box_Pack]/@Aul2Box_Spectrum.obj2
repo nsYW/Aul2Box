@@ -255,8 +255,11 @@ if has_pcm and (n_pcm or 0) >= 256 and nat and type(nat.audio_mir_create) == "fu
             used_native = true
         end
         if type(nat.audio_analyze) == "function" then
-            local ok_a, res = pcall(nat.audio_analyze, vst.mir_h, pcm_buf, sr, dt)
-            if ok_a and type(res) == "table" then nat_analyze = res end
+            if frame ~= vst.last_frame then
+                local ok_a, res = pcall(nat.audio_analyze, vst.mir_h, pcm_buf, sr, dt)
+                vst.analysis = ok_a and type(res) == "table" and res or nil
+            end
+            nat_analyze = vst.analysis
         end
     end
 end
@@ -292,6 +295,7 @@ if not used_native then
     end
 end
 
+G.spectrum_begin_frame(vst, frame)
 local is_mir = (mode >= 4)
 local pk_wait_f = math_floor(safe_clamp(vis_pk_wait, 0, 60, 12))
 local pk_grav_v = safe_clamp(vis_pk_grav, 0.1, 10.0, 1.45)
@@ -308,7 +312,7 @@ for i = 1, 84 do
     end
     if v > (vst.prev_log[i] or 0.0) then flux = flux + (v - (vst.prev_log[i] or 0.0)) end
     vst.prev_log[i] = v
-    if frame ~= vst.last_frame then
+    do
         local sm
         if is_mir then
             local oe = vst.oe84[i]
@@ -332,14 +336,14 @@ for i = 1, 84 do
     local pc = ((i - 1) % 12) + 1
     chroma12[pc] = chroma12[pc] + (vst.smooth84[i] or v) * (1.0 / 7.0)
 end
-if frame ~= vst.last_frame then
+do
     local onset_v = is_mir and math_min(1.5, (flux / 18.0) * onset_s) or math_min(1.5, flux / 16.0)
     if nat_analyze and (nat_analyze.onset or 0.0) > 0.5 then
         onset_v = math_max(onset_v, is_mir and (0.85 * onset_s) or 0.9)
     end
     vst.flux_env = math_max(onset_v, vst.flux_env * math_exp(-dt * 7.5))
     local snap = {}; for i = 1, 84 do snap[i] = vst.smooth84[i] or 0.0 end
-    table.insert(vst.history, 1, snap); if #vst.history > 96 then table.remove(vst.history) end
+    G.spectrum_push(vst.history, snap, 96, frame == vst.last_frame)
     vst.last_frame = frame
 end
 
@@ -1032,13 +1036,14 @@ if not used_native then
     end
 end
 
+G.spectrum_begin_frame(vst, frame)
 local flux, chroma12 = 0.0, {}
 for c = 1, 12 do chroma12[c] = 0.0 end
 for i = 1, 84 do
     local v = G.clamp(math_log(1.0 + math_max(0.0, raw84[i] or 0.0) * gain * 5.0) / math_log(6.0), 0.0, 1.5)
     if v > (vst.prev_log[i] or 0.0) then flux = flux + (v - (vst.prev_log[i] or 0.0)) end
     vst.prev_log[i] = v
-    if frame ~= vst.last_frame then
+    do
         local cur = vst.smooth84[i] or 0.0
         local sm = (v > cur) and (cur*0.35 + v*0.65) or (cur*decay + v*(1-decay))
         vst.smooth84[i] = sm
@@ -1048,7 +1053,7 @@ for i = 1, 84 do
     local pc = ((i - 1) % 12) + 1
     chroma12[pc] = chroma12[pc] + (vst.smooth84[i] or v) * (1.0 / 7.0)
 end
-if frame ~= vst.last_frame then
+do
     vst.flux_env = math_max(math_min(1.5, flux / 16.0), vst.flux_env * math_exp(-dt * 7.5))
     vst.last_frame = frame
 end
@@ -1365,7 +1370,7 @@ else
     vst.seq = _G._AU2_VIS_OSC_SEQ
 end
 
-if frame ~= vst.last_frame then
+do
     local w_snap = {}
     local np = has_pcm and #pcm_buf or 0
     if has_pcm and np >= 64 then
@@ -1396,8 +1401,7 @@ if frame ~= vst.last_frame then
             w_snap[i] = G.clamp(shape_wave_v(sv * gain * 0.85), -2.0, 2.0)
         end
     end
-    table.insert(vst.wave_history, 1, w_snap)
-    if #vst.wave_history > 36 then table.remove(vst.wave_history) end
+    G.spectrum_push(vst.wave_history, w_snap, 36, frame == vst.last_frame)
     vst.last_frame = frame
 end
 
@@ -1742,20 +1746,21 @@ if not used_native then
     end
 end
 
+G.spectrum_begin_frame(vst, frame)
 local flux = 0.0
 for i = 1, 84 do
     local v = G.clamp(math_log(1.0 + math_max(0.0, raw84[i] or 0.0) * gain * 5.0) / math_log(6.0), 0.0, 1.5)
     if v > (vst.prev_log[i] or 0.0) then flux = flux + (v - (vst.prev_log[i] or 0.0)) end
     vst.prev_log[i] = v
-    if frame ~= vst.last_frame then
+    do
         local cur = vst.smooth84[i] or 0.0
         vst.smooth84[i] = (v > cur) and (cur*0.35 + v*0.65) or (cur*decay + v*(1-decay))
     end
 end
-if frame ~= vst.last_frame then
+do
     vst.flux_env = math_max(math_min(1.5, flux / 16.0), vst.flux_env * math_exp(-dt * 7.5))
     local snap = {}; for i = 1, 84 do snap[i] = vst.smooth84[i] or 0.0 end
-    table.insert(vst.history, 1, snap); if #vst.history > 36 then table.remove(vst.history) end
+    G.spectrum_push(vst.history, snap, 36, frame == vst.last_frame)
     vst.last_frame = frame
 end
 

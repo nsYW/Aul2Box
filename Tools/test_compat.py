@@ -25,6 +25,17 @@ CASES = {
     "deform": ("@ExEdit_Plus.anm2", "簡易変形(カメラ制御)"),
     "alpha": ("@ExEdit_Plus.anm2", "ランダム間隔で落ちながら登場"),
     "morph": ("Lens.anm2", "画像モーフ"),
+    "warp": ("Lens.anm2", "等角変形"),
+    "parallax": ("LayerBus.anm2", "視差配置"),
+    "orbit": ("Motion.anm2", "周回と軌道"),
+    "text_fx": ("Text.anm2", "TA定番演出"),
+    "variable": ("Utility.anm2", "可変動画"),
+    "brush": ("Mask.anm2", "筆跡マスク"),
+    "toon": ("Stylize.anm2", "質感トゥーン"),
+    "bars": ("Spectrum.obj2", "棒スペクトル"),
+    "ring": ("Spectrum.obj2", "円スペクトル"),
+    "wave": ("Spectrum.obj2", "波形オシロ"),
+    "space": ("Spectrum.obj2", "3D立体波形"),
     "palette": ("Classic.anm2", "減色パレット"),
     "info": ("Classic.obj2", "カメラ材質情報"),
     "camera": ("Camera.cam2", "平行カメラ"),
@@ -60,6 +71,107 @@ local function sample()
     local o=__aul2_make_obj(9,120,9/60,2,false)
     o.framerate=60
     return o
+end
+do
+    for _,case in ipairs({
+        {"bars","_AU2_VIS_BAR","vis_gain",0},
+        {"bars","_AU2_VIS_BAR","vis_gain",4},
+        {"ring","_AU2_VIS_RING","vis_gain"},
+        {"wave","_AU2_VIS_OSC","vis_gain"},
+        {"space","_AU2_VIS_3D","v3_gain"},
+    }) do
+        local key,cache,control,mode=unpack(case)
+        local function render(frame,gain,trigger)
+            local o=sample()
+            o.frame,o.time=frame,frame/60
+            o.getaudio=function() return 0 end
+            run(key,o,{[control]=gain,bar_mode=mode,m5_trigger=trigger})
+            local _,st=next(_G[cache])
+            local hist=st.wave_history or st.history
+            if hist then assert(#hist==frame-8,"duplicate history: "..key) end
+            local values=st.smooth84 or hist[1]
+            return table.concat(values,",").."|"..tostring(st.flux_env)
+        end
+        _G[cache]=nil
+        render(9,1,1)
+        local ref=render(10,1,1)
+        assert(ref~=render(10,4,1),"paused gain: "..key)
+        if key=="wave" then assert(ref~=render(10,1,0),"paused trigger") end
+        assert(ref==render(10,1,1),"paused replay: "..key)
+        local follow=render(11,1,1)
+        _G[cache]=nil
+        render(9,1,1)
+        render(10,1,1)
+        assert(follow==render(11,1,1),"paused history: "..key)
+    end
+end
+do
+    local function dispatch(options)
+        local o, constants, edge = sample()
+        o.w,o.h=320,180
+        o.pixelshader=function(name,target,src,c,blend,sampler)
+            assert(name=="conformal_local_ps" and not constants)
+            assert(target=="object" and src=="object" and blend=="copy" and #c==16)
+            constants,edge=c,sampler
+        end
+        run("warp",o,options)
+        return constants,edge
+    end
+    assert(not dispatch({mob_ratio=0}))
+    local m,edge=dispatch({mob_re_b=.2,mob_im_c=-.7,mob_ratio=25,center_x=32})
+    assert(edge=="clip" and m[3]==0 and m[4]==.6 and m[8]==.2 and m[11]==-.7 and m[12]==.25 and m[13]==1)
+    for _,branches in ipairs({-3,0,1,6}) do
+        local c,wrap=dispatch({cf_mode=1,droste_strand=branches,cf_edge=1})
+        local d=dispatch({cf_mode=1,droste_strand=branches,analytic_aa=0})
+        assert(c[3]==1 and c[7]==branches and c[13]==1 and d[13]==0 and wrap=="loop" and c[14]==1)
+        for i=1,12 do assert(c[i]==d[i]) end
+    end
+    local function state(key,options)
+        local o=sample()
+        o.index,o.num=2,7
+        run(key,o,options)
+        return o
+    end
+    assert(state("parallax",{px_depth=400}).zoom~=state("parallax",{px_depth=0}).zoom)
+    assert(state("parallax",{px_depth=400,px_auto=1}).zoom==1)
+    assert(state("text_fx",{preset=20,auto_dur=.5}).rz~=state("text_fx",{preset=20,auto_dur=2}).rz)
+    local forward=state("text_fx",{preset=8})
+    assert(forward.ox~=0 and math.abs(forward.ox+state("text_fx",{preset=8,p6_reverse=1}).ox)<1e-7)
+    for _,add in ipairs({0,1}) do
+        assert(state("text_fx",{ta_cat=2,fl_mode=1,fl_add=add,fl_dx=12}).ox==24)
+    end
+    local function rotations(range)
+        local o,total=sample(),0
+        o.draw=function(_,_,_,_,_,_,_,rz) total=total+math.abs(rz) end
+        run("orbit",o,{or_mode=2,or_rng=range})
+        return total
+    end
+    assert(rotations(0)==0 and rotations(180)>0)
+    local function stroke(guide,progress)
+        local o,c=sample()
+        o.pixelshader=function(_,_,_,args) c=table.concat(args,",") end
+        run("brush",o,{bs_guide=guide,bs_prog=progress})
+        return assert(c)
+    end
+    assert(stroke(1,50)==stroke(0,50) and stroke(1,50)~=stroke(1,90))
+    local function playback(speed,curve)
+        local o,last=sample()
+        o.frame,o.time=1801,1801/60
+        o.getvalue=function(k,t) if k=="track.vm_speed" then return curve(t or o.time) end end
+        o.load=function(_,_,t) last=t;return 600 end
+        run("variable",o,{vm_file="fixture.avi",vm_speed=speed})
+        return last
+    end
+    assert(math.abs(playback(50,function() return 0 end)-1801/120)<1e-6)
+    local finish=1801/60
+    assert(math.abs(playback(100,function(t) return t/finish*100 end)-finish/2)<1e-6)
+    local function ink(color)
+        local o,trace=sample(),{}
+        o.setfont=function(_,_,_,rgb) trace[#trace+1]=rgb end
+        run("toon",o,{tt_mode=3,tt_ink=color})
+        return table.concat(trace,";")
+    end
+    assert(ink(0xff0000)~=ink(0x00ff00))
 end
 do
     local lib=require("aul2box")

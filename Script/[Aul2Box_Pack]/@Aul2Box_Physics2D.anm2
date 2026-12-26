@@ -24,7 +24,11 @@
 --hide@grp_custom:p2d_engine~=0
 --hide@grp_custom:p2_auto~=0
 --track@p2_cw:判定幅,4,4096,120,1
+--hide@p2_cw:p2_auto~=0
+--hide@p2_cw:p2d_engine~=0
 --track@p2_ch:判定高,4,4096,120,1
+--hide@p2_ch:p2_auto~=0
+--hide@p2_ch:p2d_engine~=0
 --trackgroup@p2_cw,p2_ch:手動WH
 --group@grp_dyn:物理設定,true
 --hide@grp_dyn:p2d_engine~=0
