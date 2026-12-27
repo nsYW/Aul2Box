@@ -380,6 +380,55 @@ std::vector<ShaderCase> build_flagship_cases() {
     cases.push_back({ "@Aul2Box_Shader.anm2", "conformal_lens", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.0f, 0.25f, 0.08f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f } });
 
+    constexpr auto light = "[Aul2Box_Pack]/@Aul2Box_Light.anm2";
+    cases.push_back({light,"energy_edges",false,true,true,0,0,0,0,0,{W,H,W,H,1,.5f,0,1,0}});
+    for (int jump=32; jump>=1; jump/=2)
+        cases.push_back({light,"energy_spread",false,true,true,0,0,0,0,0,{W,H,float(jump),0}});
+    auto stroke = [&](const char* label, float mode, float style, float end, float blend) {
+        cases.push_back({light,"energy_shade",false,true,true,0,0,0,0,0,{
+            W,H,W,H, mode,style,blend,.35f, 4,1,14,1, 8,18,0,13,
+            0,end,1,1, 1,1,1,1, .06f,.39f,1,0, 2,34,1,0,
+            -42,0,0,.85f, 42,0,1,0},label});
+        cases.back().cbuf.resize(96);
+        cases.back().cbuf[39] = std::max(1.f,style);
+        cases.back().cbuf[43] = .55f;
+    };
+    stroke("energy_alpha",1,0,1,0);
+    stroke("energy_cut",0,0,.5f,0);
+    stroke("energy_empty_over",0,0,0,1);
+    stroke("energy_flame",3,3,1,2);
+    cases.back().cbuf[32] = 0;
+    stroke("energy_path",4,2,1,0);
+    cases.back().cbuf[28] = 3;
+    cases.back().cbuf[38] = .6f;
+    cases.back().cbuf[40] = 8;
+    cases.back().cbuf[41] = -35;
+    cases.back().cbuf[42] = 1;
+    constexpr const char* noise_names[] = {
+        "noise_static","noise_discharge","noise_fire","noise_smoke","noise_fissures",
+        "noise_curtains","noise_filaments","noise_cells","noise_turbulence"
+    };
+    int pattern_id = 0;
+    for (const char* label : noise_names) {
+        stroke(label,0,0,1,0);
+        cases.back().cbuf[39] = static_cast<float>(++pattern_id);
+    }
+    auto dual = [&](const char* label, float style, float core_amount, float glow_amount, float overlay) {
+        stroke(label,0,style,1,0);
+        auto& params=cases.back().cbuf;
+        params[39]=10;
+        const float layers[]={
+            core_amount,2,2,0,1,36,3,7,1.29f,5000,0,1,overlay,0,0,0,
+            glow_amount,3,.96f,0,.79f,30,1,7,1,5000,0,1,1,0,0,0
+        };
+        std::copy(std::begin(layers),std::end(layers),params.begin()+64);
+    };
+    dual("noise_core_only",0,9,0,0);
+    dual("noise_glow_only",0,0,19,1);
+    dual("noise_overlay",0,9,19,1);
+    dual("noise_layered_fire",3,6,23,0);
+    dual("noise_layered_fire_t1",3,6,23,0);
+    cases.back().cbuf[7]+=1.f/30;
     constexpr auto motion = "[Aul2Box_Pack]/@Aul2Box_Motion.anm2";
     for (float angle : {0.55f, -0.55f}) {
         cases.push_back({motion, "ps_mot_split_tear", false, true, true, 0,0,0,0,0,
@@ -704,6 +753,17 @@ int main(int argc, char** argv) {
             }
         }
 
+        // Carry the actual FP16 distance field between the seed, propagation and shading passes.
+        ComPtr<ID3D11Texture2D> distance_tex;
+        ComPtr<ID3D11ShaderResourceView> distance_srv;
+        D3D11_TEXTURE2D_DESC distance_desc{};
+        rtv_tex->GetDesc(&distance_desc);
+        distance_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(raw_dev->CreateTexture2D(&distance_desc,nullptr,distance_tex.GetAddressOf())) ||
+            FAILED(raw_dev->CreateShaderResourceView(distance_tex.Get(),nullptr,distance_srv.GetAddressOf()))) return 1;
+
+        std::unordered_map<const ShaderSource*, ComPtr<ID3DBlob>> bytecode;
+        std::vector<double> noise_energy;
         // Execute every shader case
         for (const auto& sc : cases) {
             auto fit = file_cache.find(sc.file_rel);
@@ -715,18 +775,21 @@ int main(int argc, char** argv) {
             const ShaderSource& ss = fit->second[sc.entry];
             const char* profile = sc.is_compute ? "cs_5_0" : "ps_5_0";
 
-            ComPtr<ID3DBlob> sh_blob, sh_err;
-            hr = D3DCompile(
-                ss.code.data(), ss.code.size(), sc.entry,
-                nullptr, nullptr, sc.entry, profile,
-                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3,
-                0, sh_blob.GetAddressOf(), sh_err.GetAddressOf());
-            if (FAILED(hr) || !sh_blob) {
-                std::fprintf(stderr, "  [FAIL] Compile %s (%s): %s\n",
-                             sc.entry, profile,
-                             sh_err ? static_cast<const char*>(sh_err->GetBufferPointer()) : "unknown");
-                ++failures;
-                continue;
+            auto& sh_blob=bytecode[&ss];
+            if (!sh_blob) {
+                ComPtr<ID3DBlob> sh_err;
+                hr = D3DCompile(
+                    ss.code.data(), ss.code.size(), sc.entry,
+                    nullptr, nullptr, sc.entry, profile,
+                    D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_WARNINGS_ARE_ERRORS | D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                    0, sh_blob.GetAddressOf(), sh_err.GetAddressOf());
+                if (FAILED(hr) || !sh_blob) {
+                    std::fprintf(stderr, "  [FAIL] Compile %s (%s): %s\n",
+                                 sc.entry, profile,
+                                 sh_err ? static_cast<const char*>(sh_err->GetBufferPointer()) : "unknown");
+                    ++failures;
+                    continue;
+                }
             }
 
             // Build 16-byte aligned cbuffer (at least 64 bytes)
@@ -771,6 +834,9 @@ int main(int argc, char** argv) {
                 ID3D11SamplerState* samps[1] = { sampler0.Get() };
                 const bool tear = std::strcmp(sc.entry, "ps_mot_split_tear") == 0;
                 if (tear) srvs[0] = solid_srv.Get();
+                const bool spread = std::strcmp(sc.entry,"energy_spread")==0;
+                if (spread) srvs[0] = distance_srv.Get();
+                if (std::strcmp(sc.entry,"energy_shade")==0) srvs[1] = distance_srv.Get();
                 const bool conformal = std::strcmp(sc.entry, "conformal_local_ps") == 0;
                 const bool identity = conformal && sc.cbuf[2] == 0 && sc.cbuf[11] == 0;
                 if (conformal) {
@@ -800,13 +866,32 @@ int main(int argc, char** argv) {
                 raw_ctx->PSSetConstantBuffers(0, 1, null_cbs);
                 raw_ctx->OMSetRenderTargets(1, null_rtvs, nullptr);
 
+                if (spread || std::strcmp(sc.entry,"energy_edges")==0)
+                    raw_ctx->CopyResource(distance_tex.Get(),rtv_tex.Get());
                 raw_ctx->CopyResource(ps_stage.Get(), rtv_tex.Get());
                 D3D11_MAPPED_SUBRESOURCE mapped{};
                 if (SUCCEEDED(raw_ctx->Map(ps_stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), kTestW, kTestH, mapped.RowPitch);
                     exec_ok = exec_ok && save_frame(case_name, mapped, kTestW, kTestH);
-                    if (identity) {
+                    if (std::strcmp(sc.entry,"energy_shade")==0) {
+                        auto alpha = [&](unsigned x, unsigned y) {
+                            auto p = static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch;
+                            return f16_to_f32(reinterpret_cast<const uint16_t*>(p)[4*x+3]);
+                        };
+                        if (std::strncmp(case_name,"noise_",6)==0) {
+                            for (double prior : noise_energy)
+                                exec_ok = exec_ok && std::abs(st.sum_abs-prior)>1e-3;
+                            noise_energy.push_back(st.sum_abs);
+                        }
+                        if (std::strcmp(case_name,"energy_cut")==0)
+                            exec_ok = exec_ok && alpha(40,64)>.9f && alpha(40,70)>alpha(40,76) && alpha(109,64)==0;
+                        if (std::strcmp(case_name,"energy_alpha")==0)
+                            exec_ok = exec_ok && alpha(64,64)==0 && alpha(119,64)>.9f && alpha(1,1)==0;
+                        if (std::strcmp(case_name,"energy_flame")==0)
+                            exec_ok = exec_ok && st.min_a==1 && st.max_a==1;
+                    }
+                    if (identity || std::strcmp(case_name,"energy_empty_over")==0) {
                         for (unsigned y=0; y<kTestH; ++y) {
                             const auto* row=static_cast<const uint8_t*>(mapped.pData)+y*mapped.RowPitch;
                             if (std::memcmp(row, &card0[y*kTestW*4], kTestW*8) != 0) exec_ok=false;

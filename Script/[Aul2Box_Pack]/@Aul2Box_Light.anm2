@@ -351,6 +351,819 @@ else
     })
 end
 
+@光刃
+--information:Aul2Box 光刃・エネルギー輪郭 (文字・輝度・円弧・折れ線)
+--label:Aul2Box\光とGI
+--filter
+--require:2003500
+--select@en_shape:発光形状=0,二点光刃=0,透明輪郭=1,輝度境界=2,円弧=3,折れ線=4
+--select@en_style:発光スタイル=3,光刃=0,ネオン=1,稲妻=2,炎=3,幽光=4,溶岩=5,極光=6
+--select@en_noise:ノイズ種類=0,スタイル連動=0,二層独立=10,歪みなし=1,分岐放電=2,上昇炎=3,渦煙=4,亀裂=5,光のカーテン=6,流線=7,セル網=8,フラクタル乱流=9
+--select@en_mix:合成方式=0,透明出力=0,元画加算=1,黒背景=2
+--check@en_expand:領域自動拡張,1
+--hide@en_expand:filter==1
+--track@en_ax:始点X,-8000,8000,-230,0.5
+--hide@en_ax:en_shape~=0
+--track@en_ay:始点Y,-8000,8000,55,0.5
+--hide@en_ay:en_shape~=0
+--trackgroup@en_ax,en_ay:始点位置
+--track@en_bx:終点X,-8000,8000,230,0.5
+--hide@en_bx:en_shape~=0
+--track@en_by:終点Y,-8000,8000,-55,0.5
+--hide@en_by:en_shape~=0
+--trackgroup@en_bx,en_by:終点位置
+--track@en_threshold:輪郭閾値,0.01,1,0.28,0.01
+--hide@en_threshold:en_shape==0
+--hide@en_threshold:en_shape>2
+--select@en_sweep:輪郭走査=0,横方向=0,縦方向=1,回転方向=2
+--hide@en_sweep:en_shape==0
+--hide@en_sweep:en_shape>2
+--track@en_cx:中心X,-8000,8000,0,0.5
+--hide@en_cx:en_shape~=3
+--track@en_cy:中心Y,-8000,8000,0,0.5
+--hide@en_cy:en_shape~=3
+--trackgroup@en_cx,en_cy:中心位置
+--track@en_rad:半径,1,4000,150,0.5
+--hide@en_rad:en_shape~=3
+--track@en_ratio:縦横倍率,0.1,4,1,0.01
+--hide@en_ratio:en_shape~=3
+--track@en_angle:開始角度,-360,360,-90,0.5
+--hide@en_angle:en_shape~=3
+--track@en_n:頂点数,2,8,5,1
+--hide@en_n:en_shape~=4
+--value@en_path:経路座標,{-240,55,-120,-55,0,55,120,-55,240,55,300,-55,360,55,420,-55}
+--hide@en_path:en_shape~=4
+--group:描画区間,true
+--track@en_start:開始位置%,0,100,0,0.1
+--track@en_end:終了位置%,0,100,100,0.1
+--track@en_head:開始太さ%,0,300,100,1
+--track@en_tail:終了太さ%,0,300,100,1
+--check@en_reverse:逆方向,0
+--group:光芯と光彩,true
+--track@en_width:光芯幅,0.2,100,6,0.1
+--track@en_core:光芯強度,0,5,1.2,0.01
+--track@en_glow:光彩強度,0,8,1.3,0.01
+--track@en_radius:光彩半径,1,400,64,0.5
+--track@en_decay:光彩減衰,0.2,4,1,0.01
+--check@en_custom:色を指定,0
+--color@en_color:光芯色,0xf6fbff
+--hide@en_color:en_custom==0
+--color@en_tint:光彩色,0x168aff
+--hide@en_tint:en_custom==0
+--group:揺らぎ,true
+--track@en_warp:歪み幅,0,180,22,0.5
+--hide@en_warp:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--track@en_fork:分岐強度,0,200,85,1
+--hide@en_fork:en_noise~=2 and (en_noise~=0 or en_style~=2)
+--track@en_size:乱流サイズ,2,500,48,0.5
+--hide@en_size:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--track@en_detail:微細度,0,100,55,1
+--hide@en_detail:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--track@en_direction:流動方向,-360,360,0,0.5
+--hide@en_direction:en_noise==1 or en_noise==10 or en_noise==2 or (en_noise==0 and en_style<3)
+--track@en_speed:流動速度,-10,10,1,0.01
+--track@en_phase:時間オフセット,-1000,1000,0,0.01
+--track@en_flash:明滅量,0,1,0,0.01
+--track@en_seed:シード,0,9999,17,1
+
+--group:光芯ノイズ,true
+--select@en_cw_type:光芯ノイズ種類=2,煙=1,流体=2,エネルギー=3
+--hide@en_cw_type:en_noise~=10
+--track@en_cw_amount:光芯歪み量,0,200,20,0.1
+--hide@en_cw_amount:en_noise~=10
+--track@en_cw_wind:光芯風速,-200,200,2,0.01
+--hide@en_cw_wind:en_noise~=10
+--track@en_cw_angle:光芯風向,-360,360,0,0.5
+--hide@en_cw_angle:en_noise~=10
+--track@en_cw_rate:光芯変化速度,0,5,1,0.01
+--hide@en_cw_rate:en_noise~=10
+--track@en_cw_size:光芯スケール,1,1000,178,0.5
+--hide@en_cw_size:en_noise~=10
+--track@en_cw_bias:光芯バイアス,0.1,3,3,0.01
+--hide@en_cw_bias:en_noise~=10
+--track@en_cw_oct:光芯複雑度,1,10,7,0.1
+--hide@en_cw_oct:en_noise~=10
+--track@en_cw_aspect:光芯縦横比,0.05,10,1.29,0.01
+--hide@en_cw_aspect:en_noise~=10
+--track@en_cw_seed:光芯乱数,0,100000,5000,1
+--hide@en_cw_seed:en_noise~=10
+--check@en_cw_invert:光芯反転,0
+--hide@en_cw_invert:en_noise~=10
+--check@en_cw_lock:光芯追従,1
+--hide@en_cw_lock:en_noise~=10
+--check@en_cw_blend:光芯原形を重ねる,0
+--hide@en_cw_blend:en_noise~=10
+--group:光彩ノイズ,true
+--select@en_gw_type:光彩ノイズ種類=3,煙=1,流体=2,エネルギー=3
+--hide@en_gw_type:en_noise~=10
+--track@en_gw_amount:光彩歪み量,0,200,101,0.1
+--hide@en_gw_amount:en_noise~=10
+--track@en_gw_wind:光彩風速,-200,200,0.96,0.01
+--hide@en_gw_wind:en_noise~=10
+--track@en_gw_angle:光彩風向,-360,360,0,0.5
+--hide@en_gw_angle:en_noise~=10
+--track@en_gw_rate:光彩変化速度,0,5,0.79,0.01
+--hide@en_gw_rate:en_noise~=10
+--track@en_gw_size:光彩スケール,1,1000,150,0.5
+--hide@en_gw_size:en_noise~=10
+--track@en_gw_bias:光彩バイアス,0.1,3,1,0.01
+--hide@en_gw_bias:en_noise~=10
+--track@en_gw_oct:光彩複雑度,1,10,7,0.1
+--hide@en_gw_oct:en_noise~=10
+--track@en_gw_aspect:光彩縦横比,0.05,10,1,0.01
+--hide@en_gw_aspect:en_noise~=10
+--track@en_gw_seed:光彩乱数,0,100000,5000,1
+--hide@en_gw_seed:en_noise~=10
+--check@en_gw_invert:光彩反転,0
+--hide@en_gw_invert:en_noise~=10
+--check@en_gw_lock:光彩追従,1
+--hide@en_gw_lock:en_noise~=10
+--check@en_gw_mix:光彩乗算,1
+--hide@en_gw_mix:en_noise~=10
+--[[pixelshader@energy_edges:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 size;
+    float2 original;
+    float inputMode;
+    float threshold;
+    float lo; float hi;
+    float sweep;
+};
+float4 readAt(int2 p) {
+    if (any(p < 0) || any(p >= int2(original))) return 0;
+    return src.Load(int3(p,0));
+}
+float luminance(float4 c) {
+    return dot(max(c.rgb,0.0f),float3(.2126,.7152,.0722)) / max(.001f,c.a);
+}
+float4 energy_edges(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy) - int2((size-original)*.5);
+    float4 c = readAt(p);
+    float2 delta = 0;
+    float best = 2;
+    [unroll] for (int i=0; i<4; ++i) {
+        int2 stepXY = (i<2) ? int2(i*2-1,0) : int2(0,i*2-5);
+        float4 q = readAt(p+stepXY);
+        float t = 2;
+        if (inputMode < 1.5) {
+            if ((c.a >= threshold) != (q.a >= threshold))
+                t = abs(c.a-threshold) / max(abs(c.a-q.a),1e-6f);
+        } else if (min(c.a,q.a)>.01 && abs(luminance(c)-luminance(q))>=threshold) {
+            t = .5;
+        }
+        if (t<best) { best=t; delta=float2(stepXY)*t; }
+    }
+    if (best>1) return 0;
+    float2 pointXY=pos.xy+delta-.5*size;
+    float u=(sweep==2) ? frac((atan2(pointXY.y,pointXY.x+1e-7)+1.570796327)*.15915494309)
+                        : saturate(.5+(sweep==1 ? pointXY.y/original.y : pointXY.x/original.x));
+    return float4(delta,(u>=lo && u<=hi) ? 1 : 0,1);
+}
+]]
+
+--[[pixelshader@energy_spread:
+Texture2D<float4> prior : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 size;
+    float stridePx;
+};
+float4 energy_spread(float4 pos : SV_Position) : SV_Target {
+    int2 p = int2(pos.xy);
+    float2 offset = 0;
+    float best = 1e12;
+    [unroll] for (int y=-1;y<=1;++y) {
+        [unroll] for (int x=-1;x<=1;++x) {
+            int2 d = int2(x,y)*int(stridePx);
+            int2 q = p+d;
+            if (all(q>=0) && all(q<int2(size))) {
+                float4 v = prior.Load(int3(q,0));
+                float2 r = float2(d)+v.xy;
+                float d2 = dot(r,r);
+                if (v.z>.5 && d2<best) { offset=r; best=d2; }
+            }
+        }
+    }
+    return float4(offset,best<1e11 ? 1 : 0,1);
+}
+]]
+
+--[[pixelshader@energy_shade:
+Texture2D<float4> src : register(t0);
+Texture2D<float4> field : register(t1);
+struct NoiseLayer {
+    float amount, family, wind, direction;
+    float evolution, scale, bias, octaves;
+    float ratio, salt, invert, follow;
+    float composite; float3 pad;
+};
+cbuffer constant0 : register(b0) {
+    float2 size; float2 original;
+    float kind; float style; float blendMode; float seconds;
+    float coreWidth; float coreGain; float radius; float glowGain;
+    float amplitude; float noisePx; float flicker; float seed;
+    float beginU; float endU; float head; float tail;
+    float3 coreRGB; float falloff;
+    float3 glowRGB; float reverseU;
+    float knotCount; float ringRadius; float aspect; float angle;
+    float4 path[8];
+    NoiseLayer coreLayer, glowLayer;
+};
+
+#define branchGain path[0].w
+#define pattern path[1].w
+#define detail path[2].w
+#define directionAngle path[3].w
+
+float hash21(float2 p) {
+    uint2 v = asuint(int2(p));
+    uint h = v.x*0x8da6b343u ^ v.y*0xd8163841u ^ (uint)seed*0xcb1ab31fu;
+    h ^= h>>16; h *= 0x7feb352du; h ^= h>>15; h *= 0x846ca68bu;
+    return float(h ^ (h>>16)) * (1.0/4294967296.0);
+}
+float noise(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f*f*(3-2*f);
+    return lerp(lerp(hash21(i),hash21(i+float2(1,0)),f.x),
+                lerp(hash21(i+float2(0,1)),hash21(i+1),f.x),f.y);
+}
+float turbulence(float2 p) {
+    float sum=0, weight=.55;
+    [unroll] for (int i=0;i<4;++i) {
+        sum += (2*noise(p)-1)*weight;
+        p = float2(1.6*p.x-1.3*p.y,1.3*p.x+1.6*p.y)+float2(17.8,1.2);
+        weight *= .28+.40*detail;
+    }
+    return sum;
+}
+float2 gradient(float2 cell, float phase) {
+    float a = 6.283185307*hash21(cell)+phase;
+    return float2(cos(a),sin(a));
+}
+// Quintic gradient noise and its exact spatial derivatives for curl advection.
+float3 flow(float2 p, float phase) {
+    float2 i=floor(p), f=frac(p);
+    float2 u=f*f*f*(f*(f*6-15)+10), du=30*f*f*(f-1)*(f-1);
+    float2 a=gradient(i,phase), b=gradient(i+float2(1,0),phase);
+    float2 c=gradient(i+float2(0,1),phase), d=gradient(i+1,phase);
+    float x=dot(a,f), y=dot(b,f-float2(1,0)), z=dot(c,f-float2(0,1)), w=dot(d,f-1);
+    float2 g=lerp(lerp(a,b,u.x),lerp(c,d,u.x),u.y);
+    g+=du*float2(lerp(y-x,w-z,u.y),lerp(z-x,w-y,u.x));
+    return float3(lerp(lerp(x,y,u.x),lerp(z,w,u.x),u.y),g);
+}
+// Broken-line displacement. Smooth in time, piecewise linear in space.
+// Return the slope as well to keep a lightning channel thin at steep turns.
+float2 bolt(float x, float t, float salt) {
+    float2 v=0;
+    float amp=.65, freq=1;
+    [loop] for (int k=0;k<6;k++) {
+        float s=x*freq+salt, j=floor(s);
+        float epoch=floor(t), u=frac(t);
+        float2 a=float2(hash21(float2(j,epoch)),hash21(float2(j+1,epoch)));
+        float2 b=float2(hash21(float2(j,epoch+1)),hash21(float2(j+1,epoch+1)));
+        float2 h=2*lerp(a,b,u*u*(3-2*u))-1;
+        v+=amp*float2(lerp(h.x,h.y,frac(s)),(h.y-h.x)*freq);
+        amp*=.34+.4*detail; freq*=2.03; salt+=41.73; t=t*1.08+3.6;
+    }
+    return v;
+}
+float cellEdge(float2 p, float t) {
+    float2 base=floor(p), f=frac(p);
+    float nearest=10, second=10;
+    [loop] for (int j=-1;j<=1;j++) {
+        [unroll] for (int i=-1;i<=1;i++) {
+            float2 r=float2(i,j);
+            float2 id=base+r;
+            float2 offset=.5+.4*sin(float2(hash21(id),hash21(id+91))*6.283185307+t);
+            float2 d=r+offset-f;
+            float d2=dot(d,d);
+            second=min(second,max(nearest,d2));
+            nearest=min(nearest,d2);
+        }
+    }
+    return sqrt(second)-sqrt(nearest);
+}
+float2 oriented(float2 v, float2 axis) {
+    return float2(axis.x*v.x-axis.y*v.y,axis.y*v.x+axis.x*v.y);
+}
+float turn(float2 v, float start) {
+    return frac((atan2(v.y,v.x+1e-7)-start)*.15915494309);
+}
+float parameter(float u) {
+    return reverseU>.5 ? 1-u : u;
+}
+float2 stroke(float2 p) {
+    float lo = reverseU>.5 ? 1-endU : beginU;
+    float hi = reverseU>.5 ? 1-beginU : endU;
+    float2 result=float2(1e5,0);
+    if (kind==1 || kind==2) {
+        int2 ip = int2(floor(p+.5*size));
+        float4 nearPt = field.Load(int3(ip,0));
+        float2 q = float2(ip)+.5-.5*size+nearPt.xy;
+        float u = (aspect==2) ? turn(q,-1.570796327) :
+                  saturate(.5+(aspect==1 ? q.y/original.y : q.x/original.x));
+        if (nearPt.z>.5) result=float2(length(q-p),parameter(u));
+    } else if (kind==3) {
+        float2 q = p-path[0].xy;
+        float2 r = float2(1,aspect)*ringRadius;
+        float u = turn(q/r,angle);
+        float v = u;
+        if (u<lo || u>hi) {
+            float2 a = float2(cos(angle+lo*6.283185307),sin(angle+lo*6.283185307))*r-q;
+            float2 b = float2(cos(angle+hi*6.283185307),sin(angle+hi*6.283185307))*r-q;
+            v = dot(a,a)<dot(b,b) ? lo : hi;
+        }
+        float t = angle+v*6.283185307;
+        float2 pt = r*float2(cos(t),sin(t));
+        float2 norm = pt/(r*r);
+        float dist = (u<lo || u>hi) ? length(q-pt) : abs(dot(q-pt,norm))/max(length(norm),1e-6);
+        result=float2(dist,parameter(v));
+    } else {
+        float best=1e12, value=0;
+        [loop] for (int k=1;k<(int)knotCount;++k) {
+            float3 a=path[k-1].xyz, b=path[k].xyz;
+            if (a.z>hi || b.z<lo || b.z<=a.z) continue;
+            float2 e=b.xy-a.xy;
+            float t=dot(p-a.xy,e)/max(dot(e,e),1e-7);
+            t=clamp(t,saturate((lo-a.z)/(b.z-a.z)),saturate((hi-a.z)/(b.z-a.z)));
+            float2 d=p-(a.xy+e*t);
+            if (dot(d,d)<best) { best=dot(d,d); value=lerp(a.z,b.z,t); }
+        }
+        result=float2(sqrt(best),parameter(value));
+    }
+    return result;
+}
+float2 displacement(float2 p, NoiseLayer layer) {
+    if (layer.amount<=0) return 0;
+    float2 axis=float2(1,0);
+    if (layer.follow>.5) {
+        p-=path[0].xy;
+        float2 edge=path[1].xy-path[0].xy;
+        if ((kind==0 || kind==4) && dot(edge,edge)>1e-6) axis=normalize(edge);
+        if (kind==3) axis=float2(cos(angle),sin(angle));
+    }
+    float2 q=oriented(p,float2(axis.x,-axis.y));
+    float2 wind=float2(-sin(layer.direction),cos(layer.direction));
+    q+=wind*(seconds*layer.wind*82);
+    q/=layer.scale*float2(1,layer.ratio);
+    bool fire=style==3 && layer.family==2;
+    if (fire) q*=float2(1.4,4.25);
+    else if (layer.family==2) q*=1.47;
+    float2 salt=float2(fmod(layer.salt,317),floor(layer.salt/317));
+    float phase=seconds*layer.evolution*1.65;
+    float2 sum=0;
+    float weight=1;
+    [loop] for (int i=0;i<10 && i<layer.octaves;i++) {
+        float3 x=flow(q+salt,phase);
+        float3 y=flow(q+salt+float2(17.8,61.3),-phase+1.9);
+        float2 v=float2(x.x,y.x);
+        if (fire) {
+            q+=float2(x.z,-x.y)*.065+v*.32;
+            v.y+=.08*x.z;
+        } else if (layer.family==2) {
+            q+=float2(x.z,-x.y)*.31+v*.51;
+            v+=.22*float2(y.z,-x.y);
+        } else if (layer.family==3) {
+            v=(.21-abs(v))*1.49;
+            q+=v*(style==3 ? .10 : .22);
+        }
+        sum+=v*weight*saturate(layer.octaves-i);
+        q=oriented(q,float2(1.62,1.20))+float2(4.45,2.43);
+        phase=phase*1.27+1.12;
+        weight*=layer.family==2 ? .59 : .51;
+    }
+    float2 v=clamp(1.82*sum,-1.65,1.65);
+    if (fire) v=clamp(float2(sum.x*1.42,sum.y*1.68+.22),-1.4,1.58);
+    v=sign(v)*pow(min(abs(v),1),layer.bias)+sign(v)*max(abs(v)-1,0);
+    if (fire) v.y+=.33*sum.y;
+    return oriented(v,axis)*layer.amount*(layer.invert>.5 ? -1 : 1);
+}
+
+float taper(float u) {
+    return lerp(head,tail,saturate((u-beginU)/max(1e-6,endU-beginU)));
+}
+float coverage(float d, float w) {
+    return saturate(w+.5-d)*saturate(w*2);
+}
+// Integrate each Gaussian along the finite segment instead of extending end caps.
+float4 erf4(float4 x) {
+    float4 a=abs(x);
+    float4 t=1/(1+a*(.278393+a*(.230389+a*(.000972+.078108*a))));
+    return sign(x)*(1-t*t*t*t);
+}
+float4 glowBands(float2 coord,float2 hit) {
+    float scale=taper(hit.y);
+    float4 widths=float4(5.33,2.0,.80,.35)*falloff/max(1,radius);
+    float4 portion=1;
+    float dist=hit.x;
+    if (kind==0 && knotCount==2) {
+        float2 segment=path[1].xy-path[0].xy;
+        float len=max(.001,length(segment));
+        float2 tangent=segment/len;
+        float2 delta=coord-path[0].xy;
+        float proj=dot(delta,tangent);
+        float l=proj-len*(reverseU>.5 ? 1-endU : beginU);
+        float r=len*(reverseU>.5 ? 1-beginU : endU)-proj;
+        portion=.5*(erf4(l*widths*.833)+erf4(r*widths*.833));
+        dist=abs(dot(delta,float2(-tangent.y,tangent.x)));
+    }
+    float4 q=max(0,dist-coreWidth*scale*.5+3)*widths;
+    float bound=max(0,hit.x-coreWidth*scale*.5)/max(1,radius);
+    return exp2(-q*q)*portion*saturate(scale*4)*(1-smoothstep(3.4,4.5,bound));
+}
+float3 layeredBeam(float2 p,float2 clean) {
+    float2 coreHit=clean;
+    float2 coreCoord=p+displacement(p,coreLayer);
+    if (coreLayer.amount>0) coreHit=stroke(coreCoord);
+    float w=coreWidth*taper(coreHit.y)*.5;
+    float cleanW=coreWidth*taper(clean.y)*.5;
+    bool retain=coreLayer.composite>.5 && coreLayer.amount>0;
+    float channel=coverage(coreHit.x,w*(retain ? .72 : 1));
+    if (style==3 && coreLayer.amount>0) {
+        float aa=clamp(fwidth(coreHit.x)*.82,1.25,3.2);
+        channel=(1-smoothstep(-aa,aa,coreHit.x-w*(retain ? .72 : 1)))*saturate(w*2);
+    }
+    if (retain) channel=max(channel,coverage(clean.x,cleanW));
+    float3 light=coreRGB*(coreGain*channel);
+    if (glowGain<=0) return light;
+    float2 origin=retain ? clean : coreHit;
+    if (style==3) {
+        float2 shifted=p+displacement(p,glowLayer);
+        float2 smokeHit=glowLayer.amount>0 ? stroke(shifted) : clean;
+        float4 body=glowBands(p,clean);
+        float4 vapor=glowBands(shifted,smokeHit);
+        float3 fog=glowRGB*float3(.90,.64,.9)+coreRGB*.133;
+        float burn=dot(body.yzw,float3(.51,.29,.316));
+        float plume=dot(vapor.yzw,float3(.64,.26,.18));
+        float mist=glowLayer.amount<=0 ? burn :
+            (glowLayer.composite>.5 ? burn*(.27+.74*plume) : plume);
+        float edge=max(0,coreHit.x-w)/max(1,radius);
+        float hot=exp2(-edge*edge*40)*saturate(taper(coreHit.y)*4);
+        float rim=exp2(-edge*edge*260)*saturate(taper(coreHit.y)*4);
+        float3 embers=coreRGB*(.19*hot+.18*rim)+glowRGB*(.47*hot+.20*rim);
+        return light+(glowGain/1.3)*(fog*mist+embers);
+    }
+    float4 baseBands=glowBands(retain ? p : coreCoord,origin);
+    float4 haze=baseBands;
+    if (glowLayer.amount>0) {
+        float2 shifted=p+displacement(p,glowLayer);
+        float2 glowHit=stroke(shifted);
+        if (coreLayer.amount>0 && !retain)
+            {
+                shifted+=displacement(shifted,coreLayer);
+                glowHit=stroke(shifted);
+            }
+        haze=glowBands(shifted,glowHit);
+        if (glowLayer.composite>.5) haze*=baseBands;
+    }
+    float narrow=glowBands(coreCoord,coreHit).x;
+    float halo=dot(haze.yzw,float3(.43,.27,.29));
+    if (retain) narrow=.59*narrow+.41*baseBands.x;
+    float3 hue=glowRGB;
+    if (style==6) hue=lerp(hue,hue.brg,.5+.5*sin(p.x*8/original.x+seconds*2));
+    float3 nearLight=(.46*hue+.13*coreRGB)*narrow;
+    float3 flux=hue*halo+nearLight;
+    flux=min(flux,.68)+.32*(1-exp(-max(0,flux-.68)/.32));
+    return light+(glowGain/1.3)*flux;
+}
+float4 energy_shade(float4 pos : SV_Position) : SV_Target {
+    float2 p=pos.xy-size*.5;
+    int2 ip=int2(pos.xy)-int2((size-original)*.5);
+    float4 base=0;
+    if (blendMode==1 && all(ip>=0) && all(ip<int2(original))) base=src.Load(int3(ip,0));
+    if (blendMode==2) base.a=1;
+    if (endU<=beginU || (glowGain==0 && coreGain==0)) return base;
+
+    float2 mainStroke=stroke(p);
+    float reach=(glowGain>0 ? radius*(pattern==10 ? 4.5 : 2) : 0)+coreWidth*max(head,tail)*.5;
+    if (mainStroke.x>reach+amplitude*2.5+2) return base;
+
+    [branch] if (pattern==10) {
+        float3 beam=layeredBeam(p,mainStroke)*(1+flicker*(noise(float2(seconds*17,seed+2))*2-1));
+        float alpha=saturate(max(beam.r,max(beam.g,beam.b)));
+        return float4(min(max(base.rgb+beam,0),65000),base.a+alpha*(1-base.a));
+    }
+    float2 q=p/max(noisePx,1);
+    float t=seconds;
+    float dist=mainStroke.x, nearD=dist, auraD=dist;
+    float3 tint=glowRGB;
+    float filament=0, ripple=1, brightness=1, thickness=1, tendril=0;
+    [branch] if (pattern==2 && amplitude>0) {
+        float2 along=path[1].xy-path[0].xy;
+        float span=max(length(along),.001);
+        float2 axis=along/span, normal=float2(-axis.y,axis.x);
+        float fork=1e5, tip=0, correction=1;
+        float tick=t*5.6;
+        float freq=1/max(noisePx,1);
+        float2 anchor=path[0].xy;
+        [branch] if (kind==0 && knotCount==2) {
+            float lo=span*(reverseU>.5 ? 1-endU : beginU);
+            float hi=span*(reverseU>.5 ? 1-beginU : endU);
+            float x=dot(p-anchor,axis), y=dot(p-anchor,normal);
+            float s=clamp(x,lo,hi);
+            float fade=saturate(min(s-lo,hi-s)*freq*1.65);
+            float2 arc=bolt(s*freq,tick,0)*amplitude;
+            float slope=arc.y*freq*fade+arc.x*(fade<1 ? sign(lo+hi-2*s)*freq*1.65 : 0);
+            dist=length(float2(x-s,y-arc.x*fade));
+            correction=rsqrt(1+min(6,slope*slope));
+            mainStroke.y=parameter(s/span);
+            // Attach side channels to actual points on the live trunk.
+            float cell=floor(x*freq);
+            float2 id=float2(cell,149);
+            float start=.04+.42*hash21(id);
+            float root=(cell+start)/freq;
+            float duration=(1-start)*(.42+.58*hash21(id+12));
+            float progress=(x-root)*freq/duration;
+            if (root>lo && root<hi && progress>=0 && progress<1) {
+                float offset=bolt(root*freq,tick,0).x*saturate(min(root-lo,hi-root)*freq*1.65);
+                float active=noise(float2(t*3.6+hash21(id)*33,cell-19));
+                float polarity=hash21(id+7)>.5 ? 1 : -1;
+                float2 split=bolt(progress*2,tick,cell*23+13);
+                float branchY=offset+polarity*(.55+hash21(id+2))*(.7+.7*active)*progress
+                              +split.x*.82*saturate(progress*6);
+                float transverse=abs(y-branchY*amplitude);
+                fork=max(transverse-1,transverse*rsqrt(1+min(5,split.y*split.y*amplitude*amplitude*freq*freq)));
+                tip=(1-progress*progress)*smoothstep(0,.09,progress)*smoothstep(.16,.64,active);
+            }
+        } else {
+            float2 uv=float2(dot(q,float2(.93,.36)),dot(q,float2(-.36,.93)));
+            uv+=.38*float2(noise(q*1.8+.45*t),noise(q*2.1-.36*t+42));
+            float2 a=bolt(uv.x,tick,9), b=bolt(uv.y,tick,71);
+            float2 jitter=float2(b.x-.25*a.x,a.x+.28*b.x)*amplitude*.74;
+            float2 bent=stroke(p+jitter);
+            mainStroke.y=bent.y;
+            dist=bent.x;
+            correction=rsqrt(1+min(5,dot(float2(a.y,b.y),float2(a.y,b.y))*.10*amplitude*amplitude*freq*freq));
+            float separation=bolt(uv.x+uv.y,tick,118).x;
+            fork=stroke(p+jitter+float2(.64,-.87)*amplitude*separation).x;
+            tip=saturate(abs(separation)*2.4);
+        }
+        float spark=tip*branchGain;
+        thickness=.35;
+        nearD=dist;
+        auraD=mainStroke.x;
+        tendril=spark*exp2(-fork/max(1,radius*.045))*.68;
+        ripple=.76+.38*noise(q*1.5+float2(8,t));
+        dist=max(dist-1.3,dist*correction);
+        brightness=.68+.42*noise(q*2+float2(-tick,18));
+        filament=exp2(-fork*1.44)*spark*1.36;
+    } else if (pattern>=3 && amplitude>0) {
+        float2 direction=float2(cos(directionAngle),sin(directionAngle));
+        float2 local=oriented(q,float2(direction.x,-direction.y));
+        float2 wind=float2(.12*t,1.85*t);
+        float2 uv=local*float2(1.25,.64)+wind;
+        float3 vortex=flow(uv,1.7*t);
+        float2 stream=uv+.24*float2(vortex.z,-vortex.y);
+        float3 swirl=flow(2.36*stream+float2(4.3,.3*t),-2.1*t);
+        stream+=(.025+.10*detail)*float2(swirl.z,-swirl.y);
+        float fine=(.23+1.4*detail)*turbulence(stream*3.5+float2(0,.65*t));
+        float heat=saturate(.48+.7*vortex.x+.55*swirl.x+.3*fine);
+        float n=vortex.x+.42*swirl.x+.22*fine;
+        float ridge=1-abs(2*heat-1);
+        if (pattern==3) {
+            float lift=heat*heat*(1.9+.22*fine);
+            float2 offset=oriented(float2(.49*n+.15*swirl.z,.95*lift),direction)*amplitude;
+            float2 tongue=stroke(p+offset);
+            float root=stroke(p+offset*.15).x;
+            float fire=exp2(-tongue.x/max(1,amplitude*.19))*(1-.62*lift*.5);
+            dist=min(root,dist+coreWidth*.4);
+            nearD=min(root,tongue.x+coreWidth*.55+lift*3);
+            auraD=lerp(mainStroke.x,min(mainStroke.x,tongue.x+lift*3),.45);
+            thickness=.61+.44*heat;
+            brightness=.57+.40*heat+fire*.30;
+            ripple=.69+.27*ridge;
+            filament=fire*(.38+.82*ridge)+.24*exp2(-root*.24)*heat;
+        } else if (pattern==4) {
+            float2 offset=oriented(float2(n+.23*swirl.z,.45*swirl.x+.2*fine),direction)*amplitude;
+            float2 bent=stroke(p+offset);
+            dist=min(bent.x,mainStroke.x+coreWidth*.42);
+            nearD=dist;
+            auraD=bent.x*.7+mainStroke.x*.3;
+            ripple=.36+ridge*ridge;
+            filament=exp2(-abs(bent.x-coreWidth*1.6)*.85)*ridge*.72;
+        } else if (pattern==5) {
+            float2 bent=stroke(p+oriented(float2(n,swirl.x+.2*fine),direction)*amplitude);
+            float crack=exp2(-abs(n+.26*fine)*22);
+            dist=min(bent.x,mainStroke.x+coreWidth*abs(n));
+            nearD=dist;
+            auraD=min(mainStroke.x,bent.x);
+            brightness=.51+.67*heat+.5*crack;
+            ripple=.55+.92*ridge*ridge;
+            filament=exp2(-bent.x/max(1,amplitude*.44))*crack;
+        } else if (pattern==6) {
+            float ribbon=.5+.5*sin(uv.x*24+n*5+fine);
+            float2 bent=stroke(p+oriented(float2(.33*n,heat*(1+ribbon)),direction)*amplitude);
+            nearD=min(mainStroke.x,bent.x+.25*coreWidth);
+            auraD=min(mainStroke.x,bent.x);
+            ripple=.38+.78*ribbon;
+            filament=exp2(-bent.x*.18)*ridge*.65;
+        } else if (pattern==7) {
+            float bend=.8*vortex.x+.33*swirl.x+.08*fine;
+            float2 offset=oriented(float2(bend,swirl.x*.6+.09*fine),direction)*amplitude;
+            float2 strand=stroke(p+offset);
+            float side=stroke(p-.65*offset).x;
+            float turnD=min(strand.x,side);
+            dist=stroke(p+offset*.15).x;
+            nearD=min(dist,turnD+coreWidth*.66);
+            auraD=mainStroke.x;
+            thickness=.56;
+            filament=(.38+.61*ridge)*exp2(-strand.x*1.36)+.67*exp2(-side*1.7);
+            tendril=.34*exp2(-turnD*.32);
+        } else if (pattern==8) {
+            float edge=cellEdge(local*1.85+wind*.38+float2(n,swirl.x)*(.06+.28*detail),1.9*t);
+            float atten=exp2(-mainStroke.x/max(1,amplitude*.63));
+            float lattice=exp2(-edge*27);
+            dist=mainStroke.x;
+            thickness=.55;
+            brightness=.65+.49*heat;
+            ripple=.45+.82*lattice;
+            filament=1.5*lattice*atten;
+            tendril=exp2(-edge*6.5)*atten;
+        } else {
+            float2 value=float2(turbulence(stream*1.7+wind*.12),turbulence(stream.yx*1.89+43));
+            float2 offset=oriented(value,direction)*amplitude*1.36;
+            float2 bent=stroke(p+offset);
+            dist=bent.x;
+            mainStroke.y=bent.y;
+            nearD=dist;
+            auraD=lerp(mainStroke.x,dist,.37);
+            brightness=.72+.62*heat;
+            ripple=.7+.55*ridge;
+        }
+    }
+    if (style==6) tint=lerp(tint,tint.brg,.5+.5*sin(p.x*8/original.x+t*2));
+    float u=saturate((mainStroke.y-beginU)/max(1e-6,endU-beginU));
+    float scale=lerp(head,tail,u);
+    float w=coreWidth*scale*.5*thickness;
+    float core=saturate(w+.5-dist)*saturate(w*2);
+    float halo=max(nearD-w,0)/max(1,radius);
+    float outer=max(auraD-w,0)/max(1,radius);
+    float inner=exp2(-halo*(style==1 ? 21 : 15)*falloff);
+    float wide=exp2(-outer*4.8*falloff);
+    inner*=1-smoothstep(1.35,2.0,halo);
+    wide*=1-smoothstep(1.35,2.0,outer);
+    float pulse=1+flicker*(noise(float2(seconds*17,seed+2))*2-1);
+    float g=glowGain*(inner*.88+wide*.54*ripple+tendril)*saturate(scale*4);
+    float3 beam=(coreRGB*(core+filament*saturate(scale*4))*coreGain+tint*g)*pulse;
+    float alpha=saturate(max(beam.r,max(beam.g,beam.b)));
+    return float4(min(max(base.rgb+beam,0),65000),base.a+alpha*(1-base.a));
+}
+]]
+
+local function num(v, lo, hi, fallback)
+    if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return fallback end
+    return math.max(lo, math.min(hi, v))
+end
+
+local function rgb(c)
+    return math.floor(c/65536)%256/255, math.floor(c/256)%256/255, c%256/255
+end
+
+local sw, sh = obj.w, obj.h
+if not (sw and sh and sw > 0 and sh > 0) then return end
+local mode = math.floor(num(en_shape,0,4,0))
+local style = math.floor(num(en_style,0,6,3))
+local mix = math.floor(num(en_mix,0,2,0))
+local core = num(en_width,.2,100,6)
+local radius = num(en_radius,1,400,64)
+local power = num(en_core,0,5,1.2)
+local glow = num(en_glow,0,8,1.3)
+local function checked(v)
+    return (v and v~=0) and 1 or 0
+end
+local function noiseLayer(amount,shape,wind,angle,speed,size,bias,octaves,aspect,seed,invert,lock,blend)
+    return {
+        num(amount,0,200,0),math.floor(num(shape,1,3,1)),num(wind,-200,200,0),math.rad(num(angle,-360,360,0)),
+        num(speed,0,5,1),num(size,1,1000,100),num(bias,.1,3,1),num(octaves,1,10,4),
+        num(aspect,.05,10,1),num(seed,0,100000,5000),checked(invert),checked(lock),checked(blend),0,0,0
+    }
+end
+local coreNoise = noiseLayer(en_cw_amount,en_cw_type,en_cw_wind,en_cw_angle,en_cw_rate,en_cw_size,
+    en_cw_bias,en_cw_oct,en_cw_aspect,en_cw_seed,en_cw_invert,en_cw_lock,en_cw_blend)
+local glowNoise = noiseLayer(en_gw_amount,en_gw_type,en_gw_wind,en_gw_angle,en_gw_rate,en_gw_size,
+    en_gw_bias,en_gw_oct,en_gw_aspect,en_gw_seed,en_gw_invert,en_gw_lock,en_gw_mix)
+local noise = math.floor(num(en_noise,0,10,0))
+if noise==0 and style==3 then
+    local a=num(en_warp,0,180,22)/22
+    local size=num(en_size,2,500,48)/48
+    local detail=7+(num(en_detail,0,100,55)-55)*.09
+    local dir=num(en_direction,-360,360,0)
+    coreNoise=noiseLayer(20*a,2,2,dir,1,178*size,3,detail,1.29,5000,0,1,0)
+    glowNoise=noiseLayer(101*a,3,.96,dir,.79,150*size,1,detail,1,5000,0,1,1)
+    noise=10
+end
+if noise==10 and style==3 then core=core*2.70 end
+if noise==0 then noise=math.max(1,style) end
+local warp = noise < 2 and 0 or num(en_warp,0,180,22)
+if noise==10 then warp=math.max(coreNoise[1],glowNoise[1]) end
+local rate = num(en_speed,-10,10,1)
+local t = num(obj.time,0,1e6,0)*rate + num(en_phase,-1000,1000,0)
+local first,last = num(en_start,0,100,0)*.01,num(en_end,0,100,100)*.01
+local head,tail = num(en_head,0,300,100)*.01,num(en_tail,0,300,100)*.01
+local colors = {
+    {0xf6fbff,0x147aff}, {0xffeaff,0xff137e}, {0xe5ffff,0x2caeff},
+    {0xfffdf7,0xff6600}, {0xacfaff,0x5131fa}, {0xffc651,0xf51204}, {0xe6fff5,0x09f7b5}
+}
+local palette = colors[style+1]
+if en_custom and en_custom ~= 0 then
+    palette = {num(en_color,0,0xffffff,0xf6fbff),num(en_tint,0,0xffffff,0x168aff)}
+end
+local cr,cg,cb = rgb(palette[1])
+local gr,gg,gb = rgb(palette[2])
+local ring,aspect = num(en_rad,1,4000,150),num(en_ratio,.1,4,1)
+local isEdge = mode==1 or mode==2
+local vertices, count, length = {},0,0
+local extentX, extentY = 0,0
+local function point(x,y)
+    local prev = vertices[count]
+    if prev then
+        local d = math.sqrt((x-prev[1])^2+(y-prev[2])^2)
+        if d < 1e-5 then return end
+        length = length+d
+    end
+    count = count+1
+    vertices[count] = {x,y,length}
+    extentX,extentY = math.max(extentX,math.abs(x)),math.max(extentY,math.abs(y))
+end
+
+if isEdge then
+    extentX,extentY = sw*.5,sh*.5
+    aspect = math.floor(num(en_sweep,0,2,0))
+elseif mode==0 then
+    obj.setanchor("en_ax,en_ay",0)
+    obj.setanchor("en_bx,en_by",0)
+    point(num(en_ax,-8000,8000,-230),num(en_ay,-8000,8000,55))
+    point(num(en_bx,-8000,8000,230),num(en_by,-8000,8000,-55))
+elseif mode==3 then
+    obj.setanchor("en_cx,en_cy",0)
+    point(num(en_cx,-8000,8000,0),num(en_cy,-8000,8000,0))
+    extentX,extentY = extentX+ring,extentY+ring*aspect
+else
+    local n = math.floor(num(en_n,2,8,5))
+    obj.setanchor("en_path",n,"line","small","color",0x4adfff)
+    local coords = type(en_path)=="table" and en_path or {}
+    for i=1,n do
+        point(num(coords[2*i-1],-8000,8000,(i-3)*120),num(coords[2*i],-8000,8000,55*(-1)^(i-1)))
+    end
+end
+
+local half = core*math.max(head,tail)*.5
+local spread = noise==10 and 4.5 or 2
+local reach = math.ceil(half+(glow>0 and spread*radius or 0)+warp*2.5+2)
+local w,h = sw,sh
+if en_expand and en_expand~=0 and not obj.getinfo("filter") then
+    local mw,mh = obj.getinfo("image_max")
+    local function expanded(dim,limit,r)
+        local pad = math.min(math.floor((limit-dim)/2),math.ceil(r+reach-dim*.5))
+        return dim+2*math.max(0,pad)
+    end
+    w,h = expanded(sw,mw,extentX),expanded(sh,mh,extentY)
+end
+local constants = {
+    w,h,sw,sh,mode,style,mix,t,
+    core,power,radius,glow,warp,num(en_size,2,500,48),num(en_flash,0,1,0),num(en_seed,0,9999,17),
+    first,last,head,tail,cr,cg,cb,num(en_decay,.2,4,1),
+    gr,gg,gb,(en_reverse and en_reverse~=0) and 1 or 0,
+    count,ring,aspect,math.rad(num(en_angle,-360,360,-90))
+}
+for i=1,8 do
+    local v,j = vertices[i],32+4*(i-1)
+    constants[j+1],constants[j+2] = v and v[1] or 0,v and v[2] or 0
+    constants[j+3],constants[j+4] = v and v[3]/math.max(length,1e-5) or 0,0
+end
+
+constants[36] = num(en_fork,0,200,85)*.01
+constants[40] = noise
+constants[44] = num(en_detail,0,100,55)*.01
+constants[48] = math.rad(num(en_direction,-360,360,0))
+
+for i=1,16 do
+    constants[64+i],constants[80+i] = coreNoise[i],glowNoise[i]
+end
+
+local src = "object"
+if isEdge and last>first and (power>0 or glow>0) then
+    local a,b = "cache:aul2_energy_a","cache:aul2_energy_b"
+    obj.clearbuffer(a,w,h)
+    obj.clearbuffer(b,w,h)
+    local lo,hi=first,last
+    if constants[28]==1 then lo,hi=1-last,1-first end
+    obj.pixelshader("energy_edges",a,"object",{w,h,sw,sh,mode,num(en_threshold,.01,1,.28),lo,hi,aspect},"copy","dot")
+    -- Store relative offsets to keep subpixel edge positions at large frame sizes.
+    local jump = 1
+    while jump*2 <= math.min(reach,math.max(w,h)) do jump=jump*2 end
+    while jump>=1 do
+        obj.pixelshader("energy_spread",b,a,{w,h,jump},"copy","dot")
+        a,b=b,a
+        jump=math.floor(jump*.5)
+    end
+    src = {"object",a}
+end
+local dst = (w==sw and h==sh) and "object" or "cache:aul2_energy_out"
+if dst~="object" then obj.clearbuffer(dst,w,h) end
+obj.pixelshader("energy_shade",dst,src,constants,"copy","dot")
+if dst~="object" then obj.copybuffer("object",dst) end
+
 @プラズマ弧
 --information:Aul2Box プラズマ弧 (自動輪郭プラズマ・2点電撃アーク・プラズマリング)
 --label:Aul2Box\光とGI

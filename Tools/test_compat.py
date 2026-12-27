@@ -46,6 +46,7 @@ CASES = {
     "palette": ("Classic.anm2", "減色パレット"),
     "info": ("Classic.obj2", "カメラ材質情報"),
     "camera": ("Camera.cam2", "平行カメラ"),
+    "energy": ("Light.anm2", "光刃"),
     "material": ("Light.anm2", "3D材質光"),
     "classic_filter": ("Classic.anm2", "旧画像処理"),
     "polygon": ("@ExEdit_Plus.obj2", "多角形"),
@@ -78,6 +79,62 @@ local function sample()
     local o=__aul2_make_obj(9,120,9/60,2,false)
     o.framerate=60
     return o
+end
+do
+    local function energy(opts,filter,time)
+        local o,passes=sample(),{}
+        o.w,o.h,o.time=641,319,time or .75
+        o.setanchor=function() end
+        o.getinfo=function(k)
+            if k=="filter" then return filter end
+            assert(k=="image_max")
+            return 1300,600
+        end
+        o.clearbuffer=function(_,w,h)
+            assert(w<=1300 and h<=600 and w%2==1 and h%2==1)
+        end
+        o.copybuffer=function(dst,src) assert(dst=="object" and src=="cache:aul2_energy_out") end
+        o.pixelshader=function(name,dst,src,args)
+            passes[#passes+1]={name,args}
+            if name=="energy_shade" then
+                assert(#args==96)
+                assert((type(src)=="table")==(#passes>1))
+            end
+        end
+        run("energy",o,opts)
+        assert(passes[#passes][1]=="energy_shade")
+        return passes[#passes][2],passes
+    end
+    local a,b=energy({en_shape=1,en_style=3,en_start=10,en_end=70,en_reverse=1,en_sweep=2})
+    assert(a[1]>641 and a[2]==599 and a[8]==.75 and b[1][1]=="energy_edges")
+    assert(a[40]==10 and a[65]==20 and a[66]==2 and a[77]==0)
+    assert(a[81]==101 and a[82]==3 and a[93]==1)
+    local preset,manual=energy({en_style=3,en_noise=0}),energy({en_style=3,en_noise=10})
+    for i=1,96 do assert(preset[i]==manual[i],"fire control mismatch "..i) end
+    local independent=energy({en_style=0,en_noise=10,en_cw_wind=0,en_cw_rate=3.5,en_cw_amount=11,
+        en_cw_lock=0,en_cw_type=3,en_gw_type=1,en_gw_invert=1,en_gw_rate=0,en_gw_wind=-3,en_gw_amount=0})
+    assert(independent[65]==11 and independent[66]==3 and independent[67]==0 and independent[69]==3.5)
+    assert(independent[76]==0 and independent[81]==0 and independent[82]==1 and independent[83]==-3)
+    assert(independent[85]==0 and independent[91]==1)
+    local seed=b[1][2]
+    assert(#seed==9 and math.abs(seed[7]-.3)<1e-6 and seed[8]==.9 and seed[9]==2)
+    assert(b[#b-1][1]=="energy_spread" and b[#b-1][2][3]==1)
+    local c,d=energy({en_shape=2,en_start=70,en_end=10},true)
+    assert(c[1]==641 and c[2]==319 and #d==1)
+    local e,f=energy({en_shape=4,en_n=4,en_path={0,0,3,0,3,0,3,4},en_expand=0,
+        en_style=2,en_speed=-2,en_phase=.25,en_fork=130})
+    assert(e[1]==641 and e[2]==319 and #f==1 and e[29]==3 and e[8]==-1.25)
+    assert(e[36]==1.3 and math.abs(e[39]-3/7)<1e-6 and e[43]==1)
+    for mode=0,9 do
+        local v=energy({en_shape=0,en_style=1,en_noise=mode,en_detail=35,en_direction=90})
+        assert(v[40]==math.max(1,mode) and (v[13]>0)==(mode>1))
+        assert(math.abs(v[44]-.35)<1e-6 and math.abs(v[48]-math.pi/2)<1e-6)
+    end
+    local freeze={en_shape=0,en_style=2,en_speed=0,en_phase=.25,en_fork=0}
+    local g,h=energy(freeze,false,1),energy(freeze,false,10)
+    assert(g[8]==.25 and h[8]==g[8] and h[36]==0)
+    local i,j=energy({en_shape=1,en_glow=0,en_core=0})
+    assert(#j==1 and i[10]==0 and i[12]==0)
 end
 do
     local lib=require("aul2box")

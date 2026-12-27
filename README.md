@@ -4,10 +4,10 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)](https://github.com/nsYW/Aul2Box)
 [![AviUtl2](https://img.shields.io/badge/AviUtl2-v2.00%20beta35%2B-6C5CE7?style=flat-square)](https://github.com/nsYW/Aul2Box/releases)
-[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-300%20Exports%20%2F%20468%20GPU%20Shaders-00B894?style=flat-square)](Docs/en/API_REFERENCE.md)
+[![Native](https://img.shields.io/badge/C%2B%2B20%20%7C%20AVX2%20%7C%20D3D11%20FP16-300%20Exports%20%2F%20471%20GPU%20Shaders-00B894?style=flat-square)](Docs/en/API_REFERENCE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FDCB6E?style=flat-square)](LICENSE)
 
-Aul2Box brings **9 native plugins** and **264 selectable script items** to AviUtl ExEdit2 (AviUtl2) for compositing, color grading, text animation, 3D rendering, particle simulation and audio analysis.
+Aul2Box brings **9 native plugins** and **266 selectable script items** to AviUtl ExEdit2 (AviUtl2) for compositing, color grading, text animation, 3D rendering, particle simulation and audio analysis.
 
 Requirements · AviUtl2 x64 beta35+ (`RequiredVersion() == 2003500`) · LuaJIT 2.1 · Direct3D 11 FP16 HDR
 
@@ -31,7 +31,7 @@ Real GPU-rendered outputs generated directly by Aul2Box's native D3D11 FP16 & HL
 
 1. **`Script/aul2box.lua` (`local B = require("aul2box")`)** — Unified **25-section / 274 top-level symbol** LuaJIT 2.1 core library covering NaN-safe math, 3D Vec3/Quat/DualQuat/Dual AD, 3D Projective Geometric Algebra `R_{3,0,1}` Motors (`B.pga`), Oklab/Oklch/JzAzBz/CIEDE2000 & AgX/PBR Neutral tone mapping, Bishop RMF (`B.bishop_frame`), GL5 rational NURBS (`B.nurbs`), Clothoids (`B.clothoid`), AE-grade analytical springs (`B.spring`), 60+ easings, Philox/PCG32/IGN/R2/OpenSimplex2S/Curl/Worley noise, 2D MLS-MPM (`B.mpm`), zero-GC pools & profiler (`B.opt`), cross-layer bus & creative helpers (`B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`), plus a **complete 2D Motion-Graphics Suite**: `B.vec2`, `B.mat2d` (with stack), `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, **36** `B.sdf` IQ 2D primitives & CSG/domain ops, `B.mixbox` Kubelka-Munk spectral pigment mixing, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d` (Flexbox/Grid/Anchor), `B.geom2d_extra` (visibility polygon, Truchet, Penrose, secondary motion), and `B.phys2d`.
 2. **`Script/aul2box_core.mod2`** — Unified x64 C++20/AVX2 native script module (**213** exported functions = `183` core + `2` classic filters + `28` new 2D vector/vision/physics/generation exports via `obj.module("aul2box_core")` / `B.core()`), linking **zero** Lua DLL symbols so it runs identically under both LuaJIT 2.1 and `--script:lua` (Lua 5.1).
-3. **`Script/@Aul2Box_Shader.anm2`** — Unified hidden HLSL 5.0 shader library (**11** `--hidemenu` sections, **58** shaders including `@SDF_IQ2D`; **332** embedded HLSL 5.0 shaders across all **41** Script2 files = **327** `ps_5_0` + **5** `cs_5_0`, 100% compiled clean under `fxc.exe /WX /Ges /O3` with IEEE-754 finiteness guards).
+3. **`Script/@Aul2Box_Shader.anm2`** — Unified hidden HLSL 5.0 shader library (**11** `--hidemenu` sections, **58** shaders including `@SDF_IQ2D`; **335** embedded HLSL 5.0 shaders across all **41** Script2 files = **330** `ps_5_0` + **5** `cs_5_0`, 100% compiled clean under `fxc.exe /WX /Ges /O3` with IEEE-754 finiteness guards).
 
 ```mermaid
 flowchart LR
@@ -41,8 +41,8 @@ flowchart LR
         Shd["@Aul2Box_Shader.anm2<br/>11 / 58 HLSL 5.0"]
     end
 
-    subgraph UserScripts["40 user scripts · 264 items"]
-        Pack["[Aul2Box_Pack]<br/>28 @Aul2Box_* · 202"]
+    subgraph UserScripts["40 user scripts · 266 items"]
+        Pack["[Aul2Box_Pack]<br/>28 @Aul2Box_* · 204"]
         ExP["[ExEdit_Plus]<br/>5 @ExEdit_Plus · 55"]
         CompS["7 companion scripts"]
     end
@@ -76,7 +76,7 @@ flowchart LR
 
 ## Native modules and the zero-copy GPU bus (v2.0)
 
-The 10 x64 modules export **300** functions (213 in the core and 87 in the plugins). **468** GPU shaders = **332** HLSL + **136** DXBC.
+The 10 x64 modules export **300** functions (213 in the core and 87 in the plugins). **471** GPU shaders = **335** HLSL + **136** DXBC.
 
 `NativeSrc/PublicSDK/aul2box_bus.hpp` · Depth / Normal / Matte / Flow / STBN / 3D LUT
 
@@ -120,9 +120,9 @@ Native kernel measurements exclude timeline playback, compositing outside the te
 
 ## Script2 and localization
 
-**40** user scripts · **264** selectable items · **275** effect keys · UTF-8
+**40** user scripts · **266** selectable items · **277** effect keys · UTF-8
 
-- `Script/[Aul2Box_Pack]/` — **28** / **202** (`.anm2` 17/143 · `.obj2` 8/44 · `.scn2` 1/6 · `.cam2` 1/4 · `.tra2` 1/5) · `--select` + `--group@` + `--hide@`
+- `Script/[Aul2Box_Pack]/` — **28** / **204** (`.anm2` 17/145 · `.obj2` 8/44 · `.scn2` 1/6 · `.cam2` 1/4 · `.tra2` 1/5) · `--select` + `--group@` + `--hide@`
 - `Script/[ExEdit_Plus]/` — **5** / **55** (`.anm2` 25 · `.obj2` 15 · `.cam2` 3 · `.scn2` 10 · `.tra2` 2)
 - 7 companion scripts · `ColorIO_ACES`, `CompKit_ProFX`, `Mesh3D_HardwarePBR`, `ParticleFX_GPU`, `PerfOpt_ProfilerHUD`, `SmartFX_NeuralFX`, `TextVec_Motion`
 - 20 `.aul2` · 4 × 5 (`Default` 日本語 / 简体中文 / English / 한국어) · Menus, controls, panels and tooltips follow the interface language. Project keys stay in Japanese.
@@ -143,8 +143,8 @@ Download an `.au2pkg.zip` package from [GitHub Releases](https://github.com/nsYW
 
 | Release Package | Included Components | Best For |
 |---|---|---|
-| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 40 user scripts (28 `[Aul2Box_Pack]` / 202 `@` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 264 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Full out-of-the-box experience with complete cross-plugin bus integration |
-| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + unified core (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`) + all 28 `[Aul2Box_Pack]` (202 `@`) + 5 `[ExEdit_Plus]` (55 `@`) + matching `.aul2` packs | Lightweight editors wanting the complete Script2 library + core GPU hub |
+| **`Aul2Box_Complete_v1.0.0.au2pkg.zip`** *(Recommended)* | All 9 `.aux2` plugins + `aul2box_core.mod2` + `aul2box.lua` + `@Aul2Box_Shader.anm2` + all 40 user scripts (28 `[Aul2Box_Pack]` / 204 `@` + 5 `[ExEdit_Plus]` / 55 `@` + 7 companions = 266 items) + 20 `.aul2` packs + `perfopt_cli.py` + docs | Full out-of-the-box experience with complete cross-plugin bus integration |
+| **`Aul2Box_Core_v1.0.0.au2pkg.zip`** | `GfxCore.aux2` + unified core (`aul2box.lua` / `aul2box_core.mod2` / `@Aul2Box_Shader.anm2`) + all 28 `[Aul2Box_Pack]` (204 `@`) + 5 `[ExEdit_Plus]` (55 `@`) + matching `.aul2` packs | Lightweight editors wanting the complete Script2 library + core GPU hub |
 | **`Aul2Box_Studio_v1.0.0.au2pkg.zip`** | All 9 `.aux2` engines + unified core + 7 native plugin companion scripts + matching `.aul2` packs | Advanced compositors focusing on native 3D/AI/Optical Flow/Color/Audio/Vector plugins with a minimal script menu |
 | **`Aul2Box_PerfOpt_v1.0.0.au2pkg.zip`** | `PerfOpt.aux2` + `aul2box.lua` + `PerfOpt_ProfilerHUD.anm2` + `Plugin/PerfOpt/Tools/perfopt_cli.py` + `.aul2` packs | Users wanting only zero-hook GPU fast filters, the Performance Monitor dock, and the CLI auditor |
 

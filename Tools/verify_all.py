@@ -1534,6 +1534,11 @@ jfa_seed rc_prepare god_rays caustics
 perlin_worley simplex2s_fbm dither_bluenoise conformal_lens
 mobius mobius_aa droste droste_aa mobius_identity
 split_tear split_tear_reverse scroll_front
+energy_edges energy_spread energy_spread energy_spread energy_spread energy_spread energy_spread
+energy_alpha energy_cut energy_empty_over energy_flame energy_path
+noise_static noise_discharge noise_fire noise_smoke noise_fissures
+noise_curtains noise_filaments noise_cells noise_turbulence
+noise_core_only noise_glow_only noise_overlay noise_layered_fire noise_layered_fire_t1
 kawase_down tonemap_color spectral_ca kuwahara_tensor
 auto_normal relight_pbr ssr_2d gtao_25d
 curl_warp page_curl cas_sharpen_local glint_local_ps
