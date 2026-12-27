@@ -1,0 +1,123 @@
+#include "gpu_renderer.hpp"
+
+namespace mesh3d {
+using namespace DirectX;
+namespace {
+FILTER_ITEM_SELECT::ITEM types[]={{L"Directional",1},{L"Point",2},{L"Spot",3},{L"Rectangle",4},{nullptr,0}};
+FILTER_ITEM_SELECT kind={L"Light Type",1,types};
+FILTER_ITEM_COLOR tint={L"Light Color",0xfff4e4};
+FILTER_ITEM_TRACK power={L"Light Power",5,0,300,.05};
+FILTER_ITEM_TRACK x={L"Light X",512,-32768,32768,.1},y={L"Light Y",-512,-32768,32768,.1},z={L"Light Z",-512,-32768,32768,.1};
+FILTER_ITEM_TRACK tx={L"Aim X",0,-32768,32768,.1},ty={L"Aim Y",0,-32768,32768,.1},tz={L"Aim Z",0,-32768,32768,.1};
+FILTER_ITEM_TRACK reach={L"Light Range",3072,1,65536,1}, cone={L"Half Cone",35,.5,89,.1}, feather={L"Cone Feather",10,0,89,.1};
+FILTER_ITEM_TRACK width={L"Emitter Width",256,1,8192,1},height={L"Emitter Height",128,1,8192,1};
+FILTER_ITEM_CHECK occlude={L"Light Shadows",true};
+using Hide=FILTER_ITEM_HIDE_RULE;
+using Op=Hide::OPERATOR;
+Hide hideRange{reach.name,kind.name,Op::EQUAL,1};
+Hide hideAimX{tx.name,kind.name,Op::EQUAL,2},hideAimY{ty.name,kind.name,Op::EQUAL,2},hideAimZ{tz.name,kind.name,Op::EQUAL,2};
+Hide hideCone{cone.name,kind.name,Op::NOT_EQUAL,3},hideFeather{feather.name,kind.name,Op::NOT_EQUAL,3};
+Hide hideWidth{width.name,kind.name,Op::NOT_EQUAL,4},hideHeight{height.name,kind.name,Op::NOT_EQUAL,4};
+void* light_items[]={&kind,&tint,&power,&x,&y,&z,&tx,&ty,&tz,&reach,&cone,&feather,&width,&height,&occlude,
+    &hideRange,&hideAimX,&hideAimY,&hideAimZ,&hideCone,&hideFeather,&hideWidth,&hideHeight,nullptr};
+FILTER_ITEM_TRACK environment={L"Scene Environment",.5,0,8,.01};
+FILTER_ITEM_CHECK shadows={L"Scene Shadows",true};
+FILTER_ITEM_TRACK reflection={L"Dynamic Reflections",.85,0,1,.01},gi={L"Diffuse GI",1,0,4,.01};
+FILTER_ITEM_TRACK ray_dist={L"Trace Distance (px)",4096,1,65536,1},quality={L"Rays Per Pixel",4,1,16,1};
+void* scene_items[]={&environment,&shadows,&reflection,&gi,&ray_dist,&quality,nullptr};
+
+FILTER_ITEM_TRACK layer_id={L"Target Layer",0,0,9999,1};
+FILTER_ITEM_TRACK part_id={L"Material Index",0,0,65535,1};
+FILTER_ITEM_COLOR base={L"Surface Color",0xe0e0e0},glow={L"Emission Color",0xffa040};
+FILTER_ITEM_TRACK metal={L"Surface Metal",.1,0,1,.01},rough={L"Surface Roughness",.3,.045,1,.005};
+FILTER_ITEM_TRACK coat={L"Surface Coat",0,0,1,.01},emission={L"Emission Power",0,0,64,.01};
+FILTER_ITEM_TRACK transmission={L"Transmission",0,0,1,.01},ior={L"Glass IOR",1.5,1,2.5,.01};
+constexpr auto images=L"Images (*.png;*.jpg;*.bmp;*.tif)\0*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff\0All Files\0*.*\0";
+FILTER_ITEM_FILE color_map={L"Base Color Map",L"",images},normal_map={L"Normal Map",L"",images},orm={L"ORM Map",L"",images};
+void* material_items[]={&layer_id,&part_id,&base,&metal,&rough,&coat,&glow,&emission,&transmission,&ior,
+                        &color_map,&normal_map,&orm,nullptr};
+
+bool control(FILTER_PROC_VIDEO* video, int mode) {
+    S3D_FILTER_TRY
+    if (!video || !video->scene || !video->object || !video->get_framebuffer_texture2d ||
+        !video->get_camera_control_object || !g_gpu_renderer) return false;
+    aul2box_bus::RenderScope scope(video,g_host_version.load());
+    auto* fb=video->get_framebuffer_texture2d();
+    auto camera=reinterpret_cast<uintptr_t>(video->get_camera_control_object());
+    if (!fb || !camera) return false;
+    const int layer=video->object->layer;
+    if (mode==0) {
+        SceneOptions opt;
+        opt.environment=float(environment.value);
+        opt.shadows=shadows.value;
+        opt.reflection=float(reflection.value);
+        opt.bounce=float(gi.value);
+        opt.distance=float(ray_dist.value/256);
+        opt.samples=unsigned(quality.value);
+        g_gpu_renderer->finish_scene(fb,camera,layer,opt);
+        return false;
+    }
+    if (mode==2) {
+        auto mat=std::make_shared<SceneMaterial>();
+        mat->layer=int(layer_id.value);
+        mat->part=int(part_id.value);
+        mat->metal=float(metal.value);
+        mat->rough=float(rough.value);
+        mat->coat=float(coat.value);
+        mat->transmission=float(transmission.value);
+        mat->ior=float(ior.value);
+        const auto color=[](float* out,const FILTER_ITEM_COLOR& field,float intensity) {
+            XMFLOAT3 value;
+            const auto c=field.value;
+            XMStoreFloat3(&value,XMColorSRGBToRGB(XMVectorSet(c.r,c.g,c.b,255)/255)*intensity);
+            out[0]=value.x; out[1]=value.y; out[2]=value.z;
+        };
+        color(mat->albedo,base,1);
+        color(mat->emission,glow,float(emission.value));
+        if (color_map.value) mat->paths[0]=color_map.value;
+        if (normal_map.value) mat->paths[1]=normal_map.value;
+        if (orm.value) mat->paths[2]=orm.value;
+        g_gpu_renderer->add_material(fb,camera,layer,std::move(mat));
+        return false;
+    }
+    const int type=clamp_i(kind.value,1,4);
+    const auto pos=XMVectorSet(float(x.value),-float(y.value),-float(z.value),0)/256;
+    const auto aim=XMVectorSet(float(tx.value),-float(ty.value),-float(tz.value),0)/256;
+    const auto dir=XMVector3Equal(pos,aim) ? XMVectorSet(0,-1,0,0) : XMVector3Normalize(aim-pos);
+    const auto up=std::abs(XMVectorGetY(dir))>.99f ? XMVectorSet(0,0,1,0) : XMVectorSet(0,1,0,0);
+    const auto right=XMVector3Normalize(XMVector3Cross(dir,up));
+    constexpr float half_node=1.f/(512.f*1.7320508075688772f);
+    const auto u=right*(float(width.value)*half_node);
+    const auto v=XMVector3Cross(right,dir)*(float(height.value)*half_node);
+    const auto rgb=XMColorSRGBToRGB(XMVectorSet(tint.value.r,tint.value.g,tint.value.b,255)/255);
+    SceneLight lights[4]{};
+    const unsigned count=type==4 ? 4u : 1u;
+    const auto store=[](float* a,FXMVECTOR vec,float w) {
+        XMFLOAT3 t; XMStoreFloat3(&t,vec);
+        a[0]=t.x; a[1]=t.y; a[2]=t.z; a[3]=w;
+    };
+    for (unsigned i=0;i<count;++i) {
+        auto point=pos;
+        if (type==4) point+=((i&1)?u:-u)+((i&2)?v:-v);
+        store(lights[i].pos_or_dir_type,type==1 ? -dir : point,float(type));
+        store(lights[i].color_range,rgb*float(power.value/count),float(reach.value/256));
+        store(lights[i].spot_dir_inner,dir,cosf(XMConvertToRadians(float((std::max)(0.,cone.value-feather.value)))));
+        lights[i].spot_outer_flags[0]=cosf(XMConvertToRadians(float(cone.value)));
+        lights[i].spot_outer_flags[1]=occlude.value ? 1.f : 0.f;
+    }
+    g_gpu_renderer->add_lights(fb,camera,layer,lights,count);
+    return false;
+    S3D_FILTER_CATCH(false)
+}
+bool material_proc(FILTER_PROC_VIDEO* v) { return control(v,2); }
+bool light_proc(FILTER_PROC_VIDEO* v) { return control(v,1); }
+bool scene_proc(FILTER_PROC_VIDEO* v) { return control(v,0); }
+constexpr int flags=FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT;
+}
+FILTER_PLUGIN_TABLE g_scene_material={flags,L"Mesh3D Scene Material",L"Mesh3D",
+    L"Override a model layer or material index before Mesh3D Scene.",material_items,&material_proc,nullptr,nullptr,nullptr};
+FILTER_PLUGIN_TABLE g_scene_light={flags,L"Mesh3D Scene Light",L"Mesh3D",
+    L"Place after the models, before Mesh3D Scene. Positions use AviUtl2 pixels.",light_items,&light_proc,nullptr,nullptr,nullptr};
+FILTER_PLUGIN_TABLE g_scene_output={flags,L"Mesh3D Scene",L"Mesh3D",
+    L"Resolve the preceding Mesh3D models and lights in one camera group.",scene_items,&scene_proc,nullptr,nullptr,nullptr};
+} // namespace mesh3d

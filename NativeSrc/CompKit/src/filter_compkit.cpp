@@ -121,6 +121,7 @@ bool proc_video_rsmb(FILTER_PROC_VIDEO* video) {
 FILTER_ITEM_SELECT::ITEM g_retime_mode_opts[] = {
     { L"Optical Flow Retime (Bidir)", 0 },
     { L"Datamosh Velocity Advect",    1 },
+    { L"Datamosh Block Tear",         2 },
     { nullptr,                        0 }
 };
 
@@ -145,7 +146,7 @@ bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
 
     CompGpuCommand cmd{};
     cmd.op                   = CompOp::FlowRetimeMosh;
-    cmd.retime.mode          = clamp_i(g_rt_mode.value, 0, 1);
+    cmd.retime.mode          = clamp_i(g_rt_mode.value, 0, 2);
     cmd.retime.blend_t       = safe_finite_f(g_rt_blend.value, 0.5f);
     cmd.retime.advect_scale  = safe_finite_f(g_rt_advect.value, 1.2f);
     cmd.retime.refresh_rate  = safe_finite_f(g_rt_refresh.value, 0.04f);

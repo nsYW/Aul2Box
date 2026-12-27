@@ -318,10 +318,18 @@ FILTER_ITEM_SELECT g_cl_tonemap    = { L"Tonemap",            0,      g_vol_tone
 FILTER_ITEM_TRACK  g_cl_ev         = { L"Exposure (EV)",      0.0,    -6.0,    6.0,  0.05 };
 FILTER_ITEM_CHECK  g_cl_comp_src   = { L"Composite Over Src", false };
 
+FILTER_ITEM_SELECT::ITEM g_volume_inputs[] = {
+    { L"Procedural", 0 }, { L"Source Alpha", 1 }, { L"Source Luminance", 2 },
+    { L"Source RGB and Alpha", 3 }, { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_cl_source = { L"Volume Driver", 0, g_volume_inputs };
+FILTER_ITEM_CHECK g_cl_depth = { L"Use SmartFX/Mesh3D Depth", true };
+FILTER_ITEM_SELECT g_fs_source = { L"Volume Driver", 0, g_volume_inputs };
+
 void* g_cl_items[] = {
     &g_cl_w, &g_cl_h, &g_cl_coverage, &g_cl_density, &g_cl_alt_bot, &g_cl_alt_thick,
     &g_cl_sun_azim, &g_cl_sun_elev, &g_cl_sun_int, &g_cl_sun_col, &g_cl_silver,
-    &g_cl_sky_col, &g_cl_wind, &g_cl_steps, &g_cl_tonemap, &g_cl_ev, &g_cl_comp_src,
+    &g_cl_sky_col, &g_cl_wind, &g_cl_steps, &g_cl_tonemap, &g_cl_ev, &g_cl_comp_src, &g_cl_source, &g_cl_depth,
     nullptr
 };
 
@@ -331,8 +339,12 @@ bool proc_video_clouds(FILTER_PROC_VIDEO* video) {
 
     int w = clamp_i(static_cast<int>(std::llround(safe_finite(g_cl_w.value, 1280.0))), 64, 4096);
     int h = clamp_i(static_cast<int>(std::llround(safe_finite(g_cl_h.value,  720.0))), 64, 4096);
-    if (video->set_image_data && (!video->object || !video->object->is_filter_object())) {
-        video->set_image_data(nullptr, w, h);
+    if (!video->object || !video->object->is_filter_object()) {
+        if (g_cl_source.value || g_cl_comp_src.value) {
+            if (!video->copy_image_resource || !video->copy_image_resource(L"object", L"framebuffer")) return false;
+        } else if (video->set_image_data) {
+            video->set_image_data(nullptr, w, h);
+        }
     }
 
     ID3D11Texture2D* tex = video->get_image_texture2d();
@@ -359,6 +371,8 @@ bool proc_video_clouds(FILTER_PROC_VIDEO* video) {
     c.march_steps     = clamp_i(static_cast<int>(std::llround(safe_finite(g_cl_steps.value, 48.0))), 16, 96);
     c.tonemap_mode    = clamp_i(g_cl_tonemap.value, 0, 3);
     c.exposure_ev     = safe_finite_f(g_cl_ev.value, 0.0f);
+    c.source_mode = clamp_i(g_cl_source.value,0,3);
+    c.use_ext_depth = g_cl_depth.value;
     c.composite_src   = g_cl_comp_src.value;
 
     int frame = video->object ? video->object->frame : 0;
@@ -397,7 +411,7 @@ void* g_fs_items[] = {
     &g_fs_mode, &g_fs_temp, &g_fs_curl, &g_fs_density, &g_fs_emit,
     &g_fs_rise, &g_fs_scale, &g_fs_extinct, &g_fs_light_x, &g_fs_light_y,
     &g_fs_godrays, &g_fs_light_col, &g_fs_steps, &g_fs_tonemap,
-    &g_fs_comp_src, &g_fs_ext_depth,
+    &g_fs_comp_src, &g_fs_ext_depth, &g_fs_source,
     nullptr
 };
 
@@ -412,6 +426,7 @@ bool proc_video_fire_smoke(FILTER_PROC_VIDEO* video) {
     if (mode == 3) {
         cmd.op = VolOp::VolFogRays;
         VolFogRaysParams& f = cmd.fog_rays;
+        f.source_mode = clamp_i(g_fs_source.value,0,3);
         f.fog_density      = safe_finite_f(g_fs_density.value, 0.35f) * 0.25f;
         f.height_falloff   = 0.65f;
         f.godray_intensity = safe_finite_f(g_fs_godrays.value, 1.6f);
@@ -431,6 +446,8 @@ bool proc_video_fire_smoke(FILTER_PROC_VIDEO* video) {
     } else {
         cmd.op = VolOp::VolFireSmoke;
         VolFireSmokeParams& f = cmd.fire_smoke;
+        f.source_mode = clamp_i(g_fs_source.value,0,3);
+        f.use_ext_depth = g_fs_ext_depth.value;
         f.sub_mode       = mode;
         f.temp_kelvin    = safe_finite_f(g_fs_temp.value, 3600.0f);
         f.curl_turb      = safe_finite_f(g_fs_curl.value, 1.25f);
@@ -490,10 +507,12 @@ FILTER_ITEM_CHECK  g_mpm_obstacle = { L"Layer Obstacle Mask", false             
 FILTER_ITEM_CHECK  g_mpm_comp     = { L"Composite Over Src",  false                      };
 FILTER_ITEM_SELECT g_mpm_tonemap  = { L"Tonemap",           0,    g_vol_tonemap_opts     };
 
+FILTER_ITEM_TRACK g_mpm_follow = { L"Live Layer Follow (%)", 0.0, 0.0, 100.0, 1.0 };
+
 void* g_mpm_items[] = {
     &g_mpm_count, &g_mpm_mat, &g_mpm_emit, &g_mpm_grid, &g_mpm_gx, &g_mpm_gy,
     &g_mpm_stiff, &g_mpm_visc, &g_mpm_vortex, &g_mpm_radius, &g_mpm_hdr,
-    &g_mpm_obstacle, &g_mpm_comp, &g_mpm_tonemap, nullptr
+    &g_mpm_obstacle, &g_mpm_comp, &g_mpm_tonemap, &g_mpm_follow, nullptr
 };
 
 bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
@@ -525,6 +544,7 @@ bool proc_video_mpm_2d(FILTER_PROC_VIDEO* video) {
     m.vortex_strength = safe_finite_f(g_mpm_vortex.value, 0.0f);
     m.particle_radius = safe_finite_f(g_mpm_radius.value, 1.1f);
     m.hdr_intensity   = safe_finite_f(g_mpm_hdr.value, 1.2f);
+    m.source_follow = clamp_f(safe_finite_f(g_mpm_follow.value,0.f)*0.01f,0.f,1.f);
     m.use_obstacle    = g_mpm_obstacle.value;
     m.composite_src   = g_mpm_comp.value;
     m.tonemap_mode    = clamp_i(g_mpm_tonemap.value, 0, 3);

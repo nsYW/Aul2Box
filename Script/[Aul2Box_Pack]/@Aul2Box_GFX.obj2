@@ -18,6 +18,22 @@
 --track@ik_spd:速度,-5,5,1.0,0.05
 --hide@ik_spd:ik_auto==0
 --track@ik_seed:シード,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_ink:
 cbuffer constant0 : register(b0) {
@@ -93,6 +109,18 @@ float4 ps_gfx_ink(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local ik_prog = ik_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if ik_auto ~= 0 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    else
+        ik_prog = B.motion_ease(obj, ik_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_floor = math.floor
@@ -114,7 +142,7 @@ local h = math_floor(safe_clamp(ik_h, 64, 4096, 720) + 0.5)
 obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
     local spd = safe_clamp(ik_spd, -5.0, 5.0, 1.0)
-    local t = safe_clamp(obj.time, 0.0, 1e6, 0.0) * spd
+    local t = safe_clamp(motion_time, 0.0, 1e6, 0.0) * spd
     local pr = safe_clamp(ik_prog, 0.0, 100.0, 75.0) * 0.01
     if ik_auto ~= 0 then pr = math_min(1.0, 0.22 + math_abs(t) * 1.15) end
     local c1r, c1g, c1b = hex_rgb01(ik_c1)
@@ -148,10 +176,15 @@ end
 --group@grp_pa_3d:3D単機設定,true
 --hide@grp_pa_3d:pa_sub~=2
 --track@pa_len:機体長,20,600,180,1
+--hide@pa_len:pa_sub~=2
 --track@pa_wid:翼幅,20,600,140,1
+--hide@pa_wid:pa_sub~=2
 --track@pa_hgt:胴高,5,200,36,1
+--hide@pa_hgt:pa_sub~=2
 --track@pa_gap:中央隙間,0,40,4,0.5
+--hide@pa_gap:pa_sub~=2
 --check@pa_autodir:自動方向,1
+--hide@pa_autodir:pa_sub~=2
 --group:共通設定,true
 --color@pa_c1:主カラー,0x38bdf8
 --color@pa_c2:副カラー,0xf43f5e
@@ -159,6 +192,38 @@ end
 --hide@pa_spd:pa_sub==2
 --track@pa_seed:シード,1,9999,2026,1
 --hide@pa_seed:pa_sub==2
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:pa_sub==2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:pa_sub==2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:pa_sub==2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:pa_sub==2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:pa_sub==2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:pa_sub==2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:pa_sub==2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:pa_sub==2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:pa_sub==2
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and pa_sub ~= 2 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -217,7 +282,7 @@ local sz  = safe_clamp(pa_sz, 8.0, 240.0, 46.0)
 local spread = safe_clamp(pa_spr, 20.0, 1200.0, 420.0)
 local curl_a = safe_clamp(pa_curl, 0.0, 200.0, 75.0)
 local grav   = safe_clamp(pa_grav, -400.0, 400.0, 90.0)
-local t      = safe_clamp(obj.time, 0.0, 1e6, 0.0) * safe_clamp(pa_spd, -5.0, 5.0, 1.0)
+local t      = safe_clamp(motion_time, 0.0, 1e6, 0.0) * safe_clamp(pa_spd, -5.0, 5.0, 1.0)
 local sd     = math_floor(safe_clamp(pa_seed, 1, 9999, 2026) + 0.5)
 local c1r, c1g, c1b = hex_rgb01(pa_c1)
 local c2r, c2g, c2b = hex_rgb01(pa_c2)
@@ -382,10 +447,15 @@ obj.setoption("drawtarget", "framebuffer")
 --group@grp_ar_poly:多頂点折れ線設定,true
 --hide@grp_ar_poly:ar_sub~=5
 --track@ar_npts:頂点数,2,16,4,1
+--hide@ar_npts:ar_sub~=5
 --value@ar_pts:頂点座標,{-300,100,-100,-100,100,100,300,-100}
+--hide@ar_pts:ar_sub~=5
 --string@ar_seg_mask:表示指示,1
+--hide@ar_seg_mask:ar_sub~=5
 --track@ar_corner_r:角丸半径,0,120,0,0.5
+--hide@ar_corner_r:ar_sub~=5
 --track@ar_snap:グリッド吸着,0,200,0,1
+--hide@ar_snap:ar_sub~=5
 
 --[[pixelshader@ps_gfx_arrow:
 cbuffer constant0 : register(b0) {
@@ -739,14 +809,35 @@ end
 --group@grp_mht:輪文字設定,true
 --hide@grp_mht:mh_sub~=0
 --check@mh_ton:輪文字有,0
+--hide@mh_ton:mh_sub~=0
 --string@mh_txt:輪文字,AUL2BOX MAGIC CIRCLE 2026
+--hide@mh_txt:mh_sub~=0
 --hide@mh_txt:mh_ton==0
 --font@mh_font:フォント,Meiryo
+--hide@mh_font:mh_sub~=0
 --hide@mh_font:mh_ton==0
 --track@mh_tsz:文字寸,8,120,24,1
+--hide@mh_tsz:mh_sub~=0
 --hide@mh_tsz:mh_ton==0
 --track@mh_trad:文字半径,20,120,94,0.5
+--hide@mh_trad:mh_sub~=0
 --hide@mh_trad:mh_ton==0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_magichud:
 cbuffer constant0 : register(b0) {
@@ -876,6 +967,13 @@ float4 ps_gfx_magichud(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local raw_type, math_cos, math_floor, math_pi, math_sin = _G.type, math.cos, math.floor, math.pi, math.sin
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -902,7 +1000,7 @@ local w, h = math_floor(safe_clamp(mh_w, 64, 4096, 1280) + 0.5), math_floor(safe
 local sub_m = math_floor(safe_clamp(mh_sub, 0, 1, 0) + 0.5)
 local rad_v = safe_clamp(mh_rad, 40, 1000, 260)
 local lock_v = safe_clamp(mh_lock, 0, 100, 85) * 0.01
-local t_val = safe_clamp(obj.time, 0.0, 1e6, 0.0) * safe_clamp(mh_spd, -5, 5, 1.0)
+local t_val = safe_clamp(motion_time, 0.0, 1e6, 0.0) * safe_clamp(mh_spd, -5, 5, 1.0)
 local want_txt = (sub_m == 0) and (mh_ton ~= 0) and (raw_type(mh_txt) == "string") and (mh_txt ~= "")
 
 obj.clearbuffer("object", w, h)
@@ -973,6 +1071,22 @@ end
 --check@jp_bg_trans:背景透過,0
 --check@jp_alt:交互型,0
 --hide@jp_alt:jp_pat~=2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_jppat:
 cbuffer constant0 : register(b0) {
@@ -1139,6 +1253,13 @@ float4 ps_gfx_jppat(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local raw_type, math_floor, DEG2RAD = _G.type, math.floor, math.pi / 180.0
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1154,7 +1275,7 @@ end
 local w, h = math_floor(safe_clamp(jp_w, 64, 4096, 1280) + 0.5), math_floor(safe_clamp(jp_h, 64, 4096, 720) + 0.5)
 obj.clearbuffer("object", w, h)
 if raw_type(obj.pixelshader) == "function" then
-    local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local t = safe_clamp(motion_time, 0.0, 1e6, 0.0)
     local c1r, c1g, c1b = hex_rgb01(jp_c1)
     local c2r, c2g, c2b = hex_rgb01(jp_c2)
     local c3r, c3g, c3b = hex_rgb01(jp_c3)
@@ -1207,6 +1328,35 @@ end
 --hide@fr_reveal:fr_sub~=3
 --string@fr_code:コード字,AUL2BOX-2026
 --hide@fr_code:fr_sub~=1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:fr_sub>3
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:fr_sub>3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:fr_sub>3
+--hide@timing_scope:fr_sub~=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:fr_sub>3
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:fr_sub>3
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:fr_sub>3
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:fr_sub>3
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:fr_sub>3
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:fr_sub>3
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:fr_sub>3
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_frames:
 cbuffer constant0 : register(b0) {
@@ -1320,6 +1470,19 @@ float4 ps_gfx_frames(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local fr_reveal = fr_reveal
+if ease_mode and ease_mode ~= 0 and fr_sub <= 3 then
+    local B = require("aul2box")
+    if fr_sub ~= 3 or timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if fr_sub == 3 and timing_scope ~= 1 then
+        fr_reveal = B.motion_ease(obj, fr_reveal * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local raw_type, math_cos, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = _G.type, math.cos, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local str_byte = string.byte
 local function safe_clamp(v, lo, hi, def)
@@ -1383,7 +1546,7 @@ if sub_f == 1 then
     local bh = safe_clamp(fr_bh, 40, 1800, 360) * 0.5
     local bga = safe_clamp(fr_bga, 0, 100, 0) * 0.01
     local wob = safe_clamp(fr_wob, 0, 100, 24)
-    local t_val = safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
+    local t_val = safe_clamp(motion_time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
 
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
@@ -1423,7 +1586,7 @@ elseif sub_f == 2 then
     local th = safe_clamp(fr_th, 1, 48, 5)
     local wob = safe_clamp(fr_wob, 0, 100, 24)
     local bga = safe_clamp(fr_bga, 0, 100, 0) * 0.01
-    local t_val = safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
+    local t_val = safe_clamp(motion_time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
     local sd = math_floor(safe_clamp(fr_seed, 1, 9999, 2026) + 0.5)
     local over_p = safe_clamp(fr_over, 0, 60, 12) * 0.01
     local over_px = math_min(bw, bh) * 2.0 * over_p
@@ -1484,7 +1647,7 @@ elseif sub_f == 3 then
     local bh = safe_clamp(fr_bh, 40, 1800, 360) * 0.5
     local th = safe_clamp(fr_th, 1, 48, 5)
     local wob = safe_clamp(fr_wob, 0, 100, 24)
-    local t_val = safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
+    local t_val = safe_clamp(motion_time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1)
     local sd = math_floor(safe_clamp(fr_seed, 1, 9999, 2026) + 0.5)
     local turns = safe_clamp(fr_turns, 1.0, 80.0, 14.0)
     local rev = safe_clamp(fr_reveal, 0.0, 100.0, 100.0) * 0.01
@@ -1537,7 +1700,7 @@ if raw_type(obj.pixelshader) == "function" then
         w, h, sub_f,
         safe_clamp(fr_bw, 40, 2400, 640), safe_clamp(fr_bh, 40, 1800, 360),
         safe_clamp(fr_th, 1, 48, 5), safe_clamp(fr_pit, 4, 240, 32), safe_clamp(fr_wob, 0, 100, 24),
-        safe_clamp(fr_bga, 0, 100, 0) * 0.01, safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1),
+        safe_clamp(fr_bga, 0, 100, 0) * 0.01, safe_clamp(motion_time, 0, 1e6, 0) * safe_clamp(fr_spd, -5, 5, 1),
         math_floor(safe_clamp(fr_seed, 1, 9999, 2026) + 0.5), 0.0,
         c1r, c1g, c1b, c2r, c2g, c2b, c3r, c3g, c3b, 0.0, 0.0, 0.0
     }, "copy", "clamp")
@@ -1565,6 +1728,22 @@ end
 --color@lt_c1:主カラー,0x38bdf8
 --color@lt_c2:コロナ色,0xf43f5e
 --track@lt_seed:シード,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_plasma:
 Texture2D src    : register(t0);
@@ -1616,6 +1795,13 @@ float4 ps_gfx_plasma(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(clamp(outPre / outA, 0.0f, 65000.0f) * outA, outA);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1676,7 +1862,7 @@ local sd    = math_floor(safe_clamp(lt_seed, 1, 9999, 2026) + 0.5)
 local c1r, c1g, c1b = hex_rgb01(lt_c1)
 local c2r, c2g, c2b = hex_rgb01(lt_c2)
 
-local tick = math_floor(math_abs(safe_clamp(obj.time, -1e6, 1e6, 0.0)) * l_fps + 0.0001) + sd * 37
+local tick = math_floor(math_abs(safe_clamp(motion_time, -1e6, 1e6, 0.0)) * l_fps + 0.0001) + sd * 37
 local segs = { { sx, sy, ex, ey, th, 1.0 } }
 local disp = jag
 for lvl = 1, depth do
@@ -1751,52 +1937,79 @@ end
 --group@grp_wg_clk:時計設定,true
 --hide@grp_wg_clk:wg_sub~=0
 --select@wg_dial:文字盤=0,目盛のみ=0,算用数字=1,漢数字=2,大ローマ=3,小ローマ=4,大字=5,干支前=6,干支後=7,ひらがな=8,点印=9
+--hide@wg_dial:wg_sub~=0
 --hide@wg_dial:wg_style==1
 --check@wg_stepsec:ステップ秒,0
+--hide@wg_stepsec:wg_sub~=0
 --hide@wg_stepsec:wg_style==1
 --track@wg_toff:時刻秒,0,86400,36610,1
+--hide@wg_toff:wg_sub~=0
 --group@grp_wg_val:数値設定,true
---hide@grp_wg_val:wg_sub==0
---hide@grp_wg_val:wg_sub>2
+--hide@grp_wg_val:wg_sub~=1
 --track@wg_v1:値1,1,100,38,1
+--hide@wg_v1:wg_sub~=1
 --track@wg_v2:値2,0,100,26,1
+--hide@wg_v2:wg_sub~=1
 --track@wg_v3:値3,0,100,18,1
 --hide@wg_v3:wg_sub~=1
 --track@wg_v4:値4,0,100,12,1
 --hide@wg_v4:wg_sub~=1
 --track@wg_v5:値5,0,100,6,1
 --hide@wg_v5:wg_sub~=1
+--group@grp_bracket:対戦表設定,true
+--hide@grp_bracket:wg_sub~=2
+--select@wg_teams:チーム数=0,値1に連動=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24,25=25,26=26,27=27,28=28,29=29,30=30,31=31,32=32
+--hide@wg_teams:wg_sub~=2
+--track@wg_winner:優勝チーム番号,0,32,0,1,値2に連動
+--hide@wg_winner:wg_sub~=2
 --group@grp_wg_pie:グラフ詳細,true
 --hide@grp_wg_pie:wg_sub~=1
 --string@wg_csv:値CSV,
+--hide@wg_csv:wg_sub~=1
 --select@wg_sort:並替=0,なし=0,降順=1,昇順=2
+--hide@wg_sort:wg_sub~=1
 --check@wg_round_cap:先端丸,0
+--hide@wg_round_cap:wg_sub~=1
 --select@wg_lbl_mode:ラベル=0,なし=0,割合%=1,数値=2
+--hide@wg_lbl_mode:wg_sub~=1
 --track@wg_stagger:進捗ズレ%,0,90,0,1
+--hide@wg_stagger:wg_sub~=1
 --group@grp_wg_tm:タイマー設定,true
 --hide@grp_wg_tm:wg_sub~=5
 --select@tm_type:タイマー型=0,リング(T1)=0,円グラフ(T2)=1
+--hide@tm_type:wg_sub~=5
 --track@tm_sec:基準秒,1,3600,60,1
+--hide@tm_sec:wg_sub~=5
 --track@tm_start_ang:開始角度,-360,360,0,1
+--hide@tm_start_ang:wg_sub~=5
 --check@tm_cw:時計回り,1
+--hide@tm_cw:wg_sub~=5
 --track@tm_ring_w:リング幅%,5,95,22,0.5
+--hide@tm_ring_w:wg_sub~=5
 --track@tm_glow:発光強度,0,3,1.0,0.05
+--hide@tm_glow:wg_sub~=5
 --hide@tm_glow:tm_type~=0
 --color@tm_c_rem:残量色,0x38bdf8
+--hide@tm_c_rem:wg_sub~=5
 --color@tm_c_pre:移動色前,0x22c55e
+--hide@tm_c_pre:wg_sub~=5
 --hide@tm_c_pre:tm_type~=1
 --color@tm_c_post:移動色後,0xf43f5e
+--hide@tm_c_post:wg_sub~=5
 --hide@tm_c_post:tm_type~=1
 --check@tm_digits:中央数字,1
+--hide@tm_digits:wg_sub~=5
 --group@grp_wg_txt:文字と窓,true
 --hide@grp_wg_txt:wg_sub==2
 --check@wg_active:活動状態,1
 --hide@wg_active:wg_sub~=3
 --string@wg_txt:文字列,AUL2BOX 2026
+--hide@wg_txt:wg_sub==2
 --hide@wg_txt:wg_sub==0
 --hide@wg_txt:wg_sub==1
 --hide@wg_txt:wg_sub==5
 --font@wg_font:フォント,Meiryo
+--hide@wg_font:wg_sub==2
 --hide@wg_font:wg_sub==4
 --group@grp_wg_vis:表示配色,true
 --track@wg_sc:表示幅,60,1200,320,1
@@ -1807,6 +2020,25 @@ end
 --color@wg_c3:背景色,0x0f172a
 --hide@wg_c3:wg_sub==1
 --hide@wg_c3:wg_sub==2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:wg_sub~=5
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_clkchart:
 cbuffer constant0 : register(b0) {
@@ -2067,6 +2299,20 @@ float4 ps_gfx_oswin(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local wg_prog = wg_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    if (wg_sub == 0 or wg_sub == 5) and (wg_sub ~= 5 or timing_scope ~= 2) then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if wg_sub ~= 0 and (wg_sub ~= 5 or timing_scope ~= 1) then
+        wg_prog = B.motion_ease(obj, wg_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local raw_type   = _G.type
 local math_ceil  = math.ceil
 local math_cos   = math.cos
@@ -2150,7 +2396,7 @@ local c1r, c1g, c1b = hex_rgb01(wg_c1)
 local c2r, c2g, c2b = hex_rgb01(wg_c2)
 local c3r, c3g, c3b = hex_rgb01(wg_c3)
 local has_ps = (raw_type(obj.pixelshader) == "function")
-local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local t = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local fname_wg = (raw_type(wg_font) == "string" and wg_font ~= "") and wg_font or "Meiryo"
 
 if sub == 0 then
@@ -2458,9 +2704,11 @@ elseif sub == 5 then
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 elseif sub == 2 then
-    local n_teams = math_floor(safe_clamp(wg_v1, 2, 32, 8) + 0.5)
+    local n_teams = math_floor(safe_clamp(wg_teams, 0, 32, 0) + 0.5)
+    if n_teams < 2 then n_teams = math_floor(safe_clamp(wg_v1, 2, 32, 8) + 0.5) end
     local rounds = math_max(1, math_ceil(math_log(n_teams) / math_log(2.0)))
-    local win_team = (math_floor(safe_clamp(wg_v2, 0, 99, 0) + 0.5) % n_teams) + 1
+    local win_team = math_floor(safe_clamp(wg_winner, 0, n_teams, 0) + 0.5)
+    if win_team == 0 then win_team = (math_floor(safe_clamp(wg_v2, 0, 99, 0) + 0.5) % n_teams) + 1 end
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
     local verts, vn = {}, 0
@@ -2615,7 +2863,7 @@ elseif sub == 3 then
         obj.setoption("drawtarget", "tempbuffer", w, h)
         obj.clearbuffer("tempbuffer", w, h)
         obj.draw()
-        local pr_s = pr * pr * (3.0 - 2.0 * pr)
+        local pr_s = custom_ease and pr or pr * pr * (3.0 - 2.0 * pr)
         local bh = math_max(win_h * 0.5 * (0.2 + 0.8 * pr_s), 30.0)
         local title_h = math_max(26.0, math_min(44.0, bh * 0.22))
         local fname = (raw_type(wg_font) == "string" and wg_font ~= "") and wg_font or "Meiryo"
@@ -2702,6 +2950,31 @@ end
 --track@op_seed:シード,1,9999,2026,1
 --hide@op_seed:op_mode==1
 --hide@op_seed:op_mode==5
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:op_mode==1
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:op_mode==1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:op_mode==1
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:op_mode==1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:op_mode==1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:op_mode==1
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:op_mode==1
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:op_mode==1
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:op_mode==1
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_optical:
 cbuffer constant0 : register(b0) {
@@ -2877,6 +3150,13 @@ float4 ps_gfx_optical(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and op_mode ~= 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local raw_type, math_floor, DEG2RAD = _G.type, math.floor, math.pi / 180.0
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -2900,83 +3180,225 @@ if raw_type(obj.pixelshader) == "function" then
         safe_clamp(op_rad, 10, 1200, 260), safe_clamp(op_wid, 2, 600, 68),
         safe_clamp(op_div, 2, 64, 16), safe_clamp(op_blur, 0, 100, 40) * 0.01,
         safe_clamp(op_th, 0, 100, 55) * 0.01, safe_clamp(op_ang, -360, 360, 0) * DEG2RAD,
-        safe_clamp(obj.time, 0, 1e6, 0) * safe_clamp(op_spd, -5, 5, 1.0),
+        safe_clamp(motion_time, 0, 1e6, 0) * safe_clamp(op_spd, -5, 5, 1.0),
         (op_bg ~= 0) and 1.0 or 0.0, math_floor(safe_clamp(op_seed, 1, 9999, 2026) + 0.5),
         c1r, c1g, c1b, c2r, c2g, c2b, 0.0, 0.0
     }, "copy", "clamp")
 end
 
 @動的図形
---information:Aul2Box 動的図形8種 (乱数ラインEX/波状の粒/乱数歩行/乱数輪/メーター/星と括弧/震え多角形/範囲乱数散布)
+--information:Aul2Box 動く図形（描画・物理運動・順次出現）
 --label:Aul2Box\図形生成
 --require:2003500
---track@dg_w:画面幅,64,4096,1280,8
---track@dg_h:画面高,64,4096,720,8
+--select@dg_mode:図形種=0,乱数ライン=0,波状の粒=1,乱数歩行=2,乱数輪=3,メーター=4,星と括弧=5,震え多角形=6,範囲乱数散布=7,転がる2D=8,転がる3D=9,弾む球=10,なめくじ=11,図形列=12,棒列=13,ブレード=14,ハチの巣=15
+--group@grp_canvas:出力サイズ,true
+--track@dg_w:画面幅,64,4096,1280,1
+--track@dg_h:画面高,64,4096,720,1
 --trackgroup@dg_w,dg_h:画面WH
---select@dg_mode:図形種=0,乱数ライン=0,波状の粒=1,乱数歩行=2,乱数輪=3,メーター=4,星と括弧=5,震え多角形=6,範囲乱数散布=7
 --group@grp_dg_geo:幾何設定,true
+--hide@grp_dg_geo:dg_mode>7
 --track@dg_cnt:個数角,3,200,18,1
+--hide@dg_cnt:dg_mode>7
 --hide@dg_cnt:dg_mode==4
 --track@dg_sz:サイズ,10,1200,220,1
+--hide@dg_sz:dg_mode>7
 --hide@dg_sz:dg_mode==0
 --hide@dg_sz:dg_mode==7
---track@dg_lw:線幅,1,120,6,0.5
---track@dg_gap:間隔段,1,200,18,0.5
+--track@dg_lw:線幅,1,120,6,0.1
+--hide@dg_lw:dg_mode>7
+--track@dg_gap:間隔段,1,200,18,0.1
+--hide@dg_gap:dg_mode>7
 --hide@dg_gap:dg_mode==0
 --hide@dg_gap:dg_mode==4
 --hide@dg_gap:dg_mode==6
 --hide@dg_gap:dg_mode==7
---track@dg_ang:角度,-360,360,0,0.5
+--track@dg_ang:角度,-360,360,0,0.1
+--hide@dg_ang:dg_mode>7
 --hide@dg_ang:dg_mode==2
 --hide@dg_ang:dg_mode==4
 --check@dg_fill:形状切替,0
+--hide@dg_fill:dg_mode>7
 --hide@dg_fill:dg_mode==0
 --hide@dg_fill:dg_mode==2
 --hide@dg_fill:dg_mode==7
 --group@grp_dg_line:乱数ライン詳細,true
 --hide@grp_dg_line:dg_mode~=0
---track@dg_nfreq:ノイズ細かさ,1,100,25,0.5
+--track@dg_nfreq:ノイズ細かさ,1,100,25,0.1
+--hide@dg_nfreq:dg_mode~=0
 --track@dg_diag:斜め比率%,0,100,30,1
+--hide@dg_diag:dg_mode~=0
 --track@dg_wvar:幅乱数%,0,200,100,1
+--hide@dg_wvar:dg_mode~=0
 --group@grp_dg_poly:震え多角形詳細,true
 --hide@grp_dg_poly:dg_mode~=6
 --check@dg_custom_pts:任意頂点,0
+--hide@dg_custom_pts:dg_mode~=6
 --value@dg_poly_pts:多角頂点,{}
+--hide@dg_poly_pts:dg_mode~=6
 --hide@dg_poly_pts:dg_custom_pts==0
 --check@dg_kakukaku:カクカク,0
+--hide@dg_kakukaku:dg_mode~=6
 --group@grp_dg_sc:範囲乱数散布設定,true
 --hide@grp_dg_sc:dg_mode~=7
 --select@dg_sc_area:範囲形状=0,矩形範囲=0,円環範囲=1
+--hide@dg_sc_area:dg_mode~=7
 --value@dg_sc_pts:範囲アンカー,{-360,-200,360,200}
+--hide@dg_sc_pts:dg_mode~=7
 --track@dg_sc_smin:最小サイズ,2,400,12,1
+--hide@dg_sc_smin:dg_mode~=7
 --track@dg_sc_smax:最大サイズ,4,600,48,1
+--hide@dg_sc_smax:dg_mode~=7
 --track@dg_sc_amin:最小不透明%,0,100,30,1
+--hide@dg_sc_amin:dg_mode~=7
 --track@dg_sc_amax:最大不透明%,0,100,100,1
+--hide@dg_sc_amax:dg_mode~=7
 --select@dg_sc_shp:散布図形=0,円=0,四角=1,三角=2,星=3,輪=4
+--hide@dg_sc_shp:dg_mode~=7
 --group@grp_dg_mov:動き設定,true
---track@dg_prog:進行率,0,100,72,0.5
+--hide@grp_dg_mov:dg_mode>11
+--track@dg_prog:進行率,0,100,72,0.1
+--hide@dg_prog:dg_mode>11
+--hide@dg_prog:dg_mode>7
 --hide@dg_prog:dg_mode==0
 --hide@dg_prog:dg_mode==2
 --hide@dg_prog:dg_mode==3
 --hide@dg_prog:dg_mode==5
 --hide@dg_prog:dg_mode==6
 --hide@dg_prog:dg_mode==7
---track@dg_spd:変化速度,-5,5,1.2,0.05
+--track@dg_spd:変化速度,-5,5,1.2,0.01
+--hide@dg_spd:dg_mode>11
+--hide@dg_spd:dg_mode>7
 --hide@dg_spd:dg_mode==4
 --hide@dg_spd:dg_mode==5
---track@dg_jit:乱数幅,0,100,32,0.5
+--track@dg_jit:乱数幅,0,100,32,0.1
+--hide@dg_jit:dg_mode>11
+--hide@dg_jit:dg_mode>7
 --hide@dg_jit:dg_mode==2
 --hide@dg_jit:dg_mode==3
 --hide@dg_jit:dg_mode==4
 --hide@dg_jit:dg_mode==5
 --track@dg_seed:シード,1,9999,2026,1
+--hide@dg_seed:dg_mode>11
 --hide@dg_seed:dg_mode==4
 --hide@dg_seed:dg_mode==5
+--group@grp_kinetic:運動と物理,true
+--hide@grp_kinetic:dg_mode<8
+--hide@grp_kinetic:dg_mode>11
+--track@kn_sz:運動図形サイズ,12,600,90,1
+--hide@kn_sz:dg_mode<8
+--hide@kn_sz:dg_mode>11
+--track@kn_sides:角数,3,16,5,1
+--hide@kn_sides:dg_mode<8
+--hide@kn_sides:dg_mode>11
+--hide@kn_sides:dg_mode>9
+--track@kn_thick:厚み幅,8,400,72,1
+--hide@kn_thick:dg_mode<8
+--hide@kn_thick:dg_mode>11
+--hide@kn_thick:dg_mode==8
+--hide@kn_thick:dg_mode==10
+--track@kn_spd:進行速度,-500,500,140,1
+--hide@kn_spd:dg_mode<8
+--hide@kn_spd:dg_mode>11
+--track@kn_slope:斜面角,-60,60,0,0.1
+--hide@kn_slope:dg_mode<8
+--hide@kn_slope:dg_mode>11
+--hide@kn_slope:dg_mode>9
+--track@kn_grav:重力,100,4000,1400,1
+--hide@kn_grav:dg_mode<8
+--hide@kn_grav:dg_mode>11
+--hide@kn_grav:dg_mode~=10
+--track@kn_rest:反発率,10,98,82,1
+--hide@kn_rest:dg_mode<8
+--hide@kn_rest:dg_mode>11
+--hide@kn_rest:dg_mode~=10
+--track@kn_trail:残像数,0,48,16,1
+--hide@kn_trail:dg_mode<8
+--hide@kn_trail:dg_mode>11
+--hide@kn_trail:dg_mode~=10
+--track@kn_lw:線幅率,0,100,0,1
+--hide@kn_lw:dg_mode<8
+--hide@kn_lw:dg_mode>11
+--hide@kn_lw:dg_mode~=8
+--group@grp_sequence:出現順と進行,true
+--hide@grp_sequence:dg_mode<12
+--select@sq_order:出現順=0,順方向=0,逆方向=1,中央発=2,乱数順=3
+--hide@sq_order:dg_mode<12
+--track@sq_prog:進行度,0,100,85,0.1
+--hide@sq_prog:dg_mode<12
+--group@grp_cell:要素の配置,true
+--hide@grp_cell:dg_mode<12
+--track@sq_rows:行数層,1,16,4,1
+--hide@sq_rows:dg_mode<12
+--hide@sq_rows:dg_mode==14
+--track@sq_cols:列数個,1,32,8,1
+--hide@sq_cols:dg_mode<12
+--hide@sq_cols:dg_mode==15
+--track@sq_bw:幅寸,8,400,56,1
+--hide@sq_bw:dg_mode<12
+--track@sq_bh:高寸,8,400,56,1
+--hide@sq_bh:dg_mode<12
+--hide@sq_bh:dg_mode==15
+--trackgroup@sq_bw,sq_bh:要素WH
+--track@sq_gap:隙間,0,200,18,0.1
+--hide@sq_gap:dg_mode<12
+--track@sq_ang:要素の角度,-360,360,0,0.1
+--hide@sq_ang:dg_mode<12
+--track@sq_delay:遅延率,0,90,45,0.1
+--hide@sq_delay:dg_mode<12
+--track@sq_lw:要素の線幅率,0,100,0,1
+--hide@sq_lw:dg_mode<12
+--hide@sq_lw:dg_mode==13
+--hide@sq_lw:dg_mode==14
+--track@sq_seed:順次乱数種,1,9999,2026,1
+--hide@sq_seed:dg_mode<12
+--hide@sq_seed:sq_order~=3
+
 --group@grp_dg_col:配色設定,false
 --color@dg_c1:主カラー,0x38bdf8
 --color@dg_c2:副カラー,0xf43f5e
 --check@dg_multi:多色化,1
 --hide@dg_c2:dg_multi==0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:dg_mode==5
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:dg_mode==5
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:dg_mode==5
+--hide@timing_scope:dg_mode==0
+--hide@timing_scope:dg_mode==2
+--hide@timing_scope:dg_mode==3
+--hide@timing_scope:dg_mode==4
+--hide@timing_scope:dg_mode==6
+--hide@timing_scope:dg_mode==7
+--hide@timing_scope:dg_mode==8
+--hide@timing_scope:dg_mode==9
+--hide@timing_scope:dg_mode==10
+--hide@timing_scope:dg_mode==11
+--hide@timing_scope:dg_mode==12
+--hide@timing_scope:dg_mode==13
+--hide@timing_scope:dg_mode==15
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:dg_mode==5
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:dg_mode==5
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:dg_mode==5
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:dg_mode==5
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:dg_mode==5
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:dg_mode==5
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:dg_mode==5
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_dynline:
 cbuffer constant0 : register(b0) {
@@ -3066,6 +3488,55 @@ float4 ps_gfx_dynline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local dg_prog, sq_prog = dg_prog, sq_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease and dg_mode ~= 5 then
+    local B = require("aul2box")
+    local mixed = dg_mode == 1 or dg_mode == 14
+    if (mixed or (dg_mode < 12 and dg_mode ~= 4)) and (not mixed or timing_scope ~= 2) then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if (dg_mode == 1 or dg_mode == 4 or dg_mode >= 12) and (not mixed or timing_scope ~= 1) then
+        local function ease_percent(v)
+            return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+        end
+        dg_prog = ease_percent(dg_prog)
+        sq_prog = ease_percent(sq_prog)
+    end
+end
+
+if dg_mode >= 8 then
+    local function load_aul2box()
+        local ok, mod = pcall(require, "aul2box")
+        if ok and type(mod) == "table" then return mod end
+        local dir = obj.getinfo("script_path") or ""
+        local saved = package.path
+        package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+        ok, mod = pcall(require, "aul2box")
+        package.path = saved
+        if ok and type(mod) == "table" then return mod end
+    end
+    local B = load_aul2box()
+    if dg_mode >= 12 then
+        return B.sequential_shapes(obj, {
+            motion_time = motion_time, custom_ease = custom_ease,
+            sq_w = dg_w, sq_h = dg_h, sq_mode = dg_mode - 12, sq_order = sq_order,
+            sq_prog = sq_prog, sq_rows = sq_rows, sq_cols = sq_cols, sq_bw = sq_bw,
+            sq_bh = sq_bh, sq_gap = sq_gap, sq_ang = sq_ang, sq_delay = sq_delay,
+            sq_lw = sq_lw, sq_c1 = dg_c1, sq_c2 = dg_multi ~= 0 and dg_c2 or dg_c1, sq_seed = sq_seed,
+        })
+    end
+    return B.kinetic_shapes(obj, {
+        motion_time = motion_time,
+        kn_w = dg_w, kn_h = dg_h, kn_mode = dg_mode - 8, kn_sz = kn_sz,
+        kn_sides = kn_sides, kn_thick = kn_thick, kn_spd = kn_spd, kn_slope = kn_slope,
+        kn_grav = kn_grav, kn_rest = kn_rest, kn_trail = kn_trail, kn_lw = kn_lw,
+        kn_c1 = dg_c1, kn_c2 = dg_multi ~= 0 and dg_c2 or dg_c1, kn_seed = dg_seed,
+    })
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -3109,7 +3580,7 @@ local prog = safe_clamp(dg_prog, 0, 100, 72) * 0.01
 local spd  = safe_clamp(dg_spd, -5, 5, 1.2)
 local jit  = safe_clamp(dg_jit, 0, 100, 32) * 0.01
 local sd   = math_floor(safe_clamp(dg_seed, 1, 9999, 2026) + 0.5)
-local t    = safe_clamp(obj.time, 0, 1e6, 0) * spd
+local t    = safe_clamp(motion_time, 0, 1e6, 0) * spd
 local c1r, c1g, c1b = hex_rgb01(dg_c1)
 local c2r, c2g, c2b = hex_rgb01(dg_c2)
 local function mix_col(u)
@@ -3642,11 +4113,12 @@ if raw_type(ui_txt) == "string" and ui_txt ~= "" and raw_type(obj.setfont) == "f
 end
 
 @運動図形
+--hidemenu
 --information:Aul2Box 運動図形4種 (転がる2D正多角形/転がる3D多面体/潰れ弾む物理球/うねるなめくじ)
 --label:Aul2Box\図形生成
 --require:2003500
---track@kn_w:画面幅,64,4096,1280,8
---track@kn_h:画面高,64,4096,720,8
+--track@kn_w:画面幅,64,4096,1280,1
+--track@kn_h:画面高,64,4096,720,1
 --trackgroup@kn_w,kn_h:画面WH
 --select@kn_mode:運動種=0,転がる2D=0,転がる3D=1,弾む球=2,なめくじ=3
 --track@kn_sz:サイズ,12,600,90,1
@@ -3656,9 +4128,9 @@ end
 --hide@kn_thick:kn_mode==0
 --hide@kn_thick:kn_mode==2
 --track@kn_spd:進行速度,-500,500,140,1
---track@kn_slope:斜面角,-60,60,0,0.5
+--track@kn_slope:斜面角,-60,60,0,0.1
 --hide@kn_slope:kn_mode>1
---track@kn_grav:重力,100,4000,1400,10
+--track@kn_grav:重力,100,4000,1400,1
 --hide@kn_grav:kn_mode~=2
 --track@kn_rest:反発率,10,98,82,1
 --hide@kn_rest:kn_mode~=2
@@ -3670,266 +4142,35 @@ end
 --color@kn_c2:副カラー,0xf43f5e
 --track@kn_seed:シード,1,9999,2026,1
 
-local raw_type   = _G.type
-local math_abs   = math.abs
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_max   = math.max
-local math_min   = math.min
-local math_pi    = math.pi
-local math_sin   = math.sin
-local math_sqrt  = math.sqrt
-local table_sort = table.sort
-local TWO_PI     = 2.0 * math_pi
-local DEG2RAD    = math_pi / 180.0
-
-local function safe_clamp(v, lo, hi, def)
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    if not (v >= lo) then return lo end
-    if not (v <= hi) then return hi end
-    return v
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
-local function hex_rgb01(col)
-    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-
-local w     = math_floor(safe_clamp(kn_w, 64, 4096, 1280) + 0.5)
-local h     = math_floor(safe_clamp(kn_h, 64, 4096, 720) + 0.5)
-local mode  = math_floor(safe_clamp(kn_mode, 0, 3, 0) + 0.5)
-local sz    = safe_clamp(kn_sz, 12, 600, 90)
-local N     = math_floor(safe_clamp(kn_sides, 3, 16, 5) + 0.5)
-local thick = safe_clamp(kn_thick, 8, 400, 72)
-local spd   = safe_clamp(kn_spd, -500, 500, 140)
-local slope = safe_clamp(kn_slope, -60, 60, 0) * DEG2RAD
-local grav  = safe_clamp(kn_grav, 100, 4000, 1400)
-local rest  = safe_clamp(kn_rest, 10, 98, 82) * 0.01
-local trail = math_floor(safe_clamp(kn_trail, 0, 48, 16) + 0.5)
-local lw_f  = safe_clamp(kn_lw, 0, 100, 0) * 0.01
-local sd    = math_floor(safe_clamp(kn_seed, 1, 9999, 2026) + 0.5)
-local sd_u1 = (math_sin(sd * 127.1 + 31.7) * 43758.5453123) % 1.0
-local sd_u2 = (math_sin(sd * 311.7 + 73.3) * 43758.5453123) % 1.0
-local t     = safe_clamp(obj.time, 0, 1e6, 0)
-local c1r, c1g, c1b = hex_rgb01(kn_c1)
-local c2r, c2g, c2b = hex_rgb01(kn_c2)
-
-obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h)
-local verts, vn = {}, 0
-local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn+1] = { x0, y0, 0, pr, pg, pb, a }
-    verts[vn+2] = { x1, y1, 0, pr, pg, pb, a }
-    verts[vn+3] = { x2, y2, 0, pr, pg, pb, a }
-    vn = vn + 3
-end
-local function push_seg(x0, y0, x1, y1, hw, r, g, b, a)
-    local dx, dy = x1 - x0, y1 - y0
-    local l = math_sqrt(dx*dx + dy*dy)
-    if l < 1e-4 then return end
-    local nx, ny = (-dy/l)*hw, (dx/l)*hw
-    push_tri(x0+nx, y0+ny, x1+nx, y1+ny, x1-nx, y1-ny, r, g, b, a)
-    push_tri(x0+nx, y0+ny, x1-nx, y1-ny, x0-nx, y0-ny, r, g, b, a)
-end
-
-local function rolling_center_and_angle(R, sides, step_pos)
-    local half_sec = math_pi / sides
-    local edge_l = 2.0 * R * math_sin(half_sec)
-    local apothem = R * math_cos(half_sec)
-    local step_i = math_floor(step_pos)
-    local frac_s = step_pos - step_i
-    local piv_x = (step_i + 0.5) * edge_l
-    local rot_step = frac_s * (TWO_PI / sides)
-    local cx_rel = -edge_l * 0.5
-    local cy_rel = -apothem
-    local ca, sa = math_cos(rot_step), math_sin(rot_step)
-    local cx = piv_x + cx_rel * ca - cy_rel * sa
-    local cy = cx_rel * sa + cy_rel * ca
-    local total_rot = step_pos * (TWO_PI / sides)
-    return cx, cy, total_rot, edge_l
-end
-
-if mode == 0 or mode == 1 then
-    local R = sz
-    local half_sec = math_pi / N
-    local edge_l = 2.0 * R * math_sin(half_sec)
-    local span_w = w * 0.84
-    local dist = (spd * t + sd_u1 * edge_l * 4.0) % math_max(span_w, edge_l)
-    local step_pos = (dist - span_w * 0.5) / math_max(edge_l, 1.0)
-    local cx0, cy0, total_rot = rolling_center_and_angle(R, N, step_pos)
-    local ground_y = h * 0.24
-    local cs, ss = math_cos(slope), math_sin(slope)
-    local function to_world(lx, ly)
-        return lx * cs - ly * ss, ground_y + lx * ss + ly * cs
-    end
-    local gx0, gy0 = to_world(-w * 0.52, 0)
-    local gx1, gy1 = to_world( w * 0.52, 0)
-    push_seg(gx0, gy0, gx1, gy1, 2.0, c2r, c2g, c2b, 0.55)
-
-    local base_ang = math_pi * 0.5 + half_sec
-    if mode == 0 then
-        local pts = {}
-        for k = 0, N - 1 do
-            local a = base_ang + total_rot + (k / N) * TWO_PI
-            local wx, wy = to_world(cx0 + math_cos(a) * R, cy0 + math_sin(a) * R)
-            pts[k + 1] = { wx, wy }
-        end
-        local wcx, wcy = to_world(cx0, cy0)
-        if lw_f < 0.02 then
-            for k = 1, N do
-                local p0, p1 = pts[k], pts[(k % N) + 1]
-                local sh = 0.78 + 0.25 * (k / N)
-                push_tri(wcx, wcy, p0[1], p0[2], p1[1], p1[2], c1r*sh, c1g*sh, c1b*sh, 0.96)
-            end
-        else
-            local hw = math_max(2.0, R * lw_f * 0.25)
-            for k = 1, N do
-                local p0, p1 = pts[k], pts[(k % N) + 1]
-                push_seg(p0[1], p0[2], p1[1], p1[2], hw, c1r, c1g, c1b, 0.98)
-            end
-        end
-        push_seg(wcx, wcy, pts[1][1], pts[1][2], 2.5, c2r, c2g, c2b, 0.95)
-    else
-        local focal = math_max(w, h) * 1.15
-        local cam_z = focal * 1.1
-        local pitch, yaw = 0.32, 0.36
-        local cp, sp = math_cos(pitch), math_sin(pitch)
-        local cy_a, sy_a = math_cos(yaw), math_sin(yaw)
-        local function proj3(x, y, z)
-            local x1 = x * cy_a - z * sy_a
-            local z1 = x * sy_a + z * cy_a
-            local y2 = y * cp - z1 * sp
-            local z2 = y * sp + z1 * cp
-            local sc = focal / math_max(cam_z + z2, 120.0)
-            return x1 * sc, y2 * sc, z2
-        end
-        local hz = thick * 0.5
-        local f_pts, b_pts = {}, {}
-        for k = 0, N - 1 do
-            local a = base_ang + total_rot + (k / N) * TWO_PI
-            local wx, wy = to_world(cx0 + math_cos(a) * R, cy0 + math_sin(a) * R)
-            f_pts[k + 1] = { proj3(wx, wy, -hz) }
-            b_pts[k + 1] = { proj3(wx, wy,  hz) }
-        end
-        local wcx, wcy = to_world(cx0, cy0)
-        local fcx, fcy, fcz = proj3(wcx, wcy, -hz)
-        local bcx, bcy, bcz = proj3(wcx, wcy,  hz)
-        local faces = {}
-        for k = 1, N do
-            local kn = (k % N) + 1
-            local f0, f1, b0, b1 = f_pts[k], f_pts[kn], b_pts[k], b_pts[kn]
-            local sh_side = 0.55 + 0.42 * math_abs(math_cos((k / N) * TWO_PI + total_rot))
-            faces[#faces+1] = { z = 0.25*(f0[3]+f1[3]+b1[3]+b0[3]), q = { f0[1],f0[2], f1[1],f1[2], b1[1],b1[2], b0[1],b0[2] }, r=c2r*sh_side, g=c2g*sh_side, b=c2b*sh_side }
-            faces[#faces+1] = { z = (fcz+f0[3]+f1[3])/3.0, tri = { fcx,fcy, f0[1],f0[2], f1[1],f1[2] }, r=c1r*1.05, g=c1g*1.05, b=c1b*1.05 }
-            faces[#faces+1] = { z = (bcz+b0[3]+b1[3])/3.0, tri = { bcx,bcy, b1[1],b1[2], b0[1],b0[2] }, r=c1r*0.65, g=c1g*0.65, b=c1b*0.65 }
-        end
-        table_sort(faces, function(a, b) return a.z > b.z end)
-        for i = 1, #faces do
-            local fc = faces[i]
-            if fc.tri then
-                local tr = fc.tri
-                push_tri(tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], fc.r, fc.g, fc.b, 0.96)
-            else
-                local q = fc.q
-                push_tri(q[1],q[2], q[3],q[4], q[5],q[6], fc.r, fc.g, fc.b, 0.96)
-                push_tri(q[1],q[2], q[5],q[6], q[7],q[8], fc.r, fc.g, fc.b, 0.96)
-            end
-        end
-    end
-elseif mode == 2 then
-    local bw, bh = w * 0.40, h * 0.36
-    local R = math_min(sz * 0.5, math_min(bw, bh) * 0.45)
-    local sub_dt = 1.0 / 120.0
-    local steps = math_min(math_floor(t / sub_dt + 0.5), 4800)
-    local px, py = -bw * (0.45 + 0.35 * sd_u1), -bh * (0.35 + 0.40 * sd_u2)
-    local vx, vy = spd * (2.0 + 0.8 * sd_u1), -120.0 - 160.0 * sd_u2
-    local sq_x, sq_y = 1.0, 1.0
-    local hist = {}
-    for st = 1, steps do
-        vy = vy + grav * sub_dt
-        px = px + vx * sub_dt
-        py = py + vy * sub_dt
-        sq_x = sq_x + (1.0 - sq_x) * 0.14
-        sq_y = sq_y + (1.0 - sq_y) * 0.14
-        if py + R > bh then
-            py = bh - R
-            if math_abs(vy) > 45.0 then
-                local imp = math_min(0.42, math_abs(vy) / 2200.0)
-                sq_x, sq_y = 1.0 + imp, 1.0 / (1.0 + imp)
-                vy = -vy * rest
-                vx = vx * 0.97
-            else
-                vy = 0.0
-            end
-        elseif py - R < -bh then
-            py = -bh + R; vy = -vy * rest
-        end
-        if px + R > bw then
-            px = bw - R; vx = -vx * rest; sq_x, sq_y = 0.78, 1.28
-        elseif px - R < -bw then
-            px = -bw + R; vx = -vx * rest; sq_x, sq_y = 0.78, 1.28
-        end
-        if trail > 0 and st > steps - trail * 4 and (st % 4 == 0) then
-            hist[#hist + 1] = { px, py }
-        end
-    end
-    push_seg(-bw, bh, bw, bh, 2.0, c2r, c2g, c2b, 0.5)
-    for hi = 1, #hist do
-        local u = hi / math_max(#hist, 1)
-        local tr = R * (0.25 + 0.55 * u)
-        local al = u * u * 0.45
-        for s = 0, 11 do
-            local a0, a1 = (s/12)*TWO_PI, ((s+1)/12)*TWO_PI
-            push_tri(hist[hi][1], hist[hi][2], hist[hi][1]+math_cos(a0)*tr, hist[hi][2]+math_sin(a0)*tr, hist[hi][1]+math_cos(a1)*tr, hist[hi][2]+math_sin(a1)*tr, c2r, c2g, c2b, al)
-        end
-    end
-    local rx, ry = R * sq_x, R * sq_y
-    for s = 0, 27 do
-        local a0, a1 = (s/28)*TWO_PI, ((s+1)/28)*TWO_PI
-        local sh = 0.72 + 0.32 * math_cos(a0 + 0.8)
-        push_tri(px, py, px + math_cos(a0)*rx, py + math_sin(a0)*ry, px + math_cos(a1)*rx, py + math_sin(a1)*ry, c1r*sh, c1g*sh, c1b*sh, 0.98)
-    end
-else
-    local segs = 48
-    local body_len = math_max(120.0, sz * 4.2)
-    local base_h = math_max(12.0, thick * 0.55)
-    local phase = t * (spd * 0.045) + sd_u1 * TWO_PI
-    local crawl_x = ((spd * 0.45 * t + sd_u2 * w + w * 0.5) % w) - w * 0.5
-    local prev_tx, prev_ty, prev_bx, prev_by = nil, nil, nil, nil
-    for i = 0, segs do
-        local u = i / segs
-        local pinch = 1.0 + 0.14 * math_sin(phase - u * TWO_PI * 1.5)
-        local lx = crawl_x + (u - 0.5) * body_len * pinch
-        local taper = math_sin(u * math_pi)
-        local wave = math_max(0.0, math_sin(u * TWO_PI * 1.5 - phase)) * base_h * 0.85 * taper
-        local hh = base_h * (0.20 + 0.85 * taper)
-        local top_y = -wave - hh
-        local bot_y = -wave * 0.55 + hh * 0.25
-        if prev_tx ~= nil then
-            local cr = c1r + (c2r - c1r) * u
-            local cg = c1g + (c2g - c1g) * u
-            local cb = c1b + (c2b - c1b) * u
-            push_tri(prev_tx, prev_ty, lx, top_y, lx, bot_y, cr, cg, cb, 0.96)
-            push_tri(prev_tx, prev_ty, lx, bot_y, prev_bx, prev_by, cr*0.82, cg*0.82, cb*0.82, 0.96)
-        end
-        prev_tx, prev_ty, prev_bx, prev_by = lx, top_y, lx, bot_y
-    end
-end
-
-if vn >= 3 then obj.drawpoly(verts, 3) end
-obj.copybuffer("object", "tempbuffer")
-obj.setoption("drawtarget", "framebuffer")
+local B = load_aul2box()
+return B.kinetic_shapes(obj, {
+    kn_w = kn_w, kn_h = kn_h, kn_mode = kn_mode, kn_sz = kn_sz,
+    kn_sides = kn_sides, kn_thick = kn_thick, kn_spd = kn_spd, kn_slope = kn_slope,
+    kn_grav = kn_grav, kn_rest = kn_rest, kn_trail = kn_trail, kn_lw = kn_lw,
+    kn_c1 = kn_c1, kn_c2 = kn_c2, kn_seed = kn_seed,
+})
 
 @順次出現形
+--hidemenu
 --information:Aul2Box 順次出現形4種 (順次図形列/順次棒列/回転タービンブレード/六角ハチの巣格子)
 --label:Aul2Box\図形生成
 --require:2003500
---track@sq_w:画面幅,64,4096,1280,8
---track@sq_h:画面高,64,4096,720,8
+--track@sq_w:画面幅,64,4096,1280,1
+--track@sq_h:画面高,64,4096,720,1
 --trackgroup@sq_w,sq_h:画面WH
 --select@sq_mode:形状種=0,図形列=0,棒列=1,ブレード=2,ハチの巣=3
 --select@sq_order:出現順=0,順方向=0,逆方向=1,中央発=2,乱数順=3
---track@sq_prog:進行度,0,100,85,0.5
+--track@sq_prog:進行度,0,100,85,0.1
 --track@sq_rows:行数層,1,16,4,1
 --hide@sq_rows:sq_mode==2
 --track@sq_cols:列数個,1,32,8,1
@@ -3938,9 +4179,9 @@ obj.setoption("drawtarget", "framebuffer")
 --track@sq_bh:高寸,8,400,56,1
 --hide@sq_bh:sq_mode==3
 --trackgroup@sq_bw,sq_bh:要素WH
---track@sq_gap:隙間,0,200,18,0.5
---track@sq_ang:角度,-360,360,0,0.5
---track@sq_delay:遅延率,0,90,45,0.5
+--track@sq_gap:隙間,0,200,18,0.1
+--track@sq_ang:角度,-360,360,0,0.1
+--track@sq_delay:遅延率,0,90,45,0.1
 --track@sq_lw:線幅率,0,100,0,1
 --hide@sq_lw:sq_mode==1
 --hide@sq_lw:sq_mode==2
@@ -3949,197 +4190,23 @@ obj.setoption("drawtarget", "framebuffer")
 --track@sq_seed:シード,1,9999,2026,1
 --hide@sq_seed:sq_order~=3
 
-local raw_type   = _G.type
-local math_abs   = math.abs
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_max   = math.max
-local math_min   = math.min
-local math_pi    = math.pi
-local math_sin   = math.sin
-local math_sqrt  = math.sqrt
-local TWO_PI     = 2.0 * math_pi
-local DEG2RAD    = math_pi / 180.0
-
-local function safe_clamp(v, lo, hi, def)
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    if not (v >= lo) then return lo end
-    if not (v <= hi) then return hi end
-    return v
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
-local function hex_rgb01(col)
-    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
-    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
-end
-local function hash01(k, sd)
-    local s = math_sin(k * 127.1 + sd * 311.7) * 43758.5453123
-    return s - math_floor(s)
-end
-local function ease_out_back(u)
-    if u <= 0.0 then return 0.0 elseif u >= 1.0 then return 1.0 end
-    local x = u - 1.0
-    return 1.0 + 2.4 * x * x * x + 1.4 * x * x
-end
-
-local w     = math_floor(safe_clamp(sq_w, 64, 4096, 1280) + 0.5)
-local h     = math_floor(safe_clamp(sq_h, 64, 4096, 720) + 0.5)
-local mode  = math_floor(safe_clamp(sq_mode, 0, 3, 0) + 0.5)
-local order = math_floor(safe_clamp(sq_order, 0, 3, 0) + 0.5)
-local prog  = safe_clamp(sq_prog, 0, 100, 85) * 0.01
-local rows  = math_floor(safe_clamp(sq_rows, 1, 16, 4) + 0.5)
-local cols  = math_floor(safe_clamp(sq_cols, 1, 32, 8) + 0.5)
-local bw    = safe_clamp(sq_bw, 8, 400, 56)
-local bh    = safe_clamp(sq_bh, 8, 400, 56)
-local gap   = safe_clamp(sq_gap, 0, 200, 18)
-local ang   = safe_clamp(sq_ang, -360, 360, 0) * DEG2RAD
-local delay = safe_clamp(sq_delay, 0, 90, 45) * 0.01
-local lw_f  = safe_clamp(sq_lw, 0, 100, 0) * 0.01
-local sd    = math_floor(safe_clamp(sq_seed, 1, 9999, 2026) + 0.5)
-local t     = safe_clamp(obj.time, 0, 1e6, 0)
-local c1r, c1g, c1b = hex_rgb01(sq_c1)
-local c2r, c2g, c2b = hex_rgb01(sq_c2)
-
-local function item_prog(idx, total)
-    local u = (total > 1) and ((idx - 1) / (total - 1)) or 0.0
-    if order == 1 then u = 1.0 - u
-    elseif order == 2 then u = math_abs(u * 2.0 - 1.0)
-    elseif order == 3 then u = hash01(idx, sd) end
-    local win = math_max(0.08, 1.0 - delay)
-    local p = (prog - u * delay) / win
-    if p < 0.0 then p = 0.0 elseif p > 1.0 then p = 1.0 end
-    return p
-end
-
-obj.setoption("drawtarget", "tempbuffer", w, h)
-obj.clearbuffer("tempbuffer", w, h)
-local verts, vn = {}, 0
-local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
-    local pr, pg, pb = r * a, g * a, b * a
-    verts[vn+1] = { x0, y0, 0, pr, pg, pb, a }
-    verts[vn+2] = { x1, y1, 0, pr, pg, pb, a }
-    verts[vn+3] = { x2, y2, 0, pr, pg, pb, a }
-    vn = vn + 3
-end
-local function push_poly(cx, cy, rx, ry, sides, rot0, hollow_f, r, g, b, a)
-    if rx <= 0.3 or ry <= 0.3 or a <= 0.01 then return end
-    if hollow_f < 0.02 then
-        for s = 0, sides - 1 do
-            local a0, a1 = rot0 + (s/sides)*TWO_PI, rot0 + ((s+1)/sides)*TWO_PI
-            push_tri(cx, cy, cx+math_cos(a0)*rx, cy+math_sin(a0)*ry, cx+math_cos(a1)*rx, cy+math_sin(a1)*ry, r, g, b, a)
-        end
-    else
-        local ri_f = math_max(0.05, 1.0 - hollow_f)
-        for s = 0, sides - 1 do
-            local a0, a1 = rot0 + (s/sides)*TWO_PI, rot0 + ((s+1)/sides)*TWO_PI
-            local c0, s0, c1, s1 = math_cos(a0), math_sin(a0), math_cos(a1), math_sin(a1)
-            local x0, y0 = cx + c0*rx, cy + s0*ry
-            local x1, y1 = cx + c1*rx, cy + s1*ry
-            local ix0, iy0 = cx + c0*rx*ri_f, cy + s0*ry*ri_f
-            local ix1, iy1 = cx + c1*rx*ri_f, cy + s1*ry*ri_f
-            push_tri(ix0, iy0, x0, y0, x1, y1, r, g, b, a)
-            push_tri(ix0, iy0, x1, y1, ix1, iy1, r, g, b, a)
-        end
-    end
-end
-
-if mode == 0 then
-    local total = rows * cols
-    local step_x, step_y = bw + gap, bh + gap
-    local x0 = -(cols - 1) * step_x * 0.5
-    local y0 = -(rows - 1) * step_y * 0.5
-    local idx = 0
-    for r = 0, rows - 1 do
-        for c = 0, cols - 1 do
-            idx = idx + 1
-            local p = item_prog(idx, total)
-            if p > 1e-4 then
-                local sc = math_max(0.0, ease_out_back(p))
-                local u = (total > 1) and ((idx - 1) / (total - 1)) or 0.0
-                local cr, cg, cb = c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
-                push_poly(x0 + c * step_x, y0 + r * step_y, bw * 0.5 * sc, bh * 0.5 * sc, 4, ang + math_pi * 0.25, lw_f, cr, cg, cb, math_min(1.0, p * 2.2))
-            end
-        end
-    end
-elseif mode == 1 then
-    local n_bars = cols
-    local step_x = bw + gap
-    local start_x = -(n_bars - 1) * step_x * 0.5
-    local ca, sa = math_cos(ang), math_sin(ang)
-    local function rot(x, y) return x * ca - y * sa, x * sa + y * ca end
-    local bar_h_full = bh * math_max(2.0, rows)
-    for i = 1, n_bars do
-        local p = item_prog(i, n_bars)
-        if p > 1e-4 then
-            local ep = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p)
-            local u = (n_bars > 1) and ((i - 1) / (n_bars - 1)) or 0.0
-            local cr, cg, cb = c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
-            local cx = start_x + (i - 1) * step_x
-            local hw = bw * 0.5
-            local y_bot = bar_h_full * 0.5
-            local y_top = y_bot - bar_h_full * ep
-            local ax, ay = rot(cx - hw, y_top); local bx, by = rot(cx + hw, y_top)
-            local cxp, cyp = rot(cx + hw, y_bot); local dx, dy = rot(cx - hw, y_bot)
-            push_tri(ax, ay, bx, by, cxp, cyp, cr, cg, cb, 0.96)
-            push_tri(ax, ay, cxp, cyp, dx, dy, cr, cg, cb, 0.96)
-        end
-    end
-elseif mode == 2 then
-    local blades = math_max(3, cols)
-    local inner_r = math_max(12.0, gap * 1.4)
-    local outer_r = inner_r + bh * 2.6
-    local rot_all = ang + t * 1.35
-    for i = 1, blades do
-        local p = item_prog(i, blades)
-        if p > 1e-4 then
-            local ep = ease_out_back(p)
-            local u = (i - 1) / blades
-            local cr, cg, cb = c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
-            local a0 = rot_all + u * TWO_PI
-            local span_a = (TWO_PI / blades) * 0.52 * math_min(1.0, ep)
-            local r_o = inner_r + (outer_r - inner_r) * math_min(1.15, ep)
-            local twist_a = 0.28 + (bw * 0.004)
-            local p0x, p0y = math_cos(a0) * inner_r, math_sin(a0) * inner_r
-            local p1x, p1y = math_cos(a0 + span_a) * inner_r, math_sin(a0 + span_a) * inner_r
-            local p2x, p2y = math_cos(a0 + span_a + twist_a) * r_o, math_sin(a0 + span_a + twist_a) * r_o
-            local p3x, p3y = math_cos(a0 + twist_a * 0.45) * r_o, math_sin(a0 + twist_a * 0.45) * r_o
-            push_tri(p0x, p0y, p1x, p1y, p2x, p2y, cr, cg, cb, 0.95)
-            push_tri(p0x, p0y, p2x, p2y, p3x, p3y, cr * 0.85, cg * 0.85, cb * 0.85, 0.95)
-        end
-    end
-else
-    local rings = math_max(1, math_min(7, rows))
-    local hex_r = math_max(10.0, bw * 0.6)
-    local pitch = hex_r * 1.7320508 + gap
-    local cells = {}
-    for q = -rings, rings do
-        for r = -rings, rings do
-            local s = -q - r
-            local dist = math_max(math_abs(q), math_max(math_abs(r), math_abs(s)))
-            if dist <= rings then
-                cells[#cells + 1] = {
-                    px = pitch * (q + r * 0.5),
-                    py = pitch * (r * 0.8660254),
-                    ring = dist
-                }
-            end
-        end
-    end
-    local total = #cells
-    for i = 1, total do
-        local c = cells[i]
-        local p = item_prog(i, total)
-        if p > 1e-4 then
-            local sc = math_max(0.0, ease_out_back(p))
-            local u = c.ring / math_max(rings, 1)
-            local cr, cg, cb = c1r + (c2r - c1r) * u, c1g + (c2g - c1g) * u, c1b + (c2b - c1b) * u
-            push_poly(c.px, c.py, hex_r * sc, hex_r * sc, 6, ang + math_pi / 6.0, lw_f, cr, cg, cb, math_min(1.0, p * 2.0))
-        end
-    end
-end
-
-if vn >= 3 then obj.drawpoly(verts, 3) end
-obj.copybuffer("object", "tempbuffer")
-obj.setoption("drawtarget", "framebuffer")
+local B = load_aul2box()
+return B.sequential_shapes(obj, {
+    sq_w = sq_w, sq_h = sq_h, sq_mode = sq_mode, sq_order = sq_order,
+    sq_prog = sq_prog, sq_rows = sq_rows, sq_cols = sq_cols, sq_bw = sq_bw,
+    sq_bh = sq_bh, sq_gap = sq_gap, sq_ang = sq_ang, sq_delay = sq_delay,
+    sq_lw = sq_lw, sq_c1 = sq_c1, sq_c2 = sq_c2, sq_seed = sq_seed,
+})
 
 @色彩スコープ
 --information:Aul2Box 色彩スコープ (GPU Compute対応 RGB輝度ヒストグラム・波形モニタ・ベクトルスコープ)
@@ -4490,20 +4557,15 @@ local bga   = safe_clamp(sc_bga, 0, 100, 82) * 0.01
 local src_name = "framebuffer"
 local bus_meta = nil
 if src_m == 1 then
-    local bus = _G._AUL2_BUS
-    bus_meta = (raw_type(bus) == "table" and raw_type(bus.buffers) == "table") and bus.buffers[slot] or nil
-    if bus_meta and bus_meta.matches and not bus_meta.matches(bus_meta, obj) then return end
-    src_name = (raw_type(bus_meta) == "table" and raw_type(bus_meta.name) == "string" and bus_meta.name ~= "")
-        and bus_meta.name or ("cache:aul2_bus_" .. tostring(slot))
+    bus_meta = require("aul2box").bus.render_buffer(obj, slot)
+    if not bus_meta then return end
+    src_name = bus_meta.name
 end
 
 -- Fast GPU Compute Shader path (zero PCIe VRAM->RAM readback, full 4K performance)
 if raw_type(obj.computeshader) == "function" and raw_type(obj.pixelshader) == "function" and raw_type(obj.copybuffer) == "function" then
-    local ok_src = pcall(obj.copybuffer, "cache:aul2_sc_src", src_name)
-    if not ok_src and src_m == 1 then
-        ok_src = pcall(obj.copybuffer, "cache:aul2_sc_src", "cache:aul2_buf_" .. tostring(slot))
-    end
-    if ok_src then
+    local ok_src, copied = pcall(obj.copybuffer, "cache:aul2_sc_src", src_name)
+    if ok_src and copied then
         local sw_est = safe_clamp(obj.screen_w, 64.0, 8192.0, 1920.0)
         local sh_est = safe_clamp(obj.screen_h, 64.0, 8192.0, 1080.0)
         if src_m == 1 then
@@ -4962,7 +5024,7 @@ elseif vn >= 3 then obj.drawpoly(verts, 3) end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
-local cells = { rows = rows, cols = cols, frame = math_floor(safe_clamp(obj.frame, 0, 1e8, 0)) }
+local cells = { rows = rows, cols = cols }
 local ox_w = safe_clamp(obj.x, -1e6, 1e6, 0) + safe_clamp(obj.ox, -1e6, 1e6, 0)
 local oy_w = safe_clamp(obj.y, -1e6, 1e6, 0) + safe_clamp(obj.oy, -1e6, 1e6, 0)
 for r = 1, rows do
@@ -4980,7 +5042,8 @@ for mi = 1, #merges do
 end
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.table_cells = _G._AUL2_BUS.table_cells or {}
-_G._AUL2_BUS.table_cells[slot] = cells
+local bus = require("aul2box").bus
+_G._AUL2_BUS.table_cells[bus.render_key(obj, slot)] = bus.stamp_render(cells, obj)
 _G._AUL2_BUS.table_cells.latest = cells
 
 @造形図形
@@ -5019,22 +5082,56 @@ _G._AUL2_BUS.table_cells.latest = cells
 --hide@sg_pts:sg_mode~=0
 --group@grp_sg_card:カスタムカード設定,true
 --hide@grp_sg_card:sg_mode~=4
+--check@card_scatter:パラパラ散布,0
+--hide@card_scatter:sg_mode~=4
 --check@card_custom:カスタムカード化,0
+--hide@card_custom:sg_mode~=4
+--hide@card_custom:card_scatter==1
+--check@card_fimg_use:表面画像をレイヤー参照,0
+--hide@card_fimg_use:sg_mode~=4
+--hide@card_fimg_use:card_scatter==1
+--hide@card_fimg_use:card_custom==0
 --file@card_fimg:表面画像
+--hide@card_fimg:sg_mode~=4
+--hide@card_fimg:card_scatter==1
 --hide@card_fimg:card_custom==0
+--hide@card_fimg:card_fimg_use==1
+--track@card_fimg_layer:表面画像のレイヤー,1,10000,1,1
+--hide@card_fimg_layer:sg_mode~=4
+--hide@card_fimg_layer:card_scatter==1
+--hide@card_fimg_layer:card_custom==0
+--hide@card_fimg_layer:card_fimg_use==0
+--check@card_bimg_use:裏面画像をレイヤー参照,0
+--hide@card_bimg_use:sg_mode~=4
+--hide@card_bimg_use:card_scatter==1
+--hide@card_bimg_use:card_custom==0
 --file@card_bimg:裏面画像
+--hide@card_bimg:sg_mode~=4
+--hide@card_bimg:card_scatter==1
 --hide@card_bimg:card_custom==0
+--hide@card_bimg:card_bimg_use==1
+--track@card_bimg_layer:裏面画像のレイヤー,1,10000,1,1
+--hide@card_bimg_layer:sg_mode~=4
+--hide@card_bimg_layer:card_scatter==1
+--hide@card_bimg_layer:card_custom==0
+--hide@card_bimg_layer:card_bimg_use==0
 --string@card_txt:カード文字,
+--hide@card_txt:sg_mode~=4
+--hide@card_txt:card_scatter==1
 --hide@card_txt:card_custom==0
 --track@card_cr:角丸率%,0,40,8,0.5
---check@card_scatter:パラパラ散布,0
+--hide@card_cr:sg_mode~=4
 --track@card_cnt:散布枚数,2,64,18,1
+--hide@card_cnt:sg_mode~=4
 --hide@card_cnt:card_scatter==0
 --group@grp_sg_star:芒星・星軌詳細,true
 --hide@grp_sg_star:sg_mode~=5
 --track@sg_stroke_p:一筆進行%,0,100,100,0.5
+--hide@sg_stroke_p:sg_mode~=5
 --track@sg_explode:バラバラ展開,0,500,0,1
+--hide@sg_explode:sg_mode~=5
 --select@sg_rings:補助円環=1,なし=0,外円のみ=1,内外両円=2
+--hide@sg_rings:sg_mode~=5
 --group@grp_sg_col:配色設定,false
 --hide@grp_sg_col:sg_mode==3
 --color@sg_c1:主カラー,0x38bdf8
@@ -5045,6 +5142,35 @@ _G._AUL2_BUS.table_cells.latest = cells
 --hide@sg_c3:sg_mode~=4
 --track@sg_seed:シード,1,9999,2026,1
 --hide@sg_seed:sg_mode~=5
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:sg_mode<4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sg_mode<4
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:sg_mode<4
+--hide@timing_scope:sg_mode~=5
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sg_mode<4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sg_mode<4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sg_mode<4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sg_mode<4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sg_mode<4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sg_mode<4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sg_mode<4
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gfx_shape3:
 cbuffer constant0 : register(b0) {
@@ -5179,6 +5305,19 @@ float4 ps_gfx_shape3(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local sg_stroke_p = sg_stroke_p
+if ease_mode and ease_mode ~= 0 and sg_mode >= 4 then
+    local B = require("aul2box")
+    if sg_mode ~= 5 or timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if sg_mode == 5 and timing_scope ~= 1 then
+        sg_stroke_p = B.motion_ease(obj, sg_stroke_p * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -5220,7 +5359,7 @@ local p2_v  = safe_clamp(sg_p2, 5, 100, 34) * 0.01
 local rot_d = safe_clamp(sg_rot, -360, 360, 0)
 local rot_r = rot_d * DEG2RAD
 local sd    = math_floor(safe_clamp(sg_seed, 1, 9999, 2026) + 0.5)
-local t     = safe_clamp(obj.time, 0, 1e6, 0)
+local t     = safe_clamp(motion_time, 0, 1e6, 0)
 local c1r, c1g, c1b = hex_rgb01(sg_c1)
 local c2r, c2g, c2b = hex_rgb01(sg_c2)
 local c3r, c3g, c3b = hex_rgb01(sg_c3)
@@ -5523,9 +5662,9 @@ elseif mode == 4 then
     if is_custom then
         push_rbox(cw_c * 0.90, ch_c * 0.92, rad_c * 0.72, show_back and c2r or c1r, show_back and c2g or c1g, show_back and c2b or c1b, 0.95)
         if vn >= 3 then obj.drawpoly(verts, 3) end
-        local img_p = show_back and card_bimg or card_fimg
-        if raw_type(img_p) == "string" and img_p ~= "" and raw_type(obj.load) == "function" then
-            if pcall(obj.load, "image", img_p) then
+        local img_p = show_back and (card_bimg_use==1 and card_bimg_layer or card_bimg) or (card_fimg_use==1 and card_fimg_layer or card_fimg)
+        if img_p and img_p ~= "" then
+            if require("aul2box").load_material(obj, img_p) then
                 local iw, ih = obj.getpixel()
                 if raw_type(iw) == "number" and iw > 0 and raw_type(ih) == "number" and ih > 0 then
                     local bx, by = cw_c * 0.86 * sx_f, ch_c * 0.88
@@ -5703,7 +5842,11 @@ obj.setoption("drawtarget", "framebuffer")
 --information:Aul2Box スプライト字 (外部PNGグリッド文字表・0埋め数値HUDカウンタ・カーニング/揃え対応)
 --label:Aul2Box\図形生成
 --require:2003500
+--check@sf_path_use:シートをレイヤー参照,0
 --file@sf_path:シート
+--hide@sf_path:sf_path_use==1
+--track@sf_path_layer:シートのレイヤー,1,10000,1,1
+--hide@sf_path_layer:sf_path_use==0
 --select@sf_mode:入力種=0,文字列=0,数値HUD=1
 --string@sf_txt:文字列,SCORE 012345
 --hide@sf_txt:sf_mode==1
@@ -5810,8 +5953,8 @@ if n_ch <= 0 then return end
 
 local loaded_img = false
 local sw, sh = 0, 0
-if raw_type(sf_path) == "string" and sf_path ~= "" and raw_type(obj.load) == "function" then
-    local ok_ld = pcall(obj.load, "image", sf_path)
+if (sf_path_use==1 or (type(sf_path)=="string" and sf_path~="")) and raw_type(obj.load) == "function" then
+    local ok_ld = require("aul2box").load_material(obj, (sf_path_use==1 and sf_path_layer or sf_path))
     if ok_ld then
         sw = math_floor(safe_clamp(obj.w, 0, 16384, 0))
         sh = math_floor(safe_clamp(obj.h, 0, 16384, 0))
@@ -5941,22 +6084,74 @@ end
 --group@grp_ed_path:移動軌跡線設定,true
 --hide@grp_ed_path:ed_mode~=2
 --track@ed_npts:頂点数,2,8,4,1
+--hide@ed_npts:ed_mode~=2
 --value@ed_pts:軌跡点,{-360,120,-120,-120,120,100,360,-110}
+--hide@ed_pts:ed_mode~=2
 --group@grp_ed_tr:トラックバーHUD設定,true
 --hide@grp_ed_tr:ed_mode~=4
 --track@ed_tr_slot:配信枠,1,16,1,1
+--hide@ed_tr_slot:ed_mode~=4
 --track@ed_tr_a:値A,0,100,25,0.1
+--hide@ed_tr_a:ed_mode~=4
 --track@ed_tr_b:値B,0,100,50,0.1
+--hide@ed_tr_b:ed_mode~=4
 --track@ed_tr_c:値C,0,100,75,0.1
+--hide@ed_tr_c:ed_mode~=4
 --track@ed_tr_d:値D,0,100,100,0.1
+--hide@ed_tr_d:ed_mode~=4
 --string@ed_tr_lbls:ラベルCSV,TR.A,TR.B,TR.C,TR.D
+--hide@ed_tr_lbls:ed_mode~=4
 --track@ed_tr_min:最小値,-10000,10000,0,1
+--hide@ed_tr_min:ed_mode~=4
 --track@ed_tr_max:最大値,-10000,10000,100,1
+--hide@ed_tr_max:ed_mode~=4
 --check@ed_tr_hide:出力非表示,0
+--hide@ed_tr_hide:ed_mode~=4
 --group:配色設定,false
 --color@ed_c1:主カラー,0x38bdf8
 --color@ed_c2:強調色,0xf43f5e
 --track@ed_seed:シード,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:ed_mode==4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:ed_mode==4
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:ed_mode==4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ed_mode==4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ed_mode==4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ed_mode==4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ed_mode==4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ed_mode==4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ed_mode==4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ed_mode==4
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local ed_head = ed_head
+if ease_mode and ease_mode ~= 0 and ed_mode ~= 4 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        ed_head = B.motion_ease(obj, ed_head * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -5993,7 +6188,7 @@ local layers = math_floor(safe_clamp(ed_layers, 2, 12, 6) + 0.5)
 local head_u = safe_clamp(ed_head, 0, 100, 32) * 0.01
 local z_mul  = safe_clamp(ed_zoom, 25, 300, 100) * 0.01
 local sd     = math_floor(safe_clamp(ed_seed, 1, 9999, 2026) + 0.5)
-local t      = safe_clamp(obj.time, 0, 1e6, 0)
+local t      = safe_clamp(motion_time, 0, 1e6, 0)
 if ed_auto ~= 0 then head_u = (head_u + t * 0.08) % 1.0 end
 local c1r, c1g, c1b = hex_rgb01(ed_c1)
 local c2r, c2g, c2b = hex_rgb01(ed_c2)

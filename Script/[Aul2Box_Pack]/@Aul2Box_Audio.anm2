@@ -6,17 +6,30 @@
 --group@grp_ar0:CQT設定,true
 --hide@grp_ar0:band_mode~=0
 --track@cqt_note:対象音高,0,83,24,1
+--hide@cqt_note:band_mode~=0
 --track@cqt_span:半音幅,1,24,6,1
+--hide@cqt_span:band_mode~=0
 --group@grp_ar1:音階設定,true
 --hide@grp_ar1:band_mode~=1
 --select@chroma_pc:対象音名=0,C音=0,C#音=1,D音=2,D#音=3,E音=4,F音=5,F#音=6,G音=7,G#音=8,A音=9,A#音=10,B音=11,全音最大=12
+--hide@chroma_pc:band_mode~=1
 --group@grp_ar2:ビート設定,true
 --hide@grp_ar2:band_mode~=2
 --track@beat_decay:減衰速度,1,20,7.5,0.2
+--hide@beat_decay:band_mode~=2
 --check@beat_bpm_sync:BPM補助,1
+--hide@beat_bpm_sync:band_mode~=2
+--select@bpm_source:BPM参照元=0,音声から自動検出=0,プロジェクトBPM=1,参照レイヤー指定=2
+--hide@bpm_source:band_mode~=2
+--hide@bpm_source:beat_bpm_sync==0
+--track@bpm_layer:BPM参照レイヤー,1,10000,1,1
+--hide@bpm_layer:bpm_source~=2
+--hide@bpm_layer:band_mode~=2
+--hide@bpm_layer:beat_bpm_sync==0
 --group@grp_ar3:帯域設定,true
 --hide@grp_ar3:band_mode~=3
 --select@env_band:対象帯域=0,低音域=0,中音域=1,高音域=2,全帯域=3
+--hide@env_band:band_mode~=3
 --group:応答動力学,true
 --track@sens:感度,0.1,10,2.2,0.05
 --track@thresh:しきい値,0,1,0.08,0.01
@@ -217,6 +230,10 @@ local dt = 1.0 / fps
 local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
 local function eval_bpm_pulse(scene_t)
+    if G and G.media_tempo then
+        local beat = G.media_tempo(obj,bpm_source,bpm_layer,scene_t)
+        if beat then return math_max(0.0,1.0-(beat%1.0)*4.0) end
+    end
     if type(obj.getinfo) ~= "function" then return 0.0 end
     local ok_bl, bl = pcall(obj.getinfo, "bpm_list")
     if ok_bl and type(bl) == "table" and #bl > 0 then
@@ -274,6 +291,7 @@ local frame_changed = new_range or (frame ~= st.last_frame)
 if not is_ref and new_range then st.first, st.duration = first, duration end
 local param_sig = string.format("%d:%.3f:%.3f:%d:%.3f:%d:%d:%.4f:%.4f:%d:%.3f:%.3f:%.3f",
     bmode, cnote, cspan, cpc, bdec, (beat_bpm_sync ~= 0) and 1 or 0, eband, sv, thv, (use_log ~= 0) and 1 or 0, df, dz, dr)
+param_sig = param_sig .. ":" .. bpm_source .. ":" .. bpm_layer
 local param_changed = (param_sig ~= st.last_sig)
 local is_seek = frame_changed and (not is_ref) and (new_range or frame ~= st.last_frame + 1 or frame == 0)
 
@@ -407,7 +425,7 @@ if frame_changed or param_changed or not st.f_bins84 then
     if cur_bins then st.cur_bins = cur_bins end
     local onset_all = flux_all / 18.0
     if not eff_seek and nat_res and (nat_res.onset or 0.0) > 0.5 then onset_all = math_max(onset_all, 1.0) end
-    if beat_bpm_sync ~= 0 then
+    if bmode == 2 and beat_bpm_sync ~= 0 then
         local scene_t = ((type(obj.frame_s) == "number") and ((obj.frame_s + frame) * dt)) or safe_clamp(obj.time, 0.0, 1e6, frame * dt)
         local bp = eval_bpm_pulse(scene_t)
         if bp > 0.0 then
@@ -504,6 +522,20 @@ end
 --track@bus_foff:時間ズレF,-30,30,0,1
 --check@beat_bpm_sync:BPM補助,1
 --check@pub_on:配信有効,1
+--hide@bus_ch:pub_on==0
+--hide@sens:pub_on==0
+--hide@beat_decay:pub_on==0
+--hide@bus_fmin:pub_on==0
+--hide@bus_fmax:pub_on==0
+--hide@bus_foff:pub_on==0
+--hide@beat_bpm_sync:pub_on==0
+--select@bpm_source:BPM参照元=0,音声から自動検出=0,プロジェクトBPM=1,参照レイヤー指定=2
+--hide@bpm_source:pub_on==0
+--hide@bpm_source:beat_bpm_sync==0
+--track@bpm_layer:BPM参照レイヤー,1,10000,1,1
+--hide@bpm_layer:bpm_source~=2
+--hide@bpm_layer:pub_on==0
+--hide@bpm_layer:beat_bpm_sync==0
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -552,6 +584,10 @@ local dt = 1.0 / fps
 local is_ref = (type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
 
 local function eval_bpm_pulse(scene_t)
+    if G and G.media_tempo then
+        local beat = G.media_tempo(obj,bpm_source,bpm_layer,scene_t)
+        if beat then return math_max(0.0,1.0-(beat%1.0)*4.0) end
+    end
     if type(obj.getinfo) ~= "function" then return 0.0 end
     local ok_bl, bl = pcall(obj.getinfo, "bpm_list")
     if ok_bl and type(bl) == "table" and #bl > 0 then
@@ -609,6 +645,7 @@ local new_range = first ~= st.first or duration ~= st.duration
 local frame_changed = new_range or (frame ~= st.last_frame)
 if not is_ref and new_range then st.first, st.duration = first, duration end
 local param_sig = string.format("%.4f:%.3f:%.1f:%.1f:%d:%d", sv, bdec, fmin_hz, fmax_hz, foff, (beat_bpm_sync ~= 0) and 1 or 0)
+param_sig = param_sig .. ":" .. bpm_source .. ":" .. bpm_layer
 local param_changed = (param_sig ~= st.last_sig)
 local is_seek = frame_changed and (not is_ref) and (new_range or frame ~= st.last_frame + 1 or frame == 0)
 
@@ -866,6 +903,12 @@ _G._AUL2_BUS.audio[ch] = out_bus_data or { rms = 0, peak = 0, bass = 0, mid = 0,
 -- A delayed sample is still valid for the current scene frame.
 local published = _G._AUL2_BUS.audio[ch]
 published.scene_id = obj.scene_id
+published.beat_position, published.bpm, published.bpm_layer, published.source_bpm = nil, nil, nil, nil
+if beat_bpm_sync ~= 0 and G and G.media_tempo then
+    local time = (safe_clamp(obj.frame_s,0,1e8,0) + (published.frame or frame)) * dt
+    published.beat_position, published.bpm, published.bpm_layer, published.source_bpm =
+        G.media_tempo(obj,bpm_source,bpm_layer,time)
+end
 published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + frame) or nil
 
 @画像波形
@@ -876,6 +919,7 @@ published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + fra
 --group@grp_iw0:2D設定,true
 --hide@grp_iw0:iw_mode~=0
 --select@iw_dir:方向=0,下から上=0,上から下=1,右から左=2,左から右=3
+--hide@iw_dir:iw_mode~=0
 --group:波形分割,true
 --track@iw_wdiv:横分割,2,64,20,1
 --track@iw_hdiv:縦分割,1,48,12,1
@@ -892,9 +936,45 @@ published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + fra
 --group@grp_iw3:3D設定,true
 --hide@grp_iw3:iw_mode==0
 --track@iw_depth:奥行半径,10,1200,140,2
+--hide@iw_depth:iw_mode==0
 --track@iw_pitch:俯角,-85,85,20,0.5
+--hide@iw_pitch:iw_mode==0
 --track@iw_yaw:旋回角,-360,360,24,0.5
+--hide@iw_yaw:iw_mode==0
 --track@iw_spin:自動回転,-180,180,18,0.5
+--hide@iw_spin:iw_mode==0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:iw_mode==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:iw_mode==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:iw_mode==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:iw_mode==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:iw_mode==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:iw_mode==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:iw_mode==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:iw_mode==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:iw_mode==0
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and iw_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -931,7 +1011,7 @@ local pitch = safe_clamp(iw_pitch, -85.0, 85.0, 20.0) * DEG2RAD
 local yaw   = safe_clamp(iw_yaw, -360.0, 360.0, 24.0) * DEG2RAD
 local spin  = safe_clamp(iw_spin, -180.0, 180.0, 18.0) * DEG2RAD
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
-local t     = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local t     = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 
 local n_bins = (mode == 0 and dir >= 2) and hdiv or wdiv
 if n_bins < 2 then n_bins = 2 end

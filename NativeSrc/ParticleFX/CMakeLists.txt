@@ -11,6 +11,12 @@ if(PARTICLEFX_AVX2)
     aul2_mark_avx2_sources(${PARTICLEFX_AVX2})
 endif()
 
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       cs_5_0 field_hash g_pt_field_hash_dxbc pt_field_hash_dxbc.hpp)
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       cs_5_0 field_contact g_pt_field_contact_dxbc pt_field_contact_dxbc.hpp)
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       cs_5_0 field_advance g_pt_field_advance_dxbc pt_field_advance_dxbc.hpp)
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       cs_5_0 field_cs              g_pt_field_cs_dxbc           pt_field_cs_dxbc.hpp)
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       vs_5_0 field_vs              g_pt_field_vs_dxbc           pt_field_vs_dxbc.hpp)
+aul2_compile_hlsl(ParticleFX shaders/pt_field.hlsl       ps_5_0 field_ps              g_pt_field_ps_dxbc           pt_field_ps_dxbc.hpp)
 aul2_compile_hlsl(ParticleFX shaders/pt_init.hlsl        cs_5_0 csmain                g_pt_init_cs_dxbc            pt_init_dxbc.hpp)
 aul2_compile_hlsl(ParticleFX shaders/pt_init.hlsl        cs_5_0 cs_layer_collect      g_pt_layer_collect_cs_dxbc   pt_layer_collect_dxbc.hpp)
 aul2_compile_hlsl(ParticleFX shaders/pt_init.hlsl        cs_5_0 cs_emit_layer_rgb     g_pt_emit_layer_rgb_cs_dxbc  pt_emit_layer_rgb_dxbc.hpp)
@@ -67,7 +73,7 @@ if(AUL2_BUILD_TESTS)
         PREFIX ""
         OUTPUT_NAME "SmartFX"
         SUFFIX ".aux2"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/depth_bridge"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:test_particlefx_d3d11>/depth_bridge"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/depth_bridge"
         ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/depth_bridge"
     )

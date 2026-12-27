@@ -1,4 +1,5 @@
 @3Dモデル
+--hidemenu
 --information:Aul2Box 3Dモデル (OBJ/PMD読込・DQスキン変形・PBR立体・PCF軟影・凹凸法線・布光沢・AgX)
 --label:Aul2Box\3D図形
 --require:2003500
@@ -6,11 +7,15 @@
 --group@grp_mfile:読込設定,true
 --hide@grp_mfile:fmt_mode>1
 --file@model_file:モデル
+--hide@model_file:fmt_mode>1
 --track@model_scale:倍率,0.01,100,1.0,0.01
+--hide@model_scale:fmt_mode>1
 --check@auto_norm:正規化,1
+--hide@auto_norm:fmt_mode>1
 --group@grp_dq:DQスキン,true
 --hide@grp_dq:fmt_mode~=2
 --track@dq_twist:捩じり角,0,180,45,1
+--hide@dq_twist:fmt_mode~=2
 --group@grp_xform:変形と骨格,false
 --track@scale_x:X倍率,0.01,10,1.0,0.01
 --track@scale_y:Y倍率,0.01,10,1.0,0.01
@@ -23,16 +28,18 @@
 --trackgroup@bone_rx,bone_ry,bone_rz:ボーン回転
 --group:質感設定,true
 --select@render_style:描画形式=0,PBR面=0,線画=1,点群=2,シルエット=3,モーション点線面=4
---check@sync_cam:3Dカメラ直描,0
+--select@sync_cam:3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
 --color@mat_albedo:基本色,0xd8e2f0
 --track@mat_metallic:金属度,0,1,0.25,0.01
 --track@mat_rough:粗さ,0.05,1,0.32,0.01
 --track@mat_aniso:異方性,-0.95,0.95,0,0.01
 --track@mat_clearcoat:表面光沢,0,1,0.15,0.01
 --track@mat_sheen:布光沢,0,1,0.0,0.01
+--hide@mat_sheen:sync_cam==1
 --track@mat_irid:虹彩強度,0,1,0,0.01
 --track@mat_film_nm:薄膜厚,50,1500,420,5
 --track@mat_bump:凹凸法線,0,3,0.0,0.02
+--hide@mat_bump:sync_cam==1
 --track@mat_emit:発光量,0,5,0,0.05
 --color@mat_emit_col:発光色,0x38bdf8
 --track@subdiv_lvl:細分割,0,3,0,1
@@ -47,19 +54,33 @@
 --group@grp_objm:モーション点線面,true
 --hide@grp_objm:render_style~=4
 --track@obj_prog:進行度,-100,100,100,0.5
+--hide@obj_prog:render_style~=4
 --track@obj_delay:時差幅,0,95,45,0.5
+--hide@obj_delay:render_style~=4
 --check@obj_shuffle:順序乱数,0
+--hide@obj_shuffle:render_style~=4
 --track@obj_namp:ノイズ変位,0,3,0.0,0.01
+--hide@obj_namp:render_style~=4
 --track@obj_nfreq:ノイズ細か,0.1,10,1.8,0.05
+--hide@obj_nfreq:render_style~=4
 --track@obj_nwind:ノイズ風速,-5,5,0.8,0.05
+--hide@obj_nwind:render_style~=4
 --track@obj_fopac:面不透明,0,100,65,1
+--hide@obj_fopac:render_style~=4
 --color@obj_fcol:面カラー,0x38bdf8
+--hide@obj_fcol:render_style~=4
 --track@obj_eopac:線不透明,0,100,90,1
+--hide@obj_eopac:render_style~=4
 --track@obj_ewidth:線太さ,0.5,12,1.8,0.1
+--hide@obj_ewidth:render_style~=4
 --color@obj_ecol:線カラー,0xe0f2fe
+--hide@obj_ecol:render_style~=4
 --track@obj_vopac:点不透明,0,100,100,1
+--hide@obj_vopac:render_style~=4
 --track@obj_vsize:点サイズ,1,24,4.0,0.2
+--hide@obj_vsize:render_style~=4
 --color@obj_vcol:点カラー,0xfbbf24
+--hide@obj_vcol:render_style~=4
 --group:描画設定,true
 --track@res_w:出力幅,64,2048,512,8
 --track@res_h:出力高,64,2048,512,8
@@ -90,24 +111,20 @@
 --hide@rim_col:render_style>0
 --check@cast_shadow:影有効,1
 --hide@cast_shadow:render_style>0
---hide@cast_shadow:sync_cam==1
 --check@show_floor:影受床面,0
 --hide@show_floor:render_style>0
---hide@show_floor:sync_cam==1
 --track@ibl_int:環境光,0,5,0.85,0.05
 --hide@ibl_int:render_style==1
 --hide@ibl_int:render_style==2
 --hide@ibl_int:render_style==3
 --select@tonemap:色調=0,AgX=0,強AgX=1,中立=2,ACES=3,線形sRGB=4
 --hide@tonemap:render_style>0
---hide@tonemap:sync_cam==1
 --track@agx_punchy:AgX強調,0,1,0.35,0.01
 --hide@agx_punchy:tonemap~=0
 --hide@agx_punchy:render_style>0
 --hide@agx_punchy:sync_cam==1
 --track@exposure:露出,-4,4,0,0.05
 --hide@exposure:render_style>0
---hide@exposure:sync_cam==1
 --check@bg_trans:背景透過,1
 --hide@bg_trans:render_style>0
 --hide@bg_trans:sync_cam==1
@@ -116,6 +133,25 @@
 --track@rot_z:Z回転,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 --track@auto_spin:自動回転,-720,720,30,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:render_style~=4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@m3d_emit_model:
 Texture2D src    : register(t0);
@@ -146,6 +182,20 @@ float4 m3d_emit_model(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     return float4(outRgb * a, a);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local obj_prog = obj_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    if render_style ~= 4 or timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if render_style == 4 and timing_scope ~= 1 then
+        obj_prog = B.motion_ease(obj, math.abs(obj_prog) * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * (obj_prog < 0 and -100 or 100)
+    end
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -214,8 +264,8 @@ local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
 end
 
 local rstyle = math_floor(safe_clamp(render_style, 0, 4, 0))
-local cam_sync = (sync_cam ~= 0 and sync_cam ~= false)
-local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local cam_sync, mesh_eye = B.host_mesh_view(obj, sync_cam)
+local t_now = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 
 -- AviUtl2 also binds the UI controls as locals. Keep mesh construction
@@ -595,6 +645,19 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
+if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
+    if B.draw_mesh_pbr(obj,verts,idx,{
+        width=out_w,height=out_h,cam_scale=out_h*0.32,
+        albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
+        anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
+        emit_hex=mat_emit_col,emissive_boost=emit_v,
+        key_azim=90-light_az,key_elev=light_el,key_intensity=l_int,key_hex=light_col,
+        ibl_intensity=ibl_v,cast_shadows=cast_shadow==1 or cast_shadow==true,
+        rim_intensity=rim_int,rim_hex=rim_col,ground_plane=show_floor==1 or show_floor==true,
+        tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
+    }) then return end
+end
+
 if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
     local sheen_v = safe_clamp(mat_sheen, 0.0, 1.0, 0.0)
     local bump_v = safe_clamp(mat_bump, 0.0, 3.0, 0.0)
@@ -731,7 +794,7 @@ local function draw_progressive()
             local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
             if is_rev then lp = 1.0 - lp end
             if lp > 1e-3 then
-                local sc_f = lp * lp * (3.0 - 2.0 * lp)
+                local sc_f = custom_ease and lp or lp * lp * (3.0 - 2.0 * lp)
                 local b0, b1, b2 = idx[ti*3+1]*3, idx[ti*3+2]*3, idx[ti*3+3]*3
                 local x0, y0, z0 = mv[b0+1], mv[b0+2], mv[b0+3]
                 local x1, y1, z1 = mv[b1+1], mv[b1+2], mv[b1+3]
@@ -757,10 +820,10 @@ local function draw_progressive()
                 local sx1, sy1, sz1 = project_pt(x1, y1, z1)
                 local sx2, sy2, sz2 = project_pt(x2, y2, z2)
                 ftn = ftn + 1
-                ftris[ftn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb, fa }
+                ftris[ftn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb, fa }
             end
         end
-        if not cam_sync and ftn > 1 then tbl_sort(ftris, sort_asc_z1) end
+        if ftn > 1 then tbl_sort(ftris, sort_asc_z1) end
         local tverts, tvn = {}, 0
         for i = 1, ftn do
             local tr = ftris[i]
@@ -875,7 +938,7 @@ for i = 1, #idx, 3 do
     if nl > 1e-8 then
         nx, ny, nz = nx/nl, ny/nl, nz/nl
         local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
-        local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
+        local vx_c, vy_c, vz_c = mesh_eye:direction(cx,cy,cz,world_sc,c_dist)
         local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
         vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
         if cam_sync or is_sil or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
@@ -893,11 +956,11 @@ for i = 1, #idx, 3 do
             local sx0, sy0, sz0 = project_pt(x0, y0, z0)
             local sx1, sy1, sz1 = project_pt(x1, y1, z1)
             local sx2, sy2, sz2 = project_pt(x2, y2, z2)
-            tn = tn + 1; tris[tn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
+            tn = tn + 1; tris[tn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
         end
     end
 end
-if not cam_sync and tn > 1 then tbl_sort(tris, sort_asc_z1) end
+if tn > 1 then tbl_sort(tris, sort_asc_z1) end
 local tverts, tvn = {}, 0
 for i = 1, tn do
     local tr = tris[i]
@@ -908,14 +971,18 @@ end
 if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 
 @基本3D立体
+--hidemenu
 --information:Aul2Box 基本3D立体 (球体/直方体/トーラス/正多面体/二十六面体/立方体格子・3Dカメラ直描・PBR・SDF)
 --label:Aul2Box\3D図形
 --require:2003500
 --select@prim_kind:形状種別=0,球体=0,直方体=1,トーラス=2,正四面体=3,正六面体=4,正八面体=5,正十二面=6,正二十面=7,SDFレイマーチCSG=8,二十六面体=9,立方体格子=10
+--select@prim_cam3d:3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
 --group@grp_prim_m:立体寸法,true
 --hide@grp_prim_m:prim_kind==8
 --hide@grp_prim_m:prim_kind==10
 --track@prim_rad:半径,0.1,5.0,1.15,0.05
+--hide@prim_rad:prim_kind==8
+--hide@prim_rad:prim_kind==10
 --hide@prim_rad:prim_kind==1
 --track@prim_segs:経度分割,8,64,32,1
 --hide@prim_segs:prim_kind==1
@@ -926,67 +993,146 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --group@grp_box:直方設定,true
 --hide@grp_box:prim_kind~=1
 --track@cb_sx:幅X,0.1,5.0,1.5,0.05
+--hide@cb_sx:prim_kind~=1
 --track@cb_sy:高さY,0.1,5.0,1.5,0.05
+--hide@cb_sy:prim_kind~=1
 --track@cb_sz:奥行Z,0.1,5.0,1.5,0.05
+--hide@cb_sz:prim_kind~=1
 --trackgroup@cb_sx,cb_sy,cb_sz:直方寸法
 --group@grp_tor:円環設定,true
 --hide@grp_tor:prim_kind~=2
 --track@tr_minor:断面半径,0.05,2.5,0.36,0.02
+--hide@tr_minor:prim_kind~=2
 --group@grp_ico26:二十六面体,true
 --hide@grp_ico26:prim_kind~=9
 --track@prim_cut:切込量,0,100,42,0.5
+--hide@prim_cut:prim_kind~=9
 --color@prim_c2:斜面色,0x38bdf8
+--hide@prim_c2:prim_kind~=9
 --color@prim_c3:角面色,0xf43f5e
+--hide@prim_c3:prim_kind~=9
 --group@grp_cgrid:立方体格子,true
 --hide@grp_cgrid:prim_kind~=10
 --track@cg_nx:X個数,1,12,4,1
+--hide@cg_nx:prim_kind~=10
 --track@cg_ny:Y個数,1,12,4,1
+--hide@cg_ny:prim_kind~=10
 --track@cg_nz:Z個数,1,12,4,1
+--hide@cg_nz:prim_kind~=10
 --trackgroup@cg_nx,cg_ny,cg_nz:格子数
 --track@cg_size:立方サイズ,0.05,2.0,0.28,0.01
+--hide@cg_size:prim_kind~=10
 --track@cg_spread:広がり間隔,0.1,3.0,0.55,0.02
+--hide@cg_spread:prim_kind~=10
 --group@grp_sdf:SDF設定,true
 --hide@grp_sdf:prim_kind~=8
 --select@sdf_preset:場面=0,虹彩メタ球=0,水晶プリズム=1,無限ジャイロ=2,捩れ巨石=3
+--hide@sdf_preset:prim_kind~=8
 --track@sdf_speed:速度,-4,4,1.0,0.05
+--hide@sdf_speed:prim_kind~=8
 --track@sdf_blend_k:CSG滑度,0.02,1.5,0.45,0.01
+--hide@sdf_blend_k:prim_kind~=8
 --track@sdf_twist:捩れ,-2,2,0.0,0.02
+--hide@sdf_twist:prim_kind~=8
 --track@sdf_rep:反復幅,1.8,6.0,2.8,0.05
+--hide@sdf_rep:prim_kind~=8
 --hide@sdf_rep:sdf_preset~=2
 --track@sdf_ior:屈折率,1.05,2.4,1.48,0.01
+--hide@sdf_ior:prim_kind~=8
+--hide@sdf_ior:prim_cam3d==1
 --hide@sdf_ior:sdf_preset~=1
 --track@sdf_glow:体積発光,0,4,0.45,0.02
+--hide@sdf_glow:prim_kind~=8
+--track@sdf_cam_dist:SDF距離（0で共通）,0,14,0,0.05
+--hide@sdf_cam_dist:prim_kind~=8
+--hide@sdf_cam_dist:prim_cam3d==1
+--track@sdf_cam_fov:SDF視野角（0で共通）,0,110,0,0.5
+--hide@sdf_cam_fov:prim_kind~=8
+--hide@sdf_cam_fov:prim_cam3d==1
+--check@sdf_view:SDF専用の角度,0
+--hide@sdf_view:prim_kind~=8
+--track@sdf_pitch:SDFカメラ仰角,-75,75,15,0.1
+--hide@sdf_pitch:prim_kind~=8
+--hide@sdf_pitch:prim_cam3d==1
+--hide@sdf_pitch:sdf_view==0
+--track@sdf_mesh_x:SDF立体X回転,-3600,3600,15,0.1
+--hide@sdf_mesh_x:prim_kind~=8
+--hide@sdf_mesh_x:prim_cam3d==2
+--hide@sdf_mesh_x:sdf_view==0
+--check@sdf_override:SDF専用の質感と照明,0
+--hide@sdf_override:prim_kind~=8
+--track@sdf_mat_metallic:SDF金属度,0,1,0.25,0.01
+--hide@sdf_mat_metallic:prim_kind~=8
+--hide@sdf_mat_metallic:sdf_override==0
+--track@sdf_mat_rough:SDF粗さ,0.05,1,0.32,0.01
+--hide@sdf_mat_rough:prim_kind~=8
+--hide@sdf_mat_rough:sdf_override==0
+--track@sdf_mat_irid:SDF虹彩強度,0,1,0,0.01
+--hide@sdf_mat_irid:prim_kind~=8
+--hide@sdf_mat_irid:sdf_override==0
+--track@sdf_mat_film_nm:SDF薄膜厚,100,1200,420,5
+--hide@sdf_mat_film_nm:prim_kind~=8
+--hide@sdf_mat_film_nm:sdf_override==0
+--track@sdf_light_az:SDF光方位,-180,180,38,0.5
+--hide@sdf_light_az:prim_kind~=8
+--hide@sdf_light_az:sdf_override==0
+--track@sdf_light_el:SDF光仰角,-20,89,48,0.5
+--hide@sdf_light_el:prim_kind~=8
+--hide@sdf_light_el:sdf_override==0
+--select@sdf_tonemap:SDF色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--hide@sdf_tonemap:prim_kind~=8
+--hide@sdf_tonemap:sdf_override==0
+--track@sdf_exposure:SDF露出,-3.3,2,0,0.05
+--hide@sdf_exposure:prim_kind~=8
+--hide@sdf_exposure:sdf_override==0
+--check@sdf_bg_trans:SDF背景透過,1
+--hide@sdf_bg_trans:prim_kind~=8
+--hide@sdf_bg_trans:prim_cam3d==1
+--hide@sdf_bg_trans:sdf_override==0
 --group:質感設定,true
 --color@mat_albedo:基本色,0xd8e2f0
 --track@mat_metallic:金属度,0,1,0.25,0.01
+--hide@mat_metallic:prim_kind==8
+--hide@mat_metallic:wireframe==1
 --track@mat_rough:粗さ,0.05,1,0.32,0.01
+--hide@mat_rough:prim_kind==8
+--hide@mat_rough:wireframe==1
 --track@mat_aniso:異方性,-0.95,0.95,0,0.01
 --hide@mat_aniso:prim_kind==8
 --track@mat_clearcoat:表面光沢,0,1,0.15,0.01
 --hide@mat_clearcoat:prim_kind==8
 --track@mat_irid:虹彩強度,0,1,0,0.01
+--hide@mat_irid:prim_kind==8
+--hide@mat_irid:wireframe==1
 --track@mat_film_nm:薄膜厚,50,1500,420,5
+--hide@mat_film_nm:prim_kind==8
+--hide@mat_film_nm:wireframe==1
 --track@mat_emit:発光量,0,5,0,0.05
 --hide@mat_emit:prim_kind==8
 --color@mat_emit_col:発光色,0x38bdf8
 --track@subdiv_lvl:細分割,0,3,0,1
 --hide@subdiv_lvl:prim_kind==8
+--hide@subdiv_lvl:prim_kind==10
 --check@wireframe:線画表示,0
 --hide@wireframe:prim_kind==8
 --hide@mat_aniso:wireframe==1
 --hide@mat_clearcoat:wireframe==1
 --group:描画設定,true
---check@prim_cam3d:3Dカメラ直描,0
---hide@prim_cam3d:prim_kind==8
 --track@res_w:出力幅,64,3840,512,8
 --track@res_h:出力高,64,2160,512,8
 --trackgroup@res_w,res_h:出力寸法
 --track@cam_dist:距離,1.2,20,4.2,0.05
 --hide@cam_dist:prim_cam3d==1
+--hide@cam_dist:prim_kind==8
 --track@cam_fov:視野角,15,120,42,0.5
 --hide@cam_fov:prim_cam3d==1
+--hide@cam_fov:prim_kind==8
 --track@light_az:光方位,-180,180,38,0.5
+--hide@light_az:prim_kind==8
+--hide@light_az:wireframe==1
 --track@light_el:光仰角,-89,89,48,0.5
+--hide@light_el:prim_kind==8
+--hide@light_el:wireframe==1
 --track@light_int:光源強度,0,20,4.5,0.1
 --hide@light_int:prim_kind==8
 --hide@light_int:wireframe==1
@@ -1000,13 +1146,37 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --hide@ibl_int:prim_kind==8
 --hide@ibl_int:wireframe==1
 --select@tonemap:色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--hide@tonemap:prim_kind==8
+--hide@tonemap:wireframe==1
 --track@exposure:露出,-4,4,0,0.05
+--hide@exposure:prim_kind==8
+--hide@exposure:wireframe==1
 --check@bg_trans:背景透過,1
+--hide@bg_trans:prim_kind==8
+--hide@bg_trans:wireframe==1
+--hide@bg_trans:prim_cam3d==1
 --track@rot_x:X回転,-3600,3600,15,0.5
+--hide@rot_x:prim_kind==8
 --track@rot_y:Y回転,-3600,3600,0,0.5
 --track@rot_z:Z回転,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 --track@auto_spin:自動回転,-720,720,30,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@m3d_emit_prim:
 Texture2D src    : register(t0);
@@ -1037,6 +1207,13 @@ float4 m3d_emit_prim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(outRgb * a, a);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1261,15 +1438,32 @@ local function make_cube_lattice(nx, ny, nz, csz, spread)
 end
 
 local pk = math_floor(safe_clamp(prim_kind, 0, 10, 0))
+local cam3d_p, mesh_eye = B.host_mesh_view(obj, prim_cam3d)
+local mat_metallic, mat_rough, mat_irid, mat_film_nm = mat_metallic, mat_rough, mat_irid, mat_film_nm
+local light_az, light_el, tonemap, exposure, bg_trans = light_az, light_el, tonemap, exposure, bg_trans
+local rot_x, mat_emit, wireframe, subdiv_lvl = rot_x, mat_emit, wireframe, subdiv_lvl
 if pk == 8 then
+    if sdf_view == 1 or sdf_view == true then rot_x = cam3d_p and sdf_mesh_x or sdf_pitch end
+    if sdf_override == 1 or sdf_override == true then
+        mat_metallic, mat_rough = sdf_mat_metallic, sdf_mat_rough
+        mat_irid, mat_film_nm = sdf_mat_irid, sdf_mat_film_nm
+        light_az, light_el = sdf_light_az, sdf_light_el
+        tonemap, exposure, bg_trans = sdf_tonemap, sdf_exposure, sdf_bg_trans
+    end
+    mat_emit, wireframe, subdiv_lvl = sdf_glow, 0, 0
+end
+if pk == 8 and not cam3d_p then
     local sw = math_floor(safe_clamp(res_w, 64, 3840, 1280))
     local sh = math_floor(safe_clamp(res_h, 64, 2160, 720))
     obj.setoption("drawtarget", "tempbuffer", sw, sh)
     obj.clearbuffer("tempbuffer", sw, sh)
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
-    local t_s = safe_clamp(obj.time, 0.0, 1e6, 0.0)
-    local dist_s = safe_clamp(cam_dist, 1.5, 14.0, 4.2)
+    local t_s = safe_clamp(motion_time, 0.0, 1e6, 0.0)
+    local dist_override = safe_clamp(sdf_cam_dist, 0, 14.0, 0)
+    local fov_override = safe_clamp(sdf_cam_fov, 0, 110.0, 0)
+    local dist_s = safe_clamp(dist_override > 0 and dist_override or cam_dist, 1.5, 14.0, 4.2)
+    local fov_s = safe_clamp(fov_override > 0 and fov_override or cam_fov, 20.0, 110.0, 45.0)
     local yaw = (safe_clamp(rot_y, -3600.0, 3600.0, 25.0) + safe_clamp(auto_spin, -720.0, 720.0, 18.0) * t_s) * DEG2RAD
     local pit = safe_clamp(rot_x, -75.0, 75.0, 14.0) * DEG2RAD
     local roll_rad = safe_clamp(rot_z, -3600.0, 3600.0, 0.0) * DEG2RAD
@@ -1288,7 +1482,7 @@ if pk == 8 then
             math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
             cx, cy, cz,
             0.0, 0.0, 0.0,
-            safe_clamp(cam_fov, 20.0, 110.0, 45.0),
+            fov_s,
             safe_clamp(sdf_blend_k, 0.02, 1.5, 0.45),
             safe_clamp(sdf_twist, -2.0, 2.0, 0.0),
             safe_clamp(sdf_rep, 1.8, 6.0, 2.8),
@@ -1312,7 +1506,7 @@ if pk == 8 then
             preset         = math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
             cam_x = cx, cam_y = cy, cam_z = cz,
             tgt_x = 0.0, tgt_y = 0.0, tgt_z = 0.0,
-            fov            = safe_clamp(cam_fov, 20.0, 110.0, 45.0),
+            fov            = fov_s,
             blend_k        = safe_clamp(sdf_blend_k, 0.02, 1.5, 0.45),
             twist          = safe_clamp(sdf_twist, -2.0, 2.0, 0.0),
             repeat_span    = safe_clamp(sdf_rep, 1.8, 6.0, 2.8),
@@ -1334,33 +1528,35 @@ if pk == 8 then
     return
 end
 
-local rad = safe_clamp(prim_rad, 0.1, 5.0, 1.15)
-local segs = math_floor(safe_clamp(prim_segs, 8, 64, 32))
-local rings = math_floor(safe_clamp(prim_rings, 6, 48, 20))
-local p_cut = safe_clamp(prim_cut, 0.0, 100.0, 42.0)
+local function make_primitive()
+    local rad = safe_clamp(prim_rad, 0.1, 5.0, 1.15)
+    local segs = math_floor(safe_clamp(prim_segs, 8, 64, 32))
+    local rings = math_floor(safe_clamp(prim_rings, 6, 48, 20))
+    local p_cut = safe_clamp(prim_cut, 0.0, 100.0, 42.0)
+    local g_nx = math_floor(safe_clamp(cg_nx, 1, 12, 4))
+    local g_ny = math_floor(safe_clamp(cg_ny, 1, 12, 4))
+    local g_nz = math_floor(safe_clamp(cg_nz, 1, 12, 4))
+    local g_sz = safe_clamp(cg_size, 0.05, 2.0, 0.28)
+    local g_sp = safe_clamp(cg_spread, 0.1, 3.0, 0.55)
+    if pk == 0 then
+        return make_sphere(rad, segs, rings)
+    elseif pk == 1 then
+        return make_box(safe_clamp(cb_sx, 0.1, 5.0, 1.5), safe_clamp(cb_sy, 0.1, 5.0, 1.5), safe_clamp(cb_sz, 0.1, 5.0, 1.5))
+    elseif pk == 2 then
+        return make_torus(rad, safe_clamp(tr_minor, 0.05, 2.5, 0.36), segs, rings)
+    elseif pk == 8 then
+        return B.sdf_mesh(sdf_preset,motion_time*sdf_speed,sdf_blend_k,sdf_twist,sdf_rep)
+    elseif pk == 9 then
+        return make_rhombicuboctahedron(rad, p_cut)
+    elseif pk == 10 then
+        return make_cube_lattice(g_nx, g_ny, g_nz, g_sz, g_sp)
+    else
+        return make_platonic(pk - 3, rad)
+    end
+end
+local verts, idx, face_grp = make_primitive()
 local c2r, c2g, c2b = unpack_rgb01(prim_c2)
 local c3r, c3g, c3b = unpack_rgb01(prim_c3)
-local g_nx = math_floor(safe_clamp(cg_nx, 1, 12, 4))
-local g_ny = math_floor(safe_clamp(cg_ny, 1, 12, 4))
-local g_nz = math_floor(safe_clamp(cg_nz, 1, 12, 4))
-local g_sz = safe_clamp(cg_size, 0.05, 2.0, 0.28)
-local g_sp = safe_clamp(cg_spread, 0.1, 3.0, 0.55)
-local cam3d_p = (prim_cam3d ~= 0 and prim_cam3d ~= false)
-
-local verts, idx, face_grp
-if pk == 0 then
-    verts, idx = make_sphere(rad, segs, rings)
-elseif pk == 1 then
-    verts, idx = make_box(safe_clamp(cb_sx, 0.1, 5.0, 1.5), safe_clamp(cb_sy, 0.1, 5.0, 1.5), safe_clamp(cb_sz, 0.1, 5.0, 1.5))
-elseif pk == 2 then
-    verts, idx = make_torus(rad, safe_clamp(tr_minor, 0.05, 2.5, 0.36), segs, rings)
-elseif pk == 9 then
-    verts, idx, face_grp = make_rhombicuboctahedron(rad, p_cut)
-elseif pk == 10 then
-    verts, idx = make_cube_lattice(g_nx, g_ny, g_nz, g_sz, g_sp)
-else
-    verts, idx = make_platonic(pk - 3, rad)
-end
 
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
@@ -1371,7 +1567,7 @@ if subdiv > 0 and pk ~= 10 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "f
     end
 end
 
-local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
 for i = 1, #verts, 3 do
     verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
@@ -1389,6 +1585,19 @@ local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
 local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
+
+if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
+    if B.draw_mesh_pbr(obj,verts,idx,{
+        width=out_w,height=out_h,cam_scale=out_h*0.30,
+        albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
+        anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
+        emit_hex=mat_emit_col,emissive_boost=emit_v,
+        key_azim=90-light_az,key_elev=light_el,key_intensity=l_int,key_hex=light_col,
+        ibl_intensity=ibl_v,cast_shadows=cast_shadow==1 or cast_shadow==true,
+        facet2=prim_c2,facet3=prim_c3,ground_plane=false,
+        tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
+    },face_grp) then return end
+end
 
 if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
     local rendered, sc, sc_gc = false, nil, nil
@@ -1498,61 +1707,64 @@ if wireframe ~= 0 then
     return
 end
 
-local tris, tn = {}, 0
-local ti_cnt = 0
-for i = 1, #idx, 3 do
-    ti_cnt = ti_cnt + 1
-    local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
-    local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
-    local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
-    local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
-    local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
-    local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
-    local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
-    if nl > 1e-8 then
-        nx, ny, nz = nx/nl, ny/nl, nz/nl
-        local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
-        local vx_c, vy_c, vz_c = -cx, -cy, c_dist - cz
-        local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
-        vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
-        if cam3d_p or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
-            local fr, fg, fb = ar, ag, ab
-            if face_grp then
-                local g = face_grp[ti_cnt]
-                if g == 2 then fr, fg, fb = c2r, c2g, c2b
-                elseif g == 3 then fr, fg, fb = c3r, c3g, c3b end
+local function draw_shaded_triangles()
+    local tris, tn = {}, 0
+    local ti_cnt = 0
+    for i = 1, #idx, 3 do
+        ti_cnt = ti_cnt + 1
+        local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
+        local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+        local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+        local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+        local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+        local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+        local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+        if nl > 1e-8 then
+            nx, ny, nz = nx/nl, ny/nl, nz/nl
+            local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+            local vx_c, vy_c, vz_c = mesh_eye:direction(cx,cy,cz,world_sc,c_dist)
+            local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
+            vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
+            if cam3d_p or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
+                local fr, fg, fb = ar, ag, ab
+                if face_grp then
+                    local g = face_grp[ti_cnt]
+                    if g == 2 then fr, fg, fb = c2r, c2g, c2b
+                    elseif g == 3 then fr, fg, fb = c3r, c3g, c3b end
+                end
+                local ndl = cam3d_p and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
+                local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+                local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+                local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+                local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+                local rr = lin_to_srgb(srgb_to_lin(fr)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+                local rg = lin_to_srgb(srgb_to_lin(fg)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+                local rb = lin_to_srgb(srgb_to_lin(fb)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+                local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+                local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+                local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+                tn = tn + 1; tris[tn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
             end
-            local ndl = cam3d_p and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
-            local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
-            local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
-            local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
-            local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
-            local rr = lin_to_srgb(srgb_to_lin(fr)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
-            local rg = lin_to_srgb(srgb_to_lin(fg)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
-            local rb = lin_to_srgb(srgb_to_lin(fb)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
-            local sx0, sy0, sz0 = project_pt(x0, y0, z0)
-            local sx1, sy1, sz1 = project_pt(x1, y1, z1)
-            local sx2, sy2, sz2 = project_pt(x2, y2, z2)
-            tn = tn + 1; tris[tn] = { cz, sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
         end
     end
+    if tn > 1 then tbl_sort(tris, sort_asc_p1) end
+    local tverts, tvn = {}, 0
+    for i = 1, tn do
+        local tr = tris[i]
+        tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
+        tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
+        tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
+    end
+    if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 end
-if not cam3d_p and tn > 1 then tbl_sort(tris, sort_asc_p1) end
-local tverts, tvn = {}, 0
-for i = 1, tn do
-    local tr = tris[i]
-    tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
-    tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
-    tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
-end
-if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+draw_shaded_triangles()
 
 @3Dトンネル
 --information:Aul2Box 3Dトンネル (ファセット電脳トンネル＆トーラス飛行メッシュ・波歪み・線画/立体・距離霧)
 --label:Aul2Box\3D図形
 --require:2003500
---track@tn_w:出力幅,64,3840,1280,8
---track@tn_h:出力高,64,2160,720,8
+--track@tn_w:出力幅,64,3840,1280,1
+--track@tn_h:出力高,64,2160,720,1
 --trackgroup@tn_w,tn_h:出力寸法
 --select@tn_shape:形状種=0,トンネル=0,トーラス=1
 --select@tn_draw:描画法=0,立体面=0,線画=1,面と線=2,発光点=3
@@ -1560,31 +1772,47 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --group:幾何設定,true
 --track@tn_segr:周分割,3,48,16,1
 --track@tn_segz:奥分割,4,64,28,1
---track@tn_rad:半径,30,1200,260,2
---track@tn_depth:奥行径,100,4000,1400,10
+--track@tn_rad:半径,30,1200,260,1
+--track@tn_depth:奥行径,100,4000,1400,1
 --track@tn_twist:ねじり,-720,720,90,1
 --track@tn_wamp:波振幅,0,400,65,1
 --track@tn_wfreq:波数,0,12,2.0,0.1
---track@tn_wspd:波速度,-10,10,1.5,0.05
---track@tn_fspd:前進速,-10,10,1.2,0.05
---track@tn_jit:乱数幅,0,150,10,0.5
+--track@tn_wspd:波速度,-10,10,1.5,0.01
+--track@tn_fspd:前進速,-10,10,1.2,0.01
+--track@tn_jit:乱数幅,0,150,10,0.1
 --track@tn_lw:線太さ,0.5,16,2.2,0.1
 --hide@tn_lw:tn_draw==0
 --group:視点配色,true
---check@tn_cam3d:3Dカメラ直描,0
---track@tn_fov:視野角,20,120,60,0.5
+--select@tn_cam3d:3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
+--track@tn_fov:視野角,20,120,60,0.1
 --hide@tn_fov:tn_cam3d==1
---track@tn_rx:X回転,-360,360,0,0.5
---track@tn_ry:Y回転,-360,360,0,0.5
---track@tn_rz:Z回転,-360,360,0,0.5
+--track@tn_rx:X回転,-360,360,0,0.1
+--track@tn_ry:Y回転,-360,360,0,0.1
+--track@tn_rz:Z回転,-360,360,0,0.1
 --trackgroup@tn_rx,tn_ry,tn_rz:視点角
 --color@tn_c1:主カラー,0x38bdf8
 --color@tn_c2:副カラー,0xf43f5e
 --hide@tn_c2:tn_colmode==0
 --color@tn_fogc:霧色,0x090d1a
 --track@tn_fog:霧強度,0,100,65,1
---track@tn_emit:発光量,0,4,0.55,0.05
+--track@tn_emit:発光量,0,4,0.55,0.01
 --track@tn_seed:シード,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@m3d_tunnel_bloom_h:
 Texture2D src    : register(t0);
@@ -1698,6 +1926,13 @@ float4 m3d_tunnel_bloom_v(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -1752,8 +1987,8 @@ local rz_a   = safe_clamp(tn_rz, -360.0, 360.0, 0.0) * DEG2RAD
 local fog_k  = safe_clamp(tn_fog, 0.0, 100.0, 65.0) * 0.01
 local emit_v = safe_clamp(tn_emit, 0.0, 4.0, 0.55)
 local sd     = math_floor(safe_clamp(tn_seed, 1, 9999, 2026))
-local cam3d_t = (tn_cam3d ~= 0 and tn_cam3d ~= false)
-local t      = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local cam3d_t, eye = require("aul2box").host_mesh_view(obj, tn_cam3d)
+local t      = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 
 local c1r, c1g, c1b = unpack_rgb01(tn_c1)
 local c2r, c2g, c2b = unpack_rgb01(tn_c2)
@@ -1785,10 +2020,21 @@ local cam_offset_z = (shape == 0) and 40.0 or (major_r + minor_r * 2.6)
 -- Keep the rolling wall past the eye. A ring can still cover a corner when its
 -- index wraps, especially with a small radius, wide lens or tilted camera.
 local first_ring = 0
-if shape == 0 and not cam3d_t then
+local ex,ey,ez
+if cam3d_t then
+    ex = (eye.x-(obj.x or 0)-(obj.ox or 0))/math_max(.001, obj.sx or obj.zoom or 1)
+    ey = (eye.y-(obj.y or 0)-(obj.oy or 0))/math_max(.001, obj.sy or obj.zoom or 1)
+    ez = (eye.z-(obj.z or 0)-(obj.oz or 0))/math_max(.001, obj.sz or obj.zoom or 1)
+end
+if shape == 0 then
     local tilt = math_sqrt(sx*sx + cx*cx*sy*sy)
-    local reach = 130 + tilt * (rad + wamp * 0.22 + jit)
-    first_ring = -math.min(96, math.ceil(reach * nz / depth))
+    local reach = 130 + tilt * (rad + wamp * .22 + jit)
+    if cam3d_t then
+        -- Invert the tunnel axis rotation. Keep an extra rolling cell behind the eye.
+        local along = ex*sy - ey*sx*cy + (ez+depth*.5+50)*cx*cy
+        reach = math_max(0,90-along)+depth/nz
+    end
+    first_ring = -math.min(128, math.ceil(reach * nz / depth))
 end
 for iz = first_ring, nz do
     local u_raw = (iz - scroll_f) / nz
@@ -1853,20 +2099,22 @@ if cam3d_t then
     local z_center = (shape == 0) and (depth * 0.5 + 90.0) or cam_offset_z
     local function push_seg3(ax, ay, az, bx, by, bz, r, g, b, a, hw_l)
         local pr, pg, pb = r * a, g * a, b * a
-        local dx, dy = bx - ax, by - ay
-        local px, py = -dy, dx
-        local pl = math_sqrt(px*px + py*py)
-        if pl < 1e-3 then px, py = hw_l, 0.0
-        else px, py = (px/pl)*hw_l, (py/pl)*hw_l end
-        verts3[v3n+1] = { ax+px, ay+py, az, pr, pg, pb, a }
-        verts3[v3n+2] = { bx+px, by+py, bz, pr, pg, pb, a }
-        verts3[v3n+3] = { bx-px, by-py, bz, pr, pg, pb, a }
-        verts3[v3n+4] = { ax+px, ay+py, az, pr, pg, pb, a }
-        verts3[v3n+5] = { bx-px, by-py, bz, pr, pg, pb, a }
-        verts3[v3n+6] = { ax-px, ay-py, az, pr, pg, pb, a }
+        local dx,dy,dz = bx-ax, by-ay, bz-az
+        local vx,vy,vz = ex-ax, ey-ay, ez-az
+        local px,py,pz = vy*dz-vz*dy, vz*dx-vx*dz, vx*dy-vy*dx
+        local pl = math_sqrt(px*px+py*py+pz*pz)
+        if pl < 1e-6 then return end
+        local k = hw_l/pl
+        px,py,pz = px*k,py*k,pz*k
+        verts3[v3n+1] = { ax+px, ay+py, az+pz, pr, pg, pb, a }
+        verts3[v3n+2] = { bx+px, by+py, bz+pz, pr, pg, pb, a }
+        verts3[v3n+3] = { bx-px, by-py, bz-pz, pr, pg, pb, a }
+        verts3[v3n+4] = { ax+px, ay+py, az+pz, pr, pg, pb, a }
+        verts3[v3n+5] = { bx-px, by-py, bz-pz, pr, pg, pb, a }
+        verts3[v3n+6] = { ax-px, ay-py, az-pz, pr, pg, pb, a }
         v3n = v3n + 6
     end
-    for iz = 0, nz - 1 do
+    for iz = first_ring, nz - 1 do
         local cell_id = (shape == 1) and (iz % nz) or (iz + scroll_i)
         for ir = 0, nr - 1 do
             local i00 = iz * stride + ir + 1
@@ -1963,6 +2211,21 @@ end
 
 local function push_line_item(z_avg, x0, y0, x1, y1, r, g, b, a, half_w)
     local dx, dy = x1 - x0, y1 - y0
+    -- Clip long near-plane projections before expanding to screen-space ribbons.
+    local mx,my = w*.5+half_w,h*.5+half_w
+    local lo,hi = 0,1
+    if math_abs(dx)>1e-8 then
+        local ta,tb=(-mx-x0)/dx,(mx-x0)/dx
+        lo,hi=math_max(lo,math_min(ta,tb)),math_min(hi,math_max(ta,tb))
+    elseif math_abs(x0)>mx then return end
+    if math_abs(dy)>1e-8 then
+        local ta,tb=(-my-y0)/dy,(my-y0)/dy
+        lo,hi=math_max(lo,math_min(ta,tb)),math_min(hi,math_max(ta,tb))
+    elseif math_abs(y0)>my then return end
+    if hi<=lo then return end
+    x1,y1=x0+hi*dx,y0+hi*dy
+    x0,y0=x0+lo*dx,y0+lo*dy
+    dx,dy=x1-x0,y1-y0
     local l = math_sqrt(dx * dx + dy * dy)
     if l < 0.2 then return end
     local nx, ny = (-dy / l) * half_w, (dx / l) * half_w
@@ -2138,4 +2401,1837 @@ if raw_type(obj.pixelshader) == "function" and emit_v > 0.005 then
     obj.copybuffer("cache:aul2_tn_base", "object")
     obj.pixelshader("m3d_tunnel_bloom_h", "tempbuffer", "cache:aul2_tn_base", { w, h, emit_v, 0.0 }, "copy", "clamp")
     obj.pixelshader("m3d_tunnel_bloom_v", "object", { "cache:aul2_tn_base", "tempbuffer" }, { w, h, emit_v, 0.0 }, "copy", "clamp")
+end
+
+@立体モデル
+--information:Aul2Box 立体モデル
+--label:Aul2Box\3D図形
+--require:2003500
+--select@family_mode:効果の種類=0,3Dモデル=0,基本3D立体=1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+--group@grp_page0:3Dモデル,true
+--hide@grp_page0:family_mode~=0
+--select@fmt_mode:形式種別=0,OBJ読込=0,PMD読込=1,DQ捩じり環=2,PBR球体=3,PBR円環=4,PBR立方体=5
+--hide@fmt_mode:family_mode~=0
+--group@grp_mfile:読込設定,true
+--hide@grp_mfile:family_mode~=0
+--hide@grp_mfile:fmt_mode>1
+--file@model_file:モデル
+--hide@model_file:family_mode~=0
+--hide@model_file:fmt_mode>1
+--track@model_scale:倍率,0.01,100,1.0,0.01
+--hide@model_scale:family_mode~=0
+--hide@model_scale:fmt_mode>1
+--check@auto_norm:正規化,1
+--hide@auto_norm:family_mode~=0
+--hide@auto_norm:fmt_mode>1
+--group@grp_dq:DQスキン,true
+--hide@grp_dq:family_mode~=0
+--hide@grp_dq:fmt_mode~=2
+--track@dq_twist:捩じり角,0,180,45,1
+--hide@dq_twist:family_mode~=0
+--hide@dq_twist:fmt_mode~=2
+--group@grp_xform:変形と骨格,false
+--hide@grp_xform:family_mode~=0
+--track@scale_x:X倍率,0.01,10,1.0,0.01
+--hide@scale_x:family_mode~=0
+--track@scale_y:Y倍率,0.01,10,1.0,0.01
+--hide@scale_y:family_mode~=0
+--track@scale_z:Z倍率,0.01,10,1.0,0.01
+--hide@scale_z:family_mode~=0
+--trackgroup@scale_x,scale_y,scale_z:軸別倍率
+--track@bone_idx:ボーン番号,0,128,0,1
+--hide@bone_idx:family_mode~=0
+--track@bone_rx:骨X回転,-360,360,0,0.1
+--hide@bone_rx:family_mode~=0
+--track@bone_ry:骨Y回転,-360,360,0,0.1
+--hide@bone_ry:family_mode~=0
+--track@bone_rz:骨Z回転,-360,360,0,0.1
+--hide@bone_rz:family_mode~=0
+--trackgroup@bone_rx,bone_ry,bone_rz:ボーン回転
+--group@grp_page0_1:3Dモデル・質感設定,true
+--hide@grp_page0_1:family_mode~=0
+--select@render_style:描画形式=0,PBR面=0,線画=1,点群=2,シルエット=3,モーション点線面=4
+--hide@render_style:family_mode~=0
+--select@sync_cam:3Dモデル・3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
+--hide@sync_cam:family_mode~=0
+--color@mat_albedo:3Dモデル・基本色,0xd8e2f0
+--hide@mat_albedo:family_mode~=0
+--track@mat_metallic:3Dモデル・金属度,0,1,0.25,0.01
+--hide@mat_metallic:family_mode~=0
+--track@mat_rough:3Dモデル・粗さ,0.05,1,0.32,0.01
+--hide@mat_rough:family_mode~=0
+--track@mat_aniso:3Dモデル・異方性,-0.95,0.95,0,0.01
+--hide@mat_aniso:family_mode~=0
+--track@mat_clearcoat:3Dモデル・表面光沢,0,1,0.15,0.01
+--hide@mat_clearcoat:family_mode~=0
+--track@mat_sheen:布光沢,0,1,0.0,0.01
+--hide@mat_sheen:family_mode~=0
+--hide@mat_sheen:sync_cam==1
+--track@mat_irid:3Dモデル・虹彩強度,0,1,0,0.01
+--hide@mat_irid:family_mode~=0
+--track@mat_film_nm:3Dモデル・薄膜厚,50,1500,420,1
+--hide@mat_film_nm:family_mode~=0
+--track@mat_bump:凹凸法線,0,3,0.0,0.01
+--hide@mat_bump:family_mode~=0
+--hide@mat_bump:sync_cam==1
+--track@mat_emit:3Dモデル・発光量,0,5,0,0.01
+--hide@mat_emit:family_mode~=0
+--color@mat_emit_col:3Dモデル・発光色,0x38bdf8
+--hide@mat_emit_col:family_mode~=0
+--track@subdiv_lvl:3Dモデル・細分割,0,3,0,1
+--hide@subdiv_lvl:family_mode~=0
+--hide@mat_metallic:render_style>0
+--hide@mat_rough:render_style>0
+--hide@mat_aniso:render_style>0
+--hide@mat_clearcoat:render_style>0
+--hide@mat_sheen:render_style>0
+--hide@mat_irid:render_style>0
+--hide@mat_film_nm:render_style>0
+--hide@mat_bump:render_style>0
+--group@grp_objm:モーション点線面,true
+--hide@grp_objm:family_mode~=0
+--hide@grp_objm:render_style~=4
+--track@obj_prog:進行度,-100,100,100,0.1
+--hide@obj_prog:family_mode~=0
+--hide@obj_prog:render_style~=4
+--track@obj_delay:時差幅,0,95,45,0.1
+--hide@obj_delay:family_mode~=0
+--hide@obj_delay:render_style~=4
+--check@obj_shuffle:順序乱数,0
+--hide@obj_shuffle:family_mode~=0
+--hide@obj_shuffle:render_style~=4
+--track@obj_namp:ノイズ変位,0,3,0.0,0.01
+--hide@obj_namp:family_mode~=0
+--hide@obj_namp:render_style~=4
+--track@obj_nfreq:ノイズ細か,0.1,10,1.8,0.01
+--hide@obj_nfreq:family_mode~=0
+--hide@obj_nfreq:render_style~=4
+--track@obj_nwind:ノイズ風速,-5,5,0.8,0.01
+--hide@obj_nwind:family_mode~=0
+--hide@obj_nwind:render_style~=4
+--track@obj_fopac:面不透明,0,100,65,1
+--hide@obj_fopac:family_mode~=0
+--hide@obj_fopac:render_style~=4
+--color@obj_fcol:面カラー,0x38bdf8
+--hide@obj_fcol:family_mode~=0
+--hide@obj_fcol:render_style~=4
+--track@obj_eopac:線不透明,0,100,90,1
+--hide@obj_eopac:family_mode~=0
+--hide@obj_eopac:render_style~=4
+--track@obj_ewidth:線太さ,0.5,12,1.8,0.1
+--hide@obj_ewidth:family_mode~=0
+--hide@obj_ewidth:render_style~=4
+--color@obj_ecol:線カラー,0xe0f2fe
+--hide@obj_ecol:family_mode~=0
+--hide@obj_ecol:render_style~=4
+--track@obj_vopac:点不透明,0,100,100,1
+--hide@obj_vopac:family_mode~=0
+--hide@obj_vopac:render_style~=4
+--track@obj_vsize:点サイズ,1,24,4.0,0.1
+--hide@obj_vsize:family_mode~=0
+--hide@obj_vsize:render_style~=4
+--color@obj_vcol:点カラー,0xfbbf24
+--hide@obj_vcol:family_mode~=0
+--hide@obj_vcol:render_style~=4
+--group@grp_page0_2:3Dモデル・描画設定,true
+--hide@grp_page0_2:family_mode~=0
+--track@res_w:3Dモデル・出力幅,64,2048,512,1
+--hide@res_w:family_mode~=0
+--track@res_h:3Dモデル・出力高,64,2048,512,1
+--hide@res_h:family_mode~=0
+--trackgroup@res_w,res_h:3Dモデル・出力寸法
+--track@cam_dist:3Dモデル・距離,1.2,20,4.2,0.01
+--hide@cam_dist:family_mode~=0
+--hide@cam_dist:sync_cam==1
+--track@cam_fov:3Dモデル・視野角,15,120,42,0.1
+--hide@cam_fov:family_mode~=0
+--hide@cam_fov:sync_cam==1
+--track@light_az:3Dモデル・光方位,-180,180,38,0.1
+--hide@light_az:family_mode~=0
+--hide@light_az:render_style==1
+--hide@light_az:render_style==2
+--hide@light_az:render_style==3
+--track@light_el:3Dモデル・光仰角,-89,89,48,0.1
+--hide@light_el:family_mode~=0
+--hide@light_el:render_style==1
+--hide@light_el:render_style==2
+--hide@light_el:render_style==3
+--track@light_int:3Dモデル・光源強度,0,20,4.5,0.1
+--hide@light_int:family_mode~=0
+--hide@light_int:render_style==1
+--hide@light_int:render_style==2
+--hide@light_int:render_style==3
+--color@light_col:3Dモデル・光源色,0xfff6ea
+--hide@light_col:family_mode~=0
+--hide@light_col:render_style==1
+--hide@light_col:render_style==2
+--hide@light_col:render_style==3
+--track@rim_int:リム強度,0,10,0.0,0.01
+--hide@rim_int:family_mode~=0
+--hide@rim_int:render_style>0
+--color@rim_col:リム色,0x44aaff
+--hide@rim_col:family_mode~=0
+--hide@rim_col:render_style>0
+--check@cast_shadow:3Dモデル・影有効,1
+--hide@cast_shadow:family_mode~=0
+--hide@cast_shadow:render_style>0
+--check@show_floor:影受床面,0
+--hide@show_floor:family_mode~=0
+--hide@show_floor:render_style>0
+--track@ibl_int:3Dモデル・環境光,0,5,0.85,0.01
+--hide@ibl_int:family_mode~=0
+--hide@ibl_int:render_style==1
+--hide@ibl_int:render_style==2
+--hide@ibl_int:render_style==3
+--select@tonemap:3Dモデル・色調=0,AgX=0,強AgX=1,中立=2,ACES=3,線形sRGB=4
+--hide@tonemap:family_mode~=0
+--hide@tonemap:render_style>0
+--track@agx_punchy:AgX強調,0,1,0.35,0.01
+--hide@agx_punchy:family_mode~=0
+--hide@agx_punchy:tonemap~=0
+--hide@agx_punchy:render_style>0
+--hide@agx_punchy:sync_cam==1
+--track@exposure:3Dモデル・露出,-4,4,0,0.01
+--hide@exposure:family_mode~=0
+--hide@exposure:render_style>0
+--check@bg_trans:3Dモデル・背景透過,1
+--hide@bg_trans:family_mode~=0
+--hide@bg_trans:render_style>0
+--hide@bg_trans:sync_cam==1
+--track@rot_x:3Dモデル・X回転,-3600,3600,15,0.1
+--hide@rot_x:family_mode~=0
+--track@rot_y:3Dモデル・Y回転,-3600,3600,0,0.1
+--hide@rot_y:family_mode~=0
+--track@rot_z:3Dモデル・Z回転,-3600,3600,0,0.1
+--hide@rot_z:family_mode~=0
+--trackgroup@rot_x,rot_y,rot_z:3Dモデル・回転角
+--track@auto_spin:3Dモデル・自動回転,-720,720,30,1
+--hide@auto_spin:family_mode~=0
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:family_mode~=0
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:render_style~=4
+--group@grp_page1:基本3D立体,true
+--hide@grp_page1:family_mode~=1
+--select@prim_kind:形状種別=0,球体=0,直方体=1,トーラス=2,正四面体=3,正六面体=4,正八面体=5,正十二面=6,正二十面=7,SDFレイマーチCSG=8,二十六面体=9,立方体格子=10
+--hide@prim_kind:family_mode~=1
+--select@prim_cam3d:基本3D立体・3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
+--hide@prim_cam3d:family_mode~=1
+--group@grp_prim_m:立体寸法,true
+--hide@grp_prim_m:family_mode~=1
+--hide@grp_prim_m:prim_kind==8
+--hide@grp_prim_m:prim_kind==10
+--track@prim_rad:半径,0.1,5.0,1.15,0.01
+--hide@prim_rad:family_mode~=1
+--hide@prim_rad:prim_kind==8
+--hide@prim_rad:prim_kind==10
+--hide@prim_rad:prim_kind==1
+--track@prim_segs:経度分割,8,64,32,1
+--hide@prim_segs:family_mode~=1
+--hide@prim_segs:prim_kind==1
+--hide@prim_segs:prim_kind>2
+--track@prim_rings:緯度分割,6,48,20,1
+--hide@prim_rings:family_mode~=1
+--hide@prim_rings:prim_kind==1
+--hide@prim_rings:prim_kind>2
+--group@grp_box:直方設定,true
+--hide@grp_box:family_mode~=1
+--hide@grp_box:prim_kind~=1
+--track@cb_sx:幅X,0.1,5.0,1.5,0.01
+--hide@cb_sx:family_mode~=1
+--hide@cb_sx:prim_kind~=1
+--track@cb_sy:高さY,0.1,5.0,1.5,0.01
+--hide@cb_sy:family_mode~=1
+--hide@cb_sy:prim_kind~=1
+--track@cb_sz:奥行Z,0.1,5.0,1.5,0.01
+--hide@cb_sz:family_mode~=1
+--hide@cb_sz:prim_kind~=1
+--trackgroup@cb_sx,cb_sy,cb_sz:直方寸法
+--group@grp_tor:円環設定,true
+--hide@grp_tor:family_mode~=1
+--hide@grp_tor:prim_kind~=2
+--track@tr_minor:断面半径,0.05,2.5,0.36,0.01
+--hide@tr_minor:family_mode~=1
+--hide@tr_minor:prim_kind~=2
+--group@grp_ico26:二十六面体,true
+--hide@grp_ico26:family_mode~=1
+--hide@grp_ico26:prim_kind~=9
+--track@prim_cut:切込量,0,100,42,0.1
+--hide@prim_cut:family_mode~=1
+--hide@prim_cut:prim_kind~=9
+--color@prim_c2:斜面色,0x38bdf8
+--hide@prim_c2:family_mode~=1
+--hide@prim_c2:prim_kind~=9
+--color@prim_c3:角面色,0xf43f5e
+--hide@prim_c3:family_mode~=1
+--hide@prim_c3:prim_kind~=9
+--group@grp_cgrid:立方体格子,true
+--hide@grp_cgrid:family_mode~=1
+--hide@grp_cgrid:prim_kind~=10
+--track@cg_nx:X個数,1,12,4,1
+--hide@cg_nx:family_mode~=1
+--hide@cg_nx:prim_kind~=10
+--track@cg_ny:Y個数,1,12,4,1
+--hide@cg_ny:family_mode~=1
+--hide@cg_ny:prim_kind~=10
+--track@cg_nz:Z個数,1,12,4,1
+--hide@cg_nz:family_mode~=1
+--hide@cg_nz:prim_kind~=10
+--trackgroup@cg_nx,cg_ny,cg_nz:格子数
+--track@cg_size:立方サイズ,0.05,2.0,0.28,0.01
+--hide@cg_size:family_mode~=1
+--hide@cg_size:prim_kind~=10
+--track@cg_spread:広がり間隔,0.1,3.0,0.55,0.01
+--hide@cg_spread:family_mode~=1
+--hide@cg_spread:prim_kind~=10
+--group@grp_sdf:SDF設定,true
+--hide@grp_sdf:family_mode~=1
+--hide@grp_sdf:prim_kind~=8
+--select@sdf_preset:場面=0,虹彩メタ球=0,水晶プリズム=1,無限ジャイロ=2,捩れ巨石=3
+--hide@sdf_preset:family_mode~=1
+--hide@sdf_preset:prim_kind~=8
+--track@sdf_speed:速度,-4,4,1.0,0.01
+--hide@sdf_speed:family_mode~=1
+--hide@sdf_speed:prim_kind~=8
+--track@sdf_blend_k:CSG滑度,0.02,1.5,0.45,0.01
+--hide@sdf_blend_k:family_mode~=1
+--hide@sdf_blend_k:prim_kind~=8
+--track@sdf_twist:捩れ,-2,2,0.0,0.01
+--hide@sdf_twist:family_mode~=1
+--hide@sdf_twist:prim_kind~=8
+--track@sdf_rep:反復幅,1.8,6.0,2.8,0.01
+--hide@sdf_rep:family_mode~=1
+--hide@sdf_rep:prim_kind~=8
+--hide@sdf_rep:sdf_preset~=2
+--track@sdf_ior:屈折率,1.05,2.4,1.48,0.01
+--hide@sdf_ior:family_mode~=1
+--hide@sdf_ior:prim_kind~=8
+--hide@sdf_ior:prim_cam3d==1
+--hide@sdf_ior:sdf_preset~=1
+--track@sdf_glow:体積発光,0,4,0.45,0.01
+--hide@sdf_glow:family_mode~=1
+--hide@sdf_glow:prim_kind~=8
+--track@sdf_cam_dist:SDF距離（0で共通）,0,14,0,0.01
+--hide@sdf_cam_dist:family_mode~=1
+--hide@sdf_cam_dist:prim_kind~=8
+--hide@sdf_cam_dist:prim_cam3d==1
+--track@sdf_cam_fov:SDF視野角（0で共通）,0,110,0,0.1
+--hide@sdf_cam_fov:family_mode~=1
+--hide@sdf_cam_fov:prim_kind~=8
+--hide@sdf_cam_fov:prim_cam3d==1
+--check@sdf_view:SDF専用の角度,0
+--hide@sdf_view:family_mode~=1
+--hide@sdf_view:prim_kind~=8
+--track@sdf_pitch:SDFカメラ仰角,-75,75,15,0.1
+--hide@sdf_pitch:family_mode~=1
+--hide@sdf_pitch:prim_kind~=8
+--hide@sdf_pitch:prim_cam3d==1
+--hide@sdf_pitch:sdf_view==0
+--track@sdf_mesh_x:SDF立体X回転,-3600,3600,15,0.1
+--hide@sdf_mesh_x:family_mode~=1
+--hide@sdf_mesh_x:prim_kind~=8
+--hide@sdf_mesh_x:prim_cam3d==2
+--hide@sdf_mesh_x:sdf_view==0
+--check@sdf_override:SDF専用の質感と照明,0
+--hide@sdf_override:family_mode~=1
+--hide@sdf_override:prim_kind~=8
+--track@sdf_mat_metallic:SDF金属度,0,1,0.25,0.01
+--hide@sdf_mat_metallic:family_mode~=1
+--hide@sdf_mat_metallic:prim_kind~=8
+--hide@sdf_mat_metallic:sdf_override==0
+--track@sdf_mat_rough:SDF粗さ,0.05,1,0.32,0.01
+--hide@sdf_mat_rough:family_mode~=1
+--hide@sdf_mat_rough:prim_kind~=8
+--hide@sdf_mat_rough:sdf_override==0
+--track@sdf_mat_irid:SDF虹彩強度,0,1,0,0.01
+--hide@sdf_mat_irid:family_mode~=1
+--hide@sdf_mat_irid:prim_kind~=8
+--hide@sdf_mat_irid:sdf_override==0
+--track@sdf_mat_film_nm:SDF薄膜厚,100,1200,420,1
+--hide@sdf_mat_film_nm:family_mode~=1
+--hide@sdf_mat_film_nm:prim_kind~=8
+--hide@sdf_mat_film_nm:sdf_override==0
+--track@sdf_light_az:SDF光方位,-180,180,38,0.1
+--hide@sdf_light_az:family_mode~=1
+--hide@sdf_light_az:prim_kind~=8
+--hide@sdf_light_az:sdf_override==0
+--track@sdf_light_el:SDF光仰角,-20,89,48,0.1
+--hide@sdf_light_el:family_mode~=1
+--hide@sdf_light_el:prim_kind~=8
+--hide@sdf_light_el:sdf_override==0
+--select@sdf_tonemap:SDF色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--hide@sdf_tonemap:family_mode~=1
+--hide@sdf_tonemap:prim_kind~=8
+--hide@sdf_tonemap:sdf_override==0
+--track@sdf_exposure:SDF露出,-3.3,2,0,0.01
+--hide@sdf_exposure:family_mode~=1
+--hide@sdf_exposure:prim_kind~=8
+--hide@sdf_exposure:sdf_override==0
+--check@sdf_bg_trans:SDF背景透過,1
+--hide@sdf_bg_trans:family_mode~=1
+--hide@sdf_bg_trans:prim_kind~=8
+--hide@sdf_bg_trans:prim_cam3d==1
+--hide@sdf_bg_trans:sdf_override==0
+--group@grp_page1_1:基本3D立体・質感設定,true
+--hide@grp_page1_1:family_mode~=1
+--color@p1_mat_albedo:基本3D立体・基本色,0xd8e2f0
+--hide@p1_mat_albedo:family_mode~=1
+--track@p1_mat_metallic:基本3D立体・金属度,0,1,0.25,0.01
+--hide@p1_mat_metallic:family_mode~=1
+--hide@p1_mat_metallic:prim_kind==8
+--hide@p1_mat_metallic:wireframe==1
+--track@p1_mat_rough:基本3D立体・粗さ,0.05,1,0.32,0.01
+--hide@p1_mat_rough:family_mode~=1
+--hide@p1_mat_rough:prim_kind==8
+--hide@p1_mat_rough:wireframe==1
+--track@p1_mat_aniso:基本3D立体・異方性,-0.95,0.95,0,0.01
+--hide@p1_mat_aniso:family_mode~=1
+--hide@p1_mat_aniso:prim_kind==8
+--track@p1_mat_clearcoat:基本3D立体・表面光沢,0,1,0.15,0.01
+--hide@p1_mat_clearcoat:family_mode~=1
+--hide@p1_mat_clearcoat:prim_kind==8
+--track@p1_mat_irid:基本3D立体・虹彩強度,0,1,0,0.01
+--hide@p1_mat_irid:family_mode~=1
+--hide@p1_mat_irid:prim_kind==8
+--hide@p1_mat_irid:wireframe==1
+--track@p1_mat_film_nm:基本3D立体・薄膜厚,50,1500,420,1
+--hide@p1_mat_film_nm:family_mode~=1
+--hide@p1_mat_film_nm:prim_kind==8
+--hide@p1_mat_film_nm:wireframe==1
+--track@p1_mat_emit:基本3D立体・発光量,0,5,0,0.01
+--hide@p1_mat_emit:family_mode~=1
+--hide@p1_mat_emit:prim_kind==8
+--color@p1_mat_emit_col:基本3D立体・発光色,0x38bdf8
+--hide@p1_mat_emit_col:family_mode~=1
+--track@p1_subdiv_lvl:基本3D立体・細分割,0,3,0,1
+--hide@p1_subdiv_lvl:family_mode~=1
+--hide@p1_subdiv_lvl:prim_kind==8
+--hide@p1_subdiv_lvl:prim_kind==10
+--check@wireframe:線画表示,0
+--hide@wireframe:family_mode~=1
+--hide@wireframe:prim_kind==8
+--hide@p1_mat_aniso:wireframe==1
+--hide@p1_mat_clearcoat:wireframe==1
+--group@grp_page1_2:基本3D立体・描画設定,true
+--hide@grp_page1_2:family_mode~=1
+--track@p1_res_w:基本3D立体・出力幅,64,3840,512,1
+--hide@p1_res_w:family_mode~=1
+--track@p1_res_h:基本3D立体・出力高,64,2160,512,1
+--hide@p1_res_h:family_mode~=1
+--trackgroup@p1_res_w,p1_res_h:基本3D立体・出力寸法
+--track@p1_cam_dist:基本3D立体・距離,1.2,20,4.2,0.01
+--hide@p1_cam_dist:family_mode~=1
+--hide@p1_cam_dist:prim_cam3d==1
+--hide@p1_cam_dist:prim_kind==8
+--track@p1_cam_fov:基本3D立体・視野角,15,120,42,0.1
+--hide@p1_cam_fov:family_mode~=1
+--hide@p1_cam_fov:prim_cam3d==1
+--hide@p1_cam_fov:prim_kind==8
+--track@p1_light_az:基本3D立体・光方位,-180,180,38,0.1
+--hide@p1_light_az:family_mode~=1
+--hide@p1_light_az:prim_kind==8
+--hide@p1_light_az:wireframe==1
+--track@p1_light_el:基本3D立体・光仰角,-89,89,48,0.1
+--hide@p1_light_el:family_mode~=1
+--hide@p1_light_el:prim_kind==8
+--hide@p1_light_el:wireframe==1
+--track@p1_light_int:基本3D立体・光源強度,0,20,4.5,0.1
+--hide@p1_light_int:family_mode~=1
+--hide@p1_light_int:prim_kind==8
+--hide@p1_light_int:wireframe==1
+--color@p1_light_col:基本3D立体・光源色,0xfff6ea
+--hide@p1_light_col:family_mode~=1
+--hide@p1_light_col:prim_kind==8
+--hide@p1_light_col:wireframe==1
+--check@p1_cast_shadow:基本3D立体・影有効,1
+--hide@p1_cast_shadow:family_mode~=1
+--hide@p1_cast_shadow:prim_kind==8
+--hide@p1_cast_shadow:wireframe==1
+--track@p1_ibl_int:基本3D立体・環境光,0,5,0.85,0.01
+--hide@p1_ibl_int:family_mode~=1
+--hide@p1_ibl_int:prim_kind==8
+--hide@p1_ibl_int:wireframe==1
+--select@p1_tonemap:基本3D立体・色調=0,AgX=0,強AgX=1,中立=2,ACES=3
+--hide@p1_tonemap:family_mode~=1
+--hide@p1_tonemap:prim_kind==8
+--hide@p1_tonemap:wireframe==1
+--track@p1_exposure:基本3D立体・露出,-4,4,0,0.01
+--hide@p1_exposure:family_mode~=1
+--hide@p1_exposure:prim_kind==8
+--hide@p1_exposure:wireframe==1
+--check@p1_bg_trans:基本3D立体・背景透過,1
+--hide@p1_bg_trans:family_mode~=1
+--hide@p1_bg_trans:prim_kind==8
+--hide@p1_bg_trans:wireframe==1
+--hide@p1_bg_trans:prim_cam3d==1
+--track@p1_rot_x:基本3D立体・X回転,-3600,3600,15,0.1
+--hide@p1_rot_x:family_mode~=1
+--hide@p1_rot_x:prim_kind==8
+--track@p1_rot_y:基本3D立体・Y回転,-3600,3600,0,0.1
+--hide@p1_rot_y:family_mode~=1
+--track@p1_rot_z:基本3D立体・Z回転,-3600,3600,0,0.1
+--hide@p1_rot_z:family_mode~=1
+--trackgroup@p1_rot_x,p1_rot_y,p1_rot_z:基本3D立体・回転角
+--track@p1_auto_spin:基本3D立体・自動回転,-720,720,30,1
+--hide@p1_auto_spin:family_mode~=1
+
+if family_mode == 0 then
+    return (function(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local obj_prog = obj_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    if render_style ~= 4 or timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if render_style == 4 and timing_scope ~= 1 then
+        obj_prog = B.motion_ease(obj, math.abs(obj_prog) * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * (obj_prog < 0 and -100 or 100)
+    end
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local tbl_sort   = table.sort
+local DEG2RAD    = math_pi / 180.0
+local function sort_asc_z1(a, b) return a[1] < b[1] end
+local function hash01_m3(i, salt)
+    local x = math_sin(i * 127.1 + salt * 311.7) * 43758.5453123
+    return x - math_floor(x)
+end
+local function noise3_disp(x, y, z, freq, ph)
+    local fx, fy, fz = x * freq, y * freq, z * freq
+    local nx = math_sin(fy * 1.7 + ph) * 0.6 + math_cos(fz * 2.3 - ph * 0.7) * 0.4
+    local ny = math_cos(fz * 1.9 + ph * 1.1) * 0.6 + math_sin(fx * 2.1 + ph * 0.8) * 0.4
+    local nz = math_sin(fx * 1.5 - ph * 0.9) * 0.6 + math_cos(fy * 2.5 + ph * 0.6) * 0.4
+    return nx, ny, nz
+end
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function srgb_to_lin(c) return (c <= 0.04045) and (c / 12.92) or (((c + 0.055) / 1.055) ^ 2.4) end
+local function lin_to_srgb(c)
+    if c <= 0.0 then return 0.0 elseif c >= 1.0 then return 1.0 end
+    return (c <= 0.0031308) and (12.92 * c) or (1.055 * (c ^ (1.0 / 2.4)) - 0.055)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+
+local rstyle = math_floor(safe_clamp(render_style, 0, 4, 0))
+local cam_sync, mesh_eye = B.host_mesh_view(obj, sync_cam)
+local t_now = safe_clamp(motion_time, 0.0, 1e6, 0.0)
+local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
+
+-- AviUtl2 also binds the UI controls as locals. Keep mesh construction
+-- and the progressive renderer in separate frames (LuaJIT limit: 200).
+local function build_geometry()
+    local function make_icosa(rad)
+        local t = (1.0 + math_sqrt(5.0)) * 0.5
+        local raw_v = { -1,t,0, 1,t,0, -1,-t,0, 1,-t,0, 0,-1,t, 0,1,t, 0,-1,-t, 0,1,-t, t,0,-1, t,0,1, -t,0,-1, -t,0,1 }
+        local idx = {
+            0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11, 1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8,
+            3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9, 4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1
+        }
+        local verts = {}
+        for i = 1, #raw_v, 3 do
+            local x, y, z = raw_v[i], raw_v[i+1], raw_v[i+2]
+            local sc = rad / math_sqrt(x*x + y*y + z*z)
+            verts[i], verts[i+1], verts[i+2] = x*sc, y*sc, z*sc
+        end
+        return verts, idx
+    end
+
+    local function normalize_mesh(verts, vn, scale_v, do_norm)
+        local cx, cy, cz, sc = 0.0, 0.0, 0.0, scale_v
+        if do_norm then
+            local minx, miny, minz, maxx, maxy, maxz = 1e30, 1e30, 1e30, -1e30, -1e30, -1e30
+            for i = 1, vn, 3 do
+                local x, y, z = verts[i], verts[i+1], verts[i+2]
+                if x < minx then minx = x end; if x > maxx then maxx = x end
+                if y < miny then miny = y end; if y > maxy then maxy = y end
+                if z < minz then minz = z end; if z > maxz then maxz = z end
+            end
+            cx, cy, cz = 0.5*(minx+maxx), 0.5*(miny+maxy), 0.5*(minz+maxz)
+            local ext = math_max(maxx-minx, math_max(maxy-miny, maxz-minz))
+            sc = ((ext > 1e-6) and (2.2 / ext) or 1.0) * scale_v
+            for i = 1, vn, 3 do
+                verts[i], verts[i+1], verts[i+2] = (verts[i]-cx)*sc, (verts[i+1]-cy)*sc, (verts[i+2]-cz)*sc
+            end
+        else
+            for i = 1, vn do verts[i] = verts[i] * scale_v end
+        end
+        return cx, cy, cz, sc
+    end
+
+    local function load_obj_mesh(path, scale_v, do_norm)
+        if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil end
+        local f = io.open(path, "rb")
+        if not f then return nil, nil end
+        local verts, idx, vn, in_c = {}, {}, 0, 0
+        for line in f:lines() do
+            local b1 = line:byte(1)
+            if b1 == 118 and line:byte(2) == 32 then
+                local x, y, z = line:match("^v%s+([%-%d%.eE%+]+)%s+([%-%d%.eE%+]+)%s+([%-%d%.eE%+]+)")
+                if x then verts[vn+1] = tonumber(x) or 0.0; verts[vn+2] = tonumber(y) or 0.0; verts[vn+3] = tonumber(z) or 0.0; vn = vn + 3 end
+            elseif b1 == 102 and line:byte(2) == 32 then
+                local fv, fn, nv = {}, 0, math_floor(vn / 3)
+                for tok in line:sub(3):gmatch("%S+") do
+                    local vi = tonumber(tok:match("^([%-]?%d+)"))
+                    if vi then
+                        if vi < 0 then vi = nv + 1 + vi end
+                        if vi >= 1 and vi <= nv then fn = fn + 1; fv[fn] = vi - 1 end
+                    end
+                end
+                for k = 2, fn - 1 do
+                    idx[in_c+1] = fv[1]; idx[in_c+2] = fv[k]; idx[in_c+3] = fv[k+1]; in_c = in_c + 3
+                end
+            end
+        end
+        f:close()
+        if vn < 9 or in_c < 3 then return nil, nil end
+        normalize_mesh(verts, vn, scale_v, do_norm)
+        return verts, idx
+    end
+
+    local function read_u16le(s, pos)
+        local b1, b2 = string.byte(s, pos, pos + 1)
+        return b2 and (b1 + b2 * 256) or nil
+    end
+    local function read_u32le(s, pos)
+        local b1, b2, b3, b4 = string.byte(s, pos, pos + 3)
+        return b4 and (b1 + b2 * 256 + b3 * 65536 + b4 * 16777216) or nil
+    end
+    local function read_f32le(s, pos)
+        local b1, b2, b3, b4 = string.byte(s, pos, pos + 3)
+        if not b4 then return 0.0 end
+        local sign = (b4 >= 128) and -1.0 or 1.0
+        local exp = (b4 % 128) * 2 + math_floor(b3 / 128)
+        local mant = ((b3 % 128) * 65536 + b2 * 256 + b1) / 8388608.0
+        if exp == 255 then return 0.0 end
+        if exp == 0 then return sign * mant * (2.0 ^ -126) end
+        return sign * (1.0 + mant) * (2.0 ^ (exp - 127))
+    end
+
+    local function load_pmd_mesh(path, scale_v, do_norm)
+        if type(path) ~= "string" or path == "" or not (io and type(io.open) == "function") then return nil, nil, nil end
+        local f = io.open(path, "rb")
+        if not f then return nil, nil, nil end
+        local raw = f:read(32 * 1024 * 1024)
+        f:close()
+        if not raw or #raw < 287 or raw:sub(1, 3) ~= "Pmd" then return nil, nil, nil end
+        local nv = read_u32le(raw, 284)
+        if not nv or nv < 3 or nv > 200000 or 287 + nv * 38 + 4 > #raw then return nil, nil, nil end
+        local verts, vb0, vb1, vbw, p = {}, {}, {}, {}, 288
+        for i = 1, nv do
+            local b = (i - 1) * 3
+            verts[b+1] = read_f32le(raw, p); verts[b+2] = read_f32le(raw, p+4); verts[b+3] = read_f32le(raw, p+8)
+            vb0[i] = read_u16le(raw, p + 32) or 0
+            vb1[i] = read_u16le(raw, p + 34) or 0
+            vbw[i] = (string.byte(raw, p + 36) or 100) * 0.01
+            p = p + 38
+        end
+        local v_end = 287 + nv * 38
+        local ni = read_u32le(raw, v_end + 1)
+        if not ni or ni < 3 or ni > 600000 or v_end + 4 + ni * 2 > #raw then return nil, nil, nil end
+        local idx, in_c, ip = {}, 0, v_end + 5
+        for _ = 1, ni do
+            local f0 = read_u16le(raw, ip); ip = ip + 2
+            if f0 and f0 < nv then in_c = in_c + 1; idx[in_c] = f0 end
+        end
+        in_c = math_floor(in_c / 3) * 3
+        if in_c < 3 then return nil, nil, nil end
+        while #idx > in_c do idx[#idx] = nil end
+        local cx, cy, cz, sc = normalize_mesh(verts, nv * 3, scale_v, do_norm)
+        local pmd_skin = nil
+        local mat_pos = v_end + 4 + ni * 2 + 1
+        if mat_pos + 3 <= #raw then
+            local nm = read_u32le(raw, mat_pos)
+            local bone_cnt_pos = mat_pos + 4 + (nm or 0) * 70
+            if nm and nm <= 5000 and bone_cnt_pos + 1 <= #raw then
+                local nb = read_u16le(raw, bone_cnt_pos)
+                if nb and nb > 0 and nb <= 2048 and bone_cnt_pos + 2 + nb * 39 - 1 <= #raw then
+                    local b_parent, b_hx, b_hy, b_hz = {}, {}, {}, {}
+                    local bp = bone_cnt_pos + 2
+                    for bi = 0, nb - 1 do
+                        b_parent[bi] = read_u16le(raw, bp + 20) or 65535
+                        b_hx[bi] = (read_f32le(raw, bp + 27) - cx) * sc
+                        b_hy[bi] = (read_f32le(raw, bp + 31) - cy) * sc
+                        b_hz[bi] = (read_f32le(raw, bp + 35) - cz) * sc
+                        bp = bp + 39
+                    end
+                    pmd_skin = { nv = nv, nb = nb, vb0 = vb0, vb1 = vb1, vbw = vbw, parent = b_parent, hx = b_hx, hy = b_hy, hz = b_hz }
+                end
+            end
+        end
+        return verts, idx, pmd_skin
+    end
+
+    local function make_pbr_sphere(rad, segs, rings)
+        local v, id, vn, ic = {}, {}, 0, 0
+        for r = 0, rings do
+            local phi = (r / rings) * math_pi
+            local sp, cp = math_sin(phi), math_cos(phi)
+            for s = 0, segs do
+                local th = (s / segs) * (2.0 * math_pi)
+                v[vn+1] = rad*sp*math_cos(th); v[vn+2] = rad*cp; v[vn+3] = rad*sp*math_sin(th)
+                vn = vn + 3
+            end
+        end
+        local stride = segs + 1
+        for r = 0, rings - 1 do
+            for s = 0, segs - 1 do
+                local a, b = r*stride + s, (r+1)*stride + s
+                id[ic+1]=a; id[ic+2]=b; id[ic+3]=a+1; id[ic+4]=a+1; id[ic+5]=b; id[ic+6]=b+1; ic = ic + 6
+            end
+        end
+        return v, id
+    end
+
+    local function make_pbr_torus(R, r, nu, nv)
+        local v, id, vn, ic = {}, {}, 0, 0
+        local two_pi = 2.0 * math_pi
+        for iu = 0, nu - 1 do
+            local u = (iu / nu) * two_pi
+            local cu, su = math_cos(u), math_sin(u)
+            for iv = 0, nv - 1 do
+                local vv = (iv / nv) * two_pi
+                local rr = R + r * math_cos(vv)
+                v[vn+1] = rr * cu; v[vn+2] = r * math_sin(vv); v[vn+3] = rr * su; vn = vn + 3
+                local a = iu * nv + iv
+                local b = ((iu + 1) % nu) * nv + iv
+                local c = ((iu + 1) % nu) * nv + ((iv + 1) % nv)
+                local d = iu * nv + ((iv + 1) % nv)
+                id[ic+1]=a; id[ic+2]=b; id[ic+3]=c; id[ic+4]=a; id[ic+5]=c; id[ic+6]=d; ic = ic + 6
+            end
+        end
+        return v, id
+    end
+
+    local function make_pbr_cube(sz, split_faces)
+        local h = sz * 0.5
+        if split_faces then
+            return {
+                -h,-h, h,  h,-h, h,  h, h, h, -h, h, h,
+                 h,-h,-h, -h,-h,-h, -h, h,-h,  h, h,-h,
+                -h,-h,-h, -h,-h, h, -h, h, h, -h, h,-h,
+                 h,-h, h,  h,-h,-h,  h, h,-h,  h, h, h,
+                -h, h, h,  h, h, h,  h, h,-h, -h, h,-h,
+                -h,-h,-h,  h,-h,-h,  h,-h, h, -h,-h, h,
+            }, {
+                 0, 1, 2,  0, 2, 3,  4, 5, 6,  4, 6, 7,
+                 8, 9,10,  8,10,11, 12,13,14, 12,14,15,
+                16,17,18, 16,18,19, 20,21,22, 20,22,23,
+            }
+        end
+        return { -h,-h,h, h,-h,h, h,h,h, -h,h,h, -h,-h,-h, h,-h,-h, h,h,-h, -h,h,-h },
+               { 0,1,2, 0,2,3, 5,4,7, 5,7,6, 4,0,3, 4,3,7, 1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0 }
+    end
+
+    local fmt = math_floor(safe_clamp(fmt_mode, 0, 5, 0))
+    local msc = safe_clamp(model_scale, 0.01, 100.0, 1.0)
+    local sx_v = safe_clamp(scale_x, 0.01, 10.0, 1.0)
+    local sy_v = safe_clamp(scale_y, 0.01, 10.0, 1.0)
+    local sz_v = safe_clamp(scale_z, 0.01, 10.0, 1.0)
+    local b_idx = math_floor(safe_clamp(bone_idx, 0, 128, 0))
+    local b_rx = safe_clamp(bone_rx, -360.0, 360.0, 0.0)
+    local b_ry = safe_clamp(bone_ry, -360.0, 360.0, 0.0)
+    local b_rz = safe_clamp(bone_rz, -360.0, 360.0, 0.0)
+    local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
+    local twist_deg = safe_clamp(dq_twist, 0.0, 180.0, 45.0)
+    local verts, idx, pmd_skin
+    if fmt == 0 then
+        verts, idx = load_obj_mesh(model_file, msc, (auto_norm ~= 0))
+    elseif fmt == 1 then
+        verts, idx, pmd_skin = load_pmd_mesh(model_file, msc, (auto_norm ~= 0))
+    elseif fmt == 2 then
+        local nu, nv = 32, 16
+        local raw_v, bidx, bwts = {}, {}, {}
+        idx = {}
+        local two_pi = 2.0 * math_pi
+        for iu = 0, nu - 1 do
+            local u = (iu / nu) * two_pi
+            local cu, su = math_cos(u), math_sin(u)
+            for iv = 0, nv - 1 do
+                local vv = (iv / nv) * two_pi
+                local r = 1.05 + 0.34 * math_cos(vv)
+                raw_v[#raw_v+1] = r * cu; raw_v[#raw_v+1] = 0.34 * math_sin(vv); raw_v[#raw_v+1] = r * su
+                local w1 = 0.5 + 0.5 * math_sin(u)
+                local w0 = 1.0 - w1
+                bidx[#bidx+1] = 0; bidx[#bidx+1] = 1; bidx[#bidx+1] = 0; bidx[#bidx+1] = 0
+                bwts[#bwts+1] = w0; bwts[#bwts+1] = w1; bwts[#bwts+1] = 0; bwts[#bwts+1] = 0
+                local a = iu * nv + iv
+                local b = ((iu + 1) % nu) * nv + iv
+                local c = ((iu + 1) % nu) * nv + ((iv + 1) % nv)
+                local d = iu * nv + ((iv + 1) % nv)
+                idx[#idx+1] = a; idx[#idx+1] = b; idx[#idx+1] = c
+                idx[#idx+1] = a; idx[#idx+1] = c; idx[#idx+1] = d
+            end
+        end
+        local tw = twist_deg * DEG2RAD * math_sin(t_now * 1.6)
+        local ty_off = 0.12 * math_sin(t_now * 2.0)
+        if B and B.Quat and B.DualQuat then
+            local q0 = B.Quat.from_axis_angle(0, 1, 0, -tw)
+            local q1 = B.Quat.from_axis_angle(1, 0, 0,  tw)
+            local dq0 = B.DualQuat.from_rt(q0, 0.0,  ty_off, 0.0)
+            local dq1 = B.DualQuat.from_rt(q1, 0.0, -ty_off, 0.0)
+            if sgfx and raw_type(sgfx.pbr_skin_dq) == "function" then
+                local bdqs = {
+                    dq0.r.x, dq0.r.y, dq0.r.z, dq0.r.w, dq0.d.x, dq0.d.y, dq0.d.z, dq0.d.w,
+                    dq1.r.x, dq1.r.y, dq1.r.z, dq1.r.w, dq1.d.x, dq1.d.y, dq1.d.z, dq1.d.w,
+                }
+                local ok_sk, sk = pcall(sgfx.pbr_skin_dq, raw_v, bidx, bwts, bdqs)
+                verts = (ok_sk and raw_type(sk) == "table" and #sk >= 9) and sk or raw_v
+            else
+                verts = {}
+                local dqs = { dq0, dq1 }
+                local vi = 1
+                for k = 1, #raw_v, 3 do
+                    local wb = (vi - 1) * 4
+                    local dq_b = B.DualQuat.blend(dqs, { bwts[wb + 1], bwts[wb + 2] })
+                    verts[k], verts[k+1], verts[k+2] = dq_b:transform_point(raw_v[k], raw_v[k+1], raw_v[k+2])
+                    vi = vi + 1
+                end
+            end
+        else
+            verts = raw_v
+        end
+    elseif fmt == 3 then
+        verts, idx = make_pbr_sphere(1.25, 36, 24)
+    elseif fmt == 4 then
+        verts, idx = make_pbr_torus(1.1, 0.38, 36, 20)
+    else
+        verts, idx = make_pbr_cube(1.35, (rstyle == 0 and subdiv == 0))
+    end
+    if not verts or not idx then verts, idx = make_icosa(1.15) end
+
+    if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+        local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
+        if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
+            verts, idx = nv_arr, ni_arr
+            pmd_skin = nil
+        end
+    end
+
+    -- Manual per-bone posing (true PMD hierarchy when PMD loaded, smooth regional bend joint on OBJ/procedural meshes)
+    if b_idx >= 1 and (math_abs(b_rx) > 1e-4 or math_abs(b_ry) > 1e-4 or math_abs(b_rz) > 1e-4) then
+        local bqw, bqx, bqy, bqz = quat_from_euler_deg(b_rx, b_ry, b_rz)
+        local nv_tot = math_floor(#verts / 3)
+        if pmd_skin and b_idx <= pmd_skin.nb and pmd_skin.nv == nv_tot then
+            local target_b = b_idx - 1
+            local affected = { [target_b] = true }
+            for bi = 0, pmd_skin.nb - 1 do
+                local cur = bi
+                for _ = 1, 64 do
+                    if cur == target_b then affected[bi] = true; break end
+                    local par = pmd_skin.parent[cur]
+                    if not par or par >= pmd_skin.nb or par == cur then break end
+                    cur = par
+                end
+            end
+            local px, py, pz = pmd_skin.hx[target_b] or 0.0, pmd_skin.hy[target_b] or 0.0, pmd_skin.hz[target_b] or 0.0
+            for vi = 1, nv_tot do
+                local a0 = affected[pmd_skin.vb0[vi]] and pmd_skin.vbw[vi] or 0.0
+                local a1 = affected[pmd_skin.vb1[vi]] and (1.0 - pmd_skin.vbw[vi]) or 0.0
+                local w_eff = a0 + a1
+                if w_eff > 1e-4 then
+                    local k = (vi - 1) * 3
+                    local vx, vy, vz = verts[k+1] - px, verts[k+2] - py, verts[k+3] - pz
+                    local rvx, rvy, rvz = quat_rot(bqw, bqx, bqy, bqz, vx, vy, vz)
+                    verts[k+1] = verts[k+1] + (px + rvx - verts[k+1]) * w_eff
+                    verts[k+2] = verts[k+2] + (py + rvy - verts[k+2]) * w_eff
+                    verts[k+3] = verts[k+3] + (pz + rvz - verts[k+3]) * w_eff
+                end
+            end
+        else
+            local miny, maxy = 1e30, -1e30
+            for i = 2, #verts, 3 do
+                if verts[i] < miny then miny = verts[i] end
+                if verts[i] > maxy then maxy = verts[i] end
+            end
+            local span_y = math_max(maxy - miny, 0.2)
+            local pivot_y = miny + span_y * (((b_idx - 1) % 8) / 8.0)
+            local trans_w = span_y * 0.22
+            for i = 1, #verts, 3 do
+                local vx, vy, vz = verts[i], verts[i+1], verts[i+2]
+                if vy > pivot_y - trans_w then
+                    local u = math_max(0.0, math_min(1.0, (vy - (pivot_y - trans_w)) / (2.0 * trans_w)))
+                    local w_eff = u * u * (3.0 - 2.0 * u)
+                    local rvx, rvy, rvz = quat_rot(bqw, bqx, bqy, bqz, vx, vy - pivot_y, vz)
+                    verts[i]   = vx + (rvx - vx) * w_eff
+                    verts[i+1] = vy + (pivot_y + rvy - vy) * w_eff
+                    verts[i+2] = vz + (rvz - vz) * w_eff
+                end
+            end
+        end
+    end
+
+    -- Non-uniform independent XYZ scale
+    if math_abs(sx_v - 1.0) > 1e-4 or math_abs(sy_v - 1.0) > 1e-4 or math_abs(sz_v - 1.0) > 1e-4 then
+        for i = 1, #verts, 3 do
+            verts[i]   = verts[i]   * sx_v
+            verts[i+1] = verts[i+1] * sy_v
+            verts[i+2] = verts[i+2] * sz_v
+        end
+    end
+
+    local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * t_now
+    local rx_deg = safe_clamp(rot_x, -3600.0, 3600.0, 15.0)
+    local ry_deg = safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y
+    local rz_deg = safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
+    local qw, qx, qy, qz = quat_from_euler_deg(rx_deg, ry_deg, rz_deg)
+    for i = 1, #verts, 3 do
+        verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
+    end
+    return verts, idx
+end
+
+local verts, idx = build_geometry()
+local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local ar, ag, ab = unpack_rgb01(mat_albedo)
+local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
+local er, eg, eb = unpack_rgb01(mat_emit_col)
+local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
+local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
+local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
+local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
+local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
+local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
+
+if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
+    if B.draw_mesh_pbr(obj,verts,idx,{
+        width=out_w,height=out_h,cam_scale=out_h*0.32,
+        albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
+        anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
+        emit_hex=mat_emit_col,emissive_boost=emit_v,
+        key_azim=90-light_az,key_elev=light_el,key_intensity=l_int,key_hex=light_col,
+        ibl_intensity=ibl_v,cast_shadows=cast_shadow==1 or cast_shadow==true,
+        rim_intensity=rim_int,rim_hex=rim_col,ground_plane=show_floor==1 or show_floor==true,
+        tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
+    }) then return end
+end
+
+if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+    local sheen_v = safe_clamp(mat_sheen, 0.0, 1.0, 0.0)
+    local bump_v = safe_clamp(mat_bump, 0.0, 3.0, 0.0)
+    local rim_v = safe_clamp(rim_int, 0.0, 10.0, 0.0)
+    local rr_s, rg_s, rb_s = unpack_rgb01(rim_col)
+    local use_floor = (show_floor ~= 0 and show_floor ~= false)
+    local punchy_v = safe_clamp(agx_punchy, 0.0, 1.0, 0.35)
+
+    local rendered, sc, sc_gc = false, nil, nil
+    local ok_run = pcall(function()
+        sc = sgfx.pbr_scene_create(out_w, out_h)
+        if not sc or sc < 0 then return end
+        if raw_type(sgfx.wrap_handle) == "function" then local ok_w, ud = pcall(sgfx.wrap_handle, sc); if ok_w then sc_gc = ud end end
+        local cam_x, cam_y, cam_z = 0.0, 0.0, c_dist
+        sgfx.pbr_set_camera(sc, cam_x, cam_y, cam_z, 0.0, 0.0, 0.0, c_fov, 0.1, 100.0)
+        sgfx.pbr_add_light(sc, 0, lx * 5.0, ly * 5.0, lz * 5.0, srgb_to_lin(lr_s)*l_int, srgb_to_lin(lg_s)*l_int, srgb_to_lin(lb_s)*l_int, 12.0, (cast_shadow ~= 0))
+        if rim_v > 0.01 then
+            sgfx.pbr_add_light(sc, 1, -cam_x * 0.8, 2.2, -cam_z * 0.8, srgb_to_lin(rr_s)*rim_v, srgb_to_lin(rg_s)*rim_v, srgb_to_lin(rb_s)*rim_v, 16.0, false)
+        else
+            sgfx.pbr_add_light(sc, 0, -lx, -ly*0.4+0.3, -lz, 0.35*ibl_v, 0.45*ibl_v, 0.65*ibl_v, 10.0, false)
+        end
+        sgfx.pbr_set_ibl_sh(sc, { 0.22*ibl_v,0.25*ibl_v,0.30*ibl_v, 0.09*ibl_v,0.11*ibl_v,0.15*ibl_v, 0.04*ibl_v,0.04*ibl_v,0.05*ibl_v, 0.03*ibl_v,0.03*ibl_v,0.03*ibl_v, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0 })
+        local mid = sgfx.pbr_add_mesh(sc, verts, idx)
+        sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
+            safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.045, 1, 0.32),
+            safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), sheen_v,
+            safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), bump_v)
+        if use_floor and raw_type(sgfx.pbr_add_primitive) == "function" then
+            local fl_id = sgfx.pbr_add_primitive(sc, "plane", 8.0, 0.0, 8, 8, 0.0, -1.55, 0.0)
+            sgfx.pbr_set_material(sc, fl_id, 0.14, 0.15, 0.18, 0.1, 0.45, 0.0, 0.1, 0.0, 0.0, 400.0, 0.0)
+        end
+        obj.clearbuffer("object", out_w, out_h)
+        local dst, rw, rh = obj.getpixeldata("object", "rgba")
+        if dst and rw == out_w and rh == out_h then
+            local tm_sel = math_floor(safe_clamp(tonemap, 0, 4, 0))
+            local tm_mode, punchy = 0, punchy_v
+            if tm_sel == 1 then tm_mode, punchy = 0, 1.0 elseif tm_sel == 2 then tm_mode, punchy = 1, 0.0 elseif tm_sel == 3 then tm_mode, punchy = 2, 0.0 elseif tm_sel == 4 then tm_mode, punchy = 3, 0.0 end
+            _G._AUL2_PIX_PIN = dst
+            local ok_pr = pcall(sgfx.pbr_render, sc, dst, rw, rh, tm_mode, safe_clamp(exposure, -4, 4, 0.0), punchy, (bg_trans ~= 0) and 0.0 or 1.0)
+            if ok_pr then
+                obj.putpixeldata("object", dst, rw, rh, "rgba")
+                rendered = true
+            end
+            _G._AUL2_PIX_PIN = nil
+        end
+    end)
+    _G._AUL2_PIX_PIN = nil
+    if sc and raw_type(sgfx.destroy) == "function" then pcall(sgfx.destroy, sc) end
+    sc_gc = nil
+    if ok_run and rendered then
+        if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
+            obj.pixelshader("m3d_emit_model@3Dモデル@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+        end
+        return
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local world_sc = out_h * 0.32
+local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
+local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
+local function project_pt(x, y, z)
+    if cam_sync then
+        return x * world_sc, -y * world_sc, -z * world_sc
+    end
+    local dz = math_max(0.05, c_dist - z)
+    local s = focal / dz
+    return x * s, -y * s, -z * 100.0
+end
+
+local function push_seg_3d(dst, n, x0, y0, z0, x1, y1, z1, lw_p, pr, pg, pb, a)
+    local dx, dy = x1 - x0, y1 - y0
+    local l = math_sqrt(dx*dx + dy*dy)
+    if l < 1e-3 then
+        if not cam_sync then return n end
+        local nx, ny = lw_p, 0.0
+        dst[n+1] = { x0+nx, y0+ny, z0, pr, pg, pb, a }
+        dst[n+2] = { x1+nx, y1+ny, z1, pr, pg, pb, a }
+        dst[n+3] = { x1-nx, y1-ny, z1, pr, pg, pb, a }
+        dst[n+4] = { x0-nx, y0-ny, z0, pr, pg, pb, a }
+        return n + 4
+    end
+    local nx, ny = (-dy/l)*lw_p, (dx/l)*lw_p
+    dst[n+1] = { x0+nx, y0+ny, z0, pr, pg, pb, a }
+    dst[n+2] = { x1+nx, y1+ny, z1, pr, pg, pb, a }
+    dst[n+3] = { x1-nx, y1-ny, z1, pr, pg, pb, a }
+    dst[n+4] = { x0-nx, y0-ny, z0, pr, pg, pb, a }
+    return n + 4
+end
+
+local function draw_progressive()
+    local m_prog_raw = safe_clamp(obj_prog, -100.0, 100.0, 100.0)
+    local m_delay = safe_clamp(obj_delay, 0.0, 95.0, 45.0) * 0.01
+    local m_shuf = (obj_shuffle ~= 0 and obj_shuffle ~= false)
+    local m_namp = safe_clamp(obj_namp, 0.0, 3.0, 0.0)
+    local m_nfreq = safe_clamp(obj_nfreq, 0.1, 10.0, 1.8)
+    local m_nwind = safe_clamp(obj_nwind, -5.0, 5.0, 0.8)
+    local m_fop = safe_clamp(obj_fopac, 0.0, 100.0, 65.0) * 0.01
+    local m_fr, m_fg, m_fb = unpack_rgb01(obj_fcol)
+    local m_eop = safe_clamp(obj_eopac, 0.0, 100.0, 90.0) * 0.01
+    local m_ew = safe_clamp(obj_ewidth, 0.5, 12.0, 1.8)
+    local m_er, m_eg, m_eb = unpack_rgb01(obj_ecol)
+    local m_vop = safe_clamp(obj_vopac, 0.0, 100.0, 100.0) * 0.01
+    local m_vs = safe_clamp(obj_vsize, 1.0, 24.0, 4.0)
+    local m_vr, m_vg, m_vb = unpack_rgb01(obj_vcol)
+
+    -- Progressive Motion Mode: simultaneous vertex + edge + face build-on/off + 3D noise
+    local prog_abs = math_abs(m_prog_raw) * 0.01
+    local is_rev = (m_prog_raw < 0.0)
+    local span = math_max(1.0 - m_delay, 0.04)
+    local ph_w = t_now * m_nwind
+    local nv_tot = math_floor(#verts / 3)
+    local n_tris = math_floor(#idx / 3)
+
+    local mv = {}
+    for vi = 1, nv_tot do
+        local b = (vi - 1) * 3
+        local vx, vy, vz = verts[b+1], verts[b+2], verts[b+3]
+        if m_namp > 1e-4 then
+            local nx_d, ny_d, nz_d = noise3_disp(vx, vy, vz, m_nfreq, ph_w)
+            local env_n = 0.25 + 0.75 * (1.0 - prog_abs)
+            vx = vx + nx_d * m_namp * env_n
+            vy = vy + ny_d * m_namp * env_n
+            vz = vz + nz_d * m_namp * env_n
+        end
+        mv[b+1], mv[b+2], mv[b+3] = vx, vy, vz
+    end
+
+    if m_fop > 1e-3 and n_tris > 0 then
+        local ftris, ftn = {}, 0
+        for ti = 0, n_tris - 1 do
+            local ord = m_shuf and hash01_m3(ti + 1, 13) or (ti / math_max(n_tris - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local sc_f = custom_ease and lp or lp * lp * (3.0 - 2.0 * lp)
+                local b0, b1, b2 = idx[ti*3+1]*3, idx[ti*3+2]*3, idx[ti*3+3]*3
+                local x0, y0, z0 = mv[b0+1], mv[b0+2], mv[b0+3]
+                local x1, y1, z1 = mv[b1+1], mv[b1+2], mv[b1+3]
+                local x2, y2, z2 = mv[b2+1], mv[b2+2], mv[b2+3]
+                local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+                x0, y0, z0 = cx + (x0 - cx)*sc_f, cy + (y0 - cy)*sc_f, cz + (z0 - cz)*sc_f
+                x1, y1, z1 = cx + (x1 - cx)*sc_f, cy + (y1 - cy)*sc_f, cz + (z1 - cz)*sc_f
+                x2, y2, z2 = cx + (x2 - cx)*sc_f, cy + (y2 - cy)*sc_f, cz + (z2 - cz)*sc_f
+                local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+                local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+                local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+                local shade = 0.45 * ibl_v + 0.35
+                if nl > 1e-8 then
+                    nx, ny, nz = nx/nl, ny/nl, nz/nl
+                    local ndl = math_abs(nx*lx + ny*ly + nz*lz)
+                    shade = 0.28 * ibl_v + ndl * l_int * 0.26
+                end
+                local fa = math_min(1.0, m_fop * sc_f)
+                local rr = math_min(1.0, m_fr * shade + er * emit_v) * fa
+                local rg = math_min(1.0, m_fg * shade + eg * emit_v) * fa
+                local rb = math_min(1.0, m_fb * shade + eb * emit_v) * fa
+                local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+                local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+                local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+                ftn = ftn + 1
+                ftris[ftn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb, fa }
+            end
+        end
+        if ftn > 1 then tbl_sort(ftris, sort_asc_z1) end
+        local tverts, tvn = {}, 0
+        for i = 1, ftn do
+            local tr = ftris[i]
+            tverts[tvn+1] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], tr[14] }
+            tverts[tvn+2] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], tr[14] }
+            tverts[tvn+3] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], tr[14] }
+            tvn = tvn + 3
+        end
+        if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+    end
+
+    if m_eop > 1e-3 and n_tris > 0 then
+        local seen, edges, en = {}, {}, 0
+        for i = 1, #idx, 3 do
+            local e0, e1, e2 = idx[i], idx[i+1], idx[i+2]
+            local pairs_e = { e0, e1, e1, e2, e2, e0 }
+            for k = 1, 6, 2 do
+                local a, b = pairs_e[k], pairs_e[k+1]
+                if a > b then a, b = b, a end
+                local key = a * 1048576 + b
+                if not seen[key] then seen[key] = true; en = en + 1; edges[en] = { a, b } end
+            end
+        end
+        local everts, evn = {}, 0
+        local hw_e = m_ew * 0.5
+        for ei = 1, en do
+            local ord = m_shuf and hash01_m3(ei, 29) or ((ei - 1) / math_max(en - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local e = edges[ei]
+                local b0, b1 = e[1]*3, e[2]*3
+                local x0, y0, z0 = project_pt(mv[b0+1], mv[b0+2], mv[b0+3])
+                local x1, y1, z1 = project_pt(mv[b1+1], mv[b1+2], mv[b1+3])
+                local ex1 = x0 + (x1 - x0) * lp
+                local ey1 = y0 + (y1 - y0) * lp
+                local ez1 = z0 + (z1 - z0) * lp
+                local ea = math_min(1.0, m_eop * math_min(1.0, lp * 2.0))
+                evn = push_seg_3d(everts, evn, x0, y0, z0, ex1, ey1, ez1, hw_e, m_er * ea, m_eg * ea, m_eb * ea, ea)
+            end
+        end
+        if evn >= 4 then obj.drawpoly(everts, 4, 1.0) end
+    end
+
+    if m_vop > 1e-3 and nv_tot > 0 then
+        local vverts, vvn = {}, 0
+        for vi = 1, nv_tot do
+            local ord = m_shuf and hash01_m3(vi, 53) or ((vi - 1) / math_max(nv_tot - 1, 1))
+            local lp = math_max(0.0, math_min(1.0, (prog_abs - ord * m_delay) / span))
+            if is_rev then lp = 1.0 - lp end
+            if lp > 1e-3 then
+                local b = (vi - 1) * 3
+                local sx, sy, sz = project_pt(mv[b+1], mv[b+2], mv[b+3])
+                local r = math_max(0.6, m_vs * 0.5 * lp)
+                local va = math_min(1.0, m_vop * lp)
+                local pr, pg, pb = m_vr * va, m_vg * va, m_vb * va
+                vverts[vvn+1] = { sx - r, sy - r, sz, pr, pg, pb, va }
+                vverts[vvn+2] = { sx + r, sy - r, sz, pr, pg, pb, va }
+                vverts[vvn+3] = { sx + r, sy + r, sz, pr, pg, pb, va }
+                vverts[vvn+4] = { sx - r, sy + r, sz, pr, pg, pb, va }
+                vvn = vvn + 4
+            end
+        end
+        if vvn >= 4 then obj.drawpoly(vverts, 4, 1.0) end
+    end
+    return
+end
+
+if rstyle == 4 then return draw_progressive() end
+if rstyle == 1 then
+    local line_w, seen, wverts, wn = math_max(1.0, out_w * 0.0028), {}, {}, 0
+    local wr, wg, wb = math_min(1.0, ar*0.85 + er*emit_v), math_min(1.0, ag*0.85 + eg*emit_v), math_min(1.0, ab*0.85 + eb*emit_v)
+    local function add_edge(i0, i1)
+        if i0 > i1 then i0, i1 = i1, i0 end
+        local key = i0 * 1048576 + i1
+        if seen[key] then return end
+        seen[key] = true
+        local b0, b1 = i0 * 3, i1 * 3
+        local x0, y0, z0 = project_pt(verts[b0+1], verts[b0+2], verts[b0+3])
+        local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
+        wn = push_seg_3d(wverts, wn, x0, y0, z0, x1, y1, z1, line_w, wr, wg, wb, 1.0)
+    end
+    for i = 1, #idx, 3 do add_edge(idx[i], idx[i+1]); add_edge(idx[i+1], idx[i+2]); add_edge(idx[i+2], idx[i]) end
+    if wn >= 4 then obj.drawpoly(wverts, 4, 1.0) end
+    return
+elseif rstyle == 2 then
+    local pr_sz = math_max(1.2, out_w * 0.0045)
+    local wr, wg, wb = math_min(1.0, ar + er*emit_v), math_min(1.0, ag + eg*emit_v), math_min(1.0, ab + eb*emit_v)
+    local pverts, pn = {}, 0
+    for i = 1, #verts, 3 do
+        local sx, sy, sz = project_pt(verts[i], verts[i+1], verts[i+2])
+        pverts[pn+1] = { sx - pr_sz, sy - pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+2] = { sx + pr_sz, sy - pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+3] = { sx + pr_sz, sy + pr_sz, sz, wr, wg, wb, 1.0 }
+        pverts[pn+4] = { sx - pr_sz, sy + pr_sz, sz, wr, wg, wb, 1.0 }
+        pn = pn + 4
+    end
+    if pn >= 4 then obj.drawpoly(pverts, 4, 1.0) end
+    return
+end
+
+local is_sil = (rstyle == 3)
+local tris, tn = {}, 0
+for i = 1, #idx, 3 do
+    local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
+    local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+    local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+    local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+    local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+    local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+    local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+    if nl > 1e-8 then
+        nx, ny, nz = nx/nl, ny/nl, nz/nl
+        local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+        local vx_c, vy_c, vz_c = mesh_eye:direction(cx,cy,cz,world_sc,c_dist)
+        local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
+        vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
+        if cam_sync or is_sil or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
+            local rr, rg, rb = ar, ag, ab
+            if not is_sil then
+                local ndl = cam_sync and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
+                local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+                local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+                local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+                local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+                rr = lin_to_srgb(srgb_to_lin(ar)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+                rg = lin_to_srgb(srgb_to_lin(ag)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+                rb = lin_to_srgb(srgb_to_lin(ab)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+            end
+            local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+            local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+            local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+            tn = tn + 1; tris[tn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
+        end
+    end
+end
+if tn > 1 then tbl_sort(tris, sort_asc_z1) end
+local tverts, tvn = {}, 0
+for i = 1, tn do
+    local tr = tris[i]
+    tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
+    tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
+end
+if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+    end)(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump)
+end
+if family_mode == 1 then
+    return (function(mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_irid,mat_film_nm,mat_emit,mat_emit_col,subdiv_lvl,res_w,res_h,cam_dist,cam_fov,light_az,light_el,light_int,light_col,cast_shadow,ibl_int,tonemap,exposure,bg_trans,rot_x,rot_y,rot_z,auto_spin,prim_kind)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local math_tan   = math.tan
+local tbl_sort   = table.sort
+local TWO_PI     = math_pi * 2.0
+local DEG2RAD    = math_pi / 180.0
+local function sort_asc_p1(a, b) return a[1] < b[1] end
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function srgb_to_lin(c) return (c <= 0.04045) and (c / 12.92) or (((c + 0.055) / 1.055) ^ 2.4) end
+local function lin_to_srgb(c)
+    if c <= 0.0 then return 0.0 elseif c >= 1.0 then return 1.0 end
+    return (c <= 0.0031308) and (12.92 * c) or (1.055 * (c ^ (1.0 / 2.4)) - 0.055)
+end
+local function quat_from_euler_deg(rx, ry, rz)
+    if B and raw_type(B.quat_from_euler_zyx_deg) == "function" then return B.quat_from_euler_zyx_deg(rx, ry, rz) end
+    local hx, hy, hz = rx*DEG2RAD*0.5, ry*DEG2RAD*0.5, rz*DEG2RAD*0.5
+    local cx, sx, cy, sy, cz, sz = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+    return cx*cy*cz + sx*sy*sz, sx*cy*cz - cx*sy*sz, cx*sy*cz + sx*cy*sz, cx*cy*sz - sx*sy*cz
+end
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw*tx + (qy*tz - qz*ty), vy + qw*ty + (qz*tx - qx*tz), vz + qw*tz + (qx*ty - qy*tx)
+end
+
+local function make_box(sx, sy, sz)
+    local hx, hy, hz = sx*0.5, sy*0.5, sz*0.5
+    return { -hx,-hy,hz, hx,-hy,hz, hx,hy,hz, -hx,hy,hz, -hx,-hy,-hz, hx,-hy,-hz, hx,hy,-hz, -hx,hy,-hz },
+           { 0,1,2, 0,2,3, 5,4,7, 5,7,6, 4,0,3, 4,3,7, 1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0 }
+end
+
+local function make_sphere(rad, segs, rings)
+    local verts, idx, vn, in_c = {}, {}, 0, 0
+    for r = 0, rings do
+        local phi = (r / rings) * math_pi
+        local sp, cp = math_sin(phi), math_cos(phi)
+        for s = 0, segs do
+            local th = (s / segs) * TWO_PI
+            verts[vn+1] = rad*sp*math_cos(th); verts[vn+2] = rad*cp; verts[vn+3] = rad*sp*math_sin(th)
+            vn = vn + 3
+        end
+    end
+    local stride = segs + 1
+    for r = 0, rings - 1 do
+        for s = 0, segs - 1 do
+            local a, b = r*stride + s, (r+1)*stride + s
+            idx[in_c+1] = a; idx[in_c+2] = b; idx[in_c+3] = a+1
+            idx[in_c+4] = a+1; idx[in_c+5] = b; idx[in_c+6] = b+1
+            in_c = in_c + 6
+        end
+    end
+    return verts, idx
+end
+
+local function make_torus(R, r, segs, rings)
+    local verts, idx, vn, in_c = {}, {}, 0, 0
+    for i = 0, segs do
+        local u = (i / segs) * TWO_PI
+        local cu, su = math_cos(u), math_sin(u)
+        for j = 0, rings do
+            local v = (j / rings) * TWO_PI
+            local rr = R + r * math_cos(v)
+            verts[vn+1] = rr*cu; verts[vn+2] = r*math_sin(v); verts[vn+3] = rr*su
+            vn = vn + 3
+        end
+    end
+    local stride = rings + 1
+    for i = 0, segs - 1 do
+        for j = 0, rings - 1 do
+            local a, b = i*stride + j, (i+1)*stride + j
+            idx[in_c+1] = a; idx[in_c+2] = b; idx[in_c+3] = a+1
+            idx[in_c+4] = a+1; idx[in_c+5] = b; idx[in_c+6] = b+1
+            in_c = in_c + 6
+        end
+    end
+    return verts, idx
+end
+
+local function make_platonic(kind, rad)
+    local raw_v, idx
+    if kind == 0 then
+        raw_v = { 1,1,1, 1,-1,-1, -1,1,-1, -1,-1,1 }
+        idx = { 0,2,1, 0,1,3, 0,3,2, 1,2,3 }
+    elseif kind == 1 then
+        return make_box(rad*1.1547, rad*1.1547, rad*1.1547)
+    elseif kind == 2 then
+        raw_v = { 1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1 }
+        idx = { 0,2,4, 4,2,1, 1,2,5, 5,2,0, 4,3,0, 1,3,4, 5,3,1, 0,3,5 }
+    elseif kind == 3 then
+        local phi = (1.0 + math_sqrt(5.0)) * 0.5
+        local ip = 1.0 / phi
+        raw_v = { 1,1,1, 1,1,-1, 1,-1,1, 1,-1,-1, -1,1,1, -1,1,-1, -1,-1,1, -1,-1,-1, 0,ip,phi, 0,-ip,phi, 0,ip,-phi, 0,-ip,-phi, ip,phi,0, -ip,phi,0, ip,-phi,0, -ip,-phi,0, phi,0,ip, phi,0,-ip, -phi,0,ip, -phi,0,-ip }
+        local pent = { {0,8,9,2,16},{0,16,17,1,12},{0,12,13,4,8},{1,17,3,11,10},{1,10,5,13,12},{2,9,6,15,14},{2,14,3,17,16},{3,14,15,7,11},{4,13,5,19,18},{4,18,6,9,8},{5,10,11,7,19},{6,18,19,7,15} }
+        idx = {}
+        local ni = 0
+        for f = 1, 12 do
+            local p = pent[f]
+            for k = 2, 4 do idx[ni+1]=p[1]; idx[ni+2]=p[k]; idx[ni+3]=p[k+1]; ni = ni + 3 end
+        end
+    else
+        local t = (1.0 + math_sqrt(5.0)) * 0.5
+        raw_v = { -1,t,0, 1,t,0, -1,-t,0, 1,-t,0, 0,-1,t, 0,1,t, 0,-1,-t, 0,1,-t, t,0,-1, t,0,1, -t,0,-1, -t,0,1 }
+        idx = { 0,11,5, 0,5,1, 0,1,7, 0,7,10, 0,10,11, 1,5,9, 5,11,4, 11,10,2, 10,7,6, 7,1,8, 3,9,4, 3,4,2, 3,2,6, 3,6,8, 3,8,9, 4,9,5, 2,4,11, 6,2,10, 8,6,7, 9,8,1 }
+    end
+    local verts = {}
+    for i = 1, #raw_v, 3 do
+        local x, y, z = raw_v[i], raw_v[i+1], raw_v[i+2]
+        local l = math_sqrt(x*x + y*y + z*z)
+        local sc = (l > 1e-9) and (rad / l) or 1.0
+        verts[i], verts[i+1], verts[i+2] = x*sc, y*sc, z*sc
+    end
+    return verts, idx
+end
+
+local function make_rhombicuboctahedron(rad, cut_pct)
+    local h = rad * 0.78
+    local cut = math_max(0.02, math_min(0.98, cut_pct * 0.01))
+    local a = h * (1.0 - 0.58578644 * cut)
+    local verts = {
+        -a, -a,  h,   a, -a,  h,   a,  a,  h,  -a,  a,  h,
+         a, -a, -h,  -a, -a, -h,  -a,  a, -h,   a,  a, -h,
+         h, -a,  a,   h, -a, -a,   h,  a, -a,   h,  a,  a,
+        -h, -a, -a,  -h, -a,  a,  -h,  a,  a,  -h,  a, -a,
+        -a,  h,  a,   a,  h,  a,   a,  h, -a,  -a,  h, -a,
+        -a, -h, -a,   a, -h, -a,   a, -h,  a,  -a, -h,  a,
+    }
+    local idx, grp = {}, {}
+    local ni, ng = 0, 0
+    local function add_tri_out(i0, i1, i2, g)
+        local b0, b1, b2 = i0*3, i1*3, i2*3
+        local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+        local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+        local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+        local ux, uy, uz = x1-x0, y1-y0, z1-z0
+        local vx, vy, vz = x2-x0, y2-y0, z2-z0
+        local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+        if nx*(x0+x1+x2) + ny*(y0+y1+y2) + nz*(z0+z1+z2) < 0.0 then i1, i2 = i2, i1 end
+        idx[ni+1] = i0; idx[ni+2] = i1; idx[ni+3] = i2; ni = ni + 3
+        ng = ng + 1; grp[ng] = g
+    end
+    local function add_quad(i0, i1, i2, i3, g)
+        add_tri_out(i0, i1, i2, g)
+        add_tri_out(i0, i2, i3, g)
+    end
+    for f = 0, 5 do
+        local b = f * 4
+        add_quad(b, b+1, b+2, b+3, 1)
+    end
+    add_quad(1, 8, 11, 2, 2);   add_quad(9, 4, 7, 10, 2)
+    add_quad(5, 12, 15, 6, 2);  add_quad(13, 0, 3, 14, 2)
+    add_quad(3, 2, 17, 16, 2);  add_quad(11, 10, 18, 17, 2)
+    add_quad(7, 6, 19, 18, 2);  add_quad(15, 14, 16, 19, 2)
+    add_quad(0, 1, 22, 23, 2);  add_quad(8, 9, 21, 22, 2)
+    add_quad(4, 5, 20, 21, 2);  add_quad(12, 13, 23, 20, 2)
+    add_tri_out(2, 11, 17, 3);  add_tri_out(10, 7, 18, 3)
+    add_tri_out(6, 15, 19, 3);  add_tri_out(14, 3, 16, 3)
+    add_tri_out(1, 22, 8, 3);   add_tri_out(9, 21, 4, 3)
+    add_tri_out(5, 20, 12, 3);  add_tri_out(13, 23, 0, 3)
+    return verts, idx, grp
+end
+
+local function make_cube_lattice(nx, ny, nz, csz, spread)
+    local verts, idx = {}, {}
+    local vn, ni = 0, 0
+    local hs = csz * 0.5
+    local ox0, oy0, oz0 = (nx - 1) * 0.5 * spread, (ny - 1) * 0.5 * spread, (nz - 1) * 0.5 * spread
+    local c_idx = { 0,1,2, 0,2,3, 5,4,7, 5,7,6, 4,0,3, 4,3,7, 1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0 }
+    for iz = 0, nz - 1 do
+        local cz = iz * spread - oz0
+        for iy = 0, ny - 1 do
+            local cy = iy * spread - oy0
+            for ix = 0, nx - 1 do
+                local cx = ix * spread - ox0
+                local base = math_floor(vn / 3)
+                verts[vn+1]=cx-hs; verts[vn+2]=cy-hs; verts[vn+3]=cz+hs
+                verts[vn+4]=cx+hs; verts[vn+5]=cy-hs; verts[vn+6]=cz+hs
+                verts[vn+7]=cx+hs; verts[vn+8]=cy+hs; verts[vn+9]=cz+hs
+                verts[vn+10]=cx-hs; verts[vn+11]=cy+hs; verts[vn+12]=cz+hs
+                verts[vn+13]=cx-hs; verts[vn+14]=cy-hs; verts[vn+15]=cz-hs
+                verts[vn+16]=cx+hs; verts[vn+17]=cy-hs; verts[vn+18]=cz-hs
+                verts[vn+19]=cx+hs; verts[vn+20]=cy+hs; verts[vn+21]=cz-hs
+                verts[vn+22]=cx-hs; verts[vn+23]=cy+hs; verts[vn+24]=cz-hs
+                vn = vn + 24
+                for k = 1, 36 do idx[ni + k] = base + c_idx[k] end
+                ni = ni + 36
+            end
+        end
+    end
+    return verts, idx
+end
+
+local pk = math_floor(safe_clamp(prim_kind, 0, 10, 0))
+local cam3d_p, mesh_eye = B.host_mesh_view(obj, prim_cam3d)
+local mat_metallic, mat_rough, mat_irid, mat_film_nm = mat_metallic, mat_rough, mat_irid, mat_film_nm
+local light_az, light_el, tonemap, exposure, bg_trans = light_az, light_el, tonemap, exposure, bg_trans
+local rot_x, mat_emit, wireframe, subdiv_lvl = rot_x, mat_emit, wireframe, subdiv_lvl
+if pk == 8 then
+    if sdf_view == 1 or sdf_view == true then rot_x = cam3d_p and sdf_mesh_x or sdf_pitch end
+    if sdf_override == 1 or sdf_override == true then
+        mat_metallic, mat_rough = sdf_mat_metallic, sdf_mat_rough
+        mat_irid, mat_film_nm = sdf_mat_irid, sdf_mat_film_nm
+        light_az, light_el = sdf_light_az, sdf_light_el
+        tonemap, exposure, bg_trans = sdf_tonemap, sdf_exposure, sdf_bg_trans
+    end
+    mat_emit, wireframe, subdiv_lvl = sdf_glow, 0, 0
+end
+if pk == 8 and not cam3d_p then
+    local sw = math_floor(safe_clamp(res_w, 64, 3840, 1280))
+    local sh = math_floor(safe_clamp(res_h, 64, 2160, 720))
+    obj.setoption("drawtarget", "tempbuffer", sw, sh)
+    obj.clearbuffer("tempbuffer", sw, sh)
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
+    local t_s = safe_clamp(motion_time, 0.0, 1e6, 0.0)
+    local dist_override = safe_clamp(sdf_cam_dist, 0, 14.0, 0)
+    local fov_override = safe_clamp(sdf_cam_fov, 0, 110.0, 0)
+    local dist_s = safe_clamp(dist_override > 0 and dist_override or cam_dist, 1.5, 14.0, 4.2)
+    local fov_s = safe_clamp(fov_override > 0 and fov_override or cam_fov, 20.0, 110.0, 45.0)
+    local yaw = (safe_clamp(rot_y, -3600.0, 3600.0, 25.0) + safe_clamp(auto_spin, -720.0, 720.0, 18.0) * t_s) * DEG2RAD
+    local pit = safe_clamp(rot_x, -75.0, 75.0, 14.0) * DEG2RAD
+    local roll_rad = safe_clamp(rot_z, -3600.0, 3600.0, 0.0) * DEG2RAD
+    local cx = dist_s * math_cos(pit) * math_sin(yaw)
+    local cy = dist_s * math_sin(pit)
+    local cz = dist_s * math_cos(pit) * math_cos(yaw)
+    local exp_lin = safe_clamp(2.0 ^ safe_clamp(exposure, -4.0, 4.0, 0.2), 0.1, 4.0, 1.15)
+    local tm_s = math_floor(safe_clamp(tonemap, 0, 3, 0))
+    local tm_code = (tm_s == 0) and 1.0 or ((tm_s == 1) and 2.0 or ((tm_s == 2) and 0.0 or 3.0))
+    local br_s, bg_s, bb_s = unpack_rgb01(mat_albedo)
+    local ar_s, ag_s, ab_s = unpack_rgb01(mat_emit_col)
+    local ok_rm = false
+    if raw_type(obj.pixelshader) == "function" then
+        ok_rm = pcall(obj.pixelshader, "raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", "object", nil, {
+            sw, sh, t_s * safe_clamp(sdf_speed, -4.0, 4.0, 1.0),
+            math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
+            cx, cy, cz,
+            0.0, 0.0, 0.0,
+            fov_s,
+            safe_clamp(sdf_blend_k, 0.02, 1.5, 0.45),
+            safe_clamp(sdf_twist, -2.0, 2.0, 0.0),
+            safe_clamp(sdf_rep, 1.8, 6.0, 2.8),
+            safe_clamp(mat_metallic, 0.0, 1.0, 0.85),
+            safe_clamp(mat_rough, 0.05, 1.0, 0.18),
+            safe_clamp(mat_irid, 0.0, 1.0, 0.75),
+            safe_clamp(mat_film_nm, 100.0, 1200.0, 480.0),
+            safe_clamp(sdf_ior, 1.05, 2.4, 1.48),
+            safe_clamp(sdf_glow, 0.0, 4.0, 0.45),
+            safe_clamp(light_az, -180.0, 180.0, 45.0) * DEG2RAD,
+            safe_clamp(light_el, -20.0, 89.0, 40.0) * DEG2RAD,
+            exp_lin, tm_code,
+            (bg_trans ~= 0 and bg_trans ~= false) and 1.0 or 0.0,
+            br_s, bg_s, bb_s, ar_s, ag_s, ab_s, roll_rad
+        }, "copy", "clamp")
+    end
+    if not ok_rm and B and raw_type(B.raymarch_3d) == "function" then
+        B.raymarch_3d("object", {
+            w = sw, h = sh,
+            time           = t_s * safe_clamp(sdf_speed, -4.0, 4.0, 1.0),
+            preset         = math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
+            cam_x = cx, cam_y = cy, cam_z = cz,
+            tgt_x = 0.0, tgt_y = 0.0, tgt_z = 0.0,
+            fov            = fov_s,
+            blend_k        = safe_clamp(sdf_blend_k, 0.02, 1.5, 0.45),
+            twist          = safe_clamp(sdf_twist, -2.0, 2.0, 0.0),
+            repeat_span    = safe_clamp(sdf_rep, 1.8, 6.0, 2.8),
+            metallic       = safe_clamp(mat_metallic, 0.0, 1.0, 0.85),
+            roughness      = safe_clamp(mat_rough, 0.05, 1.0, 0.18),
+            irid_weight    = safe_clamp(mat_irid, 0.0, 1.0, 0.75),
+            irid_thick_nm  = safe_clamp(mat_film_nm, 100.0, 1200.0, 480.0),
+            glass_ior      = safe_clamp(sdf_ior, 1.05, 2.4, 1.48),
+            glow           = safe_clamp(sdf_glow, 0.0, 4.0, 0.45),
+            light_azim_deg = safe_clamp(light_az, -180.0, 180.0, 45.0),
+            light_elev_deg = safe_clamp(light_el, -20.0, 89.0, 40.0),
+            exposure       = exp_lin,
+            use_agx        = (tm_s <= 1),
+            transparent_bg = (bg_trans ~= 0 and bg_trans ~= false),
+            base_color     = math_floor(safe_clamp(mat_albedo, 0, 16777215, 0xd8e2f0)),
+            accent_color   = math_floor(safe_clamp(mat_emit_col, 0, 16777215, 0x33ccff)),
+        })
+    end
+    return
+end
+
+local function make_primitive()
+    local rad = safe_clamp(prim_rad, 0.1, 5.0, 1.15)
+    local segs = math_floor(safe_clamp(prim_segs, 8, 64, 32))
+    local rings = math_floor(safe_clamp(prim_rings, 6, 48, 20))
+    local p_cut = safe_clamp(prim_cut, 0.0, 100.0, 42.0)
+    local g_nx = math_floor(safe_clamp(cg_nx, 1, 12, 4))
+    local g_ny = math_floor(safe_clamp(cg_ny, 1, 12, 4))
+    local g_nz = math_floor(safe_clamp(cg_nz, 1, 12, 4))
+    local g_sz = safe_clamp(cg_size, 0.05, 2.0, 0.28)
+    local g_sp = safe_clamp(cg_spread, 0.1, 3.0, 0.55)
+    if pk == 0 then
+        return make_sphere(rad, segs, rings)
+    elseif pk == 1 then
+        return make_box(safe_clamp(cb_sx, 0.1, 5.0, 1.5), safe_clamp(cb_sy, 0.1, 5.0, 1.5), safe_clamp(cb_sz, 0.1, 5.0, 1.5))
+    elseif pk == 2 then
+        return make_torus(rad, safe_clamp(tr_minor, 0.05, 2.5, 0.36), segs, rings)
+    elseif pk == 8 then
+        return B.sdf_mesh(sdf_preset,motion_time*sdf_speed,sdf_blend_k,sdf_twist,sdf_rep)
+    elseif pk == 9 then
+        return make_rhombicuboctahedron(rad, p_cut)
+    elseif pk == 10 then
+        return make_cube_lattice(g_nx, g_ny, g_nz, g_sz, g_sp)
+    else
+        return make_platonic(pk - 3, rad)
+    end
+end
+local verts, idx, face_grp = make_primitive()
+local c2r, c2g, c2b = unpack_rgb01(prim_c2)
+local c3r, c3g, c3b = unpack_rgb01(prim_c3)
+
+local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
+local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
+if subdiv > 0 and pk ~= 10 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+    local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
+    if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
+        verts, idx, face_grp = nv_arr, ni_arr, nil
+    end
+end
+
+local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(motion_time, 0.0, 1e6, 0.0)
+local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
+for i = 1, #verts, 3 do
+    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
+end
+
+local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local ar, ag, ab = unpack_rgb01(mat_albedo)
+local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
+local er, eg, eb = unpack_rgb01(mat_emit_col)
+local emit_v = safe_clamp(mat_emit, 0.0, 5.0, 0.0)
+local az, el = safe_clamp(light_az, -180.0, 180.0, 38.0) * DEG2RAD, safe_clamp(light_el, -89.0, 89.0, 48.0) * DEG2RAD
+local lx, ly, lz = math_cos(el)*math_sin(az), math_sin(el), math_cos(el)*math_cos(az)
+local l_int = safe_clamp(light_int, 0.0, 20.0, 4.5)
+local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
+local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
+local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
+
+if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
+    if B.draw_mesh_pbr(obj,verts,idx,{
+        width=out_w,height=out_h,cam_scale=out_h*0.30,
+        albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
+        anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
+        emit_hex=mat_emit_col,emissive_boost=emit_v,
+        key_azim=90-light_az,key_elev=light_el,key_intensity=l_int,key_hex=light_col,
+        ibl_intensity=ibl_v,cast_shadows=cast_shadow==1 or cast_shadow==true,
+        facet2=prim_c2,facet3=prim_c3,ground_plane=false,
+        tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
+    },face_grp) then return end
+end
+
+if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
+    local rendered, sc, sc_gc = false, nil, nil
+    local ok_run = pcall(function()
+        sc = sgfx.pbr_scene_create(out_w, out_h)
+        if not sc or sc < 0 then return end
+        if raw_type(sgfx.wrap_handle) == "function" then local ok_w, ud = pcall(sgfx.wrap_handle, sc); if ok_w then sc_gc = ud end end
+        sgfx.pbr_set_camera(sc, 0.0, 0.0, c_dist, 0.0, 0.0, 0.0, c_fov, 0.1, 100.0)
+        sgfx.pbr_add_light(sc, 0, lx, ly, lz, srgb_to_lin(lr_s)*l_int, srgb_to_lin(lg_s)*l_int, srgb_to_lin(lb_s)*l_int, 10.0, (cast_shadow ~= 0))
+        sgfx.pbr_add_light(sc, 0, -lx, -ly*0.4+0.3, -lz, 0.35*ibl_v, 0.45*ibl_v, 0.65*ibl_v, 10.0, false)
+        sgfx.pbr_set_ibl_sh(sc, { 0.22*ibl_v,0.25*ibl_v,0.30*ibl_v, 0.09*ibl_v,0.11*ibl_v,0.15*ibl_v, 0.04*ibl_v,0.04*ibl_v,0.05*ibl_v, 0.03*ibl_v,0.03*ibl_v,0.03*ibl_v, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0 })
+        if face_grp then
+            local g_idx = { {}, {}, {} }
+            local g_col = { { ar, ag, ab }, { c2r, c2g, c2b }, { c3r, c3g, c3b } }
+            for ti = 1, #face_grp do
+                local gi = face_grp[ti]
+                local dst_i = g_idx[gi]
+                local base_i = (ti - 1) * 3
+                dst_i[#dst_i+1] = idx[base_i+1]; dst_i[#dst_i+1] = idx[base_i+2]; dst_i[#dst_i+1] = idx[base_i+3]
+            end
+            for gi = 1, 3 do
+                if #g_idx[gi] >= 3 then
+                    local mid = sgfx.pbr_add_mesh(sc, verts, g_idx[gi])
+                    local gc = g_col[gi]
+                    sgfx.pbr_set_material(sc, mid, srgb_to_lin(gc[1]), srgb_to_lin(gc[2]), srgb_to_lin(gc[3]),
+                        safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+                        safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+                        safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+                end
+            end
+        else
+            local mid = sgfx.pbr_add_mesh(sc, verts, idx)
+            sgfx.pbr_set_material(sc, mid, srgb_to_lin(ar), srgb_to_lin(ag), srgb_to_lin(ab),
+                safe_clamp(mat_metallic, 0, 1, 0.25), safe_clamp(mat_rough, 0.05, 1, 0.32),
+                safe_clamp(mat_aniso, -0.95, 0.95, 0.0), safe_clamp(mat_clearcoat, 0, 1, 0.15), 0.0,
+                safe_clamp(mat_irid, 0, 1, 0.0), safe_clamp(mat_film_nm, 50, 1500, 420.0), 0.0)
+        end
+        obj.clearbuffer("object", out_w, out_h)
+        local dst, rw, rh = obj.getpixeldata("object", "rgba")
+        if dst and rw == out_w and rh == out_h then
+            local tm_sel = math_floor(safe_clamp(tonemap, 0, 3, 0))
+            local tm_mode, punchy = 0, 0.0
+            if tm_sel == 1 then tm_mode, punchy = 0, 1.0 elseif tm_sel == 2 then tm_mode = 1 elseif tm_sel == 3 then tm_mode = 2 end
+            _G._AUL2_PIX_PIN = dst
+            local ok_pr = pcall(sgfx.pbr_render, sc, dst, rw, rh, tm_mode, safe_clamp(exposure, -4, 4, 0.0), punchy, (bg_trans ~= 0) and 0.0 or 1.0)
+            if ok_pr then
+                obj.putpixeldata("object", dst, rw, rh, "rgba")
+                rendered = true
+            end
+            _G._AUL2_PIX_PIN = nil
+        end
+    end)
+    _G._AUL2_PIX_PIN = nil
+    if sc and raw_type(sgfx.destroy) == "function" then pcall(sgfx.destroy, sc) end
+    sc_gc = nil
+    if ok_run and rendered then
+        if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
+            obj.pixelshader("m3d_emit_prim@基本3D立体@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+        end
+        return
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local focal = (out_h * 0.5) / math_tan(c_fov * 0.5 * DEG2RAD)
+local world_sc = out_h * 0.30
+local metal, rough = safe_clamp(mat_metallic, 0.0, 1.0, 0.25), safe_clamp(mat_rough, 0.05, 1.0, 0.32)
+local spec_pow = math_max(2.0, (2.0 / (rough * rough)) - 2.0)
+local function project_pt(x, y, z)
+    if cam3d_p then
+        return x * world_sc, -y * world_sc, -z * world_sc
+    end
+    local dz = math_max(0.05, c_dist - z)
+    local s = focal / dz
+    return x * s, -y * s, -z * 100.0
+end
+
+if wireframe ~= 0 then
+    local line_w, seen, wverts, wn = math_max(1.0, out_w * 0.0028), {}, {}, 0
+    local wr, wg, wb = math_min(1.0, ar*0.85 + er*emit_v), math_min(1.0, ag*0.85 + eg*emit_v), math_min(1.0, ab*0.85 + eb*emit_v)
+    local function add_edge(i0, i1)
+        if i0 > i1 then i0, i1 = i1, i0 end
+        local key = i0 * 1048576 + i1
+        if seen[key] then return end
+        seen[key] = true
+        local b0, b1 = i0 * 3, i1 * 3
+        local x0, y0, z0 = project_pt(verts[b0+1], verts[b0+2], verts[b0+3])
+        local x1, y1, z1 = project_pt(verts[b1+1], verts[b1+2], verts[b1+3])
+        local dx, dy = x1 - x0, y1 - y0
+        local l = math_sqrt(dx*dx + dy*dy)
+        if l < 1e-3 then
+            if not cam3d_p then return end
+            wn = wn + 1; wverts[wn] = { x0+line_w, y0, z0, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x1+line_w, y1, z1, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x1-line_w, y1, z1, wr, wg, wb, 1.0 }
+            wn = wn + 1; wverts[wn] = { x0-line_w, y0, z0, wr, wg, wb, 1.0 }
+            return
+        end
+        local nx, ny = (-dy/l)*line_w, (dx/l)*line_w
+        wn = wn + 1; wverts[wn] = { x0+nx, y0+ny, z0, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1+nx, y1+ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x1-nx, y1-ny, z1, wr, wg, wb, 1.0 }
+        wn = wn + 1; wverts[wn] = { x0-nx, y0-ny, z0, wr, wg, wb, 1.0 }
+    end
+    for i = 1, #idx, 3 do add_edge(idx[i], idx[i+1]); add_edge(idx[i+1], idx[i+2]); add_edge(idx[i+2], idx[i]) end
+    if wn >= 4 then obj.drawpoly(wverts, 4, 1.0) end
+    return
+end
+
+local function draw_shaded_triangles()
+    local tris, tn = {}, 0
+    local ti_cnt = 0
+    for i = 1, #idx, 3 do
+        ti_cnt = ti_cnt + 1
+        local b0, b1, b2 = idx[i]*3, idx[i+1]*3, idx[i+2]*3
+        local x0, y0, z0 = verts[b0+1], verts[b0+2], verts[b0+3]
+        local x1, y1, z1 = verts[b1+1], verts[b1+2], verts[b1+3]
+        local x2, y2, z2 = verts[b2+1], verts[b2+2], verts[b2+3]
+        local ux, uy, uz, vx, vy, vz = x1-x0, y1-y0, z1-z0, x2-x0, y2-y0, z2-z0
+        local nx, ny, nz = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+        local nl = math_sqrt(nx*nx + ny*ny + nz*nz)
+        if nl > 1e-8 then
+            nx, ny, nz = nx/nl, ny/nl, nz/nl
+            local cx, cy, cz = (x0+x1+x2)/3.0, (y0+y1+y2)/3.0, (z0+z1+z2)/3.0
+            local vx_c, vy_c, vz_c = mesh_eye:direction(cx,cy,cz,world_sc,c_dist)
+            local vl = math_sqrt(vx_c*vx_c + vy_c*vy_c + vz_c*vz_c) + 1e-6
+            vx_c, vy_c, vz_c = vx_c/vl, vy_c/vl, vz_c/vl
+            if cam3d_p or (nx*vx_c + ny*vy_c + nz*vz_c > -0.1) then
+                local fr, fg, fb = ar, ag, ab
+                if face_grp then
+                    local g = face_grp[ti_cnt]
+                    if g == 2 then fr, fg, fb = c2r, c2g, c2b
+                    elseif g == 3 then fr, fg, fb = c3r, c3g, c3b end
+                end
+                local ndl = cam3d_p and math_abs(nx*lx + ny*ly + nz*lz) or math_max(0.0, nx*lx + ny*ly + nz*lz)
+                local hx, hy, hz = lx+vx_c, ly+vy_c, lz+vz_c
+                local ndh = math_max(0.0, (nx*hx + ny*hy + nz*hz) / (math_sqrt(hx*hx + hy*hy + hz*hz) + 1e-6))
+                local spec = (ndh ^ math_min(spec_pow, 128.0)) * (0.25 + 0.75*metal) * l_int * 0.25
+                local shade = 0.22*ibl_v + ndl*l_int*0.28*(1.0 - metal*0.75)
+                local rr = lin_to_srgb(srgb_to_lin(fr)*shade + spec*srgb_to_lin(lr_s) + er*emit_v)
+                local rg = lin_to_srgb(srgb_to_lin(fg)*shade + spec*srgb_to_lin(lg_s) + eg*emit_v)
+                local rb = lin_to_srgb(srgb_to_lin(fb)*shade + spec*srgb_to_lin(lb_s) + eb*emit_v)
+                local sx0, sy0, sz0 = project_pt(x0, y0, z0)
+                local sx1, sy1, sz1 = project_pt(x1, y1, z1)
+                local sx2, sy2, sz2 = project_pt(x2, y2, z2)
+                tn = tn + 1; tris[tn] = { mesh_eye:order(sx0+sx1+sx2, sy0+sy1+sy2, sz0+sz1+sz2, cz), sx0, sy0, sz0, sx1, sy1, sz1, sx2, sy2, sz2, rr, rg, rb }
+            end
+        end
+    end
+    if tn > 1 then tbl_sort(tris, sort_asc_p1) end
+    local tverts, tvn = {}, 0
+    for i = 1, tn do
+        local tr = tris[i]
+        tvn = tvn + 1; tverts[tvn] = { tr[2], tr[3], tr[4], tr[11], tr[12], tr[13], 1.0 }
+        tvn = tvn + 1; tverts[tvn] = { tr[5], tr[6], tr[7], tr[11], tr[12], tr[13], 1.0 }
+        tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
+    end
+    if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
+end
+draw_shaded_triangles()
+    end)(p1_mat_albedo,p1_mat_metallic,p1_mat_rough,p1_mat_aniso,p1_mat_clearcoat,p1_mat_irid,p1_mat_film_nm,p1_mat_emit,p1_mat_emit_col,p1_subdiv_lvl,p1_res_w,p1_res_h,p1_cam_dist,p1_cam_fov,p1_light_az,p1_light_el,p1_light_int,p1_light_col,p1_cast_shadow,p1_ibl_int,p1_tonemap,p1_exposure,p1_bg_trans,p1_rot_x,p1_rot_y,p1_rot_z,p1_auto_spin,prim_kind)
 end

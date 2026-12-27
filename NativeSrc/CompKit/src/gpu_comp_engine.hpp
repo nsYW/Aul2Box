@@ -161,7 +161,9 @@ private:
         FrameSlot slots[2];
         FrameSlot older; // Optional predecessor for one-frame reverse retiming.
 
-        GpuTex mosh_accum;
+        GpuTex mosh_accum, mosh_prior;
+        int mosh_mode = -1;
+        bool mosh_prior_valid = false;
         bool   mosh_valid = false;
 
         GpuTex svgf_color[2];
@@ -191,7 +193,7 @@ private:
 
         uint64_t total_bytes() const noexcept {
             return older.total_bytes() + slots[0].total_bytes() + slots[1].total_bytes() +
-                   mosh_accum.bytes +
+                   mosh_accum.bytes + mosh_prior.bytes +
                    svgf_color[0].bytes + svgf_color[1].bytes +
                    svgf_moments[0].bytes + svgf_moments[1].bytes +
                    sv_ref_color.bytes + sv_uv[0].bytes + sv_uv[1].bytes +
@@ -204,6 +206,9 @@ private:
             slots[1].reset();
             older.reset();
             mosh_accum.reset();
+            mosh_prior.reset();
+            mosh_mode = -1;
+            mosh_prior_valid = false;
             mosh_valid = false;
             svgf_color[0].reset();
             svgf_color[1].reset();
@@ -251,7 +256,7 @@ private:
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         uint64_t instance_key, uint32_t w, uint32_t h, int frame,
-        bool& out_has_prev, bool& out_same_frame, bool keep_older = false);
+        bool& out_has_prev, bool& out_same_frame, bool keep_older = false, int max_gap = 1);
 
     bool compute_flow_pair_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,

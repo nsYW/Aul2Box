@@ -4,6 +4,16 @@
 
 namespace saudio {
 
+struct TempoSummary {
+    double bpm = 0.0;
+    double phase = 0.0;
+    double duration = 0.0;
+    double support = 0.0;
+};
+
+TempoSummary cached_tempo(const std::wstring& path, int track, CACHE_HANDLE* cache);
+void clear_tempo_cache() noexcept;
+
 struct BeatAnalysisResult {
     bool               ok           = false;
     double             bpm          = 120.0;

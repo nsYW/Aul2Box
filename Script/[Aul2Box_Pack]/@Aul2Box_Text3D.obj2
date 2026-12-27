@@ -26,27 +26,45 @@
 --group@grp_v0:押出質感,true
 --hide@grp_v0:render_mode~=0
 --track@extrude_depth:押出厚み,1,200,28,0.5
+--hide@extrude_depth:render_mode~=0
 --track@bevel_size:面取幅,0,30,4.5,0.2
+--hide@bevel_size:render_mode~=0
 --track@pbr_rough:粗さ,0.045,1,0.22,0.005
+--hide@pbr_rough:render_mode~=0
 --track@pbr_metal:金属度,0,1,0.82,0.01
+--hide@pbr_metal:render_mode~=0
 --track@pbr_irid:虹彩強度,0,1,0.45,0.01
+--hide@pbr_irid:render_mode~=0
 --track@pbr_film_nm:薄膜厚,100,1200,460,5
+--hide@pbr_film_nm:render_mode~=0
 --track@pbr_exposure:露出,-3,3,0.15,0.05
+--hide@pbr_exposure:render_mode~=0
 --check@pbr_agx:AgX調,1
+--hide@pbr_agx:render_mode~=0
 --group@grp_v1:MSDF設定,true
 --hide@grp_v1:render_mode~=1
 --track@msdf_range:距離幅,2,24,6,0.5
+--hide@msdf_range:render_mode~=1
 --track@msdf_weight:太さ補正,-0.4,0.4,0.0,0.005
+--hide@msdf_weight:render_mode~=1
 --track@msdf_outline:縁取幅,0,24,3.5,0.2
+--hide@msdf_outline:render_mode~=1
 --track@msdf_soft:滑らかさ,0.2,4,1.0,0.05
+--hide@msdf_soft:render_mode~=1
 --track@msdf_glow:外周発光,0,3,0.75,0.05
+--hide@msdf_glow:render_mode~=1
 --group@grp_v2:線画設定,true
 --hide@grp_v2:render_mode~=2
 --track@wf_depth:線画厚み,0,200,26,0.5
+--hide@wf_depth:render_mode~=2
 --track@wf_line_w:線太さ,0.5,12,2.2,0.1
+--hide@wf_line_w:render_mode~=2
 --track@wf_neon:発光強度,0,4,1.6,0.05
+--hide@wf_neon:render_mode~=2
 --check@wf_show_edges:内部辺,0
+--hide@wf_show_edges:render_mode~=2
 --check@wf_hdr_bloom:発光暈し,1
+--hide@wf_hdr_bloom:render_mode~=2
 
 --[[pixelshader@ps_msdf_render:
 Texture2D msdfTex : register(t0);
@@ -748,7 +766,24 @@ end
 --track@glow_amt:発光強度,0,3,0,0.05
 --value@ctrl_pts:制御点,{-360,80,-120,-160,120,160,360,-80}
 --hide@ctrl_pts:path_mode~=3
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -804,6 +839,11 @@ local scol_i = math_floor(safe_clamp(side_col, 0, 16777215, 0x38bdf8))
 local rad = safe_clamp(path_rad, 20, 1500, 260)
 local arc_deg = safe_clamp(path_arc, 10, 720, 180)
 local slide = safe_clamp(path_off, -200, 200, 0) * 0.01
+if ease_mode ~= 0 and G and G.motion_ease then
+    local distance = math.abs(slide)
+    local turns = math_floor(distance)
+    slide = (slide < 0 and -1 or 1) * (turns + G.motion_ease(obj, distance - turns, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))
+end
 local freq = safe_clamp(path_freq, 0.2, 8.0, 1.5)
 local do_align = (align_tan ~= 0)
 local flip = (flip_side ~= 0) and -1.0 or 1.0
@@ -966,12 +1006,18 @@ end
 --group@grp_kt_ime:入力表示,true
 --hide@grp_kt_ime:kt_mode>1
 --select@kt_cur:カーソル=0,縦棒=0,下線=1,四角=2,非表示=3
+--hide@kt_cur:kt_mode>1
 --track@kt_blink:点滅周期,0,10,2.2,0.1
+--hide@kt_blink:kt_mode>1
 --hide@kt_blink:kt_cur==3
 --check@kt_uline:変換下線,1
+--hide@kt_uline:kt_mode>1
 --track@kt_typo:誤字率,0,50,12,1
+--hide@kt_typo:kt_mode>1
 --string@kt_del_words:削除語句,
+--hide@kt_del_words:kt_mode>1
 --track@kt_del_spd:削除速度,0.5,5,2.0,0.1
+--hide@kt_del_spd:kt_mode>1
 --group@grp_kt_fx:変形設定,true
 --hide@grp_kt_fx:kt_mode<2
 --hide@grp_kt_fx:kt_mode==3
@@ -987,6 +1033,32 @@ end
 --hide@kt_randw:kt_mode~=4
 --string@kt_font_list:書体CSV,
 --hide@kt_font_list:kt_mode~=4
+--check@kt_types:文字種別に書体を選ぶ,0
+--hide@kt_types:kt_mode~=4
+--string@kt_latin:ラテン文字の書体,
+--hide@kt_latin:kt_mode~=4
+--hide@kt_latin:kt_types==0
+--string@kt_digits:数字の書体,
+--hide@kt_digits:kt_mode~=4
+--hide@kt_digits:kt_types==0
+--string@kt_han:漢字の書体,
+--hide@kt_han:kt_mode~=4
+--hide@kt_han:kt_types==0
+--string@kt_hira:ひらがなの書体,
+--hide@kt_hira:kt_mode~=4
+--hide@kt_hira:kt_types==0
+--string@kt_kata:カタカナの書体,
+--hide@kt_kata:kt_mode~=4
+--hide@kt_kata:kt_types==0
+--string@kt_half:半角カナの書体,
+--hide@kt_half:kt_mode~=4
+--hide@kt_half:kt_types==0
+--string@kt_hangul:ハングルの書体,
+--hide@kt_hangul:kt_mode~=4
+--hide@kt_hangul:kt_types==0
+--string@kt_punct:記号の書体,
+--hide@kt_punct:kt_mode~=4
+--hide@kt_punct:kt_types==0
 --track@kt_sz_min:最小寸法%,20,200,70,1
 --hide@kt_sz_min:kt_mode~=4
 --track@kt_sz_max:最大寸法%,20,300,130,1
@@ -1002,7 +1074,24 @@ end
 --track@kt_ch:高さ,256,2160,720,8
 --trackgroup@kt_cw,kt_ch:出力寸法
 --track@kt_seed:乱数種,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -1231,6 +1320,21 @@ local ch     = math_floor(safe_clamp(kt_ch, 256, 2160, 720))
 local sd     = math_floor(safe_clamp(kt_seed, 1, 99999, 2026))
 local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
 local cur_f  = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+local motion = ease_mode ~= 0 and G and G.motion_ease and function(u)
+    return sat01(G.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))
+end
+if motion and auto_t and mode >= 4 then
+    local total = safe_clamp(obj.totalframe, 1, 1e7, 1)
+    cur_f = math_floor(motion(cur_f / total) * total + 0.5)
+end
+local function typing_index(count)
+    if motion then
+        local u = auto_t and t_now * cps / math_max(1, count - 1) or prog_v
+        return math_min(count, math_floor(motion(u) * (count - 1) + (auto_t and 0 or 0.5)) + 1)
+    end
+    return auto_t and math_min(count, math_floor(t_now * cps) + 1)
+        or math_max(1, math_min(count, math_floor(prog_v * (count - 1) + 0.5) + 1))
+end
 
 -- Parse & cache custom conversion dictionary as sorted flat array (zero NYI pairs() or per-char UTF-8 decode!)
 local function hiragana_to_katakana(s)
@@ -1671,8 +1775,7 @@ if mode == 0 then
         end
     end
     local total_st = #states
-    local st_idx = auto_t and math_min(total_st, math_floor(t_now * cps) + 1)
-                          or math_max(1, math_min(total_st, math_floor(prog_v * (total_st - 1) + 0.5) + 1))
+    local st_idx = typing_index(total_st)
     local st = states[st_idx] or states[total_st]
     render_ime_frame(st.c, st.a, true, st.cands, st.sel)
     return
@@ -1708,8 +1811,7 @@ elseif mode == 1 then
         end
     end
     local total_st = #states
-    local st_idx = auto_t and math_min(total_st, math_floor(t_now * cps) + 1)
-                          or math_max(1, math_min(total_st, math_floor(prog_v * (total_st - 1) + 0.5) + 1))
+    local st_idx = typing_index(total_st)
     local st = states[st_idx] or states[total_st]
     render_ime_frame(st.c, st.a, true)
     return
@@ -1717,6 +1819,7 @@ elseif mode == 2 then
     -- Real UTF-8 Unicode codepoint shift with stagger, resolve order & same-script block clamp
     local chars = plain_chars_cached
     local p_u = auto_t and sat01(t_now * cps * 0.06) or prog_v
+    if motion then p_u = motion(p_u) end
     local out = {}
     local n_ch = math_max(1, #chars)
     local span = math_max(0.05, 1.0 - sh_stag * 0.85)
@@ -1769,6 +1872,7 @@ elseif mode == 3 then
     -- Deterministic whole-string character permutation swap
     local chars = plain_chars_cached
     local p_u = auto_t and sat01(t_now * cps * 0.06) or prog_v
+    if motion then p_u = motion(p_u) end
     local movable = {}
     for i = 1, #chars do
         if chars[i].ch ~= "\n" and chars[i].ch ~= "\r" then
@@ -1807,15 +1911,65 @@ elseif mode == 3 then
 elseif mode == 4 then
     -- Per-char random font / size / color styling (unlimited CSV fonts, min/max size, random color, probability)
     local chars = plain_chars_cached
-    local families = {}
-    if flist_s ~= "" then
-        for fn in flist_s:gmatch("[^,]+") do
-            local tr = fn:match("^%s*(.-)%s*$")
-            if tr ~= "" then families[#families + 1] = tr end
+    local function pool(value)
+        local list={}
+        if type(value)=="string" then
+            for fn in value:gmatch("[^,]+") do
+                local name=fn:match("^%s*(.-)%s*$")
+                if name~="" then list[#list+1]=name end
+            end
         end
+        return list
     end
-    if #families == 0 then
-        families = { font1, font2, "Yu Mincho", "MS Gothic", "Meiryo UI" }
+    local families=pool(flist_s)
+    if #families==0 then families={font1,font2,"Yu Mincho","MS Gothic","Meiryo UI"} end
+    local typed=kt_types==1 or kt_types==true
+    local sets=typed and {
+        latin=pool(kt_latin), digits=pool(kt_digits), han=pool(kt_han), hira=pool(kt_hira),
+        kata=pool(kt_kata), half=pool(kt_half), hangul=pool(kt_hangul), punct=pool(kt_punct)
+    }
+    local function classify(cp)
+        if cp>=0xff01 and cp<=0xff5e then cp=cp-0xfee0 end
+        if cp>=48 and cp<=57 then return "digits" end
+        if (cp>=65 and cp<=90) or (cp>=97 and cp<=122) or (cp>=0xc0 and cp<=0x24f) then return "latin" end
+        if (cp>=0x3400 and cp<=0x9fff) or (cp>=0xf900 and cp<=0xfaff)
+           or (cp>=0x20000 and cp<=0x323af) or cp==0x3005 then return "han" end
+        if cp>=0x3040 and cp<=0x309f then return "hira" end
+        if (cp>=0x30a0 and cp<=0x30ff) or (cp>=0x31f0 and cp<=0x31ff) then return "kata" end
+        if cp>=0xff66 and cp<=0xff9f then return "half" end
+        if (cp>=0x1100 and cp<=0x11ff) or (cp>=0x3130 and cp<=0x318f) or
+           (cp>=0xac00 and cp<=0xd7ff) or (cp>=0xffa0 and cp<=0xffdc) then return "hangul" end
+        if cp<=127 or (cp>=0x2000 and cp<0x3040) or (cp>=0xff61 and cp<0xff66) then return "punct" end
+    end
+    local core = typed and G and G.core and G.core()
+    local function covers(name,cp,bold)
+        if not core or type(core.font_outline)~="function" then return true end
+        if not kt_cache.coverage or kt_cache.coverage_n>=4096 then
+            kt_cache.coverage,kt_cache.coverage_n={},0
+        end
+        local key=name..(bold and "/b/" or "/r/")..cp
+        local found=kt_cache.coverage[key]
+        if found==nil then
+            local ok,result=pcall(core.font_outline,name,cp,32,.35,"coverage",bold)
+            found=not ok or result~=false
+            kt_cache.coverage[key]=found
+            kt_cache.coverage_n=kt_cache.coverage_n+1
+        end
+        return found
+    end
+    local function pick_font(cp,r,bold)
+        local list=sets and sets[classify(cp)]
+        if not list or #list==0 then list=families end
+        local start=math_floor(r*#list)
+        for k=0,#list-1 do
+            local name=list[(start+k)%#list+1]
+            if covers(name,cp,bold) then return name end
+        end
+        if list~=families then
+            for k=1,#families do if covers(families[k],cp,bold) then return families[k] end end
+        end
+        if covers(font2,cp,bold) then return font2 end
+        return font1
     end
     local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
@@ -1840,7 +1994,7 @@ elseif mode == 4 then
             local h1 = hash01(i, 103 + tick * 7, sd)
             local h2 = hash01(i, 107 + tick * 7, sd)
             local h3 = hash01(i, 109 + tick * 7, sd)
-            local f_pick = apply_r and families[(math_floor(h0 * #families) % #families) + 1] or font1
+            local f_pick = apply_r and pick_font(chars[i].cp,h0,is_b or h0>.65) or font1
             local sz_r = apply_r and (sz_min_r + (sz_max_r - sz_min_r) * h1) or 1.0
             local sz_c = math_max(10.0, fsz * (1.0 + (sz_r - 1.0) * math_max(rand_w, 0.2)))
             local mr, mg, mb = c1r, c1g, c1b
@@ -2019,8 +2173,25 @@ end
 --group:出力設定,false
 --track@ft_cw:画幅,256,3840,1280,8
 --track@ft_ch:高さ,256,2160,720,8
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --trackgroup@ft_cw,ft_ch:出力寸法
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
@@ -2103,7 +2274,10 @@ local vrz_v     = safe_clamp(ft_vrz, -360.0, 360.0, 0.0)
 local sd        = math_floor(safe_clamp(ft_seed, 1, 99999, 2026))
 local cw        = math_floor(safe_clamp(ft_cw, 256, 3840, 1280))
 local ch        = math_floor(safe_clamp(ft_ch, 256, 2160, 720))
+local ok_motion, B = pcall(require, "aul2box")
+if not ok_motion then B = nil end
 local t_now     = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+if ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 
 local ov_sizes = split_csv(ft_sizes)
 local ov_fonts = split_csv(ft_fonts)

@@ -26,6 +26,8 @@ cbuffer CBVolFogRays : register(b0) {
     float4 misc_params;
     uint4  stbn_params; // x = has_stbn, y = frame_idx
 };
+#include "volume_input.hlsli"
+
 
 [numthreads(8, 8, 1)]
 void csmain(uint3 dtid : SV_DispatchThreadID) {
@@ -38,6 +40,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
 
     float4 src = au2_sanitize_hdr_color(g_src_tex.Load(int3(dtid.xy, 0)));
 
+    float4 driver=volume_input(src,stbn_params.z);
     float scene_depth = 8.0;
     if (depth_source_type == 1u) {
         // Mesh3D linear view-space depth in meters
@@ -96,7 +99,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
         float3 cone_rad = light_col * (cone_mask * atten * phase * max(godray_intensity, 0.0) * 4.5);
         float3 amb_fog  = light_col * (0.18 * local_fog);
 
-        float sigma_t = local_fog * 0.35 + 0.02;
+        float sigma_t = (local_fog * 0.35 + 0.02)*driver.a;
         float step_tr = exp(-sigma_t * dt);
         vol_scatter   += transmittance * (amb_fog + cone_rad * (0.25 + local_fog)) * dt;
         transmittance *= step_tr;
@@ -122,7 +125,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
     }
     radial_shaft *= (max(godray_intensity, 0.0) * 0.045);
 
-    float3 total_vol = vol_scatter + radial_shaft * (0.35 + 0.65 * transmittance);
+    float3 total_vol = (vol_scatter + radial_shaft * (0.35 + 0.65 * transmittance))*driver.rgb*driver.a;
     float3 out_rgb;
     float  out_a;
     if (misc_params.w > 0.5) {

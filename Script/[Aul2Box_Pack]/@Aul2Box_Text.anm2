@@ -1,4 +1,5 @@
 @TA定番演出
+--hidemenu
 --information:Aul2Box TA定番演出 (定番27種・拡張10種・自由配置6種 統合テキストアニメーター)
 --label:Aul2Box\文字演出
 --require:2003500
@@ -6,24 +7,36 @@
 --group@grp_c0_main:定番設定,true
 --hide@grp_c0_main:ta_cat~=0
 --select@preset:定番種別=0,弾み登場=0,滑幕登場=1,落下弾み=2,飛散収束=3,螺旋登場=4,タイプ風=5,変換出現=6,文字化解=7,文字入替=8,波揺れ=9,円弧配置=10,乱数配置=11,切抜枠=12,蛍光線=13,歌詞掃引=14,縦ロール=15,自動背景=16,3D反転=17,バネ連鎖=18,ズーム暈=19,回転停止=20,字間収束=21,吊紐揺れ=22,3D空間波=23,横ロール=24,自在補間=25,打鍵演出=26
+--hide@preset:ta_cat~=0
 --check@use_time_prog:時間進行,1
+--hide@use_time_prog:ta_cat~=0
 --track@progress:進行度,0,100,100,0.1
+--hide@progress:ta_cat~=0
 --hide@progress:use_time_prog~=0
---track@char_delay:文字遅延,0,2,0.04,0.005
+--track@char_delay:文字遅延,0,2,0.04,0.001
+--hide@char_delay:ta_cat~=0
 --select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
---track@auto_dur:完了時間,0.1,10,0.85,0.05
+--hide@char_order:ta_cat~=0
+--track@auto_dur:完了時間,0.1,10,0.85,0.01
+--hide@auto_dur:ta_cat~=0
 --hide@auto_dur:use_time_prog==0
---track@m0_start:開始遅延(秒),0,30,0,0.05
+--track@m0_start:開始遅延(秒),0,30,0,0.01
+--hide@m0_start:ta_cat~=0
 --hide@m0_start:use_time_prog==0
 --check@m0_sync:同時終了,0
+--hide@m0_sync:ta_cat~=0
 --track@p6_amp:動作幅,0,1000,140,1
---track@p6_speed:速度倍率,0.1,10,1.0,0.05
---track@p6_pad:枠余白,0,200,16,0.5
+--hide@p6_amp:ta_cat~=0
+--track@p6_speed:速度倍率,0.1,10,1.0,0.01
+--hide@p6_speed:ta_cat~=0
+--track@p6_pad:枠余白,0,200,16,0.1
+--hide@p6_pad:ta_cat~=0
 --hide@p6_pad:preset<12
 --hide@p6_pad:preset>16
 --hide@p6_pad:preset==14
 --hide@p6_pad:preset==15
 --color@p6_col1:強調色A,0xfacc15
+--hide@p6_col1:ta_cat~=0
 --hide@p6_col1:preset<5
 --hide@p6_col1:preset==7
 --hide@p6_col1:preset==8
@@ -41,265 +54,515 @@
 --hide@p6_col1:preset==24
 --hide@p6_col1:preset==25
 --color@p6_col2:強調色B,0xec4899
+--hide@p6_col2:ta_cat~=0
 --hide@p6_col2:preset<12
 --hide@p6_col2:preset>16
 --hide@p6_col2:preset==13
 --hide@p6_col2:preset==15
 --track@p6_alpha_bg:背景濃さ,0,100,85,1
+--hide@p6_alpha_bg:ta_cat~=0
 --hide@p6_alpha_bg:preset<12
 --hide@p6_alpha_bg:preset>16
 --hide@p6_alpha_bg:preset==14
 --hide@p6_alpha_bg:preset==15
 --check@p6_reverse:退場反転,0
+--hide@p6_reverse:ta_cat~=0
 --group@grp_c0_io:入退回転,false
 --hide@grp_c0_io:ta_cat~=0
---track@out_dur:退場時間,0,10,0,0.05
+--track@out_dur:退場時間,0,10,0,0.01
+--hide@out_dur:ta_cat~=0
 --check@out_flip:退場逆向,1
---track@spin_wait:回転待機,0,10,0,0.05
+--hide@out_flip:ta_cat~=0
+--track@spin_wait:回転待機,0,10,0,0.01
+--hide@spin_wait:ta_cat~=0
 --hide@spin_wait:preset~=20
 --track@spin_vel:回転速度,-1440,1440,360,1
+--hide@spin_vel:ta_cat~=0
 --hide@spin_vel:preset~=20
---track@spin_dist:飛来距離,0,2000,0,2
+--track@spin_dist:飛来距離,0,2000,0,1
+--hide@spin_dist:ta_cat~=0
 --hide@spin_dist:preset~=20
---track@spin_ang:飛来角度,-360,360,0,0.5
+--track@spin_ang:飛来角度,-360,360,0,0.1
+--hide@spin_ang:ta_cat~=0
 --hide@spin_ang:preset~=20
 --check@spin_ang_rnd:飛来角乱数,0
+--hide@spin_ang_rnd:ta_cat~=0
 --hide@spin_ang_rnd:preset~=20
 --check@spin_const:等速停止,0
+--hide@spin_const:ta_cat~=0
 --hide@spin_const:preset~=20
 --check@spin_x:X軸回転,0
+--hide@spin_x:ta_cat~=0
 --hide@spin_x:preset~=20
 --check@spin_y:Y軸回転,0
+--hide@spin_y:ta_cat~=0
 --hide@spin_y:preset~=20
 --check@spin_z:Z軸回転,1
+--hide@spin_z:ta_cat~=0
 --hide@spin_z:preset~=20
 --group@grp_p11:乱数詳細,true
 --hide@grp_p11:ta_cat~=0
 --hide@grp_p11:preset~=11
---track@p11_vel:3D速度,0,1000,0,2
---track@p11_step:更新間隔(秒),0,5,0,0.02
+--track@p11_vel:3D速度,0,1000,0,1
+--hide@p11_vel:ta_cat~=0
+--hide@p11_vel:preset~=11
+--track@p11_step:更新間隔(秒),0,5,0,0.01
+--hide@p11_step:ta_cat~=0
+--hide@p11_step:preset~=11
 --track@p11_zamp:3D奥行回転,0,100,0,1
+--hide@p11_zamp:ta_cat~=0
+--hide@p11_zamp:preset~=11
 --track@p11_alp:透明乱数%,0,100,0,1
+--hide@p11_alp:ta_cat~=0
+--hide@p11_alp:preset~=11
 --group@grp_p21:字間詳細,true
 --hide@grp_p21:ta_cat~=0
 --hide@grp_p21:preset~=21
 --check@p21_vert:縦書き,0
+--hide@p21_vert:ta_cat~=0
+--hide@p21_vert:preset~=21
 --track@p21_piv:基準位置%,-100,100,0,1
+--hide@p21_piv:ta_cat~=0
+--hide@p21_piv:preset~=21
 --track@p21_pow:加減速べき,0.5,6,3.0,0.1
+--hide@p21_pow:ta_cat~=0
+--hide@p21_pow:preset~=21
 --check@p21_fade:フェード有効,1
+--hide@p21_fade:ta_cat~=0
+--hide@p21_fade:preset~=21
 --group@grp_c0_dyn:バネ力学,false
 --hide@grp_c0_dyn:ta_cat~=0
---track@dyn_f:バネ周波,0.2,12,2.4,0.05
+--track@dyn_f:バネ周波,0.2,12,2.4,0.01
+--hide@dyn_f:ta_cat~=0
 --track@dyn_z:減衰比,0.05,2.5,0.55,0.01
---track@dyn_r:応答係数,-3,3,0.4,0.05
+--hide@dyn_z:ta_cat~=0
+--track@dyn_r:応答係数,-3,3,0.4,0.01
+--hide@dyn_r:ta_cat~=0
 --track@ta_seed:乱数種,1,9999,100,1
+--hide@ta_seed:ta_cat~=0
 --group@grp_cust:自在設定,true
 --hide@grp_cust:ta_cat~=0
 --hide@grp_cust:preset~=25
 --track@m0_ox:初期X,-2000,2000,0,1
+--hide@m0_ox:ta_cat~=0
+--hide@m0_ox:preset~=25
 --track@m0_oy:初期Y,-2000,2000,64,1
+--hide@m0_oy:ta_cat~=0
+--hide@m0_oy:preset~=25
 --track@m0_oz:初期Z,-2000,2000,0,1
+--hide@m0_oz:ta_cat~=0
+--hide@m0_oz:preset~=25
 --trackgroup@m0_ox,m0_oy,m0_oz:初期位置
---track@m0_scale:初期倍率,0,400,55,0.5
---track@m0_rx:初期RX,-720,720,0,0.5
---track@m0_ry:初期RY,-720,720,0,0.5
---track@m0_rz:初期RZ,-720,720,-24,0.5
+--track@m0_scale:初期倍率,0,400,55,0.1
+--hide@m0_scale:ta_cat~=0
+--hide@m0_scale:preset~=25
+--track@m0_rx:初期RX,-720,720,0,0.1
+--hide@m0_rx:ta_cat~=0
+--hide@m0_rx:preset~=25
+--track@m0_ry:初期RY,-720,720,0,0.1
+--hide@m0_ry:ta_cat~=0
+--hide@m0_ry:preset~=25
+--track@m0_rz:初期RZ,-720,720,-24,0.1
+--hide@m0_rz:ta_cat~=0
+--hide@m0_rz:preset~=25
 --trackgroup@m0_rx,m0_ry,m0_rz:初期回転
 --check@m0_fade:透明連動,1
+--hide@m0_fade:ta_cat~=0
+--hide@m0_fade:preset~=25
 --check@m0_alt_xy:XY交互,0
+--hide@m0_alt_xy:ta_cat~=0
+--hide@m0_alt_xy:preset~=25
 --check@m0_out_sep:退場個別設定,0
+--hide@m0_out_sep:ta_cat~=0
+--hide@m0_out_sep:preset~=25
 --track@m0_oox:退場X,-2000,2000,0,1
+--hide@m0_oox:ta_cat~=0
+--hide@m0_oox:preset~=25
 --hide@m0_oox:m0_out_sep==0
 --track@m0_ooy:退場Y,-2000,2000,-64,1
+--hide@m0_ooy:ta_cat~=0
+--hide@m0_ooy:preset~=25
 --hide@m0_ooy:m0_out_sep==0
 --track@m0_ooz:退場Z,-2000,2000,0,1
+--hide@m0_ooz:ta_cat~=0
+--hide@m0_ooz:preset~=25
 --hide@m0_ooz:m0_out_sep==0
 --trackgroup@m0_oox,m0_ooy,m0_ooz:退場位置
---track@m0_orx:退場RX,-720,720,0,0.5
+--track@m0_orx:退場RX,-720,720,0,0.1
+--hide@m0_orx:ta_cat~=0
+--hide@m0_orx:preset~=25
 --hide@m0_orx:m0_out_sep==0
---track@m0_ory:退場RY,-720,720,0,0.5
+--track@m0_ory:退場RY,-720,720,0,0.1
+--hide@m0_ory:ta_cat~=0
+--hide@m0_ory:preset~=25
 --hide@m0_ory:m0_out_sep==0
---track@m0_orz:退場RZ,-720,720,24,0.5
+--track@m0_orz:退場RZ,-720,720,24,0.1
+--hide@m0_orz:ta_cat~=0
+--hide@m0_orz:preset~=25
 --hide@m0_orz:m0_out_sep==0
 --trackgroup@m0_orx,m0_ory,m0_orz:退場回転
---track@m0_oscale:退場倍率,0,400,55,0.5
+--track@m0_oscale:退場倍率,0,400,55,0.1
+--hide@m0_oscale:ta_cat~=0
+--hide@m0_oscale:preset~=25
 --hide@m0_oscale:m0_out_sep==0
 --select@m0_ease:補間式=0,二階バネ=0,直線=1,二乗入=2,二乗出=3,二乗両=4,二乗逆=5,三乗入=6,三乗出=7,三乗両=8,三乗逆=9,四乗入=10,四乗出=11,四乗両=12,四乗逆=13,五乗入=14,五乗出=15,五乗両=16,五乗逆=17,正弦入=18,正弦出=19,正弦両=20,正弦逆=21,指数入=22,指数出=23,指数両=24,指数逆=25,円弧入=26,円弧出=27,円弧両=28,円弧逆=29,弾性入=30,弾性出=31,弾性両=32,弾性逆=33,戻し入=34,戻し出=35,戻し両=36,戻し逆=37,跳ね入=38,跳ね出=39,跳ね両=40,跳ね逆=41
+--hide@m0_ease:ta_cat~=0
+--hide@m0_ease:preset~=25
 --group@grp_type:打鍵設定,true
 --hide@grp_type:ta_cat~=0
 --hide@grp_type:preset~=26
 --select@m1_cursor:カーソル=0,下線型=0,縦棒型=1,四角型=2,非表示=3
+--hide@m1_cursor:ta_cat~=0
+--hide@m1_cursor:preset~=26
 --track@m1_blink:点滅周波,0,12,2.5,0.1
+--hide@m1_blink:ta_cat~=0
+--hide@m1_blink:preset~=26
 --hide@m1_blink:m1_cursor==3
 --track@m1_pop:出現拡大,100,250,128,1
+--hide@m1_pop:ta_cat~=0
+--hide@m1_pop:preset~=26
 --group@grp_tx_com:拡張基本,true
 --hide@grp_tx_com:ta_cat~=1
 --select@tx_mode:拡張種別=0,分裂登場=0,陰陽玉=1,乱数文字=2,ぽよよん=3,起き上がり=4,数珠つなぎ=5,移動軌跡=6,指定順=7,行登場=8,片軸ぼかし=9
+--hide@tx_mode:ta_cat~=1
 --track@tx_dur:所要秒,-5,5,0.55,0.01
+--hide@tx_dur:ta_cat~=1
 --hide@tx_dur:tx_mode==5
 --hide@tx_dur:tx_mode==6
 --track@tx_step:間隔秒,0,5,0.08,0.01
+--hide@tx_step:ta_cat~=1
 --hide@tx_step:tx_mode==5
 --hide@tx_step:tx_mode==6
 --select@tx_ord:拡張順=0,昇順=0,降順=1,乱数順=2,乱間隔=3,中央発=4,両端発=5
+--hide@tx_ord:ta_cat~=1
 --hide@tx_ord:tx_mode==5
 --hide@tx_ord:tx_mode==6
 --hide@tx_ord:tx_mode==7
 --check@tx_sync:同時終了,0
+--hide@tx_sync:ta_cat~=1
 --hide@tx_sync:tx_mode==5
 --hide@tx_sync:tx_mode==6
 --track@tx_seed:拡張種,1,9999,101,1
+--hide@tx_seed:ta_cat~=1
 --hide@tx_seed:tx_mode==6
 --group@grp_tx0:分裂設定,true
 --hide@grp_tx0:ta_cat~=1
 --hide@grp_tx0:tx_mode~=0
---track@tx_sp_dist:分裂距離,0,2000,480,2
---track@tx_sp_blur:分裂暈し,0,120,36,0.5
+--track@tx_sp_dist:分裂距離,0,2000,240,1
+--hide@tx_sp_dist:ta_cat~=1
+--hide@tx_sp_dist:tx_mode~=0
+--track@tx_sp_blur:分裂暈し,0,120,36,0.1
+--hide@tx_sp_blur:ta_cat~=1
+--hide@tx_sp_blur:tx_mode~=0
 --check@tx_sp_h:横分裂,0
+--hide@tx_sp_h:ta_cat~=1
+--hide@tx_sp_h:tx_mode~=0
 --group@grp_tx1:陰陽設定,true
 --hide@grp_tx1:ta_cat~=1
 --hide@grp_tx1:tx_mode~=1
 --track@tx_yy_rot:公転角,-1440,1440,360,1
+--hide@tx_yy_rot:ta_cat~=1
+--hide@tx_yy_rot:tx_mode~=1
 --track@tx_yy_pow:加減速,0.5,5,2.0,0.1
+--hide@tx_yy_pow:ta_cat~=1
+--hide@tx_yy_pow:tx_mode~=1
 --check@tx_yy_self:自転連動,1
+--hide@tx_yy_self:ta_cat~=1
+--hide@tx_yy_self:tx_mode~=1
 --group@grp_tx2:乱数設定,true
 --hide@grp_tx2:ta_cat~=1
 --hide@grp_tx2:tx_mode~=2
 --track@tx_rn_f:切替間隔,1,30,3,1
+--hide@tx_rn_f:ta_cat~=1
+--hide@tx_rn_f:tx_mode~=2
 --track@tx_rn_dy:出現Y,-600,600,32,1
+--hide@tx_rn_dy:ta_cat~=1
+--hide@tx_rn_dy:tx_mode~=2
 --track@tx_rn_sc:乱数拡大,10,300,100,1
+--hide@tx_rn_sc:ta_cat~=1
+--hide@tx_rn_sc:tx_mode~=2
 --check@tx_rn_fade:透過連動,1
+--hide@tx_rn_fade:ta_cat~=1
+--hide@tx_rn_fade:tx_mode~=2
 --check@tx_real_glyph:実文字置換,0
+--hide@tx_real_glyph:ta_cat~=1
+--hide@tx_real_glyph:tx_mode~=2
 --string@tx_rn_chars:置換候補,ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789アイウエオカキクケコ
+--hide@tx_rn_chars:ta_cat~=1
+--hide@tx_rn_chars:tx_mode~=2
 --hide@tx_rn_chars:tx_real_glyph==0
 --font@tx_rn_font:置換フォント,Meiryo
+--hide@tx_rn_font:ta_cat~=1
+--hide@tx_rn_font:tx_mode~=2
 --hide@tx_rn_font:tx_real_glyph==0
 --color@tx_rn_col:置換色,0xffffff
+--hide@tx_rn_col:ta_cat~=1
+--hide@tx_rn_col:tx_mode~=2
 --hide@tx_rn_col:tx_real_glyph==0
 --group@grp_tx3:ぽよ設定,true
 --hide@grp_tx3:ta_cat~=1
 --hide@grp_tx3:tx_mode~=3
---track@tx_py_frc:勢い,0,8,2.2,0.05
+--track@tx_py_frc:勢い,0,8,2.2,0.01
+--hide@tx_py_frc:ta_cat~=1
+--hide@tx_py_frc:tx_mode~=3
 --track@tx_py_amp:揺れ幅,0,200,100,1
+--hide@tx_py_amp:ta_cat~=1
+--hide@tx_py_amp:tx_mode~=3
 --select@tx_py_pol:伸縮極性=0,XY同時=0,Yのみ=1,Xのみ=2,負X正Y=3,正X負Y=4
+--hide@tx_py_pol:ta_cat~=1
+--hide@tx_py_pol:tx_mode~=3
 --group@grp_tx4:起上設定,true
 --hide@grp_tx4:ta_cat~=1
 --hide@grp_tx4:tx_mode~=4
---track@tx_su_frc:弾み勢い,0,8,2.0,0.05
+--track@tx_su_frc:弾み勢い,0,8,2.0,0.01
+--hide@tx_su_frc:ta_cat~=1
+--hide@tx_su_frc:tx_mode~=4
 --track@tx_su_ang:倒れ角,-180,180,90,1
+--hide@tx_su_ang:ta_cat~=1
+--hide@tx_su_ang:tx_mode~=4
 --group@grp_tx5:数珠設定,true
 --hide@grp_tx5:ta_cat~=1
 --hide@grp_tx5:tx_mode~=5
---track@tx_bd_dir:進行角,-360,360,0,0.5
---track@tx_bd_ang:角度幅,0,360,48,0.5
+--track@tx_bd_dir:進行角,-360,360,0,0.1
+--hide@tx_bd_dir:ta_cat~=1
+--hide@tx_bd_dir:tx_mode~=5
+--track@tx_bd_ang:角度幅,0,360,48,0.1
+--hide@tx_bd_ang:ta_cat~=1
+--hide@tx_bd_ang:tx_mode~=5
 --track@tx_bd_sp:字間率,10,300,95,1
+--hide@tx_bd_sp:ta_cat~=1
+--hide@tx_bd_sp:tx_mode~=5
 --track@tx_bd_min:最小拡大,20,100,65,1
+--hide@tx_bd_min:ta_cat~=1
+--hide@tx_bd_min:tx_mode~=5
 --check@tx_bd_rot:接線回転,1
+--hide@tx_bd_rot:ta_cat~=1
+--hide@tx_bd_rot:tx_mode~=5
 --group@grp_tx6:軌跡設定,true
 --hide@grp_tx6:ta_cat~=1
 --hide@grp_tx6:tx_mode~=6
 --check@tx_tr_tm:時間基準,1
---track@tx_tr_pos:位置率,0,100,50,0.2
+--hide@tx_tr_tm:ta_cat~=1
+--hide@tx_tr_tm:tx_mode~=6
+--track@tx_tr_pos:位置率,0,100,50,0.1
+--hide@tx_tr_pos:ta_cat~=1
+--hide@tx_tr_pos:tx_mode~=6
 --hide@tx_tr_pos:tx_tr_tm~=0
---track@tx_tr_sp:軌跡字間,0,5,0.12,0.005
+--track@tx_tr_sp:軌跡字間,0,5,0.12,0.001
+--hide@tx_tr_sp:ta_cat~=1
+--hide@tx_tr_sp:tx_mode~=6
 --check@tx_tr_hid:始終透明,1
+--hide@tx_tr_hid:ta_cat~=1
+--hide@tx_tr_hid:tx_mode~=6
 --group@grp_tx7:指定順設定,true
 --hide@grp_tx7:ta_cat~=1
 --hide@grp_tx7:tx_mode~=7
 --string@tx_cu_seq:順序指定,00010203040506070809
+--hide@tx_cu_seq:ta_cat~=1
+--hide@tx_cu_seq:tx_mode~=7
 --track@tx_cu_dx:順初X,-2000,2000,0,1
+--hide@tx_cu_dx:ta_cat~=1
+--hide@tx_cu_dx:tx_mode~=7
 --track@tx_cu_dy:順初Y,-2000,2000,80,1
+--hide@tx_cu_dy:ta_cat~=1
+--hide@tx_cu_dy:tx_mode~=7
 --track@tx_cu_dz:順初Z,-2000,2000,0,1
+--hide@tx_cu_dz:ta_cat~=1
+--hide@tx_cu_dz:tx_mode~=7
 --trackgroup@tx_cu_dx,tx_cu_dy,tx_cu_dz:順初位置
 --track@tx_cu_rx:順初RX,-720,720,0,1
+--hide@tx_cu_rx:ta_cat~=1
+--hide@tx_cu_rx:tx_mode~=7
 --track@tx_cu_ry:順初RY,-720,720,0,1
+--hide@tx_cu_ry:ta_cat~=1
+--hide@tx_cu_ry:tx_mode~=7
 --track@tx_cu_rz:順初RZ,-720,720,-30,1
+--hide@tx_cu_rz:ta_cat~=1
+--hide@tx_cu_rz:tx_mode~=7
 --trackgroup@tx_cu_rx,tx_cu_ry,tx_cu_rz:順初回転
 --track@tx_cu_sc:順初倍率,0,400,60,1
+--hide@tx_cu_sc:ta_cat~=1
+--hide@tx_cu_sc:tx_mode~=7
 --track@tx_cu_pw:曲線べき,0.5,5,2.0,0.1
+--hide@tx_cu_pw:ta_cat~=1
+--hide@tx_cu_pw:tx_mode~=7
 --check@tx_cu_fade:フェード有効,1
+--hide@tx_cu_fade:ta_cat~=1
+--hide@tx_cu_fade:tx_mode~=7
 --group@grp_tx8:行演出設定,true
 --hide@grp_tx8:ta_cat~=1
 --hide@grp_tx8:tx_mode~=8
 --select@tx_ln_sub:行動作=0,順次登場=0,乱数配置=1,横スクロ=2
+--hide@tx_ln_sub:ta_cat~=1
+--hide@tx_ln_sub:tx_mode~=8
 --track@tx_ln_cnt:行数,1,128,3,1
---track@tx_ln_amp:移動幅,0,1500,180,2
---track@tx_ln_spd:行速度,0.1,10,1.0,0.05
+--hide@tx_ln_cnt:ta_cat~=1
+--hide@tx_ln_cnt:tx_mode~=8
+--track@tx_ln_amp:移動幅,0,1500,90,1
+--hide@tx_ln_amp:ta_cat~=1
+--hide@tx_ln_amp:tx_mode~=8
+--track@tx_ln_spd:行速度,0.1,10,1.0,0.01
+--hide@tx_ln_spd:ta_cat~=1
+--hide@tx_ln_spd:tx_mode~=8
 --hide@tx_ln_spd:tx_ln_sub==0
 --select@tx_ln_sdir:スクロ方向=0,交互=0,統一右=1,統一左=2
+--hide@tx_ln_sdir:ta_cat~=1
+--hide@tx_ln_sdir:tx_mode~=8
 --hide@tx_ln_sdir:tx_ln_sub~=2
---track@tx_ln_z:Z範囲,0,1200,120,2
+--track@tx_ln_z:Z範囲,0,1200,60,1
+--hide@tx_ln_z:ta_cat~=1
+--hide@tx_ln_z:tx_mode~=8
 --group@grp_tx9:片軸設定,true
 --hide@grp_tx9:ta_cat~=1
 --hide@grp_tx9:tx_mode~=9
---track@tx_ax_blur:ぼかし量,0,180,54,0.5
---track@tx_ax_str:伸縮倍率,1,6,2.8,0.05
+--track@tx_ax_blur:ぼかし量,0,180,54,0.1
+--hide@tx_ax_blur:ta_cat~=1
+--hide@tx_ax_blur:tx_mode~=9
+--track@tx_ax_str:伸縮倍率,1,6,2.8,0.01
+--hide@tx_ax_str:ta_cat~=1
+--hide@tx_ax_str:tx_mode~=9
 --check@tx_ax_v:縦方向,0
---track@tx_ax_fly:飛来距離,-2000,2000,0,2
---track@tx_ax_ang:飛来角度,-360,360,0,0.5
+--hide@tx_ax_v:ta_cat~=1
+--hide@tx_ax_v:tx_mode~=9
+--track@tx_ax_fly:飛来距離,-2000,2000,0,1
+--hide@tx_ax_fly:ta_cat~=1
+--hide@tx_ax_fly:tx_mode~=9
+--track@tx_ax_ang:飛来角度,-360,360,0,0.1
+--hide@tx_ax_ang:ta_cat~=1
+--hide@tx_ax_ang:tx_mode~=9
 --check@tx_ax_fade:フェード有効,1
+--hide@tx_ax_fade:ta_cat~=1
+--hide@tx_ax_fade:tx_mode~=9
 --group@grp_fl_com:配置基本,true
 --hide@grp_fl_com:ta_cat~=2
 --select@fl_mode:配置方式=0,個別アンカー=0,番号ずらし=1,乱数基準点=2,遅延数値=3,個別拡縮=4,円弧・円形=5
---track@fl_prog:配置進行,0,100,100,0.2
---track@fl_del:遅延幅,0,100,0,0.5
+--hide@fl_mode:ta_cat~=2
+--track@fl_prog:配置進行,0,100,100,0.1
+--hide@fl_prog:ta_cat~=2
+--track@fl_del:遅延幅,0,100,0,0.1
+--hide@fl_del:ta_cat~=2
 --select@fl_ord:配置順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
+--hide@fl_ord:ta_cat~=2
 --track@fl_seed:配置種,1,9999,505,1
+--hide@fl_seed:ta_cat~=2
 --group@grp_fl0:個別座標,true
 --hide@grp_fl0:ta_cat~=2
 --hide@grp_fl0:fl_mode~=0
---track@fl_kx:字間X,-400,400,100,0.5
---track@fl_ky:字間Y,-400,400,100,0.5
+--track@fl_kx:字間X,-400,400,100,0.1
+--hide@fl_kx:ta_cat~=2
+--hide@fl_kx:fl_mode~=0
+--track@fl_ky:字間Y,-400,400,100,0.1
+--hide@fl_ky:ta_cat~=2
+--hide@fl_ky:fl_mode~=0
 --trackgroup@fl_kx,fl_ky:字間倍率
 --value@fl_pts:アンカー,{0,0,70,0,140,0,210,0,280,0,350,0,420,0,490,0}
+--hide@fl_pts:ta_cat~=2
+--hide@fl_pts:fl_mode~=0
 --track@fl_i0:開始番号,0,500,0,1
+--hide@fl_i0:ta_cat~=2
+--hide@fl_i0:fl_mode~=0
 --track@fl_cnt:対象個数,1,500,32,1
+--hide@fl_cnt:ta_cat~=2
+--hide@fl_cnt:fl_mode~=0
 --check@fl_zcomp:拡大連動,0
+--hide@fl_zcomp:ta_cat~=2
+--hide@fl_zcomp:fl_mode~=0
 --group@grp_fl1:番号設定,true
 --hide@grp_fl1:ta_cat~=2
 --hide@grp_fl1:fl_mode~=1
 --check@fl_add:現在加算,1
---track@fl_dx:Xずらし,-500,500,24,0.5
---track@fl_dy:Yずらし,-500,500,-12,0.5
---track@fl_dz:Zずらし,-500,500,0,0.5
+--hide@fl_add:ta_cat~=2
+--hide@fl_add:fl_mode~=1
+--track@fl_dx:Xずらし,-500,500,24,0.1
+--hide@fl_dx:ta_cat~=2
+--hide@fl_dx:fl_mode~=1
+--track@fl_dy:Yずらし,-500,500,-12,0.1
+--hide@fl_dy:ta_cat~=2
+--hide@fl_dy:fl_mode~=1
+--track@fl_dz:Zずらし,-500,500,0,0.1
+--hide@fl_dz:ta_cat~=2
+--hide@fl_dz:fl_mode~=1
 --trackgroup@fl_dx,fl_dy,fl_dz:座標ずらし
---track@fl_dzm:拡大ずらし,-100,200,0,0.5
---track@fl_dal:透明ずらし,-100,100,0,0.5
+--track@fl_dzm:拡大ずらし,-100,200,0,0.1
+--hide@fl_dzm:ta_cat~=2
+--hide@fl_dzm:fl_mode~=1
+--track@fl_dal:透明ずらし,-100,100,0,0.1
+--hide@fl_dal:ta_cat~=2
+--hide@fl_dal:fl_mode~=1
 --group@grp_fl_rot:回転ずらし,true
 --hide@grp_fl_rot:ta_cat~=2
 --hide@grp_fl_rot:fl_mode==0
 --hide@grp_fl_rot:fl_mode==2
 --hide@grp_fl_rot:fl_mode==3
 --hide@grp_fl_rot:fl_mode==5
---track@fl_rx:RXずらし,-360,360,0,0.5
---track@fl_ry:RYずらし,-360,360,0,0.5
---track@fl_rz:RZずらし,-360,360,0,0.5
+--track@fl_rx:RXずらし,-360,360,0,0.1
+--hide@fl_rx:ta_cat~=2
+--hide@fl_rx:fl_mode==0
+--hide@fl_rx:fl_mode==2
+--hide@fl_rx:fl_mode==3
+--hide@fl_rx:fl_mode==5
+--track@fl_ry:RYずらし,-360,360,0,0.1
+--hide@fl_ry:ta_cat~=2
+--hide@fl_ry:fl_mode==0
+--hide@fl_ry:fl_mode==2
+--hide@fl_ry:fl_mode==3
+--hide@fl_ry:fl_mode==5
+--track@fl_rz:RZずらし,-360,360,0,0.1
+--hide@fl_rz:ta_cat~=2
+--hide@fl_rz:fl_mode==0
+--hide@fl_rz:fl_mode==2
+--hide@fl_rz:fl_mode==3
+--hide@fl_rz:fl_mode==5
 --trackgroup@fl_rx,fl_ry,fl_rz:XYZ回転
 --group@grp_fl2:基準点設定,true
 --hide@grp_fl2:ta_cat~=2
 --hide@grp_fl2:fl_mode~=2
 --select@fl_piv:基準点種=0,乱数四隅=0,巡回四隅=1,左上=2,右上=3,左下=4,右下=5
+--hide@fl_piv:ta_cat~=2
+--hide@fl_piv:fl_mode~=2
 --group@grp_fl3:遅延配信,true
 --hide@grp_fl3:ta_cat~=2
 --hide@grp_fl3:fl_mode~=3
 --track@fl_slot:配信槽,1,8,1,1
---track@fl_va:数値A,-1000,1000,0,0.5
---track@fl_vb:数値B,-1000,1000,0,0.5
---track@fl_vc:数値C,-1000,1000,0,0.5
+--hide@fl_slot:ta_cat~=2
+--hide@fl_slot:fl_mode~=3
+--track@fl_va:数値A,-1000,1000,0,0.1
+--hide@fl_va:ta_cat~=2
+--hide@fl_va:fl_mode~=3
+--track@fl_vb:数値B,-1000,1000,0,0.1
+--hide@fl_vb:ta_cat~=2
+--hide@fl_vb:fl_mode~=3
+--track@fl_vc:数値C,-1000,1000,0,0.1
+--hide@fl_vc:ta_cat~=2
+--hide@fl_vc:fl_mode~=3
 --trackgroup@fl_va,fl_vb,fl_vc:遅延数値
 --group@grp_fl4:拡縮設定,true
 --hide@grp_fl4:ta_cat~=2
 --hide@grp_fl4:fl_mode~=4
---track@fl_gsc:全体拡大,5,500,100,0.5
---track@fl_isc:個別拡大,5,500,120,0.5
---track@fl_irz:個別回転,-720,720,12,0.5
+--track@fl_gsc:全体拡大,5,500,100,0.1
+--hide@fl_gsc:ta_cat~=2
+--hide@fl_gsc:fl_mode~=4
+--track@fl_isc:個別拡大,5,500,120,0.1
+--hide@fl_isc:ta_cat~=2
+--hide@fl_isc:fl_mode~=4
+--track@fl_irz:個別回転,-720,720,12,0.1
+--hide@fl_irz:ta_cat~=2
+--hide@fl_irz:fl_mode~=4
 --group@grp_fl5:円弧設定,true
 --hide@grp_fl5:ta_cat~=2
 --hide@grp_fl5:fl_mode~=5
 --track@fl_rad:円弧半径,10,2000,220,1
+--hide@fl_rad:ta_cat~=2
+--hide@fl_rad:fl_mode~=5
 --track@fl_span:展開角度,-720,720,360,1
+--hide@fl_span:ta_cat~=2
+--hide@fl_span:fl_mode~=5
 --track@fl_ang0:開始角度,-360,360,-90,1
+--hide@fl_ang0:ta_cat~=2
+--hide@fl_ang0:fl_mode~=5
 --check@fl_tan:円弧追従,1
+--hide@fl_tan:ta_cat~=2
+--hide@fl_tan:fl_mode~=5
 
 --[[pixelshader@ps_ta_preset_fx:
 Texture2D src : register(t0);
@@ -575,25 +838,765 @@ return B.text_anim(obj, {
     fl_rad = fl_rad, fl_span = fl_span, fl_ang0 = fl_ang0, fl_tan = fl_tan,
 })
 
+@文字アニメーション
+--information:Aul2Box 文字アニメーション（登場・配置・ビート・グリッチ）
+--label:Aul2Box\文字演出
+--require:2003500
+--select@ta_cat:カテゴリ=0,定番登場=0,拡張演出=1,自由配置・円形=2,追加効果のみ=3
+--group@grp_c0_main:定番設定,true
+--hide@grp_c0_main:ta_cat~=0
+--select@preset:定番種別=0,弾み登場=0,滑幕登場=1,落下弾み=2,飛散収束=3,螺旋登場=4,タイプ風=5,変換出現=6,文字化解=7,文字入替=8,波揺れ=9,円弧配置=10,乱数配置=11,切抜枠=12,蛍光線=13,歌詞掃引=14,縦ロール=15,自動背景=16,3D反転=17,バネ連鎖=18,ズーム暈=19,回転停止=20,字間収束=21,吊紐揺れ=22,3D空間波=23,横ロール=24,自在補間=25,打鍵演出=26
+--hide@preset:ta_cat~=0
+--check@use_time_prog:時間進行,1
+--hide@use_time_prog:ta_cat~=0
+--track@progress:進行度,0,100,100,0.1
+--hide@progress:ta_cat~=0
+--hide@progress:use_time_prog~=0
+--track@char_delay:文字遅延,0,2,0.04,0.001
+--hide@char_delay:ta_cat~=0
+--select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
+--hide@char_order:ta_cat~=0
+--track@auto_dur:完了時間,0.1,10,0.85,0.01
+--hide@auto_dur:ta_cat~=0
+--hide@auto_dur:use_time_prog==0
+--track@m0_start:開始遅延(秒),0,30,0,0.01
+--hide@m0_start:ta_cat~=0
+--hide@m0_start:use_time_prog==0
+--check@m0_sync:同時終了,0
+--hide@m0_sync:ta_cat~=0
+--track@p6_amp:動作幅,0,1000,140,1
+--hide@p6_amp:ta_cat~=0
+--track@p6_speed:速度倍率,0.1,10,1.0,0.01
+--hide@p6_speed:ta_cat~=0
+--track@p6_pad:枠余白,0,200,16,0.1
+--hide@p6_pad:ta_cat~=0
+--hide@p6_pad:preset<12
+--hide@p6_pad:preset>16
+--hide@p6_pad:preset==14
+--hide@p6_pad:preset==15
+--color@p6_col1:強調色A,0xfacc15
+--hide@p6_col1:ta_cat~=0
+--hide@p6_col1:preset<5
+--hide@p6_col1:preset==7
+--hide@p6_col1:preset==8
+--hide@p6_col1:preset==9
+--hide@p6_col1:preset==10
+--hide@p6_col1:preset==11
+--hide@p6_col1:preset==15
+--hide@p6_col1:preset==17
+--hide@p6_col1:preset==18
+--hide@p6_col1:preset==19
+--hide@p6_col1:preset==20
+--hide@p6_col1:preset==21
+--hide@p6_col1:preset==22
+--hide@p6_col1:preset==23
+--hide@p6_col1:preset==24
+--hide@p6_col1:preset==25
+--color@p6_col2:強調色B,0xec4899
+--hide@p6_col2:ta_cat~=0
+--hide@p6_col2:preset<12
+--hide@p6_col2:preset>16
+--hide@p6_col2:preset==13
+--hide@p6_col2:preset==15
+--track@p6_alpha_bg:背景濃さ,0,100,85,1
+--hide@p6_alpha_bg:ta_cat~=0
+--hide@p6_alpha_bg:preset<12
+--hide@p6_alpha_bg:preset>16
+--hide@p6_alpha_bg:preset==14
+--hide@p6_alpha_bg:preset==15
+--check@p6_reverse:退場反転,0
+--hide@p6_reverse:ta_cat~=0
+--group@grp_c0_io:入退回転,false
+--hide@grp_c0_io:ta_cat~=0
+--track@out_dur:退場時間,0,10,0,0.01
+--hide@out_dur:ta_cat~=0
+--check@out_flip:退場逆向,1
+--hide@out_flip:ta_cat~=0
+--track@spin_wait:回転待機,0,10,0,0.01
+--hide@spin_wait:ta_cat~=0
+--hide@spin_wait:preset~=20
+--track@spin_vel:回転速度,-1440,1440,360,1
+--hide@spin_vel:ta_cat~=0
+--hide@spin_vel:preset~=20
+--track@spin_dist:飛来距離,0,2000,0,1
+--hide@spin_dist:ta_cat~=0
+--hide@spin_dist:preset~=20
+--track@spin_ang:飛来角度,-360,360,0,0.1
+--hide@spin_ang:ta_cat~=0
+--hide@spin_ang:preset~=20
+--check@spin_ang_rnd:飛来角乱数,0
+--hide@spin_ang_rnd:ta_cat~=0
+--hide@spin_ang_rnd:preset~=20
+--check@spin_const:等速停止,0
+--hide@spin_const:ta_cat~=0
+--hide@spin_const:preset~=20
+--check@spin_x:X軸回転,0
+--hide@spin_x:ta_cat~=0
+--hide@spin_x:preset~=20
+--check@spin_y:Y軸回転,0
+--hide@spin_y:ta_cat~=0
+--hide@spin_y:preset~=20
+--check@spin_z:Z軸回転,1
+--hide@spin_z:ta_cat~=0
+--hide@spin_z:preset~=20
+--group@grp_p11:乱数詳細,true
+--hide@grp_p11:ta_cat~=0
+--hide@grp_p11:preset~=11
+--track@p11_vel:3D速度,0,1000,0,1
+--hide@p11_vel:ta_cat~=0
+--hide@p11_vel:preset~=11
+--track@p11_step:更新間隔(秒),0,5,0,0.01
+--hide@p11_step:ta_cat~=0
+--hide@p11_step:preset~=11
+--track@p11_zamp:3D奥行回転,0,100,0,1
+--hide@p11_zamp:ta_cat~=0
+--hide@p11_zamp:preset~=11
+--track@p11_alp:透明乱数%,0,100,0,1
+--hide@p11_alp:ta_cat~=0
+--hide@p11_alp:preset~=11
+--group@grp_p21:字間詳細,true
+--hide@grp_p21:ta_cat~=0
+--hide@grp_p21:preset~=21
+--check@p21_vert:縦書き,0
+--hide@p21_vert:ta_cat~=0
+--hide@p21_vert:preset~=21
+--track@p21_piv:基準位置%,-100,100,0,1
+--hide@p21_piv:ta_cat~=0
+--hide@p21_piv:preset~=21
+--track@p21_pow:加減速べき,0.5,6,3.0,0.1
+--hide@p21_pow:ta_cat~=0
+--hide@p21_pow:preset~=21
+--check@p21_fade:フェード有効,1
+--hide@p21_fade:ta_cat~=0
+--hide@p21_fade:preset~=21
+--group@grp_c0_dyn:バネ力学,false
+--hide@grp_c0_dyn:ta_cat~=0
+--track@dyn_f:バネ周波,0.2,12,2.4,0.01
+--hide@dyn_f:ta_cat~=0
+--track@dyn_z:減衰比,0.05,2.5,0.55,0.01
+--hide@dyn_z:ta_cat~=0
+--track@dyn_r:応答係数,-3,3,0.4,0.01
+--hide@dyn_r:ta_cat~=0
+--track@ta_seed:乱数種,1,9999,100,1
+--hide@ta_seed:ta_cat~=0
+--group@grp_cust:自在設定,true
+--hide@grp_cust:ta_cat~=0
+--hide@grp_cust:preset~=25
+--track@m0_ox:初期X,-2000,2000,0,1
+--hide@m0_ox:ta_cat~=0
+--hide@m0_ox:preset~=25
+--track@m0_oy:初期Y,-2000,2000,64,1
+--hide@m0_oy:ta_cat~=0
+--hide@m0_oy:preset~=25
+--track@m0_oz:初期Z,-2000,2000,0,1
+--hide@m0_oz:ta_cat~=0
+--hide@m0_oz:preset~=25
+--trackgroup@m0_ox,m0_oy,m0_oz:初期位置
+--track@m0_scale:初期倍率,0,400,55,0.1
+--hide@m0_scale:ta_cat~=0
+--hide@m0_scale:preset~=25
+--track@m0_rx:初期RX,-720,720,0,0.1
+--hide@m0_rx:ta_cat~=0
+--hide@m0_rx:preset~=25
+--track@m0_ry:初期RY,-720,720,0,0.1
+--hide@m0_ry:ta_cat~=0
+--hide@m0_ry:preset~=25
+--track@m0_rz:初期RZ,-720,720,-24,0.1
+--hide@m0_rz:ta_cat~=0
+--hide@m0_rz:preset~=25
+--trackgroup@m0_rx,m0_ry,m0_rz:初期回転
+--check@m0_fade:透明連動,1
+--hide@m0_fade:ta_cat~=0
+--hide@m0_fade:preset~=25
+--check@m0_alt_xy:XY交互,0
+--hide@m0_alt_xy:ta_cat~=0
+--hide@m0_alt_xy:preset~=25
+--check@m0_out_sep:退場個別設定,0
+--hide@m0_out_sep:ta_cat~=0
+--hide@m0_out_sep:preset~=25
+--track@m0_oox:退場X,-2000,2000,0,1
+--hide@m0_oox:ta_cat~=0
+--hide@m0_oox:preset~=25
+--hide@m0_oox:m0_out_sep==0
+--track@m0_ooy:退場Y,-2000,2000,-64,1
+--hide@m0_ooy:ta_cat~=0
+--hide@m0_ooy:preset~=25
+--hide@m0_ooy:m0_out_sep==0
+--track@m0_ooz:退場Z,-2000,2000,0,1
+--hide@m0_ooz:ta_cat~=0
+--hide@m0_ooz:preset~=25
+--hide@m0_ooz:m0_out_sep==0
+--trackgroup@m0_oox,m0_ooy,m0_ooz:退場位置
+--track@m0_orx:退場RX,-720,720,0,0.1
+--hide@m0_orx:ta_cat~=0
+--hide@m0_orx:preset~=25
+--hide@m0_orx:m0_out_sep==0
+--track@m0_ory:退場RY,-720,720,0,0.1
+--hide@m0_ory:ta_cat~=0
+--hide@m0_ory:preset~=25
+--hide@m0_ory:m0_out_sep==0
+--track@m0_orz:退場RZ,-720,720,24,0.1
+--hide@m0_orz:ta_cat~=0
+--hide@m0_orz:preset~=25
+--hide@m0_orz:m0_out_sep==0
+--trackgroup@m0_orx,m0_ory,m0_orz:退場回転
+--track@m0_oscale:退場倍率,0,400,55,0.1
+--hide@m0_oscale:ta_cat~=0
+--hide@m0_oscale:preset~=25
+--hide@m0_oscale:m0_out_sep==0
+--select@m0_ease:補間式=0,二階バネ=0,直線=1,二乗入=2,二乗出=3,二乗両=4,二乗逆=5,三乗入=6,三乗出=7,三乗両=8,三乗逆=9,四乗入=10,四乗出=11,四乗両=12,四乗逆=13,五乗入=14,五乗出=15,五乗両=16,五乗逆=17,正弦入=18,正弦出=19,正弦両=20,正弦逆=21,指数入=22,指数出=23,指数両=24,指数逆=25,円弧入=26,円弧出=27,円弧両=28,円弧逆=29,弾性入=30,弾性出=31,弾性両=32,弾性逆=33,戻し入=34,戻し出=35,戻し両=36,戻し逆=37,跳ね入=38,跳ね出=39,跳ね両=40,跳ね逆=41
+--hide@m0_ease:ta_cat~=0
+--hide@m0_ease:preset~=25
+--group@grp_type:打鍵設定,true
+--hide@grp_type:ta_cat~=0
+--hide@grp_type:preset~=26
+--select@m1_cursor:カーソル=0,下線型=0,縦棒型=1,四角型=2,非表示=3
+--hide@m1_cursor:ta_cat~=0
+--hide@m1_cursor:preset~=26
+--track@m1_blink:点滅周波,0,12,2.5,0.1
+--hide@m1_blink:ta_cat~=0
+--hide@m1_blink:preset~=26
+--hide@m1_blink:m1_cursor==3
+--track@m1_pop:出現拡大,100,250,128,1
+--hide@m1_pop:ta_cat~=0
+--hide@m1_pop:preset~=26
+--group@grp_tx_com:拡張基本,true
+--hide@grp_tx_com:ta_cat~=1
+--select@tx_mode:拡張種別=0,分裂登場=0,陰陽玉=1,乱数文字=2,ぽよよん=3,起き上がり=4,数珠つなぎ=5,移動軌跡=6,指定順=7,行登場=8,片軸ぼかし=9
+--hide@tx_mode:ta_cat~=1
+--track@tx_dur:所要秒,-5,5,0.55,0.01
+--hide@tx_dur:ta_cat~=1
+--hide@tx_dur:tx_mode==5
+--hide@tx_dur:tx_mode==6
+--track@tx_step:間隔秒,0,5,0.08,0.01
+--hide@tx_step:ta_cat~=1
+--hide@tx_step:tx_mode==5
+--hide@tx_step:tx_mode==6
+--select@tx_ord:拡張順=0,昇順=0,降順=1,乱数順=2,乱間隔=3,中央発=4,両端発=5
+--hide@tx_ord:ta_cat~=1
+--hide@tx_ord:tx_mode==5
+--hide@tx_ord:tx_mode==6
+--hide@tx_ord:tx_mode==7
+--check@tx_sync:拡張同時終了,0
+--hide@tx_sync:ta_cat~=1
+--hide@tx_sync:tx_mode==5
+--hide@tx_sync:tx_mode==6
+--track@tx_seed:拡張種,1,9999,101,1
+--hide@tx_seed:ta_cat~=1
+--hide@tx_seed:tx_mode==6
+--group@grp_tx0:分裂設定,true
+--hide@grp_tx0:ta_cat~=1
+--hide@grp_tx0:tx_mode~=0
+--track@tx_sp_dist:分裂距離,0,2000,240,1
+--hide@tx_sp_dist:ta_cat~=1
+--hide@tx_sp_dist:tx_mode~=0
+--track@tx_sp_blur:分裂暈し,0,120,36,0.1
+--hide@tx_sp_blur:ta_cat~=1
+--hide@tx_sp_blur:tx_mode~=0
+--check@tx_sp_h:横分裂,0
+--hide@tx_sp_h:ta_cat~=1
+--hide@tx_sp_h:tx_mode~=0
+--group@grp_tx1:陰陽設定,true
+--hide@grp_tx1:ta_cat~=1
+--hide@grp_tx1:tx_mode~=1
+--track@tx_yy_rot:公転角,-1440,1440,360,1
+--hide@tx_yy_rot:ta_cat~=1
+--hide@tx_yy_rot:tx_mode~=1
+--track@tx_yy_pow:加減速,0.5,5,2.0,0.1
+--hide@tx_yy_pow:ta_cat~=1
+--hide@tx_yy_pow:tx_mode~=1
+--check@tx_yy_self:自転連動,1
+--hide@tx_yy_self:ta_cat~=1
+--hide@tx_yy_self:tx_mode~=1
+--group@grp_tx2:乱数設定,true
+--hide@grp_tx2:ta_cat~=1
+--hide@grp_tx2:tx_mode~=2
+--track@tx_rn_f:切替間隔,1,30,3,1
+--hide@tx_rn_f:ta_cat~=1
+--hide@tx_rn_f:tx_mode~=2
+--track@tx_rn_dy:出現Y,-600,600,32,1
+--hide@tx_rn_dy:ta_cat~=1
+--hide@tx_rn_dy:tx_mode~=2
+--track@tx_rn_sc:乱数拡大,10,300,100,1
+--hide@tx_rn_sc:ta_cat~=1
+--hide@tx_rn_sc:tx_mode~=2
+--check@tx_rn_fade:透過連動,1
+--hide@tx_rn_fade:ta_cat~=1
+--hide@tx_rn_fade:tx_mode~=2
+--check@tx_real_glyph:実文字置換,0
+--hide@tx_real_glyph:ta_cat~=1
+--hide@tx_real_glyph:tx_mode~=2
+--string@tx_rn_chars:置換候補,ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789アイウエオカキクケコ
+--hide@tx_rn_chars:ta_cat~=1
+--hide@tx_rn_chars:tx_mode~=2
+--hide@tx_rn_chars:tx_real_glyph==0
+--font@tx_rn_font:置換フォント,Meiryo
+--hide@tx_rn_font:ta_cat~=1
+--hide@tx_rn_font:tx_mode~=2
+--hide@tx_rn_font:tx_real_glyph==0
+--color@tx_rn_col:置換色,0xffffff
+--hide@tx_rn_col:ta_cat~=1
+--hide@tx_rn_col:tx_mode~=2
+--hide@tx_rn_col:tx_real_glyph==0
+--group@grp_tx3:ぽよ設定,true
+--hide@grp_tx3:ta_cat~=1
+--hide@grp_tx3:tx_mode~=3
+--track@tx_py_frc:勢い,0,8,2.2,0.01
+--hide@tx_py_frc:ta_cat~=1
+--hide@tx_py_frc:tx_mode~=3
+--track@tx_py_amp:揺れ幅,0,200,100,1
+--hide@tx_py_amp:ta_cat~=1
+--hide@tx_py_amp:tx_mode~=3
+--select@tx_py_pol:伸縮極性=0,XY同時=0,Yのみ=1,Xのみ=2,負X正Y=3,正X負Y=4
+--hide@tx_py_pol:ta_cat~=1
+--hide@tx_py_pol:tx_mode~=3
+--group@grp_tx4:起上設定,true
+--hide@grp_tx4:ta_cat~=1
+--hide@grp_tx4:tx_mode~=4
+--track@tx_su_frc:弾み勢い,0,8,2.0,0.01
+--hide@tx_su_frc:ta_cat~=1
+--hide@tx_su_frc:tx_mode~=4
+--track@tx_su_ang:倒れ角,-180,180,90,1
+--hide@tx_su_ang:ta_cat~=1
+--hide@tx_su_ang:tx_mode~=4
+--group@grp_tx5:数珠設定,true
+--hide@grp_tx5:ta_cat~=1
+--hide@grp_tx5:tx_mode~=5
+--track@tx_bd_dir:進行角,-360,360,0,0.1
+--hide@tx_bd_dir:ta_cat~=1
+--hide@tx_bd_dir:tx_mode~=5
+--track@tx_bd_ang:角度幅,0,360,48,0.1
+--hide@tx_bd_ang:ta_cat~=1
+--hide@tx_bd_ang:tx_mode~=5
+--track@tx_bd_sp:字間率,10,300,95,1
+--hide@tx_bd_sp:ta_cat~=1
+--hide@tx_bd_sp:tx_mode~=5
+--track@tx_bd_min:最小拡大,20,100,65,1
+--hide@tx_bd_min:ta_cat~=1
+--hide@tx_bd_min:tx_mode~=5
+--check@tx_bd_rot:接線回転,1
+--hide@tx_bd_rot:ta_cat~=1
+--hide@tx_bd_rot:tx_mode~=5
+--group@grp_tx6:軌跡設定,true
+--hide@grp_tx6:ta_cat~=1
+--hide@grp_tx6:tx_mode~=6
+--check@tx_tr_tm:時間基準,1
+--hide@tx_tr_tm:ta_cat~=1
+--hide@tx_tr_tm:tx_mode~=6
+--track@tx_tr_pos:位置率,0,100,50,0.1
+--hide@tx_tr_pos:ta_cat~=1
+--hide@tx_tr_pos:tx_mode~=6
+--hide@tx_tr_pos:tx_tr_tm~=0
+--track@tx_tr_sp:軌跡字間,0,5,0.12,0.001
+--hide@tx_tr_sp:ta_cat~=1
+--hide@tx_tr_sp:tx_mode~=6
+--check@tx_tr_hid:始終透明,1
+--hide@tx_tr_hid:ta_cat~=1
+--hide@tx_tr_hid:tx_mode~=6
+--group@grp_tx7:指定順設定,true
+--hide@grp_tx7:ta_cat~=1
+--hide@grp_tx7:tx_mode~=7
+--string@tx_cu_seq:順序指定,00010203040506070809
+--hide@tx_cu_seq:ta_cat~=1
+--hide@tx_cu_seq:tx_mode~=7
+--track@tx_cu_dx:順初X,-2000,2000,0,1
+--hide@tx_cu_dx:ta_cat~=1
+--hide@tx_cu_dx:tx_mode~=7
+--track@tx_cu_dy:順初Y,-2000,2000,80,1
+--hide@tx_cu_dy:ta_cat~=1
+--hide@tx_cu_dy:tx_mode~=7
+--track@tx_cu_dz:順初Z,-2000,2000,0,1
+--hide@tx_cu_dz:ta_cat~=1
+--hide@tx_cu_dz:tx_mode~=7
+--trackgroup@tx_cu_dx,tx_cu_dy,tx_cu_dz:順初位置
+--track@tx_cu_rx:順初RX,-720,720,0,1
+--hide@tx_cu_rx:ta_cat~=1
+--hide@tx_cu_rx:tx_mode~=7
+--track@tx_cu_ry:順初RY,-720,720,0,1
+--hide@tx_cu_ry:ta_cat~=1
+--hide@tx_cu_ry:tx_mode~=7
+--track@tx_cu_rz:順初RZ,-720,720,-30,1
+--hide@tx_cu_rz:ta_cat~=1
+--hide@tx_cu_rz:tx_mode~=7
+--trackgroup@tx_cu_rx,tx_cu_ry,tx_cu_rz:順初回転
+--track@tx_cu_sc:順初倍率,0,400,60,1
+--hide@tx_cu_sc:ta_cat~=1
+--hide@tx_cu_sc:tx_mode~=7
+--track@tx_cu_pw:曲線べき,0.5,5,2.0,0.1
+--hide@tx_cu_pw:ta_cat~=1
+--hide@tx_cu_pw:tx_mode~=7
+--check@tx_cu_fade:補間フェード,1
+--hide@tx_cu_fade:ta_cat~=1
+--hide@tx_cu_fade:tx_mode~=7
+--group@grp_tx8:行演出設定,true
+--hide@grp_tx8:ta_cat~=1
+--hide@grp_tx8:tx_mode~=8
+--select@tx_ln_sub:行動作=0,順次登場=0,乱数配置=1,横スクロ=2
+--hide@tx_ln_sub:ta_cat~=1
+--hide@tx_ln_sub:tx_mode~=8
+--track@tx_ln_cnt:行数,1,128,3,1
+--hide@tx_ln_cnt:ta_cat~=1
+--hide@tx_ln_cnt:tx_mode~=8
+--track@tx_ln_amp:移動幅,0,1500,90,1
+--hide@tx_ln_amp:ta_cat~=1
+--hide@tx_ln_amp:tx_mode~=8
+--track@tx_ln_spd:行速度,0.1,10,1.0,0.01
+--hide@tx_ln_spd:ta_cat~=1
+--hide@tx_ln_spd:tx_mode~=8
+--hide@tx_ln_spd:tx_ln_sub==0
+--select@tx_ln_sdir:スクロ方向=0,交互=0,統一右=1,統一左=2
+--hide@tx_ln_sdir:ta_cat~=1
+--hide@tx_ln_sdir:tx_mode~=8
+--hide@tx_ln_sdir:tx_ln_sub~=2
+--track@tx_ln_z:Z範囲,0,1200,60,1
+--hide@tx_ln_z:ta_cat~=1
+--hide@tx_ln_z:tx_mode~=8
+--group@grp_tx9:片軸設定,true
+--hide@grp_tx9:ta_cat~=1
+--hide@grp_tx9:tx_mode~=9
+--track@tx_ax_blur:ぼかし量,0,180,54,0.1
+--hide@tx_ax_blur:ta_cat~=1
+--hide@tx_ax_blur:tx_mode~=9
+--track@tx_ax_str:伸縮倍率,1,6,2.8,0.01
+--hide@tx_ax_str:ta_cat~=1
+--hide@tx_ax_str:tx_mode~=9
+--check@tx_ax_v:縦方向,0
+--hide@tx_ax_v:ta_cat~=1
+--hide@tx_ax_v:tx_mode~=9
+--track@tx_ax_fly:軸移動距離,-2000,2000,0,1
+--hide@tx_ax_fly:ta_cat~=1
+--hide@tx_ax_fly:tx_mode~=9
+--track@tx_ax_ang:軸移動角度,-360,360,0,0.1
+--hide@tx_ax_ang:ta_cat~=1
+--hide@tx_ax_ang:tx_mode~=9
+--check@tx_ax_fade:軸移動フェード,1
+--hide@tx_ax_fade:ta_cat~=1
+--hide@tx_ax_fade:tx_mode~=9
+--group@grp_fl_com:配置基本,true
+--hide@grp_fl_com:ta_cat~=2
+--select@fl_mode:配置方式=0,個別アンカー=0,番号ずらし=1,乱数基準点=2,遅延数値=3,個別拡縮=4,円弧・円形=5
+--hide@fl_mode:ta_cat~=2
+--track@fl_prog:配置進行,0,100,100,0.1
+--hide@fl_prog:ta_cat~=2
+--track@fl_del:遅延幅,0,100,0,0.1
+--hide@fl_del:ta_cat~=2
+--select@fl_ord:配置順=0,昇順=0,降順=1,中央発=2,乱数順=3,両端発=4,乱間隔=5
+--hide@fl_ord:ta_cat~=2
+--track@fl_seed:配置種,1,9999,505,1
+--hide@fl_seed:ta_cat~=2
+--group@grp_fl0:個別座標,true
+--hide@grp_fl0:ta_cat~=2
+--hide@grp_fl0:fl_mode~=0
+--track@fl_kx:字間X,-400,400,100,0.1
+--hide@fl_kx:ta_cat~=2
+--hide@fl_kx:fl_mode~=0
+--track@fl_ky:字間Y,-400,400,100,0.1
+--hide@fl_ky:ta_cat~=2
+--hide@fl_ky:fl_mode~=0
+--trackgroup@fl_kx,fl_ky:字間倍率
+--value@fl_pts:アンカー,{0,0,70,0,140,0,210,0,280,0,350,0,420,0,490,0}
+--hide@fl_pts:ta_cat~=2
+--hide@fl_pts:fl_mode~=0
+--track@fl_i0:開始番号,0,500,0,1
+--hide@fl_i0:ta_cat~=2
+--hide@fl_i0:fl_mode~=0
+--track@fl_cnt:対象個数,1,500,32,1
+--hide@fl_cnt:ta_cat~=2
+--hide@fl_cnt:fl_mode~=0
+--check@fl_zcomp:拡大連動,0
+--hide@fl_zcomp:ta_cat~=2
+--hide@fl_zcomp:fl_mode~=0
+--group@grp_fl1:番号設定,true
+--hide@grp_fl1:ta_cat~=2
+--hide@grp_fl1:fl_mode~=1
+--check@fl_add:現在加算,1
+--hide@fl_add:ta_cat~=2
+--hide@fl_add:fl_mode~=1
+--track@fl_dx:Xずらし,-500,500,24,0.1
+--hide@fl_dx:ta_cat~=2
+--hide@fl_dx:fl_mode~=1
+--track@fl_dy:Yずらし,-500,500,-12,0.1
+--hide@fl_dy:ta_cat~=2
+--hide@fl_dy:fl_mode~=1
+--track@fl_dz:Zずらし,-500,500,0,0.1
+--hide@fl_dz:ta_cat~=2
+--hide@fl_dz:fl_mode~=1
+--trackgroup@fl_dx,fl_dy,fl_dz:座標ずらし
+--track@fl_dzm:拡大ずらし,-100,200,0,0.1
+--hide@fl_dzm:ta_cat~=2
+--hide@fl_dzm:fl_mode~=1
+--track@fl_dal:透明ずらし,-100,100,0,0.1
+--hide@fl_dal:ta_cat~=2
+--hide@fl_dal:fl_mode~=1
+--group@grp_fl_rot:回転ずらし,true
+--hide@grp_fl_rot:ta_cat~=2
+--hide@grp_fl_rot:fl_mode==0
+--hide@grp_fl_rot:fl_mode==2
+--hide@grp_fl_rot:fl_mode==3
+--hide@grp_fl_rot:fl_mode==5
+--track@fl_rx:RXずらし,-360,360,0,0.1
+--hide@fl_rx:ta_cat~=2
+--hide@fl_rx:fl_mode==0
+--hide@fl_rx:fl_mode==2
+--hide@fl_rx:fl_mode==3
+--hide@fl_rx:fl_mode==5
+--track@fl_ry:RYずらし,-360,360,0,0.1
+--hide@fl_ry:ta_cat~=2
+--hide@fl_ry:fl_mode==0
+--hide@fl_ry:fl_mode==2
+--hide@fl_ry:fl_mode==3
+--hide@fl_ry:fl_mode==5
+--track@fl_rz:RZずらし,-360,360,0,0.1
+--hide@fl_rz:ta_cat~=2
+--hide@fl_rz:fl_mode==0
+--hide@fl_rz:fl_mode==2
+--hide@fl_rz:fl_mode==3
+--hide@fl_rz:fl_mode==5
+--trackgroup@fl_rx,fl_ry,fl_rz:XYZ回転
+--group@grp_fl2:基準点設定,true
+--hide@grp_fl2:ta_cat~=2
+--hide@grp_fl2:fl_mode~=2
+--select@fl_piv:基準点種=0,乱数四隅=0,巡回四隅=1,左上=2,右上=3,左下=4,右下=5
+--hide@fl_piv:ta_cat~=2
+--hide@fl_piv:fl_mode~=2
+--group@grp_fl3:遅延配信,true
+--hide@grp_fl3:ta_cat~=2
+--hide@grp_fl3:fl_mode~=3
+--track@fl_slot:配信槽,1,8,1,1
+--hide@fl_slot:ta_cat~=2
+--hide@fl_slot:fl_mode~=3
+--track@fl_va:数値A,-1000,1000,0,0.1
+--hide@fl_va:ta_cat~=2
+--hide@fl_va:fl_mode~=3
+--track@fl_vb:数値B,-1000,1000,0,0.1
+--hide@fl_vb:ta_cat~=2
+--hide@fl_vb:fl_mode~=3
+--track@fl_vc:数値C,-1000,1000,0,0.1
+--hide@fl_vc:ta_cat~=2
+--hide@fl_vc:fl_mode~=3
+--trackgroup@fl_va,fl_vb,fl_vc:遅延数値
+--group@grp_fl4:拡縮設定,true
+--hide@grp_fl4:ta_cat~=2
+--hide@grp_fl4:fl_mode~=4
+--track@fl_gsc:全体拡大,5,500,100,0.1
+--hide@fl_gsc:ta_cat~=2
+--hide@fl_gsc:fl_mode~=4
+--track@fl_isc:個別拡大,5,500,120,0.1
+--hide@fl_isc:ta_cat~=2
+--hide@fl_isc:fl_mode~=4
+--track@fl_irz:個別回転,-720,720,12,0.1
+--hide@fl_irz:ta_cat~=2
+--hide@fl_irz:fl_mode~=4
+--group@grp_fl5:円弧設定,true
+--hide@grp_fl5:ta_cat~=2
+--hide@grp_fl5:fl_mode~=5
+--track@fl_rad:円弧半径,10,2000,220,1
+--hide@fl_rad:ta_cat~=2
+--hide@fl_rad:fl_mode~=5
+--track@fl_span:展開角度,-720,720,360,1
+--hide@fl_span:ta_cat~=2
+--hide@fl_span:fl_mode~=5
+--track@fl_ang0:開始角度,-360,360,-90,1
+--hide@fl_ang0:ta_cat~=2
+--hide@fl_ang0:fl_mode~=5
+--check@fl_tan:円弧追従,1
+--hide@fl_tan:ta_cat~=2
+--hide@fl_tan:fl_mode~=5
+
+--group@grp_overlays:ビートとグリッチ,true
+--check@beat_on:文字ビートを追加,0
+--check@glitch_on:文字グリッチを追加,0
+--group@grp_beat:文字ビート,true
+--hide@grp_beat:beat_on==0
+--select@m5_band:反応帯域=0,超低音=0,キック=1,中音域=2,高音域=3,音階別=4,BPM拍動=5
+--hide@m5_band:beat_on==0
+--select@bpm_source:BPM参照元=0,音声から自動検出=0,プロジェクトBPM=1,参照レイヤー指定=2
+--hide@bpm_source:beat_on==0
+--track@bpm_layer:BPM参照レイヤー,1,10000,1,1
+--hide@bpm_layer:bpm_source~=2
+--hide@bpm_layer:beat_on==0
+--track@m5_amp:反応振幅,0,500,72,1
+--hide@m5_amp:beat_on==0
+--track@m5_thresh:しきい値,0,1,0.1,0.01
+--hide@m5_thresh:beat_on==0
+--track@m5_scale_r:拡大率,0,200,32,1
+--hide@m5_scale_r:beat_on==0
+--color@m5_flash_col:発光色,0x38bdf8
+--hide@m5_flash_col:beat_on==0
+--track@m5_flash_str:発光強度,0,3,1.2,0.01
+--hide@m5_flash_str:beat_on==0
+--group@grp_spring:ビートのバネ,false
+--hide@grp_spring:beat_on==0
+--track@beat_dyn_f:ビート周波数,0.2,12,2.4,0.01
+--hide@beat_dyn_f:beat_on==0
+--track@beat_dyn_z:ビート減衰比,0.05,2.5,0.55,0.01
+--hide@beat_dyn_z:beat_on==0
+--track@beat_dyn_r:ビート応答係数,-3,3,0.4,0.01
+--hide@beat_dyn_r:beat_on==0
+
+--group@grp_glitch:文字グリッチ,true
+--hide@grp_glitch:glitch_on==0
+--select@gl_mode:グリッチの種類=0,暗号復号=0,文字化け=1,変換風=2
+--hide@gl_mode:glitch_on==0
+--select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
+--hide@charset:glitch_on==0
+--check@gl_use_time_prog:グリッチ時間進行,0
+--hide@gl_use_time_prog:glitch_on==0
+--track@gl_progress:グリッチ進行度,0,100,55,0.1
+--hide@gl_progress:glitch_on==0
+--hide@gl_progress:gl_use_time_prog~=0
+--track@gl_auto_dur:グリッチ完了時間,0.1,10,0.85,0.01
+--hide@gl_auto_dur:glitch_on==0
+--hide@gl_auto_dur:gl_use_time_prog==0
+--track@gl_char_delay:グリッチ文字遅延,0,2,0.04,0.001
+--hide@gl_char_delay:glitch_on==0
+--hide@gl_char_delay:gl_use_time_prog==0
+--select@gl_char_order:グリッチ再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
+--hide@gl_char_order:glitch_on==0
+--group@grp_dist:文字の乱れ,true
+--hide@grp_dist:glitch_on==0
+--track@cycles:入替回数,1,40,12,1
+--hide@cycles:glitch_on==0
+--track@wave_w:収束幅,5,100,32,1
+--hide@wave_w:glitch_on==0
+--hide@wave_w:gl_use_time_prog~=0
+--track@rgb_split:色収差,0,30,4.5,0.1
+--hide@rgb_split:glitch_on==0
+--track@jitter:グリッチ揺れ幅,0,60,8,0.1
+--hide@jitter:glitch_on==0
+--color@line_col:下線色,0x38bdf8
+--hide@line_col:glitch_on==0
+--hide@line_col:gl_mode~=2
+--track@gl_ta_seed:グリッチ乱数種,1,9999,100,1
+--hide@gl_ta_seed:glitch_on==0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+--hide@m0_ease:ease_mode~=0
+--hide@tx_yy_pow:ease_mode~=0
+--hide@tx_cu_pw:ease_mode~=0
+--hide@p21_pow:ease_mode~=0
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and mod then return mod end
+    local old_path = package.path
+    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+    if parent_path ~= old_path then
+        package.path = old_path .. ";" .. parent_path
+        ok, mod = pcall(require, "aul2box")
+        package.path = old_path
+        if ok and mod then return mod end
+    end
+    if obj and type(obj.getinfo) == "function" then
+        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if sp ~= "" then
+            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
+            ok, mod = pcall(require, "aul2box")
+            package.path = old_path
+            if ok and mod then return mod end
+        end
+    end
+    return nil
+end
+local B = load_aul2box()
+local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
+    return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+local animation = ta_cat ~= 3 and {
+    ease = motion,
+    ta_cat = ta_cat, preset = preset, use_time_prog = use_time_prog, progress = progress,
+    char_delay = char_delay, char_order = char_order, auto_dur = auto_dur, m0_start = m0_start,
+    m0_sync = m0_sync, p6_amp = p6_amp, p6_speed = p6_speed, p6_pad = p6_pad,
+    p6_col1 = p6_col1, p6_col2 = p6_col2, p6_alpha_bg = p6_alpha_bg, p6_reverse = p6_reverse,
+    out_dur = out_dur, out_flip = out_flip, spin_wait = spin_wait, spin_vel = spin_vel,
+    spin_dist = spin_dist, spin_ang = spin_ang, spin_ang_rnd = spin_ang_rnd, spin_const = spin_const,
+    spin_x = spin_x, spin_y = spin_y, spin_z = spin_z, p11_vel = p11_vel,
+    p11_step = p11_step, p11_zamp = p11_zamp, p11_alp = p11_alp, p21_vert = p21_vert,
+    p21_piv = p21_piv, p21_pow = p21_pow, p21_fade = p21_fade, dyn_f = dyn_f,
+    dyn_z = dyn_z, dyn_r = dyn_r, ta_seed = ta_seed, m0_ox = m0_ox,
+    m0_oy = m0_oy, m0_oz = m0_oz, m0_scale = m0_scale, m0_rx = m0_rx,
+    m0_ry = m0_ry, m0_rz = m0_rz, m0_fade = m0_fade, m0_alt_xy = m0_alt_xy,
+    m0_out_sep = m0_out_sep, m0_oox = m0_oox, m0_ooy = m0_ooy, m0_ooz = m0_ooz,
+    m0_orx = m0_orx, m0_ory = m0_ory, m0_orz = m0_orz, m0_oscale = m0_oscale,
+    m0_ease = m0_ease, m1_cursor = m1_cursor, m1_blink = m1_blink, m1_pop = m1_pop,
+    tx_mode = tx_mode, tx_dur = tx_dur, tx_step = tx_step, tx_ord = tx_ord,
+    tx_sync = tx_sync, tx_seed = tx_seed, tx_sp_dist = tx_sp_dist, tx_sp_blur = tx_sp_blur,
+    tx_sp_h = tx_sp_h, tx_yy_rot = tx_yy_rot, tx_yy_pow = tx_yy_pow, tx_yy_self = tx_yy_self,
+    tx_rn_f = tx_rn_f, tx_rn_dy = tx_rn_dy, tx_rn_sc = tx_rn_sc, tx_rn_fade = tx_rn_fade,
+    tx_real_glyph = tx_real_glyph, tx_rn_chars = tx_rn_chars, tx_rn_font = tx_rn_font, tx_rn_col = tx_rn_col,
+    tx_py_frc = tx_py_frc, tx_py_amp = tx_py_amp, tx_py_pol = tx_py_pol, tx_su_frc = tx_su_frc,
+    tx_su_ang = tx_su_ang, tx_bd_dir = tx_bd_dir, tx_bd_ang = tx_bd_ang, tx_bd_sp = tx_bd_sp,
+    tx_bd_min = tx_bd_min, tx_bd_rot = tx_bd_rot, tx_tr_tm = tx_tr_tm, tx_tr_pos = tx_tr_pos,
+    tx_tr_sp = tx_tr_sp, tx_tr_hid = tx_tr_hid, tx_cu_seq = tx_cu_seq, tx_cu_dx = tx_cu_dx,
+    tx_cu_dy = tx_cu_dy, tx_cu_dz = tx_cu_dz, tx_cu_rx = tx_cu_rx, tx_cu_ry = tx_cu_ry,
+    tx_cu_rz = tx_cu_rz, tx_cu_sc = tx_cu_sc, tx_cu_pw = tx_cu_pw, tx_cu_fade = tx_cu_fade,
+    tx_ln_sub = tx_ln_sub, tx_ln_cnt = tx_ln_cnt, tx_ln_amp = tx_ln_amp, tx_ln_spd = tx_ln_spd,
+    tx_ln_sdir = tx_ln_sdir, tx_ln_z = tx_ln_z, tx_ax_blur = tx_ax_blur, tx_ax_str = tx_ax_str,
+    tx_ax_v = tx_ax_v, tx_ax_fly = tx_ax_fly, tx_ax_ang = tx_ax_ang, tx_ax_fade = tx_ax_fade,
+    fl_mode = fl_mode, fl_prog = fl_prog, fl_del = fl_del, fl_ord = fl_ord,
+    fl_seed = fl_seed, fl_kx = fl_kx, fl_ky = fl_ky, fl_pts = fl_pts,
+    fl_i0 = fl_i0, fl_cnt = fl_cnt, fl_zcomp = fl_zcomp, fl_add = fl_add,
+    fl_dx = fl_dx, fl_dy = fl_dy, fl_dz = fl_dz, fl_dzm = fl_dzm,
+    fl_dal = fl_dal, fl_rx = fl_rx, fl_ry = fl_ry, fl_rz = fl_rz,
+    fl_piv = fl_piv, fl_slot = fl_slot, fl_va = fl_va, fl_vb = fl_vb,
+    fl_vc = fl_vc, fl_gsc = fl_gsc, fl_isc = fl_isc, fl_irz = fl_irz,
+    fl_rad = fl_rad, fl_span = fl_span, fl_ang0 = fl_ang0, fl_tan = fl_tan,
+}
+if beat_on == 1 then
+    B.text_beat(obj, {
+        m5_band = m5_band, bpm_source = bpm_source, bpm_layer = bpm_layer, m5_amp = m5_amp, m5_thresh = m5_thresh, m5_scale_r = m5_scale_r,
+        m5_flash_col = m5_flash_col, m5_flash_str = m5_flash_str, dyn_f = beat_dyn_f, dyn_z = beat_dyn_z,
+        dyn_r = beat_dyn_r, shader = "ps_text_beat_flash@文字ビート@Aul2Box_Text",
+    })
+end
+if glitch_on == 1 then
+    local drawn = B.text_glitch(obj, {
+        ease = motion,
+        gl_mode = gl_mode, charset = charset, use_time_prog = gl_use_time_prog, progress = gl_progress,
+        auto_dur = gl_auto_dur, char_delay = gl_char_delay, char_order = gl_char_order, cycles = cycles,
+        wave_w = wave_w, rgb_split = rgb_split, jitter = jitter, line_col = line_col,
+        ta_seed = gl_ta_seed, shader = "ps_text_glitch_shuffle@文字グリッチ@Aul2Box_Text", animation = animation,
+    })
+    if drawn then return end
+end
+if animation then return B.text_anim(obj, animation) end
+
 @文字グリッチ
 --information:Aul2Box 文字グリッチ・暗号復号・文字化け・変換風
 --label:Aul2Box\文字演出
 --require:2003500
+--group@grp_mod:文字グリッチ,true
 --select@gl_mode:演出種別=0,暗号復号=0,文字化け=1,変換風=2
 --select@charset:文字群=0,英数記号=0,カタカナ=1,漢字行列=2,二進数=3,記号群=4
 --check@use_time_prog:時間進行,0
 --track@progress:進行度,0,100,55,0.1
 --hide@progress:use_time_prog~=0
---track@auto_dur:完了時間,0.1,10,0.85,0.05
+--track@auto_dur:完了時間,0.1,10,0.85,0.01
 --hide@auto_dur:use_time_prog==0
---track@char_delay:文字遅延,0,2,0.04,0.005
+--track@char_delay:文字遅延,0,2,0.04,0.001
 --hide@char_delay:use_time_prog==0
 --select@char_order:再生順=0,昇順=0,降順=1,中央発=2,乱数順=3
+--group@grp_dist:文字の乱れ,true
 --track@cycles:入替回数,1,40,12,1
 --track@wave_w:収束幅,5,100,32,1
 --hide@wave_w:use_time_prog~=0
---track@rgb_split:色収差,0,30,4.5,0.5
---track@jitter:揺れ幅,0,60,8,0.5
+--track@rgb_split:色収差,0,30,4.5,0.1
+--track@jitter:揺れ幅,0,60,8,0.1
 --color@line_col:下線色,0x38bdf8
 --hide@line_col:gl_mode~=2
 --track@ta_seed:乱数種,1,9999,100,1
@@ -688,117 +1691,40 @@ float4 ps_text_glitch_shuffle(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
-        ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
-    end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
-
-local G = load_aul2box()
-if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
-
-local math_abs   = math.abs
-local math_floor = math.floor
-local math_max   = math.max
-
-local function safe_clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
-    if x < lo then return lo elseif x > hi then return hi end
-    return x
-end
-
-local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
-local raw_num = safe_clamp(obj.num, 0, 100000, 1)
-local num = (raw_num <= 0) and 1 or math_floor(raw_num)
-local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
-local sd = math_floor(safe_clamp(ta_seed, 1, 99999, 100))
-local mode = math_floor(safe_clamp(gl_mode, 0, 2, 0))
-local cset = math_floor(safe_clamp(charset, 0, 4, 0))
-local prog = safe_clamp(progress, 0.0, 100.0, 100.0)
-local adur = safe_clamp(auto_dur, 0.1, 10.0, 0.85)
-local cdel = safe_clamp(char_delay, 0.0, 2.0, 0.04)
-local cord = math_floor(safe_clamp(char_order, 0, 3, 0))
-local cyc_n = safe_clamp(cycles, 1.0, 40.0, 12.0)
-local ww = math_max(safe_clamp(wave_w, 5.0, 100.0, 32.0) * 0.01, 0.05)
-local rgbs = safe_clamp(rgb_split, 0.0, 30.0, 4.5)
-local jitt = safe_clamp(jitter, 0.0, 60.0, 8.0)
-
-local rank = idx
-if num > 1 then
-    if cord == 1 then rank = (num - 1) - idx
-    elseif cord == 2 then rank = math_abs(idx - (num - 1) * 0.5) * 2.0
-    elseif cord == 3 then rank = G.philox4x32(idx + 1, sd, 19, 37, 5, 11) * (num - 1) end
-end
-
-local u_char
-if use_time_prog ~= 0 then
-    u_char = (t - rank * cdel) / math_max(adur, 0.1)
-else
-    local p01 = G.saturate(prog * 0.01)
-    local c_pos = rank / math_max(num, 1)
-    u_char = (p01 * (1.0 + ww) - c_pos) / ww
-end
-
-if u_char <= 0.0 then
-    obj.alpha = 0.0
-    return
-end
-
-if u_char < 1.0 then
-    local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
-    local scramble_amt = (mode == 1) and (1.0 - G.smoothstep(0.32, 1.0, u_char)) or (1.0 - G.smoothstep(0.55, 1.0, u_char))
-    local eff_cyc = (mode == 1) and (cyc_n * 1.4) or cyc_n
-    local cyc_id = math_floor(u_char * math_max(eff_cyc, 1.0))
-    local eff_rgb = (mode == 1) and (rgbs * 1.45) or rgbs
-    if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
-        obj.pixelshader("ps_text_glitch_shuffle", "object", "object", {
-            ow, oh, scramble_amt, cyc_id, cset, eff_rgb, sd + idx * 31, 0.0
-        }, "copy", "clip")
-    end
-    local u0, u1 = G.philox4x32(idx + 1, cyc_id, sd, 7, 13, 29)
-    obj.ox = safe_clamp(obj.ox, -1e6, 1e6, 0.0) + (u0 - 0.5) * jitt * scramble_amt
-    obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) + (u1 - 0.5) * jitt * 0.75 * scramble_amt
-    if mode == 2 and u_char < 0.85 and ow > 0 and oh > 0 then
-        local lr, lg, lb = G.hex_to_rgb(math_floor(safe_clamp(line_col, 0, 16777215, 0x38bdf8)))
-        local pr, pg, pb = lr * 0.9, lg * 0.9, lb * 0.9
-        obj.effect()
-        obj.draw()
-        local ux0, ux1, uy0, uy1 = -ow * 0.5, ow * 0.5, oh * 0.44, oh * 0.52
-        obj.drawpoly({
-            { ux0, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy1, 0, pr, pg, pb, 0.9 },
-            { ux0, uy0, 0, pr, pg, pb, 0.9 }, { ux1, uy1, 0, pr, pg, pb, 0.9 }, { ux0, uy1, 0, pr, pg, pb, 0.9 },
-        }, 3)
-    end
-end
+local B = load_aul2box()
+return B.text_glitch(obj, {
+    gl_mode = gl_mode, charset = charset, use_time_prog = use_time_prog, progress = progress,
+    auto_dur = auto_dur, char_delay = char_delay, char_order = char_order, cycles = cycles,
+    wave_w = wave_w, rgb_split = rgb_split, jitter = jitter, line_col = line_col,
+    ta_seed = ta_seed,
+})
 
 @文字ビート
 --information:Aul2Box 文字ビート連動 (CQT音高解析＋二階バネ弾性＋発光フラッシュ)
 --label:Aul2Box\文字演出
 --require:2003500
---select@m5_band:反応帯域=0,超低音=0,キック=1,中音域=2,高音域=3,音階別=4
+--group@grp_mod:文字ビート,true
+--select@m5_band:反応帯域=0,超低音=0,キック=1,中音域=2,高音域=3,音階別=4,BPM拍動=5
+--select@bpm_source:BPM参照元=0,音声から自動検出=0,プロジェクトBPM=1,参照レイヤー指定=2
+--track@bpm_layer:BPM参照レイヤー,1,10000,1,1
+--hide@bpm_layer:bpm_source~=2
 --track@m5_amp:反応振幅,0,500,72,1
 --track@m5_thresh:しきい値,0,1,0.1,0.01
 --track@m5_scale_r:拡大率,0,200,32,1
 --color@m5_flash_col:発光色,0x38bdf8
---track@m5_flash_str:発光強度,0,3,1.2,0.05
---track@dyn_f:バネ周波,0.2,12,2.4,0.05
+--track@m5_flash_str:発光強度,0,3,1.2,0.01
+--group@grp_spring:ビートのバネ,true
+--track@dyn_f:バネ周波,0.2,12,2.4,0.01
 --track@dyn_z:減衰比,0.05,2.5,0.55,0.01
---track@dyn_r:応答係数,-3,3,0.4,0.05
+--track@dyn_r:応答係数,-3,3,0.4,0.01
 
 --[[pixelshader@ps_text_beat_flash:
 Texture2D src : register(t0);
@@ -831,315 +1757,20 @@ float4 ps_text_beat_flash(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
-        ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
-    end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
-
-local G = load_aul2box()
-local function block(kind, limit)
-    if G and G.read_audio_block then return G.read_audio_block(obj.getaudio, kind, limit) end
-    return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
-end
-if not G then error("Aul2Box_Text: aul2box.lua が見つかりません") end
-
-local math_exp   = math.exp
-local math_floor = math.floor
-local math_max   = math.max
-local math_min   = math.min
-local math_sqrt  = math.sqrt
-local TWO_PI     = 2.0 * math.pi
-
-local function safe_clamp(x, lo, hi, def)
-    if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
-    if x < lo then return lo elseif x > hi then return hi end
-    return x
-end
-
-local function eval_bpm_grid(scene_t)
-    local blist = nil
-    if obj and type(obj.getinfo) == "function" then
-        local ok_b, bl = pcall(obj.getinfo, "bpm_list")
-        if ok_b and type(bl) == "table" and #bl > 0 then blist = bl end
-    end
-    if not blist then
-        local fb_bpm = 120.0
-        if obj and type(obj.getinfo) == "function" then
-            local ok_s, bv = pcall(obj.getinfo, "bpm")
-            if ok_s and type(bv) == "number" and bv >= 1.0 and bv <= 1000.0 then fb_bpm = bv end
-        end
-        local acc = scene_t * (fb_bpm / 60.0)
-        local bp = acc - math_floor(acc)
-        local bu = acc * 0.25
-        return acc, bp, bu - math_floor(bu)
-    end
-    local acc_beats = 0.0
-    local cur_bpb = 4.0
-    for bi = 1, #blist do
-        local seg = blist[bi]
-        if type(seg) == "table" then
-            local seg_t0 = safe_clamp(seg.start, -1e6, 1e6, 0.0) + safe_clamp(seg.offset, -1e6, 1e6, 0.0)
-            local seg_bpm = safe_clamp(seg.tempo, 1.0, 1000.0, 120.0)
-            local seg_bpb = safe_clamp(seg.beat, 1.0, 32.0, 4.0)
-            local next_t0 = 1e12
-            if bi < #blist and type(blist[bi + 1]) == "table" then
-                local nxt = blist[bi + 1]
-                next_t0 = safe_clamp(nxt.start, -1e6, 1e6, next_t0) + safe_clamp(nxt.offset, -1e6, 1e6, 0.0)
-            end
-            if scene_t < seg_t0 then
-                if bi == 1 then
-                    acc_beats = (scene_t - seg_t0) * (seg_bpm / 60.0)
-                    cur_bpb = seg_bpb
-                end
-                break
-            elseif scene_t < next_t0 then
-                acc_beats = acc_beats + (scene_t - seg_t0) * (seg_bpm / 60.0)
-                cur_bpb = seg_bpb
-                break
-            else
-                acc_beats = acc_beats + math_max(0.0, next_t0 - seg_t0) * (seg_bpm / 60.0)
-                cur_bpb = seg_bpb
-            end
-        end
-    end
-    local beat_phase = acc_beats - math_floor(acc_beats)
-    local bar_u = acc_beats / math_max(cur_bpb, 1.0)
-    local bar_phase = bar_u - math_floor(bar_u)
-    return acc_beats, beat_phase, bar_phase
-end
-
-local band = math_floor(safe_clamp(m5_band, 0, 4, 0))
-local amp = safe_clamp(m5_amp, 0.0, 500.0, 72.0)
-local thresh = safe_clamp(m5_thresh, 0.0, 1.0, 0.1)
-local sc_r = safe_clamp(m5_scale_r, 0.0, 200.0, 32.0)
-local fstr = safe_clamp(m5_flash_str, 0.0, 3.0, 1.2)
-local df = safe_clamp(dyn_f, 0.2, 12.0, 2.4)
-local dz = safe_clamp(dyn_z, 0.05, 2.5, 0.55)
-local dr = safe_clamp(dyn_r, -3.0, 3.0, 0.4)
-
-local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
-local raw_num = safe_clamp(obj.num, 0, 100000, 1)
-local num = (raw_num <= 0) and 1 or math_floor(raw_num)
-local fps = math_max(safe_clamp(obj.framerate, 1.0, 1000.0, 60.0), 1.0)
-local dt = 1.0 / fps
-local cur_frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
-local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
-local scene_t = (safe_clamp(obj.frame_s, 0.0, 1e8, 0.0) / fps) + t_now
-local is_ref_frame = (type(obj.getinfo) == "function") and (pcall(function() return obj.getinfo("reference_frame") end) and obj.getinfo("reference_frame") == true) or false
-
-local bpm_beats, bpm_phase, bar_phase = eval_bpm_grid(scene_t)
-
-_G._AUL2_BUS = _G._AUL2_BUS or {}
-_G._AUL2_BUS.ta_audio = _G._AUL2_BUS.ta_audio or {}
-_G._AUL2_BUS.ta_audio_seq = (_G._AUL2_BUS.ta_audio_seq or 0) + 1
-local akey = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)
-local ast = _G._AUL2_BUS.ta_audio[akey]
-
-local function release_mir_handle(st, nat_mod)
-    if not st then return end
-    if st.mir_box then st.mir_box.h = nil; st.mir_box = nil end
-    if st.mir_h and nat_mod and type(nat_mod.destroy) == "function" then
-        pcall(nat_mod.destroy, st.mir_h)
-    end
-    st.mir_h, st.mir_gc, st.mir_sr = nil, nil, 0
-end
-
-local first, duration = obj.frame_s or 0, obj.totalframe or 0
-local trimmed = ast and (first ~= ast.first or duration ~= ast.duration)
-if not ast or ((trimmed or ast.frame ~= cur_frame) and not is_ref_frame) then
-    local nat = G.native()
-    if not ast then
-        local n_live, oldest_k, oldest_seq = 0, nil, math.huge
-        for k, v in pairs(_G._AUL2_BUS.ta_audio) do
-            if k ~= akey then
-                n_live = n_live + 1
-                local s = (type(v) == "table" and v.seq) or 0
-                if s < oldest_seq then oldest_seq = s; oldest_k = k end
-            end
-        end
-        if n_live >= 32 and oldest_k then
-            release_mir_handle(_G._AUL2_BUS.ta_audio[oldest_k], nat)
-            _G._AUL2_BUS.ta_audio[oldest_k] = nil
-        end
-        ast = { frame = -1, bins84 = {}, sub = 0.0, kick = 0.0, mid = 0.0, high = 0.0, dyn = G.dynamics2_new(df, dz, dr, 0.0), mir_h = nil, mir_gc = nil, mir_box = nil, mir_sr = 0, has_audio = false, seq = _G._AUL2_BUS.ta_audio_seq }
-        _G._AUL2_BUS.ta_audio[akey] = ast
-    else
-        ast.seq = _G._AUL2_BUS.ta_audio_seq
-    end
-    ast.first, ast.duration = first, duration
-    if trimmed or cur_frame ~= ast.frame + 1 or cur_frame == 0 then
-        release_mir_handle(ast, nat)
-        ast.bins84, ast.sub, ast.kick, ast.mid, ast.high = {}, 0, 0, 0, 0
-        ast.dyn = G.dynamics2_new(df, dz, dr, 0.0)
-    end
-    ast.frame = cur_frame
-
-    local ok_p, n_pcm, rate_p, pcm_buf = block("pcm", 2048)
-    local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 512)
-    local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
-    local sr_sig = math_floor(sr + 0.5)
-
-    local used_nat = false
-    if nat and ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 256
-       and type(nat.audio_mir_create) == "function" and type(nat.audio_cqt) == "function" then
-        local valid_h = (ast.mir_h ~= nil) and (type(nat.is_valid) ~= "function" or nat.is_valid(ast.mir_h))
-        if not valid_h or ast.mir_sr ~= sr_sig then
-            release_mir_handle(ast, nat)
-            local ok_c, hnd = pcall(nat.audio_mir_create, sr)
-            if ok_c and hnd then
-                ast.mir_h = hnd
-                ast.mir_sr = sr_sig
-                if type(nat.wrap_handle) == "function" then
-                    local ok_w, wgc = pcall(nat.wrap_handle, hnd)
-                    if ok_w then ast.mir_gc = wgc end
-                end
-                if not ast.mir_gc and type(nat.destroy) == "function" then
-                    local ok_f, ffi = pcall(require, "ffi")
-                    if ok_f and ffi and type(hnd) == "cdata" then
-                        pcall(ffi.gc, hnd, function(x) pcall(nat.destroy, x) end)
-                    elseif type(newproxy) == "function" then
-                        local box = { h = hnd }
-                        local px = newproxy(true)
-                        local mt = getmetatable(px)
-                        local d_fn = nat.destroy
-                        mt.__gc = function()
-                            if box.h ~= nil then local hh = box.h; box.h = nil; pcall(d_fn, hh) end
-                        end
-                        ast.mir_box = box
-                        ast.mir_gc = px
-                    end
-                end
-            end
-        end
-        if ast.mir_h then
-            local ok_q, b84 = pcall(nat.audio_cqt, ast.mir_h, pcm_buf, sr)
-            if ok_q and type(b84) == "table" and #b84 >= 84 then
-                ast.bins84 = b84
-                used_nat = true
-            end
-            if type(nat.audio_analyze) == "function" then
-                local ok_an, res = pcall(nat.audio_analyze, ast.mir_h, pcm_buf, sr, dt)
-                if ok_an and type(res) == "table" then
-                    ast.sub  = (res.sub or 0.0) * 6.0
-                    ast.kick = math_max((res.kick or 0.0) * 6.0, (res.onset or 0.0) * 0.95)
-                    ast.mid  = (res.mid or 0.0) * 8.0
-                    ast.high = (res.rms or 0.0) * 3.0
-                end
-            end
-        end
-    end
-
-    if not used_nat then
-        local s_sum, k_sum, m_sum, h_sum = 0.0, 0.0, 0.0, 0.0
-        if ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16 then
-            local ns = #spec_buf
-            for i = 1, 84 do
-                local bi = math_max(1, math_min(ns, math_floor((i / 84.0) * (i / 84.0) * ns) + 1))
-                ast.bins84[i] = (spec_buf[bi] or 0.0) * 0.0025
-            end
-            for i = 1, 12 do s_sum = s_sum + (ast.bins84[i] or 0.0) end
-            for i = 13, 32 do k_sum = k_sum + (ast.bins84[i] or 0.0) end
-            for i = 33, 64 do m_sum = m_sum + (ast.bins84[i] or 0.0) end
-            for i = 65, 84 do h_sum = h_sum + (ast.bins84[i] or 0.0) end
-            ast.sub  = s_sum / 12.0
-            ast.kick = k_sum / 20.0
-            ast.mid  = m_sum / 32.0
-            ast.high = h_sum / 20.0
-        elseif ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
-            local rms = 0.0
-            for i = 1, #pcm_buf do
-                local v = (pcm_buf[i] or 0.0) / 32768.0
-                rms = rms + v * v
-            end
-            rms = math_sqrt(rms / math_max(#pcm_buf, 1)) * 2.5
-            ast.sub, ast.kick, ast.mid, ast.high = rms, rms, rms, rms
-            for i = 1, 84 do ast.bins84[i] = rms end
-        else
-            ast.sub, ast.kick, ast.mid, ast.high = 0.0, 0.0, 0.0, 0.0
-            for i = 1, 84 do ast.bins84[i] = 0.0 end
-        end
-    end
-
-    local audio_peak = math_max(math_max(ast.sub or 0.0, ast.kick or 0.0), math_max(ast.mid or 0.0, ast.high or 0.0))
-    ast.has_audio = (audio_peak > 1e-3)
-
-    local raw_e = ast.sub
-    if band == 1 then raw_e = ast.kick
-    elseif band == 2 then raw_e = ast.mid
-    elseif band == 3 then raw_e = ast.high
-    elseif band == 4 then
-        local pk = 0.0
-        for i = 1, 84 do pk = math_max(pk, ast.bins84[i] or 0.0) end
-        raw_e = pk
-    end
-    if not ast.has_audio and bpm_beats ~= nil then
-        -- Native AviUtl2 multi-tempo bpm_list rhythmic impulse drive
-        if band == 0 then
-            raw_e = math_exp(-bar_phase * 7.0)
-        elseif band == 1 then
-            raw_e = math_exp(-bpm_phase * 9.0)
-        elseif band == 2 then
-            local hb = (bpm_beats * 2.0) - math_floor(bpm_beats * 2.0)
-            raw_e = math_exp(-hb * 8.0) * 0.85
-        elseif band == 3 then
-            local qb = (bpm_beats * 4.0) - math_floor(bpm_beats * 4.0)
-            raw_e = math_exp(-qb * 9.0) * 0.72
-        else
-            raw_e = math_exp(-bpm_phase * 8.0)
-        end
-    end
-    raw_e = math_max(0.0, raw_e - thresh)
-    ast.dyn.w = TWO_PI * math_max(df, 0.2)
-    ast.dyn.zeta = math_max(dz, 0.05)
-    ast.dyn.k3 = (dr * ast.dyn.zeta) / ast.dyn.w
-    ast.smooth_e = math_max(0.0, G.dynamics2_step(ast.dyn, raw_e, dt))
-end
-
-local char_e = ast.smooth_e or 0.0
-if band == 4 then
-    if ast.has_audio then
-        local bin_i = math_max(1, math_min(84, math_floor((idx / math_max(num, 1)) * 83.0) + 1))
-        local b_val = math_max(0.0, (ast.bins84[bin_i] or 0.0) * 5.0 - thresh)
-        char_e = 0.45 * char_e + 0.55 * b_val
-    elseif bpm_beats ~= nil then
-        local stg = (bpm_beats - (idx / math_max(num, 1)))
-        local sp = stg - math_floor(stg)
-        local b_val = math_max(0.0, math_exp(-sp * 7.5) - thresh)
-        char_e = 0.35 * char_e + 0.65 * b_val
-    end
-end
-char_e = G.clamp(char_e, 0.0, 2.5)
-
-obj.oy = safe_clamp(obj.oy, -1e6, 1e6, 0.0) - char_e * amp
-local sc_b = 1.0 + char_e * (sc_r * 0.01)
-obj.sx = (obj.sx or 1.0) * sc_b
-obj.sy = (obj.sy or 1.0) * sc_b
-
-if fstr > 0.01 and char_e > 0.01 then
-    local fr, fg, fb = G.hex_to_rgb(math_floor(safe_clamp(m5_flash_col, 0, 16777215, 0x38bdf8)))
-    local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
-    if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
-        obj.pixelshader("ps_text_beat_flash", "object", "object", {
-            fr, fg, fb, char_e * fstr
-        }, "copy", "clamp")
-    end
-end
+local B = load_aul2box()
+return B.text_beat(obj, {
+    m5_band = m5_band, bpm_source = bpm_source, bpm_layer = bpm_layer, m5_amp = m5_amp, m5_thresh = m5_thresh, m5_scale_r = m5_scale_r,
+    m5_flash_col = m5_flash_col, m5_flash_str = m5_flash_str, dyn_f = dyn_f, dyn_z = dyn_z,
+    dyn_r = dyn_r,
+})
 
 @文字組版
 --information:Aul2Box 文字組版 (カラオケ掃引/エンドロール/自動背景枠/波・円・螺旋/字間整列)
@@ -1233,6 +1864,22 @@ end
 --hide@rev_dir:ly_mode>3
 --track@ta_seed:乱数種,1,9999,100,1
 --hide@ta_seed:ly_mode~=8
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_text_layout_fx:
 Texture2D src : register(t0);
@@ -1416,6 +2063,7 @@ float4 ps_highlighter_bar(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -1489,6 +2137,9 @@ local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
 local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
 local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
 
+local motion = ease_mode ~= 0 and G and G.motion_ease and function(u)
+    return G.saturate(G.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))
+end
 local u_local
 if use_time_prog ~= 0 then
     u_local = G.saturate((t - idx * cdel) / math_max(adur, 0.05))
@@ -1507,6 +2158,7 @@ end
 if mode == 0 then
     if has_ps then
         local sw_u = (num > 1) and u_local or u_global
+        if motion then sw_u = motion(sw_u) end
         local ew_px = safe_clamp(kr_ew, 0.0, 24.0, 0.0)
         local e1r, e1g, e1b = G.hex_to_rgb(math_floor(safe_clamp(kr_edge1, 0, 16777215, 0x1e293b)))
         local e2r, e2g, e2b = G.hex_to_rgb(math_floor(safe_clamp(kr_edge2, 0, 16777215, 0x0284c7)))
@@ -1526,6 +2178,7 @@ if mode == 0 then
 elseif mode == 1 then
     local su = (use_time_prog ~= 0) and (t / totalt) or (prog * 0.01)
     if rev then su = 1.0 - su end
+    if motion then su = motion(su) end
     local rdir = math_floor(safe_clamp(rl_dir, 0, 3, 0))
     local end_c = (safe_clamp(rl_end_ctr, 0, 1, 0) >= 0.5)
     local spd_m = math_max(0.1, math.abs(spd))
@@ -1547,7 +2200,7 @@ elseif mode == 2 then
         obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
         ow, oh = obj.w or ow, obj.h or oh
         obj.pixelshader("ps_text_layout_fx", "object", "object", {
-            ow, oh, 2.0, G.smootherstep(0.0, 1.0, u_local), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
+            ow, oh, 2.0, motion and motion(u_local) or G.smootherstep(0.0, 1.0, u_local), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
         }, "copy", "clamp")
     end
 elseif mode == 3 then
@@ -1573,6 +2226,7 @@ elseif mode == 3 then
             end
             wu = rev and (1.0 - grow_u) or grow_u
         end
+        if motion then wu = motion(wu) end
         obj.pixelshader("ps_highlighter_bar", "object", "object", {
             wu, is_uv and 1.0 or 0.0, ux, uy,
             ulen, uthk, bg_a, c1r,
@@ -1581,8 +2235,8 @@ elseif mode == 3 then
     end
 elseif mode >= 4 and mode <= 7 then
     local u_norm = (num > 1) and (idx / (num - 1)) or 0.5
-    local phase = t * spd
-    local env = (use_time_prog ~= 0) and 1.0 or G.smootherstep(0.0, 1.0, G.saturate(prog * 0.01))
+    local phase = (motion and G.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) or t) * spd
+    local env = (use_time_prog ~= 0) and 1.0 or (motion and motion(prog * 0.01) or G.smootherstep(0.0, 1.0, G.saturate(prog * 0.01)))
     local tx, ty, tz = 0.0, 0.0, 0.0
     local ry, rz = 0.0, 0.0
     if mode == 4 then
@@ -1619,7 +2273,7 @@ else
     local total_rows = math_max(1, math_floor((num - 1) / cpl) + 1)
     local col_center = (math_min(cpl, num) - 1) * 0.5
     local row_center = (total_rows - 1) * 0.5
-    local e_u = G.smootherstep(0.0, 1.0, u_local)
+    local e_u = motion and motion(u_local) or G.smootherstep(0.0, 1.0, u_local)
     local u0, u1 = G.philox4x32(idx + 1, sd, 61, 83, 23, 41)
     obj.ox = obj.ox + (col_i - col_center) * tx_k * e_u + (u0 - 0.5) * 2.0 * jitt * e_u
     obj.oy = obj.oy + (row_i - row_center) * ly_k * e_u + (u1 - 0.5) * 2.0 * jitt * e_u
@@ -1629,107 +2283,313 @@ end
 --information:Aul2Box TA空間場 (3D空間場5種・文字別Oklab着色4種・空間＋着色1パス複合)
 --label:Aul2Box\文字演出
 --require:2003500
---select@tas_cat:カテゴリ=0,3D空間場=0,文字別着色・グラデ=1,空間＋着色複合=2
+--select@tas_cat:カテゴリ=0,3D空間場=0,文字別着色・グラデ=1,空間＋着色複合=2,カメラ焦点=3
 --group@grp_tf_base:基本場,true
+--hide@grp_tf_base:tas_cat==3
 --hide@grp_tf_base:tas_cat==1
 --select@tf_mode:場種別=0,球面波紋=0,点線平面=1,3Dノイズ=2,円環焦点=3,放射影=4
+--hide@tf_mode:tas_cat==3
+--hide@tf_mode:tas_cat==1
 --track@tf_rad:影響範囲,10,4000,260,2
+--hide@tf_rad:tas_cat==3
+--hide@tf_rad:tas_cat==1
 --hide@tf_rad:tf_mode==2
 --track@tf_fade:フェード,1,3000,120,2
+--hide@tf_fade:tas_cat==3
+--hide@tf_fade:tas_cat==1
 --hide@tf_fade:tf_mode>1
 --track@tf_str:影響強度,-500,500,100,1
+--hide@tf_str:tas_cat==3
+--hide@tf_str:tas_cat==1
 --value@tf_pts:基準座標,{0,0,0,220,0,0}
+--hide@tf_pts:tas_cat==3
+--hide@tf_pts:tas_cat==1
 --hide@tf_pts:tf_mode==2
 --hide@tf_pts:tf_mode==3
 --group@grp_tf_m0:波紋設定,true
+--hide@grp_tf_m0:tas_cat==3
 --hide@grp_tf_m0:tas_cat==1
 --hide@grp_tf_m0:tf_mode~=0
 --track@tf_wave:波紋数,0,20,2,0.25
+--hide@tf_wave:tas_cat==3
+--hide@tf_wave:tas_cat==1
+--hide@tf_wave:tf_mode~=0
 --track@tf_wspd:波紋速度,-10,10,2.0,0.1
+--hide@tf_wspd:tas_cat==3
+--hide@tf_wspd:tas_cat==1
+--hide@tf_wspd:tf_mode~=0
 --check@tf_container:コンテナ制限,0
+--hide@tf_container:tas_cat==3
+--hide@tf_container:tas_cat==1
+--hide@tf_container:tf_mode~=0
 --group@grp_tf_m1:形状設定,true
+--hide@grp_tf_m1:tas_cat==3
 --hide@grp_tf_m1:tas_cat==1
 --hide@grp_tf_m1:tf_mode~=1
 --select@tf_geom:判定形状=0,点=0,直線=1,線分=2,片側平面=3
+--hide@tf_geom:tas_cat==3
+--hide@tf_geom:tas_cat==1
+--hide@tf_geom:tf_mode~=1
 --group@grp_tf_m2:ノイズ設定,true
+--hide@grp_tf_m2:tas_cat==3
 --hide@grp_tf_m2:tas_cat==1
 --hide@grp_tf_m2:tf_mode~=2
 --track@tf_nfrq:ノイズ細,0.001,0.08,0.008,0.001
+--hide@tf_nfrq:tas_cat==3
+--hide@tf_nfrq:tas_cat==1
+--hide@tf_nfrq:tf_mode~=2
 --track@tf_nspd:変化速度,-5,5,0.8,0.05
+--hide@tf_nspd:tas_cat==3
+--hide@tf_nspd:tas_cat==1
+--hide@tf_nspd:tf_mode~=2
 --group@grp_tf_m3:円環設定,true
+--hide@grp_tf_m3:tas_cat==3
 --hide@grp_tf_m3:tas_cat==1
 --hide@grp_tf_m3:tf_mode~=3
 --track@tf_cang:焦点角度,-1440,1440,0,1
+--hide@tf_cang:tas_cat==3
+--hide@tf_cang:tas_cat==1
+--hide@tf_cang:tf_mode~=3
 --track@tf_cwid:焦点幅,5,360,55,1
+--hide@tf_cwid:tas_cat==3
+--hide@tf_cwid:tas_cat==1
+--hide@tf_cwid:tf_mode~=3
 --check@tf_opp:対向連動,0
+--hide@tf_opp:tas_cat==3
+--hide@tf_opp:tas_cat==1
+--hide@tf_opp:tf_mode~=3
 --group@grp_tf_out:影響出力,true
+--hide@grp_tf_out:tas_cat==3
 --hide@grp_tf_out:tas_cat==1
 --hide@grp_tf_out:tf_mode==4
 --track@tf_dx:移動X,-1000,1000,0,1
+--hide@tf_dx:tas_cat==3
+--hide@tf_dx:tas_cat==1
+--hide@tf_dx:tf_mode==4
 --hide@tf_dx:tf_mode==3
 --track@tf_dy:移動Y,-1000,1000,-60,1
+--hide@tf_dy:tas_cat==3
+--hide@tf_dy:tas_cat==1
+--hide@tf_dy:tf_mode==4
 --track@tf_dz:移動Z,-1000,1000,0,1
+--hide@tf_dz:tas_cat==3
+--hide@tf_dz:tas_cat==1
+--hide@tf_dz:tf_mode==4
 --hide@tf_dz:tf_mode==3
 --trackgroup@tf_dx,tf_dy,tf_dz:移動XYZ
 --track@tf_rand:乱数散乱,0,800,0,1
+--hide@tf_rand:tas_cat==3
+--hide@tf_rand:tas_cat==1
+--hide@tf_rand:tf_mode==4
 --hide@tf_rand:tf_mode==3
 --track@tf_zm:拡大影響,-100,300,35,1
+--hide@tf_zm:tas_cat==3
+--hide@tf_zm:tas_cat==1
+--hide@tf_zm:tf_mode==4
 --track@tf_al:透明影響,-100,100,0,1
+--hide@tf_al:tas_cat==3
+--hide@tf_al:tas_cat==1
+--hide@tf_al:tf_mode==4
 --track@tf_rx:回転X,-360,360,0,0.5
+--hide@tf_rx:tas_cat==3
+--hide@tf_rx:tas_cat==1
+--hide@tf_rx:tf_mode==4
 --track@tf_ry:回転Y,-360,360,0,0.5
+--hide@tf_ry:tas_cat==3
+--hide@tf_ry:tas_cat==1
+--hide@tf_ry:tf_mode==4
 --track@tf_rz:回転Z,-360,360,0,0.5
+--hide@tf_rz:tas_cat==3
+--hide@tf_rz:tas_cat==1
+--hide@tf_rz:tf_mode==4
 --trackgroup@tf_rx,tf_ry,tf_rz:回転XYZ
 --group@grp_tf_col:場色暈し,false
+--hide@grp_tf_col:tas_cat==3
 --hide@grp_tf_col:tas_cat==1
 --track@tf_bl:ぼかし量,0,48,0,0.5
+--hide@tf_bl:tas_cat==3
+--hide@tf_bl:tas_cat==1
 --track@tf_cstr:場色強度,0,100,45,1
+--hide@tf_cstr:tas_cat==3
+--hide@tf_cstr:tas_cat==1
 --hide@tf_cstr:tf_mode==4
 --color@tf_c1:強調色A,0x38bdf8
+--hide@tf_c1:tas_cat==3
+--hide@tf_c1:tas_cat==1
 --hide@tf_c1:tf_mode==4
 --color@tf_c2:強調色B,0x1e293b
+--hide@tf_c2:tas_cat==3
+--hide@tf_c2:tas_cat==1
 --hide@tf_c2:tf_mode==0
 --hide@tf_c2:tf_mode==2
 --hide@tf_c2:tf_mode==3
 --check@tf_use_opp:逆側色有効,0
+--hide@tf_use_opp:tas_cat==3
+--hide@tf_use_opp:tas_cat==1
 --hide@tf_use_opp:tf_mode==4
 --color@tf_c_opp:逆側色,0xf43f5e
+--hide@tf_c_opp:tas_cat==3
+--hide@tf_c_opp:tas_cat==1
+--hide@tf_c_opp:tf_mode==4
 --hide@tf_c_opp:tf_use_opp==0
 --track@tf_seed:乱数種,1,9999,303,1
+--hide@tf_seed:tas_cat==3
+--hide@tf_seed:tas_cat==1
 --hide@tf_seed:tf_mode==3
 --hide@tf_seed:tf_mode==4
 --group@grp_tc_main:文字着色,true
+--hide@grp_tc_main:tas_cat==3
 --hide@grp_tc_main:tas_cat==0
 --select@tc_mode:着色方式=0,多色グラデ=0,パレット=1,番号単色=2,背景色同化=3
+--hide@tc_mode:tas_cat==3
+--hide@tc_mode:tas_cat==0
 --track@tc_grad_bus:グラデ槽ID,0,200,0,1
+--hide@tc_grad_bus:tas_cat==3
+--hide@tc_grad_bus:tas_cat==0
 --hide@tc_grad_bus:tc_mode>1
 --colorlist@tc_cols:色1|色2|色3|色4,0xf43f5e|0xf59e0b|0x38bdf8|0xa855f7,8,position
+--hide@tc_cols:tas_cat==0
 --hide@tc_cols:tc_mode==3
 --track@tc_str:適用強度,0,100,100,0.5
+--hide@tc_str:tas_cat==3
+--hide@tc_str:tas_cat==0
 --select@tc_bld:合成方式=0,通常=0,加算=1,乗算=2,スクリーン=3,重畳=4,輝度保持=5
+--hide@tc_bld:tas_cat==3
+--hide@tc_bld:tas_cat==0
 --check@tc_rev:逆順反転,0
+--hide@tc_rev:tas_cat==3
+--hide@tc_rev:tas_cat==0
 --hide@tc_rev:tc_mode==3
 --group@grp_tc_grad:グラデ設定,true
+--hide@grp_tc_grad:tas_cat==3
 --hide@grp_tc_grad:tas_cat==0
 --hide@grp_tc_grad:tc_mode>1
 --select@tc_map:配置軸=0,文字順=0,横X=1,縦Y=2,2点軸=3,放射状=4
+--hide@tc_map:tas_cat==3
+--hide@tc_map:tas_cat==0
 --hide@tc_map:tc_mode~=0
 --track@tc_off:位相移動,-1000,1000,0,0.5
+--hide@tc_off:tas_cat==3
+--hide@tc_off:tas_cat==0
+--hide@tc_off:tc_mode>1
 --track@tc_cyc:周期幅,1,2000,100,1
+--hide@tc_cyc:tas_cat==3
+--hide@tc_cyc:tas_cat==0
+--hide@tc_cyc:tc_mode>1
 --check@tc_loop:循環有効,1
+--hide@tc_loop:tas_cat==3
+--hide@tc_loop:tas_cat==0
 --hide@tc_loop:tc_mode~=0
 --value@tc_pts:2点座標,{-240,0,240,0}
+--hide@tc_pts:tas_cat==3
+--hide@tc_pts:tas_cat==0
 --hide@tc_pts:tc_mode~=0
 --hide@tc_pts:tc_map~=3
 --group@grp_tc_idx:番号単色,true
+--hide@grp_tc_idx:tas_cat==3
 --hide@grp_tc_idx:tas_cat==0
 --hide@grp_tc_idx:tc_mode~=2
 --track@tc_idx0:開始番号,0,500,0,1
+--hide@tc_idx0:tas_cat==3
+--hide@tc_idx0:tas_cat==0
+--hide@tc_idx0:tc_mode~=2
 --track@tc_cnt:対象個数,1,500,3,1
+--hide@tc_cnt:tas_cat==3
+--hide@tc_cnt:tas_cat==0
+--hide@tc_cnt:tc_mode~=2
 --track@tc_dim:非対象減,0,100,0,1
+--hide@tc_dim:tas_cat==3
+--hide@tc_dim:tas_cat==0
+--hide@tc_dim:tc_mode~=2
 --group@grp_tc_bg:背景同化,true
+--hide@grp_tc_bg:tas_cat==3
 --hide@grp_tc_bg:tas_cat==0
 --hide@grp_tc_bg:tc_mode~=3
 --track@tc_rad:背景平均,0,48,6,1
+--hide@tc_rad:tas_cat==3
+--hide@tc_rad:tas_cat==0
+--hide@tc_rad:tc_mode~=3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:tas_cat==3
+--hide@grp_easing:tas_cat==1
+--hide@grp_easing:tf_mode==1
+--hide@grp_easing:tf_mode>2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:tas_cat==3
+--hide@ease_mode:tas_cat==1
+--hide@ease_mode:tf_mode==1
+--hide@ease_mode:tf_mode>2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:tas_cat==3
+--hide@ease_pick:tas_cat==1
+--hide@ease_pick:tf_mode==1
+--hide@ease_pick:tf_mode>2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:tas_cat==3
+--hide@ease_id:tas_cat==1
+--hide@ease_id:tf_mode==1
+--hide@ease_id:tf_mode>2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:tas_cat==3
+--hide@ease_slot:tas_cat==1
+--hide@ease_slot:tf_mode==1
+--hide@ease_slot:tf_mode>2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:tas_cat==3
+--hide@ease_x1:tas_cat==1
+--hide@ease_x1:tf_mode==1
+--hide@ease_x1:tf_mode>2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:tas_cat==3
+--hide@ease_y1:tas_cat==1
+--hide@ease_y1:tf_mode==1
+--hide@ease_y1:tf_mode>2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:tas_cat==3
+--hide@ease_x2:tas_cat==1
+--hide@ease_x2:tf_mode==1
+--hide@ease_x2:tf_mode>2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:tas_cat==3
+--hide@ease_y2:tas_cat==1
+--hide@ease_y2:tf_mode==1
+--hide@ease_y2:tf_mode>2
+--hide@ease_y2:ease_mode~=3
+
+--group@grp_tf_focus:焦点と被写界深度,true
+--hide@grp_tf_focus:tas_cat~=3
+--check@tf_lock:目標にピントを固定,1
+--hide@tf_lock:tas_cat~=3
+--track@tf_offset:焦点位置の補正,-5000,5000,0,0.1
+--hide@tf_offset:tas_cat~=3
+--track@tf_near:前方の合焦範囲,0,5000,100,1
+--hide@tf_near:tas_cat~=3
+--track@tf_nfade:前方の減衰距離,0.1,5000,300,0.1
+--hide@tf_nfade:tas_cat~=3
+--track@tf_far:後方の合焦範囲,0,5000,100,1
+--hide@tf_far:tas_cat~=3
+--track@tf_ffade:後方の減衰距離,0.1,5000,300,0.1
+--hide@tf_ffade:tas_cat~=3
+--select@tf_kernel:焦点ぼかし=1,通常ぼかし=0,レンズぼかし=1
+--hide@tf_kernel:tas_cat~=3
+--track@tf_radius:最大ぼかし半径,0,64,10,0.5
+--hide@tf_radius:tas_cat~=3
+--track@tf_fade:焦点外の透明度%,0,100,0,1
+--hide@tf_fade:tas_cat~=3
+--track@tf_scale:焦点外の拡大率%,0,300,100,1
+--hide@tf_scale:tas_cat~=3
+--track@tf_tint:焦点外の着色%,0,100,100,1
+--hide@tf_tint:tas_cat~=3
+--color@tf_ncol:焦点前の色,0x1d86ae
+--hide@tf_ncol:tas_cat~=3
+--color@tf_fcol:焦点後の色,0xf9344c
+--hide@tf_fcol:tas_cat~=3
 
 --[[pixelshader@ps_ta_field_fx:
 Texture2D src    : register(t0);
@@ -1986,6 +2846,7 @@ float4 ps_ta_combo_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -2100,6 +2961,7 @@ local function eval_spatial_field()
     local raw_num = safe_clamp(obj.num, 0, 100000, 1)
     local num = (raw_num <= 0) and 1 or math_floor(raw_num)
     local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    if (mode == 0 or mode == 2) and ease_mode ~= 0 and G and G.motion_time then t = G.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
     local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
     local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
     local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
@@ -2278,6 +3140,7 @@ local function eval_char_color()
     if gbus_id > 0 and _G._AUL2_BUS then
         local gslot = (_G._AUL2_BUS.gradients and _G._AUL2_BUS.gradients[gbus_id])
                    or (_G._AUL2_BUS.colors and _G._AUL2_BUS.colors[gbus_id])
+        if type(gslot) == "table" and gslot.matches and not gslot:matches(obj) then gslot = nil end
         local src_list = (type(gslot) == "table") and (gslot.stops or gslot.palette or gslot.colors or gslot) or nil
         if type(src_list) == "table" and #src_list > 0 then
             for k = 1, #src_list do
@@ -2504,8 +3367,24 @@ local function run_cat_2()
     end
 end
 
-local cat = math_floor(safe_clamp(tas_cat, 0, 2, 0))
-if cat == 0 then
+local cat = math_floor(safe_clamp(tas_cat, 0, 3, 0))
+if cat==3 then
+    if not G or not G.focus_plane then return end
+    local distance,t=G.focus_plane(obj,tf_lock,tf_offset,tf_near,tf_nfade,tf_far,tf_ffade)()
+    if t<=0 then return end
+    local scale=1+(safe_clamp(tf_scale,0,300,100)*.01-1)*t
+    obj.sx,obj.sy=(obj.sx or 1)*scale,(obj.sy or 1)*scale
+    obj.alpha=(obj.alpha or 1)*(1-t*safe_clamp(tf_fade,0,100,0)*.01)
+    local tint=safe_clamp(tf_tint,0,100,100)*t*.01
+    if tint>0 and type(obj.pixelshader)=="function" then
+        local r,g,b=hex_rgb01(distance<0 and tf_ncol or tf_fcol,0xffffff)
+        obj.pixelshader("ps_ta_field_fx","object","object",{
+            obj.w,obj.h,0,0,tint,0,0,0,r,g,b,0
+        },"copy","clip")
+    end
+    local radius=t*safe_clamp(tf_radius,0,64,10)
+    if radius>=.5 then obj.effect(tf_kernel==1 and "レンズブラー" or "ぼかし","範囲",radius) end
+elseif cat == 0 then
     run_cat_0()
 elseif cat == 1 then
     run_cat_1()
@@ -2557,6 +3436,31 @@ end
 --color@cf_col2:枠カラー,0x1e293b
 --track@cf_seed:乱数種,1,9999,707,1
 --hide@cf_seed:cf_mode~=0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:cf_mode~=4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:cf_mode~=4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:cf_mode~=4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:cf_mode~=4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:cf_mode~=4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:cf_mode~=4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:cf_mode~=4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:cf_mode~=4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:cf_mode~=4
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_ta_frame_fx:
 Texture2D src    : register(t0);
@@ -2680,6 +3584,7 @@ float4 ps_ta_frame_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -2747,6 +3652,7 @@ local sd = math_floor(safe_clamp(cf_seed, 1, 99999, 707))
 
 local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
 local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+if mode == 4 and ease_mode ~= 0 and G and G.motion_time then t = G.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
 local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
 local has_ps = (type(obj.pixelshader) == "function" and ow > 0 and oh > 0)
@@ -2949,7 +3855,42 @@ end
 --hide@tm_col1:tm_mode~=3
 --color@tm_col2:高音色,0xf43f5e
 --hide@tm_col2:tm_mode~=3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:tm_mode==0
+--hide@grp_easing:tm_mode==3
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:tm_mode==0
+--hide@ease_mode:tm_mode==3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:tm_mode==0
+--hide@ease_pick:tm_mode==3
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:tm_mode==0
+--hide@ease_id:tm_mode==3
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:tm_mode==0
+--hide@ease_slot:tm_mode==3
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:tm_mode==0
+--hide@ease_x1:tm_mode==3
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:tm_mode==0
+--hide@ease_y1:tm_mode==3
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:tm_mode==0
+--hide@ease_x2:tm_mode==3
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:tm_mode==0
+--hide@ease_y2:tm_mode==3
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -3018,6 +3959,7 @@ local idx = math_max(0, math_floor(safe_clamp(obj.index, 0, 100000, 0)))
 local raw_num = safe_clamp(obj.num, 0, 100000, 1)
 local num = (raw_num <= 0) and 1 or math_floor(raw_num)
 local t = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+if mode == 2 and ease_mode ~= 0 and G and G.motion_time then t = G.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local totalt = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 1.0), 0.01)
 local ow = safe_clamp(obj.w, 0.0, 16384.0, 0.0)
 local oh = safe_clamp(obj.h, 0.0, 16384.0, 0.0)
@@ -3158,6 +4100,7 @@ elseif mode == 1 then
     local sec_i = idx % math_max(1, sec_n)
     local seg_dur = totalt / math_max(1, sec_n)
     local u_char = sat01((t - (idx / math_max(num, 1)) * totalt * del_r * 0.5) / math_max(totalt * (1.0 - del_r * 0.5), 0.01))
+    if ease_mode ~= 0 and G and G.motion_ease then u_char = sat01(G.motion_ease(obj, u_char, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)) end
     local ts = math_min(totalt, sec_i * seg_dur + u_char * seg_dur)
     local bx = safe_clamp(obj.getvalue("x"), -1e6, 1e6, 0.0)
     local by = safe_clamp(obj.getvalue("y"), -1e6, 1e6, 0.0)

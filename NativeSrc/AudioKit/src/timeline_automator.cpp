@@ -335,6 +335,7 @@ bool enqueue_soundregister_request(const std::wstring& wpath, int layer, int fra
 }
 
 void clear_mir_cache() noexcept {
+    clear_tempo_cache();
     std::lock_guard<std::mutex> lk(g_mir_cache_mtx);
     g_mir_cache = MirCacheEntry{};
 }

@@ -190,6 +190,10 @@ float3 apply_tonemap_linear(float3 hdr_rgb, uint mode) {
     return max(hdr_rgb, 0.0);
 }
 
+#ifdef MESH3D_SCENE
+#include "scene_trace.hlsli"
+#endif
+
 PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint frame_idx) {
     PixelOutMRT pout = (PixelOutMRT)0;
     float4 albedo_sample = g_tex_albedo.Sample(g_samp_pbr, pin.uv);
@@ -238,6 +242,19 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
     float ab    = max(a_iso * (1.0 - aniso), 0.002);
 
     float3 f0_dielectric = float3(0.04, 0.04, 0.04);
+#ifdef MESH3D_SCENE
+    if ((g_mat_flags.x&2u)!=0 && g_wire_color.x>0) {
+        float f=(g_wire_color.y-1)/(g_wire_color.y+1);
+        f0_dielectric=lerp(f0_dielectric,f*f,g_wire_color.x);
+    }
+#endif
+#ifdef MESH3D_SCENE
+    if ((g_mat_flags.x&2u)!=0 && g_wire_color.x>0) {
+        float ratio=(g_wire_color.y-1)/(g_wire_color.y+1);
+        f0_dielectric=ratio*ratio;
+    }
+    float3 envContribution=0;
+#endif
     float3 f0            = lerp(f0_dielectric, base_albedo, metallic);
     float3 diff_albedo   = base_albedo * (1.0 - metallic);
 
@@ -280,6 +297,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
             float win   = saturate(1.0 - r2 * r2);
             atten = (win * win) / (dist_sq + 0.25);
 
+            if (ltype == 4u) atten *= saturate(dot(-L,Lgt.spot_dir_inner.xyz));
             if (ltype == 3u) {
                 float3 spot_fwd = normalize(Lgt.spot_dir_inner.xyz);
                 float  cos_ang  = dot(-L, spot_fwd);
@@ -297,12 +315,16 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 
         float shadow = 1.0;
         if (Lgt.spot_outer_flags.y > 0.5) {
+#ifdef MESH3D_SCENE
+            shadow = visibility(pin.world_pos,N_geom,L,Lgt);
+#else
             float4 shadow_coord = pin.light_pos;
             if (g_shadow_params.w > 0.0) {
                 float3 offset_wp = pin.world_pos + N_geom * (g_shadow_params.w * (1.0 - saturate(dot(N_geom, L))));
                 shadow_coord = mul(g_light_view_proj, float4(offset_wp, 1.0));
             }
             shadow = sample_shadow_pcss(shadow_coord, NdotL, pin.clip_pos.xy, frame_idx);
+#endif
         }
 
         float3 H     = normalize(V + L);
@@ -372,9 +394,15 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
             ibl_total = ibl_total * (1.0 - Fc_v) + env_coat * Fc_v * ao;
         }
 
+#ifdef MESH3D_SCENE
+        envContribution=FssEss*env_spec*ao*ibl_str;
+#endif
         Lo += ibl_total * ibl_str;
     }
 
+#ifdef MESH3D_SCENE
+    Lo=shadeTransport(Lo,pin.world_pos,N,N_geom,V,roughness,diff_albedo,f0,base_albedo,dfg_lut,pin.clip_pos.xy,envContribution);
+#endif
     Lo += emissive;
 
     float3 hdr_rgb   = Lo * max(g_camera_pos.w, 0.0);
@@ -388,7 +416,9 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
     float4 premul = float4(final_rgb * alpha, alpha);
     pout.color        = s3d_sanitize_hdr_color(premul);
     pout.linear_depth = s3d_sanitize_depth(pin.view_depth_p.x);
-    pout.world_normal = float4(N, 1.0);
+    // Keep the normal validity bit and carry this surface's AO strength
+    // through the nearest-sample resolve. Later models can use other settings.
+    pout.world_normal = float4(N, 1.0 + (g_light_count.w ? g_pcss_ao_params.z : 0.0));
     return pout;
 }
 
@@ -408,12 +438,18 @@ PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
         if (g_light_count.x > 0u && g_lights[0].spot_outer_flags.y > 0.5) {
             float3 L0 = normalize(g_lights[0].pos_or_dir_type.xyz);
             float NdotL0 = max(dot(N_geom, L0), 0.1);
+#ifdef MESH3D_SCENE
+            S3DLight source=g_lights[0];
+            if (source.pos_or_dir_type.w>1.5) L0=normalize(source.pos_or_dir_type.xyz-pin.world_pos);
+            shadow=visibility(pin.world_pos,N_geom,L0,source);
+#else
             float4 shadow_coord = pin.light_pos;
             if (g_shadow_params.w > 0.0) {
                 float3 offset_wp = pin.world_pos + N_geom * (g_shadow_params.w * (1.0 - saturate(NdotL0)));
                 shadow_coord = mul(g_light_view_proj, float4(offset_wp, 1.0));
             }
             shadow = sample_shadow_pcss(shadow_coord, NdotL0, pin.clip_pos.xy, frame_idx);
+#endif
         }
         // Smooth radial vignette so ground plane borders dissolve invisibly into live footage
         float2 centered_uv = pin.uv * 0.5 - 1.0;
@@ -464,7 +500,7 @@ void ps_collect(MainVSOut pin, bool front : SV_IsFrontFace, uint sample_id : SV_
     if (slot>=capacity) return;
     Layer node;
     node.rgba=fragment.color;
-    node.depth=pin.clip_pos.z;
+    node.depth=pin.view_depth_p.x;
     InterlockedExchange(heads[head_index(pixel,sample_id)],slot+1,node.next);
     layers[slot]=node;
 }

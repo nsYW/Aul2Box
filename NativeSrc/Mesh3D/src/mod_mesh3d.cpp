@@ -3,6 +3,7 @@
 #include "../../PublicSDK/aul2_params.hpp"
 #include "scene_types.hpp"
 #include "gpu_renderer.hpp"
+#include "mesh_loaders.hpp"
 
 // Script Module Bridge ("Mesh3D")
 // STRICT SAFETY INVARIANT:
@@ -50,7 +51,55 @@ void unpack_hex_rgb(int hex, float rgb[3]) noexcept {
     rgb[2] = static_cast<float>( hex        & 0xFF) / 255.0f;
 }
 
-void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
+// Lua owns the arguments only for this call. Copy validated arrays into the
+// same command as their camera and material so nested renders cannot mix them.
+std::shared_ptr<CpuModelData> script_geometry(SCRIPT_MODULE_PARAM* p) {
+    if (!p->get_param_num || p->get_param_num()<3 || !p->get_param_array_num ||
+        !p->get_param_array_double || !p->get_param_array_int) return {};
+    const int nv=p->get_param_array_num(1), ni=p->get_param_array_num(2);
+    if (nv<9 || nv%3 || nv>3000000 || ni<3 || ni%3 || ni>3000000) return {};
+    const int groups=p->get_param_num()>3 ? p->get_param_array_num(3) : 0;
+    if (groups && groups!=ni/3) return {};
+    auto data=std::make_shared<CpuModelData>();
+    data->vertices.resize(nv/3);
+    for (int i=0; i<nv; ++i) {
+        const double v=p->get_param_array_double(1,i);
+        if (!std::isfinite(v) || std::abs(v)>1e6) return {};
+        data->vertices[i/3].pos[i%3]=float(v);
+    }
+    data->indices.reserve(ni);
+    for (int i=0; i<ni; ++i) {
+        const int idx=p->get_param_array_int(2,i);
+        if (idx<0 || idx>=nv/3) return {};
+        data->indices.push_back(uint32_t(idx));
+    }
+    if (groups) {
+        const int colors[]={tbl_i_any(p,0,"albedo_hex",0xffffff),tbl_i_any(p,0,"facet2",0xffffff),
+                            tbl_i_any(p,0,"facet3",0xffffff)};
+        auto base=std::move(data->vertices);
+        data->vertices.resize(ni);
+        for (int t=0;t<groups;++t) {
+            const int g=clamp_i(p->get_param_array_int(3,t),1,3);
+            float rgb[3];
+            unpack_hex_rgb(colors[g-1],rgb);
+            const auto linear=[](float v) { return uint32_t(srgb_to_linear_scalar(v)*255.f+0.5f); };
+            const auto tint=linear(rgb[0])|(linear(rgb[1])<<8)|(linear(rgb[2])<<16)|0xff000000u;
+            for (int j=t*3; j<t*3+3; ++j) {
+                data->vertices[j]=base[data->indices[j]];
+                data->vertices[j].color_rgba8=tint;
+                data->indices[j]=uint32_t(j);
+            }
+        }
+    }
+    auto& material=data->materials.emplace_back();
+    material.double_sided=true;
+    unpack_hex_rgb(tbl_i_any(p,0,"emit_hex",0),material.emissive);
+    data->submeshes.push_back({0,uint32_t(ni),0,-1});
+    finalize_model_geometry(*data,true,true);
+    return data->valid ? data : nullptr;
+}
+
+void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
     S3D_MOD_TRY
     if (!g_cmd_queue) {
         if (p && p->set_error) p->set_error("Mesh3D: plugin not initialized");
@@ -108,6 +157,8 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.morph_index  = (std::max)(0, tbl_i_any(p, 0, "morph_index", 0));
         req.morph_weight = clamp_f(tbl_f_any(p, 0, "morph_weight", 0.0f), 0.0f, 1.0f);
 
+        req.host_mesh = tbl_b_opt(p, 0, "host_mesh", false);
+        req.editor_roll_deg = tbl_f_any(p, 0, "editor_roll", 0);
         req.sync_au2_camera = tbl_b_opt(p, 0, "sync_camera", false);
         req.au2_cam_scale   = clamp_f(tbl_f_default(p, 0, "cam_scale", 256.0f), 16.0f, 4096.0f);
         req.cam_yaw_deg     = tbl_f_any(p, 0, "cam_yaw", 25.0f);
@@ -125,6 +176,13 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
             req.cam_roll_deg  = tbl_f_any(p, 0, "cam_roll", 0.0f);
         }
 
+        req.script_camera = req.use_explicit_cam && tbl_b_opt(p,0,"script_camera",false);
+        if (req.script_camera) {
+            req.focal_px=clamp_f(tbl_f_any(p,0,"focal_px",0),0,1e6f);
+            if (tbl_b_opt(p,0,"camera_in_pixels",false))
+                req.set_host_view(req.cam_pos[0],req.cam_pos[1],req.cam_pos[2],
+                                  req.cam_target[0],req.cam_target[1],req.cam_target[2]);
+        }
         req.override_material = (req.model_type != ProceduralMeshType::External) || tbl_b_opt(p, 0, "override_material", false);
         int ahex = tbl_i_any(p, 0, "albedo_hex", -1);
         if (ahex > 0 || (ahex == 0 && tbl_f_any(p, 0, "has_albedo_hex", 0) == 1)) {
@@ -186,10 +244,33 @@ void mod_prepare_render(SCRIPT_MODULE_PARAM* p) {
         req.exposure_ev     = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
     }
 
+    if (geometry) {
+        req.script_mesh=script_geometry(p);
+        if (!req.script_mesh) { if (p->push_result_int) p->push_result_int(0); return; }
+        if (p->get_param_num()>3 && p->get_param_array_num(3)>0)
+            for (auto& value:req.albedo_rgb) value=1.f;
+        req.auto_normalize=false;
+        req.override_material=true;
+    }
     int32_t tok = g_cmd_queue->enqueue(std::move(req));
     if (p && p->push_result_int) p->push_result_int(tok);
     S3D_MOD_CATCH(p)
 }
+
+void mod_capture_view(SCRIPT_MODULE_PARAM* p) {
+    auto* req=camera_query;
+    if (!req || !p || !is_param_table(p,0)) return;
+    const float distance=tbl_f_any(p,0,"d",0);
+    if (!(distance>0 && distance<1e6f)) return;
+    req->set_host_view(tbl_f_any(p,0,"x",0),tbl_f_any(p,0,"y",0),tbl_f_any(p,0,"z",0),
+                       tbl_f_any(p,0,"tx",0),tbl_f_any(p,0,"ty",0),tbl_f_any(p,0,"tz",0));
+    req->cam_roll_deg=tbl_f_any(p,0,"rz",0);
+    req->focal_px=distance;
+    req->script_camera=true;
+}
+
+void mod_prepare_render(SCRIPT_MODULE_PARAM* p) { prepare_request(p,false); }
+void mod_prepare_geometry(SCRIPT_MODULE_PARAM* p) { prepare_request(p,true); }
 
 void mod_preload_mesh(SCRIPT_MODULE_PARAM* p) {
     S3D_MOD_TRY
@@ -295,6 +376,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 SCRIPT_MODULE_FUNCTION g_s3d_mod_functions[] = {
     { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_render",   &mod_prepare_render },
+    { L"prepare_geometry", &mod_prepare_geometry },
+    { L"capture_view",    &mod_capture_view },
     { L"preload_mesh",     &mod_preload_mesh },
     { L"get_mesh_info",    &mod_get_mesh_info },
     { L"clear_cache",      &mod_clear_cache },

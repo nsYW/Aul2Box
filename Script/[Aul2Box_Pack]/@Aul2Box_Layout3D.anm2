@@ -2,107 +2,322 @@
 --information:Aul2Box 3D配列 (黄金角球面/緯経球面/多角軌道/多角柱UV/3D格子/段付円環/二重球面)
 --label:Aul2Box\3D配置
 --require:2003500
---select@layout:配列種別=0,黄金球面=0,緯経球面=1,多角軌道=2,多角柱UV=3,3D格子=4,段付円環=5,二重球面=6
+--select@layout:配列種別=0,黄金球面=0,緯経球面=1,多角軌道=2,多角柱UV=3,3D格子=4,段付円環=5,二重球面=6,視差配置=7,テーブル入格=8,筆跡先端追従=9
 --group@grp_fibo:黄金設定,true
 --hide@grp_fibo:layout~=0
 --track@fb_count:配置数,1,300,36,1
+--hide@fb_count:layout~=0
 --track@fb_rad:球半径,0,3000,260,1
+--hide@fb_rad:layout~=0
 --track@fb_spin:黄金位相,-360,360,0,0.5
+--hide@fb_spin:layout~=0
 --group@grp_latlon:緯経設定,true
 --hide@grp_latlon:layout~=1
 --track@ll_rings:緯度環,2,32,6,1
+--hide@ll_rings:layout~=1
 --track@ll_segs:経度分割,3,48,12,1
+--hide@ll_segs:layout~=1
 --track@ll_rad:緯経半径,0,3000,260,1
+--hide@ll_rad:layout~=1
 --track@ll_lat_rng:緯度範囲,10,180,150,1
+--hide@ll_lat_rng:layout~=1
 --track@ll_polar_sc:極スケール%,0,100,100,0.5
+--hide@ll_polar_sc:layout~=1
 --check@ll_poles:両極描画,0
+--hide@ll_poles:layout~=1
 --group@grp_poly:多角設定,true
 --hide@grp_poly:layout~=2
 --track@po_count:多角個数,3,200,12,1
+--hide@po_count:layout~=2
 --track@po_rad:軌道半径,0,3000,260,1
+--hide@po_rad:layout~=2
 --track@po_arc:展開角,10,720,360,0.5
+--hide@po_arc:layout~=2
 --track@po_phase:回転位相,-3600,3600,0,0.5
+--hide@po_phase:layout~=2
 --check@po_tangent:接線整列,1
+--hide@po_tangent:layout~=2
 --group@grp_prism:角柱設定,true
 --hide@grp_prism:layout~=3
+--select@pr_src:画面の割当=0,全周に巻き付ける=0,各面に同じ画像=1,連続レイヤー=2,フォルダの画像=3
+--hide@pr_src:layout~=3
 --track@pr_sides:角数,3,64,8,1
+--hide@pr_sides:layout~=3
 --track@pr_disp:表示面数,0,64,0,1
+--hide@pr_disp:layout~=3
 --track@pr_cuts:輪切り数,1,32,1,1
+--hide@pr_cuts:layout~=3
+--hide@pr_cuts:pr_src~=0
 --track@pr_rad_adj:半径調整,-2000,2000,0,1
+--hide@pr_rad_adj:layout~=3
+--select@pr_origin:輪切り基準=1,先頭の断面=0,中央の断面=1,末尾の断面=2
+--hide@pr_origin:layout~=3
+--hide@pr_origin:pr_src~=0
 --track@pr_gap:輪切隙間,-500,500,0,0.5
+--hide@pr_gap:layout~=3
 --track@pr_twist:輪切捻り,-720,720,0,0.5
+--hide@pr_twist:layout~=3
+--hide@pr_twist:pr_src~=0
 --track@pr_dx:輪切X差,-500,500,0,0.5
+--hide@pr_dx:layout~=3
+--hide@pr_dx:pr_src~=0
 --track@pr_dz:輪切Z差,-500,500,0,0.5
+--hide@pr_dz:layout~=3
+--hide@pr_dz:pr_src~=0
 --trackgroup@pr_dx,pr_dz:輪切XZ差
 --track@pr_drad:輪切半径差,-500,500,0,0.5
+--hide@pr_drad:layout~=3
+--hide@pr_drad:pr_src~=0
 --track@pr_rot:回転角度,-3600,3600,0,0.5
+--hide@pr_rot:layout~=3
 --check@pr_horiz:横配置,0
+--hide@pr_horiz:layout~=3
+--group@grp_pr_stack:画面と積み重ね,true
+--hide@grp_pr_stack:layout~=3
+--hide@grp_pr_stack:pr_src==0
+--track@pr_layer:先頭レイヤー,1,10000,1,1
+--hide@pr_layer:layout~=3
+--hide@pr_layer:pr_src==0
+--hide@pr_layer:pr_src~=2
+--track@pr_layer_count:参照レイヤー数,1,128,4,1
+--hide@pr_layer_count:layout~=3
+--hide@pr_layer_count:pr_src==0
+--hide@pr_layer_count:pr_src~=2
+--folder@pr_dir:面の画像フォルダ
+--hide@pr_dir:layout~=3
+--hide@pr_dir:pr_src==0
+--hide@pr_dir:pr_src~=3
+--select@pr_order:素材の順番=0,面ごとに送る=0,各段で繰り返す=1,段ごとに送る=2
+--hide@pr_order:layout~=3
+--hide@pr_order:pr_src==0
+--hide@pr_order:pr_src==1
+--track@pr_start:素材開始位置,1,2048,1,1
+--hide@pr_start:layout~=3
+--hide@pr_start:pr_src==0
+--hide@pr_start:pr_src==1
+--check@pr_fit:素材の縦横比を維持,1
+--hide@pr_fit:layout~=3
+--hide@pr_fit:pr_src==0
+--hide@pr_fit:pr_src==1
+--track@pr_zoom:各面の倍率%,1,400,22,0.1
+--hide@pr_zoom:layout~=3
+--hide@pr_zoom:pr_src==0
+--track@pr_levels:積み重ね段数,1,32,3,1
+--hide@pr_levels:layout~=3
+--hide@pr_levels:pr_src==0
+--select@pr_fixed:固定する段=0,最初の段=0,中央の段=1,最後の段=2
+--hide@pr_fixed:layout~=3
+--hide@pr_fixed:pr_src==0
+--track@pr_step_rot:段ごとの回転角,-720,720,0,0.5
+--hide@pr_step_rot:layout~=3
+--hide@pr_step_rot:pr_src==0
+--track@pr_step_x:段ごとの移動X,-4096,4096,0,0.5
+--hide@pr_step_x:layout~=3
+--hide@pr_step_x:pr_src==0
+--track@pr_step_y:段ごとの移動Y,-4096,4096,0,0.5
+--hide@pr_step_y:layout~=3
+--hide@pr_step_y:pr_src==0
+--track@pr_step_z:段ごとの移動Z,-4096,4096,0,0.5
+--hide@pr_step_z:layout~=3
+--hide@pr_step_z:pr_src==0
+--trackgroup@pr_step_x,pr_step_y,pr_step_z:段の移動量
+--track@pr_step_r:段ごとの半径差,-2048,2048,0,0.5
+--hide@pr_step_r:layout~=3
+--hide@pr_step_r:pr_src==0
+--text@pr_rows:段別補正,
+--hide@pr_rows:layout~=3
+--hide@pr_rows:pr_src==0
 --group@grp_grid:格子設定,true
 --hide@grp_grid:layout~=4
 --track@gr_nx:X個数,1,24,4,1
+--hide@gr_nx:layout~=4
 --track@gr_ny:Y個数,1,24,3,1
+--hide@gr_ny:layout~=4
 --track@gr_nz:Z個数,1,24,3,1
+--hide@gr_nz:layout~=4
 --trackgroup@gr_nx,gr_ny,gr_nz:格子数
 --track@gr_sx:X間隔,0,1000,140,1
+--hide@gr_sx:layout~=4
 --track@gr_sy:Y間隔,0,1000,140,1
+--hide@gr_sy:layout~=4
 --track@gr_sz:Z間隔,0,1000,140,1
+--hide@gr_sz:layout~=4
 --trackgroup@gr_sx,gr_sy,gr_sz:格子間隔
 --group@grp_step:段環設定,true
 --hide@grp_step:layout~=5
 --track@st_tiers:段数,1,16,3,1
+--hide@st_tiers:layout~=5
 --track@st_cnt:段個数,3,100,12,1
+--hide@st_cnt:layout~=5
 --track@st_rad:段半径,10,3000,240,1
+--hide@st_rad:layout~=5
 --track@st_drad:半径差,-500,500,45,1
+--hide@st_drad:layout~=5
 --track@st_dy:段高さ,-1000,1000,90,1
+--hide@st_dy:layout~=5
 --track@st_twist:段捻り,-360,360,15,0.5
+--hide@st_twist:layout~=5
 --check@st_alt:段違い,1
+--hide@st_alt:layout~=5
 --group@grp_dsph:二層球設定,true
 --hide@grp_dsph:layout~=6
 --track@ds_cnt:外層数,4,200,32,1
+--hide@ds_cnt:layout~=6
 --track@ds_icnt:内層数,4,200,16,1
+--hide@ds_icnt:layout~=6
 --track@ds_rad:外半径,10,3000,280,1
+--hide@ds_rad:layout~=6
 --track@ds_ratio:内半径比,10,95,58,0.5
+--hide@ds_ratio:layout~=6
 --track@ds_ispin:内位相,-360,360,45,0.5
+--hide@ds_ispin:layout~=6
 --check@ds_flip:内層逆向,1
---group:姿勢と色,true
+--hide@ds_flip:layout~=6
+--group@grp_arr_pose:姿勢と色,true
+--hide@grp_arr_pose:layout>6
 --check@align_normal:法線整列,1
+--hide@align_normal:layout>6
 --hide@align_normal:layout==3
 --track@el_sx:楕円X%,10,400,100,0.5
+--hide@el_sx:layout>6
 --hide@el_sx:layout==3
 --track@el_sy:楕円Y%,10,400,100,0.5
+--hide@el_sy:layout>6
 --hide@el_sy:layout==3
 --track@el_sz:楕円Z%,10,400,100,0.5
+--hide@el_sz:layout>6
 --hide@el_sz:layout==3
 --trackgroup@el_sx,el_sy,el_sz:楕円XYZ比
 --track@rot_x:全体RX,-3600,3600,0,0.5
+--hide@rot_x:layout>6
 --track@rot_y:全体RY,-3600,3600,0,0.5
+--hide@rot_y:layout>6
 --track@rot_z:全体RZ,-3600,3600,0,0.5
+--hide@rot_z:layout>6
 --trackgroup@rot_x,rot_y,rot_z:全体回転
 --track@inc_rx:増分RX,-360,360,0,0.5
+--hide@inc_rx:layout>6
 --hide@inc_rx:layout==3
 --track@inc_ry:増分RY,-360,360,0,0.5
+--hide@inc_ry:layout>6
 --hide@inc_ry:layout==3
 --track@inc_rz:増分RZ,-360,360,0,0.5
+--hide@inc_rz:layout>6
 --hide@inc_rz:layout==3
 --trackgroup@inc_rx,inc_ry,inc_rz:増分回転
---track@stagger:時差遅延,0,100,0,0.5
+--track@stagger:時差遅延,0,95,0,0.1
+--hide@stagger:layout>6
 --hide@stagger:layout==3
 --track@anim_prog:展開進行,0,100,100,0.5
+--hide@anim_prog:layout>6
 --track@scale_falloff:距離縮小,0,100,0,0.5
+--hide@scale_falloff:layout>6
 --hide@scale_falloff:layout==3
 --track@depth_fog:深度霧,0,4000,0,10
+--hide@depth_fog:layout>6
 --hide@depth_fog:layout==3
 --check@use_oklab_grad:色グラデ,0
+--hide@use_oklab_grad:layout>6
 --hide@use_oklab_grad:layout==3
 --color@col_start:始点色,0x38bdf8
+--hide@col_start:layout>6
 --hide@col_start:layout==3
 --hide@col_start:use_oklab_grad==0
 --color@col_end:終点色,0xf472b6
+--hide@col_end:layout>6
 --hide@col_end:layout==3
 --hide@col_end:use_oklab_grad==0
 --track@col_mix:色合成,0,100,60,0.5
+--hide@col_mix:layout>6
 --hide@col_mix:layout==3
 --hide@col_mix:use_oklab_grad==0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:layout>6
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:layout>6
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:layout>6
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:layout>6
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:layout>6
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:layout>6
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:layout>6
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:layout>6
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:layout>6
+--hide@ease_y2:ease_mode~=3
+--group@grp_layout7:視差の設定,true
+--hide@grp_layout7:layout~=7
+--track@px_depth:視差深度,-2000,4000,400,2
+--hide@px_depth:layout~=7
+--check@px_rand_on:個別深度乱数,0
+--hide@px_rand_on:layout~=7
+--track@px_dmin:最小深度,-2000,4000,0,2
+--hide@px_dmin:layout~=7
+--hide@px_dmin:px_rand_on==0
+--track@px_seed:乱数種,0,9999,1,1
+--hide@px_seed:layout~=7
+--hide@px_seed:px_rand_on==0
+--track@px_str:視差倍率,0,300,100,1
+--hide@px_str:layout~=7
+--track@px_cx:仮想視X,-2000,2000,0,1
+--hide@px_cx:layout~=7
+--track@px_cy:仮想視Y,-2000,2000,0,1
+--hide@px_cy:layout~=7
+--trackgroup@px_cx,px_cy:仮想視点
+--check@px_auto:見かけ維持,0
+--hide@px_auto:layout~=7
+--check@px_cam_basis:カメラ軸投影,1
+--hide@px_cam_basis:layout~=7
+--track@px_camd:焦点距離,200,4000,1024,4
+--hide@px_camd:layout~=7
+--track@px_fog:遠景霞,0,6000,0,10
+--hide@px_fog:layout~=7
+--group@grp_bf_tbl:テーブル入格設定,true
+--hide@grp_bf_tbl:layout~=8
+--track@bf_tslot:表スロット,1,16,1,1
+--hide@bf_tslot:layout~=8
+--track@bf_row:行番号,1,100,1,1
+--hide@bf_row:layout~=8
+--track@bf_col:列番号,1,100,1,1
+--hide@bf_col:layout~=8
+--select@bf_seq:連番配置=0,固定セル=0,横順自動=1,縦順自動=2
+--hide@bf_seq:layout~=8
+--select@bf_fit:サイズ調整=0,なし=0,収める=1,埋める=2,縮小のみ=3
+--hide@bf_fit:layout~=8
+--track@bf_pad:内側余白,0,200,8,0.5
+--hide@bf_pad:layout~=8
+--hide@bf_pad:bf_fit==0
+--group@grp_bf_tip:筆跡先端設定,true
+--hide@grp_bf_tip:layout~=9
+--track@bf_tip_lyr:参照層(0:最新),0,100,0,1
+--hide@bf_tip_lyr:layout~=9
+--check@bf_frot:進行方向回転,1
+--hide@bf_frot:layout~=9
+--track@bf_rot_off:角度補正,-360,360,0,0.5
+--hide@bf_rot_off:layout~=9
+--hide@bf_rot_off:bf_frot==0
+--check@bf_tip_hide:未描画時非表示,0
+--hide@bf_tip_hide:layout~=9
+--group@grp_follow_correction:位置補正,true
+--hide@grp_follow_correction:layout<8
+--track@bf_ox:補正X,-2000,2000,0,0.5
+--hide@bf_ox:layout<8
+--track@bf_oy:補正Y,-2000,2000,0,0.5
+--hide@bf_oy:layout<8
+--trackgroup@bf_ox,bf_oy:補正XY
+--track@bf_aff:適用率,0,100,100,0.5
+--hide@bf_aff:layout<8
 
 --[[pixelshader@sp3d_oklab_tint_arr:
 Texture2D src    : register(t0);
@@ -127,6 +342,7 @@ float4 sp3d_oklab_tint_arr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_asin  = math.asin
@@ -154,6 +370,15 @@ if not _G._aul2box_paths_added and obj and obj.getinfo then
 end
 local ok_sc, B = pcall(require, "aul2box")
 if not ok_sc or raw_type(B) ~= "table" then B = nil end
+if (layout == 7 or layout == 8 or layout == 9) and not B then return end
+if layout == 7 then
+    return B.bus.parallax(obj, px_depth, px_rand_on, px_dmin, px_seed, px_str, px_cx, px_cy, px_auto,
+        px_cam_basis, px_camd, px_fog)
+end
+if layout == 8 or layout == 9 then
+    return B.bus.follow_layout(obj, layout - 8, bf_tslot, bf_row, bf_col, bf_seq, bf_fit, bf_pad, bf_tip_lyr, bf_frot,
+        bf_rot_off, bf_tip_hide, bf_ox, bf_oy, bf_aff)
+end
 
 local function safe_num(v, def)
     local x = tonumber(v)
@@ -253,16 +478,124 @@ if cur_layout == 3 then
     local sl_dz = safe_clamp(pr_dz, -500.0, 500.0, 0.0)
     local sl_dr = safe_clamp(pr_drad, -500.0, 500.0, 0.0)
     local rot_shift = safe_clamp(pr_rot, -3600.0, 3600.0, 0.0)
-    local is_horiz = (pr_horiz ~= 0)
+    local is_horiz = pr_horiz==1 or pr_horiz==true
     local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+    if ease_mode ~= 0 and B and B.motion_ease then prog = B.motion_ease(obj, prog, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
+    local material = math_floor(safe_clamp(pr_src,0,3,0))
+    if material>0 then
+        local zoom=safe_clamp(pr_zoom,1,400,22)*.01
+        local fw,fh=(is_horiz and h or w)*zoom,(is_horiz and w or h)*zoom
+        local levels=math_floor(safe_clamp(pr_levels,1,32,3))
+        local origin=math_floor(safe_clamp(pr_fixed,0,2,0))*(levels-1)*.5
+        local dx,dy,dz=safe_clamp(pr_step_x,-4096,4096,0),safe_clamp(pr_step_y,-4096,4096,0),safe_clamp(pr_step_z,-4096,4096,0)
+        local dr,da=safe_clamp(pr_step_r,-2048,2048,0),safe_clamp(pr_step_rot,-720,720,0)
+        local radius=.5*fw/math_tan(math_pi/sides)+rad_adj
+        local corrections={}
+        if raw_type(pr_rows)=="string" then
+            for line in pr_rows:gmatch("[^;\r\n]+") do
+                local fields={}
+                for token in (line..","):gmatch("(.-),") do
+                    fields[#fields+1]=safe_clamp(tonumber(token),-16384,16384,0)
+                    if #fields==6 then break end
+                end
+                if fields[1] and fields[1]>=1 and fields[1]<=levels then
+                    corrections[math_floor(fields[1])]=fields
+                end
+            end
+        end
+        local order=math_floor(safe_clamp(pr_order,0,2,0))
+        local first=math_floor(safe_clamp(pr_start,1,2048,1))-1
+        local sources={}
+        if material==2 then
+            local start=math_floor(safe_clamp(pr_layer,1,10000,1))
+            for i=0,math_floor(safe_clamp(pr_layer_count,1,128,4))-1 do
+                sources[#sources+1]=start+i
+            end
+        elseif material==3 and raw_type(pr_dir)=="string" and pr_dir~="" then
+            local nat=B and B.core and B.core()
+            if nat and raw_type(nat.dir_list)=="function" then
+                local ok,list=pcall(nat.dir_list,pr_dir)
+                if ok and raw_type(list)=="table" then
+                    local formats={png=true,jpg=true,jpeg=true,bmp=true,webp=true,gif=true,tiff=true,tif=true}
+                    for _,file in ipairs(list) do
+                        if raw_type(file)=="string" and formats[file:lower():match("%.([a-z]+)$")] then
+                            sources[#sources+1]=file
+                            if #sources==2048 then break end
+                        end
+                    end
+                end
+            end
+        end
+        local depth=B and B.focus_plane and B.focus_plane(obj,true,0)
+        local faces={}
+        for level=0,levels-1 do
+            local row=corrections[level+1] or {}
+            local k=level-origin
+            local ring=radius+dr*k+(row[6] or 0)
+            local phase=rot_shift+da*k+(row[5] or 0)
+            local px,py,pz=dx*k+(row[2] or 0),dy*k+(row[3] or 0),dz*k+(row[4] or 0)
+            if is_horiz then px=px+(fh+gap)*k else py=py-(fh+gap)*k end
+            for face=0,disp-1 do
+                local angle=(phase+face*360/sides*prog)*DEG2RAD
+                local sn,cs=math_sin(angle),math_cos(angle)
+                local x,y,z=-ring*sn,0,-ring*cs
+                if is_horiz then x,y=y,-x end
+                local cx,cy,cz=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,x+px,y+py,z+pz)
+                local idx=order==2 and level or (order==1 and face or level*disp+face)
+                faces[#faces+1]={x=cx,y=cy,z=cz,sn=sn,cs=cs,depth=depth and depth(cx,cy,cz) or cz,
+                    source=#sources>0 and sources[(first+idx)%#sources+1], ordinal=#faces+1}
+            end
+        end
+        table.sort(faces,function(a,b)
+            if a.depth==b.depth then return a.ordinal<b.ordinal end
+            return a.depth>b.depth
+        end)
+        local function append(vertices,face,tw,th)
+            local width,height=fw,fh
+            if material>1 and (pr_fit==1 or pr_fit==true) and tw>0 and th>0 then
+                local fit=math_min(w*zoom/tw,h*zoom/th)
+                width,height=(is_horiz and th or tw)*fit,(is_horiz and tw or th)*fit
+            end
+            for corner=0,3 do
+                local u=(corner==1 or corner==2) and 1 or 0
+                local v=corner>=2 and 1 or 0
+                local tx,ty=(u-.5)*width,(v-.5)*height
+                local x,y,z=face.cs*tx,ty,-face.sn*tx
+                if is_horiz then x,y,u,v=y,-x,v,1-u end
+                x,y,z=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,x,y,z)
+                vertices[#vertices+1]={face.x+x,face.y+y,face.z+z,u,v}
+            end
+        end
+        if #sources==0 or not (B and B.load_material) then
+            local vertices={}
+            for _,face in ipairs(faces) do append(vertices,face,w,h) end
+            obj.drawpoly(vertices,4,1)
+            return
+        end
+        local original="cache:aul2_prism_original"
+        if obj.copybuffer(original,"object")==false then return end
+        local last,vertices=nil,{}
+        for _,face in ipairs(faces) do
+            if last~=face.source then
+                if #vertices>0 then obj.drawpoly(vertices,4,1); vertices={} end
+                if not B.load_material(obj,face.source) then obj.copybuffer("object",original) end
+                last=face.source
+            end
+            append(vertices,face,obj.w or w,obj.h or h)
+        end
+        if #vertices>0 then obj.drawpoly(vertices,4,1) end
+        obj.copybuffer("object",original)
+        return
+    end
     local base_w = (is_horiz and h or w) / sides
     local base_h = (is_horiz and w or h) / cuts
     local hw_strip, hh_strip = base_w * 0.5, base_h * 0.5
     local r_geom = base_w * math_tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
-    local half_total_h = (is_horiz and w or h) * 0.5 + (cuts - 1) * gap * 0.5
+    local origin_slice = math_floor(safe_clamp(pr_origin, 0, 2, 1)) * (cuts - 1) * 0.5
+    local half_total_h = (is_horiz and w or h) * 0.5 + origin_slice * gap
     local verts, vn, du, dv = {}, 0, 1.0 / sides, 1.0 / cuts
     for ci = 0, cuts - 1 do
-        local c_rel = ci - (cuts - 1) * 0.5
+        local c_rel = ci - origin_slice
         local cy = -half_total_h + base_h * (0.5 + ci) + gap * ci
         local y0, y1 = cy - hh_strip, cy + hh_strip
         local spin_c = twist * c_rel
@@ -440,11 +773,16 @@ local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
 local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
 if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
 
+local function deployment(u)
+    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
+    return smoothstep01(u)
+end
+local uniform = stag <= 1e-4 and deployment(prog)
 local draw_list = {}
 for i = 1, n_inst do
     local it = inst[i]
     local u = it[7]
-    local local_p = (stag > 1e-4) and smoothstep01((prog - u * stag) / math_max(1.0 - stag, 1e-4)) or smoothstep01(prog)
+    local local_p = uniform or deployment((prog - u * stag) / math_max(1.0 - stag, 1e-4))
     if local_p > 1e-4 then
         local px, py, pz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, it[1] * esx * local_p, it[2] * esy * local_p, it[3] * esz * local_p)
         local qw, qx, qy, qz = q_glob_w, q_glob_x, q_glob_y, q_glob_z
@@ -476,54 +814,154 @@ for i = 1, #draw_list do
 end
 
 @3D螺旋軌道
---information:Aul2Box 3D螺旋軌道 (PGAモーターScLERP＋Bishop RMFスプライン＋等弧長螺旋)
+--information:Aul2Box 3D軌道と曲面配置（螺旋・曲線・円・UV）
 --label:Aul2Box\3D配置
 --require:2003500
---select@orb_mode:軌道種別=0,PGA螺旋=0,RMF曲線=1,等弧螺旋=2
+--select@orb_mode:軌道種別=0,PGA螺旋=0,RMF曲線=1,等弧螺旋=2,単層円軌道=3,多角柱UV=4,円筒UV=5,球面UV=6
 --track@count:配置数,2,300,24,1
+--hide@count:orb_mode>2
 --group@grp_pga:PGA設定,true
 --hide@grp_pga:orb_mode~=0
 --track@pg_tx:終端X,-2000,2000,320,1
+--hide@pg_tx:orb_mode~=0
 --track@pg_ty:終端Y,-2000,2000,-120,1
+--hide@pg_ty:orb_mode~=0
 --track@pg_tz:終端Z,-2000,2000,240,1
+--hide@pg_tz:orb_mode~=0
 --trackgroup@pg_tx,pg_ty,pg_tz:終端移動
 --track@pg_rx:終端RX,-1080,1080,0,1
+--hide@pg_rx:orb_mode~=0
 --track@pg_ry:終端RY,-1080,1080,360,1
+--hide@pg_ry:orb_mode~=0
 --track@pg_rz:終端RZ,-1080,1080,90,1
+--hide@pg_rz:orb_mode~=0
 --trackgroup@pg_rx,pg_ry,pg_rz:終端回転
 --track@pg_axis_off:軸ずれ,-1000,1000,140,1
+--hide@pg_axis_off:orb_mode~=0
 --group@grp_sp:曲線設定,true
 --hide@grp_sp:orb_mode~=1
 --track@sp_pnum:制御点数,2,12,4,1
+--hide@sp_pnum:orb_mode~=1
 --value@sp_pts:制御点,{-320,60,0,-120,-140,120,120,140,-120,320,-60,0}
+--hide@sp_pts:orb_mode~=1
 --track@sp_slide:軌道移動,-200,200,0,0.1
+--hide@sp_slide:orb_mode~=1
 --check@sp_loop:閉軌道,0
+--hide@sp_loop:orb_mode~=1
 --check@sp_anchor:アンカー,1
+--hide@sp_anchor:orb_mode~=1
 --group@grp_hl:螺旋設定,true
 --hide@grp_hl:orb_mode~=2
 --select@hl_axis:螺旋軸=1,X軸=0,Y軸=1,Z軸=2
+--hide@hl_axis:orb_mode~=2
 --track@hl_rad:螺旋半径,0,3000,220,1
---track@hl_turns:回転数,0.25,20,3.0,0.05
+--hide@hl_rad:orb_mode~=2
+--track@hl_turns:回転数,0.25,20,3.0,0.01
+--hide@hl_turns:orb_mode~=2
 --track@hl_pitch:総高さ,-3000,3000,480,1
+--hide@hl_pitch:orb_mode~=2
 --track@hl_taper:終端倍率,0,300,100,1
---track@hl_rot:軸回転,-3600,3600,0,0.5
+--hide@hl_taper:orb_mode~=2
+--track@hl_rot:軸回転,-3600,3600,0,0.1
+--hide@hl_rot:orb_mode~=2
 --check@hl_screw:回転同期軸移動,0
---group:姿勢と色,true
+--hide@hl_screw:orb_mode~=2
+--group@grp_orient:姿勢と色,true
+--hide@grp_orient:orb_mode>2
 --check@align_normal:法線整列,1
---track@rot_x:全体RX,-3600,3600,0,0.5
---track@rot_y:全体RY,-3600,3600,0,0.5
---track@rot_z:全体RZ,-3600,3600,0,0.5
+--hide@align_normal:orb_mode>2
+--track@rot_x:全体RX,-3600,3600,0,0.1
+--hide@rot_x:orb_mode>2
+--track@rot_y:全体RY,-3600,3600,0,0.1
+--hide@rot_y:orb_mode>2
+--track@rot_z:全体RZ,-3600,3600,0,0.1
+--hide@rot_z:orb_mode>2
 --trackgroup@rot_x,rot_y,rot_z:全体回転
---track@stagger:時差遅延,0,100,0,0.5
---track@anim_prog:展開進行,0,100,100,0.5
---track@depth_fog:深度霧,0,4000,0,10
+--track@stagger:時差遅延,0,95,0,0.1
+--hide@stagger:orb_mode>2
+--track@anim_prog:展開進行,0,100,100,0.1
+--hide@anim_prog:orb_mode>2
+--track@depth_fog:深度霧,0,4000,0,1
+--hide@depth_fog:orb_mode>2
 --check@use_oklab_grad:色グラデ,0
+--hide@use_oklab_grad:orb_mode>2
 --color@col_start:始点色,0x38bdf8
+--hide@col_start:orb_mode>2
 --hide@col_start:use_oklab_grad==0
 --color@col_end:終点色,0xf472b6
+--hide@col_end:orb_mode>2
 --hide@col_end:use_oklab_grad==0
---track@col_mix:色合成,0,100,60,0.5
+--track@col_mix:色合成,0,100,60,0.1
+--hide@col_mix:orb_mode>2
 --hide@col_mix:use_oklab_grad==0
+
+--group@grp_circle:円軌道と回転,true
+--hide@grp_circle:orb_mode<3
+--select@co_axis:軌道軸=1,X軸=0,Y軸=1,Z軸=2
+--hide@co_axis:orb_mode<3
+--select@co_face:向き=1,回転なし=0,外向き=1,内向き=2,接線向=3
+--hide@co_face:orb_mode<3
+--hide@co_face:orb_mode~=3
+--track@co_rad:半径,-4000,4000,260,1
+--hide@co_rad:orb_mode<3
+--track@co_ang:角度,-3600,3600,0,0.1
+--hide@co_ang:orb_mode<3
+--track@co_spd:自動角速,-720,720,0,0.1
+--hide@co_spd:orb_mode<3
+--track@co_arc:展開角,10,360,360,0.1
+--hide@co_arc:orb_mode<3
+--track@co_pitch:軸進み,-2000,2000,0,1
+--hide@co_pitch:orb_mode<3
+--hide@co_pitch:orb_mode~=3
+--group@grp_wrap:曲面への配置,true
+--hide@grp_wrap:orb_mode<3
+--hide@grp_wrap:orb_mode==3
+--track@co_sides:分割数,3,72,12,1
+--hide@co_sides:orb_mode<3
+--hide@co_sides:orb_mode==3
+--track@co_rings:縦分割,1,48,8,1
+--hide@co_rings:orb_mode<3
+--hide@co_rings:orb_mode==3
+--track@co_bend:屈曲率%,0,500,100,0.1
+--hide@co_bend:orb_mode<3
+--hide@co_bend:orb_mode==3
+--hide@co_bend:orb_mode==4
+--track@co_twist:捻り角,-720,720,0,0.1
+--hide@co_twist:orb_mode<3
+--hide@co_twist:orb_mode==3
+--hide@co_twist:orb_mode==6
+--track@co_gap:隙間,-200,200,0,0.1
+--hide@co_gap:orb_mode<3
+--hide@co_gap:orb_mode==3
+--hide@co_gap:orb_mode~=4
+--check@co_inward:内面貼付,0
+--hide@co_inward:orb_mode<3
+--hide@co_inward:orb_mode==3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:orb_mode>2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:orb_mode>2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:orb_mode>2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:orb_mode>2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:orb_mode>2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:orb_mode>2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:orb_mode>2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:orb_mode>2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:orb_mode>2
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@sp3d_oklab_tint_hel:
 Texture2D src    : register(t0);
@@ -547,6 +985,27 @@ float4 sp3d_oklab_tint_hel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return float4(outRgb * a, a);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+if orb_mode >= 3 then
+    local function load_aul2box()
+        local ok, mod = pcall(require, "aul2box")
+        if ok and type(mod) == "table" then return mod end
+        local dir = obj.getinfo("script_path") or ""
+        local saved = package.path
+        package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+        ok, mod = pcall(require, "aul2box")
+        package.path = saved
+        if ok and type(mod) == "table" then return mod end
+    end
+    local B = load_aul2box()
+    return B.circular_layout(obj, {
+        co_mode = orb_mode - 3, co_axis = co_axis, co_face = co_face, co_rad = co_rad,
+        co_ang = co_ang, co_spd = co_spd, co_pitch = co_pitch, co_sides = co_sides,
+        co_rings = co_rings, co_arc = co_arc, co_bend = co_bend, co_twist = co_twist,
+        co_gap = co_gap, co_inward = co_inward,
+    })
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -836,11 +1295,16 @@ local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
 local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
 if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
 
+local function deployment(u)
+    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
+    return smoothstep01(u)
+end
+local uniform = stag <= 1e-4 and deployment(prog)
 local draw_list = {}
 for i = 1, n_inst do
     local it = inst[i]
     local u = it[7]
-    local local_p = (stag > 1e-4) and smoothstep01((prog - u * stag) / math_max(1.0 - stag, 1e-4)) or smoothstep01(prog)
+    local local_p = uniform or deployment((prog - u * stag) / math_max(1.0 - stag, 1e-4))
     if local_p > 1e-4 then
         local px, py, pz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, it[1] * local_p, it[2] * local_p, it[3] * local_p)
         local qw, qx, qy, qz = q_glob_w, q_glob_x, q_glob_y, q_glob_z
@@ -923,6 +1387,22 @@ end
 --track@rot_x:全体RX,-3600,3600,0,0.5
 --track@rot_y:全体RY,-3600,3600,0,0.5
 --track@rot_z:全体RZ,-3600,3600,0,0.5
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --trackgroup@rot_x,rot_y,rot_z:全体回転
 
 --[[pixelshader@ps_l3d_face_border:
@@ -980,6 +1460,7 @@ float4 ps_l3d_face_border(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -1049,7 +1530,10 @@ local v_rep     = safe_clamp(pm_v_rep, 0.25, 8.0, 1.0)
 local bdr_on    = (pm_border_on ~= 0)
 local bdr_w     = safe_clamp(pm_border_w, 0.5, 25.0, 4.0) * 0.01
 local br, bg, bb = hex_rgb01(pm_border_col)
-local prog      = smoothstep01(safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01)
+local ok_motion, B = pcall(require, "aul2box")
+if not ok_motion then B = nil end
+local raw_prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+local prog = ease_mode ~= 0 and B and B.motion_ease and B.motion_ease(obj, raw_prog, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) or smoothstep01(raw_prog)
 if prog <= 1e-4 then return end
 
 if bdr_on and raw_type(obj.pixelshader) == "function" then
@@ -1465,6 +1949,10 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --track@off_z:補正Z,-5000,5000,0,1
 --trackgroup@off_x,off_y,off_z:目標補正
 --check@pub_on:公開有効,1
+--hide@cam_target_slot:pub_on==0
+--hide@off_x:pub_on==0
+--hide@off_y:pub_on==0
+--hide@off_z:pub_on==0
 
 local function safe_num(v, def)
     local x = tonumber(v)
@@ -1544,7 +2032,24 @@ end
 --check@bz_guide:補助線,1
 --color@bz_gcol:線色,0x38bdf8
 --hide@bz_gcol:bz_guide==0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -1737,6 +2242,11 @@ local tan_on   = (safe_num(bz_tan, 0, 1, 0) >= 0.5)
 local guide_on = (safe_num(bz_guide, 0, 1, 1) >= 0.5)
 local p_base   = (mode == 4) and kf_u or (auto_on and (cur_t / tot_t) or (safe_num(bz_prog, 0.0, 100.0, 0.0) * 0.01))
 
+local ok_motion, B = pcall(require, "aul2box")
+if not ok_motion then B = nil end
+local motion = ease_mode ~= 0 and B and B.motion_ease and function(u)
+    return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 local s_eval = p_base
 local char_aff = aff
 if mode == 3 then
@@ -1759,8 +2269,10 @@ if mode == 3 then
     if stag > 1e-4 then
         local denom = math_max(1e-4, 1.0 - stag)
         p_eff = math_max(0.0, math_min(1.0, (p_base - u_ord * stag) / denom))
-        char_aff = aff * math_max(0.0, math_min(1.0, (p_base - u_ord * stag * 0.5) / math_max(1e-4, 1.0 - stag * 0.5)))
+        local blend = math_max(0.0, math_min(1.0, (p_base - u_ord * stag * 0.5) / math_max(1e-4, 1.0 - stag * 0.5)))
+        char_aff = aff * (motion and motion(blend) or blend)
     end
+    if motion then p_eff = motion(p_eff) end
     if num > 1 then
         local char_u = (idx / (num - 1)) * span
         local slide = (1.0 - span) * p_eff
@@ -1768,6 +2280,8 @@ if mode == 3 then
     else
         s_eval = math_max(0.0, math_min(1.0, p_eff))
     end
+elseif motion then
+    s_eval = math_max(0.0, math_min(1.0, motion(p_base)))
 end
 
 local u_eval = arc_on and arc_to_u(s_eval) or math_max(0.0, math_min(1.0, s_eval))
@@ -1846,42 +2360,119 @@ end
 --label:Aul2Box\3D配置
 --require:2003500
 --select@sq_layout:配置種別=0,格子配列=0,円形配列=1,乱数散乱=2,球状配列=3,2D円形=4,3D螺旋=5
---select@sq_src:素材元=0,現オブジェクト=0,動画ファイル=1,連番画像=2
 --group@grp_sq_grid:格子設定,true
 --hide@grp_sq_grid:sq_layout~=0
 --track@sq_nx:横個数,1,16,4,1
+--hide@sq_nx:sq_layout~=0
 --track@sq_ny:縦個数,1,16,3,1
+--hide@sq_ny:sq_layout~=0
 --track@sq_nz:奥個数,1,12,1,1
+--hide@sq_nz:sq_layout~=0
 --track@sq_sx:横間隔,10,2000,180,1
+--hide@sq_sx:sq_layout~=0
 --track@sq_sy:縦間隔,10,2000,140,1
+--hide@sq_sy:sq_layout~=0
 --track@sq_sz:奥間隔,10,2000,180,1
+--hide@sq_sz:sq_layout~=0
 --trackgroup@sq_sx,sq_sy,sq_sz:間隔XYZ
 --track@sq_stag:段違い,0,100,0,1
+--hide@sq_stag:sq_layout~=0
+--track@sq_depth_stag:奥行きごとの縦ずれ%,0,100,0,1
+--hide@sq_depth_stag:sq_layout~=0
 --group@grp_sq_rad:空間配置,true
 --hide@grp_sq_rad:sq_layout==0
 --track@sq_cnt:総個数,1,120,16,1
+--hide@sq_cnt:sq_layout==0
 --track@sq_rad:半径範囲,10,3000,280,1
+--hide@sq_rad:sq_layout==0
 --check@sq_face:法線整列,1
+--hide@sq_face:sq_layout==0
+--group@grp_sq_scatter:ランダム移動と回転,false
+--hide@grp_sq_scatter:sq_layout~=2
+--check@sq_custom:軸別に設定,0
+--hide@sq_custom:sq_layout~=2
+--track@sq_span_x:分布範囲X,0,400,100,0.1
+--hide@sq_span_x:sq_layout~=2
+--hide@sq_span_x:sq_custom==0
+--track@sq_span_y:分布範囲Y,0,400,65,0.1
+--hide@sq_span_y:sq_layout~=2
+--hide@sq_span_y:sq_custom==0
+--track@sq_span_z:分布範囲Z,0,400,100,0.1
+--hide@sq_span_z:sq_layout~=2
+--hide@sq_span_z:sq_custom==0
+--trackgroup@sq_span_x,sq_span_y,sq_span_z:分布範囲XYZ
+--track@sq_vel_x:移動速度X,0,4000,0,0.1
+--hide@sq_vel_x:sq_layout~=2
+--hide@sq_vel_x:sq_custom==0
+--track@sq_vel_y:移動速度Y,0,4000,0,0.1
+--hide@sq_vel_y:sq_layout~=2
+--hide@sq_vel_y:sq_custom==0
+--track@sq_vel_z:移動速度Z,0,4000,0,0.1
+--hide@sq_vel_z:sq_layout~=2
+--hide@sq_vel_z:sq_custom==0
+--trackgroup@sq_vel_x,sq_vel_y,sq_vel_z:移動速度XYZ
+--track@sq_spin_x:回転速度X,0,1440,6,0.1
+--hide@sq_spin_x:sq_layout~=2
+--hide@sq_spin_x:sq_custom==0
+--track@sq_spin_y:回転速度Y,0,1440,12,0.1
+--hide@sq_spin_y:sq_layout~=2
+--hide@sq_spin_y:sq_custom==0
+--track@sq_spin_z:回転速度Z,0,1440,0,0.1
+--hide@sq_spin_z:sq_layout~=2
+--hide@sq_spin_z:sq_custom==0
+--trackgroup@sq_spin_x,sq_spin_y,sq_spin_z:回転速度XYZ
+--track@sq_min_scale:最小倍率%,0,100,100,0.1
+--hide@sq_min_scale:sq_layout~=2
+--hide@sq_min_scale:sq_custom==0
 --group@grp_sq_hel:3D螺旋設定,true
 --hide@grp_sq_hel:sq_layout~=5
 --select@sq_haxis:螺旋軸=1,X軸=0,Y軸=1,Z軸=2
+--hide@sq_haxis:sq_layout~=5
 --track@sq_hpitch:軸ピッチ,-2000,2000,45,1
+--hide@sq_hpitch:sq_layout~=5
 --track@sq_hdrad:半径差分,-500,500,0,0.5
+--hide@sq_hdrad:sq_layout~=5
 --track@sq_hdang:角度差分,-360,360,30,0.5
+--hide@sq_hdang:sq_layout~=5
 --track@sq_hrot:全体回転,-3600,3600,0,0.5
+--hide@sq_hrot:sq_layout~=5
 --check@sq_hsync:回転同期軸移動,0
---group@grp_sq_src:素材再生,true
---hide@grp_sq_src:sq_src==0
+--hide@sq_hsync:sq_layout~=5
+--group@grp_sq_src:素材再生,false
+--select@sq_src:素材元=0,現オブジェクト=0,動画時差=3,動画ファイル=1,連番画像=2
 --file@sq_file:素材指定
+--hide@sq_file:sq_src==0
+--hide@sq_file:sq_src==3
 --track@sq_ph:位相ずれ,0,60,0.25,0.01
+--hide@sq_ph:sq_src==0
 --track@sq_spd:再生速度,-400,400,100,1
+--hide@sq_spd:sq_src==0
+--hide@sq_spd:sq_src==3
 --track@sq_seqn:連番枚数,1,10000,24,1
 --hide@sq_seqn:sq_src~=2
 --check@sq_randph:位相乱数,0
+--hide@sq_randph:sq_src==0
 --group:共通設定,true
 --track@sq_scale:個別拡大,5,300,65,0.5
 --track@sq_seed:シード,1,9999,101,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_asin  = math.asin
@@ -1941,7 +2532,7 @@ end
 local function sort_desc_z(a, b) return a.z > b.z end
 
 local lay   = math_floor(safe_clamp(sq_layout, 0, 5, 0) + 0.5)
-local src_m = math_floor(safe_clamp(sq_src, 0, 2, 0) + 0.5)
+local src_m = math_floor(safe_clamp(sq_src, 0, 3, 0) + 0.5)
 local nx    = math_floor(safe_clamp(sq_nx, 1, 16, 4) + 0.5)
 local ny    = math_floor(safe_clamp(sq_ny, 1, 16, 3) + 0.5)
 local nz    = math_floor(safe_clamp(sq_nz, 1, 12, 1) + 0.5)
@@ -1965,32 +2556,56 @@ local rndph = (sq_randph ~= 0)
 local face  = (sq_face ~= 0)
 local sd    = math_floor(safe_clamp(sq_seed, 1, 9999, 101) + 0.5)
 local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local custom = sq_custom == 1 or sq_custom == true
+if (src_m ~= 0 or (lay == 2 and (face or custom))) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local fps   = safe_clamp(obj.framerate, 1.0, 240.0, 30.0)
 
-local fpath = sanitize_path(sq_file)
-local nat   = B and B.core() or nil
-local mov_dur = nil
-local seq_pre, seq_dig, seq_ext, seq_base, seq_len = nil, nil, nil, 0, 1
+local function media_value(item, t)
+    if raw_type(obj.getvalue) ~= "function" then return nil end
+    local ok, v
+    if t == nil then ok, v = pcall(obj.getvalue, "動画ファイル", item)
+    else ok, v = pcall(obj.getvalue, "動画ファイル", item, t) end
+    if ok then return v end
+end
 
-if src_m == 1 and fpath and raw_type(obj.load) == "function" then
-    local ok_d, d = pcall(obj.load, "movie", fpath)
-    if ok_d and raw_type(d) == "number" and d > 0.01 and d < 1e7 then mov_dur = d end
+local fpath, mov_dur, seq_pre, seq_ext, seq_base, seq_format
+local clock = t_now * spd
+if src_m == 3 then
+    fpath = sanitize_path(media_value("ファイル"))
+    if fpath then
+        local pos = tonumber(media_value("再生位置", t_now))
+        if pos and pos == pos and math_abs(pos) < 1e7 then clock = pos
+        else fpath = nil end
+    end
+elseif src_m ~= 0 then
+    fpath = sanitize_path(sq_file)
+end
+if (src_m == 1 or src_m == 3) and fpath and raw_type(obj.load) == "function" then
+    -- movie.info leaves the current object intact if the media is unavailable.
+    local ok, frames, rate, scale = pcall(obj.load, "movie.info", fpath)
+    if ok and raw_type(frames)=="number" and frames>0 and raw_type(rate)=="number" and rate>0
+        and raw_type(scale)=="number" and scale>0 then
+        local seconds = frames * scale / rate
+        if seconds > 0 and seconds < 1e7 then mov_dur = seconds end
+    end
 elseif src_m == 2 and fpath then
-    seq_pre, seq_dig, seq_ext = fpath:match("^(.-)(%d+)(%.[^%.\\]+)$")
-    if seq_dig then
-        seq_base = tonumber(seq_dig) or 0
-        seq_len  = #seq_dig
+    local digits
+    seq_pre, digits, seq_ext = fpath:match("^(.-)(%d+)(%.[^%.\\]+)$")
+    if digits and #digits <= 14 and tonumber(digits) < 2147473648 then
+        seq_base = tonumber(digits)
+        seq_format = "%0" .. tostring(#digits) .. "d"
     end
 end
 
 local cells = {}
 if lay == 0 then
     local id = 0
+    local depth_stagger = safe_clamp(sq_depth_stag, 0, 100, 0) * 0.005 * sy
     for iz = 0, nz - 1 do
         local pz = (iz - (nz - 1) * 0.5) * sz
         for iy = 0, ny - 1 do
             local row_off = ((iy % 2 == 1) and (sx * 0.5 * stag) or 0.0)
-            local py = (iy - (ny - 1) * 0.5) * sy
+            local py = (iy - (ny - 1) * 0.5) * sy + (iz % 2 == 0 and depth_stagger or 0)
             for ix = 0, nx - 1 do
                 local px = (ix - (nx - 1) * 0.5) * sx + row_off
                 id = id + 1
@@ -2008,14 +2623,28 @@ elseif lay == 1 then
         cells[i + 1] = { x = ca * rad, y = 0.0, z = sa * rad, rx = 0.0, ry = ry_d, rz = 0.0, idx = i + 1 }
     end
 elseif lay == 2 then
+    local function axis_range(x, default)
+        return rad * (custom and safe_clamp(x, 0, 400, default) or default) * .01
+    end
+    local function speed(x, limit, default)
+        return custom and safe_clamp(x, 0, limit, default) or default
+    end
+    local wx, wy, wz = axis_range(sq_span_x,100), axis_range(sq_span_y,65), axis_range(sq_span_z,100)
+    local vx, vy, vz = speed(sq_vel_x,4000,0), speed(sq_vel_y,4000,0), speed(sq_vel_z,4000,0)
+    local rx = speed(sq_spin_x,1440,face and 6 or 0)
+    local ry = speed(sq_spin_y,1440,face and 12 or 0)
+    local rz = speed(sq_spin_z,1440,0)
+    local min_scale = custom and safe_clamp(sq_min_scale,0,100,100)*.01 or 1
     for i = 1, cnt do
-        local px = (hash01(i, 1, sd) * 2.0 - 1.0) * rad
-        local py = (hash01(i, 2, sd) * 2.0 - 1.0) * rad * 0.65
-        local pz = (hash01(i, 3, sd) * 2.0 - 1.0) * rad
-        local rx_d = face and ((hash01(i, 4, sd) * 2.0 - 1.0) * 35.0 + t_now * 12.0 * (hash01(i, 7, sd) - 0.5)) or 0.0
-        local ry_d = face and ((hash01(i, 5, sd) * 2.0 - 1.0) * 180.0 + t_now * 24.0 * (hash01(i, 8, sd) - 0.5)) or 0.0
-        local rz_d = face and ((hash01(i, 6, sd) * 2.0 - 1.0) * 45.0) or 0.0
-        cells[i] = { x = px, y = py, z = pz, rx = rx_d, ry = ry_d, rz = rz_d, idx = i }
+        local function signed(salt) return hash01(i, salt, sd)*2 - 1 end
+        local px = signed(1)*wx + signed(10)*vx*t_now
+        local py = signed(2)*wy + signed(11)*vy*t_now
+        local pz = signed(3)*wz + signed(12)*vz*t_now
+        local rx_d = (face and signed(4)*35 or 0) + signed(7)*rx*t_now
+        local ry_d = (face and signed(5)*180 or 0) + signed(8)*ry*t_now
+        local rz_d = (face and signed(6)*45 or 0) + signed(9)*rz*t_now
+        local scale = sc * (min_scale + (1-min_scale)*hash01(i,13,sd))
+        cells[i] = { x=px, y=py, z=pz, rx=rx_d, ry=ry_d, rz=rz_d, scale=scale, idx=i }
     end
 elseif lay == 3 then
     for i = 0, cnt - 1 do
@@ -2068,26 +2697,29 @@ else
 end
 
 table_sort(cells, sort_desc_z)
-local has_orig = false
-local w, h = obj.getpixel()
-if raw_type(w) == "number" and raw_type(h) == "number" and w >= 1 and h >= 1 then
-    obj.copybuffer("cache:aul2_seq_orig", "object")
-    has_orig = true
+if not mov_dur and not seq_base then
+    for ci = 1, #cells do
+        local c = cells[ci]
+        obj.draw(c.x, c.y, c.z, c.scale or sc, 1.0, c.rx, c.ry, c.rz)
+    end
+    return
 end
-
+local nat = seq_base and B and B.core() or nil
+local w, h = obj.getpixel()
+local has_orig = raw_type(w) == "number" and raw_type(h) == "number" and w >= 1 and h >= 1
+if has_orig then obj.copybuffer("cache:aul2_seq_orig", "object") end
+local last_sample
 for ci = 1, #cells do
     local c = cells[ci]
     local ph_k = rndph and (hash01(c.idx, 19, sd) * math_max(ph_s * 10.0, 1.0)) or ((c.idx - 1) * ph_s)
-    local t_cell = t_now * spd + ph_k
-    local drew_ext = false
-
-    if src_m == 1 and mov_dur and fpath then
-        local tm = (t_cell % mov_dur + mov_dur) % mov_dur
-        if pcall(obj.load, "movie", fpath, tm) then drew_ext = true end
-    elseif src_m == 2 and seq_pre and seq_dig and seq_ext then
-        local fi = math_floor(t_cell * fps) % seqn
-        if fi < 0 then fi = fi + seqn end
-        local spath = seq_pre .. str_format("%0" .. tostring(seq_len) .. "d", seq_base + fi) .. seq_ext
+    local t_cell = clock + ph_k
+    local key = mov_dur and (t_cell % mov_dur) or (math_floor(t_cell * fps) % seqn)
+    local drew_ext = last_sample == key
+    if not drew_ext and mov_dur then
+        local ok, duration = pcall(obj.load, "movie", fpath, key)
+        drew_ext = ok and raw_type(duration) == "number" and duration > 0
+    elseif not drew_ext and seq_base then
+        local spath = seq_pre .. str_format(seq_format, seq_base + key) .. seq_ext
         if nat and raw_type(nat.load_image_wic) == "function" then
             local ok_q, ok_img, sw, sh = pcall(nat.load_image_wic, spath)
             if ok_q and ok_img and raw_type(sw) == "number" and raw_type(sh) == "number" and sw >= 1 and sh >= 1 then
@@ -2107,17 +2739,21 @@ for ci = 1, #cells do
             end
         end
         if not drew_ext and raw_type(obj.load) == "function" then
-            if pcall(obj.load, "image", spath) then drew_ext = true end
+            local ok, loaded = pcall(obj.load, "image", spath)
+            drew_ext = ok and loaded == true
         end
     end
 
+    last_sample = drew_ext and key or nil
     if not drew_ext and has_orig then
         obj.copybuffer("object", "cache:aul2_seq_orig")
     end
-    obj.draw(c.x, c.y, c.z, sc, 1.0, c.rx, c.ry, c.rz)
+    if drew_ext or has_orig then obj.draw(c.x, c.y, c.z, c.scale or sc, 1.0, c.rx, c.ry, c.rz) end
 end
+if has_orig and last_sample then obj.copybuffer("object", "cache:aul2_seq_orig") end
 
 @3D円軌道
+--hidemenu
 --information:Aul2Box 単層X/Y/Z軸3D円軌道配置・多角柱/円筒/球面マルチUVマッピング
 --label:Aul2Box\3D配置
 --require:2003500
@@ -2126,219 +2762,40 @@ end
 --select@co_face:向き=1,回転なし=0,外向き=1,内向き=2,接線向=3
 --hide@co_face:co_mode~=0
 --track@co_rad:半径,-4000,4000,260,1
---track@co_ang:角度,-3600,3600,0,0.5
---track@co_spd:自動角速,-720,720,0,0.5
+--track@co_ang:角度,-3600,3600,0,0.1
+--track@co_spd:自動角速,-720,720,0,0.1
 --track@co_pitch:軸進み,-2000,2000,0,1
 --hide@co_pitch:co_mode~=0
 --track@co_sides:分割数,3,72,12,1
 --hide@co_sides:co_mode==0
 --track@co_rings:縦分割,1,48,8,1
 --hide@co_rings:co_mode==0
---track@co_arc:展開角,10,360,360,0.5
---track@co_bend:屈曲率%,0,500,100,0.5
+--track@co_arc:展開角,10,360,360,0.1
+--track@co_bend:屈曲率%,0,500,100,0.1
 --hide@co_bend:co_mode==0
 --hide@co_bend:co_mode==1
---track@co_twist:捻り角,-720,720,0,0.5
+--track@co_twist:捻り角,-720,720,0,0.1
 --hide@co_twist:co_mode==0
 --hide@co_twist:co_mode==3
---track@co_gap:隙間,-200,200,0,0.5
+--track@co_gap:隙間,-200,200,0,0.1
 --hide@co_gap:co_mode~=1
 --check@co_inward:内面貼付,0
 --hide@co_inward:co_mode==0
 
-local raw_type   = _G.type
-local math_cos   = math.cos
-local math_floor = math.floor
-local math_max   = math.max
-local math_min   = math.min
-local math_pi    = math.pi
-local math_sin   = math.sin
-local math_tan   = math.tan
-local DEG2RAD    = math_pi / 180.0
-
-local function safe_clamp(v, lo, hi, def)
-    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
-    if not (v >= lo) then return lo end
-    if not (v <= hi) then return hi end
-    return v
+local function load_aul2box()
+    local ok, mod = pcall(require, "aul2box")
+    if ok and type(mod) == "table" then return mod end
+    local dir = obj.getinfo("script_path") or ""
+    local saved = package.path
+    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
+    ok, mod = pcall(require, "aul2box")
+    package.path = saved
+    if ok and type(mod) == "table" then return mod end
 end
-
-local mode   = math_floor(safe_clamp(co_mode, 0, 3, 0) + 0.5)
-local axis   = math_floor(safe_clamp(co_axis, 0, 2, 1) + 0.5)
-local face   = math_floor(safe_clamp(co_face, 0, 3, 1) + 0.5)
-local rad    = safe_clamp(co_rad, -4000.0, 4000.0, 260.0)
-local ang_d  = safe_clamp(co_ang, -3600.0, 3600.0, 0.0) + safe_clamp(co_spd, -720.0, 720.0, 0.0) * safe_clamp(obj.time, 0.0, 1e6, 0.0)
-local pitch  = safe_clamp(co_pitch, -2000.0, 2000.0, 0.0)
-local sides  = math_floor(safe_clamp(co_sides, 3, 72, 12) + 0.5)
-local rings  = math_floor(safe_clamp(co_rings, 1, 48, 8) + 0.5)
-local arc_d  = safe_clamp(co_arc, 10.0, 360.0, 360.0)
-local bend_f = safe_clamp(co_bend, 0.0, 500.0, 100.0) * 0.01
-local twist  = safe_clamp(co_twist, -720.0, 720.0, 0.0)
-local gap    = safe_clamp(co_gap, -200.0, 200.0, 0.0)
-local inward = (co_inward ~= 0)
-
-if mode == 0 then
-    local idx = math_floor(safe_clamp(obj.index, 0, 100000, 0))
-    local num = math_max(1, math_floor(safe_clamp(obj.num, 1, 100000, 1)))
-    local step_a = (num > 1) and (arc_d * (idx / num)) or 0.0
-    local total_a = ang_d + step_a
-    local ar = total_a * DEG2RAD
-    local ca, sa = math_cos(ar), math_sin(ar)
-    local ax_off = pitch * (total_a / 360.0)
-    local dx, dy, dz = 0.0, 0.0, 0.0
-    local drx, dry, drz = 0.0, 0.0, 0.0
-
-    if axis == 0 then
-        -- Orbit in YZ plane around X axis
-        dx, dy, dz = ax_off, -rad * sa, -rad * ca
-        if face == 1 then drx = total_a
-        elseif face == 2 then drx = total_a + 180.0
-        elseif face == 3 then drx = total_a + 90.0 end
-    elseif axis == 1 then
-        -- Orbit in XZ plane around Y axis
-        dx, dy, dz = rad * sa, ax_off, -rad * ca
-        if face == 1 then dry = -total_a
-        elseif face == 2 then dry = -total_a + 180.0
-        elseif face == 3 then dry = -total_a + 90.0 end
-    else
-        -- Orbit in XY plane around Z axis
-        dx, dy, dz = rad * sa, -rad * ca, ax_off
-        if face == 1 then drz = total_a
-        elseif face == 2 then drz = total_a + 180.0
-        elseif face == 3 then drz = total_a + 90.0 end
-    end
-
-    obj.ox = safe_clamp(obj.ox, -1e5, 1e5, 0.0) + dx
-    obj.oy = safe_clamp(obj.oy, -1e5, 1e5, 0.0) + dy
-    obj.oz = safe_clamp(obj.oz, -1e5, 1e5, 0.0) + dz
-    obj.rx = safe_clamp(obj.rx, -1e5, 1e5, 0.0) + drx
-    obj.ry = safe_clamp(obj.ry, -1e5, 1e5, 0.0) + dry
-    obj.rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0) + drz
-    return
-end
-
-local w, h = obj.getpixel()
-if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
-
-local function orient_axis(vx, vy, vz)
-    if axis == 0 then return vy, -vx, vz
-    elseif axis == 2 then return vx, vz, -vy end
-    return vx, vy, vz
-end
-
-local verts, vn = {}, 0
-local function push_q(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, x3, y3, z3, u3, v3)
-    local ax0, ay0, az0 = orient_axis(x0, y0, z0)
-    local ax1, ay1, az1 = orient_axis(x1, y1, z1)
-    local ax2, ay2, az2 = orient_axis(x2, y2, z2)
-    local ax3, ay3, az3 = orient_axis(x3, y3, z3)
-    if inward then
-        verts[vn + 1] = { ax3, ay3, az3, 1.0 - u3, v3 }
-        verts[vn + 2] = { ax2, ay2, az2, 1.0 - u2, v2 }
-        verts[vn + 3] = { ax1, ay1, az1, 1.0 - u1, v1 }
-        verts[vn + 4] = { ax0, ay0, az0, 1.0 - u0, v0 }
-    else
-        verts[vn + 1] = { ax0, ay0, az0, u0, v0 }
-        verts[vn + 2] = { ax1, ay1, az1, u1, v1 }
-        verts[vn + 3] = { ax2, ay2, az2, u2, v2 }
-        verts[vn + 4] = { ax3, ay3, az3, u3, v3 }
-    end
-    vn = vn + 4
-end
-
-if mode == 1 then
-    -- Polygonal prism UV mapping (flat panel segments)
-    local seg_w = w / sides
-    local seg_h = h / rings
-    local half_sw, half_sh = seg_w * 0.5, seg_h * 0.5
-    local tan_p = math_tan(math_pi / sides)
-    local r_base = (tan_p > 1e-4) and (half_sw / tan_p) or (w / 6.2831853)
-    local r_eff = math_max(4.0, r_base + (rad - 260.0))
-    local total_h = h + (rings - 1) * gap
-    local du, dv = 1.0 / sides, 1.0 / rings
-    for ri = 0, rings - 1 do
-        local cy = -total_h * 0.5 + half_sh + ri * (seg_h + gap)
-        local y0, y1 = cy - half_sh, cy + half_sh
-        local tw_r = twist * ((ri / math_max(1, rings - 1)) - 0.5)
-        local v0, v1 = ri * dv, (ri + 1) * dv
-        for si = 0, sides - 1 do
-            local a = (ang_d + tw_r + (si + 0.5) * (arc_d / sides)) * DEG2RAD
-            local sA, cA = math_sin(a), math_cos(a)
-            local cx, cz = r_eff * sA, -r_eff * cA
-            local tx, tz = half_sw * cA, half_sw * sA
-            local u0, u1 = si * du, (si + 1) * du
-            push_q(cx - tx, y0, cz - tz, u0, v0, cx + tx, y0, cz + tz, u1, v0,
-                   cx + tx, y1, cz + tz, u1, v1, cx - tx, y1, cz - tz, u0, v1)
-        end
-    end
-elseif mode == 2 then
-    -- Smooth curved cylinder UV mapping with continuous flat->cylinder bend (0..500%)
-    local R = math_max(8.0, rad)
-    local hh = h * 0.5
-    local arc_r = arc_d * DEG2RAD
-    local ca_g, sa_g = math_cos(ang_d * DEG2RAD), math_sin(ang_d * DEG2RAD)
-    local function cyl_pt(u, y_v, tw)
-        local lx, lz
-        if bend_f <= 1e-4 then
-            lx = (u - 0.5) * (R * arc_r) + tw * R
-            lz = -R
-        else
-            local rb = math_max(4.0, R / bend_f)
-            local a = (u - 0.5) * (arc_r * bend_f) + tw
-            lx = rb * math_sin(a)
-            lz = -rb * math_cos(a) + (rb - R)
-        end
-        return lx * ca_g - lz * sa_g, y_v, lx * sa_g + lz * ca_g
-    end
-    for ri = 0, rings - 1 do
-        local v0, v1 = ri / rings, (ri + 1) / rings
-        local y0, y1 = -hh + v0 * h, -hh + v1 * h
-        local tw0 = (v0 - 0.5) * twist * DEG2RAD
-        local tw1 = (v1 - 0.5) * twist * DEG2RAD
-        for si = 0, sides - 1 do
-            local u0, u1 = si / sides, (si + 1) / sides
-            local x00, y00, z00 = cyl_pt(u0, y0, tw0)
-            local x10, y10, z10 = cyl_pt(u1, y0, tw0)
-            local x11, y11, z11 = cyl_pt(u1, y1, tw1)
-            local x01, y01, z01 = cyl_pt(u0, y1, tw1)
-            push_q(x00, y00, z00, u0, v0, x10, y10, z10, u1, v0,
-                   x11, y11, z11, u1, v1, x01, y01, z01, u0, v1)
-        end
-    end
-else
-    -- Smooth spherical patch UV mapping with continuous flat->sphere bend (0..500%)
-    local R = math_max(8.0, rad)
-    local lon_r = arc_d * DEG2RAD
-    local lat_r = math_min(math_pi, math_max(0.1, (arc_d / 360.0) * math_pi))
-    local ca_g, sa_g = math_cos(ang_d * DEG2RAD), math_sin(ang_d * DEG2RAD)
-    local function sph_pt(u, v)
-        local lx, ly, lz
-        if bend_f <= 1e-4 then
-            lx = (u - 0.5) * (R * lon_r)
-            ly = (v - 0.5) * (R * lat_r)
-            lz = -R
-        else
-            local rb = math_max(4.0, R / bend_f)
-            local th = (u - 0.5) * (lon_r * bend_f)
-            local ph = math_max(-math_pi * 0.5, math_min(math_pi * 0.5, (v - 0.5) * (lat_r * bend_f)))
-            local cp, sp = math_cos(ph), math_sin(ph)
-            lx = rb * cp * math_sin(th)
-            ly = rb * sp
-            lz = -rb * cp * math_cos(th) + (rb - R)
-        end
-        return lx * ca_g - lz * sa_g, ly, lx * sa_g + lz * ca_g
-    end
-    for ri = 0, rings - 1 do
-        local v0, v1 = ri / rings, (ri + 1) / rings
-        for si = 0, sides - 1 do
-            local u0, u1 = si / sides, (si + 1) / sides
-            local x00, y00, z00 = sph_pt(u0, v0)
-            local x10, y10, z10 = sph_pt(u1, v0)
-            local x11, y11, z11 = sph_pt(u1, v1)
-            local x01, y01, z01 = sph_pt(u0, v1)
-            push_q(x00, y00, z00, u0, v0, x10, y10, z10, u1, v0,
-                   x11, y11, z11, u1, v1, x01, y01, z01, u0, v1)
-        end
-    end
-end
-if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+local B = load_aul2box()
+return B.circular_layout(obj, {
+    co_mode = co_mode, co_axis = co_axis, co_face = co_face, co_rad = co_rad,
+    co_ang = co_ang, co_spd = co_spd, co_pitch = co_pitch, co_sides = co_sides,
+    co_rings = co_rings, co_arc = co_arc, co_bend = co_bend, co_twist = co_twist,
+    co_gap = co_gap, co_inward = co_inward,
+})

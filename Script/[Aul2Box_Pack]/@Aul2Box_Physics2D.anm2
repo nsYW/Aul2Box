@@ -6,20 +6,30 @@
 --group@grp_rb_base:剛体設定,true
 --hide@grp_rb_base:p2d_engine~=0
 --track@p2_world_id:物理場ID,1,16,1,1
+--hide@p2_world_id:p2d_engine~=0
 --select@p2_btype:剛体種別=0,動的=0,静的=1,移動体=2,公転地形=3,自転地形=4
+--hide@p2_btype:p2d_engine~=0
 --select@p2_shape:衝突形状=0,矩形=0,円形=1,角丸=2,カプセル=3,三角形=4
+--hide@p2_shape:p2d_engine~=0
 --check@p2_auto:自動寸法,1
+--hide@p2_auto:p2d_engine~=0
 --track@p2_scale_pct:判定倍率,10,300,100,1
+--hide@p2_scale_pct:p2d_engine~=0
 --group@grp_p2_kin:公転・自転地形,true
 --hide@grp_p2_kin:p2d_engine~=0
 --hide@grp_p2_kin:p2_btype<3
 --track@p2_orb_ang:公転角度,-3600,3600,180,1
+--hide@p2_orb_ang:p2d_engine~=0
 --hide@p2_orb_ang:p2_btype~=3
 --track@p2_orb_rx:公転半径X,-1500,1500,180,1
+--hide@p2_orb_rx:p2d_engine~=0
 --hide@p2_orb_rx:p2_btype~=3
 --track@p2_orb_ry:楕円比%,10,300,100,1
+--hide@p2_orb_ry:p2d_engine~=0
 --hide@p2_orb_ry:p2_btype~=3
 --track@p2_spin_v:自転速度,-1440,1440,120,1
+--hide@p2_spin_v:p2d_engine~=0
+--hide@p2_spin_v:p2_btype<3
 --group@grp_custom:手動寸法,true
 --hide@grp_custom:p2d_engine~=0
 --hide@grp_custom:p2_auto~=0
@@ -33,63 +43,106 @@
 --group@grp_dyn:物理設定,true
 --hide@grp_dyn:p2d_engine~=0
 --track@p2_mass:質量,0.05,500,1.0,0.05
+--hide@p2_mass:p2d_engine~=0
 --hide@p2_mass:p2_btype~=0
 --track@p2_rest:反発係数,0,1,0.55,0.02
+--hide@p2_rest:p2d_engine~=0
 --track@p2_fric:摩擦係数,0,2,0.45,0.02
+--hide@p2_fric:p2d_engine~=0
 --track@p2_vx:初速X,-4000,4000,0,5
+--hide@p2_vx:p2d_engine~=0
 --hide@p2_vx:p2_btype~=0
 --track@p2_vy:初速Y,-4000,4000,0,5
+--hide@p2_vy:p2d_engine~=0
 --hide@p2_vy:p2_btype~=0
 --trackgroup@p2_vx,p2_vy:初速XY
 --track@p2_angvel:角速度,-1440,1440,0,2
+--hide@p2_angvel:p2d_engine~=0
 --hide@p2_angvel:p2_btype~=0
 --track@p2_gscale:重力倍率,-5,5,1.0,0.05
+--hide@p2_gscale:p2d_engine~=0
 --hide@p2_gscale:p2_btype~=0
 --track@p2_ax:加速度X,-50,50,0,0.1
+--hide@p2_ax:p2d_engine~=0
 --hide@p2_ax:p2_btype~=0
 --track@p2_ay:加速度Y,-50,50,0,0.1
+--hide@p2_ay:p2d_engine~=0
 --hide@p2_ay:p2_btype~=0
 --trackgroup@p2_ax,p2_ay:個別加速XY
 --track@p2_start_off:開始遅延,0,10000,0,1
+--hide@p2_start_off:p2d_engine~=0
 --hide@p2_start_off:p2_btype~=0
 --check@p2_apply_pos:位置反映,1
+--hide@p2_apply_pos:p2d_engine~=0
 --hide@p2_apply_pos:p2_btype~=0
 --check@p2_apply_rot:回転反映,1
+--hide@p2_apply_rot:p2d_engine~=0
 --hide@p2_apply_rot:p2_btype~=0
 --check@p2_clip_shp:形状切抜,0
+--hide@p2_clip_shp:p2d_engine~=0
 --check@p2_bg_on:下地描画,0
+--hide@p2_bg_on:p2d_engine~=0
 --hide@p2_bg_on:p2_clip_shp==0
 --color@p2_bg_col:下地色,0x1e293b
+--hide@p2_bg_col:p2d_engine~=0
 --hide@p2_bg_col:p2_clip_shp==0
 --hide@p2_bg_col:p2_bg_on==0
 --track@p2_bg_a:下地不透明%,0,100,85,1
+--hide@p2_bg_a:p2d_engine~=0
 --hide@p2_bg_a:p2_clip_shp==0
 --hide@p2_bg_a:p2_bg_on==0
 --check@p2_debug:枠を表示,0
+--hide@p2_debug:p2d_engine~=0
+--group@grp_p2_pieces:形状分割との連動,false
+--hide@grp_p2_pieces:p2d_engine~=0
+--select@p2_pieces:破片の衝突形状=0,自動近似=0,剛体設定を使用=1,従来の配置=2
+--hide@p2_pieces:p2d_engine~=0
+--track@p2_radial:破片の放射速度,-4000,4000,0,1
+--hide@p2_radial:p2d_engine~=0
+--hide@p2_radial:p2_pieces==2
+--hide@p2_radial:p2_btype~=0
+--track@p2_twist:破片の自転ばらつき,0,1440,0,1
+--hide@p2_twist:p2d_engine~=0
+--hide@p2_twist:p2_pieces==2
+--hide@p2_twist:p2_btype~=0
 --group@grp_xp_com:XPBD共通,true
 --hide@grp_xp_com:p2d_engine==0
 --track@xp_trig:開始時間,0,30,0.0,0.05
+--hide@xp_trig:p2d_engine==0
 --track@xp_grav:重力,-2000,3000,980,10
+--hide@xp_grav:p2d_engine==0
 --check@xp_has_flr:床衝突,1
+--hide@xp_has_flr:p2d_engine==0
 --track@xp_floor_y:床面Y,-1000,2000,360,5
+--hide@xp_floor_y:p2d_engine==0
 --hide@xp_floor_y:xp_has_flr==0
 --track@xp_sub:反復数,1,12,6,1
+--hide@xp_sub:p2d_engine==0
 --group@grp_xp_vor:破砕設定,true
 --hide@grp_xp_vor:p2d_engine~=1
 --track@xp_shards:破片数,4,96,28,1
+--hide@xp_shards:p2d_engine~=1
 --track@xp_imp_x:衝撃X,-1000,1000,0,5
+--hide@xp_imp_x:p2d_engine~=1
 --track@xp_imp_y:衝撃Y,-1000,1000,0,5
+--hide@xp_imp_y:p2d_engine~=1
 --trackgroup@xp_imp_x,xp_imp_y:衝撃位置
 --track@xp_imp_f:爆散力,0,1500,380,5
+--hide@xp_imp_f:p2d_engine~=1
 --track@xp_seed:乱数種,1,9999,101,1
+--hide@xp_seed:p2d_engine~=1
 --group@grp_xp_cs:布軟体設定,true
 --hide@grp_xp_cs:p2d_engine<2
 --track@xp_nx:横分割,4,32,12,1
+--hide@xp_nx:p2d_engine<2
 --track@xp_ny:縦分割,4,32,10,1
+--hide@xp_ny:p2d_engine<2
 --track@xp_comp:伸縮柔度,0,0.02,0.0005,0.0001
+--hide@xp_comp:p2d_engine<2
 --track@xp_bcomp:曲げ柔度,0,0.05,0.003,0.0005
 --hide@xp_bcomp:p2d_engine~=2
 --track@xp_wind:風力,0,600,140,5
+--hide@xp_wind:p2d_engine<2
 
 --[[pixelshader@ps_p2d_shape_clip:
 Texture2D src    : register(t0);
@@ -823,8 +876,10 @@ local show_dbg   = (safe_clamp(p2_debug, 0, 1, 0) >= 0.5)
 local fps        = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local frame      = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local layer_id   = math_floor(safe_clamp(obj.layer, 1, 10000, 1))
-local obj_idx    = math_floor(safe_clamp(obj.index, 0, 999, 0))
-local body_id    = layer_id * 1000 + obj_idx + 1
+local obj_idx    = math_floor(safe_clamp(obj.index, 0, 1e7, 0))
+local piece_mode = math_floor(safe_clamp(p2_pieces, 0, 2, 0))
+local radial     = safe_clamp(p2_radial, -4000, 4000, 0)
+local twist      = safe_clamp(p2_twist, 0, 1440, 0)
 
 _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.phys2d = _G._AUL2_BUS.phys2d or {}
@@ -852,6 +907,12 @@ if raw_type(world) ~= "table" then
 end
 
 local cfg = world.cfg
+local split = _G._AUL2_BUS.split_pieces
+if piece_mode == 2 or not (split and split.id == obj.id and split.layer == obj.layer
+    and split.num == obj.num and split.spacing and split.points[obj_idx+1]
+    and split:matches(obj)) then split = nil end
+local owner = tbl_concat({wid,layer_id,obj.id or 0,obj.effect_id or 0},":")
+local batch = split and split.physics and split.physics[owner]
 local eff_start = (cfg.start_frame or 0) + start_off
 local start_t = eff_start / fps
 local cur_x  = safe_clamp(obj.x, -1e5, 1e5, 0.0)
@@ -860,7 +921,9 @@ local cur_rz = safe_clamp(obj.rz, -1e5, 1e5, 0.0)
 local cur_zm = safe_clamp(obj.zoom, 0.05, 100.0, 1.0)
 
 local init_x, init_y, init_rz
-if btype_ui == 2 then
+if batch then
+    init_rz = batch.init_rz
+elseif btype_ui == 2 then
     init_x  = cur_x + safe_clamp(obj.ox, -1e5, 1e5, 0.0)
     init_y  = cur_y + safe_clamp(obj.oy, -1e5, 1e5, 0.0)
     init_rz = cur_rz
@@ -870,93 +933,118 @@ else
     init_rz = safe_gv("rz", start_t, cur_rz)
 end
 
-local sx = safe_clamp((auto_sz and (w * cur_zm) or custom_w) * sz_mult, 2.0, 8192.0, 64.0)
-local sy = safe_clamp((auto_sz and (h * cur_zm) or custom_h) * sz_mult, 2.0, 8192.0, 64.0)
-
 local nat_btype = (btype_ui == 0) and 1 or 2
-local nat_shape = shape_ui + 1
 local gx = (cfg.gx or 0.0) * gscale + pax
 local gy = (cfg.gy or 9.8) * gscale + pay
-local common = cfg.common
-if common and cfg.scene_id == (obj.scene_id or 0) then
+local common = cfg.scene_id == (obj.scene_id or 0) and cfg.common
+if common then
     -- Walls are planes in the world configuration, never body specifications.
     fric = common.friction or fric
     rest = common.bounce or rest
     if nat_btype == 1 then
         gx,gy = common.ax or gx,common.ay or gy
-        if common.density then
-            local r = math_min(sx,sy)*0.5
-            local area = sx*sy
-            if shape_ui==1 then area=math.pi*r*r
-            elseif shape_ui==2 then area=area-(4-math.pi)*(r*0.4)^2
-            elseif shape_ui==3 then area=area-(4-math.pi)*r*r
-            elseif shape_ui==4 then area=area*0.5 end
-            mass=safe_clamp(common.density*area/((cfg.scale or 100)^2),0.001,1e6,1)
-        end
     end
 end
 local kin_mode = (btype_ui >= 3) and btype_ui or 0
-local spec_px = (kin_mode == 3) and (init_x + orb_rx) or init_x
-local spec_py = init_y
-
-local b_sig = string.format("%d:%d:%d:%d:%.1f,%.1f,%.1f,%.1f,%.1f;v=%.1f,%.1f,%.1f;m=%.2f,%.2f,%.2f;g=%.2f,%.2f;k=%.1f,%.1f,%.1f,%.1f",
-    body_id, nat_btype, nat_shape, kin_mode,
-    init_x, init_y, sx, sy, init_rz,
-    ivx, ivy, iangvel, mass, fric, rest, gx, gy, orb_ang_w, orb_rx, orb_ry, spin_w)
-
-if common and common.density then b_sig=b_sig..string.format("|%.10g",mass) end
-local cur_scene = math_floor(safe_clamp(obj.scene_id, 0, 100000, 0))
-if world.last_reg_frame ~= frame or world.last_reg_scene ~= cur_scene then
-    world.frame_epoch = (world.frame_epoch or 0) + 1
-    world.last_reg_frame = frame
-    world.last_reg_scene = cur_scene
-end
-world.spec_seq = (world.spec_seq or 0) + 1
-local cur_epoch = world.frame_epoch or 1
-
-world.specs[body_id] = {
-    id = body_id,
-    body_type = nat_btype,
-    shape = nat_shape,
-    kin_mode = kin_mode,
-    base_px = init_x, base_py = init_y, base_angle = init_rz,
-    orb_w = orb_ang_w, orb_rx = orb_rx, orb_ry = orb_ry, spin_w = spin_w,
-    px = spec_px, py = spec_py,
-    sx = sx, sy = sy,
-    angle = init_rz,
-    vx = ivx, vy = ivy, angvel = iangvel,
-    mass = mass, friction = fric, restitution = rest,
-    gx = gx, gy = gy,
-    sig = b_sig,
-    scene_id = cur_scene,
-    epoch = cur_epoch,
-    seq = world.spec_seq
-}
-
-do
-    local live_cnt, oldest_id, oldest_seq = 0, nil, math_huge
-    for sid, sp in pairs(world.specs) do
-        if sid ~= body_id then
-            local stale = (raw_type(sp) ~= "table")
-                or (sp.scene_id ~= nil and sp.scene_id ~= cur_scene)
-                or (sp.epoch ~= nil and (cur_epoch - sp.epoch) > 2)
-            if stale then
-                world.specs[sid] = nil
-            else
-                live_cnt = live_cnt + 1
-                local sq = sp.seq or 0
-                if sq < oldest_seq then oldest_seq = sq; oldest_id = sid end
-            end
+local cur_scene = obj.scene_id or 0
+if not batch then
+    local scene_frame = obj.originframe or (obj.frame_s or 0) + frame
+    if world.last_reg_frame ~= scene_frame or world.last_reg_scene ~= cur_scene then
+        world.frame_epoch = (world.frame_epoch or 0) + 1
+        world.last_reg_frame, world.last_reg_scene = scene_frame, cur_scene
+    end
+    local specs, epoch, count = world.specs, world.frame_epoch, 0
+    local ids = {}
+    for sid, sp in pairs(specs) do
+        if raw_type(sp) ~= "table" or sp.scene_id ~= cur_scene or (epoch - (sp.epoch or 0)) > 2 then
+            specs[sid] = nil
+        elseif sp.owner == owner and (split or sp.split or sp.index == obj_idx) then
+            ids[sp.index] = sid
+            specs[sid] = nil
+        else
+            count = count + 1
         end
     end
-    if live_cnt >= 256 and oldest_id ~= nil then
-        world.specs[oldest_id] = nil
+    -- Keep normal layer IDs stable. Reserve a separate 31-bit namespace for
+    -- multiple effects occupying the same layer and index in the native world.
+    local key = 0
+    for j=1,#owner do key = (key*131 + owner:byte(j)) % 2000000 end
+    local function register(i, p)
+        local id = ids[i] or (layer_id*1000 + i + 1)
+        if specs[id] then
+            id = 10001024 + key*1024 + i
+            while specs[id] do id = id + 1 end
+        end
+        local x,y,bw,bh = init_x,init_y,w,h
+        local vx,vy,spin = ivx,ivy,iangvel
+        local shape = shape_ui
+        if p then
+            local dx,dy = (p[1]+p[5])*split.spacing, (p[2]+p[6])*split.spacing
+            x,y = x+split.ox+dx,y+split.oy+dy
+            if btype_ui == 2 then x,y = cur_x+split.ox+dx,cur_y+split.oy+dy end
+            bw,bh = p[3],p[4]
+            if piece_mode == 0 then
+                if split.kind == 3 then
+                    -- The two right triangles share a crop. Their centroid-to-
+                    -- diagonal distance bounds a non-overlapping circle proxy.
+                    bw = 2*bw*bh / (3*math_sqrt(bw*bw+bh*bh))
+                    bh,shape = bw,1
+                elseif split.kind >= 4 and split.kind ~= 12 then
+                    bw = math_min(bw,bh)
+                    bh,shape = bw,1
+                elseif split.kind == 12 then shape = 2
+                else shape = 0 end
+            end
+            if nat_btype == 1 then
+                local len = math_sqrt(dx*dx+dy*dy)
+                if len > 1e-9 then vx,vy=vx+radial*dx/len,vy+radial*dy/len end
+                if twist > 0 then spin = spin + twist * (2*B.rand01(layer_id,i,719) - 1) end
+            end
+        end
+        local sx = safe_clamp((auto_sz and bw*cur_zm or custom_w)*sz_mult,2,8192,64)
+        local sy = safe_clamp((auto_sz and bh*cur_zm or custom_h)*sz_mult,2,8192,64)
+        local m = mass
+        if common and common.density and nat_btype == 1 then
+            local r,area = math_min(sx,sy)*0.5,sx*sy
+            if shape==1 then area=math.pi*r*r
+            elseif shape==2 then area=area-(4-math.pi)*(r*0.4)^2
+            elseif shape==3 then area=area-(4-math.pi)*r*r
+            elseif shape==4 then area=area*0.5 end
+            m=safe_clamp(common.density*area/((cfg.scale or 100)^2),0.001,1e6,1)
+        end
+        local sig = tbl_concat({id,nat_btype,shape,kin_mode,x,y,sx,sy,init_rz,
+            vx,vy,spin,m,fric,rest,gx,gy,orb_ang_w,orb_rx,orb_ry,spin_w},":")
+        specs[id] = {
+            id=id, owner=owner, index=i, split=p~=nil, body_type=nat_btype, shape=shape+1,
+            kin_mode=kin_mode, base_px=x, base_py=y, base_angle=init_rz,
+            orb_w=orb_ang_w, orb_rx=orb_rx, orb_ry=orb_ry, spin_w=spin_w,
+            px=kin_mode==3 and x+orb_rx or x, py=y, sx=sx, sy=sy, angle=init_rz,
+            vx=vx, vy=vy, angvel=spin, mass=m, friction=fric, restitution=rest,
+            gx=gx, gy=gy, sig=sig, scene_id=cur_scene, epoch=epoch
+        }
+        ids[i] = id
+    end
+    -- Register the whole cut before the first child is drawn. All children
+    -- consume one simulation snapshot, independent of callback order.
+    if split then
+        for i=0,math_min(split.num,1024-count)-1 do register(i,split.points[i+1]) end
+    elseif count < 1024 then register(obj_idx) end
+    local target_f = math_max(0, frame - eff_start)
+    batch = {ids=ids, init_rz=init_rz, states=local_step_world(world,target_f,fps)}
+    if split then
+        split.physics = split.physics or {}
+        split.physics[owner] = batch
     end
 end
-
-local target_f = math_max(0, frame - eff_start)
-local states = local_step_world(world, target_f, fps)
-local st = states[body_id]
+local body_id = batch.ids[obj_idx]
+local spec = world.specs[body_id]
+if not spec then return end
+local st = batch.states[body_id]
+local sx,sy,nat_shape = spec.sx,spec.sy,spec.shape
+if split then
+    -- The split callback already added the child offset to obj.ox / obj.oy.
+    cur_x,cur_y = cur_x + obj.ox,cur_y + obj.oy
+end
 
 if btype_ui == 0 and st then
     if apply_pos then

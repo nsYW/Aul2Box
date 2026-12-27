@@ -1,5 +1,110 @@
 # Aul2Box Complete API Reference Manual
 
+## Unified API quick start
+
+Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 302 native registrations remain available.
+
+Use each line independently in an image effect. Gaussian radius is the standard deviation in pixels. Directional blur takes degrees and pixels. Vortex strength is in degrees and radius is a percentage of half the image height. Zero strength leaves the image unchanged.
+
+```lua
+local B = require("aul2box")
+B.blur("gaussian", {radius=20})
+B.blur("motion", {angle=45, length=50})
+B.warp("vortex", {strength=80})
+```
+
+Images and layers return a cache name, width and height, or `nil` on failure. Layer numbers start at 1. The raw current frame is read without additional effects. Use different cache names for simultaneous inputs.
+
+```lua
+local B = require("aul2box")
+local texture, w, h = B.source("layer", 3, "tone")
+local image = B.source("image", "D:/texture.png", "paper")
+if texture then
+    B.composite("laplacian", "object", "object", texture, {})
+end
+```
+
+Module aliases are listed below. Use `capabilities` to query features, `status` for a submission token and `clear` for the selected module’s `clear_cache` only. Missing modules or methods return `nil` and a reason. Unknown actions raise an error. Native calls preserve argument order and multiple returns. `prepare_*` only prepares requests.
+
+`core` · `gfx` · `audio` · `mesh3d` · `particlefx` · `smartfx` · `perfopt` · `colorio` · `compkit` · `textvec`
+
+```lua
+local B = require("aul2box")
+local caps, err = B.api.module("capabilities", "gfx")
+local r, g, b = B.color("from_hex", 0xff8040)
+local t = B.common.saturate(0.5)
+local u = B.motion("preset", 3, t, 0, 1, 1)
+```
+
+<details>
+<summary>Common functions and group actions</summary>
+
+<!-- lua-api -->
+
+- `B.common.clamp` · `B.common.saturate` · `B.common.lerp` · `B.common.rand01`
+- `B.common.motion_time` · `B.common.motion_ease` · `B.common.ease` · `B.common.centripetal_catmull_rom`
+- `B.common.hex_to_rgb` · `B.common.rgb_to_hex` · `B.common.oklab_lerp` · `B.common.rgb_to_oklab`
+- `B.common.earcut` · `B.common.clip_polygon_halfplane` · `B.common.quat_from_euler_zyx_deg` · `B.common.quat_rotate`
+- `B.common.external_map` · `B.common.dual_kawase_bloom` · `B.common.gpu_dispatch` · `B.common.capture_framebuffer`
+- `B.common.read_audio_block` · `B.common.ring_spectrum` · `B.common.dynamics2_new` · `B.common.dynamics2_step`
+
+| Lua | action |
+|---|---|
+| `B.api.module` | `has`, `list`, `capabilities`, `status`, `clear`, `check` |
+| `B.api.source` / `B.source` | `image`, `layer`, `cache`, `framebuffer`, `open`, `save`, `directory` |
+| `B.api.blur` / `B.blur` | `gaussian`, `motion`, `bokeh`, `shake`, `prepare` |
+| `B.api.warp` / `B.warp` | `vortex`, `lens`, `mobius`, `poincare`, `turbulence`, `ewa`, `mls`, `page_curl`, `displace` |
+| `B.api.composite` / `B.composite` | `laplacian`, `pigment`, `poisson`, `poisson_pixels`, `prepare_laplacian`, `prepare_roto`, `prepare_key`, `prepare_denoise`, `prepare_depth`, `prepare_flares` |
+| `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
+| `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
+| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
+| `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
+| `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
+| `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
+| `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
+| `B.api.palette` | `cluster`, `quantize`, `dither`, `blue`, `stbn` |
+| `B.api.lut` | `create`, `load`, `eval`, `export`, `fill`, `apply`, `parse`, `make`, `upload`, `render`, `prepare`, `set` |
+| `B.api.scope` | `stats`, `preferences`, `exr_layers`, `prepare`, `exr_select` |
+| `B.api.analysis` | `edges`, `components`, `distance`, `features`, `skeleton`, `persistence` |
+| `B.api.flow` | `compute`, `sample`, `stats`, `warp`, `prepare_retime`, `prepare_blur`, `prepare_uv` |
+| `B.api.tracking` | `homography`, `ransac`, `align`, `phase`, `prepare`, `prepare_stabilizer`, `project` |
+| `B.api.transform` | `dual_quat`, `pga`, `batch`, `slerp`, `squad`, `quat`, `euler`, `rotate` |
+| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance` |
+| `B.api.polygon` | `triangulate`, `clip`, `moments`, `geom_earcut`, `earcut_triangulate`, `cdt`, `boolean`, `voronoi`, `hull`, `offset`, `simplify`, `inset`, `orient2d`, `incircle`, `winding_2d`, `winding_3d` |
+| `B.api.shape` | `morph`, `hilbert`, `match`, `contour`, `svg`, `stroke`, `split`, `tiles`, `objects`, `prepare`, `prepare_svg`, `info` |
+| `B.api.text` | `msdf`, `outline`, `glyph`, `prepare`, `animate`, `glitch`, `beat` |
+| `B.api.mesh` | `load`, `skin`, `extrude`, `bevel`, `subdivide`, `geodesic`, `frames`, `view`, `info`, `preload`, `prepare_geometry`, `prepare_render` |
+| `B.api.spatial` | `build`, `raycast`, `morton`, `hilbert`, `sample`, `distance`, `combine` |
+| `B.api.deform` | `create`, `solve`, `points`, `puppet` |
+| `B.api.ik` | `solve`, `limited`, `two_bone` |
+| `B.api.animation` | `load`, `camera`, `free`, `entrance`, `grid`, `split` |
+| `B.api.layout` | `pack`, `graph`, `relax`, `wfc` |
+| `B.api.path` | `find`, `crowd`, `match` |
+| `B.api.sample` | `sphere`, `disk`, `ign`, `r2` |
+| `B.api.random` | `pcg`, `philox`, `uniform`, `create`, `next`, `float` |
+| `B.api.signal` | `fft`, `inverse`, `create`, `update`, `smooth`, `one_euro_create`, `one_euro_step` |
+| `B.api.dynamics` | `create`, `step`, `spring`, `new`, `advance` |
+| `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
+| `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
+| `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
+| `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
+| `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
+| `B.api.resource` | `destroy`, `is_valid`, `wrap`, `count`, `info`, `stats`, `purge`, `sse2`, `budget` |
+| `B.api.clipboard` | `get`, `set` |
+
+<!-- /lua-api -->
+
+</details>
+
+## Legacy reference numbering
+
 > The following index uses v1.0.0 numbering. RC4 adds two script files, seven menu entries and two native exports. See the [migration notes in Chinese](../zh-CN/CLASSIC_COMPATIBILITY.md).
 
 > **English** | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | [한국어](../ko/API_REFERENCE.md) | [Repository Home](../../README.md) | [User Manual](USER_MANUAL.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
@@ -20,7 +125,7 @@
   - [1.3 3D Vectors, Quaternions, Dual Quaternions & Dual Numbers (AD)](#13-3d-vectors-quaternions-dual-quaternions--dual-numbers-ad)
   - [1.4 Color Science, Physical Shading, Tone Mapping & 3D LUTs](#14-color-science-physical-shading-tone-mapping--3d-luts)
   - [1.5 Hashing, Counter PRNGs, Low-Discrepancy Sequences & Noise](#15-hashing-counter-prngs-low-discrepancy-sequences--noise)
-  - [1.6 60+ Analytic Easings, Splines, IK & Filters](#16-60-analytic-easings-splines-ik--filters)
+  - [1.6 Analytic Easings, Splines, IK & Filters](#16-analytic-easings-splines-ik--filters)
   - [1.7 Advanced Geometry, Motion Control & Continuum Physics](#17-advanced-geometry-motion-control--continuum-physics)
   - [1.8 High-Level GPU Shader Pipelines (`@Aul2Box_Shader` Bridge)](#18-high-level-gpu-shader-pipelines-aul2box_shader-bridge)
   - [1.9 Zero-GC Performance, Memory Pools & Profiling (`B.opt`)](#19-zero-gc-performance-memory-pools--profiling-bopt)
@@ -207,12 +312,13 @@ local B = load_aul2box()
 
 ---
 
-### 1.6 60+ Analytic Easings, Splines, IK & Filters
+### 1.6 Analytic Easings, Splines, IK & Filters
 
 | Signature / Table | Return | Description |
 |---|---|---|
 | `B.ease(id, t, b, c, d[, s, a, p, table_mode])` | `number` | Unified easing entry: `id` by name or integer `1..41`; `table_mode`: `"detarame"` (default) or `"original"` |
-| `B.easing` | `table` | Indexed by both `[1..41]` and string keys: 41 Penner easings (`linear`, `{in,out,inOut,outIn}{Quad,Cubic,Quart,Quint,Sine,Expo,Circ,Elastic,Back,Bounce}`) **+ 7 physical springs** (`spring`, `outSpring`, `inSpring`, `inOutSpring`, `critSpring`, `secondOrder`, `poleZero`) |
+| `B.motion_ease(obj, t, mode, id, slot, x1, y1, x2, y2)` | `number` | Mode `1` has 51 numbered choices. `00` holds until the end, `01` is linear and `02–50` are 49 nonlinear curves. Modes `2` and `3` use a shared slot and custom Bézier handles, respectively. |
+| `B.easing` | `table` | 41 indexed easings and seven additional names. `spring` aliases `outSpring` and `poleZero` aliases `secondOrder`. |
 | `B.ft_detarame` / `B.ft_original` | `table[1..41]` | 41-entry easing tables matching community `detarame` and `original` index orderings |
 | `B.centripetal_catmull_rom(t, p0x..p3z[, alpha])` | `x, y, z` | Scalar 3D Centripetal Catmull-Rom (`alpha=0.5`, cusp-free) |
 | `B.catmull_rom_eval(p0, p1, p2, p3, u[, alpha])` | `x, y, z` | Table-point `{x,y,z}` Catmull-Rom wrapper |

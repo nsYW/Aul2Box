@@ -13,6 +13,7 @@ SamplerState        g_samp_linear    : register(s0);
 RWTexture2D<float4> g_dst_tex        : register(u0);
 RWTexture2D<float>  g_half_depth_uav : register(u1);
 
+Texture2D<float> g_scene_depth : register(t4);
 cbuffer CBVolClouds : register(b0) {
     uint  width;
     uint  height;
@@ -33,7 +34,12 @@ cbuffer CBVolClouds : register(b0) {
     float4 sun_color_comp;
     float4 sky_color_frame;
     uint4  stbn_params; // x = has_stbn, y = frame_idx, z = half_w, w = half_h
+    uint source_mode;
+    uint depth_kind;
+    uint2 reserved;
 };
+#include "volume_input.hlsli"
+
 
 float sample_cloud_density(float3 p, float height_frac) {
     float3 wind = float3(sim_time * wind_speed * 0.14f, 0.0f, sim_time * wind_speed * 0.06f);
@@ -130,13 +136,21 @@ void cs_vol_clouds_half(uint3 dtid : SV_DispatchThreadID) {
     float  depth_acc       = 0.0f;
     float  depth_w         = 0.0f;
 
-    if (rd.y > 0.015f) {
+    float scene_z=volume_depth(g_scene_depth,depth_kind,uv);
+    float4 driver=float4(1,1,1,1);
+    if (source_mode!=0u) {
+        driver=volume_input(g_src_tex.SampleLevel(g_samp_linear,uv,0),source_mode);
+        rd=normalize(float3(rd.x,rd.y*0.35+0.6,rd.z));
+    }
+    if (rd.y > 0.015f && driver.a>0) {
         float t0 = (y_bot - cam_pos.y) / rd.y;
         float t1 = (y_top - cam_pos.y) / rd.y;
         t0 = clamp(t0, 0.0f, 18000.0f);
         t1 = clamp(t1, t0, 22000.0f);
 
         uint steps = clamp(march_steps, 16u, 96u);
+        // Cloud altitude is in metres, the scene uses one model unit per kilometre.
+        t1=min(t1,scene_z*1000/max(rd.z,0.001));
         float march_len = t1 - t0;
         if (march_len > 1.0f) {
             float dt = march_len / (float)steps;
@@ -150,6 +164,8 @@ void cs_vol_clouds_half(uint3 dtid : SV_DispatchThreadID) {
                 float3 p = cam_pos + rd * t;
                 float h_frac = saturate((p.y - y_bot) / slab_h);
                 float dens = sample_cloud_density(p, h_frac);
+                if (source_mode!=0u)
+                    dens=(dens+0.18*density_scale*coverage*h_frac*(1-h_frac))*driver.a;
 
                 if (dens > 0.001f) {
                     float sun_od = 0.0f;
@@ -192,7 +208,7 @@ void cs_vol_clouds_half(uint3 dtid : SV_DispatchThreadID) {
     cloud_alpha       *= horizon_fade;
     float mean_depth   = (depth_w > 1e-4f) ? saturate(depth_acc / depth_w) : 1.0f;
 
-    g_dst_tex[dtid.xy]        = au2_sanitize_hdr_color(float4(scattered_light, cloud_alpha));
+    g_dst_tex[dtid.xy]        = au2_sanitize_hdr_color(float4(scattered_light*driver.rgb, cloud_alpha));
     g_half_depth_uav[dtid.xy] = au2_sanitize_scalar(mean_depth);
 }
 
@@ -248,6 +264,13 @@ void cs_vol_clouds_upsample(uint3 dtid : SV_DispatchThreadID) {
     float4 cloud = (w_acc > 1e-5f) ? (cloud_acc / w_acc) : c_ref;
     float3 scattered_light = max(cloud.rgb, 0.0f);
     float  cloud_alpha     = saturate(cloud.a);
+    // Recheck silhouettes at full resolution to avoid half-resolution halos.
+    float coverage_limit=1;
+    if (source_mode!=0u) coverage_limit=volume_input(g_src_tex.Load(int3(dtid.xy,0)),source_mode).a;
+    if (depth_kind!=0u && volume_depth(g_scene_depth,depth_kind,uv)*1000<cloud_bottom*rd.z)
+        coverage_limit=0;
+    scattered_light*=coverage_limit;
+    cloud_alpha*=coverage_limit;
     float  transmittance   = 1.0f - cloud_alpha;
 
     float3 out_rgb;
@@ -257,8 +280,9 @@ void cs_vol_clouds_upsample(uint3 dtid : SV_DispatchThreadID) {
         out_rgb = scattered_light + src.rgb * transmittance;
         out_a   = saturate(cloud_alpha + src.a * transmittance);
     } else {
-        out_rgb = scattered_light + bg_sky * transmittance;
-        out_a   = 1.0f;
+        bool sky = source_mode==0u && (depth_kind==0u || volume_depth(g_scene_depth,depth_kind,uv)>200.0);
+        out_rgb = scattered_light + (sky ? bg_sky * transmittance : 0);
+        out_a   = sky ? 1.0f : cloud_alpha;
     }
 
     out_rgb *= exp2(clamp(exposure_ev, -8.0f, 8.0f));

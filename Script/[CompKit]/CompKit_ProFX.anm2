@@ -5,105 +5,230 @@
 --group@grp_rsmb:RSMB Motion Blur Settings,true
 --hide@grp_rsmb:comp_mode~=0
 --track@rsmb_shutter:Shutter Angle,0,720,180,1
+--hide@rsmb_shutter:comp_mode~=0
 --track@rsmb_samples:Samples,2,24,12,1
+--hide@rsmb_samples:comp_mode~=0
 --track@rsmb_sens:Sensitivity,0,4,1,0.01
+--hide@rsmb_sens:comp_mode~=0
 --track@rsmb_maxpx:Max Blur (px),1,192,64,1
+--hide@rsmb_maxpx:comp_mode~=0
 --track@rsmb_center:Center Weight,0.1,4,1,0.05
+--hide@rsmb_center:comp_mode~=0
 --select@rsmb_viz:rsmb::Output View=0,Final Motion Blur=0,Motion Vectors (HSV)=1,Occlusion Confidence=2
+--hide@rsmb_viz:comp_mode~=0
 --group@grp_retime:Flow Retime & Datamosh Settings,true
 --hide@grp_retime:comp_mode~=1
---select@rt_mode:Sub Mode=0,Bidirectional Flow Retime=0,Datamosh Advection=1
+--select@rt_mode:Sub Mode=0,Bidirectional Flow Retime=0,Datamosh Advection=1,Datamosh Block Tear=2
+--hide@rt_mode:comp_mode~=1
 --track@rt_blend:Blend T,0,1,0.5,0.005
---hide@rt_blend:rt_mode==1
+--hide@rt_blend:comp_mode~=1
+--hide@rt_blend:rt_mode~=0
 --track@rt_advect:Advect Scale,0,6,1.2,0.02
+--hide@rt_advect:comp_mode~=1
 --track@rt_refresh:Mosh Refresh,0,1,0.04,0.005
+--hide@rt_refresh:comp_mode~=1
 --hide@rt_refresh:rt_mode==0
 --track@rt_block:Macroblock Size,1,32,1,1
+--hide@rt_block:comp_mode~=1
 --hide@rt_block:rt_mode==0
 --track@rt_thresh:Motion Threshold,0,8,0.25,0.05
+--hide@rt_thresh:comp_mode~=1
 --hide@rt_thresh:rt_mode==0
 --check@rt_reset:Reset Datamosh,false
+--hide@rt_reset:comp_mode~=1
 --hide@rt_reset:rt_mode==0
 --group@grp_svgf:SVGF Temporal Denoise & Deflicker,true
 --hide@grp_svgf:comp_mode~=2
 --track@svgf_temp:Temporal Strength,0,1,0.85,0.01
+--hide@svgf_temp:comp_mode~=2
 --track@svgf_clamp:Ghost Clamp Sigma,0.5,4,1.75,0.05
+--hide@svgf_clamp:comp_mode~=2
 --track@svgf_spat:Spatial A-Trous,0,1,0.75,0.01
+--hide@svgf_spat:comp_mode~=2
 --track@svgf_sluma:Edge Luma Sigma,0.1,20,3.5,0.05
+--hide@svgf_sluma:comp_mode~=2
 --track@svgf_schrm:Edge Chroma Sigma,0.02,2,0.18,0.01
+--hide@svgf_schrm:comp_mode~=2
 --track@svgf_deflick:Deflicker,0,1,0.35,0.01
+--hide@svgf_deflick:comp_mode~=2
 --track@svgf_passes:Wavelet Passes,0,3,3,1
+--hide@svgf_passes:comp_mode~=2
 --track@svgf_maxh:Max History,2,32,16,1
+--hide@svgf_maxh:comp_mode~=2
 --group@grp_ibk:IBK Pro Chroma Keyer & Light-Wrap,true
 --hide@grp_ibk:comp_mode~=3
 --select@ibk_screen:Screen Type=0,Green Screen=0,Blue Screen=1,Custom Color=2
+--hide@ibk_screen:comp_mode~=3
 --color@ibk_col:Custom Screen,0x0ce60c
+--hide@ibk_col:comp_mode~=3
 --hide@ibk_col:ibk_screen~=2
 --track@ibk_bal:Screen Balance,0,1,0.5,0.01
+--hide@ibk_bal:comp_mode~=3
 --track@ibk_gain:Screen Gain,0.25,4,1.25,0.01
+--hide@ibk_gain:comp_mode~=3
 --track@ibk_cplate:Clean Plate Auto,0,1,0.85,0.01
+--hide@ibk_cplate:comp_mode~=3
 --track@ibk_cblk:Clip Black,0,0.95,0.1,0.005
+--hide@ibk_cblk:comp_mode~=3
 --track@ibk_cwht:Clip White,0.05,1,0.88,0.005
+--hide@ibk_cwht:comp_mode~=3
 --track@ibk_soft:Edge Softness,0,8,1,0.05
+--hide@ibk_soft:comp_mode~=3
 --track@ibk_despill:Despill (Oklab),0,1,0.9,0.01
+--hide@ibk_despill:comp_mode~=3
 --track@ibk_eext:Edge Extend,0,1,0.55,0.01
+--hide@ibk_eext:comp_mode~=3
 --track@ibk_choke:Edge Choke,-6,6,0,0.05
+--hide@ibk_choke:comp_mode~=3
 --track@ibk_wrap:Light-Wrap,0,2,0.25,0.01
+--hide@ibk_wrap:comp_mode~=3
 --track@ibk_wrad:Wrap Radius,1,32,6,0.5
+--hide@ibk_wrad:comp_mode~=3
 --color@ibk_wcol:Wrap Color,0xe6f2ff
+--hide@ibk_wcol:comp_mode~=3
 --select@ibk_view:ibk::Output View=0,Final Composite=0,Alpha Matte=1,Status Map=2,Despilled RGB=3,Auto Clean Plate=4
+--hide@ibk_view:comp_mode~=3
 --group@grp_flare:Optical Flares (HDR) Settings,true
 --hide@grp_flare:comp_mode~=4
 --track@fl_lx:Light X (%),-150,150,25,0.5
+--hide@fl_lx:comp_mode~=4
 --track@fl_ly:Light Y (%),-150,150,-20,0.5
+--hide@fl_ly:comp_mode~=4
 --trackgroup@fl_lx,fl_ly:FlareLightPos
 --track@fl_int:Intensity,0,12,1.25,0.02
+--hide@fl_int:comp_mode~=4
 --track@fl_scale:Optical Scale,0.1,4,1,0.02
+--hide@fl_scale:comp_mode~=4
 --track@fl_disp:Chromatic Disp,0,1,0.45,0.01
+--hide@fl_disp:comp_mode~=4
 --track@fl_anamo:Anamorphic Streak,0,4,0.85,0.02
+--hide@fl_anamo:comp_mode~=4
 --track@fl_star:Iris Starburst,0,4,0.9,0.02
+--hide@fl_star:comp_mode~=4
 --track@fl_blades:Aperture Blades,4,12,6,1
+--hide@fl_blades:comp_mode~=4
 --track@fl_rot:fl::Iris Rotation,-180,180,0,1
+--hide@fl_rot:comp_mode~=4
 --track@fl_ghost:Aperture Ghosts,0,4,1,0.02
+--hide@fl_ghost:comp_mode~=4
 --track@fl_hoop:Chromatic Hoop,0,4,0.65,0.02
+--hide@fl_hoop:comp_mode~=4
 --track@fl_dirt:Sensor Lens Dirt,0,3,0.55,0.02
+--hide@fl_dirt:comp_mode~=4
 --color@fl_tint:Light Tint,0xffe6c8
+--hide@fl_tint:comp_mode~=4
 --check@fl_only:Flare Only,false
+--hide@fl_only:comp_mode~=4
 --group@grp_zdef:Z-Defocus (Depth-Peel) Settings,true
 --hide@grp_zdef:comp_mode~=5
 --select@zd_src:Depth Source=0,Auto (Mesh3D/SmartFX/Radial)=0,Mesh3D Shared Depth=1,SmartFX Shared Depth=2,Luminance Depth=3,Radial Focus Depth=4
+--hide@zd_src:comp_mode~=5
 --check@zd_inv:Invert Depth,false
+--hide@zd_inv:comp_mode~=5
 --track@zd_focal:Focal Depth,0,1,0.25,0.005
+--hide@zd_focal:comp_mode~=5
 --track@zd_apert:Aperture,0.1,8,2,0.02
+--hide@zd_apert:comp_mode~=5
 --track@zd_maxcoc:Max CoC (px),1,48,18,0.5
+--hide@zd_maxcoc:comp_mode~=5
 --track@zd_blades:Iris Blades,0,12,6,1
+--hide@zd_blades:comp_mode~=5
 --track@zd_rot:zd::Iris Rotation,-180,180,0,1
+--hide@zd_rot:comp_mode~=5
 --track@zd_hboost:Bokeh Boost,0,4,0.85,0.05
+--hide@zd_hboost:comp_mode~=5
 --track@zd_cat:Cat's-Eye Vignette,0,2.5,0,0.02
+--hide@zd_cat:comp_mode~=5
 --track@zd_barrel:Lens Barrel Ratio,0.75,1.6,1.05,0.01
+--hide@zd_barrel:comp_mode~=5
 --track@zd_dscale:3D Depth Pivot,0.5,50,5,0.1
+--hide@zd_dscale:comp_mode~=5
 --select@zd_viz:zd::Output View=0,Final Z-Defocus=0,Depth Map=1,Signed CoC Heatmap=2
+--hide@zd_viz:comp_mode~=5
 --group@grp_stab:6-DOF Async Planar Stabilizer Settings,true
 --hide@grp_stab:comp_mode~=6
 --track@st_str:Smooth Strength,0,1,0.85,0.01
+--hide@st_str:comp_mode~=6
 --track@st_cut:Min Cutoff (Hz),0.05,8,0.45,0.02
+--hide@st_cut:comp_mode~=6
 --track@st_beta:Pan Speed Beta,0,2,0.05,0.005
+--hide@st_beta:comp_mode~=6
 --check@st_rot:Stabilize Rotation,true
+--hide@st_rot:comp_mode~=6
 --check@st_scale:Stabilize Scale,false
+--hide@st_scale:comp_mode~=6
 --check@st_shear:Stabilize Shear (6-DOF),true
+--hide@st_shear:comp_mode~=6
 --check@st_zoom:Auto Edge Zoom,true
+--hide@st_zoom:comp_mode~=6
 --track@st_maxz:Max Auto Zoom,1,2,1.25,0.01
+--hide@st_maxz:comp_mode~=6
 --hide@st_maxz:st_zoom==0
 --select@st_border:st::Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
+--hide@st_border:comp_mode~=6
 --check@st_reset:Reset Trajectory,false
+--hide@st_reset:comp_mode~=6
 --group@grp_pt:4-Point Planar Tracker Settings,true
 --hide@grp_pt:comp_mode~=7
 --select@pt_mode:Tracker Output=2,CornerPin Warp=0,Stabilize Plane=1,Quad Overlay=2
+--hide@pt_mode:comp_mode~=7
 --select@pt_border:pt::Border Mode=0,Clamp Edge=0,Mirror Reflect=1,Transparent Black=2
+--hide@pt_border:comp_mode~=7
 --check@pt_reset:Reset Tracking,false
+--hide@pt_reset:comp_mode~=7
 
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:comp_mode~=1
+--hide@grp_easing:rt_mode~=0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:comp_mode~=1
+--hide@ease_mode:rt_mode~=0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:comp_mode~=1
+--hide@ease_pick:rt_mode~=0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:comp_mode~=1
+--hide@ease_id:rt_mode~=0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:comp_mode~=1
+--hide@ease_slot:rt_mode~=0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:comp_mode~=1
+--hide@ease_x1:rt_mode~=0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:comp_mode~=1
+--hide@ease_y1:rt_mode~=0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:comp_mode~=1
+--hide@ease_x2:rt_mode~=0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:comp_mode~=1
+--hide@ease_y2:rt_mode~=0
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
-local params = B and B.native_params or function(t) return t end
+local rt_blend = rt_blend
+if comp_mode == 1 and rt_mode == 0 and ease_mode and ease_mode ~= 0 and B and B.motion_ease then
+    rt_blend = math.max(0, math.min(1, B.motion_ease(obj, rt_blend, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)))
+end
+
+-- obj.effect creates a fresh Dispatch effect on every frame. Keep the
+-- temporal history on the outer script instance, mode and split object.
+local function params(t)
+    local id=tonumber(obj.effect_id)
+    if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
+    local index=tonumber(obj.index) or 0
+    local key=((id % 2147483647)*65537 + index*17 + comp_mode) % 2147483647
+    t.instance_id=key+1
+    return B and B.native_params and B.native_params(t) or t
+end
 local ok_mod, sc = pcall(obj.module, "CompKit")
 local has_native = (ok_mod and type(sc) == "table" and type(sc.prepare_rsmb) == "function")
 

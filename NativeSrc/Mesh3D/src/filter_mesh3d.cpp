@@ -17,7 +17,6 @@ using namespace DirectX;
 namespace {
 
 constexpr DWORD kVerGroupMatrix = 2011000;
-constexpr DWORD kVerCameraSync  = 2011500;
 constexpr float kDegToRad       = 3.14159265358979323846f / 180.0f;
 constexpr float kRadToDeg       = 180.0f / 3.14159265358979323846f;
 
@@ -52,7 +51,7 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
         }
     }
 
-    if (!req.sync_au2_camera) return;
+    if (!req.sync_au2_camera || req.script_camera) return;
     if (ver < kVerCameraSync || !video->get_camera_mode || !video->get_camera_control_object || !video->edit) return;
 
     CAMERA_MODE cm = video->get_camera_mode();
@@ -83,15 +82,14 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
     double roll = read_cam_track(L"傾き",  0.0);
     double fov  = read_cam_track(L"視野角", static_cast<double>(req.cam_fov_deg));
 
-    req.cam_pos[0]    = static_cast<float>( cx) * inv_scale;
-    req.cam_pos[1]    = static_cast<float>(-cy) * inv_scale;
-    req.cam_pos[2]    = static_cast<float>(-cz) * inv_scale;
-    req.cam_target[0] = static_cast<float>( tx) * inv_scale;
-    req.cam_target[1] = static_cast<float>(-ty) * inv_scale;
-    req.cam_target[2] = static_cast<float>(-tz) * inv_scale;
+    req.set_host_view(float(cx),float(cy),float(cz),float(tx),float(ty),float(tz));
     req.cam_roll_deg  = static_cast<float>(roll);
     if (fov >= 10.0 && fov <= 130.0) {
         req.cam_fov_deg = static_cast<float>(fov);
+    }
+    if (video->scene && video->scene->height>0) {
+        req.focal_px = (fov>=1.0 && fov<179.0)
+            ? float(0.5*video->scene->height / std::tan(fov*0.008726646259971648)) : 1024.f;
     }
     req.use_explicit_cam = true;
 }
@@ -133,8 +131,8 @@ FILTER_ITEM_SELECT::ITEM g_tonemap_opts[] = {
 };
 
 FILTER_ITEM_GROUP  g_grp_model    = { L"Model & Canvas", true };
-FILTER_ITEM_TRACK  g_m3d_w        = { L"Width",           1280.0, 64.0,  4096.0, 8.0 };
-FILTER_ITEM_TRACK  g_m3d_h        = { L"Height",          720.0,  64.0,  4096.0, 8.0 };
+FILTER_ITEM_TRACK  g_m3d_w        = { L"Width",           1280.0, 64.0,  4096.0, 1.0 };
+FILTER_ITEM_TRACK  g_m3d_h        = { L"Height",          720.0,  64.0,  4096.0, 1.0 };
 FILTER_ITEM_SELECT g_m3d_src      = { L"Model Source",    0,      g_model_src_opts };
 FILTER_ITEM_FILE   g_m3d_file     = { L"Model File",      L"",    L"3D Models (*.glb;*.gltf;*.obj;*.pmd;*.pmx)\0*.glb;*.gltf;*.obj;*.pmd;*.pmx\0All Files (*.*)\0*.*\0" };
 FILTER_ITEM_FILE   g_m3d_vmd      = { L"Motion File (.vmd)", L"", L"MMD Motion (*.vmd)\0*.vmd\0All Files (*.*)\0*.*\0" };
@@ -157,7 +155,9 @@ FILTER_ITEM_TRACK  g_m3d_dq_twist = { L"DQ Skin Twist",   0.0,   -180.0, 180.0, 
 FILTER_ITEM_TRACK  g_m3d_morph_w  = { L"Morph Weight",    0.0,    0.0,   1.0,    0.01 };
 
 FILTER_ITEM_GROUP  g_grp_cam      = { L"Camera & AviUtl2 Sync", true };
+FILTER_ITEM_CHECK  g_m3d_mesh = { L"Draw Mesh in AviUtl2", true };
 FILTER_ITEM_CHECK  g_m3d_sync_cam = { L"Sync AviUtl2 Camera", true };
+FILTER_ITEM_TRACK  g_m3d_edit_roll = { L"Free View Roll (deg)", 0.0, -3600.0, 3600.0, 0.01 };
 FILTER_ITEM_TRACK  g_m3d_cam_sc   = { L"Camera Scale (px/u)", 256.0, 16.0, 2048.0, 1.0 };
 FILTER_ITEM_TRACK  g_m3d_yaw      = { L"Orbit Yaw",       25.0,  -360.0, 360.0,  0.5  };
 FILTER_ITEM_TRACK  g_m3d_pitch    = { L"Orbit Pitch",     18.0,  -85.0,  85.0,   0.5  };
@@ -173,7 +173,7 @@ FILTER_ITEM_TRACK  g_m3d_aniso    = { L"Anisotropy",      0.25,  -0.95,  0.95,  
 FILTER_ITEM_TRACK  g_m3d_coat     = { L"Clearcoat",       0.30,   0.0,   1.0,    0.01 };
 FILTER_ITEM_TRACK  g_m3d_coat_r   = { L"Clearcoat Rough", 0.12,   0.045, 1.0,    0.01 };
 FILTER_ITEM_TRACK  g_m3d_irid     = { L"Iridescence",     0.45,   0.0,   1.0,    0.01 };
-FILTER_ITEM_TRACK  g_m3d_film_nm  = { L"Film Thickness",  480.0,  100.0, 1200.0, 5.0  };
+FILTER_ITEM_TRACK  g_m3d_film_nm  = { L"Film Thickness",  480.0,  100.0, 1200.0, 1.0  };
 FILTER_ITEM_TRACK  g_m3d_nrm_str  = { L"Normal Strength", 1.0,    0.0,   3.0,    0.02 };
 FILTER_ITEM_TRACK  g_m3d_emiss    = { L"Emissive Boost",  1.0,    0.0,   16.0,   0.05 };
 
@@ -212,7 +212,7 @@ void* g_pbr_model_items[] = {
     &g_m3d_ibl_int, &g_m3d_ibl_rot, &g_m3d_shadow, &g_m3d_sh_soft, &g_m3d_sh_bias, &g_m3d_ao_str,
     &g_m3d_tonemap, &g_m3d_ev,
     &g_grp_end,
-    &g_m3d_gizmo_data,
+    &g_m3d_gizmo_data, &g_m3d_mesh, &g_m3d_edit_roll,
     nullptr
 };
 
@@ -308,6 +308,74 @@ void publish_pbr_3d_gizmos(FILTER_PROC_VIDEO* video, const RenderRequest& req) n
     }
 }
 
+// All models in a scene use 256 host pixels per GPU world unit. In particular
+// the projection's depth must not depend on an individual model's camera scale.
+bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderRequest req) {
+    const bool edit=video->get_camera_mode()==CAMERA_MODE::EDIT_VIEW;
+    if (!video->get_framebuffer_texture2d || !video->scene || !video->object ||
+        (!edit && !req.use_explicit_cam) || !video->get_camera_control_object) return false;
+    auto* fb=video->get_framebuffer_texture2d();
+    if (!fb || fb==object) return false;
+    const auto camera=video->get_camera_control_object();
+    if (!camera) return false;
+    req.scene_camera=reinterpret_cast<uintptr_t>(camera);
+    req.scene_layer=video->object->layer;
+    const float unit=req.au2_cam_scale;
+    const float scale=unit/256.f;
+    auto world=XMMatrixIdentity();
+    OBJECT_IMAGE_PARAM out{};
+    if (video->get_output_image_param &&
+        video->get_output_image_param(nullptr,0,&out,sizeof(out))) {
+        constexpr float rad=0.01745329252f;
+        world=XMMatrixTranslation(-out.cx/unit,out.cy/unit,out.cz/unit) *
+              XMMatrixScaling(out.sx,out.sy,out.sz) *
+              XMMatrixRotationRollPitchYaw(out.rx*rad,-out.ry*rad,-out.rz*rad) *
+              XMMatrixTranslation(out.x/unit,-out.y/unit,-out.z/unit);
+        req.opacity *= clamp_f(out.alpha,0,1);
+    }
+    if (req.has_group_matrix) world *= XMLoadFloat4x4(&req.group_matrix);
+    XMStoreFloat4x4(&req.group_matrix, world*XMMatrixScaling(scale,scale,scale));
+    req.has_group_matrix=true;
+    for (int i=0; i<3; ++i) {
+        // Never round-trip camera coordinates through the per-model scale.
+        req.cam_pos[i]=req.camera_in_pixels ? req.camera_pixels[i]/256.f : req.cam_pos[i]*scale;
+        req.cam_target[i]=req.camera_in_pixels ? req.camera_pixels[3+i]/256.f : req.cam_target[i]*scale;
+    }
+    if (edit && !g_gpu_renderer->editor_view(video,fb,req)) return false;
+    return g_gpu_renderer->render(fb,req);
+}
+
+bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn) {
+    const bool direct = req.host_mesh && req.sync_au2_camera && req.shading_mode == 0 &&
+        g_host_version.load(std::memory_order_relaxed) >= kVerCameraSync && video->draw_poly &&
+        video->get_camera_mode && video->get_camera_mode() != CAMERA_MODE::OFF &&
+        !(video->object && video->object->is_filter_object());
+    if (direct && render_scene(video,tex,req)) {
+        drawn=true;
+        if (video->set_default_anchor) video->set_default_anchor(0,0);
+        return true;
+    }
+    GpuRenderer::HostMesh mesh;
+    if (!g_gpu_renderer->render(tex, req, direct ? &mesh : nullptr)) return false;
+    // The renderer has restored D3D state and released its lock before host callbacks.
+    if (!mesh.vertices.empty()) {
+        mesh.sort_faces(req);
+        auto* fb = video->get_camera_mode()==CAMERA_MODE::EDIT_VIEW && video->get_framebuffer_texture2d
+            ? video->get_framebuffer_texture2d() : nullptr;
+        float opacity=req.opacity;
+        OBJECT_IMAGE_PARAM out{};
+        if (fb && video->get_output_image_param &&
+            video->get_output_image_param(nullptr,0,&out,sizeof(out))) opacity*=out.alpha;
+        const auto serial = fb && fb!=tex ? g_gpu_renderer->begin_editor_edges(fb) : 0;
+        drawn = video->draw_poly(VERTEX_TYPE::TRIANGLE_COLOR_NORM, mesh.vertices.data(),
+                                 static_cast<int>(mesh.vertices.size()), nullptr);
+        if (drawn && serial && video->get_framebuffer_texture2d()==fb)
+            g_gpu_renderer->resolve_editor_edges(fb,serial,opacity);
+        if (drawn && video->set_default_anchor) video->set_default_anchor(0, 0);
+    }
+    return true;
+}
+
 bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     S3D_FILTER_TRY
     if (!video || !video->get_image_texture2d || !g_gpu_renderer) return false;
@@ -359,6 +427,8 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     req.dq_twist     = safe_finite_f(g_m3d_dq_twist.value, 0.0f);
     req.morph_weight = clamp_f(safe_finite_f(g_m3d_morph_w.value, 0.0f), 0.0f, 1.0f);
 
+    req.host_mesh = g_m3d_mesh.value;
+    req.editor_roll_deg = safe_finite_f(g_m3d_edit_roll.value, 0.0f);
     req.sync_au2_camera = g_m3d_sync_cam.value;
     req.au2_cam_scale   = safe_finite_f(g_m3d_cam_sc.value, 256.0f);
     req.cam_yaw_deg     = safe_finite_f(g_m3d_yaw.value, 25.0f);
@@ -400,17 +470,29 @@ bool proc_video_pbr_model(FILTER_PROC_VIDEO* video) {
     req.exposure_ev     = safe_finite_f(g_m3d_ev.value, 0.0f);
     req.frame_index     = (video->object) ? video->object->frame : 0;
 
+    // Camera effects can override the timeline tracks.
+    // Query that very view through the SDK before entering the D3D lock.
+    if (req.host_mesh && req.sync_au2_camera && g_host_version.load(std::memory_order_relaxed)>=kVerCameraSync &&
+        video->get_camera_mode && video->get_camera_mode()==CAMERA_MODE::ON && video->exec_effect) {
+        struct ViewScope {
+            RenderRequest* saved=camera_query;
+            ~ViewScope() { camera_query=saved; }
+        } scope;
+        camera_query=&req;
+        video->exec_effect(L"Mesh3DView@Aul2Box_Shader",nullptr,0,nullptr);
+    }
     apply_aviutl2_camera_and_group_sync(video, req);
 
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
-    bool ok = g_gpu_renderer->render(tex, req);
+    bool drawn = false;
+    bool ok = render_to_host(video, tex, req, drawn);
 
     if (g_host_version.load(std::memory_order_relaxed) >= kVerUserDataSafe && video->userdata) {
         static_cast<Mesh3DInstanceData*>(video->userdata)->frames_drawn++;
     }
     publish_pbr_3d_gizmos(video, req);
 
-    return ok;
+    return ok && !drawn;
     S3D_FILTER_CATCH(false)
 }
 
@@ -465,8 +547,14 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     receipt.status = aul2_dispatch::failed;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
-    receipt.complete(g_gpu_renderer->render(tex, req));
-    return true;
+    bool drawn = false;
+    receipt.complete(render_to_host(video, tex, req, drawn));
+    // obj.effect() may return control to Lua, which would otherwise draw the image again.
+    if (drawn && video->set_image_data) {
+        const PIXEL_RGBA clear{};
+        video->set_image_data(&clear, 1, 1);
+    }
+    return !drawn;
     S3D_FILTER_CATCH(true)
 }
 

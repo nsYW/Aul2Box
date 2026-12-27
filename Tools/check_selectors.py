@@ -6,6 +6,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from audit_controls import Header
 from verify_all import (
     SCRIPT2_EXTS,
     LuaJITVM,
@@ -116,6 +117,11 @@ function testcase(key,val,extra,profile)
     end
     _G._AU2_DIR_CACHE=nil
     _G._AU2_PNG_SAVED=nil
+    if profile=="entry" or profile=="staggered-entry" then
+      obj.time=.1
+      obj.frame=math.floor(obj.framerate*.1)
+      if profile=="staggered-entry" then obj.track1=0 end
+    end
     if profile=="export" then
       local info=obj.getinfo
       obj.getinfo=function(k) if k=="saving" then return true end;return info(k) end
@@ -159,6 +165,8 @@ return "ok"
 # Valid host prerequisites for selectors behind an early return. These
 # settings never supply the control under test. The script must read it.
 PROFILES = {
+    "基本3D立体": {"sdf_tonemap": "prim_kind=8,sdf_override=1"},
+    "ハーフトーン抜": {"pm_coverage": "hm_preset=1,pm_shape=3"},
     "動感ブラー": {"*": "mb_preset=3,ab_chroma=110"},
     "旧画像処理": {"*": "cv_legacy=1"},
     "シネマ調色": {"cp_rgb_op": "cc_preset=2,cp_preset=13", "cp_spl_ch": "cc_preset=2,cp_preset=12"},
@@ -185,12 +193,14 @@ PROFILES = {
 }
 PARTICLE = {n for p, n, _, _ in N.values() if p.name == "@Aul2Box_Particle.anm2" and n != "粒子本体"}
 controls_with_fixture = {
+    "pm_coverage",
     "ab_ctype",
     "cv_kind",
     "cp_rgb_op",
     "cp_spl_ch",
     "ccl_conn",
     "tonemap",
+    "sdf_tonemap",
     "po_blend",
     "po_sub",
     "po_tgt",
@@ -228,6 +238,7 @@ controls_with_fixture = {
     "shp_join",
 }
 CHECK_PROFILES = {
+    "画素3D展開": ("p3_preset=4,gc_faces=1", "fixture"),
     "旧画像処理": ("cv_kind=1", "fixture"),
     "伸縮と変形": ("sd_mode=3,ap_manual=1", "fixture"),
     "3Dモデル": ("fmt_mode=2,sync_cam=0,render_style=0,res_w=64,res_h=64", "fixture"),
@@ -242,6 +253,10 @@ CHECK_PROFILES = {
     "可変動画": ('vm_file="fixture.avi"', "fixture"),
 }
 CHECK_BRANCHES = {
+    "sdf_bg_trans": "prim_kind=8,sdf_override=1",
+    "p3_nodes": "p3_preset=0,p3_mode=2",
+    "p3_edges": "p3_preset=0,p3_mode=2",
+    "p3_surface": "p3_preset=0,p3_mode=2",
     "tx_tr_tm": "ta_cat=1,tx_mode=6",
     "tx_tr_hid": "ta_cat=1,tx_mode=6",
     "tx_cu_fade": "ta_cat=1,tx_mode=7,tx_dur=2",
@@ -303,15 +318,42 @@ with args.report.open("x", encoding="utf-8-sig", newline="") as f:
             results.append(record)
             return ok and int(msg) > 0
 
+        header = Header(body)
+
+        def contexts(key):
+            # Set all required ancestors together, including the main panel selector.
+            allowed = {k: values for k, values in (header.constraints(key) or {}).items()
+                       if values and header.kinds.get(k) in ("select", "check", "checksection")}
+            if not allowed:
+                return
+            defaults = {k: values[0] for k, values in allowed.items()}
+            states = [defaults] + [dict(defaults, **{k: v}) for k, values in allowed.items() for v in values[1:]]
+            for state in states:
+                opts = ",".join(f"{k}={v}" for k, v in state.items())
+                if key in ("tt_fit", "tt_blend"):
+                    opts += ',tt_img1="tone.png"'
+                if key in CHECK_BRANCHES:
+                    opts += "," + CHECK_BRANCHES[key]
+                if key == "bg_trans":
+                    yield opts + "," + CHECK_PROFILES["3Dモデル"][0], "fixture"
+                else:
+                    yield opts, "particle" if n in PARTICLE else None
+
         missing = defaultdict(list)
         for k, t, num in trials:
             if not execute(k, t, num) and k != "-":
+                if k == "ease_mode" and n.endswith("登場"):
+                    profile = "staggered-entry" if n == "ランダム間隔で落ちながら登場" else "entry"
+                    if execute(k, t, num, "", profile):
+                        continue
                 if n in PARTICLE or (n in PROFILES and k in controls_with_fixture):
                     setup = PROFILES.get(n, {})
                     opts = setup.get(k, setup.get("*", ""))
                     profile = "particle" if n in PARTICLE else "fixture"
                     if execute(k, t, num, opts, profile):
                         continue
+                if any(execute(k, t, num, opts, profile) for opts, profile in contexts(k)):
+                    continue
                 missing[k].append((t, num))
         # Probe each controlling mode only once, then apply successful settings to its children.
         core = sorted(set(missing))
@@ -348,7 +390,7 @@ with args.report.open("x", encoding="utf-8-sig", newline="") as f:
             for key, default in re.findall(r"(?m)^--check@(\w+):[^,\n]+,(1|true)\s*$", body):
                 check_count += 1
                 candidates = [(CHECK_BRANCHES[key], None)] if key in CHECK_BRANCHES else options
-                for opts, profile in candidates:
+                for opts, profile in [*contexts(key), *candidates]:
                     if execute(key, "on", default, opts, profile):
                         off = "0" if default == "1" else "false"
                         execute(key, "off", off, opts, profile)

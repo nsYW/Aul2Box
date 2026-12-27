@@ -389,7 +389,7 @@ std::vector<ShaderCase> build_flagship_cases() {
             W,H,W,H, mode,style,blend,.35f, 4,1,14,1, 8,18,0,13,
             0,end,1,1, 1,1,1,1, .06f,.39f,1,0, 2,34,1,0,
             -42,0,0,.85f, 42,0,1,0},label});
-        cases.back().cbuf.resize(96);
+        cases.back().cbuf.resize(108);
         cases.back().cbuf[39] = std::max(1.f,style);
         cases.back().cbuf[43] = .55f;
     };
@@ -399,6 +399,11 @@ std::vector<ShaderCase> build_flagship_cases() {
     stroke("energy_flame",3,3,1,2);
     cases.back().cbuf[32] = 0;
     stroke("energy_path",4,2,1,0);
+    for (int count : {1,3,6}) {
+        stroke(count==1?"noise_arc1":count==3?"noise_arc3":"noise_arc6",3,7,1,0);
+        auto& cb=cases.back().cbuf;
+        cb[32]=0; cb[39]=2; cb[51]=float(count); cb[55]=16;
+    }
     cases.back().cbuf[28] = 3;
     cases.back().cbuf[38] = .6f;
     cases.back().cbuf[40] = 8;
@@ -429,6 +434,18 @@ std::vector<ShaderCase> build_flagship_cases() {
     dual("noise_layered_fire",3,6,23,0);
     dual("noise_layered_fire_t1",3,6,23,0);
     cases.back().cbuf[7]+=1.f/30;
+    constexpr const char* burn_names[] = {
+        "flame_sweep", "flame_radius", "flame_multi", "flame_mask",
+        "film_sweep", "film_radius", "film_multi", "film_mask",
+        "flame_alpha", "film_mask_reverse"
+    };
+    for (int i=0; i<10; ++i) {
+        const float path = i>=8 ? 3.f : static_cast<float>(i%4);
+        const float film = (i>=4 && i<=7) || i==9 ? 1.f : 0.f;
+        cases.push_back({"[Aul2Box_Pack]/@Aul2Box_Fracture.anm2", "fbm_burn_blackbody", false, true, true, 0,0,0,0,0,
+            {.43f,49,.55f,14,3400,2.4f,0,-1,101,path,film,5,W,H,.37f,.45f,
+             .98f,.45f,.09f,1,i==8 ? 1.f : 0.f,i==9 ? 1.f : 0.f,0,0}, burn_names[i]});
+    }
     constexpr auto motion = "[Aul2Box_Pack]/@Aul2Box_Motion.anm2";
     for (float angle : {0.55f, -0.55f}) {
         cases.push_back({motion, "ps_mot_split_tear", false, true, true, 0,0,0,0,0,
@@ -437,6 +454,10 @@ std::vector<ShaderCase> build_flagship_cases() {
     }
     cases.push_back({motion, "ps_mot_sv_shade", false, true, true, 0,0,0,0,0,
         {W,H,0,.55f,120,.35f,0,0,0,40,0,0}, "scroll_front"});
+    cases.push_back({motion, "ps_mot_sv_shade", false, true, true, 0,0,0,0,0,
+        {W,H,2,.55f,120,.35f,0,0,0,40,.0833f,0}, "vortex_55"});
+    cases.push_back({motion, "ps_mot_sv_shade", false, true, true, 0,0,0,0,0,
+        {W,H,2,1,120,0,0,1,0,40,-.4f,0}, "vortex_reverse_unlit"});
     constexpr auto lens = "[Aul2Box_Pack]/@Aul2Box_Lens.anm2";
     for (float aa : {0.0f, 1.0f}) {
         cases.push_back({lens, "conformal_local_ps", false, true, true, 0,0,0,0,0,
@@ -486,15 +507,42 @@ std::vector<ShaderCase> build_flagship_cases() {
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "glint_local_ps", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.6f, 1.2f, 20.0f, 4.0f, 0.35f, 0.35f, 1.0f, 0.92f, 0.80f, 0.0f } });
 
+    for (float tail : {0.f, 1.f, 2.f, 3.f}) {
+        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "crush_scan", false, true, true, 0, 0, 0, 0, 0,
+            { W, H, 190.f, .75f, 0.f, .65f, 1.f, tail, .03f, .44f, 0.f, 0.f } });
+    }
+    cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_lens_slide", false, true, true, 0, 0, 0, 0, 0,
+        { W, H, .48f, .05f, .5f, .5f, -.7f, .1f, -1.f, 0.f, .7f, 0.f, .35f, .55f, .3f, 2.f,
+          1.f, .3f, .6f, .684137f, .25f, 8.f, 5.f, 1.f, 0.f, 0.f, 0.f, 0.f } });
+    // At a completed cut, offsets must move only the incoming card by exactly 16 pixels.
+    for (float shift : {-.125f, .125f}) {
+        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_lens_slide", false, true, true, 0, 0, 0, 0, 0,
+            { W,H,1.f,0.f, .5f,.5f,-1.f,0.f, -1.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f,
+              1.f,0.f,1.f,1.f, 0.f,1.f,0.f,1.f, shift,0.f,0.f,0.f }, shift < 0 ? "lens_bounce" : "lens_elastic" });
+        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Transition.scn2", "scn_whip_warp", false, true, true, 0, 0, 0, 0, 0,
+            { W,H,1.f,0.f, 1.f,0.f,0.f,0.f, 1.f/.65f,0.f,shift,0.f }, shift < 0 ? "whip_bounce" : "whip_elastic" });
+    }
+
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "polygon_bokeh_hdr", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 6.0f, 6.0f, 0.2f, 1.25f, 1.0f, 0.0f } });
 
+    cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "gauss_sep_1d", false, true, true, 0, 0, 0, 0, 0,
+        { 1.f/W, 0.f, 20.f/std::sqrt(2.f), 1.f }, "api_gaussian" });
+    cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "motion_blur_hdr", false, true, true, 0, 0, 0, 0, 0,
+        { W, H, 2.f, 50.f, .70710678f, .70710678f, .2f, 24.f, 0.f, 8.f, 0.f, 0.f }, "api_motion" });
+    cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Lens.anm2", "organic_warps_hdr", false, true, true, 0, 0, 0, 0, 0,
+        { W,H,7,0,.55f,4,0,0,.5f,.5f,1,0,0,0,0,0,0,0,1,1,1.3962634f,2,0,0 }, "api_vortex" });
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "motion_blur_hdr", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 0.0f, 8.0f, 0.5f, 0.5f, 0.0f, 12.0f, 1.0f, 1.0f, 0.0f, 0.0f } });
 
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Blur.anm2", "ep_bilateral_gpu", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 3.0f, 0.25f, 0.0f, 0.0f, 1.0f, 0.0f } });
 
+    for (float color : {0.f, 1.f}) {
+        cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "ps_screentone_toon", false, true, true, 0, 0, 0, 0, 0,
+            { W, H, 4.f, 6.f, 8.f, 0.f, .65f, 2.f, 0.f, 1.6f, .26f, 1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 4.f, 1.f, color, 0.f },
+            color == 0.f ? "toon_manga_ink" : "toon_manga_color" });
+    }
     cases.push_back({ "[Aul2Box_Pack]/@Aul2Box_Stylize.anm2", "npr_vhs_local", false, true, true, 0, 0, 0, 0, 0,
         { W, H, 1.2f, 2.5f, 0.35f, 0.2f, 0.15f, 0.25f } });
 
@@ -764,6 +812,8 @@ int main(int argc, char** argv) {
 
         std::unordered_map<const ShaderSource*, ComPtr<ID3DBlob>> bytecode;
         std::vector<double> noise_energy;
+        double tone_ink_energy = -1.0;
+        std::vector<double> burn_energies;
         // Execute every shader case
         for (const auto& sc : cases) {
             auto fit = file_cache.find(sc.file_rel);
@@ -830,10 +880,16 @@ int main(int argc, char** argv) {
 
                 D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(kTestW), static_cast<float>(kTestH), 0.0f, 1.0f };
                 ID3D11RenderTargetView* rtvs[1] = { rtv.Get() };
-                ID3D11ShaderResourceView* srvs[3] = { composite ? ink_srv.Get() : srv0.Get(), srv1.Get(), srv2.Get() };
+                ID3D11ShaderResourceView* srvs[5] = { composite ? ink_srv.Get() : srv0.Get(), srv1.Get(), srv2.Get(), nullptr, nullptr };
+                if (std::strcmp(sc.entry,"ps_screentone_toon")==0) {
+                    srvs[3] = ink_srv.Get();
+                    srvs[4] = solid_srv.Get();
+                }
                 ID3D11SamplerState* samps[1] = { sampler0.Get() };
                 const bool tear = std::strcmp(sc.entry, "ps_mot_split_tear") == 0;
                 if (tear) srvs[0] = solid_srv.Get();
+                const bool burn = std::strcmp(sc.entry, "fbm_burn_blackbody")==0;
+                if (burn) srvs[1] = srv0.Get();
                 const bool spread = std::strcmp(sc.entry,"energy_spread")==0;
                 if (spread) srvs[0] = distance_srv.Get();
                 if (std::strcmp(sc.entry,"energy_shade")==0) srvs[1] = distance_srv.Get();
@@ -852,17 +908,17 @@ int main(int argc, char** argv) {
                 raw_ctx->OMSetBlendState(composite ? over.Get() : nullptr, nullptr, 0xFFFFFFFFu);
                 raw_ctx->VSSetShader(fs_vs.Get(), nullptr, 0);
                 raw_ctx->PSSetShader(ps.Get(), nullptr, 0);
-                raw_ctx->PSSetShaderResources(0, 3, srvs);
+                raw_ctx->PSSetShaderResources(0, 5, srvs);
                 raw_ctx->PSSetSamplers(0, 1, samps);
                 raw_ctx->PSSetConstantBuffers(0, 1, cbs);
 
                 raw_ctx->Draw(3, 0);
 
                 // Unbind immediately to keep D3D11 Debug Layer spotless
-                ID3D11ShaderResourceView* null_srvs[3] = {};
+                ID3D11ShaderResourceView* null_srvs[5] = {};
                 ID3D11RenderTargetView* null_rtvs[1] = {};
                 ID3D11Buffer* null_cbs[1] = {};
-                raw_ctx->PSSetShaderResources(0, 3, null_srvs);
+                raw_ctx->PSSetShaderResources(0, 5, null_srvs);
                 raw_ctx->PSSetConstantBuffers(0, 1, null_cbs);
                 raw_ctx->OMSetRenderTargets(1, null_rtvs, nullptr);
 
@@ -874,6 +930,36 @@ int main(int argc, char** argv) {
                     st = analyze_fp16_buffer(
                         static_cast<const uint16_t*>(mapped.pData), kTestW, kTestH, mapped.RowPitch);
                     exec_ok = exec_ok && save_frame(case_name, mapped, kTestW, kTestH);
+                    if ((std::strcmp(sc.entry,"scn_lens_slide")==0 || std::strcmp(sc.entry,"scn_whip_warp")==0)
+                            && sc.cbuf[2] == 1.f) {
+                        const float shift = sc.cbuf.size()==12 ? sc.cbuf[10] : sc.cbuf[24];
+                        const int dx = shift > 0 ? 16 : -16;
+                        for (int y=0; y<int(kTestH); ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (int x=0; x<int(kTestW); ++x) {
+                                int sx=x+dx;
+                                if (sx < 0) sx=-sx-1;
+                                if (sx >= int(kTestW)) sx=2*int(kTestW)-1-sx;
+                                for (int k=0; k<4; ++k) {
+                                    const float expected=f16_to_f32(card1[(y*kTestW+sx)*4+k]);
+                                    if (std::abs(f16_to_f32(row[x*4+k])-expected)>0.0005f) exec_ok=false;
+                                }
+                            }
+                        }
+                    }
+                    if (burn) {
+                        for (double prior : burn_energies)
+                            exec_ok = exec_ok && std::abs(st.sum_abs-prior)>1e-3;
+                        burn_energies.push_back(st.sum_abs);
+                    }
+                    if (std::strcmp(case_name, "toon_manga_ink") == 0)
+                        tone_ink_energy = st.sum_abs;
+                    if (std::strcmp(case_name, "toon_manga_color") == 0) {
+                        const double delta = std::abs(st.sum_abs - tone_ink_energy);
+                        exec_ok = exec_ok && tone_ink_energy > 0.0 && delta > 1e-3;
+                        std::printf("  [INFO] manga ink vs color energy delta=%.6f\n", delta);
+                    }
                     if (std::strcmp(sc.entry,"energy_shade")==0) {
                         auto alpha = [&](unsigned x, unsigned y) {
                             auto p = static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch;
@@ -903,6 +989,46 @@ int main(int argc, char** argv) {
                         exec_ok = exec_ok && mid[(kTestW/2)*4+3] == ink[3] &&
                                   st.alpha_pos_px > kTestW*kTestH/3 && st.alpha_pos_px < kTestW*kTestH*95/100;
                     }
+                    if (std::strcmp(case_name,"vortex_reverse_unlit")==0) {
+                        // Compare the GPU footprint to an independent 64-sample
+                        // integration of the inverse map along the radial axis.
+                        const auto read = [&](int x,int y) {
+                            x = std::clamp(x,0,int(kTestW)-1);
+                            y = std::clamp(y,0,int(kTestH)-1);
+                            return double(f16_to_f32(card0[(y*kTestW+x)*4]));
+                        };
+                        const auto sample = [&](double u, double v) {
+                            int x = int(std::floor(u)), y = int(std::floor(v));
+                            u-=x; v-=y;
+                            return (read(x,y)*(1-u)+read(x+1,y)*u)*(1-v) +
+                                   (read(x,y+1)*(1-u)+read(x+1,y+1)*u)*v;
+                        };
+                        double filtered=0, nearest=0;
+                        size_t n=0;
+                        const double R=kTestH*.5;
+                        for (uint32_t y=0; y<kTestH; ++y) {
+                            const auto* row=reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData)+y*mapped.RowPitch);
+                            for (uint32_t x=0; x<kTestW; ++x) {
+                                double dx=x+.5-kTestW*.5, dy=y+.5-R;
+                                double r=std::sqrt(dx*dx+dy*dy);
+                                if (r<6 || r>R*.77) continue;
+                                const auto lookup = [&](double radius) {
+                                    double u=1-radius/R;
+                                    double a=std::atan2(dy,dx)-sc.cbuf[10]*(R-radius)*u*u*(3-2*u);
+                                    return sample(kTestW*.5-.5+r*std::cos(a),R-.5+r*std::sin(a));
+                                };
+                                double ref=0;
+                                for (int j=0;j<64;++j) ref+=lookup(r+(j+.5)/64-.5)/64;
+                                nearest+=std::abs(ref-lookup(r));
+                                filtered+=std::abs(ref-f16_to_f32(row[x*4]));
+                                ++n;
+                            }
+                        }
+                        std::printf("  [INFO] vortex MAE vs radial reference, single=%.6f filtered=%.6f\n",
+                                    nearest/double(n),filtered/double(n));
+                        exec_ok = exec_ok && n>0 && filtered < nearest*.5;
+                    }
                     if (tear) {
                         // Bound the entire wavy seam, then check the untouched border on both sides.
                         const float angle = sc.cbuf[3];
@@ -926,6 +1052,23 @@ int main(int argc, char** argv) {
                         }
                         std::printf("  [INFO] 25%% dot coverage: %.6f\n", sum/4096);
                         exec_ok = exec_ok && std::abs(sum/4096 - 0.25) < 0.015;
+                    }
+                    if (std::strcmp(sc.entry, "crush_scan") == 0 && (sc.cbuf[7] == 0.f || sc.cbuf[7] == 3.f)) {
+                        double max_error = 0.0;
+                        unsigned active = 0;
+                        for (unsigned y = kTestH / 2; y < kTestH; ++y) {
+                            const auto* row = reinterpret_cast<const uint16_t*>(
+                                static_cast<const uint8_t*>(mapped.pData) + y*mapped.RowPitch);
+                            for (unsigned x = 0; x < kTestW; ++x) {
+                                const double alpha = f16_to_f32(row[4*x+3]);
+                                if (alpha > 0) ++active;
+                                const double gray = alpha * (128.0 / 255.0);
+                                for (unsigned c = 0; c < 3; ++c) {
+                                    max_error = std::max(max_error, std::abs(f16_to_f32(row[4*x+c])-gray));
+                                }
+                            }
+                        }
+                        exec_ok = exec_ok && max_error < .001 && ((active == 0) == (sc.cbuf[7] == 3.f));
                     }
                     if (std::strcmp(sc.entry, "ps_polygon_coverage") == 0) {
                         // Brute force in double precision, without shader tile rejection.

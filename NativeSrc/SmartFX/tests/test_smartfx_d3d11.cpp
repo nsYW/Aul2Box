@@ -202,13 +202,13 @@ bool save_file(const std::string& path, const Bytes& data) {
 }
 
 // 1. Dynamic-HW FP16 Super-Resolution Identity/Scale Model: out = Mul(input, 1.0h)
-bool create_sr_fp16_model(const std::string& path) {
-    auto c1 = make_fp16_initializer("c_one", { 1 }, { float_to_half(1.0f) });
+bool create_sr_fp16_model(const std::string& path, int height=-1, int width=-1, float gain=1.f) {
+    auto c1 = make_fp16_initializer("c_one", { 1 }, { float_to_half(gain) });
     auto n0 = make_node("Mul", { "input", "c_one" }, { "output" });
     auto m  = make_model("sr_fp16",
                          { n0 }, { c1 },
-                         { make_value_info("input", 10, { 1, 3, -1, -1 }) },
-                         { make_value_info("output", 10, { 1, 3, -1, -1 }) });
+                         { make_value_info("input", 10, { 1, 3, height, width }) },
+                         { make_value_info("output", 10, { 1, 3, height, width }) });
     return save_file(path, m);
 }
 
@@ -1015,6 +1015,30 @@ int wmain(int argc, wchar_t** argv) {
         check_model_meta(p_rife, 2, 3, 1, "Multi-IO Inspector classified RIFE as RifeFrameInterp (3-in/1-out)");
         check_model_meta(p_sam2, 3, 3, 1, "Multi-IO Inspector classified SAM2 as Sam2Prompt (3-in/1-out)");
         check_model_meta(p_lama, 4, 2, 1, "Multi-IO Inspector classified LaMa as LamaInpaint (2-in/1-out)");
+
+        // A non-unit gain distinguishes successful inference from a silent fallback.
+        for (auto [height, width] : {std::pair{8, 8}, std::pair{8, -1}, std::pair{-1, 8}}) {
+            const auto path = std::string(tmp_dir) + "smartfx_dims_" +
+                              std::to_string(height) + "_" + std::to_string(width) + ".onnx";
+            CHECK(onnx_pb::create_sr_fp16_model(path, height, width, 0.5f), "Build small ONNX model");
+            g_call = MockModCall{};
+            g_call.str_args[0] = path;
+            fn_inspect(&mp);
+            CHECK(g_call.res_table_int["valid"] == 1 &&
+                  (height < 0 || g_call.res_table_int["in_height"] == height) &&
+                  (width < 0 || g_call.res_table_int["in_width"] == width), "Preserve fixed ONNX axes");
+            upload_fp16(raw_ctx, hdr_tex.Get(), std::vector<Pixel4f>(kW*kH, Pixel4f{0.8f,0.6f,0.4f,1.f}));
+            g_call = MockModCall{};
+            g_call.num_args = {1.0,0.35,0.75,0.80,1.0,0.0,512.0,8.0,0.0};
+            g_call.str_args[5] = path;
+            find_mod_fn(L"prepare_anime4k")(&mp);
+            CHECK(g_call.res_int > 0 && dispatch_token(g_call.res_int, 6), "Run small ONNX model");
+            auto result = readback_fp16(raw_ctx, hdr_tex.Get(), staging_tex.Get());
+            CHECK(result.size() == kW*kH && std::all_of(result.begin(), result.end(), [](const Pixel4f& px) {
+                return std::abs(px.r-.4f)<.01f && std::abs(px.g-.3f)<.01f && std::abs(px.b-.2f)<.01f;
+            }), "Fixed and mixed ONNX inputs produce half intensity across the frame");
+            DeleteFileA(path.c_str());
+        }
 
         // 5b. Live GPU FP16 cs_pack_nchw -> Zero-Copy D3D11<->D3D12 DML -> cs_unpack_nchw Round-Trip!
         {

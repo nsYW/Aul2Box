@@ -7,60 +7,124 @@
 --group@grp_pga:螺旋設定,true
 --hide@grp_pga:cam_mode~=0
 --check@pg_auto_time:時間連動,0
+--hide@pg_auto_time:cam_mode~=0
 --track@pg_prog:進行度,0,100,50,0.1
+--hide@pg_prog:cam_mode~=0
 --hide@pg_prog:pg_auto_time==1
 --select@pg_ease:カーブ=2,直線=0,滑らか=1,3次緩急=2,5次緩急=3,正弦=4,指数出=5
+--hide@pg_ease:cam_mode~=0
 --track@pg_dx:移動X,-5000,5000,320,1
+--hide@pg_dx:cam_mode~=0
 --track@pg_dy:移動Y,-5000,5000,-120,1
+--hide@pg_dy:cam_mode~=0
 --track@pg_dz:移動Z,-5000,5000,-240,1
+--hide@pg_dz:cam_mode~=0
 --trackgroup@pg_dx,pg_dy,pg_dz:終端移動
 --track@pg_rx:回転X,-360,360,0,0.5
+--hide@pg_rx:cam_mode~=0
 --track@pg_ry:回転Y,-720,720,45,0.5
+--hide@pg_ry:cam_mode~=0
 --track@pg_rz:回転Z,-360,360,0,0.5
+--hide@pg_rz:cam_mode~=0
 --trackgroup@pg_rx,pg_ry,pg_rz:終端回転
 --track@pg_fov_shift:画角差,-60,60,0,0.2
+--hide@pg_fov_shift:cam_mode~=0
 
 --group@grp_orb:周回設定,true
 --hide@grp_orb:cam_mode~=1
 --track@orb_yaw:方位角,-3600,3600,0,0.5
+--hide@orb_yaw:cam_mode~=1
 --track@orb_pitch:仰角,-89,89,15,0.2
+--hide@orb_pitch:cam_mode~=1
 --track@orb_dist:距離率,10,500,100,0.5
+--hide@orb_dist:cam_mode~=1
 --track@orb_speed:周回速,-360,360,24,0.5
+--hide@orb_speed:cam_mode~=1
 --track@orb_tx:目標X,-5000,5000,0,1
+--hide@orb_tx:cam_mode~=1
 --track@orb_ty:目標Y,-5000,5000,0,1
+--hide@orb_ty:cam_mode~=1
 --track@orb_tz:目標Z,-5000,5000,0,1
+--hide@orb_tz:cam_mode~=1
 --trackgroup@orb_tx,orb_ty,orb_tz:目標ズレ
 --track@orb_spring_hz:バネ周,0,12,0,0.1
+--hide@orb_spring_hz:cam_mode~=1
 --track@orb_zeta:減衰比,0.1,2.0,0.85,0.02
+--hide@orb_zeta:cam_mode~=1
 
 --group@grp_vmd:VMD設定,true
 --hide@grp_vmd:cam_mode~=2
 --file@vmd_file:VMD指定
+--hide@vmd_file:cam_mode~=2
 --track@vmd_fps:基準FPS,15,120,30,0.5
+--hide@vmd_fps:cam_mode~=2
 --track@vmd_offset:開始ズレ,-10000,10000,0,1
+--hide@vmd_offset:cam_mode~=2
 --track@vmd_scale:座標倍率,1,200,40,0.5
+--hide@vmd_scale:cam_mode~=2
 --check@vmd_add_mode:相対加算,0
+--hide@vmd_add_mode:cam_mode~=2
 
 --group@grp_handy:首振り設定,true
 --hide@grp_handy:cam_mode~=3
 --track@hc_pan:水平角,-3600,3600,15,0.2
+--hide@hc_pan:cam_mode~=3
 --track@hc_tilt:垂直角,-1800,1800,0,0.2
+--hide@hc_tilt:cam_mode~=3
 --track@hc_roll:軸回転,-3600,3600,0,0.2
+--hide@hc_roll:cam_mode~=3
 --track@hc_dist:距離補正,-5000,5000,0,1
+--hide@hc_dist:cam_mode~=3
 --track@hc_fov:画角変化,-60,60,0,0.2
+--hide@hc_fov:cam_mode~=3
 
 --group@grp_track:追従設定,true
 --hide@grp_track:cam_mode~=4
 --track@tr_layer:対象層,1,100,1,1
+--hide@tr_layer:cam_mode~=4
 --track@tr_hz:追従Hz,0,20,4.5,0.1
+--hide@tr_hz:cam_mode~=4
 --track@tr_zeta:追従減衰,0.1,2.5,0.9,0.02
+--hide@tr_zeta:cam_mode~=4
 --track@tr_fol:本体連動,0,100,0,1
+--hide@tr_fol:cam_mode~=4
 --track@tr_ox:補正X,-5000,5000,0,1
+--hide@tr_ox:cam_mode~=4
 --track@tr_oy:補正Y,-5000,5000,0,1
+--hide@tr_oy:cam_mode~=4
 --track@tr_oz:補正Z,-5000,5000,0,1
+--hide@tr_oz:cam_mode~=4
 --trackgroup@tr_ox,tr_oy,tr_oz:目標補正
 --track@tr_wt:適用率,0,100,100,0.5
+--hide@tr_wt:cam_mode~=4
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:cam_mode>2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:cam_mode>2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:cam_mode>2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:cam_mode>2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:cam_mode>2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:cam_mode>2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:cam_mode>2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:cam_mode>2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:cam_mode>2
+--hide@ease_y2:ease_mode~=3
+--hide@pg_ease:ease_mode~=0
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_abs   = math.abs
 local math_atan  = math.atan
 local math_cos   = math.cos
@@ -177,6 +241,7 @@ ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
 
 local mode = math_floor(clamp(cam_mode, 0, 4, 0))
 local t_now = clamp(obj.time, 0.0, 1e6, 0.0)
+if (mode == 1 or mode == 2) and ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local total_t = clamp(obj.totaltime, 1e-4, 1e6, 1.0)
 local fps = clamp(obj.framerate, 1.0, 1000.0, 60.0)
 
@@ -185,7 +250,9 @@ if mode == 0 then
     raw_u = clamp(raw_u, 0.0, 1.0, 0.0)
     local ez = math_floor(clamp(pg_ease, 0, 5, 2))
     local u = raw_u
-    if ez == 1 then
+    if ease_mode ~= 0 and B and B.motion_ease then
+        u = B.motion_ease(obj, raw_u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    elseif ez == 1 then
         u = raw_u * raw_u * (3.0 - 2.0 * raw_u)
     elseif ez == 2 then
         u = (B and B.ease_in_out_cubic) and B.ease_in_out_cubic(raw_u) or (raw_u < 0.5 and 4*raw_u^3 or 1 - (-2*raw_u+2)^3/2)
@@ -445,42 +512,86 @@ end
 --group@grp_in:慣性設定,true
 --hide@grp_in:shk_mode~=0
 --track@sh_amp_x:X振幅,0,1000,28,0.5
+--hide@sh_amp_x:shk_mode~=0
 --track@sh_amp_y:Y振幅,0,1000,28,0.5
+--hide@sh_amp_y:shk_mode~=0
 --trackgroup@sh_amp_x,sh_amp_y:XY振幅
 --track@sh_amp_z:Z振幅,0,1000,14,0.5
+--hide@sh_amp_z:shk_mode~=0
 --track@sh_amp_rot:回転幅,0,45,2.2,0.05
+--hide@sh_amp_rot:shk_mode~=0
 --track@sh_pan:水平角揺れ,0,45,0,0.1
+--hide@sh_pan:shk_mode~=0
 --track@sh_tilt:垂直角揺れ,0,45,0,0.1
+--hide@sh_tilt:shk_mode~=0
 --trackgroup@sh_pan,sh_tilt:視線角揺れ
 --track@sh_fov:FOV揺れ,0,60,0,0.1
+--hide@sh_fov:shk_mode~=0
 --track@sh_freq:基本周,0.2,30,4.2,0.1
+--hide@sh_freq:shk_mode~=0
 --track@sh_per_jit:周期不規則%,0,100,0,0.5
+--hide@sh_per_jit:shk_mode~=0
 --track@sh_octaves:層数,1,5,3,1
+--hide@sh_octaves:shk_mode~=0
 --track@sh_decay:減衰率,0,10,0,0.05
+--hide@sh_decay:shk_mode~=0
 --track@sh_couple:目標連動,0,100,65,1
+--hide@sh_couple:shk_mode~=0
 --track@sh_seed:乱数種,0,9999,101,1
+--hide@sh_seed:shk_mode~=0
 
 --group@grp_ph:手持設定,true
 --hide@grp_ph:shk_mode~=1
 --track@cph_drift:呼吸揺れ,0,300,18,0.5
+--hide@cph_drift:shk_mode~=1
 --track@cph_jitter:微振動,0,100,4.5,0.2
+--hide@cph_jitter:shk_mode~=1
 --track@cph_dutch:傾き角,-45,45,3.5,0.1
+--hide@cph_dutch:shk_mode~=1
 --track@cph_breath_hz:呼吸周,0.05,4,0.42,0.02
+--hide@cph_breath_hz:shk_mode~=1
 --track@cph_seed:手持種,1,9999,314,1
+--hide@cph_seed:shk_mode~=1
 
 --group@grp_imu:IMU読込設定,true
 --hide@grp_imu:shk_mode~=2
 --file@imu_file:IMUログ指定
+--hide@imu_file:shk_mode~=2
 --track@imu_pan:水平補正,-360,360,0,0.5
+--hide@imu_pan:shk_mode~=2
 --track@imu_tilt:垂直補正,-180,180,0,0.5
+--hide@imu_tilt:shk_mode~=2
 --track@imu_s0:開始位置%,0,100,0,0.1
+--hide@imu_s0:shk_mode~=2
 --track@imu_s1:終了位置%,0,100,100,0.1
+--hide@imu_s1:shk_mode~=2
 --track@imu_sx:X倍率,-1000,1000,100,1
+--hide@imu_sx:shk_mode~=2
 --track@imu_sy:Y倍率,-1000,1000,100,1
+--hide@imu_sy:shk_mode~=2
 --track@imu_sz:Z倍率,-1000,1000,100,1
+--hide@imu_sz:shk_mode~=2
 --trackgroup@imu_sx,imu_sy,imu_sz:XYZ倍率
 --check@imu_norm:倍率正規化,1
+--hide@imu_norm:shk_mode~=2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_abs   = math.abs
 local math_atan  = math.atan
 local math_cos   = math.cos
@@ -644,6 +755,7 @@ local rx, ry, rz = vec3_norm(vec3_cross(ux, uy, uz, fx, fy, fz))
 ux, uy, uz = vec3_norm(vec3_cross(fx, fy, fz, rx, ry, rz))
 
 local t_now   = clamp(obj.time, 0.0, 1e6, 0.0)
+if ease_mode ~= 0 and B and B.motion_time then t_now = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
 local total_t = clamp(obj.totaltime, 1e-4, 1e6, 1.0)
 local mode    = math_floor(clamp(shk_mode, 0, 2, 0) + 0.5)
 
@@ -665,7 +777,7 @@ if mode == 0 then
     local ph_j = ((sd * 0.4142135623) % 1.0) * TWO_PI
     local t_eff = t_now + (per_jit / math_max(0.2, f0)) * 0.45 * (math_sin(TWO_PI * (f0 * 0.23) * t_now + ph_j) + 0.5 * math_cos(TWO_PI * (f0 * 0.41) * t_now + ph_j * 1.7))
 
-    local env = math_exp(-dec * t_now)
+    local env = math_exp(-dec * math_max(t_now, 0.0))
     local sx, sy, sz, sr, spn, stl, sfv = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     local wsum, gain, freq = 0.0, 1.0, f0
     for k = 1, oct do
@@ -967,24 +1079,39 @@ end
 --group@grp_atg:追従設定,true
 --hide@grp_atg:act_mode~=0
 --track@atg_slot:目標枠,1,16,1,1
+--hide@atg_slot:act_mode~=0
 --track@atg_hz:バネ周,0.1,20,3.5,0.1
+--hide@atg_hz:act_mode~=0
 --track@atg_zeta:減衰比,0.1,2.5,0.9,0.02
+--hide@atg_zeta:act_mode~=0
 --track@atg_follow_cam:本体連動,0,100,0,1
+--hide@atg_follow_cam:act_mode~=0
 --track@atg_pos_delay_ms:本体遅延ms,-3000,3000,0,1
+--hide@atg_pos_delay_ms:act_mode~=0
 --track@atg_tgt_delay_ms:視点遅延ms,-3000,3000,0,1
+--hide@atg_tgt_delay_ms:act_mode~=0
 --track@atg_pos_wt:本体重み%,0,100,0,0.5
+--hide@atg_pos_wt:act_mode~=0
 --track@atg_tgt_wt:視点重み%,0,100,100,0.5
+--hide@atg_tgt_wt:act_mode~=0
 --check@atg_rot_inh:回転(Roll)継承,0
+--hide@atg_rot_inh:act_mode~=0
 --track@atg_off_x:補正X,-5000,5000,0,1
+--hide@atg_off_x:act_mode~=0
 --track@atg_off_y:補正Y,-5000,5000,0,1
+--hide@atg_off_y:act_mode~=0
 --track@atg_off_z:補正Z,-5000,5000,0,1
+--hide@atg_off_z:act_mode~=0
 --trackgroup@atg_off_x,atg_off_y,atg_off_z:目標補正
 --track@atg_weight:適用率,0,100,100,0.5
+--hide@atg_weight:act_mode~=0
 
 --group@grp_bus:保存設定,true
 --hide@grp_bus:act_mode==0
 --hide@grp_bus:act_mode==3
 --track@cph_slot:保存枠,1,16,1,1
+--hide@cph_slot:act_mode==0
+--hide@cph_slot:act_mode==3
 --track@cph_off_x:加算X,-5000,5000,0,1
 --hide@cph_off_x:act_mode~=2
 --track@cph_off_y:加算Y,-5000,5000,0,1
@@ -996,14 +1123,49 @@ end
 --group@grp_tour:多点巡回設定,true
 --hide@grp_tour:act_mode~=3
 --track@tr_target:ターゲット,1,16,1,0.01
+--hide@tr_target:act_mode~=3
 --track@tr_count:巡回枠数,2,16,4,1
+--hide@tr_count:act_mode~=3
 --track@tr_dist:カメラ距離,0,10000,0,1
+--hide@tr_dist:act_mode~=3
 --select@tr_interp:補間方式=1,直線=0,滑らか(CR)=1
+--hide@tr_interp:act_mode~=3
 --select@tr_ease:区間緩急=0,なし=0,滑らか=1,3次緩急=2,正弦=3
+--hide@tr_ease:act_mode~=3
 --check@tr_loop:ループ巡回,0
+--hide@tr_loop:act_mode~=3
 --track@tr_follow:本体連動%,0,100,100,0.5
+--hide@tr_follow:act_mode~=3
 --check@tr_rot_inh:回転継承,0
+--hide@tr_rot_inh:act_mode~=3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:act_mode~=3
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:act_mode~=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:act_mode~=3
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:act_mode~=3
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:act_mode~=3
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:act_mode~=3
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:act_mode~=3
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:act_mode~=3
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:act_mode~=3
+--hide@ease_y2:ease_mode~=3
+--hide@tr_ease:ease_mode~=0
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_exp   = math.exp
@@ -1103,10 +1265,12 @@ local function read_bus_slot(slot_id, cur_f, delay_ms, fps)
     local src = k_slot or c_slot or t_slot
     if type(src) ~= "table" then return nil end
     local sfps = clamp(src.fps, 1.0, 240.0, fps)
-    return sample_history_slot(src, cur_f + delay_ms * 0.001 * sfps)
+    if k_slot then cur_f = require("aul2box").bus.history_frame(k_slot, obj, cur_f) end
+    if cur_f then return sample_history_slot(src, cur_f + delay_ms * 0.001 * sfps) end
 end
 
 local function eval_tour_ease(u, ez)
+    if ease_mode ~= 0 and B and B.motion_ease then return B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
     u = clamp(u, 0.0, 1.0, 0.0)
     if ez == 1 then
         return u * u * (3.0 - 2.0 * u)

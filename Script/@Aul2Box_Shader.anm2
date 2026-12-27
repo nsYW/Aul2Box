@@ -6237,3 +6237,13 @@ float4 page_curl_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return pcl_san4(float4(fLit * fa, fa));
 }
 ]]
+
+@Mesh3DView
+--hidemenu
+--information:Mesh3D camera parameters for the current viewport
+if obj.getoption("camera_mode")~=0 then
+    local ok,mesh=pcall(obj.module,"Mesh3D")
+    if ok and mesh and type(mesh.capture_view)=="function" then
+        mesh.capture_view(obj.getoption("camera_param"))
+    end
+end

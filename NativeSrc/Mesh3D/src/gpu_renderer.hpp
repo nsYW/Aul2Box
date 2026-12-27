@@ -1,6 +1,8 @@
 #pragma once
 
 #include "scene_types.hpp"
+#include "editor_orbit.hpp"
+#include "scene_trace.hpp"
 #include "vmd_loader.hpp"
 #include "hdri_loader.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
@@ -20,12 +22,26 @@ public:
     bool            preload_model_cpu(const std::wstring& path);
     MeshInfoSummary get_mesh_info_cpu(const std::wstring& path);
 
-    bool render(ID3D11Texture2D* target_tex, const RenderRequest& req);
+    struct HostMesh {
+        std::vector<VERTEX_COLOR_NORM> vertices;
+        void sort_faces(const RenderRequest&);
+        void append(const CpuModelData&, const std::vector<Vertex3D>&, const DualQuatPalette&,
+                    const RenderRequest&, const DirectX::XMMATRIX&, bool ground);
+    };
+    bool render(ID3D11Texture2D* target_tex, const RenderRequest& req, HostMesh* host = nullptr);
 
+    void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
+    void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned);
+    bool finish_scene(ID3D11Texture2D*,uintptr_t,int,SceneOptions);
+    void load_editor_views(const wchar_t* path);
+    bool editor_view(FILTER_PROC_VIDEO*,ID3D11Texture2D*,RenderRequest&);
+    uint64_t begin_editor_edges(ID3D11Texture2D* target);
+    void resolve_editor_edges(ID3D11Texture2D* target, uint64_t serial, float opacity);
     void     clear_cache();
     uint64_t evict_memory(int pressure_level);
     void     shutdown();
 
+    ID3D11ShaderResourceView* acquire_ibl(ID3D11Device*, const Aul2RenderStamp*, Aul2SceneLighting*) const;
     ID3D11ShaderResourceView* get_last_depth_srv() const noexcept;
     ID3D11ShaderResourceView* get_last_normal_srv() const noexcept;
     bool                      get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
@@ -36,6 +52,40 @@ public:
 
 private:
     Aul2RenderStamp m_depth_stamp{};
+    Aul2SceneLighting m_scene_light{};
+    struct ScenePass {
+        Aul2RenderStamp stamp{};
+        uintptr_t camera=0;
+        uintptr_t target=0;
+        int layer=0;
+        bool transparent=false;
+        float ao=0, radius=0;
+        EditorView editor{};
+        std::pair<ProceduralMeshType,int64_t> priority{};
+        bool continues(const RenderRequest& req,ID3D11Texture2D* destination,bool editing) const {
+            const auto& now=aul2box_bus::current_render;
+            return stamp.valid && now.valid && camera==req.scene_camera && target==reinterpret_cast<uintptr_t>(destination)
+                && layer<req.scene_layer && (editor.focal_px>0)==editing &&
+                aul2box_bus::same_render(now,&stamp);
+        }
+    } m_scene_pass;
+    std::unordered_map<int,EditorOrbit> m_orbits;
+    uint64_t m_project=0;
+    SceneBatch m_pending;
+    SceneTrace m_trace;
+    bool accepts_control(ID3D11Texture2D*,uintptr_t,int) const;
+    bool render_locked(ID3D11Texture2D*,const RenderRequest&,HostMesh*,const SceneBatch*,bool);
+    struct ProjectionProbe;
+    std::shared_ptr<ProjectionProbe> m_probe;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_backdrop;
+    struct EditorEdges {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> image[2];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view[2];
+        uint64_t bytes=0;
+    } m_edges;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_ps_edges;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_cb_edges;
+    uint64_t m_edge_serial=0;
     static constexpr uint32_t kIblEnvSize    = 256u;
     static constexpr uint32_t kIblIrradSize  = 32u;
     static constexpr uint32_t kIblSpecSize   = 128u;
@@ -49,6 +99,14 @@ private:
         bool operator!=(const FileStamp& o) const noexcept { return !(*this == o); }
     };
 
+    struct MapEntry {
+        FileStamp stamp{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        uint64_t bytes=0,used=0;
+    };
+    std::unordered_map<std::wstring,MapEntry> m_maps;
+    uint64_t m_map_bytes=0;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> material_map_locked(const std::wstring& path);
     struct CpuCachedModel {
         FileStamp                     stamp{};
         uint64_t                      last_tick = 0;
@@ -68,6 +126,7 @@ private:
     };
 
     struct GpuModel {
+        std::shared_ptr<const CpuModelData> geometry;
         std::vector<DirectX::XMFLOAT3> submesh_centers;
         FileStamp                               stamp{};
         uint64_t                                last_tick = 0;
@@ -97,10 +156,10 @@ private:
     void release_rt_resources_locked();
     void release_ibl_resources_locked();
     bool ensure_oit_locked();
-    bool ensure_lists_locked();
+    bool ensure_lists_locked(bool scene=false);
     bool draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& model,
         const DirectX::XMMATRIX& world, const RenderRequest& req, bool skin,
-        uint32_t bones, int& draws);
+        uint32_t bones, int& draws, bool persistent, bool append);
     bool ensure_render_targets_locked(uint32_t width, uint32_t height);
     bool create_default_textures_locked();
     bool create_shadow_map_locked();
@@ -175,6 +234,7 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_ds_opaque;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_ds_blend;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_scene_write, m_scene_strict, m_scene_read;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_ds_none;
 
     Microsoft::WRL::ComPtr<ID3D11BlendState>          m_bs_opaque;
@@ -218,7 +278,8 @@ private:
         Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
-        uint32_t capacity=0;
+        uint32_t capacity=0, pixels=0;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> opaque;
     } m_lists;
     struct Transparency {
         Microsoft::WRL::ComPtr<ID3D11PixelShader> accumulate, resolve;

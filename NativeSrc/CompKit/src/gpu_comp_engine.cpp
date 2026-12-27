@@ -865,7 +865,7 @@ CompGpuEngine::TemporalInstance* CompGpuEngine::prepare_temporal_frame_locked(
     ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
     ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
     uint64_t instance_key, uint32_t w, uint32_t h, int frame,
-    bool& out_has_prev, bool& out_same_frame, bool keep_older) {
+    bool& out_has_prev, bool& out_same_frame, bool keep_older, int max_gap) {
 
     out_has_prev   = false;
     out_same_frame = false;
@@ -894,16 +894,20 @@ CompGpuEngine::TemporalInstance* CompGpuEngine::prepare_temporal_frame_locked(
     FrameSlot& cur_slot  = inst.slots[inst.curr_idx];
     FrameSlot& prev_slot = inst.slots[1 - inst.curr_idx];
 
+    auto follows = [frame,max_gap](const FrameSlot& slot) {
+        const int64_t delta=int64_t(frame)-slot.frame;
+        return slot.valid && delta>0 && delta<=max_gap;
+    };
     if (cur_slot.valid && cur_slot.frame == frame) {
         out_same_frame = true;
-        out_has_prev   = prev_slot.valid && int64_t(prev_slot.frame) + 1 == frame;
+        out_has_prev   = follows(prev_slot);
     } else if (keep_older && prev_slot.valid && prev_slot.frame == frame &&
                inst.older.valid && int64_t(inst.older.frame) + 1 == frame) {
         // The current input is refreshed below. Never feed a future frame to flow.
         std::swap(prev_slot, inst.older);
         inst.older.valid = false;
         out_has_prev = true;
-    } else if (cur_slot.valid && int64_t(cur_slot.frame) + 1 == frame) {
+    } else if (follows(cur_slot)) {
         if (keep_older && prev_slot.valid) std::swap(prev_slot, inst.older);
         inst.curr_idx = 1 - inst.curr_idx;
         out_has_prev  = true;
@@ -1270,12 +1274,15 @@ bool CompGpuEngine::run_retime_mosh_locked(
     uint64_t inst_key, uint32_t w, uint32_t h, int frame, const RetimeMoshParams& p) {
 
     bool has_prev = false, same_frame = false;
-    TemporalInstance* inst = prepare_temporal_frame_locked(ctx, guard, src_tex, src_srv, inst_key, w, h, frame, has_prev, same_frame, p.mode == 0);
+    TemporalInstance* inst = prepare_temporal_frame_locked(ctx, guard, src_tex, src_srv, inst_key, w, h, frame, has_prev, same_frame, p.mode == 0, p.mode==0 ? 1 : 4);
     if (!inst) return false;
 
-    if (!compute_optical_flow_locked(ctx, guard, *inst, has_prev, w, h, frame)) return false;
-
-    const int mode = clamp_i(p.mode, 0, 1);
+    const int mode = clamp_i(p.mode, 0, 2);
+    if (mode != 2 && !compute_optical_flow_locked(ctx, guard, *inst, has_prev, w, h, frame)) return false;
+    if (inst->mosh_mode != mode) {
+        inst->mosh_valid = false;
+        inst->mosh_mode = mode;
+    }
 
     if (mode == 0) {
         const FrameSlot& curr_slot = inst->slots[inst->curr_idx];
@@ -1328,7 +1335,16 @@ bool CompGpuEngine::run_retime_mosh_locked(
         m_vram_used_bytes += inst->mosh_accum.bytes;
     }
 
-    if (p.reset_mosh || !has_prev) {
+    if (!inst->mosh_prior || inst->mosh_prior.width != w || inst->mosh_prior.height != h) {
+        m_vram_used_bytes -= (std::min)(m_vram_used_bytes, inst->mosh_prior.bytes);
+        inst->mosh_prior.reset();
+        evict_lru_to_budget_locked(static_cast<uint64_t>(w) * h * 8ULL, inst->key);
+        if (!create_gpu_tex_locked(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,inst->mosh_prior)) return false;
+        m_vram_used_bytes += inst->mosh_prior.bytes;
+        inst->mosh_valid = false;
+    }
+    if (p.reset_mosh || !has_prev || !inst->mosh_valid) {
+        inst->mosh_prior_valid = false;
         inst->mosh_valid = false;
     }
 
@@ -1338,7 +1354,7 @@ bool CompGpuEngine::run_retime_mosh_locked(
     CBFlowRetimeMosh cb{};
     cb.width         = w;
     cb.height        = h;
-    cb.mode          = 1u;
+    cb.mode          = static_cast<uint32_t>(mode);
     cb.advect_scale  = clamp_f(p.advect_scale, 0.0f, 6.0f);
     cb.refresh_rate  = clamp_f(p.refresh_rate, 0.0f, 1.0f);
     cb.block_size    = clamp_f(p.block_size, 1.0f, 64.0f);
@@ -1346,10 +1362,25 @@ bool CompGpuEngine::run_retime_mosh_locked(
     cb.has_prev      = (has_prev && inst->mosh_valid) ? 1u : 0u;
     cb.has_bidir     = 0u;
 
+    if (same_frame && !inst->mosh_prior_valid) cb.has_prev = 0;
+    ScopedTex vectors;
+    if (mode == 2 && cb.has_prev) {
+        const uint32_t block = static_cast<uint32_t>(std::round((std::max)(8.f,cb.block_size)));
+        const uint32_t bw = (w+block-1)/block, bh = (h+block-1)/block;
+        vectors = acquire_tex_locked(bw,bh,DXGI_FORMAT_R16G16_FLOAT,inst_key);
+        if (!vectors) return false;
+        cb.block_size = static_cast<float>(block);
+        cb.pad1 = static_cast<float>(frame & 0xffffff);
+        cb.mode = 3;
+        ID3D11ShaderResourceView* pairs[2] = {src_srv, inst->slots[1-inst->curr_idx].color.srv.Get()};
+        ID3D11UnorderedAccessView* result[1] = {vectors->gpu.uav.Get()};
+        dispatch_cs_locked(ctx,guard,m_cs_flow_retime_mosh.Get(),&cb,sizeof(cb),pairs,2,result,1,bw,bh,false);
+        cb.mode = 2;
+    }
     ID3D11ShaderResourceView* srvs[6] = {
         src_srv,
-        inst->mosh_accum.srv.Get(),
-        m_shared_flow.srv.Get(),
+        same_frame ? inst->mosh_prior.srv.Get() : inst->mosh_accum.srv.Get(),
+        vectors ? vectors->gpu.srv.Get() : m_shared_flow.srv.Get(),
         m_shared_conf.srv.Get(),
         m_shared_flow.srv.Get(),
         m_shared_conf.srv.Get()
@@ -1358,9 +1389,12 @@ bool CompGpuEngine::run_retime_mosh_locked(
     dispatch_cs_locked(ctx, guard, m_cs_flow_retime_mosh.Get(), &cb, sizeof(cb), srvs, 6, uavs_acc, 1, w, h, true);
 
     if (!same_frame || !inst->mosh_valid) {
-        ctx->CopyResource(inst->mosh_accum.tex.Get(), mosh_out->gpu.tex.Get());
-        inst->mosh_valid = true;
+        inst->mosh_prior_valid = cb.has_prev != 0;
+        std::swap(inst->mosh_prior,inst->mosh_accum);
     }
+    // Re-evaluate edits from the previous frame, never the prior draw of this frame.
+    ctx->CopyResource(inst->mosh_accum.tex.Get(), mosh_out->gpu.tex.Get());
+    inst->mosh_valid = true;
 
     CBFlowRetimeMosh cb_copy{};
     cb_copy.width     = w;

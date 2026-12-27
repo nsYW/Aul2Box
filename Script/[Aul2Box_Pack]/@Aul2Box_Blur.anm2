@@ -609,80 +609,149 @@ end
 --group@grp_bk:薄レンズ設定,true
 --hide@grp_bk:lb_preset~=0
 --select@bk_kernel:ボケ核=0,多角絞り=0,ガウス分離=1
+--hide@bk_kernel:lb_preset~=0
 --select@bokeh_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--hide@bokeh_blades:lb_preset~=0
 --hide@bokeh_blades:bk_kernel~=0
 --track@bokeh_radius:ボケ幅,1,120,16,0.5
+--hide@bokeh_radius:lb_preset~=0
 --hide@bokeh_radius:bk_kernel~=0
 --track@bokeh_rot:回転角,-180,180,0,0.5
+--hide@bokeh_rot:lb_preset~=0
 --hide@bokeh_rot:bk_kernel~=0
 --hide@bokeh_rot:bokeh_blades==0
 --track@bokeh_boost:玉強調,0,5,1.5,0.05
+--hide@bokeh_boost:lb_preset~=0
 --hide@bokeh_boost:bk_kernel~=0
 --track@bokeh_catseye:口径食,0,100,0,0.5
+--hide@bokeh_catseye:lb_preset~=0
 --hide@bokeh_catseye:bk_kernel~=0
 --track@bokeh_fringe:色収差,0,100,0,0.5
+--hide@bokeh_fringe:lb_preset~=0
 --hide@bokeh_fringe:bk_kernel~=0
 --track@gauss_rx:水平σX,0,200,12,0.2
+--hide@gauss_rx:lb_preset~=0
 --hide@gauss_rx:bk_kernel~=1
 --track@gauss_ry:垂直σY,0,200,12,0.2
+--hide@gauss_ry:lb_preset~=0
 --hide@gauss_ry:bk_kernel~=1
 --select@gauss_quality:品質=1,高速=0,標準=1,高品質=2
+--hide@gauss_quality:lb_preset~=0
 --hide@gauss_quality:bk_kernel~=1
 --group@grp_df_cam:カメラ焦点,true
 --hide@grp_df_cam:lb_preset~=1
 --select@df_metric:距離法=0,焦点平面=0,カメラ球=1
+--hide@df_metric:lb_preset~=1
 --track@df_focal:焦点前後,-4000,4000,0,2
+--hide@df_focal:lb_preset~=1
 --check@df_lock:目標固定,1
+--hide@df_lock:lb_preset~=1
 --track@df_fstop:絞りF値,1.0,22.0,2.8,0.1
+--hide@df_fstop:lb_preset~=1
 --track@df_range:合焦幅,0,5000,180,2
+--hide@df_range:lb_preset~=1
 --track@df_fade:減衰幅,1,10000,900,5
+--hide@df_fade:lb_preset~=1
 --track@df_near:手前倍率,0,400,100,1
+--hide@df_near:lb_preset~=1
 --select@df_curve:減衰曲線=1,直線=0,滑らか=1,3次=2,4次=3
+--hide@df_curve:lb_preset~=1
 --track@df_blur:ボケ強度,0,120,22,0.5
+--hide@df_blur:lb_preset~=1
 --select@df_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--hide@df_blades:lb_preset~=1
 --track@df_boost:玉強調,0,4,1.2,0.05
+--hide@df_boost:lb_preset~=1
 --group@grp_df_fog:透過と霧,false
 --hide@grp_df_fog:lb_preset~=1
 --track@df_alp:透過減衰,0,100,0,0.5
+--hide@df_alp:lb_preset~=1
 --track@df_zoom:拡大影響,-100,100,0,0.5
+--hide@df_zoom:lb_preset~=1
 --hide@df_zoom:filter==1
 --track@df_fog:霧色強,0,100,0,0.5
+--hide@df_fog:lb_preset~=1
 --color@df_fcol:奥フォグ,0x1d86ae
+--hide@df_fcol:lb_preset~=1
 --color@df_ncol:手前色,0xf9344c
+--hide@df_ncol:lb_preset~=1
 --check@df_inv:動作反転,0
+--hide@df_inv:lb_preset~=1
 --group@grp_ts:チルト設定,true
 --hide@grp_ts:lb_preset~=2
 --track@dof_y:ピントY,-100,100,0,0.5
+--hide@dof_y:lb_preset~=2
 --track@dof_angle:傾き,-90,90,0,0.5
+--hide@dof_angle:lb_preset~=2
 --track@dof_band:合焦幅,1,100,22,0.5
+--hide@dof_band:lb_preset~=2
 --track@dof_max_coc:最大ボケ,1,80,18,0.5
+--hide@dof_max_coc:lb_preset~=2
 --track@dof_boost:DOF強,0,4,1.2,0.05
+--hide@dof_boost:lb_preset~=2
 --select@ts_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--hide@ts_blades:lb_preset~=2
 --track@ts_catseye:口径食,0,100,0,0.5
+--hide@ts_catseye:lb_preset~=2
 --track@ts_fringe:色収差,0,100,0,0.5
+--hide@ts_fringe:lb_preset~=2
 --group@grp_dm:深度マップ,true
 --hide@grp_dm:lb_preset~=3
+--select@dm_source:深度の参照元=0,従来の自動選択=0,現在のオブジェクト=1,共有スロット=2,画像ファイル=3,参照レイヤー=4
+--hide@dm_source:lb_preset~=3
 --track@dm_slot:深度槽,0,16,1,1
+--hide@dm_slot:lb_preset~=3
+--hide@dm_slot:dm_source~=2
+--file@dm_file:深度画像
+--hide@dm_file:lb_preset~=3
+--hide@dm_file:dm_source~=3
+--track@dm_file_layer:深度レイヤー,1,10000,1,1
+--hide@dm_file_layer:lb_preset~=3
+--hide@dm_file_layer:dm_source~=4
 --track@dm_focus:合焦深度,0,100,50,0.5
+--hide@dm_focus:lb_preset~=3
 --track@dm_band:合焦幅,0,100,15,0.5
+--hide@dm_band:lb_preset~=3
 --track@dm_fstop:絞りF値,1.0,22.0,2.8,0.1
+--hide@dm_fstop:lb_preset~=3
 --track@dm_max_coc:最大ボケ,1,100,24,0.5
+--hide@dm_max_coc:lb_preset~=3
 --track@dm_near:手前倍率,0,400,100,1
+--hide@dm_near:lb_preset~=3
 --track@dm_far:奥倍率,0,400,100,1
+--hide@dm_far:lb_preset~=3
 --select@dm_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8,九角=9
+--hide@dm_blades:lb_preset~=3
 --track@dm_boost:玉強調,0,4,1.2,0.05
+--hide@dm_boost:lb_preset~=3
 --check@dm_inv:深度反転,0
+--hide@dm_inv:lb_preset~=3
 --track@dm_fog:霧色強,0,100,0,0.5
+--hide@dm_fog:lb_preset~=3
 --color@dm_fcol:奥フォグ,0x1d86ae
+--hide@dm_fcol:lb_preset~=3
 --color@dm_ncol:手前色,0xf9344c
+--hide@dm_ncol:lb_preset~=3
 --group@grp_fig:カスタム画像核,true
 --hide@grp_fig:lb_preset~=4
+--check@bk_img_use:ボケ画像をレイヤー参照,0
+--hide@bk_img_use:lb_preset~=4
 --file@bk_img:ボケ画像
+--hide@bk_img:lb_preset~=4
+--hide@bk_img:bk_img_use==1
+--track@bk_img_layer:ボケ画像のレイヤー,1,10000,1,1
+--hide@bk_img_layer:lb_preset~=4
+--hide@bk_img_layer:bk_img_use==0
 --track@bk_img_r:ボケ半径,1,120,24,0.5
+--hide@bk_img_r:lb_preset~=4
 --track@bk_img_blur:事前ぼかし,0,20,0,0.5
+--hide@bk_img_blur:lb_preset~=4
 --track@bk_img_boost:光強調,1,15,2.5,0.1
+--hide@bk_img_boost:lb_preset~=4
 --track@bk_img_rot:核回転,-180,180,0,0.5
+--hide@bk_img_rot:lb_preset~=4
 --check@bk_img_col:核色反映,0
+--hide@bk_img_col:lb_preset~=4
 --[[pixelshader@polygon_bokeh_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -1087,7 +1156,7 @@ cbuffer constant0 : register(b0) {
     float hiBoost;
     float invDepth;
     float linearLight;
-    float fogStrength; float pad0; float pad1; float pad2;
+    float fogStrength; float mapScaleX; float mapScaleY; float pad2;
     float farR;  float farG;  float farB;  float pad3;
     float nearR; float nearG; float nearB; float pad4;
 };
@@ -1117,6 +1186,7 @@ float2 poly_dm(float2 disk, float nBlades) {
 }
 
 float read_depth01(float2 u) {
+    if (mapScaleX > 0.0f) u = (u - 0.5f) * float2(mapScaleX, mapScaleY) + 0.5f;
     float4 d = depthTex.SampleLevel(smp, saturate(u), 0.0f);
     float a = safe_dm(d.a, 0.0f, 1.0f);
     float3 st = (a > 1e-5f) ? saturate(d.rgb / max(a, 1e-5f)) : float3(0.0f, 0.0f, 0.0f);
@@ -1557,16 +1627,22 @@ local function run_camera_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
 end
 
 local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
-    local depth_buf = "object"
     local sl = safe_int(dm_slot, 0, 16, 1)
-    if sl >= 1 then
-        local bus = _G._AUL2_BUS
-        local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
-        if meta and meta.matches and not meta.matches(meta, obj) then meta = nil end
-        if type(meta) == "table" and type(meta.name) == "string" then
-            depth_buf = meta.name
+    local mode = safe_int(dm_source, 0, 4, 0)
+    local depth_buf = require("aul2box").resolve_map(obj, mode, sl, mode == 3 and dm_file or nil, dm_file_layer, "cache:aul2_dm_map")
+    local bus = require("aul2box").bus.raw()
+    local id = obj.effect_id or obj.id or obj.layer or 0
+    if not depth_buf then
+        if type(debug_print) == "function" and not (obj.getinfo and obj.getinfo("saving")) and bus.dof_missing ~= id then
+            debug_print(mode == 0 and "Aul2Box DOF: no depth map, using source luma" or "Aul2Box DOF: no depth map, skipped")
+            bus.dof_missing = id
         end
+        if mode ~= 0 then return false end
+        depth_buf = "object"
+    elseif bus.dof_missing == id then
+        bus.dof_missing = nil
     end
+    local src_w, src_h = w, h
     local max_coc = safe_num(dm_max_coc, 1.0, 100.0, 24.0) * str_scale
     if not is_filter and max_coc > 0.2 then
         local pad = math_floor(math_min(200.0, max_coc * 1.25) + 0.5)
@@ -1592,7 +1668,8 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
         safe_num(dm_boost, 0.0, 4.0, 1.2),
         (dm_inv and dm_inv ~= 0) and 1.0 or 0.0,
         lin_flag,
-        safe_num(dm_fog, 0.0, 100.0, 0.0) * 0.01, 0.0, 0.0, 0.0,
+        safe_num(dm_fog, 0.0, 100.0, 0.0) * 0.01,
+        (mode >= 2) and w / src_w or 0.0, (mode >= 2) and h / src_h or 0.0, 0.0,
         far_r, far_g, far_b, 0.0,
         near_r, near_g, near_b, 0.0
     }, "copy", "clamp")
@@ -1615,8 +1692,8 @@ local function run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
 
     local has_img = 0.0
     local ker_in = "cache:aul2_fig_src"
-    if type(bk_img) == "string" and bk_img ~= "" then
-        local ok_ld = pcall(obj.load, "image", bk_img)
+    if (bk_img_use==1 or (type(bk_img)=="string" and bk_img~="")) then
+        local ok_ld = require("aul2box").load_material(obj, (bk_img_use==1 and bk_img_layer or bk_img))
         if ok_ld and obj.w and obj.h and obj.w > 0 and obj.h > 0 then
             obj.copybuffer("cache:aul2_fig_kraw", "object")
             ker_in = "cache:aul2_fig_kraw"
@@ -1714,49 +1791,88 @@ end
 --hide@grp_ctr:mb_preset==0
 --hide@grp_ctr:mb_preset>2
 --track@blur_cx:中心X,-2000,2000,0,0.5
+--hide@blur_cx:mb_preset==0
+--hide@blur_cx:mb_preset>2
 --track@blur_cy:中心Y,-2000,2000,0,0.5
+--hide@blur_cy:mb_preset==0
+--hide@blur_cy:mb_preset>2
 --trackgroup@blur_cx,blur_cy:MotBlurCenter
 --check@blur_anchor:アンカー,1
+--hide@blur_anchor:mb_preset==0
+--hide@blur_anchor:mb_preset>2
 --group@grp_soft:通常設定,true
 --hide@grp_soft:mb_preset>2
 --hide@grp_soft:mb_style~=0
 --track@blur_hard:中心保護,0,100,20,0.5
+--hide@blur_hard:mb_preset>2
+--hide@blur_hard:mb_style~=0
 --track@blur_bias:基準位置,-100,100,0,0.5
+--hide@blur_bias:mb_preset>2
+--hide@blur_bias:mb_style~=0
 --group@grp_hb:硬ブラー,true
 --hide@grp_hb:mb_preset>2
 --hide@grp_hb:mb_style~=1
 --check@hb_max_mode:最大保持,0
+--hide@hb_max_mode:mb_preset>2
+--hide@hb_max_mode:mb_style~=1
 --track@hb_power:硬さ指数,1,16,6,0.2
+--hide@hb_power:mb_preset>2
+--hide@hb_power:mb_style~=1
 --hide@hb_power:hb_max_mode==1
 --check@hb_teeth_on:ギザ歯化,1
+--hide@hb_teeth_on:mb_preset>2
+--hide@hb_teeth_on:mb_style~=1
 --track@hb_teeth:凹凸数,2,120,24,1
+--hide@hb_teeth:mb_preset>2
+--hide@hb_teeth:mb_style~=1
 --hide@hb_teeth:hb_teeth_on==0
 --track@hb_rand:幅乱数,0,100,55,0.5
+--hide@hb_rand:mb_preset>2
+--hide@hb_rand:mb_style~=1
 --hide@hb_rand:hb_teeth_on==0
 --track@hb_round:歯丸み,-100,100,0,1
+--hide@hb_round:mb_preset>2
+--hide@hb_round:mb_style~=1
 --hide@hb_round:hb_teeth_on==0
 --track@hb_pivot:歯基準,-100,100,0,1
+--hide@hb_pivot:mb_preset>2
+--hide@hb_pivot:mb_style~=1
 --track@hb_seed:歯シード,0,9999,1,1
+--hide@hb_seed:mb_preset>2
+--hide@hb_seed:mb_style~=1
 --hide@hb_seed:hb_teeth_on==0
 --group@grp_ab:自動追従,true
 --hide@grp_ab:mb_preset~=3
 --track@ab_shutter:シャッタ角,0,360,180,1
+--hide@ab_shutter:mb_preset~=3
 --track@ab_gain:速度感度,0,500,100,1
+--hide@ab_gain:mb_preset~=3
 --track@ab_clamp:最大幅,4,400,140,1
+--hide@ab_clamp:mb_preset~=3
 --track@ab_dead:静止閾,0,20,0.4,0.1
+--hide@ab_dead:mb_preset~=3
 --select@ab_diff:差分法=0,中央差分=0,後方差分=1
+--hide@ab_diff:mb_preset~=3
 --check@ab_use_rot:回転連動,1
+--hide@ab_use_rot:mb_preset~=3
 --check@ab_use_z:奥行拡大,1
+--hide@ab_use_z:mb_preset~=3
 --check@ab_track_ox:変位追従,1
+--hide@ab_track_ox:mb_preset~=3
 --group@grp_ab_ca:速度色収差,false
 --hide@grp_ab_ca:mb_preset~=3
 --track@ab_chroma:色ずれ率,0,300,0,1
+--hide@ab_chroma:mb_preset~=3
 --select@ab_ctype:色種=0,赤緑=0,赤青=1,緑青=2
+--hide@ab_ctype:mb_preset~=3
 --group@grp_os:片側設定,true
 --hide@grp_os:mb_preset~=4
 --track@os_len:尾長さ,0,400,48,0.5
+--hide@os_len:mb_preset~=4
 --track@os_falloff:減衰率,0.1,6,1.8,0.05
+--hide@os_falloff:mb_preset~=4
 --check@os_keep_head:先頭保持,1
+--hide@os_keep_head:mb_preset~=4
 --[[pixelshader@motion_blur_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -2510,37 +2626,51 @@ end
 --group@grp_ep:保辺設定,true
 --hide@grp_ep:ep_mode==3
 --track@ep_sigma_color:色空間σ,0.01,1,0.18,0.01
+--hide@ep_sigma_color:ep_mode==3
 --hide@ep_sigma_color:ep_mode==2
 --hide@ep_sigma_color:ep_mode==4
 --track@ep_sharp:鮮鋭度,0.1,8,1.8,0.05
 --hide@ep_sharp:ep_mode<4
 --hide@ep_sharp:ep_mode==6
 --track@ep_iters:反復,1,5,1,1
+--hide@ep_iters:ep_mode==3
 --group@grp_rn:散乱設定,true
 --hide@grp_rn:ep_mode~=3
 --select@rand_type:散乱種=0,1D方向=0,回転=1,放射=2,画素拡散=3
+--hide@rand_type:ep_mode~=3
 --check@linear_light:リニア光,1
+--hide@linear_light:ep_mode~=3
 --hide@linear_light:rand_type==3
 --track@rand_spread:散乱幅,0,300,24,0.5
+--hide@rand_spread:ep_mode~=3
 --track@rand_ang:散乱角,-180,180,0,0.5
+--hide@rand_ang:ep_mode~=3
 --hide@rand_ang:rand_type~=0
 --track@rand_cx:中心X,-2000,2000,0,0.5
+--hide@rand_cx:ep_mode~=3
 --hide@rand_cx:rand_type==0
 --hide@rand_cx:rand_type==3
 --track@rand_cy:中心Y,-2000,2000,0,0.5
+--hide@rand_cy:ep_mode~=3
 --hide@rand_cy:rand_type==0
 --hide@rand_cy:rand_type==3
 --trackgroup@rand_cx,rand_cy:RandBlurCenter
 --track@rand_piv:基準位置,-100,100,0,1
+--hide@rand_piv:ep_mode~=3
 --hide@rand_piv:rand_type==3
 --track@rand_samples:回数,4,48,16,1
+--hide@rand_samples:ep_mode~=3
 --hide@rand_samples:rand_type==3
 --check@rand_dx:X拡散,1
+--hide@rand_dx:ep_mode~=3
 --hide@rand_dx:rand_type~=3
 --check@rand_dy:Y拡散,1
+--hide@rand_dy:ep_mode~=3
 --hide@rand_dy:rand_type~=3
 --check@rand_keep_sz:サイズ保持,1
+--hide@rand_keep_sz:ep_mode~=3
 --track@rand_seed:シード,0,9999,1,1
+--hide@rand_seed:ep_mode~=3
 --[[pixelshader@ep_bilateral_gpu:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3429,8 +3559,11 @@ end
 --group@grp_rg4:四点設定,true
 --hide@grp_rg4:rg_mode<2
 --track@rg_feather:境界柔度,0,100,8,0.5
+--hide@rg_feather:rg_mode<2
 --check@rg_inv:領域反転,0
+--hide@rg_inv:rg_mode<2
 --check@rg_frame:枠表示,1
+--hide@rg_frame:rg_mode<2
 --group
 --track@rg_mix:元合成,0,100,0,0.5
 --value@rg_pts:四点座標,{}

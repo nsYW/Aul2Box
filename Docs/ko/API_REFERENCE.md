@@ -1,5 +1,110 @@
 # Aul2Box API 레퍼런스 (LuaJIT / C++20 / HLSL 5.0 / C++ Bus SDK)
 
+## 통합 API 빠른 시작
+
+`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 302개도 그대로 사용할 수 있습니다.
+
+각 예제는 이미지 효과에서 개별적으로 사용할 수 있습니다. 가우스 반경은 픽셀 단위의 표준 편차입니다. 방향 흐림에는 각도와 픽셀 길이를, 소용돌이에는 회전 각도와 이미지 높이의 절반을 기준으로 한 반경 비율을 지정합니다. 강도가 0이면 원본을 유지합니다.
+
+```lua
+local B = require("aul2box")
+B.blur("gaussian", {radius=20})
+B.blur("motion", {angle=45, length=50})
+B.warp("vortex", {strength=80})
+```
+
+이미지와 레이어는 캐시 이름, 너비, 높이를 반환하며 실패하면 `nil`을 반환합니다. 레이어 번호는 1부터 시작합니다. 추가 효과를 적용하기 전의 현재 프레임을 읽습니다. 여러 이미지를 동시에 사용할 때는 서로 다른 캐시 이름을 지정하세요.
+
+```lua
+local B = require("aul2box")
+local texture, w, h = B.source("layer", 3, "tone")
+local image = B.source("image", "D:/texture.png", "paper")
+if texture then
+    B.composite("laplacian", "object", "object", texture, {})
+end
+```
+
+아래 모듈 이름으로 `capabilities`는 기능을, `status`는 제출 토큰의 상태를 조회합니다. `clear`는 선택한 모듈의 `clear_cache`만 호출합니다. 모듈이나 메서드가 없으면 `nil`과 이유를 반환합니다. 잘못된 작업 이름은 오류를 발생시킵니다. 네이티브 작업은 인수 순서와 여러 반환값을 유지합니다. `prepare_*`는 요청만 준비합니다.
+
+`core` · `gfx` · `audio` · `mesh3d` · `particlefx` · `smartfx` · `perfopt` · `colorio` · `compkit` · `textvec`
+
+```lua
+local B = require("aul2box")
+local caps, err = B.api.module("capabilities", "gfx")
+local r, g, b = B.color("from_hex", 0xff8040)
+local t = B.common.saturate(0.5)
+local u = B.motion("preset", 3, t, 0, 1, 1)
+```
+
+<details>
+<summary>자주 쓰는 함수와 그룹별 작업</summary>
+
+<!-- lua-api -->
+
+- `B.common.clamp` · `B.common.saturate` · `B.common.lerp` · `B.common.rand01`
+- `B.common.motion_time` · `B.common.motion_ease` · `B.common.ease` · `B.common.centripetal_catmull_rom`
+- `B.common.hex_to_rgb` · `B.common.rgb_to_hex` · `B.common.oklab_lerp` · `B.common.rgb_to_oklab`
+- `B.common.earcut` · `B.common.clip_polygon_halfplane` · `B.common.quat_from_euler_zyx_deg` · `B.common.quat_rotate`
+- `B.common.external_map` · `B.common.dual_kawase_bloom` · `B.common.gpu_dispatch` · `B.common.capture_framebuffer`
+- `B.common.read_audio_block` · `B.common.ring_spectrum` · `B.common.dynamics2_new` · `B.common.dynamics2_step`
+
+| Lua | action |
+|---|---|
+| `B.api.module` | `has`, `list`, `capabilities`, `status`, `clear`, `check` |
+| `B.api.source` / `B.source` | `image`, `layer`, `cache`, `framebuffer`, `open`, `save`, `directory` |
+| `B.api.blur` / `B.blur` | `gaussian`, `motion`, `bokeh`, `shake`, `prepare` |
+| `B.api.warp` / `B.warp` | `vortex`, `lens`, `mobius`, `poincare`, `turbulence`, `ewa`, `mls`, `page_curl`, `displace` |
+| `B.api.composite` / `B.composite` | `laplacian`, `pigment`, `poisson`, `poisson_pixels`, `prepare_laplacian`, `prepare_roto`, `prepare_key`, `prepare_denoise`, `prepare_depth`, `prepare_flares` |
+| `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
+| `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
+| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
+| `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
+| `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
+| `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
+| `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
+| `B.api.palette` | `cluster`, `quantize`, `dither`, `blue`, `stbn` |
+| `B.api.lut` | `create`, `load`, `eval`, `export`, `fill`, `apply`, `parse`, `make`, `upload`, `render`, `prepare`, `set` |
+| `B.api.scope` | `stats`, `preferences`, `exr_layers`, `prepare`, `exr_select` |
+| `B.api.analysis` | `edges`, `components`, `distance`, `features`, `skeleton`, `persistence` |
+| `B.api.flow` | `compute`, `sample`, `stats`, `warp`, `prepare_retime`, `prepare_blur`, `prepare_uv` |
+| `B.api.tracking` | `homography`, `ransac`, `align`, `phase`, `prepare`, `prepare_stabilizer`, `project` |
+| `B.api.transform` | `dual_quat`, `pga`, `batch`, `slerp`, `squad`, `quat`, `euler`, `rotate` |
+| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance` |
+| `B.api.polygon` | `triangulate`, `clip`, `moments`, `geom_earcut`, `earcut_triangulate`, `cdt`, `boolean`, `voronoi`, `hull`, `offset`, `simplify`, `inset`, `orient2d`, `incircle`, `winding_2d`, `winding_3d` |
+| `B.api.shape` | `morph`, `hilbert`, `match`, `contour`, `svg`, `stroke`, `split`, `tiles`, `objects`, `prepare`, `prepare_svg`, `info` |
+| `B.api.text` | `msdf`, `outline`, `glyph`, `prepare`, `animate`, `glitch`, `beat` |
+| `B.api.mesh` | `load`, `skin`, `extrude`, `bevel`, `subdivide`, `geodesic`, `frames`, `view`, `info`, `preload`, `prepare_geometry`, `prepare_render` |
+| `B.api.spatial` | `build`, `raycast`, `morton`, `hilbert`, `sample`, `distance`, `combine` |
+| `B.api.deform` | `create`, `solve`, `points`, `puppet` |
+| `B.api.ik` | `solve`, `limited`, `two_bone` |
+| `B.api.animation` | `load`, `camera`, `free`, `entrance`, `grid`, `split` |
+| `B.api.layout` | `pack`, `graph`, `relax`, `wfc` |
+| `B.api.path` | `find`, `crowd`, `match` |
+| `B.api.sample` | `sphere`, `disk`, `ign`, `r2` |
+| `B.api.random` | `pcg`, `philox`, `uniform`, `create`, `next`, `float` |
+| `B.api.signal` | `fft`, `inverse`, `create`, `update`, `smooth`, `one_euro_create`, `one_euro_step` |
+| `B.api.dynamics` | `create`, `step`, `spring`, `new`, `advance` |
+| `B.api.math` | `dual`, `eigen`, `svd2`, `svd3`, `primes`, `clamp`, `saturate`, `lerp` |
+| `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
+| `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
+| `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
+| `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
+| `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
+| `B.api.resource` | `destroy`, `is_valid`, `wrap`, `count`, `info`, `stats`, `purge`, `sse2`, `budget` |
+| `B.api.clipboard` | `get`, `set` |
+
+<!-- /lua-api -->
+
+</details>
+
+## 기존 참조 번호
+
 > 아래 색인은 v1.0.0의 번호를 유지합니다. RC4의 스크립트 파일 2개, 메뉴 7개 및 네이티브 함수 2개 추가 사항은 [이전 안내서(중국어)](../zh-CN/CLASSIC_COMPATIBILITY.md)를 참고하세요.
 
 > [English](../en/API_REFERENCE.md) | [简体中文](../zh-CN/API_REFERENCE.md) | [日本語](../ja/API_REFERENCE.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [사용자 매뉴얼](USER_MANUAL.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
@@ -20,7 +125,7 @@
   - [1.3 3D 벡터 · 쿼터니언 · 듀얼 쿼터니언 · 자동 미분 듀얼 수](#13-3d-벡터--쿼터니언--듀얼-쿼터니언--자동-미분-듀얼-수)
   - [1.4 색채 과학 · 물리 셰이딩 · 톤매핑 · 3D LUT](#14-색채-과학--물리-셰이딩--톤매핑--3d-lut)
   - [1.5 해시 · 카운터형 PRNG · 저불일치 수열 · 프로시저럴 노이즈](#15-해시--카운터형-prng--저불일치-수열--프로시저럴-노이즈)
-  - [1.6 60+ 해석적 이징 · 스플라인 · IK · 필터](#16-60-해석적-이징--스플라인--ik--필터)
+  - [1.6 해석적 이징 · 스플라인 · IK · 필터](#16-해석적-이징--스플라인--ik--필터)
   - [1.7 고급 기하 · 모션 제어 · 연속체 물리(`B.pga` / `B.bishop_frame` / `B.nurbs` / `B.clothoid` / `B.spring` / `B.mpm`)](#17-고급-기하--모션-제어--연속체-물리bpga--bbishop_frame--bnurbs--bclothoid--bspring--bmpm)
   - [1.8 고수준 GPU 셰이더 파이프라인(`@Aul2Box_Shader` 래퍼)](#18-고수준-gpu-셰이더-파이프라인aul2box_shader-래퍼)
   - [1.9 제로 GC 최적화 · 메모리 풀 · 프로파일러(`B.opt`)](#19-제로-gc-최적화--메모리-풀--프로파일러bopt)
@@ -176,12 +281,13 @@ local B = load_aul2box()
 
 ---
 
-### 1.6 60+ 해석적 이징 · 스플라인 · IK · 필터
+### 1.6 해석적 이징 · 스플라인 · IK · 필터
 
 | 시그니처 / 테이블 | 반환값 | 설명 |
 |---|---|---|
 | `B.ease(id, t, b, c, d[, s, a, p, table_mode])` | `number` | 통합 이징 진입점(`id`: 이름 또는 `1..41`, `table_mode`: `"detarame"` 기본 / `"original"`) |
-| `B.easing` | `table` | 41종 Penner 이징 + 7종 물리 스프링(`spring`, `outSpring`, `inSpring`, `inOutSpring`, `critSpring`, `secondOrder`, `poleZero`) |
+| `B.motion_ease(obj, t, mode, id, slot, x1, y1, x2, y2)` | `number` | 모드 `1`에는 번호가 있는 항목이 51개 있습니다. `00`은 끝까지 유지, `01`은 선형, `02–50`은 비선형 곡선 49개입니다. 모드 `2`는 공유 슬롯, `3`은 사용자 지정 베지어 제어점을 사용합니다. |
+| `B.easing` | `table` | 번호가 있는 이징 41개와 이름으로 지정하는 항목 7개입니다. `spring`은 `outSpring`, `poleZero`는 `secondOrder`의 별칭입니다. |
 | `B.ft_detarame` / `B.ft_original` | `table[1..41]` | 커뮤니티 표준 번호 테이블 2종 |
 | `B.centripetal_catmull_rom(t, p0x..p3z[, alpha=0.5])` / `B.catmull_rom_eval(p0..p3, u[, alpha])` | `x, y, z` | 구심 Catmull-Rom 3D 스플라인(첨점·자기교차 방지) |
 | `B.bezier3_eval` / `B.bezier3_deriv` / `B.bezier3_arc_length` / `B.bezier3_invert_arc_length` | `number` | 3차 베지에 평가 · 도함수 · 5점 Gauss-Legendre 호장 적분 및 역산 |

@@ -28,22 +28,49 @@
 --group@grp_p_adv:衝突と光帯,false
 --hide@grp_p_adv:p_attractor==5
 --track@p_substeps:反復数,1,6,2,1
+--hide@p_substeps:p_attractor==5
 --check@p_use_sdf:SDF衝突,0
+--hide@p_use_sdf:p_attractor==5
 --track@p_sdf_layer:衝突層,0,64,0,1
+--hide@p_sdf_layer:p_attractor==5
 --hide@p_sdf_layer:p_use_sdf==0
 --track@p_rest:反発係数,0,1,0.65,0.02
+--hide@p_rest:p_attractor==5
 --hide@p_rest:p_use_sdf==0
 --check@p_ribbons:3D光帯,0
+--hide@p_ribbons:p_attractor==5
 --track@p_rib_cnt:光帯本数,0,64,24,1
+--hide@p_rib_cnt:p_attractor==5
 --hide@p_rib_cnt:p_ribbons==0
 --track@p_rib_w:光帯幅,1,24,4.5,0.5
+--hide@p_rib_w:p_attractor==5
 --hide@p_rib_w:p_ribbons==0
 --track@p_cam_orbit:旋回速度,-120,120,0,1
+--hide@p_cam_orbit:p_attractor==5
 --group@grp_p_rain:3D雨波紋,true
 --hide@grp_p_rain:p_attractor~=5
 --track@p_rain_flr:床位置Y,-100,100,45,1
+--hide@p_rain_flr:p_attractor~=5
 --track@p_rain_rip:波紋比率%,0,100,35,1
+--hide@p_rain_rip:p_attractor~=5
 --track@p_rain_rsz:波紋径,4,160,32,1
+--hide@p_rain_rsz:p_attractor~=5
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_particle_tint:
 Texture2D src : register(t0);
@@ -75,6 +102,13 @@ float4 ps_particle_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     return float4(outRgb * outA, outA);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -140,7 +174,7 @@ local w = math_floor(safe_clamp(canvas_w, 128, 8192, 1280))
 local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = safe_clamp(obj.framerate, 1, 1000, 60)
-local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local t = safe_clamp(motion_time, 0, 1e6, 0.0)
 local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 
 local cnt = math_floor(safe_clamp(p_count, 100, 200000, 12000))
@@ -497,38 +531,55 @@ apply_bloom(0.25)
 --group@grp_pl_s:多面体設定,true
 --hide@grp_pl_s:pl_mode~=1
 --select@pl_solid:立体種=0,正四面体=0,正六面体=1,正八面体=2,正十二面=3,正二十面=4
+--hide@pl_solid:pl_mode~=1
 --group@grp_pl_fire:放射バースト設定,true
 --hide@grp_pl_fire:pl_mode~=2
---track@pl_emit_t:放出時間,0.05,10,1.2,0.05
---track@pl_decel:減速係数,0.1,10,2.4,0.05
+--track@pl_emit_t:放出時間,0.05,10,1.2,0.01
+--hide@pl_emit_t:pl_mode~=2
+--track@pl_decel:減速係数,0.1,10,2.4,0.01
+--hide@pl_decel:pl_mode~=2
 --track@pl_srad:初期半径,0,400,24,1
+--hide@pl_srad:pl_mode~=2
 --track@pl_cpct:接続確率%,0,100,65,1
+--hide@pl_cpct:pl_mode~=2
 --group@grp_pl_lat:多角格子設定,true
 --hide@grp_pl_lat:pl_mode~=3
 --select@pl_ltype:格子形状=0,正多角形格子=0,立方体格子=1
+--hide@pl_ltype:pl_mode~=3
 --track@pl_lsides:角数分割,3,16,6,1
+--hide@pl_lsides:pl_mode~=3
 --hide@pl_lsides:pl_ltype~=0
 --track@pl_lrings:層数,1,6,3,1
---track@pl_ndot:点サイズ,0,24,5,0.5
+--hide@pl_lrings:pl_mode~=3
+--track@pl_ndot:点サイズ,0,24,5,0.1
+--hide@pl_ndot:pl_mode~=3
 --color@pl_ndcol:点カラー,0xffffff
+--hide@pl_ndcol:pl_mode~=3
 --group:共通設定,true
---track@canvas_w:出力幅,256,3840,1280,8
---track@canvas_h:出力高,256,2160,720,8
+--track@canvas_w:出力幅,256,3840,1280,1
+--track@canvas_h:出力高,256,2160,720,1
 --trackgroup@canvas_w,canvas_h:出力寸法
 --track@pl_count:ノード数,20,2000,180,1
 --hide@pl_count:pl_mode==1
 --hide@pl_count:pl_mode==3
 --track@pl_radius:接続半径,10,400,130,1
 --track@pl_max_links:最大接続,1,16,5,1
---track@pl_sep:分離力,0,5,1.6,0.05
+--track@pl_sep:分離力,0,5,1.6,0.01
 --hide@pl_sep:pl_mode>1
---track@pl_ali:整列力,0,5,1.2,0.05
+--track@pl_ali:整列力,0,5,1.2,0.01
 --hide@pl_ali:pl_mode>1
---track@pl_coh:結合力,0,5,0.9,0.05
+--track@pl_coh:結合力,0,5,0.9,0.01
 --hide@pl_coh:pl_mode>1
 --track@pl_speed:群衆速度,0,400,90,1
 --track@pl_line_w:線太さ,0.5,12,2.0,0.1
---track@pl_fill:三角面濃度,0,100,0,0.5
+--group@grp_network:点と線と面,true
+--hide@grp_network:pl_mode==1
+--hide@grp_network:pl_mode==3
+--check@pl_faces:三角面表示,1
+--hide@pl_faces:pl_mode==1
+--hide@pl_faces:pl_mode==3
+--track@pl_fill:三角面濃度,0,100,38,0.1
+--hide@pl_fill:pl_faces==0
 --hide@pl_fill:pl_mode==1
 --hide@pl_fill:pl_mode==3
 --check@pl_nodes:点表示,1
@@ -537,11 +588,44 @@ apply_bloom(0.25)
 --check@pl_edges:線表示,1
 --hide@pl_edges:pl_mode==1
 --hide@pl_edges:pl_mode==3
+--group:配色と発光,true
 --colorlist@pl_cols:色1|色2,0x38bdf8|0xf472b6,5,position
 --check@pl_glow:発光暈し,1
 --track@pl_seed:乱数種,1,9999,2026,1
 --hide@pl_seed:pl_mode==1
 --hide@pl_seed:pl_mode==3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:pl_mode==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:pl_mode==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:pl_mode==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:pl_mode==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:pl_mode==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:pl_mode==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:pl_mode==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:pl_mode==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:pl_mode==0
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and pl_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -617,11 +701,11 @@ local sd = math_floor(safe_clamp(pl_seed, 1, 999999, 2026))
 local hw, hh, hd = w * 0.46, h * 0.46, math_min(w, h) * 0.25
 
 local pl_m = math_floor(safe_clamp(pl_mode, 0, 3, 0))
-local faces = G.plexus_graph(safe_clamp(pl_fill,0,100,0) * .01)
+local faces = pl_faces==1 and G.plexus_graph(safe_clamp(pl_fill,0,100,38) * .01) or nil
 local show_nodes = pl_nodes and pl_nodes ~= 0
 local show_edges = pl_edges and pl_edges ~= 0
 if pl_m == 1 then
-    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local t_sim = safe_clamp(motion_time, 0.0, 1e6, 0.0)
     local solid = math_floor(safe_clamp(pl_solid, 0, 4, 0))
     local shells = math_max(1, math_min(5, math_floor(max_links * 0.35 + 1.0)))
     local base_r = math_max(40.0, rad * 1.95)
@@ -741,7 +825,7 @@ if pl_m == 1 then
     if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
     return
 elseif pl_m == 2 then
-    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local t_sim = safe_clamp(motion_time, 0.0, 1e6, 0.0)
     local emit_t = safe_clamp(pl_emit_t, 0.05, 10.0, 1.2)
     local decel = safe_clamp(pl_decel, 0.1, 10.0, 2.4)
     local srad = safe_clamp(pl_srad, 0.0, 400.0, 24.0)
@@ -843,7 +927,7 @@ elseif pl_m == 2 then
     if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.35, threshold = 0.2, intensity = 0.95 }) end
     return
 elseif pl_m == 3 then
-    local t_sim = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+    local t_sim = safe_clamp(motion_time, 0.0, 1e6, 0.0)
     local ltype = math_floor(safe_clamp(pl_ltype, 0, 1, 0))
     local lsides = math_floor(safe_clamp(pl_lsides, 3, 16, 6))
     local lrings = math_floor(safe_clamp(pl_lrings, 1, 6, 3))
@@ -1128,27 +1212,50 @@ if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, lev
 --trackgroup@canvas_w,canvas_h:出力寸法
 --group@grp_fl:流体設定,true
 --hide@grp_fl:fx_kind~=0
+--select@fl_input:発生元=0,手動位置=0,合成画像アルファ重心=1,合成画像輝度重心=2
+--hide@fl_input:fx_kind~=0
+--check@fl_use_gpu:GPU優先,1
+--hide@fl_use_gpu:fx_kind~=0
 --track@fl_res:格子解像,64,256,160,8
+--hide@fl_res:fl_use_gpu~=0
+--hide@fl_res:fx_kind~=0
 --track@fl_visc:粘性,0,0.05,0.0005,0.0001
+--hide@fl_visc:fx_kind~=0
 --track@fl_vort:渦度,0,80,22,0.5
+--hide@fl_vort:fx_kind~=0
 --track@fl_buoy:浮力,-200,400,95,2
+--hide@fl_buoy:fx_kind~=0
 --track@fl_ex:発生X,-1000,1000,0,1
+--hide@fl_ex:fx_kind~=0
+--hide@fl_ex:fl_input~=0
 --track@fl_ey:発生Y,-1000,1000,140,1
+--hide@fl_ey:fx_kind~=0
+--hide@fl_ey:fl_input~=0
 --trackgroup@fl_ex,fl_ey:発生位置
 --color@fl_dye:主インク,0x38bdf8
+--hide@fl_dye:fx_kind~=0
+--hide@fl_dye:fl_input~=0
 --color@fl_dye2:副インク,0xf43f5e
+--hide@fl_dye2:fx_kind~=0
+--hide@fl_dye2:fl_input~=0
 --track@fl_speed:速度倍率,0.1,4,1.2,0.05
+--hide@fl_speed:fx_kind~=0
 --track@fl_rad:ノズル径,0.01,0.25,0.06,0.005
---check@fl_use_gpu:GPU優先,1
+--hide@fl_rad:fx_kind~=0
 --group@grp_wx:波紋設定,true
 --hide@grp_wx:fx_kind==0
 --track@wx_count:発生個数,10,800,110,1
+--hide@wx_count:fx_kind==0
 --track@wx_speed:動作速度,0,400,100,1
+--hide@wx_speed:fx_kind==0
 --track@wx_size:寸法線幅,2,200,42,0.5
+--hide@wx_size:fx_kind==0
 --track@wx_irid:薄膜密度,100,1200,480,5
 --hide@wx_irid:fx_kind~=2
 --color@wx_col:気象色,0xdcf4ff
+--hide@wx_col:fx_kind==0
 --track@wx_seed:乱数種,1,9999,777,1
+--hide@wx_seed:fx_kind==0
 --track@wx_cx:中心X,-2000,2000,0,1
 --hide@wx_cx:fx_kind~=5
 --track@wx_cy:中心Y,-2000,2000,0,1
@@ -1171,8 +1278,36 @@ if pl_glow ~= 0 then G.dual_kawase_bloom("object", "object", { w = w, h = h, lev
 --group@fl_precision:GPU,true
 --check@fl_paired:整合圧力投影,0
 --hide@fl_paired:fx_kind~=0
+--hide@fl_paired:fl_use_gpu==0
 --check@fl_multigrid:二層圧力補正（障害物なし）,0
---hide@fl_multigrid:fx_kind~=0 or fl_paired==0
+--hide@fl_multigrid:fx_kind~=0
+--hide@fl_multigrid:fl_use_gpu==0
+--hide@fl_multigrid:fl_paired==0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:fx_kind==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:fx_kind==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:fx_kind==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:fx_kind==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:fx_kind==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:fx_kind==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:fx_kind==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:fx_kind==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:fx_kind==0
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_speed_ripple:
 cbuffer constant0 : register(b0) {
@@ -1337,6 +1472,17 @@ float4 ps_soap_bubble(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 and fx_kind ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
@@ -1378,11 +1524,13 @@ local h = math_floor(safe_clamp(canvas_h, 128, 8192, 720))
 local frame = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
 local fps = safe_clamp(obj.framerate, 1, 1000, 60)
 local dt = 1.0 / fps
-local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local t = safe_clamp(motion_time, 0, 1e6, 0.0)
 local inst_key = tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
 
 if kind == 0 then
-    pcall(obj.setanchor, "fl_ex,fl_ey", 0)
+    local live=fl_input~=0
+    local src=live and G.fluid_source(obj,true,fl_input==2)
+    if not live then pcall(obj.setanchor, "fl_ex,fl_ey", 0) end
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
     obj.copybuffer("object", "tempbuffer")
@@ -1399,10 +1547,16 @@ if kind == 0 then
     local r1, g1, b1 = G.hex_to_rgb(math_floor(safe_clamp(fl_dye, 0, 16777215, 0x38bdf8)))
     local r2, g2, b2 = G.hex_to_rgb(math_floor(safe_clamp(fl_dye2, 0, 16777215, 0xf43f5e)))
     local dr, dg, db = G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5 + 0.5 * math_sin(t * 1.3 * fspd))
+    if live then
+        su,sv=src and src[1] or 0.5,src and src[2] or 0.5
+        dr,dg,db=src and src[3] or 0,src and src[4] or 0,src and src[5] or 0
+        if not src then fx,fy=0,0 end
+    end
     local dye_hex = G.rgb_to_hex(dr, dg, db)
     local function source_at(f)
         local ft = t + (f - frame) / fps
         local vx = math_sin(ft * 2.4 * fspd) * 90.0 * fspd
+        if live then return su,sv,src and vx or 0,fy,dr,dg,db end
         return su, sv, vx, fy, G.lerp_oklab(r1, g1, b1, r2, g2, b2, 0.5 + 0.5 * math_sin(ft * 1.3 * fspd))
     end
 
@@ -1477,7 +1631,7 @@ if kind == 1 or kind == 5 then
     local rj_v = safe_clamp(wx_rj, 0.0, 100.0, 45.0) * 0.01
     local sw_r = safe_clamp(wx_swirl, -720.0, 720.0, 0.0) * (math.pi / 180.0)
     local kfr_v = math_max(1, math_floor(safe_clamp(wx_kfr, 1, 60, 2)))
-    local f_step = math_floor(frame / kfr_v)
+    local f_step = math_floor(motion_frame / kfr_v)
     obj.clearbuffer("object", w, h)
     if type(obj.pixelshader) == "function" then
         obj.pixelshader("ps_speed_ripple", "object", nil, {
@@ -1587,24 +1741,38 @@ obj.setoption("drawtarget", "framebuffer")
 --track@sim_seed:乱数種,1,9999,2026,1
 --group@grp_mpm:MPM設定,true
 --hide@grp_mpm:phy_kind>3
+--track@mpm_live:合成画像追従%,0,100,0,1
+--hide@mpm_live:phy_kind>3
 --track@mpm_res:格子解像,32,192,96,8
+--hide@mpm_res:phy_kind>3
 --track@mpm_count:最大粒子,500,32000,6000,500
+--hide@mpm_count:phy_kind>3
 --track@mpm_grav:MPM重力,-30,30,9.8,0.2
+--hide@mpm_grav:phy_kind>3
 --track@mpm_young:ヤング率,100,200000,14000,100
+--hide@mpm_young:phy_kind>3
 --track@mpm_fric:摩擦角,10,65,35,1
+--hide@mpm_fric:phy_kind>3
 --track@mpm_rad:粒子半径,1,12,3.0,0.2
+--hide@mpm_rad:phy_kind>3
 --group@grp_xp:XPBD設定,true
 --hide@grp_xp:phy_kind<4
 --track@xp_grav:物理重力,-2000,3000,980,10
+--hide@xp_grav:phy_kind<4
 --track@xp_wind:風力,-600,600,160,5
+--hide@xp_wind:phy_kind<4
 --track@xp_stiff:剛性,1,100,82,1
+--hide@xp_stiff:phy_kind<4
 --hide@xp_stiff:phy_kind==4
 --hide@xp_stiff:phy_kind==7
 --track@xp_rest:反発係数,0,1,0.55,0.02
+--hide@xp_rest:phy_kind<4
 --hide@xp_rest:phy_kind==5
 --hide@xp_rest:phy_kind==6
 --track@xp_floor:床面Y,-1000,1000,240,5
+--hide@xp_floor:phy_kind<4
 --track@xp_count:個数分割,4,48,16,1
+--hide@xp_count:phy_kind<4
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -1661,6 +1829,21 @@ if kind <= 3 then
     local fric_val = safe_clamp(mpm_fric, 10.0, 65.0, 35.0)
     local draw_r = safe_clamp(mpm_rad, 1.0, 12.0, 3.0)
     local nat = G.core()
+    local follow=safe_clamp(mpm_live,0,100,0)*0.01
+    if follow>0 then
+        local ok,mod=pcall(obj.module,"ParticleFX")
+        if ok and mod and type(mod.prepare_mpm_2d)=="function" then
+            G.capture_framebuffer(obj,w,h)
+            local id=(obj.effect_id and obj.effect_id~=0) and obj.effect_id or ((obj.layer or 1)*1000+(obj.index or 0)+1)
+            local tok=mod.prepare_mpm_2d(id,max_p,mat_id,3,gy_val,math.sqrt(young_val/14000),
+                0.1,fric_val,draw_r/3,1.2,col1,col2,sd,0,0,0,0,frame==0 and 1 or 0,w,h,gres,follow)
+            if type(tok)=="number" and tok>0 and G.check_dispatch(mod,tok,
+                pcall(obj.effect,"ParticleFX::Dispatch","token",tok,"token_str",tostring(tok))) then return end
+        end
+        obj.setfont("Segoe UI",24,0,0xffca76)
+        obj.load("text","ParticleFX.aux2 — MLS-MPM")
+        return
+    end
     if G.mpm and G.mpm.available() then
         _G._AU2_MPM = _G._AU2_MPM or {}
         local sig = tostring(mat_id) .. "_" .. tostring(gres) .. "_" .. tostring(max_p) .. "_" .. tostring(math_floor(young_val)) .. "_" .. tostring(sd)

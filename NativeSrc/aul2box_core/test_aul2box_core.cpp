@@ -907,6 +907,18 @@ int wmain(int argc, wchar_t** argv) {
     // 10. Consolidated Best-of-Breed (Group J)
     std::cout << "[10] Consolidated Best-of-Breed (Group J)...\n";
     {
+        auto has_character = [&](const char* family, int cp, bool bold) {
+            auto result = call("font_outline", {Val::make_str(family), Val::make_int(cp), Val::make_int(32),
+                Val::make_dbl(0.35), Val::make_str("coverage"), Val::make_bool(bold)});
+            return result.size() == 1 && result[0].kind == Val::BOOL && result[0].b;
+        };
+        CHECK(has_character("Arial", 'A', false) && has_character("Arial", 'A', true)
+              && !has_character("Aul2Box Missing Family", 'A', false)
+              && !has_character("Arial", 0x10ffff, false) && !has_character("Arial", 0xd800, false),
+              "DirectWrite font coverage checks the requested family and codepoint");
+        auto outline = call("font_outline", {Val::make_str("Arial"), Val::make_int('A')});
+        CHECK(outline.size() == 3, "font_outline keeps the existing geometry result");
+
         // 10a. glyph_extract
         auto gr = call("glyph_extract", {Val::make_str("AB"), Val::make_str("Arial"), Val::make_int(96), Val::make_bool(false), Val::make_bool(false)});
         CHECK(gr.size() == 1 && gr[0].kind == Val::META, "glyph_extract returned meta-table");

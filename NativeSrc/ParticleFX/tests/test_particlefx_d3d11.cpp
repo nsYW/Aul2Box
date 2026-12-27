@@ -106,6 +106,7 @@ void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host_state.clear_cache_
 
 struct MockModCall {
     std::vector<double> num_args;
+    std::unordered_map<std::string, double> field;
     int                 res_int = 0;
     bool                res_bool = false;
     std::string         last_error;
@@ -123,6 +124,7 @@ double mock_get_param_double(int idx) {
 }
 bool mock_get_param_boolean(int idx) { return mock_get_param_int(idx) != 0; }
 PARAM_TYPE mock_get_param_type(int idx) {
+    if (idx == 0 && !g_call.field.empty()) return PARAM_TYPE::TABLE;
     if (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) return PARAM_TYPE::NUMBER;
     return PARAM_TYPE::NONE;
 }
@@ -141,6 +143,8 @@ SCRIPT_MODULE_PARAM make_mock_mod_param() {
     p.get_param_double      = &mock_get_param_double;
     p.get_param_boolean     = &mock_get_param_boolean;
     p.get_param_type        = &mock_get_param_type;
+    p.get_param_table_double = [](int, LPCSTR k) -> double { return g_call.field[k]; };
+    p.get_param_table_int = [](int, LPCSTR k) -> int { return static_cast<int>(g_call.field[k]); };
     p.push_result_int       = &mock_push_result_int;
     p.push_result_boolean   = &mock_push_result_boolean;
     p.push_result_table_int = &mock_push_result_table_int;
@@ -432,7 +436,8 @@ int wmain(int argc, wchar_t** argv) {
     {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 22 &&
+        CHECK(g_call.res_table_int["shader_count"] == 28 &&
+              g_call.res_table_int["has_particle_field"] == 1 &&
               g_call.res_table_int["max_particles"] == 1048576 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1 &&
@@ -442,7 +447,7 @@ int wmain(int argc, wchar_t** argv) {
               g_call.res_table_int["has_depth_collision"] == 1 &&
               g_call.res_table_int["mpm_max_grid_res"] == 256 &&
               g_call.res_table_int["has_half_res_clouds"] == 1,
-              "get_capabilities() reports 22 DXBC shaders, 1M particles, Radix Sort, Layer RGB, Depth Collision, 256^2 MPM, Half-Res Clouds");
+              "get_capabilities() reports 25 DXBC shaders, 1M particles, field, Radix Sort, Layer RGB, Depth Collision, 256^2 MPM, Half-Res Clouds");
     }
 
     // 3. Create 1920x1080 HDR FP16 & 128x128 HDR FP16 test textures + GPU Timer + Sentinel Pipeline States
@@ -649,6 +654,98 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     {
+        std::printf("\n--- TEST 1C: Analytic emission, pixel sampling and screen-space graph ---\n");
+        g_call = MockModCall{};
+        g_call.num_args = {0};
+        auto& field = g_call.field;
+        field = {{"field_engine",1},{"sim_id",191},{"count",1048576},{"seed",777},{"source",6},
+            {"life_sec",3},{"time",1},{"speed",90},{"spread",6.28},{"drag",.37},{"gravity",11},
+            {"jitter_speed",.35},{"size",2.5},{"end_size",.5},{"hdr_intensity",1.2},{"points",1},
+            {"opacity",.75},{"clear_bg",1},{"col_a",0x3899ff},{"col_b",0xff8050},{"release",1},
+            {"turbulence",24},{"frequency",1},{"vortex",.15},{"cells",96},{"reach",65},
+            {"edge_width",1.25},{"edge_opacity",.72},{"face_opacity",.22},{"specular",.5}};
+        bool ran = true;
+        double elapsed = 0;
+        int valid = 0;
+        for (int i=0; i<10; ++i) {
+            field["time"] = 1 + i/60.0;
+            fn_pt(&mp);
+            gpu_timer.begin(raw_ctx);
+            ran &= g_call.res_int>0 && dispatch_token(g_call.res_int,hd_tex.Get(),kHdW,kHdH,600+i,field["time"]);
+            const double ms = gpu_timer.end_ms(raw_ctx);
+            if (i>=2 && ms>0) { elapsed+=ms; ++valid; }
+        }
+        const auto stats=analyze_hdr(readback_fp16(raw_ctx,hd_tex.Get(),hd_staging.Get(),kHdW,kHdH),.05f);
+        std::printf("  [BENCH] Field 1048576 + links/facets 1920x1080 FP16: %.3f ms GPU (%d samples), lit=%zu\n",
+                    valid ? elapsed/valid : -1,valid,stats.lit_px);
+        CHECK(ran && stats.non_finite==0 && stats.lit_px>100000,"1M field points + graph on real dispatch");
+
+        field["count"]=4096; field["source"]=0; field["release"]=0; field["cells"]=16;
+        field["edge_opacity"]=0; field["face_opacity"]=0; field["blend_mode"]=1;
+        std::vector<Pixel4f> img(kSmW*kSmH,{0,0,0,0});
+        for (unsigned y=0;y<kSmH;++y)
+            for (unsigned x=0;x<kSmW;++x) {
+                if (x<48) img[y*kSmW+x]={.5f,0,0,.5f};
+                if (x>=80) img[y*kSmW+x]={0,0,1,1};
+            }
+        auto draw_field = [&](int frame) {
+            upload_fp16(raw_ctx,sm_tex.Get(),kSmW,kSmH,img);
+            field["time"]=frame/60.0;
+            fn_pt(&mp);
+            ran &= g_call.res_int>0 && dispatch_token(g_call.res_int,sm_tex.Get(),kSmW,kSmH,frame,field["time"]);
+            return readback_fp16(raw_ctx,sm_tex.Get(),sm_staging.Get(),kSmW,kSmH);
+        };
+        const auto sampled=draw_field(90);
+        auto matches=[&](const std::vector<Pixel4f>& a, const std::vector<Pixel4f>& b) {
+            return a.size()==b.size() && !a.empty() && std::memcmp(a.data(),b.data(),a.size()*sizeof(Pixel4f))==0;
+        };
+        CHECK(sampled.size()==img.size() && sampled[22].r>.1f && sampled[22].b==0 &&
+              sampled[64].a==0 && sampled[100].b>.1f && sampled[100].r==0,
+              "GetColor samples current premultiplied layer with transparent gap");
+        field["scale_x"]=.5; field["sample_columns"]=64;
+        const auto scaled=draw_field(90);
+        CHECK(scaled.size()==img.size() && scaled[22].a==0 && scaled[38].r>.1f &&
+              scaled[88].b>.1f && scaled[100].a==0, "GetColor scales sample positions about center");
+        field["scale_x"]=1;
+        field["binary_alpha"]=1;
+        const auto binary=draw_field(90);
+        CHECK(binary.size()==img.size() && binary[22].a>sampled[22].a && binary[64].a==0,
+              "Binary source alpha preserves holes and boosts half coverage");
+        field["binary_alpha"]=0;
+        field["luma_size"]=1;
+        CHECK(!matches(sampled,draw_field(90)), "Luma controls point size");
+        field["luma_size"]=0;
+        field["rows"]=16;
+        field["points"]=0; field["face_opacity"]=.6;
+        const auto faces=draw_field(90);
+        field["edge_opacity"]=1; field["face_opacity"]=0;
+        const auto links=draw_field(90);
+        CHECK(analyze_hdr(faces,.01f).lit_px>300 && analyze_hdr(links,.01f).lit_px>300 && !matches(faces,links),
+              "Faces and links render independently with point output disabled");
+        field["points"]=1; field["face_opacity"]=.5; field["release"]=1;
+        field["rate"]=1500; field["batch"]=8; field["speed"]=25;
+        const auto forward=draw_field(68);
+        const auto later=draw_field(149);
+        CHECK(!matches(forward,later) && matches(forward,draw_field(68)), "Scrub 68 -> 149 -> 68, bit-identical RGBA");
+        bool finite=true;
+        for (int src=0;src<8;++src) {
+            field["source"]=src; field["radius"]=32;
+            for (int sprite=0;sprite<4;++sprite) {
+                field["sprite"]=sprite;
+                const auto st=analyze_hdr(draw_field(71),.001f);
+                finite &= st.non_finite==0 && st.lit_px>0;
+            }
+        }
+        CHECK(ran && finite,"All 8 sources x 4 sprite modes rendered finite pixels");
+        field["count"]=64; field["rate"]=1048576; field["source"]=6; field["sprite"]=0;
+        field["fade_in"]=.06; field["fade_out"]=.24; field["size"]=4; field["batch"]=1;
+        field["edge_opacity"]=0; field["face_opacity"]=0;
+        const auto capped=analyze_hdr(draw_field(60),.05f);
+        CHECK(ran && capped.non_finite==0 && capped.lit_px>16,
+              "Recycled particles finish their fades even at maximum rate and minimum capacity");
+    }
+
+    {
         std::printf("\n--- TEST 2: Live Input-Layer RGB+Alpha Emission + 4-Pass 16-Bit GPU Radix Sort + Depth Collision ---\n");
         // 2A. Live Input-Layer RGB + Alpha Texture Emission (Red left half, Blue right half, transparent background)
         std::vector<Pixel4f> rgb_logo(kSmW * kSmH, { 0.0f, 0.0f, 0.0f, 0.0f });
@@ -770,6 +867,32 @@ int wmain(int argc, wchar_t** argv) {
                 if (fn_set_depth && depth_srv) {
                     fn_set_depth(depth_srv.Get(), kSmW, kSmH, 0.5f, 10.0f, 1ULL);
 
+                    std::fill(depth_wall.begin(),depth_wall.end(),1.f);
+                    ComPtr<ID3D11Texture2D> near_tex;
+                    ComPtr<ID3D11ShaderResourceView> near_srv;
+                    CHECK(SUCCEEDED(raw_dev->CreateTexture2D(&dtd,&dinit,near_tex.GetAddressOf())) &&
+                          SUCCEEDED(raw_dev->CreateShaderResourceView(near_tex.Get(),nullptr,near_srv.GetAddressOf())),
+                          "Foreground fully covers the volume at the near plane");
+                    fn_set_depth(near_srv.Get(),kSmW,kSmH,0.5f,10.0f,1ULL);
+                    for (int mode=-1; mode<3; ++mode) {
+                        auto depth_render = [&](double enabled) {
+                            upload_fp16(raw_ctx,sm_tex.Get(),kSmW,kSmH,std::vector<Pixel4f>(kSmW*kSmH,{1,1,1,1}));
+                            g_call=MockModCall{};
+                            if (mode<0) {
+                                g_call.num_args={0.7,1.45,12,22,4.5,1.1,1,3000,4200,32,0,0,0,16777215,16777215,0,0,0,1,enabled};
+                                fn_cl(&mp);
+                            } else {
+                                g_call.num_args={double(mode),3800,1,1.5,3.8,1,1,1.35,24,0,0,0,0,0.7,2,16777215,enabled,0,0,1};
+                                fn_fs(&mp);
+                            }
+                            dispatch_token(g_call.res_int,sm_tex.Get(),kSmW,kSmH,1,0.25);
+                            return analyze_hdr(readback_fp16(raw_ctx,sm_tex.Get(),sm_staging.Get(),kSmW,kSmH),0.01f);
+                        };
+                        auto clear=depth_render(0), blocked=depth_render(1);
+                        CHECK(blocked.non_finite==0 && clear.mean_luma>0 && blocked.mean_luma==0,"Near depth occludes volume");
+                    }
+
+                    fn_set_depth(depth_srv.Get(),kSmW,kSmH,0.5f,10.0f,1ULL);
                     auto run_depth_sim = [&](int sim_id, bool use_depth_col) {
                         for (int fr = 0; fr <= 12; ++fr) {
                             g_call = MockModCall{};
@@ -906,6 +1029,65 @@ int wmain(int argc, wchar_t** argv) {
                     st_fog.mean_luma, st_fog.max_rgb, st_fog.non_finite);
         CHECK(st_fog.non_finite == 0 && st_fog.mean_luma > 0.12,
               "Volumetric Fog & God Rays illuminated scene cleanly with 0 NaN/Inf");
+    }
+
+    {
+        auto input = [&](int x0, int channel) {
+            std::vector<Pixel4f> pixels(kSmW*kSmH, Pixel4f{0,0,0,0});
+            for (int y=32; y<96; ++y) for (int x=x0; x<x0+40; ++x)
+                pixels[y*kSmW+x]=channel==0 ? Pixel4f{1,0,0,1} : Pixel4f{0,0,1,1};
+            upload_fp16(raw_ctx,sm_tex.Get(),kSmW,kSmH,pixels);
+        };
+        struct Measurement { double x=0, r=0, b=0, alpha=0; };
+        auto measure = [&]() {
+            auto frame=readback_fp16(raw_ctx,sm_tex.Get(),sm_staging.Get(),kSmW,kSmH);
+            Measurement v{};
+            for (size_t i=0; i<frame.size(); ++i) {
+                v.r+=frame[i].r; v.b+=frame[i].b; v.alpha+=frame[i].a; v.x+=frame[i].a*double(i%kSmW);
+            }
+            if (v.alpha>0) v.x/=v.alpha;
+            return v;
+        };
+        auto volume = [&](int mode,int driver) {
+            g_call=MockModCall{};
+            if (mode<0) {
+                g_call.num_args={0.65,1.45,12,22,4.5,1.1,1,450,1350,32,0,0,0,16777215,16777215,0,0,0,double(driver),0};
+                fn_cl(&mp);
+            } else {
+                g_call.num_args={double(mode),3800,1.2,1.8,3.8,1,1,1.35,24,0,0,0,0,0.7,2.2,16777215,0,0,0,double(driver)};
+                fn_fs(&mp);
+            }
+            dispatch_token(g_call.res_int,sm_tex.Get(),kSmW,kSmH,8,0.25);
+            return measure();
+        };
+        for (int mode=-1; mode<4; ++mode) {
+            input(12,0); auto l=volume(mode,3);
+            input(76,1); auto r=volume(mode,3);
+            std::printf("  [LIVE] volume %d center %.2f -> %.2f channels %.2f -> %.2f\n",mode,l.x,r.x,l.r,r.b);
+            CHECK(l.alpha>1 && r.alpha>1 && r.x-l.x>30 && l.r>l.b && r.b>r.r,
+                  "Moving RGB input drives the volume without source compositing");
+            input(12,0); auto mask=volume(mode,1);
+            input(12,0); auto luma=volume(mode,2);
+            CHECK(mask.alpha>luma.alpha && luma.alpha>0,"Alpha and luminance drive different optical density");
+            upload_fp16(raw_ctx,sm_tex.Get(),kSmW,kSmH,std::vector<Pixel4f>(kSmW*kSmH,{0,0,0,0}));
+            CHECK(volume(mode,3).alpha==0,"Empty layer produces transparent volume");
+        }
+        for (int follow=0; follow<2; ++follow) {
+            Measurement start{},end{};
+            for (int frame=0; frame<=12; ++frame) {
+                input(12+frame*5,frame==0?0:1);
+                g_call=MockModCall{};
+                g_call.num_args={double(928+follow),8192,0,3,0,1,0.1,35,1.15,1.3,16777215,16777215,7777,
+                                 0,0,0,0,frame==0?1.0:0.0,0,0,128,double(follow)};
+                fn_mpm(&mp);
+                dispatch_token(g_call.res_int,sm_tex.Get(),kSmW,kSmH,frame,double(frame)/60);
+                if (frame==0) start=measure();
+                if (frame==12) end=measure();
+            }
+            std::printf("  [LIVE] MPM %d center %.2f -> %.2f red %.2f blue %.2f\n",follow,start.x,end.x,end.r,end.b);
+            CHECK(start.r>start.b && (follow ? end.x>start.x+20 && end.b>end.r : end.r>end.b),
+                  "MPM follows live layer position and color only when enabled");
+        }
     }
 
     {

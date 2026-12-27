@@ -32,10 +32,18 @@ python "%AU2KIT%" hlsl-embed "%SH_DIR%\wireframe_ps.hlsl" -o "%GEN_DIR%\wirefram
 if errorlevel 1 goto :fail
 python "%AU2KIT%" hlsl-embed "%SH_DIR%\fullscreen_vs.hlsl" -o "%GEN_DIR%\fullscreen_vs_dxbc.hpp" --profile vs_5_0 --entry vsmain --var g_fullscreen_vs_dxbc
 if errorlevel 1 goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\view_probe.hlsl" -o "%GEN_DIR%\view_probe_dxbc.hpp" --profile gs_5_0 --entry gsmain --var g_view_probe_dxbc
+if errorlevel 1 goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\editor_edges.hlsl" -o "%GEN_DIR%\editor_edges_dxbc.hpp" --profile ps_5_0 --entry psmain --var g_editor_edges_dxbc
+if errorlevel 1 goto :fail
 python "%AU2KIT%" hlsl-embed "%SH_DIR%\blit_ps.hlsl" -o "%GEN_DIR%\blit_ps_dxbc.hpp" --profile ps_5_0 --entry psmain --var g_blit_ps_dxbc
 if errorlevel 1 goto :fail
 
 echo.
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\scene_pbr.hlsl" -o "%GEN_DIR%\scene_ps_dxbc.hpp" --profile ps_5_0 --entry psmain --var g_scene_ps_dxbc
+if errorlevel 1 goto :fail
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\scene_pbr.hlsl" -o "%GEN_DIR%\scene_collect_dxbc.hpp" --profile ps_5_0 --entry ps_collect --var g_scene_collect_dxbc
+if errorlevel 1 goto :fail
 echo === [2/4] Compiling Hardened Mesh3D.aux2 (/W4 /WX /GS /sdl /guard:cf /CETCOMPAT /arch:SSE2) ===
 cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /WX /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
@@ -43,6 +51,12 @@ cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl
    src\plugin_main.cpp ^
    src\wic_loader.cpp ^
    src\mesh_loaders.cpp ^
+   src\hdri_loader.cpp ^
+   src\vmd_loader.cpp ^
+   src\host_mesh.cpp ^
+   src\editor_view.cpp ^
+   src\gpu_scene_trace.cpp ^
+   src\scene_controls.cpp ^
    src\gpu_renderer.cpp ^
    src\filter_mesh3d.cpp ^
    src\mod_mesh3d.cpp ^

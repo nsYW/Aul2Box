@@ -5,89 +5,175 @@
 --select@ai_mode:AI モード=0,Anime4K-v4 / 4Kタイル超解像=0,単眼深度 & 3D再ライティング・時間安定化=1,スマート前景マッティング (RVM/SAM2)=2,エッジ保持 Joint NLM ノイズ除去=3,RIFE 光学フローフレーム補間=4,LaMa AI インペインティング=5
 --check@use_aux2:SmartFX.aux2 ゼロコピーGPU優先,true
 --file@onnx_model:任意 ONNX モデル (.onnx)
+--hide@onnx_model:use_aux2==0
 --group@grp_a4k:Anime4K-v4 / 4K超解像設定,true
 --hide@grp_a4k:ai_mode~=0
 --track@a4k_strength:復元強度,0,3,1.0,0.05
+--hide@a4k_strength:ai_mode~=0
 --track@a4k_thin:線画細線化,0,1.5,0.35,0.02
+--hide@a4k_thin:ai_mode~=0
 --track@a4k_deblur:デブラーゲイン,0,2,0.75,0.05
+--hide@a4k_deblur:ai_mode~=0
 --track@a4k_antiring:アンチリンギング,0,1,0.80,0.02
+--hide@a4k_antiring:ai_mode~=0
 --track@a4k_passes:CNN反復パス,1,2,1,1
+--hide@a4k_passes:ai_mode~=0
 --track@a4k_tile_sz:SRタイルサイズ(px),128,1024,512,64
+--hide@a4k_tile_sz:ai_mode~=0
+--hide@a4k_tile_sz:use_aux2==0
 --track@a4k_tile_ov:Hanning重なり幅(px),0,128,64,16
+--hide@a4k_tile_ov:ai_mode~=0
+--hide@a4k_tile_ov:use_aux2==0
 --group@grp_depth:単眼深度 & 3D再ライティング設定,true
 --hide@grp_depth:ai_mode~=1
 --select@dep_out:dep::出力モード=0,3D再ライティング+フォグ=0,深度マップ [0..1]=1,法線マップ (Tangent)=2,深度フォグのみ=3
+--hide@dep_out:ai_mode~=1
 --track@dep_scale:深度スケール,0.1,4,1.0,0.05
+--hide@dep_scale:ai_mode~=1
 --track@dep_norm:法線強度,0,12,3.0,0.1
+--hide@dep_norm:ai_mode~=1
 --hide@dep_norm:dep_out==1
 --hide@dep_norm:dep_out==3
 --track@dep_lx:光源X,-2.5,2.5,0.40,0.02
+--hide@dep_lx:ai_mode~=1
 --hide@dep_lx:dep_out~=0
 --track@dep_ly:光源Y,-2.5,2.5,-0.35,0.02
+--hide@dep_ly:ai_mode~=1
 --hide@dep_ly:dep_out~=0
 --track@dep_lz:光源Z,0.1,4,1.10,0.02
+--hide@dep_lz:ai_mode~=1
 --hide@dep_lz:dep_out~=0
 --trackgroup@dep_lx,dep_ly,dep_lz:光源XYZ
 --color@dep_lcol:光源カラー,0xfff2dc
+--hide@dep_lcol:ai_mode~=1
 --hide@dep_lcol:dep_out~=0
 --track@dep_lint:光源強度,0,6,1.60,0.05
+--hide@dep_lint:ai_mode~=1
 --hide@dep_lint:dep_out~=0
 --track@dep_rim:リムライト,0,3,0.45,0.02
+--hide@dep_rim:ai_mode~=1
 --hide@dep_rim:dep_out~=0
 --track@dep_amb:環境光フロア,0,1.5,0.35,0.02
+--hide@dep_amb:ai_mode~=1
 --hide@dep_amb:dep_out~=0
 --track@dep_fog:フォグ密度,0,2,0.25,0.02
+--hide@dep_fog:ai_mode~=1
 --hide@dep_fog:dep_out==1
 --hide@dep_fog:dep_out==2
 --color@dep_fcol:フォグカラー,0x6e8eb8
+--hide@dep_fcol:ai_mode~=1
 --hide@dep_fcol:dep_out==1
 --hide@dep_fcol:dep_out==2
 --track@dep_tstab:時間フリッカー抑制,0,0.9,0.65,0.02
+--hide@dep_tstab:use_aux2==0
+--hide@dep_tstab:ai_mode~=1
 --group@grp_matte:スマート前景マッティング設定 (RVM/SAM2),true
 --hide@grp_matte:ai_mode~=2
 --select@mat_out:mat::出力モード=0,前景切り抜き RGBA=0,アルファマット表示=1,ポートレート背景ボケ=2
+--hide@mat_out:ai_mode~=2
 --track@mat_sens:分離感度,0.1,4,1.0,0.05
+--hide@mat_sens:ai_mode~=2
 --track@mat_thresh:しきい値,0.02,0.95,0.38,0.01
+--hide@mat_thresh:ai_mode~=2
 --track@mat_soft:境界ソフトネス,0.01,0.8,0.18,0.01
+--hide@mat_soft:ai_mode~=2
 --track@mat_rad:Guided Filter半径,1,6,4,1
+--hide@mat_rad:use_aux2==0
+--hide@mat_rad:ai_mode~=2
 --track@mat_refine:エッジ補正,0,1,0.85,0.02
+--hide@mat_refine:use_aux2==0
+--hide@mat_refine:ai_mode~=2
 --track@mat_center:中央被写体バイアス,0,1,0.25,0.02
+--hide@mat_center:ai_mode~=2
 --track@mat_decon:背景色汚染除去,0,1,0.65,0.02
+--hide@mat_decon:ai_mode~=2
 --track@mat_tstab:時間フリッカー抑制,0,0.9,0.60,0.02
+--hide@mat_tstab:use_aux2==0
+--hide@mat_tstab:ai_mode~=2
 --check@mat_use_pr:SAM2 プロンプトアンカー有効,false
+--hide@mat_use_pr:ai_mode~=2
 --track@mat_px:プロンプトX,0,1,0.50,0.01
+--hide@mat_px:ai_mode~=2
 --hide@mat_px:mat_use_pr==0
 --track@mat_py:プロンプトY,0,1,0.50,0.01
+--hide@mat_py:ai_mode~=2
 --hide@mat_py:mat_use_pr==0
 --track@mat_bw:プロンプト枠幅,0,1,0.00,0.01
+--hide@mat_bw:ai_mode~=2
 --hide@mat_bw:mat_use_pr==0
 --track@mat_bh:プロンプト枠高,0,1,0.00,0.01
+--hide@mat_bh:ai_mode~=2
 --hide@mat_bh:mat_use_pr==0
 --group@grp_den:Joint NLM ノイズ除去設定,true
 --hide@grp_den:ai_mode~=3
 --track@den_strength:ノイズ除去強度,0,3,0.75,0.02
+--hide@den_strength:ai_mode~=3
 --track@den_luma:輝度シグマ,0.01,1,0.12,0.01
+--hide@den_luma:ai_mode~=3
 --track@den_chroma:色差シグマ,0.01,1.5,0.22,0.01
+--hide@den_chroma:ai_mode~=3
 --track@den_radius:探索半径(px),1,3,3,1
+--hide@den_radius:ai_mode~=3
 --track@den_detail:ディテール保持,0,1,0.25,0.02
+--hide@den_detail:ai_mode~=3
 --group@grp_rife:RIFE 光学フローフレーム補間設定,true
 --hide@grp_rife:ai_mode~=4
 --track@rife_t:補間タイムステップ,0,1,0.50,0.01
+--hide@rife_t:ai_mode~=4
 --check@rife_reset:履歴リセット,false
+--hide@rife_reset:ai_mode~=4
 --group@grp_inp:LaMa インペインティング設定,true
 --hide@grp_inp:ai_mode~=5
 --select@inp_mode:inp::マスクソース=1,透明領域 (1-Alpha)=0,矩形ボックス領域=1,SmartFX 共有マット=2
+--hide@inp_mode:ai_mode~=5
 --track@inp_bx:ボックス中心X,0,1,0.50,0.01
+--hide@inp_bx:ai_mode~=5
 --hide@inp_bx:inp_mode~=1
 --track@inp_by:ボックス中心Y,0,1,0.50,0.01
+--hide@inp_by:ai_mode~=5
 --hide@inp_by:inp_mode~=1
 --track@inp_bw:ボックス幅,0.01,1,0.25,0.01
+--hide@inp_bw:ai_mode~=5
 --hide@inp_bw:inp_mode~=1
 --track@inp_bh:ボックス高,0.01,1,0.25,0.01
+--hide@inp_bh:ai_mode~=5
 --hide@inp_bh:inp_mode~=1
 --track@inp_iters:拡散反復回数,1,8,4,1
+--hide@inp_iters:ai_mode~=5
 
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:ai_mode~=4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:ai_mode~=4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ai_mode~=4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ai_mode~=4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ai_mode~=4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ai_mode~=4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ai_mode~=4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ai_mode~=4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ai_mode~=4
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local rife_t = rife_t
+if ai_mode == 4 and ease_mode and ease_mode ~= 0 and B and B.motion_ease then
+    rife_t = math.max(0, math.min(1, B.motion_ease(obj, rife_t, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)))
+end
+
 local raw_type   = type
 local pcall      = pcall
 local math_max   = math.max

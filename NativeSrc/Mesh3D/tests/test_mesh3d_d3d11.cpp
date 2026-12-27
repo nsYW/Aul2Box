@@ -696,6 +696,8 @@ void mock_set_info(LPCWSTR info) { if (info) g_host_state.plugin_info = info; }
 void mock_reg_filter(FILTER_PLUGIN_TABLE* ft) { if (ft) g_host_state.filters.push_back(ft); }
 void mock_reg_mod(SCRIPT_MODULE_TABLE* mt) { g_host_state.mod_table = mt; g_host_state.mod_name = L"Mesh3D"; }
 void mock_reg_mod_name(SCRIPT_MODULE_TABLE* mt, LPCWSTR name) { g_host_state.mod_table = mt; g_host_state.mod_name = name ? name : L""; }
+void (*project_loaded)(PROJECT_FILE*)=nullptr;
+std::wstring scene_file;
 void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host_state.clear_cache_fn = fn; }
 
 struct MockModCall {
@@ -780,11 +782,69 @@ FILTER_PLUGIN_TABLE* find_filter(const wchar_t* name) {
 }
 
 ID3D11Texture2D* g_active_tex = nullptr;
+ID3D11Texture2D* g_scene_target = nullptr;
 int g_set_image_w = 0, g_set_image_h = 0;
 ID3D11Texture2D* mock_get_image_texture2d() { return g_active_tex; }
 void mock_set_image_data(const PIXEL_RGBA*, int w, int h) { g_set_image_w = w; g_set_image_h = h; }
 
 bool g_mock_camera_on = false;
+int submitted_vertices = 0;
+double submitted_position=0;
+// Emulate only the output of the host vertex shader. The real plugin must
+// bind a non-rasterizing stream-output target and recover the camera from it.
+XMFLOAT4X4 orbit_clip;
+int probes=0;
+bool project_editor(VERTEX_TYPE type,const void* data,int count,LPCWSTR) {
+    if (count!=6 || type!=VERTEX_TYPE::TRIANGLE_COLOR_NORM || !data) return false;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> ctx;
+    g_scene_target->GetDevice(&device);
+    device->GetImmediateContext(&ctx);
+    ComPtr<ID3D11Buffer> stream;
+    ctx->SOGetTargets(1,&stream);
+    ComPtr<ID3D11GeometryShader> gs;
+    ctx->GSGetShader(&gs,nullptr,nullptr);
+    if (!stream || !gs) return false;
+    const auto* v=static_cast<const VERTEX_COLOR_NORM*>(data);
+    XMFLOAT4 values[6]{};
+    for (int i=0;i<6;++i) {
+        if (v[i].a!=0 || v[i].r!=0 || v[i].g!=0 || v[i].b!=0) return false;
+        auto pos=XMVectorSet(v[i].x,v[i].y,v[i].z,1);
+        XMStoreFloat4(&values[i],XMVector4Transform(pos,XMLoadFloat4x4(&orbit_clip)));
+    }
+    ctx->SOSetTargets(0,nullptr,nullptr);
+    ctx->UpdateSubresource(stream.Get(),0,nullptr,values,0,0);
+    ++probes;
+    return true;
+}
+bool accept_geometry = true;
+bool record_mesh(VERTEX_TYPE type, const void* data, int count, LPCWSTR) {
+    if (!accept_geometry || !data || type!=VERTEX_TYPE::TRIANGLE_COLOR_NORM || count<3 || count%3) return false;
+    const auto* v = static_cast<const VERTEX_COLOR_NORM*>(data);
+    submitted_position=0;
+    float lo = v->z, hi = v->z;
+    double last_depth=1e30;
+    const auto group=XMMatrixRotationY(0.15f) * XMMatrixTranslation(32.0f, -16.0f, 0.0f);
+    for (int i=0; i<count; i+=3) {
+        // Apply the host group as in mock_get_group_matrix before computing camera depth.
+        double depth=0;
+        for (int j=i; j<i+3; ++j) {
+            const auto point=XMVector3TransformCoord(XMVectorSet(v[j].x,v[j].y,v[j].z,1), group);
+            depth+=-128.*XMVectorGetX(point)+180.*XMVectorGetY(point)+1024.*XMVectorGetZ(point);
+        }
+        if (depth>last_depth+1.) return false;
+        last_depth=depth;
+    }
+    for (int i=0; i<count; ++i) {
+        if (!std::isfinite(v[i].x+v[i].y+v[i].z+v[i].vx+v[i].vy+v[i].vz+v[i].r+v[i].a)) return false;
+        submitted_position+=(v[i].x+2.0*v[i].y+3.0*v[i].z)*(i+1);
+        lo = (std::min)(lo,v[i].z);
+        hi = (std::max)(hi,v[i].z);
+    }
+    if (hi-lo<10) return false;
+    submitted_vertices = count;
+    return true;
+}
 int  g_cam_reads = 0;
 int  g_grp_reads = 0;
 CAMERA_MODE mock_get_camera_mode() { return g_mock_camera_on ? CAMERA_MODE::ON : CAMERA_MODE::OFF; }
@@ -913,10 +973,11 @@ int wmain(int argc, wchar_t** argv) {
     mock_host.register_script_module       = &mock_reg_mod;
     mock_host.register_script_module_name  = &mock_reg_mod_name;
     mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
+    mock_host.register_project_load_handler = [](void (*handler)(PROJECT_FILE*)){ project_loaded=handler; };
     fn_reg(&mock_host);
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"Mesh3D", "Registered script module 'Mesh3D'");
-    CHECK(g_host_state.filters.size() == 2, "Registered 2 filters (Mesh3D PBR Model + Mesh3D::Dispatch)");
+    CHECK(g_host_state.filters.size() == 5, "Registered PBR, dispatch and independent scene nodes");
     CHECK(g_host_state.clear_cache_fn != nullptr, "Registered clear_cache handler");
 
     auto* f_pbr  = find_filter(L"Mesh3D PBR Model");
@@ -1649,14 +1710,6 @@ int wmain(int argc, wchar_t** argv) {
               "512-Bone StructuredBuffer skinning (bone #290) + .vmd Bezier motion + PMX Vertex Morph verified on GPU");
     }
 
-    DeleteFileW(glb_path.c_str());
-    DeleteFileW(obj_path.c_str());
-    DeleteFileW((test_dir + L"\\测试材质.mtl").c_str());
-    DeleteFileW((test_dir + L"\\贴图_材质.png").c_str());
-    DeleteFileW(pmx_path.c_str());
-    DeleteFileW(vmd_path.c_str());
-    RemoveDirectoryW(test_dir.c_str());
-
     // 8. Direct "Mesh3D PBR Model" Filter (Camera Sync, Group Matrix, 3D Gizmos, RGBA8 Blit)
     {
         void* ud = f_pbr->func_create(777);
@@ -1728,10 +1781,580 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(all_modes_ok, "Wireframe, World-Normal & Linear-Depth modes + RGBA8_UNORM format blit succeeded");
 
         g_active_tex = tex_256.Get();
+        fpv256.draw_poly = &record_mesh;
+        if (sel_shd) sel_shd->value = 3;
+        CHECK(f_pbr->func_proc_video(&fpv256) && submitted_vertices==0,
+              "Linear depth preview retains the diagnostic image with camera control");
+        if (sel_shd) sel_shd->value = 0;
+        for (int mode=0; mode<=4; ++mode) {
+            if (sel_src) sel_src->value = mode;
+            submitted_vertices = 0;
+            CHECK(!f_pbr->func_proc_video(&fpv256) && submitted_vertices>=12,
+                  "Host received XYZ triangles with normals and suppressed the image plane");
+        }
+        if (sel_shd) sel_shd->value = 0;
+        for (bool direct : {true,false}) {
+            g_call=MockModCall{};
+            g_call.arg0_is_table=true;
+            g_call.tbl_num["model_type"]=1;
+            g_call.tbl_bool["host_mesh"]=direct;
+            g_call.tbl_bool["sync_camera"]=true;
+            fn_prep(&mp);
+            disp_tok_track->value=double(g_call.res_int);
+            submitted_vertices=0;
+            g_set_image_w=g_set_image_h=0;
+            const bool keep_image=f_disp->func_proc_video(&fpv256);
+            CHECK(keep_image!=direct && (submitted_vertices>0)==direct &&
+                  (!direct || (g_set_image_w==1 && g_set_image_h==1)),
+                  "Mesh3D::Dispatch chooses a single output for script objects");
+        }
+        auto submit_external=[&](const std::wstring& path,double t) {
+            g_call=MockModCall{};
+            g_call.arg0_is_table=true;
+            g_call.tbl_str["model_path"]=wide_to_utf8(path);
+            if (path==pmx_path) g_call.tbl_str["motion_path"]=wide_to_utf8(vmd_path);
+            g_call.tbl_bool["sync_camera"]=g_call.tbl_bool["host_mesh"]=true;
+            g_call.tbl_bool["auto_normalize"]=true;
+            g_call.tbl_num["ry"]=31;
+            g_call.tbl_num["anim_time"]=t;
+            g_call.tbl_num["morph_weight"]=t;
+            fn_prep(&mp);
+            disp_tok_track->value=double(g_call.res_int);
+            submitted_vertices=0;
+            const int expected = path == obj_path ? 36 : path == glb_path ? 18 : 6;
+            CHECK(!f_disp->func_proc_video(&fpv256) && submitted_vertices == expected,
+                  "Mesh3D::Dispatch submitted all imported triangles without substituting a primitive");
+            std::printf("  [HOST] count=%d score=%g t=%g\n", submitted_vertices, submitted_position, t);
+            return submitted_position;
+        };
+        submit_external(obj_path,0);
+        const double rest_glb=submit_external(glb_path,0);
+        CHECK(std::abs(rest_glb-submit_external(glb_path,0.5))>0.01, "GLB animation changes host vertices");
+        const double rest_pmx=submit_external(pmx_path,0);
+        CHECK(std::abs(rest_pmx-submit_external(pmx_path,0.5))>0.01, "PMX / VMD animation changes host vertices");
+        // Two interpenetrating opaque objects must not depend on layer order,
+        // including partial MSAA coverage at silhouette and intersection edges.
+        {
+            g_active_tex=tex_rgba8.Get();
+            g_scene_target=tex_256.Get();
+            fpv256.get_framebuffer_texture2d=[](){ return g_scene_target; };
+            ComPtr<ID3D11RenderTargetView> framebuffer;
+            raw_dev->CreateRenderTargetView(g_scene_target,nullptr,framebuffer.GetAddressOf());
+            bool dispatched=true;
+            auto clear_scene=[&](){
+                const float bg[]={0.0625f,0.125f,0.25f,0.5f};
+                raw_ctx->ClearRenderTargetView(framebuffer.Get(),bg);
+                ++sc256.rendering_id;
+                ob256.layer=0;
+            };
+            auto capture=[&](){
+                return readback_fp16(raw_ctx,tex_256.Get(),stg_256.Get(),kSW,kSH);
+            };
+            const XMFLOAT4* camera_override=nullptr;
+            XMFLOAT3 aim{};
+            float camera_roll=0.f, free_roll=0.f;
+            double separation=.36;
+            auto draw=[&](int which, double az, double rough, double alpha=1.0) {
+                ++ob256.layer;
+                ob256.id=which+1;
+                g_call=MockModCall{};
+                g_call.arg0_is_table=true;
+                g_call.tbl_num={{"model_type",double(which)},{"tx",which ? separation : -separation},
+                    {"ty",which ? 0.30 : -0.30},{"tz",which ? 0.2 : -0.2},{"ry",28},{"albedo_hex",which ? 0x1684ff*1. : 0xfa3d18*1.},
+                    {"roughness",rough},{"key_intensity",3.8},{"key_elev",45},{"key_azim",35},
+                    {"ibl_intensity",0.85},{"cam_x",4*sin(az)},{"cam_z",4*cos(az)},{"cam_y",.3},
+                    {"focal_px",256},{"opacity",alpha},{"ao_strength",which ? .65 : 0.}};
+                if (camera_override) {
+                    g_call.tbl_num["cam_x"]=camera_override->x;
+                    g_call.tbl_num["cam_y"]=camera_override->y;
+                    g_call.tbl_num["cam_z"]=camera_override->z;
+                    g_call.tbl_num["focal_px"]=camera_override->w;
+                    g_call.tbl_num["target_x"]=aim.x;
+                    g_call.tbl_num["target_y"]=aim.y;
+                    g_call.tbl_num["target_z"]=aim.z;
+                    g_call.tbl_num["cam_roll"]=camera_roll;
+                    g_call.tbl_num["editor_roll"]=free_roll;
+                }
+                g_call.tbl_bool={{"host_mesh",true},{"sync_camera",true},{"script_camera",true},
+                                 {"use_explicit_cam",true},{"ground_plane",false}};
+                fn_prep(&mp);
+                disp_tok_track->value=double(g_call.res_int);
+                submitted_vertices=0;
+                if (f_disp->func_proc_video(&fpv256) || submitted_vertices) dispatched=false;
+            };
+            auto diff=[](const auto& one,const auto& two){
+                int count=0;
+                for (size_t i=0; i<one.size(); ++i)
+                    if (std::memcmp(&one[i],&two[i],sizeof(Pixel4f))) ++count;
+                return count;
+            };
+            int max_diff=0, min_changed=65536;
+            for (int v=0;v<12;++v) {
+                double az=v*3.141592653589793/6;
+                clear_scene(); draw(0,az,.24); draw(1,az,.43);
+                auto ab=capture();
+                clear_scene(); draw(1,az,.43); draw(0,az,.24);
+                auto ba=capture();
+                max_diff=(std::max)(max_diff,diff(ab,ba));
+                clear_scene(); draw(0,az,.24);
+                const int changed=diff(ab,capture());
+                std::printf("  [ANGLE] %d order=%d changed=%d\n",v,diff(ab,ba),changed);
+                min_changed=(std::min)(min_changed,changed);
+            }
+            std::printf("  [SCENE] 12 angles, max order difference %d, minimum second-model area %d\n",max_diff,min_changed);
+            CHECK(dispatched && min_changed>32, "PBR framebuffer contains both objects without a second draw");
+            CHECK(max_diff==0,"Shared 4x MSAA scene depth gives identical FP16 pixels in both layer orders");
+            clear_scene(); draw(0,0,.14);
+            auto smooth=capture();
+            auto* light=find_filter(L"Mesh3D Scene Light");
+            auto* composition=find_filter(L"Mesh3D Scene");
+            auto submit=[&](FILTER_PLUGIN_TABLE* f) {
+                ++ob256.layer;
+                ob256.id=100+ob256.layer;
+                if (!f || f->func_proc_video(&fpv256)) dispatched=false;
+            };
+            auto lit_scene=[&](int type,float intensity) {
+                clear_scene(); draw(0,0,.14); draw(1,0,.45);
+                find_select_item(light,L"Light Type")->value=type;
+                find_track_item(light,L"Light Power")->value=intensity;
+                submit(light); submit(composition);
+                return capture();
+            };
+            auto* surface=find_filter(L"Mesh3D Scene Material");
+            auto material_scene=[&](int layer) {
+                clear_scene(); draw(0,0,.14); draw(1,0,.45);
+                find_track_item(surface,L"Target Layer")->value=layer;
+                find_track_item(surface,L"Emission Power")->value=2;
+                submit(surface); submit(composition);
+                return capture();
+            };
+            auto transport=[&](bool swap,float spec,float gi,float glass,bool shadows) {
+                clear_scene(); draw(swap?1:0,0,.18); draw(swap?0:1,0,.18);
+                find_track_item(surface,L"Target Layer")->value=swap?2:3;
+                find_track_item(surface,L"Emission Power")->value=2;
+                find_track_item(surface,L"Transmission")->value=glass;
+                find_track_item(composition,L"Dynamic Reflections")->value=spec;
+                find_track_item(composition,L"Diffuse GI")->value=gi;
+                static_cast<FILTER_ITEM_CHECK*>(composition->items[1])->value=shadows;
+                submit(surface); submit(light); submit(composition);
+                return capture();
+            };
+            separation=1.02;
+            auto plain=transport(false,0,0,0,false);
+            auto shaded=transport(false,0,0,0,true);
+            auto specular=transport(false,1,0,0,true);
+            auto bounce=transport(false,0,1,0,true);
+            auto glass=transport(false,0,0,.9f,true);
+            auto all=transport(false,1,1,0,true);
+            auto reversed=transport(true,1,1,0,true);
+            std::printf("  [TRANSPORT] shadow %d spec %d gi %d glass %d swap %d\n",
+                        diff(plain,shaded),diff(shaded,specular),diff(shaded,bounce),diff(shaded,glass),diff(all,reversed));
+            CHECK(diff(plain,shaded)>20 && diff(shaded,specular)>20 && diff(shaded,bounce)>20 &&
+                  diff(shaded,glass)>20 && diff(all,reversed)==0,"Scene transport components respond independently and preserve model order");
+            separation=.36;
+            auto first_mat=material_scene(2),second_mat=material_scene(3),both_mat=material_scene(0);
+            CHECK(diff(first_mat,second_mat)>1000 && diff(first_mat,both_mat)>100 &&
+                  diff(second_mat,both_mat)>100,"Material targeting isolates each model layer");
+            auto off=lit_scene(1,0);
+            auto sun=lit_scene(1,4);
+            auto point=lit_scene(2,16);
+            find_track_item(light,L"Half Cone")->value=12;
+            auto spot=lit_scene(3,16);
+            auto area=lit_scene(4,16);
+            std::printf("  [LIGHTS] sun %d point %d spot %d area %d backdrop %g\n",diff(sun,off),diff(point,sun),diff(spot,point),diff(area,point),sun[0].a);
+            CHECK(dispatched && diff(sun,off)>1000 && diff(point,sun)>1000 && diff(spot,point)>100 &&
+                diff(area,point)>100 && sun[0].a==.5f,"Scene lights drive the PBR batch without touching its background");
+            clear_scene(); draw(0,0,.14);
+            CHECK(diff(smooth,capture())==0,"Scene settings never leak into a later legacy render");
+            clear_scene(); draw(0,0,.95);
+            CHECK(diff(smooth,capture())>1000,"Framebuffer PBR responds to roughness");
+            CHECK(smooth[0].a==0.5f && smooth[0].b==0.25f,"Uncovered scene retains original premultiplied background");
+            clear_scene(); draw(0,0,.14,.5);
+            CHECK(diff(smooth,capture())>1000,"Semitransparent material is composited over the scene");
+            for (double alpha:{1.,.6}) {
+                int worst=0;
+                for (int v=0;v<12;++v) {
+                    const double az=v*3.141592653589793/6;
+                    clear_scene(); draw(0,az,.2,.4); draw(1,az,.48,alpha);
+                    const auto ab=capture();
+                    clear_scene(); draw(1,az,.48,alpha); draw(0,az,.2,.4);
+                    worst=(std::max)(worst,diff(ab,capture()));
+                }
+                std::printf("  [SCENE] mixed alpha %g, max order difference %d\n",alpha,worst);
+                CHECK(dispatched && worst==0,"Transparent layers are resolved per sample across objects in either order");
+            }
+            auto original_draw=fpv256.draw_poly;
+            int max_order=0, min_motion=65536, max_disagreements=0;
+            int expected_probes=0, replay_frames=0;
+            auto last_view=smooth;
+            std::vector<XMFLOAT4> poses;
+            for (int v=0;v<12;++v) {
+                const double az=v*3.141592653589793/6;
+                poses.emplace_back(float(4*sin(az)),.3f,float(4*cos(az)),256.f);
+            }
+            if (argc>=4 && std::wcscmp(argv[2],L"--orbit")==0) {
+                FILE* input=nullptr;
+                if (!_wfopen_s(&input,argv[3],L"rt")) {
+                    char header[128]{};
+                    if (std::fgets(header,sizeof(header),input) &&
+                        !std::strcmp(header,"eye_x,eye_y,eye_z,focal_px\n")) {
+                        XMFLOAT4 p{};
+                        while (replay_frames<10000 &&
+                               fscanf_s(input,"%f,%f,%f,%f",&p.x,&p.y,&p.z,&p.w)==4) {
+                            if (!std::isfinite(p.x+p.y+p.z+p.w) || p.w<=0) break;
+                            // Reference recording is 360 px high, the FP16 fixture is 256.
+                            p.w*=float(kSH)/360;
+                            poses.push_back(p);
+                            ++replay_frames;
+                        }
+                    }
+                    CHECK(replay_frames>0 && std::feof(input),"Loaded complete right-drag recording");
+                    std::fclose(input);
+                } else CHECK(false,"Open camera recording");
+            }
+            int64_t total_order_differences=0,total_disagreements=0;
+            for (size_t v=0;v<poses.size();++v) {
+                // Use the same camera track precision as the generated .aup2.
+                auto p=poses[v];
+                const auto track=[](float a){ return float(std::round(double(a)*25600.)/25600.); };
+                p.x=track(p.x); p.y=track(p.y); p.z=track(p.z);
+                p.w=std::round(p.w*256.f)/256.f;
+                const auto eye=XMVectorSet(p.x,p.y,p.z,1);
+                XMMATRIX group;
+                mock_get_group_matrix(&group);
+                const auto view=XMMatrixLookAtRH(eye,XMVectorZero(),XMVectorSet(0,1,0,0));
+                const auto projection=XMMatrixPerspectiveFovRH(2*atanf(kSH*.5f/p.w),1,250,.08f);
+                XMStoreFloat4x4(&orbit_clip,group*XMMatrixScaling(1.f/256,-1.f/256,-1.f/256)*view*projection);
+                for (double alpha:{1.,.6,.0}) {
+                    const double a=alpha==1. ? 1. : .4, b=alpha==0. ? 1. : alpha;
+                    fpv256.get_camera_mode=&mock_get_camera_mode;
+                    fpv256.draw_poly=original_draw;
+                    camera_override=&p;
+                    clear_scene(); draw(0,0,.24,a); draw(1,0,.43,b);
+                    const auto timeline=capture();
+
+                    // Keep the timeline frozen while the editor orbits.
+                    camera_override=nullptr;
+                    fpv256.get_camera_mode=[] { return CAMERA_MODE::EDIT_VIEW; };
+                    fpv256.draw_poly=&project_editor;
+                    clear_scene(); draw(0,0,.24,a); draw(1,0,.43,b);
+                    const auto ab=capture();
+                    clear_scene(); draw(1,0,.43,b); draw(0,0,.24,a);
+                    const auto ba=capture();
+                    const int order_diff=diff(ab,ba);
+                    if(order_diff) for(size_t pixel=0;pixel<ab.size();++pixel) {
+                        if (std::memcmp(&ab[pixel],&ba[pixel],sizeof(Pixel4f))) {
+                            const auto& u=ab[pixel];const auto& w=ba[pixel];
+                            std::printf("  Pixel differ at %zu,%zu: %.7g %.7g %.7g %.7g vs %.7g %.7g %.7g %.7g\n",
+                            pixel%kSW,pixel/kSW,u.r,u.g,u.b,u.a,w.r,w.g,w.b,w.a);
+                            break;
+                        }
+                    }
+                    max_order=(std::max)(max_order,order_diff);
+                    if (order_diff) std::printf("  Layers differ at pose %zu, alpha %g/%g: %d\n",v,a,b,order_diff);
+                    total_order_differences+=order_diff;
+                    expected_probes+=2;
+                    const int disagreements=diff(timeline,ab);
+                    max_disagreements=(std::max)(max_disagreements,disagreements);
+                    if (disagreements)
+                        std::printf("  Cameras differ at pose %zu, alpha %g/%g: %d\n",v,a,b,disagreements);
+                    total_disagreements+=disagreements;
+                    if (alpha==1. && v<12) {
+                        min_motion=(std::min)(min_motion,diff(ab,last_view));
+                        last_view=ab;
+                    }
+                }
+            }
+            std::printf("  [ORBIT] %d/%d captures, order %d, min motion %d, max timeline disagreements %d\n",
+                         probes,expected_probes,max_order,min_motion,max_disagreements);
+            CHECK(dispatched && probes==expected_probes && min_motion>1000,
+                  "Free orbit acquires one new projection per render, independent of timeline tracks");
+            std::printf("  [ORBIT] replay %d, order pixels %lld, exact FP16 camera pixel differences %lld\n",
+                        replay_frames,(long long)total_order_differences,(long long)total_disagreements);
+            CHECK(max_order==0,"Editor angles and opacity combinations are invariant under layer swaps");
+            CHECK(total_disagreements==0,"Equivalent orbit and timeline tracks match bit-for-bit in FP16");
+
+            const XMFLOAT3 offsets[]={{0,0,4},{2,-1,3},{.2828125f,3.98046875f,.2828125f},
+                {.281640625f,3.98046875f,.281640625f},{1.f/25600,4,0},{0,-4,1.f/25600},
+                {-.03f/256,-4,-.04f/256},{0,4,0},{0,-4,0}};
+            int extreme_diff=0, extreme_orders=0, extreme_cases=0;
+            bool varied=true;
+            for (const auto& ray:offsets) {
+                aim={.125f,-.0625f,0};
+                const bool vertical=ray.x==0 && ray.z==0;
+                XMFLOAT4 pos={aim.x+ray.x,aim.y+ray.y,aim.z+ray.z,vertical ? 1024.f : 256.f};
+                const auto eye=XMVectorSet(pos.x,pos.y,pos.z,1);
+                const auto at=XMVectorSet(aim.x,aim.y,aim.z,1);
+                XMMATRIX group;
+                mock_get_group_matrix(&group);
+                const auto world=group*XMMatrixScaling(1.f/256,-1.f/256,-1.f/256);
+                const auto view=XMMatrixLookAtRH(eye,at,vertical ? XMVectorSet(0,0,ray.y>0 ? -1.f : 1.f,0)
+                                                               : XMVectorSet(0,1,0,0));
+                auto proj=XMMatrixPerspectiveFovRH(2*atanf(kSH*.5f/pos.w),1,250,.08f);
+                if (vertical) proj.r[0]=proj.r[1]=XMVectorZero(); // collapsed host screen axes
+                XMStoreFloat4x4(&orbit_clip,world*view*proj);
+                camera_override=&pos;
+                std::vector<Pixel4f> base;
+                for (const float roll:{0.f,37.25f,180.f,-90.f}) {
+                    camera_roll=roll;
+                    free_roll=0;
+                    fpv256.draw_poly=original_draw;
+                    fpv256.get_camera_mode=&mock_get_camera_mode;
+                    clear_scene(); draw(0,0,.24); draw(1,0,.43);
+                    const auto reference=capture();
+                    if (roll==0) base=reference;
+                    else varied=varied && diff(base,reference)>100;
+                    fpv256.draw_poly=&project_editor;
+                    fpv256.get_camera_mode=[] { return CAMERA_MODE::EDIT_VIEW; };
+                    camera_roll=-123.f; // the editor must ignore the timeline roll
+                    free_roll=roll;
+                    clear_scene(); draw(0,0,.24); draw(1,0,.43);
+                    const auto edited=capture();
+                    clear_scene(); draw(1,0,.43); draw(0,0,.24);
+                    extreme_diff+=diff(edited,reference);
+                    extreme_orders+=diff(edited,capture());
+                    ++extreme_cases;
+                }
+            }
+            std::printf("  [EXTREME] cases %d, FP16 differences %d, swapped %d\n",extreme_cases,extreme_diff,extreme_orders);
+            CHECK(dispatched && varied && extreme_diff==0 && extreme_orders==0,
+                  "Pans, tilt, inversion, near-pole and vertical cameras match in FP16 in either layer order");
+            // The camera control and free view have identical height and
+            // direction here but unrelated X/Z. A timeline fallback is wrong.
+            scene_file=test_dir+L"\\free_view.aup2";
+            PROJECT_FILE project{};
+            project.get_project_file_path=[]() -> LPCWSTR { return scene_file.c_str(); };
+            const std::string ini="[scene.0]\r\nscene=41\r\ndisplay.camera=40,-1024,-22,40,0,-22\r\n"
+                "[0.1]\r\ndisplay.camera=90,-1024,92,90,0,92\r\ntext="+std::string(4096,'x')+
+                "\r\n[scene.1]\nscene=42\ndisplay.camera=-31.25,1024,17.5,-31.25,0,17.5\n";
+            CHECK(project_loaded && write_binary_w(scene_file,ini.data(),ini.size()),
+                  "Project load callback and independent scene cameras");
+            if (project_loaded) project_loaded(&project);
+            const auto scene_id=sc256.id;
+            auto detached=[&](int id,XMFLOAT3 centre,XMFLOAT3 ray) {
+                sc256.id=id;
+                aim=centre;
+                const XMFLOAT4 pos{aim.x+ray.x,aim.y+ray.y,aim.z+ray.z,1024};
+                camera_override=&pos;
+                camera_roll=free_roll=37.25f;
+                fpv256.draw_poly=original_draw;
+                fpv256.get_camera_mode=&mock_get_camera_mode;
+                clear_scene(); draw(0,0,.24); draw(1,0,.43);
+                const auto reference=capture();
+                const auto up=ray.x!=0 || ray.z!=0 ? XMVectorSet(0,1,0,0) :
+                    XMVectorSet(0,0,ray.y>0 ? -1.f : 1.f,0);
+                const auto view=XMMatrixLookAtRH(XMVectorSet(pos.x,pos.y,pos.z,1),
+                    XMVectorSet(aim.x,aim.y,aim.z,1),up);
+                XMMATRIX group;
+                mock_get_group_matrix(&group);
+                auto proj=XMMatrixPerspectiveFovRH(2*atanf(kSH*.5f/pos.w),1,250,.08f);
+                if (ray.x==0 && ray.z==0) proj.r[0]=proj.r[1]=XMVectorZero();
+                XMStoreFloat4x4(&orbit_clip,group*XMMatrixScaling(1.f/256,-1.f/256,-1.f/256)*view*proj);
+                const XMFLOAT4 other{-.5f,pos.y,.75f,1024};
+                camera_override=&other;
+                aim={other.x,0,other.z};
+                fpv256.get_camera_mode=[] {return CAMERA_MODE::EDIT_VIEW;};
+                fpv256.draw_poly=&project_editor;
+                clear_scene(); draw(0,0,.24); draw(1,0,.43);
+                const auto edited=capture();
+                clear_scene(); draw(1,0,.43); draw(0,0,.24);
+                camera_override=nullptr;
+                return diff(edited,reference)+diff(edited,capture());
+            };
+            const XMFLOAT3 north{40.f/256,0,22.f/256}, south{-31.25f/256,0,-17.5f/256};
+            CHECK(detached(41,north,{0,4,0})==0 && detached(42,south,{0,-4,0})==0,
+                  "Cold vertical free views ignore a same-height camera at different horizontal coordinates");
+            const XMFLOAT3 pan{-.1875f,0,.09375f};
+            detached(41,pan,{0,0,4});
+            CHECK(detached(41,pan,{0,4,0})==0 && detached(42,south,{0,-4,0})==0,
+                  "A pan followed by a pole crossing retains its centre without affecting another scene");
+            // Same scene and camera throughout. Pan, orbit through both
+            // singularities, then change the orbit radius and pass again.
+            int crossing_diff=0;
+            for (const float sign:{1.f,-1.f}) {
+                for (const float r:{4.f,3.f}) {
+                    const XMFLOAT3 target{.125f*sign,.03125f,-.0625f*sign};
+                    detached(41,target,{0,0,4});
+                    detached(41,target,{0,0,r});
+                    for (float angle:{.8f,.4f,.1f,.01f,.00001f,0.f,-.00001f,-.01f,-.1f}) {
+                        const int delta=detached(41,target,{r*std::sin(angle),sign*r*std::cos(angle),0});
+                        if (angle==0) crossing_diff+=delta;
+                    }
+                }
+            }
+            std::printf("  [POLES] panned vertical crossings, FP16 differences %d\n",crossing_diff);
+            CHECK(crossing_diff==0 && dispatched,"Free orbit follows a pan and dolly through both poles");
+            if (project_loaded) project_loaded(&project);
+            CHECK(detached(41,north,{0,4,0})==0 && dispatched,
+                  "Reloading the same scene ID restores its saved horizontal position");
+            DeleteFileW(scene_file.c_str());
+            sc256.id=scene_id;
+            camera_override=nullptr;
+            camera_roll=free_roll=0.f;
+            aim={};
+            fpv256.draw_poly=original_draw;
+            fpv256.get_camera_mode=&mock_get_camera_mode;
+            clear_scene(); draw(0,0,.14);
+            CHECK(diff(smooth,capture())==0,"A new render clears all prior scene coverage");
+            auto geometry=find_mod_fn(L"prepare_geometry");
+            auto arrays=mp;
+            arrays.get_param_num=[](){return 3;};
+            arrays.get_param_array_num=[](int i){return i==1?9:3;};
+            arrays.get_param_array_int=[](int,int j){return j;};
+            arrays.get_param_array_double=[](int,int j){
+                const double triangle[]={-1,-1,0,1,-1,0,0,1,0};
+                return triangle[j];
+            };
+            clear_scene();
+            auto empty=capture();
+            if (geometry) geometry(&arrays);
+            disp_tok_track->value=double(g_call.res_int);
+            CHECK(geometry && !f_disp->func_proc_video(&fpv256) && diff(empty,capture())>100,
+                  "Indexed Lua geometry is shaded in the shared scene");
+            arrays.get_param_array_int=[](int,int){return 3;};
+            if (geometry) geometry(&arrays);
+            CHECK(g_call.res_int==0,"Out-of-range script indices rejected before GPU upload");
+            fpv256.exec_effect=[](LPCWSTR name,EFFECT_ITEM_PARAM*,int,LPCWSTR) {
+                auto capture_view=find_mod_fn(L"capture_view");
+                if (!capture_view || !name || std::wcscmp(name,L"Mesh3DView@Aul2Box_Shader")!=0) return false;
+                auto parameters=make_mock_mod_param();
+                g_call=MockModCall{};
+                g_call.arg0_is_table=true;
+                g_call.tbl_num={{"x",1024},{"y",100},{"d",256}};
+                capture_view(&parameters);
+                return true;
+            };
+            clear_scene();
+            submitted_vertices=0;
+            CHECK(!f_pbr->func_proc_video(&fpv256) && !submitted_vertices && diff(empty,capture())>100,
+                  "Native timeline camera uses the SDK effect view and PBR framebuffer");
+            fpv256.get_camera_mode=[] { return CAMERA_MODE::EDIT_VIEW; };
+            clear_scene();
+            submitted_vertices=0;
+            CHECK(!f_pbr->func_proc_video(&fpv256) && submitted_vertices>=12 && diff(empty,capture())==0,
+                  "Free orbit projects native XYZ through the host even with a camera effect and framebuffer");
+            g_call=MockModCall{};
+            g_call.arg0_is_table=true;
+            g_call.tbl_bool={{"host_mesh",true},{"sync_camera",true},{"script_camera",true},
+                             {"use_explicit_cam",true},{"camera_in_pixels",true},{"ground_plane",false}};
+            g_call.tbl_num={{"cam_x",128},{"cam_y",-180},{"cam_z",-1024},{"focal_px",256},{"model_type",1}};
+            fn_prep(&mp);
+            disp_tok_track->value=double(g_call.res_int);
+            submitted_vertices=0;
+            CHECK(!f_disp->func_proc_video(&fpv256) && submitted_vertices>=12 && diff(empty,capture())==0,
+                  "Script camera parameters cannot override the free orbit transform");
+            // Emulate unfiltered draw_poly coverage on a non-black, translucent
+            // framebuffer. The shader must preserve the isolated stripe as well
+            // as fully covered interiors, including premultiplied alpha.
+            static std::vector<uint16_t> raster;
+            auto saved_draw=fpv256.draw_poly;
+            fpv256.draw_poly=[](VERTEX_TYPE,const void* data,int count,LPCWSTR) {
+                // This fallback fixture has no view transform. Invisible geometry
+                // cannot change the backdrop on a real host either.
+                if (count==6 && static_cast<const VERTEX_COLOR_NORM*>(data)[0].a==0) return false;
+                ComPtr<ID3D11Device> device;
+                ComPtr<ID3D11DeviceContext> context;
+                g_scene_target->GetDevice(&device);
+                device->GetImmediateContext(&context);
+                context->UpdateSubresource(g_scene_target,0,nullptr,raster.data(),256*8,0);
+                return true;
+            };
+            auto saved_output=fpv256.get_output_image_param;
+            for (int pattern=0;pattern<5;++pattern) {
+                const bool opaque_backdrop=pattern==4;
+                if (opaque_backdrop) fpv256.get_output_image_param=[](OBJECT_HANDLE,double,OBJECT_IMAGE_PARAM* p,int) {
+                    p->alpha=.5f;
+                    return true;
+                };
+                auto inside=[&](float x,float y){
+                    const float dx=x-127.7f,dy=y-128.2f;
+                    if (pattern==0 || opaque_backdrop) return dx*dx+dy*dy<80.25f*80.25f;
+                    if (pattern==1) return y<81.35f+.357f*x;
+                    if (pattern==2) return x>150.25f-.13f*y;
+                    return y<128;
+                };
+                clear_scene();
+                raster.resize(kSW*kSH*4);
+                auto base=[&](uint32_t x,uint32_t y) {
+                    const uint16_t rgba[]={0x2c00,0x3000,0x3400,0x3800};
+                    auto* pixel=raster.data()+4*(y*kSW+x);
+                    std::copy_n(rgba,4,pixel);
+                    if (x==9) pixel[0]=0x3800;
+                    if ((x+y)%2) pixel[2]=0x3800;
+                    if (opaque_backdrop) pixel[3]=0x3c00;
+                };
+                for (uint32_t y=0;y<kSH;++y) for (uint32_t x=0;x<kSW;++x) base(x,y);
+                raw_ctx->UpdateSubresource(g_scene_target,0,nullptr,raster.data(),kSW*8,0);
+                const auto background=capture();
+                for (uint32_t y=0;y<kSH;++y) for (uint32_t x=0;x<kSW;++x) {
+                    if (!inside(x+.5f,y+.5f)) continue;
+                    auto* pixel=raster.data()+4*(y*kSW+x);
+                    pixel[0]=0x3800;
+                    pixel[2]-=0x0400; // halve the original blue checkerboard
+                    pixel[1]=0x3800;
+                    if (!opaque_backdrop) pixel[3]=0x3a00;
+                }
+                const bool submitted=!f_pbr->func_proc_video(&fpv256);
+                const auto result=capture();
+                double raw_error=0,filtered_error=0;
+                int changed_flat=0, shifted_background=0;
+                for (uint32_t y=1;y+1<kSH;++y) for (uint32_t x=1;x+1<kSW;++x) {
+                    const size_t i=x+kSW*y;
+                    const auto& pixel=result[i];
+                    const bool hit=inside(x+.5f,y+.5f);
+                    const bool flat=hit==inside(x-.5f,y+.5f) && hit==inside(x+1.5f,y+.5f)
+                        && hit==inside(x+.5f,y-.5f) && hit==inside(x+.5f,y+1.5f);
+                    if (flat) {
+                        const Pixel4f expected=hit ? Pixel4f{.5f,.5f,.5f*background[i].b,opaque_backdrop ? 1.f : .75f} : background[i];
+                        if (std::memcmp(&pixel,&expected,sizeof(pixel))) ++changed_flat;
+                        continue;
+                    }
+                    int samples=0;
+                    for (int j=0;j<32;++j) for (int k=0;k<32;++k)
+                        samples+=inside(x+(j+.5f)/32,y+(k+.5f)/32);
+                    const double observed=(pixel.g-.125)/.375;
+                    const double expected_alpha=opaque_backdrop ? 1. : .5+observed*.25;
+                    if (std::abs(pixel.b-background[i].b*(1-.5*observed))>.001 ||
+                        std::abs(pixel.a-expected_alpha)>.001) ++shifted_background;
+                    const double coverage=samples/1024.;
+                    raw_error+=std::abs(double(hit)-coverage);
+                    filtered_error+=std::abs(observed-coverage);
+                }
+                std::printf("  [EDITOR] pattern %d coverage error %.3f -> %.3f, flat changes %d\n",
+                            pattern,raw_error,filtered_error,changed_flat);
+                CHECK(submitted && !changed_flat && !shifted_background && (pattern==3 ? filtered_error==0 : filtered_error<raw_error*.75),
+                      "Editor AA reduces coverage error without blurring background or interior");
+            }
+            raster.clear();
+            fpv256.draw_poly=saved_draw;
+            fpv256.get_output_image_param=saved_output;
+            fpv256.exec_effect=nullptr;
+            g_active_tex=tex_256.Get();
+            g_scene_target=nullptr;
+            fpv256.get_framebuffer_texture2d=nullptr;
+            ob256.layer=0;
+        }
+        fpv256.get_camera_mode = [] { return CAMERA_MODE::EDIT_VIEW; };
+        CHECK(!f_pbr->func_proc_video(&fpv256), "Editor camera uses native triangles");
+        accept_geometry = false;
+        CHECK(f_pbr->func_proc_video(&fpv256), "Declined draw_poly preserves PBR image output");
+        accept_geometry = true;
+        fpv256.get_camera_mode = &mock_get_camera_mode;
         g_mock_camera_on = false;
+        submitted_vertices = 0;
+        CHECK(f_pbr->func_proc_video(&fpv256) && submitted_vertices==0, "Camera off keeps PBR image output");
+        fpv256.draw_poly = nullptr;
         fpv256.edit = nullptr; fpv256.anchor = nullptr; fpv256.userdata = nullptr;
         f_pbr->func_destroy(777, ud);
     }
+
+    DeleteFileW(glb_path.c_str());
+    DeleteFileW(obj_path.c_str());
+    DeleteFileW((test_dir + L"\\测试材质.mtl").c_str());
+    DeleteFileW((test_dir + L"\\贴图_材质.png").c_str());
+    DeleteFileW(pmx_path.c_str());
+    DeleteFileW(vmd_path.c_str());
+    RemoveDirectoryW(test_dir.c_str());
 
     // 9. Canonical PublicSDK D3D11StateGuard Sentinel Restoration Proof
     {

@@ -2,14 +2,17 @@
 --information:Aul2Box 解析補間 (41種Penner/向心CR/TCB/クロソイド/乱数/カスタム反発/PennerCR/部分到達＋前区間結合)
 --label:Aul2Box\イージング
 --speed:0,0
---param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6/反発弾=7/PennerCR=8/部分到達=9/旧二択乱数=10/旧閾値移動=11,0
+--param:補間種/select/Penner=0/CR曲線=1/TCB=2/クロソ=3/離散乱=4/滑乱数=5/閾乱数=6/反発弾=7/PennerCR=8/部分到達=9/旧二択乱数=10/旧閾値移動=11/動きプリセット=12/ベジェ軌道槽=13/ベジェ制御点=14,0
 --param:種番号,12
 --param:係数A,0.25
 --param:係数B,0.10
 --param:係数C,0.25
 --param:戻り量,1.00
---param:全区間/check,0
+--param:全区間/select/区間ごと=0/全区間を一括=1/指定中点を無視=2,0
 --param:前区間結合/check,0
+--param:除外開始番号,1
+--param:除外終了番号,0
+--param:除外間隔,1
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -28,6 +31,7 @@ local function load_aul2box()
 end
 
 local B = load_aul2box()
+local getpoint = obj.getpoint
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_modf  = math.modf
@@ -48,30 +52,30 @@ end
 
 local function get_control_points(index, num)
     local x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3
-    if index > 0 or obj.getpoint("accelerate") then
-        x0, y0, z0 = obj.getpoint(index - 1, 0, 3)
+    if index > 0 or getpoint("accelerate") then
+        x0, y0, z0 = getpoint(index - 1, 0, 3)
     else
-        x0, y0, z0 = obj.getpoint(0, 0, 3)
-        x1, y1, z1 = obj.getpoint(1, 0, 3)
-        x2, y2, z2 = obj.getpoint(2, 0, 3)
+        x0, y0, z0 = getpoint(0, 0, 3)
+        x1, y1, z1 = getpoint(1, 0, 3)
+        x2, y2, z2 = getpoint(2, 0, 3)
         x0 = safe_num(x0, 0.0) + (safe_num(x0, 0.0) - safe_num(x1, 0.0) * 2.0 + safe_num(x2, 0.0)) * 0.5
         y0 = safe_num(y0, 0.0) + (safe_num(y0, 0.0) - safe_num(y1, 0.0) * 2.0 + safe_num(y2, 0.0)) * 0.5
         z0 = safe_num(z0, 0.0) + (safe_num(z0, 0.0) - safe_num(z1, 0.0) * 2.0 + safe_num(z2, 0.0)) * 0.5
     end
-    if index < num - 2 or obj.getpoint("decelerate") then
-        x3, y3, z3 = obj.getpoint(index + 2, 0, 3)
+    if index < num - 2 or getpoint("decelerate") then
+        x3, y3, z3 = getpoint(index + 2, 0, 3)
     else
-        x3, y3, z3 = obj.getpoint(num - 1, 0, 3)
-        x2, y2, z2 = obj.getpoint(num - 2, 0, 3)
-        x1, y1, z1 = obj.getpoint(num - 3, 0, 3)
+        x3, y3, z3 = getpoint(num - 1, 0, 3)
+        x2, y2, z2 = getpoint(num - 2, 0, 3)
+        x1, y1, z1 = getpoint(num - 3, 0, 3)
         x3 = safe_num(x3, 0.0) + (safe_num(x3, 0.0) - safe_num(x2, 0.0) * 2.0 + safe_num(x1, 0.0)) * 0.5
         y3 = safe_num(y3, 0.0) + (safe_num(y3, 0.0) - safe_num(y2, 0.0) * 2.0 + safe_num(y1, 0.0)) * 0.5
         z3 = safe_num(z3, 0.0) + (safe_num(z3, 0.0) - safe_num(z2, 0.0) * 2.0 + safe_num(z1, 0.0)) * 0.5
     end
-    x1, y1, z1 = obj.getpoint(index, 0, 3)
-    x2, y2, z2 = obj.getpoint(index + 1, 0, 3)
+    x1, y1, z1 = getpoint(index, 0, 3)
+    x2, y2, z2 = getpoint(index + 1, 0, 3)
 
-    local _, n_link = obj.getpoint("link")
+    local _, n_link = getpoint("link")
     n_link = safe_num(n_link, 1)
     x0, x1, x2, x3 = safe_num(x0, 0.0), safe_num(x1, 0.0), safe_num(x2, 0.0), safe_num(x3, 0.0)
     if n_link < 3 then
@@ -139,42 +143,45 @@ local function eval_custom_bounce(u, count, rest)
     return 1.0
 end
 
-local mode, idx_seed, p1, p2, p3, p4, span_all, join_prev = obj.getpoint("param")
+local mode, idx_seed, p1, p2, p3, p4, span_all, join_prev, skip_first, skip_last, skip_step = getpoint("param")
 mode      = math_floor(safe_num(tonumber(mode), 0))
 idx_seed  = safe_num(tonumber(idx_seed), 12)
 p1        = safe_num(tonumber(p1), 0.25)
 p2        = safe_num(tonumber(p2), 0.10)
 p3        = safe_num(tonumber(p3), 0.25)
 p4        = safe_num(tonumber(p4), 1.00)
-span_all  = (safe_num(tonumber(span_all), 0) ~= 0)
+if tonumber(span_all) == 2 and B and B.track_points then
+    getpoint = B.track_points(obj, skip_first, skip_last, skip_step)
+end
+span_all = tonumber(span_all) == 1
 join_prev = (safe_num(tonumber(join_prev), 0) ~= 0)
 
-local num = safe_num(obj.getpoint("num"), 2)
-if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
 
-local tc_idx = obj.getpoint("timecontrol", "index")
-if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
 local index, ratio, st, ed
 local seg_span = 1
 if span_all then
-    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
-    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    local total_t = safe_num(getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(getpoint("timecontrol", "time") or getpoint("time"), 0.0)
     ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
     if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
     index = 0
-    st = safe_num(obj.getpoint(0), 0.0)
-    ed = safe_num(obj.getpoint(num - 1), st)
+    st = safe_num(getpoint(0), 0.0)
+    ed = safe_num(getpoint(num - 1), st)
     seg_span = num - 1
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
     if join_prev and index >= 1 then
-        local t0 = safe_num(obj.getpoint("time", index - 1), 0.0)
-        local t1 = safe_num(obj.getpoint("time", index + 1), t0 + 1.0)
-        local cur_t = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), t0)
+        local t0 = safe_num(getpoint("time", index - 1), 0.0)
+        local t1 = safe_num(getpoint("time", index + 1), t0 + 1.0)
+        local cur_t = safe_num(getpoint("timecontrol", "time") or getpoint("time"), t0)
         if t1 > t0 + 1e-9 then
             ratio = (cur_t - t0) / (t1 - t0)
         else
@@ -183,15 +190,18 @@ else
         if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
         index = index - 1
         seg_span = 2
-        st = safe_num(obj.getpoint(index), 0.0)
-        ed = safe_num(obj.getpoint(index + 2), st)
+        st = safe_num(getpoint(index), 0.0)
+        ed = safe_num(getpoint(index + 2), st)
     else
-        st = safe_num(obj.getpoint(index), 0.0)
-        ed = safe_num(obj.getpoint(index + 1), st)
+        st = safe_num(getpoint(index), 0.0)
+        ed = safe_num(getpoint(index + 1), st)
     end
 end
 
-if mode == 0 then
+if mode >= 12 and mode <= 14 then
+    local e = B and B.motion_ease and B.motion_ease(obj, ratio, mode - 11, idx_seed, idx_seed, p1, p2, p3, p4) or ratio
+    return st + (ed - st) * e
+elseif mode == 0 then
     local idx = math_floor(idx_seed + 0.5)
     if idx < 1 then idx = 1 elseif idx > 41 then idx = 41 end
     local back_s = (p4 > 0.0) and (1.70158 * p4) or 1.70158
@@ -263,10 +273,10 @@ elseif mode == 8 then
     return eval_centripetal_cr(r_idx, r_frac, num)
 elseif mode == 10 then
     -- Classic Randamize(%). A is a percentage, the random stream is linked per axis.
-    local link = safe_num(obj.getpoint("link"), 0)
+    local link = safe_num(getpoint("link"), 0)
     local seed = safe_num(obj.frame, 0) + safe_num(obj.totalframe, 0) * safe_num(obj.index, 0)
     local r = obj.rand(0, 1000, seed, link)
-    return (r <= p1 * 10) and obj.getpoint(0) or obj.getpoint(1)
+    return (r <= p1 * 10) and getpoint(0) or getpoint(1)
 elseif mode == 11 then
     -- Classic threshold movement is stateless. Preserve the old LuaJIT number rounding.
     local key = math_floor(ratio * 100000 + 0.5) + index * 131071
@@ -325,7 +335,7 @@ elseif mode == 3 then
     end
     return st + (ed - st) * ratio
 elseif mode == 4 then
-    local link_i = safe_num(obj.getpoint("link"), 0)
+    local link_i = safe_num(getpoint("link"), 0)
     local steps
     if p1 > 1.0 then
         steps = math_floor(p1 + 0.5)
@@ -340,7 +350,7 @@ elseif mode == 4 then
     if k <= 0 and ratio <= 0.0 then return st end
     return st + (ed - st) * wang_hash01(index * 1024 + k, idx_seed, link_i)
 elseif mode == 6 then
-    local link_i = safe_num(obj.getpoint("link"), 0)
+    local link_i = safe_num(getpoint("link"), 0)
     if ratio <= 0.0 then return st end
     if ratio >= 1.0 then return ed end
     local steps
@@ -370,7 +380,7 @@ elseif mode == 6 then
     end
     return st
 else
-    local link_i = safe_num(obj.getpoint("link"), 0)
+    local link_i = safe_num(getpoint("link"), 0)
     local freq = (p3 > 0.5) and p3 or 6.0
     if freq > 256.0 then freq = 256.0 end
     local amp = (p2 > 0.0) and p2 or 0.5
@@ -394,8 +404,11 @@ end
 --param:周波数,2.00
 --param:減衰比,0.65
 --param:応答度,0.00
---param:全区間/check,0
+--param:全区間/select/区間ごと=0/全区間を一括=1/指定中点を無視=2,0
 --param:弾み型/select/行列バネ=0/ぽよよん=1/旧スプリング=2/旧ふらふら=3,0
+--param:除外開始番号,1
+--param:除外終了番号,0
+--param:除外間隔,1
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -414,6 +427,7 @@ local function load_aul2box()
 end
 
 local B = load_aul2box()
+local getpoint = obj.getpoint
 local math_exp   = math.exp
 local math_floor = math.floor
 local math_max   = math.max
@@ -427,37 +441,40 @@ local function safe_num(v, def)
     return v
 end
 
-local p_freq, p_zeta, p_resp, span_all, p_btype = obj.getpoint("param")
+local p_freq, p_zeta, p_resp, span_all, p_btype, skip_first, skip_last, skip_step = getpoint("param")
 local freq = safe_num(tonumber(p_freq), 2.00)
 if freq < 0.05 then freq = 0.05 elseif freq > 100.0 then freq = 100.0 end
 local zeta = safe_num(tonumber(p_zeta), 0.65)
 if zeta < 0.0 then zeta = 0.0 elseif zeta > 20.0 then zeta = 20.0 end
 local resp = safe_num(tonumber(p_resp), 0.00)
 if resp < -10.0 then resp = -10.0 elseif resp > 10.0 then resp = 10.0 end
-span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+if tonumber(span_all) == 2 and B and B.track_points then
+    getpoint = B.track_points(obj, skip_first, skip_last, skip_step)
+end
+span_all = tonumber(span_all) == 1
 local btype = math_floor(safe_num(tonumber(p_btype), 0))
 
-local num = safe_num(obj.getpoint("num"), 2)
-if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
 
-local tc_idx = obj.getpoint("timecontrol", "index")
-if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
 local index, ratio, st, ed
 if span_all then
-    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
-    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    local total_t = safe_num(getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(getpoint("timecontrol", "time") or getpoint("time"), 0.0)
     ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
     if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
-    st = safe_num(obj.getpoint(0), 0.0)
-    ed = safe_num(obj.getpoint(num - 1), st)
+    st = safe_num(getpoint(0), 0.0)
+    ed = safe_num(getpoint(num - 1), st)
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
-    st = safe_num(obj.getpoint(index), 0.0)
-    ed = safe_num(obj.getpoint(index + 1), st)
+    st = safe_num(getpoint(index), 0.0)
+    ed = safe_num(getpoint(index + 1), st)
 end
 
 if btype == 3 and not span_all and index == 0 then
@@ -499,8 +516,11 @@ return st + (ed - st) * e
 --param:出速度,0.00
 --param:入影響,0.33
 --param:入速度,0.00
---param:全区間/check,0
+--param:全区間/select/区間ごと=0/全区間を一括=1/指定中点を無視=2,0
 --param:軌道番号,0
+--param:除外開始番号,1
+--param:除外終了番号,0
+--param:除外間隔,1
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -519,6 +539,7 @@ local function load_aul2box()
 end
 
 local B = load_aul2box()
+local getpoint = obj.getpoint
 local math_floor = math.floor
 local math_modf  = math.modf
 
@@ -528,36 +549,39 @@ local function safe_num(v, def)
     return v
 end
 
-local mode, p1, p2, p3, p4, span_all, slot_id = obj.getpoint("param")
+local mode, p1, p2, p3, p4, span_all, slot_id, skip_first, skip_last, skip_step = getpoint("param")
 mode = math_floor(safe_num(tonumber(mode), 0))
 p1   = safe_num(tonumber(p1), 0.33)
 p2   = safe_num(tonumber(p2), 0.00)
 p3   = safe_num(tonumber(p3), 0.33)
 p4   = safe_num(tonumber(p4), 0.00)
-span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+if tonumber(span_all) == 2 and B and B.track_points then
+    getpoint = B.track_points(obj, skip_first, skip_last, skip_step)
+end
+span_all = tonumber(span_all) == 1
 slot_id  = math_floor(safe_num(tonumber(slot_id), 0) + 0.5)
 
-local num = safe_num(obj.getpoint("num"), 2)
-if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
 
-local tc_idx = obj.getpoint("timecontrol", "index")
-if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
 local index, ratio, st, ed
 if span_all then
-    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
-    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    local total_t = safe_num(getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(getpoint("timecontrol", "time") or getpoint("time"), 0.0)
     ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
     if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
-    st = safe_num(obj.getpoint(0), 0.0)
-    ed = safe_num(obj.getpoint(num - 1), st)
+    st = safe_num(getpoint(0), 0.0)
+    ed = safe_num(getpoint(num - 1), st)
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
-    st = safe_num(obj.getpoint(index), 0.0)
-    ed = safe_num(obj.getpoint(index + 1), st)
+    st = safe_num(getpoint(index), 0.0)
+    ed = safe_num(getpoint(index + 1), st)
 end
 
 if mode == 3 then
@@ -568,20 +592,10 @@ if mode == 3 then
     end
     return st + (ed-st)*ratio
 end
-if mode == 2 then
+if mode == 2 and B and B.motion_slot then
     local sid = (slot_id >= 1) and slot_id or math_floor(safe_num(p1, 1.0) + 0.5)
-    if sid < 1 then sid = 1 elseif sid > 16 then sid = 16 end
-    local rec = (_G._AUL2_BUS and _G._AUL2_BUS.bezier and _G._AUL2_BUS.bezier[sid])
-                or (_G._AUL2_BUS and _G._AUL2_BUS.bezier_slots and _G._AUL2_BUS.bezier_slots[sid])
-    if type(rec) == "table" and type(rec.lut) == "table" and (rec.n or 0) >= 2 then
-        local pos = ratio * rec.n
-        local k0 = math_floor(pos)
-        if k0 < 0 then k0 = 0 elseif k0 >= rec.n then k0 = rec.n - 1 end
-        local f = pos - k0
-        local y0 = safe_num(rec.lut[k0], ratio)
-        local y1 = safe_num(rec.lut[k0 + 1], y0)
-        return st + (ed - st) * (y0 + (y1 - y0) * f)
-    end
+    local e = B.motion_slot(ratio, sid, obj)
+    if e then return st + (ed - st) * e end
 end
 
 if B and B.spring then
@@ -615,7 +629,10 @@ return st + (ed - st) * ratio
 --param:閾値,0.05
 --param:平滑化,0.25
 --param:ゲイン,1.50
---param:全区間/check,0
+--param:全区間/select/区間ごと=0/全区間を一括=1/指定中点を無視=2,0
+--param:除外開始番号,1
+--param:除外終了番号,0
+--param:除外間隔,1
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -634,6 +651,7 @@ local function load_aul2box()
 end
 
 local B = load_aul2box()
+local getpoint = obj.getpoint
 local function block(kind, limit)
     if B and B.read_audio_block then return B.read_audio_block(obj.getaudio, kind, limit) end
     return pcall(obj.getaudio, nil, "audiobuffer", kind, limit)
@@ -653,7 +671,7 @@ local function safe_num(v, def)
     return v
 end
 
-local mode, p_steps, p_round, p_ease, p_ch, p_band, p_thresh, p_smooth, p_gain, span_all = obj.getpoint("param")
+local mode, p_steps, p_round, p_ease, p_ch, p_band, p_thresh, p_smooth, p_gain, span_all, skip_first, skip_last, skip_step = getpoint("param")
 mode     = math_floor(safe_num(tonumber(mode), 0))
 p_steps  = safe_num(tonumber(p_steps), 8)
 p_round  = math_floor(safe_num(tonumber(p_round), 0))
@@ -663,29 +681,32 @@ p_band   = math_floor(safe_num(tonumber(p_band), 0))
 p_thresh = safe_num(tonumber(p_thresh), 0.05)
 p_smooth = safe_num(tonumber(p_smooth), 0.25)
 p_gain   = safe_num(tonumber(p_gain), 1.50)
-span_all = (safe_num(tonumber(span_all), 0) ~= 0)
+if tonumber(span_all) == 2 and B and B.track_points then
+    getpoint = B.track_points(obj, skip_first, skip_last, skip_step)
+end
+span_all = tonumber(span_all) == 1
 
-local num = safe_num(obj.getpoint("num"), 2)
-if num < 2 then return safe_num(obj.getpoint(0), 0.0) end
+local num = safe_num(getpoint("num"), 2)
+if num < 2 then return safe_num(getpoint(0), 0.0) end
 
-local tc_idx = obj.getpoint("timecontrol", "index")
-if tc_idx == nil then tc_idx = obj.getpoint("index") or 0.0 end
+local tc_idx = getpoint("timecontrol", "index")
+if tc_idx == nil then tc_idx = getpoint("index") or 0.0 end
 tc_idx = safe_num(tc_idx, 0.0)
 
 local index, ratio, st, ed
 if span_all then
-    local total_t = safe_num(obj.getpoint("time", num - 1), 1.0)
-    local cur_t   = safe_num(obj.getpoint("timecontrol", "time") or obj.getpoint("time"), 0.0)
+    local total_t = safe_num(getpoint("time", num - 1), 1.0)
+    local cur_t   = safe_num(getpoint("timecontrol", "time") or getpoint("time"), 0.0)
     ratio = (total_t > 1e-12) and (cur_t / total_t) or 0.0
     if not (ratio >= 0.0) then ratio = 0.0 elseif ratio > 1.0 then ratio = 1.0 end
-    st = safe_num(obj.getpoint(0), 0.0)
-    ed = safe_num(obj.getpoint(num - 1), st)
+    st = safe_num(getpoint(0), 0.0)
+    ed = safe_num(getpoint(num - 1), st)
 else
     index, ratio = math_modf(tc_idx)
     if index < 0 then index = 0; ratio = 0.0
     elseif index > num - 2 then index = num - 2; ratio = 1.0 end
-    st = safe_num(obj.getpoint(index), 0.0)
-    ed = safe_num(obj.getpoint(index + 1), st)
+    st = safe_num(getpoint(index), 0.0)
+    ed = safe_num(getpoint(index + 1), st)
 end
 
 -- Entries written by older publishers without a timestamp remain valid.
@@ -757,8 +778,8 @@ else
     local gain = (p_gain > 0.01) and p_gain or 1.0
     if gain > 20.0 then gain = 20.0 end
 
-    local link_i = safe_num(obj.getpoint("link"), 0)
-    local cur_fr = (type(obj.frame) == "number") and math_floor(safe_num(obj.frame, 0)) or math_floor(safe_num(obj.getpoint("time"), 0.0) * 1000.0 + 0.5)
+    local link_i = safe_num(getpoint("link"), 0)
+    local cur_fr = (type(obj.frame) == "number") and math_floor(safe_num(obj.frame, 0)) or math_floor(safe_num(getpoint("time"), 0.0) * 1000.0 + 0.5)
     local fps = math_max(1.0, safe_num(obj.framerate, 60.0))
     local dt = 1.0 / fps
     _G._AU2_TRA_AUDIO = _G._AU2_TRA_AUDIO or {}
@@ -897,6 +918,7 @@ else
 end
 
 @中点無視
+--hidemenu
 --information:Aul2Box 中点無視 (rikky 中点無視互換・@中点無視設定と連動し指定中点を滑らかに貫通補間)
 --label:Aul2Box\イージング
 --speed:0,0

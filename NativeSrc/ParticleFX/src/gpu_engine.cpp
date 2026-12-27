@@ -3,6 +3,12 @@
 #include "../../PublicSDK/aul2box_bus.hpp"
 
 #include "pt_init_dxbc.hpp"
+#include "pt_field_cs_dxbc.hpp"
+#include "pt_field_hash_dxbc.hpp"
+#include "pt_field_contact_dxbc.hpp"
+#include "pt_field_advance_dxbc.hpp"
+#include "pt_field_vs_dxbc.hpp"
+#include "pt_field_ps_dxbc.hpp"
 #include "pt_layer_collect_dxbc.hpp"
 #include "pt_emit_layer_rgb_dxbc.hpp"
 #include "pt_step_dxbc.hpp"
@@ -138,8 +144,9 @@ struct alignas(16) CBVolClouds {
     float    sun_color_comp[4];
     float    sky_color_frame[4];
     uint32_t stbn_params[4]; // x=has_stbn, y=frame_idx, z=half_w, w=half_h
+    uint32_t source_mode, depth_kind, reserved[2];
 };
-static_assert(sizeof(CBVolClouds) == 112 && sizeof(CBVolClouds) % 16 == 0);
+static_assert(sizeof(CBVolClouds) == 128 && sizeof(CBVolClouds) % 16 == 0);
 
 struct alignas(16) CBVolFireSmoke {
     uint32_t width;
@@ -161,8 +168,9 @@ struct alignas(16) CBVolFireSmoke {
     uint32_t composite_src;
     float    frame_index;
     uint32_t has_stbn;
+    uint32_t source_mode, depth_kind, reserved[2];
 };
-static_assert(sizeof(CBVolFireSmoke) == 64 && sizeof(CBVolFireSmoke) % 16 == 0);
+static_assert(sizeof(CBVolFireSmoke) == 80 && sizeof(CBVolFireSmoke) % 16 == 0);
 
 struct alignas(16) CBVolFogRays {
     uint32_t width;
@@ -220,8 +228,10 @@ struct alignas(16) CBMpm2D {
     uint32_t splat_res;
     uint32_t collect_gw;
     uint32_t collect_gh;
+    float follow;
+    float reserved[3];
 };
-static_assert(sizeof(CBMpm2D) == 144 && sizeof(CBMpm2D) % 16 == 0);
+static_assert(sizeof(CBMpm2D) == 160 && sizeof(CBMpm2D) % 16 == 0);
 
 uint64_t hash_mpm_init_config(const Mpm2DParams& p, uint32_t grid_res) noexcept {
     uint64_t h = 14695981039346656037ULL;
@@ -234,6 +244,7 @@ uint64_t hash_mpm_init_config(const Mpm2DParams& p, uint32_t grid_res) noexcept 
     mix_u32(static_cast<uint32_t>(p.emitter_shape));
     mix_u32(p.seed);
     mix_u32(grid_res);
+    mix_u32(static_cast<uint32_t>(clamp_f(p.source_follow,0.f,1.f)*10000.f));
     return h;
 }
 
@@ -494,6 +505,14 @@ void VolGpuEngine::release_device_resources_locked() {
     m_cs_pt_emit_layer_rgb.Reset();
     m_cs_pt_layer_collect.Reset();
     m_cs_pt_init.Reset();
+    m_cs_field.Reset();
+    m_cs_hash.Reset(); m_cs_contact.Reset(); m_cs_advance.Reset();
+    m_buckets.Reset(); m_impulses.Reset(); m_collision_capacity=0;
+    m_layer_depth.Reset(); m_layer_test.Reset(); m_layer_stamp={};
+    m_vs_field.Reset();
+    m_ps_field.Reset();
+    m_cells_srv.Reset();
+    m_cells_uav.Reset();
 
     m_bs_premul_alpha.Reset();
     m_bs_additive_hdr.Reset();
@@ -646,6 +665,12 @@ bool VolGpuEngine::ensure_device_locked(ID3D11Device* dev) {
     };
 
     bool ok =
+        make_cs(g_pt_field_hash_dxbc, sizeof(g_pt_field_hash_dxbc), m_cs_hash) &&
+        make_cs(g_pt_field_contact_dxbc, sizeof(g_pt_field_contact_dxbc), m_cs_contact) &&
+        make_cs(g_pt_field_advance_dxbc, sizeof(g_pt_field_advance_dxbc), m_cs_advance) &&
+        make_cs(g_pt_field_cs_dxbc, sizeof(g_pt_field_cs_dxbc), m_cs_field) &&
+        SUCCEEDED(dev->CreateVertexShader(g_pt_field_vs_dxbc, sizeof(g_pt_field_vs_dxbc), nullptr, m_vs_field.GetAddressOf())) &&
+        SUCCEEDED(dev->CreatePixelShader(g_pt_field_ps_dxbc, sizeof(g_pt_field_ps_dxbc), nullptr, m_ps_field.GetAddressOf())) &&
         make_cs(g_pt_init_cs_dxbc,           sizeof(g_pt_init_cs_dxbc),           m_cs_pt_init) &&
         make_cs(g_pt_layer_collect_cs_dxbc,  sizeof(g_pt_layer_collect_cs_dxbc),  m_cs_pt_layer_collect) &&
         make_cs(g_pt_emit_layer_rgb_cs_dxbc, sizeof(g_pt_emit_layer_rgb_cs_dxbc), m_cs_pt_emit_layer_rgb) &&
@@ -1295,6 +1320,56 @@ VolGpuEngine::ExternalDepthRef VolGpuEngine::discover_external_depth_srv_locked(
     return out;
 }
 
+bool VolGpuEngine::prepare_field_buffers(ID3D11Device* dev, ID3D11DeviceContext* ctx, ParticleField& field) {
+    if (field.collision_steps) {
+        uint32_t n=4096;
+        while (n<field.count) n*=2;
+        field.hash_mask=n-1;
+        if (n>m_collision_capacity) {
+            auto create=[&](UINT stride,UINT count,ComPtr<ID3D11UnorderedAccessView>& view) {
+                D3D11_BUFFER_DESC desc{};
+                desc.ByteWidth=count*stride;
+                desc.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
+                desc.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+                desc.StructureByteStride=stride;
+                ComPtr<ID3D11Buffer> buf;
+                return SUCCEEDED(dev->CreateBuffer(&desc,nullptr,buf.GetAddressOf())) &&
+                       SUCCEEDED(dev->CreateUnorderedAccessView(buf.Get(),nullptr,view.GetAddressOf()));
+            };
+            ComPtr<ID3D11UnorderedAccessView> grid,impulse;
+            if (!create(4,n*4,grid) || !create(24,n,impulse)) return false;
+            m_buckets=std::move(grid); m_impulses=std::move(impulse);
+            m_collision_capacity=n;
+        }
+    }
+    if (field.depth_mode<2) return true;
+    if (!m_layer_test) {
+        D3D11_DEPTH_STENCIL_DESC desc{};
+        desc.DepthEnable=TRUE;
+        desc.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ALL;
+        desc.DepthFunc=D3D11_COMPARISON_LESS_EQUAL;
+        if (FAILED(dev->CreateDepthStencilState(&desc,m_layer_test.GetAddressOf()))) return false;
+    }
+    UINT w=static_cast<UINT>(field.width), h=static_cast<UINT>(field.height);
+    if (!m_layer_depth || w!=m_layer_width || h!=m_layer_height) {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width=w; td.Height=h; td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
+        td.Format=DXGI_FORMAT_D32_FLOAT; td.BindFlags=D3D11_BIND_DEPTH_STENCIL;
+        ComPtr<ID3D11Texture2D> tex;
+        if (FAILED(dev->CreateTexture2D(&td,nullptr,tex.GetAddressOf())) ||
+            FAILED(dev->CreateDepthStencilView(tex.Get(),nullptr,m_layer_depth.ReleaseAndGetAddressOf()))) return false;
+        m_layer_width=w; m_layer_height=h; m_layer_stamp={};
+    }
+    const auto current=aul2box_bus::current_render;
+    auto wanted=current;
+    wanted.object_id=wanted.effect_id=0;
+    if (!current.valid || !aul2box_bus::same_render(m_layer_stamp,&wanted) ||
+        (current.object_id==m_layer_stamp.object_id && current.effect_id==m_layer_stamp.effect_id))
+        ctx->ClearDepthStencilView(m_layer_depth.Get(),D3D11_CLEAR_DEPTH,1.f,0);
+    m_layer_stamp=current;
+    return true;
+}
+
 bool VolGpuEngine::run_particles_locked(
     ID3D11Device* dev,
     ID3D11DeviceContext* ctx,
@@ -1335,8 +1410,11 @@ bool VolGpuEngine::run_particles_locked(
     uint32_t src_h = 0;
     uint32_t collect_gw = 1u;
     uint32_t collect_gh = 1u;
-    const bool need_layer_rgb = (p.emitter_shape == 4);
-    if (need_layer_rgb || p.use_obstacle) {
+    ParticleField field = p.field;
+    const bool use_field = field.count != 0;
+    const bool need_layer_rgb = !use_field && p.emitter_shape == 4;
+    const bool field_source = use_field && (field.source == 0 || field.sprite == 3 || field.reflection==2);
+    if (field_source || need_layer_rgb || p.use_obstacle) {
         src_copy = acquire_tex_locked(obj_desc.Width, obj_desc.Height, obj_desc.Format);
         if (src_copy) {
             ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
@@ -1346,15 +1424,47 @@ bool VolGpuEngine::run_particles_locked(
         }
     }
 
+    if (field_source && !src_copy) return false;
     if (need_layer_rgb && src_w > 0u && src_h > 0u) {
         if (!collect_layer_pixels_locked(ctx, guard, src_srv, src_w, src_h, collect_gw, collect_gh)) return false;
         out_draws += 2;
-    } else if (ensure_emit_collector_locked()) {
+    } else if (!use_field && ensure_emit_collector_locked()) {
         const UINT zeros[4] = { 0u, 0u, 0u, 0u };
         ctx->ClearUnorderedAccessViewUint(m_emit_counter_uav.Get(), zeros);
     }
 
-    ExternalDepthRef ext_depth = p.use_depth_collision ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
+    const bool read_depth = use_field ? (field.depth_mode==1 || field.depth_mode==2) : p.use_depth_collision;
+    ExternalDepthRef ext_depth = read_depth ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
+    ComPtr<ID3D11ShaderResourceView> probe;
+    if (use_field) {
+        field.depth_source=ext_depth.source_type;
+        field.basis[0][0]=field.basis[1][1]=field.basis[2][2]=1;
+        field.focal_px=(std::max)(static_cast<float>(obj_desc.Width),static_cast<float>(obj_desc.Height));
+        if (field.reflection==2) field.env_source=2;
+        if (field.reflection==1 || field.depth_mode!=0) {
+            auto acquire=aul2box_bus::resolve_symbol<Aul2AcquireIblFn>(aul2box_bus::kModMesh3D,"Mesh3D_AcquireIBL");
+            auto stamp=aul2box_bus::current_render;
+            stamp.object_id=stamp.effect_id=0;
+            Aul2SceneLighting light{};
+            light.struct_size=sizeof(light);
+            if (acquire && stamp.valid) probe.Attach(acquire(dev,&stamp,&light));
+            if (probe) {
+                if (field.reflection==1) {
+                    field.env_source=1;
+                    std::memcpy(field.basis,light.camera_to_world,sizeof(field.basis));
+                    field.yaw+=light.yaw_rad;
+                    field.max_mip=light.max_mip;
+                    field.light_gain=light.intensity;
+                }
+                if (field.depth_mode!=0) {
+                    if (field.plane_depth<=0 && light.origin_depth>.001f) field.plane_depth=light.origin_depth;
+                    if (light.focal_px>0) field.focal_px=light.focal_px;
+                }
+            }
+        }
+        if (field.plane_depth<=0) field.plane_depth=4;
+        if (field.units_per_pixel<=0) field.units_per_pixel=field.plane_depth/field.focal_px;
+    }
 
     auto fill_step_cb = [&](int step_f, float step_dt) -> CBParticleStep {
         CBParticleStep cb{};
@@ -1408,7 +1518,11 @@ bool VolGpuEngine::run_particles_locked(
 
     const uint64_t cfg_hash = hash_particle_init_config(p);
     bool need_init = p.reset || (sim->last_frame < 0) || (sim->config_hash != cfg_hash);
-    if (need_init) {
+    if (use_field) {
+        // This stream is evaluated at absolute time. Never replay it as a stateful simulation.
+        sim->last_frame = -1;
+        need_init = false;
+    } else if (need_init) {
         m_vram_used_bytes = (m_vram_used_bytes >= sim->snap_bytes) ? (m_vram_used_bytes - sim->snap_bytes) : 0;
         sim->snapshots.clear();
         sim->snap_bytes  = 0;
@@ -1489,8 +1603,52 @@ bool VolGpuEngine::run_particles_locked(
         m_emit_counter_srv ? m_emit_counter_srv.Get() : nullptr
     };
 
-    const bool need_sort = (p.blend_mode == 1);
-    if (start_f <= target_frame) {
+    const bool need_sort = (p.blend_mode == 1) && (!use_field || field.points);
+    if (use_field) {
+        guard.unbind_hazards();
+        field.width = static_cast<float>(obj_desc.Width);
+        field.height = static_cast<float>(obj_desc.Height);
+        if (!field.grid_y) field.grid_y = std::clamp(static_cast<uint32_t>(field.grid_x / aspect + 0.5f), 2u, 128u);
+        field.sorted = need_sort;
+        if (!prepare_field_buffers(dev,ctx,field)) return false;
+        if (field.graph && !m_cells_uav) {
+            D3D11_BUFFER_DESC desc{};
+            desc.ByteWidth = 128u * 128u * 4u;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+            desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+            desc.StructureByteStride = 4u;
+            ComPtr<ID3D11Buffer> cells;
+            if (FAILED(dev->CreateBuffer(&desc, nullptr, cells.GetAddressOf())) ||
+                FAILED(dev->CreateShaderResourceView(cells.Get(), nullptr, m_cells_srv.ReleaseAndGetAddressOf())) ||
+                FAILED(dev->CreateUnorderedAccessView(cells.Get(), nullptr, m_cells_uav.ReleaseAndGetAddressOf()))) return false;
+        }
+        if (field.graph) {
+            const UINT empty[4] = {0xffffffffu,0xffffffffu,0xffffffffu,0xffffffffu};
+            ctx->ClearUnorderedAccessViewUint(m_cells_uav.Get(), empty);
+        }
+        if (!update_cb_locked(ctx, &field, sizeof(field))) return false;
+        ctx->CSSetShader(m_cs_field.Get(), nullptr, 0);
+        ctx->CSSetConstantBuffers(0, 1, &cb0);
+        ctx->CSSetSamplers(0, 1, &samp0);
+        ctx->CSSetShaderResources(0, 1, &src_srv);
+        ID3D11UnorderedAccessView* targets[] = {sim->pt_uav.Get(), sim->sort_uav[0].Get(), m_cells_uav.Get(),
+            m_buckets.Get(),m_impulses.Get()};
+        ctx->CSSetUnorderedAccessViews(0, field.collision_steps ? 5 : 3, targets, nullptr);
+        ctx->Dispatch(groups_pt, 1, 1);
+        ++out_draws;
+        const UINT emptyBuckets[4]={0xffffffffu,0xffffffffu,0xffffffffu,0xffffffffu};
+        for (uint32_t step=0;step<field.collision_steps;++step) {
+            field.iteration=step;
+            if (!update_cb_locked(ctx,&field,sizeof(field))) return false;
+            ctx->ClearUnorderedAccessViewUint(m_buckets.Get(),emptyBuckets);
+            for (auto* cs : {m_cs_hash.Get(),m_cs_contact.Get(),m_cs_advance.Get()}) {
+                ctx->CSSetShader(cs,nullptr,0);
+                ctx->Dispatch(groups_pt,1,1);
+                ++out_draws;
+            }
+        }
+        guard.unbind_compute_io();
+    } else if (start_f <= target_frame) {
         guard.unbind_compute_io();
         ctx->CSSetShader(m_cs_pt_step.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
@@ -1596,7 +1754,7 @@ bool VolGpuEngine::run_particles_locked(
     cb_draw.shape_mode        = static_cast<uint32_t>(clamp_i(p.shape_mode, 0, 3));
     cb_draw.blend_mode        = static_cast<uint32_t>(clamp_i(p.blend_mode, 0, 1));
 
-    if (!update_cb_locked(ctx, &cb_draw, sizeof(cb_draw))) return false;
+    if (!use_field && !update_cb_locked(ctx, &cb_draw, sizeof(cb_draw))) return false;
 
     D3D11_VIEWPORT vp{};
     vp.TopLeftX = 0.0f;
@@ -1606,25 +1764,45 @@ bool VolGpuEngine::run_particles_locked(
     vp.MinDepth = 0.0f;
     vp.MaxDepth = 1.0f;
 
-    ctx->OMSetRenderTargets(1, &target_rtv, nullptr);
+    const bool use_z=use_field && field.depth_mode>=2;
+    ctx->OMSetRenderTargets(1, &target_rtv, use_z ? m_layer_depth.Get() : nullptr);
     const float blend_f[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    ctx->OMSetBlendState(need_sort ? m_bs_premul_alpha.Get() : m_bs_additive_hdr.Get(), blend_f, 0xFFFFFFFFu);
-    ctx->OMSetDepthStencilState(m_ds_disabled.Get(), 0);
+    ctx->OMSetBlendState(p.blend_mode == 1 ? m_bs_premul_alpha.Get() : m_bs_additive_hdr.Get(), blend_f, 0xFFFFFFFFu);
+    ctx->OMSetDepthStencilState(use_z ? m_layer_test.Get() : m_ds_disabled.Get(), 0);
     ctx->RSSetState(m_rs_cull_none.Get());
     ctx->RSSetViewports(1, &vp);
 
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    ctx->VSSetShader(m_vs_pt_draw.Get(), nullptr, 0);
+    ctx->VSSetShader(use_field ? m_vs_field.Get() : m_vs_pt_draw.Get(), nullptr, 0);
     ctx->VSSetConstantBuffers(0, 1, &cb0);
     ID3D11ShaderResourceView* vs_srvs[2] = { sim->pt_srv.Get(), sim->sort_srv[0].Get() };
     ctx->VSSetShaderResources(0, 2, vs_srvs);
 
-    ctx->PSSetShader(m_ps_pt_draw.Get(), nullptr, 0);
-
-    ctx->DrawInstanced(6u, count, 0u, 0u);
-    ++out_draws;
+    if (use_field) {
+        ctx->VSSetShaderResources(2, 1, m_cells_srv.GetAddressOf());
+        ctx->PSSetShader(m_ps_field.Get(), nullptr, 0);
+        ctx->PSSetConstantBuffers(0, 1, &cb0);
+        ID3D11ShaderResourceView* inputs[]={src_srv,ext_depth.srv.Get(),probe.Get()};
+        ctx->PSSetShaderResources(0, 3, inputs);
+        ctx->PSSetSamplers(0, 1, &samp0);
+        auto draw = [&](uint32_t pass, uint32_t vertices, uint32_t instances) {
+            field.draw_pass = pass;
+            if (!update_cb_locked(ctx, &field, sizeof(field))) return false;
+            ctx->DrawInstanced(vertices, instances, 0, 0);
+            ++out_draws;
+            return true;
+        };
+        const uint32_t cells = field.grid_x * field.grid_y;
+        if (field.face_opacity > 0 && !draw(2, 3, cells * 2)) return false;
+        if (field.edge_opacity > 0 && field.edge_width > 0 && !draw(1, 6, cells * 3)) return false;
+        if (field.points && !draw(0, 6, count)) return false;
+    } else {
+        ctx->PSSetShader(m_ps_pt_draw.Get(), nullptr, 0);
+        ctx->DrawInstanced(6u, count, 0u, 0u);
+        ++out_draws;
+    }
 
     guard.unbind_hazards();
 
@@ -1662,7 +1840,10 @@ bool VolGpuEngine::run_vol_clouds_locked(
     const float sy = std::sin(el);
     const float sz = ce * std::cos(az);
 
+    ExternalDepthRef depth = p.use_ext_depth ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
     CBVolClouds cb{};
+    cb.source_mode = static_cast<uint32_t>(clamp_i(p.source_mode,0,3));
+    cb.depth_kind = depth.srv ? depth.source_type : 0u;
     cb.width                = w;
     cb.height               = h;
     cb.march_steps          = static_cast<uint32_t>(clamp_i(p.march_steps, 16, 96));
@@ -1707,6 +1888,10 @@ bool VolGpuEngine::run_vol_clouds_locked(
             half_cloud->uav.Get(),
             half_depth->uav.Get()
         };
+        ID3D11ShaderResourceView* depth_view = depth.srv ? depth.srv.Get() : m_dummy_depth_srv.Get();
+        ctx->CSSetShaderResources(4, 1, &depth_view);
+        ID3D11SamplerState* linear = m_samp_linear_clamp.Get();
+        ctx->CSSetSamplers(0, 1, &linear);
         ctx->CSSetShader(m_cs_vol_clouds_half.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetShaderResources(0, 2, srvs);
@@ -1724,6 +1909,10 @@ bool VolGpuEngine::run_vol_clouds_locked(
             half_depth->srv.Get()
         };
         ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
+        ID3D11ShaderResourceView* depth_view = depth.srv ? depth.srv.Get() : m_dummy_depth_srv.Get();
+        ctx->CSSetShaderResources(4, 1, &depth_view);
+        ID3D11SamplerState* linear = m_samp_linear_clamp.Get();
+        ctx->CSSetSamplers(0, 1, &linear);
         ctx->CSSetShader(m_cs_vol_clouds_up.Get(), nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetShaderResources(0, 4, srvs);
@@ -1750,7 +1939,10 @@ bool VolGpuEngine::run_vol_fire_smoke_locked(
 
     aul2box_bus::ScopedSrvRef stbn_srv = aul2box_bus::acquire_stbn_srv(dev);
 
+    ExternalDepthRef depth = p.use_ext_depth ? discover_external_depth_srv_locked(dev) : ExternalDepthRef{};
     CBVolFireSmoke cb{};
+    cb.source_mode = static_cast<uint32_t>(clamp_i(p.source_mode,0,3));
+    cb.depth_kind = depth.srv ? depth.source_type : 0u;
     cb.width          = w;
     cb.height         = h;
     cb.sub_mode       = static_cast<uint32_t>(clamp_i(p.sub_mode, 0, 2));
@@ -1778,6 +1970,10 @@ bool VolGpuEngine::run_vol_fire_smoke_locked(
     };
     ID3D11UnorderedAccessView* uavs[1] = { dst_uav };
 
+    ID3D11ShaderResourceView* depth_view = depth.srv ? depth.srv.Get() : m_dummy_depth_srv.Get();
+    ctx->CSSetShaderResources(4, 1, &depth_view);
+    ID3D11SamplerState* linear = m_samp_linear_clamp.Get();
+    ctx->CSSetSamplers(0, 1, &linear);
     ctx->CSSetShader(m_cs_vol_fire_smoke.Get(), nullptr, 0);
     ctx->CSSetConstantBuffers(0, 1, &cb0);
     ctx->CSSetShaderResources(0, 2, srvs);
@@ -1805,6 +2001,7 @@ bool VolGpuEngine::run_vol_fog_rays_locked(
     aul2box_bus::ScopedSrvRef stbn_srv = aul2box_bus::acquire_stbn_srv(dev);
 
     CBVolFogRays cb{};
+    cb.stbn_params[2] = static_cast<uint32_t>(clamp_i(p.source_mode,0,3));
     cb.width             = w;
     cb.height            = h;
     cb.march_steps       = static_cast<uint32_t>(clamp_i(p.march_steps, 16, 64));
@@ -2122,7 +2319,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
     const bool has_real_src = (src_srv != nullptr && src_srv != m_dummy_rgba_srv.Get());
     uint32_t collect_gw = 1u;
     uint32_t collect_gh = 1u;
-    if (need_init && p.emitter_shape == 3 && has_real_src) {
+    if (((need_init && p.emitter_shape == 3) || p.source_follow > 0.f) && has_real_src) {
         if (!collect_layer_pixels_locked(ctx, guard, effective_src, w, h, collect_gw, collect_gh)) return false;
         out_draws += 2;
     } else if (need_init && ensure_emit_collector_locked()) {
@@ -2167,6 +2364,8 @@ bool VolGpuEngine::run_mpm_2d_locked(
     cb.splat_res       = splat_res;
     cb.collect_gw      = collect_gw;
     cb.collect_gh      = collect_gh;
+    cb.follow = has_real_src ? clamp_f(p.source_follow,0.f,1.f) : 0.f;
+    ID3D11ShaderResourceView* inputs[3] = {effective_src,m_emit_samples_srv.Get(),m_emit_counter_srv.Get()};
 
     ID3D11Buffer* cb0 = m_cb_dynamic.Get();
     ID3D11SamplerState* samp0 = m_samp_linear_clamp.Get();
@@ -2202,7 +2401,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
         guard.unbind_compute_io();
         ctx->CSSetConstantBuffers(0, 1, &cb0);
         ctx->CSSetSamplers(0, 1, &samp0);
-        ctx->CSSetShaderResources(0, 1, &effective_src);
+        ctx->CSSetShaderResources(0, 3, inputs);
         ID3D11UnorderedAccessView* sim_uavs[3] = {
             sim->pt_uav.Get(), sim->grid_uav.Get(), sim->gvel_uav.Get()
         };
@@ -2233,7 +2432,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
                 if (f < target_frame) {
                     ctx->CSSetConstantBuffers(0, 1, &cb0);
                     ctx->CSSetSamplers(0, 1, &samp0);
-                    ctx->CSSetShaderResources(0, 1, &effective_src);
+                    ctx->CSSetShaderResources(0, 3, inputs);
                     ctx->CSSetUnorderedAccessViews(0, 3, sim_uavs, nullptr);
                 }
             }
@@ -2250,6 +2449,7 @@ bool VolGpuEngine::run_mpm_2d_locked(
     ID3D11UnorderedAccessView* splat_uavs[4] = {
         sim->pt_uav.Get(), nullptr, nullptr, sim->splat_uav.Get()
     };
+    ctx->CSSetShaderResources(0, 3, inputs);
     ctx->CSSetShader(m_cs_mpm_splat.Get(), nullptr, 0);
     ctx->CSSetConstantBuffers(0, 1, &cb0);
     ctx->CSSetUnorderedAccessViews(0, 4, splat_uavs, nullptr);
@@ -2322,10 +2522,10 @@ bool VolGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, double o
         ScopedTex src_copy;
         ID3D11ShaderResourceView* src_srv = m_dummy_rgba_srv.Get();
         const bool needs_src =
-            (cmd.op == VolOp::VolClouds    && cmd.clouds.composite_src) ||
-            (cmd.op == VolOp::VolFireSmoke && cmd.fire_smoke.composite_src) ||
+            (cmd.op == VolOp::VolClouds    && (cmd.clouds.composite_src || cmd.clouds.source_mode)) ||
+            (cmd.op == VolOp::VolFireSmoke && (cmd.fire_smoke.composite_src || cmd.fire_smoke.source_mode)) ||
             (cmd.op == VolOp::VolFogRays) ||
-            (cmd.op == VolOp::MlsMpm2D     && (cmd.mpm_2d.composite_src || cmd.mpm_2d.use_obstacle || cmd.mpm_2d.emitter_shape == 3));
+            (cmd.op == VolOp::MlsMpm2D     && (cmd.mpm_2d.composite_src || cmd.mpm_2d.use_obstacle || cmd.mpm_2d.emitter_shape == 3 || cmd.mpm_2d.source_follow > 0.f));
 
         if (needs_src) {
             src_copy = acquire_tex_locked(desc.Width, desc.Height, desc.Format);

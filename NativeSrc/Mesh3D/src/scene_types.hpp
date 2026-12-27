@@ -171,7 +171,16 @@ struct MeshInfoSummary {
     int valid      = 0;
 };
 
+struct EditorView {
+    DirectX::XMFLOAT4X4 matrix{};
+    DirectX::XMFLOAT3 eye{};
+    float focal_px=0;
+};
+
+struct SceneMaterial;
 struct RenderRequest {
+    std::vector<std::shared_ptr<SceneMaterial>> materials;
+    EditorView editor{};
     int width  = 0;
     int height = 0;
 
@@ -199,12 +208,34 @@ struct RenderRequest {
     int   morph_index  = 0;
     float morph_weight = 0.0f;
 
+    // A nonzero camera identifies an SDK scene framebuffer pass. The handle is
+    // an identity only and is never dereferenced outside the callback.
+    uintptr_t scene_camera = 0;
+    int scene_layer = 0;
+    bool trace_scene=false;
+    bool script_camera = false;
+    bool camera_in_pixels = false;
+    float camera_pixels[6]{};
+    void set_host_view(float x,float y,float z,float tx_px,float ty_px,float tz_px) {
+        camera_in_pixels=true;
+        camera_pixels[0]=x; camera_pixels[1]=-y; camera_pixels[2]=-z;
+        camera_pixels[3]=tx_px; camera_pixels[4]=-ty_px; camera_pixels[5]=-tz_px;
+        for (int i=0; i<3; ++i) {
+            cam_pos[i]=camera_pixels[i]/au2_cam_scale;
+            cam_target[i]=camera_pixels[3+i]/au2_cam_scale;
+        }
+        use_explicit_cam=true;
+    }
+    float focal_px = 0;
+    std::shared_ptr<CpuModelData> script_mesh;
+    bool  host_mesh = false;
     bool  sync_au2_camera = false;
     float au2_cam_scale   = 256.0f;
     bool  use_explicit_cam = false;
     float cam_pos[3]      = { 0.0f, 1.2f, 4.2f };
     float cam_target[3]   = { 0.0f, 0.0f, 0.0f };
     float cam_roll_deg    = 0.0f;
+    float editor_roll_deg = 0.0f;
     float cam_yaw_deg     = 25.0f;
     float cam_pitch_deg   = 18.0f;
     float cam_dist        = 4.2f;
@@ -260,6 +291,10 @@ struct RenderRequest {
 
     int   frame_index    = 0;
 };
+
+// Valid only during the synchronous SDK exec_effect callback. Each nested
+// request restores its caller's slot, and never retains a Lua table.
+inline thread_local RenderRequest* camera_query=nullptr;
 
 class RenderCommandQueue {
 public:

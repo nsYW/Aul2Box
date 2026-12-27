@@ -3,6 +3,30 @@
 --track0:振幅,0,100,10
 --track1:角度,0,180,0.1,0.01
 --track2:間隔,0,100,50
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+	motion_frame = math.floor(motion_time * obj.framerate + 0.5)
+end
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local cam = obj.getoption("camera_param")
@@ -28,13 +52,13 @@ local function cr1d(t, p0, p1, p2, p3)
 end
 
 if interval == 0 then
-	local fr = obj.frame
+	local fr = motion_frame
 	cam.tx = cam.tx + hash_signed(0, fr) * amp
 	cam.ty = cam.ty + hash_signed(1, fr) * amp
 	cam.tz = cam.tz + hash_signed(2, fr) * amp
 	cam.rz = cam.rz + hash_signed(3, fr) * ang
 else
-	local t = obj.time * 100 / interval
+	local t = motion_time * 100 / interval
 	local p = math_floor(t)
 	t = t - p
 	local x0, x1, x2, x3 = hash_signed(0, p) * amp, hash_signed(0, p + 1) * amp, hash_signed(0, p + 2) * amp, hash_signed(0, p + 3) * amp

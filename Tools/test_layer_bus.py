@@ -13,7 +13,8 @@ local w,h=o.getpixel()
 assert(w == 64 and h == 64 and o.getinfo("reference_frame") == false)
 return ("mock dimensions=%d,%d ref=%s"):format(w,h,type(o.getinfo("reference_frame")))
 """))
-check(vm.run("""
+lib=Path("Script/aul2box.lua").read_text("utf8")
+check(vm.run("package.preload.aul2box=assert(loadstring([====["+lib+"]====]))"+"""
 local run=assert(loadstring([====[
 """+body+"""
 ]====]))
@@ -24,7 +25,7 @@ local function exec(frame,start,mode)
  obj.originframe=start+frame
  obj.getinfo=function(k) return false end
  obj.getpixel=function() return 64,64 end
- obj.copybuffer=function(dest,src) if dest=="object" then nc=nc+1 end end
+ obj.copybuffer=function(dest,src) if dest=="object" then nc=nc+1 end return true end
  bf_slot=1
  bf_op=mode
  bf_hist=3

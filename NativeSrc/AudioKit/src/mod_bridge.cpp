@@ -7,7 +7,7 @@
 // Registered Script Module ("AudioKit" + "AudioKit_Bridge")
 // Exposes:
 //   - soundregister(filepath_utf8 [, layer [, frame [, length]]]) -> bool (UI-thread marshaled, Undo-safe!)
-//   - analyze_wav_beats(filepath_utf8 [, fps]) -> { bpm, phase_sec, beat_frames[], onset_frames[], duration_sec, sample_rate }
+//   - analyze_wav_beats(filepath_utf8 [, fps [, zero_based_track [, summary_only]]]) -> { bpm, phase_sec, beat_frames[], onset_frames[], duration_sec, sample_rate }
 //   - measure_lufs(pcm_array, sample_rate [, pcm_array_r]) -> double (ITU-R BS.1770-4 K-weighted LUFS)
 //   - live_bus() -> real-time zero-copy MIR & EBU R128 LUFS telemetry table
 //   - get_capabilities() -> telemetry table
@@ -127,11 +127,19 @@ void mod_analyze_wav_beats(SCRIPT_MODULE_PARAM* p) {
     const char* path_utf8 = arg_s(p, 0, nullptr);
     const double fps = clamp_d(arg_d(p, 1, 60.0), 1.0, 240.0);
 
+    const int track = std::clamp(arg_i(p, 2, 0), 0, 255);
+    if (arg_i(p, 3, 0) == 1 && p && p->push_result_table_double) {
+        const auto r = path_utf8 ? cached_tempo(utf8_to_wide(path_utf8), track, g_cache) : TempoSummary{};
+        static LPCSTR keys[] = {"bpm", "phase_sec", "duration_sec", "support"};
+        double vals[] = {r.bpm, r.phase, r.duration, r.support};
+        p->push_result_table_double(keys, vals, 4);
+        return;
+    }
     BeatAnalysisResult res{};
     if (path_utf8 && path_utf8[0] != '\0') {
         std::wstring wpath = utf8_to_wide(path_utf8);
         if (!wpath.empty()) {
-            res = analyze_media_beats(wpath, 0, g_cache, fps);
+            res = analyze_media_beats(wpath, track, g_cache, fps);
         }
     }
 

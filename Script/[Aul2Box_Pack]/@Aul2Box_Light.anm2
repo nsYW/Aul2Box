@@ -7,37 +7,63 @@
 --group@grp_rc:間接光設定,true
 --hide@grp_rc:gi_kind~=0
 --track@rc_cascades:段数,2,6,5,1
+--hide@rc_cascades:gi_kind~=0
 --track@rc_intensity:GI強度,0,8,1.35,0.02
+--hide@rc_intensity:gi_kind~=0
 --track@rc_sun_boost:発光倍率,0,16,2.5,0.05
+--hide@rc_sun_boost:gi_kind~=0
 --track@rc_thresh:発光閾値,0,4,0.12,0.01
+--hide@rc_thresh:gi_kind~=0
 --track@rc_occ_th:遮蔽α,0.01,1,0.20,0.01
+--hide@rc_occ_th:gi_kind~=0
 --select@rc_comp:合成方式=0,HDR加算=0,乗算反射=1,放射照度=2,全面発光=3
+--hide@rc_comp:gi_kind~=0
 --track@rc_exposure:露出,0.1,4,1.0,0.02
+--hide@rc_exposure:gi_kind~=0
 --check@rc_use_aux2:GPU優先,1
+--hide@rc_use_aux2:gi_kind~=0
 --check@rc_agx:AgX調,1
+--hide@rc_agx:gi_kind~=0
 --check@rc_pre_bloom:前発光,0
+--hide@rc_pre_bloom:gi_kind~=0
 --group@grp_rc_geo:探索幾何,false
 --hide@grp_rc_geo:gi_kind~=0
 --track@rc_spacing:探針間隔,1,8,2,0.5
+--hide@rc_spacing:gi_kind~=0
 --track@rc_range:探索距離,1,16,4,0.5
+--hide@rc_range:gi_kind~=0
 --track@rc_steps:探索回数,8,48,24,1
+--hide@rc_steps:gi_kind~=0
 --check@rc_use_sdf:SDF加速,1
+--hide@rc_use_sdf:gi_kind~=0
 --group@grp_rc_col:色彩環境,false
 --hide@grp_rc_col:gi_kind~=0
 --track@rc_sat:発光彩度,0,2.5,1.15,0.01
+--hide@rc_sat:gi_kind~=0
 --color@rc_tint:発光着色,0xffffff
+--hide@rc_tint:gi_kind~=0
 --color@rc_sky_col:天空色,0x081020
+--hide@rc_sky_col:gi_kind~=0
 --track@rc_sky_str:天空強度,0,4,0.08,0.01
+--hide@rc_sky_str:gi_kind~=0
 --color@rc_amb_col:環境光色,0x0a101c
+--hide@rc_amb_col:gi_kind~=0
 --track@rc_ambient:環境光,0,2,0.06,0.01
+--hide@rc_ambient:gi_kind~=0
 --group@grp_ao:遮蔽設定,true
 --hide@grp_ao:gi_kind~=1
 --track@ao_radius:探索半径,4,64,26,1
+--hide@ao_radius:gi_kind~=1
 --track@ao_intensity:遮蔽強度,0.2,4,1.45,0.05
+--hide@ao_intensity:gi_kind~=1
 --track@ao_dirs:方向数,2,8,4,1
+--hide@ao_dirs:gi_kind~=1
 --track@ao_mb:色滲み,0,1,0.55,0.02
+--hide@ao_mb:gi_kind~=1
 --track@ao_hscale:高さ係数,0.2,4,1.2,0.05
+--hide@ao_hscale:gi_kind~=1
 --check@ao_debug:単体表示,0
+--hide@ao_debug:gi_kind~=1
 
 --[[pixelshader@ps_rc2d_fallback:
 Texture2D src : register(t0);
@@ -247,25 +273,74 @@ end
 --group@grp_gr:光芒設定,true
 --hide@grp_gr:ray_kind~=0
 --track@gr_lx:光源X,-2000,2000,0,1
+--hide@gr_lx:ray_kind~=0
 --track@gr_ly:光源Y,-2000,2000,-180,1
+--hide@gr_ly:ray_kind~=0
 --trackgroup@gr_lx,gr_ly:光源位置
 --track@gr_len:光芒長,0.1,2.5,1.0,0.02
+--hide@gr_len:ray_kind~=0
 --track@gr_density:光芒密度,0.1,2.0,0.9,0.02
+--hide@gr_density:ray_kind~=0
 --track@gr_decay:減衰率,0.7,0.995,0.955,0.002
+--hide@gr_decay:ray_kind~=0
 --track@gr_weight:重み,0.01,0.4,0.09,0.005
+--hide@gr_weight:ray_kind~=0
 --track@gr_exposure:露出,0,4,1.2,0.02
+--hide@gr_exposure:ray_kind~=0
 --track@gr_hg:散乱方向,-0.85,0.85,0.55,0.02
+--hide@gr_hg:ray_kind~=0
 --track@gr_thresh:輝度閾値,0,2,0.22,0.01
+--hide@gr_thresh:ray_kind~=0
 --color@gr_tint:光芒色,0xffe4b8
+--hide@gr_tint:ray_kind~=0
 --group@grp_ca:光紋設定,true
 --hide@grp_ca:ray_kind~=1
 --track@ca_scale:波動規模,0.25,8,1.6,0.05
+--hide@ca_scale:ray_kind~=1
 --track@ca_speed:波動速度,-5,5,1.0,0.05
+--hide@ca_speed:ray_kind~=1
 --track@ca_disp:分光分散,0,0.35,0.16,0.01
+--hide@ca_disp:ray_kind~=1
 --track@ca_refract:屈折強度,0,4,1.1,0.02
+--hide@ca_refract:ray_kind~=1
 --track@ca_depth:水深減衰,0.2,4,1.25,0.05
+--hide@ca_depth:ray_kind~=1
 --color@ca_col:光紋色,0x7ce8ff
+--hide@ca_col:ray_kind~=1
 --select@ca_blend:合成方式=0,全面加算=0,不透明内=1,単体出力=2
+--hide@ca_blend:ray_kind~=1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:ray_kind~=1
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:ray_kind~=1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ray_kind~=1
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ray_kind~=1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ray_kind~=1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ray_kind~=1
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ray_kind~=1
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ray_kind~=1
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ray_kind~=1
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and ray_kind == 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local function load_aul2box()
     local ok, mod = pcall(require, "aul2box")
@@ -339,7 +414,7 @@ if kind == 0 then
 else
     G.caustics("object", "object", {
         w = w, h = h,
-        time       = safe_clamp(obj.time, 0.0, 1e6, 0.0),
+        time       = safe_clamp(motion_time, 0.0, 1e6, 0.0),
         scale      = safe_clamp(ca_scale, 0.25, 8.0, 1.6),
         depth      = safe_clamp(ca_depth, 0.2, 4.0, 1.25),
         intensity  = safe_clamp(ca_refract, 0.0, 4.0, 1.1),
@@ -356,8 +431,15 @@ end
 --label:Aul2Box\光とGI
 --filter
 --require:2003500
---select@en_shape:発光形状=0,二点光刃=0,透明輪郭=1,輝度境界=2,円弧=3,折れ線=4
---select@en_style:発光スタイル=3,光刃=0,ネオン=1,稲妻=2,炎=3,幽光=4,溶岩=5,極光=6
+--select@en_shape:発光形状=0,二点光刃=0,透明輪郭=1,輝度境界=2,円弧=3,折れ線=4,透明と輝度=5
+--select@en_style:発光スタイル=3,光刃=0,ネオン=1,稲妻=2,炎=3,幽光=4,溶岩=5,極光=6,プラズマ放電=7,光のプリセット=8
+--select@en_look:光のプリセット=8,FX Default=0,FX Arc Reactor=1,FX Burning=2,FX Cellular=3,FX Core=4,FX Electric=5,FX Energize=6,FX Energy=7,FX Fire=8,FX Firestorm=9,FX Fog=10,FX Fractal=11,FX Fuel=12,FX Fusion=13,FX Ghost=14,FX GhostBuster=15,FX Green Energy=16,FX Hard Core=17,FX Haze=18,FX Heat=19,FX Hot=20,FX Inferno=21,FX Kryptonite=22,FX Meteor=23,FX Myst=24,FX Narrow=25,FX Narrow Bright=26,FX Nebula=27,FX Neon=28,FX Patronus=29,FX Portal=30,FX Protocol=31,FX Proton=32,FX Pulse=33,FX Replicant=34,FX Simple Orange=35,FX Soft Smoke=36,FX Solar=37,FX Solar Wave=38,FX StarKiller=39,FX Tesseract=40,FX Thin=41,FX Torch=42,FX Tractor Beam=43,FX Velocity=44,FX Wavelet=45,FX Wide=46,FX Windy=47,FX Wormhole=48,FX Yellow Smoke=49,FX Zap=50
+--hide@en_look:en_style~=8
+--select@en_bolts:アーク本数=3,1=1,2=2,3=3,4=4,5=5,6=6
+--hide@en_bolts:en_style~=7
+--track@en_gap:アーク間隔,0,120,24,0.1
+--hide@en_gap:en_style~=7
+--hide@en_gap:en_bolts==1
 --select@en_noise:ノイズ種類=0,スタイル連動=0,二層独立=10,歪みなし=1,分岐放電=2,上昇炎=3,渦煙=4,亀裂=5,光のカーテン=6,流線=7,セル網=8,フラクタル乱流=9
 --select@en_mix:合成方式=0,透明出力=0,元画加算=1,黒背景=2
 --check@en_expand:領域自動拡張,1
@@ -374,10 +456,12 @@ end
 --trackgroup@en_bx,en_by:終点位置
 --track@en_threshold:輪郭閾値,0.01,1,0.28,0.01
 --hide@en_threshold:en_shape==0
---hide@en_threshold:en_shape>2
+--hide@en_threshold:en_shape==3
+--hide@en_threshold:en_shape==4
 --select@en_sweep:輪郭走査=0,横方向=0,縦方向=1,回転方向=2
 --hide@en_sweep:en_shape==0
---hide@en_sweep:en_shape>2
+--hide@en_sweep:en_shape==3
+--hide@en_sweep:en_shape==4
 --track@en_cx:中心X,-8000,8000,0,0.5
 --hide@en_cx:en_shape~=3
 --track@en_cy:中心Y,-8000,8000,0,0.5
@@ -412,21 +496,55 @@ end
 --hide@en_tint:en_custom==0
 --group:揺らぎ,true
 --track@en_warp:歪み幅,0,180,22,0.5
---hide@en_warp:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--hide@en_warp:en_noise~=0
+--hide@en_warp:en_style<2
 --track@en_fork:分岐強度,0,200,85,1
---hide@en_fork:en_noise~=2 and (en_noise~=0 or en_style~=2)
+--hide@en_fork:en_noise~=0
+--hide@en_fork:en_style<2
+--hide@en_fork:en_style==3
+--hide@en_fork:en_style==4
+--hide@en_fork:en_style==5
+--hide@en_fork:en_style==6
+--hide@en_fork:en_style==8
 --track@en_size:乱流サイズ,2,500,48,0.5
---hide@en_size:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--hide@en_size:en_noise~=0
+--hide@en_size:en_style<2
 --track@en_detail:微細度,0,100,55,1
---hide@en_detail:en_noise==1 or en_noise==10 or (en_noise==0 and en_style<2)
+--hide@en_detail:en_noise~=0
+--hide@en_detail:en_style<2
 --track@en_direction:流動方向,-360,360,0,0.5
---hide@en_direction:en_noise==1 or en_noise==10 or en_noise==2 or (en_noise==0 and en_style<3)
+--hide@en_direction:en_noise~=0
+--hide@en_direction:en_style<3
+--hide@en_direction:en_style==7
+--check@en_manual:ノイズ個別設定,0
+--hide@en_manual:en_noise<2
+--hide@en_manual:en_noise==10
+--track@en_manual_warp:手動歪み幅,0,180,22,0.5
+--hide@en_manual_warp:en_manual==0
+--hide@en_manual_warp:en_noise<2
+--hide@en_manual_warp:en_noise==10
+--track@en_manual_fork:手動分岐強度,0,200,85,1
+--hide@en_manual_fork:en_manual==0
+--hide@en_manual_fork:en_noise~=2
+--track@en_manual_size:手動乱流サイズ,2,500,48,0.5
+--hide@en_manual_size:en_manual==0
+--hide@en_manual_size:en_noise<2
+--hide@en_manual_size:en_noise==10
+--track@en_manual_detail:手動微細度,0,100,55,1
+--hide@en_manual_detail:en_manual==0
+--hide@en_manual_detail:en_noise<2
+--hide@en_manual_detail:en_noise==10
+--track@en_manual_direction:手動流動方向,-360,360,0,0.5
+--hide@en_manual_direction:en_manual==0
+--hide@en_manual_direction:en_noise<3
+--hide@en_manual_direction:en_noise==10
 --track@en_speed:流動速度,-10,10,1,0.01
 --track@en_phase:時間オフセット,-1000,1000,0,0.01
 --track@en_flash:明滅量,0,1,0,0.01
 --track@en_seed:シード,0,9999,17,1
 
---group:光芯ノイズ,true
+--group@grp_en_cw:光芯ノイズ,true
+--hide@grp_en_cw:en_noise~=10
 --select@en_cw_type:光芯ノイズ種類=2,煙=1,流体=2,エネルギー=3
 --hide@en_cw_type:en_noise~=10
 --track@en_cw_amount:光芯歪み量,0,200,20,0.1
@@ -453,7 +571,8 @@ end
 --hide@en_cw_lock:en_noise~=10
 --check@en_cw_blend:光芯原形を重ねる,0
 --hide@en_cw_blend:en_noise~=10
---group:光彩ノイズ,true
+--group@grp_en_gw:光彩ノイズ,true
+--hide@grp_en_gw:en_noise~=10
 --select@en_gw_type:光彩ノイズ種類=3,煙=1,流体=2,エネルギー=3
 --hide@en_gw_type:en_noise~=10
 --track@en_gw_amount:光彩歪み量,0,200,101,0.1
@@ -480,6 +599,22 @@ end
 --hide@en_gw_lock:en_noise~=10
 --check@en_gw_mix:光彩乗算,1
 --hide@en_gw_mix:en_noise~=10
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@energy_edges:
 Texture2D<float4> src : register(t0);
 cbuffer constant0 : register(b0) {
@@ -506,10 +641,11 @@ float4 energy_edges(float4 pos : SV_Position) : SV_Target {
         int2 stepXY = (i<2) ? int2(i*2-1,0) : int2(0,i*2-5);
         float4 q = readAt(p+stepXY);
         float t = 2;
-        if (inputMode < 1.5) {
+        if (inputMode < 1.5 || inputMode==5) {
             if ((c.a >= threshold) != (q.a >= threshold))
                 t = abs(c.a-threshold) / max(abs(c.a-q.a),1e-6f);
-        } else if (min(c.a,q.a)>.01 && abs(luminance(c)-luminance(q))>=threshold) {
+        }
+        if (inputMode>=1.5 && t>1 && min(c.a,q.a)>.01 && abs(luminance(c)-luminance(q))>=threshold) {
             t = .5;
         }
         if (t<best) { best=t; delta=float2(stepXY)*t; }
@@ -568,12 +704,15 @@ cbuffer constant0 : register(b0) {
     float knotCount; float ringRadius; float aspect; float angle;
     float4 path[8];
     NoiseLayer coreLayer, glowLayer;
+    float4 bandR, bandG, bandB;
 };
 
 #define branchGain path[0].w
 #define pattern path[1].w
 #define detail path[2].w
 #define directionAngle path[3].w
+#define arcCount path[4].w
+#define arcSpread path[5].w
 
 float hash21(float2 p) {
     uint2 v = asuint(int2(p));
@@ -656,7 +795,7 @@ float2 stroke(float2 p) {
     float lo = reverseU>.5 ? 1-endU : beginU;
     float hi = reverseU>.5 ? 1-beginU : endU;
     float2 result=float2(1e5,0);
-    if (kind==1 || kind==2) {
+    if (kind==1 || kind==2 || kind==5) {
         int2 ip = int2(floor(p+.5*size));
         float4 nearPt = field.Load(int3(ip,0));
         float2 q = float2(ip)+.5-.5*size+nearPt.xy;
@@ -706,7 +845,7 @@ float2 displacement(float2 p, NoiseLayer layer) {
     float2 wind=float2(-sin(layer.direction),cos(layer.direction));
     q+=wind*(seconds*layer.wind*82);
     q/=layer.scale*float2(1,layer.ratio);
-    bool fire=style==3 && layer.family==2;
+    bool fire=(style==3 || path[6].w>.5) && layer.family==2;
     if (fire) q*=float2(1.4,4.25);
     else if (layer.family==2) q*=1.47;
     float2 salt=float2(fmod(layer.salt,317),floor(layer.salt/317));
@@ -753,7 +892,7 @@ float4 erf4(float4 x) {
 }
 float4 glowBands(float2 coord,float2 hit) {
     float scale=taper(hit.y);
-    float4 widths=float4(5.33,2.0,.80,.35)*falloff/max(1,radius);
+    float4 widths=(style==8 ? 64/float4(6,21,60,147) : float4(5.33,2.0,.80,.35))*falloff/max(1,radius);
     float4 portion=1;
     float dist=hit.x;
     if (kind==0 && knotCount==2) {
@@ -767,7 +906,7 @@ float4 glowBands(float2 coord,float2 hit) {
         portion=.5*(erf4(l*widths*.833)+erf4(r*widths*.833));
         dist=abs(dot(delta,float2(-tangent.y,tangent.x)));
     }
-    float4 q=max(0,dist-coreWidth*scale*.5+3)*widths;
+    float4 q=(style==8 ? dist : max(0,dist-coreWidth*scale*.5+3))*widths;
     float bound=max(0,hit.x-coreWidth*scale*.5)/max(1,radius);
     return exp2(-q*q)*portion*saturate(scale*4)*(1-smoothstep(3.4,4.5,bound));
 }
@@ -779,8 +918,8 @@ float3 layeredBeam(float2 p,float2 clean) {
     float cleanW=coreWidth*taper(clean.y)*.5;
     bool retain=coreLayer.composite>.5 && coreLayer.amount>0;
     float channel=coverage(coreHit.x,w*(retain ? .72 : 1));
-    if (style==3 && coreLayer.amount>0) {
-        float aa=clamp(fwidth(coreHit.x)*.82,1.25,3.2);
+    if ((style==3 || style==8) && coreLayer.amount>0) {
+        float aa=clamp(fwidth(coreHit.x)*.82,style==3 ? 1.25 : .7,3.2);
         channel=(1-smoothstep(-aa,aa,coreHit.x-w*(retain ? .72 : 1)))*saturate(w*2);
     }
     if (retain) channel=max(channel,coverage(clean.x,cleanW));
@@ -816,6 +955,11 @@ float3 layeredBeam(float2 p,float2 clean) {
         haze=glowBands(shifted,glowHit);
         if (glowLayer.composite>.5) haze*=baseBands;
     }
+    if (style==8) {
+        float4 bands=lerp(haze,baseBands,float4(.55,.24,.12,.06));
+        float3 radiance=float3(dot(bands,bandR),dot(bands,bandG),dot(bands,bandB));
+        return light+max(0,radiance)*glowRGB*(glowGain/1.3);
+    }
     float narrow=glowBands(coreCoord,coreHit).x;
     float halo=dot(haze.yzw,float3(.43,.27,.29));
     if (retain) narrow=.59*narrow+.41*baseBands.x;
@@ -825,6 +969,35 @@ float3 layeredBeam(float2 p,float2 clean) {
     float3 flux=hue*halo+nearLight;
     flux=min(flux,.68)+.32*(1-exp(-max(0,flux-.68)/.32));
     return light+(glowGain/1.3)*flux;
+}
+// Side channels share the primary path, including partial sweeps and contour fields.
+float3 plasma(float2 p,float2 hit) {
+    if (style!=7 || arcCount<2 || arcSpread<=0 || hit.x>arcSpread*2+2*radius+coreWidth) return 0;
+    float2 q=p/max(noisePx,1);
+    float2 axis=path[1].xy-path[0].xy;
+    float2 tangent=axis/max(length(axis),.0001);
+    float u=saturate((hit.y-beginU)/max(1e-6,endU-beginU));
+    float fade=(kind==0 || kind==4 || (kind==3 && endU-beginU<.99999)) ? sin(u*3.14159265) : 1;
+    float3 light=0;
+    [loop] for(int i=1;i<int(arcCount);++i) {
+        float tick=seconds*(4.2+i*.8);
+        float salt=i*31.75;
+        float2 warp;
+        if (kind==0) {
+            float s=dot(q,tangent);
+            warp=float2(-tangent.y,tangent.x)*bolt(s,tick,salt).x;
+        } else {
+            float2 a=oriented(q,float2(.8,.6));
+            warp=float2(bolt(a.x,tick,salt).x,bolt(a.y,tick,salt+19).x);
+        }
+        float2 fork=stroke(p+clamp(warp,-1.4,1.4)*arcSpread*fade);
+        float w=coreWidth*.23*taper(fork.y);
+        float d=max(0,fork.x-w);
+        float k=saturate(w*2)/(1+i*.48);
+        light+=k*(coreRGB*coreGain*coverage(fork.x,w)+glowRGB*glowGain*
+            exp2(-d*19/max(radius,1))*(1-smoothstep(radius,radius*2,d)));
+    }
+    return light;
 }
 float4 energy_shade(float4 pos : SV_Position) : SV_Target {
     float2 p=pos.xy-size*.5;
@@ -836,10 +1009,10 @@ float4 energy_shade(float4 pos : SV_Position) : SV_Target {
 
     float2 mainStroke=stroke(p);
     float reach=(glowGain>0 ? radius*(pattern==10 ? 4.5 : 2) : 0)+coreWidth*max(head,tail)*.5;
-    if (mainStroke.x>reach+amplitude*2.5+2) return base;
+    if (mainStroke.x>reach+amplitude*2.5+arcSpread*2+2) return base;
 
     [branch] if (pattern==10) {
-        float3 beam=layeredBeam(p,mainStroke)*(1+flicker*(noise(float2(seconds*17,seed+2))*2-1));
+        float3 beam=(layeredBeam(p,mainStroke)+plasma(p,mainStroke))*(1+flicker*(noise(float2(seconds*17,seed+2))*2-1));
         float alpha=saturate(max(beam.r,max(beam.g,beam.b)));
         return float4(min(max(base.rgb+beam,0),65000),base.a+alpha*(1-base.a));
     }
@@ -1004,11 +1177,18 @@ float4 energy_shade(float4 pos : SV_Position) : SV_Target {
     wide*=1-smoothstep(1.35,2.0,outer);
     float pulse=1+flicker*(noise(float2(seconds*17,seed+2))*2-1);
     float g=glowGain*(inner*.88+wide*.54*ripple+tendril)*saturate(scale*4);
-    float3 beam=(coreRGB*(core+filament*saturate(scale*4))*coreGain+tint*g)*pulse;
+    float3 beam=(coreRGB*(core+filament*saturate(scale*4))*coreGain+tint*g+plasma(p,mainStroke))*pulse;
     float alpha=saturate(max(beam.r,max(beam.g,beam.b)));
     return float4(min(max(base.rgb+beam,0),65000),base.a+alpha*(1-base.a));
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local function num(v, lo, hi, fallback)
     if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return fallback end
@@ -1021,8 +1201,8 @@ end
 
 local sw, sh = obj.w, obj.h
 if not (sw and sh and sw > 0 and sh > 0) then return end
-local mode = math.floor(num(en_shape,0,4,0))
-local style = math.floor(num(en_style,0,6,3))
+local mode = math.floor(num(en_shape,0,5,0))
+local style = math.floor(num(en_style,0,8,3))
 local mix = math.floor(num(en_mix,0,2,0))
 local core = num(en_width,.2,100,6)
 local radius = num(en_radius,1,400,64)
@@ -1043,35 +1223,115 @@ local coreNoise = noiseLayer(en_cw_amount,en_cw_type,en_cw_wind,en_cw_angle,en_c
 local glowNoise = noiseLayer(en_gw_amount,en_gw_type,en_gw_wind,en_gw_angle,en_gw_rate,en_gw_size,
     en_gw_bias,en_gw_oct,en_gw_aspect,en_gw_seed,en_gw_invert,en_gw_lock,en_gw_mix)
 local noise = math.floor(num(en_noise,0,10,0))
+-- Manual noise inherits keyframes from projects saved before the two sets were separated.
+local function manual(value,previous)
+    if noise>=2 and noise<=9 and checked(en_manual)==1 then return value end
+    return previous
+end
+local param_warp = manual(en_manual_warp,en_warp)
+local param_fork = manual(en_manual_fork,en_fork)
+local param_size = manual(en_manual_size,en_size)
+local param_detail = manual(en_manual_detail,en_detail)
+local param_direction = manual(en_manual_direction,en_direction)
+
+-- Material parameters followed by fitted RGB weights for four glow radii.
+local looks = {
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,0,4.56,0.87,34047,0.2467,0.0637,0.024,0.0376,0.3102,0.3161,0.1089,0.2203,0.0785,0.4305,0.267,0.4479}, -- Default
+    {24.66,1,-0.257,0,1.84,67.2,1.5,5,1,0,1,1,77.74,1,0.507,0,1.15,164.9,0.79,6,1,1,1,1,2.74,0.87,26367,0.3834,0.0573,0,0.0009,1.0678,0.3934,0.0084,0.0366,3,1.0777,0.0926,0.1486}, -- Arc Reactor
+    {6.8,2,2.34,0,0.469,333.2,0.76,7.19,1.29,1,1,1,80.98,2,0.494,0,0.619,789.6,0.88,6.64,1,0,1,1,3.65,0.87,16737792,1.5659,2.2014,0.278,0.1159,1.3216,0.9513,0.0688,0.0453,0.7485,0.4944,0,0.0186}, -- Burning
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,19.98,2,0.732,0,0.305,170,1.61,7,1,0,1,0,1.73,0.87,32767,0,0.0483,0,0.003,0.4675,0.0143,0.0776,0.0572,0.7621,0.1161,0.1684,0.1535}, -- Cellular
+    {2.29,3,0,0,0.92,30.6,2.12,7,1,0,1,1,23.94,2,0.398,0,0.147,153.8,1.36,7,1,0,1,0,1.52,0.87,16728576,0.3289,0.5013,0.3786,0.0026,0.6618,0.1146,0.1131,0,0.5587,0.0361,0.0615,0}, -- Core
+    {2.63,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,23.43,1,0.78,0,0.46,55.2,1.36,5,1,0,1,0,1.52,0.87,111871,0.5464,0,0.0281,0,0.7198,0.292,0.0363,0,0.6909,0.4626,0.0481,0}, -- Electric
+    {9.27,2,0.515,0,0.23,99.5,1.83,7.21,1,0,1,1,175.64,1,1.193,0,0.957,311.9,0.79,7,1,1,1,1,3.04,0.87,16762368,0.7542,0.7747,0.0266,0.1328,0.5907,0.5378,0.0203,0.0876,0,0.1736,0,0.0058}, -- Energize
+    {4.25,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,12.02,2,0.78,0,0.46,150.4,1.36,7,1,0,1,0,1.52,0.87,16744193,0.2396,0.4917,0.2827,0,0.609,0.2216,0.1176,0,0.4862,0.0393,0.035,0}, -- Energy
+    {20,2,1.56,0,0.92,151.3,3,7,1.29,0,1,0,92,3,0.746,0,0.727,127.5,1,7,1,0,1,1,15.66,0.87,16737792,0.7983,1.6234,0.1783,0.5087,2.589,0.8642,0,0.2081,2.7521,0.1997,0,0.0809}, -- Fire
+    {3.4,2,3.416,0,0,73.1,0.76,7.19,1.62,1,1,1,58.79,1,1.872,0,0.782,72.2,2,7,1.9,1,1,0,1.98,0.87,16737792,1.7526,0.884,0.2336,0.1983,2.2083,0.4756,0.0507,0.0765,1.5202,0.2986,0,0.0318}, -- Firestorm
+    {4.25,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,11.29,3,0.39,0,0.46,213.3,1.36,7,1,0,1,0,1.52,0.59,121087,0,0.0509,0,0.0015,0.0239,0.2179,0.0595,0,0.0689,0.2578,0.0767,0}, -- Fog
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,67.28,1,1.17,0,1.38,139.4,1,7,1,0,1,0,3.19,0.87,16742400,0.3833,0.7321,0.2524,0.2984,0.4561,0.367,0.1124,0.1187,0,0.2923,0,0.0382}, -- Fractal
+    {3.4,3,0.226,0,0.92,82.5,2.12,7.44,10,0,1,1,11.44,2,1.271,0,0.46,150.4,1.36,6.86,1,1,1,0,0.5,0.87,16745473,0.3298,0.3224,0.2356,0,0.4255,0.1038,0.1157,0,0.1974,0.016,0.0311,0}, -- Fuel
+    {9.36,1,0,0,0.92,30.6,2.12,7.44,1,0,1,1,45.62,2,-0.78,0,0.497,303.4,1.94,7.4,1,0,1,0,3.04,0.87,16751616,0.5433,1.1674,0.3194,0,0.2364,0.9402,0.1112,0,0.2177,0.474,0,0.005}, -- Fusion
+    {0,3,0,0,0.92,62.9,2.12,7.44,1,0,1,1,35.12,3,0.398,0,0.46,46.8,1.36,7,1,0,1,1,1.52,0.83,89087,0.0385,0.1132,0.0445,0.0378,0.3526,0.1491,0.1083,0.0768,0.6735,0.3362,0.2429,0.1845}, -- Ghost
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,11.88,2,0.78,0,0.46,150.4,1.36,7,1,0,1,0,1.52,0.84,130883,0,0.0447,0,0.0031,0.3993,0.1755,0.1337,0.0024,0,0.0826,0.0188,0.0015}, -- GhostBuster
+    {4.51,3,0,0,0.92,33.7,2.12,7.44,1,0,1,1,51.12,1,-1.303,0,0.46,90.1,0.7,7,1,0,1,0,2.13,0.87,11468544,0.5303,0.5393,0.0091,0,0.4478,1.2003,0,0.0012,0.313,0,0.0041,0}, -- Green Energy
+    {7.65,1,0.39,0,0.92,28.1,1,5,1,0,1,1,8.67,1,0.967,0,0.92,85.8,1,6,1,0,1,0,15.2,0.87,32767,3,0.1376,0,0.0348,2.7557,0.5954,0.0076,0.2162,0.4377,0.9075,0.0893,0.4569}, -- Hard Core
+    {2.55,2,-0.78,0,0.561,42.6,1,4,1,0,1,1,111.49,1,-0.39,0,1.123,276.2,0.79,7,1,0,1,1,2.74,0.87,52479,0,0.1105,0,0.0049,0.6684,0.4756,0.0862,0.1276,0.7837,0.6958,0.1052,0.1806}, -- Haze
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,20.47,2,0.78,0,0.46,299.2,0.99,7,1,1,1,0,1.52,0.87,16744193,0.232,0.5766,0.2666,0.1604,0.5806,0.3834,0.0882,0.0724,0.181,0.1971,0.0025,0.021}, -- Heat
+    {20.41,1,3.416,0,0,73.1,0.76,7.19,1.62,0,1,1,50.35,1,0.78,0,0.782,134.3,2,7,1.75,1,1,0,2.28,0.87,16737792,1.3492,0.617,0.1472,0.1225,0.8395,0.4052,0.0024,0.0541,0.2707,0.3039,0,0.0257}, -- Hot
+    {34.02,2,1.654,0,0.92,333.2,0.76,7.19,1.29,1,1,0,106.92,2,1.388,0,0.46,789.6,1.07,7,1,0,1,1,8.82,0.87,16737792,0.0078,2.3704,1.507,0.1628,0,1.4494,0.9676,0,0,0.7822,0.5749,0}, -- Inferno
+    {11.91,3,0.78,0,0.92,30.6,1.07,7.44,1,0,1,1,30.73,2,0.156,0,0.46,226.1,2.24,7,1,0,1,0,2.13,0.87,11468544,0.7103,0.4018,0,0.0128,1.2345,0.6508,0.0512,0.0077,0.2341,0.0547,0,0.0053}, -- Kryptonite
+    {14.46,1,3.151,0,1.049,63.8,0.29,7.19,1.29,0,1,0,78.83,1,5.249,0,0.616,189.5,1,7,1,0,1,0,2.28,0.87,16737792,0.2078,0,0.6332,0,0,0.0821,0.3544,0,0,0.1173,0.1958,0}, -- Meteor
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,12.45,2,0.78,0,0.46,379.9,1.36,7,1,0,1,0,1.52,0.87,121087,1.0661,0,0.0607,0,1.5288,0.2406,0.1549,0.0514,1.6148,0.3176,0.186,0.0654}, -- Myst
+    {0,1,0.39,0,0.92,8.5,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,1.52,0.87,393471,0.1186,0.0088,0.0352,0,0.1128,0.0069,0.0323,0,0.327,0.0994,0.1452,0.011}, -- Narrow
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,1.52,0.87,24831,0.1572,0.0409,0,0,0.3005,0.094,0.001,0,0.5758,0.2264,0.0011,0.0016}, -- Narrow Bright
+    {21.26,3,1.03,0,0.46,71.4,1,7,1,0,1,1,45.71,2,0.335,0,0.258,208.2,1.29,6.08,1,1,1,0,3.04,0.87,7864575,0,0.7021,0.1031,0.0453,0,0.4145,0,0.0196,0.1106,1.0071,0.271,0.0743}, -- Nebula
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,3.04,0.87,16711788,1.3528,0.6464,0.2709,0.1076,0.8352,0.0482,0.0487,0.0068,0.505,0.3501,0.1297,0.0531}, -- Neon
+    {0,1,0,0,0.92,30.6,2.12,7.44,1,0,1,1,15.55,2,-0.725,0,0.497,303.4,1.36,7,1,1,1,0,3.04,0.87,7648691,0.8258,0.1406,0.1265,0.0201,0.8592,0.2714,0.1712,0.0365,0.8573,0.2676,0.1694,0.0359}, -- Patronus
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,18.77,2,0.732,0,0.305,266.9,1.3,7,1,0,1,0,1.73,0.87,32767,0.3732,0.0866,0,0.007,0.6852,0.3513,0.1477,0.0281,0.5844,0.5207,0.4594,0.0525}, -- Portal
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,5.33,2,0.76,0,0.46,201.4,1.36,6,1,0,1,0,1.52,0.8,57087,0,0.0435,0,0.0019,0.2705,0.0882,0.0659,0.004,0.3321,0.1029,0.079,0.0053}, -- Protocol
+    {5.7,2,0.156,0,0.276,67.2,1.5,5,1,0,1,0,78.57,1,0.507,0,1.15,164.9,0.79,6,1,0,1,1,2.74,0.87,26367,0,0.0321,0,0.0013,0.7041,0.1979,0.0445,0.053,2.4564,0.904,0.1322,0.234}, -- Proton
+    {10.21,2,-0.858,0,1.84,317.1,1,5,1,1,1,1,50,1,-1.95,0,1.04,586.5,1,7,1,0,1,0,3.65,0.87,9367295,0.9986,0.3223,0,0.0893,2.0166,0.6127,0,0.1782,2.0397,0.6738,0,0.1976}, -- Pulse
+    {9.36,1,0,0,0.92,30.6,2.12,7.44,1,0,1,1,71.59,2,0.78,0,0.497,303.4,3,7,1,0,1,1,1.52,0.87,16711896,1.9095,0.4283,0.2425,0.1105,0.7709,0,0.0444,0,1.1596,0.4248,0.1934,0.0986}, -- Replicant
+    {0,1,0.39,0,0.92,8.5,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,2.58,0.87,16742400,0.3867,0.252,0.2621,0.1057,0.2589,0.0606,0.1002,0.0312,0.1159,0,0.0111,0}, -- Simple Orange
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,57.46,1,0.39,0,0.92,106.2,0.67,6,1,0,1,0,1.02,0.74,16744193,0,0.3901,0.542,0.1718,0,0.3266,0.1969,0.0778,0,0.1726,0.0364,0.0202}, -- Soft Smoke
+    {8.51,2,0.39,0,0.92,85.8,1,3,1,0,1,1,17.75,3,0.741,0,1.38,102,1,7,1,0,1,0,4.86,0.87,16737792,0.1165,0.6174,0.3741,0.3618,0.811,0.749,0.0664,0.1434,1.2571,0.5199,0,0.0546}, -- Solar
+    {0,1,0,0,0.92,30.6,2.12,7.44,1,0,1,1,40.95,2,0.39,0,0.497,303.4,1.36,7,1,1,1,0,8.36,0.87,16736256,0.9392,0.5493,0.5148,0.3188,2.1388,0.6186,0.1314,0.116,2.2152,0.4134,0.0162,0.0449}, -- Solar Wave
+    {10.21,1,-0.858,0,1.84,42.6,1,5,1,0,1,1,30.36,1,-1.95,0,1.196,212.5,1,7,1,0,1,0,3.65,0.87,16711680,1.3064,0.2643,0.1512,0.1389,0,0.1771,0,0.0263,0,0.1771,0,0.0263}, -- StarKiller
+    {10.21,1,-0.858,0,1.84,42.6,1,5,1,0,1,1,32.2,1,-1.95,0,1.196,212.5,1,7,1,0,1,0,3.65,0.87,23295,0,0.2485,0,0.0381,0.453,0.228,0.058,0.0873,1.2971,0.5354,0.1695,0.2295}, -- Tesseract
+    {0,1,0.39,0,0.92,85,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,2.28,0.87,23295,0.0281,0.016,0.0129,0.0042,0.2692,0.0278,0.0506,0.0287,0.5674,0.1316,0.1261,0.0968}, -- Thin
+    {0,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,25.53,2,0.78,0,0.46,150.4,1.36,7,1,0,1,0,2.13,0.87,16747008,0.4994,0.4842,0.1009,0,0.682,0.2307,0.0426,0,0.6536,0,0.0207,0}, -- Torch
+    {25.52,2,3.05,0,0.46,490.4,1.51,7.44,10,0,1,1,35.45,1,1.685,0,0.92,150.4,1.36,5,1,0,1,0,0.5,0.79,10011382,0.2528,0.077,0.0583,0.0519,0.3219,0.1228,0.0842,0.0794,0.2509,0.1972,0.1466,0.1328}, -- Tractor Beam
+    {10.12,1,1.56,0,1.38,44.2,1,5.45,1,0,1,1,23.96,1,6.24,0,1.84,112.2,1,5,1,0,1,0,2.71,0.87,10473471,0.4271,0.2172,0.1073,0.0665,0.3738,0.3495,0.151,0.1027,0.2142,0.4167,0.2321,0.1494}, -- Velocity
+    {0,1,0,0,0.92,30.6,2.12,7.44,1,0,1,1,59.96,3,-0.725,0,0.497,256.5,1.36,7,1,1,1,0,2.74,0.2546,16751616,0.0642,0.0709,0,0.0057,0,0.0696,0,0.0053,0,0.06,0,0.0041}, -- Wavelet
+    {0,1,0.39,0,0.92,8.5,1,3,1,0,1,1,0,1,1.17,0,1.38,127.5,1,5,1,0,1,1,3.04,0.87,38655,0.1119,0,0.013,0.0062,0.2133,0.1228,0.0432,0.1322,0.2828,0.2601,0.0708,0.2565}, -- Wide
+    {31.47,3,-0.78,0,0.304,155.6,1,4,1,0,1,0,30.79,1,1.56,0,1.196,212.5,1,7,1,0,1,0,1.82,0.66,38655,0,0.0097,0.0139,0,0,0.1615,0.0393,0.0391,0,0.3036,0.0671,0.0764}, -- Windy
+    {11.91,3,0.78,0,0.92,30.6,1.07,7.44,1,0,1,1,32.18,2,0.156,0,0.46,226.1,2.24,7,1,0,1,0,2.13,0.87,40191,0.4746,0.0846,0,0.009,0.9953,0.5077,0,0.014,1.3916,0.8283,0.1205,0}, -- Wormhole
+    {9.36,3,0,0,0.92,30.6,2.12,7.44,1,0,1,1,25.44,1,1.17,0,1.38,139.4,1,7,1,0,1,0,3.19,0.87,16763904,0.4678,0.425,0.1659,0.1499,0.6086,0.3128,0.1138,0.1061,0,0.0942,0,0.0074}, -- Yellow Smoke
+    {11.91,1,0.78,0,1.84,30.6,1.07,7.44,1,0,1,1,52.65,3,-0.616,0,0.718,175.9,2.24,7,1,0,1,0,2.13,0.87,38655,0.5958,0.1706,0.0307,0,0.4771,0.4129,0.1172,0,0.3775,0.5308,0.2102,0}, -- Zap
+}
+local look=style==8 and looks[1+math.floor(num(en_look,0,50,8))] or nil
+local profiled=look and noise==0
+if profiled then
+    local function profileLayer(k)
+        return noiseLayer(look[k+1]*num(param_warp,0,180,22)/22,look[k+2],look[k+3],
+            look[k+4]+num(param_direction,-360,360,0),look[k+5],look[k+6]*num(param_size,2,500,48)/48,
+            look[k+7],look[k+8]+(num(param_detail,0,100,55)-55)*.08,look[k+9],
+            (5000+num(en_seed,0,9999,17)-17)%100000,look[k+10],look[k+11],look[k+12])
+    end
+    coreNoise,glowNoise=profileLayer(0),profileLayer(12)
+    core=core*look[25]/6
+    power=power*look[26]/1.2
+    noise=10
+end
 if noise==0 and style==3 then
-    local a=num(en_warp,0,180,22)/22
-    local size=num(en_size,2,500,48)/48
-    local detail=7+(num(en_detail,0,100,55)-55)*.09
-    local dir=num(en_direction,-360,360,0)
+    local a=num(param_warp,0,180,22)/22
+    local size=num(param_size,2,500,48)/48
+    local detail=7+(num(param_detail,0,100,55)-55)*.09
+    local dir=num(param_direction,-360,360,0)
     coreNoise=noiseLayer(20*a,2,2,dir,1,178*size,3,detail,1.29,5000,0,1,0)
     glowNoise=noiseLayer(101*a,3,.96,dir,.79,150*size,1,detail,1,5000,0,1,1)
     noise=10
 end
 if noise==10 and style==3 then core=core*2.70 end
-if noise==0 then noise=math.max(1,style) end
-local warp = noise < 2 and 0 or num(en_warp,0,180,22)
+if noise==0 then noise=style==7 and 2 or math.max(1,style) end
+local warp = noise < 2 and 0 or num(param_warp,0,180,22)
 if noise==10 then warp=math.max(coreNoise[1],glowNoise[1]) end
 local rate = num(en_speed,-10,10,1)
-local t = num(obj.time,0,1e6,0)*rate + num(en_phase,-1000,1000,0)
+local t = num(motion_time,0,1e6,0)*rate + num(en_phase,-1000,1000,0)
 local first,last = num(en_start,0,100,0)*.01,num(en_end,0,100,100)*.01
 local head,tail = num(en_head,0,300,100)*.01,num(en_tail,0,300,100)*.01
 local colors = {
     {0xf6fbff,0x147aff}, {0xffeaff,0xff137e}, {0xe5ffff,0x2caeff},
     {0xfffdf7,0xff6600}, {0xacfaff,0x5131fa}, {0xffc651,0xf51204}, {0xe6fff5,0x09f7b5}
 }
-local palette = colors[style+1]
+local palette = look and {0xffffff,profiled and 0xffffff or look[27]} or
+    (style==7 and {0xe0f8ff,0x2288ff} or colors[style+1])
 if en_custom and en_custom ~= 0 then
     palette = {num(en_color,0,0xffffff,0xf6fbff),num(en_tint,0,0xffffff,0x168aff)}
 end
 local cr,cg,cb = rgb(palette[1])
 local gr,gg,gb = rgb(palette[2])
 local ring,aspect = num(en_rad,1,4000,150),num(en_ratio,.1,4,1)
-local isEdge = mode==1 or mode==2
+local isEdge = mode==1 or mode==2 or mode==5
 local vertices, count, length = {},0,0
 local extentX, extentY = 0,0
 local function point(x,y)
@@ -1109,7 +1369,9 @@ end
 
 local half = core*math.max(head,tail)*.5
 local spread = noise==10 and 4.5 or 2
-local reach = math.ceil(half+(glow>0 and spread*radius or 0)+warp*2.5+2)
+local bolts=style==7 and math.floor(num(en_bolts,1,6,3)) or 1
+local gap=bolts>1 and num(en_gap,0,120,24) or 0
+local reach = math.ceil(half+gap*2+(glow>0 and spread*radius or 0)+warp*2.5+2)
 local w,h = sw,sh
 if en_expand and en_expand~=0 and not obj.getinfo("filter") then
     local mw,mh = obj.getinfo("image_max")
@@ -1121,7 +1383,7 @@ if en_expand and en_expand~=0 and not obj.getinfo("filter") then
 end
 local constants = {
     w,h,sw,sh,mode,style,mix,t,
-    core,power,radius,glow,warp,num(en_size,2,500,48),num(en_flash,0,1,0),num(en_seed,0,9999,17),
+    core,power,radius,glow,warp,num(param_size,2,500,48),num(en_flash,0,1,0),num(en_seed,0,9999,17),
     first,last,head,tail,cr,cg,cb,num(en_decay,.2,4,1),
     gr,gg,gb,(en_reverse and en_reverse~=0) and 1 or 0,
     count,ring,aspect,math.rad(num(en_angle,-360,360,-90))
@@ -1132,15 +1394,26 @@ for i=1,8 do
     constants[j+3],constants[j+4] = v and v[3]/math.max(length,1e-5) or 0,0
 end
 
-constants[36] = num(en_fork,0,200,85)*.01
+constants[36] = num(param_fork,0,200,85)*.01
 constants[40] = noise
-constants[44] = num(en_detail,0,100,55)*.01
-constants[48] = math.rad(num(en_direction,-360,360,0))
+constants[44] = num(param_detail,0,100,55)*.01
+constants[48] = math.rad(num(param_direction,-360,360,0))
 
 for i=1,16 do
     constants[64+i],constants[80+i] = coreNoise[i],glowNoise[i]
 end
 
+constants[52],constants[56]=bolts,gap
+constants[60]=profiled and en_look==8 and 1 or 0
+local fallbackBands={.5,.43,.27,.29}
+for i=1,12 do
+    local k=27+i
+    if profiled and checked(en_custom)==0 then constants[96+i]=look[k]
+    elseif profiled then
+        local j=28+(i-1)%4
+        constants[96+i]=math.max(look[j],look[j+4],look[j+8])
+    else constants[96+i]=fallbackBands[(i-1)%4+1] end
+end
 local src = "object"
 if isEdge and last>first and (power>0 or glow>0) then
     local a,b = "cache:aul2_energy_a","cache:aul2_energy_b"
@@ -1165,6 +1438,7 @@ obj.pixelshader("energy_shade",dst,src,constants,"copy","dot")
 if dst~="object" then obj.copybuffer("object",dst) end
 
 @プラズマ弧
+--hidemenu
 --information:Aul2Box プラズマ弧 (自動輪郭プラズマ・2点電撃アーク・プラズマリング)
 --label:Aul2Box\光とGI
 --filter
@@ -1186,24 +1460,51 @@ if dst~="object" then obj.copybuffer("object",dst) end
 --group@grp_sb_ct:輪郭抽出設定,true
 --hide@grp_sb_ct:sb_mode~=0
 --select@sb_src:輪郭ソース=0,自動(α+輝度)=0,α輪郭のみ=1,輝度エッジ=2
+--hide@sb_src:sb_mode~=0
 --track@sb_eth:エッジ閾値,0.02,0.9,0.18,0.01
+--hide@sb_eth:sb_mode~=0
 --hide@sb_eth:sb_src==1
 --group@grp_sb_arc:電撃アーク設定,true
 --hide@grp_sb_arc:sb_mode~=1
 --track@sb_ax:始点X,-2000,2000,-220,1
+--hide@sb_ax:sb_mode~=1
 --track@sb_ay:始点Y,-2000,2000,0,1
+--hide@sb_ay:sb_mode~=1
 --trackgroup@sb_ax,sb_ay:始点位置
 --track@sb_bx:終点X,-2000,2000,220,1
+--hide@sb_bx:sb_mode~=1
 --track@sb_by:終点Y,-2000,2000,0,1
+--hide@sb_by:sb_mode~=1
 --trackgroup@sb_bx,sb_by:終点位置
 --track@sb_branch:枝分かれ,0,1,0.45,0.02
+--hide@sb_branch:sb_mode~=1
 --group@grp_sb_ring:プラズマリング設定,true
 --hide@grp_sb_ring:sb_mode~=2
 --track@sb_cx:中心X,-2000,2000,0,1
+--hide@sb_cx:sb_mode~=2
 --track@sb_cy:中心Y,-2000,2000,0,1
+--hide@sb_cy:sb_mode~=2
 --trackgroup@sb_cx,sb_cy:中心位置
 --track@sb_rad:リング半径,10,1200,180,1
+--hide@sb_rad:sb_mode~=2
 --track@sb_aspect:扁平率,0.1,3,1.0,0.02
+--hide@sb_aspect:sb_mode~=2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_plasma_seed:
 Texture2D src : register(t0);
@@ -1578,6 +1879,13 @@ float4 ps_plasma_bolt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local function safe_clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
@@ -1603,7 +1911,7 @@ local namp    = safe_clamp(sb_namp, 0.0, 64.0, 14.0)
 local cR, cG, cB = hex_rgb(sb_core_col, 0xe0f8ff)
 local gR, gG, gB = hex_rgb(sb_glow_col, 0x2288ff)
 local comp_m  = math.floor(safe_clamp(sb_comp, 0, 1, 0) + 0.5)
-local cur_t   = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local cur_t   = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local is_flt  = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
 
 if mode == 0 then
@@ -1711,26 +2019,54 @@ end
 --hide@grp_of_pos:fl_preset==2
 --hide@grp_of_pos:fl_preset==3
 --track@of_sx:光源X,-2000,2000,-180,1
+--hide@of_sx:fl_preset==2
+--hide@of_sx:fl_preset==3
 --track@of_sy:光源Y,-2000,2000,-110,1
+--hide@of_sy:fl_preset==2
+--hide@of_sy:fl_preset==3
 --trackgroup@of_sx,of_sy:光源位置
 --track@of_px:軸心X,-2000,2000,0,1
+--hide@of_px:fl_preset==2
+--hide@of_px:fl_preset==3
 --track@of_py:軸心Y,-2000,2000,0,1
+--hide@of_py:fl_preset==2
+--hide@of_py:fl_preset==3
 --trackgroup@of_px,of_py:光学軸心
 --check@of_anc:アンカー,1
+--hide@of_anc:fl_preset==2
+--hide@of_anc:fl_preset==3
 --hide@of_anc:of_submode>2
 --group@grp_of_base:基本光量,true
 --hide@grp_of_base:fl_preset==2
 --hide@grp_of_base:fl_preset==3
 --track@of_int:強度,0,6,1.4,0.02
+--hide@of_int:fl_preset==2
+--hide@of_int:fl_preset==3
 --track@of_scale:規模,10,400,100,1
+--hide@of_scale:fl_preset==2
+--hide@of_scale:fl_preset==3
 --color@of_col:主光色,0xffe4be
+--hide@of_col:fl_preset==2
+--hide@of_col:fl_preset==3
 --color@of_col2:副光色,0x38bdf8
+--hide@of_col2:fl_preset==2
+--hide@of_col2:fl_preset==3
 --hide@of_col2:of_submode<9
 --select@of_blend:合成法=0,加算合成=0,通常重畳=1,単体出力=2
+--hide@of_blend:fl_preset==2
+--hide@of_blend:fl_preset==3
 --check@of_agx:AgX調,1
+--hide@of_agx:fl_preset==2
+--hide@of_agx:fl_preset==3
 --track@of_dirt:レンズ汚,0,2,0,0.02
+--hide@of_dirt:fl_preset==2
+--hide@of_dirt:fl_preset==3
 --track@of_thresh:輝度連動,0,2,0,0.02
+--hide@of_thresh:fl_preset==2
+--hide@of_thresh:fl_preset==3
 --track@of_flicker:点滅強度,0,100,0,0.5
+--hide@of_flicker:fl_preset==2
+--hide@of_flicker:fl_preset==3
 --hide@of_flicker:of_submode==2
 --group@grp_of_det:光学詳細,false
 --hide@grp_of_det:fl_preset==2
@@ -1738,150 +2074,409 @@ end
 --hide@grp_of_det:of_submode==2
 --hide@grp_of_det:of_submode==3
 --track@of_elem_t:要素位置,-200,300,0,1
+--hide@of_elem_t:fl_preset==2
+--hide@of_elem_t:fl_preset==3
 --hide@of_elem_t:of_submode<4
 --track@of_elem_cnt:要素数,1,64,10,1
+--hide@of_elem_cnt:fl_preset==2
+--hide@of_elem_cnt:fl_preset==3
 --hide@of_elem_cnt:of_submode<4
 --hide@of_elem_cnt:of_submode==5
 --hide@of_elem_cnt:of_submode==6
 --hide@of_elem_cnt:of_submode==7
 --hide@of_elem_cnt:of_submode==8
 --track@of_star:星芒強,0,3,1.0,0.02
+--hide@of_star:fl_preset==2
+--hide@of_star:fl_preset==3
+--hide@of_star:of_submode==2
+--hide@of_star:of_submode==3
 --hide@of_star:of_submode==4
 --hide@of_star:of_submode==5
 --hide@of_star:of_submode==6
 --hide@of_star:of_submode==8
 --hide@of_star:of_submode>8
 --track@of_rays:星本数,2,16,6,1
+--hide@of_rays:fl_preset==2
+--hide@of_rays:fl_preset==3
+--hide@of_rays:of_submode==2
+--hide@of_rays:of_submode==3
 --hide@of_rays:of_submode==4
 --hide@of_rays:of_submode==5
 --hide@of_rays:of_submode==6
 --hide@of_rays:of_submode==8
 --hide@of_rays:of_submode>8
 --track@of_strk:条線強,0,3,0.9,0.02
+--hide@of_strk:fl_preset==2
+--hide@of_strk:fl_preset==3
+--hide@of_strk:of_submode==2
+--hide@of_strk:of_submode==3
 --hide@of_strk:of_submode==4
 --hide@of_strk:of_submode==6
 --hide@of_strk:of_submode==7
 --hide@of_strk:of_submode==8
 --hide@of_strk:of_submode>8
 --track@of_sang:条線角,-180,180,0,0.5
+--hide@of_sang:fl_preset==2
+--hide@of_sang:fl_preset==3
+--hide@of_sang:of_submode==2
+--hide@of_sang:of_submode==3
 --hide@of_sang:of_submode==4
 --hide@of_sang:of_submode==8
 --track@of_ghost:ゴースト,0,3,0.85,0.02
+--hide@of_ghost:fl_preset==2
+--hide@of_ghost:fl_preset==3
+--hide@of_ghost:of_submode==2
+--hide@of_ghost:of_submode==3
 --hide@of_ghost:of_submode==5
 --hide@of_ghost:of_submode==6
 --hide@of_ghost:of_submode==7
 --hide@of_ghost:of_submode==8
 --hide@of_ghost:of_submode>8
 --select@of_blades:絞り形=6,円形=0,五角=5,六角=6,七角=7,八角=8
+--hide@of_blades:fl_preset==2
+--hide@of_blades:fl_preset==3
+--hide@of_blades:of_submode==2
+--hide@of_blades:of_submode==3
 --hide@of_blades:of_submode==5
 --hide@of_blades:of_submode==6
 --hide@of_blades:of_submode==7
 --hide@of_blades:of_submode==8
 --hide@of_blades:of_submode>8
 --track@of_chroma:色収差,0,2,0.55,0.02
+--hide@of_chroma:fl_preset==2
+--hide@of_chroma:fl_preset==3
+--hide@of_chroma:of_submode==2
+--hide@of_chroma:of_submode==3
 --hide@of_chroma:of_submode==5
 --hide@of_chroma:of_submode==8
 --track@of_halo:虹輪強,0,3,0.7,0.02
+--hide@of_halo:fl_preset==2
+--hide@of_halo:fl_preset==3
+--hide@of_halo:of_submode==2
+--hide@of_halo:of_submode==3
 --hide@of_halo:of_submode==4
 --hide@of_halo:of_submode==5
 --hide@of_halo:of_submode==7
 --hide@of_halo:of_submode==8
 --hide@of_halo:of_submode>8
 --track@of_shim:ゆらめき,0,3,0.45,0.02
+--hide@of_shim:fl_preset==2
+--hide@of_shim:fl_preset==3
+--hide@of_shim:of_submode==2
+--hide@of_shim:of_submode==3
 --hide@of_shim:of_submode==4
 --hide@of_shim:of_submode==5
 --hide@of_shim:of_submode==6
 --hide@of_shim:of_submode==7
 --hide@of_shim:of_submode>8
 --track@of_spd:ゆら速,-5,5,1.0,0.05
+--hide@of_spd:fl_preset==2
+--hide@of_spd:fl_preset==3
+--hide@of_spd:of_submode==2
+--hide@of_spd:of_submode==3
 --hide@of_spd:of_submode==4
 --hide@of_spd:of_submode==5
 --hide@of_spd:of_submode==6
 --hide@of_spd:of_submode==7
 --track@of_seed:シード,0,9999,1,1
+--hide@of_seed:fl_preset==2
+--hide@of_seed:fl_preset==3
+--hide@of_seed:of_submode==2
+--hide@of_seed:of_submode==3
 --hide@of_seed:of_submode==5
 --hide@of_seed:of_submode==6
 --hide@of_seed:of_submode==7
 --group@grp_pbr_norm:法線・面取,true
 --hide@grp_pbr_norm:fl_preset~=2
 --track@pbr_hscale:法線強度,0,16,4.0,0.1
+--hide@pbr_hscale:fl_preset~=2
 --select@pbr_hmode:高さ源=0,輝度=0,α輪郭=1,最大RGB=2
+--hide@pbr_hmode:fl_preset~=2
 --check@pbr_sdf_bevel:面取法線,1
+--hide@pbr_sdf_bevel:fl_preset~=2
 --track@pbr_bev_w:面取幅,1,64,14,0.5
+--hide@pbr_bev_w:fl_preset~=2
 --hide@pbr_bev_w:pbr_sdf_bevel==0
 --track@pbr_bev_h:面取混合,0,1,0.65,0.02
+--hide@pbr_bev_h:fl_preset~=2
 --hide@pbr_bev_h:pbr_sdf_bevel==0
 --group@grp_pbr_lit:PBR光源材質,true
 --hide@grp_pbr_lit:fl_preset~=2
 --select@pbr_ltype:光源種=0,点光源=0,平行光=1
+--hide@pbr_ltype:fl_preset~=2
 --track@pbr_lx:光源X,-2000,2000,240,1
+--hide@pbr_lx:fl_preset~=2
 --track@pbr_ly:光源Y,-2000,2000,-180,1
+--hide@pbr_ly:fl_preset~=2
 --track@pbr_lz:光源Z,10,2000,450,5
+--hide@pbr_lz:fl_preset~=2
 --trackgroup@pbr_lx,pbr_ly,pbr_lz:光源座標
 --check@pbr_anc:アンカー,1
+--hide@pbr_anc:fl_preset~=2
 --color@pbr_lcol:光源色,0xfff2e2
+--hide@pbr_lcol:fl_preset~=2
 --track@pbr_lint:光源強度,0,12,3.0,0.05
+--hide@pbr_lint:fl_preset~=2
 --track@pbr_metal:金属度,0,1,0.35,0.01
+--hide@pbr_metal:fl_preset~=2
 --track@pbr_rough:粗さ,0.045,1,0.26,0.005
+--hide@pbr_rough:fl_preset~=2
 --track@pbr_aniso:異方性,-0.95,0.95,0.0,0.01
+--hide@pbr_aniso:fl_preset~=2
 --track@pbr_aniso_a:異方角,-180,180,0,1
+--hide@pbr_aniso_a:fl_preset~=2
 --track@pbr_coat:表面光沢,0,1,0.25,0.01
+--hide@pbr_coat:fl_preset~=2
 --track@pbr_sheen:起毛光沢,0,1,0.0,0.01
+--hide@pbr_sheen:fl_preset~=2
 --track@pbr_irid_w:虹彩強度,0,1,0.45,0.01
+--hide@pbr_irid_w:fl_preset~=2
 --track@pbr_irid_nm:薄膜厚,100,1200,440,5
+--hide@pbr_irid_nm:fl_preset~=2
 --track@pbr_env:環境光強,0,2,0.35,0.02
+--hide@pbr_env:fl_preset~=2
 --color@pbr_sky:天空色,0x74a8f0
+--hide@pbr_sky:fl_preset~=2
 --color@pbr_gnd:地面色,0x241c18
+--hide@pbr_gnd:fl_preset~=2
 --track@pbr_rim:縁光強度,0,3,0.35,0.02
+--hide@pbr_rim:fl_preset~=2
 --track@pbr_exp:露出,0.1,4,1.05,0.02
+--hide@pbr_exp:fl_preset~=2
 --check@pbr_agx:AgX調,1
+--hide@pbr_agx:fl_preset~=2
 --group@grp_pbr_fx:体積・光学追加,false
 --hide@grp_pbr_fx:fl_preset~=2
 --check@pbr_en_gtao:GTAO遮蔽,0
+--hide@pbr_en_gtao:fl_preset~=2
 --track@pbr_gtao_r:AO半径,4,64,22,1
+--hide@pbr_gtao_r:fl_preset~=2
 --hide@pbr_gtao_r:pbr_en_gtao==0
 --check@pbr_en_ssr:SSR反射,0
+--hide@pbr_en_ssr:fl_preset~=2
 --check@pbr_ssr_p:平面鏡面,0
+--hide@pbr_ssr_p:fl_preset~=2
 --hide@pbr_ssr_p:pbr_en_ssr==0
 --track@pbr_ssr_s:反射強度,0,2,0.75,0.02
+--hide@pbr_ssr_s:fl_preset~=2
 --hide@pbr_ssr_s:pbr_en_ssr==0
 --check@pbr_en_gr:体積光芒,0
+--hide@pbr_en_gr:fl_preset~=2
 --track@pbr_gr_d:光芒密度,0.1,2,0.85,0.02
+--hide@pbr_gr_d:fl_preset~=2
 --hide@pbr_gr_d:pbr_en_gr==0
 --track@pbr_gr_e:光芒露出,0,3,0.9,0.02
+--hide@pbr_gr_e:fl_preset~=2
 --hide@pbr_gr_e:pbr_en_gr==0
 --check@pbr_en_caus:水面光紋,0
+--hide@pbr_en_caus:fl_preset~=2
 --track@pbr_caus_i:光紋強度,0,3,0.7,0.02
+--hide@pbr_caus_i:fl_preset~=2
 --hide@pbr_caus_i:pbr_en_caus==0
 --track@pbr_caus_d:光紋分光,0,0.35,0.16,0.01
+--hide@pbr_caus_d:fl_preset~=2
 --hide@pbr_caus_d:pbr_en_caus==0
 --group@grp_gl_sel:再照明種別,true
 --hide@grp_gl_sel:fl_preset~=3
 --select@gl_sub:種別=0,グロー再照=0,横長閃光=1,平面鏡面=2,空間反射=3
+--hide@gl_sub:fl_preset~=3
 --group@grp_gl_fl:グロー・閃光,true
 --hide@grp_gl_fl:fl_preset~=3
 --hide@grp_gl_fl:gl_sub>1
 --track@af_int:発光強度,0,4,0.85,0.02
+--hide@af_int:fl_preset~=3
+--hide@af_int:gl_sub>1
 --track@af_thresh:輝度閾値,0,2,0.22,0.01
+--hide@af_thresh:fl_preset~=3
+--hide@af_thresh:gl_sub>1
 --track@af_len:拡散長さ,0.1,2.5,1.0,0.02
+--hide@af_len:fl_preset~=3
+--hide@af_len:gl_sub>1
 --color@af_tint:着色色,0xffe4b8
+--hide@af_tint:fl_preset~=3
+--hide@af_tint:gl_sub>1
 --track@af_screen:画面着色,0,1,0.18,0.01
+--hide@af_screen:fl_preset~=3
+--hide@af_screen:gl_sub>1
 --group@grp_gl_ssr:鏡面反射,true
 --hide@grp_gl_ssr:fl_preset~=3
 --hide@grp_gl_ssr:gl_sub<2
 --track@ssr_my:鏡面位置,0,100,65,0.2
+--hide@ssr_my:fl_preset~=3
+--hide@ssr_my:gl_sub<2
 --hide@ssr_my:gl_sub==3
 --track@ssr_angle:傾き角,-45,45,0,0.2
+--hide@ssr_angle:fl_preset~=3
+--hide@ssr_angle:gl_sub<2
 --hide@ssr_angle:gl_sub==3
 --track@ssr_opacity:反射濃さ,0,2,0.85,0.02
+--hide@ssr_opacity:fl_preset~=3
+--hide@ssr_opacity:gl_sub<2
 --track@ssr_rough:距離暈し,0,1,0.22,0.01
+--hide@ssr_rough:fl_preset~=3
+--hide@ssr_rough:gl_sub<2
 --track@ssr_f0:反射率F0,0.02,1,0.12,0.01
+--hide@ssr_f0:fl_preset~=3
+--hide@ssr_f0:gl_sub<2
 --track@ssr_ripple:波紋振幅,0,40,6,0.2
+--hide@ssr_ripple:fl_preset~=3
+--hide@ssr_ripple:gl_sub<2
 --hide@ssr_ripple:gl_sub==3
 --track@ssr_rip_spd:波紋速度,-10,10,2.0,0.1
+--hide@ssr_rip_spd:fl_preset~=3
+--hide@ssr_rip_spd:gl_sub<2
 --hide@ssr_rip_spd:gl_sub==3
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+--group@grp_of_sensor:光源検出とレンズ,true
+--hide@grp_of_sensor:fl_preset==2
+--hide@grp_of_sensor:fl_preset==3
+--hide@grp_of_sensor:of_submode>2
+--select@of_detect:光源検出=0,指定位置に固定=0,指定位置で遮蔽判定=1,近くの明点を追尾=2,画面の明点を追尾=3
+--hide@of_detect:fl_preset==2
+--hide@of_detect:fl_preset==3
+--hide@of_detect:of_submode>2
+--track@of_light_min:光源の明るさ閾値,0,4,0.55,0.01
+--hide@of_light_min:fl_preset==2
+--hide@of_light_min:fl_preset==3
+--hide@of_light_min:of_submode>2
+--hide@of_light_min:of_detect==0
+--track@of_light_range:明点の探索半径,8,4096,320,1
+--hide@of_light_range:fl_preset==2
+--hide@of_light_range:fl_preset==3
+--hide@of_light_range:of_submode>2
+--hide@of_light_range:of_detect~=2
+--track@of_light_area:光源の測定半径,1,256,48,1
+--hide@of_light_area:fl_preset==2
+--hide@of_light_area:fl_preset==3
+--hide@of_light_area:of_submode>2
+--hide@of_light_area:of_detect==0
+--select@of_lens:レンズの質感=0,標準レンズ=0,青い横光条=1,暖色のオールドレンズ=2,分光プリズム=3
+--hide@of_lens:fl_preset==2
+--hide@of_lens:fl_preset==3
+--hide@of_lens:of_submode>2
+--hide@of_lens:of_submode==2
+--[[computeshader@cs_flare_source:
+Texture2D<float4> image : register(t0);
+RWTexture2D<float4> result : register(u0);
+cbuffer constant0 : register(b0) {
+    float width;
+    float height;
+    float anchorX;
+    float anchorY;
+    float threshold;
+    float radius;
+    float searchRange;
+    float stage;
+};
+
+groupshared float4 moments[256];
+groupshared float peak[256];
+
+float visibleLuma(float2 pos, float2 size) {
+    if (any(pos < 0) || any(pos >= size)) return 0.0f;
+    float4 c = image.Load(int3(int2(pos), 0));
+    // RGB is already premultiplied. Ignore hidden RGB on fully transparent pixels.
+    if (!(c.a > 1e-5f)) return 0.0f;
+    float lum = dot(max(c.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
+    return isfinite(lum) ? min(lum, 8.0f) : 0.0f;
+}
+
+[numthreads(16, 16, 1)]
+void cs_flare_source(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID, uint i : SV_GroupIndex) {
+    float2 size = float2(width, height);
+    float2 anchor = float2(anchorX, anchorY);
+    float4 acc = 0.0f;
+    float brightest = 0.0f;
+    if (stage < 1.5f) {
+        float2 offset = float2(group.xy * 16u + lane.xy) + 0.5f - size * 0.5f;
+        float2 disk = (float2(lane.xy) - 7.5f) * 0.125f;
+        if (stage < 0.5f) offset = anchor + disk * radius;
+        float lum = visibleLuma(offset + size * 0.5f, size);
+        float v = smoothstep(threshold, threshold + 0.2f, lum);
+        if (stage < 0.5f) {
+            float w = saturate(1.0f - dot(disk, disk));
+            acc = float4(0.0f, 0.0f, v * w, w);
+        } else {
+            float2 d = (offset - anchor) / max(searchRange, 1.0f);
+            float nearWeight = searchRange > 0.0f ? 1.0f - smoothstep(0.64f, 1.0f, dot(d,d)) : 1.0f;
+            float w = v * nearWeight * min(lum * lum, 16.0f);
+            acc = float4(offset * w, w, 0.0f);
+            brightest = lum * nearWeight;
+        }
+    } else {
+        // First locate a single luminous cluster. Opposing lights must not flare in the dark gap.
+        uint2 grid = (uint2(size) + 15u) / 16u;
+        float4 best = 0.0f;
+        for (uint k = i; k < grid.x * grid.y; k += 256u) {
+            float4 tile = image.Load(int3(k % grid.x, k / grid.x, 0));
+            float2 d = (tile.xy - anchor) / size;
+            float score = tile.z * (1.0f + 0.15f * saturate(tile.w / 80.0f)) / (1.0f + 0.025f * dot(d,d));
+            if (tile.w > 0.0f && score > best.w) best = float4(tile.xyz, score);
+        }
+        moments[i] = best;
+        GroupMemoryBarrierWithGroupSync();
+        [unroll]
+        for (uint step = 128u; step > 0u; step >>= 1u) {
+            if (i < step) {
+                if (moments[i+step].w > moments[i].w) moments[i] = moments[i+step];
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
+        best = moments[0];
+        GroupMemoryBarrierWithGroupSync();
+        float2 center = best.w > 0.0f ? best.xy : anchor;
+        brightest = best.z;
+        int2 base = int2(floor((center + size * 0.5f) / 16.0f));
+        int reach = (int)ceil(radius / 16.0f);
+        uint side = (uint)(2 * reach + 1);
+        for (uint j = i; j < side * side; j += 256u) {
+            int2 cell = base + int2(j % side, j / side) - reach;
+            if (any(cell < 0) || any(cell >= int2(grid))) continue;
+            float4 tile = image.Load(int3(cell, 0));
+            float2 d = (tile.xy - center) / max(radius, 1.0f);
+            float w = tile.w * saturate(1.0f - dot(d,d));
+            acc.xyz += float3(tile.xy * w, w);
+        }
+    }
+    moments[i] = acc;
+    peak[i] = brightest;
+    GroupMemoryBarrierWithGroupSync();
+    [unroll]
+    for (uint s = 128u; s > 0u; s >>= 1u) {
+        if (i < s) {
+            moments[i] += moments[i+s];
+            peak[i] = max(peak[i], peak[i+s]);
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (i == 0u) {
+        float4 m = moments[0];
+        float2 xy = m.z > 1e-6f ? m.xy / m.z : anchor;
+        if (stage < 0.5f) result[group.xy] = float4(anchor, saturate(m.z / max(m.w, 1.0f)), 1.0f);
+        else if (stage < 1.5f) result[group.xy] = float4(xy, peak[0], m.z);
+        else result[group.xy] = float4(xy, smoothstep(threshold, threshold + 0.2f, peak[0]), 1.0f);
+    }
+}
+]]
+
 --[[pixelshader@ps_optical_lens_flare:
 Texture2D src : register(t0);
+Texture2D<float4> detectedLight : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
@@ -1917,7 +2512,7 @@ cbuffer constant0 : register(b0) {
     float col2R;
     float col2G;
     float col2B;
-    float pad0;
+    float useDetector;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -1993,8 +2588,15 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
     float H = max(height, 1.0f);
     float aspect = W / H;
     float2 asV = float2(aspect, 1.0f);
-    float2 p = (uv - float2(srcU, srcV)) * asV;
-    float2 axis = (float2(pivU, pivV) - float2(srcU, srcV)) * asV;
+    float2 sourceUV = float2(srcU, srcV);
+    float visibility = 1.0f;
+    if (useDetector > 0.5f) {
+        float3 light = detectedLight.Load(int3(0,0,0)).xyz;
+        sourceUV = 0.5f + light.xy / float2(W,H);
+        visibility = saturate(light.z);
+    }
+    float2 p = (uv - sourceUV) * asV;
+    float2 axis = (float2(pivU, pivV) - sourceUV) * asV;
     float sc = max(scaleVal, 0.05f);
     uint m = (uint)clamp(round(modeId), 0.0f, 13.0f);
     float2 pEff = (m >= 7u) ? (p - axis * elemT) : p;
@@ -2020,7 +2622,7 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 
     float srcMod = 1.0f;
     if (srcThresh > 1e-4f) {
-        float4 ls = src.SampleLevel(smp, saturate(float2(srcU, srcV)), 0.0f);
+        float4 ls = src.SampleLevel(smp, saturate(sourceUV), 0.0f);
         float lLum = dot(max(ls.rgb, 0.0f), float3(0.2126f, 0.7152f, 0.0722f));
         srcMod = smoothstep(max(srcThresh - 0.15f, 0.0f), srcThresh + 0.25f, lLum);
     }
@@ -2088,7 +2690,7 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
             float baseGain = (gi < 10) ? G_GAIN[gi] : (0.08f + 0.18f * hash1_fl(fg + 53.0f, seedVal));
             float tAxis = basePos + jP + tShift;
             float gRad = baseRad * jR * sc;
-            float2 gCtr = float2(srcU, srcV) * asV + axis * tAxis;
+            float2 gCtr = sourceUV * asV + axis * tAxis;
             float2 gp = uv * asV - gCtr;
             float soft = max(gRad * 0.12f, 0.003f);
             float disp = chromaAmt * 0.065f * tAxis;
@@ -2169,7 +2771,7 @@ float4 ps_optical_lens_flare(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
         flare += baseCol * dirtMask * illum * dirtGain * 0.55f;
     }
 
-    flare *= max(intensity, 0.0f) * srcMod;
+    flare *= max(intensity, 0.0f) * srcMod * visibility;
     if (useAgx > 0.5f) {
         flare = tm_agx_fl(flare);
     }
@@ -2495,6 +3097,13 @@ float4 ps_relight25d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -2546,6 +3155,27 @@ local function hex_to_rgb(col)
     return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
 end
 
+local function locate_flare(w, h, sx, sy, slot)
+    local detect = safe_int(of_detect, 0, 3, 0)
+    if detect == 0 or type(obj.computeshader) ~= "function" or type(obj.clearbuffer) ~= "function" then return end
+    local target = "cache:aul2_flare_light_" .. tostring(slot)
+    local cutoff = safe_num(of_light_min, 0, 4, 0.55)
+    local radius = safe_num(of_light_area, 1, 256, 48)
+    local span = (detect == 2) and safe_num(of_light_range, 8, 4096, 320) or 0
+    local function probe(dst, src, pass, nx, ny)
+        obj.clearbuffer(dst, nx, ny)
+        return obj.computeshader("cs_flare_source", dst, src,
+            {w, h, sx, sy, cutoff, radius, span, pass}, nx, ny, 1) ~= false
+    end
+    local ok, done = pcall(function()
+        if detect == 1 then return probe(target, "object", 0, 1, 1) end
+        local tiles = "cache:aul2_flare_tiles"
+        return probe(tiles, "object", 1, math.ceil(w / 16), math.ceil(h / 16))
+           and probe(target, tiles, 2, 1, 1)
+    end)
+    if ok and done then return target end
+end
+
 local function run_optical_flare(w, h, preset)
     local sub = safe_int(of_submode, 0, 11, 0)
     local mode = 0
@@ -2574,7 +3204,7 @@ local function run_optical_flare(w, h, preset)
     local sc_v = safe_num(of_scale, 10.0, 400.0, 100.0) * 0.01
     local flick = safe_num(of_flicker, 0.0, 100.0, 0.0) * 0.01
     local sd_v = safe_int(of_seed, 0, 9999, 1)
-    local cur_t = safe_num(obj.time, 0.0, 1e6, 0.0)
+    local cur_t = safe_num(motion_time, 0.0, 1e6, 0.0)
     if flick > 1e-4 then
         local fl_w = 0.5 + 0.5 * (math.sin(cur_t * 17.3 + sd_v * 1.1) * 0.55
             + math.sin(cur_t * 41.7 + sd_v * 2.3) * 0.30
@@ -2585,11 +3215,16 @@ local function run_optical_flare(w, h, preset)
     local cur_f = safe_int(obj.frame, 0, 1e7, 0)
     _G._AUL2_BUS = _G._AUL2_BUS or {}
     _G._AUL2_BUS.flare = _G._AUL2_BUS.flare or {}
+    local detector
+    if mode <= 4 then
+        detector = locate_flare(w, h, sx, sy, mode == 4 and slot or 0)
+    end
     if mode == 4 then
         _G._AUL2_BUS.flare[slot] = {
             sx = sx, sy = sy, px = px, py = py,
             r = cr, g = cg, b = cb, inten = inten, sc = sc_v,
-            frame = cur_f
+            frame = cur_f, detector = detector, scene = obj.scene_id,
+            render = detector and obj.getinfo("rendering_id")
         }
     elseif mode >= 5 then
         local b = _G._AUL2_BUS.flare[slot]
@@ -2598,6 +3233,9 @@ local function run_optical_flare(w, h, preset)
             sy = safe_num(b.sy, -4000.0, 4000.0, sy)
             px = safe_num(b.px, -4000.0, 4000.0, px)
             py = safe_num(b.py, -4000.0, 4000.0, py)
+            if b.detector and b.scene == obj.scene_id and b.render == obj.getinfo("rendering_id") then
+                detector = b.detector
+            end
         end
     end
 
@@ -2619,7 +3257,18 @@ local function run_optical_flare(w, h, preset)
     local t_ph = cur_t * safe_num(of_spd, -10.0, 10.0, 1.0)
     local elem_t = safe_num(of_elem_t, -200.0, 300.0, 0.0) * 0.01
     local elem_c = safe_int(of_elem_cnt, 1, 64, 10)
-    obj.pixelshader("ps_optical_lens_flare", "object", "object", {
+    local look = sub < 2 and safe_int(of_lens, 0, 3, 0) or 0
+    local streak, ghost, chroma, halo = 1, 1, 1, 1
+    if look == 1 then
+        cr, cg, cb = cr * 0.42, cg * 0.85, cb * 1.34
+        streak, ghost, chroma, halo = 2.1, 0.55, 0.6, 0.42
+    elseif look == 2 then
+        cr, cg, cb = cr * 1.1, cg * 0.78, cb * 0.55
+        streak, ghost, chroma, halo = 0.45, 1.62, 0.44, 1.18
+    elseif look == 3 then
+        streak, ghost, chroma, halo = 0.64, 1.35, 2.4, 1.55
+    end
+    obj.pixelshader("ps_optical_lens_flare", "object", detector and {"object", detector} or "object", {
         w, h, mode,
         0.5 + sx / w, 0.5 + sy / h, 0.5 + px / w, 0.5 + py / h,
         inten, sc_v, cr, cg, cb,
@@ -2627,12 +3276,12 @@ local function run_optical_flare(w, h, preset)
         (of_agx and of_agx ~= 0) and 1.0 or 0.0,
         safe_num(of_star, 0.0, 3.0, 1.0),
         safe_int(of_rays, 2, 16, 6),
-        safe_num(of_strk, 0.0, 3.0, 0.9),
+        safe_num(of_strk, 0.0, 3.0, 0.9) * streak,
         safe_num(of_sang, -360.0, 360.0, 0.0) * DEG2RAD,
-        safe_num(of_ghost, 0.0, 3.0, 0.85),
+        safe_num(of_ghost, 0.0, 3.0, 0.85) * ghost,
         safe_int(of_blades, 0, 8, 6),
-        safe_num(of_chroma, 0.0, 2.0, 0.55),
-        safe_num(of_halo, 0.0, 3.0, 0.7),
+        safe_num(of_chroma, 0.0, 2.0, 0.55) * chroma,
+        safe_num(of_halo, 0.0, 3.0, 0.7) * halo,
         safe_num(of_shim, 0.0, 3.0, 0.45),
         t_ph,
         sd_v,
@@ -2641,7 +3290,7 @@ local function run_optical_flare(w, h, preset)
         elem_t,
         elem_c,
         c2r, c2g, c2b,
-        0.0
+        detector and 1.0 or 0.0
     }, "copy", "clamp")
 end
 
@@ -2706,7 +3355,7 @@ local function run_pbr_relight(w, h)
             end
             if pbr_en_caus and pbr_en_caus ~= 0 and type(G.caustics) == "function" then
                 pcall(G.caustics, "object", "object", {
-                    w = w, h = h, time = safe_num(obj.time, 0.0, 1e6, 0.0),
+                    w = w, h = h, time = safe_num(motion_time, 0.0, 1e6, 0.0),
                     intensity = safe_num(pbr_caus_i, 0.0, 3.0, 0.7),
                     dispersion = safe_num(pbr_caus_d, 0.0, 0.35, 0.16),
                     blend_mode = 1, color = lcol
@@ -2777,7 +3426,7 @@ local function run_glow_relight(w, h)
             safe_num(ssr_f0, 0.02, 1.0, 0.12),
             safe_num(ssr_ripple, 0.0, 40.0, 6.0),
             safe_num(ssr_rip_spd, -10.0, 10.0, 2.0),
-            safe_num(obj.time, 0.0, 1e6, 0.0),
+            safe_num(motion_time, 0.0, 1e6, 0.0),
             0.0, 0.0
         }, "copy", "clamp")
     else
@@ -2822,12 +3471,17 @@ end
 --group@grp_l3_rng:減衰範囲,true
 --hide@grp_l3_rng:l3_kind==1
 --track@l3_rad:開始半径,0,3000,120,2
+--hide@l3_rad:l3_kind==1
 --track@l3_fall:減衰距離,10,8000,1400,5
+--hide@l3_fall:l3_kind==1
 --group@grp_l3_dir:向きと錐,true
 --hide@grp_l3_dir:l3_kind==0
 --track@l3_tgt_slot:目標槽,0,16,0,1
+--hide@l3_tgt_slot:l3_kind==0
 --track@l3_yaw:方位角,-180,180,0,0.5
+--hide@l3_yaw:l3_kind==0
 --track@l3_pitch:仰角,-90,90,-25,0.5
+--hide@l3_pitch:l3_kind==0
 --track@l3_cone:開き角,5,120,38,0.5
 --hide@l3_cone:l3_kind<2
 --track@l3_soft:境界柔度,0,100,40,0.5
@@ -2835,9 +3489,13 @@ end
 --group@grp_l3_rays:多光条設定,true
 --hide@grp_l3_rays:l3_kind~=3
 --track@l3_rays:光条本数,2,64,16,1
+--hide@l3_rays:l3_kind~=3
 --track@l3_arc:表示領域,10,360,360,1
+--hide@l3_arc:l3_kind~=3
 --track@l3_flat:扁平率,-100,100,0,1
+--hide@l3_flat:l3_kind~=3
 --check@l3_rainbow:虹色配列,0
+--hide@l3_rainbow:l3_kind~=3
 --group@grp_l3_vis:可視化,false
 --check@l3_vis:光束表示,1
 --check@l3_hide_src:元画非表,0
@@ -2850,6 +3508,40 @@ end
 --hide@l3_vdust:l3_vis==0
 --hide@l3_vdust:l3_kind==0
 --hide@l3_vdust:l3_kind==3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:l3_kind==0
+--hide@grp_easing:l3_vis==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:l3_kind==0
+--hide@ease_mode:l3_vis==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:l3_kind==0
+--hide@ease_pick:l3_vis==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:l3_kind==0
+--hide@ease_id:l3_vis==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:l3_kind==0
+--hide@ease_slot:l3_vis==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:l3_kind==0
+--hide@ease_x1:l3_vis==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:l3_kind==0
+--hide@ease_y1:l3_vis==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:l3_kind==0
+--hide@ease_x2:l3_vis==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:l3_kind==0
+--hide@ease_y2:l3_vis==0
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_light3d_cone_vis:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3008,6 +3700,13 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and l3_kind ~= 0 and l3_vis ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -3094,8 +3793,11 @@ local function read_bus_target(bus, tslot, cur_f)
     local pools = { bus.targets, bus.kinematics, bus.cam_targets, bus.field }
     for i = 1, 4 do
         local p = pools[i]
-        if type(p) == "table" and p[tslot] then
-            local tx, ty, tz = extract(p[tslot])
+        local record
+        if i == 4 then record = require("aul2box").bus.read_render("field", obj, tslot)
+        elseif type(p) == "table" then record = p[tslot] end
+        if record then
+            local tx, ty, tz = extract(record)
             if tx ~= nil then return tx, ty, tz end
         end
     end
@@ -3310,7 +4012,7 @@ if l3_vis and l3_vis ~= 0 then
             cr, cg, cb, dx,
             dy, cone_d * DEG2RAD, soft_v, vlen_v,
             vdust_v, hide_s and 1.0 or 0.0,
-            safe_num(obj.time, 0.0, 1e6, 0.0), n_rays,
+            safe_num(motion_time, 0.0, 1e6, 0.0), n_rays,
             arc_d * DEG2RAD, flat_v, rbw_on and 1.0 or 0.0, 0.0
         }, "copy", "clamp")
     end
@@ -3329,34 +4031,57 @@ end
 --group@grp_m3_mat:材質反射,true
 --hide@grp_m3_mat:m3_mode==3
 --track@m3_diff:拡散光,0,200,100,1
+--hide@m3_diff:m3_mode==3
 --hide@m3_diff:m3_mode==2
 --track@m3_spec:鏡面光,0,400,110,1
+--hide@m3_spec:m3_mode==3
 --track@m3_shin:光沢鋭,1,256,36,1
 --hide@m3_shin:m3_mode~=0
 --track@m3_metal:金属度,0,100,25,0.5
+--hide@m3_metal:m3_mode==3
 --hide@m3_metal:m3_mode==0
 --track@m3_rough:粗さ,5,100,28,0.5
+--hide@m3_rough:m3_mode==3
 --hide@m3_rough:m3_mode==0
 --group@grp_m3_shd:環境と影,false
 --hide@grp_m3_shd:m3_mode==3
 --track@m3_amb:環境光,0,100,22,0.5
+--hide@m3_amb:m3_mode==3
 --hide@m3_amb:m3_mode==2
 --color@m3_shcol:影着色,0x162238
+--hide@m3_shcol:m3_mode==3
 --track@m3_shamt:影色強,0,100,35,0.5
+--hide@m3_shamt:m3_mode==3
 --hide@m3_shamt:m3_mode==2
 --check@m3_agx:AgX調,1
+--hide@m3_agx:m3_mode==3
 --group@grp_glass:硝子設定,true
 --hide@grp_glass:m3_mode~=2
 --track@m3_ior:屈折率,0,100,32,0.5
+--hide@m3_ior:m3_mode~=2
 --track@m3_disp:分光差,0,100,20,0.5
+--hide@m3_disp:m3_mode~=2
 --color@m3_gtint:硝子色,0xd8f0ff
+--hide@m3_gtint:m3_mode~=2
 --group@grp_fb:予備光源,false
 --hide@grp_fb:m3_mode==3
+--select@m3_source:光源の選択=0,共有優先=0,内蔵のみ=1,共有のみ=2
+--hide@m3_source:m3_mode==3
 --track@m3_flx:予備X,-2000,2000,260,2
+--hide@m3_flx:m3_mode==3
+--hide@m3_flx:m3_source==2
 --track@m3_fly:予備Y,-2000,2000,-220,2
+--hide@m3_fly:m3_mode==3
+--hide@m3_fly:m3_source==2
 --track@m3_flz:予備Z,-2000,2000,-420,2
+--hide@m3_flz:m3_mode==3
+--hide@m3_flz:m3_source==2
 --track@m3_flint:予備強,0,500,150,1
+--hide@m3_flint:m3_mode==3
+--hide@m3_flint:m3_source==2
 --color@m3_flcol:予備色,0xfff2e0
+--hide@m3_flcol:m3_mode==3
+--hide@m3_flcol:m3_source==2
 --[[pixelshader@ps_material3d_lit:
 Texture2D src   : register(t0);
 Texture2D bgTex : register(t1);
@@ -3641,7 +4366,7 @@ local r00, r01, r02, r10, r11, r12, r20, r21, r22 = build_rot_mat(
 local cur_f = safe_int(obj.frame, 0, 1e7, 0)
 local lights = {}
 local bus = _G._AUL2_BUS
-if type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.slots) == "table" then
+if m3_source ~= 1 and type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.slots) == "table" then
     for s = 1, 8 do
         local lt = bus.lights3d.slots[s]
         if type(lt) == "table" and safe_int(lt.frame, -1, 1e7, -1) == cur_f then
@@ -3649,7 +4374,7 @@ if type(bus) == "table" and type(bus.lights3d) == "table" and type(bus.lights3d.
         end
     end
 end
-if #lights == 0 then
+if #lights == 0 and m3_source ~= 2 then
     local fr, fg, fb = hex_to_rgb(m3_flcol)
     lights[1] = {
         kind = 0,

@@ -7,84 +7,136 @@
 --group@grp_agx:シネマ調色,true
 --hide@grp_agx:cc_preset~=0
 --track@exposure_ev:露出EV,-5,5,0,0.05
+--hide@exposure_ev:cc_preset~=0
 --track@contrast:対比,0.1,3,1,0.01
+--hide@contrast:cc_preset~=0
 --track@oklab_sat:彩度,0,2.5,1,0.01
+--hide@oklab_sat:cc_preset~=0
 --track@oklab_hue:色相,-180,180,0,0.5
+--hide@oklab_hue:cc_preset~=0
 --track@temp_k:色温度,-1,1,0,0.02
+--hide@temp_k:cc_preset~=0
 --track@tint:色被り,-1,1,0,0.02
+--hide@tint:cc_preset~=0
 --select@tonemap:トーン=1,なし=0,AgX=1,AgX強=2,PBR中立=3,ACES=4,Reinh=5
+--hide@tonemap:cc_preset~=0
 --select@cc_look:ルック=0,標準=0,青橙映画=1,銀塩暖色=2,銀残し=3,電脳蛍光=4
+--hide@cc_look:cc_preset~=0
 --track@cc_look_str:ルック強,0,100,75,0.5
+--hide@cc_look_str:cc_preset~=0
 --hide@cc_look_str:cc_look==0
 --group@grp_lgg:三点色調,false
 --hide@grp_lgg:cc_preset~=0
 --color@lift_col:暗部色,0x808080
+--hide@lift_col:cc_preset~=0
 --color@gamma_col:中間色,0x808080
+--hide@gamma_col:cc_preset~=0
 --color@gain_col:明部色,0xffffff
+--hide@gain_col:cc_preset~=0
 --group@grp_fx_bloom:HDR発光,true
 --hide@grp_fx_bloom:cc_preset~=1
 --check@fx_en_bloom:発光有効,1
+--hide@fx_en_bloom:cc_preset~=1
 --track@fx_bl_int:発光強度,0,4,0.75,0.02
+--hide@fx_bl_int:cc_preset~=1
 --hide@fx_bl_int:fx_en_bloom==0
 --track@fx_bl_thresh:発光閾値,0,4,0.75,0.02
+--hide@fx_bl_thresh:cc_preset~=1
 --hide@fx_bl_thresh:fx_en_bloom==0
 --track@fx_bl_knee:ソフト膝,0.05,1.5,0.5,0.02
+--hide@fx_bl_knee:cc_preset~=1
 --hide@fx_bl_knee:fx_en_bloom==0
 --track@fx_bl_rad:拡散半径,0.5,4,1.4,0.05
+--hide@fx_bl_rad:cc_preset~=1
 --hide@fx_bl_rad:fx_en_bloom==0
 --track@fx_bl_levels:段数,1,6,5,1
+--hide@fx_bl_levels:cc_preset~=1
 --hide@fx_bl_levels:fx_en_bloom==0
 --color@fx_bl_tint:発光色,0xffffff
+--hide@fx_bl_tint:cc_preset~=1
 --hide@fx_bl_tint:fx_en_bloom==0
 --check@fx_gpu_fast:GPU優先,1
+--hide@fx_gpu_fast:cc_preset~=1
 --group@grp_fx_disp:分光収差,true
 --hide@grp_fx_disp:cc_preset~=1
 --track@fx_ca_str:分散強度,0,8,0.85,0.05
+--hide@fx_ca_str:cc_preset~=1
 --track@fx_ca_pow:放射指数,0.5,3,1.4,0.05
+--hide@fx_ca_pow:cc_preset~=1
 --track@fx_ca_tang:接線捩れ,-2,2,0.0,0.05
+--hide@fx_ca_tang:cc_preset~=1
 --group@grp_fx_tm:映画調色,true
 --hide@grp_fx_tm:cc_preset~=1
 --select@fx_tm_mode:トーン=0,AgX=0,PBR中立=1,ACES=2,Reinh=3,調色のみ=4
+--hide@fx_tm_mode:cc_preset~=1
 --track@fx_exp_ev:露出EV,-4,4,0.0,0.05
+--hide@fx_exp_ev:cc_preset~=1
 --track@fx_punchy:AgX強さ,0,1,0.35,0.02
+--hide@fx_punchy:cc_preset~=1
 --hide@fx_punchy:fx_tm_mode~=0
 --track@fx_ok_l:明度L,-0.5,0.5,0.0,0.01
+--hide@fx_ok_l:cc_preset~=1
 --track@fx_ok_c:彩度C,0,2.5,1.05,0.01
+--hide@fx_ok_c:cc_preset~=1
 --track@fx_ok_h:色相H,-180,180,0.0,0.5
+--hide@fx_ok_h:cc_preset~=1
 --track@fx_temp:色温度,-1,1,0.0,0.02
+--hide@fx_temp:cc_preset~=1
 --track@fx_tint:色被り,-1,1,0.0,0.02
+--hide@fx_tint:cc_preset~=1
 --track@fx_con:対比,0.2,2.5,1.02,0.01
+--hide@fx_con:cc_preset~=1
 --track@fx_vig:周辺減光,0,2,0.20,0.02
+--hide@fx_vig:cc_preset~=1
 --group@grp_fx_lut:LUT・転写,false
 --hide@grp_fx_lut:cc_preset~=1
---select@fx_lut_mode:LUT種=0,なし=0,Cube読込=1,青橙映画=2,映画銀塩=3,電脳蛍光=4,参考転写=5
+--select@fx_lut_mode:LUT種=0,なし=0,Cube読込=1,青橙映画=2,映画銀塩=3,電脳蛍光=4,参考転写=5,レイヤー転写=6
+--hide@fx_lut_mode:cc_preset~=1
 --file@fx_lut_file:LUT/参考
+--hide@fx_lut_file:cc_preset~=1
 --hide@fx_lut_file:fx_lut_mode==0
 --hide@fx_lut_file:fx_lut_mode==2
 --hide@fx_lut_file:fx_lut_mode==3
 --hide@fx_lut_file:fx_lut_mode==4
+--hide@fx_lut_file:fx_lut_mode==6
+--track@fx_lut_layer:参考画像のレイヤー,1,10000,1,1
+--hide@fx_lut_layer:cc_preset~=1
+--hide@fx_lut_layer:fx_lut_mode~=6
 --track@fx_lut_str:LUT強度,0,1,0.75,0.01
+--hide@fx_lut_str:cc_preset~=1
 --hide@fx_lut_str:fx_lut_mode==0
 --check@fx_en_dither:帯縞低減,1
+--hide@fx_en_dither:cc_preset~=1
 --track@fx_grain:粒子強度,0,100,0,0.5
+--hide@fx_grain:cc_preset~=1
 --track@fx_grain_seed:粒子種,0,9999,1,1
+--hide@fx_grain_seed:cc_preset~=1
 --check@fx_en_kuw:前段油彩,0
+--hide@fx_en_kuw:cc_preset~=1
 --track@fx_kuw_rad:油彩半径,1,8,5,0.5
+--hide@fx_kuw_rad:cc_preset~=1
 --hide@fx_kuw_rad:fx_en_kuw==0
 --track@fx_kuw_sharp:油彩鋭さ,1,20,8,0.5
+--hide@fx_kuw_sharp:cc_preset~=1
 --hide@fx_kuw_sharp:fx_en_kuw==0
 --track@fx_kuw_ecc:油彩離心,0.25,2.5,1.0,0.05
+--hide@fx_kuw_ecc:cc_preset~=1
 --hide@fx_kuw_ecc:fx_en_kuw==0
 --group@grp_cp_main:定番色調,true
 --hide@grp_cp_main:cc_preset~=2
 --select@cp_preset:種別=0,銀残し=0,金属=1,黄金=2,三色調=3,パステル=4,S字曲線=5,ネオン=6,暗部復元=7,RGB行列=8,特定色残=9,熱分布A=10,熱分布B=11,RGB分解=12,RGB加減乗=13,階調化=14,ソラライズ=15
+--hide@cp_preset:cc_preset~=2
 --track@cp_strength:強度,0,100,100,0.5
+--hide@cp_strength:cc_preset~=2
 --track@cp_param1:調整1,-100,100,0,0.5
+--hide@cp_param1:cc_preset~=2
 --hide@cp_param1:cp_preset==10
 --hide@cp_param1:cp_preset==11
 --track@cp_param2:調整2,-100,100,0,0.5
+--hide@cp_param2:cc_preset~=2
 --hide@cp_param2:cp_preset==12
 --track@cp_param3:調整3,-100,100,0,0.5
+--hide@cp_param3:cc_preset~=2
 --hide@cp_param3:cp_preset==1
 --hide@cp_param3:cp_preset==2
 --hide@cp_param3:cp_preset==3
@@ -92,10 +144,13 @@
 --hide@cp_param3:cp_preset==6
 --hide@cp_param3:cp_preset==12
 --select@cp_rgb_op:RGB合成=1,加算減算=0,乗算着色=1,重畳合成=2,画面合成=3
+--hide@cp_rgb_op:cc_preset~=2
 --hide@cp_rgb_op:cp_preset~=13
 --color@cp_col_dark:暗部色,0x141e38
+--hide@cp_col_dark:cc_preset~=2
 --hide@cp_col_dark:cp_preset~=3
 --color@cp_col_mid:中間色,0xd86048
+--hide@cp_col_mid:cc_preset~=2
 --hide@cp_col_mid:cp_preset<3
 --hide@cp_col_mid:cp_preset==5
 --hide@cp_col_mid:cp_preset==7
@@ -105,6 +160,7 @@
 --hide@cp_col_mid:cp_preset==12
 --hide@cp_col_mid:cp_preset>13
 --color@cp_col_light:明部色,0xfff0cc
+--hide@cp_col_light:cc_preset~=2
 --hide@cp_col_light:cp_preset<3
 --hide@cp_col_light:cp_preset==4
 --hide@cp_col_light:cp_preset==5
@@ -113,80 +169,171 @@
 --hide@grp_mat:cc_preset~=2
 --hide@grp_mat:cp_preset~=8
 --track@cp_m00:赤←赤,-300,300,110,1
+--hide@cp_m00:cc_preset~=2
+--hide@cp_m00:cp_preset~=8
 --track@cp_m01:赤←緑,-300,300,4,1
+--hide@cp_m01:cc_preset~=2
+--hide@cp_m01:cp_preset~=8
 --track@cp_m02:赤←青,-300,300,-4,1
+--hide@cp_m02:cc_preset~=2
+--hide@cp_m02:cp_preset~=8
 --track@cp_m03:赤補正,-100,100,0,0.5
+--hide@cp_m03:cc_preset~=2
+--hide@cp_m03:cp_preset~=8
 --track@cp_m10:緑←赤,-300,300,0,1
+--hide@cp_m10:cc_preset~=2
+--hide@cp_m10:cp_preset~=8
 --track@cp_m11:緑←緑,-300,300,100,1
+--hide@cp_m11:cc_preset~=2
+--hide@cp_m11:cp_preset~=8
 --track@cp_m12:緑←青,-300,300,0,1
+--hide@cp_m12:cc_preset~=2
+--hide@cp_m12:cp_preset~=8
 --track@cp_m13:緑補正,-100,100,0,0.5
+--hide@cp_m13:cc_preset~=2
+--hide@cp_m13:cp_preset~=8
 --track@cp_m20:青←赤,-300,300,-4,1
+--hide@cp_m20:cc_preset~=2
+--hide@cp_m20:cp_preset~=8
 --track@cp_m21:青←緑,-300,300,4,1
+--hide@cp_m21:cc_preset~=2
+--hide@cp_m21:cp_preset~=8
 --track@cp_m22:青←青,-300,300,90,1
+--hide@cp_m22:cc_preset~=2
+--hide@cp_m22:cp_preset~=8
 --track@cp_m23:青補正,-100,100,0,0.5
+--hide@cp_m23:cc_preset~=2
+--hide@cp_m23:cp_preset~=8
 --group@grp_spl:分解設定,true
 --hide@grp_spl:cc_preset~=2
 --hide@grp_spl:cp_preset~=12
 --select@cp_spl_ch:抽出色=0,赤のみ=0,緑のみ=1,青のみ=2
+--hide@cp_spl_ch:cc_preset~=2
+--hide@cp_spl_ch:cp_preset~=12
 --check@cp_spl_a:α連動,0
+--hide@cp_spl_a:cc_preset~=2
+--hide@cp_spl_a:cp_preset~=12
 --group@grp_duo:単色・二色調,true
 --hide@grp_duo:cc_preset~=3
 --select@du_mode:種別=0,デュオトーン=0,単色着色=1,セピア=2,色反転=3,三色調=4,HSL色調=5
+--hide@du_mode:cc_preset~=3
 --track@du_strength:強度,0,100,100,0.5
+--hide@du_strength:cc_preset~=3
 --color@du_col_a:暗部色,0x121c36
+--hide@du_col_a:cc_preset~=3
 --hide@du_col_a:du_mode==1
 --hide@du_col_a:du_mode==2
 --hide@du_col_a:du_mode==3
 --hide@du_col_a:du_mode==5
 --color@du_col_b:明部色,0xffe8c2
+--hide@du_col_b:cc_preset~=3
 --hide@du_col_b:du_mode==2
 --hide@du_col_b:du_mode==3
 --hide@du_col_b:du_mode==5
 --color@du_col_m:中間色,0xd86048
+--hide@du_col_m:cc_preset~=3
 --hide@du_col_m:du_mode~=4
 --track@du_hue:色相,-180,180,15,0.5
+--hide@du_hue:cc_preset~=3
 --hide@du_hue:du_mode~=5
 --track@du_sat:彩度,-100,100,0,0.5
+--hide@du_sat:cc_preset~=3
 --hide@du_sat:du_mode==3
 --hide@du_sat:du_mode==4
 --track@du_lum:明度,-100,100,0,0.5
+--hide@du_lum:cc_preset~=3
 --hide@du_lum:du_mode==4
 --track@du_con:対比,-100,100,0,0.5
+--hide@du_con:cc_preset~=3
 --track@du_mid:中間点,-100,100,0,0.5
+--hide@du_mid:cc_preset~=3
 --hide@du_mid:du_mode==1
 --hide@du_mid:du_mode==2
 --hide@du_mid:du_mode==3
 --hide@du_mid:du_mode==5
 --check@du_inv_luma:明度のみ,0
+--hide@du_inv_luma:cc_preset~=3
 --hide@du_inv_luma:du_mode~=3
 --group@grp_bus:バス設定,false
 --hide@grp_bus:cc_preset<2
 --hide@grp_bus:cc_preset>3
 --check@cp_use_bus:バス連動,0
+--hide@cp_use_bus:cc_preset<2
+--hide@cp_use_bus:cc_preset>3
 --track@cp_bus_ch:バスCH,1,8,1,1
+--hide@cp_bus_ch:cc_preset<2
+--hide@cp_bus_ch:cc_preset>3
 --hide@cp_bus_ch:cp_use_bus==0
 --track@cp_bus_mix:バス強度,0,100,50,0.5
+--hide@cp_bus_mix:cc_preset<2
+--hide@cp_bus_mix:cc_preset>3
 --hide@cp_bus_mix:cp_use_bus==0
 --group@grp_kuw:異方クワハラ,true
 --hide@grp_kuw:cc_preset~=4
 --check@kuw_en:油彩有効,1
+--hide@kuw_en:cc_preset~=4
 --track@kuw_rad:筆半径,1,8,5,0.5
+--hide@kuw_rad:cc_preset~=4
 --hide@kuw_rad:kuw_en==0
 --track@kuw_sharp:輪郭鋭さ,1,20,8,0.5
+--hide@kuw_sharp:cc_preset~=4
 --hide@kuw_sharp:kuw_en==0
 --track@kuw_ecc:異方離心,0.25,2.5,1.0,0.05
+--hide@kuw_ecc:cc_preset~=4
 --hide@kuw_ecc:kuw_en==0
 --check@kuw_gpu:GPU優先,1
+--hide@kuw_gpu:cc_preset~=4
 --hide@kuw_gpu:kuw_en==0
 --group@grp_grn:フィルム粒子,true
 --hide@grp_grn:cc_preset~=4
 --track@grn_str:粒子強度,0,100,35,0.5
+--hide@grn_str:cc_preset~=4
 --track@grn_size:粒子径,1,12,1.5,0.1
+--hide@grn_size:cc_preset~=4
 --track@grn_chroma:色粒子,0,100,40,0.5
+--hide@grn_chroma:cc_preset~=4
 --check@grn_anim:時間連動,1
+--hide@grn_anim:cc_preset~=4
 --track@grn_seed:シード,0,9999,1,1
+--hide@grn_seed:cc_preset~=4
 --check@grn_dither:帯縞低減,1
+--hide@grn_dither:cc_preset~=4
 --track@grn_vig:周辺減光,0,2,0.15,0.02
+--hide@grn_vig:cc_preset~=4
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:cc_preset~=4
+--hide@grp_easing:grn_anim==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:cc_preset~=4
+--hide@ease_mode:grn_anim==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:cc_preset~=4
+--hide@ease_pick:grn_anim==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:cc_preset~=4
+--hide@ease_id:grn_anim==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:cc_preset~=4
+--hide@ease_slot:grn_anim==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:cc_preset~=4
+--hide@ease_x1:grn_anim==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:cc_preset~=4
+--hide@ease_y1:grn_anim==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:cc_preset~=4
+--hide@ease_x2:grn_anim==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:cc_preset~=4
+--hide@ease_y2:grn_anim==0
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@color_grade_oklab_agx:
 Texture2D src : register(t0);
 
@@ -894,6 +1041,16 @@ float4 ps_cinema_film_grain(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 and cc_preset == 4 and grn_anim ~= 0 then
+    local B = require("aul2box")
+    local motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -942,6 +1099,10 @@ local function read_color_bus(ch)
         return false, 1.0, 1.0, 1.0
     end
     local entry = bus.colors[ch]
+    if type(entry) == "table" then
+        if entry.matches and not entry:matches(obj) then return false, 1.0, 1.0, 1.0 end
+        entry = entry.avg or entry
+    end
     if entry == nil then
         return false, 1.0, 1.0, 1.0
     end
@@ -1112,17 +1273,17 @@ local function run_preset_gfxcore_post(w, h)
     end
 
     -- 5. Tetrahedral 3D LUT & Wasserstein Optimal Transport Color Transfer
-    local lm = safe_int(fx_lut_mode, 0, 5, 0)
+    local lm = safe_int(fx_lut_mode, 0, 6, 0)
     local ls = safe_num(fx_lut_str, 0.0, 1.0, 0.75)
     if lm > 0 and ls > 0.001 then
         local applied_nat = false
         local nat = (type(G.native) == "function") and G.native() or nil
-        if lm == 5 and type(fx_lut_file) == "string" and fx_lut_file ~= ""
+        if (lm == 6 or (lm == 5 and type(fx_lut_file) == "string" and fx_lut_file ~= ""))
            and nat and type(nat.color_transfer_wasserstein) == "function"
            and type(nat.lut3d_export_strip) == "function" then
             obj.copybuffer("cache:aul2_ot_src", "object")
             local sdata, sw, sh = obj.getpixeldata("cache:aul2_ot_src", "rgba")
-            local loaded = obj.load("image", fx_lut_file)
+            local loaded = G.load_material(obj, lm == 6 and fx_lut_layer or fx_lut_file)
             if loaded then
                 local rdata, rw, rh = obj.getpixeldata("object", "rgba")
                 obj.copybuffer("object", "cache:aul2_ot_src")
@@ -1292,7 +1453,7 @@ local function run_preset_kuwahara_grain(w, h)
     local gs = safe_num(grn_str, 0.0, 100.0, 35.0) * 0.01
     local vig = safe_num(grn_vig, 0.0, 2.0, 0.15)
     if gs > 1e-4 or vig > 1e-4 then
-        local fseed = (grn_anim and grn_anim ~= 0) and safe_num(obj.frame, 0.0, 1e6, 0.0) or 0.0
+        local fseed = (grn_anim and grn_anim ~= 0) and safe_num(motion_frame, 0.0, 1e6, 0.0) or 0.0
         obj.pixelshader("ps_cinema_film_grain", "object", "object", {
             w, h, gs,
             safe_num(grn_size, 1.0, 12.0, 1.5),
@@ -1355,6 +1516,9 @@ end
 --hide@grad_repeat:g_mode==7
 --hide@grad_repeat:g_mode==9
 --colorlist@grad_cols:配色1|配色2|配色3,0x101830|0xd05040|0xfff2d0,8,position
+--hide@grad_cols:g_mode==1
+--hide@grad_cols:g_mode==2
+--hide@grad_cols:g_mode==3
 --hide@grad_cols:g_mode==4
 --hide@grad_cols:g_mode==5
 --hide@grad_cols:g_mode==6
@@ -1373,12 +1537,29 @@ end
 --track@grad_spd:循環速,-4,4,0.5,0.02
 --hide@grad_spd:g_mode~=8
 --track@grad_mix:適用率,0,100,100,0.5
+--hide@grad_mix:g_mode==1
+--hide@grad_mix:g_mode==2
+--hide@grad_mix:g_mode==3
+--hide@grad_mix:g_mode==4
+--hide@grad_mix:g_mode==5
+--hide@grad_mix:g_mode==6
+--hide@grad_mix:g_mode==7
+--hide@grad_mix:g_mode==9
 --group@grp_sp:空間設定,true
 --hide@grp_sp:g_mode==0
 --hide@grp_sp:g_mode==8
 --hide@grp_sp:g_mode>9
+--check@gr2_palette:空間専用の配色,0
+--hide@gr2_palette:g_mode==0
+--hide@gr2_palette:g_mode>3
+--colorlist@gr2_colors:空間色1|空間色2|空間色3,0x1a2a6c|0xb21f1f|0xfdbb2d,8,position
+--hide@gr2_colors:g_mode==0
+--hide@gr2_colors:g_mode>3
+--hide@gr2_colors:gr2_palette==0
 --check@gr2_use_list:多色リスト使用,0
+--hide@gr2_use_list:g_mode==0
 --hide@gr2_use_list:g_mode>3
+--hide@gr2_use_list:gr2_palette==1
 --check@gr2_rb_rad:円形配置,0
 --hide@gr2_rb_rad:g_mode~=5
 --track@gr2_spot_n:点数,2,8,4,1
@@ -1390,65 +1571,143 @@ end
 --value@gr2_pts:点座標,{}
 --hide@gr2_pts:g_mode~=9
 --track@gr2_angle:角度,-360,360,0,0.5
+--hide@gr2_angle:g_mode==0
 --hide@gr2_angle:g_mode==2
 --hide@gr2_angle:g_mode>5
 --track@gr2_cx:中心X,-2000,2000,0,0.5
+--hide@gr2_cx:g_mode==0
 --hide@gr2_cx:g_mode>5
 --track@gr2_cy:中心Y,-2000,2000,0,0.5
+--hide@gr2_cy:g_mode==0
 --hide@gr2_cy:g_mode>5
 --trackgroup@gr2_cx,gr2_cy:Grad2Center
 --track@gr2_scale:倍率,10,400,100,0.5
+--hide@gr2_scale:g_mode==0
+--hide@gr2_scale:g_mode==8
+--hide@gr2_scale:g_mode>9
 --hide@gr2_scale:g_mode==7
 --track@gr2_count:色数,2,4,3,1
+--hide@gr2_count:g_mode==0
 --hide@gr2_count:g_mode>3
+--hide@gr2_count:gr2_palette==1
 --hide@gr2_count:gr2_use_list==1
 --color@gr2_c0:色1,0x1a2a6c
+--hide@gr2_c0:g_mode<4
+--hide@gr2_c0:g_mode==8
+--hide@gr2_c0:g_mode>9
 --hide@gr2_c0:g_mode==5
 --hide@gr2_c0:g_mode==9
 --color@gr2_c1:色2,0xb21f1f
+--hide@gr2_c1:g_mode<4
+--hide@gr2_c1:g_mode==8
+--hide@gr2_c1:g_mode>9
 --hide@gr2_c1:g_mode==5
 --hide@gr2_c1:g_mode==9
 --color@gr2_c2:色3,0xfdbb2d
+--hide@gr2_c2:g_mode<4
+--hide@gr2_c2:g_mode==8
+--hide@gr2_c2:g_mode>9
 --hide@gr2_c2:g_mode==5
 --hide@gr2_c2:g_mode==9
 --color@gr2_c3:色4,0x43cea2
+--hide@gr2_c3:g_mode<4
+--hide@gr2_c3:g_mode==8
+--hide@gr2_c3:g_mode>9
 --hide@gr2_c3:g_mode==5
 --hide@gr2_c3:g_mode==6
 --hide@gr2_c3:g_mode==9
 --select@gr2_blend:合成=0,通常=0,乗算=1,画面=2,重畳=3,軟光=4
+--hide@gr2_blend:g_mode==0
+--hide@gr2_blend:g_mode==8
+--hide@gr2_blend:g_mode>9
 --hide@gr2_blend:g_mode==6
 --hide@gr2_blend:g_mode==7
 --track@gr2_opacity:不透明,0,100,100,0.5
+--hide@gr2_opacity:g_mode==0
+--hide@gr2_opacity:g_mode==8
+--hide@gr2_opacity:g_mode>9
 --check@gr2_keep_alpha:α保持,1
+--hide@gr2_keep_alpha:g_mode==0
+--hide@gr2_keep_alpha:g_mode==8
+--hide@gr2_keep_alpha:g_mode>9
 --hide@gr2_keep_alpha:g_mode==6
 --hide@gr2_keep_alpha:g_mode==7
 --check@gr2_anchor:アンカー,0
+--hide@gr2_anchor:g_mode==0
+--hide@gr2_anchor:g_mode==8
+--hide@gr2_anchor:g_mode>9
 --hide@gr2_anchor:g_mode==6
 --hide@gr2_anchor:g_mode==7
 --group@grp_row:行LUT設定,true
 --hide@grp_row:g_mode~=10
 --select@gr2_lut_src:読込元=0,画像ファイル=0,共有槽=1
+--hide@gr2_lut_src:g_mode~=10
+--check@gr2_lut_img_use:LUT画像をレイヤー参照,0
+--hide@gr2_lut_img_use:g_mode~=10
+--hide@gr2_lut_img_use:gr2_lut_src~=0
 --file@gr2_lut_img:LUT画像
+--hide@gr2_lut_img:g_mode~=10
 --hide@gr2_lut_img:gr2_lut_src~=0
+--hide@gr2_lut_img:gr2_lut_img_use==1
+--track@gr2_lut_img_layer:LUT画像のレイヤー,1,10000,1,1
+--hide@gr2_lut_img_layer:g_mode~=10
+--hide@gr2_lut_img_layer:gr2_lut_src~=0
+--hide@gr2_lut_img_layer:gr2_lut_img_use==0
 --track@gr2_lut_slot:共有槽番号,1,16,1,1
+--hide@gr2_lut_slot:g_mode~=10
 --hide@gr2_lut_slot:gr2_lut_src~=1
 --track@gr2_row_y:取得高さ%,0,100,50,0.5
+--hide@gr2_row_y:g_mode~=10
 --track@gr2_lut_hue:色相回転,-180,180,0,1
+--hide@gr2_lut_hue:g_mode~=10
 --check@gr2_lut_inv:反転,0
+--hide@gr2_lut_inv:g_mode~=10
 --check@gr2_lut_loop:ループ,0
+--hide@gr2_lut_loop:g_mode~=10
 --group@grp_sci:科学色図設定,true
 --hide@grp_sci:g_mode~=11
 --select@gr2_cmap:配色図=0,AUTUMN=0,BONE=1,JET=2,WINTER=3,RAINBOW=4,OCEAN=5,SUMMER=6,SPRING=7,COOL=8,HSV=9,PINK=10,HOT=11
+--hide@gr2_cmap:g_mode~=11
 --check@gr2_cmap_inv:反転,0
+--hide@gr2_cmap_inv:g_mode~=11
 --group@grp_gbus:グラデ共有槽,false
 --hide@grp_gbus:g_mode>9
 --select@gbus_op:槽操作=0,無効=0,送信保存=1,読込適用=2,2槽補間=3
+--hide@gbus_op:g_mode>9
 --track@gbus_id:槽番号,1,32,1,1
+--hide@gbus_id:g_mode>9
 --hide@gbus_id:gbus_op==0
 --track@gbus_id2:補間先槽,1,32,2,1
+--hide@gbus_id2:g_mode>9
 --hide@gbus_id2:gbus_op~=3
 --track@gbus_morph:槽補間率,0,100,50,0.5
+--hide@gbus_morph:g_mode>9
 --hide@gbus_morph:gbus_op~=3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:g_mode~=8
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:g_mode~=8
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:g_mode~=8
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:g_mode~=8
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:g_mode~=8
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:g_mode~=8
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:g_mode~=8
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:g_mode~=8
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:g_mode~=8
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@gradmap_oklab:
 Texture2D src : register(t0);
 
@@ -2107,6 +2366,13 @@ float4 ps_grad_colormap(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and g_mode == 8 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_cos   = math.cos
 local math_sin   = math.sin
 local math_floor = math.floor
@@ -2255,9 +2521,9 @@ if gm == 10 then
     local mix_v = safe_num(grad_mix, 0.0, 100.0, 100.0) * 0.01
 
     local lut_buf = "object"
-    if lsrc == 0 and type(gr2_lut_img) == "string" and gr2_lut_img ~= "" then
+    if lsrc == 0 and (gr2_lut_img_use==1 or (type(gr2_lut_img)=="string" and gr2_lut_img~="")) then
         obj.copybuffer("cache:aul2_gr_src", "object")
-        local ok_ld = pcall(obj.load, "image", gr2_lut_img)
+        local ok_ld = require("aul2box").load_material(obj, (gr2_lut_img_use==1 and gr2_lut_img_layer or gr2_lut_img))
         if ok_ld and obj.w and obj.h and obj.w > 0 and obj.h > 0 then
             obj.copybuffer("cache:aul2_gr_lut", "object")
             lut_buf = "cache:aul2_gr_lut"
@@ -2371,7 +2637,7 @@ elseif gm == 0 or gm == 6 or gm == 7 or gm == 8 then
     else
         sub_m = (gm == 8) and 3.0 or 0.0
         if gm == 8 then
-            shift_v = shift_v + safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(grad_spd, -10.0, 10.0, 0.5)
+            shift_v = shift_v + safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(grad_spd, -10.0, 10.0, 0.5)
         end
         stops, n_raw = parse_colorlist_stops(grad_cols)
         stops, n_raw = apply_gradient_bus(stops, n_raw, bus_op, bus_id1, bus_id2, bus_m01)
@@ -2406,10 +2672,13 @@ else
     local gop = safe_num(gr2_opacity, 0.0, 100.0, 100.0) * 0.01
     local gka = (gr2_keep_alpha and gr2_keep_alpha ~= 0) and 1.0 or 0.0
     local rb_rad = (gr2_rb_rad and gr2_rb_rad ~= 0) and 1.0 or 0.0
-    local use_list = (gr2_use_list and gr2_use_list ~= 0 and gm <= 3)
+    local own_palette = gm <= 3 and gr2_palette and gr2_palette ~= 0
+    local use_list = gm <= 3 and gr2_use_list and gr2_use_list ~= 0
 
     local stops, n_stops
-    if use_list then
+    if own_palette then
+        stops, n_stops = parse_colorlist_stops(gr2_colors)
+    elseif use_list then
         stops, n_stops = parse_colorlist_stops(grad_cols)
     else
         local r0, g0, b0 = hex_to_rgb(gr2_c0)
@@ -2459,8 +2728,14 @@ end
 --select@lut_submode:種類=1,Cube=0,映画青橙=1,映画銀塩=2,ネオン=3,参考転写=4
 --file@lut_file:LUT
 --hide@lut_file:lut_submode~=0
+--check@lut_ref_img_use:参考画像をレイヤー参照,0
+--hide@lut_ref_img_use:lut_submode~=4
 --file@lut_ref_img:参考画像
 --hide@lut_ref_img:lut_submode~=4
+--hide@lut_ref_img:lut_ref_img_use==1
+--track@lut_ref_img_layer:参考画像のレイヤー,1,10000,1,1
+--hide@lut_ref_img_layer:lut_submode~=4
+--hide@lut_ref_img_layer:lut_ref_img_use==0
 --track@lut_strength:強度,0,100,85,0.5
 --[[pixelshader@lut3d_tetra_local:
 Texture2D src    : register(t0);
@@ -2591,12 +2866,12 @@ local B = safe_require("aul2box")
 local nat = B and type(B.core) == "function" and B.core() or nil
 local applied = false
 
-if sub == 4 and type(lut_ref_img) == "string" and lut_ref_img ~= ""
+if sub == 4 and (lut_ref_img_use==1 or (type(lut_ref_img)=="string" and lut_ref_img~=""))
    and nat and type(nat.color_transfer_wasserstein) == "function"
    and type(nat.lut3d_export_strip) == "function" then
     obj.copybuffer("cache:aul2_ot_src", "object")
     local sdata, sw, sh = obj.getpixeldata("cache:aul2_ot_src", "rgba")
-    if obj.load("image", lut_ref_img) then
+    if require("aul2box").load_material(obj, (lut_ref_img_use==1 and lut_ref_img_layer or lut_ref_img)) then
         local rdata, rw, rh = obj.getpixeldata("object", "rgba")
         obj.copybuffer("object", "cache:aul2_ot_src")
         if sdata and rdata then
@@ -2670,37 +2945,52 @@ end
 --group@grp_q:減色設定,true
 --hide@grp_q:qm_mode~=0
 --select@quant_algo:方式=0,GPU減色=0,Wu減色=1,KMeans=2,メディアンカット=3,パレット適用=4
+--hide@quant_algo:qm_mode~=0
 --track@quant_levels:階調数,1,64,8,1
+--hide@quant_levels:qm_mode~=0
 --track@km_high:上限輝度,0,255,255,1
+--hide@km_high:qm_mode~=0
 --hide@km_high:quant_algo~=2
 --track@km_low:下限輝度,0,255,0,1
+--hide@km_low:qm_mode~=0
 --hide@km_low:quant_algo~=2
 --check@km_classic:旧クラスタ演算,0
+--hide@km_classic:qm_mode~=0
 --hide@km_classic:quant_algo~=2
 --check@km_replay:旧乱数をフレーム同期,0
+--hide@km_replay:qm_mode~=0
 --hide@km_replay:quant_algo~=2
 --hide@km_replay:km_classic==0
 --track@km_start:旧乱数の開始位置,0,10000000,0,1
+--hide@km_start:qm_mode~=0
 --hide@km_start:quant_algo~=2
 --hide@km_start:km_classic==0
 --hide@quant_levels:quant_algo>2
 --track@mc_count:MC色数,0,500,16,1
+--hide@mc_count:qm_mode~=0
 --hide@mc_count:quant_algo~=3
 --track@mc_cluster:CL色数,0,500,0,1
+--hide@mc_cluster:qm_mode~=0
 --hide@mc_cluster:quant_algo~=3
 --string@mc_fixed:指定色RGB,
+--hide@mc_fixed:qm_mode~=0
 --hide@mc_fixed:quant_algo<3
 --track@quant_dither:ディザ,0,100,25,0.5
+--hide@quant_dither:qm_mode~=0
 --hide@quant_dither:quant_algo>0
 --group@grp_m:形態設定,true
 --hide@grp_m:qm_mode==0
 --select@mp_shape:形状=0,矩形=0,十字=1,楕円=2
+--hide@mp_shape:qm_mode==0
 --hide@mp_shape:qm_mode==8
 --track@mp_passes:処理回数,1,5,1,1
+--hide@mp_passes:qm_mode==0
 --hide@mp_passes:qm_mode==8
 --track@mp_rx:半径X,0,48,3,1
+--hide@mp_rx:qm_mode==0
 --hide@mp_rx:qm_mode==9
 --track@mp_ry:半径Y,0,48,3,1
+--hide@mp_ry:qm_mode==0
 --hide@mp_ry:qm_mode==9
 --track@mp_r:赤膨張収縮,-100,100,4,1
 --hide@mp_r:qm_mode~=9
@@ -2715,11 +3005,14 @@ end
 --check@mp_adapt_inv:反転,0
 --hide@mp_adapt_inv:qm_mode~=8
 --track@mp_mix:適用率,0,100,100,0.5
+--hide@mp_mix:qm_mode==0
 --check@mp_use_native:高速演算,1
+--hide@mp_use_native:qm_mode==0
 --hide@mp_use_native:qm_mode==8
 --check@mp_classic:旧DLL演算,0
 --hide@mp_classic:qm_mode==8
 --hide@mp_classic:qm_mode==0
+--hide@mp_use_native:mp_classic==1
 --[[pixelshader@quant_oklab_gpu:
 Texture2D src : register(t0);
 
@@ -3216,64 +3509,162 @@ end
 --hide@dith_thresh:dith_algo==4
 --hide@dith_thresh:dith_algo==7
 --hide@dith_thresh:dith_algo==8
+--hide@dith_thresh:dith_algo==10
 --hide@dith_thresh:dith_algo==11
 --hide@dith_thresh:dith_ch==3
 --color@dith_col_dark:暗部色,0x000000
 --hide@dith_col_dark:dith_ch~=0
+--hide@dith_col_dark:dith_algo==10
+--hide@dith_col_dark:dith_tone==2
 --hide@dith_col_dark:dith_algo==11
 --color@dith_col_light:明部色,0xffffff
 --hide@dith_col_light:dith_ch~=0
+--hide@dith_col_light:dith_algo==10
+--hide@dith_col_light:dith_tone>1
 --hide@dith_col_light:dith_algo==11
 --track@dith_bits:階調数,1,16,1,1
 --hide@dith_bits:dith_algo==10
 --hide@dith_bits:dith_algo==11
+--hide@dith_bits:dith_ch==3
 --check@dith_dark_a:暗部透過,0
 --hide@dith_dark_a:dith_ch~=0
+--hide@dith_dark_a:dith_algo==10
+--hide@dith_dark_a:dith_tone==2
 --hide@dith_dark_a:dith_algo==11
+--hide@dith_col_dark:dith_dark_a==1
 --group@grp_chth:チャネル個別閾値,true
 --hide@grp_chth:dith_ch~=3
 --hide@grp_chth:dith_algo==10
 --hide@grp_chth:dith_algo==11
 --track@dith_th_r:赤閾値,-1,100,50,0.5
+--hide@dith_th_r:dith_ch~=3
+--hide@dith_th_r:dith_algo==10
+--hide@dith_th_r:dith_algo==11
 --track@dith_th_g:緑閾値,-1,100,50,0.5
+--hide@dith_th_g:dith_ch~=3
+--hide@dith_th_g:dith_algo==10
+--hide@dith_th_g:dith_algo==11
 --track@dith_th_b:青閾値,-1,100,50,0.5
+--hide@dith_th_b:dith_ch~=3
+--hide@dith_th_b:dith_algo==10
+--hide@dith_th_b:dith_algo==11
 --track@dith_th_a:α閾値,-1,100,-1,0.5
+--hide@dith_th_a:dith_ch~=3
+--hide@dith_th_a:dith_algo==10
+--hide@dith_th_a:dith_algo==11
 --group@grp_ed:拡散核設定,true
 --hide@grp_ed:dith_algo~=3
 --select@dith_ed_k:拡散核=0,FS標準=0,Atkinson=1,Jarvis=2,Stucki=3,高速自動=4
+--hide@dith_ed_k:dith_algo~=3
+--hide@dith_ed_k:dith_ch==3
+--hide@dith_ed_k:dith_tone~=0
 --group@grp_nz:ノイズ設定,true
 --hide@grp_nz:dith_algo~=10
 --select@dith_nz_t:模様種=0,値ノイズ=0,fBm波=1,稜線波=2,細胞状=3,帯ノイズ=4
+--hide@dith_nz_t:dith_algo~=10
 --track@dith_nz_sc:周期,2,256,24,0.5
+--hide@dith_nz_sc:dith_algo~=10
 --track@dith_nz_spd:変化速度,-10,10,1,0.05
+--hide@dith_nz_spd:dith_algo~=10
 --track@dith_nz_mix:画像影響,0,100,65,0.5
+--hide@dith_nz_mix:dith_algo~=10
 --track@dith_nz_sd:シード,0,9999,1,1
+--hide@dith_nz_sd:dith_algo~=10
+--check@dith_nz_custom:ノイズ用の閾値と色を指定,0
+--hide@dith_nz_custom:dith_algo~=10
+--track@dith_nz_th:ノイズ閾値,0,100,50,0.5
+--hide@dith_nz_th:dith_algo~=10
+--hide@dith_nz_th:dith_nz_custom==0
+--color@dith_nz_dark:ノイズ暗部色,0x000000
+--hide@dith_nz_dark:dith_algo~=10
+--hide@dith_nz_dark:dith_nz_custom==0
+--color@dith_nz_light:ノイズ明部色,0xffffff
+--hide@dith_nz_light:dith_algo~=10
+--hide@dith_nz_light:dith_nz_custom==0
+--check@dith_nz_alpha:ノイズ暗部透過,0
+--hide@dith_nz_alpha:dith_algo~=10
+--hide@dith_nz_alpha:dith_nz_custom==0
+--hide@dith_nz_dark:dith_nz_alpha==1
 --group@grp_dg:ディザグラデ設定,true
 --hide@grp_dg:dith_algo~=11
 --select@dg_shape:形状=0,線形=0,放射=1,円錐=2,反射=3
+--hide@dg_shape:dith_algo~=11
 --select@dg_pat:ディザ核=0,Bayer8x8=0,IGN=1,ハッシュ=2,R2乱数=3
+--hide@dg_pat:dith_algo~=11
 --track@dg_ang:角度,-360,360,0,0.5
+--hide@dg_ang:dith_algo~=11
 --hide@dg_ang:dg_shape==1
 --track@dg_width:幅%,5,500,100,0.5
+--hide@dg_width:dith_algo~=11
 --hide@dg_width:dg_shape==2
 --track@dg_cx:中心X,-2000,2000,0,0.5
+--hide@dg_cx:dith_algo~=11
 --track@dg_cy:中心Y,-2000,2000,0,0.5
+--hide@dg_cy:dith_algo~=11
 --trackgroup@dg_cx,dg_cy:DithGradCenter
 --check@dg_anchor:2点アンカー,0
+--hide@dg_anchor:dith_algo~=11
 --value@dg_pts:2点座標,{}
+--hide@dg_pts:dith_algo~=11
 --hide@dg_pts:dg_anchor==0
 --color@dg_c1:色1,0x102048
+--hide@dg_c1:dith_algo~=11
 --track@dg_a1:α1,0,100,100,0.5
+--hide@dg_a1:dith_algo~=11
 --color@dg_c2:色2,0xff7040
+--hide@dg_c2:dith_algo~=11
 --track@dg_a2:α2,0,100,100,0.5
+--hide@dg_a2:dith_algo~=11
 --select@dg_ease:補間曲線=0,線形=0,QuadIn=1,QuadOut=2,QuadIO=3,CubicIn=4,CubicOut=5,CubicIO=6,SineIn=7,SineOut=8,SineIO=9,ExpoIn=10,ExpoOut=11,ExpoIO=12,CircIn=13,CircOut=14,CircIO=15,BackIn=16,BackOut=17,Smooth=18
+--hide@dg_ease:dith_algo~=11
 --select@dg_blend:合成=0,通常=0,加算=1,減算=2,乗算=3,スクリーン=4,オーバーレイ=5,比較暗=6,比較明=7,覆い焼き=8,焼き込み=9,ハードライト=10,ソフトライト=11,差の絶対値=12,除外=13
+--hide@dg_blend:dith_algo~=11
 --track@dg_seed:シード,0,9999,1,1
+--hide@dg_seed:dith_algo~=11
 --check@dg_keep_a:α保持,1
+--hide@dg_keep_a:dith_algo~=11
 --group@grp_wp:ワイプ設定,false
 --hide@grp_wp:dith_algo==11
 --track@dith_wipe:ワイプ率,0,100,0,0.5
+--hide@dith_wipe:dith_algo==11
 --track@dith_wang:ワイプ角,-180,180,0,0.5
+--hide@dith_wang:dith_algo==11
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:dith_algo==11
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:dith_algo==11
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:dith_algo==1
+--hide@timing_scope:dith_algo==2
+--hide@timing_scope:dith_algo==3
+--hide@timing_scope:dith_algo==4
+--hide@timing_scope:dith_algo==5
+--hide@timing_scope:dith_algo==7
+--hide@timing_scope:dith_algo==8
+--hide@timing_scope:dith_algo==9
+--hide@timing_scope:dith_algo==11
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:dith_algo==11
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:dith_algo==11
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:dith_algo==11
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:dith_algo==11
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:dith_algo==11
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:dith_algo==11
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:dith_algo==11
+--hide@ease_y2:ease_mode~=3
 --[[computeshader@cs_dither_hist:
 Texture2D<float4> src : register(t0);
 RWTexture2D<float4> outTh : register(u0);
@@ -3897,6 +4288,24 @@ float4 ps_dither_grad_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+local dith_wipe = dith_wipe
+if ease_mode and ease_mode ~= 0 and dith_algo ~= 11 then
+    local B = require("aul2box")
+    local animated = dith_algo == 0 or dith_algo == 6 or dith_algo == 10
+    if animated and timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+        if motion_time ~= obj.time then
+            motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+        end
+    end
+    if not animated or timing_scope ~= 1 then
+        dith_wipe = B.motion_ease(obj, dith_wipe * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -4309,6 +4718,13 @@ local th = safe_num(dith_thresh, 0.0, 100.0, 50.0)
 local dr, dg, db = hex_to_rgb(dith_col_dark)
 local lr, lg, lb = hex_to_rgb(dith_col_light)
 local dark_a = (dith_dark_a and dith_dark_a ~= 0)
+if algo == 10 and dith_nz_custom and dith_nz_custom ~= 0 then
+    ch_m = 0
+    th = safe_num(dith_nz_th, 0.0, 100.0, 50.0)
+    dr, dg, db = hex_to_rgb(dith_nz_dark)
+    lr, lg, lb = hex_to_rgb(dith_nz_light)
+    dark_a = (dith_nz_alpha and dith_nz_alpha ~= 0)
+end
 local wipe_v = safe_num(dith_wipe, 0.0, 100.0, 0.0) * 0.01
 local wang_r = safe_num(dith_wang, -360.0, 360.0, 0.0) * DEG2RAD
 local done_nat = false
@@ -4320,7 +4736,7 @@ if algo == 6 and ch_m == 0 and tone_m == 0 and lv > 1 and is_def_col and is_def_
         w = w, h = h,
         bits = safe_int(lv + 1, 2, 12, 2),
         strength = safe_num(th * 0.02, 0.0, 2.0, 1.0),
-        frame = safe_num(obj.frame, 0.0, 1e6, 0.0),
+        frame = safe_num(motion_frame, 0.0, 1e6, 0.0),
         mode = 0
     })
     if ok_s then done_nat = true end
@@ -4394,11 +4810,11 @@ if not done_nat then
         end
     end
     local gpu_algo = (algo == 3) and 0 or ((algo == 4 or algo == 7 or algo == 8 or algo == 9) and 5 or algo)
-    local nz_ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(dith_nz_spd, -20.0, 20.0, 1.0)
+    local nz_ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(dith_nz_spd, -20.0, 20.0, 1.0)
     obj.pixelshader("dither_binarize_gpu", "object", { "object", th_buf }, {
         w, h, gpu_algo, ch_m,
         thR, thG, thB, lv,
-        safe_num(obj.frame, 0.0, 1e6, 0.0), dark_a and 1.0 or 0.0, wipe_v, wang_r,
+        safe_num(motion_frame, 0.0, 1e6, 0.0), dark_a and 1.0 or 0.0, wipe_v, wang_r,
         dr, dg, db, safe_int(dith_nz_t, 0, 4, 0),
         lr, lg, lb, safe_num(dith_nz_sc, 2.0, 256.0, 24.0),
         nz_ph, safe_num(dith_nz_mix, 0.0, 100.0, 65.0) * 0.01, safe_int(dith_nz_sd, 0, 9999, 1), use_auto_tex,
@@ -4578,46 +4994,84 @@ obj.pixelshader("halation_local_ps", "object", "object", {
 --group@grp_crv:曲線設定,true
 --hide@grp_crv:tc_mode~=0
 --select@tc_ch:対象=0,RGB全=0,赤=1,緑=2,青=3
+--hide@tc_ch:tc_mode~=0
 --track@tc_y0:黒点Y,0,100,0,0.5
+--hide@tc_y0:tc_mode~=0
 --track@tc_y1:暗部Y,0,100,20,0.5
+--hide@tc_y1:tc_mode~=0
 --track@tc_y2:中間Y,0,100,50,0.5
+--hide@tc_y2:tc_mode~=0
 --track@tc_y3:明部Y,0,100,80,0.5
+--hide@tc_y3:tc_mode~=0
 --track@tc_y4:白点Y,0,100,100,0.5
+--hide@tc_y4:tc_mode~=0
 --track@tc_bias:凹凸,-50,50,0,0.5
+--hide@tc_bias:tc_mode~=0
 --group@grp_img:画像曲線,true
 --hide@grp_img:tc_mode~=1
+--select@tc_material:曲線の参照元=0,共有槽=0,外部画像=1,参照レイヤー=2
+--hide@tc_material:tc_mode~=1
+--file@tc_file:曲線参照画像
+--hide@tc_file:tc_mode~=1
+--hide@tc_file:tc_material~=1
+--track@tc_layer:曲線参照レイヤー,1,10000,1,1
+--hide@tc_layer:tc_mode~=1
+--hide@tc_layer:tc_material~=2
 --track@tc_slot:参照槽,0,16,0,1
+--hide@tc_slot:tc_material~=0
+--hide@tc_slot:tc_mode~=1
 --track@tc_x0:始点X,-2000,2000,-200,1
+--hide@tc_x0:tc_mode~=1
 --track@tc_y0p:始点Y,-2000,2000,0,1
+--hide@tc_y0p:tc_mode~=1
 --trackgroup@tc_x0,tc_y0p:曲線始点
 --track@tc_x1:終点X,-2000,2000,200,1
+--hide@tc_x1:tc_mode~=1
 --track@tc_y1p:終点Y,-2000,2000,0,1
+--hide@tc_y1p:tc_mode~=1
 --trackgroup@tc_x1,tc_y1p:曲線終点
 --check@tc_anc:アンカー,1
+--hide@tc_anc:tc_mode~=1
 --group@grp_con:対比設定,true
 --hide@grp_con:tc_mode~=2
 --track@tc_con:対比,-100,300,50,0.5
+--hide@tc_con:tc_mode~=2
 --track@tc_piv:中心点,0,100,50,0.5
+--hide@tc_piv:tc_mode~=2
 --track@tc_bri:明るさ,-100,100,0,0.5
+--hide@tc_bri:tc_mode~=2
 --track@tc_smt:滑らか,0,100,75,0.5
+--hide@tc_smt:tc_mode~=2
 --group@grp_gam:ガンマ値,true
 --hide@grp_gam:tc_mode~=3
 --track@tc_ga:全体γ,0.05,10,1.20,0.01
+--hide@tc_ga:tc_mode~=3
 --track@tc_gr:赤γ,0.05,10,1.0,0.01
+--hide@tc_gr:tc_mode~=3
 --track@tc_gg:緑γ,0.05,10,1.0,0.01
+--hide@tc_gg:tc_mode~=3
 --track@tc_gb:青γ,0.05,10,1.0,0.01
+--hide@tc_gb:tc_mode~=3
 --group@grp_mtl:メタル設定,true
 --hide@grp_mtl:tc_mode~=4
 --select@tc_msty:質感=0,メタル=0,金属質=1,黄金質=2
+--hide@tc_msty:tc_mode~=4
 --track@tc_mt1:反転点1,5,90,33,0.5
+--hide@tc_mt1:tc_mode~=4
 --track@tc_mt2:反転点2,10,95,68,0.5
+--hide@tc_mt2:tc_mode~=4
 --track@tc_msh:光沢,0,200,60,0.5
+--hide@tc_msh:tc_mode~=4
 --group@grp_neo:ネオン設定,true
 --hide@grp_neo:tc_mode~=5
 --track@tc_nc:中心輝度,0,100,50,0.5
+--hide@tc_nc:tc_mode~=5
 --track@tc_nb:帯幅,2,100,28,0.5
+--hide@tc_nb:tc_mode~=5
 --track@tc_ns:利得,0.2,6,2.2,0.05
+--hide@tc_ns:tc_mode~=5
 --track@tc_nbl:前ぼかし,0,32,2.5,0.2
+--hide@tc_nbl:tc_mode~=5
 --[[pixelshader@ps_tc_gauss1d:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -4989,10 +5443,10 @@ if mode == 1 then
     ax1_u = 0.5 + safe_num(tc_x1, -4000.0, 4000.0, 200.0) / w
     ay1_v = 0.5 + safe_num(tc_y1p, -4000.0, 4000.0, 0.0) / h
     local sl = safe_int(tc_slot, 0, 16, 0)
-    if sl >= 1 then
-        local bus = _G._AUL2_BUS
-        local meta = bus and type(bus.buffers) == "table" and bus.buffers[sl]
-        if meta and meta.matches and not meta.matches(meta, obj) then meta = nil end
+    if tc_material == 1 or tc_material == 2 then
+        ref_buf = require("aul2box").external_map(obj,tc_material == 2 and tc_layer or tc_file) or ref_buf
+    elseif sl >= 1 then
+        local meta = require("aul2box").bus.render_buffer(obj, sl)
         if meta and type(meta.name) == "string" then
             ref_buf = meta.name
         end
@@ -5042,73 +5496,126 @@ obj.pixelshader("ps_tone_curve_suite", "object", { "object", ref_buf }, cb, "cop
 --group@grp_mx:行列設定,true
 --hide@grp_mx:cm_mode~=0
 --track@cm_m00:赤←赤,-300,300,110,1
+--hide@cm_m00:cm_mode~=0
 --track@cm_m01:赤←緑,-300,300,4,1
+--hide@cm_m01:cm_mode~=0
 --track@cm_m02:赤←青,-300,300,-4,1
+--hide@cm_m02:cm_mode~=0
 --track@cm_m03:赤補正,-100,100,0,0.5
+--hide@cm_m03:cm_mode~=0
 --track@cm_m10:緑←赤,-300,300,0,1
+--hide@cm_m10:cm_mode~=0
 --track@cm_m11:緑←緑,-300,300,100,1
+--hide@cm_m11:cm_mode~=0
 --track@cm_m12:緑←青,-300,300,0,1
+--hide@cm_m12:cm_mode~=0
 --track@cm_m13:緑補正,-100,100,0,0.5
+--hide@cm_m13:cm_mode~=0
 --track@cm_m20:青←赤,-300,300,-4,1
+--hide@cm_m20:cm_mode~=0
 --track@cm_m21:青←緑,-300,300,4,1
+--hide@cm_m21:cm_mode~=0
 --track@cm_m22:青←青,-300,300,90,1
+--hide@cm_m22:cm_mode~=0
 --track@cm_m23:青補正,-100,100,0,0.5
+--hide@cm_m23:cm_mode~=0
 --check@cm_mono:単色出力,0
+--hide@cm_mono:cm_mode~=0
 --group@grp_bw:6軸白黒,true
 --hide@grp_bw:cm_mode~=1
 --track@cm_wr:赤軸,-200,300,40,1
+--hide@cm_wr:cm_mode~=1
 --track@cm_wy:黄軸,-200,300,60,1
+--hide@cm_wy:cm_mode~=1
 --track@cm_wg:緑軸,-200,300,40,1
+--hide@cm_wg:cm_mode~=1
 --track@cm_wc:水軸,-200,300,60,1
+--hide@cm_wc:cm_mode~=1
 --track@cm_wb:青軸,-200,300,20,1
+--hide@cm_wb:cm_mode~=1
 --track@cm_wm:紫軸,-200,300,80,1
+--hide@cm_wm:cm_mode~=1
 --track@cm_bwg:ガンマ,0.2,4,1.0,0.02
+--hide@cm_bwg:cm_mode~=1
 --color@cm_bwt:着色色,0xd8b88c
+--hide@cm_bwt:cm_mode~=1
 --track@cm_bws:着色強,0,100,0,0.5
+--hide@cm_bws:cm_mode~=1
 --group@grp_sel:特定色換,true
 --hide@grp_sel:cm_mode~=2
 --color@cm_c1:対象色,0xe04040
+--hide@cm_c1:cm_mode~=2
 --color@cm_c2:置換色,0x3090f0
+--hide@cm_c2:cm_mode~=2
 --track@cm_hw:色相幅,1,180,28,0.5
+--hide@cm_hw:cm_mode~=2
 --track@cm_sw:彩度幅,5,100,60,0.5
+--hide@cm_sw:cm_mode~=2
 --track@cm_lw:明度幅,5,100,75,0.5
+--hide@cm_lw:cm_mode~=2
 --track@cm_sf:境界柔度,1,60,14,0.5
+--hide@cm_sf:cm_mode~=2
 --track@cm_rh:色相反映,0,100,100,0.5
+--hide@cm_rh:cm_mode~=2
 --track@cm_rs:彩度反映,0,100,60,0.5
+--hide@cm_rs:cm_mode~=2
 --track@cm_rl:明度反映,0,100,35,0.5
+--hide@cm_rl:cm_mode~=2
 --check@cm_smk:領域確認,0
+--hide@cm_smk:cm_mode~=2
 --group@grp_sh:CH入替,true
 --hide@grp_sh:cm_mode~=3
 --select@cm_chr:出力R=2,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--hide@cm_chr:cm_mode~=3
 --select@cm_chg:出力G=1,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--hide@cm_chg:cm_mode~=3
 --select@cm_chb:出力B=0,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--hide@cm_chb:cm_mode~=3
 --select@cm_cha:出力A=3,赤=0,緑=1,青=2,α=3,輝度=4,固定1=5,固定0=6,反転R=7,反転G=8,反転B=9,色相H=10,彩度S=11,明度V=12
+--hide@cm_cha:cm_mode~=3
 --group@grp_bp:帯域閾値,true
 --hide@grp_bp:cm_mode~=4
 --select@cm_bpm:判定軸=0,輝度=0,赤=1,緑=2,青=3,彩度=4
+--hide@cm_bpm:cm_mode~=4
 --track@cm_bplo:下限,0,100,25,0.5
+--hide@cm_bplo:cm_mode~=4
 --track@cm_bphi:上限,0,100,75,0.5
+--hide@cm_bphi:cm_mode~=4
 --track@cm_bpsf:境界柔,0,40,4,0.5
+--hide@cm_bpsf:cm_mode~=4
 --check@cm_bpinv:帯域反転,0
+--hide@cm_bpinv:cm_mode~=4
 --color@cm_bpc:置換先色,0x00e0ff
+--hide@cm_bpc:cm_mode~=4
 --track@cm_bpa:置換α,0,100,100,0.5
+--hide@cm_bpa:cm_mode~=4
 --group@grp_ref:基準色変,true
 --hide@grp_ref:cm_mode~=5
 --select@cm_rfm:計算法=0,差分移行=0,RGB距離=1,知覚距離=2
+--hide@cm_rfm:cm_mode~=5
 --color@cm_rfc1:基準色,0x4080c0
+--hide@cm_rfc1:cm_mode~=5
 --color@cm_rfc2:目標色,0xf0a040
+--hide@cm_rfc2:cm_mode~=5
 --track@cm_rfsc:距離倍率,10,400,100,1
+--hide@cm_rfsc:cm_mode~=5
 --track@cm_rfof:補正,-100,100,0,0.5
+--hide@cm_rfof:cm_mode~=5
 --group@grp_bs:ビット循環,true
 --hide@grp_bs:cm_mode~=6
 --select@bs_type:方式=0,CH別8bit=0,24bit連結=1
+--hide@bs_type:cm_mode~=6
 --track@bs_r:赤シフト,-7,7,1,1
+--hide@bs_r:cm_mode~=6
 --hide@bs_r:bs_type~=0
 --track@bs_g:緑シフト,-7,7,2,1
+--hide@bs_g:cm_mode~=6
 --hide@bs_g:bs_type~=0
 --track@bs_b:青シフト,-7,7,3,1
+--hide@bs_b:cm_mode~=6
 --hide@bs_b:bs_type~=0
 --track@bs_24bit:24bitシフト,-23,23,4,1
+--hide@bs_24bit:cm_mode~=6
 --hide@bs_24bit:bs_type~=1
 --[[pixelshader@ps_color_domain_mixer:
 Texture2D src : register(t0);
@@ -5423,31 +5930,83 @@ obj.pixelshader("ps_color_domain_mixer", "object", "object", {
 --group@grp_eq:均等化設定,true
 --hide@grp_eq:ac_mode~=0
 --select@ac_eqm:対象空間=0,輝度=0,HSV明度=1,RGB独立=2
+--hide@ac_eqm:ac_mode~=0
 --track@ac_clip:制限率,0,100,35,0.5
+--hide@ac_clip:ac_mode~=0
 --group@grp_sh:明暗設定,true
 --hide@grp_sh:ac_mode~=1
 --track@ac_sh:暗部復元,0,100,45,0.5
+--hide@ac_sh:ac_mode~=1
 --track@ac_hi:明部抑制,0,100,35,0.5
+--hide@ac_hi:ac_mode~=1
 --track@ac_shrad:ぼかし幅,2,64,16,0.5
+--hide@ac_shrad:ac_mode~=1
 --track@ac_shsat:彩度補正,-50,100,15,0.5
+--hide@ac_shsat:ac_mode~=1
 --group@grp_bi:照明均一,true
 --hide@grp_bi:ac_mode~=2
 --track@ac_brad:平滑半径,4,64,24,0.5
+--hide@ac_brad:ac_mode~=2
 --track@ac_bstr:均一強度,0,200,100,1
+--hide@ac_bstr:ac_mode~=2
 --track@ac_bvar:分散正規,0,100,30,0.5
+--hide@ac_bvar:ac_mode~=2
 --track@ac_boff:明度補正,-50,50,0,0.5
+--hide@ac_boff:ac_mode~=2
 --group@grp_gr:粒状設定,true
 --hide@grp_gr:ac_mode~=3
 --select@ac_gtype:粒種=0,点描2色=0,輝度粒状=1,色彩粒状=2
+--hide@ac_gtype:ac_mode~=3
 --track@ac_gstr:粒強度,0,100,45,0.5
+--hide@ac_gstr:ac_mode~=3
 --track@ac_gsz:粒子径,1,16,1.5,0.1
+--hide@ac_gsz:ac_mode~=3
 --track@ac_gcon:粒対比,0.2,3,1.1,0.02
+--hide@ac_gcon:ac_mode~=3
 --color@ac_gc1:暗粒色,0x101218
+--hide@ac_gc1:ac_mode~=3
 --hide@ac_gc1:ac_gtype~=0
 --color@ac_gc2:明粒色,0xf8f4e8
+--hide@ac_gc2:ac_mode~=3
 --hide@ac_gc2:ac_gtype~=0
 --check@ac_ganim:時間連動,1
+--hide@ac_ganim:ac_mode~=3
 --track@ac_gsd:シード,0,9999,1,1
+--hide@ac_gsd:ac_mode~=3
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:ac_mode~=3
+--hide@grp_easing:ac_ganim==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:ac_mode~=3
+--hide@ease_mode:ac_ganim==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ac_mode~=3
+--hide@ease_pick:ac_ganim==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ac_mode~=3
+--hide@ease_id:ac_ganim==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ac_mode~=3
+--hide@ease_slot:ac_ganim==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ac_mode~=3
+--hide@ease_x1:ac_ganim==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ac_mode~=3
+--hide@ease_y1:ac_ganim==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ac_mode~=3
+--hide@ease_x2:ac_ganim==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ac_mode~=3
+--hide@ease_y2:ac_ganim==0
+--hide@ease_y2:ease_mode~=3
 --[[computeshader@cs_auto_hist:
 Texture2D<float4> src : register(t0);
 RWTexture2D<float4> outCdf : register(u0);
@@ -5853,6 +6412,16 @@ float4 ps_auto_spatial_grain(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 and ac_mode == 3 and ac_ganim ~= 0 then
+    local B = require("aul2box")
+    local motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -6034,7 +6603,7 @@ elseif mode == 1 or mode == 2 then
 else
     local r1, g1, b1 = hex_to_rgb(ac_gc1)
     local r2, g2, b2 = hex_to_rgb(ac_gc2)
-    local fseed = (ac_ganim and ac_ganim ~= 0) and safe_num(obj.frame, 0.0, 1e6, 0.0) or 0.0
+    local fseed = (ac_ganim and ac_ganim ~= 0) and safe_num(motion_frame, 0.0, 1e6, 0.0) or 0.0
     obj.pixelshader("ps_auto_spatial_grain", "object", { "object", "object" }, {
         3.0, mix_v,
         safe_int(ac_gtype, 0, 2, 0),
@@ -6060,21 +6629,33 @@ end
 --group@grp_adapt:馴染み設定,true
 --hide@grp_adapt:am_role==1
 --track@am_mix:馴染み率,0,100,45,0.5
+--hide@am_mix:am_role==1
 --track@am_luma:明度同化,0,100,30,0.5
+--hide@am_luma:am_role==1
 --track@am_neut:無彩色化,0,100,0,0.5
+--hide@am_neut:am_role==1
 --track@am_rim:逆光強度,0,200,55,0.5
+--hide@am_rim:am_role==1
 --track@am_rwid:逆光幅,1,48,10,0.5
+--hide@am_rwid:am_role==1
 --check@am_rcust:逆光色指,0
+--hide@am_rcust:am_role==1
 --color@am_rcol:逆光色,0xffe8c8
+--hide@am_rcol:am_role==1
 --hide@am_rcol:am_rcust==0
 --group@grp_roi:取得領域,true
 --hide@grp_roi:am_role~=1
 --track@am_rx:中心X,-2000,2000,0,1
+--hide@am_rx:am_role~=1
 --track@am_ry:中心Y,-2000,2000,0,1
+--hide@am_ry:am_role~=1
 --trackgroup@am_rx,am_ry:取得中心
 --track@am_rw:取得幅,16,2000,240,2
+--hide@am_rw:am_role~=1
 --track@am_rh:取得高,16,2000,240,2
+--hide@am_rh:am_role~=1
 --check@am_rshow:枠表示,1
+--hide@am_rshow:am_role~=1
 --[[pixelshader@ps_amb_alpha_blur:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -6402,10 +6983,10 @@ if role == 2 then
     end
 else
     -- Auto-read shared cache slot or live framebuffer
-    local src_bg = nil
-    if buf_id >= 1 and type(_G._AUL2_BUS.buffers) == "table" and type(_G._AUL2_BUS.buffers[buf_id]) == "table" then
-        src_bg = _G._AUL2_BUS.buffers[buf_id].name
-    end
+    local Bus = require("aul2box").bus
+    local shared = buf_id >= 1 and Bus.render_buffer(obj, buf_id)
+    local default = is_filter and Bus.render_buffer(obj, 1)
+    local src_bg = shared and shared.name
     if not src_bg and not is_filter and type(obj.copybuffer) == "function" then
         local ok_fb, res_fb = pcall(obj.copybuffer, "cache:aul2_amb_bg", "framebuffer")
         if ok_fb and res_fb ~= false then
@@ -6427,8 +7008,8 @@ else
         hiR  = safe_num(st_f.hr, 0.0, 1.0, 0.9)
         hiG  = safe_num(st_f.hg, 0.0, 1.0, 0.88)
         hiB  = safe_num(st_f.hb, 0.0, 1.0, 0.85)
-    elseif is_filter and type(_G._AUL2_BUS.buffers) == "table" and type(_G._AUL2_BUS.buffers[1]) == "table" and type(_G._AUL2_BUS.buffers[1].name) == "string" then
-        bg_tex = _G._AUL2_BUS.buffers[1].name
+    elseif default then
+        bg_tex = default.name
         has_bg_tex = 1.0
         local ar, ag, ab, hhr, hhg, hhb = sample_ambient_stats_ffi(bg_tex)
         if ar then

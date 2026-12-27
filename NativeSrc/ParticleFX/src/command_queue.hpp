@@ -13,7 +13,38 @@ enum class VolOp : uint32_t {
     MlsMpm2D,
 };
 
+// Paired with Field in pt_field.hlsl. Coordinates and velocities are in object pixels.
+struct alignas(16) ParticleField {
+    uint32_t count{}, seed{}, source{}, sprite{};
+    float width{}, height{}, time{}, lifetime{};
+    float rate{}, stagger{}, batch{}, radius{};
+    float speed{}, accel{}, direction{}, spread{};
+    float jitter_speed{}, jitter_life{}, jitter_size{}, jitter_alpha{};
+    float jitter_rot{}, jitter_gravity{}, jitter_wind{}, opacity{};
+    float wind{}, gravity{}, drag{}, vortex{};
+    float turbulence{}, frequency{}, attraction{}, depth{};
+    float origin_x{}, origin_y{}, target_x{}, target_y{};
+    float size{}, end_size{}, fade_in{}, fade_out{};
+    float rgb_a[3]{}, gain{};
+    float rgb_b[3]{}, release{};
+    float threshold{}, luma_z{}, edge_width{}, edge_opacity{};
+    float reach{}, face_opacity{}, specular{}, rotation{};
+    uint32_t grid_x{}, grid_y{}, sorted{}, draw_pass{};
+    uint32_t points{}, graph{}, sampling{}, sample_columns{};
+    float scale_x{}, scale_y{}, luma_size{};
+    uint32_t binary_alpha{};
+    uint32_t depth_mode{}, depth_source{}, reflection{}, collision_steps{};
+    float plane_depth{}, units_per_pixel{}, depth_bias{}, softness{};
+    float reflectivity{}, roughness{}, yaw{}, max_mip{};
+    float basis[3][4]{};
+    float focal_px{}, light_gain{}, radius_px{}, restitution{};
+    float friction{}, step_sec{}, focus_z{}, lens_blur{};
+    uint32_t hash_mask{}, iteration{}, env_source{}, reserved{};
+};
+static_assert(sizeof(ParticleField) == 416);
+
 struct ParticleParams {
+    ParticleField field{};
     int64_t  sim_id           = 1;
     int      width            = 0;
     int      height           = 0;
@@ -62,6 +93,8 @@ struct ParticleParams {
 };
 
 struct VolCloudsParams {
+    int source_mode = 0;
+    bool use_ext_depth = false;
     int   width            = 0;
     int   height           = 0;
     float coverage         = 0.55f;
@@ -83,6 +116,8 @@ struct VolCloudsParams {
 };
 
 struct VolFireSmokeParams {
+    int source_mode = 0;
+    bool use_ext_depth = false;
     int   width            = 0;
     int   height           = 0;
     int   sub_mode         = 0;
@@ -100,6 +135,7 @@ struct VolFireSmokeParams {
 };
 
 struct VolFogRaysParams {
+    int source_mode = 0;
     int   width            = 0;
     int   height           = 0;
     float fog_density      = 0.35f;
@@ -120,6 +156,7 @@ struct VolFogRaysParams {
 };
 
 struct Mpm2DParams {
+    float source_follow = 0.f;
     int64_t  sim_id          = 1;
     int      width           = 0;
     int      height          = 0;

@@ -359,7 +359,8 @@ local function step_world_bus(world, target_frame, fps)
     local has_kin = false
     local cur_ep = world.frame_epoch
     for id, sp in pairs(specs) do
-        if raw_type(sp) ~= "table" or (cur_ep and sp.epoch and (cur_ep - sp.epoch) > 2) then
+        if raw_type(sp) ~= "table" or sp.scene_id ~= cfg.scene_id
+            or (cur_ep and sp.epoch and (cur_ep - sp.epoch) > 2) then
             specs[id] = nil
         else
             n_ids = n_ids + 1; ids[n_ids] = id

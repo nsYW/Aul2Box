@@ -31,6 +31,8 @@
 --hide@morph_weight:model_type~=5
 --group:Camera & AviUtl2 Sync,true
 --check@sync_camera:Sync AviUtl2 Camera,true
+--check@host_mesh:Draw Mesh in AviUtl2,true
+--hide@host_mesh:sync_camera==0
 --track@cam_scale:Camera Scale (px/u),16,2048,256,1
 --hide@cam_scale:sync_camera==0
 --track@cam_yaw:Orbit Yaw,-360,360,25,0.5
@@ -73,7 +75,30 @@
 --check@weighted_oit:Weighted blended transparency,false
 --check@exact_oit:Per-sample depth-sorted transparency,false
 
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and B and B.motion_time then
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local params = B and B.native_params or function(t) return t end
 local w = math.max(64, math.min(4096, math.floor(canvas_w)))
 local h = math.max(64, math.min(4096, math.floor(canvas_h)))
@@ -113,13 +138,14 @@ local req = {
     ty                  = ty,
     tz                  = tz,
     rx                  = rx,
-    ry                  = ry + auto_spin * obj.time,
+    ry                  = ry + auto_spin * motion_time,
     rz                  = rz,
     scale               = scale,
-    anim_time           = obj.time * anim_speed,
+    anim_time           = motion_time * anim_speed,
     dq_twist            = dq_twist,
     morph_weight        = morph_weight,
     sync_camera         = sync_camera,
+    host_mesh           = sync_camera and host_mesh,
     cam_scale           = cam_scale,
     cam_yaw             = cam_yaw,
     cam_pitch           = cam_pitch,
@@ -151,6 +177,7 @@ local req = {
     exposure_ev         = exposure_ev,
 }
 
+if B and B.mesh_camera then B.mesh_camera(obj,req) end
 local tok = s3d.prepare_render(params(req))
 if type(tok) == "number" and tok > 0 then
     local ok = pcall(obj.effect, "Mesh3D::Dispatch", "token", tok)

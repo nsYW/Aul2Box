@@ -4,13 +4,36 @@
 --track1:速さ,0,100,25
 --track2:中心幅,0,500,100
 --color:0xffffff
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+local clock_rate = obj.time > 1e-9 and motion_time / obj.time or 1
 local sw, sh = obj.screen_w, obj.screen_h
 local l = (sw < sh) and sw or sh
 local w = obj.track2
 if w > l * 0.5 then w = l * 0.5 end
 w = math.floor(w * 0.5)
 obj.load("figure", "四角形", color, l)
-obj.effect("ノイズ", "速度Y", -obj.track1, "周期X", 20, "周期Y", 0.1, "しきい値", 100 - obj.track0)
+obj.effect("ノイズ", "速度Y", -obj.track1 * clock_rate, "周期X", 20, "周期Y", 0.1, "しきい値", 100 - obj.track0)
 if w > 0 then
 	obj.effect("クリッピング", "上", w, "下", w)
 	obj.effect("ぼかし", "範囲", w, "縦横比", -100)
@@ -60,7 +83,29 @@ if vn > 0 then obj.drawpoly(verts, a) end
 --track2:サイズ,1,256,34
 --track3:表示形式,0,7,0,1
 --dialog:フォント名,font="MS UI Gothic";文字色/col,col1=0xffffff;影・縁色/col,col2=0x000000;装飾タイプ,deco=0;
-local sec = obj.track0 + obj.time * obj.track1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+local sec = obj.track0 + motion_time * obj.track1
 local mode = math.floor(obj.track3)
 local str
 if mode == 1 then
@@ -95,6 +140,31 @@ obj.load("text", str)
 --track1:方向Y,-2000,2000,300
 --track2:サイズ,10,1000,230
 --dialog:光芒強さ,c_alp=0.5;虹輪強さ,r_alp=0.6;光輪強さ,l_alp=0.15;光芒長さ,c_len=1.3;光芒数,c_num=30;光芒拡大率,c_zoom=1.1;光輪拡大率,l_zoom=1.0;虹輪拡大率,r_zoom=1.2;虹輪開閉率,r_open=1.1;虹輪数,r_cnt=1;光芒変化速度,speed=0.2;点滅,blink=0.2;光芒色/col,f_col=0xffffff;形状/fig,f_fig="円";形状角度,f_rot=20;光輪ｽｸﾘｰﾝ合成/chk,l_blend=0;
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+	motion_frame = math.floor(motion_time * obj.framerate + 0.5)
+end
+local clock_rate = obj.time > 1e-9 and motion_time / obj.time or 1
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
 local math_sin = math.sin
@@ -119,7 +189,7 @@ local c_zoom_s = _clamp_fin(c_zoom, 0.01, 20, 1.1)
 local clen_s = _clamp_fin(clen, 0.01, 20, 1.3)
 local inv_h = 0.01
 local al = math.max(_clamp_fin(obj.getvalue("alpha"), 0, 1, 1) * 1.5 - 0.5, 0)
-local rnd_f = (ok_mlib and mlib.rand01) and mlib.rand01((obj.id or obj.layer or 1) * 53, obj.frame, 19) or (obj.rand(0, 1000) * 0.001)
+local rnd_f = (ok_mlib and mlib.rand01) and mlib.rand01((obj.id or obj.layer or 1) * 53, motion_frame, 19) or (obj.rand(0, 1000) * 0.001)
 local alpha = rnd_f + (1.0 - _clamp_fin(blink, 0, 1, 0.2))
 if alpha > 1.0 then alpha = 1.0 elseif alpha < 0.0 then alpha = 0.0 end
 obj.setoption("blend", 1)
@@ -137,7 +207,7 @@ end
 if cnum > 0 then
 	r = _clamp_fin(w * 2.0 * c_zoom_s * clen_s, 1, 4000, 400)
 	obj.load("figure", "四角形", f_col, r)
-	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - cnum, "速度Y", -speed)
+	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - cnum, "速度Y", -speed * clock_rate)
 	obj.effect("境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
 	obj.effect("クリッピング", "上", r / 2.5)
 	obj.effect("極座標変換")
@@ -234,6 +304,29 @@ obj.setoption("focus_mode", "fixed_size")
 --track3:傾き,0,90,0
 --dialog:色/col,col=0xffffff;空気遠近,pers=100;形状,freq=4;変化速度,trans=1;解像度,res=30;位置補正,adjust=25
 --check@classic_cloud:旧3層ノイズ,0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+local clock_rate = obj.time > 1e-9 and motion_time / obj.time or 1
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -274,7 +367,7 @@ if (not classic_cloud or classic_cloud == 0) and obj.pixelshader and obj.clearbu
 	local f_eff = math_max(0.25, freq * 1.35)
 	obj.pixelshader("ps_cloud_au2", "object", nil, {
 		cr / 255.0, cg / 255.0, cb / 255.0, obj.track2 * 0.01,
-		f_eff, f_eff, obj.time, trans,
+		f_eff, f_eff, motion_time, trans,
 		vx1, vy1, vx2, vy2, vx3, vy3,
 		pers, 0.0
 	}, "copy")
@@ -282,21 +375,22 @@ if (not classic_cloud or classic_cloud == 0) and obj.pixelshader and obj.clearbu
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 else
 	local size = sw * r_res * 0.01
+	local change = trans * clock_rate
 	local frq = freq * 25.0 / r_res
 	local by = size * (100.0 - pers) * 0.01
 	local cl = 100.0 - obj.track2
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx1, "速度Y", vy1, "変化速度", trans * 1.5, "周期X", frq * 2.0, "周期Y", frq * 0.5, "しきい値", cl)
+	obj.effect("ノイズ", "速度X", vx1 * clock_rate, "速度Y", vy1 * clock_rate, "変化速度", change * 1.5, "周期X", frq * 2.0, "周期Y", frq * 0.5, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx2, "速度Y", vy2, "変化速度", trans * 2.0, "周期X", frq * 1.5, "周期Y", frq * 0.75, "しきい値", cl)
+	obj.effect("ノイズ", "速度X", vx2 * clock_rate, "速度Y", vy2 * clock_rate, "変化速度", change * 2.0, "周期X", frq * 1.5, "周期Y", frq * 0.75, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 	obj.load("figure", "四角形", col, size)
-	obj.effect("ノイズ", "速度X", vx3, "速度Y", vy3, "変化速度", trans, "周期X", frq, "周期Y", frq, "しきい値", cl)
+	obj.effect("ノイズ", "速度X", vx3 * clock_rate, "速度Y", vy3 * clock_rate, "変化速度", change, "周期X", frq, "周期Y", frq, "しきい値", cl)
 	obj.effect("斜めクリッピング", "中心Y", by, "ぼかし", size)
 	obj.oy = oy
 	obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
@@ -479,6 +573,28 @@ float4 ps_cloud_au2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 --track2:広がり,0,50,12
 --track3:奥行き,0,50,20
 --dialog:サイズ,size=20;色/col,col=0xddddff;図形名/fig,name="円";フェードイン時間,f_in=0.15;フェードアウト時間,f_out=0.15;
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local sz_star = (size == size and size ~= math.huge and size ~= -math.huge) and math.max(1, math.min(1024, size)) or 20
@@ -503,7 +619,7 @@ if abs_s > 0 then
 	fin = fin * abs_s
 	fout = fout * abs_s
 end
-local st = s * obj.time
+local st = s * motion_time
 local inv_n = (n > 0) and (1.0 / n) or 1.0
 local wv, hv = w * v, h * v
 local d1024 = d * 1024.0
@@ -537,6 +653,28 @@ end
 --track2:方向,-50,50,0
 --track3:ゆらぎ幅,0,20,2
 --dialog:サイズ,size=15;色/col,col=0xffffff;図形名/fig,name="円";ゆらぎ速度,f_speed=2;奥行き,depth=15;単一オブジェクト化/chk,collect=0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local math_sin = math.sin
@@ -556,9 +694,9 @@ local n = obj.track0
 if n ~= n or n == math.huge or n == -math.huge or n < 0 then n = 0 elseif n > 4096 then n = 4096 end
 n = math_floor(n)
 local inv_n = (n > 0) and (1.0 / n) or 1.0
-local s = obj.track1 * 0.1 * obj.time
+local s = obj.track1 * 0.1 * motion_time
 local sp = obj.track2 * obj.w
-local fs = f_speed * obj.time * (TWO_PI * 0.1)
+local fs = f_speed * motion_time * (TWO_PI * 0.1)
 local fw = obj.track3 * obj.w
 local xs, xe = -w, w
 if sp < 0 then xe = xe - sp else xs = xs - sp end
@@ -601,6 +739,28 @@ end
 --track2:方向,-100,100,40
 --track3:拡散,0,100,20
 --dialog:長さ,size=4;色/col,col=0xffffff;奥行き,depth=10;単一オブジェクト化/chk,collect=0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local math_atan2 = math.atan2
@@ -625,7 +785,7 @@ n = math_floor(n)
 local inv_n = (n > 0) and (1.0 / n) or 1.0
 local sp = obj.track2 * obj.w
 local fw = obj.track3 * obj.w
-local st = s * obj.time
+local st = s * motion_time
 local w = obj.screen_w * 0.5 + obj.w + fw
 local h = obj.screen_h * 0.5 + obj.h
 local h2 = h * 2.0
@@ -671,6 +831,28 @@ end
 --track3:形状,0,6,0,1
 --dialog:色/col,color=0xffffff;回転速度,rot=50;ランダム色/chk,rc=0;
 --check@classic_scatter:旧配置,0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 local legacy = classic_scatter and classic_scatter ~= 0
 local random_color = rc == true or rc == 1
 local ok_mlib, mlib = pcall(require, "aul2box")
@@ -700,7 +882,7 @@ local function rndcol(index)
 	end
 	obj.effect("単色化", "色", c)
 end
-local rot_s = (rot or 50) * obj.time
+local rot_s = (rot or 50) * motion_time
 local mode = math_floor((obj.track3 == obj.track3) and obj.track3 or 0)
 local range = ((obj.track1 == obj.track1 and obj.track1 ~= math.huge and obj.track1 ~= -math.huge) and obj.track1 or 4000) * 0.001
 local count = obj.track0
@@ -819,6 +1001,29 @@ end
 --track2:固定速度,0,100,0,0.01
 --track3:描画間隔,0,400,10
 --dialog:色/col,col=0xffffff;先端図形/fig,fig="三角形";先端位置補正(%),f_pos=70;最小間隔(dot),min_step=2;主線描画(%),c_size=100;補助描画(%),l_size=0;
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+	motion_time = math.max(0, math.min(obj.totaltime, motion_time))
+end
 local math_sqrt = math.sqrt
 local math_sin = math.sin
 local math_cos = math.cos
@@ -850,7 +1055,7 @@ local x1, y1 = ex, ey
 local sx, sy = ex, ey
 local c_rad = w2 * c_size * 0.01
 local l_rad = w2 * l_size * 0.01
-local cur_time = obj.time
+local cur_time = motion_time
 local tot_time = obj.totaltime
 local outer_iter = 0
 local lverts, lvn = {}, 0
@@ -912,7 +1117,11 @@ if fix_spd > 0 then
 	t = (n > 1e-12) and ((f - l / n) * inv_fps) or (f * inv_fps)
 else
 	t = cur_time
-	x0, y0 = base_x, base_y
+	if motion_time == obj.time then
+		x0, y0 = base_x, base_y
+	else
+		x0, y0 = obj.getvalue("x", t), obj.getvalue("y", t)
+	end
 end
 lvn = lvn + 1
 lverts[lvn] = { x0 - w2, y0 - h2, 0, x0 + w2, y0 - h2, 0, x0 + w2, y0 + h2, 0, x0 - w2, y0 + h2, 0, 0, 0, ow, 0, ow, oh, 0, oh }
@@ -1445,6 +1654,31 @@ obj.setoption("focus_mode", "fixed_size")
 --track2:光芒数,0,100,35
 --track3:水平光芒,0,2000,800
 --dialog:光芒強さ,c_alp=0.5;光芒変化速度,speed=0.2;点滅,blink=0.1;水平光芒高さ,h_len=0.1;水平光芒数,h_num=1;光芒色/col,f_col=0x9999ff;
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+	motion_frame = math.floor(motion_time * obj.framerate + 0.5)
+end
+local clock_rate = obj.time > 1e-9 and motion_time / obj.time or 1
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
 local math_sin = math.sin
@@ -1455,7 +1689,7 @@ if hnum ~= hnum or hnum < 1 then hnum = 1 elseif hnum > 8 then hnum = 8 end
 local w = (obj.track0 == obj.track0 and obj.track0 ~= math.huge and obj.track0 ~= -math.huge) and math.max(1, math.min(2000, obj.track0)) or 300
 local al = math.max(obj.getvalue("alpha") * 1.5 - 0.5, 0)
 local zm = obj.getvalue("zoom") * 0.01
-local rnd_f = (ok_mlib and mlib.rand01) and mlib.rand01((obj.id or obj.layer or 1) * 59, obj.frame, 23) or (obj.rand(0, 1000) * 0.001)
+local rnd_f = (ok_mlib and mlib.rand01) and mlib.rand01((obj.id or obj.layer or 1) * 59, motion_frame, 23) or (obj.rand(0, 1000) * 0.001)
 local alpha = rnd_f + (1.0 - blink)
 if alpha > 1.0 then alpha = 1.0 elseif alpha < 0.0 then alpha = 0.0 end
 obj.setoption("blend", "add")
@@ -1474,7 +1708,7 @@ if obj.track2 == obj.track2 and obj.track2 > 0 then
 	local t1_fl = (obj.track1 == obj.track1 and obj.track1 ~= math.huge and obj.track1 ~= -math.huge) and math.max(0, math.min(500, obj.track1)) or 85
 	r = math.max(1, math.min(4000, w * 2.0 * t1_fl * 0.01))
 	obj.load("figure", "四角形", f_col, r)
-	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - obj.track2, "速度Y", -speed)
+	obj.effect("ノイズ", "type", 2, "周期X", 50, "周期Y", 0, "しきい値", 100 - obj.track2, "速度Y", -speed * clock_rate)
 	obj.effect("境界ぼかし", "範囲", math.min(2000, r), "縦横比", -100)
 	obj.effect("クリッピング", "上", r / 2.5)
 	obj.effect("極座標変換")
@@ -1518,6 +1752,29 @@ obj.setoption("focus_mode", "fixed_size")
 --track2:波紋,0,100,30
 --track3:傾き,0,90,0
 --dialog:色/col,col=0x005ab4;波紋幅,hw=5;波紋位置,cl=300;波紋速度,hs=20;水平境界ぼかし,hb=5;解像度,res=50;位置補正,adjust=25
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+	motion_time = require("aul2box").motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+local clock_rate = obj.time > 1e-9 and motion_time / obj.time or 1
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -1538,13 +1795,13 @@ local ey = y - sin_t * w
 local sp = obj.track0 * 0.1
 local r_dir = obj.track1 * (math_pi / 180.0)
 local sin_d, cos_d = math_sin(r_dir), math_cos(r_dir)
-local vx, vy = -sin_d * sp, cos_d * sp
+local vx, vy = -sin_d * sp * clock_rate, cos_d * sp * clock_rate
 local cx, cy = -sin_d * size * cl * 0.01, cos_d * size * cl * 0.01
 local lw, lh = size * 0.0125, size * 0.25
 local clip_y = size * 0.5 - hb
 
 obj.load("figure", "四角形", col, size)
-obj.effect("ノイズ", "強さ", 120, "速度X", vx * 0.5, "速度Y", vy * 0.5, "変化速度", 4, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1, "mode", 1)
+obj.effect("ノイズ", "強さ", 120, "速度X", vx * 0.5, "速度Y", vy * 0.5, "変化速度", 4 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1, "mode", 1)
 obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "ランダム振幅", 1)
 obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
 obj.effect("斜めクリッピング", "中心Y", clip_y, "ぼかし", hb)
@@ -1552,8 +1809,8 @@ obj.oy = oy
 obj.drawpoly(-w, sy, sz, w, sy, sz, w, ey, ez, -w, ey, ez, 0, 0, obj.w, 0, obj.w, obj.h, 0, obj.h)
 
 obj.load("figure", "四角形", 0xffffff, size)
-obj.effect("ノイズ", "強さ", 160, "速度X", vx, "速度Y", vy, "変化速度", 10, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1)
-obj.effect("波紋", "中心X", cx, "中心Y", cy, "幅", hw, "高さ", hh, "速度", (sp + 2.0) * hs)
+obj.effect("ノイズ", "強さ", 160, "速度X", vx, "速度Y", vy, "変化速度", 10 * clock_rate, "周期X", freq, "周期Y", freq, "しきい値", 0, "type", 1)
+obj.effect("波紋", "中心X", cx, "中心Y", cy, "幅", hw, "高さ", hh, "速度", (sp + 2.0) * hs * clock_rate)
 obj.effect("ラスター", "横幅", lw, "高さ", lh, "周期", 1, "縦ラスター", 1, "ランダム振幅", 1)
 obj.effect("斜めクリッピング", "中心Y", clip_y, "ぼかし", hb)
 obj.oy = oy

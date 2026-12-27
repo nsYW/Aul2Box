@@ -7,7 +7,7 @@ static const float S3D_TWO_PI = 6.28318530717958647692;
 static const float S3D_EPS    = 1e-6;
 
 static const uint S3D_MAX_BONES  = 512u;
-static const uint S3D_MAX_LIGHTS = 4u;
+static const uint S3D_MAX_LIGHTS = 16u;
 
 bool s3d_isfinite1(float v) {
     return (asuint(v) & 0x7F800000u) != 0x7F800000u;
@@ -69,7 +69,7 @@ cbuffer CBFrame : register(b0) {
     float4   g_ibl_params;       // x=intensity, y=sin_rot, z=cos_rot, w=tonemap_mode
     float4   g_render_params;    // x=shading_mode, y=frame_index, z=anim_time, w=ibl_max_mip
     float4   g_pcss_ao_params;   // x=pcss_light_size_uv, y=shadow_catcher_opacity, z=ao_strength, w=ao_radius
-    uint4    g_light_count;      // x=num_lights, y=has_skinning, z=has_hdri_ibl, w=reserved
+    uint4    g_light_count;      // x=num_lights, y=has_skinning, z=has_hdri_ibl, w=scene shading
 
     S3DLight g_lights[S3D_MAX_LIGHTS];
 };

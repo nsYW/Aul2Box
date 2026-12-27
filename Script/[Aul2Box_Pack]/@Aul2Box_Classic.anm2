@@ -1,6 +1,6 @@
 @旧画像処理
 --information:Aul2Box Classic | Median・Sobel・Laplacian・Mean Shift・Canny
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --filter
 --select@cv_kind:処理=0,メディアンブラー=0,ソーベル=1,ラプラシアン=2,MeanShift=3,Canny=4,ボックスブラー=5,ガウシアンブラー=6,二値化=7,適応的二値化=8,バイラテラルフィルター=9
@@ -122,7 +122,7 @@ if done then obj.putpixeldata("object",data,w,h,"rgba") end
 
 @減色パレット
 --information:Aul2Box Classic | Grid sampler for the next palette application
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --track@pal_count:色数,1,512,16,1
 --track@pal_nx:X分割,1,32,4,1
@@ -167,7 +167,7 @@ end
 
 @相対座標共有
 --information:Aul2Box Classic | DPX / DPY / DPZ / DPRX / DPRY / DPRZ
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --track@relative_layer:対象レイヤー,1,1000,1,1
 local function finite(x, lo, hi, fallback)
@@ -191,7 +191,7 @@ end
 
 @剥ぎコラ
 --information:Aul2Box Classic | 旧版のエイプリルフール表示
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 -- The original plug-in displays a fixed April Fools message for every track setting.
 obj.setfont("",50,4)

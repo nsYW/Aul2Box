@@ -14,8 +14,7 @@ id,legacy_file,legacy_section,relation,current_file,current_section,controls
 12,[93]/@GEN-VERTEX.anm,Render > [Faces],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,gv_style=4
 13,[93]/@GEN-VERTEX.anm,Render > [Line+Dot],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,gv_style=0
 14,[93]/@GEN-VERTEX.anm,Light > Createlight,partial,[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D光源,
-15,[93]/@GetColor-V2R.anm,GCv2[Draw(Mein)],sequence,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,色取得,
-15,[93]/@GetColor-V2R.anm,GCv2[Draw(Mein)],sequence,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,
+15,[93]/@GetColor-V2R.anm,GCv2[Draw(Mein)],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,Draw(Mein),
 16,[93]/@GetColor-V2R.anm,GCv2[Position],sequence,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,色取得,
 16,[93]/@GetColor-V2R.anm,GCv2[Position],sequence,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,
 17,[93]/@GetColor-V2R.anm,GCv2[Scale],sequence,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,色取得,
@@ -28,8 +27,8 @@ id,legacy_file,legacy_section,relation,current_file,current_section,controls
 22,[93]/@GetColor-V2R.anm,GCv2[Field],partial,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,点群変形,
 23,[93]/@GetColor-V2R.anm,GCv2[Depth],partial,[Aul2Box_Pack]/@Aul2Box_Blur.anm2,レンズボケ,
 23,[93]/@GetColor-V2R.anm,GCv2[Depth],partial,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,
-24,[93]/@GetColor-V2R.anm,GCv2[DrawPolygon],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,
-25,[93]/@GetColor-V2R.anm,GCv2[DrawLine],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,3D点群,
+24,[93]/@GetColor-V2R.anm,GCv2[DrawPolygon],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,DrawPolygon,
+25,[93]/@GetColor-V2R.anm,GCv2[DrawLine],candidate,[Aul2Box_Pack]/@Aul2Box_PixelCloud.anm2,DrawLine,
 26,[93]/@GetColor-V2R.anm,GCv2[Light(別ﾚｲﾔーで使用)],sequence,[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D光源,
 26,[93]/@GetColor-V2R.anm,GCv2[Light(別ﾚｲﾔーで使用)],sequence,[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D材質光,
 27,[93]/@GetColor-V2R.anm,マテリアル[Lighting],sequence,[Aul2Box_Pack]/@Aul2Box_Light.anm2,3D光源,

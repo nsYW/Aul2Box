@@ -20,6 +20,7 @@ aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 extern SCRIPT_MODULE_TABLE g_s3d_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_pbr_model;
 extern FILTER_PLUGIN_TABLE g_filter_dispatch;
+extern FILTER_PLUGIN_TABLE g_scene_light,g_scene_output,g_scene_material;
 
 static uint64_t on_cooperative_evict(int pressure_level, void*) {
     try {
@@ -31,6 +32,17 @@ static uint64_t on_cooperative_evict(int pressure_level, void*) {
         return freed;
     } catch (...) {
         return 0;
+    }
+}
+
+static void on_project_load(PROJECT_FILE* project) noexcept {
+    if (!g_gpu_renderer) return;
+    try {
+        const auto* file=project && project->get_project_file_path ? project->get_project_file_path() : nullptr;
+        g_gpu_renderer->load_editor_views(file);
+    } catch (...) {
+        g_gpu_renderer->load_editor_views(nullptr);
+        log_warn(L"Mesh3D: Failed to read project camera positions");
     }
 }
 
@@ -141,7 +153,15 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         if (host->register_filter_plugin) {
             host->register_filter_plugin(&mesh3d::g_filter_pbr_model);
             host->register_filter_plugin(&mesh3d::g_filter_dispatch);
+            if (ver>=mesh3d::kVerCameraSync) {
+                host->register_filter_plugin(&mesh3d::g_scene_light);
+                host->register_filter_plugin(&mesh3d::g_scene_material);
+                host->register_filter_plugin(&mesh3d::g_scene_output);
+            }
         }
+
+        if (ver>=mesh3d::kVerCameraSync && host->register_project_load_handler)
+            host->register_project_load_handler(&mesh3d::on_project_load);
 
         if (host->register_clear_cache_handler) {
             host->register_clear_cache_handler(&mesh3d::on_clear_cache);
@@ -170,6 +190,13 @@ extern "C" ID3D11ShaderResourceView* Mesh3D_GetLastNormalSRV() {
     } catch (...) {
         return nullptr;
     }
+}
+
+extern "C" ID3D11ShaderResourceView* Mesh3D_AcquireIBL(
+        ID3D11Device* dev, const Aul2RenderStamp* stamp, Aul2SceneLighting* out) {
+    try {
+        return mesh3d::g_gpu_renderer ? mesh3d::g_gpu_renderer->acquire_ibl(dev, stamp, out) : nullptr;
+    } catch (...) { return nullptr; }
 }
 
 extern "C" ID3D11ShaderResourceView* Aul2Box_AcquireDepth(

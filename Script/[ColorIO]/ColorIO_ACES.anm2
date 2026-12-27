@@ -13,9 +13,12 @@
 --track@mix_amt:Mix,0,1,1.0,0.01
 --group:1B. Adobe .cube 3D LUT (Tetrahedral),false
 --file@lut_file:3D LUT File (.cube)
+--hide@lut_file:use_aux2==0
 --track@lut_str:LUT Strength,0,1,1.0,0.01
+--hide@lut_str:use_aux2==0
 --hide@lut_str:lut_file==0
 --select@lut_space:LUT Space=0,Post-ODT (Display / Creative)=0,Pre-ODT (ACEScct Working)=1
+--hide@lut_space:use_aux2==0
 --hide@lut_space:lut_file==0
 --group:2. Primary Grading & Tone,true
 --track@exp_ev:Exposure (EV),-8,8,0.0,0.02
@@ -60,9 +63,12 @@
 --track@svl_hi:SatVsLum::Highlight Roll-off,-1,1,0.0,0.01
 --group:5. Live GPU Scopes Tap,false
 --check@send_scopes:Send Frame to Video Scopes Window,false
+--hide@send_scopes:use_aux2==0
 --select@scope_vec:Vectorscope Space=0,Rec.709 Cb/Cr=0,Oklab a/b=1
+--hide@scope_vec:use_aux2==0
 --hide@scope_vec:send_scopes==0
 --check@legacy_peak:Legacy HDR peak and chroma,true
+--hide@legacy_peak:use_aux2==0
 
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
 local raw_type = type

@@ -66,6 +66,8 @@ cbuffer CBMpm2D : register(b0) {
     uint  splat_res;     // 256 or 512
     uint  collect_gw;
     uint  collect_gh;
+    float source_follow;
+    float3 reserved;
 };
 
 // Exact closed-form 2x2 Polar Decomposition F = R * S (9 FLOPs + 1 rsqrt)
@@ -145,6 +147,19 @@ RWStructuredBuffer<MpmParticle>   g_pt_rw         : register(u0);
 RWByteAddressBuffer               g_grid_rw       : register(u1);
 RWStructuredBuffer<float2>        g_gvel_rw       : register(u2);
 RWByteAddressBuffer               g_splat_rw      : register(u3);
+
+// Keep the same particle-to-mask rank as the initial layer emission.
+bool follow_sample(uint idx, out float2 target, out float3 rgb) {
+    target=0; rgb=0;
+    if (source_follow<=0) return false;
+    uint n=min(g_emit_counter.Load(0u),MPM_MAX_EMIT);
+    if (n==0u) return false;
+    uint key=sv_philox4x32_10(uint4(idx,seed,0x114514u,emitter_shape),uint2(0x9E3779B9u,0x85EBCA6Bu)).x;
+    LayerEmitSample s=g_emit_samples[key%n];
+    target=s.uv;
+    rgb=max(float3(sv_unpack_half2(s.rg_h),sv_unpack_half2(s.ba_h).x),0.0f);
+    return true;
+}
 
 [numthreads(64, 1, 1)]
 void cs_mpm_init(uint3 dtid : SV_DispatchThreadID) {
@@ -497,6 +512,14 @@ void cs_mpm_g2p(uint3 dtid : SV_DispatchThreadID) {
         }
     }
 
+    float2 target; float3 sample_rgb;
+    if (follow_sample(idx,target,sample_rgb)) {
+        // Implicit critically damped spring with bounded displacement per substep.
+        float omega=source_follow*38.0;
+        float k=1.0+dt_sub*omega;
+        new_v=(new_v+dt_sub*omega*omega*(target-p.pos))/(k*k);
+        new_v*=min(1.0,0.45*dx/max(dt_sub*length(new_v),1e-7));
+    }
     float2 new_pos = p.pos + dt_sub * new_v;
     new_pos = clamp(new_pos, float2(3.01f * dx, 3.01f * dx), float2(1.0f - 3.01f * dx, 1.0f - 3.01f * dx));
 
@@ -557,6 +580,9 @@ void cs_mpm_splat(uint3 dtid : SV_DispatchThreadID) {
         }
     }
 
+    float2 target; float3 sample_rgb;
+    if (follow_sample(idx,target,sample_rgb)) pcol=lerp(pcol,sample_rgb,source_follow);
+    else if (source_follow>=1.0) return;
     float2 sp = saturate(p.pos) * (sp_res_f - 1.0f);
     int2   ic = int2(floor(sp));
     float2 fr = sp - float2(ic);

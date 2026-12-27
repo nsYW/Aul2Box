@@ -8,75 +8,158 @@
 --group@grp_pt:GPU 100万粒子設定,true
 --hide@grp_pt:vol_mode~=0
 --track@pt_count:粒子数,256,1000000,65536,256
+--hide@pt_count:vol_mode~=0
 --select@pt_emitter:発生形状=2,ポイント爆発=0,3Dボックス=1,フィボナッチ球=2,トーラスリング=3,画像アルファ=4
+--hide@pt_emitter:vol_mode~=0
 --select@pt_attractor:ストレンジ吸引子=1,なし (Curl+重力)=0,Lorenz吸引子=1,Aizawa吸引子=2,Thomas吸引子=3,Halvorsen吸引子=4
+--hide@pt_attractor:vol_mode~=0
 --track@pt_attr_force:吸引子強度,0,10,1.2,0.05
+--hide@pt_attr_force:vol_mode~=0
 --hide@pt_attr_force:pt_attractor==0
 --track@pt_curl_str:3D Curl乱流強度,0,20,1.8,0.05
+--hide@pt_curl_str:vol_mode~=0
 --track@pt_curl_freq:Curl周波数,0.05,8,0.75,0.01
+--hide@pt_curl_freq:vol_mode~=0
 --track@pt_gravity:重力,-25,25,0,0.1
+--hide@pt_gravity:vol_mode~=0
 --track@pt_vortex:放射渦,-20,20,0.4,0.1
+--hide@pt_vortex:vol_mode~=0
 --track@pt_drag:空気抵抗,0,5,0.35,0.01
+--hide@pt_drag:vol_mode~=0
 --select@pt_shape:スプライト形状=0,HDR発光オーブ=0,シネマボケ円=1,速度ストレッチ軌跡=2,4点スパークル=3
+--hide@pt_shape:vol_mode~=0
 --select@pt_blend:合成モード=0,加算HDRグロー(超高速)=0,深度Radixソート透過=1
+--hide@pt_blend:vol_mode~=0
 --track@pt_size:粒子サイズ,0.005,0.5,0.045,0.001
+--hide@pt_size:vol_mode~=0
 --track@pt_hdr:HDR発光ブースト,0.1,16,2.4,0.05
+--hide@pt_hdr:vol_mode~=0
 --color@pt_col_a:開始カラー,0x38ccff
+--hide@pt_col_a:vol_mode~=0
+--hide@pt_col_a:pt_emitter==4
 --color@pt_col_b:終了カラー,0xff3a88
+--hide@pt_col_b:vol_mode~=0
+--hide@pt_col_b:pt_emitter==4
 --track@pt_cam_yaw:カメラYaw,-360,360,0,0.5
+--hide@pt_cam_yaw:vol_mode~=0
 --track@pt_cam_pitch:カメラPitch,-85,85,12,0.5
+--hide@pt_cam_pitch:vol_mode~=0
 --track@pt_orbit_spd:オービット速度(deg/s),-180,180,18,0.5
+--hide@pt_orbit_spd:vol_mode~=0
 --track@pt_cam_dist:カメラ距離,1,40,6.2,0.1
+--hide@pt_cam_dist:vol_mode~=0
 --track@pt_emit_rad:発生半径,0.05,16,1.6,0.05
+--hide@pt_emit_rad:vol_mode~=0
 --track@pt_init_spd:初速,0,20,0.65,0.05
+--hide@pt_init_spd:vol_mode~=0
 --track@pt_life:寿命(秒),0.3,60,6,0.1
+--hide@pt_life:vol_mode~=0
 --track@pt_seed:シード,1,99999,1337,1
+--hide@pt_seed:vol_mode~=0
 --check@pt_floor_en:床バウンス有効,false
+--hide@pt_floor_en:vol_mode~=0
 --track@pt_floor_y:床面Y,-10,10,-2,0.05
+--hide@pt_floor_y:vol_mode~=0
 --hide@pt_floor_y:pt_floor_en==0
 --track@pt_restit:反発係数,0,1,0.65,0.01
+--hide@pt_restit:vol_mode~=0
 --hide@pt_restit:pt_floor_en==0
 --group@grp_clouds:3D ボリュメトリック雲設定,true
 --hide@grp_clouds:vol_mode~=1
 --track@cl_coverage:雲被覆率,0,1,0.55,0.01
+--hide@cl_coverage:vol_mode~=1
 --track@cl_density:雲密度,0,5,1.35,0.05
+--hide@cl_density:vol_mode~=1
 --track@cl_sun_azim:太陽方位角,-180,180,35,0.5
+--hide@cl_sun_azim:vol_mode~=1
 --track@cl_sun_elev:太陽仰角,-5,88,26,0.5
+--hide@cl_sun_elev:vol_mode~=1
 --track@cl_sun_int:太陽HDR強度,0,16,3.4,0.05
+--hide@cl_sun_int:vol_mode~=1
 --track@cl_silver:シルバーライニング,0,2,0.75,0.02
+--hide@cl_silver:vol_mode~=1
 --track@cl_wind:風速,-10,10,1,0.05
+--hide@cl_wind:vol_mode~=1
 --track@cl_alt_bot:雲底高度,120,4000,450,10
+--hide@cl_alt_bot:vol_mode~=1
 --track@cl_alt_thick:雲層厚み,150,4000,900,10
+--hide@cl_alt_thick:vol_mode~=1
 --track@cl_steps:レイマーチ回数,16,96,48,1
+--hide@cl_steps:vol_mode~=1
 --color@cl_sun_col:太陽光色,0xffe6bd
+--hide@cl_sun_col:vol_mode~=1
 --color@cl_sky_col:空色,0x2258c8
+--hide@cl_sky_col:vol_mode~=1
 --track@cl_ev:露出(EV),-6,6,0,0.05
+--hide@cl_ev:vol_mode~=1
 --group@grp_fire:3D ボリュメトリック炎・煙設定,true
 --hide@grp_fire:vol_mode~=2
 --select@fs_submode:現象タイプ=0,ボリュメトリック炎=0,爆発ファイアボール=1,黒煙上昇プルーム=2
+--hide@fs_submode:vol_mode~=2
 --track@fs_temp:黒体温度(K),1200,5500,3600,25
+--hide@fs_temp:vol_mode~=2
 --track@fs_curl:Curl乱流歪み,0,5,1.25,0.05
+--hide@fs_curl:vol_mode~=2
 --track@fs_density:光学密度,0,6,1.65,0.05
+--hide@fs_density:vol_mode~=2
 --track@fs_emit:HDR黒体発光,0,16,3.2,0.05
+--hide@fs_emit:vol_mode~=2
 --track@fs_rise:上昇速度,-5,10,1.35,0.05
+--hide@fs_rise:vol_mode~=2
 --track@fs_scale:プルーム規模,0.25,3,1,0.02
+--hide@fs_scale:vol_mode~=2
 --track@fs_extinct:黒煙自己遮蔽,0,6,1.35,0.05
+--hide@fs_extinct:vol_mode~=2
 --track@fs_steps:炎レイマーチ回数,16,64,40,1
+--hide@fs_steps:vol_mode~=2
 --group@grp_fog:ボリュメトリック霧・ゴッドレイ設定,true
 --hide@grp_fog:vol_mode~=3
 --track@fg_density:霧密度,0,4,0.35,0.02
+--hide@fg_density:vol_mode~=3
 --track@fg_godrays:ゴッドレイ強度,0,8,1.6,0.05
+--hide@fg_godrays:vol_mode~=3
 --track@fg_lx:光源X,-2,2,0,0.02
+--hide@fg_lx:vol_mode~=3
 --track@fg_ly:光源Y,-2,2,0.65,0.02
+--hide@fg_ly:vol_mode~=3
 --track@fg_turb:霧ゆらぎ,0,2,0.45,0.02
+--hide@fg_turb:vol_mode~=3
 --color@fg_col:霧・光芒カラー,0xffe0a8
+--hide@fg_col:vol_mode~=3
 --track@fg_steps:霧レイマーチ回数,16,64,32,1
---check@fg_ext_depth:SmartFX/Mesh3D深度連携,true
+--hide@fg_steps:vol_mode~=3
 --group
+--check@fg_ext_depth:SmartFX/Mesh3D深度連携,true
+--hide@fg_ext_depth:vol_mode==0
+--select@source_mode:ボリューム入力=0,手続き生成=0,入力アルファ=1,入力輝度=2,入力色とアルファ=3
+--hide@source_mode:vol_mode==0
 --select@tonemap_mode:トーンマップ=0,Linear HDR (そのまま)=0,AgX Default=1,AgX Punchy=2
 --hide@tonemap_mode:vol_mode==0
 
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and B and B.motion_time then
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_max = math.max
 local math_floor = math.floor
 local function safe_clamp(v, lo, hi, def)
@@ -91,10 +174,20 @@ pt_count = math_floor(safe_clamp(pt_count, 64, 1000000, 65536) + 0.5)
 cl_steps = math_floor(safe_clamp(cl_steps, 4, 128, 32) + 0.5)
 fs_steps = math_floor(safe_clamp(fs_steps, 4, 128, 40) + 0.5)
 fg_steps = math_floor(safe_clamp(fg_steps, 4, 128, 32) + 0.5)
-local t = safe_clamp(obj.time, 0, 1e6, 0.0)
+local t = safe_clamp(motion_time, 0, 1e6, 0.0)
+-- The native volume renderer adds its own clock. Offset the orbit without changing the simulation step.
+local time_offset = t - safe_clamp(obj.time, 0, 1e6, 0.0)
 local sim_id = (obj.effect_id and obj.effect_id ~= 0) and obj.effect_id or ((obj.layer or 1) * 1000 + (obj.index or 0) + 1)
 
-obj.clearbuffer("object", w, h)
+-- A custom object starts empty. Read the framebuffer only for layer-driven modes.
+local function prepare_canvas()
+    if (vol_mode == 0 and pt_emitter ~= 4) or (vol_mode ~= 0 and source_mode == 0) then
+        obj.clearbuffer("object", w, h)
+        return
+    end
+    B.capture_framebuffer(obj,w,h)
+end
+prepare_canvas()
 
 local mod = nil
 if type(obj.module) == "function" then
@@ -126,7 +219,7 @@ if mod and type(obj.effect) == "function" then
             pt_hdr,
             pt_col_a,
             pt_col_b,
-            pt_cam_yaw,
+            pt_cam_yaw + pt_orbit_spd * time_offset,
             pt_cam_pitch,
             pt_orbit_spd,
             pt_cam_dist,
@@ -163,9 +256,11 @@ if mod and type(obj.effect) == "function" then
             0,
             cl_sun_col,
             cl_sky_col,
-            0.0,
+            time_offset,
             w,
-            h
+            h,
+            source_mode,
+            fg_ext_depth and 1 or 0
         )
         if ok_c and type(res_c) == "number" and res_c > 0 then
             tok = res_c
@@ -184,14 +279,15 @@ if mod and type(obj.effect) == "function" then
             math_floor(fs_steps + 0.5),
             tonemap_mode,
             0,
-            0.0,
+            time_offset,
             0.0,
             0.0,
             0.0,
             0,
-            0,
+            fg_ext_depth and 1 or 0,
             w,
-            h
+            h,
+            source_mode
         )
         if ok_f and type(res_f) == "number" and res_f > 0 then
             tok = res_f
@@ -210,14 +306,15 @@ if mod and type(obj.effect) == "function" then
             math_floor(fg_steps + 0.5),
             tonemap_mode,
             0,
-            0.0,
+            time_offset,
             fg_lx,
             fg_ly,
             fg_godrays,
             fg_col,
             fg_ext_depth and 1 or 0,
             w,
-            h
+            h,
+            source_mode
         )
         if ok_g and type(res_g) == "number" and res_g > 0 then
             tok = res_g

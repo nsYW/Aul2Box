@@ -101,6 +101,16 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD) {
     } else if(phase==2 && finished.load()!=0 && edit->get_edit_state()==EDIT_HANDLE::EDIT_STATE_EDIT) {
         KillTimer(nullptr,timer);
         log("closed_output",finished.load());
+        // A saved snapshot is a copy. A private timeline insertion still marks the QA project dirty.
+        if (GetEnvironmentVariableW(L"AUL2_PRIVATE_CLIPBOARD",nullptr,0) &&
+            fs::is_regular_file(root/L"register.request") && fs::is_regular_file(root/L"normalized.aup2")) {
+            USEROBJECTFLAGS flags{};
+            if (std::wcsstr(GetCommandLineW(),(root/L"project.aup2").c_str()) &&
+                GetUserObjectInformationW(GetProcessWindowStation(),UOI_FLAGS,&flags,sizeof(flags),nullptr) &&
+                !(flags.dwFlags & WSF_VISIBLE)) {
+                log("reset_test_scene",edit->create_project(1920,1080,60,1,48000,{},false));
+            }
+        }
         PostMessageW(edit->get_host_app_window(),WM_CLOSE,0,0);
     }
 }

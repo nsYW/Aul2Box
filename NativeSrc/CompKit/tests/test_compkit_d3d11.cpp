@@ -801,6 +801,30 @@ int wmain(int argc, wchar_t** argv) {
             double diff_m = mean_abs_diff(last_out, last_in);
             std::printf("  [INFO] Datamosh(4 frames): advection_diff=%.4f | non_finite=%d\n", diff_m, nf_m);
             CHECK(nf_m == 0 && diff_m > 0.01, "Datamosh velocity advection accumulated cleanly with non_finite==0");
+            if (sel_m) sel_m->value = 2;
+            auto block_frame = [&](int fr) {
+                last_in = make_shifted_scene(kW,kH,float((fr-10)*3),float(10-fr),true);
+                upload_fp16(raw_ctx,hdr_tex.Get(),kW,kH,last_in);
+                obj.frame=fr;
+                f_retime->func_proc_video(&fpv);
+                return readback_fp16(raw_ctx,hdr_tex.Get(),stg_tex.Get(),kW,kH);
+            };
+            auto initial=block_frame(10);
+            CHECK(mean_abs_diff(initial,last_in)<.001,"Block Datamosh initializes from source");
+            block_frame(11); block_frame(12);
+            auto torn=block_frame(13);
+            auto delta=mean_abs_diff(torn,last_in);
+            std::printf("  [INFO] Block Datamosh(4 frames) delta=%.6f\n",delta);
+            CHECK(count_non_finite(torn)==0 && delta>.01 && mean_abs_diff(torn,last_out)>.01,"Block mode differs from advected output");
+            CHECK(mean_abs_diff(torn,block_frame(13))==0,"Redrawing a block frame never accumulates twice");
+            if (auto* refresh = find_track_item(f_retime,L"Mosh Refresh")) {
+                refresh->value=1.0;
+                auto clean=block_frame(14);
+                CHECK(mean_abs_diff(clean,last_in)<.001,"100 percent intra refresh restores every block");
+                refresh->value=.04;
+            }
+            auto gap=block_frame(16);
+            CHECK(mean_abs_diff(gap,last_in)<.001,"Block history resets on seek");
             f_retime->func_destroy(2002, ud_mosh);
             fpv.userdata = nullptr;
         }

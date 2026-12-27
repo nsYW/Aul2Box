@@ -145,7 +145,7 @@ void cs_xegtao_main(uint3 tid : SV_DispatchThreadID) {
     }
 
     float vis = saturate(vis_accum / float(kSlices));
-    float str = clamp(g_gtao_params.x, 0.0f, 2.0f);
+    float str = clamp(g_gtao_params.z>0.5 ? n_packed.w-1.0 : g_gtao_params.x, 0.0f, 2.0f);
     float ao  = saturate(pow(vis, 0.75f + 0.9f * str));
     ao = lerp(1.0f, ao, saturate(str));
     g_ao_out[tid.xy] = ao;

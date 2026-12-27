@@ -16,72 +16,219 @@
 --group@grp_rc:振幅方向,true
 --hide@grp_rc:rf_preset>1
 --track@rf_w1:横幅小,0,1000,50,1
+--hide@rf_w1:rf_preset>1
 --track@rf_w2:横幅大,0,1000,500,1
+--hide@rf_w2:rf_preset>1
 --select@rf_dir:方向=0,横のみ=0,縦のみ=1,両ランダム=2
+--hide@rf_dir:rf_preset>1
 --track@rf_ang:斜め角度,-180,180,0,0.5
+--hide@rf_ang:rf_preset>1
 --group@grp_ras:ラスター,true
 --hide@grp_ras:rf_preset~=0
 --track@rf_lh:ライン高,1,400,5,0.5
+--hide@rf_lh:rf_preset~=0
 --track@rf_iro:色ずれ率,0,300,0,1
+--hide@rf_iro:rf_preset~=0
 --group@grp_cs:色ずれ,true
 --hide@grp_cs:rf_preset~=1
 --track@rf_blur:ブラー率,0,200,0,1
+--hide@rf_blur:rf_preset~=1
 --group@grp_tw:抽動設定,true
 --hide@grp_tw:rf_preset~=2
 --track@rf_tw_str:強さ,0,200,30,1
+--hide@rf_tw_str:rf_preset~=2
 --track@rf_tw_vib:振動幅,0,200,50,1
+--hide@rf_tw_vib:rf_preset~=2
 --track@rf_tw_cyc:振動周期,1,100,10,0.5
+--hide@rf_tw_cyc:rf_preset~=2
 --track@rf_tw_mul:揺れ倍率,1,10,3,0.1
+--hide@rf_tw_mul:rf_preset~=2
 --track@rf_tw_glow:発光閾値,0,100,50,0.5
+--hide@rf_tw_glow:rf_preset~=2
 --track@rf_tw_iro:抽動色ず,0,300,100,1
+--hide@rf_tw_iro:rf_preset~=2
 --group@grp_col:色種設定,true
 --hide@grp_col:rf_preset>2
 --select@rf_itype:色種=0,赤緑=0,赤青=1,緑青=2,ランダム=3
+--hide@rf_itype:rf_preset>2
 --group@grp_band:帯変形,true
 --hide@grp_band:rf_preset~=3
 --select@rf_bpat:帯種類=0,ブロック=0,ランダム=1,サイン波=2,格子段差=3,ブロック波=4
+--hide@rf_bpat:rf_preset~=3
 --track@rf_bstrip:帯幅,1,256,16,0.5
+--hide@rf_bstrip:rf_preset~=3
 --track@rf_bamp:帯振幅,0,400,28,0.5
+--hide@rf_bamp:rf_preset~=3
 --track@rf_bspd:帯速度,0,30,4,0.1
+--hide@rf_bspd:rf_preset~=3
 --track@rf_btaper:端保護,0,50,0,0.5
+--hide@rf_btaper:rf_preset~=3
 --select@rf_bedge:端処理=1,端延長=0,自動鏡=1,ループ=2,透明=3
+--hide@rf_bedge:rf_preset~=3
 --track@rf_bang:帯角度,-180,180,0,0.5
+--hide@rf_bang:rf_preset~=3
 --track@rf_brgb:帯色ずれ,0,24,0,0.1
+--hide@rf_brgb:rf_preset~=3
 --check@rf_banim:時間連動,1
+--hide@rf_banim:rf_preset~=3
 --group@grp_flk:明滅拡大,true
 --hide@grp_flk:rf_preset~=4
 --select@rf_fmode:明滅種=0,点滅=0,明滅波=1,拡大爆震=2,透明度+拡大=3
+--hide@rf_fmode:rf_preset~=4
 --track@rf_fmina:最小透明,0,100,0,0.5
+--hide@rf_fmina:rf_preset~=4
 --hide@rf_fmina:rf_fmode==2
 --track@rf_fz1:拡大小,50,400,120,1
+--hide@rf_fz1:rf_preset~=4
 --hide@rf_fz1:rf_fmode<2
 --track@rf_fz2:拡大大,50,800,300,1
+--hide@rf_fz2:rf_preset~=4
 --hide@rf_fz2:rf_fmode<2
 --select@rf_fdist:確率分布=0,一様=0,バースト=1,正弦明滅=2
+--hide@rf_fdist:rf_preset~=4
 --track@rf_fper:明滅周期,0.05,10,1.2,0.05
+--hide@rf_fper:rf_preset~=4
 --group@grp_cust:カスタム,true
 --hide@grp_cust:rf_preset~=5
+--select@rf_filter:フィルタ選択=0,手入力=0,対象ぼかし=1,対象方向ブラー=2,対象放射ブラー=3,対象レンズブラー=4,対象境界ぼかし=5,対象モザイク=6,対象色ずれ=7,対象発光=8,対象ラスター=9,対象波紋=10,対象凸エッジ=11
+--hide@rf_filter:rf_preset~=5
+--track@rf_fx1_range:ぼかし・範囲,0,2000,15,1
+--hide@rf_fx1_range:rf_preset~=5
+--hide@rf_fx1_range:rf_filter~=1
+--track@rf_fx1_aspect:ぼかし・縦横比,-100,100,0,1
+--hide@rf_fx1_aspect:rf_preset~=5
+--hide@rf_fx1_aspect:rf_filter~=1
+--track@rf_fx2_range:方向ブラー・範囲,0,2000,15,1
+--hide@rf_fx2_range:rf_preset~=5
+--hide@rf_fx2_range:rf_filter~=2
+--track@rf_fx2_angle:方向ブラー・角度,-360,360,0,0.1
+--hide@rf_fx2_angle:rf_preset~=5
+--hide@rf_fx2_angle:rf_filter~=2
+--track@rf_fx3_range:放射ブラー・範囲,0,2000,15,1
+--hide@rf_fx3_range:rf_preset~=5
+--hide@rf_fx3_range:rf_filter~=3
+--track@rf_fx3_x:放射ブラー・X,-4096,4096,0,1
+--hide@rf_fx3_x:rf_preset~=5
+--hide@rf_fx3_x:rf_filter~=3
+--track@rf_fx3_y:放射ブラー・Y,-4096,4096,0,1
+--hide@rf_fx3_y:rf_preset~=5
+--hide@rf_fx3_y:rf_filter~=3
+--track@rf_fx4_range:レンズブラー・範囲,0,2000,15,1
+--hide@rf_fx4_range:rf_preset~=5
+--hide@rf_fx4_range:rf_filter~=4
+--track@rf_fx5_range:境界ぼかし・範囲,0,2000,15,1
+--hide@rf_fx5_range:rf_preset~=5
+--hide@rf_fx5_range:rf_filter~=5
+--track@rf_fx5_aspect:境界ぼかし・縦横比,-100,100,0,1
+--hide@rf_fx5_aspect:rf_preset~=5
+--hide@rf_fx5_aspect:rf_filter~=5
+--track@rf_fx6_size:モザイク・サイズ,1,1000,24,1
+--hide@rf_fx6_size:rf_preset~=5
+--hide@rf_fx6_size:rf_filter~=6
+--track@rf_fx7_offset:色ずれ・ずれ幅,0,1000,15,1
+--hide@rf_fx7_offset:rf_preset~=5
+--hide@rf_fx7_offset:rf_filter~=7
+--track@rf_fx7_angle:色ずれ・角度,-360,360,0,0.1
+--hide@rf_fx7_angle:rf_preset~=5
+--hide@rf_fx7_angle:rf_filter~=7
+--track@rf_fx8_strength:発光・強さ,0,500,50,1
+--hide@rf_fx8_strength:rf_preset~=5
+--hide@rf_fx8_strength:rf_filter~=8
+--track@rf_fx8_spread:発光・拡散,0,500,30,1
+--hide@rf_fx8_spread:rf_preset~=5
+--hide@rf_fx8_spread:rf_filter~=8
+--track@rf_fx8_threshold:発光・しきい値,0,100,20,0.1
+--hide@rf_fx8_threshold:rf_preset~=5
+--hide@rf_fx8_threshold:rf_filter~=8
+--track@rf_fx9_width:ラスター・横幅,0,1000,35,1
+--hide@rf_fx9_width:rf_preset~=5
+--hide@rf_fx9_width:rf_filter~=9
+--track@rf_fx9_row:ラスター・高さ,1,400,5,1
+--hide@rf_fx9_row:rf_preset~=5
+--hide@rf_fx9_row:rf_filter~=9
+--track@rf_fx9_cycle:ラスター・周期,0.1,100,1,0.1
+--hide@rf_fx9_cycle:rf_preset~=5
+--hide@rf_fx9_cycle:rf_filter~=9
+--track@rf_fx10_height:波紋・高さ,0,400,20,1
+--hide@rf_fx10_height:rf_preset~=5
+--hide@rf_fx10_height:rf_filter~=10
+--track@rf_fx10_span:波紋・幅,1,1000,40,1
+--hide@rf_fx10_span:rf_preset~=5
+--hide@rf_fx10_span:rf_filter~=10
+--track@rf_fx10_speed:波紋・速度,0,100,10,0.1
+--hide@rf_fx10_speed:rf_preset~=5
+--hide@rf_fx10_speed:rf_filter~=10
+--track@rf_fx11_bevel:凸エッジ・幅,0,400,10,1
+--hide@rf_fx11_bevel:rf_preset~=5
+--hide@rf_fx11_bevel:rf_filter~=11
+--track@rf_fx11_angle:凸エッジ・角度,-360,360,0,0.1
+--hide@rf_fx11_angle:rf_preset~=5
+--hide@rf_fx11_angle:rf_filter~=11
+--track@rf_fx11_relief:凸エッジ・高さ,0,1,0.8,0.01
+--hide@rf_fx11_relief:rf_preset~=5
+--hide@rf_fx11_relief:rf_filter~=11
 --string@rf_fname:フィルタ名,ぼかし
+--hide@rf_fname:rf_preset~=5
+--hide@rf_fname:rf_filter~=0
 --string@rf_p1:項目1,範囲
+--hide@rf_p1:rf_preset~=5
+--hide@rf_p1:rf_filter~=0
 --track@rf_v1:値1,-2000,2000,15,0.5
+--hide@rf_v1:rf_preset~=5
+--hide@rf_v1:rf_filter~=0
 --string@rf_p2:項目2,
+--hide@rf_p2:rf_preset~=5
+--hide@rf_p2:rf_filter~=0
 --track@rf_v2:値2,-2000,2000,0,0.5
+--hide@rf_v2:rf_preset~=5
+--hide@rf_v2:rf_filter~=0
 --string@rf_p3:項目3,
+--hide@rf_p3:rf_preset~=5
+--hide@rf_p3:rf_filter~=0
 --track@rf_v3:値3,-2000,2000,0,0.5
+--hide@rf_v3:rf_preset~=5
+--hide@rf_v3:rf_filter~=0
 --check@rf_scale_v:強弱連動,1
+--hide@rf_scale_v:rf_preset~=5
 --group@grp_rmono:ランダム単色,true
 --hide@grp_rmono:rf_preset~=6
 --track@rm_intv:更新間隔F,1,120,10,1
+--hide@rm_intv:rf_preset~=6
 --track@rm_white:白上限,0,255,0,1
+--hide@rm_white:rf_preset~=6
 --track@rm_black:黒下限,0,255,0,1
+--hide@rm_black:rf_preset~=6
 --track@rm_str:単色強さ,0,100,100,0.5
+--hide@rm_str:rf_preset~=6
 --check@rm_keep_luma:輝度保持,1
+--hide@rm_keep_luma:rf_preset~=6
 --check@rm_rand_hue:色相乱数,0
+--hide@rm_rand_hue:rf_preset~=6
 --check@rm_rand_inv:輝度反転乱数,0
+--hide@rm_rand_inv:rf_preset~=6
 --select@rm_pal_mode:配色方式=0,自由=0,パレット乱数=1,パレット順=2
+--hide@rm_pal_mode:rf_preset~=6
 --colorlist@rm_cols:色1|色2|色3|色4,0xf43f5e|0x38bdf8|0x22c55e|0xfbbf24,8,position
+--hide@rm_cols:rf_preset~=6
 --hide@rm_cols:rm_pal_mode==0
 --track@rm_seed:単色シード,1,9999,1,1
+--hide@rm_seed:rf_preset~=6
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@npr_clean_raster:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -403,6 +550,17 @@ float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -458,8 +616,8 @@ local th1      = safe_num(rf_th1, 0.0, 100.0, 50.0)
 local th2      = safe_num(rf_th2, 0.0, 100.0, 90.0)
 local intv     = safe_num(rf_intv, 0.0, 2.0, 0.0)
 local sd       = safe_int(rf_seed, 0, 9999, 1)
-local frm      = math_floor(safe_num(obj.frame, 0.0, 1e7, 0.0))
-local cur_t    = safe_num(obj.time, 0.0, 1e6, 0.0)
+local frm      = math_floor(safe_num(motion_frame, 0.0, 1e7, 0.0))
+local cur_t    = safe_num(motion_time, 0.0, 1e6, 0.0)
 local step_key = (intv > 1e-4) and math_floor(cur_t / intv) or frm
 local is_flt   = (raw_type(obj.getinfo) == "function" and obj.getinfo("filter") == true)
 local has_fx   = (raw_type(obj.effect) == "function")
@@ -686,23 +844,43 @@ elseif preset == 4 then
         obj.pixelshader("ps_sty_rf_flt", "object", "object", { flt_a, flt_z, 0.0, 0.0 }, "copy", "clamp")
     end
 elseif preset == 5 then
-    -- Preset 5: Authentic Satsuki Threshold Custom Filter with optional 2-tier strength scaling
     if not has_fx then return end
-    local fname = (raw_type(rf_fname) == "string") and rf_fname:match("^%s*(.-)%s*$") or ""
-    if fname == "" then return end
     local l = rf_rand_int(0, 100, -401, step_key, sd)
     if l <= th1 then return end
-
-    local v1 = safe_num(rf_v1, -2000.0, 2000.0, 15.0)
+    local gain = 1.0
+    if rf_scale_v and rf_scale_v ~= 0 then
+        gain = l > th2 and (1.0 + 1.5 * h01_rf(step_key, 41, sd)) or (0.25 + 0.75 * h01_rf(step_key, 42, sd))
+    end
+    local selected = safe_int(rf_filter, 0, 11, 0)
+    if selected == 1 then
+        obj.effect("ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx1_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx1_aspect, -100, 100, 0))
+    elseif selected == 2 then
+        obj.effect("方向ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx2_range, 0, 2000, 15) * gain)), "角度", safe_num(rf_fx2_angle, -360, 360, 0))
+    elseif selected == 3 then
+        obj.effect("放射ブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx3_range, 0, 2000, 15) * gain)), "X", safe_num(rf_fx3_x, -4096, 4096, 0), "Y", safe_num(rf_fx3_y, -4096, 4096, 0))
+    elseif selected == 4 then
+        obj.effect("レンズブラー", "範囲", math_min(2000, math_max(0, safe_num(rf_fx4_range, 0, 2000, 15) * gain)))
+    elseif selected == 5 then
+        obj.effect("境界ぼかし", "範囲", math_min(2000, math_max(0, safe_num(rf_fx5_range, 0, 2000, 15) * gain)), "縦横比", safe_num(rf_fx5_aspect, -100, 100, 0))
+    elseif selected == 6 then
+        obj.effect("モザイク", "サイズ", math_min(1000, math_max(1, safe_num(rf_fx6_size, 1, 1000, 24) * gain)))
+    elseif selected == 7 then
+        obj.effect("色ずれ", "ずれ幅", math_min(1000, math_max(0, safe_num(rf_fx7_offset, 0, 1000, 15) * gain)), "角度", safe_num(rf_fx7_angle, -360, 360, 0))
+    elseif selected == 8 then
+        obj.effect("発光", "強さ", math_min(500, math_max(0, safe_num(rf_fx8_strength, 0, 500, 50) * gain)), "拡散", safe_num(rf_fx8_spread, 0, 500, 30), "しきい値", safe_num(rf_fx8_threshold, 0, 100, 20))
+    elseif selected == 9 then
+        obj.effect("ラスター", "横幅", math_min(1000, math_max(0, safe_num(rf_fx9_width, 0, 1000, 35) * gain)), "高さ", safe_num(rf_fx9_row, 1, 400, 5), "周期", safe_num(rf_fx9_cycle, 0.1, 100, 1))
+    elseif selected == 10 then
+        obj.effect("波紋", "高さ", math_min(400, math_max(0, safe_num(rf_fx10_height, 0, 400, 20) * gain)), "幅", safe_num(rf_fx10_span, 1, 1000, 40), "速度", safe_num(rf_fx10_speed, 0, 100, 10))
+    elseif selected == 11 then
+        obj.effect("凸エッジ", "幅", math_min(400, math_max(0, safe_num(rf_fx11_bevel, 0, 400, 10) * gain)), "角度", safe_num(rf_fx11_angle, -360, 360, 0), "高さ", safe_num(rf_fx11_relief, 0, 1, 0.8))
+    end
+    if selected ~= 0 then return end
+    local fname = (raw_type(rf_fname) == "string") and rf_fname:match("^%s*(.-)%s*$") or ""
+    if fname == "" then return end
+    local v1 = safe_num(rf_v1, -2000.0, 2000.0, 15.0) * gain
     local v2 = safe_num(rf_v2, -2000.0, 2000.0, 0.0)
     local v3 = safe_num(rf_v3, -2000.0, 2000.0, 0.0)
-    if rf_scale_v and rf_scale_v ~= 0 then
-        if l > th2 then
-            v1 = v1 * (1.0 + 1.5 * h01_rf(step_key, 41, sd))
-        else
-            v1 = v1 * (0.25 + 0.75 * h01_rf(step_key, 42, sd))
-        end
-    end
 
     local p1 = (raw_type(rf_p1) == "string") and rf_p1:match("^%s*(.-)%s*$") or ""
     local p2 = (raw_type(rf_p2) == "string") and rf_p2:match("^%s*(.-)%s*$") or ""
@@ -802,6 +980,7 @@ else
 end
 
 @油絵筆致
+--hidemenu
 --information:Aul2Box Stylize: 異方性Kuwahara油絵・解析カケアミ・3D GGX点描 v3.0
 --label:Aul2Box\スタイル
 --filter
@@ -810,42 +989,73 @@ end
 --group@grp_kuw:油絵設定,true
 --hide@grp_kuw:st_mode~=0
 --track@kuw_rad:半径,1,8,4,0.1
+--hide@kuw_rad:st_mode~=0
 --track@kuw_sharp:鮮鋭度,0.5,20,8,0.1
+--hide@kuw_sharp:st_mode~=0
 --track@kuw_ecc:異方性,0.25,4,1.0,0.05
+--hide@kuw_ecc:st_mode~=0
 --track@kuw_rho:平滑σ,0.75,4,1.5,0.05
+--hide@kuw_rho:st_mode~=0
 --track@kuw_q:指数q,1,16,8,0.5
+--hide@kuw_q:st_mode~=0
 --track@kuw_mix:適用率,0,100,100,0.1
+--hide@kuw_mix:st_mode~=0
 --group@grp_kake:網線設定,true
 --hide@grp_kake:st_mode~=1
 --track@kake_bri:明るさ,0,200,100,0.5
+--hide@kake_bri:st_mode~=1
 --track@kake_con:対比,0,300,150,0.5
+--hide@kake_con:st_mode~=1
 --track@kake_dens:線間隔,2,40,8,0.1
+--hide@kake_dens:st_mode~=1
 --track@kake_bold:線幅比,0.05,0.95,0.28,0.01
+--hide@kake_bold:st_mode~=1
 --track@kake_ang:線角度,-180,180,45,0.5
+--hide@kake_ang:st_mode~=1
 --track@kake_layers:層数,1,4,4,1
+--hide@kake_layers:st_mode~=1
 --track@kake_thresh:閾値補正,-0.5,0.5,0,0.01
+--hide@kake_thresh:st_mode~=1
 --color@kake_ink:インク色,0x111118
+--hide@kake_ink:st_mode~=1
 --check@kake_paper_a:用紙透過,0
+--hide@kake_paper_a:st_mode~=1
 --color@kake_paper:用紙色,0xfaf7f0
+--hide@kake_paper:st_mode~=1
 --hide@kake_paper:kake_paper_a~=0
 --check@kake_inv:明暗反転,0
+--hide@kake_inv:st_mode~=1
 --check@kake_line_pass:線画併用,0
+--hide@kake_line_pass:st_mode~=1
 --select@kake_shape:網形状=0,直線=0,クロス=1,円点=2,四角=3,十字=4
+--hide@kake_shape:st_mode~=1
 --track@kake_jitter:手描き揺,0,100,0,0.5
+--hide@kake_jitter:st_mode~=1
 --track@kake_blk_th:黒閾値,0,100,10,0.5
+--hide@kake_blk_th:st_mode~=1
 --track@kake_wht_th:白閾値,0,100,92,0.5
+--hide@kake_wht_th:st_mode~=1
 --group@grp_pt:点描設定,true
 --hide@grp_pt:st_mode~=2
 --track@pt_size:点サイズ,3,80,14,0.2
+--hide@pt_size:st_mode~=2
 --track@pt_jitter:揺らぎ,0,100,75,0.5
+--hide@pt_jitter:st_mode~=2
 --track@pt_ggx:鏡面光,0,250,90,1
+--hide@pt_ggx:st_mode~=2
 --track@pt_rough:粗さ,0.08,1.0,0.32,0.01
+--hide@pt_rough:st_mode~=2
 --track@pt_lang:光源角,-180,180,-45,0.5
+--hide@pt_lang:st_mode~=2
 --track@pt_gap:隙間,0,0.6,0.12,0.01
+--hide@pt_gap:st_mode~=2
 --check@pt_bg_trans:背景透過,0
+--hide@pt_bg_trans:st_mode~=2
 --color@pt_bg:背景色,0x0f1218
+--hide@pt_bg:st_mode~=2
 --hide@pt_bg:pt_bg_trans~=0
 --track@pt_seed:シード,0,9999,1,1
+--hide@pt_seed:st_mode~=2
 --[[pixelshader@npr_kuw_tensor:
 Texture2D src : register(t0);
 cbuffer constant0 : register(b0) {
@@ -1411,6 +1621,7 @@ else
 end
 
 @線画スケッチ
+--hidemenu
 --information:Aul2Box Stylize: DoG/Scharr線画・DomainTransform鉛筆・ドライブラシ v3.0
 --label:Aul2Box\スタイル
 --filter
@@ -1419,47 +1630,108 @@ end
 --group@grp_line:線画設定,true
 --hide@grp_line:ln_mode>4
 --track@line_thresh:閾値,1,200,35,0.5
+--hide@line_thresh:ln_mode>4
 --track@line_th2:下限閾値,0,200,15,0.5
 --hide@line_th2:ln_mode~=2
 --track@line_thick:線太さ,0.5,12,2.0,0.1
+--hide@line_thick:ln_mode>4
 --track@line_rough:揺らぎ,0,100,35,0.5
+--hide@line_rough:ln_mode>4
 --hide@line_rough:ln_mode<3
 --track@line_spd:変化速度,0,10,0,0.05
+--hide@line_spd:ln_mode>4
 --hide@line_spd:ln_mode<3
 --color@line_col:線色,0x14141c
+--hide@line_col:ln_mode>4
 --check@line_keep_col:元色保持,0
+--hide@line_keep_col:ln_mode>4
 --hide@line_keep_col:ln_mode==4
 --check@line_alpha_src:αエッジ抽出,0
+--hide@line_alpha_src:ln_mode>4
 --hide@line_alpha_src:ln_mode==4
 --check@line_rgb_edge:RGB別抽出,0
+--hide@line_rgb_edge:ln_mode>4
 --hide@line_rgb_edge:ln_mode==4
 --track@line_ox:ズレX,-100,100,0,0.5
+--hide@line_ox:ln_mode>4
 --hide@line_ox:ln_mode==4
 --track@line_oy:ズレY,-100,100,0,0.5
+--hide@line_oy:ln_mode>4
 --hide@line_oy:ln_mode==4
 --trackgroup@line_ox,line_oy:エッジズレ
 --check@line_trans:背景透過,0
+--hide@line_trans:ln_mode>4
 --color@line_bg:背景色,0xffffff
+--hide@line_bg:ln_mode>4
 --hide@line_bg:line_trans~=0
 --track@line_mix:元合成,0,100,0,0.5
+--hide@line_mix:ln_mode>4
 --track@line_seed:シード,0,9999,1,1
+--hide@line_seed:ln_mode>4
 --hide@line_seed:ln_mode<3
 --group@grp_dt:鉛筆設定,true
 --hide@grp_dt:ln_mode<5
 --hide@grp_dt:ln_mode>10
 --track@dt_sigma_s:空間σ,1,200,60,0.5
+--hide@dt_sigma_s:ln_mode<5
+--hide@dt_sigma_s:ln_mode>10
 --track@dt_sigma_r:範囲σ,0.01,1.0,0.25,0.01
+--hide@dt_sigma_r:ln_mode<5
+--hide@dt_sigma_r:ln_mode>10
 --track@dt_shade:陰影,0.01,0.5,0.05,0.005
+--hide@dt_shade:ln_mode<5
 --hide@dt_shade:ln_mode>6
 --track@dt_mix:適用率,0,100,100,0.1
+--hide@dt_mix:ln_mode<5
+--hide@dt_mix:ln_mode>10
 --group@grp_dry:筆致設定,true
 --hide@grp_dry:ln_mode~=11
 --track@dry_str:筆強度,0,100,75,0.5
+--hide@dry_str:ln_mode~=11
 --track@dry_scale:筆サイズ,1,40,4,0.2
+--hide@dry_scale:ln_mode~=11
 --track@dry_ang:筆角度,-180,180,-45,0.5
+--hide@dry_ang:ln_mode~=11
 --track@dry_det:階調数,1,16,6,0.5
+--hide@dry_det:ln_mode~=11
 --track@dry_mix:筆合成,0,100,100,0.5
+--hide@dry_mix:ln_mode~=11
 --track@dry_seed:筆シード,0,9999,1,1
+--hide@dry_seed:ln_mode~=11
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:ln_mode<3
+--hide@grp_easing:ln_mode>4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:ln_mode<3
+--hide@ease_mode:ln_mode>4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ln_mode<3
+--hide@ease_pick:ln_mode>4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ln_mode<3
+--hide@ease_id:ln_mode>4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ln_mode<3
+--hide@ease_slot:ln_mode>4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ln_mode<3
+--hide@ease_x1:ln_mode>4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ln_mode<3
+--hide@ease_y1:ln_mode>4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ln_mode<3
+--hide@ease_x2:ln_mode>4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ln_mode<3
+--hide@ease_y2:ln_mode>4
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@npr_lineart:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -1879,6 +2151,13 @@ float4 npr_drybrush_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and ln_mode >= 3 and ln_mode <= 4 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -1913,7 +2192,7 @@ local lm = safe_int(ln_mode, 0, 11, 0)
 if lm <= 4 then
     local lr, lg, lb = unpack_rgb01(line_col)
     local br, bg, bb = unpack_rgb01(line_bg)
-    local t_phase = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
+    local t_phase = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
     obj.pixelshader("npr_lineart", "object", "object", {
         w, h, lm,
         safe_num(line_thresh, 1.0, 200.0, 35.0),
@@ -1958,6 +2237,7 @@ else
 end
 
 @ピクセル整列
+--hidemenu
 --information:Aul2Box Stylize: Oklab高速ピクセル整列・結晶モザイク・蜂の巣ベベル v3.0
 --label:Aul2Box\スタイル
 --filter
@@ -1966,20 +2246,33 @@ end
 --group@grp_ps:整列設定,true
 --hide@grp_ps:px_mode~=0
 --track@ps_base_lum:基準輝度,0,4096,2048,1
+--hide@ps_base_lum:px_mode~=0
 --track@ps_width:輝度幅,0,4096,1200,1
+--hide@ps_width:px_mode~=0
 --select@ps_dir:方向=1,右昇順=1,左降順=2,下昇順=3,上昇順=4
+--hide@ps_dir:px_mode~=0
 --select@ps_sort_key:基準=1,輝度=0,明度L=1,色相=2,彩度=3,赤=4,緑=5,青=6,知覚C=7
+--hide@ps_sort_key:px_mode~=0
 --track@ps_size:幅サイズ,1,16,1,1
+--hide@ps_size:px_mode~=0
 --track@ps_stretch:引き伸ばし,0,100,0,0.5
+--hide@ps_stretch:px_mode~=0
 --select@ps_sdir:引伸方向=0,順方向=0,逆方向=1,中央展開=2,両端展開=3
+--hide@ps_sdir:px_mode~=0
 --check@ps_preview:領域確認,0
+--hide@ps_preview:px_mode~=0
 --check@ps_blend_bg:元画合成,0
+--hide@ps_blend_bg:px_mode~=0
 --group@grp_mos:結晶設定,true
 --hide@grp_mos:px_mode==0
 --track@mos_size:セル幅,4,200,24,0.5
+--hide@mos_size:px_mode==0
 --track@mos_warp:歪み強度,0,100,55,0.5
+--hide@mos_warp:px_mode==0
 --track@mos_border:境界幅,0,12,1.5,0.1
+--hide@mos_border:px_mode==0
 --color@mos_bcol:境界色,0x10141c
+--hide@mos_bcol:px_mode==0
 --track@mos_rot:蜂の巣回転,-180,180,0,0.5
 --hide@mos_rot:px_mode~=4
 --track@mos_gap:隙間補正,0,50,0,0.5
@@ -1987,6 +2280,7 @@ end
 --check@mos_sharp_bg:背景原画,0
 --hide@mos_sharp_bg:px_mode~=4
 --track@mos_seed:シード,0,9999,1,1
+--hide@mos_seed:px_mode==0
 --hide@mos_seed:px_mode==4
 --[[pixelshader@npr_mosaic:
 Texture2D src    : register(t0);
@@ -2419,37 +2713,133 @@ else
 end
 
 @デジタル崩壊
+--hidemenu
 --information:Aul2Box Stylize: PCGグリッチ・走査線Modulator・CrushJPG DCT劣化 v3.0
 --label:Aul2Box\スタイル
 --filter
 --require:2003500
---select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3
---track@dig_intensity:強度,0,100,55,0.5
+--select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5,Datamosh Block Tear=6
+--track@dig_intensity:強度,0,100,55,0.1
 --hide@dig_intensity:dg_mode==1
 --hide@dig_intensity:dg_mode==2
---track@dig_scale:サイズ,1,64,8,0.2
+--hide@dig_intensity:dg_mode==4
+--hide@dig_intensity:dg_mode>4
+--track@dig_scale:サイズ,1,64,8,0.1
 --hide@dig_scale:dg_mode==1
 --hide@dig_scale:dg_mode==2
+--hide@dig_scale:dg_mode==4
+--hide@dig_scale:dg_mode>4
 --track@dig_quality:品質,1,100,15,1
 --hide@dig_quality:dg_mode~=2
---track@dig_corrupt:破損率,0,100,25,0.5
+--track@dig_corrupt:破損率,0,100,25,0.1
 --hide@dig_corrupt:dg_mode~=3
 --track@dig_seed:シード,0,9999,1,1
 --hide@dig_seed:dg_mode==1
 --hide@dig_seed:dg_mode==2
+--hide@dig_seed:dg_mode==4
+--hide@dig_seed:dg_mode>4
 --check@dig_anim:時間連動,1
 --hide@dig_anim:dg_mode==1
 --hide@dig_anim:dg_mode==2
+--hide@dig_anim:dg_mode==4
+--hide@dig_anim:dg_mode>4
+--group@grp_crush:JPEGデータ破損,true
+--hide@grp_crush:dg_mode~=4
+--track@cr_count:破壊数,0,1000,190,1
+--hide@cr_count:dg_mode~=4
+--track@cr_seed:破損シード,0,10000,0,1
+--hide@cr_seed:dg_mode~=4
+--track@cr_quality:圧縮品質,1,100,75,1
+--hide@cr_quality:dg_mode~=4
+--track@cr_shift:ブロックずれ,0,100,65,0.1
+--hide@cr_shift:dg_mode~=4
+--track@cr_chroma:色差のずれ,0,200,100,0.1
+--hide@cr_chroma:dg_mode~=4
+--select@cr_tail:欠落部の処理=0,灰色で埋める=0,破損を継続=1,元画像に戻す=2,透明にする=3
+--hide@cr_tail:dg_mode~=4
+--track@cr_start:破損開始%,0,100,3,0.1
+--hide@cr_start:dg_mode~=4
+--track@cr_end:欠落開始%,0,100,44,0.1
+--hide@cr_end:dg_mode~=4
+--hide@cr_end:cr_tail==1
+--check@cr_time:破損を更新,0
+--hide@cr_time:dg_mode~=4
+--track@cr_hold:保持フレーム,1,120,3,1
+--hide@cr_hold:dg_mode~=4
+--hide@cr_hold:cr_time==0
+--group@grp_mosh:光流残像,true
+--hide@grp_mosh:dg_mode<5
+--track@mosh_gain:移流倍率,0,6,1.2,0.02
+--hide@mosh_gain:dg_mode<5
+--track@mosh_refresh:原画復元%,0,100,4,0.5
+--hide@mosh_refresh:dg_mode<5
+--track@mosh_size:ブロック幅,8,64,16,1
+--hide@mosh_size:dg_mode<5
+--track@mosh_gate:動き閾値,0,8,0.25,0.05
+--hide@mosh_gate:dg_mode<5
+--check@mosh_reset:履歴リセット,0
+--hide@mosh_reset:dg_mode<5
 --group@grp_mod:走査変調設定,true
 --hide@grp_mod:dg_mode~=1
 --track@mod_lines:描画数,1,100,10,1
+--hide@mod_lines:dg_mode~=1
 --track@mod_gap:間隔数,0,100,2,1
---track@mod_w:幅px,1,32,2,0.5
+--hide@mod_gap:dg_mode~=1
+--track@mod_w:幅px,1,32,2,0.1
+--hide@mod_w:dg_mode~=1
 --select@mod_dir:方向=0,横=0,縦=1,斜め45=2,斜め-45=3,放射=4
+--hide@mod_dir:dg_mode~=1
 --track@mod_thresh:閾値,0,255,128,1
+--hide@mod_thresh:dg_mode~=1
 --check@mod_inv:反転,0
---track@mod_wa:白α,0,100,100,0.5
---track@mod_ba:黒α,0,100,100,0.5
+--hide@mod_inv:dg_mode~=1
+--track@mod_wa:白α,0,100,100,0.1
+--hide@mod_wa:dg_mode~=1
+--track@mod_ba:黒α,0,100,100,0.1
+--hide@mod_ba:dg_mode~=1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:dg_mode==1
+--hide@grp_easing:dg_mode==2
+--hide@grp_easing:dg_mode>4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:dg_mode==1
+--hide@ease_mode:dg_mode==2
+--hide@ease_mode:dg_mode>4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:dg_mode==1
+--hide@ease_pick:dg_mode==2
+--hide@ease_pick:dg_mode>4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:dg_mode==1
+--hide@ease_id:dg_mode==2
+--hide@ease_id:dg_mode>4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:dg_mode==1
+--hide@ease_slot:dg_mode==2
+--hide@ease_slot:dg_mode>4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:dg_mode==1
+--hide@ease_x1:dg_mode==2
+--hide@ease_x1:dg_mode>4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:dg_mode==1
+--hide@ease_y1:dg_mode==2
+--hide@ease_y1:dg_mode>4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:dg_mode==1
+--hide@ease_x2:dg_mode==2
+--hide@ease_x2:dg_mode>4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:dg_mode==1
+--hide@ease_y2:dg_mode==2
+--hide@ease_y2:dg_mode>4
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@npr_modulator:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2635,6 +3025,59 @@ float4 npr_pcg_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     return float4(rgb * outA, outA);
 }
 ]]
+--[[pixelshader@crush_scan:
+Texture2D src : register(t0);
+cbuffer constant0 : register(b0) {
+    float width, height, faults, quality;
+    float seed, displacement, chroma, tail;
+    float onset, cutoff, pad0, pad1;
+};
+float rnd(uint v) {
+    v = (v ^ (uint)seed) * 747796405u + 2891336453u;
+    uint u = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (float)(((u >> 22u) ^ u) & 16777215u) * (1.0f/16777216.0f);
+}
+float4 crush_scan(float4 pos:SV_Position, float2 uv:TEXCOORD):SV_Target {
+    int2 ip = int2(pos.xy);
+    int2 size = int2(width,height);
+    float4 orig = src.Load(int3(ip,0));
+    if (faults<=0.0f || orig.a<=0.00001f) return orig;
+    // Number the 16x16 MCU blocks in scan order. A lost predictor affects a run of blocks.
+    int stride = max(1,(size.x+15)>>4);
+    int total = stride * max(1,(size.y+15)>>4);
+    int id = (ip.y>>4)*stride + (ip.x>>4);
+    int start = (int)round(onset*total);
+    if (id<start) return orig;
+    if (id>=max(start,(int)round(cutoff*total)) && abs(tail-1.0f)>0.1f) {
+        if (tail<0.5f) return float4(orig.aaa*(128.0f/255.0f),orig.a);
+        if (tail>2.5f) return 0.0f;
+        return orig;
+    }
+    float impact = saturate(faults/190.0f);
+    float period = max(1.0f,total/max(1.0f,faults*0.36f));
+    uint eventId = (uint)floor((id-start)/period);
+    float drift = (rnd(eventId+177u)*2.0f-1.0f) * impact;
+    int skip = (int)round(drift*displacement*stride*0.45f);
+    uint donor = (uint)(id+skip+total)%(uint)total;
+    int2 coord = int2((donor%(uint)stride)*16,(donor/(uint)stride)*16)+(ip&15);
+    coord = clamp(coord,int2(0,0),size-1);
+    float4 texel = src.Load(int3(coord,0));
+    float3 color = saturate(texel.rgb/max(texel.a,0.00001f));
+    float y = dot(color,float3(0.299f,0.587f,0.114f));
+    float cb = (color.b-y)*0.564f;
+    float cr = (color.r-y)*0.713f;
+    float q = 1.0f + 34.0f*(1.0f-quality)*(1.0f-quality);
+    float levels = 255.0f/q;
+    y = round(y*levels)/levels;
+    float phase = dot((float2)(ip&7)+0.5f,float2(1.0f,2.0f)) * 0.39269908f;
+    float ac = (rnd((uint)id+821u)-0.5f)*cos(phase)*q*0.012f;
+    y += impact*((rnd(eventId+355u)-0.5f)*0.70f+ac);
+    cb += (rnd(eventId+532u)-0.5f)*chroma*impact;
+    cr += (rnd(eventId+837u)-0.5f)*chroma*impact;
+    float3 damaged = saturate(float3(y+1.402f*cr,y-0.344136f*cb-0.714136f*cr,y+1.772f*cb));
+    return float4(damaged*orig.a,orig.a);
+}
+]]
 --[[pixelshader@npr_crush_jpg:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2729,6 +3172,16 @@ float4 npr_crush_jpg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 and dg_mode ~= 1 and dg_mode ~= 2 and dg_mode ~= 5 and dg_mode ~= 6 then
+    local B = require("aul2box")
+    local motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
 local math_floor = math.floor
 
 local function safe_num(x, lo, hi, def)
@@ -2749,8 +3202,35 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local dm = safe_int(dg_mode, 0, 3, 0)
-local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(obj.frame, 0, 1e6, 0) or 0)
+local dm = safe_int(dg_mode, 0, 6, 0)
+if dm >= 5 then
+    local ok, sc = pcall(obj.module, "CompKit")
+    if not ok or type(sc)~="table" or type(sc.prepare_retime_mosh)~="function" then return end
+    local B = require("aul2box")
+    local id = tonumber(obj.effect_id)
+    if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
+    local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
+    local tok = sc.prepare_retime_mosh(B.native_params({
+        mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
+        refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
+        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+    }))
+    if type(tok)=="number" and tok>0 then
+        B.check_dispatch(sc,tok,pcall(obj.effect,"CompKit::Dispatch","token",tok))
+    end
+    return
+end
+if dm == 4 then
+    local seed = safe_int(cr_seed,0,10000,0)
+    if cr_time == 1 then seed = seed + math.floor((motion_frame or 0)/safe_int(cr_hold,1,120,3)) end
+    obj.pixelshader("crush_scan","object","object",{
+        w,h,safe_int(cr_count,0,1000,190),safe_num(cr_quality,1,100,75)*.01,
+        seed,safe_num(cr_shift,0,100,65)*.01,safe_num(cr_chroma,0,200,100)*.01,safe_int(cr_tail,0,3,0),
+        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,0,0
+    },"copy","dot")
+    return
+end
+local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
 local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
@@ -2779,6 +3259,7 @@ else
 end
 
 @VHSテープ
+--hidemenu
 --information:Aul2Box Stylize: 物理NTSC YIQ VHSアナログ劣化 & LED/CRTドット低解像度 & カラー砂嵐 v3.1
 --label:Aul2Box\スタイル
 --filter
@@ -2787,24 +3268,64 @@ end
 --group@grp_vhs:VHS設定,true
 --hide@grp_vhs:vh_mode~=0
 --track@vhs_cblur:色滲み,0,24,3.5,0.1
+--hide@vhs_cblur:vh_mode~=0
 --track@vhs_xtalk:混信,0,2,0.45,0.02
+--hide@vhs_xtalk:vh_mode~=0
 --track@vhs_hsw:下端歪,0,2,0.55,0.02
+--hide@vhs_hsw:vh_mode~=0
 --track@vhs_track:ノイズ,0,2,0.35,0.02
+--hide@vhs_track:vh_mode~=0
 --track@vhs_scan:走査線,0,1,0.3,0.02
+--hide@vhs_scan:vh_mode~=0
 --track@vhs_speed:再生速度,0,4,1.0,0.05
+--hide@vhs_speed:vh_mode~=0
 --group@grp_led:LED設定,true
 --hide@grp_led:vh_mode~=1
 --track@led_size:ドット幅,2,120,12,0.5
+--hide@led_size:vh_mode~=1
 --track@led_glow:発光度,0,100,65,0.5
+--hide@led_glow:vh_mode~=1
 --track@led_gap:隙間,0,100,25,0.5
+--hide@led_gap:vh_mode~=1
 --color@led_col:隙間色,0x10141c
+--hide@led_col:vh_mode~=1
 --group@grp_snow:砂嵐設定,true
 --hide@grp_snow:vh_mode~=2
 --track@sn_str:砂嵐強さ,0,100,60,0.5
+--hide@sn_str:vh_mode~=2
 --track@sn_chroma:色彩度,0,100,85,0.5
+--hide@sn_chroma:vh_mode~=2
 --track@sn_scale:粒子径,1,32,1,0.5
+--hide@sn_scale:vh_mode~=2
 --track@sn_fps:更新FPS,1,60,30,1
+--hide@sn_fps:vh_mode~=2
 --track@sn_seed:シード,0,9999,1,1
+--hide@sn_seed:vh_mode~=2
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:vh_mode==1
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:vh_mode==1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:vh_mode==1
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:vh_mode==1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:vh_mode==1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:vh_mode==1
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:vh_mode==1
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:vh_mode==1
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:vh_mode==1
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@npr_vhs_local:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -2982,6 +3503,13 @@ float4 npr_color_snow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and vh_mode ~= 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_floor = math.floor
 local math_huge  = math.huge
 
@@ -3025,7 +3553,7 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local vm = safe_int(vh_mode, 0, 2, 0)
 if vm == 0 then
-    local t = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(vhs_speed, 0.0, 4.0, 1.0)
+    local t = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(vhs_speed, 0.0, 4.0, 1.0)
     local cb = safe_num(vhs_cblur, 0.0, 24.0, 3.5)
     local xt = safe_num(vhs_xtalk, 0.0, 2.0, 0.45)
     local hs = safe_num(vhs_hsw, 0.0, 2.0, 0.55)
@@ -3054,7 +3582,7 @@ elseif vm == 1 then
     }, "copy", "clamp")
 else
     local fps_v = safe_num(sn_fps, 1.0, 60.0, 30.0)
-    local tick_v = math_floor(safe_num(obj.time, 0.0, 1e6, 0.0) * fps_v)
+    local tick_v = math_floor(safe_num(motion_time, 0.0, 1e6, 0.0) * fps_v)
     obj.pixelshader("npr_color_snow", "object", "object", {
         safe_num(sn_str, 0.0, 100.0, 60.0) * 0.01,
         safe_num(sn_chroma, 0.0, 100.0, 85.0) * 0.01,
@@ -3066,6 +3594,7 @@ else
 end
 
 @クラフト加工
+--hidemenu
 --information:Aul2Box Stylize: エンボス・水彩滲み・切り絵・擦り硝子・セル調 v3.0
 --label:Aul2Box\スタイル
 --filter
@@ -3312,6 +3841,7 @@ obj.pixelshader("npr_craft_gallery", "object", "object", {
 }, "copy", "clamp")
 
 @ペン版画調
+--hidemenu
 --information:Aul2Box Stylize: GPU 5種版画・スケッチ群 (ペン画・ノート紙・木炭画・石膏塗・8方向ラフ画線) v4.0
 --label:Aul2Box\スタイル
 --filter
@@ -3732,6 +4262,31 @@ obj.pixelshader("ps_pen_print_5", "object", { "object", aux_buf }, {
 --check@st_guide:帯表示,0
 --track@st_seed:シード,0,9999,1,1
 --hide@st_seed:st_mode~=2
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:st_mode~=2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:st_mode~=2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:st_mode~=2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:st_mode~=2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:st_mode~=2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:st_mode~=2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:st_mode~=2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:st_mode~=2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:st_mode~=2
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_pixel_stretch:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3861,6 +4416,13 @@ float4 ps_pixel_stretch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and st_mode == 2 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
 
@@ -3901,7 +4463,7 @@ if mode == 2 then
     local spd = safe_num(st_spd, 0.0, 30.0, 6.0)
     local rate = safe_num(st_rate, 0.0, 100.0, 55.0) * 0.01
     local sd = safe_int(st_seed, 0, 9999, 1)
-    local step_i = math_floor(safe_num(obj.time, 0.0, 1e6, 0.0) * spd)
+    local step_i = math_floor(safe_num(motion_time, 0.0, 1e6, 0.0) * spd)
     if h01_st(step_i, 11, sd) > rate then
         gate = 0.0
     else
@@ -4209,6 +4771,7 @@ else
 end
 
 @質感トゥーン
+--hidemenu
 --information:Aul2Box Stylize: 網点＆漫画トゥーン (漫画スクリーントーン・CMYK/RGB/特色/新聞印刷網点・単色ハーフトーン・文字網点・透過図形置換) v4.2
 --label:Aul2Box\スタイル
 --filter
@@ -4217,63 +4780,177 @@ end
 --group@grp_toon:トゥーン設定,true
 --hide@grp_toon:tt_mode~=0
 --track@tt_bands:階調数,3,8,4,1
---select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5
+--hide@tt_bands:tt_mode~=0
+--select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5,漫画素材=6
+--hide@tt_pat:tt_mode~=0
+--select@tt_count:トーン素材数=1,全体共通=1,二段階=2,三段階=3,四段階=4
+--hide@tt_count:tt_mode~=0
+--hide@tt_count:tt_pat~=6
+--select@tt_fit:トーン配置=0,繰り返す=0,画面に合わせる=1
+--hide@tt_fit:tt_mode~=0
+--hide@tt_fit:tt_pat~=6
+--select@tt_blend:素材の反映=0,濃淡を網点に=0,素材色で重ねる=1
+--hide@tt_blend:tt_mode~=0
+--hide@tt_blend:tt_pat~=6
+--select@tt_src1:トーン1参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src1:tt_mode~=0
+--hide@tt_src1:tt_pat~=6
+--file@tt_img1:トーン1画像
+--hide@tt_img1:tt_mode~=0
+--hide@tt_img1:tt_pat~=6
+--hide@tt_img1:tt_src1~=0
+--track@tt_layer1:トーン1レイヤー,1,10000,1,1
+--hide@tt_layer1:tt_mode~=0
+--hide@tt_layer1:tt_pat~=6
+--hide@tt_layer1:tt_src1~=1
+--select@tt_src2:トーン2参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src2:tt_mode~=0
+--hide@tt_src2:tt_pat~=6
+--hide@tt_src2:tt_count<2
+--file@tt_img2:トーン2画像
+--hide@tt_img2:tt_mode~=0
+--hide@tt_img2:tt_pat~=6
+--hide@tt_img2:tt_count<2
+--hide@tt_img2:tt_src2~=0
+--track@tt_layer2:トーン2レイヤー,1,10000,1,1
+--hide@tt_layer2:tt_mode~=0
+--hide@tt_layer2:tt_pat~=6
+--hide@tt_layer2:tt_count<2
+--hide@tt_layer2:tt_src2~=1
+--select@tt_src3:トーン3参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src3:tt_mode~=0
+--hide@tt_src3:tt_pat~=6
+--hide@tt_src3:tt_count<3
+--file@tt_img3:トーン3画像
+--hide@tt_img3:tt_mode~=0
+--hide@tt_img3:tt_pat~=6
+--hide@tt_img3:tt_count<3
+--hide@tt_img3:tt_src3~=0
+--track@tt_layer3:トーン3レイヤー,1,10000,1,1
+--hide@tt_layer3:tt_mode~=0
+--hide@tt_layer3:tt_pat~=6
+--hide@tt_layer3:tt_count<3
+--hide@tt_layer3:tt_src3~=1
+--select@tt_src4:トーン4参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src4:tt_mode~=0
+--hide@tt_src4:tt_pat~=6
+--hide@tt_src4:tt_count<4
+--file@tt_img4:トーン4画像
+--hide@tt_img4:tt_mode~=0
+--hide@tt_img4:tt_pat~=6
+--hide@tt_img4:tt_count<4
+--hide@tt_img4:tt_src4~=0
+--track@tt_layer4:トーン4レイヤー,1,10000,1,1
+--hide@tt_layer4:tt_mode~=0
+--hide@tt_layer4:tt_pat~=6
+--hide@tt_layer4:tt_count<4
+--hide@tt_layer4:tt_src4~=1
 --track@tt_slot:バス槽,1,16,1,1
+--hide@tt_slot:tt_mode~=0
 --hide@tt_slot:tt_pat~=4
 --string@tt_band_slots:帯別槽CSV,
+--hide@tt_band_slots:tt_mode~=0
 --hide@tt_band_slots:tt_pat~=4
 --track@tt_scale:模様径,2,64,8,0.2
+--hide@tt_scale:tt_mode~=0
 --track@tt_ang:模様角,-180,180,45,0.5
+--hide@tt_ang:tt_mode~=0
+--hide@tt_ang:tt_pat==6
+--track@tt_rotate:トーン回転,-180,180,0,0.1
+--hide@tt_rotate:tt_mode~=0
+--hide@tt_rotate:tt_pat~=6
 --track@tt_pstr:模様濃さ,0,100,65,0.5
+--hide@tt_pstr:tt_mode~=0
 --track@tt_smooth:平滑幅,0,6,2,0.2
+--hide@tt_smooth:tt_mode~=0
 --track@tt_bias:閾値補,-50,50,0,0.5
+--hide@tt_bias:tt_mode~=0
 --track@tt_edge_w:輪郭太さ,0,6,1.6,0.1
+--hide@tt_edge_w:tt_mode~=0
 --track@tt_edge_t:輪郭閾値,5,100,26,0.5
+--hide@tt_edge_t:tt_mode~=0
 --check@tt_keepc:元色保持,1
+--hide@tt_keepc:tt_mode~=0
 --group@grp_cmyk:印刷版設定,true
 --hide@grp_cmyk:tt_mode~=1
 --select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
+--hide@ht_plate:tt_mode~=1
 --track@ht_plate_shift:版ずれ,0,40,0,0.2
+--hide@ht_plate_shift:tt_mode~=1
 --track@ht_ang_c:C網角度,-180,180,15,0.5
+--hide@ht_ang_c:tt_mode~=1
 --track@ht_ang_m:M網角度,-180,180,75,0.5
+--hide@ht_ang_m:tt_mode~=1
 --track@ht_ang_y:Y網角度,-180,180,0,0.5
+--hide@ht_ang_y:tt_mode~=1
 --group@grp_spot:特色設定,true
 --hide@grp_spot:tt_mode~=1
 --hide@grp_spot:ht_plate~=2
 --color@ht_spot1:特色1,0x00a8e8
+--hide@ht_spot1:tt_mode~=1
+--hide@ht_spot1:ht_plate~=2
 --color@ht_spot2:特色2,0xf02480
+--hide@ht_spot2:tt_mode~=1
+--hide@ht_spot2:ht_plate~=2
 --color@ht_spot3:特色3,0xffd000
+--hide@ht_spot3:tt_mode~=1
+--hide@ht_spot3:ht_plate~=2
 --group@grp_mono:単色網設定,true
 --hide@grp_mono:tt_mode~=2
 --select@ht_mono_type:単色種=0,点網=0,線網=1
+--hide@ht_mono_type:tt_mode~=2
 --group@grp_ht:網点設定,true
 --hide@grp_ht:tt_mode==0
 --hide@grp_ht:tt_mode>2
 --track@ht_freq:線数,4,200,48,0.5
+--hide@ht_freq:tt_mode==0
+--hide@ht_freq:tt_mode>2
 --track@ht_angle:網角度,-180,180,15,0.5
+--hide@ht_angle:tt_mode==0
+--hide@ht_angle:tt_mode>2
 --track@ht_contrast:対比,0.2,3,1.15,0.02
+--hide@ht_contrast:tt_mode==0
+--hide@ht_contrast:tt_mode>2
 --select@ht_shape:網形状=0,円=0,菱形=1,四角=2,線=3,十字=4
+--hide@ht_shape:tt_mode==0
+--hide@ht_shape:tt_mode>2
 --select@ht_bg_mode:背景=0,用紙色=0,透過=1,α型抜=2
+--hide@ht_bg_mode:tt_mode==0
+--hide@ht_bg_mode:tt_mode>2
 --check@ht_stagger:千鳥配列,0
+--hide@ht_stagger:tt_mode==0
+--hide@ht_stagger:tt_mode>2
 --check@ht_invert:反転,0
+--hide@ht_invert:tt_mode==0
+--hide@ht_invert:tt_mode>2
 --group@grp_char_ht:文字網点設定,true
 --hide@grp_char_ht:tt_mode~=3
 --string@ht_char:網点文字,＋
+--hide@ht_char:tt_mode~=3
 --font@ht_font:網点書体,Meiryo
+--hide@ht_font:tt_mode~=3
 --track@ht_char_sc:文字倍率,20,300,100,1
+--hide@ht_char_sc:tt_mode~=3
 --group@grp_tile_ht:グリッド置換,true
 --hide@grp_tile_ht:tt_mode<3
 --track@ht_cell_sz:セル径,6,200,24,0.5
+--hide@ht_cell_sz:tt_mode<3
 --select@ht_grid_mode:配列形式=0,正方格子=0,千鳥交互=1,横六角形=2
+--hide@ht_grid_mode:tt_mode<3
 --track@ht_gap_x:横間隔%,40,300,100,1
+--hide@ht_gap_x:tt_mode<3
 --track@ht_gap_y:縦間隔%,40,300,100,1
+--hide@ht_gap_y:tt_mode<3
 --track@ht_fig_lw:枠線太さ,0,200,0,0.5
 --hide@ht_fig_lw:tt_mode~=4
 --select@ht_rep_fig:置換図形=0,円=0,四角形=1,三角形=2,五角形=3,六角形=4,星型=5
 --hide@ht_rep_fig:tt_mode~=4
 --track@ht_rep_rot:図形回転,-360,360,0,0.5
+--hide@ht_rep_rot:tt_mode<3
 --check@ht_keep_col:元色保持,0
+--hide@ht_keep_col:tt_mode<3
 --check@ht_inv:明暗α反転,0
+--hide@ht_inv:tt_mode<3
 --group:色と合成,true
 --color@tt_ink:インク色,0x14141c
 --color@tt_paper:用紙色,0xfaf6ee
@@ -4304,7 +4981,7 @@ cbuffer constant0 : register(b0) {
     float inkR; float inkG;
     float inkB; float papR;
     float papG; float papB;
-    float busSlotCount; float pad0; float pad1; float pad2;
+    float busSlotCount; float fitTone; float colorTone; float pad2;
 };
 
 float safe_f(float x, float lo, float hi) {
@@ -4370,13 +5047,15 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
     float lum = saturate(dot(sm, float3(0.2126f, 0.7152f, 0.0722f)) + threshBias);
     float nB = clamp(floor(bands + 0.5f), 3.0f, 8.0f);
+    if (patMode > 5.5f) nB = max(nB, busSlotCount);
     float bandIdx = min(floor(lum * nB), nB - 1.0f);
     float bandVal = bandIdx / max(nB - 1.0f, 1.0f);
     float shadeInk = saturate(1.0f - bandVal);
 
-    uint pm = (uint)clamp(round(patMode), 0.0f, 5.0f);
+    uint pm = (uint)clamp(round(patMode), 0.0f, 6.0f);
+    float4 overlayTone = 0.0f;
     float patCov = 0.0f;
-    if (bandIdx < nB - 1.0f) {
+    if (bandIdx < nB - 1.0f || pm == 6u) {
         if (pm == 0u) {
             patCov = eval_dot_tone(pos.xy, patScale, patAngRad, shadeInk);
         } else if (pm == 1u) {
@@ -4388,12 +5067,19 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         } else if (pm == 3u) {
             float n = hash12_tt(floor(pos.xy / max(patScale * 0.25f, 1.0f)));
             patCov = smoothstep(1.0f - shadeInk - 0.12f, 1.0f - shadeInk + 0.12f, n);
-        } else if (pm == 4u && hasBusTex > 0.5f) {
+        } else if ((pm == 4u || pm == 6u) && hasBusTex > 0.5f) {
             float ca = cos(patAngRad), sa = sin(patAngRad);
             float2 rp = float2(pos.x * ca - pos.y * sa, pos.x * sa + pos.y * ca) / max(patScale * 16.0f, 16.0f);
             float2 pUv = frac(rp);
+            if (pm == 6u && fitTone > 0.5f) {
+                float2 d = uv - 0.5f;
+                pUv = 0.5f + float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) * (8.0f / max(patScale, 2.0f));
+            }
             float scCnt = clamp(floor(busSlotCount + 0.5f), 1.0f, 4.0f);
             uint sIdx = (uint)clamp(floor((bandIdx / max(nB - 1.0f, 1.0f)) * scCnt), 0.0f, scCnt - 1.0f);
+            if (pm == 6u) {
+                sIdx = (uint)round(bandVal * (scCnt - 1.0f));
+            }
             float4 pt = patTex0.SampleLevel(smp, pUv, 0.0f);
             if (sIdx == 1u) {
                 pt = patTex1.SampleLevel(smp, pUv, 0.0f);
@@ -4403,7 +5089,11 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
                 pt = patTex3.SampleLevel(smp, pUv, 0.0f);
             }
             float pLum = dot(saturate(pt.rgb), float3(0.2126f, 0.7152f, 0.0722f));
-            patCov = (1.0f - pLum) * shadeInk;
+            if (pm == 6u) {
+                // Sources are premultiplied. Clear paper must not lay down black ink.
+                if (colorTone > 0.5f) overlayTone = pt;
+                else patCov = saturate(pt.a - pLum);
+            } else patCov = (1.0f - pLum) * shadeInk;
         } else {
             if (shadeInk > 0.82f) {
                 patCov = 0.95f;
@@ -4422,6 +5112,7 @@ float4 ps_screentone_toon(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
         ? saturate(sm * (0.35f + 0.82f * bandVal) / max(lum, 0.06f) * (0.5f + 0.5f * bandVal))
         : lerp(inkCol, papCol, bandVal);
     float3 toned = lerp(toonBase, lerp(toonBase * 0.45f, inkCol, 0.75f), saturate(patCov * patStr));
+    toned += (overlayTone.rgb - toned * saturate(overlayTone.a)) * saturate(patStr);
 
     float edgeMask = 0.0f;
     if (edgeW > 0.05f) {
@@ -4865,11 +5556,29 @@ local function split_utf8_chars(s)
 end
 
 if mode == 0 then
-    local pat_m = safe_int(tt_pat, 0, 5, 0)
+    local pat_m = safe_int(tt_pat, 0, 6, 0)
     local sl = safe_int(tt_slot, 1, 16, 1)
     local pat_texs = { "object", "object", "object", "object" }
     local bus_cnt = 0
-    if pat_m == 4 then
+    if pat_m == 6 then
+        local B = require("aul2box")
+        local function tone(i,source)
+            local tex = B.external_map(obj,source,"cache:aul2_tone_"..i)
+            if tex then
+                if bus_cnt == 0 then
+                    for j=1,i-1 do pat_texs[j]=tex end
+                end
+                pat_texs[i]=tex
+                bus_cnt=i
+            elseif i>1 then pat_texs[i]=pat_texs[i-1] end
+        end
+        local count = safe_int(tt_count,1,4,1)
+        tone(1,tt_src1==1 and tt_layer1 or tt_img1)
+        if count>=2 then tone(2,tt_src2==1 and tt_layer2 or tt_img2) end
+        if count>=3 then tone(3,tt_src3==1 and tt_layer3 or tt_img3) end
+        if count>=4 then tone(4,tt_src4==1 and tt_layer4 or tt_img4) end
+        if bus_cnt>0 then bus_cnt=count else pat_m=0 end
+    elseif pat_m == 4 then
         local bus = _G._AUL2_BUS
         local bufs = bus and type(bus.buffers) == "table" and bus.buffers or nil
         if bufs then
@@ -4877,7 +5586,7 @@ if mode == 0 then
             for tok in string.gmatch(csv, "[^,%s]+") do
                 local si = safe_int(tok, 1, 16, 0)
                 if si >= 1 and si <= 16 then
-                    local meta = bufs[si]
+                    local meta = require("aul2box").bus.render_buffer(obj, si)
                     if meta and type(meta.name) == "string" and bus_cnt < 4 then
                         bus_cnt = bus_cnt + 1
                         pat_texs[bus_cnt] = meta.name
@@ -4885,7 +5594,7 @@ if mode == 0 then
                 end
             end
             if bus_cnt == 0 then
-                local meta = bufs[sl]
+                local meta = require("aul2box").bus.render_buffer(obj, sl)
                 if meta and type(meta.name) == "string" then
                     bus_cnt = 1
                     pat_texs[1] = meta.name
@@ -4904,7 +5613,7 @@ if mode == 0 then
         safe_int(tt_bands, 3, 8, 4),
         pat_m,
         safe_num(tt_scale, 2.0, 64.0, 8.0),
-        safe_num(tt_ang, -360.0, 360.0, 45.0) * DEG2RAD,
+        safe_num(tt_pat==6 and tt_rotate or tt_ang, -360.0, 360.0, 45.0) * DEG2RAD,
         safe_num(tt_pstr, 0.0, 100.0, 65.0) * 0.01,
         safe_num(tt_smooth, 0.0, 6.0, 2.0),
         safe_num(tt_bias, -50.0, 50.0, 0.0) * 0.01,
@@ -4916,7 +5625,7 @@ if mode == 0 then
         ir, ig,
         ib, pr,
         pg, pb,
-        math_max(1, bus_cnt), 0.0, 0.0, 0.0
+        math_max(1, bus_cnt), pat_m==6 and tt_fit or 0, pat_m==6 and tt_blend or 0, 0.0
     }, "copy", "clamp")
 elseif mode == 1 or mode == 2 then
     local ht_m = 0
@@ -5119,51 +5828,82 @@ end
 --group@grp_lp:低ポリ設定,true
 --hide@grp_lp:lp_mode~=0
 --track@lp_pts:頂点数,1,10000,180,1
+--hide@lp_pts:lp_mode~=0
 --track@lp_edge:辺追従,0,100,45,1
+--hide@lp_edge:lp_mode~=0
 --check@lp_wire:線表示,0
+--hide@lp_wire:lp_mode~=0
 --track@lp_wthick:線太さ,0.5,8,1.2,0.1
+--hide@lp_wthick:lp_mode~=0
 --hide@lp_wthick:lp_wire==0
 --color@lp_wcol:線色,0x10141c
+--hide@lp_wcol:lp_mode~=0
 --hide@lp_wcol:lp_wire==0
 --track@lp_seed:シード,0,10000,1,1
+--hide@lp_seed:lp_mode~=0
 --group@grp_sm:段差設定,true
 --hide@grp_sm:lp_mode~=1
 --track@lp_mw:横幅,2,1000,24,0.5
+--hide@lp_mw:lp_mode~=1
 --track@lp_mh:縦幅,2,1000,24,0.5
+--hide@lp_mh:lp_mode~=1
 --track@lp_mox:横ずれ,-200,200,0,0.5
+--hide@lp_mox:lp_mode~=1
 --track@lp_moy:縦ずれ,-200,200,0,0.5
+--hide@lp_moy:lp_mode~=1
 --track@lp_mshift_p:+ずれ,-200,200,0,0.5
+--hide@lp_mshift_p:lp_mode~=1
 --select@lp_mstg:段差種=1,なし=0,横段=1,縦段=2,交互=3,階段=4
+--hide@lp_mstg:lp_mode~=1
 --track@lp_mstep:段回数,2,8,2,1
+--hide@lp_mstep:lp_mode~=1
 --hide@lp_mstep:lp_mstg==0
 --hide@lp_mstep:lp_mstg==3
 --check@lp_mbev:タイル風,1
+--hide@lp_mbev:lp_mode~=1
 --group@grp_ca:色ずれ設定,true
 --hide@grp_ca:lp_mode~=2
 --select@lp_cat:ずれ軸=0,XY分離=0,角度三軸=1
+--hide@lp_cat:lp_mode~=2
 --track@lp_gx:緑X,-200,200,6,0.5
+--hide@lp_gx:lp_mode~=2
 --track@lp_gy:緑Y,-200,200,0,0.5
+--hide@lp_gy:lp_mode~=2
 --track@lp_bx:青X,-200,200,-6,0.5
+--hide@lp_bx:lp_mode~=2
 --hide@lp_bx:lp_cat==1
 --track@lp_by:青Y,-200,200,0,0.5
+--hide@lp_by:lp_mode~=2
 --hide@lp_by:lp_cat==1
 --track@lp_cang:ずれ角,-180,180,0,0.5
+--hide@lp_cang:lp_mode~=2
 --hide@lp_cang:lp_cat==0
 --track@lp_chue:色相角,-180,180,0,0.5
+--hide@lp_chue:lp_mode~=2
 --track@lp_cstr:ずれ強,0,200,100,1
+--hide@lp_cstr:lp_mode~=2
 --check@lp_cwrap:端ループ,0
+--hide@lp_cwrap:lp_mode~=2
 --group@grp_rs:再標本設定,true
 --hide@grp_rs:lp_mode~=3
 --track@lp_scale:縮小率,1,100,14,0.5
+--hide@lp_scale:lp_mode~=3
 --select@lp_dflt:縮小補間=1,最近傍=0,双線形=1,CR5=2,Lanczos=3
+--hide@lp_dflt:lp_mode~=3
 --select@lp_uflt:拡大補間=0,最近傍=0,双線形=1,CR5=2,Lanczos=3
+--hide@lp_uflt:lp_mode~=3
 --group@grp_et:エンボスタイル,true
 --hide@grp_et:lp_mode~=4
 --track@et_size:タイルサイズ,12,1000,100,1
+--hide@et_size:lp_mode~=4
 --track@et_bw:縁幅px,0,200,10,0.5
+--hide@et_bw:lp_mode~=4
 --track@et_height:立体強度,0,4,1.5,0.05
+--hide@et_height:lp_mode~=4
 --track@et_ang:光源角度,-360,360,-45,0.5
+--hide@et_ang:lp_mode~=4
 --track@et_opac:不透明度,0,100,100,0.5
+--hide@et_opac:lp_mode~=4
 --[[pixelshader@ps_step_mosaic:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -5937,4 +6677,2046 @@ else
         safe_num(et_opac, 0.0, 100.0, 100.0) * 0.01,
         0.0
     }, "copy", "clamp")
+end
+
+@信号グリッチ
+--information:Aul2Box 信号グリッチ
+--label:Aul2Box\スタイル
+--require:2003500
+--filter
+--select@family_mode:効果の種類=0,デジタル崩壊=0,VHSテープ=1,ピクセル整列=2
+--group@grp_page0:デジタル崩壊,true
+--hide@grp_page0:family_mode~=0
+--select@dg_mode:方式=0,PCG崩壊=0,走査変調=1,JPEG風=2,DCT崩壊=3,CrushJPG=4,Datamosh=5,Datamosh Block Tear=6
+--hide@dg_mode:family_mode~=0
+--track@dig_intensity:強度,0,100,55,0.1
+--hide@dig_intensity:family_mode~=0
+--hide@dig_intensity:dg_mode==1
+--hide@dig_intensity:dg_mode==2
+--hide@dig_intensity:dg_mode==4
+--hide@dig_intensity:dg_mode>4
+--track@dig_scale:サイズ,1,64,8,0.1
+--hide@dig_scale:family_mode~=0
+--hide@dig_scale:dg_mode==1
+--hide@dig_scale:dg_mode==2
+--hide@dig_scale:dg_mode==4
+--hide@dig_scale:dg_mode>4
+--track@dig_quality:品質,1,100,15,1
+--hide@dig_quality:family_mode~=0
+--hide@dig_quality:dg_mode~=2
+--track@dig_corrupt:破損率,0,100,25,0.1
+--hide@dig_corrupt:family_mode~=0
+--hide@dig_corrupt:dg_mode~=3
+--track@dig_seed:デジタル崩壊・シード,0,9999,1,1
+--hide@dig_seed:family_mode~=0
+--hide@dig_seed:dg_mode==1
+--hide@dig_seed:dg_mode==2
+--hide@dig_seed:dg_mode==4
+--hide@dig_seed:dg_mode>4
+--check@dig_anim:時間連動,1
+--hide@dig_anim:family_mode~=0
+--hide@dig_anim:dg_mode==1
+--hide@dig_anim:dg_mode==2
+--hide@dig_anim:dg_mode==4
+--hide@dig_anim:dg_mode>4
+--group@grp_crush:JPEGデータ破損,true
+--hide@grp_crush:family_mode~=0
+--hide@grp_crush:dg_mode~=4
+--track@cr_count:破壊数,0,1000,190,1
+--hide@cr_count:family_mode~=0
+--hide@cr_count:dg_mode~=4
+--track@cr_seed:破損シード,0,10000,0,1
+--hide@cr_seed:family_mode~=0
+--hide@cr_seed:dg_mode~=4
+--track@cr_quality:圧縮品質,1,100,75,1
+--hide@cr_quality:family_mode~=0
+--hide@cr_quality:dg_mode~=4
+--track@cr_shift:ブロックずれ,0,100,65,0.1
+--hide@cr_shift:family_mode~=0
+--hide@cr_shift:dg_mode~=4
+--track@cr_chroma:色差のずれ,0,200,100,0.1
+--hide@cr_chroma:family_mode~=0
+--hide@cr_chroma:dg_mode~=4
+--select@cr_tail:欠落部の処理=0,灰色で埋める=0,破損を継続=1,元画像に戻す=2,透明にする=3
+--hide@cr_tail:family_mode~=0
+--hide@cr_tail:dg_mode~=4
+--track@cr_start:破損開始%,0,100,3,0.1
+--hide@cr_start:family_mode~=0
+--hide@cr_start:dg_mode~=4
+--track@cr_end:欠落開始%,0,100,44,0.1
+--hide@cr_end:family_mode~=0
+--hide@cr_end:dg_mode~=4
+--hide@cr_end:cr_tail==1
+--check@cr_time:破損を更新,0
+--hide@cr_time:family_mode~=0
+--hide@cr_time:dg_mode~=4
+--track@cr_hold:保持フレーム,1,120,3,1
+--hide@cr_hold:family_mode~=0
+--hide@cr_hold:dg_mode~=4
+--hide@cr_hold:cr_time==0
+--group@grp_mosh:光流残像,true
+--hide@grp_mosh:family_mode~=0
+--hide@grp_mosh:dg_mode<5
+--track@mosh_gain:移流倍率,0,6,1.2,0.01
+--hide@mosh_gain:family_mode~=0
+--hide@mosh_gain:dg_mode<5
+--track@mosh_refresh:原画復元%,0,100,4,0.1
+--hide@mosh_refresh:family_mode~=0
+--hide@mosh_refresh:dg_mode<5
+--track@mosh_size:ブロック幅,8,64,16,1
+--hide@mosh_size:family_mode~=0
+--hide@mosh_size:dg_mode<5
+--track@mosh_gate:動き閾値,0,8,0.25,0.01
+--hide@mosh_gate:family_mode~=0
+--hide@mosh_gate:dg_mode<5
+--check@mosh_reset:履歴リセット,0
+--hide@mosh_reset:family_mode~=0
+--hide@mosh_reset:dg_mode<5
+--group@grp_mod:走査変調設定,true
+--hide@grp_mod:family_mode~=0
+--hide@grp_mod:dg_mode~=1
+--track@mod_lines:描画数,1,100,10,1
+--hide@mod_lines:family_mode~=0
+--hide@mod_lines:dg_mode~=1
+--track@mod_gap:間隔数,0,100,2,1
+--hide@mod_gap:family_mode~=0
+--hide@mod_gap:dg_mode~=1
+--track@mod_w:幅px,1,32,2,0.1
+--hide@mod_w:family_mode~=0
+--hide@mod_w:dg_mode~=1
+--select@mod_dir:デジタル崩壊・方向=0,横=0,縦=1,斜め45=2,斜め-45=3,放射=4
+--hide@mod_dir:family_mode~=0
+--hide@mod_dir:dg_mode~=1
+--track@mod_thresh:閾値,0,255,128,1
+--hide@mod_thresh:family_mode~=0
+--hide@mod_thresh:dg_mode~=1
+--check@mod_inv:反転,0
+--hide@mod_inv:family_mode~=0
+--hide@mod_inv:dg_mode~=1
+--track@mod_wa:白α,0,100,100,0.1
+--hide@mod_wa:family_mode~=0
+--hide@mod_wa:dg_mode~=1
+--track@mod_ba:黒α,0,100,100,0.1
+--hide@mod_ba:family_mode~=0
+--hide@mod_ba:dg_mode~=1
+--group@grp_easing:デジタル崩壊・動きの緩急,false
+--hide@grp_easing:family_mode~=0
+--hide@grp_easing:dg_mode==1
+--hide@grp_easing:dg_mode==2
+--hide@grp_easing:dg_mode>4
+--select@ease_mode:デジタル崩壊・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:family_mode~=0
+--hide@ease_mode:dg_mode==1
+--hide@ease_mode:dg_mode==2
+--hide@ease_mode:dg_mode>4
+--select@ease_pick:デジタル崩壊・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:family_mode~=0
+--hide@ease_pick:dg_mode==1
+--hide@ease_pick:dg_mode==2
+--hide@ease_pick:dg_mode>4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:デジタル崩壊・緩急番号,0,50,12,1
+--hide@ease_id:family_mode~=0
+--hide@ease_id:dg_mode==1
+--hide@ease_id:dg_mode==2
+--hide@ease_id:dg_mode>4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:デジタル崩壊・緩急スロット,1,16,1,1
+--hide@ease_slot:family_mode~=0
+--hide@ease_slot:dg_mode==1
+--hide@ease_slot:dg_mode==2
+--hide@ease_slot:dg_mode>4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:デジタル崩壊・緩急X1,0,1,0.25,0.01
+--hide@ease_x1:family_mode~=0
+--hide@ease_x1:dg_mode==1
+--hide@ease_x1:dg_mode==2
+--hide@ease_x1:dg_mode>4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:デジタル崩壊・緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:family_mode~=0
+--hide@ease_y1:dg_mode==1
+--hide@ease_y1:dg_mode==2
+--hide@ease_y1:dg_mode>4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:デジタル崩壊・緩急X2,0,1,0.25,0.01
+--hide@ease_x2:family_mode~=0
+--hide@ease_x2:dg_mode==1
+--hide@ease_x2:dg_mode==2
+--hide@ease_x2:dg_mode>4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:デジタル崩壊・緩急Y2,-3,4,1,0.01
+--hide@ease_y2:family_mode~=0
+--hide@ease_y2:dg_mode==1
+--hide@ease_y2:dg_mode==2
+--hide@ease_y2:dg_mode>4
+--hide@ease_y2:ease_mode~=3
+--group@grp_page1:VHSテープ,true
+--hide@grp_page1:family_mode~=1
+--select@vh_mode:VHSテープ・種類=0,NTSC版=0,LED風=1,カラー砂嵐=2
+--hide@vh_mode:family_mode~=1
+--group@grp_vhs:VHS設定,true
+--hide@grp_vhs:family_mode~=1
+--hide@grp_vhs:vh_mode~=0
+--track@vhs_cblur:色滲み,0,24,3.5,0.1
+--hide@vhs_cblur:family_mode~=1
+--hide@vhs_cblur:vh_mode~=0
+--track@vhs_xtalk:混信,0,2,0.45,0.01
+--hide@vhs_xtalk:family_mode~=1
+--hide@vhs_xtalk:vh_mode~=0
+--track@vhs_hsw:下端歪,0,2,0.55,0.01
+--hide@vhs_hsw:family_mode~=1
+--hide@vhs_hsw:vh_mode~=0
+--track@vhs_track:ノイズ,0,2,0.35,0.01
+--hide@vhs_track:family_mode~=1
+--hide@vhs_track:vh_mode~=0
+--track@vhs_scan:走査線,0,1,0.3,0.01
+--hide@vhs_scan:family_mode~=1
+--hide@vhs_scan:vh_mode~=0
+--track@vhs_speed:再生速度,0,4,1.0,0.01
+--hide@vhs_speed:family_mode~=1
+--hide@vhs_speed:vh_mode~=0
+--group@grp_led:LED設定,true
+--hide@grp_led:family_mode~=1
+--hide@grp_led:vh_mode~=1
+--track@led_size:ドット幅,2,120,12,0.1
+--hide@led_size:family_mode~=1
+--hide@led_size:vh_mode~=1
+--track@led_glow:発光度,0,100,65,0.1
+--hide@led_glow:family_mode~=1
+--hide@led_glow:vh_mode~=1
+--track@led_gap:隙間,0,100,25,0.1
+--hide@led_gap:family_mode~=1
+--hide@led_gap:vh_mode~=1
+--color@led_col:隙間色,0x10141c
+--hide@led_col:family_mode~=1
+--hide@led_col:vh_mode~=1
+--group@grp_snow:砂嵐設定,true
+--hide@grp_snow:family_mode~=1
+--hide@grp_snow:vh_mode~=2
+--track@sn_str:砂嵐強さ,0,100,60,0.1
+--hide@sn_str:family_mode~=1
+--hide@sn_str:vh_mode~=2
+--track@sn_chroma:色彩度,0,100,85,0.1
+--hide@sn_chroma:family_mode~=1
+--hide@sn_chroma:vh_mode~=2
+--track@sn_scale:粒子径,1,32,1,0.1
+--hide@sn_scale:family_mode~=1
+--hide@sn_scale:vh_mode~=2
+--track@sn_fps:更新FPS,1,60,30,1
+--hide@sn_fps:family_mode~=1
+--hide@sn_fps:vh_mode~=2
+--track@sn_seed:VHSテープ・シード,0,9999,1,1
+--hide@sn_seed:family_mode~=1
+--hide@sn_seed:vh_mode~=2
+--group@p1_grp_easing:VHSテープ・動きの緩急,false
+--hide@p1_grp_easing:family_mode~=1
+--hide@p1_grp_easing:vh_mode==1
+--select@p1_ease_mode:VHSテープ・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@p1_ease_mode:family_mode~=1
+--hide@p1_ease_mode:vh_mode==1
+--select@p1_ease_pick:VHSテープ・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@p1_ease_pick:family_mode~=1
+--hide@p1_ease_pick:vh_mode==1
+--hide@p1_ease_pick:p1_ease_mode~=4
+--track@p1_ease_id:VHSテープ・緩急番号,0,50,12,1
+--hide@p1_ease_id:family_mode~=1
+--hide@p1_ease_id:vh_mode==1
+--hide@p1_ease_id:p1_ease_mode~=1
+--track@p1_ease_slot:VHSテープ・緩急スロット,1,16,1,1
+--hide@p1_ease_slot:family_mode~=1
+--hide@p1_ease_slot:vh_mode==1
+--hide@p1_ease_slot:p1_ease_mode~=2
+--track@p1_ease_x1:VHSテープ・緩急X1,0,1,0.25,0.01
+--hide@p1_ease_x1:family_mode~=1
+--hide@p1_ease_x1:vh_mode==1
+--hide@p1_ease_x1:p1_ease_mode~=3
+--track@p1_ease_y1:VHSテープ・緩急Y1,-3,4,0.1,0.01
+--hide@p1_ease_y1:family_mode~=1
+--hide@p1_ease_y1:vh_mode==1
+--hide@p1_ease_y1:p1_ease_mode~=3
+--track@p1_ease_x2:VHSテープ・緩急X2,0,1,0.25,0.01
+--hide@p1_ease_x2:family_mode~=1
+--hide@p1_ease_x2:vh_mode==1
+--hide@p1_ease_x2:p1_ease_mode~=3
+--track@p1_ease_y2:VHSテープ・緩急Y2,-3,4,1,0.01
+--hide@p1_ease_y2:family_mode~=1
+--hide@p1_ease_y2:vh_mode==1
+--hide@p1_ease_y2:p1_ease_mode~=3
+--group@grp_page2:ピクセル整列,true
+--hide@grp_page2:family_mode~=2
+--select@px_mode:ピクセル整列・種類=0,整列=0,分形結晶=1,タイル網=2,ボロノイ=3,蜂の巣=4
+--hide@px_mode:family_mode~=2
+--group@grp_ps:整列設定,true
+--hide@grp_ps:family_mode~=2
+--hide@grp_ps:px_mode~=0
+--track@ps_base_lum:基準輝度,0,4096,2048,1
+--hide@ps_base_lum:family_mode~=2
+--hide@ps_base_lum:px_mode~=0
+--track@ps_width:輝度幅,0,4096,1200,1
+--hide@ps_width:family_mode~=2
+--hide@ps_width:px_mode~=0
+--select@ps_dir:ピクセル整列・方向=1,右昇順=1,左降順=2,下昇順=3,上昇順=4
+--hide@ps_dir:family_mode~=2
+--hide@ps_dir:px_mode~=0
+--select@ps_sort_key:基準=1,輝度=0,明度L=1,色相=2,彩度=3,赤=4,緑=5,青=6,知覚C=7
+--hide@ps_sort_key:family_mode~=2
+--hide@ps_sort_key:px_mode~=0
+--track@ps_size:幅サイズ,1,16,1,1
+--hide@ps_size:family_mode~=2
+--hide@ps_size:px_mode~=0
+--track@ps_stretch:引き伸ばし,0,100,0,0.1
+--hide@ps_stretch:family_mode~=2
+--hide@ps_stretch:px_mode~=0
+--select@ps_sdir:引伸方向=0,順方向=0,逆方向=1,中央展開=2,両端展開=3
+--hide@ps_sdir:family_mode~=2
+--hide@ps_sdir:px_mode~=0
+--check@ps_preview:領域確認,0
+--hide@ps_preview:family_mode~=2
+--hide@ps_preview:px_mode~=0
+--check@ps_blend_bg:元画合成,0
+--hide@ps_blend_bg:family_mode~=2
+--hide@ps_blend_bg:px_mode~=0
+--group@grp_mos:結晶設定,true
+--hide@grp_mos:family_mode~=2
+--hide@grp_mos:px_mode==0
+--track@mos_size:セル幅,4,200,24,0.1
+--hide@mos_size:family_mode~=2
+--hide@mos_size:px_mode==0
+--track@mos_warp:歪み強度,0,100,55,0.1
+--hide@mos_warp:family_mode~=2
+--hide@mos_warp:px_mode==0
+--track@mos_border:境界幅,0,12,1.5,0.1
+--hide@mos_border:family_mode~=2
+--hide@mos_border:px_mode==0
+--color@mos_bcol:境界色,0x10141c
+--hide@mos_bcol:family_mode~=2
+--hide@mos_bcol:px_mode==0
+--track@mos_rot:蜂の巣回転,-180,180,0,0.1
+--hide@mos_rot:family_mode~=2
+--hide@mos_rot:px_mode~=4
+--track@mos_gap:隙間補正,0,50,0,0.1
+--hide@mos_gap:family_mode~=2
+--hide@mos_gap:px_mode~=4
+--check@mos_sharp_bg:背景原画,0
+--hide@mos_sharp_bg:family_mode~=2
+--hide@mos_sharp_bg:px_mode~=4
+--track@mos_seed:ピクセル整列・シード,0,9999,1,1
+--hide@mos_seed:family_mode~=2
+--hide@mos_seed:px_mode==0
+--hide@mos_seed:px_mode==4
+
+if family_mode == 0 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_frame = obj.frame
+if ease_mode and ease_mode ~= 0 and dg_mode ~= 1 and dg_mode ~= 2 and dg_mode ~= 5 and dg_mode ~= 6 then
+    local B = require("aul2box")
+    local motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    if motion_time ~= obj.time then
+        motion_frame = math.floor(math.max(0, motion_time) * (obj.framerate or 60) + 0.5)
+    end
+end
+
+local math_floor = math.floor
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local dm = safe_int(dg_mode, 0, 6, 0)
+if dm >= 5 then
+    local ok, sc = pcall(obj.module, "CompKit")
+    if not ok or type(sc)~="table" or type(sc.prepare_retime_mosh)~="function" then return end
+    local B = require("aul2box")
+    local id = tonumber(obj.effect_id)
+    if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
+    local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
+    local tok = sc.prepare_retime_mosh(B.native_params({
+        mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
+        refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
+        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+    }))
+    if type(tok)=="number" and tok>0 then
+        B.check_dispatch(sc,tok,pcall(obj.effect,"CompKit::Dispatch","token",tok))
+    end
+    return
+end
+if dm == 4 then
+    local seed = safe_int(cr_seed,0,10000,0)
+    if cr_time == 1 then seed = seed + math.floor((motion_frame or 0)/safe_int(cr_hold,1,120,3)) end
+    obj.pixelshader("crush_scan@デジタル崩壊@Aul2Box_Stylize","object","object",{
+        w,h,safe_int(cr_count,0,1000,190),safe_num(cr_quality,1,100,75)*.01,
+        seed,safe_num(cr_shift,0,100,65)*.01,safe_num(cr_chroma,0,200,100)*.01,safe_int(cr_tail,0,3,0),
+        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,0,0
+    },"copy","dot")
+    return
+end
+local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
+local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
+local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
+
+if dm == 1 then
+    obj.pixelshader("npr_modulator@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        safe_int(mod_lines, 1, 100, 10),
+        safe_int(mod_gap, 0, 100, 2),
+        safe_num(mod_w, 1.0, 32.0, 2.0),
+        safe_int(mod_dir, 0, 4, 0),
+        safe_num(mod_thresh, 0.0, 255.0, 128.0) / 255.0,
+        (mod_inv and mod_inv ~= 0) and 1.0 or 0.0,
+        safe_num(mod_wa, 0.0, 100.0, 100.0) * 0.01,
+        safe_num(mod_ba, 0.0, 100.0, 100.0) * 0.01,
+        0.0, 0.0
+    }, "copy", "clamp")
+elseif dm == 3 then
+    obj.pixelshader("npr_crush_jpg@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+        w, h, sc, inten, safe_num(dig_corrupt, 0.0, 100.0, 25.0) * 0.01, sd, 0.0, 0.0
+    }, "copy", "clamp")
+else
+    local fb = (dm == 0) and 1 or 2
+    obj.pixelshader("npr_pcg_glitch@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+        w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
+    }, "copy", "clamp")
+end
+    end)()
+end
+if family_mode == 1 then
+    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and vh_mode ~= 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
+local math_floor = math.floor
+local math_huge  = math.huge
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function unpack_rgb01(col)
+    local n = tonumber(col)
+    if not n or n ~= n or n == math_huge or n == -math_huge then n = 0 end
+    local c = math_floor(n) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local vm = safe_int(vh_mode, 0, 2, 0)
+if vm == 0 then
+    local t = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(vhs_speed, 0.0, 4.0, 1.0)
+    local cb = safe_num(vhs_cblur, 0.0, 24.0, 3.5)
+    local xt = safe_num(vhs_xtalk, 0.0, 2.0, 0.45)
+    local hs = safe_num(vhs_hsw, 0.0, 2.0, 0.55)
+    local tr = safe_num(vhs_track, 0.0, 2.0, 0.35)
+    local sc = safe_num(vhs_scan, 0.0, 1.0, 0.3)
+    local B = safe_require("aul2box")
+    if B and type(B.ntsc_vhs_yiq) == "function" then
+        local ok = pcall(B.ntsc_vhs_yiq, "object", "object", {
+            w = w, h = h, time = t,
+            chroma_blur = cb, crosstalk = xt, head_switch = hs,
+            tracking_noise = tr, scanlines = sc
+        })
+        if ok then return end
+    end
+    obj.pixelshader("npr_vhs_local@VHSテープ@Aul2Box_Stylize", "object", "object", {
+        w, h, t, cb, xt, hs, tr, sc
+    }, "copy", "clamp")
+elseif vm == 1 then
+    local cr, cg, cb = unpack_rgb01(led_col)
+    obj.pixelshader("npr_led_crt@VHSテープ@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        safe_num(led_size, 2.0, 120.0, 12.0),
+        safe_num(led_glow, 0.0, 100.0, 65.0) * 0.01,
+        safe_num(led_gap, 0.0, 100.0, 25.0) * 0.01,
+        cr, cg, cb
+    }, "copy", "clamp")
+else
+    local fps_v = safe_num(sn_fps, 1.0, 60.0, 30.0)
+    local tick_v = math_floor(safe_num(motion_time, 0.0, 1e6, 0.0) * fps_v)
+    obj.pixelshader("npr_color_snow@VHSテープ@Aul2Box_Stylize", "object", "object", {
+        safe_num(sn_str, 0.0, 100.0, 60.0) * 0.01,
+        safe_num(sn_chroma, 0.0, 100.0, 85.0) * 0.01,
+        safe_num(sn_scale, 1.0, 32.0, 1.0),
+        tick_v,
+        safe_int(sn_seed, 0, 9999, 1),
+        0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+    end)(p1_ease_mode,p1_ease_pick,p1_ease_id,p1_ease_slot,p1_ease_x1,p1_ease_y1,p1_ease_x2,p1_ease_y2)
+end
+if family_mode == 2 then
+    return (function()
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_rad   = math.rad
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function unpack_rgb01(col)
+    local n = tonumber(col)
+    if not n or n ~= n or n == math_huge or n == -math_huge then n = 0 end
+    local c = math_floor(n) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local pm = safe_int(px_mode, 0, 4, 0)
+if pm == 0 then
+    local B = safe_require("aul2box")
+    local nat = B and type(B.core) == "function" and B.core() or nil
+    local dir = safe_int(ps_dir, 1, 4, 1)
+    local skey = safe_int(ps_sort_key, 0, 7, 1)
+    local base_v = safe_num(ps_base_lum, 0.0, 4096.0, 2048.0) / 4096.0
+    local half_w = safe_num(ps_width, 0.0, 4096.0, 1200.0) / 8192.0
+    local lo = math_max(0.0, base_v - half_w)
+    local hi = math_min(1.0, base_v + half_w)
+    local ps_sz = safe_int(ps_size, 1, 16, 1)
+    local ps_st = safe_num(ps_stretch, 0.0, 100.0, 0.0) * 0.01
+    local ps_sd = safe_int(ps_sdir, 0, 3, 0)
+    local ps_prev = (ps_preview and ps_preview ~= 0) and 1.0 or 0.0
+    local ps_bg = (ps_blend_bg and ps_blend_bg ~= 0) and 1.0 or 0.0
+    local done = false
+    if ps_sz == 1 and ps_st <= 1e-4 and ps_sd == 0 and ps_prev < 0.5 and ps_bg < 0.5 and nat and type(nat.pixel_sort) == "function" then
+        local d, pw, ph = obj.getpixeldata("object", "rgba")
+        if d and pw and ph and pw > 0 and ph > 0 then
+            _G._AUL2_PIX_PIN = d
+            local angle = (dir == 3 or dir == 4) and 90.0 or 0.0
+            local rev = (dir == 2 or dir == 4)
+            if pcall(nat.pixel_sort, d, pw, ph, skey, angle, lo, hi, rev) then
+                obj.putpixeldata("object", d, pw, ph, "rgba")
+                done = true
+            end
+            _G._AUL2_PIX_PIN = nil
+        end
+    end
+    if not done then
+        obj.pixelshader("npr_pixelsort_gpu@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+            w, h, dir, lo, hi, skey, ps_sz, ps_st, ps_sd, ps_prev, ps_bg, 0.0
+        }, "copy", "clamp")
+    end
+elseif pm <= 3 then
+    local br, bg, bb = unpack_rgb01(mos_bcol)
+    obj.pixelshader("npr_mosaic@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+        w, h, pm - 1,
+        safe_num(mos_size, 4.0, 200.0, 24.0),
+        safe_num(mos_warp, 0.0, 100.0, 55.0),
+        safe_num(mos_border, 0.0, 12.0, 1.5),
+        br, bg, bb,
+        safe_int(mos_seed, 0, 9999, 1),
+        0.0, 0.0
+    }, "copy", "clamp")
+else
+    local cr, cg, cb = unpack_rgb01(mos_bcol)
+    obj.pixelshader("npr_honeycomb_ps@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        safe_num(mos_size, 4.0, 200.0, 24.0),
+        safe_num(mos_warp, 0.0, 100.0, 55.0) * 0.01,
+        safe_num(mos_border, 0.0, 12.0, 1.5) / 12.0,
+        cr, cg, cb,
+        math_rad(safe_num(mos_rot, -180.0, 180.0, 0.0)),
+        safe_num(mos_gap, 0.0, 50.0, 0.0) * 0.01,
+        (mos_sharp_bg and mos_sharp_bg ~= 0) and 1.0 or 0.0,
+        0.0
+    }, "copy", "clamp")
+end
+    end)()
+end
+
+@アートスタイル
+--information:Aul2Box アートスタイル
+--label:Aul2Box\スタイル
+--require:2003500
+--filter
+--select@family_mode:効果の種類=4,油絵筆致=0,線画スケッチ=1,クラフト加工=2,ペン版画調=3,質感トゥーン=4
+--group@grp_page0:油絵筆致,true
+--hide@grp_page0:family_mode~=0
+--select@st_mode:油絵筆致・表現=0,油絵=0,カケアミ=1,立体点描=2
+--hide@st_mode:family_mode~=0
+--group@grp_kuw:油絵設定,true
+--hide@grp_kuw:family_mode~=0
+--hide@grp_kuw:st_mode~=0
+--track@kuw_rad:半径,1,8,4,0.1
+--hide@kuw_rad:family_mode~=0
+--hide@kuw_rad:st_mode~=0
+--track@kuw_sharp:鮮鋭度,0.5,20,8,0.1
+--hide@kuw_sharp:family_mode~=0
+--hide@kuw_sharp:st_mode~=0
+--track@kuw_ecc:異方性,0.25,4,1.0,0.01
+--hide@kuw_ecc:family_mode~=0
+--hide@kuw_ecc:st_mode~=0
+--track@kuw_rho:平滑σ,0.75,4,1.5,0.01
+--hide@kuw_rho:family_mode~=0
+--hide@kuw_rho:st_mode~=0
+--track@kuw_q:指数q,1,16,8,0.1
+--hide@kuw_q:family_mode~=0
+--hide@kuw_q:st_mode~=0
+--track@kuw_mix:油絵筆致・適用率,0,100,100,0.1
+--hide@kuw_mix:family_mode~=0
+--hide@kuw_mix:st_mode~=0
+--group@grp_kake:網線設定,true
+--hide@grp_kake:family_mode~=0
+--hide@grp_kake:st_mode~=1
+--track@kake_bri:明るさ,0,200,100,0.1
+--hide@kake_bri:family_mode~=0
+--hide@kake_bri:st_mode~=1
+--track@kake_con:油絵筆致・対比,0,300,150,0.1
+--hide@kake_con:family_mode~=0
+--hide@kake_con:st_mode~=1
+--track@kake_dens:線間隔,2,40,8,0.1
+--hide@kake_dens:family_mode~=0
+--hide@kake_dens:st_mode~=1
+--track@kake_bold:線幅比,0.05,0.95,0.28,0.01
+--hide@kake_bold:family_mode~=0
+--hide@kake_bold:st_mode~=1
+--track@kake_ang:線角度,-180,180,45,0.1
+--hide@kake_ang:family_mode~=0
+--hide@kake_ang:st_mode~=1
+--track@kake_layers:層数,1,4,4,1
+--hide@kake_layers:family_mode~=0
+--hide@kake_layers:st_mode~=1
+--track@kake_thresh:閾値補正,-0.5,0.5,0,0.01
+--hide@kake_thresh:family_mode~=0
+--hide@kake_thresh:st_mode~=1
+--color@kake_ink:油絵筆致・インク色,0x111118
+--hide@kake_ink:family_mode~=0
+--hide@kake_ink:st_mode~=1
+--check@kake_paper_a:用紙透過,0
+--hide@kake_paper_a:family_mode~=0
+--hide@kake_paper_a:st_mode~=1
+--color@kake_paper:油絵筆致・用紙色,0xfaf7f0
+--hide@kake_paper:family_mode~=0
+--hide@kake_paper:st_mode~=1
+--hide@kake_paper:kake_paper_a~=0
+--check@kake_inv:明暗反転,0
+--hide@kake_inv:family_mode~=0
+--hide@kake_inv:st_mode~=1
+--check@kake_line_pass:線画併用,0
+--hide@kake_line_pass:family_mode~=0
+--hide@kake_line_pass:st_mode~=1
+--select@kake_shape:油絵筆致・網形状=0,直線=0,クロス=1,円点=2,四角=3,十字=4
+--hide@kake_shape:family_mode~=0
+--hide@kake_shape:st_mode~=1
+--track@kake_jitter:手描き揺,0,100,0,0.1
+--hide@kake_jitter:family_mode~=0
+--hide@kake_jitter:st_mode~=1
+--track@kake_blk_th:黒閾値,0,100,10,0.1
+--hide@kake_blk_th:family_mode~=0
+--hide@kake_blk_th:st_mode~=1
+--track@kake_wht_th:白閾値,0,100,92,0.1
+--hide@kake_wht_th:family_mode~=0
+--hide@kake_wht_th:st_mode~=1
+--group@grp_pt:点描設定,true
+--hide@grp_pt:family_mode~=0
+--hide@grp_pt:st_mode~=2
+--track@pt_size:点サイズ,3,80,14,0.1
+--hide@pt_size:family_mode~=0
+--hide@pt_size:st_mode~=2
+--track@pt_jitter:油絵筆致・揺らぎ,0,100,75,0.1
+--hide@pt_jitter:family_mode~=0
+--hide@pt_jitter:st_mode~=2
+--track@pt_ggx:鏡面光,0,250,90,1
+--hide@pt_ggx:family_mode~=0
+--hide@pt_ggx:st_mode~=2
+--track@pt_rough:粗さ,0.08,1.0,0.32,0.01
+--hide@pt_rough:family_mode~=0
+--hide@pt_rough:st_mode~=2
+--track@pt_lang:光源角,-180,180,-45,0.1
+--hide@pt_lang:family_mode~=0
+--hide@pt_lang:st_mode~=2
+--track@pt_gap:隙間,0,0.6,0.12,0.01
+--hide@pt_gap:family_mode~=0
+--hide@pt_gap:st_mode~=2
+--check@pt_bg_trans:油絵筆致・背景透過,0
+--hide@pt_bg_trans:family_mode~=0
+--hide@pt_bg_trans:st_mode~=2
+--color@pt_bg:油絵筆致・背景色,0x0f1218
+--hide@pt_bg:family_mode~=0
+--hide@pt_bg:st_mode~=2
+--hide@pt_bg:pt_bg_trans~=0
+--track@pt_seed:油絵筆致・シード,0,9999,1,1
+--hide@pt_seed:family_mode~=0
+--hide@pt_seed:st_mode~=2
+--group@grp_page1:線画スケッチ,true
+--hide@grp_page1:family_mode~=1
+--select@ln_mode:線画スケッチ・方式=0,DoG線=0,Scharr=1,Canny=2,ラフ線=3,ラフ縁=4,鉛筆黒=5,鉛筆彩=6,漫画調=7,細部強=8,保辺RF=9,保辺NC=10,ドライ筆=11
+--hide@ln_mode:family_mode~=1
+--group@grp_line:線画設定,true
+--hide@grp_line:family_mode~=1
+--hide@grp_line:ln_mode>4
+--track@line_thresh:線画スケッチ・閾値,1,200,35,0.1
+--hide@line_thresh:family_mode~=1
+--hide@line_thresh:ln_mode>4
+--track@line_th2:下限閾値,0,200,15,0.1
+--hide@line_th2:family_mode~=1
+--hide@line_th2:ln_mode~=2
+--track@line_thick:線太さ,0.5,12,2.0,0.1
+--hide@line_thick:family_mode~=1
+--hide@line_thick:ln_mode>4
+--track@line_rough:線画スケッチ・揺らぎ,0,100,35,0.1
+--hide@line_rough:family_mode~=1
+--hide@line_rough:ln_mode>4
+--hide@line_rough:ln_mode<3
+--track@line_spd:変化速度,0,10,0,0.01
+--hide@line_spd:family_mode~=1
+--hide@line_spd:ln_mode>4
+--hide@line_spd:ln_mode<3
+--color@line_col:線色,0x14141c
+--hide@line_col:family_mode~=1
+--hide@line_col:ln_mode>4
+--check@line_keep_col:線画スケッチ・元色保持,0
+--hide@line_keep_col:family_mode~=1
+--hide@line_keep_col:ln_mode>4
+--hide@line_keep_col:ln_mode==4
+--check@line_alpha_src:αエッジ抽出,0
+--hide@line_alpha_src:family_mode~=1
+--hide@line_alpha_src:ln_mode>4
+--hide@line_alpha_src:ln_mode==4
+--check@line_rgb_edge:RGB別抽出,0
+--hide@line_rgb_edge:family_mode~=1
+--hide@line_rgb_edge:ln_mode>4
+--hide@line_rgb_edge:ln_mode==4
+--track@line_ox:ズレX,-100,100,0,0.1
+--hide@line_ox:family_mode~=1
+--hide@line_ox:ln_mode>4
+--hide@line_ox:ln_mode==4
+--track@line_oy:ズレY,-100,100,0,0.1
+--hide@line_oy:family_mode~=1
+--hide@line_oy:ln_mode>4
+--hide@line_oy:ln_mode==4
+--trackgroup@line_ox,line_oy:エッジズレ
+--check@line_trans:線画スケッチ・背景透過,0
+--hide@line_trans:family_mode~=1
+--hide@line_trans:ln_mode>4
+--color@line_bg:線画スケッチ・背景色,0xffffff
+--hide@line_bg:family_mode~=1
+--hide@line_bg:ln_mode>4
+--hide@line_bg:line_trans~=0
+--track@line_mix:線画スケッチ・元合成,0,100,0,0.1
+--hide@line_mix:family_mode~=1
+--hide@line_mix:ln_mode>4
+--track@line_seed:線画スケッチ・シード,0,9999,1,1
+--hide@line_seed:family_mode~=1
+--hide@line_seed:ln_mode>4
+--hide@line_seed:ln_mode<3
+--group@grp_dt:鉛筆設定,true
+--hide@grp_dt:family_mode~=1
+--hide@grp_dt:ln_mode<5
+--hide@grp_dt:ln_mode>10
+--track@dt_sigma_s:空間σ,1,200,60,0.1
+--hide@dt_sigma_s:family_mode~=1
+--hide@dt_sigma_s:ln_mode<5
+--hide@dt_sigma_s:ln_mode>10
+--track@dt_sigma_r:範囲σ,0.01,1.0,0.25,0.01
+--hide@dt_sigma_r:family_mode~=1
+--hide@dt_sigma_r:ln_mode<5
+--hide@dt_sigma_r:ln_mode>10
+--track@dt_shade:陰影,0.01,0.5,0.05,0.001
+--hide@dt_shade:family_mode~=1
+--hide@dt_shade:ln_mode<5
+--hide@dt_shade:ln_mode>6
+--track@dt_mix:線画スケッチ・適用率,0,100,100,0.1
+--hide@dt_mix:family_mode~=1
+--hide@dt_mix:ln_mode<5
+--hide@dt_mix:ln_mode>10
+--group@grp_dry:筆致設定,true
+--hide@grp_dry:family_mode~=1
+--hide@grp_dry:ln_mode~=11
+--track@dry_str:筆強度,0,100,75,0.1
+--hide@dry_str:family_mode~=1
+--hide@dry_str:ln_mode~=11
+--track@dry_scale:筆サイズ,1,40,4,0.1
+--hide@dry_scale:family_mode~=1
+--hide@dry_scale:ln_mode~=11
+--track@dry_ang:筆角度,-180,180,-45,0.1
+--hide@dry_ang:family_mode~=1
+--hide@dry_ang:ln_mode~=11
+--track@dry_det:線画スケッチ・階調数,1,16,6,0.1
+--hide@dry_det:family_mode~=1
+--hide@dry_det:ln_mode~=11
+--track@dry_mix:筆合成,0,100,100,0.1
+--hide@dry_mix:family_mode~=1
+--hide@dry_mix:ln_mode~=11
+--track@dry_seed:筆シード,0,9999,1,1
+--hide@dry_seed:family_mode~=1
+--hide@dry_seed:ln_mode~=11
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:family_mode~=1
+--hide@grp_easing:ln_mode<3
+--hide@grp_easing:ln_mode>4
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:family_mode~=1
+--hide@ease_mode:ln_mode<3
+--hide@ease_mode:ln_mode>4
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:family_mode~=1
+--hide@ease_pick:ln_mode<3
+--hide@ease_pick:ln_mode>4
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:family_mode~=1
+--hide@ease_id:ln_mode<3
+--hide@ease_id:ln_mode>4
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:family_mode~=1
+--hide@ease_slot:ln_mode<3
+--hide@ease_slot:ln_mode>4
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:family_mode~=1
+--hide@ease_x1:ln_mode<3
+--hide@ease_x1:ln_mode>4
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:family_mode~=1
+--hide@ease_y1:ln_mode<3
+--hide@ease_y1:ln_mode>4
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:family_mode~=1
+--hide@ease_x2:ln_mode<3
+--hide@ease_x2:ln_mode>4
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:family_mode~=1
+--hide@ease_y2:ln_mode<3
+--hide@ease_y2:ln_mode>4
+--hide@ease_y2:ease_mode~=3
+--group@grp_page2:クラフト加工,true
+--hide@grp_page2:family_mode~=2
+--select@cr_mode:種類=0,エンボス=0,水彩滲み=1,切り絵=2,擦り硝子=3,セル調=4
+--hide@cr_mode:family_mode~=2
+--track@cr_strength:強度,0,100,75,0.1
+--hide@cr_strength:family_mode~=2
+--track@cr_scale:サイズ,1,40,4,0.1
+--hide@cr_scale:family_mode~=2
+--track@cr_angle:クラフト加工・角度,-180,180,-45,0.1
+--hide@cr_angle:family_mode~=2
+--hide@cr_angle:cr_mode==1
+--hide@cr_angle:cr_mode>2
+--track@cr_detail:階調,1,16,6,0.1
+--hide@cr_detail:family_mode~=2
+--hide@cr_detail:cr_mode==3
+--track@cr_mix:クラフト加工・適用率,0,100,100,0.1
+--hide@cr_mix:family_mode~=2
+--color@cr_col:輪郭色,0x10141c
+--hide@cr_col:family_mode~=2
+--hide@cr_col:cr_mode~=4
+--track@cr_seed:クラフト加工・シード,0,9999,1,1
+--hide@cr_seed:family_mode~=2
+--hide@cr_seed:cr_mode==0
+--hide@cr_seed:cr_mode==2
+--hide@cr_seed:cr_mode==4
+--group@grp_page3:ペン版画調,true
+--hide@grp_page3:family_mode~=3
+--select@pg_mode:ペン版画調・表現=0,ペン画=0,ノート紙=1,木炭画=2,石膏塗=3,ラフ画線=4
+--hide@pg_mode:family_mode~=3
+--track@pg_thresh:ペン版画調・閾値,5,95,50,0.1
+--hide@pg_thresh:family_mode~=3
+--track@pg_len:線長,2,48,14,0.1
+--hide@pg_len:family_mode~=3
+--hide@pg_len:pg_mode==1
+--track@pg_ang:ペン版画調・角度,-180,180,45,0.1
+--hide@pg_ang:family_mode~=3
+--track@pg_bal:明暗比,0,100,50,0.1
+--hide@pg_bal:family_mode~=3
+--hide@pg_bal:pg_mode==1
+--hide@pg_bal:pg_mode==3
+--track@pg_grain:きめ,0,100,45,0.1
+--hide@pg_grain:family_mode~=3
+--hide@pg_grain:pg_mode>2
+--track@pg_relief:凹凸強,0,200,75,1
+--hide@pg_relief:family_mode~=3
+--hide@pg_relief:pg_mode==0
+--track@pg_dirs:方向数,1,8,4,1
+--hide@pg_dirs:family_mode~=3
+--hide@pg_dirs:pg_mode~=4
+--color@pg_dark:暗部色,0x161820
+--hide@pg_dark:family_mode~=3
+--color@pg_light:明部色,0xf6f2e8
+--hide@pg_light:family_mode~=3
+--track@pg_mix:ペン版画調・元合成,0,100,0,0.1
+--hide@pg_mix:family_mode~=3
+--track@pg_seed:ペン版画調・シード,0,9999,1,1
+--hide@pg_seed:family_mode~=3
+--hide@pg_seed:pg_mode==3
+--group@grp_page4:質感トゥーン,true
+--hide@grp_page4:family_mode~=4
+--select@tt_mode:質感トゥーン・方式=0,漫画トゥーン=0,CMYK印刷網点=1,単色ハーフトーン=2,文字網点=3,透過図形置換=4
+--hide@tt_mode:family_mode~=4
+--group@grp_toon:トゥーン設定,true
+--hide@grp_toon:family_mode~=4
+--hide@grp_toon:tt_mode~=0
+--track@tt_bands:質感トゥーン・階調数,3,8,4,1
+--hide@tt_bands:family_mode~=4
+--hide@tt_bands:tt_mode~=0
+--select@tt_pat:模様種=0,網点ドット=0,斜線ハッチ=1,交差クロス=2,粒ノイズ=3,バス槽紋=4,漫画混合=5,漫画素材=6
+--hide@tt_pat:family_mode~=4
+--hide@tt_pat:tt_mode~=0
+--select@tt_count:トーン素材数=1,全体共通=1,二段階=2,三段階=3,四段階=4
+--hide@tt_count:family_mode~=4
+--hide@tt_count:tt_mode~=0
+--hide@tt_count:tt_pat~=6
+--select@tt_fit:トーン配置=0,繰り返す=0,画面に合わせる=1
+--hide@tt_fit:family_mode~=4
+--hide@tt_fit:tt_mode~=0
+--hide@tt_fit:tt_pat~=6
+--select@tt_blend:素材の反映=0,濃淡を網点に=0,素材色で重ねる=1
+--hide@tt_blend:family_mode~=4
+--hide@tt_blend:tt_mode~=0
+--hide@tt_blend:tt_pat~=6
+--select@tt_src1:トーン1参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src1:family_mode~=4
+--hide@tt_src1:tt_mode~=0
+--hide@tt_src1:tt_pat~=6
+--file@tt_img1:トーン1画像
+--hide@tt_img1:family_mode~=4
+--hide@tt_img1:tt_mode~=0
+--hide@tt_img1:tt_pat~=6
+--hide@tt_img1:tt_src1~=0
+--track@tt_layer1:トーン1レイヤー,1,10000,1,1
+--hide@tt_layer1:family_mode~=4
+--hide@tt_layer1:tt_mode~=0
+--hide@tt_layer1:tt_pat~=6
+--hide@tt_layer1:tt_src1~=1
+--select@tt_src2:トーン2参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src2:family_mode~=4
+--hide@tt_src2:tt_mode~=0
+--hide@tt_src2:tt_pat~=6
+--hide@tt_src2:tt_count<2
+--file@tt_img2:トーン2画像
+--hide@tt_img2:family_mode~=4
+--hide@tt_img2:tt_mode~=0
+--hide@tt_img2:tt_pat~=6
+--hide@tt_img2:tt_count<2
+--hide@tt_img2:tt_src2~=0
+--track@tt_layer2:トーン2レイヤー,1,10000,1,1
+--hide@tt_layer2:family_mode~=4
+--hide@tt_layer2:tt_mode~=0
+--hide@tt_layer2:tt_pat~=6
+--hide@tt_layer2:tt_count<2
+--hide@tt_layer2:tt_src2~=1
+--select@tt_src3:トーン3参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src3:family_mode~=4
+--hide@tt_src3:tt_mode~=0
+--hide@tt_src3:tt_pat~=6
+--hide@tt_src3:tt_count<3
+--file@tt_img3:トーン3画像
+--hide@tt_img3:family_mode~=4
+--hide@tt_img3:tt_mode~=0
+--hide@tt_img3:tt_pat~=6
+--hide@tt_img3:tt_count<3
+--hide@tt_img3:tt_src3~=0
+--track@tt_layer3:トーン3レイヤー,1,10000,1,1
+--hide@tt_layer3:family_mode~=4
+--hide@tt_layer3:tt_mode~=0
+--hide@tt_layer3:tt_pat~=6
+--hide@tt_layer3:tt_count<3
+--hide@tt_layer3:tt_src3~=1
+--select@tt_src4:トーン4参照元=0,外部画像=0,参照レイヤー=1
+--hide@tt_src4:family_mode~=4
+--hide@tt_src4:tt_mode~=0
+--hide@tt_src4:tt_pat~=6
+--hide@tt_src4:tt_count<4
+--file@tt_img4:トーン4画像
+--hide@tt_img4:family_mode~=4
+--hide@tt_img4:tt_mode~=0
+--hide@tt_img4:tt_pat~=6
+--hide@tt_img4:tt_count<4
+--hide@tt_img4:tt_src4~=0
+--track@tt_layer4:トーン4レイヤー,1,10000,1,1
+--hide@tt_layer4:family_mode~=4
+--hide@tt_layer4:tt_mode~=0
+--hide@tt_layer4:tt_pat~=6
+--hide@tt_layer4:tt_count<4
+--hide@tt_layer4:tt_src4~=1
+--track@tt_slot:バス槽,1,16,1,1
+--hide@tt_slot:family_mode~=4
+--hide@tt_slot:tt_mode~=0
+--hide@tt_slot:tt_pat~=4
+--string@tt_band_slots:帯別槽CSV,
+--hide@tt_band_slots:family_mode~=4
+--hide@tt_band_slots:tt_mode~=0
+--hide@tt_band_slots:tt_pat~=4
+--track@tt_scale:模様径,2,64,8,0.1
+--hide@tt_scale:family_mode~=4
+--hide@tt_scale:tt_mode~=0
+--track@tt_ang:模様角,-180,180,45,0.1
+--hide@tt_ang:family_mode~=4
+--hide@tt_ang:tt_mode~=0
+--hide@tt_ang:tt_pat==6
+--track@tt_rotate:トーン回転,-180,180,0,0.1
+--hide@tt_rotate:family_mode~=4
+--hide@tt_rotate:tt_mode~=0
+--hide@tt_rotate:tt_pat~=6
+--track@tt_pstr:模様濃さ,0,100,65,0.1
+--hide@tt_pstr:family_mode~=4
+--hide@tt_pstr:tt_mode~=0
+--track@tt_smooth:平滑幅,0,6,2,0.1
+--hide@tt_smooth:family_mode~=4
+--hide@tt_smooth:tt_mode~=0
+--track@tt_bias:閾値補,-50,50,0,0.1
+--hide@tt_bias:family_mode~=4
+--hide@tt_bias:tt_mode~=0
+--track@tt_edge_w:輪郭太さ,0,6,1.6,0.1
+--hide@tt_edge_w:family_mode~=4
+--hide@tt_edge_w:tt_mode~=0
+--track@tt_edge_t:輪郭閾値,5,100,26,0.1
+--hide@tt_edge_t:family_mode~=4
+--hide@tt_edge_t:tt_mode~=0
+--check@tt_keepc:質感トゥーン・元色保持,1
+--hide@tt_keepc:family_mode~=4
+--hide@tt_keepc:tt_mode~=0
+--group@grp_cmyk:印刷版設定,true
+--hide@grp_cmyk:family_mode~=4
+--hide@grp_cmyk:tt_mode~=1
+--select@ht_plate:版方式=0,CMYK4版=0,RGB3版=1,3色特色=2,新聞印刷=3
+--hide@ht_plate:family_mode~=4
+--hide@ht_plate:tt_mode~=1
+--track@ht_plate_shift:版ずれ,0,40,0,0.1
+--hide@ht_plate_shift:family_mode~=4
+--hide@ht_plate_shift:tt_mode~=1
+--track@ht_ang_c:C網角度,-180,180,15,0.1
+--hide@ht_ang_c:family_mode~=4
+--hide@ht_ang_c:tt_mode~=1
+--track@ht_ang_m:M網角度,-180,180,75,0.1
+--hide@ht_ang_m:family_mode~=4
+--hide@ht_ang_m:tt_mode~=1
+--track@ht_ang_y:Y網角度,-180,180,0,0.1
+--hide@ht_ang_y:family_mode~=4
+--hide@ht_ang_y:tt_mode~=1
+--group@grp_spot:特色設定,true
+--hide@grp_spot:family_mode~=4
+--hide@grp_spot:tt_mode~=1
+--hide@grp_spot:ht_plate~=2
+--color@ht_spot1:特色1,0x00a8e8
+--hide@ht_spot1:family_mode~=4
+--hide@ht_spot1:tt_mode~=1
+--hide@ht_spot1:ht_plate~=2
+--color@ht_spot2:特色2,0xf02480
+--hide@ht_spot2:family_mode~=4
+--hide@ht_spot2:tt_mode~=1
+--hide@ht_spot2:ht_plate~=2
+--color@ht_spot3:特色3,0xffd000
+--hide@ht_spot3:family_mode~=4
+--hide@ht_spot3:tt_mode~=1
+--hide@ht_spot3:ht_plate~=2
+--group@grp_mono:単色網設定,true
+--hide@grp_mono:family_mode~=4
+--hide@grp_mono:tt_mode~=2
+--select@ht_mono_type:単色種=0,点網=0,線網=1
+--hide@ht_mono_type:family_mode~=4
+--hide@ht_mono_type:tt_mode~=2
+--group@grp_ht:網点設定,true
+--hide@grp_ht:family_mode~=4
+--hide@grp_ht:tt_mode==0
+--hide@grp_ht:tt_mode>2
+--track@ht_freq:線数,4,200,48,0.1
+--hide@ht_freq:family_mode~=4
+--hide@ht_freq:tt_mode==0
+--hide@ht_freq:tt_mode>2
+--track@ht_angle:網角度,-180,180,15,0.1
+--hide@ht_angle:family_mode~=4
+--hide@ht_angle:tt_mode==0
+--hide@ht_angle:tt_mode>2
+--track@ht_contrast:質感トゥーン・対比,0.2,3,1.15,0.01
+--hide@ht_contrast:family_mode~=4
+--hide@ht_contrast:tt_mode==0
+--hide@ht_contrast:tt_mode>2
+--select@ht_shape:質感トゥーン・網形状=0,円=0,菱形=1,四角=2,線=3,十字=4
+--hide@ht_shape:family_mode~=4
+--hide@ht_shape:tt_mode==0
+--hide@ht_shape:tt_mode>2
+--select@ht_bg_mode:背景=0,用紙色=0,透過=1,α型抜=2
+--hide@ht_bg_mode:family_mode~=4
+--hide@ht_bg_mode:tt_mode==0
+--hide@ht_bg_mode:tt_mode>2
+--check@ht_stagger:千鳥配列,0
+--hide@ht_stagger:family_mode~=4
+--hide@ht_stagger:tt_mode==0
+--hide@ht_stagger:tt_mode>2
+--check@ht_invert:反転,0
+--hide@ht_invert:family_mode~=4
+--hide@ht_invert:tt_mode==0
+--hide@ht_invert:tt_mode>2
+--group@grp_char_ht:文字網点設定,true
+--hide@grp_char_ht:family_mode~=4
+--hide@grp_char_ht:tt_mode~=3
+--string@ht_char:網点文字,＋
+--hide@ht_char:family_mode~=4
+--hide@ht_char:tt_mode~=3
+--font@ht_font:網点書体,Meiryo
+--hide@ht_font:family_mode~=4
+--hide@ht_font:tt_mode~=3
+--track@ht_char_sc:文字倍率,20,300,100,1
+--hide@ht_char_sc:family_mode~=4
+--hide@ht_char_sc:tt_mode~=3
+--group@grp_tile_ht:グリッド置換,true
+--hide@grp_tile_ht:family_mode~=4
+--hide@grp_tile_ht:tt_mode<3
+--track@ht_cell_sz:セル径,6,200,24,0.1
+--hide@ht_cell_sz:family_mode~=4
+--hide@ht_cell_sz:tt_mode<3
+--select@ht_grid_mode:配列形式=0,正方格子=0,千鳥交互=1,横六角形=2
+--hide@ht_grid_mode:family_mode~=4
+--hide@ht_grid_mode:tt_mode<3
+--track@ht_gap_x:横間隔%,40,300,100,1
+--hide@ht_gap_x:family_mode~=4
+--hide@ht_gap_x:tt_mode<3
+--track@ht_gap_y:縦間隔%,40,300,100,1
+--hide@ht_gap_y:family_mode~=4
+--hide@ht_gap_y:tt_mode<3
+--track@ht_fig_lw:枠線太さ,0,200,0,0.1
+--hide@ht_fig_lw:family_mode~=4
+--hide@ht_fig_lw:tt_mode~=4
+--select@ht_rep_fig:置換図形=0,円=0,四角形=1,三角形=2,五角形=3,六角形=4,星型=5
+--hide@ht_rep_fig:family_mode~=4
+--hide@ht_rep_fig:tt_mode~=4
+--track@ht_rep_rot:図形回転,-360,360,0,0.1
+--hide@ht_rep_rot:family_mode~=4
+--hide@ht_rep_rot:tt_mode<3
+--check@ht_keep_col:質感トゥーン・元色保持・ht_keep_col,0
+--hide@ht_keep_col:family_mode~=4
+--hide@ht_keep_col:tt_mode<3
+--check@ht_inv:明暗α反転,0
+--hide@ht_inv:family_mode~=4
+--hide@ht_inv:tt_mode<3
+--group@grp_page4_1:色と合成,true
+--hide@grp_page4_1:family_mode~=4
+--color@tt_ink:質感トゥーン・インク色,0x14141c
+--hide@tt_ink:family_mode~=4
+--color@tt_paper:質感トゥーン・用紙色,0xfaf6ee
+--hide@tt_paper:family_mode~=4
+--track@tt_mix:質感トゥーン・適用率,0,100,100,0.1
+--hide@tt_mix:family_mode~=4
+
+if family_mode == 0 then
+    return (function()
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_rad   = math.rad
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function unpack_rgb01(col)
+    local n = tonumber(col)
+    if not n or n ~= n or n == math_huge or n == -math_huge then n = 0 end
+    local c = math_floor(n) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local sm = safe_int(st_mode, 0, 2, 0)
+if sm == 0 then
+    local mix = safe_num(kuw_mix, 0.0, 100.0, 100.0) * 0.01
+    if mix <= 1e-4 then return end
+    obj.clearbuffer("cache:aul2_kuw_t", w, h)
+    obj.pixelshader("npr_kuw_tensor@油絵筆致@Aul2Box_Stylize", "cache:aul2_kuw_t", "object",
+        { w, h, safe_num(kuw_rho, 0.75, 4.0, 1.5), 0.0 }, "copy", "clamp")
+    obj.pixelshader("npr_kuw_aniso@油絵筆致@Aul2Box_Stylize", "object", { "object", "cache:aul2_kuw_t" }, {
+        w, h,
+        safe_num(kuw_rad, 1.0, 8.0, 4.0),
+        safe_num(kuw_sharp, 0.5, 20.0, 8.0),
+        safe_num(kuw_ecc, 0.25, 4.0, 1.0),
+        safe_num(kuw_q, 1.0, 16.0, 8.0),
+        mix, 0.0
+    }, "copy", "clamp")
+elseif sm == 1 then
+    local ir, ig, ib = unpack_rgb01(kake_ink)
+    local pr, pg, pb = unpack_rgb01(kake_paper)
+    local flags = ((kake_inv and kake_inv ~= 0) and 1 or 0) + ((kake_paper_a and kake_paper_a ~= 0) and 2 or 0)
+    obj.pixelshader("npr_kakeami@油絵筆致@Aul2Box_Stylize", "object", "object", {
+        safe_num(kake_bri, 0.0, 200.0, 100.0) * 0.01,
+        safe_num(kake_con, 0.0, 300.0, 150.0) * 0.01,
+        safe_num(kake_dens, 2.0, 40.0, 8.0),
+        safe_num(kake_bold, 0.05, 0.95, 0.28),
+        math_rad(safe_num(kake_ang, -360.0, 360.0, 45.0)),
+        safe_int(kake_layers, 1, 4, 4),
+        safe_num(kake_thresh, -0.5, 0.5, 0.0),
+        ir, ig, ib,
+        pr, pg, pb,
+        flags,
+        w, h,
+        safe_int(kake_shape, 0, 4, 0),
+        safe_num(kake_jitter, 0.0, 100.0, 0.0) * 0.01,
+        safe_num(kake_blk_th, 0.0, 100.0, 10.0) * 0.01,
+        safe_num(kake_wht_th, 0.0, 100.0, 92.0) * 0.01,
+        (kake_line_pass and kake_line_pass ~= 0) and 1.0 or 0.0,
+        0.0, 0.0, 0.0
+    }, "copy", "clamp")
+else
+    local br, bg, bb = unpack_rgb01(pt_bg)
+    obj.pixelshader("npr_pointillism_ggx@油絵筆致@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        safe_num(pt_size, 3.0, 80.0, 14.0),
+        safe_num(pt_jitter, 0.0, 100.0, 75.0) * 0.01,
+        safe_num(pt_ggx, 0.0, 250.0, 90.0) * 0.01,
+        safe_num(pt_rough, 0.08, 1.0, 0.32),
+        math_rad(safe_num(pt_lang, -360.0, 360.0, -45.0)),
+        safe_num(pt_gap, 0.0, 0.6, 0.12),
+        br, bg, bb,
+        (pt_bg_trans and pt_bg_trans ~= 0) and 1.0 or 0.0,
+        safe_int(pt_seed, 0, 9999, 1),
+        0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+    end)()
+end
+if family_mode == 1 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and ln_mode >= 3 and ln_mode <= 4 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_rad   = math.rad
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function unpack_rgb01(col)
+    local n = tonumber(col)
+    if not n or n ~= n or n == math_huge or n == -math_huge then n = 0 end
+    local c = math_floor(n) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local lm = safe_int(ln_mode, 0, 11, 0)
+if lm <= 4 then
+    local lr, lg, lb = unpack_rgb01(line_col)
+    local br, bg, bb = unpack_rgb01(line_bg)
+    local t_phase = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
+    obj.pixelshader("npr_lineart@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+        w, h, lm,
+        safe_num(line_thresh, 1.0, 200.0, 35.0),
+        safe_num(line_thick, 0.5, 12.0, 2.0),
+        safe_num(line_rough, 0.0, 100.0, 35.0),
+        lr, lg, lb,
+        br, bg, bb,
+        safe_num(line_mix, 0.0, 100.0, 0.0) * 0.01,
+        (line_trans and line_trans ~= 0) and 1.0 or 0.0,
+        safe_int(line_seed, 0, 9999, 1),
+        safe_num(line_th2, 0.0, 200.0, 15.0),
+        (line_keep_col and line_keep_col ~= 0) and 1.0 or 0.0,
+        (line_alpha_src and line_alpha_src ~= 0) and 1.0 or 0.0,
+        (line_rgb_edge and line_rgb_edge ~= 0) and 1.0 or 0.0,
+        safe_num(line_ox, -100.0, 100.0, 0.0),
+        safe_num(line_oy, -100.0, 100.0, 0.0),
+        t_phase,
+        0.0, 0.0
+    }, "copy", "clamp")
+elseif lm <= 10 then
+    local mix = safe_num(dt_mix, 0.0, 100.0, 100.0) * 0.01
+    if mix <= 1e-4 then return end
+    obj.pixelshader("npr_dt_fallback@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+        w, h, lm - 5,
+        safe_num(dt_sigma_s, 1.0, 200.0, 60.0),
+        safe_num(dt_sigma_r, 0.01, 1.0, 0.25),
+        safe_num(dt_shade, 0.01, 0.5, 0.05),
+        mix, 0.0
+    }, "copy", "clamp")
+else
+    local mix = safe_num(dry_mix, 0.0, 100.0, 100.0) * 0.01
+    if mix <= 1e-4 then return end
+    obj.pixelshader("npr_drybrush_ps@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        safe_num(dry_str, 0.0, 100.0, 75.0) * 0.01,
+        safe_num(dry_scale, 1.0, 40.0, 4.0),
+        math_rad(safe_num(dry_ang, -360.0, 360.0, -45.0)),
+        safe_num(dry_det, 1.0, 16.0, 6.0),
+        mix,
+        safe_int(dry_seed, 0, 9999, 1)
+    }, "copy", "clamp")
+end
+    end)()
+end
+if family_mode == 2 then
+    return (function()
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_rad   = math.rad
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function unpack_rgb01(col)
+    local n = tonumber(col)
+    if not n or n ~= n or n == math_huge or n == -math_huge then n = 0 end
+    local c = math_floor(n) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mix = safe_num(cr_mix, 0.0, 100.0, 100.0) * 0.01
+if mix <= 1e-4 then return end
+local cr, cg, cb = unpack_rgb01(cr_col)
+obj.pixelshader("npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object", "object", {
+    w, h,
+    safe_int(cr_mode, 0, 4, 0),
+    safe_num(cr_strength, 0.0, 100.0, 75.0) * 0.01,
+    safe_num(cr_scale, 1.0, 40.0, 4.0),
+    math_rad(safe_num(cr_angle, -360.0, 360.0, -45.0)),
+    safe_num(cr_detail, 1.0, 16.0, 6.0),
+    mix,
+    cr, cg, cb,
+    safe_int(cr_seed, 0, 9999, 1)
+}, "copy", "clamp")
+    end)()
+end
+if family_mode == 3 then
+    return (function()
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mode = safe_int(pg_mode, 0, 4, 0)
+local th = safe_num(pg_thresh, 5.0, 95.0, 50.0) * 0.01
+local aux_buf = "object"
+
+if mode == 3 then
+    local sig = math_max(safe_num(pg_len, 2.0, 48.0, 14.0) * 0.35, 0.8)
+    obj.copybuffer("cache:aul2_pg_a1", "object")
+    obj.copybuffer("cache:aul2_pg_a2", "object")
+    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a1", "object", { w, h, 0.0, sig, th, 1.0 / w, 0.0, 0.0 }, "copy", "clamp")
+    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a2", "cache:aul2_pg_a1", { w, h, 1.0, sig, th, 0.0, 1.0 / h, 0.0 }, "copy", "clamp")
+    aux_buf = "cache:aul2_pg_a2"
+elseif mode == 4 then
+    obj.copybuffer("cache:aul2_pg_ed", "object")
+    local lo_e = math_max(0.01, (1.0 - th) * 0.16)
+    local hi_e = lo_e + 0.18
+    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_ed", "object", { w, h, 2.0, lo_e, hi_e, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    aux_buf = "cache:aul2_pg_ed"
+end
+
+local dr, dg, db = hex_to_rgb(pg_dark)
+local lr, lg, lb = hex_to_rgb(pg_light)
+obj.pixelshader("ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "object", aux_buf }, {
+    w, h, mode, th,
+    safe_num(pg_len, 2.0, 48.0, 14.0),
+    safe_num(pg_ang, -360.0, 360.0, 45.0) * DEG2RAD,
+    safe_num(pg_bal, 0.0, 100.0, 50.0) * 0.01,
+    safe_num(pg_grain, 0.0, 100.0, 45.0) * 0.01,
+    safe_num(pg_relief, 0.0, 200.0, 75.0) * 0.01,
+    safe_int(pg_dirs, 1, 8, 4),
+    safe_num(pg_mix, 0.0, 100.0, 0.0) * 0.01,
+    safe_int(pg_seed, 0, 9999, 1),
+    dr, dg, db, 0.0,
+    lr, lg, lb, 0.0
+}, "copy", "clamp")
+    end)()
+end
+if family_mode == 4 then
+    return (function(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
+local math_abs   = math.abs
+local math_ceil  = math.ceil
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math.pi / 180.0
+local ok_ffi_tt, ffi_tt = pcall(require, "ffi")
+if not ok_ffi_tt then ffi_tt = nil end
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0xffffff end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+
+local function solve_spot_pinv(r1, g1, b1, r2, g2, b2, r3, g3, b3)
+    local a00, a01, a02 = 1.0 - r1, 1.0 - r2, 1.0 - r3
+    local a10, a11, a12 = 1.0 - g1, 1.0 - g2, 1.0 - g3
+    local a20, a21, a22 = 1.0 - b1, 1.0 - b2, 1.0 - b3
+    local lam = 0.015
+    local g00 = a00*a00 + a10*a10 + a20*a20 + lam
+    local g01 = a00*a01 + a10*a11 + a20*a21
+    local g02 = a00*a02 + a10*a12 + a20*a22
+    local g11 = a01*a01 + a11*a11 + a21*a21 + lam
+    local g12 = a01*a02 + a11*a12 + a21*a22
+    local g22 = a02*a02 + a12*a12 + a22*a22 + lam
+    local c00 = g11*g22 - g12*g12
+    local c01 = g02*g12 - g01*g22
+    local c02 = g01*g12 - g02*g11
+    local c11 = g00*g22 - g02*g02
+    local c12 = g01*g02 - g00*g12
+    local c22 = g00*g11 - g01*g01
+    local det = g00*c00 + g01*c01 + g02*c02
+    if math_abs(det) < 1e-8 then
+        return 1,0,0, 0,1,0, 0,0,1
+    end
+    local id = 1.0 / det
+    local i00, i01, i02 = c00*id, c01*id, c02*id
+    local i11, i12, i22 = c11*id, c12*id, c22*id
+    local m00 = i00*a00 + i01*a01 + i02*a02
+    local m01 = i00*a10 + i01*a11 + i02*a12
+    local m02 = i00*a20 + i01*a21 + i02*a22
+    local m10 = i01*a00 + i11*a01 + i12*a02
+    local m11 = i01*a10 + i11*a11 + i12*a12
+    local m12 = i01*a20 + i11*a21 + i12*a22
+    local m20 = i02*a00 + i12*a01 + i22*a02
+    local m21 = i02*a10 + i12*a11 + i22*a12
+    local m22 = i02*a20 + i12*a21 + i22*a22
+    return m00, m01, m02, m10, m11, m12, m20, m21, m22
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mode = safe_int(tt_mode, 0, 4, 0)
+local mix_v = safe_num(tt_mix, 0.0, 100.0, 100.0) * 0.01
+if mix_v <= 1e-4 then return end
+local ir, ig, ib = hex_to_rgb(tt_ink)
+local pr, pg, pb = hex_to_rgb(tt_paper)
+
+local function split_utf8_chars(s)
+    local out = {}
+    if type(s) ~= "string" or s == "" then return out end
+    local i, len = 1, #s
+    while i <= len do
+        local b = string.byte(s, i)
+        local n = 1
+        if b >= 240 then n = 4
+        elseif b >= 224 then n = 3
+        elseif b >= 192 then n = 2 end
+        local ch = string.sub(s, i, math_min(len, i + n - 1))
+        if ch ~= "" and ch ~= "\r" and ch ~= "\n" then
+            out[#out + 1] = ch
+        end
+        i = i + n
+    end
+    return out
+end
+
+if mode == 0 then
+    local pat_m = safe_int(tt_pat, 0, 6, 0)
+    local sl = safe_int(tt_slot, 1, 16, 1)
+    local pat_texs = { "object", "object", "object", "object" }
+    local bus_cnt = 0
+    if pat_m == 6 then
+        local B = require("aul2box")
+        local function tone(i,source)
+            local tex = B.external_map(obj,source,"cache:aul2_tone_"..i)
+            if tex then
+                if bus_cnt == 0 then
+                    for j=1,i-1 do pat_texs[j]=tex end
+                end
+                pat_texs[i]=tex
+                bus_cnt=i
+            elseif i>1 then pat_texs[i]=pat_texs[i-1] end
+        end
+        local count = safe_int(tt_count,1,4,1)
+        tone(1,tt_src1==1 and tt_layer1 or tt_img1)
+        if count>=2 then tone(2,tt_src2==1 and tt_layer2 or tt_img2) end
+        if count>=3 then tone(3,tt_src3==1 and tt_layer3 or tt_img3) end
+        if count>=4 then tone(4,tt_src4==1 and tt_layer4 or tt_img4) end
+        if bus_cnt>0 then bus_cnt=count else pat_m=0 end
+    elseif pat_m == 4 then
+        local bus = _G._AUL2_BUS
+        local bufs = bus and type(bus.buffers) == "table" and bus.buffers or nil
+        if bufs then
+            local csv = (type(tt_band_slots) == "string") and tt_band_slots or ""
+            for tok in string.gmatch(csv, "[^,%s]+") do
+                local si = safe_int(tok, 1, 16, 0)
+                if si >= 1 and si <= 16 then
+                    local meta = require("aul2box").bus.render_buffer(obj, si)
+                    if meta and type(meta.name) == "string" and bus_cnt < 4 then
+                        bus_cnt = bus_cnt + 1
+                        pat_texs[bus_cnt] = meta.name
+                    end
+                end
+            end
+            if bus_cnt == 0 then
+                local meta = require("aul2box").bus.render_buffer(obj, sl)
+                if meta and type(meta.name) == "string" then
+                    bus_cnt = 1
+                    pat_texs[1] = meta.name
+                end
+            end
+            if bus_cnt > 0 then
+                for k = bus_cnt + 1, 4 do
+                    pat_texs[k] = pat_texs[bus_cnt]
+                end
+            end
+        end
+    end
+    local has_bus = (bus_cnt > 0) and 1.0 or 0.0
+    obj.pixelshader("ps_screentone_toon@質感トゥーン@Aul2Box_Stylize", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
+        w, h,
+        safe_int(tt_bands, 3, 8, 4),
+        pat_m,
+        safe_num(tt_scale, 2.0, 64.0, 8.0),
+        safe_num(tt_pat==6 and tt_rotate or tt_ang, -360.0, 360.0, 45.0) * DEG2RAD,
+        safe_num(tt_pstr, 0.0, 100.0, 65.0) * 0.01,
+        safe_num(tt_smooth, 0.0, 6.0, 2.0),
+        safe_num(tt_bias, -50.0, 50.0, 0.0) * 0.01,
+        safe_num(tt_edge_w, 0.0, 6.0, 1.6),
+        safe_num(tt_edge_t, 5.0, 100.0, 26.0) * 0.01,
+        (tt_keepc and tt_keepc ~= 0) and 1.0 or 0.0,
+        has_bus,
+        mix_v,
+        ir, ig,
+        ib, pr,
+        pg, pb,
+        math_max(1, bus_cnt), pat_m==6 and tt_fit or 0, pat_m==6 and tt_blend or 0, 0.0
+    }, "copy", "clamp")
+elseif mode == 1 or mode == 2 then
+    local ht_m = 0
+    if mode == 1 then
+        local pl = safe_int(ht_plate, 0, 3, 0)
+        ht_m = (pl == 0) and 0 or ((pl == 1) and 3 or ((pl == 2) and 4 or 5))
+    else
+        ht_m = (safe_int(ht_mono_type, 0, 1, 0) == 1) and 2 or 1
+    end
+    local s1r, s1g, s1b = hex_to_rgb(ht_spot1)
+    local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
+    local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
+    local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
+    obj.pixelshader("ps_tt_halftone@質感トゥーン@Aul2Box_Stylize", "object", "object", {
+        w, h,
+        ht_m,
+        safe_num(ht_freq, 4.0, 200.0, 48.0),
+        safe_num(ht_angle, -360.0, 360.0, 15.0) * DEG2RAD,
+        safe_num(ht_contrast, 0.2, 3.0, 1.15),
+        pr, pg, pb,
+        safe_int(ht_shape, 0, 4, 0),
+        safe_int(ht_bg_mode, 0, 2, 0),
+        (ht_stagger and ht_stagger ~= 0) and 1.0 or 0.0,
+        (mode == 1) and safe_num(ht_plate_shift, 0.0, 40.0, 0.0) or 0.0,
+        ir, ig, ib,
+        (ht_invert and ht_invert ~= 0) and 1.0 or 0.0,
+        s1r, s1g, s1b,
+        s2r, s2g, s2b, m00,
+        s3r, s3g, s3b, m01,
+        m02, m10, m11, m12,
+        m20, m21, m22, mix_v,
+        safe_num(ht_ang_c, -180.0, 180.0, 15.0) * DEG2RAD,
+        safe_num(ht_ang_m, -180.0, 180.0, 75.0) * DEG2RAD,
+        safe_num(ht_ang_y, -180.0, 180.0, 0.0) * DEG2RAD,
+        0.0
+    }, "copy", "dot")
+else
+    -- Mode 3: Character Halftone (文字網点) | Mode 4: Alpha-Tested Shape Replacement (透過判定図形並べ)
+    if not (ffi_tt and type(obj.getpixeldata) == "function" and type(obj.setoption) == "function" and type(obj.draw) == "function") then
+        return
+    end
+    local cell_sz  = safe_num(ht_cell_sz, 6.0, 200.0, 24.0)
+    local grid_m   = safe_int(ht_grid_mode, 0, 2, 0)
+    local gap_x    = safe_num(ht_gap_x, 40.0, 300.0, 100.0) * 0.01
+    local gap_y    = safe_num(ht_gap_y, 40.0, 300.0, 100.0) * 0.01
+    local keep_col = (ht_keep_col and ht_keep_col ~= 0)
+    local inv_flag = (ht_inv and ht_inv ~= 0)
+    local rot_deg  = safe_num(ht_rep_rot, -360.0, 360.0, 0.0)
+    local char_sc  = safe_num(ht_char_sc, 20.0, 300.0, 100.0) * 0.01
+    local fig_lw   = safe_num(ht_fig_lw, 0.0, 200.0, 0.0)
+    local fig_id   = safe_int(ht_rep_fig, 0, 5, 0)
+    local ink_hex  = safe_int(tt_ink, 0, 16777215, 0x14141c)
+
+    local step_x = math_max(4.0, cell_sz * gap_x)
+    local step_y = math_max(4.0, cell_sz * gap_y * ((grid_m == 2) and 0.8660254 or 1.0))
+    local max_cells = keep_col and 1200 or 3200
+    local est_n = math_ceil(w / step_x) * math_ceil(h / step_y)
+    if est_n > max_cells then
+        local fac = math_sqrt(est_n / max_cells)
+        step_x = step_x * fac
+        step_y = step_y * fac
+    end
+
+    obj.copybuffer("cache:aul2_tt_orig", "object")
+    local ok_g, pix_data, pw, ph = pcall(obj.getpixeldata, "object", "rgba")
+    if not (ok_g and pix_data and pw and ph and pw > 0 and ph > 0) then return end
+    local ok_c, p8 = pcall(ffi_tt.cast, "const uint8_t*", pix_data)
+    if not (ok_c and p8 ~= nil) then return end
+    _G._AUL2_PIX_PIN = pix_data
+
+    local chars = split_utf8_chars(ht_char)
+    if #chars == 0 then chars[1] = "＋" end
+    if #chars > 8 then
+        while #chars > 8 do chars[#chars] = nil end
+    end
+    local n_chars = #chars
+
+    local sx_arr, sy_arr, sc_arr, cr_arr, cg_arr, cb_arr, ca_arr, ci_arr = {}, {}, {}, {}, {}, {}, {}, {}
+    local sn = 0
+    local hw, hh = w * 0.5, h * 0.5
+    local rows = math_ceil(h / step_y)
+    local cols = math_ceil(w / step_x)
+    local sx_pix = (pw - 1) / math_max(w, 1.0)
+    local sy_pix = (ph - 1) / math_max(h, 1.0)
+
+    for r = 0, rows - 1 do
+        local py = (r + 0.5) * step_y
+        if py <= h + step_y * 0.25 then
+            local row_off = ((grid_m == 1 or grid_m == 2) and (r % 2 == 1)) and (step_x * 0.5) or 0.0
+            for c = 0, cols - 1 do
+                local px = (c + 0.5) * step_x + row_off
+                if px >= 0.0 and px < w then
+                    local ix = math_max(0, math_min(pw - 1, math_floor(px * sx_pix + 0.5)))
+                    local iy = math_max(0, math_min(ph - 1, math_floor(py * sy_pix + 0.5)))
+                    local o = (iy * pw + ix) * 4
+                    local a01 = p8[o + 3] * (1.0 / 255.0)
+                    local r01 = p8[o] * (1.0 / 255.0)
+                    local g01 = p8[o + 1] * (1.0 / 255.0)
+                    local b01 = p8[o + 2] * (1.0 / 255.0)
+                    if mode == 3 then
+                        if a01 > 0.02 then
+                            local lum = 0.2126 * r01 + 0.7152 * g01 + 0.0722 * b01
+                            local val = inv_flag and (1.0 - lum) or lum
+                            if val > 0.03 then
+                                sn = sn + 1
+                                sx_arr[sn] = px - hw
+                                sy_arr[sn] = py - hh
+                                sc_arr[sn] = (0.18 + 0.82 * val) * char_sc
+                                cr_arr[sn] = keep_col and r01 or ir
+                                cg_arr[sn] = keep_col and g01 or ig
+                                cb_arr[sn] = keep_col and b01 or ib
+                                ca_arr[sn] = a01
+                                local cidx = (n_chars > 1) and (math_min(n_chars, math_floor(val * n_chars) + 1)) or 1
+                                ci_arr[sn] = cidx
+                            end
+                        end
+                    else
+                        local pass_a = inv_flag and (1.0 - a01) or a01
+                        if pass_a > 0.04 then
+                            sn = sn + 1
+                            sx_arr[sn] = px - hw
+                            sy_arr[sn] = py - hh
+                            sc_arr[sn] = math_min(1.0, pass_a)
+                            cr_arr[sn] = (keep_col and a01 > 0.04) and r01 or ir
+                            cg_arr[sn] = (keep_col and a01 > 0.04) and g01 or ig
+                            cb_arr[sn] = (keep_col and a01 > 0.04) and b01 or ib
+                            ca_arr[sn] = pass_a
+                            ci_arr[sn] = 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    p8, pix_data, _G._AUL2_PIX_PIN = nil, nil, nil
+
+    obj.setoption("drawtarget", "tempbuffer", w, h)
+    obj.clearbuffer("tempbuffer", w, h)
+
+    if sn > 0 and type(obj.load) == "function" then
+        local base_col = keep_col and 0xffffff or ink_hex
+        if mode == 3 then
+            local fname = (type(ht_font) == "string" and ht_font ~= "") and ht_font or "Meiryo"
+            local pt_sz = math_max(8, math_floor(cell_sz * 1.1 + 0.5))
+            for k = 1, n_chars do
+                if type(obj.setfont) == "function" then
+                    pcall(obj.setfont, fname, pt_sz, 0, base_col)
+                end
+                pcall(obj.load, "text", chars[k])
+                obj.copybuffer("cache:aul2_tt_g" .. tostring(k), "object")
+            end
+            local cur_g = 0
+            for i = 1, sn do
+                local gi = ci_arr[i]
+                local gbuf = "cache:aul2_tt_g" .. tostring(gi)
+                if keep_col then
+                    obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { gbuf, gbuf }, {
+                        cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clamp")
+                elseif cur_g ~= gi then
+                    obj.copybuffer("object", gbuf)
+                    cur_g = gi
+                end
+                obj.draw(sx_arr[i], sy_arr[i], 0, sc_arr[i], ca_arr[i], 0, 0, rot_deg)
+            end
+        else
+            local FIG_NAMES = { [0] = "円", [1] = "四角形", [2] = "三角形", [3] = "五角形", [4] = "六角形", [5] = "星型" }
+            local fig_sz = math_max(4, math_floor(cell_sz + 0.5))
+            local lw_arg = (fig_lw > 0.05) and math_max(1, math_floor(fig_lw + 0.5)) or 4000
+            pcall(obj.load, "figure", FIG_NAMES[fig_id] or "円", base_col, fig_sz, lw_arg)
+            obj.copybuffer("cache:aul2_tt_g1", "object")
+            for i = 1, sn do
+                if keep_col then
+                    obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
+                        cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
+                    }, "copy", "clamp")
+                end
+                obj.draw(sx_arr[i], sy_arr[i], 0, sc_arr[i], ca_arr[i], 0, 0, rot_deg)
+            end
+        end
+    end
+
+    obj.setoption("drawtarget", "framebuffer")
+    if mix_v < 0.999 then
+        obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
+            0.0, 0.0, 0.0, mix_v, 1.0, 0.0, 0.0, 0.0
+        }, "copy", "clamp")
+    else
+        obj.copybuffer("object", "tempbuffer")
+    end
+end
+    end)(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
+end
+
+@前フレーム差
+--information:Aul2Box 前後フレーム動き差分抽出・動きグロー (PrevFrameDiff)
+--label:Aul2Box\スタイル
+--require:2003500
+--filter
+--select@fd_metric:差分尺度=2,輝度差=0,RGB差=1,知覚差=2,彩度差=3
+--select@fd_out:出力形式=2,動き抜出=0,白黒マスク=1,ネオン光=2,ヒート表示=3
+--track@fd_gain:感度倍率,0.5,20,4.5,0.1
+--track@fd_th:しきい値,0,60,6,0.2
+--track@fd_soft:境界柔度,0.5,50,8,0.2
+--color@fd_col:発光色,0x38bdf8
+--hide@fd_col:fd_out~=2
+--check@fd_accum:差分蓄積,0
+--track@fd_adecay:蓄積減衰%,0,100,94,0.5
+--hide@fd_adecay:fd_accum==0
+--track@fd_reset_s:定期リセット(秒),0,60,0,0.1
+--hide@fd_reset_s:fd_accum==0
+--check@fd_bg_on:背景塗潰し,0
+--hide@fd_bg_on:fd_accum==0
+--color@fd_bgcol:蓄積背景色,0x000000
+--hide@fd_bgcol:fd_accum==0
+--hide@fd_bgcol:fd_bg_on==0
+
+
+
+local raw_type   = _G.type
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_sqrt  = math.sqrt
+
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
+    if not (v >= lo) then return lo end
+    if not (v <= hi) then return hi end
+    return v
+end
+
+local function hex_rgb01(col)
+    local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local function capture_rgba_copy(buf_name, max_dim, src_w, src_h)
+    if not ffi or raw_type(obj.getpixeldata) ~= "function" then return nil end
+    local read_buf = buf_name
+    local ow, oh = src_w or 0, src_h or 0
+    if ow > 0 and oh > 0 and (ow > max_dim or oh > max_dim or (ow * oh * 4) > 16777216) then
+        local sc = math_min(max_dim / ow, max_dim / oh, math_sqrt(16777216.0 / (ow * oh * 4.0)))
+        local sw = math_max(1, math_floor(ow * sc))
+        local sh = math_max(1, math_floor(oh * sc))
+        if raw_type(obj.setoption) == "function" and raw_type(obj.drawpoly) == "function" then
+            obj.setoption("drawtarget", "tempbuffer", sw, sh)
+            obj.clearbuffer("tempbuffer", sw, sh)
+            local hsw, hsh = sw * 0.5, sh * 0.5
+            obj.drawpoly({
+                { -hsw, -hsh, 0.0, 0.0, 0.0 },
+                {  hsw, -hsh, 0.0, 1.0, 0.0 },
+                {  hsw,  hsh, 0.0, 1.0, 1.0 },
+                { -hsw,  hsh, 0.0, 0.0, 1.0 }
+            }, 4, 1.0)
+            obj.setoption("drawtarget", "framebuffer")
+            read_buf = "tempbuffer"
+        end
+    end
+    local ok, data, pw, ph = pcall(obj.getpixeldata, read_buf, "rgba")
+    if not ok or not data or raw_type(pw) ~= "number" or raw_type(ph) ~= "number" then return nil end
+    if pw <= 0 or ph <= 0 or pw > max_dim or ph > max_dim then return nil end
+    local nbytes = pw * ph * 4
+    if nbytes <= 0 or nbytes > 16777216 then return nil end
+    local ok_n, copy_buf = pcall(ffi.new, "uint8_t[?]", nbytes)
+    if not ok_n or not copy_buf then return nil end
+    if not pcall(ffi.copy, copy_buf, data, nbytes) then return nil end
+    return { buf = copy_buf, w = pw, h = ph, orig_w = ow > 0 and ow or pw, orig_h = oh > 0 and oh or ph, nbytes = nbytes }
+end
+
+local function upload_rgba_copy(cache_name, snap)
+    if not ffi or not snap or not snap.buf then return false end
+    if raw_type(obj.clearbuffer) ~= "function" or raw_type(obj.getpixeldata) ~= "function" or raw_type(obj.putpixeldata) ~= "function" then
+        return false
+    end
+    obj.clearbuffer(cache_name, snap.w, snap.h)
+    local ok_g, dst, dw, dh = pcall(obj.getpixeldata, cache_name, "rgba")
+    if not ok_g or not dst or dw ~= snap.w or dh ~= snap.h then return false end
+    if not pcall(ffi.copy, dst, snap.buf, snap.nbytes) then return false end
+    return (pcall(obj.putpixeldata, cache_name, dst, dw, dh, "rgba"))
+end
+
+local w, h = obj.getpixel()
+if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
+w = math_floor(safe_clamp(w, 1, 8192, 1))
+h = math_floor(safe_clamp(h, 1, 8192, 1))
+
+local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
+local has_ps   = (raw_type(obj.pixelshader) == "function")
+local is_ref   = (raw_type(obj.getinfo) == "function") and (obj.getinfo("reference_frame") == true) or false
+local inst_key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.index or 0) .. ":" .. tostring(obj.effect_id or 1)
+
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.prevdiff = _G._AUL2_BUS.prevdiff or {}
+_G._AUL2_BUS.prevdiff_seq = (_G._AUL2_BUS.prevdiff_seq or 0) + 1
+local pd_pool = _G._AUL2_BUS.prevdiff
+
+local slot = pd_pool[inst_key]
+if raw_type(slot) ~= "table" then
+    local cnt, oldest_k, oldest_seq = 0, nil, math.huge
+    for k, v in pairs(pd_pool) do
+        cnt = cnt + 1
+        local sq = (raw_type(v) == "table" and v.seq) or 0
+        if sq < oldest_seq then oldest_seq = sq; oldest_k = k end
+    end
+    if cnt >= 16 and oldest_k then pd_pool[oldest_k] = nil end
+    slot = { cur = nil, prev = nil, last_frame = -9999, seq = _G._AUL2_BUS.prevdiff_seq }
+    pd_pool[inst_key] = slot
+else
+    slot.seq = _G._AUL2_BUS.prevdiff_seq
+end
+
+local has_prev = false
+local ref_snap = nil
+if not is_ref then
+    if frame == slot.last_frame then
+        -- Re-evaluation of same frame: preserve the diff against previous frame
+        ref_snap = slot.prev
+    elseif frame == slot.last_frame + 1 and raw_type(slot.cur) == "table" and slot.cur.orig_w == w and slot.cur.orig_h == h then
+        -- Normal sequential step: diff against immediately preceding frame
+        local cur_snap = capture_rgba_copy("object", 2048, w, h)
+        slot.prev = slot.cur
+        slot.cur = cur_snap
+        slot.last_frame = frame
+        ref_snap = slot.prev
+    else
+        -- Scrub jump / backward seek / frame 0: cleanly reset prev to avoid diffing stale unrelated frame
+        local cur_snap = capture_rgba_copy("object", 2048, w, h)
+        slot.prev = nil
+        slot.cur = cur_snap
+        slot.last_frame = frame
+        ref_snap = nil
+    end
+else
+    if frame == slot.last_frame then ref_snap = slot.prev
+    elseif frame == slot.last_frame + 1 then ref_snap = slot.cur end
+end
+
+if raw_type(ref_snap) == "table" and ref_snap.orig_w == w and ref_snap.orig_h == h then
+    if upload_rgba_copy("cache:aul2_lb_prev", ref_snap) then has_prev = true end
+end
+
+if has_ps then
+    local gr, gg, gb = hex_rgb01(fd_col)
+    obj.pixelshader("ps_lb_frame_diff@前フレーム差@Aul2Box_LayerBus", "object", { "object", has_prev and "cache:aul2_lb_prev" or "object" }, {
+        math_floor(safe_clamp(fd_metric, 0, 3, 2)), safe_clamp(fd_gain, 0.5, 20.0, 4.5),
+        safe_clamp(fd_th, 0.0, 60.0, 6.0) * 0.01, safe_clamp(fd_soft, 0.5, 50.0, 8.0) * 0.01,
+        math_floor(safe_clamp(fd_out, 0, 3, 2)), gr, gg, gb
+    }, "copy", "clamp")
+
+    local accum_on = (safe_clamp(fd_accum, 0, 1, 0) >= 0.5)
+    local a_decay  = safe_clamp(fd_adecay, 0.0, 100.0, 94.0) * 0.01
+    local reset_s  = safe_clamp(fd_reset_s, 0.0, 60.0, 0.0)
+    local bg_on    = (safe_clamp(fd_bg_on, 0, 1, 0) >= 0.5)
+    local bgr, bgg, bgb = hex_rgb01(fd_bgcol)
+    if accum_on then
+        local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+        local cur_bucket = (reset_s > 0.01) and math_floor(t_now / reset_s) or 0
+        local need_reset = (not has_prev) or (frame == 0) or (slot.accum == nil) or (slot.accum_w ~= w or slot.accum_h ~= h)
+        if reset_s > 0.01 and slot.reset_bucket ~= cur_bucket then need_reset = true end
+        local has_acc = false
+        if not need_reset and raw_type(slot.accum) == "table" then
+            if upload_rgba_copy("cache:aul2_lb_acc", slot.accum) then has_acc = true end
+        end
+        if has_acc then
+            obj.copybuffer("cache:aul2_lb_curd", "object")
+            obj.pixelshader("ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
+                a_decay, bgr, bgg, bgb, 0.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+        if not is_ref then
+            slot.accum = capture_rgba_copy("object", 2048, w, h)
+            slot.accum_w = w
+            slot.accum_h = h
+            slot.reset_bucket = cur_bucket
+        end
+        if bg_on then
+            obj.copybuffer("cache:aul2_lb_curd", "object")
+            obj.pixelshader("ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
+                0.0, bgr, bgg, bgb, 1.0, 0.0, 0.0, 0.0
+            }, "copy", "clamp")
+        end
+    else
+        slot.accum = nil
+    end
 end

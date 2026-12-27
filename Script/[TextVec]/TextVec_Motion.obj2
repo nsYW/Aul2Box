@@ -8,106 +8,232 @@
 --group@grp_svg:SVG & Lottie 設定,true
 --hide@grp_svg:vec_mode~=0
 --file@vec_file:ベクターファイル (.svg / .json)
+--hide@vec_file:vec_mode~=0
 --select@svg_preset:内蔵プリセット (ファイル未指定時)=0,スターバッジ (グラデーション)=0,オービットリング (Trim動作)=1,コンパスエンブレム (破線)=2
+--hide@svg_preset:vec_mode~=0
 --hide@svg_preset:vec_file~=0
 --track@svg_trim_s:svg::トリム開始 (%),0,100,0,0.1
+--hide@svg_trim_s:vec_mode~=0
 --track@svg_trim_e:svg::トリム終了 (%),0,100,100,0.1
+--hide@svg_trim_e:vec_mode~=0
 --track@svg_trim_o:svg::トリムオフセット (%),-100,100,0,0.1
+--hide@svg_trim_o:vec_mode~=0
 --track@svg_sw_scale:線幅スケール,0,10,1,0.02
+--hide@svg_sw_scale:vec_mode~=0
 --track@svg_dash_l:svg::破線長,0,200,0,0.5
+--hide@svg_dash_l:vec_mode~=0
 --track@svg_dash_g:svg::破線間隔,0,200,0,0.5
+--hide@svg_dash_g:vec_mode~=0
 --track@svg_dash_o:svg::破線オフセット,-1000,1000,0,1
+--hide@svg_dash_o:vec_mode~=0
 --track@svg_poff:svg::パスオフセット,-50,50,0,0.1
+--hide@svg_poff:vec_mode~=0
 --track@svg_wamp:svg::ウィグル振幅,0,50,0,0.1
+--hide@svg_wamp:vec_mode~=0
 --track@svg_wfreq:svg::ウィグル周波数,0.1,20,3,0.1
+--hide@svg_wfreq:vec_mode~=0
 --track@svg_speed:再生速度,-5,5,1,0.02
+--hide@svg_speed:vec_mode~=0
 --select@svg_loop:ループモード=0,ループ=0,ピンポン=1,クランプ=2,手動時間=3
+--hide@svg_loop:vec_mode~=0
 --hide@svg_speed:svg_loop==3
 --track@svg_man_t:手動時間 (秒),0,600,0,0.01
+--hide@svg_man_t:vec_mode~=0
 --hide@svg_man_t:svg_loop~=3
 --track@svg_scale:svg::拡大率,0.05,20,1,0.01
+--hide@svg_scale:vec_mode~=0
 --track@svg_rot:svg::回転角度,-3600,3600,0,0.5
+--hide@svg_rot:vec_mode~=0
 --track@svg_hdr:svg::HDR発光ブースト,0.1,16,1,0.05
+--hide@svg_hdr:vec_mode~=0
 --group@grp_txt:DirectWrite & MTSDF タイポグラフィ設定,true
 --hide@grp_txt:vec_mode~=1
 --text@txt_body:テキスト,AviUtl2 TextVec\nMTSDF Typography
+--hide@txt_body:vec_mode~=1
 --font@txt_font:フォント名,Segoe UI
+--hide@txt_font:vec_mode~=1
 --select@txt_align:行揃え=1,左揃え=0,中央揃え=1,右揃え=2
+--hide@txt_align:vec_mode~=1
 --check@txt_vert:縦書き (CJK),0
+--hide@txt_vert:vec_mode~=1
 --check@txt_wrap:折り返し (Word Wrap),0
+--hide@txt_wrap:vec_mode~=1
 --track@txt_box_w:折り返し幅,0,4096,0,8
+--hide@txt_box_w:vec_mode~=1
 --hide@txt_box_w:txt_wrap==0
 --track@txt_weight:ウェイト (wght),100,900,400,10
+--hide@txt_weight:vec_mode~=1
 --track@txt_wdth:字幅軸 (wdth),50,200,100,1
+--hide@txt_wdth:vec_mode~=1
 --track@txt_slant:傾斜 (slnt),-20,20,0,0.5
+--hide@txt_slant:vec_mode~=1
 --track@txt_track:字間トラッキング,-50,200,0,0.5
+--hide@txt_track:vec_mode~=1
 --track@txt_lspace:行間倍率,0.5,3,1.2,0.05
+--hide@txt_lspace:vec_mode~=1
 --track@txt_size:フォントサイズ,12,512,72,1
+--hide@txt_size:vec_mode~=1
 --track@txt_zoom:MTSDF ズーム (%),10,1000,100,1
+--hide@txt_zoom:vec_mode~=1
 --track@txt_rot:テキスト回転,-360,360,0,0.5
+--hide@txt_rot:vec_mode~=1
 --track@txt_an_prog:文字アニメ進行度,0,1,1,0.01
+--hide@txt_an_prog:vec_mode~=1
 --track@txt_an_stag:文字スタガー遅延,0,1,0,0.01
+--hide@txt_an_stag:vec_mode~=1
 --track@txt_an_dx:文字オフセットX,-500,500,0,1
+--hide@txt_an_dx:vec_mode~=1
 --track@txt_an_dy:文字オフセットY,-500,500,0,1
+--hide@txt_an_dy:vec_mode~=1
 --track@txt_an_scl:文字スケール,0,5,1,0.02
+--hide@txt_an_scl:vec_mode~=1
 --track@txt_an_rot:文字回転,-360,360,0,1
+--hide@txt_an_rot:vec_mode~=1
 --track@txt_an_alp:文字不透明度,0,1,1,0.01
+--hide@txt_an_alp:vec_mode~=1
 --color@txt_fill:文字カラー,0xffffff
+--hide@txt_fill:vec_mode~=1
 --track@txt_hdr:txt::HDR発光ブースト,0.1,16,1.1,0.05
+--hide@txt_hdr:vec_mode~=1
 --track@txt_out_w:縁取り幅,0,32,2.5,0.1
+--hide@txt_out_w:vec_mode~=1
 --color@txt_out_c1:縁取り色1 (上),0x182438
+--hide@txt_out_c1:vec_mode~=1
 --color@txt_out_c2:縁取り色2 (下),0x38ccff
+--hide@txt_out_c2:vec_mode~=1
 --track@txt_bevel:ベベル強度,0,1,0.25,0.02
+--hide@txt_bevel:vec_mode~=1
 --track@txt_glow_r:グロー半径,0,32,4.5,0.1
+--hide@txt_glow_r:vec_mode~=1
 --track@txt_glow_i:グロー強度,0,8,0.85,0.05
+--hide@txt_glow_i:vec_mode~=1
 --color@txt_glow_c:グロー色,0x44aaff
+--hide@txt_glow_c:vec_mode~=1
 --track@txt_sh_op:ドロップシャドウ不透明度,0,1,0.55,0.02
+--hide@txt_sh_op:vec_mode~=1
 --track@txt_sh_blur:シャドウぼかし,0,32,6,0.2
+--hide@txt_sh_blur:vec_mode~=1
 --track@txt_sh_dx:シャドウX,-100,100,6,0.5
+--hide@txt_sh_dx:vec_mode~=1
 --track@txt_sh_dy:シャドウY,-100,100,8,0.5
+--hide@txt_sh_dy:vec_mode~=1
 --color@txt_sh_c:シャドウ色,0x000000
+--hide@txt_sh_c:vec_mode~=1
 --group@grp_shp:パラメトリック シェイプレイヤー設定,true
 --hide@grp_shp:vec_mode~=2
 --select@shp_type:シェイプ種別=1,角丸矩形=0,スター=1,多角形=2,リング/ドーナツ=3,ギア/バースト=4
+--hide@shp_type:vec_mode~=2
 --track@shp_w:図形幅,16,2048,340,1
+--hide@shp_w:vec_mode~=2
 --track@shp_h:図形高,16,2048,340,1
+--hide@shp_h:vec_mode~=2
 --track@shp_rad:角丸半径,0,512,36,1
+--hide@shp_rad:vec_mode~=2
 --hide@shp_rad:shp_type~=0
 --track@shp_pts:頂点数,3,32,5,1
+--hide@shp_pts:vec_mode~=2
 --hide@shp_pts:shp_type==0
 --hide@shp_pts:shp_type==3
 --track@shp_inner:内側比率,0.1,0.95,0.45,0.01
+--hide@shp_inner:vec_mode~=2
 --hide@shp_inner:shp_type==0
 --hide@shp_inner:shp_type==2
 --track@shp_trim_s:shp::トリム開始 (%),0,100,0,0.1
+--hide@shp_trim_s:vec_mode~=2
 --track@shp_trim_e:shp::トリム終了 (%),0,100,100,0.1
+--hide@shp_trim_e:vec_mode~=2
 --track@shp_trim_o:shp::トリムオフセット (%),-100,100,0,0.1
+--hide@shp_trim_o:vec_mode~=2
 --track@shp_dash_l:shp::破線長,0,200,0,0.5
+--hide@shp_dash_l:vec_mode~=2
 --track@shp_dash_g:shp::破線間隔,0,200,0,0.5
+--hide@shp_dash_g:vec_mode~=2
 --track@shp_dash_o:shp::破線オフセット,-1000,1000,0,1
+--hide@shp_dash_o:vec_mode~=2
 --track@shp_poff:shp::パスオフセット,-50,50,0,0.1
+--hide@shp_poff:vec_mode~=2
 --track@shp_wamp:shp::ウィグル振幅,0,50,0,0.1
+--hide@shp_wamp:vec_mode~=2
 --track@shp_wfreq:shp::ウィグル周波数,0.5,20,4,0.1
+--hide@shp_wfreq:vec_mode~=2
 --track@shp_wspd:ウィグル速度,-10,10,1.5,0.05
+--hide@shp_wspd:vec_mode~=2
 --select@shp_fill_m:塗りつぶし=1,単色=0,線形グラデーション=1,放射グラデーション=2,塗りなし=3
+--hide@shp_fill_m:vec_mode~=2
 --color@shp_fc1:塗りカラー1,0x2ea6ff
+--hide@shp_fc1:vec_mode~=2
 --hide@shp_fc1:shp_fill_m==3
 --color@shp_fc2:塗りカラー2,0xf23d9e
+--hide@shp_fc2:vec_mode~=2
 --hide@shp_fc2:shp_fill_m==0
 --hide@shp_fc2:shp_fill_m==3
 --track@shp_gang:グラデーション角度,-360,360,45,1
+--hide@shp_gang:vec_mode~=2
 --hide@shp_gang:shp_fill_m~=1
 --track@shp_fop:塗り不透明度,0,1,0.85,0.01
+--hide@shp_fop:vec_mode~=2
 --hide@shp_fop:shp_fill_m==3
 --track@shp_str_w:ストローク幅,0,100,12,0.5
+--hide@shp_str_w:vec_mode~=2
 --color@shp_str_c:ストローク色,0xfff5d1
+--hide@shp_str_c:vec_mode~=2
 --track@shp_str_hdr:ストロークHDR発光,0.1,16,2,0.05
+--hide@shp_str_hdr:vec_mode~=2
 --select@shp_cap:線端キャップ=1,バット=0,ラウンド=1,スクエア=2
+--hide@shp_cap:vec_mode~=2
 --select@shp_join:角ジョイン=1,マイター=0,ラウンド=1,ベベル=2
+--hide@shp_join:vec_mode~=2
 --track@shp_scale:shp::拡大率,0.05,20,1,0.01
+--hide@shp_scale:vec_mode~=2
 --track@shp_rot:shp::回転角度,-3600,3600,0,0.5
+--hide@shp_rot:vec_mode~=2
 
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:vec_mode==1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local motion_time = obj.time
+local svg_trim_s, svg_trim_e, shp_trim_s, shp_trim_e, txt_an_prog = svg_trim_s, svg_trim_e, shp_trim_s, shp_trim_e, txt_an_prog
+if ease_mode and ease_mode ~= 0 and B and B.motion_time then
+    local function ease(v)
+        return math.max(0, math.min(1, B.motion_ease(obj, v, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)))
+    end
+    if vec_mode == 1 then
+        txt_an_prog = ease(txt_an_prog or 1.0)
+    else
+        if timing_scope ~= 2 then
+            motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+        end
+        if timing_scope ~= 1 then
+            if vec_mode == 0 then
+                svg_trim_s = ease((svg_trim_s or 0) * 0.01) * 100
+                svg_trim_e = ease((svg_trim_e or 100) * 0.01) * 100
+            else
+                shp_trim_s = ease((shp_trim_s or 0) * 0.01) * 100
+                shp_trim_e = ease((shp_trim_e or 100) * 0.01) * 100
+            end
+        end
+    end
+end
+
 local params = B and B.native_params or function(t) return t end
 local math_max = math.max
 local math_min = math.min
@@ -115,7 +241,7 @@ local math_floor = math.floor
 
 local w = math_max(128, math_min(4096, math_floor((canvas_w or 1280) + 0.5)))
 local h = math_max(128, math_min(4096, math_floor((canvas_h or 720) + 0.5)))
-local t = obj.time or 0.0
+local t = motion_time or 0.0
 
 -- Allocate transparent FP16 object canvas cleanly
 obj.clearbuffer("object", w, h)

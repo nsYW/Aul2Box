@@ -1,9 +1,16 @@
 @粒子本体
---information:Aul2Box 粒子本体エミッタ (現レイヤをスプライト化 / 毎秒頻度・加速度・個別ばらつき対応)
+--information:Aul2Box 粒子本体 (素材スプライト / GPUによる画素サンプリング・独立放出・点と線と三角面)
 --label:Aul2Box\粒子
 --require:2003500
+--select@p_engine:粒子エンジン=0,素材スプライト=0,GPU粒子フィールド=1
 --select@p_emit_mode:発生方式=0,総数=0,毎秒頻度=1
 --track@p_count:粒子数,1,3000,48,1
+--hide@p_count:p_engine~=0
+--track@g_count:GPU粒子上限,64,1048576,65536,1
+--hide@g_count:p_engine~=1
+--track@g_rate:毎秒の放出数,1,1048576,12000,1
+--hide@g_rate:p_engine~=1
+--hide@g_rate:p_emit_mode~=1
 --track@p_life:寿命(秒),0.2,20,3.0,0.1
 --track@p_stagger:発生時間,0,12,1.5,0.05
 --hide@p_stagger:p_emit_mode==1
@@ -13,16 +20,209 @@
 --track@p_spread:拡散角,0,360,120,0.5
 --group:発生形状,true
 --select@p_shape:発生形=0,ポイント=0,ボックス=1,球面=2,リング=3,ライン=4,全画面=5
+--hide@p_shape:p_engine~=0
 --track@p_radius:発生半径,0,1600,160,1
+--hide@p_radius:p_engine~=0
 --hide@p_radius:p_shape==0
 --track@p_scale:基本拡大,5,300,60,1
+--hide@p_scale:p_engine~=0
 --track@p_burst:同時発生,1,24,1,1
+--select@g_source:GPU発生源=0,現在の画素=0,一点放出=1,矩形面=2,球面=3,リング=4,ライン=5,全画面=6,螺旋面=7
+--hide@g_source:p_engine~=1
+--track@g_radius:GPU発生半径,0,4096,160,1
+--hide@g_radius:p_engine~=1
+--hide@g_radius:g_source<2
+--hide@g_radius:g_source==6
+--track@g_x:発生中心X,-4096,4096,0,1
+--hide@g_x:p_engine~=1
+--track@g_y:発生中心Y,-4096,4096,0,1
+--hide@g_y:p_engine~=1
+--trackgroup@g_x,g_y:発生中心
+--track@g_depth:発生奥行き,0,4096,0,1
+--hide@g_depth:p_engine~=1
+--group@grp_gp:画素サンプリング,true
+--hide@grp_gp:p_engine~=1
+--hide@grp_gp:g_source~=0
+--select@g_sample:サンプル配置=0,規則格子=0,格子内で分散=1,ランダム散布=2
+--hide@g_sample:p_engine~=1
+--hide@g_sample:g_source~=0
+--track@g_grid_x:サンプル列数,0,4096,0,1
+--hide@g_grid_x:p_engine~=1
+--hide@g_grid_x:g_source~=0
+--hide@g_grid_x:g_sample==2
+--track@g_sx:配置幅%,1,800,100,0.1
+--hide@g_sx:p_engine~=1
+--hide@g_sx:g_source~=0
+--track@g_sy:配置高さ%,1,800,100,0.1
+--hide@g_sy:p_engine~=1
+--hide@g_sy:g_source~=0
+--trackgroup@g_sx,g_sy:画素配置
+--check@g_binary:アルファ二値化,0
+--hide@g_binary:p_engine~=1
+--hide@g_binary:g_source~=0
+--track@g_threshold:最低輝度%,0,100,0,0.1
+--hide@g_threshold:p_engine~=1
+--hide@g_threshold:g_source~=0
+--track@g_lumaz:輝度の奥行き,-4096,4096,0,1
+--hide@g_lumaz:p_engine~=1
+--hide@g_lumaz:g_source~=0
+--track@g_motion:画素の移動量%,0,100,25,0.1
+--hide@g_motion:p_engine~=1
+--hide@g_motion:g_source~=0
+--group@grp_dynamics:力と運動,false
+--hide@grp_dynamics:p_engine~=1
+--track@g_wind:風の加速度,-2400,2400,0,1
+--hide@g_wind:p_engine~=1
+--track@g_grav:重力加速度,-2400,2400,0,1
+--hide@g_grav:p_engine~=1
+--track@g_drag:空気抵抗,0,10,0.6,0.01
+--hide@g_drag:p_engine~=1
+--track@g_vortex:渦速度,-720,720,0,1
+--hide@g_vortex:p_engine~=1
+--check@g_turb_on:乱流を有効化,1
+--hide@g_turb_on:p_engine~=1
+--track@g_turb:乱流の変位,0,1200,24,0.1
+--hide@g_turb:p_engine~=1
+--hide@g_turb:g_turb_on==0
+--track@g_freq:乱流の周波数,0.05,12,1,0.01
+--hide@g_freq:p_engine~=1
+--hide@g_freq:g_turb_on==0
+--check@g_attract_on:吸引を有効化,0
+--hide@g_attract_on:p_engine~=1
+--track@g_attract:収束速度,0,20,0.8,0.01
+--hide@g_attract:p_engine~=1
+--hide@g_attract:g_attract_on==0
+--track@g_tx:収束点X,-4096,4096,0,1
+--hide@g_tx:p_engine~=1
+--hide@g_tx:g_attract_on==0
+--track@g_ty:収束点Y,-4096,4096,0,1
+--hide@g_ty:p_engine~=1
+--hide@g_ty:g_attract_on==0
+--trackgroup@g_tx,g_ty:収束点
+--group@grp_style:寿命と色,false
+--hide@grp_style:p_engine~=1
+--color@g_a:誕生色,0x48cbff
+--hide@g_a:p_engine~=1
+--hide@g_a:g_source==0
+--color@g_b:消滅色,0xff5497
+--hide@g_b:p_engine~=1
+--hide@g_b:g_source==0
+--track@g_gain:発光倍率,0.1,12,1,0.1
+--hide@g_gain:p_engine~=1
+--track@g_alpha:全体の不透明度%,0,100,85,0.1
+--hide@g_alpha:p_engine~=1
+--track@g_in:出現時間%,0,100,6,0.1
+--hide@g_in:p_engine~=1
+--track@g_out:消滅時間%,0,100,24,0.1
+--hide@g_out:p_engine~=1
+--group@grp_pt:点の描画,true
+--hide@grp_pt:p_engine~=1
+--check@g_points:点を表示,1
+--hide@g_points:p_engine~=1
+--select@g_sprite:点の外観=0,円形ドット=0,光球=1,速度軌跡=2,現在の画像=3
+--hide@g_sprite:p_engine~=1
+--hide@g_sprite:g_points==0
+--track@g_size:点の直径,0.5,256,3,0.1
+--hide@g_size:p_engine~=1
+--hide@g_size:g_points==0
+--track@g_lumasize:輝度とサイズ%,-100,100,0,0.1
+--hide@g_lumasize:p_engine~=1
+--hide@g_lumasize:g_source~=0
+--hide@g_lumasize:g_points==0
+--track@g_end:終了サイズ%,0,400,80,1
+--hide@g_end:p_engine~=1
+--hide@g_end:g_points==0
+--track@g_rot:自転速度,-1800,1800,0,1
+--track@g_rot_jit:初期角度のばらつき%,0,100,0,1
+--hide@g_rot_jit:p_engine~=1
+--hide@g_rot_jit:g_points==0
+--hide@g_rot_jit:g_sprite<2
+--hide@g_rot:p_engine~=1
+--hide@g_rot:g_points==0
+--hide@g_rot:g_sprite<2
+--group@grp_net:線と三角面,true
+--hide@grp_net:p_engine~=1
+--check@g_line_on:接続線を表示,1
+--hide@g_line_on:p_engine~=1
+--track@g_line:線の不透明度%,0,100,52,0.1
+--hide@g_line:p_engine~=1
+--hide@g_line:g_line_on==0
+--track@g_width:接続線幅,0.1,12,1,0.1
+--hide@g_width:p_engine~=1
+--hide@g_width:g_line_on==0
+--check@g_face_on:三角面を表示,1
+--hide@g_face_on:p_engine~=1
+--track@g_face:面の不透明度%,0,100,22,0.1
+--hide@g_face:p_engine~=1
+--hide@g_face:g_face_on==0
+--track@g_shine:面の鏡面反射,0,2,0.25,0.01
+--hide@g_shine:p_engine~=1
+--hide@g_shine:g_face_on==0
+--track@g_cells:横方向の分区数,4,128,48,1
+--hide@g_cells:p_engine~=1
+--track@g_net_y:縦方向の分区数,0,128,0,1
+--hide@g_net_y:p_engine~=1
+--track@g_reach:最大接続距離,1,4096,86,1
+--hide@g_reach:p_engine~=1
+--group@grp_occ:シーンと深度,false
+--hide@grp_occ:p_engine~=1
+--select@g_occ:深度遮蔽=0,遮蔽しない=0,Mesh3Dと深度マップ=1,シーンと粒子レイヤー=2,粒子レイヤー間のみ=3
+--hide@g_occ:p_engine~=1
+--track@g_plane:基準距離,0,250,0,0.01,自動
+--hide@g_plane:p_engine~=1
+--hide@g_plane:g_occ==0
+--track@g_zbias:奥行き補正,-10,10,0,0.001
+--hide@g_zbias:p_engine~=1
+--hide@g_zbias:g_occ==0
+--hide@g_zbias:g_occ==3
+--track@g_soft:交差のぼかし,0,20,0.01,0.001
+--hide@g_soft:p_engine~=1
+--hide@g_soft:g_occ==0
+--hide@g_soft:g_occ==3
+--check@g_dof:粒子の被写界深度,0
+--hide@g_dof:p_engine~=1
+--track@g_focus:合焦位置Z,-8192,8192,0,1
+--hide@g_focus:p_engine~=1
+--hide@g_focus:g_dof==0
+--track@g_blur:焦点外の直径,0,64,6,0.1
+--hide@g_blur:p_engine~=1
+--hide@g_blur:g_dof==0
+--group@grp_env:環境反射,false
+--hide@grp_env:p_engine~=1
+--select@g_ibl:反射の参照先=0,反射なし=0,Mesh3Dの環境=1,現在の画像を全天球に=2
+--hide@g_ibl:p_engine~=1
+--track@g_reflect:反射率%,0,100,55,0.1
+--hide@g_reflect:p_engine~=1
+--hide@g_reflect:g_ibl==0
+--track@g_rough:表面の粗さ%,0,100,20,0.1
+--hide@g_rough:p_engine~=1
+--hide@g_rough:g_ibl==0
+--track@g_yaw:環境回転,-360,360,0,0.1
+--hide@g_yaw:p_engine~=1
+--hide@g_yaw:g_ibl==0
+--group@grp_coll:粒子間の衝突,false
+--hide@grp_coll:p_engine~=1
+--check@g_collide:粒子間衝突を有効化,0
+--hide@g_collide:p_engine~=1
+--track@g_rad:衝突半径,0.25,128,2,0.01
+--hide@g_rad:p_engine~=1
+--hide@g_rad:g_collide==0
+--track@g_bounce:反発係数%,0,100,50,0.1
+--hide@g_bounce:p_engine~=1
+--hide@g_bounce:g_collide==0
+--track@g_friction:接触摩擦%,0,100,15,0.1
+--hide@g_friction:p_engine~=1
+--hide@g_friction:g_collide==0
+--track@g_steps:衝突の分割数,1,8,2,1
+--hide@g_steps:p_engine~=1
+--hide@g_steps:g_collide==0
 --group:個別ばらつき,false
 --track@pj_spd:速度ばらつき,0,100,45,1
 --track@pj_life:寿命ばらつき,0,100,0,1
 --track@pj_sc:拡大ばらつき,0,100,0,1
 --track@pj_alp:透明ばらつき,0,100,0,1
 --track@pj_rot:回転ばらつき,0,100,0,1
+--hide@pj_rot:p_engine==1
 --track@pj_grav:重力ばらつき,0,100,0,1
 --track@pj_wind:風力ばらつき,0,100,0,1
 --group:時間制御,false
@@ -32,8 +232,37 @@
 --check@p_endkill:終了消滅,0
 --group:出力設定,false
 --track@p_seed:シード,1,9999,1337,1
+--select@g_blend:GPU合成=0,加算発光=0,奥行き順に合成=1
+--hide@g_blend:p_engine~=1
+--check@g_over:元画像に重ねる,0
+--hide@g_over:p_engine~=1
 --check@p_defer:待機合成,0
+--hide@p_defer:p_engine~=0
 --track@p_pad:余白,0,1200,320,8
+--hide@p_pad:p_engine~=0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_ceil  = math.ceil
@@ -132,14 +361,15 @@ end
 
 local function sort_desc_z(a, b) return a.z > b.z end
 
-local w, h = obj.getpixel()
+local w, h = obj.w, obj.h
+if p_engine ~= 1 or not w or not h then w, h = obj.getpixel() end
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
 w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
 
 local fps      = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local frame    = math_floor(safe_clamp(obj.frame, 0, 10000000, 0))
-local t_now    = safe_clamp(obj.time, 0.0, 1e6, frame / fps)
+local t_now    = safe_clamp(motion_time, 0.0, 1e6, frame / fps)
 local obj_idx  = math_floor(safe_clamp(obj.index, 0, 100000, 0))
 local obj_num  = math_floor(safe_clamp(obj.num, 1, 100000, 1))
 local pid      = (obj.id ~= nil) and obj.id or (obj.layer or 0)
@@ -181,6 +411,60 @@ if frz1 > frz0 + 1e-4 then
     elseif t_now > frz0 then
         t_sim = frz0 + prewarm
     end
+end
+
+if p_engine == 1 then
+    local ok, mod = pcall(obj.module, "ParticleFX")
+    local supported, caps = false, nil
+    if ok and type(mod)=="table" then supported, caps = pcall(mod.get_capabilities) end
+    if not supported or type(caps)~="table" or caps.has_particle_field~=1 then
+        if B then B.last_dispatch_error = {module="ParticleFX", status="particle_field_unavailable"} end
+        return
+    end
+    local function flag(x) return (x == true or x == 1) and 1 or 0 end
+    local function percent(x, fallback) return safe_clamp(x, 0, 100, fallback) * 0.01 end
+    local count = math_floor(safe_clamp(g_count,64,1048576,65536))
+    local rate = emit_mode==1 and safe_clamp(g_rate,1,1048576,12000) or 0
+    if rate>0 then
+        count = math_min(count, math_max(64, math_ceil(rate*life/burst_n)*burst_n))
+    end
+    local fade = flag(p_endkill)==1 and smoothstep01((total_t-t_now)/math_min(0.45,total_t*0.3)) or 1
+    local owner = safe_clamp(obj.effect_id,1,2147483647,0)
+    if owner<=1 then owner=safe_clamp(obj.layer,0,100000,0)*1000+obj_idx+1 end
+    local req = {
+        field_engine=1, sim_id=-math_floor(owner), seed=sd, count=count, time=t_sim,
+        source=g_source, sampling=g_sample, radius=g_radius, origin_x=g_x, origin_y=g_y,
+        sample_columns=g_grid_x, scale_x=g_sx*.01, scale_y=g_sy*.01,
+        luma_size=g_lumasize*.01, binary_alpha=flag(g_binary), rows=g_net_y,
+        depth=g_depth, threshold=percent(g_threshold,0), luma_z=g_lumaz,
+        release=g_source==0 and percent(g_motion,25) or 1,
+        life_sec=life, stagger=stagger, batch=burst_n, rate=rate, speed=spd, accel=accel_v,
+        direction=dir_rad, spread=spr_rad, jitter_speed=jit_tbl.spd, jitter_life=jit_tbl.life,
+        jitter_size=jit_tbl.sc, jitter_alpha=jit_tbl.alp, jitter_rot=percent(g_rot_jit,0),
+        jitter_gravity=jit_tbl.grav, jitter_wind=jit_tbl.wind,
+        wind=g_wind, gravity=g_grav, drag=g_drag, vortex=g_vortex*DEG2RAD,
+        turbulence=flag(g_turb_on)*g_turb, frequency=g_freq, attraction=flag(g_attract_on)*g_attract, target_x=g_tx, target_y=g_ty,
+        hdr_intensity=g_gain, col_a=g_a, col_b=g_b, opacity=percent(g_alpha,85)*fade,
+        fade_in=percent(g_in,6), fade_out=percent(g_out,24), size=g_size, end_size=g_end*.01,
+        sprite=flag(g_points)==1 and g_sprite or 0, points=flag(g_points), rotation=g_rot*DEG2RAD,
+        edge_width=g_width, edge_opacity=flag(g_line_on)*percent(g_line,52),
+        face_opacity=flag(g_face_on)*percent(g_face,22),
+        specular=g_shine, cells=g_cells, reach=g_reach, blend_mode=g_blend,
+        occlusion=g_occ, plane_depth=g_plane, depth_bias=g_zbias, depth_softness=g_soft,
+        focus_z=g_focus, lens_blur=flag(g_dof)*g_blur*.5,
+        reflection=g_ibl, reflectivity=percent(g_reflect,55), roughness=percent(g_rough,20),
+        env_yaw=g_yaw*DEG2RAD,
+        collision_steps=flag(g_collide)*g_steps, collision_radius=g_rad,
+        restitution=percent(g_bounce,50), friction=percent(g_friction,15),
+        collision_dt=1/(fps*math_max(1,g_steps)),
+        clear_bg=1-flag(g_over), use_depth_collision=0
+    }
+    local prepared, token = pcall(mod.prepare_particles, req)
+    if prepared and type(token)=="number" and token>0 then
+        local sent=pcall(obj.effect, "ParticleFX::Dispatch", "token", token, "token_str", tostring(token))
+        if B and B.check_dispatch then B.check_dispatch(mod,token,sent) end
+    end
+    return
 end
 
 local src_cache = "cache:aul2_pp_src_" .. tostring(pid)
@@ -538,8 +822,14 @@ pipe.path = {
 --check@ls_two:表裏切替,0
 --color@ls_bcol:裏面色,0xf59e0b
 --hide@ls_bcol:ls_two==0
+--check@ls_bimg_use:裏面画像をレイヤー参照,0
+--hide@ls_bimg_use:ls_two==0
 --file@ls_bimg:裏面画像
 --hide@ls_bimg:ls_two==0
+--hide@ls_bimg:ls_bimg_use==1
+--track@ls_bimg_layer:裏面画像のレイヤー,1,10000,1,1
+--hide@ls_bimg_layer:ls_two==0
+--hide@ls_bimg_layer:ls_bimg_use==0
 --check@ls_bflip:裏面反転,1
 --hide@ls_bflip:ls_two==0
 --check@ls_rev_ord:前後反転,0
@@ -568,7 +858,7 @@ pipe.life_mod = {
     fade_out  = safe_clamp(ls_fout, 0.0, 100.0, 85.0) * 0.01,
     two_sided = (safe_clamp(ls_two, 0, 1, 0) >= 0.5),
     back_col  = math_floor(safe_clamp(tonumber(ls_bcol), 0, 16777215, 0xf59e0b)),
-    back_img  = (raw_type(ls_bimg) == "string") and ls_bimg or "",
+    back_img  = (ls_bimg_use==1 and ls_bimg_layer or ls_bimg) or "",
     back_flip = (safe_clamp(ls_bflip, 0, 1, 1) >= 0.5),
     rev_order = (safe_clamp(ls_rev_ord, 0, 1, 0) >= 0.5),
     rev_time  = (safe_clamp(ls_rev_time, 0, 1, 0) >= 0.5)
@@ -936,10 +1226,15 @@ pipe.color = {
 --group@grp_tl_tr:軌跡設定,true
 --hide@grp_tl_tr:tl_tr==0
 --select@tl_style:軌跡形状=0,帯=0,点列=1
+--hide@tl_style:tl_tr==0
 --track@tl_tn:軌跡段数,2,32,6,1
+--hide@tl_tn:tl_tr==0
 --track@tl_tw:軌跡幅,0.5,32,4.0,0.2
+--hide@tl_tw:tl_tr==0
 --track@tl_tf:軌跡減衰,10,100,85,1
+--hide@tl_tf:tl_tr==0
 --track@tl_tgrav:軌跡重力,-1200,1200,0,5
+--hide@tl_tgrav:tl_tr==0
 --group:連結線,true
 --check@tl_lk:連結有効,0
 --track@tl_ld:連結距離,16,400,110,2
@@ -1033,18 +1328,50 @@ pipe.trail = {
 --group@grp_mpm:連続体設定,false
 --hide@grp_mpm:px_mode~=2
 --select@mpm_mat:材質=0,液体=0,ゼリー=1,雪粘土=2,流砂=3
+--hide@mpm_mat:px_mode~=2
 --track@mpm_res:解像度,32,192,96,8
+--hide@mpm_res:px_mode~=2
 --track@mpm_maxp:最大粒数,500,32000,8000,250
+--hide@mpm_maxp:px_mode~=2
 --track@mpm_stf:開始フレーム,0,10000,0,1
+--hide@mpm_stf:px_mode~=2
 --track@mpm_young:硬さ,100,200000,14000,100
+--hide@mpm_young:px_mode~=2
 --track@mpm_fric:摩擦角,10,65,35,1
+--hide@mpm_fric:px_mode~=2
 --track@mpm_rad:描画半径,0.8,10,2.6,0.1
+--hide@mpm_rad:px_mode~=2
 --group:共通設定,false
 --track@px_ang:波角度,-180,180,0,0.5
 --hide@px_ang:px_mode==2
 --hide@px_ang:px_pat~=0
 --track@px_pad:余白,0,1200,260,8
 --track@px_seed:シード,1,9999,2026,1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:px_mode==2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:px_mode==2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:px_mode==2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:px_mode==2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:px_mode==2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:px_mode==2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:px_mode==2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:px_mode==2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:px_mode==2
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_pxsh_tint:
 Texture2D src    : register(t0);
@@ -1077,6 +1404,14 @@ float4 ps_pxsh_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     return float4(outRgb * a, a);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local px_prog = px_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease and px_mode ~= 2 then
+    local B = require("aul2box")
+    px_prog = B.motion_ease(obj, px_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1138,6 +1473,7 @@ local function smoothstep01(x)
     local t = sat01(x)
     return t * t * (3.0 - 2.0 * t)
 end
+local progress_curve = custom_ease and sat01 or smoothstep01
 
 local function hex_rgb01(col)
     local c = math_floor(safe_clamp(tonumber(col), 0, 16777215, 0))
@@ -1467,7 +1803,7 @@ if mode_id == 1 then
                 local an = (math_atan2(cy, cx) + math_pi) / TWO_PI
                 metric = sat01(rn * 0.7 + an * 0.3)
             end
-            local lp = smoothstep01((prog - metric * 0.55) / 0.45)
+            local lp = progress_curve((prog - metric * 0.55) / 0.45)
             local dl = math_sqrt(cx * cx + cy * cy) + 1e-3
             local dx, dy = ca, sa
             local tz = (h2 - 0.45) * z_dep * lp
@@ -1578,7 +1914,7 @@ for ry = 0, rows - 1 do
                 metric = sat01(rn * 0.7 + an * 0.3)
             end
             local order = sat01(metric * 0.78 + h0 * 0.22)
-            local lp = smoothstep01((prog - order * (1.0 - wave_w)) / wave_w)
+            local lp = progress_curve((prog - order * (1.0 - wave_w)) / wave_w)
             local tx, ty, tz = cx, cy, 0.0
             if lp > 1e-4 then
                 local dx, dy = ca, sa
@@ -1659,6 +1995,22 @@ obj.setoption("drawtarget", "framebuffer")
 --check@gp_rev:逆出現,0
 --track@gp_pad:余白,0,1000,200,8
 --track@gp_seed:シード,1,9999,777,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_gridp_dissolve:
 Texture2D src    : register(t0);
@@ -1724,6 +2076,14 @@ float4 ps_gridp_dissolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local gp_prog = gp_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    gp_prog = B.motion_ease(obj, gp_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
 local raw_type   = _G.type
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -1758,6 +2118,7 @@ local function smoothstep01(x)
     local t = sat01(x)
     return t * t * (3.0 - 2.0 * t)
 end
+local progress_curve = custom_ease and sat01 or smoothstep01
 
 local function hash01(i, salt, sd)
     if B and raw_type(B.rand01) == "function" then
@@ -1856,7 +2217,7 @@ for ry = 0, rows - 1 do
         elseif dmode == 2 then base_m = sat01(1.0 - math_sqrt(nx * nx + ny * ny) * 1.41421356) end
 
         local thres = sat01(base_m * (1.0 - r_amt) + h0 * r_amt)
-        local lp = smoothstep01((prog - thres * (1.0 - band)) / band)
+        local lp = progress_curve((prog - thres * (1.0 - band)) / band)
 
         if (not has_ps and lp <= 0.001) or (lp > 0.001 and lp < 0.995) then
             local cx = (rx + 0.5) * cell_w - hw
@@ -2500,7 +2861,7 @@ local total_t = math_max(pipe.total_time or 5.0, 0.05)
 local raw_t   = pipe.raw_time or C.t_now
 C.rev_order   = C.lm and C.lm.rev_order or false
 C.rev_time    = C.lm and C.lm.rev_time or false
-C.back_img    = (C.lm and raw_type(C.lm.back_img) == "string") and C.lm.back_img or ""
+C.back_img    = C.lm and C.lm.back_img or ""
 if C.rev_time then
     local rev_span = (C.emit_mode == 1) and math_max(total_t + (pipe.prewarm or 0.0), C.life) or math_max(C.stagger + C.life, total_t)
     C.t_now = math_max(0.0, rev_span - C.t_now)
@@ -2550,7 +2911,7 @@ C.c1r, C.c1g, C.c1b = C.clm and C.clm.c1r or 0.96, C.clm and C.clm.c1g or 0.25, 
 C.bus_pal = nil
 if C.col_mode == 4 and _G._AUL2_BUS.colors then
     local cb = _G._AUL2_BUS.colors[C.clm.bus_ch or 1]
-    if raw_type(cb) == "table" then
+    if raw_type(cb) == "table" and (not cb.matches or cb:matches(obj)) then
         C.bus_pal = (raw_type(cb.palette) == "table" and #cb.palette > 0) and cb.palette or cb.colors
     end
 end
@@ -3444,8 +3805,7 @@ local function render_particles(plist, pcnt)
     -- External backface image cache (ls_bimg)
     local back_img_cache = nil
     if C.two_sided and C.back_img ~= "" then
-        local ok_bi, res_bi = pcall(obj.load, "image", C.back_img)
-        if ok_bi and res_bi ~= false then
+        if require("aul2box").load_material(obj, C.back_img) then
             back_img_cache = "cache:aul2_po_bimg_" .. tostring(pid)
             obj.copybuffer(back_img_cache, "object")
         end
@@ -4093,26 +4453,40 @@ bus[pid] = nil
 --group@grp_ps0:分裂設定,true
 --hide@grp_ps0:ps_mode>1
 --track@ps_cnt:分裂数,1,16,5,1
+--hide@ps_cnt:ps_mode>1
 --track@ps_spd:分裂速度,0,1600,220,2
+--hide@ps_spd:ps_mode>1
 --track@ps_sc:子縮小率,10,150,55,1
+--hide@ps_sc:ps_mode>1
 --check@ps_keep:親粒子残す,0
+--hide@ps_keep:ps_mode>1
 --group@grp_ps_at:発動設定,true
 --hide@grp_ps_at:ps_mode==1
 --hide@grp_ps_at:ps_mode==2
 --hide@grp_ps_at:ps_mode==3
 --hide@grp_ps_at:ps_mode==4
 --track@ps_at:発動寿命,5,95,45,1
+--hide@ps_at:ps_mode==1
+--hide@ps_at:ps_mode==2
+--hide@ps_at:ps_mode==3
+--hide@ps_at:ps_mode==4
 --group@grp_ps1:公転設定,true
 --hide@grp_ps1:ps_mode<2
 --hide@grp_ps1:ps_mode>3
 --track@ps_orad:公転半径,10,1200,160,2
+--hide@ps_orad:ps_mode<2
+--hide@ps_orad:ps_mode>3
 --track@ps_ospd:公転速度,-720,720,180,1
+--hide@ps_ospd:ps_mode<2
+--hide@ps_ospd:ps_mode>3
 --track@ps_tilt:軌道傾き,-90,90,22,0.5
 --hide@ps_tilt:ps_mode~=2
 --group@grp_ps2:揺らぎ,true
 --hide@grp_ps2:ps_mode~=4
 --track@ps_amp:揺らぎ幅,0,400,45,1
+--hide@ps_amp:ps_mode~=4
 --track@ps_freq:揺らぎ周期,0.2,20,3.5,0.1
+--hide@ps_freq:ps_mode~=4
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -4161,36 +4535,56 @@ pipe.split_mod = {
 --group@grp_pm0:文字素材,true
 --hide@grp_pm0:pm_type~=0
 --string@pm_text:文字列,AUL2BOX
+--hide@pm_text:pm_type~=0
 --check@pm_byline:行単位分割,0
+--hide@pm_byline:pm_type~=0
 --font@pm_font:フォント,Meiryo
+--hide@pm_font:pm_type~=0
 --track@pm_fsz:文字幅,12,256,64,1
+--hide@pm_fsz:pm_type~=0
 --group@grp_pm1:連番素材,true
 --hide@grp_pm1:pm_type~=1
 --folder@pm_dir:画像フォルダ
+--hide@pm_dir:pm_type~=1
 --group@grp_pm2:格子素材,true
 --hide@grp_pm2:pm_type~=2
 --track@pm_cols:横分割,1,16,4,1
+--hide@pm_cols:pm_type~=2
 --track@pm_rows:縦分割,1,16,4,1
+--hide@pm_rows:pm_type~=2
 --group@grp_pm3:立体素材,true
 --hide@grp_pm3:pm_type~=3
 --select@pm_solid:立体形状=1,正四面体=0,立方体=1,正八面体=2,正二十面体=3,花弁蝶=4,押出立体=5
+--hide@pm_solid:pm_type~=3
 --group@grp_pm4:硝子素材,true
 --hide@grp_pm4:pm_type~=4
 --track@pm_ior:屈折強度,0,100,65,1
+--hide@pm_ior:pm_type~=4
 --track@pm_spec:光沢強度,0,300,140,1
+--hide@pm_spec:pm_type~=4
 --track@pm_rim:輪郭反射,0,250,110,1
+--hide@pm_rim:pm_type~=4
 --group@grp_pm5:動画素材,true
 --hide@grp_pm5:pm_type~=5
 --file@pm_vid:動画ファイル
+--hide@pm_vid:pm_type~=5
 --track@pm_vpos:再生位置,0,600,0,0.05
+--hide@pm_vpos:pm_type~=5
 --track@pm_vspd:再生速度,-4,4,1.0,0.05
+--hide@pm_vspd:pm_type~=5
 --track@pm_vrand_pos:位置乱数,0,60,0,0.1
+--hide@pm_vrand_pos:pm_type~=5
 --track@pm_vrand_spd:速度乱数,0,200,0,1
+--hide@pm_vrand_spd:pm_type~=5
 --check@pm_vsync:位置同期,0
+--hide@pm_vsync:pm_type~=5
 --select@pm_vkey:抜き=0,なし=0,クロマキー=1,カラーキー=2
+--hide@pm_vkey:pm_type~=5
 --color@pm_vkcol:抜色,0x00ff00
+--hide@pm_vkcol:pm_type~=5
 --hide@pm_vkcol:pm_vkey==0
 --track@pm_vktol:許容範囲,1,100,28,1
+--hide@pm_vktol:pm_type~=5
 --hide@pm_vktol:pm_vkey==0
 
 local raw_type   = _G.type
@@ -4439,18 +4833,25 @@ pipe.sat_mod = {
 --group@grp_pt0:波形設定,true
 --hide@grp_pt0:pt_mode==1
 --track@pt_amp:変調振幅,0,200,75,1
+--hide@pt_amp:pt_mode==1
 --hide@pt_amp:pt_mode==2
 --track@pt_freq:周期Hz,0.05,10,0.8,0.05
+--hide@pt_freq:pt_mode==1
 --track@pt_phase:初期位相,-180,180,0,1
+--hide@pt_phase:pt_mode==1
 --hide@pt_phase:pt_mode==2
 --group@grp_pt1:曲線設定,true
 --hide@grp_pt1:pt_mode~=1
 --track@pt_dur:曲線時間,0.2,30,3.0,0.1
+--hide@pt_dur:pt_mode~=1
 --track@pt_pow:曲線強度,0.2,6,2.2,0.1
+--hide@pt_pow:pt_mode~=1
 --select@pt_edir:曲線向き=2,加速型=0,減速型=1,両端緩=2
+--hide@pt_edir:pt_mode~=1
 --group@grp_pt2:凍結設定,true
 --hide@grp_pt2:pt_mode~=2
 --track@pt_duty:凍結比率,5,90,45,1
+--hide@pt_duty:pt_mode~=2
 
 local raw_type   = _G.type
 local math_floor = math.floor

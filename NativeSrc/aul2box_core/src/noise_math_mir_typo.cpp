@@ -1,4 +1,5 @@
 #include "aul2box_common.hpp"
+#include <string_view>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <atomic>
@@ -740,7 +741,8 @@ public:
 };
 
 static bool extract_glyph_contours_dwrite(const std::wstring& font_name, uint32_t codepoint,
-                                          float em_size, double tol, std::vector<PolyContour>& out) {
+                                          float em_size, double tol, std::vector<PolyContour>& out,
+                                          bool coverage_only = false, bool bold = false) {
     using PFN_DWriteCreateFactory = HRESULT(WINAPI*)(DWRITE_FACTORY_TYPE, REFIID, IUnknown**);
     HMODULE hmod = g_dwrite_mod.load(std::memory_order_acquire);
     if (!hmod) {
@@ -766,19 +768,23 @@ static bool extract_glyph_contours_dwrite(const std::wstring& font_name, uint32_
         col->FindFamilyName(font_name.c_str(), &idx, &exists);
         if (!exists) { idx = 0; }
         IDWriteFontFamily* fam = nullptr;
-        if (SUCCEEDED(col->GetFontFamily(idx, &fam)) && fam) {
+        if ((!coverage_only || exists) && SUCCEEDED(col->GetFontFamily(idx, &fam)) && fam) {
             IDWriteFont* font = nullptr;
-            if (SUCCEEDED(fam->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STRETCH_NORMAL,
+            if (SUCCEEDED(fam->GetFirstMatchingFont(bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STRETCH_NORMAL,
                                                     DWRITE_FONT_STYLE_NORMAL, &font)) && font) {
                 IDWriteFontFace* face = nullptr;
                 if (SUCCEEDED(font->CreateFontFace(&face)) && face) {
                     UINT16 glyph = 0;
                     if (SUCCEEDED(face->GetGlyphIndices(&codepoint, 1, &glyph)) && glyph != 0) {
-                        WangGeometrySink sink;
-                        sink.tol = tol;
-                        if (SUCCEEDED(face->GetGlyphRunOutline(em_size, &glyph, nullptr, nullptr, 1, FALSE, FALSE, &sink))) {
-                            out = std::move(sink.contours);
-                            ok = !out.empty();
+                        if (coverage_only) {
+                            ok = true;
+                        } else {
+                            WangGeometrySink sink;
+                            sink.tol = tol;
+                            if (SUCCEEDED(face->GetGlyphRunOutline(em_size, &glyph, nullptr, nullptr, 1, FALSE, FALSE, &sink))) {
+                                out = std::move(sink.contours);
+                                ok = !out.empty();
+                            }
                         }
                     }
                     face->Release();
@@ -2275,6 +2281,11 @@ void mod_font_outline(SCRIPT_MODULE_PARAM* p) {
     double tol = safe_clamp(param_dbl(p, 3, 0.35), 0.05, 10.0, 0.35);
 
     std::vector<PolyContour> contours;
+    if (std::string_view(param_str(p, 4)) == "coverage") {
+        p->push_result_boolean(cp <= 0x10ffffu && (cp < 0xd800u || cp > 0xdfffu) &&
+                               extract_glyph_contours_dwrite(font, cp, em, tol, contours, true, param_bool(p, 5)));
+        return;
+    }
     if (!extract_glyph_contours_dwrite(font, cp, em, tol, contours)) {
         extract_glyph_contours_gdi(font, cp, em, contours);
     }

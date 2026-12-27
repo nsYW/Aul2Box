@@ -1,6 +1,6 @@
 @色変換RGB
 --information:Aul2Box Classic | RGB → hexadecimal text
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --track@hex_size:サイズ,1,256,34,1
 --track@hex_type:タイプ,0,4,3,1
@@ -14,7 +14,7 @@ obj.load("text",string.format("0x%06x",math.floor(finite(hex_color,0,16777215,16
 
 @旧図形
 --information:Aul2Box Classic | Film icon, pointer, house, table and teacup
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --select@cg_kind:図形=0,AviUtlアイコン=0,マウスポインタ=1,小屋=2,律部屋テーブル=3,ティーカップ=4
 --track@cg_size:サイズ,1,5000,200,1
@@ -163,14 +163,17 @@ end
 
 @カメラ材質情報
 --information:Aul2Box Classic | Parallel camera and material parameters by layer
---label:Aul2Box\クラシック
+--hidemenu
 --require:2003500
 --select@ci_mode:表示=0,平行カメラ情報=0,球体材質情報=1
 --track@ci_layer:対象レイヤー,1,1000,1,1
 --track@ci_size:文字サイズ,1,300,18,1
 --track@ci_sample:四角形サイズ,0,400,32,1
+--hide@ci_sample:ci_mode==0
 --color@ci_text:文字色,0xffffff
 --check@ci_simple:軽量化,0
+--hide@ci_simple:ci_mode==0
+--hide@ci_sample:ci_simple==1
 local function finite(x, lo, hi, fallback)
     if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
     return math.max(lo,math.min(hi,x))

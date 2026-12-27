@@ -254,9 +254,12 @@ end
 --group@grp_ft_pct:割合配置設定,true
 --hide@grp_ft_pct:ft_mode~=6
 --track@ft_px:位置X%,-100,100,0,0.5
+--hide@ft_px:ft_mode~=6
 --track@ft_py:位置Y%,-100,100,0,0.5
+--hide@ft_py:ft_mode~=6
 --trackgroup@ft_px,ft_py:割合XY%
 --select@ft_ref:基準=0,内側=0,中央=1,外側=2
+--hide@ft_ref:ft_mode~=6
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -561,7 +564,7 @@ end
 --select@io_op:動作=0,画像読込=0,連番読込=1,PNG保存=2,BMP保存=3,JPG保存=4
 --file@io_file:画像選択
 --hide@io_file:io_op~=0
---string@io_dir:フォルダ,
+--folder@io_dir:フォルダ
 --hide@io_dir:io_op~=1
 --select@io_ext:拡張子=0,すべて=0,.png=1,.jpg=2,.bmp=3,.tif=4
 --hide@io_ext:io_op~=1
@@ -577,16 +580,59 @@ end
 --hide@io_maxd:io_op>1
 --group@grp_save:画像保存,false
 --hide@grp_save:io_op<2
---string@io_out:保存パス,
 --check@io_en:保存有効,0
+--hide@io_en:io_op<2
+--string@io_out:保存パス,
+--hide@io_out:io_op<2
+--hide@io_out:io_en==0
 --select@io_smod:保存方式=0,指定F=0,連番保存=1,現在F=2
+--hide@io_smod:io_en==0
+--hide@io_smod:io_op<2
 --track@io_tgtf:対象F,0,100000,0,1
+--hide@io_tgtf:io_en==0
+--hide@io_tgtf:io_op<2
 --hide@io_tgtf:io_smod~=0
 --track@io_nonce:再保存番号,0,999,0,1
+--hide@io_nonce:io_en==0
+--hide@io_nonce:io_op<2
 --select@io_bpp:BMP色深度=0,24bitRGB=0,32bitRGBA=1
+--hide@io_bpp:io_en==0
 --hide@io_bpp:io_op~=3
 --track@io_jpg_q:JPG品質,0,100,90,1
+--hide@io_jpg_q:io_en==0
 --hide@io_jpg_q:io_op~=4
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:io_op~=1
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:io_op~=1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:io_op~=1
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:io_op~=1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:io_op~=1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:io_op~=1
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:io_op~=1
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:io_op~=1
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:io_op~=1
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and io_op == 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_floor = math.floor
@@ -624,7 +670,7 @@ local function sanitize_local_path(raw_path, require_ext)
     if p:find("[%z\1-\31]") then return nil end
     if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
     local norm = p:gsub("/", "\\")
-    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\%.%.$") or norm:find("\\..\\", 1, true) then return nil end
     local base = norm:match("([^\\]+)$") or norm
     local stem = str_upper((base:match("^([^%.]+)") or base))
     if RESERVED_DEV[stem] then return nil end
@@ -973,22 +1019,10 @@ else
     if dir_p then
         local ext_map = { [0] = "", [1] = ".png", [2] = ".jpg", [3] = ".bmp", [4] = ".tif" }
         local ext_s = ext_map[math_floor(safe_clamp(io_ext, 0, 4, 0) + 0.5)] or ""
-        _G._AU2_DIR_CACHE = _G._AU2_DIR_CACHE or {}
-        local ckey = dir_p .. "|" .. ext_s
-        local entry = _G._AU2_DIR_CACHE[ckey]
-        if not entry then
-            local list = {}
-            if nat and raw_type(nat.dir_list) == "function" then
-                local ok_d, res = pcall(nat.dir_list, dir_p, ext_s)
-                if ok_d and raw_type(res) == "table" then list = res end
-            end
-            entry = { files = list }
-            _G._AU2_DIR_CACHE[ckey] = entry
-        end
-        local files = entry.files
+        local files = B and B.media_files(obj, nat, dir_p, ext_s) or {}
         local nf = #files
         if nf > 0 then
-            local raw_idx = math_floor(safe_clamp(obj.time, 0.0, 1e6, 0.0) * safe_clamp(io_fps, 0.1, 120.0, 30.0) + 0.0001)
+            local raw_idx = math_floor(safe_clamp(motion_time, 0.0, 1e6, 0.0) * safe_clamp(io_fps, 0.1, 120.0, 30.0) + 0.0001)
                             + math_floor(safe_clamp(io_off, 0, 100000, 0) + 0.5)
             local lmode = math_floor(safe_clamp(io_loop, 0, 2, 0) + 0.5)
             local idx0
@@ -1091,6 +1125,31 @@ end
 --hide@sp_deco:sp_sub~=1
 --check@sp_keep:元画重畳,1
 --hide@sp_keep:sp_sub~=1
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:sp_sub~=1
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sp_sub~=1
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sp_sub~=1
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sp_sub~=1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sp_sub~=1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sp_sub~=1
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sp_sub~=1
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sp_sub~=1
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sp_sub~=1
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_utl_strobe:
 Texture2D curTex  : register(t0);
@@ -1122,6 +1181,13 @@ float4 ps_utl_strobe(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(clamp(pre / outA, 0.0f, 65000.0f) * outA, outA);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and sp_sub == 1 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1279,7 +1345,7 @@ end
 local np = #primes
 if np <= 0 then return end
 local k = ((math_floor(safe_clamp(sp_idx, 1, 300000, 1) + 0.5) - 1
-           + math_floor(math_abs(safe_clamp(obj.time, -1e6, 1e6, 0.0)) * safe_clamp(sp_rate, 0.0, 60.0, 2.0) + 0.0001)) % np) + 1
+           + math_floor(math_abs(safe_clamp(motion_time, -1e6, 1e6, 0.0)) * safe_clamp(sp_rate, 0.0, 60.0, 2.0) + 0.0001)) % np) + 1
 local pval = primes[k] or 2
 
 if raw_type(obj.effect) == "function" and not ((raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true)) then
@@ -1331,21 +1397,30 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --label:Aul2Box\便利機能
 --require:2003500
 --select@sl_mode:方式=0,スロット=0,シームレス=1,乱数切替=2
---string@sl_dir:フォルダ,
+--folder@sl_dir:フォルダ
 --select@sl_ext:拡張子=0,すべて=0,画像のみ=1,動画のみ=2
 --group@grp_sl0:回転設定,true
 --hide@grp_sl0:sl_mode~=0
 --track@sl_prog:進行度,0,100,50,0.1
+--hide@sl_prog:sl_mode~=0
 --track@sl_spins:中間枚数,1,60,12,1
+--hide@sl_spins:sl_mode~=0
 --track@sl_end_idx:最終番号,0,999,0,1
+--hide@sl_end_idx:sl_mode~=0
 --track@sl_over:超過戻し,0,100,25,0.5
+--hide@sl_over:sl_mode~=0
 --track@sl_bz1:曲線P1,0,100,20,1
+--hide@sl_bz1:sl_mode~=0
 --track@sl_bz2:曲線P2,0,100,85,1
+--hide@sl_bz2:sl_mode~=0
 --color@sl_mid_col:中割り色,0xffffff
+--hide@sl_mid_col:sl_mode~=0
 --track@sl_mid_a:中割り強%,0,100,0,1
+--hide@sl_mid_a:sl_mode~=0
 --group@grp_sl1:遷移設定,true
 --hide@grp_sl1:sl_mode==0
 --track@sl_dur:切替秒,0.1,30,1.5,0.05
+--hide@sl_dur:sl_mode==0
 --track@sl_fade:遷移秒,0.02,10,0.35,0.01
 --hide@sl_fade:sl_mode~=1
 --select@sl_fx:遷移効果=0,ディゾルブ=0,ぼかし=1,方向暈=2,放射暈=3,輝度反転=4,発光=5,輝度ワイプ=6,輪郭=7,色ずれ=8,加算=9
@@ -1363,7 +1438,27 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --track@sl_vstart:動画開始秒,0,3600,0,0.1
 --track@sl_vend:動画終了秒,0,3600,0,0.1
 --check@sl_fit:自動収め,1
+--hide@sl_fit:sl_ext==2
 --track@sl_seed:シード,1,9999,101,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:sl_mode~=0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_utl_slot_fx:
 Texture2D texA   : register(t0);
@@ -1553,6 +1648,21 @@ float4 ps_utl_slot_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local sl_prog = sl_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    local scope = sl_mode == 0 and timing_scope or 1
+    if scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if scope ~= 1 then
+        sl_prog = B.motion_ease(obj, sl_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_floor = math.floor
@@ -1601,7 +1711,7 @@ local function sanitize_path(raw_path)
     if p == "" or #p > 260 or p:find("[%z\1-\31]") then return nil end
     if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
     local norm = p:gsub("/", "\\")
-    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\%.%.$") or norm:find("\\..\\", 1, true) then return nil end
     local base = norm:match("([^\\]+)$") or norm
     local stem = str_upper((base:match("^([^%.]+)") or base))
     if RESERVED_DEV[stem] then return nil end
@@ -1653,32 +1763,19 @@ local mr, mg, mb = hex_rgb01(sl_mid_col)
 local mid_a  = safe_clamp(sl_mid_a, 0.0, 100.0, 0.0) * 0.01
 local norep  = (sl_norepeat ~= 0)
 local sd     = math_floor(safe_clamp(sl_seed, 1, 9999, 101) + 0.5)
-local t_now  = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local t_now  = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 
 local files = {}
 local dir_p = sanitize_path(sl_dir)
 if dir_p and nat and raw_type(nat.dir_list) == "function" then
-    _G._AU2_SLOT_DIRS = _G._AU2_SLOT_DIRS or {}
-    local ckey = dir_p .. "|" .. tostring(ext_m)
-    local cached = _G._AU2_SLOT_DIRS[ckey]
-    if not cached then
-        local ok_d, raw_list = pcall(nat.dir_list, dir_p, "")
-        local filt = {}
-        if ok_d and raw_type(raw_list) == "table" then
-            for i = 1, #raw_list do
-                local fp = sanitize_path(raw_list[i])
-                if fp then
-                    local fk = file_kind(fp)
-                    if fk and (ext_m == 0 or (ext_m == 1 and fk == "img") or (ext_m == 2 and fk == "vid")) then
-                        filt[#filt + 1] = { path = fp, kind = fk }
-                    end
-                end
-            end
+    local list = B and B.media_files(obj, nat, dir_p, "") or {}
+    for i = 1, #list do
+        local fp = sanitize_path(list[i])
+        local fk = fp and file_kind(fp)
+        if fk and (ext_m == 0 or (ext_m == 1 and fk == "img") or (ext_m == 2 and fk == "vid")) then
+            files[#files + 1] = {path=fp, kind=fk}
         end
-        cached = filt
-        _G._AU2_SLOT_DIRS[ckey] = cached
     end
-    files = cached
 end
 
 local nf = #files
@@ -1771,7 +1868,7 @@ elseif mode == 1 then
     local blend = 0.0
     if local_t > (dur_s - fade_s) then
         blend = safe_clamp((local_t - (dur_s - fade_s)) / math_max(fade_s, 1e-4), 0.0, 1.0, 0.0)
-        blend = blend * blend * (3.0 - 2.0 * blend)
+        if not custom_ease then blend = blend * blend * (3.0 - 2.0 * blend) end
     end
     local loaded_a = load_item_into("cache:aul2_slot_a", seg + 1, local_t * vspd)
     local loaded_b = load_item_into("cache:aul2_slot_b", seg + 2, math_max(0.0, local_t - (dur_s - fade_s)) * vspd)
@@ -2086,6 +2183,7 @@ obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_
 --information:Aul2Box 速度積分による可変速度・逆再生・往復ループ動画＆連番画像再生
 --label:Aul2Box\便利機能
 --require:2003500
+--hidemenu
 --select@vm_src:素材種別=0,動画ファイル=0,連番画像=1
 --file@vm_file:素材指定
 --group:速度設定,true
@@ -2102,6 +2200,22 @@ obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_
 --hide@vm_seqfps:vm_src~=1
 --track@vm_seqcnt:連番枚数,1,100000,100,1
 --hide@vm_seqcnt:vm_src~=1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_utl_vm_alpha:
 Texture2D src    : register(t0);
@@ -2127,6 +2241,13 @@ float4 ps_utl_vm_alpha(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
     return float4(outRgb * outA, outA);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -2163,7 +2284,7 @@ local function sanitize_path(raw_path)
     if p == "" or #p > 260 or p:find("[%z\1-\31]") then return nil end
     if p:sub(1, 2) == "\\\\" or p:sub(1, 2) == "//" or p:sub(1, 4) == "\\\\?\\" then return nil end
     local norm = p:gsub("/", "\\")
-    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\..$") or norm:find("\\..\\", 1, true) then return nil end
+    if norm == ".." or norm:find("^%.%.\\") or norm:find("\\%.%.$") or norm:find("\\..\\", 1, true) then return nil end
     local base = norm:match("([^\\]+)$") or norm
     local stem = str_upper((base:match("^([^%.]+)") or base))
     if RESERVED_DEV[stem] then return nil end
@@ -2186,8 +2307,9 @@ local do_intg = (vm_intg ~= 0)
 
 local fps = safe_clamp(obj.framerate, 1.0, 240.0, 60.0)
 local cur_f = math_floor(safe_clamp(obj.frame, 0, 10000000, 0) + 0.5)
-local cur_t = safe_clamp(obj.time, 0.0, 1e6, cur_f / fps)
+local cur_t = safe_clamp(motion_time, 0.0, 1e6, cur_f / fps)
 
+if motion_time ~= obj.time then cur_f = math.max(0, cur_t * fps) end
 local pos_sec = start0
 if do_intg and raw_type(obj.getvalue) == "function" and cur_f > 0 then
     local ok, current = pcall(obj.getvalue, "track.vm_speed")
@@ -2198,7 +2320,7 @@ end
 if do_intg then
     local stride = (cur_f > 1800) and math_ceil(cur_f / 1800) or 1
     local accum = 0.0
-    for fi = 0, cur_f - 1, stride do
+    for fi = 0, math.ceil(cur_f) - 1, stride do
         local count = math_min(stride, cur_f - fi)
         local ts = (fi + count * 0.5) / fps
         local ok_v, sv = pcall(obj.getvalue, "track.vm_speed", ts)
@@ -2288,6 +2410,7 @@ if alpha_f == 1 and raw_type(obj.pixelshader) == "function" then
 end
 
 @中点無視設定
+--hidemenu
 --information:Aul2Box 中点無視設定 (rikky 中点無視互換・無視中点CSVと補間を @中点無視 へ配信)
 --label:Aul2Box\便利機能
 --require:2003500

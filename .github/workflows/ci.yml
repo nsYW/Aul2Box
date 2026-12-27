@@ -65,6 +65,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python Tools/test_layer_bus.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python Tools/test_lua_api.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python Tools/test_compat.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python Tools/check_selectors.py "$env:RUNNER_TEMP/selectors-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT.csv" --checks

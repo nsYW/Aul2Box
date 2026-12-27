@@ -106,6 +106,93 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
         q.width               = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
         q.height              = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
         q.reset               = tbl_i(p, 0, "reset", 0) != 0;
+        if (tbl_i(p, 0, "field_engine", 0) == 1) {
+            auto f = [p](const char* key, float lo, float hi, float def = 0.f) {
+                return clamp_f(tbl_f(p, 0, key, def), lo, hi);
+            };
+            ParticleField& a = q.field;
+            a.count = q.particle_count;
+            a.seed = q.seed;
+            a.source = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"source",0),0,7));
+            a.sprite = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"sprite",0),0,3));
+            a.time = f("time",0,1e6f);
+            a.lifetime = q.life_sec;
+            a.rate = f("rate",0,1048576);
+            a.batch = f("batch",1,24,1);
+            a.stagger = f("stagger",0,20);
+            a.radius = f("radius",0,8192);
+            a.speed = f("speed",0,10000);
+            a.accel = f("accel",-5000,5000);
+            a.direction = f("direction",-7,7);
+            a.spread = f("spread",0,7);
+            a.jitter_speed = f("jitter_speed",0,1);
+            a.jitter_life = f("jitter_life",0,1);
+            a.jitter_size = f("jitter_size",0,1);
+            a.jitter_alpha = f("jitter_alpha",0,1);
+            a.jitter_rot = f("jitter_rot",0,1);
+            a.jitter_gravity = f("jitter_gravity",0,1);
+            a.jitter_wind = f("jitter_wind",0,1);
+            a.opacity = f("opacity",0,1,1);
+            a.wind = f("wind",-5000,5000);
+            a.gravity = f("gravity",-5000,5000);
+            a.drag = q.drag;
+            a.vortex = f("vortex",-20,20);
+            a.turbulence = f("turbulence",0,5000);
+            a.frequency = f("frequency",0.01f,30,1);
+            a.attraction = f("attraction",0,30);
+            a.depth = f("depth",0,8192);
+            a.origin_x = f("origin_x",-8192,8192);
+            a.origin_y = f("origin_y",-8192,8192);
+            a.target_x = f("target_x",-8192,8192);
+            a.target_y = f("target_y",-8192,8192);
+            a.size = f("size",0.25f,256,2);
+            a.end_size = f("end_size",0,4,1);
+            a.fade_in = f("fade_in",0,1);
+            a.fade_out = f("fade_out",0,1);
+            hex_to_linear_rgb(tbl_i(p,0,"col_a",0),a.rgb_a);
+            hex_to_linear_rgb(tbl_i(p,0,"col_b",0),a.rgb_b);
+            a.gain = q.hdr_intensity;
+            a.release = f("release",0,1,1);
+            a.threshold = f("threshold",0,1);
+            a.luma_z = f("luma_z",-4096,4096);
+            a.edge_width = f("edge_width",0,12);
+            a.edge_opacity = f("edge_opacity",0,1);
+            a.reach = f("reach",1,4096);
+            a.face_opacity = f("face_opacity",0,1);
+            a.specular = f("specular",0,2);
+            a.rotation = f("rotation",-64,64);
+            a.sorted = q.blend_mode == 1;
+            a.grid_x = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"cells",48),4,128));
+            a.points = tbl_i(p,0,"points",1) != 0;
+            a.graph = (a.edge_opacity > 0 && a.edge_width > 0) || a.face_opacity > 0;
+            a.sampling = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"sampling",0),0,2));
+            a.grid_y = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"rows",0),0,128));
+            a.sample_columns = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"sample_columns",0),0,4096));
+            a.scale_x = f("scale_x",0,8);
+            a.scale_y = f("scale_y",0,8);
+            if (a.scale_x == 0) a.scale_x = 1;
+            if (a.scale_y == 0) a.scale_y = 1;
+            a.luma_size = f("luma_size",-1,1);
+            a.binary_alpha = tbl_i(p,0,"binary_alpha",0) != 0;
+            a.depth_mode = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"occlusion",0),0,3));
+            a.plane_depth = f("plane_depth",0,250);
+            a.units_per_pixel = f("units_per_pixel",0,1);
+            a.depth_bias = f("depth_bias",-10,10);
+            a.softness = f("depth_softness",0,20);
+            a.reflection = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"reflection",0),0,2));
+            a.reflectivity = f("reflectivity",0,1);
+            a.roughness = f("roughness",0,1);
+            a.yaw = f("env_yaw",-7,7);
+            a.collision_steps = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"collision_steps",0),0,8));
+            a.radius_px = f("collision_radius",.25f,128);
+            a.restitution = f("restitution",0,1);
+            a.friction = f("friction",0,1);
+            a.step_sec = f("collision_dt",1.f/2000.f,1.f/24.f);
+            a.focus_z = f("focus_z",-8192,8192);
+            a.lens_blur = f("lens_blur",0,64);
+            // The source must not be reallocated before the dispatch reads it.
+            q.width = q.height = 0;
+        }
     } else {
         q.sim_id          = static_cast<int64_t>(arg_i(p, 0, 1));
         q.particle_count  = static_cast<uint32_t>(clamp_i(arg_i(p, 1, static_cast<int>(q.particle_count)), static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
@@ -171,6 +258,8 @@ void mod_prepare_clouds(SCRIPT_MODULE_PARAM* p) {
         if (ms > 0) c.march_steps = clamp_i(ms, 16, 96);
         c.tonemap_mode    = clamp_i(tbl_i(p, 0, "tonemap_mode", c.tonemap_mode), 0, 3);
         c.exposure_ev     = clamp_f(tbl_f(p, 0, "exposure_ev", c.exposure_ev), -8.0f, 8.0f);
+        c.source_mode = clamp_i(tbl_i(p,0,"source_mode",0),0,3);
+        c.use_ext_depth = tbl_i(p,0,"use_ext_depth",0)!=0;
         c.composite_src   = tbl_i(p, 0, "composite_src", 0) != 0;
         int sc = tbl_i(p, 0, "sun_color", 0);
         if (sc > 0) hex_to_linear_rgb(sc, c.sun_rgb);
@@ -192,6 +281,8 @@ void mod_prepare_clouds(SCRIPT_MODULE_PARAM* p) {
         c.march_steps     = clamp_i(arg_i(p, 9, c.march_steps), 16, 96);
         c.tonemap_mode    = clamp_i(arg_i(p, 10, c.tonemap_mode), 0, 3);
         c.exposure_ev     = clamp_f(arg_f(p, 11, c.exposure_ev), -8.0f, 8.0f);
+        c.source_mode = clamp_i(arg_i(p,18,0),0,3);
+        c.use_ext_depth = arg_b(p,19,false);
         c.composite_src   = arg_b(p, 12, c.composite_src);
         int sc            = arg_i(p, 13, -1);
         int sk            = arg_i(p, 14, -1);
@@ -229,6 +320,7 @@ void mod_prepare_fire_smoke(SCRIPT_MODULE_PARAM* p) {
             f.turbulence       = clamp_f(tbl_f(p, 0, "turbulence", f.turbulence), 0.0f, 2.0f);
             f.march_steps      = clamp_i(tbl_i(p, 0, "march_steps", f.march_steps), 16, 64);
             f.tonemap_mode     = clamp_i(tbl_i(p, 0, "tonemap_mode", f.tonemap_mode), 0, 3);
+            f.source_mode = clamp_i(tbl_i(p,0,"source_mode",0),0,3);
             f.composite_src    = tbl_i(p, 0, "composite_src", 1) != 0;
             f.use_ext_depth    = tbl_i(p, 0, "use_ext_depth", 1) != 0;
             f.sim_time         = tbl_f(p, 0, "sim_time", 0.0f);
@@ -239,6 +331,7 @@ void mod_prepare_fire_smoke(SCRIPT_MODULE_PARAM* p) {
             f.turbulence       = clamp_f(arg_f(p, 2, f.turbulence), 0.0f, 2.0f);
             f.march_steps      = clamp_i(arg_i(p, 8, f.march_steps), 16, 64);
             f.tonemap_mode     = clamp_i(arg_i(p, 9, f.tonemap_mode), 0, 3);
+            f.source_mode = clamp_i(arg_i(p,19,0),0,3);
             f.composite_src    = arg_b(p, 10, true);
             f.sim_time         = arg_f(p, 11, 0.0f);
             f.light_x          = clamp_f(arg_f(p, 12, f.light_x), -2.5f, 2.5f);
@@ -269,6 +362,8 @@ void mod_prepare_fire_smoke(SCRIPT_MODULE_PARAM* p) {
             int ms = tbl_i(p, 0, "march_steps", f.march_steps);
             if (ms > 0) f.march_steps = clamp_i(ms, 16, 80);
             f.tonemap_mode   = clamp_i(tbl_i(p, 0, "tonemap_mode", f.tonemap_mode), 0, 3);
+            f.source_mode = clamp_i(tbl_i(p,0,"source_mode",0),0,3);
+            f.use_ext_depth = tbl_i(p,0,"use_ext_depth",0)!=0;
             f.composite_src  = tbl_i(p, 0, "composite_src", 1) != 0;
             f.sim_time       = tbl_f(p, 0, "sim_time", 0.0f);
             f.width          = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
@@ -283,6 +378,8 @@ void mod_prepare_fire_smoke(SCRIPT_MODULE_PARAM* p) {
             f.smoke_extinct  = clamp_f(arg_f(p, 7, f.smoke_extinct), 0.0f, 8.0f);
             f.march_steps    = clamp_i(arg_i(p, 8, f.march_steps), 16, 80);
             f.tonemap_mode   = clamp_i(arg_i(p, 9, f.tonemap_mode), 0, 3);
+            f.source_mode = clamp_i(arg_i(p,19,0),0,3);
+            f.use_ext_depth = arg_b(p,16,false);
             f.composite_src  = arg_b(p, 10, true);
             f.sim_time       = arg_f(p, 11, 0.0f);
             f.width          = clamp_i(arg_i(p, 17, 0), 0, 4096);
@@ -327,6 +424,7 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
         int sd = tbl_i(p, 0, "seed", static_cast<int>(m.seed));
         if (sd > 0) m.seed = static_cast<uint32_t>(sd);
         m.tonemap_mode    = clamp_i(tbl_i(p, 0, "tonemap_mode", m.tonemap_mode), 0, 3);
+        m.source_follow = clamp_f(tbl_f(p,0,"source_follow",0.f),0.f,1.f);
         m.composite_src   = tbl_i(p, 0, "composite_src", 0) != 0;
         m.use_obstacle    = tbl_i(p, 0, "use_obstacle", 0) != 0;
         m.substeps        = clamp_i(tbl_i(p, 0, "substeps", 0), 0, 48);
@@ -352,6 +450,7 @@ void mod_prepare_mpm_2d(SCRIPT_MODULE_PARAM* p) {
         if (cb >= 0) hex_to_linear_rgb(cb, m.col_b);
         m.seed            = static_cast<uint32_t>((std::max)(1, arg_i(p, 12, static_cast<int>(m.seed))));
         m.tonemap_mode    = clamp_i(arg_i(p, 13, m.tonemap_mode), 0, 3);
+        m.source_follow = clamp_f(arg_f(p,21,0.f),0.f,1.f);
         m.composite_src   = arg_b(p, 14, m.composite_src);
         m.use_obstacle    = arg_b(p, 15, m.use_obstacle);
         m.substeps        = clamp_i(arg_i(p, 16, 0), 0, 48);
@@ -402,7 +501,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_layer_rgb_emit",
         "has_depth_collision",
         "mpm_max_grid_res",
-        "has_half_res_clouds"
+        "has_half_res_clouds",
+        "has_particle_field"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -422,7 +522,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         1,
         1,
         256,
-        1
+        1,
+        host_v >= kVerParamType ? 1 : 0
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     VOLFX_MOD_CATCH(p)

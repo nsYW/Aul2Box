@@ -1255,6 +1255,25 @@ int wmain(int argc, wchar_t** argv) {
                 ModCallContext ctx{};
                 ModArg a0{ PARAM_TYPE::STRING }; a0.s = "build_obj\\test_120bpm.wav";
                 ModArg a1{ PARAM_TYPE::NUMBER }; a1.d = 60.0; a1.i = 60;
+                auto summary = [&](const char* path) {
+                    ModCallContext compact{};
+                    ModArg file{PARAM_TYPE::STRING}; file.s=path;
+                    ModArg track{PARAM_TYPE::NUMBER}; track.i=0; track.d=0;
+                    ModArg quick{PARAM_TYPE::NUMBER}; quick.i=1; quick.d=1;
+                    compact.args={file,a1,track,quick};
+                    g_tls_mod=&compact;
+                    SCRIPT_MODULE_PARAM params=make_mod_param();
+                    fn_beats(&params);
+                    g_tls_mod=nullptr;
+                    return compact.res_tbl_dbl;
+                };
+                auto tempo_info = summary("build_obj\\test_120bpm.wav");
+                check_cond(std::fabs(tempo_info["bpm"]-120.0)<.5 && tempo_info["support"]>.85 && tempo_info["duration_sec"]==8,
+                           "Automatic tempo metadata contains supported beat grid");
+                check_cond(tempo_info==summary("build_obj\\test_120bpm.wav"),"Repeat tempo query");
+                const std::vector<float> silence(4*sr,0.f);
+                check_cond(write_wav_16bit_stereo(L"build_obj\\silent.wav",silence,silence,sr) &&
+                           summary("build_obj\\silent.wav").at("bpm")==0.0,"Silent media has no automatic tempo");
                 ctx.args = { a0, a1 };
                 g_tls_mod = &ctx;
                 SCRIPT_MODULE_PARAM mp = make_mod_param();

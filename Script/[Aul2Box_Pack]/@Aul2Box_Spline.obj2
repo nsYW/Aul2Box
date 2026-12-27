@@ -1,4 +1,5 @@
 @滑らか曲線
+--hidemenu
 --information:Aul2Box 滑らか曲線 (Catmull-Rom/ベジェ/TCB/NURBS/直線折線＋中抜き線・束リボン装飾ライン)
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -10,12 +11,17 @@
 --group@grp_tcb:TCB設定,true
 --hide@grp_tcb:curve_type~=2
 --track@tcb_t:張力T,-1,1,0,0.01
+--hide@tcb_t:curve_type~=2
 --track@tcb_c:連続性C,-1,1,0,0.01
+--hide@tcb_c:curve_type~=2
 --track@tcb_b:偏りB,-1,1,0,0.01
+--hide@tcb_b:curve_type~=2
 --group@grp_nr:重み設定,true
 --hide@grp_nr:curve_type~=3
 --track@nurbs_deg:次数,1,5,3,1
+--hide@nurbs_deg:curve_type~=3
 --track@nurbs_w_mid:中間重み,0.1,10,1.0,0.05
+--hide@nurbs_w_mid:curve_type~=3
 --group:線形状と色,true
 --check@arc_uniform:等弧長,1
 --check@use_rmf:RMF枠,1
@@ -47,6 +53,41 @@
 --track@rb_strands:束本数,1,32,1,1
 --track@rb_jitter:束ばらつき,0,200,18,0.5
 --track@rb_hue_rng:色相幅,0,360,60,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local trim_start, trim_end = trim_start, trim_end
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        local function ease_percent(v)
+            return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+        end
+        trim_start = ease_percent(trim_start)
+        trim_end = ease_percent(trim_end)
+    end
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -363,7 +404,7 @@ local hollow_r = safe_clamp(tm_hollow, 0.0, 95.0, 0.0) * 0.01
 local strands = math_floor(safe_clamp(rb_strands, 1, 32, 1))
 local s_jitter = safe_clamp(rb_jitter, 0.0, 200.0, 18.0)
 local hue_rng = safe_clamp(rb_hue_rng, 0.0, 360.0, 60.0)
-local cur_time = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local cur_time = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 
 local function rotate_hue_rgb(r, g, b, deg)
     if math_abs(deg) < 1e-4 then return r, g, b end
@@ -609,26 +650,41 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --group@grp_hx:螺旋設定,true
 --hide@grp_hx:orb_type~=0
 --track@hx_rad:螺旋半径,10,1200,160,1
+--hide@hx_rad:orb_type~=0
 --track@hx_rad_end:終端倍率,0,300,100,1
+--hide@hx_rad_end:orb_type~=0
 --track@hx_turns:回転数,0.25,20,3.0,0.05
+--hide@hx_turns:orb_type~=0
 --track@hx_height:総高さ,-2000,2000,420,1
+--hide@hx_height:orb_type~=0
 --track@hx_phase:位相角,-360,360,0,0.5
+--hide@hx_phase:orb_type~=0
 --group@grp_ls:波軌道,true
 --hide@grp_ls:orb_type~=1
 --track@ls_ax:振幅X,0,1200,260,1
+--hide@ls_ax:orb_type~=1
 --track@ls_ay:振幅Y,0,1200,180,1
+--hide@ls_ay:orb_type~=1
 --track@ls_az:振幅Z,0,1200,140,1
+--hide@ls_az:orb_type~=1
 --trackgroup@ls_ax,ls_ay,ls_az:軌道振幅
 --track@ls_fx:周波X,1,12,3,1
+--hide@ls_fx:orb_type~=1
 --track@ls_fy:周波Y,1,12,2,1
+--hide@ls_fy:orb_type~=1
 --track@ls_fz:周波Z,1,12,5,1
+--hide@ls_fz:orb_type~=1
 --trackgroup@ls_fx,ls_fy,ls_fz:軌道周波
 --track@ls_ph:位相差,-360,360,90,0.5
+--hide@ls_ph:orb_type~=1
 --group@grp_ct:制御設定,true
 --hide@grp_ct:orb_type~=2
 --track@pt_count:制御点数,2,16,4,1
+--hide@pt_count:orb_type~=2
 --value@pts:制御点,{-300,80,0,-100,-120,60,100,120,-60,300,-80,0}
+--hide@pts:orb_type~=2
 --check@closed_loop:閉曲線,0
+--hide@closed_loop:orb_type~=2
 --group:リボン設定,true
 --check@use_rmf:RMF枠,1
 --check@use_pga_twist:PGA捻り,0
@@ -646,6 +702,41 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --track@rb_strands:束本数,1,32,1,1
 --track@rb_jitter:束ばらつき,0,200,18,0.5
 --track@rb_hue_rng:色相幅,0,360,60,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local trim_start, trim_end = trim_start, trim_end
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        local function ease_percent(v)
+            return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+        end
+        trim_start = ease_percent(trim_start)
+        trim_end = ease_percent(trim_end)
+    end
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -802,7 +893,7 @@ local h_amt, h_sc = safe_clamp(halo_amt, 0.0, 2.0, 0.0), safe_clamp(halo_sc, 1.2
 local strands = math_floor(safe_clamp(rb_strands, 1, 32, 1))
 local s_jitter = safe_clamp(rb_jitter, 0.0, 200.0, 18.0)
 local hue_rng = safe_clamp(rb_hue_rng, 0.0, 360.0, 60.0)
-local cur_time = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local cur_time = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local stops = build_color_stops()
 
 local function rotate_hue_rgb(r, g, b, deg)
@@ -968,6 +1059,7 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
 
 @移動軌跡線
+--hidemenu
 --information:Aul2Box 移動軌跡線 (リアルタイム移動履歴・目標バス追従・動的モーション軌跡リボン)
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -987,6 +1079,29 @@ if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0)
 --track@jitter_amp:揺らぎ幅,0,120,0,0.5
 --colorlist@trail_cols:先端色|末尾色,0x38bdf8|0xf472b6,6,position
 --check@head_dot:先端丸,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
 
 local raw_type   = _G.type
 local math_cos   = math.cos
@@ -1065,7 +1180,7 @@ local h_sc = safe_clamp(halo_sc, 1.2, 6.0, 2.4)
 local rad = safe_clamp(orb_rad, 20.0, 1200.0, 220.0)
 local spd = safe_clamp(orb_spd, -10.0, 10.0, 2.2)
 local jamp = safe_clamp(jitter_amp, 0.0, 120.0, 0.0)
-local t_now = safe_clamp(obj.time, 0.0, 1e6, 0.0)
+local t_now = safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local fps = math_max(1.0, safe_clamp(obj.framerate, 1.0, 1000.0, 60.0))
 local frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
 
@@ -1347,6 +1462,8 @@ _G._AUL2_BUS = _G._AUL2_BUS or {}
 _G._AUL2_BUS.bezier = _G._AUL2_BUS.bezier or {}
 _G._AUL2_BUS.bezier_slots = _G._AUL2_BUS.bezier_slots or {}
 local bus_entry = { lut = lut, n = M, segs = nsegs }
+local ok, B = pcall(require, "aul2box")
+if ok and B.bus and B.bus.stamp_render then B.bus.stamp_render(bus_entry, obj) end
 _G._AUL2_BUS.bezier[slot] = bus_entry
 _G._AUL2_BUS.bezier_slots[slot] = bus_entry
 
@@ -1431,6 +1548,7 @@ push_rect(px_d - 5.0, py_d - 5.0, px_d + 5.0, py_d + 5.0, 1.0, 0.35, 0.55, 1.0)
 if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 
 @Trackingライン
+--hidemenu
 --information:Aul2Box Trackingライン (2D/3D多頂点アンカー・渦巻/ジグザグ/点線/尾ブレ/重ね複製/バス配信)
 --label:Aul2Box\曲線パス
 --require:2003500
@@ -1478,6 +1596,37 @@ if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
 --track@tl_copies:重ね本数,1,16,1,1
 --track@tl_spread:広がり幅,0,300,24,0.5
 --track@tl_twist:ひねり角,-720,720,90,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local tl_prog = tl_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        tl_prog = B.motion_ease(obj, tl_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
 
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -1544,7 +1693,7 @@ local grav_v   = safe_num(tl_grav, -300.0, 300.0, 0.0)
 local copies   = safe_int(tl_copies, 1, 16, 1)
 local spread   = safe_num(tl_spread, 0.0, 300.0, 24.0)
 local twist_r  = safe_num(tl_twist, -720.0, 720.0, 90.0) * (math_pi / 180.0)
-local cur_t    = safe_num(obj.time, 0.0, 1e6, 0.0)
+local cur_t    = safe_num(motion_time, 0.0, 1e6, 0.0)
 
 -- Build fallback anchor table matching exact 2D/3D stride & npts
 local stride = is3d and 3 or 2
@@ -2013,4 +2162,1774 @@ if draw_m == 1 or draw_m == 2 then
     if draw_m == 1 and stamps_drawn == 0 then
         obj.alpha = 0.0
     end
+end
+
+@ベジェ曲線エディタ
+--information:Aul2Box ベジェ曲線エディタ
+--label:Aul2Box\曲線パス
+--require:2003500
+--track@cg_slot:軌道番号,1,16,1,1
+--select@cg_view:グラフ表示=0,編集時のみ=0,配信のみ=1,常に表示=2
+--select@cg_input:制御点の入力=0,ハンドル操作=0,数値入力=1,名前で選択=2
+--select@cg_preset:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@cg_preset:cg_input~=2
+--value@cg_pts:制御点,{-80,80,-80,-100}
+--hide@cg_pts:cg_input~=0
+--track@cg_x1:制御点1 X,0,1,0.25,0.001
+--hide@cg_x1:cg_input~=1
+--track@cg_y1:制御点1 Y,-3,4,0.1,0.001
+--hide@cg_y1:cg_input~=1
+--track@cg_x2:制御点2 X,0,1,0.25,0.001
+--hide@cg_x2:cg_input~=1
+--track@cg_y2:制御点2 Y,-3,4,1,0.001
+--hide@cg_y2:cg_input~=1
+--group@cg_graph:グラフ設定,true
+--hide@cg_graph:cg_view==1
+--color@cg_line:曲線色,0x46E5C6
+--hide@cg_line:cg_view==1
+--color@cg_bg:背景色,0x101624
+--hide@cg_bg:cg_view==1
+--check@cg_cursor:再生位置,1
+--hide@cg_cursor:cg_view==1
+--check@cg_values:数値表示,1
+--hide@cg_values:cg_view==1
+
+local ok, B = pcall(require, "aul2box")
+if not ok and obj.getinfo then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    local path = package.path
+    package.path = dir .. "\\?.lua;" .. dir .. "\\..\\?.lua;" .. path
+    ok, B = pcall(require, "aul2box")
+    package.path = path
+end
+if not ok or not B.publish_ease then error("Aul2Box: update Script/aul2box.lua") end
+
+local slot = math.floor(B.clamp(B.safe_num(cg_slot, 1), 1, 16) + 0.5)
+local saving = obj.getinfo and obj.getinfo("saving") == true
+local show = cg_view == 2 or (cg_view ~= 1 and not saving)
+local x1, y1, x2, y2 = cg_x1, cg_y1, cg_x2, cg_y2
+local width, height = 320, 200
+local preset = cg_input == 2
+if not preset and cg_input ~= 1 then
+    if show and not saving and obj.setanchor then
+        obj.setanchor("cg_pts", 2, "small", {-80, 80, -80, -100})
+    end
+    local p = type(cg_pts) == "table" and cg_pts or {}
+    x1, y1 = 0.5 + B.safe_num(p[1], -80) / width, 0.5 - B.safe_num(p[2], 80) / height
+    x2, y2 = 0.5 + B.safe_num(p[3], -80) / width, 0.5 - B.safe_num(p[4], -100) / height
+end
+local rec = preset and B.publish_preset(obj,slot,cg_preset) or B.publish_ease(obj,slot,x1,y1,x2,y2)
+if not show then obj.clearbuffer("object", 1, 1); return end
+
+x1, y1, x2, y2 = rec.x1, rec.y1, rec.x2, rec.y2
+local low, high = rec.low or math.min(0, y1, y2), rec.high or math.max(1, y1, y2)
+-- Fit numeric overshoot. Never move the coordinate system under a dragged handle.
+local scale, center = height, 0.5
+if cg_input == 1 or preset then scale, center = height / (high - low), (low + high) * 0.5 end
+local function X(u) return width * (u - 0.5) end
+local function Y(v) return scale * (center - v) end
+local left, right, top, bottom = X(0), X(1), Y(high), Y(low)
+local seconds = B.safe_num(obj.time, 0)
+local t = B.saturate(seconds / math.max(1e-9, B.safe_num(obj.totaltime, 1)))
+local value = preset and B.motion_ease(obj,t,1,rec.preset) or B.cubic_bezier_ease(t, x1, y1, x2, y2)
+local function rgb(c)
+    return {math.floor(c / 65536) % 256 / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255}
+end
+local bg, ink = rgb(B.safe_num(cg_bg, 0x101624)), rgb(B.safe_num(cg_line, 0x46E5C6))
+local dark = bg[1] * 0.213 + bg[2] * 0.715 + bg[3] * 0.072 < 0.55
+local text = dark and 0xE2EAF7 or 0x121A2B
+local fg, gold = rgb(text), rgb(dark and 0xFFBF66 or 0xAF5000)
+local verts = {}
+local function vertex(x, y, c, a)
+    return {x, y, 0, c[1]*a, c[2]*a, c[3]*a, a}
+end
+local function tri(a, b, c)
+    local n = #verts
+    verts[n+1], verts[n+2], verts[n+3] = a, b, c
+end
+local function quad(a, b, c, d)
+    tri(a, b, c)
+    tri(a, c, d)
+end
+local function rect(xa, ya, xb, yb, c, a)
+    quad(vertex(xa,ya,c,a), vertex(xb,ya,c,a), vertex(xb,yb,c,a), vertex(xa,yb,c,a))
+end
+-- Each join shares an inner strip and two one-pixel coverage ramps.
+local function stroke(points, w, col, alpha)
+    local inner, outer = math.max(0, (w - 1) * 0.5), (w + 1) * 0.5
+    local prev, nx, ny
+    for i, p in ipairs(points) do
+        local x, y = p[1], p[2]
+        local ax, ay = nx, ny
+        local nextp = points[i+1]
+        if nextp then
+            local dx, dy = nextp[1] - x, nextp[2] - y
+            local len = math.sqrt(dx*dx + dy*dy)
+            if len > 1e-9 then nx, ny = -dy/len, dx/len end
+        end
+        if nx then
+            local mx, my = nx, ny
+            if ax then
+                local k = 1 / math.max(0.5, 1 + ax*nx + ay*ny)
+                mx, my = (nx + ax)*k, (ny + ay)*k
+            end
+            local row = {
+                vertex(x-mx*outer, y-my*outer, col, 0),
+                vertex(x-mx*inner, y-my*inner, col, alpha),
+                vertex(x+mx*inner, y+my*inner, col, alpha),
+                vertex(x+mx*outer, y+my*outer, col, 0)
+            }
+            if prev then
+                for j=1,3 do quad(prev[j], row[j], row[j+1], prev[j+1]) end
+            end
+            prev = row
+        end
+    end
+end
+local function line(xa, ya, xb, yb, w, c, a)
+    stroke({{xa,ya},{xb,yb}}, w, c, a)
+end
+local function dot(x, y, radius, c)
+    local mid, a, b = vertex(x, y, c, 1)
+    for i=0,20 do
+        local angle = i * math.pi / 10
+        local dx, dy = math.cos(angle), math.sin(angle)
+        local u = vertex(x+dx*(radius-0.5), y+dy*(radius-0.5), c, 1)
+        local v = vertex(x+dx*(radius+0.5), y+dy*(radius+0.5), c, 0)
+        if a then tri(mid,a,u); quad(a,b,v,u) end
+        a, b = u, v
+    end
+end
+local labels = cg_values ~= 0
+rect(-205, top-(labels and 42 or 16), 205, bottom+(labels and 58 or 16), bg, 0.98)
+rect(left, Y(1), right, Y(0), fg, 0.045)
+for i=0,4 do
+    local v = i * 0.25
+    local a = (i == 0 or i == 4) and 0.44 or 0.19
+    line(X(v), top, X(v), bottom, 1, fg, a)
+    line(left, Y(v), right, Y(v), 1, fg, a)
+end
+line(left, Y(0), right, Y(1), 1, fg, 0.24)
+if cg_cursor ~= 0 then
+    line(X(t), top, X(t), bottom, 1.25, fg, 0.7)
+    line(left, Y(value), X(t), Y(value), 1.25, fg, 0.5)
+end
+if preset then
+    local points = {}
+    for i=0,rec.n do points[i+1] = {X(i/rec.n),Y(rec.lut[i])} end
+    if rec.preset == 0 then table.insert(points, #points, {right,Y(0)}) end
+    stroke(points,3,ink,1)
+else
+    line(left, Y(0), X(x1), Y(y1), 1.5, gold, 0.85)
+    line(right, Y(1), X(x2), Y(y2), 1.5, gold, 0.85)
+    stroke(B.bezier2.flatten(left,Y(0), X(x1),Y(y1), X(x2),Y(y2), right,Y(1), 0.08), 3, ink, 1)
+    for _,p in ipairs({{X(x1),Y(y1)}, {X(x2),Y(y2)}}) do
+        dot(p[1],p[2],5.5,gold)
+        dot(p[1],p[2],3,bg)
+    end
+end
+dot(left,Y(0),3.5,ink)
+dot(right,Y(1),3.5,ink)
+if cg_cursor ~= 0 then
+    dot(X(t),Y(value),6,bg)
+    dot(X(t),Y(value),4,fg)
+end
+obj.drawpoly(verts, 3, 1)
+if labels then
+    local function label(x, y, s)
+        obj.load("text", s)
+        obj.draw(x, y, 0, 1, 1)
+    end
+    obj.setfont("Consolas", 15, 0, text)
+    label(0, top-22, string.format("#%02d    %.3f s     t %.3f    y %.3f", slot, seconds, t, value))
+    label(0, bottom+38, preset and string.format("Preset %02d",rec.preset) or string.format("P1 (%.3f, %.3f)    P2 (%.3f, %.3f)", x1, y1, x2, y2))
+    obj.setfont("Consolas", 12, 0, text)
+    for i=0,4 do
+        label(X(i/4), bottom+14, i*25 .. "%")
+        if i % 2 == 0 then label(left-22, Y(i/4), i*25 .. "%") end
+    end
+end
+
+@パスと曲線
+--information:Aul2Box パスと曲線
+--label:Aul2Box\曲線パス
+--require:2003500
+--select@family_mode:効果の種類=0,滑らか曲線=0,移動軌跡線=1,Trackingライン=2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+--group@grp_page0:滑らか曲線,true
+--hide@grp_page0:family_mode~=0
+--select@curve_type:曲線種別=0,CR曲線=0,3次ベジェ=1,TCB=2,NURBS=3,直線折線=4
+--hide@curve_type:family_mode~=0
+--track@pt_count:制御点数,2,16,4,1
+--hide@pt_count:family_mode~=0
+--value@pts:制御点,{-300,80,0,-100,-120,60,100,120,-60,300,-80,0}
+--hide@pts:family_mode~=0
+--check@anchor_3d:3D座標,1
+--hide@anchor_3d:family_mode~=0
+--check@closed_loop:閉曲線,0
+--hide@closed_loop:family_mode~=0
+--group@grp_tcb:TCB設定,true
+--hide@grp_tcb:family_mode~=0
+--hide@grp_tcb:curve_type~=2
+--track@tcb_t:張力T,-1,1,0,0.01
+--hide@tcb_t:family_mode~=0
+--hide@tcb_t:curve_type~=2
+--track@tcb_c:連続性C,-1,1,0,0.01
+--hide@tcb_c:family_mode~=0
+--hide@tcb_c:curve_type~=2
+--track@tcb_b:偏りB,-1,1,0,0.01
+--hide@tcb_b:family_mode~=0
+--hide@tcb_b:curve_type~=2
+--group@grp_nr:重み設定,true
+--hide@grp_nr:family_mode~=0
+--hide@grp_nr:curve_type~=3
+--track@nurbs_deg:次数,1,5,3,1
+--hide@nurbs_deg:family_mode~=0
+--hide@nurbs_deg:curve_type~=3
+--track@nurbs_w_mid:中間重み,0.1,10,1.0,0.01
+--hide@nurbs_w_mid:family_mode~=0
+--hide@nurbs_w_mid:curve_type~=3
+--group@grp_page0_1:線形状と色,true
+--hide@grp_page0_1:family_mode~=0
+--check@arc_uniform:等弧長,1
+--hide@arc_uniform:family_mode~=0
+--check@use_rmf:RMF枠,1
+--hide@use_rmf:family_mode~=0
+--track@trim_start:開始位置,0,100,0,0.1
+--hide@trim_start:family_mode~=0
+--track@trim_end:終了位置,0,100,100,0.1
+--hide@trim_end:family_mode~=0
+--track@width_start:滑らか曲線・始点太さ,0.5,300,22,0.1
+--hide@width_start:family_mode~=0
+--track@width_end:滑らか曲線・終点太さ,0.5,300,6,0.1
+--hide@width_end:family_mode~=0
+--track@taper_pow:太さ曲線,0.2,4.0,1.0,0.01
+--hide@taper_pow:family_mode~=0
+--track@divisions:分割数,16,256,96,1
+--hide@divisions:family_mode~=0
+--colorlist@ribbon_cols:始点色|終点色,0x38bdf8|0xf472b6,6,position
+--hide@ribbon_cols:family_mode~=0
+--check@use_shading:陰影有効,1
+--hide@use_shading:family_mode~=0
+--group@grp_page0_2:装飾設定,false
+--hide@grp_page0_2:family_mode~=0
+--select@tm_profile:太さ型=0,標準=0,両端細=1,流星尾=2,脈動波=3
+--hide@tm_profile:family_mode~=0
+--track@tm_dash_cnt:破線数,0,64,0,0.1
+--hide@tm_dash_cnt:family_mode~=0
+--track@tm_dash_duty:破線比率,5,95,55,1
+--hide@tm_dash_duty:family_mode~=0
+--track@tm_dash_phase:破線速度,-10,10,0,0.01
+--hide@tm_dash_phase:family_mode~=0
+--track@tm_halo_amt:滑らか曲線・発光量,0,2,0,0.01
+--hide@tm_halo_amt:family_mode~=0
+--track@tm_halo_scale:滑らか曲線・発光幅,1.2,6,2.4,0.1
+--hide@tm_halo_scale:family_mode~=0
+--select@tm_cap_start:始点端=0,無端=0,始矢印=1,始菱形=2,始丸点=3
+--hide@tm_cap_start:family_mode~=0
+--select@tm_cap_end:終点端=0,終無端=0,終矢印=1,終菱形=2,終丸点=3
+--hide@tm_cap_end:family_mode~=0
+--track@tm_cap_size:先端倍率,0.5,8,2.6,0.1
+--hide@tm_cap_size:family_mode~=0
+--check@tm_markers:頂点表示,0
+--hide@tm_markers:family_mode~=0
+--track@tm_marker_sz:頂点半径,2,80,10,0.1
+--hide@tm_marker_sz:family_mode~=0
+--hide@tm_marker_sz:tm_markers==0
+--track@tm_noise_amp:滑らか曲線・揺らぎ幅,0,300,0,0.1
+--hide@tm_noise_amp:family_mode~=0
+--track@tm_noise_freq:揺らぎ密,0.5,24,4.0,0.1
+--hide@tm_noise_freq:family_mode~=0
+--track@tm_noise_spd:揺らぎ速,-10,10,1.5,0.01
+--hide@tm_noise_spd:family_mode~=0
+--track@tm_hollow:中抜き幅%,0,95,0,0.1
+--hide@tm_hollow:family_mode~=0
+--track@rb_strands:束本数,1,32,1,1
+--hide@rb_strands:family_mode~=0
+--track@rb_jitter:束ばらつき,0,200,18,0.1
+--hide@rb_jitter:family_mode~=0
+--track@rb_hue_rng:色相幅,0,360,60,1
+--hide@rb_hue_rng:family_mode~=0
+--select@timing_scope:滑らか曲線・緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:family_mode~=0
+--hide@timing_scope:ease_mode==0
+--group@grp_page1:移動軌跡線,true
+--hide@grp_page1:family_mode~=1
+--select@src_mode:軌跡源=0,自動追尾=0,目標バス=1,軌道生成=2
+--hide@src_mode:family_mode~=1
+--track@bus_slot:目標枠,1,16,1,1
+--hide@bus_slot:family_mode~=1
+--hide@bus_slot:src_mode~=1
+--track@trail_len:履歴長,4,120,36,1
+--hide@trail_len:family_mode~=1
+--track@head_w:先端太さ,1,200,22,0.1
+--hide@head_w:family_mode~=1
+--track@tail_w:末尾太さ,0,100,1.5,0.1
+--hide@tail_w:family_mode~=1
+--track@p1_taper_pow:減衰曲線,0.2,4.0,1.3,0.01
+--hide@p1_taper_pow:family_mode~=1
+--track@halo_amt:移動軌跡線・発光量,0,2,0.75,0.01
+--hide@halo_amt:family_mode~=1
+--track@halo_sc:移動軌跡線・発光幅,1.2,6,2.4,0.1
+--hide@halo_sc:family_mode~=1
+--track@orb_rad:軌道半径,20,1200,220,1
+--hide@orb_rad:family_mode~=1
+--hide@orb_rad:src_mode~=2
+--track@orb_spd:軌道速度,-10,10,2.2,0.01
+--hide@orb_spd:family_mode~=1
+--hide@orb_spd:src_mode~=2
+--track@jitter_amp:移動軌跡線・揺らぎ幅,0,120,0,0.1
+--hide@jitter_amp:family_mode~=1
+--colorlist@trail_cols:先端色|末尾色,0x38bdf8|0xf472b6,6,position
+--hide@trail_cols:family_mode~=1
+--check@head_dot:先端丸,1
+--hide@head_dot:family_mode~=1
+--group@grp_page2:Trackingライン,true
+--hide@grp_page2:family_mode~=2
+--select@tl_mode:軌道種別=0,CR曲線=0,直線折れ=1,3次ベジェ=2,渦巻き=3,ジグザグ=4,環状ループ=5,直角折線=6
+--hide@tl_mode:family_mode~=2
+--select@tl_draw:描画形式=0,連続リボン=0,図形スタンプ=1,リボン+点=2
+--hide@tl_draw:family_mode~=2
+--track@tl_npts:頂点数,2,64,4,1
+--hide@tl_npts:family_mode~=2
+--track@tl_extra:追加頂点数,0,16,0,1
+--hide@tl_extra:family_mode~=2
+--value@tl_append:追加座標,{}
+--hide@tl_append
+--check@tl_3d:3Dモード,0
+--hide@tl_3d:family_mode~=2
+--track@tl_prog:表示位置%,0,100,100,0.1
+--hide@tl_prog:family_mode~=2
+--track@tl_len:全長%,1,100,100,0.1
+--hide@tl_len:family_mode~=2
+--track@tl_steps:細かさ,8,400,96,1
+--hide@tl_steps:family_mode~=2
+--track@tl_slot:共有槽,1,16,1,1
+--hide@tl_slot:family_mode~=2
+--value@tl_pts:頂点座標,{-320,80,-110,-120,110,120,320,-80}
+--hide@tl_pts:family_mode~=2
+--group@grp_tl_shape:太さ・色・図形,true
+--hide@grp_tl_shape:family_mode~=2
+--track@tl_w0:Trackingライン・始点太さ,0.5,300,16,0.1
+--hide@tl_w0:family_mode~=2
+--track@tl_wm:中間太さ,0.5,300,12,0.1
+--hide@tl_wm:family_mode~=2
+--track@tl_w1:Trackingライン・終点太さ,0.5,300,4,0.1
+--hide@tl_w1:family_mode~=2
+--color@tl_col1:Trackingライン・先端色,0x38bdf8
+--hide@tl_col1:family_mode~=2
+--color@tl_col2:Trackingライン・末尾色,0xf472b6
+--hide@tl_col2:family_mode~=2
+--track@tl_afade:末尾透明%,0,100,25,0.1
+--hide@tl_afade:family_mode~=2
+--check@tl_guide_on:全軌跡ガイド,0
+--hide@tl_guide_on:family_mode~=2
+--color@tl_guide_col:ガイド色,0x64748b
+--hide@tl_guide_col:family_mode~=2
+--hide@tl_guide_col:tl_guide_on==0
+--track@tl_guide_w:ガイド太さ,0.5,100,4,0.1
+--hide@tl_guide_w:family_mode~=2
+--hide@tl_guide_w:tl_guide_on==0
+--figure@tl_fig:スタンプ図形,円
+--hide@tl_fig:family_mode~=2
+--hide@tl_fig:tl_draw==0
+--check@tl_billb:カメラ向,1
+--hide@tl_billb:family_mode~=2
+--hide@tl_billb:tl_draw==0
+--group@grp_tl_fx:渦巻・ジグザグ・点線,false
+--hide@grp_tl_fx:family_mode~=2
+--track@tl_sp_turns:回転/波数,0.5,20,3,0.1
+--hide@tl_sp_turns:family_mode~=2
+--hide@tl_sp_turns:tl_mode<3
+--hide@tl_sp_turns:tl_mode>4
+--track@tl_sp_amp:振幅/半径,1,600,60,1
+--hide@tl_sp_amp:family_mode~=2
+--hide@tl_sp_amp:tl_mode<3
+--hide@tl_sp_amp:tl_mode>4
+--track@tl_dash:点線間隔,0,100,0,0.1
+--hide@tl_dash:family_mode~=2
+--track@tl_dgap:隙間割合%,5,95,45,1
+--hide@tl_dgap:family_mode~=2
+--group@grp_tl_tail:尾ブレ・重ね複製,false
+--hide@grp_tl_tail:family_mode~=2
+--track@tl_wob:尾ブレ幅,0,300,0,0.1
+--hide@tl_wob:family_mode~=2
+--track@tl_wfreq:ブレ周波,0.2,20,3.0,0.1
+--hide@tl_wfreq:family_mode~=2
+--track@tl_grav:重力,-300,300,0,1
+--hide@tl_grav:family_mode~=2
+--track@tl_copies:重ね本数,1,16,1,1
+--hide@tl_copies:family_mode~=2
+--track@tl_spread:広がり幅,0,300,24,0.1
+--hide@tl_spread:family_mode~=2
+--track@tl_twist:ひねり角,-720,720,90,1
+--hide@tl_twist:family_mode~=2
+--select@p2_timing_scope:Trackingライン・緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@p2_timing_scope:family_mode~=2
+--hide@p2_timing_scope:ease_mode==0
+
+if family_mode == 0 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local trim_start, trim_end = trim_start, trim_end
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        local function ease_percent(v)
+            return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+        end
+        trim_start = ease_percent(trim_start)
+        trim_end = ease_percent(trim_end)
+    end
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = math_pi * 2.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local GL5_T = { 0.0469100770306680, 0.2307653449471585, 0.5, 0.7692346550528415, 0.9530899229693319 }
+local GL5_W = { 0.1184634425280945, 0.2393143352496832, 0.2844444444444444, 0.2393143352496832, 0.1184634425280945 }
+
+local function safe_num(v, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    return x
+end
+local function safe_clamp(v, lo, hi, def)
+    local x = safe_num(v, def)
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function curve_noise2(x, y)
+    if B and raw_type(B.simplex2) == "function" then return B.simplex2(x, y) end
+    return 0.55*math_sin(x*2.13 + y*1.37) + 0.30*math_cos(x*4.31 - y*2.71) + 0.15*math_sin(x*8.17 + y*5.03)
+end
+local function vec3_norm(x, y, z)
+    local l2 = x*x + y*y + z*z
+    if l2 <= 1e-24 then return 0.0, 0.0, 1.0 end
+    local inv = 1.0 / math_sqrt(l2)
+    return x*inv, y*inv, z*inv
+end
+local function vec3_cross(ax, ay, az, bx, by, bz)
+    return ay*bz - az*by, az*bx - ax*bz, ax*by - ay*bx
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function oklab_lerp_rgb(r1, g1, b1, r2, g2, b2, t)
+    if B and raw_type(B.oklab_lerp) == "function" then return B.oklab_lerp(r1, g1, b1, r2, g2, b2, t) end
+    return r1 + (r2 - r1)*t, g1 + (g2 - g1)*t, b1 + (b2 - b1)*t
+end
+local function build_color_stops()
+    local stops = {}
+    if raw_type(ribbon_cols) == "table" and #ribbon_cols > 0 then
+        local nc = #ribbon_cols
+        for i = 1, nc do
+            local entry = ribbon_cols[i]
+            local col = (raw_type(entry) == "table" and entry.col) or 0x38bdf8
+            local pos = (raw_type(entry) == "table" and entry.pos) or ((nc > 1) and ((i - 1) / (nc - 1)) or 0.0)
+            local r, g, b = unpack_rgb01(col)
+            stops[i] = { pos = math_max(0.0, math_min(1.0, pos)), r = r, g = g, b = b }
+        end
+        table.sort(stops, function(a, b) return a.pos < b.pos end)
+    else
+        stops[1] = { pos = 0.0, r = 0x38/255.0, g = 0xbd/255.0, b = 0xf8/255.0 }
+        stops[2] = { pos = 1.0, r = 0xf4/255.0, g = 0x72/255.0, b = 0xb6/255.0 }
+    end
+    return stops
+end
+local function sample_gradient(stops, u)
+    local n = #stops
+    if n == 1 or u <= stops[1].pos then return stops[1].r, stops[1].g, stops[1].b end
+    if u >= stops[n].pos then return stops[n].r, stops[n].g, stops[n].b end
+    for i = 1, n - 1 do
+        local s0, s1 = stops[i], stops[i + 1]
+        if u <= s1.pos then
+            local span = s1.pos - s0.pos
+            return oklab_lerp_rgb(s0.r, s0.g, s0.b, s1.r, s1.g, s1.b, (span > 1e-6) and ((u - s0.pos) / span) or 0.0)
+        end
+    end
+    return stops[n].r, stops[n].g, stops[n].b
+end
+local function eval_ccr_seg(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)
+    if B and raw_type(B.centripetal_catmull_rom) == "function" then
+        return B.centripetal_catmull_rom(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, 0.5)
+    end
+    local dx12, dy12, dz12 = x2-x1, y2-y1, z2-z1
+    local m1x, m1y, m1z = (x2-x0)*0.5, (y2-y0)*0.5, (z2-z0)*0.5
+    local m2x, m2y, m2z = (x3-x1)*0.5, (y3-y1)*0.5, (z3-z1)*0.5
+    return (((m1x+m2x-2*dx12)*u + (3*dx12-2*m1x-m2x))*u + m1x)*u + x1,
+           (((m1y+m2y-2*dy12)*u + (3*dy12-2*m1y-m2y))*u + m1y)*u + y1,
+           (((m1z+m2z-2*dz12)*u + (3*dz12-2*m1z-m2z))*u + m1z)*u + z1
+end
+local function eval_tcb_seg(u, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, T, C, Bs)
+    local a1 = 0.5*(1-T)*(1+Bs)*(1+C); local b1 = 0.5*(1-T)*(1-Bs)*(1-C)
+    local a2 = 0.5*(1-T)*(1+Bs)*(1-C); local b2 = 0.5*(1-T)*(1-Bs)*(1+C)
+    local dx01, dy01, dz01, dx12, dy12, dz12, dx23, dy23, dz23 = x1-x0, y1-y0, z1-z0, x2-x1, y2-y1, z2-z1, x3-x2, y3-y2, z3-z2
+    local m1x, m1y, m1z = a1*dx01+b1*dx12, a1*dy01+b1*dy12, a1*dz01+b1*dz12
+    local m2x, m2y, m2z = a2*dx12+b2*dx23, a2*dy12+b2*dy23, a2*dz12+b2*dz23
+    return (((m1x+m2x-2*dx12)*u + (3*dx12-2*m1x-m2x))*u + m1x)*u + x1,
+           (((m1y+m2y-2*dy12)*u + (3*dy12-2*m1y-m2y))*u + m1y)*u + y1,
+           (((m1z+m2z-2*dz12)*u + (3*dz12-2*m1z-m2z))*u + m1z)*u + z1
+end
+
+local ctype = math_floor(safe_clamp(curve_type, 0, 4, 0))
+local n_ctrl = math_floor(safe_clamp(pt_count, 2, 16, 4))
+local is_3d, is_loop = (anchor_3d ~= 0), (closed_loop ~= 0)
+local stride = is_3d and 3 or 2
+_G._AU2_SPLINE_STRIDE = _G._AU2_SPLINE_STRIDE or {}
+local skey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)))
+local prev_stride = _G._AU2_SPLINE_STRIDE[skey]
+local cur_tbl = (raw_type(pts) == "table") and pts or nil
+if not prev_stride and cur_tbl then
+    if #cur_tbl == n_ctrl * 3 then prev_stride = 3
+    elseif #cur_tbl == n_ctrl * 2 then prev_stride = 2
+    else prev_stride = (#cur_tbl % 3 == 0 and #cur_tbl % 2 ~= 0) and 3 or stride end
+end
+prev_stride = prev_stride or stride
+local def_pts = {}
+for i = 1, n_ctrl do
+    local fx = ((i - 1) / math_max(1, n_ctrl - 1) - 0.5) * 600.0
+    local px_i, py_i, pz_i = fx, 0.0, 0.0
+    if cur_tbl then
+        local s_use = (#cur_tbl == n_ctrl * stride) and stride
+                      or ((#cur_tbl == n_ctrl * 3) and 3
+                      or ((#cur_tbl == n_ctrl * 2) and 2 or prev_stride))
+        local bi = (i - 1) * s_use
+        if cur_tbl[bi + 1] ~= nil and cur_tbl[bi + 2] ~= nil then
+            px_i = safe_num(cur_tbl[bi + 1], fx)
+            py_i = safe_num(cur_tbl[bi + 2], 0.0)
+            if is_3d and s_use == 3 and cur_tbl[bi + 3] ~= nil then
+                pz_i = safe_num(cur_tbl[bi + 3], 0.0)
+            end
+        end
+    end
+    local oi = (i - 1) * stride
+    def_pts[oi + 1] = px_i
+    def_pts[oi + 2] = py_i
+    if is_3d then def_pts[oi + 3] = pz_i end
+end
+if prev_stride ~= stride and cur_tbl then
+    for k = #cur_tbl, 1, -1 do cur_tbl[k] = nil end
+    for k = 1, #def_pts do cur_tbl[k] = def_pts[k] end
+end
+do
+    local cnt, k0 = 0, nil
+    for k in pairs(_G._AU2_SPLINE_STRIDE) do cnt = cnt + 1; if k ~= skey and not k0 then k0 = k end end
+    if cnt >= 64 and k0 then _G._AU2_SPLINE_STRIDE[k0] = nil end
+    _G._AU2_SPLINE_STRIDE[skey] = stride
+end
+if raw_type(obj.setanchor) == "function" then
+    local got = is_3d and obj.setanchor("pts", n_ctrl, "xyz", is_loop and "loop" or "line", "color", 0x38bdf8, def_pts)
+                      or  obj.setanchor("pts", n_ctrl, is_loop and "loop" or "line", "color", 0x38bdf8, def_pts)
+    if raw_type(got) == "number" and got == got and got >= 2 then n_ctrl = math_min(16, math_floor(got)) end
+end
+local src_pts = (raw_type(pts) == "table" and #pts >= n_ctrl * stride) and pts or def_pts
+local cx, cy, cz = {}, {}, {}
+for i = 1, n_ctrl do
+    local base = (i - 1) * stride
+    cx[i] = safe_num(src_pts[base + 1], ((i - 1)/math_max(1, n_ctrl - 1) - 0.5)*600.0)
+    cy[i] = safe_num(src_pts[base + 2], 0.0)
+    cz[i] = is_3d and safe_num(src_pts[base + 3], 0.0) or 0.0
+end
+
+local eval_curve, nurbs_arclut
+if ctype == 3 and B and B.nurbs then
+    local n_pts, weights = {}, {}
+    local w_mid = safe_clamp(nurbs_w_mid, 0.1, 10.0, 1.0)
+    for i = 1, n_ctrl do n_pts[i] = { cx[i], cy[i], cz[i] }; weights[i] = (i > 1 and i < n_ctrl) and w_mid or 1.0 end
+    if is_loop and n_ctrl >= 3 then n_pts[#n_pts+1] = { cx[1], cy[1], cz[1] }; weights[#weights+1] = 1.0 end
+    local nurbs_obj = B.nurbs.new(n_pts, weights, nil, math_max(1, math_min(#n_pts - 1, math_floor(safe_clamp(nurbs_deg, 1, 5, 3)))))
+    nurbs_arclut = nurbs_obj:build_arclen(64)
+    eval_curve = function(u) return nurbs_obj:eval(u) end
+elseif ctype == 1 or ctype == 3 then
+    if n_ctrl == 2 then
+        if is_loop then
+            local dx, dy, dz = cx[2] - cx[1], cy[2] - cy[1], cz[2] - cz[1]
+            local dl = math_sqrt(dx*dx + dy*dy + dz*dz)
+            local px_o, py_o = (dl > 1e-4) and (-dy * 0.35) or 0.0, (dl > 1e-4) and (dx * 0.35) or 0.0
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    local h1x, h1y, h1z = cx[1]+dx*0.33+px_o, cy[1]+dy*0.33+py_o, cz[1]+dz*0.33
+                    local h2x, h2y, h2z = cx[1]+dx*0.67+px_o, cy[1]+dy*0.67+py_o, cz[1]+dz*0.67
+                    return b0*cx[1]+b1*h1x+b2*h2x+b3*cx[2], b0*cy[1]+b1*h1y+b2*h2y+b3*cy[2], b0*cz[1]+b1*h1z+b2*h2z+b3*cz[2]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    local h1x, h1y, h1z = cx[1]+dx*0.67-px_o, cy[1]+dy*0.67-py_o, cz[1]+dz*0.67
+                    local h2x, h2y, h2z = cx[1]+dx*0.33-px_o, cy[1]+dy*0.33-py_o, cz[1]+dz*0.33
+                    return b0*cx[2]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[2]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[2]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u) return cx[1]+(cx[2]-cx[1])*u, cy[1]+(cy[2]-cy[1])*u, cz[1]+(cz[2]-cz[1])*u end
+        end
+    elseif n_ctrl == 3 then
+        if is_loop then
+            local h1x, h1y, h1z = cx[3]+(cx[3]-cx[2])*(2.0/3.0), cy[3]+(cy[3]-cy[2])*(2.0/3.0), cz[3]+(cz[3]-cz[2])*(2.0/3.0)
+            local h2x, h2y, h2z = cx[1]-(cx[2]-cx[1])*(2.0/3.0), cy[1]-(cy[2]-cy[1])*(2.0/3.0), cz[1]-(cz[2]-cz[1])*(2.0/3.0)
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local b0, b1, b2 = om*om, 2*om*f, f*f
+                    return b0*cx[1]+b1*cx[2]+b2*cx[3], b0*cy[1]+b1*cy[2]+b2*cy[3], b0*cz[1]+b1*cz[2]+b2*cz[3]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[3]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[3]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[3]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u)
+                local om = 1-u; local b0, b1, b2 = om*om, 2*om*u, u*u
+                return b0*cx[1]+b1*cx[2]+b2*cx[3], b0*cy[1]+b1*cy[2]+b2*cy[3], b0*cz[1]+b1*cz[2]+b2*cz[3]
+            end
+        end
+    elseif n_ctrl == 4 then
+        if is_loop then
+            local h1x, h1y, h1z = 2*cx[4]-cx[3], 2*cy[4]-cy[3], 2*cz[4]-cz[3]
+            local h2x, h2y, h2z = 2*cx[1]-cx[2], 2*cy[1]-cy[2], 2*cz[1]-cz[2]
+            eval_curve = function(u)
+                if u <= 0.5 then
+                    local f = u * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[1]+b1*cx[2]+b2*cx[3]+b3*cx[4], b0*cy[1]+b1*cy[2]+b2*cy[3]+b3*cy[4], b0*cz[1]+b1*cz[2]+b2*cz[3]+b3*cz[4]
+                else
+                    local f = (u - 0.5) * 2.0; local om = 1 - f; local om2, f2 = om*om, f*f
+                    local b0, b1, b2, b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+                    return b0*cx[4]+b1*h1x+b2*h2x+b3*cx[1], b0*cy[4]+b1*h1y+b2*h2y+b3*cy[1], b0*cz[4]+b1*h1z+b2*h2z+b3*cz[1]
+                end
+            end
+        else
+            eval_curve = function(u)
+                local om = 1-u; local om2, u2 = om*om, u*u
+                local b0, b1, b2, b3 = om2*om, 3*om2*u, 3*om*u2, u2*u
+                return b0*cx[1]+b1*cx[2]+b2*cx[3]+b3*cx[4], b0*cy[1]+b1*cy[2]+b2*cy[3]+b3*cy[4], b0*cz[1]+b1*cz[2]+b2*cz[3]+b3*cz[4]
+            end
+        end
+    else
+        local segs = is_loop and n_ctrl or (n_ctrl - 1)
+        local function getp(k)
+            if is_loop then local ii = ((k - 1) % n_ctrl) + 1; return cx[ii], cy[ii], cz[ii] end
+            if k < 1 then k = 1 elseif k > n_ctrl then k = n_ctrl end
+            return cx[k], cy[k], cz[k]
+        end
+        eval_curve = function(u)
+            local s = u * segs; local i = math_max(0, math_min(segs - 1, math_floor(s)))
+            local f = math_max(0.0, math_min(1.0, s - i))
+            local p0x,p0y,p0z = getp(i); local p1x,p1y,p1z = getp(i+1); local p2x,p2y,p2z = getp(i+2); local p3x,p3y,p3z = getp(i+3)
+            local h1x,h1y,h1z = p1x+(p2x-p0x)/6, p1y+(p2y-p0y)/6, p1z+(p2z-p0z)/6
+            local h2x,h2y,h2z = p2x-(p3x-p1x)/6, p2y-(p3y-p1y)/6, p2z-(p3z-p1z)/6
+            local om = 1-f; local om2, f2 = om*om, f*f
+            local b0,b1,b2,b3 = om2*om, 3*om2*f, 3*om*f2, f2*f
+            return b0*p1x+b1*h1x+b2*h2x+b3*p2x, b0*p1y+b1*h1y+b2*h2y+b3*p2y, b0*p1z+b1*h1z+b2*h2z+b3*p2z
+        end
+    end
+elseif ctype == 4 then
+    local segs = is_loop and n_ctrl or (n_ctrl - 1)
+    eval_curve = function(u)
+        if segs < 1 then return cx[1], cy[1], cz[1] end
+        local s = u * segs
+        local i = math_max(0, math_min(segs - 1, math_floor(s)))
+        local f = math_max(0.0, math_min(1.0, s - i))
+        local i1 = i + 1
+        local i2 = is_loop and ((i + 1) % n_ctrl + 1) or math_min(n_ctrl, i1 + 1)
+        return cx[i1] + (cx[i2] - cx[i1]) * f, cy[i1] + (cy[i2] - cy[i1]) * f, cz[i1] + (cz[i2] - cz[i1]) * f
+    end
+else
+    local segs = is_loop and n_ctrl or (n_ctrl - 1)
+    local T, C, Bs = safe_clamp(tcb_t, -1, 1, 0), safe_clamp(tcb_c, -1, 1, 0), safe_clamp(tcb_b, -1, 1, 0)
+    local function getp(k)
+        if is_loop then local ii = ((k - 1) % n_ctrl) + 1; return cx[ii], cy[ii], cz[ii] end
+        if k < 1 then return 2*cx[1]-cx[2], 2*cy[1]-cy[2], 2*cz[1]-cz[2]
+        elseif k > n_ctrl then return 2*cx[n_ctrl]-cx[n_ctrl-1], 2*cy[n_ctrl]-cy[n_ctrl-1], 2*cz[n_ctrl]-cz[n_ctrl-1] end
+        return cx[k], cy[k], cz[k]
+    end
+    eval_curve = function(u)
+        local s = u * segs; local i = math_max(0, math_min(segs - 1, math_floor(s)))
+        local f = math_max(0.0, math_min(1.0, s - i))
+        local p0x,p0y,p0z = getp(i); local p1x,p1y,p1z = getp(i+1); local p2x,p2y,p2z = getp(i+2); local p3x,p3y,p3z = getp(i+3)
+        if ctype == 2 then return eval_tcb_seg(f, p0x,p0y,p0z, p1x,p1y,p1z, p2x,p2y,p2z, p3x,p3y,p3z, T, C, Bs) end
+        return eval_ccr_seg(f, p0x,p0y,p0z, p1x,p1y,p1z, p2x,p2y,p2z, p3x,p3y,p3z)
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local t_start = safe_clamp(trim_start, 0.0, 100.0, 0.0) * 0.01
+local t_end   = safe_clamp(trim_end, 0.0, 100.0, 100.0) * 0.01
+if t_end <= t_start + 1e-5 then obj.clearbuffer("object", 1, 1); return end
+
+local divs = math_floor(safe_clamp(divisions, 16, 256, 96))
+local do_arc, do_rmf, do_shade = (arc_uniform ~= 0), (use_rmf ~= 0), (use_shading ~= 0)
+local w_start, w_end, t_pow = safe_clamp(width_start, 0.5, 300.0, 22.0), safe_clamp(width_end, 0.5, 300.0, 6.0), safe_clamp(taper_pow, 0.2, 4.0, 1.0)
+local prof_mode = math_floor(safe_clamp(tm_profile, 0, 3, 0))
+local dash_cnt = safe_clamp(tm_dash_cnt, 0.0, 64.0, 0.0)
+local dash_duty = safe_clamp(tm_dash_duty, 5.0, 95.0, 55.0) * 0.01
+local dash_ph = safe_clamp(tm_dash_phase, -10.0, 10.0, 0.0)
+local halo_amt = safe_clamp(tm_halo_amt, 0.0, 2.0, 0.0)
+local halo_sc = safe_clamp(tm_halo_scale, 1.2, 6.0, 2.4)
+local cap_st, cap_ed = math_floor(safe_clamp(tm_cap_start, 0, 3, 0)), math_floor(safe_clamp(tm_cap_end, 0, 3, 0))
+local cap_sz = safe_clamp(tm_cap_size, 0.5, 8.0, 2.6)
+local show_mk, mk_sz = (tm_markers ~= 0), safe_clamp(tm_marker_sz, 2.0, 80.0, 10.0)
+local n_amp, n_freq, n_spd = safe_clamp(tm_noise_amp, 0.0, 300.0, 0.0), safe_clamp(tm_noise_freq, 0.5, 24.0, 4.0), safe_clamp(tm_noise_spd, -10.0, 10.0, 1.5)
+local hollow_r = safe_clamp(tm_hollow, 0.0, 95.0, 0.0) * 0.01
+local strands = math_floor(safe_clamp(rb_strands, 1, 32, 1))
+local s_jitter = safe_clamp(rb_jitter, 0.0, 200.0, 18.0)
+local hue_rng = safe_clamp(rb_hue_rng, 0.0, 360.0, 60.0)
+local cur_time = safe_clamp(motion_time, 0.0, 1e6, 0.0)
+
+local function rotate_hue_rgb(r, g, b, deg)
+    if math_abs(deg) < 1e-4 then return r, g, b end
+    local rad = deg * (math_pi / 180.0)
+    local ca, sa = math_cos(rad), math_sin(rad)
+    local k = (1.0 - ca) / 3.0
+    local s3 = sa * 0.577350269
+    local nr = (ca + k) * r + (k - s3) * g + (k + s3) * b
+    local ng = (k + s3) * r + (ca + k) * g + (k - s3) * b
+    local nb = (k - s3) * r + (k + s3) * g + (ca + k) * b
+    return math_max(0.0, math_min(1.0, nr)), math_max(0.0, math_min(1.0, ng)), math_max(0.0, math_min(1.0, nb))
+end
+
+local n_bins, lut, total_len = 64, nil, 0.0
+if do_arc and not nurbs_arclut then
+    lut = { [0] = 0.0 }
+    local du = 1.0 / n_bins
+    for i = 0, n_bins - 1 do
+        local u0, seg_l = i * du, 0.0
+        for g = 1, 5 do
+            local um = u0 + GL5_T[g] * du
+            local ua, ub = math_max(0.0, um - 1e-4), math_min(1.0, um + 1e-4)
+            local x0,y0,z0 = eval_curve(ua); local x1,y1,z1 = eval_curve(ub)
+            local dh = math_max(ub - ua, 1e-9)
+            local dx,dy,dz = (x1-x0)/dh, (y1-y0)/dh, (z1-z0)/dh
+            seg_l = seg_l + GL5_W[g] * math_sqrt(dx*dx + dy*dy + dz*dz)
+        end
+        total_len = total_len + seg_l * du
+        lut[i + 1] = total_len
+    end
+end
+local function invert_arclen(sn)
+    if total_len <= 1e-9 then return sn end
+    local tgt = math_max(0.0, math_min(1.0, sn)) * total_len
+    local lo, hi = 0, n_bins
+    while lo + 1 < hi do local m = math_floor((lo+hi)*0.5); if lut[m] <= tgt then lo = m else hi = m end end
+    local sp = lut[hi] - lut[lo]
+    return (lo + ((sp > 1e-12) and ((tgt - lut[lo]) / sp) or 0.0)) / n_bins
+end
+
+local stops = build_color_stops()
+local px, py, pz, tx, ty, tz, hw_arr, cr_arr, cg_arr, cb_arr = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+for i = 0, divs do
+    local frac = i / divs
+    local sn = t_start + (t_end - t_start) * frac
+    local u = (nurbs_arclut and do_arc) and nurbs_arclut:arc_to_u(sn * nurbs_arclut.total) or (do_arc and invert_arclen(sn) or sn)
+    px[i], py[i], pz[i] = eval_curve(u)
+    local base_w = w_start + (w_end - w_start) * (frac ^ t_pow)
+    if prof_mode == 1 then base_w = math_max(w_start, w_end) * (math_max(0.0, math_sin(frac * math_pi)) ^ t_pow)
+    elseif prof_mode == 2 then base_w = math_max(w_start, w_end) * (0.04 + 0.96 * (math_max(0.0, 1.0 - frac) ^ (t_pow * 1.8)))
+    elseif prof_mode == 3 then base_w = base_w * (0.55 + 0.45 * math_sin(frac * TWO_PI * 4.0 - cur_time * 4.0)) end
+    hw_arr[i] = math_max(0.25, base_w * 0.5)
+    cr_arr[i], cg_arr[i], cb_arr[i] = sample_gradient(stops, frac)
+end
+if n_amp > 1e-4 then
+    for i = 0, divs do
+        local frac = i / divs
+        local sn = t_start + (t_end - t_start) * frac
+        local env_s = 0.15 + 0.85 * (is_loop and 1.0 or math_sin(frac * math_pi))
+        px[i] = px[i] + curve_noise2(sn*n_freq, cur_time*n_spd + 1.3) * n_amp * env_s
+        py[i] = py[i] + curve_noise2(sn*n_freq + 19.7, cur_time*n_spd + 7.1) * n_amp * env_s
+        pz[i] = pz[i] + curve_noise2(sn*n_freq + 43.3, cur_time*n_spd + 13.9) * n_amp * env_s * 0.65
+    end
+end
+for i = 0, divs do
+    local i0, i1 = math_max(0, i - 1), math_min(divs, i + 1)
+    tx[i], ty[i], tz[i] = vec3_norm(px[i1]-px[i0], py[i1]-py[i0], pz[i1]-pz[i0])
+end
+
+local rx, ry, rz, bx, by, bz = {}, {}, {}, {}, {}, {}
+local full_loop = is_loop and (t_start <= 1e-4) and (t_end >= 1.0 - 1e-4)
+if do_rmf and B and raw_type(B.bishop_frame) == "function" then
+    local pts_in = {}
+    for i = 0, divs do pts_in[i+1] = { px[i], py[i], pz[i] } end
+    local frames = B.bishop_frame(pts_in, full_loop, { 0.0, 0.0, 1.0 })
+    for i = 0, divs do
+        local f = frames[i + 1]
+        if f then tx[i],ty[i],tz[i] = f.t[1],f.t[2],f.t[3]; rx[i],ry[i],rz[i] = f.r[1],f.r[2],f.r[3]; bx[i],by[i],bz[i] = f.s[1],f.s[2],f.s[3] end
+    end
+else
+    for i = 0, divs do
+        local ux, uy, uz = 0.0, 0.0, 1.0
+        if math_abs(tx[i]*ux + ty[i]*uy + tz[i]*uz) > 0.94 then ux, uy, uz = 0.0, 1.0, 0.0 end
+        rx[i], ry[i], rz[i] = vec3_norm(vec3_cross(ux, uy, uz, tx[i], ty[i], tz[i]))
+        bx[i], by[i], bz[i] = vec3_cross(tx[i], ty[i], tz[i], rx[i], ry[i], rz[i])
+    end
+end
+
+local lx, ly, lz = vec3_norm(0.45, -0.55, -0.70)
+local verts, vn, halo_verts, hvn = {}, 0, {}, 0
+local function push_quad(x0,y0,z0,r0,g0,b0, x1,y1,z1,r1,g1,b1, x2,y2,z2,r2,g2,b2, x3,y3,z3,r3,g3,b3)
+    vn = vn + 1; verts[vn] = { x0,y0,z0, r0,g0,b0, 1.0 }
+    vn = vn + 1; verts[vn] = { x1,y1,z1, r1,g1,b1, 1.0 }
+    vn = vn + 1; verts[vn] = { x2,y2,z2, r2,g2,b2, 1.0 }
+    vn = vn + 1; verts[vn] = { x3,y3,z3, r3,g3,b3, 1.0 }
+end
+local function push_halo(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
+    local pr, pg, pb = r*a, g*a, b*a
+    hvn = hvn + 1; halo_verts[hvn] = { x0,y0,z0, pr,pg,pb, a }
+    hvn = hvn + 1; halo_verts[hvn] = { x1,y1,z1, pr,pg,pb, a }
+    hvn = hvn + 1; halo_verts[hvn] = { x2,y2,z2, pr,pg,pb, a }
+    hvn = hvn + 1; halo_verts[hvn] = { x3,y3,z3, pr,pg,pb, a }
+end
+
+for si = 1, strands do
+    local su = (strands > 1) and ((si - 1) / (strands - 1) - 0.5) or 0.0
+    local h_deg = su * hue_rng
+    local ang_s = (si - 1) * 2.39996323
+    local jr_base = (strands > 1) and (s_jitter * (0.28 + 0.72 * ((si * 0.61803399) % 1.0))) or 0.0
+    local j_ca, j_sa = math_cos(ang_s), math_sin(ang_s)
+    local s_wmul = (strands > 1) and math_max(0.35, 1.0 / math_sqrt(strands * 0.45)) or 1.0
+    for i = 0, divs - 1 do
+        local draw_seg = true
+        if dash_cnt > 0.01 then
+            local cyc = (((i + 0.5) / divs) * dash_cnt + dash_ph * cur_time) % 1.0
+            if cyc < 0.0 then cyc = cyc + 1.0 end
+            draw_seg = (cyc <= dash_duty)
+        end
+        if draw_seg then
+            local j = i + 1
+            local s0 = do_shade and (0.55 + 0.55 * math_abs(bx[i]*lx + by[i]*ly + bz[i]*lz)) or 1.0
+            local s1 = do_shade and (0.55 + 0.55 * math_abs(bx[j]*lx + by[j]*ly + bz[j]*lz)) or 1.0
+            local cr0, cg0, cb0 = rotate_hue_rgb(cr_arr[i], cg_arr[i], cb_arr[i], h_deg)
+            local cr1, cg1, cb1 = rotate_hue_rgb(cr_arr[j], cg_arr[j], cb_arr[j], h_deg)
+            local r0,g0,b0 = math_min(1,cr0*s0), math_min(1,cg0*s0), math_min(1,cb0*s0)
+            local r1,g1,b1 = math_min(1,cr1*s1), math_min(1,cg1*s1), math_min(1,cb1*s1)
+            local w0, w1 = hw_arr[i] * s_wmul, hw_arr[j] * s_wmul
+            local ox0, oy0, oz0, ox1, oy1, oz1 = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+            if jr_base > 1e-4 then
+                local fi, fj = i / divs, j / divs
+                local wi = jr_base * (0.35 + 0.65 * math_sin(fi * TWO_PI * 2.0 + si * 1.7 + cur_time * 1.4))
+                local wj = jr_base * (0.35 + 0.65 * math_sin(fj * TWO_PI * 2.0 + si * 1.7 + cur_time * 1.4))
+                ox0 = (rx[i]*j_ca + bx[i]*j_sa) * wi; oy0 = (ry[i]*j_ca + by[i]*j_sa) * wi; oz0 = (rz[i]*j_ca + bz[i]*j_sa) * wi
+                ox1 = (rx[j]*j_ca + bx[j]*j_sa) * wj; oy1 = (ry[j]*j_ca + by[j]*j_sa) * wj; oz1 = (rz[j]*j_ca + bz[j]*j_sa) * wj
+            end
+            local p0x, p0y, p0z = px[i] + ox0, py[i] + oy0, pz[i] + oz0
+            local p1x, p1y, p1z = px[j] + ox1, py[j] + oy1, pz[j] + oz1
+            if hollow_r > 0.01 then
+                local in0, in1 = w0 * hollow_r, w1 * hollow_r
+                push_quad(p0x+rx[i]*w0, p0y+ry[i]*w0, p0z+rz[i]*w0, r0,g0,b0,
+                          p1x+rx[j]*w1, p1y+ry[j]*w1, p1z+rz[j]*w1, r1,g1,b1,
+                          p1x+rx[j]*in1, p1y+ry[j]*in1, p1z+rz[j]*in1, r1,g1,b1,
+                          p0x+rx[i]*in0, p0y+ry[i]*in0, p0z+rz[i]*in0, r0,g0,b0)
+                push_quad(p0x-rx[i]*in0, p0y-ry[i]*in0, p0z-rz[i]*in0, r0,g0,b0,
+                          p1x-rx[j]*in1, p1y-ry[j]*in1, p1z-rz[j]*in1, r1,g1,b1,
+                          p1x-rx[j]*w1, p1y-ry[j]*w1, p1z-rz[j]*w1, r1,g1,b1,
+                          p0x-rx[i]*w0, p0y-ry[i]*w0, p0z-rz[i]*w0, r0,g0,b0)
+            else
+                push_quad(p0x+rx[i]*w0, p0y+ry[i]*w0, p0z+rz[i]*w0, r0,g0,b0,
+                          p1x+rx[j]*w1, p1y+ry[j]*w1, p1z+rz[j]*w1, r1,g1,b1,
+                          p1x-rx[j]*w1, p1y-ry[j]*w1, p1z-rz[j]*w1, r1,g1,b1,
+                          p0x-rx[i]*w0, p0y-ry[i]*w0, p0z-rz[i]*w0, r0,g0,b0)
+            end
+            if halo_amt > 0.01 then
+                local hw0, hw1 = w0 * halo_sc, w1 * halo_sc
+                push_halo(p0x+rx[i]*hw0, p0y+ry[i]*hw0, p0z+rz[i]*hw0,
+                          p1x+rx[j]*hw1, p1y+ry[j]*hw1, p1z+rz[j]*hw1,
+                          p1x-rx[j]*hw1, p1y-ry[j]*hw1, p1z-rz[j]*hw1,
+                          p0x-rx[i]*hw0, p0y-ry[i]*hw0, p0z-rz[i]*hw0,
+                          (cr0+cr1)*0.5, (cg0+cg1)*0.5, (cb0+cb1)*0.5, math_min(0.85, 0.32*halo_amt))
+                if hollow_r <= 0.01 then
+                    local cw0, cw1 = w0 * 0.42, w1 * 0.42
+                    push_halo(p0x+rx[i]*cw0, p0y+ry[i]*cw0, p0z+rz[i]*cw0,
+                              p1x+rx[j]*cw1, p1y+ry[j]*cw1, p1z+rz[j]*cw1,
+                              p1x-rx[j]*cw1, p1y-ry[j]*cw1, p1z-rz[j]*cw1,
+                              p0x-rx[i]*cw0, p0y-ry[i]*cw0, p0z-rz[i]*cw0, 1,1,1, math_min(0.95, 0.55*halo_amt))
+                end
+            end
+        end
+    end
+end
+if hollow_r > 0.01 and not full_loop then
+    local function push_endbar(idx_pt, dir_sgn)
+        local w_e = hw_arr[idx_pt]
+        local bar_t = math_max(1.0, w_e * (1.0 - hollow_r))
+        local r_e, g_e, b_e = cr_arr[idx_pt], cg_arr[idx_pt], cb_arr[idx_pt]
+        local ax, ay, az = px[idx_pt], py[idx_pt], pz[idx_pt]
+        local bx_e, by_e, bz_e = ax + tx[idx_pt] * dir_sgn * bar_t, ay + ty[idx_pt] * dir_sgn * bar_t, az + tz[idx_pt] * dir_sgn * bar_t
+        push_quad(ax+rx[idx_pt]*w_e, ay+ry[idx_pt]*w_e, az+rz[idx_pt]*w_e, r_e,g_e,b_e,
+                  bx_e+rx[idx_pt]*w_e, by_e+ry[idx_pt]*w_e, bz_e+rz[idx_pt]*w_e, r_e,g_e,b_e,
+                  bx_e-rx[idx_pt]*w_e, by_e-ry[idx_pt]*w_e, bz_e-rz[idx_pt]*w_e, r_e,g_e,b_e,
+                  ax-rx[idx_pt]*w_e, ay-ry[idx_pt]*w_e, az-rz[idx_pt]*w_e, r_e,g_e,b_e)
+    end
+    push_endbar(0, -1.0)
+    push_endbar(divs, 1.0)
+end
+
+local function emit_cap(idx_pt, dir_sgn, cap_kind)
+    if cap_kind == 0 then return end
+    local cx_p, cy_p, cz_p = px[idx_pt], py[idx_pt], pz[idx_pt]
+    local dtx, dty, dtz = tx[idx_pt]*dir_sgn, ty[idx_pt]*dir_sgn, tz[idx_pt]*dir_sgn
+    local drx, dry, drz, dbx, dby, dbz = rx[idx_pt], ry[idx_pt], rz[idx_pt], bx[idx_pt], by[idx_pt], bz[idx_pt]
+    local sz = math_max(hw_arr[idx_pt], 2.0) * cap_sz
+    local cr, cg, cb = cr_arr[idx_pt], cg_arr[idx_pt], cb_arr[idx_pt]
+    if cap_kind == 1 then
+        local tipx, tipy, tipz = cx_p + dtx*(sz*1.65), cy_p + dty*(sz*1.65), cz_p + dtz*(sz*1.65)
+        local backx, backy, backz = cx_p - dtx*(sz*0.35), cy_p - dty*(sz*0.35), cz_p - dtz*(sz*0.35)
+        for p = 1, 2 do
+            local ax, ay, az = (p==1) and drx or dbx, (p==1) and dry or dby, (p==1) and drz or dbz
+            push_quad(tipx,tipy,tipz,cr,cg,cb, backx+ax*sz,backy+ay*sz,backz+az*sz,cr,cg,cb, cx_p,cy_p,cz_p,cr,cg,cb, backx-ax*sz,backy-ay*sz,backz-az*sz,cr,cg,cb)
+        end
+    elseif cap_kind == 2 then
+        local tipx, tipy, tipz = cx_p + dtx*sz, cy_p + dty*sz, cz_p + dtz*sz
+        local backx, backy, backz = cx_p - dtx*sz, cy_p - dty*sz, cz_p - dtz*sz
+        for p = 1, 2 do
+            local ax, ay, az = (p==1) and drx or dbx, (p==1) and dry or dby, (p==1) and drz or dbz
+            push_quad(tipx,tipy,tipz,cr,cg,cb, cx_p+ax*sz*0.72,cy_p+ay*sz*0.72,cz_p+az*sz*0.72,cr,cg,cb, backx,backy,backz,cr,cg,cb, cx_p-ax*sz*0.72,cy_p-ay*sz*0.72,cz_p-az*sz*0.72,cr,cg,cb)
+        end
+    else
+        local r_dot = sz * 0.75
+        for k = 0, 11 do
+            local a0, a1 = (k/12)*TWO_PI, ((k+1)/12)*TWO_PI
+            local c0, s0, c1, s1 = math_cos(a0), math_sin(a0), math_cos(a1), math_sin(a1)
+            push_quad(cx_p,cy_p,cz_p,cr,cg,cb, cx_p+(dtx*c0+drx*s0)*r_dot,cy_p+(dty*c0+dry*s0)*r_dot,cz_p+(dtz*c0+drz*s0)*r_dot,cr,cg,cb,
+                      cx_p+(dtx*c1+drx*s1)*r_dot,cy_p+(dty*c1+dry*s1)*r_dot,cz_p+(dtz*c1+drz*s1)*r_dot,cr,cg,cb, cx_p,cy_p,cz_p,cr,cg,cb)
+        end
+    end
+end
+emit_cap(0, -1.0, cap_st)
+emit_cap(divs, 1.0, cap_ed)
+
+if show_mk then
+    for i = 1, n_ctrl do
+        local mr, mg, mb = sample_gradient(stops, (n_ctrl > 1) and ((i - 1)/(n_ctrl - 1)) or 0.0)
+        local mx, my, mz = cx[i], cy[i], cz[i]
+        push_quad(mx,my-mk_sz,mz,mr,mg,mb, mx+mk_sz,my,mz,mr,mg,mb, mx,my+mk_sz,mz,mr,mg,mb, mx-mk_sz,my,mz,mr,mg,mb)
+        push_quad(mx,my-mk_sz,mz,mr,mg,mb, mx,my,mz+mk_sz,mr,mg,mb, mx,my+mk_sz,mz,mr,mg,mb, mx,my,mz-mk_sz,mr,mg,mb)
+    end
+end
+
+if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
+if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
+    end)()
+end
+if family_mode == 1 then
+    return (function(taper_pow)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
+local raw_type   = _G.type
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local TWO_PI     = math_pi * 2.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536); local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+local function oklab_lerp_rgb(r1, g1, b1, r2, g2, b2, t)
+    if B and raw_type(B.oklab_lerp) == "function" then return B.oklab_lerp(r1, g1, b1, r2, g2, b2, t) end
+    return r1+(r2-r1)*t, g1+(g2-g1)*t, b1+(b2-b1)*t
+end
+
+local stops = {}
+if raw_type(trail_cols) == "table" and #trail_cols > 0 then
+    local nc = #trail_cols
+    for i = 1, nc do
+        local e = trail_cols[i]
+        local r, g, b = unpack_rgb01((raw_type(e) == "table" and e.col) or 0x38bdf8)
+        local p = (raw_type(e) == "table" and e.pos) or ((nc > 1) and ((i-1)/(nc-1)) or 0.0)
+        stops[i] = { pos = math_max(0, math_min(1, p)), r = r, g = g, b = b }
+    end
+    table.sort(stops, function(a, b) return a.pos < b.pos end)
+else
+    stops[1] = { pos = 0, r = 0x38/255, g = 0xbd/255, b = 0xf8/255 }
+    stops[2] = { pos = 1, r = 0xf4/255, g = 0x72/255, b = 0xb6/255 }
+end
+local function sample_grad(u)
+    local n = #stops
+    if n == 1 or u <= stops[1].pos then return stops[1].r, stops[1].g, stops[1].b end
+    if u >= stops[n].pos then return stops[n].r, stops[n].g, stops[n].b end
+    for i = 1, n - 1 do
+        local s0, s1 = stops[i], stops[i+1]
+        if u <= s1.pos then
+            local sp = s1.pos - s0.pos
+            return oklab_lerp_rgb(s0.r, s0.g, s0.b, s1.r, s1.g, s1.b, (sp > 1e-6) and ((u - s0.pos)/sp) or 0.0)
+        end
+    end
+    return stops[n].r, stops[n].g, stops[n].b
+end
+
+local mode = math_floor(safe_clamp(src_mode, 0, 2, 0))
+local slot = math_floor(safe_clamp(bus_slot, 1, 16, 1))
+local n_len = math_floor(safe_clamp(trail_len, 4, 120, 36))
+local hw0 = safe_clamp(head_w, 1.0, 200.0, 22.0) * 0.5
+local hw1 = safe_clamp(tail_w, 0.0, 100.0, 1.5) * 0.5
+local t_pow = safe_clamp(taper_pow, 0.2, 4.0, 1.3)
+local h_amt = safe_clamp(halo_amt, 0.0, 2.0, 0.75)
+local h_sc = safe_clamp(halo_sc, 1.2, 6.0, 2.4)
+local rad = safe_clamp(orb_rad, 20.0, 1200.0, 220.0)
+local spd = safe_clamp(orb_spd, -10.0, 10.0, 2.2)
+local jamp = safe_clamp(jitter_amp, 0.0, 120.0, 0.0)
+local t_now = safe_clamp(motion_time, 0.0, 1e6, 0.0)
+local fps = math_max(1.0, safe_clamp(obj.framerate, 1.0, 1000.0, 60.0))
+local frame = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
+
+local pts_list = {}
+if mode == 2 then
+    local span_t = n_len / fps
+    for i = 0, n_len - 1 do
+        local ti = t_now - (i / math_max(1, n_len - 1)) * span_t
+        local ph = ti * spd
+        local x = math_cos(ph) * rad + math_cos(ph * 2.3) * rad * 0.25
+        local y = math_sin(ph * 1.5) * rad * 0.65
+        local z = math_sin(ph) * rad * 0.75
+        pts_list[i + 1] = { x, y, z }
+    end
+else
+    local cx, cy, cz = 0.0, 0.0, 0.0
+    if mode == 1 then
+        local tgt = _G._AUL2_BUS and _G._AUL2_BUS.cam_targets and _G._AUL2_BUS.cam_targets[slot]
+        if type(tgt) == "table" then
+            cx = safe_clamp(tgt.x, -1e6, 1e6, 0.0) - safe_clamp(obj.x, -1e6, 1e6, 0.0)
+            cy = safe_clamp(tgt.y, -1e6, 1e6, 0.0) - safe_clamp(obj.y, -1e6, 1e6, 0.0)
+            cz = safe_clamp(tgt.z, -1e6, 1e6, 0.0) - safe_clamp(obj.z, -1e6, 1e6, 0.0)
+        end
+    else
+        cx = safe_clamp(obj.x, -1e6, 1e6, 0.0) + safe_clamp(obj.ox, -1e6, 1e6, 0.0)
+        cy = safe_clamp(obj.y, -1e6, 1e6, 0.0) + safe_clamp(obj.oy, -1e6, 1e6, 0.0)
+        cz = safe_clamp(obj.z, -1e6, 1e6, 0.0) + safe_clamp(obj.oz, -1e6, 1e6, 0.0)
+    end
+    _G._AU2_TRAIL_HIST = _G._AU2_TRAIL_HIST or {}
+    _G._AU2_TRAIL_SEQ = (_G._AU2_TRAIL_SEQ or 0) + 1
+    local key = tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1) .. ":" .. tostring(obj.id or 0)
+    local st = _G._AU2_TRAIL_HIST[key]
+    if not st or frame == 0 or frame < st.last_frame or (frame - st.last_frame) > 120 then
+        local n_live, old_k, old_s = 0, nil, math.huge
+        for hk, hv in pairs(_G._AU2_TRAIL_HIST) do
+            if hk ~= key then
+                n_live = n_live + 1
+                local hs = (type(hv) == "table" and hv.seq) or 0
+                if hs < old_s then old_s = hs; old_k = hk end
+            end
+        end
+        if n_live >= 32 and old_k then _G._AU2_TRAIL_HIST[old_k] = nil end
+        st = { last_frame = frame, pts = { { cx, cy, cz } }, seq = _G._AU2_TRAIL_SEQ }
+        _G._AU2_TRAIL_HIST[key] = st
+    elseif frame > st.last_frame then
+        table.insert(st.pts, 1, { cx, cy, cz })
+        while #st.pts > n_len do table.remove(st.pts) end
+        st.last_frame = frame
+        st.seq = _G._AU2_TRAIL_SEQ
+    else
+        st.pts[1] = { cx, cy, cz }
+        st.seq = _G._AU2_TRAIL_SEQ
+    end
+    local ox_b = (mode == 0) and cx or 0.0
+    local oy_b = (mode == 0) and cy or 0.0
+    local oz_b = (mode == 0) and cz or 0.0
+    for i = 1, #st.pts do
+        pts_list[i] = { st.pts[i][1] - ox_b, st.pts[i][2] - oy_b, st.pts[i][3] - oz_b }
+    end
+    if #pts_list < 2 then
+        local ph = t_now * spd
+        for i = 1, 8 do
+            local d = (i - 1) * 14.0
+            pts_list[i] = { -d * math_cos(ph), -d * math_sin(ph) * 0.4, 0.0 }
+        end
+    end
+end
+
+obj.load("figure", "四角形", 0xffffff, 4)
+local np = #pts_list
+if np < 2 then return end
+if jamp > 1e-4 then
+    for i = 2, np do
+        local u = (i - 1) / (np - 1)
+        pts_list[i][1] = pts_list[i][1] + math_sin(u * 12.0 + t_now * 6.0) * jamp * u
+        pts_list[i][2] = pts_list[i][2] + math_cos(u * 11.0 - t_now * 5.3) * jamp * u
+    end
+end
+
+local verts, vn, halo_verts, hvn = {}, 0, {}, 0
+local function push_q(x0,y0,z0,r0,g0,b0,a0, x1,y1,z1,r1,g1,b1,a1, x2,y2,z2,r2,g2,b2,a2, x3,y3,z3,r3,g3,b3,a3, dst, is_h)
+    if is_h then
+        hvn = hvn + 1; dst[hvn] = { x0,y0,z0, r0*a0,g0*a0,b0*a0, a0 }
+        hvn = hvn + 1; dst[hvn] = { x1,y1,z1, r1*a1,g1*a1,b1*a1, a1 }
+        hvn = hvn + 1; dst[hvn] = { x2,y2,z2, r2*a2,g2*a2,b2*a2, a2 }
+        hvn = hvn + 1; dst[hvn] = { x3,y3,z3, r3*a3,g3*a3,b3*a3, a3 }
+    else
+        vn = vn + 1; dst[vn] = { x0,y0,z0, r0*a0,g0*a0,b0*a0, a0 }
+        vn = vn + 1; dst[vn] = { x1,y1,z1, r1*a1,g1*a1,b1*a1, a1 }
+        vn = vn + 1; dst[vn] = { x2,y2,z2, r2*a2,g2*a2,b2*a2, a2 }
+        vn = vn + 1; dst[vn] = { x3,y3,z3, r3*a3,g3*a3,b3*a3, a3 }
+    end
+end
+
+local nx_arr, ny_arr = {}, {}
+for i = 1, np do
+    local p0 = pts_list[math_max(1, i - 1)]
+    local p1 = pts_list[math_min(np, i + 1)]
+    local dx, dy = p1[1] - p0[1], p1[2] - p0[2]
+    local dl = math_sqrt(dx*dx + dy*dy)
+    if dl > 1e-4 then nx_arr[i], ny_arr[i] = -dy/dl, dx/dl else nx_arr[i], ny_arr[i] = 0.0, 1.0 end
+end
+
+for i = 1, np - 1 do
+    local u0, u1 = (i - 1)/(np - 1), i/(np - 1)
+    local w0 = hw0 + (hw1 - hw0) * (u0 ^ t_pow)
+    local w1 = hw0 + (hw1 - hw0) * (u1 ^ t_pow)
+    local a0, a1 = (1.0 - u0 * 0.88), (1.0 - u1 * 0.88)
+    local r0, g0, b0 = sample_grad(u0)
+    local r1, g1, b1 = sample_grad(u1)
+    local p0, p1 = pts_list[i], pts_list[i + 1]
+    push_q(p0[1]+nx_arr[i]*w0, p0[2]+ny_arr[i]*w0, p0[3], r0,g0,b0,a0,
+           p1[1]+nx_arr[i+1]*w1, p1[2]+ny_arr[i+1]*w1, p1[3], r1,g1,b1,a1,
+           p1[1]-nx_arr[i+1]*w1, p1[2]-ny_arr[i+1]*w1, p1[3], r1,g1,b1,a1,
+           p0[1]-nx_arr[i]*w0, p0[2]-ny_arr[i]*w0, p0[3], r0,g0,b0,a0, verts, false)
+    if h_amt > 0.01 then
+        local gw0, gw1 = w0 * h_sc, w1 * h_sc
+        local ga0, ga1 = math_min(0.85, 0.35 * h_amt * a0), math_min(0.85, 0.35 * h_amt * a1)
+        push_q(p0[1]+nx_arr[i]*gw0, p0[2]+ny_arr[i]*gw0, p0[3], r0,g0,b0,ga0,
+               p1[1]+nx_arr[i+1]*gw1, p1[2]+ny_arr[i+1]*gw1, p1[3], r1,g1,b1,ga1,
+               p1[1]-nx_arr[i+1]*gw1, p1[2]-ny_arr[i+1]*gw1, p1[3], r1,g1,b1,ga1,
+               p0[1]-nx_arr[i]*gw0, p0[2]-ny_arr[i]*gw0, p0[3], r0,g0,b0,ga0, halo_verts, true)
+    end
+end
+
+if head_dot ~= 0 then
+    local hp = pts_list[1]
+    local hr, hg, hb = sample_grad(0.0)
+    local dr = math_max(2.0, hw0 * 1.15)
+    for k = 0, 11 do
+        local a0, a1 = (k/12)*TWO_PI, ((k+1)/12)*TWO_PI
+        push_q(hp[1],hp[2],hp[3],hr,hg,hb,1.0, hp[1]+math_cos(a0)*dr,hp[2]+math_sin(a0)*dr,hp[3],hr,hg,hb,0.95,
+               hp[1]+math_cos(a1)*dr,hp[2]+math_sin(a1)*dr,hp[3],hr,hg,hb,0.95, hp[1],hp[2],hp[3],hr,hg,hb,1.0, verts, false)
+    end
+end
+
+if vn < 4 and hvn < 4 then obj.alpha = 0.0; return end
+if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
+if hvn >= 4 then obj.setoption("blend", "add"); obj.drawpoly(halo_verts, 4, 1.0); obj.setoption("blend", "none") end
+    end)(p1_taper_pow)
+end
+if family_mode == 2 then
+    return (function(timing_scope)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local tl_prog = tl_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if timing_scope ~= 1 then
+        tl_prog = B.motion_ease(obj, tl_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
+local math_abs   = math.abs
+local math_atan2 = math.atan2
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local raw_type   = _G.type
+
+local function safe_num(v, lo, hi, def)
+    if raw_type(v) ~= "number" or v ~= v or not (v >= -1e300 and v <= 1e300) then return def end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local function safe_int(v, lo, hi, def)
+    return math_floor(safe_num(v, lo, hi, def) + 0.5)
+end
+local function hex_rgb(col, def)
+    local c = math_floor(safe_num(tonumber(col), 0, 16777215, def))
+    return (math_floor(c / 65536) % 256) / 255.0, (math_floor(c / 256) % 256) / 255.0, (c % 256) / 255.0
+end
+local function norm3(x, y, z)
+    local l = math_sqrt(x * x + y * y + z * z)
+    if l < 1e-6 then return 1.0, 0.0, 0.0 end
+    local inv = 1.0 / l
+    return x * inv, y * inv, z * inv
+end
+local function cross3(ax, ay, az, bx, by, bz)
+    return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+end
+
+local mode     = safe_int(tl_mode, 0, 6, 0)
+local draw_m   = safe_int(tl_draw, 0, 2, 0)
+local npts     = safe_int(tl_npts, 2, 64, 4)
+local is3d     = (tl_3d and tl_3d ~= 0)
+local prog     = safe_num(tl_prog, 0.0, 100.0, 100.0) * 0.01
+local win_len  = safe_num(tl_len, 1.0, 100.0, 100.0) * 0.01
+local steps    = safe_int(tl_steps, 8, 400, 96)
+local slot     = safe_int(tl_slot, 1, 16, 1)
+
+local w0       = safe_num(tl_w0, 0.5, 300.0, 16.0)
+local wm       = safe_num(tl_wm, 0.5, 300.0, 12.0)
+local w1       = safe_num(tl_w1, 0.5, 300.0, 4.0)
+local r1, g1, b1 = hex_rgb(tl_col1, 0x38bdf8)
+local r2, g2, b2 = hex_rgb(tl_col2, 0xf472b6)
+local afade    = safe_num(tl_afade, 0.0, 100.0, 25.0) * 0.01
+local guide_on = (tl_guide_on and tl_guide_on ~= 0)
+local gr_c, gg_c, gb_c = hex_rgb(tl_guide_col, 0x64748b)
+local guide_w  = safe_num(tl_guide_w, 0.5, 100.0, 4.0)
+local fig_name = (raw_type(tl_fig) == "string" and tl_fig ~= "") and tl_fig or "円"
+local billb    = (tl_billb and tl_billb ~= 0)
+
+local sp_turns = safe_num(tl_sp_turns, 0.5, 20.0, 3.0)
+local sp_amp   = safe_num(tl_sp_amp, 1.0, 600.0, 60.0)
+local dash_iv  = safe_num(tl_dash, 0.0, 100.0, 0.0)
+local dash_gap = safe_num(tl_dgap, 5.0, 95.0, 45.0) * 0.01
+
+local wob_amp  = safe_num(tl_wob, 0.0, 300.0, 0.0)
+local wob_frq  = safe_num(tl_wfreq, 0.2, 20.0, 3.0)
+local grav_v   = safe_num(tl_grav, -300.0, 300.0, 0.0)
+local copies   = safe_int(tl_copies, 1, 16, 1)
+local spread   = safe_num(tl_spread, 0.0, 300.0, 24.0)
+local twist_r  = safe_num(tl_twist, -720.0, 720.0, 90.0) * (math_pi / 180.0)
+local cur_t    = safe_num(motion_time, 0.0, 1e6, 0.0)
+
+-- Build fallback anchor table matching exact 2D/3D stride & npts
+local stride = is3d and 3 or 2
+local def_pts = {}
+local cur_tbl = (raw_type(tl_pts) == "table") and tl_pts or nil
+_G._AU2_TL_STRIDE = _G._AU2_TL_STRIDE or {}
+local tl_skey = tostring(obj.id or (tostring(obj.scene_id or 0) .. ":" .. tostring(obj.layer or 0) .. ":" .. tostring(obj.effect_id or 1)))
+local stored_stride = _G._AU2_TL_STRIDE[tl_skey]
+local prev_stride
+if cur_tbl then
+    if #cur_tbl == npts * 3 then prev_stride = 3
+    elseif #cur_tbl == npts * 2 then prev_stride = 2
+    elseif stored_stride == 3 or stored_stride == 2 then prev_stride = stored_stride
+    else prev_stride = (#cur_tbl % 3 == 0 and #cur_tbl % 2 ~= 0) and 3 or 2 end
+else
+    prev_stride = stored_stride or stride
+end
+for i = 1, npts do
+    local u = (npts > 1) and ((i - 1) / (npts - 1)) or 0.5
+    local fx = -320.0 + u * 640.0
+    local fy = math_sin(u * math_pi * 2.0) * 120.0
+    local fz = is3d and (math_cos(u * math_pi * 2.0) * 100.0) or 0.0
+    local px, py, pz = fx, fy, fz
+    if cur_tbl then
+        local s_use = (#cur_tbl == npts * stride) and stride or prev_stride
+        local pi = (i - 1) * s_use
+        if cur_tbl[pi + 1] ~= nil and cur_tbl[pi + 2] ~= nil then
+            px = safe_num(cur_tbl[pi + 1], -8000.0, 8000.0, fx)
+            py = safe_num(cur_tbl[pi + 2], -8000.0, 8000.0, fy)
+            if is3d and s_use == 3 and cur_tbl[pi + 3] ~= nil then
+                pz = safe_num(cur_tbl[pi + 3], -8000.0, 8000.0, fz)
+            end
+        end
+    end
+    local oi = (i - 1) * stride
+    def_pts[oi + 1] = px
+    def_pts[oi + 2] = py
+    if is3d then def_pts[oi + 3] = pz end
+end
+if prev_stride ~= stride and cur_tbl then
+    for k = #cur_tbl, 1, -1 do cur_tbl[k] = nil end
+    for k = 1, #def_pts do cur_tbl[k] = def_pts[k] end
+end
+do
+    local cnt, k0 = 0, nil
+    for k in pairs(_G._AU2_TL_STRIDE) do cnt = cnt + 1; if k ~= tl_skey and not k0 then k0 = k end end
+    if cnt >= 64 and k0 then _G._AU2_TL_STRIDE[k0] = nil end
+    _G._AU2_TL_STRIDE[tl_skey] = stride
+end
+
+if raw_type(obj.setanchor) == "function" then
+    local opt_line = (mode == 5) and "loop" or "line"
+    if is3d then
+        pcall(obj.setanchor, "tl_pts", npts, opt_line, "xyz", "color", 0x38bdf8, def_pts)
+    else
+        pcall(obj.setanchor, "tl_pts", npts, opt_line, "color", 0x38bdf8, def_pts)
+    end
+end
+
+local src_pts = (raw_type(tl_pts) == "table" and #tl_pts >= npts * stride) and tl_pts or def_pts
+local cp = {}
+for i = 1, npts do
+    local oi = (i - 1) * stride
+    cp[i] = {
+        safe_num(src_pts[oi + 1], -8000.0, 8000.0, def_pts[oi + 1]),
+        safe_num(src_pts[oi + 2], -8000.0, 8000.0, def_pts[oi + 2]),
+        is3d and safe_num(src_pts[oi + 3], -8000.0, 8000.0, def_pts[oi + 3] or 0.0) or 0.0,
+    }
+end
+
+local extra = safe_int(tl_extra, 0, 16, 0)
+if extra > 0 then
+    local init = {}
+    for i=1,extra do
+        for k=1,stride do
+            local j=(i-1)*stride+k
+            init[j]=safe_num(raw_type(tl_append)=="table" and tl_append[j] or nil, -8000, 8000,
+                cp[npts][k] + (k==1 and 30*i or 0))
+        end
+    end
+    if raw_type(obj.setanchor)=="function" then
+        if is3d then obj.setanchor("tl_append",extra,"line","xyz","color",0xf6b330,init)
+        else obj.setanchor("tl_append",extra,"line","color",0xf6b330,init) end
+    end
+    for i=1,extra do
+        local j=(i-1)*stride
+        cp[npts+i]={init[j+1],init[j+2],is3d and init[j+3] or 0}
+    end
+    npts=npts+extra
+end
+
+local function eval_cr(p0, p1, p2, p3, t)
+    local t2 = t * t
+    local t3 = t2 * t
+    local x = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+    local y = 0.5 * ((2 * p1[2]) + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3)
+    local z = 0.5 * ((2 * p1[3]) + (-p0[3] + p2[3]) * t + (2 * p0[3] - 5 * p1[3] + 4 * p2[3] - p3[3]) * t2 + (-p0[3] + 3 * p1[3] - 3 * p2[3] + p3[3]) * t3)
+    return x, y, z
+end
+
+local function eval_bezier(u)
+    local tmp = {}
+    for i = 1, npts do tmp[i] = { cp[i][1], cp[i][2], cp[i][3] } end
+    for r = 1, npts - 1 do
+        for i = 1, npts - r do
+            tmp[i][1] = tmp[i][1] + (tmp[i + 1][1] - tmp[i][1]) * u
+            tmp[i][2] = tmp[i][2] + (tmp[i + 1][2] - tmp[i][2]) * u
+            tmp[i][3] = tmp[i][3] + (tmp[i + 1][3] - tmp[i][3]) * u
+        end
+    end
+    return tmp[1][1], tmp[1][2], tmp[1][3]
+end
+
+local function eval_base(u)
+    if u < 0.0 then u = 0.0 elseif u > 1.0 then u = 1.0 end
+    if mode == 2 then
+        return eval_bezier(u)
+    end
+    local closed = (mode == 5)
+    local segs = closed and npts or (npts - 1)
+    if segs < 1 then return cp[1][1], cp[1][2], cp[1][3] end
+    local s = u * segs
+    local si = math_floor(s)
+    if si >= segs then si = segs - 1 end
+    local lt = s - si
+    local i1 = si + 1
+    local i2 = closed and ((si + 1) % npts + 1) or math_min(npts, i1 + 1)
+    if mode == 1 then
+        local a, b = cp[i1], cp[i2]
+        return a[1] + (b[1] - a[1]) * lt, a[2] + (b[2] - a[2]) * lt, a[3] + (b[3] - a[3]) * lt
+    elseif mode == 6 then
+        local a, b = cp[i1], cp[i2]
+        local dx, dy = math_abs(b[1] - a[1]), math_abs(b[2] - a[2])
+        local dz = is3d and math_abs(b[3] - a[3]) or 0.0
+        local tot = dx + dy + dz
+        if tot < 1e-6 then return a[1], a[2], a[3] end
+        local d = lt * tot
+        if d <= dx then
+            local fx = (dx > 1e-6) and (d / dx) or 1.0
+            return a[1] + (b[1] - a[1]) * fx, a[2], a[3]
+        elseif d <= dx + dy then
+            local fy = (dy > 1e-6) and ((d - dx) / dy) or 1.0
+            return b[1], a[2] + (b[2] - a[2]) * fy, a[3]
+        else
+            local fz = (dz > 1e-6) and ((d - dx - dy) / dz) or 1.0
+            return b[1], b[2], a[3] + (b[3] - a[3]) * fz
+        end
+    end
+    local i0 = closed and ((si - 1 + npts) % npts + 1) or math_max(1, i1 - 1)
+    local i3 = closed and ((si + 2) % npts + 1) or math_min(npts, i2 + 1)
+    return eval_cr(cp[i0], cp[i1], cp[i2], cp[i3], lt)
+end
+
+-- Dense arc-length table for uniform speed & clean spiral/zigzag modulation
+local dense_n = math_max(steps * 2, 160)
+local raw_pts = {}
+local cum_len = { 0.0 }
+for i = 0, dense_n do
+    local u = i / dense_n
+    local x, y, z = eval_base(u)
+    raw_pts[i + 1] = { x, y, z, u }
+    if i > 0 then
+        local p = raw_pts[i]
+        local dx, dy, dz = x - p[1], y - p[2], z - p[3]
+        cum_len[i + 1] = cum_len[i] + math_sqrt(dx * dx + dy * dy + dz * dz)
+    end
+end
+local total_len = cum_len[dense_n + 1]
+if total_len < 1e-4 then total_len = 1.0 end
+
+-- Apply spiral (mode==3) or zigzag (mode==4) around the base curve
+if mode == 3 or mode == 4 then
+    local mod_pts = {}
+    local mod_len = { 0.0 }
+    for i = 1, dense_n + 1 do
+        local p = raw_pts[i]
+        local p_prev = raw_pts[math_max(1, i - 1)]
+        local p_next = raw_pts[math_min(dense_n + 1, i + 1)]
+        local tx, ty, tz = norm3(p_next[1] - p_prev[1], p_next[2] - p_prev[2], p_next[3] - p_prev[3])
+        local ux, uy, uz = 0.0, 0.0, 1.0
+        if math_abs(tz) > 0.92 then ux, uy, uz = 0.0, 1.0, 0.0 end
+        local nx, ny, nz = norm3(cross3(tx, ty, tz, ux, uy, uz))
+        local bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+        local s_norm = cum_len[i] / total_len
+        local env = math_sin(s_norm * math_pi)
+        local ox, oy, oz = p[1], p[2], p[3]
+        if mode == 3 then
+            local ang = s_norm * sp_turns * 2.0 * math_pi
+            local r_cur = sp_amp * (0.25 + 0.75 * env)
+            if is3d then
+                ox = ox + (nx * math_cos(ang) + bx * math_sin(ang)) * r_cur
+                oy = oy + (ny * math_cos(ang) + by * math_sin(ang)) * r_cur
+                oz = oz + (nz * math_cos(ang) + bz * math_sin(ang)) * r_cur
+            else
+                ox = ox + nx * math_cos(ang) * r_cur + tx * math_sin(ang) * r_cur * 0.35
+                oy = oy + ny * math_cos(ang) * r_cur + ty * math_sin(ang) * r_cur * 0.35
+            end
+        else
+            local ph = (s_norm * sp_turns * 2.0) % 2.0
+            local tri = (ph < 1.0) and (2.0 * ph - 1.0) or (3.0 - 2.0 * ph)
+            local amp_cur = sp_amp * (0.2 + 0.8 * env) * tri
+            ox = ox + nx * amp_cur
+            oy = oy + ny * amp_cur
+            oz = oz + nz * amp_cur
+        end
+        mod_pts[i] = { ox, oy, oz, s_norm }
+        if i > 1 then
+            local pp = mod_pts[i - 1]
+            local dx, dy, dz = ox - pp[1], oy - pp[2], oz - pp[3]
+            mod_len[i] = mod_len[i - 1] + math_sqrt(dx * dx + dy * dy + dz * dz)
+        end
+    end
+    raw_pts = mod_pts
+    cum_len = mod_len
+    total_len = math_max(cum_len[dense_n + 1], 1.0)
+end
+
+local function sample_arc(s_frac)
+    if s_frac <= 0.0 then return raw_pts[1][1], raw_pts[1][2], raw_pts[1][3] end
+    if s_frac >= 1.0 then return raw_pts[dense_n + 1][1], raw_pts[dense_n + 1][2], raw_pts[dense_n + 1][3] end
+    local target = s_frac * total_len
+    local lo, hi = 1, dense_n + 1
+    while lo + 1 < hi do
+        local mid = math_floor((lo + hi) * 0.5)
+        if cum_len[mid] <= target then lo = mid else hi = mid end
+    end
+    local l0, l1 = cum_len[lo], cum_len[hi]
+    local a = (l1 > l0 + 1e-6) and ((target - l0) / (l1 - l0)) or 0.0
+    local p0, p1 = raw_pts[lo], raw_pts[hi]
+    return p0[1] + (p1[1] - p0[1]) * a, p0[2] + (p1[2] - p0[2]) * a, p0[3] + (p1[3] - p0[3]) * a
+end
+
+-- Extract active window [s_start, s_end] along [0..1]
+local s_end   = prog
+local s_start = math_max(0.0, s_end - win_len)
+local span    = s_end - s_start
+
+local vis_pts = {}
+local n_vis = 0
+if span > 1e-5 then
+    n_vis = math_max(2, math_floor(steps * math_max(0.15, span) + 0.5))
+    for i = 0, n_vis do
+        local frac = i / n_vis
+        local sf = s_start + frac * span
+        local x, y, z = sample_arc(sf)
+        local tail_f = 1.0 - frac
+        if wob_amp > 1e-3 then
+            local w1s = math_sin(sf * wob_frq * 12.0 - cur_t * 6.0)
+            local w2s = math_cos(sf * wob_frq * 19.0 + cur_t * 4.7)
+            x = x + w1s * wob_amp * tail_f * 0.65
+            y = y + w2s * wob_amp * tail_f
+            if is3d then z = z + math_sin(sf * wob_frq * 15.0 + cur_t * 5.2) * wob_amp * tail_f * 0.65 end
+        end
+        if math_abs(grav_v) > 1e-3 then
+            y = y + grav_v * tail_f * tail_f
+        end
+        vis_pts[i + 1] = { x = x, y = y, z = z, t = frac, sf = sf }
+    end
+end
+
+for i = 1, #vis_pts do
+    local p0 = vis_pts[math_max(1, i - 1)]
+    local p1 = vis_pts[math_min(#vis_pts, i + 1)]
+    local tx, ty, tz = norm3(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z)
+    vis_pts[i].tx, vis_pts[i].ty, vis_pts[i].tz = tx, ty, tz
+end
+
+-- Publish trajectory to global bus so @Trackingライン適用 can attach any object onto the line!
+_G._AUL2_BUS = _G._AUL2_BUS or {}
+_G._AUL2_BUS.trackline = _G._AUL2_BUS.trackline or {}
+_G._AUL2_BUS.trackline[slot] = {
+    pts   = vis_pts,
+    ox    = safe_num(obj.x, -1e6, 1e6, 0.0) + safe_num(obj.ox, -1e6, 1e6, 0.0),
+    oy    = safe_num(obj.y, -1e6, 1e6, 0.0) + safe_num(obj.oy, -1e6, 1e6, 0.0),
+    oz    = safe_num(obj.z, -1e6, 1e6, 0.0) + safe_num(obj.oz, -1e6, 1e6, 0.0),
+    is3d  = is3d,
+    frame = safe_int(obj.frame, 0, 1e8, 0),
+}
+
+if guide_on and #raw_pts >= 2 then
+    local gverts, gvn = {}, 0
+    local ghw = guide_w * 0.5
+    local ga = 0.45
+    local gpr, gpg, gpb = gr_c * ga, gg_c * ga, gb_c * ga
+    local gnx, gny, gnz = 0.0, 1.0, 0.0
+    local glx0, gly0, glz0, grx0, gry0, grz0
+    for i = 1, #raw_pts do
+        local p = raw_pts[i]
+        local p0 = raw_pts[math_max(1, i - 1)]
+        local p1 = raw_pts[math_min(#raw_pts, i + 1)]
+        local tx, ty, tz = norm3(p1[1] - p0[1], p1[2] - p0[2], p1[3] - p0[3])
+        if is3d then
+            if i == 1 then
+                local ux, uy, uz = 0.0, 0.0, 1.0
+                if math_abs(tz) > 0.92 then ux, uy, uz = 0.0, 1.0, 0.0 end
+                gnx, gny, gnz = norm3(cross3(tx, ty, tz, ux, uy, uz))
+            else
+                local dn = gnx * tx + gny * ty + gnz * tz
+                gnx, gny, gnz = norm3(gnx - tx * dn, gny - ty * dn, gnz - tz * dn)
+            end
+        else
+            gnx, gny, gnz = -ty, tx, 0.0
+        end
+        local lx, ly, lz = p[1] - gnx * ghw, p[2] - gny * ghw, p[3] - gnz * ghw
+        local rx, ry, rz = p[1] + gnx * ghw, p[2] + gny * ghw, p[3] + gnz * ghw
+        if i > 1 then
+            gverts[gvn + 1] = { glx0, gly0, glz0, gpr, gpg, gpb, ga }
+            gverts[gvn + 2] = { grx0, gry0, grz0, gpr, gpg, gpb, ga }
+            gverts[gvn + 3] = { rx,   ry,   rz,   gpr, gpg, gpb, ga }
+            gverts[gvn + 4] = { lx,   ly,   lz,   gpr, gpg, gpb, ga }
+            gvn = gvn + 4
+        end
+        glx0, gly0, glz0, grx0, gry0, grz0 = lx, ly, lz, rx, ry, rz
+    end
+    if gvn >= 4 then obj.drawpoly(gverts, 4, 1.0) end
+end
+
+if #vis_pts < 2 then if not guide_on then obj.alpha = 0.0 end; return end
+
+local function eval_width(frac)
+    if frac <= 0.5 then
+        local k = frac * 2.0
+        return w0 + (wm - w0) * k
+    else
+        local k = (frac - 0.5) * 2.0
+        return wm + (w1 - wm) * k
+    end
+end
+
+local function is_dash_on(sf)
+    if dash_iv <= 0.01 then return true end
+    local ph = (sf * (100.0 / dash_iv)) % 1.0
+    return ph >= dash_gap
+end
+
+if draw_m == 0 or draw_m == 2 then
+    local verts, vn = {}, 0
+    for ci = 1, copies do
+        local c_ang0 = (copies > 1) and ((ci - 1) / copies * 2.0 * math_pi) or 0.0
+        local c_rad  = (copies > 1) and spread or 0.0
+        local nx, ny, nz = 0.0, 1.0, 0.0
+        local bx, by, bz = 0.0, 0.0, 1.0
+        local lx0, ly0, lz0, rx0, ry0, rz0, cr0, cg0, cb0, ca0
+        local has_prev = false
+
+        for i = 1, #vis_pts do
+            local p = vis_pts[i]
+            local tx, ty, tz = p.tx, p.ty, p.tz
+            if i == 1 then
+                local ux, uy, uz = 0.0, 0.0, 1.0
+                if math_abs(tz) > 0.92 then ux, uy, uz = 0.0, 1.0, 0.0 end
+                nx, ny, nz = norm3(cross3(tx, ty, tz, ux, uy, uz))
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            else
+                local dotn = nx * tx + ny * ty + nz * tz
+                nx, ny, nz = norm3(nx - tx * dotn, ny - ty * dotn, nz - tz * dotn)
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            end
+            local ang_c = c_ang0 + p.t * twist_r
+            local cc, cs = math_cos(ang_c), math_sin(ang_c)
+            local px = p.x + (nx * cc + bx * cs) * c_rad
+            local py = p.y + (ny * cc + by * cs) * c_rad
+            local pz = p.z + (nz * cc + bz * cs) * c_rad
+
+            local hw = eval_width(p.t) * 0.5
+            local snx, sny, snz = nx, ny, nz
+            if not is3d then
+                snx, sny, snz = -ty, tx, 0.0
+            end
+            local lx, ly, lz = px - snx * hw, py - sny * hw, pz - snz * hw
+            local rx, ry, rz = px + snx * hw, py + sny * hw, pz + snz * hw
+
+            local cr = r2 + (r1 - r2) * p.t
+            local cg = g2 + (g1 - g2) * p.t
+            local cb = b2 + (b1 - b2) * p.t
+            local ca = (1.0 - afade) + afade * p.t
+            if ca < 0.0 then ca = 0.0 elseif ca > 1.0 then ca = 1.0 end
+
+            local on_d = is_dash_on(p.sf)
+            if has_prev and on_d then
+                local pr0, pg0, pb0 = cr0 * ca0, cg0 * ca0, cb0 * ca0
+                local pr1, pg1, pb1 = cr * ca, cg * ca, cb * ca
+                verts[vn + 1] = { lx0, ly0, lz0, pr0, pg0, pb0, ca0 }
+                verts[vn + 2] = { rx0, ry0, rz0, pr0, pg0, pb0, ca0 }
+                verts[vn + 3] = { rx,  ry,  rz,  pr1, pg1, pb1, ca  }
+                verts[vn + 4] = { lx,  ly,  lz,  pr1, pg1, pb1, ca  }
+                vn = vn + 4
+            end
+            lx0, ly0, lz0, rx0, ry0, rz0 = lx, ly, lz, rx, ry, rz
+            cr0, cg0, cb0, ca0 = cr, cg, cb, ca
+            has_prev = on_d
+        end
+    end
+    if vn >= 4 then
+        obj.drawpoly(verts, 4, 1.0)
+    elseif draw_m == 0 then
+        obj.alpha = 0.0
+    end
+end
+
+if draw_m == 1 or draw_m == 2 then
+    local base_sz = math_max(4, math_min(256, math_floor(math_max(w0, math_max(wm, w1)) * 2.0 + 0.5)))
+    local function pack_hex(rr, gg, bb)
+        local ri = math_max(0, math_min(255, math_floor(rr * 255.0 + 0.5)))
+        local gi = math_max(0, math_min(255, math_floor(gg * 255.0 + 0.5)))
+        local bi = math_max(0, math_min(255, math_floor(bb * 255.0 + 0.5)))
+        return ri * 65536 + gi * 256 + bi
+    end
+    local last_hex = -1
+    local function ensure_fig(hex_c)
+        if hex_c ~= last_hex and raw_type(obj.load) == "function" then
+            obj.load("figure", fig_name, hex_c, base_sz)
+            last_hex = hex_c
+        end
+    end
+    if billb and raw_type(obj.setoption) == "function" then
+        obj.setoption("billboard", 3)
+    end
+    local stride_s = (draw_m == 2) and math_max(1, math_floor(#vis_pts / 16)) or 1
+    local stamps_drawn = 0
+    for ci = 1, copies do
+        local c_ang0 = (copies > 1) and ((ci - 1) / copies * 2.0 * math_pi) or 0.0
+        local c_rad  = (copies > 1) and spread or 0.0
+        local nx, ny, nz = 0.0, 1.0, 0.0
+        local bx, by, bz = 0.0, 0.0, 1.0
+        for i = 1, #vis_pts do
+            local p = vis_pts[i]
+            local tx, ty, tz = p.tx, p.ty, p.tz
+            if i == 1 then
+                local ux, uy, uz = 0.0, 0.0, 1.0
+                if math_abs(tz) > 0.92 then ux, uy, uz = 0.0, 1.0, 0.0 end
+                nx, ny, nz = norm3(cross3(tx, ty, tz, ux, uy, uz))
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            else
+                local dotn = nx * tx + ny * ty + nz * tz
+                nx, ny, nz = norm3(nx - tx * dotn, ny - ty * dotn, nz - tz * dotn)
+                bx, by, bz = norm3(cross3(tx, ty, tz, nx, ny, nz))
+            end
+            if ((i - 1) % stride_s) == 0 and is_dash_on(p.sf) then
+                local ang_c = c_ang0 + p.t * twist_r
+                local cc, cs = math_cos(ang_c), math_sin(ang_c)
+                local px = p.x + (nx * cc + bx * cs) * c_rad
+                local py = p.y + (ny * cc + by * cs) * c_rad
+                local pz = p.z + (nz * cc + bz * cs) * c_rad
+                local qt = math_floor(p.t * 31.0 + 0.5) / 31.0
+                local cr = r2 + (r1 - r2) * qt
+                local cg = g2 + (g1 - g2) * qt
+                local cb = b2 + (b1 - b2) * qt
+                ensure_fig(pack_hex(cr, cg, cb))
+                local wcur = eval_width(p.t) * ((draw_m == 2) and 1.35 or 1.0)
+                local sc = math_max(0.02, wcur / math_max(base_sz, 1.0))
+                local ca = math_max(0.0, math_min(1.0, (1.0 - afade) + afade * p.t))
+                local rz = (not billb) and (math_atan2(p.ty, p.tx) * (180.0 / math_pi)) or 0.0
+                obj.draw(px, py, pz, sc, ca, 0.0, 0.0, rz)
+                stamps_drawn = stamps_drawn + 1
+            end
+        end
+    end
+    if draw_m == 2 then
+        local ph = vis_pts[#vis_pts]
+        ensure_fig(pack_hex(r1, g1, b1))
+        local sc_h = math_max(0.05, (math_max(w1, 4.0) * 1.8) / math_max(base_sz, 1.0))
+        obj.draw(ph.x, ph.y, ph.z, sc_h, 1.0, 0.0, 0.0, 0.0)
+        stamps_drawn = stamps_drawn + 1
+    end
+    if draw_m == 1 and stamps_drawn == 0 then
+        obj.alpha = 0.0
+    end
+end
+    end)(p2_timing_scope)
 end

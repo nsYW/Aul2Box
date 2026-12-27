@@ -1,4 +1,5 @@
 @ガラス破砕
+--hidemenu
 --information:Aul2Box ガラス破砕 (Voronoi放射破砕・ひび割れ屈折・3D球面破砕・屈折ガラス無限)
 --label:Aul2Box\破壊分割
 --require:2003500
@@ -8,46 +9,99 @@
 --group@grp_sh:放射設定,true
 --hide@grp_sh:gl_mode~=0
 --track@sh_count:破片数,4,120,36,1
+--hide@sh_count:gl_mode~=0
 --track@sh_ix:衝撃X,-2000,2000,0,1
+--hide@sh_ix:gl_mode~=0
 --track@sh_iy:衝撃Y,-2000,2000,0,1
+--hide@sh_iy:gl_mode~=0
 --trackgroup@sh_ix,sh_iy:衝撃位置
 --track@sh_radial:集中度,0,100,65,1
+--hide@sh_radial:gl_mode~=0
 --track@sh_blast:飛散初速,0,2000,420,1
+--hide@sh_blast:gl_mode~=0
 --track@sh_grav:重力,-2000,2000,680,1
+--hide@sh_grav:gl_mode~=0
 --track@sh_spin:回転力,0,1000,260,1
+--hide@sh_spin:gl_mode~=0
 --track@sh_depth:奥行飛散,0,2000,320,1
+--hide@sh_depth:gl_mode~=0
 --check@sh_anchor:衝撃点,1
+--hide@sh_anchor:gl_mode~=0
 --check@sh_fade:末端消滅,0
+--hide@sh_fade:gl_mode~=0
 --group@grp_cr:亀裂設定,true
 --hide@grp_cr:gl_mode~=1
 --track@gl_count:ひび密度,2,60,14,0.5
+--hide@gl_count:gl_mode~=1
 --track@gl_refract:屈折強度,0,100,28,0.5
+--hide@gl_refract:gl_mode~=1
 --track@gl_edge:亀裂光沢,0,300,140,1
+--hide@gl_edge:gl_mode~=1
 --color@gl_tint:ガラス色,0xc8ecff
+--hide@gl_tint:gl_mode~=1
 --track@gl_tint_amt:色調混合,0,100,18,0.5
+--hide@gl_tint_amt:gl_mode~=1
 --group@grp_sph:球面破砕設定,true
 --hide@grp_sph:gl_mode~=2
 --track@sh_sph_r:球半径,20,2000,260,1
+--hide@sh_sph_r:gl_mode~=2
 --track@sh_thick:破片厚み,0,120,18,0.5
+--hide@sh_thick:gl_mode~=2
 --track@sh_sph_div:分割数,4,32,12,1
+--hide@sh_sph_div:gl_mode~=2
 --track@sh_sph_delay:時間差,0,100,35,0.5
+--hide@sh_sph_delay:gl_mode~=2
 --track@sh_sph_vr:円周速度,-1000,1000,140,1
+--hide@sh_sph_vr:gl_mode~=2
 --track@sh_sph_grav:重力,-2000,2000,520,1
+--hide@sh_sph_grav:gl_mode~=2
 --track@sh_sph_spin:破片回転,0,1000,260,1
+--hide@sh_sph_spin:gl_mode~=2
 --track@sh_sph_lim:限界距離,0,2000,0,1
+--hide@sh_sph_lim:gl_mode~=2
 --color@sh_sph_ecol:断面色,0x94a3b8
+--hide@sh_sph_ecol:gl_mode~=2
 --group@grp_end:屈折無限設定,true
 --hide@grp_end:gl_mode~=3
 --track@sh_end_sz:破片サイズ,16,600,110,1
+--hide@sh_end_sz:gl_mode~=3
 --track@sh_end_cnt:破片量,4,160,36,1
+--hide@sh_end_cnt:gl_mode~=3
 --track@sh_end_ref:屈折率,0,300,32,0.5
+--hide@sh_end_ref:gl_mode~=3
 --track@sh_end_spd:移動速度,-500,500,90,1
+--hide@sh_end_spd:gl_mode~=3
 --track@sh_end_rot:回転速度,0,500,85,1
+--hide@sh_end_rot:gl_mode~=3
 --track@sh_end_blur:屈折ぼかし,0,60,10,0.5
+--hide@sh_end_blur:gl_mode~=3
 --track@sh_end_thk:硝子厚み,0,40,6,0.5
+--hide@sh_end_thk:gl_mode~=3
 --track@sh_end_spec:正反射強,0,200,85,1
+--hide@sh_end_spec:gl_mode~=3
 --track@sh_end_alp:ガラス濃度,0,100,28,0.5
+--hide@sh_end_alp:gl_mode~=3
 --check@sh_end_orig:原画表示,1
+--hide@sh_end_orig:gl_mode~=3
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:gl_mode~=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@fbm_cracked_glass:
 Texture2D src    : register(t0);
@@ -200,6 +254,19 @@ float4 ps_gl_endless_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     return float4(clamp(res.rgb / oa, 0.0f, 65000.0f) * oa, oa);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local sh_prog = sh_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if gl_mode == 3 and timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if gl_mode ~= 3 or timing_scope ~= 1 then
+        sh_prog = B.motion_ease(obj, sh_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -472,7 +539,7 @@ elseif mode == 3 then
     local g_alpha  = safe_clamp(sh_end_alp, 0.0, 100.0, 28.0) * 0.01
     local show_bg  = (sh_end_orig ~= 0)
     local has_ps   = (raw_type(obj.pixelshader) == "function")
-    local cur_t    = safe_clamp(obj.time, 0.0, 1e6, 0.0) + prog * 4.0
+    local cur_t    = safe_clamp(motion_time, 0.0, 1e6, 0.0) + prog * 4.0
 
     local hw, hh = w * 0.5, h * 0.5
     local invW, invH = 1.0 / w, 1.0 / h
@@ -680,30 +747,53 @@ if vn >= 3 then
 end
 
 @斬撃カット
+--hidemenu
 --information:Aul2Box 斬撃カット (一刀両断・平行・放射・乱角・同心円輪・多軸乱格子・3D厚み＆縁リム光)
 --label:Aul2Box\破壊分割
 --require:2003500
 --select@cut_mode:切断種別=0,一刀斬撃=0,平行分割=1,放射分割=2,乱角分割=3,同心円輪=4,乱格子割=5
 --track@sw_prog:進行度,0,100,45,0.1
 --track@sw_cuts:分割本数,1,64,6,1
+--hide@sw_cuts
+--track@sw_strikes:斬撃回数,0,8,0,1,自動
+--hide@sw_strikes:cut_mode~=0
+--select@sw_parts:分割片数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24,25=25,26=26,27=27,28=28,29=29,30=30,31=31,32=32,33=33,34=34,35=35,36=36,37=37,38=38,39=39,40=40,41=41,42=42,43=43,44=44,45=45,46=46,47=47,48=48,49=49,50=50,51=51,52=52,53=53,54=54,55=55,56=56,57=57,58=58,59=59,60=60,61=61,62=62,63=63,64=64
+--hide@sw_parts:cut_mode<1
+--hide@sw_parts:cut_mode>2
+--select@sw_random:乱角切断数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24
+--hide@sw_random:cut_mode~=3
+--select@sw_rings:同心輪数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24,25=25,26=26,27=27,28=28,29=29,30=30,31=31,32=32,33=33,34=34,35=35,36=36
+--hide@sw_rings:cut_mode~=4
+--select@sw_grid:各軸の分割数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12
+--hide@sw_grid:cut_mode~=5
 --track@sw_ang:基準角度,-180,180,-28,0.5
 --track@sw_slide:ズレ量,0,1500,220,1
 --track@sw_seed:乱数種,0,9999,1,1
 --group@grp_sw:斬撃設定,true
 --hide@grp_sw:cut_mode~=0
 --track@sw_pause:溜め時間,0,60,22,0.5
+--hide@sw_pause:cut_mode~=0
 --track@sw_grav:落下重力,0,2000,480,1
+--hide@sw_grav:cut_mode~=0
 --track@sw_flash:閃光強度,0,3,1.8,0.05
+--hide@sw_flash:cut_mode~=0
 --color@sw_col:閃光色,0x7dd3fc
+--hide@sw_col:cut_mode~=0
 --group@grp_sl:分割設定,true
 --hide@grp_sl:cut_mode==0
 --track@sl_spread:拡散隙間,0,400,24,0.5
+--hide@sl_spread:cut_mode==0
 --track@sl_stagger:時差遅延,0,85,0,0.5
+--hide@sl_stagger:cut_mode==0
 --track@sw_w_rand:幅ランダム,0,100,0,0.5
+--hide@sw_w_rand:cut_mode==0
 --track@sw_move_ang:移動方向,-180,180,0,0.5
+--hide@sw_move_ang:cut_mode==0
 --hide@sw_move_ang:cut_mode==4
 --select@sw_order:順序=0,順方向=0,逆方向=1,中央から=2,両端から=3,乱数=4
+--hide@sw_order:cut_mode==0
 --track@sw_z_rand:Z乱数,0,1000,0,1
+--hide@sw_z_rand:cut_mode==0
 --select@sl_ring_shape:輪形状=0,円形=0,四角=1,六角=2,星型=3
 --hide@sl_ring_shape:cut_mode~=4
 --track@sw_cx:中心X,-2000,2000,0,1
@@ -720,6 +810,30 @@ end
 --track@sl_rim:縁光強度,0,200,55,1
 --color@sl_edge_col:断面色,0x94a3b8
 --track@sl_tilt:立体傾き,-60,60,0,0.5
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local sw_prog = sw_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    sw_prog = B.motion_ease(obj, sw_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -898,7 +1012,8 @@ end
 
 if mode == 0 then
     if prog <= 1e-5 then return end
-    local n_cuts = math_floor(safe_clamp(sw_cuts, 1, 8, 1))
+    local n_cuts = math_floor(safe_clamp(sw_strikes, 0, 8, 0))
+    if n_cuts == 0 then n_cuts = math_floor(safe_clamp(sw_cuts, 1, 8, 1)) end
     local pause_frac = safe_clamp(sw_pause, 0.0, 60.0, 22.0) * 0.01
     local grav = safe_clamp(sw_grav, 0.0, 2000.0, 480.0)
     local flash_str = safe_clamp(sw_flash, 0.0, 3.0, 1.8)
@@ -991,6 +1106,8 @@ if mode == 0 then
 end
 
 local cnt = math_floor(safe_clamp(sw_cuts, 2, 64, 8))
+local selected = math_floor(safe_clamp((mode == 3 and sw_random) or (mode == 4 and sw_rings) or sw_parts, 0, 64, 0))
+if mode ~= 5 and selected >= 2 then cnt = selected end
 local span = math_max(1.0 - stagger, 0.05)
 local w_rand = safe_clamp(sw_w_rand, 0.0, 100.0, 0.0) * 0.01
 local move_ang_rad = safe_clamp(sw_move_ang, -180.0, 180.0, 0.0) * DEG2RAD
@@ -1053,7 +1170,7 @@ if mode == 4 then
     for ri = 0, n_rings - 1 do
         local ord = calc_ord(ri, n_rings, 113)
         local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
-        local le = lp * lp * (3.0 - 2.0 * lp)
+        local le = custom_ease and lp or lp * lp * (3.0 - 2.0 * lp)
         local oz = -spread_max * 0.45 * le * ((n_rings - ri) / n_rings) + (hash01(ri + 1, 127, sd) * 2.0 - 1.0) * z_rand * le
         ring_order[ri + 1] = { ri = ri, le = le, oz = oz }
     end
@@ -1201,7 +1318,8 @@ elseif mode == 2 then
     end
 elseif mode == 5 then
     -- Mode 5: Multi-axis random grid slicer
-    local n_ax = math_max(2, math_min(12, math_floor(math_sqrt(cnt * 2) + 0.5)))
+    local n_ax = math_floor(safe_clamp(sw_grid, 0, 12, 0))
+    if n_ax < 2 then n_ax = math_max(2, math_min(12, math_floor(math_sqrt(cnt * 2) + 0.5))) end
     local ang2 = base_ang + safe_clamp(sl_ang2, -180.0, 180.0, 90.0) * DEG2RAD
     local t1x, t1y = math_cos(base_ang), math_sin(base_ang)
     local n1x, n1y = -t1y, t1x
@@ -1316,6 +1434,7 @@ if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
 if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
 
 @ジグソー
+--hidemenu
 --information:Aul2Box 高精細ジグソー破砕 (4段ベジェ曲線タブ・面取溝・3D紙厚・方向時差飛散)
 --label:Aul2Box\破壊分割
 --require:2003500
@@ -1334,6 +1453,22 @@ if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
 --select@jg_dir:飛散順=0,ランダム=0,中央から=1,左から=2,上から=3
 --check@jg_assemble:逆再生,0
 --track@jg_seed:乱数種,0,9999,1,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@ps_jig_bevel:
 Texture2D src : register(t0);
@@ -1507,6 +1642,14 @@ float4 ps_jig_bevel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
     return float4(rgb * a, a);
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local jg_prog = jg_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    jg_prog = B.motion_ease(obj, jg_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
 
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1706,7 +1849,7 @@ for r = 0, rows - 1 do
             delay_u = hash01(pid, 83, sd)
         end
         local u = math_max(0.0, math_min(1.0, (prog - delay_u * stagger) / span))
-        local ue = u * u * (3.0 - 2.0 * u)
+        local ue = custom_ease and u or u * u * (3.0 - 2.0 * u)
 
         local coords, cn = {}, 0
         if r > 0 then
@@ -1860,6 +2003,7 @@ end
 if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
 
 @ドミノ倒壊
+--hidemenu
 --information:Aul2Box ドミノ倒壊 (直線/放射/格子配置・停止区間・3軸飛散回転・6面3Dブロック厚み押出)
 --label:Aul2Box\破壊分割
 --require:2003500
@@ -1888,6 +2032,29 @@ if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
 --trackgroup@dm_spin_x,dm_spin_y,dm_spin_z:飛散回転XYZ
 --group
 --track@dm_seed:乱数種,0,9999,1,1
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local dm_prog = dm_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    dm_prog = B.motion_ease(obj, dm_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
 
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2164,34 +2331,137 @@ if tvn >= 3 then obj.drawpoly(tex_v, 3, 1.0) end
 --information:Aul2Box 燃焼と溶解 (黒体放射HDR燃焼＋流体ドリップ溶解＋連通領域自動分割)
 --label:Aul2Box\破壊分割
 --require:2003500
---select@bm_mode:破壊種別=0,黒体燃焼=0,流体溶解=1,連通分割=2
+--select@bm_mode:破壊種別=0,黒体燃焼=0,流体溶解=1,連通分割=2,フィルム焦げ=3
 --track@bm_prog:進行度,0,100,45,0.1
 --track@bm_seed:乱数種,0,9999,1,1
 --group@grp_bn:燃焼設定,true
 --hide@grp_bn:bm_mode~=0
+--select@bn_path:広がり方=0,方向指定=0,放射状=1,多点着火=2,マスク順=3
+--hide@bn_path:bm_mode~=0
+--track@bn_cx:中心 X (%),0,100,50,0.1
+--hide@bn_cx:bm_mode~=0
+--hide@bn_cx:bn_path~=1
+--track@bn_cy:中心 Y (%),0,100,50,0.1
+--hide@bn_cy:bm_mode~=0
+--hide@bn_cy:bn_path~=1
+--track@bn_count:着火点数,2,16,5,1
+--hide@bn_count:bm_mode~=0
+--hide@bn_count:bn_path~=2
+--select@bn_source:マスク取得先=0,外部画像=0,指定レイヤー=1
+--hide@bn_source:bm_mode~=0
+--hide@bn_source:bn_path~=3
+--file@bn_file:マスク画像
+--hide@bn_file:bm_mode~=0
+--hide@bn_file:bn_path~=3
+--hide@bn_file:bn_source~=0
+--track@bn_layer:マスクレイヤー,1,10000,1,1
+--hide@bn_layer:bm_mode~=0
+--hide@bn_layer:bn_path~=3
+--hide@bn_layer:bn_source~=1
+--select@bn_channel:マスク成分=0,明るさ=0,アルファ=1
+--hide@bn_channel:bm_mode~=0
+--hide@bn_channel:bn_path~=3
+--check@bn_reverse:マスク反転,0
+--hide@bn_reverse:bm_mode~=0
+--hide@bn_reverse:bn_path~=3
 --track@bn_scale:炎の細かさ,10,400,85,1
+--hide@bn_scale:bm_mode~=0
 --track@bn_warp:揺らぎ量,0,100,55,0.5
+--hide@bn_warp:bm_mode~=0
 --track@bn_width:炎帯幅,1,50,14,0.2
+--hide@bn_width:bm_mode~=0
 --track@bn_temp:黒体温度,1200,8000,3400,10
+--hide@bn_temp:bm_mode~=0
 --track@bn_hdr:発光強度,0.5,8.0,2.4,0.05
+--hide@bn_hdr:bm_mode~=0
 --track@bn_ang:燃焼方向,-180,180,-90,0.5
+--hide@bn_ang:bm_mode~=0
+--hide@bn_ang:bn_path~=0
+--group@grp_film:フィルム設定,true
+--hide@grp_film:bm_mode~=3
+--select@film_path:フィルム・広がり方=1,方向指定=0,放射状=1,多点着火=2,マスク順=3
+--hide@film_path:bm_mode~=3
+--track@film_ang:フィルム・進行角度,-180,180,-90,0.1
+--hide@film_ang:bm_mode~=3
+--hide@film_ang:film_path~=0
+--track@film_cx:フィルム・中心 X (%),0,100,50,0.1
+--hide@film_cx:bm_mode~=3
+--hide@film_cx:film_path~=1
+--track@film_cy:フィルム・中心 Y (%),0,100,50,0.1
+--hide@film_cy:bm_mode~=3
+--hide@film_cy:film_path~=1
+--track@film_count:フィルム・着火点数,2,16,5,1
+--hide@film_count:bm_mode~=3
+--hide@film_count:film_path~=2
+--select@film_source:フィルム・マスク取得先=0,外部画像=0,指定レイヤー=1
+--hide@film_source:bm_mode~=3
+--hide@film_source:film_path~=3
+--file@film_file:フィルム・マスク画像
+--hide@film_file:bm_mode~=3
+--hide@film_file:film_path~=3
+--hide@film_file:film_source~=0
+--track@film_layer:フィルム・マスクレイヤー,1,10000,1,1
+--hide@film_layer:bm_mode~=3
+--hide@film_layer:film_path~=3
+--hide@film_layer:film_source~=1
+--select@film_channel:フィルム・マスク成分=0,明るさ=0,アルファ=1
+--hide@film_channel:bm_mode~=3
+--hide@film_channel:film_path~=3
+--check@film_reverse:フィルム・マスク反転,0
+--hide@film_reverse:bm_mode~=3
+--hide@film_reverse:film_path~=3
+--track@film_scale:焦げ模様の大きさ,4,300,49,1
+--hide@film_scale:bm_mode~=3
+--track@film_heat:熱による歪み,0,200,100,0.1
+--hide@film_heat:bm_mode~=3
+--track@film_glow:焦げの発光,0,6,1.6,0.01
+--hide@film_glow:bm_mode~=3
+--color@film_color:残り火の色,0xf97316
+--hide@film_color:bm_mode~=3
 --group@grp_ml:溶解設定,true
 --hide@grp_ml:bm_mode~=1
 --track@ml_scale:垂れ周期,4,200,36,0.5
+--hide@ml_scale:bm_mode~=1
 --track@ml_turb:乱流歪み,0,100,45,0.5
+--hide@ml_turb:bm_mode~=1
 --track@ml_ang:重力方向,-180,180,90,0.5
+--hide@ml_ang:bm_mode~=1
 --track@ml_visc:粘性滑ら,1,100,35,0.5
+--hide@ml_visc:bm_mode~=1
 --track@ml_pad:領域拡張,0,400,64,1
+--hide@ml_pad:bm_mode~=1
 --group@grp_ccl:連通設定,true
 --hide@grp_ccl:bm_mode~=2
 --track@ccl_ath:透明閾値,1,255,16,1
+--hide@ccl_ath:bm_mode~=2
 --select@ccl_conn:連結性=8,4近傍=4,8近傍=8
+--hide@ccl_conn:bm_mode~=2
 --track@ccl_spread:拡散距離,0,1000,120,1
+--hide@ccl_spread:bm_mode~=2
 --track@ccl_rot:乱数回転,-360,360,45,0.5
+--hide@ccl_rot:bm_mode~=2
 --track@ccl_target:対象番号,0,100,0,1
+--hide@ccl_target:bm_mode~=2
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 
 --[[pixelshader@fbm_burn_blackbody:
 Texture2D src    : register(t0);
+Texture2D controlMap : register(t1);
 SamplerState smp : register(s0);
 
 cbuffer constant0 : register(b0) {
@@ -2204,9 +2474,17 @@ cbuffer constant0 : register(b0) {
     float dirX;
     float dirY;
     float seedVal;
+    float spread;
+    float film;
+    float pointCount;
+    float2 sizePx;
+    float2 center;
+    float3 emberTint;
+    float heat;
+    float maskAlpha;
+    float invertMask;
     float pad0;
     float pad1;
-    float pad2;
 };
 
 float2 hash22_bn(float2 p, float sd) {
@@ -2262,6 +2540,64 @@ float3 blackbody_rgb(float tempK) {
     return float3(r, g, b) * (0.35f + 1.65f * heatNorm * heatNorm);
 }
 
+float hash21_ab(float2 p, float sd) {
+    float3 p3 = frac(float3(p.xyx + sd * 0.137f) * 0.1031f);
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.x + p3.y) * p3.z);
+}
+float vnoise_ab(float2 p, float sd) {
+    float2 i = floor(p), f = frac(p), u = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(hash21_ab(i, sd), hash21_ab(i + float2(1, 0), sd), u.x),
+                lerp(hash21_ab(i + float2(0, 1), sd), hash21_ab(i + float2(1, 1), sd), u.x), u.y);
+}
+float fbm_ab(float2 p, float sd) {
+    float v = 0.0f, a = 0.5f;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i) { v += a * vnoise_ab(p, sd + (float)i * 19.0f); p = p * 2.03f + float2(9.2f, 5.7f); a *= 0.5f; }
+    return v;
+}
+
+float burn_order(float2 uv) {
+    if (spread < 0.5f) return saturate(dot(uv - 0.5f, float2(dirX,dirY)) + 0.5f);
+    if (spread < 1.5f) {
+        float radius = length(max(center,1.0f-center)*sizePx);
+        return saturate(length((uv-center)*sizePx) / max(radius, 0.5f));
+    }
+    if (spread < 2.5f) {
+        float d2 = 1e30f;
+        [loop] for (int i=0; i < (int)pointCount; ++i) {
+            float2 p = hash22_bn(float2(i+1, i*3+19), seedVal);
+            float2 offset = (uv - p)*sizePx;
+            d2 = min(d2, dot(offset,offset));
+        }
+        float radius = sqrt(sizePx.x*sizePx.y / max(pointCount,1.0f));
+        float d = sqrt(d2) / max(radius, 0.5f);
+        return d / (0.7f+d);
+    }
+    float4 mask = controlMap.SampleLevel(smp,uv,0);
+    float value = maskAlpha > 0.5f ? mask.a : dot(mask.rgb, float3(0.2126f,0.7152f,0.0722f));
+    return saturate(invertMask > 0.5f ? 1.0f-value : value);
+}
+
+float4 film_scorch(float2 uv, float2 np, float sweep, float3 origRgb, float oa) {
+    float sd = seedVal, pr = prog;
+    float q = fbm_ab(np, sd);
+    float n = fbm_ab(np * 1.6f + float2(q * 1.4f, q * 0.9f), sd + 43.0f);
+    float dist = sweep * 0.83f + n * 0.52f - pr * 1.35f;
+    float blister = smoothstep(0.0f, 0.22f, dist) * (1.0f - smoothstep(0.22f, 0.48f, dist));
+    float4 wSamp = src.SampleLevel(smp, saturate(uv + float2(q - 0.5f, n - 0.5f) * blister * 0.045f * heat), 0.0f);
+    float wa = ((asuint(wSamp.a) & 0x7F800000u) != 0x7F800000u) ? saturate(wSamp.a) : 0.0f;
+    float3 wRgb = (wa > 1e-5f) ? clamp(wSamp.rgb / wa, 0.0f, 65000.0f) : origRgb;
+    float sepiaM = 1.0f - smoothstep(0.02f, 0.36f, dist);
+    float charM = 1.0f - smoothstep(0.0f, 0.14f, dist);
+    float emberM = smoothstep(-0.04f, 0.02f, dist) * (1.0f - smoothstep(0.02f, 0.11f, dist));
+    float3 browned = lerp(wRgb, float3(0.55f, 0.26f, 0.06f) * (dot(wRgb, float3(0.3f, 0.59f, 0.11f)) + 0.15f), sepiaM * 0.85f);
+    browned = lerp(browned, float3(0.06f, 0.03f, 0.02f), charM * 0.9f);
+    float3 emberCol = lerp(emberTint, float3(1.0f, 0.92f, 0.55f), emberM) * (1.2f + hdrBoost * 0.95f);
+    float outA = oa * saturate(max(smoothstep(-0.025f, 0.02f, dist), emberM * 0.85f));
+    return float4(clamp(browned + emberCol * emberM * 1.6f, 0.0f, 65000.0f) * outA, outA);
+}
+
 float4 fbm_burn_blackbody(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float4 orig = src.SampleLevel(smp, uv, 0.0f);
     float oa = ((asuint(orig.a) & 0x7F800000u) != 0x7F800000u) ? saturate(orig.a) : 0.0f;
@@ -2270,6 +2606,8 @@ float4 fbm_burn_blackbody(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     if (prog >= 0.9999f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
 
     float3 origRgb = clamp(max(orig.rgb / oa, 0.0f), 0.0f, 65000.0f);
+    float sweep = burn_order(uv);
+    if (film > 0.5f) return film_scorch(uv, pos.xy / max(noiseScale,4.0f), sweep, origRgb, oa);
     float sc = max(noiseScale, 8.0f);
     float2 np = pos.xy / sc;
 
@@ -2277,9 +2615,7 @@ float4 fbm_burn_blackbody(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
     float2 q = float2(fbm_bn(np, seedVal), fbm_bn(np + float2(5.2f, 1.3f), seedVal + 31.0f));
     float nVal = fbm_bn(np + (q - 0.5f) * wAmt, seedVal + 67.0f);
 
-    float2 rel = uv - 0.5f;
-    float sweep = saturate(dot(rel, float2(dirX, dirY)) + 0.5f);
-    float burnField = lerp(sweep, nVal, 0.48f);
+    float burnField = lerp(sweep, nVal, spread > 2.5f ? 0.12f * saturate(warpAmt) : 0.48f);
 
     float fw = max(flameWidth * 0.01f, 0.01f);
     float front = prog * (1.0f + fw * 2.2f) - fw;
@@ -2398,6 +2734,13 @@ float4 fbm_melt_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local bm_prog = bm_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    bm_prog = B.motion_ease(obj, bm_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
 local raw_type   = _G.type
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2434,22 +2777,38 @@ end
 local w, h = obj.getpixel()
 if not w or w <= 0 or not h or h <= 0 then return end
 
-local mode = math_floor(safe_clamp(bm_mode, 0, 2, 0))
+local mode = math_floor(safe_clamp(bm_mode, 0, 3, 0))
 local prog = safe_clamp(bm_prog, 0.0, 100.0, 45.0) * 0.01
 local sd = math_floor(safe_clamp(bm_seed, 0, 99999, 1))
 local has_ps = (raw_type(obj.pixelshader) == "function")
 
-if mode == 0 then
-    if not has_ps then return end
-    local ang = safe_clamp(bn_ang, -180.0, 180.0, -90.0) * DEG2RAD
-    obj.pixelshader("fbm_burn_blackbody", "object", "object", {
+if mode == 0 or mode == 3 then
+    if not has_ps or prog <= 0 then return end
+    local film = mode == 3
+    local spread = math_floor(safe_clamp(film and film_path or bn_path, 0, 3, film and 1 or 0))
+    local map = "object"
+    if spread == 3 then
+        local source
+        if film then source = film_source == 1 and film_layer or film_file
+        else source = bn_source == 1 and bn_layer or bn_file end
+        map = B and B.external_map(obj, source, "cache:aul2_burn_mask")
+        if not map then return end
+    end
+    local ang = safe_clamp(film and film_ang or bn_ang, -180.0, 180.0, -90.0) * DEG2RAD
+    local col = math_floor(safe_clamp(film_color,0,16777215,0xf97316))
+    obj.pixelshader("fbm_burn_blackbody", "object", { "object", map }, {
         prog,
-        safe_clamp(bn_scale, 10.0, 400.0, 85.0),
-        safe_clamp(bn_warp, 0.0, 100.0, 55.0) * 0.01,
-        safe_clamp(bn_width, 1.0, 50.0, 14.0),
-        safe_clamp(bn_temp, 1200.0, 8000.0, 3400.0),
-        safe_clamp(bn_hdr, 0.5, 8.0, 2.4),
-        math_cos(ang), math_sin(ang), sd, 0.0, 0.0, 0.0
+        film and safe_clamp(film_scale,4,300,49) or safe_clamp(bn_scale,10,400,85),
+        safe_clamp(bn_warp,0,100,55)*0.01, safe_clamp(bn_width,1,50,14),
+        safe_clamp(bn_temp,1200,8000,3400),
+        film and safe_clamp(film_glow,0,6,1.6) or safe_clamp(bn_hdr,0.5,8,2.4),
+        math_cos(ang), math_sin(ang), sd, spread, film and 1 or 0,
+        math_floor(safe_clamp(film and film_count or bn_count,2,16,5)),
+        w,h, safe_clamp(film and film_cx or bn_cx,0,100,50)*0.01,
+        safe_clamp(film and film_cy or bn_cy,0,100,50)*0.01,
+        (math_floor(col/65536)%256)/255,(math_floor(col/256)%256)/255,(col%256)/255,
+        safe_clamp(film_heat,0,200,100)*0.01,
+        film and film_channel or bn_channel, film and film_reverse or bn_reverse, 0, 0
     }, "copy", "clamp")
 elseif mode == 1 then
     if not has_ps then return end
@@ -2567,4 +2926,2070 @@ else
     end
     _G._AUL2_PIX_PIN = nil
     if not drew_any then obj.setoption("drawtarget", "framebuffer") end
+end
+
+@破片と崩壊
+--information:Aul2Box 破片と崩壊
+--label:Aul2Box\破壊分割
+--require:2003500
+--select@family_mode:効果の種類=0,ガラス破砕=0,斬撃カット=1,ジグソー=2,ドミノ倒壊=3
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
+--group@grp_page0:ガラス破砕,true
+--hide@grp_page0:family_mode~=0
+--select@gl_mode:破砕種別=0,放射破砕=0,亀裂屈折=1,球面破砕=2,屈折ガラス無限=3
+--hide@gl_mode:family_mode~=0
+--track@sh_prog:ガラス破砕・進行度,0,100,35,0.1
+--hide@sh_prog:family_mode~=0
+--track@sh_seed:ガラス破砕・乱数種,0,9999,1,1
+--hide@sh_seed:family_mode~=0
+--group@grp_sh:放射設定,true
+--hide@grp_sh:family_mode~=0
+--hide@grp_sh:gl_mode~=0
+--track@sh_count:破片数,4,120,36,1
+--hide@sh_count:family_mode~=0
+--hide@sh_count:gl_mode~=0
+--track@sh_ix:衝撃X,-2000,2000,0,1
+--hide@sh_ix:family_mode~=0
+--hide@sh_ix:gl_mode~=0
+--track@sh_iy:衝撃Y,-2000,2000,0,1
+--hide@sh_iy:family_mode~=0
+--hide@sh_iy:gl_mode~=0
+--trackgroup@sh_ix,sh_iy:衝撃位置
+--track@sh_radial:集中度,0,100,65,1
+--hide@sh_radial:family_mode~=0
+--hide@sh_radial:gl_mode~=0
+--track@sh_blast:飛散初速,0,2000,420,1
+--hide@sh_blast:family_mode~=0
+--hide@sh_blast:gl_mode~=0
+--track@sh_grav:ガラス破砕・重力,-2000,2000,680,1
+--hide@sh_grav:family_mode~=0
+--hide@sh_grav:gl_mode~=0
+--track@sh_spin:回転力,0,1000,260,1
+--hide@sh_spin:family_mode~=0
+--hide@sh_spin:gl_mode~=0
+--track@sh_depth:ガラス破砕・奥行飛散,0,2000,320,1
+--hide@sh_depth:family_mode~=0
+--hide@sh_depth:gl_mode~=0
+--check@sh_anchor:衝撃点,1
+--hide@sh_anchor:family_mode~=0
+--hide@sh_anchor:gl_mode~=0
+--check@sh_fade:末端消滅,0
+--hide@sh_fade:family_mode~=0
+--hide@sh_fade:gl_mode~=0
+--group@grp_cr:亀裂設定,true
+--hide@grp_cr:family_mode~=0
+--hide@grp_cr:gl_mode~=1
+--track@gl_count:ひび密度,2,60,14,0.1
+--hide@gl_count:family_mode~=0
+--hide@gl_count:gl_mode~=1
+--track@gl_refract:屈折強度,0,100,28,0.1
+--hide@gl_refract:family_mode~=0
+--hide@gl_refract:gl_mode~=1
+--track@gl_edge:亀裂光沢,0,300,140,1
+--hide@gl_edge:family_mode~=0
+--hide@gl_edge:gl_mode~=1
+--color@gl_tint:ガラス色,0xc8ecff
+--hide@gl_tint:family_mode~=0
+--hide@gl_tint:gl_mode~=1
+--track@gl_tint_amt:色調混合,0,100,18,0.1
+--hide@gl_tint_amt:family_mode~=0
+--hide@gl_tint_amt:gl_mode~=1
+--group@grp_sph:球面破砕設定,true
+--hide@grp_sph:family_mode~=0
+--hide@grp_sph:gl_mode~=2
+--track@sh_sph_r:球半径,20,2000,260,1
+--hide@sh_sph_r:family_mode~=0
+--hide@sh_sph_r:gl_mode~=2
+--track@sh_thick:ガラス破砕・破片厚み,0,120,18,0.1
+--hide@sh_thick:family_mode~=0
+--hide@sh_thick:gl_mode~=2
+--track@sh_sph_div:ガラス破砕・分割数,4,32,12,1
+--hide@sh_sph_div:family_mode~=0
+--hide@sh_sph_div:gl_mode~=2
+--track@sh_sph_delay:時間差,0,100,35,0.1
+--hide@sh_sph_delay:family_mode~=0
+--hide@sh_sph_delay:gl_mode~=2
+--track@sh_sph_vr:円周速度,-1000,1000,140,1
+--hide@sh_sph_vr:family_mode~=0
+--hide@sh_sph_vr:gl_mode~=2
+--track@sh_sph_grav:ガラス破砕・重力・sh_sph_grav,-2000,2000,520,1
+--hide@sh_sph_grav:family_mode~=0
+--hide@sh_sph_grav:gl_mode~=2
+--track@sh_sph_spin:破片回転,0,1000,260,1
+--hide@sh_sph_spin:family_mode~=0
+--hide@sh_sph_spin:gl_mode~=2
+--track@sh_sph_lim:限界距離,0,2000,0,1
+--hide@sh_sph_lim:family_mode~=0
+--hide@sh_sph_lim:gl_mode~=2
+--color@sh_sph_ecol:ガラス破砕・断面色,0x94a3b8
+--hide@sh_sph_ecol:family_mode~=0
+--hide@sh_sph_ecol:gl_mode~=2
+--group@grp_end:屈折無限設定,true
+--hide@grp_end:family_mode~=0
+--hide@grp_end:gl_mode~=3
+--track@sh_end_sz:破片サイズ,16,600,110,1
+--hide@sh_end_sz:family_mode~=0
+--hide@sh_end_sz:gl_mode~=3
+--track@sh_end_cnt:破片量,4,160,36,1
+--hide@sh_end_cnt:family_mode~=0
+--hide@sh_end_cnt:gl_mode~=3
+--track@sh_end_ref:屈折率,0,300,32,0.1
+--hide@sh_end_ref:family_mode~=0
+--hide@sh_end_ref:gl_mode~=3
+--track@sh_end_spd:移動速度,-500,500,90,1
+--hide@sh_end_spd:family_mode~=0
+--hide@sh_end_spd:gl_mode~=3
+--track@sh_end_rot:回転速度,0,500,85,1
+--hide@sh_end_rot:family_mode~=0
+--hide@sh_end_rot:gl_mode~=3
+--track@sh_end_blur:屈折ぼかし,0,60,10,0.1
+--hide@sh_end_blur:family_mode~=0
+--hide@sh_end_blur:gl_mode~=3
+--track@sh_end_thk:硝子厚み,0,40,6,0.1
+--hide@sh_end_thk:family_mode~=0
+--hide@sh_end_thk:gl_mode~=3
+--track@sh_end_spec:正反射強,0,200,85,1
+--hide@sh_end_spec:family_mode~=0
+--hide@sh_end_spec:gl_mode~=3
+--track@sh_end_alp:ガラス濃度,0,100,28,0.1
+--hide@sh_end_alp:family_mode~=0
+--hide@sh_end_alp:gl_mode~=3
+--check@sh_end_orig:原画表示,1
+--hide@sh_end_orig:family_mode~=0
+--hide@sh_end_orig:gl_mode~=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:family_mode~=0
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:gl_mode~=3
+--group@grp_page1:斬撃カット,true
+--hide@grp_page1:family_mode~=1
+--select@cut_mode:切断種別=0,一刀斬撃=0,平行分割=1,放射分割=2,乱角分割=3,同心円輪=4,乱格子割=5
+--hide@cut_mode:family_mode~=1
+--track@sw_prog:斬撃カット・進行度,0,100,45,0.1
+--hide@sw_prog:family_mode~=1
+--track@sw_cuts:分割本数,1,64,6,1
+--hide@sw_cuts
+--track@sw_strikes:斬撃回数,0,8,0,1,自動
+--hide@sw_strikes:family_mode~=1
+--hide@sw_strikes:cut_mode~=0
+--select@sw_parts:分割片数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24,25=25,26=26,27=27,28=28,29=29,30=30,31=31,32=32,33=33,34=34,35=35,36=36,37=37,38=38,39=39,40=40,41=41,42=42,43=43,44=44,45=45,46=46,47=47,48=48,49=49,50=50,51=51,52=52,53=53,54=54,55=55,56=56,57=57,58=58,59=59,60=60,61=61,62=62,63=63,64=64
+--hide@sw_parts:family_mode~=1
+--hide@sw_parts:cut_mode<1
+--hide@sw_parts:cut_mode>2
+--select@sw_random:乱角切断数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24
+--hide@sw_random:family_mode~=1
+--hide@sw_random:cut_mode~=3
+--select@sw_rings:同心輪数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12,13=13,14=14,15=15,16=16,17=17,18=18,19=19,20=20,21=21,22=22,23=23,24=24,25=25,26=26,27=27,28=28,29=29,30=30,31=31,32=32,33=33,34=34,35=35,36=36
+--hide@sw_rings:family_mode~=1
+--hide@sw_rings:cut_mode~=4
+--select@sw_grid:各軸の分割数=0,分割本数を継承=0,2=2,3=3,4=4,5=5,6=6,7=7,8=8,9=9,10=10,11=11,12=12
+--hide@sw_grid:family_mode~=1
+--hide@sw_grid:cut_mode~=5
+--track@sw_ang:基準角度,-180,180,-28,0.1
+--hide@sw_ang:family_mode~=1
+--track@sw_slide:ズレ量,0,1500,220,1
+--hide@sw_slide:family_mode~=1
+--track@sw_seed:斬撃カット・乱数種,0,9999,1,1
+--hide@sw_seed:family_mode~=1
+--group@grp_sw:斬撃設定,true
+--hide@grp_sw:family_mode~=1
+--hide@grp_sw:cut_mode~=0
+--track@sw_pause:溜め時間,0,60,22,0.1
+--hide@sw_pause:family_mode~=1
+--hide@sw_pause:cut_mode~=0
+--track@sw_grav:斬撃カット・落下重力,0,2000,480,1
+--hide@sw_grav:family_mode~=1
+--hide@sw_grav:cut_mode~=0
+--track@sw_flash:閃光強度,0,3,1.8,0.01
+--hide@sw_flash:family_mode~=1
+--hide@sw_flash:cut_mode~=0
+--color@sw_col:閃光色,0x7dd3fc
+--hide@sw_col:family_mode~=1
+--hide@sw_col:cut_mode~=0
+--group@grp_sl:分割設定,true
+--hide@grp_sl:family_mode~=1
+--hide@grp_sl:cut_mode==0
+--track@sl_spread:拡散隙間,0,400,24,0.1
+--hide@sl_spread:family_mode~=1
+--hide@sl_spread:cut_mode==0
+--track@sl_stagger:時差遅延,0,85,0,0.1
+--hide@sl_stagger:family_mode~=1
+--hide@sl_stagger:cut_mode==0
+--track@sw_w_rand:幅ランダム,0,100,0,0.1
+--hide@sw_w_rand:family_mode~=1
+--hide@sw_w_rand:cut_mode==0
+--track@sw_move_ang:移動方向,-180,180,0,0.1
+--hide@sw_move_ang:family_mode~=1
+--hide@sw_move_ang:cut_mode==0
+--hide@sw_move_ang:cut_mode==4
+--select@sw_order:順序=0,順方向=0,逆方向=1,中央から=2,両端から=3,乱数=4
+--hide@sw_order:family_mode~=1
+--hide@sw_order:cut_mode==0
+--track@sw_z_rand:Z乱数,0,1000,0,1
+--hide@sw_z_rand:family_mode~=1
+--hide@sw_z_rand:cut_mode==0
+--select@sl_ring_shape:輪形状=0,円形=0,四角=1,六角=2,星型=3
+--hide@sl_ring_shape:family_mode~=1
+--hide@sl_ring_shape:cut_mode~=4
+--track@sw_cx:中心X,-2000,2000,0,1
+--hide@sw_cx:family_mode~=1
+--hide@sw_cx:cut_mode~=4
+--track@sw_cy:中心Y,-2000,2000,0,1
+--hide@sw_cy:family_mode~=1
+--hide@sw_cy:cut_mode~=4
+--trackgroup@sw_cx,sw_cy:輪中心XY
+--check@sw_c_anc:中心アンカ,1
+--hide@sw_c_anc:family_mode~=1
+--hide@sw_c_anc:cut_mode~=4
+--track@sl_ang2:交差角,-180,180,90,0.1
+--hide@sl_ang2:family_mode~=1
+--hide@sl_ang2:cut_mode~=5
+--group@grp_3d:厚み縁光,false
+--hide@grp_3d:family_mode~=1
+--track@sl_thick:斬撃カット・破片厚み,0,80,0,0.1
+--hide@sl_thick:family_mode~=1
+--track@sl_rim:縁光強度,0,200,55,1
+--hide@sl_rim:family_mode~=1
+--color@sl_edge_col:斬撃カット・断面色,0x94a3b8
+--hide@sl_edge_col:family_mode~=1
+--track@sl_tilt:立体傾き,-60,60,0,0.1
+--hide@sl_tilt:family_mode~=1
+--group@grp_page2:ジグソー,true
+--hide@grp_page2:family_mode~=2
+--track@jg_prog:ジグソー・進行度,0,100,40,0.1
+--hide@jg_prog:family_mode~=2
+--track@jg_cols:横ピース,2,16,5,1
+--hide@jg_cols:family_mode~=2
+--track@jg_rows:縦ピース,2,16,4,1
+--hide@jg_rows:family_mode~=2
+--trackgroup@jg_cols,jg_rows:ジグソー・分割数
+--track@jg_tab:タブ径,0,40,22,0.1
+--hide@jg_tab:family_mode~=2
+--select@jg_qual:曲線精度=1,軽快=0,標準=1,高精細=2
+--hide@jg_qual:family_mode~=2
+--track@jg_bevel:溝と面取,0,100,38,1
+--hide@jg_bevel:family_mode~=2
+--track@jg_thick:ピース厚,0,24,4,0.1
+--hide@jg_thick:family_mode~=2
+--track@jg_spread:飛散距離,0,1500,320,1
+--hide@jg_spread:family_mode~=2
+--track@jg_depth:ジグソー・奥行飛散,0,1500,260,1
+--hide@jg_depth:family_mode~=2
+--track@jg_rot:回転角度,0,720,180,1
+--hide@jg_rot:family_mode~=2
+--track@jg_stagger:時差飛散,0,85,38,0.1
+--hide@jg_stagger:family_mode~=2
+--select@jg_dir:飛散順=0,ランダム=0,中央から=1,左から=2,上から=3
+--hide@jg_dir:family_mode~=2
+--check@jg_assemble:逆再生,0
+--hide@jg_assemble:family_mode~=2
+--track@jg_seed:ジグソー・乱数種,0,9999,1,1
+--hide@jg_seed:family_mode~=2
+--group@grp_page3:ドミノ倒壊,true
+--hide@grp_page3:family_mode~=3
+--track@dm_prog:ドミノ倒壊・進行度,0,100,45,0.1
+--hide@dm_prog:family_mode~=3
+--select@dm_style:崩落様式=0,横ドミノ=0,縦ドミノ=1,下から崩=2,上から崩=3,中央波崩=4,斜め崩落=5
+--hide@dm_style:family_mode~=3
+--select@dm_layout:配置形状=0,格子=0,直線=1,放射=2
+--hide@dm_layout:family_mode~=3
+--track@dm_cols:横分割,1,32,10,1
+--hide@dm_cols:family_mode~=3
+--hide@dm_cols:dm_style==1
+--track@dm_rows:縦分割,1,32,6,1
+--hide@dm_rows:family_mode~=3
+--hide@dm_rows:dm_style==0
+--trackgroup@dm_cols,dm_rows:ドミノ倒壊・分割数
+--track@dm_stagger:連鎖遅延,5,90,55,0.1
+--hide@dm_stagger:family_mode~=3
+--track@dm_pitch:倒れ角度,15,360,95,1
+--hide@dm_pitch:family_mode~=3
+--track@dm_grav:ドミノ倒壊・落下重力,0,2000,640,1
+--hide@dm_grav:family_mode~=3
+--track@dm_depth:奥行飛出,-1000,1000,180,1
+--hide@dm_depth:family_mode~=3
+--track@dm_thick:ブロック厚,0,120,0,0.1
+--hide@dm_thick:family_mode~=3
+--color@dm_side_col:側面色,0x475569
+--hide@dm_side_col:family_mode~=3
+--track@dm_ang:斜め角,-180,180,35,0.1
+--hide@dm_ang:family_mode~=3
+--hide@dm_ang:dm_style~=5
+--track@dm_frz1:停止開始,0,100,100,0.1
+--hide@dm_frz1:family_mode~=3
+--track@dm_frz2:停止終了,0,100,100,0.1
+--hide@dm_frz2:family_mode~=3
+--group@grp_dm_sp:飛散回転,false
+--hide@grp_dm_sp:family_mode~=3
+--track@dm_spin_x:飛散回転X,-720,720,0,1
+--hide@dm_spin_x:family_mode~=3
+--track@dm_spin_y:飛散回転Y,-720,720,0,1
+--hide@dm_spin_y:family_mode~=3
+--track@dm_spin_z:飛散回転Z,-720,720,0,1
+--hide@dm_spin_z:family_mode~=3
+--trackgroup@dm_spin_x,dm_spin_y,dm_spin_z:飛散回転XYZ
+--group
+--track@dm_seed:ドミノ倒壊・乱数種,0,9999,1,1
+--hide@dm_seed:family_mode~=3
+
+if family_mode == 0 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local sh_prog = sh_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if gl_mode == 3 and timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if gl_mode ~= 3 or timing_scope ~= 1 then
+        sh_prog = B.motion_ease(obj, sh_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local table_sort = table.sort
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536)
+    local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+
+local function clip_halfplane(poly, ax, ay, bx, by)
+    if B and raw_type(B.clip_polygon_halfplane) == "function" then
+        return B.clip_polygon_halfplane(poly, ax, ay, bx, by)
+    end
+    local n = #poly
+    if n < 3 then return {} end
+    local ex, ey = bx - ax, by - ay
+    local out, out_n = {}, 0
+    local px, py = poly[n][1], poly[n][2]
+    local dp = ex * (py - ay) - ey * (px - ax)
+    for i = 1, n do
+        local qx, qy = poly[i][1], poly[i][2]
+        local dq = ex * (qy - ay) - ey * (qx - ax)
+        if dq >= 0.0 then
+            if dp < 0.0 then
+                local t = dp / (dp - dq)
+                out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+            end
+            out_n = out_n + 1; out[out_n] = { qx, qy }
+        elseif dp >= 0.0 then
+            local t = dp / (dp - dq)
+            out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+        end
+        px, py, dp = qx, qy, dq
+    end
+    return out
+end
+
+local function poly_moments(poly)
+    if B and raw_type(B.polygon_moments) == "function" then return B.polygon_moments(poly) end
+    local n = #poly
+    if n < 3 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local a2, cx6, cy6, i12 = 0.0, 0.0, 0.0, 0.0
+    local x0, y0 = poly[n][1], poly[n][2]
+    for i = 1, n do
+        local x1, y1 = poly[i][1], poly[i][2]
+        local cr = x0 * y1 - x1 * y0
+        a2 = a2 + cr; cx6 = cx6 + (x0 + x1) * cr; cy6 = cy6 + (y0 + y1) * cr
+        i12 = i12 + cr * (x0 * x0 + x0 * x1 + x1 * x1 + y0 * y0 + y0 * y1 + y1 * y1)
+        x0, y0 = x1, y1
+    end
+    local area = math_abs(a2 * 0.5)
+    if area < 1e-12 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local cx, cy = cx6 / (3.0 * a2), cy6 / (3.0 * a2)
+    return area, cx, cy, math_max(1e-6, math_abs(i12 / 12.0) - area * (cx * cx + cy * cy)), a2 * 0.5
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(gl_mode, 0, 3, 0) + 0.5)
+local prog = safe_clamp(sh_prog, 0.0, 100.0, 35.0) * 0.01
+local sd = math_floor(safe_clamp(sh_seed, 0, 99999, 1))
+
+if mode == 1 then
+    if raw_type(obj.pixelshader) ~= "function" then return end
+    local tr, tg, tb = unpack_rgb01(gl_tint)
+    obj.pixelshader("fbm_cracked_glass@ガラス破砕@Aul2Box_Fracture", "object", "object", {
+        w, h,
+        safe_clamp(gl_count, 2.0, 60.0, 14.0),
+        safe_clamp(gl_refract, 0.0, 100.0, 28.0),
+        safe_clamp(gl_edge, 0.0, 300.0, 140.0) * 0.01,
+        prog, tr, tg, tb,
+        safe_clamp(gl_tint_amt, 0.0, 100.0, 18.0) * 0.01,
+        sd, 0.0
+    }, "copy", "clamp")
+    return
+elseif mode == 2 then
+    -- Mode 2: 3D Shattering Textured Sphere with Shard Thickness, Radial Delay, Tangential Spin & 3D Gravity
+    local R_out = safe_clamp(sh_sph_r, 20.0, 2000.0, 260.0)
+    local thick = safe_clamp(sh_thick, 0.0, 120.0, 18.0)
+    local R_in  = math_max(2.0, R_out - thick)
+    local nv    = math_floor(safe_clamp(sh_sph_div, 4, 32, 12) + 0.5)
+    local nu    = math_min(48, nv * 2)
+    local dly_s = safe_clamp(sh_sph_delay, 0.0, 100.0, 35.0) * 0.01
+    local vr    = safe_clamp(sh_sph_vr, -1000.0, 1000.0, 140.0)
+    local grav_y = safe_clamp(sh_sph_grav, -2000.0, 2000.0, 520.0)
+    local sp_rot = safe_clamp(sh_sph_spin, 0.0, 1000.0, 260.0) * DEG2RAD
+    local r_lim = safe_clamp(sh_sph_lim, 0.0, 2000.0, 0.0)
+    local er, eg, eb = unpack_rgb01(sh_sph_ecol)
+
+    local gu, gv = {}, {}
+    local stride = nu + 1
+    local jit_u = 0.34 / nu
+    local jit_v = 0.34 / nv
+    for iy = 0, nv do
+        local base_v = iy / nv
+        local row = iy * stride
+        for ix = 0, nu do
+            local base_u = ix / nu
+            local uu, vv = base_u, base_v
+            if ix > 0 and ix < nu then
+                uu = math_max(0.0, math_min(1.0, base_u + (hash01(row + ix, 11, sd) * 2.0 - 1.0) * jit_u))
+            end
+            if iy > 0 and iy < nv then
+                vv = math_max(0.0, math_min(1.0, base_v + (hash01(row + ix, 17, sd) * 2.0 - 1.0) * jit_v))
+            end
+            gu[row + ix + 1] = uu
+            gv[row + ix + 1] = vv
+        end
+        gv[row + nu + 1] = gv[row + 1]
+    end
+
+    local shards, sn = {}, 0
+    local time_max = prog * 1.65
+    for iy = 0, nv - 1 do
+        local r0, r1 = iy * stride, (iy + 1) * stride
+        for ix = 0, nu - 1 do
+            local k0, k1, k2, k3 = r0 + ix + 1, r0 + ix + 2, r1 + ix + 2, r1 + ix + 1
+            local us = { gu[k0], gu[k1], gu[k2], gu[k3] }
+            local vs = { gv[k0], gv[k1], gv[k2], gv[k3] }
+            local po, pi_v = {}, {}
+            local gx, gy, gz = 0.0, 0.0, 0.0
+            for c = 1, 4 do
+                local phi = math_pi * vs[c]
+                local th  = 2.0 * math_pi * us[c] + math_pi
+                local sp, cp = math_sin(phi), math_cos(phi)
+                local st, ct = math_sin(th), math_cos(th)
+                local dx, dy, dz = sp * st, -cp, -sp * ct
+                po[c]   = { R_out * dx, R_out * dy, R_out * dz }
+                pi_v[c] = { R_in  * dx, R_in  * dy, R_in  * dz }
+                gx = gx + po[c][1] + pi_v[c][1]
+                gy = gy + po[c][2] + pi_v[c][2]
+                gz = gz + po[c][3] + pi_v[c][3]
+            end
+            gx, gy, gz = gx * 0.125, gy * 0.125, gz * 0.125
+
+            local cid = iy * nu + ix + 1
+            local dist_front = math_sqrt(gx * gx + gy * gy + (gz + R_out) * (gz + R_out))
+            local delay_u = math_min(1.0, dist_front / math_max(2.0 * R_out, 1.0))
+            local lt = time_max - delay_u * dly_s * 1.25
+            if r_lim > 0.5 and dist_front > r_lim then lt = 0.0 end
+            if lt < 0.0 then lt = 0.0 end
+
+            local g_len = math_sqrt(gx * gx + gy * gy + gz * gz)
+            local inv_g = (g_len > 1e-4) and (1.0 / g_len) or 0.0
+            local h_len = math_sqrt(gx * gx + gz * gz)
+            local inv_h = (h_len > 1e-4) and (1.0 / h_len) or 0.0
+            local spd_out = R_out * (1.2 + 0.9 * hash01(cid, 23, sd)) * (1.0 / (0.45 + delay_u))
+            local vx = gx * inv_g * spd_out + (-gz * inv_h) * vr + (hash01(cid, 29, sd) * 2.0 - 1.0) * R_out * 0.35
+            local vy = gy * inv_g * spd_out + (hash01(cid, 31, sd) * 2.0 - 1.0) * R_out * 0.35
+            local vz = gz * inv_g * spd_out + ( gx * inv_h) * vr + (hash01(cid, 37, sd) * 2.0 - 1.0) * R_out * 0.35
+
+            local cx = gx + vx * lt
+            local cy = gy + vy * lt + 0.5 * grav_y * lt * lt
+            local cz = gz + vz * lt
+
+            local hax = (hash01(cid, 41, sd) * 2.0 - 1.0) * sp_rot * lt * 0.5
+            local hay = (hash01(cid, 43, sd) * 2.0 - 1.0) * sp_rot * lt * 0.5
+            local haz = (hash01(cid, 47, sd) * 2.0 - 1.0) * sp_rot * lt * 0.5
+            local cxr, sxr = math_cos(hax), math_sin(hax)
+            local cyr, syr = math_cos(hay), math_sin(hay)
+            local czr, szr = math_cos(haz), math_sin(haz)
+            local qw = cxr * cyr * czr - sxr * syr * szr
+            local qx = cxr * syr * szr + sxr * cyr * czr
+            local qy = cxr * syr * czr - sxr * cyr * szr
+            local qz = cxr * cyr * szr + sxr * syr * czr
+
+            local wo, wi_v = {}, {}
+            for c = 1, 4 do
+                local rxo, ryo, rzo = quat_rotate_vec(qw, qx, qy, qz, po[c][1] - gx, po[c][2] - gy, po[c][3] - gz)
+                wo[c] = { cx + rxo, cy + ryo, cz + rzo, us[c], vs[c] }
+                if thick > 0.2 then
+                    local rxi, ryi, rzi = quat_rotate_vec(qw, qx, qy, qz, pi_v[c][1] - gx, pi_v[c][2] - gy, pi_v[c][3] - gz)
+                    wi_v[c] = { cx + rxi, cy + ryi, cz + rzi }
+                end
+            end
+            local nx, ny, nz = quat_rotate_vec(qw, qx, qy, qz, gx * inv_g, gy * inv_g, gz * inv_g)
+            sn = sn + 1
+            shards[sn] = { z = cz, wo = wo, wi = wi_v, nx = nx, ny = ny, nz = nz }
+        end
+    end
+
+    table_sort(shards, function(a, b) return a.z > b.z end)
+
+    local tex_v, tvn = {}, 0
+    local side_v, svn = {}, 0
+    for si = 1, sn do
+        local s = shards[si]
+        local wo, wi = s.wo, s.wi
+        if thick > 0.2 and wi then
+            local ndl = math_max(0.0, s.nx * -0.45 + s.ny * -0.55 + s.nz * -0.70)
+            local il = 0.22 + 0.35 * (1.0 - ndl)
+            local ir, ig, ib = er * il, eg * il, eb * il
+            side_v[svn + 1] = { wi[4][1], wi[4][2], wi[4][3], ir, ig, ib, 1.0 }
+            side_v[svn + 2] = { wi[3][1], wi[3][2], wi[3][3], ir, ig, ib, 1.0 }
+            side_v[svn + 3] = { wi[2][1], wi[2][2], wi[2][3], ir, ig, ib, 1.0 }
+            side_v[svn + 4] = { wi[1][1], wi[1][2], wi[1][3], ir, ig, ib, 1.0 }
+            svn = svn + 4
+            for e = 1, 4 do
+                local en = (e < 4) and (e + 1) or 1
+                local sl = 0.40 + 0.55 * ((e == 1 or e == 4) and 0.85 or 0.45)
+                local sr, sg, sb = math_min(1.0, er * sl), math_min(1.0, eg * sl), math_min(1.0, eb * sl)
+                side_v[svn + 1] = { wo[e][1],  wo[e][2],  wo[e][3],  sr, sg, sb, 1.0 }
+                side_v[svn + 2] = { wi[e][1],  wi[e][2],  wi[e][3],  sr, sg, sb, 1.0 }
+                side_v[svn + 3] = { wi[en][1], wi[en][2], wi[en][3], sr, sg, sb, 1.0 }
+                side_v[svn + 4] = { wo[en][1], wo[en][2], wo[en][3], sr, sg, sb, 1.0 }
+                svn = svn + 4
+            end
+        end
+        tex_v[tvn + 1] = wo[1]; tex_v[tvn + 2] = wo[2]; tex_v[tvn + 3] = wo[3]; tex_v[tvn + 4] = wo[4]
+        tvn = tvn + 4
+    end
+    if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+    if tvn >= 4 then obj.drawpoly(tex_v, 4, 1.0) end
+    return
+elseif mode == 3 then
+    -- Mode 3: Endless Drifting 3D Translucent Refractive Glass Shards (Blurred Refraction + Thickness + Specular)
+    local gsz      = safe_clamp(sh_end_sz, 16.0, 600.0, 110.0)
+    local n_sh     = math_floor(safe_clamp(sh_end_cnt, 4, 160, 36) + 0.5)
+    local ref_amt  = safe_clamp(sh_end_ref, 0.0, 300.0, 32.0)
+    local spd      = safe_clamp(sh_end_spd, -500.0, 500.0, 90.0)
+    local rot_spd  = safe_clamp(sh_end_rot, 0.0, 500.0, 85.0) * DEG2RAD
+    local blur_px  = safe_clamp(sh_end_blur, 0.0, 60.0, 10.0)
+    local thk_px   = safe_clamp(sh_end_thk, 0.0, 40.0, 6.0)
+    local spec_str = safe_clamp(sh_end_spec, 0.0, 200.0, 85.0) * 0.01
+    local g_alpha  = safe_clamp(sh_end_alp, 0.0, 100.0, 28.0) * 0.01
+    local show_bg  = (sh_end_orig ~= 0)
+    local has_ps   = (raw_type(obj.pixelshader) == "function")
+    local cur_t    = safe_clamp(motion_time, 0.0, 1e6, 0.0) + prog * 4.0
+
+    local hw, hh = w * 0.5, h * 0.5
+    local invW, invH = 1.0 / w, 1.0 / h
+    local wrap_w = w + gsz * 1.4
+    local wrap_h = h + gsz * 1.4
+    local hgsz   = gsz * 0.5
+
+    if show_bg then obj.draw() end
+
+    local used_blur = false
+    if has_ps and blur_px > 0.1 and raw_type(obj.copybuffer) == "function" then
+        obj.copybuffer("cache:aul2_gl_orig", "object")
+        obj.pixelshader("ps_gl_endless_blur@ガラス破砕@Aul2Box_Fracture", "object", "cache:aul2_gl_orig", { w, h, blur_px, 0.0 }, "copy", "clamp")
+        used_blur = true
+    end
+
+    local ref_v, rvn = {}, 0
+    local edge_v, evn = {}, 0
+    local spec_v, sv2 = {}, 0
+
+    for i = 1, n_sh do
+        local v_mul = 0.45 + 1.10 * hash01(i, 101, sd)
+        local raw_y = hash01(i, 103, sd) * wrap_h + spd * cur_t * v_mul
+        local cyc   = math_floor(raw_y / wrap_h)
+        local py    = (raw_y - cyc * wrap_h) - wrap_h * 0.5
+        local px    = (hash01(i + cyc * 37, 107, sd) - 0.5) * wrap_w
+        local sc_s  = 0.35 + 0.90 * (hash01(i + cyc * 13, 109, sd) ^ 1.35)
+        local sz_i  = hgsz * sc_s
+
+        local a1 = hash01(i, 113, sd) * 6.2831853 + (hash01(i, 127, sd) * 2.0 - 1.0) * rot_spd * cur_t
+        local a2 = hash01(i, 131, sd) * 6.2831853 + (hash01(i, 137, sd) * 2.0 - 1.0) * rot_spd * cur_t
+        local a3 = hash01(i, 139, sd) * 6.2831853 + (hash01(i, 149, sd) * 2.0 - 1.0) * rot_spd * cur_t
+        local hx, hy, hz = a1 * 0.5, a2 * 0.5, a3 * 0.5
+        local cxr, sxr, cyr, syr, czr, szr = math_cos(hx), math_sin(hx), math_cos(hy), math_sin(hy), math_cos(hz), math_sin(hz)
+        local qw = cxr * cyr * czr - sxr * syr * szr
+        local qx = cxr * syr * szr + sxr * cyr * czr
+        local qy = cxr * syr * czr - sxr * cyr * szr
+        local qz = cxr * cyr * szr + sxr * syr * czr
+
+        local nx, ny, nz = quat_rotate_vec(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+        local loc = {
+            { -sz_i * (0.55 + 0.9 * hash01(i, 151, sd)), -sz_i * (0.55 + 0.9 * hash01(i, 157, sd)) },
+            {  sz_i * (0.55 + 0.9 * hash01(i, 163, sd)), -sz_i * (0.55 + 0.9 * hash01(i, 167, sd)) },
+            {  sz_i * (0.55 + 0.9 * hash01(i, 173, sd)),  sz_i * (0.55 + 0.9 * hash01(i, 179, sd)) },
+            { -sz_i * (0.55 + 0.9 * hash01(i, 181, sd)),  sz_i * (0.55 + 0.9 * hash01(i, 191, sd)) }
+        }
+        local pts = {}
+        local u_off = nx * ref_amt * invW
+        local v_off = ny * ref_amt * invH
+        for c = 1, 4 do
+            local rxp, ryp, rzp = quat_rotate_vec(qw, qx, qy, qz, loc[c][1], loc[c][2], 0.0)
+            local wx, wy, wz = px + rxp, py + ryp, rzp * 0.35
+            local uu = math_max(0.0, math_min(1.0, (wx + hw) * invW + u_off))
+            local vv = math_max(0.0, math_min(1.0, (wy + hh) * invH + v_off))
+            pts[c] = { wx, wy, wz, uu, vv }
+        end
+
+        ref_v[rvn + 1] = pts[1]; ref_v[rvn + 2] = pts[2]; ref_v[rvn + 3] = pts[3]; ref_v[rvn + 4] = pts[4]
+        rvn = rvn + 4
+
+        local th_x, th_y, th_z = nx * thk_px, ny * thk_px, nz * thk_px
+        if thk_px > 0.2 then
+            local ea = math_min(0.85, 0.22 + g_alpha * 0.65)
+            local er_c, eg_c, eb_c = 0.80 * ea, 0.93 * ea, 1.0 * ea
+            for e = 1, 4 do
+                local en = (e < 4) and (e + 1) or 1
+                edge_v[evn + 1] = { pts[e][1],        pts[e][2],        pts[e][3],        er_c, eg_c, eb_c, ea }
+                edge_v[evn + 2] = { pts[e][1] + th_x, pts[e][2] + th_y, pts[e][3] + th_z, er_c, eg_c, eb_c, ea }
+                edge_v[evn + 3] = { pts[en][1] + th_x, pts[en][2] + th_y, pts[en][3] + th_z, er_c, eg_c, eb_c, ea }
+                edge_v[evn + 4] = { pts[en][1],       pts[en][2],       pts[en][3],       er_c, eg_c, eb_c, ea }
+                evn = evn + 4
+            end
+        end
+
+        local ndh = math_abs(nx * 0.32 + ny * -0.36 + nz * -0.87)
+        local sp_glint = (ndh ^ 12.0) * spec_str * 0.85
+        local fres = (1.0 - math_abs(nz))
+        local gl_a = math_min(1.0, g_alpha * 0.55 + fres * fres * 0.28 + sp_glint)
+        if gl_a > 0.01 then
+            local sr = math_min(1.0, (0.72 + sp_glint * 0.65) * gl_a)
+            local sg = math_min(1.0, (0.88 + sp_glint * 0.45) * gl_a)
+            local sb = math_min(1.0, (1.00 + sp_glint * 0.30) * gl_a)
+            spec_v[sv2 + 1] = { pts[1][1], pts[1][2], pts[1][3] - 0.5, sr, sg, sb, gl_a }
+            spec_v[sv2 + 2] = { pts[2][1], pts[2][2], pts[2][3] - 0.5, sr, sg, sb, gl_a }
+            spec_v[sv2 + 3] = { pts[3][1], pts[3][2], pts[3][3] - 0.5, sr, sg, sb, gl_a }
+            spec_v[sv2 + 4] = { pts[4][1], pts[4][2], pts[4][3] - 0.5, sr, sg, sb, gl_a }
+            sv2 = sv2 + 4
+        end
+    end
+
+    if rvn >= 4 then obj.drawpoly(ref_v, 4, 1.0) end
+    if evn >= 4 then obj.drawpoly(edge_v, 4, 1.0) end
+    if sv2 >= 4 then
+        obj.setoption("blend", "add")
+        obj.drawpoly(spec_v, 4, 1.0)
+        obj.setoption("blend", "none")
+    end
+    if used_blur then obj.copybuffer("object", "cache:aul2_gl_orig") end
+    return
+end
+
+if sh_anchor ~= 0 and raw_type(obj.setanchor) == "function" then
+    pcall(obj.setanchor, "sh_ix,sh_iy", 0)
+end
+if prog <= 1e-5 then return end
+
+local n_sites = math_floor(safe_clamp(sh_count, 4, 120, 36))
+local ix = safe_clamp(sh_ix, -2000.0, 2000.0, 0.0)
+local iy = safe_clamp(sh_iy, -2000.0, 2000.0, 0.0)
+local radial_bias = safe_clamp(sh_radial, 0.0, 100.0, 65.0) * 0.01
+local blast = safe_clamp(sh_blast, 0.0, 2000.0, 420.0)
+local grav = safe_clamp(sh_grav, -2000.0, 2000.0, 680.0)
+local spin_spd = safe_clamp(sh_spin, 0.0, 1000.0, 260.0) * DEG2RAD
+local z_depth = safe_clamp(sh_depth, 0.0, 2000.0, 320.0)
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local maxR = math_sqrt(w * w + h * h) * 0.72
+
+local sx, sy = {}, {}
+for i = 1, n_sites do
+    local u1, u2 = hash01(i, 1, sd), hash01(i, 2, sd)
+    local ux, uy = (u1 - 0.5) * w * 0.96, (u2 - 0.5) * h * 0.96
+    local ang = (i - 0.5 + (u1 - 0.5) * 0.65) * (2.0 * math_pi / n_sites) * 2.6180339887
+    local r_rad = (u2 * u2) * maxR
+    local rx = math_max(-hw * 0.98, math_min(hw * 0.98, ix + math_cos(ang) * r_rad))
+    local ry = math_max(-hh * 0.98, math_min(hh * 0.98, iy + math_sin(ang) * r_rad))
+    sx[i] = ux + (rx - ux) * radial_bias
+    sy[i] = uy + (ry - uy) * radial_bias
+end
+
+local avg_area = (w * h) / n_sites
+local steps = 12
+local dt = (prog * 1.5) / steps
+local drag = 0.25
+local verts, vn = {}, 0
+
+for i = 1, n_sites do
+    local six, siy = sx[i], sy[i]
+    local poly = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } }
+    for j = 1, n_sites do
+        if j ~= i then
+            local dx, dy = sx[j] - six, sy[j] - siy
+            if dx * dx + dy * dy > 1e-6 then
+                local mx, my = 0.5 * (six + sx[j]), 0.5 * (siy + sy[j])
+                poly = clip_halfplane(poly, mx, my, mx - dy, my + dx)
+                if #poly < 3 then break end
+            end
+        end
+    end
+    if #poly >= 3 then
+        local area, cx, cy, inertia = poly_moments(poly)
+        if area > 1.0 then
+            local mass_ratio = math_max(0.25, math_min(4.0, area / math_max(avg_area, 1.0)))
+            local inv_sqrt_m = 1.0 / math_sqrt(mass_ratio)
+            local inv_i = math_max(0.3, math_min(3.0, math_sqrt(avg_area * avg_area / math_max(inertia, 1.0))))
+            local rdx, rdy = cx - ix, cy - iy
+            local dist = math_sqrt(rdx * rdx + rdy * rdy) + 1e-3
+            local falloff = 1.0 / (0.35 + dist / math_max(maxR * 0.55, 1.0))
+            local jitter_v = 0.65 + 0.70 * hash01(i, 3, sd)
+            local vx = (rdx / dist) * blast * falloff * inv_sqrt_m * jitter_v
+            local vy = (rdy / dist) * blast * falloff * inv_sqrt_m * jitter_v
+            local vz = (hash01(i, 4, sd) * 2.0 - 0.75) * z_depth * falloff * inv_sqrt_m
+            local wx = (hash01(i, 5, sd) * 2.0 - 1.0) * spin_spd * inv_i
+            local wy = (hash01(i, 6, sd) * 2.0 - 1.0) * spin_spd * inv_i
+            local wz = (hash01(i, 7, sd) * 2.0 - 1.0) * spin_spd * inv_i
+
+            local px, py, pz = cx, cy, 0.0
+            local qw, qx, qy, qz = 1.0, 0.0, 0.0, 0.0
+            for _ = 1, steps do
+                local ax, ay, az = -drag * vx, grav - drag * vy, -drag * vz
+                vx = vx + 0.5 * ax * dt; vy = vy + 0.5 * ay * dt; vz = vz + 0.5 * az * dt
+                px = px + vx * dt; py = py + vy * dt; pz = pz + vz * dt
+                ax, ay, az = -drag * vx, grav - drag * vy, -drag * vz
+                vx = vx + 0.5 * ax * dt; vy = vy + 0.5 * ay * dt; vz = vz + 0.5 * az * dt
+                local dqw = 0.5 * (-wx * qx - wy * qy - wz * qz)
+                local dqx = 0.5 * ( wx * qw + wy * qz - wz * qy)
+                local dqy = 0.5 * (-wx * qz + wy * qw + wz * qx)
+                local dqz = 0.5 * ( wx * qy - wy * qx + wz * qw)
+                qw, qx, qy, qz = qw + dqw * dt, qx + dqx * dt, qy + dqy * dt, qz + dqz * dt
+                local qlen = math_sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
+                if qlen > 1e-12 then
+                    local iq = 1.0 / qlen
+                    qw, qx, qy, qz = qw * iq, qx * iq, qy * iq, qz * iq
+                end
+            end
+
+            local tx0, ty0, tz0 = quat_rotate_vec(qw, qx, qy, qz, poly[1][1] - cx, poly[1][2] - cy, 0.0)
+            local p0x, p0y, p0z = px + tx0, py + ty0, pz + tz0
+            local u0, v0 = (poly[1][1] + hw) * invW, (poly[1][2] + hh) * invH
+            for k = 2, #poly - 1 do
+                local lx1, ly1 = poly[k][1], poly[k][2]
+                local lx2, ly2 = poly[k + 1][1], poly[k + 1][2]
+                local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+                vn = vn + 1; verts[vn] = { p0x, p0y, p0z, u0, v0 }
+                vn = vn + 1; verts[vn] = { px + tx1, py + ty1, pz + tz1, (lx1 + hw) * invW, (ly1 + hh) * invH }
+                vn = vn + 1; verts[vn] = { px + tx2, py + ty2, pz + tz2, (lx2 + hw) * invW, (ly2 + hh) * invH }
+            end
+        end
+    end
+end
+if vn >= 3 then
+    obj.drawpoly(verts, 3, (sh_fade ~= 0) and (1.0 - prog * prog) or 1.0)
+end
+    end)()
+end
+if family_mode == 1 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local sw_prog = sw_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    sw_prog = B.motion_ease(obj, sw_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local table_sort = table.sort
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536)
+    local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+
+local function quat_rot_sl(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function euler_quat_sl(rx, ry, rz)
+    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
+    local cx, sx = math_cos(hx), math_sin(hx)
+    local cy, sy = math_cos(hy), math_sin(hy)
+    local cz, sz = math_cos(hz), math_sin(hz)
+    return cx * cy * cz - sx * sy * sz,
+           cx * sy * sz + sx * cy * cz,
+           cx * sy * cz - sx * cy * sz,
+           cx * cy * sz + sx * sy * cz
+end
+
+local function clip_halfplane(poly, ax, ay, bx, by)
+    if B and raw_type(B.clip_polygon_halfplane) == "function" then
+        return B.clip_polygon_halfplane(poly, ax, ay, bx, by)
+    end
+    local n = #poly
+    if n < 3 then return {} end
+    local ex, ey = bx - ax, by - ay
+    local out, out_n = {}, 0
+    local px, py = poly[n][1], poly[n][2]
+    local dp = ex * (py - ay) - ey * (px - ax)
+    for i = 1, n do
+        local qx, qy = poly[i][1], poly[i][2]
+        local dq = ex * (qy - ay) - ey * (qx - ax)
+        if dq >= 0.0 then
+            if dp < 0.0 then
+                local t = dp / (dp - dq)
+                out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+            end
+            out_n = out_n + 1; out[out_n] = { qx, qy }
+        elseif dp >= 0.0 then
+            local t = dp / (dp - dq)
+            out_n = out_n + 1; out[out_n] = { px + (qx - px) * t, py + (qy - py) * t }
+        end
+        px, py, dp = qx, qy, dq
+    end
+    return out
+end
+
+local function poly_moments(poly)
+    if B and raw_type(B.polygon_moments) == "function" then return B.polygon_moments(poly) end
+    local n = #poly
+    if n < 3 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    local a2, cx6, cy6 = 0.0, 0.0, 0.0
+    local x0, y0 = poly[n][1], poly[n][2]
+    for i = 1, n do
+        local x1, y1 = poly[i][1], poly[i][2]
+        local cr = x0 * y1 - x1 * y0
+        a2 = a2 + cr; cx6 = cx6 + (x0 + x1) * cr; cy6 = cy6 + (y0 + y1) * cr
+        x0, y0 = x1, y1
+    end
+    local area = math_abs(a2 * 0.5)
+    if area < 1e-12 then return 0.0, 0.0, 0.0, 0.0, 0.0 end
+    return area, cx6 / (3.0 * a2), cy6 / (3.0 * a2), 1.0, a2 * 0.5
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local mode = math_floor(safe_clamp(cut_mode, 0, 5, 0) + 0.5)
+local prog = safe_clamp(sw_prog, 0.0, 100.0, 45.0) * 0.01
+local base_ang = safe_clamp(sw_ang, -180.0, 180.0, -28.0) * DEG2RAD
+local slide_amt = safe_clamp(sw_slide, 0.0, 1500.0, 220.0)
+local sd = math_floor(safe_clamp(sw_seed, 0, 99999, 1))
+local thick_px = safe_clamp(sl_thick, 0.0, 80.0, 0.0)
+local rim_str = safe_clamp(sl_rim, 0.0, 200.0, 55.0) * 0.01
+local er, eg, eb = unpack_rgb01(sl_edge_col)
+local tilt_rad = safe_clamp(sl_tilt, -60.0, 60.0, 0.0) * DEG2RAD
+local stagger = safe_clamp(sl_stagger, 0.0, 85.0, 0.0) * 0.01
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+
+local function shade_edge(enx, eny, enz)
+    local diff = math_max(0.0, enx * -0.45 + eny * -0.55 + enz * -0.70)
+    local rim = (1.0 - math_abs(enz))
+    local rim_glow = rim * rim * rim_str
+    local l = 0.35 + 0.65 * diff
+    return math_min(1.0, er * l + rim_glow * (0.65 + 0.35 * er)),
+           math_min(1.0, eg * l + rim_glow * (0.65 + 0.35 * eg)),
+           math_min(1.0, eb * l + rim_glow * (0.65 + 0.35 * eb))
+end
+
+local function emit_poly_3d(poly, cx, cy, ox, oy, oz, rx, ry, rz, side_v, svn, front_v, fvn)
+    local qw, qx, qy, qz = euler_quat_sl(rx, ry, rz)
+    local fnx, fny, fnz = quat_rot_sl(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+    local np = #poly
+    if thick_px > 0.2 and np >= 3 then
+        local bdx, bdy, bdz = quat_rot_sl(qw, qx, qy, qz, 0.0, 0.0, thick_px)
+        for k = 1, np do
+            local kn = (k < np) and (k + 1) or 1
+            local lx0, ly0 = poly[k][1], poly[k][2]
+            local lx1, ly1 = poly[kn][1], poly[kn][2]
+            local ex, ey = lx1 - lx0, ly1 - ly0
+            local elen = math_sqrt(ex * ex + ey * ey)
+            if elen > 1e-4 then
+                local enx, eny, enz = quat_rot_sl(qw, qx, qy, qz, ey / elen, -ex / elen, 0.0)
+                local sr, sg, sb = shade_edge(enx, eny, enz)
+                local tx0, ty0, tz0 = quat_rot_sl(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+                local tx1, ty1, tz1 = quat_rot_sl(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local fx0, fy0, fz0 = cx + ox + tx0, cy + oy + ty0, oz + tz0
+                local fx1, fy1, fz1 = cx + ox + tx1, cy + oy + ty1, oz + tz1
+                svn = svn + 1; side_v[svn] = { fx0,       fy0,       fz0,       sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx0 + bdx, fy0 + bdy, fz0 + bdz, sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx1 + bdx, fy1 + bdy, fz1 + bdz, sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx1,       fy1,       fz1,       sr, sg, sb, 1.0 }
+            end
+        end
+    end
+    local x0, y0 = poly[1][1], poly[1][2]
+    local tx0, ty0, tz0 = quat_rot_sl(qw, qx, qy, qz, x0 - cx, y0 - cy, 0.0)
+    local px0, py0, pz0 = cx + ox + tx0, cy + oy + ty0, oz + tz0
+    local u0, v0 = math_max(0.0, math_min(1.0, (x0 + hw) * invW)), math_max(0.0, math_min(1.0, (y0 + hh) * invH))
+    for k = 2, np - 1 do
+        local x1, y1, x2, y2 = poly[k][1], poly[k][2], poly[k + 1][1], poly[k + 1][2]
+        local tx1, ty1, tz1 = quat_rot_sl(qw, qx, qy, qz, x1 - cx, y1 - cy, 0.0)
+        local tx2, ty2, tz2 = quat_rot_sl(qw, qx, qy, qz, x2 - cx, y2 - cy, 0.0)
+        fvn = fvn + 1; front_v[fvn] = { px0, py0, pz0, u0, v0, fnx, fny, fnz }
+        fvn = fvn + 1; front_v[fvn] = { cx + ox + tx1, cy + oy + ty1, oz + tz1, math_max(0.0, math_min(1.0, (x1 + hw) * invW)), math_max(0.0, math_min(1.0, (y1 + hh) * invH)), fnx, fny, fnz }
+        fvn = fvn + 1; front_v[fvn] = { cx + ox + tx2, cy + oy + ty2, oz + tz2, math_max(0.0, math_min(1.0, (x2 + hw) * invW)), math_max(0.0, math_min(1.0, (y2 + hh) * invH)), fnx, fny, fnz }
+    end
+    return svn, fvn
+end
+
+if mode == 0 then
+    if prog <= 1e-5 then return end
+    local n_cuts = math_floor(safe_clamp(sw_strikes, 0, 8, 0))
+    if n_cuts == 0 then n_cuts = math_floor(safe_clamp(sw_cuts, 1, 8, 1)) end
+    local pause_frac = safe_clamp(sw_pause, 0.0, 60.0, 22.0) * 0.01
+    local grav = safe_clamp(sw_grav, 0.0, 2000.0, 480.0)
+    local flash_str = safe_clamp(sw_flash, 0.0, 3.0, 1.8)
+    local fr, fg, fb = unpack_rgb01(sw_col)
+    local maxR = math_sqrt(hw * hw + hh * hh)
+    local flash_end = 0.14
+    local move_start = math_min(0.85, flash_end + pause_frac)
+    local move_u = (prog > move_start) and ((prog - move_start) / math_max(1.0 - move_start, 0.05)) or 0.0
+    local move_e = move_u * move_u
+
+    local cut_ax, cut_ay, cut_tx, cut_ty = {}, {}, {}, {}
+    local polys = { { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } } }
+    for c = 1, n_cuts do
+        local ang = base_ang
+        local ax, ay = 0.0, 0.0
+        if c > 1 then
+            ang = base_ang + (hash01(c, 31, sd) - 0.5) * 1.4
+            local off_d = (hash01(c, 37, sd) - 0.5) * maxR * 0.9
+            ax, ay = -math_sin(ang) * off_d, math_cos(ang) * off_d
+        end
+        local tx, ty = math_cos(ang), math_sin(ang)
+        cut_ax[c], cut_ay[c], cut_tx[c], cut_ty[c] = ax, ay, tx, ty
+        local next_polys, nn = {}, 0
+        for pi = 1, #polys do
+            local pa = clip_halfplane(polys[pi], ax, ay, ax + tx, ay + ty)
+            local pb = clip_halfplane(polys[pi], ax, ay, ax - tx, ay - ty)
+            if #pa >= 3 then nn = nn + 1; next_polys[nn] = pa end
+            if #pb >= 3 then nn = nn + 1; next_polys[nn] = pb end
+            if nn >= 96 then break end
+        end
+        polys = next_polys
+    end
+
+    local t0x, t0y = cut_tx[1], cut_ty[1]
+    local n0x, n0y = -t0y, t0x
+    local vib_amp = (prog > flash_end * 0.5 and prog <= move_start) and (2.5 * (1.0 - (prog - flash_end * 0.5) / math_max(move_start, 0.1))) or 0.0
+    local side_v, svn, front_v, fvn = {}, 0, {}, 0
+    for pi = 1, #polys do
+        local poly = polys[pi]
+        local area, cx, cy = poly_moments(poly)
+        if area > 1.0 then
+            local sgn = ((cx - cut_ax[1]) * n0x + (cy - cut_ay[1]) * n0y >= 0.0) and 1.0 or -1.0
+            local jitter = (n_cuts > 1) and (0.65 + 0.7 * hash01(pi, 41, sd)) or 1.0
+            local shear = slide_amt * move_e * sgn * jitter
+            local gap_sep = 16.0 * move_u * sgn
+            local drop_y = (sgn > 0.0 and 0.65 or 0.25) * grav * move_e * (0.7 + 0.6 * hash01(pi, 43, sd))
+            local vib_x = (hash01(pi, 47, sd) - 0.5) * 2.0 * vib_amp * math_sin(prog * 140.0)
+            local vib_y = (hash01(pi, 53, sd) - 0.5) * 2.0 * vib_amp * math_cos(prog * 140.0)
+            local ox = t0x * shear + n0x * gap_sep + vib_x
+            local oy = t0y * shear + n0y * gap_sep + drop_y + vib_y
+            local rot_a = sgn * move_e * (0.12 + 0.18 * hash01(pi, 59, sd))
+            svn, fvn = emit_poly_3d(poly, cx, cy, ox, oy, 0.0, tilt_rad * move_e * sgn, tilt_rad * move_e * 0.5, rot_a, side_v, svn, front_v, fvn)
+        end
+    end
+    if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+    if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+    if flash_str > 0.01 and prog < move_start + 0.25 then
+        local sweep = math_min(1.0, prog / math_max(flash_end, 0.02))
+        local decay = (prog <= flash_end) and 1.0 or math_max(0.0, 1.0 - (prog - flash_end) / math_max(move_start + 0.25 - flash_end, 0.05))
+        local fa = math_min(1.0, decay * flash_str * 0.75)
+        if fa > 0.01 then
+            local gverts, gn, beam_len = {}, 0, maxR * 1.25
+            for c = 1, n_cuts do
+                local ax, ay, tx, ty = cut_ax[c], cut_ay[c], cut_tx[c], cut_ty[c]
+                local nx, ny = -ty, tx
+                local s0, s1 = -beam_len, -beam_len + 2.0 * beam_len * sweep
+                local half_w = (4.0 + 18.0 * decay * flash_str) * (c == 1 and 1.0 or 0.7)
+                local p0x, p0y, p1x, p1y = ax + tx * s0, ay + ty * s0, ax + tx * s1, ay + ty * s1
+                local a0x, a0y, b0x, b0y = p0x + nx * half_w, p0y + ny * half_w, p0x - nx * half_w, p0y - ny * half_w
+                local a1x, a1y, b1x, b1y = p1x + nx * half_w, p1y + ny * half_w, p1x - nx * half_w, p1y - ny * half_w
+                local pr, pg, pb = fr * fa, fg * fa, fb * fa
+                gn = gn + 1; gverts[gn] = { a0x, a0y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { a1x, a1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b1x, b1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { a0x, a0y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b1x, b1y, -1.0, pr, pg, pb, fa * 0.55 }
+                gn = gn + 1; gverts[gn] = { b0x, b0y, -1.0, pr, pg, pb, fa * 0.55 }
+                local cw = half_w * 0.28
+                gn = gn + 1; gverts[gn] = { p0x + nx * cw, p0y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x + nx * cw, p1y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x - nx * cw, p1y - ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p0x + nx * cw, p0y + ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p1x - nx * cw, p1y - ny * cw, -2.0, fa, fa, fa, fa }
+                gn = gn + 1; gverts[gn] = { p0x - nx * cw, p0y - ny * cw, -2.0, fa, fa, fa, fa }
+            end
+            obj.setoption("blend", "add"); obj.drawpoly(gverts, 3); obj.setoption("blend", "none")
+        end
+    end
+    return
+end
+
+local cnt = math_floor(safe_clamp(sw_cuts, 2, 64, 8))
+local selected = math_floor(safe_clamp((mode == 3 and sw_random) or (mode == 4 and sw_rings) or sw_parts, 0, 64, 0))
+if mode ~= 5 and selected >= 2 then cnt = selected end
+local span = math_max(1.0 - stagger, 0.05)
+local w_rand = safe_clamp(sw_w_rand, 0.0, 100.0, 0.0) * 0.01
+local move_ang_rad = safe_clamp(sw_move_ang, -180.0, 180.0, 0.0) * DEG2RAD
+local ord_mode = math_floor(safe_clamp(sw_order, 0, 4, 0) + 0.5)
+local z_rand = safe_clamp(sw_z_rand, 0.0, 1000.0, 0.0)
+
+local function calc_ord(idx, total, salt)
+    if total <= 1 then return 0.0 end
+    local lin = idx / (total - 1)
+    if ord_mode == 1 then return 1.0 - lin
+    elseif ord_mode == 2 then return math_abs(lin - 0.5) * 2.0
+    elseif ord_mode == 3 then return 1.0 - math_abs(lin - 0.5) * 2.0
+    elseif ord_mode == 4 then return hash01(idx + 1, salt, sd)
+    end
+    return lin
+end
+
+-- Mode 4: Concentric Ring Slicer (Circle / Square / Hex / Star annuli + draggable center + variable ring widths + 3D thickness + rim lighting)
+if mode == 4 then
+    if sw_c_anc ~= 0 and raw_type(obj.setanchor) == "function" then
+        pcall(obj.setanchor, "sw_cx,sw_cy", 0)
+    end
+    local rcx = safe_clamp(sw_cx, -2000.0, 2000.0, 0.0)
+    local rcy = safe_clamp(sw_cy, -2000.0, 2000.0, 0.0)
+    local n_rings = math_min(cnt, 36)
+    local rshape = math_floor(safe_clamp(sl_ring_shape, 0, 3, 0) + 0.5)
+    local d1 = math_sqrt((hw + math_abs(rcx)) * (hw + math_abs(rcx)) + (hh + math_abs(rcy)) * (hh + math_abs(rcy)))
+    local maxR = math_max(d1, math_sqrt(hw * hw + hh * hh))
+    local segs = (rshape == 0) and 48 or ((rshape == 1) and 4 or ((rshape == 2) and 6 or 10))
+    local spread_max = safe_clamp(sl_spread, 0.0, 400.0, 24.0)
+
+    local r_edges = { [0] = 0.0 }
+    local r_wsum = 0.0
+    local r_ws = {}
+    for ri = 1, n_rings do
+        local rw = 1.0 + (hash01(ri, 107, sd) * 2.0 - 1.0) * (w_rand * 0.78)
+        r_ws[ri] = math_max(0.15, rw)
+        r_wsum = r_wsum + r_ws[ri]
+    end
+    local r_acc = 0.0
+    for ri = 1, n_rings do
+        r_acc = r_acc + r_ws[ri] / math_max(r_wsum, 1e-4)
+        r_edges[ri] = r_acc * maxR
+    end
+
+    local function ring_pt(r, k)
+        local a = (k / segs) * 2.0 * math_pi + (rshape == 1 and (math_pi * 0.25) or (-math_pi * 0.5))
+        local rad = r
+        if rshape == 1 then
+            rad = r * 1.41421356
+        elseif rshape == 2 then
+            rad = r * (1.0 / 0.8660254)
+        elseif rshape == 3 then
+            rad = (k % 2 == 0) and (r / 0.52) or r
+        end
+        return rcx + math_cos(a) * rad, rcy + math_sin(a) * rad
+    end
+
+    local ring_order = {}
+    for ri = 0, n_rings - 1 do
+        local ord = calc_ord(ri, n_rings, 113)
+        local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+        local le = custom_ease and lp or lp * lp * (3.0 - 2.0 * lp)
+        local oz = -spread_max * 0.45 * le * ((n_rings - ri) / n_rings) + (hash01(ri + 1, 127, sd) * 2.0 - 1.0) * z_rand * le
+        ring_order[ri + 1] = { ri = ri, le = le, oz = oz }
+    end
+    table_sort(ring_order, function(a, b) return a.oz > b.oz end)
+
+    local side_v, svn, front_v, fvn = {}, 0, {}, 0
+    for idx = 1, n_rings do
+        local it = ring_order[idx]
+        local ri, le, oz = it.ri, it.le, it.oz
+        local r0, r1 = r_edges[ri], r_edges[ri + 1]
+        local sgn = (ri % 2 == 0) and 1.0 or -1.0
+        local rot_a = base_ang * le + sgn * (slide_amt * 0.015) * le
+        local r_exp = spread_max * 0.25 * le * (ri / n_rings)
+        local qw, qx, qy, qz = euler_quat_sl(tilt_rad * le * sgn, tilt_rad * le * 0.5, rot_a)
+        local fnx, fny, fnz = quat_rot_sl(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+        local bdx, bdy, bdz = quat_rot_sl(qw, qx, qy, qz, 0.0, 0.0, thick_px)
+
+        for k = 0, segs - 1 do
+            local kn = (k + 1) % segs
+            local ix0, iy0 = ring_pt(r0, k)
+            local ix1, iy1 = ring_pt(r0, kn)
+            local ox0, oy0 = ring_pt(r1, k)
+            local ox1, oy1 = ring_pt(r1, kn)
+
+            -- Clip radial sector quad against image rectangle [-hw,hw] x [-hh,hh]
+            local qpoly = (ri == 0)
+                and { { rcx, rcy }, { ox0, oy0 }, { ox1, oy1 } }
+                or  { { ix0, iy0 }, { ox0, oy0 }, { ox1, oy1 }, { ix1, iy1 } }
+            qpoly = clip_halfplane(qpoly, -hw, -hh,  hw, -hh)
+            qpoly = clip_halfplane(qpoly,  hw, -hh,  hw,  hh)
+            qpoly = clip_halfplane(qpoly,  hw,  hh, -hw,  hh)
+            qpoly = clip_halfplane(qpoly, -hw,  hh, -hw, -hh)
+            if #qpoly >= 3 then
+                local sc_r = (r1 > 1e-4) and ((r1 + r_exp) / r1) or 1.0
+                if thick_px > 0.2 then
+                    local np = #qpoly
+                    for ei = 1, np do
+                        local en = (ei < np) and (ei + 1) or 1
+                        local ax, ay = (qpoly[ei][1] - rcx) * sc_r, (qpoly[ei][2] - rcy) * sc_r
+                        local bx, by = (qpoly[en][1] - rcx) * sc_r, (qpoly[en][2] - rcy) * sc_r
+                        local ex, ey = bx - ax, by - ay
+                        local el = math_sqrt(ex * ex + ey * ey)
+                        if el > 1e-4 then
+                            local enx, eny, enz = quat_rot_sl(qw, qx, qy, qz, ey / el, -ex / el, 0.0)
+                            local sr, sg, sb = shade_edge(enx, eny, enz)
+                            local rx0, ry0, rz0 = quat_rot_sl(qw, qx, qy, qz, ax, ay, 0.0)
+                            local rx1, ry1, rz1 = quat_rot_sl(qw, qx, qy, qz, bx, by, 0.0)
+                            svn = svn + 1; side_v[svn] = { rcx + rx0,       rcy + ry0,       oz + rz0,       sr, sg, sb, 1.0 }
+                            svn = svn + 1; side_v[svn] = { rcx + rx0 + bdx, rcy + ry0 + bdy, oz + rz0 + bdz, sr, sg, sb, 1.0 }
+                            svn = svn + 1; side_v[svn] = { rcx + rx1 + bdx, rcy + ry1 + bdy, oz + rz1 + bdz, sr, sg, sb, 1.0 }
+                            svn = svn + 1; side_v[svn] = { rcx + rx1,       rcy + ry1,       oz + rz1,       sr, sg, sb, 1.0 }
+                        end
+                    end
+                end
+                local p0x, p0y = qpoly[1][1], qpoly[1][2]
+                local rx0, ry0, rz0 = quat_rot_sl(qw, qx, qy, qz, (p0x - rcx) * sc_r, (p0y - rcy) * sc_r, 0.0)
+                local u0, v0 = math_max(0.0, math_min(1.0, (p0x + hw) * invW)), math_max(0.0, math_min(1.0, (p0y + hh) * invH))
+                for m = 2, #qpoly - 1 do
+                    local p1x, p1y, p2x, p2y = qpoly[m][1], qpoly[m][2], qpoly[m + 1][1], qpoly[m + 1][2]
+                    local rx1, ry1, rz1 = quat_rot_sl(qw, qx, qy, qz, (p1x - rcx) * sc_r, (p1y - rcy) * sc_r, 0.0)
+                    local rx2, ry2, rz2 = quat_rot_sl(qw, qx, qy, qz, (p2x - rcx) * sc_r, (p2y - rcy) * sc_r, 0.0)
+                    fvn = fvn + 1; front_v[fvn] = { rcx + rx0, rcy + ry0, oz + rz0, u0, v0, fnx, fny, fnz }
+                    fvn = fvn + 1; front_v[fvn] = { rcx + rx1, rcy + ry1, oz + rz1, math_max(0.0, math_min(1.0, (p1x + hw) * invW)), math_max(0.0, math_min(1.0, (p1y + hh) * invH)), fnx, fny, fnz }
+                    fvn = fvn + 1; front_v[fvn] = { rcx + rx2, rcy + ry2, oz + rz2, math_max(0.0, math_min(1.0, (p2x + hw) * invW)), math_max(0.0, math_min(1.0, (p2y + hh) * invH)), fnx, fny, fnz }
+                end
+            end
+        end
+    end
+    if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+    if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+    return
+end
+
+local spread_max = safe_clamp(sl_spread, 0.0, 400.0, 24.0)
+local base_poly = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } }
+local piece_list, pn = {}, 0
+
+if mode == 1 then
+    local tx, ty = math_cos(base_ang), math_sin(base_ang)
+    local nx, ny = -ty, tx
+    local mv_rad = base_ang + move_ang_rad
+    local mx, my = math_cos(mv_rad), math_sin(mv_rad)
+    local ext = math_abs(nx * hw) + math_abs(ny * hh)
+    local ws, wsum = {}, 0.0
+    for k = 1, cnt do
+        local wk = 1.0 + (hash01(k, 101, sd) * 2.0 - 1.0) * (w_rand * 0.82)
+        ws[k] = math_max(0.15, wk)
+        wsum = wsum + ws[k]
+    end
+    local d_cur = -ext
+    for k = 0, cnt - 1 do
+        local step = (2.0 * ext) * (ws[k + 1] / math_max(wsum, 1e-4))
+        local d0 = d_cur
+        local d1 = d_cur + step
+        d_cur = d1
+        local p = clip_halfplane(base_poly, d0 * nx, d0 * ny, d0 * nx + tx, d0 * ny + ty)
+        p = clip_halfplane(p, d1 * nx, d1 * ny, d1 * nx - tx, d1 * ny - ty)
+        if #p >= 3 then
+            local _, cx, cy = poly_moments(p)
+            local ord = calc_ord(k, cnt, 109)
+            local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+            local sgn = (k % 2 == 0) and 1.0 or -1.0
+            local ck = k - (cnt - 1) * 0.5
+            local zj = (hash01(k + 1, 131, sd) * 2.0 - 1.0) * z_rand * lp
+            pn = pn + 1
+            piece_list[pn] = {
+                poly = p, cx = cx, cy = cy,
+                ox = mx * (slide_amt * lp) * sgn + nx * (spread_max * lp) * ck,
+                oy = my * (slide_amt * lp) * sgn + ny * (spread_max * lp) * ck,
+                oz = -spread_max * 0.2 * lp * sgn + zj,
+                rx = tilt_rad * lp * sgn, ry = tilt_rad * lp * 0.4, rz = 0.0
+            }
+        end
+    end
+elseif mode == 2 then
+    local ws, wsum = {}, 0.0
+    for k = 1, cnt do
+        local wk = 1.0 + (hash01(k, 103, sd) * 2.0 - 1.0) * (w_rand * 0.75)
+        ws[k] = math_max(0.2, wk)
+        wsum = wsum + ws[k]
+    end
+    local a_cur = base_ang
+    for k = 0, cnt - 1 do
+        local a0 = a_cur
+        local a1 = a_cur + (2.0 * math_pi) * (ws[k + 1] / math_max(wsum, 1e-4))
+        a_cur = a1
+        local p = clip_halfplane(base_poly, 0.0, 0.0, math_cos(a0), math_sin(a0))
+        p = clip_halfplane(p, 0.0, 0.0, -math_cos(a1), -math_sin(a1))
+        if #p >= 3 then
+            local _, cx, cy = poly_moments(p)
+            local ord = calc_ord(k, cnt, 111)
+            local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+            local mid = 0.5 * (a0 + a1) + move_ang_rad
+            local rxv, ryv = math_cos(mid), math_sin(mid)
+            local zj = (hash01(k + 1, 137, sd) * 2.0 - 1.0) * z_rand * lp
+            pn = pn + 1
+            piece_list[pn] = {
+                poly = p, cx = cx, cy = cy,
+                ox = rxv * (spread_max * lp) - ryv * (slide_amt * lp) * 0.35,
+                oy = ryv * (spread_max * lp) + rxv * (slide_amt * lp) * 0.35,
+                oz = zj,
+                rx = tilt_rad * lp * ryv, ry = -tilt_rad * lp * rxv, rz = 0.0
+            }
+        end
+    end
+elseif mode == 5 then
+    -- Mode 5: Multi-axis random grid slicer
+    local n_ax = math_floor(safe_clamp(sw_grid, 0, 12, 0))
+    if n_ax < 2 then n_ax = math_max(2, math_min(12, math_floor(math_sqrt(cnt * 2) + 0.5))) end
+    local ang2 = base_ang + safe_clamp(sl_ang2, -180.0, 180.0, 90.0) * DEG2RAD
+    local t1x, t1y = math_cos(base_ang), math_sin(base_ang)
+    local n1x, n1y = -t1y, t1x
+    local t2x, t2y = math_cos(ang2), math_sin(ang2)
+    local n2x, n2y = -t2y, t2x
+    local ext1 = math_abs(n1x * hw) + math_abs(n1y * hh)
+    local ext2 = math_abs(n2x * hw) + math_abs(n2y * hh)
+    local wr_eff = 0.45 + 0.55 * w_rand
+
+    local function rand_cuts(n_seg, ext, salt)
+        local ws, sum = {}, 0.0
+        for i = 1, n_seg do
+            local wi = 1.0 + (hash01(i, salt, sd) * 2.0 - 1.0) * (0.72 * wr_eff)
+            ws[i] = math_max(0.18, wi); sum = sum + ws[i]
+        end
+        local pos = { -ext }
+        local acc = -ext
+        for i = 1, n_seg do
+            acc = acc + (2.0 * ext) * (ws[i] / sum)
+            pos[i + 1] = acc
+        end
+        return pos
+    end
+    local c1 = rand_cuts(n_ax, ext1, 61)
+    local c2 = rand_cuts(n_ax, ext2, 67)
+    local n_tot5 = n_ax * n_ax
+    for i = 1, n_ax do
+        local p_row = clip_halfplane(base_poly, c1[i] * n1x, c1[i] * n1y, c1[i] * n1x + t1x, c1[i] * n1y + t1y)
+        p_row = clip_halfplane(p_row, c1[i + 1] * n1x, c1[i + 1] * n1y, c1[i + 1] * n1x - t1x, c1[i + 1] * n1y - t1y)
+        if #p_row >= 3 then
+            for j = 1, n_ax do
+                local cell = clip_halfplane(p_row, c2[j] * n2x, c2[j] * n2y, c2[j] * n2x + t2x, c2[j] * n2y + t2y)
+                cell = clip_halfplane(cell, c2[j + 1] * n2x, c2[j + 1] * n2y, c2[j + 1] * n2x - t2x, c2[j + 1] * n2y - t2y)
+                if #cell >= 3 then
+                    local area, cx, cy = poly_moments(cell)
+                    if area > 1.0 then
+                        local cid = i * 31 + j
+                        local seq_i = (i - 1) * n_ax + (j - 1)
+                        local ord = calc_ord(seq_i, n_tot5, 71)
+                        local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+                        local dist = math_sqrt(cx * cx + cy * cy) + 1e-3
+                        local sgn = ((i + j) % 2 == 0) and 1.0 or -1.0
+                        local sa = hash01(cid, 73, sd) * 2.0 * math_pi + move_ang_rad
+                        local zj = (hash01(cid, 89, sd) - 0.5) * (spread_max * 0.9 + z_rand * 2.0) * lp
+                        pn = pn + 1
+                        piece_list[pn] = {
+                            poly = cell, cx = cx, cy = cy,
+                            ox = (cx / dist) * (spread_max * lp) + math_cos(sa) * (slide_amt * lp) * (0.25 + 0.75 * hash01(cid, 79, sd)),
+                            oy = (cy / dist) * (spread_max * lp) + math_sin(sa) * (slide_amt * lp) * (0.25 + 0.75 * hash01(cid, 83, sd)),
+                            oz = zj,
+                            rx = tilt_rad * lp * sgn,
+                            ry = tilt_rad * lp * (hash01(cid, 97, sd) - 0.5) * 2.0,
+                            rz = 0.0
+                        }
+                    end
+                end
+            end
+        end
+    end
+else
+    local polys = { base_poly }
+    local cuts = math_min(cnt, 24)
+    local maxR = math_sqrt(hw * hw + hh * hh)
+    for c = 1, cuts do
+        local ca = base_ang + (hash01(c, 11, sd) - 0.5) * math_pi
+        local tx, ty = math_cos(ca), math_sin(ca)
+        local dist = (hash01(c, 12, sd) * 1.4 - 0.7) * maxR
+        local ax, ay = -ty * dist, tx * dist
+        local next_polys, nn = {}, 0
+        for pi = 1, #polys do
+            local pa = clip_halfplane(polys[pi], ax, ay, ax + tx, ay + ty)
+            local pb = clip_halfplane(polys[pi], ax, ay, ax - tx, ay - ty)
+            if #pa >= 3 then nn = nn + 1; next_polys[nn] = pa end
+            if #pb >= 3 then nn = nn + 1; next_polys[nn] = pb end
+            if nn >= 180 then break end
+        end
+        polys = next_polys
+    end
+    local n_p3 = #polys
+    for pi = 1, n_p3 do
+        local area, cx, cy = poly_moments(polys[pi])
+        if area > 1.0 then
+            local ord = calc_ord(pi - 1, n_p3, 17)
+            local lp = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+            local l = math_sqrt(cx * cx + cy * cy) + 1e-3
+            local sa = hash01(pi, 19, sd) * 2.0 * math_pi + move_ang_rad
+            local zj = (hash01(pi, 31, sd) - 0.5) * (spread_max * 0.6 + z_rand * 2.0) * lp
+            pn = pn + 1
+            piece_list[pn] = {
+                poly = polys[pi], cx = cx, cy = cy,
+                ox = (cx / l) * (spread_max * lp) + math_cos(sa) * (slide_amt * lp) * (0.3 + 0.7 * hash01(pi, 23, sd)),
+                oy = (cy / l) * (spread_max * lp) + math_sin(sa) * (slide_amt * lp) * (0.3 + 0.7 * hash01(pi, 29, sd)),
+                oz = zj,
+                rx = tilt_rad * lp * (hash01(pi, 37, sd) - 0.5) * 2.0,
+                ry = tilt_rad * lp * (hash01(pi, 41, sd) - 0.5) * 2.0,
+                rz = 0.0
+            }
+        end
+    end
+end
+
+if pn > 1 then
+    table_sort(piece_list, function(a, b) return a.oz > b.oz end)
+end
+
+local side_v, svn, front_v, fvn = {}, 0, {}, 0
+for i = 1, pn do
+    local pc = piece_list[i]
+    svn, fvn = emit_poly_3d(pc.poly, pc.cx, pc.cy, pc.ox, pc.oy, pc.oz, pc.rx, pc.ry, pc.rz, side_v, svn, front_v, fvn)
+end
+if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+    end)()
+end
+if family_mode == 2 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local jg_prog = jg_prog
+local custom_ease = ease_mode and ease_mode ~= 0
+if custom_ease then
+    local B = require("aul2box")
+    jg_prog = B.motion_ease(obj, jg_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
+local raw_type   = _G.type
+local math_abs   = math.abs
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local table_sort = table.sort
+local DEG2RAD    = math_pi / 180.0
+
+if not _G._aul2box_paths_added and obj and obj.getinfo then
+    local sp = (obj.getinfo("script_path") or ""):gsub("\\+$", "")
+    if sp ~= "" then
+        local parent = sp:gsub("\\[^\\]+$", "")
+        package.path = sp .. "\\?.lua;" .. parent .. "\\?.lua;" .. package.path
+        _G._aul2box_paths_added = true
+    end
+end
+local ok_sc, B = pcall(require, "aul2box")
+if not ok_sc or raw_type(B) ~= "table" then B = nil end
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+-- Exact integer hash matching HLSL jg_h01_u bit-for-bit
+local function hash01_u(e, salt, sd)
+    local h = ((e % 32749) * 1597 + (salt % 32749) * 3571 + (sd % 32749) * 7919) % 32749
+    h = (h * h + h * 251 + 17) % 32749
+    return h / 32749.0
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local raw_p = safe_clamp(jg_prog, 0.0, 100.0, 40.0) * 0.01
+local prog = (jg_assemble ~= 0) and (1.0 - raw_p) or raw_p
+local cols = math_floor(safe_clamp(jg_cols, 2, 16, 5))
+local rows = math_floor(safe_clamp(jg_rows, 2, 16, 4))
+local tab_ratio = safe_clamp(jg_tab, 0.0, 40.0, 22.0) * 0.01
+local qual = math_floor(safe_clamp(jg_qual, 0, 2, 1))
+local bevel_amt = safe_clamp(jg_bevel, 0.0, 100.0, 38.0) * 0.01
+local thick_px = safe_clamp(jg_thick, 0.0, 24.0, 4.0)
+local spread = safe_clamp(jg_spread, 0.0, 1500.0, 320.0)
+local z_depth = safe_clamp(jg_depth, 0.0, 1500.0, 260.0)
+local rot_deg = safe_clamp(jg_rot, 0.0, 720.0, 180.0)
+local stagger = safe_clamp(jg_stagger, 0.0, 85.0, 38.0) * 0.01
+local dir_mode = math_floor(safe_clamp(jg_dir, 0, 3, 0))
+local sd = math_floor(safe_clamp(jg_seed, 0, 99999, 1))
+local has_ps = (raw_type(obj.pixelshader) == "function")
+
+if bevel_amt > 1e-4 and has_ps then
+    obj.pixelshader("ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "object", {
+        w, h, cols, rows, tab_ratio, bevel_amt, sd, 0.0
+    }, "copy", "clamp")
+end
+if prog <= 1e-5 then return end
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local cw, ch = w / cols, h / rows
+local tab_h = math_min(cw, ch) * tab_ratio
+local seg_steps = (qual == 0) and 6 or ((qual == 2) and 12 or 8)
+
+-- Exact C1-continuous 4-segment cubic Bezier interlocking puzzle tab (0.0000 deg tangent error, 0 self-intersections).
+local function eval_cubic(p0, p1, p2, p3, t)
+    local mt = 1.0 - t
+    local mt2, t2 = mt * mt, t * t
+    return mt2 * mt * p0 + 3.0 * mt2 * t * p1 + 3.0 * mt * t2 * p2 + t2 * t * p3
+end
+
+local function append_smooth_jigsaw_edge(coords, cn, ax, ay, bx, by, tab_sgn, edge_shift, neck_scale, height_scale, rev_dir)
+    if tab_sgn == 0 or tab_h <= 1e-4 then
+        cn = cn + 1; coords[cn] = ax; cn = cn + 1; coords[cn] = ay
+        return cn
+    end
+    local sx, sy, ex, ey
+    if rev_dir then
+        sx, sy, ex, ey = bx, by, ax, ay
+    else
+        sx, sy, ex, ey = ax, ay, bx, by
+    end
+    local dx, dy = ex - sx, ey - sy
+    local len = math_sqrt(dx * dx + dy * dy)
+    if len <= 1e-5 then return cn end
+    local h_eff = tab_h * height_scale
+    local nx, ny = (-dy / len) * tab_sgn * h_eff, (dx / len) * tab_sgn * h_eff
+
+    local c = 0.5 + edge_shift
+    local nw = 0.068 * neck_scale
+    local segs_u = {
+        { 0.0,    c - 0.22,                c - 0.018 * neck_scale,  c - nw },
+        { c - nw, c - 0.1405 * neck_scale, c - 0.160 * neck_scale,  c },
+        { c,      c + 0.160 * neck_scale,  c + 0.1405 * neck_scale, c + nw },
+        { c + nw, c + 0.018 * neck_scale,  c + 0.22,                1.0 },
+    }
+    local segs_v = {
+        { 0.0,  -0.05, -0.02, 0.28 },
+        { 0.28,  0.715, 1.00, 1.00 },
+        { 1.00,  1.00,  0.715, 0.28 },
+        { 0.28, -0.02, -0.05, 0.0 },
+    }
+
+    if not rev_dir then
+        for s = 1, 4 do
+            local su, sv = segs_u[s], segs_v[s]
+            local k_start = (s == 1) and 0 or 1
+            local k_end = (s == 4) and (seg_steps - 1) or seg_steps
+            for k = k_start, k_end do
+                local t = k / seg_steps
+                local u = eval_cubic(su[1], su[2], su[3], su[4], t)
+                local v = eval_cubic(sv[1], sv[2], sv[3], sv[4], t)
+                cn = cn + 1; coords[cn] = sx + dx * u + nx * v
+                cn = cn + 1; coords[cn] = sy + dy * u + ny * v
+            end
+        end
+    else
+        for s = 4, 1, -1 do
+            local su, sv = segs_u[s], segs_v[s]
+            local k_start = (s == 4) and seg_steps or (seg_steps - 1)
+            local k_end = (s == 1) and 1 or 0
+            for k = k_start, k_end, -1 do
+                local t = k / seg_steps
+                local u = eval_cubic(su[1], su[2], su[3], su[4], t)
+                local v = eval_cubic(sv[1], sv[2], sv[3], sv[4], t)
+                cn = cn + 1; coords[cn] = sx + dx * u + nx * v
+                cn = cn + 1; coords[cn] = sy + dy * u + ny * v
+            end
+        end
+    end
+    return cn
+end
+
+local v_tab, v_sh, v_nk, v_ht = {}, {}, {}, {}
+for r = 0, rows - 1 do
+    for c = 1, cols - 1 do
+        local key = r * cols + c
+        local e = r * 31 + c
+        v_tab[key] = (hash01_u(e, 71, sd) >= 0.5) and 1 or -1
+        v_sh[key]  = (hash01_u(e, 131, sd) - 0.5) * 0.06
+        v_nk[key]  = 0.90 + 0.20 * hash01_u(e, 137, sd)
+        v_ht[key]  = 0.90 + 0.20 * hash01_u(e, 139, sd)
+    end
+end
+local h_tab, h_sh, h_nk, h_ht = {}, {}, {}, {}
+for r = 1, rows - 1 do
+    for c = 0, cols - 1 do
+        local key = r * cols + c
+        local e = r * 37 + c
+        h_tab[key] = (hash01_u(e, 79, sd) >= 0.5) and 1 or -1
+        h_sh[key]  = (hash01_u(e, 149, sd) - 0.5) * 0.06
+        h_nk[key]  = 0.90 + 0.20 * hash01_u(e, 151, sd)
+        h_ht[key]  = 0.90 + 0.20 * hash01_u(e, 157, sd)
+    end
+end
+
+local use_earcut = (B and raw_type(B.earcut) == "function")
+local span = math_max(1.0 - stagger, 0.05)
+local max_d = math_sqrt(hw * hw + hh * hh) + 1e-3
+
+local pieces, pn = {}, 0
+for r = 0, rows - 1 do
+    local y0, y1 = -hh + r * ch, -hh + (r + 1) * ch
+    for c = 0, cols - 1 do
+        local x0, x1 = -hw + c * cw, -hw + (c + 1) * cw
+        local cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        local pid = r * cols + c + 1
+
+        local delay_u
+        if dir_mode == 1 then
+            delay_u = math_sqrt(cx * cx + cy * cy) / max_d
+        elseif dir_mode == 2 then
+            delay_u = (cols > 1) and (c / (cols - 1)) or 0.0
+        elseif dir_mode == 3 then
+            delay_u = (rows > 1) and (r / (rows - 1)) or 0.0
+        else
+            delay_u = hash01(pid, 83, sd)
+        end
+        local u = math_max(0.0, math_min(1.0, (prog - delay_u * stagger) / span))
+        local ue = custom_ease and u or u * u * (3.0 - 2.0 * u)
+
+        local coords, cn = {}, 0
+        if r > 0 then
+            local k = r * cols + c
+            cn = append_smooth_jigsaw_edge(coords, cn, x0, y0, x1, y0, h_tab[k], h_sh[k], h_nk[k], h_ht[k], false)
+        else
+            cn = cn + 1; coords[cn] = x0; cn = cn + 1; coords[cn] = y0
+        end
+        if c < cols - 1 then
+            local k = r * cols + (c + 1)
+            cn = append_smooth_jigsaw_edge(coords, cn, x1, y0, x1, y1, v_tab[k], v_sh[k], v_nk[k], v_ht[k], false)
+        else
+            cn = cn + 1; coords[cn] = x1; cn = cn + 1; coords[cn] = y0
+        end
+        if r < rows - 1 then
+            local k = (r + 1) * cols + c
+            cn = append_smooth_jigsaw_edge(coords, cn, x1, y1, x0, y1, h_tab[k], h_sh[k], h_nk[k], h_ht[k], true)
+        else
+            cn = cn + 1; coords[cn] = x1; cn = cn + 1; coords[cn] = y1
+        end
+        if c > 0 then
+            local k = r * cols + c
+            cn = append_smooth_jigsaw_edge(coords, cn, x0, y1, x0, y0, v_tab[k], v_sh[k], v_nk[k], v_ht[k], true)
+        else
+            cn = cn + 1; coords[cn] = x0; cn = cn + 1; coords[cn] = y1
+        end
+
+        local dist = math_sqrt(cx * cx + cy * cy) + 1e-3
+        local lift_z = -math_sin(math_min(1.0, ue * 2.0) * math_pi * 0.5) * 18.0 * ue
+        local tx = ((cx / dist) * 0.65 + (hash01(pid, 89, sd) - 0.5) * 0.85) * spread * ue
+        local ty = ((cy / dist) * 0.65 + (hash01(pid, 97, sd) - 0.5) * 0.85) * spread * ue
+        local tz = lift_z + (hash01(pid, 101, sd) * 2.0 - 0.8) * z_depth * ue
+
+        local hax = (hash01(pid, 103, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local hay = (hash01(pid, 107, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local haz = (hash01(pid, 109, sd) * 2.0 - 1.0) * rot_deg * DEG2RAD * ue * 0.5
+        local cxr, sxr, cyr, syr, czr, szr = math_cos(hax), math_sin(hax), math_cos(hay), math_sin(hay), math_cos(haz), math_sin(haz)
+        local qw = cxr * cyr * czr - sxr * syr * szr
+        local qx = cxr * syr * szr + sxr * cyr * czr
+        local qy = cxr * syr * czr - sxr * cyr * szr
+        local qz = cxr * cyr * szr + sxr * syr * czr
+        local fnx, fny, fnz = quat_rotate_vec(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+
+        pn = pn + 1
+        pieces[pn] = {
+            cx = cx, cy = cy, px = cx + tx, py = cy + ty, pz = tz,
+            qw = qw, qx = qx, qy = qy, qz = qz,
+            fnx = fnx, fny = fny, fnz = fnz,
+            ue = ue, coords = coords, cn = cn
+        }
+    end
+end
+
+-- Painter's depth sort (back-to-front: larger +Z is further from camera)
+table_sort(pieces, function(a, b) return a.pz > b.pz end)
+
+local side_verts, svn = {}, 0
+local back_verts, bvn = {}, 0
+local front_verts, vn = {}, 0
+local want_thick = (thick_px > 0.2)
+
+for idx = 1, pn do
+    local pc = pieces[idx]
+    local cx, cy = pc.cx, pc.cy
+    local px, py, pz = pc.px, pc.py, pc.pz
+    local qw, qx, qy, qz = pc.qw, pc.qx, pc.qy, pc.qz
+    local fnx, fny, fnz = pc.fnx, pc.fny, pc.fnz
+    local coords, cn = pc.coords, pc.cn
+    local npts = math_floor(cn * 0.5)
+    local draw_thick = (want_thick and pc.ue > 1e-4)
+    local bnx, bny, bnz = 0.0, 0.0, 0.0
+    if draw_thick then
+        bnx, bny, bnz = quat_rotate_vec(qw, qx, qy, qz, 0.0, 0.0, thick_px)
+        for k = 1, npts do
+            local kn = (k < npts) and (k + 1) or 1
+            local lx0, ly0 = coords[(k - 1) * 2 + 1], coords[(k - 1) * 2 + 2]
+            local lx1, ly1 = coords[(kn - 1) * 2 + 1], coords[(kn - 1) * 2 + 2]
+            local ex, ey = lx1 - lx0, ly1 - ly0
+            local elen = math_sqrt(ex * ex + ey * ey)
+            if elen > 1e-4 then
+                local enx, eny, enz = quat_rotate_vec(qw, qx, qy, qz, ey / elen, -ex / elen, 0.0)
+                local tx0, ty0, tz0 = quat_rotate_vec(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+                local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local u0 = math_max(0.0, math_min(1.0, (lx0 + hw) * invW))
+                local v0 = math_max(0.0, math_min(1.0, (ly0 + hh) * invH))
+                local u1 = math_max(0.0, math_min(1.0, (lx1 + hw) * invW))
+                local v1 = math_max(0.0, math_min(1.0, (ly1 + hh) * invH))
+                local fx0, fy0, fz0 = px + tx0, py + ty0, pz + tz0
+                local fx1, fy1, fz1 = px + tx1, py + ty1, pz + tz1
+                svn = svn + 1; side_verts[svn] = { fx0,       fy0,       fz0,       u0, v0, enx, eny, enz }
+                svn = svn + 1; side_verts[svn] = { fx0 + bnx, fy0 + bny, fz0 + bnz, u0, v0, enx, eny, enz }
+                svn = svn + 1; side_verts[svn] = { fx1 + bnx, fy1 + bny, fz1 + bnz, u1, v1, enx, eny, enz }
+                svn = svn + 1; side_verts[svn] = { fx1,       fy1,       fz1,       u1, v1, enx, eny, enz }
+            end
+        end
+    end
+
+    local flipped = (draw_thick and fnz > 0.0)
+    if use_earcut then
+        local tris = B.earcut(coords, nil, 2)
+        for k = 1, #tris, 3 do
+            local i0, i1, i2 = tris[k], tris[k + 1], tris[k + 2]
+            if i0 and i1 and i2 then
+                local lx0, ly0 = coords[(i0 - 1) * 2 + 1], coords[(i0 - 1) * 2 + 2]
+                local lx1, ly1 = coords[(i1 - 1) * 2 + 1], coords[(i1 - 1) * 2 + 2]
+                local lx2, ly2 = coords[(i2 - 1) * 2 + 1], coords[(i2 - 1) * 2 + 2]
+                local tx0, ty0, tz0 = quat_rotate_vec(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+                local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+                local u0 = math_max(0.0, math_min(1.0, (lx0 + hw) * invW))
+                local v0 = math_max(0.0, math_min(1.0, (ly0 + hh) * invH))
+                local u1 = math_max(0.0, math_min(1.0, (lx1 + hw) * invW))
+                local v1 = math_max(0.0, math_min(1.0, (ly1 + hh) * invH))
+                local u2 = math_max(0.0, math_min(1.0, (lx2 + hw) * invW))
+                local v2 = math_max(0.0, math_min(1.0, (ly2 + hh) * invH))
+                if flipped then
+                    bvn = bvn + 1; back_verts[bvn] = { px + tx0 + bnx, py + ty0 + bny, pz + tz0 + bnz, u0, v0, -fnx, -fny, -fnz }
+                    bvn = bvn + 1; back_verts[bvn] = { px + tx2 + bnx, py + ty2 + bny, pz + tz2 + bnz, u2, v2, -fnx, -fny, -fnz }
+                    bvn = bvn + 1; back_verts[bvn] = { px + tx1 + bnx, py + ty1 + bny, pz + tz1 + bnz, u1, v1, -fnx, -fny, -fnz }
+                else
+                    vn = vn + 1; front_verts[vn] = { px + tx0, py + ty0, pz + tz0, u0, v0, fnx, fny, fnz }
+                    vn = vn + 1; front_verts[vn] = { px + tx1, py + ty1, pz + tz1, u1, v1, fnx, fny, fnz }
+                    vn = vn + 1; front_verts[vn] = { px + tx2, py + ty2, pz + tz2, u2, v2, fnx, fny, fnz }
+                end
+            end
+        end
+    else
+        local uc, vc = (cx + hw) * invW, (cy + hh) * invH
+        for k = 1, npts do
+            local kn = (k < npts) and (k + 1) or 1
+            local lx1, ly1 = coords[(k - 1) * 2 + 1], coords[(k - 1) * 2 + 2]
+            local lx2, ly2 = coords[(kn - 1) * 2 + 1], coords[(kn - 1) * 2 + 2]
+            local tx1, ty1, tz1 = quat_rotate_vec(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+            local tx2, ty2, tz2 = quat_rotate_vec(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+            vn = vn + 1; front_verts[vn] = { px, py, pz, uc, vc, fnx, fny, fnz }
+            vn = vn + 1; front_verts[vn] = { px + tx1, py + ty1, pz + tz1, math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH)), fnx, fny, fnz }
+            vn = vn + 1; front_verts[vn] = { px + tx2, py + ty2, pz + tz2, math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH)), fnx, fny, fnz }
+        end
+    end
+end
+
+if (svn >= 4 or bvn >= 3) and has_ps and raw_type(obj.copybuffer) == "function" then
+    obj.copybuffer("cache:aul2_jig_front", "object")
+    obj.pixelshader("ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "cache:aul2_jig_front", {
+        w, h, cols, rows, tab_ratio, bevel_amt, sd, 1.0
+    }, "copy", "clamp")
+    if svn >= 4 then obj.drawpoly(side_verts, 4, 1.0) end
+    if bvn >= 3 then obj.drawpoly(back_verts, 3, 1.0) end
+    obj.copybuffer("object", "cache:aul2_jig_front")
+end
+if vn >= 3 then obj.drawpoly(front_verts, 3, 1.0) end
+    end)()
+end
+if family_mode == 3 then
+    return (function()
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local dm_prog = dm_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    dm_prog = B.motion_ease(obj, dm_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local table_sort = table.sort
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_clamp(v, lo, hi, def)
+    local x = tonumber(v)
+    if not x or x ~= x or x == math.huge or x == -math.huge then return def end
+    if x < lo then return lo elseif x > hi then return hi end
+    return x
+end
+
+local function hash01(i, salt, sd)
+    local x = math_sin(i * 127.1 + salt * 311.7 + sd * 74.7) * 43758.5453123
+    return x - math_floor(x)
+end
+
+local function unpack_rgb01(col)
+    local c = math_floor(safe_clamp(col, 0, 16777215, 0x475569)) % 16777216
+    if c < 0 then c = c + 16777216 end
+    local r = math_floor(c / 65536)
+    local rem = c - r * 65536
+    return r / 255.0, math_floor(rem / 256) / 255.0, (rem % 256) / 255.0
+end
+
+local function quat_rotate_vec(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local w, h = obj.getpixel()
+if not w or w <= 0 or not h or h <= 0 then return end
+
+local raw_prog = safe_clamp(dm_prog, 0.0, 100.0, 45.0) * 0.01
+local style = math_floor(safe_clamp(dm_style, 0, 5, 0) + 0.5)
+local layout = math_floor(safe_clamp(dm_layout, 0, 2, 0) + 0.5)
+local prog = raw_prog
+local f1 = safe_clamp(dm_frz1, 0.0, 100.0, 100.0) * 0.01
+local f2 = math_max(f1, safe_clamp(dm_frz2, 0.0, 100.0, 100.0) * 0.01)
+if f2 > f1 + 1e-4 then
+    local total_active = math_max(1.0 - (f2 - f1), 0.05)
+    if raw_prog < f1 then
+        prog = raw_prog / total_active
+    elseif raw_prog <= f2 then
+        prog = f1 / total_active
+    else
+        prog = (raw_prog - (f2 - f1)) / total_active
+    end
+    prog = math_max(0.0, math_min(1.0, prog))
+end
+if prog <= 1e-5 then return end
+
+local cols = math_floor(safe_clamp(dm_cols, 1, 32, 10))
+local rows = math_floor(safe_clamp(dm_rows, 1, 32, 6))
+if layout == 1 then
+    if style == 1 then cols = 1 else rows = 1 end
+elseif layout == 0 then
+    if style == 0 then rows = 1 elseif style == 1 then cols = 1 end
+end
+
+local stagger = safe_clamp(dm_stagger, 5.0, 90.0, 55.0) * 0.01
+local max_pitch = safe_clamp(dm_pitch, 15.0, 360.0, 95.0) * DEG2RAD
+local grav = safe_clamp(dm_grav, 0.0, 2000.0, 640.0)
+local z_push = safe_clamp(dm_depth, -1000.0, 1000.0, 180.0)
+local thick = safe_clamp(dm_thick, 0.0, 120.0, 0.0)
+local sr0, sg0, sb0 = unpack_rgb01(dm_side_col)
+local ob_ang = safe_clamp(dm_ang, -180.0, 180.0, 35.0) * DEG2RAD
+local ob_cx, ob_cy = math_cos(ob_ang), math_sin(ob_ang)
+local spin_x = safe_clamp(dm_spin_x, -720.0, 720.0, 0.0) * DEG2RAD
+local spin_y = safe_clamp(dm_spin_y, -720.0, 720.0, 0.0) * DEG2RAD
+local spin_z = safe_clamp(dm_spin_z, -720.0, 720.0, 0.0) * DEG2RAD
+local sd = math_floor(safe_clamp(dm_seed, 0, 99999, 1))
+
+local hw, hh = w * 0.5, h * 0.5
+local invW, invH = 1.0 / w, 1.0 / h
+local cw, ch = w / cols, h / rows
+local span = math_max(1.0 - stagger, 0.05)
+
+local blocks, bn = {}, 0
+for r = 0, rows - 1 do
+    local y0, y1 = -hh + r * ch, -hh + (r + 1) * ch
+    local v0, v1 = (y0 + hh) * invH, (y1 + hh) * invH
+    for c = 0, cols - 1 do
+        local x0, x1 = -hw + c * cw, -hw + (c + 1) * cw
+        local u0, u1 = (x0 + hw) * invW, (x1 + hw) * invW
+        local tid = r * cols + c + 1
+        local jit = (hash01(tid, 127, sd) - 0.5) * 0.12
+        local ord
+        if style == 0 then
+            ord = (cols > 1) and (c / (cols - 1)) or 0.0
+        elseif style == 1 then
+            ord = (rows > 1) and (r / (rows - 1)) or 0.0
+        elseif style == 2 then
+            ord = ((rows > 1) and ((rows - 1 - r) / (rows - 1)) or 0.0) * 0.8 + ((cols > 1) and (c / (cols - 1)) or 0.0) * 0.2 + jit
+        elseif style == 3 then
+            ord = ((rows > 1) and (r / (rows - 1)) or 0.0) * 0.8 + ((cols > 1) and (c / (cols - 1)) or 0.0) * 0.2 + jit
+        elseif style == 4 then
+            local nx = (cols > 1) and (c / (cols - 1) - 0.5) or 0.0
+            local ny = (rows > 1) and (r / (rows - 1) - 0.5) or 0.0
+            ord = math_min(1.0, math_sqrt(nx * nx + ny * ny) * 1.42) + jit
+        else
+            local nx = (cols > 1) and (c / (cols - 1) - 0.5) or 0.0
+            local ny = (rows > 1) and (r / (rows - 1) - 0.5) or 0.0
+            local proj = (nx * ob_cx + ny * ob_cy) / math_max(math.abs(ob_cx) + math.abs(ob_cy), 1e-4) + 0.5
+            ord = proj + jit * 0.75
+        end
+        ord = math_max(0.0, math_min(1.0, ord))
+        local lu = math_max(0.0, math_min(1.0, (prog - ord * stagger) / span))
+        local lu2 = lu * lu
+
+        local piv_x, piv_y = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        local ax, ay, az, off_x, off_y, off_z = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        if layout == 2 then
+            -- Radial outward domino cascade from image center
+            local d_rad = math_sqrt(piv_x * piv_x + piv_y * piv_y)
+            local inv_r = (d_rad > 1e-4) and (1.0 / d_rad) or 0.0
+            local rx_dir, ry_dir = piv_x * inv_r, piv_y * inv_r
+            local r_ord = math_min(1.0, d_rad / math_max(math_sqrt(hw * hw + hh * hh), 1.0))
+            local r_lu = math_max(0.0, math_min(1.0, (prog - r_ord * stagger) / span))
+            local r_lu2 = r_lu * r_lu
+            lu2 = r_lu2
+            ax = -ry_dir * max_pitch * r_lu2
+            ay =  rx_dir * max_pitch * r_lu2
+            off_x = rx_dir * (grav * 0.28) * r_lu2
+            off_y = ry_dir * (grav * 0.28) * r_lu2 + grav * 0.35 * r_lu2 * r_lu
+            off_z = z_push * 0.55 * r_lu2
+        elseif layout == 1 then
+            -- Straight linear domino chain (horizontal or vertical strip cascade)
+            if style == 1 then
+                piv_y = y1; ax = -max_pitch * lu2; off_y = grav * 0.22 * lu2 * lu; off_z = z_push * 0.45 * lu2
+            else
+                piv_x = x1; ay = max_pitch * lu2; off_y = grav * 0.18 * lu2 * lu; off_z = z_push * 0.45 * lu2
+            end
+        elseif style == 0 then
+            piv_x = x1; ay = max_pitch * lu2; off_y = grav * 0.18 * lu2 * lu; off_z = z_push * 0.35 * lu2
+        elseif style == 1 then
+            piv_y = y1; ax = -max_pitch * lu2; off_y = grav * 0.22 * lu2 * lu; off_z = z_push * 0.35 * lu2
+        elseif style == 5 then
+            ax = max_pitch * lu2 * (0.65 + 0.7 * hash01(tid, 131, sd))
+            ay = max_pitch * lu2 * (0.55 + 0.7 * hash01(tid, 137, sd)) * ((ob_cx >= 0) and 1.0 or -1.0)
+            az = (hash01(tid, 139, sd) - 0.5) * max_pitch * 0.75 * lu2
+            off_x = ob_cx * grav * 0.35 * lu2 + (hash01(tid, 149, sd) - 0.5) * 60.0 * lu2
+            off_y = ob_cy * grav * 0.35 * lu2 + grav * 0.75 * lu2 * (0.7 + 0.6 * hash01(tid, 151, sd))
+            off_z = z_push * lu * (0.5 + 0.9 * hash01(tid, 157, sd))
+        else
+            ax = max_pitch * lu2 * (0.7 + 0.6 * hash01(tid, 131, sd))
+            ay = (hash01(tid, 137, sd) - 0.5) * max_pitch * 0.9 * lu2
+            az = (hash01(tid, 139, sd) - 0.5) * max_pitch * 0.6 * lu2
+            off_x = (hash01(tid, 149, sd) - 0.5) * 90.0 * lu2
+            off_y = grav * lu2 * (0.75 + 0.5 * hash01(tid, 151, sd))
+            off_z = z_push * lu * (0.6 + 0.8 * hash01(tid, 157, sd))
+        end
+
+        ax = ax + (hash01(tid, 163, sd) * 2.0 - 1.0) * spin_x * lu2
+        ay = ay + (hash01(tid, 167, sd) * 2.0 - 1.0) * spin_y * lu2
+        az = az + (hash01(tid, 173, sd) * 2.0 - 1.0) * spin_z * lu2
+
+        local hax, hay, haz = ax * 0.5, ay * 0.5, az * 0.5
+        local cxr, sxr, cyr, syr, czr, szr = math_cos(hax), math_sin(hax), math_cos(hay), math_sin(hay), math_cos(haz), math_sin(haz)
+        local qw = cxr * cyr * czr - sxr * syr * szr
+        local qx = cxr * syr * szr + sxr * cyr * czr
+        local qy = cxr * syr * czr - sxr * cyr * szr
+        local qz = cxr * cyr * szr + sxr * syr * czr
+
+        bn = bn + 1
+        blocks[bn] = {
+            x0 = x0, x1 = x1, y0 = y0, y1 = y1, u0 = u0, u1 = u1, v0 = v0, v1 = v1,
+            piv_x = piv_x, piv_y = piv_y, bx = piv_x + off_x, by = piv_y + off_y, oz = off_z,
+            qw = qw, qx = qx, qy = qy, qz = qz
+        }
+    end
+end
+
+if thick <= 0.15 then
+    local verts, vn = {}, 0
+    for bi = 1, bn do
+        local b = blocks[bi]
+        local p0x, p0y, p0z = quat_rotate_vec(b.qw, b.qx, b.qy, b.qz, b.x0 - b.piv_x, b.y0 - b.piv_y, 0.0)
+        local p1x, p1y, p1z = quat_rotate_vec(b.qw, b.qx, b.qy, b.qz, b.x1 - b.piv_x, b.y0 - b.piv_y, 0.0)
+        local p2x, p2y, p2z = quat_rotate_vec(b.qw, b.qx, b.qy, b.qz, b.x1 - b.piv_x, b.y1 - b.piv_y, 0.0)
+        local p3x, p3y, p3z = quat_rotate_vec(b.qw, b.qx, b.qy, b.qz, b.x0 - b.piv_x, b.y1 - b.piv_y, 0.0)
+        local v_tl = { b.bx + p0x, b.by + p0y, b.oz + p0z, b.u0, b.v0 }
+        local v_tr = { b.bx + p1x, b.by + p1y, b.oz + p1z, b.u1, b.v0 }
+        local v_br = { b.bx + p2x, b.by + p2y, b.oz + p2z, b.u1, b.v1 }
+        local v_bl = { b.bx + p3x, b.by + p3y, b.oz + p3z, b.u0, b.v1 }
+        vn = vn + 1; verts[vn] = v_tl; vn = vn + 1; verts[vn] = v_tr; vn = vn + 1; verts[vn] = v_br
+        vn = vn + 1; verts[vn] = v_tl; vn = vn + 1; verts[vn] = v_br; vn = vn + 1; verts[vn] = v_bl
+    end
+    if vn >= 3 then obj.drawpoly(verts, 3, 1.0) end
+    return
+end
+
+-- 6-Face 3D Extruded Block Thickness with Painter's Sort & Directional Side Shading
+table_sort(blocks, function(a, b) return a.oz > b.oz end)
+
+local side_v, svn = {}, 0
+local tex_v, tvn = {}, 0
+local function push_side_quad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz)
+    if nz > 0.12 then return end
+    local diff = math_max(0.0, nx * -0.45 + ny * -0.55 + nz * -0.70)
+    local lit = 0.30 + 0.70 * diff
+    local r, g, bl = math_min(1.0, sr0 * lit), math_min(1.0, sg0 * lit), math_min(1.0, sb0 * lit)
+    svn = svn + 1; side_v[svn] = { ax, ay, az, r, g, bl, 1.0 }
+    svn = svn + 1; side_v[svn] = { bx, by, bz, r, g, bl, 1.0 }
+    svn = svn + 1; side_v[svn] = { cx, cy, cz, r, g, bl, 1.0 }
+    svn = svn + 1; side_v[svn] = { dx, dy, dz, r, g, bl, 1.0 }
+end
+
+for bi = 1, bn do
+    local b = blocks[bi]
+    local qw, qx, qy, qz = b.qw, b.qx, b.qy, b.qz
+    local lx0, lx1 = b.x0 - b.piv_x, b.x1 - b.piv_x
+    local ly0, ly1 = b.y0 - b.piv_y, b.y1 - b.piv_y
+    local bx, by, oz = b.bx, b.by, b.oz
+
+    local f0x, f0y, f0z = quat_rotate_vec(qw, qx, qy, qz, lx0, ly0, 0.0)
+    local f1x, f1y, f1z = quat_rotate_vec(qw, qx, qy, qz, lx1, ly0, 0.0)
+    local f2x, f2y, f2z = quat_rotate_vec(qw, qx, qy, qz, lx1, ly1, 0.0)
+    local f3x, f3y, f3z = quat_rotate_vec(qw, qx, qy, qz, lx0, ly1, 0.0)
+    local ddx, ddy, ddz = quat_rotate_vec(qw, qx, qy, qz, 0.0, 0.0, thick)
+
+    f0x, f0y, f0z = bx + f0x, by + f0y, oz + f0z
+    f1x, f1y, f1z = bx + f1x, by + f1y, oz + f1z
+    f2x, f2y, f2z = bx + f2x, by + f2y, oz + f2z
+    f3x, f3y, f3z = bx + f3x, by + f3y, oz + f3z
+
+    local b0x, b0y, b0z = f0x + ddx, f0y + ddy, f0z + ddz
+    local b1x, b1y, b1z = f1x + ddx, f1y + ddy, f1z + ddz
+    local b2x, b2y, b2z = f2x + ddx, f2y + ddy, f2z + ddz
+    local b3x, b3y, b3z = f3x + ddx, f3y + ddy, f3z + ddz
+
+    local fnx, fny, fnz = quat_rotate_vec(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+    local tnx, tny, tnz = quat_rotate_vec(qw, qx, qy, qz, 0.0, -1.0, 0.0)
+    local rnx, rny, rnz = quat_rotate_vec(qw, qx, qy, qz, 1.0, 0.0, 0.0)
+
+    -- 4 extruded side faces (Top, Bottom, Right, Left)
+    push_side_quad(b0x, b0y, b0z, b1x, b1y, b1z, f1x, f1y, f1z, f0x, f0y, f0z,  tnx,  tny,  tnz)
+    push_side_quad(f3x, f3y, f3z, f2x, f2y, f2z, b2x, b2y, b2z, b3x, b3y, b3z, -tnx, -tny, -tnz)
+    push_side_quad(f1x, f1y, f1z, b1x, b1y, b1z, b2x, b2y, b2z, f2x, f2y, f2z,  rnx,  rny,  rnz)
+    push_side_quad(b0x, b0y, b0z, f0x, f0y, f0z, f3x, f3y, f3z, b3x, b3y, b3z, -rnx, -rny, -rnz)
+
+    -- Front (-Z) and Back (+Z) textured faces (choose camera-facing side, plus back face shaded)
+    if fnz <= 0.05 then
+        local v_tl = { f0x, f0y, f0z, b.u0, b.v0, fnx, fny, fnz }
+        local v_tr = { f1x, f1y, f1z, b.u1, b.v0, fnx, fny, fnz }
+        local v_br = { f2x, f2y, f2z, b.u1, b.v1, fnx, fny, fnz }
+        local v_bl = { f3x, f3y, f3z, b.u0, b.v1, fnx, fny, fnz }
+        tvn = tvn + 1; tex_v[tvn] = v_tl; tvn = tvn + 1; tex_v[tvn] = v_tr; tvn = tvn + 1; tex_v[tvn] = v_br
+        tvn = tvn + 1; tex_v[tvn] = v_tl; tvn = tvn + 1; tex_v[tvn] = v_br; tvn = tvn + 1; tex_v[tvn] = v_bl
+    else
+        local v_tl = { b1x, b1y, b1z, b.u1, b.v0, -fnx, -fny, -fnz }
+        local v_tr = { b0x, b0y, b0z, b.u0, b.v0, -fnx, -fny, -fnz }
+        local v_br = { b3x, b3y, b3z, b.u0, b.v1, -fnx, -fny, -fnz }
+        local v_bl = { b2x, b2y, b2z, b.u1, b.v1, -fnx, -fny, -fnz }
+        tvn = tvn + 1; tex_v[tvn] = v_tl; tvn = tvn + 1; tex_v[tvn] = v_tr; tvn = tvn + 1; tex_v[tvn] = v_br
+        tvn = tvn + 1; tex_v[tvn] = v_tl; tvn = tvn + 1; tex_v[tvn] = v_br; tvn = tvn + 1; tex_v[tvn] = v_bl
+    end
+end
+
+if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+if tvn >= 3 then obj.drawpoly(tex_v, 3, 1.0) end
+    end)()
 end

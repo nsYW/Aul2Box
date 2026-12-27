@@ -48,13 +48,14 @@ inline constexpr DWORD kVerCacheAndShaderData = 2004800;
 inline constexpr DWORD kVerParamType          = 2005300;
 inline constexpr DWORD kVerUserDataSafe       = 2005600;
 inline constexpr DWORD kVerHideMenu           = 2011000;
+inline constexpr DWORD kVerCameraSync        = 2011500;
 inline constexpr DWORD kVerAnchorHandle       = 2012000;
 
 inline constexpr uint32_t kApiVersion         = 20000;
 inline constexpr uint32_t kMaxCanvasDim       = 8192;
 inline constexpr uint32_t kShadowMapSize      = 2048;
 inline constexpr uint32_t kMaxBones           = 512;
-inline constexpr uint32_t kMaxLights          = 4;
+inline constexpr uint32_t kMaxLights          = 16;
 inline constexpr uint32_t kShaderCount        = 14;
 inline constexpr uint64_t kDefaultVramBudget  = 512ULL * 1024ULL * 1024ULL;
 

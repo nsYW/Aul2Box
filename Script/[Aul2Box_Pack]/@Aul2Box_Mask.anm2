@@ -30,26 +30,15 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local s = safe_int(slot, 1, 16, 1)
 local ch = safe_int(chan, 0, 4, 0)
-local cache_key = "cache:aul2_luma_" .. tostring(s)
-
-obj.copybuffer(cache_key, "object")
-
-local bus = _G._AUL2_BUS
-if type(bus) ~= "table" then
-    bus = {}
-    _G._AUL2_BUS = bus
-end
-if type(bus.luma_masks) ~= "table" then
-    bus.luma_masks = {}
-end
+local Bus = require("aul2box").bus
+local bus = Bus.raw()
+local key = Bus.render_key(obj, s)
+local cache_key = "cache:aul2_luma_" .. tostring(key)
+bus.luma_masks = bus.luma_masks or {}
 bus.lumamap = bus.luma_masks
-bus.luma_masks[s] = {
-    channel = ch,
-    w = w,
-    h = h,
-    frame = safe_int(obj.frame, 0, 1e8, 0),
-    valid = true
-}
+bus.luma_masks[key] = nil
+if not obj.copybuffer(cache_key, "object") then return end
+bus.luma_masks[key] = Bus.stamp_render({ name=cache_key, channel=ch, w=w, h=h, valid=true }, obj)
 
 if hide_src and hide_src ~= 0 then
     local is_filter = (type(obj.getinfo) == "function") and obj.getinfo("filter") or false
@@ -59,6 +48,7 @@ if hide_src and hide_src ~= 0 then
 end
 
 @ハーフトーン抜
+--hidemenu
 --information:Aul2Box Mask: 統合ハーフトーン抜・多角モザイク抜・多角部分効果 (全方式ランダム化・Rikkyモザイクマスク完全上位・保存輝度t1) v4.2
 --label:Aul2Box\マスク合成
 --require:2003500
@@ -67,82 +57,166 @@ end
 --group@grp_ht:ハーフトーン,true
 --hide@grp_ht:hm_preset~=0
 --select@ht_shape:網点形状=0,円=0,四角=1,菱形=2,六角=3,三角=4,線網=5,十字=6,星=7
+--hide@ht_shape:hm_preset~=0
 --select@ht_driver:駆動元=0,自身輝度=0,線形=1,放射=2,保存輝度=3,複合=4,自身透過=5,乱数セル=6
+--hide@ht_driver:hm_preset~=0
+--check@ht_file_use:網点マップ画像をレイヤー参照,0
+--hide@ht_file_use:hm_preset~=0
+--hide@ht_file_use:ht_driver<3
+--hide@ht_file_use:ht_driver>4
+--file@ht_file:網点マップ画像
+--hide@ht_file:hm_preset~=0
+--hide@ht_file:ht_driver<3
+--hide@ht_file:ht_driver>4
+--hide@ht_file:ht_file_use==1
+--track@ht_file_layer:網点マップ画像のレイヤー,1,10000,1,1
+--hide@ht_file_layer:hm_preset~=0
+--hide@ht_file_layer:ht_driver<3
+--hide@ht_file_layer:ht_driver>4
+--hide@ht_file_layer:ht_file_use==0
 --track@luma_slot:輝度槽,1,16,1,1
+--hide@luma_slot:hm_preset~=0
 --hide@luma_slot:ht_driver<3
 --hide@luma_slot:ht_driver>4
+--hide@luma_slot:ht_file_use==1
+--hide@luma_slot:ht_file==1
 --track@dot_size:網点寸法,2,160,16,0.5
+--hide@dot_size:hm_preset~=0
 --track@pat_ang:回転角度,-180,180,0,0.5
+--hide@pat_ang:hm_preset~=0
 --track@grad_ang:勾配角度,-180,180,0,0.5
+--hide@grad_ang:hm_preset~=0
 --hide@grad_ang:ht_driver==0
 --hide@grad_ang:ht_driver==2
 --hide@grad_ang:ht_driver==3
 --hide@grad_ang:ht_driver==5
 --hide@grad_ang:ht_driver==6
 --track@progress:抜込進行,0,100,50,0.2
+--hide@progress:hm_preset~=0
 --track@feather:柔ら境界,0,100,50,0.2
+--hide@feather:hm_preset~=0
 --track@ht_rand:ランダム化,0,100,0,0.5
+--hide@ht_rand:hm_preset~=0
 --hide@ht_rand:ht_driver==6
 --track@ht_seed:乱数種,0,9999,1,1
+--hide@ht_seed:hm_preset~=0
 --track@ht_sx:シフトX,-100,100,0,0.5
+--hide@ht_sx:hm_preset~=0
 --track@ht_sy:シフトY,-100,100,0,0.5
+--hide@ht_sy:hm_preset~=0
 --trackgroup@ht_sx,ht_sy:パターン位置
 --track@ht_brick:段ずれ,0,100,0,0.5
+--hide@ht_brick:hm_preset~=0
 --hide@ht_brick:ht_shape==3
 --hide@ht_brick:ht_shape==4
 --check@invert_m:抜反転,0
+--hide@invert_m:hm_preset~=0
 --group@grp_pm_main:モザイク基本,true
 --hide@grp_pm_main:hm_preset~=1
 --select@pm_shape:形状種=0,四角=0,六角=1,三角=2,円抜=3,二軸格子=4
+--hide@pm_shape:hm_preset~=1
 --select@pm_appear:出現型=0,拡大=0,縮小=1,透過=2,拡大透過=3,縮小透過=4,反転=5,ワイプ=6,螺旋=7
+--hide@pm_appear:hm_preset~=1
 --select@pm_order:出現順=0,方向=0,放射=1,乱数=2,輝度地図=3
+--hide@pm_order:hm_preset~=1
 --track@pm_prog:進行度,0,100,50,0.2
+--hide@pm_prog:hm_preset~=1
 --track@pm_cell:セル幅,4,300,40,0.5
+--hide@pm_cell:hm_preset~=1
 --track@pm_ang1:図形回転,-360,360,0,0.5
+--hide@pm_ang1:hm_preset~=1
 --track@pm_ang2:角度2,-360,360,90,0.5
+--hide@pm_ang2:hm_preset~=1
 --hide@pm_ang2:pm_shape~=4
 --track@pm_dir:進行方向角,-360,360,0,0.5
+--hide@pm_dir:hm_preset~=1
 --hide@pm_dir:pm_order~=0
 --track@pm_brick:段ずれ,0,100,0,0.5
+--hide@pm_brick:hm_preset~=1
 --hide@pm_brick:pm_shape==1
 --hide@pm_brick:pm_shape==2
 --track@pm_sx:シフトX,-100,100,0,0.5
+--hide@pm_sx:hm_preset~=1
 --track@pm_sy:シフトY,-100,100,0,0.5
+--hide@pm_sy:hm_preset~=1
 --trackgroup@pm_sx,pm_sy:シフト位置
 --group@grp_pm_prog:ランダム・時差・輝度,true
 --hide@grp_pm_prog:hm_preset~=1
 --track@pm_stagger:時差幅,0,95,45,0.5
+--hide@pm_stagger:hm_preset~=1
 --track@pm_soft:境界柔,0,100,0,0.2
+--hide@pm_soft:hm_preset~=1
 --track@pm_rand:ランダム化,0,100,0,0.5
+--hide@pm_rand:hm_preset~=1
 --hide@pm_rand:pm_order==2
 --track@pm_seed:乱数種,0,9999,1,1
+--hide@pm_seed:hm_preset~=1
 --track@pm_indv:個別ズレ,0,100,0,0.5
+--hide@pm_indv:hm_preset~=1
+--check@pm_file_use:モザイクマップ画像をレイヤー参照,0
+--hide@pm_file_use:hm_preset~=1
+--hide@pm_file_use:pm_order~=3
+--file@pm_file:モザイクマップ画像
+--hide@pm_file:hm_preset~=1
+--hide@pm_file:pm_order~=3
+--hide@pm_file:pm_file_use==1
+--track@pm_file_layer:モザイクマップ画像のレイヤー,1,10000,1,1
+--hide@pm_file_layer:hm_preset~=1
+--hide@pm_file_layer:pm_order~=3
+--hide@pm_file_layer:pm_file_use==0
 --track@pm_slot:地図槽,1,16,1,1
+--hide@pm_slot:hm_preset~=1
 --hide@pm_slot:pm_order~=3
+--hide@pm_slot:pm_file_use==1
+--hide@pm_slot:pm_file==1
 --check@pm_rev_ord:順序反転,0
+--hide@pm_rev_ord:hm_preset~=1
 --check@pm_inv:透明反転,0
+--hide@pm_inv:hm_preset~=1
 --group@grp_pr_main:多角基本,true
 --hide@grp_pr_main:hm_preset~=2
 --select@pr_op:処理種=0,モザイク=0,ぼかし=1,着色=2,発光=3,輪郭=4,切出移動=5,3D抜出=6,モノクロ=7,色反転=8,コントラスト=9,透過抜=10,局所振動=11,色調補正=12
+--hide@pr_op:hm_preset~=2
 --track@pr_n:頂点数,3,16,5,1
+--hide@pr_n:hm_preset~=2
 --track@pr_fth:境界幅,0,100,3,0.2
+--hide@pr_fth:hm_preset~=2
 --color@pr_col:指定色,0x38bdf8
+--hide@pr_col:hm_preset~=2
 --hide@pr_col:pr_op==0
 --hide@pr_col:pr_op==1
 --hide@pr_col:pr_op==5
 --hide@pr_col:pr_op==7
 --hide@pr_col:pr_op==8
 --hide@pr_col:pr_op>9
+--check@pr_file_use:多角形マップ画像をレイヤー参照,0
+--hide@pr_file_use:hm_preset~=2
+--file@pr_file:多角形マップ画像
+--hide@pr_file:hm_preset~=2
+--hide@pr_file:pr_file_use==1
+--track@pr_file_layer:多角形マップ画像のレイヤー,1,10000,1,1
+--hide@pr_file_layer:hm_preset~=2
+--hide@pr_file_layer:pr_file_use==0
 --track@pr_lslot:輝度連動,0,16,0,1
+--hide@pr_lslot:hm_preset~=2
+--hide@pr_lslot:pr_file_use==1
+--hide@pr_lslot:pr_file==1
 --track@pr_lth:輝度閾値,0,100,50,0.5
+--hide@pr_lth:hm_preset~=2
 --check@pr_inv:枠反転,0
+--hide@pr_inv:hm_preset~=2
 --check@pr_guide:枠表示,1
+--hide@pr_guide:hm_preset~=2
 --group@grp_pr_fx:効果設定,true
 --hide@grp_pr_fx:hm_preset~=2
 --hide@grp_pr_fx:pr_op==5
 --hide@grp_pr_fx:pr_op==6
 --track@pr_str:強さ,0,100,65,0.5
+--hide@pr_str:hm_preset~=2
+--hide@pr_str:pr_op==5
+--hide@pr_str:pr_op==6
 --track@pr_rad:範囲幅,1,120,16,0.5
+--hide@pr_rad:hm_preset~=2
 --hide@pr_rad:pr_op==5
 --hide@pr_rad:pr_op==6
 --hide@pr_rad:pr_op==7
@@ -151,34 +225,71 @@ end
 --hide@pr_rad:pr_op==10
 --hide@pr_rad:pr_op==12
 --track@pr_vspd:振動速,0,30,8,0.2
+--hide@pr_vspd:hm_preset~=2
 --hide@pr_vspd:pr_op~=11
 --track@pr_hue:色相,-180,180,0,1
+--hide@pr_hue:hm_preset~=2
 --hide@pr_hue:pr_op~=12
 --track@pr_sat:彩度%,0,300,130,1
+--hide@pr_sat:hm_preset~=2
 --hide@pr_sat:pr_op~=12
 --track@pr_bri:明度%,0,300,110,1
+--hide@pr_bri:hm_preset~=2
 --hide@pr_bri:pr_op~=12
 --track@pr_cnt:対比%,0,300,115,1
+--hide@pr_cnt:hm_preset~=2
 --hide@pr_cnt:pr_op~=12
 --group@grp_pr_mv:移動と3D,true
 --hide@grp_pr_mv:hm_preset~=2
 --hide@grp_pr_mv:pr_op<5
 --hide@grp_pr_mv:pr_op>6
 --track@pr_mx:移動X,-2000,2000,0,1
+--hide@pr_mx:hm_preset~=2
+--hide@pr_mx:pr_op<5
+--hide@pr_mx:pr_op>6
 --track@pr_my:移動Y,-2000,2000,0,1
+--hide@pr_my:hm_preset~=2
+--hide@pr_my:pr_op<5
+--hide@pr_my:pr_op>6
 --trackgroup@pr_mx,pr_my:移動位置
 --track@pr_thick:抜出厚,0,300,28,0.5
+--hide@pr_thick:hm_preset~=2
 --hide@pr_thick:pr_op~=6
 --track@pr_rx:傾きX,-180,180,0,0.5
+--hide@pr_rx:hm_preset~=2
 --hide@pr_rx:pr_op~=6
 --track@pr_ry:傾きY,-180,180,0,0.5
+--hide@pr_ry:hm_preset~=2
 --hide@pr_ry:pr_op~=6
 --check@pr_erase:下地消,0
+--hide@pr_erase:hm_preset~=2
+--hide@pr_erase:pr_op<5
+--hide@pr_erase:pr_op>6
 --value@pr_pts:頂点座標,{}
 --hide@pr_pts
---group:網点
+--group
 --check@dot_coverage:円の面積補正,0
---hide@dot_coverage:hm_preset==2 or (hm_preset==0 and ht_shape~=0) or (hm_preset==1 and pm_shape~=3)
+--hide@dot_coverage:hm_preset~=0
+--hide@dot_coverage:ht_shape~=0
+--select@pm_coverage:円抜の面積補正=0,網点と連動=0,補正なし=1,面積を補正=2
+--hide@pm_coverage:hm_preset~=1
+--hide@pm_coverage:pm_shape~=3
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@alpha_halftone_mask:
 Texture2D src     : register(t0);
 Texture2D lumaTex : register(t1);
@@ -1182,6 +1293,19 @@ float4 ps_poly_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local progress, pm_prog = progress, pm_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    local function ease_percent(v)
+        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+    progress = ease_percent(progress)
+    pm_prog = ease_percent(pm_prog)
+end
+
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -1238,18 +1362,15 @@ local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
            vz + qw * tz + (qx * ty - qy * tx)
 end
 
-local function resolve_luma_slot(slot, probe_key)
-    local cname = "cache:aul2_luma_" .. tostring(slot)
-    local bus = _G._AUL2_BUS
-    local ltbl = (type(bus) == "table") and (bus.luma_masks or bus.lumamap) or nil
-    local meta = (type(ltbl) == "table") and ltbl[slot] or nil
-    if type(meta) == "table" and meta.valid == true then
-        return true, cname, safe_int(meta.channel, 0, 4, 0)
+local function resolve_luma_slot(slot, path)
+    if type(path)=="number" or (type(path)=="string" and path~="") then
+        local B=safe_require("aul2box")
+        local map=B and B.external_map and B.external_map(obj,path)
+        return map~=nil, map or "object", 0
     end
-    if obj.copybuffer(probe_key, cname) ~= false then
-        return true, cname, 0
-    end
-    return false, cname, 0
+    local meta = require("aul2box").bus.render_buffer(obj, slot, true)
+    if meta then return true, meta.name, safe_int(meta.channel, 0, 4, 0) end
+    return false, "object", 0
 end
 
 -- Invert disk area clipped to the staggered lattice Voronoi cell. Each
@@ -1257,7 +1378,8 @@ end
 -- Tabulate only the overlapping tail, dense near full coverage.
 local function dot_args(args, shift, circle)
     local n = #args
-    local enabled = circle and (dot_coverage == true or dot_coverage == 1)
+    local override = circle and hm_preset == 1 and safe_int(pm_coverage, 0, 2, 0) or 0
+    local enabled = circle and (override == 2 or (override == 0 and (dot_coverage == true or dot_coverage == 1)))
     args[n] = enabled and 1 or 0
     if not enabled then
         for i=1,16 do args[n+i] = 0 end
@@ -1301,7 +1423,7 @@ local function run_halftone(w, h)
 
     local done = false
     if drv == 3 or drv == 4 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, "cache:__aul2_luma_probe")
+        local has_luma, cname, lch = resolve_luma_slot(slot, (ht_file_use==1 and ht_file_layer or ht_file))
         if has_luma then
             local ok = pcall(obj.pixelshader, "alpha_halftone_mask", "object", { "object", cname }, dot_args({
                 w, h, sh, drv,
@@ -1354,7 +1476,7 @@ local function run_poly_mosaic(w, h)
 
     local done = false
     if od == 3 then
-        local has_luma, cname, lch = resolve_luma_slot(slot, "cache:__aul2_pm_probe")
+        local has_luma, cname, lch = resolve_luma_slot(slot, (pm_file_use==1 and pm_file_layer or pm_file))
         if has_luma then
             local ok = pcall(obj.pixelshader, "ps_poly_mosaic_mask", "object", { "object", cname }, dot_args({
                 w, h, sh, ap,
@@ -1446,8 +1568,8 @@ local function run_poly_region(w, h)
     local lth   = safe_num(pr_lth, 0.0, 100.0, 50.0) * 0.01
 
     local has_luma, cname, lch = false, "object", 0
-    if lslot >= 1 then
-        has_luma, cname, lch = resolve_luma_slot(lslot, "cache:__aul2_pr_probe")
+    if lslot >= 1 or (pr_file_use==1 or (type(pr_file)=="string" and pr_file~="")) then
+        has_luma, cname, lch = resolve_luma_slot(lslot, (pr_file_use==1 and pr_file_layer or pr_file))
     end
 
     local phue = safe_num(pr_hue, -180.0, 180.0, 0.0) / 360.0
@@ -1455,7 +1577,7 @@ local function run_poly_region(w, h)
     local pbri = safe_num(pr_bri, 0.0, 300.0, 110.0) * 0.01
     local pcnt = safe_num(pr_cnt, 0.0, 300.0, 115.0) * 0.01
     local vspd = safe_num(pr_vspd, 0.0, 30.0, 8.0)
-    local vt   = safe_num(obj.time, 0.0, 1e6, 0.0) * vspd * 6.2831853
+    local vt   = safe_num(motion_time, 0.0, 1e6, 0.0) * vspd * 6.2831853
     local vamp = rad * str
     local vibx = (math_sin(vt * 1.73 + 0.4) + 0.5 * math_cos(vt * 3.11 + 1.2)) * vamp * 0.65
     local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
@@ -1614,6 +1736,7 @@ else
 end
 
 @図形マスク
+--hidemenu
 --information:Aul2Box Mask: 角丸(中抜き枠)・格子・モザイク・斜め帯・多角星・波形・動的ノイズ・保存輝度(位置/倍率/拡張/適用度)マスク v3.2
 --label:Aul2Box\マスク合成
 --require:2003500
@@ -1642,8 +1765,18 @@ end
 --hide@gm_nvy:gm_type~=6
 --track@gm_nvt:変化速度,-20,20,0,0.05
 --hide@gm_nvt:gm_type~=6
+--check@gm_file_use:マスク画像ファイルをレイヤー参照,0
+--hide@gm_file_use:gm_type~=7
+--file@gm_file:マスク画像ファイル
+--hide@gm_file:gm_type~=7
+--hide@gm_file:gm_file_use==1
+--track@gm_file_layer:マスク画像ファイルのレイヤー,1,10000,1,1
+--hide@gm_file_layer:gm_type~=7
+--hide@gm_file_layer:gm_file_use==0
 --track@gm_slot:輝度槽,1,16,1,1
 --hide@gm_slot:gm_type~=7
+--hide@gm_slot:gm_file_use==1
+--hide@gm_slot:gm_file==1
 --track@gm_mx:マスクX,-2000,2000,0,0.5
 --hide@gm_mx:gm_type~=7
 --track@gm_my:マスクY,-2000,2000,0,0.5
@@ -1663,6 +1796,25 @@ end
 --hide@gm_seed:gm_type==5
 --hide@gm_seed:gm_type==7
 --check@gm_invert:反転,0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:ease_mode==0
+--hide@timing_scope:gm_type~=6
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@geom_pattern_mask:
 Texture2D src     : register(t0);
 Texture2D lumaTex : register(t1);
@@ -1888,6 +2040,19 @@ float4 geom_pattern_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local gm_param1 = gm_param1
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if gm_type == 6 and timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if gm_type ~= 6 or timing_scope ~= 1 then
+        gm_param1 = B.motion_ease(obj, gm_param1 * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
 
@@ -1918,7 +2083,7 @@ local ang = safe_num(gm_angle, -360.0, 360.0, 0.0) * DEG2RAD
 local fth = safe_num(gm_feather, 0.0, 100.0, 1.5)
 local sd = safe_int(gm_seed, 0, 9999, 1)
 local inv = (gm_invert and gm_invert ~= 0) and 1.0 or 0.0
-local cur_t = safe_num(obj.time, 0.0, 1e6, 0.0)
+local cur_t = safe_num(motion_time, 0.0, 1e6, 0.0)
 local nvx = safe_num(gm_nvx, -20.0, 20.0, 0.0) * cur_t
 local nvy = safe_num(gm_nvy, -20.0, 20.0, 0.0) * cur_t
 local nvt = safe_num(gm_nvt, -20.0, 20.0, 0.0) * cur_t
@@ -1929,14 +2094,30 @@ local mdil = safe_num(gm_mdilate, -40.0, 40.0, 0.0)
 local mamt = safe_num(gm_mamt, 0.0, 100.0, 100.0) * 0.01
 
 local done = false
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
 if mtype == 7 then
     local slot = safe_int(gm_slot, 1, 16, 1)
-    local cname = "cache:aul2_luma_" .. tostring(slot)
-    local bus = _G._AUL2_BUS
-    local meta = (type(bus) == "table" and type(bus.luma_masks) == "table") and bus.luma_masks[slot] or nil
-    local has_luma = (type(meta) == "table" and meta.valid == true) or (obj.copybuffer("cache:__aul2_gm_probe", cname) ~= false)
+    local cname,has_luma,lch=nil,false,0
+    if (gm_file_use==1 or (type(gm_file)=="string" and gm_file~="")) then
+        local B=safe_require("aul2box")
+        cname=B and B.external_map and B.external_map(obj,(gm_file_use==1 and gm_file_layer or gm_file))
+        has_luma=cname~=nil
+    else
+        local meta = require("aul2box").bus.render_buffer(obj, slot, true)
+        if meta then cname, has_luma, lch = meta.name, true, safe_int(meta.channel,0,4,0) end
+    end
     if has_luma then
-        local lch = (type(meta) == "table") and safe_int(meta.channel, 0, 4, 0) or 0
         local ok = pcall(obj.pixelshader, "geom_pattern_mask", "object", { "object", cname }, {
             w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch,
             ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
@@ -1961,65 +2142,97 @@ end
 --group@grp_bl:合成設定,true
 --hide@grp_bl:comp_kind~=0
 --select@blend_mode:合成種=5,通常=0,加算=1,減算=2,乗算=3,画面=4,重畳=5,比較暗=6,比較明=7,覆焼色=8,焼込色=9,硬光=10,軟光=11,鮮光=12,線形光=13,ピン光=14,硬混合=15,差絶対=16,除外=17,除算=18,色相=19,彩度=20,カラー=21,輝度=22,Ok明度=23,Ok彩度=24,線覆焼=25,線焼込=26,暗色=27,明色=28,不死鳥=29,粒抽出=30,粒結合=31,発光=32,反射=33,凍結=34,熱波=35,平均=36,幾何平=37,排他論=38,逆覆焼=39,逆焼込=40,反転差=41,調和平均=42,ソフト覆焼=43,ソフト焼込=44,ピン光強=45,単CH赤加算=46,単CH青加算=47
+--hide@blend_mode:comp_kind~=0
 --select@blend_space:色空間=0,sRGB=0,リニア=1,Oklab=2
+--hide@blend_space:comp_kind~=0
 --select@blend_aclip:αクリップ=0,通常=0,α内のみ=1,α外のみ=2,α型抜き=3,相互α=4
+--hide@blend_aclip:comp_kind~=0
 --track@blend_opacity:不透明,0,100,100,0.5
+--hide@blend_opacity:comp_kind~=0
 --select@blend_src:背景元=0,下層画面=0,読込=1,保存=2,画像重畳=3,図形重畳=4,共有槽=5
+--hide@blend_src:comp_kind~=0
 --hide@blend_mode:blend_src==2
 --hide@blend_space:blend_src==2
 --hide@blend_aclip:blend_src==2
 --hide@blend_opacity:blend_src==2
 --string@blend_cache_id:キー名,blend_bg
+--hide@blend_cache_id:comp_kind~=0
 --hide@blend_cache_id:blend_src==0
 --hide@blend_cache_id:blend_src>2
+--check@ov_file_use:重畳画像をレイヤー参照,0
+--hide@ov_file_use:comp_kind~=0
+--hide@ov_file_use:blend_src~=3
 --file@ov_file:重畳画像
+--hide@ov_file:comp_kind~=0
 --hide@ov_file:blend_src~=3
+--hide@ov_file:ov_file_use==1
+--track@ov_file_layer:重畳画像のレイヤー,1,10000,1,1
+--hide@ov_file_layer:comp_kind~=0
+--hide@ov_file_layer:blend_src~=3
+--hide@ov_file_layer:ov_file_use==0
 --select@ov_fig:図形種=0,円形=0,四角=1,三角=2,五角=3,六角=4,星型=5
+--hide@ov_fig:comp_kind~=0
 --hide@ov_fig:blend_src~=4
 --color@ov_col:図形色,0x38bdf8
+--hide@ov_col:comp_kind~=0
 --hide@ov_col:blend_src~=4
 --track@ov_slot:共有槽ID,1,16,1,1
+--hide@ov_slot:comp_kind~=0
 --hide@ov_slot:blend_src~=5
 --track@ov_ox:重畳X,-2000,2000,0,0.5
+--hide@ov_ox:comp_kind~=0
 --hide@ov_ox:blend_src<3
 --track@ov_oy:重畳Y,-2000,2000,0,0.5
+--hide@ov_oy:comp_kind~=0
 --hide@ov_oy:blend_src<3
 --trackgroup@ov_ox,ov_oy:重畳位置
 --track@ov_scale:重畳率,5,500,100,0.5
+--hide@ov_scale:comp_kind~=0
 --hide@ov_scale:blend_src<3
 --track@ov_rot:重畳角,-360,360,0,0.5
+--hide@ov_rot:comp_kind~=0
 --hide@ov_rot:blend_src<3
 --group@grp_al:α設定,true
 --hide@grp_al:comp_kind~=1
 --select@alpha_op:処理=0,縁浄化=0,輝度抜=1,透過塗=2,格子抜=3,色キー=4,背景除縁=5,RGB直出=6,透過バケツ塗り=7,市松透過=8
+--hide@alpha_op:comp_kind~=1
 --track@alpha_thresh:閾値,0,100,30,0.5
+--hide@alpha_thresh:comp_kind~=1
 --hide@alpha_thresh:alpha_op==6
 --hide@alpha_thresh:alpha_op==8
 --track@alpha_soft:柔らかさ,0,100,15,0.5
+--hide@alpha_soft:comp_kind~=1
 --hide@alpha_soft:alpha_op==2
 --hide@alpha_soft:alpha_op==6
 --hide@alpha_soft:alpha_op==7
 --hide@alpha_soft:alpha_op==8
 --color@alpha_fill_col:基準色,0x00ff00
+--hide@alpha_fill_col:comp_kind~=1
 --hide@alpha_fill_col:alpha_op==0
 --hide@alpha_fill_col:alpha_op==1
 --hide@alpha_fill_col:alpha_op==3
 --hide@alpha_fill_col:alpha_op==6
 --hide@alpha_fill_col:alpha_op==8
 --check@alpha_inv:反転(色抽出/市松),0
+--hide@alpha_inv:comp_kind~=1
 --hide@alpha_inv:alpha_op<4
 --hide@alpha_inv:alpha_op==5
 --hide@alpha_inv:alpha_op==6
 --hide@alpha_inv:alpha_op==7
 --track@alpha_fill_op:塗不透明,0,100,100,0.5
+--hide@alpha_fill_op:comp_kind~=1
 --hide@alpha_fill_op:alpha_op~=7
 --check@af_bleed:境界1px滲み,1
+--hide@af_bleed:comp_kind~=1
 --hide@af_bleed:alpha_op~=7
 --value@af_seed:塗起点,{0,0}
+--hide@af_seed:comp_kind~=1
 --hide@af_seed:alpha_op~=7
 --track@ma_a1:市松α1,0,100,100,0.5
+--hide@ma_a1:comp_kind~=1
 --hide@ma_a1:alpha_op~=8
 --track@ma_a2:市松α2,0,100,0,0.5
+--hide@ma_a2:comp_kind~=1
 --hide@ma_a2:alpha_op~=8
 --[[pixelshader@blend_advanced_hdr:
 Texture2D fgTex : register(t0);
@@ -2512,9 +2725,9 @@ if ck == 0 then
         elseif bsrc == 3 then
             ov_mode = 1.0
             bg_buf = "object"
-            if type(ov_file) == "string" and ov_file ~= "" and type(obj.load) == "function" then
+            if (ov_file_use==1 or (type(ov_file)=="string" and ov_file~="")) and type(obj.load) == "function" then
                 obj.copybuffer("cache:__aul2_bl_orig", "object")
-                local ok_l = pcall(obj.load, "image", ov_file)
+                local ok_l = require("aul2box").load_material(obj, (ov_file_use==1 and ov_file_layer or ov_file))
                 if ok_l and obj.w and obj.h and obj.w > 0 and obj.h > 0 then
                     ov_w, ov_h = obj.w, obj.h
                     obj.copybuffer("cache:__aul2_blend_bg", "object")
@@ -2528,10 +2741,9 @@ if ck == 0 then
         elseif bsrc == 5 then
             ov_mode = 1.0
             local sl = safe_int(ov_slot, 1, 16, 1)
-            local bus = _G._AUL2_BUS
-            local bmeta = (type(bus) == "table" and type(bus.buffers) == "table") and bus.buffers[sl] or nil
-            if bmeta and bmeta.matches and not bmeta.matches(bmeta, obj) then return end
-            local sname = (type(bmeta) == "table" and type(bmeta.name) == "string") and bmeta.name or ("cache:aul2_bus_" .. tostring(sl))
+            local bmeta = require("aul2box").bus.render_buffer(obj, sl)
+            if not bmeta then return end
+            local sname = bmeta.name
             if obj.copybuffer("cache:__aul2_blend_bg", sname) then
                 bg_buf = "cache:__aul2_blend_bg"
                 if type(bmeta) == "table" and tonumber(bmeta.w) and tonumber(bmeta.h) and bmeta.w > 0 and bmeta.h > 0 then
@@ -2715,9 +2927,14 @@ end
 --require:2003500
 --filter
 --select@mb_mode:方式=0,多帯域=0,ポアソン=1
---select@mb_src:背景元=0,下層画面=0,読込=1,保存=2
+--select@mb_src:背景元=0,下層画面=0,読込=1,保存=2,外部画像=3,参照レイヤー=4
+--file@mb_file:融合画像
+--hide@mb_file:mb_src~=3
+--track@mb_layer:融合レイヤー,1,10000,1,1
+--hide@mb_layer:mb_src~=4
 --string@mb_cid:キー名,lap_bg
 --hide@mb_cid:mb_src==0
+--hide@mb_cid:mb_src>2
 --select@mb_mask:境界形=0,直線=0,放射=1,前景α=2
 --hide@mb_mask:mb_mode~=0
 --hide@mb_mask:mb_src==2
@@ -2735,6 +2952,49 @@ end
 --track@mb_screen:色保持,0,2,0.02,0.005
 --hide@mb_screen:mb_mode~=1
 --hide@mb_screen:mb_src==2
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:mb_mode~=0
+--hide@grp_easing:mb_mask==2
+--hide@grp_easing:mb_src==2
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:mb_mode~=0
+--hide@ease_mode:mb_mask==2
+--hide@ease_mode:mb_src==2
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:mb_mode~=0
+--hide@ease_pick:mb_mask==2
+--hide@ease_pick:mb_src==2
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:mb_mode~=0
+--hide@ease_id:mb_mask==2
+--hide@ease_id:mb_src==2
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:mb_mode~=0
+--hide@ease_slot:mb_mask==2
+--hide@ease_slot:mb_src==2
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:mb_mode~=0
+--hide@ease_x1:mb_mask==2
+--hide@ease_x1:mb_src==2
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:mb_mode~=0
+--hide@ease_y1:mb_mask==2
+--hide@ease_y1:mb_src==2
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:mb_mode~=0
+--hide@ease_x2:mb_mask==2
+--hide@ease_x2:mb_src==2
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:mb_mode~=0
+--hide@ease_y2:mb_mask==2
+--hide@ease_y2:mb_src==2
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@mb_crop_rect:
 Texture2D fbTex : register(t0);
 SamplerState smp : register(s0);
@@ -2793,6 +3053,13 @@ float4 multiband_fallback_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local mb_prog = mb_prog
+if ease_mode and ease_mode ~= 0 and mb_mode == 0 and mb_mask ~= 2 and mb_src ~= 2 then
+    local B = require("aul2box")
+    mb_prog = B.motion_ease(obj, mb_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
 
@@ -2827,7 +3094,7 @@ local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local mm = safe_int(mb_mode, 0, 1, 0)
-local src_mode = safe_int(mb_src, 0, 2, 0)
+local src_mode = safe_int(mb_src, 0, 4, 0)
 local cid = (type(mb_cid) == "string" and mb_cid ~= "") and mb_cid or "lap_bg"
 local cname = "cache:" .. cid
 
@@ -2839,9 +3106,12 @@ end
 local B = safe_require("aul2box")
 local bg_buf = "cache:__aul2_mb_bg"
 local has_bg = false
-if src_mode == 1 then
+if src_mode ~= 0 then
     local raw_c = "cache:__aul2_mb_raw"
-    if obj.copybuffer(raw_c, cname) ~= false then
+    local valid
+    if src_mode == 1 then valid = obj.copybuffer(raw_c, cname)
+    else valid = B.external_map(obj, src_mode == 4 and mb_layer or mb_file, raw_c) end
+    if valid then
         -- Normalize cached background dimensions to exact (w x h) so Poisson/Laplacian align 1:1
         obj.copybuffer(bg_buf, "object")
         obj.pixelshader("mb_crop_rect", bg_buf, raw_c, { 0.0, 0.0, 1.0, 1.0 }, "copy", "clamp")
@@ -2915,94 +3185,213 @@ obj.pixelshader("multiband_fallback_ps", "object", { "object", bg_buf }, {
 --group@grp_ls:長投影,true
 --hide@grp_ls:sh_mode~=0
 --track@ls_len:影長さ,0,500,80,0.5
+--hide@ls_len:sh_mode~=0
 --track@ls_angle:角度,-360,360,45,0.5
+--hide@ls_angle:sh_mode~=0
 --check@ls_bidir:双方向,0
+--hide@ls_bidir:sh_mode~=0
 --track@ls_fade:減衰,0,4,1,0.05
+--hide@ls_fade:sh_mode~=0
 --color@ls_col1:根元色,0x101828
+--hide@ls_col1:sh_mode~=0
 --color@ls_col2:先端色,0x000000
+--hide@ls_col2:sh_mode~=0
 --track@ls_alpha:不透明,0,100,85,0.5
+--hide@ls_alpha:sh_mode~=0
 --check@ls_shadow_only:影のみ,0
+--hide@ls_shadow_only:sh_mode~=0
 --group@grp_cs:面光源,true
 --hide@grp_cs:sh_mode~=1
 --track@cs_angle:投影角,-360,360,45,0.5
+--hide@cs_angle:sh_mode~=1
 --track@cs_len:距離,2,500,90,0.5
+--hide@cs_len:sh_mode~=1
 --track@cs_soft:軟化率,0.02,2,0.42,0.02
+--hide@cs_soft:sh_mode~=1
 --track@cs_opacity:濃度,0,100,85,0.5
+--hide@cs_opacity:sh_mode~=1
 --track@cs_falloff:距離減衰,0.2,4,1.25,0.05
+--hide@cs_falloff:sh_mode~=1
 --color@cs_col:影色,0x050812
+--hide@cs_col:sh_mode~=1
 --check@cs_only:影単体,0
+--hide@cs_only:sh_mode~=1
 --group@grp_ir:内影光,true
 --hide@grp_ir:sh_mode<2
 --hide@grp_ir:sh_mode>5
 --track@ir_angle:光源角,-360,360,-45,0.5
+--hide@ir_angle:sh_mode<2
+--hide@ir_angle:sh_mode>5
 --hide@ir_angle:sh_mode==5
 --track@ir_dist:オフセ,0,120,12,0.2
+--hide@ir_dist:sh_mode<2
+--hide@ir_dist:sh_mode>5
 --track@ir_blur:幅ぼかし,0.5,80,10,0.2
+--hide@ir_blur:sh_mode<2
+--hide@ir_blur:sh_mode>5
 --track@ir_strength:強度,0,200,85,0.5
+--hide@ir_strength:sh_mode<2
+--hide@ir_strength:sh_mode>5
 --track@ir_shrink:縮小幅,0,60,0,0.2
+--hide@ir_shrink:sh_mode<2
+--hide@ir_shrink:sh_mode>5
 --hide@ir_shrink:sh_mode==5
 --track@ir_sy:Y倍率%,20,300,100,1
+--hide@ir_sy:sh_mode<2
+--hide@ir_sy:sh_mode>5
 --hide@ir_sy:sh_mode==5
 --color@ir_sh_col:内影色,0x080c18
+--hide@ir_sh_col:sh_mode<2
+--hide@ir_sh_col:sh_mode>5
 --hide@ir_sh_col:sh_mode==3
 --hide@ir_sh_col:sh_mode==5
 --color@ir_rim_col:光枠色,0xfff2cc
+--hide@ir_rim_col:sh_mode<2
+--hide@ir_rim_col:sh_mode>5
 --hide@ir_rim_col:sh_mode==2
 --check@ir_komorebi:木漏れ日,0
+--hide@ir_komorebi:sh_mode<2
+--hide@ir_komorebi:sh_mode>5
 --hide@ir_komorebi:sh_mode==3
 --hide@ir_komorebi:sh_mode==5
 --track@ir_komo_sc:木漏れ日規模,4,200,36,0.5
+--hide@ir_komo_sc:sh_mode<2
+--hide@ir_komo_sc:sh_mode>5
 --hide@ir_komo_sc:ir_komorebi==0
 --hide@ir_komo_sc:sh_mode==3
 --hide@ir_komo_sc:sh_mode==5
 --track@ir_komo_spd:木漏れ日速度,-10,10,1.2,0.05
+--hide@ir_komo_spd:sh_mode<2
+--hide@ir_komo_spd:sh_mode>5
 --hide@ir_komo_spd:ir_komorebi==0
 --hide@ir_komo_spd:sh_mode==3
 --hide@ir_komo_spd:sh_mode==5
 --check@ir_use_jfa:精密距離,1
+--hide@ir_use_jfa:sh_mode<2
+--hide@ir_use_jfa:sh_mode>5
 --hide@ir_shrink:ir_use_jfa==0
 --group@grp_sdf:SDF縁,true
 --hide@grp_sdf:sh_mode~=6
 --track@sdf_outer_w:外縁幅,0,120,6,0.2
+--hide@sdf_outer_w:sh_mode~=6
 --track@sdf_inner_w:内縁幅,0,120,0,0.2
+--hide@sdf_inner_w:sh_mode~=6
 --track@sdf_glow_r:発光幅,0,150,24,0.5
+--hide@sdf_glow_r:sh_mode~=6
 --track@sdf_glow_int:発光強,0,5,1.2,0.05
+--hide@sdf_glow_int:sh_mode~=6
 --color@sdf_col1:外縁内色,0xffffff
+--hide@sdf_col1:sh_mode~=6
 --color@sdf_col2:外縁外色,0x33ccff
+--hide@sdf_col2:sh_mode~=6
 --color@sdf_inner_col:内縁色,0xffcc33
+--hide@sdf_inner_col:sh_mode~=6
 --track@sdf_bevel:立体感,0,2,0,0.02
+--hide@sdf_bevel:sh_mode~=6
 --track@sdf_aa:AA幅,0.2,4,1,0.05
+--hide@sdf_aa:sh_mode~=6
 --group@grp_nm:ニューモフ,true
 --hide@grp_nm:sh_mode~=7
 --select@nm_style:立体型=0,浮出=0,窪み=1
+--hide@nm_style:sh_mode~=7
 --track@nm_angle:光角度,-360,360,-45,0.5
+--hide@nm_angle:sh_mode~=7
 --track@nm_dist:影距離,1,80,12,0.2
+--hide@nm_dist:sh_mode~=7
 --track@nm_blur:軟化幅,1,80,16,0.2
+--hide@nm_blur:sh_mode~=7
 --track@nm_contrast:明暗差,5,100,40,0.5
+--hide@nm_contrast:sh_mode~=7
 --check@nm_bg_auto:背景連動,1
+--hide@nm_bg_auto:sh_mode~=7
 --color@nm_base_col:基準色,0xd8e0ec
+--hide@nm_base_col:sh_mode~=7
 --group@grp_ko:異層抜出,true
 --hide@grp_ko:sh_mode~=8
 --select@ko_role:役割=0,抜出送信=0,抜出適用=1
+--hide@ko_role:sh_mode~=8
 --track@ko_slot:抜出槽,1,16,1,1
+--hide@ko_slot:sh_mode~=8
 --track@ko_width:抜出幅,0,120,10,0.2
+--hide@ko_width:sh_mode~=8
 --hide@ko_width:ko_role==0
 --track@ko_blur:抜出暈し,0,60,2,0.2
+--hide@ko_blur:sh_mode~=8
 --hide@ko_blur:ko_role==0
 --track@ko_ox:抜出X,-500,500,0,0.5
+--hide@ko_ox:sh_mode~=8
 --hide@ko_ox:ko_role==0
 --track@ko_oy:抜出Y,-500,500,0,0.5
+--hide@ko_oy:sh_mode~=8
 --hide@ko_oy:ko_role==0
 --trackgroup@ko_ox,ko_oy:抜出位置
 --group@grp_sc:拡大縁,true
 --hide@grp_sc:sh_mode~=9
 --track@sc_scale:拡大率,100,400,115,0.5
+--hide@sc_scale:sh_mode~=9
 --track@sc_blur:縁拡散,0,80,2,0.2
+--hide@sc_blur:sh_mode~=9
 --track@sc_opac:縁濃さ,0,100,100,0.5
+--hide@sc_opac:sh_mode~=9
 --color@sc_col:拡大色,0xffffff
+--hide@sc_col:sh_mode~=9
 --check@sc_pad:余白拡張,1
+--hide@sc_pad:sh_mode~=9
 --hide@sc_pad:filter==1
 --check@sc_only:縁単体,0
+--hide@sc_only:sh_mode~=9
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:sh_mode<2
+--hide@grp_easing:sh_mode>4
+--hide@grp_easing:sh_mode==3
+--hide@grp_easing:ir_komorebi==0
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sh_mode<2
+--hide@ease_mode:sh_mode>4
+--hide@ease_mode:sh_mode==3
+--hide@ease_mode:ir_komorebi==0
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sh_mode<2
+--hide@ease_pick:sh_mode>4
+--hide@ease_pick:sh_mode==3
+--hide@ease_pick:ir_komorebi==0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sh_mode<2
+--hide@ease_id:sh_mode>4
+--hide@ease_id:sh_mode==3
+--hide@ease_id:ir_komorebi==0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sh_mode<2
+--hide@ease_slot:sh_mode>4
+--hide@ease_slot:sh_mode==3
+--hide@ease_slot:ir_komorebi==0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sh_mode<2
+--hide@ease_x1:sh_mode>4
+--hide@ease_x1:sh_mode==3
+--hide@ease_x1:ir_komorebi==0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sh_mode<2
+--hide@ease_y1:sh_mode>4
+--hide@ease_y1:sh_mode==3
+--hide@ease_y1:ir_komorebi==0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sh_mode<2
+--hide@ease_x2:sh_mode>4
+--hide@ease_x2:sh_mode==3
+--hide@ease_x2:ir_komorebi==0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sh_mode<2
+--hide@ease_y2:sh_mode>4
+--hide@ease_y2:sh_mode==3
+--hide@ease_y2:ir_komorebi==0
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@long_shadow_hdr:
 Texture2D src : register(t0);
 SamplerState smp : register(s0);
@@ -3887,6 +4276,13 @@ float4 ps_scaled_outline_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+if ease_mode and ease_mode ~= 0 and sh_mode >= 2 and sh_mode <= 4 and sh_mode ~= 3 and ir_komorebi ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+end
+
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_huge  = math.huge
@@ -4024,7 +4420,7 @@ elseif sm <= 5 then
     local sy_r = safe_num(ir_sy, 20.0, 300.0, 100.0) * 0.01
     local k_on = (ir_komorebi and ir_komorebi ~= 0) and 1.0 or 0.0
     local k_sc = safe_num(ir_komo_sc, 4.0, 200.0, 36.0)
-    local k_ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(ir_komo_spd, -10.0, 10.0, 1.2)
+    local k_ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(ir_komo_spd, -10.0, 10.0, 1.2)
     if ir_use_jfa and ir_use_jfa ~= 0 then
         local orig_c = "cache:aul2_ir_orig"
         local cur_src = run_jfa(w, h, orig_c, "cache:aul2_ir_a", "cache:aul2_ir_b", blr + dist * math_max(1.0, sy_r) + shk + 8.0)
@@ -4153,20 +4549,23 @@ else
 end
 
 @解析ワイプ
+--hidemenu
 --information:Aul2Box Mask: 解析ワイプ(開始/終了角・逆回り・AF-2窓)・放射ブラインド(小数分割/扇開き)・対角線/二角度X/時間差斜め帯 v3.3
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
 --select@wipe_type:種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4
---track@wipe_progress:進行度,0,100,50,0.2
---track@wipe_af2:終了進捗AF2,0,100,0,0.2
---track@wipe_angle:角度,-3600,3600,0,0.5
+--track@wipe_progress:進行度,0,100,50,0.1
+--track@wipe_af2:終了進捗AF2,0,100,0,0.1
+--track@wipe_angle:角度,-3600,3600,0,0.1
 --hide@wipe_angle:wipe_type==4
 --check@wipe_use_end:終了角指定,0
 --hide@wipe_use_end:wipe_type~=0
---track@wipe_end_ang:終了角,-3600,3600,360,0.5
+--track@wipe_end_ang:終了角,-3600,3600,360,0.1
 --hide@wipe_end_ang:wipe_type~=0
 --hide@wipe_end_ang:wipe_use_end==0
+--check@wipe_slats:ブラインド,0
+--hide@wipe_slats:wipe_type~=3
 --track@wipe_count:分割数,1,100,8,0.1
 --hide@wipe_count:wipe_type==0
 --hide@wipe_count:wipe_type==2
@@ -4179,15 +4578,31 @@ end
 --hide@wipe_auto_diag:wipe_type~=3
 --check@wipe_cross2:二角度X交差,0
 --hide@wipe_cross2:wipe_type~=3
---track@wipe_stagger:帯時間差%,0,95,0,0.5
+--track@wipe_stagger:帯時間差%,0,95,0,0.1
 --hide@wipe_stagger:wipe_type~=3
---track@wipe_feather:ぼかし,0,100,2,0.2
---track@wipe_cx:中心X,-2000,2000,0,0.5
+--track@wipe_feather:ぼかし,0,100,2,0.1
+--track@wipe_cx:中心X,-2000,2000,0,0.1
 --hide@wipe_cx:wipe_type==4
---track@wipe_cy:中心Y,-2000,2000,0,0.5
+--track@wipe_cy:中心Y,-2000,2000,0,0.1
 --hide@wipe_cy:wipe_type==4
 --trackgroup@wipe_cx,wipe_cy:WipeCenter
 --check@wipe_invert:反転,0
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@analytic_wipe_hdr:
 Texture2D src : register(t0);
 
@@ -4220,22 +4635,38 @@ float eval_wipe_coord(float metric, float p, float aa) {
     return 1.0f - smoothstep(p - aa, p + aa, metric);
 }
 
+// Coverage of a half plane through a square pixel, projected onto its normal.
+float wipe_edge(float d, float2 footprint, float featherWidth) {
+    float a = max(footprint.x, footprint.y);
+    float b = min(footprint.x, footprint.y);
+    if (featherWidth > 0.5f * (a + b)) return smoothstep(-featherWidth, featherWidth, d);
+    float tail = 0.5f * (a + b) - abs(d);
+    float area = saturate((0.5f*a - abs(d)) / max(a, 1e-8f));
+    if (b > 1e-7f && tail < b) area = max(tail,0.0f)*max(tail,0.0f) / max(2.0f*a*b,1e-12f);
+    return d < 0.0f ? area : 1.0f - area;
+}
+
 float eval_diag_metric(float2 d, float aspect, float ang, float p, float f, float nDiv, float stag, float h) {
+    if (p<=0.0f || p>=1.0f) return p;
     float2 dir = float2(cos(ang), sin(ang));
-    float span = abs(dir.x) * aspect + abs(dir.y);
-    float proj = dot(d, dir) / max(span, 1e-4f) + 0.5f;
-    float aa = max(f * 0.5f, 1.0f / max(h, 1.0f));
-    if (stag <= 0.001f || nDiv <= 1.05f) {
-        return eval_wipe_coord(proj, p, aa);
+    float span = max(abs(dir.x) * aspect + abs(dir.y),1e-5f);
+    float proj = dot(d, dir) / span + 0.5f;
+    float2 footprint = abs(dir) / max(h * span,1.0f);
+    if (nDiv<=1.0f || (stag<=0.001f && fanMode<0.5f)) {
+        return wipe_edge(p-proj,footprint,f*0.5f);
     }
-    float n = max(nDiv, 1.0f);
-    float slatF = clamp(proj, 0.0f, 0.9999f) * n;
-    float slatIdx = floor(slatF);
-    float localS = frac(slatF);
-    float idxNorm = slatIdx / max(n - 1.0f, 1.0f);
-    float pLocal = saturate((p - idxNorm * stag) / max(1.0f - stag, 0.02f));
-    float aaS = max(f * 0.5f, n / max(h, 1.0f));
-    return eval_wipe_coord(localS, pLocal, aaS);
+    float n = max(nDiv,1.0f);
+    float x = proj*n;
+    float total = 0.0f;
+    // Integrate both ends of each slat, including the neighboring ones at a wrap.
+    [unroll] for (int offset=-1; offset<=1; ++offset) {
+        float id = floor(x)+(float)offset;
+        float rank = saturate(id / max(ceil(n)-1.0f,1.0f));
+        float lengthShown = saturate((p-rank*stag)/max(1.0f-stag,0.02f));
+        float2 fp = footprint*n;
+        total += wipe_edge(x-id,fp,f*0.5f)-wipe_edge(x-id-lengthShown,fp,f*0.5f);
+    }
+    return saturate(total);
 }
 
 float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
@@ -4258,7 +4689,7 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
     float p1 = saturate(progress);
     float p2 = saturate(af2);
-    float f = max(feather, 1e-4f);
+    float f = max(feather, 1e-6f);
     float mask1 = 1.0f;
     float mask2 = 0.0f;
     bool useAf2 = (p2 > 0.0001f);
@@ -4274,8 +4705,18 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
         float fracA = frac(angNorm * n);
         float localA = (fanMode > 0.5f) ? (abs(fracA - 0.5f) * 2.0f) : fracA;
         float aa = max(f * 0.5f, n / max(r * height * twoPi, 2.0f));
-        mask1 = eval_wipe_coord(localA, p1, aa);
-        if (useAf2) mask2 = eval_wipe_coord(localA, p2, aa);
+        if (fanMode > 0.5f) {
+            mask1 = eval_wipe_coord(localA, p1, aa);
+            if (useAf2) mask2 = eval_wipe_coord(localA, p2, aa);
+        } else {
+            float aaRad = min(aa,0.5f);
+            float edge = smoothstep(-aaRad,aaRad,fracA);
+            float nextEdge = smoothstep(-aaRad,aaRad,fracA-1.0f);
+            mask1 = edge+nextEdge + smoothstep(-aaRad,aaRad,fracA+1.0f)
+                - smoothstep(-aaRad,aaRad,fracA-p1)-smoothstep(-aaRad,aaRad,fracA+1.0f-p1)-smoothstep(-aaRad,aaRad,fracA-1.0f-p1);
+            if (useAf2) mask2 = edge+nextEdge + smoothstep(-aaRad,aaRad,fracA+1.0f)
+                - smoothstep(-aaRad,aaRad,fracA-p2)-smoothstep(-aaRad,aaRad,fracA+1.0f-p2)-smoothstep(-aaRad,aaRad,fracA-1.0f-p2);
+        }
     } else if (wipeType < 2.5f) {
         float symAng = abs(atan2(sin(ang), cos(ang))) / 3.14159265f;
         if (revDir > 0.5f) symAng = 1.0f - symAng;
@@ -4314,6 +4755,17 @@ float4 analytic_wipe_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
     );
 }
 ]]
+
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local wipe_progress, wipe_af2 = wipe_progress, wipe_af2
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    local function ease_percent(v)
+        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+    wipe_progress = ease_percent(wipe_progress)
+    wipe_af2 = ease_percent(wipe_af2)
+end
 
 local math_atan2 = math.atan2
 local math_floor = math.floor
@@ -4366,13 +4818,14 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
     safe_num(wipe_af2, 0.0, 100.0, 0.0) * 0.01,
     end_span,
     (wipe_cw and wipe_cw ~= 0) and 1.0 or 0.0,
-    (wipe_fan and wipe_fan ~= 0) and 1.0 or 0.0,
+    ((wt==3 and wipe_slats==1) or (wt==1 and wipe_fan==1)) and 1.0 or 0.0,
     (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
     safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
 }, "copy", "dot")
 
 
 @特殊クリップ
+--hidemenu
 --information:Aul2Box Mask: 片側ぼかし・ギザ円・三角・斜め三角・切れ込み・反転斜め・斜めEX・四角変形モーフ・境界ノイズ暈 v3.4
 --label:Aul2Box\マスク合成
 --require:2003500
@@ -4381,22 +4834,37 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
 --group@grp_eb:片側ぼかし,true
 --hide@grp_eb:sp_mode~=0
 --track@eb_top:上ぼかし,0,2000,0,1
+--hide@eb_top:sp_mode~=0
 --track@eb_bot:下ぼかし,0,2000,80,1
+--hide@eb_bot:sp_mode~=0
 --track@eb_left:左ぼかし,0,2000,0,1
+--hide@eb_left:sp_mode~=0
 --track@eb_right:右ぼかし,0,2000,0,1
+--hide@eb_right:sp_mode~=0
 --check@eb_smooth:滑らか曲線,1
+--hide@eb_smooth:sp_mode~=0
 --group@grp_gz:ギザ円,true
 --hide@grp_gz:sp_mode~=1
 --track@gz_cell:格子幅,4,300,24,0.5
+--hide@gz_cell:sp_mode~=1
 --track@gz_rad:半径,0,2000,200,1
+--hide@gz_rad:sp_mode~=1
 --track@gz_teeth:星歯数,0,32,0,1
+--hide@gz_teeth:sp_mode~=1
 --track@gz_tdepth:歯深さ,0,80,20,0.5
+--hide@gz_tdepth:sp_mode~=1
 --group@grp_tr:三角設定,true
 --hide@grp_tr:sp_mode<2
 --hide@grp_tr:sp_mode>3
 --track@tr_w:三角幅,5,500,48,0.5
+--hide@tr_w:sp_mode<2
+--hide@tr_w:sp_mode>3
 --track@tr_h:三角高,0,1000,48,0.5
+--hide@tr_h:sp_mode<2
+--hide@tr_h:sp_mode>3
 --track@tr_off:位相移動,-1000,1000,0,0.5
+--hide@tr_off:sp_mode<2
+--hide@tr_off:sp_mode>3
 --track@tr_speed:自動速度,-500,500,0,0.5
 --hide@tr_speed:sp_mode~=3
 --track@tr_ang:回転角度,-360,360,0,0.5
@@ -4413,22 +4881,40 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
 --hide@grp_sl:sp_mode<4
 --hide@grp_sl:sp_mode>6
 --track@sl_cnt:本数,1,48,6,1
+--hide@sl_cnt:sp_mode<4
+--hide@sl_cnt:sp_mode>6
+--hide@sl_cnt:sp_mode==5
+--track@sl_inverse:反転斜めの本数,0,48,0,1,自動
+--hide@sl_inverse:sp_mode~=5
 --track@sl_size:深さ幅,1,1000,60,0.5
+--hide@sl_size:sp_mode<4
+--hide@sl_size:sp_mode>6
 --hide@sl_size:sp_mode==5
 --track@sl_ang:基準角度,-360,360,0,0.5
+--hide@sl_ang:sp_mode<4
+--hide@sl_ang:sp_mode>6
 --track@sl_step:角度差,-180,180,30,0.5
+--hide@sl_step:sp_mode<4
+--hide@sl_step:sp_mode>6
 --hide@sl_step:sp_mode==6
 --track@sl_inc:幅増加率,0,300,0,1
 --hide@sl_inc:sp_mode~=6
 --check@sl_rand:乱数配置,0
+--hide@sl_rand:sp_mode<4
+--hide@sl_rand:sp_mode>6
 --hide@sl_rand:sp_mode==4
 --group@grp_qd:四角変形,true
 --hide@grp_qd:sp_mode~=7
 --select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3
+--hide@qd_shape:sp_mode~=7
 --track@qd_line:枠幅,0,50,0,0.5
+--hide@qd_line:sp_mode~=7
 --check@qd_anchor:四隅表示,1
+--hide@qd_anchor:sp_mode~=7
 --check@qd_morph_on:8点モーフ,0
+--hide@qd_morph_on:sp_mode~=7
 --track@qd_prog:モーフ進行%,0,100,0,0.2
+--hide@qd_prog:sp_mode~=7
 --hide@qd_prog:qd_morph_on==0
 --value@qd_pts:四隅座標,{}
 --hide@qd_pts
@@ -4437,11 +4923,17 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
 --group@grp_bn:境界ノイズ暈,true
 --hide@grp_bn:sp_mode~=8
 --select@bn_ntype:ノイズ種=0,fBm=0,値ノイズ=1,稜線=2,細胞=3
+--hide@bn_ntype:sp_mode~=8
 --track@bn_edge:境界幅px,1,120,18,0.5
+--hide@bn_edge:sp_mode~=8
 --track@bn_freq:細かさ,1,120,16,0.5
+--hide@bn_freq:sp_mode~=8
 --track@bn_asp:縦横比,-100,100,0,1
+--hide@bn_asp:sp_mode~=8
 --track@bn_spd:変化速度,-20,20,1,0.05
+--hide@bn_spd:sp_mode~=8
 --track@bn_str:侵食強さ,0,100,75,0.5
+--hide@bn_str:sp_mode~=8
 --group:共通設定,true
 --track@sp_cx:中心X,-2000,2000,0,0.5
 --hide@sp_cx:sp_mode==0
@@ -4459,6 +4951,58 @@ obj.pixelshader("analytic_wipe_hdr", "object", "object", {
 --hide@sp_seed:sp_mode<5
 --hide@sp_seed:sp_mode==7
 --check@sp_inv:反転,0
+--group@grp_easing:動きの緩急,false
+--hide@grp_easing:sp_mode<3
+--hide@grp_easing:sp_mode==4
+--hide@grp_easing:sp_mode==5
+--hide@grp_easing:sp_mode==6
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:sp_mode<3
+--hide@ease_mode:sp_mode==4
+--hide@ease_mode:sp_mode==5
+--hide@ease_mode:sp_mode==6
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:sp_mode<3
+--hide@ease_pick:sp_mode==4
+--hide@ease_pick:sp_mode==5
+--hide@ease_pick:sp_mode==6
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:sp_mode<3
+--hide@ease_id:sp_mode==4
+--hide@ease_id:sp_mode==5
+--hide@ease_id:sp_mode==6
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:sp_mode<3
+--hide@ease_slot:sp_mode==4
+--hide@ease_slot:sp_mode==5
+--hide@ease_slot:sp_mode==6
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:sp_mode<3
+--hide@ease_x1:sp_mode==4
+--hide@ease_x1:sp_mode==5
+--hide@ease_x1:sp_mode==6
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:sp_mode<3
+--hide@ease_y1:sp_mode==4
+--hide@ease_y1:sp_mode==5
+--hide@ease_y1:sp_mode==6
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:sp_mode<3
+--hide@ease_x2:sp_mode==4
+--hide@ease_x2:sp_mode==5
+--hide@ease_x2:sp_mode==6
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:sp_mode<3
+--hide@ease_y2:sp_mode==4
+--hide@ease_y2:sp_mode==5
+--hide@ease_y2:sp_mode==6
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_special_clip_hdr:
 Texture2D src : register(t0);
 
@@ -4595,8 +5139,7 @@ float4 ps_special_clip_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
             mask = lerp(1.0f, notch, radial);
         }
     } else if (cm == 5u) {
-        // 5: Inverted XOR multi-line diagonal clip (1..16 lines)
-        uint cnt = (uint)clamp(floor(p0 + 0.5f), 1.0f, 16.0f);
+        uint cnt = (uint)clamp(floor(p0 + 0.5f), 1.0f, 48.0f);
         float baseA = p1;
         float stepA = p2;
         float isRand = p6;
@@ -4784,6 +5327,15 @@ float4 ps_boundary_noise_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local qd_prog = qd_prog
+if ease_mode and ease_mode ~= 0 and sp_mode >= 3 and sp_mode ~= 4 and sp_mode ~= 5 and sp_mode ~= 6 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    qd_prog = B.motion_ease(obj, qd_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_sqrt  = math.sqrt
@@ -4852,7 +5404,7 @@ if cm == 8 then
     local asp = safe_num(bn_asp, -100.0, 100.0, 0.0) * 0.01
     local ax = (asp > 0.0) and (1.0 + asp * 3.0) or 1.0
     local ay = (asp < 0.0) and (1.0 - asp * 3.0) or 1.0
-    local ph = safe_num(obj.time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
+    local ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
     obj.pixelshader("ps_boundary_noise_blur", "object", "object", {
         w, h,
         safe_num(bn_edge, 1.0, 120.0, 18.0),
@@ -4893,14 +5445,15 @@ elseif cm == 3 then
     p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
     p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
     p2 = safe_num(tr_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
-    p3 = safe_num(tr_off, -2000.0, 2000.0, 0.0) + safe_num(tr_speed, -500.0, 500.0, 0.0) * safe_num(obj.time, 0.0, 1e6, 0.0)
+    p3 = safe_num(tr_off, -2000.0, 2000.0, 0.0) + safe_num(tr_speed, -500.0, 500.0, 0.0) * safe_num(motion_time, 0.0, 1e6, 0.0)
 elseif cm == 4 then
     p0 = safe_int(sl_cnt, 1, 48, 6)
     p1 = safe_num(sl_size, 1.0, 1000.0, 60.0)
     p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
     p3 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
 elseif cm == 5 then
-    p0 = safe_int(sl_cnt, 1, 16, 4)
+    p0 = safe_int(sl_inverse, 0, 48, 0)
+    if p0 == 0 then p0 = safe_int(sl_cnt, 1, 16, 4) end
     p1 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
     p2 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
     p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
@@ -4978,6 +5531,22 @@ obj.pixelshader("ps_special_clip_hdr", "object", "object", {
 --check@bs_guide:案内表示,1
 --value@bs_pts:パス点,{}
 --hide@bs_pts
+--group@grp_easing:動きの緩急,false
+--select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:緩急番号,0,50,12,1
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:緩急スロット,1,16,1,1
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:緩急X1,0,1,0.25,0.01
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:緩急X2,0,1,0.25,0.01
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:緩急Y2,-3,4,1,0.01
+--hide@ease_y2:ease_mode~=3
 --[[pixelshader@ps_brush_stroke_mask:
 Texture2D src : register(t0);
 
@@ -5058,6 +5627,7 @@ float4 ps_brush_stroke_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 }
 ]]
 
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -5171,6 +5741,10 @@ end
 local total_len = cum[dn] or 0.0
 
 local out_x, out_y, on = {}, {}, 0
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    prog = math.max(0, math.min(1, B.motion_ease(obj, prog, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)))
+end
 if prog > 1e-4 and dn >= 2 then
     if total_len <= 1e-4 then
         on = 2; out_x[1], out_y[1] = dense_x[1], dense_y[1]; out_x[2], out_y[2] = dense_x[2], dense_y[2]
@@ -5230,7 +5804,11 @@ obj.pixelshader("ps_brush_stroke_mask", "object", "object", cb_args, "copy", "do
 --label:Aul2Box\マスク合成
 --require:2003500
 --filter
---select@bd_ref:参照元=0,初F自動=0,共有槽=1,下層画面=2
+--select@bd_ref:参照元=0,初F自動=0,共有槽=1,下層画面=2,外部画像=3,参照レイヤー=4
+--file@bd_file:背景参照画像
+--hide@bd_file:bd_ref~=3
+--track@bd_layer:背景参照レイヤー,1,10000,1,1
+--hide@bd_layer:bd_ref~=4
 --track@bd_slot:共有槽ID,1,16,1,1
 --hide@bd_slot:bd_ref~=1
 --select@bd_metric:差分法=0,RGB距離=0,Oklab差=1,色度重視=2,輝度重視=3
@@ -5370,7 +5948,7 @@ end
 local w, h = obj.w, obj.h
 if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
-local ref_m = safe_int(bd_ref, 0, 2, 0)
+local ref_m = safe_int(bd_ref, 0, 4, 0)
 local met_m = safe_int(bd_metric, 0, 3, 0)
 local th = safe_num(bd_thresh, 0.0, 100.0, 15.0) * 0.01
 local sft = safe_num(bd_soft, 0.0, 100.0, 10.0) * 0.01
@@ -5381,7 +5959,10 @@ local bg_buf = "object"
 local use_rect = 0.0
 local u0, v0, du, dv = 0.0, 0.0, 1.0, 1.0
 
-if ref_m == 0 then
+if ref_m >= 3 then
+    bg_buf = require("aul2box").external_map(obj,ref_m == 4 and bd_layer or bd_file)
+    if not bg_buf then return end
+elseif ref_m == 0 then
     local sc_id = tostring(obj.scene_id or 0)
     local inst_id = sc_id .. "_" .. tostring(obj.effect_id or obj.layer or 0)
     local cname = "cache:aul2_bgdiff_" .. inst_id
@@ -5419,13 +6000,10 @@ if ref_m == 0 then
     bg_buf = cname
 elseif ref_m == 1 then
     local sl = safe_int(bd_slot, 1, 16, 1)
-    local bus = _G._AUL2_BUS
-    local bmeta = (type(bus) == "table" and type(bus.buffers) == "table") and bus.buffers[sl] or nil
-    if bmeta and bmeta.matches and not bmeta.matches(bmeta, obj) then return end
-    local sname = (type(bmeta) == "table" and type(bmeta.name) == "string") and bmeta.name or ("cache:aul2_bus_" .. tostring(sl))
+    local bmeta = require("aul2box").bus.render_buffer(obj, sl)
+    if not bmeta then return end
+    local sname = bmeta.name
     if obj.copybuffer("cache:__aul2_bd_probe", sname) then
-        bg_buf = "cache:__aul2_bd_probe"
-    elseif obj.copybuffer("cache:__aul2_bd_probe", "cache:aul2_buf_" .. tostring(sl)) then
         bg_buf = "cache:__aul2_bd_probe"
     else
         return
@@ -5834,3 +6412,1540 @@ obj.pixelshader("ps_so_compose", "object", { cur_dst, orig_c }, {
     gr, gg, gb, edge_a,
     c4r, c4g, c4b, 0.0
 }, "copy", "clamp")
+
+@マスクと切り抜き
+--information:Aul2Box マスクと切り抜き
+--label:Aul2Box\マスク合成
+--require:2003500
+--filter
+--select@family_mode:効果の種類=0,ハーフトーン抜=0,図形マスク=1,解析ワイプ=2,特殊クリップ=3
+--group@grp_page0:ハーフトーン抜,true
+--hide@grp_page0:family_mode~=0
+--select@hm_preset:方式=0,ハーフトーン抜=0,多角モザイク抜=1,多角部分効果=2
+--hide@hm_preset:family_mode~=0
+--group@grp_ht:ハーフトーン,true
+--hide@grp_ht:family_mode~=0
+--hide@grp_ht:hm_preset~=0
+--select@ht_shape:網点形状=0,円=0,四角=1,菱形=2,六角=3,三角=4,線網=5,十字=6,星=7
+--hide@ht_shape:family_mode~=0
+--hide@ht_shape:hm_preset~=0
+--select@ht_driver:駆動元=0,自身輝度=0,線形=1,放射=2,保存輝度=3,複合=4,自身透過=5,乱数セル=6
+--hide@ht_driver:family_mode~=0
+--hide@ht_driver:hm_preset~=0
+--check@ht_file_use:網点マップ画像をレイヤー参照,0
+--hide@ht_file_use:family_mode~=0
+--hide@ht_file_use:hm_preset~=0
+--hide@ht_file_use:ht_driver<3
+--hide@ht_file_use:ht_driver>4
+--file@ht_file:網点マップ画像
+--hide@ht_file:family_mode~=0
+--hide@ht_file:hm_preset~=0
+--hide@ht_file:ht_driver<3
+--hide@ht_file:ht_driver>4
+--hide@ht_file:ht_file_use==1
+--track@ht_file_layer:網点マップ画像のレイヤー,1,10000,1,1
+--hide@ht_file_layer:family_mode~=0
+--hide@ht_file_layer:hm_preset~=0
+--hide@ht_file_layer:ht_driver<3
+--hide@ht_file_layer:ht_driver>4
+--hide@ht_file_layer:ht_file_use==0
+--track@luma_slot:ハーフトーン抜・輝度槽,1,16,1,1
+--hide@luma_slot:family_mode~=0
+--hide@luma_slot:hm_preset~=0
+--hide@luma_slot:ht_driver<3
+--hide@luma_slot:ht_driver>4
+--hide@luma_slot:ht_file_use==1
+--hide@luma_slot:ht_file==1
+--track@dot_size:網点寸法,2,160,16,0.1
+--hide@dot_size:family_mode~=0
+--hide@dot_size:hm_preset~=0
+--track@pat_ang:ハーフトーン抜・回転角度,-180,180,0,0.1
+--hide@pat_ang:family_mode~=0
+--hide@pat_ang:hm_preset~=0
+--track@grad_ang:勾配角度,-180,180,0,0.1
+--hide@grad_ang:family_mode~=0
+--hide@grad_ang:hm_preset~=0
+--hide@grad_ang:ht_driver==0
+--hide@grad_ang:ht_driver==2
+--hide@grad_ang:ht_driver==3
+--hide@grad_ang:ht_driver==5
+--hide@grad_ang:ht_driver==6
+--track@progress:抜込進行,0,100,50,0.1
+--hide@progress:family_mode~=0
+--hide@progress:hm_preset~=0
+--track@feather:柔ら境界,0,100,50,0.1
+--hide@feather:family_mode~=0
+--hide@feather:hm_preset~=0
+--track@ht_rand:ハーフトーン抜・ランダム化,0,100,0,0.1
+--hide@ht_rand:family_mode~=0
+--hide@ht_rand:hm_preset~=0
+--hide@ht_rand:ht_driver==6
+--track@ht_seed:ハーフトーン抜・乱数種,0,9999,1,1
+--hide@ht_seed:family_mode~=0
+--hide@ht_seed:hm_preset~=0
+--track@ht_sx:ハーフトーン抜・シフトX,-100,100,0,0.1
+--hide@ht_sx:family_mode~=0
+--hide@ht_sx:hm_preset~=0
+--track@ht_sy:ハーフトーン抜・シフトY,-100,100,0,0.1
+--hide@ht_sy:family_mode~=0
+--hide@ht_sy:hm_preset~=0
+--trackgroup@ht_sx,ht_sy:パターン位置
+--track@ht_brick:ハーフトーン抜・段ずれ,0,100,0,0.1
+--hide@ht_brick:family_mode~=0
+--hide@ht_brick:hm_preset~=0
+--hide@ht_brick:ht_shape==3
+--hide@ht_brick:ht_shape==4
+--check@invert_m:抜反転,0
+--hide@invert_m:family_mode~=0
+--hide@invert_m:hm_preset~=0
+--group@grp_pm_main:モザイク基本,true
+--hide@grp_pm_main:family_mode~=0
+--hide@grp_pm_main:hm_preset~=1
+--select@pm_shape:形状種=0,四角=0,六角=1,三角=2,円抜=3,二軸格子=4
+--hide@pm_shape:family_mode~=0
+--hide@pm_shape:hm_preset~=1
+--select@pm_appear:出現型=0,拡大=0,縮小=1,透過=2,拡大透過=3,縮小透過=4,反転=5,ワイプ=6,螺旋=7
+--hide@pm_appear:family_mode~=0
+--hide@pm_appear:hm_preset~=1
+--select@pm_order:出現順=0,方向=0,放射=1,乱数=2,輝度地図=3
+--hide@pm_order:family_mode~=0
+--hide@pm_order:hm_preset~=1
+--track@pm_prog:ハーフトーン抜・進行度,0,100,50,0.1
+--hide@pm_prog:family_mode~=0
+--hide@pm_prog:hm_preset~=1
+--track@pm_cell:セル幅,4,300,40,0.1
+--hide@pm_cell:family_mode~=0
+--hide@pm_cell:hm_preset~=1
+--track@pm_ang1:図形回転,-360,360,0,0.1
+--hide@pm_ang1:family_mode~=0
+--hide@pm_ang1:hm_preset~=1
+--track@pm_ang2:角度2,-360,360,90,0.1
+--hide@pm_ang2:family_mode~=0
+--hide@pm_ang2:hm_preset~=1
+--hide@pm_ang2:pm_shape~=4
+--track@pm_dir:進行方向角,-360,360,0,0.1
+--hide@pm_dir:family_mode~=0
+--hide@pm_dir:hm_preset~=1
+--hide@pm_dir:pm_order~=0
+--track@pm_brick:ハーフトーン抜・段ずれ・pm_brick,0,100,0,0.1
+--hide@pm_brick:family_mode~=0
+--hide@pm_brick:hm_preset~=1
+--hide@pm_brick:pm_shape==1
+--hide@pm_brick:pm_shape==2
+--track@pm_sx:ハーフトーン抜・シフトX・pm_sx,-100,100,0,0.1
+--hide@pm_sx:family_mode~=0
+--hide@pm_sx:hm_preset~=1
+--track@pm_sy:ハーフトーン抜・シフトY・pm_sy,-100,100,0,0.1
+--hide@pm_sy:family_mode~=0
+--hide@pm_sy:hm_preset~=1
+--trackgroup@pm_sx,pm_sy:シフト位置
+--group@grp_pm_prog:ランダム・時差・輝度,true
+--hide@grp_pm_prog:family_mode~=0
+--hide@grp_pm_prog:hm_preset~=1
+--track@pm_stagger:時差幅,0,95,45,0.1
+--hide@pm_stagger:family_mode~=0
+--hide@pm_stagger:hm_preset~=1
+--track@pm_soft:境界柔,0,100,0,0.1
+--hide@pm_soft:family_mode~=0
+--hide@pm_soft:hm_preset~=1
+--track@pm_rand:ハーフトーン抜・ランダム化・pm_rand,0,100,0,0.1
+--hide@pm_rand:family_mode~=0
+--hide@pm_rand:hm_preset~=1
+--hide@pm_rand:pm_order==2
+--track@pm_seed:ハーフトーン抜・乱数種・pm_seed,0,9999,1,1
+--hide@pm_seed:family_mode~=0
+--hide@pm_seed:hm_preset~=1
+--track@pm_indv:個別ズレ,0,100,0,0.1
+--hide@pm_indv:family_mode~=0
+--hide@pm_indv:hm_preset~=1
+--check@pm_file_use:モザイクマップ画像をレイヤー参照,0
+--hide@pm_file_use:family_mode~=0
+--hide@pm_file_use:hm_preset~=1
+--hide@pm_file_use:pm_order~=3
+--file@pm_file:モザイクマップ画像
+--hide@pm_file:family_mode~=0
+--hide@pm_file:hm_preset~=1
+--hide@pm_file:pm_order~=3
+--hide@pm_file:pm_file_use==1
+--track@pm_file_layer:モザイクマップ画像のレイヤー,1,10000,1,1
+--hide@pm_file_layer:family_mode~=0
+--hide@pm_file_layer:hm_preset~=1
+--hide@pm_file_layer:pm_order~=3
+--hide@pm_file_layer:pm_file_use==0
+--track@pm_slot:地図槽,1,16,1,1
+--hide@pm_slot:family_mode~=0
+--hide@pm_slot:hm_preset~=1
+--hide@pm_slot:pm_order~=3
+--hide@pm_slot:pm_file_use==1
+--hide@pm_slot:pm_file==1
+--check@pm_rev_ord:順序反転,0
+--hide@pm_rev_ord:family_mode~=0
+--hide@pm_rev_ord:hm_preset~=1
+--check@pm_inv:透明反転,0
+--hide@pm_inv:family_mode~=0
+--hide@pm_inv:hm_preset~=1
+--group@grp_pr_main:多角基本,true
+--hide@grp_pr_main:family_mode~=0
+--hide@grp_pr_main:hm_preset~=2
+--select@pr_op:処理種=0,モザイク=0,ぼかし=1,着色=2,発光=3,輪郭=4,切出移動=5,3D抜出=6,モノクロ=7,色反転=8,コントラスト=9,透過抜=10,局所振動=11,色調補正=12
+--hide@pr_op:family_mode~=0
+--hide@pr_op:hm_preset~=2
+--track@pr_n:頂点数,3,16,5,1
+--hide@pr_n:family_mode~=0
+--hide@pr_n:hm_preset~=2
+--track@pr_fth:境界幅,0,100,3,0.1
+--hide@pr_fth:family_mode~=0
+--hide@pr_fth:hm_preset~=2
+--color@pr_col:指定色,0x38bdf8
+--hide@pr_col:family_mode~=0
+--hide@pr_col:hm_preset~=2
+--hide@pr_col:pr_op==0
+--hide@pr_col:pr_op==1
+--hide@pr_col:pr_op==5
+--hide@pr_col:pr_op==7
+--hide@pr_col:pr_op==8
+--hide@pr_col:pr_op>9
+--check@pr_file_use:多角形マップ画像をレイヤー参照,0
+--hide@pr_file_use:family_mode~=0
+--hide@pr_file_use:hm_preset~=2
+--file@pr_file:多角形マップ画像
+--hide@pr_file:family_mode~=0
+--hide@pr_file:hm_preset~=2
+--hide@pr_file:pr_file_use==1
+--track@pr_file_layer:多角形マップ画像のレイヤー,1,10000,1,1
+--hide@pr_file_layer:family_mode~=0
+--hide@pr_file_layer:hm_preset~=2
+--hide@pr_file_layer:pr_file_use==0
+--track@pr_lslot:輝度連動,0,16,0,1
+--hide@pr_lslot:family_mode~=0
+--hide@pr_lslot:hm_preset~=2
+--hide@pr_lslot:pr_file_use==1
+--hide@pr_lslot:pr_file==1
+--track@pr_lth:輝度閾値,0,100,50,0.1
+--hide@pr_lth:family_mode~=0
+--hide@pr_lth:hm_preset~=2
+--check@pr_inv:枠反転,0
+--hide@pr_inv:family_mode~=0
+--hide@pr_inv:hm_preset~=2
+--check@pr_guide:枠表示,1
+--hide@pr_guide:family_mode~=0
+--hide@pr_guide:hm_preset~=2
+--group@grp_pr_fx:効果設定,true
+--hide@grp_pr_fx:family_mode~=0
+--hide@grp_pr_fx:hm_preset~=2
+--hide@grp_pr_fx:pr_op==5
+--hide@grp_pr_fx:pr_op==6
+--track@pr_str:強さ,0,100,65,0.1
+--hide@pr_str:family_mode~=0
+--hide@pr_str:hm_preset~=2
+--hide@pr_str:pr_op==5
+--hide@pr_str:pr_op==6
+--track@pr_rad:範囲幅,1,120,16,0.1
+--hide@pr_rad:family_mode~=0
+--hide@pr_rad:hm_preset~=2
+--hide@pr_rad:pr_op==5
+--hide@pr_rad:pr_op==6
+--hide@pr_rad:pr_op==7
+--hide@pr_rad:pr_op==8
+--hide@pr_rad:pr_op==9
+--hide@pr_rad:pr_op==10
+--hide@pr_rad:pr_op==12
+--track@pr_vspd:振動速,0,30,8,0.1
+--hide@pr_vspd:family_mode~=0
+--hide@pr_vspd:hm_preset~=2
+--hide@pr_vspd:pr_op~=11
+--track@pr_hue:色相,-180,180,0,1
+--hide@pr_hue:family_mode~=0
+--hide@pr_hue:hm_preset~=2
+--hide@pr_hue:pr_op~=12
+--track@pr_sat:彩度%,0,300,130,1
+--hide@pr_sat:family_mode~=0
+--hide@pr_sat:hm_preset~=2
+--hide@pr_sat:pr_op~=12
+--track@pr_bri:明度%,0,300,110,1
+--hide@pr_bri:family_mode~=0
+--hide@pr_bri:hm_preset~=2
+--hide@pr_bri:pr_op~=12
+--track@pr_cnt:対比%,0,300,115,1
+--hide@pr_cnt:family_mode~=0
+--hide@pr_cnt:hm_preset~=2
+--hide@pr_cnt:pr_op~=12
+--group@grp_pr_mv:移動と3D,true
+--hide@grp_pr_mv:family_mode~=0
+--hide@grp_pr_mv:hm_preset~=2
+--hide@grp_pr_mv:pr_op<5
+--hide@grp_pr_mv:pr_op>6
+--track@pr_mx:移動X,-2000,2000,0,1
+--hide@pr_mx:family_mode~=0
+--hide@pr_mx:hm_preset~=2
+--hide@pr_mx:pr_op<5
+--hide@pr_mx:pr_op>6
+--track@pr_my:移動Y,-2000,2000,0,1
+--hide@pr_my:family_mode~=0
+--hide@pr_my:hm_preset~=2
+--hide@pr_my:pr_op<5
+--hide@pr_my:pr_op>6
+--trackgroup@pr_mx,pr_my:移動位置
+--track@pr_thick:抜出厚,0,300,28,0.1
+--hide@pr_thick:family_mode~=0
+--hide@pr_thick:hm_preset~=2
+--hide@pr_thick:pr_op~=6
+--track@pr_rx:傾きX,-180,180,0,0.1
+--hide@pr_rx:family_mode~=0
+--hide@pr_rx:hm_preset~=2
+--hide@pr_rx:pr_op~=6
+--track@pr_ry:傾きY,-180,180,0,0.1
+--hide@pr_ry:family_mode~=0
+--hide@pr_ry:hm_preset~=2
+--hide@pr_ry:pr_op~=6
+--check@pr_erase:下地消,0
+--hide@pr_erase:family_mode~=0
+--hide@pr_erase:hm_preset~=2
+--hide@pr_erase:pr_op<5
+--hide@pr_erase:pr_op>6
+--value@pr_pts:頂点座標,{}
+--hide@pr_pts
+--group
+--check@dot_coverage:円の面積補正,0
+--hide@dot_coverage:family_mode~=0
+--hide@dot_coverage:hm_preset~=0
+--hide@dot_coverage:ht_shape~=0
+--select@pm_coverage:円抜の面積補正=0,網点と連動=0,補正なし=1,面積を補正=2
+--hide@pm_coverage:family_mode~=0
+--hide@pm_coverage:hm_preset~=1
+--hide@pm_coverage:pm_shape~=3
+--group@grp_easing:ハーフトーン抜・動きの緩急,false
+--hide@grp_easing:family_mode~=0
+--select@ease_mode:ハーフトーン抜・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@ease_mode:family_mode~=0
+--select@ease_pick:ハーフトーン抜・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@ease_pick:family_mode~=0
+--hide@ease_pick:ease_mode~=4
+--track@ease_id:ハーフトーン抜・緩急番号,0,50,12,1
+--hide@ease_id:family_mode~=0
+--hide@ease_id:ease_mode~=1
+--track@ease_slot:ハーフトーン抜・緩急スロット,1,16,1,1
+--hide@ease_slot:family_mode~=0
+--hide@ease_slot:ease_mode~=2
+--track@ease_x1:ハーフトーン抜・緩急X1,0,1,0.25,0.01
+--hide@ease_x1:family_mode~=0
+--hide@ease_x1:ease_mode~=3
+--track@ease_y1:ハーフトーン抜・緩急Y1,-3,4,0.1,0.01
+--hide@ease_y1:family_mode~=0
+--hide@ease_y1:ease_mode~=3
+--track@ease_x2:ハーフトーン抜・緩急X2,0,1,0.25,0.01
+--hide@ease_x2:family_mode~=0
+--hide@ease_x2:ease_mode~=3
+--track@ease_y2:ハーフトーン抜・緩急Y2,-3,4,1,0.01
+--hide@ease_y2:family_mode~=0
+--hide@ease_y2:ease_mode~=3
+--group@grp_page1:図形マスク,true
+--hide@grp_page1:family_mode~=1
+--select@gm_type:図形マスク・種類=0,角丸=0,格子=1,モザイク=2,斜め帯=3,多角星=4,波形=5,ノイズ=6,保存輝度=7
+--hide@gm_type:family_mode~=1
+--track@gm_param1:図形マスク・進行度,0,100,25,0.1
+--hide@gm_param1:family_mode~=1
+--track@gm_ring_w:図形マスク・枠幅,0,500,0,0.1
+--hide@gm_ring_w:family_mode~=1
+--hide@gm_ring_w:gm_type~=0
+--track@gm_cols:分割X,1,64,6,1
+--hide@gm_cols:family_mode~=1
+--hide@gm_cols:gm_type==0
+--hide@gm_cols:gm_type==7
+--track@gm_rows:分割Y,1,64,4,1
+--hide@gm_rows:family_mode~=1
+--hide@gm_rows:gm_type==0
+--hide@gm_rows:gm_type==3
+--hide@gm_rows:gm_type==6
+--hide@gm_rows:gm_type==7
+--track@gm_angle:図形マスク・角度,-360,360,0,0.1
+--hide@gm_angle:family_mode~=1
+--hide@gm_angle:gm_type==0
+--hide@gm_angle:gm_type==2
+--hide@gm_angle:gm_type==6
+--hide@gm_angle:gm_type==7
+--track@gm_feather:図形マスク・ぼかし,0,100,1.5,0.1
+--hide@gm_feather:family_mode~=1
+--track@gm_nvx:速度X,-20,20,0,0.01
+--hide@gm_nvx:family_mode~=1
+--hide@gm_nvx:gm_type~=6
+--track@gm_nvy:速度Y,-20,20,0,0.01
+--hide@gm_nvy:family_mode~=1
+--hide@gm_nvy:gm_type~=6
+--track@gm_nvt:図形マスク・変化速度,-20,20,0,0.01
+--hide@gm_nvt:family_mode~=1
+--hide@gm_nvt:gm_type~=6
+--check@gm_file_use:マスク画像ファイルをレイヤー参照,0
+--hide@gm_file_use:family_mode~=1
+--hide@gm_file_use:gm_type~=7
+--file@gm_file:マスク画像ファイル
+--hide@gm_file:family_mode~=1
+--hide@gm_file:gm_type~=7
+--hide@gm_file:gm_file_use==1
+--track@gm_file_layer:マスク画像ファイルのレイヤー,1,10000,1,1
+--hide@gm_file_layer:family_mode~=1
+--hide@gm_file_layer:gm_type~=7
+--hide@gm_file_layer:gm_file_use==0
+--track@gm_slot:図形マスク・輝度槽,1,16,1,1
+--hide@gm_slot:family_mode~=1
+--hide@gm_slot:gm_type~=7
+--hide@gm_slot:gm_file_use==1
+--hide@gm_slot:gm_file==1
+--track@gm_mx:マスクX,-2000,2000,0,0.1
+--hide@gm_mx:family_mode~=1
+--hide@gm_mx:gm_type~=7
+--track@gm_my:マスクY,-2000,2000,0,0.1
+--hide@gm_my:family_mode~=1
+--hide@gm_my:gm_type~=7
+--trackgroup@gm_mx,gm_my:マスク位置
+--track@gm_mscale:マスク倍率%,10,500,100,0.1
+--hide@gm_mscale:family_mode~=1
+--hide@gm_mscale:gm_type~=7
+--track@gm_mdilate:拡張収縮px,-40,40,0,0.1
+--hide@gm_mdilate:family_mode~=1
+--hide@gm_mdilate:gm_type~=7
+--track@gm_mamt:適用度%,0,100,100,0.1
+--hide@gm_mamt:family_mode~=1
+--hide@gm_mamt:gm_type~=7
+--track@gm_seed:シード,0,9999,1,1
+--hide@gm_seed:family_mode~=1
+--hide@gm_seed:gm_type==0
+--hide@gm_seed:gm_type==1
+--hide@gm_seed:gm_type==3
+--hide@gm_seed:gm_type==4
+--hide@gm_seed:gm_type==5
+--hide@gm_seed:gm_type==7
+--check@gm_invert:図形マスク・反転,0
+--hide@gm_invert:family_mode~=1
+--group@p1_grp_easing:図形マスク・動きの緩急,false
+--hide@p1_grp_easing:family_mode~=1
+--select@p1_ease_mode:図形マスク・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@p1_ease_mode:family_mode~=1
+--select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
+--hide@timing_scope:family_mode~=1
+--hide@timing_scope:p1_ease_mode==0
+--hide@timing_scope:gm_type~=6
+--select@p1_ease_pick:図形マスク・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@p1_ease_pick:family_mode~=1
+--hide@p1_ease_pick:p1_ease_mode~=4
+--track@p1_ease_id:図形マスク・緩急番号,0,50,12,1
+--hide@p1_ease_id:family_mode~=1
+--hide@p1_ease_id:p1_ease_mode~=1
+--track@p1_ease_slot:図形マスク・緩急スロット,1,16,1,1
+--hide@p1_ease_slot:family_mode~=1
+--hide@p1_ease_slot:p1_ease_mode~=2
+--track@p1_ease_x1:図形マスク・緩急X1,0,1,0.25,0.01
+--hide@p1_ease_x1:family_mode~=1
+--hide@p1_ease_x1:p1_ease_mode~=3
+--track@p1_ease_y1:図形マスク・緩急Y1,-3,4,0.1,0.01
+--hide@p1_ease_y1:family_mode~=1
+--hide@p1_ease_y1:p1_ease_mode~=3
+--track@p1_ease_x2:図形マスク・緩急X2,0,1,0.25,0.01
+--hide@p1_ease_x2:family_mode~=1
+--hide@p1_ease_x2:p1_ease_mode~=3
+--track@p1_ease_y2:図形マスク・緩急Y2,-3,4,1,0.01
+--hide@p1_ease_y2:family_mode~=1
+--hide@p1_ease_y2:p1_ease_mode~=3
+--group@grp_page2:解析ワイプ,true
+--hide@grp_page2:family_mode~=2
+--select@wipe_type:解析ワイプ・種類=0,時計=0,放射帯=1,扇形=2,斜め=3,輝度=4
+--hide@wipe_type:family_mode~=2
+--track@wipe_progress:解析ワイプ・進行度,0,100,50,0.1
+--hide@wipe_progress:family_mode~=2
+--track@wipe_af2:終了進捗AF2,0,100,0,0.1
+--hide@wipe_af2:family_mode~=2
+--track@wipe_angle:解析ワイプ・角度,-3600,3600,0,0.1
+--hide@wipe_angle:family_mode~=2
+--hide@wipe_angle:wipe_type==4
+--check@wipe_use_end:終了角指定,0
+--hide@wipe_use_end:family_mode~=2
+--hide@wipe_use_end:wipe_type~=0
+--track@wipe_end_ang:終了角,-3600,3600,360,0.1
+--hide@wipe_end_ang:family_mode~=2
+--hide@wipe_end_ang:wipe_type~=0
+--hide@wipe_end_ang:wipe_use_end==0
+--check@wipe_slats:ブラインド,0
+--hide@wipe_slats:family_mode~=2
+--hide@wipe_slats:wipe_type~=3
+--track@wipe_count:分割数,1,100,8,0.1
+--hide@wipe_count:family_mode~=2
+--hide@wipe_count:wipe_type==0
+--hide@wipe_count:wipe_type==2
+--hide@wipe_count:wipe_type==4
+--check@wipe_cw:逆回り,0
+--hide@wipe_cw:family_mode~=2
+--hide@wipe_cw:wipe_type>2
+--check@wipe_fan:扇開き(Fan),0
+--hide@wipe_fan:family_mode~=2
+--hide@wipe_fan:wipe_type~=1
+--check@wipe_auto_diag:自動対角,0
+--hide@wipe_auto_diag:family_mode~=2
+--hide@wipe_auto_diag:wipe_type~=3
+--check@wipe_cross2:二角度X交差,0
+--hide@wipe_cross2:family_mode~=2
+--hide@wipe_cross2:wipe_type~=3
+--track@wipe_stagger:帯時間差%,0,95,0,0.1
+--hide@wipe_stagger:family_mode~=2
+--hide@wipe_stagger:wipe_type~=3
+--track@wipe_feather:解析ワイプ・ぼかし,0,100,2,0.1
+--hide@wipe_feather:family_mode~=2
+--track@wipe_cx:解析ワイプ・中心X,-2000,2000,0,0.1
+--hide@wipe_cx:family_mode~=2
+--hide@wipe_cx:wipe_type==4
+--track@wipe_cy:解析ワイプ・中心Y,-2000,2000,0,0.1
+--hide@wipe_cy:family_mode~=2
+--hide@wipe_cy:wipe_type==4
+--trackgroup@wipe_cx,wipe_cy:WipeCenter
+--check@wipe_invert:解析ワイプ・反転,0
+--hide@wipe_invert:family_mode~=2
+--group@p2_grp_easing:解析ワイプ・動きの緩急,false
+--hide@p2_grp_easing:family_mode~=2
+--select@p2_ease_mode:解析ワイプ・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@p2_ease_mode:family_mode~=2
+--select@p2_ease_pick:解析ワイプ・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@p2_ease_pick:family_mode~=2
+--hide@p2_ease_pick:p2_ease_mode~=4
+--track@p2_ease_id:解析ワイプ・緩急番号,0,50,12,1
+--hide@p2_ease_id:family_mode~=2
+--hide@p2_ease_id:p2_ease_mode~=1
+--track@p2_ease_slot:解析ワイプ・緩急スロット,1,16,1,1
+--hide@p2_ease_slot:family_mode~=2
+--hide@p2_ease_slot:p2_ease_mode~=2
+--track@p2_ease_x1:解析ワイプ・緩急X1,0,1,0.25,0.01
+--hide@p2_ease_x1:family_mode~=2
+--hide@p2_ease_x1:p2_ease_mode~=3
+--track@p2_ease_y1:解析ワイプ・緩急Y1,-3,4,0.1,0.01
+--hide@p2_ease_y1:family_mode~=2
+--hide@p2_ease_y1:p2_ease_mode~=3
+--track@p2_ease_x2:解析ワイプ・緩急X2,0,1,0.25,0.01
+--hide@p2_ease_x2:family_mode~=2
+--hide@p2_ease_x2:p2_ease_mode~=3
+--track@p2_ease_y2:解析ワイプ・緩急Y2,-3,4,1,0.01
+--hide@p2_ease_y2:family_mode~=2
+--hide@p2_ease_y2:p2_ease_mode~=3
+--group@grp_page3:特殊クリップ,true
+--hide@grp_page3:family_mode~=3
+--select@sp_mode:クリップ種=0,片側ぼかし=0,ギザ円=1,三角端切=2,斜め三角=3,切れ込み=4,反転斜め=5,斜めEX=6,四角変形=7,境界ノイズ暈=8
+--hide@sp_mode:family_mode~=3
+--group@grp_eb:片側ぼかし,true
+--hide@grp_eb:family_mode~=3
+--hide@grp_eb:sp_mode~=0
+--track@eb_top:上ぼかし,0,2000,0,1
+--hide@eb_top:family_mode~=3
+--hide@eb_top:sp_mode~=0
+--track@eb_bot:下ぼかし,0,2000,80,1
+--hide@eb_bot:family_mode~=3
+--hide@eb_bot:sp_mode~=0
+--track@eb_left:左ぼかし,0,2000,0,1
+--hide@eb_left:family_mode~=3
+--hide@eb_left:sp_mode~=0
+--track@eb_right:右ぼかし,0,2000,0,1
+--hide@eb_right:family_mode~=3
+--hide@eb_right:sp_mode~=0
+--check@eb_smooth:滑らか曲線,1
+--hide@eb_smooth:family_mode~=3
+--hide@eb_smooth:sp_mode~=0
+--group@grp_gz:ギザ円,true
+--hide@grp_gz:family_mode~=3
+--hide@grp_gz:sp_mode~=1
+--track@gz_cell:格子幅,4,300,24,0.1
+--hide@gz_cell:family_mode~=3
+--hide@gz_cell:sp_mode~=1
+--track@gz_rad:半径,0,2000,200,1
+--hide@gz_rad:family_mode~=3
+--hide@gz_rad:sp_mode~=1
+--track@gz_teeth:星歯数,0,32,0,1
+--hide@gz_teeth:family_mode~=3
+--hide@gz_teeth:sp_mode~=1
+--track@gz_tdepth:歯深さ,0,80,20,0.1
+--hide@gz_tdepth:family_mode~=3
+--hide@gz_tdepth:sp_mode~=1
+--group@grp_tr:三角設定,true
+--hide@grp_tr:family_mode~=3
+--hide@grp_tr:sp_mode<2
+--hide@grp_tr:sp_mode>3
+--track@tr_w:三角幅,5,500,48,0.1
+--hide@tr_w:family_mode~=3
+--hide@tr_w:sp_mode<2
+--hide@tr_w:sp_mode>3
+--track@tr_h:三角高,0,1000,48,0.1
+--hide@tr_h:family_mode~=3
+--hide@tr_h:sp_mode<2
+--hide@tr_h:sp_mode>3
+--track@tr_off:位相移動,-1000,1000,0,0.1
+--hide@tr_off:family_mode~=3
+--hide@tr_off:sp_mode<2
+--hide@tr_off:sp_mode>3
+--track@tr_speed:自動速度,-500,500,0,0.1
+--hide@tr_speed:family_mode~=3
+--hide@tr_speed:sp_mode~=3
+--track@tr_ang:特殊クリップ・回転角度,-360,360,0,0.1
+--hide@tr_ang:family_mode~=3
+--hide@tr_ang:sp_mode~=3
+--check@tr_top:上辺,1
+--hide@tr_top:family_mode~=3
+--hide@tr_top:sp_mode~=2
+--check@tr_bot:下辺,1
+--hide@tr_bot:family_mode~=3
+--hide@tr_bot:sp_mode~=2
+--check@tr_left:左辺,0
+--hide@tr_left:family_mode~=3
+--hide@tr_left:sp_mode~=2
+--check@tr_right:右辺,0
+--hide@tr_right:family_mode~=3
+--hide@tr_right:sp_mode~=2
+--group@grp_sl:切込斜め,true
+--hide@grp_sl:family_mode~=3
+--hide@grp_sl:sp_mode<4
+--hide@grp_sl:sp_mode>6
+--track@sl_cnt:本数,1,48,6,1
+--hide@sl_cnt:family_mode~=3
+--hide@sl_cnt:sp_mode<4
+--hide@sl_cnt:sp_mode>6
+--hide@sl_cnt:sp_mode==5
+--track@sl_inverse:反転斜めの本数,0,48,0,1,自動
+--hide@sl_inverse:family_mode~=3
+--hide@sl_inverse:sp_mode~=5
+--track@sl_size:深さ幅,1,1000,60,0.1
+--hide@sl_size:family_mode~=3
+--hide@sl_size:sp_mode<4
+--hide@sl_size:sp_mode>6
+--hide@sl_size:sp_mode==5
+--track@sl_ang:基準角度,-360,360,0,0.1
+--hide@sl_ang:family_mode~=3
+--hide@sl_ang:sp_mode<4
+--hide@sl_ang:sp_mode>6
+--track@sl_step:角度差,-180,180,30,0.1
+--hide@sl_step:family_mode~=3
+--hide@sl_step:sp_mode<4
+--hide@sl_step:sp_mode>6
+--hide@sl_step:sp_mode==6
+--track@sl_inc:幅増加率,0,300,0,1
+--hide@sl_inc:family_mode~=3
+--hide@sl_inc:sp_mode~=6
+--check@sl_rand:乱数配置,0
+--hide@sl_rand:family_mode~=3
+--hide@sl_rand:sp_mode<4
+--hide@sl_rand:sp_mode>6
+--hide@sl_rand:sp_mode==4
+--group@grp_qd:四角変形,true
+--hide@grp_qd:family_mode~=3
+--hide@grp_qd:sp_mode~=7
+--select@qd_shape:図形種=0,四角=0,楕円=1,菱形=2,星型=3
+--hide@qd_shape:family_mode~=3
+--hide@qd_shape:sp_mode~=7
+--track@qd_line:特殊クリップ・枠幅,0,50,0,0.1
+--hide@qd_line:family_mode~=3
+--hide@qd_line:sp_mode~=7
+--check@qd_anchor:四隅表示,1
+--hide@qd_anchor:family_mode~=3
+--hide@qd_anchor:sp_mode~=7
+--check@qd_morph_on:8点モーフ,0
+--hide@qd_morph_on:family_mode~=3
+--hide@qd_morph_on:sp_mode~=7
+--track@qd_prog:モーフ進行%,0,100,0,0.1
+--hide@qd_prog:family_mode~=3
+--hide@qd_prog:sp_mode~=7
+--hide@qd_prog:qd_morph_on==0
+--value@qd_pts:四隅座標,{}
+--hide@qd_pts
+--value@qd_pts2:終了四隅,{}
+--hide@qd_pts2
+--group@grp_bn:境界ノイズ暈,true
+--hide@grp_bn:family_mode~=3
+--hide@grp_bn:sp_mode~=8
+--select@bn_ntype:ノイズ種=0,fBm=0,値ノイズ=1,稜線=2,細胞=3
+--hide@bn_ntype:family_mode~=3
+--hide@bn_ntype:sp_mode~=8
+--track@bn_edge:境界幅px,1,120,18,0.1
+--hide@bn_edge:family_mode~=3
+--hide@bn_edge:sp_mode~=8
+--track@bn_freq:細かさ,1,120,16,0.1
+--hide@bn_freq:family_mode~=3
+--hide@bn_freq:sp_mode~=8
+--track@bn_asp:縦横比,-100,100,0,1
+--hide@bn_asp:family_mode~=3
+--hide@bn_asp:sp_mode~=8
+--track@bn_spd:特殊クリップ・変化速度,-20,20,1,0.01
+--hide@bn_spd:family_mode~=3
+--hide@bn_spd:sp_mode~=8
+--track@bn_str:侵食強さ,0,100,75,0.1
+--hide@bn_str:family_mode~=3
+--hide@bn_str:sp_mode~=8
+--group@grp_page3_1:共通設定,true
+--hide@grp_page3_1:family_mode~=3
+--track@sp_cx:特殊クリップ・中心X,-2000,2000,0,0.1
+--hide@sp_cx:family_mode~=3
+--hide@sp_cx:sp_mode==0
+--hide@sp_cx:sp_mode==2
+--hide@sp_cx:sp_mode>6
+--track@sp_cy:特殊クリップ・中心Y,-2000,2000,0,0.1
+--hide@sp_cy:family_mode~=3
+--hide@sp_cy:sp_mode==0
+--hide@sp_cy:sp_mode==2
+--hide@sp_cy:sp_mode>6
+--trackgroup@sp_cx,sp_cy:中心位置
+--track@sp_fth:境界ぼかし,0,200,1.5,0.1
+--hide@sp_fth:family_mode~=3
+--hide@sp_fth:sp_mode==0
+--hide@sp_fth:sp_mode==1
+--track@sp_seed:特殊クリップ・乱数種,0,9999,42,1
+--hide@sp_seed:family_mode~=3
+--hide@sp_seed:sp_mode<5
+--hide@sp_seed:sp_mode==7
+--check@sp_inv:特殊クリップ・反転,0
+--hide@sp_inv:family_mode~=3
+--group@p3_grp_easing:特殊クリップ・動きの緩急,false
+--hide@p3_grp_easing:family_mode~=3
+--hide@p3_grp_easing:sp_mode<3
+--hide@p3_grp_easing:sp_mode==4
+--hide@p3_grp_easing:sp_mode==5
+--hide@p3_grp_easing:sp_mode==6
+--select@p3_ease_mode:特殊クリップ・緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
+--hide@p3_ease_mode:family_mode~=3
+--hide@p3_ease_mode:sp_mode<3
+--hide@p3_ease_mode:sp_mode==4
+--hide@p3_ease_mode:sp_mode==5
+--hide@p3_ease_mode:sp_mode==6
+--select@p3_ease_pick:特殊クリップ・曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
+--hide@p3_ease_pick:family_mode~=3
+--hide@p3_ease_pick:sp_mode<3
+--hide@p3_ease_pick:sp_mode==4
+--hide@p3_ease_pick:sp_mode==5
+--hide@p3_ease_pick:sp_mode==6
+--hide@p3_ease_pick:p3_ease_mode~=4
+--track@p3_ease_id:特殊クリップ・緩急番号,0,50,12,1
+--hide@p3_ease_id:family_mode~=3
+--hide@p3_ease_id:sp_mode<3
+--hide@p3_ease_id:sp_mode==4
+--hide@p3_ease_id:sp_mode==5
+--hide@p3_ease_id:sp_mode==6
+--hide@p3_ease_id:p3_ease_mode~=1
+--track@p3_ease_slot:特殊クリップ・緩急スロット,1,16,1,1
+--hide@p3_ease_slot:family_mode~=3
+--hide@p3_ease_slot:sp_mode<3
+--hide@p3_ease_slot:sp_mode==4
+--hide@p3_ease_slot:sp_mode==5
+--hide@p3_ease_slot:sp_mode==6
+--hide@p3_ease_slot:p3_ease_mode~=2
+--track@p3_ease_x1:特殊クリップ・緩急X1,0,1,0.25,0.01
+--hide@p3_ease_x1:family_mode~=3
+--hide@p3_ease_x1:sp_mode<3
+--hide@p3_ease_x1:sp_mode==4
+--hide@p3_ease_x1:sp_mode==5
+--hide@p3_ease_x1:sp_mode==6
+--hide@p3_ease_x1:p3_ease_mode~=3
+--track@p3_ease_y1:特殊クリップ・緩急Y1,-3,4,0.1,0.01
+--hide@p3_ease_y1:family_mode~=3
+--hide@p3_ease_y1:sp_mode<3
+--hide@p3_ease_y1:sp_mode==4
+--hide@p3_ease_y1:sp_mode==5
+--hide@p3_ease_y1:sp_mode==6
+--hide@p3_ease_y1:p3_ease_mode~=3
+--track@p3_ease_x2:特殊クリップ・緩急X2,0,1,0.25,0.01
+--hide@p3_ease_x2:family_mode~=3
+--hide@p3_ease_x2:sp_mode<3
+--hide@p3_ease_x2:sp_mode==4
+--hide@p3_ease_x2:sp_mode==5
+--hide@p3_ease_x2:sp_mode==6
+--hide@p3_ease_x2:p3_ease_mode~=3
+--track@p3_ease_y2:特殊クリップ・緩急Y2,-3,4,1,0.01
+--hide@p3_ease_y2:family_mode~=3
+--hide@p3_ease_y2:sp_mode<3
+--hide@p3_ease_y2:sp_mode==4
+--hide@p3_ease_y2:sp_mode==5
+--hide@p3_ease_y2:sp_mode==6
+--hide@p3_ease_y2:p3_ease_mode~=3
+
+if family_mode == 0 then
+    return (function(hm_preset,ht_shape,ht_driver,ht_file_use,ht_file,ht_file_layer,luma_slot,dot_size,pat_ang,grad_ang,progress,feather,ht_rand,ht_seed,ht_sx,ht_sy,ht_brick,invert_m,pm_shape,pm_appear,pm_order,pm_prog,pm_cell,pm_ang1,pm_ang2,pm_dir,pm_brick)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local progress, pm_prog = progress, pm_prog
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    local function ease_percent(v)
+        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+    progress = ease_percent(progress)
+    pm_prog = ease_percent(pm_prog)
+end
+
+local math_cos   = math.cos
+local math_floor = math.floor
+local math_huge  = math.huge
+local math_max   = math.max
+local math_min   = math.min
+local math_pi    = math.pi
+local math_sin   = math.sin
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math_pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function hex_to_rgb(col)
+    local c = tonumber(col)
+    if not c or c ~= c or c == math_huge or c == -math_huge then c = 0x38bdf8 end
+    c = math_floor(c) % 16777216
+    if c < 0 then c = c + 16777216 end
+    return (math_floor(c / 65536) % 256) / 255.0,
+           (math_floor(c / 256) % 256) / 255.0,
+           (c % 256) / 255.0
+end
+
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+local function quat_rot(qw, qx, qy, qz, vx, vy, vz)
+    local tx = 2.0 * (qy * vz - qz * vy)
+    local ty = 2.0 * (qz * vx - qx * vz)
+    local tz = 2.0 * (qx * vy - qy * vx)
+    return vx + qw * tx + (qy * tz - qz * ty),
+           vy + qw * ty + (qz * tx - qx * tz),
+           vz + qw * tz + (qx * ty - qy * tx)
+end
+
+local function resolve_luma_slot(slot, path)
+    if type(path)=="number" or (type(path)=="string" and path~="") then
+        local B=safe_require("aul2box")
+        local map=B and B.external_map and B.external_map(obj,path)
+        return map~=nil, map or "object", 0
+    end
+    local meta = require("aul2box").bus.render_buffer(obj, slot, true)
+    if meta then return true, meta.name, safe_int(meta.channel, 0, 4, 0) end
+    return false, "object", 0
+end
+
+-- Invert disk area clipped to the staggered lattice Voronoi cell. Each
+-- of the three pairs of sides removes two caps up to the covering radius.
+-- Tabulate only the overlapping tail, dense near full coverage.
+local function dot_args(args, shift, circle)
+    local n = #args
+    local override = circle and hm_preset == 1 and safe_int(pm_coverage, 0, 2, 0) or 0
+    local enabled = circle and (override == 2 or (override == 0 and (dot_coverage == true or dot_coverage == 1)))
+    args[n] = enabled and 1 or 0
+    if not enabled then
+        for i=1,16 do args[n+i] = 0 end
+        return args
+    end
+    local function cap(r, h)
+        if r <= h then return 0 end
+        return r*r*math.acos(h/r) - h*math.sqrt(r*r-h*h)
+    end
+    local a = 0.5*math.sqrt(1+shift*shift)
+    local b = 0.5*math.sqrt(1+(1-shift)^2)
+    args[n+1], args[n+16] = 2*a*b, 0.5
+    for k=1,14 do
+        local target = 1-(1-math.pi*0.25)*(k/15)^2
+        local lo, hi = 0.5, args[n+k]
+        for _=1,16 do
+            local r = (lo+hi)*0.5
+            local area = math.pi*r*r - 2*(cap(r,0.5)+cap(r,a)+cap(r,b))
+            if area < target then lo = r else hi = r end
+        end
+        args[n+1+k] = (lo+hi)*0.5
+    end
+    return args
+end
+
+local function run_halftone(w, h)
+    local sh   = safe_int(ht_shape, 0, 7, 0)
+    local drv  = safe_int(ht_driver, 0, 6, 0)
+    local slot = safe_int(luma_slot, 1, 16, 1)
+    local pit  = safe_num(dot_size, 2.0, 160.0, 16.0)
+    local pang = safe_num(pat_ang, -360.0, 360.0, 0.0) * DEG2RAD
+    local gang = safe_num(grad_ang, -360.0, 360.0, 0.0) * DEG2RAD
+    local prog = safe_num(progress, 0.0, 100.0, 50.0) * 0.01
+    local fth  = safe_num(feather, 0.0, 100.0, 50.0) * 0.01
+    local inv  = (invert_m and invert_m ~= 0) and 1.0 or 0.0
+    local sx   = safe_num(ht_sx, -100.0, 100.0, 0.0) * 0.01
+    local sy   = safe_num(ht_sy, -100.0, 100.0, 0.0) * 0.01
+    local brk  = safe_num(ht_brick, 0.0, 100.0, 0.0) * 0.01
+    local rnd  = safe_num(ht_rand, 0.0, 100.0, 0.0) * 0.01
+    local sd   = safe_int(ht_seed, 0, 99999, 1)
+
+    local done = false
+    if drv == 3 or drv == 4 then
+        local has_luma, cname, lch = resolve_luma_slot(slot, (ht_file_use==1 and ht_file_layer or ht_file))
+        if has_luma then
+            local ok = pcall(obj.pixelshader, "alpha_halftone_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, dot_args({
+                w, h, sh, drv,
+                pit, pang, gang, prog,
+                fth, inv, 1.0, lch,
+                sx, sy, brk, rnd,
+                sd, 0.0, 0.0, 0.0
+            }, brk, sh == 0), "copy", "clamp")
+            if ok then done = true end
+        end
+    end
+    if not done then
+        obj.pixelshader("alpha_halftone_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, dot_args({
+            w, h, sh, drv,
+            pit, pang, gang, prog,
+            fth, inv, 0.0, 0.0,
+            sx, sy, brk, rnd,
+            sd, 0.0, 0.0, 0.0
+        }, brk, sh == 0), "copy", "clamp")
+    end
+end
+
+local function run_poly_mosaic(w, h)
+    local sh   = safe_int(pm_shape, 0, 4, 0)
+    local ap   = safe_int(pm_appear, 0, 7, 0)
+    local od   = safe_int(pm_order, 0, 3, 0)
+    local prog = safe_num(pm_prog, 0.0, 100.0, 50.0) * 0.01
+    local indv = safe_num(pm_indv, 0.0, 100.0, 0.0) * 0.01
+    local onum = safe_int(obj.num, 1, 10000, 1)
+    local oidx = safe_int(obj.index, 0, onum - 1, 0)
+    if onum > 1 and indv > 1e-4 then
+        local span_i = 1.0 - indv * ((onum - 1.0) / onum)
+        local off_i  = (oidx / onum) * indv
+        prog = math_max(0.0, math_min(1.0, (prog - off_i) / math_max(span_i, 0.02)))
+    end
+    local cell = safe_num(pm_cell, 4.0, 300.0, 40.0)
+    local a1   = safe_num(pm_ang1, -3600.0, 3600.0, 0.0) * DEG2RAD
+    local a2   = safe_num(pm_ang2, -3600.0, 3600.0, 90.0) * DEG2RAD
+    local dirA = safe_num(pm_dir, -3600.0, 3600.0, 0.0) * DEG2RAD
+    local brk  = safe_num(pm_brick, 0.0, 100.0, 0.0) * 0.01
+    local sx   = safe_num(pm_sx, -100.0, 100.0, 0.0) * 0.01
+    local sy   = safe_num(pm_sy, -100.0, 100.0, 0.0) * 0.01
+    local stg  = safe_num(pm_stagger, 0.0, 95.0, 45.0) * 0.01
+    local sft  = safe_num(pm_soft, 0.0, 100.0, 8.0) * 0.01
+    local rnd  = safe_num(pm_rand, 0.0, 100.0, 0.0) * 0.01
+    local sd   = safe_int(pm_seed, 0, 99999, 1)
+    local rord = (pm_rev_ord and pm_rev_ord ~= 0) and 1.0 or 0.0
+    local inv  = (pm_inv and pm_inv ~= 0) and 1.0 or 0.0
+    local slot = safe_int(pm_slot, 1, 16, 1)
+
+    local done = false
+    if od == 3 then
+        local has_luma, cname, lch = resolve_luma_slot(slot, (pm_file_use==1 and pm_file_layer or pm_file))
+        if has_luma then
+            local ok = pcall(obj.pixelshader, "ps_poly_mosaic_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, dot_args({
+                w, h, sh, ap,
+                od, prog, cell, a1,
+                a2, dirA, brk, sx,
+                sy, stg, sft, rnd,
+                sd, rord, inv, 1.0,
+                lch, 0.0, 0.0, 0.0
+            }, brk, sh == 3), "copy", "clamp")
+            if ok then done = true end
+        end
+    end
+    if not done then
+        obj.pixelshader("ps_poly_mosaic_mask@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, dot_args({
+            w, h, sh, ap,
+            od, prog, cell, a1,
+            a2, dirA, brk, sx,
+            sy, stg, sft, rnd,
+            sd, rord, inv, 0.0,
+            0.0, 0.0, 0.0, 0.0
+        }, brk, sh == 3), "copy", "clamp")
+    end
+end
+
+local function run_poly_region(w, h)
+    local op = safe_int(pr_op, 0, 12, 0)
+    local is_filter = (type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
+    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+    if op == 6 and not is_filter and type(obj.effect) == "function" then
+        obj.effect()
+        local nw, nh = tonumber(obj.w), tonumber(obj.h)
+        if nw and nh and nw == nw and nh == nh and nw > 0 and nh > 0 and nw < 65536 and nh < 65536 then
+            w, h = nw, nh
+        end
+    end
+    local n = safe_int(pr_n, 3, 16, 5)
+    local hw, hh = w * 0.5, h * 0.5
+    local r0 = math_min(hw, hh) * 0.62
+
+    local def_pts = {}
+    for i = 1, n do
+        local a = (i - 1) * (2.0 * math_pi / n) - math_pi * 0.5
+        def_pts[i * 2 - 1] = math_cos(a) * r0
+        def_pts[i * 2]     = math_sin(a) * r0
+    end
+
+    local init_pts = {}
+    local cur_tbl = (type(pr_pts) == "table") and pr_pts or nil
+    for i = 1, n do
+        local xi, yi = i * 2 - 1, i * 2
+        init_pts[xi] = (cur_tbl and type(cur_tbl[xi]) == "number") and safe_num(cur_tbl[xi], -8192.0, 8192.0, def_pts[xi]) or def_pts[xi]
+        init_pts[yi] = (cur_tbl and type(cur_tbl[yi]) == "number") and safe_num(cur_tbl[yi], -8192.0, 8192.0, def_pts[yi]) or def_pts[yi]
+    end
+
+    if pr_guide and pr_guide ~= 0 and not is_saving and type(obj.setanchor) == "function" then
+        obj.setanchor("pr_pts", n, "loop", "color", 0x38bdf8, init_pts)
+    end
+
+    local pts = (type(pr_pts) == "table" and #pr_pts >= n * 2) and pr_pts or init_pts
+    local coords_local = {}
+    local cb_verts = {}
+    local cx, cy = 0.0, 0.0
+    for i = 1, 16 do
+        if i <= n then
+            local lx = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
+            local ly = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
+            coords_local[i * 2 - 1] = lx
+            coords_local[i * 2]     = ly
+            cx = cx + lx
+            cy = cy + ly
+            cb_verts[i * 2 - 1] = lx + hw
+            cb_verts[i * 2]     = ly + hh
+        else
+            cb_verts[i * 2 - 1] = 0.0
+            cb_verts[i * 2]     = 0.0
+        end
+    end
+    cx, cy = cx / n, cy / n
+
+    local str   = safe_num(pr_str, 0.0, 100.0, 65.0) * 0.01
+    local rad   = safe_num(pr_rad, 1.0, 120.0, 16.0)
+    local fth   = safe_num(pr_fth, 0.0, 100.0, 3.0)
+    local inv   = (pr_inv and pr_inv ~= 0) and 1.0 or 0.0
+    local cr, cg, cb = hex_to_rgb(pr_col)
+    local erase = (pr_erase and pr_erase ~= 0) and 1.0 or 0.0
+    local mx    = safe_num(pr_mx, -2000.0, 2000.0, 0.0)
+    local my    = safe_num(pr_my, -2000.0, 2000.0, 0.0)
+    local lslot = safe_int(pr_lslot, 0, 16, 0)
+    local lth   = safe_num(pr_lth, 0.0, 100.0, 50.0) * 0.01
+
+    local has_luma, cname, lch = false, "object", 0
+    if lslot >= 1 or (pr_file_use==1 or (type(pr_file)=="string" and pr_file~="")) then
+        has_luma, cname, lch = resolve_luma_slot(lslot, (pr_file_use==1 and pr_file_layer or pr_file))
+    end
+
+    local phue = safe_num(pr_hue, -180.0, 180.0, 0.0) / 360.0
+    local psat = safe_num(pr_sat, 0.0, 300.0, 130.0) * 0.01
+    local pbri = safe_num(pr_bri, 0.0, 300.0, 110.0) * 0.01
+    local pcnt = safe_num(pr_cnt, 0.0, 300.0, 115.0) * 0.01
+    local vspd = safe_num(pr_vspd, 0.0, 30.0, 8.0)
+    local vt   = safe_num(motion_time, 0.0, 1e6, 0.0) * vspd * 6.2831853
+    local vamp = rad * str
+    local vibx = (math_sin(vt * 1.73 + 0.4) + 0.5 * math_cos(vt * 3.11 + 1.2)) * vamp * 0.65
+    local viby = (math_cos(vt * 2.19 + 0.9) + 0.5 * math_sin(vt * 3.83 + 2.1)) * vamp * 0.65
+
+    local cb_args = {
+        w, h, op, n, str, rad, fth, inv,
+        cr, cg, cb, erase, mx, my, has_luma and 1.0 or 0.0, lch,
+        lth, phue, psat, pbri,
+        pcnt, vibx, viby, 0.0,
+        0.0, 0.0, 0.0, 0.0
+    }
+    for i = 1, 32 do cb_args[#cb_args + 1] = cb_verts[i] end
+
+    if op ~= 6 then
+        local done = false
+        if has_luma then
+            local ok = pcall(obj.pixelshader, "ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", { "object", cname }, cb_args, "copy", "clamp")
+            if ok then done = true end
+        end
+        if not done then
+            cb_args[15] = 0.0
+            cb_args[16] = 0.0
+            obj.pixelshader("ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", { "object", "object" }, cb_args, "copy", "clamp")
+        end
+        return
+    end
+
+    -- Mode 6: 3D Extruded Cookie-Cutter via B.earcut
+    local B = safe_require("aul2box")
+    local tris = nil
+    if B and type(B.earcut) == "function" then
+        local ok_e, res_e = pcall(B.earcut, coords_local, nil, 2)
+        if ok_e and type(res_e) == "table" and #res_e >= 3 then tris = res_e end
+    end
+    if not tris then
+        tris = {}
+        for k = 2, n - 1 do
+            tris[#tris + 1] = 1; tris[#tris + 1] = k; tris[#tris + 1] = k + 1
+        end
+    end
+
+    local thick = safe_num(pr_thick, 0.0, 300.0, 28.0)
+    local rx_r = safe_num(pr_rx, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
+    local ry_r = safe_num(pr_ry, -180.0, 180.0, 0.0) * DEG2RAD * 0.5
+    local cxr, sxr, cyr, syr = math_cos(rx_r), math_sin(rx_r), math_cos(ry_r), math_sin(ry_r)
+    local qw = cxr * cyr
+    local qx = sxr * cyr
+    local qy = cxr * syr
+    local qz = -sxr * syr
+
+    local fnx, fny, fnz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, -1.0)
+    local bdx, bdy, bdz = quat_rot(qw, qx, qy, qz, 0.0, 0.0, thick)
+    local invW, invH = 1.0 / w, 1.0 / h
+
+    local side_v, svn = {}, 0
+    local front_v, fvn = {}, 0
+    local back_v, bvn = {}, 0
+
+    if thick > 0.2 then
+        for k = 1, n do
+            local kn = (k < n) and (k + 1) or 1
+            local lx0, ly0 = coords_local[k * 2 - 1], coords_local[k * 2]
+            local lx1, ly1 = coords_local[kn * 2 - 1], coords_local[kn * 2]
+            local ex, ey = lx1 - lx0, ly1 - ly0
+            local elen = math_sqrt(ex * ex + ey * ey)
+            if elen > 1e-4 then
+                local enx, eny, enz = quat_rot(qw, qx, qy, qz, ey / elen, -ex / elen, 0.0)
+                local lit = 0.35 + 0.65 * math_max(0.0, enx * -0.45 + eny * -0.55 + enz * -0.70)
+                local sr, sg, sb = math_min(1.0, cr * lit), math_min(1.0, cg * lit), math_min(1.0, cb * lit)
+                local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+                local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+                local fx0, fy0, fz0 = cx + mx + tx0, cy + my + ty0, tz0
+                local fx1, fy1, fz1 = cx + mx + tx1, cy + my + ty1, tz1
+                svn = svn + 1; side_v[svn] = { fx0,       fy0,       fz0,       sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx0 + bdx, fy0 + bdy, fz0 + bdz, sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx1 + bdx, fy1 + bdy, fz1 + bdz, sr, sg, sb, 1.0 }
+                svn = svn + 1; side_v[svn] = { fx1,       fy1,       fz1,       sr, sg, sb, 1.0 }
+            end
+        end
+    end
+
+    for k = 1, #tris, 3 do
+        local i0, i1, i2 = tris[k], tris[k + 1], tris[k + 2]
+        if i0 and i1 and i2 and i0 <= n and i1 <= n and i2 <= n then
+            local lx0, ly0 = coords_local[i0 * 2 - 1], coords_local[i0 * 2]
+            local lx1, ly1 = coords_local[i1 * 2 - 1], coords_local[i1 * 2]
+            local lx2, ly2 = coords_local[i2 * 2 - 1], coords_local[i2 * 2]
+            local tx0, ty0, tz0 = quat_rot(qw, qx, qy, qz, lx0 - cx, ly0 - cy, 0.0)
+            local tx1, ty1, tz1 = quat_rot(qw, qx, qy, qz, lx1 - cx, ly1 - cy, 0.0)
+            local tx2, ty2, tz2 = quat_rot(qw, qx, qy, qz, lx2 - cx, ly2 - cy, 0.0)
+            local u0, v0 = math_max(0.0, math_min(1.0, (lx0 + hw) * invW)), math_max(0.0, math_min(1.0, (ly0 + hh) * invH))
+            local u1, v1 = math_max(0.0, math_min(1.0, (lx1 + hw) * invW)), math_max(0.0, math_min(1.0, (ly1 + hh) * invH))
+            local u2, v2 = math_max(0.0, math_min(1.0, (lx2 + hw) * invW)), math_max(0.0, math_min(1.0, (ly2 + hh) * invH))
+            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx0, cy + my + ty0, tz0, u0, v0, fnx, fny, fnz }
+            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx1, cy + my + ty1, tz1, u1, v1, fnx, fny, fnz }
+            fvn = fvn + 1; front_v[fvn] = { cx + mx + tx2, cy + my + ty2, tz2, u2, v2, fnx, fny, fnz }
+            if thick > 0.2 then
+                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx0 + bdx, cy + my + ty0 + bdy, tz0 + bdz, u0, v0, -fnx, -fny, -fnz }
+                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx2 + bdx, cy + my + ty2 + bdy, tz2 + bdz, u2, v2, -fnx, -fny, -fnz }
+                bvn = bvn + 1; back_v[bvn] = { cx + mx + tx1 + bdx, cy + my + ty1 + bdy, tz1 + bdz, u1, v1, -fnx, -fny, -fnz }
+            end
+        end
+    end
+
+    if is_filter then
+        obj.copybuffer("cache:aul2_pr_orig", "object")
+        obj.setoption("drawtarget", "tempbuffer", w, h)
+        obj.clearbuffer("tempbuffer", w, h)
+        if erase < 0.5 then
+            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
+            obj.pixelshader("ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", src_bind, cb_args, "copy", "clamp")
+            obj.draw()
+            obj.copybuffer("object", "cache:aul2_pr_orig")
+        end
+        if fnz <= 0.0 then
+            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+        else
+            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+        end
+        obj.copybuffer("object", "tempbuffer")
+        obj.setoption("drawtarget", "framebuffer")
+    else
+        if erase < 0.5 then
+            obj.copybuffer("cache:aul2_pr_orig", "object")
+            local src_bind = has_luma and { "cache:aul2_pr_orig", cname } or { "cache:aul2_pr_orig", "cache:aul2_pr_orig" }
+            obj.pixelshader("ps_poly_region_fx@ハーフトーン抜@Aul2Box_Mask", "object", src_bind, cb_args, "copy", "clamp")
+            obj.draw()
+            obj.copybuffer("object", "cache:aul2_pr_orig")
+        end
+        if fnz <= 0.0 then
+            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+        else
+            if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
+            if svn >= 4 then obj.drawpoly(side_v, 4, 1.0) end
+            if bvn >= 3 then obj.drawpoly(back_v, 3, 1.0) end
+        end
+    end
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local preset = safe_int(hm_preset, 0, 2, 0)
+if preset == 1 then
+    run_poly_mosaic(w, h)
+elseif preset == 2 then
+    run_poly_region(w, h)
+else
+    run_halftone(w, h)
+end
+    end)(hm_preset,ht_shape,ht_driver,ht_file_use,ht_file,ht_file_layer,luma_slot,dot_size,pat_ang,grad_ang,progress,feather,ht_rand,ht_seed,ht_sx,ht_sy,ht_brick,invert_m,pm_shape,pm_appear,pm_order,pm_prog,pm_cell,pm_ang1,pm_ang2,pm_dir,pm_brick)
+end
+if family_mode == 1 then
+    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local gm_param1 = gm_param1
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    if gm_type == 6 and timing_scope ~= 2 then
+        motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    end
+    if gm_type ~= 6 or timing_scope ~= 1 then
+        gm_param1 = B.motion_ease(obj, gm_param1 * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+end
+
+local math_floor = math.floor
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local mtype = safe_int(gm_type, 0, 7, 0)
+local p1 = safe_num(gm_param1, 0.0, 100.0, 25.0) * 0.01
+local ring_w = safe_num(gm_ring_w, 0.0, 500.0, 0.0)
+local cols = safe_num(gm_cols, 1.0, 64.0, 6.0)
+local rows = safe_num(gm_rows, 1.0, 64.0, 4.0)
+local ang = safe_num(gm_angle, -360.0, 360.0, 0.0) * DEG2RAD
+local fth = safe_num(gm_feather, 0.0, 100.0, 1.5)
+local sd = safe_int(gm_seed, 0, 9999, 1)
+local inv = (gm_invert and gm_invert ~= 0) and 1.0 or 0.0
+local cur_t = safe_num(motion_time, 0.0, 1e6, 0.0)
+local nvx = safe_num(gm_nvx, -20.0, 20.0, 0.0) * cur_t
+local nvy = safe_num(gm_nvy, -20.0, 20.0, 0.0) * cur_t
+local nvt = safe_num(gm_nvt, -20.0, 20.0, 0.0) * cur_t
+local mx = safe_num(gm_mx, -4000.0, 4000.0, 0.0)
+local my = safe_num(gm_my, -4000.0, 4000.0, 0.0)
+local msc = safe_num(gm_mscale, 10.0, 500.0, 100.0) * 0.01
+local mdil = safe_num(gm_mdilate, -40.0, 40.0, 0.0)
+local mamt = safe_num(gm_mamt, 0.0, 100.0, 100.0) * 0.01
+
+local done = false
+local function safe_require(name)
+    local ok, mod = pcall(require, name)
+    if ok and mod then return mod end
+    local old_path = package.path
+    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
+    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
+    package.path = old_path .. extra
+    ok, mod = pcall(require, name)
+    package.path = old_path
+    return (ok and mod) or nil
+end
+
+if mtype == 7 then
+    local slot = safe_int(gm_slot, 1, 16, 1)
+    local cname,has_luma,lch=nil,false,0
+    if (gm_file_use==1 or (type(gm_file)=="string" and gm_file~="")) then
+        local B=safe_require("aul2box")
+        cname=B and B.external_map and B.external_map(obj,(gm_file_use==1 and gm_file_layer or gm_file))
+        has_luma=cname~=nil
+    else
+        local meta = require("aul2box").bus.render_buffer(obj, slot, true)
+        if meta then cname, has_luma, lch = meta.name, true, safe_int(meta.channel,0,4,0) end
+    end
+    if has_luma then
+        local ok = pcall(obj.pixelshader, "geom_pattern_mask@図形マスク@Aul2Box_Mask", "object", { "object", cname }, {
+            w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 1.0, lch,
+            ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
+        }, "copy", "clamp")
+        if ok then done = true end
+    end
+end
+
+if not done then
+    obj.pixelshader("geom_pattern_mask@図形マスク@Aul2Box_Mask", "object", { "object", "object" }, {
+        w, h, mtype, p1, cols, rows, ang, fth, sd, inv, 0.0, 0.0,
+        ring_w, nvx, nvy, nvt, mx, my, msc, mdil, mamt, 0.0, 0.0, 0.0
+    }, "copy", "clamp")
+end
+    end)(p1_ease_mode,p1_ease_pick,p1_ease_id,p1_ease_slot,p1_ease_x1,p1_ease_y1,p1_ease_x2,p1_ease_y2)
+end
+if family_mode == 2 then
+    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local wipe_progress, wipe_af2 = wipe_progress, wipe_af2
+if ease_mode and ease_mode ~= 0 then
+    local B = require("aul2box")
+    local function ease_percent(v)
+        return B.motion_ease(obj, v * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+    end
+    wipe_progress = ease_percent(wipe_progress)
+    wipe_af2 = ease_percent(wipe_af2)
+end
+
+local math_atan2 = math.atan2
+local math_floor = math.floor
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local wt = safe_int(wipe_type, 0, 4, 0)
+if wt ~= 4 and type(obj.setanchor) == "function" then
+    obj.setanchor("wipe_cx,wipe_cy", 0, "small")
+end
+
+local ang_deg = safe_num(wipe_angle, -3600.0, 3600.0, 0.0)
+local ang_rad = ang_deg * DEG2RAD
+if wt == 3 and wipe_auto_diag and wipe_auto_diag ~= 0 then
+    ang_rad = math_atan2(h, w) + ang_rad
+end
+local end_span = 0.0
+if wt == 0 and wipe_use_end and wipe_use_end ~= 0 then
+    local end_deg = safe_num(wipe_end_ang, -3600.0, 3600.0, 360.0)
+    end_span = safe_num((end_deg - ang_deg) / 360.0, -1.0, 1.0, 1.0)
+end
+
+local cu = 0.5 + safe_num(wipe_cx, -4000.0, 4000.0, 0.0) / w
+local cv = 0.5 + safe_num(wipe_cy, -4000.0, 4000.0, 0.0) / h
+obj.pixelshader("analytic_wipe_hdr@解析ワイプ@Aul2Box_Mask", "object", "object", {
+    w, h, wt,
+    safe_num(wipe_progress, 0.0, 100.0, 50.0) * 0.01,
+    ang_rad,
+    safe_num(wipe_count, 1.0, 100.0, 8.0),
+    safe_num(wipe_feather, 0.0, 100.0, 2.0) * 0.01,
+    cu, cv,
+    (wipe_invert and wipe_invert ~= 0) and 1.0 or 0.0,
+    safe_num(wipe_af2, 0.0, 100.0, 0.0) * 0.01,
+    end_span,
+    (wipe_cw and wipe_cw ~= 0) and 1.0 or 0.0,
+    ((wt==3 and wipe_slats==1) or (wt==1 and wipe_fan==1)) and 1.0 or 0.0,
+    (wipe_cross2 and wipe_cross2 ~= 0) and 1.0 or 0.0,
+    safe_num(wipe_stagger, 0.0, 95.0, 0.0) * 0.01
+}, "copy", "dot")
+    end)(p2_ease_mode,p2_ease_pick,p2_ease_id,p2_ease_slot,p2_ease_x1,p2_ease_y1,p2_ease_x2,p2_ease_y2)
+end
+if family_mode == 3 then
+    return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
+local motion_time = obj.time
+local qd_prog = qd_prog
+if ease_mode and ease_mode ~= 0 and sp_mode >= 3 and sp_mode ~= 4 and sp_mode ~= 5 and sp_mode ~= 6 then
+    local B = require("aul2box")
+    motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
+    qd_prog = B.motion_ease(obj, qd_prog * 0.01, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) * 100
+end
+
+local math_abs   = math.abs
+local math_floor = math.floor
+local math_sqrt  = math.sqrt
+local DEG2RAD    = math.pi / 180.0
+
+local function safe_num(x, lo, hi, def)
+    local v = tonumber(x)
+    if not v or not (v >= lo and v <= hi) then
+        if not v or v ~= v then return def end
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return def
+    end
+    return v
+end
+
+local function safe_int(x, lo, hi, def)
+    return math_floor(safe_num(x, lo, hi, def) + 0.5)
+end
+
+local function solve_h_clip(src_pts, dst_pts)
+    local A, b = {}, {}
+    for i = 1, 4 do
+        local x, y = src_pts[i * 2 - 1], src_pts[i * 2]
+        local u, v = dst_pts[i * 2 - 1], dst_pts[i * 2]
+        A[i * 2 - 1] = { x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y }
+        b[i * 2 - 1] = u
+        A[i * 2]     = { 0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y }
+        b[i * 2]     = v
+    end
+    for col = 1, 8 do
+        local piv, best = col, math_abs(A[col][col])
+        for row = col + 1, 8 do
+            local val = math_abs(A[row][col])
+            if val > best then best = val; piv = row end
+        end
+        if best < 1e-12 then return { 1, 0, 0, 0, 1, 0, 0, 0, 1 } end
+        if piv ~= col then A[col], A[piv] = A[piv], A[col]; b[col], b[piv] = b[piv], b[col] end
+        local diag = A[col][col]
+        for row = col + 1, 8 do
+            local f = A[row][col] / diag
+            for k = col, 8 do A[row][k] = A[row][k] - f * A[col][k] end
+            b[row] = b[row] - f * b[col]
+        end
+    end
+    local hv = { 0, 0, 0, 0, 0, 0, 0, 0, 1.0 }
+    for row = 8, 1, -1 do
+        local s = b[row]
+        for k = row + 1, 8 do s = s - A[row][k] * hv[k] end
+        hv[row] = s / A[row][row]
+    end
+    return hv
+end
+
+local w, h = obj.w, obj.h
+if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
+
+local cm = safe_int(sp_mode, 0, 8, 0)
+local inv = (sp_inv and sp_inv ~= 0) and 1.0 or 0.0
+local cx = safe_num(sp_cx, -4000.0, 4000.0, 0.0)
+local cy = safe_num(sp_cy, -4000.0, 4000.0, 0.0)
+local fth = safe_num(sp_fth, 0.0, 200.0, 1.5)
+local sd = safe_int(sp_seed, 0, 99999, 42)
+
+if cm == 8 then
+    local asp = safe_num(bn_asp, -100.0, 100.0, 0.0) * 0.01
+    local ax = (asp > 0.0) and (1.0 + asp * 3.0) or 1.0
+    local ay = (asp < 0.0) and (1.0 - asp * 3.0) or 1.0
+    local ph = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(bn_spd, -20.0, 20.0, 1.0)
+    obj.pixelshader("ps_boundary_noise_blur@特殊クリップ@Aul2Box_Mask", "object", "object", {
+        w, h,
+        safe_num(bn_edge, 1.0, 120.0, 18.0),
+        safe_num(bn_freq, 1.0, 120.0, 16.0),
+        ax, ay, ph,
+        safe_num(bn_str, 0.0, 100.0, 75.0) * 0.01,
+        safe_int(bn_ntype, 0, 3, 0),
+        fth, sd, inv
+    }, "copy", "clamp")
+    return
+end
+
+local p0, p1, p2, p3, p6 = 0.0, 0.0, 0.0, 0.0, 0.0
+local H = { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 }
+
+if cm == 0 then
+    p0 = safe_num(eb_top, 0.0, 2000.0, 0.0)
+    p1 = safe_num(eb_bot, 0.0, 2000.0, 80.0)
+    p2 = safe_num(eb_left, 0.0, 2000.0, 0.0)
+    p3 = safe_num(eb_right, 0.0, 2000.0, 0.0)
+    p6 = (eb_smooth and eb_smooth ~= 0) and 1.0 or 0.0
+elseif cm == 1 then
+    p0 = safe_num(gz_cell, 4.0, 300.0, 24.0)
+    p1 = safe_num(gz_rad, 0.0, 2000.0, 200.0)
+    p2 = safe_int(gz_teeth, 0, 32, 0)
+    p3 = safe_num(gz_tdepth, 0.0, 80.0, 20.0) * 0.01
+elseif cm == 2 then
+    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
+    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
+    p2 = safe_num(tr_off, -2000.0, 2000.0, 0.0)
+    local em = 0
+    if tr_top and tr_top ~= 0 then em = em + 1 end
+    if tr_bot and tr_bot ~= 0 then em = em + 2 end
+    if tr_left and tr_left ~= 0 then em = em + 4 end
+    if tr_right and tr_right ~= 0 then em = em + 8 end
+    p3 = em
+elseif cm == 3 then
+    p0 = safe_num(tr_w, 5.0, 500.0, 48.0)
+    p1 = safe_num(tr_h, 0.0, 1000.0, 48.0)
+    p2 = safe_num(tr_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
+    p3 = safe_num(tr_off, -2000.0, 2000.0, 0.0) + safe_num(tr_speed, -500.0, 500.0, 0.0) * safe_num(motion_time, 0.0, 1e6, 0.0)
+elseif cm == 4 then
+    p0 = safe_int(sl_cnt, 1, 48, 6)
+    p1 = safe_num(sl_size, 1.0, 1000.0, 60.0)
+    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
+    p3 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
+elseif cm == 5 then
+    p0 = safe_int(sl_inverse, 0, 48, 0)
+    if p0 == 0 then p0 = safe_int(sl_cnt, 1, 16, 4) end
+    p1 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
+    p2 = safe_num(sl_step, -180.0, 180.0, 30.0) * DEG2RAD
+    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
+elseif cm == 6 then
+    p0 = safe_int(sl_cnt, 1, 48, 6)
+    p1 = safe_num(sl_size, 1.0, 1000.0, 40.0)
+    p2 = safe_num(sl_ang, -3600.0, 3600.0, 0.0) * DEG2RAD
+    p3 = safe_num(sl_inc, 0.0, 300.0, 0.0) * 0.01
+    p6 = (sl_rand and sl_rand ~= 0) and 1.0 or 0.0
+else
+    local hw, hh = w * 0.5, h * 0.5
+    local def_pts = { -hw * 0.75, -hh * 0.75, hw * 0.75, -hh * 0.75, hw * 0.75, hh * 0.75, -hw * 0.75, hh * 0.75 }
+    local def_pts2 = { -hw * 0.45, -hh * 0.55, hw * 0.55, -hh * 0.45, hw * 0.45, hh * 0.55, -hw * 0.55, hh * 0.45 }
+    local is_saving = (type(obj.getinfo) == "function") and (obj.getinfo("saving") == true) or false
+    local morph_on = (qd_morph_on and qd_morph_on ~= 0)
+    if qd_anchor and qd_anchor ~= 0 and not is_saving and type(obj.setanchor) == "function" then
+        obj.setanchor("qd_pts", 4, "loop", "color", 0x38bdf8, def_pts)
+        if morph_on then
+            obj.setanchor("qd_pts2", 4, "loop", "color", 0xf97316, def_pts2)
+        end
+    end
+    local pts = (type(qd_pts) == "table" and #qd_pts >= 8) and qd_pts or def_pts
+    local pts2 = (type(qd_pts2) == "table" and #qd_pts2 >= 8) and qd_pts2 or def_pts2
+    local mp = morph_on and (safe_num(qd_prog, 0.0, 100.0, 0.0) * 0.01) or 0.0
+    local q_uv = {}
+    for i = 1, 4 do
+        local x1 = safe_num(pts[i * 2 - 1], -8192.0, 8192.0, def_pts[i * 2 - 1])
+        local y1 = safe_num(pts[i * 2],     -8192.0, 8192.0, def_pts[i * 2])
+        if morph_on then
+            local x2 = safe_num(pts2[i * 2 - 1], -8192.0, 8192.0, def_pts2[i * 2 - 1])
+            local y2 = safe_num(pts2[i * 2],     -8192.0, 8192.0, def_pts2[i * 2])
+            x1 = x1 + (x2 - x1) * mp
+            y1 = y1 + (y2 - y1) * mp
+        end
+        q_uv[i * 2 - 1] = (x1 + hw) / w
+        q_uv[i * 2]     = (y1 + hh) / h
+    end
+    H = solve_h_clip(q_uv, { 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0 })
+    p0 = safe_int(qd_shape, 0, 3, 0)
+    p1 = safe_num(qd_line, 0.0, 50.0, 0.0) * 0.02
+end
+
+obj.pixelshader("ps_special_clip_hdr@特殊クリップ@Aul2Box_Mask", "object", "object", {
+    w, h, cm, inv,
+    p0, p1, p2, p3,
+    cx, cy, p6, 0.0,
+    H[1], H[2], H[3], H[4],
+    H[5], H[6], H[7], H[8],
+    H[9], fth, sd, 0.0
+}, "copy", "dot")
+    end)(p3_ease_mode,p3_ease_pick,p3_ease_id,p3_ease_slot,p3_ease_x1,p3_ease_y1,p3_ease_x2,p3_ease_y2)
+end

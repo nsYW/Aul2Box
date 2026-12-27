@@ -1,6 +1,6 @@
 ---@meta aul2box
 -- Complete VS Code LuaLS Type Definitions for Aul2Box v1.0.0
--- Covers all 25 modules of `Script/aul2box.lua`, all 211 native exports of
+-- Covers the public Lua API, all 213 native exports of
 -- `Script/aul2box_core.mod2`, and all 9 `.aux2` script module bridges.
 
 -- ============================================================================
@@ -593,7 +593,7 @@ function Aul2BoxLUT1D:sample(x) end
 -- 2. Native `.aux2` Script Module Interfaces (9 Plugins)
 -- ============================================================================
 
----`obj.module("GfxCore_GPU")` / `B.gpu_native()` — 10 GPU dispatch exports.
+---`obj.module("GfxCore_GPU")` / `B.gpu_native()` — 12 GPU dispatch exports.
 ---@class GfxCoreGPUModule
 local GfxCoreGPUModule = {}
 ---@param ... any
@@ -627,7 +627,7 @@ function GfxCoreGPUModule.clear_vram_cache() end
 ---@return table<string, integer>
 function GfxCoreGPUModule.get_capabilities() end
 
----`obj.module("PerfOpt")` / `B.opt.native()` — 16 GPU fast filter & telemetry exports.
+---`obj.module("PerfOpt")` / `B.opt.native()` — 17 GPU fast filter & telemetry exports.
 ---@class PerfOptModule
 local PerfOptModule = {}
 ---@return number microseconds
@@ -635,13 +635,14 @@ function PerfOptModule.qpc_us() end
 ---@param tag string
 ---@param elapsed_us number
 ---@param gc_kb? number
+---@param draws? integer
+---@param readbacks? integer
 ---@return boolean
-function PerfOptModule.record_metric(tag, elapsed_us, gc_kb) end
----@param tag string
+function PerfOptModule.record_metric(tag, elapsed_us, gc_kb, draws, readbacks) end
 ---@param severity integer
 ---@param msg string
 ---@return boolean
-function PerfOptModule.record_alert(tag, severity, msg) end
+function PerfOptModule.record_alert(severity, msg) end
 ---@return table
 function PerfOptModule.get_metrics() end
 ---@param ... any
@@ -668,7 +669,7 @@ function PerfOptModule.prepare_noise_grain(...) end
 ---@param ... any
 ---@return integer token
 function PerfOptModule.prepare_stats(...) end
----@return table
+---@return table stats, integer[] histogram
 function PerfOptModule.get_last_stats() end
 ---@return integer[]
 function PerfOptModule.get_last_histogram() end
@@ -687,25 +688,32 @@ local AudioKitModule = {}
 ---@return boolean|integer
 function AudioKitModule.soundregister(path, layer, frame, length) end
 ---@param wav_path string
----@param min_bpm? number
----@param max_bpm? number
----@return table
-function AudioKitModule.analyze_wav_beats(wav_path, min_bpm, max_bpm) end
----@param wav_path string
----@return table
-function AudioKitModule.measure_lufs(wav_path) end
+---@param fps? number Frame rate for beat and onset indices, default 60
+---@return table|userdata analysis
+function AudioKitModule.analyze_wav_beats(wav_path, fps) end
+---@param pcm number[] Left or mono samples
+---@param sample_rate integer
+---@param right? number[]
+---@return number lufs
+function AudioKitModule.measure_lufs(pcm, sample_rate, right) end
 ---@param ... any
 ---@return table
 function AudioKitModule.live_bus(...) end
 ---@return table<string, integer>
 function AudioKitModule.get_capabilities() end
 
----`obj.module("Mesh3D")` — 5 hardware 4xMSAA PBR exports.
+---`obj.module("Mesh3D")` — 8 hardware 4xMSAA PBR exports.
 ---@class Mesh3DModule
 local Mesh3DModule = {}
 ---@param ... any
 ---@return integer token
 function Mesh3DModule.prepare_render(...) end
+---@param request table
+---@param vertices_xyz number[]
+---@param triangles integer[] Zero-based triangle indices
+---@param groups? integer[] One material index per triangle
+---@return integer token
+function Mesh3DModule.prepare_geometry(request, vertices_xyz, triangles, groups) end
 ---@param path string
 ---@return boolean
 function Mesh3DModule.preload_mesh(path) end
@@ -717,7 +725,7 @@ function Mesh3DModule.clear_cache() end
 ---@return table<string, integer>
 function Mesh3DModule.get_capabilities() end
 
----`obj.module("SmartFX")` — 9 GPU neural / guided-filter exports.
+---`obj.module("SmartFX")` — 10 GPU neural / guided-filter exports.
 ---@class SmartFXModule
 local SmartFXModule = {}
 ---@param ... any
@@ -746,7 +754,7 @@ function SmartFXModule.get_capabilities() end
 ---@return boolean
 function SmartFXModule.clear_cache() end
 
----`obj.module("ParticleFX")` — 6 GPU 1M-particle, MPM & volumetric exports.
+---`obj.module("ParticleFX")` — 7 GPU 1M-particle, MPM & volumetric exports.
 ---@class ParticleFXModule
 local ParticleFXModule = {}
 ---@param ... any
@@ -766,7 +774,7 @@ function ParticleFXModule.clear_cache() end
 ---@return table<string, integer>
 function ParticleFXModule.get_capabilities() end
 
----`obj.module("CompKit")` — 13 optical flow, keying, roto & VFX exports.
+---`obj.module("CompKit")` — 14 optical flow, keying, roto & VFX exports.
 ---@class CompKitModule
 local CompKitModule = {}
 ---@param ... any
@@ -802,12 +810,12 @@ function CompKitModule.prepare_smartvector_uv(...) end
 ---@param ... any
 ---@return integer token
 function CompKitModule.prepare_laplacian_blend(...) end
----@return boolean
+---@return integer freed_kb
 function CompKitModule.clear_cache() end
 ---@return table<string, integer>
 function CompKitModule.get_capabilities() end
 
----`obj.module("ColorIO")` — 8 ACES 2.0, GPU Scopes & EXR AOV exports.
+---`obj.module("ColorIO")` — 9 ACES 2.0, GPU Scopes & EXR AOV exports.
 ---@class ColorIOModule
 local ColorIOModule = {}
 ---@param ... any
@@ -831,7 +839,7 @@ function ColorIOModule.set_exr_aov_layer(layer_name) end
 ---@return string[]
 function ColorIOModule.list_exr_layers(exr_path) end
 
----`obj.module("TextVec")` — 6 SVG/Lottie/MTSDF typography exports.
+---`obj.module("TextVec")` — 7 SVG/Lottie/MTSDF typography exports.
 ---@class TextVecModule
 local TextVecModule = {}
 ---@param ... any
@@ -852,11 +860,11 @@ function TextVecModule.clear_cache() end
 function TextVecModule.get_capabilities() end
 
 -- ============================================================================
--- 3. `Aul2BoxCore` (`aul2box_core.mod2`) — ALL 211 Native Exports (Groups A-O)
+-- 3. `Aul2BoxCore` (`aul2box_core.mod2`) — Native exports (additional methods below)
 -- ============================================================================
 
 ---Native x64 C++20/AVX2+SSE2 Script Module (`obj.module("aul2box_core")` / `B.core()`).
----Contains all 211 verified native functions across Groups A through O.
+---Core module with 213 registered functions.
 ---@class Aul2BoxCore
 local Aul2BoxCore = {}
 
@@ -948,10 +956,10 @@ function Aul2BoxCore.pbr_add_primitive(scene, kind, p1, p2, seg_u, seg_v, tx, ty
 ---@return integer mesh_index
 function Aul2BoxCore.pbr_add_mesh(scene, verts, indices) end
 ---@param scene number
----@param obj_path string Path to `.obj` file
----@param normalize? boolean
+---@param source string File path or inline OBJ text
+---@param is_text? boolean Set true for inline text
 ---@return integer mesh_index
-function Aul2BoxCore.pbr_load_obj(scene, obj_path, normalize) end
+function Aul2BoxCore.pbr_load_obj(scene, source, is_text) end
 ---@param scene number
 ---@param mesh_idx integer
 ---@param r number
@@ -1183,11 +1191,11 @@ function Aul2BoxCore.xpbd_add_rigid(h, px, py, pz, vx, vy, vz, mass, radius, res
 ---@return integer base_vertex, integer count
 function Aul2BoxCore.xpbd_add_cloth(h, nx, ny, width, height, stretch_compliance, bend_compliance) end
 ---@param h number
----@param verts number[]
----@param tets integer[]
+---@param verts_xy number[] Flat XY pairs
+---@param tris_idx integer[] Zero-based triangles
 ---@param compliance? number
 ---@return integer base_vertex
-function Aul2BoxCore.xpbd_add_softbody(h, verts, tets, compliance) end
+function Aul2BoxCore.xpbd_add_softbody(h, verts_xy, tris_idx, compliance) end
 ---@param h number
 ---@param width number
 ---@param height number
@@ -1290,10 +1298,10 @@ function Aul2BoxCore.tonemap_aces(r, g, b) end
 ---@param punchy? number
 ---@return boolean
 function Aul2BoxCore.tonemap_rgba_batch(rgba, w, h, exposure_ev, punchy) end
----@param cube_path string
----@param tetrahedral? boolean
+---@param source string File path or inline .cube text
+---@param is_text? boolean Set true for inline text
 ---@return number lut_handle
-function Aul2BoxCore.lut3d_load_cube(cube_path, tetrahedral) end
+function Aul2BoxCore.lut3d_load_cube(source, is_text) end
 ---@param size? integer Cube dimension (default 33)
 ---@return number lut_handle
 function Aul2BoxCore.lut3d_create_identity(size) end
@@ -1317,12 +1325,12 @@ function Aul2BoxCore.lut3d_apply_rgba(h, rgba, w, h_img, strength) end
 ---@return boolean
 function Aul2BoxCore.lut3d_export_strip(h, dst_rgba, w, h_img) end
 ---@param dst_rgba userdata
----@param size integer
----@param w integer
----@param h integer
+---@param w integer At least size squared
+---@param h integer At least size
+---@param size integer LUT dimension from 2 to 65
 ---@param rgb_data number[]
 ---@return boolean
-function Aul2BoxCore.lut3d_fill_strip(dst_rgba, size, w, h, rgb_data) end
+function Aul2BoxCore.lut3d_fill_strip(dst_rgba, w, h, size, rgb_data) end
 ---@param src_rgba userdata
 ---@param sw integer
 ---@param sh integer
@@ -1330,7 +1338,7 @@ function Aul2BoxCore.lut3d_fill_strip(dst_rgba, size, w, h, rgb_data) end
 ---@param rw integer
 ---@param rh integer
 ---@param iters? integer
----@return boolean
+---@return number lut_handle
 function Aul2BoxCore.color_transfer_wasserstein(src_rgba, sw, sh, ref_rgba, rw, rh, iters) end
 ---@param img_a userdata
 ---@param img_b userdata
@@ -1517,7 +1525,7 @@ function Aul2BoxCore.turb_jordan(x, y, octaves, lacunarity, gain, warp, seed) en
 ---@param px number
 ---@param py number
 ---@param pz number
----@param filaments number[] Flat vortex filament definitions
+---@param filaments number[] Groups of ax, ay, az, bx, by, bz, circulation, core radius
 ---@return number vx, number vy, number vz
 function Aul2BoxCore.vortex_biot_savart(px, py, pz, filaments) end
 ---@param c0 integer
@@ -1597,10 +1605,10 @@ function Aul2BoxCore.fabrik_solve(joints_xyz, tx, ty, tz, iters, tol) end
 ---@param iters? integer
 ---@return number[] transport_plan
 function Aul2BoxCore.ot_sinkhorn(a_pts, b_pts, eps, iters) end
----@param a_pts number[]
----@param b_pts number[]
+---@param a_xyz number[] Flat XYZ triples
+---@param b_xyz number[] Same point count as a_xyz
 ---@return integer[] permutation
-function Aul2BoxCore.morph_hilbert_match(a_pts, b_pts) end
+function Aul2BoxCore.morph_hilbert_match(a_xyz, b_xyz) end
 ---@param x integer 0..1023
 ---@param y integer 0..1023
 ---@param z integer 0..1023
@@ -1814,17 +1822,17 @@ function Aul2BoxCore.puppet_deform(rgba, w, h, src_pins, dst_pins, grid_step, mo
 ---@param rgba userdata
 ---@param w integer
 ---@param h integer
----@param depth? number
+---@param thickness? number
 ---@param alpha_thresh? number
----@param bevel? number
----@param shade_str? number
----@param specular? number
----@param light_angle? number
+---@param mode? integer
+---@param zoom_percent? number
+---@param epsilon? number
+---@param crease_degrees? number
 ---@param cam_x? number
 ---@param cam_y? number
 ---@param cam_z? number
----@return boolean
-function Aul2BoxCore.extrude_3d(rgba, w, h, depth, alpha_thresh, bevel, shade_str, specular, light_angle, cam_x, cam_y, cam_z) end
+---@return userdata|integer mesh_or_quad_count, number[]? vertices, number[]? uvs, number[]? normals, integer[]? order
+function Aul2BoxCore.extrude_3d(rgba, w, h, thickness, alpha_thresh, mode, zoom_percent, epsilon, crease_degrees, cam_x, cam_y, cam_z) end
 ---@param vmd_path string
 ---@return number vmd_handle, integer keyframe_count
 function Aul2BoxCore.vmd_load(vmd_path) end
@@ -1837,9 +1845,9 @@ function Aul2BoxCore.vmd_get_camera(vmd_h, time_sec, fps) end
 ---@return boolean
 function Aul2BoxCore.vmd_free(vmd_h) end
 ---@param dir_path string
----@param pattern? string
+---@param extension? string Extension with or without leading dot, empty for all files
 ---@return string[] entries
-function Aul2BoxCore.dir_list(dir_path, pattern) end
+function Aul2BoxCore.dir_list(dir_path, extension) end
 ---@param rgba userdata
 ---@param w integer
 ---@param h integer
@@ -1873,7 +1881,7 @@ function Aul2BoxCore.ccl_label(rgba, w, h, alpha_thresh, connectivity) end
 ---@param k? integer
 ---@param iters? integer
 ---@param quantize_inplace? boolean
----@return table palette_oklab
+---@return integer[] rgb, integer[] counts
 function Aul2BoxCore.kmeans_oklab(rgba, w, h, k, iters, quantize_inplace) end
 
 -- Group K: Frontier 2D MLS-MPM Continuum Physics (8 exports)
@@ -1983,17 +1991,17 @@ function Aul2BoxCore.winding_3d(px, py, pz, flat_xyz, indices) end
 ---@param w integer
 ---@param h integer
 ---@param min_persistence? number
----@return boolean
+---@return table<string, integer> peak_counts
 function Aul2BoxCore.persistence_filter_2d(rgba, w, h, min_persistence) end
 ---@param mask_rgba userdata
 ---@param seed_x integer
 ---@param seed_y integer
 ---@param w integer
 ---@param h integer
----@param out_rgba userdata
----@param normalize? boolean
----@return boolean
-function Aul2BoxCore.geodesic_heat_2d(mask_rgba, seed_x, seed_y, w, h, out_rgba, normalize) end
+---@param output userdata
+---@param raw_float? boolean Write float distances instead of RGBA
+---@return number max_distance
+function Aul2BoxCore.geodesic_heat_2d(mask_rgba, seed_x, seed_y, w, h, output, raw_float) end
 ---@param vx number[]
 ---@param vy number[]
 ---@param w integer
@@ -2050,7 +2058,7 @@ function Aul2BoxCore.svg_path_parse(d_str, flat_tol) end
 ---@param cap? integer `0=butt, 1=round, 2=square`
 ---@param join? integer `0=miter, 1=round, 2=bevel`
 ---@param miter_limit? number
----@return number[] verts_xy, integer[] tris
+---@return userdata|number[] contours, integer[]? contour_sizes
 function Aul2BoxCore.stroke_expand_2d(pts_xy, width, closed, cap, join, miter_limit) end
 ---@param poly_a number[]
 ---@param poly_b number[]
@@ -2080,7 +2088,7 @@ function Aul2BoxCore.fft2d_inverse(re, im, w, h) end
 ---@param img_b userdata|number[]
 ---@param w integer
 ---@param h integer
----@return number dx, number dy, number peak
+---@return table<string, number> correlation `{dx, dy, peak}`
 function Aul2BoxCore.phase_corr_2d(img_a, img_b, w, h) end
 ---@param src_rgba userdata
 ---@param guide_rgba userdata
@@ -2105,28 +2113,29 @@ function Aul2BoxCore.canny_edges_2d(src_rgba, w, h, low_thresh, high_thresh, dst
 ---@param max_pts? integer
 ---@param quality? number
 ---@param min_dist? number
----@return number[] flat_xy_score
+---@return userdata|number[] features, integer? count
 function Aul2BoxCore.detect_features_2d(src_rgba, w, h, max_pts, quality, min_dist) end
 ---@param src_xy number[]
 ---@param dst_xy number[]
 ---@param thresh? number
 ---@param max_iters? integer
 ---@param affine_only? boolean
----@return number[] H9, integer inliers
+---@return userdata|number[] result, integer? inliers, boolean? ok
 function Aul2BoxCore.ransac_homography_2d(src_xy, dst_xy, thresh, max_iters, affine_only) end
 ---@param rgba userdata
 ---@param mask_rgba userdata
 ---@param w integer
 ---@param h integer
 ---@param radius? integer
----@return boolean
+---@return boolean ok, integer filled_pixels
 function Aul2BoxCore.inpaint_2d(rgba, mask_rgba, w, h, radius) end
 ---@param rgba userdata
 ---@param w integer
 ---@param h integer
 ---@param thresh? number
----@return integer remaining_pixels
-function Aul2BoxCore.skeleton_2d(rgba, w, h, thresh) end
+---@param output? userdata|boolean Destination buffer or true for in-place output
+---@return userdata|integer[] skeleton, number[]? flat_branches, integer[]? branch_sizes
+function Aul2BoxCore.skeleton_2d(rgba, w, h, thresh, output) end
 ---@param src_rgba userdata
 ---@param w integer
 ---@param h integer
@@ -3832,7 +3841,7 @@ function Aul2BoxGeom2DExtra.path_follow_2d(pts, t, closed, bank_amt) end
 ---@field shader_pack { cb: fun(n: integer): number[], pack4: fun(a?: number, b?: number, c?: number, d?: number): number[], pack8: fun(...: number): number[], pack12: fun(...: number): number[], pack16: fun(...: number): number[], pingpong: fun(buf_a?: string, buf_b?: string): Aul2BoxPingPong }
 ---@field PingPong fun(buf_a?: string, buf_b?: string): Aul2BoxPingPong
 ---@field cb fun(n: integer): number[]
----@field trace_audit { start: fun(reset_stats?: boolean): boolean, stop: fun(): boolean, report: fun(): table }
+---@field trace_audit { start: fun(reset_stats?: boolean): boolean, stop: fun(): boolean, report: fun(limit?: integer): table }
 ---@field min fun(a: number, ...: number): number
 ---@field max fun(a: number, ...: number): number
 ---@field clamp fun(x: number, lo: number, hi: number): number
@@ -3925,8 +3934,9 @@ function Aul2BoxOpt.profile_reset(tag) end
 function Aul2BoxOpt.trace_audit_start(reset_stats) end
 ---@return boolean
 function Aul2BoxOpt.trace_audit_stop() end
+---@param limit? integer Maximum events, 0 for counters only. Defaults to all.
 ---@return table
-function Aul2BoxOpt.trace_audit_report() end
+function Aul2BoxOpt.trace_audit_report(limit) end
 function Aul2BoxOpt.readback_audit_reset() end
 function Aul2BoxOpt.readback_audit_start() end
 function Aul2BoxOpt.readback_audit_stop() end
@@ -4638,6 +4648,17 @@ function B.cubic_bezier_ease(t, x1, y1, x2, y2) end
 ---@return number
 function B.ease(id, t, b, c, d, s, a, p, table_mode) end
 
+---@param raw number
+---@param phase number|fun(time: number): number Sample the approach before the rebound.
+---@param preset? integer|false
+---@param response? integer 0 = off, 1 = bounce, 2 = elastic
+---@param strength? number
+---@param tail? number
+---@param slot? integer|false
+---@param obj? table
+---@return number cut, number camera_offset, number approach_time
+function B.whip_motion(raw, phase, preset, response, strength, tail, slot, obj) end
+
 -- Section 8: Hashing, Counter-Based PRNGs & Noise
 ---@param x integer
 ---@return number u32
@@ -5259,5 +5280,641 @@ function B.blue_noise_2d(w, h, n_pts, seed) end
 ---@param max_attempts? integer
 ---@return integer[] grid
 function B.wfc_2d(w, h, rules, seed, max_attempts) end
+
+-- Generated by Tools/lua_api.py. Edit the public declarations in Script/aul2box.lua.
+function ColorIOModule.dispatch_status(token) end
+function CompKitModule.dispatch_status(token) end
+function Aul2BoxCore.classic_filter(data, w, h, op, ...) end
+function Aul2BoxCore.palette_quantize(data, w, h, count, ...) end
+function GfxCoreGPUModule.dispatch_status(token) end
+function GfxCoreGPUModule.fluid_frame(id, width, height, paired, multigrid) end
+function Mesh3DModule.capture_view(view) end
+function Mesh3DModule.dispatch_status(token) end
+function ParticleFXModule.dispatch_status(token) end
+function PerfOptModule.dispatch_status(token) end
+function SmartFXModule.dispatch_status(token) end
+function TextVecModule.dispatch_status(token) end
+function B.capture_framebuffer(o,w,h) end
+function B.external_map(o, source, map) end
+function B.load_material(o, source) end
+function B.motion_ease(obj, t, mode, id, slot, x1, y1, x2, y2) end
+function B.motion_remaining(obj, t, duration, mode, id, slot, x1, y1, x2, y2) end
+function B.motion_slot(t, slot, obj) end
+function B.motion_time(obj, mode, id, slot, x1, y1, x2, y2) end
+function B.publish_ease(obj, slot, x1, y1, x2, y2) end
+function B.read_audio_block(reader, kind, limit, source) end
+function B.ring_spectrum(obj, cfg) end
+
+---@class Aul2BoxCommon
+B.common = {}
+B.common.clamp = B.clamp
+B.common.saturate = B.saturate
+B.common.lerp = B.lerp
+B.common.rand01 = B.rand01
+B.common.motion_time = B.motion_time
+B.common.motion_ease = B.motion_ease
+B.common.ease = B.ease
+B.common.centripetal_catmull_rom = B.centripetal_catmull_rom
+B.common.hex_to_rgb = B.hex_to_rgb
+B.common.rgb_to_hex = B.rgb_to_hex
+B.common.oklab_lerp = B.oklab_lerp
+B.common.rgb_to_oklab = B.rgb_to_oklab
+B.common.earcut = B.earcut
+B.common.clip_polygon_halfplane = B.clip_polygon_halfplane
+B.common.quat_from_euler_zyx_deg = B.quat_from_euler_zyx_deg
+B.common.quat_rotate = B.quat_rotate
+B.common.external_map = B.external_map
+B.common.dual_kawase_bloom = B.dual_kawase_bloom
+B.common.gpu_dispatch = B.gpu_dispatch
+B.common.capture_framebuffer = B.capture_framebuffer
+B.common.read_audio_block = B.read_audio_block
+B.common.ring_spectrum = B.ring_spectrum
+B.common.dynamics2_new = B.dynamics2_new
+B.common.dynamics2_step = B.dynamics2_step
+
+---@class Aul2BoxGaussianOptions
+---@field radius? number Standard deviation in pixels, default 12
+---@field radius_x? number
+---@field radius_y? number
+---@field passes? integer 1 to 3, default 2
+---@field linear? boolean
+---@field obj? table
+
+---@class Aul2BoxMotionOptions
+---@field angle? number Degrees
+---@field length? number Pixels
+---@field samples? integer 4 to 64
+---@field protect? number 0 to 1
+---@field bias? number -1 to 1
+---@field linear? boolean
+---@field obj? table
+
+---@class Aul2BoxVortexOptions
+---@field strength? number Degrees, default 180
+---@field radius? number Percentage of half the image height
+---@field x? number Pixel offset from center
+---@field y? number Pixel offset from center
+---@field falloff? number 0.2 to 6
+---@field obj? table
+
+---@class Aul2BoxAPI
+B.api = {}
+
+---@overload fun(action: "has", name: any): any
+---@overload fun(action: "list", refresh: any): any
+---@overload fun(action: "capabilities", module: string): any
+---@overload fun(action: "status", module: string, token: integer): any
+---@overload fun(action: "clear", module: string): any
+---@overload fun(action: "check", module: string, token: integer, submitted: boolean): any
+---@param action "has"|"list"|"capabilities"|"status"|"clear"|"check"
+function B.api.module(action, ...) end
+
+---@overload fun(action: "image", path: string, dest?: string, host?: table): string|nil, number|string|nil, number|nil
+---@overload fun(action: "layer", layer: integer, dest?: string, host?: table): string|nil, number|string|nil, number|nil
+---@overload fun(action: "cache", name: string, dest?: string, host?: table): string|nil, number|string|nil, number|nil
+---@overload fun(action: "framebuffer", o: any, w: any, h: any): any
+---@overload fun(action: "open", image_path: string, dst_rgba?: userdata, dst_w?: integer, dst_h?: integer): any
+---@overload fun(action: "save", rgba: userdata, w: integer, h: integer, png_path: string): any
+---@overload fun(action: "directory", dir_path: string, extension?: string): any
+---@param action "image"|"layer"|"cache"|"framebuffer"|"open"|"save"|"directory"
+function B.api.source(action, ...) end
+
+---@overload fun(action: "gaussian", options?: Aul2BoxGaussianOptions): boolean|nil, string|nil
+---@overload fun(action: "motion", options?: Aul2BoxMotionOptions): boolean|nil, string|nil
+---@overload fun(action: "bokeh", options?: table): any
+---@overload fun(action: "shake", options?: table): any
+---@overload fun(action: "prepare", ...: any): any
+---@param action "gaussian"|"motion"|"bokeh"|"shake"|"prepare"
+function B.api.blur(action, ...) end
+
+---@overload fun(action: "vortex", options?: Aul2BoxVortexOptions): boolean|nil, string|nil
+---@overload fun(action: "lens", options?: table): any
+---@overload fun(action: "mobius", options?: table): any
+---@overload fun(action: "poincare", options?: table): any
+---@overload fun(action: "turbulence", options?: table): any
+---@overload fun(action: "ewa", src_rgba: userdata, dst_rgba: userdata, sw: integer, sh: integer, dw: integer, dh: integer, H9: number[]): any
+---@overload fun(action: "mls", src_rgba: userdata, dst_rgba: userdata, w: integer, h: integer, p_handles: number[], q_handles: number[], mode?: integer, alpha?: number): any
+---@overload fun(action: "page_curl", target: any, front_src: any, back_src: any, opts: any): any
+---@overload fun(action: "displace", target: any, src: any, height_src: any, opts: any): any
+---@param action "vortex"|"lens"|"mobius"|"poincare"|"turbulence"|"ewa"|"mls"|"page_curl"|"displace"
+function B.api.warp(action, ...) end
+
+---@overload fun(action: "laplacian", target: any, src_a: any, src_b: any, opts: any): any
+---@overload fun(action: "pigment", target: any, src_a: any, src_b: any, opts: any): any
+---@overload fun(action: "poisson", src_data: any, dst_data: any, mask_data: any, w: any, h: any, screen_alpha: any): any
+---@overload fun(action: "poisson_pixels", src_rgba: userdata, dst_rgba: userdata, mask_rgba: userdata, w: integer, h: integer, screen_alpha?: number): any
+---@overload fun(action: "prepare_laplacian", ...: any): any
+---@overload fun(action: "prepare_roto", ...: any): any
+---@overload fun(action: "prepare_key", ...: any): any
+---@overload fun(action: "prepare_denoise", ...: any): any
+---@overload fun(action: "prepare_depth", ...: any): any
+---@overload fun(action: "prepare_flares", ...: any): any
+---@param action "laplacian"|"pigment"|"poisson"|"poisson_pixels"|"prepare_laplacian"|"prepare_roto"|"prepare_key"|"prepare_denoise"|"prepare_depth"|"prepare_flares"
+function B.api.composite(action, ...) end
+
+---@overload fun(action: "from_hex", col: any): any
+---@overload fun(action: "to_hex", r: any, g: any, b: any): any
+---@overload fun(action: "mix", r1: any, g1: any, b1: any, r2: any, g2: any, b2: any, t: any): any
+---@overload fun(action: "delta", L1: any, a1: any, b1: any, L2: any, a2: any, b2: any): any
+---@overload fun(action: "kelvin", kelvin: any): any
+---@overload fun(action: "lab", r: any, g: any, b: any): any
+---@overload fun(action: "lch", r: any, g: any, b: any): any
+---@overload fun(action: "srgb_to_linear", r: number, g: number, b: number): any
+---@overload fun(action: "linear_to_srgb", r: number, g: number, b: number): any
+---@overload fun(action: "rgb_to_oklab", r: number, g: number, b: number): any
+---@overload fun(action: "oklab_to_rgb", L: number, a: number, b_ok: number): any
+---@overload fun(action: "rgb_to_oklch", r: number, g: number, b: number): any
+---@overload fun(action: "oklch_to_rgb", L: number, C: number, h: number): any
+---@overload fun(action: "rgb_to_jzazbz", r: number, g: number, b: number, ref_nits?: number): any
+---@overload fun(action: "jzazbz_to_rgb", Jz: number, az: number, bz: number, ref_nits?: number): any
+---@overload fun(action: "ciede2000", L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): any
+---@overload fun(action: "transfer", src_rgba: userdata, sw: integer, sh: integer, ref_rgba: userdata, rw: integer, rh: integer, iters?: integer): any
+---@param action "from_hex"|"to_hex"|"mix"|"delta"|"kelvin"|"lab"|"lch"|"srgb_to_linear"|"linear_to_srgb"|"rgb_to_oklab"|"oklab_to_rgb"|"rgb_to_oklch"|"oklch_to_rgb"|"rgb_to_jzazbz"|"jzazbz_to_rgb"|"ciede2000"|"transfer"
+function B.api.color(action, ...) end
+
+---@overload fun(action: "texture", options?: table): any
+---@overload fun(action: "simplex2", x: any, y: any, seed: any): any
+---@overload fun(action: "simplex3", x: any, y: any, z: any, seed: any): any
+---@overload fun(action: "curl2", x: any, y: any): any
+---@overload fun(action: "curl3", x: any, y: any, z: any): any
+---@overload fun(action: "fbm", x: any, y: any, z: any, octaves: any, lacunarity: any, gain: any): any
+---@overload fun(action: "ridged2", x: any, y: any, octaves: any, lacunarity: any, gain: any): any
+---@overload fun(action: "ridged3", x: any, y: any, z: any, octaves: any, lacunarity: any, gain: any): any
+---@overload fun(action: "worley", x: any, y: any, jitter: any): any
+---@overload fun(action: "blue_noise_2d", size?: integer, seed?: integer): any
+---@overload fun(action: "curl_noise_2d", x: number, y: number, seed?: integer, edt_handle?: number, blend_dist?: number): any
+---@overload fun(action: "curl_noise_3d", x: number, y: number, z: number, seed?: integer, freq?: number): any
+---@overload fun(action: "curl_noise_3d_batch", xs: number[], ys: number[], zs: number[], seed?: integer, freq?: number, amp?: number): any
+---@overload fun(action: "gabor_noise", x: number, y: number, freq?: number, angle?: number, bandwidth?: number, seed?: integer): any
+---@overload fun(action: "perlin_worley", x: number, y: number, seed?: integer): any
+---@overload fun(action: "phasor_noise", x: number, y: number, freq?: number, angle?: number, bandwidth?: number, seed?: integer): any
+---@overload fun(action: "simplex2s_2d", x: number, y: number, seed?: integer): any
+---@overload fun(action: "simplex2s_2d_batch", xs: number[], ys: number[], seed?: integer): any
+---@overload fun(action: "simplex2s_3d", x: number, y: number, z: number, seed?: integer): any
+---@overload fun(action: "simplex2s_3d_batch", xs: number[], ys: number[], zs: number[], seed?: integer): any
+---@overload fun(action: "simplex2s_4d", x: number, y: number, z: number, w: number, seed?: integer): any
+---@overload fun(action: "turb_jordan", x: number, y: number, octaves?: integer, lacunarity?: number, gain?: number, warp?: number, seed?: integer): any
+---@overload fun(action: "turb_swiss", x: number, y: number, octaves?: integer, lacunarity?: number, gain?: number, warp?: number, seed?: integer): any
+---@overload fun(action: "worley_smin", x: number, y: number, smooth_k?: number, seed?: integer): any
+---@param action "texture"|"simplex2"|"simplex3"|"curl2"|"curl3"|"fbm"|"ridged2"|"ridged3"|"worley"|"blue_noise_2d"|"curl_noise_2d"|"curl_noise_3d"|"curl_noise_3d_batch"|"gabor_noise"|"perlin_worley"|"phasor_noise"|"simplex2s_2d"|"simplex2s_2d_batch"|"simplex2s_3d"|"simplex2s_3d_batch"|"simplex2s_4d"|"turb_jordan"|"turb_swiss"|"worley_smin"
+function B.api.noise(action, ...) end
+
+---@overload fun(action: "ease", obj: any, t: any, mode: any, id: any, slot: any, x1: any, y1: any, x2: any, y2: any): any
+---@overload fun(action: "preset", id: any, t: any, b: any, c: any, d: any, s: any, a: any, p: any, table_mode: any): any
+---@overload fun(action: "bezier", t: any, x1: any, y1: any, x2: any, y2: any): any
+---@overload fun(action: "time", obj: any, mode: any, id: any, slot: any, x1: any, y1: any, x2: any, y2: any): any
+---@overload fun(action: "remaining", obj: any, t: any, duration: any, mode: any, id: any, slot: any, x1: any, y1: any, x2: any, y2: any): any
+---@overload fun(action: "publish", obj: any, slot: any, x1: any, y1: any, x2: any, y2: any): any
+---@overload fun(action: "slot", t: any, slot: any, obj: any): any
+---@overload fun(action: "delay", obj: any, cfg: any): any
+---@overload fun(action: "cubic_bezier", t: number, x1: number, y1: number, x2: number, y2: number): any
+---@param action "ease"|"preset"|"bezier"|"time"|"remaining"|"publish"|"slot"|"delay"|"cubic_bezier"
+function B.api.motion(action, ...) end
+
+---@overload fun(action: "register", kind: any, id: any, callback: any): any
+---@overload fun(action: "plexus", opacity: any): any
+---@overload fun(action: "create", capacity?: integer, seed?: integer): any
+---@overload fun(action: "emit", h: number, count: integer, shape?: "sphere"|"box"|"ring"|"cone"|string, cx?: number, cy?: number, cz?: number, radius?: number, speed?: number, life?: number): any
+---@overload fun(action: "field", h: number, kind: "curl"|"gravity"|"vortex"|"attractor"|"drag"|string, p1?: number, p2?: number, p3?: number, p4?: number, p5?: number): any
+---@overload fun(action: "clear_fields", h: number): any
+---@overload fun(action: "collider", h: number, edt_handle: number, restitution?: number, friction?: number): any
+---@overload fun(action: "step", h: number, target_frame: integer, fps?: number, substeps?: integer): any
+---@overload fun(action: "boids", h: number, r_sep?: number, r_align?: number, dt?: number): any
+---@overload fun(action: "sph", h: number, smoothing_r?: number, rest_density?: number, stiffness?: number, dt?: number): any
+---@overload fun(action: "ribbons", h: number, max_trails?: integer, width?: number): any
+---@overload fun(action: "sort", h: number, cam_x: number, cam_y: number, cam_z: number, fwd_x: number, fwd_y: number, fwd_z: number, back_to_front?: boolean): any
+---@overload fun(action: "stats", h: number): any
+---@overload fun(action: "hash", h: number): any
+---@overload fun(action: "render", h: number, out_rgba: userdata, w: integer, h_img: integer, cam_x?: number, cam_y?: number, cam_z?: number, tgt_x?: number, tgt_y?: number, tgt_z?: number, fov_deg?: number, sprite_scale?: number, blend_mode?: integer): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "prepare_clouds", ...: any): any
+---@overload fun(action: "prepare_fire_smoke", ...: any): any
+---@param action "register"|"plexus"|"create"|"emit"|"field"|"clear_fields"|"collider"|"step"|"boids"|"sph"|"ribbons"|"sort"|"stats"|"hash"|"render"|"prepare"|"prepare_clouds"|"prepare_fire_smoke"
+function B.api.particle(action, ...) end
+
+---@overload fun(action: "create", scale?: number): any
+---@overload fun(action: "body", h: number, body_id?: integer, body_type?: integer, shape?: integer, x?: number, y?: number, w_or_r?: number, h_or_len?: number, angle_deg?: number, vx?: number, vy?: number, omega_deg?: number, ...: any): any
+---@overload fun(action: "plane", h: number, nx_or_side: number|string, ny_or_pos: number, dist_or_restit?: number, restitution?: number, friction?: number): any
+---@overload fun(action: "joint", h: number, body_a: integer, body_b: integer, kind: string|integer, ax: number, ay: number, bx: number, by: number, stiffness?: number, damping?: number): any
+---@overload fun(action: "step", h: number, target_frame: integer, fps?: number, substeps?: integer): any
+---@overload fun(action: "bodies", h: number): any
+---@overload fun(action: "raycast", h: number, ox: number, oy: number, dx: number, dy: number, max_dist?: number): any
+---@overload fun(action: "destroy", h: number): any
+---@param action "create"|"body"|"plane"|"joint"|"step"|"bodies"|"raycast"|"destroy"
+function B.api.physics(action, ...) end
+
+---@overload fun(action: "create", width: integer, height: integer, bg_r?: number, bg_g?: number, bg_b?: number, bg_a?: number): any
+---@overload fun(action: "light", scene: number, kind: integer, px: number, py: number, pz: number, cr: number, cg: number, cb: number, range?: number, cast_shadow?: boolean, dx?: number, dy?: number, dz?: number): any
+---@overload fun(action: "mesh", scene: number, verts: number[], indices: integer[]): any
+---@overload fun(action: "primitive", scene: number, kind: "sphere"|"box"|"torus"|"plane"|"cylinder"|string, p1?: number, p2?: number, seg_u?: integer, seg_v?: integer, tx?: number, ty?: number, tz?: number): any
+---@overload fun(action: "camera", scene: number, eye_x: number, eye_y: number, eye_z: number, tgt_x: number, tgt_y: number, tgt_z: number, fov_deg?: number, near_z?: number, far_z?: number): any
+---@overload fun(action: "render", scene: number, out_rgba: userdata, w?: integer, h?: integer, tonemap?: integer, exposure_ev?: number, ssao_str?: number, shadow_soft?: number): any
+---@overload fun(action: "camera_view", o: any, req: any): any
+---@overload fun(action: "draw", o: any, verts: any, idx: any, req: any, groups: any): any
+---@overload fun(action: "host_view", o: any, mode: any): any
+---@param action "create"|"light"|"mesh"|"primitive"|"camera"|"render"|"camera_view"|"draw"|"host_view"
+function B.api.scene(action, ...) end
+
+---@overload fun(action: "set", scene: number, mesh_idx: integer, r: number, g: number, b: number, metallic?: number, roughness?: number, anisotropy?: number, clearcoat?: number, emissive_r?: number, emissive_g?: number, emissive_b?: number): any
+---@overload fun(action: "bake", env_rgba: userdata, w: integer, h: integer): any
+---@overload fun(action: "ibl", scene: number, sh27: number[]): any
+---@overload fun(action: "brdf", nx: any, ny: any, nz: any, vx: any, vy: any, vz: any, lx: any, ly: any, lz: any, rough: any, metallic: any, f0r: any, f0g: any, f0b: any): any
+---@param action "set"|"bake"|"ibl"|"brdf"
+function B.api.material(action, ...) end
+
+---@overload fun(action: "read", reader: any, kind: any, limit: any, source: any): any
+---@overload fun(action: "normalize", buf: any, count: any): any
+---@overload fun(action: "ring", obj: any, cfg: any): any
+---@overload fun(action: "analyze", mir_h: number, pcm: number[], sample_rate?: number, dt?: number): any
+---@overload fun(action: "fft", pcm: number[], window_type?: integer): any
+---@overload fun(action: "cqt", mir_h: number, pcm: number[], sample_rate?: number): any
+---@overload fun(action: "create", sample_rate?: number): any
+---@overload fun(action: "beats", wav_path: string, fps?: number): any
+---@overload fun(action: "bus", ...: any): any
+---@overload fun(action: "lufs", pcm: number[], sample_rate: integer, right?: number[]): any
+---@overload fun(action: "register", path: string, layer?: integer, frame?: integer, length?: integer): any
+---@param action "read"|"normalize"|"ring"|"analyze"|"fft"|"cqt"|"create"|"beats"|"bus"|"lufs"|"register"
+function B.api.audio(action, ...) end
+
+---@overload fun(action: "bloom", options?: table): any
+---@overload fun(action: "jimenez", options?: table): any
+---@overload fun(action: "halation", options?: table): any
+---@overload fun(action: "bevel", options?: table): any
+---@overload fun(action: "plasma", options?: table): any
+---@overload fun(action: "shadow", options?: table): any
+---@overload fun(action: "glint", options?: table): any
+---@overload fun(action: "normal", options?: table): any
+---@overload fun(action: "relight", options?: table): any
+---@overload fun(action: "rays", options?: table): any
+---@overload fun(action: "caustics", options?: table): any
+---@overload fun(action: "dispersion", options?: table): any
+---@overload fun(action: "radiance", options?: table): any
+---@overload fun(action: "ssr", target: any, src: any, normal_cache: any, opts: any): any
+---@overload fun(action: "ao", target: any, src: any, normal_cache: any, opts: any): any
+---@param action "bloom"|"jimenez"|"halation"|"bevel"|"plasma"|"shadow"|"glint"|"normal"|"relight"|"rays"|"caustics"|"dispersion"|"radiance"|"ssr"|"ao"
+function B.api.light(action, ...) end
+
+---@overload fun(action: "sharpen", options?: table): any
+---@overload fun(action: "vhs", options?: table): any
+---@overload fun(action: "kuwahara", options?: table): any
+---@overload fun(action: "classic", data: any, w: any, h: any, op: any, ...: any): any
+---@overload fun(action: "guided", src_rgba: userdata, guide_rgba: userdata, w: integer, h: integer, radius?: integer, eps?: number, dst_rgba?: userdata): any
+---@overload fun(action: "inpaint", rgba: userdata, mask_rgba: userdata, w: integer, h: integer, radius?: integer): any
+---@overload fun(action: "sort", rgba: userdata, w: integer, h: integer, key_mode?: integer, angle_deg?: number, low_thresh?: number, high_thresh?: number, reverse?: boolean): any
+---@overload fun(action: "resize", src_rgba: userdata, dst_rgba: userdata, sw: integer, sh: integer, dw: integer, dh: integer): any
+---@overload fun(action: "resize_into", src_rgba: userdata, sw: integer, sh: integer, dst_rgba: userdata, dw: integer, dh: integer, filter?: integer): any
+---@overload fun(action: "seam", src_rgba: userdata, w: integer, h: integer, new_w: integer, new_h: integer, dst_rgba?: userdata): any
+---@param action "sharpen"|"vhs"|"kuwahara"|"classic"|"guided"|"inpaint"|"sort"|"resize"|"resize_into"|"seam"
+function B.api.filter(action, ...) end
+
+---@overload fun(action: "aces", r: number, g: number, b: number): any
+---@overload fun(action: "agx", r: number, g: number, b: number, exposure_ev?: number, punchy?: boolean): any
+---@overload fun(action: "neutral", r: number, g: number, b: number): any
+---@overload fun(action: "batch", rgba: userdata, w: integer, h: integer, exposure_ev?: number, punchy?: number): any
+---@overload fun(action: "texture", options?: table): any
+---@overload fun(action: "prepare", ...: any): any
+---@param action "aces"|"agx"|"neutral"|"batch"|"texture"|"prepare"
+function B.api.tone(action, ...) end
+
+---@overload fun(action: "cluster", rgba: userdata, w: integer, h: integer, k?: integer, iters?: integer, quantize_inplace?: boolean): any
+---@overload fun(action: "quantize", data: any, w: any, h: any, count: any, ...: any): any
+---@overload fun(action: "dither", rgba: userdata, w: integer, h: integer, levels?: integer): any
+---@overload fun(action: "blue", options?: table): any
+---@overload fun(action: "stbn", options?: table): any
+---@param action "cluster"|"quantize"|"dither"|"blue"|"stbn"
+function B.api.palette(action, ...) end
+
+---@overload fun(action: "create", size?: integer): any
+---@overload fun(action: "load", source: string, is_text?: boolean): any
+---@overload fun(action: "eval", h: number, r: number, g: number, b: number): any
+---@overload fun(action: "export", h: number, dst_rgba: userdata, w?: integer, h_img?: integer): any
+---@overload fun(action: "fill", dst_rgba: userdata, w: integer, h: integer, size: integer, rgb_data: number[]): any
+---@overload fun(action: "apply", h: number, rgba: userdata, w: integer, h_img: integer, strength?: number): any
+---@overload fun(action: "parse", filepath: any): any
+---@overload fun(action: "make", size: any, preset: any): any
+---@overload fun(action: "upload", lut: any, cache_name: any): any
+---@overload fun(action: "render", target: any, src: any, lut_cache: any, opts: any): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "set", slot: integer, size: integer, rgb_data: number[]): any
+---@param action "create"|"load"|"eval"|"export"|"fill"|"apply"|"parse"|"make"|"upload"|"render"|"prepare"|"set"
+function B.api.lut(action, ...) end
+
+---@overload fun(action: "stats"): any
+---@overload fun(action: "preferences"): any
+---@overload fun(action: "exr_layers", exr_path: string): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "exr_select", layer_name: string): any
+---@param action "stats"|"preferences"|"exr_layers"|"prepare"|"exr_select"
+function B.api.scope(action, ...) end
+
+---@overload fun(action: "edges", src_rgba: userdata, w: integer, h: integer, low_thresh?: number, high_thresh?: number, dst_rgba?: userdata): any
+---@overload fun(action: "components", rgba: userdata, w: integer, h: integer, alpha_thresh?: integer, connectivity?: 4|8): any
+---@overload fun(action: "distance", rgba: userdata, w: integer, h: integer, alpha_thresh?: integer): any
+---@overload fun(action: "features", src_rgba: userdata, w: integer, h: integer, max_pts?: integer, quality?: number, min_dist?: number): any
+---@overload fun(action: "skeleton", rgba: userdata, w: integer, h: integer, thresh?: number, output?: userdata|boolean): any
+---@overload fun(action: "persistence", rgba: userdata, w: integer, h: integer, min_persistence?: number): any
+---@param action "edges"|"components"|"distance"|"features"|"skeleton"|"persistence"
+function B.api.analysis(action, ...) end
+
+---@overload fun(action: "compute", img_a: userdata, img_b: userdata, w: integer, h: integer, patch_size?: integer): any
+---@overload fun(action: "sample", flow_h: number, x: number, y: number): any
+---@overload fun(action: "stats", flow_h: number): any
+---@overload fun(action: "warp", flow_h: number, src_rgba: userdata, dst_rgba: userdata, w?: integer, h?: integer, scale?: number): any
+---@overload fun(action: "prepare_retime", ...: any): any
+---@overload fun(action: "prepare_blur", ...: any): any
+---@overload fun(action: "prepare_uv", ...: any): any
+---@param action "compute"|"sample"|"stats"|"warp"|"prepare_retime"|"prepare_blur"|"prepare_uv"
+function B.api.flow(action, ...) end
+
+---@overload fun(action: "homography", src_xy: number[], dst_xy: number[]): any
+---@overload fun(action: "ransac", src_xy: number[], dst_xy: number[], thresh?: number, max_iters?: integer, affine_only?: boolean): any
+---@overload fun(action: "align", src_xyz: number[], dst_xyz: number[], allow_scale?: boolean): any
+---@overload fun(action: "phase", img_a: userdata|number[], img_b: userdata|number[], w: integer, h: integer): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "prepare_stabilizer", ...: any): any
+---@overload fun(action: "project", H: any, x: any, y: any): any
+---@param action "homography"|"ransac"|"align"|"phase"|"prepare"|"prepare_stabilizer"|"project"
+function B.api.tracking(action, ...) end
+
+---@overload fun(action: "dual_quat", dq1: number[], dq2: number[], t: number): any
+---@overload fun(action: "pga", m1: number[], m2: number[], t: number): any
+---@overload fun(action: "batch", motor8: number[], flat_xyz: number[]): any
+---@overload fun(action: "slerp", x1: number, y1: number, z1: number, w1: number, x2: number, y2: number, z2: number, w2: number, t: number): any
+---@overload fun(action: "squad", q16: number[], t: number): any
+---@overload fun(action: "quat", w: any, x: any, y: any, z: any): any
+---@overload fun(action: "euler", rx_deg: any, ry_deg: any, rz_deg: any): any
+---@overload fun(action: "rotate", w: any, qx: any, qy: any, qz: any, vx: any, vy: any, vz: any): any
+---@param action "dual_quat"|"pga"|"batch"|"slerp"|"squad"|"quat"|"euler"|"rotate"
+function B.api.transform(action, ...) end
+
+---@overload fun(action: "catmull", p0: any, p1: any, p2: any, p3: any, u: any, alpha: any): any
+---@overload fun(action: "bezier", u: any, p0: any, p1: any, p2: any, p3: any): any
+---@overload fun(action: "derivative", u: any, p0: any, p1: any, p2: any, p3: any): any
+---@overload fun(action: "length", speed_fn: any, u0: any, u1: any): any
+---@overload fun(action: "table", curve_fn: any, segments: any): any
+---@overload fun(action: "sample", tbl: any, s_norm: any): any
+---@overload fun(action: "hobby", pts: any, closed: any, tension: any): any
+---@overload fun(action: "create", flat_xyz: number[], closed?: integer, t0x?: number, t0y?: number, t0z?: number): any
+---@overload fun(action: "distance", spline_h: number, s_norm: number): any
+---@param action "catmull"|"bezier"|"derivative"|"length"|"table"|"sample"|"hobby"|"create"|"distance"
+function B.api.curve(action, ...) end
+
+---@overload fun(action: "triangulate", coords: any, hole_indices: any, dim: any): any
+---@overload fun(action: "clip", poly: any, ax: any, ay: any, bx: any, by: any): any
+---@overload fun(action: "moments", poly: any): any
+---@overload fun(action: "geom_earcut", flat_xy: number[]): any
+---@overload fun(action: "earcut_triangulate", flat_xy: number[], hole_indices?: integer[]): any
+---@overload fun(action: "cdt", outer_xy: number[], holes?: table, constraints?: number[]): any
+---@overload fun(action: "boolean", poly_a: number[], poly_b: number[], op: integer, fill_rule?: integer): any
+---@overload fun(action: "voronoi", sites_xy: number[], bounds_xy: number[], lloyd_iters?: integer): any
+---@overload fun(action: "hull", flat_xy: number[]): any
+---@overload fun(action: "offset", poly: number[], dist: number, join_type?: string|integer, miter_limit?: number, arc_tol?: number): any
+---@overload fun(action: "simplify", flat_xy: number[], eps: number, closed?: boolean): any
+---@overload fun(action: "inset", flat_xy: number[], dist: number): any
+---@overload fun(action: "orient2d", ax: number, ay: number, bx: number, by: number, cx: number, cy: number): any
+---@overload fun(action: "incircle", ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): any
+---@overload fun(action: "winding_2d", px: number, py: number, flat_xy: number[], closed?: boolean): any
+---@overload fun(action: "winding_3d", px: number, py: number, pz: number, flat_xyz: number[], indices: integer[]): any
+---@param action "triangulate"|"clip"|"moments"|"geom_earcut"|"earcut_triangulate"|"cdt"|"boolean"|"voronoi"|"hull"|"offset"|"simplify"|"inset"|"orient2d"|"incircle"|"winding_2d"|"winding_3d"
+function B.api.polygon(action, ...) end
+
+---@overload fun(action: "morph", rgba: userdata, w: integer, h: integer, rx: integer, ry?: integer, op?: integer, shape?: integer): any
+---@overload fun(action: "hilbert", a_xyz: number[], b_xyz: number[]): any
+---@overload fun(action: "match", poly_a: number[], poly_b: number[], n_samples?: integer): any
+---@overload fun(action: "contour", field: number[], w: integer, h: integer, iso?: number): any
+---@overload fun(action: "svg", d_str: string, flat_tol?: number): any
+---@overload fun(action: "stroke", pts_xy: number[], width: number|number[], closed?: boolean, cap?: integer, join?: integer, miter_limit?: number): any
+---@overload fun(action: "split", w: any, h: any, kind: any, nx: any, ny: any, seed: any, options: any): any
+---@overload fun(action: "tiles", o: any, w: any, h: any, count: any, transform: any, rows: any): any
+---@overload fun(action: "objects", o: any, kind: any, nx: any, ny: any, seed: any, spacing: any, options: any): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "prepare_svg", ...: any): any
+---@overload fun(action: "info", path: string): any
+---@param action "morph"|"hilbert"|"match"|"contour"|"svg"|"stroke"|"split"|"tiles"|"objects"|"prepare"|"prepare_svg"|"info"
+function B.api.shape(action, ...) end
+
+---@overload fun(action: "msdf", font_name: string, codepoint: integer, out_rgba: userdata, w?: integer, h?: integer, px_range?: number): any
+---@overload fun(action: "outline", font_name: string, codepoint: integer, size?: number, flatness?: number): any
+---@overload fun(action: "glyph", char_or_cp: string|integer, font_name?: string, size?: integer, bold?: boolean, italic?: boolean, flatness?: number): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "animate", obj: any, cfg: any): any
+---@overload fun(action: "glitch", obj: any, cfg: any): any
+---@overload fun(action: "beat", obj: any, cfg: any): any
+---@param action "msdf"|"outline"|"glyph"|"prepare"|"animate"|"glitch"|"beat"
+function B.api.text(action, ...) end
+
+---@overload fun(action: "load", scene: number, source: string, is_text?: boolean): any
+---@overload fun(action: "skin", verts: number[], bone_ids: integer[], bone_weights: number[], dual_quats: number[]): any
+---@overload fun(action: "extrude", rgba: userdata, w: integer, h: integer, thickness?: number, alpha_thresh?: number, mode?: integer, zoom_percent?: number, epsilon?: number, crease_degrees?: number, cam_x?: number, cam_y?: number, cam_z?: number): any
+---@overload fun(action: "bevel", flat_xy: number[], depth?: number, bevel?: number): any
+---@overload fun(action: "subdivide", verts: number[], indices: integer[], iterations?: integer): any
+---@overload fun(action: "geodesic", mask_rgba: userdata, seed_x: integer, seed_y: integer, w: integer, h: integer, output: userdata, raw_float?: boolean): any
+---@overload fun(action: "frames", flat_xyz: number[], up_x?: number, up_y?: number, up_z?: number): any
+---@overload fun(action: "view", view: any): any
+---@overload fun(action: "info", path: string): any
+---@overload fun(action: "preload", path: string): any
+---@overload fun(action: "prepare_geometry", request: table, vertices_xyz: number[], triangles: integer[], groups?: integer[]): any
+---@overload fun(action: "prepare_render", ...: any): any
+---@param action "load"|"skin"|"extrude"|"bevel"|"subdivide"|"geodesic"|"frames"|"view"|"info"|"preload"|"prepare_geometry"|"prepare_render"
+function B.api.mesh(action, ...) end
+
+---@overload fun(action: "build", verts: number[], indices: integer[]): any
+---@overload fun(action: "raycast", bvh: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max_t?: number): any
+---@overload fun(action: "morton", x: integer, y: integer, z: integer): any
+---@overload fun(action: "hilbert", x: integer, y: integer, z: integer): any
+---@overload fun(action: "sample", edt_h: number, x: number, y: number): any
+---@overload fun(action: "distance", target: any, opts: any): any
+---@overload fun(action: "combine", target: any, opts: any): any
+---@param action "build"|"raycast"|"morton"|"hilbert"|"sample"|"distance"|"combine"
+function B.api.spatial(action, ...) end
+
+---@overload fun(action: "create", verts: number[], tris: integer[], pin_indices: integer[]): any
+---@overload fun(action: "solve", arap_h: number, pin_targets: number[], iters?: integer): any
+---@overload fun(action: "points", pts: number[], p_handles: number[], q_handles: number[], mode?: integer, alpha?: number): any
+---@overload fun(action: "puppet", rgba: userdata, w: integer, h: integer, src_pins: number[], dst_pins: number[], grid_step?: integer, mode?: integer, alpha?: number): any
+---@param action "create"|"solve"|"points"|"puppet"
+function B.api.deform(action, ...) end
+
+---@overload fun(action: "solve", joints_xyz: number[], tx: number, ty: number, tz: number, iters?: integer, tol?: number): any
+---@overload fun(action: "limited", joints_xy: number[], tx: number, ty: number, min_angles: number[], max_angles: number[], iters?: integer): any
+---@overload fun(action: "two_bone", rx: number, ry: number, tx: number, ty: number, l1: number, l2: number, bend_dir?: number): any
+---@param action "solve"|"limited"|"two_bone"
+function B.api.ik(action, ...) end
+
+---@overload fun(action: "load", vmd_path: string): any
+---@overload fun(action: "camera", vmd_h: number, time_sec: number, fps?: number): any
+---@overload fun(action: "free", vmd_h: number): any
+---@overload fun(action: "entrance", obj: any, cfg: any): any
+---@overload fun(action: "grid", o: any, cfg: any): any
+---@overload fun(action: "split", obj: any, cfg: any): any
+---@param action "load"|"camera"|"free"|"entrance"|"grid"|"split"
+function B.api.animation(action, ...) end
+
+---@overload fun(action: "pack", w: number, h: number, count: integer, r_min: number, r_max: number, seed?: integer): any
+---@overload fun(action: "graph", nodes_xy: number[], edges: integer[], w: number, h: number, iters?: integer): any
+---@overload fun(action: "relax", seeds_xy: number[], w: number, h: number, iters?: integer): any
+---@overload fun(action: "wfc", w: integer, h: integer, ruleset?: string|integer, seed?: integer): any
+---@param action "pack"|"graph"|"relax"|"wfc"
+function B.api.layout(action, ...) end
+
+---@overload fun(action: "find", grid: integer[], w: integer, h: integer, sx: integer, sy: integer, gx: integer, gy: integer, allow_diag?: boolean): any
+---@overload fun(action: "crowd", agents_flat: number[], dt?: number, radius?: number, neighbor_dist?: number, time_horizon?: number): any
+---@overload fun(action: "match", a_pts: number[], b_pts: number[], eps?: number, iters?: integer): any
+---@param action "find"|"crowd"|"match"
+function B.api.path(action, ...) end
+
+---@overload fun(action: "sphere", count: integer): any
+---@overload fun(action: "disk", width: number, height: number, min_dist: number, seed?: integer, max_pts?: integer): any
+---@overload fun(action: "ign", x: number, y: number): any
+---@overload fun(action: "r2", n: number): any
+---@param action "sphere"|"disk"|"ign"|"r2"
+function B.api.sample(action, ...) end
+
+---@overload fun(action: "pcg", seed: integer): any
+---@overload fun(action: "philox", c0: integer, c1: integer, c2: integer, c3: integer, k0: integer, k1: integer): any
+---@overload fun(action: "uniform", seed: any, id: any, frame: any): any
+---@overload fun(action: "create", seed: any, seq: any): any
+---@overload fun(action: "next", st: any): any
+---@overload fun(action: "float", st: any): any
+---@param action "pcg"|"philox"|"uniform"|"create"|"next"|"float"
+function B.api.random(action, ...) end
+
+---@overload fun(action: "fft", re: userdata|number[], im: userdata|number[], w: integer, h: integer): any
+---@overload fun(action: "inverse", re: userdata|number[], im: userdata|number[], w: integer, h: integer): any
+---@overload fun(action: "create", q?: number, r?: number): any
+---@overload fun(action: "update", kh: number, z: number, dt?: number): any
+---@overload fun(action: "smooth", signal: number[], window?: integer, poly_order?: integer, deriv_order?: integer): any
+---@overload fun(action: "one_euro_create", f_min?: number, beta?: number, d_cutoff?: number): any
+---@overload fun(action: "one_euro_step", oe_h: number, x: number, dt?: number): any
+---@param action "fft"|"inverse"|"create"|"update"|"smooth"|"one_euro_create"|"one_euro_step"
+function B.api.signal(action, ...) end
+
+---@overload fun(action: "create", f: number, zeta: number, r?: number, x0?: number): any
+---@overload fun(action: "step", dyn_h: number, x: number, dt?: number): any
+---@overload fun(action: "spring", t: any, x0: any, v0: any, target: any, omega: any, zeta: any): any
+---@overload fun(action: "new", f: any, zeta: any, r: any, x0: any): any
+---@overload fun(action: "advance", st: any, x: any, dt: any, xd: any): any
+---@param action "create"|"step"|"spring"|"new"|"advance"
+function B.api.dynamics(action, ...) end
+
+---@overload fun(action: "dual", op: "sin"|"cos"|"tan"|"exp"|"log"|"sqrt"|"mul"|"div"|"pow"|string, a: number, da: number, b?: number, db?: number): any
+---@overload fun(action: "eigen", m9: number[]): any
+---@overload fun(action: "svd2", a00: number, a01: number, a10: number, a11: number): any
+---@overload fun(action: "svd3", m9: number[]): any
+---@overload fun(action: "primes", limit: integer): any
+---@overload fun(action: "clamp", x: any, lo: any, hi: any): any
+---@overload fun(action: "saturate", x: any): any
+---@overload fun(action: "lerp", a: any, b: any, t: any): any
+---@param action "dual"|"eigen"|"svd2"|"svd3"|"primes"|"clamp"|"saturate"|"lerp"
+function B.api.math(action, ...) end
+
+---@overload fun(action: "create", gw?: integer, gh?: integer, visc?: number, vort_conf?: number, decay?: number): any
+---@overload fun(action: "inject", h: number, x: number, y: number, vx: number, vy: number, r?: number, g?: number, b?: number, radius?: number): any
+---@overload fun(action: "obstacle", h: number, cx: number, cy: number, radius: number): any
+---@overload fun(action: "step", h: number, target_frame: integer, fps?: number): any
+---@overload fun(action: "export", h: number, out_rgba: userdata, w?: integer, h_img?: integer, view_mode?: integer): any
+---@overload fun(action: "stats", h: number): any
+---@overload fun(action: "helmholtz", vx: number[], vy: number[], w: integer, h: integer): any
+---@overload fun(action: "vortex", px: number, py: number, pz: number, filaments: number[]): any
+---@overload fun(action: "frame", id: any, width: any, height: any, paired: any, multigrid: any): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "gpu", opts: any): any
+---@overload fun(action: "reaction", target: any, state_a: any, state_b: any, mask: any, opts: any): any
+---@param action "create"|"inject"|"obstacle"|"step"|"export"|"stats"|"helmholtz"|"vortex"|"frame"|"prepare"|"gpu"|"reaction"
+function B.api.fluid(action, ...) end
+
+---@overload fun(action: "create", grid_res?: integer, max_particles?: integer): any
+---@overload fun(action: "image", h: number, rgba: userdata, w: integer, h_img: integer, mat?: integer, stride?: integer, vx?: number, vy?: number): any
+---@overload fun(action: "rect", h: number, x0: number, y0: number, x1: number, y1: number, mat?: integer, r?: number, g?: number, b?: number, vx?: number, vy?: number, spacing?: number, norm_rgb?: boolean): any
+---@overload fun(action: "clear", h: number): any
+---@overload fun(action: "info", h: number): any
+---@overload fun(action: "render", h: number, dst_rgba: userdata, w: integer, h_img: integer, radius?: number): any
+---@overload fun(action: "step", h: number, target_frame: integer, substeps?: integer, gx?: number, gy?: number, young?: number, nu?: number, theta_c?: number, theta_s?: number, friction_deg?: number): any
+---@overload fun(action: "prepare", ...: any): any
+---@param action "create"|"image"|"rect"|"clear"|"info"|"render"|"step"|"prepare"
+function B.api.mpm(action, ...) end
+
+---@overload fun(action: "create", gx?: number, gy?: number, gz?: number, floor_y?: number, enable_floor?: boolean): any
+---@overload fun(action: "cloth", h: number, nx: integer, ny: integer, width: number, height: number, stretch_compliance?: number, bend_compliance?: number): any
+---@overload fun(action: "rigid", h: number, px: number, py: number, pz: number, vx?: number, vy?: number, vz?: number, mass?: number, radius?: number, restitution?: number): any
+---@overload fun(action: "soft", h: number, verts_xy: number[], tris_idx: integer[], compliance?: number): any
+---@overload fun(action: "fracture", h: number, width: number, height: number, num_shards: integer, impact_x?: number, impact_y?: number, impulse?: number, seed?: integer): any
+---@overload fun(action: "vertices", h: number): any
+---@overload fun(action: "body", h: number, rigid_idx: integer): any
+---@overload fun(action: "hash", h: number): any
+---@overload fun(action: "step", h: number, target_frame: integer, fps?: number, substeps?: integer): any
+---@param action "create"|"cloth"|"rigid"|"soft"|"fracture"|"vertices"|"body"|"hash"|"step"
+function B.api.xpbd(action, ...) end
+
+---@overload fun(action: "dispatch", op: any, params: any): any
+---@overload fun(action: "params", req: any): any
+---@overload fun(action: "prepare_agx_spectral", ...: any): any
+---@overload fun(action: "prepare_jfa_sdf", ...: any): any
+---@overload fun(action: "prepare_kawase_bloom", ...: any): any
+---@overload fun(action: "prepare_kuwahara", ...: any): any
+---@overload fun(action: "prepare_radiance_cascades", ...: any): any
+---@overload fun(action: "clear_vram"): any
+---@param action "dispatch"|"params"|"prepare_agx_spectral"|"prepare_jfa_sdf"|"prepare_kawase_bloom"|"prepare_kuwahara"|"prepare_radiance_cascades"|"clear_vram"
+function B.api.gpu(action, ...) end
+
+---@overload fun(action: "inspect", model_path: string): any
+---@overload fun(action: "prepare_anime4k", ...: any): any
+---@overload fun(action: "prepare_denoise", ...: any): any
+---@overload fun(action: "prepare_depth_relight", ...: any): any
+---@overload fun(action: "prepare_frame_interp", ...: any): any
+---@overload fun(action: "prepare_inpaint", ...: any): any
+---@overload fun(action: "prepare_matting", ...: any): any
+---@param action "inspect"|"prepare_anime4k"|"prepare_denoise"|"prepare_depth_relight"|"prepare_frame_interp"|"prepare_inpaint"|"prepare_matting"
+function B.api.smart(action, ...) end
+
+---@overload fun(action: "prepare_anime4k", ...: any): any
+---@overload fun(action: "prepare_cas", ...: any): any
+---@overload fun(action: "prepare_glow", ...: any): any
+---@overload fun(action: "prepare_outline", ...: any): any
+---@overload fun(action: "prepare_noise_grain", ...: any): any
+---@overload fun(action: "prepare_oklab_key", ...: any): any
+---@param action "prepare_anime4k"|"prepare_cas"|"prepare_glow"|"prepare_outline"|"prepare_noise_grain"|"prepare_oklab_key"
+function B.api.fast(action, ...) end
+
+---@overload fun(action: "histogram"): any
+---@overload fun(action: "stats"): any
+---@overload fun(action: "read"): any
+---@overload fun(action: "prepare", ...: any): any
+---@overload fun(action: "purge"): any
+---@overload fun(action: "time"): any
+---@overload fun(action: "alert", severity: integer, msg: string): any
+---@overload fun(action: "record", tag: string, elapsed_us: number, gc_kb?: number, draws?: integer, readbacks?: integer): any
+---@param action "histogram"|"stats"|"read"|"prepare"|"purge"|"time"|"alert"|"record"
+function B.api.metrics(action, ...) end
+
+---@overload fun(action: "destroy", handle: number): any
+---@overload fun(action: "is_valid", handle: number): any
+---@overload fun(action: "wrap", handle: number): any
+---@overload fun(action: "count"): any
+---@overload fun(action: "info"): any
+---@overload fun(action: "stats"): any
+---@overload fun(action: "purge", kind?: integer): any
+---@overload fun(action: "sse2", force: boolean): any
+---@overload fun(action: "budget", mb: number): any
+---@param action "destroy"|"is_valid"|"wrap"|"count"|"info"|"stats"|"purge"|"sse2"|"budget"
+function B.api.resource(action, ...) end
+
+---@overload fun(action: "get"): any
+---@overload fun(action: "set", text: string): any
+---@param action "get"|"set"
+function B.api.clipboard(action, ...) end
+
+B.blur = B.api.blur
+B.warp = B.api.warp
+B.composite = B.api.composite
+B.color = B.api.color
+B.noise = B.api.noise
+B.motion = B.api.motion
+B.particle = B.api.particle
+B.physics = B.api.physics
+B.scene = B.api.scene
+B.material = B.api.material
+B.audio = B.api.audio
+B.source = B.api.source
 
 return B

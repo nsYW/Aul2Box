@@ -1306,8 +1306,10 @@ bool DmlOrtEngine::prepare_model(
     const auto& pin  = cs->inputs[static_cast<size_t>(cs->primary_in_idx)];
     const auto& pout = cs->outputs[static_cast<size_t>(cs->primary_out_idx)];
 
-    const bool fixed_h = (pin.dims.size() >= 4 && pin.dims[2] > 0 && pin.dims[2] <= 4096);
-    const bool fixed_w = (pin.dims.size() >= 4 && pin.dims[3] > 0 && pin.dims[3] <= 4096);
+    // Reject unsupported fixed sizes instead of substituting a canvas or tile dimension.
+    if (pin.dims.size() >= 4 && (pin.dims[2] > 4096 || pin.dims[3] > 4096)) return false;
+    const bool fixed_h = pin.dims.size() >= 4 && pin.dims[2] > 0;
+    const bool fixed_w = pin.dims.size() >= 4 && pin.dims[3] > 0;
 
     uint32_t req_c = (pin.dims.size() >= 4 && pin.dims[1] > 0 && pin.dims[1] <= 6)
         ? static_cast<uint32_t>(pin.dims[1]) : 3u;
@@ -1335,10 +1337,11 @@ bool DmlOrtEngine::prepare_model(
 
     out_spec = OrtModelSpec{};
     out_spec.in_channels      = req_c;
-    out_spec.in_height        = (std::max)(req_h, 16u);
-    out_spec.in_width         = (std::max)(req_w, 16u);
+    out_spec.in_height        = fixed_h ? req_h : (std::max)(req_h, 16u);
+    out_spec.in_width         = fixed_w ? req_w : (std::max)(req_w, 16u);
     out_spec.in_is_fp16       = (pin.elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16);
-    out_spec.in_is_dynamic_hw = (!fixed_h || !fixed_w);
+    out_spec.dynamic_height   = !fixed_h;
+    out_spec.dynamic_width    = !fixed_w;
     out_spec.out_channels     = (pout.dims.size() >= 4 && pout.dims[1] > 0 && pout.dims[1] <= 4)
         ? static_cast<uint32_t>(pout.dims[1]) : 1u;
     out_spec.out_height       = (pout.dims.size() >= 4 && pout.dims[2] > 0 && pout.dims[2] <= 8192)

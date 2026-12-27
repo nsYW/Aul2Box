@@ -23,7 +23,7 @@ using aul2box_bus::D3D11StateGuard;
 // - Half-resolution depth/opacity-aware bilateral-upsampled volumetric clouds
 class VolGpuEngine {
 public:
-    static constexpr uint32_t kShaderCount         = 22u;
+    static constexpr uint32_t kShaderCount         = 28u;
     static constexpr uint32_t kDynamicCbBytes      = 4096u;
     static constexpr size_t   kMaxParticleSims     = 8u;
     static constexpr uint32_t kGpuParticleBytes    = 64u;
@@ -322,6 +322,19 @@ private:
     uint64_t                                          m_emit_collector_bytes = 0;
 
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_init;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_field;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_hash, m_cs_contact, m_cs_advance;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_buckets, m_impulses;
+    uint32_t m_collision_capacity{};
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_layer_depth;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_layer_test;
+    Aul2RenderStamp m_layer_stamp{};
+    uint32_t m_layer_width{}, m_layer_height{};
+    bool prepare_field_buffers(ID3D11Device*, ID3D11DeviceContext*, ParticleField&);
+    Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_field;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_field;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_cells_srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_cells_uav;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_layer_collect;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_emit_layer_rgb;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_step;

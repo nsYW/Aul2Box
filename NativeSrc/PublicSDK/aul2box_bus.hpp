@@ -76,6 +76,15 @@ struct Aul2DepthInfo {
     Aul2AovMeta meta;
 };
 
+// Optional Mesh3D specular probe. The returned cube has one owning reference.
+struct Aul2SceneLighting {
+    uint32_t struct_size;
+    float camera_to_world[3][4]; // camera X, Y and Z basis in world space
+    float yaw_rad, max_mip, intensity, focal_px;
+    float origin_depth;
+};
+using Aul2AcquireIblFn = ID3D11ShaderResourceView* (*)(ID3D11Device*, const Aul2RenderStamp*, Aul2SceneLighting*);
+
 struct Aul2AudioLiveBus {
     uint32_t struct_size;
     uint64_t frame_id;

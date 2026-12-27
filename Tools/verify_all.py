@@ -1100,7 +1100,8 @@ local function make_obj(frame, totalframe, time_s, totaltime, fuzz_tracks)
     o.pixelshader = function(...) return true end
     o.computeshader = function(...) return true end
     o.putpixeldata = function(...) return true end
-    o.getpixeldata = function(...) return _pix_buf, o.w, o.h end
+    -- The mock object can be resized independently of its backing texture.
+    o.getpixeldata = function(...) return _pix_buf, _pix_w, _pix_h end
     o.getpixel = function(x, y, typ)
         if x == nil and y == nil then return o.w, o.h end
         if typ == "rgb" then return 180, 140, 220, 1.0 end
@@ -1461,7 +1462,8 @@ return "helper_ok"
             rel = sf.relative_to(script_dir).as_posix()
             txt = sf.read_text(encoding="utf-8", errors="replace")
             for bname, body in split_bundle(txt, sf.stem):
-                if re.search(r"(?m)^--hidemenu\b", body):
+                # Old projects still run effects hidden from the add menu.
+                if sf.stem == "@Aul2Box_Shader" and re.search(r"(?m)^--hidemenu\b", body):
                     continue
                 effects[bname + sf.stem] = body
                 sections_run += 1
@@ -1533,17 +1535,22 @@ EXPECTED_VISUAL_CASES = sorted("""
 jfa_seed rc_prepare god_rays caustics
 perlin_worley simplex2s_fbm dither_bluenoise conformal_lens
 mobius mobius_aa droste droste_aa mobius_identity
-split_tear split_tear_reverse scroll_front
+split_tear split_tear_reverse scroll_front vortex_55 vortex_reverse_unlit
+flame_sweep flame_radius flame_multi flame_mask film_sweep film_radius film_multi film_mask
+flame_alpha film_mask_reverse
 energy_edges energy_spread energy_spread energy_spread energy_spread energy_spread energy_spread
-energy_alpha energy_cut energy_empty_over energy_flame energy_path
+energy_alpha energy_cut energy_empty_over energy_flame energy_path noise_arc1 noise_arc3 noise_arc6
 noise_static noise_discharge noise_fire noise_smoke noise_fissures
 noise_curtains noise_filaments noise_cells noise_turbulence
 noise_core_only noise_glow_only noise_overlay noise_layered_fire noise_layered_fire_t1
 kawase_down tonemap_color spectral_ca kuwahara_tensor
 auto_normal relight_pbr ssr_2d gtao_25d
 curl_warp page_curl cas_sharpen_local glint_local_ps
+crush_scan crush_scan crush_scan crush_scan scn_lens_slide
+lens_bounce lens_elastic whip_bounce whip_elastic
+api_gaussian api_motion api_vortex
 polygon_bokeh_hdr motion_blur_hdr ep_bilateral_gpu npr_vhs_local
-npr_led_crt cs_dither_hist cs_auto_hist cs_gfx_scope_hist
+toon_manga_ink toon_manga_color npr_led_crt cs_dither_hist cs_auto_hist cs_gfx_scope_hist
 cs_gfx_scope_wf cs_gfx_scope_vs alpha_halftone_mask
 ps_polygon_coverage ps_polygon_coverage
 ps_polygon_coverage ps_polygon_coverage

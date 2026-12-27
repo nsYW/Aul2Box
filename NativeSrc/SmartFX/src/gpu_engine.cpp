@@ -885,8 +885,8 @@ bool GpuEngine::run_single_onnx_tile_locked(
     uint32_t mask_mode,
     const float box_rect[4],
     const OrtRunExtras& extras) {
-    const uint32_t in_w = spec.in_is_dynamic_hw ? tile.w : spec.in_width;
-    const uint32_t in_h = spec.in_is_dynamic_hw ? tile.h : spec.in_height;
+    const uint32_t in_w = spec.dynamic_width ? tile.w : spec.in_width;
+    const uint32_t in_h = spec.dynamic_height ? tile.h : spec.in_height;
     const uint32_t in_c = spec.in_channels;
     const uint32_t in_elems = in_c * in_h * in_w;
     if (in_elems == 0) return false;

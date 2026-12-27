@@ -4,6 +4,7 @@ Texture2D<float4>   g_src_tex  : register(t0);
 Texture3D<float>    g_stbn_tex : register(t1);
 RWTexture2D<float4> g_dst_tex  : register(u0);
 
+Texture2D<float> g_scene_depth : register(t4);
 cbuffer CBVolFireSmoke : register(b0) {
     uint  width;
     uint  height;
@@ -24,9 +25,15 @@ cbuffer CBVolFireSmoke : register(b0) {
     uint  composite_src;
     float frame_index;
     uint  has_stbn;
+    uint source_mode;
+    uint depth_kind;
+    uint2 reserved;
 };
+#include "volume_input.hlsli"
 
-float2 sample_fire_volume(float3 p) {
+
+SamplerState g_linear : register(s0);
+float2 sample_fire_volume(float3 p, float drive) {
     float sc = max(plume_scale, 0.2);
     float3 q = p / sc;
 
@@ -54,6 +61,11 @@ float2 sample_fire_volume(float3 p) {
         temp_bias = saturate(0.28 - h * 0.45);
     }
 
+    if (source_mode!=0u) {
+        float falloff=saturate(1.0-q.z*q.z);
+        env=falloff*drive;
+        temp_bias=sub_mode==2u ? 0.18 : (sub_mode==1u ? 1.2 : 0.95)*sqrt(falloff);
+    }
     if (env <= 0.001) return float2(0.0, 0.0);
 
     float3 adv = q * 1.85 - float3(0.0, sim_time * rise_speed, 0.0);
@@ -91,10 +103,18 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
     float3 accum_rgb = float3(0.0, 0.0, 0.0);
     float  transmittance = 1.0;
 
+    if (source_mode!=0u) disc=1.0;
+    float scene_z=volume_depth(g_scene_depth,depth_kind,uv);
+    float3 tint=1.0;
     if (disc > 0.0) {
         float sq = sqrt(disc);
         float t0 = max(-b - sq, 0.05);
         float t1 = max(-b + sq, t0);
+        if (source_mode!=0u) {
+            t0=max(0.05,(3.6-plume_scale)/rd.z);
+            t1=(3.6+plume_scale)/rd.z;
+        }
+        float stop=min(t1,scene_z/rd.z);
         uint steps = clamp(march_steps, 16u, 80u);
         float dt = (t1 - t0) / (float)steps;
 
@@ -106,11 +126,22 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
         float  peak_T  = clamp(temp_kelvin, 1000.0, 6500.0);
 
         [loop]
-        for (uint s = 0u; s < steps; ++s) {
+        for (uint s = 0u; s < steps && t<stop; ++s) {
             if (transmittance < 0.01) break;
 
             float3 p = ro + rd * t;
-            float2 vol = sample_fire_volume(p);
+            float drive=1;
+            if (source_mode!=0u) {
+                float age=saturate(0.5+0.5*p.z/plume_scale);
+                float2 offset=float2(sin(uv.y*24+sim_time*rise_speed+age*5)*curl_turb*0.009,
+                                     rise_speed*0.09)*age;
+                if (sub_mode==1u) offset=(0.5-uv)*(0.12+0.08*sin(sim_time*2))*age;
+                float2 st=uv+offset;
+                float4 ink=volume_input(g_src_tex.SampleLevel(g_linear,st,0),source_mode);
+                drive=all(saturate(st)==st) ? ink.a : 0;
+                tint=ink.rgb;
+            }
+            float2 vol = sample_fire_volume(p,drive);
             float dens = vol.x;
             float t01  = vol.y;
 
@@ -119,7 +150,7 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
                 [loop]
                 for (uint ls = 1u; ls <= 3u; ++ls) {
                     float3 sp = p + key_dir * (0.28 * (float)ls * max(plume_scale, 0.2));
-                    sh_od += sample_fire_volume(sp).x * 0.28;
+                    sh_od += sample_fire_volume(sp,drive).x * 0.28;
                 }
                 float shadow = exp(-sh_od * max(smoke_extinct, 0.2));
 
@@ -132,10 +163,11 @@ void csmain(uint3 dtid : SV_DispatchThreadID) {
                 float3 emission = bb_emit * emit_w * (0.65 + 1.45 * dens);
 
                 float sigma_t = dens * (1.2 + max(smoke_extinct, 0.0) * 1.1);
-                float step_tr = exp(-sigma_t * dt);
-                float3 step_rad = smoke_lit * (1.0 - step_tr) + emission * dt * 1.65;
+                float ds = min(dt,stop-t+dt*jitter);
+                float step_tr = exp(-sigma_t * ds);
+                float3 step_rad = smoke_lit * (1.0 - step_tr) + emission * ds * 1.65;
 
-                accum_rgb     += transmittance * step_rad;
+                accum_rgb     += transmittance * step_rad * tint;
                 transmittance *= step_tr;
             }
             t += dt;

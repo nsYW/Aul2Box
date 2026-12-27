@@ -77,7 +77,8 @@ struct OrtModelSpec {
     uint32_t       in_height        = 0;
     uint32_t       in_width         = 0;
     bool           in_is_fp16       = false;
-    bool           in_is_dynamic_hw = false;
+    bool           dynamic_height   = false;
+    bool           dynamic_width    = false;
     uint32_t       out_channels     = 1;
     uint32_t       out_height       = 0;
     uint32_t       out_width        = 0;
