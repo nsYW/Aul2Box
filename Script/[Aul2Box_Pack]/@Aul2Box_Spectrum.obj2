@@ -208,30 +208,20 @@ if ease_mode and ease_mode ~= 0 and bar_mode >= 7 and bar_mode ~= 8 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 if bar_mode >= 7 then
     local B = G
     return B.ring_spectrum(obj, {
@@ -305,9 +295,8 @@ local function eval_palette(u)
 end
 
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
+local ok_p, n_pcm, rate_p, pcm_buf   = G.read_audio_block(obj.getaudio, "pcm", 2048, source, true)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
@@ -527,13 +516,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,z0,pr,pg,pb,a}, {x1,y1,z1,pr,pg,pb,a}, {x2,y2,z2,pr,pg,pb,a}, {x3,y3,z3,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
-
+local batch = G.render.color_batch()
+local add_quad = batch.quad
 if mode == 0 then
     local nb = math_floor(safe_clamp(m0_bars, 12, 84, 84))
     local span_w = w * (safe_clamp(m0_span_w, 20, 100, 88) * 0.01)
@@ -934,17 +918,10 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_bar", "object", "object", { 1.05, pulse, 0.0, 0.0 }, "copy", "clamp") end
-if vis_hdr_glow ~= 0 and gint > 0.01 then
-    if type(G.gpu_dispatch) == "function" then
-        G.gpu_dispatch("kawase_bloom", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint })
-    else
-        G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint })
-    end
-end
+G.render.spectrum(obj, "ps_vis_hdr_bar", pulse, 0, (vis_hdr_glow and vis_hdr_glow ~= 0) and gint or 0, w, h)
 
 @円スペクトル
 --hidemenu
@@ -1019,17 +996,20 @@ float4 ps_vis_hdr_ring(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and type(mod) == "table" then return mod end
-    local dir = obj.getinfo("script_path") or ""
-    local saved = package.path
-    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-    ok, mod = pcall(require, "aul2box")
-    package.path = saved
-    if ok and type(mod) == "table" then return mod end
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 return B.ring_spectrum(obj, {
     ring_mode = ring_mode, canvas_w = canvas_w, canvas_h = canvas_h, vis_file = vis_file,
     vis_gain = vis_gain, vis_decay = vis_decay, vis_cols = vis_cols, vis_mirror = vis_mirror,
@@ -1136,30 +1116,20 @@ if ease_mode and ease_mode ~= 0 and osc_mode == 1 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
     return G.read_audio_block(obj.getaudio, kind, limit, source)
@@ -1280,13 +1250,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,z0,pr,pg,pb,a}, {x1,y1,z1,pr,pg,pb,a}, {x2,y2,z2,pr,pg,pb,a}, {x3,y3,z3,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
-
+local batch = G.render.color_batch()
+local add_quad = batch.quad
 if mode == 0 then
     local n_trails = math_floor(safe_clamp(m5_trails, 1, 32, 14))
     local sc_y, sc_x = safe_clamp(m5_scroll_y, -120.0, 120.0, 18.0), safe_clamp(m5_scroll_x, -120.0, 120.0, -8.0)
@@ -1366,11 +1331,10 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_osc", "object", "object", { 1.05, 0.25, 0.0, 0.0 }, "copy", "clamp") end
-if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
+G.render.spectrum(obj, "ps_vis_hdr_osc", 0.25, 0, (vis_hdr_glow and vis_hdr_glow ~= 0) and gint or 0, w, h)
 
 @3D立体波形
 --hidemenu
@@ -1482,30 +1446,20 @@ if ease_mode and ease_mode ~= 0 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
     return G.read_audio_block(obj.getaudio, kind, limit, source)
@@ -1563,9 +1517,8 @@ local function eval_palette(u)
 end
 
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
+local ok_p, n_pcm, rate_p, pcm_buf   = G.read_audio_block(obj.getaudio, "pcm", 2048, source, true)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
@@ -1695,12 +1648,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0, x1,y1, x2,y2, x3,y3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,0,pr,pg,pb,a}, {x1,y1,0,pr,pg,pb,a}, {x2,y2,0,pr,pg,pb,a}, {x3,y3,0,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
+local batch = G.render.color_batch()
+local add_quad = batch.flat_quad
 local function add_seg(ax, ay, bx, by, r, g, b, a, hw)
     local dx, dy = bx - ax, by - ay
     local dl = math_sqrt(dx * dx + dy * dy)
@@ -2009,11 +1958,10 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_3d", "object", "object", { 1.05, pulse, 0.0, 0.0 }, "copy", "clamp") end
-if v3_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
+G.render.spectrum(obj, "ps_vis_hdr_3d", pulse, 1, (v3_glow and v3_glow ~= 0) and gint or 0, w, h)
 
 @音声ビジュアライザー
 --information:Aul2Box 音声ビジュアライザー
@@ -2468,30 +2416,20 @@ if ease_mode and ease_mode ~= 0 and bar_mode >= 7 and bar_mode ~= 8 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 if bar_mode >= 7 then
     local B = G
     return B.ring_spectrum(obj, {
@@ -2565,9 +2503,8 @@ local function eval_palette(u)
 end
 
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
+local ok_p, n_pcm, rate_p, pcm_buf   = G.read_audio_block(obj.getaudio, "pcm", 2048, source, true)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
@@ -2787,13 +2724,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,z0,pr,pg,pb,a}, {x1,y1,z1,pr,pg,pb,a}, {x2,y2,z2,pr,pg,pb,a}, {x3,y3,z3,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
-
+local batch = G.render.color_batch()
+local add_quad = batch.quad
 if mode == 0 then
     local nb = math_floor(safe_clamp(m0_bars, 12, 84, 84))
     local span_w = w * (safe_clamp(m0_span_w, 20, 100, 88) * 0.01)
@@ -3194,17 +3126,10 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_bar@棒スペクトル@Aul2Box_Spectrum", "object", "object", { 1.05, pulse, 0.0, 0.0 }, "copy", "clamp") end
-if vis_hdr_glow ~= 0 and gint > 0.01 then
-    if type(G.gpu_dispatch) == "function" then
-        G.gpu_dispatch("kawase_bloom", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint })
-    else
-        G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint })
-    end
-end
+G.render.spectrum(obj, "ps_vis_hdr_bar@棒スペクトル@Aul2Box_Spectrum", pulse, 0, (vis_hdr_glow and vis_hdr_glow ~= 0) and gint or 0, w, h)
     end)(bar_mode,canvas_w,canvas_h,vis_file,vis_gain)
 end
 if family_mode == 1 then
@@ -3216,30 +3141,20 @@ if ease_mode and ease_mode ~= 0 and osc_mode == 1 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
     return G.read_audio_block(obj.getaudio, kind, limit, source)
@@ -3360,13 +3275,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,z0,pr,pg,pb,a}, {x1,y1,z1,pr,pg,pb,a}, {x2,y2,z2,pr,pg,pb,a}, {x3,y3,z3,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
-
+local batch = G.render.color_batch()
+local add_quad = batch.quad
 if mode == 0 then
     local n_trails = math_floor(safe_clamp(m5_trails, 1, 32, 14))
     local sc_y, sc_x = safe_clamp(m5_scroll_y, -120.0, 120.0, 18.0), safe_clamp(m5_scroll_x, -120.0, 120.0, -8.0)
@@ -3446,11 +3356,10 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_osc@波形オシロ@Aul2Box_Spectrum", "object", "object", { 1.05, 0.25, 0.0, 0.0 }, "copy", "clamp") end
-if vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
+G.render.spectrum(obj, "ps_vis_hdr_osc@波形オシロ@Aul2Box_Spectrum", 0.25, 0, (vis_hdr_glow and vis_hdr_glow ~= 0) and gint or 0, w, h)
     end)(p1_canvas_w,p1_canvas_h,p1_vis_file,p1_vis_gain,p1_vis_cols,p1_vis_mirror,p1_vis_hdr_glow,p1_vis_glow_int,p1_ease_mode,p1_ease_pick,p1_ease_id,p1_ease_slot,p1_ease_x1,p1_ease_y1,p1_ease_x2,p1_ease_y2)
 end
 if family_mode == 2 then
@@ -3462,30 +3371,20 @@ if ease_mode and ease_mode ~= 0 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 local source = type(vis_file) == "string" and vis_file ~= "" and vis_file or "audiobuffer"
 local function block(kind, limit)
     return G.read_audio_block(obj.getaudio, kind, limit, source)
@@ -3543,9 +3442,8 @@ local function eval_palette(u)
 end
 
 local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
-local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
+local ok_p, n_pcm, rate_p, pcm_buf   = G.read_audio_block(obj.getaudio, "pcm", 2048, source, true)
 local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
 local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
 local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
@@ -3675,12 +3573,8 @@ end
 
 obj.setoption("drawtarget", "tempbuffer", w, h)
 obj.clearbuffer("tempbuffer", w, h)
-local verts = {}
-local function add_quad(x0,y0, x1,y1, x2,y2, x3,y3, r,g,b,a)
-    local pr,pg,pb = r*a, g*a, b*a
-    local v0,v1,v2,v3 = {x0,y0,0,pr,pg,pb,a}, {x1,y1,0,pr,pg,pb,a}, {x2,y2,0,pr,pg,pb,a}, {x3,y3,0,pr,pg,pb,a}
-    verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-end
+local batch = G.render.color_batch()
+local add_quad = batch.flat_quad
 local function add_seg(ax, ay, bx, by, r, g, b, a, hw)
     local dx, dy = bx - ax, by - ay
     local dl = math_sqrt(dx * dx + dy * dy)
@@ -3989,10 +3883,9 @@ else
     end
 end
 
-if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+batch.draw(obj,true)
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
-if type(obj.pixelshader) == "function" then obj.pixelshader("ps_vis_hdr_3d@3D立体波形@Aul2Box_Spectrum", "object", "object", { 1.05, pulse, 0.0, 0.0 }, "copy", "clamp") end
-if v3_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
+G.render.spectrum(obj, "ps_vis_hdr_3d@3D立体波形@Aul2Box_Spectrum", pulse, 1, (v3_glow and v3_glow ~= 0) and gint or 0, w, h)
     end)(p2_vis_file,p2_ease_mode,p2_ease_pick,p2_ease_id,p2_ease_slot,p2_ease_x1,p2_ease_y1,p2_ease_x2,p2_ease_y2)
 end

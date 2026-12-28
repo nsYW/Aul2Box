@@ -241,6 +241,14 @@ Aul2Box 经过专门的 ABI、D3D11 管线与运行时隔离设计，确保与 A
 - **配套脚本**：`Script\[CompKit]\CompKit_ProFX.anm2`。
 - **总线产出与消费**：导出光流矢量场 (`CompKit_GetLastFlowSRV`) 与 `Aul2AovMeta`；Z-Defocus 消费深度与 STBN；拉普拉斯融合消费 `SmartFX` Matte。
 
+##### Datamosh 运动故障
+
+在「数字故障」里选「数字破损与压缩」→「Datamosh 运动故障」，再选「算法类型」。想要方块断裂时，在上一级选「Datamosh 宏块撕裂」。两种模式都处理已解码的画面，源文件保持不变。
+
+- 用有运动的片段试「空间加权」「平均与累加」和「运动镜像」。前 3、5、10 或 15 帧平均处理的是运动向量。脚本跳帧时会尝试按视频播放位置读取上一帧。仅在尺寸一致时补入该帧。没有可用的上一帧时，从当前画面重新积累。勾选重置会持续显示原图，取消后恢复效果。
+- 静态图片也可以用平移、旋转、缩放、随机块、方向扫掠和波形。降低「每帧恢复原图」能延长残影。「故障混合量」只影响最终显示，设为 0 时历史仍在更新。
+- 用 Swap 把另一段视频的运动施加到当前物件。脚本的「运动图层」填其他图层编号，0 表示已合成的背景。独立原生滤镜直接使用背景。
+
 #### 8. `ColorIO.aux2`（ACES 2.0 调色、GPU 示波器与原生 HDR 读写套件）
 - **核心能力**：全线性 64-bit FP16 电影色彩管理工作流，涵盖 **ACES 2.0**、**`.cube` 3D LUT**（含共享 `ColorIO_GetLut3DSRV`）、10 种摄影机 Log/HDR IDT、Bradford 白平衡、三路 LGG、6 扇区曲线、7 种 ODT、4 路 LDS GPU 示波器，以及 **OpenEXR ZIP 压缩 + 多层 AOV**（`set_exr_aov_layer` / `list_exr_layers`）无损 HDR 编解码。
 - **停靠窗口、滤镜与 I/O 入口**（分类：`调色与读写`）：停靠窗「视频示波器」(`ColorIO Video Scopes`)、滤镜 `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`、原生读写 `.exr`（Half/Float + ZIP/RLE + 多层 AOV）/ `.hdr` / `.pfm`（`HF64` 线性精度）。

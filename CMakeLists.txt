@@ -306,12 +306,12 @@ function(aul2_project_dependencies target plugin)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
         "${CMAKE_SOURCE_DIR}/NativeSrc/PublicSDK/*.hpp" "${AVIUTL2_SDK_DIR}/*.h")
     get_target_property(inputs ${plugin} SOURCES)
-    list(FILTER inputs INCLUDE REGEX "_dxbc[.]hpp$")
+    list(FILTER inputs INCLUDE REGEX "(_dxbc[.]hpp|script_shaders[.]inc)$")
     get_target_property(sources ${target} SOURCES)
     foreach(source IN LISTS sources)
         if(source MATCHES "[.]cpp$")
             set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${headers}")
-            if(source MATCHES "(gpu_.*|test_.*)[.]cpp$")
+            if(source MATCHES "(gpu_.*|test_.*|layer_renderer|editor_view)[.]cpp$")
                 set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${inputs}")
             endif()
         endif()
@@ -367,8 +367,9 @@ function(aul2_add_native_test _test_name _plugin_target _src_file)
     )
     target_link_libraries(${_test_name} PRIVATE aul2box_sdk ${_T_LIBS})
     target_compile_definitions(${_test_name} PRIVATE ${AUL2_COMMON_COMPILE_DEFS})
+    # Keep assert-based regressions active even with Release binaries.
     target_compile_options(${_test_name} PRIVATE
-        /nologo /std:c++20 /O2 /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
+        /UNDEBUG /nologo /std:c++20 /O2 /EHsc /utf-8 /GS /guard:cf /W4 /WX /wd4100 /wd4828
     )
     target_link_options(${_test_name} PRIVATE
         /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /OPT:REF /OPT:ICF /INCREMENTAL:NO
@@ -407,6 +408,10 @@ add_subdirectory(NativeSrc/SmartFX)
 add_subdirectory(NativeSrc/TextVec)
 
 if(AUL2_BUILD_TESTS)
+    add_dependencies(test_mesh3d_d3d11 TextVec GfxCore)
+    add_test(NAME test_automatic_output
+        COMMAND test_mesh3d_d3d11 "$<TARGET_FILE:Mesh3D>" --textvec "$<TARGET_FILE:TextVec>" --gfxcore "$<TARGET_FILE:GfxCore>"
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Mesh3D>")
     aul2_add_native_test(test_params GfxCore NativeSrc/PublicSDK/tests/test_params.cpp PASS_DLL_ARG FALSE)
     aul2_add_native_test(test_state_guard GfxCore NativeSrc/PublicSDK/tests/test_state_guard.cpp
         PASS_DLL_ARG FALSE LIBS d3d11)

@@ -1,7 +1,7 @@
 // CompKit.aux2 - True Bidirectional Optical-Flow Frame Synthesis (Twixtor-Grade Retime) & Datamosh (cs_5_0)
 // Mode 0: Symmetric bidirectional optical-flow warping with 2-step midpoint flow refinement +
 //         occlusion-aware forward/backward consistency weights (vis0 / vis1)
-// Mode 1: Macroblock velocity-advection Datamosh accumulator
+// Mode 1: Continuous motion feedback. Mode 2: block tear. Internal mode 3: block search.
 
 #include "compkit_common.hlsli"
 
@@ -17,7 +17,12 @@ cbuffer CBFlowRetimeMosh : register(b0) {
     uint  g_has_prev;
     uint  g_has_bidir;
     float g_pad1;
-    float g_pad2;
+    int g_profile;
+    float2 g_pan, g_center;
+    float2 g_basis;
+    float g_mix, g_amplitude;
+    float g_phase, g_cycles, g_zoom, g_seed;
+    uint g_slot, g_used, g_capacity, g_hold;
 };
 
 Texture2D<float4>   g_curr_color : register(t0);
@@ -26,9 +31,20 @@ Texture2D<float2>   g_flow_1to0  : register(t2); // curr -> prev: prev(p - v_1to
 Texture2D<float>    g_conf_1to0  : register(t3);
 Texture2D<float2>   g_flow_0to1  : register(t4); // prev -> curr: curr(p - v_0to1) ~= prev(p)
 Texture2D<float>    g_conf_0to1  : register(t5);
+Texture2D<float4>   g_aux        : register(t6); // Original predecessor (flow) or macroblock predictions
+Texture2DArray<float2> g_past : register(t7);
+RWTexture2DArray<float2> g_record : register(u2);
 SamplerState        g_samp_lin   : register(s0);
 
 RWTexture2D<float4> g_dst_color  : register(u0);
+RWTexture2D<float4> g_history    : register(u1);
+
+void emit_mosh(uint2 pixel, float4 color, float4 current) {
+    color = au2_sanitize_hdr_color(color);
+    if (color.a < 1e-5 && current.a > 0) color = current;
+    g_dst_color[pixel] = lerp(current, color, saturate(g_mix));
+    g_history[pixel] = color;
+}
 
 float in_bounds_mask(float2 uv) {
     return step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
@@ -44,7 +60,7 @@ float hash_block(uint2 p, uint epoch) {
     x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu;
     return float(x ^ (x>>16)) * (1.0/4294967296.0);
 }
-float2 match_block(uint2 tile, int size) {
+float4 match_block(uint2 tile, int size) {
     int2 high = int2(g_width,g_height)-1;
     float src[16];
     int2 pts[16];
@@ -74,17 +90,167 @@ float2 match_block(uint2 tile, int size) {
         uint t=uint(g_pad1)/3;
         v=round(float2(hash_block(tile,t),hash_block(tile.yx+17,t)) * 4-2)*size;
     }
-    return length(v)<g_motion_thresh ? float2(0,0) : v;
+    float mismatch = smoothstep(.25, 2.25, cost);
+    return float4(length(v)<g_motion_thresh ? float2(0,0) : v, mismatch, 1);
+}
+
+// Motion field processing. All offsets are forward motion in receiver pixels.
+static const float TAU_MOSH = 6.28318530718;
+
+float2 gated(float2 v) {
+    v = au2_sanitize_vec2(v);
+    return v * smoothstep(g_motion_thresh, g_motion_thresh+.35, length(v));
+}
+
+float2 flow_at(float2 uv) {
+    return gated(g_flow_1to0.SampleLevel(g_samp_lin,uv,0));
+}
+
+// 12..15: independent tiles, horizontal runs, column drops and intermittent bursts.
+float2 scatter(float2 p) {
+    uint2 tile = uint2(p / g_block_size);
+    uint epoch = uint(g_pad1) / max(g_hold,1u) + 65537u * uint(g_seed);
+    if (g_profile == 13) tile.x /= 8u;
+    if (g_profile == 14) tile.y /= 8u;
+    float2 r = 2*float2(hash_block(tile,epoch),hash_block(tile.yx+71,epoch+5))-1;
+    if (g_profile == 13) r.y = 0;
+    if (g_profile == 14) r.x = 0;
+    if (g_profile == 15) {
+        float burst = hash_block(tile/3u,epoch+11);
+        r = burst < .65 ? 0 : round(r*4)*burst;
+    }
+    return g_amplitude*r;
+}
+
+// 16..27: weight vector components by position, optionally suppress the other axis.
+float2 spatial_flow(float2 v, float2 uv) {
+    int id = g_profile - 16;
+    if (id < 8) {
+        float2 w = (id >= 4) ? 1-uv : uv;
+        float keep = (id & 1) ? 0 : 1;
+        return v * ((id & 2) ? float2(keep,w.y) : float2(w.x,keep));
+    }
+    return v * float2((id==9 || id==11) ? 1-uv.x : uv.x,
+                      (id==9 || id==10) ? 1-uv.y : uv.y);
+}
+
+float2 average_flow(float2 v, float2 uv, float2 inv_dim) {
+    if (g_profile == 28) return .5*(v.x+v.y).xx;
+    if (g_profile>=33 && g_profile<=36) {
+        int count = g_profile-32;
+        float2 diff = g_block_size*inv_dim;
+        float2 total = v+flow_at(uv-float2(diff.x,0));
+        if (count>=2) total+=flow_at(uv+float2(diff.x,0));
+        if (count>=3) total+=flow_at(uv-float2(0,diff.y));
+        if (count>=4) total+=flow_at(uv+float2(0,diff.y));
+        return total/(count+1);
+    }
+    if (g_used == 0) return v;
+    float2 sum = 0;
+    [loop] for (uint i=1; i<=g_used; ++i) {
+        uint layer = (g_slot + g_capacity - i) % max(1u,g_capacity);
+        sum += gated(g_past.SampleLevel(g_samp_lin,float3(uv,layer),0));
+    }
+    return g_profile<33 ? sum/float(g_used) : v+sum;
+}
+
+// 40..44: reflect both the address and the direction of motion.
+float2 mirror_flow(float2 uv) {
+    bool flipX = g_profile==40 || (g_profile==41 && uv.x>.5) || (g_profile==42 && uv.x<.5);
+    bool flipY = (g_profile==43 && uv.y>.5) || (g_profile==44 && uv.y<.5);
+    float2 signXY = float2(flipX ? -1 : 1, flipY ? -1 : 1);
+    return flow_at(.5+(uv-.5)*signXY)*signXY;
+}
+
+float2 sweep_flow(float2 v, float2 uv) {
+    bool horizontal = g_profile < 47;
+    float dir = (g_profile & 1) ? 1 : -1;
+    float pos = horizontal ? uv.x : uv.y;
+    float distance = frac(pos*dir - g_phase + .5)-.5;
+    float band = 1-smoothstep(.02,.25,abs(distance));
+    float2 push = horizontal ? float2(dir,0) : float2(0,dir);
+    return (v+push*g_amplitude)*band;
+}
+// 49..74: axial waves, envelopes, tapered waves and quadrature.
+float2 wave_flow(float2 v, float2 uv) {
+    int id = g_profile-49;
+    float2 a = TAU_MOSH*(uv.yx*g_cycles+g_phase);
+    if (id<16) {
+        bool x = (id & 2)==0;
+        float t = x ? uv.x : uv.y;
+        float theta = x ? a.x : a.y;
+        float middle = sin(TAU_MOSH*.5*t);
+        float outside = 1-middle;
+        float wave = sin(theta);
+        if (id<4) wave *= middle;
+        else if (id<8) wave *= outside;
+        else if (id<12) wave = abs(wave)*outside;
+        else wave = sin(theta-TAU_MOSH*g_phase)*cos(TAU_MOSH*g_phase);
+        float keep = (id & 1) ? 0 : 1;
+        return x ? float2(v.x+wave*g_amplitude,v.y*keep)
+                 : float2(v.x*keep,v.y+wave*g_amplitude);
+    }
+    if (id==16) return v+g_amplitude*sin(a);
+    if (id>=24) return v+g_amplitude*(id==24 ? float2(cos(a.x),sin(a.y)) : float2(sin(a.x),cos(a.y)));
+    uint variant = uint(id-17);
+    float taper = variant%3u==0 ? uv.x : (variant%3u==1 ? 1-uv.x : sin(uv.x*TAU_MOSH*.5));
+    float wave = sin(a.x)*taper;
+    if (variant>=3) wave = sin(a.x+taper*TAU_MOSH)*taper*taper;
+    if (variant==6) wave = sin(a.x+sin(uv.x*TAU_MOSH))*sin(uv.x*TAU_MOSH);
+    return v+float2(g_amplitude*wave,0);
+}
+
+float2 history_position(float2 p, float2 inv_dim) {
+    if (g_profile == 6) return p;
+    if (g_profile >= 1 && g_profile <= 4) {
+        float2 d=p-g_center-g_pan;
+        return g_center+float2(dot(d,g_basis),dot(d,float2(-g_basis.y,g_basis.x)));
+    }
+    if (g_profile == 10) {
+        float mag = clamp(1+g_zoom*g_advect_scale*sin(TAU_MOSH*g_phase),.1,13);
+        return g_center+(p-g_center)/mag;
+    }
+    if (g_profile == 11) {
+        // Invert a pair of elementary shears in reverse order. No singular matrices.
+        p.y -= g_pan.y*(p.x-g_center.x)*inv_dim.x*2;
+        p.x -= g_pan.x*(p.y-g_center.y)*inv_dim.y*2;
+        return p;
+    }
+    if (g_profile>=12 && g_profile<=15) return p-g_advect_scale*scatter(p);
+    float2 uv = p*inv_dim;
+    if (g_profile>=40 && g_profile<=44) return p-g_advect_scale*mirror_flow(uv);
+    float2 v = gated(g_flow_1to0.Load(int3(int2(p),0)));
+    if (g_profile == 5) v = -v;
+    if (g_profile>=7 && g_profile<=9) {
+        float2 axes = float2(g_profile==8 ? 0 : 1, g_profile==9 ? 0 : 1);
+        return p-axes*(g_pan+v*g_advect_scale);
+    }
+    if (g_profile>=16 && g_profile<=27) v = spatial_flow(v,uv);
+    else if (g_profile>=28 && g_profile<=39) v = average_flow(v,uv,inv_dim);
+    else if (g_profile>=45 && g_profile<=48) v = sweep_flow(v,uv);
+    else if (g_profile>=49 && g_profile<=74) v = wave_flow(v,uv);
+    // 0 and 75 use the measured flow directly (object or donor).
+    return p-v*g_advect_scale;
 }
 
 [numthreads(16, 16, 1)]
 void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
     if (gid.x >= g_width || gid.y >= g_height) return;
 
+    if (g_mode==4u) {
+        float2 uv = (float2(gid.xy)+.5)/float2(g_width,g_height);
+        g_record[uint3(gid.xy,g_slot)] = au2_sanitize_vec2(g_flow_1to0.SampleLevel(g_samp_lin,uv,0));
+        return;
+    }
+    if (g_mode==5u) {
+        float2 uv = (float2(gid.xy)+.5)/float2(g_width,g_height);
+        g_dst_color[gid.xy] = au2_sanitize_hdr_color(g_curr_color.SampleLevel(g_samp_lin,uv,0));
+        return;
+    }
     if (g_mode==3u) {
         uint block=max(8u,uint(g_block_size));
         if(all(gid.xy*block<uint2(g_width,g_height)))
-            g_dst_color[gid.xy]=float4(match_block(gid.xy,int(block)),0,1);
+            g_dst_color[gid.xy]=match_block(gid.xy,int(block));
         return;
     }
     int cx = (int)gid.x;
@@ -200,42 +366,28 @@ void cs_flow_retime_mosh(uint3 gid : SV_DispatchThreadID) {
         uint2 tile=gid.xy/size;
         uint epoch=uint(g_pad1)/3;
         float gate=hash_block(tile,epoch);
-        float2 mv=g_flow_1to0.Load(int3(tile,0));
+        float4 prediction=g_aux.Load(int3(tile,0));
+        float2 mv=prediction.xy;
         float strength=g_advect_scale;
         if (gate<.14) mv=0;
-        else if (gate>.74) {
-            int dx=(hash_block(uint2(0,tile.y),epoch)<.5 ? -1 : 1)*int(size);
-            mv.x+=dx*saturate(length(mv)*.5);
+        else {
+            float row=hash_block(uint2(tile.x/8u,tile.y),epoch);
+            if (row>.72 || gate>.78) {
+                float kick = row>.72 ? (row>.86 ? 1 : -1) : (gate>.89 ? 1 : -1);
+                mv.x += kick * size * (1 + 2 * prediction.z) * saturate(length(mv)*.5);
+            }
         }
         int2 src=clamp(int2(gid.xy)+int2(round(mv*strength)),0,int2(g_width,g_height)-1);
         float4 pred=au2_sanitize_hdr_color(g_prev_color.Load(int3(src,0)));
         float refresh=saturate(g_refresh_rate);
         bool intra=hash_block(tile+197,uint(g_pad1))<refresh;
-        g_dst_color[gid.xy]=(intra || refresh>=1) ? c_curr : pred;
+        emit_mosh(gid.xy, (intra || refresh>=1) ? c_curr : pred, c_curr);
         return;
     }
 
-    // Mode 1: Datamosh Macroblock Velocity Advection
-    uint blk = (uint)clamp(round(g_block_size), 1.0, 64.0);
-    int  fx  = cx;
-    int  fy  = cy;
-    if (blk > 1u) {
-        uint bx = (gid.x / blk) * blk + (blk >> 1u);
-        uint by = (gid.y / blk) * blk + (blk >> 1u);
-        fx = min((int)bx, max((int)g_width  - 1, 0));
-        fy = min((int)by, max((int)g_height - 1, 0));
-    }
-
-    float2 v_mosh = au2_sanitize_vec2(g_flow_1to0.Load(int3(fx, fy, 0)));
-    float  v_mag  = length(v_mosh);
-    if (v_mag < g_motion_thresh) {
-        v_mosh = float2(0.0, 0.0);
-    }
-
-    float2 adv_uv = (p_c - v_mosh * g_advect_scale) * inv_dim;
-    float4 c_adv  = au2_sanitize_hdr_color(g_prev_color.SampleLevel(g_samp_lin, adv_uv, 0.0));
-
-    float refresh = saturate(g_refresh_rate);
-    float4 out_m  = lerp(c_adv, c_curr, refresh);
-    g_dst_color[gid.xy] = au2_sanitize_hdr_color(out_m);
+    float2 q = history_position(p_c,inv_dim);
+    // Reflect the predictor at the border, without clamped color streaks.
+    float2 uv=1-abs(frac(q*inv_dim*.5)*2-1);
+    float4 prior=au2_sanitize_hdr_color(g_prev_color.SampleLevel(g_samp_lin,uv,0));
+    emit_mosh(gid.xy,lerp(prior,c_curr,saturate(g_refresh_rate)),c_curr);
 }

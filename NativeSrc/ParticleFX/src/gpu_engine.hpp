@@ -2,6 +2,7 @@
 
 #include "common_volfx.hpp"
 #include "command_queue.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
 namespace aul2box_bus {
@@ -17,13 +18,13 @@ using aul2box_bus::D3D11StateGuard;
 // - NEVER stores a persistent ID3D11DeviceContext* across calls
 // - NEVER releases D3D11 COM objects in DllMain or static destructors
 // - Deterministic timeline scrubbing up to 1M particles via zero-stall GPU compressed FP16 snapshot ring
-// - 4-Pass 4-Bit (16-Bit Key) GPU Histogram Radix Sort
+// - 4-bit stable radix passes over 16-, 24- and 32-bit GPU keys
 // - Live input-layer RGB+Alpha GPU active-pixel emission & 3D Depth-Buffer Collision
 // - Dynamic 128^2..256^2 GPU 2D MLS-MPM with live RGB pixel-melting
 // - Half-resolution depth/opacity-aware bilateral-upsampled volumetric clouds
 class VolGpuEngine {
 public:
-    static constexpr uint32_t kShaderCount         = 28u;
+    static constexpr uint32_t kShaderCount         = 38u; // Includes five lazily created draw shaders.
     static constexpr uint32_t kDynamicCbBytes      = 4096u;
     static constexpr size_t   kMaxParticleSims     = 8u;
     static constexpr uint32_t kGpuParticleBytes    = 64u;
@@ -42,7 +43,9 @@ public:
     VolGpuEngine(const VolGpuEngine&) = delete;
     VolGpuEngine& operator=(const VolGpuEngine&) = delete;
 
-    bool execute_command(ID3D11Texture2D* obj_tex, int frame, double obj_time, const VolCommand& cmd);
+    bool execute_command(ID3D11Texture2D* obj_tex, int frame, double obj_time, const VolCommand& cmd,
+                         FILTER_PROC_VIDEO* video = nullptr, const Aul2ParticleStage* stage = nullptr,
+                         bool* drawn = nullptr);
 
     void release_sim(int64_t sim_id);
 
@@ -54,6 +57,7 @@ public:
 
     // Bus SDK v2 AOV metadata query
     bool get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
+    bool acquire_foreground(ID3D11Device*, const Aul2RenderStamp*, int32_t, Aul2ParticleForeground*) const;
 
     void shutdown();
 
@@ -70,6 +74,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    rtv;
         uint32_t    width     = 0;
         uint32_t    height    = 0;
+        uint32_t    mip_levels = 1;
         DXGI_FORMAT format    = DXGI_FORMAT_UNKNOWN;
         uint64_t    bytes     = 0;
         uint64_t    last_tick = 0;
@@ -81,11 +86,20 @@ private:
         ScopedTex() = default;
         explicit ScopedTex(PoolTexture* p) noexcept : m_ptr(p) {}
         ~ScopedTex() noexcept { release(); }
-        ScopedTex(ScopedTex&& o) noexcept : m_ptr(o.m_ptr) { o.m_ptr = nullptr; }
+        ScopedTex(ScopedTex&& o) noexcept { *this = std::move(o); }
+        explicit ScopedTex(aul2box::SurfaceLease&& slot) noexcept : m_lease(std::move(slot)) {
+            m_borrowed.tex=m_lease->texture;
+            m_borrowed.srv=m_lease->srv;
+            m_borrowed.uav=m_lease->uav;
+            m_borrowed.rtv=m_lease.rtv();
+            m_ptr=&m_borrowed;
+        }
         ScopedTex& operator=(ScopedTex&& o) noexcept {
             if (this != &o) {
                 release();
-                m_ptr = o.m_ptr;
+                m_lease=std::move(o.m_lease);
+                m_borrowed=std::move(o.m_borrowed);
+                m_ptr=o.m_ptr==&o.m_borrowed ? &m_borrowed : o.m_ptr;
                 o.m_ptr = nullptr;
             }
             return *this;
@@ -95,7 +109,10 @@ private:
 
         void release() noexcept {
             if (m_ptr) {
-                m_ptr->in_use = false;
+                if (m_ptr==&m_borrowed) {
+                    m_borrowed={};
+                    m_lease.reset();
+                } else m_ptr->in_use = false;
                 m_ptr = nullptr;
             }
         }
@@ -104,11 +121,16 @@ private:
         explicit operator bool() const noexcept { return m_ptr != nullptr; }
 
     private:
+        aul2box::SurfaceLease m_lease;
+        PoolTexture m_borrowed;
         PoolTexture* m_ptr = nullptr;
     };
 
     struct GpuSnapshotSlot {
         int      frame = -1;
+        bool     contact_volume = false;
+        uint64_t contact_prefix = 0;
+        int64_t  contact_anchor = -1; // Negative for legacy particle / MPM snapshots.
         uint64_t bytes = 0;
         Microsoft::WRL::ComPtr<ID3D11Buffer>              buf;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  srv;
@@ -133,6 +155,8 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  pt_srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> pt_uav;
 
+        bool contact_slots_pinned = false;
+
         // Ping-pong sort buffers + radix sort histogram/spine buffers
         Microsoft::WRL::ComPtr<ID3D11Buffer>              sort_buf[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  sort_srv[2];
@@ -145,6 +169,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11Buffer>              radix_blk_buf;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  radix_blk_srv;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> radix_blk_uav;
+        Microsoft::WRL::ComPtr<ID3D11Buffer>              radix_cb[8];
         bool                                              radix_ready = false;
 
         std::vector<GpuSnapshotSlot> snapshots;
@@ -190,7 +215,7 @@ private:
     void evict_vram_to_budget_locked(uint64_t incoming_bytes);
     bool ensure_emit_collector_locked();
 
-    ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt);
+    ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt, bool panorama = false, bool render = false);
     bool update_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t bytes);
 
     ParticleSimState* get_or_create_sim_locked(int64_t sim_id, uint32_t count);
@@ -218,6 +243,8 @@ private:
 
     ExternalDepthRef discover_external_depth_srv_locked(ID3D11Device* dev) const noexcept;
 
+    bool run_grid_locked(ID3D11DeviceContext*, D3D11StateGuard&, FILTER_PROC_VIDEO*,
+                         ID3D11Texture2D*, D3D11_TEXTURE2D_DESC&, ParticleField, int&);
     bool run_particles_locked(
         ID3D11Device* dev,
         ID3D11DeviceContext* ctx,
@@ -227,13 +254,16 @@ private:
         int frame,
         double obj_time,
         const ParticleParams& p,
-        int& out_draws);
+        int& out_draws, const Aul2ParticleStage* stage, bool* drawn);
 
     bool run_radix_sort_locked(
         ID3D11DeviceContext* ctx,
         D3D11StateGuard& guard,
         ParticleSimState& sim,
-        int& out_draws);
+        int& out_draws,
+        uint32_t passes = 4u,
+        ID3D11Buffer* indirect = nullptr,
+        uint32_t offset = 0u);
 
     bool run_vol_clouds_locked(
         ID3D11Device* dev,
@@ -301,6 +331,7 @@ private:
     bool                                              m_device_ready = false;
     Microsoft::WRL::ComPtr<ID3D11Buffer>              m_cb_dynamic;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_linear_clamp;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_panorama;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>     m_rs_cull_none;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_ds_disabled;
     Microsoft::WRL::ComPtr<ID3D11BlendState>          m_bs_additive_hdr;
@@ -324,15 +355,37 @@ private:
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_init;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_field;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_hash, m_cs_contact, m_cs_advance;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ranges, m_cs_spread, m_cs_continue;
+    Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_schedule, m_cs_tail;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_buckets, m_impulses;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_contact_args;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_contact_args_uav;
     uint32_t m_collision_capacity{};
+    uint64_t release_contact_scratch_locked();
+    bool run_contact_step_locked(ID3D11DeviceContext*, D3D11StateGuard&, ParticleSimState&, const ParticleField&,
+                                 ID3D11ShaderResourceView*, ID3D11UnorderedAccessView* const*, int&);
+    bool run_field_locked(ID3D11DeviceContext*, D3D11StateGuard&, ParticleSimState&, const ParticleField&,
+                          ID3D11ShaderResourceView*, const FieldHistory*, bool, int&);
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_layer_depth;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState>   m_layer_test;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_layer_depth_srv, m_layer_color_srv;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_layer_color;
+    Aul2ParticleForeground m_foreground{};
     Aul2RenderStamp m_layer_stamp{};
+    int32_t m_layer_index = -1;
+    bool m_layer_shared = false;
+    uint64_t release_layer_targets_locked() noexcept;
     uint32_t m_layer_width{}, m_layer_height{};
-    bool prepare_field_buffers(ID3D11Device*, ID3D11DeviceContext*, ParticleField&);
+    bool prepare_field_buffers(ID3D11Device*, ParticleField&);
+    bool prepare_field_depth(ID3D11Device*, ID3D11DeviceContext*, const ParticleField&);
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_field;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_field;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_grid;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_grid;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_field_overlay;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_field_scene;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_field_scene;
+    Microsoft::WRL::ComPtr<ID3D11Buffer>              m_field_view;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_cells_srv;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_cells_uav;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_pt_layer_collect;

@@ -194,11 +194,49 @@ float3 apply_tonemap_linear(float3 hdr_rgb, uint mode) {
 #include "scene_trace.hlsli"
 #endif
 
+float3 pbr_unit(float3 v,float3 fallback) {
+    float len2=dot(v,v);
+    return len2>1e-16 && s3d_isfinite1(len2) ? v*rsqrt(len2) : fallback;
+}
+
+float3 pbr_tangent(float3 t,float3 n) {
+    float3 orthogonal=t-n*dot(t,n);
+    float len2=dot(orthogonal,orthogonal);
+    if (len2>1e-16 && s3d_isfinite1(len2)) return orthogonal*rsqrt(len2);
+    float3 axis=abs(n.z)<.95 ? float3(0,0,1) : float3(0,1,0);
+    return normalize(cross(axis,n));
+}
+
+// Charlie cloth distribution with the same fixed 0.5 sheen roughness
+// as the software material. The visibility fit is evaluated symmetrically.
+float cloth_visibility_log(float x) {
+    return 22.4916 / (1.0 + 3.70349 * pow(max(x,1e-4),.190675)) - 1.80168*x - 4.45532;
+}
+float cloth_lambda(float mu) {
+    float f=cloth_visibility_log(min(mu,1.0-mu));
+    return exp(mu<0.5 ? f : 2.0*cloth_visibility_log(.5)-f);
+}
+
+// Smooth 3D value noise has no UV seams. Surface gradients lock bumps to
+// the mesh even when non-uniformly scaled, posed or viewed from behind.
+float weave_value(float3 p) {
+    float3 cell=floor(p);
+    float3 f=frac(p);
+    f=f*f*(3-2*f);
+    float n=dot(cell,float3(1,157,113));
+    float4 a=frac(sin(n+float4(0,1,157,158))*43758.5453);
+    float4 b=frac(sin(n+float4(113,114,270,271))*43758.5453);
+    float4 v=lerp(a,b,f.z);
+    float2 u=lerp(v.xz,v.yw,f.x);
+    return lerp(u.x,u.y,f.y);
+}
+
 PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint frame_idx) {
     PixelOutMRT pout = (PixelOutMRT)0;
     float4 albedo_sample = g_tex_albedo.Sample(g_samp_pbr, pin.uv);
-    float3 albedo_lin = (g_mat_flags.x != 0u) ? s3d_srgb_to_linear(albedo_sample.rgb) : float3(1.0, 1.0, 1.0);
-    float  alpha      = g_base_color.a * ((g_mat_flags.x != 0u) ? albedo_sample.a : 1.0) * pin.color.a;
+    bool has_albedo=(g_mat_flags.x&1u)!=0;
+    float3 albedo_lin = has_albedo ? s3d_srgb_to_linear(albedo_sample.rgb) : float3(1.0, 1.0, 1.0);
+    float  alpha      = g_base_color.a * (has_albedo ? albedo_sample.a : 1.0) * pin.color.a;
 
     if (g_emissive_alpha.w > 0.001 && alpha < g_emissive_alpha.w) {
         discard;
@@ -217,8 +255,9 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
     float3 emissive_tex = (g_mat_flags.w != 0u) ? s3d_srgb_to_linear(g_tex_emissive.Sample(g_samp_pbr, pin.uv).rgb) : float3(1.0, 1.0, 1.0);
     float3 emissive = g_emissive_alpha.rgb * emissive_tex;
 
-    float3 T = normalize(pin.world_tangent.xyz - N_geom * dot(pin.world_tangent.xyz, N_geom));
-    float3 B = cross(N_geom, T) * pin.world_tangent.w;
+    float3 T = pbr_tangent(pin.world_tangent.xyz,N_geom);
+    float handedness=pin.world_tangent.w<0 ? -1 : 1;
+    float3 B = cross(N_geom, T) * handedness;
 
     float3 N = N_geom;
     if (g_mat_flags.y != 0u && g_pbr_factors.w > 1e-4) {
@@ -226,12 +265,27 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
         n_ts.xy *= g_pbr_factors.w;
         float nz_sq = max(1.0 - dot(n_ts.xy, n_ts.xy), 0.01);
         n_ts.z = sqrt(nz_sq);
-        N = normalize(T * n_ts.x + B * n_ts.y + N_geom * n_ts.z);
-        T = normalize(T - N * dot(T, N));
-        B = cross(N, T) * pin.world_tangent.w;
+        N = pbr_unit(T * n_ts.x + B * n_ts.y + N_geom * n_ts.z,N_geom);
+        T = pbr_tangent(T,N);
+        B = cross(N, T) * handedness;
     }
 
-    float3 V     = normalize(g_camera_pos.xyz - pin.world_pos);
+    if (g_detail.y>0) {
+        float3 p=pin.object_pos*12;
+        float footprint=max(length(ddx(p)),length(ddy(p)));
+        float fade=1-smoothstep(.35,1.25,footprint);
+        float h=weave_value(p);
+        float3 dx=ddx(pin.world_pos), dy=ddy(pin.world_pos);
+        float3 bx=cross(dy,N), by=cross(N,dx);
+        float det=dot(dx,bx);
+        float3 grad=ddx(h)*bx+ddy(h)*by;
+        float pxScale=sqrt(max(length(dx)*length(dy),1e-16));
+        float gain=fade*g_detail.y*pxScale/max(footprint,1e-5);
+        if (abs(det)>1e-14) N=pbr_unit(N-grad*(gain/det),N);
+        T=pbr_tangent(T,N);
+        B=cross(N,T)*handedness;
+    }
+    float3 V     = pbr_unit(g_camera_pos.xyz - pin.world_pos,N);
     float  NdotV = max(dot(N, V), 1e-4);
     float  TdotV = dot(T, V);
     float  BdotV = dot(B, V);
@@ -245,13 +299,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 #ifdef MESH3D_SCENE
     if ((g_mat_flags.x&2u)!=0 && g_wire_color.x>0) {
         float f=(g_wire_color.y-1)/(g_wire_color.y+1);
-        f0_dielectric=lerp(f0_dielectric,f*f,g_wire_color.x);
-    }
-#endif
-#ifdef MESH3D_SCENE
-    if ((g_mat_flags.x&2u)!=0 && g_wire_color.x>0) {
-        float ratio=(g_wire_color.y-1)/(g_wire_color.y+1);
-        f0_dielectric=ratio*ratio;
+        f0_dielectric=lerp(f0_dielectric,f*f,saturate(g_wire_color.x));
     }
     float3 envContribution=0;
 #endif
@@ -327,7 +375,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 #endif
         }
 
-        float3 H     = normalize(V + L);
+        float3 H     = pbr_unit(V+L,N);
         float  NdotH = max(dot(N, H), 0.0);
         float  LdotH = max(dot(L, H), 0.0);
         float  TdotH = dot(T, H);
@@ -349,6 +397,12 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
         float3 Fd = diff_albedo * fd * (1.0 - F_base);
 
         float3 brdf = Fd + Fr;
+        if (g_detail.x>0) {
+            float sin2=max(1-NdotH*NdotH,.0078125);
+            float Dcloth=(3.0/3.14159265)*sin2*sin2;
+            float Vcloth=rcp(4*NdotV*NdotL*(1+cloth_lambda(NdotV)+cloth_lambda(NdotL))+1e-5);
+            brdf+=g_detail.x*Dcloth*Vcloth;
+        }
 
         if (clearcoat > 0.001) {
             float  Dc = D_GGX_Iso(NdotH, coat_a);
@@ -407,7 +461,12 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 
     float3 hdr_rgb   = Lo * max(g_camera_pos.w, 0.0);
     uint   tm_mode   = (uint)(g_ibl_params.w + 0.5);
-    float3 final_rgb = apply_tonemap_linear(hdr_rgb, tm_mode);
+    float3 final_rgb;
+    // Fractional AgX looks mix the two scene-linear display transforms.
+    if (g_ibl_params.w>1 && g_ibl_params.w<2)
+        final_rgb=lerp(au2_tonemap_agx_linear(hdr_rgb,false),au2_tonemap_agx_linear(hdr_rgb,true),g_ibl_params.w-1);
+    else
+        final_rgb=apply_tonemap_linear(hdr_rgb,tm_mode);
     if (tm_mode != 0u) {
         float dither = au2_tri_pdf(au2_ign_temporal(pin.clip_pos.xy, frame_idx)) * (1.0 / 2048.0);
         final_rgb = saturate(final_rgb + dither);
@@ -425,7 +484,7 @@ PixelOutMRT shade_model(MainVSOut pin, bool is_front_face, float3 N_geom, uint f
 PixelOutMRT psmain(MainVSOut pin, bool is_front_face : SV_IsFrontFace) {
     PixelOutMRT pout;
 
-    float3 N_geom = normalize(pin.world_normal);
+    float3 N_geom = pbr_unit(pin.world_normal,float3(0,0,1));
     if (!is_front_face) {
         N_geom = -N_geom;
     }
@@ -472,7 +531,7 @@ struct WeightedOutput {
 };
 
 WeightedOutput ps_weighted(MainVSOut pin, bool front : SV_IsFrontFace) {
-    float3 normal = normalize(pin.world_normal) * (front ? 1.0 : -1.0);
+    float3 normal = pbr_unit(pin.world_normal,float3(0,0,1)) * (front ? 1.0 : -1.0);
     PixelOutMRT fragment = shade_model(pin, front, normal, (uint)max(g_render_params.y, 0.0));
     float alpha = saturate(fragment.color.a);
     float weight = max(0.001, (0.05 + 0.95*alpha*alpha) / (1.0 + abs(pin.view_depth_p.x)));
@@ -492,7 +551,7 @@ RWStructuredBuffer<Layer> layers : register(u1);
 void ps_collect(MainVSOut pin, bool front : SV_IsFrontFace, uint sample_id : SV_SampleIndex) {
     uint2 pixel=uint2(pin.clip_pos.xy);
     if (any(pixel-origin>=extent)) return;
-    float3 normal=normalize(pin.world_normal)*(front ? 1.0:-1.0);
+    float3 normal=pbr_unit(pin.world_normal,float3(0,0,1))*(front ? 1.0:-1.0);
     PixelOutMRT fragment=shade_model(pin,front,normal,(uint)max(g_render_params.y,0.0));
     if (fragment.color.a<=0.0) return;
     uint slot;

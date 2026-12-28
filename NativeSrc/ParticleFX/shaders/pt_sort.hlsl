@@ -1,5 +1,4 @@
-// ParticleFX.aux2 - Fast 4-Pass 4-Bit (16-Bit Key) GPU Histogram Radix Sort (cs_5_0)
-// Replaces 210-pass O(N log^2 N) Bitonic Sort with 16-dispatch O(N) stable Radix Sort up to 1,048,576 particles!
+// Four bits per pass, stable for 16/24/32-bit keys up to 1,048,576 entries.
 //  - cs_radix_hist        : 256-elem tile 16-bucket LDS histogram -> bucket-major g_hist[b * num_groups + g]
 //  - cs_radix_scan_blocks : 256-elem block exclusive prefix scan + block total emission
 //  - cs_radix_scan_spine  : Single-group exclusive prefix scan over up to 256 block totals (covers full 1M particles!)
@@ -7,13 +6,10 @@
 
 #include "vol_common.hlsli"
 
-StructuredBuffer<SortEntry>   g_sort_in    : register(t0);
-StructuredBuffer<uint>        g_hist_in    : register(t1);
-StructuredBuffer<uint>        g_blocks_in  : register(t2);
-
 RWStructuredBuffer<SortEntry> g_sort_out   : register(u0);
 RWStructuredBuffer<uint>      g_hist_rw    : register(u1);
 RWStructuredBuffer<uint>      g_blocks_rw  : register(u2);
+RWStructuredBuffer<SortEntry> g_sort_in    : register(u3);
 
 cbuffer CBRadixSort : register(b0) {
     uint count;
@@ -75,7 +71,7 @@ void cs_radix_scan_blocks(uint3 dtid : SV_DispatchThreadID, uint3 gtid : SV_Grou
         g_hist_rw[i] = excl;
     }
     if (t == 255u && gid.x < num_scan_blocks) {
-        g_blocks_rw[gid.x] = incl;
+        g_blocks_rw[gid.x] = num_scan_blocks>1u ? incl : 0u;
     }
 }
 
@@ -114,7 +110,7 @@ void cs_radix_scatter(uint3 dtid : SV_DispatchThreadID, uint3 gtid : SV_GroupThr
     uint t = gtid.x;
     if (t < 16u && gid.x < num_groups) {
         uint h_idx = t * num_groups + gid.x;
-        gs_hist[t] = g_hist_in[h_idx] + g_blocks_in[h_idx >> 8u];
+        gs_hist[t] = g_hist_rw[h_idx] + g_blocks_rw[h_idx >> 8u];
     }
 
     uint idx = gid.x * 256u + t;

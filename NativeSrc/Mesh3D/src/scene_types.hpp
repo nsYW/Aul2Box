@@ -212,6 +212,10 @@ struct RenderRequest {
     // an identity only and is never dereferenced outside the callback.
     uintptr_t scene_camera = 0;
     int scene_layer = 0;
+    bool media_plane = false; // Internal two-triangle gather only.
+    bool media_split = false; // Keep adjoining pieces clamped at their shared edge.
+    int media_prior = -1;
+    UINT media_width=0,media_height=0;
     bool trace_scene=false;
     bool script_camera = false;
     bool camera_in_pixels = false;
@@ -287,6 +291,11 @@ struct RenderRequest {
     float ao_radius       = 0.45f;  // XeGTAO world-space radius
 
     int   tonemap_mode   = 2;    // 0=Linear HDR, 1=AgX Linear, 2=AgX Punchy Linear, 3=Khronos Neutral Linear, 4=ACES Linear
+    float script_rotation[4]{0,0,0,1};
+    float script_scale[3]{1,1,1};
+    float sheen{}, bump{};
+    float agx_punchy     = 0.0f;
+    bool  opaque_background = false;
     float exposure_ev    = 0.0f;
 
     int   frame_index    = 0;

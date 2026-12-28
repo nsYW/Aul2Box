@@ -141,18 +141,20 @@ float4 ps_utl_pxscale(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -227,12 +229,12 @@ if not resized_native then
     obj.clearbuffer("object", dw, dh)
     if has_ps then
         local samp_m = (interp_m == 0) and "dot" or "clamp"
-        obj.pixelshader("ps_utl_pxscale", "object", "cache:aul2_px_src", {
+        _ablast(obj,"ps_utl_pxscale", "object", "cache:aul2_px_src", {
             eff_sx, eff_sy, interp_m, show_grid, grid_a, grid_w, gr, gg, gb, w, h, 0.0
         }, "copy", samp_m)
     end
 elseif show_grid > 0.5 and has_ps then
-    obj.pixelshader("ps_utl_pxscale", "object", "object", {
+    _ablast(obj,"ps_utl_pxscale", "object", "object", {
         eff_sx, eff_sy, 0.0, 1.0, grid_a, grid_w, gr, gg, gb, dw, dh, 0.0
     }, "copy", "dot")
 end
@@ -438,6 +440,9 @@ float4 ps_utl_cropflip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_floor = math.floor
@@ -509,7 +514,7 @@ local dh = math_max(1, math_min(8192, math_floor(h - ct - cb + 0.5)))
 if (has_crop or fh > 0.5 or fv > 0.5) and has_ps then
     obj.copybuffer("cache:aul2_crop_src", "object")
     obj.clearbuffer("object", dw, dh)
-    obj.pixelshader("ps_utl_cropflip", "object", "cache:aul2_crop_src", { w, h, cl, cr, ct, cb, fh, fv, pad_edge, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_utl_cropflip", "object", "cache:aul2_crop_src", { w, h, cl, cr, ct, cb, fh, fv, pad_edge, 0.0, 0.0, 0.0 }, "copy", "clamp")
     w, h = dw, dh
 end
 
@@ -642,13 +647,11 @@ local str_format = string.format
 local str_lower  = string.lower
 local str_upper  = string.upper
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1182,6 +1185,10 @@ float4 ps_utl_strobe(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and sp_sub == 1 then
@@ -1197,13 +1204,11 @@ local math_min   = math.min
 local str_byte   = string.byte
 local str_format = string.format
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1319,7 +1324,7 @@ if sub5 == 0 then
         _G._AU2_HOLD_META[slot_id] = { q = q_frame, w = w, h = h }
     else
         if ghost > 1e-3 and has_ps then
-            obj.pixelshader("ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            _ablast(obj,"ps_utl_strobe", "object", { "object", cname }, { 1.0 - ghost, 0.0, 0.0, 0.0 }, "copy", "clamp")
         else
             obj.copybuffer("object", cname)
         end
@@ -1648,6 +1653,10 @@ float4 ps_utl_slot_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local sl_prog = sl_prog
@@ -1673,12 +1682,11 @@ local math_pi    = math.pi
 local str_lower  = string.lower
 local str_upper  = string.upper
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1858,7 +1866,7 @@ if mode == 0 then
     obj.copybuffer("object", "cache:aul2_slot_orig")
     if has_ps then
         local b_px = math_min(160.0, vel * spins * vblur * 0.14)
-        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
+        _ablast(obj,"ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
             w, h, 0.0, 0.0, frac_r, dx, dy, b_px, fw, fr, fg, fb, hue_a, hue_b, mid_mix, mr, mg, mb, 0.0, 0.0
         }, "copy", "clamp")
     end
@@ -1876,7 +1884,7 @@ elseif mode == 1 then
     local hue_b = loaded_b and 0.0 or (((seg + 1) * 0.9) % 6.2831853)
     obj.copybuffer("object", "cache:aul2_slot_orig")
     if has_ps then
-        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
+        _ablast(obj,"ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_b" }, {
             w, h, 1.0, fx_id, blend, dx, dy, vblur * 0.85, fw, fr, fg, fb, hue_a, hue_b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     end
@@ -1913,7 +1921,7 @@ else
     local hue_a = loaded_a and 0.0 or ((pick * 0.85) % 6.2831853)
     obj.copybuffer("object", "cache:aul2_slot_orig")
     if has_ps then
-        obj.pixelshader("ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_a" }, {
+        _ablast(obj,"ps_utl_slot_fx", "object", { "cache:aul2_slot_a", "cache:aul2_slot_a" }, {
             w, h, 1.0, 0.0, 0.0, dx, dy, 0.0, fw, fr, fg, fb, hue_a, hue_a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     end
@@ -2110,6 +2118,9 @@ float4 ps_utl_pb_comp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
@@ -2161,21 +2172,22 @@ local c_max = 1.0 - c_min
 
 obj.copybuffer("cache:aul2_pb_orig", "object")
 obj.clearbuffer("cache:aul2_pb_tmp1", w, h)
-obj.pixelshader("ps_utl_pb_prep", "cache:aul2_pb_tmp1", "cache:aul2_pb_orig", {
+_abpx(obj,"ps_utl_pb_prep", "cache:aul2_pb_tmp1", "cache:aul2_pb_orig", {
     w, h, c_min, c_max, fmode, bscale, shift, is_v
 }, "copy", "clamp")
 
 if blur_r > 0.25 then
     obj.clearbuffer("cache:aul2_pb_tmp2", w, h)
-    obj.pixelshader("ps_utl_pb_blur", "cache:aul2_pb_tmp2", "cache:aul2_pb_tmp1", {
+    _abpx(obj,"ps_utl_pb_blur", "cache:aul2_pb_tmp2", "cache:aul2_pb_tmp1", {
         1.0 / w, 1.0 / h, 1.0, 0.0, blur_r, 0.0, 0.0, 0.0
     }, "copy", "clamp")
-    obj.pixelshader("ps_utl_pb_blur", "cache:aul2_pb_tmp1", "cache:aul2_pb_tmp2", {
+    _abpx(obj,"ps_utl_pb_blur", "cache:aul2_pb_tmp1", "cache:aul2_pb_tmp2", {
         1.0 / w, 1.0 / h, 0.0, 1.0, blur_r, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
 
-obj.pixelshader("ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_pb_tmp1" }, {
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"ps_utl_pb_comp", "object", { "cache:aul2_pb_orig", "cache:aul2_pb_tmp1" }, {
     w, h, c_min, c_max, bright, seam, fmode, is_v, gr, gg, gb, 0.0
 }, "copy", "clamp")
 
@@ -2242,6 +2254,10 @@ float4 ps_utl_vm_alpha(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -2258,12 +2274,11 @@ local math_min   = math.min
 local str_format = string.format
 local str_upper  = string.upper
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -2406,7 +2421,7 @@ else
     end
 end
 if alpha_f == 1 and raw_type(obj.pixelshader) == "function" then
-    obj.pixelshader("ps_utl_vm_alpha", "object", "object", { 0.015, 0.12, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"ps_utl_vm_alpha", "object", "object", { 0.015, 0.12, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @中点無視設定

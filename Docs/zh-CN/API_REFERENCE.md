@@ -2,7 +2,7 @@
 
 ## 统一调用速查
 
-使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 302 个原生方法继续可用。
+使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 308 个原生方法继续可用。
 
 以下示例可分别放在图像效果中。高斯半径表示标准差，单位为像素。方向模糊用角度和像素长度，漩涡强度用度数，半径为画面高度的百分比乘以 0.5。传入零强度可保持原图。
 
@@ -62,7 +62,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
-| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `level`, `media`, `tempo`, `block`, `analyze`, `fft`, `cqt`, `create`, `beats`, `sample`, `band`, `bus`, `lufs`, `register` |
 | `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
 | `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
 | `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
@@ -92,7 +92,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -458,7 +458,7 @@ local B = load_aul2box()
 | `B.opt.is_saving()` | `boolean` | 检测 AviUtl2 当前是否处于导出渲染阶段 (`obj.getinfo("saving")`) |
 | `B.opt.cache_gen()` | `number` | 获取 `PerfOpt.aux2` 维护的宿主缓存代数（用户执行「清除缓存」后自增，便于脚本自动失效自定义缓存） |
 | `B.opt.vram_info()` | `table` | 返回 `{ available, vram_used_mb, vram_budget_mb, pool_mb, pool_kb, ram_ws_mb, ram_mb, ram_private_mb, pressure, evictions, cache_gen }` |
-| `B.opt.jit_tune(profile)` | `ok, name_or_err` | 调整 LuaJIT 编译参数；支持预设 `"balanced"`（加载库时自动应用）、`"throughput"`、`"loop_heavy"`、`"default"` 或自定义标志数组 |
+| `B.opt.jit_tune(profile)` | `ok, name_or_err` | 自动在每个加载本库且已启用 JIT 的虚拟机中应用一次 `"render"`，同一虚拟机中的其他脚本也会共享该设置。另支持 `"balanced"`、`"throughput"`、`"loop_heavy"`、`"default"` 或自定义标志数组 |
 | `B.opt.info()` | `table` | 返回完整 VM 与插件能力快照（`vm`, `is_luajit`, `jit_on`, `jit_flags`, `jit_profile`, `has_ffi`, `has_native`, `has_core`, `has_shader`, `has_computeshader` 等） |
 
 #### B. 零 GC 数据结构与内存池
@@ -1239,7 +1239,23 @@ end
 | `clear_cache()` | `int freed_kb`；清理光流/SVGF 历史帧与临时纹理池 |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（12 个导出，调度滤镜 `GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（16 个导出，调度滤镜 `GfxCore::Dispatch`）
+
+`prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
+
+`prepare_shader(name, "object", sources, constants, sampler, x, y, z, effect_id) → token`
+
+仅在写入当前物件的最后一次像素着色时使用 B.render.final_pixel。它会传入当前效果 ID。后面还有绘制、变换或其他图像处理时，请使用 B.render.pixel。
+
+[GfxCore 渲染 API v1](../../NativeSrc/PublicSDK/gfxcore_render_api.h) 允许其他插件直接传入 D3D11 纹理。调用 get_capabilities() 可读 render_api、native_draws、script_draws、standard_draws 和 render_fallbacks。计数从插件加载起累计。顶层共享组会为符合条件的内置图形、图片、视频和文本调用 draw_standard。它核验组、目标 ID 和标准描画。支持宿主先完成色调校正、模糊、单色化、描边、马赛克和色偏，再提交标准绘制。单层平面剪贴可在宿主遮罩内提交。其他视频效果、嵌套组和复杂剪贴交回宿主。standard_draws 仅统计成功提交。
+
+计算着色最后写回物件时可以用 B.render.final_compute。对使用套件调度器的命令，仅在最后一次提交时传 B.render.submit(obj, key, mod, token, start, true)。中间纹理或需要继续绘制时省略最后一项。
+
+`prepare_shader(name, target, sources, constants, sampler, 0, 0, 0, slot, steps) → token`
+
+批量执行 2 至 32 轮像素着色。slot 从 1 开始，每轮用 steps 中的对应值替换该常量，并将输出作为下一轮的第一张输入纹理。
+
+建议用 `B.render.pixel(obj, ...)` 或 `B.render.compute(obj, ...)` 提交套件着色器。它们检查执行回执，原生通道无法启动时交给 Script2。
 
 | 函数签名 | 返回值与说明 |
 |---|---|

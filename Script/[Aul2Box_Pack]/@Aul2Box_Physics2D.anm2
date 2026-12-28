@@ -220,6 +220,9 @@ float4 ps_p2d_shape_clip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
@@ -234,30 +237,20 @@ local tbl_sort   = table.sort
 local tbl_concat = table.concat
 local TWO_PI     = 2.0 * math_pi
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1063,7 +1056,7 @@ elseif btype_ui == 4 and st then
 end
 
 if clip_shp and raw_type(obj.pixelshader) == "function" then
-    obj.pixelshader("ps_p2d_shape_clip", "object", "object", {
+    _abpx(obj,"ps_p2d_shape_clip", "object", "object", {
         w, h, shape_ui, bg_a, bgr, bgg, bgb, 0.0
     }, "copy", "clamp")
 end

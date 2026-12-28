@@ -118,7 +118,10 @@ else
     done = nat.classic_filter(data,w,h,op,finite(cv_size,1,4,1),flag(cv_rgb),flag(cv_x),flag(cv_y),
         finite(cv_scale,1,1000,100)*0.01,finite(cv_bias,-1000,1000,0),legacy)
 end
-if done then obj.putpixeldata("object",data,w,h,"rgba") end
+if done then
+    obj.putpixeldata("object",data,w,h,"rgba")
+    if B and B.render and B.render.present then B.render.present(obj) end
+end
 
 @減色パレット
 --information:Aul2Box Classic | Grid sampler for the next palette application

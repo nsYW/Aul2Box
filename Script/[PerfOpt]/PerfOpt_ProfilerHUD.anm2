@@ -1,4 +1,4 @@
---label:PerfOpt\プロファイラ・最適化
+--label:GfxCore
 --information:PerfOpt On-Canvas Live Performance Profiler HUD, LuaJIT Trace/NYI X-Ray & Zero-Copy GPU Benchmark v1.0
 --require:2003500
 --filter
@@ -28,7 +28,12 @@
 --hide@bench_use_perfopt:hud_mode~=2
 --group
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local function load_aul2box_opt()
+    local cached = package and package.loaded and package.loaded.aul2box
+    if type(cached) == "table" and cached.opt then return cached.opt end
     local ok, mod = pcall(require, "aul2box")
     if ok and mod and mod.opt then return mod.opt end
     local old_path = package.path
@@ -53,7 +58,7 @@ local is_flt = (type(obj.getinfo) == "function" and obj.getinfo("filter")) or fa
 
 local is_saving = opt.is_saving()
 if enable_trace_audit and not is_saving then
-    opt.trace_audit_start(false)
+    opt.trace_audit_start(false, hud_mode ~= 1)
 else
     opt.trace_audit_stop()
 end
@@ -105,7 +110,7 @@ if hud_mode == 2 then
             _pp:begin("object")
             _pp:pixelshader("sopt_bench_blur", opt.shader_pack.pack4(invW, 0.0, sigma, 0.0), "copy", "clamp")
             _pp:pixelshader("sopt_bench_blur", opt.shader_pack.pack4(0.0, invH, sigma, 0.0), "copy", "clamp")
-            obj.pixelshader(
+            _abpx(obj,
                 "sopt_bench_glow",
                 "object",
                 { "cache:aul2_hud_glow_src", _pp.current },
@@ -149,7 +154,7 @@ end
 
 opt.profile_begin("PerfOpt_HUD")
 
-local info = opt.info()
+local info = opt.info(true)
 local rb   = opt.readback_audit_report()
 local tr   = opt.trace_audit_report(hud_mode == 1 and 6 or 0)
 local gc_kb = collectgarbage("count")
@@ -289,7 +294,7 @@ obj.setoption("blend", 0)
 
 if opacity > 0.01 then
     obj.clearbuffer("object", panel_w, panel_h)
-    obj.pixelshader(
+    _abpx(obj,
         "sopt_hud_panel",
         "object",
         {},

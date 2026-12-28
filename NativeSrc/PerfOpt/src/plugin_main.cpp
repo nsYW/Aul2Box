@@ -7,6 +7,8 @@
 #include "prewarmer.hpp"
 #include "dock_panel.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace sopt {
 
 std::atomic<DWORD> g_host_ver{ 0 };
@@ -257,13 +259,13 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&sopt::g_filter_dispatch);
-            host->register_filter_plugin(&sopt::g_filter_fast_blur);
-            host->register_filter_plugin(&sopt::g_filter_fast_glow);
-            host->register_filter_plugin(&sopt::g_filter_fast_outline);
-            host->register_filter_plugin(&sopt::g_filter_resize_anime4k);
-            host->register_filter_plugin(&sopt::g_filter_oklab_key);
-            host->register_filter_plugin(&sopt::g_filter_noise_grain);
+            host->register_filter_plugin(aul2box::automatic_dispatch<sopt::g_filter_dispatch>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_fast_blur>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_fast_glow>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_fast_outline>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_resize_anime4k>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_oklab_key>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sopt::g_filter_noise_grain>(ver));
         }
 
         if (host->register_clear_cache_handler) {

@@ -2,7 +2,7 @@
 
 ## Unified API quick start
 
-Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 302 native registrations remain available.
+Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 308 native registrations remain available.
 
 Use each line independently in an image effect. Gaussian radius is the standard deviation in pixels. Directional blur takes degrees and pixels. Vortex strength is in degrees and radius is a percentage of half the image height. Zero strength leaves the image unchanged.
 
@@ -62,7 +62,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
-| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `level`, `media`, `tempo`, `block`, `analyze`, `fft`, `cqt`, `create`, `beats`, `sample`, `band`, `bus`, `lufs`, `register` |
 | `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
 | `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
 | `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
@@ -92,7 +92,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -458,7 +458,7 @@ local B = load_aul2box()
 | `B.opt.is_saving()` | `boolean` | Detects AviUtl2 export/render mode (`obj.getinfo("saving")`) |
 | `B.opt.cache_gen()` | `number` | Monotonic host cache generation counter from `PerfOpt.aux2` (increments on Clear Cache) |
 | `B.opt.vram_info()` | `table` | `{ available, vram_used_mb, vram_budget_mb, pool_mb, pool_kb, ram_ws_mb, ram_mb, ram_private_mb, pressure, evictions, cache_gen }` |
-| `B.opt.jit_tune(profile)` | `ok, name_or_err` | Tunes LuaJIT compiler flags (`"balanced"` auto-applied at load, `"throughput"`, `"loop_heavy"`, `"default"`, or custom array) |
+| `B.opt.jit_tune(profile)` | `ok, name_or_err` | Applies `"render"` once per JIT-enabled VM loading the library. Scripts sharing that VM share the settings. Also accepts `"balanced"`, `"throughput"`, `"loop_heavy"`, `"default"`, or custom array |
 | `B.opt.info()` | `table` | Complete VM & plugin capability snapshot (`vm`, `is_luajit`, `jit_on`, `jit_flags`, `jit_profile`, `has_ffi`, `has_native`, `has_core`, `has_shader`, `has_computeshader`, ...) |
 
 #### B. Zero-GC Containers & Memory Pools
@@ -1238,7 +1238,23 @@ All eight GPU modules also export `dispatch_status(token)`. Query it immediately
 | `clear_cache()` | `int freed_kb`; clears flow/SVGF history and transient pools |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (12 exports, dispatch `GfxCore::Dispatch`)
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (16 exports, dispatch `GfxCore::Dispatch`)
+
+`prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
+
+`prepare_shader(name, "object", sources, constants, sampler, x, y, z, effect_id) → token`
+
+Use B.render.final_pixel only for the last pixel pass writing to the current object. It supplies the current effect ID. Use B.render.pixel if drawing, transforms or further image processing follow.
+
+The [GfxCore rendering API v1](../../NativeSrc/PublicSDK/gfxcore_render_api.h) accepts D3D11 textures directly from other plugins. get_capabilities() exposes render_api, native_draws, script_draws, standard_draws and render_fallbacks. Counters accumulate since plugin load. The top group calls draw_standard for eligible built-in shapes, images, videos and text. It checks the group, target ID and standard output. Standard draws can follow the host's color correction, blur, monochrome, outline, mosaic and color shift filters. Simple flat clips retain the host's mask pass. Other active filters, nested groups and complex clips stay with the host. standard_draws counts successful submissions only.
+
+Use B.render.final_compute for the last compute pass writing to the object. With suite dispatchers use B.render.submit(obj, key, mod, token, start, true) only for the final command. Omit the last argument for intermediate textures or subsequent drawing.
+
+`prepare_shader(name, target, sources, constants, sampler, 0, 0, 0, slot, steps) → token`
+
+Run 2 to 32 pixel shader passes. Each pass sets the constant at the one-based slot to the corresponding value in steps and feeds its output into the first texture input of the next pass.
+
+Use `B.render.pixel(obj, ...)` or `B.render.compute(obj, ...)` to submit built-in shaders. They check the dispatch receipt and fall back to Script2 when the native pass cannot start.
 
 | Signature | Return & Description |
 |---|---|

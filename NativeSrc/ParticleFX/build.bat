@@ -21,7 +21,17 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%" mkdir "%OBJ_DIR%"
 if not exist "%GEN_DIR%" mkdir "%GEN_DIR%"
 
-echo === [1/4] Compiling 22 HLSL 5.0 Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
+echo === [1/4] Compiling HLSL 5.0 Shaders via au2kit hlsl-embed (/WX /Ges /O3) ===
+for %%E in (hash ranges spread contact continue schedule advance cs) do (
+    python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_field.hlsl" -o "%GEN_DIR%\pt_field_%%E_dxbc.hpp" --profile cs_5_0 --entry field_%%E --var g_pt_field_%%E_dxbc || goto :fail
+)
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_field_tail.hlsl" -o "%GEN_DIR%\pt_field_tail_dxbc.hpp" --profile cs_5_0 --entry field_tail --var g_pt_field_tail_dxbc || goto :fail
+for %%E in (vs ps) do (
+    for %%F in (field grid field_scene) do (
+        python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_field.hlsl" -o "%GEN_DIR%\pt_%%F_%%E_dxbc.hpp" --profile %%E_5_0 --entry %%F_%%E --var g_pt_%%F_%%E_dxbc || goto :fail
+    )
+)
+python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_field.hlsl" -o "%GEN_DIR%\pt_field_overlay_dxbc.hpp" --profile ps_5_0 --entry field_overlay_ps --var g_pt_field_overlay_dxbc || goto :fail
 python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_init_dxbc.hpp"            --profile cs_5_0 --entry csmain                --var g_pt_init_cs_dxbc            || goto :fail
 python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_layer_collect_dxbc.hpp"   --profile cs_5_0 --entry cs_layer_collect      --var g_pt_layer_collect_cs_dxbc   || goto :fail
 python "%AU2KIT%" hlsl-embed "%SH_DIR%\pt_init.hlsl"        -o "%GEN_DIR%\pt_emit_layer_rgb_dxbc.hpp"  --profile cs_5_0 --entry cs_emit_layer_rgb     --var g_pt_emit_layer_rgb_cs_dxbc  || goto :fail

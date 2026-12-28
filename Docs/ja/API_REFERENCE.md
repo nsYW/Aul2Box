@@ -2,7 +2,7 @@
 
 ## 統合 API の使い方
 
-`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 302 件も利用できます。
+`B.common` からよく使う 24 個の関数を、`B.api` から 48 グループの操作を選べます。12 グループには `B` 直下の短縮名もあります。従来の Lua 関数とネイティブの登録項目 308 件も利用できます。
 
 各行は画像効果で個別に使えます。ガウスの半径はピクセル単位の標準偏差です。方向ブラーは角度とピクセル数、渦は回転角と画像の高さの半分に対する半径の割合を指定します。強さが 0 なら元の画像を保ちます。
 
@@ -62,7 +62,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
-| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `level`, `media`, `tempo`, `block`, `analyze`, `fft`, `cqt`, `create`, `beats`, `sample`, `band`, `bus`, `lufs`, `register` |
 | `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
 | `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
 | `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
@@ -92,7 +92,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -351,7 +351,7 @@ local B = load_aul2box()
 
 | 機能グループ | 主な関数・クラス | 説明 |
 |---|---|---|
-| **ランタイム・JIT・VRAM** | `B.opt.native()` / `has_native()` / `reset_native_probe()` / `is_saving()` / `cache_gen()` / `vram_info()` / `jit_tune(profile)` / `info()` | `PerfOpt.aux2` 連携、書き出し判定、キャッシュ世代番号、DXGI VRAM 状態、JIT プロファイル（`"balanced"` / `"throughput"` / `"loop_heavy"` / `"default"`） |
+| **ランタイム・JIT・VRAM** | `B.opt.native()` / `has_native()` / `reset_native_probe()` / `is_saving()` / `cache_gen()` / `vram_info()` / `jit_tune(profile)` / `info()` | `PerfOpt.aux2` 連携、書き出し判定、キャッシュ世代番号、DXGI VRAM 状態、JIT が有効な VM ごとに初回ロード時に `"render"` を適用。同じ VM の他のスクリプトと設定を共有。ほかのプロファイル（`"balanced"` / `"throughput"` / `"loop_heavy"` / `"default"`） |
 | **ゼロ GC コンテナ＆プール** | `B.opt.table_new` / `table_clear` / `strbuf_new` / `math_fast`（`lut1d` 付） / `FrameArena.new` / `Pool.{f32,f64,i32,u32,table,clear_all}` / `SoAVec3.new` / `poly_batch(max_quads)` | 毎フレーム GC 割り当てゼロの FFI 配列プール・構造体配列・バッチ `drawpoly` 提出器（`:begin` / `:quad` / `:sprite` / `:sort_back_to_front` / `:flush`） |
 | **キャッシュ・PingPong・高速路** | `B.opt.memo_hash(...)` / `memo`（別名 `lru`） / `memo_stats` / `memo_invalidate` / `frame_cache.{get,set,get_or_compute,clear}` / `shader_pack.{cb,pack4,pack8,pack12,pack16}` / `PingPong(a,b)` / `gpu_fast(op, params)` | FNV-1a ゼロ文字列ハッシュ、LRU、単一フレームキャッシュ、定数バッファ再利用、多パス PingPong、`PerfOpt::Dispatch` 経由高速フィルタ（`"blur"`, `"glow"`, `"outline"`, `"resize"`, `"anime4k"`, `"chromakey"`, `"noise"`, `"stats"`） |
 | **計測・Trace/読戻し監査** | `B.opt.now_us()` / `set_clock` / `profile_begin` / `profile_end` / `profile` / `profile_report` / `profile_reset` / `trace_audit.{start,stop,report}` / `readback_audit_{start,stop,report,reset}` | QPC マイクロ秒計測（`PerfOpt` ドックへ自動送信）、LuaJIT Trace Abort/NYI 捕捉、`getpixeldata`/`putpixeldata` 読戻しストール統計 |
@@ -864,7 +864,23 @@ GPU 8 モジュールには `dispatch_status(token)` が追加されました。
 #### 2. `obj.module("CompKit")`（14 関数・`CompKit::Dispatch`、テーブル/位置引数両対応）
 `prepare_rsmb`, `prepare_retime_mosh`, `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`, `prepare_planar_track`, `prepare_optical_flares`, `prepare_z_defocus`, `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`。
 
-#### 3. `obj.module("GfxCore_GPU")`（12 関数・`GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")`（16 関数・`GfxCore::Dispatch`）
+
+`prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
+
+`prepare_shader(name, "object", sources, constants, sampler, x, y, z, effect_id) → token`
+
+B.render.final_pixel は現在のオブジェクトへ書き込む最後のピクセル処理でのみ使用します。現在の効果 ID が自動で渡されます。描画や変形などの処理が続く場合は B.render.pixel を使用してください。
+
+[GfxCore 描画 API v1](../../NativeSrc/PublicSDK/gfxcore_render_api.h) には他のプラグインから D3D11 テクスチャを直接渡せます。get_capabilities() で render_api、native_draws、script_draws、standard_draws、render_fallbacks を取得できます。回数はプラグインの読み込みから累積します。最上段のグループは対象の図形、画像、動画、テキストに対して draw_standard を呼び出し、グループ、対象 ID、標準描画を確認します。ホストの色調補正、ぼかし、単色化、縁取り、モザイク、色ずれの処理後に標準描画を送信できます。単一の平面クリッピングではホストのマスク処理を維持します。その他の映像効果、グループの入れ子、複雑なクリッピングはホストに任せます。standard_draws は成功回数です。
+
+オブジェクトに書き込む最終計算には B.render.final_compute を使います。スイートのディスパッチャーでは最後の処理だけ B.render.submit(obj, key, mod, token, start, true) とします。中間テクスチャや後続の描画がある場合は末尾の引数を省略してください。
+
+`prepare_shader(name, target, sources, constants, sampler, 0, 0, 0, slot, steps) → token`
+
+ピクセルシェーダーを 2～32 回実行します。各回で 1 始まりの slot の定数を steps の対応値に置き換え、出力を次回の先頭入力テクスチャに使います。
+
+内蔵シェーダーには `B.render.pixel(obj, ...)` または `B.render.compute(obj, ...)` を使用します。処理結果を確認し、処理を開始できなかった場合は Script2 を使用します。
 `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`。
 
 #### 4. `obj.module("ParticleFX")`（7 関数・`ParticleFX::Dispatch`）

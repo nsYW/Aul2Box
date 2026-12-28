@@ -6,7 +6,7 @@
 
 // Script Module Bridge ("ParticleFX")
 // STRICT SAFETY RULE: ZERO ID3D11Device / ID3D11DeviceContext calls anywhere in this file!
-// Every prepare_* callback validates Lua parameters, enqueues a POD VolCommand, and returns a 31-bit token.
+// Every prepare_* callback validates Lua parameters, enqueues a VolCommand, and returns a 31-bit token.
 
 namespace volfx {
 
@@ -52,6 +52,91 @@ void push_enqueued(SCRIPT_MODULE_PARAM* p, const VolCommand& cmd) {
     }
 }
 
+// Sparse channels from B.field_history. Channel 0 holds source time in seconds.
+std::shared_ptr<FieldHistory> read_history(SCRIPT_MODULE_PARAM* p, const ParticleField& seed) {
+    if (!is_param_table(p,1) || !p->get_param_array_num || !p->get_param_array_double) return {};
+    struct Binding { float ParticleField::*member; float low, high; };
+    static constexpr Binding bindings[] = {
+        {&ParticleField::speed, 0.0f, 10000.0f},
+        {&ParticleField::accel, -5000.0f, 5000.0f},
+        {&ParticleField::direction, -7.0f, 7.0f},
+        {&ParticleField::spread, 0.0f, 7.0f},
+        {&ParticleField::lifetime, 0.1f, 30.0f},
+        {&ParticleField::stagger, 0.0f, 20.0f},
+        {&ParticleField::batch, 1.0f, 24.0f},
+        {&ParticleField::radius, 0.0f, 8192.0f},
+        {&ParticleField::origin_x, -8192.0f, 8192.0f},
+        {&ParticleField::origin_y, -8192.0f, 8192.0f},
+        {&ParticleField::depth, 0.0f, 8192.0f},
+        {&ParticleField::wind, -5000.0f, 5000.0f},
+        {&ParticleField::gravity, -5000.0f, 5000.0f},
+        {&ParticleField::drag, 0.0f, 10.0f},
+        {&ParticleField::vortex, -20.0f, 20.0f},
+        {&ParticleField::radius_px, 0.25f, 128.0f},
+        {&ParticleField::restitution, 0.0f, 1.0f},
+        {&ParticleField::friction, 0.0f, 1.0f},
+        {&ParticleField::turbulence, 0.0f, 5000.0f},
+        {&ParticleField::frequency, 0.01f, 30.0f},
+        {&ParticleField::attraction, 0.0f, 30.0f},
+        {&ParticleField::target_x, -8192.0f, 8192.0f},
+        {&ParticleField::target_y, -8192.0f, 8192.0f},
+        {&ParticleField::release, 0.0f, 1.0f},
+        {&ParticleField::scale_x, 0.0f, 8.0f},
+        {&ParticleField::scale_y, 0.0f, 8.0f},
+        {&ParticleField::threshold, 0.0f, 1.0f},
+        {&ParticleField::luma_z, -4096.0f, 4096.0f},
+        {&ParticleField::rate, 1.0f, 1048576.0f},
+        {&ParticleField::jitter_speed, 0.0f, 1.0f},
+        {&ParticleField::jitter_life, 0.0f, 1.0f},
+        {&ParticleField::jitter_alpha, 0.0f, 1.0f},
+        {&ParticleField::jitter_gravity, 0.0f, 1.0f},
+        {&ParticleField::jitter_wind, 0.0f, 1.0f},
+        {&ParticleField::opacity, 0.0f, 1.0f},
+        {&ParticleField::fade_in, 0.0f, 1.0f},
+        {&ParticleField::fade_out, 0.0f, 1.0f},
+    };
+    const int n = p->get_param_array_num(1);
+    if (n < 3) return {};
+    const double rows = p->get_param_array_double(1,0);
+    if (!(rows >= 1 && rows <= 240) || std::floor(rows) != rows) return {};
+    const int count = int(rows);
+    constexpr int channels = int(sizeof(bindings)/sizeof(*bindings));
+    if ((n-1) % (count+1) || n > 1 + (channels+1)*(count+1)) return {};
+    auto data = std::make_shared<FieldHistory>();
+    data->samples.resize(count);
+    for (auto& row : data->samples) row.parameters = seed;
+    bool has_video = false;
+    for (int pos = 1; pos < n;) {
+        const double id = p->get_param_array_double(1,pos++);
+        if (!(id >= 0 && id <= channels) || id != std::floor(id)) return {};
+        const Binding* binding = id ? &bindings[int(id)-1] : nullptr;
+        if (binding) data->animated.push_back(binding->member);
+        else has_video = true;
+        for (auto& row : data->samples) {
+            const double value = p->get_param_array_double(1,pos++);
+            if (!std::isfinite(value)) continue;
+            if (binding) row.parameters.*(binding->member) = clamp_f(float(value),binding->low,binding->high);
+            else row.playback = value;
+        }
+    }
+    if (has_video && seed.source == 0 && g_host_version.load() >= kVerParamType &&
+        p->get_param_num() > 2 && p->get_param_type && p->get_param_type(2) == PARAM_TYPE::STRING && p->get_param_string) {
+        if (auto* path = p->get_param_string(2)) {
+            const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
+            if (length > 1 && length <= 32768) {
+                data->file.resize(length);
+                if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, data->file.data(), length))
+                    data->file.resize(length - 1);
+                else data->file.clear();
+            }
+        }
+        data->track = (std::max)(0,arg_i(p,3,0));
+        data->loop = tbl_i(p,0,"history_loop",0) != 0;
+        data->raw = tbl_i(p,0,"history_raw",0) != 0;
+    }
+    return data;
+}
+
 void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
     VOLFX_MOD_TRY
     VolCommand cmd{};
@@ -59,54 +144,79 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
     ParticleParams& q = cmd.particles;
 
     if (is_param_table(p, 0)) {
+        const int engine = tbl_i(p, 0, "field_engine", 0);
+        if (engine == 2) {
+            auto& a=q.field;
+            a.grid_flags=1u | (static_cast<uint32_t>(tbl_i(p,0,"grid_flags",0)) & 14u);
+            a.grid_x=static_cast<uint32_t>(clamp_i(tbl_i(p,0,"cols",10),1,64));
+            a.grid_y=static_cast<uint32_t>(clamp_i(tbl_i(p,0,"rows",10),1,64));
+            a.origin_x=static_cast<float>(clamp_i(tbl_i(p,0,"pad_x",0),0,800));
+            a.origin_y=static_cast<float>(clamp_i(tbl_i(p,0,"pad_y",0),0,800));
+            a.scale_x=clamp_f(tbl_f(p,0,"scale_x",1),.01f,90.f);
+            a.scale_y=clamp_f(tbl_f(p,0,"scale_y",1),0.f,90.f);
+            a.binary_alpha=tbl_i(p,0,"binary_alpha",0)!=0;
+            a.size=clamp_f(tbl_f(p,0,"size",0),0,100);
+            a.opacity=clamp_f(tbl_f(p,0,"opacity",0),0,1);
+            a.grid_progress=clamp_f(tbl_f(p,0,"progress",1),0,1);
+            a.edge_width=clamp_f(tbl_f(p,0,"edge_width",0),0,40);
+            a.grid_line_y=clamp_f(tbl_f(p,0,"edge_height",0),0,40);
+            a.grid_diagonal=clamp_f(tbl_f(p,0,"edge_diagonal",0),0,40);
+            a.edge_opacity=clamp_f(tbl_f(p,0,"edge_opacity",0),0,1);
+            a.face_opacity=clamp_f(tbl_f(p,0,"face_opacity",0),0,1);
+            q.width=q.height=0;
+            push_enqueued(p,cmd);
+            return;
+        }
         int sid = tbl_i(p, 0, "sim_id", 1);
         q.sim_id          = (sid != 0) ? static_cast<int64_t>(sid) : 1;
         int cnt = tbl_i(p, 0, "count", static_cast<int>(q.particle_count));
-        if (cnt > 0) q.particle_count = static_cast<uint32_t>(clamp_i(cnt, static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
-        q.emitter_shape   = clamp_i(tbl_i(p, 0, "emitter_shape", q.emitter_shape), 0, 4);
-        q.attractor_type  = clamp_i(tbl_i(p, 0, "attractor_type", q.attractor_type), 0, 4);
-        q.shape_mode      = clamp_i(tbl_i(p, 0, "shape_mode", q.shape_mode), 0, 3);
+        if (cnt > 0) q.particle_count = static_cast<uint32_t>(clamp_i(cnt, engine == 1 ? 1 : static_cast<int>(kMinParticles), static_cast<int>(kMaxParticles)));
         q.blend_mode      = clamp_i(tbl_i(p, 0, "blend_mode", q.blend_mode), 0, 1);
         int sd = tbl_i(p, 0, "seed", static_cast<int>(q.seed));
         if (sd > 0) q.seed = static_cast<uint32_t>(sd);
-        float er = tbl_f(p, 0, "emit_radius", 0.0f);
-        if (er > 0.0f) q.emit_radius = clamp_f(er, 0.05f, 30.0f);
-        float sp = tbl_f(p, 0, "init_speed", -1.0f);
-        if (sp >= 0.0f) q.init_speed = clamp_f(sp, 0.0f, 30.0f);
         float lf = tbl_f(p, 0, "life_sec", 0.0f);
-        if (lf > 0.0f) q.life_sec = clamp_f(lf, 0.2f, 120.0f);
-        q.curl_strength   = clamp_f(tbl_f(p, 0, "curl_strength", q.curl_strength), -50.0f, 50.0f);
-        float cf = tbl_f(p, 0, "curl_freq", 0.0f);
-        if (cf > 0.0f) q.curl_freq = clamp_f(cf, 0.01f, 20.0f);
-        q.attractor_force = clamp_f(tbl_f(p, 0, "attractor_force", q.attractor_force), -20.0f, 20.0f);
-        q.gravity         = clamp_f(tbl_f(p, 0, "gravity", q.gravity), -50.0f, 50.0f);
-        q.vortex_strength = clamp_f(tbl_f(p, 0, "vortex_strength", q.vortex_strength), -50.0f, 50.0f);
+        if (lf > 0.0f) q.life_sec = clamp_f(lf, engine == 1 ? 0.1f : 0.2f, 120.0f);
         q.drag            = clamp_f(tbl_f(p, 0, "drag", q.drag), 0.0f, 10.0f);
-        float ps = tbl_f(p, 0, "particle_size", 0.0f);
-        if (ps > 0.0f) q.particle_size = clamp_f(ps, 0.002f, 2.0f);
         float hi = tbl_f(p, 0, "hdr_intensity", 0.0f);
         if (hi > 0.0f) q.hdr_intensity = clamp_f(hi, 0.0f, 32.0f);
-        int ca = tbl_i(p, 0, "col_a", 0);
-        if (ca > 0) hex_to_linear_rgb(ca, q.col_a);
-        int cb = tbl_i(p, 0, "col_b", 0);
-        if (cb > 0) hex_to_linear_rgb(cb, q.col_b);
-        q.cam_yaw_deg     = tbl_f(p, 0, "cam_yaw", q.cam_yaw_deg);
-        q.cam_pitch_deg   = clamp_f(tbl_f(p, 0, "cam_pitch", q.cam_pitch_deg), -85.0f, 85.0f);
-        q.cam_orbit_speed = tbl_f(p, 0, "cam_orbit_speed", q.cam_orbit_speed);
-        float cd = tbl_f(p, 0, "cam_dist", 0.0f);
-        if (cd > 0.0f) q.cam_dist = clamp_f(cd, 0.5f, 80.0f);
-        q.floor_enabled   = tbl_i(p, 0, "floor_enabled", 0) != 0;
-        q.floor_y         = tbl_f(p, 0, "floor_y", q.floor_y);
-        q.restitution     = clamp_f(tbl_f(p, 0, "restitution", q.restitution), 0.0f, 1.0f);
-        q.use_obstacle        = tbl_i(p, 0, "use_obstacle", 0) != 0;
-        q.use_depth_collision = tbl_i(p, 0, "use_depth_collision", 1) != 0;
-        float dt_th           = tbl_f(p, 0, "depth_thickness", 0.0f);
-        if (dt_th > 0.0f) q.depth_thickness = clamp_f(dt_th, 0.15f, 4.0f);
         q.clear_bg            = tbl_i(p, 0, "clear_bg", 1) != 0;
-        q.width               = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
-        q.height              = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
         q.reset               = tbl_i(p, 0, "reset", 0) != 0;
-        if (tbl_i(p, 0, "field_engine", 0) == 1) {
+        if (engine != 1) {
+            q.emitter_shape   = clamp_i(tbl_i(p, 0, "emitter_shape", q.emitter_shape), 0, 4);
+            q.attractor_type  = clamp_i(tbl_i(p, 0, "attractor_type", q.attractor_type), 0, 4);
+            q.shape_mode      = clamp_i(tbl_i(p, 0, "shape_mode", q.shape_mode), 0, 3);
+            float er = tbl_f(p, 0, "emit_radius", 0.0f);
+            if (er > 0.0f) q.emit_radius = clamp_f(er, 0.05f, 30.0f);
+            float sp = tbl_f(p, 0, "init_speed", -1.0f);
+            if (sp >= 0.0f) q.init_speed = clamp_f(sp, 0.0f, 30.0f);
+            q.curl_strength   = clamp_f(tbl_f(p, 0, "curl_strength", q.curl_strength), -50.0f, 50.0f);
+            float cf = tbl_f(p, 0, "curl_freq", 0.0f);
+            if (cf > 0.0f) q.curl_freq = clamp_f(cf, 0.01f, 20.0f);
+            q.attractor_force = clamp_f(tbl_f(p, 0, "attractor_force", q.attractor_force), -20.0f, 20.0f);
+            q.gravity         = clamp_f(tbl_f(p, 0, "gravity", q.gravity), -50.0f, 50.0f);
+            q.vortex_strength = clamp_f(tbl_f(p, 0, "vortex_strength", q.vortex_strength), -50.0f, 50.0f);
+            float ps = tbl_f(p, 0, "particle_size", 0.0f);
+            if (ps > 0.0f) q.particle_size = clamp_f(ps, 0.002f, 2.0f);
+            int ca = tbl_i(p, 0, "col_a", 0);
+            if (ca > 0) hex_to_linear_rgb(ca, q.col_a);
+            int cb = tbl_i(p, 0, "col_b", 0);
+            if (cb > 0) hex_to_linear_rgb(cb, q.col_b);
+            q.cam_yaw_deg     = tbl_f(p, 0, "cam_yaw", q.cam_yaw_deg);
+            q.cam_pitch_deg   = clamp_f(tbl_f(p, 0, "cam_pitch", q.cam_pitch_deg), -85.0f, 85.0f);
+            q.cam_orbit_speed = tbl_f(p, 0, "cam_orbit_speed", q.cam_orbit_speed);
+            float cd = tbl_f(p, 0, "cam_dist", 0.0f);
+            if (cd > 0.0f) q.cam_dist = clamp_f(cd, 0.5f, 80.0f);
+            q.floor_enabled   = tbl_i(p, 0, "floor_enabled", 0) != 0;
+            q.floor_y         = tbl_f(p, 0, "floor_y", q.floor_y);
+            q.restitution     = clamp_f(tbl_f(p, 0, "restitution", q.restitution), 0.0f, 1.0f);
+            q.use_obstacle        = tbl_i(p, 0, "use_obstacle", 0) != 0;
+            q.use_depth_collision = tbl_i(p, 0, "use_depth_collision", 1) != 0;
+            float dt_th           = tbl_f(p, 0, "depth_thickness", 0.0f);
+            if (dt_th > 0.0f) q.depth_thickness = clamp_f(dt_th, 0.15f, 4.0f);
+            q.width               = clamp_i(tbl_i(p, 0, "width", 0), 0, 4096);
+            q.height              = clamp_i(tbl_i(p, 0, "height", 0), 0, 4096);
+        } else {
+            q.use_depth_collision = false;
             auto f = [p](const char* key, float lo, float hi, float def = 0.f) {
                 return clamp_f(tbl_f(p, 0, key, def), lo, hi);
             };
@@ -151,6 +261,12 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.fade_out = f("fade_out",0,1);
             hex_to_linear_rgb(tbl_i(p,0,"col_a",0),a.rgb_a);
             hex_to_linear_rgb(tbl_i(p,0,"col_b",0),a.rgb_b);
+            hex_to_linear_rgb(tbl_i(p,0,"col_mid",0xffffff),a.rgb_mid);
+            a.middle_size = f("middle_size",0,4,1);
+            a.life_curve = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"life_curve",0),0,3));
+            a.material_mode = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"material_mode",1),0,1));
+            a.sample_tint = f("sample_tint",0,1);
+            a.metallic = f("metallic",0,1);
             a.gain = q.hdr_intensity;
             a.release = f("release",0,1,1);
             a.threshold = f("threshold",0,1);
@@ -182,14 +298,23 @@ void mod_prepare_particles(SCRIPT_MODULE_PARAM* p) {
             a.reflection = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"reflection",0),0,2));
             a.reflectivity = f("reflectivity",0,1);
             a.roughness = f("roughness",0,1);
+            // The GPU consumes only xyz of the view basis. Keep the material's
+            // lifetime endpoints in the three padding lanes across all views.
+            const bool animate = tbl_i(p,0,"material_over_life",0) != 0;
+            a.basis[0][3] = animate ? f("reflectivity_end",0,1,a.reflectivity) : a.reflectivity;
+            a.basis[1][3] = animate ? f("roughness_end",0,1,a.roughness) : a.roughness;
+            a.basis[2][3] = animate ? f("metallic_end",0,1,a.metallic) : a.metallic;
             a.yaw = f("env_yaw",-7,7);
             a.collision_steps = static_cast<uint32_t>(clamp_i(tbl_i(p,0,"collision_steps",0),0,8));
             a.radius_px = f("collision_radius",.25f,128);
             a.restitution = f("restitution",0,1);
             a.friction = f("friction",0,1);
-            a.step_sec = f("collision_dt",1.f/2000.f,1.f/24.f);
+            const float step = tbl_f(p, 0, "collision_dt", 0.f);
+            a.step_sec = step > 0.f ? clamp_f(step, 1.f / 2000.f, 1.f) :
+                1.f / (60.f * (std::max)(1u, a.collision_steps));
             a.focus_z = f("focus_z",-8192,8192);
             a.lens_blur = f("lens_blur",0,64);
+            if (a.collision_steps) q.history = read_history(p, a);
             // The source must not be reallocated before the dispatch reads it.
             q.width = q.height = 0;
         }
@@ -502,7 +627,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_depth_collision",
         "mpm_max_grid_res",
         "has_half_res_clouds",
-        "has_particle_field"
+        "has_particle_field",
+        "has_getcolor_grid"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -523,6 +649,7 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         1,
         256,
         1,
+        host_v >= kVerParamType ? 1 : 0,
         host_v >= kVerParamType ? 1 : 0
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));

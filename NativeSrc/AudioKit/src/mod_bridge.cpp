@@ -54,7 +54,7 @@ void beat_result_gc(SCRIPT_MODULE_PARAM* p) {
 void beat_result_index(SCRIPT_MODULE_PARAM* p) {
     SAUDIO_MOD_TRY
     if (!p || !p->userdata || !p->get_param_num || p->get_param_num() < 2 || !p->get_param_string) return;
-    const auto* r = static_cast<const BeatAnalysisResult*>(p->userdata);
+    auto* r = static_cast<BeatAnalysisResult*>(p->userdata);
     LPCSTR key = p->get_param_string(1);
     if (!key) return;
 
@@ -68,26 +68,33 @@ void beat_result_index(SCRIPT_MODULE_PARAM* p) {
         if (p->push_result_int) p->push_result_int(r->sample_rate);
     } else if (std::strcmp(key, "ok") == 0) {
         if (p->push_result_boolean) p->push_result_boolean(r->ok);
-    } else if (std::strcmp(key, "beat_frames") == 0) {
-        if (p->push_result_array_int) {
-            std::vector<int> copy = r->beat_frames;
-            p->push_result_array_int(copy.empty() ? nullptr : copy.data(), static_cast<int>(copy.size()));
-        }
-    } else if (std::strcmp(key, "onset_frames") == 0) {
-        if (p->push_result_array_int) {
-            std::vector<int> copy = r->onset_frames;
-            p->push_result_array_int(copy.empty() ? nullptr : copy.data(), static_cast<int>(copy.size()));
-        }
-    } else if (std::strcmp(key, "beat_times") == 0) {
-        if (p->push_result_array_double) {
-            std::vector<double> copy = r->beat_times;
-            p->push_result_array_double(copy.empty() ? nullptr : copy.data(), static_cast<int>(copy.size()));
-        }
-    } else if (std::strcmp(key, "onset_times") == 0) {
-        if (p->push_result_array_double) {
-            std::vector<double> copy = r->onset_times;
-            p->push_result_array_double(copy.empty() ? nullptr : copy.data(), static_cast<int>(copy.size()));
-        }
+    } else if (std::strcmp(key, "support") == 0) {
+        if (p->push_result_double) p->push_result_double(r->support);
+    } else if (std::strcmp(key, "downbeat_offset") == 0) {
+        if (p->push_result_int) p->push_result_int(r->downbeat_offset);
+    } else if (std::strcmp(key, "key_root") == 0) {
+        if (p->push_result_int) p->push_result_int(r->key_root);
+    } else if (std::strcmp(key, "key_minor") == 0) {
+        if (p->push_result_int) p->push_result_int(r->key_minor ? 1 : 0);
+    } else if (std::strcmp(key, "key_confidence") == 0) {
+        if (p->push_result_double) p->push_result_double(r->key_confidence);
+    } else {
+        const auto frames = [p](std::vector<int>& data) {
+            if (p->push_result_array_int) p->push_result_array_int(data.data(), static_cast<int>(data.size()));
+        };
+        const auto times = [p](std::vector<double>& data) {
+            if (p->push_result_array_double) p->push_result_array_double(data.data(), static_cast<int>(data.size()));
+        };
+        if (std::strcmp(key, "beat_frames") == 0) frames(r->beat_frames);
+        else if (std::strcmp(key, "beat_times") == 0) times(r->beat_times);
+        else if (std::strcmp(key, "onset_frames") == 0) frames(r->onset_frames);
+        else if (std::strcmp(key, "onset_times") == 0) times(r->onset_times);
+        else if (std::strcmp(key, "kick_frames") == 0) frames(r->kick_frames);
+        else if (std::strcmp(key, "kick_times") == 0) times(r->kick_times);
+        else if (std::strcmp(key, "snare_frames") == 0) frames(r->snare_frames);
+        else if (std::strcmp(key, "snare_times") == 0) times(r->snare_times);
+        else if (std::strcmp(key, "hat_frames") == 0) frames(r->hat_frames);
+        else if (std::strcmp(key, "hat_times") == 0) times(r->hat_times);
     }
     SAUDIO_MOD_CATCH(p)
 }
@@ -161,6 +168,85 @@ void mod_analyze_wav_beats(SCRIPT_MODULE_PARAM* p) {
         p->push_result_array_int(res.onset_frames.empty() ? nullptr : res.onset_frames.data(),
                                  static_cast<int>(res.onset_frames.size()));
     }
+    SAUDIO_MOD_CATCH(p)
+}
+
+void mod_media_audio_at(SCRIPT_MODULE_PARAM* p) {
+    SAUDIO_MOD_TRY
+    if (!p || !p->push_result_table_double) return;
+    const auto path = utf8_to_wide(arg_s(p, 0, ""));
+    const auto r = media_audio_at(path, arg_d(p, 1, 0.), std::clamp(arg_i(p, 2, 0), 0, 255),
+                                  arg_d(p, 3, 1.), g_cache);
+    static LPCSTR keys[] = {
+        "ok", "rms", "bass", "mid", "treble", "beat", "onset", "kick", "snare", "hat",
+        "bpm", "phase_sec", "duration_sec", "support", "downbeat", "beat_index", "beat_in_bar",
+        "key_root", "key_minor", "key_confidence"
+    };
+    double vals[] = {
+        r.ok ? 1. : 0., r.rms, r.bass, r.mid, r.treble, r.beat, r.onset, r.kick, r.snare, r.hat,
+        r.tempo.bpm, r.tempo.phase, r.tempo.duration, r.tempo.support, r.downbeat,
+        double(r.beat_index), double(r.beat_in_bar), double(r.key_root), r.key_minor ? 1. : 0., r.key_confidence
+    };
+    static_assert(std::size(keys) == std::size(vals));
+    p->push_result_table_double(keys, vals, r.ok ? static_cast<int>(std::size(keys)) : 1);
+    SAUDIO_MOD_CATCH(p)
+}
+
+// Local state only. Seeking to a frame cannot inherit another object's filter tail.
+struct BandSection {
+    double b0,b1,a1,a2,s1=0,s2=0;
+    BandSection(double hz, int sr, bool high) {
+        const double k=std::tan(3.14159265358979323846*hz/sr);
+        const double q=std::sqrt(2.)*k;
+        const double norm=1./(1.+q+k*k);
+        b0=(high ? 1. : k*k)*norm;
+        b1=high ? -2.*b0 : 2.*b0;
+        a1=2.*(k*k-1.)*norm;
+        a2=(1.-q+k*k)*norm;
+    }
+    double filter(double x) {
+        const double y=b0*x+s1;
+        s1=b1*x-a1*y+s2;
+        s2=b0*x-a2*y;
+        return y;
+    }
+};
+
+void mod_frame_band_rms(SCRIPT_MODULE_PARAM* p) {
+    SAUDIO_MOD_TRY
+    if (!p || !p->push_result_double) return;
+    const int sr=clamp_sr(arg_i(p,1,48000)), band=arg_i(p,2,1);
+    const int n=p->get_param_array_num && p->get_param_array_double ?
+        std::min({8192,p->get_param_array_num(0),arg_i(p,3,8192)}) : 0;
+    if (band<1 || band>4 || n<=0 || sr<8000) { p->push_result_double(0); return; }
+    const int mode = arg_i(p,4,0);
+    if (band == 1 && (mode == 1 || mode == 2) && p->push_result_array_double) {
+        std::vector<double> pcm(n);
+        double sum = 0., peak = 0.;
+        for (int i = 0; i < n; ++i) {
+            const double raw = p->get_param_array_double(0,i);
+            const double sample = std::isfinite(raw) ? raw/32768. : 0.;
+            pcm[i] = sample;
+            peak = std::max(peak,std::abs(sample));
+            sum += sample*sample;
+        }
+        p->push_result_double(std::sqrt(sum/n));
+        p->push_result_double(peak);
+        p->push_result_array_double(pcm.data(),n);
+        if (mode == 2) p->push_result_double(estimate_pitch_hz(pcm, sr));
+        return;
+    }
+    BandSection hp(band==4 ? 3000. : 200.,sr,true);
+    BandSection lp(band==2 ? 200. : 3000.,sr,false);
+    double power=0;
+    for (int i=0;i<n;++i) {
+        const double raw=p->get_param_array_double(0,i);
+        double x=std::isfinite(raw) ? std::clamp(raw/32768.,-1.,1.) : 0.;
+        if (band>=3) x=hp.filter(x);
+        if (band==2 || band==3) x=lp.filter(x);
+        power+=x*x;
+    }
+    p->push_result_double(std::min(1.,std::sqrt(power/n)));
     SAUDIO_MOD_CATCH(p)
 }
 
@@ -293,6 +379,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
 SCRIPT_MODULE_FUNCTION g_audio_mod_funcs[] = {
     { L"soundregister",     &mod_soundregister },
     { L"analyze_wav_beats", &mod_analyze_wav_beats },
+    { L"media_audio_at",    &mod_media_audio_at },
+    { L"frame_band_rms",    &mod_frame_band_rms },
     { L"measure_lufs",      &mod_measure_lufs },
     { L"live_bus",          &mod_live_bus },
     { L"get_capabilities",  &mod_get_capabilities },

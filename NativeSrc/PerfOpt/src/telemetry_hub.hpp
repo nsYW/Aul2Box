@@ -40,6 +40,7 @@ struct PluginTelemetryRecord {
     double   gpu_ema_ms     = 0.0;
     double   gpu_max_ms     = 0.0;
     double   vram_kb        = 0.0;
+    uint64_t gpu_reports    = 0;
     uint64_t calls          = 0;
     uint64_t draws          = 0;
     uint64_t readbacks      = 0;
@@ -129,7 +130,7 @@ public:
     void note_prewarm_item() noexcept { m_prewarm_items.fetch_add(1, std::memory_order_relaxed); }
     void note_prewarm_trip() noexcept { m_prewarm_trips.fetch_add(1, std::memory_order_relaxed); }
 
-    TelemetrySnapshot snapshot(size_t max_hotspots = 8) const;
+    TelemetrySnapshot snapshot(size_t max_hotspots = 8, bool details = true) const;
 
     // Cooperative memory bus v1 & v2 (never holds mutex across callbacks!)
     bool     register_consumer(const char* name, PerfOpt_EvictCallback cb, void* userdata);
@@ -158,8 +159,6 @@ private:
     size_t   m_ring_count      = 0;
 
     std::array<float, kSparklineCap> m_gpu_ring_ms{};
-    size_t   m_gpu_ring_head   = 0;
-    size_t   m_gpu_ring_count  = 0;
 
     double   m_last_us         = 0.0;
     double   m_ema_us          = 0.0;

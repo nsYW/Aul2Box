@@ -29,7 +29,7 @@
 #include "module2.h"
 #include "filter2.h"
 #include "plugin2.h"
-#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/automatic_output.hpp"
 #include "../../PublicSDK/tests/d3d11_test_device.hpp"
 
 #include "pbr_main_vs_dxbc.hpp"
@@ -700,6 +700,173 @@ void (*project_loaded)(PROJECT_FILE*)=nullptr;
 std::wstring scene_file;
 void mock_reg_clear_cache(void (*fn)(EDIT_SECTION*)) { g_host_state.clear_cache_fn = fn; }
 
+// Exercise the registered host events rather than calling the scene manager
+// directly. Object handles and effect handles intentionally use different ids.
+namespace bridge_test {
+EDIT_HANDLE editor{};
+EDIT_INFO info{};
+EDIT_SECTION section{};
+OBJECT_HANDLE group=reinterpret_cast<OBJECT_HANDLE>(7);
+OBJECT_HANDLE media=reinterpret_cast<OBJECT_HANDLE>(9);
+OBJECT_HANDLE existing=reinterpret_cast<OBJECT_HANDLE>(11);
+EFFECT_HANDLE control=reinterpret_cast<EFFECT_HANDLE>(11);
+EFFECT_HANDLE output=reinterpret_cast<EFFECT_HANDLE>(12);
+EFFECT_HANDLE input=reinterpret_cast<EFFECT_HANDLE>(4);
+EFFECT_HANDLE standard=reinterpret_cast<EFFECT_HANDLE>(2);
+void (*events[6])(void*){};
+bool locked=false,enabled=true,eligible=true,fail=false,extra=false,disabled=false;
+bool occupied=false,created=false,changed=false;
+int edits=0,rollbacks=0,end=-1,mediaEnd=85,editState=0,classifications=0;
+
+void bind(HOST_APP_TABLE& host) {
+    info.layer_max=1;
+    info.scene_id=10;
+    section.get_layer_enable=[](int layer){return layer>0 || enabled;};
+    section.get_layer_lock=[](int){return locked;};
+    section.find_object=[](int layer,int frame)->OBJECT_HANDLE{
+        if (layer==1 && frame<=mediaEnd) return media;
+        if (layer==0 && created && frame<=end) return group;
+        return layer==0 && occupied && frame<=900 ? existing : nullptr;
+    };
+    section.get_object_layer_frame=[](OBJECT_HANDLE h){
+        if (h==group) return OBJECT_LAYER_FRAME{0,0,end};
+        if (h==existing) return OBJECT_LAYER_FRAME{0,800,900};
+        return OBJECT_LAYER_FRAME{1,0,mediaEnd};
+    };
+    section.get_object_flag=[](OBJECT_HANDLE h,OBJECT_FLAG_TYPE f){
+        return h==media && f==OBJECT_FLAG_TYPE::ENABLE_GROUP && eligible;
+    };
+    section.get_object_section_num=[](OBJECT_HANDLE){return 1;};
+    section.get_object_id=[](OBJECT_HANDLE h)->int64_t{return h==media?99:77;};
+    section.find_effect=[](OBJECT_HANDLE h,LPCWSTR n)->EFFECT_HANDLE {
+        if (h==media && !wcscmp(n,L"標準描画")) return standard;
+        if (h==group && created) {
+            if (!wcscmp(n,L"グループ制御")) return control;
+            if (!wcscmp(n,L"GfxCore Layer Output")) return output;
+        }
+        return nullptr;
+    };
+    section.get_effect_name=[](EFFECT_HANDLE h){return h==input ? L"図形" : L"Other";};
+    section.get_effect_type_flag=[](EFFECT_HANDLE h,int* t,int* f){
+        *t=h==input?EDIT_HANDLE::EFFECT_TYPE_INPUT:EDIT_HANDLE::EFFECT_TYPE_FILTER;
+        *f=EDIT_HANDLE::EFFECT_FLAG_VIDEO;return true;
+    };
+    section.get_effect_item_value=[](EFFECT_HANDLE,LPCWSTR){return "通常";};
+    section.get_effect_list=[](OBJECT_HANDLE h,EFFECT_HANDLE* list,int size) {
+        if (h==media) ++classifications;
+        if (size<3) return 0;
+        list[0]=h==group?control:input;
+        list[1]=h==group?output:standard;
+        list[2]=reinterpret_cast<EFFECT_HANDLE>(15);
+        return (h==group?changed:extra)?3:2;
+    };
+    section.get_effect_enable=[](EFFECT_HANDLE h){return !disabled || h!=output;};
+    section.create_object=[](LPCWSTR n,int layer,int start,int length)->OBJECT_HANDLE {
+        if (wcscmp(n,L"グループ制御") || layer || start || created || occupied || length<=0) return nullptr;
+        end=length-1;
+        created=true;
+        return group;
+    };
+    section.create_effect=[](OBJECT_HANDLE h,LPCWSTR n)->EFFECT_HANDLE {
+        return h==group && !fail && !wcscmp(n,L"GfxCore Layer Output") ? output : nullptr;
+    };
+    section.delete_object=[](OBJECT_HANDLE h){if (h==group) {created=false;++rollbacks;}};
+    section.move_object_section=[](OBJECT_HANDLE h,int k,int pos) {
+        if (h!=group || k!=1) return false;
+        end=pos;
+        return true;
+    };
+    editor.get_edit_state=[](){return editState;};
+    editor.get_edit_info=[](EDIT_INFO* dest,int){*dest=info;};
+    editor.call_read_section_param=[](void* arg,void (*callback)(void*,EDIT_SECTION*)){
+        section.info=nullptr;
+        callback(arg,&section);
+        return true;
+    };
+    editor.call_edit_section_param=[](void* arg,void (*callback)(void*,EDIT_SECTION*)){
+        section.info=&info;
+        ++edits;
+        callback(arg,&section);
+        return true;
+    };
+    host.create_edit_handle=[](){return &editor;};
+    host.register_event_listener=[](EVENT_TYPE id,void*,void (*fn)(void*)){
+        if (unsigned(id)<6) events[unsigned(id)]=fn;
+    };
+}
+
+void pump(EVENT_TYPE id=EVENT_TYPE::UPDATE_OBJECT) {
+    if (auto fn=events[unsigned(id)]) fn(nullptr);
+    const auto finish=GetTickCount64()+235;
+    while (GetTickCount64()<finish) {
+        MSG m{};
+        while (PeekMessageW(&m,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&m);
+        MsgWaitForMultipleObjects(0,nullptr,FALSE,12,QS_ALLINPUT);
+    }
+}
+
+void check_events() {
+    CHECK(events[1] && events[3] && events[5],"Registered automatic group event listeners");
+    occupied=true;
+    pump();
+    occupied=false;
+    locked=true;
+    pump();
+    locked=false;
+    enabled=false;
+    pump();
+    enabled=true;
+    eligible=false;
+    pump();
+    eligible=true;
+    extra=true;
+    pump();
+    extra=false;
+    editState=EDIT_HANDLE::EDIT_STATE_SAVE;
+    pump();
+    CHECK(!edits,"No edit on a partially occupied, locked, hidden, excluded, filtered or exporting scene");
+    editState=0;
+    fail=true;
+    pump(EVENT_TYPE::CHANGE_EDIT_STATE);
+    pump();
+    CHECK(!created && rollbacks==1 && edits==1,"Failed effect registration rolls back once");
+    fail=false;
+    ++info.scene_id;
+    if (events[1]) for (int i=0;i<80;++i) events[1](nullptr);
+    CHECK(edits==1,"Notification thread does not edit the project");
+    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+    pump();
+    CHECK(created && end==mediaEnd && edits==2,"Exactly one automatic group on an empty top layer");
+    occupied=true;
+    mediaEnd=150;
+    pump();
+    CHECK(end==85 && edits==2,"Controller never extends across another top object");
+    occupied=false;
+    pump();
+    CHECK(end==150 && edits==3,"Only the new group's endpoint follows the media");
+    end=85;
+    pump();
+    CHECK(end==85 && edits==3,"Respect manual retiming and undo");
+    created=false;
+    ++info.scene_id;
+    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+    created=false;
+    pump();
+    pump();
+    CHECK(!created && edits==4,"Manual deletion does not recreate the group");
+    ++info.scene_id;
+    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+    CHECK(created && edits==5,"Another scene is independently eligible");
+    ++info.scene_id; // Simulate a saved bridge seen for the first time.
+    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+    created=false;
+    pump();
+    CHECK(!created && edits==5,"A saved bridge can be removed without automatic reinsertion");
+    ++info.scene_id;
+    pump(EVENT_TYPE::CHANGE_EDIT_SCENE);
+}
+} // namespace bridge_test
+
 struct MockModCall {
     std::string                                  str_arg0;
     std::unordered_map<std::string, double>      tbl_num;
@@ -787,6 +954,26 @@ int g_set_image_w = 0, g_set_image_h = 0;
 ID3D11Texture2D* mock_get_image_texture2d() { return g_active_tex; }
 void mock_set_image_data(const PIXEL_RGBA*, int w, int h) { g_set_image_w = w; g_set_image_h = h; }
 
+bool menu_seen=false;
+bool native_continues=true;
+int native_calls=0;
+FILTER_PLUGIN_TABLE native_source{
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO, L"Native media", L"GfxCore", L"", nullptr,
+    [](FILTER_PROC_VIDEO*) {++native_calls; return native_continues;}, nullptr, nullptr, nullptr
+};
+FILTER_ITEM_TRACK mock_token{L"token",93,0,2147483647.0,1.0};
+FILTER_ITEM_STRING mock_key{L"token_str",L""};
+void* mock_items[]{&mock_token,&mock_key,nullptr};
+int receipt_mode=0;
+FILTER_PLUGIN_TABLE mock_dispatch{
+    FILTER_PLUGIN_TABLE::FLAG_VIDEO,L"Test::Dispatch",L"GfxCore",L"",mock_items,
+    [](FILTER_PROC_VIDEO*) {
+        if (receipt_mode==1) return true;
+        aul2_dispatch::Receipt receipt(receipt_mode==2 ? 94 : 93);
+        receipt.complete(receipt_mode!=3);
+        return receipt_mode!=4;
+    },nullptr,nullptr,nullptr
+};
 bool g_mock_camera_on = false;
 int submitted_vertices = 0;
 double submitted_position=0;
@@ -924,7 +1111,8 @@ int wmain(int argc, wchar_t** argv) {
 
     const bool force_warp = argc >= 3 && std::wcscmp(argv[2], L"--warp") == 0;
     aul2::test::D3D11TestDevice test_device;
-    const bool created = test_device.create(force_warp);
+    const bool layer_bench=argc>6 && !wcscmp(argv[6],L"--layer-bench");
+    const bool created = test_device.create(force_warp,!layer_bench);
     CHECK(created, "Created D3D11 device and identified adapter");
     if (!created) return 1;
     auto* raw_dev = test_device.device.Get();
@@ -969,15 +1157,17 @@ int wmain(int argc, wchar_t** argv) {
 
     HOST_APP_TABLE mock_host{};
     mock_host.set_plugin_information       = &mock_set_info;
+    mock_host.register_edit_menu=[](LPCWSTR,void (*)(EDIT_SECTION*)) {menu_seen=true;};
     mock_host.register_filter_plugin       = &mock_reg_filter;
     mock_host.register_script_module       = &mock_reg_mod;
     mock_host.register_script_module_name  = &mock_reg_mod_name;
     mock_host.register_clear_cache_handler = &mock_reg_clear_cache;
     mock_host.register_project_load_handler = [](void (*handler)(PROJECT_FILE*)){ project_loaded=handler; };
+    bridge_test::bind(mock_host);
     fn_reg(&mock_host);
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"Mesh3D", "Registered script module 'Mesh3D'");
-    CHECK(g_host_state.filters.size() == 5, "Registered PBR, dispatch and independent scene nodes");
+    CHECK(g_host_state.filters.size() == 6, "Registered PBR, dispatch and independent scene nodes");
     CHECK(g_host_state.clear_cache_fn != nullptr, "Registered clear_cache handler");
 
     auto* f_pbr  = find_filter(L"Mesh3D PBR Model");
@@ -995,12 +1185,12 @@ int wmain(int argc, wchar_t** argv) {
     auto fn_preload = find_mod_fn(L"preload_mesh");
     auto fn_info    = find_mod_fn(L"get_mesh_info");
     auto fn_clear   = find_mod_fn(L"clear_cache");
-    CHECK(fn_caps && fn_prep && fn_preload && fn_info && fn_clear, "Resolved all 5 Mesh3D script module functions");
+    CHECK(fn_caps && fn_prep && fn_preload && fn_info && fn_clear, "Resolved required Mesh3D script module functions");
 
     if (fn_caps) {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 14 &&
+        CHECK(g_call.res_table_int["shader_count"] == 34 &&
               g_call.res_table_int["shadow_map_size"] == 2048 &&
               g_call.res_table_int["max_bones"] == 512 &&
               g_call.res_table_int["has_hdri_ibl"] == 1 &&
@@ -1012,7 +1202,7 @@ int wmain(int argc, wchar_t** argv) {
               g_call.res_table_int["has_normal_export"] == 1 &&
               g_call.res_table_int["has_min_depth_resolve"] == 1 &&
               g_call.res_table_int["hardware_pbr"] == 1,
-              "get_capabilities() reports 14 DXBC shaders, 512 bones, HDRI IBL, PCSS, Shadow Catcher, XeGTAO, VMD, Morphs, Min-Depth");
+              "get_capabilities() reports 34 DXBC shaders, 512 bones, HDRI IBL, PCSS, Shadow Catcher, XeGTAO, VMD, Morphs, Min-Depth");
     }
 
     auto* disp_tok_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
@@ -1856,6 +2046,7 @@ int wmain(int argc, wchar_t** argv) {
             double separation=.36;
             auto draw=[&](int which, double az, double rough, double alpha=1.0) {
                 ++ob256.layer;
+                ob256.effect_layer=ob256.layer;
                 ob256.id=which+1;
                 g_call=MockModCall{};
                 g_call.arg0_is_table=true;
@@ -1888,6 +2079,820 @@ int wmain(int argc, wchar_t** argv) {
                     if (std::memcmp(&one[i],&two[i],sizeof(Pixel4f))) ++count;
                 return count;
             };
+            // The existing media callback presents without a project filter.
+            {
+                HMODULE hub=nullptr;
+                FnUninitPlugin stopHub=nullptr;
+                const GfxCoreRenderAPIv1* api=nullptr;
+                if (argc>=6 && !wcscmp(argv[4],L"--gfxcore")) {
+                    hub=LoadLibraryW(argv[5]);
+                    auto startHub=hub ? reinterpret_cast<FnInitPlugin>(GetProcAddress(hub,"InitializePlugin")) : nullptr;
+                    stopHub=hub ? reinterpret_cast<FnUninitPlugin>(GetProcAddress(hub,"UninitializePlugin")) : nullptr;
+                    if (startHub && stopHub && startHub(2012400)) api=aul2box::render_api();
+                    CHECK(api,"Resolve the live GfxCore rendering API");
+                }
+                auto* layer=aul2box::automatic_output<native_source>(2012300);
+                auto* legacy=find_filter(L"GfxCore Layer Output");
+                CHECK(!menu_seen && legacy && (legacy->flag & FILTER_PLUGIN_TABLE::FLAG_HIDEMENU),
+                      "No manual menu or visible layer filter registered");
+                CHECK(aul2box::automatic_output<native_source>(2011700)==&native_source &&
+                      layer!=&native_source && layer->items==native_source.items,
+                      "Automatic output keeps the original table and version guard");
+                const auto saved=fpv256;
+                const auto savedObj=ob256;
+                static OBJECT_IMAGE_PARAM pose{};
+                pose={0,0,0,0,0,0,1,1,1,0,0,0,1};
+                static bool later=false, clipped=false, nested=false;
+                static const char* blend="通常";
+                static bool maskActive=false,upperClip=false;
+                static ID3D11Texture2D* alphaSource=nullptr;
+                static OBJECT_IMAGE_PARAM maskPose{};
+                EDIT_INFO bounds{};
+                bounds.scene_id=sc256.id;
+                bounds.layer_max=8;
+                EDIT_SECTION edit=mock_edit;
+                edit.info=&bounds;
+                ob256.handle=reinterpret_cast<OBJECT_HANDLE>(9);
+                ob256.effect_handle=reinterpret_cast<EFFECT_HANDLE>(1);
+                edit.get_object_layer_frame=[](OBJECT_HANDLE) {return OBJECT_LAYER_FRAME{0,0,19};};
+                edit.find_effect=[](OBJECT_HANDLE o,LPCWSTR n)->EFFECT_HANDLE {
+                    if (maskActive && o==reinterpret_cast<OBJECT_HANDLE>(8) && !wcscmp(n,L"標準描画"))
+                        return reinterpret_cast<EFFECT_HANDLE>(5);
+                    if (o!=reinterpret_cast<OBJECT_HANDLE>(9)) return nullptr;
+                    return !wcscmp(n,L"標準描画") ? reinterpret_cast<EFFECT_HANDLE>(2) : nullptr;
+                };
+                edit.get_effect_id=[](EFFECT_HANDLE)->int64_t{return 123;};
+                edit.get_effect_name=[](EFFECT_HANDLE effect) {
+                    return effect==reinterpret_cast<EFFECT_HANDLE>(4) ? L"図形" : nested ? L"Script" : L"Native media";
+                };
+                edit.get_object_flag=[](OBJECT_HANDLE obj,OBJECT_FLAG_TYPE flag){
+                    if (!maskActive) return clipped;
+                    return upperClip ? obj==reinterpret_cast<OBJECT_HANDLE>(9) && flag==OBJECT_FLAG_TYPE::CLIPPING_UPPER_OBJECT
+                        : obj==reinterpret_cast<OBJECT_HANDLE>(8) && flag==OBJECT_FLAG_TYPE::CLIPPING_OBJECT;
+                };
+                fpv256.get_image_object=[](int n,double)->OBJECT_HANDLE{
+                    return maskActive && n==0 ? reinterpret_cast<OBJECT_HANDLE>(8) : nullptr;
+                };
+                fpv256.copy_image_resource=[](LPCWSTR,LPCWSTR key){return maskActive && !wcscmp(key,L"layer:1");};
+                fpv256.get_image_resource_texture2d=[](LPCWSTR){return alphaSource;};
+                edit.get_effect_list=[](OBJECT_HANDLE obj,EFFECT_HANDLE* list,int) {
+                    if (obj==reinterpret_cast<OBJECT_HANDLE>(8)) {
+                        list[0]=reinterpret_cast<EFFECT_HANDLE>(4);
+                        list[1]=reinterpret_cast<EFFECT_HANDLE>(5);
+                        return 2;
+                    }
+                    list[0]=reinterpret_cast<EFFECT_HANDLE>(1);
+                    list[1]=reinterpret_cast<EFFECT_HANDLE>(2);
+                    list[2]=reinterpret_cast<EFFECT_HANDLE>(3);
+                    return later ? 3 : 2;
+                };
+                edit.get_effect_enable=[](EFFECT_HANDLE){return true;};
+                edit.get_effect_item_value=[](EFFECT_HANDLE,LPCWSTR){return blend;};
+                edit.get_effect_type_flag=[](EFFECT_HANDLE effect,int* type,int* flags) {
+                    *type=effect==reinterpret_cast<EFFECT_HANDLE>(4) ? EDIT_HANDLE::EFFECT_TYPE_INPUT : EDIT_HANDLE::EFFECT_TYPE_FILTER; *flags=EDIT_HANDLE::EFFECT_FLAG_VIDEO;return true;
+                };
+                fpv256.edit=&edit;
+                fpv256.get_output_image_param=nullptr;
+                fpv256.get_group_matrix=nullptr;
+                ComPtr<ID3D11Texture2D> media;
+                D3D11_TEXTURE2D_DESC td{};
+                tex_256->GetDesc(&td);
+                raw_dev->CreateTexture2D(&td,nullptr,&media);
+                ComPtr<ID3D11RenderTargetView> input;
+                raw_dev->CreateRenderTargetView(media.Get(),nullptr,&input);
+                g_active_tex=media.Get();
+                const float red[4]={.5f,0,0,.5f}, green[4]={0,.5f,0,.5f};
+                auto plane=[&](const float* color,float z,float rotation) {
+                    ++ob256.layer;
+                    ob256.id=50+ob256.layer;
+                    ob256.effect_layer=ob256.layer;
+                    pose.z=z; pose.ry=rotation;
+                    raw_ctx->ClearRenderTargetView(input.Get(),color);
+                    auto layerHost=fpv256;
+                    layerHost.get_output_image_param=[](OBJECT_HANDLE obj,double,OBJECT_IMAGE_PARAM* p,int){*p=obj ? maskPose : pose;return true;};
+                    return layer && !layer->func_proc_video(&layerHost);
+                };
+                g_mock_camera_on=false;
+                clear_scene();
+                const auto empty=capture();
+                later=true;
+                bool bypass=!plane(red,0,0);
+                later=false;blend="unknown";
+                bypass=bypass && !plane(red,0,0);
+                blend="通常"; clipped=true;
+                bypass=bypass && !plane(red,0,0);
+                clipped=false; nested=true;
+                bypass=bypass && !plane(red,0,0);
+                nested=false; native_continues=false;
+                bypass=bypass && plane(red,0,0);
+                native_continues=true;
+                CHECK(bypass && native_calls==5 && !diff(empty,capture()),
+                    "Subsequent effects, unknown modes, clipping, nested or consumed calls leave the target intact");
+                {
+                    using Finish=bool (*)(FILTER_PROC_VIDEO*,int64_t) noexcept;
+                    auto finish=reinterpret_cast<Finish>(GetProcAddress(hmod,"Mesh3D_FinishScriptV1"));
+                    auto local=fpv256;
+                    local.get_output_image_param=[](OBJECT_HANDLE,double,OBJECT_IMAGE_PARAM* p,int){*p=pose;return true;};
+                    clear_scene();
+                    ob256.layer=ob256.effect_layer=1;
+                    CHECK(finish && finish(&local,124) && !diff(empty,capture()) &&
+                          !finish(&local,123) && diff(empty,capture())==kSW*kSH,
+                          "Only the active terminal script can present its image");
+                }
+                if (api) {
+                    auto local=fpv256;
+                    local.get_output_image_param=[](OBJECT_HANDLE,double,OBJECT_IMAGE_PARAM* p,int){*p=pose;return true;};
+                    clear_scene();
+                    ob256.layer=ob256.effect_layer=1;
+                    CHECK(!api->draw_standard(&local) && !api->finish_script(&local,321) &&
+                          !api->finish_native(&local,L"Wrong owner") && !diff(empty,capture()),
+                          "Render API rejects foreign or premature submissions");
+                    CHECK(api->finish_script(&local,123) && diff(empty,capture())==kSW*kSH,
+                          "Render API commits the terminal script");
+                    auto* tagged=aul2box::automatic_dispatch<mock_dispatch>(2012400);
+                    local.set_image_data=&mock_set_image_data;
+                    g_set_image_w=g_set_image_h=0;
+                    clear_scene();
+                    ob256.layer=ob256.effect_layer=1;
+                    bool safe=true;
+                    for (auto key : {L"93",L"93@0",L"093@123",L"93@123junk",L"93@9007199254740992",
+                                     L"2147483648@123",L"93@124"}) {
+                        mock_key.value=key;
+                        safe=safe && tagged->func_proc_video(&local);
+                    }
+                    mock_key.value=L"93@123";
+                    for (int mode=1;mode<=4;++mode) {
+                        receipt_mode=mode;
+                        safe=safe && tagged->func_proc_video(&local)==(mode!=4);
+                    }
+                    receipt_mode=0;
+                    CHECK(safe && !diff(empty,capture()) && g_set_image_w==0,
+                          "Stale, missing, malformed, failed and consumed submissions cannot present");
+                    CHECK(!tagged->func_proc_video(&local) && g_set_image_w==1 && g_set_image_h==1 &&
+                          diff(empty,capture())==kSW*kSH,
+                          "Only a matching synchronous final command suppresses duplicate script drawing");
+                    // A script on the first media layer may already have its
+                    // final image. Register the actual provider dispatch in a
+                    // separate host table, without a group or shader receipt.
+                    {
+                        static FILTER_PLUGIN_TABLE* dispatch=nullptr;
+                        dispatch=nullptr;
+                        HOST_APP_TABLE provider{};
+                        provider.register_filter_plugin=[](FILTER_PLUGIN_TABLE* f) {
+                            if (f && f->name && !wcscmp(f->name,L"GfxCore::Dispatch")) dispatch=f;
+                        };
+                        auto bind=reinterpret_cast<FnRegisterPlugin>(GetProcAddress(hub,"RegisterPlugin"));
+                        if (bind) bind(&provider);
+                        FILTER_ITEM_STRING* token=nullptr;
+                        if (dispatch && dispatch->items) {
+                            const auto stringType=*static_cast<LPCWSTR*>(mock_items[1]);
+                            for (int i=0;dispatch->items[i];++i) {
+                                const auto type=*static_cast<LPCWSTR*>(dispatch->items[i]);
+                                if (!type || wcscmp(type,stringType)) continue;
+                                auto* item=static_cast<FILTER_ITEM_STRING*>(dispatch->items[i]);
+                                if (item->name && !wcscmp(item->name,L"token_str")) token=item;
+                            }
+                        }
+                        CHECK(token && dispatch->func_proc_video,"GfxCore registers its string dispatch token");
+                        if (token && dispatch->func_proc_video) {
+                            static int resets=0;
+                            static bool transparent=false;
+                            auto ready=local;
+                            auto first=ob256;
+                            first.layer=first.effect_layer=1;
+                            first.effect_id=123;
+                            ready.object=&first;
+                            ready.set_image_data=[](const PIXEL_RGBA* data,int w,int h) {
+                                const PIXEL_RGBA zero{};
+                                ++resets;
+                                transparent=data && w==1 && h==1 && !std::memcmp(data,&zero,sizeof(zero));
+                            };
+                            const auto savedToken=token->value;
+                            raw_ctx->ClearRenderTargetView(input.Get(),red);
+                            const auto original=readback_fp16(raw_ctx,media.Get(),stg_256.Get(),kSW,kSH);
+                            auto present=[&](LPCWSTR key,bool commit,bool declined) {
+                                clear_scene();
+                                resets=0;
+                                transparent=false;
+                                GfxCoreRenderStatsV1 before{},after{};
+                                before.size=after.size=sizeof(before);
+                                if (!api->read_stats(&before)) return false;
+                                token->value=key;
+                                const bool passThrough=dispatch->func_proc_video(&ready);
+                                token->value=savedToken;
+                                if (!api->read_stats(&after) || passThrough==commit ||
+                                    after.script_draws!=before.script_draws+unsigned(commit) ||
+                                    after.fallbacks!=before.fallbacks+unsigned(declined) ||
+                                    after.standard_draws!=before.standard_draws ||
+                                    after.native_draws!=before.native_draws ||
+                                    after.texture_draws!=before.texture_draws ||
+                                    after.shader_passes!=before.shader_passes) return false;
+                                const auto output=capture();
+                                if (output.size()!=kSW*kSH) return false;
+                                if (commit) return resets==1 && transparent &&
+                                    std::all_of(output.begin(),output.end(),[](const Pixel4f& p) {
+                                        return p.r==.53125f && p.g==.0625f && p.b==.125f && p.a==.75f;
+                                    });
+                                const auto source=readback_fp16(raw_ctx,media.Get(),stg_256.Get(),kSW,kSH);
+                                return resets==0 && empty.size()==output.size() && !diff(empty,output) &&
+                                    original.size()==kSW*kSH && source.size()==original.size() && !diff(original,source);
+                            };
+                            CHECK(present(L"present@123",true,false),
+                                  "First-layer script presents exactly once and replaces duplicate output with a transparent pixel");
+                            CHECK(present(L"present@124",false,true) &&
+                                  present(L"present@9223372036854775807",false,true),
+                                  "Foreign script owners through INT64_MAX are checked and preserve both textures");
+                            later=true;
+                            CHECK(present(L"present@123",false,true),
+                                  "A later video filter keeps the ready script image in the host chain");
+                            later=false;
+                            bool malformed=true;
+                            for (auto key : {L"present@",L"present@0",L"present@0123",L"present@-123",L"present@+123",
+                                             L"present@ 123",L"present@123 ",L"present@123junk",L"present@9223372036854775808"})
+                                malformed=present(key,false,false) && malformed;
+                            CHECK(malformed,"Malformed presentation tokens preserve the source without invoking the render API");
+                            // Real obj.effect has a temporary filter ID outside
+                            // the chain, rather than the script's own handle.
+                            auto temporary=*ready.edit;
+                            temporary.get_effect_id=[](EFFECT_HANDLE h)->int64_t {
+                                return h==reinterpret_cast<EFFECT_HANDLE>(1)?123:
+                                    h==reinterpret_cast<EFFECT_HANDLE>(2)?124:179;
+                            };
+                            temporary.get_effect_name=[](EFFECT_HANDLE){return L"GfxCore::Dispatch";};
+                            first.effect_handle=reinterpret_cast<EFFECT_HANDLE>(179);
+                            first.effect_id=179;
+                            ready.edit=&temporary;
+                            CHECK(present(L"present@123",true,false) &&
+                                  present(L"present@124",false,true) &&
+                                  present(L"present@999",false,true),
+                                  "Temporary dispatcher resolves the active script, never the output or an absent owner");
+                            later=true;
+                            CHECK(present(L"present@123",false,true),
+                                  "Nested script respects a later video effect");
+                            later=false;
+                            temporary.get_effect_name=[](EFFECT_HANDLE){return L"Other";};
+                            CHECK(present(L"present@123",false,true),
+                                  "Unrelated temporary filters cannot claim script presentation");
+                        }
+                        dispatch=nullptr;
+                        ob256.layer=ob256.effect_layer=1;
+                    }
+                    auto owned=ob256;
+                    owned.effect_handle=reinterpret_cast<EFFECT_HANDLE>(2);
+                    local.object=&owned;
+                    clear_scene();
+                    CHECK(api->draw_standard(&local) && diff(empty,capture())==kSW*kSH,
+                          "Simulated standard output slot renders with no attached output effect");
+                    clear_scene();
+                    bridge_test::check_events();
+                    {
+                        auto groupEdit=bridge_test::section;
+                        groupEdit.get_object_track_value=edit.get_object_track_value;
+                        groupEdit.get_object_flag=edit.get_object_flag;
+                        auto child=owned;
+                        child.flag=OBJECT_INFO::FLAG_GROUP_TARGET;
+                        child.layer=1;
+                        child.effect_layer=0;
+                        child.id=99;
+                        child.handle=bridge_test::group;
+                        child.effect_handle=bridge_test::output;
+                        auto grouped=local;
+                        grouped.object=&child;
+                        grouped.edit=&groupEdit;
+                        grouped.get_output_image_param=[](OBJECT_HANDLE h,double,OBJECT_IMAGE_PARAM* p,int){
+                            *p=pose;return h==bridge_test::media;
+                        };
+                        grouped.get_group_matrix=[](XMMATRIX* matrix){*matrix=XMMatrixIdentity();return true;};
+                        grouped.get_group_control_object=[](int i)->OBJECT_HANDLE{
+                            return i==0?bridge_test::group:nullptr;
+                        };
+                        grouped.get_image_object=[](int layer,double)->OBJECT_HANDLE{
+                            return layer==1?bridge_test::media:nullptr;
+                        };
+                        bool safeGroup=legacy!=nullptr;
+                        auto fallback=[&]{safeGroup=safeGroup && legacy->func_proc_video(&grouped);};
+                        child.id=98;fallback();child.id=99;
+                        bridge_test::extra=true;fallback();bridge_test::extra=false;
+                        bridge_test::changed=true;fallback();bridge_test::changed=false;
+                        bridge_test::disabled=true;fallback();bridge_test::disabled=false;
+                        clipped=true;fallback();clipped=false;
+                        CHECK(safeGroup && !diff(empty,capture()),
+                              "Group leaves mismatched, filtered, edited, disabled and clipped objects to host");
+                        CHECK(legacy && !legacy->func_proc_video(&grouped) && diff(empty,capture())==kSW*kSH,
+                              "Registered group callback commits plain built-in media through draw_standard");
+                        {
+                            const auto old_id=child.effect_id;
+                            child.effect_id=123;
+                            groupEdit.get_effect_id=edit.get_effect_id;
+                            bridge_test::editState=EDIT_HANDLE::EDIT_STATE_SAVE;
+                            const int beforeCount=bridge_test::classifications;
+                            bool passed=legacy && !legacy->func_proc_video(&grouped);
+                            clear_scene();
+                            passed=passed && !legacy->func_proc_video(&grouped) &&
+                                bridge_test::classifications==beforeCount+1 && diff(empty,capture())==kSW*kSH;
+                            bridge_test::extra=true;
+                            bridge_test::events[unsigned(EVENT_TYPE::UPDATE_OBJECT)](nullptr);
+                            passed=passed && legacy->func_proc_video(&grouped);
+                            bridge_test::extra=false;
+                            passed=passed && !legacy->func_proc_video(&grouped);
+                            bridge_test::editState=EDIT_HANDLE::EDIT_STATE_EDIT;
+                            bridge_test::disabled=true;
+                            passed=passed && legacy->func_proc_video(&grouped);
+                            bridge_test::disabled=false;
+                            groupEdit.get_effect_id=bridge_test::section.get_effect_id;
+                            child.effect_id=old_id;
+                            CHECK(passed,"Export reuses classifications only inside an unchanged locked graph");
+                            // Test name matching via the loaded plugin, including a
+                            // lookalike from another bundle that must remain native.
+                            const auto savedName=groupEdit.get_effect_name;
+                            bridge_test::extra=true;
+                            groupEdit.get_effect_name=[](EFFECT_HANDLE h) {
+                                return h==bridge_test::input ? L"色変換RGB@Aul2Box_Classic" : L"光刃@Aul2Box_Light";
+                            };
+                            clear_scene();
+                            CHECK(!legacy->func_proc_video(&grouped) && diff(empty,capture())==kSW*kSH,
+                                  "Image-only suite script input and filter share group composition");
+                            groupEdit.get_effect_name=[](EFFECT_HANDLE h) {
+                                return h==bridge_test::input ? L"色変換RGB@Aul2Box_Classic" : L"光刃@Other";
+                            };
+                            clear_scene();
+                            CHECK(legacy->func_proc_video(&grouped) && !diff(empty,capture()),
+                                  "Another script bundle cannot match by translated caption");
+                            bridge_test::extra=false;
+                            groupEdit.get_effect_name=savedName;
+                        }
+                        clear_scene();
+                        g_mock_camera_on=true;
+                        child.flag|=OBJECT_INFO::FLAG_CAMERA_TARGET;
+                        child.layer=2;
+                        groupEdit.get_object_layer_frame=[](OBJECT_HANDLE h) {
+                            return OBJECT_LAYER_FRAME{h==bridge_test::group?0:h==bridge_test::media?2:1,0,150};
+                        };
+                        grouped.get_image_object=[](int layer,double)->OBJECT_HANDLE {
+                            return layer==2?bridge_test::media:nullptr;
+                        };
+                        pose.ry=32;
+                        CHECK(legacy && !legacy->func_proc_video(&grouped) && diff(empty,capture())>500,
+                              "Group callback renders through the camera depth path");
+                        pose.ry=0;
+                        g_mock_camera_on=false;
+                        clear_scene();
+                    }
+                    GfxCoreLayerV1 flat{};
+                    flat.size=sizeof(flat);
+                    flat.source=media.Get();
+                    flat.destination=g_scene_target;
+                    flat.pose={0,0,0,0,0,0,1,1,1,0,0,0,1};
+                    flat.blend=13;
+                    CHECK(!api->composite(&flat) && !diff(empty,capture()),"Unknown raw blend leaves target intact");
+                    flat.blend=0;
+                    CHECK(api->composite(&flat) && diff(empty,capture())==kSW*kSH,
+                          "Raw texture composite works without host objects");
+                }
+                for(int mode=1; mode<=12; ++mode) {
+                    std::string number=std::to_string(mode);
+                    blend=number.c_str();
+                    clear_scene();
+                    const bool accepted=plane(red,0,0);
+                    const auto pixels=capture();
+                    CHECK(accepted && !std::any_of(pixels.begin(),pixels.end(),[](Pixel4f p){
+                        return p.a!=.75f || !std::isfinite(p.r+p.g+p.b);
+                    }), "Native output applies nonlinear blend exactly once");
+                    if (mode==11) CHECK(pixels[0].r==.53125f && pixels[0].g==.0625f,"Host light/dark clamps the blend before opacity");
+                    if (mode==1) CHECK(pixels[0].r==.5625f && pixels[0].g==.125f,"Add uses prior framebuffer");
+                    if (mode==3) CHECK(pixels[0].r==.0625f && pixels[0].g==.0625f,"Host multiply uses framebuffer RGB even at half alpha");
+                }
+                blend="通常";
+                clear_scene();
+                bool submitted=plane(red,0,0);
+                auto flat=capture();
+                auto mismatch=std::count_if(flat.begin(),flat.end(),[](const Pixel4f& pixel){
+                    return pixel.r!=.53125f || pixel.g!=.0625f || pixel.b!=.125f || pixel.a!=.75f;
+                });
+                CHECK(submitted && !mismatch,"2D media layer blends all 65536 FP16 pixels exactly once");
+                {
+                    ComPtr<ID3D11Texture2D> alpha;
+                    ComPtr<ID3D11RenderTargetView> view;
+                    raw_dev->CreateTexture2D(&td,nullptr,&alpha);
+                    raw_dev->CreateRenderTargetView(alpha.Get(),nullptr,&view);
+                    raw_ctx->ClearRenderTargetView(view.Get(),green);
+                    maskActive=true;
+                    maskPose=pose;
+                    maskPose.sx=.5f;
+                    maskPose.x=64;
+                    maskPose.alpha=.5f;
+                    clear_scene();
+                    CHECK(!plane(red,0,0) && !diff(empty,capture()),"Missing upstream texture preserves framebuffer");
+                    alphaSource=alpha.Get();
+                    for (int k=0;k<2;++k) {
+                        upperClip=k!=0;
+                        clear_scene();
+                        submitted=plane(red,0,0);
+                        auto masked=capture();
+                        CHECK(submitted && diff(empty,masked)==128*256 &&
+                            masked[128*kSW+192].a==.5625f && masked[128*kSW+64].a==.5f,
+                            "Upstream clipping respects independent source transform and opacity");
+                    }
+                    if (api) {
+                        const auto reference=capture();
+                        clear_scene();
+                        GfxCoreLayerV1 maskedLayer{};
+                        maskedLayer.size=sizeof(maskedLayer);
+                        maskedLayer.source=media.Get();
+                        maskedLayer.destination=g_scene_target;
+                        maskedLayer.mask=alpha.Get();
+                        maskedLayer.pose={0,0,0,0,0,0,1,1,1,0,0,0,1};
+                        maskedLayer.mask_pose={64,0,0,0,0,0,.5f,1,1,0,0,0,.5f};
+                        CHECK(api->composite(&maskedLayer) && !diff(reference,capture()),
+                              "Texture API clipping matches native coverage at all pixels");
+                    }
+                    maskActive=false;
+                    alphaSource=nullptr;
+                }
+                if (argc>=4 && !wcscmp(argv[2],L"--textvec")) {
+                    HMODULE provider=LoadLibraryW(argv[3]);
+                    CHECK(provider,"Load TextVec for cross-plugin automatic output");
+                    if (provider) {
+                        auto start=reinterpret_cast<FnInitPlugin>(GetProcAddress(provider,"InitializePlugin"));
+                        auto stop=reinterpret_cast<FnUninitPlugin>(GetProcAddress(provider,"UninitializePlugin"));
+                        auto bind=reinterpret_cast<FnRegisterPlugin>(GetProcAddress(provider,"RegisterPlugin"));
+                        const bool ready=start && stop && bind && start(2012300);
+                        CHECK(ready,"Initialize real media plugin");
+                        if (ready) {
+                            static FILTER_PLUGIN_TABLE* shape=nullptr;
+                            HOST_APP_TABLE other{};
+                            other.register_filter_plugin=[](FILTER_PLUGIN_TABLE* f) {
+                                if (!wcscmp(f->name,L"TextVec Shape Layer")) shape=f;
+                            };
+                            bind(&other);
+                            CHECK(shape && shape->func_proc_video,"TextVec registers its media input");
+                            if (shape && shape->func_proc_video) {
+                                find_track_item(shape,L"Width")->value=256;
+                                find_track_item(shape,L"Height")->value=256;
+                                find_track_item(shape,L"Shape Width")->value=160;
+                                find_track_item(shape,L"Shape Height")->value=160;
+                                auto local=fpv256;
+                                auto owner=edit;
+                                owner.get_effect_name=[](EFFECT_HANDLE){return L"TextVec Shape Layer";};
+                                local.edit=&owner;
+                                local.userdata=nullptr;
+                                local.get_output_image_param=[](OBJECT_HANDLE,double,OBJECT_IMAGE_PARAM* p,int){*p=pose;return true;};
+                                clear_scene();
+                                ob256.layer=ob256.effect_layer=1;
+                                const bool direct=!shape->func_proc_video(&local);
+                                const int changed=diff(empty,capture());
+                                std::printf("  [LAYER] TextVec -> Mesh3D changed %d pixels\n",changed);
+                                CHECK(direct && changed>100 && changed<kSW*kSH,
+                                      "Real TextVec media reaches Mesh3D without any extra effect");
+                                later=true;
+                                clear_scene();
+                                ob256.layer=ob256.effect_layer=1;
+                                CHECK(shape->func_proc_video(&local) && !diff(empty,capture()),
+                                      "TextVec preserves the image chain when another effect follows");
+                                later=false;
+                                shape=nullptr;
+                            }
+                            stop();
+                        }
+                        FreeLibrary(provider);
+                    }
+                }
+                pose.sx=pose.sy=.5f;
+                pose.x=64;
+                clear_scene();submitted=plane(red,0,0);
+                auto moved=capture();
+                CHECK(submitted && diff(empty,moved)==128*128 && moved[128*kSW+192].r==.53125f &&
+                      moved[128*kSW+64].r==.0625f,"Native 2D scaling and translation preserve the uncovered screen");
+                pose.sx=pose.sy=1;pose.x=0;
+                g_mock_camera_on=true;
+                clear_scene(); submitted=plane(red,0,38) && plane(green,0,-38);
+                const auto ab=capture();
+                clear_scene(); submitted=submitted && plane(green,0,-38) && plane(red,0,38);
+                const auto ba=capture();
+                std::printf("  [LAYER] projected=%d order=%d submitted=%d\n",diff(ab,empty),diff(ab,ba),int(submitted));
+                CHECK(submitted && diff(ab,empty)>500 && !diff(ab,ba),"Intersecting camera layers share per-sample depth in either order");
+                clear_scene();
+                ob256.layer=2;
+                submitted=plane(red,0,38);
+                ob256.layer=1;
+                submitted=submitted && plane(green,0,-38);
+                CHECK(submitted && !diff(ab,capture()),"Descending camera callback order keeps both depth lists");
+                // Exercise a sorted run, a split silhouette, transparent
+                // holes, then more fully covered fragments. A fresh frame
+                // must not observe a previous frame's cached prefix.
+                {
+                    const float transparent[4]={};
+                    auto stack=[&](int step) {
+                        clear_scene();
+                        bool ok=true;
+                        for (int i=0;i<19;++i) {
+                            const int j=step<0 ? 18-i : (step*i)%19;
+                            float alpha=(j%5+1)*.03125f;
+                            const float c[]={alpha*(j%3==0),alpha*(j%3==1),alpha*(j%3==2),alpha};
+                            pose.sx=pose.sy=(j==8 ? .11f : .26f);
+                            pose.x=j==8 ? 8.125f : 0.f;
+                            ok=plane(j==11 ? transparent : c,float(j-9)*7,j==8 ? 47.f : 0.f) && ok;
+                        }
+                        pose.sx=pose.sy=1;pose.x=0;
+                        return ok;
+                    };
+                    submitted=stack(1);
+                    const auto forward=capture();
+                    submitted=stack(-1) && submitted;
+                    const auto backward=capture();
+                    submitted=stack(7) && submitted;
+                    CHECK(submitted && diff(forward,empty)>100 && !diff(forward,backward) &&
+                          !diff(forward,capture()),"Transparent plane prefix, split edges and silent layers match in three orders");
+                }
+                // The normal mock uses an orbiting camera. Aim it straight
+                // down Z here to exercise the fused rectangle path itself,
+                // including a partial edge and an intervening raster plane.
+                {
+                    // Populate every slot so the clipping and depth checks
+                    // see the same dense stack as the drawing callbacks.
+                    const auto restoreImages=fpv256.get_image_object;
+                    const auto restoreCount=bounds.layer_max;
+                    bounds.layer_max=120;
+                    fpv256.get_image_object=[](int layer,double)->OBJECT_HANDLE {
+                        return layer>=1 && layer<=120 ? reinterpret_cast<OBJECT_HANDLE>(uintptr_t(layer+10)) : nullptr;
+                    };
+                    const auto restoreTracks=edit.get_object_track_value;
+                    edit.get_object_track_value=[](OBJECT_HANDLE,LPCWSTR,LPCWSTR item,double,double* v) {
+                        *v=!std::wcscmp(item,L"Z") ? -1024. : !std::wcscmp(item,L"視野角") ? 45. : 0.;
+                        return true;
+                    };
+                    auto cards=[&](int step) {
+                        clear_scene();
+                        bool ok=true;
+                        for (int i=0;i<120;++i) {
+                            const int j=step<0 ? 119-i : (i*step)%120;
+                            const float a=1.f/64;
+                            const float c[]={j<40 ? a : 0.f,j>=40 && j<80 ? a : 0.f,j>=80 ? a : 0.f,a};
+                            pose.sx=pose.sy=j==48 ? .14f : .26f;
+                            pose.x=j==48 ? 1.375f : 0.f;
+                            if (!plane(c,float(j*2-119),j==67 ? 6.f : 0.f)) {
+                                if (ok) std::printf("  [CARDS] first rejection step=%d i=%d j=%d layer=%d\n",step,i,j,ob256.layer);
+                                ok=false;
+                            }
+                        }
+                        pose.sx=pose.sy=1; pose.x=0;
+                        return ok;
+                    };
+                    submitted=cards(1);
+                    auto a=capture();
+                    submitted=cards(-1) && submitted;
+                    auto b=capture();
+                    submitted=cards(47) && submitted;
+                    auto c=capture();
+                    const double t=std::pow(63./64,40),bg=t*t*t;
+                    bool exact=!a.empty();
+                    if (exact) {
+                        const auto& pixel=a[(kSH/2)*kSW+kSW/2];
+                        std::printf("  [CARDS] center rgb=%f,%f,%f target=%f,%f,%f n=%d ab=%d ac=%d submitted=%d\n",
+                            pixel.r,pixel.g,pixel.b,1-t+.0625*bg,t*(1-t)+.125*bg,t*t*(1-t)+.25*bg,diff(a,empty),diff(a,b),diff(a,c),int(submitted));
+                        exact=std::abs(pixel.r-(1-t+.0625*bg))<.002 &&
+                              std::abs(pixel.g-(t*(1-t)+.125*bg))<.002 &&
+                              std::abs(pixel.b-(t*t*(1-t)+.25*bg))<.002;
+                    }
+                    CHECK(submitted && exact && diff(a,empty)>100 && !diff(a,b) && !diff(a,c),
+                          "120 media planes match analytic color and all FP16 pixels in three orders");
+                    // Force the general resolver after a 33+ sample list
+                    // has already been drawn. For 120 layers this exact
+                    // FP16 opacity puts a tree sum on a rounding midpoint
+                    // and a front-to-back sum just above it.
+                    bounds.layer_max=124;
+                    fpv256.get_image_object=[](int layer,double)->OBJECT_HANDLE {
+                        return layer>=1 && layer<=124 ? reinterpret_cast<OBJECT_HANDLE>(uintptr_t(layer+10)) : nullptr;
+                    };
+                    for (int count : {33,120}) {
+                        clear_scene();
+                        constexpr float alpha=189.f/131072;
+                        const float tint[]={alpha,0,0,alpha},hole[4]={};
+                        pose.sx=pose.sy=.25f;
+                        submitted=true;
+                        for (int i=0;i<count;++i) submitted=plane(tint,0,0) && submitted;
+                        const auto direct=capture();
+                        pose.sx=pose.sy=4;
+                        for (int i=0;i<4;++i) submitted=plane(hole,0,0) && submitted;
+                        pose.sx=pose.sy=1;
+                        const auto general=capture();
+                        const int delta=diff(direct,general);
+                        const auto center=(kSH/2)*kSW+kSW/2;
+                        std::printf("  [DEEP MEDIA] count=%d direct=%.9f general=%.9f delta=%d\n",
+                            count,direct.empty()?0.f:direct[center].r,general.empty()?0.f:general[center].r,delta);
+                        CHECK(submitted && !direct.empty() && diff(direct,empty)>100 && !delta,
+                              "Deep media remain FP16-identical after the camera budget is exceeded");
+                    }
+                    edit.get_object_track_value=restoreTracks;
+                    fpv256.get_image_object=restoreImages;
+                    bounds.layer_max=restoreCount;
+                }
+                // Enter the bounded path, then exceed its conservative
+                // fragment capacity with large projected rectangles. Empty
+                // draws must not erase color or links during the transition.
+                {
+                    const float invisible[4]={};
+                    ComPtr<ID3D11ShaderResourceView> original,after;
+                    raw_dev->CreateShaderResourceView(g_scene_target,nullptr,&original);
+                    raw_ctx->PSSetShaderResources(127,1,original.GetAddressOf());
+                    raw_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP);
+                    clear_scene();
+                    submitted=plane(red,0,38);
+                    D3D11_PRIMITIVE_TOPOLOGY topology{};
+                    raw_ctx->IAGetPrimitiveTopology(&topology);
+                    raw_ctx->PSGetShaderResources(127,1,&after);
+                    CHECK(submitted && original && after==original && topology==D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP,
+                          "Camera plane restores host topology and aliased framebuffer SRV");
+                    ID3D11ShaderResourceView* none=nullptr;
+                    raw_ctx->PSSetShaderResources(127,1,&none);
+                    pose.sx=pose.sy=4;
+                    for (int i=0;i<4;++i) submitted=plane(invisible,0,0) && submitted;
+                    pose.sx=pose.sy=1;
+                    submitted=plane(green,0,-38) && submitted;
+                    CHECK(submitted && !diff(ab,capture()),"Camera plane budget transition retains preceding color and depth");
+                    // At equal depth the newer draw wins, in either color
+                    // order. Transparent oversized quads force the general
+                    // gather without changing any visible contribution.
+                    for (float angle : {0.f,38.f}) for (bool swap : {false,true}) {
+                        const float* back=swap ? red : green;
+                        const float* front=swap ? green : red;
+                        clear_scene();
+                        submitted=plane(back,0,angle) && plane(front,0,angle);
+                        const auto coplanar=capture();
+                        clear_scene();
+                        submitted=plane(back,0,angle) && submitted;
+                        pose.sx=pose.sy=4;
+                        for (int i=0;i<4;++i) submitted=plane(invisible,0,0) && submitted;
+                        pose.sx=pose.sy=1;
+                        submitted=plane(front,0,angle) && submitted;
+                        const auto center=(kSH/2)*kSW+kSW/2;
+                        const auto expanded=capture();
+                        const int delta=diff(coplanar,expanded);
+                        if (!coplanar.empty() && !expanded.empty()) {
+                            const auto& p=coplanar[center];
+                            const auto& q=expanded[center];
+                            std::printf("  [COPLANAR] angle=%g swap=%d submitted=%d center=%f,%f,%f expanded=%f,%f,%f delta=%d\n",
+                                        angle,int(swap),int(submitted),p.r,p.g,p.a,q.r,q.g,q.a,delta);
+                            if (delta) for (size_t i=0,n=0;i<coplanar.size() && n<5;++i) {
+                                const auto& a=coplanar[i]; const auto& b=expanded[i];
+                                if (a.r==b.r && a.g==b.g && a.b==b.b && a.a==b.a) continue;
+                                ++n;
+                                std::printf("  [COPLANAR] xy=%d,%d direct=%.8f,%.8f,%.8f,%.8f expanded=%.8f,%.8f,%.8f,%.8f\n",
+                                    int(i%kSW),int(i/kSW),a.r,a.g,a.b,a.a,b.r,b.g,b.b,b.a);
+                            }
+                        }
+                        CHECK(submitted && !coplanar.empty() &&
+                              coplanar[center].r==(swap ? .265625f : .515625f) &&
+                              coplanar[center].g==(swap ? .53125f : .28125f) &&
+                              coplanar[center].a==.875f && !delta,
+                              "Coplanar media keep draw order at every pixel across the camera budget");
+                    }
+                    auto separate=[&](bool reverse) {
+                        clear_scene();
+                        pose.sx=pose.sy=.25f;
+                        pose.x=reverse ? 150.f : -150.f;
+                        bool ok=plane(reverse ? green : red,0,0);
+                        pose.x=-pose.x;
+                        ok=plane(reverse ? red : green,0,0) && ok;
+                        pose.sx=pose.sy=1;
+                        pose.x=0;
+                        return ok;
+                    };
+                    submitted=separate(false);
+                    auto disjoint=capture();
+                    submitted=separate(true) && submitted;
+                    CHECK(submitted && diff(disjoint,empty)>100 && !diff(disjoint,capture()),
+                          "Disjoint camera updates preserve both projected regions");
+                }
+                const XMFLOAT4 hostCamera={.5f,180.f/256.f,4.f,128.f/std::tan(21.f*3.14159265f/180.f)};
+                camera_override=&hostCamera;camera_roll=5.f;
+                clear_scene(); draw(0,0,.2); submitted=plane(green,-320,0);
+                auto front=capture();
+                clear_scene(); draw(0,0,.2); submitted=submitted && plane(green,320,0);
+                CHECK(submitted && diff(front,capture())>500,"Moving a media layer through the mesh changes its visibility");
+                clear_scene();draw(0,0,.2);submitted=plane(green,0,31);
+                const auto modelFirst=capture();
+                clear_scene();submitted=submitted && plane(green,0,31);draw(0,0,.2);
+                const int changedInSwap=diff(modelFirst,capture());
+                std::printf("  [LAYER] mixed mesh order difference %d pixels\n",changedInSwap);
+                CHECK(submitted && !changedInSwap,"Shared mesh and image intersections preserve all FP16 pixels on swap");
+                // A resize starts a camera run with no previously allocated
+                // color/normal MRTs. A later mesh must keep the old plane
+                // and all backdrop pixels outside its small saved region.
+                {
+                    pose.sx=pose.sy=.14f;
+                    pose.x=24;
+                    clear_scene();draw(0,0,.2);submitted=plane(green,0,31);
+                    auto reference=capture();
+                    auto mini=td;
+                    mini.Width=mini.Height=64;
+                    ComPtr<ID3D11Texture2D> scratch;
+                    ComPtr<ID3D11RenderTargetView> view;
+                    if (SUCCEEDED(raw_dev->CreateTexture2D(&mini,nullptr,&scratch)) &&
+                        SUCCEEDED(raw_dev->CreateRenderTargetView(scratch.Get(),nullptr,&view))) {
+                        clear_scene();
+                        raw_ctx->ClearRenderTargetView(view.Get(),red);
+                        g_scene_target=scratch.Get();
+                        submitted=plane(green,0,31) && submitted;
+                        g_scene_target=tex_256.Get();
+                    } else submitted=false;
+                    clear_scene();
+                    submitted=plane(green,0,31) && submitted;
+                    g_call=MockModCall{};
+                    fn_caps(&mp);
+                    const int planeKB=g_call.res_table_int["vram_used_kb"];
+                    const int samples=g_call.res_table_int["msaa_samples"];
+                    draw(0,0,.2);
+                    g_call=MockModCall{};
+                    fn_caps(&mp);
+                    const int delta=g_call.res_table_int["vram_used_kb"]-planeKB;
+                    const int expected=int(kSW*kSH)*samples*24/1024;
+                    std::printf("  [LAYER] deferred MSAA allocation %d KB, expected >=%d KB\n",delta,expected);
+                    CHECK(submitted && !diff(reference,capture()) && samples>0 && delta>=expected,
+                          "Cold camera plane defers three MSAA surfaces, then matches mesh-first order on every FP16 pixel");
+                    pose.sx=pose.sy=1;
+                    pose.x=0;
+                }
+                camera_override=nullptr;camera_roll=0;
+                fpv256.get_camera_mode=[] {return CAMERA_MODE::EDIT_VIEW;};
+                fpv256.draw_poly=&project_editor;
+                auto orbitMedia=[&](float x,float z) {
+                    const auto v=XMMatrixLookAtRH(XMVectorSet(x,0,z,1),XMVectorZero(),XMVectorSet(0,1,0,0));
+                    const auto proj=XMMatrixPerspectiveFovRH(2.f*atanf(.5f),1.f,250.f,.08f);
+                    XMStoreFloat4x4(&orbit_clip,XMMatrixScaling(1.f/256,-1.f/256,-1.f/256)*v*proj);
+                    clear_scene();
+                    return plane(red,0,0.f);
+                };
+                submitted=orbitMedia(0,4);
+                const auto headOn=capture();
+                submitted=submitted && orbitMedia(3.5f,1.9375f);
+                const auto angled=capture();
+                CHECK(submitted && diff(headOn,empty)>3500 && diff(angled,empty)>700 &&
+                      diff(angled,empty)<diff(headOn,empty)*.7,
+                      "Editor orbit foreshortens a media plane without changing timeline tracks");
+                CHECK(probes==2,"Media layer requests one projection per new editor frame");
+                probes=0;
+                if (api) {
+                    GfxCoreRenderStatsV1 totals{};
+                    totals.size=sizeof(totals);
+                    CHECK(api->read_stats(&totals) && totals.native_draws>=16 && totals.script_draws==4 &&
+                          totals.standard_draws==7 && totals.fallbacks>=6 && totals.texture_draws==2,
+                          "Render API counts native, script, standard, texture and fallback paths separately");
+                    GfxCoreLayerV1 pass{};
+                    pass.size=sizeof(pass);
+                    pass.source=media.Get();
+                    pass.destination=g_scene_target;
+                    pass.pose={0,0,0,0,0,0,1,1,1,0,0,0,1};
+                    // The last PS slot aliases the destination. It must survive
+                    // a draw as must the original, non-default IA topology.
+                    {
+                        ComPtr<ID3D11ShaderResourceView> original,after;
+                        raw_dev->CreateShaderResourceView(g_scene_target,nullptr,&original);
+                        raw_ctx->PSSetShaderResources(127,1,original.GetAddressOf());
+                        auto prior=D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP;
+                        raw_ctx->IASetPrimitiveTopology(prior);
+                        auto ok=api->composite(&pass);
+                        raw_ctx->PSGetShaderResources(127,1,&after);
+                        D3D11_PRIMITIVE_TOPOLOGY topology{};
+                        raw_ctx->IAGetPrimitiveTopology(&topology);
+                        CHECK(ok && original && original==after && prior==topology,
+                              "Layer composite restores high-slot alias and IA topology");
+                        ID3D11ShaderResourceView* none=nullptr;
+                        raw_ctx->PSSetShaderResources(127,1,&none);
+                    }
+                    if (layer_bench) {
+                        LARGE_INTEGER hz{};
+                        QueryPerformanceFrequency(&hz);
+                        for (unsigned kind:{0u,3u}) {
+                            pass.blend=kind;
+                            constexpr int count=512;
+                            double samples[9]{};
+                            bool completed=true;
+                            for (int k=-1;k<9;++k) {
+                                clear_scene();
+                                LARGE_INTEGER a{},b{};
+                                QueryPerformanceCounter(&a);
+                                for (int j=0;j<count;++j) {
+                                    pass.pose.rz=float(j%180);
+                                    if (!api->composite(&pass)) completed=false;
+                                }
+                                auto pixels=capture(); // blocking GPU readback once per batch
+                                QueryPerformanceCounter(&b);
+                                completed=completed && pixels.size()==kSW*kSH && diff(empty,pixels)>0;
+                                if (k>=0) samples[k]=(b.QuadPart-a.QuadPart)*1e6/(hz.QuadPart*double(count));
+                            }
+                            std::sort(samples,samples+9);
+                            std::printf("  [LAYER BENCH] 256x256 mode=%u us/draw median=%.3f min=%.3f max=%.3f\n",
+                                kind,samples[4],samples[0],samples[8]);
+                            CHECK(completed,"Benchmark completed with rendered pixels");
+                        }
+                    }
+                    stopHub();
+                }
+                if (hub) FreeLibrary(hub);
+                fpv256=saved; ob256=savedObj;
+                g_active_tex=tex_rgba8.Get();
+            }
             int max_diff=0, min_changed=65536;
             for (int v=0;v<12;++v) {
                 double az=v*3.141592653589793/6;
@@ -2211,6 +3216,33 @@ int wmain(int argc, wchar_t** argv) {
             disp_tok_track->value=double(g_call.res_int);
             CHECK(geometry && !f_disp->func_proc_video(&fpv256) && diff(empty,capture())>100,
                   "Indexed Lua geometry is shaded in the shared scene");
+            const auto original_mesh=capture();
+            auto geometry_pass=[&] {
+                clear_scene();
+                ++ob256.layer;
+                geometry(&arrays);
+                disp_tok_track->value=double(g_call.res_int);
+                CHECK(g_call.res_int>0 && !f_disp->func_proc_video(&fpv256),"Mesh3D geometry pass submitted");
+                return capture();
+            };
+            g_call.tbl_num["pose"]=1;
+            g_call.tbl_num["qw"]=1;
+            g_call.tbl_num["sx"]=g_call.tbl_num["sy"]=g_call.tbl_num["sz"]=1;
+            CHECK(diff(original_mesh,geometry_pass())==0,"Identity pose preserves every pixel");
+            g_call.tbl_num["bump"]=.8;
+            CHECK(diff(original_mesh,geometry_pass())>100,"Procedural bumps alter the shader on indexed geometry");
+            g_call.tbl_num["bump"]=0;
+            g_call.tbl_num["sheen"]=1;
+            CHECK(diff(original_mesh,geometry_pass())>0,"Cloth sheen changes GPU lighting");
+            g_call.tbl_num["sheen"]=0;
+            g_call.tbl_num["qw"]=std::cos(.37);
+            g_call.tbl_num["qz"]=std::sin(.37);
+            g_call.tbl_num["sx"]=.8;
+            CHECK(diff(original_mesh,geometry_pass())>100,"Vertex shader applies quaternion and axis scale");
+            g_call.tbl_num["qw"]=0;
+            geometry(&arrays);
+            CHECK(g_call.res_int==0,"Non-unit pose rejected");
+            g_call.tbl_num["pose"]=0;
             arrays.get_param_array_int=[](int,int){return 3;};
             if (geometry) geometry(&arrays);
             CHECK(g_call.res_int==0,"Out-of-range script indices rejected before GPU upload");

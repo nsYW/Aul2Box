@@ -1,0 +1,172 @@
+"""Additional native-host coverage for group output. Run with an isolated QA profile."""
+import argparse
+import json
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+from standard_output import DOCS, capture, check_profile
+
+MODES = '通常 加算 減算 乗算 スクリーン オーバーレイ 比較(明) 比較(暗) 輝度 色差 陰影 明暗 差分'.split()
+
+
+def example(name):
+    return (DOCS / f'GfxCore-{name}.aup2').read_text(encoding='utf-8-sig')
+
+
+def native_control(project, frames, camera):
+    if camera:
+        return re.sub(r'(?m)^layer=(\d+)$', lambda m: f'layer={int(m[1])-1}', project)
+    head, body = project.split('[0]\n', 1)
+    body = re.sub(r'(?m)^\[(\d+)([.\]])', lambda m: f'[{int(m[1])+1}{m[2]}', '[0]\n' + body)
+    return (head + f'[0]\nlayer=0\nframe=0,{frames-1}\n[0.0]\neffect.name=グループ制御\n'
+            '対象レイヤー数=0\n' + body)
+
+
+def parts(camera=False, spacing=1):
+    head, body = example('Builtin-Group').split('[0]\n', 1)
+    square, circle = body.split('[1]\n', 1)
+    cases = []
+    for name, cfg in [('オブジェクト分割', '横分割数=3\n縦分割数=2'),
+                      ('画像ループ', '横回数=2\n縦回数=1\n個別オブジェクト=1'),
+                      ('ドロップシャドウ', '影を別オブジェクトで描画=1\nX=21')]:
+        split = circle.replace('[1.1]', f'[1.1]\neffect.name={name}\n{cfg}\n[1.2]')
+        cases.append((name, square, split, None))
+    text = (circle.split('effect.name=図形')[0] + 'effect.name=テキスト\nサイズ=48.00\n'
+            'テキスト=ABCD\n文字毎に個別オブジェクト=1\nオブジェクトの長さを自動調節=0\n'
+            '[1.1]' + circle.split('[1.1]')[1])
+    cases.append(('letters', square, text, None))
+    if not camera:
+        source = square.replace('[0.1]', '[0.1]\neffect.name=ぼかし\n範囲=12\n[0.2]')
+        child = circle.replace('X=64.00', 'X=14.00')
+        clipped = child.replace('layer=2', 'layer=2\nclipping.upper=1\ncamera=0')
+        for mode in ['通常', '加算', '乗算', 'オーバーレイ', '差分']:
+            cases.append(('clip-' + mode, source, clipped.replace('通常', mode), None))
+            if mode != '通常':
+                cases.append(('source-' + mode, source.replace('通常', mode), clipped, None))
+        cases.append(('explicit', source.replace('layer=1', 'layer=1\nclipping=1'), child, None))
+    group = (f'layer=1\nframe=0,179\n[2.0]\neffect.name=グループ制御\n対象レイヤー数={1+spacing}\n'
+             'X=11\nY=5\nZ軸回転=13\n拡大率=95\n')
+    for mode in ['通常', '加算', 'オーバーレイ']:
+        cases.append(('nested-' + mode, square, circle.replace('通常', mode), group))
+    blocks = []
+    count = len(cases) * 3
+    for i, (_, left, right, control) in enumerate(cases):
+        for layer, item in [(2, left), (2+spacing, right), (1, control)]:
+            if item is None:
+                continue
+            row = re.sub(r'(?m)^layer=\d+$', f'layer={layer + int(camera)}', item)
+            row = row.replace('0,179', f'{3*i},{3*i+2}')
+            number = len(blocks)
+            blocks.append(f'[{number}]\n' + re.sub(r'(?m)^\[\d+\.', f'[{number}.', row))
+    if camera:
+        lens = example('Camera-Pair').split('[2]\n')[1].replace('対象レイヤー数=2', f'対象レイヤー数={2+spacing}')
+        lens = lens.replace('0,179', f'0,{count-1}').replace('[2.', f'[{len(blocks)}.')
+        blocks.append(f'[{len(blocks)}]\n' + lens)
+    return head + ''.join(blocks), [c[0] for c in cases]
+
+
+def blends():
+    header, body = example('Camera-Pair').split('[1]\n')
+    circle, camera = body.split('[2]\n')
+    stop = len(MODES) * 3 - 1
+    output = header.replace('0,179', f'0,{stop}')
+    for i, mode in enumerate(MODES):
+        row = circle.replace('0,179', f'{3*i},{3*i+2}').replace('[1.', f'[{i+1}.')
+        output += f'[{i+1}]\n' + row.replace('通常', mode)
+    index = len(MODES) + 1
+    camera = camera.replace('0,179', f'0,{stop}').replace('[2.', f'[{index}.')
+    return output + f'[{index}]\n' + camera, MODES
+
+
+def stack(total, step, spacing=1):
+    header, body = example('Depth60').split('[0]\n')
+    camera = body.split('[60]\n')[1].replace('対象レイヤー数=60', f'対象レイヤー数={1 + (total-1)*spacing}')
+    plane = body.split('[1]\n')[0]
+    output = header.replace('60 Transparent', f'{total} Transparent')
+    for i in range(total):
+        depth = (i - (total - 1) * .5) * (240 / total)
+        slot = total - 1 - i if step == -1 else i * step % total
+        color = ('ff0000', '00ff00', '0000ff')[3*i // total]
+        row = plane.replace('[0.', f'[{i}.').replace('Z=-118.00', f'Z={depth:.3f}')
+        row = row.replace('layer=2', f'layer={2+spacing*slot}').replace('色=ff0000', '色=' + color)
+        output += f'[{i}]\n' + row
+    output += f'[{total}]\n' + camera.replace('[60.', f'[{total}.')
+    return output.replace('frame=0,11', 'frame=0,2')
+
+
+def paired(folder, name, project, labels, camera, draws):
+    frames = len(labels) * 3
+    host = native_control(project, frames, camera)
+    check_profile(folder)
+    if shutil.disk_usage(folder).free < 6 * 640 * 360 * frames + 96 * 1024**2:
+        raise OSError("Insufficient space for paired comparison")
+    metrics = []
+    blends_used = MODES if labels == MODES else []
+    expected = ([] if blends_used else [
+        ('オブジェクト分割', '横分割数=3\n縦分割数=2'), ('画像ループ', '個別オブジェクト=1'),
+        ('ドロップシャドウ', '影を別オブジェクトで描画=1'), ('テキスト', '文字毎に個別オブジェクト=1')])
+    with tempfile.TemporaryFile(dir=folder) as reference:
+        def inspect(index, frame):
+            a = np.frombuffer(reference.read(len(frame)), dtype=np.uint8)
+            b = np.frombuffer(frame, dtype=np.uint8)
+            error = np.abs(np.subtract(a, b, dtype=np.int16)).reshape(-1, 3)
+            peak = int(error.max())
+            if not camera and peak > 1:
+                raise RuntimeError(f'{name} {labels[index//3]} frame {index} peak error {peak}')
+            metrics.append((int(error.any(axis=1).sum()), peak, float(error.mean())))
+
+        capture(folder, host, frames, 0, inspect_frame=lambda i, b: reference.write(b),
+                expected_filters=expected, expected_blends=blends_used)
+        reference.seek(0)
+        _, report = capture(folder, project, frames, draws, inspect_frame=inspect, expected_filters=expected, expected_blends=blends_used)
+    changes, peaks, errors = zip(*metrics)
+    if camera:
+        report["per_case"] = [
+            dict(label=label, changed_pixels=sum(changes[i:i+3]), max_channel_delta=max(peaks[i:i+3]),
+                 mean_abs_delta=sum(errors[i:i+3])/3)
+            for i, label in zip(range(0, frames, 3), labels)
+        ]
+    print(json.dumps(dict(case=name, changed_pixels=sum(changes), max_channel_delta=max(peaks),
+                          mean_abs_delta=sum(errors)/frames, **report)), flush=True)
+
+
+def sparse(folder):
+    # The same three parallel planes must retain the same color
+    # when separated by vacant tracks, in either direction of submission.
+    baseline = None
+    for spacing, step in [(1, 1), (80, 1), (80, -1)]:
+        project = stack(3, step, spacing).replace('透明度=98.00', '透明度=50.00')
+        hashes, report = capture(folder, project, 3, 9, center=(128, 64, 32))
+        if baseline is None:
+            baseline = hashes
+        if hashes != baseline:
+            raise RuntimeError(f'Sparse depth mismatch, spacing {spacing}, order {step}')
+        print(json.dumps(dict(case='sparse', spacing=spacing, step=step, **report)), flush=True)
+
+
+def verify(folder):
+    sparse(folder)
+    paired(folder, 'individual', *parts(), False, 156)
+    paired(folder, 'sparse-2d', *parts(spacing=80), False, 156)
+    paired(folder, 'camera-individual', *parts(True), True, 69)
+    paired(folder, 'camera-blends', *blends(), True, 78)
+    baseline = None
+    transmission = .98**40
+    center = tuple(round(255*(1-transmission)*transmission**k) for k in range(3))
+    for step in [1, -1, 17]:
+        hashes, report = capture(folder, stack(120, step), 3, 360, center=center)
+        if baseline is None:
+            baseline = hashes
+        if hashes != baseline:
+            raise RuntimeError(f'120-layer depth mismatch, order {step}')
+        print(json.dumps(dict(case='depth120', step=step, **report)), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', type=Path, required=True)
+    verify(parser.parse_args().profile.absolute())

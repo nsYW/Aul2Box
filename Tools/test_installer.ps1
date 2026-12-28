@@ -6,6 +6,11 @@ foreach ($a in $tiers) {
     foreach ($b in $tiers) {
         $root = Join-Path ([IO.Path]::GetTempPath()) ("aul2-install-" + [guid]::NewGuid())
         & $installer -TargetDir $root -NoBackup -Tier $a
+        if ($a -in 'Studio','Complete') {
+            foreach ($item in 'Script\[GfxCore]\GfxCore_Render.anm2','Script\[Aul2Box_Pack]\@Aul2Box_Audio.anm2','Language\English.Aul2Box_Pack.aul2') {
+                if (!(Test-Path -LiteralPath (Join-Path $root $item))) { throw "Missing $a panel file $item" }
+            }
+        }
         $file = Join-Path $root 'Script\aul2box.lua'
         $extra = Join-Path $root 'Script\local.txt'
         $sub = Get-ChildItem -LiteralPath "$root\Plugin" -Directory | Select-Object -First 1

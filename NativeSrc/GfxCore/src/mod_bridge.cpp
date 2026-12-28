@@ -3,11 +3,15 @@
 #include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/gfxcore_render_api.h"
+#include "sprite_batch.hpp"
+#include "circular_layout.hpp"
+#include "grid_entry.hpp"
 
 // Script Module Bridge ("GfxCore_GPU")
 // NON-NEGOTIABLE SAFETY RULE:
 //   ZERO ID3D11Device / ID3D11DeviceContext calls anywhere in this file!
-//   Every prepare_* function strictly validates Lua parameters, enqueues a POD GpuCommand
+//   Every prepare_* function strictly validates Lua parameters, enqueues a GpuCommand
 //   into CommandQueue under a lightweight mutex, and returns a generational 31-bit int token!
 
 namespace gfxcore {
@@ -49,6 +53,145 @@ void push_enqueued(SCRIPT_MODULE_PARAM* p, const GpuCommand& cmd) {
     if (p && p->push_result_int) {
         p->push_result_int(tok);
     }
+}
+
+// The bridge accepts only named, precompiled suite shaders. Copy all Lua
+// strings now. Texture references are resolved only during the video callback.
+bool resource_name(const char* s, std::wstring& out, bool writing) {
+    if (!s || (!std::strcmp(s,"random") && writing)) return false;
+    if (std::strcmp(s,"object") && std::strcmp(s,"tempbuffer") && std::strcmp(s,"framebuffer") &&
+        std::strcmp(s,"random") && std::strncmp(s,"cache:",6) && std::strncmp(s,"resource:",9)) return false;
+    wchar_t name[512]{};
+    if (!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,-1,name,512)) return false;
+    out=name;
+    return true;
+}
+
+void mod_prepare_shader(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    auto reject = [p] { p->push_result_int(0); };
+    const int argc=p->get_param_num ? p->get_param_num() : 0;
+    if ((argc<8 || argc>11) || !p->get_param_string ||
+        !p->get_param_array_num || !p->get_param_array_string || !p->get_param_array_double ||
+        !is_param_table(p,2) || !is_param_table(p,3)) return reject();
+    const int n=p->get_param_array_num(2), k=p->get_param_array_num(3);
+    const int smp=arg_i(p,4,-1), x=arg_i(p,5,-1), y=arg_i(p,6,-1), z=arg_i(p,7,-1);
+    if (n<0 || n>ScriptShader::MaxSources || k<0 || k>int(GpuEngine::kDynamicCbBytes/4) ||
+        smp<0 || smp>5 || x<0 || x>65535 || y<0 || y>65535 ||
+        (x ? (y==0 || z!=1 || int64_t(x)*y>4194304) : (y!=0 || z!=0))) return reject();
+    int index=shader_index(p->get_param_string(0),x!=0);
+    if (index<0) return reject();
+    auto pass=std::make_shared<ScriptShader>();
+    if (!resource_name(p->get_param_string(1),pass->dest,true)) return reject();
+    pass->index=index; pass->sampler=UINT(smp);
+    pass->groups[0]=UINT(x); pass->groups[1]=UINT(y); pass->groups[2]=UINT(z);
+    // 8/10 arguments select a plain/feedback pass. A trailing owner ID
+    // requests completion after the entire operation, never between steps.
+    if (argc==9 || argc==11) {
+        const int owner=argc-1;
+        if (pass->dest!=L"object" || !p->get_param_double || !Args::numeric(p,owner)) return reject();
+        const double id=p->get_param_double(owner);
+        if (!(id>0 && id<=9007199254740991.0) || std::trunc(id)!=id) return reject();
+        pass->final_effect=static_cast<int64_t>(id);
+    }
+    if (argc>=10) {
+        if (x || n<1 || !is_param_table(p,9)) return reject();
+        const int count=p->get_param_array_num(9);
+        const int slot=arg_i(p,8,0);
+        if (count<2 || count>32 || slot<1 || slot>k) return reject();
+        pass->varying=slot-1;
+        pass->steps.reserve(count);
+        for (int i=0;i<count;++i) {
+            const auto value=static_cast<float>(p->get_param_array_double(9,i));
+            if (!std::isfinite(value)) return reject();
+            pass->steps.push_back(value);
+        }
+    }
+    pass->sources.resize(n);
+    for (int i=0;i<n;++i)
+        if (!resource_name(p->get_param_array_string(2,i),pass->sources[i],false)) return reject();
+    pass->constants.reserve(k);
+    for (int i=0;i<k;++i) {
+        const auto v=static_cast<float>(p->get_param_array_double(3,i));
+        if (!std::isfinite(v)) return reject();
+        pass->constants.push_back(v);
+    }
+    GpuCommand cmd{};
+    cmd.op=GpuOp::ScriptShader;
+    cmd.shader=std::move(pass);
+    push_enqueued(p,cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    const int mode=arg_i(p,0,-1), w=arg_i(p,2,0), h=arg_i(p,3,0);
+    if (!is_param_table(p,1) || w<1 || w>16384 || h<1 || h>16384 || mode<0 || mode>8 ||
+        (mode>=4 && !p->get_param_table_double) ||
+        g_host_version.load(std::memory_order_relaxed)<2011500) {
+        p->push_result_int(0);
+        return;
+    }
+    auto vertices=std::make_shared<quads::Vertices>();
+    const int kind=arg_i(p,4,0);
+    bool ok=false;
+    switch (mode) {
+    case 0: ok=quads::tiles(p,*vertices,w,h,kind,arg_i(p,5,0),arg_i(p,6,0)); break;
+    case 1: ok=quads::sprites(p,*vertices,w,h); break;
+    case 2: ok=quads::instances(p,*vertices,w,h,kind!=0); break;
+    case 3: ok=quads::media(p,*vertices,w,h); break;
+    case 4: ok=quads::layout({p},*vertices,w,h,kind); break;
+    case 5: ok=quads::sequence({p},*vertices,w,h,kind); break;
+    case 6: ok=quads::repeat({p},*vertices,w,h,kind); break;
+    case 7: ok=quads::grid_entry(p,*vertices,w,h,kind,arg_i(p,5,0)); break;
+    case 8: ok=quads::circular_layout({p},*vertices,w,h,kind); break;
+    }
+    if (!ok) { p->push_result_int(0); return; }
+    if (vertices->empty()) { p->push_result_int(-1); return; }
+    GpuCommand cmd{};
+    cmd.op=mode==1 ? GpuOp::SpriteBatch : GpuOp::TileBatch;
+    cmd.quads=std::move(vertices);
+    push_enqueued(p,cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_spectrum(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    GpuCommand cmd{};
+    cmd.op=GpuOp::Spectrum;
+    cmd.spectrum_pulse=arg_f(p,0,0.f);
+    cmd.spectrum_mode=arg_i(p,1,0)==1 ? 1u : 0u;
+    const float glow=clamp_f(arg_f(p,2,0.f),0.f,16.f);
+    if (glow>.01f) {
+        auto passes=std::make_shared<std::vector<GpuCommand>>(2);
+        (*passes)[0]=cmd;
+        auto& next=(*passes)[1];
+        next.op=GpuOp::KawaseBloom;
+        next.bloom.mip_levels=4;
+        next.bloom.radius=1.4f;
+        next.bloom.threshold=.22f;
+        next.bloom.intensity=glow;
+        cmd.chain=std::move(passes);
+    }
+    push_enqueued(p,cmd);
+    AU2_MOD_CATCH(p)
+}
+
+void mod_prepare_chain(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    int32_t tokens[CommandQueue::kMaxPasses]{};
+    int n=is_param_table(p,0) && p->get_param_array_num ? p->get_param_array_num(0) : 0;
+    if (!g_cmd_queue || n<2 || n>CommandQueue::kMaxPasses || !p->get_param_array_int) {
+        p->push_result_int(0);
+        return;
+    }
+    for (int i=0;i<n;++i) tokens[i]=p->get_param_array_int(0,i);
+    p->push_result_int(g_cmd_queue->combine(tokens,n));
+    AU2_MOD_CATCH(p)
 }
 
 void mod_prepare_radiance_cascades(SCRIPT_MODULE_PARAM* p) {
@@ -284,6 +427,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
     int pending  = g_cmd_queue  ? g_cmd_queue->pending_count() : 0;
     int last_rc  = g_gpu_engine ? static_cast<int>(g_gpu_engine->last_rc_cascades()) : 0;
 
+    GfxCoreRenderStatsV1 totals{};
+    totals.size=sizeof(totals);
+    const auto* renderer=GfxCore_GetRenderAPI(1,sizeof(GfxCoreRenderAPIv1));
+    const int revision=renderer && renderer->read_stats(&totals) ? 1 : 0;
+    auto counter=[](uint64_t n) { return static_cast<int>(std::min<uint64_t>(n,2147483647)); };
     static LPCSTR kKeys[] = {
         "api_version",
         "host_version",
@@ -296,7 +444,10 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "queue_capacity",
         "queue_pending",
         "zero_copy_hdr",
-        "last_rc_cascades"
+        "last_rc_cascades",
+        "script_shader_count",
+        "render_api", "native_draws", "script_draws", "standard_draws",
+        "render_fallbacks", "texture_draws", "raw_shader_passes"
     };
     int vals[] = {
         static_cast<int>(kGfxCoreApiVersion),
@@ -310,7 +461,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         static_cast<int>(CommandQueue::kCapacity),
         pending,
         1,
-        last_rc
+        last_rc,
+        script_shader_count(),
+        revision,counter(totals.native_draws),counter(totals.script_draws),
+        counter(totals.standard_draws),counter(totals.fallbacks),
+        counter(totals.texture_draws),counter(totals.shader_passes)
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     AU2_MOD_CATCH(p)
@@ -328,6 +483,10 @@ void mod_fluid_frame(SCRIPT_MODULE_PARAM* p) {
 SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
     { L"fluid_frame", &mod_fluid_frame },
     { L"dispatch_status", &aul2_dispatch::query },
+    { L"prepare_shader", &mod_prepare_shader },
+    { L"prepare_spectrum", &mod_prepare_spectrum },
+    { L"prepare_chain", &mod_prepare_chain },
+    { L"prepare_quads", &mod_prepare_quads },
     { L"prepare_radiance_cascades", &mod_prepare_radiance_cascades },
     { L"prepare_fluid_step",        &mod_prepare_fluid_step },
     { L"prepare_kawase_bloom",      &mod_prepare_kawase_bloom },

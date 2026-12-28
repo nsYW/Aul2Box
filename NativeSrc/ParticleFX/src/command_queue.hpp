@@ -39,11 +39,37 @@ struct alignas(16) ParticleField {
     float basis[3][4]{};
     float focal_px{}, light_gain{}, radius_px{}, restitution{};
     float friction{}, step_sec{}, focus_z{}, lens_blur{};
-    uint32_t hash_mask{}, iteration{}, env_source{}, reserved{};
+    uint32_t hash_mask{}, iteration{}, env_source{}, collision_tick{};
+    uint32_t life_curve{}, material_mode{};
+    float sample_tint{}, metallic{};
+    float rgb_mid[3]{}, middle_size{};
+    float reflection_focal_px{}, history_dt{}, history_drag{};
+    uint32_t history_action{};
+    uint32_t grid_flags{};
+    float grid_progress{}, grid_line_y{}, grid_diagonal{};
 };
-static_assert(sizeof(ParticleField) == 416);
+static_assert(sizeof(ParticleField) == 480);
+
+struct FieldHistory {
+    struct Sample {
+        ParticleField parameters;
+        double playback = -1.0;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> source;
+    };
+    std::vector<Sample> samples; // Newest first, excluding the current tick.
+    std::vector<float ParticleField::*> animated;
+    std::wstring file;
+    int track = 0;
+    bool loop = false, raw = false;
+
+    void apply(ParticleField& dst, size_t age) const {
+        if (age && age <= samples.size())
+            for (auto member : animated) dst.*member = samples[age-1].parameters.*member;
+    }
+};
 
 struct ParticleParams {
+    std::shared_ptr<FieldHistory> history;
     ParticleField field{};
     int64_t  sim_id           = 1;
     int      width            = 0;
@@ -248,7 +274,7 @@ public:
         if (!slot.active || slot.token != token) {
             return false;
         }
-        out = slot.cmd;
+        out = std::move(slot.cmd);
         slot.active = false;
         slot.token  = 0;
         return true;
@@ -257,6 +283,7 @@ public:
     void clear() {
         std::lock_guard<std::mutex> lk(m_mtx);
         for (auto& s : m_slots) {
+            s.cmd = {};
             s.active = false;
             s.token  = 0;
         }

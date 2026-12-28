@@ -56,7 +56,10 @@ def setup(work, host, binaries):
 def write_projects(work, folder, script, routes, dispatchers):
     source=api.lua_api.LIBRARY.read_text(encoding="utf-8")
     modules = dict(re.findall(r'{ key = "(\w+)",\s+mod = "(\w+)"', source))
-    jobs=sorted((k,n) for k in routes for n in routes[k] if n.startswith("prepare_"))
+    # The three extra GPU calls share the matrix frames to keep the project at 600 frames.
+    matrix_jobs={"prepare_shader","prepare_chain","prepare_spectrum","prepare_quads"}
+    jobs=sorted((k,n) for k in routes for n in routes[k]
+                if n.startswith("prepare_") and not (k=="gfx" and n in matrix_jobs))
     jobs.extend(("core",n) for n in ("dither_ostromoukhov","tonemap_rgba_batch","pixel_sort","kmeans_oklab",
                                      "canny_edges_2d","morph_2d","classic_filter"))
     assert len(jobs)==50

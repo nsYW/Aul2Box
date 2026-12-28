@@ -86,30 +86,20 @@ local tbl_concat = table.concat
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end

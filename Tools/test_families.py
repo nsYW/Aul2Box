@@ -2,7 +2,7 @@
 import re
 
 from audit_controls import Header
-from group_families import FAMILIES, PACK, fields, generate
+from group_families import MODEL_COMMON, FAMILIES, PACK, fields, generate
 import verify_all as v
 
 
@@ -19,8 +19,14 @@ def check_material_switches():
                     continue
                 file_rules = head.constraints(key)
                 layer_rules = head.constraints(key + "_layer")
-                assert file_rules.pop(switch) == [0] and layer_rules.pop(switch) == [1], (name, key)
-                assert file_rules == layer_rules == head.constraints(switch), (name, key)
+                if key == "cb_tw_file":
+                    # The old checkbox is hidden. Its replacement is a five-way selector.
+                    assert head.constraints(switch) is None
+                    assert file_rules.pop("cb_tw_source") == [3] and layer_rules.pop("cb_tw_source") == [4]
+                    assert file_rules == layer_rules == head.constraints("cb_tw_source")
+                else:
+                    assert file_rules.pop(switch) == [0] and layer_rules.pop(switch) == [1], (name, key)
+                    assert file_rules == layer_rules == head.constraints(switch), (name, key)
                 switches += 1
     assert switches == 21, switches
 
@@ -47,8 +53,8 @@ def program():
                 init, _ = v._parse_header_bindings(body, 0)
                 keys = re.findall(r"(?m)^--(?:track|select|check|value|string|file|folder|color|data|font|figure|text)@(\w+):", body)
                 assert len(keys) == len(set(keys)), name
-                yield f'assert(loadstring([====[local {",".join(keys)}\n{body}]====],"{name} locals"))'
-                yield f'panels["{name}"]={{assert(loadstring([====[{init}]====])),assert(loadstring([====[{body}]====],"{name}"))}}'
+                host_body = v._bind_host_controls(body)
+                yield f'panels["{name}"]={{assert(loadstring([====[{init}]====])),assert(loadstring([====[{host_body}]====],"{name}"))}}'
             for i, member in enumerate(members.split()):
                 original = Header(entries[member])
                 aliases = {}
@@ -59,7 +65,9 @@ def program():
                     target = aliases.get(key, key)
                     assert target in head.parents, (member, key)
                     allowed = head.constraints(target)
-                    if allowed is not None and not key.startswith("ease_"):
+                    if title == "立体モデル" and key in MODEL_COMMON:
+                        assert alias not in head.parents and "family_mode" not in allowed, key
+                    elif allowed is not None and not key.startswith("ease_"):
                         assert allowed.get("family_mode") == [i], (title, member, target)
                 options = ["{}"]
                 for key, values in original.domains.items():
@@ -125,7 +133,7 @@ for _,case in ipairs(cases) do
         count=count+1
     end
 end
-assert(#cases==31)
+assert(#cases==34)
 local base={tt_pat=6,tt_count=4,tt_img1="ink.png",tt_src2=1,tt_layer2=3,
             tt_img3="gray.png",tt_src4=1,tt_layer4=7,tt_fit=1,tt_blend=1,tt_ink=0x0000ff}
 for _,name in ipairs({"質感トゥーン","アートスタイル"}) do

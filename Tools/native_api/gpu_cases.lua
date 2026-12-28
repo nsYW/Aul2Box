@@ -8,6 +8,10 @@ local function gpu_cases(key, edge)
         return {B.native_params(pair(normal,limit))}
     end
     return {
+        prepare_shader={"jfa_seed","object",{"object"},{64,64,edge and 0 or .5,0},5,0,0,0},
+        prepare_spectrum=pair({.7,1,.4},{.1,0,0}),
+        prepare_quads={1,{count=edge and 1 or 24,scale=.22,time=.5,life=2,fade=1,sw=64,sh=64,
+                          shape=2,radius=18,seed=19},64,64,0,0,0},
         prepare_jfa_sdf=pair({.3,24,2,1.3,3,.3,.7,.9},{0,1,0,0,0,0,0,0}),
         prepare_kawase_bloom=pair({.24,.7,1.5,7,4,.45,.8,.55,1},{0,0,0,1,1,0,1,1,1}),
         prepare_kuwahara=pair({5,1.3,.65,.8},{1,0,0,0}),

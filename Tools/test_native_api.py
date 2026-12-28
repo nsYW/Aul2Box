@@ -195,7 +195,10 @@ def records(path, key, profile="base"):
         check_signature(exports[key, name], name, calls)
         if name == "capture_view" and (len(calls) != (2 if profile == "base" else 3) or len({c[4][0] for c in calls}) != len(calls)):
             raise ValueError("Camera did not affect rendered pixels")
-        if profile != "edge" and name.startswith("prepare_") and name not in ("prepare_scopes", "prepare_stats"):
+        if key == "gfx" and name in ("prepare_quads", "prepare_spectrum"):
+            if not all(c[3] == "false" for c in calls):
+                raise ValueError(f"{key}.{name} changed an input during standalone fallback")
+        elif profile != "edge" and name.startswith("prepare_") and name not in ("prepare_scopes", "prepare_stats"):
             if not any(c[3] == "true" for c in calls):
                 raise ValueError(f"{key}.{name} left all test textures unchanged")
     return results

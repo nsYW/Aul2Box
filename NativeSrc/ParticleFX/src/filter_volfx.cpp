@@ -3,6 +3,7 @@
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/host_texture_views.hpp"
 
 // Native Zero-Copy HDR .auf2 Filters hosted inside ParticleFX.aux2:
 //  1. "ParticleFX GPU 1M Particles"          (FLAG_VIDEO | FLAG_INPUT  | FLAG_USERDATA)
@@ -582,6 +583,73 @@ int32_t parse_dispatch_token() noexcept {
     return 0;
 }
 
+// The file cache supplies raw video, not a history of upstream filter output.
+static bool direct_video_input(FILTER_PROC_VIDEO* video) {
+    auto* edit = video->edit;
+    auto* obj = video->object;
+    if (!edit || !obj || !obj->handle || !edit->get_effect_list ||
+        !edit->get_effect_name || !edit->get_effect_enable) return false;
+    EFFECT_HANDLE effects[256]{};
+    const int n = edit->get_effect_list(obj->handle, effects, 256);
+    bool found_video = false;
+    for (int i = 0; i < n && i < 256; ++i) {
+        const auto e = effects[i];
+        if (!e || !edit->get_effect_enable(e)) continue;
+        auto* name = edit->get_effect_name(e);
+        if (!name) return false;
+        if (e == obj->effect_handle || !wcscmp(name,L"粒子本体@Aul2Box_Particle"))
+            return found_video;
+        if (!wcscmp(name,L"動画ファイル")) found_video = true;
+        else if (wcscmp(name,L"音声ファイル") && wcscmp(name,L"標準再生") &&
+                 wcscmp(name,L"標準描画") && wcscmp(name,L"拡張描画")) return false;
+    }
+    return false;
+}
+
+static void read_video_history(FILTER_PROC_VIDEO* video, ID3D11Texture2D* current, FieldHistory& history) {
+    if (history.file.empty() || !g_cache || g_host_version.load() < kVerCameraSync ||
+        !g_cache->get_video_file_info || !g_cache->get_video_file_cache_by_time ||
+        !video->set_image_resource_data || !video->get_image_resource_texture2d ||
+        (!history.raw && !direct_video_input(video))) return;
+    VIDEO_INFO info{};
+    const auto* file = history.file.c_str();
+    if (!g_cache->get_video_file_info(file,&info,sizeof(info)) || !(info.total_time > 0) ||
+        history.track >= info.track_num) return;
+    D3D11_TEXTURE2D_DESC desc{};
+    current->GetDesc(&desc);
+    if (info.width != int(desc.Width) || info.height != int(desc.Height)) return;
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    current->GetDevice(&device);
+    const uint64_t frame_bytes = uint64_t(desc.Width) * desc.Height * 8;
+    uint64_t available = 96ull << 20;
+    for (size_t i = 0; i < history.samples.size() && i < 11; ++i) {
+        auto& row = history.samples[i];
+        if (row.playback < 0) continue;
+        const double time = history.loop ? std::fmod(row.playback,info.total_time) :
+            (std::min)(row.playback,std::nextafter(info.total_time,0.0));
+        for (size_t j = 0; j < i; ++j) {
+            if (history.samples[j].playback == row.playback) {
+                row.source = history.samples[j].source;
+                break;
+            }
+        }
+        if (row.source || frame_bytes > available) continue;
+        auto image = g_cache->get_video_file_cache_by_time(file,history.track,time);
+        if (!image || image.width != info.width || image.height != info.height) continue;
+        const auto name = L"resource:aul2_particle_history_" + std::to_wstring(i);
+        if (!video->set_image_resource_data(name.c_str(),image.buffer,image.width,image.height,
+                                            image.pitch,image.format)) continue;
+        available -= frame_bytes;
+        auto* texture = video->get_image_resource_texture2d(name.c_str());
+        if (!texture || texture == current) continue;
+        D3D11_TEXTURE2D_DESC td{};
+        texture->GetDesc(&td);
+        if (td.Width != desc.Width || td.Height != desc.Height) continue;
+        aul2box::HostTextureViews views(device.Get(),texture,td,desc.Format,aul2box::TexturePass::ReadOnly);
+        row.source = std::move(views.input);
+    }
+}
+
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     VOLFX_FILTER_TRY
     if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
@@ -616,10 +684,32 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int frame = video->object ? video->object->frame : 0;
     double obj_time = video->object ? video->object->time : 0.0;
+    if (cmd.op == VolOp::Particles && cmd.particles.history)
+        read_video_history(video,tex,*cmd.particles.history);
     receipt.status = aul2_dispatch::failed;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
-    receipt.complete(g_gpu_engine->execute_command(tex, frame, obj_time, cmd));
-    return true;
+    bool drawn=false,executed=false;
+    auto execute=[&](const Aul2ParticleStage* stage) {
+        executed=true;
+        receipt.complete(g_gpu_engine->execute_command(tex,frame,obj_time,cmd,video,stage,&drawn));
+    };
+    const auto& p=cmd.particles;
+    if (cmd.op==VolOp::Particles && p.field.count && p.field.depth_mode==2 &&
+        p.clear_bg && video->set_image_data && aul2box_bus::current_render.valid) {
+        const auto prepare=aul2box_bus::resolve_symbol<Aul2DrawParticleSceneFn>(
+            aul2box_bus::kModMesh3D,"Mesh3D_DrawParticleScene");
+        const Aul2ParticlePrepare request{sizeof(Aul2ParticlePrepare),&execute,
+            [](void* state,const Aul2ParticleStage* stage) {
+                (*static_cast<decltype(execute)*>(state))(stage);
+            }};
+        if (prepare) prepare(video,tex,&request);
+    }
+    if (!executed) execute(nullptr);
+    if (drawn && video->set_image_data) {
+        const PIXEL_RGBA clear{};
+        video->set_image_data(&clear,1,1);
+    }
+    return !drawn;
     VOLFX_FILTER_CATCH(true)
 }
 
@@ -628,7 +718,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_particles = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT,
     L"ParticleFX GPU 1M Particles",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX Real-Time GPU 1M-Particle Engine (OpenSimplex2S Curl + Attractors + 4-Pass Radix Sort + Depth Collision) v1.0.0",
     g_pt_items,
     &proc_video_particles,
@@ -640,7 +730,7 @@ FILTER_PLUGIN_TABLE g_filter_particles = {
 FILTER_PLUGIN_TABLE g_filter_layer_dissolve = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX GPU Layer Dissolve",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX Live Input-Layer RGB+Alpha 1M GPU Particle Dissolve w/ 3D Depth Collision & Radix Sort v1.0.0",
     g_ld_items,
     &proc_video_layer_dissolve,
@@ -652,7 +742,7 @@ FILTER_PLUGIN_TABLE g_filter_layer_dissolve = {
 FILTER_PLUGIN_TABLE g_filter_clouds = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT,
     L"ParticleFX 3D Volumetric Clouds",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX Half-Res Bilateral-Upsampled Nubis 3D Volumetric Clouds + Dual-Lobe HG Silver Lining + AgX HDR v1.0.0",
     g_cl_items,
     &proc_video_clouds,
@@ -664,7 +754,7 @@ FILTER_PLUGIN_TABLE g_filter_clouds = {
 FILTER_PLUGIN_TABLE g_filter_fire_smoke = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX 3D Volumetric Fire & Smoke",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX 3D Volumetric Raymarched Fire, Explosion Plume, Rising Smoke & Depth-Aware God-Ray Fog v1.0.0",
     g_fs_items,
     &proc_video_fire_smoke,
@@ -676,7 +766,7 @@ FILTER_PLUGIN_TABLE g_filter_fire_smoke = {
 FILTER_PLUGIN_TABLE g_filter_mpm_2d = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX GPU 2D MLS-MPM",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX GPU 256x256 2D MLS-MPM Live Image Pixel-Melting Continuum Physics (Liquid/Jelly/Snow/Sand) v1.0.0",
     g_mpm_items,
     &proc_video_mpm_2d,
@@ -688,7 +778,7 @@ FILTER_PLUGIN_TABLE g_filter_mpm_2d = {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ParticleFX::Dispatch",
-    L"ParticleFX",
+    L"GfxCore",
     L"ParticleFX Zero-Copy HDR GPU Script Dispatch Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,

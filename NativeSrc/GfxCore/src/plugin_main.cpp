@@ -1,7 +1,10 @@
 #include "common_gfxcore.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "frame_pool.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+
+#include "../../PublicSDK/automatic_output.hpp"
 
 namespace gfxcore {
 
@@ -28,7 +31,8 @@ static uint64_t on_bus_evict(int pressure_level, void*) noexcept {
         if (pressure_level >= aul2box_bus::kPressureCrit && g_cmd_queue) {
             g_cmd_queue->clear();
         }
-        return g_gpu_engine ? g_gpu_engine->evict_vram(pressure_level) : 0ULL;
+        const auto scratch = pressure_level>=aul2box_bus::kPressureWarn ? frame_pool.purge() : 0ULL;
+        return scratch + (g_gpu_engine ? g_gpu_engine->evict_vram(pressure_level) : 0ULL);
     } catch (...) {
         return 0ULL;
     }
@@ -53,6 +57,7 @@ static void on_clear_cache(EDIT_SECTION* ) {
         if (g_gpu_engine) {
             g_gpu_engine->clear_vram_cache();
         }
+        frame_pool.purge();
         log_info(L"GfxCore: VRAM pool & command queue cleared");
     } catch (...) {
     }
@@ -101,6 +106,7 @@ extern "C" bool InitializePlugin(DWORD version) {
                 gfxcore::g_bus_consumer = new aul2box_bus::ScopedMemoryConsumer();
             }
         }
+        gfxcore::frame_pool.start();
         gfxcore::ensure_bus_registered();
         gfxcore::log_info(L"GfxCore Zero-Copy HDR GPU Hub v1.0.0 initialized");
         return true;
@@ -109,8 +115,23 @@ extern "C" bool InitializePlugin(DWORD version) {
     }
 }
 
+extern "C" bool GfxCore_FrameSurfaceV1(ID3D11Device* dev, UINT width, UINT height,
+        DXGI_FORMAT format, aul2box::ScratchSurface* out) noexcept {
+    if (!out || out->size!=sizeof(*out)) return false;
+    try { return gfxcore::frame_pool.exchange(dev,width,height,format,*out); }
+    catch (...) { return false; }
+}
+
+extern "C" bool GfxCore_RenderSurfaceV1(ID3D11Device* dev, UINT width, UINT height,
+        DXGI_FORMAT format, aul2box::ScratchSurface* out, ID3D11RenderTargetView** rtv) noexcept {
+    if (!dev || !out || out->size!=sizeof(*out) || !rtv) return false;
+    try { return gfxcore::frame_pool.exchange(dev,width,height,format,*out,rtv); }
+    catch (...) { return false; }
+}
+
 extern "C" void UninitializePlugin() {
     try {
+        gfxcore::frame_pool.purge(true);
         {
             std::lock_guard<std::mutex> lk(gfxcore::g_bus_reg_mtx);
             if (gfxcore::g_bus_consumer) {
@@ -182,9 +203,9 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&gfxcore::g_filter_dispatch);
-            host->register_filter_plugin(&gfxcore::g_filter_radiance_gi);
-            host->register_filter_plugin(&gfxcore::g_filter_cinematic_post);
+            host->register_filter_plugin(aul2box::automatic_dispatch<gfxcore::g_filter_dispatch>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<gfxcore::g_filter_radiance_gi>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<gfxcore::g_filter_cinematic_post>(ver));
         }
 
         if (host->register_clear_cache_handler) {

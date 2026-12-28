@@ -16,6 +16,13 @@ aul2_compile_hlsl(Mesh3D shaders/pbr_shadow_ps.hlsl   ps_5_0 psmain             
 aul2_compile_hlsl(Mesh3D shaders/scene_pbr.hlsl       ps_5_0 psmain                     g_scene_ps_dxbc          scene_ps_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/scene_pbr.hlsl       ps_5_0 ps_collect                 g_scene_collect_dxbc     scene_collect_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/pbr_main_ps.hlsl     ps_5_0 ps_collect                 g_oit_collect_dxbc      oit_collect_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_rewind.hlsl      cs_5_0 rewind_lists              g_oit_rewind_dxbc       oit_rewind_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 measure                   g_oit_measure_dxbc oit_measure_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 flatten                   g_oit_flatten_dxbc oit_flatten_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 seed_runs                 g_oit_seed_runs_dxbc oit_seed_runs_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 merge_runs                g_oit_merge_runs_dxbc oit_merge_runs_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 compose_runs              g_oit_compose_runs_dxbc oit_compose_runs_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/oit_deep.hlsl        cs_5_0 restore                   g_oit_restore_dxbc oit_restore_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl      ps_5_0 ps_sorted                  g_oit_sorted_dxbc       oit_sorted_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/pbr_main_ps.hlsl     ps_5_0 ps_weighted                g_oit_weighted_dxbc     oit_weighted_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/oit_resolve.hlsl     ps_5_0 ps_resolve                 g_oit_resolve_dxbc      oit_resolve_dxbc.hpp)
@@ -27,6 +34,9 @@ aul2_compile_hlsl(Mesh3D shaders/fullscreen_vs.hlsl   vs_5_0 vsmain             
 aul2_compile_hlsl(Mesh3D shaders/view_probe.hlsl      gs_5_0 gsmain                     g_view_probe_dxbc       view_probe_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/editor_edges.hlsl    ps_5_0 psmain                     g_editor_edges_dxbc     editor_edges_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/blit_ps.hlsl         ps_5_0 psmain                     g_blit_ps_dxbc          blit_ps_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/blit_ps.hlsl         ps_5_0 ps_scene_blit              g_scene_blit_dxbc       scene_blit_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/blit_ps.hlsl         ps_5_0 ps_scene_resolve           g_scene_resolve_dxbc    scene_resolve_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/blit_ps.hlsl         ps_5_0 ps_particle_overlay        g_particle_overlay_dxbc particle_overlay_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/ibl_prefilter_cs.hlsl cs_5_0 cs_equirect_to_cube       g_ibl_equirect_cs_dxbc  ibl_equirect_cs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/ibl_prefilter_cs.hlsl cs_5_0 cs_irradiance_cube        g_ibl_irrad_cs_dxbc     ibl_irrad_cs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/ibl_prefilter_cs.hlsl cs_5_0 cs_prefilter_specular     g_ibl_prefilter_cs_dxbc ibl_prefilter_cs_dxbc.hpp)
@@ -35,13 +45,27 @@ aul2_compile_hlsl(Mesh3D shaders/msaa_resolve_cs.hlsl cs_5_0 cs_resolve_min_dept
 aul2_compile_hlsl(Mesh3D shaders/xegtao_cs.hlsl       cs_5_0 cs_xegtao_main             g_xegtao_main_cs_dxbc   xegtao_main_cs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/xegtao_cs.hlsl       cs_5_0 cs_xegtao_apply            g_xegtao_apply_cs_dxbc  xegtao_apply_cs_dxbc.hpp)
 
+aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl     ps_5_0 ps_planes g_oit_planes_dxbc oit_planes_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_direct g_layer_direct_dxbc layer_direct_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          vs_5_0 layer_vs g_layer_vs_dxbc layer_vs_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_ps g_layer_ps_dxbc layer_ps_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_collect g_layer_collect_dxbc layer_collect_dxbc.hpp)
+
 aul2_configure_native_binary(Mesh3D ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/Mesh3D/Mesh3D.aux2")
 
 target_link_libraries(Mesh3D PRIVATE
     kernel32
+    user32
     ole32
 )
 
 aul2_add_native_test(test_mesh3d_d3d11 Mesh3D tests/test_mesh3d_d3d11.cpp
-    LIBS d3d11 dxgi
+    LIBS d3d11 dxgi user32
 )
+
+aul2_add_native_test(test_layer_clip Mesh3D tests/test_layer_clip.cpp PASS_DLL_ARG FALSE)
+aul2_add_native_test(test_layer_blend Mesh3D tests/test_layer_blend.cpp
+    PASS_DLL_ARG FALSE LIBS d3d11 dxgi d3dcompiler)
+if(AUL2_BUILD_TESTS)
+    set_tests_properties(test_layer_blend PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+endif()

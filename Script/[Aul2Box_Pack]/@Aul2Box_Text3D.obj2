@@ -157,30 +157,23 @@ float4 ps_neon_outline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
-local function load_aul2box()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 if not G then error("Aul2Box_Text3D: aul2box.lua が見つかりません") end
 
 local math_cos   = math.cos
@@ -310,111 +303,136 @@ if rmode == 0 then
         end
     end
 
-    if any_vector and nat and type(nat.pbr_scene_create) == "function"
-       and type(nat.pbr_add_mesh) == "function" and type(nat.pbr_render) == "function" then
-        local sc = nat.pbr_scene_create(w, h)
-        if sc and sc >= 0 then
-            local _gc_sc = (type(nat.wrap_handle) == "function") and select(2, pcall(nat.wrap_handle, sc)) or nil
-            local ok_pbr = pcall(function()
-                local max_lw = 1.0
-                for li = 1, #lines_w do if lines_w[li] > max_lw then max_lw = lines_w[li] end end
-                local norm_scale = 3.2 / math_max(max_lw, fsz * 2.2)
-                local depth_u = ext_d * norm_scale
-                local bev_u = math_min(bev_s * norm_scale, depth_u * 0.42)
-                local hz = depth_u * 0.5
-                local line_h = fsz * 1.25
-                local front_v, front_i, side_v, side_i = {}, {}, {}, {}
+    if any_vector then
+        local sc, gc_scene
+        local ok_pbr, rendered = pcall(function()
+            local max_lw = 1.0
+            for li = 1, #lines_w do if lines_w[li] > max_lw then max_lw = lines_w[li] end end
+            local norm_scale = 3.2 / math_max(max_lw, fsz * 2.2)
+            local depth_u = ext_d * norm_scale
+            local bev_u = math_min(bev_s * norm_scale, depth_u * 0.42)
+            local hz = depth_u * 0.5
+            local line_h = fsz * 1.25
+            local front_v, front_i, side_v, side_i = {}, {}, {}, {}
 
-                local function push_v(arr, x, y, z)
-                    local rx, ry, rz = q_rot:rotate_vec(x, y, z)
-                    local id = math_floor(#arr / 3)
-                    arr[#arr + 1] = rx; arr[#arr + 1] = ry; arr[#arr + 1] = rz
-                    return id
-                end
+            local function push_v(arr, x, y, z)
+                local rx, ry, rz = q_rot:rotate_vec(x, y, z)
+                local id = math_floor(#arr / 3)
+                arr[#arr + 1] = rx; arr[#arr + 1] = ry; arr[#arr + 1] = rz
+                return id
+            end
 
-                for _, gm in ipairs(glyphs) do
-                    if not gm.newline and #gm.pts >= 6 and #gm.tris >= 3 then
-                        local lw = lines_w[gm.line] or max_lw
-                        local ox = gm.x_off - lw * 0.5
-                        local oy = (gm.line - 0.5 - #lines_w * 0.5) * line_h
-                        local n2 = math_floor(#gm.pts / 2)
-                        local f_base = math_floor(#front_v / 3)
-                        for k = 0, n2 - 1 do
-                            push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), hz)
+            for _, gm in ipairs(glyphs) do
+                if not gm.newline and #gm.pts >= 6 and #gm.tris >= 3 then
+                    local lw = lines_w[gm.line] or max_lw
+                    local ox = gm.x_off - lw * 0.5
+                    local oy = (gm.line - 0.5 - #lines_w * 0.5) * line_h
+                    local n2 = math_floor(#gm.pts / 2)
+                    local f_base = math_floor(#front_v / 3)
+                    for k = 0, n2 - 1 do
+                        push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), hz)
+                    end
+                    local b_base = math_floor(#front_v / 3)
+                    for k = 0, n2 - 1 do
+                        push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), -hz)
+                    end
+                    for ti = 1, #gm.tris, 3 do
+                        local a, b, c = gm.tris[ti], gm.tris[ti + 1], gm.tris[ti + 2]
+                        if a and b and c and a >= 0 and b >= 0 and c >= 0 and a < n2 and b < n2 and c < n2 then
+                            front_i[#front_i + 1] = f_base + a; front_i[#front_i + 1] = f_base + c; front_i[#front_i + 1] = f_base + b
+                            front_i[#front_i + 1] = b_base + a; front_i[#front_i + 1] = b_base + b; front_i[#front_i + 1] = b_base + c
                         end
-                        local b_base = math_floor(#front_v / 3)
-                        for k = 0, n2 - 1 do
-                            push_v(front_v, (gm.pts[2 * k + 1] + ox) * norm_scale, -((gm.pts[2 * k + 2] + oy) * norm_scale), -hz)
-                        end
-                        for ti = 1, #gm.tris, 3 do
-                            local a, b, c = gm.tris[ti], gm.tris[ti + 1], gm.tris[ti + 2]
-                            if a and b and c and a >= 0 and b >= 0 and c >= 0 and a < n2 and b < n2 and c < n2 then
-                                front_i[#front_i + 1] = f_base + a; front_i[#front_i + 1] = f_base + c; front_i[#front_i + 1] = f_base + b
-                                front_i[#front_i + 1] = b_base + a; front_i[#front_i + 1] = b_base + b; front_i[#front_i + 1] = b_base + c
-                            end
-                        end
-                        for _, ring in ipairs(gm.rings) do
-                            local rn = math_floor(#ring / 2)
-                            if rn >= 3 then
-                                local r_cx, r_cy = 0.0, 0.0
-                                for k = 0, rn - 1 do r_cx = r_cx + ring[2 * k + 1]; r_cy = r_cy + ring[2 * k + 2] end
-                                r_cx, r_cy = r_cx / rn, r_cy / rn
-                                local r0_base = math_floor(#side_v / 3)
-                                local z_rings = { hz, hz - bev_u, -hz + bev_u, -hz }
-                                for ri = 1, 4 do
-                                    local inset = (ri == 1 or ri == 4) and 0.0 or bev_u
-                                    for k = 0, rn - 1 do
-                                        local px = (ring[2 * k + 1] + ox) * norm_scale
-                                        local py = -((ring[2 * k + 2] + oy) * norm_scale)
-                                        if inset > 1e-5 then
-                                            local dx = (ring[2 * k + 1] - r_cx) * norm_scale
-                                            local dy = -(ring[2 * k + 2] - r_cy) * norm_scale
-                                            local dl = math_sqrt(dx * dx + dy * dy)
-                                            if dl > 1e-5 then
-                                                px = px + (dx / dl) * inset * 0.45
-                                                py = py + (dy / dl) * inset * 0.45
-                                            end
+                    end
+                    for _, ring in ipairs(gm.rings) do
+                        local rn = math_floor(#ring / 2)
+                        if rn >= 3 then
+                            local r_cx, r_cy = 0.0, 0.0
+                            for k = 0, rn - 1 do r_cx = r_cx + ring[2 * k + 1]; r_cy = r_cy + ring[2 * k + 2] end
+                            r_cx, r_cy = r_cx / rn, r_cy / rn
+                            local r0_base = math_floor(#side_v / 3)
+                            local z_rings = { hz, hz - bev_u, -hz + bev_u, -hz }
+                            for ri = 1, 4 do
+                                local inset = (ri == 1 or ri == 4) and 0.0 or bev_u
+                                for k = 0, rn - 1 do
+                                    local px = (ring[2 * k + 1] + ox) * norm_scale
+                                    local py = -((ring[2 * k + 2] + oy) * norm_scale)
+                                    if inset > 1e-5 then
+                                        local dx = (ring[2 * k + 1] - r_cx) * norm_scale
+                                        local dy = -(ring[2 * k + 2] - r_cy) * norm_scale
+                                        local dl = math_sqrt(dx * dx + dy * dy)
+                                        if dl > 1e-5 then
+                                            px = px + (dx / dl) * inset * 0.45
+                                            py = py + (dy / dl) * inset * 0.45
                                         end
-                                        push_v(side_v, px, py, z_rings[ri])
                                     end
+                                    push_v(side_v, px, py, z_rings[ri])
                                 end
-                                for ri = 0, 2 do
-                                    local s0, s1 = r0_base + ri * rn, r0_base + (ri + 1) * rn
-                                    for k = 0, rn - 1 do
-                                        local kn = (k + 1) % rn
-                                        side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s0 + kn
-                                        side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s1 + kn
-                                        side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k
-                                        side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + kn; side_i[#side_i + 1] = s1 + k
-                                    end
+                            end
+                            for ri = 0, 2 do
+                                local s0, s1 = r0_base + ri * rn, r0_base + (ri + 1) * rn
+                                for k = 0, rn - 1 do
+                                    local kn = (k + 1) % rn
+                                    side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s0 + kn
+                                    side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k;  side_i[#side_i + 1] = s1 + kn
+                                    side_i[#side_i + 1] = s0 + k;  side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + k
+                                    side_i[#side_i + 1] = s0 + kn; side_i[#side_i + 1] = s1 + kn; side_i[#side_i + 1] = s1 + k
                                 end
                             end
                         end
                     end
                 end
-                nat.pbr_set_camera(sc, 0.0, 0.0, 4.4, 0.0, 0.0, 0.0, 40.0, 0.1, 100.0)
-                local ka, ke = laz * DEG2RAD, lel * DEG2RAD
-                nat.pbr_add_light(sc, 0, math_cos(ke) * math_cos(ka) * 5.0, math_sin(ke) * 5.0, math_cos(ke) * math_sin(ka) * 5.0, 3.8, 3.65, 3.45, 16.0, false)
-                nat.pbr_add_light(sc, 1, -2.5, -1.2, 3.0, sR * 1.8, sG * 1.8, sB * 1.8, 14.0, false)
-                if #front_v >= 9 and #front_i >= 3 then
-                    local mi_f = nat.pbr_add_mesh(sc, front_v, front_i)
-                    nat.pbr_set_material(sc, mi_f, fR, fG, fB, metal, rough, 0.15, 0.25, 0.0, irid, fnm, 0.0)
-                end
-                if #side_v >= 9 and #side_i >= 3 then
-                    local mi_s = nat.pbr_add_mesh(sc, side_v, side_i)
-                    nat.pbr_set_material(sc, mi_s, sR, sG, sB, math_min(1.0, metal + 0.1), rough, 0.35, 0.3, 0.0, irid, fnm, 0.0)
-                end
-                obj.clearbuffer("object", w, h)
-                local pdata, pw, ph = obj.getpixeldata("object", "rgba")
-                if pdata then
-                    nat.pbr_render(sc, pdata, pw, ph, (pbr_agx ~= 0) and 0 or 3, expv, 0.35)
-                    obj.putpixeldata("object", pdata, pw, ph, "rgba")
-                end
-            end)
-            if type(nat.destroy) == "function" then pcall(nat.destroy, sc) end
-            _gc_sc = nil
-            if ok_pbr then return end
-        end
+            end
+            -- Keep both cap and wall triangles in one depth-tested submission.
+            -- The host camera carries the text through the same view as the models.
+            local bridge = G.render.module(obj,"mesh3d")
+            if bridge and type(bridge.prepare_geometry)=="function" and #front_i>=3 then
+                local v,ix,groups={},{},{}
+                local base=#front_v/3
+                for n=1,#front_v do v[n]=front_v[n] end
+                for n=1,#side_v do v[#front_v+n]=side_v[n] end
+                for n=1,#front_i do ix[n]=front_i[n] end
+                for n=1,#side_i do ix[#front_i+n]=base+side_i[n] end
+                for n=1,#ix/3 do groups[n]=n*3<=#front_i and 1 or 2 end
+                local camera=G.host_mesh_view(obj,0)
+                local ok,done=pcall(G.draw_mesh_pbr,obj,v,ix,{
+                    width=w,height=h,host_mesh=camera,cam_scale=h*.30,cam_dist=4.4,cam_fov=40,
+                    opaque_background=false,ground_plane=false,albedo_hex=fcol_i,facet2=scol_i,
+                    metallic=metal,roughness=rough,anisotropy=.15,clearcoat=.25,
+                    iridescence=irid,film_nm=fnm,key_azim=laz,key_elev=lel,
+                    key_intensity=3.8,key_hex=0xfff4e6,ibl_intensity=.85,cast_shadows=true,
+                    rim_hex=scol_i,rim_intensity=1.8,exposure_ev=expv,
+                    tonemap=pbr_agx~=0 and 1 or 4,agx_punchy=.35
+                },groups)
+                if ok and done then return true end
+            end
+            if not nat or type(nat.pbr_scene_create)~="function"
+                or type(nat.pbr_add_mesh)~="function" or type(nat.pbr_render)~="function" then return false end
+            sc=nat.pbr_scene_create(w,h)
+            if not sc or sc<0 then return false end
+            if type(nat.wrap_handle)=="function" then gc_scene=select(2,pcall(nat.wrap_handle,sc)) end
+            nat.pbr_set_camera(sc, 0.0, 0.0, 4.4, 0.0, 0.0, 0.0, 40.0, 0.1, 100.0)
+            local ka, ke = laz * DEG2RAD, lel * DEG2RAD
+            nat.pbr_add_light(sc, 0, math_cos(ke) * math_cos(ka) * 5.0, math_sin(ke) * 5.0, math_cos(ke) * math_sin(ka) * 5.0, 3.8, 3.65, 3.45, 16.0, false)
+            nat.pbr_add_light(sc, 1, -2.5, -1.2, 3.0, sR * 1.8, sG * 1.8, sB * 1.8, 14.0, false)
+            if #front_v >= 9 and #front_i >= 3 then
+                local mi_f = nat.pbr_add_mesh(sc, front_v, front_i)
+                nat.pbr_set_material(sc, mi_f, fR, fG, fB, metal, rough, 0.15, 0.25, 0.0, irid, fnm, 0.0)
+            end
+            if #side_v >= 9 and #side_i >= 3 then
+                local mi_s = nat.pbr_add_mesh(sc, side_v, side_i)
+                nat.pbr_set_material(sc, mi_s, sR, sG, sB, math_min(1.0, metal + 0.1), rough, 0.35, 0.3, 0.0, irid, fnm, 0.0)
+            end
+            obj.clearbuffer("object", w, h)
+            local pdata, pw, ph = obj.getpixeldata("object", "rgba")
+            if pdata then
+                nat.pbr_render(sc, pdata, pw, ph, (pbr_agx ~= 0) and 0 or 3, expv, 0.35)
+                return obj.putpixeldata("object", pdata, pw, ph, "rgba") ~= false
+            end
+
+        end)
+        if sc and sc>=0 and type(nat.destroy)=="function" then pcall(nat.destroy,sc) end
+        gc_scene=nil
+        if ok_pbr and rendered then return end
     end
 
     obj.setfont(fname, fsz, 0, fcol_i, scol_i, is_bold, false, csp)
@@ -481,7 +499,7 @@ if rmode == 1 then
                     end
                     if ok_m then
                         obj.clearbuffer(msdf_out, quad_sz, quad_sz)
-                        obj.pixelshader("ps_msdf_render", msdf_out, msdf_src, {
+                        _abpx(obj,"ps_msdf_render", msdf_out, msdf_src, {
                             tile_sz, tile_sz, m_rng, eff_wgt, m_out, m_sft, m_glw, 0.0,
                             fR, fG, fB, 0.0, sR, sG, sB, 0.0
                         }, "copy", "clamp")
@@ -602,8 +620,8 @@ if any_contour then
     end
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
-    if wf_hdr_bloom ~= 0 then
-        G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.2, intensity = 0.95 })
+    if wf_hdr_bloom and wf_hdr_bloom ~= 0 then
+        G.gpu_dispatch("kawase_bloom", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.2, intensity = 0.95 })
     end
     return
 end
@@ -618,11 +636,11 @@ if tw > 0 and th > 0 then
     obj.draw()
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
-    obj.pixelshader("ps_neon_outline", "object", "object", {
+    _abpx(obj,"ps_neon_outline", "object", "object", {
         tw + pad * 2, th + pad * 2, w_lw, w_neo, sR, sG, sB, 0.0, fR, fG, fB, 0.0
     }, "copy", "clamp")
-    if wf_hdr_bloom ~= 0 then
-        G.dual_kawase_bloom("object", "object", { w = tw + pad * 2, h = th + pad * 2, levels = 4, radius = 1.3, threshold = 0.2, intensity = 0.95 })
+    if wf_hdr_bloom and wf_hdr_bloom ~= 0 then
+        G.gpu_dispatch("kawase_bloom", { w = tw + pad * 2, h = th + pad * 2, levels = 4, radius = 1.3, threshold = 0.2, intensity = 0.95 })
     end
     obj.rx = (obj.rx or 0.0) + rx_v
     obj.ry = (obj.ry or 0.0) + ry_v
@@ -655,30 +673,20 @@ end
 --track@rot_z:Z回転,-360,360,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 if not G then error("Aul2Box_Text3D: aul2box.lua が見つかりません") end
 
 local math_abs   = math.abs
@@ -784,30 +792,20 @@ end
 --hide@ease_y2:ease_mode~=3
 
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 
 local math_atan2 = math.atan2
 local math_cos   = math.cos
@@ -969,8 +967,8 @@ end
 obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 
-if glow_v > 0.01 and G and type(G.dual_kawase_bloom) == "function" then
-    G.dual_kawase_bloom("object", "object", {
+if glow_v > 0.01 and G and type(G.gpu_dispatch) == "function" then
+    G.gpu_dispatch("kawase_bloom", {
         w = w, h = h, levels = 4, radius = 1.35, threshold = 0.25, intensity = glow_v
     })
 end
@@ -988,8 +986,6 @@ end
 --check@kt_auto:自動時間,0
 --track@kt_prog:進行度,0,100,68,0.1
 --hide@kt_prog:kt_auto==1
---hide@kt_prog:kt_mode==4
---hide@kt_prog:kt_mode==5
 --track@kt_cps:打鍵速度,1,40,12,0.5
 --hide@kt_cps:kt_auto==0
 --group@grp_kt_fnt:文字書式,true
@@ -1092,13 +1088,11 @@ end
 --hide@ease_y2:ease_mode~=3
 
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 local math_abs   = math.abs
 local math_floor = math.floor
 local math_max   = math.max
@@ -1323,9 +1317,17 @@ local cur_f  = math_floor(safe_clamp(obj.frame, 0, 1e7, 0))
 local motion = ease_mode ~= 0 and G and G.motion_ease and function(u)
     return sat01(G.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))
 end
-if motion and auto_t and mode >= 4 then
-    local total = safe_clamp(obj.totalframe, 1, 1e7, 1)
-    cur_f = math_floor(motion(cur_f / total) * total + 0.5)
+-- Random styles use a deterministic variant per progress step, so scrubbing
+-- and animated manual progress work without keeping a previous-frame seed.
+local tick=0
+if mode>=4 then
+    if auto_t then
+        local total=safe_clamp(obj.totalframe,1,1e7,1)
+        if motion then cur_f=math_floor(motion(cur_f/total)*total+.5) end
+        tick=math_floor(cur_f*cps/math_max(1,safe_clamp(obj.framerate,1,1000,60)))
+    else
+        tick=math_floor(100*(motion and motion(prog_v) or prog_v)+.5)
+    end
 end
 local function typing_index(count)
     if motion then
@@ -1971,7 +1973,6 @@ elseif mode == 4 then
         if covers(font2,cp,bold) then return font2 end
         return font1
     end
-    local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     obj.setoption("drawtarget", "tempbuffer", cw, ch)
     obj.clearbuffer("tempbuffer", cw, ch)
 
@@ -2112,7 +2113,6 @@ else
         for ki = 1, #ks do ateji_map[ks[ki]] = row end
     end
     local chars = plain_chars_cached
-    local tick = auto_t and math_floor(cur_f / math_max(1, math_floor(60.0 / cps))) or 0
     local out = {}
     for i = 1, #chars do
         local ch_s = chars[i].ch

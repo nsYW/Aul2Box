@@ -261,7 +261,7 @@ bool proc_video_gpu_scopes(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
     L"ColorIO::Dispatch",
-    L"ColorIO",
+    L"GfxCore",
     L"ColorIO Zero-Copy HDR GPU Dispatch Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,
@@ -271,7 +271,7 @@ FILTER_PLUGIN_TABLE g_filter_dispatch = {
 FILTER_PLUGIN_TABLE g_filter_aces_grade = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ColorIO ACES & Log Grading",
-    L"ColorIO",
+    L"GfxCore",
     L"ColorIO ACES 2.0 / 10 Cinema Camera IDTs + Bradford 3-Way + 6-Sector Curves + 7 ODTs v1.0.0",
     g_aces_items,
     &proc_video_aces_grade,
@@ -281,7 +281,7 @@ FILTER_PLUGIN_TABLE g_filter_aces_grade = {
 FILTER_PLUGIN_TABLE g_filter_gpu_scopes = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"ColorIO GPU Scopes",
-    L"ColorIO",
+    L"GfxCore",
     L"ColorIO Real-Time GPU Atomic Waveform / RGB Parade / Vectorscope / CIE 1931 xy Scopes v1.0.0",
     g_scopes_items,
     &proc_video_gpu_scopes,

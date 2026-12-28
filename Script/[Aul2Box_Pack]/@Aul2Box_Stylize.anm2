@@ -550,6 +550,10 @@ float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local motion_frame = obj.frame
@@ -682,7 +686,7 @@ if preset == 0 or preset == 1 then
             end
         end
         local phase_px = rf_rand_int(0, 628, -108, step_key, sd) * 0.01
-        obj.pixelshader("ps_sty_random_raster", "object", "object", {
+        _ablast(obj,"ps_sty_random_raster", "object", "object", {
             w, h, 0.0, amp_px, lh, dir_rad, chroma_px, ct,
             0.0, phase_px, step_key, sd
         }, "copy", "clamp")
@@ -705,7 +709,7 @@ if preset == 0 or preset == 1 then
             return
         end
         if has_ps then
-            obj.pixelshader("ps_sty_random_raster", "object", "object", {
+            _ablast(obj,"ps_sty_random_raster", "object", "object", {
                 w, h, 1.0, amp_px, 5.0, cdir * DEG2RAD, amp_px, ct,
                 amp_px * blur_r, 0.0, step_key, sd
             }, "copy", "clamp")
@@ -748,7 +752,7 @@ elseif preset == 2 then
             if not is_flt then
                 obj.zoom = math_max(0.01, math_min(100.0, safe_num(obj.zoom, 0.01, 100.0, 1.0) + a * 0.02))
             elseif has_ps then
-                obj.pixelshader("ps_sty_rf_flt", "object", "object", { 1.0, 1.0 + a * 0.02, 0.0, 0.0 }, "copy", "clamp")
+                _ablast(obj,"ps_sty_rf_flt", "object", "object", { 1.0, 1.0 + a * 0.02, 0.0, 0.0 }, "copy", "clamp")
             end
         end
     end
@@ -757,7 +761,7 @@ elseif preset == 3 then
     if not has_ps then return end
     local t_eff = (rf_banim and rf_banim ~= 0) and ((intv > 1e-4) and (step_key * intv) or cur_t) or 0.0
     local freq = safe_num(rf_bspd, 0.0, 30.0, 4.0)
-    obj.pixelshader("npr_clean_raster", "object", "object", {
+    _ablast(obj,"npr_clean_raster", "object", "object", {
         w, h,
         safe_int(rf_bpat, 0, 4, 0),
         math_rad(safe_num(rf_bang, -360.0, 360.0, 0.0)),
@@ -841,7 +845,7 @@ elseif preset == 4 then
         end
     end
     if is_flt and has_ps and (math_abs(flt_a - 1.0) > 1e-4 or math_abs(flt_z - 1.0) > 1e-4) then
-        obj.pixelshader("ps_sty_rf_flt", "object", "object", { flt_a, flt_z, 0.0, 0.0 }, "copy", "clamp")
+        _ablast(obj,"ps_sty_rf_flt", "object", "object", { flt_a, flt_z, 0.0, 0.0 }, "copy", "clamp")
     end
 elseif preset == 5 then
     if not has_fx then return end
@@ -974,7 +978,7 @@ else
         end
     end
 
-    obj.pixelshader("ps_sty_rand_mono", "object", "object", {
+    _ablast(obj,"ps_sty_rand_mono", "object", "object", {
         mr, mg, mb, str_m, keep_l, hue_r, inv_l, 0.0
     }, "copy", "clamp")
 end
@@ -1535,6 +1539,10 @@ float4 npr_pointillism_ggx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -1570,9 +1578,9 @@ if sm == 0 then
     local mix = safe_num(kuw_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
     obj.clearbuffer("cache:aul2_kuw_t", w, h)
-    obj.pixelshader("npr_kuw_tensor", "cache:aul2_kuw_t", "object",
+    _abpx(obj,"npr_kuw_tensor", "cache:aul2_kuw_t", "object",
         { w, h, safe_num(kuw_rho, 0.75, 4.0, 1.5), 0.0 }, "copy", "clamp")
-    obj.pixelshader("npr_kuw_aniso", "object", { "object", "cache:aul2_kuw_t" }, {
+    _ablast(obj,"npr_kuw_aniso", "object", { "object", "cache:aul2_kuw_t" }, {
         w, h,
         safe_num(kuw_rad, 1.0, 8.0, 4.0),
         safe_num(kuw_sharp, 0.5, 20.0, 8.0),
@@ -1584,7 +1592,7 @@ elseif sm == 1 then
     local ir, ig, ib = unpack_rgb01(kake_ink)
     local pr, pg, pb = unpack_rgb01(kake_paper)
     local flags = ((kake_inv and kake_inv ~= 0) and 1 or 0) + ((kake_paper_a and kake_paper_a ~= 0) and 2 or 0)
-    obj.pixelshader("npr_kakeami", "object", "object", {
+    _ablast(obj,"npr_kakeami", "object", "object", {
         safe_num(kake_bri, 0.0, 200.0, 100.0) * 0.01,
         safe_num(kake_con, 0.0, 300.0, 150.0) * 0.01,
         safe_num(kake_dens, 2.0, 40.0, 8.0),
@@ -1605,7 +1613,7 @@ elseif sm == 1 then
     }, "copy", "clamp")
 else
     local br, bg, bb = unpack_rgb01(pt_bg)
-    obj.pixelshader("npr_pointillism_ggx", "object", "object", {
+    _ablast(obj,"npr_pointillism_ggx", "object", "object", {
         w, h,
         safe_num(pt_size, 3.0, 80.0, 14.0),
         safe_num(pt_jitter, 0.0, 100.0, 75.0) * 0.01,
@@ -2151,6 +2159,10 @@ float4 npr_drybrush_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and ln_mode >= 3 and ln_mode <= 4 then
@@ -2193,7 +2205,7 @@ if lm <= 4 then
     local lr, lg, lb = unpack_rgb01(line_col)
     local br, bg, bb = unpack_rgb01(line_bg)
     local t_phase = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
-    obj.pixelshader("npr_lineart", "object", "object", {
+    _ablast(obj,"npr_lineart", "object", "object", {
         w, h, lm,
         safe_num(line_thresh, 1.0, 200.0, 35.0),
         safe_num(line_thick, 0.5, 12.0, 2.0),
@@ -2215,7 +2227,7 @@ if lm <= 4 then
 elseif lm <= 10 then
     local mix = safe_num(dt_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
-    obj.pixelshader("npr_dt_fallback", "object", "object", {
+    _ablast(obj,"npr_dt_fallback", "object", "object", {
         w, h, lm - 5,
         safe_num(dt_sigma_s, 1.0, 200.0, 60.0),
         safe_num(dt_sigma_r, 0.01, 1.0, 0.25),
@@ -2225,7 +2237,7 @@ elseif lm <= 10 then
 else
     local mix = safe_num(dry_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
-    obj.pixelshader("npr_drybrush_ps", "object", "object", {
+    _ablast(obj,"npr_drybrush_ps", "object", "object", {
         w, h,
         safe_num(dry_str, 0.0, 100.0, 75.0) * 0.01,
         safe_num(dry_scale, 1.0, 40.0, 4.0),
@@ -2608,6 +2620,10 @@ float4 npr_pixelsort_gpu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -2682,13 +2698,13 @@ if pm == 0 then
         end
     end
     if not done then
-        obj.pixelshader("npr_pixelsort_gpu", "object", "object", {
+        _ablast(obj,"npr_pixelsort_gpu", "object", "object", {
             w, h, dir, lo, hi, skey, ps_sz, ps_st, ps_sd, ps_prev, ps_bg, 0.0
         }, "copy", "clamp")
     end
 elseif pm <= 3 then
     local br, bg, bb = unpack_rgb01(mos_bcol)
-    obj.pixelshader("npr_mosaic", "object", "object", {
+    _ablast(obj,"npr_mosaic", "object", "object", {
         w, h, pm - 1,
         safe_num(mos_size, 4.0, 200.0, 24.0),
         safe_num(mos_warp, 0.0, 100.0, 55.0),
@@ -2699,7 +2715,7 @@ elseif pm <= 3 then
     }, "copy", "clamp")
 else
     local cr, cg, cb = unpack_rgb01(mos_bcol)
-    obj.pixelshader("npr_honeycomb_ps", "object", "object", {
+    _ablast(obj,"npr_honeycomb_ps", "object", "object", {
         w, h,
         safe_num(mos_size, 4.0, 200.0, 24.0),
         safe_num(mos_warp, 0.0, 100.0, 55.0) * 0.01,
@@ -2755,6 +2771,10 @@ end
 --hide@cr_shift:dg_mode~=4
 --track@cr_chroma:色差のずれ,0,200,100,0.1
 --hide@cr_chroma:dg_mode~=4
+--track@cr_damage:DCT係数の破損,0,100,82,1
+--hide@cr_damage:dg_mode~=4
+--track@cr_repeat:ブロックの反復,0,100,24,1
+--hide@cr_repeat:dg_mode~=4
 --select@cr_tail:欠落部の処理=0,灰色で埋める=0,破損を継続=1,元画像に戻す=2,透明にする=3
 --hide@cr_tail:dg_mode~=4
 --track@cr_start:破損開始%,0,100,3,0.1
@@ -2769,16 +2789,175 @@ end
 --hide@cr_hold:cr_time==0
 --group@grp_mosh:光流残像,true
 --hide@grp_mosh:dg_mode<5
+--select@mosh_group:Mosh family=0,Flow and transforms=0,Vector offset and lens=1,Random blocks=2,Spatial weighting=3,Average and accumulate=4,Mirror vectors=5,Directional sweep=6,Sine waves=7,Taper and quadrature=8,Swap motion=9
+--hide@mosh_group:dg_mode~=5
+--select@mosh_path:Motion field=0,Follow flow=0,Translate history=1,Rotate history=2,Scale history=3,Pan + spin + zoom=4,Reverse flow=5,Hold history=6
+--hide@mosh_path:dg_mode~=5
+--hide@mosh_path:mosh_group~=0
+--select@mosh_offset:Offset type=0,Add XY to flow=0,Vertical motion=1,Horizontal motion=2,Pulsing zoom=3,Shear history=4
+--hide@mosh_offset:dg_mode~=5
+--hide@mosh_offset:mosh_group~=1
+--select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3
+--hide@mosh_scatter:dg_mode~=5
+--hide@mosh_scatter:mosh_group~=2
+--select@mosh_space:Spatial mask=0,X gradient=0,X gradient only=1,Y gradient=2,Y gradient only=3,Inverse X gradient=4,Inverse X only=5,Inverse Y gradient=6,Inverse Y only=7,XY gradients=8,Inverse XY gradients=9,X and inverse Y=10,Y and inverse X=11
+--hide@mosh_space:dg_mode~=5
+--hide@mosh_space:mosh_group~=3
+--select@mosh_average:Vector filter=0,Mean of X and Y=0,Mean of past 3=1,Mean of past 5=2,Mean of past 10=3,Mean of past 15=4,Mean with 1 adjacent=5,Mean with 2 adjacent=6,Mean with 3 adjacent=7,Mean with 4 adjacent=8,Add past 3=9,Add past 5=10,Add past 10=11
+--hide@mosh_average:dg_mode~=5
+--hide@mosh_average:mosh_group~=4
+--select@mosh_mirror:Mirror source=0,Reflect entire field=0,Copy left half=1,Copy right half=2,Copy upper half=3,Copy lower half=4
+--hide@mosh_mirror:dg_mode~=5
+--hide@mosh_mirror:mosh_group~=5
+--select@mosh_sweep:Sweep direction=0,Sweep right=0,Sweep left=1,Sweep down=2,Sweep up=3
+--hide@mosh_sweep:dg_mode~=5
+--hide@mosh_sweep:mosh_group~=6
+--select@mosh_sine:Sine shape=0,Middle X=0,Middle X without Y=1,Middle Y=2,Middle Y without X=3,Outer X=4,Outer X without Y=5,Outer Y=6,Outer Y without X=7,Outer half-wave X=8,Outer half-wave X without Y=9,Outer half-wave Y=10,Outer half-wave Y without X=11,Oscillating X=12,Oscillating X without Y=13,Oscillating Y=14,Oscillating Y without X=15,Oscillating XY=16
+--hide@mosh_sine:dg_mode~=5
+--hide@mosh_sine:mosh_group~=7
+--select@mosh_wave:Wave shape=0,Right taper 1=0,Left taper 1=1,Both taper 1=2,Right taper 2=3,Left taper 2=4,Both taper 2=5,Both taper 3=6,Cos X and sin Y=7,Sin X and cos Y=8
+--hide@mosh_wave:dg_mode~=5
+--hide@mosh_wave:mosh_group~=8
+--track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
+--hide@mosh_pan_x:dg_mode~=5
+--hide@mosh_pan_x:mosh_group~=0
+--hide@mosh_pan_x:mosh_path==0
+--hide@mosh_pan_x:mosh_path==2
+--hide@mosh_pan_x:mosh_path==3
+--hide@mosh_pan_x:mosh_path==5
+--hide@mosh_pan_x:mosh_path==6
+--track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
+--hide@mosh_pan_y:dg_mode~=5
+--hide@mosh_pan_y:mosh_group~=0
+--hide@mosh_pan_y:mosh_path==0
+--hide@mosh_pan_y:mosh_path==2
+--hide@mosh_pan_y:mosh_path==3
+--hide@mosh_pan_y:mosh_path==5
+--hide@mosh_pan_y:mosh_path==6
+--track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
+--hide@mosh_angle:dg_mode~=5
+--hide@mosh_angle:mosh_group~=0
+--hide@mosh_angle:mosh_path==0
+--hide@mosh_angle:mosh_path==1
+--hide@mosh_angle:mosh_path==3
+--hide@mosh_angle:mosh_path==5
+--hide@mosh_angle:mosh_path==6
+--track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
+--hide@mosh_zoom:dg_mode~=5
+--hide@mosh_zoom:mosh_group~=0
+--hide@mosh_zoom:mosh_path==0
+--hide@mosh_zoom:mosh_path==1
+--hide@mosh_zoom:mosh_path==2
+--hide@mosh_zoom:mosh_path==5
+--hide@mosh_zoom:mosh_path==6
+--track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
+--hide@mosh_center_x:dg_mode~=5
+--hide@mosh_center_x:mosh_group~=0
+--hide@mosh_center_x:mosh_path==0
+--hide@mosh_center_x:mosh_path==1
+--hide@mosh_center_x:mosh_path==5
+--hide@mosh_center_x:mosh_path==6
+--track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
+--hide@mosh_center_y:dg_mode~=5
+--hide@mosh_center_y:mosh_group~=0
+--hide@mosh_center_y:mosh_path==0
+--hide@mosh_center_y:mosh_path==1
+--hide@mosh_center_y:mosh_path==5
+--hide@mosh_center_y:mosh_path==6
+--track@mosh_flow_gate:Flow threshold,0,8,0.25,0.01
+--hide@mosh_flow_gate:dg_mode~=5
+--hide@mosh_flow_gate:mosh_group~=0
+--hide@mosh_flow_gate:mosh_path==1
+--hide@mosh_flow_gate:mosh_path==2
+--hide@mosh_flow_gate:mosh_path==3
+--hide@mosh_flow_gate:mosh_path==4
+--hide@mosh_flow_gate:mosh_path==6
+--track@mosh_push_x:Extra X (px),-1024,1024,12,0.01
+--hide@mosh_push_x:dg_mode~=5
+--hide@mosh_push_x:mosh_group~=1
+--hide@mosh_push_x:mosh_offset==1
+--hide@mosh_push_x:mosh_offset==3
+--track@mosh_push_y:Extra Y (px),-1024,1024,8,0.01
+--hide@mosh_push_y:dg_mode~=5
+--hide@mosh_push_y:mosh_group~=1
+--hide@mosh_push_y:mosh_offset==2
+--hide@mosh_push_y:mosh_offset==3
+--track@mosh_pulse:Zoom amplitude (%),-80,200,3,0.01
+--hide@mosh_pulse:dg_mode~=5
+--hide@mosh_pulse:mosh_group~=1
+--hide@mosh_pulse:mosh_offset~=3
+--track@mosh_pulse_speed:Pulse rate (Hz),-30,30,1,0.01
+--hide@mosh_pulse_speed:dg_mode~=5
+--hide@mosh_pulse_speed:mosh_group~=1
+--hide@mosh_pulse_speed:mosh_offset~=3
+--track@mosh_pulse_phase:Pulse phase (deg),-360,360,0,0.1
+--hide@mosh_pulse_phase:dg_mode~=5
+--hide@mosh_pulse_phase:mosh_group~=1
+--hide@mosh_pulse_phase:mosh_offset~=3
+--track@mosh_offset_gate:Offset threshold,0,8,0.25,0.01
+--hide@mosh_offset_gate:dg_mode~=5
+--hide@mosh_offset_gate:mosh_group~=1
+--hide@mosh_offset_gate:mosh_offset>2
+--track@mosh_tile:Tile size (px),1,512,32,1
+--hide@mosh_tile:dg_mode~=5
+--hide@mosh_tile:mosh_group~=2
+--track@mosh_hold:Pattern hold (frames),1,120,3,1
+--hide@mosh_hold:dg_mode~=5
+--hide@mosh_hold:mosh_group~=2
+--track@mosh_seed:Block seed,0,999999,1,1
+--hide@mosh_seed:dg_mode~=5
+--hide@mosh_seed:mosh_group~=2
+--track@mosh_distance:Scatter distance (px),-512,512,24,0.1
+--hide@mosh_distance:dg_mode~=5
+--hide@mosh_distance:mosh_group~=2
+--track@mosh_spacing:Neighbor spacing (px),1,512,16,1
+--hide@mosh_spacing:dg_mode~=5
+--hide@mosh_spacing:mosh_group~=4
+--hide@mosh_spacing:mosh_average<5
+--hide@mosh_spacing:mosh_average>8
+--track@mosh_amplitude:Wave displacement (px),-512,512,12,0.1
+--hide@mosh_amplitude:dg_mode~=5
+--hide@mosh_amplitude:mosh_group<6
+--hide@mosh_amplitude:mosh_group>8
+--track@mosh_cycles:Wave count,0.01,64,2,0.01
+--hide@mosh_cycles:dg_mode~=5
+--hide@mosh_cycles:mosh_group<7
+--hide@mosh_cycles:mosh_group>8
+--track@mosh_speed:Wave rate (Hz),-30,30,1,0.01
+--hide@mosh_speed:dg_mode~=5
+--hide@mosh_speed:mosh_group<6
+--hide@mosh_speed:mosh_group>8
+--track@mosh_phase:Wave phase (deg),-360,360,0,0.1
+--hide@mosh_phase:dg_mode~=5
+--hide@mosh_phase:mosh_group<6
+--hide@mosh_phase:mosh_group>8
+--track@mosh_layer:Motion layer (0 background),0,10000,0,1
+--hide@mosh_layer:dg_mode~=5
+--hide@mosh_layer:mosh_group~=9
+--track@mosh_gate_all:Vector threshold,0,8,0.25,0.01
+--hide@mosh_gate_all:dg_mode~=5
+--hide@mosh_gate_all:mosh_group<3
+--track@mosh_ramp:Acceleration (%),-100,100,0,0.1
+--hide@mosh_ramp:dg_mode~=5
+--track@mosh_mix:Mosh blend (%),0,100,100,0.1
+--hide@mosh_mix:dg_mode~=5
 --track@mosh_gain:移流倍率,0,6,1.2,0.02
 --hide@mosh_gain:dg_mode<5
 --track@mosh_refresh:原画復元%,0,100,4,0.5
 --hide@mosh_refresh:dg_mode<5
 --track@mosh_size:ブロック幅,8,64,16,1
---hide@mosh_size:dg_mode<5
+--hide@mosh_size:dg_mode~=6
 --track@mosh_gate:動き閾値,0,8,0.25,0.05
---hide@mosh_gate:dg_mode<5
+--hide@mosh_gate:dg_mode~=6
 --check@mosh_reset:履歴リセット,0
 --hide@mosh_reset:dg_mode<5
+--group@grp_mosh_audio:音声リアクション,false
+--hide@grp_mosh_audio:dg_mode<5
+--select@mosh_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--hide@mosh_signal:dg_mode<5
+--track@mosh_boost:音で移流を強める%,0,300,100,1
+--hide@mosh_boost:dg_mode<5
+--hide@mosh_boost:mosh_signal==0
 --group@grp_mod:走査変調設定,true
 --hide@grp_mod:dg_mode~=1
 --track@mod_lines:描画数,1,100,10,1
@@ -3025,57 +3204,236 @@ float4 npr_pcg_glitch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     return float4(rgb * outA, outA);
 }
 ]]
---[[pixelshader@crush_scan:
-Texture2D src : register(t0);
+--[[pixelshader@aul2_mosh_damage:
+Texture2D<float4> predicted : register(t0);
+Texture2D<float4> original : register(t1);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) {
+    float width, height, tick, method;
+    float gain, refresh, blockSize, threshold;
+    float profile, panX, panY, spin;
+    float zoomRate, pivotX, pivotY, mixAmount;
+};
+
+float4 moshHash(float3 v) {
+    float4 p = frac(v.xyzx * float4(.1031, .1030, .0973, .1099));
+    p += dot(p, p.wzxy + 33.33);
+    return frac((p.xxyz + p.yzzw) * p.zywx);
+}
+
+float4 historyAt(float2 uv) {
+    float4 c = predicted.SampleLevel(smp, uv, 0);
+    if (!(c.a > .00001 && all(abs(c.rgb) < 65504)))
+        c = original.SampleLevel(smp, uv, 0);
+    return c;
+}
+
+// Use the previous source frame when the native dispatcher is unavailable.
+// Motion is estimated from a small, regularised two-dimensional gradient fit.
+float luminanceAt(float2 uv) {
+    return dot(original.SampleLevel(smp,uv,0).rgb,float3(.2126,.7152,.0722));
+}
+float2 measuredMotion(float2 uv,float2 inv) {
+    float2 dx=float2(inv.x,0),dy=float2(0,inv.y);
+    float xx=.0002,xy=0,yy=.0002;
+    float2 rhs=0;
+    [unroll] for(int j=-1;j<=1;++j) {
+        [unroll] for(int i=-1;i<=1;++i) {
+            float2 p=uv+float2(i,j)*inv*2;
+            float2 grad=.5*float2(luminanceAt(p+dx)-luminanceAt(p-dx),
+                                    luminanceAt(p+dy)-luminanceAt(p-dy));
+            float residual=dot(predicted.SampleLevel(smp,p,0).rgb,float3(.2126,.7152,.0722))-luminanceAt(p);
+            xx+=grad.x*grad.x;
+            xy+=grad.x*grad.y;
+            yy+=grad.y*grad.y;
+            rhs+=grad*residual;
+        }
+    }
+    float2 flow=float2(yy*rhs.x-xy*rhs.y,xx*rhs.y-xy*rhs.x)/max(1.e-8,xx*yy-xy*xy);
+    return clamp(flow,-16,16)*smoothstep(threshold,threshold+.35,length(flow));
+}
+float4 fallbackMotion(float2 uv,float2 inv,float4 clean) {
+    float2 q=uv;
+    if (profile>=1 && profile<=4) {
+        float2 center=.5+float2(pivotX,pivotY)*inv;
+        float2 p=(uv-center)/inv;
+        if (profile==1 || profile==4) p-=float2(panX,panY)*gain;
+        if (profile==2 || profile==4) {
+            float a=radians(spin*gain);
+            p=float2(p.x*cos(a)+p.y*sin(a),p.y*cos(a)-p.x*sin(a));
+        }
+        if (profile==3 || profile==4) p/=clamp(1+zoomRate*gain*.01,.1,13);
+        q=center+p*inv;
+    } else if (profile!=6 && profile!=75) {
+        float2 v=measuredMotion(uv,inv);
+        if (profile==5) v=-v;
+        if (profile>=7 && profile<=9) {
+            v+=float2(panX,panY);
+            if (profile==8) v.x=0;
+            if (profile==9) v.y=0;
+        }
+        q-=v*gain*inv;
+    }
+    q=1-abs(frac(q*.5)*2-1);
+    return lerp(clean,historyAt(q),saturate(mixAmount)*(1-saturate(refresh)));
+}
+
+float4 aul2_mosh_damage(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float2 inv = rcp(float2(width, height));
+    float4 clean = original.SampleLevel(smp, uv, 0);
+    if (method==1) return historyAt(uv);
+    if (method==3) return fallbackMotion(uv,inv,clean);
+    float4 hist = historyAt(uv);
+    float size = max(8.0, round(blockSize));
+    float2 cell = floor(pos.xy / size);
+    float2 center = (cell + .5) * size * inv;
+    float4 base = original.SampleLevel(smp, center, 0);
+    float4 diff = historyAt(center) - base;
+    float change = saturate(length(diff) * 2.6);
+
+    // Lose runs of neighbouring prediction vectors together. An occasional
+    // stale vector persists for several frames even on a decoder refresh.
+    float2 region = floor(cell / float2(6, 2));
+    float epoch = floor((tick + fmod(region.y * 3, 5)) / 5.0);
+    float4 group = moshHash(float3(region + 17, epoch + 1));
+    float4 tile = moshHash(float3(cell + 43, epoch + 11));
+    float fault = .70 * group.x + .30 * tile.x + .25 * change;
+    float power = saturate(gain * .80);
+    float cutoff = lerp(.85, .54, power) + threshold * .055;
+    float amount = smoothstep(cutoff - .09, cutoff + .08, fault);
+    float restore = step(tile.w, refresh) * saturate(refresh * 10);
+    float4 intact = lerp(clean, hist, power);
+    if (amount <= 0 || restore > .99) return lerp(intact, clean, restore);
+
+    // Reuse a neighbour's residual along a wrong motion vector. Fold at
+    // image edges so large displacements never pull in a solid border.
+    float2 dir = group.yz * 2 - 1;
+    dir.x += (dir.x < 0 ? -.5 : .5);
+    dir.y *= .56;
+    float2 drift = (diff.rg - diff.bb) * 1.8;
+    float2 delta = size * (dir * (1.0 + 2.7 * group.w) + drift) * gain;
+    delta = round(delta / size) * size;
+    if (group.w > .68) delta.x -= fmod(cell.x, 3) * size;
+    if (tile.y < .19) delta.y += (tile.z < .5 ? -size : size);
+    float2 srcUV = 1 - abs(frac((uv - delta * inv) * .5) * 2 - 1);
+    float4 stale = historyAt(srcUV);
+    if (tile.z < .32) {
+        // Retain high-frequency current detail while the DC prediction slips.
+        stale.rgb += (clean.rgb - base.rgb) * (.32 * stale.a);
+    }
+    if (stale.a < .00001 && clean.a > .00001) stale = intact;
+    float weight = amount * power * (1 - refresh) * (1 - restore);
+    return lerp(intact, stale, weight);
+}
+]]
+--[[computeshader@crush_scan:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
 cbuffer constant0 : register(b0) {
     float width, height, faults, quality;
     float seed, displacement, chroma, tail;
-    float onset, cutoff, pad0, pad1;
+    float onset, cutoff, corruption, repeats;
 };
+groupshared float3 ping[64];
+groupshared float3 pong[64];
+groupshared float basis[64];
+
 float rnd(uint v) {
     v = (v ^ (uint)seed) * 747796405u + 2891336453u;
     uint u = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
     return (float)(((u >> 22u) ^ u) & 16777215u) * (1.0f/16777216.0f);
 }
-float4 crush_scan(float4 pos:SV_Position, float2 uv:TEXCOORD):SV_Target {
-    int2 ip = int2(pos.xy);
+
+float3 readYCC(int2 p, int2 size) {
+    float4 c = src.Load(int3(clamp(p,0,size-1),0));
+    float3 rgb = saturate(c.rgb/max(c.a,1e-5f));
+    float y = dot(rgb,float3(.299f,.587f,.114f));
+    return float3(y-.5f,(rgb.b-y)*.564f,(rgb.r-y)*.713f);
+}
+
+// One workgroup per luminance block. Only group-uniform branches may exit
+// before the last barrier, including on odd-sized frames.
+[numthreads(8,8,1)]
+void crush_scan(uint2 tile : SV_GroupID, uint2 lane : SV_GroupThreadID) {
     int2 size = int2(width,height);
-    float4 orig = src.Load(int3(ip,0));
-    if (faults<=0.0f || orig.a<=0.00001f) return orig;
-    // Number the 16x16 MCU blocks in scan order. A lost predictor affects a run of blocks.
-    int stride = max(1,(size.x+15)>>4);
-    int total = stride * max(1,(size.y+15)>>4);
-    int id = (ip.y>>4)*stride + (ip.x>>4);
-    int start = (int)round(onset*total);
-    if (id<start) return orig;
-    if (id>=max(start,(int)round(cutoff*total)) && abs(tail-1.0f)>0.1f) {
-        if (tail<0.5f) return float4(orig.aaa*(128.0f/255.0f),orig.a);
-        if (tail>2.5f) return 0.0f;
-        return orig;
+    int2 p = int2(8*tile+lane);
+    bool valid = all(p<size);
+    float4 original = src.Load(int3(min(p,size-1),0));
+    int nx = (size.x+7)>>3;
+    int total = nx*((size.y+7)>>3);
+    int id = int(tile.y)*nx+int(tile.x);
+    int first = (int)round(onset*total);
+    if (faults<=0 || id<first) {
+        if (valid) dst[p]=original;
+        return;
     }
-    float impact = saturate(faults/190.0f);
-    float period = max(1.0f,total/max(1.0f,faults*0.36f));
-    uint eventId = (uint)floor((id-start)/period);
-    float drift = (rnd(eventId+177u)*2.0f-1.0f) * impact;
-    int skip = (int)round(drift*displacement*stride*0.45f);
-    uint donor = (uint)(id+skip+total)%(uint)total;
-    int2 coord = int2((donor%(uint)stride)*16,(donor/(uint)stride)*16)+(ip&15);
-    coord = clamp(coord,int2(0,0),size-1);
-    float4 texel = src.Load(int3(coord,0));
-    float3 color = saturate(texel.rgb/max(texel.a,0.00001f));
-    float y = dot(color,float3(0.299f,0.587f,0.114f));
-    float cb = (color.b-y)*0.564f;
-    float cr = (color.r-y)*0.713f;
-    float q = 1.0f + 34.0f*(1.0f-quality)*(1.0f-quality);
-    float levels = 255.0f/q;
-    y = round(y*levels)/levels;
-    float phase = dot((float2)(ip&7)+0.5f,float2(1.0f,2.0f)) * 0.39269908f;
-    float ac = (rnd((uint)id+821u)-0.5f)*cos(phase)*q*0.012f;
-    y += impact*((rnd(eventId+355u)-0.5f)*0.70f+ac);
-    cb += (rnd(eventId+532u)-0.5f)*chroma*impact;
-    cr += (rnd(eventId+837u)-0.5f)*chroma*impact;
-    float3 damaged = saturate(float3(y+1.402f*cr,y-0.344136f*cb-0.714136f*cr,y+1.772f*cb));
-    return float4(damaged*orig.a,orig.a);
+    if (id>=max(first,(int)round(cutoff*total)) && abs(tail-1)>.1f) {
+        if (valid) dst[p]=tail<.5f ? float4(original.aaa*(128.f/255.f),original.a)
+                                   : (tail>2.5f ? 0.f : original);
+        return;
+    }
+    // Raster-order fault runs carry a DC predictor error through the next
+    // block row. Their boundaries do not track the width of the picture.
+    float strength = saturate(faults/190.f);
+    float run = max(1.f,total/max(1.f,faults*.68f));
+    float stepId = (id-first)/run;
+    uint seq = (uint)floor(stepId);
+    uint key = seq*137u;
+    float progress = frac(stepId);
+    float shock = strength*(1.f-.38f*progress);
+    int skip = (int)round((rnd(key+1)*2-1)*displacement*nx*.48f*strength);
+    int offset = (int)floor(progress*run);
+    int repeatLen = 1+(int)(rnd(key+9)*5.f);
+    int donor = id+skip;
+    if (rnd(key+13)<repeats*strength)
+        donor -= offset-int(uint(offset)%uint(repeatLen));
+    uint donorId=uint(donor+total)%uint(total);
+    int2 ref = int2(donorId%uint(nx),donorId/uint(nx))*8+int2(lane);
+    int2 shift = int2(round((float2(rnd(key+3),rnd(key+7))-.5f)*float2(9,3)*chroma*strength))*8;
+    float3 center = readYCC(ref,size);
+    float2 uv = readYCC((ref&~1)+shift,size).yz;
+    if (chroma>0) center.yz=lerp(center.yz,uv,saturate(chroma*shock));
+    uint x=lane.x, y=lane.y, i=8*y+x;
+    ping[i]=center;
+    basis[i]=(y==0 ? .35355339f : .5f)*cos(.19634954085f*(2*x+1)*y);
+    GroupMemoryBarrierWithGroupSync();
+
+    float3 row=0;
+    [unroll] for (uint a=0;a<8;++a) row+=ping[8*y+a]*basis[8*x+a];
+    pong[i]=row;
+    GroupMemoryBarrierWithGroupSync();
+    float3 coeff=0;
+    [unroll] for (uint b=0;b<8;++b) coeff+=pong[8*b+x]*basis[8*y+b];
+
+    float factor=quality<.5f ? .5f/max(quality,.01f) : 2-2*quality;
+    float quant=max(1.f,factor*(i==0 ? 16.f : 9.f+.68f*(x*x+y*y)));
+    float3 q=float3(quant,quant*1.6f,quant*1.6f)/255.f;
+    coeff=round(coeff/q)*q;
+    float err=shock*corruption;
+    uint blockKey=uint(id)*127u;
+    if (i==0) {
+        float3 drift=float3(rnd(key+27),rnd(key+28),rnd(key+29))-.5f;
+        coeff+=drift*float3(6*corruption,7*chroma,7*chroma)*shock;
+        coeff.x+=(rnd(blockKey+5)-.5f)*err*1.7f;
+    } else {
+        // Broken run-length symbols drop a high-frequency tail, or introduce
+        // a spurious signed coefficient, producing local ringing/checkerboards.
+        if (x+y>1u+(uint)floor(12*rnd(blockKey+15)) && rnd(blockKey+8)<err) coeff=0;
+        if (i==1u+(uint)floor(63*rnd(blockKey+18)) && rnd(blockKey+19)<err*.42f)
+            coeff.x+=(rnd(blockKey+22)-.5f)*3.4f*err;
+        if (rnd(key+15)<err*.17f) coeff.x*=-1;
+    }
+    ping[i]=coeff;
+    GroupMemoryBarrierWithGroupSync();
+    float3 col=0;
+    [unroll] for (uint k=0;k<8;++k) col+=ping[8*k+x]*basis[8*k+y];
+    pong[i]=col;
+    GroupMemoryBarrierWithGroupSync();
+    float3 ycc=0;
+    [unroll] for (uint j=0;j<8;++j) ycc+=pong[8*y+j]*basis[8*j+x];
+    float Y=ycc.x+.5f;
+    float3 rgb=saturate(float3(Y+1.402f*ycc.z,Y-.344136f*ycc.y-.714136f*ycc.z,Y+1.772f*ycc.y));
+    if (valid) dst[p]=float4(rgb*original.a,original.a);
 }
 ]]
 --[[pixelshader@npr_crush_jpg:
@@ -3172,6 +3530,11 @@ float4 npr_crush_jpg(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _abcs = _abgpu and _abgpu.render and _abgpu.render.final_compute or function(o,...) return o.computeshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_frame = obj.frame
 if ease_mode and ease_mode ~= 0 and dg_mode ~= 1 and dg_mode ~= 2 and dg_mode ~= 5 and dg_mode ~= 6 then
@@ -3204,30 +3567,63 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local dm = safe_int(dg_mode, 0, 6, 0)
 if dm >= 5 then
-    local ok, sc = pcall(obj.module, "CompKit")
-    if not ok or type(sc)~="table" or type(sc.prepare_retime_mosh)~="function" then return end
-    local B = require("aul2box")
+    local _ok_au2, B = pcall(require, "aul2box")
+    if not _ok_au2 and obj.getinfo and package and package.path then
+        local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if dir ~= "" then
+            local old = package.path
+            package.path = old .. ";" .. dir .. "\\..\\?.lua"
+            _ok_au2, B = pcall(require, "aul2box")
+            package.path = old
+        end
+    end
+    if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
     local id = tonumber(obj.effect_id)
     if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
     local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
-    local tok = sc.prepare_retime_mosh(B.native_params({
+    local family = mosh_group or 0
+    local profile = ({mosh_path or 0, 7+(mosh_offset or 0), 12+(mosh_scatter or 0),
+        16+(mosh_space or 0), 28+(mosh_average or 0), 40+(mosh_mirror or 0),
+        45+(mosh_sweep or 0), 49+(mosh_sine or 0), 66+(mosh_wave or 0), 75})[family+1] or 0
+    local threshold = family==0 and mosh_flow_gate or family==1 and mosh_offset_gate or mosh_gate_all
+    local req = {
         mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
         refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
-        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
-    }))
-    if type(tok)=="number" and tok>0 then
-        B.check_dispatch(sc,tok,pcall(obj.effect,"CompKit::Dispatch","token",tok))
+        motion_profile=profile,
+        pan_x=family==1 and mosh_push_x or mosh_pan_x, pan_y=family==1 and mosh_push_y or mosh_pan_y,
+        angle=mosh_angle, zoom=family==1 and mosh_pulse or mosh_zoom,
+        center_x=family==0 and mosh_center_x or 0, center_y=family==0 and mosh_center_y or 0,
+        mosh_speed=family==1 and mosh_pulse_speed or mosh_speed,
+        mosh_phase=family==1 and mosh_pulse_phase or mosh_phase, mosh_cycles=mosh_cycles,
+        mosh_amplitude=family==2 and mosh_distance or mosh_amplitude,
+        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=family==4 and mosh_spacing or mosh_tile,
+        mosh_ramp=(mosh_ramp or 0)*.01, mosh_mix=(mosh_mix or 100)*.01, donor_layer=mosh_layer or 0,
+        motion_thresh=safe_num(dm==5 and threshold or mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+    }
+    if mosh_signal and mosh_signal > 0 and B and B.frame_audio_level then
+        local level = B.frame_audio_level(obj, mosh_signal)
+        req.advect_scale = math.min(6, req.advect_scale * (1 + level * safe_num(mosh_boost,0,300,100)*.01))
+    end
+    local shader = "aul2_mosh_damage"
+    if B and B.render.datamosh then
+        B.render.datamosh(obj, req, shader)
+    elseif dm==6 and not req.reset_mosh and req.advect_scale > 0 and req.refresh_rate < 1 then
+        -- Allow cold-frame distortion while the shared Lua module is unavailable.
+        _ablast(obj,shader, "object", {"object", "object"},
+            {w, h, (obj.frame or 0) % 65536, req.mode, req.advect_scale, req.refresh_rate,
+             req.block_size, req.motion_thresh}, "copy", "clamp")
     end
     return
 end
 if dm == 4 then
     local seed = safe_int(cr_seed,0,10000,0)
     if cr_time == 1 then seed = seed + math.floor((motion_frame or 0)/safe_int(cr_hold,1,120,3)) end
-    obj.pixelshader("crush_scan","object","object",{
+    _abcs(obj,"crush_scan","object","object",{
         w,h,safe_int(cr_count,0,1000,190),safe_num(cr_quality,1,100,75)*.01,
         seed,safe_num(cr_shift,0,100,65)*.01,safe_num(cr_chroma,0,200,100)*.01,safe_int(cr_tail,0,3,0),
-        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,0,0
-    },"copy","dot")
+        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,
+        safe_num(cr_damage,0,100,82)*.01,safe_num(cr_repeat,0,100,24)*.01
+    },math.ceil(w/8),math.ceil(h/8),1)
     return
 end
 local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
@@ -3235,7 +3631,7 @@ local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
 if dm == 1 then
-    obj.pixelshader("npr_modulator", "object", "object", {
+    _ablast(obj,"npr_modulator", "object", "object", {
         w, h,
         safe_int(mod_lines, 1, 100, 10),
         safe_int(mod_gap, 0, 100, 2),
@@ -3248,12 +3644,12 @@ if dm == 1 then
         0.0, 0.0
     }, "copy", "clamp")
 elseif dm == 3 then
-    obj.pixelshader("npr_crush_jpg", "object", "object", {
+    _ablast(obj,"npr_crush_jpg", "object", "object", {
         w, h, sc, inten, safe_num(dig_corrupt, 0.0, 100.0, 25.0) * 0.01, sd, 0.0, 0.0
     }, "copy", "clamp")
 else
     local fb = (dm == 0) and 1 or 2
-    obj.pixelshader("npr_pcg_glitch", "object", "object", {
+    _ablast(obj,"npr_pcg_glitch", "object", "object", {
         w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
     }, "copy", "clamp")
 end
@@ -3503,6 +3899,10 @@ float4 npr_color_snow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and vh_mode ~= 1 then
@@ -3568,12 +3968,12 @@ if vm == 0 then
         })
         if ok then return end
     end
-    obj.pixelshader("npr_vhs_local", "object", "object", {
+    _ablast(obj,"npr_vhs_local", "object", "object", {
         w, h, t, cb, xt, hs, tr, sc
     }, "copy", "clamp")
 elseif vm == 1 then
     local cr, cg, cb = unpack_rgb01(led_col)
-    obj.pixelshader("npr_led_crt", "object", "object", {
+    _ablast(obj,"npr_led_crt", "object", "object", {
         w, h,
         safe_num(led_size, 2.0, 120.0, 12.0),
         safe_num(led_glow, 0.0, 100.0, 65.0) * 0.01,
@@ -3583,7 +3983,7 @@ elseif vm == 1 then
 else
     local fps_v = safe_num(sn_fps, 1.0, 60.0, 30.0)
     local tick_v = math_floor(safe_num(motion_time, 0.0, 1e6, 0.0) * fps_v)
-    obj.pixelshader("npr_color_snow", "object", "object", {
+    _ablast(obj,"npr_color_snow", "object", "object", {
         safe_num(sn_str, 0.0, 100.0, 60.0) * 0.01,
         safe_num(sn_chroma, 0.0, 100.0, 85.0) * 0.01,
         safe_num(sn_scale, 1.0, 32.0, 1.0),
@@ -3795,6 +4195,9 @@ float4 npr_craft_gallery(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -3828,7 +4231,8 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local mix = safe_num(cr_mix, 0.0, 100.0, 100.0) * 0.01
 if mix <= 1e-4 then return end
 local cr, cg, cb = unpack_rgb01(cr_col)
-obj.pixelshader("npr_craft_gallery", "object", "object", {
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"npr_craft_gallery", "object", "object", {
     w, h,
     safe_int(cr_mode, 0, 4, 0),
     safe_num(cr_strength, 0.0, 100.0, 75.0) * 0.01,
@@ -4167,6 +4571,9 @@ float4 ps_pen_print_5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -4206,20 +4613,21 @@ if mode == 3 then
     local sig = math_max(safe_num(pg_len, 2.0, 48.0, 14.0) * 0.35, 0.8)
     obj.copybuffer("cache:aul2_pg_a1", "object")
     obj.copybuffer("cache:aul2_pg_a2", "object")
-    obj.pixelshader("ps_pg_prep", "cache:aul2_pg_a1", "object", { w, h, 0.0, sig, th, 1.0 / w, 0.0, 0.0 }, "copy", "clamp")
-    obj.pixelshader("ps_pg_prep", "cache:aul2_pg_a2", "cache:aul2_pg_a1", { w, h, 1.0, sig, th, 0.0, 1.0 / h, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep", "cache:aul2_pg_a1", "object", { w, h, 0.0, sig, th, 1.0 / w, 0.0, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep", "cache:aul2_pg_a2", "cache:aul2_pg_a1", { w, h, 1.0, sig, th, 0.0, 1.0 / h, 0.0 }, "copy", "clamp")
     aux_buf = "cache:aul2_pg_a2"
 elseif mode == 4 then
     obj.copybuffer("cache:aul2_pg_ed", "object")
     local lo_e = math_max(0.01, (1.0 - th) * 0.16)
     local hi_e = lo_e + 0.18
-    obj.pixelshader("ps_pg_prep", "cache:aul2_pg_ed", "object", { w, h, 2.0, lo_e, hi_e, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep", "cache:aul2_pg_ed", "object", { w, h, 2.0, lo_e, hi_e, 0.0, 0.0, 0.0 }, "copy", "clamp")
     aux_buf = "cache:aul2_pg_ed"
 end
 
 local dr, dg, db = hex_to_rgb(pg_dark)
 local lr, lg, lb = hex_to_rgb(pg_light)
-obj.pixelshader("ps_pen_print_5", "object", { "object", aux_buf }, {
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"ps_pen_print_5", "object", { "object", aux_buf }, {
     w, h, mode, th,
     safe_num(pg_len, 2.0, 48.0, 14.0),
     safe_num(pg_ang, -360.0, 360.0, 45.0) * DEG2RAD,
@@ -4416,6 +4824,9 @@ float4 ps_pixel_stretch(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and st_mode == 2 then
@@ -4501,7 +4912,7 @@ end
 local expand = left + top + right + bottom > 0
 local dst = expand and "cache:aul2_st_out" or "object"
 if expand then obj.clearbuffer(dst, w + left + right, h + top + bottom) end
-obj.pixelshader("ps_pixel_stretch", dst, "object", {
+_abpx(obj,"ps_pixel_stretch", dst, "object", {
     w, h, mode, amt,
     band, pos_v, bias_v, angle,
     side_m, (st_guide and st_guide ~= 0) and 1.0 or 0.0, gate, expand and 1.0 or 0.0,
@@ -4512,6 +4923,7 @@ if expand then
     obj.cx = obj.cx + (left - right) * 0.5
     obj.cy = obj.cy + (top - bottom) * 0.5
 end
+if _abgpu and _abgpu.render and _abgpu.render.present then _abgpu.render.present(obj) end
 
 @等高線
 --information:Aul2Box Stylize: 勾配正規化アンチエイリアス等高線・段彩地形図・3D Z積層テラス v4.0
@@ -4681,6 +5093,10 @@ float4 ps_iso_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -4735,8 +5151,8 @@ local sm_buf = "object"
 if blr > 0.15 then
     obj.copybuffer("cache:aul2_ct_b1", "object")
     obj.copybuffer("cache:aul2_ct_b2", "object")
-    obj.pixelshader("ps_ct_blur1d", "cache:aul2_ct_b1", "object", { 1.0 / w, 0.0, blr, 0.0 }, "copy", "clamp")
-    obj.pixelshader("ps_ct_blur1d", "cache:aul2_ct_b2", "cache:aul2_ct_b1", { 0.0, 1.0 / h, blr, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_ct_blur1d", "cache:aul2_ct_b1", "object", { 1.0 / w, 0.0, blr, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_ct_blur1d", "cache:aul2_ct_b2", "cache:aul2_ct_b1", { 0.0, 1.0 / h, blr, 0.0 }, "copy", "clamp")
     sm_buf = "cache:aul2_ct_b2"
 end
 
@@ -4748,7 +5164,7 @@ if mode == 2 then
     if sm_buf == "object" then sm_buf = "cache:aul2_ct_src" end
     local half_s = (n_slices - 1) * 0.5
     for s = 0, n_slices - 1 do
-        obj.pixelshader("ps_iso_contour", "object", { "cache:aul2_ct_src", sm_buf }, {
+        _abpx(obj,"ps_iso_contour", "object", { "cache:aul2_ct_src", sm_buf }, {
             2.0, n_slices, lo_l, hi_l,
             thick, rbw, trn, mix_v,
             r0, g0, b0, s,
@@ -4760,7 +5176,7 @@ if mode == 2 then
         obj.draw(0, 0, z_off)
     end
 else
-    obj.pixelshader("ps_iso_contour", "object", { "object", sm_buf }, {
+    _ablast(obj,"ps_iso_contour", "object", { "object", sm_buf }, {
         mode, lv, lo_l, hi_l,
         thick, rbw, trn, mix_v,
         r0, g0, b0, 0.0,
@@ -5457,6 +5873,10 @@ float4 ps_tt_tint_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
 local math_ceil  = math.ceil
 local math_floor = math.floor
@@ -5608,7 +6028,7 @@ if mode == 0 then
         end
     end
     local has_bus = (bus_cnt > 0) and 1.0 or 0.0
-    obj.pixelshader("ps_screentone_toon", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
+    _ablast(obj,"ps_screentone_toon", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
         w, h,
         safe_int(tt_bands, 3, 8, 4),
         pat_m,
@@ -5639,7 +6059,7 @@ elseif mode == 1 or mode == 2 then
     local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
     local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
     local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
-    obj.pixelshader("ps_tt_halftone", "object", "object", {
+    _ablast(obj,"ps_tt_halftone", "object", "object", {
         w, h,
         ht_m,
         safe_num(ht_freq, 4.0, 200.0, 48.0),
@@ -5783,7 +6203,7 @@ else
                 local gi = ci_arr[i]
                 local gbuf = "cache:aul2_tt_g" .. tostring(gi)
                 if keep_col then
-                    obj.pixelshader("ps_tt_tint_mix", "object", { gbuf, gbuf }, {
+                    _abpx(obj,"ps_tt_tint_mix", "object", { gbuf, gbuf }, {
                         cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clamp")
                 elseif cur_g ~= gi then
@@ -5800,7 +6220,7 @@ else
             obj.copybuffer("cache:aul2_tt_g1", "object")
             for i = 1, sn do
                 if keep_col then
-                    obj.pixelshader("ps_tt_tint_mix", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
+                    _abpx(obj,"ps_tt_tint_mix", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
                         cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clamp")
                 end
@@ -5811,7 +6231,7 @@ else
 
     obj.setoption("drawtarget", "framebuffer")
     if mix_v < 0.999 then
-        obj.pixelshader("ps_tt_tint_mix", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
+        _ablast(obj,"ps_tt_tint_mix", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
             0.0, 0.0, 0.0, mix_v, 1.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     else
@@ -6234,6 +6654,10 @@ float4 ps_emboss_tile(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -6268,7 +6692,9 @@ local function hash01_lp(i, salt, sd)
 end
 
 local function load_aul2box_lp()
-    local ok, mod = pcall(require, "aul2box")
+    local cached = package and package.loaded and package.loaded.aul2box
+    if type(cached) == "table" then return cached end
+local ok, mod = pcall(require, "aul2box")
     if ok and type(mod) == "table" then return mod end
     return nil
 end
@@ -6630,7 +7056,7 @@ if mode == 0 then
         obj.setoption("drawtarget", "framebuffer")
     end
 elseif mode == 1 then
-    obj.pixelshader("ps_step_mosaic", "object", "object", {
+    _ablast(obj,"ps_step_mosaic", "object", "object", {
         w, h,
         safe_num(lp_mw, 2.0, 1000.0, 24.0),
         safe_num(lp_mh, 2.0, 1000.0, 24.0),
@@ -6643,7 +7069,7 @@ elseif mode == 1 then
         0.0, 0.0
     }, "copy", "clamp")
 elseif mode == 2 then
-    obj.pixelshader("ps_chroma_detail", "object", "object", {
+    _ablast(obj,"ps_chroma_detail", "object", "object", {
         w, h,
         safe_int(lp_cat, 0, 1, 0),
         safe_num(lp_gx, -200.0, 200.0, 6.0),
@@ -6661,14 +7087,14 @@ elseif mode == 3 then
     local dw = math_max(2, math_floor(w * sc + 0.5))
     local dh = math_max(2, math_floor(h * sc + 0.5))
     obj.copybuffer("cache:aul2_rs_dn", "object")
-    obj.pixelshader("ps_resample_2pass", "cache:aul2_rs_dn", "object", {
+    _abpx(obj,"ps_resample_2pass", "cache:aul2_rs_dn", "object", {
         w, h, dw, dh, safe_int(lp_dflt, 0, 3, 1), 0.0, 0.0, 0.0
     }, "copy", "clamp")
-    obj.pixelshader("ps_resample_2pass", "object", "cache:aul2_rs_dn", {
+    _ablast(obj,"ps_resample_2pass", "object", "cache:aul2_rs_dn", {
         w, h, dw, dh, safe_int(lp_uflt, 0, 3, 0), 1.0, 0.0, 0.0
     }, "copy", "clamp")
 else
-    obj.pixelshader("ps_emboss_tile", "object", "object", {
+    _ablast(obj,"ps_emboss_tile", "object", "object", {
         w, h,
         safe_num(et_size, 12.0, 1000.0, 100.0),
         safe_num(et_bw, 0.0, 200.0, 10.0),
@@ -6737,6 +7163,12 @@ end
 --track@cr_chroma:色差のずれ,0,200,100,0.1
 --hide@cr_chroma:family_mode~=0
 --hide@cr_chroma:dg_mode~=4
+--track@cr_damage:DCT係数の破損,0,100,82,1
+--hide@cr_damage:family_mode~=0
+--hide@cr_damage:dg_mode~=4
+--track@cr_repeat:ブロックの反復,0,100,24,1
+--hide@cr_repeat:family_mode~=0
+--hide@cr_repeat:dg_mode~=4
 --select@cr_tail:欠落部の処理=0,灰色で埋める=0,破損を継続=1,元画像に戻す=2,透明にする=3
 --hide@cr_tail:family_mode~=0
 --hide@cr_tail:dg_mode~=4
@@ -6757,6 +7189,194 @@ end
 --group@grp_mosh:光流残像,true
 --hide@grp_mosh:family_mode~=0
 --hide@grp_mosh:dg_mode<5
+--select@mosh_group:Mosh family=0,Flow and transforms=0,Vector offset and lens=1,Random blocks=2,Spatial weighting=3,Average and accumulate=4,Mirror vectors=5,Directional sweep=6,Sine waves=7,Taper and quadrature=8,Swap motion=9
+--hide@mosh_group:family_mode~=0
+--hide@mosh_group:dg_mode~=5
+--select@mosh_path:Motion field=0,Follow flow=0,Translate history=1,Rotate history=2,Scale history=3,Pan + spin + zoom=4,Reverse flow=5,Hold history=6
+--hide@mosh_path:family_mode~=0
+--hide@mosh_path:dg_mode~=5
+--hide@mosh_path:mosh_group~=0
+--select@mosh_offset:Offset type=0,Add XY to flow=0,Vertical motion=1,Horizontal motion=2,Pulsing zoom=3,Shear history=4
+--hide@mosh_offset:family_mode~=0
+--hide@mosh_offset:dg_mode~=5
+--hide@mosh_offset:mosh_group~=1
+--select@mosh_scatter:Block pattern=0,Scattered tiles=0,Horizontal runs=1,Column drops=2,Burst clusters=3
+--hide@mosh_scatter:family_mode~=0
+--hide@mosh_scatter:dg_mode~=5
+--hide@mosh_scatter:mosh_group~=2
+--select@mosh_space:Spatial mask=0,X gradient=0,X gradient only=1,Y gradient=2,Y gradient only=3,Inverse X gradient=4,Inverse X only=5,Inverse Y gradient=6,Inverse Y only=7,XY gradients=8,Inverse XY gradients=9,X and inverse Y=10,Y and inverse X=11
+--hide@mosh_space:family_mode~=0
+--hide@mosh_space:dg_mode~=5
+--hide@mosh_space:mosh_group~=3
+--select@mosh_average:Vector filter=0,Mean of X and Y=0,Mean of past 3=1,Mean of past 5=2,Mean of past 10=3,Mean of past 15=4,Mean with 1 adjacent=5,Mean with 2 adjacent=6,Mean with 3 adjacent=7,Mean with 4 adjacent=8,Add past 3=9,Add past 5=10,Add past 10=11
+--hide@mosh_average:family_mode~=0
+--hide@mosh_average:dg_mode~=5
+--hide@mosh_average:mosh_group~=4
+--select@mosh_mirror:Mirror source=0,Reflect entire field=0,Copy left half=1,Copy right half=2,Copy upper half=3,Copy lower half=4
+--hide@mosh_mirror:family_mode~=0
+--hide@mosh_mirror:dg_mode~=5
+--hide@mosh_mirror:mosh_group~=5
+--select@mosh_sweep:Sweep direction=0,Sweep right=0,Sweep left=1,Sweep down=2,Sweep up=3
+--hide@mosh_sweep:family_mode~=0
+--hide@mosh_sweep:dg_mode~=5
+--hide@mosh_sweep:mosh_group~=6
+--select@mosh_sine:Sine shape=0,Middle X=0,Middle X without Y=1,Middle Y=2,Middle Y without X=3,Outer X=4,Outer X without Y=5,Outer Y=6,Outer Y without X=7,Outer half-wave X=8,Outer half-wave X without Y=9,Outer half-wave Y=10,Outer half-wave Y without X=11,Oscillating X=12,Oscillating X without Y=13,Oscillating Y=14,Oscillating Y without X=15,Oscillating XY=16
+--hide@mosh_sine:family_mode~=0
+--hide@mosh_sine:dg_mode~=5
+--hide@mosh_sine:mosh_group~=7
+--select@mosh_wave:Wave shape=0,Right taper 1=0,Left taper 1=1,Both taper 1=2,Right taper 2=3,Left taper 2=4,Both taper 2=5,Both taper 3=6,Cos X and sin Y=7,Sin X and cos Y=8
+--hide@mosh_wave:family_mode~=0
+--hide@mosh_wave:dg_mode~=5
+--hide@mosh_wave:mosh_group~=8
+--track@mosh_pan_x:Pan X (px/frame),-1024,1024,12,0.01
+--hide@mosh_pan_x:family_mode~=0
+--hide@mosh_pan_x:dg_mode~=5
+--hide@mosh_pan_x:mosh_group~=0
+--hide@mosh_pan_x:mosh_path==0
+--hide@mosh_pan_x:mosh_path==2
+--hide@mosh_pan_x:mosh_path==3
+--hide@mosh_pan_x:mosh_path==5
+--hide@mosh_pan_x:mosh_path==6
+--track@mosh_pan_y:Pan Y (px/frame),-1024,1024,0,0.01
+--hide@mosh_pan_y:family_mode~=0
+--hide@mosh_pan_y:dg_mode~=5
+--hide@mosh_pan_y:mosh_group~=0
+--hide@mosh_pan_y:mosh_path==0
+--hide@mosh_pan_y:mosh_path==2
+--hide@mosh_pan_y:mosh_path==3
+--hide@mosh_pan_y:mosh_path==5
+--hide@mosh_pan_y:mosh_path==6
+--track@mosh_angle:Spin (deg/frame),-180,180,2,0.01
+--hide@mosh_angle:family_mode~=0
+--hide@mosh_angle:dg_mode~=5
+--hide@mosh_angle:mosh_group~=0
+--hide@mosh_angle:mosh_path==0
+--hide@mosh_angle:mosh_path==1
+--hide@mosh_angle:mosh_path==3
+--hide@mosh_angle:mosh_path==5
+--hide@mosh_angle:mosh_path==6
+--track@mosh_zoom:Zoom (%/frame),-80,200,3,0.01
+--hide@mosh_zoom:family_mode~=0
+--hide@mosh_zoom:dg_mode~=5
+--hide@mosh_zoom:mosh_group~=0
+--hide@mosh_zoom:mosh_path==0
+--hide@mosh_zoom:mosh_path==1
+--hide@mosh_zoom:mosh_path==2
+--hide@mosh_zoom:mosh_path==5
+--hide@mosh_zoom:mosh_path==6
+--track@mosh_center_x:Pivot X (px),-8192,8192,0,0.01
+--hide@mosh_center_x:family_mode~=0
+--hide@mosh_center_x:dg_mode~=5
+--hide@mosh_center_x:mosh_group~=0
+--hide@mosh_center_x:mosh_path==0
+--hide@mosh_center_x:mosh_path==1
+--hide@mosh_center_x:mosh_path==5
+--hide@mosh_center_x:mosh_path==6
+--track@mosh_center_y:Pivot Y (px),-8192,8192,0,0.01
+--hide@mosh_center_y:family_mode~=0
+--hide@mosh_center_y:dg_mode~=5
+--hide@mosh_center_y:mosh_group~=0
+--hide@mosh_center_y:mosh_path==0
+--hide@mosh_center_y:mosh_path==1
+--hide@mosh_center_y:mosh_path==5
+--hide@mosh_center_y:mosh_path==6
+--track@mosh_flow_gate:Flow threshold,0,8,0.25,0.01
+--hide@mosh_flow_gate:family_mode~=0
+--hide@mosh_flow_gate:dg_mode~=5
+--hide@mosh_flow_gate:mosh_group~=0
+--hide@mosh_flow_gate:mosh_path==1
+--hide@mosh_flow_gate:mosh_path==2
+--hide@mosh_flow_gate:mosh_path==3
+--hide@mosh_flow_gate:mosh_path==4
+--hide@mosh_flow_gate:mosh_path==6
+--track@mosh_push_x:Extra X (px),-1024,1024,12,0.01
+--hide@mosh_push_x:family_mode~=0
+--hide@mosh_push_x:dg_mode~=5
+--hide@mosh_push_x:mosh_group~=1
+--hide@mosh_push_x:mosh_offset==1
+--hide@mosh_push_x:mosh_offset==3
+--track@mosh_push_y:Extra Y (px),-1024,1024,8,0.01
+--hide@mosh_push_y:family_mode~=0
+--hide@mosh_push_y:dg_mode~=5
+--hide@mosh_push_y:mosh_group~=1
+--hide@mosh_push_y:mosh_offset==2
+--hide@mosh_push_y:mosh_offset==3
+--track@mosh_pulse:Zoom amplitude (%),-80,200,3,0.01
+--hide@mosh_pulse:family_mode~=0
+--hide@mosh_pulse:dg_mode~=5
+--hide@mosh_pulse:mosh_group~=1
+--hide@mosh_pulse:mosh_offset~=3
+--track@mosh_pulse_speed:Pulse rate (Hz),-30,30,1,0.01
+--hide@mosh_pulse_speed:family_mode~=0
+--hide@mosh_pulse_speed:dg_mode~=5
+--hide@mosh_pulse_speed:mosh_group~=1
+--hide@mosh_pulse_speed:mosh_offset~=3
+--track@mosh_pulse_phase:Pulse phase (deg),-360,360,0,0.1
+--hide@mosh_pulse_phase:family_mode~=0
+--hide@mosh_pulse_phase:dg_mode~=5
+--hide@mosh_pulse_phase:mosh_group~=1
+--hide@mosh_pulse_phase:mosh_offset~=3
+--track@mosh_offset_gate:Offset threshold,0,8,0.25,0.01
+--hide@mosh_offset_gate:family_mode~=0
+--hide@mosh_offset_gate:dg_mode~=5
+--hide@mosh_offset_gate:mosh_group~=1
+--hide@mosh_offset_gate:mosh_offset>2
+--track@mosh_tile:Tile size (px),1,512,32,1
+--hide@mosh_tile:family_mode~=0
+--hide@mosh_tile:dg_mode~=5
+--hide@mosh_tile:mosh_group~=2
+--track@mosh_hold:Pattern hold (frames),1,120,3,1
+--hide@mosh_hold:family_mode~=0
+--hide@mosh_hold:dg_mode~=5
+--hide@mosh_hold:mosh_group~=2
+--track@mosh_seed:Block seed,0,999999,1,1
+--hide@mosh_seed:family_mode~=0
+--hide@mosh_seed:dg_mode~=5
+--hide@mosh_seed:mosh_group~=2
+--track@mosh_distance:Scatter distance (px),-512,512,24,0.1
+--hide@mosh_distance:family_mode~=0
+--hide@mosh_distance:dg_mode~=5
+--hide@mosh_distance:mosh_group~=2
+--track@mosh_spacing:Neighbor spacing (px),1,512,16,1
+--hide@mosh_spacing:family_mode~=0
+--hide@mosh_spacing:dg_mode~=5
+--hide@mosh_spacing:mosh_group~=4
+--hide@mosh_spacing:mosh_average<5
+--hide@mosh_spacing:mosh_average>8
+--track@mosh_amplitude:Wave displacement (px),-512,512,12,0.1
+--hide@mosh_amplitude:family_mode~=0
+--hide@mosh_amplitude:dg_mode~=5
+--hide@mosh_amplitude:mosh_group<6
+--hide@mosh_amplitude:mosh_group>8
+--track@mosh_cycles:Wave count,0.01,64,2,0.01
+--hide@mosh_cycles:family_mode~=0
+--hide@mosh_cycles:dg_mode~=5
+--hide@mosh_cycles:mosh_group<7
+--hide@mosh_cycles:mosh_group>8
+--track@mosh_speed:Wave rate (Hz),-30,30,1,0.01
+--hide@mosh_speed:family_mode~=0
+--hide@mosh_speed:dg_mode~=5
+--hide@mosh_speed:mosh_group<6
+--hide@mosh_speed:mosh_group>8
+--track@mosh_phase:Wave phase (deg),-360,360,0,0.1
+--hide@mosh_phase:family_mode~=0
+--hide@mosh_phase:dg_mode~=5
+--hide@mosh_phase:mosh_group<6
+--hide@mosh_phase:mosh_group>8
+--track@mosh_layer:Motion layer (0 background),0,10000,0,1
+--hide@mosh_layer:family_mode~=0
+--hide@mosh_layer:dg_mode~=5
+--hide@mosh_layer:mosh_group~=9
+--track@mosh_gate_all:Vector threshold,0,8,0.25,0.01
+--hide@mosh_gate_all:family_mode~=0
+--hide@mosh_gate_all:dg_mode~=5
+--hide@mosh_gate_all:mosh_group<3
+--track@mosh_ramp:Acceleration (%),-100,100,0,0.1
+--hide@mosh_ramp:family_mode~=0
+--hide@mosh_ramp:dg_mode~=5
+--track@mosh_mix:Mosh blend (%),0,100,100,0.1
+--hide@mosh_mix:family_mode~=0
+--hide@mosh_mix:dg_mode~=5
 --track@mosh_gain:移流倍率,0,6,1.2,0.01
 --hide@mosh_gain:family_mode~=0
 --hide@mosh_gain:dg_mode<5
@@ -6765,13 +7385,23 @@ end
 --hide@mosh_refresh:dg_mode<5
 --track@mosh_size:ブロック幅,8,64,16,1
 --hide@mosh_size:family_mode~=0
---hide@mosh_size:dg_mode<5
+--hide@mosh_size:dg_mode~=6
 --track@mosh_gate:動き閾値,0,8,0.25,0.01
 --hide@mosh_gate:family_mode~=0
---hide@mosh_gate:dg_mode<5
+--hide@mosh_gate:dg_mode~=6
 --check@mosh_reset:履歴リセット,0
 --hide@mosh_reset:family_mode~=0
 --hide@mosh_reset:dg_mode<5
+--group@grp_mosh_audio:音声リアクション,false
+--hide@grp_mosh_audio:family_mode~=0
+--hide@grp_mosh_audio:dg_mode<5
+--select@mosh_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--hide@mosh_signal:family_mode~=0
+--hide@mosh_signal:dg_mode<5
+--track@mosh_boost:音で移流を強める%,0,300,100,1
+--hide@mosh_boost:family_mode~=0
+--hide@mosh_boost:dg_mode<5
+--hide@mosh_boost:mosh_signal==0
 --group@grp_mod:走査変調設定,true
 --hide@grp_mod:family_mode~=0
 --hide@grp_mod:dg_mode~=1
@@ -7007,7 +7637,12 @@ end
 --hide@mos_seed:px_mode==4
 
 if family_mode == 0 then
-    return (function()
+    return (function(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _abcs = _abgpu and _abgpu.render and _abgpu.render.final_compute or function(o,...) return o.computeshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_frame = obj.frame
 if ease_mode and ease_mode ~= 0 and dg_mode ~= 1 and dg_mode ~= 2 and dg_mode ~= 5 and dg_mode ~= 6 then
@@ -7040,30 +7675,63 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 
 local dm = safe_int(dg_mode, 0, 6, 0)
 if dm >= 5 then
-    local ok, sc = pcall(obj.module, "CompKit")
-    if not ok or type(sc)~="table" or type(sc.prepare_retime_mosh)~="function" then return end
-    local B = require("aul2box")
+    local _ok_au2, B = pcall(require, "aul2box")
+    if not _ok_au2 and obj.getinfo and package and package.path then
+        local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+        if dir ~= "" then
+            local old = package.path
+            package.path = old .. ";" .. dir .. "\\..\\?.lua"
+            _ok_au2, B = pcall(require, "aul2box")
+            package.path = old
+        end
+    end
+    if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
     local id = tonumber(obj.effect_id)
     if not id or id<=0 then id=tonumber(obj.id) or tonumber(obj.layer) or 0 end
     local key = ((id%2147483647)*65537 + (tonumber(obj.index) or 0)*17 + 12)%2147483647
-    local tok = sc.prepare_retime_mosh(B.native_params({
+    local family = mosh_group or 0
+    local profile = ({mosh_path or 0, 7+(mosh_offset or 0), 12+(mosh_scatter or 0),
+        16+(mosh_space or 0), 28+(mosh_average or 0), 40+(mosh_mirror or 0),
+        45+(mosh_sweep or 0), 49+(mosh_sine or 0), 66+(mosh_wave or 0), 75})[family+1] or 0
+    local threshold = family==0 and mosh_flow_gate or family==1 and mosh_offset_gate or mosh_gate_all
+    local req = {
         mode=dm-4, instance_id=key+1, advect_scale=safe_num(mosh_gain,0,6,1.2),
         refresh_rate=safe_num(mosh_refresh,0,100,4)*.01, block_size=safe_int(mosh_size,8,64,16),
-        motion_thresh=safe_num(mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
-    }))
-    if type(tok)=="number" and tok>0 then
-        B.check_dispatch(sc,tok,pcall(obj.effect,"CompKit::Dispatch","token",tok))
+        motion_profile=profile,
+        pan_x=family==1 and mosh_push_x or mosh_pan_x, pan_y=family==1 and mosh_push_y or mosh_pan_y,
+        angle=mosh_angle, zoom=family==1 and mosh_pulse or mosh_zoom,
+        center_x=family==0 and mosh_center_x or 0, center_y=family==0 and mosh_center_y or 0,
+        mosh_speed=family==1 and mosh_pulse_speed or mosh_speed,
+        mosh_phase=family==1 and mosh_pulse_phase or mosh_phase, mosh_cycles=mosh_cycles,
+        mosh_amplitude=family==2 and mosh_distance or mosh_amplitude,
+        mosh_seed=mosh_seed, mosh_hold=mosh_hold, mosh_tile=family==4 and mosh_spacing or mosh_tile,
+        mosh_ramp=(mosh_ramp or 0)*.01, mosh_mix=(mosh_mix or 100)*.01, donor_layer=mosh_layer or 0,
+        motion_thresh=safe_num(dm==5 and threshold or mosh_gate,0,8,.25), reset_mosh=mosh_reset==1 or mosh_reset==true
+    }
+    if mosh_signal and mosh_signal > 0 and B and B.frame_audio_level then
+        local level = B.frame_audio_level(obj, mosh_signal)
+        req.advect_scale = math.min(6, req.advect_scale * (1 + level * safe_num(mosh_boost,0,300,100)*.01))
+    end
+    local shader = "aul2_mosh_damage@デジタル崩壊@Aul2Box_Stylize"
+    if B and B.render.datamosh then
+        B.render.datamosh(obj, req, shader)
+    elseif dm==6 and not req.reset_mosh and req.advect_scale > 0 and req.refresh_rate < 1 then
+        -- Allow cold-frame distortion while the shared Lua module is unavailable.
+        _ablast(obj,shader, "object", {"object", "object"},
+            {w, h, (obj.frame or 0) % 65536, req.mode, req.advect_scale, req.refresh_rate,
+             req.block_size, req.motion_thresh}, "copy", "clamp")
     end
     return
 end
 if dm == 4 then
     local seed = safe_int(cr_seed,0,10000,0)
     if cr_time == 1 then seed = seed + math.floor((motion_frame or 0)/safe_int(cr_hold,1,120,3)) end
-    obj.pixelshader("crush_scan@デジタル崩壊@Aul2Box_Stylize","object","object",{
+    _abcs(obj,"crush_scan@デジタル崩壊@Aul2Box_Stylize","object","object",{
         w,h,safe_int(cr_count,0,1000,190),safe_num(cr_quality,1,100,75)*.01,
         seed,safe_num(cr_shift,0,100,65)*.01,safe_num(cr_chroma,0,200,100)*.01,safe_int(cr_tail,0,3,0),
-        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,0,0
-    },"copy","dot")
+        safe_num(cr_start,0,100,3)*.01,safe_num(cr_end,0,100,44)*.01,
+        safe_num(cr_damage,0,100,82)*.01,safe_num(cr_repeat,0,100,24)*.01
+    },math.ceil(w/8),math.ceil(h/8),1)
     return
 end
 local sd = safe_int(dig_seed, 0, 9999, 1) + ((dig_anim and dig_anim ~= 0) and safe_int(motion_frame, 0, 1e6, 0) or 0)
@@ -7071,7 +7739,7 @@ local inten = safe_num(dig_intensity, 0.0, 100.0, 55.0) * 0.01
 local sc = safe_num(dig_scale, 1.0, 64.0, 8.0)
 
 if dm == 1 then
-    obj.pixelshader("npr_modulator@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_modulator@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
         w, h,
         safe_int(mod_lines, 1, 100, 10),
         safe_int(mod_gap, 0, 100, 2),
@@ -7084,19 +7752,23 @@ if dm == 1 then
         0.0, 0.0
     }, "copy", "clamp")
 elseif dm == 3 then
-    obj.pixelshader("npr_crush_jpg@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_crush_jpg@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
         w, h, sc, inten, safe_num(dig_corrupt, 0.0, 100.0, 25.0) * 0.01, sd, 0.0, 0.0
     }, "copy", "clamp")
 else
     local fb = (dm == 0) and 1 or 2
-    obj.pixelshader("npr_pcg_glitch@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_pcg_glitch@デジタル崩壊@Aul2Box_Stylize", "object", "object", {
         w, h, inten, sc, fb, safe_num(dig_quality, 1.0, 100.0, 15.0), sd, 0.0
     }, "copy", "clamp")
 end
-    end)()
+    end)(dg_mode,dig_intensity,dig_scale,dig_quality,dig_corrupt,dig_seed,dig_anim,cr_count,cr_seed,cr_quality,cr_shift,cr_chroma,cr_damage,cr_repeat,cr_tail,cr_start,cr_end,cr_time,cr_hold,mosh_group,mosh_path,mosh_offset,mosh_scatter,mosh_space,mosh_average,mosh_mirror,mosh_sweep,mosh_sine,mosh_wave,mosh_pan_x)
 end
 if family_mode == 1 then
     return (function(ease_mode,ease_pick,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and vh_mode ~= 1 then
@@ -7162,12 +7834,12 @@ if vm == 0 then
         })
         if ok then return end
     end
-    obj.pixelshader("npr_vhs_local@VHSテープ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_vhs_local@VHSテープ@Aul2Box_Stylize", "object", "object", {
         w, h, t, cb, xt, hs, tr, sc
     }, "copy", "clamp")
 elseif vm == 1 then
     local cr, cg, cb = unpack_rgb01(led_col)
-    obj.pixelshader("npr_led_crt@VHSテープ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_led_crt@VHSテープ@Aul2Box_Stylize", "object", "object", {
         w, h,
         safe_num(led_size, 2.0, 120.0, 12.0),
         safe_num(led_glow, 0.0, 100.0, 65.0) * 0.01,
@@ -7177,7 +7849,7 @@ elseif vm == 1 then
 else
     local fps_v = safe_num(sn_fps, 1.0, 60.0, 30.0)
     local tick_v = math_floor(safe_num(motion_time, 0.0, 1e6, 0.0) * fps_v)
-    obj.pixelshader("npr_color_snow@VHSテープ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_color_snow@VHSテープ@Aul2Box_Stylize", "object", "object", {
         safe_num(sn_str, 0.0, 100.0, 60.0) * 0.01,
         safe_num(sn_chroma, 0.0, 100.0, 85.0) * 0.01,
         safe_num(sn_scale, 1.0, 32.0, 1.0),
@@ -7190,6 +7862,10 @@ end
 end
 if family_mode == 2 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -7264,13 +7940,13 @@ if pm == 0 then
         end
     end
     if not done then
-        obj.pixelshader("npr_pixelsort_gpu@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+        _ablast(obj,"npr_pixelsort_gpu@ピクセル整列@Aul2Box_Stylize", "object", "object", {
             w, h, dir, lo, hi, skey, ps_sz, ps_st, ps_sd, ps_prev, ps_bg, 0.0
         }, "copy", "clamp")
     end
 elseif pm <= 3 then
     local br, bg, bb = unpack_rgb01(mos_bcol)
-    obj.pixelshader("npr_mosaic@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_mosaic@ピクセル整列@Aul2Box_Stylize", "object", "object", {
         w, h, pm - 1,
         safe_num(mos_size, 4.0, 200.0, 24.0),
         safe_num(mos_warp, 0.0, 100.0, 55.0),
@@ -7281,7 +7957,7 @@ elseif pm <= 3 then
     }, "copy", "clamp")
 else
     local cr, cg, cb = unpack_rgb01(mos_bcol)
-    obj.pixelshader("npr_honeycomb_ps@ピクセル整列@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_honeycomb_ps@ピクセル整列@Aul2Box_Stylize", "object", "object", {
         w, h,
         safe_num(mos_size, 4.0, 200.0, 24.0),
         safe_num(mos_warp, 0.0, 100.0, 55.0) * 0.01,
@@ -7866,6 +8542,10 @@ end
 
 if family_mode == 0 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -7901,9 +8581,9 @@ if sm == 0 then
     local mix = safe_num(kuw_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
     obj.clearbuffer("cache:aul2_kuw_t", w, h)
-    obj.pixelshader("npr_kuw_tensor@油絵筆致@Aul2Box_Stylize", "cache:aul2_kuw_t", "object",
+    _abpx(obj,"npr_kuw_tensor@油絵筆致@Aul2Box_Stylize", "cache:aul2_kuw_t", "object",
         { w, h, safe_num(kuw_rho, 0.75, 4.0, 1.5), 0.0 }, "copy", "clamp")
-    obj.pixelshader("npr_kuw_aniso@油絵筆致@Aul2Box_Stylize", "object", { "object", "cache:aul2_kuw_t" }, {
+    _ablast(obj,"npr_kuw_aniso@油絵筆致@Aul2Box_Stylize", "object", { "object", "cache:aul2_kuw_t" }, {
         w, h,
         safe_num(kuw_rad, 1.0, 8.0, 4.0),
         safe_num(kuw_sharp, 0.5, 20.0, 8.0),
@@ -7915,7 +8595,7 @@ elseif sm == 1 then
     local ir, ig, ib = unpack_rgb01(kake_ink)
     local pr, pg, pb = unpack_rgb01(kake_paper)
     local flags = ((kake_inv and kake_inv ~= 0) and 1 or 0) + ((kake_paper_a and kake_paper_a ~= 0) and 2 or 0)
-    obj.pixelshader("npr_kakeami@油絵筆致@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_kakeami@油絵筆致@Aul2Box_Stylize", "object", "object", {
         safe_num(kake_bri, 0.0, 200.0, 100.0) * 0.01,
         safe_num(kake_con, 0.0, 300.0, 150.0) * 0.01,
         safe_num(kake_dens, 2.0, 40.0, 8.0),
@@ -7936,7 +8616,7 @@ elseif sm == 1 then
     }, "copy", "clamp")
 else
     local br, bg, bb = unpack_rgb01(pt_bg)
-    obj.pixelshader("npr_pointillism_ggx@油絵筆致@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_pointillism_ggx@油絵筆致@Aul2Box_Stylize", "object", "object", {
         w, h,
         safe_num(pt_size, 3.0, 80.0, 14.0),
         safe_num(pt_jitter, 0.0, 100.0, 75.0) * 0.01,
@@ -7954,6 +8634,10 @@ end
 end
 if family_mode == 1 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and ln_mode >= 3 and ln_mode <= 4 then
@@ -7996,7 +8680,7 @@ if lm <= 4 then
     local lr, lg, lb = unpack_rgb01(line_col)
     local br, bg, bb = unpack_rgb01(line_bg)
     local t_phase = safe_num(motion_time, 0.0, 1e6, 0.0) * safe_num(line_spd, 0.0, 10.0, 0.0)
-    obj.pixelshader("npr_lineart@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_lineart@線画スケッチ@Aul2Box_Stylize", "object", "object", {
         w, h, lm,
         safe_num(line_thresh, 1.0, 200.0, 35.0),
         safe_num(line_thick, 0.5, 12.0, 2.0),
@@ -8018,7 +8702,7 @@ if lm <= 4 then
 elseif lm <= 10 then
     local mix = safe_num(dt_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
-    obj.pixelshader("npr_dt_fallback@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_dt_fallback@線画スケッチ@Aul2Box_Stylize", "object", "object", {
         w, h, lm - 5,
         safe_num(dt_sigma_s, 1.0, 200.0, 60.0),
         safe_num(dt_sigma_r, 0.01, 1.0, 0.25),
@@ -8028,7 +8712,7 @@ elseif lm <= 10 then
 else
     local mix = safe_num(dry_mix, 0.0, 100.0, 100.0) * 0.01
     if mix <= 1e-4 then return end
-    obj.pixelshader("npr_drybrush_ps@線画スケッチ@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"npr_drybrush_ps@線画スケッチ@Aul2Box_Stylize", "object", "object", {
         w, h,
         safe_num(dry_str, 0.0, 100.0, 75.0) * 0.01,
         safe_num(dry_scale, 1.0, 40.0, 4.0),
@@ -8042,6 +8726,9 @@ end
 end
 if family_mode == 2 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_rad   = math.rad
@@ -8075,7 +8762,8 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local mix = safe_num(cr_mix, 0.0, 100.0, 100.0) * 0.01
 if mix <= 1e-4 then return end
 local cr, cg, cb = unpack_rgb01(cr_col)
-obj.pixelshader("npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object", "object", {
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object", "object", {
     w, h,
     safe_int(cr_mode, 0, 4, 0),
     safe_num(cr_strength, 0.0, 100.0, 75.0) * 0.01,
@@ -8090,6 +8778,9 @@ obj.pixelshader("npr_craft_gallery@クラフト加工@Aul2Box_Stylize", "object"
 end
 if family_mode == 3 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -8129,20 +8820,21 @@ if mode == 3 then
     local sig = math_max(safe_num(pg_len, 2.0, 48.0, 14.0) * 0.35, 0.8)
     obj.copybuffer("cache:aul2_pg_a1", "object")
     obj.copybuffer("cache:aul2_pg_a2", "object")
-    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a1", "object", { w, h, 0.0, sig, th, 1.0 / w, 0.0, 0.0 }, "copy", "clamp")
-    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a2", "cache:aul2_pg_a1", { w, h, 1.0, sig, th, 0.0, 1.0 / h, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a1", "object", { w, h, 0.0, sig, th, 1.0 / w, 0.0, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_a2", "cache:aul2_pg_a1", { w, h, 1.0, sig, th, 0.0, 1.0 / h, 0.0 }, "copy", "clamp")
     aux_buf = "cache:aul2_pg_a2"
 elseif mode == 4 then
     obj.copybuffer("cache:aul2_pg_ed", "object")
     local lo_e = math_max(0.01, (1.0 - th) * 0.16)
     local hi_e = lo_e + 0.18
-    obj.pixelshader("ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_ed", "object", { w, h, 2.0, lo_e, hi_e, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_pg_prep@ペン版画調@Aul2Box_Stylize", "cache:aul2_pg_ed", "object", { w, h, 2.0, lo_e, hi_e, 0.0, 0.0, 0.0 }, "copy", "clamp")
     aux_buf = "cache:aul2_pg_ed"
 end
 
 local dr, dg, db = hex_to_rgb(pg_dark)
 local lr, lg, lb = hex_to_rgb(pg_light)
-obj.pixelshader("ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "object", aux_buf }, {
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "object", aux_buf }, {
     w, h, mode, th,
     safe_num(pg_len, 2.0, 48.0, 14.0),
     safe_num(pg_ang, -360.0, 360.0, 45.0) * DEG2RAD,
@@ -8159,6 +8851,10 @@ obj.pixelshader("ps_pen_print_5@ペン版画調@Aul2Box_Stylize", "object", { "o
 end
 if family_mode == 4 then
     return (function(tt_mode,tt_bands,tt_pat,tt_count,tt_fit,tt_blend,tt_src1,tt_img1,tt_layer1,tt_src2,tt_img2,tt_layer2)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
 local math_ceil  = math.ceil
 local math_floor = math.floor
@@ -8310,7 +9006,7 @@ if mode == 0 then
         end
     end
     local has_bus = (bus_cnt > 0) and 1.0 or 0.0
-    obj.pixelshader("ps_screentone_toon@質感トゥーン@Aul2Box_Stylize", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
+    _ablast(obj,"ps_screentone_toon@質感トゥーン@Aul2Box_Stylize", "object", { "object", pat_texs[1], pat_texs[2], pat_texs[3], pat_texs[4] }, {
         w, h,
         safe_int(tt_bands, 3, 8, 4),
         pat_m,
@@ -8341,7 +9037,7 @@ elseif mode == 1 or mode == 2 then
     local s2r, s2g, s2b = hex_to_rgb(ht_spot2)
     local s3r, s3g, s3b = hex_to_rgb(ht_spot3)
     local m00, m01, m02, m10, m11, m12, m20, m21, m22 = solve_spot_pinv(s1r, s1g, s1b, s2r, s2g, s2b, s3r, s3g, s3b)
-    obj.pixelshader("ps_tt_halftone@質感トゥーン@Aul2Box_Stylize", "object", "object", {
+    _ablast(obj,"ps_tt_halftone@質感トゥーン@Aul2Box_Stylize", "object", "object", {
         w, h,
         ht_m,
         safe_num(ht_freq, 4.0, 200.0, 48.0),
@@ -8485,7 +9181,7 @@ else
                 local gi = ci_arr[i]
                 local gbuf = "cache:aul2_tt_g" .. tostring(gi)
                 if keep_col then
-                    obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { gbuf, gbuf }, {
+                    _abpx(obj,"ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { gbuf, gbuf }, {
                         cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clamp")
                 elseif cur_g ~= gi then
@@ -8502,7 +9198,7 @@ else
             obj.copybuffer("cache:aul2_tt_g1", "object")
             for i = 1, sn do
                 if keep_col then
-                    obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
+                    _abpx(obj,"ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_g1", "cache:aul2_tt_g1" }, {
                         cr_arr[i], cg_arr[i], cb_arr[i], 1.0, 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clamp")
                 end
@@ -8513,7 +9209,7 @@ else
 
     obj.setoption("drawtarget", "framebuffer")
     if mix_v < 0.999 then
-        obj.pixelshader("ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
+        _ablast(obj,"ps_tt_tint_mix@質感トゥーン@Aul2Box_Stylize", "object", { "cache:aul2_tt_orig", "tempbuffer" }, {
             0.0, 0.0, 0.0, mix_v, 1.0, 0.0, 0.0, 0.0
         }, "copy", "clamp")
     else
@@ -8548,6 +9244,10 @@ end
 
 
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
@@ -8678,7 +9378,7 @@ end
 
 if has_ps then
     local gr, gg, gb = hex_rgb01(fd_col)
-    obj.pixelshader("ps_lb_frame_diff@前フレーム差@Aul2Box_LayerBus", "object", { "object", has_prev and "cache:aul2_lb_prev" or "object" }, {
+    _abpx(obj,"ps_lb_frame_diff@前フレーム差@Aul2Box_LayerBus", "object", { "object", has_prev and "cache:aul2_lb_prev" or "object" }, {
         math_floor(safe_clamp(fd_metric, 0, 3, 2)), safe_clamp(fd_gain, 0.5, 20.0, 4.5),
         safe_clamp(fd_th, 0.0, 60.0, 6.0) * 0.01, safe_clamp(fd_soft, 0.5, 50.0, 8.0) * 0.01,
         math_floor(safe_clamp(fd_out, 0, 3, 2)), gr, gg, gb
@@ -8700,7 +9400,7 @@ if has_ps then
         end
         if has_acc then
             obj.copybuffer("cache:aul2_lb_curd", "object")
-            obj.pixelshader("ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
+            _abpx(obj,"ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
                 a_decay, bgr, bgg, bgb, 0.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
@@ -8712,7 +9412,7 @@ if has_ps then
         end
         if bg_on then
             obj.copybuffer("cache:aul2_lb_curd", "object")
-            obj.pixelshader("ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
+            _ablast(obj,"ps_lb_frame_diff_acc@前フレーム差@Aul2Box_LayerBus", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
                 0.0, bgr, bgg, bgb, 1.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end

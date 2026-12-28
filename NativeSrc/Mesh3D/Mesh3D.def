@@ -11,3 +11,8 @@ EXPORTS
     Aul2Box_GetAovMeta
     Aul2Box_AcquireDepth
     Mesh3D_AcquireIBL
+    Mesh3D_DrawParticleScene
+    Mesh3D_FinishStandardV1
+    Mesh3D_CompositeV1
+    Mesh3D_FinishFrameV1
+    Mesh3D_FinishScriptV1

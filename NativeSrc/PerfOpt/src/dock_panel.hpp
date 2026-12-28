@@ -26,9 +26,11 @@ public:
     void shutdown();
 
     HWND hwnd() const noexcept { return m_hwnd; }
+    static bool sampling_enabled() noexcept { return s_visible.load(std::memory_order_relaxed); }
     void request_repaint() noexcept;
 
 private:
+    inline static std::atomic<bool> s_visible{false};
     static LRESULT CALLBACK static_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 

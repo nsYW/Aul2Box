@@ -2260,7 +2260,12 @@ void mod_audio_analyze(SCRIPT_MODULE_PARAM* p) {
 
     LPCSTR keys[9] = {"flux", "onset", "bpm", "beat_phase", "rms", "env", "sub", "kick", "mid"};
     double vals[9] = {flux, onset ? 1.0 : 0.0, mir->est_bpm, mir->beat_phase, rms, mir->env_fast, sub / 12.0, kick / 20.0, (mid + air) / 52.0};
+    const bool spectrum = param_bool(p, 4, false);
     p->push_result_table_double(keys, vals, 9);
+    if (spectrum && p->push_result_array_double) {
+        p->push_result_array_double(bins, AudioMIRResource::CQT_BINS);
+        p->push_result_array_double(chroma, 12);
+    }
     AU2_ABI_END(p)
 }
 

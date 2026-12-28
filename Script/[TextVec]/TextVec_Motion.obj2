@@ -1,4 +1,4 @@
---label:TextVec\Vector & MTSDF Motion
+--label:GfxCore
 --require:2003500
 --information:TextVec Native SVG/Lottie Vector Animator + DirectWrite Variable Fonts / COLR Emoji & Exact Analytical 4-Channel MTSDF Typography + Shape Layer (Zero-Copy 4xMSAA HDR + HLSL Fallback) v1.0
 --select@vec_mode:エンジンモード=0,SVG & Lottie ベクターアニメーション=0,DirectWrite 可変フォント & MTSDF タイポグラフィ=1,モーショングラフィックス シェイプレイヤー=2
@@ -208,8 +208,21 @@
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local _ok_au2, B = pcall(require, "aul2box")
+if not _ok_au2 and obj.getinfo and package and package.path then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    if dir ~= "" then
+        local old = package.path
+        package.path = old .. ";" .. dir .. "\\..\\?.lua"
+        _ok_au2, B = pcall(require, "aul2box")
+        package.path = old
+    end
+end
+if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
 local motion_time = obj.time
 local svg_trim_s, svg_trim_e, shp_trim_s, shp_trim_e, txt_an_prog = svg_trim_s, svg_trim_e, shp_trim_s, shp_trim_e, txt_an_prog
 if ease_mode and ease_mode ~= 0 and B and B.motion_time then
@@ -246,13 +259,8 @@ local t = motion_time or 0.0
 -- Allocate transparent FP16 object canvas cleanly
 obj.clearbuffer("object", w, h)
 
-local mod = nil
-if type(obj.module) == "function" then
-    local ok_m, res_m = pcall(obj.module, "TextVec")
-    if ok_m and type(res_m) == "table" then
-        mod = res_m
-    end
-end
+local mod = B and B.render.module(obj, "textvec")
+local prepareStart = B and B.render.begin(obj)
 
 local dispatched = false
 if mod and type(obj.effect) == "function" then
@@ -380,8 +388,7 @@ if mod and type(obj.effect) == "function" then
     end
 
     if tok and tok > 0 then
-        local ok_e = pcall(obj.effect, "TextVec::Dispatch", "token", tok, "token_str", tostring(tok))
-        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
+        local ok_e = B.render.submit(obj, "textvec", mod, tok, prepareStart, true)
         if ok_e then
             dispatched = true
         end
@@ -447,7 +454,7 @@ if not dispatched then
         if type(obj.pixelshader) == "function" then
             local gr, gg, gb = hex_rgb(txt_glow_c or 0x44aaff)
             local sr, sg, sb = hex_rgb(txt_sh_c or 0x000000)
-            obj.pixelshader(
+            _abpx(obj,
                 "svec_text_fx",
                 "object",
                 "object",
@@ -530,7 +537,7 @@ if not dispatched then
             wspd = shp_wspd or 1.5
         end
 
-        obj.pixelshader(
+        _abpx(obj,
             "svec_fallback",
             "object",
             {},

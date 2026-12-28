@@ -35,11 +35,9 @@
 --track@mat_aniso:異方性,-0.95,0.95,0,0.01
 --track@mat_clearcoat:表面光沢,0,1,0.15,0.01
 --track@mat_sheen:布光沢,0,1,0.0,0.01
---hide@mat_sheen:sync_cam==1
 --track@mat_irid:虹彩強度,0,1,0,0.01
 --track@mat_film_nm:薄膜厚,50,1500,420,5
 --track@mat_bump:凹凸法線,0,3,0.0,0.02
---hide@mat_bump:sync_cam==1
 --track@mat_emit:発光量,0,5,0,0.05
 --color@mat_emit_col:発光色,0x38bdf8
 --track@subdiv_lvl:細分割,0,3,0,1
@@ -133,6 +131,10 @@
 --track@rot_z:Z回転,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 --track@auto_spin:自動回転,-720,720,30,1
+--group:音声リアクション,false
+--select@audio_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--track@audio_spin:音でY回転,-360,360,30,0.5
+--hide@audio_spin:audio_signal==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
@@ -183,6 +185,9 @@ float4 m3d_emit_model(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local obj_prog = obj_prog
@@ -238,6 +243,9 @@ local function safe_clamp(v, lo, hi, def)
     if not x or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
     return x
+end
+if B and B.frame_audio_level and audio_signal and audio_signal~=0 then
+    rot_y = safe_clamp(rot_y,-3600,3600,0) + B.frame_audio_level(obj,audio_signal)*safe_clamp(audio_spin,-360,360,30)
 end
 local function unpack_rgb01(col)
     local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
@@ -541,16 +549,17 @@ local function build_geometry()
         else
             verts = raw_v
         end
-    elseif fmt == 3 then
-        verts, idx = make_pbr_sphere(1.25, 36, 24)
-    elseif fmt == 4 then
-        verts, idx = make_pbr_torus(1.1, 0.38, 36, 20)
     else
-        verts, idx = make_pbr_cube(1.35, (rstyle == 0 and subdiv == 0))
+        local function procedural()
+            if fmt==3 then return make_pbr_sphere(1.25,36,24) end
+            if fmt==4 then return make_pbr_torus(1.1,0.38,36,20) end
+            return make_pbr_cube(1.35,rstyle==0 and subdiv==0)
+        end
+        verts,idx=B.mesh_template({"model",fmt,rstyle==0},procedural,sgfx,subdiv)
     end
     if not verts or not idx then verts, idx = make_icosa(1.15) end
 
-    if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+    if fmt < 3 and subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
         local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
         if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
             verts, idx = nv_arr, ni_arr
@@ -611,27 +620,15 @@ local function build_geometry()
         end
     end
 
-    -- Non-uniform independent XYZ scale
-    if math_abs(sx_v - 1.0) > 1e-4 or math_abs(sy_v - 1.0) > 1e-4 or math_abs(sz_v - 1.0) > 1e-4 then
-        for i = 1, #verts, 3 do
-            verts[i]   = verts[i]   * sx_v
-            verts[i+1] = verts[i+1] * sy_v
-            verts[i+2] = verts[i+2] * sz_v
-        end
-    end
-
     local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * t_now
     local rx_deg = safe_clamp(rot_x, -3600.0, 3600.0, 15.0)
     local ry_deg = safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y
     local rz_deg = safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
     local qw, qx, qy, qz = quat_from_euler_deg(rx_deg, ry_deg, rz_deg)
-    for i = 1, #verts, 3 do
-        verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
-    end
-    return verts, idx
+    return verts,idx,{qx=qx,qy=qy,qz=qz,qw=qw,sx=sx_v,sy=sy_v,sz=sz_v}
 end
 
-local verts, idx = build_geometry()
+local verts,idx,pose=build_geometry()
 local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
 local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
@@ -645,9 +642,14 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
+if rstyle==0 and B and B.draw_mesh_pbr then
     if B.draw_mesh_pbr(obj,verts,idx,{
+        pose=1,qx=pose.qx,qy=pose.qy,qz=pose.qz,qw=pose.qw,sx=pose.sx,sy=pose.sy,sz=pose.sz,
+        sheen=mat_sheen,bump=mat_bump,
         width=out_w,height=out_h,cam_scale=out_h*0.32,
+        host_mesh=cam_sync,cam_dist=c_dist,cam_fov=c_fov,ground_y=cam_sync and -1.35 or -1.55,
+        opaque_background=bg_trans==0 or bg_trans==false,
+        agx_punchy=not cam_sync and safe_clamp(agx_punchy,0,1,0.35) or 0,
         albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
         anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
         emit_hex=mat_emit_col,emissive_boost=emit_v,
@@ -656,6 +658,12 @@ if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
         rim_intensity=rim_int,rim_hex=rim_col,ground_plane=show_floor==1 or show_floor==true,
         tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
     }) then return end
+end
+
+-- Only the software/wireframe paths need a posed CPU vertex array.
+for i=1,#verts,3 do
+    verts[i],verts[i+1],verts[i+2]=quat_rot(pose.qw,pose.qx,pose.qy,pose.qz,
+        verts[i]*pose.sx,verts[i+1]*pose.sy,verts[i+2]*pose.sz)
 end
 
 if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
@@ -709,7 +717,7 @@ if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) =
     sc_gc = nil
     if ok_run and rendered then
         if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
-            obj.pixelshader("m3d_emit_model", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            _abpx(obj,"m3d_emit_model", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
         end
         return
     end
@@ -1093,20 +1101,16 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --color@mat_albedo:基本色,0xd8e2f0
 --track@mat_metallic:金属度,0,1,0.25,0.01
 --hide@mat_metallic:prim_kind==8
---hide@mat_metallic:wireframe==1
 --track@mat_rough:粗さ,0.05,1,0.32,0.01
 --hide@mat_rough:prim_kind==8
---hide@mat_rough:wireframe==1
 --track@mat_aniso:異方性,-0.95,0.95,0,0.01
 --hide@mat_aniso:prim_kind==8
 --track@mat_clearcoat:表面光沢,0,1,0.15,0.01
 --hide@mat_clearcoat:prim_kind==8
 --track@mat_irid:虹彩強度,0,1,0,0.01
 --hide@mat_irid:prim_kind==8
---hide@mat_irid:wireframe==1
 --track@mat_film_nm:薄膜厚,50,1500,420,5
 --hide@mat_film_nm:prim_kind==8
---hide@mat_film_nm:wireframe==1
 --track@mat_emit:発光量,0,5,0,0.05
 --hide@mat_emit:prim_kind==8
 --color@mat_emit_col:発光色,0x38bdf8
@@ -1115,6 +1119,10 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --hide@subdiv_lvl:prim_kind==10
 --check@wireframe:線画表示,0
 --hide@wireframe:prim_kind==8
+--hide@mat_metallic:wireframe==1
+--hide@mat_rough:wireframe==1
+--hide@mat_irid:wireframe==1
+--hide@mat_film_nm:wireframe==1
 --hide@mat_aniso:wireframe==1
 --hide@mat_clearcoat:wireframe==1
 --group:描画設定,true
@@ -1161,6 +1169,10 @@ if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 --track@rot_z:Z回転,-3600,3600,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 --track@auto_spin:自動回転,-720,720,30,1
+--group:音声リアクション,false
+--select@audio_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--track@audio_spin:音でY回転,-360,360,30,0.5
+--hide@audio_spin:audio_signal==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -1208,6 +1220,9 @@ float4 m3d_emit_prim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -1246,6 +1261,9 @@ local function safe_clamp(v, lo, hi, def)
     if not x or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
     return x
+end
+if B and B.frame_audio_level and audio_signal and audio_signal~=0 then
+    rot_y = safe_clamp(rot_y,-3600,3600,0) + B.frame_audio_level(obj,audio_signal)*safe_clamp(audio_spin,-360,360,30)
 end
 local function unpack_rgb01(col)
     local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
@@ -1442,6 +1460,7 @@ local cam3d_p, mesh_eye = B.host_mesh_view(obj, prim_cam3d)
 local mat_metallic, mat_rough, mat_irid, mat_film_nm = mat_metallic, mat_rough, mat_irid, mat_film_nm
 local light_az, light_el, tonemap, exposure, bg_trans = light_az, light_el, tonemap, exposure, bg_trans
 local rot_x, mat_emit, wireframe, subdiv_lvl = rot_x, mat_emit, wireframe, subdiv_lvl
+wireframe = (wireframe==true or wireframe==1) and 1 or 0
 if pk == 8 then
     if sdf_view == 1 or sdf_view == true then rot_x = cam3d_p and sdf_mesh_x or sdf_pitch end
     if sdf_override == 1 or sdf_override == true then
@@ -1477,7 +1496,7 @@ if pk == 8 and not cam3d_p then
     local ar_s, ag_s, ab_s = unpack_rgb01(mat_emit_col)
     local ok_rm = false
     if raw_type(obj.pixelshader) == "function" then
-        ok_rm = pcall(obj.pixelshader, "raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", "object", nil, {
+        ok_rm = pcall(_abpx,obj, "raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", "object", nil, {
             sw, sh, t_s * safe_clamp(sdf_speed, -4.0, 4.0, 1.0),
             math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
             cx, cy, cz,
@@ -1554,27 +1573,24 @@ local function make_primitive()
         return make_platonic(pk - 3, rad)
     end
 end
-local verts, idx, face_grp = make_primitive()
+local verts, idx, face_grp
 local c2r, c2g, c2b = unpack_rgb01(prim_c2)
 local c3r, c3g, c3b = unpack_rgb01(prim_c3)
 
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
-if subdiv > 0 and pk ~= 10 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
-    local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
-    if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
-        verts, idx, face_grp = nv_arr, ni_arr, nil
-    end
+if pk==8 then
+    verts,idx,face_grp=make_primitive()
+else
+    local key={n=15,"primitive",pk,prim_rad,prim_segs,prim_rings,prim_cut,cb_sx,cb_sy,cb_sz,tr_minor,
+               cg_nx,cg_ny,cg_nz,cg_size,cg_spread}
+    verts,idx,face_grp=B.mesh_template(key,make_primitive,sgfx,pk==10 and 0 or subdiv)
 end
 
 local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
-for i = 1, #verts, 3 do
-    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
-end
-
-local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
-local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local out_w = math_floor(safe_clamp(res_w, 64, 3840, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2160, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
 local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
 local er, eg, eb = unpack_rgb01(mat_emit_col)
@@ -1586,9 +1602,12 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
+if wireframe==0 and B and B.draw_mesh_pbr then
     if B.draw_mesh_pbr(obj,verts,idx,{
         width=out_w,height=out_h,cam_scale=out_h*0.30,
+        pose=1,qx=qx,qy=qy,qz=qz,qw=qw,sx=1,sy=1,sz=1,
+        host_mesh=cam3d_p,cam_dist=c_dist,cam_fov=c_fov,
+        opaque_background=bg_trans==0 or bg_trans==false,
         albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
         anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
         emit_hex=mat_emit_col,emissive_boost=emit_v,
@@ -1597,6 +1616,10 @@ if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
         facet2=prim_c2,facet3=prim_c3,ground_plane=false,
         tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
     },face_grp) then return end
+end
+
+for i = 1, #verts, 3 do
+    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
 end
 
 if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
@@ -1655,7 +1678,7 @@ if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create)
     sc_gc = nil
     if ok_run and rendered then
         if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
-            obj.pixelshader("m3d_emit_prim", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            _abpx(obj,"m3d_emit_prim", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
         end
         return
     end
@@ -1944,7 +1967,6 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local math_tan   = math.tan
-local table_sort = table.sort
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 
@@ -2399,8 +2421,8 @@ obj.copybuffer("object", "tempbuffer")
 obj.setoption("drawtarget", "framebuffer")
 if raw_type(obj.pixelshader) == "function" and emit_v > 0.005 then
     obj.copybuffer("cache:aul2_tn_base", "object")
-    obj.pixelshader("m3d_tunnel_bloom_h", "tempbuffer", "cache:aul2_tn_base", { w, h, emit_v, 0.0 }, "copy", "clamp")
-    obj.pixelshader("m3d_tunnel_bloom_v", "object", { "cache:aul2_tn_base", "tempbuffer" }, { w, h, emit_v, 0.0 }, "copy", "clamp")
+    require("aul2box").render.pixel(obj,"m3d_tunnel_bloom_h", "tempbuffer", "cache:aul2_tn_base", { w, h, emit_v, 0.0 }, "copy", "clamp")
+    require("aul2box").render.pixel(obj,"m3d_tunnel_bloom_v", "object", { "cache:aul2_tn_base", "tempbuffer" }, { w, h, emit_v, 0.0 }, "copy", "clamp")
 end
 
 @立体モデル
@@ -2424,6 +2446,14 @@ end
 --hide@ease_x2:ease_mode~=3
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
+--group@grp_common_model:色と自動回転,false
+--color@mat_albedo:基本色,0xd8e2f0
+--color@mat_emit_col:発光色,0x38bdf8
+--track@auto_spin:自動回転,-720,720,30,1
+--group@grp_audio_shared:音声リアクション,false
+--select@audio_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--track@audio_spin:音でY回転,-360,360,30,0.5
+--hide@audio_spin:audio_signal==0
 --group@grp_page0:3Dモデル,true
 --hide@grp_page0:family_mode~=0
 --select@fmt_mode:形式種別=0,OBJ読込=0,PMD読込=1,DQ捩じり環=2,PBR球体=3,PBR円環=4,PBR立方体=5
@@ -2470,8 +2500,6 @@ end
 --hide@render_style:family_mode~=0
 --select@sync_cam:3Dモデル・3Dカメラ直描=0,カメラ連動=0,常に立体描画=1,画像として出力=2
 --hide@sync_cam:family_mode~=0
---color@mat_albedo:3Dモデル・基本色,0xd8e2f0
---hide@mat_albedo:family_mode~=0
 --track@mat_metallic:3Dモデル・金属度,0,1,0.25,0.01
 --hide@mat_metallic:family_mode~=0
 --track@mat_rough:3Dモデル・粗さ,0.05,1,0.32,0.01
@@ -2482,18 +2510,14 @@ end
 --hide@mat_clearcoat:family_mode~=0
 --track@mat_sheen:布光沢,0,1,0.0,0.01
 --hide@mat_sheen:family_mode~=0
---hide@mat_sheen:sync_cam==1
 --track@mat_irid:3Dモデル・虹彩強度,0,1,0,0.01
 --hide@mat_irid:family_mode~=0
 --track@mat_film_nm:3Dモデル・薄膜厚,50,1500,420,1
 --hide@mat_film_nm:family_mode~=0
 --track@mat_bump:凹凸法線,0,3,0.0,0.01
 --hide@mat_bump:family_mode~=0
---hide@mat_bump:sync_cam==1
 --track@mat_emit:3Dモデル・発光量,0,5,0,0.01
 --hide@mat_emit:family_mode~=0
---color@mat_emit_col:3Dモデル・発光色,0x38bdf8
---hide@mat_emit_col:family_mode~=0
 --track@subdiv_lvl:3Dモデル・細分割,0,3,0,1
 --hide@subdiv_lvl:family_mode~=0
 --hide@mat_metallic:render_style>0
@@ -2621,8 +2645,6 @@ end
 --track@rot_z:3Dモデル・Z回転,-3600,3600,0,0.1
 --hide@rot_z:family_mode~=0
 --trackgroup@rot_x,rot_y,rot_z:3Dモデル・回転角
---track@auto_spin:3Dモデル・自動回転,-720,720,30,1
---hide@auto_spin:family_mode~=0
 --select@timing_scope:緩急の対象=0,時間と進行度=0,時間だけ=1,進行度だけ=2
 --hide@timing_scope:family_mode~=0
 --hide@timing_scope:ease_mode==0
@@ -2790,16 +2812,12 @@ end
 --hide@sdf_bg_trans:sdf_override==0
 --group@grp_page1_1:基本3D立体・質感設定,true
 --hide@grp_page1_1:family_mode~=1
---color@p1_mat_albedo:基本3D立体・基本色,0xd8e2f0
---hide@p1_mat_albedo:family_mode~=1
 --track@p1_mat_metallic:基本3D立体・金属度,0,1,0.25,0.01
 --hide@p1_mat_metallic:family_mode~=1
 --hide@p1_mat_metallic:prim_kind==8
---hide@p1_mat_metallic:wireframe==1
 --track@p1_mat_rough:基本3D立体・粗さ,0.05,1,0.32,0.01
 --hide@p1_mat_rough:family_mode~=1
 --hide@p1_mat_rough:prim_kind==8
---hide@p1_mat_rough:wireframe==1
 --track@p1_mat_aniso:基本3D立体・異方性,-0.95,0.95,0,0.01
 --hide@p1_mat_aniso:family_mode~=1
 --hide@p1_mat_aniso:prim_kind==8
@@ -2809,16 +2827,12 @@ end
 --track@p1_mat_irid:基本3D立体・虹彩強度,0,1,0,0.01
 --hide@p1_mat_irid:family_mode~=1
 --hide@p1_mat_irid:prim_kind==8
---hide@p1_mat_irid:wireframe==1
 --track@p1_mat_film_nm:基本3D立体・薄膜厚,50,1500,420,1
 --hide@p1_mat_film_nm:family_mode~=1
 --hide@p1_mat_film_nm:prim_kind==8
---hide@p1_mat_film_nm:wireframe==1
 --track@p1_mat_emit:基本3D立体・発光量,0,5,0,0.01
 --hide@p1_mat_emit:family_mode~=1
 --hide@p1_mat_emit:prim_kind==8
---color@p1_mat_emit_col:基本3D立体・発光色,0x38bdf8
---hide@p1_mat_emit_col:family_mode~=1
 --track@p1_subdiv_lvl:基本3D立体・細分割,0,3,0,1
 --hide@p1_subdiv_lvl:family_mode~=1
 --hide@p1_subdiv_lvl:prim_kind==8
@@ -2826,6 +2840,10 @@ end
 --check@wireframe:線画表示,0
 --hide@wireframe:family_mode~=1
 --hide@wireframe:prim_kind==8
+--hide@p1_mat_metallic:wireframe==1
+--hide@p1_mat_rough:wireframe==1
+--hide@p1_mat_irid:wireframe==1
+--hide@p1_mat_film_nm:wireframe==1
 --hide@p1_mat_aniso:wireframe==1
 --hide@p1_mat_clearcoat:wireframe==1
 --group@grp_page1_2:基本3D立体・描画設定,true
@@ -2888,11 +2906,12 @@ end
 --track@p1_rot_z:基本3D立体・Z回転,-3600,3600,0,0.1
 --hide@p1_rot_z:family_mode~=1
 --trackgroup@p1_rot_x,p1_rot_y,p1_rot_z:基本3D立体・回転角
---track@p1_auto_spin:基本3D立体・自動回転,-720,720,30,1
---hide@p1_auto_spin:family_mode~=1
 
 if family_mode == 0 then
-    return (function(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump)
+    return (function(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local obj_prog = obj_prog
@@ -2948,6 +2967,9 @@ local function safe_clamp(v, lo, hi, def)
     if not x or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
     return x
+end
+if B and B.frame_audio_level and audio_signal and audio_signal~=0 then
+    rot_y = safe_clamp(rot_y,-3600,3600,0) + B.frame_audio_level(obj,audio_signal)*safe_clamp(audio_spin,-360,360,30)
 end
 local function unpack_rgb01(col)
     local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
@@ -3251,16 +3273,17 @@ local function build_geometry()
         else
             verts = raw_v
         end
-    elseif fmt == 3 then
-        verts, idx = make_pbr_sphere(1.25, 36, 24)
-    elseif fmt == 4 then
-        verts, idx = make_pbr_torus(1.1, 0.38, 36, 20)
     else
-        verts, idx = make_pbr_cube(1.35, (rstyle == 0 and subdiv == 0))
+        local function procedural()
+            if fmt==3 then return make_pbr_sphere(1.25,36,24) end
+            if fmt==4 then return make_pbr_torus(1.1,0.38,36,20) end
+            return make_pbr_cube(1.35,rstyle==0 and subdiv==0)
+        end
+        verts,idx=B.mesh_template({"model",fmt,rstyle==0},procedural,sgfx,subdiv)
     end
     if not verts or not idx then verts, idx = make_icosa(1.15) end
 
-    if subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
+    if fmt < 3 and subdiv > 0 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
         local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
         if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
             verts, idx = nv_arr, ni_arr
@@ -3321,27 +3344,15 @@ local function build_geometry()
         end
     end
 
-    -- Non-uniform independent XYZ scale
-    if math_abs(sx_v - 1.0) > 1e-4 or math_abs(sy_v - 1.0) > 1e-4 or math_abs(sz_v - 1.0) > 1e-4 then
-        for i = 1, #verts, 3 do
-            verts[i]   = verts[i]   * sx_v
-            verts[i+1] = verts[i+1] * sy_v
-            verts[i+2] = verts[i+2] * sz_v
-        end
-    end
-
     local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * t_now
     local rx_deg = safe_clamp(rot_x, -3600.0, 3600.0, 15.0)
     local ry_deg = safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y
     local rz_deg = safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
     local qw, qx, qy, qz = quat_from_euler_deg(rx_deg, ry_deg, rz_deg)
-    for i = 1, #verts, 3 do
-        verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
-    end
-    return verts, idx
+    return verts,idx,{qx=qx,qy=qy,qz=qz,qw=qw,sx=sx_v,sy=sy_v,sz=sz_v}
 end
 
-local verts, idx = build_geometry()
+local verts,idx,pose=build_geometry()
 local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
 local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
@@ -3355,9 +3366,14 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
+if rstyle==0 and B and B.draw_mesh_pbr then
     if B.draw_mesh_pbr(obj,verts,idx,{
+        pose=1,qx=pose.qx,qy=pose.qy,qz=pose.qz,qw=pose.qw,sx=pose.sx,sy=pose.sy,sz=pose.sz,
+        sheen=mat_sheen,bump=mat_bump,
         width=out_w,height=out_h,cam_scale=out_h*0.32,
+        host_mesh=cam_sync,cam_dist=c_dist,cam_fov=c_fov,ground_y=cam_sync and -1.35 or -1.55,
+        opaque_background=bg_trans==0 or bg_trans==false,
+        agx_punchy=not cam_sync and safe_clamp(agx_punchy,0,1,0.35) or 0,
         albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
         anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
         emit_hex=mat_emit_col,emissive_boost=emit_v,
@@ -3366,6 +3382,12 @@ if rstyle==0 and cam_sync and B and B.draw_mesh_pbr then
         rim_intensity=rim_int,rim_hex=rim_col,ground_plane=show_floor==1 or show_floor==true,
         tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
     }) then return end
+end
+
+-- Only the software/wireframe paths need a posed CPU vertex array.
+for i=1,#verts,3 do
+    verts[i],verts[i+1],verts[i+2]=quat_rot(pose.qw,pose.qx,pose.qy,pose.qz,
+        verts[i]*pose.sx,verts[i+1]*pose.sy,verts[i+2]*pose.sz)
 end
 
 if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
@@ -3419,7 +3441,7 @@ if rstyle == 0 and (not cam_sync) and sgfx and raw_type(sgfx.pbr_scene_create) =
     sc_gc = nil
     if ok_run and rendered then
         if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
-            obj.pixelshader("m3d_emit_model@3Dモデル@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            _abpx(obj,"m3d_emit_model@3Dモデル@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
         end
         return
     end
@@ -3679,10 +3701,13 @@ for i = 1, tn do
     tvn = tvn + 1; tverts[tvn] = { tr[8], tr[9], tr[10], tr[11], tr[12], tr[13], 1.0 }
 end
 if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
-    end)(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump)
+    end)(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
 end
 if family_mode == 1 then
-    return (function(mat_albedo,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_irid,mat_film_nm,mat_emit,mat_emit_col,subdiv_lvl,res_w,res_h,cam_dist,cam_fov,light_az,light_el,light_int,light_col,cast_shadow,ibl_int,tonemap,exposure,bg_trans,rot_x,rot_y,rot_z,auto_spin,prim_kind)
+    return (function(mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_irid,mat_film_nm,mat_emit,subdiv_lvl,res_w,res_h,cam_dist,cam_fov,light_az,light_el,light_int,light_col,cast_shadow,ibl_int,tonemap,exposure,bg_trans,rot_x,rot_y,rot_z,prim_kind,prim_cam3d,prim_rad,prim_segs,prim_rings,cb_sx,cb_sy,cb_sz)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -3721,6 +3746,9 @@ local function safe_clamp(v, lo, hi, def)
     if not x or x ~= x or x == math.huge or x == -math.huge then return def end
     if x < lo then return lo elseif x > hi then return hi end
     return x
+end
+if B and B.frame_audio_level and audio_signal and audio_signal~=0 then
+    rot_y = safe_clamp(rot_y,-3600,3600,0) + B.frame_audio_level(obj,audio_signal)*safe_clamp(audio_spin,-360,360,30)
 end
 local function unpack_rgb01(col)
     local c = math_floor(safe_clamp(col, 0, 16777215, 0)) % 16777216
@@ -3917,6 +3945,7 @@ local cam3d_p, mesh_eye = B.host_mesh_view(obj, prim_cam3d)
 local mat_metallic, mat_rough, mat_irid, mat_film_nm = mat_metallic, mat_rough, mat_irid, mat_film_nm
 local light_az, light_el, tonemap, exposure, bg_trans = light_az, light_el, tonemap, exposure, bg_trans
 local rot_x, mat_emit, wireframe, subdiv_lvl = rot_x, mat_emit, wireframe, subdiv_lvl
+wireframe = (wireframe==true or wireframe==1) and 1 or 0
 if pk == 8 then
     if sdf_view == 1 or sdf_view == true then rot_x = cam3d_p and sdf_mesh_x or sdf_pitch end
     if sdf_override == 1 or sdf_override == true then
@@ -3952,7 +3981,7 @@ if pk == 8 and not cam3d_p then
     local ar_s, ag_s, ab_s = unpack_rgb01(mat_emit_col)
     local ok_rm = false
     if raw_type(obj.pixelshader) == "function" then
-        ok_rm = pcall(obj.pixelshader, "raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", "object", nil, {
+        ok_rm = pcall(_abpx,obj, "raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", "object", nil, {
             sw, sh, t_s * safe_clamp(sdf_speed, -4.0, 4.0, 1.0),
             math_floor(safe_clamp(sdf_preset, 0, 3, 0)),
             cx, cy, cz,
@@ -4029,27 +4058,24 @@ local function make_primitive()
         return make_platonic(pk - 3, rad)
     end
 end
-local verts, idx, face_grp = make_primitive()
+local verts, idx, face_grp
 local c2r, c2g, c2b = unpack_rgb01(prim_c2)
 local c3r, c3g, c3b = unpack_rgb01(prim_c3)
 
 local sgfx = (B and B.core and B.core()) or (obj and raw_type(obj.module) == "function" and select(2, pcall(obj.module, "aul2box_core"))) or nil
 local subdiv = math_floor(safe_clamp(subdiv_lvl, 0, 3, 0))
-if subdiv > 0 and pk ~= 10 and sgfx and raw_type(sgfx.geom_subdivide_loop) == "function" then
-    local ok_sd, nv_arr, ni_arr = pcall(sgfx.geom_subdivide_loop, verts, idx, subdiv)
-    if ok_sd and raw_type(nv_arr) == "table" and raw_type(ni_arr) == "table" and #nv_arr >= 9 and #ni_arr >= 3 then
-        verts, idx, face_grp = nv_arr, ni_arr, nil
-    end
+if pk==8 then
+    verts,idx,face_grp=make_primitive()
+else
+    local key={n=15,"primitive",pk,prim_rad,prim_segs,prim_rings,prim_cut,cb_sx,cb_sy,cb_sz,tr_minor,
+               cg_nx,cg_ny,cg_nz,cg_size,cg_spread}
+    verts,idx,face_grp=B.mesh_template(key,make_primitive,sgfx,pk==10 and 0 or subdiv)
 end
 
 local spin_y = safe_clamp(auto_spin, -720.0, 720.0, 30.0) * safe_clamp(motion_time, 0.0, 1e6, 0.0)
 local qw, qx, qy, qz = quat_from_euler_deg(safe_clamp(rot_x, -3600.0, 3600.0, 15.0), safe_clamp(rot_y, -3600.0, 3600.0, 0.0) + spin_y, safe_clamp(rot_z, -3600.0, 3600.0, 0.0))
-for i = 1, #verts, 3 do
-    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
-end
-
-local out_w = math_floor(safe_clamp(res_w, 64, 2048, 512))
-local out_h = math_floor(safe_clamp(res_h, 64, 2048, 512))
+local out_w = math_floor(safe_clamp(res_w, 64, 3840, 512))
+local out_h = math_floor(safe_clamp(res_h, 64, 2160, 512))
 local ar, ag, ab = unpack_rgb01(mat_albedo)
 local lr_s, lg_s, lb_s = unpack_rgb01(light_col)
 local er, eg, eb = unpack_rgb01(mat_emit_col)
@@ -4061,9 +4087,12 @@ local ibl_v = safe_clamp(ibl_int, 0.0, 5.0, 0.85)
 local c_dist = safe_clamp(cam_dist, 1.2, 20.0, 4.2)
 local c_fov = safe_clamp(cam_fov, 15.0, 120.0, 42.0)
 
-if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
+if wireframe==0 and B and B.draw_mesh_pbr then
     if B.draw_mesh_pbr(obj,verts,idx,{
         width=out_w,height=out_h,cam_scale=out_h*0.30,
+        pose=1,qx=qx,qy=qy,qz=qz,qw=qw,sx=1,sy=1,sz=1,
+        host_mesh=cam3d_p,cam_dist=c_dist,cam_fov=c_fov,
+        opaque_background=bg_trans==0 or bg_trans==false,
         albedo_hex=mat_albedo,metallic=mat_metallic,roughness=mat_rough,
         anisotropy=mat_aniso,clearcoat=mat_clearcoat,iridescence=mat_irid,film_nm=mat_film_nm,
         emit_hex=mat_emit_col,emissive_boost=emit_v,
@@ -4072,6 +4101,10 @@ if wireframe==0 and cam3d_p and B and B.draw_mesh_pbr then
         facet2=prim_c2,facet3=prim_c3,ground_plane=false,
         tonemap=((tonemap or 0)+1)%5,exposure_ev=exposure
     },face_grp) then return end
+end
+
+for i = 1, #verts, 3 do
+    verts[i], verts[i+1], verts[i+2] = quat_rot(qw, qx, qy, qz, verts[i], verts[i+1], verts[i+2])
 end
 
 if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create) == "function" and raw_type(sgfx.pbr_render) == "function" then
@@ -4130,7 +4163,7 @@ if wireframe == 0 and (not cam3d_p) and sgfx and raw_type(sgfx.pbr_scene_create)
     sc_gc = nil
     if ok_run and rendered then
         if raw_type(obj.pixelshader) == "function" and emit_v > 1e-4 then
-            obj.pixelshader("m3d_emit_prim@基本3D立体@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            _abpx(obj,"m3d_emit_prim@基本3D立体@Aul2Box_Model3D", "object", "object", { emit_v, er, eg, eb, 0.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
         end
         return
     end
@@ -4233,5 +4266,5 @@ local function draw_shaded_triangles()
     if tvn >= 3 then obj.drawpoly(tverts, 3, 1.0) end
 end
 draw_shaded_triangles()
-    end)(p1_mat_albedo,p1_mat_metallic,p1_mat_rough,p1_mat_aniso,p1_mat_clearcoat,p1_mat_irid,p1_mat_film_nm,p1_mat_emit,p1_mat_emit_col,p1_subdiv_lvl,p1_res_w,p1_res_h,p1_cam_dist,p1_cam_fov,p1_light_az,p1_light_el,p1_light_int,p1_light_col,p1_cast_shadow,p1_ibl_int,p1_tonemap,p1_exposure,p1_bg_trans,p1_rot_x,p1_rot_y,p1_rot_z,p1_auto_spin,prim_kind)
+    end)(p1_mat_metallic,p1_mat_rough,p1_mat_aniso,p1_mat_clearcoat,p1_mat_irid,p1_mat_film_nm,p1_mat_emit,p1_subdiv_lvl,p1_res_w,p1_res_h,p1_cam_dist,p1_cam_fov,p1_light_az,p1_light_el,p1_light_int,p1_light_col,p1_cast_shadow,p1_ibl_int,p1_tonemap,p1_exposure,p1_bg_trans,p1_rot_x,p1_rot_y,p1_rot_z,prim_kind,prim_cam3d,prim_rad,prim_segs,prim_rings,cb_sx,cb_sy,cb_sz)
 end

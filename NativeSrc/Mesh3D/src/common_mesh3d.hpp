@@ -56,7 +56,7 @@ inline constexpr uint32_t kMaxCanvasDim       = 8192;
 inline constexpr uint32_t kShadowMapSize      = 2048;
 inline constexpr uint32_t kMaxBones           = 512;
 inline constexpr uint32_t kMaxLights          = 16;
-inline constexpr uint32_t kShaderCount        = 14;
+inline constexpr uint32_t kShaderCount        = 34;
 inline constexpr uint64_t kDefaultVramBudget  = 512ULL * 1024ULL * 1024ULL;
 
 extern std::atomic<DWORD> g_host_version;

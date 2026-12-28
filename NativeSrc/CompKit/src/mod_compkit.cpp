@@ -103,6 +103,25 @@ void mod_prepare_retime_mosh(SCRIPT_MODULE_PARAM* p) {
         cmd.retime.block_size    = tbl_f_default(p, "block_size", 1.0f);
         cmd.retime.motion_thresh = tbl_f_any(p, "motion_thresh", 0.25f);
         cmd.retime.reset_mosh    = tbl_b_any(p, "reset_mosh", false);
+        cmd.retime.motion_profile = tbl_i_any(p, "motion_profile", 0);
+        cmd.retime.frame_plus_one = tbl_i_any(p, "frame_plus_one", 0);
+        cmd.retime.pan_x = tbl_f_any(p, "pan_x", 0);
+        cmd.retime.pan_y = tbl_f_any(p, "pan_y", 0);
+        cmd.retime.angle = tbl_f_any(p, "angle", 0);
+        cmd.retime.zoom = tbl_f_any(p, "zoom", 0);
+        cmd.retime.center_x = tbl_f_any(p, "center_x", 0);
+        cmd.retime.center_y = tbl_f_any(p, "center_y", 0);
+        cmd.retime.mix = tbl_f_default(p, "mosh_mix", 1);
+        cmd.retime.ramp = tbl_f_any(p, "mosh_ramp", 0);
+        cmd.retime.speed = tbl_f_default(p, "mosh_speed", 1);
+        cmd.retime.amplitude = tbl_f_default(p, "mosh_amplitude", 12);
+        cmd.retime.cycles = tbl_f_default(p, "mosh_cycles", 2);
+        cmd.retime.phase = tbl_f_any(p, "mosh_phase", 0);
+        cmd.retime.seed = tbl_i_any(p, "mosh_seed", 1);
+        cmd.retime.tile = tbl_i_any(p, "mosh_tile", 32);
+        cmd.retime.hold = tbl_i_any(p, "mosh_hold", 3);
+        cmd.retime.donor_layer = tbl_i_any(p, "donor_layer", 0);
+        cmd.retime.duration = tbl_i_any(p, "mosh_duration", 0);
         int inst = tbl_i_any(p, "instance_id", 0);
         if (inst > 0) cmd.instance_override = static_cast<uint64_t>(inst);
     } else {

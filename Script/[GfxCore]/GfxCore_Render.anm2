@@ -1,0 +1,94 @@
+--label:GfxCore
+--require:2003500
+--filter
+--information:GfxCore HDR GI and cinematic finishing
+--select@pipeline:Render pass=0,Indirect light=0,Film finish=1,Light then film=2
+--group@grp_0:GfxCore HDR Radiance GI,true
+--hide@grp_0:pipeline==1
+--track@g_rc_gi_intensity:GI Intensity,0.0,8.0,1.25,0.01
+--hide@g_rc_gi_intensity:pipeline==1
+--track@g_rc_emission_boost:Emission Boost,0.0,16.0,2.00,0.05
+--hide@g_rc_emission_boost:pipeline==1
+--track@g_rc_cascades:Cascades,2.0,8.0,6.0,1.0
+--hide@g_rc_cascades:pipeline==1
+--track@g_rc_interval:Interval Base,0.5,16.0,2.5,0.1
+--hide@g_rc_interval:pipeline==1
+--track@g_rc_absorption:Absorption,0.0,4.0,1.0,0.05
+--hide@g_rc_absorption:pipeline==1
+--track@g_rc_threshold:Threshold,0.0,8.0,0.20,0.01
+--hide@g_rc_threshold:pipeline==1
+--color@g_rc_sky_color:Sky Ambient,0x0A101C
+--hide@g_rc_sky_color:pipeline==1
+--track@g_rc_sky_strength:Sky Strength,0.0,4.0,0.15,0.01
+--hide@g_rc_sky_strength:pipeline==1
+--group@grp_1:GfxCore HDR Cinematic Post,true
+--hide@grp_1:pipeline==0
+--track@g_post_bloom_int:Bloom Intensity,0.0,4.0,0.65,0.01
+--hide@g_post_bloom_int:pipeline==0
+--track@g_post_bloom_thresh:Bloom Threshold,0.0,16.0,0.85,0.05
+--hide@g_post_bloom_thresh:pipeline==0
+--track@g_post_bloom_radius:Bloom Radius,0.25,4.0,1.00,0.05
+--hide@g_post_bloom_radius:pipeline==0
+--track@g_post_hal_strength:Halation Strength,0.0,2.0,0.15,0.01
+--hide@g_post_hal_strength:pipeline==0
+--track@g_post_hal_thresh:Halation Threshold,0.0,16.0,0.85,0.05
+--hide@g_post_hal_thresh:pipeline==0
+--track@g_post_hal_radius:Halation Radius,0.25,4.0,1.20,0.05
+--hide@g_post_hal_radius:pipeline==0
+--color@g_post_hal_tint:Halation Tint,0xFF5C08
+--hide@g_post_hal_tint:pipeline==0
+--select@g_post_film_stock:Film Stock=1,Off (Digital Clean)=0,Kodak 2383 Cinema Print=1,Fuji 3513 Cinema Print=2,Classic 35mm Neutral=3
+--hide@g_post_film_stock:pipeline==0
+--track@g_post_gate_weave:Gate Weave,0.0,1.0,0.04,0.01
+--hide@g_post_gate_weave:pipeline==0
+--track@g_post_dispersion:Dispersion,0.0,0.1,0.008,0.001
+--hide@g_post_dispersion:pipeline==0
+--track@g_post_exposure:Exposure (EV),-6.0,6.0,0.00,0.05
+--hide@g_post_exposure:pipeline==0
+--track@g_post_contrast:Contrast,0.2,2.5,1.00,0.01
+--hide@g_post_contrast:pipeline==0
+--track@g_post_saturation:Saturation,0.0,2.5,1.00,0.01
+--hide@g_post_saturation:pipeline==0
+--track@g_post_vignette:Vignette,0.0,1.5,0.15,0.01
+--hide@g_post_vignette:pipeline==0
+--track@g_post_grain:Film Grain,0.0,0.5,0.02,0.005
+--hide@g_post_grain:pipeline==0
+--select@g_post_tonemap:Tonemap=2,Linear HDR (Off)=0,AgX Default=1,AgX Punchy=2,Khronos PBR Neutral=3
+--hide@g_post_tonemap:pipeline==0
+--track@g_post_lut_slot:LUT Slot,0.0,15.0,0.0,1.0
+--hide@g_post_lut_slot:pipeline==0
+--track@g_post_lut_strength:LUT Strength,0.0,1.0,0.0,0.01
+--hide@g_post_lut_strength:pipeline==0
+
+if pipeline ~= 1 then
+    obj.effect("GfxCore HDR Radiance GI",
+        "GI Intensity", g_rc_gi_intensity,
+        "Emission Boost", g_rc_emission_boost,
+        "Cascades", g_rc_cascades,
+        "Interval Base", g_rc_interval,
+        "Absorption", g_rc_absorption,
+        "Threshold", g_rc_threshold,
+        "Sky Ambient", g_rc_sky_color,
+        "Sky Strength", g_rc_sky_strength)
+end
+if pipeline ~= 0 then
+    obj.effect("GfxCore HDR Cinematic Post",
+        "Bloom Intensity", g_post_bloom_int,
+        "Bloom Threshold", g_post_bloom_thresh,
+        "Bloom Radius", g_post_bloom_radius,
+        "Halation Strength", g_post_hal_strength,
+        "Halation Threshold", g_post_hal_thresh,
+        "Halation Radius", g_post_hal_radius,
+        "Halation Tint", g_post_hal_tint,
+        "Film Stock", g_post_film_stock,
+        "Gate Weave", g_post_gate_weave,
+        "Dispersion", g_post_dispersion,
+        "Exposure (EV)", g_post_exposure,
+        "Contrast", g_post_contrast,
+        "Saturation", g_post_saturation,
+        "Vignette", g_post_vignette,
+        "Film Grain", g_post_grain,
+        "Tonemap", g_post_tonemap,
+        "LUT Slot", g_post_lut_slot,
+        "LUT Strength", g_post_lut_strength)
+end

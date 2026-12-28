@@ -1,4 +1,5 @@
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 #include "telemetry_hub.hpp"
 #include "memory_governor.hpp"
@@ -757,7 +758,7 @@ bool OptGpuEngine::run_fast_blur_locked(
         cbu.aniso_x    = aniso_x;
         cbu.aniso_y    = aniso_y;
         cbu.keep_alpha = (is_final && p.keep_alpha) ? 1u : 0u;
-        ID3D11ShaderResourceView*  srvs[2] = { cur_srv, src_srv };
+        ID3D11ShaderResourceView*  srvs[2] = { cur_srv, cbu.keep_alpha ? src_srv : nullptr };
         ID3D11UnorderedAccessView* uavs[1] = { target_uav };
         if (!dispatch_cs_locked(ctx, guard, m_cs_kawase_up.Get(), &cbu, sizeof(cbu), srvs, 2, uavs, 1, dst_w, dst_h, true)) return false;
 
@@ -1192,32 +1193,24 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
         const bool gpu_timer_active = m_gpu_timer.begin(dev.Get(), ctx.Get());
 
         if (cmd.op == OptOp::ReduceStats) {
-            // Pooled size-keyed transient UAV/SRV texture cache ring (ZERO per-frame CreateShaderResourceView!)
-            ScopedTex src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
-            if (!src_ring) {
-                if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
-                return false;
+            const aul2box::HostTextureViews io(dev.Get(), obj_tex, desc, desc.Format, aul2box::TexturePass::ReadOnly);
+            ScopedTex src_ring;
+            if (!io.input) {
+                src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
+                if (!src_ring) {
+                    if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
+                    return false;
+                }
+                ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
             }
-            ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-            ok = run_reduce_stats_locked(ctx.Get(), state_guard, src_ring->srv.Get(), desc.Width, desc.Height, cmd.stats);
+            auto* src_srv = io.input ? io.input.Get() : src_ring->srv.Get();
+            ok = run_reduce_stats_locked(ctx.Get(), state_guard, src_srv, desc.Width, desc.Height, cmd.stats);
         } else {
-            // For large FP16 Gaussians the intermediate separates all source reads
-            // from the final write. Keep Alpha still needs the original in pass 2.
-            // Use short-lived views only. Never pin a host texture in our pool.
-            const bool direct = cmd.op == OptOp::FastBlur && cmd.blur.quality != 2 &&
-                cmd.blur.radius <= 24.f && pixels >= 1920ull * 1080 &&
-                desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && desc.MipLevels == 1 &&
-                desc.Usage == D3D11_USAGE_DEFAULT;
-            ComPtr<ID3D11ShaderResourceView> input;
-            ComPtr<ID3D11UnorderedAccessView> output;
-            if (direct) {
-                if (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE)
-                    dev->CreateShaderResourceView(obj_tex, nullptr, input.GetAddressOf());
-                if ((!input || !cmd.blur.keep_alpha) && (desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS))
-                    dev->CreateUnorderedAccessView(obj_tex, nullptr, output.GetAddressOf());
-                if (input || output) state_guard.unbind_hazards();
-            }
-            // Each side falls back independently when a view is unavailable.
+            const auto pass = cmd.op == OptOp::FastBlur && !cmd.blur.keep_alpha
+                ? aul2box::TexturePass::SeparateReadWrite : aul2box::TexturePass::Filter;
+            aul2box::FrameGraph io(dev.Get(), ctx.Get(), obj_tex, desc, desc.Format, pass);
+            const auto& input = io.input;
+            const auto& output = io.output;
             ScopedTex src_ring, dst_ring;
             if (!input) src_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
             if (!output) dst_ring = acquire_transient_ring_tex_locked(desc.Width, desc.Height, desc.Format);
@@ -1227,8 +1220,8 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
             }
             if (src_ring)
                 ctx->CopySubresourceRegion(src_ring->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-            auto* src_srv = input ? input.Get() : src_ring->srv.Get();
-            auto* dst_uav = output ? output.Get() : dst_ring->uav.Get();
+            auto* src_srv = input ? input : src_ring->srv.Get();
+            auto* dst_uav = output ? output : dst_ring->uav.Get();
 
             switch (cmd.op) {
                 case OptOp::FastBlur:
@@ -1256,14 +1249,11 @@ bool OptGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const Op
                                                 desc.Width, desc.Height, frame, cmd.noise);
                     break;
                 default:
-                    ok = true;
+                    ok = false;
                     break;
             }
 
-            if (ok && dst_ring) {
-                state_guard.unbind_compute_io();
-                ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, dst_ring->tex.Get(), 0, nullptr);
-            }
+            if (ok) io.commit(state_guard, dst_ring ? dst_ring->tex.Get() : nullptr);
         }
 
         gpu_ms = gpu_timer_active ? m_gpu_timer.end(ctx.Get()) : m_gpu_timer.poll(ctx.Get());

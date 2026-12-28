@@ -7,15 +7,17 @@ cbuffer CBXeGtao : register(b0) {
     float4x4 g_view;
     float4   g_gtao_dims;   // x=w, y=h, z=1/w, w=1/h
     float4   g_gtao_proj;   // x=inv_proj_x, y=inv_proj_y, z=proj_scale_y, w=frame_idx
-    float4   g_gtao_params; // x=ao_strength, y=ao_radius, z=falloff_mul, w=falloff_add
+    float4   g_gtao_params; // x=ao_strength, y=ao_radius, z=per-model strength, w=color sample count
 };
 
 Texture2D<float>  g_depth_tex  : register(t0);
 Texture2D<float4> g_normal_tex : register(t1);
 Texture2D<float>  g_ao_raw_tex : register(t2);
+Texture2D<float4> g_color_tex : register(t3);
+Texture2DMS<float4> g_color_ms : register(t4);
 
 RWTexture2D<float>  g_ao_out   : register(u0);
-RWTexture2D<float4> g_color_io : register(u0);
+RWTexture2D<float4> g_color_out : register(u0);
 
 float3 reconstruct_view_pos(float2 uv, float linear_depth) {
     float ndc_x = uv.x * 2.0f - 1.0f;
@@ -47,7 +49,7 @@ void cs_xegtao_main(uint3 tid : SV_DispatchThreadID) {
     }
 
     float4 n_packed = g_normal_tex.Load(int3(tid.xy, 0));
-    if (n_packed.w < 0.5f) {
+    if (n_packed.w < 0.5f || !(dot(n_packed.xyz,n_packed.xyz)>1e-10f)) {
         g_ao_out[tid.xy] = 1.0f;
         return;
     }
@@ -159,20 +161,12 @@ float3 gtao_multi_bounce(float vis, float3 albedo) {
     return max(vis, ((vis * a + b) * vis + c) * vis);
 }
 
-[numthreads(8, 8, 1)]
-void cs_xegtao_apply(uint3 tid : SV_DispatchThreadID) {
-    uint w = (uint)g_gtao_dims.x;
-    uint h = (uint)g_gtao_dims.y;
-    if (tid.x >= w || tid.y >= h) return;
-
+float4 apply_occlusion(uint3 tid,uint w,uint h,float4 col) {
     float d0 = g_depth_tex.Load(int3(tid.xy, 0));
-    if (!au2f_isfinite1(d0) || d0 <= 1e-3f || d0 >= 9.0e5f) return;
-
-    float4 col = g_color_io[tid.xy];
-    if (col.a <= 1e-4f) return;
+    if (!au2f_isfinite1(d0) || d0 <= 1e-3f || d0 >= 9.0e5f || col.a <= 1e-4f) return col;
 
     float4 n0_p = g_normal_tex.Load(int3(tid.xy, 0));
-    if (n0_p.w < 0.5f) return;
+    if (n0_p.w < 0.5f || !(dot(n0_p.xyz,n0_p.xyz)>1e-10f)) return col;
     float3 n0 = normalize(n0_p.xyz);
 
     // 3x3 Depth/Normal-Aware Edge-Stopping Bilateral Filter
@@ -186,7 +180,7 @@ void cs_xegtao_apply(uint3 tid : SV_DispatchThreadID) {
             float ds = g_depth_tex.Load(int3(sp, 0));
             if (ds >= 9.0e5f) continue;
             float4 ns_p = g_normal_tex.Load(int3(sp, 0));
-            if (ns_p.w < 0.5f) continue;
+            if (ns_p.w < 0.5f || !(dot(ns_p.xyz,ns_p.xyz)>1e-10f)) continue;
             float rel_d = abs(ds - d0) / max(d0 * 0.04f, 0.02f);
             float w_d   = exp(-rel_d * rel_d);
             float w_n   = pow(saturate(dot(n0, normalize(ns_p.xyz))), 4.0f);
@@ -201,5 +195,20 @@ void cs_xegtao_apply(uint3 tid : SV_DispatchThreadID) {
     float3 straight = col.rgb / max(col.a, 1e-4f);
     float3 mb_ao    = gtao_multi_bounce(ao, saturate(straight));
     float3 out_rgb  = straight * mb_ao * col.a;
-    g_color_io[tid.xy] = au2f_sanitize_hdr_color(float4(out_rgb, col.a));
+    return au2f_sanitize_hdr_color(float4(out_rgb, col.a));
+}
+
+// Resolve while filtering, with separate input and output. FP16 typed UAV
+// loads are optional on D3D11, even when FP16 render targets are supported.
+[numthreads(8, 8, 1)]
+void cs_xegtao_apply(uint3 tid : SV_DispatchThreadID) {
+    uint w=(uint)g_gtao_dims.x,h=(uint)g_gtao_dims.y;
+    if (tid.x>=w || tid.y>=h) return;
+    uint samples=(uint)g_gtao_params.w;
+    float4 col=0;
+    [branch] if (samples>1) {
+        [loop] for (uint s=0;s<samples;++s) col+=g_color_ms.Load(int2(tid.xy),int(s));
+        col/=float(samples);
+    } else col=g_color_tex.Load(int3(tid.xy,0));
+    g_color_out[tid.xy]=apply_occlusion(tid,w,h,col);
 }

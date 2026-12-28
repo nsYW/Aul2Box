@@ -13,6 +13,10 @@ enum class GpuOp : uint32_t {
     FluidStep,
     AgxLut3dSpectral,
     CinematicPost,
+    TileBatch,
+    SpriteBatch,
+    Spectrum,
+    ScriptShader,
 };
 
 struct JfaSdfParams {
@@ -111,7 +115,24 @@ struct CinematicPostParams {
     AgxSpectralParams post;
 };
 
+struct ScriptShader {
+    static constexpr int MaxSources = 16;
+    int index = -1;
+    UINT groups[3]{};
+    UINT sampler{};
+    // Optional feedback loop. Only the first texture and one constant change.
+    int64_t final_effect=0;
+    int varying=-1;
+    std::vector<float> steps;
+    std::wstring dest;
+    std::vector<std::wstring> sources;
+    std::vector<float> constants;
+};
+int script_shader_count() noexcept;
+int shader_index(const char* name, bool compute) noexcept;
+
 struct GpuCommand {
+    std::shared_ptr<const ScriptShader> shader;
     GpuOp op = GpuOp::None;
     JfaSdfParams           jfa;
     RadianceCascadesParams rc;
@@ -120,6 +141,10 @@ struct GpuCommand {
     FluidStepParams        fluid;
     AgxSpectralParams      agx;
     CinematicPostParams    cinematic;
+    float spectrum_pulse{};
+    UINT spectrum_mode{};
+    std::shared_ptr<const std::vector<VERTEX_TEXTURE>> quads;
+    std::shared_ptr<const std::vector<GpuCommand>> chain;
 };
 
 // Bounded, thread-safe generational command queue.
@@ -170,6 +195,39 @@ public:
         slot.active      = true;
         slot.cmd         = cmd;
         return token;
+    }
+
+    // Validate the entire batch before transferring ownership. Stateful
+    // simulations and draw commands stay in their own host transactions.
+    static constexpr int kMaxPasses = 16;
+    int32_t combine(const int32_t* tokens, int count) {
+        if (!tokens || count<2 || count>kMaxPasses) return 0;
+        auto chain=std::make_shared<std::vector<GpuCommand>>();
+        chain->reserve(count);
+        std::lock_guard<std::mutex> lk(m_mtx);
+        for (int i=0;i<count;++i) {
+            const int32_t id=tokens[i];
+            if (id<=0) return 0;
+            for (int j=0;j<i;++j) if (tokens[j]==id) return 0;
+            auto& s=m_slots[uint32_t(id)&kSlotMask];
+            if (!s.active || s.token!=id || s.cmd.chain) return 0;
+            switch (s.cmd.op) {
+                case GpuOp::JfaSdf: case GpuOp::RadianceCascades: case GpuOp::KawaseBloom:
+                case GpuOp::Kuwahara: case GpuOp::AgxLut3dSpectral: case GpuOp::CinematicPost:
+                    break;
+                default: return 0;
+            }
+        }
+        for (int i=0;i<count;++i) {
+            auto& s=m_slots[uint32_t(tokens[i])&kSlotMask];
+            chain->push_back(std::move(s.cmd));
+            if (i) { s.active=false; s.token=0; }
+        }
+        auto& first=m_slots[uint32_t(tokens[0])&kSlotMask];
+        first.cmd={};
+        first.cmd.op=chain->front().op;
+        first.cmd.chain=std::move(chain);
+        return first.token;
     }
 
     bool consume(int32_t token, GpuCommand& out) {

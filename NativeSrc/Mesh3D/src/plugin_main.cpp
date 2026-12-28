@@ -1,7 +1,10 @@
 #include "common_mesh3d.hpp"
 #include "scene_types.hpp"
+#include "scene_output.hpp"
 #include "gpu_renderer.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+
+#include "../../PublicSDK/automatic_output.hpp"
 
 namespace mesh3d {
 
@@ -19,7 +22,7 @@ aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 
 extern SCRIPT_MODULE_TABLE g_s3d_mod_table;
 extern FILTER_PLUGIN_TABLE g_filter_pbr_model;
-extern FILTER_PLUGIN_TABLE g_filter_dispatch;
+extern FILTER_PLUGIN_TABLE g_filter_dispatch,g_layer_output;
 extern FILTER_PLUGIN_TABLE g_scene_light,g_scene_output,g_scene_material;
 
 static uint64_t on_cooperative_evict(int pressure_level, void*) {
@@ -36,6 +39,7 @@ static uint64_t on_cooperative_evict(int pressure_level, void*) {
 }
 
 static void on_project_load(PROJECT_FILE* project) noexcept {
+    scene_output::project_changed();
     if (!g_gpu_renderer) return;
     try {
         const auto* file=project && project->get_project_file_path ? project->get_project_file_path() : nullptr;
@@ -101,6 +105,7 @@ extern "C" bool InitializePlugin(DWORD version) {
 }
 
 extern "C" void UninitializePlugin() {
+    mesh3d::scene_output::stop();
     try {
         if (mesh3d::g_bus_consumer) {
             mesh3d::g_bus_consumer->unregister();
@@ -151,8 +156,11 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&mesh3d::g_filter_pbr_model);
-            host->register_filter_plugin(&mesh3d::g_filter_dispatch);
+            host->register_filter_plugin(aul2box::automatic_output<mesh3d::g_filter_pbr_model>(ver));
+            host->register_filter_plugin(aul2box::automatic_dispatch<mesh3d::g_filter_dispatch>(ver));
+            if (ver>=2011800) {
+                host->register_filter_plugin(&mesh3d::g_layer_output);
+            }
             if (ver>=mesh3d::kVerCameraSync) {
                 host->register_filter_plugin(&mesh3d::g_scene_light);
                 host->register_filter_plugin(&mesh3d::g_scene_material);
@@ -162,6 +170,9 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 
         if (ver>=mesh3d::kVerCameraSync && host->register_project_load_handler)
             host->register_project_load_handler(&mesh3d::on_project_load);
+
+        if (ver>=mesh3d::scene_output::minimum_host && host->register_filter_plugin)
+            mesh3d::scene_output::start(host);
 
         if (host->register_clear_cache_handler) {
             host->register_clear_cache_handler(&mesh3d::on_clear_cache);

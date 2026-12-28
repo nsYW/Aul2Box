@@ -247,6 +247,14 @@ The sibling `_Aul2Box_AviUtl1\` directory preserves an algorithmically optimized
 - **Companion**: `Script\[CompKit]\CompKit_ProFX.anm2`.
 - **Bus Export/Consumption**: Exports dense optical flow (`CompKit_GetLastFlowSRV`) & `Aul2AovMeta`; Z-Defocus consumes `Mesh3D`/`SmartFX` depth + `GfxCore` STBN; Laplacian Blend consumes `SmartFX` Matte.
 
+##### Datamosh motion effects
+
+In Digital Glitches, choose Digital Glitch → Datamosh motion effects, then choose a Mosh family. For broken macroblocks, select Datamosh Block Tear in the preceding menu. Both modes work on decoded frames and leave the file untouched.
+
+- Try Spatial weighting, Average and accumulate, or Mirror vectors on moving footage. The 3, 5, 10 and 15 frame averages operate on motion vectors. After a seek, the script uses the playback track to fetch a preceding video frame where possible. If dimensions differ or the frame is unavailable, feedback starts from the current image. Clear Reset to resume the effect.
+- Translation, rotation, zoom, random blocks, sweeps and waves also work on stills. Reduce Source refresh for longer trails. Mosh blend changes only the displayed result. History updates even at zero.
+- Swap motion transfers movement from another clip. In the script, choose another layer number or use 0 for the composited background. The standalone native filter uses the background.
+
 #### 8. `ColorIO.aux2` (ACES 2.0 Grading, GPU Scopes & Native HDR I/O)
 - **Capabilities**: End-to-end 64-bit FP16 linear cinema color management with **ACES 2.0**, **`.cube` 3D LUT** loading & shared bus export (`ColorIO_GetLut3DSRV`), 10 camera Log/HDR IDTs, Bradford chromatic adaptation WB, 3-way Lift/Gamma/Gain, 6-sector Hue-vs-Hue & Hue-vs-Sat curves, 7 cinema ODTs, 4-way LDS GPU atomic scopes, and **OpenEXR ZIP compression + Multi-Layer AOV** (`set_exr_aov_layer` / `list_exr_layers`) lossless native HDR image I/O.
 - **Dock, Filters & I/O** (`ColorIO`):

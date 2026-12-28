@@ -5,6 +5,8 @@
 #include "hdr_codecs.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace scio {
 
 std::atomic<DWORD> g_host_ver{ 0 };
@@ -261,9 +263,9 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             scio::g_filter_dispatch.flag |= FILTER_PLUGIN_TABLE::FLAG_HIDEMENU;
         }
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&scio::g_filter_dispatch);
-            host->register_filter_plugin(&scio::g_filter_aces_grade);
-            host->register_filter_plugin(&scio::g_filter_gpu_scopes);
+            host->register_filter_plugin(aul2box::automatic_dispatch<scio::g_filter_dispatch>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scio::g_filter_aces_grade>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scio::g_filter_gpu_scopes>(ver));
         }
 
         if (ver >= scio::kVerScriptModuleName && host->register_script_module_name) {

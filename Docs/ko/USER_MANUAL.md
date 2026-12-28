@@ -198,6 +198,14 @@ _Aul2Box_AviUtl2/
 - **필터 목록**: `CompKit RSMB Motion Blur`, `CompKit Flow Retime & Datamosh`, `CompKit Temporal Denoise & Deflicker`, `CompKit Planar Stabilizer`(+ `prepare_planar_track`), `CompKit IBK Pro Chroma Keyer`, `CompKit Bezier Roto Mask`, `CompKit Optical Flares`, `CompKit Z-Defocus`.
 - **버스 입출력**: `CompKit_GetLastFlowSRV` & `Aul2AovMeta` 공급, Z-Defocus에서 깊이 & STBN 소비, 라플라시안 블렌드에서 `SmartFX` Matte 소비.
 
+##### Datamosh 모션 효과
+
+디지털 글리치에서 디지털 글리치 → Datamosh 모션 효과를 선택한 다음 알고리즘 분류를 고릅니다. 블록 단위로 찢으려면 이전 메뉴에서 Datamosh 매크로블록 찢기를 선택합니다. 두 모드 모두 디코딩한 프레임을 처리하며 원본 파일을 변경하지 않습니다.
+
+- 움직이는 영상에 공간 가중치, 평균과 누적 또는 벡터 대칭을 적용해 보세요. 이전 3, 5, 10, 15프레임의 움직임 벡터를 평균합니다. 탐색 후에는 동영상 재생 위치를 기준으로 이전 프레임을 가져옵니다. 크기가 다르거나 프레임을 가져올 수 없으면 현재 영상부터 누적합니다. 초기화를 해제하면 효과가 다시 적용됩니다.
+- 정지 이미지에도 이동, 회전, 줌, 무작위 블록, 방향 스윕 및 파동을 적용할 수 있습니다. 원본 복원 비율을 낮추면 잔상이 길어집니다. 효과 혼합 비율이 0일 때도 기록은 갱신됩니다.
+- 다른 영상의 움직임을 적용하려면 스크립트에서 다른 레이어 번호를 지정합니다. 0은 합성된 배경을 뜻합니다. 독립 네이티브 필터는 배경을 사용합니다.
+
 #### 8. `ColorIO.aux2` (ACES 2.0 색보정 · GPU 스코프 · 네이티브 HDR I/O)
 - **핵심 기능**: 64비트 FP16 선형 컬러 파이프라인. **ACES 2.0**, **`.cube` 3D LUT**(`ColorIO_GetLut3DSRV` 공유), 10종 Log IDT, Bradford WB, LGG, 6섹터 커브, 7종 ODT, 4경로 LDS GPU 스코프, 그리고 **OpenEXR ZIP 압축 + 다층 AOV**(`set_exr_aov_layer` / `list_exr_layers`) 무손실 HDR 입출력.
 - **진입점**: 도킹 창 **`ColorIO Video Scopes`**, 필터 `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`, 네이티브 입출력 **`.exr`(Half/Float · ZIP/RLE · 다층 AOV) · `.hdr`/`.pic` · `.pfm`**(`HF64` 정밀도 유지).

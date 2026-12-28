@@ -105,7 +105,7 @@ function Get-TierPlan {
     param([string]$SelectedTier)
 
     $allPlugins = @("AudioKit", "ColorIO", "CompKit", "GfxCore", "Mesh3D", "ParticleFX", "PerfOpt", "SmartFX", "TextVec")
-    $allCompanions = @("[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]")
+    $allCompanions = @("[GfxCore]", "[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]")
 
     switch ($SelectedTier) {
         "PerfOpt" {
@@ -122,7 +122,7 @@ function Get-TierPlan {
             return @{
                 Plugins          = @("GfxCore")
                 ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
-                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]")
+                ScriptDirs       = @("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]")
                 LegacyScriptDirs = @("[Aul2Box_FX]")
                 LangPacks        = @("GfxCore", "Aul2Box_Pack", "ExEdit_Plus")
                 CopyCli          = $false
@@ -131,10 +131,10 @@ function Get-TierPlan {
         "Studio" {
             return @{
                 Plugins          = $allPlugins
-                ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2")
+                ScriptFiles      = @("aul2box.lua", "aul2box_core.mod2", "@Aul2Box_Shader.anm2", "[Aul2Box_Pack]\@Aul2Box_Audio.anm2")
                 ScriptDirs       = $allCompanions
                 LegacyScriptDirs = @()
-                LangPacks        = @("GfxCore", "PerfOpt", "Aul2Box_Plugins")
+                LangPacks        = @("GfxCore", "PerfOpt", "Aul2Box_Plugins", "Aul2Box_Pack")
                 CopyCli          = $false
             }
         }

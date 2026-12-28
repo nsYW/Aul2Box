@@ -12,7 +12,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "Script" / "[Aul2Box_Pack]"
 LANGS = ("Default", "简体中文", "English", "한국어")
+PLUGIN_GROUP = "GfxCore"
+AUDIO_PANEL = "音声パネル"
 FAMILIES = {
+    "Audio.anm2": [
+        ((AUDIO_PANEL, "AudioKit 音画联动", "AudioKit Audio Response", "AudioKit 오디오 연동"),
+         "音リアクト 画像波形 音声バス", 0),
+    ],
     "Transition.scn2": [
         (("複合トランジション", "高级转场", "Advanced Transitions", "고급 전환"),
          "多帯域切替 網点ディザ切 シャッター切 3D回転切替 モザイク切替 波紋と閃光切 レンズスライド", 6),
@@ -52,6 +58,8 @@ TIP = (
     "유형을 전환하면 해당 설정만 표시됩니다. 다른 유형의 값은 유지됩니다.",
 )
 SELECTOR = "family_mode"
+MODEL_COMMON = {"mat_albedo","mat_emit_col","auto_spin","audio_signal","audio_spin"}
+MODEL_GROUP = ("色と自動回転","颜色与自转","Color and spin","색상 및 자동 회전")
 SHADER = re.compile(r"^--\[\[(?:pixel|compute)shader@([^:\n]+):.*?^\]\][ \t]*\n?", re.M | re.S)
 DECL = re.compile(r"^--(\w+)(?:@([^:]+))?:(.*)$")
 SECTION = re.compile(r"^@([^\n]+)\n(.*?)(?=^@|\Z)", re.M | re.S)
@@ -87,37 +95,80 @@ def split_source(body, title):
 
 def panel(stem, title, members, default, bodies):
     sources = [split_source(bodies[m], m + stem) for m in members]
+    # Share the same easing state when switching between compatible pages.
+    # Conditional pages keep their own selectors and their own visibility rules.
+    def easing(h):
+        if any(x.startswith("--hide@ease_mode:") for x in h):
+            return ()
+        return tuple(x for x in h if x.startswith("--group@grp_easing:") or
+                     re.match(r"--(?:select|track|hide)@ease_", x))
+    first = easing(sources[0][0])
+    shared = {i for i,(h,_) in enumerate(sources) if first and easing(h)==first}
+    if len(shared)<2:
+        shared.clear()
     common = []
-    if all(any(x.startswith("--select@ease_mode:") for x in h) and
-           not any(x.startswith("--hide@ease_mode:") for x in h) for h, _ in sources):
-        def easing(h):
-            return [x for x in h if x.startswith("--group@grp_easing:") or
-                    re.match(r"--(?:select|track|hide)@ease_", x)]
-        common = easing(sources[0][0])
-        if any(easing(h) != common for h, _ in sources):
-            common = []
+    if shared:
+        for row in first:
+            common.append(row)
+            kind, key, _ = DECL.match(row).groups()
+            if kind!="hide":
+                for i in range(len(sources)):
+                    if i not in shared:
+                        common.append(f"--hide@{key}:{SELECTOR}=={i}")
+        for i in shared:
+            h, code=sources[i]
+            sources[i]=([row for row in h if row not in first],code)
+    if title=="立体モデル":
+        # Keep appearance and spin when switching between imported and basic models.
+        # Lighting, lens and material modes have different visibility rules.
+        def shared_model(row):
+            kind, key, value = DECL.match(row).groups()
+            return (key in MODEL_COMMON
+                    or (kind=="group" and value.startswith("音声リアクション,")))
+        reference=[row for row in sources[0][0] if shared_model(row)]
+        for i, (h,code) in enumerate(sources):
+            if [row for row in h if shared_model(row)]!=reference:
+                raise ValueError("Model parameter schema mismatch")
+            sources[i]=([row for row in h if not shared_model(row)],code)
+        common.append(f"--group@grp_common_model:{MODEL_GROUP[0]},false")
+        for row in reference:
+            if row.startswith("--group:"):
+                row=row.replace("--group:","--group@grp_audio_shared:")
+            common.append(row)
     label = re.search(r"(?m)^--label:.*", bodies[members[0]])[0]
+    audio = title == AUDIO_PANEL
+    if audio:
+        label = "--label:" + PLUGIN_GROUP
     out = ["--information:Aul2Box " + title, label, "--require:2003500"]
     filters = ["--filter" in bodies[m].splitlines() for m in members]
     if any(filters):
-        if not all(filters):
+        if not all(filters) and not (audio and filters == [False, False, True]):
             raise ValueError(f"Incompatible filter policies in {title}")
         out.append("--filter")
     choices = ",".join(f"{m}={i}" for i, m in enumerate(members))
     out.append(f"--select@{SELECTOR}:{KIND[0]}={default},{choices}")
     labels, options, calls = [], [], []
+    if audio:
+        # A filter object can publish the bus but cannot move or resize the object.
+        # Its selector stays hidden, so use a dedicated copy of just the bus inputs.
+        out.append(f"--hide@{SELECTOR}:filter==1")
+        calls.append('local filter_flag = obj.getinfo and obj.getinfo("filter")')
+        calls.append("local bus_only = filter_flag == true or filter_flag == 1")
+        calls.append(f'if bus_only then {SELECTOR} = 2 end')
     seen_keys, seen_vars = {KIND[0]}, {SELECTOR}
     common_vars = {DECL.match(l)[2] for l in common}
+    seen_vars.update(common_vars)
+    seen_keys.update(re.split("[=,]", DECL.match(l)[3])[0] for l in common
+                     if not l.startswith("--hide@"))
     names = Counter()
     for head, _ in sources:
         for line in head:
             kind, var, text = DECL.match(line).groups()
-            if kind != "hide" and line not in common:
+            if kind != "hide":
                 names[re.split("[=,]", text)[0]] += 1
     for index, (member, (head, code)) in enumerate(zip(members, sources)):
         rename = {}
         conditions = f"{SELECTOR}~={index}"
-        head = [line for line in head if line not in common]
         if head and not head[0].startswith("--group"):
             head.insert(0, f"--group@grp_page{index}:{member},true")
         if index == 0 and common:
@@ -178,12 +229,36 @@ def panel(stem, title, members, default, bodies):
             out.append(f"--{kind}@{target}:{'|'.join(new_keys)}{tail}")
             if kind != "trackgroup" and f"--hide@{var}:" not in head:
                 out.append(f"--hide@{target}:{conditions}")
+                if audio:
+                    out.append(f"--hide@{target}:filter==1")
         # Isolate locals and returns. Pass alias names and the largest panels' excess
         # parameters explicitly to stay below the LuaJIT upvalue and register limits.
         controls = [k for k in rename if not k.startswith("grp_")]
         params = [k for k in controls if rename[k] != k]
         extra = max(0, len(controls) + len(common_vars) - 48 - len(params))
         params += [k for k in controls if k not in params][:extra]
+        if audio and member == "音声バス":
+            # Keep the same renderer and option values for both object types.
+            out.append("--group")
+            for row in sources[index][0]:
+                kind, key, text = DECL.match(row).groups()
+                if kind == "trackgroup":
+                    continue
+                if kind == "hide":
+                    out.append(f"--hide@filter_{key}:filter_{text}")
+                    continue
+                old = re.split("[=,]", text)[0]
+                name = "フィルタ・" + old
+                out.extend([f"--{kind}@filter_{key}:{name}{text[len(old):]}",
+                            f"--hide@filter_{key}:filter==0"])
+                labels.append((index, name, old, kind))
+            params = controls
+            args = ",".join(rename[k] for k in params)
+            direct = ",".join("filter_" + k for k in params)
+            calls += [f"if {SELECTOR} == {index} then", f"    local function publish({','.join(params)})",
+                      code, f"    end", f"    if bus_only then return publish({direct}) end",
+                      f"    return publish({args})", "end"]
+            continue
         args = ",".join(rename[k] for k in params)
         calls += [f"if {SELECTOR} == {index} then", f"    return (function({','.join(params)})",
                   code, f"    end)({args})", "end"]
@@ -215,7 +290,7 @@ def localize(data, lang, stem, titles, members, labels, options, common):
     if lang == 1:
         short = {"デジタル崩壊": "数字破损与压缩", "質感トゥーン": "网点卡通", "レンズスライド": "镜头运动转场"}
         names_local = [short.get(k, v) for k, v in zip(members, names_local)]
-    ui = {title: titles[lang], KIND[0]: KIND[lang], **dict(zip(members, names_local))}
+    ui = {title: ("AudioKit 音声連動" if titles[0] == AUDIO_PANEL and lang == 0 else titles[lang]), KIND[0]: KIND[lang], **dict(zip(members, names_local))}
     tips = {"effect.name": TIP[lang], KIND[0]: TIP[lang]}
     for i, key, old_key, kind in labels:
         if old_key == members[i]:
@@ -230,11 +305,11 @@ def localize(data, lang, stem, titles, members, labels, options, common):
         if kind == "select":
             fields += [x.split("=")[0] for x in text.split(",")[1:]]
         for key in fields:
-            ui[key] = old[0][key]
+            ui[key] = MODEL_GROUP[lang] if key == MODEL_GROUP[0] else old[0][key]
             tips[key] = help_text[0].get(key) or ui[key]
     for i, key in options:
         ui.setdefault(key, old[i].get(key, key))
-    effects[title] = titles[lang]
+    effects[title] = ui[title]
     return put(put(put(data, title, ui), "Tips." + title, tips), "Effect", effects)
 
 
@@ -310,7 +385,7 @@ def main():
                          "\n".join(str(p) for p, _ in pending))
     for p, content in pending:
         p.write_bytes(content.encode("utf-8"))
-    print(f"8 families and {len(MOVED)} relocated effects, {len(pending)} files updated")
+    print(f"{sum(map(len, FAMILIES.values()))} families and {len(MOVED)} relocated effects, {len(pending)} files updated")
 
 
 if __name__ == "__main__":

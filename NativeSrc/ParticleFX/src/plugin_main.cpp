@@ -3,6 +3,8 @@
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace volfx {
 
 std::atomic<DWORD> g_host_version{ 0 };
@@ -156,12 +158,12 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&volfx::g_filter_particles);
-            host->register_filter_plugin(&volfx::g_filter_layer_dissolve);
-            host->register_filter_plugin(&volfx::g_filter_clouds);
-            host->register_filter_plugin(&volfx::g_filter_fire_smoke);
-            host->register_filter_plugin(&volfx::g_filter_mpm_2d);
-            host->register_filter_plugin(&volfx::g_filter_dispatch);
+            host->register_filter_plugin(aul2box::automatic_output<volfx::g_filter_particles>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<volfx::g_filter_layer_dissolve>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<volfx::g_filter_clouds>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<volfx::g_filter_fire_smoke>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<volfx::g_filter_mpm_2d>(ver));
+            host->register_filter_plugin(aul2box::automatic_dispatch<volfx::g_filter_dispatch>(ver));
         }
 
         if (host->register_clear_cache_handler) {
@@ -177,6 +179,15 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
 extern "C" bool Aul2Box_GetAovMeta(uint32_t channel_id, Aul2AovMeta* out_meta) {
     try {
         return volfx::g_gpu_engine ? volfx::g_gpu_engine->get_aov_meta(channel_id, out_meta) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+extern "C" bool ParticleFX_AcquireForeground(ID3D11Device* dev, const Aul2RenderStamp* wanted,
+                                              int32_t layer, Aul2ParticleForeground* out) {
+    try {
+        return volfx::g_gpu_engine && volfx::g_gpu_engine->acquire_foreground(dev, wanted, layer, out);
     } catch (...) {
         return false;
     }

@@ -144,8 +144,14 @@ float4 ps_rc2d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local function load_aul2box()
-    local ok, mod = pcall(require, "aul2box")
+    local cached = package and package.loaded and package.loaded.aul2box
+    if type(cached) == "table" then return cached end
+local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
     local old_path = package.path
     local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
@@ -201,7 +207,7 @@ if not G then
         local tr, tg, tb = hex_rgb_rc(rc_tint, 0xffffff)
         local sr, sg, sb = hex_rgb_rc(rc_sky_col, 0x081020)
         local ar, ag, ab = hex_rgb_rc(rc_amb_col, 0x0a101c)
-        obj.pixelshader("ps_rc2d_fallback", "object", "object", {
+        _ablast(obj,"ps_rc2d_fallback", "object", "object", {
             w, h, safe_clamp(rc_intensity, 0.0, 8.0, 1.35), safe_clamp(rc_sun_boost, 0.0, 16.0, 2.5),
             safe_clamp(rc_thresh, 0.0, 4.0, 0.12), safe_clamp(rc_occ_th, 0.01, 1.0, 0.20),
             safe_clamp(rc_sky_str, 0.0, 4.0, 0.08), safe_clamp(rc_ambient, 0.0, 2.0, 0.06),
@@ -217,10 +223,12 @@ if not G then
 end
 if kind == 0 then
     local eth = safe_clamp(rc_thresh, 0.0, 4.0, 0.12)
-    if rc_pre_bloom and rc_pre_bloom ~= 0 and type(G.dual_kawase_bloom) == "function" then
-        G.dual_kawase_bloom("object", "object", {
+    local native = rc_use_aux2 and rc_use_aux2 ~= 0 and G.has_gpu_native()
+    local pre
+    if rc_pre_bloom and rc_pre_bloom ~= 0 then
+        pre = {
             w = w, h = h, levels = 3, radius = 1.2, threshold = eth, intensity = 0.45
-        })
+        }
     end
     local opts = {
         w = w, h = h,
@@ -245,11 +253,21 @@ if kind == 0 then
         srgb_input       = true,
         srgb_output      = true,
     }
-    if rc_use_aux2 and rc_use_aux2 ~= 0 and G.has_gpu_native() then
-        local ok_g = G.gpu_dispatch("radiance_cascades", opts)
-        if ok_g then return end
+    -- GfxCore fixes the probe geometry, sky and composite internally.
+    local native_gi = native and opts.base_spacing == 2 and opts.max_steps == 24 and opts.use_sdf
+        and math.abs(opts.occluder_thresh - 0.20) < 1e-5 and math.abs(opts.saturation - 1.15) < 1e-5
+        and opts.tint == 0xffffff and opts.sky_color == 0x081020 and math.abs(opts.sky_strength - 0.08) < 1e-5
+        and opts.composite_mode == 0 and opts.exposure == 1 and opts.use_agx
+    if pre then
+        if native_gi and G.gpu_chain and G.gpu_chain({{"kawase_bloom",pre},{"radiance_cascades",opts}}) then
+            if G and G.render and G.render.present then G.render.present(obj) end
+            return
+        end
+        if native then G.gpu_dispatch("kawase_bloom",pre)
+        else G.dual_kawase_bloom("object","object",pre) end
     end
-    G.radiance_cascades_2d("object", "object", opts)
+    if native_gi then G.gpu_dispatch("radiance_cascades", opts)
+    else G.radiance_cascades_2d("object", "object", opts) end
 else
     G.gtao_25d("object", "object", nil, {
         w = w, h = h,
@@ -263,6 +281,7 @@ else
         frame_seed   = math.floor(safe_clamp(obj.frame, 0, 1e7, 0)),
     })
 end
+if G and G.render and G.render.present then G.render.present(obj) end
 
 @体積光線
 --information:Aul2Box 体積光線 (体積ゴッドレイ光芒 ＋ 水面波動コースティクス)
@@ -342,30 +361,20 @@ if ease_mode and ease_mode ~= 0 and ray_kind == 1 then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
 end
 
-local function load_aul2box()
+local G = package and package.loaded and package.loaded.aul2box
+if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and mod then return mod end
-    local old_path = package.path
-    local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old_path then
-        package.path = old_path .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
-        package.path = old_path
-        if ok and mod then return mod end
+        package.path = old
     end
-    if obj and type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = old_path .. ";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua"
-            ok, mod = pcall(require, "aul2box")
-            package.path = old_path
-            if ok and mod then return mod end
-        end
-    end
-    return nil
+    G = ok and type(mod)=="table" and mod or nil
 end
-
-local G = load_aul2box()
 if not G then error("Aul2Box_Light: aul2box.lua が見つかりません") end
 
 local function safe_clamp(x, lo, hi, def)
@@ -425,6 +434,7 @@ else
         color      = math.floor(safe_clamp(ca_col, 0, 16777215, 0x7ce8ff)),
     })
 end
+if G and G.render and G.render.present then G.render.present(obj) end
 
 @光刃
 --information:Aul2Box 光刃・エネルギー輪郭 (文字・輝度・円弧・折れ線)
@@ -599,6 +609,10 @@ end
 --hide@en_gw_lock:en_noise~=10
 --check@en_gw_mix:光彩乗算,1
 --hide@en_gw_mix:en_noise~=10
+--group:音声リアクション,false
+--select@audio_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--track@audio_gain:音量で明るく%,0,300,100,1
+--hide@audio_gain:audio_signal==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -1183,6 +1197,9 @@ float4 energy_shade(float4 pos : SV_Position) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -1208,6 +1225,10 @@ local core = num(en_width,.2,100,6)
 local radius = num(en_radius,1,400,64)
 local power = num(en_core,0,5,1.2)
 local glow = num(en_glow,0,8,1.3)
+if audio_signal and audio_signal~=0 then
+    local gain = 1+require("aul2box").frame_audio_level(obj,audio_signal)*num(audio_gain,0,300,100)*.01
+    power,glow = power*gain,glow*gain
+end
 local function checked(v)
     return (v and v~=0) and 1 or 0
 end
@@ -1421,12 +1442,12 @@ if isEdge and last>first and (power>0 or glow>0) then
     obj.clearbuffer(b,w,h)
     local lo,hi=first,last
     if constants[28]==1 then lo,hi=1-last,1-first end
-    obj.pixelshader("energy_edges",a,"object",{w,h,sw,sh,mode,num(en_threshold,.01,1,.28),lo,hi,aspect},"copy","dot")
+    _abpx(obj,"energy_edges",a,"object",{w,h,sw,sh,mode,num(en_threshold,.01,1,.28),lo,hi,aspect},"copy","dot")
     -- Store relative offsets to keep subpixel edge positions at large frame sizes.
     local jump = 1
     while jump*2 <= math.min(reach,math.max(w,h)) do jump=jump*2 end
     while jump>=1 do
-        obj.pixelshader("energy_spread",b,a,{w,h,jump},"copy","dot")
+        _abpx(obj,"energy_spread",b,a,{w,h,jump},"copy","dot")
         a,b=b,a
         jump=math.floor(jump*.5)
     end
@@ -1434,8 +1455,9 @@ if isEdge and last>first and (power>0 or glow>0) then
 end
 local dst = (w==sw and h==sh) and "object" or "cache:aul2_energy_out"
 if dst~="object" then obj.clearbuffer(dst,w,h) end
-obj.pixelshader("energy_shade",dst,src,constants,"copy","dot")
+_abpx(obj,"energy_shade",dst,src,constants,"copy","dot")
 if dst~="object" then obj.copybuffer("object",dst) end
+if _abgpu and _abgpu.render and _abgpu.render.present then _abgpu.render.present(obj) end
 
 @プラズマ弧
 --hidemenu
@@ -1879,6 +1901,10 @@ float4 ps_plasma_bolt(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -1936,19 +1962,23 @@ if mode == 0 then
     local ping, pong = "cache:aul2_pl_a", "cache:aul2_pl_b"
     obj.copybuffer(ping, "object")
     obj.copybuffer(pong, "object")
-    obj.pixelshader("ps_plasma_seed", ping, "object", { w, h, src_m, eth }, "copy", "dot")
+    _abpx(obj,"ps_plasma_seed", ping, "object", { w, h, src_m, eth }, "copy", "dot")
 
     -- Local JFA up to max(glow_r + namp + 16, 128) px reach (fast, zero external shader dependency)
     local reach = math.min(math.max(w, h), math.max(128, math.floor(glow_r * 2.5 + namp * 2.0)))
     local step_px = 1
     while step_px * 2 <= reach do step_px = step_px * 2 end
     local cur_src, cur_dst = ping, pong
-    while step_px >= 1 do
-        obj.pixelshader("ps_plasma_jfa", cur_dst, cur_src, { w, h, step_px, 0.0 }, "copy", "dot")
-        cur_src, cur_dst = cur_dst, cur_src
-        step_px = math.floor(step_px * 0.5)
+    if _abgpu and _abgpu.render and _abgpu.render.jump and _abgpu.render.jump(obj,"ps_plasma_jfa",pong,ping,w,h,step_px,false) then
+        cur_src = pong
+    else
+        while step_px >= 1 do
+            _abpx(obj,"ps_plasma_jfa", cur_dst, cur_src, { w, h, step_px, 0.0 }, "copy", "dot")
+            cur_src, cur_dst = cur_dst, cur_src
+            step_px = math.floor(step_px * 0.5)
+        end
     end
-    obj.pixelshader("ps_plasma_contour", "object", { "object", cur_src }, {
+    _ablast(obj,"ps_plasma_contour", "object", { "object", cur_src }, {
         w, h, cur_t, core_w, glow_r, inten, flick, nscale, namp, comp_m,
         cR, cG, cB, gR, gG, gB
     }, "copy", "clamp")
@@ -1991,7 +2021,7 @@ else
             end
         end
     end
-    obj.pixelshader("ps_plasma_bolt", "object", "object", {
+    _ablast(obj,"ps_plasma_bolt", "object", "object", {
         w, h, mode, cur_t,
         ax_v, ay_v, bx_v, by_v,
         core_w, glow_r, inten, flick,
@@ -3097,6 +3127,11 @@ float4 ps_relight25d_fallback(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _abcs = _abgpu and _abgpu.render and _abgpu.render.compute or function(o,...) return o.computeshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -3110,7 +3145,9 @@ local math_max   = math.max
 local DEG2RAD    = math.pi / 180.0
 
 local function load_aul2box()
-    local ok, mod = pcall(require, "aul2box")
+    local cached = package and package.loaded and package.loaded.aul2box
+    if type(cached) == "table" then return cached end
+local ok, mod = pcall(require, "aul2box")
     if ok and mod then return mod end
     local old_path = package.path
     local parent_path = old_path:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
@@ -3164,7 +3201,7 @@ local function locate_flare(w, h, sx, sy, slot)
     local span = (detect == 2) and safe_num(of_light_range, 8, 4096, 320) or 0
     local function probe(dst, src, pass, nx, ny)
         obj.clearbuffer(dst, nx, ny)
-        return obj.computeshader("cs_flare_source", dst, src,
+        return _abcs(obj,"cs_flare_source", dst, src,
             {w, h, sx, sy, cutoff, radius, span, pass}, nx, ny, 1) ~= false
     end
     local ok, done = pcall(function()
@@ -3268,7 +3305,7 @@ local function run_optical_flare(w, h, preset)
     elseif look == 3 then
         streak, ghost, chroma, halo = 0.64, 1.35, 2.4, 1.55
     end
-    obj.pixelshader("ps_optical_lens_flare", "object", detector and {"object", detector} or "object", {
+    _ablast(obj,"ps_optical_lens_flare", "object", detector and {"object", detector} or "object", {
         w, h, mode,
         0.5 + sx / w, 0.5 + sy / h, 0.5 + px / w, 0.5 + py / h,
         inten, sc_v, cr, cg, cb,
@@ -3376,7 +3413,7 @@ local function run_pbr_relight(w, h)
     end
 
     local lr, lg, lb = hex_to_rgb(lcol)
-    obj.pixelshader("ps_relight25d_fallback", "object", "object", {
+    _ablast(obj,"ps_relight25d_fallback", "object", "object", {
         w, h,
         safe_num(pbr_hscale, 0.0, 16.0, 4.0),
         safe_int(pbr_hmode, 0, 2, 0),
@@ -3406,7 +3443,7 @@ local function run_glow_relight(w, h)
             end
         end
         local tR, tG, tB = hex_to_rgb(af_tint)
-        obj.pixelshader("ps_anamorphic_flare", "object", "object", {
+        _ablast(obj,"ps_anamorphic_flare", "object", "object", {
             w, h,
             safe_num(af_int, 0.0, 4.0, 0.85),
             safe_num(af_thresh, 0.0, 2.0, 0.22),
@@ -3417,7 +3454,7 @@ local function run_glow_relight(w, h)
             0.0, 0.0
         }, "copy", "clamp")
     elseif sub == 2 then
-        obj.pixelshader("ps_planar_mirror_ripple", "object", "object", {
+        _ablast(obj,"ps_planar_mirror_ripple", "object", "object", {
             w, h,
             safe_num(ssr_my, 0.0, 100.0, 65.0) * 0.01,
             safe_num(ssr_angle, -45.0, 45.0, 0.0) * DEG2RAD,
@@ -3434,7 +3471,7 @@ local function run_glow_relight(w, h)
         if G and type(G.ssr_2d) == "function" then
             G.ssr_2d("object", "object", nil, {
                 w = w, h = h,
-                max_dist     = 160.0,
+                final_write = true, max_dist     = 160.0,
                 steps        = 28,
                 thickness    = 0.18,
                 roughness    = safe_num(ssr_rough, 0.0, 1.0, 0.22),
@@ -3700,6 +3737,10 @@ float4 ps_light3d_cone_vis(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and l3_kind ~= 0 and l3_vis ~= 0 then
@@ -4007,7 +4048,7 @@ if l3_vis and l3_vis ~= 0 then
             if type(obj.setoption) == "function" then obj.setoption("blend", "none") end
         end
     else
-        obj.pixelshader("ps_light3d_cone_vis", "object", "object", {
+        _ablast(obj,"ps_light3d_cone_vis", "object", "object", {
             w, h, kind, inten,
             cr, cg, cb, dx,
             dy, cone_d * DEG2RAD, soft_v, vlen_v,
@@ -4288,6 +4329,9 @@ float4 ps_material3d_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_cos   = math.cos
@@ -4489,19 +4533,20 @@ for i = 1, 8 do
     end
 end
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 if B and B.bus and B.bus.stamp_render then
     local bus_info = B.bus.raw()
     bus_info.material_info = bus_info.material_info or {}
@@ -4514,4 +4559,5 @@ if B and B.bus and B.bus.stamp_render then
         colors={ch(light.r)*65536+ch(light.g)*256+ch(light.b),safe_num(m3_shcol,0,16777215,0),safe_num(m3_gtint,0,16777215,16777215)}
     }, obj)
 end
-obj.pixelshader("ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+_ablast(obj,"ps_material3d_lit", "object", { "object", bg_tex }, cb, "copy", "clamp")

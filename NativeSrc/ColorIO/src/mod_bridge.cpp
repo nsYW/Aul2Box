@@ -49,6 +49,21 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     SCIO_MOD_TRY
     ColorGpuCommand cmd{};
     cmd.op                 = ColorOp::AcesLogGrade;
+    if (Args::typed(p) && p->get_param_num && p->get_param_num() == 3 &&
+        p->get_param_type(0) == PARAM_TYPE::STRING) {
+        const int look = clamp_i(arg_i(p, 2, 0), 0, 3);
+        cmd.aces.look_only = static_cast<uint32_t>(look + 1);
+        cmd.aces.lut_strength = clamp_f(arg_f(p, 1, 1.0f), 0.0f, 1.0f);
+        if (look == 0) {
+            cmd.aces.lut_path = utf8_to_wide(arg_s(p, 0).c_str());
+            if (cmd.aces.lut_path.empty()) {
+                if (p->push_result_int) p->push_result_int(0);
+                return;
+            }
+        }
+        push_enqueued(p, cmd);
+        return;
+    }
     cmd.aces.idt_mode      = clamp_i(arg_i(p, 0,  0), 0, 9);
     cmd.aces.odt_mode      = clamp_i(arg_i(p, 1,  2), 0, static_cast<int>(kMaxOdtMode));
     cmd.aces.exposure_ev   = clamp_f(arg_f(p, 2,  0.0f), -12.0f, 12.0f);
@@ -89,6 +104,9 @@ void mod_prepare_aces_grade(SCRIPT_MODULE_PARAM* p) {
     cmd.aces.offset_b      = clamp_f(arg_f(p, 39, 0.0f), -1.0f, 1.0f);
     cmd.aces.offset_master = clamp_f(arg_f(p, 40, 0.0f), -1.0f, 1.0f);
     // Missing peak on pre-v2 calls retains automatic HDR. Explicit numbers are literal.
+    cmd.measure_graded = arg_i(p,46,0)!=0;
+    cmd.scopes.use_oklab_vector = arg_i(p,47,0)!=0;
+    cmd.scopes.is_linear_in = cmd.aces.odt_mode==0;
     cmd.aces.legacy_peak   = arg_i(p, 45, 0) != 0;
     cmd.aces.peak_nits     = clamp_f(arg_f(p, 41, 1000.0f), 100.0f, 10000.0f);
 
@@ -145,7 +163,9 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "has_opt_bus",
         "has_shared_depth",
         "has_shared_flow",
-        "zero_copy_hdr"
+        "zero_copy_hdr",
+        "has_direct_look",
+        "has_graded_scopes"
     };
     int vals[] = {
         static_cast<int>(kApiVersion),
@@ -167,8 +187,11 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         bus.has_opt_memory_bus ? 1 : 0,
         (bus.has_3d_depth || bus.has_ai_depth) ? 1 : 0,
         bus.has_comp_flow ? 1 : 0,
+        1,
+        Args::typed(p) ? 1 : 0,
         1
     };
+    static_assert(sizeof(vals) / sizeof(vals[0]) == sizeof(kKeys) / sizeof(kKeys[0]));
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     SCIO_MOD_CATCH(p)
 }

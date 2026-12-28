@@ -385,7 +385,7 @@ def build_tier(
             _copy_required(script_dir / "aul2box.lua", stage / "Script" / "aul2box.lua")
             _copy_required(script_dir / "aul2box_core.mod2", stage / "Script" / "aul2box_core.mod2")
             _copy_required(script_dir / "@Aul2Box_Shader.anm2", stage / "Script" / "@Aul2Box_Shader.anm2")
-            for sub in ("[Aul2Box_Pack]", "[ExEdit_Plus]"):
+            for sub in ("[Aul2Box_Pack]", "[ExEdit_Plus]", "[GfxCore]"):
                 _copy_script_dir(repo_root, stage, sub)
             _copy_langs(repo_root, stage, ("GfxCore", "Aul2Box_Pack", "ExEdit_Plus"))
 
@@ -422,9 +422,11 @@ def build_tier(
             _copy_required(script_dir / "aul2box.lua", stage / "Script" / "aul2box.lua")
             _copy_required(script_dir / "aul2box_core.mod2", stage / "Script" / "aul2box_core.mod2")
             _copy_required(script_dir / "@Aul2Box_Shader.anm2", stage / "Script" / "@Aul2Box_Shader.anm2")
-            for sub in ("[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]"):
+            audio = Path("[Aul2Box_Pack]") / "@Aul2Box_Audio.anm2"
+            _copy_required(script_dir / audio, stage / "Script" / audio)
+            for sub in ("[GfxCore]", "[PerfOpt]", "[Mesh3D]", "[SmartFX]", "[ParticleFX]", "[CompKit]", "[ColorIO]", "[TextVec]"):
                 _copy_script_dir(repo_root, stage, sub)
-            _copy_langs(repo_root, stage, ("GfxCore", "PerfOpt", "Aul2Box_Plugins"))
+            _copy_langs(repo_root, stage, ("GfxCore", "PerfOpt", "Aul2Box_Plugins", "Aul2Box_Pack"))
 
             pkg_name = f"Aul2Box Studio {version} — All {aux_count} Native .aux2 Hubs & Core Engine"
             pkg_info = (
@@ -442,8 +444,9 @@ def build_tier(
                 f"- Unified Core: Script/aul2box.lua, Script/aul2box_core.mod2, Script/@Aul2Box_Shader.anm2 "
                 f"({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"- All {stats.companion_scripts} companion scripts: "
-                f"[PerfOpt], [Mesh3D], [SmartFX], [ParticleFX], [CompKit], [ColorIO], [TextVec]\n"
-                f"- Language/{{Default,English,简体中文,한국어}}.{{GfxCore,PerfOpt,Aul2Box_Plugins}}.aul2\n"
+                f"[GfxCore], [PerfOpt], [Mesh3D], [SmartFX], [ParticleFX], [CompKit], [ColorIO], [TextVec]\n"
+                f"- AudioKit panel: Script/[Aul2Box_Pack]/@Aul2Box_Audio.anm2\n"
+                f"- Language/{{Default,English,简体中文,한국어}}.{{GfxCore,PerfOpt,Aul2Box_Plugins,Aul2Box_Pack}}.aul2\n"
             )
 
         elif tier == "Complete":

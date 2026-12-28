@@ -30,11 +30,12 @@ struct D3D11TestDevice {
     bool debug_layer = false;
     bool software = false;
 
-    bool create(bool force_warp) {
+    bool create(bool force_warp, bool request_debug=true) {
         constexpr D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
         for (auto driver : { D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP }) {
             if (force_warp && driver != D3D_DRIVER_TYPE_WARP) continue;
             for (bool debug : { true, false }) {
+                if (debug && !request_debug) continue;
                 D3D_FEATURE_LEVEL fl{};
                 const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | (debug ? D3D11_CREATE_DEVICE_DEBUG : 0);
                 if (FAILED(D3D11CreateDevice(nullptr, driver, nullptr, flags, levels, 2, D3D11_SDK_VERSION,

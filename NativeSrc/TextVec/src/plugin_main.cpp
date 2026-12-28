@@ -3,6 +3,8 @@
 #include "gpu_renderer.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace textvec {
 
 std::atomic<DWORD> g_host_version{ 0 };
@@ -187,10 +189,10 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&textvec::g_filter_svg_lottie);
-            host->register_filter_plugin(&textvec::g_filter_mtsdf_text);
-            host->register_filter_plugin(&textvec::g_filter_shape_layer);
-            host->register_filter_plugin(&textvec::g_filter_dispatch);
+            host->register_filter_plugin(aul2box::automatic_output<textvec::g_filter_svg_lottie>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<textvec::g_filter_mtsdf_text>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<textvec::g_filter_shape_layer>(ver));
+            host->register_filter_plugin(aul2box::automatic_dispatch<textvec::g_filter_dispatch>(ver));
         }
 
         if (host->register_clear_cache_handler) {

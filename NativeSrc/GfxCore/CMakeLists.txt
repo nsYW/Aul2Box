@@ -7,6 +7,20 @@ add_library(GfxCore SHARED
     GfxCore.def
 )
 
+# Compile the same script sources for the native path and the built-in fallback.
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+file(GLOB_RECURSE SCRIPT_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/Script/*.anm2" "${CMAKE_SOURCE_DIR}/Script/*.obj2"
+    "${CMAKE_SOURCE_DIR}/Script/*.scn2" "${CMAKE_SOURCE_DIR}/Script/*.cam2"
+    "${CMAKE_SOURCE_DIR}/Script/*.tra2")
+set(SCRIPT_PACK "${CMAKE_CURRENT_BINARY_DIR}/shaders/generated/script_shaders.inc")
+add_custom_command(OUTPUT "${SCRIPT_PACK}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/Tools/compile_script_shaders.py"
+            --fxc "${FXC_EXECUTABLE}" --out "${SCRIPT_PACK}"
+    DEPENDS "${CMAKE_SOURCE_DIR}/Tools/compile_script_shaders.py" ${SCRIPT_SOURCES}
+    VERBATIM)
+target_sources(GfxCore PRIVATE "${SCRIPT_PACK}")
+
 if(GFXCORE_AVX2)
     aul2_mark_avx2_sources(${GFXCORE_AVX2})
 endif()

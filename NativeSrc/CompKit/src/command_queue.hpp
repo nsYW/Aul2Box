@@ -36,6 +36,15 @@ struct RetimeMoshParams {
     float block_size    = 1.0f;
     float motion_thresh = 0.25f;
     bool  reset_mosh    = false;
+    int   motion_profile = 0; // 0..75, see flow_retime_mosh.hlsl
+    int   frame_plus_one = 0; // outer script clock, zero uses FILTER_PROC_VIDEO
+    float pan_x = 0, pan_y = 0, angle = 0, zoom = 0;
+    float center_x = 0, center_y = 0;
+    float mix = 1, ramp = 0, speed = 1, amplitude = 12, cycles = 2, phase = 0;
+    int seed = 1, tile = 32, hold = 3, donor_layer = 0;
+    int duration = 0;
+    // Set only in the synchronous filter callback, never by the queued script.
+    ID3D11Texture2D* donor = nullptr;
 };
 
 struct SvgfParams {

@@ -97,7 +97,7 @@ for name in pairs(panels) do
     if not changed then missing[#missing+1] = name end
 end
 assert(#missing == 0, "unchanged: "..table.concat(missing,","))
-assert(count == 37, "panel coverage changed: "..count)
+assert(count == 38, "panel coverage changed: "..count)
 return count.." motion panels passed preset output, handle and slot equivalence, visibility and clock tests"
 """
 

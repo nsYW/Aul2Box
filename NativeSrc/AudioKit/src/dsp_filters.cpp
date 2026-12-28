@@ -472,7 +472,7 @@ bool proc_denoise(FILTER_PROC_AUDIO* audio) {
 FILTER_PLUGIN_TABLE g_filter_eq = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
     L"AudioKit Parametric EQ & Tilt",
-    L"AudioKit",
+    L"GfxCore",
     L"AudioKit 8-Band Fully Parametric Swept RBJ EQ (Bell/Shelf/HPF/LPF, Zero-Click Smoothing) & Tilt v1.0.0",
     g_eq_items,
     nullptr,
@@ -484,7 +484,7 @@ FILTER_PLUGIN_TABLE g_filter_eq = {
 FILTER_PLUGIN_TABLE g_filter_dynamics = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
     L"AudioKit Dynamics & LUFS",
-    L"AudioKit",
+    L"GfxCore",
     L"AudioKit 3-Band LR4 Multiband Comp, Cross-Track Sidechain Ducking, EBU R128 LUFS & O(1) 4x True-Peak Limiter v1.0.0",
     g_dyn_items,
     nullptr,
@@ -496,7 +496,7 @@ FILTER_PLUGIN_TABLE g_filter_dynamics = {
 FILTER_PLUGIN_TABLE g_filter_reverb = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
     L"AudioKit Hadamard FDN Reverb",
-    L"AudioKit",
+    L"GfxCore",
     L"AudioKit 8-Ch Hadamard FDN & Zero-Latency Partitioned FFT Convolution Reverb (WAV IR + Procedural Presets) v1.0.0",
     g_rev_items,
     nullptr,
@@ -508,7 +508,7 @@ FILTER_PLUGIN_TABLE g_filter_reverb = {
 FILTER_PLUGIN_TABLE g_filter_pitch_vocal = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
     L"AudioKit Pitch & Vocal Tools",
-    L"AudioKit",
+    L"GfxCore",
     L"AudioKit WSOLA Pitch Shifter, Band-Selective Mid/Side Vocal Isolation/Karaoke & Sub-Bass Exciter v1.0.0",
     g_pv_items,
     nullptr,
@@ -520,7 +520,7 @@ FILTER_PLUGIN_TABLE g_filter_pitch_vocal = {
 FILTER_PLUGIN_TABLE g_filter_denoise = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
     L"AudioKit Spectral De-Noise",
-    L"AudioKit",
+    L"GfxCore",
     L"AudioKit STFT Ephraim-Malah Decision-Directed Wiener Spectral De-Noise & Minimum-Statistics Tracker v1.0.0",
     g_denoise_items,
     nullptr,

@@ -10,7 +10,11 @@ local function finite(x, lo, hi, fallback)
     return math.max(lo,math.min(hi,x))
 end
 obj.setfont("MS UI Gothic",finite(hex_size,1,256,34),finite(hex_type,0,4,3),0xffffff,0)
-obj.load("text",string.format("0x%06x",math.floor(finite(hex_color,0,16777215,16777215))))
+local loaded = obj.load("text",string.format("0x%06x",math.floor(finite(hex_color,0,16777215,16777215))))
+if loaded ~= false and obj.w > 0 and obj.h > 0 then
+    local ok, B = pcall(require, "aul2box")
+    if ok and type(B) == "table" and B.render and B.render.present then B.render.present(obj) end
+end
 
 @旧図形
 --information:Aul2Box Classic | Film icon, pointer, house, table and teacup

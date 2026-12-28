@@ -1,7 +1,12 @@
 #include "common_gfxcore.hpp"
 #include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/automatic_output.hpp"
+#include "../../PublicSDK/aul2box_bus.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/gfxcore_render.hpp"
+#include <cstdint>
+#include <cwchar>
 
 // Zero-Copy HDR .auf2 Filters hosted inside GfxCore.aux2:
 //  1. GfxCore::Dispatch          (Hidden Lua-to-GPU zero-copy dispatch bridge, FLAG_HIDEMENU gated >= 2011000)
@@ -16,13 +21,20 @@ FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.
 FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
 void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
 
-int32_t parse_dispatch_token() noexcept {
-    if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
+int32_t parse_dispatch_token(const wchar_t* text) noexcept {
+    if (text && *text) {
+        // A normal final GPU command is token@effect_id. The registered
+        // dispatch adapter owns its final presentation and receipt.
+        uint32_t token=0;
+        int64_t owner=0;
+        if (aul2box::read_final_owner(text,token,owner)) return static_cast<int32_t>(token);
         wchar_t* endp = nullptr;
-        long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        long long parsed = std::wcstoll(text, &endp, 0);
+        if (endp != text && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        // A malformed string command must never consume a stale track token.
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -31,13 +43,52 @@ int32_t parse_dispatch_token() noexcept {
     return 0;
 }
 
+int64_t parse_present_id(const wchar_t* text) noexcept {
+    if (*text<L'1' || *text>L'9') return 0;
+    int64_t id=0;
+    for (; *text; ++text) {
+        if (*text<L'0' || *text>L'9') return 0;
+        const int digit=*text-L'0';
+        if (id>(INT64_MAX-digit)/10) return 0;
+        id=id*10+digit;
+    }
+    return id;
+}
+
+bool finish_script_output(FILTER_PROC_VIDEO* video,int64_t effect_id) {
+    if (!effect_id || !video->set_image_data ||
+        g_host_version.load(std::memory_order_relaxed)<2011800) return true;
+    // Both entry points use the same final-effect ownership checks. The
+    // running callback already owns the provider module for this call.
+    auto* api=GfxCore_GetRenderAPI(1,sizeof(GfxCoreRenderAPIv1));
+    if (api) {
+        if (!api->finish_script || !api->finish_script(video,effect_id)) return true;
+    } else {
+        using Finish = bool (*)(FILTER_PROC_VIDEO*,int64_t) noexcept;
+        auto finish=aul2box_bus::resolve_symbol<Finish>(
+            aul2box_bus::kModMesh3D,"Mesh3D_FinishScriptV1");
+        if (!finish || finish(video,effect_id)) return true;
+    }
+    // A nested obj.effect can return to the caller's draw. Suppress the
+    // duplicate only after the final draw was accepted.
+    const PIXEL_RGBA empty{};
+    video->set_image_data(&empty,1,1);
+    return false;
+}
+
 bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     AU2_FILTER_TRY
-    if (!video || !video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
+    if (!video) return true;
+    const wchar_t* text=g_disp_token_str.value;
+    constexpr wchar_t prefix[]=L"present@";
+    constexpr size_t prefix_len=sizeof(prefix)/sizeof(*prefix)-1;
+    if (text && std::wcsncmp(text,prefix,prefix_len)==0)
+        return finish_script_output(video,parse_present_id(text+prefix_len));
+    if (!video->get_image_texture2d || !g_cmd_queue || !g_gpu_engine) {
         return true;
     }
 
-    int32_t tok = parse_dispatch_token();
+    int32_t tok = parse_dispatch_token(text);
     if (tok <= 0) {
         return true;
     }
@@ -48,6 +99,37 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
         return true;
     }
 
+    if (cmd.op==GpuOp::ScriptShader) {
+        // All results remain private until the last copy. A rejected pass
+        // can still execute through Script2 with the original input.
+        if (cmd.shader && g_gpu_engine->execute_script(video,*cmd.shader)) {
+            receipt.complete(true);
+            // Only an explicitly final object pass may present. No extra
+            // obj.effect invocation and no change to the project's effects.
+            return finish_script_output(video,cmd.shader->final_effect);
+        }
+        return true;
+    }
+
+    if (cmd.op==GpuOp::TileBatch || cmd.op==GpuOp::SpriteBatch) {
+        if (!cmd.quads || cmd.quads->empty() || g_host_version.load(std::memory_order_relaxed)<2011500) return true;
+        const int n=static_cast<int>(cmd.quads->size());
+        const auto type=VERTEX_TYPE::QUAD_TEXTURE;
+        if (cmd.op==GpuOp::SpriteBatch) {
+            if (video->draw_poly_to_resource &&
+                video->draw_poly_to_resource(L"tempbuffer",type,cmd.quads->data(),n,L"object"))
+                receipt.complete(true);
+            return true;
+        }
+        if (!video->draw_poly || (video->object && video->object->is_filter_object())) return true;
+        if (!video->draw_poly(type,cmd.quads->data(),n,L"object")) return true;
+        receipt.complete(true);
+        if (video->set_default_anchor && video->object)
+            video->set_default_anchor(video->object->width,video->object->height);
+        // The script suppresses its normal object output once the batch is drawn.
+        return false;
+    }
+
     ID3D11Texture2D* tex = video->get_image_texture2d();
     if (!tex) {
         return true;
@@ -55,7 +137,11 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
     int frame = (video->object) ? video->object->frame : 0;
     receipt.status = aul2_dispatch::failed;
-    receipt.complete(g_gpu_engine->execute_command(tex, frame, cmd));
+    const bool rendered=g_gpu_engine->execute_command(tex, frame, cmd);
+    // A missing AudioKit, busy context or exhausted scratch pool leaves
+    // the input untouched. Let the script use its own pixel shader.
+    if (!rendered && cmd.op==GpuOp::Spectrum) receipt.status=aul2_dispatch::unavailable;
+    else receipt.complete(rendered);
     return true;
     AU2_FILTER_CATCH(true)
 }

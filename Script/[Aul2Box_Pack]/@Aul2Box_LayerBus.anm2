@@ -193,18 +193,24 @@ float4 ps_lb_delay_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and type(mod) == "table" then return mod end
-    local dir = obj.getinfo("script_path") or ""
-    local saved = package.path
-    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-    ok, mod = pcall(require, "aul2box")
-    package.path = saved
-    if ok and type(mod) == "table" then return mod end
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 local motion = ease_mode and ease_mode ~= 0 and function(u)
     return B.motion_ease(obj,u,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
 end
@@ -547,7 +553,7 @@ for k = k_from, k_to, k_step do
     local need_upscale = (tap_snap ~= nil and (tap_snap.w ~= w or tap_snap.h ~= h))
     if has_ps and (math_abs(hue_step) > 1e-4 or tint_amt > 1e-4 or need_upscale) then
         if need_upscale then obj.clearbuffer("object", w, h) end
-        obj.pixelshader("ps_lb_delay_tint", "object", src_buf, {
+        _abpx(obj,"ps_lb_delay_tint", "object", src_buf, {
             hue_step * k, tr, tg, tb, tint_amt * frac, 1.0, 1.0, 0.0
         }, "copy", "clamp")
     else
@@ -840,6 +846,10 @@ float4 ps_lb_buf_diff(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and bf_op == 5 and bf_stretch ~= 0 then
@@ -1060,7 +1070,7 @@ local function read_ring_image(rslot, target_f, dest)
         local proxy = "cache:aul2_ring_proxy"
         if not has_ps or not upload_rgba_copy(proxy, snap) then return nil end
         obj.clearbuffer(dest, snap.orig_w, snap.orig_h)
-        obj.pixelshader("ps_lb_buf_blend", dest, {dest, proxy}, {0, 1, 0, 0}, "copy", "clamp")
+        _abpx(obj,"ps_lb_buf_blend", dest, {dest, proxy}, {0, 1, 0, 0}, "copy", "clamp")
     elseif not upload_rgba_copy(dest, snap) then return nil end
     return hit
 end
@@ -1089,7 +1099,7 @@ if op == 8 then
     elseif kind <= 7 then
         local mix = safe_clamp(bf_mix, 0, 100, 100) * 0.01
         if has_ps and mix > 0 then
-            obj.pixelshader("ps_lb_buf_blend", "object", {"object", first}, {kind-1, mix, 0, 0}, "copy", "clamp")
+            _ablast(obj,"ps_lb_buf_blend", "object", {"object", first}, {kind-1, mix, 0, 0}, "copy", "clamp")
         end
         return
     end
@@ -1116,7 +1126,7 @@ elseif op == 1 then
 elseif op == 2 then
     local meta = Bus.render_buffer(obj, slot)
     if meta and has_ps then
-        obj.pixelshader("ps_lb_buf_blend", "object", { "object", meta.name }, { bmode, opac, 0.0, 0.0 }, "copy", "clamp")
+        _ablast(obj,"ps_lb_buf_blend", "object", { "object", meta.name }, { bmode, opac, 0.0, 0.0 }, "copy", "clamp")
     end
     return
 elseif op == 4 then
@@ -1185,7 +1195,7 @@ elseif op == 6 then
     local srcA = ok1 and "cache:aul2_ring_cmp_a" or "object"
     local srcB = ok2 and "cache:aul2_ring_cmp_b" or "object"
     if has_ps then
-        obj.pixelshader("ps_lb_buf_diff", "object", { srcA, srcB }, { dmode, dth, dopac, 0.0 }, "copy", "clamp")
+        _ablast(obj,"ps_lb_buf_diff", "object", { srcA, srcB }, { dmode, dth, dopac, 0.0 }, "copy", "clamp")
     elseif ok1 then
         obj.copybuffer("object", srcA)
     end
@@ -1338,13 +1348,11 @@ local math_min   = math.min
 local math_sqrt  = math.sqrt
 local RAD2DEG    = 180.0 / math.pi
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -1756,6 +1764,10 @@ float4 ps_lb_frame_diff(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
@@ -1886,7 +1898,7 @@ end
 
 if has_ps then
     local gr, gg, gb = hex_rgb01(fd_col)
-    obj.pixelshader("ps_lb_frame_diff", "object", { "object", has_prev and "cache:aul2_lb_prev" or "object" }, {
+    _abpx(obj,"ps_lb_frame_diff", "object", { "object", has_prev and "cache:aul2_lb_prev" or "object" }, {
         math_floor(safe_clamp(fd_metric, 0, 3, 2)), safe_clamp(fd_gain, 0.5, 20.0, 4.5),
         safe_clamp(fd_th, 0.0, 60.0, 6.0) * 0.01, safe_clamp(fd_soft, 0.5, 50.0, 8.0) * 0.01,
         math_floor(safe_clamp(fd_out, 0, 3, 2)), gr, gg, gb
@@ -1908,7 +1920,7 @@ if has_ps then
         end
         if has_acc then
             obj.copybuffer("cache:aul2_lb_curd", "object")
-            obj.pixelshader("ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
+            _abpx(obj,"ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_acc" }, {
                 a_decay, bgr, bgg, bgb, 0.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
@@ -1920,7 +1932,7 @@ if has_ps then
         end
         if bg_on then
             obj.copybuffer("cache:aul2_lb_curd", "object")
-            obj.pixelshader("ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
+            _ablast(obj,"ps_lb_frame_diff_acc", "object", { "cache:aul2_lb_curd", "cache:aul2_lb_curd" }, {
                 0.0, bgr, bgg, bgb, 1.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
@@ -1950,17 +1962,20 @@ end
 --track@dm_parent_slot:親スロット(0:自身),0,16,0,1
 --check@dm_grprot:グループ回転,0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and type(mod) == "table" then return mod end
-    local dir = obj.getinfo("script_path") or ""
-    local saved = package.path
-    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-    ok, mod = pcall(require, "aul2box")
-    package.path = saved
-    if ok and type(mod) == "table" then return mod end
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 return B.individual_delay(obj, {
     dm_delay = dm_delay, dm_order = dm_order, dm_rev = dm_rev, dm_comp = dm_comp,
     dm_rand = dm_rand, dm_wob = dm_wob, dm_wper = dm_wper, dm_seed = dm_seed,

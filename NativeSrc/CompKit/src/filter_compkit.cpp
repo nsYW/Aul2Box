@@ -133,10 +133,327 @@ FILTER_ITEM_TRACK  g_rt_block   = { L"Macroblock Size",   1.0,  1.0,  32.0, 1.0 
 FILTER_ITEM_TRACK  g_rt_thresh  = { L"Motion Threshold",  0.25, 0.0,  8.0,  0.05   };
 FILTER_ITEM_CHECK  g_rt_reset   = { L"Reset Datamosh",    false                    };
 
-void* g_retime_items[] = {
-    &g_rt_mode, &g_rt_blend, &g_rt_advect, &g_rt_refresh,
-    &g_rt_block, &g_rt_thresh, &g_rt_reset, nullptr
+FILTER_ITEM_SELECT::ITEM rt_group_opts[] = {
+    { L"Flow and transforms", 0 },
+    { L"Vector offset and lens", 1 },
+    { L"Random blocks", 2 },
+    { L"Spatial weighting", 3 },
+    { L"Average and accumulate", 4 },
+    { L"Mirror vectors", 5 },
+    { L"Directional sweep", 6 },
+    { L"Sine waves", 7 },
+    { L"Taper and quadrature", 8 },
+    { L"Swap motion", 9 },
+    { nullptr, 0 }
 };
+FILTER_ITEM_SELECT g_rt_group = { L"Mosh family", 0, rt_group_opts };
+FILTER_ITEM_SELECT::ITEM rt_path_opts[] = {
+    { L"Follow flow", 0 },
+    { L"Translate history", 1 },
+    { L"Rotate history", 2 },
+    { L"Scale history", 3 },
+    { L"Pan + spin + zoom", 4 },
+    { L"Reverse flow", 5 },
+    { L"Hold history", 6 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_profile = { L"Motion field", 0, rt_path_opts };
+FILTER_ITEM_SELECT::ITEM rt_offset_opts[] = {
+    { L"Add XY to flow", 0 },
+    { L"Vertical motion", 1 },
+    { L"Horizontal motion", 2 },
+    { L"Pulsing zoom", 3 },
+    { L"Shear history", 4 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_offset = { L"Offset type", 0, rt_offset_opts };
+FILTER_ITEM_SELECT::ITEM rt_scatter_opts[] = {
+    { L"Scattered tiles", 0 },
+    { L"Horizontal runs", 1 },
+    { L"Column drops", 2 },
+    { L"Burst clusters", 3 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_scatter = { L"Block pattern", 0, rt_scatter_opts };
+FILTER_ITEM_SELECT::ITEM rt_space_opts[] = {
+    { L"X gradient", 0 },
+    { L"X gradient only", 1 },
+    { L"Y gradient", 2 },
+    { L"Y gradient only", 3 },
+    { L"Inverse X gradient", 4 },
+    { L"Inverse X only", 5 },
+    { L"Inverse Y gradient", 6 },
+    { L"Inverse Y only", 7 },
+    { L"XY gradients", 8 },
+    { L"Inverse XY gradients", 9 },
+    { L"X and inverse Y", 10 },
+    { L"Y and inverse X", 11 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_space = { L"Spatial mask", 0, rt_space_opts };
+FILTER_ITEM_SELECT::ITEM rt_average_opts[] = {
+    { L"Mean of X and Y", 0 },
+    { L"Mean of past 3", 1 },
+    { L"Mean of past 5", 2 },
+    { L"Mean of past 10", 3 },
+    { L"Mean of past 15", 4 },
+    { L"Mean with 1 adjacent", 5 },
+    { L"Mean with 2 adjacent", 6 },
+    { L"Mean with 3 adjacent", 7 },
+    { L"Mean with 4 adjacent", 8 },
+    { L"Add past 3", 9 },
+    { L"Add past 5", 10 },
+    { L"Add past 10", 11 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_average = { L"Vector filter", 0, rt_average_opts };
+FILTER_ITEM_SELECT::ITEM rt_mirror_opts[] = {
+    { L"Reflect entire field", 0 },
+    { L"Copy left half", 1 },
+    { L"Copy right half", 2 },
+    { L"Copy upper half", 3 },
+    { L"Copy lower half", 4 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_mirror = { L"Mirror source", 0, rt_mirror_opts };
+FILTER_ITEM_SELECT::ITEM rt_sweep_opts[] = {
+    { L"Sweep right", 0 },
+    { L"Sweep left", 1 },
+    { L"Sweep down", 2 },
+    { L"Sweep up", 3 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_sweep = { L"Sweep direction", 0, rt_sweep_opts };
+FILTER_ITEM_SELECT::ITEM rt_sine_opts[] = {
+    { L"Middle X", 0 },
+    { L"Middle X without Y", 1 },
+    { L"Middle Y", 2 },
+    { L"Middle Y without X", 3 },
+    { L"Outer X", 4 },
+    { L"Outer X without Y", 5 },
+    { L"Outer Y", 6 },
+    { L"Outer Y without X", 7 },
+    { L"Outer half-wave X", 8 },
+    { L"Outer half-wave X without Y", 9 },
+    { L"Outer half-wave Y", 10 },
+    { L"Outer half-wave Y without X", 11 },
+    { L"Oscillating X", 12 },
+    { L"Oscillating X without Y", 13 },
+    { L"Oscillating Y", 14 },
+    { L"Oscillating Y without X", 15 },
+    { L"Oscillating XY", 16 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_sine = { L"Sine shape", 0, rt_sine_opts };
+FILTER_ITEM_SELECT::ITEM rt_wave_opts[] = {
+    { L"Right taper 1", 0 },
+    { L"Left taper 1", 1 },
+    { L"Both taper 1", 2 },
+    { L"Right taper 2", 3 },
+    { L"Left taper 2", 4 },
+    { L"Both taper 2", 5 },
+    { L"Both taper 3", 6 },
+    { L"Cos X and sin Y", 7 },
+    { L"Sin X and cos Y", 8 },
+    { nullptr, 0 }
+};
+FILTER_ITEM_SELECT g_rt_wave = { L"Wave shape", 0, rt_wave_opts };
+FILTER_ITEM_TRACK g_rt_pan_x = { L"Pan X (px/frame)", 12, -1024, 1024, 0.01 };
+FILTER_ITEM_TRACK g_rt_pan_y = { L"Pan Y (px/frame)", 0, -1024, 1024, 0.01 };
+FILTER_ITEM_TRACK g_rt_angle = { L"Spin (deg/frame)", 2, -180, 180, 0.01 };
+FILTER_ITEM_TRACK g_rt_zoom = { L"Zoom (%/frame)", 3, -80, 200, 0.01 };
+FILTER_ITEM_TRACK g_rt_center_x = { L"Pivot X (px)", 0, -8192, 8192, 0.01 };
+FILTER_ITEM_TRACK g_rt_center_y = { L"Pivot Y (px)", 0, -8192, 8192, 0.01 };
+FILTER_ITEM_TRACK g_rt_flow_gate = { L"Flow threshold", 0.25, 0, 8, 0.01 };
+FILTER_ITEM_TRACK g_rt_push_x = { L"Extra X (px)", 12, -1024, 1024, 0.01 };
+FILTER_ITEM_TRACK g_rt_push_y = { L"Extra Y (px)", 8, -1024, 1024, 0.01 };
+FILTER_ITEM_TRACK g_rt_pulse = { L"Zoom amplitude (%)", 3, -80, 200, 0.01 };
+FILTER_ITEM_TRACK g_rt_pulse_speed = { L"Pulse rate (Hz)", 1, -30, 30, 0.01 };
+FILTER_ITEM_TRACK g_rt_pulse_phase = { L"Pulse phase (deg)", 0, -360, 360, 0.1 };
+FILTER_ITEM_TRACK g_rt_offset_gate = { L"Offset threshold", 0.25, 0, 8, 0.01 };
+FILTER_ITEM_TRACK g_rt_tile = { L"Tile size (px)", 32, 1, 512, 1 };
+FILTER_ITEM_TRACK g_rt_hold = { L"Pattern hold (frames)", 3, 1, 120, 1 };
+FILTER_ITEM_TRACK g_rt_seed = { L"Block seed", 1, 0, 999999, 1 };
+FILTER_ITEM_TRACK g_rt_distance = { L"Scatter distance (px)", 24, -512, 512, 0.1 };
+FILTER_ITEM_TRACK g_rt_spacing = { L"Neighbor spacing (px)", 16, 1, 512, 1 };
+FILTER_ITEM_TRACK g_rt_amplitude = { L"Wave displacement (px)", 12, -512, 512, 0.1 };
+FILTER_ITEM_TRACK g_rt_cycles = { L"Wave count", 2, 0.01, 64, 0.01 };
+FILTER_ITEM_TRACK g_rt_speed = { L"Wave rate (Hz)", 1, -30, 30, 0.01 };
+FILTER_ITEM_TRACK g_rt_phase = { L"Wave phase (deg)", 0, -360, 360, 0.1 };
+FILTER_ITEM_TRACK g_rt_gate_all = { L"Vector threshold", 0.25, 0, 8, 0.01 };
+FILTER_ITEM_TRACK g_rt_ramp = { L"Acceleration (%)", 0, -100, 100, 0.1 };
+FILTER_ITEM_TRACK g_rt_mix = { L"Mosh blend (%)", 100, 0, 100, 0.1 };
+
+using RtOp = FILTER_ITEM_HIDE_RULE::OPERATOR;
+FILTER_ITEM_HIDE_RULE rt_rules[] = {
+    { L"Blend T", L"Mode", RtOp::NOT_EQUAL, 0 },
+    { L"Advect Scale", L"Mode", RtOp::EQUAL, 0 },
+    { L"Mosh Refresh", L"Mode", RtOp::EQUAL, 0 },
+    { L"Macroblock Size", L"Mode", RtOp::NOT_EQUAL, 2 },
+    { L"Motion Threshold", L"Mode", RtOp::NOT_EQUAL, 2 },
+    { L"Reset Datamosh", L"Mode", RtOp::EQUAL, 0 },
+    { L"Mosh family", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Motion field", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Motion field", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Offset type", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Offset type", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Block pattern", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Block pattern", L"Mosh family", RtOp::NOT_EQUAL, 2 },
+    { L"Spatial mask", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Spatial mask", L"Mosh family", RtOp::NOT_EQUAL, 3 },
+    { L"Vector filter", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Vector filter", L"Mosh family", RtOp::NOT_EQUAL, 4 },
+    { L"Mirror source", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Mirror source", L"Mosh family", RtOp::NOT_EQUAL, 5 },
+    { L"Sweep direction", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Sweep direction", L"Mosh family", RtOp::NOT_EQUAL, 6 },
+    { L"Sine shape", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Sine shape", L"Mosh family", RtOp::NOT_EQUAL, 7 },
+    { L"Wave shape", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Wave shape", L"Mosh family", RtOp::NOT_EQUAL, 8 },
+    { L"Pan X (px/frame)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pan X (px/frame)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Pan X (px/frame)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Pan X (px/frame)", L"Motion field", RtOp::EQUAL, 2 },
+    { L"Pan X (px/frame)", L"Motion field", RtOp::EQUAL, 3 },
+    { L"Pan X (px/frame)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Pan X (px/frame)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Pan Y (px/frame)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pan Y (px/frame)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Pan Y (px/frame)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Pan Y (px/frame)", L"Motion field", RtOp::EQUAL, 2 },
+    { L"Pan Y (px/frame)", L"Motion field", RtOp::EQUAL, 3 },
+    { L"Pan Y (px/frame)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Pan Y (px/frame)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Spin (deg/frame)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Spin (deg/frame)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Spin (deg/frame)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Spin (deg/frame)", L"Motion field", RtOp::EQUAL, 1 },
+    { L"Spin (deg/frame)", L"Motion field", RtOp::EQUAL, 3 },
+    { L"Spin (deg/frame)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Spin (deg/frame)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Zoom (%/frame)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Zoom (%/frame)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Zoom (%/frame)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Zoom (%/frame)", L"Motion field", RtOp::EQUAL, 1 },
+    { L"Zoom (%/frame)", L"Motion field", RtOp::EQUAL, 2 },
+    { L"Zoom (%/frame)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Zoom (%/frame)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Pivot X (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pivot X (px)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Pivot X (px)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Pivot X (px)", L"Motion field", RtOp::EQUAL, 1 },
+    { L"Pivot X (px)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Pivot X (px)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Pivot Y (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pivot Y (px)", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Pivot Y (px)", L"Motion field", RtOp::EQUAL, 0 },
+    { L"Pivot Y (px)", L"Motion field", RtOp::EQUAL, 1 },
+    { L"Pivot Y (px)", L"Motion field", RtOp::EQUAL, 5 },
+    { L"Pivot Y (px)", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Flow threshold", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Flow threshold", L"Mosh family", RtOp::NOT_EQUAL, 0 },
+    { L"Flow threshold", L"Motion field", RtOp::EQUAL, 1 },
+    { L"Flow threshold", L"Motion field", RtOp::EQUAL, 2 },
+    { L"Flow threshold", L"Motion field", RtOp::EQUAL, 3 },
+    { L"Flow threshold", L"Motion field", RtOp::EQUAL, 4 },
+    { L"Flow threshold", L"Motion field", RtOp::EQUAL, 6 },
+    { L"Extra X (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Extra X (px)", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Extra X (px)", L"Offset type", RtOp::EQUAL, 1 },
+    { L"Extra X (px)", L"Offset type", RtOp::EQUAL, 3 },
+    { L"Extra Y (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Extra Y (px)", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Extra Y (px)", L"Offset type", RtOp::EQUAL, 2 },
+    { L"Extra Y (px)", L"Offset type", RtOp::EQUAL, 3 },
+    { L"Zoom amplitude (%)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Zoom amplitude (%)", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Zoom amplitude (%)", L"Offset type", RtOp::NOT_EQUAL, 3 },
+    { L"Pulse rate (Hz)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pulse rate (Hz)", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Pulse rate (Hz)", L"Offset type", RtOp::NOT_EQUAL, 3 },
+    { L"Pulse phase (deg)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pulse phase (deg)", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Pulse phase (deg)", L"Offset type", RtOp::NOT_EQUAL, 3 },
+    { L"Offset threshold", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Offset threshold", L"Mosh family", RtOp::NOT_EQUAL, 1 },
+    { L"Offset threshold", L"Offset type", RtOp::GREATER, 2 },
+    { L"Tile size (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Tile size (px)", L"Mosh family", RtOp::NOT_EQUAL, 2 },
+    { L"Pattern hold (frames)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Pattern hold (frames)", L"Mosh family", RtOp::NOT_EQUAL, 2 },
+    { L"Block seed", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Block seed", L"Mosh family", RtOp::NOT_EQUAL, 2 },
+    { L"Scatter distance (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Scatter distance (px)", L"Mosh family", RtOp::NOT_EQUAL, 2 },
+    { L"Neighbor spacing (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Neighbor spacing (px)", L"Mosh family", RtOp::NOT_EQUAL, 4 },
+    { L"Neighbor spacing (px)", L"Vector filter", RtOp::LESS, 5 },
+    { L"Neighbor spacing (px)", L"Vector filter", RtOp::GREATER, 8 },
+    { L"Wave displacement (px)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Wave displacement (px)", L"Mosh family", RtOp::LESS, 6 },
+    { L"Wave displacement (px)", L"Mosh family", RtOp::GREATER, 8 },
+    { L"Wave count", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Wave count", L"Mosh family", RtOp::LESS, 7 },
+    { L"Wave count", L"Mosh family", RtOp::GREATER, 8 },
+    { L"Wave rate (Hz)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Wave rate (Hz)", L"Mosh family", RtOp::LESS, 6 },
+    { L"Wave rate (Hz)", L"Mosh family", RtOp::GREATER, 8 },
+    { L"Wave phase (deg)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Wave phase (deg)", L"Mosh family", RtOp::LESS, 6 },
+    { L"Wave phase (deg)", L"Mosh family", RtOp::GREATER, 8 },
+    { L"Vector threshold", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Vector threshold", L"Mosh family", RtOp::LESS, 3 },
+    { L"Acceleration (%)", L"Mode", RtOp::NOT_EQUAL, 1 },
+    { L"Mosh blend (%)", L"Mode", RtOp::NOT_EQUAL, 1 },
+};
+void* g_retime_items[] = {
+    &g_rt_mode, &g_rt_blend, &g_rt_advect, &g_rt_refresh, &g_rt_block,
+    &g_rt_thresh, &g_rt_reset, &g_rt_group, &g_rt_profile, &g_rt_offset,
+    &g_rt_scatter, &g_rt_space, &g_rt_average, &g_rt_mirror, &g_rt_sweep,
+    &g_rt_sine, &g_rt_wave, &g_rt_pan_x, &g_rt_pan_y, &g_rt_angle,
+    &g_rt_zoom, &g_rt_center_x, &g_rt_center_y, &g_rt_flow_gate, &g_rt_push_x,
+    &g_rt_push_y, &g_rt_pulse, &g_rt_pulse_speed, &g_rt_pulse_phase, &g_rt_offset_gate,
+    &g_rt_tile, &g_rt_hold, &g_rt_seed, &g_rt_distance, &g_rt_spacing,
+    &g_rt_amplitude, &g_rt_cycles, &g_rt_speed, &g_rt_phase, &g_rt_gate_all,
+    &g_rt_ramp, &g_rt_mix, &rt_rules[0], &rt_rules[1], &rt_rules[2],
+    &rt_rules[3], &rt_rules[4], &rt_rules[5], &rt_rules[6], &rt_rules[7],
+    &rt_rules[8], &rt_rules[9], &rt_rules[10], &rt_rules[11], &rt_rules[12],
+    &rt_rules[13], &rt_rules[14], &rt_rules[15], &rt_rules[16], &rt_rules[17],
+    &rt_rules[18], &rt_rules[19], &rt_rules[20], &rt_rules[21], &rt_rules[22],
+    &rt_rules[23], &rt_rules[24], &rt_rules[25], &rt_rules[26], &rt_rules[27],
+    &rt_rules[28], &rt_rules[29], &rt_rules[30], &rt_rules[31], &rt_rules[32],
+    &rt_rules[33], &rt_rules[34], &rt_rules[35], &rt_rules[36], &rt_rules[37],
+    &rt_rules[38], &rt_rules[39], &rt_rules[40], &rt_rules[41], &rt_rules[42],
+    &rt_rules[43], &rt_rules[44], &rt_rules[45], &rt_rules[46], &rt_rules[47],
+    &rt_rules[48], &rt_rules[49], &rt_rules[50], &rt_rules[51], &rt_rules[52],
+    &rt_rules[53], &rt_rules[54], &rt_rules[55], &rt_rules[56], &rt_rules[57],
+    &rt_rules[58], &rt_rules[59], &rt_rules[60], &rt_rules[61], &rt_rules[62],
+    &rt_rules[63], &rt_rules[64], &rt_rules[65], &rt_rules[66], &rt_rules[67],
+    &rt_rules[68], &rt_rules[69], &rt_rules[70], &rt_rules[71], &rt_rules[72],
+    &rt_rules[73], &rt_rules[74], &rt_rules[75], &rt_rules[76], &rt_rules[77],
+    &rt_rules[78], &rt_rules[79], &rt_rules[80], &rt_rules[81], &rt_rules[82],
+    &rt_rules[83], &rt_rules[84], &rt_rules[85], &rt_rules[86], &rt_rules[87],
+    &rt_rules[88], &rt_rules[89], &rt_rules[90], &rt_rules[91], &rt_rules[92],
+    &rt_rules[93], &rt_rules[94], &rt_rules[95], &rt_rules[96], &rt_rules[97],
+    &rt_rules[98], &rt_rules[99], &rt_rules[100], &rt_rules[101], &rt_rules[102],
+    &rt_rules[103], &rt_rules[104], &rt_rules[105], &rt_rules[106], &rt_rules[107],
+    &rt_rules[108], &rt_rules[109], &rt_rules[110], &rt_rules[111], &rt_rules[112],
+    &rt_rules[113], &rt_rules[114], &rt_rules[115], &rt_rules[116], &rt_rules[117],
+    &rt_rules[118], &rt_rules[119],
+    nullptr
+};
+
+// Borrowed textures are valid only during this FILTER_PROC_VIDEO call.
+static void bind_mosh_source(FILTER_PROC_VIDEO* video, RetimeMoshParams& p) {
+    if (p.mode != 1) return;
+    if (p.duration <= 0 && video->object) p.duration = video->object->frame_total;
+    if (p.motion_profile != 75 || g_host_version.load(std::memory_order_relaxed) < 2011500) return;
+    if (p.donor_layer > 0 && video->get_image_resource_texture2d)
+        p.donor = video->get_image_resource_texture2d(L"cache:aul2_mosh_donor");
+    else if (p.donor_layer == 0 && video->get_framebuffer_texture2d)
+        p.donor = video->get_framebuffer_texture2d();
+}
 
 bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     SCOMP_FILTER_TRY
@@ -151,8 +468,35 @@ bool proc_video_retime_mosh(FILTER_PROC_VIDEO* video) {
     cmd.retime.advect_scale  = safe_finite_f(g_rt_advect.value, 1.2f);
     cmd.retime.refresh_rate  = safe_finite_f(g_rt_refresh.value, 0.04f);
     cmd.retime.block_size    = safe_finite_f(g_rt_block.value, 1.0f);
-    cmd.retime.motion_thresh = safe_finite_f(g_rt_thresh.value, 0.25f);
-    cmd.retime.reset_mosh    = g_rt_reset.value;
+    const int family = clamp_i(g_rt_group.value,0,9);
+    const int profiles[] = {
+        clamp_i(g_rt_profile.value,0,6), 7+clamp_i(g_rt_offset.value,0,4),
+        12+clamp_i(g_rt_scatter.value,0,3), 16+clamp_i(g_rt_space.value,0,11),
+        28+clamp_i(g_rt_average.value,0,11), 40+clamp_i(g_rt_mirror.value,0,4),
+        45+clamp_i(g_rt_sweep.value,0,3), 49+clamp_i(g_rt_sine.value,0,16),
+        66+clamp_i(g_rt_wave.value,0,8), 75
+    };
+    auto& p = cmd.retime;
+    p.motion_profile = profiles[family];
+    p.motion_thresh = safe_finite_f(p.mode != 1 ? g_rt_thresh.value :
+        family == 0 ? g_rt_flow_gate.value : family == 1 ? g_rt_offset_gate.value : g_rt_gate_all.value, .25f);
+    p.reset_mosh = g_rt_reset.value;
+    p.pan_x = safe_finite_f(family == 1 ? g_rt_push_x.value : g_rt_pan_x.value, 12.f);
+    p.pan_y = safe_finite_f(family == 1 ? g_rt_push_y.value : g_rt_pan_y.value, 0.f);
+    p.angle = safe_finite_f(g_rt_angle.value, 2.f);
+    p.zoom = safe_finite_f(family == 1 ? g_rt_pulse.value : g_rt_zoom.value, 3.f);
+    p.center_x = family == 0 ? safe_finite_f(g_rt_center_x.value, 0.f) : 0.f;
+    p.center_y = family == 0 ? safe_finite_f(g_rt_center_y.value, 0.f) : 0.f;
+    p.mix = safe_finite_f(g_rt_mix.value, 100.f)*.01f;
+    p.ramp = safe_finite_f(g_rt_ramp.value, 0.f)*.01f;
+    p.speed = safe_finite_f(family == 1 ? g_rt_pulse_speed.value : g_rt_speed.value, 1.f);
+    p.phase = safe_finite_f(family == 1 ? g_rt_pulse_phase.value : g_rt_phase.value, 0.f);
+    p.cycles = safe_finite_f(g_rt_cycles.value, 2.f);
+    p.amplitude = safe_finite_f(family == 2 ? g_rt_distance.value : g_rt_amplitude.value, 12.f);
+    p.seed = static_cast<int>(safe_finite_f(g_rt_seed.value,1.f));
+    p.tile = static_cast<int>(safe_finite_f(family == 4 ? g_rt_spacing.value : g_rt_tile.value,32.f));
+    p.hold = static_cast<int>(safe_finite_f(g_rt_hold.value,3.f));
+    bind_mosh_source(video,p);
 
     const int frame = video->object ? video->object->frame : 0;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
@@ -804,6 +1148,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     const uint64_t inst_key = derive_instance_key(video, 0x10ULL + static_cast<uint64_t>(cmd.op));
     receipt.status = aul2_dispatch::failed;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
+    if (cmd.op == CompOp::FlowRetimeMosh) bind_mosh_source(video, cmd.retime);
     receipt.complete(g_gpu_engine->execute_command(tex, inst_key, frame, derive_fps(video), cmd));
     return true;
     SCOMP_FILTER_CATCH(true)
@@ -814,7 +1159,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_rsmb = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit RSMB Motion Blur",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit McGuire 2012 Multi-Scale TileMax + NeighborMax Optical-Flow RSMB Motion Blur v1.0.0",
     g_rsmb_items,
     &proc_video_rsmb,
@@ -826,7 +1171,7 @@ FILTER_PLUGIN_TABLE g_filter_rsmb = {
 FILTER_PLUGIN_TABLE g_filter_retime_mosh = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Flow Retime & Datamosh",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit True Bidirectional Optical-Flow Occlusion-Aware Retime & Velocity Datamosh v1.0.0",
     g_retime_items,
     &proc_video_retime_mosh,
@@ -838,7 +1183,7 @@ FILTER_PLUGIN_TABLE g_filter_retime_mosh = {
 FILTER_PLUGIN_TABLE g_filter_svgf = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Temporal Denoise & Deflicker",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Motion-Compensated SVGF Temporal Denoise & Zero-Stall Async Deflicker v1.0.0",
     g_svgf_items,
     &proc_video_svgf,
@@ -850,7 +1195,7 @@ FILTER_PLUGIN_TABLE g_filter_svgf = {
 FILTER_PLUGIN_TABLE g_filter_stabilizer = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Planar Stabilizer",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Zero-Stall Triple-Buffered Async 6-DOF Affine/Homography + One-Euro Stabilizer v1.0.0",
     g_stab_items,
     &proc_video_stabilizer,
@@ -862,7 +1207,7 @@ FILTER_PLUGIN_TABLE g_filter_stabilizer = {
 FILTER_PLUGIN_TABLE g_filter_ibk = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit IBK Pro Chroma Keyer",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Auto Clean-Plate IBK Keyer w/ Oklab Despill, Edge-Extend & Separable Gaussian Light-Wrap v1.0.0",
     g_ibk_items,
     &proc_video_ibk,
@@ -874,7 +1219,7 @@ FILTER_PLUGIN_TABLE g_filter_ibk = {
 FILTER_PLUGIN_TABLE g_filter_bezier_roto = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Bezier Roto Mask",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit 8-Shape Multi-Spline Cubic Bezier Roto w/ Boolean Ops, Per-Edge Feather & Planar Track Link v1.0.0",
     g_roto_items,
     &proc_video_bezier_roto,
@@ -886,7 +1231,7 @@ FILTER_PLUGIN_TABLE g_filter_bezier_roto = {
 FILTER_PLUGIN_TABLE g_filter_planar_track = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit 4-Point Planar Tracker",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit GPU Pyramid LK + Cauchy IRLS 8-DOF Homography 4-Point Perspective Planar Tracker v1.0.0",
     g_pt_items,
     &proc_video_planar_track,
@@ -898,7 +1243,7 @@ FILTER_PLUGIN_TABLE g_filter_planar_track = {
 FILTER_PLUGIN_TABLE g_filter_optical_flares = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Optical Flares",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Physically-Based Multi-Element HDR Optical Flares w/ Lens Dirt v1.0.0",
     g_flare_items,
     &proc_video_optical_flares,
@@ -908,7 +1253,7 @@ FILTER_PLUGIN_TABLE g_filter_optical_flares = {
 FILTER_PLUGIN_TABLE g_filter_z_defocus = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit Z-Defocus",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Multi-Layer Depth-Peel Polygonal CoC Z-Defocus w/ Tile Dilation & Cat's-Eye Vignetting v1.0.0",
     g_zdef_items,
     &proc_video_z_defocus,
@@ -918,7 +1263,7 @@ FILTER_PLUGIN_TABLE g_filter_z_defocus = {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"CompKit::Dispatch",
-    L"CompKit",
+    L"GfxCore",
     L"CompKit Zero-Copy HDR Temporal & Compositing Script Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,

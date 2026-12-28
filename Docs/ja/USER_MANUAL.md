@@ -209,6 +209,14 @@ Aul2Box はサードパーティ製エンコード・デコード・フィルタ
 - **フィルタ群**：`CompKit RSMB Motion Blur`、`CompKit Flow Retime & Datamosh`、`CompKit Temporal Denoise & Deflicker`、`CompKit Planar Stabilizer`（＋`prepare_planar_track`）、`CompKit IBK Pro Chroma Keyer`、`CompKit Bezier Roto Mask`、`CompKit Optical Flares`、`CompKit Z-Defocus`。
 - **バス入出力**：`CompKit_GetLastFlowSRV` ＆ `Aul2AovMeta` を供給し、Z-Defocus で深度＆STBN、ラプラシアン融合で `SmartFX` Matte を消費。
 
+##### Datamosh モーション変形
+
+「信号グリッチ」で「デジタル崩壊」→「Datamosh モーション変形」を選び、「アルゴリズム分類」を切り替えます。ブロック状の崩れには一つ上のメニューで「Datamosh ブロック崩壊」を選びます。どちらもデコード済みの画像を処理し、元ファイルを変更しません。
+
+- 動画で「位置による重み付け」「平均と加算」「動きの反転コピー」を試せます。過去3、5、10、15フレームの平均は動きベクトルを対象にします。シーク後は動画の再生位置から1フレーム前の画像を取得します。サイズが異なる場合や取得できない場合は現在の画像から履歴を作ります。リセットを解除すると効果が再開します。
+- 静止画にも平行移動、回転、ズーム、ランダムブロック、スイープ、波形が使えます。「原画復元%」を下げると残像が長く続きます。「効果の混合率」を0にしても履歴は更新されます。
+- 「別の映像から動きを転写」では、スクリプトの「動きのレイヤー」に別のレイヤー番号を指定します。0なら合成済みの背景を使います。単体のネイティブフィルタは背景を使います。
+
 #### 8. `ColorIO.aux2`（ACES 2.0 調色・GPU スコープ・ネイティブ HDR I/O）
 - **コア機能**：64-bit FP16 リニアカラーパイプライン。**ACES 2.0**・**`.cube` 3D LUT**（`ColorIO_GetLut3DSRV` 共有）・10 種シネマ Log/HDR IDT・Bradford WB・LGG・6 扇区カーブ・7 種 ODT・4 系統 LDS GPU スコープ、および **OpenEXR ZIP 圧縮＋多層 AOV**（`set_exr_aov_layer` / `list_exr_layers`）無劣化 HDR 入出力。
 - **入口**：ドッキングパネル **`ColorIO Video Scopes`**、フィルタ `ColorIO ACES & Log Grading` / `ColorIO GPU Scopes`、ネイティブ入出力 **`.exr`（Half/Float・ZIP/RLE・多層 AOV）・`.hdr`/`.pic`・`.pfm`**（`HF64` 精度保持）。

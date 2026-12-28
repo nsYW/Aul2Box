@@ -1,6 +1,8 @@
 #pragma once
+#include "../../PublicSDK/gfxcore_render_api.h"
 
 #include "common_gfxcore.hpp"
+#include <d3d11_1.h>
 #include "command_queue.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
@@ -28,6 +30,7 @@ public:
     static constexpr uint32_t kShaderCount       = 13;
     static constexpr uint32_t kDynamicCbBytes    = 4096;
 
+    bool execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pass, const GfxCorePassV1* raw=nullptr);
     GpuEngine() = default;
     ~GpuEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
 
@@ -242,6 +245,17 @@ private:
         ID3D11ShaderResourceView* hal_inner_srv = nullptr,
         ID3D11ShaderResourceView* hal_outer_srv = nullptr);
 
+    struct ScriptState {
+        // Keep the private binding state only. Never retain a host context
+        // or any host texture between invocations. Reset on device change.
+        bool tried_isolation=false;
+        Microsoft::WRL::ComPtr<ID3DDeviceContextState> isolated;
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> vertex;
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> samplers[6];
+        std::unordered_map<int,Microsoft::WRL::ComPtr<ID3D11PixelShader>> pixel;
+        std::unordered_map<int,Microsoft::WRL::ComPtr<ID3D11ComputeShader>> compute;
+    } scripts_;
     mutable std::mutex m_gpu_mtx;
     mutable std::mutex m_lut_cpu_mtx;
 

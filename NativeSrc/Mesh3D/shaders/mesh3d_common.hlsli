@@ -87,6 +87,7 @@ cbuffer CBMaterial : register(b2) {
     float4 g_emissive_alpha;
     float4 g_wire_color;
     uint4  g_mat_flags;          // x=albedo, y=normal, z=bit0:mr|bit1:occlusion, w=emissive
+    float4 g_detail;             // x=cloth sheen, y=object-space bump
 };
 
 struct BoneDualQuat {
@@ -119,6 +120,7 @@ struct MainVSOut {
     float2 uv            : TEXCOORD3;
     float4 light_pos     : TEXCOORD4;
     float4 view_depth_p  : TEXCOORD5;
+    float3 object_pos    : TEXCOORD6;
     float4 color         : COLOR0;
 };
 

@@ -27,6 +27,10 @@ LPCWSTR tr_ui(LPCWSTR key) noexcept {
     return key;
 }
 
+bool dock_visible(HWND hwnd) noexcept {
+    return IsWindowVisible(hwnd) && !IsIconic(GetAncestor(hwnd, GA_ROOT));
+}
+
 void fill_rect_solid(HDC dc, const RECT& rc, COLORREF col) noexcept {
     HBRUSH br = CreateSolidBrush(col);
     if (br) {
@@ -59,21 +63,44 @@ void draw_progress_bar(HDC dc, const RECT& rc, double ratio, COLORREF fill_col) 
 
 void draw_sparkline_series(
     HDC dc, const RECT& gr, const std::array<float, TelemetrySnapshot::kSparklineCount>& series,
-    size_t len, float y_max, COLORREF col, int width_px) noexcept {
-    if (len < 2) return;
+    size_t len, float y_max, COLORREF col, int width_px, bool skip_missing = false) noexcept {
+    if (!len) return;
     const int gw = (std::max)(static_cast<int>(gr.right - gr.left), 1);
     const int gh = (std::max)(static_cast<int>(gr.bottom - gr.top), 1);
     HPEN lpen = CreatePen(PS_SOLID, width_px, col);
     HGDIOBJ op = SelectObject(dc, lpen);
+    bool connected = false;
     for (size_t i = 0; i < len; ++i) {
-        int px = gr.left + static_cast<int>((static_cast<double>(i) / static_cast<double>(TelemetrySnapshot::kSparklineCount - 1)) * gw);
+        if (skip_missing && series[i] <= 0.0f) {
+            connected = false;
+            continue;
+        }
+        int px = gr.left + static_cast<int>((static_cast<double>(i) / static_cast<double>(TelemetrySnapshot::kSparklineCount - 1)) * (gw - 1));
         float v = std::clamp(series[i], 0.0f, y_max);
         int py = gr.bottom - 1 - static_cast<int>((v / y_max) * static_cast<float>(gh - 2));
-        if (i == 0) MoveToEx(dc, px, py, nullptr);
-        else        LineTo(dc, px, py);
+        if (!connected) {
+            MoveToEx(dc, px, py, nullptr);
+            SetPixelV(dc, px, py, col);
+            connected = true;
+        } else LineTo(dc, px, py);
     }
     SelectObject(dc, op);
     if (lpen) DeleteObject(lpen);
+}
+
+void format_rank(wchar_t (&out)[48], const TelemetrySnapshot& snap, const PluginTelemetryRecord& pl, bool gpu) {
+    if (!pl.calls || (gpu && !pl.has_gpu_time)) {
+        out[0] = L'—';
+        out[1] = L'\0';
+        return;
+    }
+    const double cost = gpu ? pl.gpu_ema_ms : pl.cpu_ema_ms;
+    unsigned rank = 1;
+    for (const auto& other : snap.plugins) {
+        if (!other.calls || (gpu && !other.has_gpu_time)) continue;
+        if ((gpu ? other.gpu_ema_ms : other.cpu_ema_ms) > cost) ++rank;
+    }
+    std::swprintf(out, 48, L"#%u  %.3f", rank, cost);
 }
 
 }
@@ -213,6 +240,7 @@ bool PerfDockPanel::create_and_register(HOST_APP_TABLE* host) {
 }
 
 void PerfDockPanel::shutdown() {
+    s_visible.store(false, std::memory_order_relaxed);
     HWND hwnd = m_hwnd;
     if (hwnd && IsWindow(hwnd)) {
         KillTimer(hwnd, kTimerId);
@@ -280,6 +308,10 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_ERASEBKGND:
             return 1;
 
+        case WM_SHOWWINDOW:
+            s_visible.store(wp != 0 && lp != SW_PARENTCLOSING, std::memory_order_relaxed);
+            break;
+
         case WM_SIZE:
             layout_buttons(LOWORD(lp), HIWORD(lp));
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -288,7 +320,9 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_TIMER:
             if (wp == kTimerId) {
                 if (g_mem_gov) g_mem_gov->poll(false);
-                if (IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
+                const bool visible = dock_visible(hwnd);
+                s_visible.store(visible, std::memory_order_relaxed);
+                if (visible) {
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
             }
@@ -319,6 +353,7 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         case WM_PAINT:
+            s_visible.store(dock_visible(hwnd), std::memory_order_relaxed);
             on_paint(hwnd);
             return 0;
 
@@ -327,6 +362,7 @@ LRESULT PerfDockPanel::handle_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
 
         case WM_DESTROY:
+            s_visible.store(false, std::memory_order_relaxed);
             KillTimer(hwnd, kTimerId);
             return 0;
 
@@ -381,7 +417,7 @@ void PerfDockPanel::on_paint(HWND hwnd) {
         HGDIOBJ old_f = SelectObject(mem_dc, m_font_title);
         SetTextColor(mem_dc, kColText);
         RECT tr{ pad, y, W - sc(142), y + sc(24) };
-        DrawTextW(mem_dc, L"PerfOpt Performance Monitor v2", -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr_ui(kWindowTitle), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         COLORREF badge_col = kColGreen;
         const wchar_t* badge_txt = L"OK";
@@ -392,28 +428,35 @@ void PerfDockPanel::on_paint(HWND hwnd) {
         fill_rect_solid(mem_dc, br, badge_col);
         SelectObject(mem_dc, m_font_mono);
         SetTextColor(mem_dc, RGB(12, 16, 22));
-        wchar_t fps_buf[64];
-        std::swprintf(fps_buf, 64, L"%ls | %.0f FPS", badge_txt, tsnap.fps_est);
-        DrawTextW(mem_dc, fps_buf, -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        wchar_t samples[64];
+        std::swprintf(samples, 64, L"%ls | N=%llu", badge_txt, static_cast<unsigned long long>(tsnap.total_samples));
+        DrawTextW(mem_dc, samples, -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(mem_dc, old_f);
     }
 
     y = sc(72);
 
-    // Card 1: Dual Hardware GPU ms (Green) + CPU ms (Cyan) Frame Sparkline
+    // Reports are individual calls, not completed video frames.
     {
         const int card_h = sc(92);
         RECT card{ pad, y, W - pad, y + card_h };
         draw_card(mem_dc, card);
 
         HGDIOBJ old_f = SelectObject(mem_dc, m_font_mono);
-        SetTextColor(mem_dc, kColGreen);
-        wchar_t hdr[180];
-        std::swprintf(hdr, 180, L"GPU %.2fms (P95 %.2f) | CPU %.2fms (P95 %.2f)",
-                      tsnap.ema_gpu_ms, tsnap.p95_gpu_ms,
-                      tsnap.ema_us * 0.001, tsnap.p95_us * 0.001);
-        RECT hr{ card.left + sc(8), card.top + sc(5), card.right - sc(8), card.top + sc(20) };
-        DrawTextW(mem_dc, hdr, -1, &hr, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        const int mid = (card.left + card.right) / 2;
+        for (int col = 0; col < 2; ++col) {
+            const bool gpu = col == 1;
+            const wchar_t* label = gpu ? L"GPU" : L"CPU";
+            const double p95 = gpu ? tsnap.p95_gpu_ms : tsnap.p95_us * 0.001;
+            wchar_t hdr[96];
+            if (gpu ? tsnap.total_gpu_samples != 0 && tsnap.p95_gpu_ms > 0.0 : tsnap.total_samples != 0)
+                std::swprintf(hdr, 96, L"%ls %.3f ms  P95 %.3f", label, gpu ? tsnap.ema_gpu_ms : tsnap.ema_us * 0.001, p95);
+            else
+                std::swprintf(hdr, 96, L"%ls —", label);
+            SetTextColor(mem_dc, gpu ? kColGreen : kColCyan);
+            RECT hr{ gpu ? mid : card.left + sc(8), card.top + sc(5), gpu ? card.right - sc(8) : mid, card.top + sc(20) };
+            DrawTextW(mem_dc, hdr, -1, &hr, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
 
         RECT gr{ card.left + sc(8), card.top + sc(23), card.right - sc(8), card.bottom - sc(8) };
         fill_rect_solid(mem_dc, gr, RGB(14, 18, 25));
@@ -440,14 +483,97 @@ void PerfDockPanel::on_paint(HWND hwnd) {
 
         const int line_w = sc(1) > 1 ? 2 : 1;
         draw_sparkline_series(mem_dc, gr, tsnap.sparkline_ms,     tsnap.sparkline_len,     y_max, kColCyan,  line_w);
-        draw_sparkline_series(mem_dc, gr, tsnap.gpu_sparkline_ms, tsnap.gpu_sparkline_len, y_max, kColGreen, line_w);
+        draw_sparkline_series(mem_dc, gr, tsnap.gpu_sparkline_ms, tsnap.gpu_sparkline_len, y_max, kColGreen, line_w, true);
 
         SelectObject(mem_dc, old_f);
         y += card_h + sc(8);
     }
 
-    // Card 2: DXGI VRAM Budget, IDXGIDevice3::Trim & Cooperative Bus Status
+    // Rank CPU and GPU independently, using the rolling cost per call.
     {
+        const int row_h = sc(16);
+        const int max_card_h = sc(10) + row_h * (2 + std::clamp(static_cast<int>(tsnap.plugins.size()), 1, 10));
+        RECT card{ pad, y, W - pad, (std::min)(y + max_card_h, H - pad) };
+        if (card.bottom >= card.top + sc(56)) {
+            draw_card(mem_dc, card);
+            HGDIOBJ old_f = SelectObject(mem_dc, m_font_ui);
+            const int x = card.left + sc(8);
+            const int width = card.right - sc(8) - x;
+            int ry = card.top + sc(4);
+            auto cell = [&](int left, int right, const wchar_t* text, COLORREF color, bool align_right = false) {
+                if (right <= left || left >= width) return;
+                RECT area{ x + left, ry, x + (std::min)(right, width), ry + row_h };
+                SetTextColor(mem_dc, color);
+                DrawTextW(mem_dc, text, -1, &area, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
+                          DT_NOPREFIX | (align_right ? DT_RIGHT : DT_LEFT));
+            };
+            cell(0, width, tr_ui(L"Time per call (EMA) · #1 is slowest"), kColText);
+            ry += row_h + sc(1);
+            const int name_w = (std::min)(sc(92), width / 4);
+            const int time_w = (std::min)(sc(78), (width - name_w) / 3);
+            const int cpu_x = name_w;
+            const int gpu_x = cpu_x + time_w;
+            const int hint_x = gpu_x + time_w + sc(5);
+            const int calls_x = hint_x + sc(74);
+            const int mem_x = calls_x + sc(55);
+            const int rb_x = mem_x + sc(60);
+            cell(0, name_w, tr_ui(L"Plugin"), kColMuted);
+            cell(cpu_x, gpu_x, L"CPU ms", kColCyan, true);
+            cell(gpu_x, hint_x - sc(5), L"GPU ms", kColGreen, true);
+            cell(hint_x, calls_x, tr_ui(L"Longer stage"), kColMuted);
+            cell(calls_x, mem_x, tr_ui(L"Calls"), kColMuted, true);
+            cell(mem_x, rb_x, L"VRAM MB", kColMuted, true);
+            cell(rb_x, width, tr_ui(L"Readbacks"), kColMuted, true);
+            ry += row_h;
+
+            if (tsnap.plugins.empty()) cell(0, width, tr_ui(L"Waiting for samples"), kColMuted);
+            for (const auto& pl : tsnap.plugins) {
+                if (ry + row_h > card.bottom - sc(3)) break;
+                const std::wstring name = utf8_to_wide(pl.name.c_str());
+                cell(0, name_w, name.c_str(), pl.calls ? kColText : kColMuted);
+                wchar_t cpu[48], gpu[48], calls[32], mb[32], readbacks[32];
+                format_rank(cpu, tsnap, pl, false);
+                format_rank(gpu, tsnap, pl, true);
+                std::swprintf(calls, 32, L"%llu", static_cast<unsigned long long>(pl.calls));
+                std::swprintf(mb, 32, L"%.1f", pl.vram_kb / 1024.0);
+                std::swprintf(readbacks, 32, L"%llu", static_cast<unsigned long long>(pl.readbacks));
+
+                const wchar_t* hint = L"—";
+                COLORREF hint_color = kColMuted;
+                // An asynchronous GPU report may come from an older dispatch.
+                // Require a sustained, material difference before hinting at a bottleneck.
+                if (pl.gpu_reports >= 3) {
+                    if (pl.cpu_ema_ms > pl.gpu_ema_ms * 1.25) {
+                        hint = L"CPU";
+                        hint_color = kColCyan;
+                    } else if (pl.gpu_ema_ms > pl.cpu_ema_ms * 1.25) {
+                        hint = L"GPU";
+                        hint_color = kColGreen;
+                    } else {
+                        hint = tr_ui(L"Similar");
+                    }
+                } else if (pl.has_gpu_time) {
+                    hint = tr_ui(L"Sampling");
+                } else if (pl.calls) {
+                    hint = tr_ui(L"No GPU data");
+                }
+                cell(hint_x, calls_x, hint, hint_color);
+                SelectObject(mem_dc, m_font_mono);
+                cell(cpu_x, gpu_x, cpu, pl.calls ? kColCyan : kColMuted, true);
+                cell(gpu_x, hint_x - sc(5), gpu, pl.has_gpu_time ? kColGreen : kColMuted, true);
+                cell(calls_x, mem_x, calls, kColText, true);
+                cell(mem_x, rb_x, mb, kColText, true);
+                cell(rb_x, width, readbacks, pl.readbacks ? kColAmber : kColMuted, true);
+                SelectObject(mem_dc, m_font_ui);
+                ry += row_h;
+            }
+            SelectObject(mem_dc, old_f);
+            y = card.bottom + sc(8);
+        }
+    }
+
+    // Card 3: DXGI VRAM Budget, IDXGIDevice3::Trim & Cooperative Bus Status
+    if (y + sc(84) < H - pad) {
         const int card_h = sc(84);
         RECT card{ pad, y, W - pad, y + card_h };
         draw_card(mem_dc, card);
@@ -489,51 +615,6 @@ void PerfDockPanel::on_paint(HWND hwnd) {
         y += card_h + sc(8);
     }
 
-    // Card 3: Per-Plugin Hardware GPU ms, CPU ms & VRAM Consumption Table
-    {
-        const int max_card_h = sc(168);
-        RECT card{ pad, y, W - pad, (std::min)(y + max_card_h, H - sc(92)) };
-        if (card.bottom > card.top + sc(40)) {
-            draw_card(mem_dc, card);
-            HGDIOBJ old_f = SelectObject(mem_dc, m_font_mono);
-            SetTextColor(mem_dc, kColCyan);
-            RECT hr{ card.left + sc(8), card.top + sc(5), card.right - sc(8), card.top + sc(21) };
-            DrawTextW(mem_dc, L"Plugin       GPU ms  CPU ms  VRAM MB  Calls", -1, &hr, DT_LEFT | DT_SINGLELINE);
-
-            int ry = card.top + sc(23);
-            const int row_h = sc(15);
-            if (tsnap.plugins.empty()) {
-                SetTextColor(mem_dc, kColMuted);
-                RECT er{ card.left + sc(8), ry, card.right - sc(8), ry + row_h };
-                DrawTextW(mem_dc, L"(Awaiting registered plugins / GPU telemetry)", -1, &er, DT_LEFT | DT_SINGLELINE);
-            } else {
-                for (size_t i = 0; i < tsnap.plugins.size() && ry + row_h <= card.bottom - sc(4); ++i) {
-                    const auto& pl = tsnap.plugins[i];
-                    COLORREF rcol = kColText;
-                    if (pl.readbacks > 0)       rcol = kColAmber;
-                    else if (pl.has_gpu_time)   rcol = kColGreen;
-                    else if (!pl.bus_registered) rcol = kColMuted;
-                    SetTextColor(mem_dc, rcol);
-
-                    std::wstring wname = utf8_to_wide(pl.name.c_str());
-                    if (wname.size() > 12) wname.resize(12);
-                    wchar_t row[180];
-                    std::swprintf(row, 180, L"%-12ls %6.2f  %6.2f  %7.2f  %5llu",
-                                  wname.c_str(),
-                                  pl.gpu_ema_ms,
-                                  pl.cpu_ema_ms,
-                                  pl.vram_kb / 1024.0,
-                                  static_cast<unsigned long long>(pl.calls));
-                    RECT rr{ card.left + sc(8), ry, card.right - sc(8), ry + row_h };
-                    DrawTextW(mem_dc, row, -1, &rr, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-                    ry += row_h;
-                }
-            }
-            SelectObject(mem_dc, old_f);
-            y = card.bottom + sc(8);
-        }
-    }
-
     // Card 4: Timeline Audit Findings or Top Hotspots (GPU + CPU ms)
     if (y + sc(40) < H - pad) {
         RECT card{ pad, y, W - pad, H - pad };
@@ -556,16 +637,18 @@ void PerfDockPanel::on_paint(HWND hwnd) {
                 ry += row_h;
             }
         } else if (!tsnap.top_hotspots.empty()) {
-            DrawTextW(mem_dc, L"Top Hotspots       GPU ms  CPU ms  Calls", -1, &hr, DT_LEFT | DT_SINGLELINE);
+            DrawTextW(mem_dc, tr_ui(L"Top calls / GPU ms / CPU ms / Calls"), -1, &hr, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
             for (size_t i = 0; i < tsnap.top_hotspots.size() && ry + row_h <= card.bottom - sc(4); ++i) {
                 const auto& h = tsnap.top_hotspots[i];
                 SetTextColor(mem_dc, (h.readbacks > 0) ? kColAmber : kColText);
                 std::wstring wname = utf8_to_wide(h.name.c_str());
                 if (wname.size() > 18) wname.resize(18);
                 wchar_t row[180];
-                std::swprintf(row, 180, L"%-18ls %6.2f  %6.2f  %5llu",
+                wchar_t gpu[32] = L"—";
+                if (h.has_gpu_time) std::swprintf(gpu, 32, L"%.2f", h.ema_gpu_ms);
+                std::swprintf(row, 180, L"%-18ls %6ls  %6.2f  %5llu",
                               wname.c_str(),
-                              h.ema_gpu_ms,
+                              gpu,
                               h.ema_us * 0.001,
                               static_cast<unsigned long long>(h.calls));
                 RECT rr{ card.left + sc(8), ry, card.right - sc(8), ry + row_h };

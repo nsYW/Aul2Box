@@ -25,6 +25,7 @@ extern FILTER_PLUGIN_TABLE g_filter_pitch_vocal;
 extern FILTER_PLUGIN_TABLE g_filter_denoise;
 extern SCRIPT_MODULE_TABLE g_audio_mod_table;
 extern void clear_fallback_filter_states() noexcept;
+void set_spectrum_enabled(bool enabled);
 
 static aul2box_bus::ScopedMemoryConsumer* g_bus_consumer = nullptr;
 static AudioMeterDock*                    g_meter_dock   = nullptr;
@@ -108,6 +109,7 @@ extern "C" bool InitializePlugin(DWORD version) {
         }
         saudio::get_live_bus_hub().reset();
         saudio::sidechain_bus_reset_all();
+        saudio::set_spectrum_enabled(true);
         saudio::log_info(L"AudioKit Studio DSP Suite, Live MIR Bus & EBU R128 LUFS Dock v1.0.0 initialized");
         return true;
     } catch (...) {
@@ -117,6 +119,7 @@ extern "C" bool InitializePlugin(DWORD version) {
 
 extern "C" void UninitializePlugin() {
     try {
+        saudio::set_spectrum_enabled(false);
         if (saudio::g_bus_consumer) {
             saudio::g_bus_consumer->unregister();
             delete saudio::g_bus_consumer;
@@ -175,16 +178,22 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_edit_menu) {
-            host->register_edit_menu(L"AudioKit: Auto-Detect BPM & Set Grid",                 &saudio::menu_auto_detect_bpm_grid);
-            host->register_edit_menu(L"AudioKit: Auto-Mark Beats on Timeline",                 &saudio::menu_auto_mark_beats);
-            host->register_edit_menu(L"AudioKit: Auto-Mark Kick/Snare Onsets",                 &saudio::menu_auto_mark_kick_snare_onsets);
-            host->register_edit_menu(L"AudioKit: Auto-Split/Midpoint Selected Object on Beats",&saudio::menu_auto_split_selected_on_beats);
+            host->register_edit_menu(L"AudioKit: Auto-Detect BPM & Set Grid", &saudio::menu_auto_detect_bpm_grid);
+            if (ver >= saudio::kVerMarkFrame) host->register_edit_menu(L"AudioKit: Auto-Mark Beats on Timeline", &saudio::menu_auto_mark_beats);
+            if (ver >= saudio::kVerMarkFrame) host->register_edit_menu(L"AudioKit: Auto-Mark Drum Hits", &saudio::menu_auto_mark_drums);
+            if (ver >= saudio::kVerUserDataAndSection) host->register_edit_menu(L"AudioKit: Add Beat Midpoints to Selection", &saudio::menu_auto_add_beat_midpoints);
         }
         if (host->register_object_menu) {
-            host->register_object_menu(L"AudioKit\\Auto-Detect BPM & Set Grid",                 &saudio::menu_auto_detect_bpm_grid);
-            host->register_object_menu(L"AudioKit\\Auto-Mark Beats on Timeline",                 &saudio::menu_auto_mark_beats);
-            host->register_object_menu(L"AudioKit\\Auto-Mark Kick/Snare Onsets",                 &saudio::menu_auto_mark_kick_snare_onsets);
-            host->register_object_menu(L"AudioKit\\Auto-Split/Midpoint Selected Object on Beats",&saudio::menu_auto_split_selected_on_beats);
+            host->register_object_menu(L"AudioKit\\Auto-Detect BPM & Set Grid", &saudio::menu_auto_detect_bpm_grid);
+            if (ver >= saudio::kVerMarkFrame) host->register_object_menu(L"AudioKit\\Auto-Mark Beats on Timeline", &saudio::menu_auto_mark_beats);
+            if (ver >= saudio::kVerMarkFrame) host->register_object_menu(L"AudioKit\\Auto-Mark Drum Hits", &saudio::menu_auto_mark_drums);
+            if (ver >= saudio::kVerUserDataAndSection) host->register_object_menu(L"AudioKit\\Add Beat Midpoints to Selection", &saudio::menu_auto_add_beat_midpoints);
+            if (ver >= saudio::kVerMarkFrame) host->register_object_menu(L"AudioKit\\Mark Kick Hits", &saudio::menu_auto_mark_kick);
+            if (ver >= saudio::kVerMarkFrame) host->register_object_menu(L"AudioKit\\Mark Snare Hits", &saudio::menu_auto_mark_snare);
+            if (ver >= saudio::kVerMarkFrame) host->register_object_menu(L"AudioKit\\Mark Hi-Hat Hits", &saudio::menu_auto_mark_hat);
+            if (ver >= saudio::kVerUserDataAndSection) host->register_object_menu(L"AudioKit\\Add Kick Midpoints", &saudio::menu_auto_add_kick_midpoints);
+            if (ver >= saudio::kVerUserDataAndSection) host->register_object_menu(L"AudioKit\\Add Snare Midpoints", &saudio::menu_auto_add_snare_midpoints);
+            if (ver >= saudio::kVerUserDataAndSection) host->register_object_menu(L"AudioKit\\Add Hi-Hat Midpoints", &saudio::menu_auto_add_hat_midpoints);
         }
 
         if (ver >= saudio::kVerScriptModuleName && host->register_script_module_name) {
@@ -199,7 +208,7 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
             host->register_clear_cache_handler(&saudio::on_clear_cache);
         }
 
-        saudio::log_info(L"AudioKit: Registered 5 Audio DSP filters, 4 AMV Menus, LUFS Dock Panel & AudioKit/AudioKit_Bridge modules");
+        saudio::log_info(L"AudioKit: Registered 5 Audio DSP filters, beat and drum timeline menus, LUFS Dock Panel & AudioKit/AudioKit_Bridge modules");
     } catch (...) {
         saudio::log_error(L"AudioKit: RegisterPlugin threw an unexpected exception");
     }

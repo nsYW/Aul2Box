@@ -137,6 +137,7 @@ private:
         GpuTex pyr[kPyrLevels];
         int    frame = (std::numeric_limits<int>::min)();
         bool   valid = false;
+        bool   has_pyramid = false;
 
         uint64_t total_bytes() const noexcept {
             uint64_t b = color.bytes;
@@ -148,7 +149,17 @@ private:
             for (uint32_t i = 0; i < kPyrLevels; ++i) pyr[i].reset();
             frame = (std::numeric_limits<int>::min)();
             valid = false;
+            has_pyramid = false;
         }
+    };
+
+    struct VectorHistory {
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        uint64_t bytes = 0;
+        uint32_t width = 0, height = 0, capacity = 0, count = 0;
+        int last_frame = -1;
     };
 
     struct TemporalInstance {
@@ -162,7 +173,10 @@ private:
         FrameSlot older; // Optional predecessor for one-frame reverse retiming.
 
         GpuTex mosh_accum, mosh_prior;
+        VectorHistory mosh_vectors;
+        int mosh_source = -1;
         int mosh_mode = -1;
+        int mosh_frame = 0;
         bool mosh_prior_valid = false;
         bool   mosh_valid = false;
 
@@ -193,7 +207,7 @@ private:
 
         uint64_t total_bytes() const noexcept {
             return older.total_bytes() + slots[0].total_bytes() + slots[1].total_bytes() +
-                   mosh_accum.bytes + mosh_prior.bytes +
+                   mosh_accum.bytes + mosh_prior.bytes + mosh_vectors.bytes +
                    svgf_color[0].bytes + svgf_color[1].bytes +
                    svgf_moments[0].bytes + svgf_moments[1].bytes +
                    sv_ref_color.bytes + sv_uv[0].bytes + sv_uv[1].bytes +
@@ -207,6 +221,8 @@ private:
             older.reset();
             mosh_accum.reset();
             mosh_prior.reset();
+            mosh_vectors = {};
+            mosh_source = -1;
             mosh_mode = -1;
             mosh_prior_valid = false;
             mosh_valid = false;
@@ -242,7 +258,7 @@ private:
     ScopedTex acquire_tex_locked(uint32_t w, uint32_t h, DXGI_FORMAT fmt, uint64_t protect_instance_key);
 
     bool upload_cb_locked(ID3D11DeviceContext* ctx, const void* data, size_t size_bytes);
-    void dispatch_cs_locked(
+    bool dispatch_cs_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11ComputeShader* cs,
         const void* cb_data, size_t cb_size,
@@ -256,7 +272,7 @@ private:
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         uint64_t instance_key, uint32_t w, uint32_t h, int frame,
-        bool& out_has_prev, bool& out_same_frame, bool keep_older = false, int max_gap = 1);
+        bool& out_has_prev, bool& out_same_frame, bool keep_older = false, int max_gap = 1, bool pyramid = true);
 
     bool compute_flow_pair_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
@@ -295,7 +311,7 @@ private:
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,
         ID3D11Texture2D* src_tex, ID3D11ShaderResourceView* src_srv,
         ID3D11UnorderedAccessView* dst_uav,
-        uint64_t inst_key, uint32_t w, uint32_t h, int frame, const RetimeMoshParams& p);
+        uint64_t inst_key, uint32_t w, uint32_t h, int frame, double fps, const RetimeMoshParams& p, bool& preserve_input);
 
     bool run_svgf_locked(
         ID3D11DeviceContext* ctx, D3D11StateGuard& guard,

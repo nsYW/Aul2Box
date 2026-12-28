@@ -35,5 +35,6 @@ struct SceneBatch {
     SceneOptions options;
     int layer=-1;
     bool complete=true;
+    uint32_t mesh_cutoff=0;
 };
 } // namespace mesh3d

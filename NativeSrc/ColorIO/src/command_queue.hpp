@@ -53,6 +53,7 @@ struct AcesGradeParams {
     std::wstring lut_path;              // Optional Adobe .cube 3D LUT file path
     float        lut_strength = 0.0f;   // 0..1
     int          lut_space    = 0;      // 0=Post-ODT Display LUT, 1=Pre-ODT ACEScct Working Space LUT
+    uint32_t     look_only    = 0;      // 1=file, 2..4=procedural look without IDT/ODT
 };
 
 struct ScopesParams {
@@ -67,6 +68,7 @@ struct ColorGpuCommand {
     ColorOp         op = ColorOp::None;
     AcesGradeParams aces;
     ScopesParams    scopes;
+    bool measure_graded = false;
 };
 
 class ColorCommandQueue {

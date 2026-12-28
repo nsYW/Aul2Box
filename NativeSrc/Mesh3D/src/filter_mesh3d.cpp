@@ -11,6 +11,7 @@
 //  2. "Mesh3D::Dispatch" (Hidden Zero-Copy Script Bridge: FLAG_VIDEO | FILTER | HIDEMENU gated >= 2011000)
 
 namespace mesh3d {
+bool can_submit_geometry(FILTER_PROC_VIDEO*);
 
 using namespace DirectX;
 
@@ -31,7 +32,8 @@ struct GizmoAnchorData {
     int   version     = 2;
 };
 
-void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest& req) noexcept {
+void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest& req,
+        OBJECT_HANDLE control=nullptr,CAMERA_MODE verified_mode=CAMERA_MODE::OFF) noexcept {
     if (!video) return;
     const DWORD ver = g_host_version.load(std::memory_order_relaxed);
     const float inv_scale = 1.0f / clamp_f(req.au2_cam_scale, 16.0f, 4096.0f);
@@ -54,10 +56,10 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
     if (!req.sync_au2_camera || req.script_camera) return;
     if (ver < kVerCameraSync || !video->get_camera_mode || !video->get_camera_control_object || !video->edit) return;
 
-    CAMERA_MODE cm = video->get_camera_mode();
+    CAMERA_MODE cm = control ? verified_mode : video->get_camera_mode();
     if (cm == CAMERA_MODE::OFF) return;
 
-    OBJECT_HANDLE cam_obj = video->get_camera_control_object();
+    OBJECT_HANDLE cam_obj = control ? control : video->get_camera_control_object();
     if (!cam_obj || !video->edit->get_object_track_value) return;
 
     double scene_frame = 0.0;
@@ -65,6 +67,35 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
         scene_frame = static_cast<double>(video->object->frame_s + video->object->frame);
     }
 
+    // A group can submit dozens of different images through the same
+    // camera, with identical scene time. Reuse only its numeric tracks
+    // within the host-validated run. Always recompute each group matrix.
+    struct CameraTracks {
+        Aul2RenderStamp stamp{};
+        uintptr_t identity=0;
+        double frame=0;
+        CAMERA_MODE mode{};
+        int layer=-1;
+        float pixels[6]{};
+        float roll=0, fov=0, focal=0;
+        int height=0;
+    };
+    static thread_local CameraTracks memo;
+    const auto& stamp=aul2box_bus::current_render;
+    const auto camera_id=reinterpret_cast<uintptr_t>(cam_obj);
+    const bool media=req.media_plane && stamp.valid && video->object && video->scene;
+    if (media && req.media_prior>=0 && memo.layer==req.media_prior && memo.stamp.valid &&
+        memo.identity==camera_id && memo.frame==scene_frame && memo.mode==cm &&
+        memo.height==video->scene->height && aul2box_bus::same_render(stamp,&memo.stamp)) {
+        const auto* a=memo.pixels;
+        req.set_host_view(a[0],-a[1],-a[2],a[3],-a[4],-a[5]);
+        req.cam_roll_deg=memo.roll;
+        req.cam_fov_deg=memo.fov;
+        req.focal_px=memo.focal;
+        memo.layer=video->object->layer;
+        return;
+    }
+    memo.layer=-1;
     auto read_cam_track = [&](LPCWSTR item, double fallback) -> double {
         double v = fallback;
         if (video->edit->get_object_track_value(cam_obj, L"カメラ制御", item, scene_frame, &v) && std::isfinite(v)) {
@@ -92,6 +123,19 @@ void apply_aviutl2_camera_and_group_sync(FILTER_PROC_VIDEO* video, RenderRequest
             ? float(0.5*video->scene->height / std::tan(fov*0.008726646259971648)) : 1024.f;
     }
     req.use_explicit_cam = true;
+    if (media) {
+        memo.stamp=stamp;
+        memo.stamp.effect_id=memo.stamp.object_id=0;
+        memo.identity=camera_id;
+        memo.frame=scene_frame;
+        memo.mode=cm;
+        memo.height=video->scene->height;
+        memo.layer=video->object->layer;
+        std::memcpy(memo.pixels,req.camera_pixels,sizeof(memo.pixels));
+        memo.roll=req.cam_roll_deg;
+        memo.fov=req.cam_fov_deg;
+        memo.focal=req.focal_px;
+    }
 }
 
 FILTER_ITEM_SELECT::ITEM g_model_src_opts[] = {
@@ -310,13 +354,21 @@ void publish_pbr_3d_gizmos(FILTER_PROC_VIDEO* video, const RenderRequest& req) n
 
 // All models in a scene use 256 host pixels per GPU world unit. In particular
 // the projection's depth must not depend on an individual model's camera scale.
-bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderRequest req) {
-    const bool edit=video->get_camera_mode()==CAMERA_MODE::EDIT_VIEW;
+bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderRequest req,
+                  const Aul2ParticlePrepare* particles=nullptr, const OBJECT_IMAGE_PARAM* media=nullptr,
+                  CAMERA_MODE mode=CAMERA_MODE::OFF, ID3D11Texture2D* target=nullptr, unsigned blend=0) {
+    const bool edit=(media ? mode : video->get_camera_mode())==CAMERA_MODE::EDIT_VIEW;
     if (!video->get_framebuffer_texture2d || !video->scene || !video->object ||
         (!edit && !req.use_explicit_cam) || !video->get_camera_control_object) return false;
-    auto* fb=video->get_framebuffer_texture2d();
+    auto* fb=media ? target : video->get_framebuffer_texture2d();
     if (!fb || fb==object) return false;
-    const auto camera=video->get_camera_control_object();
+    if (particles || (media && !blend)) {
+        Microsoft::WRL::ComPtr<ID3D11Device> a,b;
+        fb->GetDevice(&a);
+        object->GetDevice(&b);
+        if (!a || a.Get()!=b.Get()) return false;
+    }
+    const auto camera=media ? reinterpret_cast<OBJECT_HANDLE>(req.scene_camera) : video->get_camera_control_object();
     if (!camera) return false;
     req.scene_camera=reinterpret_cast<uintptr_t>(camera);
     req.scene_layer=video->object->layer;
@@ -324,32 +376,64 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
     const float scale=unit/256.f;
     auto world=XMMatrixIdentity();
     OBJECT_IMAGE_PARAM out{};
-    if (video->get_output_image_param &&
-        video->get_output_image_param(nullptr,0,&out,sizeof(out))) {
+    if (media) { out=*media; req.media_plane=true; }
+    if (media || (video->get_output_image_param &&
+        video->get_output_image_param(nullptr,0,&out,sizeof(out)))) {
         constexpr float rad=0.01745329252f;
-        world=XMMatrixTranslation(-out.cx/unit,out.cy/unit,out.cz/unit) *
-              XMMatrixScaling(out.sx,out.sy,out.sz) *
-              XMMatrixRotationRollPitchYaw(out.rx*rad,-out.ry*rad,-out.rz*rad) *
-              XMMatrixTranslation(out.x/unit,-out.y/unit,-out.z/unit);
+        world=XMMatrixScaling(out.sx,out.sy,out.sz);
+        if (out.cx || out.cy || out.cz)
+            world=XMMatrixTranslation(-out.cx/unit,out.cy/unit,out.cz/unit)*world;
+        if (out.rz) world*=XMMatrixRotationZ(-out.rz*rad);
+        if (out.ry) world*=XMMatrixRotationY(-out.ry*rad);
+        if (out.rx) world*=XMMatrixRotationX(out.rx*rad);
+        if (out.x || out.y || out.z)
+            world*=XMMatrixTranslation(out.x/unit,-out.y/unit,-out.z/unit);
         req.opacity *= clamp_f(out.alpha,0,1);
     }
     if (req.has_group_matrix) world *= XMLoadFloat4x4(&req.group_matrix);
-    XMStoreFloat4x4(&req.group_matrix, world*XMMatrixScaling(scale,scale,scale));
+    if (scale!=1.f) world*=XMMatrixScaling(scale,scale,scale);
+    XMStoreFloat4x4(&req.group_matrix,world);
     req.has_group_matrix=true;
     for (int i=0; i<3; ++i) {
         // Never round-trip camera coordinates through the per-model scale.
         req.cam_pos[i]=req.camera_in_pixels ? req.camera_pixels[i]/256.f : req.cam_pos[i]*scale;
         req.cam_target[i]=req.camera_in_pixels ? req.camera_pixels[3+i]/256.f : req.cam_target[i]*scale;
     }
-    if (edit && !g_gpu_renderer->editor_view(video,fb,req)) return false;
-    return g_gpu_renderer->render(fb,req);
+    if (edit && (!video->draw_poly || !g_gpu_renderer->editor_view(video,fb,req))) return false;
+    if (media && blend)
+        return g_gpu_renderer->draw_layer(object,fb,*media,XMMatrixIdentity(),nullptr,blend,nullptr,true,false,&req);
+    if (media) {
+        // These inputs are already prepared. Submit directly, while still
+        // sharing the exact scene and depth lists with meshes and particles.
+        using State=GpuRenderer::PlaneInput;
+        State state{object,media};
+        state.camera_request=&req;
+        const Aul2ParticleScene scene{sizeof(scene),&state,[](void* ptr,const Aul2ParticleView* view) {
+            auto& s=*static_cast<State*>(ptr);
+            return view && g_gpu_renderer->draw_layer(s.image,nullptr,*s.transform,XMMatrixIdentity(),view,
+                         0,nullptr,false,false,s.camera_request);
+        }};
+        return g_gpu_renderer->render(fb,req,nullptr,&scene);
+    }
+    if (!particles) return g_gpu_renderer->render(fb,req);
+    // Camera probing and host callbacks are done before either engine is
+    // locked. From here on the lock order is always ParticleFX -> Mesh3D.
+    auto submit=[&](const Aul2ParticleScene* stream) {
+        return stream && stream->struct_size==sizeof(*stream) && stream->gather &&
+               g_gpu_renderer->render(fb,req,nullptr,stream);
+    };
+    const Aul2ParticleStage stage{&submit,[](void* state,const Aul2ParticleScene* stream) {
+        return (*static_cast<decltype(submit)*>(state))(stream);
+    }};
+    particles->execute(particles->state,&stage);
+    return true;
 }
 
 bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn) {
     const bool direct = req.host_mesh && req.sync_au2_camera && req.shading_mode == 0 &&
         g_host_version.load(std::memory_order_relaxed) >= kVerCameraSync && video->draw_poly &&
         video->get_camera_mode && video->get_camera_mode() != CAMERA_MODE::OFF &&
-        !(video->object && video->object->is_filter_object());
+        !(video->object && video->object->is_filter_object()) && can_submit_geometry(video);
     if (direct && render_scene(video,tex,req)) {
         drawn=true;
         if (video->set_default_anchor) video->set_default_anchor(0,0);
@@ -366,11 +450,12 @@ bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const Render
         OBJECT_IMAGE_PARAM out{};
         if (fb && video->get_output_image_param &&
             video->get_output_image_param(nullptr,0,&out,sizeof(out))) opacity*=out.alpha;
-        const auto serial = fb && fb!=tex ? g_gpu_renderer->begin_editor_edges(fb) : 0;
+        GpuRenderer::EditorSnapshots snapshots;
+        const auto serial = fb && fb!=tex ? g_gpu_renderer->begin_editor_edges(fb,snapshots) : 0;
         drawn = video->draw_poly(VERTEX_TYPE::TRIANGLE_COLOR_NORM, mesh.vertices.data(),
                                  static_cast<int>(mesh.vertices.size()), nullptr);
         if (drawn && serial && video->get_framebuffer_texture2d()==fb)
-            g_gpu_renderer->resolve_editor_edges(fb,serial,opacity);
+            g_gpu_renderer->resolve_editor_edges(fb,serial,opacity,snapshots);
         if (drawn && video->set_default_anchor) video->set_default_anchor(0, 0);
     }
     return true;
@@ -560,10 +645,56 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 
 } // namespace
 
+bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJECT_IMAGE_PARAM& transform,int prior,
+                   CAMERA_MODE mode,ID3D11Texture2D* target,unsigned blend,OBJECT_HANDLE camera,bool split) {
+    if (!camera || !image) return false;
+    aul2box_bus::RenderScope scope(video,g_host_version.load(std::memory_order_relaxed));
+    if (!aul2box_bus::current_render.valid) return false;
+    RenderRequest req{};
+    req.sync_au2_camera=true;
+    req.ground_plane=req.cast_shadows=false;
+    req.ao_strength=req.ao_radius=0;
+    req.frame_index=video->object->frame;
+    req.media_prior=prior;
+    req.media_plane=true;
+    req.media_split=split;
+    req.scene_camera=reinterpret_cast<uintptr_t>(camera);
+    apply_aviutl2_camera_and_group_sync(video,req,camera,mode);
+    if (!blend) {
+        D3D11_TEXTURE2D_DESC size{};
+        image->GetDesc(&size);
+        if (size.SampleDesc.Count!=1 || size.ArraySize!=1 || size.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT ||
+            !(size.BindFlags&D3D11_BIND_SHADER_RESOURCE)) return false;
+        req.media_width=size.Width;
+        req.media_height=size.Height;
+    }
+    return render_scene(video,image,std::move(req),nullptr,&transform,mode,target,blend);
+}
+
+extern "C" bool Mesh3D_DrawParticleScene(void* host, ID3D11Texture2D* object, const Aul2ParticlePrepare* particles) {
+    S3D_FILTER_TRY
+    auto* video=static_cast<FILTER_PROC_VIDEO*>(host);
+    const auto ver=g_host_version.load(std::memory_order_relaxed);
+    if (!g_gpu_renderer || !object || !particles || particles->struct_size!=sizeof(*particles) ||
+        !particles->execute || !video || !video->object || video->object->is_filter_object() ||
+        ver<kVerCameraSync || !video->get_camera_mode || video->get_camera_mode()==CAMERA_MODE::OFF ||
+        !can_submit_geometry(video)) return false;
+    aul2box_bus::RenderScope scope(video,ver);
+    if (!aul2box_bus::current_render.valid) return false;
+    RenderRequest req{};
+    req.sync_au2_camera=true;
+    req.ground_plane=req.cast_shadows=false;
+    req.ao_strength=req.ao_radius=0;
+    req.frame_index=video->object->frame;
+    apply_aviutl2_camera_and_group_sync(video,req);
+    return render_scene(video,object,req,particles);
+    S3D_FILTER_CATCH(false)
+}
+
 FILTER_PLUGIN_TABLE g_filter_pbr_model = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT,
     L"Mesh3D PBR Model",
-    L"Mesh3D",
+    L"GfxCore",
     L"Mesh3D Hardware D3D11 4xMSAA PBR + HDRI IBL + PCSS + XeGTAO + 512-Bone/VMD Renderer v1.0.0",
     g_pbr_model_items,
     &proc_video_pbr_model,
@@ -575,7 +706,7 @@ FILTER_PLUGIN_TABLE g_filter_pbr_model = {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"Mesh3D::Dispatch",
-    L"Mesh3D",
+    L"GfxCore",
     L"Mesh3D Zero-Copy Hardware PBR Script Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,

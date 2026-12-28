@@ -30,6 +30,7 @@ MainVSOut vsmain(VertexIn vin) {
     float4 view_pos = mul(g_view, world_pos4);
 
     vout.clip_pos      = mul(g_view_proj, world_pos4);
+    vout.object_pos    = vin.pos;
     vout.world_pos     = world_pos4.xyz;
     vout.world_normal  = world_nrm;
     vout.world_tangent = float4(world_tan, (vin.tangent.w < 0.0) ? -1.0 : 1.0);

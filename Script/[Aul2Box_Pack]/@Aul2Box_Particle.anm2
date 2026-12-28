@@ -1,245 +1,318 @@
 @粒子本体
---information:Aul2Box 粒子本体 (素材スプライト / GPUによる画素サンプリング・独立放出・点と線と三角面)
+--information:Aul2Box 粒子本体 (画素サンプリング・独立放出・画像・点と線と三角面)
 --label:Aul2Box\粒子
 --require:2003500
---select@p_engine:粒子エンジン=0,素材スプライト=0,GPU粒子フィールド=1
---select@p_emit_mode:発生方式=0,総数=0,毎秒頻度=1
+--select@p_pattern:放出パターン=0,連続放出=0,一回のみ=1
+--check@p_defer:待機合成,0
 --track@p_count:粒子数,1,3000,48,1
---hide@p_count:p_engine~=0
---track@g_count:GPU粒子上限,64,1048576,65536,1
---hide@g_count:p_engine~=1
---track@g_rate:毎秒の放出数,1,1048576,12000,1
---hide@g_rate:p_engine~=1
---hide@g_rate:p_emit_mode~=1
+--hide@p_count:p_defer==0
+--track@g_rate:毎秒の放出数,1,1048576,480,1
+--hide@g_rate:p_defer==1
+--hide@g_rate:p_pattern==1
+--track@g_total:単発の総数,1,1048576,480,1
+--hide@g_total:p_defer==1
+--hide@g_total:p_pattern==0
+--track@g_count:粒子上限,1,1048576,65536,1
+--hide@g_count:p_defer==1
+--hide@g_count:p_pattern==1
 --track@p_life:寿命(秒),0.2,20,3.0,0.1
 --track@p_stagger:発生時間,0,12,1.5,0.05
---hide@p_stagger:p_emit_mode==1
+--hide@p_stagger:p_pattern==0
 --track@p_speed:初速,0,2400,260,1
 --track@p_accel:加速度,-1200,1200,0,2
 --track@p_dir:射出角,-180,180,-90,0.5
 --track@p_spread:拡散角,0,360,120,0.5
 --group:発生形状,true
 --select@p_shape:発生形=0,ポイント=0,ボックス=1,球面=2,リング=3,ライン=4,全画面=5
---hide@p_shape:p_engine~=0
+--hide@p_shape:p_defer==0
 --track@p_radius:発生半径,0,1600,160,1
---hide@p_radius:p_engine~=0
+--hide@p_radius:p_defer==0
 --hide@p_radius:p_shape==0
 --track@p_scale:基本拡大,5,300,60,1
---hide@p_scale:p_engine~=0
+--hide@p_scale:p_defer==0
 --track@p_burst:同時発生,1,24,1,1
---select@g_source:GPU発生源=0,現在の画素=0,一点放出=1,矩形面=2,球面=3,リング=4,ライン=5,全画面=6,螺旋面=7
---hide@g_source:p_engine~=1
---track@g_radius:GPU発生半径,0,4096,160,1
---hide@g_radius:p_engine~=1
+--select@g_source:放出元=1,現在の画素=0,一点放出=1,矩形面=2,球面=3,リング=4,ライン=5,全画面=6,螺旋面=7
+--hide@g_source:p_defer==1
+--track@g_radius:放出範囲,0,4096,160,1
+--hide@g_radius:p_defer==1
 --hide@g_radius:g_source<2
 --hide@g_radius:g_source==6
 --track@g_x:発生中心X,-4096,4096,0,1
---hide@g_x:p_engine~=1
+--hide@g_x:p_defer==1
 --track@g_y:発生中心Y,-4096,4096,0,1
---hide@g_y:p_engine~=1
+--hide@g_y:p_defer==1
 --trackgroup@g_x,g_y:発生中心
 --track@g_depth:発生奥行き,0,4096,0,1
---hide@g_depth:p_engine~=1
+--hide@g_depth:p_defer==1
 --group@grp_gp:画素サンプリング,true
---hide@grp_gp:p_engine~=1
+--hide@grp_gp:p_defer==1
 --hide@grp_gp:g_source~=0
 --select@g_sample:サンプル配置=0,規則格子=0,格子内で分散=1,ランダム散布=2
---hide@g_sample:p_engine~=1
+--hide@g_sample:p_defer==1
 --hide@g_sample:g_source~=0
 --track@g_grid_x:サンプル列数,0,4096,0,1
---hide@g_grid_x:p_engine~=1
+--hide@g_grid_x:p_defer==1
 --hide@g_grid_x:g_source~=0
 --hide@g_grid_x:g_sample==2
 --track@g_sx:配置幅%,1,800,100,0.1
---hide@g_sx:p_engine~=1
+--hide@g_sx:p_defer==1
 --hide@g_sx:g_source~=0
 --track@g_sy:配置高さ%,1,800,100,0.1
---hide@g_sy:p_engine~=1
+--hide@g_sy:p_defer==1
 --hide@g_sy:g_source~=0
 --trackgroup@g_sx,g_sy:画素配置
 --check@g_binary:アルファ二値化,0
---hide@g_binary:p_engine~=1
+--hide@g_binary:p_defer==1
 --hide@g_binary:g_source~=0
 --track@g_threshold:最低輝度%,0,100,0,0.1
---hide@g_threshold:p_engine~=1
+--hide@g_threshold:p_defer==1
 --hide@g_threshold:g_source~=0
 --track@g_lumaz:輝度の奥行き,-4096,4096,0,1
---hide@g_lumaz:p_engine~=1
+--hide@g_lumaz:p_defer==1
 --hide@g_lumaz:g_source~=0
 --track@g_motion:画素の移動量%,0,100,25,0.1
---hide@g_motion:p_engine~=1
+--hide@g_motion:p_defer==1
 --hide@g_motion:g_source~=0
 --group@grp_dynamics:力と運動,false
---hide@grp_dynamics:p_engine~=1
+--hide@grp_dynamics:p_defer==1
 --track@g_wind:風の加速度,-2400,2400,0,1
---hide@g_wind:p_engine~=1
+--hide@g_wind:p_defer==1
 --track@g_grav:重力加速度,-2400,2400,0,1
---hide@g_grav:p_engine~=1
+--hide@g_grav:p_defer==1
 --track@g_drag:空気抵抗,0,10,0.6,0.01
---hide@g_drag:p_engine~=1
+--hide@g_drag:p_defer==1
 --track@g_vortex:渦速度,-720,720,0,1
---hide@g_vortex:p_engine~=1
+--hide@g_vortex:p_defer==1
 --check@g_turb_on:乱流を有効化,1
---hide@g_turb_on:p_engine~=1
+--hide@g_turb_on:p_defer==1
 --track@g_turb:乱流の変位,0,1200,24,0.1
---hide@g_turb:p_engine~=1
+--hide@g_turb:p_defer==1
 --hide@g_turb:g_turb_on==0
 --track@g_freq:乱流の周波数,0.05,12,1,0.01
---hide@g_freq:p_engine~=1
+--hide@g_freq:p_defer==1
 --hide@g_freq:g_turb_on==0
 --check@g_attract_on:吸引を有効化,0
---hide@g_attract_on:p_engine~=1
+--hide@g_attract_on:p_defer==1
 --track@g_attract:収束速度,0,20,0.8,0.01
---hide@g_attract:p_engine~=1
+--hide@g_attract:p_defer==1
 --hide@g_attract:g_attract_on==0
 --track@g_tx:収束点X,-4096,4096,0,1
---hide@g_tx:p_engine~=1
+--hide@g_tx:p_defer==1
 --hide@g_tx:g_attract_on==0
 --track@g_ty:収束点Y,-4096,4096,0,1
---hide@g_ty:p_engine~=1
+--hide@g_ty:p_defer==1
 --hide@g_ty:g_attract_on==0
 --trackgroup@g_tx,g_ty:収束点
 --group@grp_style:寿命と色,false
---hide@grp_style:p_engine~=1
---color@g_a:誕生色,0x48cbff
---hide@g_a:p_engine~=1
+--hide@grp_style:p_defer==1
+--select@g_life_curve:色とサイズの補間=0,2点リニア=0,2点スムーズ=1,3点リニア=2,3点スムーズ=3
+--hide@g_life_curve:p_defer==1
+--color@g_a:誕生色,0xffffff
+--hide@g_a:p_defer==1
 --hide@g_a:g_source==0
---color@g_b:消滅色,0xff5497
---hide@g_b:p_engine~=1
+--color@g_mid:中間色,0xffffff
+--hide@g_mid:p_defer==1
+--hide@g_mid:g_source==0
+--hide@g_mid:g_life_curve<2
+--color@g_b:消滅色,0xffffff
+--hide@g_b:p_defer==1
 --hide@g_b:g_source==0
+--check@g_tint_on:画素に寿命色を重ねる,0
+--hide@g_tint_on:p_defer==1
+--hide@g_tint_on:g_source~=0
+--track@g_tint:着色の割合%,0,100,50,0.1
+--hide@g_tint:p_defer==1
+--hide@g_tint:g_source~=0
+--hide@g_tint:g_tint_on==0
+--color@g_tint_a:画素の開始色,0x48cbff
+--hide@g_tint_a:p_defer==1
+--hide@g_tint_a:g_source~=0
+--hide@g_tint_a:g_tint_on==0
+--color@g_tint_mid:画素の中間色,0xffffff
+--hide@g_tint_mid:p_defer==1
+--hide@g_tint_mid:g_source~=0
+--hide@g_tint_mid:g_tint_on==0
+--hide@g_tint_mid:g_life_curve<2
+--color@g_tint_b:画素の終了色,0xff5497
+--hide@g_tint_b:p_defer==1
+--hide@g_tint_b:g_source~=0
+--hide@g_tint_b:g_tint_on==0
 --track@g_gain:発光倍率,0.1,12,1,0.1
---hide@g_gain:p_engine~=1
+--hide@g_gain:p_defer==1
 --track@g_alpha:全体の不透明度%,0,100,85,0.1
---hide@g_alpha:p_engine~=1
+--hide@g_alpha:p_defer==1
 --track@g_in:出現時間%,0,100,6,0.1
---hide@g_in:p_engine~=1
+--hide@g_in:p_defer==1
 --track@g_out:消滅時間%,0,100,24,0.1
---hide@g_out:p_engine~=1
+--hide@g_out:p_defer==1
 --group@grp_pt:点の描画,true
---hide@grp_pt:p_engine~=1
+--hide@grp_pt:p_defer==1
 --check@g_points:点を表示,1
---hide@g_points:p_engine~=1
+--hide@g_points:p_defer==1
 --select@g_sprite:点の外観=0,円形ドット=0,光球=1,速度軌跡=2,現在の画像=3
---hide@g_sprite:p_engine~=1
+--hide@g_sprite:p_defer==1
 --hide@g_sprite:g_points==0
---track@g_size:点の直径,0.5,256,3,0.1
---hide@g_size:p_engine~=1
+--track@g_size:点の直径,0.5,256,6,0.1
+--hide@g_size:p_defer==1
 --hide@g_size:g_points==0
 --track@g_lumasize:輝度とサイズ%,-100,100,0,0.1
---hide@g_lumasize:p_engine~=1
+--hide@g_lumasize:p_defer==1
 --hide@g_lumasize:g_source~=0
 --hide@g_lumasize:g_points==0
+--track@g_mid_size:中間サイズ%,0,400,140,1
+--hide@g_mid_size:p_defer==1
+--hide@g_mid_size:g_points==0
+--hide@g_mid_size:g_life_curve<2
 --track@g_end:終了サイズ%,0,400,80,1
---hide@g_end:p_engine~=1
+--hide@g_end:p_defer==1
 --hide@g_end:g_points==0
 --track@g_rot:自転速度,-1800,1800,0,1
 --track@g_rot_jit:初期角度のばらつき%,0,100,0,1
---hide@g_rot_jit:p_engine~=1
+--hide@g_rot_jit:p_defer==1
 --hide@g_rot_jit:g_points==0
 --hide@g_rot_jit:g_sprite<2
---hide@g_rot:p_engine~=1
+--hide@g_rot:p_defer==1
 --hide@g_rot:g_points==0
 --hide@g_rot:g_sprite<2
 --group@grp_net:線と三角面,true
---hide@grp_net:p_engine~=1
---check@g_line_on:接続線を表示,1
---hide@g_line_on:p_engine~=1
+--hide@grp_net:p_defer==1
+--check@g_line_on:接続線を表示,0
+--hide@g_line_on:p_defer==1
 --track@g_line:線の不透明度%,0,100,52,0.1
---hide@g_line:p_engine~=1
+--hide@g_line:p_defer==1
 --hide@g_line:g_line_on==0
 --track@g_width:接続線幅,0.1,12,1,0.1
---hide@g_width:p_engine~=1
+--hide@g_width:p_defer==1
 --hide@g_width:g_line_on==0
---check@g_face_on:三角面を表示,1
---hide@g_face_on:p_engine~=1
+--check@g_face_on:三角面を表示,0
+--hide@g_face_on:p_defer==1
 --track@g_face:面の不透明度%,0,100,22,0.1
---hide@g_face:p_engine~=1
+--hide@g_face:p_defer==1
 --hide@g_face:g_face_on==0
 --track@g_shine:面の鏡面反射,0,2,0.25,0.01
---hide@g_shine:p_engine~=1
+--hide@g_shine:p_defer==1
 --hide@g_shine:g_face_on==0
 --track@g_cells:横方向の分区数,4,128,48,1
---hide@g_cells:p_engine~=1
+--hide@g_cells:p_defer==1
 --track@g_net_y:縦方向の分区数,0,128,0,1
---hide@g_net_y:p_engine~=1
+--hide@g_net_y:p_defer==1
 --track@g_reach:最大接続距離,1,4096,86,1
---hide@g_reach:p_engine~=1
+--hide@g_reach:p_defer==1
 --group@grp_occ:シーンと深度,false
---hide@grp_occ:p_engine~=1
+--hide@grp_occ:p_defer==1
 --select@g_occ:深度遮蔽=0,遮蔽しない=0,Mesh3Dと深度マップ=1,シーンと粒子レイヤー=2,粒子レイヤー間のみ=3
---hide@g_occ:p_engine~=1
+--hide@g_occ:p_defer==1
 --track@g_plane:基準距離,0,250,0,0.01,自動
---hide@g_plane:p_engine~=1
+--hide@g_plane:p_defer==1
 --hide@g_plane:g_occ==0
 --track@g_zbias:奥行き補正,-10,10,0,0.001
---hide@g_zbias:p_engine~=1
+--hide@g_zbias:p_defer==1
 --hide@g_zbias:g_occ==0
 --hide@g_zbias:g_occ==3
 --track@g_soft:交差のぼかし,0,20,0.01,0.001
---hide@g_soft:p_engine~=1
+--hide@g_soft:p_defer==1
 --hide@g_soft:g_occ==0
 --hide@g_soft:g_occ==3
 --check@g_dof:粒子の被写界深度,0
---hide@g_dof:p_engine~=1
+--hide@g_dof:p_defer==1
 --track@g_focus:合焦位置Z,-8192,8192,0,1
---hide@g_focus:p_engine~=1
+--hide@g_focus:p_defer==1
 --hide@g_focus:g_dof==0
 --track@g_blur:焦点外の直径,0,64,6,0.1
---hide@g_blur:p_engine~=1
+--hide@g_blur:p_defer==1
 --hide@g_blur:g_dof==0
 --group@grp_env:環境反射,false
---hide@grp_env:p_engine~=1
+--hide@grp_env:p_defer==1
 --select@g_ibl:反射の参照先=0,反射なし=0,Mesh3Dの環境=1,現在の画像を全天球に=2
---hide@g_ibl:p_engine~=1
+--hide@g_ibl:p_defer==1
+--select@g_material:粒子の材質=1,反射色を合成=0,物理ベースの材質=1
+--hide@g_material:p_defer==1
+--hide@g_material:g_ibl==0
+--track@g_metal:金属度%,0,100,50,0.1
+--hide@g_metal:p_defer==1
+--hide@g_metal:g_ibl==0
+--hide@g_metal:g_material==0
 --track@g_reflect:反射率%,0,100,55,0.1
---hide@g_reflect:p_engine~=1
+--hide@g_reflect:p_defer==1
 --hide@g_reflect:g_ibl==0
 --track@g_rough:表面の粗さ%,0,100,20,0.1
---hide@g_rough:p_engine~=1
+--hide@g_rough:p_defer==1
 --hide@g_rough:g_ibl==0
+--check@g_mat_age:寿命で材質を変化,0
+--hide@g_mat_age:p_defer==1
+--hide@g_mat_age:g_ibl==0
+--track@g_ref_end:終了反射率%,0,100,10,0.1
+--hide@g_ref_end:p_defer==1
+--hide@g_ref_end:g_ibl==0
+--hide@g_ref_end:g_mat_age==0
+--track@g_rough_end:終了粗さ%,0,100,80,0.1
+--hide@g_rough_end:p_defer==1
+--hide@g_rough_end:g_ibl==0
+--hide@g_rough_end:g_mat_age==0
+--track@g_metal_end:終了金属度%,0,100,5,0.1
+--hide@g_metal_end:p_defer==1
+--hide@g_metal_end:g_ibl==0
+--hide@g_metal_end:g_mat_age==0
+--hide@g_metal_end:g_material==0
 --track@g_yaw:環境回転,-360,360,0,0.1
---hide@g_yaw:p_engine~=1
+--hide@g_yaw:p_defer==1
 --hide@g_yaw:g_ibl==0
 --group@grp_coll:粒子間の衝突,false
---hide@grp_coll:p_engine~=1
+--hide@grp_coll:p_defer==1
 --check@g_collide:粒子間衝突を有効化,0
---hide@g_collide:p_engine~=1
+--hide@g_collide:p_defer==1
 --track@g_rad:衝突半径,0.25,128,2,0.01
---hide@g_rad:p_engine~=1
+--hide@g_rad:p_defer==1
 --hide@g_rad:g_collide==0
 --track@g_bounce:反発係数%,0,100,50,0.1
---hide@g_bounce:p_engine~=1
+--hide@g_bounce:p_defer==1
 --hide@g_bounce:g_collide==0
 --track@g_friction:接触摩擦%,0,100,15,0.1
---hide@g_friction:p_engine~=1
+--hide@g_friction:p_defer==1
 --hide@g_friction:g_collide==0
 --track@g_steps:衝突の分割数,1,8,2,1
---hide@g_steps:p_engine~=1
+--hide@g_steps:p_defer==1
 --hide@g_steps:g_collide==0
+--select@g_history:衝突履歴=0,自動参照=0,元動画とキーフレーム=1,キーフレームのみ=2,現在のフレームのみ=3
+--hide@g_history:p_defer==1
+--hide@g_history:g_collide==0
+--group@grp_audio:音声リアクション,false
+--hide@grp_audio:p_defer==1
+--select@g_band:音声帯域=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--hide@g_band:p_defer==1
+--track@g_beat_size:音量で点を拡大%,0,300,80,1
+--hide@g_beat_size:p_defer==1
+--hide@g_beat_size:g_band==0
+--hide@g_beat_size:g_points==0
+--track@g_beat_burst:音で放出速度を増加%,0,300,0,1
+--hide@g_beat_burst:p_defer==1
+--hide@g_beat_burst:g_band==0
+--track@g_beat_gain:音量で明るく%,0,300,60,1
+--hide@g_beat_gain:p_defer==1
+--hide@g_beat_gain:g_band==0
 --group:個別ばらつき,false
 --track@pj_spd:速度ばらつき,0,100,45,1
 --track@pj_life:寿命ばらつき,0,100,0,1
 --track@pj_sc:拡大ばらつき,0,100,0,1
 --track@pj_alp:透明ばらつき,0,100,0,1
 --track@pj_rot:回転ばらつき,0,100,0,1
---hide@pj_rot:p_engine==1
+--hide@pj_rot:p_defer==0
 --track@pj_grav:重力ばらつき,0,100,0,1
 --track@pj_wind:風力ばらつき,0,100,0,1
 --group:時間制御,false
 --track@p_prewarm:事前時間,0,20,1.0,0.05
+--hide@p_prewarm:p_pattern==1
 --track@p_frz0:凍結開始,0,60,0,0.05
 --track@p_frz1:凍結終了,0,60,0,0.05
 --check@p_endkill:終了消滅,0
 --group:出力設定,false
 --track@p_seed:シード,1,9999,1337,1
---select@g_blend:GPU合成=0,加算発光=0,奥行き順に合成=1
---hide@g_blend:p_engine~=1
---check@g_over:元画像に重ねる,0
---hide@g_over:p_engine~=1
---check@p_defer:待機合成,0
---hide@p_defer:p_engine~=0
+--select@g_blend:描画の合成=1,加算発光=0,奥行き順に合成=1
+--hide@g_blend:p_defer==1
+--check@g_over:元画像に重ねる,1
+--hide@g_over:p_defer==1
 --track@p_pad:余白,0,1200,320,8
---hide@p_pad:p_engine~=0
+--hide@p_pad:p_defer==0
 --group@grp_easing:動きの緩急,false
 --select@ease_mode:緩急方式=0,元の動き=0,名前で選択=4,緩急プリセット=1,曲線スロット=2,ベジェ制御点=3
 --select@ease_pick:曲線プリセット=12,00 Hold=0,01 Linear=1,02 Quad In=2,03 Quad Out=3,04 Quad In-Out=4,05 Quad Out-In=5,06 Cubic In=6,07 Cubic Out=7,08 Cubic In-Out=8,09 Cubic Out-In=9,10 Quart In=10,11 Quart Out=11,12 Quart In-Out=12,13 Quart Out-In=13,14 Quint In=14,15 Quint Out=15,16 Quint In-Out=16,17 Quint Out-In=17,18 Sine In=18,19 Sine Out=19,20 Sine In-Out=20,21 Sine Out-In=21,22 Expo In=22,23 Expo Out=23,24 Expo In-Out=24,25 Expo Out-In=25,26 Circ In=26,27 Circ Out=27,28 Circ In-Out=28,29 Circ Out-In=29,30 Elastic In=30,31 Elastic Out=31,32 Elastic In-Out=32,33 Elastic Out-In=33,34 Back In=34,35 Back Out=35,36 Back In-Out=36,37 Back Out-In=37,38 Bounce In=38,39 Bounce Out=39,40 Bounce In-Out=40,41 Bounce Out-In=41,42 Smoothstep=42,43 Smootherstep=43,44 Spring In=44,45 Spring Out=45,46 Spring In-Out=46,47 Spring Out-In=47,48 Critical damping=48,49 Bézier In=49,50 Bézier Out=50
@@ -278,30 +351,20 @@ local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 local GOLDEN_ANG = 2.39996322972865332
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -362,7 +425,7 @@ end
 local function sort_desc_z(a, b) return a.z > b.z end
 
 local w, h = obj.w, obj.h
-if p_engine ~= 1 or not w or not h then w, h = obj.getpixel() end
+if not w or not h or w < 1 or h < 1 then w, h = obj.getpixel() end
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
 w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
@@ -374,10 +437,10 @@ local obj_idx  = math_floor(safe_clamp(obj.index, 0, 100000, 0))
 local obj_num  = math_floor(safe_clamp(obj.num, 1, 100000, 1))
 local pid      = (obj.id ~= nil) and obj.id or (obj.layer or 0)
 
-local emit_mode = math_floor(safe_clamp(p_emit_mode, 0, 1, 0))
+local emit_mode = p_pattern == 1 and 0 or 1
 local cnt      = math_floor(safe_clamp(p_count, 1, 3000, 48))
 local life     = safe_clamp(p_life, 0.1, 30.0, 3.0)
-local stagger  = safe_clamp(p_stagger, 0.0, 20.0, 1.5)
+local stagger  = emit_mode == 0 and safe_clamp(p_stagger, 0.0, 20.0, 1.5) or 0
 local spd      = safe_clamp(p_speed, 0.0, 2400.0, 260.0)
 local accel_v  = safe_clamp(p_accel, -1200.0, 1200.0, 0.0)
 local dir_rad  = safe_clamp(p_dir, -360.0, 360.0, -90.0) * DEG2RAD
@@ -395,12 +458,12 @@ local jit_tbl  = {
     grav = safe_clamp(pj_grav, 0.0, 100.0, 0.0) * 0.01,
     wind = safe_clamp(pj_wind, 0.0, 100.0, 0.0) * 0.01
 }
-local prewarm  = safe_clamp(p_prewarm, 0.0, 20.0, 1.0)
+local prewarm  = emit_mode == 1 and safe_clamp(p_prewarm, 0.0, 20.0, 1.0) or 0
 local frz0     = safe_clamp(p_frz0, 0.0, 60.0, 0.0)
 local frz1     = safe_clamp(p_frz1, 0.0, 60.0, 0.0)
 local endkill  = (safe_clamp(p_endkill, 0, 1, 0) >= 0.5)
 local sd       = math_floor(safe_clamp(p_seed, 1, 999999, 1337)) + obj_idx * 977
-local defer_on = (safe_clamp(p_defer, 0, 1, 0) >= 0.5)
+local defer_on = p_defer == 1 or p_defer == true
 local pad_px   = math_floor(safe_clamp(p_pad, 0, 1200, 320))
 local total_t  = math_max(safe_clamp(obj.totaltime, 0.01, 1e6, 5.0), 0.01)
 
@@ -413,24 +476,21 @@ if frz1 > frz0 + 1e-4 then
     end
 end
 
-if p_engine == 1 then
-    local ok, mod = pcall(obj.module, "ParticleFX")
-    local supported, caps = false, nil
-    if ok and type(mod)=="table" then supported, caps = pcall(mod.get_capabilities) end
-    if not supported or type(caps)~="table" or caps.has_particle_field~=1 then
-        if B then B.last_dispatch_error = {module="ParticleFX", status="particle_field_unavailable"} end
-        return
-    end
+local mod
+if not defer_on then
     local function flag(x) return (x == true or x == 1) and 1 or 0 end
     local function percent(x, fallback) return safe_clamp(x, 0, 100, fallback) * 0.01 end
-    local count = math_floor(safe_clamp(g_count,64,1048576,65536))
-    local rate = emit_mode==1 and safe_clamp(g_rate,1,1048576,12000) or 0
+    local count = math_floor(emit_mode==1 and safe_clamp(g_count,1,1048576,65536) or safe_clamp(g_total,1,1048576,480))
+    local rate = emit_mode==1 and safe_clamp(g_rate,1,1048576,480) or 0
     if rate>0 then
-        count = math_min(count, math_max(64, math_ceil(rate*life/burst_n)*burst_n))
+        count = math_min(count, math_ceil(rate*life/burst_n)*burst_n)
     end
     local fade = flag(p_endkill)==1 and smoothstep01((total_t-t_now)/math_min(0.45,total_t*0.3)) or 1
     local owner = safe_clamp(obj.effect_id,1,2147483647,0)
     if owner<=1 then owner=safe_clamp(obj.layer,0,100000,0)*1000+obj_idx+1 end
+    local sampled = g_source==0
+    local level = B and B.frame_audio_level and B.frame_audio_level(obj,g_band) or 0
+    spd = spd*(1+level*safe_clamp(g_beat_burst,0,300,0)*.01)
     local req = {
         field_engine=1, sim_id=-math_floor(owner), seed=sd, count=count, time=t_sim,
         source=g_source, sampling=g_sample, radius=g_radius, origin_x=g_x, origin_y=g_y,
@@ -444,8 +504,12 @@ if p_engine == 1 then
         jitter_gravity=jit_tbl.grav, jitter_wind=jit_tbl.wind,
         wind=g_wind, gravity=g_grav, drag=g_drag, vortex=g_vortex*DEG2RAD,
         turbulence=flag(g_turb_on)*g_turb, frequency=g_freq, attraction=flag(g_attract_on)*g_attract, target_x=g_tx, target_y=g_ty,
-        hdr_intensity=g_gain, col_a=g_a, col_b=g_b, opacity=percent(g_alpha,85)*fade,
-        fade_in=percent(g_in,6), fade_out=percent(g_out,24), size=g_size, end_size=g_end*.01,
+        hdr_intensity=g_gain*(1+level*(g_beat_gain or 0)*.01), opacity=percent(g_alpha,85)*fade,
+        life_curve=g_life_curve, middle_size=g_mid_size*.01,
+        col_a=sampled and g_tint_a or g_a, col_b=sampled and g_tint_b or g_b,
+        col_mid=sampled and g_tint_mid or g_mid,
+        sample_tint=sampled and flag(g_tint_on)*percent(g_tint,50) or 0,
+        fade_in=percent(g_in,6), fade_out=percent(g_out,24), size=g_size*(1+level*(g_beat_size or 0)*.01), end_size=g_end*.01,
         sprite=flag(g_points)==1 and g_sprite or 0, points=flag(g_points), rotation=g_rot*DEG2RAD,
         edge_width=g_width, edge_opacity=flag(g_line_on)*percent(g_line,52),
         face_opacity=flag(g_face_on)*percent(g_face,22),
@@ -453,18 +517,58 @@ if p_engine == 1 then
         occlusion=g_occ, plane_depth=g_plane, depth_bias=g_zbias, depth_softness=g_soft,
         focus_z=g_focus, lens_blur=flag(g_dof)*g_blur*.5,
         reflection=g_ibl, reflectivity=percent(g_reflect,55), roughness=percent(g_rough,20),
-        env_yaw=g_yaw*DEG2RAD,
+        env_yaw=g_yaw*DEG2RAD, material_mode=g_material, metallic=percent(g_metal,50),
         collision_steps=flag(g_collide)*g_steps, collision_radius=g_rad,
         restitution=percent(g_bounce,50), friction=percent(g_friction,15),
         collision_dt=1/(fps*math_max(1,g_steps)),
         clear_bg=1-flag(g_over), use_depth_collision=0
     }
-    local prepared, token = pcall(mod.prepare_particles, req)
-    if prepared and type(token)=="number" and token>0 then
-        local sent=pcall(obj.effect, "ParticleFX::Dispatch", "token", token, "token_str", tostring(token))
-        if B and B.check_dispatch then B.check_dispatch(mod,token,sent) end
+    if flag(g_mat_age)==1 and req.reflection~=0 then
+        req.material_over_life=1
+        req.reflectivity_end=percent(g_ref_end,10)
+        req.roughness_end=percent(g_rough_end,80)
+        req.metallic_end=percent(g_metal_end,5)
     end
-    return
+    local render = B and B.render
+    if render then
+        local function native()
+            mod = render.field(obj)
+            if not mod then return false end
+            local started = render.begin(obj)
+            local history,path,track
+            if req.collision_steps>0 and B.field_history then
+                history,path,track = B.field_history(obj,req,g_history,fps,prewarm,frz0,frz1,t_now,
+                                                     flag(g_turb_on),flag(g_attract_on))
+            end
+            local token
+            if history then token = mod.prepare_particles(req,history,path,track)
+            else token = mod.prepare_particles(req) end
+            return render.submit(obj,"particlefx",mod,token,started)
+        end
+        local inspected,route,accept = pcall(render.emitter_route,obj,req,w,h)
+        if not inspected then route,accept=nil,nil end
+        if not (route and route.use_host) then
+            local ok,done = pcall(native)
+            if ok and done and (not accept or accept("field")) then return end
+            if not ok then B.last_dispatch_error={module="ParticleFX",status="field",detail=done} end
+        end
+        if render.flat_particles then
+            local ok,done = pcall(render.flat_particles,obj,req,w,h)
+            if ok and done and (not accept or accept("batch")) then return end
+            if not ok then B.last_dispatch_error={module="ParticleFX",status="fallback",detail=done} end
+        end
+    end
+end
+
+if not defer_on then
+    -- A refused native submission must not replace the source with an empty render target.
+    if B and not mod then B.last_dispatch_error = {module="ParticleFX", status="particle_field_unavailable"} end
+    if g_points == 0 then return end
+    cnt = math_floor(safe_clamp(emit_mode==1 and g_rate or g_total,1,3000,48))
+    shape_id = ({[0]=5,0,1,2,3,4,5,3})[g_source] or 0
+    erad = safe_clamp(g_radius,0,4096,160)
+    base_sc = safe_clamp(g_size,0.5,256,6)/math_max(w,h)
+    pad_px = 0
 end
 
 local src_cache = "cache:aul2_pp_src_" .. tostring(pid)
@@ -536,157 +640,162 @@ if defer_on then
 end
 
 -- Standalone immediate rendering
-local scr_w = safe_clamp(obj.screen_w, 64, 8192, 1280)
-local scr_h = safe_clamp(obj.screen_h, 64, 8192, 720)
-local hw, hh = w * 0.5, h * 0.5
-local plist = {}
-local pcnt = 0
-local end_fade = (endkill and total_t > 0.05) and smoothstep01((total_t - t_now) / math_min(0.45, total_t * 0.3)) or 1.0
+local function draw_billboards()
+    local scr_w = safe_clamp(obj.screen_w, 64, 8192, 1280)
+    local scr_h = safe_clamp(obj.screen_h, 64, 8192, 720)
+    local hw, hh = w * 0.5, h * 0.5
+    local plist = {}
+    local pcnt = 0
+    local end_fade = (endkill and total_t > 0.05) and smoothstep01((total_t - t_now) / math_min(0.45, total_t * 0.3)) or 1.0
 
-local i_start, i_end = 1, cnt
-local rate_ps = math_max(0.5, cnt)
-if emit_mode == 1 then
-    local max_life_p = life * (1.0 + jit_tbl.life)
-    i_start = math_max(1, math_floor((t_sim - max_life_p) * rate_ps) + 1)
-    i_end = math_min(i_start + 2999, math_floor(t_sim * rate_ps) + 1)
-end
-local span_cnt = math_max(1, i_end - i_start + 1)
-local max_sub_st = (span_cnt > 600) and 8 or 16
+    local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
+    local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
+    local i_start, i_end = 1, cnt
+    local rate_ps = math_max(0.5, cnt)
+    if emit_mode == 1 then
+        local max_life_p = life * (1.0 + jit_tbl.life)
+        i_start = math_max(1, math_floor((t_sim - max_life_p) * rate_ps) + 1)
+        i_end = math_floor(t_sim * rate_ps) + 1
+        i_start = math_max(i_start, i_end - 2999)
+    end
+    local span_cnt = math_max(1, i_end - i_start + 1)
+    local max_sub_st = (span_cnt > 600) and 8 or 16
 
-for i = i_start, i_end do
-    local grp_i = math_floor((i - 1) / burst_n)
-    local st_g = pcg_new(sd + grp_i * 4093, grp_i * 53 + 7)
-    local ug = pcg_f(st_g)
-    local st = pcg_new(sd + i * 7919, i * 101 + 17)
-    local u0 = (burst_n > 1) and ug or pcg_f(st)
-    local u1 = pcg_f(st)
-    local u2 = pcg_f(st)
-    local u3 = pcg_f(st)
-    local u4 = pcg_f(st)
-    local u5 = pcg_f(st)
-    local u6 = pcg_f(st)
-    local uj0 = pcg_f(st)
-    local uj1 = pcg_f(st)
-    local uj2 = pcg_f(st)
+    for i = i_start, i_end do
+        local grp_i = math_floor((i - 1) / burst_n)
+        local st_g = pcg_new(sd + grp_i * 4093, grp_i * 53 + 7)
+        local ug = pcg_f(st_g)
+        local st = pcg_new(sd + i * 7919, i * 101 + 17)
+        local u0 = (burst_n > 1) and ug or pcg_f(st)
+        local u1 = pcg_f(st)
+        local u2 = pcg_f(st)
+        local u3 = pcg_f(st)
+        local u4 = pcg_f(st)
+        local u5 = pcg_f(st)
+        local u6 = pcg_f(st)
+        local uj0 = pcg_f(st)
+        local uj1 = pcg_f(st)
+        local uj2 = pcg_f(st)
 
-    local birth_t = (emit_mode == 1) and ((grp_i * burst_n) / rate_ps) or (u0 * stagger)
-    local p_life_i = math_max(0.05, life * (1.0 + (uj0 - 0.5) * 2.0 * jit_tbl.life))
-    local age = t_sim - birth_t
-    if age >= 0.0 and age <= p_life_i then
-        local age_u = sat01(age / p_life_i)
-        local px, py, pz = 0.0, 0.0, 0.0
-        if shape_id == 1 then
-            px = (u1 - 0.5) * 2.0 * erad
-            py = (u2 - 0.5) * 2.0 * erad
-            pz = (u3 - 0.5) * 2.0 * erad
-        elseif shape_id == 2 then
-            local ny = 1.0 - (2.0 * ((i - 1) % math_max(cnt, 1)) + 1.0) / math_max(cnt, 1)
-            local rr = math_sqrt(math_max(0.0, 1.0 - ny * ny))
-            local th = GOLDEN_ANG * (i - 1) + u1 * 0.25
-            local ru = erad * (0.45 + 0.55 * u2)
-            px = rr * math_cos(th) * ru
-            py = ny * ru
-            pz = rr * math_sin(th) * ru
-        elseif shape_id == 3 then
-            local th = u1 * TWO_PI
-            local ru = erad * (0.85 + 0.3 * u2)
-            px = math_cos(th) * ru
-            py = math_sin(th) * ru
-            pz = (u3 - 0.5) * erad * 0.2
-        elseif shape_id == 4 then
-            local lu = (u1 - 0.5) * 2.0 * erad
-            px = math_cos(dir_rad + math_pi * 0.5) * lu
-            py = math_sin(dir_rad + math_pi * 0.5) * lu
-            pz = (u2 - 0.5) * erad * 0.15
-        elseif shape_id == 5 then
-            px = (u1 - 0.5) * scr_w
-            py = (u2 - 0.5) * scr_h
-            pz = (u3 - 0.5) * erad
-        end
-
-        local ang = dir_rad + (u4 - 0.5) * spr_rad
-        local elev = (u5 - 0.5) * spr_rad * 0.5
-        local vmag = spd * math_max(0.0, 1.0 + (u6 - 0.5) * 2.0 * jit_tbl.spd)
-        local ce = math_cos(elev)
-        local vx = math_cos(ang) * ce * vmag
-        local vy = math_sin(ang) * ce * vmag
-        local vz = math_sin(elev) * vmag
-        local g_mul = 1.0 + (uj1 - 0.5) * 2.0 * jit_tbl.grav
-        local w_jit = (uj2 - 0.5) * 2.0 * jit_tbl.wind * 120.0
-
-        local steps = math_max(1, math_min(max_sub_st, math_ceil(age * 14.0)))
-        local sub_dt = age / steps
-        for _ = 1, steps do
-            local ax_s, ay_s, az_s = w_jit - 0.22 * vx, 240.0 * g_mul - 0.22 * vy, -0.22 * vz
-            if accel_v ~= 0.0 then
-                local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
-                if vl > 1e-4 then
-                    local inv_vl = accel_v / vl
-                    ax_s = ax_s + vx * inv_vl
-                    ay_s = ay_s + vy * inv_vl
-                    az_s = az_s + vz * inv_vl
-                end
+        local birth_t = (emit_mode == 1) and ((grp_i * burst_n) / rate_ps) or (u0 * stagger)
+        local p_life_i = math_max(0.05, life * (1.0 + (uj0 - 0.5) * 2.0 * jit_tbl.life))
+        local age = t_sim - birth_t
+        if age >= 0.0 and age <= p_life_i then
+            local age_u = sat01(age / p_life_i)
+            local px, py, pz = 0.0, 0.0, 0.0
+            if shape_id == 1 then
+                px = (u1 - 0.5) * 2.0 * erad
+                py = (u2 - 0.5) * 2.0 * erad
+                pz = (u3 - 0.5) * 2.0 * erad
+            elseif shape_id == 2 then
+                local ny = 1.0 - (2.0 * ((i - 1) % math_max(cnt, 1)) + 1.0) / math_max(cnt, 1)
+                local rr = math_sqrt(math_max(0.0, 1.0 - ny * ny))
+                local th = GOLDEN_ANG * (i - 1) + u1 * 0.25
+                local ru = erad * (0.45 + 0.55 * u2)
+                px = rr * math_cos(th) * ru
+                py = ny * ru
+                pz = rr * math_sin(th) * ru
+            elseif shape_id == 3 then
+                local th = u1 * TWO_PI
+                local ru = erad * (0.85 + 0.3 * u2)
+                px = math_cos(th) * ru
+                py = math_sin(th) * ru
+                pz = (u3 - 0.5) * erad * 0.2
+            elseif shape_id == 4 then
+                local lu = (u1 - 0.5) * 2.0 * erad
+                px = math_cos(dir_rad + math_pi * 0.5) * lu
+                py = math_sin(dir_rad + math_pi * 0.5) * lu
+                pz = (u2 - 0.5) * erad * 0.15
+            elseif shape_id == 5 then
+                px = (u1 - 0.5) * scr_w
+                py = (u2 - 0.5) * scr_h
+                pz = (u3 - 0.5) * erad
             end
-            vx = vx + ax_s * sub_dt
-            vy = vy + ay_s * sub_dt
-            vz = vz + az_s * sub_dt
-            px = px + vx * sub_dt
-            py = py + vy * sub_dt
-            pz = pz + vz * sub_dt
-        end
 
-        local sc = base_sc * (1.0 - 0.65 * age_u) * math_max(0.05, 1.0 + (uj1 - 0.5) * 2.0 * jit_tbl.sc)
-        local alpha = sat01(smoothstep01(age_u * 8.0) * (1.0 - 0.85 * age_u * age_u) * end_fade * math_max(0.0, 1.0 - uj2 * jit_tbl.alp))
-        if sc > 1e-3 and alpha > 1e-3 then
-            local spin = 140.0 * DEG2RAD * (1.0 + (uj0 - 0.5) * 2.0 * jit_tbl.rot)
-            local qw, qx, qy, qz = quat_from_euler(
-                (u1 - 0.5) * TWO_PI + (u4 - 0.5) * 2.0 * spin * age,
-                (u2 - 0.5) * TWO_PI + (u5 - 0.5) * 2.0 * spin * age,
-                (u3 - 0.5) * TWO_PI + (u6 - 0.5) * 2.0 * spin * age
-            )
-            pcnt = pcnt + 1
-            plist[pcnt] = { x = px, y = py, z = pz, sc = sc, a = alpha, qw = qw, qx = qx, qy = qy, qz = qz }
+            local ang = dir_rad + (u4 - 0.5) * spr_rad
+            local elev = (u5 - 0.5) * spr_rad * 0.5
+            local vmag = spd * math_max(0.0, 1.0 + (u6 - 0.5) * 2.0 * jit_tbl.spd)
+            local ce = math_cos(elev)
+            local vx = math_cos(ang) * ce * vmag
+            local vy = math_sin(ang) * ce * vmag
+            local vz = math_sin(elev) * vmag
+            local g_mul = 1.0 + (uj1 - 0.5) * 2.0 * jit_tbl.grav
+            local w_jit = (uj2 - 0.5) * 2.0 * jit_tbl.wind * 120.0
+
+            local steps = math_max(1, math_min(max_sub_st, math_ceil(age * 14.0)))
+            local sub_dt = age / steps
+            for _ = 1, steps do
+                local ax_s, ay_s, az_s = w_jit - 0.22 * vx, 240.0 * g_mul - 0.22 * vy, -0.22 * vz
+                if accel_v ~= 0.0 then
+                    local vl = math_sqrt(vx * vx + vy * vy + vz * vz)
+                    if vl > 1e-4 then
+                        local inv_vl = accel_v / vl
+                        ax_s = ax_s + vx * inv_vl
+                        ay_s = ay_s + vy * inv_vl
+                        az_s = az_s + vz * inv_vl
+                    end
+                end
+                vx = vx + ax_s * sub_dt
+                vy = vy + ay_s * sub_dt
+                vz = vz + az_s * sub_dt
+                px = px + vx * sub_dt
+                py = py + vy * sub_dt
+                pz = pz + vz * sub_dt
+            end
+
+            local sc = base_sc * (1.0 - 0.65 * age_u) * math_max(0.05, 1.0 + (uj1 - 0.5) * 2.0 * jit_tbl.sc)
+            local alpha = sat01(smoothstep01(age_u * 8.0) * (1.0 - 0.85 * age_u * age_u) * end_fade * math_max(0.0, 1.0 - uj2 * jit_tbl.alp))
+            if sc > 1e-3 and alpha > 1e-3 then
+                local spin = 140.0 * DEG2RAD * (1.0 + (uj0 - 0.5) * 2.0 * jit_tbl.rot)
+                local qw, qx, qy, qz = quat_from_euler(
+                    (u1 - 0.5) * TWO_PI + (u4 - 0.5) * 2.0 * spin * age,
+                    (u2 - 0.5) * TWO_PI + (u5 - 0.5) * 2.0 * spin * age,
+                    (u3 - 0.5) * TWO_PI + (u6 - 0.5) * 2.0 * spin * age
+                )
+                pcnt = pcnt + 1
+                plist[pcnt] = { x = px+(g_x or 0), y = py+(g_y or 0), z = pz, sc = sc, a = alpha, qw = qw, qx = qx, qy = qy, qz = qz }
+            end
         end
     end
-end
 
-if pcnt > 1 then tbl_sort(plist, sort_desc_z) end
+    if pcnt == 0 then return end
+    if pcnt > 1 then tbl_sort(plist, sort_desc_z) end
 
-local tw = math_min(8192, math_max(w, math_floor(w + pad_px * 2)))
-local th = math_min(8192, math_max(h, math_floor(h + pad_px * 2)))
-obj.setoption("drawtarget", "tempbuffer", tw, th)
-obj.clearbuffer("tempbuffer", tw, th)
+    obj.setoption("drawtarget", "tempbuffer", tw, th)
 
-if pcnt > 0 then
-    obj.copybuffer("object", src_cache)
-    local run_v, rn = {}, 0
-    local cur_qa, cur_a = -1, 1.0
-    for i = 1, pcnt do
-        local p = plist[i]
-        local qa = math_max(1, math_min(25, math_floor(p.a * 25.0 + 0.5)))
-        if qa ~= cur_qa and rn >= 4 then
+    if pcnt > 0 then
+        obj.copybuffer("object", src_cache)
+        if g_over == 1 or g_over == true then obj.draw() end
+        local run_v, rn = {}, 0
+        local cur_qa, cur_a = -1, 1.0
+        for i = 1, pcnt do
+            local p = plist[i]
+            local qa = math_max(1, math_min(25, math_floor(p.a * 25.0 + 0.5)))
+            if qa ~= cur_qa and rn >= 4 then
+                obj.drawpoly(run_v, 4, cur_a)
+                run_v, rn = {}, 0
+            end
+            cur_qa = qa
+            cur_a = qa / 25.0
+            local sw, sh = hw * p.sc, hh * p.sc
+            local x0, y0, z0 = quat_rot(p.qw, p.qx, p.qy, p.qz, -sw, -sh, 0.0)
+            local x1, y1, z1 = quat_rot(p.qw, p.qx, p.qy, p.qz,  sw, -sh, 0.0)
+            local x2, y2, z2 = quat_rot(p.qw, p.qx, p.qy, p.qz,  sw,  sh, 0.0)
+            local x3, y3, z3 = quat_rot(p.qw, p.qx, p.qy, p.qz, -sw,  sh, 0.0)
+            run_v[rn + 1] = { p.x + x0, p.y + y0, p.z + z0, 0.0, 0.0 }
+            run_v[rn + 2] = { p.x + x1, p.y + y1, p.z + z1, 1.0, 0.0 }
+            run_v[rn + 3] = { p.x + x2, p.y + y2, p.z + z2, 1.0, 1.0 }
+            run_v[rn + 4] = { p.x + x3, p.y + y3, p.z + z3, 0.0, 1.0 }
+            rn = rn + 4
+        end
+        if rn >= 4 then
             obj.drawpoly(run_v, 4, cur_a)
-            run_v, rn = {}, 0
         end
-        cur_qa = qa
-        cur_a = qa / 25.0
-        local sw, sh = hw * p.sc, hh * p.sc
-        local x0, y0, z0 = quat_rot(p.qw, p.qx, p.qy, p.qz, -sw, -sh, 0.0)
-        local x1, y1, z1 = quat_rot(p.qw, p.qx, p.qy, p.qz,  sw, -sh, 0.0)
-        local x2, y2, z2 = quat_rot(p.qw, p.qx, p.qy, p.qz,  sw,  sh, 0.0)
-        local x3, y3, z3 = quat_rot(p.qw, p.qx, p.qy, p.qz, -sw,  sh, 0.0)
-        run_v[rn + 1] = { p.x + x0, p.y + y0, p.z + z0, 0.0, 0.0 }
-        run_v[rn + 2] = { p.x + x1, p.y + y1, p.z + z1, 1.0, 0.0 }
-        run_v[rn + 3] = { p.x + x2, p.y + y2, p.z + z2, 1.0, 1.0 }
-        run_v[rn + 4] = { p.x + x3, p.y + y3, p.z + z3, 0.0, 1.0 }
-        rn = rn + 4
     end
-    if rn >= 4 then
-        obj.drawpoly(run_v, 4, cur_a)
-    end
+    obj.copybuffer("object", "tempbuffer")
+    obj.setoption("drawtarget", "framebuffer")
 end
-obj.copybuffer("object", "tempbuffer")
-obj.setoption("drawtarget", "framebuffer")
+draw_billboards()
 
 @発生パス
 --information:Aul2Box 粒子発生パス修飾 (グリッド/球面/リング/ライン/螺旋/ハート)
@@ -1116,7 +1225,7 @@ pipe.collide = {
 --track@ca_fx_amt:効果強度,0,100,45,1
 --hide@ca_fx_amt:ca_fx_type==0
 --check@ca_aud:音声連動,0
---select@ca_band:反応帯域=1,全帯域=0,低音域=1,中音域=2,高音域=3
+--select@ca_band:反応帯域=1,全帯域=0,低音域=1,中音域=2,高音域=3,ビート=4,キック=5,スネア=6,ハイハット=7,アタック=8,強拍=9,小節の進行=10,音高=11,ラウドネス=12
 --hide@ca_band:ca_aud==0
 --track@ca_asc:音拡大,0,300,60,1
 --hide@ca_asc:ca_aud==0
@@ -1156,10 +1265,12 @@ local pipe = bus and bus[pid]
 if raw_type(pipe) ~= "table" then return end
 
 local aud_on = (safe_clamp(ca_aud, 0, 1, 0) >= 0.5)
-local band   = math_floor(safe_clamp(ca_band, 0, 3, 1))
+local band   = math_floor(safe_clamp(ca_band, 0, 12, 1))
 local aud_lvl = 0.0
 
-if aud_on and raw_type(obj.getaudio) == "function" then
+if aud_on and band>=4 then
+    aud_lvl = require("aul2box").frame_audio_level(obj,band+1)
+elseif aud_on and raw_type(obj.getaudio) == "function" then
     local buf = {}
     local ok_a, n_got = pcall(obj.getaudio, buf, "audiobuffer", "spectrum", 32)
     if ok_a and raw_type(n_got) == "number" and n_got > 0 then
@@ -1405,6 +1516,9 @@ float4 ps_pxsh_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local px_prog = px_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -1429,30 +1543,20 @@ local math_tan   = math.tan
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
@@ -1755,7 +1859,7 @@ local max_r    = math_sqrt(hw * hw + hh * hh) + 1e-4
 
 if tint_on and has_ps then
     local tr, tg, tb = hex_rgb01(px_tcol)
-    obj.pixelshader("ps_pxsh_tint", "object", "object", {
+    _abpx(obj,"ps_pxsh_tint", "object", "object", {
         tr, tg, tb, prog * 0.75, 0.0, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
@@ -2076,6 +2180,9 @@ float4 ps_gridp_dissolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local gp_prog = gp_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -2094,12 +2201,11 @@ local math_sin   = math.sin
 local math_sqrt  = math.sqrt
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -2186,7 +2292,7 @@ obj.setoption("drawtarget", "tempbuffer", tw, th)
 obj.clearbuffer("tempbuffer", tw, th)
 
 if has_ps then
-    obj.pixelshader("ps_gridp_dissolve", "object", "cache:aul2_lp_grid_src", {
+    _abpx(obj,"ps_gridp_dissolve", "object", "cache:aul2_lp_grid_src", {
         cols, rows, prog, dmode, ang, r_amt, sd, 0.08
     }, "copy", "clamp")
     obj.draw(0, 0, 0, 1.0, 1.0)
@@ -2517,6 +2623,9 @@ float4 ps_pout_glass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -2533,30 +2642,20 @@ local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 local GOLDEN_ANG = 2.39996322972865332
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -2992,7 +3091,8 @@ local function sim_particles()
     if C.emit_mode == 1 then
         local max_life_p = life * (1.0 + jit.life)
         i_start = math_max(1, math_floor((t_now - max_life_p) * rate_ps) + 1)
-        i_end = math_min(i_start + 2999, math_floor(t_now * rate_ps) + 1)
+        i_end = math_floor(t_now * rate_ps) + 1
+        i_start = math_max(i_start, i_end - 2999)
     end
     local span_cnt = math_max(1, i_end - i_start + 1)
     local step_cap = (span_cnt > 1500) and 6 or ((span_cnt > 600) and 10 or 24)
@@ -3982,7 +4082,7 @@ local function render_particles(plist, pcnt)
             local body_buf = pipe.src_cache
             if has_ps then
                 body_buf = "cache:aul2_po_ext_" .. tostring(pid)
-                obj.pixelshader("ps_pout_tint", body_buf, pipe.src_cache, {
+                _abpx(obj,"ps_pout_tint", body_buf, pipe.src_cache, {
                     srcm.fr or 0.35, srcm.fg or 0.78, srcm.fb or 0.98, 0.35, 0.0, 0.58, 0.0, 0.0, C.w, C.h, 0.0, 0.0
                 }, "copy", "clamp")
             end
@@ -4151,7 +4251,7 @@ local function render_particles(plist, pcnt)
                     obj.copybuffer(cname, pipe.src_cache)
                 end
                 if vkey_m > 0 and has_ps then
-                    obj.pixelshader("ps_pout_vkey", cname, cname, {
+                    _abpx(obj,"ps_pout_vkey", cname, cname, {
                         vkey_m, srcm.vkr or 0.0, srcm.vkg or 1.0, srcm.vkb or 0.0, srcm.vktol or 0.28, 0.0, 0.0, 0.0
                     }, "copy", "clamp")
                 end
@@ -4174,11 +4274,11 @@ local function render_particles(plist, pcnt)
             if is_back and not back_img_cache and has_ps then
                 local mr, mg, mb = C.bkr, C.bkg, C.bkb
                 if mix_use > 1e-3 then mr, mg, mb = oklab_mix_rgb(C.bkr, C.bkg, C.bkb, tr, tg, tb, 0.45) end
-                obj.pixelshader("ps_pout_tint", "object", base_buf, {
+                _abpx(obj,"ps_pout_tint", "object", base_buf, {
                     mr, mg, mb, 0.85, 0.0, 1.0, fx_m, fx_v, tw_v, th_v, 0.0, 0.0
                 }, "copy", "clamp")
             elseif (mix_use > 1e-3 or fx_v > 1e-4) and has_ps then
-                obj.pixelshader("ps_pout_tint", "object", base_buf, {
+                _abpx(obj,"ps_pout_tint", "object", base_buf, {
                     tr, tg, tb, mix_use, 0.0, 1.0, fx_m, fx_v, tw_v, th_v, 0.0, 0.0
                 }, "copy", "clamp")
             else
@@ -4248,7 +4348,7 @@ local function render_particles(plist, pcnt)
                     obj.copybuffer(cname, pipe.src_cache)
                 end
                 if src_mode == 1 and cut_sh > 0 and has_ps then
-                    obj.pixelshader("ps_pout_cutout", cname, cname, { cut_sh, 1.0, 1.0, 0.035 }, "copy", "clamp")
+                    _abpx(obj,"ps_pout_cutout", cname, cname, { cut_sh, 1.0, 1.0, 0.035 }, "copy", "clamp")
                 end
                 local sw_o, sh_o = obj.getpixel()
                 sp_hw[s] = (raw_type(sw_o) == "number" and sw_o >= 1) and (sw_o * 0.5) or C.hw
@@ -4272,11 +4372,11 @@ local function render_particles(plist, pcnt)
             if is_back and not back_img_cache and has_ps then
                 local mr, mg, mb = C.bkr, C.bkg, C.bkb
                 if mix_use > 1e-3 then mr, mg, mb = oklab_mix_rgb(C.bkr, C.bkg, C.bkb, tr, tg, tb, 0.45) end
-                obj.pixelshader("ps_pout_tint", "object", base_buf, {
+                _abpx(obj,"ps_pout_tint", "object", base_buf, {
                     mr, mg, mb, 0.85, 0.0, 1.0, fx_m, fx_v, tw_s, th_s, 0.0, 0.0
                 }, "copy", "clamp")
             elseif (mix_use > 1e-3 or fx_v > 1e-4) and has_ps then
-                obj.pixelshader("ps_pout_tint", "object", base_buf, {
+                _abpx(obj,"ps_pout_tint", "object", base_buf, {
                     tr, tg, tb, mix_use, 0.0, 1.0, fx_m, fx_v, tw_s, th_s, 0.0, 0.0
                 }, "copy", "clamp")
             else
@@ -4321,7 +4421,7 @@ local function render_particles(plist, pcnt)
     local src_base = pipe.src_cache
     if src_mode == 2 and cut_sh > 0 and has_ps then
         src_base = "cache:aul2_po_cut_" .. tostring(pid)
-        obj.pixelshader("ps_pout_cutout", src_base, pipe.src_cache, {
+        _abpx(obj,"ps_pout_cutout", src_base, pipe.src_cache, {
             cut_sh, g_cols, g_rows, 0.04
         }, "copy", "clamp")
     end
@@ -4338,12 +4438,12 @@ local function render_particles(plist, pcnt)
                 cname = "cache:aul2_po_b_" .. tostring(b)
                 local mr, mg, mb = C.bkr, C.bkg, C.bkb
                 if mix_use > 1e-3 then mr, mg, mb = oklab_mix_rgb(C.bkr, C.bkg, C.bkb, tr, tg, tb, 0.45) end
-                obj.pixelshader("ps_pout_tint", cname, bsrc, {
+                _abpx(obj,"ps_pout_tint", cname, bsrc, {
                     mr, mg, mb, 0.85, 0.0, 1.0, fx_m, fx_v, C.w, C.h, 0.0, 0.0
                 }, "copy", "clamp")
             elseif fx_v > 1e-4 and has_ps then
                 cname = "cache:aul2_po_b_" .. tostring(b)
-                obj.pixelshader("ps_pout_tint", cname, bsrc, {
+                _abpx(obj,"ps_pout_tint", cname, bsrc, {
                     tr, tg, tb, 0.0, 0.0, 1.0, fx_m, fx_v, C.w, C.h, 0.0, 0.0
                 }, "copy", "clamp")
             else
@@ -4355,13 +4455,13 @@ local function render_particles(plist, pcnt)
                 local gr = (mix_use > 1e-3) and tr or (srcm.fr or 0.72)
                 local gg = (mix_use > 1e-3) and tg or (srcm.fg or 0.90)
                 local gb = (mix_use > 1e-3) and tb or (srcm.fb or 1.00)
-                obj.pixelshader("ps_pout_glass", cname, src_base, {
+                _abpx(obj,"ps_pout_glass", cname, src_base, {
                     srcm.ior or 0.65, srcm.spec or 1.4, srcm.rim or 1.1,
                     gr, gg, gb, math_max(mix_use, 0.35), 0.0
                 }, "copy", "clamp")
             elseif (mix_use > 1e-3 or fx_v > 1e-4) and has_ps then
                 cname = "cache:aul2_po_f_" .. tostring(b)
-                obj.pixelshader("ps_pout_tint", cname, src_base, {
+                _abpx(obj,"ps_pout_tint", cname, src_base, {
                     tr, tg, tb, mix_use, 0.0, 1.0, fx_m, fx_v, C.w, C.h, 0.0, 0.0
                 }, "copy", "clamp")
             else
@@ -4593,30 +4693,20 @@ local str_byte   = string.byte
 local str_sub    = string.sub
 local str_lower  = string.lower
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end

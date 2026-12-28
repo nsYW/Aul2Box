@@ -25,6 +25,7 @@ def program(body, panel):
 local function render(index, t, opts, family)
     local obj = __aul2_make_obj(19,90,19/30,3,false)
     obj.w, obj.h = 1920,1080
+    obj.module = function() return nil end  -- inspect Script2 fallback constants
     local env = setmetatable({obj=obj}, {__index=_G})
     setfenv(family and panelInit or init,env)()
     env.family_mode,env.p5_sub_mode=family,1

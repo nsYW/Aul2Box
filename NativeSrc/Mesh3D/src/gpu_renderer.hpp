@@ -1,11 +1,13 @@
 #pragma once
 
 #include "scene_types.hpp"
+#include <d3d11_1.h>
 #include "editor_orbit.hpp"
 #include "scene_trace.hpp"
 #include "vmd_loader.hpp"
 #include "hdri_loader.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 
 namespace mesh3d {
 
@@ -28,15 +30,37 @@ public:
         void append(const CpuModelData&, const std::vector<Vertex3D>&, const DualQuatPalette&,
                     const RenderRequest&, const DirectX::XMMATRIX&, bool ground);
     };
-    bool render(ID3D11Texture2D* target_tex, const RenderRequest& req, HostMesh* host = nullptr);
+    bool render(ID3D11Texture2D* target_tex, const RenderRequest& req, HostMesh* host = nullptr,
+                const Aul2ParticleScene* particles = nullptr);
 
+    // Private media-plane callback payload, valid only for the duration
+    // of its synchronous render() call. Never applied to external particles.
+    struct PlaneInput {
+        ID3D11Texture2D* image;
+        const OBJECT_IMAGE_PARAM* transform;
+        const RenderRequest* camera_request=nullptr; // borrowed for synchronous gather only
+    };
+    struct LayerMask {
+        ID3D11Texture2D* texture{};
+        OBJECT_IMAGE_PARAM pose{};
+    };
+    // A non-null scene view is supplied synchronously by the locked OIT pass.
+    bool draw_layer(ID3D11Texture2D* source, ID3D11Texture2D* target,
+                    const OBJECT_IMAGE_PARAM& image, const DirectX::XMMATRIX& group,
+                    const Aul2ParticleView* view, unsigned blend=0, const LayerMask* mask=nullptr,
+                    bool host_output=false, bool supplies_clip=false,
+                    const RenderRequest* projection=nullptr);
     void add_material(ID3D11Texture2D*,uintptr_t,int,std::shared_ptr<SceneMaterial>);
     void add_lights(ID3D11Texture2D*,uintptr_t,int,const SceneLight*,unsigned);
     bool finish_scene(ID3D11Texture2D*,uintptr_t,int,SceneOptions);
     void load_editor_views(const wchar_t* path);
     bool editor_view(FILTER_PROC_VIDEO*,ID3D11Texture2D*,RenderRequest&);
-    uint64_t begin_editor_edges(ID3D11Texture2D* target);
-    void resolve_editor_edges(ID3D11Texture2D* target, uint64_t serial, float opacity);
+    struct EditorSnapshots {
+        aul2box::SurfaceLease images[2];
+        bool pooled=false;
+    };
+    uint64_t begin_editor_edges(ID3D11Texture2D* target, EditorSnapshots& snapshots);
+    void resolve_editor_edges(ID3D11Texture2D* target, uint64_t serial, float opacity, const EditorSnapshots& snapshots);
     void     clear_cache();
     uint64_t evict_memory(int pressure_level);
     void     shutdown();
@@ -62,10 +86,23 @@ private:
         float ao=0, radius=0;
         EditorView editor{};
         std::pair<ProceduralMeshType,int64_t> priority{};
+        bool particles=false;
+        uint32_t mesh_cutoff=0;
+        // The host can sort camera targets in either direction. A repeated
+        // layer inside this range starts a new pass, even at the same stamp.
+        int low=0,high=0;
+        bool plane=false;
+        bool media_only=false;
+        bool direct_planes=false;
+        uint64_t plane_limit=0;
+        D3D11_RECT saved_region{};
+        bool follows_plane(const RenderRequest& req) const {
+            return plane && req.media_plane && req.media_prior>=0 && req.media_prior==layer;
+        }
         bool continues(const RenderRequest& req,ID3D11Texture2D* destination,bool editing) const {
             const auto& now=aul2box_bus::current_render;
             return stamp.valid && now.valid && camera==req.scene_camera && target==reinterpret_cast<uintptr_t>(destination)
-                && layer<req.scene_layer && (editor.focal_px>0)==editing &&
+                && (req.scene_layer<low || req.scene_layer>high || follows_plane(req)) && (editor.focal_px>0)==editing &&
                 aul2box_bus::same_render(now,&stamp);
         }
     } m_scene_pass;
@@ -74,10 +111,12 @@ private:
     SceneBatch m_pending;
     SceneTrace m_trace;
     bool accepts_control(ID3D11Texture2D*,uintptr_t,int) const;
-    bool render_locked(ID3D11Texture2D*,const RenderRequest&,HostMesh*,const SceneBatch*,bool);
+    bool render_locked(ID3D11Texture2D*,const RenderRequest&,HostMesh*,const SceneBatch*,bool,
+                       const Aul2ParticleScene* particles=nullptr);
     struct ProjectionProbe;
     std::shared_ptr<ProjectionProbe> m_probe;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_backdrop;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_backdrop_srv;
     struct EditorEdges {
         Microsoft::WRL::ComPtr<ID3D11Texture2D> image[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view[2];
@@ -155,12 +194,15 @@ private:
     void release_device_resources_locked();
     void release_rt_resources_locked();
     void release_ibl_resources_locked();
-    bool ensure_oit_locked();
+    bool ensure_oit_locked(bool pooled);
     bool ensure_lists_locked(bool scene=false);
     bool draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& model,
         const DirectX::XMMATRIX& world, const RenderRequest& req, bool skin,
-        uint32_t bones, int& draws, bool persistent, bool append);
+        uint32_t bones, int& draws, bool append, const ScenePass& pass,
+        const Aul2ParticleScene* particles, const Aul2ParticleView& camera,
+        ID3D11RenderTargetView* destination=nullptr, bool isolated=false);
     bool ensure_render_targets_locked(uint32_t width, uint32_t height);
+    bool ensure_model_targets_locked(bool snapshot);
     bool create_default_textures_locked();
     bool create_shadow_map_locked();
     bool ensure_ibl_locked(ID3D11DeviceContext* ctx, const RenderRequest& req, const DirectX::XMFLOAT3& sun_dir);
@@ -185,6 +227,14 @@ private:
         uint32_t bone_count,
         bool alpha_blend_pass, const DirectX::XMMATRIX* view = nullptr);
 
+    static D3D11_RECT projected_bounds(float width,float height,
+        const DirectX::XMFLOAT4X4& view,const DirectX::XMFLOAT4X4& projection,
+        UINT viewport_width,UINT viewport_height);
+    struct LayerPipeline;
+    std::shared_ptr<LayerPipeline> m_layer;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext1> m_plane_context;
+    Microsoft::WRL::ComPtr<ID3DDeviceContextState> m_plane_state;
+    D3D11_RECT m_plane_clip{}; // Only used inside the locked media gather.
     mutable std::mutex m_gpu_mtx;
     mutable std::mutex m_cpu_mtx;
 
@@ -204,6 +254,9 @@ private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_wireframe;
     Microsoft::WRL::ComPtr<ID3D11VertexShader>        m_vs_fullscreen;
     Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_blit;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_scene_blit;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_scene_resolve;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader>         m_ps_particle_overlay;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_equirect;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_irrad;
     Microsoft::WRL::ComPtr<ID3D11ComputeShader>       m_cs_ibl_prefilter;
@@ -270,17 +323,42 @@ private:
     int                                               m_ibl_sun_q[2]   = { -9999, -9999 };
     uint64_t                                          m_ibl_bytes      = 0;
 
+    bool m_empty_plane_aovs=false;
+    bool m_plane_primed=false;
     // Render targets & resolved AOV / XeGTAO buffers
     uint32_t m_rt_width     = 0;
     uint32_t m_rt_height    = 0;
     struct FragmentLists {
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite;
-        Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count;
+        // When nonzero, plane_samples bounds the number of fragments per
+        // sample. Direct planes reserve a known address range. Only a
+        // generic gather requires reading the true counter from heads[0].
+        bool reserved_planes=false;
+        bool only_fused=false;
+        uint32_t used=0, plane_samples=0;
+        uint64_t plane_max_nodes=0;
+        float plane_nearest=0;
+        D3D11_RECT plane_union{};
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite, planes;
+        Microsoft::WRL::ComPtr<ID3D11ComputeShader> rewind;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> heads, nodes, constants, count, rectangle;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav[2];
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
         uint32_t capacity=0, pixels=0;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> opaque;
     } m_lists;
+    bool sync_plane_count_locked(ID3D11DeviceContext* ctx);
+    struct DeepResolve {
+        struct Buffer {
+            Microsoft::WRL::ComPtr<ID3D11Buffer> resource;
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+            Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+            UINT count=0;
+        } lists, jobs, order;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> constants;
+        Microsoft::WRL::ComPtr<ID3D11ComputeShader> measure, flatten, seed, merge, compose, restore;
+        bool prepare(ID3D11Device* dev, UINT capacity, uint64_t& bytes);
+        static bool allocate(ID3D11Device* dev, Buffer& buffer, UINT n, UINT stride, uint64_t& bytes);
+    } m_deep;
     struct Transparency {
         Microsoft::WRL::ComPtr<ID3D11PixelShader> accumulate, resolve;
         Microsoft::WRL::ComPtr<ID3D11BlendState> blend;
@@ -292,6 +370,7 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_color;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_msaa_color_rtv;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_scene_color_srv;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_depth_lin;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView>    m_msaa_depth_lin_rtv;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_msaa_depth_lin_srv;
@@ -301,18 +380,18 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_msaa_ds;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>    m_msaa_dsv;
 
-    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_color;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_color_srv;
-    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_color_uav;
+    struct LocalScratch {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+    } m_color_fallback, m_ao_fallback;
+    bool scratch_locked(aul2box::SurfaceLease&, LocalScratch&, DXGI_FORMAT, aul2box::ScratchSurface&);
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_depth;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_depth_srv;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_depth_uav;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_resolved_normal;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_resolved_normal_srv;
     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_resolved_normal_uav;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D>           m_gtao_raw;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  m_gtao_raw_srv;
-    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_gtao_raw_uav;
 
     std::unordered_map<int, std::unique_ptr<GpuModel>>          m_proc_models;
     std::unordered_map<std::wstring, std::unique_ptr<GpuModel>> m_file_models;

@@ -3,6 +3,8 @@
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace sai {
 
 std::atomic<DWORD> g_host_version{ 0 };
@@ -140,13 +142,13 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&sai::g_filter_dispatch);
-            host->register_filter_plugin(&sai::g_filter_anime4k);
-            host->register_filter_plugin(&sai::g_filter_depth_relight);
-            host->register_filter_plugin(&sai::g_filter_matting);
-            host->register_filter_plugin(&sai::g_filter_denoise);
-            host->register_filter_plugin(&sai::g_filter_frame_interp);
-            host->register_filter_plugin(&sai::g_filter_inpaint);
+            host->register_filter_plugin(aul2box::automatic_dispatch<sai::g_filter_dispatch>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_anime4k>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_depth_relight>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_matting>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_denoise>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_frame_interp>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<sai::g_filter_inpaint>(ver));
         }
 
         if (host->register_clear_cache_handler) {

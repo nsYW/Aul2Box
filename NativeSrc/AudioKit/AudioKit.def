@@ -8,3 +8,5 @@ EXPORTS
     UninitializePlugin
     RegisterPlugin
     AudioKit_GetLiveBus
+    AudioKit_SpectrumV1
+    AudioKit_SpectrumPassV1

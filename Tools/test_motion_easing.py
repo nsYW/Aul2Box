@@ -22,6 +22,7 @@ def program():
     yield v._build_mock_host_lua(SCRIPT)
     for name, src in (
         ("lib", (SCRIPT / "aul2box.lua").read_text(encoding="utf-8")),
+        ("quick", curves["かんたん緩急"]),
         ("track", curves["解析補間"]),
         ("legacy", curves["ベジェ速度"]),
         ("publish", spline["ベジェ軌道"]),
@@ -73,6 +74,7 @@ for id=0,50 do
             near(run(track, t, 0, id), 17 - 30 * y)
         end
         near(run(track, t, 12, id), 17 - 30 * y)
+        near(run(quick, t, id, 0), 17 - 30 * y)
         o.time = t * o.totaltime
         near(B.motion_time(o, 1, id), y * o.totaltime)
         signature[k+1] = string.format("%.8f",y)
@@ -80,6 +82,31 @@ for id=0,50 do
     local key = table.concat(signature,",")
     assert(not seen[key], "duplicate preset "..id)
     seen[key] = true
+end
+-- Nonuniform key times, using the remapped time instead of the playhead.
+do
+    local times = {0,1,4,6,10}
+    local vals = {0,20,80,130,200}
+    local function check(scope, expected)
+        local function point(k,i)
+            if k=="param" then return 1,scope end
+            if k=="num" then return #vals end
+            if k=="timecontrol" then return i=="time" and 4 or (times[2]==4 and 1 or 2) end
+            if k=="index" then return 0 end
+            if k=="time" then return times[(i or 0)+1] end
+            return vals[k+1]
+        end
+        near(setfenv(quick,setmetatable({obj={getpoint=point}},{__index=_G}))(),expected)
+    end
+    for mode,want in ipairs({80,80,80,86,80,80}) do check(mode-1,want) end
+    vals[3]=75
+    for mode,want in ipairs({75,80,75,86,75,75}) do check(mode-1,want) end
+    -- The even-skip option has nothing to remove when only one interior point exists.
+    times,vals={0,1,4},{0,35,70}
+    check(3,70)
+    times,vals={0,4,8},{0,25,70}
+    check(3,25)
+    check(2,35)
 end
 assert(B.motion_ease(o, 0.75, 1, 35) > 1)
 near(B.motion_ease(o, 0.25, 1, 2), 0.0625)

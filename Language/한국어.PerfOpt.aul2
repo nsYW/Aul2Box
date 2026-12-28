@@ -23,6 +23,16 @@ PerfOpt Performance Monitor=PerfOpt 성능 모니터
 Audit Timeline=타임라인 감사
 Purge VRAM Pool=VRAM 풀 해제
 Reset Stats=통계 초기화
+Time per call (EMA) · #1 is slowest=호출당 시간(지수 이동 평균) · #1이 가장 느림
+Plugin=플러그인
+Longer stage=비중이 큰 쪽
+Calls=호출 수
+Readbacks=읽기 횟수
+Waiting for samples=샘플 대기 중
+Similar=비슷함
+Sampling=측정 중
+No GPU data=GPU 데이터 없음
+Top calls / GPU ms / CPU ms / Calls=시간 순위 / GPU ms / CPU ms / 호출 수
 
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=PerfOpt 고속 GPU 블러
@@ -198,6 +208,7 @@ PerfOptゼロコピーGPU経路を優先=켜면 PerfOpt.aux2 네이티브 컴퓨
 HUDフォント=HUD 수치 표시에 사용할 글꼴 이름입니다 (열 정렬을 위해 Consolas 등 고정폭 글꼴 권장).
 
 [Effect]
+GfxCore=GfxCore
 PerfOpt=PerfOpt
 PerfOpt\プロファイラ・最適化=PerfOpt\프로파일러·최적화
 PerfOpt_ProfilerHUD=PerfOpt 실시간 성능 HUD·벤치마크

@@ -2,6 +2,7 @@
 #include "../../PublicSDK/aul2_dispatch.hpp"
 #include "../../PublicSDK/aul2_params.hpp"
 #include "command_queue.hpp"
+#include "dock_panel.hpp"
 #include "gpu_engine.hpp"
 #include "telemetry_hub.hpp"
 #include "memory_governor.hpp"
@@ -62,7 +63,8 @@ void push_enqueued(SCRIPT_MODULE_PARAM* p, const OptGpuCommand& cmd) {
 
 void mod_qpc_us(SCRIPT_MODULE_PARAM* p) {
     SOPT_MOD_TRY
-    double us = g_telemetry ? g_telemetry->qpc_us() : 0.0;
+    const bool enabled = arg_i(p, 0, 0) != 1 || PerfDockPanel::sampling_enabled();
+    const double us = enabled && g_telemetry ? g_telemetry->qpc_us() : 0.0;
     if (p && p->push_result_double) p->push_result_double(us);
     SOPT_MOD_CATCH(p)
 }
@@ -96,7 +98,7 @@ void mod_get_metrics(SCRIPT_MODULE_PARAM* p) {
     SOPT_MOD_TRY
     if (!p || !p->push_result_table_double) return;
 
-    TelemetrySnapshot ts = g_telemetry ? g_telemetry->snapshot(8) : TelemetrySnapshot{};
+    TelemetrySnapshot ts = g_telemetry ? g_telemetry->snapshot(0, false) : TelemetrySnapshot{};
     MemorySnapshot    ms = g_mem_gov   ? g_mem_gov->poll(false)   : MemorySnapshot{};
     double pool_kb       = g_gpu_engine ? (static_cast<double>(g_gpu_engine->pool_used_bytes()) / 1024.0) : 0.0;
     double tr_hits       = g_gpu_engine ? static_cast<double>(g_gpu_engine->transient_ring_hits()) : 0.0;

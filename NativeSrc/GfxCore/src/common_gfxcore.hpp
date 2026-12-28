@@ -57,6 +57,18 @@ extern CONFIG_HANDLE*     g_config;
 extern CACHE_HANDLE*      g_cache;
 extern HMODULE            g_dll_module;
 
+inline double qpc_now_us() noexcept {
+    static LARGE_INTEGER freq = []() {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        if (f.QuadPart <= 0) f.QuadPart = 10000000LL;
+        return f;
+    }();
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return (static_cast<double>(now.QuadPart) * 1000000.0) / static_cast<double>(freq.QuadPart);
+}
+
 inline void log_info(const wchar_t* msg) noexcept {
     if (!msg) return;
     if (g_logger && g_logger->info) {

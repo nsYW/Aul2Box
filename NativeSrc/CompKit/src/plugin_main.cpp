@@ -3,6 +3,8 @@
 #include "gpu_comp_engine.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
+#include "../../PublicSDK/automatic_output.hpp"
+
 namespace scomp {
 
 std::atomic<DWORD> g_host_version{ 0 };
@@ -171,16 +173,16 @@ extern "C" void RegisterPlugin(HOST_APP_TABLE* host) {
         }
 
         if (host->register_filter_plugin) {
-            host->register_filter_plugin(&scomp::g_filter_rsmb);
-            host->register_filter_plugin(&scomp::g_filter_retime_mosh);
-            host->register_filter_plugin(&scomp::g_filter_svgf);
-            host->register_filter_plugin(&scomp::g_filter_stabilizer);
-            host->register_filter_plugin(&scomp::g_filter_ibk);
-            host->register_filter_plugin(&scomp::g_filter_bezier_roto);
-            host->register_filter_plugin(&scomp::g_filter_planar_track);
-            host->register_filter_plugin(&scomp::g_filter_optical_flares);
-            host->register_filter_plugin(&scomp::g_filter_z_defocus);
-            host->register_filter_plugin(&scomp::g_filter_dispatch);
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_rsmb>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_retime_mosh>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_svgf>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_stabilizer>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_ibk>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_bezier_roto>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_planar_track>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_optical_flares>(ver));
+            host->register_filter_plugin(aul2box::automatic_output<scomp::g_filter_z_defocus>(ver));
+            host->register_filter_plugin(aul2box::automatic_dispatch<scomp::g_filter_dispatch>(ver));
         }
 
         if (host->register_clear_cache_handler) {

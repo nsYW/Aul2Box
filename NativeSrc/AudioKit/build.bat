@@ -18,11 +18,18 @@ set "OBJ_DIR=build_obj"
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%" mkdir "%OBJ_DIR%"
 
+fxc /nologo /T cs_5_0 /E csmain /WX /Ges /O3 /Vn g_spectrum_hdr_cs_dxbc /Fh "%OBJ_DIR%\spectrum_hdr_dxbc.hpp" "shaders\spectrum_hdr.hlsl"
+if errorlevel 1 goto :fail
+
 echo === [1/5] Compiling Base SSE2 Translation Units (/arch:SSE2 /MT /GS /sdl /guard:cf /W4 /WX) ===
 cl /nologo /std:c++20 /O2 /Oi /Ot /arch:SSE2 /MT /EHsc /utf-8 /GS /sdl /guard:cf /Gw /Zc:inline /W4 /WX /wd4100 /wd4828 ^
-   /external:I"%SDK_DIR%" /external:W0 ^
+   /external:I"%SDK_DIR%" /external:W0 /I"%OBJ_DIR%" ^
    /c /Fo"%OBJ_DIR%\\" ^
    src\plugin_main.cpp ^
+   src\gpu_spectrum.cpp ^
+   src\live_bus.cpp ^
+   src\meter_dock.cpp ^
+   src\dsp_denoise.cpp ^
    src\dsp_eq.cpp ^
    src\dsp_dynamics.cpp ^
    src\dsp_reverb.cpp ^
@@ -47,6 +54,10 @@ link /nologo /DLL ^
    /OUT:"%OUT_DIR%\AudioKit.aux2" ^
    /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /CETCOMPAT /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
    "%OBJ_DIR%\plugin_main.obj" ^
+   "%OBJ_DIR%\gpu_spectrum.obj" ^
+   "%OBJ_DIR%\live_bus.obj" ^
+   "%OBJ_DIR%\meter_dock.obj" ^
+   "%OBJ_DIR%\dsp_denoise.obj" ^
    "%OBJ_DIR%\dsp_eq.obj" ^
    "%OBJ_DIR%\dsp_dynamics.obj" ^
    "%OBJ_DIR%\dsp_reverb.obj" ^
@@ -56,7 +67,7 @@ link /nologo /DLL ^
    "%OBJ_DIR%\timeline_automator.obj" ^
    "%OBJ_DIR%\mod_bridge.obj" ^
    "%OBJ_DIR%\audio_simd_avx2.obj" ^
-   kernel32.lib user32.lib
+   kernel32.lib user32.lib gdi32.lib
 if errorlevel 1 goto :fail
 
 echo.
@@ -71,7 +82,7 @@ cl /nologo /std:c++20 /O2 /arch:SSE2 /MT /EHsc /utf-8 /GS /W4 /WX /wd4100 /wd482
    /Fo"%OBJ_DIR%\\" ^
    tests\test_audiokit.cpp ^
    /Fe:"%OBJ_DIR%\test_audiokit.exe" ^
-   /link kernel32.lib user32.lib
+   /link kernel32.lib user32.lib gdi32.lib
 if errorlevel 1 goto :fail
 
 "%OBJ_DIR%\test_audiokit.exe" "%OUT_DIR%\AudioKit.aux2"

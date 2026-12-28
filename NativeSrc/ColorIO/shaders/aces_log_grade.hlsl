@@ -775,6 +775,41 @@ float3 apply_odt_from_ap1(float3 ap1, uint mode, float peak_nits) {
     return max(mul(SC_AP1_TO_REC709, ap1), 0.0f);
 }
 
+// Direct evaluation of the three Script2 looks, without a quantized LUT strip.
+float3 direct_look(float3 rgb, uint mode) {
+    float3 c = saturate(rgb);
+    float3 value = rgb;
+    [branch] if (mode == 1u) {
+        [branch] if (g_lut_flags.x != 0u) value = sample_lut3d_tetrahedral(rgb);
+    } else if (mode == 2u) {
+        float y = dot(c, float3(.2126,.7152,.0722));
+        value = saturate(c*(1 + float3(-.12,.04,.22)*((1-y)*(1-y)) + float3(.18,.03,-.14)*(y*y)));
+    } else if (mode == 3u) {
+        float3 t = lerp(c, c*c*(3-2*c), float3(.45,.40,.50));
+        value = saturate(t*float3(1.05,.99,.92)+float3(.015,.008,.025));
+    } else {
+        float3 lms = mul(float3x3(
+            .412221471,.536332536,.051445993,
+            .211903498,.680699545,.107396957,
+            .088302462,.281718838,.629978701), au2f_srgb_to_linear(c));
+        float3 lab = mul(float3x3(
+            .210454255,.793617785,-.004072047,
+            1.977998495,-2.428592205,.45059371,
+            .025904037,.782771766,-.808675766), pow(max(0,lms),1.0/3.0));
+        lab.yz = lab.yz*float2(1.35,1.25)+float2(.025,-.03);
+        float3 q = mul(float3x3(
+            1,.396337777,.215803757,
+            1,-.105561346,-.063854173,
+            1,-.089484178,-1.291485548), lab);
+        float3 result = mul(float3x3(
+            4.076741662,-3.307711591,.230969929,
+            -1.268438005,2.609757401,-.341319397,
+            -.004196086,-.703418615,1.707614701), q*q*q);
+        value = au2f_linear_to_srgb(saturate(result));
+    }
+    return value;
+}
+
 [numthreads(8, 8, 1)]
 void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
     if (tid.x >= g_width || tid.y >= g_height) {
@@ -784,6 +819,12 @@ void cs_aces_log_grade(uint3 tid : SV_DispatchThreadID) {
     float4 src_px = au2_sanitize_hdr_color(g_src.Load(int3(tid.xy, 0)));
     float  alpha  = src_px.a;
     float3 orig_straight = au2_unpremul(src_px);
+    [branch] if (g_lut_flags.w != 0u) {
+        float3 look = direct_look(orig_straight, g_lut_flags.w);
+        float3 graded = lerp(orig_straight, look, saturate(g_lut_domain_min.w));
+        g_dst[tid.xy] = au2_sanitize_hdr_color(float4(graded*alpha, alpha));
+        return;
+    }
 
     // 1. Wide-Gamut Cinema Camera IDT -> Linear ACEScg (AP1, D60) (NO Rec.709 pre-clip!)
     float3 c = apply_idt_to_ap1(orig_straight, g_idt_mode);

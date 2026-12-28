@@ -1,4 +1,5 @@
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "tensor_simd.hpp"
 
 #include "cs_anime4k_feat_dxbc.hpp"
@@ -1889,63 +1890,49 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const AiCom
         // Triple-buffered non-blocking hardware GPU timestamp query ring (0 pipeline stalls!)
         ScopedGpuTimer gpu_timer(m_gpu_timer, dev.Get(), ctx.Get());
 
-        ScopedTex src_copy = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
-        if (!src_copy) return false;
-        ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-
-        ComPtr<ID3D11UnorderedAccessView> direct_uav;
-        ScopedTex fallback_dst;
-        ID3D11UnorderedAccessView* dst_uav = nullptr;
-
-        if ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0 && desc.SampleDesc.Count == 1) {
-            D3D11_UNORDERED_ACCESS_VIEW_DESC uavd{};
-            uavd.Format             = work_fmt;
-            uavd.ViewDimension      = D3D11_UAV_DIMENSION_TEXTURE2D;
-            uavd.Texture2D.MipSlice = 0;
-            if (SUCCEEDED(dev->CreateUnorderedAccessView(obj_tex, &uavd, direct_uav.GetAddressOf()))) {
-                dst_uav = direct_uav.Get();
-            }
+        aul2box::FrameGraph io(dev.Get(), ctx.Get(), obj_tex, desc, work_fmt);
+        ScopedTex src_copy, fallback_dst;
+        if (!io.input) src_copy = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
+        if (!io.output) fallback_dst = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
+        if ((!io.input && !src_copy) || (!io.output && !fallback_dst)) {
+            return false;
         }
-        if (!dst_uav) {
-            fallback_dst = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
-            if (!fallback_dst) return false;
-            dst_uav = fallback_dst->uav.Get();
-        }
+        if (src_copy)
+            ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+        auto* src_srv = io.input ? io.input : src_copy->srv.Get();
+        auto* dst_uav = io.output ? io.output : fallback_dst->uav.Get();
 
         switch (cmd.op) {
             case AiOp::Anime4K:
-                ok = run_anime4k_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_anime4k_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                         desc.Width, desc.Height, frame, cmd.anime4k);
                 break;
             case AiOp::DepthRelight:
-                ok = run_depth_relight_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_depth_relight_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                               desc.Width, desc.Height, frame, cmd.depth);
                 break;
             case AiOp::SmartMatting:
-                ok = run_matting_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_matting_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                         desc.Width, desc.Height, frame, cmd.matting);
                 break;
             case AiOp::JointDenoise:
-                ok = run_denoise_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_denoise_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                         desc.Width, desc.Height, frame, cmd.denoise);
                 break;
             case AiOp::FrameInterp:
-                ok = run_frame_interp_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_frame_interp_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                              desc.Width, desc.Height, frame, cmd.interp);
                 break;
             case AiOp::Inpaint:
-                ok = run_inpaint_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                ok = run_inpaint_locked(ctx.Get(), state_guard, src_srv, dst_uav,
                                         desc.Width, desc.Height, frame, cmd.inpaint);
                 break;
             default:
-                ok = true;
+                ok = false;
                 break;
         }
 
-        if (ok && fallback_dst) {
-            state_guard.unbind_compute_io();
-            ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_dst->tex.Get(), 0, nullptr);
-        }
+        if (ok) io.commit(state_guard, fallback_dst ? fallback_dst->tex.Get() : nullptr);
 
         gpu_ms     = gpu_timer.last_ms();
         vram_kb    = static_cast<double>(m_vram_used_bytes + m_ort.interop_vram_bytes()) / 1024.0;

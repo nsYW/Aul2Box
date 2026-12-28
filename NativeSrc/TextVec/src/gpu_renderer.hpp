@@ -115,21 +115,25 @@ private:
     struct MaskLayerPair {
         Microsoft::WRL::ComPtr<ID3D11Texture2D>          msaa_content;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView>   rtv_content;
-        Microsoft::WRL::ComPtr<ID3D11Texture2D>          res_content;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv_content;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D>          msaa_matte;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView>   rtv_matte;
-        Microsoft::WRL::ComPtr<ID3D11Texture2D>          res_matte;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv_matte;
 
         uint64_t bytes = 0;
 
         void reset() noexcept {
-            msaa_content.Reset(); rtv_content.Reset(); res_content.Reset(); srv_content.Reset();
-            msaa_matte.Reset();   rtv_matte.Reset();   res_matte.Reset();   srv_matte.Reset();
+            msaa_content.Reset(); rtv_content.Reset(); srv_content.Reset();
+            msaa_matte.Reset();   rtv_matte.Reset();   srv_matte.Reset();
             bytes = 0;
         }
+    };
+
+    struct ResolveScratch;
+    struct ResolveFallback {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
     };
 
     bool ensure_device_locked(ID3D11Device* dev);
@@ -251,8 +255,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView>   m_msaa_color_rtv;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>          m_msaa_ds;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView>   m_msaa_dsv;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D>          m_resolved_color;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_resolved_color_srv;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_single_color_srv;
+    std::array<ResolveFallback, 2>                   m_resolve_fallback{};
     std::array<MaskLayerPair, kMaxMaskDepth>         m_mask_layers{};
 
     // Hash-Keyed Static SVG Geometry + Immutable GPU VB/IB Cache

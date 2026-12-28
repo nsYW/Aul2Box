@@ -184,7 +184,11 @@ FIXTURES = {
     "旧画像処理": [f"cv_kind={i},cv_legacy=1" for i in range(10)],
     "カメラ材質情報": ["ci_mode=1"],
     "減色と形態": ["quant_algo=2,km_classic=1,km_replay=1", "quant_algo=3"],
-    "燃焼と溶解": ["bm_mode=2"],
+    "燃焼と溶解": ["bm_mode=2", 'bn_file="mask.png",film_file="mask.png",bn_layer=4,film_layer=4'],
+    "高度合成": [""],
+    "レンズボケ": ['lb_preset=3,dm_source=3,dm_file="depth.png",dm_file_layer=4,dm_slot=1'],
+    "光学波紋": [""],
+    "色彩スコープ": [""],
     "流体反応": ["fl_solver=0,fl_paired=1"],
     "流体と波紋": ["fl_use_gpu=1,fl_paired=1", "fl_use_gpu=0"],
     "3Dモデル": ["fmt_mode=2,sync_cam=0,render_style=0,res_w=64,res_h=64"],
@@ -197,10 +201,15 @@ FIXTURES = {
     "集結と引力": ["at_wpn=2,at_tour=1"],
     "粒子出力": ["", "po_effect_id=8"],
     "粒子分裂": [f"ps_mode={i}" for i in range(3)],
+    "粒子本体": [f'p_defer=0,g_collide=1,g_steps=2,g_history={mode}' for mode in range(4)],
     "粒子素材": [f'pm_type={i},pm_vid="fixture.avi"' for i in range(6)],
     "粒子衛星": ["sat_teth=1"],
     "粒子時間場": [f"pt_mode={i}" for i in range(3)],
     "立体文字": ["render_mode=2"],
+    "共有バッファ": ['bf_layer1=4,bf_layer2=5,bf_layer3=6,bf_file2="second.png",bf_file3="third.png"'] + [f'bf_op=8,bf_direct={mode},bf_src1=1,bf_file1="input.png",bf_layer2=1,bf_layer3=2'
+                   for mode in (1,8,10)] + ['bf_op=8,bf_direct=10,bf_src1=1,bf_file1="a.png",bf_src2=1,bf_file2="b.png",bf_src3=1,bf_file3="c.png"'],
+    "TA空間場": ["tas_cat=3,tf_offset=1000", "tas_cat=3,tf_offset=-1000"],
+    "音声パネル": ["filter=0,band_mode=4", "filter=1,filter_pub_on=1,filter_beat_bpm_sync=1", "filter=1,filter_pub_on=1,filter_bpm_source=1"],
     "音リアクト": ["", "thresh=0,sens=10"],
     "レイヤ連結線": [""],
     "画像入出力": ['io_op=1,io_dir="frames",io_ext=1', 'io_en=1,io_op=3,io_out="fixture.bmp",io_tgtf=15',
@@ -241,6 +250,10 @@ function setup(obj, B, profile)
     local bridge=__aul2_make_obj(19,60,.5,2,false).module
     obj.module=function(name)
         if name=="aul2box_core" then return native end
+        if name=="ParticleFX" and profile=="particle" then
+            return {get_capabilities=function() return {has_particle_field=1,has_getcolor_grid=1} end,
+                prepare_particles=function() return 0 end}
+        end
         return bridge(name)
     end
     local gv,info=obj.getvalue,obj.getinfo
@@ -256,7 +269,17 @@ function setup(obj, B, profile)
         -- The default probe at 0.5 s is already past short entry effects.
         obj.frame,obj.originframe,obj.time=3,3,0.1
         if profile=="staggered-entry" then obj.track1=0 end
+    elseif profile=="camera" then
+        local prev=obj.getoption
+        obj.getoption=function(key,...)
+            if key=="camera_mode" then return 2 end
+            if key=="camera_param" then return {x=300,y=250,z=-900,tx=0,ty=0,tz=0} end
+            if prev then return prev(key,...) end
+        end
     elseif profile=="audio" then
+        -- Supply one audible beat after silence. The actual MIR source is
+        -- tested independently in test_audio_link and test_audio_mir.
+        B.frame_audio_level=function(o) return o.frame==14 and 0 or .8 end
         -- Tests can switch audio inputs without moving the playhead.
         _G._AU2_AUDIO_REACT=nil
         obj.getaudio=function(_,_,kind,count)
@@ -268,8 +291,9 @@ function setup(obj, B, profile)
             return #samples,48000,samples
         end
     elseif profile=="nodes" then
+        obj.setfont=function() end
         local key=tostring(obj.layer or 0)..":"..tostring(obj.effect_id or 1)
-        local previous={frame=obj.frame,pts={{-32,18,0}}}
+        local previous=B.bus.stamp_render({pts={{-32,18,0}}},obj)
         _G._AUL2_BUS.nodes3d={previous}
         _G._AUL2_BUS.indv_nodes={[key]=previous}
         obj.index,obj.num=1,2
@@ -287,13 +311,17 @@ function setup(obj, B, profile)
     B.has_gpu_native=function() return true end
     if profile=="particle" then
         assert(B.register_particle("effect",8,function() end))
-        setfenv(emit,setmetatable({obj=obj},{__index=_G}))()
+        setfenv(emit,setmetatable({obj=obj,p_defer=1},{__index=_G}))()
         assert(_G._AUL2_BUS.particle_pipe[obj.id],"no emitter data")
     elseif profile=="material" then
         _G._AUL2_BUS.material_info={[1]={matches=function() return true end,
             diff=1,ambient=1,spec=1,shin=1,metal=1,rough=1,colors={0xffffff}}}
     elseif profile=="layers" then
-        _G._AUL2_BUS.buffers={{name="cache:pattern1"},{name="cache:pattern2"}}
+        _G._AUL2_BUS.buffers={}
+        for i=1,2 do
+            _G._AUL2_BUS.buffers[B.bus.render_key(obj,i)]=B.bus.stamp_render({
+                name="cache:pattern"..i,valid=true,w=obj.w,h=obj.h},obj)
+        end
         _G._AUL2_BUS.knockout={{x=2,y=3,w=obj.w,h=obj.h,valid=true}}
         local id=tostring(obj.scene_id or 0).."_"..tostring(obj.effect_id or obj.layer or 0)
         _G._AUL2_BUS.bgdiff={[id]={w=obj.w,h=obj.h,valid=true,cap_frame=0,tick=1}}
@@ -303,8 +331,16 @@ function prepare(body, init)
     script=assert(loadstring(body))
     defaults=assert(loadstring(init))
 end
-function trace(options, profile)
+function trace(options, profile, phase)
     local obj=__aul2_make_obj(15,60,.5,2,false)
+    if phase then
+        obj.frame,obj.time=math.floor(60*phase),phase*2
+        local prior=obj.getvalue
+        obj.getvalue=function(key,...)
+            if key=="scenechange" then return phase end
+            return prior(key,...)
+        end
+    end
     _G._AUL2_BUS={}
     _G.obj=obj
     local values=setmetatable({obj=obj},{__index=_G})
@@ -316,9 +352,16 @@ function trace(options, profile)
         return values[key]
     end})
     local B=require("aul2box")
-    local core,gpu,alias=B.core,B.has_gpu_native,B.native
+    local core,gpu,alias,level=B.core,B.has_gpu_native,B.native,B.frame_audio_level
     local ok,err=pcall(function()
         if profile then setup(obj,B,profile) end
+        if options.filter ~= nil then
+            local getinfo=obj.getinfo
+            obj.getinfo=function(key,...)
+                if key=="filter" then return options.filter==1 end
+                return getinfo(key,...)
+            end
+        end
         if profile=="audio" then
             -- Onset detection requires a preceding spectrum, independent of BPM.
             obj.frame,obj.time=14,14/30
@@ -328,7 +371,7 @@ function trace(options, profile)
         end
         setfenv(script,env)()
     end)
-    B.core,B.has_gpu_native,B.native=core,gpu,alias
+    B.core,B.has_gpu_native,B.native,B.frame_audio_level=core,gpu,alias,level
     if profile=="particle" then B.register_particle("effect",8,nil) end
     if B.opt then B.opt.trace_audit_stop() end
     if not ok then error(err) end
@@ -357,7 +400,7 @@ class Tracer:
         self.run(_build_mock_host_lua(ROOT) + '\npackage.preload["aul2box"]=assert(loadstring(' + quote(core) + "))\n" + TRACE)
         emitter = next(body for _, title, body in sections() if title == "粒子本体")
         init, _ = _parse_header_bindings(emitter, 0)
-        self.run("emit=assert(loadstring(" + quote(init + "\n" + emitter) + "))\nreturn 'ok'")
+        self.run("emit=assert(loadstring(" + quote(init + "\np_defer=1\n" + emitter) + "))\nreturn 'ok'")
 
     def run(self, code):
         ok, msg = self.vm.run(code)
@@ -370,9 +413,9 @@ class Tracer:
         init, _ = _parse_header_bindings(body, 0)
         self.run("prepare(" + quote(body) + "," + quote(init) + ")\nreturn 'ok'")
 
-    def trace(self, options, profile=None):
+    def trace(self, options, profile=None, phase=None):
         arg = f'"{profile}"' if profile else "nil"
-        ok, msg = self.vm.run("return trace({" + options + "}," + arg + ")")
+        ok, msg = self.vm.run("return trace({" + options + "}," + arg + "," + (str(phase) if phase else "nil") + ")")
         return (set(msg.split(",")), "") if ok else (set(), msg[:250])
 
 
@@ -426,15 +469,17 @@ def audit(tracer):
                 profile = "particle"
             elif path.name == "@ExEdit_Plus.anm2" and title.endswith("登場"):
                 profile = "staggered-entry" if title == "ランダム間隔で落ちながら登場" else "entry"
-            elif title == "音リアクト":
+            elif title in ("音リアクト","音声パネル"):
                 profile = "audio"
+            elif title in ("立体モデル","基本3D立体"):
+                profile = "camera"
             elif title == "レイヤ連結線":
                 profile = "nodes"
             elif title == "PerfOpt_ProfilerHUD":
                 profile = "export"
             elif title == "カメラ材質情報":
                 profile = "material"
-            elif title in ("影とリム光", "背景差分抜", "質感トゥーン", "アートスタイル"):
+            elif title in ("高度合成", "光学波紋", "色彩スコープ", "レンズボケ", "影とリム光", "背景差分抜", "質感トゥーン", "アートスタイル"):
                 profile = "layers"
             fixture_cases = FIXTURES.get(title, [""] if profile == "particle" else [])
             if profile in ("entry", "staggered-entry"):
@@ -461,6 +506,22 @@ def audit(tracer):
                     values = {k: v for k, _, v in (part.partition("=") for part in parts)
                               if header.kinds.get(k) in ("track", "file", "folder", "string", "text")}
                     params.add(tuple(sorted(values.items())))
+                # Back and elastic presets can land outside the visible interval
+                # at the default probe. Keep the selected curve and move time only.
+                if "ease_pick=" in options:
+                    for phase in (.18,.47,.77,.91):
+                        if not missing:
+                            break
+                        overrides = [k+"="+str(100*phase) for k in header.parents
+                                     if k.endswith("_prog") and header.kinds[k]=="track" and header.visible(k,state)]
+                        setup = ",".join(overrides+[options])
+                        retry,error=tracer.trace(setup,phase=phase)
+                        stats["phase-retries"] += 1
+                        if error:
+                            stats["errors"] += 1
+                            rows.append((path,title,"error",setup,error))
+                        else:
+                            missing = [k for k in missing if k not in retry]
                 for pairs in sorted(params):
                     if not missing:
                         break

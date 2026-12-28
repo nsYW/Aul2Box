@@ -23,6 +23,16 @@ PerfOpt Performance Monitor=实时性能监控面板
 Audit Timeline=审计时间轴瓶颈
 Purge VRAM Pool=清理显存缓存池
 Reset Stats=重置统计数据
+Time per call (EMA) · #1 is slowest=单次耗时（指数移动平均） · #1 最慢
+Plugin=插件
+Longer stage=耗时偏高
+Calls=调用次数
+Readbacks=回读次数
+Waiting for samples=等待采样
+Similar=接近
+Sampling=采样中
+No GPU data=GPU 缺测
+Top calls / GPU ms / CPU ms / Calls=耗时排行 / GPU 毫秒 / CPU 毫秒 / 调用次数
 
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=高速模糊
@@ -198,6 +208,7 @@ PerfOptゼロコピーGPU経路を優先=开启时调用 PerfOpt.aux2 原生计�
 HUDフォント=用于绘制性能 HUD 遥测文本的字体 (推荐使用 Consolas 等宽字体以保证数值列对齐)。
 
 [Effect]
+GfxCore=GfxCore
 PerfOpt=性能优化
 PerfOpt\プロファイラ・最適化=性能优化\性能分析与监控
 PerfOpt_ProfilerHUD=PerfOpt 实时性能分析 HUD 与基准测试

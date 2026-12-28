@@ -1,4 +1,5 @@
 #include "gpu_renderer.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "vector_tess.hpp"
 
 #include <chrono>
@@ -444,6 +445,7 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     td.SampleDesc.Count = m_msaa_samples;
     td.Usage            = D3D11_USAGE_DEFAULT;
     td.BindFlags        = D3D11_BIND_RENDER_TARGET;
+    if (m_msaa_samples == 1) td.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
     if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_msaa_color.GetAddressOf()))) return false;
     if (FAILED(m_device->CreateRenderTargetView(m_msaa_color.Get(), nullptr, m_msaa_color_rtv.GetAddressOf()))) return false;
 
@@ -465,16 +467,62 @@ bool VectorGpuRenderer::ensure_render_targets_locked(uint32_t width, uint32_t he
     return true;
 }
 
+// Each composite consumes its two resolves immediately, including nested masks.
+// Only the multisampled content and matte have to survive while rendering children.
+struct VectorGpuRenderer::ResolveScratch {
+    aul2box::SurfaceLease lease;
+    ID3D11Texture2D* texture = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+
+    ID3D11ShaderResourceView* resolve(VectorGpuRenderer& renderer, ID3D11DeviceContext* ctx,
+                                      ID3D11Texture2D* source, size_t index) {
+        constexpr auto format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (!srv) {
+            auto* device = renderer.m_device.Get();
+            const UINT width = renderer.m_rt_width, height = renderer.m_rt_height;
+            auto& local = renderer.m_resolve_fallback[index];
+            if (lease.acquire(device, width, height, format)) {
+                if (local.texture) {
+                    local = {};
+                    renderer.m_rt_bytes -= uint64_t(width) * height * 8;
+                }
+                texture = lease->texture;
+                srv = lease->srv;
+            } else {
+                if (!local.texture) {
+                    D3D11_TEXTURE2D_DESC td{};
+                    td.Width = width;
+                    td.Height = height;
+                    td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
+                    td.Format = format;
+                    td.Usage = D3D11_USAGE_DEFAULT;
+                    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    ResolveFallback fresh;
+                    if (FAILED(device->CreateTexture2D(&td, nullptr, fresh.texture.GetAddressOf())) ||
+                        FAILED(device->CreateShaderResourceView(fresh.texture.Get(), nullptr, fresh.srv.GetAddressOf())))
+                        return nullptr;
+                    local = std::move(fresh);
+                    renderer.m_rt_bytes += uint64_t(width) * height * 8;
+                }
+                texture = local.texture.Get();
+                srv = local.srv.Get();
+            }
+        }
+        ctx->ResolveSubresource(texture, 0, source, 0, format);
+        return srv;
+    }
+};
+
 bool VectorGpuRenderer::ensure_mask_layer_locked(size_t depth) {
     if (depth >= kMaxMaskDepth || m_rt_width == 0 || m_rt_height == 0) return false;
     auto& layer = m_mask_layers[depth];
-    if (layer.rtv_content && layer.srv_content && layer.rtv_matte && layer.srv_matte) {
+    if (layer.rtv_content && layer.rtv_matte) {
         return true;
     }
     layer.reset();
 
     auto make_pair = [&](ComPtr<ID3D11Texture2D>& msaa, ComPtr<ID3D11RenderTargetView>& rtv,
-                         ComPtr<ID3D11Texture2D>& res,  ComPtr<ID3D11ShaderResourceView>& srv) -> bool {
+                         ComPtr<ID3D11ShaderResourceView>& srv) -> bool {
         D3D11_TEXTURE2D_DESC td{};
         td.Width            = m_rt_width;
         td.Height           = m_rt_height;
@@ -484,24 +532,23 @@ bool VectorGpuRenderer::ensure_mask_layer_locked(size_t depth) {
         td.SampleDesc.Count = m_msaa_samples;
         td.Usage            = D3D11_USAGE_DEFAULT;
         td.BindFlags        = D3D11_BIND_RENDER_TARGET;
+        if (m_msaa_samples == 1) td.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
         if (FAILED(m_device->CreateTexture2D(&td, nullptr, msaa.GetAddressOf()))) return false;
         if (FAILED(m_device->CreateRenderTargetView(msaa.Get(), nullptr, rtv.GetAddressOf()))) return false;
 
-        td.SampleDesc.Count = 1;
-        td.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
-        if (FAILED(m_device->CreateTexture2D(&td, nullptr, res.GetAddressOf()))) return false;
-        if (FAILED(m_device->CreateShaderResourceView(res.Get(), nullptr, srv.GetAddressOf()))) return false;
+        if (m_msaa_samples == 1)
+            return SUCCEEDED(m_device->CreateShaderResourceView(msaa.Get(), nullptr, srv.GetAddressOf()));
         return true;
     };
 
-    if (!make_pair(layer.msaa_content, layer.rtv_content, layer.res_content, layer.srv_content) ||
-        !make_pair(layer.msaa_matte,   layer.rtv_matte,   layer.res_matte,   layer.srv_matte)) {
+    if (!make_pair(layer.msaa_content, layer.rtv_content, layer.srv_content) ||
+        !make_pair(layer.msaa_matte, layer.rtv_matte, layer.srv_matte)) {
         layer.reset();
         return false;
     }
 
     const uint64_t per_tex = static_cast<uint64_t>(m_rt_width) * static_cast<uint64_t>(m_rt_height) * 8ULL;
-    layer.bytes = 2ULL * per_tex * (static_cast<uint64_t>(m_msaa_samples) + 1ULL);
+    layer.bytes = 2ULL * per_tex * m_msaa_samples;
     return true;
 }
 
@@ -660,8 +707,8 @@ void VectorGpuRenderer::release_rt_resources_locked() {
     m_msaa_color.Reset();
     m_msaa_dsv.Reset();
     m_msaa_ds.Reset();
-    m_resolved_color_srv.Reset();
-    m_resolved_color.Reset();
+    m_single_color_srv.Reset();
+    for (auto& local : m_resolve_fallback) local = {};
     for (auto& ml : m_mask_layers) ml.reset();
     m_rt_width  = 0;
     m_rt_height = 0;
@@ -733,7 +780,7 @@ void VectorGpuRenderer::release_device_resources_locked() {
 
 bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
     ID3D11DeviceContext*             ctx,
-    D3D11StateGuard&                 guard,
+    D3D11StateGuard&,
     uint32_t                         width,
     uint32_t                         height,
     const std::vector<DrawBatchGPU>& batches,
@@ -777,8 +824,9 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
         MaskMode mode     = MaskMode::Alpha;
         bool     in_matte = false;
     };
-    std::vector<ActiveMaskFrame> mask_stack;
-    mask_stack.reserve(kMaxMaskDepth);
+    std::array<ActiveMaskFrame, kMaxMaskDepth> mask_stack{};
+    size_t mask_depth = 0;
+    ResolveScratch content, matte;
 
     ID3D11RenderTargetView*  active_rtv = m_msaa_color_rtv.Get();
     ID3D11DepthStencilState* active_ds  = m_ds_none.Get();
@@ -799,18 +847,17 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
 
     for (const auto& batch : batches) {
         if (batch.cmd == BatchCmd::MaskBeginContent) {
-            if (mask_stack.size() < kMaxMaskDepth && ensure_mask_layer_locked(mask_stack.size())) {
-                size_t idx = mask_stack.size();
-                mask_stack.push_back({ idx, batch.mask_mode, false });
-                active_rtv = m_mask_layers[idx].rtv_content.Get();
-                ctx->ClearRenderTargetView(active_rtv, clear_rgba);
-                ctx->OMSetRenderTargets(1, &active_rtv, m_msaa_dsv.Get());
-            }
+            if (mask_depth >= kMaxMaskDepth || !ensure_mask_layer_locked(mask_depth)) return false;
+            const size_t idx = mask_depth++;
+            mask_stack[idx] = { idx, batch.mask_mode, false };
+            active_rtv = m_mask_layers[idx].rtv_content.Get();
+            ctx->ClearRenderTargetView(active_rtv, clear_rgba);
+            ctx->OMSetRenderTargets(1, &active_rtv, m_msaa_dsv.Get());
             continue;
         }
         if (batch.cmd == BatchCmd::MaskBeginMatte) {
-            if (!mask_stack.empty()) {
-                auto& top = mask_stack.back();
+            if (mask_depth) {
+                auto& top = mask_stack[mask_depth - 1];
                 top.in_matte = true;
                 active_rtv = m_mask_layers[top.slot_idx].rtv_matte.Get();
                 ctx->ClearRenderTargetView(active_rtv, clear_rgba);
@@ -819,33 +866,32 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
             continue;
         }
         if (batch.cmd == BatchCmd::MaskComposite) {
-            if (!mask_stack.empty()) {
-                ActiveMaskFrame top = mask_stack.back();
-                mask_stack.pop_back();
+            if (mask_depth) {
+                const ActiveMaskFrame top = mask_stack[--mask_depth];
                 auto& layer = m_mask_layers[top.slot_idx];
 
-                // Unbind RTVs before resolving / binding as PS SRVs
-                guard.unbind_hazards();
-
+                // This pass writes only the active RTV. Each preceding mask draw
+                // has already unbound its two PS inputs before returning here.
+                ctx->OMSetRenderTargets(0, nullptr, nullptr);
+                ID3D11ShaderResourceView* srvs[2] = { layer.srv_content.Get(), layer.srv_matte.Get() };
                 if (m_msaa_samples > 1) {
-                    ctx->ResolveSubresource(layer.res_content.Get(), 0, layer.msaa_content.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-                    ctx->ResolveSubresource(layer.res_matte.Get(),   0, layer.msaa_matte.Get(),   0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-                } else {
-                    ctx->CopySubresourceRegion(layer.res_content.Get(), 0, 0, 0, 0, layer.msaa_content.Get(), 0, nullptr);
-                    ctx->CopySubresourceRegion(layer.res_matte.Get(),   0, 0, 0, 0, layer.msaa_matte.Get(),   0, nullptr);
+                    srvs[0] = content.resolve(*this, ctx, layer.msaa_content.Get(), 0);
+                    srvs[1] = matte.resolve(*this, ctx, layer.msaa_matte.Get(), 1);
+                    if (!srvs[0] || !srvs[1]) return false;
                 }
 
-                if (mask_stack.empty()) {
+                if (!mask_depth) {
                     active_rtv = m_msaa_color_rtv.Get();
                 } else {
-                    const auto& parent = mask_stack.back();
+                    const auto& parent = mask_stack[mask_depth - 1];
                     active_rtv = parent.in_matte ? m_mask_layers[parent.slot_idx].rtv_matte.Get()
                                                  : m_mask_layers[parent.slot_idx].rtv_content.Get();
                 }
 
                 CBBlitMask cbm{};
                 cbm.blit_mode[0] = static_cast<uint32_t>(top.mode);
-                if (update_cb(ctx, m_cb_blit_mask.Get(), &cbm, sizeof(cbm))) {
+                if (!update_cb(ctx, m_cb_blit_mask.Get(), &cbm, sizeof(cbm))) return false;
+                {
                     ctx->OMSetRenderTargets(1, &active_rtv, nullptr);
                     ctx->RSSetViewports(1, &vp);
                     ctx->RSSetState(m_rs_msaa.Get());
@@ -858,7 +904,6 @@ bool VectorGpuRenderer::render_vector_mesh_buffers_locked(
                     ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
                     ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
                     ctx->PSSetConstantBuffers(0, 1, cbm_arr);
-                    ID3D11ShaderResourceView* srvs[2] = { layer.srv_content.Get(), layer.srv_matte.Get() };
                     ID3D11SamplerState*       smps[1] = { m_samp_linear_clamp.Get() };
                     ctx->PSSetShaderResources(0, 2, srvs);
                     ctx->PSSetSamplers(0, 1, smps);
@@ -1411,6 +1456,7 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
     if (!ensure_device_locked(dev.Get())) return false;
     if (!ensure_render_targets_locked(target_desc.Width, target_desc.Height)) return false;
 
+    ResolveScratch final_color;
     D3D11StateGuard guard(ctx.Get());
 
     // Execute deferred hazard unbind + Flush() after cache purge / eviction (NEVER ClearState()!)
@@ -1550,26 +1596,16 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
                     ctx->CopySubresourceRegion(target_tex, 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
                 }
             } else if (target_desc.BindFlags & D3D11_BIND_RENDER_TARGET) {
-                if (!m_resolved_color || !m_resolved_color_srv) {
-                    D3D11_TEXTURE2D_DESC td{};
-                    td.Width            = target_desc.Width;
-                    td.Height           = target_desc.Height;
-                    td.MipLevels        = 1;
-                    td.ArraySize        = 1;
-                    td.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                    td.SampleDesc.Count = 1;
-                    td.Usage            = D3D11_USAGE_DEFAULT;
-                    td.BindFlags        = D3D11_BIND_SHADER_RESOURCE;
-                    if (FAILED(m_device->CreateTexture2D(&td, nullptr, m_resolved_color.ReleaseAndGetAddressOf()))) ok = false;
-                    if (ok && FAILED(m_device->CreateShaderResourceView(m_resolved_color.Get(), nullptr, m_resolved_color_srv.ReleaseAndGetAddressOf()))) ok = false;
+                ID3D11ShaderResourceView* readable = nullptr;
+                if (m_msaa_samples > 1) {
+                    readable = final_color.resolve(*this, ctx.Get(), m_msaa_color.Get(), 0);
+                } else {
+                    if (!m_single_color_srv)
+                        m_device->CreateShaderResourceView(m_msaa_color.Get(), nullptr, m_single_color_srv.GetAddressOf());
+                    readable = m_single_color_srv.Get();
                 }
+                ok = readable != nullptr;
                 if (ok) {
-                    if (m_msaa_samples > 1) {
-                        ctx->ResolveSubresource(m_resolved_color.Get(), 0, m_msaa_color.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-                    } else {
-                        ctx->CopySubresourceRegion(m_resolved_color.Get(), 0, 0, 0, 0, m_msaa_color.Get(), 0, nullptr);
-                    }
-
                     D3D11_RENDER_TARGET_VIEW_DESC rtvd{};
                     rtvd.Format        = resolve_typed_rtv_format(target_desc.Format);
                     rtvd.ViewDimension = (target_desc.SampleDesc.Count > 1) ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
@@ -1596,7 +1632,7 @@ bool VectorGpuRenderer::render(ID3D11Texture2D* target_tex, const VectorRequest&
                         ctx->PSSetShader(m_ps_blit.Get(), nullptr, 0);
                         ID3D11Buffer* cbm_arr[1] = { m_cb_blit_mask.Get() };
                         ctx->PSSetConstantBuffers(0, 1, cbm_arr);
-                        ID3D11ShaderResourceView* src_srv[1] = { m_resolved_color_srv.Get() };
+                        ID3D11ShaderResourceView* src_srv[1] = { readable };
                         ID3D11SamplerState*       src_smp[1] = { m_samp_linear_clamp.Get() };
                         ctx->PSSetShaderResources(0, 1, src_srv);
                         ctx->PSSetSamplers(0, 1, src_smp);
@@ -1658,6 +1694,13 @@ uint64_t VectorGpuRenderer::evict_memory(bool hard) {
         for (auto& ml : m_mask_layers) {
             freed += ml.bytes;
             ml.reset();
+        }
+        for (auto& local : m_resolve_fallback) {
+            if (!local.texture) continue;
+            const uint64_t bytes = uint64_t(m_rt_width) * m_rt_height * 8;
+            freed += bytes;
+            m_rt_bytes -= bytes;
+            local = {};
         }
         size_t trim = m_atlas_map.size() / 2;
         while (trim > 0 && m_lru_tail >= 0) {

@@ -6,5 +6,9 @@ EXPORTS
     InitializePlugin
     UninitializePlugin
     RegisterPlugin
+    GfxCore_GetRenderAPI
+    GfxCore_DrawStandardV1
+    GfxCore_FrameSurfaceV1
+    GfxCore_RenderSurfaceV1
     GfxCore_GetStbnSRV
     Aul2Box_GetAovMeta

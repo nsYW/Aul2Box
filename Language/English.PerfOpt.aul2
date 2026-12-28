@@ -23,6 +23,16 @@ PerfOpt Performance Monitor=PerfOpt Performance Monitor
 Audit Timeline=Audit Timeline
 Purge VRAM Pool=Purge VRAM Pool
 Reset Stats=Reset Stats
+Time per call (EMA) · #1 is slowest=Time per call (EMA) · #1 is slowest
+Plugin=Plugin
+Longer stage=Longer stage
+Calls=Calls
+Readbacks=Readbacks
+Waiting for samples=Waiting for samples
+Similar=Similar
+Sampling=Sampling
+No GPU data=No GPU data
+Top calls / GPU ms / CPU ms / Calls=Top calls / GPU ms / CPU ms / Calls
 
 [PerfOpt Fast Blur]
 PerfOpt Fast Blur=PerfOpt Fast Blur
@@ -198,6 +208,7 @@ PerfOptゼロコピーGPU経路を優先=Uses PerfOpt.aux2 native compute shader
 HUDフォント=Font family used to render HUD telemetry text (monospace fonts such as Consolas keep columns aligned).
 
 [Effect]
+GfxCore=GfxCore
 PerfOpt=PerfOpt
 PerfOpt\プロファイラ・最適化=PerfOpt\Profiler & Optimization
 PerfOpt_ProfilerHUD=PerfOpt Live Profiler HUD & Benchmark

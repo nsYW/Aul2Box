@@ -478,7 +478,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_svg_lottie = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
     L"TextVec SVG & Lottie",
-    L"TextVec",
+    L"GfxCore",
     L"TextVec Zero-Dependency Native SVG & Lottie Vector Animation Engine (4xMSAA HDR + Trim Paths) v1.0.0",
     g_svg_lottie_items,
     &proc_video_svg_lottie,
@@ -490,7 +490,7 @@ FILTER_PLUGIN_TABLE g_filter_svg_lottie = {
 FILTER_PLUGIN_TABLE g_filter_mtsdf_text = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
     L"TextVec Rich MTSDF Text",
-    L"TextVec",
+    L"GfxCore",
     L"TextVec DirectWrite Variable Fonts / COLR Emoji + Exact Analytical 4-Channel MTSDF Typography v1.0.0",
     g_mtsdf_text_items,
     &proc_video_mtsdf_text,
@@ -502,7 +502,7 @@ FILTER_PLUGIN_TABLE g_filter_mtsdf_text = {
 FILTER_PLUGIN_TABLE g_filter_shape_layer = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT, // FLAG_USERDATA gated >= 2005600 in RegisterPlugin
     L"TextVec Shape Layer",
-    L"TextVec",
+    L"GfxCore",
     L"TextVec Motion-Graphics Shape Layer (Trim Paths + Dash + Wiggle + Gradients + HDR Stroke) v1.0.0",
     g_shape_layer_items,
     &proc_video_shape_layer,
@@ -514,7 +514,7 @@ FILTER_PLUGIN_TABLE g_filter_shape_layer = {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
     L"TextVec::Dispatch",
-    L"TextVec",
+    L"GfxCore",
     L"TextVec Zero-Copy Hardware HDR Script Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,

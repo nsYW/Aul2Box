@@ -300,23 +300,134 @@ bool decode_audio_media_mono(const std::wstring& path, int track, CACHE_HANDLE* 
     return load_wav_mono_pcm(path, out_mono, out_sample_rate);
 }
 
-BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample_rate, double fps) {
-    BeatAnalysisResult res{};
-    if (!mono || count < 1024) return res;
+namespace {
+// Frame power from the same Hann FFT used for spectral flux. The extra
+// mid-band maximum distinguishes tonal attacks from broad snare noise.
+struct BandPower {
+    float low{}, mid{}, high{}, mid_peak{};
+};
+
+struct MediaAnalysis {
+    BeatAnalysisResult events;
+    std::vector<BandPower> power;
+    double hops_per_sec = 0;
+};
+
+using Chroma = std::array<double, 12>;
+
+void estimate_key(const Chroma& chroma, BeatAnalysisResult& out) {
+    // Correlation with the major and minor Krumhansl-Kessler profiles.
+    static constexpr double profiles[2][12] = {
+        {6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88},
+        {6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17}
+    };
+    double mean = 0;
+    for (double x : chroma) mean += x / 12.;
+    int active = 0;
+    for (double x : chroma) if (x > .55 * mean) ++active;
+    if (active < 3 || mean <= 1.e-9) return;
+    double best = -1., second = -1.;
+    int winner = -1;
+    for (int key = 0; key < 24; ++key) {
+        const auto& profile = profiles[key / 12];
+        double pm = 0, xy = 0, xx = 0, yy = 0;
+        for (double v : profile) pm += v / 12.;
+        for (int i = 0; i < 12; ++i) {
+            const double x = chroma[(key + i) % 12] - mean;
+            const double y = profile[i] - pm;
+            xy += x*y;
+            xx += x*x;
+            yy += y*y;
+        }
+        const double r = xy / std::sqrt(xx*yy + 1.e-20);
+        if (r > best) { second = best; best = r; winner = key; }
+        else if (r > second) second = r;
+    }
+    if (winner >= 0 && best > .5 && best - second > .025) {
+        out.key_root = winner % 12;
+        out.key_minor = winner >= 12;
+        out.key_confidence = best * std::min(1., 4. * (best - second));
+    }
+}
+
+// Compare the energy after an attack with its local background. Independent
+// decisions allow a kick and closed hat at exactly the same time.
+void classify_attack(MediaAnalysis& media, int t, double sec) {
+    const auto& bands = media.power;
+    const int n = static_cast<int>(bands.size());
+    const int step = std::max(1, static_cast<int>(std::lround(.010 * media.hops_per_sec)));
+    auto average = [&](int start, int end) {
+        BandPower b{};
+        start = std::max(start, 0);
+        end = std::min(end, n);
+        for (int j = start; j < end; ++j) {
+            b.low += bands[j].low;
+            b.mid += bands[j].mid;
+            b.high += bands[j].high;
+            b.mid_peak += bands[j].mid_peak;
+        }
+        const float scale = 1.f / static_cast<float>(std::max(1, end-start));
+        return BandPower{b.low*scale, b.mid*scale, b.high*scale, b.mid_peak*scale};
+    };
+    const auto pre = average(t - 5*step, t - step);
+    const auto hit = average(t + step, t + 4*step);
+    const auto tail = average(t + 5*step, t + 8*step);
+    const float low = std::max(0.f, hit.low - pre.low);
+    const float mid = std::max(0.f, hit.mid - pre.mid);
+    const float high = std::max(0.f, hit.high - pre.high);
+    const float total = low + mid + high;
+    if (total < 1.e-8f || total < .02f * (pre.low + pre.mid + pre.high)) return;
+    auto append = [sec](std::vector<double>& events, double separation) {
+        if (events.empty() || sec - events.back() >= separation) events.push_back(sec);
+    };
+    auto& events = media.events;
+    const bool kick = low > .10f*total && low > .65f*pre.low && tail.low < .90f*hit.low;
+    if (kick)
+        append(events.kick_times, .080);
+    const bool noisy = hit.mid_peak < .48f*hit.mid;
+    if (mid > .07f*total && mid > .6f*pre.mid && tail.mid < .85f*hit.mid &&
+        (noisy || (!kick && high > .04f*mid)))
+        append(events.snare_times, .065);
+    if (high > .008f*total && (high > 10.f*mid || (kick && !noisy)) && high > .8f*pre.high && tail.high < .85f*hit.high)
+        append(events.hat_times, .035);
+}
+
+void project_frames(BeatAnalysisResult& r, double fps) {
+    const double rate = clamp_d(fps, 1., 240.);
+    auto project = [rate](const std::vector<double>& times, std::vector<int>& frames) {
+        frames.reserve(times.size());
+        for (double t : times) frames.push_back(static_cast<int>(std::llround(t * rate)));
+    };
+    project(r.beat_times, r.beat_frames);
+    project(r.onset_times, r.onset_frames);
+    project(r.kick_times, r.kick_frames);
+    project(r.snare_times, r.snare_frames);
+    project(r.hat_times, r.hat_frames);
+}
+
+TempoSummary summarize_tempo(const BeatAnalysisResult& source);
+
+MediaAnalysis analyze_media_samples(const float* mono, size_t count, int sample_rate) {
+    MediaAnalysis media{};
+    auto& res = media.events;
+    if (!mono || count < 1024) return media;
 
     const int sr = clamp_sr(sample_rate);
-    const double safe_fps = clamp_d(fps, 1.0, 240.0);
     res.sample_rate  = sr;
     res.duration_sec = static_cast<double>(count) / static_cast<double>(sr);
 
-    const int fft_size = (sr >= 88200) ? 2048 : 1024;
+    int fft_size = 256;
+    while (fft_size < sr / 30) fft_size *= 2;
     const int hop_size = fft_size / 4;
     const int half_fft = fft_size / 2;
     const int n_bins   = half_fft + 1;
     const double f_hop = static_cast<double>(sr) / static_cast<double>(hop_size);
 
     const size_t n_frames = (count + static_cast<size_t>(hop_size) - 1u) / static_cast<size_t>(hop_size);
-    if (n_frames < 16) return res;
+    media.power.resize(n_frames);
+    media.hops_per_sec = f_hop;
+    Chroma chroma{};
+    const float scale = 2.f / (.375f * static_cast<float>(fft_size*(fft_size-1)));
 
     std::vector<float> hann(static_cast<size_t>(fft_size));
     for (int i = 0; i < fft_size; ++i) {
@@ -335,6 +446,9 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
     const int b_hi_lo   = std::max(b_mid_hi, hz_to_bin(2500.0));
     const int b_hi_hi   = hz_to_bin(std::min(12000.0, static_cast<double>(sr) * 0.48));
 
+    const int split_low = hz_to_bin(145.);
+    const int split_high = hz_to_bin(3000.);
+    std::vector<float> magnitudes(n_bins);
     std::vector<float> frame_buf(static_cast<size_t>(fft_size));
     std::vector<float> re(static_cast<size_t>(fft_size));
     std::vector<float> im(static_cast<size_t>(fft_size));
@@ -367,6 +481,14 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
         for (int k = 1; k < n_bins; ++k) {
             const float mag = std::sqrt(re[static_cast<size_t>(k)] * re[static_cast<size_t>(k)]
                                       + im[static_cast<size_t>(k)] * im[static_cast<size_t>(k)]);
+            magnitudes[k] = mag;
+            const float power = mag * mag * scale;
+            auto& p = media.power[t];
+            if (k <= split_low) p.low += power;
+            else if (k <= split_high) {
+                p.mid += power;
+                p.mid_peak = std::max(p.mid_peak, power);
+            } else p.high += power;
             const float lmag = std::log1p(kLogGamma * mag);
             const float diff = std::max(0.0f, lmag - prev_mag[static_cast<size_t>(k)]);
             prev_mag[static_cast<size_t>(k)] = lmag;
@@ -375,35 +497,47 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
             if (k >= b_mid_lo  && k <= b_mid_hi)  fm += diff;
             if (k >= b_hi_lo   && k <= b_hi_hi)   fh += diff;
         }
+        // Interpolate isolated tonal peaks to reduce coarse-bin pitch bias.
+        if (t % 4 == 0) {
+            const float threshold = .18f * *std::max_element(magnitudes.begin(), magnitudes.end());
+            for (int k = hz_to_bin(200.); k < hz_to_bin(2500.); ++k) {
+                const float a = magnitudes[k-1], b = magnitudes[k], c = magnitudes[k+1];
+                if (b < threshold || b <= a || b <= c || b < .001f) continue;
+                const double hz = (k + .5*(a-c)/(a-2.*b+c)) * sr / fft_size;
+                const int midi = static_cast<int>(std::lround(69. + 12.*std::log2(hz/440.)));
+                chroma[midi%12] += b;
+            }
+        }
         flux_bass[t] = fb;
         flux_mid[t]  = fm;
         flux_high[t] = fh;
     }
 
+    estimate_key(chroma, res);
     normalize_flux_band(flux_bass);
     normalize_flux_band(flux_mid);
     normalize_flux_band(flux_high);
 
     std::vector<float> osf_beat(n_frames);
-    std::vector<float> osf_ks(n_frames);
+    std::vector<float> osf_attack(n_frames);
     for (size_t t = 0; t < n_frames; ++t) {
         osf_beat[t] = 1.5f * flux_bass[t] + 1.0f * flux_mid[t] + 0.4f * flux_high[t];
-        osf_ks[t]   = 1.6f * flux_bass[t] + 1.0f * flux_mid[t];
+        osf_attack[t]   = 1.6f * flux_bass[t] + flux_mid[t] + flux_high[t];
     }
 
     {
         double mean_ks = 0.0;
-        for (float v : osf_ks) mean_ks += static_cast<double>(v);
+        for (float v : osf_attack) mean_ks += static_cast<double>(v);
         mean_ks /= static_cast<double>(n_frames);
         double var_ks = 0.0;
-        for (float v : osf_ks) {
+        for (float v : osf_attack) {
             double d = static_cast<double>(v) - mean_ks;
             var_ks += d * d;
         }
         const float sd_ks = static_cast<float>(std::sqrt(var_ks / static_cast<double>(n_frames)));
         const float delta = std::max(0.50f, 1.25f * sd_ks);
         const int med_half = std::max(6, static_cast<int>(std::lround(0.080 * f_hop)));
-        const int min_ioi  = std::max(4, static_cast<int>(std::lround(0.095 * f_hop)));
+        const int min_ioi  = std::max(4, static_cast<int>(std::lround(0.040 * f_hop)));
         const int loc_rad  = 3;
 
         std::vector<float> med_scratch;
@@ -411,38 +545,43 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
         int last_peak = -min_ioi - 1;
 
         for (int t = 0; t < static_cast<int>(n_frames); ++t) {
-            const float val = osf_ks[static_cast<size_t>(t)];
+            const float val = osf_attack[static_cast<size_t>(t)];
             if (val <= 0.0f) continue;
 
             bool is_max = true;
             for (int k = std::max(0, t - loc_rad); k <= std::min(static_cast<int>(n_frames) - 1, t + loc_rad); ++k) {
                 if (k == t) continue;
-                if (osf_ks[static_cast<size_t>(k)] > val || (k < t && osf_ks[static_cast<size_t>(k)] == val)) {
+                if (osf_attack[static_cast<size_t>(k)] > val || (k < t && osf_attack[static_cast<size_t>(k)] == val)) {
                     is_max = false;
                     break;
                 }
             }
             if (!is_max) continue;
 
-            const float med = window_median(osf_ks, t, med_half, med_scratch);
+            const float med = window_median(osf_attack, t, med_half, med_scratch);
             if (val > med * 1.45f + delta && (t - last_peak) >= min_ioi) {
                 double fine_t = static_cast<double>(t);
                 if (t > 0 && t + 1 < static_cast<int>(n_frames)) {
-                    double y0 = osf_ks[static_cast<size_t>(t - 1)];
-                    double y1 = osf_ks[static_cast<size_t>(t)];
-                    double y2 = osf_ks[static_cast<size_t>(t + 1)];
+                    double y0 = osf_attack[static_cast<size_t>(t - 1)];
+                    double y1 = osf_attack[static_cast<size_t>(t)];
+                    double y2 = osf_attack[static_cast<size_t>(t + 1)];
                     double denom = y0 - 2.0 * y1 + y2;
                     if (std::fabs(denom) > 1.0e-9) {
                         double shift = clamp_d(0.5 * (y0 - y2) / denom, -0.5, 0.5);
                         fine_t += shift;
                     }
                 }
-                const double sec = std::max(0.0, fine_t / f_hop);
+                const double sec = t == 0 ? 0. : std::min(res.duration_sec, (fine_t + 1.) / f_hop);
                 res.onset_times.push_back(sec);
-                res.onset_frames.push_back(static_cast<int>(std::llround(sec * safe_fps)));
+                classify_attack(media, t, sec);
                 last_peak = t;
             }
         }
+    }
+
+    if (res.onset_times.size() < 3 || n_frames < 16) {
+        res.ok = !res.onset_times.empty();
+        return media;
     }
 
     {
@@ -519,43 +658,86 @@ BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample
 
         res.bpm       = refined_bpm;
         const double beat_period_sec = 60.0 / refined_bpm;
-        double phase_sec = refined_phase / f_hop;
+        double phase_sec = (refined_phase+1.) / f_hop;
         while (phase_sec >= beat_period_sec) phase_sec -= beat_period_sec;
         if (phase_sec < 0.0) phase_sec = 0.0;
-        if (beat_period_sec - phase_sec < 0.012) {
+        if (beat_period_sec - phase_sec < 0.012 || phase_sec < .012) {
             phase_sec = 0.0;
         }
         res.phase_sec = phase_sec;
 
         for (double t = res.phase_sec; t < res.duration_sec - 0.005; t += beat_period_sec) {
             res.beat_times.push_back(t);
-            res.beat_frames.push_back(static_cast<int>(std::llround(t * safe_fps)));
         }
         res.ok = !res.beat_times.empty();
     }
 
-    return res;
-}
 
-BeatAnalysisResult analyze_media_beats(const std::wstring& path, int track, CACHE_HANDLE* cache, double fps) {
-    std::vector<float> mono;
-    int sr = 0;
-    if (!decode_audio_media_mono(path, track, cache, mono, sr)) {
-        return {};
+    res.support = summarize_tempo(res).support;
+    if (res.support > 0.) {
+        std::array<double, 4> accents{};
+        std::array<int, 4> counts{};
+        for (size_t i=0; i<res.beat_times.size(); ++i) {
+            const int center = static_cast<int>(std::lround(res.beat_times[i] * f_hop));
+            float strength = 0;
+            for (int j=std::max(0,center-5); j<=std::min(static_cast<int>(n_frames)-1,center+5); ++j)
+                strength = std::max(strength, osf_beat[j]);
+            accents[i%4] += strength;
+            counts[i%4]++;
+        }
+        for (int i=0; i<4; ++i) accents[i] /= std::max(1,counts[i]);
+        for (int i=1; i<4; ++i)
+            if (accents[i] > accents[res.downbeat_offset]*1.10) res.downbeat_offset = i;
     }
-    return analyze_pcm_beats(mono.data(), mono.size(), sr, fps);
+    return media;
 }
 
-namespace {
 struct TempoEntry {
     std::wstring file;
     int track;
     WIN32_FILE_ATTRIBUTE_DATA attributes;
-    TempoSummary summary;
+    std::shared_ptr<const MediaAnalysis> data;
 };
 std::mutex tempo_mutex;
 std::deque<TempoEntry> tempo_entries;
 uint64_t tempo_revision = 0;
+
+std::shared_ptr<const MediaAnalysis> cached_media(const std::wstring& path, int track, CACHE_HANDLE* cache) {
+    WIN32_FILE_ATTRIBUTE_DATA attrs{};
+    if (path.empty()) return {};
+    const bool cacheable = GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&attrs) &&
+                           !(attrs.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+    uint64_t revision;
+    {
+        std::lock_guard<std::mutex> lock(tempo_mutex);
+        revision = tempo_revision;
+        for (const auto& entry : tempo_entries) {
+            if (cacheable && entry.track == track && entry.file == path &&
+                entry.attributes.nFileSizeHigh == attrs.nFileSizeHigh &&
+                entry.attributes.nFileSizeLow == attrs.nFileSizeLow &&
+                CompareFileTime(&entry.attributes.ftLastWriteTime,&attrs.ftLastWriteTime) == 0)
+                return entry.data;
+        }
+    }
+    // No mutex across host decoder callbacks or signal processing.
+    std::vector<float> mono;
+    int sr = 0;
+    if (!decode_audio_media_mono(path, track, cache, mono, sr)) return {};
+    auto data = std::make_shared<MediaAnalysis>(analyze_media_samples(mono.data(), mono.size(), sr));
+    std::lock_guard<std::mutex> lock(tempo_mutex);
+    if (cacheable && revision == tempo_revision) {
+        std::erase_if(tempo_entries,[&](const TempoEntry& e) { return e.track==track && e.file==path; });
+        tempo_entries.push_front({path,track,attrs,data});
+        // Bound the retained power envelopes to ~16 MiB even for long clips.
+        size_t frames = 0;
+        for (const auto& entry : tempo_entries) frames += entry.data->power.size();
+        while (tempo_entries.size() > 32 || (frames > 1048576 && tempo_entries.size() > 1)) {
+            frames -= tempo_entries.back().data->power.size();
+            tempo_entries.pop_back();
+        }
+    }
+    return data;
+}
 
 TempoSummary summarize_tempo(const BeatAnalysisResult& source) {
     if (!source.ok || source.beat_times.size() < 4 || source.onset_times.size() < 3 ||
@@ -582,30 +764,104 @@ void clear_tempo_cache() noexcept {
 }
 
 TempoSummary cached_tempo(const std::wstring& path, int track, CACHE_HANDLE* cache) {
-    WIN32_FILE_ATTRIBUTE_DATA attrs{};
-    if (path.empty() || !GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&attrs) ||
-        (attrs.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
-    uint64_t revision;
-    {
-        std::lock_guard<std::mutex> lock(tempo_mutex);
-        revision = tempo_revision;
-        for (const auto& entry : tempo_entries) {
-            if (entry.track == track && entry.file == path &&
-                entry.attributes.nFileSizeHigh == attrs.nFileSizeHigh &&
-                entry.attributes.nFileSizeLow == attrs.nFileSizeLow &&
-                CompareFileTime(&entry.attributes.ftLastWriteTime,&attrs.ftLastWriteTime) == 0)
-                return entry.summary;
+    auto media = cached_media(path, track, cache);
+    if (!media) return {};
+    const auto& r = media->events;
+    if (!r.support) return {0., 0., r.duration_sec, 0.};
+    return {r.bpm, r.phase_sec, r.duration_sec, r.support};
+}
+
+BeatAnalysisResult analyze_media_beats(const std::wstring& path, int track, CACHE_HANDLE* cache, double fps) {
+    auto media = cached_media(path, track, cache);
+    if (!media) return {};
+    auto res = media->events;
+    project_frames(res, fps);
+    return res;
+}
+
+BeatAnalysisResult analyze_pcm_beats(const float* mono, size_t count, int sample_rate, double fps) {
+    auto res = analyze_media_samples(mono, count, sample_rate).events;
+    project_frames(res, fps);
+    return res;
+}
+
+MediaAudioPoint media_audio_at(const std::wstring& path, double sec, int track, double speed, CACHE_HANDLE* cache) {
+    MediaAudioPoint point;
+    auto media = cached_media(path, track, cache);
+    if (!media || media->power.empty() || !std::isfinite(sec) || sec < 0 || sec >= media->events.duration_sec)
+        return point;
+    const auto& r = media->events;
+    point.ok = true;
+    point.key_root = r.key_root;
+    point.key_minor = r.key_minor;
+    point.key_confidence = r.key_confidence;
+    point.tempo.duration = r.duration_sec;
+    const auto& b = media->power[std::min(media->power.size()-1, static_cast<size_t>(std::llround(sec * media->hops_per_sec)))];
+    point.rms = std::sqrt(std::min(1.f, b.low+b.mid+b.high));
+    point.bass = std::sqrt(std::min(1.f, b.low));
+    point.mid = std::sqrt(std::min(1.f, b.mid));
+    point.treble = std::sqrt(std::min(1.f, b.high));
+    // Stateless lookup also works for non-sequential renders and reverse clips.
+    const bool reverse = speed < 0.;
+    const double width = .16 * std::max(.001, std::abs(speed));
+    auto pulse = [&](const std::vector<double>& times, int* index = nullptr) {
+        auto it = reverse ? std::lower_bound(times.begin(),times.end(),sec)
+                          : std::upper_bound(times.begin(),times.end(),sec);
+        if (reverse) {
+            if (it == times.end()) return 0.;
+        } else {
+            if (it == times.begin()) return 0.;
+            --it;
+        }
+        if (index) *index = static_cast<int>(it - times.begin());
+        return std::max(0., 1. - std::abs(sec-*it) / width);
+    };
+    point.onset = pulse(r.onset_times);
+    point.kick = pulse(r.kick_times);
+    point.snare = pulse(r.snare_times);
+    point.hat = pulse(r.hat_times);
+    if (r.support > 0) {
+        point.tempo = {r.bpm, r.phase_sec, r.duration_sec, r.support};
+        point.beat = pulse(r.beat_times, &point.beat_index);
+        if (point.beat_index >= 0) {
+            point.beat_in_bar = (point.beat_index + 4 - r.downbeat_offset)%4 + 1;
+            if (point.beat_in_bar == 1) point.downbeat = point.beat;
         }
     }
-    // No mutex across callbacks to the host's audio decoder.
-    const auto summary = summarize_tempo(analyze_media_beats(path,track,cache,60.0));
-    std::lock_guard<std::mutex> lock(tempo_mutex);
-    if (revision == tempo_revision) {
-        std::erase_if(tempo_entries,[&](const TempoEntry& e) { return e.track==track && e.file==path; });
-        tempo_entries.push_front({path,track,attrs,summary});
-        if (tempo_entries.size()>32) tempo_entries.pop_back();
+    return point;
+}
+
+// YIN on a decimated mono block. Use the first sufficiently deep minimum,
+// leaving unvoiced and short blocks at zero rather than guessing a note.
+double estimate_pitch_hz(const std::vector<double>& pcm, int sr) {
+    const int stride = std::max(1, sr / 12000);
+    const int count = static_cast<int>(pcm.size()) / stride;
+    const double rate = double(sr) / stride;
+    const int length = std::min(count / 2, static_cast<int>(rate * .025));
+    const int max_lag = std::min(length, static_cast<int>(rate / 55.));
+    const int min_lag = static_cast<int>(rate / 1300.);
+    if (max_lag < min_lag+2) return 0;
+    std::vector<double> x(length+max_lag);
+    for (int i=0; i<length+max_lag; ++i) {
+        for (int k=0; k<stride; ++k) x[i] += pcm[i*stride+k] / stride;
     }
-    return summary;
+    double acc = 0., prev = 1., prev2 = 1.;
+    for (int lag=1; lag<=max_lag; ++lag) {
+        double diff = 0.;
+        for (int i=0; i<length; ++i) {
+            const double d = x[i] - x[i+lag];
+            diff += d*d;
+        }
+        acc += diff;
+        const double norm = acc > 1.e-8 ? diff * lag / acc : 1.;
+        if (lag > min_lag && prev < .18 && prev < prev2 && prev <= norm) {
+            const double shift = .5 * (prev2-norm)/(prev2-2.*prev+norm);
+            return rate / (lag-1 + shift);
+        }
+        prev2 = prev;
+        prev = norm;
+    }
+    return 0.;
 }
 
 }

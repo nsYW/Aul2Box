@@ -29,7 +29,7 @@
 #include "filter2.h"
 #include "plugin2.h"
 #include "fluid_vorticity_proj_dxbc.hpp"
-#include "../../PublicSDK/aul2box_bus.hpp"
+#include "../../PublicSDK/gfxcore_render.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -127,6 +127,9 @@ struct MockModCall {
     std::vector<double> num_args;
     std::vector<float>  array_arg;
     int                 array_arg_index = -1;
+    std::string shader_name;
+    std::string shader_src="object";
+    std::vector<float> steps;
 
     int                                  res_int = 0;
     bool                                 res_bool = false;
@@ -151,16 +154,20 @@ bool mock_get_param_boolean(int idx) {
     return mock_get_param_int(idx) != 0;
 }
 int mock_get_param_array_num(int idx) {
+    if (idx==9) return int(g_call.steps.size());
+    if (!g_call.shader_name.empty() && idx==2) return 1;
     if (idx == g_call.array_arg_index) return static_cast<int>(g_call.array_arg.size());
     return 0;
 }
 double mock_get_param_array_double(int idx, int k) {
+    if (idx==9) return g_call.steps.at(k);
     if (idx == g_call.array_arg_index && k >= 0 && k < static_cast<int>(g_call.array_arg.size())) {
         return static_cast<double>(g_call.array_arg[static_cast<size_t>(k)]);
     }
     return 0.0;
 }
 PARAM_TYPE mock_get_param_type(int idx) {
+    if ((idx==9 && !g_call.steps.empty()) || (!g_call.shader_name.empty() && idx==2)) return PARAM_TYPE::TABLE;
     if (idx == g_call.array_arg_index) return PARAM_TYPE::TABLE;
     if (idx >= 0 && idx < static_cast<int>(g_call.num_args.size())) return PARAM_TYPE::NUMBER;
     return PARAM_TYPE::NONE;
@@ -543,10 +550,12 @@ int wmain(int argc, wchar_t** argv) {
         g_call = MockModCall{};
         fn_caps(&mp);
         CHECK(g_call.res_table_int["shader_count"] == 13 &&
+              g_call.res_table_int["render_api"] == 1 &&
+              g_call.res_table_int["script_shader_count"] == 338 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 13 shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 13 built-in and 338 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -610,6 +619,176 @@ int wmain(int argc, wchar_t** argv) {
         token_track->value = static_cast<double>(tok);
         return f_disp->func_proc_video(&fpv);
     };
+
+    {
+        const auto shader=find_mod_fn(L"prepare_shader"), status=find_mod_fn(L"dispatch_status");
+        CHECK(shader && status,"GfxCore precompiled shader interface");
+        auto params=mp;
+        params.get_param_string=[](int i) -> const char* { return i==0 ? g_call.shader_name.c_str() : "object"; };
+        params.get_param_array_string=[](int,int) -> const char* { return g_call.shader_src.c_str(); };
+        auto run=[&](const char* name, const char* source, const std::vector<float>& values,int groups,
+                     const std::vector<float>& steps={},int slot=3,double owner=0) {
+            g_call=MockModCall{};
+            g_call.shader_name=name; g_call.shader_src=source;
+            g_call.num_args={0,0,0,0,5,double(groups),double(groups),double(groups!=0)};
+            g_call.array_arg_index=3;
+            g_call.array_arg=values;
+            if (!steps.empty()) {
+                g_call.steps=steps;
+                g_call.num_args.push_back(double(slot));
+                g_call.num_args.push_back(0);
+            }
+            if (owner) g_call.num_args.push_back(owner);
+            shader(&params);
+            const int token=g_call.res_int;
+            if (!token) return 0;
+            dispatch_token(token,0);
+            g_call.num_args={double(token)};
+            status(&params);
+            return g_call.res_int;
+        };
+        upload_fp16(raw_ctx,hdr_tex.Get(),make_hdr_test_scene(false));
+        CHECK(run("jfa_seed","object",{128,128,.5f,0},0,{},3,12.25)==0,"Invalid script owner rejected");
+        CHECK(run("jfa_seed","object",{128,128,.5f,0},0,{},3,42)==1,"Final shader can run without Mesh3D");
+        upload_fp16(raw_ctx,hdr_tex.Get(),make_hdr_test_scene(false));
+        CHECK(run("missing","object",{},0)==0,"Unknown script shader is rejected");
+        CHECK(run("jfa_seed","object",{},1)==0,"Wrong shader stage is rejected");
+        CHECK(run("jfa_seed","cache:absent",{},0)==2,"Missing input requests Script2 fallback");
+        CHECK(run("jfa_seed@SDF_JFA@Aul2Box_Shader","object",{128,128,.5f,0},0)==1,"In-place pixel shader via GfxCore");
+        auto drawn=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+        const auto original=make_hdr_test_scene(false);
+        size_t mismatches=0;
+        for (unsigned y=0; y<kH; ++y) for (unsigned x=0; x<kW; ++x) {
+            const size_t center=y*kW+x;
+            const float inside=original[center].a;
+            bool edge=false;
+            for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
+                const auto u=std::clamp(int(x)+i,0,int(kW)-1), v=std::clamp(int(y)+j,0,int(kH)-1);
+                edge|=original[v*kW+u].a!=inside;
+            }
+            const float expected=(2*inside+(edge ? 1.f : 0.f))/3;
+            if (drawn[center].a!=1 || !(std::abs(drawn[center].b-expected)<.002f)) ++mismatches;
+        }
+        CHECK(!mismatches,"Native shader writes the correct flags at all 16384 pixels");
+        {
+            std::vector<float> seq{64,32,16,8,4,2,1};
+            for (int extra=0;extra<=1;++extra) {
+                if (extra) seq.push_back(1);
+                upload_fp16(raw_ctx,hdr_tex.Get(),original);
+                bool ok=run("jfa_seed","object",{128,128,.5f,0},0)==1;
+                for (float step:seq)
+                    ok=ok && run("jfa_step","object",{128,128,step,0},0)==1;
+                const auto single=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+                upload_fp16(raw_ctx,hdr_tex.Get(),original);
+                ok=ok && run("jfa_seed","object",{128,128,.5f,0},0)==1;
+                ok=ok && run("jfa_step","object",{128,128,0,0},0,seq)==1;
+                const auto result=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+                CHECK(ok && !std::memcmp(single.data(),result.data(),sizeof(result[0])*result.size()),
+                      "One feedback dispatch matches every pixel of the individual JFA passes");
+            }
+            CHECK(!run("jfa_step","object",{128,128,0,0},0,seq,5) &&
+                  !run("jfa_step","object",{128,128,0,0},0,std::vector<float>(33,1)) &&
+                  !run("crush_scan","object",{128,128,0,0},16,seq),
+                  "Reject invalid feedback slots, oversized programs and compute feedback");
+            upload_fp16(raw_ctx,hdr_tex.Get(),original);
+        }
+        CHECK(run("crush_scan","object",{128,128,190,.75f,101,.65f,1,0,.03f,.44f,.82f,.24f},16,{},3,42)==1,
+              "Script2 compute shader via GfxCore");
+        auto crushed=readback_fp16(raw_ctx,hdr_tex.Get(),staging_tex.Get());
+        const auto stats=analyze_output(crushed,drawn);
+        CHECK(stats.non_finite_count==0 && stats.diff_from_orig>0,"Crush scan changes real pixels");
+        auto query=aul2box_bus::resolve_symbol<GfxCoreQueryRenderAPI>(
+            aul2box_bus::kModGfxCore,"GfxCore_GetRenderAPI");
+        auto* api=aul2box::render_api();
+        CHECK(api && query && !query(0,sizeof(*api)) && !query(1,sizeof(*api)-1),
+              "Public renderer negotiates ABI and table size");
+        if (api) {
+            unsigned pixelCount=0,computeCount=0;
+            uint32_t stage=0;
+            while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
+                if (stage) ++computeCount; else ++pixelCount;
+            }
+            CHECK(pixelCount==331 && computeCount==7,"Entire precompiled shader library accessible by API");
+            auto* src=hdr_tex.Get();
+            float values[]={128,128,.5f,0};
+            GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};
+            upload_fp16(raw_ctx,src,original);
+            bool succeeded=api->run_shader(&raw)!=0;
+            auto pixelResult=readback_fp16(raw_ctx,src,staging_tex.Get());
+            CHECK(succeeded && !std::memcmp(pixelResult.data(),drawn.data(),drawn.size()*sizeof(drawn[0])),
+                  "Public in-place pixel shader matches the script path exactly");
+            upload_fp16(raw_ctx,src,original);
+            const float damage[]={128,128,190,.75f,101,.65f,1,0,.03f,.44f,.82f,.24f};
+            raw.name="crush_scan";
+            raw.constants=damage;raw.constant_count=12;
+            raw.groups_x=raw.groups_y=16;
+            succeeded=api->run_shader(&raw)!=0;
+            auto computeResult=readback_fp16(raw_ctx,src,staging_tex.Get());
+            CHECK(succeeded && !std::memcmp(computeResult.data(),crushed.data(),crushed.size()*sizeof(crushed[0])),
+                  "Public compute shader matches the script path exactly");
+            raw.groups_x=0;
+            bool declined=!api->run_shader(&raw);
+            raw.groups_x=16;
+            raw.source_count=17;
+            declined=declined && !api->run_shader(&raw);
+            raw.source_count=1;
+            values[0]=std::numeric_limits<float>::quiet_NaN();
+            raw.constants=values;raw.constant_count=4;
+            declined=declined && !api->run_shader(&raw);
+            auto unchanged=readback_fp16(raw_ctx,src,staging_tex.Get());
+            GfxCoreRenderStatsV1 totals{};
+            declined=declined && !api->read_stats(&totals);
+            totals.size=sizeof(totals);
+            CHECK(declined && api->read_stats(&totals) && totals.shader_passes==2 &&
+                  !std::memcmp(unchanged.data(),crushed.data(),crushed.size()*sizeof(crushed[0])),
+                  "Rejected API calls preserve destination and counters");
+            const auto previous=totals;
+            static int standardCalls;
+            standardCalls=0;
+            auto submit=[](FILTER_PROC_VIDEO*) noexcept { return ++standardCalls!=1; };
+            CHECK(aul2box::draw_standard(&fpv,submit) && !aul2box::draw_standard(&fpv,submit) &&
+                  !aul2box::draw_standard(nullptr,submit) && !aul2box::draw_standard(&fpv,nullptr) &&
+                  standardCalls==2 && api->read_stats(&totals) &&
+                  totals.standard_draws==previous.standard_draws+1 && totals.fallbacks==previous.fallbacks+1,
+                  "Synchronous standard route reports both outcomes without a duplicate draw");
+            D3D11_TEXTURE2D_DESC td{};
+            src->GetDesc(&td);
+            ComPtr<ID3D11Texture2D> destination;
+            ComPtr<ID3D11ShaderResourceView> alias,restored;
+            raw_dev->CreateTexture2D(&td,nullptr,&destination);
+            if (destination) raw_dev->CreateShaderResourceView(destination.Get(),nullptr,&alias);
+            CHECK(destination && alias,"Create a separate target for direct Script2 output");
+            if (destination && alias) {
+                upload_fp16(raw_ctx,src,original);
+                const auto originalRounded=readback_fp16(raw_ctx,src,staging_tex.Get());
+                upload_fp16(raw_ctx,destination.Get(),original);
+                raw_ctx->PSSetShaderResources(127,1,alias.GetAddressOf());
+                ID3D11Texture2D* repeated[]={src,src};
+                values[0]=128;
+                GfxCorePassV1 pixel{sizeof(GfxCorePassV1),5,"jfa_seed",destination.Get(),repeated,values,2,4,0,0};
+                succeeded=api->run_shader(&pixel)!=0;
+                const auto direct=readback_fp16(raw_ctx,destination.Get(),staging_tex.Get());
+                CHECK(succeeded && !std::memcmp(direct.data(),drawn.data(),drawn.size()*sizeof(drawn[0])),
+                      "Direct pixel output with shared inputs preserves every FP16 channel");
+                upload_fp16(raw_ctx,destination.Get(),original);
+                GfxCorePassV1 compute{sizeof(GfxCorePassV1),5,"crush_scan",destination.Get(),repeated,damage,1,12,16,16};
+                succeeded=api->run_shader(&compute)!=0;
+                const auto separate=readback_fp16(raw_ctx,destination.Get(),staging_tex.Get());
+                const auto originalAfter=readback_fp16(raw_ctx,src,staging_tex.Get());
+                raw_ctx->PSGetShaderResources(127,1,&restored);
+                CHECK(succeeded && alias==restored &&
+                      !std::memcmp(separate.data(),crushed.data(),crushed.size()*sizeof(crushed[0])) &&
+                      !std::memcmp(originalAfter.data(),originalRounded.data(),originalRounded.size()*sizeof(originalRounded[0])),
+                      "Direct compute output preserves FP16 results, high-slot alias and source");
+                ID3D11ShaderResourceView* none=nullptr;
+                raw_ctx->PSSetShaderResources(127,1,&none);
+            }
+        }
+        UINT vn=1;
+        D3D11_VIEWPORT restored{};
+        raw_ctx->RSGetViewports(&vn,&restored);
+        CHECK(vn==1 && restored.TopLeftX==3 && restored.TopLeftY==5,"Script passes restore the host viewport");
+    }
 
     {
         auto fn_jfa = find_mod_fn(L"prepare_jfa_sdf");

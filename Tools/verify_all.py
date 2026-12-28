@@ -879,6 +879,19 @@ def _lua_escape(s: str) -> str:
     )
 
 
+def _bind_host_controls(body: str) -> str:
+    """Load mock values into section locals, as AviUtl2 does before compiling Lua.
+
+    Hidden controls still count toward LuaJIT's 200 locals / 60 upvalues.
+    Keep the declarations on line one so diagnostics match the host.
+    """
+    names = re.findall(
+        r"^--(?:track|check|select|color|colorlist|file|folder|font|figure|value|text|string|data)@(\w+)\s*:",
+        body, re.MULTILINE,
+    )
+    return "".join(f"local {name}={name};" for name in names) + body
+
+
 def _parse_header_bindings(body: str, fuzz_mode: int) -> tuple[str, list[str]]:
     """Parse Script2 header directives and build Lua variable initializer prelude.
 
@@ -1468,18 +1481,7 @@ return "helper_ok"
                 effects[bname + sf.stem] = body
                 sections_run += 1
                 chunk_label = f"{rel}[@{bname}]"
-                # The mock initializes globals. Also compile with local control bindings,
-                # which count against LuaJIT's 200 locals and 60 captured variables.
-                controls = re.findall(
-                    r"^--(?:track|check|select|color|file|value|text|string)@(\w+):", body, re.MULTILINE
-                )
-                if controls:
-                    wrapped = "local " + ",".join(controls) + "\n" + body
-                    raw = wrapped.encode("utf-8")
-                    rc = vm.lib.luaL_loadbuffer(vm.L, raw, len(raw), chunk_label.encode("utf-8"))
-                    if rc:
-                        errors.append(f"Host control bindings {chunk_label}: {vm._pop_str(rc)}")
-                    vm.lib.lua_settop(vm.L, 0)
+                host_body = _bind_host_controls(body)
                 for mode, frame_args in (
                     (0, (15, 60, 0.5, 2.0, "false")),
                     (1, (0, 60, 0.0, 2.0, "false")),
@@ -1495,7 +1497,7 @@ return "helper_ok"
                     eq = "=" * eq_cnt
                     call_lua = (
                         f"local ok, err = __aul2_exec_section(\n"
-                        f"[{eq}[\n{body}\n]{eq}],\n"
+                        f"[{eq}[\n{host_body}\n]{eq}],\n"
                         f"[{eq}[\n{prelude}\n]{eq}],\n"
                         f'"{_lua_escape(chunk_label)}", '
                         f"{frame_args[0]}, {frame_args[1]}, {frame_args[2]}, {frame_args[3]}, {frame_args[4]})\n"

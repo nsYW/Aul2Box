@@ -91,6 +91,10 @@
 --hide@pr_order:layout~=3
 --hide@pr_order:pr_src==0
 --hide@pr_order:pr_src==1
+--track@pr_step_src:段ごとの素材送り,-2048,2048,0,1
+--hide@pr_step_src:layout~=3
+--hide@pr_step_src:pr_src==0
+--hide@pr_step_src:pr_src==1
 --track@pr_start:素材開始位置,1,2048,1,1
 --hide@pr_start:layout~=3
 --hide@pr_start:pr_src==0
@@ -342,6 +346,9 @@ float4 sp3d_oklab_tint_arr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -456,7 +463,8 @@ local function oklab_lerp_rgb(r1, g1, b1, r2, g2, b2, t)
     return r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t
 end
 
-local w, h = obj.getpixel()
+local w, h = obj.w, obj.h
+if not w or not h then w,h=obj.getpixel() end
 if not w or w <= 0 or not h or h <= 0 then return end
 
 local cur_layout = math_floor(safe_clamp(layout, 0, 6, 0))
@@ -482,150 +490,248 @@ if cur_layout == 3 then
     local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
     if ease_mode ~= 0 and B and B.motion_ease then prog = B.motion_ease(obj, prog, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2) end
     local material = math_floor(safe_clamp(pr_src,0,3,0))
+    local function submit_prism(spec)
+        if not (B and B.render and B.render.quads) then return false end
+        spec.qw,spec.qx,spec.qy,spec.qz = q_glob_w,q_glob_x,q_glob_y,q_glob_z
+        spec.sides,spec.faces,spec.horizontal = sides,disp,is_horiz and 1 or 0
+        spec.progress,spec.phase,spec.gap = prog,rot_shift,gap
+        return B.render.quads(obj,4,spec,w,h,3)
+    end
     if material>0 then
-        local zoom=safe_clamp(pr_zoom,1,400,22)*.01
-        local fw,fh=(is_horiz and h or w)*zoom,(is_horiz and w or h)*zoom
-        local levels=math_floor(safe_clamp(pr_levels,1,32,3))
-        local origin=math_floor(safe_clamp(pr_fixed,0,2,0))*(levels-1)*.5
-        local dx,dy,dz=safe_clamp(pr_step_x,-4096,4096,0),safe_clamp(pr_step_y,-4096,4096,0),safe_clamp(pr_step_z,-4096,4096,0)
-        local dr,da=safe_clamp(pr_step_r,-2048,2048,0),safe_clamp(pr_step_rot,-720,720,0)
-        local radius=.5*fw/math_tan(math_pi/sides)+rad_adj
-        local corrections={}
-        if raw_type(pr_rows)=="string" then
-            for line in pr_rows:gmatch("[^;\r\n]+") do
-                local fields={}
-                for token in (line..","):gmatch("(.-),") do
-                    fields[#fields+1]=safe_clamp(tonumber(token),-16384,16384,0)
-                    if #fields==6 then break end
-                end
-                if fields[1] and fields[1]>=1 and fields[1]<=levels then
-                    corrections[math_floor(fields[1])]=fields
+        local function draw_prism_stack()
+            local zoom=safe_clamp(pr_zoom,1,400,22)*.01
+            local fw,fh=(is_horiz and h or w)*zoom,(is_horiz and w or h)*zoom
+            local levels=math_floor(safe_clamp(pr_levels,1,32,3))
+            local origin=math_floor(safe_clamp(pr_fixed,0,2,0))*(levels-1)*.5
+            local dx,dy,dz=safe_clamp(pr_step_x,-4096,4096,0),safe_clamp(pr_step_y,-4096,4096,0),safe_clamp(pr_step_z,-4096,4096,0)
+            local dr,da=safe_clamp(pr_step_r,-2048,2048,0),safe_clamp(pr_step_rot,-720,720,0)
+            local radius=.5*fw/math_tan(math_pi/sides)+rad_adj
+            local corrections,has_corrections={},false
+            if raw_type(pr_rows)=="string" then
+                for line in pr_rows:gsub("，",","):gsub("；",";"):gmatch("[^;\r\n]+") do
+                    local fields={}
+                    for token in (line..","):gmatch("(.-),") do
+                        fields[#fields+1]=safe_clamp(tonumber(token),-16384,16384,0)
+                        if #fields==7 then break end
+                    end
+                    if fields[1] and fields[1]>=1 and fields[1]<=levels then
+                        corrections[math_floor(fields[1])]=fields
+                        has_corrections=true
+                    end
                 end
             end
-        end
-        local order=math_floor(safe_clamp(pr_order,0,2,0))
-        local first=math_floor(safe_clamp(pr_start,1,2048,1))-1
-        local sources={}
-        if material==2 then
-            local start=math_floor(safe_clamp(pr_layer,1,10000,1))
-            for i=0,math_floor(safe_clamp(pr_layer_count,1,128,4))-1 do
-                sources[#sources+1]=start+i
-            end
-        elseif material==3 and raw_type(pr_dir)=="string" and pr_dir~="" then
-            local nat=B and B.core and B.core()
-            if nat and raw_type(nat.dir_list)=="function" then
-                local ok,list=pcall(nat.dir_list,pr_dir)
-                if ok and raw_type(list)=="table" then
-                    local formats={png=true,jpg=true,jpeg=true,bmp=true,webp=true,gif=true,tiff=true,tif=true}
-                    for _,file in ipairs(list) do
-                        if raw_type(file)=="string" and formats[file:lower():match("%.([a-z]+)$")] then
-                            sources[#sources+1]=file
-                            if #sources==2048 then break end
+            local order=math_floor(safe_clamp(pr_order,0,2,0))
+            local first=math_floor(safe_clamp(pr_start,1,2048,1))-1
+            local advance=math_floor(safe_clamp(pr_step_src,-2048,2048,0))
+            local sources={}
+            if material==2 then
+                local start=math_floor(safe_clamp(pr_layer,1,10000,1))
+                for i=0,math_min(10000-start,math_floor(safe_clamp(pr_layer_count,1,128,4))-1) do
+                    sources[#sources+1]=start+i
+                end
+            elseif material==3 and raw_type(pr_dir)=="string" and pr_dir~="" then
+                local nat=B and B.core and B.core()
+                if nat and raw_type(nat.dir_list)=="function" then
+                    local ok,list=pcall(nat.dir_list,pr_dir)
+                    if ok and raw_type(list)=="table" then
+                        local formats={png=true,jpg=true,jpeg=true,bmp=true,webp=true,gif=true,tiff=true,tif=true}
+                        for _,file in ipairs(list) do
+                            if raw_type(file)=="string" and formats[file:lower():match("%.([a-z]+)$")] then
+                                sources[#sources+1]=file
+                                if #sources==2048 then break end
+                            end
                         end
                     end
                 end
             end
-        end
-        local depth=B and B.focus_plane and B.focus_plane(obj,true,0)
-        local faces={}
-        for level=0,levels-1 do
-            local row=corrections[level+1] or {}
-            local k=level-origin
-            local ring=radius+dr*k+(row[6] or 0)
-            local phase=rot_shift+da*k+(row[5] or 0)
-            local px,py,pz=dx*k+(row[2] or 0),dy*k+(row[3] or 0),dz*k+(row[4] or 0)
-            if is_horiz then px=px+(fh+gap)*k else py=py-(fh+gap)*k end
-            for face=0,disp-1 do
-                local angle=(phase+face*360/sides*prog)*DEG2RAD
-                local sn,cs=math_sin(angle),math_cos(angle)
-                local x,y,z=-ring*sn,0,-ring*cs
-                if is_horiz then x,y=y,-x end
-                local cx,cy,cz=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,x+px,y+py,z+pz)
-                local idx=order==2 and level or (order==1 and face or level*disp+face)
-                faces[#faces+1]={x=cx,y=cy,z=cz,sn=sn,cs=cs,depth=depth and depth(cx,cy,cz) or cz,
-                    source=#sources>0 and sources[(first+idx)%#sources+1], ordinal=#faces+1}
-            end
-        end
-        table.sort(faces,function(a,b)
-            if a.depth==b.depth then return a.ordinal<b.ordinal end
-            return a.depth>b.depth
-        end)
-        local function append(vertices,face,tw,th)
-            local width,height=fw,fh
-            if material>1 and (pr_fit==1 or pr_fit==true) and tw>0 and th>0 then
-                local fit=math_min(w*zoom/tw,h*zoom/th)
-                width,height=(is_horiz and th or tw)*fit,(is_horiz and tw or th)*fit
-            end
-            for corner=0,3 do
-                local u=(corner==1 or corner==2) and 1 or 0
-                local v=corner>=2 and 1 or 0
-                local tx,ty=(u-.5)*width,(v-.5)*height
-                local x,y,z=face.cs*tx,ty,-face.sn*tx
-                if is_horiz then x,y,u,v=y,-x,v,1-u end
-                x,y,z=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,x,y,z)
-                vertices[#vertices+1]={face.x+x,face.y+y,face.z+z,u,v}
-            end
-        end
-        if #sources==0 or not (B and B.load_material) then
-            local vertices={}
-            for _,face in ipairs(faces) do append(vertices,face,w,h) end
-            obj.drawpoly(vertices,4,1)
-            return
-        end
-        local original="cache:aul2_prism_original"
-        if obj.copybuffer(original,"object")==false then return end
-        local last,vertices=nil,{}
-        for _,face in ipairs(faces) do
-            if last~=face.source then
-                if #vertices>0 then obj.drawpoly(vertices,4,1); vertices={} end
-                if not B.load_material(obj,face.source) then obj.copybuffer("object",original) end
-                last=face.source
-            end
-            append(vertices,face,obj.w or w,obj.h or h)
-        end
-        if #vertices>0 then obj.drawpoly(vertices,4,1) end
-        obj.copybuffer("object",original)
-        return
-    end
-    local base_w = (is_horiz and h or w) / sides
-    local base_h = (is_horiz and w or h) / cuts
-    local hw_strip, hh_strip = base_w * 0.5, base_h * 0.5
-    local r_geom = base_w * math_tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
-    local origin_slice = math_floor(safe_clamp(pr_origin, 0, 2, 1)) * (cuts - 1) * 0.5
-    local half_total_h = (is_horiz and w or h) * 0.5 + origin_slice * gap
-    local verts, vn, du, dv = {}, 0, 1.0 / sides, 1.0 / cuts
-    for ci = 0, cuts - 1 do
-        local c_rel = ci - origin_slice
-        local cy = -half_total_h + base_h * (0.5 + ci) + gap * ci
-        local y0, y1 = cy - hh_strip, cy + hh_strip
-        local spin_c = twist * c_rel
-        local r_slice = r_geom + sl_dr * c_rel
-        local ox_slice = sl_dx * c_rel
-        local oz_slice = sl_dz * c_rel
-        local v0, v1 = ci * dv, (ci + 1) * dv
-        for si = 0, disp - 1 do
-            local rad = (rot_shift + spin_c + (si + 0.5) * (360.0 / sides) * prog) * DEG2RAD
-            local sY, cY = math_sin(rad), math_cos(rad)
-            local cx, cz, tx, tz = -r_slice * sY + ox_slice, -r_slice * cY + oz_slice, hw_strip * cY, -hw_strip * sY
-            local u0, u1 = si * du, (si + 1) * du
-            local p = {
-                { cx - tx, y0, cz - tz, u0, v0 }, { cx + tx, y0, cz + tz, u1, v0 },
-                { cx + tx, y1, cz + tz, u1, v1 }, { cx - tx, y1, cz - tz, u0, v1 }
-            }
-            for k = 1, 4 do
-                local vx, vy, vz = p[k][1], p[k][2], p[k][3]
-                local tu, tv = p[k][4], p[k][5]
-                if is_horiz then
-                    vx, vy = vy, -vx
-                    tu, tv = tv, 1.0 - tu
+            local depth=B and B.focus_plane and B.focus_plane(obj,true,0)
+            if #sources==0 then
+                local nx,ny,nz=0,0,1
+                if depth then
+                    local d=depth(0,0,0)
+                    nx,ny,nz=(depth(65536,0,0)-d)/65536,(depth(0,65536,0)-d)/65536,(depth(0,0,65536)-d)/65536
                 end
-                vx, vy, vz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, vx, vy, vz)
-                vn = vn + 1; verts[vn] = { vx, vy, vz, tu, tv }
+                local spec={stack=1,scale=zoom,radius=radius,origin=origin,rows=levels,
+                    dx=dx,dy=dy,dz=dz,dr=dr,twist=da,depthX=nx,depthY=ny,depthZ=nz}
+                if has_corrections then
+                    spec.customRows=1
+                    for level,row in pairs(corrections) do
+                        local prefix="row"..level.."_"
+                        for i=2,6 do spec[prefix..i]=row[i] or 0 end
+                    end
+                end
+                if submit_prism(spec) then return end
+            end
+            local faces,empty={},{}
+            local spacing=360/sides*prog
+            for level=0,levels-1 do
+                local row=corrections[level+1] or empty
+                -- Hidden faces retain their source positions when display count is animated.
+                local base=first+level*advance+math_floor(row[7] or 0)
+                if order==0 then base=base+level*sides elseif order==2 then base=base+level end
+                local k=level-origin
+                local ring=radius+dr*k+(row[6] or 0)
+                local phase=rot_shift+da*k+(row[5] or 0)
+                local px,py,pz=dx*k+(row[2] or 0),dy*k+(row[3] or 0),dz*k+(row[4] or 0)
+                if is_horiz then px=px+(fh+gap)*k else py=py-(fh+gap)*k end
+                for face=0,disp-1 do
+                    local angle=(phase+face*spacing)*DEG2RAD
+                    local sn,cs=math_sin(angle),math_cos(angle)
+                    local x,y,z=-ring*sn,0,-ring*cs
+                    if is_horiz then x,y=y,-x end
+                    local cx,cy,cz=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,x+px,y+py,z+pz)
+                    local idx=base+(order==2 and 0 or face)
+                    faces[#faces+1]={x=cx,y=cy,z=cz,sn=sn,cs=cs,depth=depth and depth(cx,cy,cz) or cz,
+                        source=#sources>0 and sources[idx%#sources+1], ordinal=#faces+1}
+                end
+            end
+            table.sort(faces,function(a,b)
+                if a.depth==b.depth then return a.ordinal<b.ordinal end
+                return a.depth>b.depth
+            end)
+            local yx,yy,yz=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,is_horiz and 1 or 0,is_horiz and 0 or 1,0)
+            local fit_image=material>1 and (pr_fit==1 or pr_fit==true)
+            local function append(vertices,face,tw,th)
+                local width,height=fw,fh
+                if fit_image and tw>0 and th>0 then
+                    local fit=math_min(w*zoom/tw,h*zoom/th)
+                    width,height=(is_horiz and th or tw)*fit,(is_horiz and tw or th)*fit
+                end
+                local xx,xy,xz=quat_rot(q_glob_w,q_glob_x,q_glob_y,q_glob_z,
+                    is_horiz and 0 or face.cs,is_horiz and -face.cs or 0,-face.sn)
+                for corner=0,3 do
+                    local u=(corner==1 or corner==2) and 1 or 0
+                    local v=corner>=2 and 1 or 0
+                    local tx,ty=(u-.5)*width,(v-.5)*height
+                    if is_horiz then u,v=v,1-u end
+                    vertices[#vertices+1]={face.x+xx*tx+yx*ty,face.y+xy*tx+yy*ty,face.z+xz*tx+yz*ty,u,v}
+                end
+            end
+            if #sources==0 or not (B and B.load_material and obj.copybuffer) then
+                local vertices={}
+                for _,face in ipairs(faces) do append(vertices,face,w,h) end
+                obj.drawpoly(vertices,4,1)
+                return
+            end
+            -- Keep painter order. Repeated materials may recur in non-adjacent depth runs.
+            local runs,last={},nil
+            for _,face in ipairs(faces) do
+                if last~=face.source then
+                    last=face.source
+                    runs[last]=(runs[last] or 0)+1
+                end
+            end
+            local nesting=B._prism_depth or 0
+            local prefix="cache:aul2_prism_"..nesting.."_"
+            local original=prefix.."original"
+            if obj.copybuffer(original,"object")==false then return end
+            B._prism_depth=nesting+1
+            local function draw_stack()
+                local saved,slots,budget={},0,8*1024*1024
+                local function select_source(source)
+                    local cached=saved[source]
+                    if cached and obj.copybuffer("object",cached)~=false then return end
+                    if not B.load_material(obj,source) then
+                        saved[source]=original
+                        if obj.copybuffer("object",original)==false then error("Cannot restore prism source") end
+                        return
+                    end
+                    local pixels=(obj.w or w)*(obj.h or h)
+                    if runs[source]>1 and pixels>0 and pixels<=budget and slots<8 then
+                        local key=prefix..(slots+1)
+                        if obj.copybuffer(key,"object") then
+                            saved[source]=key
+                            slots,budget=slots+1,budget-pixels
+                        end
+                    end
+                end
+                local active,vertices=nil,{}
+                for _,face in ipairs(faces) do
+                    if active~=face.source then
+                        if #vertices>0 then obj.drawpoly(vertices,4,1); vertices={} end
+                        active=face.source
+                        select_source(active)
+                    end
+                    append(vertices,face,obj.w or w,obj.h or h)
+                end
+                if #vertices>0 then obj.drawpoly(vertices,4,1) end
+            end
+            local ok,problem=pcall(draw_stack)
+            B._prism_depth=nesting
+            if obj.copybuffer("object",original)==false then error("Cannot restore prism source") end
+            if not ok then error(problem,0) end
+        end
+        return draw_prism_stack()
+    end
+    local function draw_wrapped_prism()
+        local base_w = (is_horiz and h or w) / sides
+        local base_h = (is_horiz and w or h) / cuts
+        local hw_strip, hh_strip = base_w * 0.5, base_h * 0.5
+        local r_geom = base_w * math_tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
+        local origin_slice = math_floor(safe_clamp(pr_origin, 0, 2, 1)) * (cuts - 1) * 0.5
+        if submit_prism({stack=0,scale=1,radius=r_geom,origin=origin_slice,rows=cuts,
+            dx=sl_dx,dz=sl_dz,dr=sl_dr,twist=twist}) then return end
+        local half_total_h = (is_horiz and w or h) * 0.5 + origin_slice * gap
+        local verts, vn, du, dv = {}, 0, 1.0 / sides, 1.0 / cuts
+        for ci = 0, cuts - 1 do
+            local c_rel = ci - origin_slice
+            local cy = -half_total_h + base_h * (0.5 + ci) + gap * ci
+            local y0, y1 = cy - hh_strip, cy + hh_strip
+            local spin_c = twist * c_rel
+            local r_slice = r_geom + sl_dr * c_rel
+            local ox_slice = sl_dx * c_rel
+            local oz_slice = sl_dz * c_rel
+            local v0, v1 = ci * dv, (ci + 1) * dv
+            for si = 0, disp - 1 do
+                local rad = (rot_shift + spin_c + (si + 0.5) * (360.0 / sides) * prog) * DEG2RAD
+                local sY, cY = math_sin(rad), math_cos(rad)
+                local cx, cz, tx, tz = -r_slice * sY + ox_slice, -r_slice * cY + oz_slice, hw_strip * cY, -hw_strip * sY
+                local u0, u1 = si * du, (si + 1) * du
+                local p = {
+                    { cx - tx, y0, cz - tz, u0, v0 }, { cx + tx, y0, cz + tz, u1, v0 },
+                    { cx + tx, y1, cz + tz, u1, v1 }, { cx - tx, y1, cz - tz, u0, v1 }
+                }
+                for k = 1, 4 do
+                    local vx, vy, vz = p[k][1], p[k][2], p[k][3]
+                    local tu, tv = p[k][4], p[k][5]
+                    if is_horiz then
+                        vx, vy = vy, -vx
+                        tu, tv = tv, 1.0 - tu
+                    end
+                    vx, vy, vz = quat_rot(q_glob_w, q_glob_x, q_glob_y, q_glob_z, vx, vy, vz)
+                    vn = vn + 1; verts[vn] = { vx, vy, vz, tu, tv }
+                end
             end
         end
+        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
     end
-    if vn >= 4 then obj.drawpoly(verts, 4, 1.0) end
-    return
+    return draw_wrapped_prism()
+end
+
+local do_align = (align_normal ~= 0)
+local esx = safe_clamp(el_sx, 10.0, 400.0, 100.0) * 0.01
+local esy = safe_clamp(el_sy, 10.0, 400.0, 100.0) * 0.01
+local esz = safe_clamp(el_sz, 10.0, 400.0, 100.0) * 0.01
+local irx, iry, irz = safe_clamp(inc_rx, -360.0, 360.0, 0.0), safe_clamp(inc_ry, -360.0, 360.0, 0.0), safe_clamp(inc_rz, -360.0, 360.0, 0.0)
+local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
+local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+local falloff = safe_clamp(scale_falloff, 0.0, 100.0, 0.0) * 0.01
+local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
+local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
+local function deployment(u)
+    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
+    return smoothstep01(u)
+end
+local uniform = stag <= 1e-4 and deployment(prog)
+local function submit_layout(kind, spec)
+    if spec.count < 4 or do_grad or not (B and B.render and B.render.quads) then return false end
+    -- Custom stagger curves are evaluated separately for each instance by the Lua fallback.
+    if stag > 1e-4 and ease_mode ~= 0 and B.motion_ease then return false end
+    spec.qw,spec.qx,spec.qy,spec.qz = q_glob_w,q_glob_x,q_glob_y,q_glob_z
+    spec.align,spec.progress,spec.stagger,spec.fog = do_align and 1 or 0,uniform or prog,stag,fog_d
+    spec.sx,spec.sy,spec.sz = esx,esy,esz
+    spec.rx,spec.ry,spec.rz,spec.falloff = irx,iry,irz,falloff
+    return B.render.quads(obj,4,spec,w,h,kind)
 end
 
 local inst, n_inst = {}, 0
@@ -637,6 +743,7 @@ if cur_layout == 0 then
     local cnt = math_floor(safe_clamp(fb_count, 1, 300, 36))
     local rad = safe_clamp(fb_rad, 0.0, 3000.0, 260.0)
     local spin = safe_clamp(fb_spin, -360.0, 360.0, 0.0) * DEG2RAD
+    if submit_layout(0,{count=cnt,radius=rad,phase=spin}) then return end
     for i = 0, cnt - 1 do
         local ny = 1.0 - (2.0 * i + 1.0) / cnt
         local r = math_sqrt(math_max(0.0, 1.0 - ny * ny))
@@ -652,6 +759,8 @@ elseif cur_layout == 1 then
     local polar_sc = safe_clamp(ll_polar_sc, 0.0, 100.0, 100.0) * 0.01
     local draw_poles = (ll_poles ~= 0)
     local total = rings * segs + (draw_poles and 2 or 0)
+    if submit_layout(1,{count=total,radius=rad,rings=rings,segs=segs,poles=draw_poles and 1 or 0,
+        half=lat_half,polar=polar_sc}) then return end
     local idx = 0
     if draw_poles then
         push_inst(0.0, -rad, 0.0, 0.0, -1.0, 0.0, 0.0, math_max(0.05, polar_sc))
@@ -677,6 +786,7 @@ elseif cur_layout == 2 then
     local arc = safe_clamp(po_arc, 10.0, 720.0, 360.0) * DEG2RAD
     local phase = safe_clamp(po_phase, -3600.0, 3600.0, 0.0) * DEG2RAD
     local use_tan = (po_tangent ~= 0)
+    if submit_layout(2,{count=cnt,radius=rad,arc=arc,phase=phase,tangent=use_tan and 1 or 0}) then return end
     local denom = (math_abs(arc - TWO_PI) < 1e-3) and cnt or math_max(1, cnt - 1)
     for i = 0, cnt - 1 do
         local ang = phase + (i / denom) * arc
@@ -689,6 +799,7 @@ elseif cur_layout == 4 then
     local nz = math_floor(safe_clamp(gr_nz, 1, 24, 3))
     local sx, sy, sz = safe_clamp(gr_sx, 0.0, 1000.0, 140.0), safe_clamp(gr_sy, 0.0, 1000.0, 140.0), safe_clamp(gr_sz, 0.0, 1000.0, 140.0)
     local total, idx = nx * ny * nz, 0
+    if submit_layout(4,{count=total,nx=nx,ny=ny,nz=nz,dx=sx,dy=sy,dz=sz}) then return end
     for iz = 0, nz - 1 do
         local pz = (iz - (nz - 1) * 0.5) * sz
         for iy = 0, ny - 1 do
@@ -713,6 +824,8 @@ elseif cur_layout == 5 then
     local tw_d  = safe_clamp(st_twist, -360.0, 360.0, 15.0) * DEG2RAD
     local alt_s = (st_alt ~= 0)
     local total = math_min(tiers * cnt, 360)
+    if submit_layout(5,{count=total,tiers=tiers,segs=cnt,radius=rad0,dr=drad,dy=dy,phase=tw_d,
+        alternate=alt_s and 1 or 0}) then return end
     local idx   = 0
     for ti = 0, tiers - 1 do
         local tf = ti - (tiers - 1) * 0.5
@@ -738,6 +851,7 @@ else
     local ispin = safe_clamp(ds_ispin, -360.0, 360.0, 45.0) * DEG2RAD
     local flp   = (ds_flip ~= 0) and -1.0 or 1.0
     local total = out_n + in_n
+    if submit_layout(6,{count=total,outer=out_n,radius=rad_o,innerRadius=rad_i,phase=ispin,flip=flp}) then return end
     local idx   = 0
     for i = 0, out_n - 1 do
         local ny = 1.0 - (2.0 * i + 1.0) / out_n
@@ -758,27 +872,13 @@ else
 end
 
 if n_inst <= 0 then return end
-local do_align = (align_normal ~= 0)
-local esx = safe_clamp(el_sx, 10.0, 400.0, 100.0) * 0.01
-local esy = safe_clamp(el_sy, 10.0, 400.0, 100.0) * 0.01
-local esz = safe_clamp(el_sz, 10.0, 400.0, 100.0) * 0.01
-local irx, iry, irz = safe_clamp(inc_rx, -360.0, 360.0, 0.0), safe_clamp(inc_ry, -360.0, 360.0, 0.0), safe_clamp(inc_rz, -360.0, 360.0, 0.0)
-local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
-local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
-local falloff = safe_clamp(scale_falloff, 0.0, 100.0, 0.0) * 0.01
-local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
-local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
 local cmix = safe_clamp(col_mix, 0.0, 100.0, 60.0) * 0.01
 local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
 local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
 if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
 
-local function deployment(u)
-    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
-    return smoothstep01(u)
-end
-local uniform = stag <= 1e-4 and deployment(prog)
 local draw_list = {}
+local batch = not do_grad and B and B.render and B.render.quads and n_inst >= 4 and n_inst <= 4096
 for i = 1, n_inst do
     local it = inst[i]
     local u = it[7]
@@ -794,13 +894,29 @@ for i = 1, n_inst do
             local iw, ix, iy, iz = quat_from_euler_deg(irx * (i - 1), iry * (i - 1), irz * (i - 1))
             qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, iw, ix, iy, iz)
         end
-        local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
         local dist = math_sqrt(px * px + py * py + pz * pz)
         local zoom = local_p * (it[8] or 1.0) * (1.0 - falloff * math_min(1.0, dist / 1500.0))
         local alpha = (fog_d > 1.0 and pz > 0.0) and (local_p * math_max(0.0, 1.0 - pz / fog_d)) or local_p
         if zoom > 1e-3 and alpha > 1e-3 then
-            draw_list[#draw_list + 1] = { px, py, pz, zoom, alpha, erx, ery, erz, u }
+            if batch then
+                local j = #draw_list
+                draw_list[j+1],draw_list[j+2],draw_list[j+3] = px,py,pz
+                draw_list[j+4],draw_list[j+5],draw_list[j+6] = zoom,alpha,0
+                draw_list[j+7],draw_list[j+8],draw_list[j+9],draw_list[j+10] = qw,qx,qy,qz
+            else
+                local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
+                draw_list[#draw_list + 1] = {px, py, pz, zoom, alpha, erx, ery, erz, u}
+            end
         end
+    end
+end
+if batch then
+    if #draw_list==0 or B.render.quads(obj,2,draw_list,w,h,1) then return end
+    local transforms = draw_list
+    draw_list = {}
+    for j=1,#transforms,10 do
+        local x,y,z = quat_to_euler_deg(transforms[j+6],transforms[j+7],transforms[j+8],transforms[j+9])
+        draw_list[#draw_list+1] = {transforms[j],transforms[j+1],transforms[j+2],transforms[j+3],transforms[j+4],x,y,z}
     end
 end
 table.sort(draw_list, function(a, b) return (a[3] or 0.0) > (b[3] or 0.0) end)
@@ -808,7 +924,7 @@ for i = 1, #draw_list do
     local d = draw_list[i]
     if do_grad then
         local tr, tg, tb = oklab_lerp_rgb(cs_r, cs_g, cs_b, ce_r, ce_g, ce_b, d[9])
-        obj.pixelshader("sp3d_oklab_tint_arr", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
+        _abpx(obj,"sp3d_oklab_tint_arr", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
     end
     obj.draw(d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8])
 end
@@ -986,10 +1102,15 @@ float4 sp3d_oklab_tint_hel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 if orb_mode >= 3 then
     local function load_aul2box()
-        local ok, mod = pcall(require, "aul2box")
+        local cached = package and package.loaded and package.loaded.aul2box
+        if type(cached) == "table" then return cached end
+local ok, mod = pcall(require, "aul2box")
         if ok and type(mod) == "table" then return mod end
         local dir = obj.getinfo("script_path") or ""
         local saved = package.path
@@ -1134,6 +1255,26 @@ local q_glob_w, q_glob_x, q_glob_y, q_glob_z = quat_from_euler_deg(
     safe_clamp(rot_z, -3600.0, 3600.0, 0.0)
 )
 
+local do_align = (align_normal ~= 0)
+local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
+local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
+local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
+local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
+local function deployment(u)
+    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
+    return smoothstep01(u)
+end
+local uniform = stag <= 1e-4 and deployment(prog)
+local function submit_layout(kind, spec)
+    if spec.count < 4 or do_grad or not (B and B.render and B.render.quads) then return false end
+    -- Custom stagger curves are evaluated separately for each instance by the Lua fallback.
+    if stag > 1e-4 and ease_mode ~= 0 and B.motion_ease then return false end
+    spec.qw,spec.qx,spec.qy,spec.qz = q_glob_w,q_glob_x,q_glob_y,q_glob_z
+    spec.align,spec.progress,spec.stagger,spec.fog = do_align and 1 or 0,uniform or prog,stag,fog_d
+    spec.sx,spec.sy,spec.sz = 1,1,1
+    return B.render.quads(obj,4,spec,w,h,kind)
+end
+
 local inst, n_inst = {}, 0
 local function push_inst(x, y, z, nx, ny, nz, u_norm, qw, qx, qy, qz)
     n_inst = n_inst + 1; inst[n_inst] = { x, y, z, nx, ny, nz, u_norm, qw, qx, qy, qz }
@@ -1150,6 +1291,11 @@ if mode == 0 then
     if B and B.pga then
         local m0 = B.pga.from_trs(-tx1 * 0.5 + aoff, -ty1 * 0.5, -tz1 * 0.5, 0.0, 0.0, 0.0)
         local m1 = B.pga.from_trs( tx1 * 0.5 + aoff,  ty1 * 0.5,  tz1 * 0.5, rx1, ry1, rz1)
+        if B.pga.log and B.pga.rev and B.pga.mul then
+            local b = B.pga.log(B.pga.mul(B.pga.rev(m0),m1))
+            if submit_layout(8,{count=cnt,x=-tx1*.5+aoff,y=-ty1*.5,z=-tz1*.5,offset=aoff,
+                a=b.e23,b=b.e31,c=b.e12,d=b.e01,e=b.e02,f=b.e03}) then return end
+        end
         for i = 0, cnt - 1 do
             local u = (cnt > 1) and (i / (cnt - 1)) or 0.0
             local mi = B.pga.sclerp(m0, m1, u)
@@ -1254,6 +1400,8 @@ else
     local ax_shift = screw_on and ((rot_deg / 360.0) * (pitch / math_max(0.05, turns))) or 0.0
     local bins, lut, acc = 64, { [0] = 0.0 }, 0.0
     local w_ang, dr = turns * TWO_PI, r1 - r0
+    if submit_layout(7,{count=cnt,axis=h_axis,radius=r0,dr=dr,pitch=pitch,shift=ax_shift,
+        phase=rot_deg*DEG2RAD,angle=w_ang}) then return end
     for k = 1, bins do
         local rm = r0 + dr * ((k - 0.5) / bins)
         acc = acc + math_sqrt(dr * dr + (rm * w_ang) * (rm * w_ang) + pitch * pitch) / bins
@@ -1285,22 +1433,13 @@ else
     end
 end
 
-local do_align = (align_normal ~= 0)
-local stag = safe_clamp(stagger, 0.0, 95.0, 0.0) * 0.01
-local prog = safe_clamp(anim_prog, 0.0, 100.0, 100.0) * 0.01
-local fog_d = safe_clamp(depth_fog, 0.0, 4000.0, 0.0)
-local do_grad = (use_oklab_grad ~= 0) and (raw_type(obj.pixelshader) == "function")
 local cmix = safe_clamp(col_mix, 0.0, 100.0, 60.0) * 0.01
 local cs_r, cs_g, cs_b = unpack_rgb01(col_start)
 local ce_r, ce_g, ce_b = unpack_rgb01(col_end)
 if do_grad then obj.copybuffer("cache:aul2_sp3d_orig", "object") end
 
-local function deployment(u)
-    if ease_mode ~= 0 and B and B.motion_ease then return math_max(0.0, math_min(1.0, B.motion_ease(obj, u, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2))) end
-    return smoothstep01(u)
-end
-local uniform = stag <= 1e-4 and deployment(prog)
 local draw_list = {}
+local batch = not do_grad and B and B.render and B.render.quads and n_inst >= 4 and n_inst <= 4096
 for i = 1, n_inst do
     local it = inst[i]
     local u = it[7]
@@ -1316,9 +1455,27 @@ for i = 1, n_inst do
                 qw, qx, qy, qz = quat_mul(qw, qx, qy, qz, aw, ax, ay, az)
             end
         end
-        local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
         local alpha = (fog_d > 1.0 and pz > 0.0) and (local_p * math_max(0.0, 1.0 - pz / fog_d)) or local_p
-        if alpha > 1e-3 then draw_list[#draw_list + 1] = { px, py, pz, local_p, alpha, erx, ery, erz, u } end
+        if alpha > 1e-3 then
+            if batch then
+                local j = #draw_list
+                draw_list[j+1],draw_list[j+2],draw_list[j+3] = px,py,pz
+                draw_list[j+4],draw_list[j+5],draw_list[j+6] = local_p,alpha,0
+                draw_list[j+7],draw_list[j+8],draw_list[j+9],draw_list[j+10] = qw,qx,qy,qz
+            else
+                local erx, ery, erz = quat_to_euler_deg(qw, qx, qy, qz)
+                draw_list[#draw_list + 1] = {px, py, pz, local_p, alpha, erx, ery, erz, u}
+            end
+        end
+    end
+end
+if batch then
+    if #draw_list==0 or B.render.quads(obj,2,draw_list,w,h,1) then return end
+    local transforms = draw_list
+    draw_list = {}
+    for j=1,#transforms,10 do
+        local x,y,z = quat_to_euler_deg(transforms[j+6],transforms[j+7],transforms[j+8],transforms[j+9])
+        draw_list[#draw_list+1] = {transforms[j],transforms[j+1],transforms[j+2],transforms[j+3],transforms[j+4],x,y,z}
     end
 end
 table.sort(draw_list, function(a, b) return (a[3] or 0.0) > (b[3] or 0.0) end)
@@ -1326,7 +1483,7 @@ for i = 1, #draw_list do
     local d = draw_list[i]
     if do_grad then
         local tr, tg, tb = oklab_lerp_rgb(cs_r, cs_g, cs_b, ce_r, ce_g, ce_b, d[9])
-        obj.pixelshader("sp3d_oklab_tint_hel", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
+        _abpx(obj,"sp3d_oklab_tint_hel", "object", "cache:aul2_sp3d_orig", { tr, tg, tb, cmix }, "copy", "clamp")
     end
     obj.draw(d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8])
 end
@@ -1460,6 +1617,9 @@ float4 ps_l3d_face_border(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -1541,7 +1701,7 @@ if bdr_on and raw_type(obj.pixelshader) == "function" then
     if shp == 6 or shp == 7 or shp == 9 then uv_sh = 1.0
     elseif shp == 8 then uv_sh = 2.0 end
     obj.copybuffer("cache:aul2_pm_src", "object")
-    obj.pixelshader("ps_l3d_face_border", "object", "cache:aul2_pm_src", {
+    _abpx(obj,"ps_l3d_face_border", "object", "cache:aul2_pm_src", {
         bdr_w, br, bg, bb, uv_sh, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 end
@@ -2491,12 +2651,11 @@ local TWO_PI     = math_pi * 2.0
 local RAD2DEG    = 180.0 / math_pi
 local GOLDEN_ANG = math_pi * (3.0 - math_sqrt(5.0))
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
@@ -2597,10 +2756,21 @@ elseif src_m == 2 and fpath then
     end
 end
 
+local function submit_sequence(spec)
+    if mov_dur or seq_base or not (B and B.render and B.render.quads) then return false end
+    spec.count = lay == 0 and math_min(nx*ny*nz,512) or cnt
+    if spec.count < 4 then return false end
+    local w,h = obj.getpixel()
+    if not w or not h or w<1 or h<1 then return false end
+    spec.radius,spec.scale,spec.face = rad,sc,face and 1 or 0
+    return B.render.quads(obj,5,spec,w,h,lay)
+end
+
 local cells = {}
 if lay == 0 then
     local id = 0
     local depth_stagger = safe_clamp(sq_depth_stag, 0, 100, 0) * 0.005 * sy
+    if submit_sequence({nx=nx,ny=ny,nz=nz,dx=sx,dy=sy,dz=sz,row=sx*.5*stag,layer=depth_stagger}) then return end
     for iz = 0, nz - 1 do
         local pz = (iz - (nz - 1) * 0.5) * sz
         for iy = 0, ny - 1 do
@@ -2616,6 +2786,7 @@ if lay == 0 then
         end
     end
 elseif lay == 1 then
+    if submit_sequence({}) then return end
     for i = 0, cnt - 1 do
         local ang = (i / cnt) * TWO_PI
         local ca, sa = math_cos(ang), math_sin(ang)
@@ -2635,6 +2806,8 @@ elseif lay == 2 then
     local ry = speed(sq_spin_y,1440,face and 12 or 0)
     local rz = speed(sq_spin_z,1440,0)
     local min_scale = custom and safe_clamp(sq_min_scale,0,100,100)*.01 or 1
+    if submit_sequence({x=wx,y=wy,z=wz,vx=vx,vy=vy,vz=vz,rx=rx,ry=ry,rz=rz,
+        minScale=min_scale,time=t_now,seed=sd}) then return end
     for i = 1, cnt do
         local function signed(salt) return hash01(i, salt, sd)*2 - 1 end
         local px = signed(1)*wx + signed(10)*vx*t_now
@@ -2647,6 +2820,7 @@ elseif lay == 2 then
         cells[i] = { x=px, y=py, z=pz, rx=rx_d, ry=ry_d, rz=rz_d, scale=scale, idx=i }
     end
 elseif lay == 3 then
+    if submit_sequence({}) then return end
     for i = 0, cnt - 1 do
         local n_y = 1.0 - (2.0 * i + 1.0) / cnt
         local r_xy = math_sqrt(math_max(0.0, 1.0 - n_y * n_y))
@@ -2661,6 +2835,7 @@ elseif lay == 3 then
     end
 elseif lay == 4 then
     -- 2D XY ring
+    if submit_sequence({}) then return end
     for i = 0, cnt - 1 do
         local ang = (i / cnt) * TWO_PI - math_pi * 0.5
         local ca, sa = math_cos(ang), math_sin(ang)
@@ -2674,6 +2849,7 @@ else
     if hsync and math_abs(hdang) > 1e-3 then
         sync_shift = (hrot / hdang) * hpitch
     end
+    if math_abs(sync_shift)<=1e9 and submit_sequence({axis=haxis,pitch=hpitch,shift=sync_shift,step=hdang,phase=hrot,dr=hdrad}) then return end
     for i = 0, cnt - 1 do
         local ci_rel = i - (cnt - 1) * 0.5
         local ang_deg = i * hdang + hrot
@@ -2696,14 +2872,27 @@ else
     end
 end
 
-table_sort(cells, sort_desc_z)
 if not mov_dur and not seq_base then
+    if #cells>=4 and #cells<=4096 and B and B.render and B.render.quads then
+        local w,h = obj.getpixel()
+        if w and h and w>0 and h>0 then
+            local packed = {}
+            for ci=1,#cells do
+                local c,j = cells[ci],(ci-1)*7
+                packed[j+1],packed[j+2],packed[j+3],packed[j+4] = c.x,c.y,c.z,c.scale or sc
+                packed[j+5],packed[j+6],packed[j+7] = c.rx or 0,c.ry or 0,c.rz or 0
+            end
+            if B.render.quads(obj,3,packed,w,h) then return end
+        end
+    end
+    table_sort(cells,sort_desc_z)
     for ci = 1, #cells do
         local c = cells[ci]
         obj.draw(c.x, c.y, c.z, c.scale or sc, 1.0, c.rx, c.ry, c.rz)
     end
     return
 end
+table_sort(cells,sort_desc_z)
 local nat = seq_base and B and B.core() or nil
 local w, h = obj.getpixel()
 local has_orig = raw_type(w) == "number" and raw_type(h) == "number" and w >= 1 and h >= 1
@@ -2782,17 +2971,20 @@ if has_orig and last_sample then obj.copybuffer("object", "cache:aul2_seq_orig")
 --check@co_inward:内面貼付,0
 --hide@co_inward:co_mode==0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and type(mod) == "table" then return mod end
-    local dir = obj.getinfo("script_path") or ""
-    local saved = package.path
-    package.path = saved .. ";" .. dir .. "\\?.lua;" .. dir .. "\\..\\?.lua"
-    ok, mod = pcall(require, "aul2box")
-    package.path = saved
-    if ok and type(mod) == "table" then return mod end
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-local B = load_aul2box()
 return B.circular_layout(obj, {
     co_mode = co_mode, co_axis = co_axis, co_face = co_face, co_rad = co_rad,
     co_ang = co_ang, co_spd = co_spd, co_pitch = co_pitch, co_sides = co_sides,

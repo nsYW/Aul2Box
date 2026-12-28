@@ -1,4 +1,4 @@
---label:ColorIO\Color
+--label:GfxCore
 --require:2003500
 --filter
 --information:ColorIO Wide-Gamut ACEScg (AP1) + ACES 2.0 JMh DRT + Adobe .cube 3D LUT (Tetrahedral) + 4-Way LGG/Offset + 6-Sector Curves + 10 Cinema ODTs
@@ -70,22 +70,36 @@
 --check@legacy_peak:Legacy HDR peak and chroma,true
 --hide@legacy_peak:use_aux2==0
 
-local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
+local _ok_au2, B = pcall(require, "aul2box")
+if not _ok_au2 and obj.getinfo and package and package.path then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    if dir ~= "" then
+        local old = package.path
+        package.path = old .. ";" .. dir .. "\\..\\?.lua"
+        _ok_au2, B = pcall(require, "aul2box")
+        package.path = old
+    end
+end
+if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
 local raw_type = type
 local pcall    = pcall
 local w, h = obj.w or 0, obj.h or 0
 if w <= 0 or h <= 0 then return end
 
-local function probe_colorio()
-    if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
-        local ok, mod = pcall(obj.module, "ColorIO")
-        if ok and mod then return mod end
-    end
-    return nil
-end
-
-local mod = use_aux2 and probe_colorio() or nil
+local mod = use_aux2 and B and B.render.module(obj, "colorio") or nil
+local prepareStart = B and B.render.begin(obj)
 local dispatched = false
+local scopes = send_scopes == true or send_scopes == 1
+local vector = scope_vec == true or scope_vec == 1
+local combined = false
+if scopes and mod and raw_type(mod.get_capabilities)=="function" then
+    local ok,caps = pcall(mod.get_capabilities)
+    combined = ok and raw_type(caps)=="table" and caps.has_graded_scopes==1
+end
 
 if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grade) == "function" then
     local has_lut = (raw_type(lut_file) == "string" and lut_file ~= "")
@@ -103,11 +117,11 @@ if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grad
         peak_nits,
         has_lut and lut_file or "",
         has_lut and lut_str or 0.0,
-        lut_space, (legacy_peak == false or legacy_peak == 0) and 0 or 1
+        lut_space, (legacy_peak == false or legacy_peak == 0) and 0 or 1,
+        combined and 1 or 0, vector and 1 or 0
     )
     if ok_p and raw_type(tok) == "number" and tok > 0 then
-        local ok_e = pcall(obj.effect, "ColorIO::Dispatch", "token", tok)
-        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
+        local ok_e = B.render.submit(obj, "colorio", mod, tok, prepareStart, not scopes or combined)
         if ok_e then
             dispatched = true
         end
@@ -115,7 +129,8 @@ if mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_aces_grad
 end
 
 if not dispatched then
-    obj.pixelshader("colorio_aces_fb", "object", "object", {
+    local write = not scopes and _ablast or _abpx
+    write(obj,"colorio_aces_fb", "object", "object", {
         idt_mode, odt_mode, exp_ev, temp_v, tint_v, ctr_v,
         sh_bal, mid_bal, hi_bal, sat_v,
         lift_r, lift_g, lift_b,
@@ -128,10 +143,10 @@ if not dispatched then
     }, "copy", "clamp")
 end
 
-if send_scopes and mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_scopes) == "function" then
-    local ok_s, stok = pcall(mod.prepare_scopes, scope_vec ~= 0, odt_mode == 0, 1.25, 1, -1)
+if scopes and not (combined and dispatched) and mod and raw_type(obj.effect) == "function" and raw_type(mod.prepare_scopes) == "function" then
+    local ok_s, stok = pcall(mod.prepare_scopes, vector, odt_mode == 0, 1.25, 1, -1)
     if ok_s and raw_type(stok) == "number" and stok > 0 then
-        pcall(obj.effect, "ColorIO::Dispatch", "token", stok)
+        B.render.submit(obj, "colorio", mod, stok, nil, true)
     end
 end
 

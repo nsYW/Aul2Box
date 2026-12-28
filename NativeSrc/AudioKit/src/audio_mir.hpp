@@ -16,7 +16,7 @@ void clear_tempo_cache() noexcept;
 
 struct BeatAnalysisResult {
     bool               ok           = false;
-    double             bpm          = 120.0;
+    double             bpm          = 0.0;
     double             phase_sec    = 0.0;
     double             duration_sec = 0.0;
     int                sample_rate  = 48000;
@@ -24,7 +24,30 @@ struct BeatAnalysisResult {
     std::vector<double> onset_times;
     std::vector<int>    beat_frames;
     std::vector<int>    onset_frames;
+    std::vector<double> kick_times, snare_times, hat_times;
+    std::vector<int>    kick_frames, snare_frames, hat_frames;
+    double support = 0.0;
+    int downbeat_offset = 0; // Estimated accent within a four-beat cycle.
+    int key_root = -1;       // C = 0, unknown = -1
+    bool key_minor = false;
+    double key_confidence = 0.0;
 };
+
+struct MediaAudioPoint {
+    bool ok = false;
+    double rms = 0, bass = 0, mid = 0, treble = 0;
+    double beat = 0, onset = 0, kick = 0, snare = 0, hat = 0, downbeat = 0;
+    int beat_index = -1, beat_in_bar = 0;
+    int key_root = -1;
+    bool key_minor = false;
+    double key_confidence = 0;
+    TempoSummary tempo;
+};
+
+MediaAudioPoint media_audio_at(const std::wstring& path, double position_sec,
+                               int track, double speed_ratio, CACHE_HANDLE* cache);
+
+double estimate_pitch_hz(const std::vector<double>& pcm, int sr);
 
 bool load_wav_mono_pcm(const std::wstring& path, std::vector<float>& out_mono, int& out_sample_rate);
 

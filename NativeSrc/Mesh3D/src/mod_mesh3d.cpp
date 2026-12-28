@@ -80,10 +80,9 @@ std::shared_ptr<CpuModelData> script_geometry(SCRIPT_MODULE_PARAM* p) {
         data->vertices.resize(ni);
         for (int t=0;t<groups;++t) {
             const int g=clamp_i(p->get_param_array_int(3,t),1,3);
-            float rgb[3];
-            unpack_hex_rgb(colors[g-1],rgb);
-            const auto linear=[](float v) { return uint32_t(srgb_to_linear_scalar(v)*255.f+0.5f); };
-            const auto tint=linear(rgb[0])|(linear(rgb[1])<<8)|(linear(rgb[2])<<16)|0xff000000u;
+            // Vertex color is sRGB. The material shader decodes it once.
+            const uint32_t rgb=static_cast<uint32_t>(colors[g-1]);
+            const auto tint=((rgb>>16)&255u)|(rgb&0xff00u)|((rgb&255u)<<16)|0xff000000u;
             for (int j=t*3; j<t*3+3; ++j) {
                 data->vertices[j]=base[data->indices[j]];
                 data->vertices[j].color_rgba8=tint;
@@ -210,7 +209,7 @@ void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
         req.emissive_boost      = clamp_f(tbl_f_default(p, 0, "emissive_boost", 1.0f), 0.0f, 16.0f);
 
         req.key_azim_deg   = tbl_f_any(p, 0, "key_azim", 42.0f);
-        req.key_elev_deg   = clamp_f(tbl_f_default(p, 0, "key_elev", 42.0f), -45.0f, 89.0f);
+        req.key_elev_deg   = clamp_f(tbl_f_default(p, 0, "key_elev", 42.0f), geometry ? -89.f : -45.f, 89.0f);
         // Allow explicit key_intensity == 0 when key_off is set or value is strictly negative
         if (tbl_b_opt(p, 0, "key_off", false)) {
             req.key_intensity = 0.0f;
@@ -241,10 +240,32 @@ void prepare_request(SCRIPT_MODULE_PARAM* p, bool geometry) {
         req.ao_strength     = clamp_f(tbl_f_any(p, 0, "ao_strength", 0.0f), 0.0f, 2.0f);
         req.ao_radius       = clamp_f(tbl_f_default(p, 0, "ao_radius", 0.45f), 0.05f, 4.0f);
         req.tonemap_mode    = clamp_i(tbl_i_any(p, 0, "tonemap", 2), 0, 4);
+        req.agx_punchy      = clamp_f(tbl_f_any(p, 0, "agx_punchy", 0.f), 0.f, 1.f);
+        req.opaque_background = !req.host_mesh && tbl_b_opt(p,0,"opaque_background",false);
         req.exposure_ev     = clamp_f(tbl_f_any(p, 0, "exposure_ev", 0.0f), -10.0f, 10.0f);
     }
 
     if (geometry) {
+        req.sheen=clamp_f(tbl_f_any(p,0,"sheen",0),0.f,1.f);
+        req.bump=clamp_f(tbl_f_any(p,0,"bump",0),0.f,3.f);
+        if (tbl_i_any(p,0,"pose",0)==1) {
+            const char* keys[]={"qx","qy","qz","qw"};
+            float norm=0;
+            for (int i=0;i<4;++i) {
+                const float v=tbl_f_any(p,0,keys[i],0);
+                req.script_rotation[i]=v;
+                norm+=v*v;
+            }
+            if (!std::isfinite(norm) || std::abs(norm-1.f)>.001f) {
+                if (p->push_result_int) p->push_result_int(0);
+                return;
+            }
+            const auto inv=1.f/std::sqrt(norm);
+            for (float& value:req.script_rotation) value*=inv;
+            req.script_scale[0]=clamp_f(tbl_f_default(p,0,"sx",1.f),.01f,10.f);
+            req.script_scale[1]=clamp_f(tbl_f_default(p,0,"sy",1.f),.01f,10.f);
+            req.script_scale[2]=clamp_f(tbl_f_default(p,0,"sz",1.f),.01f,10.f);
+        }
         req.script_mesh=script_geometry(p);
         if (!req.script_mesh) { if (p->push_result_int) p->push_result_int(0); return; }
         if (p->get_param_num()>3 && p->get_param_array_num(3)>0)

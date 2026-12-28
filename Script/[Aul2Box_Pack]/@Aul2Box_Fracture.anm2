@@ -255,6 +255,10 @@ float4 ps_gl_endless_blur(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local sh_prog = sh_prog
@@ -377,7 +381,7 @@ local sd = math_floor(safe_clamp(sh_seed, 0, 99999, 1))
 if mode == 1 then
     if raw_type(obj.pixelshader) ~= "function" then return end
     local tr, tg, tb = unpack_rgb01(gl_tint)
-    obj.pixelshader("fbm_cracked_glass", "object", "object", {
+    _ablast(obj,"fbm_cracked_glass", "object", "object", {
         w, h,
         safe_clamp(gl_count, 2.0, 60.0, 14.0),
         safe_clamp(gl_refract, 0.0, 100.0, 28.0),
@@ -552,7 +556,7 @@ elseif mode == 3 then
     local used_blur = false
     if has_ps and blur_px > 0.1 and raw_type(obj.copybuffer) == "function" then
         obj.copybuffer("cache:aul2_gl_orig", "object")
-        obj.pixelshader("ps_gl_endless_blur", "object", "cache:aul2_gl_orig", { w, h, blur_px, 0.0 }, "copy", "clamp")
+        _abpx(obj,"ps_gl_endless_blur", "object", "cache:aul2_gl_orig", { w, h, blur_px, 0.0 }, "copy", "clamp")
         used_blur = true
     end
 
@@ -1643,6 +1647,9 @@ float4 ps_jig_bevel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local jg_prog = jg_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -1722,7 +1729,7 @@ local sd = math_floor(safe_clamp(jg_seed, 0, 99999, 1))
 local has_ps = (raw_type(obj.pixelshader) == "function")
 
 if bevel_amt > 1e-4 and has_ps then
-    obj.pixelshader("ps_jig_bevel", "object", "object", {
+    _abpx(obj,"ps_jig_bevel", "object", "object", {
         w, h, cols, rows, tab_ratio, bevel_amt, sd, 0.0
     }, "copy", "clamp")
 end
@@ -1993,7 +2000,7 @@ end
 
 if (svn >= 4 or bvn >= 3) and has_ps and raw_type(obj.copybuffer) == "function" then
     obj.copybuffer("cache:aul2_jig_front", "object")
-    obj.pixelshader("ps_jig_bevel", "object", "cache:aul2_jig_front", {
+    _abpx(obj,"ps_jig_bevel", "object", "cache:aul2_jig_front", {
         w, h, cols, rows, tab_ratio, bevel_amt, sd, 1.0
     }, "copy", "clamp")
     if svn >= 4 then obj.drawpoly(side_verts, 4, 1.0) end
@@ -2734,6 +2741,10 @@ float4 fbm_melt_advect(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local bm_prog = bm_prog
 if ease_mode and ease_mode ~= 0 then
@@ -2796,7 +2807,7 @@ if mode == 0 or mode == 3 then
     end
     local ang = safe_clamp(film and film_ang or bn_ang, -180.0, 180.0, -90.0) * DEG2RAD
     local col = math_floor(safe_clamp(film_color,0,16777215,0xf97316))
-    obj.pixelshader("fbm_burn_blackbody", "object", { "object", map }, {
+    _ablast(obj,"fbm_burn_blackbody", "object", { "object", map }, {
         prog,
         film and safe_clamp(film_scale,4,300,49) or safe_clamp(bn_scale,10,400,85),
         safe_clamp(bn_warp,0,100,55)*0.01, safe_clamp(bn_width,1,50,14),
@@ -2818,7 +2829,7 @@ elseif mode == 1 then
         w, h = obj.getpixel()
     end
     local ang = safe_clamp(ml_ang, -180.0, 180.0, 90.0) * DEG2RAD
-    obj.pixelshader("fbm_melt_advect", "object", "object", {
+    _ablast(obj,"fbm_melt_advect", "object", "object", {
         w, h, prog,
         safe_clamp(ml_scale, 4.0, 200.0, 36.0),
         safe_clamp(ml_turb, 0.0, 100.0, 45.0),
@@ -3249,6 +3260,10 @@ end
 
 if family_mode == 0 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local sh_prog = sh_prog
@@ -3371,7 +3386,7 @@ local sd = math_floor(safe_clamp(sh_seed, 0, 99999, 1))
 if mode == 1 then
     if raw_type(obj.pixelshader) ~= "function" then return end
     local tr, tg, tb = unpack_rgb01(gl_tint)
-    obj.pixelshader("fbm_cracked_glass@ガラス破砕@Aul2Box_Fracture", "object", "object", {
+    _ablast(obj,"fbm_cracked_glass@ガラス破砕@Aul2Box_Fracture", "object", "object", {
         w, h,
         safe_clamp(gl_count, 2.0, 60.0, 14.0),
         safe_clamp(gl_refract, 0.0, 100.0, 28.0),
@@ -3546,7 +3561,7 @@ elseif mode == 3 then
     local used_blur = false
     if has_ps and blur_px > 0.1 and raw_type(obj.copybuffer) == "function" then
         obj.copybuffer("cache:aul2_gl_orig", "object")
-        obj.pixelshader("ps_gl_endless_blur@ガラス破砕@Aul2Box_Fracture", "object", "cache:aul2_gl_orig", { w, h, blur_px, 0.0 }, "copy", "clamp")
+        _abpx(obj,"ps_gl_endless_blur@ガラス破砕@Aul2Box_Fracture", "object", "cache:aul2_gl_orig", { w, h, blur_px, 0.0 }, "copy", "clamp")
         used_blur = true
     end
 
@@ -4352,6 +4367,9 @@ if fvn >= 3 then obj.drawpoly(front_v, 3, 1.0) end
 end
 if family_mode == 2 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local jg_prog = jg_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -4431,7 +4449,7 @@ local sd = math_floor(safe_clamp(jg_seed, 0, 99999, 1))
 local has_ps = (raw_type(obj.pixelshader) == "function")
 
 if bevel_amt > 1e-4 and has_ps then
-    obj.pixelshader("ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "object", {
+    _abpx(obj,"ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "object", {
         w, h, cols, rows, tab_ratio, bevel_amt, sd, 0.0
     }, "copy", "clamp")
 end
@@ -4702,7 +4720,7 @@ end
 
 if (svn >= 4 or bvn >= 3) and has_ps and raw_type(obj.copybuffer) == "function" then
     obj.copybuffer("cache:aul2_jig_front", "object")
-    obj.pixelshader("ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "cache:aul2_jig_front", {
+    _abpx(obj,"ps_jig_bevel@ジグソー@Aul2Box_Fracture", "object", "cache:aul2_jig_front", {
         w, h, cols, rows, tab_ratio, bevel_amt, sd, 1.0
     }, "copy", "clamp")
     if svn >= 4 then obj.drawpoly(side_verts, 4, 1.0) end

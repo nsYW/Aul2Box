@@ -1,4 +1,4 @@
---label:Mesh3D
+--label:GfxCore
 --require:2003500
 --information:Mesh3D Hardware DirectX 11 4xMSAA Linear FP16 PBR + HDRI IBL + PCSS + Shadow Catcher + XeGTAO + 512-Bone/VMD Bridge
 --group:Model & Canvas,true
@@ -93,7 +93,17 @@
 --hide@ease_y2:ease_mode~=3
 
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local _ok_au2, B = pcall(require, "aul2box")
+if not _ok_au2 and obj.getinfo and package and package.path then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    if dir ~= "" then
+        local old = package.path
+        package.path = old .. ";" .. dir .. "\\..\\?.lua"
+        _ok_au2, B = pcall(require, "aul2box")
+        package.path = old
+    end
+end
+if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and B and B.motion_time then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
@@ -103,8 +113,9 @@ local params = B and B.native_params or function(t) return t end
 local w = math.max(64, math.min(4096, math.floor(canvas_w)))
 local h = math.max(64, math.min(4096, math.floor(canvas_h)))
 
-local ok_mod, s3d = pcall(obj.module, "Mesh3D")
-if not ok_mod or type(s3d) ~= "table" or type(s3d.prepare_render) ~= "function" then
+local s3d = B and B.render.module(obj, "mesh3d")
+local prepareStart = B and B.render.begin(obj)
+if type(s3d) ~= "table" or type(s3d.prepare_render) ~= "function" then
     obj.setfont("Segoe UI", 26, 0, 0xFFE080)
     obj.load("text", "[Mesh3D] Plugin\\Mesh3D\\Mesh3D.aux2 is not installed or failed to load.\nPlace Mesh3D.aux2 in AviUtl2 Plugin\\Mesh3D\\ and restart AviUtl2.")
     return
@@ -180,6 +191,5 @@ local req = {
 if B and B.mesh_camera then B.mesh_camera(obj,req) end
 local tok = s3d.prepare_render(params(req))
 if type(tok) == "number" and tok > 0 then
-    local ok = pcall(obj.effect, "Mesh3D::Dispatch", "token", tok)
-    if B and B.check_dispatch and not B.check_dispatch(s3d, tok, ok) then error("Mesh3D dispatch unavailable") end
+    if not B.render.submit(obj, "mesh3d", s3d, tok, prepareStart, true) then error("Mesh3D dispatch unavailable") end
 end

@@ -16,6 +16,8 @@ def check_visibility(body):
         r"^--hide@(\w+):(\w+)(==|~=|<|>)(\d+)$", body, re.M
     ):
         conditions.setdefault(key, set()).add((source, op, int(value)))
+    for key in re.findall(r"^--hide@(\w+)$", body, re.M):
+        conditions.setdefault(key, set()).add(("", "==", 0))
     assert sum(map(len, conditions.values())) == body.count("--hide@")
     group = set()
     keys = set()
@@ -24,7 +26,7 @@ def check_visibility(body):
             group = conditions.get(line.partition("@")[2].partition(":")[0], set())
         elif match := re.match(r"--(?!hide@|trackgroup@)\w+@(\w+):", line):
             key = match[1]
-            assert group <= conditions.get(key, set()), f"{key} leaks out of its group"
+            assert ("", "==", 0) in conditions.get(key, set()) or group <= conditions.get(key, set()), f"{key} leaks out of its group"
             keys.add(key)
 
     def visible(**state):

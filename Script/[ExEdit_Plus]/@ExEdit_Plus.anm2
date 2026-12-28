@@ -1,5 +1,5 @@
 @震える
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:振幅,0,500,5
 --track1:角度,0,180,10
 --track2:間隔,0,100,0
@@ -74,7 +74,7 @@ else
 end
 
 @振り子
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速さ,0,10,2
 --track1:角度,0,180,30
 --track2:ずらし,0,100,0
@@ -103,7 +103,7 @@ end
 obj.rz = obj.rz + math.sin((motion_time * obj.track0 + obj.index * obj.track2 * 0.02) * math.pi) * obj.track1
 
 @弾む
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速さ,0.1,100,20
 --track1:高さ,0,1000,150
 --track2:角度,0,360,0
@@ -141,7 +141,7 @@ obj.ox = obj.ox + math.sin(r) * h
 obj.oy = obj.oy - math.cos(r) * h
 
 @座標の拡大縮小(個別オブジェクト)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:拡大率,0,1000,100
 --track1:中心X,-1000,1000,0
 --track2:中心Y,-1000,1000,0
@@ -151,7 +151,7 @@ obj.ox = cx + (obj.ox - cx) * sc
 obj.oy = cy + (obj.oy - cy) * sc
 
 @画面外から登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.5
 --track1:角度,-360,360,90
 --track2:数,1,16,1,1
@@ -237,7 +237,7 @@ if t > 0 then
 end
 
 @ランダム方向から登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,1.5
 --track1:回転,0,10,3
 --track2:ライト,0,100,30
@@ -309,7 +309,7 @@ if t > 0 then
 end
 
 @拡大縮小して登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --track1:拡大率,0,800,300
 --check0:加減速,1
@@ -352,7 +352,7 @@ if t > 0 then
 end
 
 @ランダム間隔で落ちながら登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.5
 --track1:間隔,0,5,1
 --track2:距離,0,1000,400
@@ -404,7 +404,7 @@ if t > 0 then
 end
 
 @弾んで登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,2
 --track1:高さ,-1000,1000,200
 --track2:回数,1,20,4
@@ -451,7 +451,7 @@ if t >= 0 then
 end
 
 @広がって登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --check0:縦方向,0
 --group@grp_easing:動きの緩急,false
@@ -491,7 +491,7 @@ if t > 0 then
 end
 
 @起き上がって登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.6
 --track1:勢い,0,8,2.0
 --group@grp_easing:動きの緩急,false
@@ -544,7 +544,7 @@ if t >= 0 then
 end
 
 @何処からともなく登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --track1:ぼかし,0,5,1.0
 --track2:位置,0,5,1.5
@@ -602,7 +602,7 @@ if t > 0 then
 end
 
 @反復移動
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速さ,0.1,100,20
 --track1:距離,0,1000,100
 --track2:角度,0,360,0
@@ -635,7 +635,7 @@ obj.ox = obj.ox + math.sin(r) * l
 obj.oy = obj.oy - math.cos(r) * l
 
 @座標の回転(個別オブジェクト)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:角度,-360,360,0
 --track1:中心X,-1000,1000,0
 --track2:中心Y,-1000,1000,0
@@ -648,7 +648,7 @@ obj.ox = cx + x * c - y * s
 obj.oy = cy + x * s + y * c
 
 @立方体(カメラ制御)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:サイズ,0,2000,200
 obj.effect()
 local l = obj.track0 * obj.getvalue("zoom") * 0.01
@@ -664,7 +664,7 @@ obj.drawpoly({
 obj.setoption("focus_mode", "fixed_size")
 
 @球体(カメラ制御)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:サイズ,0,2000,200
 local math_pi = math.pi
 local math_sin = math.sin
@@ -712,7 +712,7 @@ if vn > 0 then obj.drawpoly(verts) end
 obj.setoption("focus_mode", "fixed_size")
 
 @砕け散る
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:開始時間,-100,100,0
 --track1:中心X,-1000,1000,0
 --track2:中心Y,-1000,1000,0
@@ -851,7 +851,7 @@ end
 if vn > 0 then obj.drawpoly(verts) end
 
 @点滅
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速さ,0,15,1,0.01
 --track1:点滅割合,0,100,50
 --track2:点灯速度,0,100,100
@@ -908,7 +908,7 @@ else
 end
 
 @点滅して登場
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間,-5,5,1
 --track1:点滅間隔,1,5,1,1
 --check0:点滅間隔を一定にする,0
@@ -961,7 +961,7 @@ if t > 0 and l ~= 0 then
 end
 
 @簡易変形
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間経過,0,100,0
 --group:詳細設定,false
 --track@div:分割数,1,100,16,1
@@ -1074,7 +1074,7 @@ obj.cy = obj.cy - sy
 obj.setoption("focus_mode", "no_resize")
 
 @簡易変形(カメラ制御)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:時間経過,0,100,0
 --group:詳細設定,false
 --track@div:分割数,1,100,16,1
@@ -1171,7 +1171,7 @@ obj.setoption("antialias", 1)
 obj.setoption("focus_mode", "fixed_size")
 
 @リール回転
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:回転数,-50,50,0,1
 --track1:ブラー,0,200,100
 --check0:横回転,0
@@ -1252,7 +1252,7 @@ else
 end
 
 @万華鏡
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:中心X,-1000,1000,0
 --track1:中心Y,-1000,1000,0
 --track2:長さ,0,2000,100
@@ -1355,7 +1355,7 @@ if rsync ~= 0 then
 end
 
 @円形配置
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:円周,0,800,100,0.01
 --track1:半径,-2000,2000,100
 --track2:回転,-3600,3600,0
@@ -1432,7 +1432,7 @@ end
 obj.setoption("focus_mode", "fixed_size")
 
 @ランダム配置
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:数,0,4000,50,1
 --track1:範囲,0,20000,800,0.1
 --track2:回転,0,20,0,0.01

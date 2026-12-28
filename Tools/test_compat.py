@@ -116,7 +116,7 @@ def program():
             path = SCRIPT / "[CompKit]" / file
         body = dict(v.split_bundle(path.read_text(encoding="utf-8"), path.stem))[effect]
         init, _ = v._parse_header_bindings(body, 0)
-        yield f'routines.{key}={{assert(loadstring([====[{init}]====])),assert(loadstring([====[{body}]====]))}}'
+        yield f'routines.{key}={{assert(loadstring([====[{init}]====])),assert(loadstring([====[{v._bind_host_controls(body)}]====]))}}'
     yield r"""
 local function run(key,o,options)
     local env = setmetatable({obj=o},{__index=_G})
@@ -135,9 +135,10 @@ local function sample()
 end
 do
     local B=require("aul2box")
-    local original=B.audio_native
+    local original=B.render.module
     local calls,rid,queries=0,8100,0
-    B.audio_native=function()
+    B.render.module=function(host,key)
+        if key~="audio" then return original(host,key) end
         return {analyze_wav_beats=function(path,fps,track,summary)
             calls=calls+1
             assert(fps==60 and summary==1)
@@ -213,7 +214,7 @@ do
     media[1]=nil
     rid=rid+1
     assert(not B.media_tempo(o,0))
-    B.audio_native=original
+    B.render.module=original
 end
 do
     local function specimen(frame,start,layer)
@@ -332,8 +333,50 @@ do
             return 710
         end} end
         o.effect=function(name,k,v) assert(name=="CompKit::Dispatch" and k=="token");token=v end
+        local passes=0
+        local buffers={object="source"}
+        o.getvalue=function() return nil end
+        o.copybuffer=function(dst,src)
+            assert(buffers[src],src)
+            buffers[dst]=buffers[src]
+            return true
+        end
+        o.pixelshader=function(name,dst,src,args)
+            assert(name=="aul2_mosh_damage@デジタル崩壊@Aul2Box_Stylize")
+            assert(dst~=src[1] and dst~=src[2] and src[1]=="object" and src[2]=="cache:aul2_mosh_source")
+            assert(args[4]==dm-4 and args[5]>0 and args[6]==0)
+            buffers[dst]="resolved"
+            passes=passes+1
+        end
         run("digital",o,{family_mode=0,dg_mode=dm,mosh_refresh=0})
-        assert(token==710)
+        assert(token==710 and passes==1 and buffers.object=="resolved")
+        for _,bypass in ipairs({{mosh_gain=0},{mosh_refresh=100},{mosh_reset=1}}) do
+            o.module=function() return nil end
+            buffers.object="source"
+            bypass.family_mode=0
+            bypass.dg_mode=dm
+            run("digital",o,bypass)
+            assert(passes==1 and buffers.object=="source")
+        end
+        -- Without CompKit, a seek can still bind a distinct predecessor.
+        o.getvalue=function(effect,item,t)
+            if item=="ファイル" then return "clip.avi" end
+            if item=="再生位置" then return 1+t*.75 end
+        end
+        local loaded
+        o.load=function(kind,file,t)
+            loaded=t
+            buffers.object="previous"
+            return 3
+        end
+        o.pixelshader=function(_,dst,src,args)
+            if buffers[src[1]]=="previous" and buffers[src[2]]=="source" and
+               args[4]==(dm==5 and 3 or 2) then passes=passes+1 end
+            buffers[dst]="bad"
+            return false
+        end
+        run("digital",o,{family_mode=0,dg_mode=dm,mosh_refresh=0})
+        assert(loaded and math.abs(loaded-1.1)<1e-6 and passes==2 and buffers.object=="source")
     end
 end
 do
@@ -1712,7 +1755,7 @@ assert(B.register_particle("effect",4,function(_,ctx)
     modified=modified+1
 end))
 o=sample()
-run("particle",o,{p_count=8,p_stagger=0})
+run("particle",o,{p_defer=1,p_pattern=1,p_count=8,p_stagger=0})
 run("output",o,{po_custom_id=3,po_effect_id=4,po_args={7},po_ranges={{3,9}}})
 assert(seen>0 and modified==seen,"missing particle callbacks")
 assert(B.register_particle("source",3,nil))
@@ -1757,7 +1800,7 @@ local function particle_callbacks()
         bad=pass==2
         drawn,hooks,called=0,0,0
         local args={99}
-        run("particle",h,{p_count=8,p_stagger=0})
+        run("particle",h,{p_defer=1,p_pattern=1,p_count=8,p_stagger=0})
         run("output",h,{po_effect_id=8,po_hook_id=11,po_args=args})
         assert(drawn==8 and hooks==8 and called==8 and args[1]==99)
         assert(h.ox==7 and h.alpha==0.8 and opts.drawtarget=="framebuffer")

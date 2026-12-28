@@ -1,4 +1,4 @@
---label:ParticleFX\GPU Volumetric & 1M Particles
+--label:GfxCore
 --require:2003500
 --information:ParticleFX GPU 1M-Particle Engine (Radix Sort + Depth Collision + Layer RGB) & Half-Res Bilateral Clouds / Fire / God-Ray Fog v1.0.0
 --select@vol_mode:エンジンモード=0,GPU 100万粒子 (Curl+吸引子+Instanced HDR)=0,3D ボリュメトリック雲 (Nubis Perlin-Worley)=1,3D ボリュメトリック炎・爆発・煙 (Blackbody)=2,ボリュメトリック霧・スポット光ゴッドレイ=3
@@ -153,8 +153,21 @@
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local _ok_au2, B = pcall(require, "aul2box")
+if not _ok_au2 and obj.getinfo and package and package.path then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    if dir ~= "" then
+        local old = package.path
+        package.path = old .. ";" .. dir .. "\\..\\?.lua"
+        _ok_au2, B = pcall(require, "aul2box")
+        package.path = old
+    end
+end
+if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and B and B.motion_time then
     motion_time = B.motion_time(obj, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)
@@ -189,13 +202,8 @@ local function prepare_canvas()
 end
 prepare_canvas()
 
-local mod = nil
-if type(obj.module) == "function" then
-    local ok_m, res_m = pcall(obj.module, "ParticleFX")
-    if ok_m and type(res_m) == "table" then
-        mod = res_m
-    end
-end
+local mod = B and B.render.module(obj, "particlefx")
+local prepareStart = B and B.render.begin(obj)
 
 local dispatched = false
 if mod and type(obj.effect) == "function" then
@@ -322,8 +330,7 @@ if mod and type(obj.effect) == "function" then
     end
 
     if tok and tok > 0 then
-        local ok_e = pcall(obj.effect, "ParticleFX::Dispatch", "token", tok, "token_str", tostring(tok))
-        if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
+        local ok_e = B.render.submit(obj, "particlefx", mod, tok, prepareStart, true)
         if ok_e then
             dispatched = true
         end
@@ -358,7 +365,7 @@ if not dispatched and type(obj.pixelshader) == "function" then
         p0, p1, p2, p3 = fg_density, fg_godrays, fg_lx, fg_ly
     end
 
-    obj.pixelshader(
+    _abpx(obj,
         "svfx_fallback",
         "object",
         {},

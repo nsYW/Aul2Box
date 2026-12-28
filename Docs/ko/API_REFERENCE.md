@@ -2,7 +2,7 @@
 
 ## 통합 API 빠른 시작
 
-`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 302개도 그대로 사용할 수 있습니다.
+`B.common`에서 자주 쓰는 함수 24개를, `B.api`에서 48개 그룹의 작업을 선택할 수 있습니다. 12개 그룹은 `B`에서 바로 호출할 수 있습니다. 기존 Lua 함수와 네이티브 등록 항목 308개도 그대로 사용할 수 있습니다.
 
 각 예제는 이미지 효과에서 개별적으로 사용할 수 있습니다. 가우스 반경은 픽셀 단위의 표준 편차입니다. 방향 흐림에는 각도와 픽셀 길이를, 소용돌이에는 회전 각도와 이미지 높이의 절반을 기준으로 한 반경 비율을 지정합니다. 강도가 0이면 원본을 유지합니다.
 
@@ -62,7 +62,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
-| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `analyze`, `fft`, `cqt`, `create`, `beats`, `bus`, `lufs`, `register` |
+| `B.api.audio` / `B.audio` | `read`, `normalize`, `ring`, `level`, `media`, `tempo`, `block`, `analyze`, `fft`, `cqt`, `create`, `beats`, `sample`, `band`, `bus`, `lufs`, `register` |
 | `B.api.light` | `bloom`, `jimenez`, `halation`, `bevel`, `plasma`, `shadow`, `glint`, `normal`, `relight`, `rays`, `caustics`, `dispersion`, `radiance`, `ssr`, `ao` |
 | `B.api.filter` | `sharpen`, `vhs`, `kuwahara`, `classic`, `guided`, `inpaint`, `sort`, `resize`, `resize_into`, `seam` |
 | `B.api.tone` | `aces`, `agx`, `neutral`, `batch`, `texture`, `prepare` |
@@ -92,7 +92,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -351,7 +351,7 @@ local B = load_aul2box()
 
 | 기능 그룹 | 주요 함수 · 클래스 | 설명 |
 |---|---|---|
-| **런타임 · JIT · VRAM** | `B.opt.native()` / `has_native()` / `reset_native_probe()` / `is_saving()` / `cache_gen()` / `vram_info()` / `jit_tune(profile)` / `info()` | `PerfOpt.aux2` 연동, 내보내기 감지, 캐시 세대 번호, DXGI VRAM 상태, JIT 프리셋(`"balanced"` / `"throughput"` / `"loop_heavy"` / `"default"`) |
+| **런타임 · JIT · VRAM** | `B.opt.native()` / `has_native()` / `reset_native_probe()` / `is_saving()` / `cache_gen()` / `vram_info()` / `jit_tune(profile)` / `info()` | `PerfOpt.aux2` 연동, 내보내기 감지, 캐시 세대 번호, DXGI VRAM 상태, JIT가 활성화된 VM마다 처음 로드할 때 `"render"` 설정을 적용합니다. 같은 VM의 다른 스크립트도 이 설정을 공유합니다. 다른 프리셋(`"balanced"` / `"throughput"` / `"loop_heavy"` / `"default"`) |
 | **제로 GC 컨테이너 & 풀** | `B.opt.table_new` / `table_clear` / `strbuf_new` / `math_fast`(`lut1d` 포함) / `FrameArena.new` / `Pool.{f32,f64,i32,u32,table,clear_all}` / `SoAVec3.new` / `poly_batch(max_quads)` | 프레임당 GC 할당 0바이트 FFI 배열 풀 · SoA 컨테이너 · 배치 `drawpoly` 제출기(`:begin` / `:quad` / `:sprite` / `:sort_back_to_front` / `:flush`) |
 | **캐시 · PingPong · 고속 경로** | `B.opt.memo_hash(...)` / `memo`(별칭 `lru`) / `memo_stats` / `memo_invalidate` / `frame_cache.{get,set,get_or_compute,clear}` / `shader_pack.{cb,pack4,pack8,pack12,pack16}` / `PingPong(a,b)` / `gpu_fast(op, params)` | FNV-1a 무문자열 해시, LRU, 단일 프레임 캐시, 상수 버퍼 재사용, 다중 패스 PingPong, `PerfOpt::Dispatch` 고속 필터(`"blur"`, `"glow"`, `"outline"`, `"resize"`, `"anime4k"`, `"chromakey"`, `"noise"`, `"stats"`) |
 | **계측 · Trace/리드백 감사** | `B.opt.now_us()` / `set_clock` / `profile_begin` / `profile_end` / `profile` / `profile_report` / `profile_reset` / `trace_audit.{start,stop,report}` / `readback_audit_{start,stop,report,reset}` | QPC 마이크로초 측정(`PerfOpt` 도킹 창 자동 전송), LuaJIT Trace Abort/NYI 추적, `getpixeldata`/`putpixeldata` 스톨 통계 |
@@ -745,7 +745,23 @@ GPU 모듈 8개에 `dispatch_status(token)`이 추가되었습니다. `obj.effec
 
 1. **`obj.module("PerfOpt")`(17개 · `PerfOpt::Dispatch`)**: `qpc_us`, `record_metric`, `record_alert`, `get_metrics`, `prepare_fast_blur`, `prepare_fast_glow`, `prepare_fast_outline`, `prepare_anime4k`, `prepare_cas`, `prepare_oklab_key`, `prepare_noise_grain`, `prepare_stats`, `get_last_stats`, `get_last_histogram`, `purge_caches`, `get_capabilities`.
 2. **`obj.module("CompKit")`(14개 · `CompKit::Dispatch`, 테이블/위치 인자 겸용)**: `prepare_rsmb`(McGuire 타일 최대 속도 RSMB), `prepare_retime_mosh`(양방향 광류 보간/Datamosh), `prepare_svgf`, `prepare_ibk_key`, `prepare_bezier_roto`(다중 스플라인 베지에 Roto), `prepare_planar_track`(4점 평면 호모그래피 추적), `prepare_optical_flares`, `prepare_z_defocus`(Depth-Peel Z-Defocus), `prepare_stabilizer`, `prepare_smartvector_uv`, `prepare_laplacian_blend`, `clear_cache`, `get_capabilities`.
-3. **`obj.module("GfxCore_GPU")`(12개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
+3. **`obj.module("GfxCore_GPU")`(16개 · `GfxCore::Dispatch`)**: `prepare_radiance_cascades`, `prepare_fluid_step`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_jfa_sdf`, `prepare_lut3d`, `prepare_agx_spectral`, `set_lut3d(slot, size, float_array)`, `clear_vram_cache`, `get_capabilities`.
+
+`prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
+
+`prepare_shader(name, "object", sources, constants, sampler, x, y, z, effect_id) → token`
+
+현재 개체에 기록하는 마지막 픽셀 처리에만 B.render.final_pixel을 사용하세요. 현재 효과 ID가 자동으로 전달됩니다. 이후 그리기나 변형 등 추가 처리가 있다면 B.render.pixel을 사용하세요.
+
+[GfxCore 렌더링 API v1](../../NativeSrc/PublicSDK/gfxcore_render_api.h)은 다른 플러그인에서 D3D11 텍스처를 직접 받습니다. get_capabilities()에서 render_api, native_draws, script_draws, standard_draws, render_fallbacks를 확인할 수 있습니다. 플러그인을 불러온 시점부터 누적됩니다. 최상단 그룹은 지원하는 기본 도형, 이미지, 비디오 및 텍스트에 대해 draw_standard를 호출합니다. 그룹과 대상 ID, 표준 그리기를 확인합니다. 호스트의 색조 보정, 흐림, 단색화, 테두리, 모자이크, 색상 이동 처리 후 표준 그리기를 제출할 수 있습니다. 단일 평면 클리핑은 호스트의 마스크 처리를 유지합니다. 다른 영상 효과, 중첩 그룹, 복잡한 클리핑은 호스트가 처리합니다. standard_draws는 성공한 제출만 집계합니다.
+
+개체에 기록하는 마지막 컴퓨트 셰이더에는 B.render.final_compute를 사용합니다. 플러그인 명령은 마지막 단계에서만 B.render.submit(obj, key, mod, token, start, true)로 호출합니다. 중간 텍스처나 후속 그리기가 있는 경우 마지막 인수를 생략하세요.
+
+`prepare_shader(name, target, sources, constants, sampler, 0, 0, 0, slot, steps) → token`
+
+픽셀 셰이더를 2~32회 실행합니다. 각 단계에서 1부터 시작하는 slot의 상수를 steps의 해당 값으로 바꾸고 출력을 다음 단계의 첫 입력 텍스처로 사용합니다.
+
+내장 셰이더에는 `B.render.pixel(obj, ...)` 또는 `B.render.compute(obj, ...)`를 사용하세요. 실행 상태를 확인하고 네이티브 작업을 시작하지 못하면 Script2로 처리합니다.
 4. **`obj.module("ParticleFX")`(7개 · `ParticleFX::Dispatch`)**: `prepare_particles`(100만 Radix 정렬 + 깊이 충돌), `prepare_clouds`, `prepare_fire_smoke`(화염/폭발/연기/깊이 안개), `prepare_mpm_2d`(256² RGB 픽셀 멜팅 MLS-MPM), `clear_cache`, `get_capabilities`.
 5. **`obj.module("AudioKit_Bridge")`(6개 · `::Dispatch` 없음)**: `soundregister(path[, layer, frame, length])`, `analyze_wav_beats(path[, fps=60])`, `measure_lufs(left_pcm[, sr=48000, right_pcm])`, `live_bus()`(실시간 MIR · EBU R128 LUFS · True Peak 스냅샷), `get_capabilities`.
 6. **`obj.module("Mesh3D")`(6개 · `Mesh3D::Dispatch`)**: `prepare_render(opts_tbl)`(`.glb`/`.gltf`/`.obj`/`.pmd`/`.pmx` · HDRI IBL · `weighted_oit` / `exact_oit` · PCSS · Shadow Catcher · XeGTAO · 512본/VMD/모프), `preload_mesh`, `get_mesh_info`, `clear_cache`, `get_capabilities`.

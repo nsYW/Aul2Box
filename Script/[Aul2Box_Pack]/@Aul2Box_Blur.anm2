@@ -186,6 +186,10 @@ float4 mix_orig_b0(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -258,7 +262,8 @@ if safe_int(bl_mode, 0, 1, 0) == 0 then
         local ok = pcall(B.jimenez_bloom, "object", "object", {
             w = w, h = h, levels = levels, radius = rad, threshold = th,
             soft_knee = kn, scatter = scat, intensity = str_scale,
-            orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff
+            orig_gain = add_only and 0.0 or 1.0, tint = jb_tint or 0xffffff,
+            final_write = mix_v <= 0.001
         })
         if ok then done = true end
     end
@@ -274,7 +279,7 @@ if not done then
         local cname = "cache:aul2_bl_m" .. tostring(i)
         mips[i] = cname
         obj.copybuffer(cname, prev)
-        obj.pixelshader("kawase_down_hdr", cname, prev, {
+        _abpx(obj,"kawase_down_hdr", cname, prev, {
             1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), (i == 1) and 1.0 or 0.0, th, kn, 1.0, lin_flag
         }, "copy", "clamp")
         prev = cname
@@ -283,17 +288,18 @@ if not done then
         local hi = mips[i - 1]
         local tmp = "cache:aul2_bl_tmp"
         obj.copybuffer(tmp, hi)
-        obj.pixelshader("kawase_up_hdr", hi, { mips[i], tmp }, {
+        _abpx(obj,"kawase_up_hdr", hi, { mips[i], tmp }, {
             1.0 / w, 1.0 / h, rad * (2 ^ (i - 1)), scat, 0.0, 0.0, 1.0, 1.0, 1.0, lin_flag, 0.0, 0.0
         }, "copy", "clamp")
     end
-    obj.pixelshader("kawase_up_hdr", "object", { mips[1], orig_c }, {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"kawase_up_hdr", "object", { mips[1], orig_c }, {
         1.0 / w, 1.0 / h, rad, str_scale, 1.0, add_only and 1.0 or 0.0, tR, tG, tB, lin_flag, 0.0, 0.0
     }, "copy", "clamp")
 end
 
 if mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b0", "object", { "object", "cache:aul2_b0_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @CAS鮮鋭化
@@ -387,6 +393,10 @@ float4 mix_orig_b1(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local function safe_num(x, lo, hi, def)
     local v = tonumber(x)
     if not v or not (v >= lo and v <= hi) then
@@ -416,20 +426,22 @@ if not (w and h and w > 0 and h > 0 and w < 65536 and h < 65536) then return end
 local sh = safe_num(cas_sharp, 0.0, 100.0, 75.0) * 0.01
 local hdr = (cas_hdr and cas_hdr ~= 0)
 local mix_v = safe_num(mix_orig, 0.0, 100.0, 0.0)
+if mix_v >= 100 then return end
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b1_orig", "object") end
 
-local done = false
 local B = safe_require("aul2box")
-if B and type(B.cas_sharpen) == "function" then
-    local ok = pcall(B.cas_sharpen, "object", "object", { w = w, h = h, sharpness = sh, hdr_mode = hdr })
-    if ok then done = true end
+local done = B and B.opt and B.opt.gpu_fast and
+    B.opt.gpu_fast("cas", { sharpness = sh, hdr_mode = hdr, scale = 1 })
+if not done and B and type(B.cas_sharpen) == "function" then
+    done = pcall(B.cas_sharpen, "object", "object", { w = w, h = h, sharpness = sh, hdr_mode = hdr, final_write = mix_v <= 0.001 })
 end
 if not done then
-    obj.pixelshader("cas_sharpen_local", "object", "object", { w, h, sh, hdr and 1.0 or 0.0 }, "copy", "dot")
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"cas_sharpen_local", "object", "object", { w, h, sh, hdr and 1.0 or 0.0 }, "copy", "dot")
 end
 
 if mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b1", "object", { "object", "cache:aul2_b1_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @光条星芒
@@ -525,6 +537,10 @@ float4 mix_orig_b2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_min   = math.min
@@ -589,12 +605,13 @@ end
 if mix_v > 0.001 then obj.copybuffer("cache:aul2_b2_orig", "object") end
 
 local tr, tg, tb = hex_to_rgb(gl_tint)
-obj.pixelshader("glint_local_ps", "object", "object", {
+local write = mix_v <= 0.001 and _ablast or _abpx
+write(obj,"glint_local_ps", "object", "object", {
     w, h, th, gi, gl, gr, ga * DEG2RAD, gc, tr, tg, tb, 0.0
 }, "copy", "clamp")
 
 if mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b2", "object", { "object", "cache:aul2_b2_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @レンズボケ
@@ -1445,6 +1462,10 @@ float4 mix_orig_b3(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_huge  = math.huge
 local math_max   = math.max
@@ -1489,7 +1510,8 @@ local function run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
             end
         end
         if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
-        obj.pixelshader("polygon_bokeh_hdr", "object", "object", {
+        local write = mix_v <= 0.001 and _ablast or _abpx
+        write(obj,"polygon_bokeh_hdr", "object", "object", {
             w, h,
             b_rad,
             safe_int(bokeh_blades, 0, 9, 6),
@@ -1523,8 +1545,9 @@ local function run_thin_lens(w, h, str_scale, lin_flag, is_filter, mix_v)
             for it = 1, iters do
                 local phase_h = (lin_flag > 0.5 and it == 1) and 1.0 or 0.0
                 local phase_v = (lin_flag > 0.5 and it == iters) and 2.0 or 0.0
-                obj.pixelshader("gauss_sep_1d", "cache:aul2_gblur_tmp", "object", { 1.0 / w, 0.0, sub_x, phase_h }, "copy", "clamp")
-                obj.pixelshader("gauss_sep_1d", "object", "cache:aul2_gblur_tmp", { 0.0, 1.0 / h, sub_y, phase_v }, "copy", "clamp")
+                _abpx(obj,"gauss_sep_1d", "cache:aul2_gblur_tmp", "object", { 1.0 / w, 0.0, sub_x, phase_h }, "copy", "clamp")
+                local write = it == iters and mix_v <= 0.001 and _ablast or _abpx
+                write(obj,"gauss_sep_1d", "object", "cache:aul2_gblur_tmp", { 0.0, 1.0 / h, sub_y, phase_v }, "copy", "clamp")
             end
             return true
         end
@@ -1617,7 +1640,8 @@ local function run_camera_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
 
     local fr, fg, fb = hex_to_rgb(is_near and df_ncol or df_fcol)
-    obj.pixelshader("ps_depth_dof_bokeh", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"ps_depth_dof_bokeh", "object", "object", {
         w, h, coc_px, safe_int(df_blades, 0, 9, 6),
         safe_num(df_boost, 0.0, 4.0, 1.2), fog_amt,
         lin_flag, shader_alp_mul,
@@ -1656,7 +1680,8 @@ local function run_depthmap_dof(w, h, str_scale, lin_flag, is_filter, mix_v)
     local far_r, far_g, far_b = hex_to_rgb(dm_fcol)
     local near_r, near_g, near_b = hex_to_rgb(dm_ncol)
     local f_scale = 2.8 / math_max(safe_num(dm_fstop, 1.0, 22.0, 2.8), 1.0)
-    obj.pixelshader("ps_depthmap_bokeh_hdr", "object", { "object", depth_buf }, {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"ps_depthmap_bokeh_hdr", "object", { "object", depth_buf }, {
         w, h,
         safe_num(dm_focus, 0.0, 100.0, 50.0) * 0.01,
         safe_num(dm_band, 0.0, 100.0, 15.0) * 0.005,
@@ -1703,14 +1728,15 @@ local function run_custom_fig_bokeh(w, h, str_scale, lin_flag, is_filter, mix_v)
     end
 
     obj.clearbuffer("cache:aul2_fig_ker", 21, 21)
-    obj.pixelshader("ps_fig_kernel_prep", "cache:aul2_fig_ker", ker_in, {
+    _abpx(obj,"ps_fig_kernel_prep", "cache:aul2_fig_ker", ker_in, {
         has_img,
         safe_num(bk_img_rot, -360.0, 360.0, 0.0) * DEG2RAD,
         safe_num(bk_img_blur, 0.0, 20.0, 0.0),
         0.0
     }, "copy", "clamp")
 
-    obj.pixelshader("ps_fig_bokeh_hdr", "object", { "cache:aul2_fig_src", "cache:aul2_fig_ker" }, {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"ps_fig_bokeh_hdr", "object", { "cache:aul2_fig_src", "cache:aul2_fig_ker" }, {
         w, h, rad,
         safe_num(bk_img_boost, 1.0, 15.0, 2.5),
         lin_flag,
@@ -1745,7 +1771,8 @@ elseif preset == 2 then
         end
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b3_orig", "object") end
-    obj.pixelshader("tiltshift_dof_hdr", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"tiltshift_dof_hdr", "object", "object", {
         w, h,
         0.5 + safe_num(dof_y, -100.0, 100.0, 0.0) * 0.005,
         safe_num(dof_angle, -90.0, 90.0, 0.0) * DEG2RAD,
@@ -1766,7 +1793,7 @@ else
 end
 
 if did_proc and mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b3", "object", { "object", "cache:aul2_b3_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @動感ブラー
@@ -2348,6 +2375,10 @@ float4 mix_orig_b4(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2479,7 +2510,8 @@ local function run_auto_velocity_blur(w, h, smps, lin_flag, fr, is_filter, mix_v
         end
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
-    obj.pixelshader("ps_auto_vel_blur", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"ps_auto_vel_blur", "object", "object", {
         w, h, lvx, lvy,
         vrot, vzm, smps, chroma_px,
         safe_int(ab_ctype, 0, 2, 0), lin_flag,
@@ -2522,7 +2554,8 @@ elseif preset == 4 then
     end
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b4_orig", "object") end
     local rad = ang_v * DEG2RAD
-    obj.pixelshader("onesided_blur_hdr", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"onesided_blur_hdr", "object", "object", {
         w, h, math_cos(rad), math_sin(rad),
         os_l,
         safe_num(os_falloff, 0.1, 6.0, 1.8),
@@ -2561,7 +2594,8 @@ elseif sty == 0 then
         cv = math_sin(rad)
         amt = 48.0 * str_scale
     end
-    obj.pixelshader("motion_blur_hdr", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"motion_blur_hdr", "object", "object", {
         w, h, sub_m, amt, cu, cv, safe_num(blur_hard, 0.0, 100.0, 20.0) * 0.01, smps,
         lin_flag, fr, safe_num(blur_bias, -100.0, 100.0, 0.0) * 0.01, 0.0
     }, "copy", "clamp")
@@ -2596,7 +2630,8 @@ else
         cv = math_sin(rad)
         amt = 48.0 * str_scale
     end
-    obj.pixelshader("hard_blur_smear_hdr", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"hard_blur_smear_hdr", "object", "object", {
         w, h, hbt, amt, safe_num(hb_power, 1.0, 16.0, 6.0), cu, cv, smps,
         (hb_max_mode and hb_max_mode ~= 0) and 1.0 or 0.0, lin_flag, fr,
         (hb_teeth_on and hb_teeth_on ~= 0) and 1.0 or 0.0,
@@ -2610,7 +2645,7 @@ else
 end
 
 if did_proc and mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b4", "object", { "object", "cache:aul2_b4_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @エッジ保持
@@ -3118,6 +3153,10 @@ float4 mix_orig_b5(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_max   = math.max
 
@@ -3172,7 +3211,8 @@ if em == 3 then
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
     local rcx = safe_num(rand_cx, -4000.0, 4000.0, 0.0)
     local rcy = safe_num(rand_cy, -4000.0, 4000.0, 0.0)
-    obj.pixelshader("wang_random_blur", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"wang_random_blur", "object", "object", {
         w, h,
         rt,
         safe_int(rand_seed, 0, 9999, 1),
@@ -3187,42 +3227,38 @@ if em == 3 then
     }, "copy", "clamp")
 else
     if mix_v > 0.001 then obj.copybuffer("cache:aul2_b5_orig", "object") end
-    if em == 0 then
-        for _ = 1, iters do
-            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 1.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
+    if em == 0 or em == 2 or em == 4 or em == 5 then
+        local mode = em == 0 and 1 or (em == 2 and 0 or em - 2)
+        local values = { w, h, rad, sig_c, mode, sh_p, str_scale, 0.0 }
+        local batch = _abgpu and _abgpu.render and _abgpu.render.feedback
+        if iters == 1 or not batch or not batch(obj,"ep_bilateral_gpu",values,"clamp",1,iters,1,mix_v <= 0.001) then
+            for it = 1, iters do
+                local write = it == iters and mix_v <= 0.001 and _ablast or _abpx
+                write(obj,"ep_bilateral_gpu", "object", "object", values, "copy", "clamp")
+            end
         end
     elseif em == 1 then
         if str_scale > 1e-4 then
             local ab_cache = "cache:aul2_ep_ab"
             obj.copybuffer(ab_cache, "object")
             local eps = math_max(sig_c * sig_c * 0.25, 1e-5)
-            for _ = 1, iters do
-                obj.pixelshader("ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
-                obj.pixelshader("ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+            for it = 1, iters do
+                _abpx(obj,"ep_guided_pass", ab_cache, { "object", "object" }, { w, h, rad, eps, 0.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
+                local write = it == iters and mix_v <= 0.001 and _ablast or _abpx
+                write(obj,"ep_guided_pass", "object", { "object", ab_cache }, { w, h, rad, eps, 1.0, str_scale, 0.0, 0.0 }, "copy", "clamp")
             end
-        end
-    elseif em == 2 then
-        for _ = 1, iters do
-            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 0.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
-        end
-    elseif em == 4 then
-        for _ = 1, iters do
-            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 2.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
-        end
-    elseif em == 5 then
-        for _ = 1, iters do
-            obj.pixelshader("ep_bilateral_gpu", "object", "object", { w, h, rad, sig_c, 3.0, sh_p, str_scale, 0.0 }, "copy", "clamp")
         end
     else
         local ms_steps = math.min(7, iters + 2)
-        obj.pixelshader("ps_meanshift_gpu", "object", "object", {
+        local write = mix_v <= 0.001 and _ablast or _abpx
+        write(obj,"ps_meanshift_gpu", "object", "object", {
             w, h, rad, sig_c, ms_steps, str_scale, 0.0, 0.0
         }, "copy", "clamp")
     end
 end
 
 if mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b5", "object", { "object", "cache:aul2_b5_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b5", "object", { "object", "cache:aul2_b5_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @畳み込み核
@@ -3487,6 +3523,10 @@ float4 mix_orig_b6(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local DEG2RAD    = math.pi / 180.0
 
@@ -3523,14 +3563,16 @@ if pid == 8 then
     local p1_lin = (lin_flag > 0.5) and 1.0 or 0.0
     local p2_lin = (lin_flag > 0.5) and 2.0 or 0.0
     obj.copybuffer("cache:aul2_kb_tmp", "object")
-    obj.pixelshader("ps_box_blur_1d", "cache:aul2_kb_tmp", "object", {
+    _abpx(obj,"ps_box_blur_1d", "cache:aul2_kb_tmp", "object", {
         1.0 / w, 0.0, bx, unnorm, (unnorm > 0.5) and 1.0 or str, 0.0, p1_lin, symmetric
     }, "copy", "clamp")
-    obj.pixelshader("ps_box_blur_1d", "object", "cache:aul2_kb_tmp", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"ps_box_blur_1d", "object", "cache:aul2_kb_tmp", {
         0.0, 1.0 / h, by, unnorm, str, b_val, p2_lin, symmetric
     }, "copy", "clamp")
 else
-    obj.pixelshader("custom_kernel_hdr", "object", "object", {
+    local write = mix_v <= 0.001 and _ablast or _abpx
+    write(obj,"custom_kernel_hdr", "object", "object", {
         w, h,
         pid,
         safe_num(kb_strength, 0.0, 400.0, 100.0) * 0.01,
@@ -3543,7 +3585,7 @@ else
 end
 
 if mix_v > 0.001 then
-    obj.pixelshader("mix_orig_b6", "object", { "object", "cache:aul2_b6_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
+    _ablast(obj,"mix_orig_b6", "object", { "object", "cache:aul2_b6_orig" }, { mix_v * 0.01, 0.0, 0.0, 0.0 }, "copy", "clamp")
 end
 
 @領域内処理
@@ -3756,6 +3798,10 @@ float4 ps_rg_region_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
 local math_max   = math.max
 local math_abs   = math.abs
@@ -3848,12 +3894,12 @@ if mode == 0 or mode == 3 then
     local sig = math_max(sz * 0.45, 0.3)
     obj.copybuffer("cache:aul2_rg_b1", "object")
     obj.copybuffer("cache:aul2_rg_b2", "object")
-    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b1", "object", { 1.0 / w, 0.0, sig, 0.0 }, "copy", "clamp")
-    obj.pixelshader("ps_rg_interior_blur1d", "cache:aul2_rg_b2", "cache:aul2_rg_b1", { 0.0, 1.0 / h, sig, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_rg_interior_blur1d", "cache:aul2_rg_b1", "object", { 1.0 / w, 0.0, sig, 0.0 }, "copy", "clamp")
+    _abpx(obj,"ps_rg_interior_blur1d", "cache:aul2_rg_b2", "cache:aul2_rg_b1", { 0.0, 1.0 / h, sig, 0.0 }, "copy", "clamp")
     blur_buf = "cache:aul2_rg_b2"
 end
 
-obj.pixelshader("ps_rg_region_fx", "object", { "object", blur_buf }, {
+_ablast(obj,"ps_rg_region_fx", "object", { "object", blur_buf }, {
     w, h, mode, sz,
     safe_num(rg_feather, 0.0, 100.0, 8.0),
     (rg_tile and rg_tile ~= 0) and 1.0 or 0.0,

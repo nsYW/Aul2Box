@@ -31,7 +31,7 @@ local function buffer(n)
 end
 local contours="count contour_sizes flat_points"
 local fields={
-    analyze_wav_beats="ok bpm phase_sec duration_sec sample_rate beat_frames onset_frames beat_times onset_times",
+    analyze_wav_beats="ok bpm phase_sec duration_sec sample_rate beat_frames onset_frames beat_times onset_times kick_times snare_times hat_times kick_frames snare_frames hat_frames",
     ccl_label="num_labels labels areas bboxes centroids",
     extrude_3d="quad_count verts uvs normals vnormals order",
     detect_features_2d="count flat xy",
@@ -133,7 +133,16 @@ local function call(name,...)
     end
     report:write(name,"\t",bytes(err),"\t",encode(values),"\t",table.concat(binary,":"),"\t",tostring(changed),"\t",args.n,"\n")
     report:flush()
-    if token then assert(call("dispatch_status",token)==1,name.." dispatch failed") end
+    if token then
+        local status=call("dispatch_status",token)
+        if key=="gfx" and (name=="prepare_quads" or name=="prepare_spectrum") then
+            -- The standalone SDK worker loads just GfxCore and supplies no host draw callbacks.
+            -- Only the portable project can consume live AudioKit data and draw host sprites.
+            assert(status==2 and changed==false,name.." unexpected fallback: "..status)
+        else
+            assert(status==1,name.." dispatch failed")
+        end
+    end
     if key=="core" and (name:match("_create$") or objects[name]) then
         local id=result[1]
         assert(id>0 and id<2^53 and id==math.floor(id) and not live[id],name.." invalid handle")
@@ -154,6 +163,14 @@ local function plugin()
     if key=="audio" then
         local beat=C("analyze_wav_beats","input.wav",variant and 23.976 or edge and 1 or 60)
         assert(beat.ok and beat.sample_rate==48000 and #beat.beat_frames>0)
+        local sample=C("media_audio_at","input.wav",.5,0,edge and -1 or 1)
+        assert(sample.ok==1 and sample.rms>0 and sample.duration_sec==3)
+        assert(sample.kick>=0 and sample.hat>=0 and sample.snare>=0)
+        local pitch=variant and 220 or 440
+        local raw=vector(2048,function(i) return math.sin(i*2*math.pi*pitch/48000)*16384 end)
+        local rms,peak,normalized,hz=C("frame_band_rms",raw,48000,1,2048,2)
+        assert(rms>.3 and peak>.49 and #normalized==2048 and math.abs(hz-pitch)<2)
+        if edge then assert(C("media_audio_at","missing.wav",0,0,1).ok==0) end
         local pcm=vector(24000,function(i) return math.sin(i*.075)*.6 end)
         assert(C("measure_lufs",pcm,48000)>-70)
         assert(C("measure_lufs",pcm,48000,pcm)>-70)
@@ -243,6 +260,12 @@ local function plugin()
         prepare_aces_grade={.5},prepare_jfa_sdf={1}
     }
     if profile~="base" then args=gpu_cases(key,edge) end
+    if key=="gfx" then
+        local gfx=gpu_cases(key,edge)
+        args.prepare_shader=gfx.prepare_shader
+        args.prepare_spectrum,args.prepare_quads=gfx.prepare_spectrum,gfx.prepare_quads
+        args.prepare_chain={}
+    end
     local methods={}
     for name in pairs(native) do
         if name:match("^prepare_") then methods[#methods+1]=name end
@@ -252,7 +275,26 @@ local function plugin()
         assert(profile=="base" or args[name],name.." missing extended request")
         for frame=0,(name=="prepare_stabilizer" and 5 or 1) do
             render_frame=frame
-            C(name,unpack(args[name] or {}))
+            if name=="prepare_chain" then
+                -- Combine two pending commands before either is dispatched.
+                local function stage(method,...)
+                    local route=routes[method]
+                    local expected=pack(...)
+                    verify_args=function(...)
+                        assert(select("#",...)==expected.n)
+                        for i=1,expected.n do assert(select(i,...)==expected[i]) end
+                    end
+                    local token
+                    if unified then token=B.api[route[1]](route[2],...)
+                    else token=native[method](...) end
+                    verify_args=nil
+                    assert(token and token>0)
+                    return token
+                end
+                C(name,{stage("prepare_kuwahara",3,1,.5,.9),stage("prepare_kawase_bloom",.3,.8,2)})
+            else
+                C(name,unpack(args[name] or {}))
+            end
         end
     end
     if key=="colorio" then assert(C("get_last_scope_stats").cie_nonzero>0)

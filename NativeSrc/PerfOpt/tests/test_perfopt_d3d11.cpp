@@ -991,8 +991,33 @@ int wmain(int argc, wchar_t** argv) {
                 const double gpu_ema_ms    = g_call.res_table_double["gpu_ema_ms"];
                 std::printf("  [INFO] Aul2GpuTimerRing & TransientRing: gpu_ema=%.4f ms, gpu_max=%.4f ms, creates=%.0f->%.0f, hits=%.0f->%.0f\n",
                             gpu_ema_ms, gpu_max_ms, creates_before, creates_after, hits_before, hits_after);
-                CHECK(creates_after == creates_before && hits_after >= hits_before + 8.0,
-                      "Transient UAV/SRV texture cache ring served steady-state frames with 0 allocation churn");
+                // CAS reads directly from the host SRV. Only the destination
+                // needs scratch. Two hits here would mean a redundant copy.
+                CHECK(creates_after == creates_before && hits_after == hits_before + 4.0,
+                      "CAS reuses exactly one transient destination per SRV-backed input");
+                td1080.BindFlags=D3D11_BIND_RENDER_TARGET;
+                ComPtr<ID3D11Texture2D> no_views;
+                const bool allocated=SUCCEEDED(raw_dev->CreateTexture2D(&td1080,nullptr,&no_views));
+                CHECK(allocated,"Allocate an input without SRV or UAV binding");
+                if (allocated) {
+                    raw_ctx->CopyResource(no_views.Get(),tex1080.Get());
+                    g_active_obj_tex=no_views.Get();
+                    auto step=[&](int frame) {
+                        g_call=MockModCall{};g_call.num_args={0.85,1.0,1.0};
+                        fn_cas(&mp);
+                        return g_call.res_int>0 && dispatch_token(g_call.res_int,frame);
+                    };
+                    CHECK(step(24),"Warm CAS scratch input and output");
+                    g_call=MockModCall{};fn_getm(&mp);
+                    const auto created=g_call.res_table_double.at("transient_creates");
+                    const auto reused=g_call.res_table_double.at("transient_hits");
+                    bool complete=true;
+                    for (int it=0; it<4; ++it) complete=step(25+it) && complete;
+                    g_call=MockModCall{};fn_getm(&mp);
+                    CHECK(complete && g_call.res_table_double.at("transient_creates")==created &&
+                          g_call.res_table_double.at("transient_hits")==reused+8,
+                          "Unbindable input reuses two scratch textures per frame without allocation churn");
+                }
                 CHECK(gpu_max_ms > 0.0 && std::isfinite(gpu_ema_ms),
                       "Aul2GpuTimerRing measured non-blocking hardware D3D11 GPU timestamps (> 0 ms)");
 

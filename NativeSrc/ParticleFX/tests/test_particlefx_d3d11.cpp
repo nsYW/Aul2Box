@@ -436,7 +436,7 @@ int wmain(int argc, wchar_t** argv) {
     {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 28 &&
+        CHECK(g_call.res_table_int["shader_count"] == 38 &&
               g_call.res_table_int["has_particle_field"] == 1 &&
               g_call.res_table_int["max_particles"] == 1048576 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
@@ -447,7 +447,7 @@ int wmain(int argc, wchar_t** argv) {
               g_call.res_table_int["has_depth_collision"] == 1 &&
               g_call.res_table_int["mpm_max_grid_res"] == 256 &&
               g_call.res_table_int["has_half_res_clouds"] == 1,
-              "get_capabilities() reports 25 DXBC shaders, 1M particles, field, Radix Sort, Layer RGB, Depth Collision, 256^2 MPM, Half-Res Clouds");
+              "get_capabilities() reports 38 DXBC shaders, 1M particles, field, Radix Sort, Layer RGB, Depth Collision, 256^2 MPM, Half-Res Clouds");
     }
 
     // 3. Create 1920x1080 HDR FP16 & 128x128 HDR FP16 test textures + GPU Timer + Sentinel Pipeline States

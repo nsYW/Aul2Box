@@ -31,7 +31,7 @@
 //   4. Measure true hardware D3D11 GPU milliseconds with zero pipeline stall using
 //      the triple-buffered non-blocking Aul2GpuTimerRing helper.
 // Safety Guarantees:
-//   - Uses ONLY GetModuleHandleW + GetProcAddress (NEVER LoadLibraryW) so
+//   - Uses non-owning module lookups and GetProcAddress (no LoadLibrary) so
 //     AviUtl2's .au2pkg hot-uninstall is never blocked by pinned module refs.
 //   - All lookups and invocations are noexcept and fail gracefully to nullptr/false
 //     when a provider plugin is not installed, not loaded, or on an older v1 ABI.
@@ -47,8 +47,10 @@
 
 #include <windows.h>
 #include <d3d11.h>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 
 // Versioned C-ABI metadata structs (global scope for C/C++ interop; also aliased inside aul2box_bus).
 struct Aul2AovMeta {
@@ -76,14 +78,56 @@ struct Aul2DepthInfo {
     Aul2AovMeta meta;
 };
 
-// Optional Mesh3D specular probe. The returned cube has one owning reference.
+// The returned specular cube and each non-null auxiliary view own one COM reference.
 struct Aul2SceneLighting {
     uint32_t struct_size;
     float camera_to_world[3][4]; // camera X, Y and Z basis in world space
     float yaw_rad, max_mip, intensity, focal_px;
     float origin_depth;
+    uint32_t viewport_height;
+    ID3D11ShaderResourceView* irradiance;
+    ID3D11ShaderResourceView* brdf_lut;
 };
+inline constexpr uint32_t kAul2LightingV1Size = offsetof(Aul2SceneLighting, viewport_height);
+inline constexpr uint32_t kAul2LightingViewSize = offsetof(Aul2SceneLighting, irradiance);
 using Aul2AcquireIblFn = ID3D11ShaderResourceView* (*)(ID3D11Device*, const Aul2RenderStamp*, Aul2SceneLighting*);
+
+// Optional ParticleFX foreground for a subsequent Mesh3D scene draw.
+// Both SRVs carry one owning reference on success. Depth is 1e-4 / view Z,
+// zero for an empty pixel. Color contains the particle contribution only.
+struct Aul2ParticleForeground {
+    uint32_t struct_size;
+    ID3D11ShaderResourceView* depth;
+    ID3D11ShaderResourceView* color;
+    float plane, units_per_pixel, bias, softness;
+    uint32_t auto_plane, auto_units, width, height;
+};
+using Aul2AcquireParticleFn = bool (*)(ID3D11Device*, const Aul2RenderStamp*, int32_t, Aul2ParticleForeground*);
+
+// Synchronous on the host's immediate context. The caller owns every pointer
+// until return. Mesh3D retains only the fragments, never the callback or SRVs.
+struct Aul2ParticleView {
+    float local_to_view[16], projection[16]; // row-major, local coordinates in host pixels
+    float width, height, alpha, focal;
+    float basis[3][4];
+    ID3D11ShaderResourceView *specular, *irradiance, *brdf_lut;
+    float env_yaw, env_intensity, env_max_mip;
+};
+struct Aul2ParticleScene {
+    uint32_t struct_size;
+    void* state;
+    bool (*gather)(void*, const Aul2ParticleView*);
+};
+struct Aul2ParticleStage {
+    void* state;
+    bool (*submit)(void*, const Aul2ParticleScene*);
+};
+struct Aul2ParticlePrepare {
+    uint32_t struct_size;
+    void* state;
+    void (*execute)(void*, const Aul2ParticleStage*);
+};
+using Aul2DrawParticleSceneFn = bool (*)(void*, ID3D11Texture2D*, const Aul2ParticlePrepare*);
 
 struct Aul2AudioLiveBus {
     uint32_t struct_size;
@@ -178,10 +222,36 @@ inline constexpr const char* kSymAIMatteSRV    = "SmartFX_GetLastMatteSRV";
 inline constexpr const char* kSymCompFlowSRV   = "CompKit_GetLastFlowSRV";
 inline constexpr const char* kSymColorLut3DSRV = "ColorIO_GetLut3DSRV";
 
+// A render callback may visit the same providers hundreds of times.
+// Keep only a lookup hint. Revalidate the loaded image and resolve its
+// export on each use. No cached function, module ref or stale API table.
+inline HMODULE live_provider(const wchar_t* name) noexcept {
+    if (!name) return nullptr;
+    const int slot=name==kModGfxCore ? 0 : name==kModMesh3D ? 1 : name==kModPerfOpt ? 2 :
+                   name==kModSmartFX ? 3 : name==kModCompKit ? 4 : name==kModColorIO ? 5 :
+                   name==kModAudioKit ? 6 : name==kModParticleFX ? 7 : name==kModTextVec ? 8 : -1;
+    if (slot<0) return ::GetModuleHandleW(name);
+    static thread_local HMODULE hints[9]{};
+    auto& hint=hints[slot];
+    HMODULE current{};
+    if (hint && ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(hint), &current) && current==hint) {
+        wchar_t path[MAX_PATH];
+        const auto n=::GetModuleFileNameW(current,path,MAX_PATH);
+        if (n && n<MAX_PATH) {
+            const auto leaf=std::wcsrchr(path,L'\\');
+            if (leaf && !std::wcscmp(leaf+1,name)) return current;
+        }
+    }
+    hint=::GetModuleHandleW(name);
+    return hint;
+}
+
 template <typename FnPtr>
 inline FnPtr resolve_symbol(const wchar_t* module_name, const char* symbol_name) noexcept {
     if (!module_name || !symbol_name) return nullptr;
-    HMODULE hmod = ::GetModuleHandleW(module_name);
+    HMODULE hmod = live_provider(module_name);
     if (!hmod) return nullptr;
     FARPROC proc = ::GetProcAddress(hmod, symbol_name);
     return reinterpret_cast<FnPtr>(proc);
@@ -212,26 +282,38 @@ struct BusCapabilities {
 
 inline BusCapabilities probe_capabilities() noexcept {
     BusCapabilities caps{};
+    // Resolve each producer once per snapshot. Do not cache feature flags
+    // across queries: a provider may be removed or replaced between frames.
+    const auto has=[](HMODULE h,const char* symbol) noexcept {
+        return h && ::GetProcAddress(h,symbol)!=nullptr;
+    };
+    const auto perfopt=live_provider(kModPerfOpt);
+    const auto mesh3d=live_provider(kModMesh3D);
+    const auto smartfx=live_provider(kModSmartFX);
+    const auto compkit=live_provider(kModCompKit);
+    const auto gfxcore=live_provider(kModGfxCore);
+    const auto colorio=live_provider(kModColorIO);
+    const auto audiokit=live_provider(kModAudioKit);
     caps.has_opt_memory_bus =
-        (resolve_symbol<RegisterConsumerFn>(kModPerfOpt, kSymOptRegisterConsumer) != nullptr) &&
-        (resolve_symbol<UnregisterConsumerFn>(kModPerfOpt, kSymOptUnregisterConsumer) != nullptr);
-    caps.has_opt_metrics     = (resolve_symbol<ReportMetricsFn>(kModPerfOpt, kSymOptReportMetrics) != nullptr);
-    caps.has_3d_depth        = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DDepthSRV) != nullptr);
-    caps.has_ai_depth        = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIDepthSRV) != nullptr);
-    caps.has_ai_normal       = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAINormalSRV) != nullptr);
-    caps.has_ai_matte        = (resolve_symbol<GetLastSrvFn>(kModSmartFX, kSymAIMatteSRV) != nullptr);
-    caps.has_comp_flow       = (resolve_symbol<GetLastSrvFn>(kModCompKit, kSymCompFlowSRV) != nullptr);
-    caps.has_gfx_stbn        = (resolve_symbol<GetLastSrvFn>(kModGfxCore, kSymGfxStbnSRV) != nullptr);
-    caps.has_opt_register_v2 = (resolve_symbol<RegisterPluginV2Fn>(kModPerfOpt, kSymOptRegisterPluginV2) != nullptr);
-    caps.has_opt_gpu_metrics = (resolve_symbol<ReportGpuMetricsFn>(kModPerfOpt, kSymOptReportGpuMetrics) != nullptr);
-    caps.has_3d_normal       = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DNormalSRV) != nullptr);
-    caps.has_3d_motion       = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DMotionSRV) != nullptr);
-    caps.has_3d_object_id    = (resolve_symbol<GetLastSrvFn>(kModMesh3D, kSym3DObjectIdSRV) != nullptr);
-    caps.has_3d_aov_meta     = (resolve_symbol<GetAovMetaFn>(kModMesh3D, kSymGetAovMeta) != nullptr);
-    caps.has_ai_aov_meta     = (resolve_symbol<GetAovMetaFn>(kModSmartFX, kSymGetAovMeta) != nullptr);
-    caps.has_comp_aov_meta   = (resolve_symbol<GetAovMetaFn>(kModCompKit, kSymGetAovMeta) != nullptr);
-    caps.has_color_lut3d     = (resolve_symbol<GetLastSrvFn>(kModColorIO, kSymColorLut3DSRV) != nullptr);
-    caps.has_audio_live_bus  = (resolve_symbol<GetAudioLiveBusFn>(kModAudioKit, kSymAudioLiveBus) != nullptr);
+        has(perfopt, kSymOptRegisterConsumer) &&
+        has(perfopt, kSymOptUnregisterConsumer);
+    caps.has_opt_metrics     = has(perfopt, kSymOptReportMetrics);
+    caps.has_3d_depth        = has(mesh3d, kSym3DDepthSRV);
+    caps.has_ai_depth        = has(smartfx, kSymAIDepthSRV);
+    caps.has_ai_normal       = has(smartfx, kSymAINormalSRV);
+    caps.has_ai_matte        = has(smartfx, kSymAIMatteSRV);
+    caps.has_comp_flow       = has(compkit, kSymCompFlowSRV);
+    caps.has_gfx_stbn        = has(gfxcore, kSymGfxStbnSRV);
+    caps.has_opt_register_v2 = has(perfopt, kSymOptRegisterPluginV2);
+    caps.has_opt_gpu_metrics = has(perfopt, kSymOptReportGpuMetrics);
+    caps.has_3d_normal       = has(mesh3d, kSym3DNormalSRV);
+    caps.has_3d_motion       = has(mesh3d, kSym3DMotionSRV);
+    caps.has_3d_object_id    = has(mesh3d, kSym3DObjectIdSRV);
+    caps.has_3d_aov_meta     = has(mesh3d, kSymGetAovMeta);
+    caps.has_ai_aov_meta     = has(smartfx, kSymGetAovMeta);
+    caps.has_comp_aov_meta   = has(compkit, kSymGetAovMeta);
+    caps.has_color_lut3d     = has(colorio, kSymColorLut3DSRV);
+    caps.has_audio_live_bus  = has(audiokit, kSymAudioLiveBus);
     return caps;
 }
 
@@ -334,20 +416,24 @@ inline bool same_render(const Aul2RenderStamp& actual, const Aul2RenderStamp* wa
 // Filter callbacks and engine execute synchronously on the same thread.
 // Nesting restores the enclosing stamp; no pointers into host memory survive.
 inline thread_local Aul2RenderStamp current_render{};
+inline thread_local int32_t current_layer = -1;
 class RenderScope {
     Aul2RenderStamp saved = current_render;
+    int32_t saved_layer = current_layer;
 public:
     template<class Video>
     RenderScope(const Video* video, uint32_t host) noexcept {
         current_render = {};
+        current_layer = -1;
         if (host >= 2011400 && video && video->scene && video->object) {
             const auto& s = *video->scene;
             const auto& o = *video->object;
+            current_layer = o.layer;
             current_render = {s.rendering_id, o.effect_id, o.id, s.id, o.origin_frame,
                               s.is_reference_frame() ? 1u : 0u, 1u};
         }
     }
-    ~RenderScope() { current_render = saved; }
+    ~RenderScope() { current_render = saved; current_layer = saved_layer; }
 };
 
 // Producer holds its engine lock across validation, AddRef and metadata copy.
@@ -365,13 +451,15 @@ inline ScopedSrvRef acquire_render_depth(ID3D11Device* dev, bool mesh, Aul2Depth
     const auto* module = mesh ? kModMesh3D : kModSmartFX;
     Aul2RenderStamp stamp = current_render;
     stamp.effect_id = stamp.object_id = 0;
-    if (resolve_symbol<AcquireDepthFn>(module, "Aul2Box_AcquireDepth")) {
-        return acquire_depth_at(module, dev, stamp, info);
+    info = {};
+    if (auto acquire=resolve_symbol<AcquireDepthFn>(module, "Aul2Box_AcquireDepth")) {
+        info.struct_size=sizeof(info);
+        if (!dev) return {};
+        return ScopedSrvRef::attach(acquire(dev,&stamp,&info));
     }
     // Legacy producers have no scene clock. Keep their old behavior only on
     // hosts without a render identity, or for a direct v1 consumer.
     if (stamp.valid && stamp.rendering_id != 0) return {};
-    info = {};
     auto ref = query_srv_for_device(module, mesh ? kSym3DDepthSRV : kSymAIDepthSRV, dev);
     if (ref) {
         auto get = resolve_symbol<GetAovMetaFn>(module, kSymGetAovMeta);
@@ -548,12 +636,25 @@ inline bool report_gpu_metrics(
     int draws = 1,
     int readbacks = 0) noexcept {
     if (!name) return false;
-    if (auto fn2 = resolve_symbol<ReportGpuMetricsFn>(kModPerfOpt, kSymOptReportGpuMetrics)) {
+    // Absence only suppresses optional telemetry. Retry periodically so a
+    // newly installed provider starts receiving samples during playback.
+    static thread_local ULONGLONG retry=0;
+    const auto tick=::GetTickCount64();
+    if (tick<retry) return false;
+    const auto module=live_provider(kModPerfOpt);
+    if (!module) {
+        retry=tick+125;
+        return false;
+    }
+    if (auto fn2 = reinterpret_cast<ReportGpuMetricsFn>(::GetProcAddress(module,kSymOptReportGpuMetrics))) {
         fn2(name, cpu_us, gpu_ms, vram_kb, draws, readbacks);
         return true;
     }
     const double fallback_us = (gpu_ms > 0.0) ? (gpu_ms * 1000.0) : cpu_us;
-    return report_metrics(name, fallback_us, vram_kb, draws, readbacks);
+    auto fn1=reinterpret_cast<ReportMetricsFn>(::GetProcAddress(module,kSymOptReportMetrics));
+    if (!fn1) return false;
+    fn1(name,fallback_us,vram_kb,draws,readbacks);
+    return true;
 }
 
 // Explicit-lifecycle RAII registration guard (always call unregister() in UninitializePlugin!)

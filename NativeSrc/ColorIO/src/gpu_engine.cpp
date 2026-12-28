@@ -1,4 +1,5 @@
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "scope_window.hpp"
 
 #include "aces_log_grade_dxbc.hpp"
@@ -536,6 +537,8 @@ bool ColorGpuEngine::run_aces_grade_locked(
         cb.lut_flags[0] = 0u;
         cb.lut_flags[1] = 0u;
     }
+    cb.lut_flags[3] = p.look_only;
+    if (p.look_only > 1u) cb.lut_dmin[3] = p.lut_strength;
 
     if (!update_cb_locked(ctx, &cb, sizeof(cb))) return false;
 
@@ -745,14 +748,9 @@ bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const 
             aul2box_bus::ScopedGpuTimer gpu_zone(m_gpu_timer, dev.Get(), ctx.Get());
 
             if (cmd.op == ColorOp::GpuScopes) {
-                ComPtr<ID3D11ShaderResourceView> direct_srv;
+                const aul2box::HostTextureViews io(dev.Get(), obj_tex, desc, desc.Format, aul2box::TexturePass::ReadOnly);
                 ScopedTex src_copy;
-                ID3D11ShaderResourceView* srv = nullptr;
-                if ((desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) != 0 && desc.SampleDesc.Count == 1) {
-                    if (SUCCEEDED(dev->CreateShaderResourceView(obj_tex, nullptr, direct_srv.GetAddressOf()))) {
-                        srv = direct_srv.Get();
-                    }
-                }
+                auto* srv = io.input.Get();
                 if (!srv) {
                     src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
                     if (!src_copy) return false;
@@ -762,35 +760,32 @@ bool ColorGpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const 
                 ok = run_gpu_scopes_locked(ctx.Get(), state_guard, srv, desc.Width, desc.Height, cmd.scopes);
                 draws = 2;
             } else if (cmd.op == ColorOp::AcesLogGrade) {
-                ScopedTex src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
-                if (!src_copy) return false;
-                ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-
-                ComPtr<ID3D11UnorderedAccessView> direct_uav;
-                ScopedTex fallback_dst;
-                ID3D11UnorderedAccessView* dst_uav = nullptr;
-
-                if ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0 &&
-                    desc.SampleDesc.Count == 1) {
-                    if (SUCCEEDED(dev->CreateUnorderedAccessView(obj_tex, nullptr, direct_uav.GetAddressOf()))) {
-                        dst_uav = direct_uav.Get();
-                    }
+                aul2box::FrameGraph io(dev.Get(), ctx.Get(), obj_tex, desc, desc.Format,
+                                        aul2box::TexturePass::Filter, cmd.measure_graded);
+                ScopedTex src_copy, fallback_dst;
+                if (!io.input) src_copy = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+                if (!io.output) fallback_dst = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
+                if ((!io.input && !src_copy) || (!io.output && !fallback_dst)) {
+                    return false;
                 }
-                if (!dst_uav) {
-                    fallback_dst = acquire_tex_locked(dev.Get(), desc.Width, desc.Height, desc.Format);
-                    if (!fallback_dst) return false;
-                    dst_uav = fallback_dst->uav.Get();
-                }
+                if (src_copy)
+                    ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+                auto* src_srv = io.input ? io.input : src_copy->srv.Get();
+                auto* dst_uav = io.output ? io.output : fallback_dst->uav.Get();
 
                 ok = run_aces_grade_locked(
-                    dev.Get(), ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
+                    dev.Get(), ctx.Get(), state_guard, src_srv, dst_uav,
                     desc.Width, desc.Height, cmd.aces);
                 draws = 1;
 
-                if (ok && fallback_dst) {
+                if (ok && cmd.measure_graded) {
                     state_guard.unbind_compute_io();
-                    ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, fallback_dst->tex.Get(), 0, nullptr);
+                    auto* graded = fallback_dst ? fallback_dst->srv.Get() : io.result_srv();
+                    // A scopes failure must never cause a second grade on fallback.
+                    if (graded && run_gpu_scopes_locked(ctx.Get(),state_guard,graded,desc.Width,desc.Height,cmd.scopes))
+                        draws += 2;
                 }
+                if (ok) io.commit(state_guard, fallback_dst ? fallback_dst->tex.Get() : nullptr);
             }
         }
 

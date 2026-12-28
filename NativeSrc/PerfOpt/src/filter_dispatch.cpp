@@ -298,7 +298,7 @@ bool proc_video_noise_grain(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER, // FLAG_HIDEMENU OR'd in RegisterPlugin if host >= 2011000
     L"PerfOpt::Dispatch",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt Zero-Copy HDR GPU Dispatch Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,
@@ -308,7 +308,7 @@ FILTER_PLUGIN_TABLE g_filter_dispatch = {
 FILTER_PLUGIN_TABLE g_filter_fast_blur = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Blur",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt 16x16 LDS Separable Linear-Light Gaussian + Dual-Kawase Fast Blur v1.0.0",
     g_blur_items,
     &proc_video_fast_blur,
@@ -318,7 +318,7 @@ FILTER_PLUGIN_TABLE g_filter_fast_blur = {
 FILTER_PLUGIN_TABLE g_filter_fast_glow = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Glow",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt Karis Anti-Firefly Soft-Knee HDR Pyramid Fast Glow v1.0.0",
     g_glow_items,
     &proc_video_fast_glow,
@@ -328,7 +328,7 @@ FILTER_PLUGIN_TABLE g_filter_fast_glow = {
 FILTER_PLUGIN_TABLE g_filter_fast_outline = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Outline & Shadow",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt JFA+1 O(log N) Exact Euclidean AA Outline & Drop Shadow v1.0.0",
     g_outline_items,
     &proc_video_fast_outline,
@@ -338,7 +338,7 @@ FILTER_PLUGIN_TABLE g_filter_fast_outline = {
 FILTER_PLUGIN_TABLE g_filter_resize_anime4k = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Resize & Anime4K",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt Lanczos-3 / Catmull-Rom + Anime4K-v4 Restore-S Compute Filter v1.0.0",
     g_a4k_items,
     &proc_video_resize_anime4k,
@@ -348,7 +348,7 @@ FILTER_PLUGIN_TABLE g_filter_resize_anime4k = {
 FILTER_PLUGIN_TABLE g_filter_oklab_key = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Oklab Chroma Key",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt Perceptual Oklab Chroma Keyer + Luminance-Preserving Edge Despill v1.0.0",
     g_key_items,
     &proc_video_oklab_key,
@@ -358,7 +358,7 @@ FILTER_PLUGIN_TABLE g_filter_oklab_key = {
 FILTER_PLUGIN_TABLE g_filter_noise_grain = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"PerfOpt Fast Noise & Grain",
-    L"PerfOpt",
+    L"GfxCore",
     L"PerfOpt OpenSimplex2S fBm + PCG/IGN Photographic HDR Film Grain v1.0.0",
     g_noise_items,
     &proc_video_noise_grain,

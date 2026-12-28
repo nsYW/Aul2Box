@@ -388,7 +388,7 @@ bool proc_video_inpaint(FILTER_PROC_VIDEO* video) {
 FILTER_PLUGIN_TABLE g_filter_dispatch = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX::Dispatch",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Zero-Copy GPU AI Dispatch Bridge v1.0.0",
     g_disp_items,
     &proc_video_dispatch,
@@ -400,7 +400,7 @@ FILTER_PLUGIN_TABLE g_filter_dispatch = {
 FILTER_PLUGIN_TABLE g_filter_anime4k = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Anime4K-v4 SuperRes",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Anime4K-v4 CNN & 512px Overlap-Tile 4K/8K Hanning Super-Resolution (+ Zero-Copy DirectML) v1.0.0",
     g_a4k_items,
     &proc_video_anime4k,
@@ -412,7 +412,7 @@ FILTER_PLUGIN_TABLE g_filter_anime4k = {
 FILTER_PLUGIN_TABLE g_filter_depth_relight = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Depth & 3D Relight",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Monocular Depth + Temporal Anti-Flicker + Normals + 2.5D PBR Relighting (+ Zero-Copy DirectML) v1.0.0",
     g_dep_items,
     &proc_video_depth_relight,
@@ -424,7 +424,7 @@ FILTER_PLUGIN_TABLE g_filter_depth_relight = {
 FILTER_PLUGIN_TABLE g_filter_matting = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Smart Matting",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX RVM Recurrent / SAM2 Prompt / Color Guided Matting + Temporal Stabilization v1.0.0",
     g_mat_items,
     &proc_video_matting,
@@ -436,7 +436,7 @@ FILTER_PLUGIN_TABLE g_filter_matting = {
 FILTER_PLUGIN_TABLE g_filter_denoise = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX Joint Denoise",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Edge-Preserving 3x3-Patch NLM + Joint Bilateral GPU Denoiser (+ Tiled DirectML) v1.0.0",
     g_den_items,
     &proc_video_denoise,
@@ -448,7 +448,7 @@ FILTER_PLUGIN_TABLE g_filter_denoise = {
 FILTER_PLUGIN_TABLE g_filter_frame_interp = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX RIFE Frame Interp",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Dual-Frame Optical-Flow Frame Interpolation (RIFE ONNX Zero-Copy DirectML + GPU Fallback) v1.0.0",
     g_rife_items,
     &proc_video_frame_interp,
@@ -460,7 +460,7 @@ FILTER_PLUGIN_TABLE g_filter_frame_interp = {
 FILTER_PLUGIN_TABLE g_filter_inpaint = {
     FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_FILTER,
     L"SmartFX LaMa Inpaint",
-    L"SmartFX",
+    L"GfxCore",
     L"SmartFX Dual Image+Mask Neural Inpainting (LaMa ONNX Zero-Copy DirectML + Multi-Scale GPU Diffusion) v1.0.0",
     g_inp_items,
     &proc_video_inpaint,

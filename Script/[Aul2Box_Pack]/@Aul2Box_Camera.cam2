@@ -138,19 +138,20 @@ local math_tan   = math.tan
 local DEG2RAD    = math_pi / 180.0
 local TWO_PI     = math_pi * 2.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -607,19 +608,20 @@ local str_upper  = string.upper
 local TWO_PI     = math_pi * 2.0
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -1049,19 +1051,20 @@ local rrx, rry, rrz = vec3_norm(vec3_cross(0.0, -1.0, 0.0, nfx, nfy, nfz))
 local nux, nuy, nuz = vec3_norm(vec3_cross(nfx, nfy, nfz, rrx, rry, rrz))
 cam.ux, cam.uy, cam.uz = nux, nuy, nuz
 obj.setoption("camera_param", cam)
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 if B and B.bus and B.bus.stamp_render then
     local bus = B.bus.raw()
     bus.camera_info = bus.camera_info or {}
@@ -1176,19 +1179,20 @@ local math_pi    = math.pi
 local math_sqrt  = math.sqrt
 local TWO_PI     = math_pi * 2.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end

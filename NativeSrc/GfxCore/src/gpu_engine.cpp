@@ -1,4 +1,6 @@
+#include "frame_pool.hpp"
 #include "gpu_engine.hpp"
+#include "../../PublicSDK/frame_graph.hpp"
 #include "../../PublicSDK/d3d11_state_guard.hpp"
 
 #include "jfa_seed_dxbc.hpp"
@@ -173,18 +175,6 @@ static_assert(sizeof(CBAgxSpectral) == 96 && sizeof(CBAgxSpectral) % 16 == 0);
 constexpr uint32_t kStbnDim    = 64u;
 constexpr uint32_t kStbnSlices = 16u;
 
-double qpc_now_us() noexcept {
-    static LARGE_INTEGER freq = []() {
-        LARGE_INTEGER f{};
-        QueryPerformanceFrequency(&f);
-        if (f.QuadPart <= 0) f.QuadPart = 10000000LL;
-        return f;
-    }();
-    LARGE_INTEGER now{};
-    QueryPerformanceCounter(&now);
-    return (static_cast<double>(now.QuadPart) * 1000000.0) / static_cast<double>(freq.QuadPart);
-}
-
 const char* op_metric_name(GpuOp op) noexcept {
     switch (op) {
         case GpuOp::JfaSdf:           return "GfxCore::JfaSdf";
@@ -194,8 +184,29 @@ const char* op_metric_name(GpuOp op) noexcept {
         case GpuOp::FluidStep:        return "GfxCore::Fluid";
         case GpuOp::AgxLut3dSpectral: return "GfxCore::AgxSpectral";
         case GpuOp::CinematicPost:    return "GfxCore::CinematicPost";
+        case GpuOp::Spectrum:         return "AudioKit::Spectrum";
         default:                      return "GfxCore::Dispatch";
     }
+}
+
+bool spectrum_pass(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* image,
+                   ID3D11ShaderResourceView* source, ID3D11UnorderedAccessView* dest,
+                   UINT w, UINT h, const GpuCommand& cmd) noexcept {
+    using Image = bool (*)(ID3D11Device*,ID3D11DeviceContext*,ID3D11Texture2D*,float,float,UINT) noexcept;
+    using Pass = bool (*)(ID3D11Device*,ID3D11DeviceContext*,ID3D11ShaderResourceView*,
+                          ID3D11UnorderedAccessView*,UINT,UINT,float,float,UINT) noexcept;
+    HMODULE audio=nullptr;
+    if (!GetModuleHandleExW(0,L"AudioKit.aux2",&audio)) return false;
+    bool ok=false;
+    if (image) {
+        auto fn=reinterpret_cast<Image>(GetProcAddress(audio,"AudioKit_SpectrumV1"));
+        ok=fn && fn(dev,ctx,image,1.05f,cmd.spectrum_pulse,cmd.spectrum_mode);
+    } else {
+        auto fn=reinterpret_cast<Pass>(GetProcAddress(audio,"AudioKit_SpectrumPassV1"));
+        ok=fn && fn(dev,ctx,source,dest,w,h,1.05f,cmd.spectrum_pulse,cmd.spectrum_mode);
+    }
+    FreeLibrary(audio);
+    return ok;
 }
 
 uint32_t ceil_log2_u32(uint32_t v) noexcept {
@@ -482,6 +493,7 @@ uint64_t GpuEngine::clear_vram_pool_locked() {
 }
 
 void GpuEngine::release_device_resources_locked() {
+    scripts_ = {};
     m_gpu_timer.reset();
     clear_vram_pool_locked();
 
@@ -1919,86 +1931,129 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCo
 
         const bool gpu_timer_active = m_gpu_timer.begin(dev.Get(), ctx.Get());
 
-        // Pooled zero-churn src & dst textures (zero per-frame CreateUnorderedAccessView on host obj_tex!)
-        ScopedTex src_copy = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
-        ScopedTex dst_copy = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
-        if (!src_copy || !dst_copy) {
-            if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
-            return false;
-        }
-        ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
-        ID3D11UnorderedAccessView* dst_uav = dst_copy->uav.Get();
-
-        switch (cmd.op) {
-            case GpuOp::JfaSdf: {
-                ScopedTex sdf_tmp = acquire_tex_locked(desc.Width, desc.Height, DXGI_FORMAT_R16_FLOAT);
-                if (sdf_tmp) {
-                    ok = run_jfa_sdf_internal(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                              sdf_tmp.get(), desc.Width, desc.Height, cmd.jfa, 0.0f, /*need_interior=*/true);
-                }
-                break;
+        if (cmd.op==GpuOp::Spectrum && !cmd.chain) {
+            state_guard.unbind_hazards();
+            ok=spectrum_pass(dev.Get(),ctx.Get(),obj_tex,nullptr,nullptr,desc.Width,desc.Height,cmd);
+        } else {
+            const auto pass = cmd.chain || (cmd.op == GpuOp::CinematicPost && cmd.cinematic.bloom.intensity > 1e-4f)
+                ? aul2box::TexturePass::SeparateReadWrite : aul2box::TexturePass::Filter;
+            aul2box::FrameGraph io(dev.Get(), ctx.Get(), obj_tex, desc, work_fmt, pass);
+            ScopedTex src_copy, fallback_dst;
+            if (!io.input) src_copy = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
+            if (!io.output) fallback_dst = acquire_tex_locked(desc.Width, desc.Height, work_fmt);
+            if ((!io.input && !src_copy) || (!io.output && !fallback_dst)) {
+                if (gpu_timer_active) m_gpu_timer.end(ctx.Get());
+                return false;
             }
-            case GpuOp::RadianceCascades:
-                ok = run_radiance_cascades_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                                  desc.Width, desc.Height, cmd.rc);
-                break;
-            case GpuOp::KawaseBloom:
-                ok = run_kawase_bloom_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                             desc.Width, desc.Height, cmd.bloom);
-                break;
-            case GpuOp::Kuwahara:
-                ok = run_kuwahara_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                         desc.Width, desc.Height, cmd.kuwahara);
-                break;
-            case GpuOp::FluidStep:
-                ok = run_fluid_step_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                           desc.Width, desc.Height, frame, cmd.fluid);
-                break;
-            case GpuOp::AgxLut3dSpectral:
-                ok = run_agx_spectral_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                             desc.Width, desc.Height, frame, cmd.agx);
-                break;
-            case GpuOp::CinematicPost: {
-                if (cmd.cinematic.bloom.intensity > 1e-4f) {
-                    ScopedTex bloom_mid = acquire_tex_locked(desc.Width, desc.Height, DXGI_FORMAT_R16G16B16A16_FLOAT);
-                    ScopedTex hal_in, hal_out;
-                    const bool reuse_bloom_hal =
-                        (std::abs(cmd.cinematic.post.halation_threshold - cmd.cinematic.bloom.threshold) < 0.02f) &&
-                        (std::abs(cmd.cinematic.post.halation_radius    - cmd.cinematic.bloom.radius)    < 0.05f);
-                    if (bloom_mid) {
-                        ok = run_kawase_bloom_locked(
-                            ctx.Get(), state_guard, src_copy->srv.Get(), bloom_mid->uav.Get(),
-                            desc.Width, desc.Height, cmd.cinematic.bloom,
-                            reuse_bloom_hal ? &hal_in : nullptr,
-                            reuse_bloom_hal ? &hal_out : nullptr);
-                        if (ok) {
-                            ok = run_agx_spectral_locked(
-                                ctx.Get(), state_guard, bloom_mid->srv.Get(), dst_uav,
-                                desc.Width, desc.Height, frame, cmd.cinematic.post,
-                                hal_in ? hal_in->srv.Get() : nullptr,
-                                hal_out ? hal_out->srv.Get() : (hal_in ? hal_in->srv.Get() : nullptr));
+            if (src_copy)
+                ctx->CopySubresourceRegion(src_copy->tex.Get(), 0, 0, 0, 0, obj_tex, 0, nullptr);
+            auto* src_srv = io.input ? io.input : src_copy->srv.Get();
+            auto* dst_uav = io.output ? io.output : fallback_dst->uav.Get();
+
+            auto execute_pass = [&](const GpuCommand& node, ID3D11ShaderResourceView* source,
+                                    ID3D11UnorderedAccessView* destination) {
+                ok=false;
+                switch (node.op) {
+                    case GpuOp::Spectrum:
+                        state_guard.unbind_hazards();
+                        ok=spectrum_pass(dev.Get(),ctx.Get(),nullptr,source,destination,desc.Width,desc.Height,node);
+                        if (ok) ++m_frame_dispatches;
+                        break;
+                    case GpuOp::JfaSdf: {
+                        ScopedTex sdf_tmp = acquire_tex_locked(desc.Width, desc.Height, DXGI_FORMAT_R16_FLOAT);
+                        if (sdf_tmp) {
+                            ok = run_jfa_sdf_internal(ctx.Get(), state_guard, source, destination,
+                                                      sdf_tmp.get(), desc.Width, desc.Height, node.jfa, 0.0f, /*need_interior=*/true);
                         }
+                        break;
                     }
-                } else {
-                    ok = run_agx_spectral_locked(ctx.Get(), state_guard, src_copy->srv.Get(), dst_uav,
-                                                 desc.Width, desc.Height, frame, cmd.cinematic.post);
+                    case GpuOp::RadianceCascades:
+                        ok = run_radiance_cascades_locked(ctx.Get(), state_guard, source, destination,
+                                                          desc.Width, desc.Height, node.rc);
+                        break;
+                    case GpuOp::KawaseBloom:
+                        ok = run_kawase_bloom_locked(ctx.Get(), state_guard, source, destination,
+                                                     desc.Width, desc.Height, node.bloom);
+                        break;
+                    case GpuOp::Kuwahara:
+                        ok = run_kuwahara_locked(ctx.Get(), state_guard, source, destination,
+                                                 desc.Width, desc.Height, node.kuwahara);
+                        break;
+                    case GpuOp::FluidStep:
+                        ok = run_fluid_step_locked(ctx.Get(), state_guard, source, destination,
+                                                   desc.Width, desc.Height, frame, node.fluid);
+                        break;
+                    case GpuOp::AgxLut3dSpectral:
+                        ok = run_agx_spectral_locked(ctx.Get(), state_guard, source, destination,
+                                                     desc.Width, desc.Height, frame, node.agx);
+                        break;
+                    case GpuOp::CinematicPost: {
+                        if (node.cinematic.bloom.intensity > 1e-4f) {
+                            ScopedTex bloom_mid = acquire_tex_locked(desc.Width, desc.Height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                            ScopedTex hal_in, hal_out;
+                            const bool reuse_bloom_hal =
+                                (std::abs(node.cinematic.post.halation_threshold - node.cinematic.bloom.threshold) < 0.02f) &&
+                                (std::abs(node.cinematic.post.halation_radius    - node.cinematic.bloom.radius)    < 0.05f);
+                            if (bloom_mid) {
+                                ok = run_kawase_bloom_locked(
+                                    ctx.Get(), state_guard, source, bloom_mid->uav.Get(),
+                                    desc.Width, desc.Height, node.cinematic.bloom,
+                                    reuse_bloom_hal ? &hal_in : nullptr,
+                                    reuse_bloom_hal ? &hal_out : nullptr);
+                                if (ok) {
+                                    ok = run_agx_spectral_locked(
+                                        ctx.Get(), state_guard, bloom_mid->srv.Get(), destination,
+                                        desc.Width, desc.Height, frame, node.cinematic.post,
+                                        hal_in ? hal_in->srv.Get() : nullptr,
+                                        hal_out ? hal_out->srv.Get() : (hal_in ? hal_in->srv.Get() : nullptr));
+                                }
+                            }
+                        } else {
+                            ok = run_agx_spectral_locked(ctx.Get(), state_guard, source, destination,
+                                                         desc.Width, desc.Height, frame, node.cinematic.post);
+                        }
+                        break;
+                    }
+                    default:
+                        ok = false;
+                        break;
                 }
-                break;
+                return ok;
+            };
+            if (!cmd.chain) {
+                execute_pass(cmd,src_srv,dst_uav);
+            } else {
+                // Adjacent passes alternate between two textures. When the host
+                // has a UAV, an even-length chain can end directly in its image.
+                auto* result_srv = fallback_dst ? fallback_dst->srv.Get() : io.result_srv();
+                aul2box::SurfaceLease shared[2];
+                ScopedTex middle[2];
+                auto* current=src_srv;
+                const auto n=cmd.chain->size();
+                for (size_t i=0; i<n; ++i) {
+                    const bool use_result = i+1==n || (result_srv && ((n-i)&1u));
+                    const auto index=result_srv ? 0u : i%2u;
+                    auto& tmp=middle[index];
+                    auto& slot=shared[index];
+                    if (!use_result && !tmp && !slot->texture &&
+                        !slot.acquire(dev.Get(),desc.Width,desc.Height,work_fmt)) {
+                        tmp=acquire_tex_locked(desc.Width,desc.Height,work_fmt);
+                        if (!tmp) { ok=false; break; }
+                    }
+                    auto* dest=use_result ? dst_uav : (tmp ? tmp->uav.Get() : slot->uav);
+                    if (!execute_pass((*cmd.chain)[i],current,dest)) break;
+                    state_guard.unbind_compute_io();
+                    current=use_result ? result_srv : (tmp ? tmp->srv.Get() : slot->srv);
+                }
             }
-            default:
-                ok = true;
-                break;
-        }
 
-        if (ok) {
-            state_guard.unbind_compute_io();
-            ctx->CopySubresourceRegion(obj_tex, 0, 0, 0, 0, dst_copy->tex.Get(), 0, nullptr);
+            if (ok) io.commit(state_guard, fallback_dst ? fallback_dst->tex.Get() : nullptr);
         }
 
         gpu_ms          = gpu_timer_active ? m_gpu_timer.end(ctx.Get()) : m_gpu_timer.poll(ctx.Get());
         m_last_gpu_ms   = gpu_ms;
         m_last_frame_id = static_cast<uint64_t>(frame >= 0 ? frame : 0);
-        vram_kb         = static_cast<double>(m_vram_used_bytes) / 1024.0;
+        vram_kb         = static_cast<double>(m_vram_used_bytes + frame_pool.resident()) / 1024.0;
         dispatches      = (m_frame_dispatches > 0) ? m_frame_dispatches : 1;
 
         if (m_pending_flush.exchange(false, std::memory_order_acq_rel)) {
@@ -2007,7 +2062,7 @@ bool GpuEngine::execute_command(ID3D11Texture2D* obj_tex, int frame, const GpuCo
     }
 
     const double cpu_us = qpc_now_us() - t0_us;
-    aul2box_bus::report_gpu_metrics(op_metric_name(cmd.op), cpu_us, gpu_ms, vram_kb, dispatches, 0);
+    aul2box_bus::report_gpu_metrics(cmd.chain ? (cmd.op==GpuOp::Spectrum ? "AudioKit::SpectrumBloom" : "GfxCore::Chain") : op_metric_name(cmd.op), cpu_us, gpu_ms, vram_kb, dispatches, 0);
     return ok;
 }
 

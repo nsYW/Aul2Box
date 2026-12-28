@@ -72,6 +72,9 @@ float4 scn_lap_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -79,19 +82,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -115,9 +119,9 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+-- The incoming scene stays in the framebuffer until obj.draw(). Script2
+-- duplicates aliased input and GfxCore uses scratch for the final object write.
+local buf_a, buf_b = "object", "framebuffer"
 
 local shp = math_floor(clamp(lp_shape, 0, 2, 0))
 local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
@@ -129,7 +133,7 @@ if shp ~= 2 and B and type(B.laplacian_blend) == "function" then
     })
 else
     local rad = ang * DEG2RAD
-    obj.pixelshader("scn_lap_mix", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_lap_mix", "object", { buf_a, buf_b }, {
         w, h, t, fth, shp, math_cos(rad), math_sin(rad), 0.0
     }, "copy", "clamp")
 end
@@ -365,6 +369,9 @@ float4 scn_luma_dissolve(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -372,19 +379,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -416,9 +424,7 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
     local rad = clamp(htw_angle, -180.0, 180.0, 0.0) * DEG2RAD
@@ -437,7 +443,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
             local gh = math.max(8, math.min(256, math_floor(h / cell_q + 0.5)))
             local mname = "cache:aul2_fs_mask"
             obj.clearbuffer(mname, gw, gh)
-            obj.pixelshader("scn_fs_prep", mname, buf_a, {
+            _abpx(obj,"scn_fs_prep", mname, buf_a, {
                 t, ca_v, sa_v, hgrad, hlum, 0.0, 0.0, 0.0
             }, "copy", "clamp")
             local ok_g, ptr, pw, ph = pcall(obj.getpixeldata, mname, "rgba")
@@ -482,7 +488,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
                 end
                 obj.putpixeldata(mname, ptr, gw, gh, "rgba")
                 _G._AUL2_PIX_PIN = nil
-                obj.pixelshader("scn_fs_apply", "object", { buf_a, buf_b, mname }, {
+                _abpx(obj,"scn_fs_apply", "object", { buf_a, buf_b, mname }, {
                     0.0, 0.0, 0.0, 0.0
                 }, "copy", "dot")
                 fs_done = true
@@ -490,13 +496,13 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
         end
     end
     if not fs_done then
-        obj.pixelshader("scn_halftone_dither", "object", { buf_a, buf_b }, {
+        _abpx(obj,"scn_halftone_dither", "object", { buf_a, buf_b }, {
             t, htype, hsz, ca_v, sa_v, hgrad, hlum, 0.0
         }, "copy", "clamp")
     end
 else
     local lr, lg, lb = safe_hex_rgb(lm_col, 0.22, 0.74, 0.97)
-    obj.pixelshader("scn_luma_dissolve", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_luma_dissolve", "object", { buf_a, buf_b }, {
         t,
         clamp(lm_soft, 1.0, 100.0, 18.0) * 0.01,
         math_floor(clamp(lm_src, 0, 2, 0)),
@@ -693,6 +699,9 @@ float4 scn_diag_blinds(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -700,19 +709,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -744,14 +754,12 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local sm = math_floor(clamp(sub_mode, 0, 3, 0))
 if sm < 3 then
     local sr, sg, sb = safe_hex_rgb(sht_col, 0.12, 0.16, 0.23)
-    obj.pixelshader("scn_shutter_iris", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_shutter_iris", "object", { buf_a, buf_b }, {
         w, h, t, sm,
         math_floor(clamp(sht_blades, 3, 16, 6)),
         clamp(sht_twist, -180.0, 180.0, 42.0) * DEG2RAD,
@@ -760,7 +768,7 @@ if sm < 3 then
     }, "copy", "clamp")
 else
     local rad = clamp(bld_angle, -180.0, 180.0, 35.0) * DEG2RAD
-    obj.pixelshader("scn_diag_blinds", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_diag_blinds", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(bld_count, 2, 80, 12)),
         math_cos(rad), math_sin(rad),
@@ -1203,22 +1211,26 @@ float4 scn_prism_grid_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -1250,9 +1262,7 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local br, bg, bb = safe_hex_rgb(cub_bg, 0.035, 0.05, 0.086)
 local ctype = math_floor(clamp(cub_type, 0, 7, 0) + 0.5)
@@ -1261,7 +1271,7 @@ local sh_v  = clamp(cub_shade, 0.0, 1.0, 0.45)
 local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
 
 if ctype <= 3 then
-    obj.pixelshader("scn_cube_swap_roll", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_cube_swap_roll", "object", { buf_a, buf_b }, {
         t, ctype, fov_v, sh_v, dir_s,
         br, bg, bb
     }, "copy", "clamp")
@@ -1278,7 +1288,7 @@ else
         p1 = clamp(cub_angle, -180.0, 180.0, 0.0) * (math.pi / 180.0)
         p2 = clamp(cub_stagger2, 0.0, 85.0, 35.0) * 0.01
     end
-    obj.pixelshader("scn_prism_grid_slide", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_prism_grid_slide", "object", { buf_a, buf_b }, {
         w, h, t, ctype - 4, fov_v, sh_v, dir_s,
         br, bg, bb, p0, p1, p2, p3, 0.0, 0.0
     }, "copy", "clamp")
@@ -1674,6 +1684,9 @@ float4 scn_chevron_t(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -1681,19 +1694,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -1717,13 +1731,11 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local sm = math_floor(clamp(sub_mode, 0, 6, 0) + 0.5)
 if sm == 0 then
-    obj.pixelshader("scn_mosaic_t", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_mosaic_t", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(mos_max, 4.0, 256.0, 48.0),
         (mos_aspect ~= 0) and 1.0 or 0.0,
@@ -1731,7 +1743,7 @@ if sm == 0 then
         0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 1 then
-    obj.pixelshader("scn_rect_tile", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_rect_tile", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(rct_cols, 2, 64, 12)),
         math_floor(clamp(rct_rows, 2, 64, 8)),
@@ -1742,7 +1754,7 @@ elseif sm == 1 then
         0.0
     }, "copy", "clamp")
 elseif sm == 5 then
-    obj.pixelshader("scn_rand_line", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_rand_line", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(rln_count, 2, 300, 40)),
         (rln_vert ~= 0) and 1.0 or 0.0,
@@ -1752,7 +1764,7 @@ elseif sm == 5 then
     }, "copy", "clamp")
 elseif sm == 6 then
     local rad = clamp(chv_angle, -360.0, 360.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_chevron_t", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_chevron_t", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(chv_width, 8.0, 1000.0, 100.0),
         math_cos(rad), math_sin(rad),
@@ -1761,7 +1773,7 @@ elseif sm == 6 then
     }, "copy", "clamp")
 else
     local rad = clamp(spl_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_split_slide", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_split_slide", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(spl_count, 2, 64, 10)),
         math_cos(rad), math_sin(rad),
@@ -1988,7 +2000,7 @@ cbuffer constant0 : register(b0) {
     float zoomAmt;
     float frameSeed;
     float cameraOffset;
-    float pad1;
+    float recoil;
 };
 
 float sf_w(float x, float lo, float hi) {
@@ -2014,7 +2026,7 @@ float4 sample_scene(float whichB, float2 uv) {
 float4 scn_whip_warp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     float p = saturate(prog);
     float vel = sin(p * 3.14159265f);
-    float vel2 = vel * vel;
+    float vel2 = max(vel * vel, recoil);
     float whichB = (p >= 0.5f) ? 1.0f : 0.0f;
     float localT = (p < 0.5f) ? (p * 2.0f) : ((p - 0.5f) * 2.0f);
     float slide = ((whichB < 0.5f) ? localT * localT : -(1.0f - localT) * (1.0f - localT)) + cameraOffset;
@@ -2026,6 +2038,16 @@ float4 scn_whip_warp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float caScale = clamp(chromaStr, 0.0f, 2.0f) * vel2 * 0.015f;
     float bAmt = clamp(blurStr, 0.0f, 2.0f) * vel2;
     float zStr = clamp(zoomAmt, 0.2f, 4.0f);
+    float2 dir = float2(dirX, dirY);
+    float2 dims = float2(w,h);
+    float span = max(dot(abs(dir),dims),1.0f);
+    float2 travel = dir * span / dims;
+    float2 pan = uv;
+    if (warpType < 0.5f) {
+        float d = dot((uv - .5f) * dims, dir) / span;
+        float lens = min(4.0f, vel2 * zStr);
+        if (lens > .001f) pan += travel * (.5f * atan(2.0f * lens * d) / lens - d);
+    }
 
     [loop]
     for (int i = 0; i < N; ++i) {
@@ -2034,7 +2056,8 @@ float4 scn_whip_warp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
         float2 caDir = float2(dirX, dirY);
 
         if (warpType < 0.5f) {
-            suv = uv + float2(dirX, dirY) * (slide * zStr * 0.65f + s * bAmt * 0.22f);
+            suv = pan + travel * (slide * zStr * 0.65f + s * bAmt * 0.22f);
+            caDir = travel;
         } else if (warpType < 2.5f) {
             float sgn = (warpType < 1.5f) ? 1.0f : -1.0f;
             float zCurve = exp(-sgn * slide * zStr * 0.85f);
@@ -2294,6 +2317,9 @@ float4 scn_multi_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -2301,19 +2327,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -2343,23 +2370,21 @@ end
 local raw = clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5)
 local sm = math_floor(clamp(sub_mode, 0, 4, 0) + 0.5)
 local ez = math_floor(clamp(tr_ease, 0, 4, 2))
-local t, offset
+local t, offset, motionTime, reboundSpeed
 if sm == 1 and B and B.whip_motion then
-    t, offset = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
+    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
         ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
 end
 local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or (offset == 0 and t <= 1e-4) then obj.draw(); return end
-if offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
+if not reboundSpeed and offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 if sm == 0 then
-    obj.pixelshader("scn_organic_ripple", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_organic_ripple", "object", { buf_a, buf_b }, {
         w, h, t,
         0.5 + clamp(geo_cx, -50.0, 50.0, 0.0) * 0.01,
         0.5 + clamp(geo_cy, -50.0, 50.0, 0.0) * 0.01,
@@ -2372,18 +2397,18 @@ if sm == 0 then
     }, "copy", "clamp")
 elseif sm == 1 then
     local rad = clamp(whp_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_whip_warp", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_whip_warp", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(whp_type, 0, 3, 0)),
         math_cos(rad), math_sin(rad),
         clamp(whp_blur, 0.0, 2.0, 1.1),
         clamp(whp_chroma, 0.0, 2.0, 0.55),
         clamp(whp_zoom_amt, 0.2, 4.0, 1.6),
-        clamp(obj.frame, 0.0, 1e7, 0.0), offset, 0.0
+        clamp(obj.frame, 0.0, 1e7, 0.0), offset, math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
     }, "copy", "clamp")
 elseif sm == 2 then
     local fr, fg, fb = safe_hex_rgb(fls_col, 1.0, 1.0, 1.0)
-    obj.pixelshader("scn_flash_blink", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_flash_blink", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(fls_type, 0, 2, 0)),
         fr, fg, fb,
@@ -2398,7 +2423,7 @@ elseif sm == 3 then
     local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
     local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
     local dang = clamp(dot_ang, -180.0, 180.0, 35.0) * DEG2RAD
-    obj.pixelshader("scn_polka_iris", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_polka_iris", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(dot_count, 3.0, 32.0, 10.0),
         clamp(dot_drift, -200.0, 200.0, 60.0),
@@ -2409,7 +2434,7 @@ elseif sm == 3 then
         math_cos(dang), -math_sin(dang), 0.0
     }, "copy", "clamp")
 else
-    obj.pixelshader("scn_multi_ripple", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_multi_ripple", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(mr_count, 2, 15, 6) + 0.5),
         clamp(mr_freq, 1.0, 30.0, 10.0),
@@ -2483,6 +2508,10 @@ obj.draw()
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 --hide@ls_speed:ease_mode~=0
+--group@grp_ls_audio:音声リアクション,false
+--select@ls_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--track@ls_boost:音で動きを強める%,0,300,100,1
+--hide@ls_boost:ls_signal==0
 
 --[[pixelshader@scn_lens_slide:
 Texture2D texA : register(t0);
@@ -2563,6 +2592,14 @@ float4 scn_lens_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
     float2 p = (uv - pivot) * canvas;
     float r2 = 4.0f * dot(p, p) / max(dot(canvas, canvas), 1.0f);
     float2 mapped = lensMap(p, r2);
+    // On plain pan presets tie the edge stretch to the signed recoil displacement.
+    if (lensType < 1.5f && abs(distortion) < 1e-6f && abs(cameraOffset) > .0001f && wipe > 0) {
+        float along = dot(mapped, axis);
+        float x = 2.0f * along / max(1.0f, dot(abs(axis), canvas));
+        float k = min(1.8f, 9.0f * abs(cameraOffset) * wipe);
+        float q = abs(k * x);
+        if (q > .001f) mapped += along * axis * (atan(q) / q - 1.0f);
+    }
     float twist = swirl / (1.0f + 5.0f * r2);
     float span = max(1.0f, dot(abs(axis), canvas));
     float seam = dot(mapped + (pivot - 0.5f) * canvas, axis) / span;
@@ -2582,20 +2619,24 @@ float4 scn_lens_slide(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -2644,9 +2685,9 @@ local function camera_phase(u)
     local a, b = u ^ k, (1 - u) ^ k
     return a / (a + b)
 end
-local t, offset, motionTime
+local t, offset, motionTime, reboundSpeed
 if B and B.whip_motion then
-    t, offset, motionTime = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
+    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
         ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
@@ -2654,13 +2695,18 @@ end
 local choice = math.floor(clamp(ls_lens, 0, 4, 0))
 local lens = choice == 0 and style[5] or choice
 -- An elastic cut can finish while the lens is still moving.
-if offset == 0 and lens ~= 4 then
+if not reboundSpeed and offset == 0 and lens ~= 4 then
     if t <= 0 then obj.draw(); return end
     if t >= 1 then obj.load("framebuffer"); obj.draw(); return end
 end
 
 local weight = clamp(ls_strength, 0, 200, 100) * 0.01
-local pulse = (4 * t * (1 - t)) ^ 2
+if ls_signal and ls_signal > 0 and B and B.frame_audio_level then
+    local level = B.frame_audio_level(obj, ls_signal)
+    weight = math.min(2, weight * (1 + level * clamp(ls_boost, 0, 300, 100) * 0.01))
+end
+local recoil = math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
+local pulse = math.max((4 * t * (1 - t)) ^ 2, recoil)
 local angle = math.rad(style[1] + clamp(ls_angle, -180, 180, 0))
 local ax, ay = math.cos(angle), math.sin(angle)
 local distance = (style[2] + clamp(ls_dist, -300, 300, 0) * 0.01) * weight
@@ -2686,7 +2732,7 @@ if lens == 4 then
     if clock ~= 2 then
         local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
         local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
-        envelope = (1 - u*u)^2
+        envelope = math.max((1 - u*u)^2, recoil)
     end
     local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
     local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
@@ -2705,10 +2751,8 @@ local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * puls
 local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
 local shutter = ls_samples == 0 and 0 or style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * pulse
 
-local a, b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(a, "object")
-obj.copybuffer(b, "framebuffer")
-obj.pixelshader("scn_lens_slide", "object", {a, b}, {
+local a, b = "object", "framebuffer"
+_abpx(obj,"scn_lens_slide", "object", {a, b}, {
     w, h, t, clamp(ls_blend, 0, 100, 10) * 0.005,
     0.5 + clamp(ls_x, -50, 50, 0) * 0.01, 0.5 + clamp(ls_y, -50, 50, 0) * 0.01,
     ax * span * distance / w, ay * span * distance / h,
@@ -3174,9 +3218,19 @@ obj.draw()
 --hide@ls_trail:family_mode~=6
 --hide@ls_trail:ls_samples==0
 --hide@ls_speed:ease_mode~=0
+--group@grp_ls_audio:音声リアクション,false
+--hide@grp_ls_audio:family_mode~=6
+--select@ls_signal:連動信号=0,連動しない=0,全帯域=1,低域=2,中域=3,高域=4,ビート=5,キック=6,スネア=7,ハイハット=8,アタック=9,強拍=10,小節の進行=11,音高=12,ラウドネス=13
+--hide@ls_signal:family_mode~=6
+--track@ls_boost:音で動きを強める%,0,300,100,1
+--hide@ls_boost:family_mode~=6
+--hide@ls_boost:ls_signal==0
 
 if family_mode == 0 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -3184,19 +3238,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3220,9 +3275,7 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local shp = math_floor(clamp(lp_shape, 0, 2, 0))
 local fth = clamp(lp_feather, 2.0, 100.0, 24.0) * 0.01
@@ -3234,7 +3287,7 @@ if shp ~= 2 and B and type(B.laplacian_blend) == "function" then
     })
 else
     local rad = ang * DEG2RAD
-    obj.pixelshader("scn_lap_mix@多帯域切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_lap_mix@多帯域切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t, fth, shp, math_cos(rad), math_sin(rad), 0.0
     }, "copy", "clamp")
 end
@@ -3243,6 +3296,9 @@ obj.draw()
 end
 if family_mode == 1 then
     return (function(tr_ease)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -3250,19 +3306,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3294,9 +3351,7 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
     local rad = clamp(htw_angle, -180.0, 180.0, 0.0) * DEG2RAD
@@ -3315,7 +3370,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
             local gh = math.max(8, math.min(256, math_floor(h / cell_q + 0.5)))
             local mname = "cache:aul2_fs_mask"
             obj.clearbuffer(mname, gw, gh)
-            obj.pixelshader("scn_fs_prep@網点ディザ切@Aul2Box_Transition", mname, buf_a, {
+            _abpx(obj,"scn_fs_prep@網点ディザ切@Aul2Box_Transition", mname, buf_a, {
                 t, ca_v, sa_v, hgrad, hlum, 0.0, 0.0, 0.0
             }, "copy", "clamp")
             local ok_g, ptr, pw, ph = pcall(obj.getpixeldata, mname, "rgba")
@@ -3360,7 +3415,7 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
                 end
                 obj.putpixeldata(mname, ptr, gw, gh, "rgba")
                 _G._AUL2_PIX_PIN = nil
-                obj.pixelshader("scn_fs_apply@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b, mname }, {
+                _abpx(obj,"scn_fs_apply@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b, mname }, {
                     0.0, 0.0, 0.0, 0.0
                 }, "copy", "dot")
                 fs_done = true
@@ -3368,13 +3423,13 @@ if math_floor(clamp(sub_mode, 0, 1, 0)) == 0 then
         end
     end
     if not fs_done then
-        obj.pixelshader("scn_halftone_dither@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+        _abpx(obj,"scn_halftone_dither@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
             t, htype, hsz, ca_v, sa_v, hgrad, hlum, 0.0
         }, "copy", "clamp")
     end
 else
     local lr, lg, lb = safe_hex_rgb(lm_col, 0.22, 0.74, 0.97)
-    obj.pixelshader("scn_luma_dissolve@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_luma_dissolve@網点ディザ切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t,
         clamp(lm_soft, 1.0, 100.0, 18.0) * 0.01,
         math_floor(clamp(lm_src, 0, 2, 0)),
@@ -3388,6 +3443,9 @@ obj.draw()
 end
 if family_mode == 2 then
     return (function(sub_mode,tr_ease)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -3395,19 +3453,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3439,14 +3498,12 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local sm = math_floor(clamp(sub_mode, 0, 3, 0))
 if sm < 3 then
     local sr, sg, sb = safe_hex_rgb(sht_col, 0.12, 0.16, 0.23)
-    obj.pixelshader("scn_shutter_iris@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_shutter_iris@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t, sm,
         math_floor(clamp(sht_blades, 3, 16, 6)),
         clamp(sht_twist, -180.0, 180.0, 42.0) * DEG2RAD,
@@ -3455,7 +3512,7 @@ if sm < 3 then
     }, "copy", "clamp")
 else
     local rad = clamp(bld_angle, -180.0, 180.0, 35.0) * DEG2RAD
-    obj.pixelshader("scn_diag_blinds@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_diag_blinds@シャッター切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(bld_count, 2, 80, 12)),
         math_cos(rad), math_sin(rad),
@@ -3468,22 +3525,26 @@ obj.draw()
 end
 if family_mode == 3 then
     return (function(tr_ease)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3515,9 +3576,7 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local br, bg, bb = safe_hex_rgb(cub_bg, 0.035, 0.05, 0.086)
 local ctype = math_floor(clamp(cub_type, 0, 7, 0) + 0.5)
@@ -3526,7 +3585,7 @@ local sh_v  = clamp(cub_shade, 0.0, 1.0, 0.45)
 local dir_s = (cub_dir ~= 0) and -1.0 or 1.0
 
 if ctype <= 3 then
-    obj.pixelshader("scn_cube_swap_roll@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_cube_swap_roll@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t, ctype, fov_v, sh_v, dir_s,
         br, bg, bb
     }, "copy", "clamp")
@@ -3543,7 +3602,7 @@ else
         p1 = clamp(cub_angle, -180.0, 180.0, 0.0) * (math.pi / 180.0)
         p2 = clamp(cub_stagger2, 0.0, 85.0, 35.0) * 0.01
     end
-    obj.pixelshader("scn_prism_grid_slide@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_prism_grid_slide@3D回転切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t, ctype - 4, fov_v, sh_v, dir_s,
         br, bg, bb, p0, p1, p2, p3, 0.0, 0.0
     }, "copy", "clamp")
@@ -3553,6 +3612,9 @@ obj.draw()
 end
 if family_mode == 4 then
     return (function(sub_mode,tr_ease)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -3560,19 +3622,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3596,13 +3659,11 @@ local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or t <= 1e-4 then obj.draw(); return end
 if t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 local sm = math_floor(clamp(sub_mode, 0, 6, 0) + 0.5)
 if sm == 0 then
-    obj.pixelshader("scn_mosaic_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_mosaic_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(mos_max, 4.0, 256.0, 48.0),
         (mos_aspect ~= 0) and 1.0 or 0.0,
@@ -3610,7 +3671,7 @@ if sm == 0 then
         0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif sm == 1 then
-    obj.pixelshader("scn_rect_tile@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_rect_tile@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(rct_cols, 2, 64, 12)),
         math_floor(clamp(rct_rows, 2, 64, 8)),
@@ -3621,7 +3682,7 @@ elseif sm == 1 then
         0.0
     }, "copy", "clamp")
 elseif sm == 5 then
-    obj.pixelshader("scn_rand_line@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_rand_line@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(rln_count, 2, 300, 40)),
         (rln_vert ~= 0) and 1.0 or 0.0,
@@ -3631,7 +3692,7 @@ elseif sm == 5 then
     }, "copy", "clamp")
 elseif sm == 6 then
     local rad = clamp(chv_angle, -360.0, 360.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_chevron_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_chevron_t@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(chv_width, 8.0, 1000.0, 100.0),
         math_cos(rad), math_sin(rad),
@@ -3640,7 +3701,7 @@ elseif sm == 6 then
     }, "copy", "clamp")
 else
     local rad = clamp(spl_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_split_slide@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_split_slide@モザイク切替@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(spl_count, 2, 64, 10)),
         math_cos(rad), math_sin(rad),
@@ -3655,6 +3716,9 @@ obj.draw()
 end
 if family_mode == 5 then
     return (function(sub_mode,tr_ease)
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_cos   = math.cos
 local math_floor = math.floor
@@ -3662,19 +3726,20 @@ local math_pi    = math.pi
 local math_sin   = math.sin
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3704,23 +3769,21 @@ end
 local raw = clamp(obj.getvalue("scenechange"), 0.0, 1.0, 0.5)
 local sm = math_floor(clamp(sub_mode, 0, 4, 0) + 0.5)
 local ez = math_floor(clamp(tr_ease, 0, 4, 2))
-local t, offset
+local t, offset, motionTime, reboundSpeed
 if sm == 1 and B and B.whip_motion then
-    t, offset = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
+    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, function(u) return apply_ease(u, ez) end,
         ease_mode == 1 and ease_id, whp_response, whp_kick, whp_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset = clamp(apply_ease(raw, ez), 0, 1, raw), 0
 end
 local w, h = obj.w, obj.h
 if not w or not h or w <= 0 or h <= 0 or (offset == 0 and t <= 1e-4) then obj.draw(); return end
-if offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
+if not reboundSpeed and offset == 0 and t >= 1.0 - 1e-4 then obj.load("framebuffer"); obj.draw(); return end
 
-local buf_a, buf_b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(buf_a, "object")
-obj.copybuffer(buf_b, "framebuffer")
+local buf_a, buf_b = "object", "framebuffer"
 
 if sm == 0 then
-    obj.pixelshader("scn_organic_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_organic_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         0.5 + clamp(geo_cx, -50.0, 50.0, 0.0) * 0.01,
         0.5 + clamp(geo_cy, -50.0, 50.0, 0.0) * 0.01,
@@ -3733,18 +3796,18 @@ if sm == 0 then
     }, "copy", "clamp")
 elseif sm == 1 then
     local rad = clamp(whp_angle, -180.0, 180.0, 0.0) * DEG2RAD
-    obj.pixelshader("scn_whip_warp@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_whip_warp@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(whp_type, 0, 3, 0)),
         math_cos(rad), math_sin(rad),
         clamp(whp_blur, 0.0, 2.0, 1.1),
         clamp(whp_chroma, 0.0, 2.0, 0.55),
         clamp(whp_zoom_amt, 0.2, 4.0, 1.6),
-        clamp(obj.frame, 0.0, 1e7, 0.0), offset, 0.0
+        clamp(obj.frame, 0.0, 1e7, 0.0), offset, math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
     }, "copy", "clamp")
 elseif sm == 2 then
     local fr, fg, fb = safe_hex_rgb(fls_col, 1.0, 1.0, 1.0)
-    obj.pixelshader("scn_flash_blink@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_flash_blink@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         t,
         math_floor(clamp(fls_type, 0, 2, 0)),
         fr, fg, fb,
@@ -3759,7 +3822,7 @@ elseif sm == 3 then
     local bgr, bgg, bgb = safe_hex_rgb(dot_bg, 0.96, 0.45, 0.71)
     local dtr, dtg, dtb = safe_hex_rgb(dot_col, 1.0, 1.0, 1.0)
     local dang = clamp(dot_ang, -180.0, 180.0, 35.0) * DEG2RAD
-    obj.pixelshader("scn_polka_iris@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_polka_iris@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         clamp(dot_count, 3.0, 32.0, 10.0),
         clamp(dot_drift, -200.0, 200.0, 60.0),
@@ -3770,7 +3833,7 @@ elseif sm == 3 then
         math_cos(dang), -math_sin(dang), 0.0
     }, "copy", "clamp")
 else
-    obj.pixelshader("scn_multi_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
+    _abpx(obj,"scn_multi_ripple@波紋と閃光切@Aul2Box_Transition", "object", { buf_a, buf_b }, {
         w, h, t,
         math_floor(clamp(mr_count, 2, 15, 6) + 0.5),
         clamp(mr_freq, 1.0, 30.0, 10.0),
@@ -3786,20 +3849,24 @@ obj.draw()
 end
 if family_mode == 6 then
     return (function()
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local function load_aul2box()
-    local ok, m = pcall(require, "aul2box")
-    if ok and m then return m end
-    local old_path = package.path
-    local sp = (type(obj) == "table" and type(obj.getinfo) == "function") and (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "") or ""
-    local extra = (sp ~= "") and (";" .. sp .. "\\?.lua;" .. sp .. "\\..\\?.lua") or ""
-    package.path = old_path .. extra
-    ok, m = pcall(require, "aul2box")
-    package.path = old_path
-    return (ok and m) or nil
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
+    local ok, mod = pcall(require, "aul2box")
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
+        ok, mod = pcall(require, "aul2box")
+        package.path = old
+    end
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 
 local function clamp(x, lo, hi, def)
     if type(x) ~= "number" or x ~= x or x == math.huge or x == -math.huge then return def or lo end
@@ -3848,9 +3915,9 @@ local function camera_phase(u)
     local a, b = u ^ k, (1 - u) ^ k
     return a / (a + b)
 end
-local t, offset, motionTime
+local t, offset, motionTime, reboundSpeed
 if B and B.whip_motion then
-    t, offset, motionTime = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
+    t, offset, motionTime, reboundSpeed = B.whip_motion(raw, camera_phase, ease_mode == 1 and ease_id,
         ls_response, ls_kick, ls_tail, ease_mode == 2 and ease_slot, obj)
 else
     t, offset, motionTime = clamp(camera_phase(raw), 0, 1, raw), 0, raw
@@ -3858,13 +3925,18 @@ end
 local choice = math.floor(clamp(ls_lens, 0, 4, 0))
 local lens = choice == 0 and style[5] or choice
 -- An elastic cut can finish while the lens is still moving.
-if offset == 0 and lens ~= 4 then
+if not reboundSpeed and offset == 0 and lens ~= 4 then
     if t <= 0 then obj.draw(); return end
     if t >= 1 then obj.load("framebuffer"); obj.draw(); return end
 end
 
 local weight = clamp(ls_strength, 0, 200, 100) * 0.01
-local pulse = (4 * t * (1 - t)) ^ 2
+if ls_signal and ls_signal > 0 and B and B.frame_audio_level then
+    local level = B.frame_audio_level(obj, ls_signal)
+    weight = math.min(2, weight * (1 + level * clamp(ls_boost, 0, 300, 100) * 0.01))
+end
+local recoil = math.min(0.5, math.abs(reboundSpeed or 0) * 0.12)
+local pulse = math.max((4 * t * (1 - t)) ^ 2, recoil)
 local angle = math.rad(style[1] + clamp(ls_angle, -180, 180, 0))
 local ax, ay = math.cos(angle), math.sin(angle)
 local distance = (style[2] + clamp(ls_dist, -300, 300, 0) * 0.01) * weight
@@ -3890,7 +3962,7 @@ if lens == 4 then
     if clock ~= 2 then
         local duration = automatic and 1 or clamp(ls_span, 1, 100, 100) * 0.01
         local u = math.min(1, math.abs(2 * (clock == 1 and t or motionTime or raw) - 1) / duration)
-        envelope = (1 - u*u)^2
+        envelope = math.max((1 - u*u)^2, recoil)
     end
     local fov = automatic and style[13] or clamp(ls_fov, 0, 175, 125)
     local fit = automatic and 0 or clamp(ls_fit, 0, 100, 0) * 0.01
@@ -3909,10 +3981,8 @@ local tiles = math.max(0.125, 1.0 + (style[8] + clamp(ls_tile, -6, 8, 0)) * puls
 local rgb = (style[9] + clamp(ls_rgb, -128, 128, 0)) * pulse * weight
 local shutter = ls_samples == 0 and 0 or style[10] * clamp(ls_trail, 0, 250, 100) * 0.01 * pulse
 
-local a, b = "cache:aul2_scn_a", "cache:aul2_scn_b"
-obj.copybuffer(a, "object")
-obj.copybuffer(b, "framebuffer")
-obj.pixelshader("scn_lens_slide@レンズスライド@Aul2Box_Transition", "object", {a, b}, {
+local a, b = "object", "framebuffer"
+_abpx(obj,"scn_lens_slide@レンズスライド@Aul2Box_Transition", "object", {a, b}, {
     w, h, t, clamp(ls_blend, 0, 100, 10) * 0.005,
     0.5 + clamp(ls_x, -50, 50, 0) * 0.01, 0.5 + clamp(ls_y, -50, 50, 0) * 0.01,
     ax * span * distance / w, ay * span * distance / h,

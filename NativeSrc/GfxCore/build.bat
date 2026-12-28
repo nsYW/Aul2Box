@@ -44,12 +44,16 @@ if errorlevel 1 (
 )
 
 echo.
+python -B "..\..\Tools\compile_script_shaders.py" --out "%OBJ_DIR%\script_shaders.inc"
+if errorlevel 1 exit /b 1
 echo === [2/4] Compiling Hardened GfxCore.aux2 ===
-cl /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /wd4100 /wd4828 ^
+cl /I"%OBJ_DIR%" /I"%GEN_DIR%" /nologo /std:c++20 /O2 /arch:SSE2 /MT /LD /EHsc /utf-8 /GS /sdl /guard:cf /W4 /wd4100 /wd4828 ^
    /external:I"%SDK_DIR%" /external:W0 ^
    /Fo"%OBJ_DIR%\\" ^
    src\plugin_main.cpp ^
    src\gpu_engine.cpp ^
+   src\gpu_scripts.cpp ^
+   src\render_api.cpp ^
    src\mod_bridge.cpp ^
    src\filter_dispatch.cpp ^
    /Fe:"%OUT_DIR%\GfxCore.aux2" ^

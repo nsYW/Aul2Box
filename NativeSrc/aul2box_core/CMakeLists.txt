@@ -23,7 +23,7 @@ target_link_libraries(aul2box_core PRIVATE
     bcrypt
 )
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_aul2box_core.cpp")
+if(AUL2_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test_aul2box_core.cpp")
     aul2_add_native_test(test_aul2box_core aul2box_core test_aul2box_core.cpp
         LIBS kernel32 user32 gdi32 ole32 oleaut32
     )

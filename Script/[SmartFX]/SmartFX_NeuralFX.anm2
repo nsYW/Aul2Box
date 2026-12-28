@@ -1,4 +1,4 @@
---label:SmartFX\NeuralFX
+--label:GfxCore
 --information:SmartFX v1.0.0 Zero-Copy D3D11/D3D12 DirectML Neural Video VFX Hub (4K Overlap-Tile SR / Depth+Temporal Stab / RVM+SAM2 Matting / Joint Denoise / RIFE Interp / LaMa Inpaint)
 --require:2003500
 --filter
@@ -167,8 +167,22 @@
 --hide@ease_y2:ai_mode~=4
 --hide@ease_y2:ease_mode~=3
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
-local _ok_au2, B = pcall(require, "aul2box"); if not _ok_au2 then B = nil end
+local _ok_au2, B = pcall(require, "aul2box")
+if not _ok_au2 and obj.getinfo and package and package.path then
+    local dir = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
+    if dir ~= "" then
+        local old = package.path
+        package.path = old .. ";" .. dir .. "\\..\\?.lua"
+        _ok_au2, B = pcall(require, "aul2box")
+        package.path = old
+    end
+end
+if not _ok_au2 or type(B) ~= "table" or not B.render then B = nil end
 local rife_t = rife_t
 if ai_mode == 4 and ease_mode and ease_mode ~= 0 and B and B.motion_ease then
     rife_t = math.max(0, math.min(1, B.motion_ease(obj, rife_t, ease_mode, ease_id, ease_slot, ease_x1, ease_y1, ease_x2, ease_y2)))
@@ -191,20 +205,13 @@ local function hex_to_rgb(hex)
     return r / 255.0, g / 255.0, b / 255.0
 end
 
-local function probe_smartfx()
-    if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
-        local ok, mod = pcall(obj.module, "SmartFX")
-        if ok and mod then return mod end
-    end
-    return nil
-end
-
 local lR, lG, lB = hex_to_rgb(dep_lcol)
 local fR, fG, fB = hex_to_rgb(dep_fcol)
 local model_str  = (raw_type(onnx_model) == "string") and onnx_model or ""
 
 if use_aux2 and raw_type(obj.effect) == "function" then
-    local mod = probe_smartfx()
+    local mod = B and B.render.module(obj, "smartfx")
+    local prepareStart = B and B.render.begin(obj)
     if mod then
         local tok = nil
         if ai_mode == 0 and raw_type(mod.prepare_anime4k) == "function" then
@@ -240,8 +247,7 @@ if use_aux2 and raw_type(obj.effect) == "function" then
         end
 
         if raw_type(tok) == "number" and tok > 0 then
-            local ok_e = pcall(obj.effect, "SmartFX::Dispatch", "token", tok)
-            if B and B.check_dispatch then ok_e = B.check_dispatch(mod, tok, ok_e) end
+            local ok_e = B.render.submit(obj, "smartfx", mod, tok, prepareStart, true)
             if ok_e then return end
         end
     end
@@ -252,24 +258,27 @@ local invH = 1.0 / math_max(h, 1)
 
 if ai_mode == 0 then
     local passes = math_max(1, math.min(2, math_floor((a4k_passes or 1) + 0.5)))
-    for _ = 1, passes do
-        obj.pixelshader("smartfx_fb_anime4k", "object", "object", {
-            invW, invH, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, 0.0, 0.0
-        }, "copy", "clamp")
+    local values = { invW, invH, a4k_strength, a4k_thin, a4k_deblur, a4k_antiring, 0.0, 0.0 }
+    local batch = _abgpu and _abgpu.render and _abgpu.render.feedback
+    if passes == 1 or not batch or not batch(obj,"smartfx_fb_anime4k",values,"clamp",1,passes,1,true) then
+        for pass = 1, passes do
+            local write = pass == passes and _ablast or _abpx
+            write(obj,"smartfx_fb_anime4k", "object", "object", values, "copy", "clamp")
+        end
     end
 elseif ai_mode == 1 then
-    obj.pixelshader("smartfx_fb_depth_relight", "object", "object", {
+    _ablast(obj,"smartfx_fb_depth_relight", "object", "object", {
         invW, invH, dep_out, dep_scale, dep_norm,
         dep_lx, dep_ly, dep_lz, lR, lG, lB, dep_lint,
         dep_rim, dep_amb, dep_fog, fR, fG, fB, 0.0, 0.0
     }, "copy", "clamp")
 elseif ai_mode == 2 then
-    obj.pixelshader("smartfx_fb_matting", "object", "object", {
+    _ablast(obj,"smartfx_fb_matting", "object", "object", {
         invW, invH, mat_out, mat_sens, mat_thresh, mat_soft, mat_center, mat_decon,
         mat_use_pr and 1.0 or 0.0, mat_px, mat_py, mat_bw, mat_bh, 0.0, 0.0, 0.0
     }, "copy", "clamp")
 elseif ai_mode == 3 then
-    obj.pixelshader("smartfx_fb_denoise", "object", "object", {
+    _ablast(obj,"smartfx_fb_denoise", "object", "object", {
         invW, invH, den_strength, den_luma, den_chroma, den_radius, den_detail, 0.0
     }, "copy", "clamp")
 elseif ai_mode == 4 then
@@ -312,7 +321,7 @@ elseif ai_mode == 4 then
         end
         st.frame = cur_fr
     end
-    obj.pixelshader("smartfx_fb_rife", "object", { "object", prev_buf }, {
+    _ablast(obj,"smartfx_fb_rife", "object", { "object", prev_buf }, {
         invW, invH, rife_t, st.has_prev and 1.0 or 0.0
     }, "copy", "clamp")
 elseif ai_mode == 5 then
@@ -325,7 +334,7 @@ elseif ai_mode == 5 then
     obj.copybuffer(buf_a, "object")
     obj.copybuffer(buf_b, "object")
     -- Step 0: initialize hole mask (alpha=0 for holes to fill, alpha=1 for valid source pixels)
-    obj.pixelshader("smartfx_fb_inpaint_init", buf_a, orig_buf, {
+    _abpx(obj,"smartfx_fb_inpaint_init", buf_a, orig_buf, {
         inp_mode, inp_bx, inp_by, inp_bw, inp_bh, 0.0, 0.0, 0.0
     }, "copy", "clamp")
     -- Iterative coarse-to-fine valid-neighbor diffusion across inp_iters passes
@@ -335,13 +344,13 @@ elseif ai_mode == 5 then
     for k = 1, iters do
         local frac = (iters - k + 1) / iters
         local step_px = math_max(1.0, base_span * frac * frac)
-        obj.pixelshader("smartfx_fb_inpaint_step", dst_b, src_b, {
+        _abpx(obj,"smartfx_fb_inpaint_step", dst_b, src_b, {
             invW, invH, step_px, (k == iters) and 1.0 or 0.0
         }, "copy", "clamp")
         src_b, dst_b = dst_b, src_b
     end
     -- Final composite: preserve original outside holes & keep exterior transparent background untouched
-    obj.pixelshader("smartfx_fb_inpaint_final", "object", { orig_buf, src_b }, {
+    _ablast(obj,"smartfx_fb_inpaint_final", "object", { orig_buf, src_b }, {
         invW, invH, inp_mode, inp_bx, inp_by, inp_bw, inp_bh, 0.0
     }, "copy", "clamp")
 end

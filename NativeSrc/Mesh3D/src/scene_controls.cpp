@@ -114,10 +114,10 @@ bool light_proc(FILTER_PROC_VIDEO* v) { return control(v,1); }
 bool scene_proc(FILTER_PROC_VIDEO* v) { return control(v,0); }
 constexpr int flags=FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT;
 }
-FILTER_PLUGIN_TABLE g_scene_material={flags,L"Mesh3D Scene Material",L"Mesh3D",
+FILTER_PLUGIN_TABLE g_scene_material={flags,L"Mesh3D Scene Material",L"GfxCore",
     L"Override a model layer or material index before Mesh3D Scene.",material_items,&material_proc,nullptr,nullptr,nullptr};
-FILTER_PLUGIN_TABLE g_scene_light={flags,L"Mesh3D Scene Light",L"Mesh3D",
+FILTER_PLUGIN_TABLE g_scene_light={flags,L"Mesh3D Scene Light",L"GfxCore",
     L"Place after the models, before Mesh3D Scene. Positions use AviUtl2 pixels.",light_items,&light_proc,nullptr,nullptr,nullptr};
-FILTER_PLUGIN_TABLE g_scene_output={flags,L"Mesh3D Scene",L"Mesh3D",
+FILTER_PLUGIN_TABLE g_scene_output={flags,L"Mesh3D Scene",L"GfxCore",
     L"Resolve the preceding Mesh3D models and lights in one camera group.",scene_items,&scene_proc,nullptr,nullptr,nullptr};
 } // namespace mesh3d

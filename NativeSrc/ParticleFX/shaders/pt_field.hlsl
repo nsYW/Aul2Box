@@ -25,16 +25,26 @@ cbuffer Field : register(b0) {
     float4 basisX, basisY, basisZ;
     float focalPx, lightGain, radiusPx, restitution;
     float friction, stepSec, focusZ, lensBlur;
-    uint hashMask, iteration, envSource, reserved;
+    uint hashMask, iteration, envSource, collisionTick;
+    uint lifeCurve, materialMode; float sampleTint, metallic;
+    float3 colorMid; float middleSize;
+    float reflectionFocalPx, historyDt, historyDrag; uint historyAction;
+    uint gridFlags; float gridProgress, gridLineY, gridDiagonal;
 };
 
 Texture2D image : register(t0);
 Texture2D<float> depthImage : register(t1);
 TextureCube<float4> envCube : register(t2);
+TextureCube<float4> irradianceCube : register(t3);
+Texture2D<float2> brdfLut : register(t4);
 SamplerState linearSampler : register(s0);
+SamplerState panoramaSampler : register(s1);
 RWStructuredBuffer<GpuParticle> particles : register(u0);
 RWStructuredBuffer<SortEntry> keys : register(u1);
 RWStructuredBuffer<uint> bins : register(u2);
+struct Contact { float3 shift; float3 dv; };
+RWStructuredBuffer<Contact> history : register(u5);
+StructuredBuffer<Contact> retiringHistory : register(t5);
 
 float2 turn(float2 p, float a) {
     float s,c; sincos(a,s,c);
@@ -46,6 +56,11 @@ uint mixBits(uint x) {
     return x^(x>>16);
 }
 float random01(uint x) { return float(mixBits(x)>>8) * (1.0/16777216.0); }
+
+// Keep the angular increment precise even at the millionth sample.
+float goldenAngle(uint k, uint phase) {
+    return float((k*0x61c88647u+phase)>>8)*(SV_TWO_PI/16777216.0);
+}
 
 void finishParticle(uint id,GpuParticle pt) {
     float3 pos=pt.pos;
@@ -59,7 +74,11 @@ void finishParticle(uint id,GpuParticle pt) {
     if (sorted!=0) {
         SortEntry se;
         se.idx=id;
-        se.key=sv_depth_to_sort_key16(max(.01,focalPx+pos.z));
+        // Use all 16 radix bits around the emitter. Quantizing focalPx+z
+        // by its high float bits merged layers many pixels apart at 4K.
+        float extent=.5*depthRange+(sourceMode==3 ? radius : 0)+(sourceMode==0 ? .5*abs(lumaZ) : 0);
+        float z=pos.z/(max(1,extent)+abs(pos.z));
+        se.key=(uint)round(saturate(.5-.5*z)*65535);
         keys[id]=se;
     }
     if (graph!=0 && pt.alpha_wt>0 && all(pos.xy>=0) && all(pos.xy<canvas)) {
@@ -70,6 +89,15 @@ void finishParticle(uint id,GpuParticle pt) {
         uint rank=(uint)round(8188*dot(delta,delta));
         InterlockedMin(bins[cell.y*cols+cell.x],(rank<<20)|id);
     }
+}
+
+// Exact integral of the collision velocity under linear damping. Use a
+// series near zero to avoid cancellation in (1 - exp(-k dt)) / k.
+float contactTravel(float dt,float decay) {
+    float k=motion*(drag+attraction);
+    float x=k*dt;
+    if (x<.05) return dt*(1+x*(-.5+x*(1.0/6.0+x*(-1.0/24.0+x/120.0))));
+    return (1-decay)/max(k,1e-8);
 }
 
 [numthreads(256,1,1)]
@@ -86,16 +114,29 @@ void field_cs(uint id : SV_DispatchThreadID) {
         life=min(life,cycle);
         float birth=floor(float(id)/batch)*batch/rate;
         float t=clockSec-birth;
-        age=t<0 ? -1 : frac(t/cycle)*cycle;
+        // Offset within a slot's current emission cycle without subtracting
+        // the birth time from a large timestamp before division.
+        float phase=fmod(clockSec,cycle)-birth;
+        age=t<0 ? -1 : (phase<0 ? phase+cycle : phase);
     } else {
         float t=clockSec-stagger*(floor(float(id)/batch)*batch/float(count));
-        age=t<0 ? -1 : frac(t/life)*life;
+        age=t<0 ? -1 : t;
     }
     float u=saturate(age/life);
     float alpha=(age>=0 && age<life) ? opacity*(1-jitterAlpha*j.y) : 0;
     if (fadeIn>0) alpha*=smoothstep(0,fadeIn,u);
     if (fadeOut>0) alpha*=1-smoothstep(1-fadeOut,1,u);
-    float3 rgb=lerp(colorA,colorB,u);
+    float4 startKey=float4(colorA,1), endKey=float4(colorB,endSize);
+    float phase=u;
+    if (lifeCurve>=2) {
+        float4 midpoint=float4(colorMid,middleSize);
+        if (u<.5) endKey=midpoint;
+        else startKey=midpoint;
+        phase=2*u-(u>=.5 ? 1 : 0);
+    }
+    if ((lifeCurve&1u)!=0) phase=phase*phase*(3-2*phase);
+    float4 lifeStyle=lerp(startKey,endKey,phase);
+    float3 rgb=lifeStyle.rgb;
     float3 pos=float3(0,0,(r.z-.5)*depthRange);
     float2 xy=2*r.xy-1;
     float f=(id+.5)/count;
@@ -114,6 +155,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
         float4 sampleColor=image.SampleLevel(linearSampler,uv,0);
         rgb=clamp(sampleColor.rgb/max(sampleColor.a,1e-5),0,64);
         float y=dot(rgb,float3(.2126,.7152,.0722));
+        rgb=lerp(rgb,lifeStyle.rgb,sampleTint);
         float coverage=binaryAlpha!=0 ? step(.5,sampleColor.a) : saturate(sampleColor.a);
         alpha*=y>=threshold ? coverage : 0;
         sizeFactor=1+lumaSize*(2*saturate(y)-1);
@@ -122,7 +164,7 @@ void field_cs(uint id : SV_DispatchThreadID) {
     } else if (sourceMode==2) pos.xy=xy*radius;
     else if (sourceMode==3) {
         float z=f*2-1;
-        pos+=radius*float3(turn(float2(sqrt(saturate(1-z*z)),0),id*2.39996323),z);
+        pos+=radius*float3(turn(float2(sqrt(saturate(1-z*z)),0),goldenAngle(id,0)),z);
     } else if (sourceMode==4) pos.xy=turn(float2(radius,0),SV_TWO_PI*f);
     else if (sourceMode==5) pos.x=(2*f-1)*radius;
     else if (sourceMode==6) pos.xy=xy*.5*canvas;
@@ -159,11 +201,36 @@ void field_cs(uint id : SV_DispatchThreadID) {
     pt.pos=pos; pt.vel=float3(vel*scale*motion,0);
     pt.life=life; pt.age=age;
     pt.color_rgb=rgb*gain;
-    pt.size=diameter*sizeFactor*lerp(1,endSize,u)*max(0,1+jitterSize*(2*j.w-1))*scale;
+    pt.size=diameter*sizeFactor*lifeStyle.w*max(0,1+jitterSize*(2*j.w-1))*scale;
     pt.col_seed=rotation*max(age,0)+jitterRot*r.z*SV_TWO_PI;
     pt.alpha_wt=saturate(alpha);
     if (collisionSteps!=0) {
-        pt.pos-=pt.vel*min(max(age,0),stepSec*collisionSteps);
+        // Integrate only the collision residual. The emitter, force field and
+        // source samples remain at their analytic values even after a seek.
+        Contact old=(Contact)0;
+        if (historyAction!=0 && age>=historyDt && age<life && pt.alpha_wt>0) {
+            // A checkpoint rotates buffers. The previous residual is the
+            // immutable input and this dispatch fills the new live buffer.
+            if (historyAction==4) old=retiringHistory[id];
+            else old=history[id];
+            if (historyAction==3) {
+                // Blend only the preview, never feed it back into either solver.
+                // The grid pass is separate, so its progress slot is free here.
+                Contact before=retiringHistory[id];
+                old.shift=lerp(before.shift,old.shift,gridProgress);
+                old.dv=lerp(before.dv,old.dv,gridProgress);
+            }
+        }
+        pt.pos+=old.shift;
+        if (historyAction==2 || historyAction==3) {
+            pt.pos+=old.dv*contactTravel(historyDt,historyDrag);
+            pt.vel+=old.dv*historyDrag;
+            finishParticle(id,pt);
+            return;
+        }
+        pt.vel+=old.dv;
+        pt.pos-=float3(vel*scale*motion,0)*min(max(age,0),historyDt);
+        history[id]=old;
         particles[id]=pt;
         return;
     }
@@ -180,23 +247,137 @@ struct FieldVertex {
     float4 color : TEXCOORD1;
     float distanceZ : TEXCOORD2;
     float3 normal : TEXCOORD3;
+    float lifeFraction : TEXCOORD4;
 };
 
-float4 project(float2 px,float z) {
-    return float4(px/canvas*float2(2,-2)+float2(-1,1),z/(1+z),1);
+float materialAge(GpuParticle p) {
+    float t=saturate(p.age/max(p.life,1e-6));
+    return (lifeCurve&1u)!=0 ? t*t*(3-2*t) : t;
 }
 
-FieldVertex field_vs(uint v : SV_VertexID, uint inst : SV_InstanceID) {
-    FieldVertex o=(FieldVertex)0;
-    o.position=float4(2,2,2,1);
-    static const float2 corners[6]={float2(-1,-1),float2(1,-1),float2(1,1),
-                                    float2(-1,-1),float2(1,1),float2(-1,1)};
-    float2 uv=corners[v];
+float4 project(float2 px,float z) {
+    // A reciprocal lets D32_FLOAT retain precision far away. Rasterization
+    // interpolates 1/z for sloping faces, matching a perspective mesh.
+    return float4(px/canvas*float2(2,-2)+float2(-1,1),1e-4/z,1);
+}
+
+// GetColor samples both ends of each axis. Its grid has (cols+1)*(rows+1)
+// vertices, independently of the dynamic field's screen-space cell bins.
+struct GridVertex { float4 p:SV_Position; float4 color:COLOR0; };
+
+float4 gridColor(uint2 id) {
+    uint2 pixel=id*(uint2(canvas)-1u)/uint2(cols,rows);
+    float4 s=image.Load(int3(pixel,0));
+    s.rgb=clamp(s.rgb/max(s.a,1e-5),0,64);
+    s.a=binaryAlpha!=0 ? step(.5,s.a) : saturate(s.a);
+    return s;
+}
+
+GridVertex grid_vs(uint v:SV_VertexID,uint inst:SV_InstanceID) {
+    GridVertex o=(GridVertex)0;
+    o.p=float4(2,2,2,1);
+    uint n=passId==0 ? 1u : (passId==1 ? 5u : 2u);
+    uint cell=inst/n, side=inst%n;
+    uint nx=cols+(passId==0 ? 1u : 0u);
+    uint2 a=uint2(cell%nx,cell/nx);
+    float2 spacing=canvas*sampleScale/float2(cols,rows);
+    float2 pos=(float2(a)-.5*float2(cols,rows))*spacing;
+    bool right=v==1 || v==2 || v==4;
+    bool bottom=v==2 || v>=4;
+    float2 corner=float2(right?1:-1,bottom?1:-1);
     if (passId==0) {
-        uint id=sorted!=0 ? order[inst].idx : inst;
-        if (id>=count) return o;
+        float4 s=gridColor(a);
+        if ((gridFlags&4u)==0) {
+            // Match the twelve-triangle fan used by Draw(Mein).
+            uint k=(v/3u+(v%3u==2u ? 1u : 0u))%12u;
+            corner=v%3u==0u ? float2(0,0) : turn(float2(1,0),k*(SV_TWO_PI/12));
+        }
+        pos+=.5*diameter*corner;
+        o.color=float4(s.rgb,1)*(s.a*opacity);
+    } else if (passId==1) {
+        if ((side==3 && a.x!=0) || (side==4 && a.y+1!=rows)) return o;
+        bool gradient=(gridFlags&2u)!=0;
+        bool odd=(a.y&1u)!=0;
+        uint2 b=a+uint2(1,0), d=a+uint2(0,1), c=a+uint2(1,1);
+        uint2 start=a, finish=b;
+        float width=lineWidth;
+        if (side==1) { start=b; finish=c; width=gridLineY; }
+        if (side==2) {
+            start=odd ? a : (gradient ? d : b);
+            finish=odd ? c : (gradient ? b : d);
+            width=gridDiagonal;
+        }
+        if (side==3) { finish=d; width=gridLineY; }
+        if (side==4) { start=d; finish=c; }
+        if (width<=0) return o;
+        bool reversed=odd && side<2;
+        if (reversed) { uint2 tmp=start; start=finish; finish=tmp; }
+        float4 s=gridColor(start), e=gridColor(finish);
+        if (s.a<=0 || e.a<=0) return o;
+        float2 delta=(float2(finish)-float2(start))*spacing;
+        float len=length(delta);
+        if (len<1e-5) return o;
+        float t=right ? gridProgress : 0;
+        pos+=(float2(start)-float2(a))*spacing+delta*t+float2(-delta.y,delta.x)*(.5*corner.y*width/len);
+        float4 color=gradient ? lerp(s,e,t) : float4(reversed ? e.rgb : s.rgb,s.a*e.a);
+        o.color=float4(color.rgb,1)*(lineAlpha*color.a);
+    } else {
+        bool tri=(gridFlags&8u)!=0;
+        bool alternate=tri && (a.y&1u)==0;
+        float4 sa=gridColor(a), sb=gridColor(a+uint2(1,0));
+        float4 sc=gridColor(a+uint2(1,1)), sd=gridColor(a+uint2(0,1));
+        uint k;
+        float mask;
+        if (alternate) {
+            k=side==0 ? (v==2 ? 3u : v) : v+1u;
+            mask=sb.a*sd.a*(side==0 ? sa.a : sc.a);
+        } else {
+            k=side==0 || v==0 ? v : v+1u;
+            mask=sa.a*sc.a*(tri ? (side==0 ? sb.a : sd.a) : sb.a*sd.a);
+        }
+        pos+=float2(k==1 || k==2 ? 1 : 0,k>=2 ? 1 : 0)*spacing;
+        float3 rgb=k==0 ? sa.rgb : k==1 ? sb.rgb : k==2 ? sc.rgb : sd.rgb;
+        o.color=float4(rgb,1)*(mask*faceAlpha);
+    }
+    o.p=float4(pos*float2(2,-2)/(canvas+2*origin),0,1);
+    return o;
+}
+
+float4 grid_ps(GridVertex i):SV_Target { return i.color; }
+
+float3 viewPosition(float3 p) {
+    float d=max(1e-4,planeDepth+p.z*unitsPerPixel);
+    return float3((p.xy-.5*canvas)*float2(1,-1)*(d/max(reflectionFocalPx,1)), -d);
+}
+
+cbuffer ParticleView : register(b1) {
+    row_major float4x4 localToView, sceneProjection;
+    float2 viewport; float layerAlpha, sceneFocal;
+};
+
+float unprojectScale(float z) { return max(.1,1+z/focalPx); }
+
+float3 scenePosition(float3 p) {
+    float2 xy=(p.xy-.5*canvas)*unprojectScale(p.z);
+    float z=unitsPerPixel>0 ? p.z*unitsPerPixel*256 : p.z;
+    float3 view=mul(float4(xy,z,1),localToView).xyz;
+    if (planeDepth>0) view.z-=localToView[3].z+planeDepth;
+    return view;
+}
+
+float4 sceneClip(float3 view) {
+    return mul(float4(view,1),sceneProjection);
+}
+
+void buildFieldVertex(uint v, uint inst, bool scene, inout FieldVertex o) {
+    o.position=float4(2,2,2,1);
+    float2 uv=float2(v==1 || v==2 || v==4 ? 1 : -1,v==2 || v>=4 ? 1 : -1);
+    if (passId==0) {
+        uint id=inst;
+        [branch] if (sorted!=0) id=order[inst].idx;
+        if (id>=count) return;
         GpuParticle pt=stream[id];
-        if (pt.alpha_wt<=0 || pt.size<=0) return o;
+        if (pt.alpha_wt<=0 || pt.size<=0) return;
         float2 local=uv*(.5*pt.size);
         if (sprite==2) {
             float speedPx=length(pt.vel.xy);
@@ -204,80 +385,203 @@ FieldVertex field_vs(uint v : SV_VertexID, uint inst : SV_InstanceID) {
             local.x+=uv.x*min(speedPx*.015,pt.size*14);
             local=axis*local.x+float2(-axis.y,axis.x)*local.y;
         } else if (sprite==3) local.y*=canvas.y/canvas.x;
-        o.distanceZ=max(1e-4,planeDepth+pt.pos.z*unitsPerPixel);
-        o.position=project(pt.pos.xy+turn(local,pt.col_seed),o.distanceZ);
-        o.uv=uv; o.color=float4(pt.color_rgb,pt.alpha_wt);
-        return o;
+        local=turn(local,pt.col_seed);
+        o.lifeFraction=materialAge(pt);
+        if (scene) {
+            // Face the camera, without flattening the emitter or its depth.
+            float3 view=scenePosition(pt.pos);
+            float2 scale=float2(length(localToView[0].xyz),length(localToView[1].xyz))*unprojectScale(pt.pos.z);
+            view.xy+=local*float2(scale.x,-scale.y);
+            // Sphere depth in view units, separate from the projected sprite size.
+            if (sprite==0 && materialMode!=0) o.normal.z=.5*pt.size*min(scale.x,scale.y);
+            o.position=sceneClip(view);
+            o.distanceZ=-view.z;
+        } else {
+            o.distanceZ=max(1e-4,planeDepth+pt.pos.z*unitsPerPixel);
+            o.position=project(pt.pos.xy+local,o.distanceZ);
+        }
+        o.uv=sprite==0 ? turn(uv,pt.col_seed) : uv;
+        o.color=float4(pt.color_rgb,pt.alpha_wt);
+        return;
     }
     bool face=passId==2;
     uint cell=inst/(face?2u:3u);
     uint side=inst%(face?2u:3u);
-    if ((face || side!=1) && cell%cols==cols-1) return o;
-    if ((face || side!=0) && cell/cols==rows-1) return o;
+    if ((face || side!=1) && cell%cols==cols-1) return;
+    if ((face || side!=0) && cell/cols==rows-1) return;
     uint a=cell, b=cell+(side==0?1u:side==1?cols:cols+1), c=cell;
     if (face) {
         b=cell+(side==0?1u:cols+1);
         c=cell+(side==0?cols+1:cols);
     }
     uint ia=cells[a],ib=cells[b],ic=cells[c];
-    if (max(ia,max(ib,ic))==0xffffffffu) return o;
+    if (max(ia,max(ib,ic))==0xffffffffu) return;
     GpuParticle pa=stream[ia&0xfffffu],pb=stream[ib&0xfffffu],pc=stream[ic&0xfffffu];
     float3 ab=pb.pos-pa.pos;
     float len=length(ab.xy);
     float dist=length(ab);
     if (face) dist=max(dist,max(length(pc.pos-pa.pos),length(pc.pos-pb.pos)));
-    if (dist>=reach || len<.01) return o;
+    if (dist>=reach || len<.01) return;
     float coverage=1-smoothstep(.6*reach,reach,dist);
     if (face) {
         float3 n=cross(ab,pc.pos-pa.pos);
-        if (abs(n.z)<.1) return o;
-        n*=rsqrt(max(dot(n,n),1e-8))*sign(n.z);
+        if (scene) {
+            float3 av=scenePosition(pa.pos);
+            n=cross(scenePosition(pb.pos)-av,scenePosition(pc.pos)-av);
+            if (dot(n,n)<1e-18) return;
+            n=normalize(n)*(dot(n,av)>0 ? -1 : 1);
+        } else {
+            if (abs(n.z)<.1) return;
+            n*=rsqrt(max(dot(n,n),1e-8))*sign(n.z);
+        }
         float shine=specular*pow(saturate(dot(n,normalize(float3(-.25,.28,1)))),18);
         float3 rgb=v==0?pa.color_rgb:v==1?pb.color_rgb:pc.color_rgb;
         float3 corner=v==0?pa.pos:v==1?pb.pos:pc.pos;
-        o.normal=n*float3(-1,1,1);
-        o.distanceZ=max(1e-4,planeDepth+corner.z*unitsPerPixel);
-        o.position=project(corner.xy,o.distanceZ);
-        o.color=float4(rgb*(.35+.65*n.z)+shine,faceAlpha*coverage*min(pa.alpha_wt,min(pb.alpha_wt,pc.alpha_wt)));
+        o.normal=scene ? n : n*float3(-1,1,1);
+        float lambert=.35+.65*saturate(n.z);
+        if (envSource!=0 && max(reflectivity,basisX.w)>0) {
+            o.lifeFraction=v==0 ? materialAge(pa) : v==1 ? materialAge(pb) : materialAge(pc);
+            if (!scene) {
+                float3 originView=viewPosition(pa.pos);
+                float3 viewN=cross(viewPosition(pb.pos)-originView,viewPosition(pc.pos)-originView);
+                float lengthSquared=dot(viewN,viewN);
+                if (lengthSquared>1e-18)
+                    o.normal=viewN*rsqrt(lengthSquared)*(dot(viewN,originView)>0 ? -1 : 1);
+            }
+            if (materialMode!=0) o.uv=float2(lambert,shine);
+        }
+        if (scene) {
+            float3 view=scenePosition(corner);
+            o.position=sceneClip(view);
+            o.distanceZ=-view.z;
+        }
+        else {
+            o.distanceZ=max(1e-4,planeDepth+corner.z*unitsPerPixel);
+            o.position=project(corner.xy,o.distanceZ);
+        }
+        float3 shaded=o.uv.x>0 ? rgb : rgb*lambert+shine;
+        o.color=float4(shaded,faceAlpha*coverage*min(pa.alpha_wt,min(pb.alpha_wt,pc.alpha_wt)));
     } else {
-        float2 d=float2(-ab.y,ab.x)/len;
-        float2 q=uv.x<0 ? pa.pos.xy : pb.pos.xy;
-        o.distanceZ=max(1e-4,planeDepth+(uv.x<0?pa.pos.z:pb.pos.z)*unitsPerPixel);
-        o.position=project(q+d*uv.y*(lineWidth*.5+.5),o.distanceZ);
+        if (scene) {
+            float3 av=scenePosition(pa.pos),bv=scenePosition(pb.pos);
+            float2 axis=av.xy*bv.z-bv.xy*av.z;
+            float3 q=uv.x<0 ? av : bv;
+            float width=.5*lineWidth*length(localToView[0].xyz)+.5*abs(q.z)/sceneFocal;
+            q.xy+=float2(-axis.y,axis.x)*rsqrt(max(dot(axis,axis),1e-20))*uv.y*width;
+            o.position=sceneClip(q);
+            o.distanceZ=-q.z;
+        } else {
+            float2 d=float2(-ab.y,ab.x)/len;
+            float2 q=uv.x<0 ? pa.pos.xy : pb.pos.xy;
+            o.distanceZ=max(1e-4,planeDepth+(uv.x<0?pa.pos.z:pb.pos.z)*unitsPerPixel);
+            o.position=project(q+d*uv.y*(lineWidth*.5+.5),o.distanceZ);
+        }
         o.uv=uv;
         o.color=float4(uv.x<0 ? pa.color_rgb : pb.color_rgb,lineAlpha*coverage*min(pa.alpha_wt,pb.alpha_wt));
     }
+}
+
+FieldVertex field_vs(uint v : SV_VertexID, uint inst : SV_InstanceID) {
+    FieldVertex o=(FieldVertex)0;
+    buildFieldVertex(v,inst,false,o);
     return o;
 }
 
-float3 environment(float3 r) {
+FieldVertex field_scene_vs(uint v : SV_VertexID, uint inst : SV_InstanceID) {
+    FieldVertex o=(FieldVertex)0;
+    buildFieldVertex(v,inst,true,o);
+    return o;
+}
+
+float3 worldRay(float3 r) {
     float3 w=basisX.xyz*r.x+basisY.xyz*r.y+basisZ.xyz*r.z;
     w.xz=turn(w.xz,envYaw);
-    float3 radiance=float3(0,0,0);
-    if (envSource==1) {
-        radiance=envCube.SampleLevel(linearSampler,w,roughness*maxMip).rgb*lightGain;
+    return w;
+}
+
+float3 environment(float3 r, float rough) {
+    float3 w=worldRay(r);
+    float3 radiance=0;
+    if (envSource!=2) {
+        radiance=envCube.SampleLevel(linearSampler,w,rough*maxMip).rgb*lightGain;
     } else {
-    float lon=atan2(w.x,abs(w.z)+abs(w.x)<1e-6?1e-6:w.z);
-    float2 uv=float2(lon/SV_TWO_PI+.5,acos(clamp(w.y,-1,1))*2/SV_TWO_PI);
-    float2 d=roughness*roughness*float2(.06,.12);
-    float3 s=image.SampleLevel(linearSampler,uv,0).rgb*4;
-    [unroll] for (int j=0;j<4;++j) {
-        float2 q=uv+float2((j&1)?1:-1,(j&2)?1:-1)*d;
-        s+=image.SampleLevel(linearSampler,float2(frac(q.x),q.y),0).rgb;
-    }
-        radiance=s*.125;
+        float lon=atan2(w.x,abs(w.z)+abs(w.x)<1e-6?1e-6:w.z);
+        float2 uv=float2(lon/SV_TWO_PI+.5,acos(clamp(w.y,-1,1))*2/SV_TWO_PI);
+        // A dynamic panorama uses the mip footprint of a roughness-squared cone.
+        if (maxMip>0 || rough<=0) {
+            float lod=max(0,maxMip-2+log2(max(1e-6,rough*rough)));
+            radiance=image.SampleLevel(panoramaSampler,uv,lod).rgb;
+        } else {
+            float2 d=rough*rough*float2(.06,.12);
+            float3 s=image.SampleLevel(panoramaSampler,uv,0).rgb*4;
+            [unroll] for (int j=0;j<4;++j) {
+                float2 q=uv+float2((j&1)?1:-1,(j&2)?1:-1)*d;
+                s+=image.SampleLevel(panoramaSampler,q,0).rgb;
+            }
+            radiance=s*.125;
+        }
     }
     return radiance;
 }
 
-float4 field_ps(FieldVertex i) : SV_Target {
+float3 shadeMaterial(float3 rgb,float3 n,float3 v,float3 radiance,float rough,float metal) {
+    float nv=saturate(dot(n,v));
+    float3 irradiance=0;
+    float2 dfg=0;
+    if (envSource==3) {
+        irradiance=irradianceCube.SampleLevel(linearSampler,worldRay(n),0).rgb*lightGain;
+        dfg=brdfLut.SampleLevel(linearSampler,float2(nv,rough),0);
+    } else {
+        irradiance=environment(n,1);
+        // Analytic split-sum fit when the scene has no integrated BRDF lookup.
+        float4 p=rough*float4(-1,-.0275,-.572,.022)+float4(1,.0425,1.04,-.04);
+        float a=min(p.x*p.x,exp2(-9.28*nv))*p.x+p.y;
+        dfg=saturate(float2(-1.04,1.04)*a+p.zw);
+    }
+    float3 albedo=saturate(rgb/max(gain,1e-5));
+    float3 f0=lerp(float3(.04,.04,.04),albedo,metal);
+    float3 singleScatter=saturate(f0*dfg.x+dfg.y);
+    float missing=1-clamp(dfg.x+dfg.y,.05,1);
+    float3 avg=f0+(1-f0)/21;
+    float3 multi=singleScatter*avg*missing/max(1-missing*avg,1e-4);
+    float3 diffuse=albedo*(1-metal)*max(1-singleScatter-multi,0);
+    float facetStrength=passId==2 ? specular*4 : 1;
+    return gain*(diffuse*irradiance+facetStrength*(singleScatter*radiance+multi*irradiance));
+}
+
+float depthCoverage(float gap) {
+    return softness>0 ? smoothstep(-softness,softness,gap) : step(0,gap);
+}
+
+float4 shadeField(FieldVertex i, bool scene) {
     float4 c=i.color;
-    if (depthSource!=0) {
-        float d=depthImage.SampleLevel(linearSampler,i.position.xy/canvas,0);
-        if (depthSource==2) d=planeDepth*2*(1-saturate(d));
-        if (d>0 || depthSource==2) {
-            float gap=d+depthBias-i.distanceZ;
-            c.a*=softness>0 ? smoothstep(-softness,softness,gap) : step(0,gap);
+    if (!scene && depthSource!=0) {
+        float2 depthUV=i.position.xy/canvas;
+        float viewZ=1e-4/max(i.position.z,1e-20);
+        if (depthSource==2) {
+            float d=planeDepth*2*(1-saturate(depthImage.SampleLevel(linearSampler,depthUV,0)));
+            c.a*=depthCoverage(d+depthBias-viewZ);
+        } else {
+            // Compare before filtering. Blending background sentinel depth
+            // with a foreground edge would leak particles through geometry.
+            uint w,h;
+            depthImage.GetDimensions(w,h);
+            [branch] if (all(float2(w,h)==canvas)) {
+                float d=depthImage.Load(int3(int2(i.position.xy),0));
+                c.a*=d>0 ? depthCoverage(d+depthBias-viewZ) : 1;
+            } else {
+                float2 q=depthUV*float2(w,h)-.5;
+                int2 hi=int2(w,h)-1;
+                int2 p=int2(floor(q));
+                float2 t=frac(q);
+                float4 covered;
+                [unroll] for (int k=0;k<4;++k) {
+                    int2 tap=clamp(p+int2(k&1,k>>1),int2(0,0),hi);
+                    float d=depthImage.Load(int3(tap,0));
+                    covered[k]=d>0 ? depthCoverage(d+depthBias-viewZ) : 1;
+                }
+                c.a*=lerp(lerp(covered.x,covered.y,t.x),lerp(covered.z,covered.w,t.x),t.y);
+            }
         }
     }
     if (passId==1) {
@@ -292,92 +596,542 @@ float4 field_ps(FieldVertex i) : SV_Target {
         else c.a*=saturate(.5+(1-r2)/max(fwidth(r2),1e-4));
     }
     if (depthMode>=2) clip(c.a-1e-4);
-    if (envSource!=0 && reflectivity>0 && passId!=1) {
+    float3 material=lerp(float3(reflectivity,roughness,metallic),float3(basisX.w,basisY.w,basisZ.w),i.lifeFraction);
+    bool litFace=passId==2 && i.uv.x>0;
+    float3 base=litFace ? c.rgb*i.uv.x+i.uv.y : c.rgb;
+    if (envSource!=0 && material.x>0 && passId!=1 && c.a>0) {
         float2 uv=i.uv*float2(1,-1);
         float3 n=passId==2 ? i.normal : normalize(float3(uv,sqrt(saturate(1-dot(uv,uv)))));
-        float3 v=normalize(float3((.5*canvas-i.position.xy)*float2(1,-1),focalPx));
-        float f=reflectivity+(1-reflectivity)*pow(1-saturate(dot(n,v)),5);
-        c.rgb=lerp(c.rgb,clamp(environment(reflect(-v,n)),0,256),f);
-    }
+        if (materialMode!=0 && passId==0 && sprite==3) n=float3(0,0,1);
+        float2 center=.5*(scene ? viewport : canvas);
+        float3 v=normalize(float3((center-i.position.xy)*float2(1,-1),scene ? sceneFocal : max(reflectionFocalPx,1)));
+        float3 radiance=clamp(environment(reflect(-v,n),material.y),0,256);
+        if (materialMode!=0) {
+            c.rgb=lerp(base,clamp(shadeMaterial(c.rgb,n,v,radiance,material.y,material.z),0,256),material.x);
+        } else {
+            float f=material.x+(1-material.x)*pow(1-saturate(dot(n,v)),5);
+            c.rgb=lerp(c.rgb,radiance,f);
+        }
+    } else c.rgb=base;
     return float4(c.rgb*c.a,c.a);
 }
 
-// Collision passes read the same projected xyz positions. Each bucket keeps the
-// four lowest IDs regardless of insertion order, bounding work in dense stacks.
-struct Contact { float3 shift; float3 dv; };
+float4 field_ps(FieldVertex i) : SV_Target0 {
+    return shadeField(i,false);
+}
+
+// Matches Mesh3D's oit_lists.hlsli. A negative stored depth identifies
+// particle fragments for replay. Capacity is at most 2^23 nodes.
+struct ParticleNode { float4 rgba; float depth; uint next; };
+cbuffer ParticleTile : register(b5) {
+    uint2 tileOrigin, tileExtent;
+    uint tileSamples, tileCapacity;
+    uint2 tileFlags;
+};
+RWStructuredBuffer<uint> particleHeads : register(u0);
+RWStructuredBuffer<ParticleNode> particleNodes : register(u1);
+
+[earlydepthstencil]
+void field_scene_ps(FieldVertex i, uint sampleId : SV_SampleIndex) {
+    float4 c=shadeField(i,true)*layerAlpha;
+    if (c.a<=0 || !all(isfinite(c)) || !isfinite(i.distanceZ)) return;
+    uint2 pixel=uint2(i.position.xy)-tileOrigin;
+    if (any(pixel>=tileExtent)) return;
+    uint slot;
+    InterlockedAdd(particleHeads[0],1,slot);
+    if (slot>=tileCapacity) return;
+    ParticleNode node;
+    node.rgba=float4(c.rgb,depthMode==4 ? 0 : c.a);
+    float sphereZ=passId==0 ? i.normal.z*sqrt(saturate(1-dot(i.uv,i.uv))) : 0;
+    node.depth=-max(1e-5,i.distanceZ-sphereZ-depthBias);
+    uint head=1+(pixel.y*tileExtent.x+pixel.x)*tileSamples+sampleId;
+    InterlockedExchange(particleHeads[head],slot+1,node.next);
+    uint fade=softness>0 ? (uint)clamp(round((log2(max(softness,1e-6))+11)*16)+1,1,255) : 0;
+    node.next|=fade<<24;
+    particleNodes[slot]=node;
+}
+
+float4 field_overlay_ps(FieldVertex i, out float4 foreground : SV_Target1) : SV_Target0 {
+    float4 c=field_ps(i);
+    foreground=float4(c.rgb,depthMode==4 ? 0 : c.a);
+    return c;
+}
+
+// Header (peak, groups, pile flags, tails), ranges, groups, degrees, tail ids.
 RWStructuredBuffer<uint> buckets : register(u3);
-RWStructuredBuffer<Contact> impulses : register(u4);
+RWByteAddressBuffer contactArgs : register(u6);
+struct Proposal {
+    float3 shift;
+    float3 dv;
+    uint cursor;
+};
+RWStructuredBuffer<Proposal> impulses : register(u4);
+static const uint NO_CELL=0xffffffu;
+static const uint DONE=0xffffffffu;
+static const uint CONTACT_PAGE=64u;
+static const uint TAIL_PAGES=13u;
+static const uint DIRECT_LIMIT=256u;
+static const uint PILE_LIMIT=1024u;
+
+bool volumeContacts() { return (gridFlags & 0x80000000u)!=0; } // kContactVolume
 int3 cellAt(float3 p) { return (int3)floor(p/(2*radiusPx)); }
-uint bucket(int3 cell) {
+uint cellHash(int3 cell) {
     uint3 c=asuint(cell);
-    return (mixBits(c.x*73856093u ^ c.y*19349663u ^ c.z*83492791u)&hashMask)*4;
+    uint h=mixBits(c.x*73856093u + c.y*19349663u + c.z*83492791u);
+    // Neighbors differ modulo four on at least one axis. A query can therefore
+    // visit each range at most once, even when distant cells share a hash.
+    uint xy=(c.x&3u)|((c.y&3u)<<2);
+    if (!volumeContacts()) return ((h&~15u)|xy)&hashMask;
+    return ((h&~63u)|xy|((c.z&3u)<<4))&hashMask;
+}
+uint queueBase() { return 4u+2u*(hashMask+1u); }
+uint degreeBase(uint id) { return queueBase()+2*((count+255u)>>8)+2*id; }
+uint tailBins() { return degreeBase(count)+count; }
+// Two ranges of at least 64 entries cannot start in the same 64-slot block.
+uint splitBase(uint first) { return tailBins()+2u*TAIL_PAGES+((first>>6)<<3); }
+
+// 4096, 4096, 8192, ... 131072, 131072, ... candidates. The group
+// handles at most 512 iterations per lane even for a million neighbors.
+uint tailPageSize(uint page) { return 4096u<<min(5u,max(1u,page)-1u); }
+uint lastTailPage(uint total) {
+    uint chunk=(total-DIRECT_LIMIT-1u)>>12;
+    if (chunk==0u) return 0u;
+    if (chunk<32u) return 1u+(uint)firstbithigh(chunk);
+    return 5u+(chunk>>5);
+}
+uint2 readDegree(uint id) {
+    uint i=degreeBase(id);
+    return uint2(buckets[i],buckets[i+1]);
+}
+void writeDegree(uint id,uint2 degree) {
+    uint i=degreeBase(id);
+    buckets[i]=degree.x;
+    buckets[i+1]=degree.y;
+}
+
+float3 releaseAxis(uint id) {
+    uint h=mixBits(id^seed);
+    float z=volumeContacts() ? 2*random01(h+1)-1 : 0;
+    return float3(turn(float2(sqrt(saturate(1-z*z)),0),random01(h)*SV_TWO_PI),z);
+}
+
+// Pass 0/1 counts overlapping and closing contacts. Pass 2 applies the same
+// symmetric weight to both ends of an edge. Each row sums to at most one,
+// so a simultaneous update is a convex combination of pair solutions.
+void resolveContact(uint id,uint other,GpuParticle p,GpuParticle b,inout Proposal acc,inout uint2 degree) {
+    float diameterContact=2*radiusPx;
+    float3 d=p.pos-b.pos;
+    float d2=dot(d,d);
+    if (d2>=diameterContact*diameterContact) return;
+    float3 rel=p.vel-b.vel;
+    float3 n=d;
+    if (d2<1e-10) {
+        // At an emitter's birth many particles have identical velocities.
+        // Their normal cannot contribute a closing contact in the count pass.
+        if (passId!=2 && all(rel==0)) { degree.x++; return; }
+        // Coherent directions let coincident piles separate instead of
+        // cancelling independent random pair normals as density increases.
+        n=releaseAxis(id)-releaseAxis(other);
+        if (dot(n,n)<1e-10) n=float3(id<other ? -1 : 1,0,0);
+    }
+    float closing=dot(rel,n);
+    if (passId!=2) {
+        degree.x++;
+        if (closing<0) degree.y++;
+        return;
+    }
+    float len=sqrt(d2);
+    float invLen=rsqrt(max(dot(n,n),1e-10));
+    n*=invLen;
+    float2 weight=rcp(float2(max(uint2(1,1),max(degree,readDegree(other)))));
+    acc.shift+=(.5*(diameterContact-len)*weight.x)*n;
+    if (closing<0) {
+        float normalV=closing*invLen;
+        float3 tangentV=rel-n*normalV;
+        float j=-.5*(1+restitution)*normalV;
+        float fj=min(.5,friction*j*rsqrt(max(dot(tangentV,tangentV),1e-10)));
+        acc.dv+=weight.y*(j*n-fj*tangentV);
+    }
+}
+
+bool participates(GpuParticle p) {
+    return p.alpha_wt>0 && p.age>=(collisionSteps-iteration-1)*stepSec;
+}
+
+// A single workgroup is cheaper than the radix pipeline for small emitters.
+void directContacts(uint id) {
+    GpuParticle p=particles[id];
+    Proposal acc=(Proposal)0;
+    acc.cursor=DONE;
+    uint2 degree=uint2(0,0);
+    if (passId==2) degree=readDegree(id);
+    if (participates(p) && (passId!=2 || degree.x>0)) {
+        [loop] for (uint other=0;other<count;++other) {
+            if (id==other) continue;
+            GpuParticle b=particles[other];
+            if (participates(b)) resolveContact(id,other,p,b,acc,degree);
+        }
+    }
+    if (passId==2) impulses[id]=acc;
+    else writeDegree(id,degree);
+}
+
+int3 subcellAt(float3 p) {
+    float3 q=p/(2*radiusPx);
+    return (int3)floor(q)*2+(int3)step(.5,frac(q));
 }
 
 [numthreads(256,1,1)]
 void field_hash(uint id:SV_DispatchThreadID) {
     if (id>=count) return;
-    GpuParticle p=particles[id];
-    if (p.alpha_wt<=0 || p.age<(collisionSteps-iteration-1)*stepSec) return;
-    uint start=bucket(cellAt(p.pos));
-    uint incoming=id;
-    [unroll] for(uint k=0;k<4;++k) {
-        uint prior;
-        InterlockedMin(buckets[start+k],incoming,prior);
-        incoming=max(prior,incoming);
-        if(incoming==0xffffffffu) break;
+    // A dense bucket containing spatial aliases gets a stable lexicographic
+    // radix sort by the complete signed coordinates, one axis at a time.
+    if (passId>=3) {
+        SortEntry sorted=keys[id];
+        bool inactive=sorted.key==(passId==3 ? NO_CELL : DONE);
+        int3 c=subcellAt(impulses[sorted.idx].shift);
+        int coordinate=passId==3 ? c.x : passId==4 ? c.y : c.z;
+        sorted.key=inactive ? DONE : (asuint(coordinate)^0x80000000u);
+        keys[id]=sorted;
+        return;
     }
+    GpuParticle p=particles[id];
+    SortEntry e;
+    e.idx=id;
+    e.key=NO_CELL;
+    if (participates(p)) {
+        float3 q=p.pos/(2*radiusPx);
+        uint3 hi=(uint3)step(.5,frac(q));
+        e.key=(cellHash((int3)floor(q))<<3)|hi.x|(hi.y<<1)|(hi.z<<2);
+    }
+    keys[id]=e;
+}
+
+uint lowerCell(uint first,uint last,uint key) {
+    [loop] while (first<last) {
+        uint mid=(first+last)>>1;
+        if (keys[mid].key<key) first=mid+1;
+        else last=mid;
+    }
+    return first;
+}
+
+uint coordinateBound(uint first,uint last,int3 key,bool upper) {
+    [loop] while (first<last) {
+        uint mid=(first+last)>>1;
+        SortEntry e=keys[mid];
+        int3 c=subcellAt(impulses[e.idx].shift);
+        bool less=c.z!=key.z ? c.z<key.z : c.y!=key.y ? c.y<key.y : c.x<key.x;
+        if (e.key!=DONE && (less || (upper && all(c==key)))) first=mid+1;
+        else last=mid;
+    }
+    return first;
+}
+
+// Every run longer than PILE_LIMIT contains an aligned pivot on at least
+// one side of each member. Share its bounds via the unused tail queue.
+void pileInterval(uint tile) {
+    uint pivot=tile<<8;
+    if (pivot>=count) return;
+    SortEntry e=keys[pivot];
+    bool aliases=(buckets[2]&2u)!=0;
+    if (e.key==(aliases ? DONE : NO_CELL)) return;
+    uint first,last;
+    if (aliases) {
+        int3 c=subcellAt(impulses[e.idx].shift);
+        first=coordinateBound(0,pivot,c,false);
+        last=coordinateBound(pivot+1,count,c,true);
+    } else {
+        first=lowerCell(0,pivot,e.key);
+        last=lowerCell(pivot+1,count,e.key+1);
+    }
+    if (last-first<=PILE_LIMIT) return;
+    uint dst=degreeBase(count)+2u*tile;
+    buckets[dst]=first;
+    buckets[dst+1]=last;
 }
 
 [numthreads(256,1,1)]
-void field_contact(uint id:SV_DispatchThreadID) {
-    if(id>=count) return;
+void field_ranges(uint i:SV_DispatchThreadID) {
+    if (passId>=3) { pileInterval(i); return; }
+    if (i>=count) return;
+    uint key=keys[i].key;
+    if (key==NO_CELL) return;
+    uint prevKey=NO_CELL,nextKey=NO_CELL;
+    if (i>0) prevKey=keys[i-1].key;
+    if (i+1<count) nextKey=keys[i+1].key;
+    if (passId==0) {
+        if (key!=nextKey && i>=PILE_LIMIT) {
+            if (keys[i-PILE_LIMIT].key==key) InterlockedOr(buckets[2],1u);
+        } else if (nextKey==key) {
+            uint offset=PILE_LIMIT/2;
+            if (keys[max(i,offset)-offset].key==key && i>=offset ||
+                keys[min(count-1,i+offset)].key==key && i+offset<count) {
+                if (any(cellAt(particles[keys[i].idx].pos)!=cellAt(particles[keys[i+1].idx].pos)))
+                    InterlockedOr(buckets[2],2u);
+            }
+        }
+    } else {
+        uint h=key>>3;
+        if ((prevKey>>3)!=h) {
+            buckets[4+2*h]=i;
+            if (i+63u<count && (keys[min(i+63u,count-1u)].key>>3)==h) {
+                uint splits=splitBase(i);
+                uint start=i;
+                uint limit=volumeContacts() ? 8u : 4u;
+                [loop] for (uint s=1u;s<limit;++s) {
+                    start=lowerCell(start,count,(h<<3)+s);
+                    buckets[splits+s]=start;
+                }
+            }
+        }
+        if ((nextKey>>3)!=h) buckets[5+2*h]=i+1;
+    }
+}
+
+// A subcell is only r wide: all occupants overlap even across its 3D diagonal.
+// Resolve singular emitter piles collectively, conserving the centroid with
+// opposite offsets. Rebuild the grid before computing any velocity impulses.
+[numthreads(256,1,1)]
+void field_spread(uint i:SV_DispatchThreadID) {
+    if (i>=count) return;
+    uint tile=i>>8;
+    uint src=degreeBase(count)+2u*tile;
+    uint first=buckets[src],last=buckets[src+1];
+    if (i>=last) {
+        if (((tile+1u)<<8)>=count) return;
+        first=buckets[src+2];
+        last=buckets[src+3];
+    }
+    if (i<first || i>=last) return;
+    SortEntry e=keys[i];
+    float3 base=impulses[e.idx].shift;
+    uint n=last-first;
+    if (n<=PILE_LIMIT) return;
+    uint rank=i-first,pairs=n>>1;
+    if (rank>=2*pairs) return;
+    uint mate=first+(rank<pairs ? rank+pairs : rank-pairs);
+    // Use immutable positions from the preceding pass. Never move a hash
+    // alias in response to a particle in a different physical subcell.
+    float3 other=impulses[keys[mate].idx].shift;
+    if (any(subcellAt(base)!=subcellAt(other))) return;
+    uint k=rank<pairs ? rank : rank-pairs;
+    bool volume=volumeContacts();
+    uint3 cell=asuint(subcellAt(base));
+    uint salt=mixBits(cell.x*73856093u+cell.y*19349663u+cell.z*83492791u+seed);
+    float z=volume ? 2*random01(k^salt)-1 : 0;
+    float a=goldenAngle(k,salt);
+    float3 dir=float3(turn(float2(sqrt(saturate(1-z*z)),0),a),z);
+    // Grow continuously above the all-pairs threshold. Retain substantial
+    // overlap here so the actual contact solver controls the separation.
+    float excess=float(n-PILE_LIMIT)*(float(k)+.5)/float(pairs);
+    float r=volume ? .32*pow(excess,1.0/3.0) : .16*sqrt(excess);
+    float3 delta=dir*(r*(rank<pairs ? 2*radiusPx : -2*radiusPx));
+    if (dot(delta,base-other)<0) delta=-delta;
+    particles[e.idx].pos=base+delta;
+    history[e.idx].shift+=delta;
+}
+
+uint mask4(bool4 occupied) {
+    uint4 bits=(uint4)occupied&1u;
+    return bits.x|(bits.y<<1)|(bits.z<<2)|(bits.w<<3);
+}
+
+// The low three radix bits already group half-cell AABBs along X/Y/Z.
+// Test their nearest points against the query sphere before loading particles.
+uint contactMask(float3 q,bool volume,float bound) {
+    float3 a=max(abs(q-.25)-.25,0);
+    float3 b=max(abs(q-.75)-.25,0);
+    a*=a;
+    b*=b;
+    float4 d=float4(a.x,b.x,a.x,b.x)+float4(a.y,a.y,b.y,b.y);
+    uint mask=mask4(d+a.z<=bound);
+    if (volume) mask|=mask4(d+b.z<=bound)<<4;
+    return mask;
+}
+
+void scanContacts(uint id, bool resume, uint left, uint lane, uint spacing,
+                  inout Proposal acc, inout uint2 degree, out uint total) {
+    total=0;
+    uint firstCell=0,nextSlot=0;
+    if (resume) {
+        firstCell=(acc.cursor>>21)&31u;
+        nextSlot=acc.cursor&0x1fffffu;
+        acc.cursor=DONE;
+    }
     GpuParticle p=particles[id];
-    Contact acc=(Contact)0;
-    if (p.alpha_wt<=0 || p.age<(collisionSteps-iteration-1)*stepSec) { impulses[id]=acc; return; }
     int3 home=cellAt(p.pos);
     float diameterContact=2*radiusPx;
-    float contacts=0;
-    int layers=(depthRange>0 || sourceMode==3 || (sourceMode==0 && lumaZ!=0)) ? 1 : 0;
-    [loop] for(int z=-layers;z<=layers;++z)
-    [loop] for(int y=-1;y<=1;++y)
-    [loop] for(int x=-1;x<=1;++x) {
-        int3 cell=home+int3(x,y,z);
-        uint start=bucket(cell);
-        [loop] for(uint k=0;k<4;++k) {
-            uint other=buckets[start+k];
-            if(other>=count) break;
-            if(other==id) continue;
-            GpuParticle b=particles[other];
-            float3 d=p.pos-b.pos;
-            float d2=dot(d,d);
-            if(d2>=diameterContact*diameterContact || any(cellAt(b.pos)!=cell)) continue;
-            float len=sqrt(d2);
-            float3 n;
-            if(len>1e-5) n=d/len;
-            else n=float3(turn(float2(id<other?1:-1,0),random01(id^other)*SV_TWO_PI),0);
-            float3 rel=p.vel-b.vel;
-            float normalV=dot(rel,n);
-            float3 tangentV=rel-n*normalV;
-            float j=-.5*(1+restitution)*min(normalV,0);
-            acc.shift+=.5*(diameterContact-len)*n;
-            acc.dv+=j*n-min(.5,friction*j/max(length(tangentV),1e-5))*tangentV;
-            contacts+=1;
+    float3 offset=p.pos/diameterContact-float3(home);
+    bool volume=volumeContacts();
+    float3 magnitude=abs(float3(home));
+    float bound=1.0001+1e-6*max(max(magnitude.x,magnitude.y),magnitude.z);
+    uint subCount=volume ? 8u : 4u;
+    [loop] for (uint c=firstCell;c<(volume ? 27u : 9u);++c) {
+        int3 delta=int3(int(c%3)-1,int(c/3%3)-1,volume ? int(c/9)-1 : 0);
+        float3 q=offset-float3(delta);
+        float3 gap=max(abs(.5-q)-.5,0);
+        if (dot(gap,gap)>bound) continue;
+        int3 cell=home+delta;
+        uint h=cellHash(cell);
+        uint begin=buckets[4+2*h],end=buckets[5+2*h];
+        if (begin==end) continue;
+        uint cursor=(resume && c==firstCell) ? nextSlot : begin;
+        uint full=(1u<<subCount)-1u;
+        uint mask=full;
+        if (end-begin>=64u) mask=contactMask(q,volume,bound);
+        [loop] while (mask!=0) {
+            // Merge adjacent subcells into a single span, retaining radix order.
+            uint first=begin,last=end;
+            if (mask!=full) {
+                uint lo=(uint)firstbitlow(mask);
+                uint hi=lo+(uint)firstbitlow(~(mask>>lo));
+                uint splits=splitBase(begin);
+                if (lo>0) first=buckets[splits+lo];
+                if (hi<subCount) last=buckets[splits+hi];
+                mask&=(0xffffffffu<<hi);
+            } else mask=0;
+            first=max(first,cursor);
+            if (first>=last) continue;
+            total+=last-first;
+            uint take=min(last-first,left);
+            left-=take;
+            uint stop=first+take;
+            [loop] for (uint k=first+lane;k<stop;k+=spacing) {
+                uint other=keys[k].idx;
+                if (other==id) continue;
+                // Neighbor hashes are distinct. A distant alias cannot pass
+                // the exact distance test, and no candidate is visited twice.
+                resolveContact(id,other,p,particles[other],acc,degree);
+            }
+            lane=(lane-take)&(spacing-1u);
+            // Only the first count page needs the remaining dispatch bound.
+            if (stop<last && acc.cursor==DONE) {
+                acc.cursor=(c<<21)|stop;
+                if (resume || passId==2) return;
+            }
         }
     }
-    float w=rcp(max(contacts,1));
-    acc.shift*=w;
-    acc.dv*=w;
+}
+
+void gatherContacts(uint i,bool resume,out uint total) {
+    total=0;
+    SortEntry e=keys[i];
+    uint id=e.idx;
+    Proposal acc=(Proposal)0;
+    acc.cursor=DONE;
+    if (resume) {
+        acc=impulses[id];
+        if (acc.cursor==DONE) return;
+        if (passId==1 && acc.shift.x>0) {
+            // First resume scatters each tail once. The degree pass has no
+            // displacements, so it can hold exact integer bin/rank pairs.
+            uint bin=(uint)acc.shift.x-1u;
+            uint rank=(uint)acc.shift.y;
+            uint base=buckets[tailBins()+TAIL_PAGES+bin];
+            buckets[degreeBase(count)+base+rank]=i;
+            acc.shift=0;
+        }
+    }
+    uint2 degree=uint2(0,0);
+    if (passId==2 || resume) degree=readDegree(id);
+    if (e.key!=NO_CELL && (passId!=2 || degree.x!=0))
+        scanContacts(id,resume,CONTACT_PAGE,0,1,acc,degree,total);
+    if (!resume && passId==1 && total>DIRECT_LIMIT) {
+        uint bin=lastTailPage(total),rank;
+        InterlockedAdd(buckets[tailBins()+bin],1u,rank);
+        acc.shift.xy=float2(bin+1u,rank);
+    }
+    if (passId!=2) writeDegree(id,degree);
     impulses[id]=acc;
+}
+
+[numthreads(256,1,1)]
+void field_contact(uint i:SV_DispatchThreadID) {
+    if (i>=count) return;
+    if (count<DIRECT_LIMIT) { directContacts(i); return; }
+    if (passId==0) {
+        // Dispatched only for a potential pile, before any coordinate sort.
+        uint id=keys[i].idx;
+        impulses[id].shift=particles[id].pos;
+        return;
+    }
+    uint total=0;
+    gatherContacts(i,false,total);
+    if (passId==2 || total<=CONTACT_PAGE) return;
+    uint groupId=i>>8,prior;
+    // A group is enqueued once. Its independent per-particle accumulators
+    // make the order of groups within the queue immaterial.
+    InterlockedMax(buckets[queueBase()+((count+255u)>>8)+groupId],total,prior);
+    if (total>prior) InterlockedMax(buckets[0],total);
+    if (prior==0) {
+        uint slot;
+        InterlockedAdd(buckets[1],1u,slot);
+        buckets[queueBase()+slot]=groupId;
+    }
+}
+
+// First schedule conditional radix passes. Once positions are final, reuse
+// these arguments for both the degree and impulse passes on the same grid.
+[numthreads(16,1,1)]
+void field_schedule(uint t:SV_GroupIndex) {
+    if (passId==0) {
+        if (t>=6u) return;
+        uint groups=(count+255u)>>8;
+        uint n=(t%3==0) ? groups : (t%3==1) ? (groups+15u)>>4 : 1u;
+        uint flags=buckets[2];
+        bool enabled=t<3u ? (flags&3u)==3u : (flags&1u)!=0;
+        contactArgs.Store3(12u*t,uint3(enabled ? n : 0u,1,1));
+        return;
+    }
+    uint peak=buckets[0];
+    if (t<3u) {
+        uint n=peak>(t+1u)*CONTACT_PAGE ? buckets[1] : 0u;
+        contactArgs.Store3(12u*t,uint3(n,1,1));
+    }
+    if (t>=TAIL_PAGES) return;
+    // Descending length order. Every later dispatch visits just the prefix
+    // of still-active queries without compacting the queue again.
+    uint prefix=0;
+    [unroll] for (uint p=0;p<TAIL_PAGES;++p)
+        if (p>t) prefix+=buckets[tailBins()+p];
+    buckets[tailBins()+TAIL_PAGES+t]=prefix;
+    uint tails=prefix+buckets[tailBins()+t];
+    if (t==0) buckets[3]=tails;
+    contactArgs.Store3(36u+12u*t,uint3(min(tails,1024u),max(1u,(tails+1023u)>>10),1));
+}
+
+[numthreads(256,1,1)]
+void field_continue(uint3 group:SV_GroupID,uint t:SV_GroupIndex) {
+    if (group.x>=buckets[1]) return;
+    uint i=(buckets[queueBase()+group.x]<<8)+t;
+    uint unused=0;
+    if (i<count) gatherContacts(i,true,unused);
 }
 
 [numthreads(256,1,1)]
 void field_advance(uint id:SV_DispatchThreadID) {
     if(id>=count) return;
     GpuParticle p=particles[id];
-    Contact a=impulses[id];
+    Proposal a=impulses[id];
     float dt=clamp(p.age-(collisionSteps-iteration-1)*stepSec,0,stepSec);
-    p.vel+=a.dv;
-    p.pos+=a.shift+p.vel*dt;
-    if(iteration+1==collisionSteps) finishParticle(id,p);
-    else particles[id]=p;
+    Contact carry=history[id];
+    float3 baseVelocity=p.vel-carry.dv;
+    if (any(a.shift!=0) || any(a.dv!=0) || any(carry.dv!=0)) {
+        float decay=historyDrag;
+        [branch] if (dt<stepSec) decay=exp(-motion*(drag+attraction)*dt);
+        float3 impulse=carry.dv+a.dv;
+        float3 move=a.shift+impulse*contactTravel(dt,decay);
+        carry.shift+=move;
+        carry.dv=impulse*decay;
+        history[id]=carry;
+        p.pos+=move;
+        p.vel=baseVelocity+carry.dv;
+    }
+    // The next field_cs reconstructs the final frame from the residual.
+    // Only intermediate substeps need the full particle stream.
+    if (iteration+1<collisionSteps) {
+        p.pos+=baseVelocity*dt;
+        particles[id]=p;
+    }
 }

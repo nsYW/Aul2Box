@@ -64,7 +64,11 @@ def check_panels():
         path = next(PACK.glob(f"@Aul2Box_{pack}.*"))
         entries = dict(verify.split_bundle(path.read_text(encoding="utf-8"), path.stem))
         assert all("--hidemenu" in entries[old] for old in legacy)
-        if pack == "Spectrum":
+        if pack == "LayerBus":
+            assert "--hidemenu" in entries[name]
+            moved = dict(verify.split_bundle((PACK / "@Aul2Box_Motion.anm2").read_text(encoding="utf-8"), "@Aul2Box_Motion"))
+            assert "--hidemenu" not in moved[name]
+        elif pack == "Spectrum":
             assert "--hidemenu" in entries[name]
             assert "--hidemenu" not in entries["音声ビジュアライザー"]
         else:

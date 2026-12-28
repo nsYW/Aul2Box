@@ -24,7 +24,7 @@ def native_functions():
             for method in re.findall(r'\{\s*L"(\w+)"\s*,', body):
                 assert (key, method) not in exports, (key, method)
                 exports[key, method] = cls
-    assert len(exports) == 302, f"Review native API changes ({len(exports)} registrations)"
+    assert len(exports) == 308, f"Review native API changes ({len(exports)} registrations)"
     return exports
 
 
@@ -74,6 +74,7 @@ def metadata():
         "capture_view": "view", "fluid_frame": "id, width, height, paired, multigrid",
         "classic_filter": "data, w, h, op, ...", "palette_quantize": "data, w, h, count, ...",
         "dispatch_status": "token",
+        "prepare_shader": "name, target, sources, constants, sampler, x, y, z",
     }
     out = [base, "", MARKER]
     for (_, method), cls in sorted(exports.items()):
@@ -186,4 +187,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     check(parser.parse_args().write)
-    print("24 common functions, 48 groups, 302 native methods covered exactly once")
+    print("24 common functions, 48 groups, 308 native methods covered exactly once")

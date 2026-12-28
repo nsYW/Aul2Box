@@ -61,8 +61,8 @@ local function safe_require(name)
     return nil
 end
 
-local jit         = safe_require("jit")
-local jit_opt     = safe_require("jit.opt")
+local jit         = raw_type(_G.jit)=="table" and _G.jit or safe_require("jit")
+local jit_opt     = raw_type(jit)=="table" and jit.opt or safe_require("jit.opt")
 local jit_util    = safe_require("jit.util")
 local jit_profile = safe_require("jit.profile")
 local ffi         = safe_require("ffi")
@@ -427,6 +427,7 @@ do
     local _caps_probed = false
     local _caps_mod_fn = nil
     local _plugin_cache = {}
+    local field_provider, field_supported, grid_supported, look_provider, look_supported
     local _caps_map = {
         core = false, gfx = false, perfopt = false, audio = false, mesh3d = false,
         smartfx = false, particlefx = false, compkit = false, colorio = false, textvec = false,
@@ -440,6 +441,8 @@ do
     end
 
     local function clear_plugin_cache()
+        field_provider, field_supported, grid_supported = nil, nil, nil
+        look_provider, look_supported = nil, nil
         if tclear then
             tclear(_plugin_cache)
         else
@@ -468,8 +471,9 @@ do
         return cached or nil
     end
 
-    local function resolve(name)
-        local loader = current_obj_module()
+    local function resolve(name, host)
+        local loader = host and host.module or current_obj_module()
+        if raw_type(loader) ~= "function" then return nil end
         sync_mod_fn(loader)
         local spec = KEY_TO_SPEC[name]
         if not spec then return lookup(loader, name) end
@@ -479,11 +483,359 @@ do
         return mod
     end
 
+    local render = {}
+    B.render = render
+    local targets = {
+        gfx="GfxCore::Dispatch", perfopt="PerfOpt::Dispatch", colorio="ColorIO::Dispatch",
+        textvec="TextVec::Dispatch", smartfx="SmartFX::Dispatch", compkit="CompKit::Dispatch",
+        mesh3d="Mesh3D::Dispatch", particlefx="ParticleFX::Dispatch"
+    }
+    function render.module(host, key)
+        if key == "audio" then
+            return resolve("AudioKit_Bridge", host) or resolve("audio", host)
+        end
+        return resolve(key, host)
+    end
+
+    -- get_capabilities also gathers live GPU metrics. Only cache the stable
+    -- feature flag, not the queue size, memory use or currently available depth.
+    function render.field(host, require_grid)
+        local mod = resolve("particlefx", host)
+        if not mod then return nil end
+        if field_provider ~= mod then
+            local ok, caps = pcall(mod.get_capabilities)
+            if not ok or raw_type(caps) ~= "table" then return nil end
+            field_provider, field_supported = mod, caps.has_particle_field == 1
+            grid_supported = caps.has_getcolor_grid == 1
+        end
+        return field_supported and (not require_grid or grid_supported) and mod or nil
+    end
+
+    local labels = {gfx="Lua::GfxCore",colorio="Lua::ColorIO",textvec="Lua::TextVec",
+        smartfx="Lua::SmartFX",mesh3d="Lua::Mesh3D",compkit="Lua::CompKit",
+        particlefx="Lua::ParticleFX",audio="Lua::AudioKit",perfopt="Lua::PerfOpt"}
+
+    function render.begin(host)
+        local meter = resolve("perfopt",host)
+        if meter and meter.qpc_us and meter.record_metric then
+            local ok,t = pcall(meter.qpc_us,1)
+            if ok and raw_type(t)=="number" and t>0 then return t end
+        end
+    end
+    function render.measure(host,key,start)
+        if not start then return end
+        local meter = resolve("perfopt",host)
+        if not meter then return end
+        local ok,t = pcall(meter.qpc_us,1)
+        if ok and raw_type(t)=="number" and t>=start then
+            pcall(meter.record_metric,labels[key],t-start,0,0,0)
+        end
+    end
+
+    function render.submit(host, key, mod, token, start, final)
+        local target = targets[key]
+        if not target or not mod or not host or raw_type(host.effect) ~= "function"
+            or raw_type(token) ~= "number" or not (token > 0 and token <= 2147483647) then return false end
+        -- Include marshaling and queue preparation, exclude synchronous host rendering.
+        if start then render.measure(host,key,start) end
+        -- Some hosts round track values to float. Every GPU bridge accepts the
+        -- exact decimal token alongside the numeric value.
+        local text
+        local owner=final and host.effect_id
+        if raw_type(owner)=="number" and owner>0 and owner<=9007199254740991 and owner%1==0 and token%1==0 then
+            text=str_format("%.0f@%.0f",token,owner)
+        else
+            text=tostring(token)
+        end
+        local ok = pcall(host.effect, target, "token", token, "token_str", text)
+        return B.check_dispatch(mod, token, ok)
+    end
+
+    -- Request native presentation of the existing object texture, once at
+    -- the end of a single-object script. The bridge owns the final-stack
+    -- and shared-group checks. A request is never proof of a native write.
+    local function request_present(host)
+        local id = host.effect_id
+        if raw_type(id) ~= "number" or not (id > 0 and id <= 9007199254740991 and id % 1 == 0)
+            or raw_type(host.effect) ~= "function" or raw_type(host.module) ~= "function"
+            or (host.index and host.index ~= 0) or (host.num and host.num ~= 1)
+            or (host.effect_layer and host.layer and host.effect_layer ~= host.layer) then return false end
+        if host.getinfo then
+            local filter = host.getinfo("filter")
+            if filter == true or filter == 1 then return false end
+        end
+        if host.getoption then
+            local drawn, multi = host.getoption("draw_state"), host.getoption("multi_object")
+            if drawn == true or drawn == 1 or multi == true or multi == 1
+                or host.getoption("drawtarget") ~= "framebuffer" then return false end
+        end
+        local gfx = resolve("gfx",host)
+        if not gfx or raw_type(gfx.dispatch_status) ~= "function" then return false end
+        -- Older dispatchers ignore this non-numeric command. No queued
+        -- token, readback or replacement draw on rejection.
+        return host.effect(targets.gfx, "token_str", "present@" .. str_format("%.0f",id)) ~= false
+    end
+    function render.present(host)
+        local ok, requested = pcall(request_present,host)
+        return ok and requested
+    end
+
+    -- Script2 resources belong to this invocation. Never retain a host table
+    -- or attempt a second pass after a confirmed native write.
+    local samplers={clip=1, clamp=2, loop=3, mirror=4, dot=5}
+    -- prepare_shader synchronously copies the arrays. Cache only descriptors,
+    -- never textures or caller tables. The cap also bounds animated cache names.
+    local empty_sources,empty_constants={},{}
+    local single_sources={object={"object"},tempbuffer={"tempbuffer"},
+                          framebuffer={"framebuffer"},random={"random"}}
+    local source_count=0
+    local function wrap_source(s)
+        local a=single_sources[s]
+        if a then return a end
+        a={s}
+        if source_count<64 and #s<=192 then
+            source_count=source_count+1
+            single_sources[s]=a
+        end
+        return a
+    end
+    local function shader(host,name,target,source,constants,mode,x,y,z,...)
+        if not mode or raw_type(host.effect)~="function" then return false end
+        local gfx=resolve("gfx",host)
+        local prepare=gfx and gfx.prepare_shader
+        if raw_type(prepare)~="function" or
+           raw_type(gfx.dispatch_status)~="function" then return false end
+        if not source then source=empty_sources elseif raw_type(source)=="string" then source=wrap_source(source) end
+        if raw_type(target)~="string" or raw_type(source)~="table" then return false end
+        local ok,token=pcall(prepare,name,target,source,constants or empty_constants,mode,x,y,z,...)
+        -- Pre-owner modules only accept eight arguments. Negotiate that
+        -- fallback before submitting, never resubmit after a dispatch.
+        if (not ok or raw_type(token)~="number" or token<=0) and select("#",...)==1 then
+            ok,token=pcall(prepare,name,target,source,constants or empty_constants,mode,x,y,z)
+        end
+        if not ok or raw_type(token)~="number" or token<=0 then return false end
+        return render.submit(host,"gfx",gfx,token)
+    end
+
+    function render.pixel(host,...)
+        local name,target,source,constants,blend,sampler=...
+        if (not blend or blend=="copy") and shader(host,name,target,source,constants,
+                sampler and samplers[sampler] or (not sampler and 0),0,0,0) then return true end
+        return host.pixelshader(...)
+    end
+
+    -- Explicit last write only. The native side rechecks the effect ID,
+    -- output type and all following effects before it touches the framebuffer.
+    function render.final_pixel(host,...)
+        local name,target,source,constants,blend,sampler=...
+        local id=host.effect_id
+        if target=="object" and raw_type(id)=="number" and id>0 and (not blend or blend=="copy") then
+            if shader(host,name,target,source,constants,
+                sampler and samplers[sampler] or (not sampler and 0),0,0,0,id) then return true end
+            return host.pixelshader(...)
+        end
+        return render.pixel(host,...)
+    end
+
+    -- The input is immutable until the final pass commits. Older modules
+    -- reject the extra arguments before touching any destination.
+    function render.iterate(host,name,dst,src,values,sampler,slot,steps)
+        return shader(host,name,dst,src,values,samplers[sampler],0,0,0,slot,steps)
+    end
+
+    -- In-place, single-input filters only. Each pass reads the previous result.
+    -- Older bridges can decline the whole batch before a per-pass fallback.
+    function render.feedback(host,name,values,sampler,slot,count,factor,final)
+        if count < 2 or count > 32 or count % 1 ~= 0 then return false end
+        local steps, value = {}, values[slot]
+        for i = 1, count do
+            steps[i] = value
+            value = value * factor
+        end
+        local owner = final and host.effect_id
+        if raw_type(owner)=="number" and owner>0 then
+            return shader(host,name,"object","object",values,samplers[sampler],0,0,0,slot,steps,owner)
+        end
+        return render.iterate(host,name,"object","object",values,sampler,slot,steps)
+    end
+
+    local jumps={}
+    function render.jump(host,name,dst,src,w,h,step,extra)
+        if step<1 or step>16384 or step%1~=0 then return false end
+        local key=extra and -step or step
+        local sequence=jumps[key]
+        if not sequence then
+            sequence={}
+            while step>=1 do
+                sequence[#sequence+1]=step
+                step=math_floor(step*.5)
+            end
+            if extra then sequence[#sequence+1]=1 end
+            if #sequence<2 then return false end
+            if math_abs(key)==2^(#sequence-(extra and 2 or 1)) then jumps[key]=sequence end
+        end
+        return render.iterate(host,name,dst,src,{w,h,sequence[1],0},"dot",3,sequence)
+    end
+
+    -- This call may terminate standard drawing. Never tag intermediate
+    -- histograms, multiple outputs or resources other than the object.
+    function render.final_compute(host,...)
+        local name,target,source,constants,x,y,z,sampler=...
+        if raw_type(target)=="table" and #target==1 then target=target[1] end
+        local id=host.effect_id
+        if target=="object" and raw_type(id)=="number" and id>0 then
+            if shader(host,name,target,source,constants,sampler and samplers[sampler] or
+                (not sampler and 0),x or 1,y or 1,z or 1,id) then return true end
+            return host.computeshader(...)
+        end
+        return render.compute(host,...)
+    end
+
+    function render.compute(host,...)
+        local name,target,source,constants,x,y,z,sampler=...
+        if raw_type(target)=="table" and #target==1 then target=target[1] end
+        if shader(host,name,target,source,constants,
+                sampler and samplers[sampler] or (not sampler and 0),x or 1,y or 1,z or 1) then return true end
+        return host.computeshader(...)
+    end
+
+    function render.quads(o, mode, data, w, h, nx, ny, size)
+        local mod = resolve("gfx", o)
+        if not mod or raw_type(mod.prepare_quads) ~= "function" or raw_type(o.effect) ~= "function" then return false end
+        local start = render.begin(o)
+        local ok, token = pcall(mod.prepare_quads, mode, data, w, h, nx or 0, ny or 0, size or 0)
+        if not ok then return false end
+        if token == -1 then
+            if mode ~= 1 then o.alpha = 0 end
+            return true
+        end
+        if not render.submit(o, "gfx", mod, token, start) then return false end
+        if mode ~= 1 then o.alpha = 0 end
+        return true
+    end
+
+    -- Track only the clock. Frame images are never retained by Lua across renders.
+    local mosh_clock, mosh_keys = {}, 0
+    local function mosh_copy(o,dst,src)
+        local ok,done=pcall(o.copybuffer,dst,src)
+        return ok and done~=false
+    end
+
+    local function mosh_send(o,sc,req)
+        if not sc or raw_type(sc.prepare_retime_mosh)~="function" then return false end
+        local start=render.begin(o)
+        local ok,tok=pcall(sc.prepare_retime_mosh,B.native_params(req))
+        if not ok or raw_type(tok)~="number" or tok<=0 then return false end
+        local called,done=pcall(render.submit,o,"compkit",sc,tok,start)
+        return called and done
+    end
+
+    -- A seek has no predecessor in CompKit. Use the media's playback track,
+    -- not the composition clock, so cuts and speed changes keep their timing.
+    local function mosh_predecessor(o,frame,w,h,cache)
+        if frame<=0 or not o.load or not o.getvalue then return false end
+        local file=o.getvalue("動画ファイル","ファイル")
+        if raw_type(file)~="string" or file=="" then return false end
+        local fps=tonumber(o.framerate) or 0
+        if fps<=0 then return false end
+        local t=math_max(0,(tonumber(o.time) or frame/fps)-1/fps)
+        local pos=tonumber(o.getvalue("動画ファイル","再生位置",t,0))
+        if not pos or not (pos>=0 and pos<1e8) then return false end
+        local loaded=o.load("movie",file,pos)
+        if not loaded or o.w~=w or o.h~=h then return false end
+        return mosh_copy(o,cache,"object")
+    end
+
+    function render.datamosh(o,req,shader)
+        local gain,refresh=req.advect_scale,req.refresh_rate
+        local bypass=req.reset_mosh==true or req.reset_mosh==1 or gain<=0 or refresh>=1
+        local frame=math_max(0,math_floor(tonumber(o.frame) or (o.time or 0)*(o.framerate or 30)+.5))
+        local key=req.instance_id or 0
+        local w,h=o.w,o.h
+        req.frame_plus_one,req.mosh_duration=frame+1,tonumber(o.totalframe) or 0
+        local swap=req.mode==1 and req.motion_profile==75
+        local clean,prev,out="cache:aul2_mosh_source","cache:aul2_mosh_prev","cache:aul2_mosh_render"
+        if not mosh_copy(o,clean,"object") then return false end
+        local function restore() return mosh_copy(o,"object",clean) end
+        if swap and (req.donor_layer or 0)>0 then
+            local ok,found=pcall(B.external_map,o,req.donor_layer,"cache:aul2_mosh_donor")
+            if not ok or not found then
+                req.donor_layer=-1
+                restore()
+            end
+        end
+        local sc=render.module(o,"compkit")
+        local last=mosh_clock[key]
+        local gap=not last or last.mode~=req.mode or last.w~=w or last.h~=h or last.swap~=swap or
+                  (frame~=last.frame and frame~=last.frame+1)
+        local seeded=false
+        if not bypass and not swap and gap and frame>0 and o.getvalue and o.load then
+            local ok,ready=pcall(mosh_predecessor,o,frame,w,h,prev)
+            if ok and ready then
+                seeded=true
+                -- Prime only the private canvas. Never apply the full effect twice.
+                if sc then
+                    local seed={mode=req.mode,frame_plus_one=frame,instance_id=key,
+                                motion_profile=req.motion_profile,reset_mosh=1,advect_scale=gain}
+                    mosh_send(o,sc,seed)
+                end
+            end
+            if not restore() then return false end
+        end
+        if bypass then req.reset_mosh=1 end
+        local submitted=mosh_send(o,sc,req)
+        if not submitted or o.w~=w or o.h~=h then
+            submitted=false
+            if not restore() then return false end
+        end
+        if not last then
+            if mosh_keys>=128 then mosh_clock,mosh_keys={},0 end
+            mosh_keys=mosh_keys+1
+        end
+        if submitted then
+            mosh_clock[key]={frame=frame,mode=req.mode,w=w,h=h,swap=swap}
+        else mosh_clock[key]=nil end
+        if bypass then restore(); return submitted end
+        if raw_type(o.pixelshader)~="function" then return submitted end
+        -- Keep both input textures distinct from the destination. A failed
+        -- shader or missing prediction must never replace the host with black.
+        local predictor=submitted and "object" or (seeded and prev or clean)
+        if not mosh_copy(o,out,clean) then return submitted end
+        local method=req.mode
+        if method==1 and not submitted then method=3 end
+        local ok,done=pcall(B.render.pixel,o,shader,out,{predictor,clean},{
+            w,h,frame%65536,method,gain,refresh,req.block_size,req.motion_thresh,
+            req.motion_profile or 0,req.pan_x or 0,req.pan_y or 0,req.angle or 0,
+            req.zoom or 0,req.center_x or 0,req.center_y or 0,req.mosh_mix or 1
+        },"copy","clamp")
+        if not ok or done==false or not mosh_copy(o,"object",out) then
+            B.last_dispatch_error={module="CompKit",status="mosh_shader",detail=done}
+            if not submitted then restore() end
+            return submitted
+        end
+        return true
+    end
+
+    function render.look(host, path, strength, preset)
+        if preset == 0 and (raw_type(path) ~= "string" or path == "") then return false end
+        local mod = resolve("colorio", host)
+        if not mod or not mod.prepare_aces_grade or not host.effect then return false end
+        if look_provider ~= mod then
+            local ok, caps = pcall(mod.get_capabilities)
+            if not ok or raw_type(caps) ~= "table" then return false end
+            look_provider, look_supported = mod, caps.has_direct_look == 1
+        end
+        if not look_supported then return false end
+        local start = render.begin(host)
+        local ok, token = pcall(mod.prepare_aces_grade, preset == 0 and path or "", strength, preset)
+        return ok and render.submit(host, "colorio", mod, token, start)
+    end
+
     function B.core() return resolve("core") end
     B.native = B.core
     function B.gpu_native() return resolve("gfx") end
     function B.audio_native()
-        return resolve("AudioKit_Bridge") or resolve("audio")
+        return render.module(obj, "audio")
     end
 
     function B.reset_core_probe()
@@ -521,13 +873,27 @@ end
 
 -- Respect the returned count even when a host reuses a larger buffer.
 -- Never edit host-owned samples or feed stale tail data into native MIR.
-function B.read_audio_block(reader, kind, limit, source)
+function B.read_audio_block(reader, kind, limit, source, normalize_pcm)
     local ok, n, rate, buf = pcall(reader, nil, source or "audiobuffer", kind, limit)
     if not ok or raw_type(buf) ~= "table" or raw_type(n) ~= "number" or
        not (n >= 1 and n < math.huge) then return false, 0 end
     n = math_min(math_floor(n), #buf, limit)
     if n == 0 then return false, 0 end
     if raw_type(rate) ~= "number" or not (rate > 0 and rate < math.huge) then rate = nil end
+    if normalize_pcm and kind == "pcm" then
+        local audio = n<=8192 and B.audio_native()
+        if audio and raw_type(audio.frame_band_rms)=="function" then
+            local done,rms,peak,pcm = pcall(audio.frame_band_rms,buf,rate or 48000,1,n,1)
+            if done and raw_type(pcm)=="table" and #pcm==n then return true,n,rate,pcm,rms,peak end
+        end
+        local pcm, power, peak = {}, 0, 0
+        for i = 1,n do
+            local x = buf[i]
+            local v = raw_type(x)=="number" and math_abs(x)<math_huge and x/32768 or 0
+            pcm[i],power,peak = v,power+v*v,math_max(peak,math_abs(v))
+        end
+        return true,n,rate,pcm,math_sqrt(power/n),peak
+    end
     local copy = n ~= #buf and {} or nil
     for i = 1, n do
         local x = buf[i]
@@ -543,12 +909,142 @@ function B.read_audio_block(reader, kind, limit, source)
     return true, n, rate, copy or buf
 end
 
--- AviUtl2 supplies signed 16-bit amplitude, whereas CQT and its Lua fallback
--- consume unit amplitude. Preserve the raw host block for other audio readers.
+-- The native analyzer already computes CQT. Reference frames must not advance beat tracking.
+function B.frame_mir(nat, handle, pcm, rate, dt, reference)
+    local metrics
+    if not reference and raw_type(nat.audio_analyze)=="function" then
+        local ok,res,bins,chroma = pcall(nat.audio_analyze,handle,pcm,rate,dt,true)
+        if ok and raw_type(res)=="table" then
+            metrics = res
+            if raw_type(bins)=="table" and #bins>=84 then return bins,chroma,res end
+        end
+    end
+    local ok,bins,chroma = pcall(nat.audio_cqt,handle,pcm,rate)
+    if ok then return bins,chroma,metrics end
+    return nil,nil,metrics
+end
+
 function B.unit_pcm(buf, count)
     local out = {}
     for i = 1, count do out[i] = buf[i] / 32768.0 end
     return out
+end
+
+do
+    -- Channel order matches ParticleFX read_history. Pack only animated tracks.
+    local rad = math_pi / 180
+    local channels = {
+        {"p_speed", 1},
+        {"p_accel", 1},
+        {"p_dir", rad},
+        {"p_spread", rad},
+        {"p_life", 1},
+        {"p_stagger", 1, "stagger"},
+        {"p_burst", 1},
+        {"g_radius", 1},
+        {"g_x", 1},
+        {"g_y", 1},
+        {"g_depth", 1},
+        {"g_wind", 1},
+        {"g_grav", 1},
+        {"g_drag", 1},
+        {"g_vortex", rad},
+        {"g_rad", 1},
+        {"g_bounce", .01},
+        {"g_friction", .01},
+        {"g_turb", 1, "turbulence"},
+        {"g_freq", 1, "turbulence"},
+        {"g_attract", 1, "attract"},
+        {"g_tx", 1, "attract"},
+        {"g_ty", 1, "attract"},
+        {"g_motion", .01, "sample"},
+        {"g_sx", .01, "sample"},
+        {"g_sy", .01, "sample"},
+        {"g_threshold", .01, "sample"},
+        {"g_lumaz", 1, "sample"},
+        {"g_rate", 1, "rate"},
+        {"pj_spd", .01},
+        {"pj_life", .01},
+        {"pj_alp", .01},
+        {"pj_grav", .01},
+        {"pj_wind", .01},
+        {"g_alpha", .01},
+        {"g_in", .01},
+        {"g_out", .01},
+    }
+    local function get(fn, ...)
+        local ok, result = pcall(fn,...)
+        if ok then return result end
+        return nil
+    end
+
+    function B.field_history(o, req, mode, fps, prewarm, freeze0, freeze1, now, turbulence, attract)
+        if mode == 3 or req.collision_steps <= 0 or raw_type(o.getvalue) ~= "function" then return end
+        local tick = math_floor(req.time * fps + .0001)
+        if tick < 1 then return end
+        local work = req.count * req.collision_steps
+        local overlap = math_max(2,math_min(48,math_floor(12582912/work)))
+        local phase = tick % (4*overlap)
+        local sampled = req.source == 0
+        local rows = sampled and math_max(1,math_min(11,math_floor(4194304/work)-1))
+            or phase + (phase < overlap and 4*overlap or 0)
+        rows = math_min(rows,tick)
+        if rows < 1 then return end
+
+        local enabled = {turbulence=turbulence==1,attract=attract==1,sample=sampled,
+                         rate=req.rate>0,stagger=req.rate==0}
+        local times, packed, path, track = {}, {rows}, "", 0
+        local offset = (o.time or now) - now
+        for k=1,rows do
+            local t = (tick-k)/fps - prewarm
+            if freeze1 > freeze0 + .0001 and t > freeze0 then t = t + freeze1-freeze0 end
+            times[k] = math_max(0,t+offset)
+        end
+        if sampled and mode ~= 2 then
+            local file = get(o.getvalue,"動画ファイル","ファイル")
+            if raw_type(file) == "string" and #file > 0 then
+                path = file
+                track = math_max(0,(tonumber(get(o.getvalue,"動画ファイル","トラック")) or 1)-1)
+                local loop = get(o.getvalue,"動画ファイル","ループ再生")
+                req.history_loop = (loop==true or tonumber(loop)==1) and 1 or 0
+                req.history_raw = mode==1 and 1 or 0
+                packed[2] = 0
+                for k=1,rows do
+                    packed[k+2] = tonumber(get(o.getvalue,"動画ファイル","再生位置",times[k],0)) or -1
+                end
+            end
+        end
+        local sections = raw_type(o.getoption)=="function" and tonumber(get(o.getoption,"section_num")) or 1
+        local function animated(name)
+            if not o.getoption or get(o.getoption,"track_mode",name)~=0 then return true end
+            if sections<=1 then return false end
+            if sections>=rows then return true end
+            local key = "track."..name
+            local first = get(o.getvalue,key,0,0)
+            for j=1,sections-1 do
+                if get(o.getvalue,key,0,j)~=first then return true end
+            end
+            return false
+        end
+        for id=1,#channels do
+            local c = channels[id]
+            if (not c[3] or enabled[c[3]]) and animated(c[1]) then
+                local key, pos = "track."..c[1], #packed+1
+                packed[pos] = id
+                local previous
+                for k=1,rows do
+                    local t = times[k]
+                    local value = k>1 and t==times[k-1] and previous or tonumber(get(o.getvalue,key,t,0))
+                    if not value or value~=value or math_abs(value)>1e8 then
+                        for j=pos,pos+k-1 do packed[j]=nil end
+                        break
+                    end
+                    packed[pos+k], previous = value*c[2], value
+                end
+            end
+        end
+        if #packed>1 then return packed,path,track end
+    end
 end
 
 function B.soundregister(path, layer, frame, length)
@@ -3060,20 +3556,46 @@ do
     end
 
     -- Expose only retained keys to the curve, including its neighbouring spline handles.
-    function B.track_points(obj, first, last, stride)
+    function B.track_points(obj, first, last, stride, extraA, extraB, extraC)
         local get = obj.getpoint
         local n = math_floor(safe_num(get("num"), 0))
-        first = math_max(1, math_floor(safe_num(tonumber(first), 1) + 0.5))
-        last = math_floor(safe_num(tonumber(last), 0) + 0.5)
-        stride = math_max(1, math_floor(safe_num(tonumber(stride), 1) + 0.5))
-        if last < 1 then last = first end
-        if last < first then first, last = last, first end
+        if n <= 2 then return get end
+        local function key(x, fallback)
+            return math_floor(safe_num(tonumber(x), fallback or 0) + .5)
+        end
+        first, last, stride = key(first,1), key(last), math_max(1,key(stride,1))
+        if first < 1 then first, last = n, n
+        elseif last < 1 then last = first
+        elseif last < first then first, last = last, first end
         last = math_min(last, n - 2)
-        if last < first then return get end
-        local removed = 1 + math_floor((last - first) / stride)
-        local count = n - removed
+        local removed = last < first and 0 or 1 + math_floor((last - first) / stride)
+        local function in_range(i)
+            return i < first and 0 or math_min(removed, 1 + math_floor((i-first)/stride))
+        end
+        -- Sort only the three exceptions, in the space left after range removal.
+        local exceptions
+        local function exclude(i)
+            i=key(i)
+            if i < 1 or i > n-2 or in_range(i) ~= in_range(i-1) then return end
+            i=i-in_range(i)
+            if not exceptions then exceptions={i}; return end
+            for j=1,#exceptions do
+                if exceptions[j]==i then return end
+                if exceptions[j]>i then table.insert(exceptions,j,i); return end
+            end
+            exceptions[#exceptions+1]=i
+        end
+        exclude(extraA); exclude(extraB); exclude(extraC)
+        if removed==0 and not exceptions then return get end
+        local count = n - removed - (exceptions and #exceptions or 0)
         local function original(i)
-            if i < first then return i end
+            if exceptions then
+                for j=1,#exceptions do
+                    if i < exceptions[j] then break end
+                    i=i+1
+                end
+            end
+            if i < first or removed==0 then return i end
             if stride == 1 then return i + removed end
             return i + math_min(removed, 1 + math_floor((i - first) / (stride - 1)))
         end
@@ -3082,7 +3604,14 @@ do
             if value <= 0 then return 0 end
             if value >= n - 1 then return count - 1 end
             local seg = math_floor(value)
-            local skipped = seg < first and 0 or math_min(removed, 1 + math_floor((seg - first) / stride))
+            local skipped = in_range(seg)
+            if exceptions then
+                local compact=seg-skipped
+                for j=1,#exceptions do
+                    if compact < exceptions[j] then break end
+                    skipped=skipped+1
+                end
+            end
             local left = seg - skipped
             local a, b = original(left), original(left + 1)
             if b == a + 1 then return value - skipped end
@@ -3120,9 +3649,15 @@ do
                     if response == 1 then
                         local x = u * 1.5
                         if x > 1 then x = (x - 1) * 2; gain = gain * 0.25 end
-                        return 1, -gain * 4 * x * (1 - x), 1
+                        local speed = 6 * gain * (u > 2/3 and 2 or 1) * (2*x - 1) / duration
+                        return 1, -gain * 4 * x * (1 - x), 1, speed
                     end
-                    return 1, gain * 1.4 * (1 - u)^2 * math_sin(1.5 * TWO_PI * u), 1
+                    -- The tail has zero displacement and velocity at its endpoint.
+                    local angle = 1.5 * TWO_PI * u
+                    local envelope = 1.34 * gain * math_exp(-1.6 * u)
+                    local fade, wave = 1 - u*u, math_sin(angle)
+                    local speed = envelope * fade * (fade * (1.5 * TWO_PI * math_cos(angle) - 1.6 * wave) - 4*u*wave)
+                    return 1, envelope * fade * fade * wave, 1, speed / duration
                 end
                 time = raw / landing
             end
@@ -4427,9 +4962,9 @@ do
     -- A successful Lua call alone does not establish native submission.
     -- Old modules have no receipt API. Keep their original behavior.
     function B.check_dispatch(mod, token, ok)
-        if not ok then return false end
-        if raw_type(mod.dispatch_status) ~= "function" then return true end
-        local queried, status = pcall(mod.dispatch_status, token)
+        local query = mod.dispatch_status
+        if raw_type(query) ~= "function" then return ok == true end
+        local queried, status = pcall(query, token)
         if queried and status == 1 then return true end
         B.last_dispatch_error = {token=token, status=queried and status or -1}
         if status == 3 then error("Native render failed after submission began", 2) end
@@ -4437,13 +4972,115 @@ do
     end
 
     -- Mark only explicit zeros. The SDK cannot distinguish absent numeric keys.
+    local zero_keys = {}
     function B.native_params(req)
-        local flags = {}
+        local n = 0
         for key, value in pairs(req) do
-            if value == 0 and raw_type(key) == "string" then flags["has_" .. key] = 1 end
+            if value == 0 and raw_type(key) == "string" then
+                n = n + 1
+                zero_keys[n] = key
+            end
         end
-        for flag in pairs(flags) do req[flag] = 1 end
+        for i = 1, n do
+            req["has_" .. zero_keys[i]] = 1
+            zero_keys[i] = nil
+        end
         return req
+    end
+
+    local function prepare_pass(gn,op,params)
+        local tok = nil
+        if (op == "jfa_sdf" or op == "JfaSdf") and raw_type(gn.prepare_jfa_sdf) == "function" then
+            local gR, gG, gB = B.hex_to_rgb(params.glow_color or 0x44ccff)
+            tok = gn.prepare_jfa_sdf(
+                params.alpha_thresh or 0.5, params.max_dist or 64.0, params.output_mode or 0,
+                params.glow_intensity or 1.5, params.outline_width or 2.0, gR, gG, gB)
+        elseif (op == "radiance_cascades" or op == "RadianceCascades") and raw_type(gn.prepare_radiance_cascades) == "function" then
+            local aR, aG, aB = B.hex_to_rgb(params.ambient_color or 0x080c14)
+            local aS = params.ambient_strength or 0.08
+            tok = gn.prepare_radiance_cascades(
+                params.num_cascades or 5, params.base_interval or 2.5, params.gi_strength or 1.25,
+                params.emissive_boost or 2.0, params.absorption or 1.0,
+                aR * aS, aG * aS, aB * aS, params.emissive_thresh or 0.2)
+        elseif (op == "kawase_bloom" or op == "KawaseBloom") and raw_type(gn.prepare_kawase_bloom) == "function" then
+            local tR, tG, tB = B.hex_to_rgb(params.tint or 0xffffff)
+            tok = gn.prepare_kawase_bloom(
+                params.threshold or 0.8, params.soft_knee or 0.5, params.intensity or 0.85,
+                params.radius or 1.0, params.levels or 5, params.scatter or 0.72, tR, tG, tB)
+        elseif (op == "kuwahara" or op == "Kuwahara") and raw_type(gn.prepare_kuwahara) == "function" then
+            tok = gn.prepare_kuwahara(params.radius or 5, params.sharpness or 8.0,
+                params.eccentricity or 1.0, params.alpha_aniso or 1.0)
+        elseif (op == "fluid_step" or op == "FluidStep") and raw_type(gn.prepare_fluid_step) == "function" then
+            local dR, dG, dB = B.hex_to_rgb(params.dye_color or 0xff5522)
+            local boost = params.dye_boost or 2.0
+            tok = gn.prepare_fluid_step(
+                params.sim_id or (obj.effect_id or 1), params.dt or 0.016,
+                params.viscosity or 0.0005, params.vorticity or 18.0,
+                params.dye_dissipation or 0.992, params.pressure_iters or 20,
+                params.splat_u or 0.5, params.splat_v or 0.5,
+                params.splat_fx or 0.0, params.splat_fy or -120.0,
+                params.splat_radius or 0.05, dR * boost, dG * boost, dB * boost,
+                params.blend or 1.0, params.reset and true or false, params.use_obstacle ~= false,
+                params.paired == true, fluid_history(gn, params, params.sim_id or obj.effect_id or 1, boost),
+                use_multigrid(params))
+        elseif (op == "agx_tonemap" or op == "AgxLut3dSpectral") and raw_type(gn.prepare_agx_spectral) == "function" then
+            tok = gn.prepare_agx_spectral(
+                params.lut_slot or 0, params.lut_strength or 0.0, params.exposure_ev or 0.0,
+                params.enable_agx or 2, params.dispersion or 0.0,
+                params.vignette or 0.0, params.grain or 0.0,
+                params.contrast or 1.0, params.ok_chroma or 1.0)
+        elseif op == "lut3d" and raw_type(gn.prepare_lut3d) == "function" then
+            tok = gn.prepare_lut3d(
+                params.lut_slot or 0, params.strength or 1.0, params.exposure_ev or 0.0,
+                params.enable_agx or 1, params.dispersion or 0.0,
+                params.vignette or 0.0, params.grain or 0.0,
+                params.contrast or 1.0, params.ok_chroma or 1.0)
+        end
+        return tok
+    end
+
+    -- Explicit ordered passes on the same object. No implicit deferral past
+    -- arbitrary host effects or calls that may read the current pixels.
+    function B.gpu_chain(passes)
+        if raw_type(passes)~="table" or #passes<2 or #passes>16 then return false end
+        local gn = B.gpu_native()
+        if not gn or not gn.prepare_chain or not obj or not obj.effect then return false end
+        local start,tokens = B.render.begin(obj),{}
+        for i=1,#passes do
+            local node = passes[i]
+            if raw_type(node)~="table" or raw_type(node[2])~="table" then return false end
+            local op,params = node[1],node[2]
+            if (params.src or "object")~="object" or (params.target or "object")~="object"
+                or op=="fluid_step" or op=="FluidStep" then return false end
+            local ok,token=pcall(prepare_pass,gn,op,params)
+            if not ok or raw_type(token)~="number" or token<=0 then return false end
+            tokens[i]=token
+        end
+        local ok,token=pcall(gn.prepare_chain,tokens)
+        return ok and B.render.submit(obj,"gfx",gn,token,start)
+    end
+
+    -- Adjacent color passes can share one host submission. A change to
+    -- dimensions, source or a shader-only operation is a hard flush boundary.
+    function B.gpu_pipeline()
+        local passes={}
+        local function flush()
+            local n=#passes
+            if n==0 then return end
+            local ok,done
+            if n>1 then ok,done=pcall(B.gpu_chain,passes) end
+            for i=1,n do
+                local p=passes[i]
+                if not (ok and done) then pcall(B.gpu_dispatch,p[1],p[2]) end
+                passes[i]=nil
+            end
+        end
+        local function push(op,params)
+            local prev=passes[#passes]
+            if prev and (prev[2].w~=params.w or prev[2].h~=params.h) then flush() end
+            passes[#passes+1]={op,params}
+        end
+        return push,flush
     end
 
     function B.gpu_dispatch(op, params)
@@ -4453,60 +5090,15 @@ do
         local gn     = B.gpu_native()
         if gn and target == "object" and src == "object"
            and raw_type(obj) == "table" and raw_type(obj.effect) == "function" then
-            local tok = nil
-            if (op == "jfa_sdf" or op == "JfaSdf") and raw_type(gn.prepare_jfa_sdf) == "function" then
-                local gR, gG, gB = B.hex_to_rgb(params.glow_color or 0x44ccff)
-                tok = gn.prepare_jfa_sdf(
-                    params.alpha_thresh or 0.5, params.max_dist or 64.0, params.output_mode or 0,
-                    params.glow_intensity or 1.5, params.outline_width or 2.0, gR, gG, gB)
-            elseif (op == "radiance_cascades" or op == "RadianceCascades") and raw_type(gn.prepare_radiance_cascades) == "function" then
-                local aR, aG, aB = B.hex_to_rgb(params.ambient_color or 0x080c14)
-                local aS = params.ambient_strength or 0.08
-                tok = gn.prepare_radiance_cascades(
-                    params.num_cascades or 5, params.base_interval or 2.5, params.gi_strength or 1.25,
-                    params.emissive_boost or 2.0, params.absorption or 1.0,
-                    aR * aS, aG * aS, aB * aS, params.emissive_thresh or 0.2)
-            elseif (op == "kawase_bloom" or op == "KawaseBloom") and raw_type(gn.prepare_kawase_bloom) == "function" then
-                local tR, tG, tB = B.hex_to_rgb(params.tint or 0xffffff)
-                tok = gn.prepare_kawase_bloom(
-                    params.threshold or 0.8, params.soft_knee or 0.5, params.intensity or 0.85,
-                    params.radius or 1.0, params.levels or 5, params.scatter or 0.72, tR, tG, tB)
-            elseif (op == "kuwahara" or op == "Kuwahara") and raw_type(gn.prepare_kuwahara) == "function" then
-                tok = gn.prepare_kuwahara(params.radius or 5, params.sharpness or 8.0,
-                    params.eccentricity or 1.0, params.alpha_aniso or 1.0)
-            elseif (op == "fluid_step" or op == "FluidStep") and raw_type(gn.prepare_fluid_step) == "function" then
-                local dR, dG, dB = B.hex_to_rgb(params.dye_color or 0xff5522)
-                local boost = params.dye_boost or 2.0
-                tok = gn.prepare_fluid_step(
-                    params.sim_id or (obj.effect_id or 1), params.dt or 0.016,
-                    params.viscosity or 0.0005, params.vorticity or 18.0,
-                    params.dye_dissipation or 0.992, params.pressure_iters or 20,
-                    params.splat_u or 0.5, params.splat_v or 0.5,
-                    params.splat_fx or 0.0, params.splat_fy or -120.0,
-                    params.splat_radius or 0.05, dR * boost, dG * boost, dB * boost,
-                    params.blend or 1.0, params.reset and true or false, params.use_obstacle ~= false,
-                    params.paired == true, fluid_history(gn, params, params.sim_id or obj.effect_id or 1, boost),
-                    use_multigrid(params))
-            elseif (op == "agx_tonemap" or op == "AgxLut3dSpectral") and raw_type(gn.prepare_agx_spectral) == "function" then
-                tok = gn.prepare_agx_spectral(
-                    params.lut_slot or 0, params.lut_strength or 0.0, params.exposure_ev or 0.0,
-                    params.enable_agx or 2, params.dispersion or 0.0,
-                    params.vignette or 0.0, params.grain or 0.0,
-                    params.contrast or 1.0, params.ok_chroma or 1.0)
-            elseif op == "lut3d" and raw_type(gn.prepare_lut3d) == "function" then
-                tok = gn.prepare_lut3d(
-                    params.lut_slot or 0, params.strength or 1.0, params.exposure_ev or 0.0,
-                    params.enable_agx or 1, params.dispersion or 0.0,
-                    params.vignette or 0.0, params.grain or 0.0,
-                    params.contrast or 1.0, params.ok_chroma or 1.0)
-            end
+            local start = B.render.begin(obj)
+            local tok = prepare_pass(gn,op,params)
             if tok and tok > 0 then
-                local ok_e = pcall(obj.effect, "GfxCore::Dispatch", "token", tok)
-                if B.check_dispatch(gn, tok, ok_e) then
+                if B.render.submit(obj, "gfx", gn, tok, start) then
                     return true, "native_gpu"
                 end
             end
         end
+        if params.native_only then return false, "native_unavailable" end
         if op == "jfa_sdf" or op == "JfaSdf" then return B.jfa_sdf(target, src, params), "hlsl"
         elseif op == "radiance_cascades" or op == "RadianceCascades" then return B.radiance_cascades_2d(target, src, params), "hlsl"
         elseif op == "kawase_bloom" or op == "KawaseBloom" then return B.dual_kawase_bloom(target, src, params), "hlsl"
@@ -4525,26 +5117,30 @@ do
         local ping = opts.ping or "cache:aul2_jfa_a"
         local pong = opts.pong or "cache:aul2_jfa_b"
         obj.copybuffer(ping, src); obj.copybuffer(pong, src)
-        obj.pixelshader("jfa_seed@SDF_JFA@Aul2Box_Shader", ping, src, { w, h, alpha_thresh, 0.0 }, "copy", "dot")
+        B.render.pixel(obj,"jfa_seed@SDF_JFA@Aul2Box_Shader", ping, src, { w, h, alpha_thresh, 0.0 }, "copy", "dot")
         local max_dim = max_safe(w, h)
         local step_px = 1
         while step_px * 2 < max_dim do step_px = step_px * 2 end
         local max_step = opts.max_dist and min_safe(step_px, max_safe(1, math_floor(opts.max_dist))) or step_px
         local s = 1; while s < max_step do s = s * 2 end; step_px = s
         local cur_src, cur_dst = ping, pong
-        while step_px >= 1 do
-            obj.pixelshader("jfa_step@SDF_JFA@Aul2Box_Shader", cur_dst, cur_src, { w, h, step_px, 0.0 }, "copy", "dot")
-            cur_src, cur_dst = cur_dst, cur_src
-            step_px = math_floor(step_px * 0.5)
-        end
-        if opts.extra_pass ~= false then
-            obj.pixelshader("jfa_step@SDF_JFA@Aul2Box_Shader", cur_dst, cur_src, { w, h, 1, 0.0 }, "copy", "dot")
-            cur_src = cur_dst
+        if B.render.jump(obj,"jfa_step@SDF_JFA@Aul2Box_Shader",pong,ping,w,h,step_px,opts.extra_pass ~= false) then
+            cur_src = pong
+        else
+            while step_px >= 1 do
+                B.render.pixel(obj,"jfa_step@SDF_JFA@Aul2Box_Shader", cur_dst, cur_src, { w, h, step_px, 0.0 }, "copy", "dot")
+                cur_src, cur_dst = cur_dst, cur_src
+                step_px = math_floor(step_px * 0.5)
+            end
+            if opts.extra_pass ~= false then
+                B.render.pixel(obj,"jfa_step@SDF_JFA@Aul2Box_Shader", cur_dst, cur_src, { w, h, 1, 0.0 }, "copy", "dot")
+                cur_src = cur_dst
+            end
         end
         local outR, outG, outB    = B.hex_to_rgb(opts.outline_color or 0xffffff)
         local glowR, glowG, glowB = B.hex_to_rgb(opts.glow_color or 0x44ccff)
         if target ~= "object" and target ~= "tempbuffer" and target ~= "framebuffer" then obj.copybuffer(target, src) end
-        obj.pixelshader("jfa_sdf@SDF_JFA@Aul2Box_Shader", target, { cur_src, src }, {
+        B.render.pixel(obj,"jfa_sdf@SDF_JFA@Aul2Box_Shader", target, { cur_src, src }, {
             w, h, mode, opts.outline_width or 2.0, opts.glow_radius or 24.0, opts.glow_intensity or 1.5,
             opts.bevel_radius or 16.0, opts.contour_freq or 0.0,
             outR, outG, outB, glowR, glowG, glowB, opts.outer_only and 1.0 or 0.0, 0.0
@@ -4565,7 +5161,7 @@ do
             obj.copybuffer(sdf_c, orig_c)
         end
         local tR, tG, tB = B.hex_to_rgb(opts.tint or 0xffffff)
-        obj.pixelshader("rc_prepare@RadianceCascades@Aul2Box_Shader", rad_c, orig_c, {
+        B.render.pixel(obj,"rc_prepare@RadianceCascades@Aul2Box_Shader", rad_c, orig_c, {
             opts.emissive_thresh or 0.12, opts.emissive_boost or 2.5, opts.occluder_thresh or 0.2,
             opts.saturation or 1.15, tR, tG, tB, (opts.srgb_input ~= false) and 1.0 or 0.0
         }, "copy", "clamp")
@@ -4576,7 +5172,7 @@ do
         local sky_str  = opts.sky_strength or 0.08
         local upper_buf, cur_dst = pong, ping
         for ci = num_casc - 1, 0, -1 do
-            obj.pixelshader("rc_cascade@RadianceCascades@Aul2Box_Shader", cur_dst, { rad_c, sdf_c, upper_buf }, {
+            B.render.pixel(obj,"rc_cascade@RadianceCascades@Aul2Box_Shader", cur_dst, { rad_c, sdf_c, upper_buf }, {
                 w, h, ci, num_casc, base_sp, base_int, opts.max_steps or 24,
                 use_sdf and 1.0 or 0.0, skyR * sky_str, skyG * sky_str, skyB * sky_str, opts.ray_bias or 0.5
             }, "copy", "clamp")
@@ -4584,7 +5180,7 @@ do
         end
         local ambR, ambG, ambB = B.hex_to_rgb(opts.ambient_color or 0x080c14)
         local amb_str = opts.ambient_strength or 0.04
-        obj.pixelshader("rc_resolve@RadianceCascades@Aul2Box_Shader", target, { upper_buf, orig_c }, {
+        B.render.pixel(obj,"rc_resolve@RadianceCascades@Aul2Box_Shader", target, { upper_buf, orig_c }, {
             w, h, base_sp, opts.gi_strength or 1.35, opts.exposure or 1.0, opts.composite_mode or 0,
             (opts.use_agx ~= false) and 1.0 or 0.0, (opts.srgb_output ~= false) and 1.0 or 0.0,
             ambR * amb_str, ambG * amb_str, ambB * amb_str, 0.0
@@ -4604,7 +5200,7 @@ do
         for i = 1, levels do
             local cname = "cache:aul2_bl_m" .. tostring(i)
             mips[i] = cname; obj.copybuffer(cname, prev)
-            obj.pixelshader("kawase_down@CinematicPost@Aul2Box_Shader", cname, prev, {
+            B.render.pixel(obj,"kawase_down@CinematicPost@Aul2Box_Shader", cname, prev, {
                 1.0 / w, 1.0 / h, radius * (2 ^ (i - 1)), (i == 1) and 1.0 or 0.0,
                 opts.threshold or 0.75, opts.soft_knee or 0.5, opts.clamp_max or 32.0, 0.0
             }, "copy", "clamp")
@@ -4614,11 +5210,11 @@ do
         for i = levels, 2, -1 do
             local hi, tmp = mips[i - 1], "cache:aul2_bl_tmp"
             obj.copybuffer(tmp, hi)
-            obj.pixelshader("kawase_up@CinematicPost@Aul2Box_Shader", hi, { mips[i], tmp }, {
+            B.render.pixel(obj,"kawase_up@CinematicPost@Aul2Box_Shader", hi, { mips[i], tmp }, {
                 1.0 / w, 1.0 / h, radius * (2 ^ (i - 1)), scatter, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0
             }, "copy", "clamp")
         end
-        obj.pixelshader("kawase_up@CinematicPost@Aul2Box_Shader", target, { mips[1], orig_c }, {
+        B.render.pixel(obj,"kawase_up@CinematicPost@Aul2Box_Shader", target, { mips[1], orig_c }, {
             1.0 / w, 1.0 / h, radius, opts.intensity or 0.85, 1.0, opts.orig_gain or 1.0, tR, tG, tB, 0.0, 0.0, 0.0
         }, "copy", "clamp")
         return true
@@ -4638,7 +5234,7 @@ do
             local cname = "cache:aul2_jb_m" .. tostring(i)
             mips[i] = cname; obj.copybuffer(cname, prev)
             local step_scale = radius * (2 ^ (i - 1))
-            obj.pixelshader("bloom_karis_down@FrontierVFX@Aul2Box_Shader", cname, prev, {
+            B.render.pixel(obj,"bloom_karis_down@FrontierVFX@Aul2Box_Shader", cname, prev, {
                 step_scale / w, step_scale / h, (i == 1) and 1.0 or 0.0,
                 opts.threshold or 0.8, opts.soft_knee or 0.5, opts.clamp_max or 32.0, 0.0, 0.0
             }, "copy", "clamp")
@@ -4649,11 +5245,12 @@ do
             local hi, tmp = mips[i - 1], "cache:aul2_jb_tmp"
             obj.copybuffer(tmp, hi)
             local step_scale = radius * (2 ^ (i - 1))
-            obj.pixelshader("bloom_tent_up@FrontierVFX@Aul2Box_Shader", hi, { mips[i], tmp }, {
+            B.render.pixel(obj,"bloom_tent_up@FrontierVFX@Aul2Box_Shader", hi, { mips[i], tmp }, {
                 step_scale / w, step_scale / h, scatter, 0.0, 1.0, 1.0, 1.0, 1.0
             }, "copy", "clamp")
         end
-        obj.pixelshader("bloom_tent_up@FrontierVFX@Aul2Box_Shader", target, { mips[1], orig_c }, {
+        local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
+        write(obj,"bloom_tent_up@FrontierVFX@Aul2Box_Shader", target, { mips[1], orig_c }, {
             radius / w, radius / h, opts.intensity or 0.9, 1.0, opts.orig_gain or 1.0, tR, tG, tB
         }, "copy", "clamp")
         return true
@@ -4662,7 +5259,8 @@ do
     function B.cas_sharpen(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("cas_sharpen@FrontierVFX@Aul2Box_Shader", target, src, {
+        local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
+        write(obj,"cas_sharpen@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, saturate(safe_num(opts.sharpness, 0.75)), (opts.hdr_mode ~= false) and 1.0 or 0.0
         }, "copy", "clamp")
         return true
@@ -4675,13 +5273,13 @@ do
         obj.copybuffer(orig_c, src); obj.copybuffer(m1, src); obj.copybuffer(m2, src)
         local r1 = clamp(safe_num(opts.inner_radius, 3.0), 0.5, 32.0)
         local r2 = clamp(safe_num(opts.outer_radius, 14.0), 1.0, 64.0)
-        obj.pixelshader("bloom_karis_down@FrontierVFX@Aul2Box_Shader", m1, orig_c, {
+        B.render.pixel(obj,"bloom_karis_down@FrontierVFX@Aul2Box_Shader", m1, orig_c, {
             r1 / w, r1 / h, 1.0, opts.threshold or 0.72, opts.soft_knee or 0.45, 32.0, 0.0, 0.0
         }, "copy", "clamp")
-        obj.pixelshader("bloom_karis_down@FrontierVFX@Aul2Box_Shader", m2, m1, {
+        B.render.pixel(obj,"bloom_karis_down@FrontierVFX@Aul2Box_Shader", m2, m1, {
             r2 / w, r2 / h, 0.0, 0.0, 0.1, 32.0, 0.0, 0.0
         }, "copy", "clamp")
-        obj.pixelshader("film_halation@FrontierVFX@Aul2Box_Shader", target, { orig_c, m1, m2 }, {
+        B.render.pixel(obj,"film_halation@FrontierVFX@Aul2Box_Shader", target, { orig_c, m1, m2 }, {
             w, h, safe_num(opts.intensity, 0.65), safe_num(opts.tail_mix, 0.55),
             safe_num(opts.red_weight, 1.0), safe_num(opts.green_weight, 0.34),
             safe_num(opts.blue_weight, 0.03), (opts.srgb_io ~= false) and 1.0 or 0.0
@@ -4692,7 +5290,7 @@ do
     function B.bokeh_catseye(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("bokeh_catseye@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"bokeh_catseye@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, clamp(safe_num(opts.radius, 18.0), 0.5, 96.0),
             clamp(safe_num(opts.catseye, 0.65), 0.0, 2.0),
             clamp(safe_num(opts.barrel_ratio, 1.05), 0.5, 2.0),
@@ -4706,7 +5304,7 @@ do
     function B.dither_stbn(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("dither_stbn@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"dither_stbn@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, clamp(safe_num(opts.bits, 8.0), 2.0, 12.0),
             safe_num(opts.strength, 1.0),
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0),
@@ -4726,10 +5324,10 @@ do
         for k = 2, 4 do
             local step_sc = 2 ^ (k - 2)
             obj.copybuffer(ga[k], ga[k - 1]); obj.copybuffer(gb[k], gb[k - 1])
-            obj.pixelshader("laplacian_reduce@FrontierVFX@Aul2Box_Shader", tmp, ga[k - 1], { step_sc / w, 0.0, 0.0, 0.0 }, "copy", "clamp")
-            obj.pixelshader("laplacian_reduce@FrontierVFX@Aul2Box_Shader", ga[k], tmp, { 0.0, step_sc / h, 0.0, 0.0 }, "copy", "clamp")
-            obj.pixelshader("laplacian_reduce@FrontierVFX@Aul2Box_Shader", tmp, gb[k - 1], { step_sc / w, 0.0, 0.0, 0.0 }, "copy", "clamp")
-            obj.pixelshader("laplacian_reduce@FrontierVFX@Aul2Box_Shader", gb[k], tmp, { 0.0, step_sc / h, 0.0, 0.0 }, "copy", "clamp")
+            B.render.pixel(obj,"laplacian_reduce@FrontierVFX@Aul2Box_Shader", tmp, ga[k - 1], { step_sc / w, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            B.render.pixel(obj,"laplacian_reduce@FrontierVFX@Aul2Box_Shader", ga[k], tmp, { 0.0, step_sc / h, 0.0, 0.0 }, "copy", "clamp")
+            B.render.pixel(obj,"laplacian_reduce@FrontierVFX@Aul2Box_Shader", tmp, gb[k - 1], { step_sc / w, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            B.render.pixel(obj,"laplacian_reduce@FrontierVFX@Aul2Box_Shader", gb[k], tmp, { 0.0, step_sc / h, 0.0, 0.0 }, "copy", "clamp")
         end
         local acc = "cache:aul2_lp_acc"
         obj.copybuffer(acc, ga[4])
@@ -4738,13 +5336,13 @@ do
         local ang = safe_num(opts.angle_deg, 0.0) * DEG2RAD
         local mask_mode = opts.mask_mode or 0
         -- Base coarse level blend (k = 4)
-        obj.pixelshader("laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", acc, { ga[4], gb[4], ga[4], gb[4], ga[4] }, {
+        B.render.pixel(obj,"laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", acc, { ga[4], gb[4], ga[4], gb[4], ga[4] }, {
             w, h, split, feather, math_cos(ang), math_sin(ang), mask_mode, 1.0
         }, "copy", "clamp")
         -- Reconstruct fine detail bands k = 3 -> 1
         for k = 3, 1, -1 do
             local dst = (k == 1) and target or tmp
-            obj.pixelshader("laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", dst, { ga[k], gb[k], ga[k + 1], gb[k + 1], acc }, {
+            B.render.pixel(obj,"laplacian_expand_blend@FrontierVFX@Aul2Box_Shader", dst, { ga[k], gb[k], ga[k + 1], gb[k + 1], acc }, {
                 w, h, split, feather * (0.5 ^ (4 - k)), math_cos(ang), math_sin(ang), mask_mode, 0.0
             }, "copy", "clamp")
             if k > 1 then obj.copybuffer(acc, tmp) end
@@ -4761,7 +5359,7 @@ do
         end
         local cR, cG, cB = B.hex_to_rgb(opts.neon_color or 0x38bdf8)
         local lR, lG, lB = B.hex_to_rgb(opts.light_color or 0xfff4e0)
-        obj.pixelshader("sdf_bevel_neon@FrontierGeom@Aul2Box_Shader", target, { src, sdf_c }, {
+        B.render.pixel(obj,"sdf_bevel_neon@FrontierGeom@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h,
             clamp(safe_num(opts.bevel_width, 14.0), 0.5, 128.0),
             clamp(safe_num(opts.bevel_slope, 1.2), 0.0, 8.0),
@@ -4780,7 +5378,7 @@ do
     function B.conformal_mobius_droste(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("conformal_mobius_droste@FrontierGeom@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"conformal_mobius_droste@FrontierGeom@Aul2Box_Shader", target, src, {
             w, h, opts.mode or 0,
             safe_num(opts.r1, 0.22), safe_num(opts.r2, 0.88),
             safe_num(opts.branches, 1.0), safe_num(opts.twists, 1.0),
@@ -4794,7 +5392,7 @@ do
     function B.conformal_poincare_tile(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("conformal_poincare_tile@FrontierGeom@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"conformal_poincare_tile@FrontierGeom@Aul2Box_Shader", target, src, {
             w, h,
             clamp(math_floor(safe_num(opts.p, 7)), 3, 12),
             clamp(math_floor(safe_num(opts.q, 3)), 3, 12),
@@ -4815,7 +5413,7 @@ do
         end
         local cR, cG, cB = B.hex_to_rgb(opts.core_color or 0xe0f8ff)
         local gR, gG, gB = B.hex_to_rgb(opts.glow_color or 0x2288ff)
-        obj.pixelshader("saber_plasma_sdf@FrontierVFX@Aul2Box_Shader", target, { src, sdf_c }, {
+        B.render.pixel(obj,"saber_plasma_sdf@FrontierVFX@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h, safe_num(opts.time, 0.0),
             clamp(safe_num(opts.core_width, 3.5), 0.5, 48.0),
             clamp(safe_num(opts.glow_spread, 28.0), 1.0, 200.0),
@@ -4833,7 +5431,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local sR, sG, sB = B.hex_to_rgb(opts.color or 0x050812)
-        obj.pixelshader("shadow_area_cone@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"shadow_area_cone@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             safe_num(opts.angle_deg, 45.0) * DEG2RAD,
             clamp(safe_num(opts.length, 90.0), 1.0, 600.0),
@@ -4850,7 +5448,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local tR, tG, tB = B.hex_to_rgb(opts.tint or 0xffffff)
-        obj.pixelshader("sapphire_glint@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"sapphire_glint@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             clamp(safe_num(opts.threshold, 0.78), 0.0, 4.0),
             clamp(safe_num(opts.intensity, 1.4), 0.0, 8.0),
@@ -4866,7 +5464,7 @@ do
     function B.inertial_shake_blur(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("inertial_shake_blur@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"inertial_shake_blur@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h,
             safe_num(opts.dx, 0.0), safe_num(opts.dy, 0.0),
             safe_num(opts.rot_rad, 0.0), max_safe(safe_num(opts.zoom, 1.0), 0.1),
@@ -4882,7 +5480,7 @@ do
     function B.ntsc_vhs_yiq(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader", target, src, {
             w, h, safe_num(opts.time, 0.0),
             clamp(safe_num(opts.chroma_blur, 3.0), 0.0, 24.0),
             clamp(safe_num(opts.crosstalk, 0.45), 0.0, 2.0),
@@ -4898,8 +5496,8 @@ do
         local w, h = get_wh(opts)
         local src_c, ten_c = "cache:aul2_kw_src", "cache:aul2_kw_ten"
         obj.copybuffer(src_c, src); obj.copybuffer(ten_c, src)
-        obj.pixelshader("kuwahara_tensor@CinematicPost@Aul2Box_Shader", ten_c, src_c, { w, h, opts.sigma_rho or 2.0, 0.0 }, "copy", "clamp")
-        obj.pixelshader("kuwahara_aniso@CinematicPost@Aul2Box_Shader", target, { src_c, ten_c }, {
+        B.render.pixel(obj,"kuwahara_tensor@CinematicPost@Aul2Box_Shader", ten_c, src_c, { w, h, opts.sigma_rho or 2.0, 0.0 }, "copy", "clamp")
+        B.render.pixel(obj,"kuwahara_aniso@CinematicPost@Aul2Box_Shader", target, { src_c, ten_c }, {
             w, h, opts.radius or 5.0, opts.sharpness or 8.0, opts.eccentricity or 1.0, opts.q_power or 8.0, 0.0, 0.0
         }, "copy", "clamp")
         return true
@@ -4916,7 +5514,7 @@ do
             obj.copybuffer(sdf_c, src)
         end
         if target ~= "object" and target ~= "tempbuffer" then obj.copybuffer(target, src) end
-        obj.pixelshader("auto_normal@LightingPBR@Aul2Box_Shader", target, { src, sdf_c }, {
+        B.render.pixel(obj,"auto_normal@LightingPBR@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h, opts.normal_strength or 3.5, opts.bevel_width or 14.0, opts.bevel_height or 0.65,
             use_sdf and 1.0 or 0.0, opts.height_mode or 0, opts.radius or 1
         }, "copy", "clamp")
@@ -4932,7 +5530,7 @@ do
         local lR, lG, lB = B.hex_to_rgb(opts.light_color or 0xfff4e6)
         local sR, sG, sB = B.hex_to_rgb(opts.sky_color or 0x6ea4e8)
         local gR, gG, gB = B.hex_to_rgb(opts.ground_color or 0x241f1c)
-        obj.pixelshader("relight_pbr@LightingPBR@Aul2Box_Shader", target, { src_c, norm_c }, {
+        B.render.pixel(obj,"relight_pbr@LightingPBR@Aul2Box_Shader", target, { src_c, norm_c }, {
             w, h, opts.light_x or 0.4, opts.light_y or -0.4, opts.light_z or 1.2,
             lR, lG, lB, opts.light_intensity or 2.8, opts.light_type or 0,
             opts.metallic or 0.25, opts.roughness or 0.28, opts.anisotropy or 0.0, (opts.aniso_angle_deg or 0.0) * DEG2RAD,
@@ -4949,7 +5547,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local tR, tG, tB = B.hex_to_rgb(opts.tint or 0xffe8c4)
-        obj.pixelshader("god_rays@LightingPBR@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"god_rays@LightingPBR@Aul2Box_Shader", target, src, {
             w, h, opts.light_u or 0.5, opts.light_v or 0.25, opts.density or 0.85, opts.weight or 0.08,
             opts.decay or 0.96, opts.exposure or 1.1, opts.samples or 32, opts.hg_g or 0.55,
             tR, tG, tB, opts.thresh or 0.15, opts.blend_mode or 0,
@@ -4962,7 +5560,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local cR, cG, cB = B.hex_to_rgb(opts.color or 0x88e8ff)
-        obj.pixelshader("caustics@LightingPBR@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"caustics@LightingPBR@Aul2Box_Shader", target, src, {
             w, h, opts.time or (raw_type(obj) == "table" and obj.time or 0.0),
             opts.scale or 1.5, opts.depth or 1.2, opts.intensity or 0.9, opts.dispersion or 0.15,
             opts.speed or 1.0, opts.octaves or 3, opts.blend_mode or 0, cR, cG, cB, 0.0
@@ -4974,7 +5572,8 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local nc = normal_cache or B.auto_normal("cache:aul2_ssr_n", src, opts)
-        obj.pixelshader("ssr_2d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
+        local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
+        write(obj,"ssr_2d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
             w, h, opts.max_dist or 140.0, opts.steps or 24, opts.thickness or 0.18, opts.roughness or 0.15,
             opts.fresnel_f0 or 0.08, opts.strength or 0.75, opts.height_scale or 1.0,
             opts.plane_mode and 1.0 or 0.0, opts.plane_y or 0.65, 0.0
@@ -4986,7 +5585,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
         local nc = normal_cache or B.auto_normal("cache:aul2_ao_n", src, opts)
-        obj.pixelshader("gtao_25d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
+        B.render.pixel(obj,"gtao_25d@LightingPBR@Aul2Box_Shader", target, { src, nc }, {
             w, h, opts.radius or 24.0, opts.slices or 4, opts.steps or 6, opts.height_scale or 1.0,
             opts.power or 1.3, opts.multi_bounce or 0.5, opts.output_mode or 0,
             opts.frame_seed or (raw_type(obj) == "table" and obj.frame or 0), 0.0, 0.0
@@ -4997,7 +5596,7 @@ do
     function B.spectral_dispersion(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("spectral_ca@CinematicPost@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"spectral_ca@CinematicPost@Aul2Box_Shader", target, src, {
             w, h, opts.strength or 1.0, opts.center_u or 0.5, opts.center_v or 0.5,
             opts.radial_pow or 1.4, opts.tangential or 0.0, opts.falloff or 1.0
         }, "copy", "clamp")
@@ -5014,7 +5613,7 @@ do
             elseif mode == "reinhard" then mode = 3
             else mode = 4 end
         end
-        obj.pixelshader("tonemap_color@CinematicPost@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"tonemap_color@CinematicPost@Aul2Box_Shader", target, src, {
             mode, opts.exposure_ev or 0.0, opts.punchy or 0.35,
             opts.out_linear and 1.0 or 0.0, (opts.srgb_input ~= false) and 1.0 or 0.0,
             opts.ok_lightness or 0.0, opts.ok_chroma or 1.0, (opts.ok_hue_deg or 0.0) * DEG2RAD,
@@ -5030,20 +5629,20 @@ do
         local c1R, c1G, c1B = B.hex_to_rgb(opts.col1 or 0x0b1020)
         local c2R, c2G, c2B = B.hex_to_rgb(opts.col2 or 0x60d8ff)
         if kind == "perlin_worley" or kind == "voronoi" then
-            obj.pixelshader("perlin_worley@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            B.render.pixel(obj,"perlin_worley@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.mode or 0, opts.octaves or 3,
                 opts.jitter or 0.9, opts.smooth_k or 0.2, opts.edge_width or 0.06, opts.blend or 1.0, 0.0,
                 c1R, c1G, c1B, c2R, c2G, c2B
             }, "copy", "clamp")
         elseif kind == "gabor" or kind == "phasor" then
-            obj.pixelshader("gabor_phasor@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            B.render.pixel(obj,"gabor_phasor@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.freq or 2.0, (opts.angle_deg or 30.0) * DEG2RAD,
                 opts.bandwidth or 1.2, opts.time or 0.0, opts.seed or 1,
                 (kind == "phasor") and 1.0 or (opts.mode or 0), opts.profile or 0, opts.contrast or 1.2, opts.blend or 1.0,
                 c1R, c1G, c1B, c2R, c2G, c2B, 0.0, 0.0
             }, "copy", "clamp")
         else
-            obj.pixelshader("simplex2s_fbm@NoiseTurbulence@Aul2Box_Shader", target, src, {
+            B.render.pixel(obj,"simplex2s_fbm@NoiseTurbulence@Aul2Box_Shader", target, src, {
                 w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.octaves or 5,
                 opts.lacunarity or 2.05, opts.gain or 0.5, opts.warp or 0.4, opts.mode or 0,
                 opts.blend or 1.0, opts.contrast or 1.15, c1R, c1G, c1B, c2R, c2G, c2B, 0.0, 0.0
@@ -5062,7 +5661,7 @@ do
         elseif not use_sdf then
             obj.copybuffer(sdf_c, src)
         end
-        obj.pixelshader("curl_warp@NoiseTurbulence@Aul2Box_Shader", target, { src, sdf_c }, {
+        B.render.pixel(obj,"curl_warp@NoiseTurbulence@Aul2Box_Shader", target, { src, sdf_c }, {
             w, h, opts.scale or 1.5, opts.time or 0.0, opts.seed or 1, opts.strength_px or 28.0,
             opts.octaves or 3, opts.warp_levels or 2, use_sdf and 1.0 or 0.0, opts.sdf_ramp_px or 32.0,
             opts.advect_steps or 3, opts.output_mode or 0
@@ -5073,7 +5672,8 @@ do
     function B.dither_bluenoise(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("dither_bluenoise@NoiseTurbulence@Aul2Box_Shader", target, src, {
+        local write = opts.final_write == true and B.render.final_pixel or B.render.pixel
+        write(obj,"dither_bluenoise@NoiseTurbulence@Aul2Box_Shader", target, src, {
             w, h, opts.bits or 8.0, opts.mode or 0, opts.strength or 1.0,
             opts.frame or (raw_type(obj) == "table" and obj.frame or 0), opts.monochrome and 1.0 or 0.0, 0.0
         }, "copy", "dot")
@@ -5087,14 +5687,14 @@ do
         local cb = { w, h, n, opts.mode or 0, opts.alpha or 1.0, (opts.bicubic ~= false) and 1.0 or 0.0, 0.0, 0.0 }
         for i = 1, 8 do local pt = p_pts[i]; cb[#cb+1] = pt and pt[1] or 0.5; cb[#cb+1] = pt and pt[2] or 0.5 end
         for i = 1, 8 do local qt = q_pts[i]; cb[#cb+1] = qt and qt[1] or 0.5; cb[#cb+1] = qt and qt[2] or 0.5 end
-        obj.pixelshader("mls_rigid@DeformWarp@Aul2Box_Shader", target, src, cb, "copy", opts.sampler or "clip")
+        B.render.pixel(obj,"mls_rigid@DeformWarp@Aul2Box_Shader", target, src, cb, "copy", opts.sampler or "clip")
         return true
     end
 
     function B.conformal_lens(target, src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("conformal_lens@DeformWarp@Aul2Box_Shader", target, src, {
+        B.render.pixel(obj,"conformal_lens@DeformWarp@Aul2Box_Shader", target, src, {
             w, h, opts.mode or 0, opts.p0 or 0.0, opts.p1 or 0.0, opts.p2 or 0.0,
             opts.p3 or 0.0, opts.p4 or 0.0, opts.p5 or 0.0, opts.center_u or 0.5, opts.center_v or 0.5,
             opts.zoom or 1.0, opts.filter_mode or 1, 0.0, 0.0, 0.0
@@ -5105,7 +5705,7 @@ do
     function B.pom_displace(target, src, height_src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("pom_displace@DeformWarp@Aul2Box_Shader", target, { src, height_src or src }, {
+        B.render.pixel(obj,"pom_displace@DeformWarp@Aul2Box_Shader", target, { src, height_src or src }, {
             w, h, opts.view_x or 0.25, opts.view_y or -0.2, opts.height_scale or 0.05, opts.steps or 20,
             opts.shadows and 1.0 or 0.0, opts.light_x or 0.5, opts.light_y or -0.5, opts.light_z or 1.0,
             opts.shadow_strength or 0.7, (opts.use_luma ~= false) and 1.0 or 0.0
@@ -5116,7 +5716,7 @@ do
     function B.page_curl(target, front_src, back_src, opts)
         opts = opts or {}; target = target or "object"; front_src = front_src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("page_curl@DeformWarp@Aul2Box_Shader", target, { front_src, back_src or front_src }, {
+        B.render.pixel(obj,"page_curl@DeformWarp@Aul2Box_Shader", target, { front_src, back_src or front_src }, {
             w, h, opts.progress or 0.35, (opts.angle_deg or 30.0) * DEG2RAD, opts.radius_px or 90.0,
             opts.back_tint or 0.45, opts.shadow or 0.65, opts.spec or 0.45, back_src and 1.0 or 0.0, 0.0, 0.0, 0.0
         }, "copy", "clip")
@@ -5126,7 +5726,7 @@ do
     function B.flow_advect(target, src, flow_src, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"
         local w, h = get_wh(opts)
-        obj.pixelshader("flow_advect@DeformWarp@Aul2Box_Shader", target, { src, flow_src or src }, {
+        B.render.pixel(obj,"flow_advect@DeformWarp@Aul2Box_Shader", target, { src, flow_src or src }, {
             w, h, opts.mode or 1, opts.strength or 45.0, opts.steps or 6, opts.center_u or 0.5, opts.center_v or 0.5,
             opts.brush_radius or 0.32, (opts.brush_angle_deg or 90.0) * DEG2RAD, opts.shutter_blur or 1.0,
             flow_src and 1.0 or 0.0, opts.frame_seed or (raw_type(obj) == "table" and obj.frame or 0)
@@ -5245,7 +5845,7 @@ do
 
     function B.apply_lut3d(target, src, lut_cache, opts)
         opts = opts or {}; target = target or "object"; src = src or "object"; lut_cache = lut_cache or "cache:aul2_lut3d"
-        obj.pixelshader("lut3d_tetra@CinematicPost@Aul2Box_Shader", target, { src, lut_cache }, {
+        B.render.pixel(obj,"lut3d_tetra@CinematicPost@Aul2Box_Shader", target, { src, lut_cache }, {
             opts.lut_size or 17, opts.strength or 1.0, opts.layout_mode or 0, 0.0
         }, "copy", "dot")
         return true
@@ -5276,24 +5876,24 @@ do
         local sp_act = opts.splat_active and 1.0 or 0.0
         local dR, dG, dB = B.hex_to_rgb(opts.dye_color or 0xff5522)
         local boost = opts.dye_boost or 1.8
-        obj.pixelshader("fluid_advect@FluidReaction@Aul2Box_Shader", vel_b, { vel_a, vel_a, obs }, {
+        B.render.pixel(obj,"fluid_advect@FluidReaction@Aul2Box_Shader", vel_b, { vel_a, vel_a, obs }, {
             w, h, dt, opts.vel_dissipation or 0.99, use_mc, use_ob,
             opts.splat_u or 0.5, opts.splat_v or 0.5, opts.splat_radius or 0.06,
             opts.splat_fx or 0.0, opts.splat_fy or -40.0, 0.0, 1.0, sp_act, 1.0, 0.0
         }, "copy", "clamp")
         if (opts.vorticity or 12.0) > 0.01 then
-            obj.pixelshader("fluid_vorticity@FluidReaction@Aul2Box_Shader", vel_a, vel_b, { w, h, dt, opts.vorticity or 12.0 }, "copy", "clamp")
+            B.render.pixel(obj,"fluid_vorticity@FluidReaction@Aul2Box_Shader", vel_a, vel_b, { w, h, dt, opts.vorticity or 12.0 }, "copy", "clamp")
             vel_a, vel_b = vel_b, vel_a
         end
-        obj.pixelshader("fluid_divergence@FluidReaction@Aul2Box_Shader", div_c, { vel_b, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
+        B.render.pixel(obj,"fluid_divergence@FluidReaction@Aul2Box_Shader", div_c, { vel_b, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
         local iters = clamp(math_floor(opts.pressure_iters or 12), 2, 40)
         local ps, pd = pr_a, pr_b
         for _ = 1, iters do
-            obj.pixelshader("fluid_jacobi@FluidReaction@Aul2Box_Shader", pd, { ps, div_c, obs }, { w, h, opts.omega or 1.25, use_ob }, "copy", "clamp")
+            B.render.pixel(obj,"fluid_jacobi@FluidReaction@Aul2Box_Shader", pd, { ps, div_c, obs }, { w, h, opts.omega or 1.25, use_ob }, "copy", "clamp")
             ps, pd = pd, ps
         end
-        obj.pixelshader("fluid_project@FluidReaction@Aul2Box_Shader", vel_a, { vel_b, ps, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
-        obj.pixelshader("fluid_advect@FluidReaction@Aul2Box_Shader", dye_b, { vel_a, dye_a, obs }, {
+        B.render.pixel(obj,"fluid_project@FluidReaction@Aul2Box_Shader", vel_a, { vel_b, ps, obs }, { w, h, use_ob, 0.0 }, "copy", "clamp")
+        B.render.pixel(obj,"fluid_advect@FluidReaction@Aul2Box_Shader", dye_b, { vel_a, dye_a, obs }, {
             w, h, dt, opts.dye_dissipation or 0.992, use_mc, use_ob,
             opts.splat_u or 0.5, opts.splat_v or 0.5, opts.splat_radius or 0.06,
             dR * boost, dG * boost, dB * boost, 1.0, sp_act, 0.0, 0.0
@@ -5313,7 +5913,7 @@ do
         local c2R, c2G, c2B = B.hex_to_rgb(opts.col2 or 0x55f0d8)
         local sa, sb = state_a, state_b
         for i = 1, steps do
-            obj.pixelshader("gray_scott@FluidReaction@Aul2Box_Shader", sb, { sa, mask or sa }, {
+            B.render.pixel(obj,"gray_scott@FluidReaction@Aul2Box_Shader", sb, { sa, mask or sa }, {
                 w, h, opts.dt or 1.0, opts.feed or 0.0545, opts.kill or 0.062, opts.du or 1.0, opts.dv or 0.5,
                 opts.seed_u or 0.5, opts.seed_v or 0.5, opts.seed_r or 0.08,
                 (i == 1 and opts.seed_active) and 1.0 or 0.0, mask and 1.0 or 0.0, 0.0,
@@ -5322,7 +5922,7 @@ do
             sa, sb = sb, sa
         end
         if target then
-            obj.pixelshader("gray_scott@FluidReaction@Aul2Box_Shader", target, { sa, mask or sa }, {
+            B.render.pixel(obj,"gray_scott@FluidReaction@Aul2Box_Shader", target, { sa, mask or sa }, {
                 w, h, 1.0, opts.feed or 0.0545, opts.kill or 0.062, 1.0, 0.5,
                 0.5, 0.5, 0.08, 0.0, mask and 1.0 or 0.0, 1.0, c1R, c1G, c1B, c2R, c2G, c2B, 0.0
             }, "copy", "loop")
@@ -5335,7 +5935,7 @@ do
         local w, h = get_wh(opts)
         local bR, bG, bB = B.hex_to_rgb(opts.base_color or 0xd8e0ee)
         local aR, aG, aB = B.hex_to_rgb(opts.accent_color or 0x33ccff)
-        obj.pixelshader("raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", target, nil, {
+        B.render.pixel(obj,"raymarch_csg@SDF_Raymarch3D@Aul2Box_Shader", target, nil, {
             w, h, opts.time or (raw_type(obj) == "table" and obj.time or 0.0), opts.preset or 0,
             opts.cam_x or 0.0, opts.cam_y or 0.6, opts.cam_z or 4.2,
             opts.tgt_x or 0.0, opts.tgt_y or 0.0, opts.tgt_z or 0.0,
@@ -5366,18 +5966,8 @@ do
     opt._HAS_JIT_UTIL     = B._HAS_JIT_UTIL
     opt._HAS_JIT_PROFILE  = B._HAS_JIT_PROFILE
 
-    local _po_probed, _po_mod = false, nil
-    function opt.native()
-        if not _po_probed then
-            _po_probed = true
-            if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
-                local ok, mod = pcall(obj.module, "PerfOpt")
-                if ok and mod then _po_mod = mod end
-            end
-        end
-        return _po_mod
-    end
-    function opt.reset_native_probe() _po_probed = false; _po_mod = nil end
+    function opt.native() return B.render.module(obj, "perfopt") end
+    function opt.reset_native_probe() B.reset_core_probe() end
     function opt.has_native() return opt.native() ~= nil end
 
     function opt.is_saving()
@@ -5423,12 +6013,25 @@ do
         return { available = false, vram_used_mb = 0, vram_budget_mb = 0, pool_mb = 0, ram_ws_mb = 0, ram_private_mb = 0, pressure = 0 }
     end
 
-    local _active_jit_profile = "default"
+    -- LuaJIT options belong to the VM, including any other scripts using it.
+    -- Changing hotloop resets hot counters. Preserve tuning across a module
+    -- reload within the same VM, including an explicitly selected profile.
+    local _active_jit_profile = "host"
+    local registry = raw_type(rawget)=="function" and raw_type(rawset)=="function" and
+                     raw_type(package)=="table" and raw_type(package.loaded)=="table" and package.loaded
+    local vm_key = "aul2box.runtime.jit.v2"
+    local vm = registry and rawget(registry,vm_key)
+    if raw_type(vm)~="table" or vm.engine~=jit or vm.optimizer~=jit_opt then vm=nil end
     local JIT_PROFILES = {
+        -- Machine code pages are allocated on demand. Leave recording and
+        -- unrolling thresholds intact for short, host-call-heavy scripts.
+        render     = { "maxtrace=8192", "maxrecord=10000", "maxirconst=1024", "maxsnap=1024",
+                       "hotloop=16", "hotexit=8", "loopunroll=24", "maxmcode=16384" },
         balanced   = { "maxtrace=4000", "maxrecord=8000",  "hotloop=16", "loopunroll=24", "maxmcode=4096" },
         throughput = { "maxtrace=6000", "maxrecord=12000", "hotloop=12", "loopunroll=32", "maxmcode=8192" },
         loop_heavy = { "maxtrace=4000", "maxrecord=16000", "hotloop=8",  "loopunroll=40", "maxmcode=8192" },
-        default    = { "maxtrace=1000", "maxrecord=4000",  "hotloop=56", "loopunroll=15", "maxmcode=512"  },
+        default    = { "maxtrace=1000", "maxrecord=4000", "maxirconst=500", "maxsnap=500",
+                       "hotloop=56", "hotexit=10", "loopunroll=15", "maxmcode=2048" },
     }
     function opt.jit_tune(profile)
         if not HAS_JIT or not jit_opt or raw_type(jit_opt.start) ~= "function" then return false, "jit_opt_unavailable" end
@@ -5439,17 +6042,43 @@ do
             if not flags then return false, "unknown_profile:" .. tostring(pname) end
         end
         local ok, err = pcall(jit_opt.start, _unpack(flags))
-        if ok then _active_jit_profile = pname; return true, pname end
+        if ok then
+            _active_jit_profile = pname
+            if registry then
+                if not vm then
+                    vm={engine=jit,optimizer=jit_opt}
+                    rawset(registry,vm_key,vm)
+                end
+                vm.profile=pname
+            end
+            return true,pname
+        end
         return false, tostring(err)
     end
-    if HAS_JIT and jit_opt and raw_type(jit_opt.start) == "function" then opt.jit_tune("balanced") end
+    if HAS_JIT and raw_type(jit.status)=="function" and jit_opt and raw_type(jit_opt.start)=="function" then
+        local ok,enabled = pcall(jit.status)
+        if ok and enabled and vm and vm.profile then
+            _active_jit_profile=vm.profile
+        elseif ok and enabled then
+            local applied,reason = opt.jit_tune("render")
+            if not applied then
+                opt.jit_profile_error = reason
+                opt.jit_tune("balanced")
+            end
+        end
+    end
 
-    function opt.info()
+    function opt.info(compact)
         local jit_on, jit_flags_str = false, ""
         if HAS_JIT and raw_type(jit.status) == "function" then
-            local st = { jit.status() }
-            jit_on = (st[1] == true)
-            if #st > 1 then
+            local st
+            if compact then
+                jit_on = jit.status() == true
+            else
+                st = { jit.status() }
+                jit_on = st[1] == true
+            end
+            if st and #st > 1 then
                 local parts = {}
                 for i = 2, #st do parts[i - 1] = tostring(st[i]) end
                 jit_flags_str = tbl_concat(parts, ",")
@@ -5459,7 +6088,8 @@ do
         return {
             name = opt._NAME, version = opt._VERSION,
             vm = HAS_JIT and (jit.version or "LuaJIT 2.1") or (_VERSION or "Lua 5.1"),
-            is_luajit = HAS_JIT, jit_on = jit_on, jit_flags = jit_flags_str, jit_profile = _active_jit_profile,
+            is_luajit = HAS_JIT, jit_on = jit_on, jit_flags = jit_flags_str,
+            jit_profile = vm and vm.profile or _active_jit_profile,
             has_ffi = HAS_FFI, has_bit = HAS_BIT, has_table_new = (tnew ~= nil), has_table_clear = (tclear ~= nil),
             has_string_buffer = (strbuf ~= nil), has_jit_util = (jit_util ~= nil), has_jit_profile = (jit_profile ~= nil),
             has_native = (opt.native() ~= nil), has_core = (B.core() ~= nil),
@@ -6016,12 +6646,12 @@ do
     end
     function PingPong:pixelshader(shader_name, constants, blend, sampler, extra)
         local dst = self:next_dst(); self:_ensure_sized(dst)
-        obj.pixelshader(shader_name, dst, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
+        B.render.pixel(obj,shader_name, dst, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
         self.current = dst; self.passes = self.passes + 1; return dst
     end
     function PingPong:finish_into(shader_name, final_target, constants, blend, sampler, extra)
         local target = final_target or "object"
-        obj.pixelshader(shader_name, target, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
+        B.render.pixel(obj,shader_name, target, self:_build_resources(extra), constants, blend or "copy", sampler or "clamp")
         self.current = target; self.passes = self.passes + 1; return target
     end
     function PingPong:finish(final_target)
@@ -6074,6 +6704,10 @@ do
                         sh_r, sh_g, sh_b, saturate(safe_num(params.shadow_alpha, is_sh and safe_num(params.alpha or params.intensity, 0.75) or 0.0)),
                         clamp(safe_num(params.alpha_thresh, 0.5), 0.005, 0.995))
                 end
+            elseif op == "cas" and raw_type(nat.prepare_cas) == "function" then
+                tok = nat.prepare_cas(saturate(safe_num(params.sharpness, .85)),
+                    params.hdr_mode ~= false and params.hdr_mode ~= 0,
+                    clamp(safe_num(params.scale, 1), .1, 4))
             elseif (op == "resize" or op == "upscale" or op == "anime4k") then
                 local fn = nat.prepare_anime4k
                 if raw_type(fn) == "function" then
@@ -6105,8 +6739,7 @@ do
                 if raw_type(fn) == "function" then tok = fn(saturate(safe_num(params.alpha_threshold or params.threshold, 0.01))) end
             end
             if tok and tok > 0 then
-                local ok_e = pcall(obj.effect, "PerfOpt::Dispatch", "token", tok)
-                if B.check_dispatch(nat, tok, ok_e) then
+                if B.render.submit(obj, "perfopt", nat, tok) then
                     if (op == "stats" or op == "luma_stats" or op == "histogram" or op == "bbox") and raw_type(nat.get_last_stats) == "function" then
                         local ok_s, res = pcall(nat.get_last_stats)
                         if ok_s then return true, "perfopt_native", res end
@@ -6226,6 +6859,7 @@ do
 
     local _tr_act, _tr_ab, _tr_st, _tr_ok, _tr_fl = false, 0, 0, 0, 0
     local _tr_map, _tr_list, _tr_top = {}, {}, {}
+    local _tr_counts_only = false
     local HUD_EVENTS = 6
 
     -- LuaJIT can use the entire source (including embedded shaders) as the chunk name.
@@ -6264,14 +6898,18 @@ do
         elseif what == "flush" then _tr_fl = _tr_fl + 1; return end
         local is_ab = (what == "abort"); local is_st = (what == "start" and oex == -1)
         if not is_ab and not is_st then return end
+        if is_ab then _tr_ab = _tr_ab+1 else _tr_st = _tr_st+1 end
+        -- The standard HUD only displays counts. Resolve source locations and
+        -- cross the native alert bridge only for the detailed trace view.
+        if _tr_counts_only then return end
         local src, line = "<unknown>", 0
         if func and jit_util and raw_type(jit_util.funcinfo) == "function" then
             local ok, fi = pcall(jit_util.funcinfo, func, pc)
             if ok and raw_type(fi) == "table" then src = fi.source or "<unknown>"; line = fi.currentline or fi.linedefined or 0 end
         end
         local kind, code
-        if is_ab then _tr_ab = _tr_ab + 1; kind = "abort"; code = otr
-        else _tr_st = _tr_st + 1; kind = "stitch"; code = -1 end
+        if is_ab then kind = "abort"; code = otr
+        else kind = "stitch"; code = -1 end
         local group = _tr_map[src]
         if not group then
             group = { label = trace_label(src, #_tr_list + 1) }
@@ -6293,9 +6931,10 @@ do
             pcall(nat.record_alert, is_ab and 2 or 1, rec.alert)
         end
     end
-    function opt.trace_audit_start(reset_stats)
+    function opt.trace_audit_start(reset_stats, counts_only)
         if not HAS_JIT or raw_type(jit.attach) ~= "function" then return false, "luajit_unavailable" end
         if opt.is_saving() then return false, "suppressed_while_saving" end
+        _tr_counts_only = counts_only == true
         if reset_stats ~= false then
             _tr_ab, _tr_st, _tr_ok, _tr_fl = 0, 0, 0, 0
             table_clear(_tr_map); table_clear(_tr_list); table_clear(_tr_top)
@@ -12254,7 +12893,7 @@ do
         local fR, fG, fB = B.hex_to_rgb(opts.fill_color or 0xffffff)
         local oR, oG, oB = B.hex_to_rgb(opts.outline_color or 0x22ccff)
         local gR, gG, gB = B.hex_to_rgb(opts.glow_color or 0x4488ff)
-        obj.pixelshader("sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader", target, nil, {
+        B.render.pixel(obj,"sdf_iq2d_prim@SDF_IQ2D@Aul2Box_Shader", target, nil, {
             w, h, opts.shape_id or 0, opts.cx or 0.0, opts.cy or 0.0,
             (opts.rot_deg or 0.0) * DEG2RAD, opts.scale or 1.0,
             opts.p0 or 0.45, opts.p1 or 0.35, opts.p2 or 0.08, opts.p3 or -1.0,
@@ -12275,7 +12914,7 @@ do
         local h = max_safe(1, math_floor(safe_num(opts.h or (raw_type(obj) == "table" and obj.h) or 1080, 1080)))
         local c1R, c1G, c1B = B.hex_to_rgb(opts.col1 or 0x44ccff)
         local c2R, c2G, c2B = B.hex_to_rgb(opts.col2 or 0xff5588)
-        obj.pixelshader("sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader", target, nil, {
+        B.render.pixel(obj,"sdf_iq2d_csg@SDF_IQ2D@Aul2Box_Shader", target, nil, {
             w, h, opts.csg_op or 3, opts.smooth_k or 0.18, opts.steps or 4.0,
             opts.shape_a or 0, opts.ax or -0.25, opts.ay or 0.0, opts.asize_x or 0.35, opts.asize_y or 0.35, (opts.arot_deg or 0.0) * DEG2RAD,
             opts.shape_b or 1, opts.bx or 0.25, opts.by or 0.0, opts.bsize_x or 0.32, opts.bsize_y or 0.26, (opts.brot_deg or 0.0) * DEG2RAD,
@@ -12290,7 +12929,7 @@ do
         opts = opts or {}; target = target or "object"; src_a = src_a or target
         local tR, tG, tB = B.hex_to_rgb(opts.tint_color or 0xfce300)
         local t2R, t2G, t2B = B.hex_to_rgb(opts.tint2_color or 0x002185)
-        obj.pixelshader("mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader", target, { src_a, src_b or src_a }, {
+        B.render.pixel(obj,"mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader", target, { src_a, src_b or src_a }, {
             saturate(safe_num(opts.mix, 0.5)), src_b and 1.0 or 0.0, opts.grad_mode or 0.0,
             (opts.grad_angle_deg or 0.0) * DEG2RAD,
             tR, tG, tB, t2R, t2G, t2B, opts.strength or 1.0, 0.0
@@ -12303,7 +12942,7 @@ do
         opts = opts or {}; target = target or "object"; src = src or target
         local w = max_safe(1, math_floor(safe_num(opts.w or (raw_type(obj) == "table" and obj.w) or 1920, 1920)))
         local h = max_safe(1, math_floor(safe_num(opts.h or (raw_type(obj) == "table" and obj.h) or 1080, 1080)))
-        obj.pixelshader("guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader", target, { src, guide or src }, {
+        B.render.pixel(obj,"guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader", target, { src, guide or src }, {
             w, h, clamp(safe_num(opts.radius, 6.0), 1.0, 32.0), max_safe(safe_num(opts.eps, 0.015), 1e-5),
             guide and 1.0 or 0.0, saturate(safe_num(opts.strength, 1.0)), opts.luma_only and 1.0 or 0.0, 0.0
         }, "copy", "clamp")
@@ -12316,7 +12955,7 @@ do
         local w = max_safe(1, math_floor(safe_num(opts.w or (raw_type(obj) == "table" and obj.w) or 1920, 1920)))
         local h = max_safe(1, math_floor(safe_num(opts.h or (raw_type(obj) == "table" and obj.h) or 1080, 1080)))
         local bR, bG, bB = B.hex_to_rgb(opts.back_color or 0xd8dce8)
-        obj.pixelshader("page_curl_lit@SDF_IQ2D@Aul2Box_Shader", target, { front, back or front }, {
+        B.render.pixel(obj,"page_curl_lit@SDF_IQ2D@Aul2Box_Shader", target, { front, back or front }, {
             w, h, saturate(safe_num(opts.progress, 0.35)), (opts.angle_deg or 35.0) * DEG2RAD,
             max_safe(safe_num(opts.radius_px, 64.0), 4.0), saturate(safe_num(opts.back_tint, 0.45)),
             saturate(safe_num(opts.shadow_str, 0.75)), clamp(safe_num(opts.spec_str, 0.65), 0.0, 4.0),
@@ -12347,6 +12986,29 @@ function B.draw_split_tiles(o, w, h, count, transform, rows)
     local nx, ny = math.ceil(w / size), math.ceil(h / size)
     if rows then
         nx, ny = math_min(w, count), math_min(h, rows)
+    end
+    local packed
+    if nx*ny >= 8 and nx <= 64 and ny <= 64 and raw_type(o.effect) == "function" then
+        local gfx = B.render.module(o,"gfx")
+        if gfx and raw_type(gfx.prepare_quads) == "function" then
+            packed = {}
+            local n = 0
+            for j = 0, ny-1 do
+                for i = 0, nx-1 do
+                    local x,y,z,k,rx,ry,rz,a,aspect = transform(i,j,nx,ny)
+                    packed[n+1], packed[n+2], packed[n+3], packed[n+4] = x,y,z,k
+                    packed[n+5], packed[n+6], packed[n+7] = rx,ry,rz
+                    packed[n+8], packed[n+9] = a,aspect or 0
+                    n = n+9
+                end
+            end
+            if B.render.quads(o,0,packed,w,h,nx,ny,rows and 0 or size) then return end
+            -- A rejected native draw must not evaluate a stateful transform twice.
+            transform = function(i,j)
+                local offset = (j*nx+i)*9
+                return (table.unpack or unpack)(packed,offset+1,offset+9)
+            end
+        end
     end
     local batch, drawn = {}, false
     local function flush()
@@ -12721,7 +13383,7 @@ function B.text_anim(obj, cfg)
             local dist = math_max(amp * 0.5, oh * 0.8 + 12.0)
             obj.oy = obj.oy + (1.0 - e) * dist * 0.35
             if has_ps then
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 0.0, e, 1.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.04
                 }, "copy", "clamp")
             else
@@ -12773,7 +13435,7 @@ function B.text_anim(obj, cfg)
                 return
             end
             if num <= 1 and has_ps then
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 0.0, u_global, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.005
                 }, "copy", "clamp")
             end
@@ -12794,7 +13456,7 @@ function B.text_anim(obj, cfg)
             if u < 0.999 and has_ps then
                 local cyc = math_floor(u * 10.0 * spd)
                 local amt = (1.0 - G.smoothstep(0.65, 1.0, u)) * 0.95
-                obj.pixelshader("ps_ta_preset_glitch@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_glitch@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, amt, cyc, 1.0, 2.0, sd + idx * 17, 0.0
                 }, "copy", "clip")
                 if u < 0.85 and ow > 0 and oh > 0 then
@@ -12812,7 +13474,7 @@ function B.text_anim(obj, cfg)
             if u < 0.999 and has_ps then
                 local cyc = math_floor(u * 18.0 * spd)
                 local amt = 1.0 - G.smoothstep(0.45, 1.0, u)
-                obj.pixelshader("ps_ta_preset_glitch@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_glitch@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, amt, cyc, 2.0, 5.5, sd + idx * 53, 0.0
                 }, "copy", "clip")
             end
@@ -12870,7 +13532,7 @@ function B.text_anim(obj, cfg)
                 obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 local br, bg, bb = G.lerp_oklab(c1r, c1g, c1b, c2r, c2g, c2b, r3)
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 4.0, e, 1.0, br, bg, bb, 0.08, 0.08, 0.1, bg_a
                 }, "copy", "clamp")
             end
@@ -12880,14 +13542,14 @@ function B.text_anim(obj, cfg)
                 local ep = math_floor(math_max(2, math_min(60, pad * 0.6)))
                 obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 2.0, wipe_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
                 }, "copy", "clamp")
             end
         elseif p_id == 14 then
             local sweep_u = (num > 1) and u or u_global
             if has_ps then
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 1.0, sweep_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, 0.06
                 }, "copy", "clamp")
             end
@@ -12903,7 +13565,7 @@ function B.text_anim(obj, cfg)
                 local ep = math_floor(math_max(4, math_min(160, pad)))
                 obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 4.0, G.saturate(e), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
                 }, "copy", "clamp")
             end
@@ -12931,7 +13593,7 @@ function B.text_anim(obj, cfg)
             obj.sy = (obj.sy or 1.0) * sc
             obj.alpha = (obj.alpha or 1.0) * e
             if has_ps and inv > 0.01 then
-                obj.pixelshader("ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
+                B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 3.0, inv, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, math_min(1.0, amp / 200.0)
                 }, "copy", "clamp")
             end
@@ -13104,7 +13766,7 @@ function B.text_anim(obj, cfg)
                         obj.effect("領域拡張", "上", ep, "下", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
-                    obj.pixelshader("ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
+                    B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
                         ow, oh, bpx, is_h and 0.0 or (math_pi * 0.5), 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clip")
                 end
@@ -13441,7 +14103,7 @@ function B.text_anim(obj, cfg)
                         obj.effect("領域拡張", "左", ep, "右", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
-                    obj.pixelshader("ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
+                    B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
                         ow, oh, bpx, rad_ax, 0.0, 0.0, 0.0, 0.0
                     }, "copy", "clip")
                 end
@@ -13628,7 +14290,7 @@ function B.grid_entry(o, cfg)
     local w, h = o.w, o.h
     if w < 1 or h < 1 then return end
     local u = cfg.progress * 0.01
-    if cfg.auto ~= 0 then
+    if cfg.auto and cfg.auto ~= 0 then
         local t = math.max(0, o.time or 0)
         local remaining = math.max(0, (o.totaltime or 1) - t)
         if cfg.dir == 1 then t = remaining
@@ -13637,21 +14299,25 @@ function B.grid_entry(o, cfg)
     elseif cfg.dir == 1 then u = 1-u
     elseif cfg.dir == 2 then u = 1-math.abs(2*u-1) end
     if u >= 1 then return end
-    local order, span = cfg.order, cfg.span * .01
+    local order, span = cfg.order, math_min(.9999, math_max(0, cfg.span * .01))
     local spread = cfg.spread
+    local low, high
+    if order == 2 or order == 3 then
+        local nx,ny = math_min(w,cfg.cols),math_min(h,cfg.rows)
+        low = math.sqrt((nx+1)%2+(ny+1)%2)
+        high = math.sqrt((nx-1)^2+(ny-1)^2)
+    end
     local function random(k,seed)
         local a = math_sin(k*127.1+seed*74.7)*43758.5453123
         return a-math_floor(a)
     end
-    B.draw_split_tiles(o, w, h, cfg.cols, function(i, j, nx, ny)
+    local function offset(i,j,nx,ny)
         local rank = 0
         if nx*ny > 1 then
             if order == 0 or order == 1 then
                 rank = (i+j)/(nx+ny-2)
                 if order == 1 then rank = 1-rank end
             elseif order == 2 or order == 3 then
-                local low = math.sqrt((nx+1)%2+(ny+1)%2)
-                local high = math.sqrt((nx-1)^2+(ny-1)^2)
                 if high > low then
                     rank = (math.sqrt((2*i-nx+1)^2+(2*j-ny+1)^2)-low)/(high-low)
                     if order == 3 then rank = 1-rank end
@@ -13661,7 +14327,27 @@ function B.grid_entry(o, cfg)
             else rank = j/math.max(1,ny-1) end
         end
         local p = math.max(0,math.min(1,(u-span*rank)/(1-span)))
-        local r = cfg.ease and (1-cfg.ease(p)) or (1-p)^2
+        return cfg.ease and (1-cfg.ease(p)) or (1-p)^2
+    end
+    local nx,ny = math_min(w,cfg.cols),math_min(h,cfg.rows)
+    if nx*ny>=8 and nx<=64 and ny<=64 and raw_type(o.effect)=="function" then
+        local timing = not cfg.ease and 0 or (order<=1 and 1 or 2)
+        local values = {u,span,order,cfg.seed,spread,cfg.angle,cfg.cone,cfg.x,cfg.y,cfg.z,
+            cfg.scale*.01,cfg.aspect*.01,cfg.rx,cfg.ry,cfg.rz,cfg.transparency*.01,timing}
+        if timing==1 then
+            for d=0,nx+ny-2 do values[18+d]=offset(d,0,nx,ny) end
+        elseif timing==2 then
+            for j=0,ny-1 do
+                for i=0,nx-1 do values[18+j*nx+i]=offset(i,j,nx,ny) end
+            end
+        end
+        if B.render.quads(o,7,values,w,h,nx,ny) then return end
+        if timing~=0 then
+            offset=function(i,j) return values[18+(timing==1 and i+j or j*nx+i)] end
+        end
+    end
+    B.draw_split_tiles(o, w, h, cfg.cols, function(i, j, nx, ny)
+        local r=offset(i,j,nx,ny)
         local dx,dy = cfg.x,cfg.y
         if spread > 0 then
             local angle = (cfg.angle+(random(i+j*nx+1,cfg.seed+173)-.5)*cfg.cone)*DEG2RAD
@@ -14128,7 +14814,7 @@ function B.classic_entry(obj, cfg)
                 obj.zoom = math_max(0.01, safe_clamp(obj.zoom, 0.01, 100.0, 1.0) + f_zm * t_fd)
             end
             if has_ps and t_eff > 1e-5 and str_v > 1e-4 then
-                obj.pixelshader("ps_mot_fade_fx@定番登場@Aul2Box_Motion", "object", "object", {
+                B.render.pixel(obj,"ps_mot_fade_fx@定番登場@Aul2Box_Motion", "object", "object", {
                     w, h, fx_m, str_v * t_eff, f_ang, fcr, fcg, fcb
                 }, "copy", "clamp")
             end
@@ -14138,7 +14824,7 @@ function B.classic_entry(obj, cfg)
 
     if pr == 0 then
         if has_ps then
-            obj.pixelshader("ps_mot_crt_tv@定番登場@Aul2Box_Motion", "object", "object", { w, h, prog, glow_v, cr, cg, cb, math_min(amp, 1.0) }, "copy", "clamp")
+            B.render.pixel(obj,"ps_mot_crt_tv@定番登場@Aul2Box_Motion", "object", "object", { w, h, prog, glow_v, cr, cg, cb, math_min(amp, 1.0) }, "copy", "clamp")
         else
             local sx = math_max(smoothstep01(prog / 0.42), 0.01)
             local sy = math_max(smoothstep01((prog - 0.36) / 0.60), 0.01)
@@ -15126,10 +15812,34 @@ do
         return {x=x*ps,y=y*ps,z=0,wx=x,wy=y,wz=z,psc=ps,u=u,v=v,r=r,g=g,b=b,a=a}
     end
 
+    -- Closed-form paths are independent of preview order. The force field
+    -- displaces the travelling position, never the original sample anchor.
+    local function flight_path(opt,w,h)
+        local seed=math_floor(val(opt.seed,0,99999,2026))
+        local travel=val(opt.time,0,1e6,0)*val(opt.speed,0,2400,180)
+        local depth=val(opt.depth,0,1000,220)
+        local path=val(opt.flight,0,2,0)
+        local function advance(x,d,span)
+            if span<=0 then return 0 end
+            if d==0 then return x end
+            local u=.5+(x+d)/span
+            if path~=0 then return (u%1-.5)*span end
+            return (.5-math_abs(u%2-1))*span
+        end
+        return function(i,x,y,z)
+            local a,b,c=B.philox4x32(i,seed,6,9,101,202)
+            local vx,vy,vz=unit(a-.5,b-.5,c-.5)
+            if path==2 and depth>0 then
+                vx,vy,vz=vx*.18,vy*.18,-(.65+.7*c)
+            end
+            return advance(x,travel*vx,w),advance(y,travel*vy,h),advance(z,travel*vz,depth)
+        end
+    end
+
     local function free_particles(o,opt,w,h,move)
         local count=math_floor(val(opt.count,3,2000,180))
         local seed=math_floor(val(opt.seed,0,99999,2026))
-        local travel=val(opt.time,0,1e6,0)*val(opt.speed,0,800,65)
+        local fly=flight_path(opt,w,h)
         local depth=val(opt.depth,0,1000,220)
         local first,last=opt.first or 0x38bdf8,opt.last or 0xf472b6
         local palette
@@ -15142,18 +15852,10 @@ do
         end
         local r1,g1,b1=B.hex_to_rgb(first)
         local r2,g2,b2=B.hex_to_rgb(last)
-        local function bounce(u,offset,span)
-            if span<=0 then return 0 end
-            return (.5-math_abs((u+offset/span)%2-1))*span
-        end
         local grid={}
         for i=1,count do
             local x,y,z,hue=B.philox4x32(i,seed,5,9,101,202)
-            local a,b,c=B.philox4x32(i,seed,6,9,101,202)
-            local vx,vy,vz=unit(a-.5,b-.5,c-.5)
-            local X=bounce(x,travel*vx,w*.88)
-            local Y=bounce(y,travel*vy,h*.88)
-            local Z=bounce(z,travel*vz,depth)
+            local X,Y,Z=fly(i,(x-.5)*w*.88,(y-.5)*h*.88,(z-.5)*depth)
             local tint=palette and palette[1+math_floor(hue*#palette)]
             local r,g,b
             if raw_type(tint)=="table" and is_finite(tint.r) and is_finite(tint.g) and is_finite(tint.b) then
@@ -15227,7 +15929,7 @@ do
         end
     end
 
-    local function sample_grid(o,opt,w,h,move,mesh)
+    local function sample_grid(o,opt,w,h,move,mesh,fly)
         local nx=1+math_floor(val(opt.cols,1,64,10))
         local ny=1+math_floor(val(opt.rows,1,64,10))
         local sx=val(opt.sx,1,9000,85)*.01
@@ -15263,6 +15965,7 @@ do
                     morph(form-2,-s*rad,.25*rh*math_sin(2*beta),c*rad)
                     morph(form-3,-s*rad,c*rad,.25*rh*math_sin(2*beta))
                 end
+                if fly then X,Y,Z=fly(y*nx+x+1,X,Y,Z) end
                 grid[y*nx+x+1]=project(move,X,Y,Z,u,v,math_floor(col/65536)/255,
                     math_floor(col/256)%256/255,col%256/255,a)
             end
@@ -15270,15 +15973,68 @@ do
         return grid,nx,ny
     end
 
+    local function regular_grid(o,layers,opt,w,h,px,py,scale)
+        if layers.free or layers.flight or layers.mesh or layers.field or val(opt.form,0,400,0)>0 then return false end
+        local main,line,poly=layers.main,layers.line,layers.poly
+        if line and val(line.mode,0,4,0)~=0 then return false end
+        if poly and (poly.topology==1 or enabled(poly.texture) or enabled(poly.reflect) or enabled(poly.env)
+            or val(poly.random,0,100,0)>0) then return false end
+        local mod=B.render.field(o,true)
+        if not mod then return false end
+        local cols,rows=math_floor(val(opt.cols,1,64,10)),math_floor(val(opt.rows,1,64,10))
+        local sx,sy=val(opt.sx,1,9000,85)*.01,val(opt.sy,-1,9000,100)*.01
+        if sy<0 then sy=sx end
+        local dx,dy=w*sx/cols,h*sy/rows
+        local req={field_engine=2,cols=cols,rows=rows,pad_x=px,pad_y=py,
+            scale_x=sx,scale_y=sy,binary_alpha=enabled(opt.binary) and 1 or 0,
+            grid_flags=(line and enabled(line.gradient) and 2 or 0)
+                +(main and main.figure==1 and 4 or 0)+(poly and enabled(poly.tri) and 8 or 0)}
+        if main and main.points~=0 and main.points~=false then
+            req.size=val(main.size,0,100,10)
+            req.opacity=val(main.point_opacity,0,100,100)*.01
+        end
+        if line then
+            local fit=enabled(line.fit) and scale or 1
+            local start,range=val(line.dist,1,3600,100)*fit,val(line.fade,0,3600,1)*fit
+            local width=val(line.width,0,40,1)
+            req.progress=val(line.progress,0,100,100)*.01
+            req.edge_opacity=val(line.opacity,0,100,100)*.01
+            req.edge_width=width*fade(dx,start,range)
+            req.edge_height=width*fade(dy,start,range)
+            req.edge_diagonal=width*fade(math_sqrt(dx*dx+dy*dy),start,range)
+        end
+        if poly then
+            local fit=enabled(poly.fit) and scale or 1
+            local start,range=val(poly.dist,0,7200,200)*fit,val(poly.fade,0,3600,100)*fit
+            req.face_opacity=val(poly.opacity,0,100,100)*.01*fade(math_max(dx,dy),start,range)
+        end
+        local prepared,token=pcall(mod.prepare_particles,req)
+        if not prepared then return false end
+        local ok,drawn=pcall(B.render.submit,o,"particlefx",mod,token)
+        return ok and drawn
+    end
+
     local function render(o,layers)
         local opt=layers.main or layers.line or layers.poly
-        local w,h=o.getpixel()
-        if not w or not h or w<1 or h<1 then return end
+        local w,h=o.w,o.h
+        if not w or not h then w,h=o.getpixel() end
+        if not opt or not w or not h or w<1 or h<1 then return end
+        local mw,mh=o.getinfo("image_max")
+        local pad=math_floor(val(opt.pad,0,800,8))
+        local px=math_max(0,math_min(pad,math_floor(((mw or w)-w)*.5)))
+        local py=math_max(0,math_min(pad,math_floor(((mh or h)-h)*.5)))
+        local scale=math_max(1,w/1280,h/720)
+        if regular_grid(o,layers,opt,w,h,px,py,scale) then return end
         local move=particle_field(layers.field,w,h)
         local grid,nx,ny
+        local free=layers.free or layers.flight
         if layers.free then
-            local free=layers.free
             grid,nx,ny=free_particles(o,free,w,h,move)
+        else
+            local fly=layers.flight and flight_path(layers.flight,w,h)
+            grid,nx,ny=sample_grid(o,opt,w,h,move,layers.mesh,fly)
+        end
+        if free then
             local line,poly=layers.line,layers.poly
             if line then
                 line.mode,line.limit,line.radius,line.fit,line.network=3,free.limit,free.radius,0,100
@@ -15287,16 +16043,11 @@ do
                 poly.topology,poly.limit,poly.radius,poly.fit=1,free.limit,free.radius,0
                 poly.texture,poly.source=0,0
             end
-        else
-            grid,nx,ny=sample_grid(o,opt,w,h,move,layers.mesh)
         end
-        local mw,mh=o.getinfo("image_max")
-        local pad=math_floor(val(opt.pad,0,800,8))
-        local tw=w+2*math_max(0,math_min(pad,math_floor(((mw or w)-w)*.5)))
-        local th=h+2*math_max(0,math_min(pad,math_floor(((mh or h)-h)*.5)))
+        local tw,th=w+2*px,h+2*py
         o.setoption("drawtarget","tempbuffer",tw,th)
         o.clearbuffer("tempbuffer",tw,th)
-        gc.overlay(o,grid,nx,ny,layers,math_max(1,w/1280,h/720))
+        gc.overlay(o,grid,nx,ny,layers,scale)
         if layers.main then dots(o,grid,nx*ny,layers.main) end
         o.copybuffer("object","tempbuffer")
         o.setoption("drawtarget","framebuffer")
@@ -15386,16 +16137,71 @@ function B.mesh_camera(o,req)
     return true
 end
 
+-- Reuse immutable object-space topology across frames. Callers receive a
+-- private position array for posing/rotation and read-only indices/groups.
+-- Never enter this cache with file, animated SDF, or skinned geometry.
+do
+    local entries, total, max_values = {}, 0, 1024 * 1024
+    local function positions(src)
+        local copy = tnew and tnew(#src, 0) or {}
+        for i=1,#src do copy[i]=src[i] end
+        return copy
+    end
+    local function equal_args(a,b)
+        local n=a.n or #a
+        if n~=(b.n or #b) then return false end
+        for i=1,n do if a[i]~=b[i] then return false end end
+        return true
+    end
+    function B.mesh_template(key, make, core, level)
+        local subdivide = level>0 and core and core.geom_subdivide_loop
+        for i=1,#entries do
+            local e=entries[i]
+            if e.level==level and e.fn==subdivide and equal_args(e.key,key) then
+                if i>1 then table.remove(entries,i); table.insert(entries,1,e) end
+                return positions(e.v),e.idx,e.grp
+            end
+        end
+        local v,idx,grp=make()
+        if not v or not idx then return v,idx,grp end
+        if level>0 then
+            if raw_type(subdivide)~="function" then return v,idx,grp end
+            local ok,sv,si=pcall(subdivide,v,idx,level)
+            if not ok or raw_type(sv)~="table" or raw_type(si)~="table" or #sv<9 or #si<3 then
+                return v,idx,grp
+            end
+            v,idx,grp=sv,si,nil
+        end
+        local size=#v+#idx+(grp and #grp or 0)
+        if size>max_values then return v,idx,grp end
+        while #entries>=8 or total+size>max_values do
+            total=total-table.remove(entries).size
+        end
+        table.insert(entries,1,{key=key,level=level,fn=subdivide,v=positions(v),idx=idx,grp=grp,size=size})
+        total=total+size
+        return v,idx,grp
+    end
+end
+
 function B.draw_mesh_pbr(o,verts,idx,req,groups)
-    if type(o.module)~="function" then return false end
-    req.host_mesh,req.sync_camera=true,true
-    if not B.mesh_camera(o,req) then return false end
-    local ok,mod=pcall(o.module,"Mesh3D")
-    if not ok or type(mod)~="table" or type(mod.prepare_geometry)~="function" then return false end
-    local token=mod.prepare_geometry(B.native_params(req),verts,idx,groups or {})
-    if type(token)~="number" or token<=0 then return false end
+    if type(o.module)~="function" or type(o.effect)~="function" then return false end
+    req.host_mesh=req.host_mesh~=false
+    req.sync_camera=req.host_mesh
+    if req.host_mesh then
+        if not B.mesh_camera(o,req) then return false end
+    else
+        -- Image output uses the script's frontal camera. Model transforms
+        -- can be supplied as a quaternion and XYZ scale for the vertex shader.
+        req.use_explicit_cam=true
+        req.cam_x,req.cam_y,req.cam_z=0,0,req.cam_dist or 4.2
+        req.target_x,req.target_y,req.target_z=0,0,0
+    end
+    local mod=B.render.module(o,"mesh3d")
+    if not mod or type(mod.prepare_geometry)~="function" then return false end
+    local ok,token=pcall(mod.prepare_geometry,B.native_params(req),verts,idx,groups or {})
+    if not ok or type(token)~="number" or token<=0 then return false end
     o.clearbuffer("object",req.width,req.height)
-    return B.check_dispatch(mod,token,pcall(o.effect,"Mesh3D::Dispatch","token",token))
+    return B.render.submit(o,"mesh3d",mod,token)
 end
 
 function B.host_mesh_view(o,mode)
@@ -15848,17 +16654,17 @@ function B.paint_motion(obj,
             end
         end
         if not drew_zz and has_ps then
-            obj.pixelshader("ps_mot_craftfill@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 0.0, prog, dens, sz, ang_rad, soft_v * 0.01, cur_t, keep_fg, c1r, c1g, c1b, c2r, c2g, c2b, -1.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
+            B.render.pixel(obj,"ps_mot_craftfill@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 0.0, prog, dens, sz, ang_rad, soft_v * 0.01, cur_t, keep_fg, c1r, c1g, c1b, c2r, c2g, c2b, -1.0, 0.0, 0.0, 0.0 }, "copy", "clamp")
         end
     elseif pr == 1 then
         if has_ps then
             local gap_max = math_max(sz * 3.5, math_sqrt(ox * ox + oy * oy) + 48.0)
-            obj.pixelshader("ps_mot_split_tear@塗りと焦げ@Aul2Box_Motion", "object", "object", {
+            B.render.pixel(obj,"ps_mot_split_tear@塗りと焦げ@Aul2Box_Motion", "object", "object", {
                 w, h, prog, ang_rad, gap_max, soft_v * 0.01, dens, ox, oy, seed_v, c1r, c1g, c1b, glow_v, 0.0, 0.0
             }, "copy", "clamp")
         end
     elseif pr == 2 and has_ps then
-        obj.pixelshader("ps_mot_craftfill@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 1.0, prog, dens, sz, ang_rad, soft_v * 0.01, cur_t, keep_fg, c1r, c1g, c1b, c2r, c2g, c2b, w2_on and w2r or -1.0, w2g, w2b, body_a }, "copy", "clamp")
+        B.render.pixel(obj,"ps_mot_craftfill@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 1.0, prog, dens, sz, ang_rad, soft_v * 0.01, cur_t, keep_fg, c1r, c1g, c1b, c2r, c2g, c2b, w2_on and w2r or -1.0, w2g, w2b, body_a }, "copy", "clamp")
     elseif pr == 3 and has_ps then
         local aura_sc = math_max(sz * 2.5, 16.0)
         local is_flt = (raw_type(obj.getinfo) == "function") and (obj.getinfo("filter") == true) or false
@@ -15872,9 +16678,339 @@ function B.paint_motion(obj,
                 if raw_type(nw) == "number" and raw_type(nh) == "number" and nw > 0 and nh > 0 then w, h = nw, nh end
             end
         end
-        obj.pixelshader("ps_mot_auraburn@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 0.0, prog, aura_sc, glow_v, cur_t, seed_v, c1r, c1g, c1b, c2r, c2g, c2b, keep_fg, 0.0 }, "copy", "clamp")
+        B.render.pixel(obj,"ps_mot_auraburn@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 0.0, prog, aura_sc, glow_v, cur_t, seed_v, c1r, c1g, c1b, c2r, c2g, c2b, keep_fg, 0.0 }, "copy", "clamp")
     elseif has_ps then
-        obj.pixelshader("ps_mot_auraburn@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 1.0, prog, math_max(sz * 3.5, 24.0), glow_v, cur_t, seed_v, c1r, c1g, c1b, c2r, c2g, c2b, keep_fg, 0.0 }, "copy", "clamp")
+        B.render.pixel(obj,"ps_mot_auraburn@塗りと焦げ@Aul2Box_Motion", "object", "object", { w, h, 1.0, prog, math_max(sz * 3.5, 24.0), glow_v, cur_t, seed_v, c1r, c1g, c1b, c2r, c2g, c2b, keep_fg, 0.0 }, "copy", "clamp")
+    end
+end
+
+-- One batch per Lua state. Nested draws cannot borrow the active batch.
+do
+    local idle
+    local function create_batch()
+        local rows, out = {}, {}
+        local n, used = 0, 0
+        local batch = {}
+        local function vertex(x,y,z,r,g,b,a)
+            used = used+1
+            local v = rows[used]
+            if not v then
+                v = {x,y,z,r,g,b,a}
+                if used<=16384 then rows[used]=v end
+            else
+                v[1],v[2],v[3],v[4],v[5],v[6],v[7] = x,y,z,r,g,b,a
+            end
+            return v
+        end
+        function batch.triangle(x0,y0,x1,y1,x2,y2,r,g,b,a)
+            r,g,b=r*a,g*a,b*a
+            out[n+1]=vertex(x0,y0,0,r,g,b,a)
+            out[n+2]=vertex(x1,y1,0,r,g,b,a)
+            out[n+3]=vertex(x2,y2,0,r,g,b,a)
+            n=n+3
+        end
+        function batch.quad(x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3,r,g,b,a)
+            r,g,b=r*a,g*a,b*a
+            local v0=vertex(x0,y0,z0,r,g,b,a)
+            local v2=vertex(x2,y2,z2,r,g,b,a)
+            out[n+1],out[n+2],out[n+3]=v0,vertex(x1,y1,z1,r,g,b,a),v2
+            out[n+4],out[n+5],out[n+6]=v0,v2,vertex(x3,y3,z3,r,g,b,a)
+            n=n+6
+        end
+        function batch.flat_quad(x0,y0,x1,y1,x2,y2,x3,y3,r,g,b,a)
+            batch.quad(x0,y0,0,x1,y1,0,x2,y2,0,x3,y3,0,r,g,b,a)
+        end
+        local ring={}
+        for i=0,15 do
+            ring[i*2]=math_cos(math_pi*i/8)
+            ring[i*2+1]=math_sin(math_pi*i/8)
+        end
+        function batch.disc(p)
+            -- Share both rings between adjacent triangles, with one pixel
+            -- of premultiplied coverage at the edge.
+            local a=p.a*math_min(1,2*p.d)
+            local r,g,b=p.r*a,p.g*a,p.b*a
+            local lo,hi=math_max(.01,p.d-.5),p.d+.5
+            local center=vertex(p.x,p.y,0,r,g,b,a)
+            local first,outer,prev,edge
+            local step=p.d<=5 and 4 or 2
+            for j=0,32,step do
+                local v,t=first,outer
+                if j<32 then
+                    local x,y=ring[j],ring[j+1]
+                    v=vertex(p.x+x*lo,p.y+y*lo,0,r,g,b,a)
+                    t=vertex(p.x+x*hi,p.y+y*hi,0,0,0,0,0)
+                end
+                if prev then
+                    out[n+1],out[n+2],out[n+3]=center,prev,v
+                    out[n+4],out[n+5],out[n+6]=prev,edge,t
+                    out[n+7],out[n+8],out[n+9]=prev,t,v
+                    n=n+9
+                else first,outer=v,t end
+                prev,edge=v,t
+            end
+        end
+        function batch.flush(host)
+            if n==0 then return end
+            for i=n+1,#out do out[i]=nil end
+            local drawn=host.drawpoly(out,3,1.0)
+            n,used=0,0
+            return drawn~=false
+        end
+        function batch.pending() return n end
+        function batch.draw(host,add)
+            if n>0 then
+                for i=n+1,#out do out[i]=nil end
+                if add then host.setoption("blend","add") end
+                host.drawpoly(out,3)
+                if add then host.setoption("blend","none") end
+            end
+            if n>24576 then out={} end
+            n,used=0,0
+            idle=batch
+        end
+        return batch
+    end
+
+    function B.render.color_batch()
+        local batch = idle or create_batch()
+        idle=nil
+        return batch
+    end
+
+    -- Match the field_cs slot hash and birth clock. For small planar point
+    -- emitters the host can draw the complete geometry in one vertex batch.
+    local function mix32(n)
+        n=umul32(bxor32(n,rshift32(n,16)),0x7feb352d)
+        n=umul32(bxor32(n,rshift32(n,15)),0x846ca68b)
+        return bxor32(n,rshift32(n,16))
+    end
+    local function rnd(n) return rshift32(mix32(n),8)/16777216 end
+    local function smooth(x)
+        x=math_min(1,math_max(0,x))
+        return x*x*(3-2*x)
+    end
+    local function keyColor(rgb,size)
+        local r,g,b=B.srgb_to_linear(B.hex_to_rgb(rgb))
+        return {r,g,b,size}
+    end
+    local function flatPoint(f,id,seed,first,mid,last)
+        local key=mix32(bxor32(id,seed))
+        local life=f.life_sec*math_max(.05,1-f.jitter_life*rnd(key+4))
+        local batch=math_floor(id/f.batch)*f.batch
+        local age
+        if f.rate>0 then
+            local cycle=f.count/f.rate
+            age=f.time-batch/f.rate
+            if age<0 then return end
+            age=age%cycle
+            life=math_min(life,cycle)
+        else
+            age=f.time-f.stagger*batch/f.count
+        end
+        if age<0 or age>=life then return end
+        local u=age/life
+        local alpha=f.opacity*(1-f.jitter_alpha*rnd(key+5))
+        if f.fade_in>0 then alpha=alpha*smooth(u/f.fade_in) end
+        if f.fade_out>0 then alpha=alpha*(1-smooth((u-1+f.fade_out)/f.fade_out)) end
+        if alpha<=0 then return end
+        if f.life_curve>=2 then
+            if u<.5 then last=mid; u=u*2 else first=mid; u=u*2-1 end
+        end
+        if f.life_curve%2==1 then u=smooth(u) end
+        local a=f.direction+f.spread*(rnd(key+3)-.5)
+        local v=f.speed*(1+f.jitter_speed*(2*rnd(key+6)-1))
+        local dt=age*f.drag
+        local h=dt<.01 and age*(1-dt*(.5-dt/6)) or (1-math_exp(-dt))/f.drag
+        local g=dt<.01 and age*age*(.5-dt*(1/6-dt/24)) or (age-h)/f.drag
+        local travel=v*h+f.accel*g
+        local x=math_cos(a)*travel+f.wind*(1+f.jitter_wind*(2*rnd(key)-1))*g
+        local y=math_sin(a)*travel+f.gravity*(1+f.jitter_gravity*(2*rnd(key+1)-1))*g
+        if f.turbulence>0 then
+            local qx,qy=.035*f.seed,-.021*f.seed
+            x=x+f.turbulence*(math_sin(qx+1.8*f.frequency*age)-math_sin(qx))
+            y=y+f.turbulence*(math_sin(qy-1.4*f.frequency*age)-math_sin(qy))
+        end
+        local s,c=math_sin(f.vortex*age),math_cos(f.vortex*age)
+        local decay=math_exp(-f.attraction*age)
+        x,y=f.target_x+(f.origin_x+c*x-s*y-f.target_x)*decay,
+            f.target_y+(f.origin_y+s*x+c*y-f.target_y)*decay
+        local d=.5*f.size*((1-u)*first[4]+u*last[4])*(1+f.jitter_size*(2*rnd(key+7)-1))
+        return {x=x,y=y,d=d,a=alpha,
+            r=f.hdr_intensity*((1-u)*first[1]+u*last[1]),
+            g=f.hdr_intensity*((1-u)*first[2]+u*last[2]),
+            b=f.hdr_intensity*((1-u)*first[3]+u*last[3])}
+    end
+
+    local function distance(a,b)
+        local dx,dy=b.x-a.x,b.y-a.y
+        return math_sqrt(dx*dx+dy*dy)
+    end
+    local function network(batch,cells,nx,ny,f)
+        local function connect(a,b,c)
+            if not b then return end
+            local len=distance(a,b)
+            if len<.01 then return end
+            if c then len=math_max(len,distance(a,c),distance(b,c)) end
+            if len>=f.reach then return end
+            local fade=1-smooth((len/f.reach-.6)*2.5)
+            if c then
+                local area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+                if math_abs(area)<.1 then return end
+                if area<0 then b,c=c,b end
+                local al=f.face_opacity*fade*math_min(a.a,b.a,c.a)
+                local spec=f.specular*.12
+                batch.triangle(a.x,a.y,b.x,b.y,c.x,c.y,(a.r+b.r+c.r)/3+spec,
+                    (a.g+b.g+c.g)/3+spec,(a.b+b.b+c.b)/3+spec,al)
+            elseif f.edge_opacity>0 then
+                local w=.5*f.edge_width/len
+                local x,y=(a.y-b.y)*w,(b.x-a.x)*w
+                batch.flat_quad(a.x-x,a.y-y,b.x-x,b.y-y,b.x+x,b.y+y,a.x+x,a.y+y,
+                    (a.r+b.r)*.5,(a.g+b.g)*.5,(a.b+b.b)*.5,f.edge_opacity*fade*math_min(a.a,b.a))
+            end
+        end
+        for pass=1,2 do
+            if (pass==1 and f.face_opacity>0) or (pass==2 and f.edge_opacity>0) then
+                for k=0,nx*ny-1 do
+                    local a=cells[k]
+                    if a then
+                        local b=k%nx~=nx-1 and cells[k+1]
+                        local c=cells[k+nx]
+                        local d=k%nx~=nx-1 and cells[k+nx+1]
+                        if pass==1 then
+                            if d and b then connect(a,b,d) end
+                            if d and c then connect(a,d,c) end
+                        else
+                            connect(a,b); connect(a,c); connect(a,d)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- A dispatch receipt only confirms execution. For an ordinary opaque-dot
+    -- emitter check a few predicted centres once, using the host's pixel cache.
+    -- Keep high-count, off-screen and intentionally invisible fields GPU-only.
+    local emitter_routes,route_count={},0
+    function B.render.emitter_route(o,f,w,h)
+        if not o.getpixel or not o.pixeloption or not o.copybuffer or f.clear_bg~=1 or
+            f.count>2048 or f.rate<=0 or f.points~=1 or f.source~=1 or f.sprite~=0 or
+            f.opacity<.1 or f.depth~=0 or f.lens_blur~=0 or f.occlusion~=0 or
+            f.reflection~=0 or f.collision_steps~=0 then return end
+        local last=emitter_routes[f.sim_id]
+        if last and last.w==w and last.h==h and last.seed==f.seed and last.count==f.count then
+            return last
+        end
+        local first,mid,final=keyColor(f.col_a,1),keyColor(f.col_mid,f.middle_size),keyColor(f.col_b,f.end_size)
+        local seed=mix32(f.seed)
+        local samples={}
+        for id=0,f.count-1,math_max(1,math_floor(f.count/48)) do
+            local p=flatPoint(f,id,seed,first,mid,final)
+            if p and p.d>=1.5 and p.a>.08 and math_max(p.r,p.g,p.b)*p.a>.01
+               and math_abs(p.x)<w*.5-1 and math_abs(p.y)<h*.5-1 then
+                samples[#samples+1]={math_floor(p.x+w*.5),math_floor(p.y+h*.5)}
+                if #samples>=8 then break end
+            end
+        end
+        if #samples<3 then return end
+        local clean="cache:aul2_emitter_input"
+        if o.copybuffer(clean,"object")==false then return end
+        local function visible()
+            o.pixeloption("get","object")
+            for _,xy in ipairs(samples) do
+                local r,g,b,a=o.getpixel(xy[1],xy[2],"rgb")
+                if not a or (a>0 and (r>0 or g>0 or b>0)) then return true end
+            end
+            return false
+        end
+        local route={w=w,h=h,seed=f.seed,count=f.count}
+        local function accept(path)
+            local ok,drawn=pcall(visible)
+            if ok and not drawn then
+                o.copybuffer("object",clean)
+                B.last_dispatch_error={module="ParticleFX",status="empty_"..path}
+                return false
+            end
+            if route_count>=64 then emitter_routes,route_count={},0 end
+            if not emitter_routes[f.sim_id] then route_count=route_count+1 end
+            route.use_host=path=="batch"
+            emitter_routes[f.sim_id]=route
+            return true
+        end
+        return route,accept
+    end
+
+    function B.render.flat_particles(o,f,w,h)
+        if f.count>2048 or f.source~=1 or f.sprite~=0 or f.depth~=0 or f.lens_blur~=0 or
+           f.occlusion~=0 or f.collision_steps~=0 or f.reflection~=0 or
+           not (o.drawpoly and o.setoption and o.copybuffer) then return false end
+        local first,mid,last=keyColor(f.col_a,1),keyColor(f.col_mid,f.middle_size),keyColor(f.col_b,f.end_size)
+        local nx=f.cells
+        local ny=f.rows>0 and f.rows or math_min(128,math_max(2,math_floor(nx*h/w+.5)))
+        local seed=mix32(f.seed)
+        local points,cells={},{}
+        local graph=f.edge_opacity>0 or f.face_opacity>0
+        for id=0,f.count-1 do
+            local p=flatPoint(f,id,seed,first,mid,last)
+            if p then
+                if f.points~=0 and p.d>0 and math_abs(p.x)<w*.5+p.d and math_abs(p.y)<h*.5+p.d then
+                    points[#points+1]=p
+                end
+                if graph then
+                    local x,y=(p.x/w+.5)*nx,(p.y/h+.5)*ny
+                    if x>=0 and x<nx and y>=0 and y<ny then
+                        local k=math_floor(y)*nx+math_floor(x)
+                        x,y=x%1-.5,y%1-.5
+                        p.rank=math_floor(8188*(x*x+y*y)+.5)
+                        if not cells[k] or cells[k].rank>p.rank then cells[k]=p end
+                    end
+                end
+            end
+        end
+        local batch=B.render.color_batch()
+        if graph then network(batch,cells,nx,ny,f) end
+        if #points==0 and batch.pending()==0 then return false end
+        local target=o.getoption and o.getoption("drawtarget") or "framebuffer"
+        if target=="tempbuffer" then return false end
+        local blend=o.getoption and o.getoption("blend") or "none"
+        local cull=o.getoption and o.getoption("culling")
+        local state=o.getoption and o.getoption("draw_state")
+        local ok,done=pcall(function()
+            if o.setoption("drawtarget","tempbuffer",w,h)==false then return false end
+            if type(cull)=="number" then o.setoption("culling",0) end
+            o.setoption("blend","none")
+            if f.clear_bg==0 and o.draw()==false then return false end
+            if f.blend_mode==0 then o.setoption("blend","rgba_add") end
+            for _,p in ipairs(points) do
+                if batch.pending()>=12000 and not batch.flush(o) then return false end
+                batch.disc(p)
+            end
+            if not batch.flush(o) then return false end
+            return o.copybuffer("object","tempbuffer")~=false
+        end)
+        o.setoption("blend",blend)
+        if type(cull)=="number" then o.setoption("culling",cull) end
+        o.setoption("drawtarget",target)
+        if type(state)=="boolean" then o.setoption("draw_state",state) end
+        if not ok then B.last_dispatch_error={module="ParticleFX",status="host_geometry",detail=done} end
+        if ok and done then batch.draw(o,false) end -- return the drained batch to the pool
+        return ok and done
+    end
+
+    function B.render.spectrum(host, shader, pulse, mode, glow, w, h)
+        local mod=B.render.module(host,"gfx")
+        if mod and raw_type(mod.prepare_spectrum)=="function" and raw_type(host.effect)=="function" then
+            local start=B.render.begin(host)
+            local ok,token=pcall(mod.prepare_spectrum,pulse,mode,glow)
+            if ok and B.render.submit(host,"gfx",mod,token,start,true) then return end
+        end
+        if raw_type(host.pixelshader)=="function" then
+            B.render.pixel(host,shader,"object","object",{1.05,pulse,0.0,0.0},"copy","clamp")
+        end
+        if glow>0.01 then
+            B.gpu_dispatch("kawase_bloom",{w=w,h=h,levels=4,radius=1.4,threshold=0.22,intensity=glow})
+        end
     end
 end
 
@@ -15928,9 +17064,8 @@ function B.ring_spectrum(obj, cfg)
     end
 
     local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 1024)
-    local ok_p, n_pcm, rate_p, pcm_buf   = block("pcm", 2048)
+    local ok_p, n_pcm, rate_p, pcm_buf   = G.read_audio_block(obj.getaudio, "pcm", 2048, source, true)
     local has_pcm  = ok_p and type(pcm_buf) == "table" and (n_pcm or 0) >= 64
-    if has_pcm then pcm_buf = G.unit_pcm(pcm_buf, n_pcm) end
     local has_spec = ok_s and type(spec_buf) == "table" and (n_spec or 0) >= 16
     local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
 
@@ -16056,13 +17191,8 @@ function B.ring_spectrum(obj, cfg)
 
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
-    local verts = {}
-    local function add_quad(x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3, r,g,b,a)
-        local pr,pg,pb = r*a, g*a, b*a
-        local v0,v1,v2,v3 = {x0,y0,z0,pr,pg,pb,a}, {x1,y1,z1,pr,pg,pb,a}, {x2,y2,z2,pr,pg,pb,a}, {x3,y3,z3,pr,pg,pb,a}
-        verts[#verts+1]=v0; verts[#verts+1]=v1; verts[#verts+1]=v2; verts[#verts+1]=v0; verts[#verts+1]=v2; verts[#verts+1]=v3
-    end
-
+    local batch = G.render.color_batch()
+    local add_quad = batch.quad
     local base_r = safe_clamp(cfg.m1_radius, 20, 900, 170) * pulse_sc
     local bar_h  = safe_clamp(cfg.m1_bar_h, 20, 600, 170)
     local gap_f  = 1.0 - safe_clamp(cfg.m1_gap, 0, 80, 22) * 0.01
@@ -16185,11 +17315,10 @@ function B.ring_spectrum(obj, cfg)
         end
     end
 
-    if #verts >= 3 then obj.setoption("blend", "add"); obj.drawpoly(verts, 3); obj.setoption("blend", "none") end
+    batch.draw(obj,true)
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
-    if type(obj.pixelshader) == "function" then obj.pixelshader(cfg.shader or "ps_vis_hdr_ring", "object", "object", { 1.05, pulse, 0.0, 0.0 }, "copy", "clamp") end
-    if cfg.vis_hdr_glow ~= 0 and gint > 0.01 then G.dual_kawase_bloom("object", "object", { w = w, h = h, levels = 4, radius = 1.4, threshold = 0.22, intensity = gint }) end
+    G.render.spectrum(obj, cfg.shader or "ps_vis_hdr_ring", pulse, 0, cfg.vis_hdr_glow ~= 0 and gint or 0, w, h)
 end
 
 function B.circular_layout(obj, cfg)
@@ -16266,6 +17395,9 @@ function B.circular_layout(obj, cfg)
 
     local w, h = obj.getpixel()
     if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and w <= 8192 and h >= 1 and h <= 8192) then return end
+
+    if B.render.quads(obj,8,{axis=axis,rad=rad,angle=ang_d,sides=sides,rings=rings,
+        arc=arc_d,bend=bend_f,twist=twist,gap=gap,inward=inward and 1 or 0},w,h,mode) then return end
 
     local function orient_axis(vx, vy, vz)
         if axis == 0 then return vy, -vx, vz
@@ -16437,14 +17569,8 @@ function B.kinetic_shapes(obj, cfg)
 
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
-    local verts, vn = {}, 0
-    local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
-        local pr, pg, pb = r * a, g * a, b * a
-        verts[vn+1] = { x0, y0, 0, pr, pg, pb, a }
-        verts[vn+2] = { x1, y1, 0, pr, pg, pb, a }
-        verts[vn+3] = { x2, y2, 0, pr, pg, pb, a }
-        vn = vn + 3
-    end
+    local batch = B.render.color_batch()
+    local push_tri = batch.triangle
     local function push_seg(x0, y0, x1, y1, hw, r, g, b, a)
         local dx, dy = x1 - x0, y1 - y0
         local l = math_sqrt(dx*dx + dy*dy)
@@ -16638,7 +17764,7 @@ function B.kinetic_shapes(obj, cfg)
         end
     end
 
-    if vn >= 3 then obj.drawpoly(verts, 3) end
+    batch.draw(obj,false)
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
@@ -16707,14 +17833,8 @@ function B.sequential_shapes(obj, cfg)
 
     obj.setoption("drawtarget", "tempbuffer", w, h)
     obj.clearbuffer("tempbuffer", w, h)
-    local verts, vn = {}, 0
-    local function push_tri(x0,y0, x1,y1, x2,y2, r,g,b,a)
-        local pr, pg, pb = r * a, g * a, b * a
-        verts[vn+1] = { x0, y0, 0, pr, pg, pb, a }
-        verts[vn+2] = { x1, y1, 0, pr, pg, pb, a }
-        verts[vn+3] = { x2, y2, 0, pr, pg, pb, a }
-        vn = vn + 3
-    end
+    local batch = B.render.color_batch()
+    local push_tri = batch.triangle
     local function push_poly(cx, cy, rx, ry, sides, rot0, hollow_f, r, g, b, a)
         if rx <= 0.3 or ry <= 0.3 or a <= 0.01 then return end
         if hollow_f < 0.02 then
@@ -16832,7 +17952,7 @@ function B.sequential_shapes(obj, cfg)
         end
     end
 
-    if vn >= 3 then obj.drawpoly(verts, 3) end
+    batch.draw(obj,false)
     obj.copybuffer("object", "tempbuffer")
     obj.setoption("drawtarget", "framebuffer")
 end
@@ -17220,6 +18340,8 @@ do
             and phase>=0 and phase<1.01 and type(duration)=="number" and duration>0
             and (supported==nil or supported>=.2) then
             result={bpm=bpm,phase=phase,duration=duration}
+        elseif type(native.media_audio_at)=="function" and safe_num(duration)>0 then
+            result={duration=duration}
         end
         if supported==nil then
             if legacy_count>=16 then legacy,legacy_count={},0 end
@@ -17228,29 +18350,85 @@ do
         return result
     end
 
-    local function find(o,layer)
-        local native=B.audio_native()
+    -- Per-render cache. An editor refresh can change the clip under a stationary playhead.
+    local function context(o)
+        local frame=safe_num(o.frame_s,0)+safe_num(o.frame,0)
+        local rid=info(o,"rendering_id")
+        if rid==nil or rid~=last_render or last_scene~=o.scene_id or last_frame~=frame then
+            last_render,last_scene,last_frame=rid,o.scene_id,frame
+            snapshots={layers={},samples={}}
+        end
+        if not snapshots.blocks or snapshots.reader~=o.getaudio then
+            snapshots.reader,snapshots.blocks,snapshots.mix,snapshots.pitch_hz=o.getaudio,{},{},nil
+        end
+        return snapshots,frame/math.max(1,safe_num(o.framerate,60))
+    end
+
+    -- Cache only the scene mix, never audio read from a caller-selected file.
+    function B.frame_audio_block(o,kind,limit,normalize)
+        local c=context(o)
+        local key=kind..":"..limit
+        local block=c.blocks[key]
+        if not block then
+            block={B.read_audio_block(o.getaudio,kind,limit)}
+            c.blocks[key]=block
+        end
+        if not normalize or not block[1] or kind~="pcm" then
+            return block[1],block[2],block[3],block[4]
+        end
+        if not block.pcm then
+            local function cached() return block[2],block[3],block[4] end
+            local _,_,_,pcm,rms,peak=B.read_audio_block(cached,kind,limit,nil,true)
+            block.pcm,block.rms,block.peak=pcm,rms,peak
+            if limit==2048 then c.mix[1]=rms end
+        end
+        return true,block[2],block[3],block.pcm,block.rms,block.peak
+    end
+
+    local function sample(c,s,delta)
+        local pos=s.pos+delta*s.speed
+        if s.loop then pos=pos%s.duration end
+        if pos<0 or pos>=s.duration then return end
+        local key=s.key..":"..pos..":"..s.speed
+        if c.samples[key]==nil then
+            local ok,m=pcall(s.native.media_audio_at,s.path,pos,s.track,s.speed)
+            if ok and type(m)=="table" and (m.ok==1 or m.ok==true) then
+                m.layer,m.position_sec,m.speed_ratio=s.layer,pos,s.speed
+                c.samples[key]=m
+            else
+                c.samples[key]=false
+            end
+        end
+        return c.samples[key] or nil
+    end
+
+    local function find(o,layer,c)
+        local native=B.render.module(o,"audio")
         if not native or type(native.analyze_wav_beats)~="function" then return end
-        local seen={}
+        local fallback
         local function scan(index,effect)
             local path=value(o,index,effect,"ファイル")
             if type(path)~="string" or path=="" or path:find("%z") then return end
-            local track=math.max(0,math.floor(tonumber(value(o,index,effect,"トラック")) or 1)-1)
-            local key=track.."\n"..path
-            if seen[key] then return end
-            seen[key]=true
-            local r=analyze(native,path,track)
-            if not r then return end
             local pos=tonumber(value(o,index,effect,"再生位置"))
+            if not pos or pos~=pos or math.abs(pos)>1e7 then return end
+            local track=math.max(0,math.floor(safe_num(tonumber(value(o,index,effect,"トラック")),1))-1)
+            local key=track.."\n"..path
+            if c[key]==nil then c[key]=analyze(native,path,track) or false end
+            local r=c[key]
+            if not r then return end
             local speed=tonumber(value(o,index,effect,"再生速度"))
             if not speed or speed~=speed or math.abs(speed)>10000 then speed=100 end
-            if not pos or pos~=pos or math.abs(pos)>1e7 then return end
             local loop=value(o,index,effect,"ループ再生")
-            if loop==true or tonumber(loop)==1 then pos=pos%r.duration end
-            local rate=r.bpm*speed/100
-            return {beat=(pos-r.phase)*r.bpm/60, rate=rate, layer=index or o.layer, bpm=r.bpm}
+            loop=loop==true or tonumber(loop)==1
+            if loop then pos=pos%r.duration end
+            if pos<0 or pos>=r.duration then return end
+            local s={key=key,native=native,layer=index or o.layer,path=path,track=track,
+                     pos=pos,speed=speed/100,loop=loop,duration=r.duration,bpm=r.bpm,phase=r.phase}
+            if r.bpm then return s end
+            -- Unmetered clips can still expose transients and frequency bands.
+            fallback=fallback or s
         end
-        if layer>0 then return scan(layer,"音声ファイル") or scan(layer,"動画ファイル") end
+        if layer>0 then return scan(layer,"音声ファイル") or scan(layer,"動画ファイル") or fallback end
         local limit=math.min(10000,math.max(1,tonumber(info(o,"layer_max")) or 16))
         for _,effect in ipairs({"音声ファイル","動画ファイル"}) do
             for i=1,limit do
@@ -17260,26 +18438,135 @@ do
             local found=scan(nil,effect)
             if found then return found end
         end
+        return fallback
     end
 
-    function B.media_tempo(o,source,layer,scene_t)
+    local function resolve(o,source,layer,scene_t)
         if not o or (source~=nil and source~=0 and source~=2) or type(o.getvalue)~="function" then return end
         local index=source==2 and math.floor(clamp(safe_num(layer,1),1,10000)) or 0
-        local fps=math.max(1,safe_num(o.framerate,60))
-        local frame=safe_num(o.frame_s,0)+safe_num(o.frame,0)
-        local rid=info(o,"rendering_id")
-        if rid==nil or rid~=last_render or last_scene~=o.scene_id or last_frame~=frame then
-            last_render,last_scene,last_frame,snapshots=rid,o.scene_id,frame,{}
+        local c,time=context(o)
+        if c.layers[index]==nil then c.layers[index]=find(o,index,c) or false end
+        return c.layers[index],c,scene_t and (scene_t-time) or 0
+    end
+    local function tempo(s,delta)
+        if not s or not s.bpm then return end
+        local pos=s.pos+delta*s.speed
+        if s.loop then pos=pos%s.duration end
+        return (pos-s.phase)*s.bpm/60, math.abs(s.bpm*s.speed), s.layer, s.bpm
+    end
+    function B.media_tempo(o,source,layer,scene_t)
+        local s,_,delta=resolve(o,source,layer,scene_t)
+        return tempo(s,delta)
+    end
+
+    local notes={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"}
+    local function pitch(o,c)
+        if c.pitch_hz==nil then
+            c.pitch_hz=0
+            local a=B.render.module(o,"audio")
+            if a and type(a.frame_band_rms)=="function" then
+                local valid,n,sr,pcm=B.frame_audio_block(o,"pcm",2048)
+                if valid then
+                    local ok,rms,peak,buf,hz=pcall(a.frame_band_rms,pcm,sr or 48000,1,n,2)
+                    if ok and type(buf)=="table" and #buf==n then
+                        c.pitch_hz,c.mix[1]=safe_num(hz),safe_num(rms)
+                        local block=c.blocks["pcm:2048"]
+                        if block then block.pcm,block.rms,block.peak=buf,rms,peak end
+                    end
+                end
+            end
         end
-        local s=snapshots[index]
-        if s==nil then
-            s=find(o,index) or false
-            snapshots[index]=s
+        return c.pitch_hz
+    end
+
+    -- Returned snapshots are shared and should be treated as read-only.
+    -- Pitch is sampled on demand from the live mix, never from an offset frame.
+    function B.media_audio(o,source,layer,scene_t,with_pitch)
+        local s,c,delta=resolve(o,source,layer,scene_t)
+        if not s or type(s.native.media_audio_at)~="function" then return end
+        local m=sample(c,s,delta)
+        if not m then return end
+        if not m.loudness_dbfs then
+            m.beat_position,m.effective_bpm=tempo(s,delta)
+            local beat=m.beat_position
+            if beat then
+                local index=safe_num(m.beat_index,math.floor(beat))
+                local in_bar=safe_num(m.beat_in_bar)
+                m.bar_phase=((in_bar>0 and in_bar-1 or index%4)+beat%1)/4
+                m.bar_index=math.floor(index/4)
+            end
+            local root=safe_num(m.key_root,-1)
+            if notes[root+1] then m.scale=notes[root+1]..(m.key_minor==1 and " minor" or " major") end
+            m.loudness_dbfs=20*math.log(math.max(1e-6,safe_num(m.rms)))/math.log(10)
         end
-        if s then
-            local delta=scene_t and (scene_t-frame/fps) or 0
-            return s.beat+delta*s.rate/60, math.abs(s.rate), s.layer, s.bpm
+        if with_pitch and math.abs(delta)<1e-7 and not m.pitch_hz then
+            m.pitch_hz=pitch(o,c)
+            if m.pitch_hz>0 then
+                m.midi=69+12*math.log(m.pitch_hz/440)/math.log(2)
+                local note=math.floor(m.midi+.5)
+                m.note=notes[note%12+1]..(math.floor(note/12)-1)
+            end
         end
+        return m
+    end
+
+    local fields={"rms","bass","mid","treble","beat","kick","snare","hat","onset","downbeat","bar_phase"}
+    local function mix_level(o,band,c)
+        if c.mix[band]==nil then
+            local ok,n,sr,pcm=B.frame_audio_block(o,"pcm",2048)
+            local a=B.render.module(o,"audio")
+            if ok and a and type(a.frame_band_rms)=="function" then
+                local valid,rms=pcall(a.frame_band_rms,pcm,sr or 48000,band,n)
+                if valid and is_finite(rms) then c.mix[band]=rms end
+            end
+            if c.mix[band]==nil then c.mix[band]=false end
+        end
+        return c.mix[band]
+    end
+    local function level(o,band,source,layer,scene_t)
+        local c,time=context(o)
+        -- Preserve existing live RMS behaviour, including post-mix silence.
+        if (band<=4 or band==13) and source~=2 and not scene_t then
+            local rms=mix_level(o,band==13 and 1 or band,c)
+            if rms then
+                if band==13 then return 1+math.log(math.max(1e-6,rms))/(3*math.log(10)) end
+                return 3*rms
+            end
+        end
+        if band==12 then
+            if scene_t and math.abs(scene_t-time)>1e-7 then return 0 end
+            local hz=pitch(o,c)
+            return hz>0 and (69+12*math.log(hz/440)/math.log(2))/127 or 0
+        end
+        local m=B.media_audio(o,source,layer,scene_t)
+        if m then
+            if band==13 then return 1+m.loudness_dbfs/60 end
+            if is_finite(m[fields[band]]) then return m[fields[band]] end
+        end
+        if band==5 or band==10 or band==11 then
+            local beat=B.media_tempo(o,source,layer,scene_t)
+            local meter=4
+            if not beat and source==1 and type(o.getinfo)=="function" then
+                local ok,bpm,bpb,offset=pcall(o.getinfo,"bpm")
+                if ok and safe_num(bpm)>0 then
+                    beat=((scene_t or time)-safe_num(offset))*bpm/60
+                    meter=math.max(1,safe_num(bpb,4))
+                end
+            end
+            if beat then
+                if band==11 then return (beat/meter)%1 end
+                return 1-(beat%(band==10 and meter or 1))*4
+            end
+        end
+        return 0
+    end
+    function B.frame_audio_level(o,band,source,layer,scene_t)
+        band=math.floor(safe_num(band))
+        if not o or band<1 or band>13 then return 0 end
+        local start=B.render.begin(o)
+        local result=level(o,band,source,layer,scene_t)
+        if start then B.render.measure(o,"audio",start) end
+        return clamp(safe_num(result),0,1)
     end
 end
 
@@ -17423,7 +18710,7 @@ function B.text_beat(obj, cfg)
         end
         ast.frame = cur_frame
 
-        local ok_p, n_pcm, rate_p, pcm_buf = block("pcm", 2048)
+        local ok_p, n_pcm, rate_p, pcm_buf, level = G.frame_audio_block(obj,"pcm",2048,true)
         local ok_s, n_spec, rate_s, spec_buf = block("spectrum", 512)
         local sr = (ok_p and rate_p and rate_p > 0) and rate_p or ((ok_s and rate_s and rate_s > 0) and rate_s or 48000)
         local sr_sig = math_floor(sr + 0.5)
@@ -17461,19 +18748,15 @@ function B.text_beat(obj, cfg)
                 end
             end
             if ast.mir_h then
-                local ok_q, b84 = pcall(nat.audio_cqt, ast.mir_h, pcm_buf, sr)
-                if ok_q and type(b84) == "table" and #b84 >= 84 then
-                    ast.bins84 = b84
-                    used_nat = true
+                local b84, _, res = G.frame_mir(nat,ast.mir_h,pcm_buf,sr,dt,false)
+                if type(b84) == "table" and #b84 >= 84 then
+                    ast.bins84,used_nat = b84,true
                 end
-                if type(nat.audio_analyze) == "function" then
-                    local ok_an, res = pcall(nat.audio_analyze, ast.mir_h, pcm_buf, sr, dt)
-                    if ok_an and type(res) == "table" then
-                        ast.sub  = (res.sub or 0.0) * 6.0
-                        ast.kick = math_max((res.kick or 0.0) * 6.0, (res.onset or 0.0) * 0.95)
-                        ast.mid  = (res.mid or 0.0) * 8.0
-                        ast.high = (res.rms or 0.0) * 3.0
-                    end
+                if res then
+                    ast.sub  = (res.sub or 0.0) * 6.0
+                    ast.kick = math_max((res.kick or 0.0) * 6.0, (res.onset or 0.0) * 0.95)
+                    ast.mid  = (res.mid or 0.0) * 8.0
+                    ast.high = (res.rms or 0.0) * 3.0
                 end
             end
         end
@@ -17495,12 +18778,7 @@ function B.text_beat(obj, cfg)
                 ast.mid  = m_sum / 32.0
                 ast.high = h_sum / 20.0
             elseif ok_p and type(pcm_buf) == "table" and (n_pcm or 0) > 0 then
-                local rms = 0.0
-                for i = 1, #pcm_buf do
-                    local v = (pcm_buf[i] or 0.0) / 32768.0
-                    rms = rms + v * v
-                end
-                rms = math_sqrt(rms / math_max(#pcm_buf, 1)) * 2.5
+                local rms = (level or 0) * 2.5
                 ast.sub, ast.kick, ast.mid, ast.high = rms, rms, rms, rms
                 for i = 1, 84 do ast.bins84[i] = rms end
             else
@@ -17568,7 +18846,7 @@ function B.text_beat(obj, cfg)
         local fr, fg, fb = G.hex_to_rgb(math_floor(safe_clamp(cfg.m5_flash_col, 0, 16777215, 0x38bdf8)))
         local ow, oh = safe_clamp(obj.w, 0.0, 16384.0, 0.0), safe_clamp(obj.h, 0.0, 16384.0, 0.0)
         if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
-            obj.pixelshader(cfg.shader or "ps_text_beat_flash", "object", "object", {
+            B.render.pixel(obj,cfg.shader or "ps_text_beat_flash", "object", "object", {
                 fr, fg, fb, char_e * fstr
             }, "copy", "clamp")
         end
@@ -17633,7 +18911,7 @@ function B.text_glitch(obj, cfg)
         local cyc_id = math_floor(u_char * math_max(eff_cyc, 1.0))
         local eff_rgb = (mode == 1) and (rgbs * 1.45) or rgbs
         if ow > 0 and oh > 0 and type(obj.pixelshader) == "function" then
-            obj.pixelshader(cfg.shader or "ps_text_glitch_shuffle", "object", "object", {
+            B.render.pixel(obj,cfg.shader or "ps_text_glitch_shuffle", "object", "object", {
                 ow, oh, scramble_amt, cyc_id, cset, eff_rgb, sd + idx * 31, 0.0
             }, "copy", "clip")
         end
@@ -17728,8 +19006,8 @@ do
         if not o.copybuffer(tmp, "object") then return nil, "scratch buffer unavailable" end
         local lin = linear(p.linear)
         for i = 1, n do
-            if o.pixelshader(shader, tmp, "object", {1/w, 0, sx, i == 1 and lin or 0}, "copy", "clamp") == false then return false end
-            if o.pixelshader(shader, "object", tmp, {0, 1/h, sy, i == n and 2*lin or 0}, "copy", "clamp") == false then return false end
+            if B.render.pixel(o,shader, tmp, "object", {1/w, 0, sx, i == 1 and lin or 0}, "copy", "clamp") == false then return false end
+            if B.render.pixel(o,shader, "object", tmp, {0, 1/h, sy, i == n and 2*lin or 0}, "copy", "clamp") == false then return false end
         end
         return true
     end
@@ -17741,7 +19019,7 @@ do
         local length = clamp(safe_num(p.length, 48), 0, 4096)
         if length == 0 then return true end
         local angle = (safe_num(p.angle, 0) % 360) * DEG2RAD
-        return o.pixelshader("motion_blur_hdr@動感ブラー@Aul2Box_Blur", "object", "object", {
+        return B.render.pixel(o,"motion_blur_hdr@動感ブラー@Aul2Box_Blur", "object", "object", {
             w,h,2,length,math_cos(angle),math_sin(angle),saturate(safe_num(p.protect, 0.2)),
             math_floor(clamp(safe_num(p.samples, 24), 4, 64)), linear(p.linear),
             safe_num(o.frame, 0),clamp(safe_num(p.bias, 0), -1, 1),0
@@ -17755,7 +19033,7 @@ do
         local angle = clamp(safe_num(p.strength, 180), -1440, 1440)
         local radius = clamp(safe_num(p.radius, 55), 0, 200)
         if angle == 0 or radius == 0 then return true end
-        return o.pixelshader("organic_warps_hdr@光学波紋@Aul2Box_Lens", "object", {"object","object"}, {
+        return B.render.pixel(o,"organic_warps_hdr@光学波紋@Aul2Box_Lens", "object", {"object","object"}, {
             w,h,7,0,radius*0.01,4,0,0,0.5+safe_num(p.x,0)/w,0.5+safe_num(p.y,0)/h,
             1,0,0,0,0,0,0,0,1,1,angle*DEG2RAD,clamp(safe_num(p.falloff,2),0.2,6),0,0
         }, "copy", "clamp") ~= false
@@ -17865,8 +19143,9 @@ do
     ]])
     group("audio", [[
         lua read=read_audio_block normalize=unit_pcm ring=ring_spectrum
+        lua level=frame_audio_level media=media_audio tempo=media_tempo block=frame_audio_block
         core analyze=audio_analyze fft=audio_fft cqt=audio_cqt create=audio_mir_create
-        audio beats=analyze_wav_beats bus=live_bus lufs=measure_lufs register=soundregister
+        audio beats=analyze_wav_beats sample=media_audio_at band=frame_band_rms bus=live_bus lufs=measure_lufs register=soundregister
     ]])
     group("light", [[
         shader bloom=dual_kawase_bloom jimenez=jimenez_bloom halation=film_halation bevel=sdf_bevel_neon
@@ -18000,6 +19279,7 @@ do
     group("gpu", [[
         lua dispatch=gpu_dispatch params=native_params
         gfx prepare_agx_spectral prepare_jfa_sdf prepare_kawase_bloom prepare_kuwahara prepare_radiance_cascades
+        gfx prepare_spectrum prepare_chain prepare_quads prepare_shader
         gfx clear_vram=clear_vram_cache
     ]])
     group("smart", [[

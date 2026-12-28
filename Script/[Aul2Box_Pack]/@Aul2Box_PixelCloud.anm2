@@ -93,36 +93,30 @@ float4 ps_pc_recolor_bus(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
 local tbl_sort   = table.sort
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
@@ -241,7 +235,7 @@ if role == 2 then
     cbuf[31] = k_use
     cbuf[32] = 0.0
     if has_ps then
-        obj.pixelshader("ps_pc_recolor_bus", "object", "object", cbuf, "copy", "clamp")
+        _ablast(obj,"ps_pc_recolor_bus", "object", "object", cbuf, "copy", "clamp")
     end
     return
 end
@@ -586,13 +580,11 @@ local function split_utf8_tokens(s)
     return (tn > 0) and toks or nil
 end
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
@@ -1190,13 +1182,11 @@ local tbl_sort   = table.sort
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
@@ -1768,36 +1758,30 @@ float4 ps_pc_mosaic_art(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 }
 ]]
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
+local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
 local str_lower  = string.lower
 
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local ok_ffi, ffi = pcall(require, "ffi")
 if not ok_ffi or raw_type(ffi) ~= "table" then ffi = nil end
 
@@ -2114,7 +2098,7 @@ if t_mode == 6 then
 end
 
 if raw_type(obj.pixelshader) == "function" then
-    obj.pixelshader("ps_pc_mosaic_art", "object", "object", {
+    _ablast(obj,"ps_pc_mosaic_art", "object", "object", {
         w, h, t_size, t_mode,
         gap_r, safe_clamp(ma_bevel, 0.0, 1.0, 0.45),
         math_floor(safe_clamp(ma_quant, 0, 16, 0)), orig_m,
@@ -2237,7 +2221,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --label:Aul2Box\取色点群
 --require:2003500
 --select@p3_preset:方式=4,GetColor=4,ボクセル展開=0,3D破片散乱=1,レトロ2.5D立体=2,多層立体押出=3
---select@gc_source:粒子の生成元=0,画像サンプル=0,独立粒子=1,立体サンプル=2
+--select@gc_source:粒子の生成元=0,画像サンプル=0,独立粒子=1,立体サンプル=2,画像から飛散=3
 --hide@gc_source:p3_preset~=4
 --group@grp_p3_base:展開基本,true
 --hide@grp_p3_base:p3_preset~=0
@@ -2258,25 +2242,35 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --hide@p3_step:p3_preset~=0
 --group@grp_gc_free:独立粒子の設定,true
 --hide@grp_gc_free:p3_preset~=4
---hide@grp_gc_free:gc_source~=1
+--hide@grp_gc_free:gc_source==0
+--hide@grp_gc_free:gc_source==2
 --track@gc_free_count:粒子の数,3,2000,180,1
 --hide@gc_free_count:p3_preset~=4
 --hide@gc_free_count:gc_source~=1
---track@gc_free_speed:漂う速さ,0,800,65,0.1
+--select@gc_flight:飛行経路=0,画面端で反射=0,反対側へ循環=1,手前へ飛行=2
+--hide@gc_flight:p3_preset~=4
+--hide@gc_flight:gc_source==0
+--hide@gc_flight:gc_source==2
+--track@gc_free_speed:漂う速さ,0,2400,180,0.1
 --hide@gc_free_speed:p3_preset~=4
---hide@gc_free_speed:gc_source~=1
+--hide@gc_free_speed:gc_source==0
+--hide@gc_free_speed:gc_source==2
 --track@gc_free_depth:分布の厚み,0,1000,220,1
 --hide@gc_free_depth:p3_preset~=4
---hide@gc_free_depth:gc_source~=1
+--hide@gc_free_depth:gc_source==0
+--hide@gc_free_depth:gc_source==2
 --track@gc_free_seed:配置シード,0,99999,2026,1
 --hide@gc_free_seed:p3_preset~=4
---hide@gc_free_seed:gc_source~=1
+--hide@gc_free_seed:gc_source==0
+--hide@gc_free_seed:gc_source==2
 --track@gc_free_radius:連結半径,1,3600,180,1
 --hide@gc_free_radius:p3_preset~=4
---hide@gc_free_radius:gc_source~=1
+--hide@gc_free_radius:gc_source==0
+--hide@gc_free_radius:gc_source==2
 --track@gc_free_limit:近傍点数,2,16,5,1
 --hide@gc_free_limit:p3_preset~=4
---hide@gc_free_limit:gc_source~=1
+--hide@gc_free_limit:gc_source==0
+--hide@gc_free_limit:gc_source==2
 --check@gc_free_bus:共有パレットを使う,0
 --hide@gc_free_bus:p3_preset~=4
 --hide@gc_free_bus:gc_source~=1
@@ -2367,6 +2361,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --track@gc_m_form:点群形状,0,400,0,0.1
 --hide@gc_m_form:p3_preset~=4
 --hide@gc_m_form:gc_source==1
+--hide@gc_m_form:gc_source==3
 --hide@gc_m_form:gc_source==2
 --track@gc_m_cols:横分割,1,64,10,1
 --hide@gc_m_cols:p3_preset~=4
@@ -2397,10 +2392,12 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --check@gc_fit:画面連動距離,1
 --hide@gc_fit:p3_preset~=4
 --hide@gc_fit:gc_source==1
+--hide@gc_fit:gc_source==3
 --hide@gc_fit:gc_lines==0
 --select@gc_l_mode:接続方式=0,交互格子=0,一筆書き=1,距離接続=2,空間近傍=3,格子と近傍=4
 --hide@gc_l_mode:p3_preset~=4
 --hide@gc_l_mode:gc_source==1
+--hide@gc_l_mode:gc_source==3
 --hide@gc_l_mode:gc_lines==0
 --track@gc_l_width:線の太さ,0,40,1,0.01
 --hide@gc_l_width:p3_preset~=4
@@ -2408,6 +2405,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --track@gc_l_dist:最大線距離,1,3600,100,0.1
 --hide@gc_l_dist:p3_preset~=4
 --hide@gc_l_dist:gc_source==1
+--hide@gc_l_dist:gc_source==3
 --hide@gc_l_dist:gc_lines==0
 --hide@gc_l_dist:gc_l_mode==3
 --track@gc_l_opacity:線の不透明度,0,150,100,0.1
@@ -2419,6 +2417,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --track@gc_l_fade:線消失幅,0,3600,1,0.1
 --hide@gc_l_fade:p3_preset~=4
 --hide@gc_l_fade:gc_source==1
+--hide@gc_l_fade:gc_source==3
 --hide@gc_l_fade:gc_lines==0
 --hide@gc_l_fade:gc_l_mode==3
 --check@gc_l_gradient:両端色補間,0
@@ -2427,22 +2426,26 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --track@gc_l_limit:最大接続数,1,32,4,1
 --hide@gc_l_limit:p3_preset~=4
 --hide@gc_l_limit:gc_source==1
+--hide@gc_l_limit:gc_source==3
 --hide@gc_l_limit:gc_lines==0
 --hide@gc_l_limit:gc_l_mode<2
 --track@gc_l_shuffle:接続順シード,0,99999,0,1
 --hide@gc_l_shuffle:p3_preset~=4
 --hide@gc_l_shuffle:gc_source==1
+--hide@gc_l_shuffle:gc_source==3
 --hide@gc_l_shuffle:gc_lines==0
 --hide@gc_l_shuffle:gc_l_mode==0
 --hide@gc_l_shuffle:gc_l_mode>2
 --track@gc_l_radius:近傍距離,1,3600,220,1
 --hide@gc_l_radius:p3_preset~=4
 --hide@gc_l_radius:gc_source==1
+--hide@gc_l_radius:gc_source==3
 --hide@gc_l_radius:gc_lines==0
 --hide@gc_l_radius:gc_l_mode<3
 --track@gc_l_network:近傍線濃度,0,100,55,1
 --hide@gc_l_network:p3_preset~=4
 --hide@gc_l_network:gc_source==1
+--hide@gc_l_network:gc_source==3
 --hide@gc_l_network:gc_lines==0
 --hide@gc_l_network:gc_l_mode<3
 --group@grp_gc_poly:DrawPolygon,true
@@ -2477,6 +2480,7 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --select@gc_p_source:反射元=0,スタジオ光=0,入力画像=1
 --hide@gc_p_source:p3_preset~=4
 --hide@gc_p_source:gc_source==1
+--hide@gc_p_source:gc_source==3
 --hide@gc_p_source:gc_faces==0
 --hide@gc_p_source:gc_p_env==0
 --track@gc_p_amount:反射強度,0,100,45,1
@@ -2494,38 +2498,46 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --select@gc_p_topology:面の構成=0,規則格子=0,近傍三角面=1
 --hide@gc_p_topology:p3_preset~=4
 --hide@gc_p_topology:gc_source==1
+--hide@gc_p_topology:gc_source==3
 --hide@gc_p_topology:gc_faces==0
 --track@gc_p_radius:面の近傍距離,1,3600,220,1
 --hide@gc_p_radius:p3_preset~=4
 --hide@gc_p_radius:gc_source==1
+--hide@gc_p_radius:gc_source==3
 --hide@gc_p_radius:gc_faces==0
 --hide@gc_p_radius:gc_p_topology~=1
 --track@gc_p_limit:面の近傍数,2,16,6,1
 --hide@gc_p_limit:p3_preset~=4
 --hide@gc_p_limit:gc_source==1
+--hide@gc_p_limit:gc_source==3
 --hide@gc_p_limit:gc_faces==0
 --hide@gc_p_limit:gc_p_topology~=1
 --check@gc_p_tri:三角分割,1
 --hide@gc_p_tri:p3_preset~=4
 --hide@gc_p_tri:gc_source==1
+--hide@gc_p_tri:gc_source==3
 --hide@gc_p_tri:gc_faces==0
 --hide@gc_p_tri:gc_p_topology==1
 --check@gc_p_texture:元画像テクスチャ,0
 --hide@gc_p_texture:p3_preset~=4
 --hide@gc_p_texture:gc_source==1
+--hide@gc_p_texture:gc_source==3
 --hide@gc_p_texture:gc_faces==0
 --check@gc_p_fit:面距離自動調整,1
 --hide@gc_p_fit:p3_preset~=4
 --hide@gc_p_fit:gc_source==1
+--hide@gc_p_fit:gc_source==3
 --hide@gc_p_fit:gc_faces==0
 --track@gc_p_dist:面消失距離,0,7200,200,0.1
 --hide@gc_p_dist:p3_preset~=4
 --hide@gc_p_dist:gc_source==1
+--hide@gc_p_dist:gc_source==3
 --hide@gc_p_dist:gc_faces==0
 --hide@gc_p_dist:gc_p_topology==1
 --track@gc_p_fade:面消失幅,0,3600,100,0.1
 --hide@gc_p_fade:p3_preset~=4
 --hide@gc_p_fade:gc_source==1
+--hide@gc_p_fade:gc_source==3
 --hide@gc_p_fade:gc_faces==0
 --hide@gc_p_fade:gc_p_topology==1
 --track@gc_p_random:面濃度乱数,0,100,0,0.1
@@ -2789,30 +2801,20 @@ if custom_ease and p3_preset ~= 2 and p3_preset ~= 3 then
 end
 
 local raw_type   = _G.type
-local function load_aul2box()
+local B = package and package.loaded and package.loaded.aul2box
+if type(B) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
-    if ok and raw_type(mod) == "table" then return mod end
-    local old = package.path
-    local parent_path = old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
-    if parent_path ~= old then
-        package.path = old .. ";" .. parent_path
+    if not ok and package and package.path then
+        local old = package.path
+        local paths = old .. ";" .. old:gsub("[^;\\/]+[/\\]%?%.lua", "?.lua")
+        local dir = obj and type(obj.getinfo)=="function" and obj.getinfo("script_path") or ""
+        if dir~="" then paths=paths..";"..dir.."\\?.lua;"..dir.."\\..\\?.lua" end
+        package.path = paths
         ok, mod = pcall(require, "aul2box")
         package.path = old
-        if ok and raw_type(mod) == "table" then return mod end
     end
-    if obj and raw_type(obj.getinfo) == "function" then
-        local sp = (obj.getinfo("script_path") or ""):gsub("[/\\]+$", "")
-        if sp ~= "" then
-            package.path = sp .. "\\?.lua;" .. sp .. "\\..\\?.lua;" .. old
-            ok, mod = pcall(require, "aul2box")
-            package.path = old
-            if ok and raw_type(mod) == "table" then return mod end
-        end
-    end
-    return nil
+    B = ok and type(mod)=="table" and mod or nil
 end
-
-local B = load_aul2box()
 local function safe_clamp(v, lo, hi, def)
     if raw_type(v) ~= "number" or not (v >= -1e300 and v <= 1e300) then return def end
     if not (v >= lo) then return lo end
@@ -4288,7 +4290,8 @@ local function render_volume(w,h,preset,lights,overlays,options)
 end
 
 local math_floor,math_sqrt = math.floor,math.sqrt
-local w, h = obj.getpixel()
+local w, h = obj.w, obj.h
+if not w or not h then w,h=obj.getpixel() end
 if raw_type(w) ~= "number" or raw_type(h) ~= "number" or not (w >= 1 and h >= 1) then return end
 w = math_floor(safe_clamp(w, 1, 8192, 1))
 h = math_floor(safe_clamp(h, 1, 8192, 1))
@@ -4373,10 +4376,16 @@ if ((preset==0 and p3_mode==4) or preset==4) and B and B.getcolor then
         overlays.main=overlays.main or {size=gc_m_size,sx=gc_m_sx,sy=gc_m_sy,form=gc_m_form,
             cols=gc_m_cols,rows=gc_m_rows,figure=gc_m_figure,binary=gc_m_binary,
             pad=gc_m_pad,points=gc_points,point_opacity=gc_m_opacity}
-        if gc_source==1 then
-            overlays.free={count=gc_free_count,time=motion_time,speed=gc_free_speed,depth=gc_free_depth,
+        if gc_source==1 or gc_source==3 then
+            local fly={count=gc_free_count,time=motion_time,speed=gc_free_speed,depth=gc_free_depth,flight=gc_flight,
                 seed=gc_free_seed,radius=gc_free_radius,limit=gc_free_limit,bus=gc_free_bus,
                 slot=gc_free_slot,first=gc_free_a,last=gc_free_b}
+            if gc_source==3 then
+                overlays.main.form=0
+                overlays.flight=fly
+            else
+                overlays.free=fly
+            end
         elseif gc_source==2 then
             overlays.mesh={from=gc_mesh_a,to=gc_mesh_b,progress=gc_mesh_mix,height=gc_mesh_height,
                 twist=gc_mesh_twist,rx=gc_mesh_rx,ry=gc_mesh_ry,rz=gc_mesh_rz}

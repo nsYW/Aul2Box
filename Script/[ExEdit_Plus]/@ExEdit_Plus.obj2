@@ -1,5 +1,5 @@
 @集中線
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:濃さ,0,100,40
 --track1:速さ,0,100,25
 --track2:中心幅,0,500,100
@@ -46,7 +46,7 @@ if r > 1e-9 and diag > r * obj.zoom then
 end
 
 @走査線
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:濃さ,0,100,40
 --track1:ライン幅,1,100,2
 --track2:間隔補正,-100,100,0
@@ -77,7 +77,7 @@ end
 if vn > 0 then obj.drawpoly(verts, a) end
 
 @カウンター
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:初期値,-9999,9999,0
 --track1:速度,-1000,1000,1
 --track2:サイズ,1,256,34
@@ -135,7 +135,7 @@ obj.setfont(font, obj.track2, deco, col1, col2)
 obj.load("text", str)
 
 @レンズフレア
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:方向X,-2000,2000,350
 --track1:方向Y,-2000,2000,300
 --track2:サイズ,10,1000,230
@@ -297,7 +297,7 @@ obj.setoption("blend", "none")
 obj.setoption("focus_mode", "fixed_size")
 
 @雲
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速度,0,50,8
 --track1:方向,-180,180,0
 --track2:濃さ,0,100,50
@@ -321,6 +321,9 @@ obj.setoption("focus_mode", "fixed_size")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -365,7 +368,7 @@ if (not classic_cloud or classic_cloud == 0) and obj.pixelshader and obj.clearbu
 	obj.clearbuffer("object", tex_s, tex_s)
 	local cr, cg, cb = RGB(col or 0xffffff)
 	local f_eff = math_max(0.25, freq * 1.35)
-	obj.pixelshader("ps_cloud_au2", "object", nil, {
+	_abpx(obj,"ps_cloud_au2", "object", nil, {
 		cr / 255.0, cg / 255.0, cb / 255.0, obj.track2 * 0.01,
 		f_eff, f_eff, motion_time, trans,
 		vx1, vy1, vx2, vy2, vx3, vy3,
@@ -567,7 +570,7 @@ float4 ps_cloud_au2(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 ]]
 
 @星
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:個数,1,4000,1500
 --track1:速度,-50,50,6
 --track2:広がり,0,50,12
@@ -647,7 +650,7 @@ for i = 1, n do
 end
 
 @雪
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:個数,1,4000,1500
 --track1:速度,-50,50,8
 --track2:方向,-50,50,0
@@ -733,7 +736,7 @@ if col_flag == 1 then
 end
 
 @雨
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:個数,1,4000,1200
 --track1:速度,-10,10,4
 --track2:方向,-100,100,40
@@ -824,7 +827,7 @@ if col_flag == 1 then
 end
 
 @ランダム小物配置(カメラ制御)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:数,1,2000,1000
 --track1:範囲,0,8000,4000
 --track2:サイズ,1,1000,20
@@ -995,7 +998,7 @@ if not legacy then
 end
 
 @ライン(移動軌跡)
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:ライン幅,2,200,16
 --track1:先端,0,500,48
 --track2:固定速度,0,100,0,0.01
@@ -1167,7 +1170,7 @@ end
 obj.setoption("focus_mode", "fixed_size")
 
 @扇型
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:中心角,0,360,270
 --track1:中心基準,-100,100,0
 --track2:サイズ,0,2000,100
@@ -1181,7 +1184,7 @@ obj.effect("ミラー", "境目調整", -l)
 obj.rz = 90.0 + r * obj.track1 * 0.01
 
 @多角形
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:ライン幅,2,100,20,1
 --track1:頂点数,2,16,3,1
 --track2:固定ｻｲｽﾞ,0,2000,0,1
@@ -1401,6 +1404,9 @@ float4 ps_polygon_coverage(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
     return color * coverage;
 }
 ]]
+local _abgpu = package and package.loaded and package.loaded.aul2box
+if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
 local math_sin = math.sin
@@ -1484,7 +1490,7 @@ if (scan or fine or edge_aa == 1 or edge_aa == true) and n <= 16 and type(obj.pi
 	local args = {w,h,l,(solid and n >= 3) and -n or n}
 	for i = 1,32 do args[4+i] = i <= n*2 and pos[i] or 0 end
 	args[37],args[38],args[39],args[40] = scan and 2 or (fine and 1 or 0),0,0,0
-	local ok, result = pcall(obj.pixelshader, "ps_polygon_coverage", "tempbuffer", "object", args, "copy", "dot")
+	local ok, result = pcall(_abpx,obj, "ps_polygon_coverage", "tempbuffer", "object", args, "copy", "dot")
 	resolved = ok and result ~= false
 end
 if not resolved then
@@ -1600,7 +1606,7 @@ if rn > 1 then
 end
 
 @周辺ボケ光量
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:ボケ,0,200,60
 --track1:光量,0,200,90
 --track2:半径,0,200,100
@@ -1648,7 +1654,7 @@ obj.oy = obj.oy - oy
 obj.setoption("focus_mode", "fixed_size")
 
 @フレア
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:サイズ,10,1000,300
 --track1:光芒長さ,0,200,85
 --track2:光芒数,0,100,35
@@ -1746,7 +1752,7 @@ obj.setoption("blend", "none")
 obj.setoption("focus_mode", "fixed_size")
 
 @水面
---label:ExEdit_Plus
+--label:Aul2Box\定番効果
 --track0:速度,0,100,5
 --track1:方向,-180,180,-120
 --track2:波紋,0,100,30
