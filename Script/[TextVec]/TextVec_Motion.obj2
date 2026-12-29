@@ -210,6 +210,7 @@
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local _ok_au2, B = pcall(require, "aul2box")

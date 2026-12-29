@@ -211,6 +211,7 @@ float4 mls_puppet12_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
@@ -1857,6 +1858,7 @@ float4 motion_tile_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -2757,6 +2759,7 @@ float4 shake_local_ps(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -3482,6 +3485,7 @@ float4 ps_kaleido_mirror_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -3970,6 +3974,7 @@ float4 ps_lattice_shimmer_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : 
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -4620,6 +4625,7 @@ float4 ps_elastic_jiggle_hdr(float4 pos : SV_Position, float2 uv : TEXCOORD) : S
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -5416,6 +5422,7 @@ float4 ps_fluid_vis_comp(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_cos   = math.cos
@@ -5797,6 +5804,8 @@ end
 --check@ik_cstr:長さ伸縮,0
 --hide@ik_cstr:ik_role~=2
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2

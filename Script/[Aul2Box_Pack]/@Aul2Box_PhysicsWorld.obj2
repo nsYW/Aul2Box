@@ -72,6 +72,8 @@
 --track@line_w:線幅,1,12,2.5,0.2
 --hide@line_w:debug_mode==0
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos

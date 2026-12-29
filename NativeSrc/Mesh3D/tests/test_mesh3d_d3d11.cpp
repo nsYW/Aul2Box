@@ -717,6 +717,8 @@ void (*events[6])(void*){};
 bool locked=false,enabled=true,eligible=true,fail=false,extra=false,disabled=false;
 bool occupied=false,created=false,changed=false;
 int edits=0,rollbacks=0,end=-1,mediaEnd=85,editState=0,classifications=0;
+int state_queries=0;
+HWND main_window=nullptr;
 
 void bind(HOST_APP_TABLE& host) {
     info.layer_max=1;
@@ -776,7 +778,7 @@ void bind(HOST_APP_TABLE& host) {
         end=pos;
         return true;
     };
-    editor.get_edit_state=[](){return editState;};
+    editor.get_edit_state=[](){++state_queries;return editState;};
     editor.get_edit_info=[](EDIT_INFO* dest,int){*dest=info;};
     editor.call_read_section_param=[](void* arg,void (*callback)(void*,EDIT_SECTION*)){
         section.info=nullptr;
@@ -795,14 +797,44 @@ void bind(HOST_APP_TABLE& host) {
     };
 }
 
-void pump(EVENT_TYPE id=EVENT_TYPE::UPDATE_OBJECT) {
-    if (auto fn=events[unsigned(id)]) fn(nullptr);
-    const auto finish=GetTickCount64()+235;
+void drain(unsigned duration=235) {
+    const auto finish=GetTickCount64()+duration;
     while (GetTickCount64()<finish) {
         MSG m{};
         while (PeekMessageW(&m,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&m);
         MsgWaitForMultipleObjects(0,nullptr,FALSE,12,QS_ALLINPUT);
     }
+}
+
+void pump(EVENT_TYPE id=EVENT_TYPE::UPDATE_OBJECT) {
+    if (auto fn=events[unsigned(id)]) fn(nullptr);
+    drain();
+}
+
+void check_startup() {
+    // A startup dialog can pump messages long before the edit context exists.
+    occupied=true;
+    drain();
+    CHECK(!state_queries && !edits,"Registration alone never queries the editor");
+    editor.get_host_app_window=[](){return main_window;};
+    state_queries=0;
+    if (project_loaded) project_loaded(nullptr);
+    drain();
+    CHECK(!state_queries && !edits,"Project notification waits for a main window");
+    main_window=CreateWindowExW(0,L"STATIC",L"",WS_POPUP|WS_DISABLED,0,0,1,1,
+                                nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(main_window!=nullptr,"Created disabled host window");
+    state_queries=0;
+    pump();
+    CHECK(!state_queries && !edits,"Modal startup does not touch the edit context");
+    state_queries=0;
+    EnableWindow(main_window,TRUE);
+    drain(600);
+    CHECK(state_queries==1 && !edits,"Pending update resumes once after the dialog closes");
+    editor.get_host_app_window=nullptr;
+    DestroyWindow(main_window);
+    main_window=nullptr;
+    occupied=false;
 }
 
 void check_events() {
@@ -1165,6 +1197,7 @@ int wmain(int argc, wchar_t** argv) {
     mock_host.register_project_load_handler = [](void (*handler)(PROJECT_FILE*)){ project_loaded=handler; };
     bridge_test::bind(mock_host);
     fn_reg(&mock_host);
+    bridge_test::check_startup();
 
     CHECK(g_host_state.mod_table != nullptr && g_host_state.mod_name == L"Mesh3D", "Registered script module 'Mesh3D'");
     CHECK(g_host_state.filters.size() == 6, "Registered PBR, dispatch and independent scene nodes");
@@ -1439,8 +1472,14 @@ int wmain(int argc, wchar_t** argv) {
     // Create temp directory for synthetic assets
     wchar_t tmp_root[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, tmp_root);
-    std::wstring test_dir = std::wstring(tmp_root) + L"Mesh3D_测试目录";
-    CreateDirectoryW(test_dir.c_str(), nullptr);
+    // Both the standalone and the integrated CTest invoke this binary.
+    // Running them concurrently must not delete the other's camera files.
+    std::wstring test_dir = std::wstring(tmp_root) + L"Mesh3D_测试目录_" +
+        std::to_wstring(GetCurrentProcessId())+L"_"+std::to_wstring(GetTickCount64());
+    if (!CreateDirectoryW(test_dir.c_str(), nullptr)) {
+        CHECK(false,"Create private test asset directory");
+        return 1;
+    }
 
     const uint32_t kSW = 256, kSH = 256;
     ComPtr<ID3D11Texture2D> tex_256, stg_256;
@@ -2161,6 +2200,52 @@ int wmain(int argc, wchar_t** argv) {
                 ComPtr<ID3D11RenderTargetView> input;
                 raw_dev->CreateRenderTargetView(media.Get(),nullptr,&input);
                 g_active_tex=media.Get();
+                {
+                    // A temporary obj.effect dispatcher is not in the edit list.
+                    // Only an enabled terminal owner can emit world geometry.
+                    auto typed=edit;
+                    typed.get_effect_id=[](EFFECT_HANDLE h)->int64_t {
+                        return h==reinterpret_cast<EFFECT_HANDLE>(1) ? 123 :
+                               h==reinterpret_cast<EFFECT_HANDLE>(2) ? 124 : 179;
+                    };
+                    typed.get_effect_name=[](EFFECT_HANDLE){return L"Mesh3D::Dispatch";};
+                    auto bridge=fpv256;
+                    auto caller=ob256;
+                    caller.layer=caller.effect_layer=1;
+                    caller.num=1;
+                    caller.effect_handle=reinterpret_cast<EFFECT_HANDLE>(179);
+                    caller.effect_id=179;
+                    bridge.object=&caller;
+                    bridge.edit=&typed;
+                    bridge.get_framebuffer_texture2d=nullptr;
+                    bridge.get_group_matrix=&mock_get_group_matrix;
+                    bridge.draw_poly=&record_mesh;
+                    auto dispatch_owner=[&](LPCWSTR suffix) {
+                        g_call=MockModCall{};
+                        g_call.arg0_is_table=true;
+                        g_call.tbl_num["model_type"]=1;
+                        g_call.tbl_bool["host_mesh"]=true;
+                        g_call.tbl_bool["sync_camera"]=true;
+                        fn_prep(&mp);
+                        auto* item=static_cast<FILTER_ITEM_STRING*>(f_disp->items[1]);
+                        std::wstring command=std::to_wstring(g_call.res_int)+suffix;
+                        item->value=command.c_str();
+                        submitted_vertices=0;
+                        f_disp->func_proc_video(&bridge);
+                        item->value=L"";
+                        return submitted_vertices>=12;
+                    };
+                    g_mock_camera_on=true;
+                    CHECK(dispatch_owner(L"@123"),"Script Mesh3D owner submits world geometry");
+                    CHECK(!dispatch_owner(L"@999") && !dispatch_owner(L"") && !dispatch_owner(L"@123x"),
+                          "Foreign or missing script owner cannot bypass standard output");
+                    later=true;
+                    CHECK(!dispatch_owner(L"@123"),"Mesh3D preserves downstream effects");
+                    later=false;
+                    clipped=true;
+                    CHECK(!dispatch_owner(L"@123"),"Mesh3D preserves clipping");
+                    clipped=false;
+                }
                 const float red[4]={.5f,0,0,.5f}, green[4]={0,.5f,0,.5f};
                 auto plane=[&](const float* color,float z,float rotation) {
                     ++ob256.layer;
@@ -2435,6 +2520,46 @@ int wmain(int argc, wchar_t** argv) {
                         CHECK(legacy && !legacy->func_proc_video(&grouped) && diff(empty,capture())>500,
                               "Group callback renders through the camera depth path");
                         pose.ry=0;
+                        // The special blend consumes the previous normal
+                        // layer's depth but terminates that camera run.
+                        static int activeLayer=2;
+                        groupEdit.get_object_layer_frame=[](OBJECT_HANDLE h) {
+                            return OBJECT_LAYER_FRAME{h==bridge_test::group?0:h==bridge_test::media?activeLayer:1,0,150};
+                        };
+                        grouped.get_image_object=[](int layer,double)->OBJECT_HANDLE {
+                            return layer==activeLayer ? bridge_test::media : nullptr;
+                        };
+                        // Use an axis-aligned camera for an exact half-depth
+                        // equality. The orbit above exercises the tilted view.
+                        groupEdit.get_object_track_value=[](OBJECT_HANDLE h,LPCWSTR effect,LPCWSTR item,
+                                                            double frame,double* value) {
+                            if (!mock_get_object_track_value(h,effect,item,frame,value)) return false;
+                            if (!wcscmp(item,L"X") || !wcscmp(item,L"Y") || !wcscmp(item,L"傾き")) *value=0;
+                            return true;
+                        };
+                        groupEdit.get_effect_item_value=[](EFFECT_HANDLE,LPCWSTR) {return blend;};
+                        auto depthBlend=[&](const float* occluder,const char* mode) {
+                            clear_scene();
+                            child.layer=activeLayer=2;
+                            raw_ctx->ClearRenderTargetView(input.Get(),occluder);
+                            bool ok=legacy && !legacy->func_proc_video(&grouped);
+                            child.layer=activeLayer=3;
+                            blend=mode;
+                            raw_ctx->ClearRenderTargetView(input.Get(),green);
+                            ok=ok && !legacy->func_proc_video(&grouped);
+                            blend="通常";
+                            return ok ? capture() : decltype(capture()){};
+                        };
+                        const float opaque[]={1.f,0,0,1.f};
+                        const auto add=depthBlend(opaque,"加算");
+                        const auto multiply=depthBlend(red,"乗算");
+                        const auto center=kSW*(kSH/2)+kSW/2;
+                        CHECK(!add.empty() && add[center].r==1.f && add[center].g==.25f,
+                              "Camera additive blend has half coverage at the opaque plane");
+                        CHECK(!multiply.empty() && multiply[center].r==.515625f &&
+                              multiply[center].g==.0625f && multiply[center].b==.0625f,
+                              "Camera multiply uses the background behind a partial edge");
+                        raw_ctx->ClearRenderTargetView(input.Get(),red);
                         g_mock_camera_on=false;
                         clear_scene();
                     }
@@ -2664,6 +2789,81 @@ int wmain(int argc, wchar_t** argv) {
                     fpv256.get_image_object=[](int layer,double)->OBJECT_HANDLE {
                         return layer>=1 && layer<=124 ? reinterpret_cast<OBJECT_HANDLE>(uintptr_t(layer+10)) : nullptr;
                     };
+                    // Two translucent samples are depth-sorted without
+                    // fading. An opaque one attenuates nearby transparent
+                    // samples, even when another layer lies in front.
+                    // Recompose after leaving the incremental list budget.
+                    {
+                        const float solid[]={1,0,0,1},blue[]={0,0,.25f,.25f},hole[]={0,0,0,0};
+                        const auto center=(kSH/2)*kSW+kSW/2;
+                        pose.sx=pose.sy=.25f;
+                        clear_scene();
+                        submitted=plane(red,0,0) && plane(green,.05f,0);
+                        const auto translucent=capture();
+                        CHECK(submitted && !translucent.empty() &&
+                              translucent[center].r==.515625f && translucent[center].g==.28125f,
+                              "Two nearby translucent cards retain strict depth order");
+                        clear_scene();
+                        submitted=plane(solid,0,0) && plane(green,.05f,0);
+                        const auto cutout=capture();
+                        CHECK(submitted && !cutout.empty() && cutout[center].r==1 &&
+                              cutout[center].g==0,
+                              "Filtered cutout coverage behind opaque camera media remains occluded");
+                        for (bool reverse : {false,true}) {
+                            const float fullGreen[]={0,1,0,1};
+                            clear_scene();
+                            submitted=reverse || plane(solid,0,0);
+                            pose.alpha=.5f;
+                            submitted=plane(fullGreen,0,0) && submitted;
+                            pose.alpha=1.f;
+                            if (reverse) submitted=plane(solid,0,0) && submitted;
+                            const auto equal=capture();
+                            submitted=plane(hole,1,0) && submitted;
+                            const auto expanded=capture();
+                            CHECK(submitted && !equal.empty() && equal[center].r==.75f &&
+                                  equal[center].g==.25f && !diff(equal,expanded),
+                                  "A coplanar layer fade has half coverage over an opaque surface");
+                        }
+                        for (float opacity : {.99f,.9899f}) {
+                            const float fullGreen[]={0,1,0,1};
+                            clear_scene();
+                            pose.alpha=opacity;
+                            submitted=plane(solid,0,0);
+                            pose.alpha=.5f;
+                            submitted=plane(fullGreen,0,0) && submitted;
+                            pose.alpha=1.f;
+                            const auto pair=capture();
+                            submitted=plane(hole,1,0) && submitted;
+                            const auto expanded=capture();
+                            CHECK(submitted && !pair.empty() &&
+                                  std::abs(pair[center].g-(opacity>=.99f ? .25f : .5f))<.002f &&
+                                  !diff(pair,expanded),
+                                  "Camera depth writes at one percent transparency, not above it");
+                        }
+                        for (int layers : {3,35}) {
+                            clear_scene();
+                            pose.sx=pose.sy=.25f;
+                            submitted=plane(solid,0,0);
+                            const float fullGreen[]={0,1,0,1};
+                            pose.alpha=.5f;
+                            submitted=plane(fullGreen,.05f,0) && submitted;
+                            pose.alpha=1.f;
+                            submitted=plane(blue,-10,0) && submitted;
+                            for (int i=3;i<layers;++i) submitted=plane(red,float(i),0) && submitted;
+                            const auto direct=capture();
+                            pose.sx=pose.sy=4;
+                            for (int i=0;i<4;++i) submitted=plane(hole,0,0) && submitted;
+                            const auto general=capture();
+                            const float focal=.5f*kSH/std::tan(XM_PI/8.f);
+                            const float weight=.5f-.05f*1024.f/focal;
+                            CHECK(submitted && !direct.empty() && !diff(direct,general) &&
+                                  std::abs(direct[center].g-.375f*weight)<.002f &&
+                                  std::abs(direct[center].r-.75f*(1.f-.5f*weight))<.002f &&
+                                  direct[center].b==.25f,
+                                  "Opaque depth fade matches across incremental, overflow and deep media");
+                        }
+                        pose.sx=pose.sy=1;
+                    }
                     for (int count : {33,120}) {
                         clear_scene();
                         constexpr float alpha=189.f/131072;
@@ -2835,8 +3035,9 @@ int wmain(int argc, wchar_t** argv) {
                 if (api) {
                     GfxCoreRenderStatsV1 totals{};
                     totals.size=sizeof(totals);
+                    // Seven previous group draws plus two camera pairs.
                     CHECK(api->read_stats(&totals) && totals.native_draws>=16 && totals.script_draws==4 &&
-                          totals.standard_draws==7 && totals.fallbacks>=6 && totals.texture_draws==2,
+                          totals.standard_draws==11 && totals.fallbacks>=6 && totals.texture_draws==2,
                           "Render API counts native, script, standard, texture and fallback paths separately");
                     GfxCoreLayerV1 pass{};
                     pass.size=sizeof(pass);

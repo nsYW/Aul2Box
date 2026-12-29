@@ -4,6 +4,9 @@
 
 namespace gfxcore {
 
+// Cumulative counters survive device resets and script reloads.
+inline std::atomic<uint64_t> sprite_draws{}, sprite_fallbacks{};
+
 enum class GpuOp : uint32_t {
     None = 0,
     JfaSdf,
@@ -17,6 +20,17 @@ enum class GpuOp : uint32_t {
     SpriteBatch,
     Spectrum,
     ScriptShader,
+    Canvas,
+    HostSpriteBatch,
+    Blur,
+    BlurFixed,
+    Mosaic,
+    ChannelShift,
+    DirectionalBlur,
+    Geometry,
+    RadialBlur,
+    LensBlur,
+    ScriptDraw,
 };
 
 struct JfaSdfParams {
@@ -120,6 +134,10 @@ struct ScriptShader {
     int index = -1;
     UINT groups[3]{};
     UINT sampler{};
+    // Internal full-surface compute kernels may skip initialization. The
+    // public script/API defaults still preserve untouched destination pixels.
+    bool writes_all{};
+    UINT batch_rows{}; // group rows per dispatch; varying selects the group offset constant
     // Optional feedback loop. Only the first texture and one constant change.
     int64_t final_effect=0;
     int varying=-1;
@@ -134,6 +152,27 @@ int shader_index(const char* name, bool compute) noexcept;
 struct GpuCommand {
     std::shared_ptr<const ScriptShader> shader;
     GpuOp op = GpuOp::None;
+    int16_t border_x{}, border_y{}; // canvas left/top or filter radius
+    int16_t border_right{}, border_bottom{}; // signed, as on the left/top
+    bool extend_edges{};
+    struct DrawArgs {
+        int64_t owner{};
+        float x{}, y{}, z{}, zoom{}, alpha{}, rx{}, ry{}, rz{};
+    } draw;
+    float shift_x{}, shift_y{}; // subpixel displacement, independent of the integer padding
+    uint8_t shift_pair{}; // RG, RB, GB in A (0..2) and B (3..5)
+    int16_t direction_radius{};
+    int8_t direction_axis{}; // 1 horizontal, -1 vertical, 0 oblique
+    int16_t radial_centipercent{};
+    bool image=false; // draw() samples transparent pixels beyond the source rectangle
+    unsigned sprite_billboard=0;
+    unsigned sprite_blend=0; // Script2 blend, independent of the object's output mode
+    unsigned sprite_sampler=0; // 0 default, 1 clip, 2 clamp, 3 loop, 4 mirror, 5 dot
+    bool sprite_cull=false, force_blend=false, continuation=false;
+    // The combined group matrix omits the final projection pivot.
+    unsigned outer_depth=0;
+    float outer_x{}, outer_y{};
+    bool triangles=false;
     JfaSdfParams           jfa;
     RadianceCascadesParams rc;
     KawaseBloomParams      bloom;
@@ -144,6 +183,7 @@ struct GpuCommand {
     float spectrum_pulse{};
     UINT spectrum_mode{};
     std::shared_ptr<const std::vector<VERTEX_TEXTURE>> quads;
+    std::shared_ptr<const std::vector<VERTEX_COLOR>> colors;
     std::shared_ptr<const std::vector<GpuCommand>> chain;
 };
 

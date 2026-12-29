@@ -1,4 +1,5 @@
 @震える
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:振幅,0,500,5
 --track1:角度,0,180,10
@@ -74,6 +75,7 @@ else
 end
 
 @振り子
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:速さ,0,10,2
 --track1:角度,0,180,30
@@ -103,6 +105,7 @@ end
 obj.rz = obj.rz + math.sin((motion_time * obj.track0 + obj.index * obj.track2 * 0.02) * math.pi) * obj.track1
 
 @弾む
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:速さ,0.1,100,20
 --track1:高さ,0,1000,150
@@ -141,6 +144,7 @@ obj.ox = obj.ox + math.sin(r) * h
 obj.oy = obj.oy - math.cos(r) * h
 
 @座標の拡大縮小(個別オブジェクト)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:拡大率,0,1000,100
 --track1:中心X,-1000,1000,0
@@ -151,6 +155,7 @@ obj.ox = cx + (obj.ox - cx) * sc
 obj.oy = cy + (obj.oy - cy) * sc
 
 @画面外から登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.5
 --track1:角度,-360,360,90
@@ -173,6 +178,8 @@ obj.oy = cy + (obj.oy - cy) * sc
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_sin = math.sin
 local math_cos = math.cos
@@ -237,6 +244,7 @@ if t > 0 then
 end
 
 @ランダム方向から登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,1.5
 --track1:回転,0,10,3
@@ -260,6 +268,8 @@ end
 --hide@ease_y2:ease_mode~=3
 --hide@check0:ease_mode~=0
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_sin = math.sin
 local math_cos = math.cos
@@ -309,6 +319,7 @@ if t > 0 then
 end
 
 @拡大縮小して登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --track1:拡大率,0,800,300
@@ -352,6 +363,7 @@ if t > 0 then
 end
 
 @ランダム間隔で落ちながら登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.5
 --track1:間隔,0,5,1
@@ -404,6 +416,7 @@ if t > 0 then
 end
 
 @弾んで登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,2
 --track1:高さ,-1000,1000,200
@@ -451,6 +464,7 @@ if t >= 0 then
 end
 
 @広がって登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --check0:縦方向,0
@@ -491,6 +505,7 @@ if t > 0 then
 end
 
 @起き上がって登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.6
 --track1:勢い,0,8,2.0
@@ -544,6 +559,7 @@ if t >= 0 then
 end
 
 @何処からともなく登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,0.3
 --track1:ぼかし,0,5,1.0
@@ -565,6 +581,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local dur = obj.track0
 local t
@@ -602,6 +620,7 @@ if t > 0 then
 end
 
 @反復移動
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:速さ,0.1,100,20
 --track1:距離,0,1000,100
@@ -635,6 +654,7 @@ obj.ox = obj.ox + math.sin(r) * l
 obj.oy = obj.oy - math.cos(r) * l
 
 @座標の回転(個別オブジェクト)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:角度,-360,360,0
 --track1:中心X,-1000,1000,0
@@ -648,8 +668,11 @@ obj.ox = cx + x * c - y * s
 obj.oy = cy + x * s + y * c
 
 @立方体(カメラ制御)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:サイズ,0,2000,200
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 obj.effect()
 local l = obj.track0 * obj.getvalue("zoom") * 0.01
 local ow, oh = obj.w, obj.h
@@ -664,8 +687,11 @@ obj.drawpoly({
 obj.setoption("focus_mode", "fixed_size")
 
 @球体(カメラ制御)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:サイズ,0,2000,200
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -712,6 +738,7 @@ if vn > 0 then obj.drawpoly(verts) end
 obj.setoption("focus_mode", "fixed_size")
 
 @砕け散る
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:開始時間,-100,100,0
 --track1:中心X,-1000,1000,0
@@ -735,6 +762,8 @@ obj.setoption("focus_mode", "fixed_size")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -851,6 +880,7 @@ end
 if vn > 0 then obj.drawpoly(verts) end
 
 @点滅
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:速さ,0,15,1,0.01
 --track1:点滅割合,0,100,50
@@ -908,6 +938,7 @@ else
 end
 
 @点滅して登場
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間,-5,5,1
 --track1:点滅間隔,1,5,1,1
@@ -961,6 +992,7 @@ if t > 0 and l ~= 0 then
 end
 
 @簡易変形
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間経過,0,100,0
 --group:詳細設定,false
@@ -968,6 +1000,8 @@ end
 --select@mode:描画方法=1,三角形(AA無効)=0,三角形(AA有効)=1,四角形(AA無効)=2,四角形(AA有効)=3
 --check@classic_corners:旧初期座標,0
 --value@pos:座標,{}
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_min, math_max, math_ceil, math_floor = math.min, math.max, math.ceil, math.floor
 local use_aa_border = (mode % 2) ~= 0
 local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
@@ -1074,6 +1108,7 @@ obj.cy = obj.cy - sy
 obj.setoption("focus_mode", "no_resize")
 
 @簡易変形(カメラ制御)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:時間経過,0,100,0
 --group:詳細設定,false
@@ -1082,6 +1117,8 @@ obj.setoption("focus_mode", "no_resize")
 --check@classic_corners:旧初期座標,0
 --value@pos:座標,{}
 --check@classic_filter_order:旧フィルタ順,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_floor = math.floor
 local use_aa_border = (mode % 2) ~= 0
 local use_quad = (math_floor(mode * 0.5) % 2) ~= 0
@@ -1171,6 +1208,7 @@ obj.setoption("antialias", 1)
 obj.setoption("focus_mode", "fixed_size")
 
 @リール回転
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:回転数,-50,50,0,1
 --track1:ブラー,0,200,100
@@ -1192,6 +1230,8 @@ obj.setoption("focus_mode", "fixed_size")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_abs = math.abs
 local math_floor = math.floor
@@ -1252,6 +1292,7 @@ else
 end
 
 @万華鏡
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:中心X,-1000,1000,0
 --track1:中心Y,-1000,1000,0
@@ -1259,6 +1300,8 @@ end
 --track3:回転,-3600,3600,0
 --check0:表示位置確認,0
 --dialog:角数(偶数),num=6;繰り返し回数,ln=2;固定サイズ,size=0;円形マスク/chk,mask=0;回転同期/chk,rsync=0;アンチエイリアス/chk,anti=1;
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -1355,6 +1398,7 @@ if rsync ~= 0 then
 end
 
 @円形配置
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:円周,0,800,100,0.01
 --track1:半径,-2000,2000,100
@@ -1362,6 +1406,8 @@ end
 --track3:ずらし,-2000,2000,0
 --check0:水平配置(カメラ制御),0
 --dialog:数,num=8;向き反転/chk,dir=0;回転無し/chk,rot=0;
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -1432,6 +1478,7 @@ end
 obj.setoption("focus_mode", "fixed_size")
 
 @ランダム配置
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:数,0,4000,50,1
 --track1:範囲,0,20000,800,0.1
@@ -1456,6 +1503,8 @@ obj.setoption("focus_mode", "fixed_size")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then

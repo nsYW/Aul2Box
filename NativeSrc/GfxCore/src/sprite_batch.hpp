@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common_gfxcore.hpp"
+#include <type_traits>
 
 namespace gfxcore::quads {
 
@@ -597,6 +598,59 @@ inline bool repeat(Params get,Vertices& out,int w,int h,int kind) {
         visible.push_back(oriented(kind==6 ? v : rot.rotate(v),rot,w*.5*sc,h*.5*sc,alpha,roll));
     }
     emit_sorted(visible,out);
+    return true;
+}
+
+// Modes 9..12 accept complete primitives in submission order. The color
+// payload uses straight RGB, matching Script2 and draw_poly_to_resource on 2.1.24.
+template<class Vertex>
+inline bool packed_sprites(SCRIPT_MODULE_PARAM* p, std::vector<Vertex>& out, bool triangles, bool extended=false) {
+    if (!p->get_param_array_num || !p->get_param_array_double) return false;
+    constexpr bool colored=std::is_same_v<Vertex,VERTEX_COLOR>;
+    constexpr int stride=colored ? 7 : 6;
+    const int n=p->get_param_array_num(1);
+    if (n<=0 || n>(triangles ? 65535 : 16384)*stride || n%(stride*(triangles ? 3 : 4))) return false;
+    out.reserve(n/stride);
+    for (int i=0;i<n;i+=stride) {
+        float v[stride];
+        for (int j=0;j<stride;++j) {
+            const double x=p->get_param_array_double(1,i+j);
+            const bool uv=extended && !colored && (j==3 || j==4);
+            if (!std::isfinite(x) || (j<3 ? std::abs(x)>1e6 : uv ? std::abs(x)>16384 : (x<0 || x>1))) return false;
+            v[j]=float(x);
+        }
+        if constexpr (colored) out.push_back({v[0],v[1],v[2],v[3],v[4],v[5],v[6]});
+        else out.push_back({v[0],v[1],v[2],v[3],v[4],v[5]});
+    }
+    return true;
+}
+
+// XPBD already supplies a row-major XYZ grid. Read each coordinate once
+// through the Script2 ABI and expand into the existing triangle stream here.
+inline bool grid_xyz(SCRIPT_MODULE_PARAM* p,Vertices& out,int nx,double offset_y) {
+    if (!p->get_param_array_num || !p->get_param_array_double || nx<2 || nx>64 ||
+        !std::isfinite(offset_y) || std::abs(offset_y)>1.e6) return false;
+    const int n=p->get_param_array_num(1);
+    if (n<6*nx || n>3*nx*64 || n%(nx*3)) return false;
+    const int ny=n/(nx*3);
+    VERTEX_TEXTURE rows[2][64]{};
+    out.reserve((nx-1)*(ny-1)*6);
+    for (int j=0;j<ny;++j) {
+        auto& row=rows[j&1];
+        const auto& prev=rows[(j&1)^1];
+        for (int i=0;i<nx;++i) {
+            const int k=3*(j*nx+i);
+            const double x=p->get_param_array_double(1,k);
+            const double y=p->get_param_array_double(1,k+1)+offset_y;
+            const double z=p->get_param_array_double(1,k+2);
+            if (!(std::abs(x)<=1.e6 && std::abs(y)<=1.e6 && z>-1023. && z<=1.e6)) return false;
+            row[i]={float(x),float(y),float(z),float(i)/(nx-1),float(j)/(ny-1),1.f};
+            if (i && j) {
+                out.push_back(prev[i-1]); out.push_back(prev[i]); out.push_back(row[i]);
+                out.push_back(prev[i-1]); out.push_back(row[i]); out.push_back(row[i-1]);
+            }
+        }
+    }
     return true;
 }
 

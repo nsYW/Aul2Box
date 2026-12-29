@@ -69,6 +69,37 @@ def parts(camera=False, spacing=1):
     return head + ''.join(blocks), [c[0] for c in cases]
 
 
+def camera_clips(axial=False):
+    """Each link spans three frames. Camera selects upper/lower participation."""
+    head, body = example('Builtin-Group').split('[0]\n', 1)
+    square, circle = body.split('[1]\n', 1)
+    lens = example('Camera-Pair').split('[2]\n')[1].replace('対象レイヤー数=2', '対象レイヤー数=3')
+    if axial:
+        lens = lens.replace('X=-450.00,450.00,直線移動,0', 'X=0.00').replace('Y=-120.00', 'Y=0.00')
+    group = ('layer=2\nframe=0,179\n[2.0]\neffect.name=グループ制御\n対象レイヤー数=2\n'
+             'X=11\nY=5\nZ軸回転=13\n拡大率=95\n')
+    blocks, labels = [], []
+    for nested in (False, True):
+        for kind in ('upper', 'dedicated'):
+            for cam in ('11', '10', '01', '00'):
+                first = len(labels) * 3
+                labels.append(f'{kind}-{cam}' + ('-nested' if nested else ''))
+                a, b = f'layer=3\ncamera={cam[0]}', f'layer=4\ncamera={cam[1]}'
+                if kind == 'upper':
+                    b += '\nclipping.upper=1'
+                else:
+                    a += '\nclipping=1'
+                left = square.replace('layer=1', a)
+                right = circle.replace('layer=2', b).replace('X=64.00', 'X=14.00')
+                for row in ([left, right, group] if nested else [left, right]):
+                    idx = len(blocks)
+                    item = row.replace('0,179', f'{first},{first+2}')
+                    blocks.append(f'[{idx}]\n' + re.sub(r'(?m)^\[\d+\.', f'[{idx}.', item))
+    idx = len(blocks)
+    blocks.append(f'[{idx}]\n' + lens.replace('[2.', f'[{idx}.').replace('0,179', f'0,{len(labels)*3-1}'))
+    return head + ''.join(blocks), labels
+
+
 def blends():
     header, body = example('Camera-Pair').split('[1]\n')
     circle, camera = body.split('[2]\n')
@@ -98,15 +129,16 @@ def stack(total, step, spacing=1):
     return output.replace('frame=0,11', 'frame=0,2')
 
 
-def paired(folder, name, project, labels, camera, draws):
+def paired(folder, name, project, labels, camera, draws, fallbacks=0):
     frames = len(labels) * 3
     host = native_control(project, frames, camera)
     check_profile(folder)
     if shutil.disk_usage(folder).free < 6 * 640 * 360 * frames + 96 * 1024**2:
         raise OSError("Insufficient space for paired comparison")
     metrics = []
+    above_one = []
     blends_used = MODES if labels == MODES else []
-    expected = ([] if blends_used else [
+    expected = ([] if blends_used or name in ('camera-clips', 'camera-clips-axial') else [
         ('オブジェクト分割', '横分割数=3\n縦分割数=2'), ('画像ループ', '個別オブジェクト=1'),
         ('ドロップシャドウ', '影を別オブジェクトで描画=1'), ('テキスト', '文字毎に個別オブジェクト=1')])
     with tempfile.TemporaryFile(dir=folder) as reference:
@@ -115,22 +147,28 @@ def paired(folder, name, project, labels, camera, draws):
             b = np.frombuffer(frame, dtype=np.uint8)
             error = np.abs(np.subtract(a, b, dtype=np.int16)).reshape(-1, 3)
             peak = int(error.max())
-            if not camera and peak > 1:
+            above_one.append(int(np.count_nonzero(error.max(axis=1) > 1)))
+            if camera and labels[index//3] == 'ドロップシャドウ' and peak:
+                raise RuntimeError(f'{name} separate camera shadow frame {index} peak error {peak}')
+            if (not camera or name in ('camera-blends', 'camera-clips', 'camera-clips-axial')) and peak > 1:
                 raise RuntimeError(f'{name} {labels[index//3]} frame {index} peak error {peak}')
             metrics.append((int(error.any(axis=1).sum()), peak, float(error.mean())))
 
         capture(folder, host, frames, 0, inspect_frame=lambda i, b: reference.write(b),
                 expected_filters=expected, expected_blends=blends_used)
         reference.seek(0)
-        _, report = capture(folder, project, frames, draws, inspect_frame=inspect, expected_filters=expected, expected_blends=blends_used)
+        _, report = capture(folder, project, frames, draws, inspect_frame=inspect,
+                            expected_filters=expected, expected_blends=blends_used, expected_fallbacks=fallbacks)
     changes, peaks, errors = zip(*metrics)
     if camera:
         report["per_case"] = [
-            dict(label=label, changed_pixels=sum(changes[i:i+3]), max_channel_delta=max(peaks[i:i+3]),
+            dict(label=label, changed_pixels=sum(changes[i:i+3]), pixels_above_one=sum(above_one[i:i+3]),
+                 max_channel_delta=max(peaks[i:i+3]),
                  mean_abs_delta=sum(errors[i:i+3])/3)
             for i, label in zip(range(0, frames, 3), labels)
         ]
-    print(json.dumps(dict(case=name, changed_pixels=sum(changes), max_channel_delta=max(peaks),
+    print(json.dumps(dict(case=name, changed_pixels=sum(changes), pixels_above_one=sum(above_one),
+                          max_channel_delta=max(peaks),
                           mean_abs_delta=sum(errors)/frames, **report)), flush=True)
 
 
@@ -152,8 +190,12 @@ def verify(folder):
     sparse(folder)
     paired(folder, 'individual', *parts(), False, 156)
     paired(folder, 'sparse-2d', *parts(spacing=80), False, 156)
-    paired(folder, 'camera-individual', *parts(True), True, 69)
+    # Two overlapping planes share the host's deferred shadow queue for three frames.
+    paired(folder, 'camera-individual', *parts(True), True, 63, fallbacks=6)
     paired(folder, 'camera-blends', *blends(), True, 78)
+    # Preserve the host queue for a tilted clip-to-upper pair. On axis, both cards submit.
+    paired(folder, 'camera-clips', *camera_clips(), True, 84, fallbacks=12)
+    paired(folder, 'camera-clips-axial', *camera_clips(axial=True), True, 96)
     baseline = None
     transmission = .98**40
     center = tuple(round(255*(1-transmission)*transmission**k) for k in range(3))

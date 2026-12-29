@@ -6238,6 +6238,581 @@ float4 page_curl_lit(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 ]]
 
+--[[pixelshader@aul2_builtin_color:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float3 value;
+    float mode;
+};
+
+float4 aul2_builtin_color(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 pixel = src.Load(int3(int2(pos.xy), 0));
+    if (mode < 0.0f) {
+        uint w, h;
+        src.GetDimensions(w, h);
+        // Smooth the axes separately before combining the corner falloff.
+        float2 t = saturate(min(pos.xy, float2(w,h) - pos.xy) * value.xy);
+        return pixel * saturate(1.0f - length(1.0f - t*t*(3.0f-2.0f*t)));
+    }
+    if (mode >= 4.0f) {
+        uint w, h;
+        src.GetDimensions(w, h);
+        float dist = dot(pos.xy - float2(w,h)*.5f, value.xy) + value.z;
+        float t = saturate(.5f + dist/(mode-3.0f));
+        return pixel * (t*t*(3.0f-2.0f*t));
+    }
+    if (!(pixel.a > 0.0f)) return 0.0f;
+    float3 rgb;
+    if (mode < 1.5f) {
+        // Single-color conversion preserves out-of-gamut luma offsets.
+        rgb = value * pixel.a;
+        if (mode > 0.5f)
+            rgb += dot(pixel.rgb - rgb, float3(0.299f, 0.587f, 0.114f));
+    } else {
+        // Brightness is an offset in straight alpha space. Equal adjustments
+        // of the luminance and saturation controls are a uniform RGB gain.
+        rgb = mode < 2.5f ? pixel.rgb + value.x * pixel.a : pixel.rgb * value.x;
+        rgb = clamp(rgb, 0.0f, pixel.a);
+    }
+    return float4(rgb, pixel.a);
+}
+]]
+
+--[[pixelshader@aul2_builtin_gradient:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float4 firstStop;
+    float4 lastStop;
+    float centerY;
+    float span;
+};
+
+float4 aul2_builtin_gradient(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h;
+    src.GetDimensions(w,h);
+    float4 pixel = src.Load(int3(int2(pos.xy),0));
+    float t = saturate(0.5f + (pos.y - h * 0.5f - centerY) / span);
+    float4 tint = lerp(firstStop, lastStop, t*t*(3.0f-2.0f*t));
+    return float4(pixel.rgb * (1.0f - tint.a) + tint.rgb * pixel.a, pixel.a);
+}
+]]
+
+--[[pixelshader@aul2_builtin_bevel:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) {
+    float2 direction;
+    float width;
+    float gain;
+};
+
+float4 aul2_builtin_bevel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    float4 pixel = src.Load(int3(int2(pos.xy),0));
+    if (pixel.a <= 0.0f || width == 0.0f) return pixel;
+    float delta = 0.0f;
+    // Truncate both signed positions separately. In particular (-1,0) still
+    // hits texel zero, which matters along the upper and left edges.
+    [loop]
+    for (int i=1; i<=(int)width; ++i) {
+        float2 d = direction * i;
+        delta += src.Load(int3(int2(pos.xy+d),0)).a - src.Load(int3(int2(pos.xy-d),0)).a;
+    }
+    return float4(clamp(pixel.rgb + pixel.a * delta * gain, 0.0f, pixel.a), pixel.a);
+}
+]]
+
+--[[computeshader@aul2_builtin_raster:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) {
+    float wavelength;
+    float phase;
+    float amplitude;
+    float vertical;
+};
+
+int2 rasterPos(int offset, int scanRow) {
+    return vertical ? int2(scanRow,offset) : int2(offset,scanRow);
+}
+
+[numthreads(8,8,1)]
+void aul2_builtin_raster(uint3 id : SV_DispatchThreadID) {
+    uint width,height;
+    dst.GetDimensions(width,height);
+    uint w = vertical ? height : width;
+    uint h = vertical ? width : height;
+    int first = int(id.x)*32;
+    if (first >= int(w) || id.y >= h) return;
+    // The row origin lies on the upper edge of the pixel. The two
+    // neighboring scan lines set the integration interval, including its ends.
+    float2 rows = float(id.y) - h * 0.5f + float2(-1.0f,1.0f);
+    float2 wave = sin((rows / wavelength + phase) * 6.283185307179586f);
+    int2 edge = int2(round(wave * amplitude));
+    edge += int2(edge < 0);
+    int x = first - int(amplitude);
+    int lo = x + min(edge.x,edge.y);
+    int hi = x + max(edge.x,edge.y);
+    // The window is fixed within a row. Accumulate its first position once
+    // per run, then replace two taps per pixel, including transparent borders.
+    int last = min(first+32, int(w));
+    int end = min(hi, int(w) - 2*int(amplitude) - 1);
+    float gain = 1.0f / float(hi-lo+1);
+    float4 sum = 0.0f;
+    [loop]
+    for (int j=max(0,lo); j<=end; ++j) sum += src.Load(int3(rasterPos(j,id.y),0));
+    dst[rasterPos(first,id.y)] = sum * gain;
+    [loop]
+    for (int p=first+1; p<last; ++p) {
+        sum -= src.Load(int3(rasterPos(lo++,id.y),0));
+        sum += src.Load(int3(rasterPos(++hi,id.y),0));
+        dst[rasterPos(p,id.y)] = sum * gain;
+    }
+}
+]]
+
+--[[pixelshader@aul2_builtin_ripple:
+Texture2D<float4> src : register(t0);
+SamplerState transparentLinear : register(s0);
+cbuffer constant0 : register(b0) {
+    float2 center;
+    float wavelength;
+    float height;
+    float travel;
+};
+
+float4 aul2_builtin_ripple(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h;
+    src.GetDimensions(w,h);
+    float2 size = float2(w,h);
+    float2 delta = pos.xy - size*0.5f - center;
+    float radius = length(delta);
+    float phase = (radius-travel) * (3.14159265359f/wavelength);
+    float shift = (cos(phase)-1.0f) * (0.5f*height);
+    float2 samplePos = pos.xy + delta * (shift/max(radius,1.0e-8f));
+    return src.SampleLevel(transparentLinear,samplePos/size,0);
+}
+]]
+
+--[[computeshader@aul2_builtin_mosaic:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) { float tileSize; };
+groupshared float4 partialSum[64];
+
+[numthreads(8,8,1)]
+void aul2_builtin_mosaic(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID,
+                         uint index : SV_GroupIndex) {
+    uint w,h;
+    src.GetDimensions(w,h);
+    int2 dims = int2(w,h);
+    int n = (int)clamp(tileSize,1.0f,1000.0f);
+    uint2 center = uint2(w,h) >> 1;
+    int2 origin = int2(center) - int2((center+uint(n)-1u)/uint(n))*n;
+    bool smallTile = n < 8;
+    int2 tile = smallTile ? int2(8*group.xy+lane.xy) : int2(group.xy);
+    int2 lo = origin + n*tile;
+    int2 hi = lo + n;
+    int2 start = max(lo,0);
+    int2 end = min(hi,dims);
+    int2 first = start + (smallTile ? int2(0,0) : int2(lane.xy));
+    int stepSize = smallTile ? 1 : 8;
+    // Clamp-weight the partial tiles without walking thousands of repeated
+    // samples when a tile is much larger than the object.
+    float4 sum = 0;
+    [loop] for (int y=first.y; y<end.y; y+=stepSize) {
+        float wy = 1 + (y==start.y ? start.y-lo.y : 0) + (y==end.y-1 ? hi.y-end.y : 0);
+        [loop] for (int x=first.x; x<end.x; x+=stepSize) {
+            float wx = 1 + (x==start.x ? start.x-lo.x : 0) + (x==end.x-1 ? hi.x-end.x : 0);
+            sum += src.Load(int3(x,y,0)) * (wx*wy);
+        }
+    }
+    if (!smallTile) {
+        partialSum[index] = sum;
+        GroupMemoryBarrierWithGroupSync();
+        [unroll] for (uint k=32; k!=0; k>>=1) {
+            if (index<k) partialSum[index] += partialSum[index+k];
+            GroupMemoryBarrierWithGroupSync();
+        }
+        sum = partialSum[0];
+    }
+    float4 mean = sum / float(n*n);
+    [loop] for (int py=first.y; py<end.y; py+=stepSize)
+        [loop] for (int px=first.x; px<end.x; px+=stepSize)
+            dst[int2(px,py)] = mean;
+}
+]]
+
+--[[pixelshader@aul2_builtin_extend:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) { float2 offset; };
+
+float4 aul2_builtin_extend(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h;
+    src.GetDimensions(w,h);
+    int2 xy=clamp(int2(pos.xy)-int2(offset),int2(0,0),int2(w,h)-1);
+    return src.Load(int3(xy,0));
+}
+]]
+
+--[[pixelshader@aul2_builtin_shift:
+Texture2D<float4> src : register(t0);
+SamplerState smp : register(s0);
+cbuffer constant0 : register(b0) { float2 delta; float2 padding; float pairIndex; };
+
+float4 aul2_builtin_shift(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h;
+    src.GetDimensions(w,h);
+    float2 p = pos.xy - padding;
+    float2 scale = 1.0f / float2(w,h);
+    float4 a = src.SampleLevel(smp,(p-delta)*scale,0);
+    float4 b = src.SampleLevel(smp,(p+delta)*scale,0);
+    float4 c = src.Load(int3(int2(floor(p)),0));
+    float alpha = (a.a+b.a+c.a)/3.0f;
+    // The B variants keep the sampled channels without multiplying them
+    // by the combined coverage again. All six store the same average alpha.
+    float pairId = pairIndex >= 3.0f ? pairIndex-3.0f : pairIndex;
+    float3 rgb = pairId < .5f ? float3(a.r,b.g,c.b) :
+                 pairId < 1.5f ? float3(a.r,c.g,b.b) : float3(c.r,a.g,b.b);
+    return float4(pairIndex >= 3.0f ? rgb : rgb*alpha, alpha);
+}
+]]
+
+--[[computeshader@aul2_builtin_radial:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) {
+    float strength;
+    float samples;
+    float2 padding;
+    float2 focusOffset;
+    float firstGroupY;
+};
+
+[numthreads(8,8,1)]
+void aul2_builtin_radial(uint3 threadId : SV_DispatchThreadID) {
+    uint w,h;
+    src.GetDimensions(w,h);
+    int2 dims = int2(w,h);
+    int2 pos = int2(threadId.xy) + int2(0,8*int(firstGroupY));
+    uint outW,outH;
+    dst.GetDimensions(outW,outH);
+    if (any(pos >= int2(outW,outH))) return;
+    int count = int(clamp(samples,1.0f,23171.0f));
+    precise float2 coord = float2(pos)+.5f-padding;
+    precise float2 delta = float2(dims)*.5f+focusOffset-coord;
+    // Keep the original order for centred calls. At exact texel boundaries
+    // the off-axis filter divides by the ray length before scaling.
+    precise float2 stepUV = all(focusOffset==0) ? delta*strength/count : (delta/count)*strength;
+    // Repeated additions preserve the host's pixel selection on sharp
+    // horizontal and vertical stripes. Out-of-bounds samples count as black.
+    precise float4 sum = 0;
+    int i = 0;
+    // In the expanded margin skip groups of transparent samples. Advance
+    // the coordinates exactly as in the inner loop, including FP32 rounding.
+    // One pixel of slack covers truncation at -0.5 and the eight ULP errors.
+    float2 reach = abs(stepUV)*8 + 1;
+    [loop] while (i+7<count && (any(coord < -reach) || any(coord > float2(dims)+reach))) {
+        [unroll] for (int advance=0; advance<8; ++advance) coord += stepUV;
+        i+=8;
+    }
+    [loop] for (; i+7<count; i+=8) {
+        [unroll] for (int j=0; j<8; ++j) {
+            sum += src.Load(int3(int2(coord),0));
+            coord += stepUV;
+        }
+    }
+    [loop] for (; i<count; ++i) {
+        sum += src.Load(int3(int2(coord),0));
+        coord += stepUV;
+    }
+    dst[pos] = sum / float(count);
+}
+]]
+
+--[[computeshader@aul2_builtin_direction:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) {
+    float2 sampleStep;
+    float2 padding;
+    float radius;
+    float signedRun;
+    float firstGroupY;
+};
+
+float4 axisRead(int2 p) {
+    // Match int2(SV_Position - padding): the center at -0.5 truncates to zero.
+    p.x = p.x == -1 ? 0 : p.x;
+    p.y = p.y == -1 ? 0 : p.y;
+    return src.Load(int3(p,0));
+}
+
+[numthreads(8,8,1)]
+void aul2_builtin_direction(uint3 threadId : SV_DispatchThreadID) {
+    uint w,h;
+    src.GetDimensions(w,h);
+    int2 dims = int2(w,h);
+    int2 extent = dims + int2(padding)*2;
+    int n = (int)clamp(radius,5.0f,2000.0f);
+    int nn = n*n;
+    float gain = 3.0f / (n * (4.0f*nn-1.0f));
+    if (signedRun == 0.0f) {
+        int2 pos = int2(threadId.xy) + int2(0,8*int(firstGroupY));
+        if (any(pos>=extent)) return;
+        float2 p = float2(pos)+.5f-padding;
+        int first = 1-n, last = n-1;
+        // Exclude samples known to fall outside either dimension. Reserve
+        // three pixels for the worst FP32 drift over 2000 increments.
+        [unroll] for (int axis=0; axis<2; ++axis) {
+            if (abs(sampleStep[axis]) < .0001f) continue;
+            float2 t = (float2(-4.0f,dims[axis]+3)-p[axis])/sampleStep[axis];
+            t = clamp(t,-float(n)-2.0f,float(n)+2.0f);
+            first = max(first,int(min(t.x,t.y))-1);
+            last = min(last,int(max(t.x,t.y))+1);
+        }
+        float4 weighted = src.Load(int3(int2(p),0)) * float(nn);
+        // The host walks away from the center one FP32 step at a time.
+        // A single j*step changes which row is read on half-pixel ties.
+        [unroll] for (int side=-1; side<=1; side+=2) {
+            int begin = max(1,side>0 ? first : -last);
+            int end = side>0 ? last : -first;
+            if (begin>end) continue;
+            precise float2 coord = p;
+            float2 stepUV = side*sampleStep;
+            [loop] for (int k=1; k<begin; ++k) coord += stepUV;
+            [loop] for (int j=begin; j<=end; ++j) {
+                coord += stepUV;
+                weighted += src.Load(int3(int2(coord),0)) * float(nn-j*j);
+            }
+        }
+        dst[pos] = weighted*gain;
+        return;
+    }
+
+    // A cardinal window can be advanced in constant time. Track sum(v),
+    // sum(i*v) and sum((n*n-i*i)*v) including both zero-weight endpoints.
+    int run = (int)min(abs(signedRun),64.0f);
+    bool horizontal = signedRun > 0;
+    int2 axisStep = horizontal ? int2(1,0) : int2(0,1);
+    int2 p0 = int2(threadId.x,threadId.y*run);
+    if (horizontal) p0=p0.yx;
+    if (any(p0>=extent)) return;
+    int2 start = p0-int2(padding);
+    int base = horizontal ? start.x : start.y;
+    int len = horizontal ? dims.x : dims.y;
+    float4 total=0, moment=0, parabola=0;
+    int lo=max(-n,-1-base), hi=min(n,len-1-base);
+    [loop] for (int i=lo; i<=hi; ++i) {
+        float4 tap = axisRead(start + i*axisStep);
+        total += tap;
+        moment += tap*float(i);
+        parabola += tap*float(nn-i*i);
+    }
+    dst[p0] = parabola*gain;
+    int remaining = horizontal ? extent.x-p0.x : extent.y-p0.y;
+    [loop] for (int k=1; k<min(run,remaining); ++k) {
+        float4 leave = axisRead(start + (k-1-n)*axisStep);
+        float4 enter = axisRead(start + (k+n)*axisStep);
+        parabola += 2.0f*moment-total+float(2*n+1)*leave;
+        moment += float(n+1)*leave + float(n)*enter-total;
+        total += enter-leave;
+        dst[p0+k*axisStep] = parabola*gain;
+    }
+}
+]]
+
+--[[pixelshader@aul2_builtin_mask:
+Texture2D<float4> src : register(t0);
+Texture2D<float4> shape : register(t1);
+SamplerState linearBorder : register(s0);
+
+float4 aul2_builtin_mask(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h,mw,mh;
+    src.GetDimensions(w,h);
+    shape.GetDimensions(mw,mh);
+    float2 at = (pos.xy - 0.5f*float2(w,h)) / float2(mw,mh) + 0.5f;
+    float alpha = shape.SampleLevel(linearBorder,at,0).a;
+    return src.Load(int3(int2(pos.xy),0))*alpha;
+}
+]]
+
+--[[pixelshader@aul2_builtin_geometry:
+Texture2D<float4> src : register(t0);
+cbuffer constant0 : register(b0) { float outputHeight; };
+
+float4 aul2_builtin_geometry(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    // Mirror from the top edge. Out-of-range loads in the central gap give 0.
+    int2 coord = int2(pos.xy);
+    coord.y = min(coord.y, int(outputHeight)-1-coord.y);
+    return src.Load(int3(coord,0));
+}
+]]
+
+--[[pixelshader@aul2_builtin_polar:
+Texture2D<float4> src : register(t0);
+SamplerState linearBorder : register(s0);
+cbuffer constant0 : register(b0) { float outerRadius; float centerWidth; };
+
+// Mirror the angular coordinate at the seam. Radial samples outside the
+// image must retain the transparent border of the sampler.
+float polar_u(float u, float halfPixel) {
+    return clamp(1.0f-abs(1.0f-abs(u)),halfPixel,1.0f-halfPixel);
+}
+
+float4 aul2_builtin_polar(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
+    uint w,h;
+    src.GetDimensions(w,h);
+    float2 q = pos.xy - outerRadius;
+    float r = length(q);
+    float y = r * ((h + centerWidth) / outerRadius) - centerWidth;
+    if (y < -1.0f || y > h+1.0f) return 0.0f;
+    float u = (r > 0.0f) ? 0.5f + atan2(q.x,q.y)*0.15915494309189534f : 0.5f;
+    float halfPixel = 0.5f / w;
+    float span = 0.22507907903927654f / max(1.0f,r);
+    float footprint = span * w;
+    if (footprint <= 1.05f)
+        return src.SampleLevel(linearBorder,float2(polar_u(u,halfPixel),y/h),0);
+
+    // Integrate over the angular footprint of a pixel near the pole.
+    int n = min(16,int(1.5f+0.5f*footprint));
+    float2 v = (y+float2(-0.25f,0.25f))/h;
+    float4 sum = 0.0f;
+    [loop] for (int i=0; i<n; ++i) {
+        float t = polar_u(u+((i+0.5f)/n-0.5f)*span,halfPixel);
+        sum += src.SampleLevel(linearBorder,float2(t,v.x),0);
+        sum += src.SampleLevel(linearBorder,float2(t,v.y),0);
+    }
+    return sum/(2*n);
+}
+]]
+
+--[[computeshader@aul2_builtin_lens_reduce:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) {
+    uint2 dimensions;
+    uint samplePitch;
+};
+
+[numthreads(8,8,1)]
+void aul2_builtin_lens_reduce(uint3 threadId : SV_DispatchThreadID) {
+    uint2 pos=threadId.xy;
+    uint pitch=clamp(samplePitch,2u,26u);
+    if (any(pos*pitch>=dimensions)) return;
+    float4 sum=0;
+    [loop] for (uint y=0; y<pitch; ++y) {
+        [loop] for (uint x=0; x<pitch; ++x) {
+            // Incomplete edge blocks repeat the final source texel.
+            uint2 p=min(pos*pitch+uint2(x,y),dimensions-1);
+            float4 color=src.Load(int3(p,0));
+            sum+=float4(exp(5.8f*clamp(color.rgb,-2.f,10.f))-1.f,color.a);
+        }
+    }
+    dst[pos]=sum/float(pitch*pitch);
+}
+]]
+
+--[[computeshader@aul2_builtin_lens_prefix:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+SamplerState linearBorder : register(s0);
+cbuffer constant0 : register(b0) {
+    uint2 dimensions;
+    uint samplePitch;
+    uint diameter;
+};
+groupshared float4 lensA[64];
+groupshared float4 lensB[64];
+
+[numthreads(64,1,1)]
+void aul2_builtin_lens_prefix(uint3 groupId : SV_GroupID, uint lane : SV_GroupIndex) {
+    uint width,height;
+    dst.GetDimensions(width,height);
+    uint y=groupId.y;
+    uint phase=groupId.x;
+    if (y>=height || samplePitch<1 || samplePitch>26 || phase>=samplePitch) return;
+    width/=samplePitch;
+    float center=float(samplePitch)-0.5f+0.5f*float((samplePitch*diameter)&1);
+    // One workgroup owns a complete row. Keep prefixes in FP32 to avoid
+    // quantizing the difference of two large, nearly equal exposures.
+    float4 carry=0;
+    [loop] for (uint tile=0; tile<width; tile+=256) {
+        uint x=tile+lane*4;
+        float4 localSum=0, v[4];
+        [unroll] for (uint j=0; j<4; ++j) {
+            if (samplePitch==1) {
+                float4 color=src.Load(int3(x+j,y,0));
+                localSum+=float4(exp(5.8f*clamp(color.rgb,-2.f,10.f))-1.f,color.a);
+            } else {
+                float2 uv=(float2((x+j)*samplePitch+phase,y)-center)/float2(dimensions);
+                localSum+=src.SampleLevel(linearBorder,uv,0);
+            }
+            v[j]=localSum;
+        }
+        lensA[lane]=localSum;
+        GroupMemoryBarrierWithGroupSync();
+        [unroll] for (uint stride=1; stride<64; stride*=4) {
+            lensB[lane]=lensA[lane]+(lane>=stride ? lensA[(lane-stride)&63] : 0.f);
+            GroupMemoryBarrierWithGroupSync();
+            lensA[lane]=lensB[lane]+(lane>=2*stride ? lensB[(lane-2*stride)&63] : 0.f);
+            GroupMemoryBarrierWithGroupSync();
+        }
+        float4 start=carry+(lane ? lensA[(lane-1)&63] : 0.f);
+        carry+=lensA[63];
+        GroupMemoryBarrierWithGroupSync();
+        [unroll] for (uint outIndex=0; outIndex<4; ++outIndex)
+            if (x+outIndex<width) dst[uint2((x+outIndex)*samplePitch+phase,y)]=start+v[outIndex];
+    }
+}
+]]
+
+--[[computeshader@aul2_builtin_lens:
+Texture2D<float4> src : register(t0);
+RWTexture2D<float4> dst : register(u0);
+cbuffer constant0 : register(b0) {
+    uint radius;
+    uint batches;
+    uint firstGroupY;
+    float norm;
+    uint samplePitch;
+    uint diameter;
+    uint2 reserved;
+    uint4 spans[254];
+};
+
+[numthreads(8,8,1)]
+void aul2_builtin_lens(uint3 threadId : SV_DispatchThreadID) {
+    uint width,height,ow,oh;
+    src.GetDimensions(width,height);
+    dst.GetDimensions(ow,oh);
+    uint2 pos=threadId.xy+uint2(0,8*firstGroupY);
+    if (any(pos>=uint2(ow,oh))) return;
+    int2 p=int2(pos)-int(2*radius);
+    int pitch=1,last=int(width)-1;
+    if (samplePitch>1 && samplePitch<=26) {
+        pitch=int(samplePitch);
+        p=int2(pos)-int(radius+diameter*samplePitch/2)+pitch;
+        uint phase=uint(p.x+256*pitch)%samplePitch;
+        last=int(width-samplePitch+phase);
+    }
+    float4 sum=0;
+    [loop] for (uint i=0; i<min(batches,254u); ++i) {
+        uint4 block=spans[i];
+        [unroll] for (uint j=0; j<4; ++j) {
+            uint code=block[j];
+            // The prefix extends to zero on the left and to its final
+            // value on the right. Out-of-range rows use D3D's zero load.
+            int x0=min(p.x+pitch*(int(code&255)-1),last);
+            int x1=min(p.x+pitch*int((code>>8)&255),last);
+            int y=p.y+pitch*int((code>>16)&255);
+            float4 span=src.Load(int3(x1,y,0))-src.Load(int3(x0,y,0));
+            sum+=span*float(1+(code>>24));
+        }
+    }
+    sum*=norm;
+    dst[pos]=float4(log(max(1.f+sum.rgb,1.e-5f))/5.8f,sum.a);
+}
+]]
+
 @Mesh3DView
 --hidemenu
 --information:Mesh3D camera parameters for the current viewport

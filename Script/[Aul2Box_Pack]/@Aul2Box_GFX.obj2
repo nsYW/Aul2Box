@@ -222,6 +222,8 @@ end
 --hide@ease_y2:pa_sub==2
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and pa_sub ~= 2 then
@@ -597,6 +599,7 @@ float4 ps_gfx_arrow(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type, math_abs, math_acos, math_cos, math_floor, math_max, math_min, math_pi, math_sin, math_sqrt = _G.type, math.abs, math.acos, math.cos, math.floor, math.max, math.min, math.pi, math.sin, math.sqrt
 local function safe_clamp(v, lo, hi, def)
@@ -976,6 +979,7 @@ float4 ps_gfx_magichud(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -1486,6 +1490,7 @@ float4 ps_gfx_frames(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -1816,6 +1821,7 @@ float4 ps_gfx_plasma(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -2322,6 +2328,7 @@ float4 ps_gfx_oswin(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target 
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -3517,6 +3524,7 @@ float4 ps_gfx_dynline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -4105,6 +4113,7 @@ float4 ps_gfx_uiprim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type, math_floor = _G.type, math.floor
 local function safe_clamp(v, lo, hi, def)
@@ -4571,6 +4580,7 @@ float4 ps_gfx_scope_draw(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _abcs = _abgpu and _abgpu.render and _abgpu.render.compute or function(o,...) return o.computeshader(...) end
 local raw_type   = _G.type
@@ -4886,6 +4896,8 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@tb_bgc:tb_bgtr==1
 --track@tb_slot:共有槽,1,16,1,1
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_floor = math.floor
 local math_max   = math.max
@@ -5353,6 +5365,7 @@ float4 ps_gfx_shape3(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -5950,6 +5963,7 @@ float4 ps_gfx_sprtint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -6193,6 +6207,8 @@ end
 --hide@ease_y2:ed_mode==4
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 local ed_head = ed_head
@@ -6629,6 +6645,8 @@ obj.setoption("drawtarget", "framebuffer")
 --hide@ms_pts:ms_mode~=2
 --check@ms_hide_exp:出力非表示,1
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2

@@ -178,6 +178,19 @@ struct EditorView {
 };
 
 struct SceneMaterial;
+// Borrowed from the issuing Script2 call only until render() returns.
+struct ScriptBatch {
+    const void* data;
+    unsigned count, sampler;
+    bool color, triangles, cull;
+};
+
+// A bounded number of UAV draws can serialize fragment allocation across
+// individual primitives. Large streams retain their independent color key.
+inline bool ordered_script_batch(const ScriptBatch& b) noexcept {
+    return b.count<=(b.triangles ? 384u : 256u);
+}
+
 struct RenderRequest {
     std::vector<std::shared_ptr<SceneMaterial>> materials;
     EditorView editor{};
@@ -213,8 +226,14 @@ struct RenderRequest {
     uintptr_t scene_camera = 0;
     int scene_layer = 0;
     bool media_plane = false; // Internal two-triangle gather only.
+    bool media_group_parts = false; // Output pieces of one nested division or repeat.
     bool media_split = false; // Keep adjoining pieces clamped at their shared edge.
+    unsigned media_blend = 0; // Script2 camera plane, precompose in the fragment list.
+    unsigned media_billboard = 0; // 1 yaw, 2 yaw + pitch, 3 also cancels camera roll.
+    bool media_group_projection = false; // Host group outputs carry independent projected cards.
+    DirectX::XMFLOAT4 media_support_plane{}; // Unit normal and signed world distance.
     int media_prior = -1;
+    const ScriptBatch* script_batch = nullptr;
     UINT media_width=0,media_height=0;
     bool trace_scene=false;
     bool script_camera = false;

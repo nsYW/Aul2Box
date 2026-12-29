@@ -11,6 +11,8 @@ cbuffer Tile : register(b5) {
     uint samples;
     uint capacity;
     uint2 reserved;
+    float mediaDepthScale;
+    uint mediaBlend, signedMedia, mediaOrder;
 };
 uint head_index(uint2 p, uint sample_id) {
     uint2 q=p-origin;

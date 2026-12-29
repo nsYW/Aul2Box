@@ -1,5 +1,7 @@
 # Aul2Box User Manual
 
+> Find all nine plugin panels and native filters in **GfxCore**. Ported and remade effects remain in **Aul2Box**. Existing projects can still load all 55 ExEdit Plus scripts. These scripts no longer appear in the Add menu.
+
 > The following index uses v1.0.0 numbering. RC4 adds two script files, seven menu entries and two native exports. See the [migration notes in Chinese](../zh-CN/CLASSIC_COMPATIBILITY.md).
 
 > **English** | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | [한국어](../ko/USER_MANUAL.md) | [Repository Home](../../README.md) | [API Reference](API_REFERENCE.md) | [Script Authoring Guide](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
@@ -504,16 +506,16 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 
 | # | Script File | English Name | Menu Path | All 25 Sub-Scripts |
 |---:|---|---|---|---|
-| 17 | `[ExEdit_Plus]\@ExEdit_Plus.anm2` | **ExEdit Aul2Box Animation Pack** | `ExEdit Aul2Box` | Tremble / Pendulum / Bound / ZoomCoordinate(Individual) / FromOffscreen / FromRandom / FromReducing / FromAbove / FromBouncing / FromSpreading / FromRising / FromNowhere / RepeatMove / RotateCoordinate(Individual) / Cube(Camera) / Sphere(Camera) / Shatter / Blink / FromBlinking / Transformation / Transformation(Camera) / Reel Spin / Kaleidoscope / CircleLayout / RandomLayout |
+| 17 | `[ExEdit_Plus]\@ExEdit_Plus.anm2` | **ExEdit Aul2Box Animation Pack** | Existing projects only | Tremble / Pendulum / Bound / ZoomCoordinate(Individual) / FromOffscreen / FromRandom / FromReducing / FromAbove / FromBouncing / FromSpreading / FromRising / FromNowhere / RepeatMove / RotateCoordinate(Individual) / Cube(Camera) / Sphere(Camera) / Shatter / Blink / FromBlinking / Transformation / Transformation(Camera) / Reel Spin / Kaleidoscope / CircleLayout / RandomLayout |
 
 #### C. Native `.aux2` Companion Animation Filters (4 Files)
 
 | # | Script File | English Name | Menu Path | Modes |
 |---:|---|---|---|---|
-| 18 | `[ColorIO]\ColorIO_ACES.anm2` | **ColorIO ACES 2.0 Cinema Grading** | `ColorIO\ACES Color Grading` | 10 Log/HDR IDTs × 7 ODTs + Bradford WB + LGG + 6-sector curves + Scopes bridge (with HLSL fallback) |
-| 19 | `[CompKit]\CompKit_ProFX.anm2` | **CompKit ProFX Unified VFX Suite** | `CompKit` | 7 modes: RSMB / Flow Retime & Datamosh / SVGF Denoise / IBK Keyer / Optical Flares / Z-Defocus / Planar Stabilizer |
-| 20 | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | **PerfOpt Live Profiler HUD & Benchmark** | `PerfOpt\Profiler & Optimization` | 3 modes: Live Telemetry HUD / LuaJIT Trace & NYI X-Ray / Fast GPU Blur/Glow/Outline Benchmark |
-| 21 | `[SmartFX]\SmartFX_NeuralFX.anm2` | **SmartFX NeuralFX Unified Suite** | `SmartFX\NeuralFX` | 4 modes: Anime4K-v4 / Monocular Depth & 3D Relight / Guided Smart Matting / Joint NLM Denoise (with HLSL fallback) |
+| 18 | `[ColorIO]\ColorIO_ACES.anm2` | **ColorIO ACES 2.0 Cinema Grading** | `GfxCore` | 10 Log/HDR IDTs × 7 ODTs + Bradford WB + LGG + 6-sector curves + Scopes bridge (with HLSL fallback) |
+| 19 | `[CompKit]\CompKit_ProFX.anm2` | **CompKit ProFX Unified VFX Suite** | `GfxCore` | 7 modes: RSMB / Flow Retime & Datamosh / SVGF Denoise / IBK Keyer / Optical Flares / Z-Defocus / Planar Stabilizer |
+| 20 | `[PerfOpt]\PerfOpt_ProfilerHUD.anm2` | **PerfOpt Live Profiler HUD & Benchmark** | `GfxCore` | 3 modes: Live Telemetry HUD / LuaJIT Trace & NYI X-Ray / Fast GPU Blur/Glow/Outline Benchmark |
+| 21 | `[SmartFX]\SmartFX_NeuralFX.anm2` | **SmartFX NeuralFX Unified Suite** | `GfxCore` | 4 modes: Anime4K-v4 / Monocular Depth & 3D Relight / Guided Smart Matting / Joint NLM Denoise (with HLSL fallback) |
 
 ---
 
@@ -569,10 +571,10 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 
 | # | Script File | English Name | Menu Path | Modes |
 |---:|---|---|---|---|
-| 29 | `[ExEdit_Plus]\@ExEdit_Plus.obj2` | **ExEdit Aul2Box Object Pack** | `ExEdit Aul2Box` | **15 sub-objects**: Speed Lines / Scanlines / Counter / LensFlare / Cloud / Star / Snow / Rain / RandomItem(Camera) / LineTrace / Fan Shape / Polygon / BokehLightAmount / Flare / WaterSurface |
-| 30 | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | **Mesh3D Hardware PBR 3D Bridge** | `Mesh3D` | 6 model sources (5 procedural + `.glb`/`.gltf`/`.obj`/`.pmx`) × 6 views × 5 tone mappers |
-| 31 | `[ParticleFX]\ParticleFX_GPU.obj2` | **ParticleFX GPU Particles & Volumetrics** | `ParticleFX\GPU Volumetric & 1M Particles` | 4 modes: 1M GPU Particles / 3D Volumetric Clouds / 3D Volumetric Fire & Smoke / Depth God-Ray Fog |
-| 32 | `[TextVec]\TextVec_Motion.obj2` | **TextVec SVG/Lottie, MTSDF & Shapes** | `TextVec\Vector & MTSDF Motion` | 3 engines: SVG & Lottie Vector / DirectWrite Variable Fonts & MTSDF / Parametric MG Shape Layer |
+| 29 | `[ExEdit_Plus]\@ExEdit_Plus.obj2` | **ExEdit Aul2Box Object Pack** | Existing projects only | **15 sub-objects**: Speed Lines / Scanlines / Counter / LensFlare / Cloud / Star / Snow / Rain / RandomItem(Camera) / LineTrace / Fan Shape / Polygon / BokehLightAmount / Flare / WaterSurface |
+| 30 | `[Mesh3D]\Mesh3D_HardwarePBR.obj2` | **Mesh3D Hardware PBR 3D Bridge** | `GfxCore` | 6 model sources (5 procedural + `.glb`/`.gltf`/`.obj`/`.pmx`) × 6 views × 5 tone mappers |
+| 31 | `[ParticleFX]\ParticleFX_GPU.obj2` | **ParticleFX GPU Particles & Volumetrics** | `GfxCore` | 4 modes: 1M GPU Particles / 3D Volumetric Clouds / 3D Volumetric Fire & Smoke / Depth God-Ray Fog |
+| 32 | `[TextVec]\TextVec_Motion.obj2` | **TextVec SVG/Lottie, MTSDF & Shapes** | `GfxCore` | 3 engines: SVG & Lottie Vector / DirectWrite Variable Fonts & MTSDF / Parametric MG Shape Layer |
 
 ---
 
@@ -581,7 +583,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Modes |
 |---:|---|---|---|
 | 33 | `[Aul2Box_Pack]\@Aul2Box_Ease.tra2`<br/>`Aul2Box\イージング` (5) | `@解析補間`<br/>`@物理バネ`<br/>`@ベジェ速度`<br/>`@間引と音連動`<br/>`@中点無視` | - **`@解析補間`**: 41 Penner easings / Centripetal Catmull-Rom / TCB / Euler Clothoid ($G^2$) / Wang-Hash Stepped, Smooth & Threshold Random<br/>- **`@物理バネ`**: AE-grade 2×2 matrix-exponential analytical 2nd-order spring ($C^1$ endpoint closure + overshoot bounce)<br/>- **`@ベジェ速度`**: AE Keyframe Velocity Influence Graph / $10^{-15}$ Newton-Raphson Cubic Bezier / Visual Curve Slot sync from `@ベジェ軌道`<br/>- **`@間引と音連動`**: Posterized step-hold / Audio Bus (`_G._AUL2_BUS.audio`) reactive link<br/>- **`@中点無視`**: Selective midpoint-skipping transition paired with `@中点無視設定` (`_G._AUL2_BUS.ignore_mid`) for smooth pass-through across designated midpoints |
-| 34 | `[ExEdit_Plus]\@ExEdit_Plus.tra2`<br/>`ExEdit Aul2Box` (2) | `@補間移動` / `@回転` | Classic Interpolation & Continuous Rotation |
+| 34 | `[ExEdit_Plus]\@ExEdit_Plus.tra2`<br/>Existing projects only (2) | `@補間移動` / `@回転` | Classic Interpolation & Continuous Rotation |
 
 ---
 
@@ -590,7 +592,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Modes |
 |---:|---|---|---|
 | 35 | `[Aul2Box_Pack]\@Aul2Box_Camera.cam2`<br/>`Aul2Box\カメラ` (4) | `@螺旋カメラ`<br/>`@カメラ揺れ`<br/>`@平行カメラ`<br/>`@自動追従` | - **`@螺旋カメラ`**: 3D PGA Motor ScLERP rigid spiral camera (6 easings) / Smooth Orbit / Native MMD `.vmd` camera import / Pan-Tilt / Layer Follow<br/>- **`@カメラ揺れ`**: Multi-frequency damped inertial 3D shake / Handheld breathing & smartphone motion<br/>- **`@平行カメラ`**: Ultra-narrow-FOV Orthographic & Isometric projection camera<br/>- **`@自動追従`**: Cross-layer target auto-follow (from `@追従目標点`) / Camera state bus save & relative offset restore |
-| 36 | `[ExEdit_Plus]\@ExEdit_Plus.cam2`<br/>`ExEdit Aul2Box` (3) | `@手ぶれ` / `@目標中心回転` / `@目標サイズ固定視野角` | Classic CameraShake / RotateBaseTarget / ViewAngleBaseTarget (Dolly Zoom) |
+| 36 | `[ExEdit_Plus]\@ExEdit_Plus.cam2`<br/>Existing projects only (3) | `@手ぶれ` / `@目標中心回転` / `@目標サイズ固定視野角` | Classic CameraShake / RotateBaseTarget / ViewAngleBaseTarget (Dolly Zoom) |
 
 ---
 
@@ -599,7 +601,7 @@ All **38 user scripts** (**257** user-selectable Script2 items / **268** total e
 | # | Script File & Menu Group | Canonical `@Section` | English Role & Built-In Modes |
 |---:|---|---|---|
 | 37 | `[Aul2Box_Pack]\@Aul2Box_Transition.scn2`<br/>`Aul2Box\切替演出` (6) | `@多帯域切替`<br/>`@網点ディザ切`<br/>`@シャッター切`<br/>`@3D回転切替`<br/>`@モザイク切替`<br/>`@波紋と閃光切` | - **`@多帯域切替`**: Burt-Adelson 4-level Laplacian multi-band blend (Directional / Radial / Full)<br/>- **`@網点ディザ切`**: Halftone dots / 8×8 Bayer / Floyd-Steinberg error-diffusion wipe / Non-uniform luma dissolve<br/>- **`@シャッター切`**: Mechanical multi-blade shutter / Iris open & close / Diagonal blinds<br/>- **`@3D回転切替`**: Horizontal & vertical 3D cube spin / 3D depth swap / 3D cylinder / N-prism / Grid cube flip / Split slide<br/>- **`@モザイク切替`**: Mosaic T / Grid tile reveal / Split slide<br/>- **`@波紋と閃光切`**: Geodesic organic ripple / High-speed Whip Pan / HDR Flash / Polka Iris / Multi-center concentric water ripples |
-| 38 | `[ExEdit_Plus]\@ExEdit_Plus.scn2`<br/>`ExEdit Aul2Box` (10) | `@発光` / `@レンズブラー` / `@ドア` / `@起き上がる` / `@リール回転(シーン)` / `@図形ワイプ` / `@図形で隠す` / `@図形で隠す(放射)` / `@砕け散る(シーン)` / `@ページめくり` | 10 Classic transitions: Bloom / LensBlur / Door / Stand Up / Reel Spin / Figure Wipe / Figure Hide / Radial Figure Hide / Shatter / Page Curl |
+| 38 | `[ExEdit_Plus]\@ExEdit_Plus.scn2`<br/>Existing projects only (10) | `@発光` / `@レンズブラー` / `@ドア` / `@起き上がる` / `@リール回転(シーン)` / `@図形ワイプ` / `@図形で隠す` / `@図形で隠す(放射)` / `@砕け散る(シーン)` / `@ページめくり` | 10 Classic transitions: Bloom / LensBlur / Door / Stand Up / Reel Spin / Figure Wipe / Figure Hide / Radial Figure Hide / Shatter / Page Curl |
 
 ---
 

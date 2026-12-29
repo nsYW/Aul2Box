@@ -2,7 +2,13 @@
 
 ## 统一调用速查
 
-使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 308 个原生方法继续可用。
+使用 `B.common` 浏览 24 个常用函数，或从 `B.api` 的 48 个分组中选择操作。12 个高频组也可直接写成 `B.组名`。原有 Lua 函数和 316 个原生方法继续可用。
+
+先写 `local B = require("aul2box")`，再写 `local obj = B.bind(obj)`。当前脚本的 `draw`、`drawpoly`、`effect`、`pixelshader` 和 `computeshader` 将按参数选择插件。`B.unbind(obj)` 取回原对象。其他脚本和宿主虚拟机保持原样。不支持的参数交由原方法执行，部分写入后报错以防重复绘制。
+
+绑定后可以沿用 `obj.draw(...)` 和 `obj.drawpoly(...)`。单物件在关闭相机且无剪贴时可直接绘至画面，支持组变换和背面剔除。请通过绑定对象设置采样方式（`clip`、`clamp`、`loop`、`mirror`、`dot`）。物件已有非正常混合时，用第三个参数 `"force"` 覆盖。脚本的 `obj.setoption("blend", ...)` 支持画面 13 种模式，临时缓冲另有 5 种专用模式。显式绘制可在效果链中间执行，符合条件的调用收到成功回执后才设置 `draw_state`。需要先执行后续效果时调用 `obj.effect()`。用 `B.motion("batch", ...)` 批量计算分块运动。Lua 的 `math` 函数仍由当前运行库执行。
+
+开启相机后，Mesh3D 可绘制单物件的 `obj.draw` 和带纹理或顶点色的 `obj.drawpoly`。广告牌模式 1、2、3 分别抵消水平转向、水平和俯仰转向、全部相机旋转。单张图片、单个三角形或四边形支持 13 种画面混合。同批特殊混合支持正对相机的平面、可确认分离的拼贴和独立的异深度批次。异深度批次最多支持 128 个三角形或 64 个四边形。投影范围互不重叠的三角形可一次绘制，其余批次由 GPU 逐像素排序。相机转动时，普通共面媒体按时间轴图层叠放，图层编号较大的在前。同一层内后画的在前。物件有实际深度差时按远近遮挡。嵌套组内经过分割且无法确认深度顺序的物件仍由宿主绘制。共面重叠处的颜色可能与宿主不同。
 
 以下示例可分别放在图像效果中。高斯半径表示标准差，单位为像素。方向模糊用角度和像素长度，漩涡强度用度数，半径为画面高度的百分比乘以 0.5。传入零强度可保持原图。
 
@@ -57,8 +63,8 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.composite` / `B.composite` | `laplacian`, `pigment`, `poisson`, `poisson_pixels`, `prepare_laplacian`, `prepare_roto`, `prepare_key`, `prepare_denoise`, `prepare_depth`, `prepare_flares` |
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
-| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -73,7 +79,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.flow` | `compute`, `sample`, `stats`, `warp`, `prepare_retime`, `prepare_blur`, `prepare_uv` |
 | `B.api.tracking` | `homography`, `ransac`, `align`, `phase`, `prepare`, `prepare_stabilizer`, `project` |
 | `B.api.transform` | `dual_quat`, `pga`, `batch`, `slerp`, `squad`, `quat`, `euler`, `rotate` |
-| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance` |
+| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance`, `nurbs_arclen` |
 | `B.api.polygon` | `triangulate`, `clip`, `moments`, `geom_earcut`, `earcut_triangulate`, `cdt`, `boolean`, `voronoi`, `hull`, `offset`, `simplify`, `inset`, `orient2d`, `incircle`, `winding_2d`, `winding_3d` |
 | `B.api.shape` | `morph`, `hilbert`, `match`, `contour`, `svg`, `stroke`, `split`, `tiles`, `objects`, `prepare`, `prepare_svg`, `info` |
 | `B.api.text` | `msdf`, `outline`, `glyph`, `prepare`, `animate`, `glitch`, `beat` |
@@ -92,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -111,9 +117,9 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > 本文档为 **Aul2Box (`_Aul2Box_AviUtl2`)** 的全量开发者参考手册，涵盖四大权威编程接口：
 > 1. **`Script/aul2box.lua`**（`local B = require("aul2box")`）全 **25 分区 / 271 个顶层符号** LuaJIT 2.1 函数库（含零 GC `B.opt`、`B.bus`、`B.caps`、`B.harmony`、`B.utf8`、`B.time`、`B.poly` 以及全新 2D 数学/贝塞尔/SDF/光谱混色/布局/原生封装体系 `B.vec2`、`B.mat2d`、`B.mat3`、`B.aabb2`/`B.obb2`/`B.rect`、`B.bezier2`、`B.hobby_curve`、`B.sdf`、`B.mixbox`、`B.oklch_gamut_clip`、`B.blend2d`、`B.layout2d`、`B.geom2d_extra`、`B.phys2d`）
-> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **211** 个 C++20/AVX2 原生脚本导出（原 `183` + 新增 `28` 个 2D 矢量/视觉/物理/生成导出）
-> 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **11 个 `--hidemenu` 分段 / 58 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
-> 4. **9 个 `.aux2` 原生插件**全部 **87** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 2. **`Script/aul2box_core.mod2`**（`obj.module("aul2box_core")`）全部 **220** 个 C++20/AVX2 原生脚本导出
+> 3. **`Script/@Aul2Box_Shader.anm2`** 全部 **12 个 `--hidemenu` 分段 / 73 个内置 HLSL 5.0 着色器**（含新增 `@SDF_IQ2D`）与 `cbuffer constant0` 逐 float 布局
+> 4. **9 个 `.aux2` 原生插件**全部 **96** 个 `obj.module(...)` 桥接导出、`::Dispatch` 零拷贝调度、**`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0** 与 **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -142,9 +148,9 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.20 2D 自动动态图形排版引擎（`B.layout2d`）](#120-2d-自动动态图形排版引擎blayout2d)
   - [1.21 精确 2D 可见多边形、多尺度 Truchet、Penrose 密铺与次级运动（`B.geom2d_extra`）](#121-精确-2d-可见多边形多尺度-truchetpenrose-密铺与次级运动bgeom2d_extra)
   - [1.22 统一 2D 原生核心封装（`B.phys2d`、视觉/IK/AI/生成）与 `@SDF_IQ2D` GPU 调度](#122-统一-2d-原生核心封装bphys2d视觉ikai生成与-sdf_iq2d-gpu-调度)
-- [Section 2 — `obj.module("aul2box_core")` 全量 211 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-211-个-c20avx2-原生函数索引)
-- [Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-58-个内置-hlsl-50-着色器接口表)
-- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（87 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口87-导出aul2box_bushpp-v20-与-d3d11stateguard)
+- [Section 2 — `obj.module("aul2box_core")` 全量 220 个 C++20/AVX2 原生函数索引](#section-2--objmoduleaul2box_core-全量-220-个-c20avx2-原生函数索引)
+- [Section 3 — `@Aul2Box_Shader.anm2` 全部 73 个内置 HLSL 5.0 着色器接口表](#section-3--aul2box_shaderanm2-全部-73-个内置-hlsl-50-着色器接口表)
+- [Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（96 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`](#section-4--9-个-aux2-原生插件-lua-桥接接口96-导出aul2box_bushpp-v20-与-d3d11stateguard)
 
 ---
 
@@ -709,7 +715,7 @@ local B = load_aul2box()
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` 全量 211 个 C++20/AVX2 原生函数索引
+## Section 2 — `obj.module("aul2box_core")` 全量 220 个 C++20/AVX2 原生函数索引
 
 `Script\aul2box_core.mod2` 是零 Lua 符号链接的官方 `module2.h` x64 原生模块（`RequiredVersion() == 2003500`，支持 LuaJIT 2.1 与 Lua 5.1 双 VM），通过 `local core = obj.module("aul2box_core")` 或 `local core = B.core()` 获取。
 
@@ -1029,12 +1035,53 @@ local B = load_aul2box()
 | 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2.0)` | `double[] new_vels_xy`；多线程 ORCA 互惠速度障碍群体避障线性规划求解 |
 | 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`；Ulichney Void-and-Cluster 环面 2D 蓝噪波阈值图（`size ∈ [4,128]`） |
 | 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`；香农熵波函数坍缩（WFC）瓦片求解器（`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`） |
+| 212 | `palette_quantize` | `(rgba,w,h,count,median,apply,fixed,refine)` | `rgb24[]` |
+| 213 | `classic_filter` | `(rgba,w,h,op,...,compat)` | `bool`, `op=0..10` |
+| 214 | `vm_bezier_lut` | `(x1,y1,x2,y2,n)` | `y[1..n]` · `B.motion("bezier_lut",...)` |
+| 215 | `vm_nurbs_arclen` | `(xyzw,degree,n)` | `s[1..n]` · `B.api.curve("nurbs_arclen",...)` |
+| 216 | `proximity_links` | `(xyz,radius,limit)` | `{i,j,weight,...}` · `B.particle("links",...)` |
+| 217 | `vm_particle_flight` | `(count,seed,w,h,depth,travel,path,columns,sx,sy)` | `B.particle("flight",...)` |
+| 218 | `vm_motion_batch` | `(cols,rows,order,seed,progress,delay,mode,id,x1,y1,x2,y2)` | `B.motion("batch",...)` → `number[]` / `false` |
+| 219 | `vm_boids_step` | `(px,py,pz,vx,vy,vz,steps,dt,radius,separation,alignment,cohesion,speed,hw,hh,hd)` | `B.particle("boids_batch",...)` 6 组等长数组，每组 1–2000 个数，计算 1–90 步。依次返回 X/Y/Z/VX/VY/VZ 拼接成的一维数组，返回 `false` 时由 Lua 原路径重算。 |
+| 220 | `vm_particle_integrate` | `(emitter[16],forces[7/9],jitter[4],collider?[14],attractor?,path?)` | `B.particle("integrate",...)` 批量处理 1–3000 个候选粒子，每个返回 18 个值，传入碰撞数组时返回 22 个。年龄 −1 表示未激活。力数组末尾可同时追加卷曲强度（0–1200，超过 0.1 启用）和频率（0.0005–0.1），仅适用于延后输出、种子 ≤ 2147483647 且具有原生卷曲函数的情况。返回 `false` 时用 Lua 重算。 |
+
+粒子候选达到 32 个时，脚本自动启用独立 VM 批处理。ParticleFX 仍优先使用 GPU，带状态的修饰器、轨迹和卷曲力场沿用原有模拟路径。角度用弧度，时间用秒。`rate=0` 表示单次发射，`standaloneCount=0` 表示交给后续粒子输出。
+
+```lua
+emitter = {firstId, count, seed, burst, time, rate, life, stagger, shape, radius,
+           direction, spread, speed, width, height, standaloneCount}
+forces  = {accel, gravity, windX, windY, windZ, drag, swirl}
+jitter  = {speedJitter, lifeJitter, gravityJitter, windJitter}  -- [0, 1]
+packed  = B.particle("integrate", emitter, forces, jitter)
+-- [age, life, u1..u6, j0..j3, x, y, z, vx, vy, vz] x count
+```
+
+交给后续粒子输出时，可传入第四个碰撞数组。不启用的尺寸和半径填 0，球体类型 0–3 依次对应球外、球内、上半球、下半球。此时每个候选返回 22 个数，末尾 4 个数为首次碰撞的位置和碰撞时的粒子年龄，未碰撞时年龄为 −1。
+
+```lua
+collider = {floorOn, floorY, wallWidth, boxHeight, boxDepth, sphereRadius, sphereType,
+            restitution, friction, scatter, centerX, centerY, centerZ, dynamicRadius}
+packed = B.particle("integrate", emitter, forces, jitter, collider)
+-- [age, life, u1..u6, j0..j3, x, y, z, vx, vy, vz, hitX, hitY, hitZ, hitAge] x count
+```
+
+追加引力或发射路径时，用 `{}` 跳过前面的可选数组。每个坐标按 X、Y、Z 追加，引力目标最多 6 个，路径点最多 16 个。巡回方式 0–3 依次为固定目标、最近目标、按粒子编号、按粒子年龄。路径形状 0–5 依次为网格、球面、圆环、直线、螺旋、心形。传入至少两个路径点会改用折线。未启用碰撞时，每个候选仍返回 18 个数。
+
+```lua
+attractor = {strength, radius, targetX, targetY, targetZ, captureRadius, tour,
+             killOnArrival, stopOnArrival, ax1, ay1, az1, ax2, ay2, az2}
+path = {shape, radius, columns, rows, layers, offsetX, offsetY, hollow, polar,
+        dualCone, elevation, verticalSpread, x1, y1, z1, x2, y2, z2}
+packed = B.particle("integrate", emitter, forces, jitter, {}, attractor, path)
+```
+
+飞行计算按点返回一维数组。列数为零时每点包含 X、Y、Z、U、V 和色相，列数为正时按网格计算，每点仅返回 X、Y、Z。路径 0、1、2 分别对应反弹、循环和穿梭。
 
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` 全部 58 个内置 HLSL 5.0 着色器接口表
+## Section 3 — `@Aul2Box_Shader.anm2` 全部 73 个内置 HLSL 5.0 着色器接口表
 
-`Script/@Aul2Box_Shader.anm2` 包含 **11 个 `--hidemenu` 分段、58 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 像素着色器**（全套 39 份 Script2 文件共内嵌 **331** 个 HLSL 5.0 着色器：**326** 个 `ps_5_0` + **5** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
+`Script/@Aul2Box_Shader.anm2` 包含 **12 个 `--hidemenu` 分段、74 个严格通过 `fxc.exe /WX /Ges /O3` 的 HLSL 5.0 着色器**（全套 42 份 Script2 文件共内嵌 **356** 个 HLSL 5.0 着色器：**342** 个 `ps_5_0` + **14** 个 `cs_5_0`），全部运行于 AviUtl2 原生 FP16 预乘 Alpha 管线并内置 IEEE-754 非有限值防护。
 
 **跨脚本调用语法**：
 ```lua
@@ -1155,7 +1202,7 @@ obj.pixelshader(
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
-### 3.11 `@SDF_IQ2D`（5 个 — 解析 IQ 2D SDF 图元、CSG、Mixbox 光谱混色、引导滤波与光照翻页）
+### 3.11 `@SDF_IQ2D`（6 个 — 解析 IQ 2D SDF 图元、CSG、Mixbox 光谱混色、引导滤波与光照翻页）
 
 | # | 完整调用名 | 纹理槽位 (`t*`) / 采样器 (`s*`) | `cbuffer constant0` 逐 float 布局 (`[0..N-1]`) |
 |---:|---|---|---|
@@ -1164,10 +1211,25 @@ obj.pixelshader(
 | 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
 | 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
 | 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+| 59 | `aul2_builtin_color@SDF_IQ2D@Aul2Box_Shader` | `t0` → `src` | `[0..2] value`, `[3] mode` (0 RGB, 1 RGB + Y, 2 ΔY, 3 gain) |
+| 60 | `aul2_builtin_mosaic@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `tileSize` |
+| 61 | `aul2_builtin_shift@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `delta.xy, padding.xy, pairIndex` |
+| 62 | `aul2_builtin_radial@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `strength, samples, padding.xy, reserved.xy, firstGroupY` |
+| 63 | `aul2_builtin_direction@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `sampleStep.xy, padding.xy, radius, signedRun, firstGroupY` |
+| 64 | `aul2_builtin_mask@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `t0 × t1.a` |
+| 65 | `aul2_builtin_geometry@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `outputHeight` |
+| 66 | `aul2_builtin_polar@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `outerRadius, centerWidth` |
+| 67 | `aul2_builtin_gradient@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `firstStop, lastStop, centerY, span` |
+| 68 | `aul2_builtin_bevel@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `direction, width, gain` |
+| 69 | `aul2_builtin_raster@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `wavelength, phase, amplitude` |
+| 70 | `aul2_builtin_ripple@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `center, wavelength, height, travel` |
+| 71 | `aul2_builtin_lens_prefix@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `dimensions, samplePitch, diameter` |
+| 72 | `aul2_builtin_lens@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `radius, batches, firstGroupY, norm, samplePitch, diameter, reserved, spans[254]` |
+| 73 | `aul2_builtin_lens_reduce@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `dimensions, samplePitch` |
 
 ---
 
-## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（87 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
+## Section 4 — 9 个 `.aux2` 原生插件 Lua 桥接接口（96 导出）、`aul2box_bus.hpp` v2.0 与 `D3D11StateGuard`
 
 ### 4.1 两段式零拷贝 `::Dispatch` 调度范式
 
@@ -1194,7 +1256,7 @@ end
 
 ---
 
-### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 87 个）
+### 4.2 全部 9 个 `.aux2` 插件 `obj.module(...)` 导出索引（共 96 个）
 
 8 个 GPU 模块均追加 `dispatch_status(token)`。在 `obj.effect` 后立即查询。0 为未知，1 为已提交，2 为未执行，3 为可能已部分写入，遇 3 请勿重复应用。GfxCore_GPU 另提供 `fluid_frame(id, width, height, paired, multigrid=false)`，返回已模拟到的帧，冷启动返回 −1。
 
@@ -1239,7 +1301,31 @@ end
 | `clear_cache()` | `int freed_kb`；清理光流/SVGF 历史帧与临时纹理池 |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（16 个导出，调度滤镜 `GfxCore::Dispatch`）
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2`（17 个导出，调度滤镜 `GfxCore::Dispatch`）
+
+`prepare_builtin(kind, a, b, ...) → token`
+
+脚本使用 `B.render.effect(obj, name, ...)`。模式 0 对称扩展透明边缘，模式 1 对称裁剪，a、b 分别为水平和竖直方向单侧的整数像素。模式 2 接受 RGB24 和保留亮度开关（0 或 1）。模式 3 接受明亮度（0–200）和 0。模式 4 接受相等的亮度与饱和度（0–200）。
+
+模式 5/6 为扩边或固定尺寸模糊，7/8 为按 Y 坐标或角度斜切，9 为边界模糊，10 为马赛克，11–16 为六种色偏，17 为方向模糊，18 为上下镜像，19 为居中圆形遮罩，20 为极坐标变换，21 为居中放射模糊。遮罩的圆形覆盖图由宿主生成。`prepare_quads` 模式 13 将单张图按变换绘入临时缓冲。旧式 20 数值行使用像素 UV，五数值顶点使用归一化 UV。
+
+绑定后可直接调用原效果名。下面依次为镜头模糊、渐变、凸边缘、光栅扭曲和波纹的原生调用形式。渐变端点取 −1 时保留原色。时间使用物件内秒数。随机振幅与纵向光栅扭曲仍交给宿主。
+
+每次只选择一种形式。低层调用返回命令令牌，仍需调用 `B.render.submit(obj, "gfx", gfx, token)` 提交。通常直接用绑定后的 `obj.effect`，它会检查回执和回退条件。镜头模糊半径范围为 0–100。
+
+```text
+gfx.prepare_builtin(22, radius, 0)
+gfx.prepare_builtin(23, color1, color2, centerY, width)
+gfx.prepare_builtin(24, width, angle, height)
+gfx.prepare_builtin(25, amplitude, wavelength, cycle, obj.time)
+gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
+```
+
+`prepare_quads(9, data, w, h, 0, 0, 0) → token`
+
+`B.render.sprites(obj, vertices, alpha)` 按顺序提交 1 到 4096 个同贴图四边形，透明系数可统一设置或逐块给出。目标须为 `tempbuffer`，使用普通混合，关闭剔除和公告板。模式 9 按 `x,y,z,u,v,alpha` 打包顶点。通过 `get_capabilities()` 中的 `sprite_draws` 和 `sprite_fallbacks` 区分 GPU 提交与宿主代绘。
+
+用 `B.render.drawpoly(obj, vertices, arity, alpha)` 提交普通离屏多边形。每批最多 16384 个顶点。模式 10、11 分别处理彩色四边形和三角形，顶点格式为 `x,y,z,r,g,b,a`，RGB 未预乘。模式 12 处理纹理三角形，顶点格式同模式 9。仅用于测试时将第五个参数设为 1，可请求 SDK 绘制。
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

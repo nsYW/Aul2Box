@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import group_particles as groups
 import verify_all as v
 from test_entrance import check_visibility
 
@@ -57,11 +58,14 @@ local function render(opts, available, t)
     return req
 end
 do
-    for _,t in ipairs({0,160/30,235/30,267/30}) do
+    local function check_fallback(t,dots,overlay,expired)
         local o=__aul2_make_obj(math.floor(t*30),611,t,611/30,false)
         o.w,o.h=1280,720
         local env=setmetatable({obj=o},{__index=_G})
         setfenv(init,env)()
+        if dots then env.g_sprite=0 end
+        if overlay then env.g_over=true end
+        if expired then env.p_pattern,env.p_stagger=1,0 end
         local visible,committed,sourceDraws=false,false,0
         o.module=function() return nil end
         if t==267/30 then env.p_dir,env.p_spread=-180,240 end
@@ -70,22 +74,37 @@ do
         o.copybuffer=function(dst,src) committed=dst=="object" and src=="tempbuffer" end
         o.draw=function() sourceDraws=sourceDraws+1 end
         o.drawpoly=function(v,n)
+            if not dots then
+                assert(n==4 and #v%4==0)
+                assert(v[1][4]==0 and v[1][5]==0 and v[3][4]==1 and v[3][5]==1)
+                for _,p in ipairs(v) do
+                    if math.abs(p[1])<640 and math.abs(p[2])<360 then visible=true end
+                end
+                return
+            end
             assert(n==3 and #v%3==0)
             for _,p in ipairs(v) do
                 if #p==7 and p[7]>0 and p[4]+p[5]+p[6]>0 and math.abs(p[1])<640 and math.abs(p[2])<360 then visible=true end
             end
         end
         setfenv(panel,env)()
-        assert(visible and committed and sourceDraws==1)
+        assert(visible==not expired and committed and sourceDraws==(overlay and 1 or 0))
     end
+    for _,t in ipairs({0,160/30,235/30,267/30}) do
+        check_fallback(t,false,false,false)
+        check_fallback(t,true,true,false)
+    end
+    check_fallback(1,false,true,false)
+    check_fallback(8,false,false,true)
 end
 render(nil,0)
 local default=render()
 assert(default.source==1 and default.release==1 and default.rate==480 and default.points==1)
-assert(default.clear_bg==0 and default.blend_mode==1 and default.hdr_intensity==1)
+assert(default.sprite==3 and default.clear_bg==1 and default.size==32)
+assert(default.blend_mode==1 and default.hdr_intensity==1)
 assert(default.edge_opacity==0 and default.face_opacity==0)
-local image=render({g_sprite=3})
-assert(image.col_a==0xffffff and image.col_mid==0xffffff and image.col_b==0xffffff)
+assert(default.col_a==0xffffff and default.col_mid==0xffffff and default.col_b==0xffffff)
+assert(render({g_over=1}).clear_bg==0)
 assert(render({g_source=0}).sample_tint==0)
 local custom=render({g_blend=0,g_over=false,g_a=0x48cbff,g_b=0xff5497})
 assert(custom.clear_bg==1 and custom.blend_mode==0 and custom.col_a==0x48cbff and custom.col_b==0xff5497)
@@ -122,14 +141,80 @@ assert(render(freeze,1,2.5).time==2)
 assert(render({p_endkill=true},1,3).opacity==0)
 assert(render({p_pattern=0,g_rate=1048576,g_count=888}).count==888)
 assert(render({p_pattern=0,g_rate=1,p_life=.2}).count==1)
-return "Particle panel passed 8 sources x 4 sprites x 2 emission modes, freeze, expiry and no readback"
+local function stack(opts)
+    local o = __aul2_make_obj(207,611,6.9,20.36,false)
+    o.w,o.h,o.screen_w,o.screen_h,o.id,o.effect_id=1280,720,1280,720,901,101
+    local env = setmetatable({obj=o},{__index=_G})
+    setfenv(init,env)()
+    env.p_defer=2
+    assert(env.join_at==1 and env.at_funnel==80 and env.at_x==200 and env.p_width==32)
+    for k,x in pairs(opts) do env[k]=x end
+    local committed, n, sum, sx, sy, source = 0,0,0,0,0,0
+    o.module=function() return nil end
+    o.getoption=function(k) return k=="drawtarget" and "framebuffer" or "none" end
+    o.setoption=function() end
+    o.copybuffer=function(dst,src) if dst=="object" and src=="tempbuffer" then committed=committed+1 end end
+    o.draw=function() source=source+1 end
+    o.drawpoly=function(vertices,count)
+        for _,v in ipairs(vertices) do
+            n=n+1
+            sum=sum+math.abs(v[1])+math.abs(v[2])
+            sx,sy=sx+v[1],sy+v[2]
+        end
+    end
+    setfenv(panel,env)()
+    assert(committed==1 and n>0 and sum>0 and sum<1e10,table.concat({committed,n,sum},","))
+    assert(_G._AUL2_BUS.particle_pipe[901]==nil)
+    return sx/n,sy/n,source
+end
+local x,y,draws=stack({})
+local plain=stack({join_at=0})
+local other=stack({at_x=-200})
+local wx,wy=stack({join_wf=1,wf_wx=200})
+assert(draws==0 and x>plain+60 and other<plain-60)
+assert(math.abs(wx-x)+math.abs(wy-y)>20)
+assert(stack({})==x)
+for _,k in ipairs({"wf","co","ep","ls","ro","ca","tl","ps","pm","sat","pt"}) do
+    stack({["join_"..k]=1})
+end
+stack({join_wf=true,join_co=true,join_tl=true,join_ps=true,join_sat=true,join_pt=true})
+return "Particle panel passed 12 integrated modifiers, two attraction targets, wind, collision and stacking, 8 sources x 4 sprites x 2 emission modes, freeze, expiry and no readback"
 """
 
 
 def main():
     body = dict(v.split_bundle(BUNDLE.read_text(encoding="utf-8"), BUNDLE.stem))["粒子本体"]
+    # Host hide directives share a name lookup between groups and controls.
+    # Testing the variable IDs alone misses switches hidden by their own group.
+    names = []
+    for line in body.splitlines():
+        match = groups.DECL.match(line)
+        if match and match[1] not in ("hide", "information", "require", "label"):
+            names.append(match[3].split(",")[0].split("=")[0])
+    assert len(names) == len(set(names))
+    for lang in ("Default", "简体中文", "English", "한국어"):
+        data = (SCRIPT.parent / "Language" / f"{lang}.Aul2Box_Pack.aul2").read_text(encoding="utf8")
+        labels = groups.translations(data, groups.BODY + groups.STEM)
+        assert len({labels.get(key, key) for key in names}) == len(names), lang
+        for name in groups.MODS:
+            assert labels[groups.settings_label(name)] != labels[name]
     visible = check_visibility(body)
+    switches = {"join_" + name for name in groups.MODS.values()}
+    assert switches <= visible(p_defer=2)
+    for mode in (0, 1):
+        assert not switches & visible(p_defer=mode)
+    for suffix in groups.MODS.values():
+        group = body.split("--group@grp_join_" + suffix + ":", 1)[1].split("--group", 1)[0]
+        keys = set(groups.controls(group))
+        assert not keys & visible(p_defer=2), suffix
+        assert keys & visible(p_defer=2, **{"join_" + suffix: 1}), suffix
     assert not any(k.startswith("g_") for k in visible(p_defer=1))
+    assert not {"at_str", "join_at", "wf_gy", "po_blend"} & visible(p_defer=0)
+    combo = visible(p_defer=2, join_at=1)
+    assert {"p_width", "p_count", "at_str", "at_funnel", "join_wf", "po_blend"} <= combo
+    assert not {"g_sprite", "p_pad", "p_scale", "wf_gy", "at_wps"} & combo
+    assert "wf_gy" in visible(p_defer=2, join_wf=1)
+    assert "at_wps" in visible(p_defer=2, join_at=1, at_tour=2)
     burst=visible(p_defer=0, p_pattern=1)
     assert {"g_total","p_stagger"} <= burst and not {"g_rate","g_count","p_prewarm"} & burst
     for src in range(8):

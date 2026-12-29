@@ -1,4 +1,5 @@
 #include "scene_output.hpp"
+#include "layer_clip.hpp"
 #include "../../PublicSDK/gfxcore_render.hpp"
 
 namespace mesh3d::scene_output {
@@ -24,6 +25,7 @@ struct Manager {
     unsigned project{};
     std::unordered_map<int,Track> tracks;
     bool busy{};
+    bool armed{};
     unsigned retries{};
 } state;
 
@@ -144,6 +146,7 @@ bool update() {
     Request req{};
     req.project=state.project;
     editor->get_edit_info(&req.snapshot,sizeof(req.snapshot));
+    remember_clip_extent(req.snapshot);
     req.track=&state.tracks[req.snapshot.scene_id];
     if (req.track->relinquished) return true;
     if (!editor->call_read_section_param(&req,inspect)) return false;
@@ -153,21 +156,37 @@ bool update() {
     return editor->call_edit_section_param(&req,apply);
 }
 
+// Startup and project dialogs run a nested message loop. A registered
+// EDIT_HANDLE does not imply that its edit context has been constructed.
+// get_host_app_window is explicitly available even during registration.
+bool can_query_editor(const EDIT_HANDLE& editor) noexcept {
+    HWND main=editor.get_host_app_window ? editor.get_host_app_window() : nullptr;
+    if (editor.get_host_app_window && (!main || !IsWindow(main) || !IsWindowEnabled(main)))
+        return false;
+    // An unowned startup dialog may leave the main window enabled.
+    HWND active=GetActiveWindow();
+    wchar_t name[32]{};
+    return !active || active==main || !GetClassNameW(active,name,32) || wcscmp(name,L"#32770")!=0;
+}
+
 // EDIT_HANDLE forbids edits on its notification thread. Dispatch changes
 // through our own UI-thread window, after the event and outside the lock.
 LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
-    if (msg==refresh) {
+    if (msg==refresh && window.load()==hwnd) {
         pending.store(false);
         state.retries=0;
-        SetTimer(hwnd,timer,140,nullptr);
+        state.armed=SetTimer(hwnd,timer,140,nullptr)!=0;
         return 0;
     }
     if (msg==WM_TIMER && w==timer) {
+        if (window.load()!=hwnd || !state.armed) return 0;
         KillTimer(hwnd,timer);
+        state.armed=false;
         if (state.busy) { notify(nullptr); return 0; }
         state.busy=true;
         try {
-            if (!update() && state.retries++<4) SetTimer(hwnd,timer,350,nullptr);
+            if (state.editor && (!can_query_editor(*state.editor) || (!update() && state.retries++<4)))
+                state.armed=SetTimer(hwnd,timer,350,nullptr)!=0;
         } catch (...) { log_warn(L"GfxCore: skipped scene output update"); }
         state.busy=false;
         return 0;
@@ -185,6 +204,7 @@ uint64_t output_generation() noexcept {
 }
 
 void project_changed() noexcept {
+    clip_search_hint.store(0,std::memory_order_relaxed);
     generation.fetch_add(1);
     notify(nullptr);
 }
@@ -210,10 +230,12 @@ void start(HOST_APP_TABLE* host) {
     edit_state.store(editor->get_edit_state,std::memory_order_release);
     for (auto event:{EVENT_TYPE::UPDATE_OBJECT,EVENT_TYPE::CHANGE_EDIT_SCENE,EVENT_TYPE::CHANGE_EDIT_STATE})
         host->register_event_listener(event,nullptr,notify);
-    project_changed();
+    // Only a real project load or edit notification may schedule work.
+    // RegisterPlugin can be followed by a dialog before the editor exists.
 }
 
 void stop() noexcept {
+    clip_search_hint.store(0,std::memory_order_relaxed);
     edit_state.store(nullptr,std::memory_order_release);
     graph_epoch.fetch_add(1,std::memory_order_release);
     if (auto hwnd=window.exchange(nullptr)) {

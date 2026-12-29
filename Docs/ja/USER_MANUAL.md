@@ -1,5 +1,7 @@
 # Aul2Box ユーザーマニュアル（AviUtl2 / 拡張編集2 完全ガイド）
 
+> 9 個のプラグインのパネルとネイティブフィルタは **GfxCore**、移植・リメイクした効果は **Aul2Box** にあります。ExEdit Plus の 55 項目は追加メニューから削除しました。既存のプロジェクトでは引き続き読み込めます。
+
 > 以下の索引は v1.0.0 の番号を使用しています。RC4 で追加したスクリプト 2 ファイル、メニュー 7 項目、ネイティブ関数 2 つについては[移行ガイド（中国語）](../zh-CN/CLASSIC_COMPATIBILITY.md)をご覧ください。
 
 > [English](../en/USER_MANUAL.md) | [简体中文](../zh-CN/USER_MANUAL.md) | **日本語** | [한국어](../ko/USER_MANUAL.md) | [README に戻る](../../README.ja.md) | [API リファレンス](API_REFERENCE.md) | [Script2 開発ガイド](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
@@ -345,7 +347,7 @@ flowchart LR
 
 ---
 
-### 4.3 `[ExEdit_Plus]` 拡張編集補完スイート（5 ファイル・55 サブスクリプト）
+### 4.3 `[ExEdit_Plus]` 拡張編集補完スイート（5 ファイル・55 サブスクリプト） · 既存プロジェクト用
 
 | ファイル | 種別 | 収録サブスクリプト（計 55 種） |
 |---|---|---|

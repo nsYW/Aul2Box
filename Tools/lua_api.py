@@ -24,7 +24,7 @@ def native_functions():
             for method in re.findall(r'\{\s*L"(\w+)"\s*,', body):
                 assert (key, method) not in exports, (key, method)
                 exports[key, method] = cls
-    assert len(exports) == 308, f"Review native API changes ({len(exports)} registrations)"
+    assert len(exports) == 316, f"Review native API changes ({len(exports)} registrations)"
     return exports
 
 
@@ -74,6 +74,14 @@ def metadata():
         "capture_view": "view", "fluid_frame": "id, width, height, paired, multigrid",
         "classic_filter": "data, w, h, op, ...", "palette_quantize": "data, w, h, count, ...",
         "dispatch_status": "token",
+        "proximity_links": "xyz, radius, limit",
+        "vm_particle_flight": "count, seed, width, height, depth, travel, path, columns, sx, sy",
+        "vm_motion_batch": "cols, rows, order, seed, progress, delay, mode, id, x1, y1, x2, y2",
+        "vm_boids_step": "px, py, pz, vx, vy, vz, steps, dt, radius, separation, alignment, cohesion, speed, hw, hh, hd",
+        "vm_particle_integrate": "emitter, forces, jitter, collider, attractor, path",
+        "vm_bezier_lut": "x1, y1, x2, y2, n",
+        "vm_nurbs_arclen": "xyzw, degree, segments",
+        "prepare_builtin": "kind, a, b, ...",
         "prepare_shader": "name, target, sources, constants, sampler, x, y, z",
     }
     out = [base, "", MARKER]
@@ -81,8 +89,15 @@ def metadata():
         full = f"{cls}.{method}"
         if full not in decl:
             decl[full] = additions[method]
+            if method == "vm_particle_integrate":
+                annotations[full] = {}
+                for arg in additions[method].split(", "):
+                    name = arg + "?" if arg in ("collider", "attractor", "path") else arg
+                    annotations[full][arg] = name + ": number[]"
+                    out.append(f"---@param {name} number[]")
+                out.append("---@return number[]|false")
             out.append(f"function {full}({decl[full]}) end")
-    for name in sorted(set(common) | {"load_material", "motion_slot", "publish_ease", "motion_remaining"}):
+    for name in sorted(set(common) | {"bind", "unbind", "load_material", "motion_slot", "publish_ease", "motion_remaining"}):
         full = f"B.{name}"
         if full not in decl:
             decl[full] = params[name]
@@ -126,7 +141,7 @@ B.api = {}""".splitlines()
     for name, group in groups.items():
         out.append("")
         for action, (provider, method) in group.items():
-            result = "any"
+            result = "number[]|false" if method == "vm_particle_integrate" else "any"
             if provider == "fx":
                 args = f"options?: Aul2Box{action.title()}Options"
                 result = "boolean|nil, string|nil"
@@ -187,4 +202,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     check(parser.parse_args().write)
-    print("24 common functions, 48 groups, 308 native methods covered exactly once")
+    print("24 common functions, 48 groups, 316 native methods covered exactly once")

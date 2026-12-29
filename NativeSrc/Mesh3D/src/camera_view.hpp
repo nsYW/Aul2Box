@@ -30,5 +30,24 @@ inline XMMATRIX look_at(FXMVECTOR eye, FXMVECTOR target) noexcept {
     }
     return XMMatrixLookToRH(eye,dir,XMVectorSet(0,1,0,0));
 }
+// Camera axes are columns of the view matrix. Yaw and pitch depend
+// only on the optical axis, which remains defined in rolled edit views.
+inline bool billboard(XMMATRIX& world, FXMMATRIX view, CXMMATRIX group, unsigned mode) noexcept {
+    auto axes=XMMatrixTranspose(view);
+    if (mode<3) {
+        auto direction=XMVectorSetW(XMVectorNegate(axes.r[2]),0);
+        if (mode==1) direction=XMVectorSetY(direction,0);
+        axes=XMMatrixTranspose(look_at(XMVectorZero(),direction));
+    }
+    for (unsigned i=0;i<3;++i)
+        axes.r[i]=XMVectorSetW(axes.r[i],0);
+    axes.r[3]=XMVectorSet(0,0,0,1);
+    // The host extracts its quaternion directly from the group basis.
+    // Removing scale before conversion changes scaled, rotated groups.
+    const auto rotation=XMMatrixRotationQuaternion(XMQuaternionRotationMatrix(group));
+    world=axes*XMMatrixTranspose(rotation)*world;
+    return !XMMatrixIsNaN(world) && !XMMatrixIsInfinite(world);
+}
+
 } // namespace camera
 } // namespace mesh3d

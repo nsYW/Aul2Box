@@ -187,6 +187,7 @@ float4 m3d_emit_model(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -1222,6 +1223,7 @@ float4 m3d_emit_prim(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -1949,6 +1951,8 @@ float4 m3d_tunnel_bloom_v(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 }
 ]]
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 then
@@ -1959,14 +1963,12 @@ end
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_cos   = math.cos
-local math_exp   = math.exp
 local math_floor = math.floor
 local math_max   = math.max
 local math_min   = math.min
 local math_pi    = math.pi
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
-local math_tan   = math.tan
 local TWO_PI     = 2.0 * math_pi
 local DEG2RAD    = math_pi / 180.0
 
@@ -2019,7 +2021,7 @@ local fgr, fgg, fgb = unpack_rgb01(tn_fogc)
 local cx, sx = math_cos(rx_a), math_sin(rx_a)
 local cy, sy = math_cos(ry_a), math_sin(ry_a)
 local cz, sz = math_cos(rz_a), math_sin(rz_a)
-local focal = (h * 0.5) / math_tan(fov * 0.5 * DEG2RAD)
+local focal = (h * 0.5) / math.tan(fov * 0.5 * DEG2RAD)
 
 local function rot_cam(x, y, z)
     local x1 = x * cz - y * sz
@@ -2148,7 +2150,7 @@ if cam3d_t then
             local x01, y01, z01 = grid_x[i01], grid_y[i01], grid_z[i01] - z_center
             local x11, y11, z11 = grid_x[i11], grid_y[i11], grid_z[i11] - z_center
             local z_avg = 0.25 * (grid_z[i00] + grid_z[i10] + grid_z[i11] + grid_z[i01])
-            local fog_f = 1.0 - math_exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
+            local fog_f = 1.0 - math.exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
             fog_f = math_max(0.0, math_min(1.0, fog_f * fog_k))
             local br, bg, bb = facet_color(iz, ir, nz, nr, cell_id)
             if dmode == 3 then
@@ -2315,7 +2317,7 @@ for iz = first_ring, nz - 1 do
         local sx3, sy3 = proj(x01, y01, z01)
         if sx0 or (dmode ~= 3 and (sx1 or sx2 or sx3)) then
             local z_avg = math_max(near, 0.25 * (z00 + z10 + z11 + z01))
-            local fog_f = 1.0 - math_exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
+            local fog_f = 1.0 - math.exp(-math_max(0.0, z_avg - 60.0) * inv_fog_d * (0.4 + 2.6 * fog_k))
             fog_f = math_max(0.0, math_min(1.0, fog_f * fog_k))
             local br, bg, bb = facet_color(iz, ir, nz, nr, cell_id)
 
@@ -2911,6 +2913,7 @@ if family_mode == 0 then
     return (function(fmt_mode,model_file,model_scale,auto_norm,dq_twist,scale_x,scale_y,scale_z,bone_idx,bone_rx,bone_ry,bone_rz,render_style,sync_cam,mat_metallic,mat_rough,mat_aniso,mat_clearcoat,mat_sheen,mat_irid,mat_film_nm,mat_bump,mat_emit,subdiv_lvl,obj_prog,obj_delay,obj_shuffle)
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time

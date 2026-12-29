@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <windows.h>
 #include "filter2.h"
@@ -9,9 +10,99 @@ namespace mesh3d {
 
 inline constexpr int last_clip_layer = 65535;
 
+// Export callbacks can lack edit.info. Publish only a search hint from
+// the UI thread, never a borrowed handle or an answer about an object.
+// A different scene cannot shorten the default probe or the A8 pass.
+inline std::atomic<uint64_t> clip_search_hint{};
+
+inline void remember_clip_extent(const EDIT_INFO& info) noexcept {
+    if (info.layer_max<0 || info.layer_max>last_clip_layer) return;
+    clip_search_hint.store((uint64_t(uint32_t(info.scene_id))<<32)|uint32_t(info.layer_max),
+                           std::memory_order_relaxed);
+}
+
+inline int clip_search_end(const FILTER_PROC_VIDEO& video,bool bounded,bool isolated_alpha=false) noexcept {
+    if (bounded) return video.edit->info->layer_max;
+    if (isolated_alpha) return last_clip_layer;
+    const auto hint=clip_search_hint.load(std::memory_order_relaxed);
+    const int lower=video.object->layer+8;
+    return video.scene && uint32_t(hint>>32)==uint32_t(video.scene->id) && int(uint32_t(hint))>lower
+        ? int(uint32_t(hint)) : lower;
+}
+
+// Previous Object consumes the host's last media image, not the already
+// blended framebuffer. Drawing its producer directly would bypass that
+// capture. Inspect only the first live image in the existing clipping
+// search, never a future media item from find_object.
+inline bool reads_previous(const EDIT_SECTION& e,OBJECT_HANDLE next) {
+    if (!next || !e.find_effect || !e.get_effect_enable) return false;
+    const auto previous=e.find_effect(next,L"直前オブジェクト");
+    return previous && e.get_effect_enable(previous);
+}
+
+// Walk only contiguous masks of the same kind. A "clip to upper" run
+// must end on a normal picture. A dedicated run need not have a picture
+// above it. Do not infer that combining both flags has the same semantics.
+// 'previous' skips empty/disabled layers in the *rendered* frame. 'accept'
+// verifies each additional source's transform and group participation.
+template<class Previous,class Accept>
+inline bool clip_chain(const EDIT_SECTION& edit,OBJECT_HANDLE first,int& top,bool through_upper,
+                       Previous previous,Accept accept) {
+    using Flag=OBJECT_FLAG_TYPE;
+    if (!first || !edit.get_object_flag || top<0 || top>last_clip_layer) return false;
+    const bool mask=edit.get_object_flag(first,Flag::CLIPPING_OBJECT);
+    bool link=edit.get_object_flag(first,Flag::CLIPPING_UPPER_OBJECT);
+    if (through_upper==mask || (mask && link)) return false;
+    for (;;) {
+        int above=top;
+        auto h=previous(above);
+        if (!h) return !above && !link;
+        if (above<0 || above>=top) return false;
+        const bool dedicated=edit.get_object_flag(h,Flag::CLIPPING_OBJECT);
+        if (!link && !dedicated) return through_upper || !edit.get_object_flag(h,Flag::CLIPPING_UPPER_OBJECT);
+        if (through_upper==dedicated || !accept(h,above)) return false;
+        link=edit.get_object_flag(h,Flag::CLIPPING_UPPER_OBJECT);
+        if (dedicated && link) return false;
+        top=above;
+    }
+}
+
+// A flagged media item bypasses the ordinary ancestor search. Before
+// consuming its mask callback, independently rule out another mask above
+// any controlling group. Reuse a known empty gap across adjacent groups.
+// The returned count includes only controls between bridge and media.
+inline int inner_clip_groups(FILTER_PROC_VIDEO* video,OBJECT_HANDLE bridge,int media_layer) {
+    if (!video || !video->edit || !bridge || !video->get_image_object || !video->get_group_control_object ||
+        !video->edit->get_object_layer_frame || !video->edit->get_object_flag) return -1;
+    const auto& edit=*video->edit;
+    const bool bounded=edit.info && video->scene && edit.info->scene_id==video->scene->id &&
+                       edit.info->layer_max>=media_layer;
+    int next=media_layer, previous=media_layer;
+    for (int i=0;i<16;++i) {
+        auto h=video->get_group_control_object(i);
+        if (!h) return -1;
+        if (h==bridge) return i;
+        const int layer=edit.get_object_layer_frame(h).layer;
+        if (layer<1 || layer>=next || edit.get_object_flag(h,OBJECT_FLAG_TYPE::CLIPPING_OBJECT) ||
+            edit.get_object_flag(h,OBJECT_FLAG_TYPE::CLIPPING_UPPER_OBJECT)) return -1;
+        next=layer;
+        if (layer>previous) continue;
+        previous=layer;
+        while (previous>0) {
+            --previous;
+            if (bounded && edit.get_layer_enable && !edit.get_layer_enable(previous)) continue;
+            if (auto upper=video->get_image_object(previous,0)) {
+                if (edit.get_object_flag(upper,OBJECT_FLAG_TYPE::CLIPPING_OBJECT)) return -1;
+                break;
+            }
+        }
+    }
+    return -1;
+}
+
 // A dedicated clip object may receive a separate alpha-only framebuffer.
 // Do not assume this is the case from the flags alone. The draw callback
-// must also prove that the destination is A8 and the group is untransformed.
+// must also prove that the destination is A8 and the group preserves XY.
 inline bool flat_clip_source(FILTER_PROC_VIDEO* video,OBJECT_HANDLE media,OBJECT_HANDLE bridge) {
     if (!media || !bridge || !video || !video->object || !video->edit ||
         !video->get_image_object || video->object->is_camera_target() ||
@@ -43,7 +134,8 @@ inline bool flat_clip_source(FILTER_PROC_VIDEO* video,OBJECT_HANDLE media,OBJECT
 // Call only on hosts with OBJECT_INFO::handle and the camera/group API.
 inline bool needs_host_clip(FILTER_PROC_VIDEO* video, OBJECT_HANDLE media=nullptr, OBJECT_HANDLE bridge=nullptr,
                             const CAMERA_MODE* camera=nullptr, OBJECT_HANDLE* downstream=nullptr,
-                            OBJECT_HANDLE* verified_camera=nullptr, bool isolated_alpha=false) {
+                            OBJECT_HANDLE* verified_camera=nullptr, bool isolated_alpha=false,
+                            bool nested=false) {
     if (verified_camera) *verified_camera=nullptr;
     if (downstream) *downstream=nullptr;
     if (!video || !video->object || !video->edit || !video->get_image_object) return true;
@@ -93,11 +185,12 @@ inline bool needs_host_clip(FILTER_PROC_VIDEO* video, OBJECT_HANDLE media=nullpt
     // An ordinary upper object can supply alpha to the next media item.
     // With no edit bounds, only an isolated A8 pass merits a full search.
     // Ordinary unbounded color passes must not probe 65k empty slots.
-    const int end = bounded ? info->layer_max : (isolated_alpha ? last_clip_layer : obj.layer + 8);
+    const int end=clip_search_end(*video,bounded,isolated_alpha);
     for (int lower = obj.layer + 1; lower <= end && lower <= last_clip_layer; ++lower) {
         if (bounded && edit.get_layer_enable && !edit.get_layer_enable(lower)) continue;
         auto next = video->get_image_object(lower, 0.0);
         if (!next) continue;
+        if (reads_previous(edit,next)) return true;
         if (edit.get_object_flag(next, Flag::CLIPPING_UPPER_OBJECT)) {
             // A verified top group runs both for the picture and inside
             // the host's isolated mask pass. Let its caller validate both
@@ -124,8 +217,9 @@ inline bool needs_host_clip(FILTER_PROC_VIDEO* video, OBJECT_HANDLE media=nullpt
         if (clipped_control(cam)) return true;
         if (verified_camera) *verified_camera=cam;
     }
-    // group_target already verified this is the only, top-level control.
-    if (bridge) return bridge!=obj.handle && bridge!=media && marked(bridge);
+    // A validated outer bridge may still enclose other active controls.
+    // Keep the ancestor checks even when accepting a separate A8 callback.
+    if (bridge && !nested) return bridge!=obj.handle && bridge!=media && marked(bridge);
     if (obj.is_group_target()) {
         if (!video->get_group_control_object) return true;
         for (int i = 0; i < 16; ++i) {

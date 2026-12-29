@@ -228,6 +228,43 @@ static void core_properties(Call& call) {
     run("prng_pcg32",{i(42)});
     run("r2_seq",{i(31)});
     run("cubic_bezier",{d(.5)});
+    {
+        // No DLL search or load in the module. The standalone harness exercises
+        // the missing-runtime branch; Tools/test_lua_vm.py also preloads LuaJIT.
+        auto vm_lut=run("vm_bezier_lut",{i(0),i(0),i(1),i(1),i(16)})[0];
+        auto vm_arc=run("vm_nurbs_arclen",{a({0,0,0,1, 3,4,0,1}),i(1),i(64)})[0];
+        auto vm_flight=run("vm_particle_flight",{i(4),i(1),i(100),i(80),i(20),i(0),i(1),i(2),i(1),i(1)})[0];
+        auto vm_motion=run("vm_motion_batch",{i(4),i(1),i(-1),i(0),i(0),i(1),i(1),i(1),i(0),i(0),i(1),i(1)})[0];
+        auto vm_boids=run("vm_boids_step",{a({0}),a({0}),a({0}),a({20}),a({0}),a({0}),
+             i(2),d(.25),i(10),i(1),i(1),i(1),i(50),i(100),i(100),i(100)})[0];
+        auto vm_emitter=run("vm_particle_integrate",{a({1,1,42,1,0,1,3,0,0,120,0,1,260,1280,720,0}),
+             a({0,240,0,0,0,.25,0}),a({.45,0,0,0})})[0];
+        if (GetModuleHandleW(L"luaJIT.dll")) {
+            CHECK(vm_lut.ad.size()==16 && vm_lut.ad[7]==.5 && vm_lut.ad.back()==1,"private VM linear easing");
+            CHECK(vm_arc.ad.size()==64 && std::abs(vm_arc.ad.back()-5)<1e-12,"private VM line length");
+            CHECK(vm_flight.ad==std::vector<double>({-50,-40,0,50,-40,0,-50,40,0,50,40,0}),"private VM grid flight");
+            CHECK(vm_motion.ad==std::vector<double>({.25,.5,.75,1}),"private VM uniform motion");
+            CHECK(vm_boids.ad==std::vector<double>({10,0,0,20,0,0}),"private VM Boids integration");
+            CHECK(vm_emitter.ad.size()==18 && vm_emitter.ad[0]==0 && vm_emitter.ad[1]==3,
+                  "private VM emitter at birth");
+        } else {
+            CHECK(vm_lut.kind==Val::BOOL && !vm_lut.b && vm_arc.kind==Val::BOOL && !vm_arc.b,"no implicit DLL load");
+            CHECK(vm_flight.kind==Val::BOOL && !vm_flight.b,"flight does not load the runtime");
+            CHECK(vm_motion.kind==Val::BOOL && !vm_motion.b,"motion does not load the runtime");
+            CHECK(vm_emitter.kind==Val::BOOL && !vm_emitter.b,"emitter does not load the runtime");
+            CHECK(vm_boids.kind==Val::BOOL && !vm_boids.b,"Boids does not load the runtime");
+        }
+        CHECK(!run("vm_bezier_lut",{i(0),i(0),i(1),i(1),i(4097)})[0].b,"VM rejects oversized LUT");
+        CHECK(!run("vm_nurbs_arclen",{a({0,0,0,1, 0,0,0,0}),i(1),i(8)})[0].b,"VM rejects zero weight");
+        CHECK(!run("vm_particle_flight",{i(5),i(1),i(100),i(80),i(20),i(0),i(1),i(2),i(1),i(1)})[0].b,
+              "VM rejects incomplete flight grid");
+        CHECK(!run("vm_motion_batch",{i(65),i(64),i(2),i(0),i(0),i(0),i(1),i(1),i(0),i(0),i(1),i(1)})[0].b,
+              "VM rejects oversized motion grid");
+        CHECK(!run("vm_particle_integrate",{a({1,3001,42,1,0,1,3,0,0,120,0,1,260,1280,720,0}),
+             a({0,240,0,0,0,.25,0}),a({.45,0,0,0})})[0].b,"VM rejects oversized emitter");
+        CHECK(!run("vm_boids_step",{a({0}),a({0,1}),a({0}),a({20}),a({0}),a({0}),
+             i(2),d(.25),i(10),i(1),i(1),i(1),i(50),i(100),i(100),i(100)})[0].b,"VM rejects unequal Boids arrays");
+    }
     auto line=a({0,0,0, 1,0,0, 2,0,0, 3,0,0});
     auto spline=run("spline_create",{line})[0];
     CHECK(std::abs(run("spline_eval_arclen",{spline,d(.5)})[0].d-1.5)<1e-4,"spline midpoint");
@@ -275,6 +312,16 @@ static void core_properties(Call& call) {
     run("layout_circle_pack",{dim,dim,i(10),i(1),i(5)});
     run("layout_lloyd_voronoi",{quad,dim,dim,i(3)});
     run("layout_graph_fr",{quad,ints({0,1,1,2,2,3,3,0}),dim,dim,i(3)});
+    {
+        auto xyz=a({0,0,0, 1,0,0, -1,0,0, 0,0,0});
+        const std::vector<double> expected{1,2,.5, 3,1,.5, 4,2,.5};
+        auto links=run("proximity_links",{xyz,i(2),i(1)})[0];
+        CHECK(links.ad==expected,"proximity ties, duplicate points and symmetric edge suppression");
+        auto none=run("proximity_links",{xyz,i(1),i(4)})[0];
+        CHECK(none.kind==Val::ARR_DBL && none.ad.empty(),"strict proximity radius");
+        auto invalid=run("proximity_links",{xyz,i(1),i(33)})[0];
+        CHECK(invalid.kind==Val::BOOL && !invalid.b,"proximity limit validation");
+    }
     run("purge_cache");
 }
 

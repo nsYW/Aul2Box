@@ -95,6 +95,7 @@ float4 ps_pc_recolor_bus(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
@@ -506,6 +507,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local md_prog, md_lprog = md_prog, md_lprog
 if md_play==1 or md_play==2 then
@@ -1156,6 +1159,8 @@ obj.setoption("drawtarget", "framebuffer")
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local gv_morph, gv_line_prog = gv_morph, gv_line_prog
 local custom_ease = ease_mode and ease_mode ~= 0
@@ -1760,6 +1765,7 @@ float4 ps_pc_mosaic_art(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
@@ -2772,6 +2778,8 @@ if ok and B.getcolor then B.getcolor.collect(obj,"poly",{opacity=gc_p_opacity,di
 --hide@ease_y2:p3_preset==3
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local motion_time = obj.time
 local gc_mesh_mix = gc_mesh_mix
 local sh_prog, p3_morph, p3_lprog, gc_l_progress, gc_dot_progress = sh_prog, p3_morph, p3_lprog, gc_l_progress, gc_dot_progress

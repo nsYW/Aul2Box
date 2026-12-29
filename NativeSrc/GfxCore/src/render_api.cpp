@@ -73,6 +73,41 @@ int32_t execute(const GfxCorePassV1* p) noexcept {
 const GfxCoreRenderAPIv1 api{1,sizeof(GfxCoreRenderAPIv1),native,script,standard,composite,
                              execute,describe_shader,stats};
 } // namespace
+bool draw_script_polys(FILTER_PROC_VIDEO* v,const GpuCommand& cmd) {
+    if (v && v->get_camera_mode && v->get_camera_mode()!=CAMERA_MODE::OFF) {
+        if (bool(cmd.colors)==bool(cmd.quads)) return false;
+        using Draw=bool(*)(FILTER_PROC_VIDEO*,int64_t,unsigned,unsigned,const void*,unsigned,unsigned) noexcept;
+        auto draw=aul2box_bus::resolve_symbol<Draw>(aul2box_bus::kModMesh3D,"Mesh3D_DrawScriptCameraV1");
+        unsigned flags=(cmd.force_blend ? 1u : 0u)|(cmd.continuation ? 2u : 0u)|(cmd.sprite_billboard<<5);
+        const void* data=nullptr;
+        unsigned count=0;
+        if (!cmd.image || cmd.sprite_cull || cmd.sprite_sampler>1) {
+            flags|=(cmd.colors ? 4u : 0u)|(cmd.triangles ? 8u : 0u)|(cmd.sprite_cull ? 16u : 0u);
+            data=cmd.colors ? static_cast<const void*>(cmd.colors->data()) : cmd.quads->data();
+            count=unsigned(cmd.colors ? cmd.colors->size() : cmd.quads->size());
+        }
+        const unsigned sampler=cmd.image && !cmd.sprite_sampler ? 1u : cmd.sprite_sampler;
+        return record(calls.script,draw && draw(v,cmd.draw.owner,cmd.sprite_blend,flags,data,count,sampler))!=0;
+    }
+    using Fn=bool(*)(FILTER_PROC_VIDEO*,int64_t,OBJECT_IMAGE_PARAM*) noexcept;
+    OBJECT_IMAGE_PARAM pose{};
+    using PoseV2=bool(*)(FILTER_PROC_VIDEO*,int64_t,OBJECT_IMAGE_PARAM*,DirectX::XMFLOAT4X4*,unsigned*) noexcept;
+    auto resolve2=aul2box_bus::resolve_symbol<PoseV2>(aul2box_bus::kModMesh3D,"Mesh3D_ScriptPoseV2");
+    auto resolve=resolve2 ? nullptr : aul2box_bus::resolve_symbol<Fn>(aul2box_bus::kModMesh3D,"Mesh3D_ScriptPoseV1");
+    DirectX::XMFLOAT4X4 group{};
+    unsigned output_blend=0;
+    const bool ready=resolve2 ? resolve2(v,cmd.draw.owner,&pose,&group,&output_blend)
+                              : resolve && resolve(v,cmd.draw.owner,&pose);
+    // Even an identity group changes which translation is projected.
+    const bool grouped=ready && resolve2 && v->object->is_group_target();
+    if (grouped && v->get_group_control_object) {
+        if (!v->get_group_control_object(cmd.outer_depth) ||
+            v->get_group_control_object(cmd.outer_depth+1)) return false;
+    } else if (cmd.outer_depth) return false;
+    const bool drawn=ready && g_gpu_engine->draw_sprites(v,cmd,&pose,grouped ? &group : nullptr,output_blend);
+    if (drawn && v->set_default_anchor) v->set_default_anchor(v->object->width,v->object->height);
+    return record(calls.script,drawn)!=0;
+}
 } // namespace gfxcore
 
 extern "C" int32_t GfxCore_DrawStandardV1(FILTER_PROC_VIDEO* video,aul2box::StandardFinish draw) noexcept {

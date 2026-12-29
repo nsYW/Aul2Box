@@ -155,11 +155,26 @@ void compose_runs(uint3 gid:SV_GroupID, uint lane:SV_GroupIndex) {
             uint4 firstJob=jobs[info.w];
             float z=asfloat(firstJob.w);
             float4 sum=0;
+            Layer solid=(Layer)0;
+            [branch] if (mediaDepthScale>0) {
+                [loop] for (uint i=0;i<info.y;++i) {
+                    uint node=order[srcBase+firstJob.x+i];
+                    Layer f=readLayer(node,z);
+                    if (cameraOccluder(f.rgba.a)) {
+                        solid=f;
+                        solid.next=node;
+                        break;
+                    }
+                }
+            }
             [loop] for (uint k=0;k<info.y && sum.a<1;++k) {
                 uint node=order[srcBase+firstJob.x+k];
-                sum+=(1-sum.a)*readLayer(node,z).rgba;
+                bool cutout;
+                Layer f=readLayer(node,z,cutout);
+                if (solid.next && (f.depth-solid.depth)*mediaDepthScale>=.5) break;
+                sum+=(1-sum.a)*cameraContribution(f,node,solid,cutout);
             }
-            jobs[info.w]=asuint(sum);
+            jobs[info.w]=asuint(sum+(1-sum.a)*solid.rgba);
         }
         return;
     }

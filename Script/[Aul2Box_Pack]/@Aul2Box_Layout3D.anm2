@@ -348,12 +348,11 @@ float4 sp3d_oklab_tint_arr(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
-local math_asin  = math.asin
-local math_atan2 = math.atan2
 local math_cos   = math.cos
 local math_floor = math.floor
 local math_max   = math.max
@@ -361,7 +360,6 @@ local math_min   = math.min
 local math_pi    = math.pi
 local math_sin   = math.sin
 local math_sqrt  = math.sqrt
-local math_tan   = math.tan
 local TWO_PI     = math_pi * 2.0
 local DEG2RAD    = math_pi / 180.0
 local RAD2DEG    = 180.0 / math_pi
@@ -433,10 +431,10 @@ local function quat_to_euler_deg(w, x, y, z)
     local n2 = w * w + x * x + y * y + z * z
     if n2 > 1e-30 then local inv = 1.0 / math_sqrt(n2); w, x, y, z = w*inv, x*inv, y*inv, z*inv end
     local sinp = 2.0 * (w * y - z * x)
-    local ry = (sinp >= 1.0) and (math_pi * 0.5) or ((sinp <= -1.0) and (-math_pi * 0.5) or math_asin(sinp))
-    return math_atan2(2.0*(w*x + y*z), 1.0 - 2.0*(x*x + y*y)) * RAD2DEG,
+    local ry = (sinp >= 1.0) and (math_pi * 0.5) or ((sinp <= -1.0) and (-math_pi * 0.5) or math.asin(sinp))
+    return math.atan2(2.0*(w*x + y*z), 1.0 - 2.0*(x*x + y*y)) * RAD2DEG,
            ry * RAD2DEG,
-           math_atan2(2.0*(w*z + x*y), 1.0 - 2.0*(y*y + z*z)) * RAD2DEG
+           math.atan2(2.0*(w*z + x*y), 1.0 - 2.0*(y*y + z*z)) * RAD2DEG
 end
 local function quat_shortest_arc(ax, ay, az, bx, by, bz)
     if B and raw_type(B.quat_shortest_arc) == "function" then return B.quat_shortest_arc(ax, ay, az, bx, by, bz) end
@@ -505,7 +503,7 @@ if cur_layout == 3 then
             local origin=math_floor(safe_clamp(pr_fixed,0,2,0))*(levels-1)*.5
             local dx,dy,dz=safe_clamp(pr_step_x,-4096,4096,0),safe_clamp(pr_step_y,-4096,4096,0),safe_clamp(pr_step_z,-4096,4096,0)
             local dr,da=safe_clamp(pr_step_r,-2048,2048,0),safe_clamp(pr_step_rot,-720,720,0)
-            local radius=.5*fw/math_tan(math_pi/sides)+rad_adj
+            local radius=.5*fw/math.tan(math_pi/sides)+rad_adj
             local corrections,has_corrections={},false
             if raw_type(pr_rows)=="string" then
                 for line in pr_rows:gsub("，",","):gsub("；",";"):gmatch("[^;\r\n]+") do
@@ -667,7 +665,7 @@ if cur_layout == 3 then
         local base_w = (is_horiz and h or w) / sides
         local base_h = (is_horiz and w or h) / cuts
         local hw_strip, hh_strip = base_w * 0.5, base_h * 0.5
-        local r_geom = base_w * math_tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
+        local r_geom = base_w * math.tan(math_pi * (sides - 2) / (2.0 * sides)) * 0.5 + rad_adj
         local origin_slice = math_floor(safe_clamp(pr_origin, 0, 2, 1)) * (cuts - 1) * 0.5
         if submit_prism({stack=0,scale=1,radius=r_geom,origin=origin_slice,rows=cuts,
             dx=sl_dx,dz=sl_dz,dr=sl_dr,twist=twist}) then return end
@@ -1104,6 +1102,7 @@ float4 sp3d_oklab_tint_hel(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 if orb_mode >= 3 then
@@ -1619,6 +1618,7 @@ float4 ps_l3d_face_border(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_T
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
@@ -2209,6 +2209,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -2632,6 +2634,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local raw_type   = _G.type
 local math_abs   = math.abs

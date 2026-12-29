@@ -1,6 +1,6 @@
 ---@meta aul2box
 -- Complete VS Code LuaLS Type Definitions for Aul2Box v1.0.0
--- Covers the public Lua API, all 213 native exports of
+-- Covers the public Lua API, all 216 native exports of
 -- `Script/aul2box_core.mod2`, and all 9 `.aux2` script module bridges.
 
 -- ============================================================================
@@ -889,7 +889,7 @@ function TextVecModule.get_capabilities() end
 -- ============================================================================
 
 ---Native x64 C++20/AVX2+SSE2 Script Module (`obj.module("aul2box_core")` / `B.core()`).
----Core module with 213 registered functions.
+---Core module with 216 registered functions.
 ---@class Aul2BoxCore
 local Aul2BoxCore = {}
 
@@ -5336,8 +5336,23 @@ function ColorIOModule.dispatch_status(token) end
 function CompKitModule.dispatch_status(token) end
 function Aul2BoxCore.classic_filter(data, w, h, op, ...) end
 function Aul2BoxCore.palette_quantize(data, w, h, count, ...) end
+function Aul2BoxCore.proximity_links(xyz, radius, limit) end
+function Aul2BoxCore.vm_bezier_lut(x1, y1, x2, y2, n) end
+function Aul2BoxCore.vm_boids_step(px, py, pz, vx, vy, vz, steps, dt, radius, separation, alignment, cohesion, speed, hw, hh, hd) end
+function Aul2BoxCore.vm_motion_batch(cols, rows, order, seed, progress, delay, mode, id, x1, y1, x2, y2) end
+function Aul2BoxCore.vm_nurbs_arclen(xyzw, degree, segments) end
+function Aul2BoxCore.vm_particle_flight(count, seed, width, height, depth, travel, path, columns, sx, sy) end
+---@param emitter number[]
+---@param forces number[]
+---@param jitter number[]
+---@param collider? number[]
+---@param attractor? number[]
+---@param path? number[]
+---@return number[]|false
+function Aul2BoxCore.vm_particle_integrate(emitter, forces, jitter, collider, attractor, path) end
 function GfxCoreGPUModule.dispatch_status(token) end
 function GfxCoreGPUModule.fluid_frame(id, width, height, paired, multigrid) end
+function GfxCoreGPUModule.prepare_builtin(kind, a, b, ...) end
 function GfxCoreGPUModule.prepare_shader(name, target, sources, constants, sampler, x, y, z) end
 function Mesh3DModule.capture_view(view) end
 function Mesh3DModule.dispatch_status(token) end
@@ -5345,6 +5360,7 @@ function ParticleFXModule.dispatch_status(token) end
 function PerfOptModule.dispatch_status(token) end
 function SmartFXModule.dispatch_status(token) end
 function TextVecModule.dispatch_status(token) end
+function B.bind(host) end
 function B.capture_framebuffer(o,w,h) end
 function B.external_map(o, source, map) end
 function B.load_material(o, source) end
@@ -5355,6 +5371,7 @@ function B.motion_time(obj, mode, id, slot, x1, y1, x2, y2) end
 function B.publish_ease(obj, slot, x1, y1, x2, y2) end
 function B.read_audio_block(reader, kind, limit, source, normalize_pcm) end
 function B.ring_spectrum(obj, cfg) end
+function B.unbind(host) end
 
 ---@class Aul2BoxCommon
 B.common = {}
@@ -5519,11 +5536,17 @@ function B.api.noise(action, ...) end
 ---@overload fun(action: "slot", t: any, slot: any, obj: any): any
 ---@overload fun(action: "delay", obj: any, cfg: any): any
 ---@overload fun(action: "cubic_bezier", t: number, x1: number, y1: number, x2: number, y2: number): any
----@param action "ease"|"preset"|"bezier"|"time"|"remaining"|"publish"|"slot"|"delay"|"cubic_bezier"
+---@overload fun(action: "bezier_lut", x1: any, y1: any, x2: any, y2: any, n: any): any
+---@overload fun(action: "batch", cols: any, rows: any, order: any, seed: any, progress: any, delay: any, mode: any, id: any, x1: any, y1: any, x2: any, y2: any): any
+---@param action "ease"|"preset"|"bezier"|"time"|"remaining"|"publish"|"slot"|"delay"|"cubic_bezier"|"bezier_lut"|"batch"
 function B.api.motion(action, ...) end
 
 ---@overload fun(action: "register", kind: any, id: any, callback: any): any
 ---@overload fun(action: "plexus", opacity: any): any
+---@overload fun(action: "links", xyz: any, radius: any, limit: any): any
+---@overload fun(action: "flight", count: any, seed: any, width: any, height: any, depth: any, travel: any, path: any, columns: any, sx: any, sy: any): any
+---@overload fun(action: "boids_batch", px: any, py: any, pz: any, vx: any, vy: any, vz: any, steps: any, dt: any, radius: any, separation: any, alignment: any, cohesion: any, speed: any, hw: any, hh: any, hd: any): any
+---@overload fun(action: "integrate", emitter: number[], forces: number[], jitter: number[], collider?: number[], attractor?: number[], path?: number[]): number[]|false
 ---@overload fun(action: "create", capacity?: integer, seed?: integer): any
 ---@overload fun(action: "emit", h: number, count: integer, shape?: "sphere"|"box"|"ring"|"cone"|string, cx?: number, cy?: number, cz?: number, radius?: number, speed?: number, life?: number): any
 ---@overload fun(action: "field", h: number, kind: "curl"|"gravity"|"vortex"|"attractor"|"drag"|string, p1?: number, p2?: number, p3?: number, p4?: number, p5?: number): any
@@ -5540,7 +5563,7 @@ function B.api.motion(action, ...) end
 ---@overload fun(action: "prepare", ...: any): any
 ---@overload fun(action: "prepare_clouds", ...: any): any
 ---@overload fun(action: "prepare_fire_smoke", ...: any): any
----@param action "register"|"plexus"|"create"|"emit"|"field"|"clear_fields"|"collider"|"step"|"boids"|"sph"|"ribbons"|"sort"|"stats"|"hash"|"render"|"prepare"|"prepare_clouds"|"prepare_fire_smoke"
+---@param action "register"|"plexus"|"links"|"flight"|"boids_batch"|"integrate"|"create"|"emit"|"field"|"clear_fields"|"collider"|"step"|"boids"|"sph"|"ribbons"|"sort"|"stats"|"hash"|"render"|"prepare"|"prepare_clouds"|"prepare_fire_smoke"
 function B.api.particle(action, ...) end
 
 ---@overload fun(action: "create", scale?: number): any
@@ -5713,7 +5736,8 @@ function B.api.transform(action, ...) end
 ---@overload fun(action: "hobby", pts: any, closed: any, tension: any): any
 ---@overload fun(action: "create", flat_xyz: number[], closed?: integer, t0x?: number, t0y?: number, t0z?: number): any
 ---@overload fun(action: "distance", spline_h: number, s_norm: number): any
----@param action "catmull"|"bezier"|"derivative"|"length"|"table"|"sample"|"hobby"|"create"|"distance"
+---@overload fun(action: "nurbs_arclen", xyzw: any, degree: any, segments: any): any
+---@param action "catmull"|"bezier"|"derivative"|"length"|"table"|"sample"|"hobby"|"create"|"distance"|"nurbs_arclen"
 function B.api.curve(action, ...) end
 
 ---@overload fun(action: "triangulate", coords: any, hole_indices: any, dim: any): any
@@ -5914,8 +5938,9 @@ function B.api.xpbd(action, ...) end
 ---@overload fun(action: "prepare_chain", tokens: integer[]): any
 ---@overload fun(action: "prepare_quads", mode: any, data: any, w: any, h: any, nx: any, ny: any, size: any): any
 ---@overload fun(action: "prepare_shader", name: any, target: any, sources: any, constants: any, sampler: any, x: any, y: any, z: any): any
+---@overload fun(action: "prepare_builtin", kind: any, a: any, b: any, ...: any): any
 ---@overload fun(action: "clear_vram"): any
----@param action "dispatch"|"params"|"prepare_agx_spectral"|"prepare_jfa_sdf"|"prepare_kawase_bloom"|"prepare_kuwahara"|"prepare_radiance_cascades"|"prepare_spectrum"|"prepare_chain"|"prepare_quads"|"prepare_shader"|"clear_vram"
+---@param action "dispatch"|"params"|"prepare_agx_spectral"|"prepare_jfa_sdf"|"prepare_kawase_bloom"|"prepare_kuwahara"|"prepare_radiance_cascades"|"prepare_spectrum"|"prepare_chain"|"prepare_quads"|"prepare_shader"|"prepare_builtin"|"clear_vram"
 function B.api.gpu(action, ...) end
 
 ---@overload fun(action: "inspect", model_path: string): any

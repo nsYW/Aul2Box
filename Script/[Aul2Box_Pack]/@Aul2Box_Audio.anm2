@@ -170,6 +170,7 @@ float4 ps_audio_reactive_fx(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
@@ -986,6 +987,8 @@ published.published_frame = type(obj.frame_s) == "number" and (obj.frame_s + fra
 --hide@ease_y2:iw_mode==0
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and iw_mode ~= 0 then
@@ -1583,6 +1586,7 @@ if family_mode == 0 then
     return (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then

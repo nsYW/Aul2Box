@@ -2411,6 +2411,156 @@ void mod_layout_lloyd_voronoi(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_END(p)
 }
 
+namespace {
+// B.getcolor.nearby uses directed K-nearest queries, then emits an undirected
+// edge at its first occurrence. Equal distances are ordered by input index.
+struct LinkTree {
+    using Point = std::array<double, 3>;
+    struct Node {
+        Point lo, hi;
+        double split;
+        int axis;
+    };
+    struct Nearest {
+        std::array<std::pair<double, int>, 32> hits{};
+        int used = 0;
+        int limit;
+        double radius2;
+
+        double cutoff() const {
+            return used < limit ? radius2 : hits[used-1].first;
+        }
+        void insert(double d, int id) {
+            if (d <= 1e-8 || d >= radius2 || d > cutoff()) return;
+            const std::pair<double, int> value{d, id};
+            int pos = used;
+            while (pos && value < hits[pos-1]) {
+                if (pos < limit) hits[pos] = hits[pos-1];
+                --pos;
+            }
+            if (pos < limit) {
+                hits[pos] = value;
+                if (used < limit) ++used;
+            }
+        }
+    };
+
+    std::vector<Point> xyz;
+    std::vector<int> order;
+    std::vector<Node> nodes;
+    static constexpr int leaf_size = 12;
+
+    explicit LinkTree(int count) : xyz(count), order(count), nodes(count) {
+        std::iota(order.begin(), order.end(), 0);
+    }
+    void build(int begin, int end) {
+        if (end - begin <= leaf_size) return;
+        const int mid = (begin + end) / 2;
+        auto& node = nodes[mid];
+        node.lo = node.hi = xyz[order[begin]];
+        for (int i = begin + 1; i < end; ++i) {
+            const auto& v = xyz[order[i]];
+            for (int d = 0; d < 3; ++d) {
+                node.lo[d] = std::min(node.lo[d], v[d]);
+                node.hi[d] = std::max(node.hi[d], v[d]);
+            }
+        }
+        int axis = 0;
+        for (int d = 1; d < 3; ++d) {
+            if (node.hi[d]-node.lo[d] > node.hi[axis]-node.lo[axis]) axis = d;
+        }
+        node.axis = axis;
+        std::nth_element(order.begin()+begin, order.begin()+mid, order.begin()+end,
+            [&](int a, int b) {
+                return xyz[a][axis] == xyz[b][axis] ? a < b : xyz[a][axis] < xyz[b][axis];
+            });
+        // The right subtree may reorder order[mid] during its own partition.
+        node.split = xyz[order[mid]][axis];
+        build(begin, mid);
+        build(mid, end);
+    }
+    void query(const Point& p, int begin, int end, Nearest& nearest) const {
+        if (end - begin <= leaf_size) {
+            for (int i = begin; i < end; ++i) {
+                const auto& v = xyz[order[i]];
+                const double dx = p[0]-v[0], dy = p[1]-v[1], dz = p[2]-v[2];
+                nearest.insert(dx*dx + dy*dy + dz*dz, order[i]);
+            }
+            return;
+        }
+        const int mid = (begin + end) / 2;
+        const auto& node = nodes[mid];
+        double low = 0, high = 0;
+        for (int d = 0; d < 3; ++d) {
+            const double a = node.lo[d]-p[d], b = p[d]-node.hi[d];
+            const double delta = std::max(0.0, std::max(a,b));
+            low += delta*delta;
+            high += std::max(a*a,b*b);
+        }
+        if (low > nearest.cutoff() || high <= 1e-8) return;
+        const int d = node.axis;
+        const double diff = p[d]-node.split;
+        const bool left = diff < 0;
+        query(p, left ? begin : mid, left ? mid : end, nearest);
+        // A tied candidate in the opposite branch can have a smaller id.
+        if (diff*diff <= nearest.cutoff())
+            query(p, left ? mid : begin, left ? end : mid, nearest);
+    }
+};
+} // namespace
+
+void mod_proximity_links(SCRIPT_MODULE_PARAM* p) {
+    AU2_ABI_BEGIN
+    if (!p || !p->push_result_boolean) return;
+    if (!p->get_param_num || !p->get_param_array_num || !p->get_param_array_double ||
+        !p->get_param_double || !p->push_result_array_double || p->get_param_num() != 3 ||
+        (host_has_param_type(p) && (p->get_param_type(0) != PARAM_TYPE::TABLE ||
+          p->get_param_type(1) != PARAM_TYPE::NUMBER || p->get_param_type(2) != PARAM_TYPE::NUMBER))) {
+        p->push_result_boolean(false);
+        return;
+    }
+    const int size = p->get_param_array_num(0), n = size / 3;
+    const double radius = p->get_param_double(1), k = p->get_param_double(2);
+    if (n < 2 || n > 16384 || size % 3 || !std::isfinite(radius) || radius <= 0 ||
+        radius > 1e12 || !std::isfinite(k) || k < 1 || k > 32 || k != std::floor(k) ||
+        n*k > 262144) {
+        p->push_result_boolean(false);
+        return;
+    }
+    const int limit = static_cast<int>(k);
+    LinkTree tree(n);
+    for (int i = 0; i < size; ++i) {
+        const double v = p->get_param_array_double(0, i);
+        if (!std::isfinite(v) || std::abs(v) > 1e12) {
+            p->push_result_boolean(false);
+            return;
+        }
+        tree.xyz[i/3][i%3] = v;
+    }
+    tree.build(0, n);
+    std::vector<int> earlier(n * limit, -1);
+    std::vector<double> links;
+    links.reserve(3 * n * limit);
+    for (int i = 0; i < n; ++i) {
+        LinkTree::Nearest nearest{{}, 0, limit, radius*radius};
+        tree.query(tree.xyz[i], 0, n, nearest);
+        for (int j = 0; j < nearest.used; ++j) {
+            const auto [d, id] = nearest.hits[j];
+            if (id < i) {
+                const auto row = earlier.begin() + id * limit;
+                if (std::find(row, row + limit, i) != row + limit) continue;
+            } else {
+                earlier[i * limit + j] = id;
+            }
+            links.push_back(i+1);
+            links.push_back(id+1);
+            links.push_back(1.0 - std::sqrt(d)/radius);
+        }
+    }
+    p->push_result_array_double(links.data(), static_cast<int>(links.size()));
+    AU2_ABI_END(p)
+}
+
 void mod_layout_graph_fr(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     auto pos   = param_array_doubles(p, 0, 4096);

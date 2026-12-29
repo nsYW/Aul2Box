@@ -34,7 +34,8 @@ def check_profile(folder):
 
 
 def capture(folder, project, frames, draws, width=640, height=360, center=None, inspect_frame=None,
-            expected_filters=(), expected_blends=(), expected_scripts=None, expected_fallbacks=0):
+            expected_filters=(), expected_blends=(), expected_scripts=None, expected_fallbacks=0,
+            expected_native=None, expected_group=None):
     check_profile(folder)
     size = width * height * 3
     if shutil.disk_usage(folder).free < frames * size + 96 * 1024**2:
@@ -63,10 +64,13 @@ def capture(folder, project, frames, draws, width=640, height=360, center=None, 
                     "reset_isolated_scene": 1, "standard": draws, "fallback": expected_fallbacks}
         if expected_scripts is not None:
             expected["script"] = expected_scripts
+        if expected_native is not None:
+            expected["native"] = expected_native
         if code or any(stats.get(k) != v for k, v in expected.items()):
             raise RuntimeError((code, stats))
         saved = (folder / "normalized.aup2").read_text(encoding="utf-8-sig")
-        if saved.count("effect.name=GfxCore Layer Output\n") != int(draws > 0):
+        group = draws > 0 if expected_group is None else expected_group
+        if saved.count("effect.name=GfxCore Layer Output\n") != int(group):
             raise RuntimeError("Wrong number of automatic groups")
         layers = {line for line in project.splitlines() if line.startswith("layer=")}
         missing = layers.difference(saved.splitlines())
@@ -77,22 +81,27 @@ def capture(folder, project, frames, draws, width=640, height=360, center=None, 
                 raise RuntimeError(f"Blend not enabled in snapshot: {blend}")
         if "clipping=1\n" in project and "clipping=1\n" not in saved:
             raise RuntimeError("Host did not enable explicit clipping")
+        def equivalent(value, want):
+            if value == want:
+                return True
+            try:
+                return float(value) == float(want)
+            except (ValueError, TypeError):
+                return False
+
         for effect, settings in expected_filters:
-            _, found, tail = saved.partition(f"effect.name={effect}\n")
-            if not found:
+            sections = saved.split(f"effect.name={effect}\n")[1:]
+            if not sections:
                 raise RuntimeError(f"Missing filter in host snapshot: {effect}")
-            values = dict(line.split("=", 1) for line in tail.split("\n[", 1)[0].splitlines() if "=" in line)
-            for item in settings.splitlines():
-                key, expected_value = item.split("=", 1)
-                value = values.get(key)
-                if value == expected_value:
-                    continue
-                try:
-                    if float(value) == float(expected_value):
-                        continue
-                except (ValueError, TypeError):
-                    pass
-                raise RuntimeError(f"{effect} {item} saved as {value}")
+            # Repeated filters can carry different settings. All requested
+            # fields must match the same instance in the normalized file.
+            fields = [item.split("=", 1) for item in settings.splitlines()]
+            for tail in sections:
+                values = dict(line.split("=", 1) for line in tail.split("\n[", 1)[0].splitlines() if "=" in line)
+                if all(equivalent(values.get(k), v) for k, v in fields):
+                    break
+            else:
+                raise RuntimeError(f"No instance of {effect} saved with {settings}")
         if "clipping.upper=1\n" in project and "clipping.upper=1\n" not in saved:
             raise RuntimeError("Host did not enable clipping")
         hashes = []
@@ -116,6 +125,8 @@ def capture(folder, project, frames, draws, width=640, height=360, center=None, 
         keys = ("complete", "standard", "fallback", "video_us")
         if expected_scripts is not None:
             keys += ("script",)
+        if expected_native is not None:
+            keys += ("native",)
         return hashes, {key: stats[key] for key in keys}
     finally:
         for name in OUTPUTS:

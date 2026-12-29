@@ -105,6 +105,7 @@ float4 ps_particle_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -609,6 +610,8 @@ apply_bloom(0.25)
 --hide@ease_y2:pl_mode==0
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
 if ease_mode and ease_mode ~= 0 and pl_mode ~= 0 then
@@ -1081,6 +1084,26 @@ else
 end
 
 local catchup = math_floor(safe_clamp(frame - st.frame, 0, 90, 0))
+-- Send one simulation batch, never one native call per neighbour. Only
+-- commit a complete result: a busy worker leaves the scalar state untouched.
+-- Skip sparse grids where copying six planes costs more than neighbour queries.
+if catchup > 0 and n_nodes >= 128 and n_nodes * rad2 * rad >= 10 * hw * hh * hd then
+    local core = G.core and G.core()
+    local run = core and core.vm_boids_step
+    if type(run) == "function" then
+        local ok, out = pcall(run, st.px, st.py, st.pz, st.vx, st.vy, st.vz,
+            catchup, dt, rad, sep_v, ali_v, coh_v, spd_v, hw, hh, hd)
+        if ok and type(out) == "table" and #out == 6 * n_nodes then
+            local n = n_nodes
+            for i = 1, n do
+                st.px[i], st.py[i], st.pz[i] = out[i], out[n+i], out[2*n+i]
+                st.vx[i], st.vy[i], st.vz[i] = out[3*n+i], out[4*n+i], out[5*n+i]
+            end
+            st.frame = st.frame + catchup
+            catchup = 0
+        end
+    end
+end
 local sep_r2 = (rad * 0.42) * (rad * 0.42)
 local max_sp, min_sp = math_max(spd_v * 1.4, 25.0), math_max(spd_v * 0.35, 8.0)
 local b_px, b_py, b_pz, b_vx, b_vy, b_vz
@@ -1453,6 +1476,7 @@ float4 ps_soap_bubble(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local motion_time = obj.time
@@ -1748,6 +1772,8 @@ obj.setoption("drawtarget", "framebuffer")
 --track@xp_count:個数分割,4,48,16,1
 --hide@xp_count:phy_kind<4
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")

@@ -1,4 +1,5 @@
 @手ぶれ
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:振幅,0,100,10
 --track1:角度,0,180,0.1,0.01
@@ -79,6 +80,7 @@ end
 obj.setoption("camera_param", cam)
 
 @目標中心回転
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:水平回転,-3600,3600,0,0.01
 --track1:垂直回転,-3600,3600,0,0.01
@@ -137,6 +139,7 @@ cam.ux, cam.uy, cam.uz = rot_axis(ux, uy, uz, rx, ry, rz, vrad)
 obj.setoption("camera_param", cam)
 
 @目標サイズ固定視野角
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:増減値,-120,120,0,0.01
 local math_sqrt = math.sqrt

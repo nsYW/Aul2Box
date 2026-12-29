@@ -365,6 +365,63 @@ float4 npr_clean_raster(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
     return float4(safe_f(pre.r, 0.0f, 65000.0f), safe_f(pre.g, 0.0f, 65000.0f), safe_f(pre.b, 0.0f, 65000.0f), outA);
 }
 ]]
+--[[computeshader@aul2_random_raster:
+// The marker is a two-pixel stripe transformed by the host's random wave.
+// Its support encodes both ends of the box filter, independent of the source.
+Texture2D<float4> source : register(t0);
+Texture2D<float4> marker : register(t1);
+RWTexture2D<float4> dest : register(u0);
+cbuffer constant0 : register(b0) { float vertical; float guard; };
+groupshared uint firstHit;
+groupshared uint lastHit;
+
+int2 scanPixel(int x, int row) {
+    return vertical ? int2(row,x) : int2(x,row);
+}
+
+[numthreads(64,1,1)]
+void aul2_random_raster(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    uint mw, mh, dw, dh;
+    marker.GetDimensions(mw,mh);
+    dest.GetDimensions(dw,dh);
+    uint span = vertical ? mh : mw;
+    int width = int(vertical ? dh : dw);
+    int row = int(group.x);
+    if (group.x >= (vertical ? dw : dh)) return;
+    if (lane == 0) { firstHit = span; lastHit = 0; }
+    GroupMemoryBarrierWithGroupSync();
+    uint a = span, b = 0;
+    for (uint j = lane; j < span; j += 64) {
+        if (marker.Load(int3(scanPixel(j,row),0)).a > 0.0f) {
+            a = min(a,j);
+            b = j;
+        }
+    }
+    if (a < span) {
+        InterlockedMin(firstHit,a);
+        InterlockedMax(lastHit,b);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // A stripe spans [guard,guard+1]. Both inclusive offsets already
+    // incorporate the output canvas expansion.
+    int left = int(guard)+1-int(lastHit), right = int(guard)-int(firstHit);
+    float gain = rcp(float(max(1,right-left+1)));
+    int inputWidth = width-int(span)+2+2*int(guard);
+    [loop] for (int start = int(lane)*32; start < width; start += 2048) {
+        int lo = start+left, hi = start+right;
+        int end = min(hi,inputWidth-1);
+        float4 sum = 0.0f;
+        [loop] for (int j = max(lo,0); j <= end; ++j)
+            sum += source.Load(int3(scanPixel(j,row),0));
+        dest[scanPixel(start,row)] = sum*gain;
+        [loop] for (int p=start+1; p<min(start+32,width); ++p) {
+            sum -= source.Load(int3(scanPixel(lo++,row),0));
+            sum += source.Load(int3(scanPixel(++hi,row),0));
+            dest[scanPixel(p,row)] = sum*gain;
+        }
+    }
+}
+]]
 --[[pixelshader@ps_sty_random_raster:
 Texture2D src    : register(t0);
 SamplerState smp : register(s0);
@@ -552,6 +609,7 @@ float4 ps_sty_rand_mono(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -627,10 +685,8 @@ local is_flt   = (raw_type(obj.getinfo) == "function" and obj.getinfo("filter") 
 local has_fx   = (raw_type(obj.effect) == "function")
 local has_ps   = (raw_type(obj.pixelshader) == "function")
 
-local CTYPE_NAMES = { [0] = "赤緑A", [1] = "赤青A", [2] = "緑青A" }
 local itype = safe_int(rf_itype, 0, 3, 0)
 local ct = (itype == 3) and (rf_rand_int(0, 299, -107, step_key, sd) % 3) or (itype % 3)
-local ct_name = CTYPE_NAMES[ct] or "赤緑A"
 
 if preset == 0 or preset == 1 then
     -- Preset 0: Authentic Satsuki Random Raster | Preset 1: Authentic Satsuki Random ColorShift
@@ -661,7 +717,7 @@ if preset == 0 or preset == 1 then
             end
             local chroma_w = amp_px * iro_r
             if chroma_w > 0.05 then
-                pcall(obj.effect, "色ずれ", "ずれ幅", chroma_w, "角度", 90 * (1 - dir), "色ずれの種類", ct_name)
+                pcall(obj.effect, "色ずれ", "ずれ幅", chroma_w, "角度", 90 * (1 - dir), "type", ct)
             end
             local cyc = rf_rand_int(0, 200, -105, step_key, sd) * 0.01
             pcall(obj.effect, "ラスター", "横幅", amp_px, "高さ", lh, "周期", cyc, "ランダム振幅", 1, "縦ラスター", dir)
@@ -705,7 +761,7 @@ if preset == 0 or preset == 1 then
             if blur_w > 0.05 then
                 pcall(obj.effect, "方向ブラー", "範囲", blur_w, "角度", cdir)
             end
-            pcall(obj.effect, "色ずれ", "ずれ幅", amp_px, "角度", cdir, "色ずれの種類", ct_name)
+            pcall(obj.effect, "色ずれ", "ずれ幅", amp_px, "角度", cdir, "type", ct)
             return
         end
         if has_ps then
@@ -746,7 +802,7 @@ elseif preset == 2 then
                 local ca_w = a * 0.5 * tw_iro * 0.01
                 if ca_w > 0.05 then
                     local c_ang = rf_rand_int(0, 360, -205, step_key, sd)
-                    pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "色ずれの種類", ct_name)
+                    pcall(obj.effect, "色ずれ", "ずれ幅", ca_w, "角度", c_ang, "type", ct)
                 end
             end
             if not is_flt then
@@ -5095,6 +5151,7 @@ float4 ps_iso_contour(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
@@ -5875,6 +5932,7 @@ float4 ps_tt_tint_mix(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_abs   = math.abs
@@ -6656,6 +6714,7 @@ float4 ps_emboss_tile(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
@@ -8544,6 +8603,7 @@ if family_mode == 0 then
     return (function()
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local math_floor = math.floor
@@ -9246,6 +9306,7 @@ end
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type

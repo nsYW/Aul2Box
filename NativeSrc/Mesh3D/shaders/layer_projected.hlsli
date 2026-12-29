@@ -10,7 +10,11 @@ uint readProjected(float2 center, out Layer item) {
     int4 edge=(nx*pixel.x+ny*pixel.y)*16+bias;
     if (any(edge < -radius)) return 0;
     uint coverage=(1u<<samples)-1u;
-    [branch] if (any(edge<radius)) {
+    [branch] if (rectPose.z==0) {
+        // A standalone image already integrates its transparent border.
+        // Split pieces still need true sample coverage along shared edges.
+        if (any(edge<0)) return 0;
+    } else if (any(edge<radius)) {
         coverage=0;
         [loop] for (uint i=0;i<samples;++i) {
             int2 delta=0;
@@ -20,16 +24,11 @@ uint readProjected(float2 center, out Layer item) {
         if (!coverage) return 0;
     }
     float z;
-    item.rgba=projected_sample(planeImage,planeClamp,float2(pixel)+0.5,
-        planeU.xyz,planeV.xyz,planeZ.xyz,rectDims.xy,rectPose.w,rectPose.z==0,z);
+    item.rgba=projected_sample(planeImage,planeClamp,float2(pixel)+0.5,center,
+        planeU.xyz,planeV.xyz,planeZ.xyz,planeU2.xyz,planeV2.xyz,planeZ2.xyz,
+        rectDims.xy,rectPose.w,rectPose.z==0,z);
     if (item.rgba.a<=0) return 0;
-    if (planeZ.w!=0) {
-        float denom=dot(float3(planeU.w,planeV.w,asfloat(planeEdges[0].w)),float3(center,1));
-        if (abs(denom)>1e-6) {
-            float hit=planeZ.w/denom;
-            if (isfinite(hit) && hit<0) z=hit;
-        }
-    }
+    z=media_view_z(float4(planeU.w,planeV.w,asfloat(planeEdges[0].w),planeZ.w),center,z);
     item.depth=-max(1e-5,-z);
     return coverage;
 }

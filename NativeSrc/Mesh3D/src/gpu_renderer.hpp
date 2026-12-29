@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_types.hpp"
+#include "media_depth.hpp"
 #include <d3d11_1.h>
 #include "editor_orbit.hpp"
 #include "scene_trace.hpp"
@@ -93,11 +94,14 @@ private:
         int low=0,high=0;
         bool plane=false;
         bool media_only=false;
+        bool ordered_media=false;
+        bool standalone_media=false;
         bool direct_planes=false;
+        bool signed_media=false;
         uint64_t plane_limit=0;
         D3D11_RECT saved_region{};
         bool follows_plane(const RenderRequest& req) const {
-            return plane && req.media_plane && req.media_prior>=0 && req.media_prior==layer;
+            return plane && (req.media_plane || req.script_batch) && req.media_prior>=0 && req.media_prior==layer;
         }
         bool continues(const RenderRequest& req,ID3D11Texture2D* destination,bool editing) const {
             const auto& now=aul2box_bus::current_render;
@@ -278,6 +282,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_pbr;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_shadow;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_linear_clamp;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_media_border;
     Microsoft::WRL::ComPtr<ID3D11SamplerState>        m_samp_equirect;
 
     Microsoft::WRL::ComPtr<ID3D11RasterizerState>     m_rs_cull_back;
@@ -336,6 +341,7 @@ private:
         bool only_fused=false;
         uint32_t used=0, plane_samples=0;
         uint64_t plane_max_nodes=0;
+        MediaOrder order;
         float plane_nearest=0;
         D3D11_RECT plane_union{};
         Microsoft::WRL::ComPtr<ID3D11PixelShader> gather, composite, planes;

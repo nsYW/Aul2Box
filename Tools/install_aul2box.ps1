@@ -334,6 +334,8 @@ try {
                 Write-Warning "Preserving local modification: $rel"
                 continue
             }
+            # Preserve timestamps and trust records for unchanged managed files.
+            if ($owned.ContainsKey($rel) -and $owned[$rel].sha256 -eq $digest) { continue }
             if (!$owned.ContainsKey($rel) -and $NoBackup -and (Get-FileDigest $dst) -ne $digest) {
                 throw "Unmanaged file requires backup: $rel"
             }
@@ -353,22 +355,85 @@ foreach ($name in $plan.LegacyScriptDirs) {
     if (Test-Path -LiteralPath (Join-Path $DataDir "Script\$name")) { Write-Warning "Review obsolete scripts manually: $name" }
 }
 
-# 5. Migrate stale cached menu label (Aul2Box\LensDeform -> Aul2Box\Deform) in aviutl2.ini when AviUtl2 is closed
-$iniPath = Join-Path $DataDir "aviutl2.ini"
-if (Test-Path -LiteralPath $iniPath) {
-    $oldLbl = "label=Aul2Box\" + (-join [char[]]@(0x30EC,0x30F3,0x30BA,0x5909,0x5F62))
-    $newLbl = "label=Aul2Box\" + (-join [char[]]@(0x5909,0x5F62))
-    $iniRaw = [System.IO.File]::ReadAllText($iniPath, (New-Object System.Text.UTF8Encoding($false)))
-    if ($iniRaw.Contains($oldLbl)) {
-        $running = Get-Process -Name "aviutl2" -ErrorAction SilentlyContinue
-        if ($running) {
-            Write-Warning "Close AviUtl2 and run Tools\install_aul2box.ps1 again to refresh the cached Deform menu label."
-        } else {
-            $iniNew = $iniRaw.Replace($oldLbl, $newLbl)
-            [System.IO.File]::WriteAllText($iniPath, $iniNew, (New-Object System.Text.UTF8Encoding($false)))
-            Write-Host "[Aul2Box] Migrated cached legacy deform labels in aviutl2.ini."
+# Script labels and native filter labels only initialize new entries. Upgrade the
+# old defaults in the host's cache, leaving custom labels and ordering intact.
+function Update-MenuCache {
+    $iniPath = Join-Path $DataDir 'aviutl2.ini'
+    if (!(Test-Path -LiteralPath $iniPath -PathType Leaf)) { return }
+    if (Test-IsReparsePoint $iniPath) { throw 'Refusing a linked menu cache.' }
+
+    # Use the selected packages' original effect IDs, never translated display
+    # names. A third-party item can share a folder or even a plugin prefix.
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($pack in $plan.LangPacks) {
+        $source = Join-Path $RepoRoot "Language\Default.$pack.aul2"
+        foreach ($line in [IO.File]::ReadLines($source)) {
+            $eq = $line.IndexOf('=')
+            if ($eq -gt 0) { [void]$keys.Add($line.Substring(0,$eq)) }
         }
     }
+    $classic = 'Aul2Box\' + (-join [char[]]@(0x5B9A,0x756A,0x52B9,0x679C))
+    $lens = 'Aul2Box\' + (-join [char[]]@(0x30EC,0x30F3,0x30BA,0x5909,0x5F62))
+    $deform = 'Aul2Box\' + (-join [char[]]@(0x5909,0x5F62))
+    # Decode bytes directly to retain the BOM (if present), mixed line endings
+    # and the final newline. Invalid UTF-8 must never be silently rewritten.
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    $original = $utf8.GetString([IO.File]::ReadAllBytes($iniPath))
+    $lines = [regex]::Split($original, '(?<=\n)')
+    $name = ''
+    $moved = 0
+    $hidden = 0
+    for ($i = 0; $i -lt $lines.Length; ++$i) {
+        $line = $lines[$i].TrimEnd([char[]]@(13,10))
+        if ($line -cmatch '^\uFEFF?\[') {
+            $name = ''
+            if ($line -cmatch '^\uFEFF?\[(?:Effect|Movement)\.(.+)\]$') { $name = $Matches[1] }
+            continue
+        }
+        if (!$name) { continue }
+        if ($name.EndsWith('@ExEdit_Plus') -and $keys.Contains($name)) {
+            if ($line -ceq 'label=ExEdit_Plus') {
+                $lines[$i] = $lines[$i].Replace($line,"label=$classic")
+            } elseif ($line -ceq 'hide=0') {
+                $lines[$i] = $lines[$i].Replace($line,'hide=1')
+                ++$hidden
+            }
+            continue
+        }
+        if (!$line.StartsWith('label=')) { continue }
+        $label = $line.Substring(6)
+        if ($label -ceq $lens -and $name.EndsWith('@Aul2Box_Lens')) {
+            $lines[$i] = $lines[$i].Replace($line,"label=$deform")
+            ++$moved
+            continue
+        }
+        $engine = $label.Split('\')[0]
+        if ($engine -cnotin $plan.Plugins -or $label -ceq 'GfxCore') { continue }
+        if ($label -cne $engine -and !$keys.Contains($label)) { continue }
+        if ($name -ceq ($engine + '::Dispatch') -or
+            ($keys.Contains($name) -and ($name.StartsWith("$engine ") -or $name.StartsWith($engine + '_')))) {
+            $lines[$i] = $lines[$i].Replace($line,'label=GfxCore')
+            ++$moved
+        }
+    }
+    $updated = $lines -join ''
+    if ([string]::Equals($original,$updated,[StringComparison]::Ordinal)) { return }
+    if (Get-Process -Name aviutl2 -ErrorAction SilentlyContinue) {
+        Write-Warning 'Close AviUtl2 and rerun the installer to update the cached effect menu.'
+        return
+    }
+    $tmp = "$iniPath.$([guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllBytes($tmp,$utf8.GetBytes($updated))
+        if ((Test-IsReparsePoint $iniPath) -or
+            ![string]::Equals($original,$utf8.GetString([IO.File]::ReadAllBytes($iniPath)),[StringComparison]::Ordinal)) {
+            throw 'Menu cache changed during installation.'
+        }
+        [IO.File]::Replace($tmp,$iniPath,"$tmp.previous")
+        [IO.File]::Delete("$tmp.previous")
+    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    Write-Host "[Aul2Box] Updated $moved cached labels and hid $hidden legacy ExEdit entries."
 }
+Update-MenuCache
 
 Write-Host "Installation complete. Tracking $($owned.Count) entries in $DataDir."

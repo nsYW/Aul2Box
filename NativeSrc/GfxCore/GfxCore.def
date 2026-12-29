@@ -7,6 +7,8 @@ EXPORTS
     UninitializePlugin
     RegisterPlugin
     GfxCore_GetRenderAPI
+    GfxCore_CheckPlanV1
+    GfxCore_CompileImageCallV1
     GfxCore_DrawStandardV1
     GfxCore_FrameSurfaceV1
     GfxCore_RenderSurfaceV1

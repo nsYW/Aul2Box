@@ -16,3 +16,6 @@ EXPORTS
     Mesh3D_CompositeV1
     Mesh3D_FinishFrameV1
     Mesh3D_FinishScriptV1
+    Mesh3D_ScriptPoseV1
+    Mesh3D_ScriptPoseV2
+    Mesh3D_DrawScriptCameraV1

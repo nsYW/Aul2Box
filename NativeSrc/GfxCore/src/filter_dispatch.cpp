@@ -4,6 +4,9 @@
 #include "../../PublicSDK/aul2box_bus.hpp"
 #include "command_queue.hpp"
 #include "gpu_engine.hpp"
+#include "builtin_image.hpp"
+#include "builtin_geometry.hpp"
+#include "render_plan.hpp"
 #include "../../PublicSDK/gfxcore_render.hpp"
 #include <cstdint>
 #include <cwchar>
@@ -14,6 +17,7 @@
 //  3. GfxCore HDR Cinematic Post (Flagship Kawase Bloom + Customizable Film Halation + Complete Film Stock Emulation + AgX + 3D LUT)
 
 namespace gfxcore {
+bool draw_script_polys(FILTER_PROC_VIDEO*,const GpuCommand&);
 
 namespace {
 
@@ -80,6 +84,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     AU2_FILTER_TRY
     if (!video) return true;
     const wchar_t* text=g_disp_token_str.value;
+    if (text && !std::wcsncmp(text,L"plan1:",6))
+        return plan::execute(video,text+6);
     constexpr wchar_t prefix[]=L"present@";
     constexpr size_t prefix_len=sizeof(prefix)/sizeof(*prefix)-1;
     if (text && std::wcsncmp(text,prefix,prefix_len)==0)
@@ -99,6 +105,41 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
         return true;
     }
 
+    if (cmd.op==GpuOp::ScriptDraw) {
+        // A script can issue many draws with the same source. Keep it intact
+        // and only set draw_state in Lua on a matching successful receipt.
+        if (!video->param || !video->object || video->object->is_filter_object() ||
+            video->object->effect_layer!=video->object->layer ||
+            g_host_version.load(std::memory_order_relaxed)<2011800) return true;
+        const auto& a=cmd.draw;
+        auto v=*video;
+        auto m=*video->param;
+        v.param=&m;
+        m.x+=a.x; m.y+=a.y; m.z+=a.z;
+        m.rx+=a.rx; m.ry+=a.ry; m.rz+=a.rz;
+        m.sx*=a.zoom; m.sy*=a.zoom; m.sz*=a.zoom;
+        m.alpha*=a.alpha;
+        if (draw_script_polys(&v,cmd)) receipt.complete(true);
+        return true;
+    }
+    if (cmd.op==GpuOp::Canvas) {
+        if (g_gpu_engine->resize_canvas(video,cmd)) receipt.complete(true);
+        return true;
+    }
+    if (cmd.op==GpuOp::Blur || cmd.op==GpuOp::BlurFixed || cmd.op==GpuOp::LensBlur) {
+        if (g_gpu_engine->blur_image(video,cmd.border_x,cmd.border_y,cmd.op)) receipt.complete(true);
+        return true;
+    }
+    if (cmd.op==GpuOp::Geometry) {
+        if (dispatch_geometry(*g_gpu_engine,video,cmd)) receipt.complete(true);
+        return true;
+    }
+    if (cmd.op==GpuOp::Mosaic || cmd.op==GpuOp::ChannelShift ||
+        cmd.op==GpuOp::DirectionalBlur || cmd.op==GpuOp::RadialBlur) {
+        if (dispatch_pattern(*g_gpu_engine,video,cmd)) receipt.complete(true);
+        return true;
+    }
+
     if (cmd.op==GpuOp::ScriptShader) {
         // All results remain private until the last copy. A rejected pass
         // can still execute through Script2 with the original input.
@@ -111,16 +152,40 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
         return true;
     }
 
-    if (cmd.op==GpuOp::TileBatch || cmd.op==GpuOp::SpriteBatch) {
+    if (cmd.op==GpuOp::SpriteBatch || cmd.op==GpuOp::HostSpriteBatch) {
+        if (g_host_version.load(std::memory_order_relaxed)<2011500 ||
+            bool(cmd.colors)==bool(cmd.quads)) return true;
+        if (cmd.draw.owner) {
+            if (draw_script_polys(video,cmd)) {
+                sprite_draws.fetch_add(1,std::memory_order_relaxed);
+                receipt.complete(true);
+            } else sprite_fallbacks.fetch_add(1,std::memory_order_relaxed);
+            return true; // Only Lua may retry the original framebuffer draw.
+        }
+        if (cmd.op==GpuOp::SpriteBatch && g_gpu_engine->draw_sprites(video,cmd)) {
+            sprite_draws.fetch_add(1,std::memory_order_relaxed);
+            receipt.complete(true);
+            return true;
+        }
+        if (cmd.image || cmd.sprite_blend || cmd.sprite_sampler || cmd.sprite_cull) return true; // No write: retry the original Script2 draw once.
+        sprite_fallbacks.fetch_add(1,std::memory_order_relaxed);
+        if (!video->draw_poly_to_resource) return true;
+        const auto draw=video->draw_poly_to_resource;
+        if (cmd.colors) {
+            const auto type=cmd.triangles ? VERTEX_TYPE::TRIANGLE_COLOR : VERTEX_TYPE::QUAD_COLOR;
+            if (draw(L"tempbuffer",type,cmd.colors->data(),int(cmd.colors->size()),nullptr))
+                receipt.complete(true);
+        } else {
+            const auto type=cmd.triangles ? VERTEX_TYPE::TRIANGLE_TEXTURE : VERTEX_TYPE::QUAD_TEXTURE;
+            if (draw(L"tempbuffer",type,cmd.quads->data(),int(cmd.quads->size()),L"object"))
+                receipt.complete(true);
+        }
+        return true;
+    }
+    if (cmd.op==GpuOp::TileBatch) {
         if (!cmd.quads || cmd.quads->empty() || g_host_version.load(std::memory_order_relaxed)<2011500) return true;
         const int n=static_cast<int>(cmd.quads->size());
         const auto type=VERTEX_TYPE::QUAD_TEXTURE;
-        if (cmd.op==GpuOp::SpriteBatch) {
-            if (video->draw_poly_to_resource &&
-                video->draw_poly_to_resource(L"tempbuffer",type,cmd.quads->data(),n,L"object"))
-                receipt.complete(true);
-            return true;
-        }
         if (!video->draw_poly || (video->object && video->object->is_filter_object())) return true;
         if (!video->draw_poly(type,cmd.quads->data(),n,L"object")) return true;
         receipt.complete(true);

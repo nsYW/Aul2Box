@@ -2,7 +2,13 @@
 
 ## Unified API quick start
 
-Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 308 native registrations remain available.
+Use `B.common` for 24 common functions and `B.api` for 48 groups. Twelve groups also have direct shortcuts on `B`. Existing Lua functions and all 316 native registrations remain available.
+
+`local B = require("aul2box")` followed by `local obj = B.bind(obj)` routes supported `draw`, `drawpoly`, `effect`, `pixelshader` and `computeshader` calls through a local proxy. `B.unbind(obj)` returns the original object. Other scripts and the host VM remain unchanged. Unsupported inputs use the original method. A partial write raises an error to prevent a second draw.
+
+Bound scripts keep using `obj.draw(...)` and `obj.drawpoly(...)`. Single objects can draw to the framebuffer with group transforms and back-face culling when the camera and clipping are off. Set sampling on the bound object (`clip`, `clamp`, `loop`, `mirror` or `dot`). Pass `"force"` as the third blend argument to override a non-normal object blend. Script-level `obj.setoption("blend", ...)` supports 13 framebuffer modes and five additional temporary-buffer modes. Explicit draws can occur mid-chain and only set `draw_state` on a successful receipt. Call `obj.effect()` first to run downstream effects. Use `B.motion("batch", ...)` for batched tile motion. Lua’s `math` functions still run in the current runtime.
+
+With the camera active, Mesh3D handles single-object `obj.draw` and textured or vertex-colored `obj.drawpoly`. Billboard options 1, 2 and 3 cancel yaw, yaw and pitch, or all three camera angles. A single card or triangle can use the 13 framebuffer modes. Special blends also support front-facing flat batches, disjoint tiles and isolated batches at varying depths. A varying-depth batch accepts up to 128 triangles or 64 quads. If the projected triangles cannot overlap, they share one draw. Otherwise the GPU sorts the fragments at each pixel. As the camera orbits, ordinary coplanar cards on higher-numbered timeline layers stay in front. Later draws win on the same layer. Distinct depths still determine occlusion. The host handles split cards in nested groups when their depth order is uncertain. Colors at coplanar overlaps may differ from the host.
 
 Use each line independently in an image effect. Gaussian radius is the standard deviation in pixels. Directional blur takes degrees and pixels. Vortex strength is in degrees and radius is a percentage of half the image height. Zero strength leaves the image unchanged.
 
@@ -57,8 +63,8 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.composite` / `B.composite` | `laplacian`, `pigment`, `poisson`, `poisson_pixels`, `prepare_laplacian`, `prepare_roto`, `prepare_key`, `prepare_denoise`, `prepare_depth`, `prepare_flares` |
 | `B.api.color` / `B.color` | `from_hex`, `to_hex`, `mix`, `delta`, `kelvin`, `lab`, `lch`, `srgb_to_linear`, `linear_to_srgb`, `rgb_to_oklab`, `oklab_to_rgb`, `rgb_to_oklch`, `oklch_to_rgb`, `rgb_to_jzazbz`, `jzazbz_to_rgb`, `ciede2000`, `transfer` |
 | `B.api.noise` / `B.noise` | `texture`, `simplex2`, `simplex3`, `curl2`, `curl3`, `fbm`, `ridged2`, `ridged3`, `worley`, `blue_noise_2d`, `curl_noise_2d`, `curl_noise_3d`, `curl_noise_3d_batch`, `gabor_noise`, `perlin_worley`, `phasor_noise`, `simplex2s_2d`, `simplex2s_2d_batch`, `simplex2s_3d`, `simplex2s_3d_batch`, `simplex2s_4d`, `turb_jordan`, `turb_swiss`, `worley_smin` |
-| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier` |
-| `B.api.particle` / `B.particle` | `register`, `plexus`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
+| `B.api.motion` / `B.motion` | `ease`, `preset`, `bezier`, `time`, `remaining`, `publish`, `slot`, `delay`, `cubic_bezier`, `bezier_lut`, `batch` |
+| `B.api.particle` / `B.particle` | `register`, `plexus`, `links`, `flight`, `boids_batch`, `integrate`, `create`, `emit`, `field`, `clear_fields`, `collider`, `step`, `boids`, `sph`, `ribbons`, `sort`, `stats`, `hash`, `render`, `prepare`, `prepare_clouds`, `prepare_fire_smoke` |
 | `B.api.physics` / `B.physics` | `create`, `body`, `plane`, `joint`, `step`, `bodies`, `raycast`, `destroy` |
 | `B.api.scene` / `B.scene` | `create`, `light`, `mesh`, `primitive`, `camera`, `render`, `camera_view`, `draw`, `host_view` |
 | `B.api.material` / `B.material` | `set`, `bake`, `ibl`, `brdf` |
@@ -73,7 +79,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.flow` | `compute`, `sample`, `stats`, `warp`, `prepare_retime`, `prepare_blur`, `prepare_uv` |
 | `B.api.tracking` | `homography`, `ransac`, `align`, `phase`, `prepare`, `prepare_stabilizer`, `project` |
 | `B.api.transform` | `dual_quat`, `pga`, `batch`, `slerp`, `squad`, `quat`, `euler`, `rotate` |
-| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance` |
+| `B.api.curve` | `catmull`, `bezier`, `derivative`, `length`, `table`, `sample`, `hobby`, `create`, `distance`, `nurbs_arclen` |
 | `B.api.polygon` | `triangulate`, `clip`, `moments`, `geom_earcut`, `earcut_triangulate`, `cdt`, `boolean`, `voronoi`, `hull`, `offset`, `simplify`, `inset`, `orient2d`, `incircle`, `winding_2d`, `winding_3d` |
 | `B.api.shape` | `morph`, `hilbert`, `match`, `contour`, `svg`, `stroke`, `split`, `tiles`, `objects`, `prepare`, `prepare_svg`, `info` |
 | `B.api.text` | `msdf`, `outline`, `glyph`, `prepare`, `animate`, `glitch`, `beat` |
@@ -92,7 +98,7 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 | `B.api.fluid` | `create`, `inject`, `obstacle`, `step`, `export`, `stats`, `helmholtz`, `vortex`, `frame`, `prepare`, `gpu`, `reaction` |
 | `B.api.mpm` | `create`, `image`, `rect`, `clear`, `info`, `render`, `step`, `prepare` |
 | `B.api.xpbd` | `create`, `cloth`, `rigid`, `soft`, `fracture`, `vertices`, `body`, `hash`, `step` |
-| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `clear_vram` |
+| `B.api.gpu` | `dispatch`, `params`, `prepare_agx_spectral`, `prepare_jfa_sdf`, `prepare_kawase_bloom`, `prepare_kuwahara`, `prepare_radiance_cascades`, `prepare_spectrum`, `prepare_chain`, `prepare_quads`, `prepare_shader`, `prepare_builtin`, `clear_vram` |
 | `B.api.smart` | `inspect`, `prepare_anime4k`, `prepare_denoise`, `prepare_depth_relight`, `prepare_frame_interp`, `prepare_inpaint`, `prepare_matting` |
 | `B.api.fast` | `prepare_anime4k`, `prepare_cas`, `prepare_glow`, `prepare_outline`, `prepare_noise_grain`, `prepare_oklab_key` |
 | `B.api.metrics` | `histogram`, `stats`, `read`, `prepare`, `purge`, `time`, `alert`, `record` |
@@ -111,9 +117,9 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
 >
 > Complete developer reference for **Aul2Box (`_Aul2Box_AviUtl2`)**, covering all four canonical programming interfaces:
 > 1. **`Script/aul2box.lua`** (`local B = require("aul2box")`) — Full **25-section / 271 top-level symbol** LuaJIT 2.1 library including zero-GC `B.opt`, `B.bus`, `B.caps`, `B.harmony`, `B.utf8`, `B.time`, `B.poly`, and the complete 2D math/Bezier/SDF/spectral/layout/native suite (`B.vec2`, `B.mat2d`, `B.mat3`, `B.aabb2`/`B.obb2`/`B.rect`, `B.bezier2`, `B.hobby_curve`, `B.sdf`, `B.mixbox`, `B.oklch_gamut_clip`, `B.blend2d`, `B.layout2d`, `B.geom2d_extra`, `B.phys2d`)
-> 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **211** C++20/AVX2 native script exports (`183` core + `28` 2D vector/vision/physics/generation)
-> 3. **`Script/@Aul2Box_Shader.anm2`** — All **11 `--hidemenu` sections / 58 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
-> 4. **All 9 `.aux2` Native Plugins** — All **87** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
+> 2. **`Script/aul2box_core.mod2`** (`obj.module("aul2box_core")`) — All **220** C++20/AVX2 native script exports
+> 3. **`Script/@Aul2Box_Shader.anm2`** — All **12 `--hidemenu` sections / 73 embedded HLSL 5.0 shaders** (including `@SDF_IQ2D`) with exact per-float `cbuffer constant0` layouts
+> 4. **All 9 `.aux2` Native Plugins** — All **96** `obj.module(...)` exports, zero-copy `::Dispatch` protocol, **`NativeSrc/PublicSDK/aul2box_bus.hpp` v2.0**, and **`NativeSrc/PublicSDK/d3d11_state_guard.hpp`**
 
 ---
 
@@ -142,9 +148,9 @@ local u = B.motion("preset", 3, t, 0, 1, 1)
   - [1.20 2D Automatic Motion-Graphics Layout Engine (`B.layout2d`)](#120-2d-automatic-motion-graphics-layout-engine-blayout2d)
   - [1.21 2D Visibility Polygon, Truchet, Penrose Tiling & Secondary Motion (`B.geom2d_extra`)](#121-2d-visibility-polygon-truchet-penrose-tiling--secondary-motion-bgeom2d_extra)
   - [1.22 Unified 2D Native Core Wrappers (`B.phys2d`, 2D CV/IK/AI/Gen) & `@SDF_IQ2D` GPU Dispatch](#122-unified-2d-native-core-wrappers-bphys2d-2d-cvikaigen--sdf_iq2d-gpu-dispatch)
-- [Section 2 — `obj.module("aul2box_core")` All 211 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-211-c20avx2-native-exports)
-- [Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-58-embedded-hlsl-50-shaders)
-- [Section 4 — All 9 `.aux2` Plugin Bridges (87 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-87-exports-aul2box_bushpp-v20--d3d11stateguard)
+- [Section 2 — `obj.module("aul2box_core")` All 220 C++20/AVX2 Native Exports](#section-2--objmoduleaul2box_core-all-220-c20avx2-native-exports)
+- [Section 3 — `@Aul2Box_Shader.anm2` All 73 Embedded HLSL 5.0 Shaders](#section-3--aul2box_shaderanm2-all-73-embedded-hlsl-50-shaders)
+- [Section 4 — All 9 `.aux2` Plugin Bridges (96 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`](#section-4--all-9-aux2-plugin-bridges-96-exports-aul2box_bushpp-v20--d3d11stateguard)
 
 ---
 
@@ -708,7 +714,7 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 
 ---
 
-## Section 2 — `obj.module("aul2box_core")` All 211 C++20/AVX2 Native Exports
+## Section 2 — `obj.module("aul2box_core")` All 220 C++20/AVX2 Native Exports
 
 `Script\aul2box_core.mod2` is an official `module2.h` x64 native module linking **zero** Lua DLL symbols (`RequiredVersion() == 2003500`, identical behavior under LuaJIT 2.1 and Lua 5.1). Acquire via `local core = obj.module("aul2box_core")` or `local core = B.core()`.
 
@@ -1028,12 +1034,53 @@ Automatically delegates to `aul2box_core.mod2` when available, with graceful pur
 | 209 | `crowd2d_orca_step` | `(agents_arr, dt=1/60, radius=10, max_speed=100, tau=2.0)` | `double[] new_vels_xy`; multithreaded ORCA (Optimal Reciprocal Collision Avoidance) half-plane LP velocity step |
 | 210 | `blue_noise_2d` | `(size=32, seed=0)` | `double[size*size]`; Ulichney Void-and-Cluster toroidal 2D blue-noise threshold map (`size ∈ [4,128]`) |
 | 211 | `wfc_2d` | `(gw=16, gh=16, preset="pipes"\|0..4, seed=0)` | `int[gw*gh]`; Shannon-entropy Wave Function Collapse tile solver (`"pipes"`/`"circuit"`/`"maze"`/`"dungeon"`/`"island"`) |
+| 212 | `palette_quantize` | `(rgba,w,h,count,median,apply,fixed,refine)` | `rgb24[]` |
+| 213 | `classic_filter` | `(rgba,w,h,op,...,compat)` | `bool`, `op=0..10` |
+| 214 | `vm_bezier_lut` | `(x1,y1,x2,y2,n)` | `y[1..n]` · `B.motion("bezier_lut",...)` |
+| 215 | `vm_nurbs_arclen` | `(xyzw,degree,n)` | `s[1..n]` · `B.api.curve("nurbs_arclen",...)` |
+| 216 | `proximity_links` | `(xyz,radius,limit)` | `{i,j,weight,...}` · `B.particle("links",...)` |
+| 217 | `vm_particle_flight` | `(count,seed,w,h,depth,travel,path,columns,sx,sy)` | `B.particle("flight",...)` |
+| 218 | `vm_motion_batch` | `(cols,rows,order,seed,progress,delay,mode,id,x1,y1,x2,y2)` | `B.motion("batch",...)` → `number[]` / `false` |
+| 219 | `vm_boids_step` | `(px,py,pz,vx,vy,vz,steps,dt,radius,separation,alignment,cohesion,speed,hw,hh,hd)` | `B.particle("boids_batch",...)` 6 equal arrays of 1–2000 values each, 1–90 steps. Returns flat X/Y/Z/VX/VY/VZ planes or `false` to retry in Lua. |
+| 220 | `vm_particle_integrate` | `(emitter[16],forces[7/9],jitter[4],collider?[14],attractor?,path?)` | `B.particle("integrate",...)` Batch of 1–3000 candidates. Each returns 18 values, or 22 with the collision array. Age −1 denotes an inactive candidate. Optional force entries 8 and 9 specify curl strength (0–1200, enabled above 0.1) and frequency (0.0005–0.1) together. Requires deferred output, seed ≤ 2147483647 and native curl support. Retry in Lua on `false`. |
+
+The emitter uses a private VM for batches of at least 32 candidates. It preserves the ParticleFX GPU path. Stateful modifiers, trails and curl fields use the previous simulation path. Angles are radians and times are seconds. Set `rate=0` for one burst. Set `standaloneCount=0` for deferred output.
+
+```lua
+emitter = {firstId, count, seed, burst, time, rate, life, stagger, shape, radius,
+           direction, spread, speed, width, height, standaloneCount}
+forces  = {accel, gravity, windX, windY, windZ, drag, swirl}
+jitter  = {speedJitter, lifeJitter, gravityJitter, windJitter}  -- [0, 1]
+packed  = B.particle("integrate", emitter, forces, jitter)
+-- [age, life, u1..u6, j0..j3, x, y, z, vx, vy, vz] x count
+```
+
+For deferred output you can append a fourth array. Set unused widths and radii to zero. Sphere types 0–3 select exterior, interior, upper and lower hemisphere. Each result then has 22 fields. The last four give the position and age at first impact, with age −1 for no impact.
+
+```lua
+collider = {floorOn, floorY, wallWidth, boxHeight, boxDepth, sphereRadius, sphereType,
+            restitution, friction, scatter, centerX, centerY, centerZ, dynamicRadius}
+packed = B.particle("integrate", emitter, forces, jitter, collider)
+-- [age, life, u1..u6, j0..j3, x, y, z, vx, vy, vz, hitX, hitY, hitZ, hitAge] x count
+```
+
+To add an attractor or a source path, skip earlier optional arrays with `{}`. Append XYZ triples for up to 6 attractor points and up to 16 path points. Tours 0–3 use the fixed target, nearest target, particle ID or particle age. Shapes 0–5 are grid, sphere, ring, line, spiral and heart. A polyline of two or more points overrides the shape. Without a collider each result still has 18 values.
+
+```lua
+attractor = {strength, radius, targetX, targetY, targetZ, captureRadius, tour,
+             killOnArrival, stopOnArrival, ax1, ay1, az1, ax2, ay2, az2}
+path = {shape, radius, columns, rows, layers, offsetX, offsetY, hollow, polar,
+        dualCone, elevation, verticalSpread, x1, y1, z1, x2, y2, z2}
+packed = B.particle("integrate", emitter, forces, jitter, {}, attractor, path)
+```
+
+The flight function returns flat point records. With zero columns each record holds X, Y, Z, U, V and hue. A positive column count selects grid motion and returns only X, Y and Z. Paths 0, 1 and 2 select bounce, wrap and fly-through.
 
 ---
 
-## Section 3 — `@Aul2Box_Shader.anm2` All 58 Embedded HLSL 5.0 Shaders
+## Section 3 — `@Aul2Box_Shader.anm2` All 73 Embedded HLSL 5.0 Shaders
 
-`Script/@Aul2Box_Shader.anm2` contains **11 `--hidemenu` sections and 58 HLSL 5.0 pixel shaders** (part of **331** total embedded HLSL 5.0 shaders across all 39 Script2 files: **326** `ps_5_0` + **5** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
+`Script/@Aul2Box_Shader.anm2` contains **12 `--hidemenu` sections and 74 HLSL 5.0 shaders** (part of **356** total embedded HLSL 5.0 shaders across all 42 Script2 files: **342** `ps_5_0` + **14** `cs_5_0`) compiled cleanly under `fxc.exe /WX /Ges /O3`, operating in AviUtl2's native FP16 premultiplied-alpha pipeline with IEEE-754 finiteness guards.
 
 **Cross-Script Invocation Syntax**:
 ```lua
@@ -1154,7 +1201,7 @@ obj.pixelshader(
 | 52 | `inertial_shake_blur@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] dx`, `[3] dy`, `[4] rotRad`, `[5] zoom`, `[6] velX`, `[7] velY`, `[8] velRot`, `[9] shutter`, `[10] wrapMode`, `[11] frameIdx` |
 | 53 | `ntsc_vhs_yiq@FrontierVFX@Aul2Box_Shader` | `t0`: `srcTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] time`, `[3] chromaBlur`, `[4] crosstalk`, `[5] headSwitch`, `[6] trackNoise`, `[7] scanlines` |
 
-### 3.11 `@SDF_IQ2D` (5 — Analytic IQ 2D SDF Primitives, CSG, Mixbox Spectral Blend, Guided Filter & Lit Page Curl)
+### 3.11 `@SDF_IQ2D` (6 — Analytic IQ 2D SDF Primitives, CSG, Mixbox Spectral Blend, Guided Filter & Lit Page Curl)
 
 | # | Qualified Shader Name | Textures (`t*`) / Sampler (`s*`) | `cbuffer constant0` Per-Float Layout (`[0..N-1]`) |
 |---:|---|---|---|
@@ -1163,10 +1210,25 @@ obj.pixelshader(
 | 56 | `mixbox_spectral_blend@SDF_IQ2D@Aul2Box_Shader` | `t0`: `texA`, `t1`: `texB` / `s0`: `smp` | `[0] mixFactor`, `[1] useTexB`, `[2] gradMode`, `[3] gradAngle`, `[4..6] tintRGB`, `[7..9] tint2RGB`, `[10] strength`, `[11] pad0` |
 | 57 | `guided_filter_2d_ps@SDF_IQ2D@Aul2Box_Shader` | `t0`: `srcTex`, `t1`: `guideTex` / `s0`: `smp` | `[0] w`, `[1] h`, `[2] radius` (`1..32`), `[3] eps`, `[4] useGuide`, `[5] strength`, `[6] lumaOnly`, `[7] pad0` |
 | 58 | `page_curl_lit@SDF_IQ2D@Aul2Box_Shader` | `t0`: `frontTex`, `t1`: `backTex` / `s0`: `smp` | `[0] width`, `[1] height`, `[2] progress`, `[3] angleRad`, `[4] radiusPx`, `[5] backTint`, `[6] shadowStr`, `[7] specStr`, `[8] useBackTex`, `[9] lightAzim`, `[10] lightElev`, `[11] roughness`, `[12] ambientStr`, `[13..15] backRGB` |
+| 59 | `aul2_builtin_color@SDF_IQ2D@Aul2Box_Shader` | `t0` → `src` | `[0..2] value`, `[3] mode` (0 RGB, 1 RGB + Y, 2 ΔY, 3 gain) |
+| 60 | `aul2_builtin_mosaic@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `tileSize` |
+| 61 | `aul2_builtin_shift@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `delta.xy, padding.xy, pairIndex` |
+| 62 | `aul2_builtin_radial@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `strength, samples, padding.xy, reserved.xy, firstGroupY` |
+| 63 | `aul2_builtin_direction@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `sampleStep.xy, padding.xy, radius, signedRun, firstGroupY` |
+| 64 | `aul2_builtin_mask@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `t0 × t1.a` |
+| 65 | `aul2_builtin_geometry@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `outputHeight` |
+| 66 | `aul2_builtin_polar@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `outerRadius, centerWidth` |
+| 67 | `aul2_builtin_gradient@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `firstStop, lastStop, centerY, span` |
+| 68 | `aul2_builtin_bevel@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `direction, width, gain` |
+| 69 | `aul2_builtin_raster@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `wavelength, phase, amplitude` |
+| 70 | `aul2_builtin_ripple@SDF_IQ2D@Aul2Box_Shader` | `ps_5_0` | `center, wavelength, height, travel` |
+| 71 | `aul2_builtin_lens_prefix@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `dimensions, samplePitch, diameter` |
+| 72 | `aul2_builtin_lens@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `radius, batches, firstGroupY, norm, samplePitch, diameter, reserved, spans[254]` |
+| 73 | `aul2_builtin_lens_reduce@SDF_IQ2D@Aul2Box_Shader` | `cs_5_0` | `dimensions, samplePitch` |
 
 ---
 
-## Section 4 — All 9 `.aux2` Plugin Bridges (87 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
+## Section 4 — All 9 `.aux2` Plugin Bridges (96 Exports), `aul2box_bus.hpp` v2.0 & `D3D11StateGuard`
 
 ### 4.1 Two-Stage Zero-Copy `::Dispatch` Pattern
 
@@ -1193,7 +1255,7 @@ end
 
 ---
 
-### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (87 Exports)
+### 4.2 Complete `obj.module(...)` Export Index for All 9 `.aux2` Plugins (96 Exports)
 
 All eight GPU modules also export `dispatch_status(token)`. Query it immediately after `obj.effect`. Values 0, 1, 2 and 3 mean unknown, submitted, unavailable and possibly partially written. Avoid applying the effect twice after status 3. GfxCore_GPU also exposes `fluid_frame(id, width, height, paired, multigrid=false)`, returning the last simulated frame or −1 for a cold state.
 
@@ -1238,7 +1300,31 @@ All eight GPU modules also export `dispatch_status(token)`. Query it immediately
 | `clear_cache()` | `int freed_kb`; clears flow/SVGF history and transient pools |
 | `get_capabilities()` | `table { api_version, shader_count, vram_budget_mb, vram_used_kb, has_hidemenu, has_anchor_handle, has_optical_flow, has_mesh3d_depth, has_smartfx_depth, host_version, has_catseye_bokeh, has_smartvector, has_laplacian_blend }` |
 
-#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (16 exports, dispatch `GfxCore::Dispatch`)
+#### 3. `obj.module("GfxCore_GPU")` — `GfxCore.aux2` (17 exports, dispatch `GfxCore::Dispatch`)
+
+`prepare_builtin(kind, a, b, ...) → token`
+
+Use `B.render.effect(obj, name, ...)` in scripts. GfxCore accepts symmetric transparent padding (0) and cropping (1) with integer horizontal and vertical margins per side. Mode 2 takes RGB24 and a preserve-luminance flag (0 or 1). Mode 3 takes brightness (0–200) and zero. Mode 4 takes equal luminance and saturation values (0–200).
+
+Blur with expanded or fixed bounds (5/6), diagonal clipping by Y or angle (7/8), edge blur (9), mosaic (10), six channel shifts (11–16), directional blur (17), horizontal mirror seam (18), centered circular mask (19), polar coordinates (20), centered radial blur (21). The mask uses host circle coverage. Mode 13 of `prepare_quads` draws one transformed image into the temporary buffer. The legacy 20-number rows take pixel UVs, while five-number vertices take normalized UVs.
+
+For a supported host call, use the original effect name with the bound object. Raw forms for lens blur, gradient, bevel, raster and ripple follow in that order. A gradient stop of −1 preserves the input color. Time is the object clock in seconds. Random and vertical raster operations use the host.
+
+Choose one form per call. The low-level function returns a token for `B.render.submit(obj, "gfx", gfx, token)`. Prefer the bound `obj.effect` to check the receipt and handle fallback. The supported lens blur radius is 0–100.
+
+```text
+gfx.prepare_builtin(22, radius, 0)
+gfx.prepare_builtin(23, color1, color2, centerY, width)
+gfx.prepare_builtin(24, width, angle, height)
+gfx.prepare_builtin(25, amplitude, wavelength, cycle, obj.time)
+gfx.prepare_builtin(26, wavelength, height, speed, centerX, centerY, obj.time)
+```
+
+`prepare_quads(9, data, w, h, 0, 0, 0) → token`
+
+`B.render.sprites(obj, vertices, alpha)` accepts 1–4096 ordered quads using one source texture, a scalar or per-quad opacity, and normal blending in `tempbuffer` with culling and billboard disabled. Mode 9 packs each vertex as `x,y,z,u,v,alpha`. Check `sprite_draws` and `sprite_fallbacks` in `get_capabilities()` for GPU submissions and host drawing.
+
+Use `B.render.drawpoly(obj, vertices, arity, alpha)` for ordinary offscreen polygons with up to 16384 vertices per batch. Modes 10 and 11 take colored quads and triangles with straight RGB in `x,y,z,r,g,b,a` order. Mode 12 takes textured triangles in the mode 9 format. Set argument five of `prepare_quads` to 1 to test SDK drawing.
 
 `prepare_shader(name, target, sources, constants, sampler, x, y, z) → token`
 

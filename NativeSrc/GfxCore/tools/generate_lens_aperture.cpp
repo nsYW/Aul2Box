@@ -1,0 +1,128 @@
+// Offline geometry generator. From an x64 Visual Studio developer prompt:
+// cl /EHsc /O2 /std:c++17 generate_lens_aperture.cpp d2d1.lib d3d11.lib
+// generate_lens_aperture.exe ../src/lens_contour.hpp
+// No host, project, test images or GPU readbacks are needed at runtime.
+#define NOMINMAX
+#include <d2d1.h>
+#include <d3d11.h>
+#include <wrl/client.h>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+
+static void check(HRESULT result) {
+    if (FAILED(result)) throw std::runtime_error("Could not rasterize aperture");
+}
+
+// Six cubic arcs, with matched tangent and the exact midpoint on each arc.
+// Rasterizing the whole closed path preserves subpixel coverage at the joins.
+static ComPtr<ID2D1PathGeometry> circle(ID2D1Factory* factory, double r) {
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    check(factory->CreatePathGeometry(&path));
+    check(path->Open(&sink));
+    constexpr double step=3.14159265358979323846/3;
+    const double tangent=4./3.*std::tan(step/4);
+    const auto point=[&](int i,double t) {
+        const double a=(i%6)*step,c=std::cos(a),s=std::sin(a);
+        // Arc endpoints at 240 and 300 degrees straddle a subpixel tie.
+        // Use explicit single-precision directions there so the generating
+        // compiler's trig library cannot change which half-open edge owns it.
+        float x=float(.5+r*(1+c-s*t));
+        if (t==0 && (i==4 || i==5)) {
+            const float dx=i==4 ? std::nextafter(-.5f,0.f)
+                                : std::nextafter(std::nextafter(.5f,1.f),1.f);
+            const float displ=float(r)*dx;
+            x=float(.5+r)+displ;
+        }
+        return D2D1::Point2F(x,float(.5+r*(1+s+c*t)));
+    };
+    sink->BeginFigure(point(0,0),D2D1_FIGURE_BEGIN_FILLED);
+    for (int j=0;j<6;++j)
+        sink->AddBezier(D2D1::BezierSegment(point(j,tangent),point(j+1,-tangent),point(j+1,0)));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    check(sink->Close());
+    return path;
+}
+
+static std::vector<unsigned> contour(ID3D11Device* device,ID3D11DeviceContext* ctx,
+                                     ID2D1Factory* factory,int diameter) {
+    const int size=diameter+1;
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width=d.Height=UINT(size);
+    d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+    d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+    d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+    ComPtr<ID3D11Texture2D> tex,read;
+    check(device->CreateTexture2D(&d,nullptr,&tex));
+    d.BindFlags=0;
+    d.Usage=D3D11_USAGE_STAGING;
+    d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    check(device->CreateTexture2D(&d,nullptr,&read));
+    ComPtr<IDXGISurface> surface;
+    check(tex.As(&surface));
+    const auto prop=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96.f,96.f);
+    ComPtr<ID2D1RenderTarget> target;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    check(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),prop,&target));
+    check(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&brush));
+    auto path=circle(factory,.5*diameter);
+    target->BeginDraw();
+    target->Clear();
+    target->FillGeometry(path.Get(),brush.Get());
+    check(target->EndDraw());
+    ctx->CopyResource(read.Get(),tex.Get());
+    D3D11_MAPPED_SUBRESOURCE data{};
+    check(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&data));
+    std::vector<unsigned> edge;
+    const int outer=(diameter+2)*(diameter+2),inner=(diameter-2)*(diameter-2);
+    for (int y=0;y<size;++y) {
+        // Convert the aperture's vertical axis to texture coordinates.
+        const auto* row=static_cast<const unsigned char*>(data.pData)+(diameter-y)*data.RowPitch;
+        for (int x=0;x<size;++x) {
+            const int u=2*x-diameter,v=2*y-diameter,d2=u*u+v*v;
+            const unsigned alpha=row[4*x+3];
+            if (d2>=inner && d2<=outer) edge.push_back(alpha);
+            else if (alpha!=(d2<inner ? 255u : 0u))
+                throw std::runtime_error("Unexpected coverage outside lens contour");
+        }
+    }
+    ctx->Unmap(read.Get(),0);
+    return edge;
+}
+
+int wmain(int argc,wchar_t** argv) {
+    if (argc!=2) return 2;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> ctx;
+    check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&ctx));
+    ComPtr<ID2D1Factory> factory;
+    check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
+    std::vector<std::vector<unsigned>> edges;
+    // At pitch s the largest radius is 40*s-1, so (2*r+1)/s stays below 80.
+    for (int d=2;d<=79;++d) edges.push_back(contour(device.Get(),ctx.Get(),factory.Get(),d));
+    std::ofstream out(argv[1],std::ios::binary);
+    out.exceptions(std::ios::failbit|std::ios::badbit);
+    out<<"// Generated by tools/generate_lens_aperture.cpp. Unit-width annulus only.\n"
+          "#pragma once\n#include <cstdint>\n\nnamespace gfxcore::lens {\n"
+          "inline constexpr uint16_t offsets[]={0";
+    size_t total=0;
+    for (auto& edge:edges) out<<","<<(total+=edge.size());
+    out<<"};\ninline constexpr uint8_t contour[]={\n";
+    for (size_t i=0;i<edges.size();++i) {
+        out<<"    // Diameter "<<i+2<<"\n";
+        size_t column=0;
+        for (auto v:edges[i]) {
+            if (column==0) out<<"    ";
+            out<<v<<",";
+            if (++column==24) {out<<"\n";column=0;}
+        }
+        if (column) out<<"\n";
+    }
+    out<<"};\n}\n";
+}

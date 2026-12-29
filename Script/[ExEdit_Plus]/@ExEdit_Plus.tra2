@@ -1,4 +1,5 @@
 @補間移動
+--hidemenu
 --label:Aul2Box\定番効果
 --speed:0,0
 local math_modf = math.modf
@@ -77,6 +78,7 @@ local b = 3 * dx12 - 2 * m1 - m2
 return ((a * ratio + b) * ratio + m1) * ratio + x1
 
 @回転
+--hidemenu
 --label:Aul2Box\定番効果
 --twopoint
 --param:100

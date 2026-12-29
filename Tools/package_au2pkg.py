@@ -145,7 +145,7 @@ def collect_repo_stats(repo_root: Path) -> RepoStats:
                 stats.shader_hub_count = hlsl_cnt
                 continue
 
-            u_sec, _ = count_sections_in_script(sf)
+            u_sec, hidden = count_sections_in_script(sf)
             stats.user_script_files += 1
             stats.user_sections += u_sec
             folder = rel.parts[0] if len(rel.parts) > 1 else ""
@@ -154,7 +154,7 @@ def collect_repo_stats(repo_root: Path) -> RepoStats:
                 stats.pack_sections += u_sec
             elif folder == "[ExEdit_Plus]":
                 stats.exedit_files += 1
-                stats.exedit_sections += u_sec
+                stats.exedit_sections += hidden
             elif folder.startswith("[") and folder.endswith("]"):
                 stats.companion_scripts += 1
 
@@ -391,13 +391,13 @@ def build_tier(
 
             pkg_name = (
                 f"Aul2Box Core {version} — Unified Library, {stats.pack_bundles} Pack Suites "
-                f"({stats.pack_sections} @) & ExEdit Plus"
+                f"({stats.pack_sections} @) & legacy project support"
             )
             pkg_info = (
                 f"Aul2Box Core {version} — aul2box.lua + aul2box_core.mod2 + @Aul2Box_Shader.anm2 "
                 f"({stats.shader_hub_count} HLSL) + GfxCore.aux2 ({gfxcore_dxbc} DXBC) + "
                 f"{stats.pack_bundles} [Aul2Box_Pack] ({stats.pack_sections} @) + "
-                f"{stats.exedit_files} [ExEdit_Plus] ({stats.exedit_sections} @) + 4-lang .aul2"
+                f"{stats.exedit_files} [ExEdit_Plus] ({stats.exedit_sections} hidden) + 4-lang .aul2"
             )
             pkg_txt = (
                 f"Aul2Box Core {version} — Unified Script2 & Native Core Distribution\n"
@@ -408,8 +408,8 @@ def build_tier(
                 f"- Plugin/GfxCore/GfxCore.aux2 ({gfxcore_dxbc} precompiled DXBC shaders, zero-copy HDR D3D11 engine)\n"
                 f"- Script/[Aul2Box_Pack]/*: All {stats.pack_bundles} @Aul2Box_* unified suites "
                 f"({stats.pack_sections} @ sub-scripts across all 5 AviUtl2 categories)\n"
-                f"- Script/[ExEdit_Plus]/*: {stats.exedit_files} classic ExEdit companion suites "
-                f"({stats.exedit_sections} sub-scripts)\n"
+                f"- Script/[ExEdit_Plus]/*: {stats.exedit_files} legacy ExEdit project bundles "
+                f"({stats.exedit_sections} hidden scripts)\n"
                 f"- Language/{{Default,English,简体中文,한국어}}.{{GfxCore,Aul2Box_Pack,ExEdit_Plus}}.aul2\n"
             )
 
@@ -496,7 +496,7 @@ def build_tier(
                 f"2. Unified Script/aul2box.lua + Script/@Aul2Box_Shader.anm2 ({stats.shader_hub_count} HLSL 5.0 shaders)\n"
                 f"3. All {stats.user_script_files} user scripts ({stats.user_sections} selectable items): "
                 f"{stats.pack_bundles} [Aul2Box_Pack] ({stats.pack_sections} @) + "
-                f"{stats.exedit_files} [ExEdit_Plus] ({stats.exedit_sections} @) + "
+                f"{stats.exedit_files} [ExEdit_Plus] ({stats.exedit_sections} hidden) + "
                 f"{stats.companion_scripts} plugin companions "
                 f"({stats.total_embedded_hlsl} embedded HLSL 5.0 shaders total)\n"
                 f"4. All {stats.aul2_count} .aul2 language packs (Default / English / 简体中文 / 한국어)\n"

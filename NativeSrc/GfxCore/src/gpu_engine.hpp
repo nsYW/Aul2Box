@@ -3,6 +3,7 @@
 
 #include "common_gfxcore.hpp"
 #include <d3d11_1.h>
+#include <DirectXMath.h>
 #include "command_queue.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
 
@@ -27,10 +28,14 @@ class GpuEngine {
 public:
     static constexpr int      kMaxLutSlots       = 16;
     static constexpr size_t   kMaxFluidSims      = 16;
-    static constexpr uint32_t kShaderCount       = 13;
+    static constexpr uint32_t kShaderCount       = 17;
     static constexpr uint32_t kDynamicCbBytes    = 4096;
 
     bool execute_script(FILTER_PROC_VIDEO* video, const ScriptShader& pass, const GfxCorePassV1* raw=nullptr);
+    bool draw_sprites(FILTER_PROC_VIDEO* video, const GpuCommand& cmd, const OBJECT_IMAGE_PARAM* pose=nullptr,
+                      const DirectX::XMFLOAT4X4* group=nullptr,unsigned output_blend=0);
+    bool blur_image(FILTER_PROC_VIDEO* video, int rx, int ry, GpuOp op, const GpuCommand* glow=nullptr);
+    inline bool resize_canvas(FILTER_PROC_VIDEO* video, const GpuCommand& cmd);
     GpuEngine() = default;
     ~GpuEngine() = default; // shutdown() MUST be called explicitly from UninitializePlugin()!
 
@@ -55,6 +60,8 @@ public:
     bool     get_aov_meta(uint32_t channel_id, Aul2AovMeta* out_meta) const noexcept;
 
 private:
+    bool run_lens(ID3D11Device*,ID3D11DeviceContext*,ID3D11ShaderResourceView*,
+                  ID3D11Texture2D*,const D3D11_TEXTURE2D_DESC&,int radius);
     struct PoolTexture {
         Microsoft::WRL::ComPtr<ID3D11Texture2D>           tex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>  srv;
@@ -245,13 +252,23 @@ private:
         ID3D11ShaderResourceView* hal_inner_srv = nullptr,
         ID3D11ShaderResourceView* hal_outer_srv = nullptr);
 
+    void ensure_script_scope_locked(ID3D11Device* dev);
+    bool ensure_sampler_locked(ID3D11Device* dev,UINT index);
+    bool ensure_sprite_buffers_locked(ID3D11Device* dev, bool colored, bool triangles, unsigned blend);
+
     struct ScriptState {
         // Keep the private binding state only. Never retain a host context
         // or any host texture between invocations. Reset on device change.
         bool tried_isolation=false;
         Microsoft::WRL::ComPtr<ID3DDeviceContextState> isolated;
         Microsoft::WRL::ComPtr<ID3D11VertexShader> vertex;
-        Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster;
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> sprite_vs;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> sprite_ps[2];
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> sprite_layout[2];
+        Microsoft::WRL::ComPtr<ID3D11BlendState> sprite_over[6];
+        Microsoft::WRL::ComPtr<ID3D11Buffer> sprite_vb,sprite_ib;
+        Microsoft::WRL::ComPtr<ID3D11ComputeShader> blur;
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster,backface;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> samplers[6];
         std::unordered_map<int,Microsoft::WRL::ComPtr<ID3D11PixelShader>> pixel;
         std::unordered_map<int,Microsoft::WRL::ComPtr<ID3D11ComputeShader>> compute;

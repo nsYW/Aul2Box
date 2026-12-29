@@ -51,3 +51,39 @@ $null = [IO.Directory]::CreateDirectory((Split-Path $dll -Parent))
 & $installer -TargetDir $root -Uninstall
 if ([IO.File]::ReadAllText($dll) -ne 'private') { throw 'Missing-manifest uninstall touched a local file' }
 Write-Host 'PASS interrupted install recovery and missing manifest'
+
+# Upgrade old effect labels in place, including companion labels with subfolders.
+# This fixture also guards against rewriting other settings or custom folders.
+$root = Join-Path ([IO.Path]::GetTempPath()) ("aul2-menu-" + [guid]::NewGuid())
+[void][IO.Directory]::CreateDirectory($root)
+$ini = Join-Path $root 'aviutl2.ini'
+$classic = 'Aul2Box\' + (-join [char[]]@(0x5B9A,0x756A,0x52B9,0x679C))
+$rotation = -join [char[]]@(0x56DE,0x8EE2)
+$old = @(
+    '[Effect.ColorIO_ACES]', 'label=ColorIO\Color', 'hide=0', 'order=509',
+    '[Effect.CompKit Flow Retime & Datamosh]', 'label=CompKit', 'hide=1',
+    '[Effect.PerfOpt Fast Blur]', 'label=PerfOpt', 'hide=0',
+    '[Effect.AudioKit Spectral De-Noise]', 'label=AudioKit',
+    '[Effect.TextVec::Dispatch]', 'label=TextVec',
+    "[Movement.$rotation@ExEdit_Plus]", 'label=ExEdit_Plus', 'hide=0', 'order=257',
+    '[Effect.Other]', 'label=PerfOpt', 'hide=0',
+    '[Effect.SmartFX Local]', 'label=SmartFX',
+    '[Effect.ColorIO GPU Scopes]', 'label=ColorIO\Personal',
+    '[Input.ColorIO_ACES]', 'label=ColorIO'
+)
+$expected = $old.Clone()
+foreach ($i in 1,5,8,11,13) { $expected[$i] = 'label=GfxCore' }
+$expected[15] = "label=$classic"
+$expected[16] = 'hide=1'
+$utf8 = [Text.UTF8Encoding]::new($true)
+[IO.File]::WriteAllText($ini,($old -join [Environment]::NewLine),$utf8)
+foreach ($pass in 1,2) {
+    & $installer -TargetDir $root -Tier Complete -NoBackup
+    $bytes = [IO.File]::ReadAllBytes($ini)
+    if ($utf8.GetString($bytes) -cne ([string][char]0xFEFF + ($expected -join [Environment]::NewLine))) {
+        throw "Menu migration failed on pass $pass"
+    }
+}
+& $installer -TargetDir $root -Uninstall
+if (![IO.File]::Exists($ini)) { throw 'Uninstall deleted host menu settings' }
+Write-Host 'PASS menu migration, repeated upgrades, user folders, visibility, order and encoding'

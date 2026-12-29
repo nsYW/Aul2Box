@@ -60,6 +60,8 @@
 --track@g_post_lut_strength:LUT Strength,0.0,1.0,0.0,0.01
 --hide@g_post_lut_strength:pipeline==0
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 if pipeline ~= 1 then
     obj.effect("GfxCore HDR Radiance GI",
         "GI Intensity", g_rc_gi_intensity,

@@ -159,6 +159,7 @@ float4 ps_neon_outline(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targ
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
@@ -673,6 +674,8 @@ end
 --track@rot_z:Z回転,-360,360,0,0.5
 --trackgroup@rot_x,rot_y,rot_z:回転角
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
     local ok, mod = pcall(require, "aul2box")
@@ -791,6 +794,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
@@ -1087,6 +1092,8 @@ end
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local G = package and package.loaded and package.loaded.aul2box
 if type(G) ~= "table" then
@@ -2191,6 +2198,8 @@ end
 --hide@ease_y2:ease_mode~=3
 --trackgroup@ft_cw,ft_ch:出力寸法
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local math_floor = math.floor
 local math_max   = math.max

@@ -82,6 +82,35 @@ int main() {
     check(needs_host_clip(&video), "hidden intervening layer");
     layers[1].hidden = true;
     check(!needs_host_clip(&video), "hidden mask");
+    setup(20, 20);
+    auto chain=[&](bool through, int expected_top, int reject=-1) {
+        int top=19;
+        auto previous=[&](int& n)->OBJECT_HANDLE {
+            while (n>0) {
+                --n;
+                if (layers[n].media && !layers[n].hidden) return &layers[n];
+            }
+            return nullptr;
+        };
+        const bool result=mesh3d::clip_chain(edit,&layers[19],top,through,previous,
+            [&](OBJECT_HANDLE h,int layer){ return layer!=reject && h==&layers[layer]; });
+        return expected_top<0 ? !result : result && top==expected_top;
+    };
+    layers[19]=layers[17]=layers[5]={true,false,true};
+    check(chain(true,-1),"missing upper chain head");
+    layers[2]={true};
+    check(chain(true,2),"consecutive upper clips with gaps");
+    check(chain(true,-1,17),"unverified clip in the middle");
+    layers[17].mask=true;
+    check(chain(true,-1),"conflicting mask flags");
+    layers[17].hidden=true;
+    check(chain(true,2),"disabled ambiguous clip skipped");
+    layers[5]={true,true};
+    check(chain(true,-1),"mixed dedicated and upper clips");
+    layers[19]={true,true};
+    check(chain(false,5),"dedicated clip chain");
+    check(chain(false,-1,5),"unverified dedicated clip");
+    check(chain(true,-1),"upper target cannot consume a dedicated clip chain");
     setup(0, 18);
     layers[18] = {true, false, true};
     check(needs_host_clip(&video), "unmarked source of upper clipping");
@@ -123,6 +152,25 @@ int main() {
     groups[1] = &layers[0];
     check(needs_host_clip(&video, &layers[1], nullptr, &camera_mode, &child) && !child,
           "ancestor below the child is rejected");
+    setup(5, 6);
+    obj.flag = OBJECT_INFO::FLAG_GROUP_TARGET;
+    obj.effect_layer = 0;
+    obj.handle = groups[1] = &layers[0];
+    groups[0] = &layers[3];
+    layers[4] = {true};
+    layers[6] = {true,false,true};
+    auto nested_source = [&] {
+        return needs_host_clip(&video,&layers[5],groups[1],&camera_mode,&child,nullptr,false,true);
+    };
+    check(!nested_source() && child==&layers[6], "verified inner group may supply flat alpha");
+    auto inner = [&] {return mesh3d::inner_clip_groups(&video,&layers[0],5);};
+    check(inner()==1, "one verified ancestor in an isolated clip");
+    layers[2] = {true,true};
+    check(nested_source() && inner()==-1, "an older mask above an inner control blocks the nested clip");
+    layers[2].hidden=true;
+    check(!nested_source() && child==&layers[6] && inner()==1, "disabled upper mask does not block nested clip");
+    groups[0]=&layers[6];
+    check(nested_source() && inner()==-1, "misordered inner control cannot consume an alpha pass");
     setup(3,4);
     obj.flag = OBJECT_INFO::FLAG_GROUP_TARGET;
     obj.effect_layer = 0;

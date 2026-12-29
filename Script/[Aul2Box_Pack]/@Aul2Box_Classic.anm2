@@ -131,6 +131,8 @@ end
 --track@pal_nx:X分割,1,32,4,1
 --track@pal_ny:Y分割,1,32,4,1
 --check@pal_guide:位置表示,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local function finite(x, lo, hi, fallback)
     if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
     return math.max(lo,math.min(hi,x))
@@ -197,6 +199,8 @@ end
 --hidemenu
 --require:2003500
 -- The original plug-in displays a fixed April Fools message for every track setting.
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 obj.setfont("",50,4)
 obj.load("text","4月1日(エプリルフール)って残酷です")
 obj.draw()

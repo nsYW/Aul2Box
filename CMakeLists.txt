@@ -272,6 +272,9 @@ macro(aul2_compile_hlsl _target _hlsl_rel _profile _entry _var_name _out_hpp_nam
         "${AUL2_FXC_EMBED_SCRIPT}"
     )
 
+    if("${_target}" STREQUAL "GfxCore" AND "${_hlsl_rel}" STREQUAL "shaders/sprite_batch.hlsl")
+        list(APPEND _shader_deps "${CMAKE_SOURCE_DIR}/NativeSrc/Mesh3D/shaders/layer_blend.hlsli")
+    endif()
     add_custom_command(
         OUTPUT "${_build_out}"
         COMMAND "${CMAKE_COMMAND}"

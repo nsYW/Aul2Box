@@ -15,9 +15,16 @@ float4 psmain(FullscreenVSOut pin) : SV_Target {
 #include "plane_blend.hlsli"
 Texture2D<float4> g_backdrop : register(t1);
 
+// Subtractive blends carry a signed contribution until backdrop composition.
+float4 media_contribution(float4 v) {
+    v=s3d_sanitize_hdr(v);
+    v.a=saturate(v.a);
+    return v;
+}
+
 float4 ps_scene_blit(FullscreenVSOut pin) : SV_Target {
     int3 pixel=int3(pin.pos.xy,0);
-    return plane_blend(s3d_sanitize_hdr_color(g_src.Load(pixel)),g_backdrop.Load(pixel));
+    return plane_blend(media_contribution(g_src.Load(pixel)),g_backdrop.Load(pixel));
 }
 
 Texture2DMS<float4> g_scene_ms : register(t0);
@@ -30,7 +37,7 @@ float4 ps_scene_resolve(FullscreenVSOut pin) : SV_Target {
     // exactly the same sample order and tie-to-even rounding as ps_planes.
     precise float4 sum=0;
     [loop] for (uint i=0;i<n;++i) sum+=g_scene_ms.Load(pixel,i);
-    float4 fg=s3d_sanitize_hdr_color(plane_average(sum,n));
+    float4 fg=media_contribution(plane_average(sum,n));
     return plane_blend(fg,g_backdrop.Load(int3(pixel,0)));
 }
 

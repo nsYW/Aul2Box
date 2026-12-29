@@ -5,6 +5,7 @@
 #include "gpu_engine.hpp"
 #include "../../PublicSDK/gfxcore_render_api.h"
 #include "sprite_batch.hpp"
+#include "builtin_geometry.hpp"
 #include "circular_layout.hpp"
 #include "grid_entry.hpp"
 
@@ -124,18 +125,261 @@ void mod_prepare_shader(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_CATCH(p)
 }
 
+#include "builtin_surface.hpp"
+
+// Explicitly supported, image-only parameter forms. Unsupported options must
+// use the ordinary effect, never an approximation selected by a name alone.
+void mod_prepare_builtin(SCRIPT_MODULE_PARAM* p) {
+    AU2_MOD_TRY
+    if (!p || !p->push_result_int) return;
+    auto reject=[p] { p->push_result_int(0); };
+    if (p->get_param_num && p->get_param_num()>3) {
+        GpuCommand extra{};
+        if (!prepare_surface(extra,p)) return reject();
+        return push_enqueued(p,extra);
+    }
+    if (!p->get_param_num || p->get_param_num()!=3 || !p->get_param_double) return reject();
+    if (Args::typed(p)) {
+        for (int i=0;i<3;++i)
+            if (p->get_param_type(i)!=PARAM_TYPE::NUMBER) return reject();
+    }
+    const double kind=p->get_param_double(0), a=p->get_param_double(1), b=p->get_param_double(2);
+    if (!(kind>=0 && kind<=22) || std::trunc(kind)!=kind ||
+        !std::isfinite(a) || !std::isfinite(b) || (kind<=4 && (a<0 || b<0))) return reject();
+    GpuCommand cmd{};
+    if (kind==5 || kind==6 || kind==9) {
+        if (a<0 || a>2000 || std::abs(b)>100 ||
+            (kind==5 && g_host_version.load(std::memory_order_relaxed)<2011500)) return reject();
+        const int r=int(std::round(a));
+        // Match the host's float subtraction before truncating the axis.
+        // At 80% r=35 becomes 6 (not 7), but at 90% r=30 becomes 3.
+        const float fraction=1.f-float(std::round(std::abs(b)*10.)*.001);
+        const int shorter=int(r*fraction);
+        cmd.border_x=int16_t(b<0 ? shorter : r);
+        cmd.border_y=int16_t(b>0 ? shorter : r);
+    }
+    if (kind==22) {
+        if (a<0 || a>2000 || b!=0 || g_host_version.load(std::memory_order_relaxed)<2011500)
+            return reject();
+        cmd.op=GpuOp::LensBlur;
+        cmd.border_x=cmd.border_y=int16_t(std::round(std::min(1000.,a)));
+    } else if (kind==21) {
+        if (a<0 || a>2000 || b!=0 || g_host_version.load(std::memory_order_relaxed)<2011500)
+            return reject();
+        cmd.op=GpuOp::RadialBlur;
+        cmd.radial_centipercent=int16_t(std::round(std::min(a,80.)*100.));
+    } else if (kind>=18) {
+        if (g_host_version.load(std::memory_order_relaxed)<2011500 ||
+            !prepare_geometry(cmd,int(kind),a,b)) return reject();
+    } else if (kind<2) {
+        if (g_host_version.load(std::memory_order_relaxed)<2011500 ||
+            a>=kMaxTextureDim/2 || b>=kMaxTextureDim/2 ||
+            std::trunc(a)!=a || std::trunc(b)!=b) return reject();
+        cmd.op=GpuOp::Canvas;
+        cmd.border_x=cmd.border_right=int16_t(kind ? -a : a);
+        cmd.border_y=cmd.border_bottom=int16_t(kind ? -b : b);
+    } else if (kind==5 || kind==6) {
+        cmd.op=kind==5 ? GpuOp::Blur : GpuOp::BlurFixed;
+    } else if (kind==10) {
+        if (a<1 || a>1000 || b!=0) return reject();
+        cmd.op=GpuOp::Mosaic;
+        cmd.border_x=int16_t(std::round(a));
+    } else if (kind>=11 && kind<=16) {
+        if (!prepare_shift(cmd,int(kind),a,b)) return reject();
+    } else if (kind==17) {
+        if (!prepare_direction(cmd,a,b)) return reject();
+    } else {
+        const int index=shader_index("aul2_builtin_color",false);
+        if (index<0) return reject();
+        auto pass=std::make_shared<ScriptShader>();
+        pass->index=index;
+        pass->dest=L"object";
+        pass->sources={L"object"};
+        if (kind==2) {
+            if (a>0xffffff || std::trunc(a)!=a || (b!=0 && b!=1)) return reject();
+            const unsigned c=unsigned(a);
+            pass->constants={float((c>>16)&255)/255.f,float((c>>8)&255)/255.f,
+                             float(c&255)/255.f,float(b)};
+        } else if (kind==3) {
+            if (a>200 || b!=0) return reject();
+            pass->constants={float((a-100.)*.01),0,0,2};
+        } else if (kind==4) {
+            if (a>200 || b!=a) return reject();
+            pass->constants={float(a*.01),0,0,3};
+        } else if (kind==7) {
+            if (std::abs(a)>16384 || b<0 || b>2000) return reject();
+            pass->constants={0,-1,float(std::round(a*10.)*.1),float(4.+std::round(b))};
+        } else if (kind==8) {
+            if (std::abs(a)>360 || b<0 || b>2000) return reject();
+            const double angle=std::round(a*100.)*.01*quads::radians;
+            pass->constants={float(std::sin(angle)),float(-std::cos(angle)),0,float(4.+std::round(b))};
+        } else {
+            // With a zero radius even the first pixel center is at full opacity.
+            pass->constants={cmd.border_x ? 1.f/cmd.border_x : 2.f,
+                             cmd.border_y ? 1.f/cmd.border_y : 2.f,0,-1};
+        }
+        cmd.op=GpuOp::ScriptShader;
+        cmd.shader=std::move(pass);
+    }
+    push_enqueued(p,cmd);
+    AU2_MOD_CATCH(p)
+}
+
 void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
     AU2_MOD_TRY
     if (!p || !p->push_result_int) return;
-    const int mode=arg_i(p,0,-1), w=arg_i(p,2,0), h=arg_i(p,3,0);
-    if (!is_param_table(p,1) || w<1 || w>16384 || h<1 || h>16384 || mode<0 || mode>8 ||
-        (mode>=4 && !p->get_param_table_double) ||
+    const int request=arg_i(p,0,-1), w=arg_i(p,2,0), h=arg_i(p,3,0);
+    // +40 signals a nested control. An earlier dispatcher must decline
+    // instead of drawing around the wrong pivot.
+    const bool nested=request>=54 && request<=79;
+    const int raw=nested ? request-40 : request;
+    // Old plugins must decline new blend requests before writing anything.
+    const bool grid=raw==29;
+    // 30..39 are the layouts 9..18 with a Script2 options word.
+    const bool options=raw>=30 && raw<=39;
+    const int mode=grid ? 18 : options ? raw-21 : raw>18 ? raw-10 : raw;
+    if (!is_param_table(p,1) || w<1 || w>16384 || h<1 || h>16384 || mode<0 || mode>18 ||
+        (mode>=4 && mode<=8 && !p->get_param_table_double) ||
         g_host_version.load(std::memory_order_relaxed)<2011500) {
         p->push_result_int(0);
         return;
     }
-    auto vertices=std::make_shared<quads::Vertices>();
     const int kind=arg_i(p,4,0);
+    GpuCommand cmd{};
+    if (nested) {
+        if (mode<14 || !p->get_param_num || p->get_param_num()!=10 || !p->get_param_double) {
+            p->push_result_int(0); return;
+        }
+        if (Args::typed(p)) for (int i=7;i<10;++i) if (p->get_param_type(i)!=PARAM_TYPE::NUMBER) {
+            p->push_result_int(0); return;
+        }
+        const double depth=p->get_param_double(7), px=p->get_param_double(8), py=p->get_param_double(9);
+        if (!(depth>=1 && depth<=15 && std::trunc(depth)==depth &&
+              std::abs(px)<=1e6 && std::abs(py)<=1e6)) {
+            p->push_result_int(0); return;
+        }
+        cmd.outer_depth=unsigned(depth);
+        cmd.outer_x=float(px);
+        cmd.outer_y=float(py);
+    }
+    if (options) {
+        // Bits 0..4 blend, 5..7 sampler, 8 back-face culling, 9 force, 10 camera continuation, 11..12 billboard.
+        const int word=arg_i(p,6,-1);
+        if (kind || word<0 || word>(mode>=14 ? 8191 : 1023) || !p->get_param_double || p->get_param_double(6)!=word ||
+            (word&31)>(mode>=14 ? 12 : 17) || ((word>>5)&7)>5) {
+            p->push_result_int(0); return;
+        }
+        cmd.sprite_blend=word&31;
+        cmd.sprite_sampler=(word>>5)&7;
+        cmd.sprite_cull=(word&256)!=0;
+        cmd.force_blend=(word&512)!=0;
+        cmd.continuation=(word&1024)!=0;
+        cmd.sprite_billboard=unsigned(word)>>11;
+    } else if (raw>18 && !grid) {
+        const int blend=arg_i(p,6,0);
+        if (kind || blend<1 || blend>(mode>=14 ? 12 : 17)) { p->push_result_int(0); return; }
+        cmd.sprite_blend=unsigned(blend);
+    }
+    if (mode==14) {
+        // Explicit framebuffer draw. The caller supplies an effect id, never
+        // an SDK handle. The render callback resolves ownership on every draw.
+        if (kind || !p->get_param_array_num || !p->get_param_array_double ||
+            p->get_param_array_num(1)!=9 || g_host_version.load(std::memory_order_relaxed)<2011800) {
+            p->push_result_int(0); return;
+        }
+        double a[9]{};
+        for (int i=0;i<9;++i) {
+            a[i]=p->get_param_array_double(1,i);
+            if (!std::isfinite(a[i]) || (i && std::abs(a[i])>1.e6)) {
+                p->push_result_int(0); return;
+            }
+        }
+        if (a[0]<=0 || a[0]>9007199254740991. || a[0]!=std::trunc(a[0]) ||
+            a[3]<=-1023 || a[4]<=0 || a[4]>100 || a[5]<=0 || a[5]>1) {
+            p->push_result_int(0); return;
+        }
+        auto q=std::make_shared<quads::Vertices>();
+        q->reserve(4);
+        quads::append(*q,{}, {w*.5,0,0}, {0,h*.5,0}, 1.);
+        cmd.quads=std::move(q);
+        cmd.image=true; // Clip, like an explicit offscreen draw().
+        cmd.op=GpuOp::ScriptDraw;
+        cmd.draw={int64_t(a[0]),float(a[1]),float(a[2]),float(a[3]),float(a[4]),
+                  float(a[5]),float(a[6]),float(a[7]),float(a[8])};
+        return push_enqueued(p,cmd);
+    }
+    if (mode==13) {
+        // Script2 draw: centre, projected scale, opacity and Z/Y/X rotation. Do not use the SDK
+        // polygon fallback here: its edge pixels use clamp addressing.
+        if (kind || !p->get_param_array_num || !p->get_param_array_double ||
+            p->get_param_array_num(1)!=7) { p->push_result_int(0); return; }
+        double v[7]{};
+        for (int i=0;i<7;++i) {
+            v[i]=p->get_param_array_double(1,i);
+            if (!std::isfinite(v[i]) || std::abs(v[i])>1.e6) { p->push_result_int(0); return; }
+        }
+        const auto [x,y,scale,a,rx,ry,rz]=v;
+        if (scale<=0 || scale>100 || a<0 || a>1) { p->push_result_int(0); return; }
+        const double cx=std::cos(rx*quads::radians), sx=std::sin(rx*quads::radians);
+        const double cy=std::cos(ry*quads::radians), sy=std::sin(ry*quads::radians);
+        const double cz=std::cos(rz*quads::radians), sz=std::sin(rz*quads::radians);
+        auto q=std::make_shared<quads::Vertices>();
+        q->reserve(4);
+        auto corner=[&](float u,float b) {
+            const double dx=(u-.5)*w*scale, dy=(b-.5)*h*scale;
+            const double along=cz*dx-sz*dy, across=sz*dx+cz*dy;
+            const double px=cy*along, py=cx*across+sx*sy*along;
+            const double pz=sx*across-cx*sy*along;
+            // Offscreen draw applies translation *after* perspective.
+            const double weight=1.+pz/1024.;
+            q->push_back({float(x*weight+px),float(y*weight+py),float(pz),u,b,float(a)});
+        };
+        corner(0,0); corner(1,0); corner(1,1); corner(0,1);
+        cmd.op=GpuOp::SpriteBatch;
+        cmd.image=true;
+        cmd.quads=std::move(q);
+        push_enqueued(p,cmd);
+        return;
+    }
+    if (mode>=9) {
+        if (!grid && kind!=0 && kind!=1) { p->push_result_int(0); return; }
+        cmd.op=(!grid && kind) ? GpuOp::HostSpriteBatch : GpuOp::SpriteBatch;
+        // Modes 15..18 mirror 9..12 for an explicit framebuffer destination.
+        // Give old dispatchers a distinct mode so they cannot write tempbuffer.
+        const int layout=mode>=15 ? mode-6 : mode;
+        if (mode>=15) {
+            const double id=p->get_param_double && Args::numeric(p,5) ? p->get_param_double(5) : 0;
+            if ((!grid && kind) || !(id>=1 && id<=9007199254740991. && id==std::trunc(id)) ||
+                g_host_version.load(std::memory_order_relaxed)<2011800) {
+                p->push_result_int(0); return;
+            }
+            cmd.draw.owner=int64_t(id);
+        }
+        cmd.triangles=layout>=11;
+        if (grid) {
+            auto data=std::make_shared<quads::Vertices>();
+            if (!Args::numeric(p,4) || p->get_param_double(4)!=kind || !Args::numeric(p,6) ||
+                !quads::grid_xyz(p,*data,kind,p->get_param_double(6))) {
+                p->push_result_int(0); return;
+            }
+            cmd.quads=std::move(data);
+            return push_enqueued(p,cmd);
+        }
+        auto pack=[&]<class V>(std::shared_ptr<const std::vector<V>>& ptr) {
+            auto data=std::make_shared<std::vector<V>>();
+            if (!quads::packed_sprites(p,*data,cmd.triangles,options)) return false;
+            ptr=std::move(data);
+            return true;
+        };
+        const bool colored=layout==10 || layout==11;
+        if (!(colored ? pack(cmd.colors) : pack(cmd.quads))) {
+            p->push_result_int(0);
+            return;
+        }
+        push_enqueued(p,cmd);
+        return;
+    }
+    auto vertices=std::make_shared<quads::Vertices>();
     bool ok=false;
     switch (mode) {
     case 0: ok=quads::tiles(p,*vertices,w,h,kind,arg_i(p,5,0),arg_i(p,6,0)); break;
@@ -150,7 +394,6 @@ void mod_prepare_quads(SCRIPT_MODULE_PARAM* p) {
     }
     if (!ok) { p->push_result_int(0); return; }
     if (vertices->empty()) { p->push_result_int(-1); return; }
-    GpuCommand cmd{};
     cmd.op=mode==1 ? GpuOp::SpriteBatch : GpuOp::TileBatch;
     cmd.quads=std::move(vertices);
     push_enqueued(p,cmd);
@@ -447,7 +690,8 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         "last_rc_cascades",
         "script_shader_count",
         "render_api", "native_draws", "script_draws", "standard_draws",
-        "render_fallbacks", "texture_draws", "raw_shader_passes"
+        "render_fallbacks", "texture_draws", "raw_shader_passes",
+        "sprite_draws", "sprite_fallbacks"
     };
     int vals[] = {
         static_cast<int>(kGfxCoreApiVersion),
@@ -465,7 +709,9 @@ void mod_get_capabilities(SCRIPT_MODULE_PARAM* p) {
         script_shader_count(),
         revision,counter(totals.native_draws),counter(totals.script_draws),
         counter(totals.standard_draws),counter(totals.fallbacks),
-        counter(totals.texture_draws),counter(totals.shader_passes)
+        counter(totals.texture_draws),counter(totals.shader_passes),
+        counter(sprite_draws.load(std::memory_order_relaxed)),
+        counter(sprite_fallbacks.load(std::memory_order_relaxed))
     };
     p->push_result_table_int(kKeys, vals, static_cast<int>(sizeof(vals) / sizeof(vals[0])));
     AU2_MOD_CATCH(p)
@@ -484,6 +730,7 @@ SCRIPT_MODULE_FUNCTION g_gfxcore_mod_functions[] = {
     { L"fluid_frame", &mod_fluid_frame },
     { L"dispatch_status", &aul2_dispatch::query },
     { L"prepare_shader", &mod_prepare_shader },
+    { L"prepare_builtin", &mod_prepare_builtin },
     { L"prepare_spectrum", &mod_prepare_spectrum },
     { L"prepare_chain", &mod_prepare_chain },
     { L"prepare_quads", &mod_prepare_quads },

@@ -1,5 +1,7 @@
 # Aul2Box 사용자 매뉴얼 (AviUtl2 완벽 가이드)
 
+> 플러그인 9개의 패널과 네이티브 필터는 **GfxCore**에, 이식 및 재제작한 효과는 **Aul2Box**에 있습니다. 추가 메뉴에서 ExEdit Plus 항목 55개를 제거했습니다. 기존 프로젝트에서는 계속 불러올 수 있습니다.
+
 > 아래 색인은 v1.0.0의 번호를 유지합니다. RC4의 스크립트 파일 2개, 메뉴 7개 및 네이티브 함수 2개 추가 사항은 [이전 안내서(중국어)](../zh-CN/CLASSIC_COMPATIBILITY.md)를 참고하세요.
 
 > [English](../en/USER_MANUAL.md) | [简体中文](../zh-CN/USER_MANUAL.md) | [日本語](../ja/USER_MANUAL.md) | **한국어** | [README로 돌아가기](../../README.ko.md) | [API 레퍼런스](API_REFERENCE.md) | [Script2 제작 가이드](SCRIPT_AUTHORING_GUIDE.md) | [GitHub](https://github.com/nsYW/Aul2Box)
@@ -336,7 +338,7 @@ flowchart LR
 
 ---
 
-### 4.3 `[ExEdit_Plus]` 확장편집 보완 스위트(5파일 · 55개 서브 스크립트)
+### 4.3 `[ExEdit_Plus]` 확장편집 보완 스위트(5파일 · 55개 서브 스크립트) · 기존 프로젝트 전용
 
 | 파일명 | 분류 | 수록 서브 스크립트(총 55종) |
 |---|---|---|

@@ -48,6 +48,8 @@ end
 --hide@cg_handle:cg_kind~=4
 --color@cg_tea:ティー色,0xa14250
 --hide@cg_tea:cg_kind~=4
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local function finite(x, lo, hi, fallback)
     if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
     return math.max(lo,math.min(hi,x))
@@ -178,6 +180,8 @@ end
 --check@ci_simple:軽量化,0
 --hide@ci_simple:ci_mode==0
 --hide@ci_sample:ci_simple==1
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local function finite(x, lo, hi, fallback)
     if type(x) ~= "number" or x ~= x or math.abs(x) == math.huge then return fallback end
     return math.max(lo,math.min(hi,x))

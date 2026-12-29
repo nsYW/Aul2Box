@@ -397,6 +397,8 @@ bool GpuRenderer::ensure_device_locked(ID3D11Device* dev) {
         sd.MinLOD         = 0.0f;
         sd.MaxLOD         = D3D11_FLOAT32_MAX;
         if (FAILED(dev->CreateSamplerState(&sd, m_samp_linear_clamp.GetAddressOf()))) return fail();
+        sd.AddressU=sd.AddressV=D3D11_TEXTURE_ADDRESS_BORDER;
+        if (FAILED(dev->CreateSamplerState(&sd, m_samp_media_border.GetAddressOf()))) return fail();
     }
     {
         D3D11_SAMPLER_DESC sd{};
@@ -603,6 +605,7 @@ void GpuRenderer::release_device_resources_locked() {
     m_rs_cull_back.Reset();
     m_samp_equirect.Reset();
     m_samp_linear_clamp.Reset();
+    m_samp_media_border.Reset();
     m_samp_shadow.Reset();
     m_samp_pbr.Reset();
     m_bones_srv.Reset();
@@ -978,13 +981,13 @@ bool GpuRenderer::ensure_lists_locked(bool scene) {
     };
     if (!structured(0,heads,4,&next.heads) || !structured(1,next.capacity,24,&next.nodes)) return false;
     D3D11_BUFFER_DESC desc{};
-    desc.ByteWidth=32;
+    desc.ByteWidth=48;
     desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
     if (FAILED(m_device->CreateBuffer(&desc,nullptr,&next.constants))) return false;
     if (next.planes) {
         auto rect=desc;
         // Tile in b5 and Rectangle in b6 share a single renamed buffer.
-        rect.ByteWidth=192;
+        rect.ByteWidth=272+MediaOrder::capacity*4;
         rect.Usage=D3D11_USAGE_DYNAMIC;
         rect.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
         if (FAILED(m_device->CreateBuffer(&rect,nullptr,&next.rectangle))) next.planes.Reset();
@@ -994,8 +997,8 @@ bool GpuRenderer::ensure_lists_locked(bool scene) {
     desc.Usage=D3D11_USAGE_STAGING;
     desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     if (FAILED(m_device->CreateBuffer(&desc,nullptr,&next.count))) return false;
-    if (m_lists.gather) m_rt_bytes-=(1+m_lists.pixels*m_msaa_samples)*4ULL+m_lists.capacity*24ULL+52;
-    m_rt_bytes+=heads*4ULL+next.capacity*24ULL+52+(next.rectangle ? 192 : 0);
+    if (m_lists.gather) m_rt_bytes-=(1+m_lists.pixels*m_msaa_samples)*4ULL+m_lists.capacity*24ULL+68;
+    m_rt_bytes+=heads*4ULL+next.capacity*24ULL+68+(next.rectangle ? 272+MediaOrder::capacity*4 : 0);
     m_lists=std::move(next);
     return true;
 }
@@ -1123,7 +1126,10 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
     ID3D11ShaderResourceView* inputs[]={lists.srv[0].Get(),lists.srv[1].Get()};
     ID3D11ShaderResourceView* none[2]={};
     if (!destination) ctx->PSSetConstantBuffers(5,1,lists.constants.GetAddressOf());
-    if (!append) lists.plane_samples=0;
+    if (!append) {
+        lists.plane_samples=0;
+        lists.order.count=0;
+    }
     const bool bounded=pass.plane_limit!=0;
     const auto& clip=m_plane_clip;
     if (!bounded && !sync_plane_count_locked(ctx)) return false;
@@ -1134,7 +1140,7 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             ctx->ClearUnorderedAccessViewUint(outputs[0],zero);
             return;
         }
-        const UINT params[]={0,0,m_rt_width,m_rt_height,m_msaa_samples,lists.capacity,0,previous};
+        const UINT params[12]={0,0,m_rt_width,m_rt_height,m_msaa_samples,lists.capacity,0,previous};
         ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,params,0,0);
         ctx->CSSetConstantBuffers(5,1,lists.constants.GetAddressOf());
         ctx->CSSetShader(lists.rewind.Get(),nullptr,0);
@@ -1212,36 +1218,32 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
     // One fullscreen invocation owns all samples of one projected
     // media quad. Keep the hardware gather for clipped, degenerate or
     // unusually large projections outside the integer edge budget.
+    struct Tile {
+        UINT x,y,width,height,samples,capacity,flags,limit;
+        float mediaDepthScale; UINT blend, signed_media, padding;
+    };
+    static_assert(sizeof(Tile)==48);
     struct DirectParams {
-        UINT tile[8];
+        Tile tile;
         XMFLOAT4 bounds,pose,size;
         ProjectedPlane projected;
+        UINT first_sibling,padding[3];
     } direct{};
-    static_assert(sizeof(DirectParams)==192);
+    static_assert(sizeof(DirectParams)==272);
+    // The measured depth blend spans focal/1024 host pixels. The
+    // camera's view-space unit is 256 pixels, independent of the model.
+    const float mediaDepthScale=pass.standalone_media && camera.focal>0.f ?
+        (256.f*1024.f)/camera.focal : 0.f;
     bool projective=false;
     ComPtr<ID3D11ShaderResourceView> rectangle;
     if (destination && particles && req.media_plane && lists.rectangle) {
         XMFLOAT4X4 view,projection;
         std::memcpy(&view,camera.local_to_view,sizeof(view));
         std::memcpy(&projection,camera.projection,sizeof(projection));
-        if (view._12==0 && view._13==0 && view._14==0 &&
-            view._21==0 && view._23==0 && view._24==0 && view._44==1 &&
-            -view._43>.081f && -view._43<249.9f) {
-            const XMMATRIX v=XMLoadFloat4x4(&view),p=XMLoadFloat4x4(&projection);
-            auto screen=[&](float sign) {
-                XMFLOAT4 q;
-                auto l=XMVectorSet(sign*req.media_width,sign*req.media_height,0,1);
-                XMStoreFloat4(&q,XMVector4Transform(XMVector4Transform(l,v),p));
-                return XMFLOAT2((1+q.x/q.w)*.5f*m_rt_width,(1-q.y/q.w)*.5f*m_rt_height);
-            };
-            const auto a=screen(-.5f),b=screen(.5f);
-            if (a.x>=0 && a.y>=0 && b.x<=m_rt_width && b.y<=m_rt_height &&
-                b.x-a.x>=1.f && b.y-a.y>=1.f) {
-                direct.bounds={a.x,a.y,b.x,b.y};
-                direct.pose={1.f/(b.x-a.x),1.f/(b.y-a.y),view._43,camera.alpha};
-            }
-        }
-        if (!direct.pose.x) {
+        if (project_rectangle(direct.bounds,direct.pose,view,projection,float(req.media_width),
+                              float(req.media_height),float(m_rt_width),float(m_rt_height),camera.alpha)) {
+            direct.projected.u.w=req.media_split ? 0.f : 1.f;
+        } else {
             projective=project_plane(direct.projected,view,projection,float(req.media_width),
                 float(req.media_height),float(m_rt_width),float(m_rt_height),clip,camera,req);
             direct.pose.z=req.media_split ? 1.f : 0.f;
@@ -1254,6 +1256,7 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             m_device->CreateShaderResourceView(src,nullptr,&rectangle);
         }
     }
+    if (req.media_blend && !req.script_batch && (!rectangle || (append && !lists.only_fused))) return false;
     // A successful direct draw leaves only pipeline state in the private
     // context. All borrowed resources, UAVs and depth SRVs were unbound.
     // A hardware raster gather changes the shaders and must prime anew.
@@ -1299,31 +1302,40 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
         // minimum is also nearest for every covered sample. Perspective
         // or clipped cards invalidate this proof for the rest of the run.
         const float flat_depth=rectangle && !projective ? -direct.pose.z : 0.f;
-        const bool nearest=append && flat_depth>0 && flat_depth<=lists.plane_nearest;
+        const MediaOrder::Key tieKey{req.media_support_plane,req.scene_layer};
+        const UINT order=destination ? lists.order.mode(tieKey) : 0;
+        const bool nearest=append && flat_depth>0 && (flat_depth<lists.plane_nearest ||
+                           (!order && flat_depth==lists.plane_nearest));
         // Direct planes use one reserved rectangle per triangle. The
         // resolve publishes the new allocation watermark once per plane.
         // General draws retain the original tile origin and mesh cutoff.
-        const UINT tile[]={destination ? UINT(clip.left) : r.x,destination ? UINT(clip.top) : r.y,
+        const Tile tile={destination ? UINT(clip.left) : r.x,destination ? UINT(clip.top) : r.y,
                            r.w,r.h,m_msaa_samples,lists.capacity,
                            destination ? ((cache ? 26u : 10u) | (rectangle ? (projective ? 96u : 32u) : 0u) | (nearest ? 128u : 0u) | (operations<<9))
-                                       : (pass.media_only ? 256u : 0u) | (pass.particles ? 2u : persistent ? 1u : 0u),
-                           destination ? UINT(watermark) : pass.mesh_cutoff};
+                                       : (pass.media_only ? 256u : 0u) | (pass.ordered_media ? 512u : 0u) | (pass.particles ? 2u : persistent ? 1u : 0u),
+                           destination ? UINT(watermark) : pass.mesh_cutoff,mediaDepthScale,req.media_blend,pass.signed_media,order};
         if (destination) {
-            std::memcpy(direct.tile,tile,sizeof(tile));
+            direct.tile=tile;
+            direct.first_sibling=req.media_group_parts ? lists.order.first_sibling(tieKey) : 0;
             direct.size={float(req.media_width),float(req.media_height),
                          float(clip.right-clip.left),float(clip.bottom-clip.top)};
             D3D11_MAPPED_SUBRESOURCE mapped{};
             if (FAILED(ctx->Map(lists.rectangle.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&mapped))) return false;
             std::memcpy(mapped.pData,&direct,sizeof(direct));
+            if (order>1) lists.order.encode(static_cast<UINT*>(mapped.pData)+sizeof(direct)/4,tieKey);
             ctx->Unmap(lists.rectangle.Get(),0);
             if (!reuse) {
                 ID3D11Buffer* bindings[]={lists.rectangle.Get(),lists.rectangle.Get()};
                 ctx->PSSetConstantBuffers(5,2,bindings);
             }
-        } else ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,tile,0,0);
+        } else ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,&tile,0,0);
         if (!append && !reset_heads) ctx->ClearUnorderedAccessViewUint(outputs[0],zero);
         if (!rectangle) {
-            ctx->OMSetRenderTargetsAndUnorderedAccessViews(0,nullptr,m_msaa_dsv.Get(),0,2,outputs,nullptr);
+            // Script2 tests its edges once per pixel. The UAV-only pass
+            // rasterizes at the center; the resolve tests that fragment
+            // against each independent mesh/particle depth sample.
+            auto* gather_depth=req.script_batch ? nullptr : m_msaa_dsv.Get();
+            ctx->OMSetRenderTargetsAndUnorderedAccessViews(0,nullptr,gather_depth,0,2,outputs,nullptr);
             // The opaque set can grow after any gather. Apply its depth test
             // exactly once, in the final resolve, for every transparent sample.
             ctx->OMSetDepthStencilState(persistent ? m_ds_none.Get() :
@@ -1360,7 +1372,9 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
         UINT count=0;
         if (bounded) {
             lists.reserved_planes=destination!=nullptr;
-            lists.plane_samples+=rectangle ? 1 : 2;
+            if (destination) lists.order.add(UINT(watermark),tieKey);
+            lists.plane_samples+=req.script_batch ? req.script_batch->count/(req.script_batch->triangles ? 3u : 2u) :
+                                 rectangle ? 1 : 2;
             lists.plane_max_nodes=watermark;
             lists.plane_nearest=append ? (std::min)(lists.plane_nearest,flat_depth) : flat_depth;
             auto& box=lists.plane_union;
@@ -1428,8 +1442,9 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             ID3D11ShaderResourceView* resolved[]={deep.lists.srv.Get(),deep.jobs.srv.Get()};
             ctx->PSSetShaderResources(4,2,resolved);
         } else if (!bounded && (!measured || sizes.roots)) {
-            UINT fallback[]={r.x,r.y,r.w,r.h,m_msaa_samples,lists.capacity,tile[6]|4u,pass.mesh_cutoff};
-            ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,fallback,0,0);
+            Tile fallback=tile;
+            fallback.flags|=4u;
+            ctx->UpdateSubresource(lists.constants.Get(),0,nullptr,&fallback,0,0);
         }
         D3D11_VIEWPORT vp{float(r.x),float(r.y),float(r.w),float(r.h),0,1};
         if (bounded) {
@@ -1443,7 +1458,8 @@ bool GpuRenderer::draw_sorted_locked(ID3D11DeviceContext* ctx, const GpuModel& m
             ctx->VSSetShader(m_vs_fullscreen.Get(),nullptr,0);
             ctx->PSSetShader(destination ? lists.planes.Get() : lists.composite.Get(),nullptr,0);
             if (destination) {
-                ctx->PSSetSamplers(0,1,m_samp_linear_clamp.GetAddressOf());
+                ID3D11SamplerState* mediaSamplers[]={m_samp_linear_clamp.Get(),m_samp_media_border.Get()};
+                ctx->PSSetSamplers(0,2,mediaSamplers);
                 ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             }
             ctx->OMSetDepthStencilState(m_ds_none.Get(),0);
@@ -2642,8 +2658,13 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
     const bool has_particles=particles || cutoff || (continue_color && last.particles);
     ScenePass pass{stamp,req.scene_camera,target_key,req.scene_layer,scene_transparency,ao,radius,
                          req.editor,particles && shared ? last.priority : priority,has_particles,cutoff};
-    pass.plane=req.media_plane;
+    pass.plane=req.media_plane || req.script_batch;
+    pass.ordered_media=pass.plane && !batch && !host &&
+        (!req.script_batch || ordered_script_batch(*req.script_batch)) &&
+        (!continue_color || last.ordered_media);
+    pass.signed_media=req.media_blend || (continue_color && last.signed_media);
     pass.media_only=req.media_plane && !batch && !host && (!continue_color || last.media_only);
+    pass.standalone_media=pass.media_only && !req.media_split && (!continue_color || last.standalone_media);
     pass.low=continue_color ? (std::min)(last.low,req.scene_layer) : req.scene_layer;
     pass.high=continue_color ? (std::max)(last.high,req.scene_layer) : req.scene_layer;
     Aul2ParticleView particle_view{};
@@ -2728,9 +2749,10 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         // Bound the total work in this draw and the longest serial walk
         // per pixel independently. Small cards can exceed 64 or 128
         // layers while still preserving a finite per-thread work bound.
-        const bool small_stack=layers<1024 && last.direct_planes && !batch && !host &&
+        const bool small_stack=layers<MediaOrder::capacity && last.direct_planes && !batch && !host &&
             continue_color && samples*(layers+2)<=(4ull<<20);
-        if ((!append_fragments || (layers && (layers<=30 || small_stack))) &&
+        if ((!append_fragments || (layers && (layers<=30 || small_stack) &&
+              m_lists.order.count<MediaOrder::capacity)) &&
             limit<=m_lists.capacity) pass.plane_limit=limit;
     }
 
@@ -2765,6 +2787,27 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
         }
     }
 
+    if (req.media_blend) {
+        // A standalone Script2 batch reads one immutable backdrop. Store
+        // signed, premultiplied contributions in the existing per-sample
+        // lists, so crossing polygons are sorted independently at each pixel.
+        if (!req.script_batch || !particles || !scene || continue_color || batch || host ||
+            !m_backdrop_srv || !scene_transparency || !guard) return false;
+        XMFLOAT4X4 batch_view,batch_proj;
+        std::memcpy(&batch_view,particle_view.local_to_view,sizeof(batch_view));
+        std::memcpy(&batch_proj,particle_view.projection,sizeof(batch_proj));
+        const auto& polygons=*req.script_batch;
+        m_plane_clip=script_bounds(polygons,batch_view,batch_proj,m_rt_width,m_rt_height);
+        const auto& b=m_plane_clip;
+        // Each triangle emits at most one node per covered pixel and sample.
+        // The shader enforces the very same box before reserving any nodes.
+        const UINT tris=polygons.count/(polygons.triangles ? 3u : 2u);
+        const uint64_t limit=uint64_t(b.right-b.left)*(b.bottom-b.top)*m_msaa_samples*tris;
+        if (tris<=32 && limit<=m_lists.capacity && !append_fragments) pass.plane_limit=limit;
+        guard->unbind_hazards();
+        ctx->CopyResource(m_backdrop.Get(),target_tex);
+        pass.media_only=true;
+    }
     if (plane_scope.saved) {
         plane_scope.restore();
         guard.emplace(ctx.Get());
@@ -3161,7 +3204,7 @@ bool GpuRenderer::render_locked(ID3D11Texture2D* target_tex,const RenderRequest&
                     save_plane_background(ctx.Get(),m_backdrop.Get(),target_tex,
                         last.saved_region,full,full.right,full.bottom);
                 }
-            } else ctx->CopyResource(m_backdrop.Get(),target_tex);
+            } else if (!(req.script_batch && req.media_blend)) ctx->CopyResource(m_backdrop.Get(),target_tex);
         }
         D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(target_desc.Width), static_cast<float>(target_desc.Height), 0.0f, 1.0f };
         ctx->RSSetViewports(1, &vp);

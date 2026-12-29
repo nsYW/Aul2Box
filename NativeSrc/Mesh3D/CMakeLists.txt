@@ -47,6 +47,9 @@ aul2_compile_hlsl(Mesh3D shaders/xegtao_cs.hlsl       cs_5_0 cs_xegtao_apply    
 
 aul2_compile_hlsl(Mesh3D shaders/oit_sorted.hlsl     ps_5_0 ps_planes g_oit_planes_dxbc oit_planes_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_direct g_layer_direct_dxbc layer_direct_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          vs_5_0 script_camera_vs g_script_camera_vs_dxbc script_camera_vs_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 script_camera_blend g_script_camera_blend_dxbc script_camera_blend_dxbc.hpp)
+aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 script_camera_collect g_script_camera_collect_dxbc script_camera_collect_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          vs_5_0 layer_vs g_layer_vs_dxbc layer_vs_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_ps g_layer_ps_dxbc layer_ps_dxbc.hpp)
 aul2_compile_hlsl(Mesh3D shaders/layer.hlsl          ps_5_0 layer_collect g_layer_collect_dxbc layer_collect_dxbc.hpp)
@@ -69,3 +72,5 @@ aul2_add_native_test(test_layer_blend Mesh3D tests/test_layer_blend.cpp
 if(AUL2_BUILD_TESTS)
     set_tests_properties(test_layer_blend PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 endif()
+
+aul2_add_native_test(test_scene_output Mesh3D tests/test_scene_output.cpp PASS_DLL_ARG FALSE)

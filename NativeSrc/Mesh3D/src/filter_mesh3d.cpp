@@ -1,8 +1,10 @@
 #include "common_mesh3d.hpp"
 #include "../../PublicSDK/aul2box_bus.hpp"
-#include "../../PublicSDK/aul2_dispatch.hpp"
+#include "../../PublicSDK/automatic_output.hpp"
 #include "scene_types.hpp"
+#include "media_depth.hpp"
 #include "gpu_renderer.hpp"
+#include "camera_view.hpp"
 
 // Native AviUtl2 .auf2 Filters hosted inside Mesh3D.aux2:
 //  1. "Mesh3D PBR Model" (User-facing Media Object: FLAG_VIDEO | FLAG_INPUT | FLAG_USERDATA)
@@ -11,7 +13,7 @@
 //  2. "Mesh3D::Dispatch" (Hidden Zero-Copy Script Bridge: FLAG_VIDEO | FILTER | HIDEMENU gated >= 2011000)
 
 namespace mesh3d {
-bool can_submit_geometry(FILTER_PROC_VIDEO*);
+bool can_submit_geometry(FILTER_PROC_VIDEO*, int64_t script_owner = 0);
 
 using namespace DirectX;
 
@@ -376,7 +378,7 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
     const float scale=unit/256.f;
     auto world=XMMatrixIdentity();
     OBJECT_IMAGE_PARAM out{};
-    if (media) { out=*media; req.media_plane=true; }
+    if (media) { out=*media; req.media_plane=!req.script_batch; }
     if (media || (video->get_output_image_param &&
         video->get_output_image_param(nullptr,0,&out,sizeof(out)))) {
         constexpr float rad=0.01745329252f;
@@ -390,7 +392,10 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
             world*=XMMatrixTranslation(out.x/unit,-out.y/unit,-out.z/unit);
         req.opacity *= clamp_f(out.alpha,0,1);
     }
-    if (req.has_group_matrix) world *= XMLoadFloat4x4(&req.group_matrix);
+    const auto group=req.has_group_matrix ? XMLoadFloat4x4(&req.group_matrix) : XMMatrixIdentity();
+    if (media && !req.media_billboard)
+        req.media_support_plane=media_support(out,req.script_batch,group,unit);
+    if (req.has_group_matrix) world *= group;
     if (scale!=1.f) world*=XMMatrixScaling(scale,scale,scale);
     XMStoreFloat4x4(&req.group_matrix,world);
     req.has_group_matrix=true;
@@ -400,8 +405,22 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
         req.cam_target[i]=req.camera_in_pixels ? req.camera_pixels[3+i]/256.f : req.cam_target[i]*scale;
     }
     if (edit && (!video->draw_poly || !g_gpu_renderer->editor_view(video,fb,req))) return false;
-    if (media && blend)
-        return g_gpu_renderer->draw_layer(object,fb,*media,XMMatrixIdentity(),nullptr,blend,nullptr,true,false,&req);
+    if (media && req.media_billboard) {
+        // Script2 aligns the source axes *before* applying the local pivot
+        // and angles. Keep the position, including group translation.
+        const auto eye=XMVectorSet(req.cam_pos[0],req.cam_pos[1],req.cam_pos[2],1);
+        const auto aim=XMVectorSet(req.cam_target[0],req.cam_target[1],req.cam_target[2],1);
+        const auto view=edit ? XMLoadFloat4x4(&req.editor.matrix) :
+            camera::roll(camera::look_at(eye,aim),req.cam_roll_deg);
+        if (!camera::billboard(world,view,group,req.media_billboard)) return false;
+        XMStoreFloat4x4(&req.group_matrix,world);
+    }
+    if (media && blend && (!req.media_blend || (req.script_batch && req.script_batch->triangles))) {
+        // A disjoint projection only needs a single draw, even with
+        // different Z values. No pixels are committed on rejection.
+        const bool drawn=g_gpu_renderer->draw_layer(object,fb,*media,XMMatrixIdentity(),nullptr,blend,nullptr,true,false,&req);
+        if (drawn || !req.media_blend) return drawn;
+    }
     if (media) {
         // These inputs are already prepared. Submit directly, while still
         // sharing the exact scene and depth lists with meshes and particles.
@@ -413,7 +432,10 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
             return view && g_gpu_renderer->draw_layer(s.image,nullptr,*s.transform,XMMatrixIdentity(),view,
                          0,nullptr,false,false,s.camera_request);
         }};
-        return g_gpu_renderer->render(fb,req,nullptr,&scene);
+        if (g_gpu_renderer->render(fb,req,nullptr,&scene)) return true;
+        // Never replay a rejected sorted batch as unsorted source-over.
+        return req.media_blend && !req.script_batch && g_gpu_renderer->draw_layer(
+            object,fb,*media,XMMatrixIdentity(),nullptr,blend,nullptr,true,false,&req);
     }
     if (!particles) return g_gpu_renderer->render(fb,req);
     // Camera probing and host callbacks are done before either engine is
@@ -429,11 +451,11 @@ bool render_scene(FILTER_PROC_VIDEO* video, ID3D11Texture2D* object, RenderReque
     return true;
 }
 
-bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn) {
+bool render_to_host(FILTER_PROC_VIDEO* video, ID3D11Texture2D* tex, const RenderRequest& req, bool& drawn, int64_t script_owner = 0) {
     const bool direct = req.host_mesh && req.sync_au2_camera && req.shading_mode == 0 &&
         g_host_version.load(std::memory_order_relaxed) >= kVerCameraSync && video->draw_poly &&
         video->get_camera_mode && video->get_camera_mode() != CAMERA_MODE::OFF &&
-        !(video->object && video->object->is_filter_object()) && can_submit_geometry(video);
+        !(video->object && video->object->is_filter_object()) && can_submit_geometry(video, script_owner);
     if (direct && render_scene(video,tex,req)) {
         drawn=true;
         if (video->set_default_anchor) video->set_default_anchor(0,0);
@@ -585,13 +607,19 @@ FILTER_ITEM_TRACK  g_disp_token     = { L"token",     0.0, 0.0, 2147483647.0, 1.
 FILTER_ITEM_STRING g_disp_token_str = { L"token_str", L"" };
 void* g_disp_items[] = { &g_disp_token, &g_disp_token_str, nullptr };
 
-int32_t parse_dispatch_token() noexcept {
+int32_t parse_dispatch_token(int64_t& owner) noexcept {
     if (g_disp_token_str.value && g_disp_token_str.value[0] != L'\0') {
+        // obj.effect runs a temporary dispatcher. Pass the persistent script ID
+        // through to the same terminal-effect check used for layer output.
+        uint32_t token = 0;
+        if (aul2box::read_final_owner(g_disp_token_str.value, token, owner))
+            return static_cast<int32_t>(token);
         wchar_t* endp = nullptr;
         long long parsed = std::wcstoll(g_disp_token_str.value, &endp, 0);
-        if (endp != g_disp_token_str.value && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
+        if (endp != g_disp_token_str.value && !*endp && parsed > 0 && parsed <= 0x7FFFFFFFLL) {
             return static_cast<int32_t>(parsed);
         }
+        return 0;
     }
     double v = safe_finite(g_disp_token.value, 0.0);
     if (v >= 1.0 && v <= 2147483647.0) {
@@ -606,7 +634,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
         return true;
     }
 
-    int32_t tok = parse_dispatch_token();
+    int64_t owner = 0;
+    int32_t tok = parse_dispatch_token(owner);
     if (tok <= 0) return true;
     aul2_dispatch::Receipt receipt(tok);
 
@@ -633,7 +662,7 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
     receipt.status = aul2_dispatch::failed;
     aul2box_bus::RenderScope render_scope(video, g_host_version.load(std::memory_order_relaxed));
     bool drawn = false;
-    receipt.complete(render_to_host(video, tex, req, drawn));
+    receipt.complete(render_to_host(video, tex, req, drawn, owner));
     // obj.effect() may return control to Lua, which would otherwise draw the image again.
     if (drawn && video->set_image_data) {
         const PIXEL_RGBA clear{};
@@ -646,7 +675,8 @@ bool proc_video_dispatch(FILTER_PROC_VIDEO* video) {
 } // namespace
 
 bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJECT_IMAGE_PARAM& transform,int prior,
-                   CAMERA_MODE mode,ID3D11Texture2D* target,unsigned blend,OBJECT_HANDLE camera,bool split) {
+                   CAMERA_MODE mode,ID3D11Texture2D* target,unsigned blend,OBJECT_HANDLE camera,bool split,
+                   bool group_projection,const ScriptBatch* batch,unsigned billboard,bool script) {
     if (!camera || !image) return false;
     aul2box_bus::RenderScope scope(video,g_host_version.load(std::memory_order_relaxed));
     if (!aul2box_bus::current_render.valid) return false;
@@ -656,11 +686,36 @@ bool collect_layer(FILTER_PROC_VIDEO* video, ID3D11Texture2D* image, const OBJEC
     req.ao_strength=req.ao_radius=0;
     req.frame_index=video->object->frame;
     req.media_prior=prior;
+    req.media_billboard=billboard;
+    req.script_batch=batch;
     req.media_plane=true;
-    req.media_split=split;
+    // Each camera output callback receives one independent media image.
+    // Even an adjoining tile has its own border and projected corners.
+    req.media_group_parts=split && group_projection;
+    req.media_split=split && !group_projection && mode==CAMERA_MODE::EDIT_VIEW;
+    // Rotated cards use the same snapped, perspective-interpolated
+    // triangles as independently projected parts. Mixing analytic plane
+    // Z and snapped Z flips cutout order at coplanar borders.
+    req.media_group_projection=group_projection || script || split || transform.rz!=0;
     req.scene_camera=reinterpret_cast<uintptr_t>(camera);
     apply_aviutl2_camera_and_group_sync(video,req,camera,mode);
-    if (!blend) {
+    if (script && !batch) req.media_blend=blend;
+    if (script && blend && batch && batch->count>(batch->triangles ? 3u : 4u)) {
+        // Atomic allocation order within one draw cannot break coplanar
+        // ties. Keep flat batches on the ordered raster path.
+        const auto z=[&](unsigned i) {
+            return batch->color ? static_cast<const VERTEX_COLOR*>(batch->data)[i].z :
+                                  static_cast<const VERTEX_TEXTURE*>(batch->data)[i].z;
+        };
+        for (unsigned i=1; i<batch->count; ++i) {
+            if (z(i)==z(0)) continue;
+            // Bound the number of ordered draw calls used to break depth ties.
+            if (!ordered_script_batch(*batch)) return false;
+            req.media_blend=blend;
+            break;
+        }
+    }
+    if (!blend || req.media_blend) {
         D3D11_TEXTURE2D_DESC size{};
         image->GetDesc(&size);
         if (size.SampleDesc.Count!=1 || size.ArraySize!=1 || size.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT ||

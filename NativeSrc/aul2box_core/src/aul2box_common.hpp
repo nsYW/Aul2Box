@@ -1114,6 +1114,7 @@ void mod_font_msdf_generate(SCRIPT_MODULE_PARAM* p);
 void mod_layout_circle_pack(SCRIPT_MODULE_PARAM* p);
 void mod_layout_lloyd_voronoi(SCRIPT_MODULE_PARAM* p);
 void mod_layout_graph_fr(SCRIPT_MODULE_PARAM* p);
+void mod_proximity_links(SCRIPT_MODULE_PARAM* p);
 
 // Group J: Consolidated Best-of-Breed (consolidated_best.cpp)
 void mod_glyph_extract(SCRIPT_MODULE_PARAM* p);

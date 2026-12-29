@@ -37,12 +37,16 @@ foreach(_sh
     fluid_maccormack
     fluid_vorticity_proj
     agx_lut3d_spectral
+    builtin_blur
 )
     aul2_compile_hlsl(GfxCore "shaders/${_sh}.hlsl" cs_5_0 csmain "g_${_sh}_cs_dxbc" "${_sh}_dxbc.hpp")
 endforeach()
 
 aul2_compile_hlsl(GfxCore "shaders/kuwahara_aniso.hlsl" cs_5_0 cs_tensor_h "g_kuwahara_tensor_h_cs_dxbc" "kuwahara_tensor_h_dxbc.hpp")
 aul2_compile_hlsl(GfxCore "shaders/kuwahara_aniso.hlsl" cs_5_0 cs_tensor_v "g_kuwahara_tensor_v_cs_dxbc" "kuwahara_tensor_v_dxbc.hpp")
+aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" vs_5_0 sprite_vs "g_sprite_vs_dxbc" "sprite_vs_dxbc.hpp")
+aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" ps_5_0 sprite_ps "g_sprite_ps_dxbc" "sprite_ps_dxbc.hpp")
+aul2_compile_hlsl(GfxCore "shaders/sprite_batch.hlsl" ps_5_0 sprite_color_ps "g_sprite_color_ps_dxbc" "sprite_color_ps_dxbc.hpp")
 
 aul2_configure_native_binary(GfxCore ".aux2" "${CMAKE_SOURCE_DIR}/Plugin/GfxCore/GfxCore.aux2")
 

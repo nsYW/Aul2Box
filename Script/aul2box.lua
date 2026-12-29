@@ -401,7 +401,7 @@ B.shift   = shift
 -- ============================================================================
 -- 2. Lazy Native Bridges (aul2box_core.mod2 & GfxCore_GPU.aux2)
 
-local resolve_bridge
+local resolve_bridge, provider_getters
 do
     local CAPS_SPEC = {
         { key = "core",       mod = "aul2box_core" },
@@ -426,7 +426,9 @@ do
 
     local _caps_probed = false
     local _caps_mod_fn = nil
-    local _plugin_cache = {}
+    -- Raw host names and resolved suite names differ when a plugin has
+    -- aliases. Only the fixed names in KEY_TO_SPEC enter the second cache.
+    local _plugin_cache, _resolved = {}, {}
     local field_provider, field_supported, grid_supported, look_provider, look_supported
     local _caps_map = {
         core = false, gfx = false, perfopt = false, audio = false, mesh3d = false,
@@ -434,8 +436,10 @@ do
     }
 
     local function current_obj_module()
-        if raw_type(obj) == "table" and raw_type(obj.module) == "function" then
-            return obj.module
+        local owner = obj
+        if raw_type(owner) == "table" then
+            local loader = owner.module
+            if raw_type(loader) == "function" then return loader end
         end
         return nil
     end
@@ -445,8 +449,10 @@ do
         look_provider, look_supported = nil, nil
         if tclear then
             tclear(_plugin_cache)
+            tclear(_resolved)
         else
             for k in pairs(_plugin_cache) do _plugin_cache[k] = nil end
+            for k in pairs(_resolved) do _resolved[k] = nil end
         end
     end
 
@@ -462,24 +468,38 @@ do
     -- only for that loader, and never probe other plugins as a side effect.
     local function lookup(loader, name)
         if not loader then return nil end
+        -- A module initializer can itself resolve a different host.
+        -- Do not read or populate its cache with the outer loader's result.
+        if loader ~= _caps_mod_fn then sync_mod_fn(loader) end
         local cached = _plugin_cache[name]
         if cached == nil then
             local ok, mod = pcall(loader, name)
             cached = ok and mod or false
-            _plugin_cache[name] = cached
+            if loader == _caps_mod_fn then _plugin_cache[name] = cached end
         end
         return cached or nil
     end
 
     local function resolve(name, host)
         local loader = host and host.module or current_obj_module()
-        if raw_type(loader) ~= "function" then return nil end
-        sync_mod_fn(loader)
+        if loader == _caps_mod_fn then
+            if not loader then return nil end
+            local cached = _resolved[name]
+            if cached ~= nil then return cached or nil end
+        else
+            if raw_type(loader) ~= "function" then return nil end
+            sync_mod_fn(loader)
+        end
         local spec = KEY_TO_SPEC[name]
         if not spec then return lookup(loader, name) end
-        if name == spec.alt then return lookup(loader, name) end
-        local mod = lookup(loader, spec.mod)
-        if not mod and spec.alt then mod = lookup(loader, spec.alt) end
+        local mod
+        if name == spec.alt then
+            mod = lookup(loader, name)
+        else
+            mod = lookup(loader, spec.mod)
+            if not mod and spec.alt then mod = lookup(loader, spec.alt) end
+        end
+        if loader == _caps_mod_fn then _resolved[name] = mod or false end
         return mod
     end
 
@@ -551,6 +571,291 @@ do
         return B.check_dispatch(mod, token, ok)
     end
 
+    -- Reject unsupported switches before submitting any GPU work.
+    local function effect_args(name,...)
+        local n = select("#",...)
+        local k,v,l,w = ...
+        if name == "領域拡張" or name == "クリッピング" then
+            if n < 2 or n > 10 or n % 2 ~= 0 then return end
+            local crop = name == "クリッピング"
+            local left,right,top,bottom,fill
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" or not (value >= 0 and value <= 4000) then return end
+                if key == "塗りつぶし" and not crop and not fill and (value == 0 or value == 1) then
+                    fill = value
+                else
+                    value = value - value%1 + (value%1 >= .5 and 1 or 0)
+                    if key == "左" and not left then left = value
+                    elseif key == "右" and not right then right = value
+                    elseif key == "上" and not top then top = value
+                    elseif key == "下" and not bottom then bottom = value
+                    else return end
+                end
+            end
+            left,right,top,bottom = left or 0,right or 0,top or 0,bottom or 0
+            if fill ~= 1 and left == right and top == bottom then
+                return crop and 1 or 0,left,top
+            end
+            return crop and 31 or fill == 1 and 32 or 30,left,top,right,bottom
+        elseif name == "ぼかし" or name == "境界ぼかし" then
+            if n < 2 or n > 8 or n % 2 ~= 0 then return end
+            local radius,aspect,fixed,glow
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "範囲" and not radius and value >= 0 and value <= 2000 then radius = value
+                elseif key == "縦横比" and not aspect and value >= -100 and value <= 100 then aspect = value
+                elseif key == "サイズ固定" and not fixed and (value == 0 or value == 1) then fixed = value
+                elseif key == "光の強さ" and not glow and value == 0 then glow = value
+                else return end
+            end
+            if name == "境界ぼかし" then
+                if radius and not fixed and not glow then return 9,radius,aspect or 0 end
+            elseif radius then return fixed == 1 and 6 or 5,radius,aspect or 0 end
+        elseif name == "レンズブラー" and n == 2 and k == "範囲" then
+            if raw_type(v) == "number" and v >= 0 and v <= 2000 then return 22,v,0 end
+        elseif name == "グラデーション" and n >= 6 and n <= 8 and n % 2 == 0 then
+            local first,last,y,width
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "中心Y" and not y and value >= -16384 and value <= 16384 then y = value
+                elseif key == "幅" and not width and value >= 0 and value <= 2000 then width = value
+                elseif key == "color" and not first and value >= 0 and value <= 0xffffff and value % 1 == 0 then first = value
+                elseif key == "color2" and not last and value >= 0 and value <= 0xffffff and value % 1 == 0 then last = value
+                elseif key == "no_color" and not first and value == 1 then first = -1
+                elseif key == "no_color2" and not last and value == 1 then last = -1
+                else return end
+            end
+            if width and first and last and (first >= 0 or last >= 0) then return 23,first,last,y or 0,width end
+        elseif name == "凸エッジ" and (n == 4 or n == 6) then
+            local width,angle,height
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "幅" and not width and value >= 0 and value <= 400 then width = value
+                elseif key == "角度" and not angle and value >= -360 and value <= 360 then angle = value
+                elseif key == "高さ" and not height and value >= 0 and value <= 1 then height = value
+                else return end
+            end
+            if width and height then return 24,width,angle or 45,height end
+        elseif name == "発光" and (n == 4 or n == 6 or n == 8) then
+            local strength,spread,threshold,fixed
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "強さ" and not strength and value >= 0 and value <= 500 then strength = value
+                elseif key == "拡散" and not spread and value >= 0 and value <= 800 then spread = value
+                elseif key == "しきい値" and not threshold and value >= 0 and value <= 100 then threshold = value
+                elseif key == "サイズ固定" and not fixed and (value == 0 or value == 1) then fixed = value
+                else return end
+            end
+            if strength and spread then return 33,strength,spread,threshold or 80,fixed or 0 end
+        elseif name == "ノイズ" and n == 10 then
+            -- The two ExEdit Plus Type3 light streaks share a one-dimensional field.
+            local kind,px,py,threshold,speed
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "type" and not kind then kind=value
+                elseif key == "周期X" and not px then px=value
+                elseif key == "周期Y" and not py then py=value
+                elseif key == "しきい値" and not threshold and value >= 0 and value <= 100 then threshold=value
+                elseif key == "速度Y" and not speed and value >= -1000 and value <= 1000 then speed=value
+                else return end
+            end
+            if kind == 2 and px == 50 and py == 0 and threshold and speed then return 36,px,threshold,speed end
+        elseif name == "ラスター" and (n == 6 or n == 8 or n == 10) then
+            local width,height,cycle,vertical,random
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "横幅" and not width and value >= 0 and value <= 1000 then width = value
+                elseif key == "高さ" and not height and value >= 1 and value <= 400 then height = value
+                elseif key == "周期" and not cycle and value >= 0 and value <= 100 then cycle = value
+                elseif key == "縦ラスター" and not vertical and (value == 0 or value == 1) then vertical = value
+                elseif key == "ランダム振幅" and not random and (value == 0 or value == 1) then random = value
+                else return end
+            end
+            if width and height and cycle then
+                if random == 1 then
+                    -- The two scanline endpoints sample phase at row +/- 1.
+                    -- Their possible half-span is A*abs(sin(2*pi/lambda)).
+                    -- Smooth or aliased waves rarely repay the marker pass.
+                    if width < 768 or width*math.abs(math.sin(2*math.pi/math.floor(height+.5))) < 760 then return end
+                    return vertical == 1 and 35 or 34,width,height,cycle
+                end
+                return vertical == 1 and 27 or 25,width,height,cycle
+            end
+        elseif name == "波紋" and (n == 6 or n == 10) then
+            local width,height,speed,x,y
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "幅" and not width and value >= 1 and value <= 1000 then width = value
+                elseif key == "高さ" and not height and value >= 0 and value <= 400 then height = value
+                elseif key == "速度" and not speed and value >= -100 and value <= 100 then speed = value
+                elseif key == "中心X" and not x and value >= -16384 and value <= 16384 then x = value
+                elseif key == "中心Y" and not y and value >= -16384 and value <= 16384 then y = value
+                else return end
+            end
+            if width and height and speed then return 26,width,height,speed,x or 0,y or 0 end
+        elseif name == "モザイク" and n == 2 and k == "サイズ" then
+            if raw_type(v) == "number" and v >= 1 and v <= 1000 then return 10,v,0 end
+        elseif name == "色ずれ" and (n == 4 or n == 6) then
+            local amount, angle, mode
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if raw_type(value) ~= "number" then return end
+                if key == "ずれ幅" and not amount and value >= 0 and value <= 1000 then amount = value
+                elseif key == "角度" and not angle and value >= -360 and value <= 360 then angle = value
+                elseif key == "type" and not mode and value >= 0 and value <= 5 and value % 1 == 0 then mode = value
+                else return end
+            end
+            if amount and angle then return 11+(mode or 0),amount,angle end
+        elseif name == "方向ブラー" and n == 4 then
+            if k == "角度" then k,v,l,w = l,w,k,v end
+            if k == "範囲" and l == "角度" and raw_type(v) == "number" and v >= 0 and v <= 2000
+                and raw_type(w) == "number" and w >= -360 and w <= 360 then return 17,v,w end
+        elseif name == "ミラー" then
+            if n == 0 then return 18,0,0 end
+            if n == 2 and k == "境目調整" and raw_type(v) == "number" and v % 1 == 0
+                and v >= -2000 and v <= 2000 then return 18,v,0 end
+        elseif name == "マスク" and n == 4 then
+            if k == "type" then k,v,l,w = l,w,k,v end
+            if k == "サイズ" and l == "type" and w == 1 and raw_type(v) == "number"
+                and v % 1 == 0 and v >= 1 and v <= 4000 then return 19,v,0 end
+        elseif name == "極座標変換" then
+            if n == 0 then return 20,0,0 end
+            if n == 2 and k == "中心幅" and raw_type(v) == "number" and v % 1 == 0
+                and v >= 0 and v <= 2000 then return 20,v,0 end
+        elseif name == "放射ブラー" and (n == 2 or n == 6) then
+            local radius,x,y
+            for i=1,n,2 do
+                local key,value = select(i,...)
+                if key == "範囲" and not radius and raw_type(value) == "number"
+                    and value >= 0 and value <= 2000 then radius = value
+                elseif key == "X" and not x and raw_type(value) == "number" and
+                       value >= -2000 and value <= 2000 and value % 1 == 0 then x = value
+                elseif key == "Y" and not y and raw_type(value) == "number" and
+                       value >= -2000 and value <= 2000 and value % 1 == 0 then y = value
+                else return end
+            end
+            if radius and x and y and (x ~= 0 or y ~= 0) then
+                if radius >= 40 then return 21,radius,x,y end
+                return
+            end
+            if radius then return 21,radius,0 end
+        elseif name == "斜めクリッピング" and raw_type(v) == "number" then
+            if k == "ぼかし" and n == 2 then k,l,w,v = "中心Y",k,v,0 n = 4 end
+            if k == "ぼかし" and n == 4 then k,v,l,w = l,w,k,v end
+            if n == 2 then w = 1
+            elseif n ~= 4 or l ~= "ぼかし" then return end
+            if raw_type(v) ~= "number" or raw_type(w) ~= "number" or not (w >= 0 and w <= 2000) then return end
+            if k == "中心Y" and v >= -16384 and v <= 16384 then return 7,v,w end
+            if k == "角度" and v >= -360 and v <= 360 then return 8,v,w end
+        elseif name == "単色化" and k == "色" then
+            if raw_type(v) ~= "number" or v < 0 or v > 0xffffff or v % 1 ~= 0 then return end
+            if n == 2 then return 2,v,1 end
+            if n == 4 and l == "輝度を保持する" and (w == 1 or w == 0) then return 2,v,w end
+        elseif name == "色調補正" and raw_type(v) == "number" and v >= 0 and v <= 200 then
+            if n == 2 and k == "明るさ" then return 3,v,0 end
+            if n == 4 and k == "輝度" and l == "彩度" and v == w then return 4,v,w end
+        end
+    end
+
+    -- Use the same antialiased circle as the host. Only the coverage
+    -- calculation uses the figure. Restore the source before dispatch.
+    local function prepare_circle(o,size)
+        if raw_type(o.load) ~= "function" or raw_type(o.copybuffer) ~= "function" then return false end
+        local w,h,cx,cy,cz,ox,oy,oz = o.w,o.h,o.cx,o.cy,o.cz,o.ox,o.oy,o.oz
+        local backup = "cache:aul2_builtin_source"
+        local ok,saved = pcall(o.copybuffer,backup,"object")
+        if not ok or saved == false then return false end
+        local made,ready = pcall(function()
+            return o.load("figure","円",0xffffff,size) ~= false and o.w == size and o.h == size
+                and o.copybuffer("cache:aul2_builtin_mask","object") ~= false
+        end)
+        if o.copybuffer("object",backup) == false or o.w ~= w or o.h ~= h then
+            error("Aul2Box: cannot restore mask source")
+        end
+        if o.cx ~= cx then o.cx = cx end
+        if o.cy ~= cy then o.cy = cy end
+        if o.cz ~= cz then o.cz = cz end
+        if o.ox ~= ox then o.ox = ox end
+        if o.oy ~= oy then o.oy = oy end
+        if o.oz ~= oz then o.oz = oz end
+        return made and ready
+    end
+
+    local function try_effect(host,name,...)
+        local kind,a,b,c,d,e = effect_args(name,...)
+        if kind == 34 or kind == 35 then
+            local w,h = host.w,host.h
+            if raw_type(w) ~= "number" or raw_type(h) ~= "number" or
+               not (w > 0 and h > 0 and w*h >= 3840*2160 and
+                    (kind == 35 and h or w) >= 3840) then return false end
+        elseif kind == 36 then
+            local w,h = host.w,host.h
+            if raw_type(w) ~= "number" or raw_type(h) ~= "number" or
+               not (h >= 1024 and w*h >= 4000000) then return false end
+        end
+        if kind and raw_type(host.effect) == "function" and raw_type(host.module) == "function" then
+            local gfx = resolve("gfx",host)
+            if gfx and raw_type(gfx.prepare_builtin) == "function" and raw_type(gfx.dispatch_status) == "function" then
+                local cx,cy,h,w
+                local clock
+                if kind == 25 or kind == 26 or kind == 27 then
+                    clock = host.time
+                    if raw_type(clock) ~= "number" or clock < 0 or clock > 1e6 then return false end
+                    if kind ~= 26 then d = clock end
+                elseif kind == 18 then
+                    cy,h = host.cy,host.h
+                    if raw_type(cy) ~= "number" or raw_type(h) ~= "number" or h+a <= 0 then return false end
+                elseif kind == 21 and c then
+                    cx,cy,w,h = host.cx,host.cy,host.w,host.h
+                    if raw_type(cx) ~= "number" or raw_type(cy) ~= "number" or
+                       raw_type(w) ~= "number" or raw_type(h) ~= "number" or
+                       not (w > 0 and h > 0 and w*h >= 960*540) then return false end
+                elseif kind == 31 then
+                    cx,cy = host.cx,host.cy
+                    if raw_type(cx) ~= "number" or raw_type(cy) ~= "number" then return false end
+                elseif kind == 19 and not prepare_circle(host,a) then return false end
+                local ok,token
+                if e then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c,d,e,clock)
+                elseif d then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c,d)
+                elseif c then ok,token = pcall(gfx.prepare_builtin,kind,a,b,c)
+                else ok,token = pcall(gfx.prepare_builtin,kind,a,b) end
+                if ok and render.submit(host,"gfx",gfx,token) then
+                    if kind == 18 then host.cy = cy + (h-host.h)*.5 end
+                    if kind == 21 and c then
+                        -- The host shifts the pivot by half the difference
+                        -- between opposite margins, including odd extents.
+                        local s = math.floor(math.min(a,80)*100+.5)
+                        local div = 10000-s
+                        local left = math.floor((math.max(0,w+2*b)*s+div)/(2*div))
+                        local top = math.floor((math.max(0,h+2*c)*s+div)/(2*div))
+                        if b ~= 0 then host.cx = cx + left + (w-host.w)*.5 end
+                        if c ~= 0 then host.cy = cy + top + (h-host.h)*.5 end
+                    end
+                    if kind == 31 then
+                        if c ~= a then host.cx = cx + (c-a)*.5 end
+                        if d ~= b then host.cy = cy + (d-b)*.5 end
+                    end
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    function render.effect(host,name,...)
+        host = B.unbind(host)
+        if try_effect(host,name,...) then return true end
+        return host.effect(name,...)
+    end
+
     -- Request native presentation of the existing object texture, once at
     -- the end of a single-object script. The bridge owns the final-stack
     -- and shared-group checks. A request is never proof of a native write.
@@ -618,6 +923,7 @@ do
     end
 
     function render.pixel(host,...)
+        host = B.unbind(host)
         local name,target,source,constants,blend,sampler=...
         if (not blend or blend=="copy") and shader(host,name,target,source,constants,
                 sampler and samplers[sampler] or (not sampler and 0),0,0,0) then return true end
@@ -692,6 +998,7 @@ do
     end
 
     function render.compute(host,...)
+        host = B.unbind(host)
         local name,target,source,constants,x,y,z,sampler=...
         if raw_type(target)=="table" and #target==1 then target=target[1] end
         if shader(host,name,target,source,constants,
@@ -703,15 +1010,318 @@ do
         local mod = resolve("gfx", o)
         if not mod or raw_type(mod.prepare_quads) ~= "function" or raw_type(o.effect) ~= "function" then return false end
         local start = render.begin(o)
-        local ok, token = pcall(mod.prepare_quads, mode, data, w, h, nx or 0, ny or 0, size or 0)
+        -- The SDK matrix combines all group translations. In a nested
+        -- control only the outermost X/Y is applied after perspective.
+        local ok,token
+        local screen=(mode>=14 and mode<=18) or (mode>=24 and mode<=29) or (mode>=35 and mode<=39)
+        local layer=screen and o.getoption and o.getoption("group_info",1)
+        if raw_type(layer)=="number" and layer>0 then
+            if not o.getvalue then return false end
+            local depth=1
+            while depth<=15 do
+                local parent=o.getoption("group_info",depth+1)
+                if not parent or parent==0 then break end
+                layer,depth=parent,depth+1
+            end
+            if depth>15 then return false end
+            local x=o.getvalue(layer,"グループ制御","X")
+            local y=o.getvalue(layer,"グループ制御","Y")
+            if raw_type(x)~="number" or raw_type(y)~="number" then return false end
+            ok,token=pcall(mod.prepare_quads,mode+40,data,w,h,nx or 0,ny or 0,size or 0,depth,x,y)
+        else
+            ok,token=pcall(mod.prepare_quads,mode,data,w,h,nx or 0,ny or 0,size or 0)
+        end
         if not ok then return false end
         if token == -1 then
-            if mode ~= 1 then o.alpha = 0 end
+            if mode ~= 1 and mode < 9 then o.alpha = 0 end
             return true
         end
         if not render.submit(o, "gfx", mod, token, start) then return false end
-        if mode ~= 1 then o.alpha = 0 end
+        if mode ~= 1 and mode < 9 then o.alpha = 0 end
         return true
+    end
+
+    -- Keep option state on the original object even when a batch helper
+    -- receives the local proxy. A missing/unknown mode belongs to the host.
+    local originals = setmt({}, {__mode="k"})
+    local sprite_blends={none=0,add=1,sub=2,mul=3,screen=4,overlay=5,
+        light=6,dark=7,brightness=8,chroma=9,shadow=10,light_dark=11,diff=12,rgba_add=13,
+        alpha_add=14,alpha_max=15,alpha_sub=16,alpha_add2=17}
+    -- Script2 exposes getters for the blend and face controls. Remember
+    -- sampler/force only when selected through this local binding.
+    local samplers_set=setmt({}, {__mode="k"})
+    local forced=setmt({}, {__mode="k"})
+    local sample_ids={clip=1,clamp=2,loop=3,mirror=4,dot=5}
+    local function bound_option(host,key,...)
+        if key=="sampler" then samplers_set[host]=(...)
+        elseif key=="blend" then forced[host]=select(2,...)=="force" or nil end
+        return host.setoption(key,...)
+    end
+    local function draw_options(o,frame)
+        local blend=sprite_blends[o.getoption("blend")]
+        if not blend or (frame and blend>12) then return end
+        local cull,board=o.getoption("culling"),o.getoption("billboard")
+        if cull and cull~=0 and cull~=1 then return end
+        -- The host ignores back-face culling on a temporary buffer.
+        if board and board~=0 and board~=1 and board~=2 and board~=3 then return end
+        local facing=frame and board and board~=0 and (o.getoption("camera_mode") or 0)~=0 and board or 0
+        local sampler=samplers_set[o]
+        if sampler and not sample_ids[sampler] then return end
+        return blend+(sampler and sample_ids[sampler]*32 or 0)+(frame and cull==1 and 256 or 0)
+            +(frame and forced[o] and 512 or 0)+facing*2048
+    end
+    local function sprite_target(o)
+        if not o.getoption or o.getoption("drawtarget")~="tempbuffer" then return false end
+        local options=draw_options(o,false)
+        return options~=nil,options
+    end
+    local function frame_target(o)
+        if not o.getoption or not o.setoption or o.getoption("drawtarget") ~= "framebuffer"
+            or (o.index and o.index~=0) or (o.num and o.num~=1)
+            or (o.effect_layer and o.layer and o.effect_layer~=o.layer) then return false end
+        local options=draw_options(o,true)
+        if not options then return false end
+        local multi=o.getoption("multi_object")
+        if multi==true or multi==1 then return false end
+        local owner=o.effect_id
+        if raw_type(owner)~="number" or not (owner>0 and owner<=9007199254740991 and owner%1==0) then return false end
+        local gfx=resolve("gfx",o)
+        return gfx and raw_type(gfx.dispatch_status)=="function" and owner,options
+    end
+    local function polygon_target(o)
+        local ok,options=sprite_target(o)
+        if ok then return true,options end
+        return frame_target(o)
+    end
+    local function draw_mode(mode,options)
+        return options>=32 and mode+21 or options>0 and mode+10 or mode
+    end
+    local function submit_polygon(o,mode,packed,w,h,target,options)
+        if target==true then
+            if options==0 then return render.quads(o,mode,packed,w,h) end
+            return render.quads(o,draw_mode(mode,options),packed,w,h,0,0,options)
+        end
+        if (o.getoption("camera_mode") or 0)~=0 and o.getoption("draw_state")==true then
+            options=options+1024
+        end
+        if not render.quads(o,draw_mode(mode+6,options),packed,w,h,0,target,options) then return false end
+        o.setoption("draw_state",true)
+        return true
+    end
+    -- Send a simulated XYZ lattice directly. On rejection, keep the Lua
+    -- triangulation for partial grids, camera views and older plugins.
+    function render.grid_xyz(o,xyz,nx,ny,offset_y)
+        if raw_type(xyz)~="table" or raw_type(nx)~="number" or raw_type(ny)~="number"
+            or nx<2 or ny<2 or nx>64 or ny>64 or nx%1~=0 or ny%1~=0 or #xyz~=nx*ny*3 then return false end
+        o=originals[o] or o
+        if samplers_set[o] then return false end
+        local ok,owner,blend=pcall(frame_target,o)
+        if not ok or not owner or blend~=0 then return false end
+        if not render.quads(o,29,xyz,o.w,o.h,nx,owner,offset_y or 0) then return false end
+        o.setoption("draw_state",true)
+        return true
+    end
+    function render.sprites(o,vertices,alpha,arity)
+        o = originals[o] or o
+        arity = arity or 4
+        if (arity ~= 3 and arity ~= 4) or raw_type(vertices) ~= "table" then return false end
+        local n = #vertices
+        if n < arity or n > (arity==3 and 65535 or 16384) or n % arity ~= 0 or raw_type(vertices[1]) ~= "table" then return false end
+        local fields = #vertices[1]
+        if fields ~= 5 and fields ~= 7 and fields ~= 8 and fields ~= 10 then return false end
+        local ok,allowed,blend = pcall(polygon_target,o)
+        if not ok or not allowed then return false end
+        local gfx = resolve("gfx",o)
+        if not gfx or raw_type(gfx.prepare_quads) ~= "function" or raw_type(gfx.dispatch_status) ~= "function" then return false end
+        local packed = {}
+        local by_face = raw_type(alpha) == "table"
+        local colored = fields == 7 or fields == 10
+        local mode = colored and (arity == 4 and 10 or 11) or (arity == 4 and 9 or 12)
+        local stride = colored and 7 or 6
+        for i = 1,n do
+            local v = vertices[i]
+            if raw_type(v) ~= "table" or #v ~= fields then return false end
+            -- Flat Script2 has no directional lighting. Validate the normal
+            -- even though it cannot affect a non-camera projection.
+            if fields>7 then
+                for j=fields-2,fields do
+                    local x=v[j]
+                    if raw_type(x)~="number" or not (x>=-1e6 and x<=1e6) then return false end
+                end
+            end
+            local a = by_face and alpha[math_floor((i-1)/arity)+1] or alpha
+            if raw_type(a) ~= "number" or not (a >= 0 and a <= 1) then return false end
+            local k = (i-1)*stride
+            packed[k+1],packed[k+2],packed[k+3] = v[1],v[2],v[3]
+            if colored then
+                -- Keep straight RGB for both resource and GPU submission.
+                -- The vertex shader premultiplies before interpolation.
+                local va=v[7]
+                if raw_type(va) ~= "number" or not (va >= 0 and va <= 1) then return false end
+                local opacity=va*a
+                packed[k+7]=opacity
+                for j=4,6 do
+                    local c = v[j]
+                    if raw_type(c) ~= "number" or not (c >= 0 and c <= 1) then return false end
+                    packed[k+j] = c
+                end
+            else
+                packed[k+4],packed[k+5],packed[k+6] = v[4],v[5],a
+            end
+        end
+        return submit_polygon(o,mode,packed,o.w,o.h,allowed,blend)
+    end
+
+    function render.drawpoly(o,vertices,arity,alpha)
+        o = B.unbind(o)
+        if not render.sprites(o,vertices,alpha,arity) then return o.drawpoly(vertices,arity,alpha) end
+    end
+
+    -- Local Script2 facade.
+    -- Binding is local to the caller. No host callbacks, globals or
+    -- metatables are replaced. Never retain a project in the proxy cache.
+    local proxies = setmt({}, {__mode="kv"})
+    function B.unbind(host)
+        return originals[host] or host
+    end
+
+    local function try_draw(o,...)
+        local n=select("#",...)
+        if n>8 then return false end
+        for i=1,n do
+            local value=select(i,...)
+            if raw_type(value)~="number" or not (value>=-1e6 and value<=1e6) then return false end
+        end
+        local x,y,z,zoom,a,rx,ry,rz=...
+        if (z or 0)<=-1023 then return false end
+        -- Offscreen draw projects the size around the translated centre.
+        -- drawpoly projects the centre too and clamps the texture edges.
+        local scale=(zoom or 1)*1024/(1024+(z or 0))
+        if scale<=0 or scale>100 or (a and (a<0 or a>1)) then return false end
+        local ok,allowed,blend=pcall(sprite_target,o)
+        if not ok or not allowed then return false end
+        local gfx=resolve("gfx",o)
+        if not gfx or raw_type(gfx.dispatch_status)~="function" then return false end
+        return render.quads(o,draw_mode(13,blend),{x or 0,y or 0,scale,a or 1,rx or 0,ry or 0,rz or 0},o.w,o.h,0,0,blend)
+    end
+
+    -- A framebuffer draw is an explicit submission, including when another
+    -- draw follows. Keep the source and all transform fields reusable.
+    local function bound_draw(host,...)
+        local ok,owner,blend=pcall(frame_target,host)
+        if ok and owner then
+            local n=select("#",...)
+            if n>8 then return host.draw(...) end
+            for i=1,n do
+                local v=select(i,...)
+                if raw_type(v)~="number" or not (v>=-1e6 and v<=1e6) then return host.draw(...) end
+            end
+            local x,y,z,zoom,a,rx,ry,rz=...
+            if (z or 0)<=-1023 or (zoom and (zoom<=0 or zoom>100)) or
+               (a and (a<=0 or a>1)) then return host.draw(...) end
+            if (host.getoption("camera_mode") or 0)~=0 and host.getoption("draw_state")==true then
+                blend=blend+1024
+            end
+            local t={owner,x or 0,y or 0,z or 0,zoom or 1,a or 1,rx or 0,ry or 0,rz or 0}
+            if render.quads(host,draw_mode(14,blend),t,host.w,host.h,0,0,blend) then
+                host.setoption("draw_state",true)
+                return
+            end
+        elseif try_draw(host,...) then return end
+        return host.draw(...)
+    end
+    -- The legacy row and numeric overloads use pixel coordinates for UV.
+    -- The five-field vertex overload already uses normalized coordinates.
+    local function try_pixel_quads(o,rows,alpha)
+        local count=#rows
+        if count<1 or count>4096 or raw_type(alpha)~="number" or not (alpha>=0 and alpha<=1) then return false end
+        local ok,allowed,blend=pcall(polygon_target,o)
+        if not ok or not allowed then return false end
+        local w,h=o.w,o.h
+        if raw_type(w)~="number" or raw_type(h)~="number" or not (w>0 and h>0) then return false end
+        local gfx=resolve("gfx",o)
+        if not gfx or raw_type(gfx.dispatch_status)~="function" then return false end
+        local packed={}
+        local fields=#rows[1]
+        local colored=fields==28 or fields==40
+        local stride=colored and 7 or 6
+        for i=1,count do
+            local row=rows[i]
+            if raw_type(row)~="table" or #row~=fields then return false end
+            if fields>28 then
+                for j=fields-11,fields do
+                    local x=row[j]
+                    if raw_type(x)~="number" or not (x>=-1e6 and x<=1e6) then return false end
+                end
+            end
+            for j=0,3 do
+                local k,t=((i-1)*4+j)*stride,j*3
+                packed[k+1],packed[k+2],packed[k+3]=row[t+1],row[t+2],row[t+3]
+                if colored then
+                    local c=13+j*4
+                    for q=c,c+3 do
+                        local a=row[q]
+                        if raw_type(a)~="number" or not (a>=0 and a<=1) then return false end
+                    end
+                    packed[k+4],packed[k+5],packed[k+6],packed[k+7]=row[c],row[c+1],row[c+2],row[c+3]*alpha
+                else
+                    local u,v=row[13+j*2],row[14+j*2]
+                    if raw_type(u)~="number" or raw_type(v)~="number" or not (u>=0 and u<=w and v>=0 and v<=h) then return false end
+                    packed[k+4],packed[k+5],packed[k+6]=u/w,v/h,alpha
+                end
+            end
+        end
+        return submit_polygon(o,colored and 10 or 9,packed,w,h,allowed,blend)
+    end
+    local function bound_poly(host,...)
+        local n=select("#",...)
+        local vertices,arity,alpha=...
+        if raw_type(vertices)=="table" and n<=3 then
+            local width=raw_type(vertices[1])=="table" and #vertices[1]
+            if n<=2 and (width==20 or width==28 or width==32 or width==40) then
+                if try_pixel_quads(host,vertices,n==1 and 1 or arity) then return end
+            elseif n==1 or arity==3 or arity==4 then
+                if render.sprites(host,vertices,n<3 and 1 or alpha,n==1 and 4 or arity) then return end
+            end
+        elseif raw_type(vertices)=="number" and (n==12 or n==20 or n==21) then
+            local row={...}
+            local a=1
+            if n==12 then
+                row[13],row[14],row[15],row[16]=0,0,host.w,0
+                row[17],row[18],row[19],row[20]=host.w,host.h,0,host.h
+            elseif n==21 then a,row[21]=row[21],nil end
+            if try_pixel_quads(host,{row},a) then return end
+        end
+        return host.drawpoly(...)
+    end
+    local function bound_effect(host,...)
+        if select("#",...)==0 then return host.effect() end
+        if not try_effect(host,...) then return host.effect(...) end
+    end
+    local routes={effect=bound_effect,draw=bound_draw,drawpoly=bound_poly,setoption=bound_option,
+                  pixelshader=render.pixel,computeshader=render.compute}
+    function B.bind(host)
+        if raw_type(host)~="table" and raw_type(host)~="userdata" then return host end
+        if originals[host] then return host end
+        local proxy=proxies[host]
+        if proxy then return proxy end
+        local methods={}
+        proxy=setmt({},{
+            __index=function(_,key)
+                local route=routes[key]
+                if not route or raw_type(host[key])~="function" then return host[key] end
+                local method=methods[key]
+                if not method then
+                    method=function(...) return route(host,...) end
+                    methods[key]=method
+                end
+                return method
+            end,
+            __newindex=host,
+            __metatable=false
+        })
+        originals[proxy],proxies[host]=host,proxy
+        return proxy
     end
 
     -- Track only the clock. Frame images are never retained by Lua across renders.
@@ -861,13 +1471,23 @@ do
         return raw_type(name) == "string" and name ~= "" and resolve(name) ~= nil
     end
 
+    -- Bind the provider once per action without capturing a module or an
+    -- object's lifetime. Public overrides and audio alias priority stay live.
+    provider_getters = {
+        core = function() return B.core() end,
+        gfx = function() return B.gpu_native() end,
+        audio = function() return B.audio_native() end,
+    }
+    for i = 1, #CAPS_SPEC do
+        local key = CAPS_SPEC[i].key
+        if not provider_getters[key] then
+            provider_getters[key] = function() return resolve(key) end
+        end
+    end
     resolve_bridge = function(key)
         local spec = KEY_TO_SPEC[key]
         if not spec then return nil end
-        if spec.key == "core" then return B.core() end
-        if spec.key == "gfx" then return B.gpu_native() end
-        if spec.key == "audio" then return B.audio_native() end
-        return resolve(key)
+        return provider_getters[spec.key]()
     end
 end
 
@@ -2422,6 +3042,49 @@ do
     ArcLutMT.invert   = nurbs.arc_to_u
     ArcLutMT.arc_to_u = nurbs.arc_to_u
 
+    -- A spline object is reconstructed every frame. Compare its numeric data,
+    -- not table identity, and keep cached samples private from editable LUTs.
+    local arc_cache
+    local function uniform_arc_samples(c, M)
+        local n,p = c.n,c.degree
+        if M < 32 or n < 2 or n > 17 or p < 1 or p > 5 or p >= n
+            or c.u_min ~= 0 or c.u_max ~= 1 then return nil end
+        for i = 1,p+1 do
+            if c.knots[i] ~= 0 or c.knots[n+i] ~= 1 then return nil end
+        end
+        for i = 1,n-p-1 do
+            if c.knots[p+1+i] ~= i/(n-p) then return nil end
+        end
+        local hit = arc_cache and arc_cache.M == M and arc_cache.p == p and arc_cache.n == n
+        if hit then
+            local saved = arc_cache.data
+            for i = 1,n do
+                local k, pt = (i-1)*4, c.pts[i]
+                if saved[k+1] ~= pt[1] or saved[k+2] ~= pt[2] or saved[k+3] ~= pt[3]
+                    or saved[k+4] ~= c.w[i] then hit = false; break end
+            end
+            if hit then return arc_cache.S end
+        end
+        local core = B.core()
+        local batch = core and core.vm_nurbs_arclen
+        if raw_type(batch) ~= "function" then return nil end
+        local data = {}
+        for i = 1,n do
+            local k, pt = (i-1)*4, c.pts[i]
+            data[k+1],data[k+2],data[k+3],data[k+4] = pt[1],pt[2],pt[3],c.w[i]
+        end
+        local ok, samples = pcall(batch, data, p, M)
+        if not ok or raw_type(samples) ~= "table" or #samples ~= M then return nil end
+        local last = 0
+        for i = 1,M do
+            local s = samples[i]
+            if not is_finite(s) or s < last then return nil end
+            last = s
+        end
+        arc_cache = {M=M, p=p, n=n, data=data, S=samples}
+        return samples
+    end
+
     function nurbs.build_arclen(c, segments)
         local M = math_floor(clamp(safe_num(segments, 32), 4, 512))
         local u_arr = {}
@@ -2429,6 +3092,11 @@ do
         local u0, span = c.u_min, c.u_max - c.u_min
         u_arr[0] = u0
         S_arr[0] = 0.0
+        local samples = uniform_arc_samples(c, M)
+        if samples then
+            for j = 1,M do u_arr[j], S_arr[j] = j/M, samples[j] end
+            return setmt({ curve=c, M=M, u=u_arr, S=S_arr, total=S_arr[M] }, ArcLutMT)
+        end
         local acc = 0.0
         for j = 1, M do
             local ua = u0 + span * ((j - 1) / M)
@@ -3035,6 +3703,7 @@ end
 -- ============================================================================
 -- 7. Spring-Damper, Cubic Bézier and Motion Presets (00–50)
 
+local motion_batch
 do
     local spring = {}
 
@@ -3086,6 +3755,7 @@ do
     end
 
     -- Exact closed-form unit-step response on u in [0,1] with optional C1 u^3 end closure (zero snap at u=1)
+    -- vm-begin spring
     local function spring_unit_raw(u, omega, zeta, r)
         local z = max_safe(safe_num(zeta, 0.65), 0.0)
         local w = max_safe(safe_num(omega, TWO_PI * 2.0), 1e-4)
@@ -3120,6 +3790,8 @@ do
         return y
     end
 
+    -- vm-end spring
+
     -- Streaming second-order dynamics (exact matrix-exp transition)
     function B.dynamics2_new(f, zeta, r, x0)
         f    = max_safe(safe_num(f, 2.0), 0.01)
@@ -3146,6 +3818,7 @@ do
     end
 
     -- Exact safeguarded Horner Newton-Raphson + Bisection Cubic-Bezier solver returning (val, dy_dt)
+    -- vm-begin bezier
     local function cubic_bezier_solve_x(t, x1, x2)
         t = safe_num(t, 0.0)
         if t <= 0.0 then return 0.0 end
@@ -3208,6 +3881,8 @@ do
         return y
     end
 
+    -- vm-end bezier
+
     -- Converts AE Keyframe Velocity (in_inf, in_spd, out_inf, out_spd) to normalized (x1,y1,x2,y2)
     function spring.ae_influence_to_bezier(in_inf, in_spd, out_inf, out_spd, dur, dv)
         local i0 = clamp(safe_num(out_inf, 0.33), 0.01, 1.0)
@@ -3226,6 +3901,7 @@ do
     B.spring = spring
 
     -- Single Canonical 60+ Analytical Easing Suite (Horner + exp(LN2_10*x), zero math.pow, NaN-safe)
+    -- vm-begin curves
     local LN2_10  = 10.0 * LN2
     local INV_275 = 1.0 / 2.75
     local E = {}
@@ -3427,6 +4103,7 @@ do
         e_inBack, e_outBack, e_inOutBack, e_outInBack,
         e_inBounce, e_outBounce, e_inOutBounce, e_outInBounce,
     }
+    -- vm-end curves
     local ft_original = {
         e_linear,
         e_inSine, e_outSine, e_inOutSine, e_outInSine,
@@ -3476,8 +4153,19 @@ do
         if not rec or rec.x1 ~= x1 or rec.x2 ~= x2 or rec.y1 ~= y1 or rec.y2 ~= y2 then
             -- Preserve the legacy 257-point slot layout for existing readers.
             rec = {x1=x1, y1=y1, x2=x2, y2=y2, n=256, segs=1, lut={}}
-            for i = 0, rec.n do
-                rec.lut[i] = B.cubic_bezier_ease(i / rec.n, x1, y1, x2, y2)
+            -- A warmed host trace wins for this small table. Cross the VM
+            -- boundary only when the host runs this calculation interpreted.
+            local traced = jit and jit.status and jit.status()
+            local core = not traced and obj and B.render.module(obj,"core")
+            local batch = core and core.vm_bezier_lut
+            local ok,lut
+            if type(batch) == "function" then ok,lut = pcall(batch,x1,y1,x2,y2,rec.n) end
+            if ok and type(lut) == "table" and #lut == rec.n and lut[rec.n] == 1 then
+                rec.lut, lut[0] = lut, 0
+            else
+                for i = 0, rec.n do
+                    rec.lut[i] = B.cubic_bezier_ease(i / rec.n, x1, y1, x2, y2)
+                end
             end
         end
         B.bus.stamp_render(rec, obj)
@@ -3523,6 +4211,7 @@ do
         return a + (b - a) * (p - i)
     end
 
+    -- vm-begin preset
     local function motion_preset(id, t)
         id = math_floor(clamp(safe_num(id, 1), 0, 50) + 0.5)
         if id == 0 then return 0.0 end
@@ -3540,6 +4229,8 @@ do
         if id == 49 then return B.cubic_bezier_ease(t, 0.42, 0.0, 1.0, 1.0) end
         return B.cubic_bezier_ease(t, 0.0, 0.0, 0.58, 1.0)
     end
+
+    -- vm-end preset
 
     -- Clamp the input only. Back, elastic and custom handles may overshoot.
     function B.motion_ease(obj, t, mode, id, slot, x1, y1, x2, y2)
@@ -3697,6 +4388,48 @@ do
         return cut, phase - cut, time
     end
 
+    -- The VM receives numbers only. Resolve shared curves in the host, and
+    -- leave user callbacks and sampled/multi-segment LUTs in their own state.
+    motion_batch = function(obj,nx,ny,order,seed,u,span,mode,id,slot,x1,y1,x2,y2)
+        if not obj or nx*ny < 128 then return end
+        local resolved
+        if mode==2 then
+            local rec=motion_slot_record(slot,obj)
+            if not rec then return end
+            if rec.preset~=nil then mode,id=1,rec.preset
+            elseif rec.x1 and rec.x2 and rec.y1 and rec.y2 then
+                mode,x1,y1,x2,y2=3,rec.x1,rec.y1,rec.x2,rec.y2
+            else return end
+            resolved=function(t)
+                return B.motion_ease(obj,t,mode,id,nil,x1,y1,x2,y2)
+            end
+        end
+        if mode~=1 and mode~=3 then return end
+        -- Direct numeric traces beat the SDK array round trip. Shared slots
+        -- still benefit: a single scene/frame lookup replaces one per sample.
+        if jit and jit.status and jit.status() then return nil,resolved end
+        local core=B.render.module(obj,"core")
+        local run=core and core.vm_motion_batch
+        if raw_type(run)~="function" then return nil,resolved end
+        local ok,data=pcall(run,nx,ny,order,seed,u,span,mode,id or 1,
+            x1 or .25,y1 or .1,x2 or .25,y2 or 1)
+        if ok and raw_type(data)=="table" and #data==nx*ny and
+            is_finite(data[1]) and is_finite(data[nx*ny]) then return data end
+        return nil,resolved
+    end
+
+    -- One-based uniform samples, including t=1. The caller owns the array.
+    function B.motion_samples(obj,n,mode,id,slot,x1,y1,x2,y2)
+        if not is_finite(n) or n<1 or n>4096 or math_floor(n)~=n then return end
+        local values,resolved=motion_batch(obj,n,1,-1,0,0,1,mode,id,slot,x1,y1,x2,y2)
+        if values and values[n]==1 then return values end
+        values={}
+        for i=1,n do
+            values[i]=resolved and resolved(i/n) or B.motion_ease(obj,i/n,mode,id,slot,x1,y1,x2,y2)
+        end
+        return values
+    end
+
     function B.publish_preset(obj, slot, id)
         local bus, sid = B.bus.raw(), motion_slot_id(slot)
         bus.bezier = bus.bezier or {}
@@ -3704,10 +4437,10 @@ do
         id = math_floor(clamp(safe_num(id, 12), 0, 50) + 0.5)
         local rec = bus.bezier[sid]
         if not rec or rec.preset ~= id then
-            rec = {preset=id, n=256, segs=1, lut={}, low=0, high=1}
-            for i=0,rec.n do
-                local y = B.motion_ease(obj, i/rec.n, 1, id)
-                rec.lut[i] = y
+            rec = {preset=id, n=256, segs=1, lut=B.motion_samples(obj,256,1,id), low=0, high=1}
+            rec.lut[0]=0
+            for i=1,rec.n do
+                local y = rec.lut[i]
                 rec.low, rec.high = math_min(rec.low, y), math_max(rec.high, y)
             end
         end
@@ -3808,10 +4541,40 @@ do
     local PHILOX_M0, PHILOX_M1 = 0xD2511F53, 0xCD9E8D57
     local PHILOX_W0, PHILOX_W1 = 0x9E3779B9, 0xBB67AE85
 
+    -- A traced uint64 multiply yields both halves without rounding via a
+    -- double. Check signed inputs and 64-bit shifts before using this path.
+    local native_product
+    if HAS_FFI and HAS_BIT and HAS_JIT and raw_type(jit.status) == "function" then
+        local ok, product = pcall(function()
+            if not jit.status() then return end
+            local U32, U64 = ffi.typeof("uint32_t"), ffi.typeof("uint64_t")
+            local function multiply(a, b)
+                local result = U64(a) * U32(b)
+                return tobit(result), tobit(rshift(result, 32))
+            end
+            local lo, hi = multiply(0xffffffff, -1)
+            if lo == 1 and hi == -2 then return multiply end
+        end)
+        if ok then native_product = product end
+    end
+
     function B.philox4x32(c0, c1, c2, c3, k0, k1)
         c0, c1 = to_u32(c0 or 0), to_u32(c1 or 0)
         c2, c3 = to_u32(c2 or 0), to_u32(c3 or 0)
         k0, k1 = to_u32(k0 or 0x12345678), to_u32(k1 or 0x9abcdef0)
+        if native_product and c0 == c0 and c2 == c2 and k0 == k0 and k1 == k1 then
+            -- Keep the bit library's signed words throughout all ten rounds.
+            -- Only convert back to unsigned when returning the four samples.
+            for _ = 1, 10 do
+                local lo0, hi0 = native_product(PHILOX_M0, c0)
+                local lo1, hi1 = native_product(PHILOX_M1, c2)
+                c0, c1 = bxor(hi1, c1, k0), lo1
+                c2, c3 = bxor(hi0, c3, k1), lo0
+                k0, k1 = tobit(k0 + PHILOX_W0), tobit(k1 + PHILOX_W1)
+            end
+            return (c0 % U32_MOD) * INV_2P32, (c1 % U32_MOD) * INV_2P32,
+                   (c2 % U32_MOD) * INV_2P32, (c3 % U32_MOD) * INV_2P32
+        end
         for _ = 1, 10 do
             local lo0, hi0 = mul32_lohi(PHILOX_M0, c0)
             local lo1, hi1 = mul32_lohi(PHILOX_M1, c2)
@@ -3833,6 +4596,55 @@ do
         return bxor32(rshift32(word, 22), word)
     end
     function B.pcg32_float(st) return B.pcg32_next(st) * INV_2P32 end
+
+    -- Decoder contract shared by deferred particle output and the standalone
+    -- sprite fallback. Slot i keeps its original id even after neighbouring deaths.
+    function B.particle_window(emitter,forces,jitter,cm,dyn,am,pm)
+        local core=B.core()
+        local run=core and core.vm_particle_integrate
+        if raw_type(run)~="function" then return end
+        local j={jitter.spd,jitter.life,jitter.grav,jitter.wind}
+        local ok,out,collider
+        if cm then
+            local box=cm.box6_on
+            collider={
+                cm.floor_on and 1 or 0,cm.floor_y,(cm.wall_on or box) and cm.wall_x or 0,
+                box and (cm.box_y or 520) or 0,box and (cm.box_z or 520) or 0,
+                cm.sph_on and cm.sph_r or 0,cm.sph_type or 0,cm.rest,cm.fric,cm.irreg or 0,
+                dyn and dyn.x or 0,dyn and dyn.y or 0,dyn and dyn.z or 0,dyn and dyn.r or 0
+            }
+        end
+        if am or pm then
+            local function pack_waypoints(values,points)
+                if points and #points>1 then
+                    for i=1,#points do
+                        local k,v=#values,points[i]
+                        values[k+1],values[k+2],values[k+3]=v[1],v[2],v[3]
+                    end
+                end
+                return values
+            end
+            local target=am and pack_waypoints({
+                am.str,am.radius,am.x,am.y,am.z,am.cap_rad or 28,am.tour or 0,
+                am.kill_arr and 1 or 0,am.stop_arr and 1 or 0
+            },am.wps) or {}
+            if pm then
+                local path=pack_waypoints({
+                    pm.shape,pm.radius,pm.cols,pm.rows,pm.zgrid or 1,pm.ox,pm.oy,
+                    pm.hollow or 0,pm.polar and 1 or 0,pm.dual_cone and 1 or 0,
+                    pm.zdir_rad or 0,pm.zspr_rad or emitter[12]*.5
+                },pm.wps)
+                ok,out=pcall(run,emitter,forces,j,collider or {},target,path)
+            else
+                ok,out=pcall(run,emitter,forces,j,collider or {},target)
+            end
+        elseif collider then
+            ok,out=pcall(run,emitter,forces,j,collider)
+        else
+            ok,out=pcall(run,emitter,forces,j)
+        end
+        if ok and raw_type(out)=="table" and #out==(cm and 22 or 18)*emitter[2] then return out end
+    end
 
     function B.ign(x, y, frame)
         local f = (math_floor(safe_num(frame, 0)) % 64) * 5.588238
@@ -4552,9 +5364,77 @@ do
             end
         end
     end
+    -- The jigsaw effect rotates its pieces after triangulation. Reuse only
+    -- exact, untransformed outlines. A hash collision is just a cache miss.
+    local ec_cache={}
+    local function ec_native(coords,n)
+        local core=B.core()
+        local cut=core and core.geom_earcut
+        if raw_type(cut)~="function" then return end
+        local slot
+        if n<=256 and is_finite(coords[1]) and is_finite(coords[2]) then
+            slot=math_floor(64*((coords[1]*.618033989+coords[2]*.414213562+n*.37)%1))
+            local saved=ec_cache[slot]
+            if saved and #saved.xy==2*n then
+                local k=1
+                while k<=2*n and saved.xy[k]==coords[k] do k=k+1 end
+                if k>2*n then
+                    local result={}
+                    for i=1,#saved.indices do result[i]=saved.indices[i] end
+                    return result
+                end
+            end
+        end
+        -- Lua filters collinear vertices before cutting, the native engine
+        -- filters them during recovery. Preserve the original ordering there.
+        local area=0
+        for i=1,2*n,2 do
+            local x,y=coords[i],coords[i+1]
+            if not is_finite(x) or not is_finite(y) or math_abs(x)>1e9 or math_abs(y)>1e9 then return end
+        end
+        local prev=2*n-1
+        for i=1,2*n,2 do
+            local next_i=i==2*n-1 and 1 or i+2
+            local x,y=coords[i],coords[i+1]
+            local dx,dy=coords[prev]-x,coords[prev+1]-y
+            if dx*(coords[next_i+1]-y)==dy*(coords[next_i]-x) then return end
+            area=area+dx*(y+coords[prev+1])
+            prev=i
+        end
+        if area==0 then return end
+        local ok,raw=pcall(cut,coords)
+        if not ok or raw_type(raw)~="table" or #raw~=3*(n-2) then return end
+        local indices={}
+        for i=1,#raw do
+            local k=raw[i]
+            if not is_finite(k) or k<0 or k>=n or k~=math_floor(k) then return end
+            indices[i]=k+1
+        end
+        local covered=0
+        for i=1,#indices,3 do
+            local a,b,c=2*indices[i],2*indices[i+1],2*indices[i+2]
+            local abx,aby=coords[b-1]-coords[a-1],coords[b]-coords[a]
+            local delta=abx*(coords[c]-coords[a])-aby*(coords[c-1]-coords[a-1])
+            if delta<=0 then return end
+            covered=covered+delta
+        end
+        if math_abs(covered-math_abs(area))>1e-8*covered then return end
+        if slot then
+            local xy,copy={},{}
+            for i=1,2*n do xy[i]=coords[i] end
+            for i=1,#indices do copy[i]=indices[i] end
+            ec_cache[slot]={xy=xy,indices=copy}
+        end
+        return indices
+    end
     function B.earcut(coords, hole_indices, dim)
         dim = dim or 2
         local has_holes = hole_indices and #hole_indices > 0
+        if not has_holes and dim==2 and raw_type(coords)=="table" and
+           #coords>=256 and #coords<=200000 and #coords%2==0 then
+            local result=ec_native(coords,#coords/2)
+            if result then return result end
+        end
         local outer_len = has_holes and ((hole_indices[1]-1)*dim+1) or (#coords+1)
         local outer = ec_list(coords, 1, outer_len, dim, true)
         local tris = {}
@@ -6467,8 +7347,9 @@ do
     function PolyBatch:flush(alpha)
         local n = self.count
         if n <= 0 then return 0 end
-        local drawpoly_fn = (raw_type(obj) == "table" and raw_type(obj.drawpoly) == "function") and obj.drawpoly or nil
-        if not drawpoly_fn then self.count = 0; return 0 end
+        if (raw_type(obj) ~= "table" and raw_type(obj) ~= "userdata") or raw_type(obj.drawpoly) ~= "function" then
+            self.count = 0; return 0
+        end
         local s = self._soa
         local x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3 = s.x0,s.y0,s.z0,s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,s.x3,s.y3,s.z3
         local u0,v0,u1,v1,u2,v2,u3,v3 = s.u0,s.v0,s.u1,s.v1,s.u2,s.v2,s.u3,s.v3
@@ -6493,7 +7374,7 @@ do
             end
             for j = k + 1, prev_sub do submit[j] = nil end
             prev_sub = k
-            if alpha ~= nil then drawpoly_fn(submit, 3, alpha) else drawpoly_fn(submit, 3) end
+            B.render.drawpoly(obj,submit,3,alpha or 1)
             submitted_q = submitted_q + (end_q - start_q); calls = calls + 1; start_q = end_q
         end
         self._prev_submitted = prev_sub; self.draw_calls = self.draw_calls + calls; self.count = 0; self._sorted = false
@@ -7514,6 +8395,7 @@ end
 
 function B.bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
         pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed)
+    obj = B.bind(obj)
     local DEG2RAD    = math.pi / 180.0
     local TWO_PI     = math.pi * 2.0
 
@@ -12982,6 +13864,7 @@ end
 -- Tile boundaries are shared in source pixels. Each local rotation is about
 -- the tile centre, so neither rotation nor scale changes its motion path.
 function B.draw_split_tiles(o, w, h, count, transform, rows)
+    o = B.bind(o)
     local size = math.max(1, math.ceil(math_max(w, h) / math_min(count, 64)))
     local nx, ny = math.ceil(w / size), math.ceil(h / size)
     if rows then
@@ -13055,6 +13938,7 @@ function B.draw_split_tiles(o, w, h, count, transform, rows)
 end
 
 function B.text_anim(obj, cfg)
+    obj = B.bind(obj)
 
 
     local G = B
@@ -13529,7 +14413,7 @@ function B.text_anim(obj, cfg)
             obj.oy = obj.oy + (r2 - 0.5) * math_min(amp * 0.16, 22.0)
             if has_ps then
                 local ep = math_floor(math_max(4, math_min(100, pad)))
-                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 local br, bg, bb = G.lerp_oklab(c1r, c1g, c1b, c2r, c2g, c2b, r3)
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -13540,7 +14424,7 @@ function B.text_anim(obj, cfg)
             local wipe_u = (num > 1) and u or u_global
             if has_ps then
                 local ep = math_floor(math_max(2, math_min(60, pad * 0.6)))
-                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 2.0, wipe_u, 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
@@ -13563,7 +14447,7 @@ function B.text_anim(obj, cfg)
             local e = eval_pole_zero(u, df, dz, dr)
             if has_ps then
                 local ep = math_floor(math_max(4, math_min(160, pad)))
-                obj.effect("領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
+                B.render.effect(obj, "領域拡張", "左", ep, "上", ep, "右", ep, "下", ep)
                 ow, oh = obj.w or ow, obj.h or oh
                 B.render.pixel(obj,"ps_ta_preset_fx@TA定番演出@Aul2Box_Text", "object", "object", {
                     ow, oh, 4.0, G.saturate(e), 0.0, c1r, c1g, c1b, c2r, c2g, c2b, bg_a
@@ -13761,9 +14645,9 @@ function B.text_anim(obj, cfg)
                 if has_ps and bpx > 0.4 then
                     local ep = math_floor(math_min(160, math_max(4, bpx * 1.1)))
                     if is_h then
-                        obj.effect("領域拡張", "左", ep, "右", ep)
+                        B.render.effect(obj, "領域拡張", "左", ep, "右", ep)
                     else
-                        obj.effect("領域拡張", "上", ep, "下", ep)
+                        B.render.effect(obj, "領域拡張", "上", ep, "下", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
                     B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -14096,11 +14980,11 @@ function B.text_anim(obj, cfg)
                     if use_ang then
                         local ex = math_floor(math_max(4, ep * math_abs(math_cos(rad_ax))))
                         local ey = math_floor(math_max(4, ep * math_abs(math_sin(rad_ax))))
-                        obj.effect("領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
+                        B.render.effect(obj, "領域拡張", "左", ex, "右", ex, "上", ey, "下", ey)
                     elseif is_v then
-                        obj.effect("領域拡張", "上", ep, "下", ep)
+                        B.render.effect(obj, "領域拡張", "上", ep, "下", ep)
                     else
-                        obj.effect("領域拡張", "左", ep, "右", ep)
+                        B.render.effect(obj, "領域拡張", "左", ep, "右", ep)
                     end
                     ow, oh = obj.w or ow, obj.h or oh
                     B.render.pixel(obj,"ps_ta_ext_dirblur@TA定番演出@Aul2Box_Text", "object", "object", {
@@ -14286,6 +15170,37 @@ function B.text_anim(obj, cfg)
     end
 end
 
+-- vm-begin phase
+local function grid_random(k,seed)
+    local a = math_sin(k*127.1+seed*74.7)*43758.5453123
+    return a-math_floor(a)
+end
+local function grid_phase(nx,ny,order,seed,u,span)
+    local low, high
+    if order == 2 or order == 3 then
+        low = math.sqrt((nx+1)%2+(ny+1)%2)
+        high = math.sqrt((nx-1)^2+(ny-1)^2)
+    end
+    return function(i,j)
+        local rank = 0
+        if nx*ny > 1 then
+            if order == 0 or order == 1 then
+                rank = (i+j)/(nx+ny-2)
+                if order == 1 then rank = 1-rank end
+            elseif order == 2 or order == 3 then
+                if high > low then
+                    rank = (math.sqrt((2*i-nx+1)^2+(2*j-ny+1)^2)-low)/(high-low)
+                    if order == 3 then rank = 1-rank end
+                end
+            elseif order == 4 then rank = grid_random(i+j*nx+1, seed)
+            elseif order == 5 then rank = i/math.max(1,nx-1)
+            else rank = j/math.max(1,ny-1) end
+        end
+        return math.max(0,math.min(1,(u-span*rank)/(1-span)))
+    end
+end
+-- vm-end phase
+
 function B.grid_entry(o, cfg)
     local w, h = o.w, o.h
     if w < 1 or h < 1 then return end
@@ -14301,35 +15216,21 @@ function B.grid_entry(o, cfg)
     if u >= 1 then return end
     local order, span = cfg.order, math_min(.9999, math_max(0, cfg.span * .01))
     local spread = cfg.spread
-    local low, high
-    if order == 2 or order == 3 then
-        local nx,ny = math_min(w,cfg.cols),math_min(h,cfg.rows)
-        low = math.sqrt((nx+1)%2+(ny+1)%2)
-        high = math.sqrt((nx-1)^2+(ny-1)^2)
-    end
-    local function random(k,seed)
-        local a = math_sin(k*127.1+seed*74.7)*43758.5453123
-        return a-math_floor(a)
-    end
-    local function offset(i,j,nx,ny)
-        local rank = 0
-        if nx*ny > 1 then
-            if order == 0 or order == 1 then
-                rank = (i+j)/(nx+ny-2)
-                if order == 1 then rank = 1-rank end
-            elseif order == 2 or order == 3 then
-                if high > low then
-                    rank = (math.sqrt((2*i-nx+1)^2+(2*j-ny+1)^2)-low)/(high-low)
-                    if order == 3 then rank = 1-rank end
-                end
-            elseif order == 4 then rank = random(i+j*nx+1, cfg.seed)
-            elseif order == 5 then rank = i/math.max(1,nx-1)
-            else rank = j/math.max(1,ny-1) end
-        end
-        local p = math.max(0,math.min(1,(u-span*rank)/(1-span)))
-        return cfg.ease and (1-cfg.ease(p)) or (1-p)^2
-    end
     local nx,ny = math_min(w,cfg.cols),math_min(h,cfg.rows)
+    local key=cfg.ease_parameters
+    -- Diagonals need at most 127 distinct timings. Keep that compact path.
+    local data,resolved
+    if key and order>=2 and cfg.ease then
+        data,resolved=motion_batch(o,nx,ny,order,cfg.seed,u,span,
+            key[1],key[2],key[3],key[4],key[5],key[6],key[7])
+    end
+    local ease=resolved or cfg.ease
+    local phase=not data and grid_phase(nx,ny,order,cfg.seed,u,span)
+    local function offset(i,j)
+        if data then return 1-data[1+j*nx+i] end
+        local p=phase(i,j)
+        return ease and (1-ease(p)) or (1-p)^2
+    end
     if nx*ny>=8 and nx<=64 and ny<=64 and raw_type(o.effect)=="function" then
         local timing = not cfg.ease and 0 or (order<=1 and 1 or 2)
         local values = {u,span,order,cfg.seed,spread,cfg.angle,cfg.cone,cfg.x,cfg.y,cfg.z,
@@ -14350,7 +15251,7 @@ function B.grid_entry(o, cfg)
         local r=offset(i,j,nx,ny)
         local dx,dy = cfg.x,cfg.y
         if spread > 0 then
-            local angle = (cfg.angle+(random(i+j*nx+1,cfg.seed+173)-.5)*cfg.cone)*DEG2RAD
+            local angle = (cfg.angle+(grid_random(i+j*nx+1,cfg.seed+173)-.5)*cfg.cone)*DEG2RAD
             dx,dy = dx+spread*math_sin(angle),dy-spread*math_cos(angle)
         end
         return dx*r,dy*r,cfg.z*r,math.max(0,1+(cfg.scale*.01-1)*r),
@@ -14360,6 +15261,7 @@ function B.grid_entry(o, cfg)
 end
 
 function B.split_entry(obj, cfg)
+    obj = B.bind(obj)
     local raw_type   = _G.type
     local math_abs   = math.abs
     local math_atan2 = math.atan2
@@ -14539,7 +15441,7 @@ function B.split_entry(obj, cfg)
                 end
             end
         end
-        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if vn >= 4 then B.render.drawpoly(obj,verts, 4, 1.0); drawn = true end
         if not drawn then obj.alpha = 0.0 end
     elseif mode == 1 then
         -- 3D per-strip pivot rotation entry/exit
@@ -14588,7 +15490,7 @@ function B.split_entry(obj, cfg)
                 end
             end
         end
-        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if vn >= 4 then B.render.drawpoly(obj,verts, 4, 1.0); drawn = true end
         if not drawn then obj.alpha = 0.0 end
     else
         -- N x N 2D tile grid scatter/vortex entry/exit with per-tile aspect warp
@@ -14649,12 +15551,13 @@ function B.split_entry(obj, cfg)
                 end
             end
         end
-        if vn >= 4 then obj.drawpoly(verts, 4, 1.0); drawn = true end
+        if vn >= 4 then B.render.drawpoly(obj,verts, 4, 1.0); drawn = true end
         if not drawn then obj.alpha = 0.0 end
     end
 end
 
 function B.classic_entry(obj, cfg)
+    obj = B.bind(obj)
     local raw_type   = _G.type
     local math_abs   = math.abs
     local math_atan2 = math.atan2
@@ -14912,7 +15815,7 @@ function B.classic_entry(obj, cfg)
                 vn = vn + 4
             end
         end
-        if vn >= 4 then obj.drawpoly(verts, 4, 1.0) else obj.alpha = 0.0; return end
+        if vn >= 4 then B.render.drawpoly(obj,verts, 4, 1.0) else obj.alpha = 0.0; return end
     else
         local step_fps = math_max(1.0, math_min(60.0, freq))
         local step_idx = math_floor(cur_t * step_fps + 0.0001) + math_floor(safe_clamp(obj.index, 0, 10000, 0)) * 31
@@ -15154,6 +16057,7 @@ do
     end
 
     function B.split_objects(o,kind,nx,ny,seed,spacing,options)
+        o = B.bind(o)
         if o.w<1 or o.h<1 then return end
         local w,h = o.w,o.h
         local filter = o.getinfo("filter")
@@ -15273,6 +16177,7 @@ function B.plexus_graph(opacity)
         end
     end
     function graph.draw(o,point)
+        o = B.bind(o)
         local tris, cache = {}, {}
         local function vertex(i)
             if not cache[i] then cache[i]={point(i)} end
@@ -15317,6 +16222,7 @@ do
         return {a.x,a.y,a.z,saturate(a.r*k+r)*alpha,saturate(a.g*k+g)*alpha,saturate(a.b*k+b)*alpha,alpha}
     end
     local function batch(o,n)
+        o = B.bind(o)
         local v,opacity={},1
         local function flush()
             if #v>0 then o.drawpoly(v,n,opacity); v={} end
@@ -15507,8 +16413,40 @@ do
         end
     end
 
+    -- Pack visible points once. Graph callbacks keep the original sparse
+    -- indices and receive links in the same order as the Lua search below.
+    local function nearby_batch(grid,count,radius,limit,draw)
+        if count < 32 or count > 16384 or count*limit > 262144 then return false end
+        local core = B.core()
+        local links = core and core.proximity_links
+        if raw_type(links) ~= "function" then return false end
+        local xyz,ids,n = {},{},0
+        for i=1,count do
+            local a=grid[i]
+            if a and a.a>0 then
+                local k=n*3
+                xyz[k+1],xyz[k+2],xyz[k+3]=a.wx,a.wy,a.wz
+                n=n+1
+                ids[n]=i
+            end
+        end
+        if n<2 then return true end
+        local ok,edges=pcall(links,xyz,radius,limit)
+        if not ok or raw_type(edges)~="table" or #edges%3~=0 or #edges>3*n*limit then return false end
+        -- Check before submitting anything so a rejected batch cannot draw twice.
+        for k=1,#edges,3 do
+            if not ids[edges[k]] or not ids[edges[k+1]] or not is_finite(edges[k+2]) then return false end
+        end
+        for k=1,#edges,3 do
+            local i,j=ids[edges[k]],ids[edges[k+1]]
+            draw(grid[i],grid[j],edges[k+2],i,j)
+        end
+        return true
+    end
+
     -- A cell is one search radius wide, so only 27 cells can contain neighbors.
     local function nearby(grid,count,radius,limit,skip,draw)
+        if not skip and nearby_batch(grid,count,radius,limit,draw) then return end
         local cells,ids,distances={},{},{}
         local function key(x,y,z) return x..":"..y..":"..z end
         local function cell(p)
@@ -15836,10 +16774,32 @@ do
         end
     end
 
+    -- One private-VM batch for the absolute positions. Pixel reads, palette
+    -- selection, forces and drawing remain in the object's own context.
+    local flight_random=B.philox4x32
+    local flight_mix=B.oklab_lerp
+    local flight_colors={}
+    local function flight_batch(opt,w,h,count,cols,sx,sy,dynamic_color)
+        if count<64 or B.philox4x32~=flight_random then return end
+        -- Traced 64-bit multiplies are cheaper than crossing the VM for
+        -- a single velocity stream or a live palette with no reusable ramp.
+        if (cols>0 or dynamic_color) and HAS_FFI and HAS_BIT and HAS_JIT and
+           raw_type(jit.status)=="function" and jit.status() then return end
+        local core=B.core()
+        local run=core and core.vm_particle_flight
+        if raw_type(run)~="function" then return end
+        local seed=math_floor(val(opt.seed,0,99999,2026))
+        local travel=val(opt.time,0,1e6,0)*val(opt.speed,0,2400,180)
+        local ok,values=pcall(run,count,seed,w,h,val(opt.depth,0,1000,220),
+            travel,val(opt.flight,0,2,0),cols,sx,sy)
+        if not ok or raw_type(values)~="table" or #values~=count*(cols==0 and 6 or 3) then return end
+        for i=1,#values do if not is_finite(values[i]) then return end end
+        return values
+    end
+
     local function free_particles(o,opt,w,h,move)
         local count=math_floor(val(opt.count,3,2000,180))
         local seed=math_floor(val(opt.seed,0,99999,2026))
-        local fly=flight_path(opt,w,h)
         local depth=val(opt.depth,0,1000,220)
         local first,last=opt.first or 0x38bdf8,opt.last or 0xf472b6
         local palette
@@ -15850,18 +16810,43 @@ do
             end
             if raw_type(palette)~="table" or #palette==0 then palette=nil end
         end
+        local dynamic_color=palette or B.oklab_lerp~=flight_mix
+        local packed=flight_batch(opt,w,h,count,0,1,1,dynamic_color)
+        local fly=not packed and flight_path(opt,w,h)
         local r1,g1,b1=B.hex_to_rgb(first)
         local r2,g2,b2=B.hex_to_rgb(last)
+        -- Hue is fixed by seed and particle index. Cache one bounded color
+        -- ramp only for constant endpoints, never a live palette or callback.
+        local colors
+        if packed and not dynamic_color then
+            local c=flight_colors
+            if c.seed~=seed or c.r1~=r1 or c.g1~=g1 or c.b1~=b1 or c.r2~=r2 or c.g2~=g2 or c.b2~=b2 then
+                flight_colors={seed=seed,r1=r1,g1=g1,b1=b1,r2=r2,g2=g2,b2=b2}
+            end
+            colors=flight_colors
+        end
         local grid={}
         for i=1,count do
-            local x,y,z,hue=B.philox4x32(i,seed,5,9,101,202)
-            local X,Y,Z=fly(i,(x-.5)*w*.88,(y-.5)*h*.88,(z-.5)*depth)
+            local X,Y,Z,x,y,hue
+            if packed then
+                local k=(i-1)*6
+                X,Y,Z=packed[k+1],packed[k+2],packed[k+3]
+                x,y,hue=packed[k+4],packed[k+5],packed[k+6]
+            else
+                local z
+                x,y,z,hue=B.philox4x32(i,seed,5,9,101,202)
+                X,Y,Z=fly(i,(x-.5)*w*.88,(y-.5)*h*.88,(z-.5)*depth)
+            end
             local tint=palette and palette[1+math_floor(hue*#palette)]
             local r,g,b
-            if raw_type(tint)=="table" and is_finite(tint.r) and is_finite(tint.g) and is_finite(tint.b) then
+            local rgb=colors and colors[i]
+            if rgb then
+                r,g,b=rgb[1],rgb[2],rgb[3]
+            elseif raw_type(tint)=="table" and is_finite(tint.r) and is_finite(tint.g) and is_finite(tint.b) then
                 r,g,b=tint.r,tint.g,tint.b
             else
                 r,g,b=B.oklab_lerp(r1,g1,b1,r2,g2,b2,hue)
+                if colors then colors[i]={r,g,b} end
             end
             grid[i]=project(move,X,Y,Z,x,y,saturate(r),saturate(g),saturate(b),1)
         end
@@ -15929,7 +16914,7 @@ do
         end
     end
 
-    local function sample_grid(o,opt,w,h,move,mesh,fly)
+    local function sample_grid(o,opt,w,h,move,mesh,flight)
         local nx=1+math_floor(val(opt.cols,1,64,10))
         local ny=1+math_floor(val(opt.rows,1,64,10))
         local sx=val(opt.sx,1,9000,85)*.01
@@ -15937,6 +16922,8 @@ do
         if sy<0 then sy=sx end
         local form=val(opt.form,0,400,0)*.01
         local height=height_map(mesh,w,h,nx,ny)
+        local packed=flight and not height and form==0 and flight_batch(flight,w,h,nx*ny,nx,sx,sy)
+        local fly=flight and not packed and flight_path(flight,w,h)
         local grid={}
         for y=0,ny-1 do
             local v=y/(ny-1)
@@ -15947,7 +16934,10 @@ do
                 if enabled(opt.binary) then a=a>=.5 and 1 or 0 end
                 col=val(col,0,0xffffff,0)
                 local X,Y,Z=(u-.5)*w*sx,(v-.5)*h*sy,0
-                if height then
+                if packed then
+                    local k=(y*nx+x)*3
+                    X,Y,Z=packed[k+1],packed[k+2],packed[k+3]
+                elseif height then
                     X,Y,Z=height(u,v,y*nx+x,col)
                     X,Y=X*sx,Y*sy
                 elseif form>0 then
@@ -16031,8 +17021,7 @@ do
         if layers.free then
             grid,nx,ny=free_particles(o,free,w,h,move)
         else
-            local fly=layers.flight and flight_path(layers.flight,w,h)
-            grid,nx,ny=sample_grid(o,opt,w,h,move,layers.mesh,fly)
+            grid,nx,ny=sample_grid(o,opt,w,h,move,layers.mesh,layers.flight)
         end
         if free then
             local line,poly=layers.line,layers.poly
@@ -16201,7 +17190,7 @@ function B.draw_mesh_pbr(o,verts,idx,req,groups)
     local ok,token=pcall(mod.prepare_geometry,B.native_params(req),verts,idx,groups or {})
     if not ok or type(token)~="number" or token<=0 then return false end
     o.clearbuffer("object",req.width,req.height)
-    return B.render.submit(o,"mesh3d",mod,token)
+    return B.render.submit(o,"mesh3d",mod,token,nil,req.host_mesh)
 end
 
 function B.host_mesh_view(o,mode)
@@ -16231,6 +17220,7 @@ end
 
 -- Sample a small copy so tracking a 4K source never reads the full frame back to Lua.
 function B.fluid_source(o, framebuffer, luma)
+    o = B.bind(o)
     local ffi=require("ffi")
     local w,h=96,54
     if framebuffer then o.copybuffer("object","framebuffer") end
@@ -16355,6 +17345,7 @@ function B.sdf_mesh(preset,t,k,twist,rep)
 end
 
 function B.capture_framebuffer(o,w,h)
+    o = B.bind(o)
     o.copybuffer("object", "framebuffer")
     local sw, sh = o.getpixel()
     if sw == w and sh == h then return end
@@ -16448,6 +17439,7 @@ function B.paint_motion(obj,
     cb_c1, cb_c2, cb_ox, cb_oy, cb_keep, cb_seed, cb_wave2,
     cb_wave2_col, cb_body_a, ease_mode, ease_id, ease_slot, ease_x1, ease_y1,
     ease_x2, ease_y2)
+    obj = B.bind(obj)
     local raw_type   = _G.type
     local math_abs   = math.abs
     local math_atan2 = math.atan2
@@ -16673,7 +17665,7 @@ function B.paint_motion(obj,
             local px = math_min(pad, math_max(0, math_floor((8192 - w) * 0.5)))
             local py = math_min(pad, math_max(0, math_floor((8192 - h) * 0.5)))
             if px > 0 or py > 0 then
-                obj.effect("領域拡張", "左", px, "右", px, "上", py, "下", py)
+                B.render.effect(obj, "領域拡張", "左", px, "右", px, "上", py, "下", py)
                 local nw, nh = obj.getpixel()
                 if raw_type(nw) == "number" and raw_type(nh) == "number" and nw > 0 and nh > 0 then w, h = nw, nh end
             end
@@ -16753,7 +17745,7 @@ do
         function batch.flush(host)
             if n==0 then return end
             for i=n+1,#out do out[i]=nil end
-            local drawn=host.drawpoly(out,3,1.0)
+            local drawn=B.render.drawpoly(host,out,3,1.0)
             n,used=0,0
             return drawn~=false
         end
@@ -16762,7 +17754,7 @@ do
             if n>0 then
                 for i=n+1,#out do out[i]=nil end
                 if add then host.setoption("blend","add") end
-                host.drawpoly(out,3)
+                B.render.drawpoly(host,out,3,1.0)
                 if add then host.setoption("blend","none") end
             end
             if n>24576 then out={} end
@@ -16942,6 +17934,7 @@ do
     end
 
     function B.render.flat_particles(o,f,w,h)
+        o = B.bind(o)
         if f.count>2048 or f.source~=1 or f.sprite~=0 or f.depth~=0 or f.lens_blur~=0 or
            f.occlusion~=0 or f.collision_steps~=0 or f.reflection~=0 or
            not (o.drawpoly and o.setoption and o.copybuffer) then return false end
@@ -17322,6 +18315,7 @@ function B.ring_spectrum(obj, cfg)
 end
 
 function B.circular_layout(obj, cfg)
+    obj = B.bind(obj)
     local raw_type   = _G.type
     local math_cos   = math.cos
     local math_floor = math.floor
@@ -18854,6 +19848,7 @@ function B.text_beat(obj, cfg)
 end
 
 function B.text_glitch(obj, cfg)
+    obj = B.bind(obj)
     local G = B
 
     local math_abs   = math.abs
@@ -19051,11 +20046,11 @@ do
                 return B[name](p.target or "object", p.src or "object", p)
             end
         end
-        return function(...) return native_call(provider, name, ...) end
+        return {provider=provider, method=name, fetch=provider_getters[provider]}
     end
 
-    -- Build only the groups actually used. A hot call is one action lookup
-    -- followed by a tail call, preserving nil holes and multiple returns.
+    -- Build only the groups actually used. Forward varargs directly to the
+    -- live method, preserving nil holes and multiple returns across the ABI.
     local function group(label, spec)
         local actions
         api[label] = function(action, ...)
@@ -19071,7 +20066,14 @@ do
             end
             local call = actions[action]
             if not call then error("unknown " .. label .. " action: " .. tostring(action), 2) end
-            return call(...)
+            if raw_type(call) == "function" then return call(...) end
+            local mod = call.fetch()
+            if not mod then return nil, "module unavailable: " .. call.provider end
+            local fn = mod[call.method]
+            if raw_type(fn) ~= "function" then
+                return nil, "operation unavailable: " .. call.provider .. "." .. call.method
+            end
+            return fn(...)
         end
     end
 
@@ -19118,11 +20120,11 @@ do
     group("motion", [[
         lua ease=motion_ease preset=ease bezier=cubic_bezier_ease time=motion_time remaining=motion_remaining
         lua publish=publish_ease slot=motion_slot delay=individual_delay
-        core cubic_bezier
+        core cubic_bezier bezier_lut=vm_bezier_lut batch=vm_motion_batch
     ]])
     group("particle", [[
         lua register=register_particle plexus=plexus_graph
-        core create=particle_create emit=particle_emit field=particle_add_field clear_fields=particle_clear_fields
+        core links=proximity_links flight=vm_particle_flight boids_batch=vm_boids_step integrate=vm_particle_integrate create=particle_create emit=particle_emit field=particle_add_field clear_fields=particle_clear_fields
         core collider=particle_set_sdf_collider step=particle_step_frame boids=particle_boids_step sph=particle_sph_step
         core ribbons=particle_build_ribbons sort=particle_sort_depth stats=particle_get_stats hash=particle_state_hash
         core render=particle_render_rgba
@@ -19197,7 +20199,7 @@ do
     group("curve", [[
         lua catmull=centripetal_catmull_rom bezier=bezier3_eval derivative=bezier3_deriv length=arc_length_integrate
         lua table=arc_length_table sample=arc_length_eval hobby=hobby_curve
-        core create=spline_create distance=spline_eval_arclen
+        core create=spline_create distance=spline_eval_arclen nurbs_arclen=vm_nurbs_arclen
     ]])
     group("polygon", [[
         lua triangulate=earcut clip=clip_polygon_halfplane moments=polygon_moments
@@ -19279,7 +20281,7 @@ do
     group("gpu", [[
         lua dispatch=gpu_dispatch params=native_params
         gfx prepare_agx_spectral prepare_jfa_sdf prepare_kawase_bloom prepare_kuwahara prepare_radiance_cascades
-        gfx prepare_spectrum prepare_chain prepare_quads prepare_shader
+        gfx prepare_spectrum prepare_chain prepare_quads prepare_shader prepare_builtin
         gfx clear_vram=clear_vram_cache
     ]])
     group("smart", [[

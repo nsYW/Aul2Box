@@ -12,7 +12,11 @@ def check_plugin_menus():
     panels = []
     for path in SCRIPT.rglob("*"):
         if path.suffix in {".anm2", ".obj2", ".cam2", ".tra2", ".scn2"}:
-            labels = re.findall(r"^--label:(.+)$", path.read_text(encoding="utf-8-sig"), re.M)
+            source = path.read_text(encoding="utf-8-sig")
+            if path.parent.name == "[ExEdit_Plus]":
+                for title, body in v.split_bundle(source, path.stem):
+                    assert "--hidemenu" in body.splitlines(), (path, title)
+            labels = re.findall(r"^--label:(.+)$", source, re.M)
             panels.extend([path.name for label in labels if label == "GfxCore"])
             assert all(label == "GfxCore" or (label.startswith("Aul2Box\\") and
                        not label.endswith("プラグイン")) for label in labels), path
@@ -228,8 +232,11 @@ end}
 local original=B.render.module
 B.render.module=function(o,key) if key=="mesh3d" then return module end; return original(o,key) end
 local submits=0
-B.render.submit=function(o,key,mod,token)
-    if key=="mesh3d" and token==491 then submits=submits+1 end
+B.render.submit=function(o,key,mod,token,start,final)
+    if key=="mesh3d" and token==491 then
+        assert(final==captured[1].host_mesh, "mesh owner must follow camera geometry")
+        submits=submits+1
+    end
     return true
 end
 for _,camera in ipairs({false,true}) do

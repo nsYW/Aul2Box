@@ -1,6 +1,9 @@
 @発光
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:明るさ,0,100,33
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local t = obj.getvalue("scenechange") * 2.0
 if t > 1.0 then
 	t = 2.0 - t
@@ -14,7 +17,10 @@ obj.effect("発光", "強さ", 50 * t4, "拡散", l, "しきい値", 0, "サイ�
 obj.draw()
 
 @レンズブラー
+--hidemenu
 --label:Aul2Box\定番効果
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local t = obj.getvalue("scenechange") * 2.0
 if t > 1.0 then
 	t = 2.0 - t
@@ -25,8 +31,11 @@ obj.effect("レンズブラー", "範囲", l * t * t)
 obj.draw()
 
 @ドア
+--hidemenu
 --label:Aul2Box\定番効果
 --check0:手前に開く,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local t = obj.getvalue("scenechange")
 local w = obj.w * 0.5
 local h = obj.h * 0.5
@@ -42,8 +51,11 @@ obj.drawpoly(-w, -h, 0, -w + x, -h, -z, -w + x, h, -z, -w, h, 0, 0, 0, w, 0, w, 
 obj.drawpoly(w - x, -h, -z, w, -h, 0, w, h, 0, w - x, h, -z, w, 0, w2, 0, w2, h2, w, h2)
 
 @起き上がる
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:勢い,0,8,2
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_pi = math.pi
 local math_sin = math.sin
 local math_cos = math.cos
@@ -70,11 +82,14 @@ end
 obj.draw()
 
 @リール回転(シーン)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:回転数,-50,50,0,1
 --track1:ブラー,0,200,100
 --check0:横回転,0
 --check@classic_reel:旧描画順,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local legacy = classic_reel == 1 or classic_reel == true
 local math_abs = math.abs
 local math_floor = math.floor
@@ -137,10 +152,13 @@ else
 end
 
 @図形ワイプ
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:サイズ,8,400,40,1
 --track1:方向,-360,360,-45
 --dialog:図形名/fig,fig="円";拡大率,zoom=150;角度,angle=0;回転速度,rot=0;ディレイ時間,delay=100;
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local math_abs = math.abs
 local math_ceil = math.ceil
 local time = obj.getvalue("scenechange")
@@ -199,11 +217,14 @@ obj.setoption("blend", "none")
 obj.draw()
 
 @図形で隠す
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:方向,-360,360,240
 --track1:拡大率,1,400,100
 --dialog:色/col,color=nil;図形名/fig,fig="円";角度,angle=0;回転速度,rot=0;数,num=100;拡大率,zoom=100;エッジ角度,edge_r=-45;エッジ幅,edge_w=50;エッジ高さ,edge_h=1.2;
 --check@classic_tint:旧着色順,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local legacy = classic_tint == 1 or classic_tint == true
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
@@ -287,10 +308,13 @@ for i = 0, n_cnt do
 end
 
 @図形で隠す(放射)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:拡大率,1,400,100
 --dialog:色/col,color=nil;図形名/fig,fig="円";角度,angle=0;回転速度,rot=0;数,num=100;速度,speed=100;エッジ角度,edge_r=-45;エッジ幅,edge_w=50;エッジ高さ,edge_h=1.2;
 --check@classic_tint:旧着色順,0
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local legacy = classic_tint == 1 or classic_tint == true
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_pi = math.pi
@@ -360,9 +384,12 @@ for i = first, last do
 end
 
 @砕け散る(シーン)
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:サイズ,0,200,50
 --dialog:中心X,ax=0;中心Y,ay=0;中心Z,az=0;速度,speed=100;重力,grav=100;時間差,delay=100;距離影響,impact=100;ランダム回転,spin=100;ランダム方向,diff=100;再生速度,step=1.0;
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ok_mlib, mlib = pcall(require, "aul2box")
 local math_floor = math.floor
 local math_sqrt = math.sqrt
@@ -472,9 +499,12 @@ end
 if vn > 0 then obj.drawpoly(verts) end
 
 @ページめくり
+--hidemenu
 --label:Aul2Box\定番効果
 --track0:陰影,0,100,50
 --track1:奥行き,0,200,100
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local t = obj.getvalue("scenechange")
 local w = obj.w * 0.5
 local h = obj.h * 0.5

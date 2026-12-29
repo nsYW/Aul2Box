@@ -195,6 +195,7 @@ float4 ps_lb_delay_tint(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local B = package and package.loaded and package.loaded.aul2box
@@ -506,11 +507,13 @@ local blend_str = (blend_m == 1) and "add" or ((blend_m == 2) and "screen" or "n
 local k_from, k_to, k_step = taps, 1, -1
 if rev_on then k_from, k_to, k_step = 1, taps, 1 end
 
+local timing = motion and delay_mode==0 and taps>=128 and B.motion_samples and
+    B.motion_samples(obj,taps,ease_mode,ease_id,ease_slot,ease_x1,ease_y1,ease_x2,ease_y2)
 local last_up_f = -1
 for k = k_from, k_to, k_step do
     local frac = k / taps
     local jt = rand_t * (h01_d(k, 1) - 0.5) * delay_f * 1.5
-    local lag = (motion and delay_mode==0) and math_max(0, math_min(1, motion(frac))) * taps or k
+    local lag = (motion and delay_mode==0) and math_max(0, math_min(1, timing and timing[k] or motion(frac))) * taps or k
     local lag_f = lag * delay_f + ind_off_f + jt
     local t_past = math_max(0.0, t_now - lag_f / fps)
     local past_f = math_max(0, math_floor(frame - lag_f + 0.5))
@@ -848,6 +851,7 @@ float4 ps_lb_buf_diff(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
@@ -1339,6 +1343,8 @@ obj.setoption("drawtarget", "framebuffer")
 --check@ik_cstr:長さ伸縮,0
 --hide@ik_cstr:ik_role~=2
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_abs   = math.abs
 local math_atan2 = math.atan2
@@ -1766,6 +1772,7 @@ float4 ps_lb_frame_diff(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Tar
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local _ablast = _abgpu and _abgpu.render and _abgpu.render.final_pixel or _abpx
 local raw_type   = _G.type
@@ -2042,6 +2049,8 @@ return B.individual_delay(obj, {
 --track@ease_y2:緩急Y2,-3,4,1,0.01
 --hide@ease_y2:ease_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local ease_mode, ease_id = ease_mode == 4 and 1 or ease_mode, ease_mode == 4 and ease_pick or ease_id
 local ll_prog = ll_prog
 if ease_mode and ease_mode ~= 0 then
@@ -2577,6 +2586,8 @@ end
 --hide@rf_arot:rf_role==0
 --hide@rf_arot:rf_auto==0
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 local raw_type   = _G.type
 local math_atan2 = math.atan2
 local math_cos   = math.cos
@@ -2971,6 +2982,8 @@ return require("aul2box").bus.follow_layout(obj, bf_mode, bf_tslot, bf_row, bf_c
 --hide@cl_abs_pos:kd_mode~=5
 --hide@cl_abs_pos:cl_mode~=3
 
+local _abok, _ablib = pcall(require, "aul2box")
+local obj = _abok and _ablib.bind and _ablib.bind(obj) or obj
 if kd_mode == 4 then
     return require("aul2box").bus.virtual_group(obj, pg_role, pg_slot, pg_hide_parent, pg_obj_idx, pg_delay, pg_mult, pg_pos, pg_rot,
         pg_zoom, pg_alpha, pg_child_layout, pg_cl_cnt, pg_cl_rad, pg_cl_seed)

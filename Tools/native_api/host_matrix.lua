@@ -39,6 +39,7 @@ local function run_matrix()
         assert(native_call("gfx","dispatch_status",id)==1)
     end
     local gfx=gpu_cases("gfx",edge)
+    dispatch("prepare_builtin",unpack(gfx.prepare_builtin))
     dispatch("prepare_shader","jfa_seed","object",{"object"},{640,360,.5,0},5,0,0,0)
     dispatch("prepare_spectrum",unpack(gfx.prepare_spectrum))
     gfx.prepare_quads[3],gfx.prepare_quads[4]=640,360

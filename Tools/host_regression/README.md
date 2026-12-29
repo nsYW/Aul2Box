@@ -141,3 +141,55 @@ python -B Tools/host_regression/script_cases.py --profile "F:/CodexTemp/本轮�
 ```
 
 临时工程用内置脚本控制执行 `aul2box.lua` 中的提交函数，直接从宿主加载 GfxCore 模块。测量静态图形、平移、后续模糊、移动摄像机、13 种混合、三色调着色器和 Kawase 辉光。后两个对照执行同一 GPU 效果，由宿主完成最后绘制。另用共享组核对摄像机结果。检查导出帧、无黑帧、混合类型、提交数与预期的回退数。不会在隔离目录安装额外脚本。用 `python -B Tools/test_lua_present.py` 另测套件内的 9 个脚本入口，这部分使用模拟宿主。
+
+### 共享组、内置效果与离屏批量绘制
+
+在同一套已授权的独立环境中顺序执行。每次导出后清理临时工程、视频和对照帧。每个目录同一时间只能运行一个宿主进程。
+
+```powershell
+$profileDir = 'F:/CodexTemp/本轮独立目录/portable'
+python -B Tools/host_regression/draw_cases.py --profile "$profileDir"
+python -B Tools/host_regression/effect_cases.py --profile "$profileDir"
+python -B Tools/host_regression/effect_cases.py --profile "$profileDir" --lens-wide-sweep
+python -B Tools/host_regression/frame_draw_cases.py --profile "$profileDir"
+python -B Tools/host_regression/draw_options_cases.py --profile "$profileDir"
+python -B Tools/host_regression/camera_draw_cases.py --profile "$profileDir"
+python -B Tools/host_regression/camera_billboard_cases.py --profile "$profileDir"
+python -B Tools/host_regression/camera_blend_cases.py --profile "$profileDir" --coplanar
+python -B Tools/host_regression/coplanar_order.py --profile "$profileDir"
+python -B Tools/host_regression/radial_cases.py --profile "$profileDir"
+python -B Tools/host_regression/noise_cases.py --profile "$profileDir"
+python -B Tools/host_regression/random_raster_cases.py --profile "$profileDir"
+python -B Tools/host_regression/group_coverage.py --profile "$profileDir"
+python -B Tools/host_regression/layer_cases.py --profile "$profileDir"
+python -B Tools/host_regression/bind_cases.py --profile "$profileDir"
+python -B Tools/host_regression/bind_cases.py --profile "$profileDir" --present
+python -B Tools/host_regression/bind_cases.py --profile "$profileDir" --exedit --present
+python -B Tools/host_regression/camera_coverage.py --profile "$profileDir" --full
+python -B Tools/host_regression/sprite_cases.py --profile "$profileDir"
+python -B Tools/host_regression/sprite_cases.py --profile "$profileDir" --dense
+python -B Tools/host_regression/sprite_cases.py --profile "$profileDir" --mesh
+python -B Tools/host_regression/blend_cases.py --profile "$profileDir"
+python -B Tools/render_coverage.py --check
+```
+
+- `draw_cases.py` 对比 10 组实际输出，另查 57 个单图分节及画面外入场的单副本条件。用 `--only sparse` 可单测相隔 80 层的前一物件读取。
+- `effect_cases.py` 从工作区读取效果包装函数。145 帧各含两个物件，只有收到 GPU 成功回执才提交最终图像。`--lens-wide-sweep` 按 5 批对比 1 至 1000 的整数半径，另测舍入和上限，合计 1003 帧。
+- 对 `effect_cases.py` 或 `frame_draw_cases.py` 加上 `--matched`，会再导出一份含相同内嵌库、仍用原物件调用的对照。先核对这份对照和不带库的原始帧哈希完全一致，再比较三组视频处理时间。计时包含脚本解析成本，不能当成独立 GPU 耗时。
+- `blend_cases.py` 对照正常绘制与特殊混合。画面和后接模糊的效果链各 65 帧，临时缓冲 90 帧。每种模式覆盖图片、三角形、28 项顶点色表格、同批重叠和纹理四边形。比较所有 BGR 通道，核实提交回执。
+- `sprite_cases.py --mesh` 使用 60 帧确定性的 64 × 64 网格，比较宿主、展开的三角形和直接提交 XYZ 的输出。该项只测绘制，不计物理模拟。
+- `camera_billboard_cases.py` 对比 48 帧。覆盖独立和成组的图片、三角形及四边形，核实三种广告牌朝向均生效。
+- `camera_blend_cases.py` 覆盖 13 种混合模式。744 帧常规对照的各通道最大差为 1。斜视下 24 帧同深度重叠批次单报宿主差值。加 `--coplanar` 后还会导出 26 帧共面独立绘制对照。两类共面测试均使用以下物理前后顺序检查。
+- `coplanar_order.py` 以原版相机导出的 Z 偏移 −0.125 与 +0.125 为前后顺序参照，BGR 最大通道差超过 30 的像素参与判别。复杂图元与分组仅检查上下左右相邻像素也能区分顺序的区域，减少参照位移造成的边缘变化。完全共面时应更接近前置参照。脚本还会回放两种非零深度，要求全帧最大通道差不超过 1。
+- `radial_cases.py` 检查偏心放射模糊的接入条件和画面，使用 `--benchmark` 可追加大半径计时。
+- `camera_draw_cases.py` 将原始脚本和本地绑定脚本各导出 208 帧。固定或移动摄像机各测普通与分组场景，核对 240 次画面回执。所有普通采样通道最多相差一级。点采样单帧最多允许 4 个像素超出一级，通道差至多三级，单独报告。
+- `noise_cases.py` 对照列噪声的两条尺寸门槛和奇偶尺寸，检查加速和回退次数。默认输出 640 × 360，`--benchmark` 另测大图。
+- `draw_options_cases.py` 每批检查 4 组，每组 45 帧。含越界 UV、五种采样器、正反面、法线、强制混合、组变换、临时缓冲、单位矩阵组和带关键帧的嵌套组。检查逐像素差异和成功回执。
+- `random_raster_cases.py` 比较两种宽度的波形标尺，并用 3839 × 2160、3840 × 2160、3841 × 2161 和 2160 × 3840 的输入检查门槛。比较区域是 640 × 360 的导出画面。
+- `frame_draw_cases.py` 对比三种物件姿态下的 45 个脚本。包含屏幕直接绘制、纹理和顶点色、三角形和四边形、连续提交、两次绘制间改变图像，以及插件点采样。每种姿态要求 51 次脚本绘制回执，逐像素通道差最多为 1。
+- `group_coverage.py` 核对组绘制、分片、嵌套剪贴和相机回退。用 `--only camera-base` 验证两层和三层共面图，用 `--only camera-split` 验证分割、循环贴图与独立阴影。共面组会逐帧导出各自的轮廓，重叠区外仍要求最大通道差不超过 1。
+- `layer_cases.py` 逐像素对照特殊混合、独立分片、文字、阴影和深度顺序。2D 和 13 种相机混合检查峰值 1。相机独立物件另报每项误差，120 层透明物件按三种顺序比较帧哈希。
+- `bind_cases.py` 分别在奇数、偶数尺寸的临时缓冲调用 31 种原写法。每帧核对成功回执数，`--present` 另测终端合成，均要求单通道最大差值不超过 1。加上 `--exedit` 切换到集中线、扇形和单副本画面外入场的 12 帧对照。
+- `camera_coverage.py --full` 追加完整的 180 帧环绕。短抽样会漏掉第 105 帧的轮廓测试。另检验 3 组 9 帧的调用路径及 6 组 10 帧的交叉遮挡，检查深度顺序、无关物件隔离和逐像素误差。
+- `sprite_cases.py` 依次导出原始脚本、插件 GPU 和强制 SDK 路径，通过计数器确认分支。第 0 到 47 帧逐组测试纹理四边形、色彩四边形、色彩三角形、纹理三角形，余下 29 帧覆盖缩放和长宽比。`--dense` 额外单测逐块变更透明度时的顶点容量。
+- `render_coverage.py --json` 提供源码位置。修改分发或增加脚本后用 `--write` 生成清单。

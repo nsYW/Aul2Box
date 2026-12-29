@@ -222,6 +222,7 @@ float4 ps_p2d_shape_clip(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Ta
 
 local _abgpu = package and package.loaded and package.loaded.aul2box
 if not _abgpu then local ok,m=pcall(require,"aul2box"); if ok then _abgpu=m end end
+local obj = _abgpu and _abgpu.bind and _abgpu.bind(obj) or obj
 local _abpx = _abgpu and _abgpu.render and _abgpu.render.pixel or function(o,...) return o.pixelshader(...) end
 local raw_type   = _G.type
 local math_abs   = math.abs
@@ -795,6 +796,9 @@ if engine_mode >= 1 then
         end
     end
 
+    if cloth_pos and B.render and B.render.grid_xyz
+        and B.render.grid_xyz(obj, cloth_pos, nx, ny, phys_mode == 1 and -hh or 0) then return end
+
     local verts = {}
     local function get_v(ix, iy)
         local u = ix / (nx - 1)
@@ -814,19 +818,19 @@ if engine_mode >= 1 then
         return x + sag * 0.3, y + sag, z, u, v
     end
 
-    for iy = 0, ny - 2 do
-        for ix = 0, nx - 2 do
-            local ax, ay, az, au, av = get_v(ix,     iy)
-            local bx, by, bz, bu, bv = get_v(ix + 1, iy)
-            local cx, cy, cz, cu, cv = get_v(ix,     iy + 1)
-            local dx, dy, dz, du, dv = get_v(ix + 1, iy + 1)
-            verts[#verts + 1] = { ax, ay, az, au, av }
-            verts[#verts + 1] = { bx, by, bz, bu, bv }
-            verts[#verts + 1] = { dx, dy, dz, du, dv }
-            verts[#verts + 1] = { ax, ay, az, au, av }
-            verts[#verts + 1] = { dx, dy, dz, du, dv }
-            verts[#verts + 1] = { cx, cy, cz, cu, cv }
+    -- drawpoly reads shared vertices. Expand each XPBD sample once per frame,
+    -- keeping only the two rows needed for the original ABD / ADC winding.
+    local top, bottom, n = {}, {}, 0
+    for ix = 1, nx do top[ix] = { get_v(ix - 1, 0) } end
+    for iy = 1, ny - 1 do
+        for ix = 1, nx do bottom[ix] = { get_v(ix - 1, iy) } end
+        for ix = 1, nx - 1 do
+            local a, b, c, d = top[ix], top[ix + 1], bottom[ix], bottom[ix + 1]
+            verts[n + 1], verts[n + 2], verts[n + 3] = a, b, d
+            verts[n + 4], verts[n + 5], verts[n + 6] = a, d, c
+            n = n + 6
         end
+        top, bottom = bottom, top
     end
     if #verts >= 3 then obj.drawpoly(verts, 3) end
     return

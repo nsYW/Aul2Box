@@ -446,6 +446,731 @@ int g_failures = 0;
     } \
 } while (0)
 
+// Use real FP16 resources with the callbacks of a nested obj.effect. Exercise
+// both the prepare/dispatch receipt and the bytes committed to the host.
+void check_builtin(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
+                   ID3D11Device* device,ID3D11DeviceContext* ctx,ID3D11Texture2D* staging) {
+    const auto prepare=find_mod_fn(L"prepare_builtin"), status=find_mod_fn(L"dispatch_status");
+    CHECK(prepare && status,"Built-in operation bridge and receipts are available");
+    if (!prepare || !status) return;
+    auto params=make_mock_mod_param();
+    auto* original=g_active_obj_tex;
+    static ComPtr<ID3D11Texture2D> temp, committed;
+    static bool reject_commit;
+    video.get_image_resource_texture2d=[](LPCWSTR name) -> ID3D11Texture2D* {
+        return name && !std::wcsncmp(name,L"resource:",9) ? temp.Get() : nullptr;
+    };
+    video.create_image_resource=[](LPCWSTR,const PIXEL_RGBA*,int w,int h) {
+        D3D11_TEXTURE2D_DESC d{};
+        g_active_obj_tex->GetDesc(&d);
+        d.Width=UINT(w); d.Height=UINT(h);
+        ComPtr<ID3D11Device> owner;
+        g_active_obj_tex->GetDevice(&owner);
+        owner->CreateTexture2D(&d,nullptr,temp.ReleaseAndGetAddressOf());
+    };
+    video.copy_image_resource=[](LPCWSTR dst,LPCWSTR src) {
+        if (!temp || !src || !dst || std::wcscmp(dst,L"object") ||
+            std::wcsncmp(src,L"resource:",9) || reject_commit) return false;
+        committed=temp;
+        g_active_obj_tex=committed.Get();
+        return true;
+    };
+    auto run=[&](std::vector<double> args) {
+        g_call=MockModCall{};
+        g_call.num_args=std::move(args);
+        prepare(&params);
+        if (!g_call.res_int) return 0;
+        const int token=g_call.res_int;
+        static_cast<FILTER_ITEM_TRACK*>(filter->items[0])->value=double(token);
+        const bool continued=filter->func_proc_video(&video);
+        temp.Reset();
+        if (!continued) return -1;
+        g_call.num_args={double(token)};
+        status(&params);
+        return g_call.res_int;
+    };
+    CHECK(run({23,0xff00,-1,0,20})==1 && run({24,8,45,.8})==1,
+          "Gradient and bevel execute on the current texture");
+    CHECK(run({23,0,-1,0})==0 && run({23,-1,-1,0,1})==0 &&
+          run({23,16777216,1,0,0})==0 && run({24,1,0,2})==0 && run({24,0,0,1,0})==0 &&
+          run({25,30,0,1,1})==0 && run({25,10,10,2,-1})==0 &&
+          run({27,1,1,1})==0 && run({27,10,0,2,0})==0 && run({27,1001,10,2,1})==0 &&
+          run({33,50,20,0})==0 && run({33,501,20,0,1})==0 && run({33,50,801,0,0})==0 &&
+          run({33,50,20,-1,0})==0 && run({33,50,20,20,.5})==0 &&
+          run({26,0,40,0,0,0,0})==0 && run({26,1,2,3,4,5})==0,
+          "Malformed surface forms leave the current texture untouched");
+    CHECK(run({})==0 && run({0,1.25,0})==0 && run({1,-1,1})==0 &&
+          run({0,8192,1})==0 && run({2,16777216,0})==0 && run({2,42,2})==0 &&
+          run({3,80,5})==0 && run({4,100,150})==0 &&
+          run({5,-1,0})==0 && run({5,2001,0})==0 && run({6,1,-101})==0 &&
+          run({7,0,-1})==0 && run({8,30,2001})==0 && run({9,2,-101})==0 &&
+          run({10,0,0})==0 && run({10,4,1})==0 && run({11,3,420})==0 &&
+          run({17,2001,0})==0 && run({21,1,1})==0 && run({21,-1,0})==0 &&
+          run({21,20,1,-1})==0 && run({21,40,.5,-1})==0 && run({21,40,1,-2001})==0 &&
+          run({22,-1,0})==0 && run({22,1,1})==0 && run({22,2001,0})==0 && run({23})==0 &&
+          run({3,std::numeric_limits<double>::quiet_NaN(),0})==0,
+          "Malformed or unsupported built-in requests never issue a token");
+    auto scene=make_hdr_test_scene(false);
+    scene[0]={.125f,.25f,.375f,.5f};
+    scene.back()={.125f,.75f,.25f,1.f};
+    upload_fp16(ctx,original,scene);
+    const auto source=readback_fp16(ctx,original,staging);
+    CHECK(run({1,64,0})==2 && run({0,8100,8100})==2 && g_active_obj_tex==original,
+          "Empty crops and oversized canvas requests leave the original available");
+    reject_commit=true;
+    CHECK(run({0,4,0})==2 && g_active_obj_tex==original,
+          "Failed canvas commit returns unavailable without consuming the object");
+    reject_commit=false;
+    temp=original;
+    CHECK(run({0,4,0})==2 && g_active_obj_tex==original,
+          "An occupied scratch name cannot overwrite another image");
+    CHECK(run({0,3,7})==1 && committed,"Expand the centered canvas on the GPU");
+    auto verify_border=[&]() {
+        if (!committed) return false;
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (d.Width!=kW+6 || d.Height!=kH+14) return false;
+        d.Usage=D3D11_USAGE_STAGING; d.CPUAccessFlags=D3D11_CPU_ACCESS_READ; d.BindFlags=0;
+        ComPtr<ID3D11Texture2D> read;
+        if (FAILED(device->CreateTexture2D(&d,nullptr,&read))) return false;
+        ctx->CopyResource(read.Get(),committed.Get());
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (FAILED(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&map))) return false;
+        bool equal=true;
+        for (UINT y=0;y<d.Height;++y) {
+            const auto row=reinterpret_cast<const uint16_t*>(static_cast<const BYTE*>(map.pData)+map.RowPitch*y);
+            for (UINT x=0;x<d.Width;++x) {
+                const auto p=row+4*x;
+                const Pixel4f expected=(x>=3 && x<3+kW && y>=7 && y<7+kH)
+                    ? source[(y-7)*kW+x-3] : Pixel4f{};
+                equal=equal && half_to_float(p[0])==expected.r && half_to_float(p[1])==expected.g &&
+                      half_to_float(p[2])==expected.b && half_to_float(p[3])==expected.a;
+            }
+        }
+        ctx->Unmap(read.Get(),0);
+        return equal;
+    };
+    CHECK(verify_border(),"Every canvas pixel has the original HDR value or transparent black");
+    const auto cropped=run({1,3,7});
+    bool exact=false;
+    if (cropped==1 && committed) {
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (d.Width==kW && d.Height==kH) {
+            const auto out=readback_fp16(ctx,committed.Get(),staging);
+            exact=!std::memcmp(out.data(),source.data(),source.size()*sizeof(Pixel4f));
+        }
+    }
+    CHECK(exact,"Symmetric crop after padding restores every FP16 channel");
+    CHECK(run({31,-1,0,1,2})==0 && run({30,0,2.5,4,5})==0 &&
+          run({32,1,2,4001,3})==0 && run({31,1,2,3})==0,
+          "Reject invalid four-sided border requests before touching the source");
+    CHECK(run({31,kW,0,1,0})==2,"An empty crop is deferred to the host");
+    for (int kind:{30,32}) {
+        CHECK(run({double(kind),5,0,1,14})==1,"Independent GPU borders accept zero and odd extents");
+        CHECK(run({31,5,0,1,14})==1,"A matching asymmetric crop removes the borders");
+        if (committed) {
+            D3D11_TEXTURE2D_DESC d{};
+            committed->GetDesc(&d);
+            CHECK(d.Width==kW && d.Height==kH,"The signed border sum determines the canvas size");
+            if (d.Width==kW && d.Height==kH) {
+                const auto out=readback_fp16(ctx,committed.Get(),staging);
+                CHECK(!std::memcmp(out.data(),source.data(),source.size()*sizeof(Pixel4f)),
+                      "A four-sided round trip preserves every FP16 channel");
+            }
+        }
+    }
+    g_active_obj_tex=original;
+    committed.Reset();
+
+    auto color=[&](std::vector<double> args, Pixel4f expected) {
+        upload_fp16(ctx,original,scene);
+        if (run(std::move(args))!=1) return false;
+        const auto out=readback_fp16(ctx,original,staging);
+        for (size_t i=0;i<out.size();++i) {
+            const auto& p=out[i];
+            if (p.a!=source[i].a || (!p.a && (p.r || p.g || p.b))) return false;
+        }
+        return std::abs(out[0].r-expected.r)<.0005f && std::abs(out[0].g-expected.g)<.0005f &&
+               std::abs(out[0].b-expected.b)<.0005f;
+    };
+    CHECK(color({2,0x00ff00,0},{0,.5f,0,.5f}) &&
+          color({2,0x00ff00,1},{-.066625f,.433375f,-.066625f,.5f}),
+          "Single color preserves premultiplied alpha and unclamped luma offsets");
+    CHECK(color({3,150,0},{.375f,.5f,.5f,.5f}) && color({3,75,0},{0,.125f,.25f,.5f}) &&
+          color({4,125,125},{.15625f,.3125f,.46875f,.5f}),
+          "Brightness and equal luma/chroma gain respect premultiplied coverage");
+
+    scene.assign(kW*kH,Pixel4f{});
+    scene[64*kW+64]={.5f,1.5f,.25f,1.f};
+    upload_fp16(ctx,original,scene);
+    reject_commit=true;
+    CHECK(run({5,3,50})==2 && g_active_obj_tex==original,
+          "Expanded blur cannot consume the input when the host rejects the result");
+    reject_commit=false;
+    const auto unchanged=readback_fp16(ctx,original,staging);
+    CHECK(!std::memcmp(unchanged.data(),scene.data(),scene.size()*sizeof(Pixel4f)),
+          "Failed blur commit leaves every channel available to the fallback");
+    CHECK(run({5,.25,50})==1 && !committed && run({5,2.5,50})==1 && committed,
+          "Round the radius before truncating the shorter axis");
+    bool measured=false;
+    if (committed) {
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        measured=d.Width==kW+6 && d.Height==kH+2;
+    }
+    if (measured && run({1,3,1})==1) {
+        const auto blurred=readback_fp16(ctx,committed.Get(),staging);
+        constexpr int weights[]={1,2,3,3,3,2,1};
+        for (UINT y=0;y<kH;++y) for (UINT x=0;x<kW;++x) {
+            const auto& p=blurred[y*kW+x];
+            const float a=x>=61 && x<=67 && y>=63 && y<=65 ? weights[x-61]/45.f : 0.f;
+            if (std::abs(p.r-.5f*a)>.0002f || std::abs(p.g-1.5f*a)>.0003f ||
+                std::abs(p.b-.25f*a)>.0001f || std::abs(p.a-a)>.0002f) measured=false;
+        }
+    } else measured=false;
+    CHECK(measured,"Asymmetric blur radii produce the centered trapezoidal kernel in FP16");
+    g_active_obj_tex=original;
+    committed.Reset();
+    scene.assign(kW*kH,Pixel4f{});
+    for (UINT y=0;y<kH;++y) scene[y*kW]={1,.5f,0,1};
+    upload_fp16(ctx,original,scene);
+    CHECK(run({6,7,100})==1 && g_active_obj_tex==original,"Single-axis fixed blur retains its texture");
+    const auto clamped=readback_fp16(ctx,original,staging);
+    CHECK(std::abs(clamped[0].a-29.f/63.f)<.001f &&
+          std::abs(clamped[7].a-1.f/63.f)<.0001f && clamped[8].a==0.f &&
+          clamped[(kH-1)*kW].a==clamped[0].a,
+          "Fixed blur clamps each pass independently, starting with the larger kernel");
+    scene.assign(kW*kH,{1.f,.5f,.25f,1.f});
+    upload_fp16(ctx,original,scene);
+    CHECK(run({6,2000,-100})==1,"A larger-than-image radius remains bounded");
+    const auto large=readback_fp16(ctx,original,staging);
+    CHECK(large.front().a>.998f && large.back().a>.998f,"Huge fixed blur preserves both borders");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({7,0,1})==1,"Feathered clipping dispatches to the GPU");
+    const auto feather=readback_fp16(ctx,original,staging);
+    CHECK(feather[63*kW].a==.84375f && feather[64*kW].a==.15625f && feather[65*kW].a==0,
+          "Feathering includes the one-pixel smoothing interval");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({8,90,0})==1,"Rotated clipping dispatches to the GPU");
+    const auto rotated=readback_fp16(ctx,original,staging);
+    CHECK(rotated[63].a==0 && rotated[64].a==1 && rotated[64].g==.5f,
+          "Positive 90-degree clipping preserves the right half");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({8,90,1})==1,"Rotated clipping also honors the feather width");
+    const auto rotated_soft=readback_fp16(ctx,original,staging);
+    CHECK(rotated_soft[63].a==.15625f && rotated_soft[64].a==.84375f,
+          "Default one-pixel feather is rotated with the clipping plane");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({9,1,0})==1,"Edge feather dispatches to the GPU");
+    const auto edges=readback_fp16(ctx,original,staging);
+    CHECK(std::abs(edges.front().a-.29289322f)<.0005f && edges.front().a==edges.back().a &&
+          edges[63].a==.5f && edges[kW].g==.25f && edges[kW+1].a==1.f,
+          "Edge feather combines the two smooth falloffs at all four corners");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({9,5,-100})==1,"Vertical-only edge feather dispatches to the GPU");
+    const auto vertical=readback_fp16(ctx,original,staging);
+    CHECK(vertical[kW*2].a==.5f && vertical[kW*2+63].a==.5f && vertical[kW*5].a==1.f,
+          "A disabled feather axis is fully covered even in the corners");
+    upload_fp16(ctx,original,scene);
+    CHECK(run({9,35.25,80})==1,"Fractional falloff radius dispatches to the GPU");
+    const auto shorter=readback_fp16(ctx,original,staging);
+    CHECK(shorter[64].a>.019f && shorter[64].a<.020f && shorter[6*kW+64].a==1.f,
+          "The host's FP32 axis scaling truncates 35 at 80 percent to six pixels");
+
+    scene.assign(kW*kH,Pixel4f{});
+    for (UINT y=0;y<kH;++y) scene[y*kW]={1,.5f,.25f,1};
+    auto mosaic=[&](double n,int width,float weight) {
+        upload_fp16(ctx,original,scene);
+        if (run({10,n,0})!=1) return false;
+        const auto out=readback_fp16(ctx,original,staging);
+        for (int y=0;y<int(kH);++y) for (int x=0;x<int(kW);++x) {
+            const auto& p=out[y*kW+x];
+            const float expected=x<width ? weight : 0;
+            if (std::abs(p.r-expected)>.0005f || std::abs(p.a-expected)>.0005f ||
+                std::abs(p.b-expected*.25f)>.0002f) return false;
+        }
+        return true;
+    };
+    CHECK(mosaic(2.5,1,1.f) && mosaic(5,4,.4f) && mosaic(8,8,.125f) &&
+          mosaic(25,14,12.f/25.f) && mosaic(1000,64,937.f/1000.f),
+          "Mosaic centers its lattice and clamps every partial tile including oversized tiles");
+    scene.assign(kW*kH,{1.f,.5f,.25f,1.f});
+    upload_fp16(ctx,original,scene);
+    reject_commit=true;
+    CHECK(run({11,1.25,90})==2 && g_active_obj_tex==original,
+          "A rejected channel shift can fall back without replacing the object");
+    reject_commit=false;
+    CHECK(run({11,1.25,90})==1 && committed,"Chromatic shift supports fractional offsets");
+    bool shifted=false;
+    if (committed) {
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (d.Width==kW+4 && d.Height==kH && run({1,2,0})==1) {
+            const auto out=readback_fp16(ctx,committed.Get(),staging);
+            shifted=std::abs(out[0].a-2.f/3.f)<.001f && out[0].r==0 &&
+                std::abs(out[0].g-1.f/3.f)<.001f && std::abs(out[1].r-.63f)<.003f &&
+                out[2].a==1.f && out[2].r==1.f && out[2].g==.5f && out[2].b==.25f;
+        }
+    }
+    CHECK(shifted,"Shift samples red and green in opposite directions with average coverage");
+    g_active_obj_tex=original;
+    committed.Reset();
+    auto shift_pair=[&](int kind) {
+        if (run({double(kind),1,90})!=1 || !committed || run({1,1,0})!=1) return false;
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        g_active_obj_tex=original;
+        committed.Reset();
+        const int pair=(kind-11)%3;
+        const float gain=kind>=14 ? 1.f : 2.f/3.f;
+        return std::abs(out[0].a-2.f/3.f)<.001f &&
+               std::abs(out[0].r-(pair==2 ? gain : 0.f))<.001f &&
+               std::abs(out[0].g-(pair==2 ? 0.f : .5f*gain))<.001f &&
+               std::abs(out[kW-1].b-(pair==0 ? .25f*gain : 0.f))<.001f;
+    };
+    CHECK(shift_pair(11) && shift_pair(12) && shift_pair(13) &&
+          shift_pair(14) && shift_pair(15) && shift_pair(16),
+          "RG, RB and GB channel pairs preserve the A and B variants of coverage");
+    scene.assign(kW*kH,Pixel4f{});
+    scene[64*kW+64]={1.f,.25f,.5f,1.f};
+    upload_fp16(ctx,original,scene);
+    CHECK(run({18,1.1,0})==0 && run({18,-2001,0})==0 && run({19,0,0})==0 &&
+          run({19,4001,0})==0 && run({20,-1,0})==0 && run({20,1,1})==0,
+          "Reject invalid mirror, mask and polar geometry before GPU dispatch");
+    reject_commit=true;
+    CHECK(run({18,-32,0})==2 && run({20,8,0})==2 && g_active_obj_tex==original,
+          "No target replacement after a failed geometry commit");
+    reject_commit=false;
+    CHECK(run({18,-128,0})==2 && run({19,95,0})==2 && g_active_obj_tex==original,
+          "Empty mirrors and unavailable circle coverage keep the source intact");
+    auto geometry=[&](int kind, int amount, UINT width, UINT height) {
+        const bool ok=run({double(kind),double(amount),0})==1 && committed;
+        D3D11_TEXTURE2D_DESC d{};
+        if (ok) committed->GetDesc(&d);
+        g_active_obj_tex=original;
+        committed.Reset();
+        return ok && d.Width==width && d.Height==height;
+    };
+    CHECK(geometry(18,-32,kW,192) && geometry(20,8,179,179),
+          "Seam adjustment and polar padding use the host canvas diameter");
+    auto raster=[&](bool vertical) {
+        const double dx=vertical ? 0 : 10, dy=vertical ? 10 : 0;
+        const bool ok=run({vertical ? 27. : 25.,10,4,1,0})==1 && committed;
+        D3D11_TEXTURE2D_DESC d{};
+        if (ok) committed->GetDesc(&d);
+        const bool cropped=ok && d.Width==kW+2*dx && d.Height==kH+2*dy && run({1,dx,dy})==1;
+        g_active_obj_tex=original;
+        auto texture=std::move(committed);
+        if (!cropped) return false;
+        const auto out=readback_fp16(ctx,texture.Get(),staging);
+        for (int y=0;y<int(kH);++y) for (int x=0;x<int(kW);++x) {
+            const int line=vertical ? x : y, offset=vertical ? y : x;
+            const float expected=line==64 && offset>=54 && offset<=73 ? .05f : 0.f;
+            const auto& p=out[y*kW+x];
+            if (std::abs(p.a-expected)>.0001f || std::abs(p.b-.5f*expected)>.0001f) return false;
+        }
+        return true;
+    };
+    CHECK(raster(false) && raster(true),
+          "Horizontal and vertical raster integrate the impulse along their own padded axis");
+    reject_commit=true;
+    CHECK(run({33,50,20,20,0})==2 && g_active_obj_tex==original,
+          "A rejected glow copy leaves the original highlights available");
+    reject_commit=false;
+    auto glow=[&](bool fixed,int spread) {
+        upload_fp16(ctx,original,scene);
+        const int radius=std::max(10,spread);
+        bool ok=run({33,50,double(spread),20,double(fixed)})==1;
+        if (ok && !fixed) {
+            D3D11_TEXTURE2D_DESC d{};
+            if (committed) committed->GetDesc(&d);
+            ok=d.Width==kW+2*radius && d.Height==kH+2*radius &&
+               run({1,double(radius),double(radius)})==1;
+        }
+        g_active_obj_tex=original;
+        auto texture=std::move(committed);
+        if (!ok || (!fixed && !texture)) return false;
+        const auto out=readback_fp16(ctx,fixed ? original : texture.Get(),staging);
+        auto axis=[](int r,int offset) {
+            const int w=2*(r/2)+1;
+            return float(std::clamp(r+1-std::abs(offset),0,w))/(w*(2*r+2-w));
+        };
+        constexpr float light=(.299f+.587f*.25f+.114f*.5f-.2f)*.625f;
+        for (int y=0;y<int(kH);++y) for (int x=0;x<int(kW);++x) {
+            float red=x==64 && y==64 ? 1.f : 0.f,alpha=red;
+            for (int level=0;level<4;++level) {
+                const int r=radius>>level;
+                const float a=light*axis(r,x-64)*axis(r,y-64);
+                red+=a;
+                alpha+=a*(1.f-alpha);
+            }
+            const auto& p=out[y*kW+x];
+            if (std::abs(p.r-red)>.002f || std::abs(p.g-.25f*red)>.001f ||
+                std::abs(p.a-alpha)>.001f) return false;
+        }
+        return true;
+    };
+    CHECK(glow(false,1) && glow(false,31) && glow(true,26),
+          "Glow spreads highlights across four scales, preserving additive HDR and alpha coverage");
+    upload_fp16(ctx,original,scene);
+    auto direction=[&](int r,int angle,int pad_x,int pad_y) {
+        if (run({17,double(r),double(angle)})!=1 || !committed) return false;
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        const bool shape=d.Width==kW+2*pad_x && d.Height==kH+2*pad_y;
+        if (!shape || run({1,double(pad_x),double(pad_y)})!=1) {
+            g_active_obj_tex=original;
+            committed.Reset();
+            return false;
+        }
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        g_active_obj_tex=original;
+        committed.Reset();
+        const float center=3.f*r/(4.f*r*r-1.f);
+        if (std::abs(out[64*kW+64].a-center)>.0001f) return false;
+        if (angle==45) {
+            // A 270-pixel radius splits the sweep across dispatches. Check
+            // the entire diagonal, including both sides of the seam.
+            float expected[kW]{};
+            for (int i=1-r;i<r;++i) {
+                const int x=64+int(std::round(i/std::sqrt(2.)));
+                if (x>=0 && x<int(kW)) expected[x]+=center*(1.f-float(i*i)/(r*r));
+            }
+            for (int x=1;x<int(kW);++x)
+                if (std::abs(out[(128-x)*kW+x].a-expected[x])>.0002f) return false;
+            return true;
+        }
+        for (int y=0;y<int(kH);++y) for (int x=0;x<int(kW);++x) {
+            const int t=(angle ? x : y)-64;
+            const float a=(angle ? y : x)==64 && std::abs(t)<r ? center*(1.f-float(t*t)/(r*r)) : 0.f;
+            const auto& p=out[y*kW+x];
+            if (std::abs(p.a-a)>.0001f || std::abs(p.g-.25f*a)>.00005f) return false;
+        }
+        return true;
+    };
+    CHECK(direction(10,45,8,8) && direction(270,45,191,191) &&
+          direction(30,90,30,1) && direction(67,0,0,67) && direction(320,90,320,1),
+          "Directional blur preserves the parabolic profile across row batches and FP32 axis padding");
+    for (UINT y=0;y<kH;++y) for (UINT x=0;x<kW;++x)
+        scene[y*kW+x]={float(y%2),0,0,1};
+    upload_fp16(ctx,original,scene);
+    auto stripe=[&](int angle,int padding) {
+        if (run({17,10,double(angle)})!=1 || !committed || run({1,9,double(padding)})!=1) return false;
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (d.Width!=kW || d.Height!=kH) return false;
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        g_active_obj_tex=original;
+        committed.Reset();
+        const float expected=(angle==120 ? 545.f : 620.f)/1330.f;
+        return std::abs(out[3*kW+64].r-expected)<.0005f;
+    };
+    CHECK(stripe(120,6) && stripe(60,5),
+          "Directional blur advances in FP32 increments at half-pixel ties");
+    g_active_obj_tex=original;
+    committed.Reset();
+    auto radial=[&](double amount,int margin,int count,float ratio,bool offset=false) {
+        const int status=offset ? run({21,amount,20,-12}) : run({21,amount,0});
+        if (status!=1 || !committed) return false;
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (offset) {
+            if (d.Width!=kW+85 || d.Height!=kH+86 || run({31,56,35,29,51})!=1) return false;
+        } else if (d.Width!=kW+2*margin || d.Height!=kH+2*margin ||
+                   run({1,double(margin),double(margin)})!=1) return false;
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        g_active_obj_tex=original;
+        committed.Reset();
+        for (int y : {0,3,21,64,103,124,127}) {
+            float p=y+.5f;
+            const float step=offset ? (52.f-p)/count*ratio : (64.f-p)*ratio/count;
+            int total=0;
+            for (int i=0;i<count;++i,p+=step) total+=int(p)%2;
+            const auto& pixel=out[y*kW+64];
+            // Dividing by an odd tap count can land one FP16 step below one.
+            if (std::abs(pixel.a-1.f)>.0005f || std::abs(pixel.r-float(total)/count)>.0005f) return false;
+        }
+        return true;
+    };
+    CHECK(radial(12.255,9,12,.1226f) && radial(20,16,22,.2f) && radial(100,256,181,.8f),
+          "Radial blur rounds its margins, caps the ray length, and preserves stripe phase");
+    CHECK(radial(40,0,75,.4f,true),
+          "Off-axis radial blur rounds four margins separately and preserves off-axis stripe phase");
+    CHECK(run({22,.49,0})==1 && !committed && g_active_obj_tex==original,
+          "A subpixel lens radius below half a pixel leaves the input intact");
+    reject_commit=true;
+    CHECK(run({22,1,0})==2 && !committed && g_active_obj_tex==original,
+          "A rejected lens copy leaves the input available to the ordinary filter");
+    reject_commit=false;
+    for (auto& pixel:scene) pixel={0,0,0,0};
+    scene[64*kW+64]={1.f,.5f,.25f,1.f};
+    upload_fp16(ctx,original,scene);
+    auto lens=[&](double amount,int margin) {
+        if (run({22,amount,0})!=1 || !committed) return false;
+        D3D11_TEXTURE2D_DESC d{};
+        committed->GetDesc(&d);
+        if (d.Width!=kW+2*margin || d.Height!=kH+2*margin ||
+            run({1,double(margin),double(margin)})!=1) return false;
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        g_active_obj_tex=original;
+        committed.Reset();
+        double mass=0;
+        for (const auto& p:out) {
+            mass+=p.a;
+            const float red=std::log1p(p.a*std::expm1(5.8f))/5.8f;
+            const float green=std::log1p(p.a*std::expm1(2.9f))/5.8f;
+            if (!(std::abs(p.r-red)<.001f && std::abs(p.g-green)<.001f)) return false;
+        }
+        const float peak=out[64*kW+64].r*255.f;
+        if (margin>=120) {
+            // A center crop of a large aperture sees its flat interior.
+            // Near the maximum radius alpha has only five FP16 subnormal steps.
+            const double density=1./(3.141592653589793*margin*margin);
+            const double tol=.04*density+std::ldexp(1.,-24);
+            return std::abs(mass/(kW*kH)-density)<tol &&
+                   std::abs(out[64*kW+64].a-density)<tol;
+        }
+        if (margin>=80) {
+            // The validation crop excludes part of a large aperture.
+            const float alpha=out[64*kW+64].a;
+            return mass>.45 && mass<1 && std::abs(alpha*3.14159265f*margin*margin-1.f)<.04f;
+        }
+        return std::abs(mass-1)<.001 && (margin!=1 || std::abs(peak-213.f)<1.f);
+    };
+    CHECK(lens(.5,1) && lens(2.5,3) && lens(10,10) && lens(39,39),
+          "Lens aperture conserves coverage while convolving premultiplied RGB in exposure space");
+    CHECK(lens(40,40) && lens(41,41) && lens(50,50) && lens(80,80) && lens(100,100),
+          "Large lenses preserve subpixel phase through both sparse sampling intervals");
+    CHECK(lens(100.5,101) && lens(120,120) && lens(121,121) && lens(159,159) &&
+          lens(160,160) && lens(200,200) && lens(319,319) && lens(2000,1000),
+          "Wide lens phases preserve density up to the 1000 px radius limit");
+    for (auto& pixel:scene) pixel={.5f,.25f,.125f,1.f};
+    upload_fp16(ctx,original,scene);
+    auto lens_edge=[&] {
+        if (run({22,40,0})!=1 || !committed || run({1,40,40})!=1) return false;
+        const auto out=readback_fp16(ctx,committed.Get(),staging);
+        const auto& right=out[64*kW+kW-1];
+        return right.a>.48f && right.a<.55f && right.r>.36f && right.r<.45f;
+    };
+    CHECK(lens_edge(),"Lens gather writes beyond the narrower prefix texture through the right edge");
+    g_active_obj_tex=original;
+    committed.Reset();
+}
+
+void check_sprites(FILTER_PLUGIN_TABLE* filter,FILTER_PROC_VIDEO video,
+                   ID3D11Device* device,ID3D11DeviceContext* ctx,ID3D11Texture2D* staging) {
+    const auto prepare=find_mod_fn(L"prepare_quads"),status=find_mod_fn(L"dispatch_status");
+    const auto caps=find_mod_fn(L"get_capabilities");
+    CHECK(prepare && status && caps,"Sprite preparation and dispatch receipts are available");
+    if (!prepare || !status || !caps) return;
+    auto params=make_mock_mod_param();
+    params.get_param_table_double=[](int,LPCSTR key) -> double {
+        if (!std::strcmp(key,"time")) return .25;
+        if (!std::strcmp(key,"scale")) return .5;
+        if (!std::strcmp(key,"life")) return 2;
+        if (!std::strcmp(key,"seed")) return 37;
+        if (!std::strcmp(key,"count") || !std::strcmp(key,"fade")) return 1;
+        return 0;
+    };
+    static ID3D11Texture2D* target;
+    static int host_calls;
+    host_calls=0;
+    video.get_image_resource_texture2d=[](LPCWSTR name) -> ID3D11Texture2D* {
+        return name && !std::wcscmp(name,L"tempbuffer") ? target : nullptr;
+    };
+    video.draw_poly_to_resource=[](LPCWSTR dst,VERTEX_TYPE type,const void* data,int n,LPCWSTR src) {
+        ++host_calls;
+        if (!data || !dst || std::wcscmp(dst,L"tempbuffer")) return false;
+        if (!src) {
+            const auto& v=*static_cast<const VERTEX_COLOR*>(data);
+            return v.a==.5f && ((type==VERTEX_TYPE::TRIANGLE_COLOR && n==3 && v.g==1) ||
+                                (type==VERTEX_TYPE::QUAD_COLOR && n==4 && v.r==1));
+        }
+        return !std::wcscmp(src,L"object") &&
+            ((type==VERTEX_TYPE::QUAD_TEXTURE && n==8) || (type==VERTEX_TYPE::TRIANGLE_TEXTURE && n==3));
+    };
+    auto run=[&](int mode,const std::vector<float>& values,int kind=0,int blend=0) {
+        g_call=MockModCall{};
+        g_call.num_args={double(mode),0,kW,kH,double(kind),0,double(blend)};
+        g_call.array_arg_index=1;
+        g_call.array_arg=values;
+        prepare(&params);
+        const int token=g_call.res_int;
+        if (token<=0) return token;
+        static_cast<FILTER_ITEM_TRACK*>(filter->items[0])->value=double(token);
+        if (!filter->func_proc_video(&video)) return -1;
+        g_call.num_args={double(token)};
+        status(&params);
+        return g_call.res_int;
+    };
+    const std::vector<float> quads={
+        -32,-32,0,0,0,.5f, 32,-32,0,1,0,.5f, 32,32,0,1,1,.5f, -32,32,0,0,1,.5f,
+        -16,-32,1024,1,0,.5f, 48,-32,1024,0,0,.5f, 48,32,1024,0,1,.5f, -16,32,1024,1,1,.5f};
+    auto bad=quads;
+    bad.back()=1.01f;
+    CHECK(run(9,{})==0 && run(9,{1,2,3})==0 && run(9,bad)==0 && run(9,quads,2)==0 &&
+          run(9,std::vector<float>(4097*24))==0,"Incomplete and unsupported sprite batches are rejected");
+    bad[0]=std::numeric_limits<float>::quiet_NaN();
+    bad.back()=.5f;
+    CHECK(run(9,bad)==0,"Invalid sprite positions are rejected");
+    CHECK(run(15,quads)==0 && run(15,quads,1)==0,
+          "Framebuffer polygons cannot be routed to an offscreen destination or anonymous owner");
+    CHECK(run(14,{})==0 && run(14,{0,0,0,0,1,1,0,0,0})==0 &&
+          run(14,{1.5f,0,0,0,1,1,0,0,0})==0 && run(14,{1,0,0,-1024,1,1,0,0,0})==0 &&
+          run(14,{1,0,0,0,1,2,0,0,0})==0 && run(14,{1,0,0,0,1,1,0,0,0},1)==0,
+          "Explicit framebuffer draws require an integral owner and a valid transform");
+    CHECK(run(14,{1,0,0,0,1,1,0,0,0})==2 && !host_calls,
+          "Missing owner declines the draw without touching the current image");
+    std::vector<Pixel4f> scene(kW*kH);
+    for (unsigned y=0;y<kH;++y) for (unsigned x=0;x<kW;++x)
+        scene[y*kW+x]={x<64 ? .5f : 0.f, x<64 ? 0.f : .5f, y<64 ? 0.f : .25f, .5f};
+    upload_fp16(ctx,g_active_obj_tex,scene);
+    ComPtr<ID3D11Texture2D> out;
+    D3D11_TEXTURE2D_DESC td{};
+    g_active_obj_tex->GetDesc(&td);
+    if (FAILED(device->CreateTexture2D(&td,nullptr,&out))) {
+        CHECK(false,"Create sprite destination");
+        return;
+    }
+    target=out.Get();
+    const std::vector<Pixel4f> base(kW*kH,{0,0,.5f,.5f});
+    upload_fp16(ctx,target,base);
+    CHECK(run(9,quads)==1 && host_calls==0,"Ordered explicit sprites draw once on GfxCore");
+    const auto image=readback_fp16(ctx,target,staging);
+    unsigned mismatches=0;
+    for (unsigned y=0;y<kH;++y) for (unsigned x=0;x<kW;++x) {
+        auto p=base[y*kW+x];
+        auto over=[&](bool red) {
+            p={.75f*p.r+(red ? .25f : 0.f),.75f*p.g+(red ? 0.f : .25f),
+               .75f*p.b+(y<64 ? 0.f : .125f),.75f*p.a+.25f};
+        };
+        if (x>=32 && x<96 && y>=32 && y<96) over(x<64);
+        if (x>=56 && x<88 && y>=48 && y<80) over(x>=72);
+        if (std::memcmp(&p,&image[y*kW+x],sizeof(p))) ++mismatches;
+    }
+    CHECK(!mismatches,"Every FP16 sprite pixel matches projected UVs and premultiplied source-over");
+    CHECK(run(9,quads,1)==1 && host_calls==1,"Reference mode dispatches directly to host");
+    target=g_active_obj_tex;
+    CHECK(run(9,quads)==1 && host_calls==2,"Aliased textures fall back to host exactly once");
+    const std::vector<float> color_quad={
+        -32,-32,0,1,0,0,.5f, 32,-32,0,1,0,0,.5f,
+        32,32,0,1,0,0,.5f, -32,32,0,1,0,0,.5f};
+    const std::vector<float> color_triangle={
+        -32,-32,0,0,1,0,.5f, 32,-32,0,0,1,0,.5f, -32,32,0,0,1,0,.5f};
+    const std::vector<float> texture_triangle={
+        -32,-32,0,0,0,1, 32,-32,0,1,0,1, -32,32,0,0,1,1};
+    CHECK(run(10,color_triangle)==0 && run(11,color_quad)==0 && run(12,quads)==0 &&
+          run(10,texture_triangle)==0,"Reject invalid primitive sizes before submission");
+    CHECK(run(10,color_quad,1)==1 && run(11,color_triangle,1)==1 &&
+          run(12,texture_triangle,1)==1 && host_calls==5,
+          "Explicit host batches use the original primitive types and source resource");
+    video.draw_poly_to_resource=nullptr;
+    CHECK(run(9,quads)==2,"Unavailable host and GPU paths leave work to Lua");
+    const auto original=readback_fp16(ctx,g_active_obj_tex,staging);
+    CHECK(!std::memcmp(original.data(),scene.data(),scene.size()*sizeof(Pixel4f)),
+          "Offscreen rendering and rejection both preserve the object");
+    target=out.Get();
+    upload_fp16(ctx,target,base);
+    auto* original_tex=g_active_obj_tex;
+    g_active_obj_tex=nullptr;
+    CHECK(run(10,color_quad)==1 && run(11,color_triangle)==1,
+          "Color batches need neither an object texture nor a host drawing callback");
+    g_active_obj_tex=original_tex;
+    const auto colors=readback_fp16(ctx,target,staging);
+    unsigned color_errors=0;
+    for (unsigned y=0;y<kH;++y) for (unsigned x=0;x<kW;++x) {
+        auto expected=base[y*kW+x];
+        if (x>=32 && x<96 && y>=32 && y<96) {
+            expected=x+y<127 ? Pixel4f{.25f,.5f,.125f,.875f} : Pixel4f{.5f,0,.25f,.75f};
+        }
+        if (std::memcmp(&expected,&colors[y*kW+x],sizeof(expected))) ++color_errors;
+    }
+    CHECK(!color_errors,"Color triangles preserve premultiplication and the top-left coverage rule");
+    upload_fp16(ctx,target,base);
+    CHECK(run(12,texture_triangle)==1,"Texture triangles render directly");
+    const auto triangle=readback_fp16(ctx,target,staging);
+    unsigned tri_errors=0;
+    for (unsigned y=0;y<kH;++y) for (unsigned x=0;x<kW;++x) {
+        auto expected=base[y*kW+x];
+        if (x>=32 && y>=32 && x+y<127)
+            expected={x<64 ? .5f : 0.f,x<64 ? 0.f : .5f,y<64 ? .25f : .5f,.75f};
+        if (std::memcmp(&expected,&triangle[y*kW+x],sizeof(expected))) ++tri_errors;
+    }
+    CHECK(!tri_errors,"Texture triangle UVs and alpha respect the primitive boundary");
+    upload_fp16(ctx,target,base);
+    CHECK(run(1,{})==1,"Generated particles also use GfxCore without a host draw callback");
+    const auto particles=readback_fp16(ctx,target,staging);
+    CHECK(std::memcmp(particles.data(),base.data(),base.size()*sizeof(Pixel4f))!=0,
+          "Generated particle output modifies the destination");
+    // A 4:1 horizontal shrink spans 3 samples while 2:1 vertically spans 2.
+    // Alternating 1001 columns distinguish the host's grid from 1, 2 or 4 taps.
+    for (unsigned i=0;i<scene.size();++i)
+        scene[i]={i%4==0 || i%4==3 ? 1.f : 0.f,0,0,1};
+    upload_fp16(ctx,g_active_obj_tex,scene);
+    upload_fp16(ctx,target,base);
+    CHECK(run(9,{-16,-32,0,0,0,1, 16,-32,0,1,0,1, 16,32,0,1,1,1, -16,32,0,0,1,1})==1,
+          "Anisotropic sprite minification renders through GfxCore");
+    const auto stripes=readback_fp16(ctx,target,staging);
+    unsigned stripe_errors=0;
+    for (unsigned y=32;y<96;++y) for (unsigned x=48;x<80;++x) {
+        const auto& p=stripes[y*kW+x];
+        if (std::abs(p.r-5.f/9.f)>.003f || p.g!=0 || p.b!=0 || p.a!=1) ++stripe_errors;
+    }
+    CHECK(!stripe_errors,"Independent sample counts match the projected texture footprint");
+    CHECK(run(13,{0,0,1,1,0,0})==0 && run(13,{0,0,0,1,0,0,0})==0 &&
+          run(13,{0,0,1,1.5f,0,0,0})==0 && run(13,{0,0,1,1,0,0,0},1)==0,
+          "Script2 image transforms reject short records and invalid scale, opacity or target");
+    CHECK(run(13,{5,-3,.5f,.7f,25,-40,30})==1,"Tilted image takes the transparent-border GPU path");
+    const auto previous_calls=host_calls;
+    auto* saved_target=target;
+    target=nullptr;
+    CHECK(run(13,{0,0,1,1,0,0,0})==2 && host_calls==previous_calls,
+          "Image failure never replays as a clamped polygon");
+    target=saved_target;
+    caps(&params);
+    CHECK(g_call.res_table_int["sprite_draws"]==7 && g_call.res_table_int["sprite_fallbacks"]==6,
+          "Cumulative sprite counters distinguish native batches from host attempts");
+    CHECK(run(19,quads)==0 && run(19,quads,1,1)==0 && run(19,quads,0,18)==0 &&
+          run(29,quads,0,1)==0 && run(12,std::vector<float>(65538*6))==0,
+          "Invalid blend payloads and overflowing triangle batches must be rejected");
+    target=out.Get();
+    upload_fp16(ctx,g_active_obj_tex,original);
+    upload_fp16(ctx,target,base);
+    CHECK(run(19,quads,0,1)==1,"Overlapping additive quads use a shared backdrop");
+    auto p=readback_fp16(ctx,target,staging)[60*kW+60];
+    CHECK(p.r==.1875f && p.g==.25f && p.b==.5f && p.a==.71875f,
+          "Add blends each fragment with the original backdrop and composites in order");
+    upload_fp16(ctx,target,base);
+    CHECK(run(19,quads,0,14)==1,"Virtual-buffer alpha addition");
+    p=readback_fp16(ctx,target,staging)[60*kW+60];
+    CHECK(p.r==0 && p.g==.25f && p.b==.5f && p.a==.75f,
+          "Alpha mode replaces overlapping fragments against the original backdrop");
+    CHECK(run(30,quads,0,1024)==0 && run(30,quads,0,-1)==0 && run(30,quads,0,6<<5)==0 &&
+          run(30,quads,0,18)==0 && run(30,quads,1,0)==0 && run(40,quads)==0,
+          "Extended draw modes validate all fields before dispatch");
+    auto front=std::vector<float>(quads.begin(),quads.begin()+24);
+    auto back=front;
+    std::swap_ranges(back.begin()+6,back.begin()+12,back.begin()+18);
+    upload_fp16(ctx,target,base);
+    CHECK(run(30,back,0,256)==1,"Back-face culling accepts reversed geometry");
+    auto hidden=readback_fp16(ctx,target,staging);
+    CHECK(!std::memcmp(hidden.data(),base.data(),base.size()*sizeof(Pixel4f)),
+          "A culled quad leaves all target pixels intact");
+    for (int sampler=1;sampler<=5;++sampler) {
+        upload_fp16(ctx,target,base);
+        CHECK(run(30,front,0,(sampler<<5)|256|512)==1,"Front-facing textured quad with explicit sampler");
+        auto visible=readback_fp16(ctx,target,staging);
+        CHECK(std::memcmp(visible.data(),base.data(),base.size()*sizeof(Pixel4f))!=0,
+              "A front-facing quad produces visible output");
+    }
+    target=nullptr;
+    CHECK(run(30,front,0,256)==2 && host_calls==previous_calls,
+          "A failed options draw is not silently retried with default winding");
+    CHECK(run(19,quads,0,1)==2 && host_calls==previous_calls,
+          "Never retry a failed blend with the unblended resource API");
+    target=nullptr;
+}
+
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -549,13 +1274,13 @@ int wmain(int argc, wchar_t** argv) {
     if (fn_caps) {
         g_call = MockModCall{};
         fn_caps(&mp);
-        CHECK(g_call.res_table_int["shader_count"] == 13 &&
+        CHECK(g_call.res_table_int["shader_count"] == 17 &&
               g_call.res_table_int["render_api"] == 1 &&
-              g_call.res_table_int["script_shader_count"] == 338 &&
+              g_call.res_table_int["script_shader_count"] == 356 &&
               g_call.res_table_int["max_vram_mb"] == 256 &&
               g_call.res_table_int["has_hidemenu"] == 1 &&
               g_call.res_table_int["zero_copy_hdr"] == 1,
-              "get_capabilities() reports 13 built-in and 338 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
+              "get_capabilities() reports 17 built-in and 356 script shaders, 256MB VRAM cap, hidemenu=1, zero_copy_hdr=1");
     }
 
     // Verify exposed Film Halation & Film Stock UI controls on GfxCore HDR Cinematic Post
@@ -613,6 +1338,57 @@ int wmain(int argc, wchar_t** argv) {
 
     auto* token_track = static_cast<FILTER_ITEM_TRACK*>(f_disp->items[0]);
     const auto base_scene = make_hdr_test_scene(true); // includes deliberate NaN/Inf poison pixels!
+    check_builtin(f_disp,fpv,raw_dev,raw_ctx,staging_tex.Get());
+    check_sprites(f_disp,fpv,raw_dev,raw_ctx,staging_tex.Get());
+
+    {
+        using Validate=int32_t(*)(const char*);
+        auto validate=reinterpret_cast<Validate>(GetProcAddress(hmod,"GfxCore_CheckPlanV1"));
+        using Compile=int32_t(*)(const char*,char*,uint32_t);
+        auto compile=reinterpret_cast<Compile>(GetProcAddress(hmod,"GfxCore_CompileImageCallV1"));
+        char code[48]{};
+        CHECK(compile && compile("obj.effect('色ずれ','角度',-77,'ずれ幅',15)",code,sizeof(code)) &&
+              std::strcmp(code,"shift:15:-77")==0 &&
+              !compile("obj.effect('ぼかし','範囲',12)",code,4) &&
+              !compile("obj.effect('ぼかし','範囲',12);obj.draw()",code,sizeof(code)),
+              "Compile single literal effect only");
+        CHECK(validate && validate("mosaic:23") && validate("radial:80") &&
+              validate("blur:2000") && validate("lens:1000") && validate("direction:30:-90") &&
+              validate("motion:obj.rz=obj.rz+math.sin(obj.index/50+obj.time)*20"),
+              "Render copy preflight uses the native compiler");
+        for (auto text:{"mirror:-2001","polar:-1","shift:1:361","motion:obj.draw()","blur:0","mosaic:-1","radial:81","lens:1001",
+                        "direction:2001:0","direction:20","direction:20:361","direction:20:-90x",
+                        "blur:4,5","motion:obj.ox=obj.frame/obj.time","motion:obj.ry=0;os.exit()"})
+            CHECK(validate && !validate(text),"Unsupported plans stay with AviUtl");
+        auto* setting=static_cast<FILTER_ITEM_STRING*>(f_disp->items[1]);
+        auto saved=setting->value;
+        FILTER_PROC_VIDEO v{};
+        OBJECT_INFO actor{};
+        OBJECT_IMAGE_PARAM pose{};
+        EDIT_SECTION ed{};
+        v.object=&actor;
+        v.param=&pose;
+        v.edit=&ed;
+        actor.effect_handle=&actor;
+        actor.frame=4;
+        actor.index=3;
+        ed.get_effect_name=[](EFFECT_HANDLE)->LPCWSTR {return L"GfxCore::Dispatch";};
+        static int fallback=0;
+        v.exec_effect=[](LPCWSTR n,EFFECT_ITEM_PARAM* a,int count,LPCWSTR resource) {
+            if (!std::wcscmp(n,L"モザイク") && count==1 && !resource &&
+                !std::wcscmp(a->name,L"サイズ") && !std::strcmp(a->value,"26")) ++fallback;
+            return true;
+        };
+        setting->value=L"plan1:mosaic:26";
+        CHECK(f_disp->func_proc_video(&v) && fallback==1,"Missing texture replays the exact stock effect once");
+        setting->value=L"plan1:motion:obj.ox=obj.frame*2+obj.index";
+        CHECK(f_disp->func_proc_video(&v) && pose.x==11,"Compiled pose reads the current object");
+        actor.frame=8;
+        CHECK(f_disp->func_proc_video(&v) && pose.x==19,"Program cache never caches frame data");
+        setting->value=L"plan1:motion:obj.ox=99;obj.draw()";
+        CHECK(f_disp->func_proc_video(&v) && pose.x==19,"A rejected instruction leaves the pose untouched");
+        setting->value=saved;
+    }
 
     auto dispatch_token = [&](int tok, int frame_idx) {
         obj.frame = frame_idx;
@@ -708,7 +1484,7 @@ int wmain(int argc, wchar_t** argv) {
             while (pixelCount+computeCount<512 && api->shader_name(pixelCount+computeCount,&stage)) {
                 if (stage) ++computeCount; else ++pixelCount;
             }
-            CHECK(pixelCount==331 && computeCount==7,"Entire precompiled shader library accessible by API");
+            CHECK(pixelCount==341 && computeCount==15,"Entire precompiled shader library accessible by API");
             auto* src=hdr_tex.Get();
             float values[]={128,128,.5f,0};
             GfxCorePassV1 raw{sizeof(GfxCorePassV1),5,"jfa_seed",src,&src,values,1,4,0,0};

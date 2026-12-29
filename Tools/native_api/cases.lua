@@ -262,6 +262,7 @@ local function plugin()
     if profile~="base" then args=gpu_cases(key,edge) end
     if key=="gfx" then
         local gfx=gpu_cases(key,edge)
+        args.prepare_builtin=gfx.prepare_builtin
         args.prepare_shader=gfx.prepare_shader
         args.prepare_spectrum,args.prepare_quads=gfx.prepare_spectrum,gfx.prepare_quads
         args.prepare_chain={}

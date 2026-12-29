@@ -1,4 +1,5 @@
 #include "aul2box_common.hpp"
+#include "fixed_lua_vm.hpp"
 
 namespace sgfx {
 
@@ -268,11 +269,12 @@ void mod_wrap_handle(SCRIPT_MODULE_PARAM* p) {
 void mod_info(SCRIPT_MODULE_PARAM* p) {
     AU2_ABI_BEGIN
     bool avx2_active = (!g_force_sse2.load(std::memory_order_acquire) && g_cpu.avx2 && g_cpu.fma3);
-    LPCSTR keys[10] = {
+    LPCSTR keys[] = {
         "version", "host_ver", "avx2_hw", "fma3_hw", "avx512_hw",
-        "avx2_active", "threads", "ram_used", "ram_budget", "live_handles"
+        "avx2_active", "threads", "ram_used", "ram_budget", "live_handles",
+        "vm_states", "vm_batches", "vm_samples", "vm_fallbacks"
     };
-    double vals[10] = {
+    double vals[] = {
         static_cast<double>(AUL2BOX_VERSION_NUM),
         static_cast<double>(g_host_ver.load(std::memory_order_acquire)),
         g_cpu.avx2 ? 1.0 : 0.0,
@@ -282,9 +284,14 @@ void mod_info(SCRIPT_MODULE_PARAM* p) {
         static_cast<double>(g_cpu.hw_threads),
         static_cast<double>(g_total_ram_bytes.load(std::memory_order_acquire)),
         static_cast<double>(g_ram_budget_bytes.load(std::memory_order_acquire)),
-        static_cast<double>(g_handles.live_count())
+        static_cast<double>(g_handles.live_count()),
+        static_cast<double>(fixed_vm::states.load(std::memory_order_relaxed)),
+        static_cast<double>(fixed_vm::batches.load(std::memory_order_relaxed)),
+        static_cast<double>(fixed_vm::samples.load(std::memory_order_relaxed)),
+        static_cast<double>(fixed_vm::fallbacks.load(std::memory_order_relaxed))
     };
-    p->push_result_table_double(keys, vals, 10);
+    static_assert(std::size(keys) == std::size(vals));
+    p->push_result_table_double(keys, vals, static_cast<int>(std::size(keys)));
     AU2_ABI_END(p)
 }
 
@@ -346,6 +353,12 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
     // Group A: Runtime, Safety, Handles & Diagnostics
     { L"info",                      mod_info },
     { L"stats",                     mod_stats },
+    { L"vm_bezier_lut",             mod_vm_bezier_lut },
+    { L"vm_nurbs_arclen",           mod_vm_nurbs_arclen },
+    { L"vm_particle_flight",        mod_vm_particle_flight },
+    { L"vm_motion_batch",           mod_vm_motion_batch },
+    { L"vm_boids_step",             mod_vm_boids_step },
+    { L"vm_particle_integrate",     mod_vm_particle_integrate },
     { L"set_force_sse2",            mod_set_force_sse2 },
     { L"set_ram_budget",            mod_set_ram_budget },
     { L"purge_cache",               mod_purge_cache },
@@ -493,6 +506,7 @@ static SCRIPT_MODULE_FUNCTION g_functions[] = {
     { L"layout_circle_pack",        mod_layout_circle_pack },
     { L"layout_lloyd_voronoi",      mod_layout_lloyd_voronoi },
     { L"layout_graph_fr",           mod_layout_graph_fr },
+    { L"proximity_links",           mod_proximity_links },
 
     // Group J: Consolidated Best-of-Breed
     { L"glyph_extract",             mod_glyph_extract },
@@ -632,6 +646,7 @@ bool InitializePlugin(DWORD version) {
 
         uint32_t workers = std::clamp<uint32_t>(sgfx::g_cpu.hw_threads, 1u, 16u);
         sgfx::g_pool.start(workers);
+        sgfx::fixed_vm::start();
 
         sgfx::log_info(sgfx::g_cpu.avx2 && sgfx::g_cpu.fma3
             ? L"[aul2box_core] Initialized (Runtime SIMD: AVX2+FMA3 active, SSE2 fallback ready)"
@@ -644,6 +659,7 @@ bool InitializePlugin(DWORD version) {
 
 void UninitializePlugin() {
     try {
+        sgfx::fixed_vm::stop();
         sgfx::g_pool.stop();
         sgfx::g_handles.purge();
         sgfx::shutdown_typo_subsystem();
